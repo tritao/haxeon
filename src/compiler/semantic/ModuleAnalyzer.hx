@@ -161,6 +161,7 @@ class ModuleAnalyzer {
 					state.revision, state.keptTokens());
 			return;
 		}
+		var preScanned:Null<ScannedDependencies> = null;
 		try {
 			var parsed = sourceParse(state);
 			lookupParses.remove(state.name);
@@ -170,7 +171,9 @@ class ModuleAnalyzer {
 			state.leftOut = parsed.leftOut;
 			state.tokens = buildSemanticModels || keepsTokens && !state.packageCode ? parsed.tokens : TokenTable.empty;
 			state.ast = parsed.ast;
-			state.warningSuppressions = compiler.WarningRule.WarningSuppressions.of(parsed.ast);
+			state.warningSuppressions = parsed.warningSuppressions != null
+				? parsed.warningSuppressions : compiler.WarningRule.WarningSuppressions.of(parsed.ast);
+			preScanned = parsed.scanned;
 			declarationOwners.release(state.name);
 			if (!state.source.isStandardLibrarySource)
 				checkStandardTypeNames(state.name, state.parsedAst());
@@ -187,7 +190,7 @@ class ModuleAnalyzer {
 			state.diagnostics.push(error.diagnostic);
 			throw error;
 		}
-		resolveSourceDependencies(state);
+		resolveSourceDependencies(state, preScanned);
 		declareClasses(state);
 		state.dirty = false;
 	}
@@ -207,9 +210,11 @@ class ModuleAnalyzer {
 	 * the packages they listed (as `pack.*`), are recorded with them (`ModuleState.resolutionReads`): with the dependencies found,
 	 * that is what the resolution read of the set of modules.
 	 */
-	function resolveSourceDependencies(state:ModuleState):Void {
+	function resolveSourceDependencies(state:ModuleState, ?preScanned:ScannedDependencies):Void {
 		resolutionReads = [];
-		var ast = state.parsedAst(), scanned = new ScannedDependencies(), dependencies = scanned.required;
+		var ast = state.parsedAst(),
+			scanned = preScanned != null ? preScanned : new ScannedDependencies(),
+			dependencies = scanned.required;
 		// The modules the imports name: an import's path is absolute, so a declaration of the same name here
 		// (`typedef Exception = Base` beside `import std.Exception as Base`) neither hides nor requalifies it.
 		var importedModules:Map<String, Bool> = [], unresolvedImports:Map<String, Bool> = [];
@@ -237,26 +242,8 @@ class ModuleAnalyzer {
 				for (importedModule in importedModules)
 					dependencies.set(importedModule, true);
 		}
-		scanFunctionBodies(ast.functions, [], scanned);
-		for (classDecl in ast.classes) {
-			for (field in classDecl.fields) {
-				var initializer = field.initializer;
-				if (initializer != null)
-					DependencyScanner.scanExpression(initializer, scanned, classDecl.typeParameters);
-			}
-			scanFunctionBodies(classDecl.methods, classDecl.typeParameters, scanned);
-		}
-		// An interface's default methods have bodies (`InterfaceDefaults`).
-		for (interfaceDecl in ast.interfaces)
-			scanFunctionBodies(interfaceDecl.methods, interfaceDecl.typeParameters, scanned);
-		for (enumDecl in ast.enums)
-			scanFunctionBodies(enumDecl.methods ?? [], enumDecl.typeParameters, scanned);
-		for (abstractDecl in ast.abstracts)
-			scanFunctionBodies(abstractDecl.methods, abstractDecl.typeParameters, scanned);
-		for (abstractDecl in ast.abstracts)
-			if (abstractDecl.values != null)
-				for (value in abstractDecl.values)
-					DependencyScanner.scanExpression(value.value, scanned);
+		if (preScanned == null)
+			scanBodyDependenciesInto(ast, scanned);
 		// A type named only in an annotation, cast or catch clause is a dependency when a source module has that name.
 		// The dependency is the module that resolved: for `Types.Kind` in package `pk` that is `pk.Types`, while the
 		// dotted type name itself names no module and the later passes do not qualify dotted names.
@@ -629,7 +616,7 @@ class ModuleAnalyzer {
 			parsed[index] = null;
 		compiler.core.Parallel.forEach(pending.length, threads, index -> {
 			try
-				parsed[index] = parseText(pending[index])
+				parsed[index] = parseText(pending[index], true)
 			catch (_:haxe.Exception) {}
 		});
 		for (index in 0...pending.length) {
@@ -640,7 +627,7 @@ class ModuleAnalyzer {
 	}
 
 	/** The parse of `state`'s current source, including any declared embedded inputs. */
-	function parseText(state:ModuleState):LookupParse {
+	function parseText(state:ModuleState, preScan = false):LookupParse {
 		var keepTokens = buildSemanticModels || keepsTokens && !state.packageCode,
 			conditional = ConditionalCompilation.process(state.source, defines),
 			tokens = new Lexer(state.source, conditional.text).tokenizeTable(!keepTokens),
@@ -687,8 +674,38 @@ class ModuleAnalyzer {
 		}
 		program = ModuleFields.fold(TypeStatics.fold(EnumConstants.fold(program)), state.name);
 		declareAnchors(state.source, program);
+		var scanned:Null<ScannedDependencies> = null,
+			warningSuppressions:Null<compiler.WarningRule.WarningSuppressions> = null;
+		if (preScan) {
+			scanned = new ScannedDependencies();
+			scanBodyDependenciesInto(program, scanned);
+			warningSuppressions = compiler.WarningRule.WarningSuppressions.of(program);
+		}
 		return new LookupParse(state.source, testedDefines, keepTokens ? tokens : TokenTable.empty, program,
-			embedded.inputs(), parser.warnings, leftOut);
+			embedded.inputs(), parser.warnings, leftOut, scanned, warningSuppressions);
+	}
+
+	static function scanBodyDependenciesInto(ast:compiler.syntax.Ast.AstProgram, scanned:ScannedDependencies):Void {
+		scanFunctionBodies(ast.functions, [], scanned);
+		for (classDecl in ast.classes) {
+			for (field in classDecl.fields) {
+				var initializer = field.initializer;
+				if (initializer != null)
+					DependencyScanner.scanExpression(initializer, scanned, classDecl.typeParameters);
+			}
+			scanFunctionBodies(classDecl.methods, classDecl.typeParameters, scanned);
+		}
+		// An interface's default methods have bodies (`InterfaceDefaults`).
+		for (interfaceDecl in ast.interfaces)
+			scanFunctionBodies(interfaceDecl.methods, interfaceDecl.typeParameters, scanned);
+		for (enumDecl in ast.enums)
+			scanFunctionBodies(enumDecl.methods ?? [], enumDecl.typeParameters, scanned);
+		for (abstractDecl in ast.abstracts)
+			scanFunctionBodies(abstractDecl.methods, abstractDecl.typeParameters, scanned);
+		for (abstractDecl in ast.abstracts)
+			if (abstractDecl.values != null)
+				for (value in abstractDecl.values)
+					DependencyScanner.scanExpression(value.value, scanned);
 	}
 
 	/**
@@ -1059,7 +1076,14 @@ private class LookupParse {
 	/** What `@:only` left out for this target (`TargetOnly`). */
 	public final leftOut:Array<TargetOnly.LeftOutDeclaration>;
 
-	public function new(source, defines, tokens, ast, embeddedInputs, warnings, leftOut) {
+	/** Pre-scanned body dependencies from parallel `prefetchParses`, or null for lookup-only parses. */
+	public final scanned:Null<ScannedDependencies>;
+
+	/** Pre-extracted warning suppressions from parallel `prefetchParses`, or null for lookup-only parses. */
+	public final warningSuppressions:Null<compiler.WarningRule.WarningSuppressions>;
+
+	public function new(source, defines, tokens, ast, embeddedInputs, warnings, leftOut,
+			?scanned:ScannedDependencies, ?warningSuppressions:compiler.WarningRule.WarningSuppressions) {
 		this.source = source;
 		this.defines = defines;
 		this.tokens = tokens;
@@ -1067,5 +1091,7 @@ private class LookupParse {
 		this.embeddedInputs = embeddedInputs;
 		this.warnings = warnings;
 		this.leftOut = leftOut;
+		this.scanned = scanned;
+		this.warningSuppressions = warningSuppressions;
 	}
 }

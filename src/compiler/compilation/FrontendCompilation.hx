@@ -831,11 +831,12 @@ class FrontendCompilation {
 		build.names = names;
 		build.initializationClasses = initializationClasses;
 		compiler.modules.CodeIdentityTable.refresh(context, names, build.rollbackModules);
-		for (name in names) {
-			var state = modules.get(name);
-			if (state != null && state.ast != null && state.outline == null)
-				state.outline = compiler.modules.ModuleOutline.of(state);
-		}
+		if (context.options.keepSession || context.livePatching || context.options.checkReuse)
+			for (name in names) {
+				var state = modules.get(name);
+				if (state != null && state.ast != null && state.outline == null)
+					state.outline = compiler.modules.ModuleOutline.of(state);
+			}
 		build.frontendGraphDoneAt = now();
 		build.allocationAfterGraph = AllocationMeter.sample();
 	}
@@ -956,7 +957,8 @@ class FrontendCompilation {
 		phaseStarted = now();
 		context.moduleAnalyzer.addTypeDependencies(state);
 		build.graphDependencyMs += now() - phaseStarted;
-		state.outline = compiler.modules.ModuleOutline.of(state);
+		if (context.options.keepSession || context.livePatching || context.options.checkReuse)
+			state.outline = compiler.modules.ModuleOutline.of(state);
 		if (state.lastGoodRevision == state.revision && state.lastGoodAst == null) {
 			state.lastGoodTokens = state.tokens;
 			state.lastGoodAst = state.ast;
