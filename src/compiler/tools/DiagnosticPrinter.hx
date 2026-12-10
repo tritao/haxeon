@@ -88,7 +88,7 @@ class DiagnosticPrinter {
 			label = paint(accent, (error ? "error" : "warning") + "[" + diagnostic.code + "]") + ": "
 				+ paint(BOLD, diagnostic.message),
 			span = diagnostic.span;
-		if (span == null || span.file.text.length == 0)
+		if (span.file.text.length == 0)
 			return label + diagnostic.formatNotes();
 		var location = span.file.lineColumnAt(span.start);
 		return paint(BOLD, '${displayPath(span.file.path)}:${location.line}:${location.column}:') + " " + label + "\n"

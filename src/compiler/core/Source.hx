@@ -1,7 +1,12 @@
 package compiler.core;
 
+import sys.thread.Mutex;
+
 /** Immutable source text and its diagnostic path for one compiler input. */
+@:allow(compiler.core.SourceFileTable)
 class SourceFile {
+	/** Process-wide dense id for compact `SourceSpan` packing (`SourceFileTable`), assigned lazily on first span. */
+	var cachedSpanFileId = -1;
 	public final path:String;
 	public final physicalPath:String;
 	public var text(default, null):String;
@@ -80,7 +85,13 @@ class SourceFile {
 		secondHash = second;
 	}
 
-	public function span(start:Int, end:Int):SourceSpan
+	/** Process-wide dense id for compact `SourceSpan` packing, assigned lazily so unspanned temporary files are not retained. */
+	public inline function spanFileId():Int {
+		var id = cachedSpanFileId;
+		return id >= 0 ? id : SourceFileTable.register(this);
+	}
+
+	public inline function span(start:Int, end:Int):SourceSpan
 		return new SourceSpan(this, start, end);
 
 	/** Releases UTF-16 `text` (and optionally UTF-8 `bytes`) once parsing and typing no longer read source text. */
@@ -379,39 +390,234 @@ class SourceFile {
 }
 
 /**
- * Half-open UTF-8 byte range within a single {@link SourceFile}. What was written at a reference is the AST node's
- * (`AstReference`), not its span's.
+ * Process-wide registry of `SourceFile` instances and overflow spans for compact 64-bit `SourceSpan` values.
+ * Chunks never move once allocated, so hot reads (`at`, `overflowField`) need no lock.
  */
-@:lifetime(shared)
-class SourceSpan {
-	public final file:SourceFile;
-	public final start:Int;
-	public final end:Int;
+@:threadSafe
+@:nullSafety(Strict)
+@:allow(compiler.core.SourceFile)
+@:allow(compiler.core.SourceSpan)
+private class SourceFileTable {
+	static inline final FAST_SIZE = 4096;
+	static inline final CHUNK_BITS = 10;
+	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
+	static inline final CHUNK_MASK = CHUNK_SIZE - 1;
+
+	static inline final OVERFLOW_FIELDS = 3;
+	static inline final OVERFLOW_CHUNK_BITS = 10;
+	static inline final OVERFLOW_CHUNK_SIZE = 1 << OVERFLOW_CHUNK_BITS;
+	static inline final OVERFLOW_CHUNK_MASK = OVERFLOW_CHUNK_SIZE - 1;
+
+	@:processWide("guards registration of SourceFile instances and overflow SourceSpan entries across parallel workers")
+	static final lock = new Mutex();
+
+	@:processWide("first 4096 registered SourceFile instances for single-load lock-free lookup")
+	static final fastFiles:Array<Null<SourceFile>> = [for (_ in 0...FAST_SIZE) null];
+
+	@:processWide("registered SourceFile instances beyond FAST_SIZE by id: chunks never move once allocated")
+	static final chunks:Array<Null<Array<Null<SourceFile>>>> = [for (_ in 0...1 << 11) null];
+
+	@:processWide("number of registered SourceFile instances, written under lock")
+	static var count = 0;
+
+	@:processWide("interned synthetic SourceFiles for SourceSpan.generated(reason), guarded by lock")
+	static final generatedByReason:Map<String, SourceFile> = [];
+
+	@:processWide("overflow SourceSpan entries (fileId, start, end) by index: chunks never move once allocated")
+	static final overflowChunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 10) null];
+
+	@:processWide("number of overflow SourceSpan entries, written under lock")
+	static var overflowCount = 0;
+
+	static function register(file:SourceFile):Int {
+		lock.acquire();
+		var existing = file.cachedSpanFileId;
+		if (existing >= 0) {
+			lock.release();
+			return existing;
+		}
+		var id = count;
+		if (id < FAST_SIZE) {
+			fastFiles[id] = file;
+		} else {
+			var overflowId = id - FAST_SIZE, ci = overflowId >> CHUNK_BITS;
+			var chunk = chunks[ci];
+			if (chunk == null) {
+				if (ci >= chunks.length) {
+					lock.release();
+					throw new InternalError('More than ${FAST_SIZE + chunks.length * CHUNK_SIZE} source files');
+				}
+				chunk = [];
+				chunk.resize(CHUNK_SIZE);
+				chunks[ci] = chunk;
+			}
+			chunk[overflowId & CHUNK_MASK] = file;
+		}
+		file.cachedSpanFileId = id;
+		count = id + 1;
+		lock.release();
+		return id;
+	}
+
+	static inline function at(id:Int):SourceFile {
+		var file = id < FAST_SIZE ? fastFiles[id] : slowAt(id);
+		return file != null ? file : missingFile(id);
+	}
+
+	static function slowAt(id:Int):Null<SourceFile> {
+		var overflowId = id - FAST_SIZE;
+		var chunk = chunks[overflowId >> CHUNK_BITS];
+		return chunk == null ? null : chunk[overflowId & CHUNK_MASK];
+	}
+
+	static function missingFile(id:Int):SourceFile
+		throw new InternalError('No source file $id');
+
+	static function generatedFile(reason:String):SourceFile {
+		lock.acquire();
+		var existing = generatedByReason.get(reason);
+		if (existing != null) {
+			lock.release();
+			return existing;
+		}
+		lock.release();
+		var made = new SourceFile("<generated:" + reason + ">", "").generatedView(reason);
+		lock.acquire();
+		var winner = generatedByReason.get(reason);
+		if (winner == null) {
+			generatedByReason.set(reason, made);
+			winner = made;
+		}
+		lock.release();
+		return winner;
+	}
+
+	static function addOverflow(fileId:Int, start:Int, end:Int):Int {
+		lock.acquire();
+		var index = overflowCount, ci = index >> OVERFLOW_CHUNK_BITS;
+		var chunk = overflowChunks[ci];
+		if (chunk == null) {
+			if (ci >= overflowChunks.length) {
+				lock.release();
+				throw new InternalError('More than ${overflowChunks.length * OVERFLOW_CHUNK_SIZE} overflow source spans');
+			}
+			chunk = [];
+			chunk.resize(OVERFLOW_CHUNK_SIZE * OVERFLOW_FIELDS);
+			overflowChunks[ci] = chunk;
+		}
+		var base = (index & OVERFLOW_CHUNK_MASK) * OVERFLOW_FIELDS;
+		chunk[base] = fileId;
+		chunk[base + 1] = start;
+		chunk[base + 2] = end;
+		overflowCount = index + 1;
+		lock.release();
+		return index;
+	}
+
+	static function overflowField(index:Int, field:Int):Int {
+		var chunk = overflowChunks[index >> OVERFLOW_CHUNK_BITS];
+		if (chunk == null)
+			throw new InternalError('No overflow source span $index');
+		return chunk[(index & OVERFLOW_CHUNK_MASK) * OVERFLOW_FIELDS + field];
+	}
+
+	static function overflowFile(raw:haxe.Int64):SourceFile
+		return at(overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF : haxe.Int64)), 0));
+
+	static function overflowStart(raw:haxe.Int64):Int
+		return overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF : haxe.Int64)), 1);
+
+	static function overflowEnd(raw:haxe.Int64):Int
+		return overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF : haxe.Int64)), 2);
+}
+
+/**
+ * Half-open UTF-8 byte range within a single {@link SourceFile}, packed into an unboxed 64-bit integer:
+ * - bit 63 == 0 (inline): `fileId` (19 bits, bits 44..62) | `start` (22 bits, bits 22..43) | `end` (22 bits, bits 0..21)
+ * - bit 63 == 1 (overflow): index into `SourceFileTable.overflowChunks` in bits 0..30 for spans exceeding inline limits.
+ *
+ * What was written at a reference is the AST node's (`AstReference`), not its span's.
+ */
+abstract SourceSpan(haxe.Int64) {
+	static inline final OFFSET_BITS = 22;
+	static inline final FILE_SHIFT = 44;
+	static inline final OFFSET_MASK = 0x3FFFFF;
+	static inline final FILE_MASK = 0x7FFFF;
+	static inline final INV_OFFSET_MASK = -4194304;
+	static inline final INV_FILE_MASK = -524288;
+
+	public var file(get, never):SourceFile;
+	public var start(get, never):Int;
+	public var end(get, never):Int;
 
 	/** Why compiler-owned syntax was made, which its file says (`SourceFile.generatedView`); null for source syntax. */
 	public var generatedReason(get, never):Null<String>;
 
-	public function new(file:SourceFile, start:Int, end:Int) {
-		this.file = file;
-		this.start = start;
-		this.end = end;
+	public inline function new(file:SourceFile, start:Int, end:Int) {
+		this = pack(file.spanFileId(), start, end);
+	}
+
+	static inline function fromRaw(raw:haxe.Int64):SourceSpan
+		return cast raw;
+
+	static inline function pack(fileId:Int, start:Int, end:Int):haxe.Int64 {
+		return if (((start | end) & INV_OFFSET_MASK) == 0 && (fileId & INV_FILE_MASK) == 0) {
+			((fileId : haxe.Int64) << FILE_SHIFT) | ((start : haxe.Int64) << OFFSET_BITS) | (end : haxe.Int64);
+		} else {
+			packOverflow(fileId, start, end);
+		}
+	}
+
+	static function packOverflow(fileId:Int, start:Int, end:Int):haxe.Int64 {
+		var index = SourceFileTable.addOverflow(fileId, start, end);
+		return haxe.Int64.make(cast 0x80000000, index);
+	}
+
+	inline function get_file():SourceFile {
+		return this >= (0 : haxe.Int64) ? SourceFileTable.at(haxe.Int64.toInt(this >>> FILE_SHIFT)) : SourceFileTable.overflowFile(this);
+	}
+
+	inline function get_start():Int {
+		return this >= (0 : haxe.Int64) ? haxe.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK : haxe.Int64)) : SourceFileTable.overflowStart(this);
+	}
+
+	inline function get_end():Int {
+		return this >= (0 : haxe.Int64) ? haxe.Int64.toInt(this & (OFFSET_MASK : haxe.Int64)) : SourceFileTable.overflowEnd(this);
 	}
 
 	inline function get_generatedReason():Null<String>
 		return file.generatedReason;
 
 	public static function generated(reason:String):SourceSpan
-		return generatedIn(new SourceFile("<generated:" + reason + ">", ""), 0, 0, reason);
+		return new SourceSpan(SourceFileTable.generatedFile(reason), 0, 0);
 
 	/** A span of compiler-owned code placed in `file`, made for `reason`. */
 	public static function generatedIn(file:SourceFile, start:Int, end:Int, reason:String):SourceSpan
 		return new SourceSpan(file.generatedView(reason), start, end);
 
 	/** The range covering both spans, in this one's file; it stays generated only when both were, for the same reason. */
-	public function merge(other:SourceSpan):SourceSpan {
-		var start = this.start < other.start ? this.start : other.start,
-			end = this.end > other.end ? this.end : other.end,
-			reason = generatedReason;
-		return new SourceSpan(reason != null && reason == other.generatedReason ? file : file.origin, start, end);
+	public inline function merge(other:SourceSpan):SourceSpan {
+		var otherRaw:haxe.Int64 = cast other;
+		return if (this >= (0 : haxe.Int64) && otherRaw >= (0 : haxe.Int64)
+			&& (this >>> FILE_SHIFT) == (otherRaw >>> FILE_SHIFT)) {
+			var s1 = haxe.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK : haxe.Int64)),
+				s2 = haxe.Int64.toInt((otherRaw >>> OFFSET_BITS) & (OFFSET_MASK : haxe.Int64)),
+				e1 = haxe.Int64.toInt(this & (OFFSET_MASK : haxe.Int64)),
+				e2 = haxe.Int64.toInt(otherRaw & (OFFSET_MASK : haxe.Int64));
+			fromRaw((this & ((FILE_MASK : haxe.Int64) << FILE_SHIFT))
+				| (((s1 < s2 ? s1 : s2) : haxe.Int64) << OFFSET_BITS)
+				| ((e1 > e2 ? e1 : e2) : haxe.Int64));
+		} else {
+			mergeSlow(other);
+		}
+	}
+
+	function mergeSlow(other:SourceSpan):SourceSpan {
+		var mergedStart = start < other.start ? start : other.start,
+			mergedEnd = end > other.end ? end : other.end,
+			source = file,
+			reason = source.generatedReason;
+		return new SourceSpan(reason != null && reason == other.generatedReason ? source : source.origin, mergedStart,
+			mergedEnd);
 	}
 }

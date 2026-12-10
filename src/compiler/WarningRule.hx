@@ -164,11 +164,12 @@ class WarningSuppressions {
 									'@:noWarning takes warning names as strings, each one of ${WarningRule.NAMES.join(", ")}',
 									compiler.syntax.Parser.expressionSpan(argument)));
 						}
-					if (found == null)
-						found = new WarningSuppressions();
-					found.starts.push(span.start);
-					found.ends.push(span.end);
-					found.names.push(listed);
+					var suppressions = found;
+					if (suppressions == null)
+						found = suppressions = new WarningSuppressions();
+					suppressions.starts.push(span.start);
+					suppressions.ends.push(span.end);
+					suppressions.names.push(listed);
 				}
 		}
 		function functions(list:Null<Array<compiler.syntax.Ast.AstFunction>>):Void

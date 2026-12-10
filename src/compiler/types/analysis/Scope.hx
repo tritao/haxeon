@@ -33,7 +33,7 @@ typedef LocalFunction = {
 	final ?result:AstType;
 
 	/** An inline function's span, which a call of it from its own body is in. */
-	final ?span:SourceSpan;
+	final ?span:Null<SourceSpan>;
 
 	final ?generic:compiler.types.typing.LocalGenericFunction;
 }

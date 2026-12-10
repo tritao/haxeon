@@ -117,14 +117,14 @@ typedef AstArgument = {
 	final span:SourceSpan;
 
 	/** Where the source writes the argument's name; none for an argument the compiler makes. */
-	final ?nameSpan:SourceSpan;
+	final ?nameSpan:Null<SourceSpan>;
 
 	/** Written `?x`. A default value makes the argument optional too: see `AstPredicates.isOptionalArgument`. */
 	final optional:Bool;
 	var ?defaultValue:AstExpression;
 
 	/** Full source range of a declaration default, including grouping parentheses. */
-	final ?defaultValueSpan:SourceSpan;
+	final ?defaultValueSpan:Null<SourceSpan>;
 
 	/** The temporary this argument is, when the typer built the function (`TemporaryLocal`). */
 	final ?local:TemporaryLocal;
@@ -210,7 +210,7 @@ typedef AstField = {
 	 * From the field's first modifier, after its metadata, to the end: Haxe's position of the field, where it reports a field's
 	 * declaration errors ("Method get_x required by property x is missing"). Null where it is `span`.
 	 */
-	final ?declarationSpan:SourceSpan;
+	final ?declarationSpan:Null<SourceSpan>;
 }
 
 /** Parsed class declaration and its unresolved inheritance relationships. */
@@ -778,7 +778,7 @@ typedef AstTypeConstraint = {
 typedef AstImport = {
 	final path:String;
 	final alias:Null<String>;
-	final ?span:SourceSpan;
+	final ?span:Null<SourceSpan>;
 }
 
 /** One `using pack.Tools;` of a module: the static functions of what it names become extensions in the module (Haxe's order). */

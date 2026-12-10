@@ -1,3 +1,4 @@
+import compiler.core.Source.SourceSpan;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.SemanticTypeMap;
 import compiler.types.DeclarationIndex.DeclarationId;
@@ -9,7 +10,8 @@ import compiler.types.Type.NominalKind;
 /** `SemanticTypeMap` keys types as `SemanticSignature.type` spells them: equal spellings are the same key, others are not. */
 class SemanticTypeMapMain {
 	static function main():Void {
-		var filled = new MonomorphCell("the type of local \"x\"", null, false);
+		var span = SourceSpan.generated("test");
+		var filled = new MonomorphCell("the type of local \"x\"", span, false);
 		filled.bound = TMap(TString, TInt);
 		var types:Array<CompilerType> = [
 			TInt, TInt64, TBool, TFloat, TString, TBytes, THlBytes, TDynamic, TNever, TRange, TVoid, TNull,
@@ -30,7 +32,7 @@ class SemanticTypeMapMain {
 			TFunction([TInt, TString], TVoid, [FunctionTypes.ESCAPING, 0]),
 			TFunction([TInt, TString], TVoid, [0, FunctionTypes.OPTIONAL, 0]), TFunction([TInt], TVoid, []),
 			TFunction([TInt, TString], TInt, []), TAnonymous("$anon:{x:Int}", []), TAnonymous("$anon:{y:Int}", []),
-			TMonomorph(filled), TMonomorph(new MonomorphCell("the type of local \"y\"", null, false)),
+			TMonomorph(filled), TMonomorph(new MonomorphCell("the type of local \"y\"", span, false)),
 			];
 		var map = new SemanticTypeMap<Int>();
 		for (index in 0...types.length)

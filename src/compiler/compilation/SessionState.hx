@@ -642,9 +642,11 @@ class SessionState {
 			if (classDecl.name == typeName)
 				return classDecl.span;
 		var first:Null<SourceSpan> = null;
-		function consider(span:SourceSpan)
-			if (first == null || span.start < first.start)
+		function consider(span:SourceSpan) {
+			var current = first;
+			if (current == null || span.start < current.start)
 				first = span;
+		}
 		for (classDecl in ast.classes)
 			consider(classDecl.span);
 		for (fn in ast.functions)

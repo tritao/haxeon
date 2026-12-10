@@ -25,7 +25,7 @@ typedef TypingRequest = {
 	final ?entryPoint:String;
 
 	/** Where the entry point is declared, for the error a missing one reports. */
-	final ?entrySpan:compiler.core.Source.SourceSpan;
+	final ?entrySpan:Null<compiler.core.Source.SourceSpan>;
 
 	/** Whether the program must have an entry point; true by default, false for a library. */
 	final ?requireMain:Bool;
