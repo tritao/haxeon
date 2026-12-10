@@ -53,9 +53,23 @@ class HlLoweredStore extends QueryObjectTable {
 	}
 
 	/** Reads an entry `write` wrote. */
-	public function read(input:QueryStoreReader):HlLoweredFunction {
-		var name = input.text(), source = functions.loadedAt(input.int()), fn = readFunction(input);
-		var keys = [for (_ in 0...input.int()) requests.loadedId(input.int())];
+	public function read(input:QueryStoreReader):HlLoweredFunction
+		return readWith(input, requests.loadedIds(), anchors.loadedIds());
+
+	/**
+	 * Captures the loaded request, anchor, and function tables of the segment being loaded, returning a decoder that works
+	 * lazily after `finishLoad`.
+	 */
+	public function segmentReader():(QueryStoreReader, Int) -> HlLoweredFunction {
+		var requestIds = requests.loadedIds(),
+			anchorIds = anchors.loadedIds(),
+			functionSegment = functions.currentSegment();
+		return (input, _) -> functions.withSegment(functionSegment, () -> readWith(input, requestIds, anchorIds));
+	}
+
+	function readWith(input:QueryStoreReader, requestIds:Array<Int>, anchorIds:Array<Int>):HlLoweredFunction {
+		var name = input.text(), source = functions.loadedAt(input.int()), fn = readFunction(input, anchorIds);
+		var keys = [for (_ in 0...input.int()) StoreNumbers.idAt(requestIds, input.int())];
 		return new HlLoweredFunction(name, source, fn, keys, readInts(input));
 	}
 
@@ -269,12 +283,12 @@ class HlLoweredStore extends QueryObjectTable {
 		}
 	}
 
-	function readFunction(input:QueryStoreReader):HlFunction {
+	function readFunction(input:QueryStoreReader, anchorIds:Array<Int>):HlFunction {
 		var type = input.int(), functionIndex = input.int(), registers = readInts(input);
 		var body = readBody(input);
 		var order:Array<HlDebugLocation> = [];
 		for (_ in 0...input.int()) {
-			var anchor = anchors.loadedId(input.int()),
+			var anchor = StoreNumbers.idAt(anchorIds, input.int()),
 				line = input.int(),
 				column = input.int(),
 				endLine = input.int(),
@@ -383,11 +397,17 @@ private class StoreNumbers {
 		return number;
 	}
 
-	public function loadedId(number:Int):Int {
+	public inline function loadedIds():Array<Int>
+		return ids;
+
+	public static inline function idAt(ids:Array<Int>, number:Int):Int {
 		if (number < 0 || number >= ids.length)
 			throw new InternalError('invalid number $number in query store');
 		return ids[number];
 	}
+
+	public inline function loadedId(number:Int):Int
+		return idAt(ids, number);
 
 	/** Writes where the segment's numbers start and how many there are, and returns their ids, which the caller writes. */
 	public function take(output:QueryStoreWriter):Array<Int> {

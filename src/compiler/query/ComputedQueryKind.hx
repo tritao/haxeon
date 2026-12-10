@@ -6,6 +6,8 @@ import compiler.query.QueryErrors.QueryReuseMismatch;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
 
+typedef ComputedValueReader<V> = (compiler.query.QueryStore.QueryStoreReader, Int) -> V;
+
 /**
  * A kind whose values are too large to digest, such as what a stage made of a function, computed per key: on demand by
  * `compute` when the kind has one, or by a stage in its own run (`current`, `begin`, `end`), as a pass rewrites the program's
@@ -91,6 +93,18 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	/** How the values are written to a store; null for a kind that is not persisted (`persistAs`). */
 	var codec:Null<compiler.query.QueryStore.QueryValueCodec<V>> = null;
 
+	/** Whether loaded values are decoded on first read (`persistLazyAs`) instead of during `loadMemos`. */
+	var lazy = false;
+
+	/** Captures any segment-scoped state needed to decode lazy values after `finishLoad`, once per segment. */
+	var lazyCapture:Null<() -> ComputedValueReader<V>> = null;
+
+	/** For values loaded lazily from a query store: the segment reader, byte offset, and decoder until first read. */
+	var lazyReaders:Array<Null<compiler.query.QueryStore.QueryStoreReader>> = [];
+
+	var lazyOffsets:Array<Int> = [];
+	var lazyDecoders:Array<Null<ComputedValueReader<V>>> = [];
+
 	/**
 	 * Writes the kind to a store, its keys named by `identity` and its values written by `codec` (ADR 0025 decision 4, the Value
 	 * policy): a stage reads a memo's value as soon as it finds it holds (`current`, `value`), so a memo cannot be loaded without it.
@@ -100,6 +114,27 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			codec:compiler.query.QueryStore.QueryValueCodec<V>):ComputedQueryKind<V> {
 		keyIdentity = identity;
 		this.codec = codec;
+		return this;
+	}
+
+	/**
+	 * Like `persistAs`, but wraps each saved value in a section so `loadMemos` skips over it and records its offset without
+	 * decoding it until `value`, `kept`, `end`/`put` comparison, or full-store compaction (`save` with `since == 0`) reads it.
+	 * When decoding needs segment-scoped tables that `finishLoad` clears, `captureSegment` is called once per loaded segment to
+	 * snapshot them into a decoder closure.
+	 */
+	public function persistLazyAs(identity:compiler.query.QueryStore.QueryKeyIdentity,
+			codec:compiler.query.QueryStore.QueryValueCodec<V>,
+			@:escaping ?captureSegment:() -> ComputedValueReader<V>):ComputedQueryKind<V> {
+		keyIdentity = identity;
+		this.codec = codec;
+		this.lazy = true;
+		this.lazyCapture = captureSegment;
+		if (keys.length > 0) {
+			lazyReaders.resize(keys.length);
+			QueryRead.extend(lazyOffsets, keys.length);
+			lazyDecoders.resize(keys.length);
+		}
 		return this;
 	}
 
@@ -202,9 +237,17 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				output.int(count);
 				output.ints(pool, at + 1, count);
 			}
-			if (codec != null)
-				codec.write(values[slot], slot, output);
-			else if (fingerprint != null)
+			if (codec != null) {
+				var value = values[slot];
+				if (value == null && lazy && lazyReaders[slot] != null)
+					value = decodeSlot(slot);
+				if (lazy) {
+					var section = output.beginSection();
+					codec.write(value, slot, output);
+					output.endSection(section);
+				} else
+					codec.write(value, slot, output);
+			} else if (fingerprint != null)
 				output.bytes(loadedFingerprints.get(slot) ?? fingerprint(values[slot]));
 			previousSlot = slot;
 		}
@@ -248,13 +291,14 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	/** Takes the segment's memos, in place of what an earlier segment held for the same keys. */
 	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
 			load:compiler.query.QueryStore.QueryStoreLoad):Void {
-		var codec = this.codec;
+		var codec = this.codec, lazy = this.lazy;
 		if (codec == null && fingerprint == null)
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
 		input.seek(loadedMemosAt);
 		var count = input.int();
 		if (count == 0)
 			return;
+		var decoder = lazy && codec != null ? (lazyCapture != null ? lazyCapture() : codec.read) : null;
 		var commonVerified = input.int(),
 			commonChanged = input.int(),
 			commonComputed = input.int(),
@@ -273,7 +317,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				unknownReads = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_UNKNOWN_READS) != 0,
 				hasReads = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_HAS_READS) != 0,
 				reads = unknownReads ? null : hasReads ? loadReads(input, load, input.int()) : null,
-				value = codec != null ? codec.read(input, slot) : null,
+				lazyAt = lazy && codec != null ? input.skipSection() : 0,
+				value = !lazy && codec != null ? codec.read(input, slot) : null,
 				printed = codec != null ? null : input.bytes();
 			previousSlot = savedSlot;
 			if (slot < 0)
@@ -284,6 +329,11 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			changes[slot] = changed;
 			computedAt[slot] = computed;
 			values[slot] = value;
+			if (lazy) {
+				lazyReaders[slot] = input;
+				lazyOffsets[slot] = lazyAt;
+				lazyDecoders[slot] = decoder;
+			}
 			if (printed != null)
 				loadedFingerprints.set(slot, printed);
 			if (unknownReads || hasReads && reads == null)
@@ -366,6 +416,40 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		QueryRead.extend(changes, length);
 		QueryRead.extend(computedAt, length);
 		QueryRead.extend(readsAt, length);
+		if (lazy) {
+			lazyReaders.resize(length);
+			QueryRead.extend(lazyOffsets, length);
+			lazyDecoders.resize(length);
+		}
+	}
+
+	inline function clearLazy(slot:Int):Void {
+		if (lazy) {
+			lazyReaders[slot] = null;
+			lazyOffsets[slot] = 0;
+			lazyDecoders[slot] = null;
+		}
+	}
+
+	/** Decodes a lazily loaded slot from its mapped segment on first read and caches it in `values`. */
+	function decodeSlot(slot:Int):V {
+		var reader = lazyReaders[slot], at = lazyOffsets[slot], decode = lazyDecoders[slot];
+		if (reader == null || decode == null)
+			throw missing(slot);
+		lazyReaders[slot] = null;
+		lazyOffsets[slot] = 0;
+		lazyDecoders[slot] = null;
+		var saved = reader.tell();
+		reader.seek(at);
+		var value = try {
+			decode(reader, slot);
+		} catch (error:haxe.Exception) {
+			reader.seek(saved);
+			throw error;
+		};
+		reader.seek(saved);
+		values[slot] = value;
+		return value;
 	}
 
 	/**
@@ -477,8 +561,11 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	/** The value of the memo in `slot`, as `current` or `end` left it: a slot with no value is a bug in the caller. */
 	public function value(slot:Int):V {
 		var value = values[slot];
-		if (value == null)
+		if (value == null) {
+			if (lazy && lazyReaders[slot] != null)
+				return decodeSlot(slot);
 			throw missing(slot);
+		}
 		return value;
 	}
 
@@ -489,13 +576,20 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * Keeps `value` in the memo in `slot` in place of its value, which it equals for every reader (a lowering kept for an equal
 	 * function made again, `HlFunctionQueries.lowered`): what the memo read and the revisions it was verified and changed at stay.
 	 */
-	public inline function replace(slot:Int, value:V):Void
+	public inline function replace(slot:Int, value:V):Void {
 		values[slot] = value;
+		clearLazy(slot);
+	}
 
 	/** The value of `key`'s memo whether or not it holds, or null when it has none; brings nothing up to date. */
 	public function kept(key:Int):Null<V> {
 		var slot = slotOf(key);
-		return slot >= 0 && verifiedAt[slot] != 0 ? values[slot] : null;
+		if (slot < 0 || verifiedAt[slot] == 0)
+			return null;
+		var value = values[slot];
+		if (value == null && lazy && lazyReaders[slot] != null)
+			return decodeSlot(slot);
+		return value;
 	}
 
 	/** Starts computing the key in `slot` in a stage's run: what is read until `end` (or `check`) is what its computation read. */
@@ -532,6 +626,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		if (verified == 0)
 			grown = true;
 		values[slot] = value;
+		clearLazy(slot);
 		changes[slot] = revision;
 		return value;
 	}
@@ -542,6 +637,11 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 */
 	function keeps(slot:Int, value:V, compare:Bool):Bool {
 		var known = values[slot];
+		if (known == null && lazy && lazyReaders[slot] != null) {
+			if (!compare)
+				return false;
+			known = decodeSlot(slot);
+		}
 		if (known == value)
 			return true;
 		if (known != null)
@@ -580,6 +680,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			grown = true;
 		forgetReads(slot);
 		values[slot] = value;
+		clearLazy(slot);
 		verifiedAt[slot] = revision;
 		computedAt[slot] = revision;
 		changes[slot] = revision;
@@ -594,6 +695,9 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		given = 0;
 		free = [];
 		values = [];
+		lazyReaders = [];
+		lazyOffsets = [];
+		lazyDecoders = [];
 		verifiedAt = [];
 		changes = [];
 		computedAt = [];
@@ -692,6 +796,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	function drop(slot:Int):Void {
 		verifiedAt[slot] = 0;
 		values[slot] = null;
+		clearLazy(slot);
 		loadedFingerprints.remove(slot);
 		forgetReads(slot);
 		slots[keys[slot]] = 0;

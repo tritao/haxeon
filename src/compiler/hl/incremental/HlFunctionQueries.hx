@@ -96,10 +96,11 @@ class HlFunctionQueries {
 		lowered = database.register(new ComputedQueryKind<HlLoweredFunction>("hl-lowered",
 			(left, right) -> left == right, null,
 			name)
-			.persistAs(compiler.ir.reuse.IrStageMemos.functionKeyIdentity,
+			.persistLazyAs(compiler.ir.reuse.IrStageMemos.functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<HlLoweredFunction>((entry, _, output) -> store.write(entry,
 			output),
-			(input, _) -> store.read(input))));
+			(input, _) -> store.read(input)),
+			() -> store.segmentReader()));
 		loweredVisits = new compiler.ir.reuse.IrStageFacts.IrFactVisits<HlLoweredFunction>(lowered);
 		facts.printWith(compiler.hl.lower.HlLoweringView.SPACE, loweringAnswers);
 		abi = new compiler.abi.RuntimeAbi.RuntimeAbiTexts(database);
