@@ -610,10 +610,27 @@ class CompilerClient {
 	 * or is live, whose sessions keep their history otherwise. A build without a worker keeps none.
 	 */
 	public static function withQueryStore(arguments:Array<String>, buildRoot:String):Array<String> {
-		for (argument in arguments)
-			if (argument == "--live" || StringTools.startsWith(argument, "--query-store"))
-				return arguments;
-		return arguments.concat(["--query-store=" + Path.join([buildRoot, ".haxeon", "queries"])]);
+		var hasStore = false, hasBase = false, live = false;
+		for (argument in arguments) {
+			if (argument == "--live")
+				live = true;
+			else if (StringTools.startsWith(argument, "--query-store-base="))
+				hasBase = true;
+			else if (StringTools.startsWith(argument, "--query-store=")
+				|| StringTools.startsWith(argument, "--query-store-read="))
+				hasStore = true;
+		}
+		if (live)
+			return arguments;
+		var result = arguments;
+		if (!hasStore)
+			result = result.concat(["--query-store=" + Path.join([buildRoot, ".haxeon", "queries"])]);
+		if (!hasBase) {
+			var envBase = Sys.getEnv("HAXEON_QUERY_STORE_BASE");
+			if (envBase != null && StringTools.trim(envBase) != "")
+				result = result.concat(["--query-store-base=" + StringTools.trim(envBase)]);
+		}
+		return result;
 	}
 
 	/** The roots of the compiler's sources, none for a release. */

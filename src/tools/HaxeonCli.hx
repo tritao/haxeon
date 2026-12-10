@@ -99,6 +99,7 @@ private typedef BuildOptions = {
 	 * that starts again builds on the work of the one before (ADR 0025).
 	 */
 	final queryStore:Bool;
+	final queryStoreBase:Null<String>;
 
 	final gradleInputs:Null<String>;
 
@@ -1101,6 +1102,7 @@ class HaxeonCli {
 				defines: options.defines,
 				warnings: options.warnings,
 				queryStore: options.queryStore,
+				queryStoreBase: options.queryStoreBase,
 				jobs: options.jobs,
 				planOnly: options.plan,
 				explain: options.explain,
@@ -1239,6 +1241,7 @@ class HaxeonCli {
 								defines: options.defines,
 								warnings: options.warnings,
 								queryStore: options.queryStore,
+								queryStoreBase: options.queryStoreBase,
 								jobs: options.jobs,
 								selfHosted: options.selfHosted,
 								scope: change.compilerOnly ? Edit : app != null ? BuildScope.Module : Full,
@@ -1292,6 +1295,7 @@ class HaxeonCli {
 				defines: options.defines,
 				warnings: options.warnings,
 				queryStore: options.queryStore,
+				queryStoreBase: options.queryStoreBase,
 				jobs: options.jobs,
 				planOnly: options.plan,
 				explain: options.explain,
@@ -1341,6 +1345,7 @@ class HaxeonCli {
 			defines: options.defines,
 			warnings: options.warnings,
 			queryStore: options.queryStore,
+			queryStoreBase: options.queryStoreBase,
 			jobs: options.jobs,
 			planOnly: options.plan,
 			explain: options.explain,
@@ -1444,6 +1449,7 @@ class HaxeonCli {
 				defines: options.defines,
 				warnings: options.warnings,
 				queryStore: options.queryStore,
+				queryStoreBase: options.queryStoreBase,
 				jobs: options.jobs,
 				timings: options.timings,
 				resolutionMs: resolutionMs,
@@ -1869,6 +1875,7 @@ class HaxeonCli {
 			compilerOnly = false,
 			noInline = false,
 			queryStore = true,
+			queryStoreBase:Null<String> = null,
 			gradleInputs:Null<String> = null,
 			standardLibrary = false,
 			projectGiven = false,
@@ -1907,6 +1914,8 @@ class HaxeonCli {
 				noInline = true;
 			else if (argument == "--query-store=off" || argument == "--query-store=on")
 				queryStore = argument == "--query-store=on";
+			else if (StringTools.startsWith(argument, "--query-store-base="))
+				queryStoreBase = argument.substr("--query-store-base=".length);
 			else if (argument == "--standard-library")
 				standardLibrary = true;
 			else if (argument == "--watch")
@@ -2072,6 +2081,7 @@ class HaxeonCli {
 			compilerOnly: compilerOnly,
 			noInline: noInline,
 			queryStore: queryStore,
+			queryStoreBase: queryStoreBase,
 			gradleInputs: gradleInputs,
 			standardLibrary: standardLibrary,
 			watch: watch,
@@ -2121,6 +2131,7 @@ class HaxeonCli {
 			compilerOnly: false,
 			noInline: false,
 			queryStore: true,
+			queryStoreBase: null,
 			gradleInputs: null,
 			standardLibrary: false,
 			watch: false,

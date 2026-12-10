@@ -167,6 +167,8 @@ class CompilerProvider {
 		// compiler runs without a worker, and predates the mode.
 		if (!context.queryStore && !context.selfHosted)
 			arguments.push("--query-store=off");
+		if (context.queryStoreBase != null && !context.selfHosted)
+			arguments.push("--query-store-base=" + context.queryStoreBase);
 		var baseline = context.baseline;
 		if (baseline != null) {
 			arguments.push("--baseline=" + baseline);

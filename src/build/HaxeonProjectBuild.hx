@@ -29,6 +29,9 @@ typedef ProjectBuildOptions = {
 	/** Whether the compile worker keeps a query store under the build directory (`--query-store=off`); on by default. */
 	final ?queryStore:Bool;
 
+	/** Optional read-only base query store (`--query-store-base=<dir>`) to seed cold builds. */
+	final ?queryStoreBase:String;
+
 	/** Print the plan instead of building (`--plan`), with why each artifact is in it when `explain`. */
 	final ?planOnly:Bool;
 
@@ -134,6 +137,7 @@ class HaxeonProjectBuild {
 				extraDefines: defines,
 				warnings: options.warnings,
 				queryStore: options.queryStore,
+				queryStoreBase: options.queryStoreBase,
 				selfHosted: options.selfHosted,
 				live: options.live,
 				session: session,

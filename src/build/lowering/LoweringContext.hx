@@ -25,6 +25,7 @@ typedef LoweringOptions = {
 	final ?extraDefines:Array<String>;
 	final ?warnings:Array<compiler.WarningRule>;
 	final ?queryStore:Bool;
+	final ?queryStoreBase:String;
 	final ?selfHosted:Bool;
 	final ?sharedNative:Bool;
 	final ?live:Bool;
@@ -60,6 +61,7 @@ class LoweringContext {
 
 	/** Whether the compile worker keeps a query store under the build directory (`CompilerClient.withQueryStore`). */
 	public final queryStore:Bool;
+	public final queryStoreBase:Null<String>;
 	public final selfHosted:Bool;
 
 	/** Module metadata policy, independent of native optimization and debug information. */
@@ -115,6 +117,7 @@ class LoweringContext {
 		this.extraDefines = given.extraDefines == null ? [] : given.extraDefines.copy();
 		this.warnings = given.warnings == null ? [] : given.warnings.copy();
 		this.queryStore = given.queryStore != false;
+		this.queryStoreBase = given.queryStoreBase;
 		this.selfHosted = given.selfHosted == true;
 		this.sharedNative = given.sharedNative == true;
 		this.live = given.live == true;
