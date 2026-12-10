@@ -23,12 +23,42 @@ abstract LocalScope(LocalScopeNode) {
 	public static function ofNames(names:Map<String, Bool>):LocalScope
 		return new LocalScope(new LocalScopeNode(names, null));
 
+	/** An empty child scope over this one, ready to receive local bindings without touching this scope. */
+	public function child():LocalScope
+		return new LocalScope(new LocalScopeNode([], this));
+
 	/** This scope with `names` bound as locals (each maps to false). The scope itself is unchanged. */
 	public function bind(names:Array<Null<String>>):LocalScope {
-		var own:Map<String, Bool> = [];
+		var own:Null<Map<String, Bool>> = null;
 		for (name in names)
-			if (name != null)
+			if (name != null && get(name) != false) {
+				if (own == null)
+					own = [];
 				own.set(name, false);
+			}
+		return own == null ? abstract : new LocalScope(new LocalScopeNode(own, this));
+	}
+
+	/** This scope with a single `name` bound as a local. Returns this scope unchanged when already bound or null. */
+	public function bindOne(name:Null<String>):LocalScope {
+		if (name == null || get(name) == false)
+			return abstract;
+		var own:Map<String, Bool> = [];
+		own.set(name, false);
+		return new LocalScope(new LocalScopeNode(own, this));
+	}
+
+	/** This scope with up to two names bound as locals. Returns this scope unchanged when already bound or null. */
+	public function bindTwo(first:Null<String>, second:Null<String>):LocalScope {
+		var needFirst = first != null && get(first) != false,
+			needSecond = second != null && get(second) != false;
+		if (!needFirst && !needSecond)
+			return abstract;
+		var own:Map<String, Bool> = [];
+		if (needFirst)
+			own.set(first, false);
+		if (needSecond)
+			own.set(second, false);
 		return new LocalScope(new LocalScopeNode(own, this));
 	}
 
