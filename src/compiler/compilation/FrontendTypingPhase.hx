@@ -128,7 +128,7 @@ class FrontendTypingPhase {
 			}
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
 				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);
-			var typedResult:Typer.MeasuredTypedProgram = settledLazy ? {
+			var typedResult:compiler.types.Typer.MeasuredTypedProgram = settledLazy ? {
 				program: settledTypedProgram(build, keptTyped),
 				metrics: {
 					allocationPhases: [],

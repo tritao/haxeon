@@ -906,7 +906,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 
 	/** A step whose per-function summaries are already persisted under `values`, persisting only its memo and result. */
 	public static function withValues<S, R>(kindName:String, @:escaping same:(S, S) -> Bool,
-			values:IrContributionKey<S>, resultCodec:IrResultCodec<R>):IrStepKey<S, R>
+			values:IrContributionLookup<S>, resultCodec:IrResultCodec<R>):IrStepKey<S, R>
 		return new IrStepKey<S, R>(kindName, same, null, contributions -> values.lookupIn(contributions), resultCodec);
 
 	public function name():String
@@ -980,9 +980,13 @@ interface IrContributionDeclaration {
  * through the store's table (ADR 0025 decision 9). The session registers the kind (`IrMemoDeclarations`); the step
  * reads its values through `of`.
  */
+interface IrContributionLookup<T> {
+	function lookupIn(contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrFunction->Null<T>;
+}
+
 @:generic
 @:nullSafety(Strict)
-class IrContributionKey<T> implements IrContributionDeclaration {
+class IrContributionKey<T> implements IrContributionDeclaration implements IrContributionLookup<T> {
 	final kindName:String;
 	final same:(T, T) -> Bool;
 	final write:(T, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void;
@@ -1015,7 +1019,10 @@ class IrContributionKey<T> implements IrContributionDeclaration {
 
 	/** Returns the lazy per-function lookup (`IrFunctionValues.of`) for this contribution. */
 	public function lookupIn(contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrFunction->Null<T> {
-		var values:IrFunctionValues<T> = cast contributions.get(kindName);
+		var raw = contributions.get(kindName);
+		if (raw == null)
+			throw new compiler.core.InternalError('Unregistered contribution "$kindName"');
+		var values:IrFunctionValues<T> = cast raw;
 		return values.of;
 	}
 }

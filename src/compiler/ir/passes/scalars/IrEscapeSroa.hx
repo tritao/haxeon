@@ -1351,12 +1351,8 @@ class IrBodyEscapeSroa {
 	}
 
 	inline function arrayCallKind(symId:Int):Int {
-		if (symId >= 0 && symId < callAllocCache.length) {
-			var cached = callAllocCache[symId];
-			if (cached != 0)
-				return cached;
-		}
-		return classifyArrayCallSymbol(symId);
+		var cached = symId >= 0 && symId < callAllocCache.length ? callAllocCache[symId] : 0;
+		return cached != 0 ? cached : classifyArrayCallSymbol(symId);
 	}
 
 	inline function isArrayAllocSymbol(symId:Int):Bool

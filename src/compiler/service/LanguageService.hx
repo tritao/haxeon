@@ -1,5 +1,7 @@
 package compiler.service;
 
+import compiler.backend.BackendTargets;
+
 import compiler.core.Maps;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
@@ -444,7 +446,7 @@ class LanguageService {
 		this.buildCache = buildCache;
 		this.baseCache = baseCache;
 		compiler = identityState == null
-			? createCompiler(null, null, compiler.backend.BackendTargets.defines("hl"), null)
+			? createCompiler(null, null, BackendTargets.defines("hl"), null)
 			: new Compiler(stdlib, identityState);
 		compiler.analysisOnly = analysisOnly;
 	}
