@@ -93,6 +93,18 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	/** How the values are written to a store; null for a kind that is not persisted (`persistAs`). */
 	var codec:Null<compiler.query.QueryStore.QueryValueCodec<V>> = null;
 
+	/** The object table this kind's codec reads from during `loadMemos`, or null if unspecified. */
+	var requiredStoreTable:Null<compiler.query.QueryStore.QueryObjectTable> = null;
+
+	override function supportsLazyLoad():Bool
+		return true;
+
+	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
+		return requiredStoreTable;
+
+	override function needsAllTables():Bool
+		return codec != null && requiredStoreTable == null;
+
 	/** Whether loaded values are decoded on first read (`persistLazyAs`) instead of during `loadMemos`. */
 	var lazy = false;
 
@@ -111,9 +123,11 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * A loaded memo keeps its slot, which is what its readers recorded.
 	 */
 	public function persistAs(identity:compiler.query.QueryStore.QueryKeyIdentity,
-			codec:compiler.query.QueryStore.QueryValueCodec<V>):ComputedQueryKind<V> {
+			codec:compiler.query.QueryStore.QueryValueCodec<V>,
+			?table:compiler.query.QueryStore.QueryObjectTable):ComputedQueryKind<V> {
 		keyIdentity = identity;
 		this.codec = codec;
+		this.requiredStoreTable = table;
 		return this;
 	}
 
@@ -125,11 +139,13 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 */
 	public function persistLazyAs(identity:compiler.query.QueryStore.QueryKeyIdentity,
 			codec:compiler.query.QueryStore.QueryValueCodec<V>,
-			@:escaping ?captureSegment:() -> ComputedValueReader<V>):ComputedQueryKind<V> {
+			@:escaping ?captureSegment:() -> ComputedValueReader<V>,
+			?table:compiler.query.QueryStore.QueryObjectTable):ComputedQueryKind<V> {
 		keyIdentity = identity;
 		this.codec = codec;
 		this.lazy = true;
 		this.lazyCapture = captureSegment;
+		this.requiredStoreTable = table;
 		if (keys.length > 0) {
 			lazyReaders.resize(keys.length);
 			QueryRead.extend(lazyOffsets, keys.length);
@@ -160,6 +176,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	}
 
 	override function changedSince(since:Int):Bool {
+		if (pendingDatabase != null)
+			return false;
 		for (slot in 0...given)
 			if (keys[slot] >= 0 && verifiedAt[slot] != 0 && computedAt[slot] > since)
 				return true;
@@ -172,6 +190,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * into a single tag word per memo.
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
+		ensureLoaded();
 		var identity = keyIdentity, codec = this.codec, fingerprint = this.fingerprint;
 		if (identity == null || codec == null && fingerprint == null)
 			return;
@@ -267,22 +286,36 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid slot count in query store");
 		loadedSlotOf = [];
+		if (count > 0) {
+			loadedSlotOf.resize(count);
+			if (given + count > keys.length)
+				grow(given + count);
+		}
 		if (allPresent) {
-			for (_ in 0...count) {
+			for (i in 0...count) {
 				var key = identity.read(input);
-				loadedSlotOf.push(key < 0 ? -1 : slotFor(key));
+				loadedSlotOf[i] = key < 0 ? -1 : rawSlotFor(key);
 			}
 		} else {
-			for (_ in 0...count) {
+			for (i in 0...count) {
 				if (input.int() == 0) {
-					loadedSlotOf.push(-1);
+					loadedSlotOf[i] = -1;
 					continue;
 				}
 				var key = identity.read(input);
-				loadedSlotOf.push(key < 0 ? -1 : slotFor(key));
+				loadedSlotOf[i] = key < 0 ? -1 : rawSlotFor(key);
 			}
 		}
 		loadedMemosAt = input.tell();
+	}
+
+	override function captureKeyState():Dynamic
+		return {slots: loadedSlotOf, memosAt: loadedMemosAt};
+
+	override function restoreKeyState(state:Dynamic):Void {
+		var saved:{slots:Array<Int>, memosAt:Int} = state;
+		loadedSlotOf = saved.slots;
+		loadedMemosAt = saved.memosAt;
 	}
 
 	override function loadedRead(saved:Int):Int
@@ -315,14 +348,32 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				computed = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_SAME_REVS) != 0
 					? commonComputed : input.int(),
 				unknownReads = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_UNKNOWN_READS) != 0,
-				hasReads = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_HAS_READS) != 0,
-				reads = unknownReads ? null : hasReads ? loadReads(input, load, input.int()) : null,
-				lazyAt = lazy && codec != null ? input.skipSection() : 0,
+				hasReads = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_HAS_READS) != 0;
+			var readsPoolAt = 0, readsComplete = true;
+			if (!unknownReads && hasReads) {
+				var readCount = input.int();
+				readsPoolAt = pool.length;
+				pool.push(readCount);
+				for (_ in 0...readCount) {
+					var read = load.read(input.int());
+					if (read < 0)
+						readsComplete = false;
+					pool.push(read);
+				}
+				if (!readsComplete || readCount == 0) {
+					pool.resize(readsPoolAt);
+					readsPoolAt = 0;
+				}
+			}
+			var lazyAt = lazy && codec != null ? input.skipSection() : 0,
 				value = !lazy && codec != null ? codec.read(input, slot) : null,
 				printed = codec != null ? null : input.bytes();
 			previousSlot = savedSlot;
-			if (slot < 0)
+			if (slot < 0) {
+				if (readsPoolAt > 0)
+					pool.resize(readsPoolAt);
 				continue;
+			}
 			forgetReads(slot);
 			loadedFingerprints.remove(slot);
 			verifiedAt[slot] = verified;
@@ -336,15 +387,10 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			}
 			if (printed != null)
 				loadedFingerprints.set(slot, printed);
-			if (unknownReads || hasReads && reads == null)
+			if (unknownReads || hasReads && !readsComplete)
 				readsAt[slot] = QueryKindBase.UNKNOWN_READS;
-			else if (reads != null && reads.length > 0) {
-				var at = pool.length;
-				pool.push(reads.length);
-				for (read in reads)
-					pool.push(read);
-				readsAt[slot] = at;
-			}
+			else if (readsPoolAt > 0)
+				readsAt[slot] = readsPoolAt;
 		}
 	}
 
@@ -364,9 +410,19 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			compact();
 	}
 
-	/** The slot of `key`, or -1 when it has none. */
-	public inline function slotOf(key:Int):Int
+	inline function rawSlotOf(key:Int):Int
 		return key < slots.length ? slots[key] - 1 : -1;
+
+	inline function rawSlotFor(key:Int):Int {
+		var slot = rawSlotOf(key);
+		return slot >= 0 ? slot : giveSlot(key);
+	}
+
+	/** The slot of `key`, or -1 when it has none. */
+	public inline function slotOf(key:Int):Int {
+		ensureLoaded();
+		return rawSlotOf(key);
+	}
 
 	/** The slot of `key`, given now when it has none. */
 	public inline function slotFor(key:Int):Int {
@@ -375,8 +431,10 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	}
 
 	/** How long the columns by slot are: every slot given is below it. */
-	public inline function capacity():Int
+	public inline function capacity():Int {
+		ensureLoaded();
 		return keys.length;
+	}
 
 	override public function readOf(key:Int):Int
 		return slotOf(key);
@@ -386,6 +444,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * for their slots: the columns are then as long as that, where growing as slots are given would leave up to half of them empty.
 	 */
 	public function reserve(count:Int, keyCount:Int):Void {
+		ensureLoaded();
 		if (keyCount > slots.length)
 			QueryRead.extend(slots, keyCount);
 		if (count > keys.length)
@@ -481,6 +540,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * `value`.
 	 */
 	public function current(database:QueryDatabase, slot:Int):Bool {
+		ensureLoaded();
 		if (slot < 0)
 			return false;
 		var verifiedAt = this.verifiedAt, revision = database.revision, verified = verifiedAt[slot];
@@ -525,22 +585,29 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	}
 
 	/** The revision the memo in `slot` was last verified or computed at, 0 for none. */
-	public inline function verifiedIn(slot:Int):Int
+	public inline function verifiedIn(slot:Int):Int {
+		ensureLoaded();
 		return verifiedAt[slot];
+	}
 
 	/** The revision the memo in `slot` was last computed at (`end`, `put`), whether or not its value changed. */
-	public inline function computedIn(slot:Int):Int
+	public inline function computedIn(slot:Int):Int {
+		ensureLoaded();
 		return computedAt[slot];
+	}
 
 	/** The key whose memo is in `slot`, -1 for a slot given back. */
-	public inline function keyOf(slot:Int):Int
+	public inline function keyOf(slot:Int):Int {
+		ensureLoaded();
 		return keys[slot];
+	}
 
 	/**
 	 * Takes the memo in `slot` as verified at the database's revision without reading what it read: for a stage that knows none of
 	 * its reads changed since the memo was last verified (`IrFunctionStages.run`, which visits only the keys whose reads changed).
 	 */
 	public inline function hold(database:QueryDatabase, slot:Int):Void {
+		ensureLoaded();
 		var revision = database.revision;
 		verifiedAt[slot] = revision;
 		usedAt = revision;
@@ -551,15 +618,19 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * memo whose reads are not in this process, which never holds (`current`).
 	 */
 	public inline function readsMade(slot:Int):Int {
+		ensureLoaded();
 		var at = readsAt[slot];
 		return at < 0 ? 0 : pool[at];
 	}
 
-	public inline function readMade(slot:Int, position:Int):Int
+	public inline function readMade(slot:Int, position:Int):Int {
+		ensureLoaded();
 		return pool[readsAt[slot] + 1 + position];
+	}
 
 	/** The value of the memo in `slot`, as `current` or `end` left it: a slot with no value is a bug in the caller. */
 	public function value(slot:Int):V {
+		ensureLoaded();
 		var value = values[slot];
 		if (value == null) {
 			if (lazy && lazyReaders[slot] != null)
@@ -577,6 +648,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * function made again, `HlFunctionQueries.lowered`): what the memo read and the revisions it was verified and changed at stay.
 	 */
 	public inline function replace(slot:Int, value:V):Void {
+		ensureLoaded();
 		values[slot] = value;
 		clearLazy(slot);
 	}
@@ -594,6 +666,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 
 	/** Starts computing the key in `slot` in a stage's run: what is read until `end` (or `check`) is what its computation read. */
 	public function begin(database:QueryDatabase, slot:Int):Void {
+		ensureLoaded();
 		if (database.onStack(index, slot))
 			throw new QueryCycle(database.activePath(index, slot));
 		database.enter(index, slot, true);
@@ -690,6 +763,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 
 	/** Drops every memo and the columns, for a compile that keeps no session: their values would stay alive. */
 	public function clear():Void {
+		cancelPendingLoad();
 		slots = [];
 		keys = [];
 		given = 0;
@@ -738,6 +812,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * are changed now.
 	 */
 	override public function changedAt(database:QueryDatabase, slot:Int):Int {
+		ensureLoaded();
 		var revision = database.revision;
 		if (slot >= given || keys[slot] < 0)
 			return revision;
@@ -757,7 +832,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	}
 
 	override public function sweep(since:Int):Int {
-		if (usedAt < since || !grown)
+		if (pendingDatabase != null || usedAt < since || !grown)
 			return 0;
 		grown = false;
 		var dropped = 0;
@@ -773,16 +848,20 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return dropped;
 	}
 
-	override function forgetComputedAfter(since:Int):Void
+	override function forgetComputedAfter(since:Int):Void {
+		if (pendingDatabase != null)
+			return;
 		for (slot in 0...given)
 			if (verifiedAt[slot] != 0 && computedAt[slot] > since)
 				drop(slot);
+	}
 
 	override function forgetStateAfter(since:Int):Void
 		if (ofState)
 			forgetComputedAfter(since);
 
 	override public function describe(slot:Int):String {
+		ensureLoaded();
 		if (slot >= given || keys[slot] < 0)
 			return kindName + "(a dropped key)";
 		var key = keys[slot];

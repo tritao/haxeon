@@ -62,6 +62,18 @@ class QueryDatabase {
 	/** The tables of objects the persisted kinds' values hold, each object written once per store (`QueryObjectTable`). */
 	final tables:Array<compiler.query.QueryStore.QueryObjectTable> = [];
 
+	/** Segments of a loaded store held while any persisted kind's load is deferred. */
+	var loadedSegments:Array<LoadedSegment> = [];
+
+	/** Kinds participating in the current deferred store load, to clean up segment key maps once all finish. */
+	var segmentKinds:Array<QueryKindBase> = [];
+
+	/** How many persisted kinds still have a deferred load pending. */
+	var pendingLazyCount = 0;
+
+	/** How many object tables in `tables` have been loaded across all segments of the current store. */
+	var tablesLoadedCount = 0;
+
 	/**
 	 * The queries being computed or verified, innermost last, `FRAME` Ints each: the query (kind index and key; -1 and -1 for a
 	 * stage's frame), where its reads start in `reads` (-1 for a verification, which records nothing), its stamp, with which it
@@ -216,6 +228,7 @@ class QueryDatabase {
 		if (!readsComplete)
 			throw new compiler.core
 				.InternalError("a query store is not written from a database whose reads are partial");
+		flushLazyLoads();
 		var persisted = [for (kind in kinds) if (kind.persists()) kind],
 			since = whole ? 0 : savedAt;
 		if (whole)
@@ -267,12 +280,24 @@ class QueryDatabase {
 		}
 		if (readers.length == 0)
 			return false;
-		var byName = new Map<String, QueryKindBase>(), loaded = new Map<String, QueryKindBase>();
+		var byName = new Map<String, QueryKindBase>(),
+			eagerLoaded = new Map<String, QueryKindBase>(),
+			seenKinds = new Map<Int, Bool>(),
+			multi = readers.length > 1;
 		for (kind in kinds)
 			if (kind.persists())
 				byName.set(kind.kindName, kind);
-		for (input in readers) {
-			var bySaved:Array<Null<QueryKindBase>> = [], segment:Array<QueryKindBase> = [];
+		loadedSegments = [];
+		segmentKinds = [];
+		pendingLazyCount = 0;
+		tablesLoadedCount = 0;
+		var eagerPerSegment:Array<Array<QueryKindBase>> = [];
+		for (segIdx in 0...readers.length) {
+			var input = readers[segIdx],
+				bySaved:Array<Null<QueryKindBase>> = [],
+				sectionStarts = [for (_ in 0...kinds.length) -1],
+				keysLoaded = [for (_ in 0...kinds.length) false],
+				eagerSegment:Array<QueryKindBase> = [];
 			for (_ in 0...input.int()) {
 				var name = input.text(),
 					saved = input.int(),
@@ -285,30 +310,52 @@ class QueryDatabase {
 					bySaved.push(null);
 				if (kind != null && bySaved.indexOf(kind) < 0) {
 					bySaved[saved] = kind;
-					kind.loadKeys(input);
-					segment.push(kind);
-					loaded.set(name, kind);
+					sectionStarts[kind.index] = start;
+					if (!seenKinds.exists(kind.index)) {
+						seenKinds.set(kind.index, true);
+						segmentKinds.push(kind);
+					}
+					if (!kind.supportsLazyLoad()) {
+						kind.loadKeys(input);
+						keysLoaded[kind.index] = true;
+						if (multi)
+							saveSegmentKeys(kind, segIdx);
+						eagerSegment.push(kind);
+						eagerLoaded.set(name, kind);
+					} else if (kind.pendingDatabase == null) {
+						kind.pendingDatabase = this;
+						pendingLazyCount++;
+						kind.onDeferLoad();
+					}
 				}
 				input.seek(start + length);
 			}
 			// A store of this identity was written by a process with these tables: other tables are a broken store.
 			if (input.int() != tables.length)
 				throw new compiler.core.InternalError("a query store segment holds other object tables");
-			for (table in tables) {
-				if (input.text() != table.name)
-					throw new compiler.core.InternalError("a query store segment holds other object tables");
-				table.load(input);
-			}
-			var load = new compiler.query.QueryStore.QueryStoreLoad(bySaved);
-			for (kind in segment)
-				kind.loadMemos(input, load);
-			for (kind in segment)
-				kind.endSegment();
+			var load = new compiler.query.QueryStore.QueryStoreLoad(bySaved, this, segIdx, keysLoaded, multi);
+			loadedSegments.push(new LoadedSegment(segIdx, input, bySaved, load, sectionStarts, keysLoaded,
+				input.tell()));
+			eagerPerSegment.push(eagerSegment);
 		}
-		for (kind in loaded)
+		for (segIdx in 0...loadedSegments.length) {
+			var seg = loadedSegments[segIdx], eagerSegment = eagerPerSegment[segIdx];
+			for (kind in eagerSegment) {
+				var reqTables = requiredTableCount(kind);
+				if (reqTables > 0) {
+					ensureTablesLoaded(reqTables);
+					if (multi)
+						bindSegmentTables(seg, reqTables);
+				}
+				if (multi)
+					restoreSegmentKeys(kind, segIdx);
+				kind.loadMemos(seg.input, seg.load);
+			}
+		}
+		for (kind in eagerLoaded)
 			kind.finishLoad();
-		for (table in tables)
-			table.finishLoad();
+		if (pendingLazyCount == 0)
+			finishAllLazyLoads();
 		// A revision of its own, after every one the store's memos were verified at: nothing loaded is current without verifying it.
 		var header = readers[readers.length - 1].header;
 		savedAt = header[0];
@@ -317,6 +364,161 @@ class QueryDatabase {
 		buildRevision = revision;
 		commitRevisions[0] = revision;
 		return true;
+	}
+
+	function requiredTableCount(kind:QueryKindBase):Int {
+		if (tables.length == 0)
+			return 0;
+		var needed = kind.requiredTable();
+		if (needed != null) {
+			var idx = tables.indexOf(needed);
+			return idx >= 0 ? idx + 1 : tables.length;
+		}
+		return kind.needsAllTables() ? tables.length : 0;
+	}
+
+	function ensureTablesLoaded(count:Int):Void {
+		if (count <= tablesLoadedCount)
+			return;
+		var multi = loadedSegments.length > 1;
+		for (tableIdx in tablesLoadedCount...count) {
+			var table = tables[tableIdx];
+			for (seg in loadedSegments) {
+				var input = seg.input, savedPos = input.tell();
+				input.seek(seg.nextTableAt);
+				if (input.text() != table.name)
+					throw new compiler.core.InternalError("a query store segment holds other object tables");
+				table.load(input);
+				if (multi) {
+					while (seg.tableStates.length <= tableIdx)
+						seg.tableStates.push(null);
+					seg.tableStates[tableIdx] = table.captureSegmentState();
+				}
+				seg.nextTableAt = input.tell();
+				seg.tablesLoaded = tableIdx + 1;
+				input.seek(savedPos);
+			}
+		}
+		tablesLoadedCount = count;
+	}
+
+	function bindSegmentTables(seg:LoadedSegment, count:Int):Void {
+		for (tableIdx in 0...count)
+			tables[tableIdx].restoreSegmentState(seg.tableStates[tableIdx]);
+	}
+
+	function saveSegmentKeys(kind:QueryKindBase, segIdx:Int):Void {
+		var saved = kind.savedSegmentKeys;
+		if (saved == null) {
+			saved = [for (_ in 0...loadedSegments.length) null];
+			kind.savedSegmentKeys = saved;
+		}
+		while (saved.length <= segIdx)
+			saved.push(null);
+		saved[segIdx] = kind.captureKeyState();
+		kind.activeKeySegment = segIdx;
+	}
+
+	function restoreSegmentKeys(kind:QueryKindBase, segIdx:Int):Void {
+		if (kind.activeKeySegment == segIdx)
+			return;
+		var saved = kind.savedSegmentKeys;
+		if (saved != null && segIdx < saved.length && saved[segIdx] != null) {
+			kind.restoreKeyState(saved[segIdx]);
+			kind.activeKeySegment = segIdx;
+		}
+	}
+
+	/** Ensures `kind`'s keys are loaded for segment `segIdx` so `QueryStoreLoad.read` can translate saved keys. */
+	@:allow(compiler.query)
+	function ensureKeysLoaded(kind:QueryKindBase, segIdx:Int):Void {
+		var seg = loadedSegments[segIdx], multi = loadedSegments.length > 1;
+		if (seg.keysLoaded[kind.index]) {
+			if (multi)
+				restoreSegmentKeys(kind, segIdx);
+			return;
+		}
+		var start = seg.sectionStarts[kind.index];
+		if (start < 0)
+			return;
+		var input = seg.input, savedPos = input.tell();
+		input.seek(start);
+		kind.loadKeys(input);
+		seg.keysLoaded[kind.index] = true;
+		if (multi)
+			saveSegmentKeys(kind, segIdx);
+		input.seek(savedPos);
+	}
+
+	/** Loads `kind`'s deferred keys and memos across all segments of the loaded store, then runs `finishLoad`. */
+	@:allow(compiler.query)
+	function ensureKindLoaded(kind:QueryKindBase):Void {
+		if (kind.pendingDatabase != this)
+			return;
+		kind.pendingDatabase = null;
+		pendingLazyCount--;
+		var reqTables = requiredTableCount(kind);
+		if (reqTables > 0)
+			ensureTablesLoaded(reqTables);
+		var multi = loadedSegments.length > 1;
+		for (seg in loadedSegments) {
+			var start = seg.sectionStarts[kind.index];
+			if (start < 0)
+				continue;
+			var input = seg.input, savedPos = input.tell();
+			if (!seg.keysLoaded[kind.index]) {
+				input.seek(start);
+				kind.loadKeys(input);
+				seg.keysLoaded[kind.index] = true;
+				if (multi)
+					saveSegmentKeys(kind, seg.index);
+			} else if (multi)
+				restoreSegmentKeys(kind, seg.index);
+			if (reqTables > 0 && multi)
+				bindSegmentTables(seg, reqTables);
+			kind.loadMemos(input, seg.load);
+			input.seek(savedPos);
+		}
+		kind.finishLoad();
+		if (pendingLazyCount == 0)
+			finishAllLazyLoads();
+	}
+
+	/** Cancels a pending deferred load when `kind` is cleared before being accessed. */
+	@:allow(compiler.query)
+	function cancelLazyKind(kind:QueryKindBase):Void {
+		if (kind.pendingDatabase != this)
+			return;
+		kind.pendingDatabase = null;
+		pendingLazyCount--;
+		if (pendingLazyCount == 0 && loadedSegments.length > 0)
+			finishAllLazyLoads();
+	}
+
+	/** Materializes all remaining deferred kinds and object tables before saving a store segment. */
+	function flushLazyLoads():Void {
+		if (pendingLazyCount == 0 && loadedSegments.length == 0)
+			return;
+		for (kind in segmentKinds)
+			if (kind.pendingDatabase == this)
+				ensureKindLoaded(kind);
+		if (loadedSegments.length > 0) {
+			ensureTablesLoaded(tables.length);
+			finishAllLazyLoads();
+		}
+	}
+
+	function finishAllLazyLoads():Void {
+		for (kind in segmentKinds) {
+			kind.endSegment();
+			kind.savedSegmentKeys = null;
+			kind.activeKeySegment = -1;
+		}
+		for (tableIdx in 0...tablesLoadedCount)
+			tables[tableIdx].finishLoad();
+		loadedSegments = [];
+		segmentKinds = [];
+		tablesLoadedCount = 0;
 	}
 
 	/**
@@ -488,5 +690,30 @@ class QueryDatabase {
 		}
 		path.push(kinds[kind].describe(key));
 		return path;
+	}
+}
+
+/** Per-segment metadata kept by `QueryDatabase` while any persisted kind's load is deferred. */
+private class LoadedSegment {
+	public final index:Int;
+	public final input:compiler.query.QueryStore.QueryStoreReader;
+	public final bySaved:Array<Null<QueryKindBase>>;
+	public final load:compiler.query.QueryStore.QueryStoreLoad;
+	public final sectionStarts:Array<Int>;
+	public final keysLoaded:Array<Bool>;
+	public var nextTableAt:Int;
+	public var tablesLoaded:Int = 0;
+	public final tableStates:Array<Dynamic> = [];
+
+	public function new(index:Int, input:compiler.query.QueryStore.QueryStoreReader,
+			bySaved:Array<Null<QueryKindBase>>, load:compiler.query.QueryStore.QueryStoreLoad,
+			sectionStarts:Array<Int>, keysLoaded:Array<Bool>, nextTableAt:Int) {
+		this.index = index;
+		this.input = input;
+		this.bySaved = bySaved;
+		this.load = load;
+		this.sectionStarts = sectionStarts;
+		this.keysLoaded = keysLoaded;
+		this.nextTableAt = nextTableAt;
 	}
 }

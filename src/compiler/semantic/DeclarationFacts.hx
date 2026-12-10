@@ -173,10 +173,13 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	final printsRemoved:Map<String, Bool> = [];
 
 	/** The prints module `module`'s declarations last gave their facts, or null when it has none: its declarations are new. */
-	public inline function printsOf(module:String):Null<compiler.semantic.DeclarationPrints.ModulePrints>
+	public inline function printsOf(module:String):Null<compiler.semantic.DeclarationPrints.ModulePrints> {
+		ensureLoaded();
 		return prints.get(module);
+	}
 
 	public function setPrints(module:String, modulePrints:compiler.semantic.DeclarationPrints.ModulePrints):Void {
+		ensureLoaded();
 		var before = prints.get(module);
 		prints.set(module, modulePrints);
 		// Prints made again to what they were leave the store's as they are.
@@ -186,11 +189,13 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** Drops the prints of a module that left the program: when it comes back, its declarations are new. */
-	public function removePrints(module:String):Void
+	public function removePrints(module:String):Void {
+		ensureLoaded();
 		if (prints.remove(module)) {
 			printsChangedAt.remove(module);
 			printsRemoved.set(module, true);
 		}
+	}
 
 	/** Registers the table as `database`'s first kind, so that a fact's id is its read. */
 	public function new(database:compiler.query.QueryDatabase) {
@@ -200,6 +205,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			throw new compiler.core.InternalError("the declaration facts must be their database's first kind");
 		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(writeFact, readFact);
 	}
+
+	override function supportsLazyLoad():Bool
+		return true;
 
 	/** A fact in a store: its aspect, then its name, which the facts of every aspect of one declaration share. */
 	function writeFact(id:Int, output:compiler.query.QueryStore.QueryStoreWriter):Void {
@@ -211,7 +219,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var aspect = input.int(), name = input.text();
 		if (aspect < 0 || aspect > (FactAspect.WireAliases:Int))
 			return -1;
-		return id(cast aspect, name);
+		return rawId(cast aspect, name);
 	}
 
 	/**
@@ -219,6 +227,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * them. The revision stays, so a fact named again is new.
 	 */
 	public function clear():Void {
+		cancelPendingLoad();
 		ids = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
 		memberIds = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
 		aspects = [];
@@ -268,6 +277,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** The fact `aspect` of `name`, made the first time it is named. */
 	public function id(aspect:FactAspect, name:String):Int {
+		ensureLoaded();
+		return rawId(aspect, name);
+	}
+
+	function rawId(aspect:FactAspect, name:String):Int {
 		var table = ids[aspect], known = table.get(name);
 		if (known != null)
 			return known;
@@ -284,6 +298,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** The fact `aspect` of `owner.member`, as `id` gives it, with the name built only the first time the member is named. */
 	public function memberId(aspect:FactAspect, owner:String, member:String):Int {
+		ensureLoaded();
 		var owners = memberIds[aspect], members = owners.get(owner);
 		if (members == null) {
 			members = [];
@@ -292,28 +307,36 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var known = members.get(member);
 		if (known != null)
 			return known;
-		var made = id(aspect, owner + "." + member);
+		var made = rawId(aspect, owner + "." + member);
 		members.set(member, made);
 		return made;
 	}
 
 	/** The fact `aspect` of `name`, or -1 when nothing named it yet: nothing read it, so nothing needs to see it change. */
 	public function existing(aspect:FactAspect, name:String):Int {
+		ensureLoaded();
 		var known = ids[aspect].get(name);
 		return known == null ? -1 : known;
 	}
 
-	public inline function aspect(id:Int):FactAspect
+	public inline function aspect(id:Int):FactAspect {
+		ensureLoaded();
 		return cast aspects[id];
+	}
 
-	public inline function name(id:Int):String
+	public inline function name(id:Int):String {
+		ensureLoaded();
 		return names[id];
+	}
 
-	public inline function changedRevision(id:Int):Int
+	public inline function changedRevision(id:Int):Int {
+		ensureLoaded();
 		return printChangedAt[id];
+	}
 
 	/** Records that fact `id`'s print changed in this build. */
 	public function changed(id:Int):Void {
+		ensureLoaded();
 		logChange(id);
 		if (declares(cast aspects[id]))
 			declarationsChangedAt = revision;
@@ -324,6 +347,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** Records that the type whose `Shape` fact is `id` may be of another kind from this build on (`kindChangedAt`). */
 	public function kindChanged(id:Int):Void {
+		ensureLoaded();
 		logChange(id);
 		declarationsChangedAt = revision;
 		kindChangedAt[id] = revision;
@@ -361,6 +385,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * (`setDependencies`); null when the changes that far back are no longer known.
 	 */
 	public function changesSince(since:Int):Null<Array<Int>> {
+		ensureLoaded();
 		if (since < logStart)
 			return null;
 		var seen:Map<Int, Bool> = [], found:Array<Int> = [], through = false;
@@ -415,6 +440,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * and its readers read what they use of it themselves.
 	 */
 	public function setDependencies(id:Int, through:Null<Array<Int>>):Void {
+		ensureLoaded();
 		if (!sameIds(dependencies[id], through))
 			stateChangedAt[id] = revision;
 		dependencies[id] = through;
@@ -432,11 +458,18 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** The facts fact `id` goes through, as `setDependencies` gave them; null for none. */
-	public inline function dependenciesOf(id:Int):Null<Array<Int>>
+	public inline function dependenciesOf(id:Int):Null<Array<Int>> {
+		ensureLoaded();
 		return dependencies[id];
+	}
 
 	/** Records that shape fact `id` is a typedef's or an abstract's, which the types naming it expand. */
 	public function markExpanded(id:Int):Void {
+		ensureLoaded();
+		rawMarkExpanded(id);
+	}
+
+	function rawMarkExpanded(id:Int):Void {
 		while (expanded.length <= id)
 			expanded.push(false);
 		if (!expanded[id])
@@ -588,6 +621,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * declaration that reads another that reads it) get the latest change of all of them.
 	 */
 	public function firstChanged(record:UnitReads):Int {
+		ensureLoaded();
 		var through = -1;
 		for (fact in record.reads)
 			if (printChangedAt[fact] > record.revision)
@@ -598,6 +632,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	override function changedSince(since:Int):Bool {
+		if (pendingDatabase != null)
+			return false;
 		for (id in 0...stateChangedAt.length)
 			if (stateChangedAt[id] > since)
 				return true;
@@ -695,6 +731,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		loadedMemosAt = input.tell();
 	}
 
+	override function captureKeyState():Dynamic
+		return {ids: loadedIds, memosAt: loadedMemosAt};
+
+	override function restoreKeyState(state:Dynamic):Void {
+		var saved:{ids:Array<Int>, memosAt:Int} = state;
+		loadedIds = saved.ids;
+		loadedMemosAt = saved.memosAt;
+	}
+
 	override function loadedRead(saved:Int):Int
 		return saved >= 0 && saved < loadedIds.length ? loadedIds[saved] : -1;
 
@@ -707,7 +752,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			kindChangedAt[id] = input.int();
 			var at = input.int();
 			if (input.int() != 0)
-				markExpanded(id);
+				rawMarkExpanded(id);
 			stateChangedAt[id] = at;
 			var count = input.int();
 			dependencies[id] = count < 0 ? null : [for (_ in 0...count) loadedFact(input.int())];
@@ -773,11 +818,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		loadedIds = [];
 
 	/** Calls `each` with every fact of `aspect` named so far. */
-	public function forEach(aspect:FactAspect, each:(id:Int, name:String) -> Void):Void
+	public function forEach(aspect:FactAspect, each:(id:Int, name:String) -> Void):Void {
+		ensureLoaded();
 		for (name => id in ids[aspect])
 			each(id, name);
+	}
 
 	/** How many facts the table holds. */
-	public function size():Int
+	public function size():Int {
+		ensureLoaded();
 		return names.length;
+	}
 }

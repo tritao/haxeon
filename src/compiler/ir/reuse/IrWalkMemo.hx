@@ -109,12 +109,22 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		return this;
 	}
 
+	override function supportsLazyLoad():Bool
+		return true;
+
+	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
+		return table;
+
+	override function finishLoad():Void
+		settled = true;
+
 	/**
 	 * Brings each key up to date with `program`, the walk's `functions` in order, what its caller gives it as names and type ids, and,
 	 * with `read`, the functions' summaries.
 	 */
 	public function settle(database:QueryDatabase, program:IrProgram, functions:Array<IrFunction>, given:Array<String>,
 			givenTypes:Array<Int>, read:Null<IrFunction->S>):Void {
+		ensureLoaded();
 		// A memo verified in this revision is told apart from what changes now by a revision of its own.
 		var revision = verified == database.revision ? database.advance() : database.revision,
 			known = tables,
@@ -222,6 +232,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	/** Starts a walk: the keys read until `end` are the memo's. */
 	public function begin(database:QueryDatabase):Void {
+		ensureLoaded();
 		checking = database.checkReuse;
 		walks++;
 		reads.truncate(0);
@@ -251,11 +262,14 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	}
 
 	/** The summary this walk settled for `fn`, whose key is `key`, when it settled that object, else null. */
-	public function settledSummary(key:Int, fn:IrFunction):Null<S>
+	public function settledSummary(key:Int, fn:IrFunction):Null<S> {
+		ensureLoaded();
 		return key < summaries.length && functions[key] == fn ? summaries[key] : null;
+	}
 
 	/** The summary of `fn`, one of the functions settled, recorded as a read of the walk under way. */
 	public function summary(fn:IrFunction):S {
+		ensureLoaded();
 		var key = settledKey(fn, "summary"), known = key < summaries.length ? summaries[key] : null, read = reader;
 		if (known == null) {
 			if (read == null || key >= summaries.length)
@@ -272,6 +286,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	/** Records that the walk under way reads the types of the arguments and result of `fn`, one of the functions settled. */
 	public function signature(fn:IrFunction):Void {
+		ensureLoaded();
 		var key = settledKey(fn, "signature");
 		if (recording && readMarks[key] & 2 == 0) {
 			readMarks[key] |= 2;
@@ -289,15 +304,17 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		return key;
 	}
 
-	override public function changedAt(database:QueryDatabase, key:Int):Int
+	override public function changedAt(database:QueryDatabase, key:Int):Int {
+		ensureLoaded();
 		return key < changes.length ? changes[key] : database.revision;
+	}
 
 	override public function describe(key:Int):String
 		return kindName + "(" + (key == 0 ? "program" : (key & 1 == 1 ? "summary of " : "signature of ")
 			+ compiler.ir.model.IrSymbol.ofFunctionKey((key - 1) >> 1).name) + ")";
 
 	override function changedSince(since:Int):Bool
-		return table != null && changedIn > since;
+		return pendingDatabase == null && table != null && changedIn > since;
 
 	/**
 	 * Writes the memo: whether there is one, then the digest of its tables, what it was given, its functions in order (each by its
@@ -392,6 +409,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	}
 
 	public function clear():Void {
+		cancelPendingLoad();
+		settled = true;
 		storedTables = null;
 		changedIn = 0;
 		tables = null;

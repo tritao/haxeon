@@ -34,7 +34,7 @@ class CompilerDriver {
 			?published:() -> Void, ?diagnostics:String->Void):CompileResult {
 		if (cancellation != null)
 			cancellation.check();
-		return compilePrepared(prepare(request, progress, session), cancellation, published, diagnostics);
+		return compileWithStoreFallback(request, progress, session, false, cancellation, published, diagnostics);
 	}
 
 	/**
@@ -47,9 +47,8 @@ class CompilerDriver {
 			@:escaping diagnostics:String->Void):Void {
 		var startedAt = Sys.time() * 1000.0, stored = session.storedBuild(request);
 		if (stored == null) {
-			var run = prepare(request, progress, session);
-			run.compiler.releaseSyntaxAfterTyping = true;
-			session.recordBuild(request, compilePrepared(run, null, null, diagnostics));
+			session.recordBuild(request,
+				compileWithStoreFallback(request, progress, session, true, null, null, diagnostics));
 			return;
 		}
 		var printer = new DiagnosticPrinter(request, session.sourcePlaces);
@@ -61,6 +60,24 @@ class CompilerDriver {
 		if (request.verbosity.atLeast(Verbosity.Normal))
 			progress("compiled " + Std.string(request.paths.length) + " source files -> " + request.output
 				+ " (stored result)");
+	}
+
+	static function compileWithStoreFallback(request:CompilerRequest, @:escaping progress:Null<String->Void>,
+			session:Null<CompilerSession>, releaseSyntax:Bool, cancellation:Null<CancellationToken>,
+			published:Null<() -> Void>, diagnostics:Null<String->Void>):CompileResult {
+		var run = prepare(request, progress, session);
+		if (releaseSyntax)
+			run.compiler.releaseSyntaxAfterTyping = true;
+		try {
+			return compilePrepared(run, cancellation, published, diagnostics);
+		} catch (error:compiler.query.QueryStore.StoreUnreadable) {
+			if (!run.compilerSession.discardUnreadableStore(run.report, error.message))
+				throw error;
+			run = prepare(request, progress, run.compilerSession);
+			if (releaseSyntax)
+				run.compiler.releaseSyntaxAfterTyping = true;
+			return compilePrepared(run, cancellation, published, diagnostics);
+		}
 	}
 
 	static function prepare(request:CompilerRequest, @:escaping progress:Null<String->Void>,

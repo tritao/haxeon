@@ -24,7 +24,7 @@ class IrNamedHelpers {
 			IrStageMemos.functionName))
 			.persistAs(IrStageMemos.functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _, output) -> output.int(table.numberOf(fn)),
-			(input, _) -> table.loadedAt(input.int())));
+			(input, _) -> table.loadedAt(input.int())), table);
 	}
 
 	/**

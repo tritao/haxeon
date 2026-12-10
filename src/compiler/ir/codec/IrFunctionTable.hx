@@ -323,6 +323,15 @@ class IrFunctionTable extends QueryObjectTable {
 		writing = null;
 	}
 
+	override function captureSegmentState():Dynamic
+		return {identities: reading, versions: loadedVersions};
+
+	override function restoreSegmentState(state:Dynamic):Void {
+		var saved:{identities:Null<IrIdentityReader>, versions:Map<Int, Int>} = state;
+		reading = saved.identities;
+		loadedVersions = saved.versions;
+	}
+
 	function finishLoad():Void {
 		loaded = [];
 		loadedBodies = [];

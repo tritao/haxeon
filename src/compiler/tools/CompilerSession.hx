@@ -584,6 +584,20 @@ class CompilerSession {
 	var storeName:Null<{configuration:String, name:String}> = null;
 
 	/**
+	 * Discards a query store whose body failed block checksum verification during lazy loading, resetting the session so the
+	 * driver can re-prepare and rebuild cold without failing the build (ADR 0025, D1).
+	 */
+	public function discardUnreadableStore(report:String->Void, message:String):Bool {
+		var store = queryStore;
+		if (store == null)
+			return false;
+		report("query store discarded: " + message);
+		QueryStoreFiles.discard(store);
+		reset();
+		return true;
+	}
+
+	/**
 	 * A new compiler whose database starts from the query store in `store`, a session's of `identity`. A store that cannot be read
 	 * (`StoreUnreadable`: damaged, cut short, gone under the reader) is discarded, and the compiler starts empty. An error over
 	 * data that read whole is the compiler's, and is not hidden.

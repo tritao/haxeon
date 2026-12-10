@@ -412,7 +412,7 @@ class IrStageQueries {
 			readKey) : IrStageMemos.functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, slot, output) -> write(table, fn, slot,
 			output),
-			(input, slot) -> read(table, input, slot)));
+			(input, slot) -> read(table, input, slot)), table);
 	}
 
 	/** The key a store holds as `writeKey` wrote it: its function's name is resolved once per segment (`functionKeys`). */
@@ -651,7 +651,7 @@ class IrContributionSummary<T> {
 			var item = codec.read(table, input, texts[key]);
 			if (awaited.remove(key))
 				items[key] = item;
-		}, (version, output) -> table.version(version, output), input -> table.loadedVersion(input));
+		}, (version, output) -> table.version(version, output), input -> table.loadedVersion(input), table);
 
 	/** The keys a store named that this process had not, until their items are read. */
 	final awaited:Map<Int, Bool> = [];
@@ -790,7 +790,7 @@ class IrKeptKey<V> implements IrContributionDeclaration {
 			key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name))
 			.persistAs(IrStageMemos.functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<V>((value, _, output) -> write(value, table, output),
-			(input, _) -> read(table, input)));
+			(input, _) -> read(table, input)), table);
 	}
 
 	/** The session's kind of these values. */

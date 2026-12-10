@@ -68,6 +68,19 @@ class QuerySummary extends QueryKindBase {
 	var readItem:Null<(Int, compiler.query.QueryStore.QueryStoreReader) -> Void> = null;
 	var writeFrom:Null<(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
 	var readFrom:Null<compiler.query.QueryStore.QueryStoreReader->Int> = null;
+	var requiredStoreTable:Null<compiler.query.QueryStore.QueryObjectTable> = null;
+
+	override function supportsLazyLoad():Bool
+		return true;
+
+	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
+		return requiredStoreTable;
+
+	override function needsAllTables():Bool
+		return writeKey != null && requiredStoreTable == null;
+
+	override function finishLoad():Void
+		settled = !opened;
 
 	/** While a segment loads: by the key it wrote, this process's key, and the revision the key changed at. */
 	var loadedKeys:Array<Int> = [];
@@ -97,7 +110,8 @@ class QuerySummary extends QueryKindBase {
 			@:escaping writeItem:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
 			@:escaping readItem:(Int, compiler.query.QueryStore.QueryStoreReader) -> Void,
 			@:escaping writeFrom:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
-			@:escaping readFrom:compiler.query.QueryStore.QueryStoreReader->Int):QuerySummary {
+			@:escaping readFrom:compiler.query.QueryStore.QueryStoreReader->Int,
+			?table:compiler.query.QueryStore.QueryObjectTable):QuerySummary {
 		keyIdentity = contributors;
 		this.writeKey = writeKey;
 		this.readKey = readKey;
@@ -105,11 +119,13 @@ class QuerySummary extends QueryKindBase {
 		this.readItem = readItem;
 		this.writeFrom = writeFrom;
 		this.readFrom = readFrom;
+		this.requiredStoreTable = table;
 		return this;
 	}
 
 	/** Starts a run of contributions. A run left open by a build that stopped is started again: what it gave stays given. */
 	public function open(database:QueryDatabase):Void {
+		ensureLoaded();
 		opened = true;
 		settled = false;
 		run++;
@@ -182,8 +198,10 @@ class QuerySummary extends QueryKindBase {
 	}
 
 	/** The contribution `contributor` gave last, or null. */
-	public function contribution(contributor:Int):Null<Array<Int>>
+	public function contribution(contributor:Int):Null<Array<Int>> {
+		ensureLoaded();
 		return contributor < contributions.length ? contributions[contributor] : null;
+	}
 
 	inline function markGiven(contributor:Int):Void {
 		if (givenIn[contributor] == run)
@@ -217,6 +235,7 @@ class QuerySummary extends QueryKindBase {
 
 	/** Whether some contributor names `key`, recorded as a read of that key. */
 	public function has(database:QueryDatabase, key:Int):Bool {
+		ensureLoaded();
 		readable();
 		if (key >= keyLimit)
 			keyLimit = key + 1;
@@ -229,12 +248,14 @@ class QuerySummary extends QueryKindBase {
 	 * `IrTypeIds`) must not decide the order of what a stage outputs: it orders them as the program does.
 	 */
 	public function keys(database:QueryDatabase):Array<Int> {
+		ensureLoaded();
 		readable();
 		database.record(this, 0);
 		return [for (key in 0...counts.length) if (counts[key] > 0) key];
 	}
 
 	override public function changedAt(database:QueryDatabase, key:Int):Int {
+		ensureLoaded();
 		readable();
 		return key < changes.length ? changes[key] : 0;
 	}
@@ -275,7 +296,7 @@ class QuerySummary extends QueryKindBase {
 	}
 
 	override function changedSince(since:Int):Bool {
-		if (writeKey == null)
+		if (pendingDatabase != null || writeKey == null)
 			return false;
 		for (contributor in 0...givenAt.length)
 			if (givenAt[contributor] > since || retractedAt[contributor] > since)
@@ -328,6 +349,22 @@ class QuerySummary extends QueryKindBase {
 		}
 		loadedWhole = input.int();
 		loadedMemosAt = input.tell();
+	}
+
+	override function captureKeyState():Dynamic
+		return {
+			keys: loadedKeys,
+			changes: loadedChanges,
+			whole: loadedWhole,
+			memosAt: loadedMemosAt
+		};
+
+	override function restoreKeyState(state:Dynamic):Void {
+		var saved:{keys:Array<Int>, changes:Array<Int>, whole:Int, memosAt:Int} = state;
+		loadedKeys = saved.keys;
+		loadedChanges = saved.changes;
+		loadedWhole = saved.whole;
+		loadedMemosAt = saved.memosAt;
 	}
 
 	override function loadedRead(saved:Int):Int {

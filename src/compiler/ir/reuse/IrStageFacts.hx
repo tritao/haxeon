@@ -102,6 +102,12 @@ class IrStageFacts extends QueryKindBase {
 			keyIdentity = compiler.query.QueryStore.QueryKeyIdentity.byName(factName, factOf);
 	}
 
+	override function supportsLazyLoad():Bool
+		return true;
+
+	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
+		return table;
+
 	/** Divides a fact's space, kind and key in the name a store gives it: no stage's name holds it. */
 	static inline final NAME_PART_END = "\n";
 
@@ -113,7 +119,7 @@ class IrStageFacts extends QueryKindBase {
 		var kind = spaceEnd < 0 || kindEnd < 0 ? null : Std.parseInt(name.substring(spaceEnd + 1, kindEnd));
 		if (kind == null || kind < 0)
 			throw new compiler.core.InternalError("invalid fact name in query store");
-		return id(spaceFor(name.substr(0, spaceEnd)), kind, name.substr(kindEnd + 1));
+		return rawId(spaceFor(name.substr(0, spaceEnd)), kind, name.substr(kindEnd + 1));
 	}
 
 	/** The space of `stage`, made the first time it is named. */
@@ -140,6 +146,7 @@ class IrStageFacts extends QueryKindBase {
 	 * facts verified does not hold over this run's.
 	 */
 	public function run(database:Null<QueryDatabase>, stage:String, source:IrFactSource):Int {
+		ensureLoaded();
 		var space = spaceFor(stage);
 		sources[space] = source;
 		source.space = space;
@@ -155,6 +162,11 @@ class IrStageFacts extends QueryKindBase {
 
 	/** The id of the fact `key` of `kind` in `space`, made the first time it is named. */
 	public function id(space:Int, kind:Int, key:String):Int {
+		ensureLoaded();
+		return rawId(space, kind, key);
+	}
+
+	function rawId(space:Int, kind:Int, key:String):Int {
 		var byKind = ids[space];
 		while (byKind.length <= kind)
 			byKind.push([]);
@@ -195,6 +207,7 @@ class IrStageFacts extends QueryKindBase {
 
 	/** The value of fact `id` in its space's run, recorded as a read of the query being computed, if any. */
 	public function read(database:Null<QueryDatabase>, id:Int):Int {
+		ensureLoaded();
 		if (database == null) {
 			if (computedIn[id] != runs[spaceOf[id]])
 				compute(id, 0);
@@ -206,6 +219,7 @@ class IrStageFacts extends QueryKindBase {
 	}
 
 	override public function changedAt(database:QueryDatabase, key:Int):Int {
+		ensureLoaded();
 		if (key >= spaceOf.length || spaceOf[key] < 0)
 			return database.revision;
 		bring(database, key);
@@ -237,15 +251,20 @@ class IrStageFacts extends QueryKindBase {
 	}
 
 	/** The revision the run of `space` before the one under way started in, 0 for none. */
-	public inline function previousRun(space:Int):Int
+	public inline function previousRun(space:Int):Int {
+		ensureLoaded();
 		return previousRuns[space];
+	}
 
 	/** The run of `space` under way (`run`), a number no other run of any space has. */
-	public inline function runOf(space:Int):Int
+	public inline function runOf(space:Int):Int {
+		ensureLoaded();
 		return runs[space];
+	}
 
 	/** Records that the memo in `slot` of the kind of the stage whose space has fact `id` read it (`markReaders`). */
 	public function addReader(id:Int, slot:Int):Void {
+		ensureLoaded();
 		var head = readerHead[id];
 		if (head != 0 && edgeReader[head - 1] == slot)
 			return;
@@ -260,6 +279,7 @@ class IrStageFacts extends QueryKindBase {
 	 * it takes the others as they are.
 	 */
 	public function markReaders(database:QueryDatabase, space:Int, stage:IrFactReaders):Bool {
+		ensureLoaded();
 		readerKinds[space] = stage;
 		var revision = database.revision, run = runs[space], marked = false;
 		for (id in spaceFacts[space]) {
@@ -307,6 +327,8 @@ class IrStageFacts extends QueryKindBase {
 
 	/** Drops every reader, for a compile that keeps no session (`IrStageMemos.clear`). */
 	public function clearReaders():Void {
+		if (pendingDatabase != null)
+			return;
 		for (id in 0...readerHead.length)
 			readerHead[id] = 0;
 		edgeReader = [];
@@ -329,6 +351,7 @@ class IrStageFacts extends QueryKindBase {
 
 	/** A number for `text`, the same every time it is asked for in the session and different for another text. */
 	public function intern(text:String):Int {
+		ensureLoaded();
 		var known = interned.get(text);
 		if (known != null)
 			return known;
@@ -338,13 +361,17 @@ class IrStageFacts extends QueryKindBase {
 	}
 
 	/** The number `intern` gave `text`, or 0 when it gave none: for comparing a print with a fact's value without keeping it. */
-	public function internedAs(text:String):Int
+	public function internedAs(text:String):Int {
+		ensureLoaded();
 		return interned.get(text) ?? 0;
+	}
 
 	/** The numbers `intern` gave that a segment holds: those above it are written by the next. */
 	var internedSaved = 0;
 
 	override function changedSince(since:Int):Bool {
+		if (pendingDatabase != null)
+			return false;
 		if (lastInterned > internedSaved)
 			return true;
 		for (id in 0...spaceOf.length)
@@ -419,6 +446,15 @@ class IrStageFacts extends QueryKindBase {
 		loadedMemosAt = input.tell();
 	}
 
+	override function captureKeyState():Dynamic
+		return {ids: loadedIds, memosAt: loadedMemosAt};
+
+	override function restoreKeyState(state:Dynamic):Void {
+		var saved:{ids:Array<Int>, memosAt:Int} = state;
+		loadedIds = saved.ids;
+		loadedMemosAt = saved.memosAt;
+	}
+
 	override function loadedRead(saved:Int):Int
 		return saved < loadedIds.length ? loadedIds[saved] : -1;
 
@@ -456,10 +492,12 @@ class IrStageFacts extends QueryKindBase {
 	override function endSegment():Void
 		loadedIds = [];
 
-	override public function describe(key:Int):String
+	override public function describe(key:Int):String {
+		ensureLoaded();
 		return key >= spaceOf.length
 			|| spaceOf[key] < 0 ? "a dropped fact" : spaceNames[spaceOf[key]] + " " + kinds[key] + " "
 			+ keys[key];
+	}
 
 	/**
 	 * Lets go of the stages that computed this build's facts, then drops the facts no build read since `since`, when they outnumber

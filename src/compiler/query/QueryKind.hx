@@ -139,6 +139,61 @@ class QueryKindBase {
 	/** Where in a store being loaded this kind's memos start, after its keys (`loadKeys`). */
 	var loadedMemosAt = -1;
 
+	/** The database holding a deferred query store load for this kind; null once loaded or when none is pending. */
+	@:allow(compiler.query)
+	var pendingDatabase:Null<QueryDatabase> = null;
+
+	/** For a multi-segment deferred load: which segment's key state is currently active in this kind, and saved states per segment. */
+	@:allow(compiler.query)
+	var activeKeySegment = -1;
+
+	@:allow(compiler.query)
+	var savedSegmentKeys:Null<Array<Dynamic>> = null;
+
+	/** Whether this kind supports deferred loading from a query store (`QueryDatabase.load`). */
+	@:allow(compiler.query)
+	function supportsLazyLoad():Bool
+		return false;
+
+	/** The last object table this kind needs loaded before `loadMemos` runs, or null for none (`needsAllTables` when true). */
+	@:allow(compiler.query)
+	function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
+		return null;
+
+	/** Whether this kind needs all object tables loaded before `loadMemos` runs when `requiredTable()` is null. */
+	@:allow(compiler.query)
+	function needsAllTables():Bool
+		return false;
+
+	/** Called when `QueryDatabase.load` defers loading this kind. */
+	@:allow(compiler.query)
+	function onDeferLoad():Void
+		settled = false;
+
+	/** Loads this kind's deferred keys and memos from its query store if pending. */
+	public inline function ensureLoaded():Void {
+		var db = pendingDatabase;
+		if (db != null)
+			db.ensureKindLoaded(this);
+	}
+
+	/** Cancels any pending deferred load when this kind is explicitly cleared. */
+	inline function cancelPendingLoad():Void {
+		var db = pendingDatabase;
+		if (db != null)
+			db.cancelLazyKind(this);
+	}
+
+	/** Captures key state read by `loadKeys` for multi-segment deferred loads. */
+	@:allow(compiler.query)
+	function captureKeyState():Dynamic
+		return loadedMemosAt;
+
+	/** Restores key state captured by `captureKeyState` for multi-segment deferred loads. */
+	@:allow(compiler.query)
+	function restoreKeyState(state:Dynamic):Void
+		loadedMemosAt = state;
+
 	/**
 	 * Writes the kind to a store's segment: every key it holds a memo for, which a load reads before any kind's memos (`loadKeys`),
 	 * so that a read of any of them can be found again (`loadedRead`); then the memos computed or changed after revision `since`
@@ -379,6 +434,15 @@ class QueryKind<V> extends QueryKindBase {
 			memos[key] = memo;
 			markValueless(key, true);
 		}
+	}
+
+	override function captureKeyState():Dynamic
+		return {keys: loadedKeys, memosAt: loadedMemosAt};
+
+	override function restoreKeyState(state:Dynamic):Void {
+		var saved:{keys:Array<Int>, memosAt:Int} = state;
+		loadedKeys = saved.keys;
+		loadedMemosAt = saved.memosAt;
 	}
 
 	override function endSegment():Void

@@ -83,8 +83,15 @@ class IrFunctionValues<V> extends QueryKindBase {
 		return this;
 	}
 
+	override function supportsLazyLoad():Bool
+		return true;
+
+	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
+		return table;
+
 	/** The value made from `fn`; null when there is none, and the caller makes it (`keep`). */
 	public function of(fn:IrFunction):Null<V> {
+		ensureLoaded();
 		var entry = entryOf(fn.symbol.functionKey(), fn.version);
 		if (entry < 0)
 			return null;
@@ -150,6 +157,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 
 	/** Keeps `value`, made from `fn` alone, and returns it. */
 	public function keep(fn:IrFunction, value:V):V {
+		ensureLoaded();
 		var revision = database.revision;
 		keptAt[set(fn.symbol.functionKey(), fn.version, value, revision)] = revision;
 		return value;
@@ -209,7 +217,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 	}
 
 	override function changedSince(since:Int):Bool {
-		if (codec == null)
+		if (pendingDatabase != null || codec == null)
 			return false;
 		for (entry in 0...from.length)
 			if (from[entry] != 0 && keptAt[entry] > since)
@@ -258,7 +266,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 
 	/** Frees the entries no build asked for since `since`, unlinking each from its key's chain. */
 	override public function sweep(since:Int):Int {
-		if (usedAt < since || !grown)
+		if (pendingDatabase != null || usedAt < since || !grown)
 			return 0;
 		grown = false;
 		var dropped = 0;

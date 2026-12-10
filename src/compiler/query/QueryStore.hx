@@ -807,10 +807,20 @@ class QueryStoreReader {
  */
 class QueryStoreLoad {
 	final bySaved:Array<Null<QueryKindBase>>;
+	final database:Null<QueryDatabase>;
+	final segment:Int;
+	final keysLoaded:Null<Array<Bool>>;
+	final multiSegment:Bool;
 
 	@:allow(compiler.query.QueryDatabase)
-	function new(bySaved:Array<Null<QueryKindBase>>)
+	function new(bySaved:Array<Null<QueryKindBase>>, ?database:QueryDatabase, segment:Int = 0,
+			?keysLoaded:Array<Bool>, multiSegment:Bool = false) {
 		this.bySaved = bySaved;
+		this.database = database;
+		this.segment = segment;
+		this.keysLoaded = keysLoaded;
+		this.multiSegment = multiSegment;
+	}
 
 	/** The read `saved` as this process records it, or -1 when what it read is not in this process: its reader is dropped. */
 	public function read(saved:Int):Int {
@@ -818,6 +828,9 @@ class QueryStoreLoad {
 		var kind = index < bySaved.length ? bySaved[index] : null;
 		if (kind == null)
 			return -1;
+		var db = database, loaded = keysLoaded;
+		if (db != null && loaded != null && (multiSegment || !loaded[kind.index]))
+			db.ensureKeysLoaded(kind, segment);
 		var key = kind.loadedRead(QueryRead.key(saved));
 		return key < 0 ? -1 : QueryRead.of(kind.index, key);
 	}
@@ -872,6 +885,15 @@ abstract class QueryObjectTable {
 	/** Ends a load: the objects by number are no longer needed, only the numbers of the objects. */
 	@:allow(compiler.query)
 	abstract function finishLoad():Void;
+
+	/** Captures any per-segment load state that a later segment's `load` would overwrite, for deferred multi-segment loads. */
+	@:allow(compiler.query)
+	function captureSegmentState():Dynamic
+		return null;
+
+	/** Restores per-segment load state captured by `captureSegmentState` before a kind reads that segment's memos. */
+	@:allow(compiler.query)
+	function restoreSegmentState(state:Dynamic):Void {}
 }
 
 /**

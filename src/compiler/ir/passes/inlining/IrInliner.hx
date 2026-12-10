@@ -253,11 +253,11 @@ class IrInlineQueries {
 			name)
 			.persistAs(identity, new compiler.query.QueryStore.QueryValueCodec<IrInlineCallee>((callee, _,
 			output) -> IrInlineCallee.write(table, callee, output),
-			(input, _) -> IrInlineCallee.read(table, input))));
+			(input, _) -> IrInlineCallee.read(table, input)), table));
 		forms.persistAs(identity,
 			new compiler.query.QueryStore.QueryValueCodec<IrInlinedForm>((form, slot, output) -> writeForm(table, form,
 			slot, output),
-			(input, slot) -> readForm(table, input, slot)));
+			(input, slot) -> readForm(table, input, slot)), table);
 	}
 
 	function writeForm(table:compiler.ir.codec.IrFunctionTable, form:IrInlinedForm, slot:Int,

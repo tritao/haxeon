@@ -58,17 +58,22 @@ class RecordedQueryKind extends QueryKindBase {
 	}
 
 	/** `key`'s result, or null for none. */
-	public inline function result(key:Int):Null<RecordedResult>
+	public inline function result(key:Int):Null<RecordedResult> {
+		ensureLoaded();
 		return key < results.length ? results[key] : null;
+	}
 
 	/** Every key that has a result is below this. */
 	public var resultLimit(get, never):Int;
 
-	inline function get_resultLimit():Int
+	inline function get_resultLimit():Int {
+		ensureLoaded();
 		return results.length;
+	}
 
 	/** Calls `each` with every result held: each key's as written so far, then each that undoing a write would restore. */
 	public function forEachResult(each:(key:Int, result:RecordedResult) -> Void):Void {
+		ensureLoaded();
 		for (key in 0...results.length) {
 			var held = results[key];
 			if (held != null)
@@ -90,6 +95,7 @@ class RecordedQueryKind extends QueryKindBase {
 
 	/** Sets `key`'s result, or removes it (null), in the transaction of the build in progress. */
 	public function write(key:Int, result:Null<RecordedResult>):Void {
+		ensureLoaded();
 		while (results.length <= key)
 			results.push(null);
 		undoCommits.push(OPEN);
@@ -100,6 +106,7 @@ class RecordedQueryKind extends QueryKindBase {
 
 	/** Calls `each` with every key the build in progress wrote (`write`) and the result it had before, in write order. */
 	public function forEachOpenWrite(each:(key:Int, before:Null<RecordedResult>) -> Void):Void {
+		ensureLoaded();
 		var index = undoCommits.length;
 		while (index > 0 && undoCommits[index - 1] == OPEN)
 			index--;
@@ -174,6 +181,7 @@ class RecordedQueryKind extends QueryKindBase {
 
 	/** The latest revision at which `key`, or anything it reads, changed. Memoized for the revision. */
 	public function latestChange(key:Int):Int {
+		ensureLoaded();
 		var revision = database.revision;
 		if (key < effectiveIn.length && effectiveIn[key] == revision)
 			return effective[key];

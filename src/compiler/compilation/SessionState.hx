@@ -459,7 +459,7 @@ class SessionState {
 				.persistAs(symbolKeys,
 				new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _,
 				output) -> output.int(functions.numberOf(fn)),
-				(input, _) -> functions.loadedAt(input.int()))));
+				(input, _) -> functions.loadedAt(input.int())), functions));
 			irGeneration = generation;
 			// An object holds typed declarations a store cannot: it is kept by its canonical encoding, so the printers made from an
 			// object a restarted build makes the same hold.
@@ -476,7 +476,7 @@ class SessionState {
 				.persistAs(symbolKeys,
 				new compiler.query.QueryStore.QueryValueCodec<IrStaticReferences>((references, _,
 				output) -> IrStaticReferences.write(references, output),
-				(input, _) -> IrStaticReferences.read(input))));
+				(input, _) -> IrStaticReferences.read(input)), functions));
 			var moduleInputs = inputs;
 			declarationKeys = queries.register(new ComputedQueryKind<ModuleDeclarationKeys>("declaration-keys",
 				(left, right) -> left == right, null, moduleInputs.moduleName, true));
