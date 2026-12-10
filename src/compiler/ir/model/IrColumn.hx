@@ -39,6 +39,14 @@ abstract IrColumn(IrColumnStorage) {
 	public inline function push(value:Int):Int
 		return this.push(value);
 
+	/** Appends 2 entries in one capacity check. */
+	public inline function push2(a:Int, b:Int):Void
+		this.push2(a, b);
+
+	/** Appends 3 entries in one capacity check. */
+	public inline function push3(a:Int, b:Int, c:Int):Void
+		this.push3(a, b, c);
+
 	/** Appends 4 entries in one capacity check. */
 	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void
 		this.push4(a, b, c, d);
@@ -46,6 +54,10 @@ abstract IrColumn(IrColumnStorage) {
 	/** Appends 5 entries in one capacity check. */
 	public inline function push5(a:Int, b:Int, c:Int, d:Int, e:Int):Void
 		this.push5(a, b, c, d, e);
+
+	/** Appends 7 entries in one capacity check. */
+	public inline function push7(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int, g:Int):Void
+		this.push7(a, b, c, d, e, f, g);
 
 	/** Appends all entries of `from` in one block copy. */
 	public inline function appendFrom(from:IrColumn):Void
@@ -71,6 +83,10 @@ abstract IrColumn(IrColumnStorage) {
 	public inline function assign(from:IrColumn):Void
 		this.assign(cast from);
 
+	/** Makes the column hold the `count` entries of `from` starting at `start`, copying the slice. */
+	public inline function assignSlice(from:IrColumn, start:Int, count:Int):Void
+		this.assignSlice(cast from, start, count);
+
 	/**
 	 * Empties the column and gives its block back to the collector at once, for the holder of its only reference: no other column
 	 * may share the block. On stock Haxe it empties the column.
@@ -85,12 +101,35 @@ abstract IrColumn(IrColumnStorage) {
 	public inline function insert(at:Int, value:Int):Void
 		this.insert(at, value);
 
+	/** Inserts 3 entries at `at` in one shift. */
+	public inline function insert3(at:Int, a:Int, b:Int, c:Int):Void
+		this.insert3(at, a, b, c);
+
+	/** Whether this column owns its own block (`capacity > 0`), rather than slicing a shared slab (`capacity == 0`). */
+	public inline function isOwned():Bool
+		return this.isOwned();
+
+	/** Whether this column has unused trailing capacity (`capacity > length`). */
+	public inline function hasSpareCapacity():Bool
+		return this.hasSpareCapacity();
+
+	/**
+	 * Frees the shared slab owned by a packed slice (`capacity == 0 && length > 0`) and returns true if a slab was freed;
+	 * otherwise releases an owned column (`capacity > 0`) and returns false.
+	 */
+	public inline function releaseOrFreeSlab(slabFreed:Bool):Bool
+		return this.releaseOrFreeSlab(slabFreed);
+
 	public inline function iterator():IrColumnIterator
 		return new IrColumnIterator(cast this);
 
 	/** Copies the column's `length` little-endian 32-bit integers into `target` from byte `at`. */
 	public inline function writeTo(target:haxe.io.Bytes, at:Int):Void
 		this.writeTo(target, at);
+
+	/** Copies `count` little-endian 32-bit integers starting at `start` into `target` from byte `at`. */
+	public inline function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
+		this.writeSliceTo(start, count, target, at);
 
 	/** A column holding `values`. */
 	/**
@@ -148,6 +187,27 @@ private class IrColumnStorage extends Span<Int> {
 		return ++length;
 	}
 
+	public inline function push2(a:Int, b:Int):Void {
+		var end = length + 2;
+		if (end > capacity)
+			grow(end);
+		var p = base.offset(length);
+		p.store(a);
+		p.offset(1).store(b);
+		length = end;
+	}
+
+	public inline function push3(a:Int, b:Int, c:Int):Void {
+		var end = length + 3;
+		if (end > capacity)
+			grow(end);
+		var p = base.offset(length);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		length = end;
+	}
+
 	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void {
 		var end = length + 4;
 		if (end > capacity)
@@ -170,6 +230,21 @@ private class IrColumnStorage extends Span<Int> {
 		p.offset(2).store(c);
 		p.offset(3).store(d);
 		p.offset(4).store(e);
+		length = end;
+	}
+
+	public inline function push7(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int, g:Int):Void {
+		var end = length + 7;
+		if (end > capacity)
+			grow(end);
+		var p = base.offset(length);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		p.offset(3).store(d);
+		p.offset(4).store(e);
+		p.offset(5).store(f);
+		p.offset(6).store(g);
 		length = end;
 	}
 
@@ -238,6 +313,16 @@ private class IrColumnStorage extends Span<Int> {
 		length = from.length;
 	}
 
+	public function assignSlice(from:IrColumnStorage, start:Int, count:Int):Void {
+		if (count == 0) {
+			length = 0;
+			return;
+		}
+		reserve(count);
+		CollectedBlocks.copy(base, 0, from.base, start * 4, count * 4);
+		length = count;
+	}
+
 	/** Holds the `count` entries of `bytes` from byte `at`, in a block of their size. */
 	public function take(bytes:haxe.io.Bytes, at:Int, count:Int):Void {
 		reserve(count);
@@ -250,6 +335,11 @@ private class IrColumnStorage extends Span<Int> {
 	public function writeTo(target:haxe.io.Bytes, at:Int):Void
 		if (length > 0)
 			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, 0, length * 4);
+
+	/** Copies `count` entries starting at `start` into `target` from byte `at`. */
+	public function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
+		if (count > 0)
+			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, start * 4, count * 4);
 
 	public function copy():IrColumnStorage {
 		var result = new IrColumnStorage();
@@ -270,6 +360,27 @@ private class IrColumnStorage extends Span<Int> {
 		capacity = 0;
 	}
 
+	public inline function isOwned():Bool
+		return capacity > 0;
+
+	public inline function hasSpareCapacity():Bool
+		return capacity > length;
+
+	public function releaseOrFreeSlab(slabFreed:Bool):Bool {
+		var freed = slabFreed;
+		if (capacity > 0)
+			CollectedBlocks.free(base);
+		else if (!freed && length > 0) {
+			CollectedBlocks.free(owner);
+			freed = true;
+		}
+		base = RawPtr.nullPtr();
+		owner = RawPtr.nullPtr();
+		length = 0;
+		capacity = 0;
+		return freed;
+	}
+
 	public function splice(start:Int, count:Int):Void {
 		if (start < 0 || count < 0 || start + count > length)
 			throw new InternalError('An IR column of $length entries has no entries $start...${start + count}');
@@ -286,6 +397,19 @@ private class IrColumnStorage extends Span<Int> {
 		length++;
 	}
 
+	public function insert3(at:Int, a:Int, b:Int, c:Int):Void {
+		if (at < 0 || at > length)
+			throw new InternalError('An IR column of $length entries cannot take 3 entries at $at');
+		grow(length + 3);
+		if (at < length)
+			CollectedBlocks.copy(base, (at + 3) * 4, base, at * 4, (length - at) * 4);
+		var p = base.offset(at);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		length += 3;
+	}
+
 	/** A slice of `slab` starting at `offset` entries with `count` entries copied from `source` (`capacity = 0`, owned by `slab`). */
 	public static function sliceFrom(slab:RawPtr<Int>, offset:Int, source:IrColumnStorage):IrColumnStorage {
 		var result = new IrColumnStorage();
@@ -295,6 +419,15 @@ private class IrColumnStorage extends Span<Int> {
 		result.length = count;
 		if (count > 0)
 			CollectedBlocks.copy(result.base, 0, source.base, 0, count * 4);
+		return result;
+	}
+
+	/** An uninitialized slice of `slab` starting at `offset` entries with `count` entries (`capacity = 0`, owned by `slab`). */
+	public static function reserveSliceFrom(slab:RawPtr<Int>, offset:Int, count:Int):IrColumnStorage {
+		var result = new IrColumnStorage();
+		result.owner = slab.castTo();
+		result.base = slab.offset(offset);
+		result.length = count;
 		return result;
 	}
 }
@@ -322,6 +455,15 @@ class IrColumnPacker {
 		var offset = cursor;
 		cursor += count;
 		return cast IrColumnStorage.sliceFrom(slab, offset, storage);
+	}
+
+	/** Reserves `count` entries in the slab and returns a slice of length `count` (`capacity = 0`, owned by `slab`). */
+	public function reserveSlice(count:Int):IrColumn {
+		if (count == 0)
+			return new IrColumn();
+		var offset = cursor;
+		cursor += count;
+		return cast IrColumnStorage.reserveSliceFrom(slab, offset, count);
 	}
 
 	/** Gives the packed block back to the collector at once, for the sole owner of its slices. */
@@ -356,6 +498,17 @@ private class IrColumnStorage {
 	public inline function push(value:Int):Int
 		return values.push(value);
 
+	public inline function push2(a:Int, b:Int):Void {
+		values.push(a);
+		values.push(b);
+	}
+
+	public inline function push3(a:Int, b:Int, c:Int):Void {
+		values.push(a);
+		values.push(b);
+		values.push(c);
+	}
+
 	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void {
 		values.push(a);
 		values.push(b);
@@ -369,6 +522,16 @@ private class IrColumnStorage {
 		values.push(c);
 		values.push(d);
 		values.push(e);
+	}
+
+	public inline function push7(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int, g:Int):Void {
+		values.push(a);
+		values.push(b);
+		values.push(c);
+		values.push(d);
+		values.push(e);
+		values.push(f);
+		values.push(g);
 	}
 
 	public function appendFrom(from:IrColumnStorage):Void {
@@ -392,9 +555,19 @@ private class IrColumnStorage {
 			values[index] = from.values[index];
 	}
 
+	public function assignSlice(from:IrColumnStorage, start:Int, count:Int):Void {
+		values.resize(count);
+		for (index in 0...count)
+			values[index] = from.values[start + index];
+	}
+
 	public function writeTo(target:haxe.io.Bytes, at:Int):Void
 		for (index in 0...values.length)
 			target.setInt32(at + index * 4, values[index]);
+
+	public function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
+		for (index in 0...count)
+			target.setInt32(at + index * 4, values[start + index]);
 
 	public function copy():IrColumnStorage {
 		var result = new IrColumnStorage();
@@ -405,11 +578,28 @@ private class IrColumnStorage {
 	public function release():Void
 		values.truncate(0);
 
+	public inline function isOwned():Bool
+		return false;
+
+	public inline function hasSpareCapacity():Bool
+		return false;
+
+	public function releaseOrFreeSlab(slabFreed:Bool):Bool {
+		values.truncate(0);
+		return slabFreed;
+	}
+
 	public function splice(start:Int, count:Int):Void
 		values.splice(start, count);
 
 	public function insert(at:Int, value:Int):Void
 		values.insert(at, value);
+
+	public function insert3(at:Int, a:Int, b:Int, c:Int):Void {
+		values.insert(at, c);
+		values.insert(at, b);
+		values.insert(at, a);
+	}
 }
 
 /** Stock-Haxe fallback: copies each column individually. */
@@ -419,6 +609,12 @@ class IrColumnPacker {
 
 	public inline function pack(source:IrColumn):IrColumn
 		return source.copy();
+
+	public function reserveSlice(count:Int):IrColumn {
+		var col = new IrColumn();
+		col.resize(count);
+		return col;
+	}
 
 	public inline function release():Void {}
 }

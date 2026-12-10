@@ -455,12 +455,12 @@ class IrBodyCodec {
 		var rows = 0, operands = 0, ints = 0, floats = 0, strings = 0;
 		if (!body.edited) {
 			var opcodesCol = body.opcodes,
-				outputsCol = body.outputs,
+				rowDataCol = body.rowData,
 				operandPoolCol = body.operandPool;
 			rows = opcodesCol.length;
 			operands = operandPoolCol.length;
 			for (row in 0...rows) {
-				var output = outputsCol[row];
+				var output = rowDataCol[row * 7];
 				if (output >= 0)
 					named[output] = true;
 			}
@@ -544,7 +544,7 @@ class IrBodyCodec {
 		}
 
 		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
-		var valueTypesCol = body.valueTypes, valueNamesArr = body.valueNames;
+		var valuesCol = body.values, valueNamesArr = body.valueNames;
 		for (id in 0...namedLength) {
 			if (!named[id]) {
 				bytes.setInt32(types + id * 4, -1);
@@ -552,7 +552,7 @@ class IrBodyCodec {
 					bytes.setInt32(names + id * 4, -1);
 				continue;
 			}
-			var typeId = valueTypesCol[id];
+			var typeId = valuesCol[id << 1];
 			if (typeId < 0)
 				throw new InternalError('IR body ${body.name} names value $id, which has no type');
 			bytes.setInt32(types + id * 4, type(typeId));
@@ -574,29 +574,31 @@ class IrBodyCodec {
 		ints = floats = strings = 0;
 		if (!body.edited) {
 			body.argumentIds.writeTo(bytes, base + offsets[ARGUMENTS]);
-			body.blockIds.writeTo(bytes, blockIds);
-			var blockCount = body.blockIds.length,
-				firstRows = body.blockFirstRows,
-				lastRows = body.blockLastRows;
+			var blockCount = body.numBlocks, blocksCol = body.blocks;
 			for (block in 0...blockCount) {
-				var first = firstRows[block];
-				bytes.setInt32(blockRows + block * 4, first < 0 ? 0 : lastRows[block] - first + 1);
+				var bBase = block * 3, first = blocksCol[bBase + 1];
+				bytes.setInt32(blockIds + block * 4, blocksCol[bBase]);
+				bytes.setInt32(blockRows + block * 4, first < 0 ? 0 : blocksCol[bBase + 2] - first + 1);
 			}
 			body.opcodes.writeTo(bytes, opcodes);
-			body.outputs.writeTo(bytes, outputs);
-			body.operandEnds.writeTo(bytes, operandEnds);
 			body.operandPool.writeTo(bytes, operands);
-			var rowCount = body.opcodes.length, posCol = body.positions;
+			var rowCount = body.opcodes.length, rowDataCol = body.rowData;
 			if (!fingerprint) {
 				for (row in 0...rowCount) {
-					var rowAt = row * 4;
+					var rBase = row * 7, rowAt = row * 4;
+					bytes.setInt32(outputs + rowAt, rowDataCol[rBase]);
+					bytes.setInt32(operandEnds + rowAt, rowDataCol[rBase + 4]);
 					bytes.setInt32(auxes + rowAt, aux(body, row));
 					bytes.setInt32(positions + rowAt,
-						identities.position(compiler.ir.model.IrPosition.ofInt(posCol[row])));
+						identities.position(compiler.ir.model.IrPosition.ofInt(rowDataCol[rBase + 2])));
 				}
 			} else {
-				for (row in 0...rowCount)
-					bytes.setInt32(auxes + row * 4, aux(body, row));
+				for (row in 0...rowCount) {
+					var rBase = row * 7, rowAt = row * 4;
+					bytes.setInt32(outputs + rowAt, rowDataCol[rBase]);
+					bytes.setInt32(operandEnds + rowAt, rowDataCol[rBase + 4]);
+					bytes.setInt32(auxes + rowAt, aux(body, row));
+				}
 			}
 		} else {
 			at = base + offsets[ARGUMENTS];
@@ -791,7 +793,7 @@ class IrBodyCodec {
 
 	#if hl
 	inline function firstPositionMissing(body:IrBody):Bool
-		return !body.edited && body.opcodes.length > 0 && identities.knownPosition(body.positions[0]) < 0;
+		return !body.edited && body.opcodes.length > 0 && identities.knownPosition(body.rowData[2]) < 0;
 
 	/**
 	 * Fast-path missing-identity collector used when a body's first position is already known to be unseen: skips
@@ -807,10 +809,10 @@ class IrBodyCodec {
 			named[index] = false;
 		for (index in 0...body.argumentCount())
 			named[body.argument(index)] = true;
-		var outputsCol = body.outputs, operandPoolCol = body.operandPool;
+		var rowDataCol = body.rowData, operandPoolCol = body.operandPool;
 		var rowCount = body.opcodes.length;
 		for (row in 0...rowCount) {
-			var output = outputsCol[row];
+			var output = rowDataCol[row * 7];
 			if (output >= 0)
 				named[output] = true;
 		}
@@ -819,11 +821,11 @@ class IrBodyCodec {
 		for (index in 0...body.bindingCount())
 			named[body.bindingValue(index)] = true;
 
-		var valueTypesCol = body.valueTypes, valueNamesArr = body.valueNames;
+		var valuesCol = body.values, valueNamesArr = body.valueNames;
 		for (id in 0...limit) {
 			if (!named[id])
 				continue;
-			var typeId = valueTypesCol[id];
+			var typeId = valuesCol[id << 1];
 			if (typeId < 0)
 				throw new InternalError('IR body ${body.name} names value $id, which has no type');
 			if (identities.knownType(typeId) < 0)
@@ -832,7 +834,7 @@ class IrBodyCodec {
 			if (identities.knownString(vName) < 0)
 				missing.addString(vName);
 		}
-		var opcodesCol = body.opcodes, posCol = body.positions;
+		var opcodesCol = body.opcodes;
 		var lastPosId = -1;
 		for (row in 0...rowCount) {
 			var op:IrOpcode = opcodesCol[row];
@@ -859,7 +861,7 @@ class IrBodyCodec {
 					if (identities.knownSymbol(symId) < 0)
 						missing.addSymbol(symId);
 			}
-			var posId = posCol[row];
+			var posId = rowDataCol[row * 7 + 2];
 			if (posId != lastPosId) {
 				lastPosId = posId;
 				if (identities.knownPosition(posId) < 0)
@@ -916,14 +918,14 @@ class IrBodyCodec {
 			at += 4;
 		}
 		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
-		var valueTypesCol = body.valueTypes, valueNamesArr = body.valueNames;
+		var valuesCol = body.values, valueNamesArr = body.valueNames;
 		for (id in 0...namedLength) {
 			if (!named[id]) {
 				bytes.setInt32(types + id * 4, -1);
 				bytes.setInt32(names + id * 4, -1);
 				continue;
 			}
-			var typeId = valueTypesCol[id];
+			var typeId = valuesCol[id << 1];
 			if (typeId < 0)
 				throw new InternalError('IR body ${body.name} names value $id, which has no type');
 			var tIdx = identities.knownType(typeId);
@@ -953,28 +955,31 @@ class IrBodyCodec {
 		ints = floats = strings = 0;
 		var lastPosId = -1, lastPosIdx = -1;
 		if (!body.edited) {
+			var rowDataCol = body.rowData;
 			if (tryMissing == null) {
 				body.argumentIds.writeTo(bytes, base + offsets[ARGUMENTS]);
-				body.blockIds.writeTo(bytes, blockIds);
-				var blockCount = body.blockIds.length,
-					firstRows = body.blockFirstRows,
-					lastRows = body.blockLastRows;
+				var blockCount = body.blockCount(), blocksCol = body.blocks;
 				for (block in 0...blockCount) {
-					var first = firstRows[block];
-					bytes.setInt32(blockRows + block * 4, first < 0 ? 0 : lastRows[block] - first + 1);
+					var bBase = block * 3, first = blocksCol[bBase + 1];
+					bytes.setInt32(blockIds + block * 4, blocksCol[bBase]);
+					bytes.setInt32(blockRows + block * 4, first < 0 ? 0 : blocksCol[bBase + 2] - first + 1);
 				}
 				body.opcodes.writeTo(bytes, opcodes);
-				body.outputs.writeTo(bytes, outputs);
-				body.operandEnds.writeTo(bytes, operandEnds);
+				var rowCount = body.opcodes.length;
+				for (row in 0...rowCount) {
+					var rBase = row * 7, rowAt = row * 4;
+					bytes.setInt32(outputs + rowAt, rowDataCol[rBase]);
+					bytes.setInt32(operandEnds + rowAt, rowDataCol[rBase + 4]);
+				}
 				body.operandPool.writeTo(bytes, operands);
 			}
-			var rowCount = body.opcodes.length, posCol = body.positions;
+			var rowCount = body.opcodes.length;
 			for (row in 0...rowCount) {
 				var rowAt = row * 4;
 				var auxVal = tryAuxReadOnly(body, row);
 				if (tryMissing == null)
 					bytes.setInt32(auxes + rowAt, auxVal);
-				var posId = posCol[row];
+				var posId = rowDataCol[row * 7 + 2];
 				var pIdx:Int;
 				if (posId == lastPosId) {
 					pIdx = lastPosIdx;
@@ -1155,11 +1160,11 @@ class IrBodyCodec {
 			named[body.argument(index)] = true;
 		var rows = 0, operands = 0, ints = 0, floats = 0, strings = 0;
 		if (!body.edited) {
-			var opcodesCol = body.opcodes, outputsCol = body.outputs, operandPoolCol = body.operandPool;
+			var opcodesCol = body.opcodes, rowDataCol = body.rowData, operandPoolCol = body.operandPool;
 			rows = opcodesCol.length;
 			operands = operandPoolCol.length;
 			for (row in 0...rows) {
-				var output = outputsCol[row];
+				var output = rowDataCol[row * 7];
 				if (output >= 0)
 					named[output] = true;
 			}
@@ -1235,14 +1240,14 @@ class IrBodyCodec {
 			at += 4;
 		}
 		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
-		var valueTypesCol = body.valueTypes, valueNamesArr = body.valueNames;
+		var valuesCol = body.values, valueNamesArr = body.valueNames;
 		for (id in 0...namedLength) {
 			if (!named[id]) {
 				bytes.setInt32(types + id * 4, -1);
 				bytes.setInt32(names + id * 4, -1);
 				continue;
 			}
-			var typeId = valueTypesCol[id];
+			var typeId = valuesCol[id << 1];
 			if (typeId < 0)
 				throw new InternalError('IR body ${body.name} names value $id, which has no type');
 			bytes.setInt32(types + id * 4, identities.knownType(typeId));
@@ -1263,24 +1268,25 @@ class IrBodyCodec {
 		ints = floats = strings = 0;
 		if (!body.edited) {
 			body.argumentIds.writeTo(bytes, base + offsets[ARGUMENTS]);
-			body.blockIds.writeTo(bytes, blockIds);
-			var blockCount = body.blockIds.length,
-				firstRows = body.blockFirstRows,
-				lastRows = body.blockLastRows;
+			var blockCount = body.blockCount(), blocksCol = body.blocks;
 			for (block in 0...blockCount) {
-				var first = firstRows[block];
-				bytes.setInt32(blockRows + block * 4, first < 0 ? 0 : lastRows[block] - first + 1);
+				var bBase = block * 3, first = blocksCol[bBase + 1];
+				bytes.setInt32(blockIds + block * 4, blocksCol[bBase]);
+				bytes.setInt32(blockRows + block * 4, first < 0 ? 0 : blocksCol[bBase + 2] - first + 1);
 			}
 			body.opcodes.writeTo(bytes, opcodes);
-			body.outputs.writeTo(bytes, outputs);
-			body.operandEnds.writeTo(bytes, operandEnds);
+			var rowCount = body.opcodes.length, rowDataCol = body.rowData;
+			for (row in 0...rowCount) {
+				var rBase = row * 7, rowAt = row * 4;
+				bytes.setInt32(outputs + rowAt, rowDataCol[rBase]);
+				bytes.setInt32(operandEnds + rowAt, rowDataCol[rBase + 4]);
+			}
 			body.operandPool.writeTo(bytes, operands);
-			var rowCount = body.opcodes.length, posCol = body.positions;
 			var lastPosId = -1, lastPosIdx = -1;
 			for (row in 0...rowCount) {
 				var rowAt = row * 4;
 				bytes.setInt32(auxes + rowAt, auxReadOnly(body, row));
-				var posId = posCol[row];
+				var posId = rowDataCol[row * 7 + 2];
 				if (posId != lastPosId) {
 					lastPosId = posId;
 					lastPosIdx = identities.knownPosition(posId);

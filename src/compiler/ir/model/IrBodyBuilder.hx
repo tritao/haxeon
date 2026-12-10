@@ -6,29 +6,34 @@ import compiler.ir.model.IrFunction;
 
 /**
  * Appends the rows of an `IrBody`, block by block, and makes the body (`finish`): `IrBuilder` writes its functions through it,
- * and `compact` makes a copy of a body without what its edits left behind. One builder serves many bodies: `finish` copies
- * its columns at their exact size and `reset` empties them without giving their storage back.
+ * and `compact` makes a copy of a body without what its edits left behind. One builder serves many bodies: `finish` packs
+ * its columns into one contiguous slab at their exact size and `reset` empties them without giving their storage back.
  */
 @:allow(compiler.ir.model.IrBody)
 @:nullSafety(Strict)
 class IrBodyBuilder {
+	static inline final ROW_STRIDE = 7;
+	static inline final ROW_OUTPUT = 0;
+	static inline final ROW_AUX = 1;
+	static inline final ROW_POS = 2;
+	static inline final ROW_OP_START = 3;
+	static inline final ROW_OP_END = 4;
+	static inline final ROW_PREV = 5;
+	static inline final ROW_NEXT = 6;
+
+	static inline final BLOCK_STRIDE = 3;
+	static inline final BLOCK_FIRST = 1;
+	static inline final BLOCK_LAST = 2;
+
+	static inline final BINDING_STRIDE = 4;
+
 	final opcodes = new IrByteColumn();
 
 	/** The opcodes of the rows made, as `IrBody`'s. */
 	var opcodeSet = 0;
-	final outputs = new IrColumn();
-	final auxes = new IrColumn();
-	final positions = new IrColumn();
 
-	/** Where each row's operands start and end in `operands`. */
-	final operandStarts = new IrColumn();
-
-	final operandEnds = new IrColumn();
-
-	/** Each row's neighbours in its block, -1 at the ends. */
-	final previousRows = new IrColumn();
-
-	final nextRows = new IrColumn();
+	/** Interleaved row fields (stride 7): output, aux, position, operandStart, operandEnd, previousRow, nextRow. */
+	final rowData = new IrColumn();
 
 	/** Where the operands of the row being built start. */
 	var operandsFrom = 0;
@@ -36,33 +41,28 @@ class IrBodyBuilder {
 	/** The block (an index) the rows go to. */
 	var selected = -1;
 
+	/** Number of blocks in `blocks`. */
+	var numBlocks = 0;
+
 	final operands = new IrColumn();
 	final ints = new IrColumn();
 	final floats:Array<Float> = [];
 	final strings:Array<String> = [];
 
-	final blockIds = new IrColumn();
+	/** Interleaved block fields (stride 3): blockId, firstRow, lastRow. */
+	final blocks = new IrColumn();
 
-	/** Each block's first and last row, -1 while it has none. */
-	final blockFirstRows = new IrColumn();
-
-	final blockLastRows = new IrColumn();
-
-	/** By value id: its type id, or -1 for an id no value has. */
-	final valueTypes = new IrColumn();
+	/** Interleaved value fields (stride 2): typeId (or -1), definingRow (or -1). */
+	final values = new IrColumn();
 
 	final valueNames:Array<String> = [];
-
-	/** By value id: the row that defines it, or -1 (an argument, or a value the body uses without defining). */
-	final valueRows = new IrColumn();
 
 	final argumentIds = new IrColumn();
 	final bindingIdentities:Array<String> = [];
 	final bindingNames:Array<String> = [];
-	final bindingAnchors = new IrColumn();
-	final bindingStarts = new IrColumn();
-	final bindingEnds = new IrColumn();
-	final bindingValues = new IrColumn();
+
+	/** Interleaved binding fields (stride 4): anchor, scopeStart, scopeEnd, value. */
+	final bindings = new IrColumn();
 
 	/** By value id: the object that declared it through `value`, whose type a later object of the id must share. */
 	final declaredBy:Array<Null<IrValue>> = [];
@@ -123,32 +123,21 @@ class IrBodyBuilder {
 	public function reset():Void {
 		opcodes.truncate(0);
 		opcodeSet = 0;
-		outputs.truncate(0);
-		auxes.truncate(0);
-		positions.truncate(0);
-		operandStarts.truncate(0);
-		operandEnds.truncate(0);
-		previousRows.truncate(0);
-		nextRows.truncate(0);
+		rowData.truncate(0);
 		operandsFrom = 0;
 		selected = -1;
+		numBlocks = 0;
 		operands.truncate(0);
 		ints.truncate(0);
 		floats.truncate(0);
 		strings.truncate(0);
-		blockIds.truncate(0);
-		blockFirstRows.truncate(0);
-		blockLastRows.truncate(0);
-		valueTypes.truncate(0);
+		blocks.truncate(0);
+		values.truncate(0);
 		valueNames.truncate(0);
-		valueRows.truncate(0);
 		argumentIds.truncate(0);
 		bindingIdentities.truncate(0);
 		bindingNames.truncate(0);
-		bindingAnchors.truncate(0);
-		bindingStarts.truncate(0);
-		bindingEnds.truncate(0);
-		bindingValues.truncate(0);
+		bindings.truncate(0);
 		declaredBy.truncate(0);
 		undefinedOperands = false;
 	}
@@ -159,10 +148,10 @@ class IrBodyBuilder {
 	 */
 	public function startFrom(source:IrBody):Void {
 		reset();
-		for (id in 0...source.valueTypes.length) {
-			valueTypes.push(source.valueTypes[id]);
+		var limit = source.valueLimit();
+		for (id in 0...limit) {
+			values.push2(source.values[id << 1], -1);
 			valueNames.push(source.valueNames[id]);
-			valueRows.push(-1);
 		}
 		for (argument in source.argumentIds)
 			argumentIds.push(argument);
@@ -177,19 +166,21 @@ class IrBodyBuilder {
 	 * a substitution is given). Its pool entries are copied, so the row means here what it meant there.
 	 */
 	public function copyRow(source:IrBody, row:Int, ?substitution:Array<Int>):Void {
-		var start = source.operandStarts[row], end = source.operandEnds[row];
+		var srcBase = row * ROW_STRIDE;
+		var start = source.rowData[srcBase + ROW_OP_START], end = source.rowData[srcBase + ROW_OP_END];
 		for (index in start...end) {
 			var id = source.operandPool[index];
 			if (substitution != null && id < substitution.length && substitution[id] >= 0)
 				id = substitution[id];
 			operands.push(id);
 		}
-		this.row(source.opcode(row), source.outputs[row], copyAux(source, row), source.position(row));
+		this.row(source.opcode(row), source.rowData[srcBase], copyAux(source, row),
+			IrPosition.ofInt(source.rowData[srcBase + ROW_POS]));
 	}
 
 	/** `source`'s row's auxiliary field, its pool entries copied to this builder's pools. */
 	public function copyAux(source:IrBody, row:Int):Int {
-		var aux = source.auxes[row];
+		var aux = source.rowData[row * ROW_STRIDE + ROW_AUX];
 		return switch source.opcode(row).aux() {
 			case FloatIndex:
 				floats.push(source.floats[aux]);
@@ -213,23 +204,17 @@ class IrBodyBuilder {
 
 	/** Appends `source`'s debug binding `index`, its value replaced by `value`. */
 	public function copyBinding(source:IrBody, index:Int, value:IrValueId):Void {
+		var base = index << 2;
 		bindingIdentities.push(source.bindingIdentities[index]);
 		bindingNames.push(source.bindingNames[index]);
-		bindingAnchors.push(source.bindingAnchors[index]);
-		bindingStarts.push(source.bindingStarts[index]);
-		bindingEnds.push(source.bindingEnds[index]);
-		bindingValues.push(value);
+		bindings.push4(source.bindings[base], source.bindings[base | 1], source.bindings[base | 2], value);
 	}
 
-	/**
-	 * Makes room for the values below `count`. One with no type yet (-1) is not declared: its name is never read, so it is empty
-	 * until it is.
-	 */
 	/** Gives value `id` (a new one, or one of the source's, `startFrom`) a name and a type id. */
 	public function defineValue(value:IrValueId, name:String, typeId:Int):Void {
 		var id:Int = value;
 		valuesUpTo(id + 1);
-		valueTypes[id] = typeId;
+		values[id << 1] = typeId;
 		valueNames[id] = name;
 	}
 
@@ -237,12 +222,13 @@ class IrBodyBuilder {
 	 * Makes the value ids run to `limit` at least, an id defined by no `defineValue` naming no value: a decoded body numbers its
 	 * values as the body encoded did, so a value an edit adds has the id it had there.
 	 */
-	public function valuesUpTo(limit:Int):Void
-		while (valueTypes.length < limit) {
-			valueTypes.push(-1);
+	public function valuesUpTo(limit:Int):Void {
+		var targetLen = limit << 1;
+		while (values.length < targetLen) {
+			values.push2(-1, -1);
 			valueNames.push("");
-			valueRows.push(-1);
 		}
+	}
 
 	/** Empties the arguments, for a body whose arguments differ from its source's (`startFrom`). */
 	public inline function clearArguments():Void
@@ -268,13 +254,10 @@ class IrBodyBuilder {
 	 */
 	public function reserve(rows:Int, operands:Int, values:Int, blocks:Int):Void {
 		opcodes.reserve(rows);
-		for (column in [outputs, auxes, positions, operandStarts, operandEnds, previousRows, nextRows])
-			column.reserve(rows);
+		rowData.reserve(rows * ROW_STRIDE);
 		this.operands.reserve(operands);
-		for (column in [valueTypes, valueRows])
-			column.reserve(values);
-		for (column in [blockIds, blockFirstRows, blockLastRows])
-			column.reserve(blocks);
+		this.values.reserve(values << 1);
+		this.blocks.reserve(blocks * BLOCK_STRIDE);
 	}
 
 	/**
@@ -341,8 +324,9 @@ class IrBodyBuilder {
 			throw new InternalError('IR body ${source.name} reads a value no path defines');
 		var id:Int = value;
 		valuesUpTo(id + 1);
-		if (valueTypes[id] < 0) {
-			valueTypes[id] = source.valueTypeId(value);
+		var idx = id << 1;
+		if (values[idx] < 0) {
+			values[idx] = source.valueTypeId(value);
 			valueNames[id] = source.valueName(value);
 		}
 		return id;
@@ -391,11 +375,10 @@ class IrBodyBuilder {
 		var known = ids[id];
 		if (known >= 0)
 			return known;
-		var result = valueTypes.length;
+		var result = values.length >> 1;
 		ids[id] = result;
-		valueTypes.push(source.valueTypes[id]);
+		values.push2(source.values[id << 1], -1);
 		valueNames.push(source.valueNames[id]);
-		valueRows.push(-1);
 		return result;
 	}
 
@@ -414,35 +397,24 @@ class IrBodyBuilder {
 		builder.reset();
 		builder.opcodes.assign(source.opcodes);
 		builder.opcodeSet = source.opcodeSet;
-		builder.outputs.assign(source.outputs);
-		builder.auxes.assign(source.auxes);
-		builder.positions.assign(source.positions);
-		builder.operandStarts.assign(source.operandStarts);
-		builder.operandEnds.assign(source.operandEnds);
-		builder.previousRows.assign(source.previousRows);
-		builder.nextRows.assign(source.nextRows);
+		builder.rowData.assign(source.rowData);
 		builder.operands.assign(source.operandPool);
 		builder.ints.assign(source.ints);
 		for (value in source.floats)
 			builder.floats.push(value);
 		for (value in source.strings)
 			builder.strings.push(value);
-		builder.blockIds.assign(source.blockIds);
-		builder.blockFirstRows.assign(source.blockFirstRows);
-		builder.blockLastRows.assign(source.blockLastRows);
-		builder.valueTypes.assign(source.valueTypes);
+		builder.blocks.assign(source.blocks);
+		builder.numBlocks = source.numBlocks;
+		builder.values.assign(source.values);
 		for (name in source.valueNames)
 			builder.valueNames.push(name);
-		builder.valueRows.assign(source.valueRows);
 		builder.argumentIds.assign(source.argumentIds);
 		for (index in 0...source.bindingIdentities.length) {
 			builder.bindingIdentities.push(source.bindingIdentities[index]);
 			builder.bindingNames.push(source.bindingNames[index]);
-			builder.bindingAnchors.push(source.bindingAnchors[index]);
 		}
-		builder.bindingStarts.assign(source.bindingStarts);
-		builder.bindingEnds.assign(source.bindingEnds);
-		builder.bindingValues.assign(source.bindingValues);
+		builder.bindings.assign(source.bindings);
 		builder.operandsFrom = builder.operands.length;
 		return builder.finishAs(name, kind, result, inlineHint, retention);
 	}
@@ -450,14 +422,13 @@ class IrBodyBuilder {
 	/** Adds a block with id `id` after the others and selects it. */
 	public function beginBlock(id:Int):Void {
 		addBlock(id);
-		selected = blockIds.length - 1;
+		selected = numBlocks - 1;
 	}
 
 	/** Adds a block with id `id` after the others, leaving the selection as it is. */
 	public function addBlock(id:Int):Void {
-		blockIds.push(id);
-		blockFirstRows.push(-1);
-		blockLastRows.push(-1);
+		blocks.push3(id, -1, -1);
+		numBlocks++;
 	}
 
 	/** Makes the rows that follow go to block `block` (an index). */
@@ -466,12 +437,12 @@ class IrBodyBuilder {
 
 	/** How many rows the selected block has, its terminator left out. */
 	public function selectedInstructionCount():Int {
-		var count = 0, row = blockFirstRows[selected];
+		var count = 0, row = blocks[selected * BLOCK_STRIDE + BLOCK_FIRST];
 		while (row >= 0) {
 			var opcode:IrOpcode = opcodes[row];
 			if (!opcode.isTerminator())
 				count++;
-			row = nextRows[row];
+			row = rowData[row * ROW_STRIDE + ROW_NEXT];
 		}
 		return count;
 	}
@@ -482,7 +453,7 @@ class IrBodyBuilder {
 
 	/** Whether block `block` (an index) ends with a terminator. */
 	public function terminated(block:Int):Bool {
-		var last = blockLastRows[block];
+		var last = blocks[block * BLOCK_STRIDE + BLOCK_LAST];
 		if (last < 0)
 			return false;
 		var opcode:IrOpcode = opcodes[last];
@@ -491,11 +462,11 @@ class IrBodyBuilder {
 
 	/** The last row of block `block` (an index) so far, or -1. */
 	public inline function lastRow(block:Int):Int
-		return blockLastRows[block];
+		return blocks[block * BLOCK_STRIDE + BLOCK_LAST];
 
 	/** Where row `row` comes from. */
 	public inline function rowPosition(row:Int):IrPosition
-		return IrPosition.ofInt(positions[row]);
+		return IrPosition.ofInt(rowData[row * ROW_STRIDE + ROW_POS]);
 
 	/** The object that declared value `id` through `value`, or null. */
 	public inline function declared(id:Int):Null<IrValue>
@@ -515,9 +486,9 @@ class IrBodyBuilder {
 		var known = declaredBy[id];
 		if (known == value)
 			return id;
-		var typeId = valueTypes[id];
+		var idx = id << 1, typeId = values[idx];
 		if (typeId < 0) {
-			valueTypes[id] = this.typeId(value.type);
+			values[idx] = this.typeId(value.type);
 			valueNames[id] = value.name;
 		} else if (!IrTypeIdentity.same(known == null ? IrTypeIds.type(typeId) : known.type, value.type))
 			// A body has one type per value: a second one is a bug the body would otherwise hide.
@@ -531,23 +502,17 @@ class IrBodyBuilder {
 
 	/** Ends a row of the selected block, whose operands were added before it; `output` is a value id or -1. */
 	public function row(opcode:IrOpcode, output:Int, aux:Int, position:IrPosition):Void {
-		var row = opcodes.length, block = selected, previous = blockLastRows[block];
-		if (output >= 0 && valueRows[output] < 0)
-			valueRows[output] = row;
-		previousRows.push(previous);
-		nextRows.push(-1);
+		var row = opcodes.length, bBase = selected * BLOCK_STRIDE, previous = blocks[bBase + BLOCK_LAST];
+		if (output >= 0 && values[(output << 1) | 1] < 0)
+			values[(output << 1) | 1] = row;
 		if (previous >= 0)
-			nextRows[previous] = row;
+			rowData[previous * ROW_STRIDE + ROW_NEXT] = row;
 		else
-			blockFirstRows[block] = row;
-		blockLastRows[block] = row;
+			blocks[bBase + BLOCK_FIRST] = row;
+		blocks[bBase + BLOCK_LAST] = row;
 		opcodeSet |= opcode.setBit();
 		opcodes.push(opcode);
-		outputs.push(output);
-		auxes.push(aux);
-		positions.push(position.toInt());
-		operandStarts.push(operandsFrom);
-		operandEnds.push(operands.length);
+		rowData.push7(output, aux, position.toInt(), operandsFrom, operands.length, previous, -1);
 		operandsFrom = operands.length;
 	}
 
@@ -562,14 +527,14 @@ class IrBodyBuilder {
 	 * its later inputs come from exist.
 	 */
 	public function setPhiInputs(row:Int, inputs:Array<IrPhiInput>):Void {
-		var start = operands.length;
-		auxes[row] = ints.length;
+		var start = operands.length, rBase = row * ROW_STRIDE;
+		rowData[rBase + ROW_AUX] = ints.length;
 		for (input in inputs) {
 			operands.push(value(input.value));
 			ints.push(input.block);
 		}
-		operandStarts[row] = start;
-		operandEnds[row] = operands.length;
+		rowData[rBase + ROW_OP_START] = start;
+		rowData[rBase + ROW_OP_END] = operands.length;
 		operandsFrom = operands.length;
 	}
 
@@ -584,10 +549,7 @@ class IrBodyBuilder {
 			scopeEnd:Int):Void {
 		bindingIdentities.push(identity);
 		bindingNames.push(name);
-		bindingAnchors.push(anchor);
-		bindingStarts.push(scopeStart);
-		bindingEnds.push(scopeEnd);
-		bindingValues.push(value);
+		bindings.push4(anchor, scopeStart, scopeEnd, value);
 	}
 
 	/** Where the next entry of the int pool goes: the auxiliary field of a row whose run starts there. */
@@ -603,20 +565,14 @@ class IrBodyBuilder {
 	public function binding(binding:IrDebugBinding):Void {
 		bindingIdentities.push(binding.identity);
 		bindingNames.push(binding.name);
-		bindingAnchors.push(binding.anchor);
-		bindingStarts.push(binding.scopeStart);
-		bindingEnds.push(binding.scopeEnd);
-		bindingValues.push(value(binding.value));
+		bindings.push4(binding.anchor, binding.scopeStart, binding.scopeEnd, value(binding.value));
 	}
 
 	/** Drops the bindings after the first `count`: a builder that makes another function from the same rows. */
 	public function truncateBindings(count:Int):Void {
 		bindingIdentities.truncate(count);
 		bindingNames.truncate(count);
-		bindingAnchors.truncate(count);
-		bindingStarts.truncate(count);
-		bindingEnds.truncate(count);
-		bindingValues.truncate(count);
+		bindings.truncate(count << 2);
 	}
 
 	public function finish(name:String, kind:IrFunctionKind, result:IrType, inlineHint:Bool,
