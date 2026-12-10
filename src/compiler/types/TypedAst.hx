@@ -55,15 +55,17 @@ class TypedExpression {
 	 */
 	public var parameterSource(get, never):Null<TypedParameterSource>;
 
+	static final STABLE_ONLY_EXTRA = new TypedExpressionExtra(true, null, null, null, null);
+
 	public function new(expression, type, span, stableFlowValue:Bool = false, ?mapKeySource:TypedExpression,
 			?storageType:CompilerType,
 			?semanticReference:String, ?parameterSource:TypedParameterSource) {
 		this.expression = expression;
 		this.type = type;
 		this.span = span;
-		this.extra = stableFlowValue || mapKeySource != null || storageType != null || semanticReference != null
+		this.extra = mapKeySource != null || storageType != null || semanticReference != null
 			|| parameterSource != null ? new TypedExpressionExtra(stableFlowValue, mapKeySource, storageType,
-			semanticReference, parameterSource) : null;
+			semanticReference, parameterSource) : (stableFlowValue ? STABLE_ONLY_EXTRA : null);
 	}
 
 	inline function get_stableFlowValue():Bool {

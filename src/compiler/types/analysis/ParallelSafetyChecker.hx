@@ -144,13 +144,49 @@ class ParallelSafetyChecker {
 					if (index < arguments.length)
 						noteClosure(arguments[index]);
 		}
-		for (fn in typed.functions)
-			walkStatements(compiler.types.TypedAst.TypedAstTools.statementsOf(fn), _ -> {},
-				expr -> switch expr.expression {
-					case TCall(name, arguments): checkCall(name, arguments);
-					case TMethodCall(_, functionName, arguments): checkCall(functionName, arguments);
-					default:
-				});
+		for (fn in typed.functions) {
+			var body = fn.body;
+			if (body != null) {
+				var strings = body.strings;
+				var maybeCallsParallel = false;
+				for (s in strings)
+					if (parallelParams.exists(s)) {
+						maybeCallsParallel = true;
+						break;
+					}
+				if (!maybeCallsParallel)
+					continue;
+				for (i in 0...body.exprCount) {
+					var kind = body.exprKindAt(i);
+					if (kind == KCall) {
+						var indices = parallelParams.get(strings[body.exprArg0At(i)]);
+						if (indices != null) {
+							var start = body.exprArg1At(i), count = body.exprAuxAt(i);
+							for (index in indices)
+								if (index < count)
+									noteClosure(body.decodeExpr(body.poolAt(start + index)));
+						}
+					} else if (kind == KMethodCall) {
+						var indices = parallelParams.get(strings[body.exprArg1At(i)]);
+						if (indices != null) {
+							var meta = body.exprAuxAt(i);
+							if (meta >= 0) {
+								var start = body.poolAt(meta), count = body.poolAt(meta + 1);
+								for (index in indices)
+									if (index < count)
+										noteClosure(body.decodeExpr(body.poolAt(start + index)));
+							}
+						}
+					}
+				}
+				continue;
+			}
+			walkStatements(fn.statements, _ -> {}, expr -> switch expr.expression {
+				case TCall(name, arguments): checkCall(name, arguments);
+				case TMethodCall(_, functionName, arguments): checkCall(functionName, arguments);
+				default:
+			});
+		}
 		return found;
 	}
 

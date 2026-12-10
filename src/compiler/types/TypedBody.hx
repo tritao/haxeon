@@ -6,6 +6,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.ir.model.IrByteColumn;
 import compiler.ir.model.IrColumn;
 import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst;
 
 /** Index into a `TypedBody`'s expression rows, or `NONE` (-1). */
@@ -18,7 +19,7 @@ enum abstract TypedStmtId(Int) from Int to Int {
 	public static inline final NONE:TypedStmtId = -1;
 }
 
-/** Compact 1-byte discriminant for `TypedExpressionKind`. */
+/** Compact 7-bit discriminant for `TypedExpressionKind` (bit 7 of `bytes[id]` holds `stableFlowValue`). */
 enum abstract TypedExprKind(Int) from Int to Int {
 	var KIntLiteral = 0;
 	var KInt64Literal = 1;
@@ -143,7 +144,7 @@ enum abstract TypedStmtKind(Int) from Int to Int {
 	var SExpression = 22;
 }
 
-/** Sparse extra metadata for the few `TypedExpression` nodes that set `TypedExpressionExtra`. */
+/** Sparse extra metadata for the rare `TypedExpression` nodes that set non-boolean `TypedExpressionExtra` fields. */
 final class TypedBodyExtra {
 	public final stableFlowValue:Bool;
 	public final mapKeySource:TypedExprId;
@@ -320,9 +321,11 @@ final class TypedBodySwitchArm {
 	}
 }
 
-/** Cold side-tables allocated only for bodies that contain switches, catches, lambdas, extras, copies, or paramOps. */
+/** Cold side-tables allocated only for bodies that contain switches, catches, lambdas, extras, multi-file spans, copies, or paramOps. */
 final class TypedBodyCold {
+	public final extraExprIds:Null<Array<Int>>;
 	public final extras:Null<Array<TypedBodyExtra>>;
+	public final spanFiles:Null<IrColumn>;
 	public final catches:Null<Array<TypedBodyCatch>>;
 	public final captures:Null<Array<TypedBodyCapture>>;
 	public final switchCases:Null<Array<TypedBodySwitchCase>>;
@@ -331,11 +334,14 @@ final class TypedBodyCold {
 	public final copyLayouts:Null<Array<ValueCopyLayout>>;
 	public final paramOps:Null<Array<ParameterOperation>>;
 
-	public function new(extras:Null<Array<TypedBodyExtra>>, catches:Null<Array<TypedBodyCatch>>,
-			captures:Null<Array<TypedBodyCapture>>, switchCases:Null<Array<TypedBodySwitchCase>>,
-			switchExprCases:Null<Array<TypedBodySwitchExprCase>>, switchArms:Null<Array<TypedBodySwitchArm>>,
-			copyLayouts:Null<Array<ValueCopyLayout>>, paramOps:Null<Array<ParameterOperation>>) {
+	public function new(extraExprIds:Null<Array<Int>>, extras:Null<Array<TypedBodyExtra>>, spanFiles:Null<IrColumn>,
+			catches:Null<Array<TypedBodyCatch>>, captures:Null<Array<TypedBodyCapture>>,
+			switchCases:Null<Array<TypedBodySwitchCase>>, switchExprCases:Null<Array<TypedBodySwitchExprCase>>,
+			switchArms:Null<Array<TypedBodySwitchArm>>, copyLayouts:Null<Array<ValueCopyLayout>>,
+			paramOps:Null<Array<ParameterOperation>>) {
+		this.extraExprIds = extraExprIds;
 		this.extras = extras;
+		this.spanFiles = spanFiles;
 		this.catches = catches;
 		this.captures = captures;
 		this.switchCases = switchCases;
@@ -348,21 +354,23 @@ final class TypedBodyCold {
 
 /**
  * Flat, pointer-free columnar representation of a `TypedFunction`'s statement and expression tree,
- * packed into just TWO pointer-free collector buffers (`bytes:IrByteColumn` + `ints:IrColumn`):
+ * packed into TWO pointer-free collector buffers (`bytes:IrByteColumn` + `ints:IrColumn`):
  *
- * - `bytes`: `[exprKind[0..exprCount), stmtKind[0..stmtCount)]`
+ * - `bytes`: `[exprKind | (stableFlowValue << 7) [0..exprCount), stmtKind[0..stmtCount)]`
  * - `ints`:
- *   - `[0 .. exprCount * 8)`: 8 ints per expr `(type, spanFile, spanStart, spanEnd, arg0, arg1, aux, extra)`
- *   - `[stmtBase .. poolBase)`: 6 ints per stmt `(spanFile, spanStart, spanEnd, arg0, arg1, arg2)`
+ *   - `[0 .. exprCount * 6)`: 6 ints per expr `(type, spanStart, spanEnd, arg0, arg1, aux)`
+ *   - `[stmtBase .. poolBase)`: 5 ints per stmt `(spanStart, spanEnd, arg0, arg1, arg2)`
  *   - `[poolBase .. ints.length)`: flat `intPool` (child ID runs, object field / map entry pairs, aux tuples)
  *
- * This stores an entire function body in 2 pointer-free blocks (zero per-node GC pointers, zero per-column
- * wrapper bloat) and `release()` returns both blocks immediately once lowering finishes.
+ * `spanFile` is omitted from the hot columns when `files.length <= 1` (~99.9% of functions) and stored in
+ * `cold.spanFiles` only when a body spans multiple `SourceFile`s (e.g. `generatedView` or inlined initializers).
+ * Rare non-boolean `TypedExpressionExtra` records are stored sparsely in `cold.extraExprIds` / `cold.extras`.
  */
 @:lifetime(typed)
 final class TypedBody {
-	public static inline final EXPR_STRIDE = 8;
-	public static inline final STMT_STRIDE = 6;
+	public static inline final EXPR_STRIDE = 6;
+	public static inline final STMT_STRIDE = 5;
+	public static inline final STABLE_FLOW_BIT = 0x80;
 
 	public var bytes:IrByteColumn;
 	public var ints:IrColumn;
@@ -403,60 +411,85 @@ final class TypedBody {
 		return active.encode(statements);
 	}
 
-	// Inline column accessors (1 cache line per expression or statement).
+	// Inline column accessors.
 	public inline function exprKindAt(id:TypedExprId):TypedExprKind
-		return bytes[id];
+		return bytes[id] & 0x7F;
+
+	public inline function exprStableFlowAt(id:TypedExprId):Bool
+		return (bytes[id] & STABLE_FLOW_BIT) != 0;
 
 	public inline function exprTypeAt(id:TypedExprId):Int
 		return ints[id * EXPR_STRIDE];
 
-	public inline function exprSpanFileAt(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 1];
+	public inline function exprSpanFileAt(id:TypedExprId):Int {
+		var c = cold;
+		return c == null || c.spanFiles == null ? 0 : c.spanFiles[id];
+	}
 
 	public inline function exprSpanStartAt(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 2];
+		return ints[id * EXPR_STRIDE + 1];
 
 	public inline function exprSpanEndAt(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 3];
+		return ints[id * EXPR_STRIDE + 2];
 
 	public inline function exprArg0At(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 4];
+		return ints[id * EXPR_STRIDE + 3];
 
 	public inline function setExprArg0At(id:TypedExprId, value:Int):Void
-		ints[id * EXPR_STRIDE + 4] = value;
+		ints[id * EXPR_STRIDE + 3] = value;
+
+	public inline function exprArg1At(id:TypedExprId):Int
+		return ints[id * EXPR_STRIDE + 4];
+
+	public inline function exprAuxAt(id:TypedExprId):Int
+		return ints[id * EXPR_STRIDE + 5];
+
+	public function exprExtraAt(id:TypedExprId):Int {
+		var c = cold;
+		if (c == null)
+			return -1;
+		var ids = c.extraExprIds;
+		if (ids == null)
+			return -1;
+		var low = 0, high = ids.length - 1, target:Int = id;
+		while (low <= high) {
+			var mid = (low + high) >> 1;
+			var v = ids[mid];
+			if (v == target)
+				return mid;
+			if (v < target)
+				low = mid + 1;
+			else
+				high = mid - 1;
+		}
+		return -1;
+	}
 
 	public inline function stmtCount():Int
 		return bytes.length - exprCount;
 
-	public inline function exprArg1At(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 5];
-
-	public inline function exprAuxAt(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 6];
-
-	public inline function exprExtraAt(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 7];
-
 	public inline function stmtKindAt(id:TypedStmtId):TypedStmtKind
 		return bytes[exprCount + id];
 
-	public inline function stmtSpanFileAt(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE];
+	public inline function stmtSpanFileAt(id:TypedStmtId):Int {
+		var c = cold;
+		return c == null || c.spanFiles == null ? 0 : c.spanFiles[exprCount + id];
+	}
 
 	public inline function stmtSpanStartAt(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 1];
+		return ints[stmtBase + id * STMT_STRIDE];
 
 	public inline function stmtSpanEndAt(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 2];
+		return ints[stmtBase + id * STMT_STRIDE + 1];
 
 	public inline function stmtArg0At(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 3];
+		return ints[stmtBase + id * STMT_STRIDE + 2];
 
 	public inline function stmtArg1At(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 4];
+		return ints[stmtBase + id * STMT_STRIDE + 3];
 
 	public inline function stmtArg2At(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 5];
+		return ints[stmtBase + id * STMT_STRIDE + 4];
 
 	public inline function poolAt(offset:Int):Int
 		return ints[poolBase + offset];
@@ -465,6 +498,9 @@ final class TypedBody {
 	public function release():Void {
 		bytes.release();
 		ints.release();
+		var c = cold;
+		if (c != null && c.spanFiles != null)
+			c.spanFiles.release();
 		exprCount = 0;
 		stmtBase = 0;
 		poolBase = 0;
@@ -845,7 +881,7 @@ final class TypedBody {
 		return out;
 	}
 
-	function decodeSwitchPredicates(list:Array<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
+	public function decodeSwitchPredicates(list:Array<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
 		if (list.length == 0)
 			return [];
 		var out:Array<TypedSwitchPredicate> = [];
@@ -867,15 +903,16 @@ final class TypedBody {
 		var kind = decodeExprKind(id);
 		var type = types[exprTypeAt(id)];
 		var span = decodeExprSpan(id);
+		var stable = exprStableFlowAt(id);
 		var extraId = exprExtraAt(id);
 		if (extraId < 0)
-			return new TypedExpression(kind, type, span);
+			return stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
 		var coldData = cold;
 		var extraTable = coldData == null ? null : coldData.extras;
 		if (extraTable == null)
-			return new TypedExpression(kind, type, span);
+			return stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
 		var extra = extraTable[extraId];
-		return new TypedExpression(kind, type, span, extra.stableFlowValue,
+		return new TypedExpression(kind, type, span, stable || extra.stableFlowValue,
 			extra.mapKeySource == TypedExprId.NONE ? null : decodeExpr(extra.mapKeySource),
 			extra.storageType < 0 ? null : types[extra.storageType],
 			extra.semanticReference < 0 ? null : strings[extra.semanticReference], extra.parameterSource);
@@ -1118,21 +1155,27 @@ final class TypedBodyBuilder {
 	static final EMPTY_LOCALS:Array<TypedLocal> = [];
 	static final EMPTY_TYPES:Array<CompilerType> = [];
 	static final EMPTY_FILES:Array<SourceFile> = [];
+	static final EMPTY_PREDICATES:Array<TypedBodySwitchPredicate> = [];
 
 	final exprKind = new IrByteColumn();
 	final exprInts = new IrColumn();
+	final exprSpanFiles = new IrColumn();
 	final stmtKind = new IrByteColumn();
 	final stmtInts = new IrColumn();
+	final stmtSpanFiles = new IrColumn();
 	final intPool = new IrColumn();
 
-	var floats:Null<Array<Float>> = null;
-	var strings:Null<Array<String>> = null;
-	var stringMap:Null<Map<String, Int>> = null;
-	var locals:Null<Array<TypedLocal>> = null;
-	var types:Null<Array<CompilerType>> = null;
+	// Reusable scratch pools (copied exact-sized into the resulting TypedBody to avoid intermediate array growth).
+	final scratchFloats:Array<Float> = [];
+	final scratchStrings:Array<String> = [];
+	final scratchLocals:Array<TypedLocal> = [];
+	final scratchTypes:Array<CompilerType> = [];
+	final scratchFiles:Array<SourceFile> = [];
 	final scalarTypeIds:Array<Int> = [-1, -1, -1, -1, -1, -1, -1];
-	var files:Null<Array<SourceFile>> = null;
+	var classTypeMap:Null<Map<Int, Int>> = null;
+	var stringMap:Null<Map<String, Int>> = null;
 
+	var extraExprIds:Null<Array<Int>> = null;
 	var extras:Null<Array<TypedBodyExtra>> = null;
 	var catches:Null<Array<TypedBodyCatch>> = null;
 	var captures:Null<Array<TypedBodyCapture>> = null;
@@ -1147,8 +1190,10 @@ final class TypedBodyBuilder {
 	public function release():Void {
 		exprKind.release();
 		exprInts.release();
+		exprSpanFiles.release();
 		stmtKind.release();
 		stmtInts.release();
+		stmtSpanFiles.release();
 		intPool.release();
 	}
 
@@ -1178,23 +1223,38 @@ final class TypedBodyBuilder {
 		for (i in 0...pInts)
 			packedInts[eInts + sInts + i] = intPool[i];
 
-		var hasCold = extras != null || catches != null || captures != null || switchCases != null
-			|| switchExprCases != null || switchArms != null || copyLayouts != null || paramOps != null;
-		var coldData = hasCold ? new TypedBodyCold(extras, catches, captures, switchCases, switchExprCases,
-			switchArms, copyLayouts, paramOps) : null;
+		var spanFiles:Null<IrColumn> = null;
+		if (scratchFiles.length > 1) {
+			spanFiles = new IrColumn();
+			spanFiles.resize(eCount + sCount);
+			for (i in 0...eCount)
+				spanFiles[i] = exprSpanFiles[i];
+			for (i in 0...sCount)
+				spanFiles[eCount + i] = stmtSpanFiles[i];
+		}
+
+		var hasCold = extras != null || spanFiles != null || catches != null || captures != null
+			|| switchCases != null || switchExprCases != null || switchArms != null || copyLayouts != null
+			|| paramOps != null;
+		var coldData = hasCold ? new TypedBodyCold(extraExprIds, extras, spanFiles, catches, captures, switchCases,
+			switchExprCases, switchArms, copyLayouts, paramOps) : null;
 
 		var body = new TypedBody(packedBytes, packedInts, eCount, eInts, eInts + sInts, rootStart, rootCount,
-			floats == null ? EMPTY_FLOATS : floats, strings == null ? EMPTY_STRINGS : strings,
-			locals == null ? EMPTY_LOCALS : locals, types == null ? EMPTY_TYPES : types,
-			files == null ? EMPTY_FILES : files, coldData);
+			scratchFloats.length == 0 ? EMPTY_FLOATS : scratchFloats.copy(),
+			scratchStrings.length == 0 ? EMPTY_STRINGS : scratchStrings.copy(),
+			scratchLocals.length == 0 ? EMPTY_LOCALS : scratchLocals.copy(),
+			scratchTypes.length == 0 ? EMPTY_TYPES : scratchTypes.copy(),
+			scratchFiles.length == 0 ? EMPTY_FILES : scratchFiles.copy(), coldData);
 
 		// Detach pool references from scratch builder so it holds no pointers after returning.
-		floats = null;
-		strings = null;
+		scratchFloats.truncate(0);
+		scratchStrings.truncate(0);
+		scratchLocals.truncate(0);
+		scratchTypes.truncate(0);
+		scratchFiles.truncate(0);
+		classTypeMap = null;
 		stringMap = null;
-		locals = null;
-		types = null;
-		files = null;
+		extraExprIds = null;
 		extras = null;
 		catches = null;
 		captures = null;
@@ -1209,18 +1269,22 @@ final class TypedBodyBuilder {
 	function reset():Void {
 		exprKind.truncate(0);
 		exprInts.truncate(0);
+		exprSpanFiles.truncate(0);
 		stmtKind.truncate(0);
 		stmtInts.truncate(0);
+		stmtSpanFiles.truncate(0);
 		intPool.truncate(0);
 
-		floats = null;
-		strings = null;
+		scratchFloats.truncate(0);
+		scratchStrings.truncate(0);
+		scratchLocals.truncate(0);
+		scratchTypes.truncate(0);
+		scratchFiles.truncate(0);
+		classTypeMap = null;
 		stringMap = null;
-		locals = null;
-		types = null;
 		for (i in 0...7)
 			scalarTypeIds[i] = -1;
-		files = null;
+		extraExprIds = null;
 		extras = null;
 		catches = null;
 		captures = null;
@@ -1232,66 +1296,54 @@ final class TypedBodyBuilder {
 	}
 
 	function internFloat(value:Float):Int {
-		var list = floats;
-		if (list == null)
-			floats = list = [];
 		if (!Math.isNaN(value) && value != 0.0) {
-			var len = list.length;
+			var len = scratchFloats.length;
 			for (i in 0...len)
-				if (list[i] == value)
+				if (scratchFloats[i] == value)
 					return i;
 		}
-		var id = list.length;
-		list.push(value);
+		var id = scratchFloats.length;
+		scratchFloats.push(value);
 		return id;
 	}
 
 	function internString(value:String):Int {
-		var list = strings;
-		if (list == null)
-			strings = list = [];
 		var map = stringMap;
 		if (map != null) {
 			var existing = map.get(value);
 			if (existing != null)
 				return existing;
-			var id = list.length;
-			list.push(value);
+			var id = scratchStrings.length;
+			scratchStrings.push(value);
 			map.set(value, id);
 			return id;
 		}
-		var len = list.length;
+		var len = scratchStrings.length;
 		for (i in 0...len)
-			if (list[i] == value)
+			if (scratchStrings[i] == value)
 				return i;
 		var id = len;
-		list.push(value);
+		scratchStrings.push(value);
 		if (len >= 24) {
 			map = new Map();
-			for (i in 0...list.length)
-				map.set(list[i], i);
+			for (i in 0...scratchStrings.length)
+				map.set(scratchStrings[i], i);
 			stringMap = map;
 		}
 		return id;
 	}
 
 	function internLocal(local:TypedLocal):Int {
-		var list = locals;
-		if (list == null)
-			locals = list = [];
-		var len = list.length;
+		var len = scratchLocals.length;
 		for (i in 0...len)
-			if (list[i] == local)
+			if (scratchLocals[i] == local)
 				return i;
 		var id = len;
-		list.push(local);
+		scratchLocals.push(local);
 		return id;
 	}
 
 	function internType(type:CompilerType):Int {
-		var list = types;
-		if (list == null)
-			types = list = [];
 		var slot = switch type {
 			case TInt: 0;
 			case TFloat: 1;
@@ -1306,26 +1358,59 @@ final class TypedBodyBuilder {
 			var existing = scalarTypeIds[slot];
 			if (existing >= 0)
 				return existing;
-			var id = list.length;
-			list.push(type);
+			var id = scratchTypes.length;
+			scratchTypes.push(type);
 			scalarTypeIds[slot] = id;
 			return id;
 		}
-		var id = list.length;
-		list.push(type);
+		switch type {
+			case TInstance(NominalKind.Class, declId, args) if (args.length == 0):
+				var key = declId.index;
+				var cmap = classTypeMap;
+				if (cmap != null) {
+					var existing = cmap.get(key);
+					if (existing != null)
+						return existing;
+					var id = scratchTypes.length;
+					scratchTypes.push(type);
+					cmap.set(key, id);
+					return id;
+				}
+				var len = scratchTypes.length;
+				for (i in 0...len)
+					switch scratchTypes[i] {
+						case TInstance(NominalKind.Class, otherId, otherArgs) if (otherArgs.length == 0
+							&& otherId.index == key):
+							return i;
+						default:
+					}
+				var id = len;
+				scratchTypes.push(type);
+				if (len >= 24) {
+					cmap = new Map();
+					for (i in 0...scratchTypes.length)
+						switch scratchTypes[i] {
+							case TInstance(NominalKind.Class, otherId, otherArgs) if (otherArgs.length == 0):
+								cmap.set(otherId.index, i);
+							default:
+						}
+					classTypeMap = cmap;
+				}
+				return id;
+			default:
+		}
+		var id = scratchTypes.length;
+		scratchTypes.push(type);
 		return id;
 	}
 
 	function internFile(file:SourceFile):Int {
-		var list = files;
-		if (list == null)
-			files = list = [];
-		var len = list.length;
+		var len = scratchFiles.length;
 		for (i in 0...len)
-			if (list[i] == file)
+			if (scratchFiles[i] == file)
 				return i;
 		var id = len;
-		list.push(file);
+		scratchFiles.push(file);
 		return id;
 	}
 
@@ -1370,7 +1455,7 @@ final class TypedBodyBuilder {
 	function emitStmt(kind:TypedStmtKind, span:SourceSpan, arg0:Int, arg1:Int, arg2:Int):TypedStmtId {
 		var id = stmtKind.length;
 		stmtKind.push(kind);
-		stmtInts.push(internFile(span.file));
+		stmtSpanFiles.push(internFile(span.file));
 		stmtInts.push(span.start);
 		stmtInts.push(span.end);
 		stmtInts.push(arg0);
@@ -1506,7 +1591,7 @@ final class TypedBodyBuilder {
 
 	function encodeSwitchPredicates(list:Array<TypedSwitchPredicate>):Array<TypedBodySwitchPredicate> {
 		if (list.length == 0)
-			return [];
+			return EMPTY_PREDICATES;
 		var out:Array<TypedBodySwitchPredicate> = [];
 		for (p in list) {
 			out.push(new TypedBodySwitchPredicate(p.value == null ? TypedExprId.NONE : encodeExpr(p.value),
@@ -1517,32 +1602,33 @@ final class TypedBodyBuilder {
 	}
 
 	function emitExpr(expr:TypedExpression, kind:TypedExprKind, arg0:Int, arg1:Int, aux:Int):TypedExprId {
-		var extraId = -1;
 		var stable = expr.stableFlowValue;
 		var mapKey = expr.mapKeySource;
 		var storage = expr.storageType;
 		var semRef = expr.semanticReference;
 		var paramSrc = expr.parameterSource;
-		if (stable || mapKey != null || storage != null || semRef != null || paramSrc != null) {
-			var mapKeyId:TypedExprId = mapKey == null ? TypedExprId.NONE : encodeExpr(mapKey);
-			var storageId = storage == null ? -1 : internType(storage);
-			var semRefId = semRef == null ? -1 : internString(semRef);
-			var extraTable = extras;
-			if (extraTable == null)
-				extras = extraTable = [];
-			extraId = extraTable.length;
-			extraTable.push(new TypedBodyExtra(stable, mapKeyId, storageId, semRefId, paramSrc));
-		}
+		var mapKeyId:TypedExprId = mapKey == null ? TypedExprId.NONE : encodeExpr(mapKey);
 		var id = exprKind.length;
-		exprKind.push(kind);
+		exprKind.push(stable ? (cast kind:Int) | TypedBody.STABLE_FLOW_BIT : (cast kind:Int));
+		exprSpanFiles.push(internFile(expr.span.file));
 		exprInts.push(internType(expr.type));
-		exprInts.push(internFile(expr.span.file));
 		exprInts.push(expr.span.start);
 		exprInts.push(expr.span.end);
 		exprInts.push(arg0);
 		exprInts.push(arg1);
 		exprInts.push(aux);
-		exprInts.push(extraId);
+		if (mapKeyId != TypedExprId.NONE || storage != null || semRef != null || paramSrc != null) {
+			var storageId = storage == null ? -1 : internType(storage);
+			var semRefId = semRef == null ? -1 : internString(semRef);
+			var extraTable = extras;
+			var idTable = extraExprIds;
+			if (extraTable == null || idTable == null) {
+				extras = extraTable = [];
+				extraExprIds = idTable = [];
+			}
+			idTable.push(id);
+			extraTable.push(new TypedBodyExtra(stable, mapKeyId, storageId, semRefId, paramSrc));
+		}
 		return id;
 	}
 

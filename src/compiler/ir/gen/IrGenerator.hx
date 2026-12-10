@@ -6086,7 +6086,7 @@ class IrGenerator {
 
 /** What `IrGenerator.switchTablePlan` and `lowerTableSwitch` read of a statement's or an expression's switch arm. */
 /** A switch on an enum as a jump table (`IrGenerator.switchTablePlan`). Arms are by index; -1 is none (the default). */
-private typedef SwitchTablePlan = {
+typedef SwitchTablePlan = {
 	/** Per arm, the arm to run when its argument patterns or guard fail. */
 	final fallbacks:Array<Int>;
 

@@ -155,6 +155,23 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		});
 	}
 
+	/** Same as `debugLocal`, avoiding `SourceSpan` allocation when `local` is already recorded or generated. */
+	public function debugLocalCoords(local:TypedLocal, file:compiler.core.Source.SourceFile, start:Int, end:Int,
+			scopeEnd:Int):Void {
+		var identity = local.text;
+		if (debugLocals.exists(identity))
+			return;
+		var name = local.sourceName ?? compiler.ir.gen.DebugNames.sourceLocal(identity);
+		if (name == null)
+			return;
+		debugLocals.set(identity, {
+			identity: identity,
+			name: name,
+			span: new SourceSpan(file, start, end),
+			scopeEnd: scopeEnd
+		});
+	}
+
 	/** Select the source context inherited by subsequently emitted operations. */
 	public function at(span:SourceSpan):Void {
 		entered = span;
