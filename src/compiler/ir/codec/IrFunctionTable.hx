@@ -189,6 +189,32 @@ class IrFunctionTable extends QueryObjectTable {
 	public function typeIndex(type:compiler.ir.model.Ir.IrType):Int
 		return identities().type(compiler.ir.model.IrTypeIds.id(type));
 
+	/** The identity and function tables of the segment currently being loaded, for lazy value decoders to capture. */
+	public function currentSegment():{identities:Null<IrIdentityReader>, loaded:Array<IrFunction>} return {
+		identities: reading,
+		loaded: loaded
+	};
+
+	/** Runs `decode` with `segment`'s identity and loaded-function tables bound, then restores the previous ones. */
+	public function withSegment<T>(segment:Null<{identities:Null<IrIdentityReader>, loaded:Array<IrFunction>}>,
+			decode:() -> T):T {
+		var previousReading = reading, previousLoaded = loaded;
+		if (segment != null) {
+			reading = segment.identities;
+			loaded = segment.loaded;
+		}
+		try {
+			var result = decode();
+			reading = previousReading;
+			loaded = previousLoaded;
+			return result;
+		} catch (error:haxe.Exception) {
+			reading = previousReading;
+			loaded = previousLoaded;
+			throw error;
+		}
+	}
+
 	/** The type at `index` in the identities of the segment being loaded (`typeIndex`). */
 	public function typeAt(index:Int):compiler.ir.model.Ir.IrType {
 		var table = reading;

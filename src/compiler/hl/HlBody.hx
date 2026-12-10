@@ -16,7 +16,7 @@ import haxe.io.Bytes;
 @:nullSafety(Strict)
 class HlBody {
 	static final EMPTY_BYTES = Bytes.alloc(0);
-	static final EMPTY_COLUMN = new IrColumn();
+	public static final EMPTY_COLUMN = new IrColumn();
 	public static final EMPTY = new HlBody(EMPTY_BYTES, EMPTY_COLUMN, EMPTY_COLUMN, EMPTY_COLUMN, EMPTY_COLUMN,
 		EMPTY_COLUMN);
 

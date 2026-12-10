@@ -2,7 +2,6 @@ package compiler.hl.persistence;
 
 import compiler.core.InternalError;
 import compiler.hl.HlBody;
-import compiler.hl.HlBody.HlBodyBuilder;
 import compiler.hl.HlFunction;
 import compiler.hl.incremental.HlLoweredFunction;
 import compiler.hl.incremental.HlRequestKeys;
@@ -35,9 +34,6 @@ class HlLoweredStore extends QueryObjectTable {
 	final requests = new StoreNumbers();
 
 	final anchors = new StoreNumbers();
-
-	/** What a stored body is read into, to be made the body lowering would have made of it (`HlBodyBuilder.finish`). */
-	final bodies = new HlBodyBuilder();
 
 	public function new(keys:HlRequestKeys, functions:IrFunctionTable) {
 		super(NAME);
@@ -319,29 +315,23 @@ class HlLoweredStore extends QueryObjectTable {
 	}
 
 	function readBody(input:QueryStoreReader):HlBody {
-		var builder = bodies, opcodes = input.bytesInPlace();
-		builder.reset();
-		for (index in 0...opcodes.length)
-			builder.opcodes.push(opcodes.get(index));
-		readColumn(input, builder.a);
-		readColumn(input, builder.b);
-		readColumn(input, builder.c);
-		readColumn(input, builder.d);
-		readColumn(input, builder.pool);
-		return builder.finish();
+		var opcodes = input.bytesInPlace();
+		var a = readColumn(input),
+			b = readColumn(input),
+			c = readColumn(input),
+			d = readColumn(input),
+			pool = readColumn(input);
+		return new HlBody(opcodes, a, b, c, d, pool);
 	}
 
-	static function writeColumn(column:IrColumn, output:QueryStoreWriter):Void {
-		output.int(column.length);
-		for (index in 0...column.length)
-			output.int(column[index]);
-	}
+	static function writeColumn(column:IrColumn, output:QueryStoreWriter):Void
+		output.laidOut(column.length * 4, (bytes, at) -> column.writeTo(bytes, at));
 
-	static function readColumn(input:QueryStoreReader, column:IrColumn):Void {
-		var count = input.int();
-		column.reserve(count);
-		for (_ in 0...count)
-			column.push(input.int());
+	static function readColumn(input:QueryStoreReader):IrColumn {
+		var bytes = input.bytesInPlace();
+		if (bytes.length == 0)
+			return HlBody.EMPTY_COLUMN;
+		return IrColumn.ofBytes(bytes, 0, bytes.length >> 2);
 	}
 
 	static function writeInts(output:QueryStoreWriter, values:Array<Int>):Void {

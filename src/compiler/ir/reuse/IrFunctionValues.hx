@@ -41,6 +41,15 @@ class IrFunctionValues<V> extends QueryKindBase {
 	var keys:Array<Int> = [];
 	var next:Array<Int> = [];
 
+	/** For values loaded lazily from a query store: the segment reader, byte offset, and table snapshot until first read. */
+	var lazyReaders:Array<Null<compiler.query.QueryStore.QueryStoreReader>> = [];
+
+	var lazyOffsets:Array<Int> = [];
+	var lazySegments:Array<Null<{
+		identities:Null<compiler.ir.codec.IrIdentities.IrIdentityReader>,
+		loaded:Array<IrFunction>
+	}>> = [];
+
 	/** By key, its first entry plus one, 0 for none. */
 	var heads:Array<Int> = [];
 
@@ -82,7 +91,35 @@ class IrFunctionValues<V> extends QueryKindBase {
 		var revision = database.revision;
 		askedIn[entry] = revision;
 		usedAt = revision;
-		return values[entry];
+		var value = values[entry];
+		if (value == null && lazyReaders[entry] != null)
+			return decodeEntry(entry);
+		return value;
+	}
+
+	/** Decodes a lazily loaded entry from its mapped segment on first read and caches it in `values`. */
+	function decodeEntry(entry:Int):V {
+		var reader = lazyReaders[entry],
+			at = lazyOffsets[entry],
+			segment = lazySegments[entry],
+			codec = this.codec,
+			table = this.table;
+		if (reader == null || codec == null || table == null)
+			throw new compiler.core.InternalError('lazy value of $kindName has no reader');
+		lazyReaders[entry] = null;
+		lazyOffsets[entry] = 0;
+		lazySegments[entry] = null;
+		var saved = reader.tell();
+		reader.seek(at);
+		var value = try {
+			table.withSegment(segment, () -> codec.read(reader, keys[entry]));
+		} catch (error:haxe.Exception) {
+			reader.seek(saved);
+			throw error;
+		};
+		reader.seek(saved);
+		values[entry] = value;
+		return value;
 	}
 
 	/** The entry of `key` made from `version`, or -1. */
@@ -119,7 +156,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 	}
 
 	/** Sets the value of `key` made from `version`, in its entry or a new one, which it returns. */
-	function set(key:Int, version:Int, value:V, revision:Int):Int {
+	function set(key:Int, version:Int, value:Null<V>, revision:Int):Int {
 		var entry = entryOf(key, version);
 		if (entry < 0) {
 			if (key >= heads.length) {
@@ -138,6 +175,9 @@ class IrFunctionValues<V> extends QueryKindBase {
 				keptAt.push(0);
 				keys.push(0);
 				next.push(0);
+				lazyReaders.push(null);
+				lazyOffsets.push(0);
+				lazySegments.push(null);
 			}
 			from[entry] = version;
 			keys[entry] = key;
@@ -146,8 +186,25 @@ class IrFunctionValues<V> extends QueryKindBase {
 			grown = true;
 		}
 		values[entry] = value;
+		lazyReaders[entry] = null;
+		lazyOffsets[entry] = 0;
+		lazySegments[entry] = null;
 		askedIn[entry] = revision;
 		usedAt = revision;
+		return entry;
+	}
+
+	/** Records a lazily loaded entry pointing at `at` in `reader` without decoding its value yet. */
+	function setLazy(key:Int, version:Int, reader:compiler.query.QueryStore.QueryStoreReader, at:Int,
+			segment:Null<{
+				identities:Null<compiler.ir.codec.IrIdentities.IrIdentityReader>,
+				loaded:Array<IrFunction>
+			}>,
+			revision:Int):Int {
+		var entry = set(key, version, null, revision);
+		lazyReaders[entry] = reader;
+		lazyOffsets[entry] = at;
+		lazySegments[entry] = segment;
 		return entry;
 	}
 
@@ -170,28 +227,32 @@ class IrFunctionValues<V> extends QueryKindBase {
 		];
 		output.int(written.length);
 		for (entry in written) {
-			var key = keys[entry];
+			var key = keys[entry], value = values[entry];
+			if (value == null && lazyReaders[entry] != null)
+				value = decodeEntry(entry);
 			identity.write(key, output);
 			table.version(from[entry], output);
-			codec.write(values[entry], key, output);
+			var section = output.beginSection();
+			codec.write(value, key, output);
+			output.endSection(section);
 		}
 	}
 
 	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void
 		loadedMemosAt = input.tell();
 
-	/** Takes the segment's values whose functions the store holds; a value for a key or function this process lacks is skipped. */
+	/** Records each entry's offset in the segment without decoding its value until `of` asks for it. */
 	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
 			load:compiler.query.QueryStore.QueryStoreLoad):Void {
 		var codec = this.codec, table = this.table, identity = keyIdentity;
 		if (codec == null || table == null || identity == null)
 			throw new compiler.core.InternalError('query kind $kindName is not persisted');
 		input.seek(loadedMemosAt);
-		var revision = database.revision;
+		var revision = database.revision, segment = table.currentSegment();
 		for (_ in 0...input.int()) {
-			var key = identity.read(input), version = table.loadedVersion(input), value = codec.read(input, key);
+			var key = identity.read(input), version = table.loadedVersion(input), at = input.skipSection();
 			if (key >= 0 && version > 0)
-				keptAt[set(key, version, value, revision)] = 0;
+				keptAt[setLazy(key, version, input, at, segment, revision)] = 0;
 		}
 	}
 
@@ -214,6 +275,9 @@ class IrFunctionValues<V> extends QueryKindBase {
 					from[entry] = 0;
 					keptAt[entry] = 0;
 					values[entry] = null;
+					lazyReaders[entry] = null;
+					lazyOffsets[entry] = 0;
+					lazySegments[entry] = null;
 					next[entry] = 0;
 					free.push(entry);
 					dropped++;

@@ -76,6 +76,10 @@ abstract IrColumn(IrColumnStorage) {
 	public inline function iterator():IrColumnIterator
 		return new IrColumnIterator(cast this);
 
+	/** Copies the column's `length` little-endian 32-bit integers into `target` from byte `at`. */
+	public inline function writeTo(target:haxe.io.Bytes, at:Int):Void
+		this.writeTo(target, at);
+
 	/** A column holding `values`. */
 	/**
 	 * A column of the `count` little-endian 32-bit integers of `bytes` from byte `at`, which must hold them: a stored column
@@ -194,6 +198,11 @@ private class IrColumnStorage extends Span<Int> {
 		length = count;
 	}
 
+	/** Copies the column's entries into `target` from byte `at`. */
+	public function writeTo(target:haxe.io.Bytes, at:Int):Void
+		if (length > 0)
+			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, 0, length * 4);
+
 	public function copy():IrColumnStorage {
 		var result = new IrColumnStorage();
 		if (length > 0) {
@@ -309,6 +318,10 @@ private class IrColumnStorage {
 		for (index in 0...from.length)
 			values[index] = from.values[index];
 	}
+
+	public function writeTo(target:haxe.io.Bytes, at:Int):Void
+		for (index in 0...values.length)
+			target.setInt32(at + index * 4, values[index]);
 
 	public function copy():IrColumnStorage {
 		var result = new IrColumnStorage();
