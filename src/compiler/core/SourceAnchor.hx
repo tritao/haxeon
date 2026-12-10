@@ -101,6 +101,7 @@ class SourceAnchors {
 	static inline final CHUNK_BITS = 12;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
 	static inline final CHUNK_MASK = CHUNK_SIZE - 1;
+	static inline final INITIAL_CHUNKS = 32;
 
 	final files:Map<String, SourceFile>;
 	final history:Null<SourceAnchorHistory>;
@@ -108,12 +109,13 @@ class SourceAnchors {
 
 	/**
 	 * By anchor id, in fixed-size chunks that never move once allocated (as `SourceAnchor.chunks`): hot reads of `offset`,
-	 * `line` and `hash` need no lock once `offsetChunks` publishes a non-negative offset.
+	 * `line` and `hash` need no lock once `offsetChunks` publishes a non-negative offset. Allocated lazily so sourceless or
+	 * short-lived instances pay zero table memory.
 	 */
-	final offsetChunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 14) null];
+	var offsetChunks:Null<Array<Null<Array<Int>>>> = null;
 
-	final lineChunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 14) null];
-	final hashChunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 14) null];
+	var lineChunks:Null<Array<Null<Array<Int>>>> = null;
+	var hashChunks:Null<Array<Null<Array<Int>>>> = null;
 
 	/** Whether this holds no sources at all, as for a program made without a build's: every anchor is at its file's start. */
 	final sourceless:Bool;
@@ -137,26 +139,32 @@ class SourceAnchors {
 
 	/** The byte offset in its file that an anchor's positions count from. */
 	public inline function offset(anchor:Int):Int {
-		var chunk = offsetChunks[anchor >> CHUNK_BITS],
+		var chunks = offsetChunks;
+		if (chunks == null)
+			return find(anchor);
+		var ci = anchor >> CHUNK_BITS,
+			chunk = ci < chunks.length ? chunks[ci] : null,
 			known = chunk == null ? -1 : chunk[anchor & CHUNK_MASK];
 		return known >= 0 ? known : find(anchor);
 	}
 
 	/** The line an anchor's lines count from. */
 	public inline function line(anchor:Int):Int {
-		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK, oChunk = offsetChunks[ci];
+		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK, chunks = offsetChunks;
+		var oChunk = chunks != null && ci < chunks.length ? chunks[ci] : null;
 		if (oChunk == null || oChunk[slot] < 0)
 			find(anchor);
-		var lChunk = lineChunks[ci];
+		var lChunks = lineChunks, lChunk = lChunks != null && ci < lChunks.length ? lChunks[ci] : null;
 		return lChunk == null ? 1 : lChunk[slot];
 	}
 
 	/** The content hash of an anchor's file, or 0 when the build has no snapshot of it. */
 	public inline function hash(anchor:Int):Int {
-		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK, oChunk = offsetChunks[ci];
+		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK, chunks = offsetChunks;
+		var oChunk = chunks != null && ci < chunks.length ? chunks[ci] : null;
 		if (oChunk == null || oChunk[slot] < 0)
 			find(anchor);
-		var hChunk = hashChunks[ci];
+		var hChunks = hashChunks, hChunk = hChunks != null && ci < hChunks.length ? hChunks[ci] : null;
 		return hChunk == null ? 0 : hChunk[slot];
 	}
 
@@ -166,10 +174,22 @@ class SourceAnchors {
 		return file == null ? 0 : file.contentHash();
 	}
 
+	static function growChunks(existing:Null<Array<Null<Array<Int>>>>, needed:Int):Array<Null<Array<Int>>> {
+		var size = existing == null ? INITIAL_CHUNKS : existing.length;
+		while (size <= needed)
+			size <<= 1;
+		var grown:Array<Null<Array<Int>>> = [];
+		grown.resize(size);
+		if (existing != null)
+			for (i in 0...existing.length)
+				grown[i] = existing[i];
+		return grown;
+	}
+
 	function find(anchor:Int):Int {
 		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK;
 		lock.acquire();
-		var oChunk = offsetChunks[ci];
+		var oChunks = offsetChunks, oChunk = oChunks != null && ci < oChunks.length ? oChunks[ci] : null;
 		if (oChunk != null && oChunk[slot] >= 0) {
 			var cached = oChunk[slot];
 			lock.release();
@@ -191,15 +211,29 @@ class SourceAnchors {
 			lock.release();
 			throw new InternalError('Source anchor "${entry.key}" is not a declaration of ${entry.path}');
 		}
-		var lChunk = lineChunks[ci], hChunk = hashChunks[ci];
+		var lChunks = lineChunks, hChunks = hashChunks;
+		var oTable:Array<Null<Array<Int>>>, lTable:Array<Null<Array<Int>>>, hTable:Array<Null<Array<Int>>>;
+		if (oChunks == null || lChunks == null || hChunks == null || ci >= oChunks.length) {
+			lTable = growChunks(lChunks, ci);
+			hTable = growChunks(hChunks, ci);
+			oTable = growChunks(oChunks, ci);
+			lineChunks = lTable;
+			hashChunks = hTable;
+			offsetChunks = oTable;
+		} else {
+			oTable = oChunks;
+			lTable = lChunks;
+			hTable = hChunks;
+		}
+		var lChunk = lTable[ci], hChunk = hTable[ci];
 		var o:Array<Int>, l:Array<Int>, h:Array<Int>;
 		if (oChunk == null || lChunk == null || hChunk == null) {
 			o = [for (_ in 0...CHUNK_SIZE) -1];
 			l = [for (_ in 0...CHUNK_SIZE) 0];
 			h = [for (_ in 0...CHUNK_SIZE) 0];
-			lineChunks[ci] = l;
-			hashChunks[ci] = h;
-			offsetChunks[ci] = o;
+			lTable[ci] = l;
+			hTable[ci] = h;
+			oTable[ci] = o;
 		} else {
 			o = oChunk;
 			l = lChunk;
