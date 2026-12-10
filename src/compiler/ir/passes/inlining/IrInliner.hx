@@ -1017,7 +1017,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var body = working != null ? working : inlined.frozen ? inlined.thaw(passScratch.bodyBuilder) : inlined,
 			before = body.edits;
 		IrJumpThreading.threadConstantBranchesBody(body, passScratch);
-		IrResultAreaPromotion.runBody(body);
+		IrResultAreaPromotion.runBody(body, passScratch);
 		IrDeadPureValues.runBody(body, passScratch);
 		IrReceiverCheckElision.runBody(body, passScratch);
 		IrJumpThreading.runBody(body, passScratch);

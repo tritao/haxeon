@@ -238,6 +238,7 @@ class TestCatalog {
 		"SemanticTypeMapMain",
 		"EnumPayloadMetadataMain",
 		"InlineEnumPayloadsMain",
+		"ScalarReturnAbiMain",
 		"SemanticModelMain",
 		"DeclarationAliasCacheMain",
 		"RecursiveTypedefMain",

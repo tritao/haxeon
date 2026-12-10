@@ -1188,7 +1188,7 @@ class IrBodyNullableScalars {
 		if (area) {
 			var size = IrValueId.of(next++);
 			builder.defineValue(size, "$hl:result-size", body.typeId(I32));
-			builder.row(IrOpcode.ConstInt, size, 2 * IrHlFrameStorage.SLOT_BYTES, where);
+			builder.row(IrOpcode.ConstInt, size, IrHlFrameStorage.SLOT_BYTES, where);
 			result = IrValueId.of(next++);
 			builder.defineValue(result, "$hl:result-area", body.typeId(IrHlFrameStorage.AREA));
 			builder.operandId(size);
@@ -1212,15 +1212,42 @@ class IrBodyNullableScalars {
 			throw new InternalError('${called.name} returns a split result of no nullable scalar');
 		if (area) {
 			builder.operandId(result);
-			var ignored = IrValueId.of(next++);
-			builder.defineValue(ignored, "$hl:result-call", body.typeId(Void));
-			builder.row(IrOpcode.Call, ignored, name, where);
-		} else {
-			result = IrValueId.of(next++);
-			builder.defineValue(result, "$nullable-result",
-				body.typeId(Obj(IrNullableScalarFlow.resultObjectName(scalar))));
-			builder.row(IrOpcode.Call, result, name, where);
+			if (!out.exists()) {
+				var ignored = IrValueId.of(next++);
+				builder.defineValue(ignored, "$hl:result-call", boolType);
+				builder.row(IrOpcode.Call, ignored, name, where);
+				return next;
+			}
+			var flag:IrValueId, value:IrValueId;
+			if (isCandidate(out)) {
+				flag = IrValueId.of(parts[out]);
+				value = IrValueId.of(parts[out] + 1);
+			} else {
+				flag = IrValueId.of(next++);
+				value = IrValueId.of(next++);
+				builder.defineValue(flag, "$nullable-present", boolType);
+				builder.defineValue(value, "$nullable-payload", body.typeId(scalar));
+			}
+			builder.row(IrOpcode.Call, flag, name, where);
+			var offset = IrValueId.of(next++);
+			builder.defineValue(offset, "$hl:result-offset", body.typeId(I32));
+			builder.row(IrOpcode.ConstInt, offset, 0, where);
+			builder.operandId(result);
+			builder.operandId(offset);
+			builder.row(IrOpcode.Call, value, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id, where);
+			if (!isCandidate(out)) {
+				var make = IrNullableScalarFlow.helperName(IrNullableScalarFlow.MAKE, scalar);
+				need(IrNullableScalarFlow.MAKE, make, scalar);
+				builder.operandId(flag);
+				builder.operandId(value);
+				builder.row(IrOpcode.Call, out, IrSymbol.of(make).id, where);
+			}
+			return next;
 		}
+		result = IrValueId.of(next++);
+		builder.defineValue(result, "$nullable-result",
+			body.typeId(Obj(IrNullableScalarFlow.resultObjectName(scalar))));
+		builder.row(IrOpcode.Call, result, name, where);
 		if (!out.exists())
 			return next;
 		var flag:IrValueId, value:IrValueId;
@@ -1235,19 +1262,10 @@ class IrBodyNullableScalars {
 		}
 		for (slot in 0...2) {
 			var field = slot == 0 ? flag : value;
-			if (area) {
-				var offset = IrValueId.of(next++);
-				builder.defineValue(offset, "$hl:result-offset", body.typeId(I32));
-				builder.row(IrOpcode.ConstInt, offset, slot * IrHlFrameStorage.SLOT_BYTES, where);
-				builder.operandId(result);
-				builder.operandId(offset);
-				builder.row(IrOpcode.Call, field, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id, where);
-			} else {
-				builder.operandId(result);
-				builder.row(IrOpcode.FieldGet, field,
-					IrSymbol.of(slot == 0
-					? IrNullableScalarFlow.RESULT_PRESENT : IrNullableScalarFlow.RESULT_PAYLOAD).id, where);
-			}
+			builder.operandId(result);
+			builder.row(IrOpcode.FieldGet, field,
+				IrSymbol.of(slot == 0
+				? IrNullableScalarFlow.RESULT_PRESENT : IrNullableScalarFlow.RESULT_PAYLOAD).id, where);
 		}
 		if (!isCandidate(out)) {
 			var make = IrNullableScalarFlow.helperName(IrNullableScalarFlow.MAKE, scalar);
@@ -1259,10 +1277,10 @@ class IrBodyNullableScalars {
 		return next;
 	}
 
-	/** The type the specialization of `body`, which returns its result split, returns: nothing, or the result's pair. */
+	/** The type the specialization of `body`, which returns its result split, returns: `Bool` (presence), or the result's pair. */
 	function splitResultType(body:IrBody):IrType {
 		if (pass.results != ValuePair)
-			return Void;
+			return Bool;
 		var scalar = IrNullableScalarFlow.inner(compiler.ir.model.IrTypeIds.type(body.result));
 		if (scalar == null)
 			throw new InternalError('${body.name} returns a split result of no nullable scalar');
@@ -1270,8 +1288,9 @@ class IrBodyNullableScalars {
 	}
 
 	/**
-	 * Appends the return `row` of the specialization being made, which returns its result split: the flag and the payload
-	 * stored into the caller's result area (`ResultArea`), or returned as the result's pair (`ValuePair`). The next new value's id.
+	 * Appends the return `row` of the specialization being made, which returns its result split: the payload stored into the
+	 * caller's result area with the presence flag returned directly (`ResultArea`), or returned as the result's pair (`ValuePair`).
+	 * The next new value's id.
 	 */
 	function returnResult(body:IrBody, builder:IrBodyBuilder, row:Int, next:Int):Int {
 		var where = body.position(row),
@@ -1295,20 +1314,15 @@ class IrBodyNullableScalars {
 			builder.row(IrOpcode.Return, -1, 0, where);
 			return next;
 		}
-		for (slot in 0...2) {
-			var offset = IrValueId.of(next++), stored = IrValueId.of(next++);
-			builder.defineValue(offset, "$hl:result-offset", body.typeId(I32));
-			builder.defineValue(stored, "$hl:result-store", body.typeId(Void));
-			builder.row(IrOpcode.ConstInt, offset, slot * IrHlFrameStorage.SLOT_BYTES, where);
-			builder.operandId(area);
-			builder.operandId(offset);
-			builder.operandId(slot == 0 ? flag : value);
-			builder.row(IrOpcode.Call, stored, IrSymbol.of(IrHlFrameStorage.AREA_STORE).id, where);
-		}
-		var done = IrValueId.of(next++);
-		builder.defineValue(done, "$hl:result-done", body.typeId(Void));
-		builder.row(IrOpcode.ConstVoid, done, 0, where);
-		builder.operandId(done);
+		var offset = IrValueId.of(next++), stored = IrValueId.of(next++);
+		builder.defineValue(offset, "$hl:result-offset", body.typeId(I32));
+		builder.defineValue(stored, "$hl:result-store", body.typeId(Void));
+		builder.row(IrOpcode.ConstInt, offset, 0, where);
+		builder.operandId(area);
+		builder.operandId(offset);
+		builder.operandId(value);
+		builder.row(IrOpcode.Call, stored, IrSymbol.of(IrHlFrameStorage.AREA_STORE).id, where);
+		builder.operandId(flag);
 		builder.row(IrOpcode.Return, -1, 0, where);
 		return next;
 	}

@@ -470,9 +470,10 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 							physical.push(mapType(slot.type));
 					else
 						physical.push(mapType(argument));
-				if (isValue(result))
+				var resultSlots = isValue(result) ? slots(result) : [];
+				if (resultSlots.length > 1)
 					physical.push(IrHlFrameStorage.AREA);
-				Function(physical, isValue(result) ? Void : mapType(result));
+				Function(physical, resultSlots.length > 0 ? mapType(resultSlots[0].type) : mapType(result));
 			case Function(arguments, result): Function([for (argument in arguments) mapType(argument)],
 				mapType(result));
 			case Array(element): Array(mapType(element));
@@ -615,11 +616,11 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			}
 		}
 		var resultSlots = isValue(outType) ? slots(outType) : [], area = IrValueId.of(-1);
-		if (resultSlots.length > 0) {
+		if (resultSlots.length > 1) {
 			var size = body.newValue("$scalar-closure:result-size", body.typeId(I32));
 			body.beginRow();
 			body.linkBefore(block, row,
-				body.endRow(IrOpcode.ConstInt, size, resultSlots.length * IrHlFrameStorage.SLOT_BYTES, where));
+				body.endRow(IrOpcode.ConstInt, size, (resultSlots.length - 1) * IrHlFrameStorage.SLOT_BYTES, where));
 			area = body.newValue("$scalar-closure:results", body.typeId(IrHlFrameStorage.AREA));
 			body.beginRow();
 			body.pushOperand(size);
@@ -629,7 +630,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		var output = out;
 		if (resultSlots.length > 0)
-			output = body.newValue("$scalar-closure:call", body.typeId(Void));
+			output = body.newValue("$scalar-closure:result", body.typeId(mapType(resultSlots[0].type)));
 		body.beginRow();
 		body.pushOperand(closure);
 		for (value in expanded)
@@ -648,16 +649,18 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		add(body.endRow(IrOpcode.ValueInit, out, 0, where));
 		for (index in 0...resultSlots.length) {
 			var slot = resultSlots[index],
-				leaf = body.newValue("$scalar-closure:result", body.typeId(mapType(slot.type))),
+				leaf = index == 0 ? output : body.newValue("$scalar-closure:result", body.typeId(mapType(slot.type))),
 				current = out,
 				logical = outType;
-			var offset = body.newValue("$scalar-closure:result-offset", body.typeId(I32));
-			body.beginRow();
-			add(body.endRow(IrOpcode.ConstInt, offset, index * IrHlFrameStorage.SLOT_BYTES, where));
-			body.beginRow();
-			body.pushOperand(area);
-			body.pushOperand(offset);
-			add(body.endRow(IrOpcode.Call, leaf, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id, where));
+			if (index > 0) {
+				var offset = body.newValue("$scalar-closure:result-offset", body.typeId(I32));
+				body.beginRow();
+				add(body.endRow(IrOpcode.ConstInt, offset, (index - 1) * IrHlFrameStorage.SLOT_BYTES, where));
+				body.beginRow();
+				body.pushOperand(area);
+				body.pushOperand(offset);
+				add(body.endRow(IrOpcode.Call, leaf, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id, where));
+			}
 			for (position in 0...slot.path.length - 1) {
 				var part = slot.path[position],
 					field = fieldOf(logical, part),
@@ -1018,7 +1021,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			arguments.push(record);
 		}
 		var resultSlots = scalarOwn && isValue(logical.result) ? slots(logical.result) : [],
-			resultArea = resultSlots.length > 0 ? call.argument("results", IrHlFrameStorage.AREA) : null;
+			resultArea = resultSlots.length > 1 ? call.argument("results", IrHlFrameStorage.AREA) : null;
 		var closure = call.fieldGet(receiver, "closure", erasedType(type)),
 			erasedArguments = [for (index in 0...arguments.length) {
 				var argument = arguments[index], logicalType = logical.arguments[index];
@@ -1043,6 +1046,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		if (resultSlots.length == 0)
 			call.returnValue(result);
 		else {
+			var leaves:Array<IrValue> = [];
 			for (index in 0...resultSlots.length) {
 				var slot = resultSlots[index],
 					current = result,
@@ -1052,19 +1056,23 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					current = call.fieldGet(current, part, mapType(IrTypeTools.valueType(field.type)));
 					currentType = IrTypeTools.valueType(field.type);
 				}
+				leaves.push(current);
+			}
+			for (index in 1...leaves.length) {
 				var area = resultArea;
 				if (area == null)
 					throw new InternalError("A scalar closure's results have no area");
 				call.call(IrHlFrameStorage.AREA_STORE, [
 					area,
-					call.constInt(index * IrHlFrameStorage.SLOT_BYTES),
-					current
+					call.constInt((index - 1) * IrHlFrameStorage.SLOT_BYTES),
+					leaves[index]
 				],
 					Void);
 			}
-			call.returnValue(call.constVoid());
+			call.returnValue(leaves[0]);
 		}
-		return call.finish(wrapper, resultSlots.length == 0 ? mapType(logical.result) : Void, ScalarArguments);
+		return call.finish(wrapper, resultSlots.length == 0 ? mapType(logical.result) : mapType(resultSlots[0].type),
+			ScalarArguments);
 	}
 
 	function isValue(type:IrType):Bool

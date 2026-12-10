@@ -1179,7 +1179,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			}
 		}
 		var resultArea = IrValueId.of(-1);
-		if (returnSlots.length > 0) {
+		if (returnSlots.length > 1) {
 			resultArea = define("$hl:results", IrHlFrameStorage.AREA);
 			builder.addArgument(resultArea);
 		}
@@ -1215,17 +1215,15 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					}
 					leaves.push(current);
 				}
-				for (slot in 0...leaves.length) {
+				for (slot in 1...leaves.length) {
 					var offset = define("$hl:result-offset", I32), ignored = define("$hl:result-store", Void);
-					builder.row(IrOpcode.ConstInt, offset, slot * IrHlFrameStorage.SLOT_BYTES, where);
+					builder.row(IrOpcode.ConstInt, offset, (slot - 1) * IrHlFrameStorage.SLOT_BYTES, where);
 					builder.operandId(resultArea);
 					builder.operandId(offset);
 					builder.operandId(leaves[slot]);
 					builder.row(IrOpcode.Call, ignored, IrSymbol.of(IrHlFrameStorage.AREA_STORE).id, where);
 				}
-				var done = define("$hl:result-done", Void);
-				builder.row(IrOpcode.ConstVoid, done, 0, where);
-				builder.operandId(done);
+				builder.operandId(leaves[0]);
 				builder.row(IrOpcode.Return, -1, 0, where);
 				row = source.nextRow(row);
 			}
@@ -1233,7 +1231,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		for (index in 0...source.bindingCount())
 			builder.copyBinding(source, index, source.bindingValue(index));
 		return builder.finishAs(PREFIX + (preserveReceiver ? "$receiver:" : "") + source.name, ScalarArguments,
-			returnSlots.length > 0 ? IrTypeIds.id(Void) : source.result, source.inlineHint, Reachable);
+			returnSlots.length > 0 ? IrTypeIds.id(returnSlots[0].type) : source.result, source.inlineHint, Reachable);
 	}
 
 	/**
@@ -1408,9 +1406,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			var targetResult = IrTypeIds.type(target.result),
 				returnSlots = isValue(targetResult) ? slots(targetResult) : [],
 				area = IrValueId.of(-1);
-			if (returnSlots.length > 0) {
+			if (returnSlots.length > 1) {
 				var size = IrHlFrameStorage.entryConstant(body, constants,
-					returnSlots.length * IrHlFrameStorage.SLOT_BYTES);
+					(returnSlots.length - 1) * IrHlFrameStorage.SLOT_BYTES);
 				area = fresh("$hl:result-area", IrHlFrameStorage.AREA);
 				body.beginRow();
 				body.pushOperand(size);
@@ -1424,11 +1422,11 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					body.pushOperand(value);
 				emit(IrOpcode.Call, out, targetName);
 			} else {
-				var ignored = fresh("$hl:result-call", Void);
+				var firstLeaf = fresh("$hl:result-leaf", returnSlots[0].type);
 				body.beginRow();
 				for (value in expanded)
 					body.pushOperand(value);
-				emit(IrOpcode.Call, ignored, targetName);
+				emit(IrOpcode.Call, firstLeaf, targetName);
 				var outType = body.valueType(out);
 				switch outType {
 					case Obj(_):
@@ -1438,14 +1436,17 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				emit(IrOpcode.ValueInit, out, 0);
 				for (index in 0...returnSlots.length) {
 					var slot = returnSlots[index],
-						offset = IrHlFrameStorage.entryConstant(body, constants, index * IrHlFrameStorage.SLOT_BYTES),
-						leaf = fresh("$hl:result-leaf", slot.type),
+						leaf = index == 0 ? firstLeaf : fresh("$hl:result-leaf", slot.type),
 						current = out,
 						currentType = outType;
-					body.beginRow();
-					body.pushOperand(area);
-					body.pushOperand(offset);
-					emit(IrOpcode.Call, leaf, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id);
+					if (index > 0) {
+						var offset = IrHlFrameStorage.entryConstant(body, constants,
+							(index - 1) * IrHlFrameStorage.SLOT_BYTES);
+						body.beginRow();
+						body.pushOperand(area);
+						body.pushOperand(offset);
+						emit(IrOpcode.Call, leaf, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id);
+					}
 					for (position in 0...slot.path.length - 1) {
 						var field = fieldOf(currentType, slot.path[position]),
 							child = fresh(field.name, IrTypeTools.valueType(field.type));
