@@ -4,7 +4,10 @@ import compiler.query.Digest;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind;
 import compiler.query.QueryStore.QueryKeyIdentity;
+import compiler.query.QueryStore.QueryStoreReader;
+import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.QueryStore.QueryValueCodec;
+import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.WideDigest;
 import compiler.tools.QueryStoreFiles;
 
@@ -182,9 +185,130 @@ class QueryStoreMain {
 				}
 	}
 
+	/**
+	 * Per-block integrity checksums (ADR 0025 Slice I2): `open` verifies only the trailer and footer, while each body block is
+	 * verified on first read (including `bytesInPlace` views), throwing `StoreUnreadable` on mismatch.
+	 */
+	static function checkPerBlockIntegrity():Void {
+		// Build a multi-block segment with three 256 KiB sections so block 0, block 1, and block 2+ are distinct.
+		var blockSize = QueryStoreWriter.BLOCK_SIZE;
+		var payload = haxe.io.Bytes.alloc(blockSize);
+		for (i in 0...blockSize)
+			payload.set(i, (i * 131 + 17) & 0xFF);
+
+		var writer = @:privateAccess new QueryStoreWriter();
+		var s0 = writer.beginSection();
+		writer.bytes(payload);
+		writer.endSection(s0);
+		var s1 = writer.beginSection();
+		writer.bytes(payload);
+		writer.endSection(s1);
+		var s2 = writer.beginSection();
+		writer.bytes(payload);
+		writer.endSection(s2);
+		var segment = @:privateAccess writer.finish([1, 1]).bytes();
+
+		// A valid multi-block segment opens and reads cleanly.
+		var reader = @:privateAccess QueryStoreReader.open(segment);
+		expect(reader != null, "multi-block segment opens");
+		reader.sectionLength();
+		expect(reader.bytes().compare(payload) == 0, "section 0 reads cleanly");
+		reader.sectionLength();
+		expect(reader.bytesInPlace().compare(payload) == 0, "section 1 reads cleanly in place");
+		reader.sectionLength();
+		expect(reader.bytes().compare(payload) == 0, "section 2 reads cleanly");
+
+		// Flipping a byte in block 2 does not fail `open` or reading block 0, but fails when block 2 is read.
+		var badBlock2 = segment.sub(0, segment.length);
+		var flipPos = QueryStoreWriter.PROLOGUE + blockSize * 2 + 128;
+		badBlock2.set(flipPos, badBlock2.get(flipPos) ^ 0x40);
+		var r2 = @:privateAccess QueryStoreReader.open(badBlock2);
+		expect(r2 != null, "open does not verify untouched body blocks");
+		r2.sectionLength();
+		expect(r2.bytes().compare(payload) == 0, "reading an intact earlier block succeeds");
+		r2.skipSection();
+		var caughtBlock2 = false;
+		try {
+			r2.sectionLength();
+			r2.bytes();
+		} catch (_:StoreUnreadable)
+			caughtBlock2 = true;
+		expect(caughtBlock2, "reading a corrupted body block throws StoreUnreadable");
+
+		// `bytesInPlace` also verifies every block overlapping the returned view: section 1 starts in intact block 1 and
+		// straddles into block 2, so flipping a byte in block 2 makes `bytesInPlace` on section 1 throw `StoreUnreadable`.
+		var r2InPlace = @:privateAccess QueryStoreReader.open(badBlock2);
+		expect(r2InPlace != null, "open succeeds before bytesInPlace");
+		r2InPlace.skipSection();
+		r2InPlace.sectionLength();
+		var caughtInPlace = false;
+		try
+			r2InPlace.bytesInPlace()
+		catch (_:StoreUnreadable)
+			caughtInPlace = true;
+		expect(caughtInPlace, "bytesInPlace over a corrupted block throws StoreUnreadable");
+
+		// Streaming a multi-block segment matches the in-memory segment byte for byte.
+		var streamTemp = Sys.getEnv("TMPDIR");
+		if (streamTemp == null)
+			streamTemp = "out";
+		var streamDir = streamTemp + "/query-store-blocks-" + Std.random(0x7fffffff);
+		QueryStoreFiles.save(streamDir, 0, 16, (_, output) -> {
+			var streamed = @:privateAccess QueryStoreWriter.streaming(output);
+			var a = streamed.beginSection();
+			streamed.bytes(payload);
+			streamed.endSection(a);
+			var b = streamed.beginSection();
+			streamed.bytes(payload);
+			streamed.endSection(b);
+			var c = streamed.beginSection();
+			streamed.bytes(payload);
+			streamed.endSection(c);
+			@:privateAccess streamed.finishStream([1, 1]);
+		});
+		var streamedFiles = QueryStoreFiles.newestFirst(streamDir);
+		expect(streamedFiles.length == 1 && sys.io.File.getBytes(streamedFiles[0]).compare(segment) == 0,
+			"a streamed multi-block segment matches the in-memory segment byte for byte");
+		for (name in sys.FileSystem.readDirectory(streamDir))
+			sys.FileSystem.deleteFile(streamDir + "/" + name);
+		sys.FileSystem.deleteDirectory(streamDir);
+
+		// Flipping a byte in the trailer or prologue checksum fails immediately at `open`.
+		var badTrailer = segment.sub(0, segment.length);
+		badTrailer.set(badTrailer.length - 8, badTrailer.get(badTrailer.length - 8) ^ 0x40);
+		var caughtTrailer = false;
+		try
+			@:privateAccess QueryStoreReader.open(badTrailer)
+		catch (_:StoreUnreadable)
+			caughtTrailer = true;
+		expect(caughtTrailer, "corrupted trailer fails at open");
+
+		var badPrologue = segment.sub(0, segment.length);
+		badPrologue.set(10, badPrologue.get(10) ^ 0x40);
+		var caughtPrologue = false;
+		try
+			@:privateAccess QueryStoreReader.open(badPrologue)
+		catch (_:StoreUnreadable)
+			caughtPrologue = true;
+		expect(caughtPrologue, "corrupted prologue checksum fails at open");
+
+		// Edge cases: empty body (0 blocks) and exact single-block body (`BLOCK_SIZE` bytes).
+		var emptyWriter = @:privateAccess new QueryStoreWriter();
+		var emptyBytes = @:privateAccess emptyWriter.finish([1, 1]).bytes();
+		expect(@:privateAccess QueryStoreReader.open(emptyBytes) != null, "empty body segment opens");
+
+		var exactWriter = @:privateAccess new QueryStoreWriter();
+		exactWriter.laidOut(blockSize - 4, (buf, at) -> buf.fill(at, blockSize - 4, 0x5A));
+		var exactBytes = @:privateAccess exactWriter.finish([1, 1]).bytes();
+		var exactReader = @:privateAccess QueryStoreReader.open(exactBytes);
+		expect(exactReader != null, "exact block-boundary body segment opens");
+		expect(exactReader.bytes().length == blockSize - 4, "exact block-boundary body reads cleanly");
+	}
+
 	static function main():Void {
 		checkSubstringDigest();
 		checkByteRangeDigest();
+		checkPerBlockIntegrity();
 		var first = new Process(0, 0, false);
 		first.build([2, 3, 4]);
 		expect(first.totalAt(0) == 5 && first.totalAt(1) == 7, "first totals");

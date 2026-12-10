@@ -308,36 +308,37 @@ typedef StoreSegments = {
 }
 
 /**
- * A segment streamed to a file (`QueryStoreFiles.save`): appended as it is written, its checksum taken in the same pass over
- * everything after `SegmentChecksum.START` and written to the prologue at `finish`.
+ * A segment streamed to a file (`QueryStoreFiles.save`): appended as it is written, with its trailer checksum written to the
+ * prologue at `finish` when provided by `QueryStoreWriter.finishStream`.
  */
 private class StreamedSegment implements compiler.query.QueryStore.QueryStoreOutput {
 	final output:sys.io.FileOutput;
-	final checksum = new compiler.query.QueryStore.SegmentChecksum();
-	var written = 0;
+	var checksumFirst = 0;
+	var checksumSecond = 0;
+	var hasChecksum = false;
 	var open = true;
 
 	public function new(path:String)
 		output = File.write(path, true);
 
-	public function append(bytes:Bytes, from:Int, length:Int):Void {
+	public function append(bytes:Bytes, from:Int, length:Int):Void
 		output.writeFullBytes(bytes, from, length);
-		var skip = compiler.query.QueryStore.SegmentChecksum.START - written;
-		if (skip < length) {
-			var offset = skip > 0 ? skip : 0;
-			checksum.add(bytes, from + offset, length - offset);
-		}
-		written += length;
+
+	public function setChecksum(first:Int, second:Int):Void {
+		checksumFirst = first;
+		checksumSecond = second;
+		hasChecksum = true;
 	}
 
-	/** Writes the checksum into the prologue and closes the file. */
+	/** Writes the trailer checksum into the prologue (when streamed) and closes the file. */
 	public function finish():Void
 		if (open) {
 			open = false;
-			var lanes = checksum.finish();
-			output.seek(8, sys.io.FileSeek.SeekBegin);
-			output.writeInt32(lanes.first);
-			output.writeInt32(lanes.second);
+			if (hasChecksum) {
+				output.seek(8, sys.io.FileSeek.SeekBegin);
+				output.writeInt32(checksumFirst);
+				output.writeInt32(checksumSecond);
+			}
 			output.close();
 		}
 

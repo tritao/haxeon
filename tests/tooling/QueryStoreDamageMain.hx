@@ -25,10 +25,19 @@ class QueryStoreDamageMain {
 		expect(build(root).answered, "the same build is answered by the store");
 
 		damage(store, bytes -> {
+			bytes.set(bytes.length - 8, bytes.get(bytes.length - 8) ^ 0x40);
+			return bytes;
+		});
+		after(root, cold, "a segment with a flipped trailer byte");
+
+		// Flip a byte in the middle of the body and remove the output so the build loads the store instead of answering from
+		// `BuildResults` alone, exercising per-block body verification.
+		damage(store, bytes -> {
 			bytes.set(bytes.length >> 1, bytes.get(bytes.length >> 1) ^ 0x40);
 			return bytes;
 		});
-		after(root, cold, "a segment with a flipped byte");
+		FileSystem.deleteFile(root + "/main.hl");
+		after(root, cold, "a segment with a flipped body byte");
 
 		damage(store, bytes -> bytes.sub(0, bytes.length - 100));
 		after(root, cold, "a segment cut short");

@@ -69,9 +69,10 @@ class QueryValueCodec<V> {
 	}
 }
 
-/** Where a streamed segment goes (`QueryStoreWriter.streaming`): bytes appended in order, never patched. */
+/** Where a streamed segment goes (`QueryStoreWriter.streaming`): bytes appended in order, never patched except its prologue checksum. */
 interface QueryStoreOutput {
 	function append(bytes:Bytes, from:Int, length:Int):Void;
+	function setChecksum(first:Int, second:Int):Void;
 }
 
 /**
@@ -85,10 +86,15 @@ interface QueryStoreOutput {
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 19;
+	public static inline final VERSION = 20;
 
-	/** The prologue's size: the magic, the version and the checksum's two Ints. */
+	/** The prologue's size: the magic, the version and the trailer checksum's two Ints. */
 	public static inline final PROLOGUE = 16;
+
+	/** Size of each body integrity block in bytes (256 KiB): a multiple of 32 for `SegmentChecksum`. */
+	public static inline final BLOCK_SHIFT = 18;
+
+	public static inline final BLOCK_SIZE = 1 << BLOCK_SHIFT;
 
 	/** Flags packed into each `ComputedQueryKind` memo tag word. */
 	public static inline final MEMO_NEXT_SLOT = 1;
@@ -135,12 +141,16 @@ class QueryStoreWriter {
 	/** Where each chunk goes once full, when the segment is streamed (`streaming`): its chunks are not kept. */
 	final output:Null<QueryStoreOutput>;
 
+	/** Incremental per-block checksums of the body when streaming; null otherwise. */
+	final blockChecksum:Null<BlockChecksum>;
+
 	@:allow(compiler.query)
 	function new(keepsBytes = true, ?output:QueryStoreOutput) {
 		body = keepsBytes ? nextChunkOf(FIRST_CHUNK) : null;
 		this.output = output;
+		blockChecksum = output != null ? new BlockChecksum() : null;
 		if (output != null) {
-			// The checksum and where the trailer starts are written once known (`finishStream`).
+			// The trailer checksum is written once known (`finishStream`).
 			var prologue = Bytes.alloc(PROLOGUE);
 			prologue.setInt32(0, MAGIC);
 			prologue.setInt32(4, VERSION);
@@ -377,19 +387,26 @@ class QueryStoreWriter {
 	}
 
 	/**
-	 * Ends a streamed segment: the rest of the body and the trailer (which ends with where it starts). The checksum is the
-	 * output's to take, over the bytes from `SegmentChecksum.START` on as they were appended.
+	 * Ends a streamed segment: the rest of the body and the trailer (which holds the per-block body checksums and ends with where
+	 * it starts), and passes the trailer checksum to the output for the prologue.
 	 */
 	@:allow(compiler.query)
 	function finishStream(header:Array<Int>):Void {
 		var held = body, streamed = output;
 		if (held == null || streamed == null)
 			throw new InternalError("a query store segment streamed from a writer that keeps it or only digests");
-		streamed.append(held, 0, length);
-		flushed += length;
-		length = 0;
-		var trailer = QueryStoreSegment.trailer(header, sectionLengths, names, PROLOGUE + flushed);
+		if (length > 0) {
+			if (blockChecksum != null)
+				blockChecksum.add(held, 0, length);
+			streamed.append(held, 0, length);
+			flushed += length;
+			length = 0;
+		}
+		var blockChecksums = blockChecksum != null ? blockChecksum.finish() : [];
+		var trailer = QueryStoreSegment.trailer(header, sectionLengths, blockChecksums, names, PROLOGUE + flushed);
+		var lanes = SegmentChecksum.of(trailer, 0);
 		streamed.append(trailer, 0, trailer.length);
+		streamed.setChecksum(lanes.first, lanes.second);
 	}
 
 	function nameId(value:String):Int {
@@ -412,9 +429,13 @@ class QueryStoreWriter {
 			throw new InternalError("a chunk started by a query store writer that only digests");
 		var streamed = output;
 		if (streamed != null) {
-			streamed.append(held, 0, length);
-			flushed += length;
-			length = 0;
+			if (length > 0) {
+				if (blockChecksum != null)
+					blockChecksum.add(held, 0, length);
+				streamed.append(held, 0, length);
+				flushed += length;
+				length = 0;
+			}
 			if (held.length < room)
 				body = held = nextChunkOf(room);
 			return held;
@@ -457,15 +478,16 @@ class QueryStoreSegment {
 	@:allow(compiler.query)
 	function new(header:Array<Int>, sectionLengths:Array<Int>, names:Array<String>, pieces:Array<Bytes>,
 			pieceLengths:Array<Int>, bodyLength:Int) {
+		var blocks = new BlockChecksum();
+		for (index in 0...pieces.length)
+			if (pieceLengths[index] > 0)
+				blocks.add(pieces[index], 0, pieceLengths[index]);
+		var blockChecksums = blocks.finish();
 		var prologue = Bytes.alloc(QueryStoreWriter.PROLOGUE),
-			tail = trailer(header, sectionLengths, names, QueryStoreWriter.PROLOGUE + bodyLength);
+			tail = trailer(header, sectionLengths, blockChecksums, names, QueryStoreWriter.PROLOGUE + bodyLength);
 		prologue.setInt32(0, QueryStoreWriter.MAGIC);
 		prologue.setInt32(4, QueryStoreWriter.VERSION);
-		var sum = new SegmentChecksum();
-		for (index in 0...pieces.length)
-			sum.add(pieces[index], 0, pieceLengths[index]);
-		sum.add(tail, 0, tail.length);
-		var lanes = sum.finish();
+		var lanes = SegmentChecksum.of(tail, 0);
 		prologue.setInt32(8, lanes.first);
 		prologue.setInt32(12, lanes.second);
 		this.prologue = prologue;
@@ -476,13 +498,14 @@ class QueryStoreSegment {
 	}
 
 	/**
-	 * The trailer of a segment: the header's Ints, the section lengths, the name table (each name its size and its UTF-8 bytes),
-	 * and `trailerAt` as the final four bytes.
+	 * The trailer of a segment: the header's Ints, the section lengths, the per-block body checksums, the name table (each name
+	 * its size and its UTF-8 bytes), and `trailerAt` as the final four bytes.
 	 */
 	@:allow(compiler.query)
-	static function trailer(header:Array<Int>, sectionLengths:Array<Int>, names:Array<String>, trailerAt:Int):Bytes {
+	static function trailer(header:Array<Int>, sectionLengths:Array<Int>, blockChecksums:Array<Int>,
+			names:Array<String>, trailerAt:Int):Bytes {
 		var encoded = [for (name in names) Bytes.ofString(name)],
-			size = 4 * (4 + header.length + sectionLengths.length + encoded.length);
+			size = 4 * (5 + header.length + sectionLengths.length + blockChecksums.length + encoded.length);
 		for (name in encoded)
 			size += name.length;
 		var result = Bytes.alloc(size), at = 0;
@@ -495,6 +518,9 @@ class QueryStoreSegment {
 			put(value);
 		put(sectionLengths.length);
 		for (value in sectionLengths)
+			put(value);
+		put(blockChecksums.length);
+		for (value in blockChecksums)
 			put(value);
 		put(encoded.length);
 		for (name in encoded) {
@@ -539,6 +565,9 @@ class QueryStoreReader {
 	final resolved = new haxe.ds.ObjectMap<QueryNames, Array<Int>>();
 
 	final sectionLengths:Array<Int>;
+	final blockChecksums:Array<Int>;
+	final blockVerified:Array<Bool>;
+	final blockHasher = new SegmentChecksum();
 	final start:Int;
 	final end:Int;
 
@@ -547,10 +576,18 @@ class QueryStoreReader {
 
 	var position:Int;
 
-	function new(bytes:Bytes, nameStarts:Array<Int>, sectionLengths:Array<Int>, header:Array<Int>, start:Int, end:Int) {
+	/** Byte range `[verifiedStart..verifiedEnd)` in `source` of the last verified block, for fast sequential reads. */
+	var verifiedStart = 0;
+
+	var verifiedEnd = 0;
+
+	function new(bytes:Bytes, nameStarts:Array<Int>, sectionLengths:Array<Int>, blockChecksums:Array<Int>,
+			header:Array<Int>, start:Int, end:Int) {
 		this.source = bytes;
 		this.nameStarts = nameStarts;
 		this.sectionLengths = sectionLengths;
+		this.blockChecksums = blockChecksums;
+		blockVerified = [for (_ in 0...(blockChecksums.length >> 1)) false];
 		decoded = [for (_ in 0...nameStarts.length) null];
 		this.header = header;
 		this.start = start;
@@ -560,7 +597,8 @@ class QueryStoreReader {
 
 	/**
 	 * A reader of `bytes`, or null when they are not a store of this version: a store another build wrote is not read. Throws
-	 * `StoreUnreadable` when they are one damaged or cut short.
+	 * `StoreUnreadable` when they are one damaged or cut short. Verifies only the trailer and footer immediately; body blocks are
+	 * verified on first read.
 	 */
 	@:allow(compiler.query)
 	static function open(bytes:Bytes):Null<QueryStoreReader> {
@@ -569,12 +607,12 @@ class QueryStoreReader {
 			return null;
 		if (bytes.length < QueryStoreWriter.PROLOGUE + 4)
 			throw new StoreUnreadable("a query store segment is cut short");
-		var sum = SegmentChecksum.of(bytes, SegmentChecksum.START);
-		if (bytes.getInt32(8) != sum.first || bytes.getInt32(12) != sum.second)
-			throw new StoreUnreadable("a query store segment does not match its checksum");
 		var trailerEnd = bytes.length - 4, trailerAt = bytes.getInt32(trailerEnd);
 		if (trailerAt < QueryStoreWriter.PROLOGUE || trailerAt > trailerEnd)
 			throw new StoreUnreadable("a query store segment is cut short");
+		var sum = SegmentChecksum.of(bytes, trailerAt);
+		if (bytes.getInt32(8) != sum.first || bytes.getInt32(12) != sum.second)
+			throw new StoreUnreadable("a query store segment does not match its checksum");
 		var at = trailerAt;
 		function next():Int {
 			if (at + 4 > trailerEnd)
@@ -583,9 +621,23 @@ class QueryStoreReader {
 			at += 4;
 			return value;
 		}
-		var header = [for (_ in 0...next()) next()];
-		var sectionLengths = [for (_ in 0...next()) next()];
+		var headerCount = next();
+		if (headerCount < 0)
+			throw new StoreUnreadable("a query store segment is cut short");
+		var header = [for (_ in 0...headerCount) next()];
+		var sectionCount = next();
+		if (sectionCount < 0)
+			throw new StoreUnreadable("a query store segment is cut short");
+		var sectionLengths = [for (_ in 0...sectionCount) next()];
+		var bodyLength = trailerAt - QueryStoreWriter.PROLOGUE;
+		var expectedBlocks = bodyLength == 0 ? 0 : ((bodyLength - 1) >> QueryStoreWriter.BLOCK_SHIFT) + 1;
+		var blockChecksumCount = next();
+		if (blockChecksumCount != expectedBlocks * 2)
+			throw new StoreUnreadable("a query store segment has an invalid block checksum table");
+		var blockChecksums = [for (_ in 0...blockChecksumCount) next()];
 		var count = next(), nameStarts = [];
+		if (count < 0)
+			throw new StoreUnreadable("a query store segment is cut short");
 		for (_ in 0...count) {
 			var size = next();
 			if (size < 0 || at + size > trailerEnd)
@@ -595,12 +647,43 @@ class QueryStoreReader {
 		}
 		if (at != trailerEnd)
 			throw new StoreUnreadable("a query store segment is cut short");
-		return new QueryStoreReader(bytes, nameStarts, sectionLengths, header, QueryStoreWriter.PROLOGUE, trailerAt);
+		return new QueryStoreReader(bytes, nameStarts, sectionLengths, blockChecksums, header,
+			QueryStoreWriter.PROLOGUE, trailerAt);
+	}
+
+	inline function ensureVerified(from:Int, length:Int):Void {
+		if (length > 0 && (from < verifiedStart || from + length > verifiedEnd))
+			verifyRange(from, length);
+	}
+
+	function verifyRange(from:Int, length:Int):Void {
+		var firstBlock = (from - start) >> QueryStoreWriter.BLOCK_SHIFT;
+		var lastBlock = (from + length - 1 - start) >> QueryStoreWriter.BLOCK_SHIFT;
+		for (block in firstBlock...lastBlock + 1)
+			if (!blockVerified[block])
+				verifyBlock(block);
+		verifiedStart = start + (lastBlock << QueryStoreWriter.BLOCK_SHIFT);
+		var blockEnd = verifiedStart + QueryStoreWriter.BLOCK_SIZE;
+		verifiedEnd = blockEnd < end ? blockEnd : end;
+	}
+
+	function verifyBlock(block:Int):Void {
+		var blockStart = start + (block << QueryStoreWriter.BLOCK_SHIFT);
+		var blockLength = end - blockStart;
+		if (blockLength > QueryStoreWriter.BLOCK_SIZE)
+			blockLength = QueryStoreWriter.BLOCK_SIZE;
+		blockHasher.reset();
+		blockHasher.add(source, blockStart, blockLength);
+		var lanes = blockHasher.finish();
+		if (lanes.first != blockChecksums[block * 2] || lanes.second != blockChecksums[block * 2 + 1])
+			throw new StoreUnreadable("a query store segment block does not match its checksum");
+		blockVerified[block] = true;
 	}
 
 	public inline function int():Int {
 		if (position + 4 > end)
 			throw new InternalError("truncated query store");
+		ensureVerified(position, 4);
 		var value = source.getInt32(position);
 		position += 4;
 		return value;
@@ -622,6 +705,7 @@ class QueryStoreReader {
 	public inline function float():Float {
 		if (position + 8 > end)
 			throw new InternalError("truncated query store");
+		ensureVerified(position, 8);
 		var value = source.getDouble(position);
 		position += 8;
 		return value;
@@ -660,6 +744,7 @@ class QueryStoreReader {
 		var size = int();
 		if (size < 0 || position + size > end)
 			throw new InternalError("truncated query store");
+		ensureVerified(position, size);
 		var value = source.sub(position, size);
 		position += (size + 3) & ~3;
 		return value;
@@ -674,6 +759,7 @@ class QueryStoreReader {
 		var size = int();
 		if (size < 0 || position + size > end)
 			throw new InternalError("truncated query store");
+		ensureVerified(position, size);
 		var value = Bytes.view(source, position, size);
 		position += (size + 3) & ~3;
 		return value;
@@ -814,8 +900,15 @@ class SegmentChecksum {
 	var total = 0;
 
 	public function new()
+		reset();
+
+	/** Resets the checksum to its initial state so the same instance can hash another block. */
+	public function reset():Void {
 		for (lane in 0...8)
 			lanes.setInt32(lane * 4, (lane + 1) * P1);
+		held = 0;
+		total = 0;
+	}
 
 	/** The checksum of `bytes` from `from` to its end. */
 	public static function of(bytes:Bytes, from:Int):{first:Int, second:Int} {
@@ -927,4 +1020,42 @@ class SegmentChecksum {
 		return value;
 	}
 	#end
+}
+
+/** Computes per-block `SegmentChecksum` pairs over a stream of body bytes without seeking or buffering the body. */
+private class BlockChecksum {
+	final sum = new SegmentChecksum();
+	final checksums:Array<Int> = [];
+	var inBlock = 0;
+
+	public function new() {}
+
+	public function add(bytes:Bytes, from:Int, length:Int):Void {
+		while (length > 0) {
+			var room = QueryStoreWriter.BLOCK_SIZE - inBlock;
+			var take = length < room ? length : room;
+			sum.add(bytes, from, take);
+			from += take;
+			length -= take;
+			inBlock += take;
+			if (inBlock == QueryStoreWriter.BLOCK_SIZE) {
+				var lanes = sum.finish();
+				checksums.push(lanes.first);
+				checksums.push(lanes.second);
+				sum.reset();
+				inBlock = 0;
+			}
+		}
+	}
+
+	public function finish():Array<Int> {
+		if (inBlock > 0) {
+			var lanes = sum.finish();
+			checksums.push(lanes.first);
+			checksums.push(lanes.second);
+			sum.reset();
+			inBlock = 0;
+		}
+		return checksums;
+	}
 }
