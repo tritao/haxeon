@@ -2,8 +2,10 @@ package compiler.syntax;
 
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
-import compiler.ir.model.IrByteColumn;
-import compiler.ir.model.IrColumn;
+#if haxeon
+import runtime.memory.CollectedBlocks;
+import runtime.memory.RawPtr;
+#end
 import compiler.syntax.Ast;
 
 /** Index into an `AstBody`'s expression rows, or `NONE` (-1). */
@@ -258,12 +260,10 @@ final class AstBodyCold {
  *
  * Supports both legacy `Array<AstStatement>` storage (via `new AstBody(statements)`) and flat, pointer-free columnar
  * storage (via `AstBody.encode(statements)` or `AstBodyBuilder.finish()`):
- * - `bytes`: `[exprKind[0..exprCount), stmtKind[0..stmtCount)]`
- * - `ints`:
- *   - `[0 .. exprCount * 3)`: 3 ints per expr `(arg0, arg1, aux)`
- *   - `[stmtBase .. poolBase)`: 3 ints per stmt `(arg0, arg1, arg2)`
- *   - `[poolBase .. ints.length)`: flat `intPool` (child ID runs, object field / map entry triples, aux tuples)
- * - `spans`: unboxed 64-bit `SourceSpan` values `[exprSpans[0..exprCount), stmtSpans[0..stmtCount), extraSpans...]`
+ * - On Haxeon, `bytes` and `ints` are packed into a single contiguous `NOPTR` collector slab (`slab`), and `spans`
+ *   is stored in a flat `NOPTR` `Int64` block (`spans`, shared copy-on-write across canonicalization):
+ *   - `slab`: `[exprKind[0..exprCount), stmtKind[0..stmtCount), pad(0..3), exprInts, stmtInts, intPool]`
+ *   - `spans`: unboxed 64-bit `SourceSpan` values `[exprSpans[0..exprCount), stmtSpans[0..stmtCount), extraSpans...]`
  * - `strings`: deduplicated string pool
  * - `floats`: deduplicated float pool
  * - `cold`: sparse side-tables allocated only when the body contains types, temporaries, catches, switches, or lambdas.
@@ -274,9 +274,11 @@ final class AstBody {
 	public static inline final EXPR_STRIDE = 3;
 	public static inline final STMT_STRIDE = 3;
 
-	static final EMPTY_BYTES = new IrByteColumn();
-	static final EMPTY_INTS = new IrColumn();
+	#if !haxeon
+	static final EMPTY_BYTES = new AstByteBuffer();
+	static final EMPTY_INTS = new AstIntBuffer();
 	static final EMPTY_SPANS:Array<SourceSpan> = [];
+	#end
 	@:allow(compiler.syntax.AstBodyBuilder)
 	static final EMPTY_STRINGS:Array<String> = [];
 	@:allow(compiler.syntax.AstBodyBuilder)
@@ -287,9 +289,22 @@ final class AstBody {
 	var released:Bool;
 	var columnar:Bool;
 
-	public var bytes:IrByteColumn;
-	public var ints:IrColumn;
+	#if haxeon
+	@:allow(compiler.semantic)
+	var slab:RawPtr<UInt8>;
+	@:allow(compiler.semantic)
+	var spans:RawPtr<haxe.Int64>;
+	@:allow(compiler.semantic)
+	var intsBase:Int;
+	@:allow(compiler.semantic)
+	var slabIntsEnd:Int;
+	@:allow(compiler.semantic)
+	var spanCount:Int;
+	#else
+	public var bytes:AstByteBuffer;
+	public var ints:AstIntBuffer;
 	public var spans:Array<SourceSpan>;
+	#end
 	public var exprCount:Int;
 	public var stmtBase:Int;
 	public var poolBase:Int;
@@ -308,9 +323,17 @@ final class AstBody {
 		this.list = statements;
 		this.released = false;
 		this.columnar = false;
+		#if haxeon
+		this.slab = RawPtr.nullPtr();
+		this.spans = RawPtr.nullPtr();
+		this.intsBase = 0;
+		this.slabIntsEnd = 0;
+		this.spanCount = 0;
+		#else
 		this.bytes = EMPTY_BYTES;
 		this.ints = EMPTY_INTS;
 		this.spans = EMPTY_SPANS;
+		#end
 		this.exprCount = 0;
 		this.stmtBase = 0;
 		this.poolBase = 0;
@@ -322,9 +345,35 @@ final class AstBody {
 		this.cold = null;
 	}
 
+	#if haxeon
 	@:allow(compiler.syntax.AstBodyBuilder)
 	@:allow(compiler.semantic)
-	static function fromColumns(bytes:IrByteColumn, ints:IrColumn, spans:Array<SourceSpan>, exprCount:Int,
+	static function fromSlab(slab:RawPtr<UInt8>, spans:RawPtr<haxe.Int64>, intsBase:Int, slabIntsEnd:Int,
+			spanCount:Int, exprCount:Int, stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int,
+			strings:Array<String>, floats:Array<Float>, cold:Null<AstBodyCold>):AstBody {
+		var body = new AstBody(EMPTY_STATEMENTS);
+		body.list = null;
+		body.columnar = true;
+		body.slab = slab;
+		body.spans = spans;
+		body.intsBase = intsBase;
+		body.slabIntsEnd = slabIntsEnd;
+		body.spanCount = spanCount;
+		body.exprCount = exprCount;
+		body.stmtBase = stmtBase;
+		body.poolBase = poolBase;
+		body.extraSpanBase = extraSpanBase;
+		body.rootStart = rootStart;
+		body.rootCount = rootCount;
+		body.strings = strings;
+		body.floats = floats;
+		body.cold = cold;
+		return body;
+	}
+	#else
+	@:allow(compiler.syntax.AstBodyBuilder)
+	@:allow(compiler.semantic)
+	static function fromColumns(bytes:AstByteBuffer, ints:AstIntBuffer, spans:Array<SourceSpan>, exprCount:Int,
 			stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int, strings:Array<String>,
 			floats:Array<Float>, cold:Null<AstBodyCold>):AstBody {
 		var body = new AstBody(EMPTY_STATEMENTS);
@@ -344,10 +393,17 @@ final class AstBody {
 		body.cold = cold;
 		return body;
 	}
+	#end
 
-	/** Creates an empty columnar `AstBody` backed by shared read-only empty columns. */
-	public static inline function emptyColumnar():AstBody
+	/** Creates an empty columnar `AstBody` with zero slab allocation. */
+	public static inline function emptyColumnar():AstBody {
+		#if haxeon
+		return fromSlab(RawPtr.nullPtr(), RawPtr.nullPtr(), 0, 0, 0, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS,
+			null);
+		#else
 		return fromColumns(EMPTY_BYTES, EMPTY_INTS, EMPTY_SPANS, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS, null);
+		#end
+	}
 
 	/** Wraps `statements` as an `AstBody`, using zero-allocation columnar storage for empty bodies. */
 	public static inline function of(statements:Array<AstStatement>):AstBody
@@ -360,6 +416,16 @@ final class AstBody {
 		var active = builder != null ? builder : new AstBodyBuilder();
 		return active.encode(statements);
 	}
+
+	#if !haxeon
+	@:allow(compiler.semantic)
+	function copyBytes():AstByteBuffer
+		return bytes.copy();
+
+	@:allow(compiler.semantic)
+	function copyInts():AstIntBuffer
+		return ints.copy();
+	#end
 
 	inline function get_isColumnar():Bool
 		return columnar;
@@ -397,6 +463,15 @@ final class AstBody {
 		released = true;
 		columnar = false;
 		list = null;
+		#if haxeon
+		if (wasColumnar && !slab.isNull())
+			CollectedBlocks.free(slab);
+		slab = RawPtr.nullPtr();
+		spans = RawPtr.nullPtr();
+		intsBase = 0;
+		slabIntsEnd = 0;
+		spanCount = 0;
+		#else
 		if (wasColumnar) {
 			if (bytes.length > 0)
 				bytes.release();
@@ -406,6 +481,7 @@ final class AstBody {
 		bytes = EMPTY_BYTES;
 		ints = EMPTY_INTS;
 		spans = EMPTY_SPANS;
+		#end
 		exprCount = 0;
 		stmtBase = 0;
 		poolBase = 0;
@@ -418,6 +494,60 @@ final class AstBody {
 	}
 
 	// Inline column accessors.
+	#if haxeon
+	public inline function exprKindAt(id:AstExprId):AstExprKind
+		return (slab.offset(id).load():Int);
+
+	public inline function exprSpanAt(id:AstExprId):SourceSpan
+		return cast spans.offset(id).load();
+
+	public inline function exprArg0At(id:AstExprId):Int {
+		var p:RawPtr<Int> = slab.castTo();
+		return p.offset(intsBase + id * EXPR_STRIDE).load();
+	}
+
+	public inline function exprArg1At(id:AstExprId):Int {
+		var p:RawPtr<Int> = slab.castTo();
+		return p.offset(intsBase + id * EXPR_STRIDE + 1).load();
+	}
+
+	public inline function exprAuxAt(id:AstExprId):Int {
+		var p:RawPtr<Int> = slab.castTo();
+		return p.offset(intsBase + id * EXPR_STRIDE + 2).load();
+	}
+
+	public inline function stmtCount():Int
+		return extraSpanBase - exprCount;
+
+	public inline function stmtKindAt(id:AstStmtId):AstStmtKind
+		return (slab.offset(exprCount + id).load():Int);
+
+	public inline function stmtSpanAt(id:AstStmtId):SourceSpan
+		return cast spans.offset(exprCount + id).load();
+
+	public inline function stmtArg0At(id:AstStmtId):Int {
+		var p:RawPtr<Int> = slab.castTo();
+		return p.offset(stmtBase + id * STMT_STRIDE).load();
+	}
+
+	public inline function stmtArg1At(id:AstStmtId):Int {
+		var p:RawPtr<Int> = slab.castTo();
+		return p.offset(stmtBase + id * STMT_STRIDE + 1).load();
+	}
+
+	public inline function stmtArg2At(id:AstStmtId):Int {
+		var p:RawPtr<Int> = slab.castTo();
+		return p.offset(stmtBase + id * STMT_STRIDE + 2).load();
+	}
+
+	public inline function poolAt(offset:Int):Int {
+		var p:RawPtr<Int> = slab.castTo();
+		return p.offset(poolBase + offset).load();
+	}
+
+	public inline function extraSpanAt(offset:Int):SourceSpan
+		return cast spans.offset(extraSpanBase + offset).load();
+	#else
 	public inline function exprKindAt(id:AstExprId):AstExprKind
 		return bytes[id];
 
@@ -456,6 +586,7 @@ final class AstBody {
 
 	public inline function extraSpanAt(offset:Int):SourceSpan
 		return spans[extraSpanBase + offset];
+	#end
 
 	public inline function typeAt(index:Int):AstType
 		return decodeTypeAt(index);
@@ -464,8 +595,13 @@ final class AstBody {
 		return poolAt(rootStart + index);
 
 	/** Approximate encoded byte footprint of the flat columns (`bytes` + `ints` + `spans`). */
-	public function encodedBytes():Int
+	public function encodedBytes():Int {
+		#if haxeon
+		return extraSpanBase + (slabIntsEnd - intsBase) * 4 + spanCount * 8;
+		#else
 		return bytes.length + ints.length * 4 + spans.length * 8;
+		#end
+	}
 
 	// Zero-allocation traversal primitives.
 
@@ -1199,15 +1335,15 @@ typedef AstBodyMark = {
  */
 @:nullSafety(Strict)
 final class AstBodyBuilder {
-	final exprKinds = new IrByteColumn();
-	final stmtKinds = new IrByteColumn();
-	final exprInts = new IrColumn();
-	final stmtInts = new IrColumn();
-	final intPool = new IrColumn();
+	final exprKinds = new AstByteBuffer();
+	final stmtKinds = new AstByteBuffer();
+	final exprInts = new AstIntBuffer();
+	final stmtInts = new AstIntBuffer();
+	final intPool = new AstIntBuffer();
 
-	var exprSpans:Array<SourceSpan> = [];
-	var stmtSpans:Array<SourceSpan> = [];
-	var extraSpans:Array<SourceSpan> = [];
+	final exprSpans = new AstSpanBuffer();
+	final stmtSpans = new AstSpanBuffer();
+	final extraSpans = new AstSpanBuffer();
 
 	var scratchStrings:Array<String> = [];
 	var stringMap:Map<String, Int> = [];
@@ -1266,9 +1402,9 @@ final class AstBodyBuilder {
 		exprInts.release();
 		stmtInts.release();
 		intPool.release();
-		exprSpans = [];
-		stmtSpans = [];
-		extraSpans = [];
+		exprSpans.release();
+		stmtSpans.release();
+		extraSpans.release();
 		scratchStrings = [];
 		stringMap = [];
 		hasStringMap = false;
@@ -1301,29 +1437,9 @@ final class AstBodyBuilder {
 		if (rootCount == 0 && eCount == 0 && sCount == 0)
 			return AstBody.emptyColumnar();
 
-		var bytes = new IrByteColumn();
-		bytes.reserve(eCount + sCount);
-		bytes.appendFrom(exprKinds);
-		bytes.appendFrom(stmtKinds);
-
 		var sBase = exprInts.length;
 		var pBase = sBase + stmtInts.length;
-		var ints = new IrColumn();
-		ints.reserve(pBase + intPool.length);
-		ints.appendFrom(exprInts);
-		ints.appendFrom(stmtInts);
-		ints.appendFrom(intPool);
-
 		var extraBase = eCount + sCount;
-		var totalSpans = extraBase + extraSpans.length;
-		var spans:Array<SourceSpan> = [];
-		spans.resize(totalSpans);
-		for (i in 0...eCount)
-			spans[i] = exprSpans[i];
-		for (i in 0...sCount)
-			spans[eCount + i] = stmtSpans[i];
-		for (i in 0...extraSpans.length)
-			spans[extraBase + i] = extraSpans[i];
 
 		var cold:Null<AstBodyCold> = (types != null || temporaries != null || catches != null || switchCases != null
 			|| switchExprCases != null || lambdas != null) ? new AstBodyCold(types, temporaries, catches, switchCases,
@@ -1342,8 +1458,59 @@ final class AstBodyBuilder {
 		switchExprCases = null;
 		lambdas = null;
 
+		#if haxeon
+		var intsBase = (extraBase + 3) >> 2;
+		var totalInts = pBase + intPool.length;
+		var slabIntsEnd = intsBase + totalInts;
+		var slab = CollectedBlocks.allocate(slabIntsEnd * 4);
+		if (eCount > 0)
+			CollectedBlocks.copy(slab, 0, exprKinds.rawBase(), 0, eCount);
+		if (sCount > 0)
+			CollectedBlocks.copy(slab, eCount, stmtKinds.rawBase(), 0, sCount);
+		var intsByteBase = intsBase * 4;
+		if (sBase > 0)
+			CollectedBlocks.copy(slab, intsByteBase, exprInts.rawBase().castTo(), 0, sBase * 4);
+		if (stmtInts.length > 0)
+			CollectedBlocks.copy(slab, intsByteBase + sBase * 4, stmtInts.rawBase().castTo(), 0, stmtInts.length * 4);
+		if (intPool.length > 0)
+			CollectedBlocks.copy(slab, intsByteBase + pBase * 4, intPool.rawBase().castTo(), 0, intPool.length * 4);
+
+		var totalSpans = extraBase + extraSpans.length;
+		var spansRaw:RawPtr<haxe.Int64> = CollectedBlocks.allocate(totalSpans * 8).castTo();
+		if (eCount > 0)
+			CollectedBlocks.copy(spansRaw, 0, exprSpans.rawBase(), 0, eCount * 8);
+		if (sCount > 0)
+			CollectedBlocks.copy(spansRaw, eCount * 8, stmtSpans.rawBase(), 0, sCount * 8);
+		if (extraSpans.length > 0)
+			CollectedBlocks.copy(spansRaw, extraBase * 8, extraSpans.rawBase(), 0, extraSpans.length * 8);
+
+		return AstBody.fromSlab(slab, spansRaw, intsBase, slabIntsEnd, totalSpans, eCount, intsBase + sBase,
+			intsBase + pBase, extraBase, rootStart, rootCount, outStrings, outFloats, cold);
+		#else
+		var bytes = new AstByteBuffer();
+		bytes.reserve(extraBase);
+		bytes.appendFrom(exprKinds);
+		bytes.appendFrom(stmtKinds);
+
+		var ints = new AstIntBuffer();
+		ints.reserve(pBase + intPool.length);
+		ints.appendFrom(exprInts);
+		ints.appendFrom(stmtInts);
+		ints.appendFrom(intPool);
+
+		var totalSpans = extraBase + extraSpans.length;
+		var spans:Array<SourceSpan> = [];
+		spans.resize(totalSpans);
+		for (i in 0...eCount)
+			spans[i] = exprSpans[i];
+		for (i in 0...sCount)
+			spans[eCount + i] = stmtSpans[i];
+		for (i in 0...extraSpans.length)
+			spans[extraBase + i] = extraSpans[i];
+
 		return AstBody.fromColumns(bytes, ints, spans, eCount, sBase, pBase, extraBase, rootStart, rootCount,
 			outStrings, outFloats, cold);
+		#end
 	}
 
 	// Interning helpers.
@@ -1440,8 +1607,7 @@ final class AstBodyBuilder {
 
 	public inline function pushPool2(a:Int, b:Int):Int {
 		var start = intPool.length;
-		intPool.push(a);
-		intPool.push(b);
+		intPool.push2(a, b);
 		return start;
 	}
 
@@ -1453,8 +1619,7 @@ final class AstBodyBuilder {
 
 	public inline function pushPool6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Int {
 		var start = intPool.length;
-		intPool.push5(a, b, c, d, e);
-		intPool.push(f);
+		intPool.push6(a, b, c, d, e, f);
 		return start;
 	}
 
@@ -1462,9 +1627,7 @@ final class AstBodyBuilder {
 		var id = exprKinds.length;
 		exprKinds.push(kind);
 		exprSpans.push(span);
-		exprInts.push(arg0);
-		exprInts.push(arg1);
-		exprInts.push(aux);
+		exprInts.push3(arg0, arg1, aux);
 		return id;
 	}
 
@@ -1472,9 +1635,7 @@ final class AstBodyBuilder {
 		var id = stmtKinds.length;
 		stmtKinds.push(kind);
 		stmtSpans.push(span);
-		stmtInts.push(arg0);
-		stmtInts.push(arg1);
-		stmtInts.push(arg2);
+		stmtInts.push3(arg0, arg1, arg2);
 		return id;
 	}
 
@@ -1635,9 +1796,7 @@ final class AstBodyBuilder {
 
 	public inline function pushPool3(a:Int, b:Int, c:Int):Int {
 		var start = intPool.length;
-		intPool.push(a);
-		intPool.push(b);
-		intPool.push(c);
+		intPool.push3(a, b, c);
 		return start;
 	}
 
@@ -2433,3 +2592,538 @@ final class AstBodyBuilder {
 		};
 	}
 }
+
+/** Mutable 1-byte scratch buffer used by `AstBodyBuilder` and `ModuleCanonicalizer.ColumnarPatcher`. */
+@:allow(compiler.syntax)
+@:allow(compiler.semantic)
+@:nullSafety(Strict)
+abstract AstByteBuffer(AstByteBufferStorage) {
+	public var length(get, never):Int;
+
+	public inline function new()
+		this = new AstByteBufferStorage();
+
+	inline function get_length():Int
+		return this.length;
+
+	@:arrayAccess
+	public inline function get(index:Int):Int
+		return this.get(index);
+
+	@:arrayAccess
+	public inline function set(index:Int, value:Int):Int
+		return this.set(index, value);
+
+	public inline function push(value:Int):Int
+		return this.push(value);
+
+	public inline function reserve(required:Int):Void
+		this.reserve(required);
+
+	public inline function truncate(len:Int):Void
+		if (len < this.length)
+			this.truncate(len);
+
+	public inline function release():Void
+		this.release();
+
+	#if haxeon
+	public inline function rawBase():RawPtr<UInt8>
+		return this.base;
+
+	public inline function copyFromRaw(src:RawPtr<UInt8>, byteOffset:Int, count:Int):Void
+		this.copyFromRaw(src, byteOffset, count);
+	#else
+	public inline function copy():AstByteBuffer
+		return cast this.copy();
+
+	public inline function appendFrom(from:AstByteBuffer):Void
+		this.appendFrom(cast from);
+	#end
+}
+
+/** Mutable 32-bit int scratch buffer used by `AstBodyBuilder` and `ModuleCanonicalizer.ColumnarPatcher`. */
+@:allow(compiler.syntax)
+@:allow(compiler.semantic)
+@:nullSafety(Strict)
+abstract AstIntBuffer(AstIntBufferStorage) {
+	public var length(get, never):Int;
+
+	public inline function new()
+		this = new AstIntBufferStorage();
+
+	inline function get_length():Int
+		return this.length;
+
+	@:arrayAccess
+	public inline function get(index:Int):Int
+		return this.get(index);
+
+	@:arrayAccess
+	public inline function set(index:Int, value:Int):Int
+		return this.set(index, value);
+
+	public inline function push(value:Int):Int
+		return this.push(value);
+
+	public inline function push2(a:Int, b:Int):Void
+		this.push2(a, b);
+
+	public inline function push3(a:Int, b:Int, c:Int):Void
+		this.push3(a, b, c);
+
+	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void
+		this.push4(a, b, c, d);
+
+	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void
+		this.push6(a, b, c, d, e, f);
+
+	public inline function reserve(required:Int):Void
+		this.reserve(required);
+
+	public inline function resize(required:Int):Void
+		this.resize(required);
+
+	public inline function truncate(len:Int):Void
+		if (len < this.length)
+			this.truncate(len);
+
+	public inline function release():Void
+		this.release();
+
+	#if haxeon
+	public inline function rawBase():RawPtr<Int>
+		return this.base;
+
+	public inline function copyFromRaw(src:RawPtr<UInt8>, byteOffset:Int, count:Int):Void
+		this.copyFromRaw(src, byteOffset, count);
+	#else
+	public inline function copy():AstIntBuffer
+		return cast this.copy();
+
+	public inline function appendFrom(from:AstIntBuffer):Void
+		this.appendFrom(cast from);
+	#end
+}
+
+/** Mutable 64-bit `SourceSpan` scratch buffer used by `AstBodyBuilder`. */
+@:allow(compiler.syntax)
+@:nullSafety(Strict)
+abstract AstSpanBuffer(AstSpanBufferStorage) {
+	public var length(get, never):Int;
+
+	public inline function new()
+		this = new AstSpanBufferStorage();
+
+	inline function get_length():Int
+		return this.length;
+
+	@:arrayAccess
+	public inline function get(index:Int):SourceSpan
+		return this.get(index);
+
+	@:arrayAccess
+	public inline function set(index:Int, value:SourceSpan):SourceSpan
+		return this.set(index, value);
+
+	public inline function push(value:SourceSpan):Int
+		return this.push(value);
+
+	public inline function truncate(len:Int):Void
+		if (len < this.length)
+			this.truncate(len);
+
+	public inline function release():Void
+		this.release();
+
+	#if haxeon
+	public inline function rawBase():RawPtr<haxe.Int64>
+		return this.base;
+	#end
+}
+
+#if haxeon
+@:nullSafety(Strict)
+private final class AstByteBufferStorage {
+	public var base:RawPtr<UInt8> = RawPtr.nullPtr();
+	public var length:Int = 0;
+	var capacity:Int = 0;
+
+	static inline final MAX_ENTRIES = 0x7FFFFFFF;
+
+	public function new() {}
+
+	public inline function get(index:Int):Int
+		return base.offset(index).load();
+
+	public inline function set(index:Int, value:Int):Int {
+		base.offset(index).store(cast value);
+		return value;
+	}
+
+	public inline function push(value:Int):Int {
+		if (length >= capacity)
+			grow(length + 1);
+		base.offset(length).store(cast value);
+		return ++length;
+	}
+
+	function grow(required:Int):Void {
+		if (required <= capacity)
+			return;
+		var current = capacity > length ? capacity : length;
+		var size = current < 16 ? 16 : current > MAX_ENTRIES - (current >> 1) ? MAX_ENTRIES : current + (current >> 1);
+		reserve(size < required ? required : size);
+	}
+
+	public function reserve(required:Int):Void {
+		if (required <= capacity)
+			return;
+		if (required > MAX_ENTRIES)
+			throw new InternalError('AstByteBuffer cannot hold $required entries');
+		var grown = CollectedBlocks.allocate(required), old = base;
+		if (length > 0)
+			CollectedBlocks.copy(grown, 0, base, 0, length);
+		base = grown;
+		if (capacity > 0)
+			CollectedBlocks.free(old);
+		capacity = required;
+	}
+
+	public function copyFromRaw(src:RawPtr<UInt8>, byteOffset:Int, count:Int):Void {
+		reserve(count);
+		if (count > 0)
+			CollectedBlocks.copy(base, 0, src, byteOffset, count);
+		length = count;
+	}
+
+	public inline function truncate(len:Int):Void
+		length = len;
+
+	public function release():Void {
+		if (capacity > 0)
+			CollectedBlocks.free(base);
+		base = RawPtr.nullPtr();
+		length = 0;
+		capacity = 0;
+	}
+}
+
+@:nullSafety(Strict)
+private final class AstIntBufferStorage {
+	public var base:RawPtr<Int> = RawPtr.nullPtr();
+	public var length:Int = 0;
+	var capacity:Int = 0;
+
+	static inline final MAX_ENTRIES = 0x1FFFFFFF;
+
+	public function new() {}
+
+	public inline function get(index:Int):Int
+		return base.offset(index).load();
+
+	public inline function set(index:Int, value:Int):Int {
+		base.offset(index).store(value);
+		return value;
+	}
+
+	public inline function push(value:Int):Int {
+		if (length >= capacity)
+			grow(length + 1);
+		base.offset(length).store(value);
+		return ++length;
+	}
+
+	public inline function push2(a:Int, b:Int):Void {
+		var end = length + 2;
+		if (end > capacity)
+			grow(end);
+		var p = base.offset(length);
+		p.store(a);
+		p.offset(1).store(b);
+		length = end;
+	}
+
+	public inline function push3(a:Int, b:Int, c:Int):Void {
+		var end = length + 3;
+		if (end > capacity)
+			grow(end);
+		var p = base.offset(length);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		length = end;
+	}
+
+	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void {
+		var end = length + 4;
+		if (end > capacity)
+			grow(end);
+		var p = base.offset(length);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		p.offset(3).store(d);
+		length = end;
+	}
+
+	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
+		var end = length + 6;
+		if (end > capacity)
+			grow(end);
+		var p = base.offset(length);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		p.offset(3).store(d);
+		p.offset(4).store(e);
+		p.offset(5).store(f);
+		length = end;
+	}
+
+	function grow(required:Int):Void {
+		if (required <= capacity)
+			return;
+		var current = capacity > length ? capacity : length;
+		var size = current < 16 ? 16 : current > MAX_ENTRIES - (current >> 1) ? MAX_ENTRIES : current + (current >> 1);
+		reserve(size < required ? required : size);
+	}
+
+	public function reserve(required:Int):Void {
+		if (required <= capacity)
+			return;
+		if (required > MAX_ENTRIES)
+			throw new InternalError('AstIntBuffer cannot hold $required entries');
+		var grown:RawPtr<Int> = CollectedBlocks.allocate(required * 4).castTo(), old = base;
+		if (length > 0)
+			CollectedBlocks.copy(grown, 0, base, 0, length * 4);
+		base = grown;
+		if (capacity > 0)
+			CollectedBlocks.free(old);
+		capacity = required;
+	}
+
+	public function resize(required:Int):Void {
+		if (required > length) {
+			grow(required);
+			CollectedBlocks.fill(base, length * 4, (required - length) * 4, 0);
+		}
+		length = required;
+	}
+
+	public function copyFromRaw(src:RawPtr<UInt8>, byteOffset:Int, count:Int):Void {
+		reserve(count);
+		if (count > 0)
+			CollectedBlocks.copy(base, 0, src.castTo(), byteOffset, count * 4);
+		length = count;
+	}
+
+	public inline function truncate(len:Int):Void
+		length = len;
+
+	public function release():Void {
+		if (capacity > 0)
+			CollectedBlocks.free(base);
+		base = RawPtr.nullPtr();
+		length = 0;
+		capacity = 0;
+	}
+}
+
+@:nullSafety(Strict)
+private final class AstSpanBufferStorage {
+	public var base:RawPtr<haxe.Int64> = RawPtr.nullPtr();
+	public var length:Int = 0;
+	var capacity:Int = 0;
+
+	static inline final MAX_ENTRIES = 0x0FFFFFFF;
+
+	public function new() {}
+
+	public inline function get(index:Int):SourceSpan
+		return cast base.offset(index).load();
+
+	public inline function set(index:Int, value:SourceSpan):SourceSpan {
+		base.offset(index).store(cast value);
+		return value;
+	}
+
+	public inline function push(value:SourceSpan):Int {
+		if (length >= capacity)
+			grow(length + 1);
+		base.offset(length).store(cast value);
+		return ++length;
+	}
+
+	function grow(required:Int):Void {
+		if (required <= capacity)
+			return;
+		var current = capacity > length ? capacity : length;
+		var size = current < 16 ? 16 : current > MAX_ENTRIES - (current >> 1) ? MAX_ENTRIES : current + (current >> 1);
+		reserve(size < required ? required : size);
+	}
+
+	public function reserve(required:Int):Void {
+		if (required <= capacity)
+			return;
+		if (required > MAX_ENTRIES)
+			throw new InternalError('AstSpanBuffer cannot hold $required entries');
+		var grown:RawPtr<haxe.Int64> = CollectedBlocks.allocate(required * 8).castTo(), old = base;
+		if (length > 0)
+			CollectedBlocks.copy(grown, 0, base, 0, length * 8);
+		base = grown;
+		if (capacity > 0)
+			CollectedBlocks.free(old);
+		capacity = required;
+	}
+
+	public inline function truncate(len:Int):Void
+		length = len;
+
+	public function release():Void {
+		if (capacity > 0)
+			CollectedBlocks.free(base);
+		base = RawPtr.nullPtr();
+		length = 0;
+		capacity = 0;
+	}
+}
+#else
+private final class AstByteBufferStorage {
+	final values:Array<Int> = [];
+
+	public var length(get, never):Int;
+
+	public function new() {}
+
+	inline function get_length():Int
+		return values.length;
+
+	public inline function get(index:Int):Int
+		return values[index];
+
+	public inline function set(index:Int, value:Int):Int
+		return values[index] = value;
+
+	public inline function push(value:Int):Int
+		return values.push(value);
+
+	public inline function reserve(_:Int):Void {}
+
+	public inline function truncate(len:Int):Void
+		values.truncate(len);
+
+	public inline function release():Void
+		values.truncate(0);
+
+	public function copy():AstByteBufferStorage {
+		var out = new AstByteBufferStorage();
+		out.values.resize(values.length);
+		for (i in 0...values.length)
+			out.values[i] = values[i];
+		return out;
+	}
+
+	public function appendFrom(from:AstByteBufferStorage):Void {
+		for (v in from.values)
+			values.push(v);
+	}
+}
+
+private final class AstIntBufferStorage {
+	final values:Array<Int> = [];
+
+	public var length(get, never):Int;
+
+	public function new() {}
+
+	inline function get_length():Int
+		return values.length;
+
+	public inline function get(index:Int):Int
+		return values[index];
+
+	public inline function set(index:Int, value:Int):Int
+		return values[index] = value;
+
+	public inline function push(value:Int):Int
+		return values.push(value);
+
+	public inline function push2(a:Int, b:Int):Void {
+		values.push(a);
+		values.push(b);
+	}
+
+	public inline function push3(a:Int, b:Int, c:Int):Void {
+		values.push(a);
+		values.push(b);
+		values.push(c);
+	}
+
+	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void {
+		values.push(a);
+		values.push(b);
+		values.push(c);
+		values.push(d);
+	}
+
+	public inline function push6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
+		values.push(a);
+		values.push(b);
+		values.push(c);
+		values.push(d);
+		values.push(e);
+		values.push(f);
+	}
+
+	public inline function reserve(_:Int):Void {}
+
+	public inline function resize(required:Int):Void
+		values.resize(required);
+
+	public inline function truncate(len:Int):Void
+		values.truncate(len);
+
+	public inline function release():Void
+		values.truncate(0);
+
+	public function copy():AstIntBufferStorage {
+		var out = new AstIntBufferStorage();
+		out.values.resize(values.length);
+		for (i in 0...values.length)
+			out.values[i] = values[i];
+		return out;
+	}
+
+	public function appendFrom(from:AstIntBufferStorage):Void {
+		for (v in from.values)
+			values.push(v);
+	}
+}
+
+private final class AstSpanBufferStorage {
+	final values:Array<SourceSpan> = [];
+
+	public var length(get, never):Int;
+
+	public function new() {}
+
+	inline function get_length():Int
+		return values.length;
+
+	public inline function get(index:Int):SourceSpan
+		return values[index];
+
+	public inline function set(index:Int, value:SourceSpan):SourceSpan
+		return values[index] = value;
+
+	public inline function push(value:SourceSpan):Int
+		return values.push(value);
+
+	public inline function truncate(len:Int):Void
+		values.truncate(len);
+
+	public inline function release():Void
+		values.truncate(0);
+}
+#end

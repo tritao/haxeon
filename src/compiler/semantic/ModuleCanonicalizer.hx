@@ -5,20 +5,25 @@ import compiler.core.Source.SourceSpan;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.AstPredicates;
 import compiler.syntax.Ast;
-import compiler.ir.model.IrByteColumn;
-import compiler.ir.model.IrColumn;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstBody.AstBodyArgument;
 import compiler.syntax.AstBody.AstBodyCold;
 import compiler.syntax.AstBody.AstBodyLambda;
 import compiler.syntax.AstBody.AstBodyBuilder;
+#if haxeon
+import runtime.memory.CollectedBlocks;
+import runtime.memory.RawPtr;
+#else
+import compiler.syntax.AstBody.AstByteBuffer;
+import compiler.syntax.AstBody.AstIntBuffer;
+#end
+import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstFunction;
+import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
-import compiler.syntax.Ast.AstExpression;
-import compiler.syntax.Ast.AstFunction;
-import compiler.syntax.Ast.AstStatement;
 
 private final class CanonicalChanges {
 	public var count:Int = 0;
@@ -33,8 +38,14 @@ private final class CanonicalChanges {
  */
 private final class ColumnarPatcher {
 	public final body:AstBody;
-	public var bytes:Null<IrByteColumn> = null;
-	public var ints:Null<IrColumn> = null;
+	#if haxeon
+	var slab:RawPtr<UInt8> = RawPtr.nullPtr();
+	var slabIntsEnd:Int = 0;
+	var slabIntCap:Int = 0;
+	#else
+	public var bytes:Null<AstByteBuffer> = null;
+	public var ints:Null<AstIntBuffer> = null;
+	#end
 	public var strings:Null<Array<String>> = null;
 	public var types:Null<Array<compiler.syntax.Ast.AstType>> = null;
 	public var lambdas:Null<Array<AstBodyLambda>> = null;
@@ -44,18 +55,77 @@ private final class ColumnarPatcher {
 		this.body = body;
 	}
 
-	public function ensureInts():IrColumn {
-		var col = ints;
-		if (col == null) {
-			bytes = body.bytes.copy();
-			col = body.ints.copy();
-			ints = col;
+	public function ensureColumns():Void {
+		#if haxeon
+		if (slab.isNull()) {
+			var end = body.slabIntsEnd;
+			slab = CollectedBlocks.allocate(end * 4);
+			if (end > 0)
+				CollectedBlocks.copy(slab, 0, body.slab, 0, end * 4);
+			slabIntsEnd = end;
+			slabIntCap = end;
 		}
-		return col;
+		#else
+		if (ints == null) {
+			bytes = body.copyBytes();
+			ints = body.copyInts();
+		}
+		#end
 	}
 
-	public function ensureColumns():Void {
-		ensureInts();
+	public inline function setExprKind(id:AstExprId, kind:AstExprKind):Void {
+		#if haxeon
+		slab.offset(id).store(cast kind);
+		#else
+		bytes[id] = kind;
+		#end
+	}
+
+	public inline function setExprInt(offset:Int, value:Int):Void {
+		#if haxeon
+		var p:RawPtr<Int> = slab.castTo();
+		p.offset(body.intsBase + offset).store(value);
+		#else
+		ints[offset] = value;
+		#end
+	}
+
+	public inline function setStmtInt(offset:Int, value:Int):Void {
+		#if haxeon
+		var p:RawPtr<Int> = slab.castTo();
+		p.offset(offset).store(value);
+		#else
+		ints[offset] = value;
+		#end
+	}
+
+	public function appendPool2(a:Int, b:Int):Int {
+		ensureColumns();
+		#if haxeon
+		var end = slabIntsEnd;
+		var needed = end + 2;
+		if (needed > slabIntCap) {
+			var grownCap = slabIntCap + (slabIntCap >> 2) + 8;
+			if (grownCap < needed)
+				grownCap = needed;
+			var grown = CollectedBlocks.allocate(grownCap * 4);
+			CollectedBlocks.copy(grown, 0, slab, 0, end * 4);
+			CollectedBlocks.free(slab);
+			slab = grown;
+			slabIntCap = grownCap;
+		}
+		var p:RawPtr<Int> = slab.castTo();
+		p.offset(end).store(a);
+		p.offset(end + 1).store(b);
+		slabIntsEnd = needed;
+		return end - body.poolBase;
+		#else
+		var outInts = ints;
+		var metaOffset = outInts.length - body.poolBase;
+		outInts.push(a);
+		outInts.push(b);
+		return metaOffset;
+		#end
 	}
 
 	public function internString(s:String):Int {
@@ -120,25 +190,74 @@ private final class ColumnarPatcher {
 		list[index] = next;
 	}
 
-	public inline function exprKindAt(id:AstExprId):AstExprKind
+	public inline function exprKindAt(id:AstExprId):AstExprKind {
+		#if haxeon
+		return !slab.isNull() ? (slab.offset(id).load():Int) : body.exprKindAt(id);
+		#else
 		return bytes != null ? bytes[id] : body.exprKindAt(id);
+		#end
+	}
 
-	public inline function exprArg0At(id:AstExprId):Int
+	public inline function exprArg0At(id:AstExprId):Int {
+		#if haxeon
+		if (!slab.isNull()) {
+			var p:RawPtr<Int> = slab.castTo();
+			return p.offset(body.intsBase + id * AstBody.EXPR_STRIDE).load();
+		}
+		return body.exprArg0At(id);
+		#else
 		return ints != null ? ints[id * AstBody.EXPR_STRIDE] : body.exprArg0At(id);
+		#end
+	}
 
-	public inline function exprArg1At(id:AstExprId):Int
+	public inline function exprArg1At(id:AstExprId):Int {
+		#if haxeon
+		if (!slab.isNull()) {
+			var p:RawPtr<Int> = slab.castTo();
+			return p.offset(body.intsBase + id * AstBody.EXPR_STRIDE + 1).load();
+		}
+		return body.exprArg1At(id);
+		#else
 		return ints != null ? ints[id * AstBody.EXPR_STRIDE + 1] : body.exprArg1At(id);
+		#end
+	}
 
-	public inline function exprAuxAt(id:AstExprId):Int
+	public inline function exprAuxAt(id:AstExprId):Int {
+		#if haxeon
+		if (!slab.isNull()) {
+			var p:RawPtr<Int> = slab.castTo();
+			return p.offset(body.intsBase + id * AstBody.EXPR_STRIDE + 2).load();
+		}
+		return body.exprAuxAt(id);
+		#else
 		return ints != null ? ints[id * AstBody.EXPR_STRIDE + 2] : body.exprAuxAt(id);
+		#end
+	}
 
-	public inline function poolAt(offset:Int):Int
+	public inline function poolAt(offset:Int):Int {
+		#if haxeon
+		if (!slab.isNull()) {
+			var p:RawPtr<Int> = slab.castTo();
+			return p.offset(body.poolBase + offset).load();
+		}
+		return body.poolAt(offset);
+		#else
 		return ints != null ? ints[body.poolBase + offset] : body.poolAt(offset);
+		#end
+	}
 
 	public inline function stringAt(index:Int):String
 		return strings != null ? strings[index] : body.strings[index];
 
 	public function release():Void {
+		#if haxeon
+		if (!slab.isNull()) {
+			CollectedBlocks.free(slab);
+			slab = RawPtr.nullPtr();
+			slabIntsEnd = 0;
+			slabIntCap = 0;
+		}
+		#else
 		if (bytes != null) {
 			bytes.release();
 			bytes = null;
@@ -147,11 +266,19 @@ private final class ColumnarPatcher {
 			ints.release();
 			ints = null;
 		}
+		#end
 	}
 
 	public function finish():AstBody {
-		if (ints == null)
+		#if haxeon
+		if (slab.isNull())
 			return body;
+		#else
+		var outInts = ints;
+		var outBytes = bytes;
+		if (outInts == null || outBytes == null)
+			return body;
+		#end
 		var origCold = body.cold;
 		var nextCold:Null<AstBodyCold> = if (types == null && lambdas == null) {
 			origCold;
@@ -161,9 +288,22 @@ private final class ColumnarPatcher {
 				origCold == null ? null : origCold.switchCases, origCold == null ? null : origCold.switchExprCases,
 				lambdas != null ? lambdas : (origCold == null ? null : origCold.lambdas));
 		};
-		return AstBody.fromColumns(bytes, ints, body.spans, body.exprCount, body.stmtBase, body.poolBase,
+		#if haxeon
+		var outSlab = slab;
+		var outEnd = slabIntsEnd;
+		slab = RawPtr.nullPtr();
+		slabIntsEnd = 0;
+		slabIntCap = 0;
+		return AstBody.fromSlab(outSlab, body.spans, body.intsBase, outEnd, body.spanCount, body.exprCount,
+			body.stmtBase, body.poolBase, body.extraSpanBase, body.rootStart, body.rootCount,
+			strings != null ? strings : body.strings, body.floats, nextCold);
+		#else
+		bytes = null;
+		ints = null;
+		return AstBody.fromColumns(outBytes, outInts, body.spans, body.exprCount, body.stmtBase, body.poolBase,
 			body.extraSpanBase, body.rootStart, body.rootCount, strings != null ? strings : body.strings, body.floats,
 			nextCold);
+		#end
 	}
 }
 
@@ -1875,8 +2015,8 @@ class ModuleCanonicalizer {
 					p.ensureColumns();
 					var base = body.stmtBase + id * AstBody.STMT_STRIDE;
 					if (nextTarget != n)
-						p.ints[base] = p.internString(nextTarget);
-					p.ints[base + 2] = p.encodeReference(nextRef) << 2;
+						p.setStmtInt(base, p.internString(nextTarget));
+					p.setStmtInt(base + 2, p.encodeReference(nextRef) << 2);
 				}
 			case SIncrement:
 				var n = body.strings[body.stmtArg0At(id)];
@@ -1888,8 +2028,8 @@ class ModuleCanonicalizer {
 					p.ensureColumns();
 					var base = body.stmtBase + id * AstBody.STMT_STRIDE;
 					if (nextTarget != n)
-						p.ints[base] = p.internString(nextTarget);
-					p.ints[base + 2] = p.encodeReference(nextRef);
+						p.setStmtInt(base, p.internString(nextTarget));
+					p.setStmtInt(base + 2, p.encodeReference(nextRef));
 				}
 			case SIndexAssignment:
 				patchColumnarExpr(p, body.stmtArg0At(id), module, entry, locals, aliases, changes);
@@ -2004,9 +2144,9 @@ class ModuleCanonicalizer {
 				if (resolved != name) {
 					p.ensureColumns();
 					var base = id * AstBody.EXPR_STRIDE;
-					p.ints[base] = p.internString(resolved);
+					p.setExprInt(base, p.internString(resolved));
 					var ref = body.decodeReference(body.exprArg1At(id));
-					p.ints[base + 1] = p.encodeReference(compiler.syntax.Ast.AstReference.renamed(ref, name));
+					p.setExprInt(base + 1, p.encodeReference(compiler.syntax.Ast.AstReference.renamed(ref, name)));
 				}
 			case KMember:
 				var qualifiedName = columnarExpressionPath(body, id, locals);
@@ -2025,11 +2165,11 @@ class ModuleCanonicalizer {
 						resolved = storedPath;
 					if (resolved != null) {
 						p.ensureColumns();
-						p.bytes[id] = KVariable;
+						p.setExprKind(id, KVariable);
 						var base = id * AstBody.EXPR_STRIDE;
-						p.ints[base] = p.internString(resolved);
-						p.ints[base + 1] = 0;
-						p.ints[base + 2] = 0;
+						p.setExprInt(base, p.internString(resolved));
+						p.setExprInt(base + 1, 0);
+						p.setExprInt(base + 2, 0);
 						return;
 					}
 				}
@@ -2182,15 +2322,12 @@ class ModuleCanonicalizer {
 						aliases);
 				}
 				if (resolved != name) {
-					var outInts = p.ensureInts();
 					var base = id * AstBody.EXPR_STRIDE;
-					outInts[base] = p.internString(resolved);
 					var origRef = body.decodeReference(refCode);
 					var newRefCode = p.encodeReference(compiler.syntax.Ast.AstReference.renamed(origRef, name));
-					var metaOffset = outInts.length - body.poolBase;
-					outInts.push(count);
-					outInts.push(newRefCode);
-					outInts[base + 2] = ~metaOffset;
+					var metaOffset = p.appendPool2(count, newRefCode);
+					p.setExprInt(base, p.internString(resolved));
+					p.setExprInt(base + 2, ~metaOffset);
 				}
 			case KNativeLayoutQuery:
 				patchColumnarType(p, body.exprArg1At(id), aliases, null, changes);
@@ -2235,7 +2372,7 @@ class ModuleCanonicalizer {
 				var typeName = resolveTypeName(origTypeName, aliases);
 				if (typeName != origTypeName) {
 					p.ensureColumns();
-					p.ints[id * AstBody.EXPR_STRIDE] = p.internString(typeName);
+					p.setExprInt(id * AstBody.EXPR_STRIDE, p.internString(typeName));
 				}
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				for (i in 0...count)
@@ -2245,7 +2382,7 @@ class ModuleCanonicalizer {
 				var typeName = resolveTypeName(origTypeName, aliases);
 				if (typeName != origTypeName) {
 					p.ensureColumns();
-					p.ints[id * AstBody.EXPR_STRIDE] = p.internString(typeName);
+					p.setExprInt(id * AstBody.EXPR_STRIDE, p.internString(typeName));
 				}
 				var meta = body.exprArg1At(id);
 				var tStart = body.poolAt(meta), tCount = body.poolAt(meta + 1);
