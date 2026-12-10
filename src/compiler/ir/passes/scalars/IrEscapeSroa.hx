@@ -60,6 +60,7 @@ import compiler.ir.reuse.IrStageMemos;
  *   allocations.
  */
 @:allow(compiler.ir.passes.scalars.IrBodyEscapeSroa)
+@:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
 @:nullSafety(Strict)
 class IrEscapeSroa extends IrFunctionPass {
 	public static inline final STAGE = "escape-sroa";
@@ -214,7 +215,7 @@ class IrEscapeSroa extends IrFunctionPass {
 		return functions;
 	}
 
-	static function recordObjectFacts(body:IrBody, reader:IrFactReader):Void {
+	static function recordObjectFacts(body:IrBody, reader:IrFactReader, factKind:Int = OBJECT_LAYOUT):Void {
 		var seen:Map<String, Bool> = [];
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -224,14 +225,14 @@ class IrEscapeSroa extends IrFunctionPass {
 					var name = objectTypeName(body.valueType(body.output(row)));
 					if (name != null && !seen.exists(name)) {
 						seen.set(name, true);
-						reader.read(OBJECT_LAYOUT, name);
+						reader.read(factKind, name);
 					}
 				} else if (opcode == IrOpcode.Call && body.output(row).exists() && body.operandCount(row) >= 1
 					&& IrReceiverCheck.allocatesArray(body.symbol(row).name)) {
 					switch body.valueType(body.output(row)) {
 						case Array(Obj(name)) if (!seen.exists(name)):
 							seen.set(name, true);
-							reader.read(OBJECT_LAYOUT, name);
+							reader.read(factKind, name);
 						default:
 					}
 				}
@@ -334,6 +335,7 @@ class IrEscapeSroa extends IrFunctionPass {
  * Escape classification is O(instructions) per round via value-indexed tables.
  */
 @:allow(compiler.ir.passes.scalars.IrEscapeSroa)
+@:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
 @:nullSafety(Strict)
 class IrBodyEscapeSroa {
 	static inline final KIND_OBJECT = 0;

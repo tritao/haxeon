@@ -51,6 +51,7 @@ import compiler.ir.reuse.IrStageMemos;
  *    unconditionally in the loop header before any trapping or side-effecting instruction.
  */
 @:allow(compiler.ir.passes.loops.IrBodyLicm)
+@:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
 @:nullSafety(Strict)
 class IrLicm extends IrFunctionPass {
 	public static inline final STAGE = "licm";
@@ -164,26 +165,34 @@ class IrLicm extends IrFunctionPass {
 			return 0;
 		return switch kind {
 			case OBJECT_IS_VALUE:
-				var obj = table.get(key);
-				obj == null ? 0 : (obj.isValue ? 1 : 2);
+				evalObjectIsValue(table, key);
 			case METHOD_RECEIVER:
-				var sep = key.indexOf("\n");
-				if (sep < 0)
-					return 0;
-				var className = key.substr(0, sep);
-				var fnName = key.substr(sep + 1);
-				var obj = table.get(className);
-				if (obj == null || obj.isValue)
-					return 0;
-				if (fnName == className + ".new")
-					return 1;
-				for (method in obj.methods)
-					if (method.functionName.name == fnName)
-						return 1;
-				0;
+				evalMethodReceiver(table, key);
 			default:
 				0;
 		};
+	}
+
+	static function evalObjectIsValue(table:IrObjectTable, key:String):Int {
+		var obj = table.get(key);
+		return obj == null ? 0 : (obj.isValue ? 1 : 2);
+	}
+
+	static function evalMethodReceiver(table:IrObjectTable, key:String):Int {
+		var sep = key.indexOf("\n");
+		if (sep < 0)
+			return 0;
+		var className = key.substr(0, sep);
+		var fnName = key.substr(sep + 1);
+		var obj = table.get(className);
+		if (obj == null || obj.isValue)
+			return 0;
+		if (fnName == className + ".new")
+			return 1;
+		for (method in obj.methods)
+			if (method.functionName.name == fnName)
+				return 1;
+		return 0;
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
@@ -215,22 +224,23 @@ class IrLicm extends IrFunctionPass {
 		return IrFunction.ofOwnedBody(edited);
 	}
 
-	function recordObjectFacts(body:IrBody, reader:IrFactReader):Void {
+	static function recordObjectFacts(body:IrBody, reader:IrFactReader, objectIsValueKind:Int = OBJECT_IS_VALUE,
+			methodReceiverKind:Int = METHOD_RECEIVER):Void {
 		var receiverClass = IrNonNullFacts.receiverClass(body);
 		if (receiverClass != null)
-			reader.read(METHOD_RECEIVER, receiverClass + "\n" + body.name);
+			reader.read(methodReceiverKind, receiverClass + "\n" + body.name);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				if (body.opcode(row) == IrOpcode.FieldGet) {
 					switch body.valueType(body.operand(row, 0)) {
-						case Obj(name): reader.read(OBJECT_IS_VALUE, name);
+						case Obj(name): reader.read(objectIsValueKind, name);
 						default:
 					}
 					var out = body.output(row);
 					if (out.exists()) {
 						switch body.valueType(out) {
-							case Obj(name): reader.read(OBJECT_IS_VALUE, name);
+							case Obj(name): reader.read(objectIsValueKind, name);
 							default:
 						}
 					}
@@ -258,8 +268,10 @@ class IrLicm extends IrFunctionPass {
  * Performs a read-only analysis over `IrBody` first so functions with no hoistable instructions
  * never allocate or thaw a copy of the body.
  */
+@:allow(compiler.ir.passes.loops.IrLicm)
+@:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
 @:nullSafety(Strict)
-private class IrBodyLicm {
+class IrBodyLicm {
 	static inline final KIND_NONE = 0;
 	static inline final KIND_PURE = 1;
 	static inline final KIND_ARRAY_SIZE = 2;

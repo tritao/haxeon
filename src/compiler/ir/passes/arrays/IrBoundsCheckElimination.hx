@@ -38,6 +38,7 @@ import compiler.ir.reuse.IrFactReader;
  *    block with no intervening array-shrinking operation.
  */
 @:allow(compiler.ir.passes.arrays.IrBodyBoundsCheckElimination)
+@:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
 @:nullSafety(Strict)
 class IrBoundsCheckElimination extends IrFunctionPass {
 	public static inline final STAGE = "bounds-check-elim";
@@ -187,8 +188,10 @@ class IrBoundsCheckElimination extends IrFunctionPass {
  * Performs a read-only pass over `IrBody` to collect provably in-bounds `ArrayGet`/`ArraySet` rows,
  * avoiding any body copy when nothing qualifies.
  */
+@:allow(compiler.ir.passes.arrays.IrBoundsCheckElimination)
+@:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
 @:nullSafety(Strict)
-private class IrBodyBoundsCheckElimination {
+class IrBodyBoundsCheckElimination {
 	static inline final INT32_MAX = 0x7FFFFFFF;
 
 	final graph = new IrBodyGraph();
