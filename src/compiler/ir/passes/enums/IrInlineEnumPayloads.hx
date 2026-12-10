@@ -6,6 +6,7 @@ import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
@@ -16,10 +17,8 @@ import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
-import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
-import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -44,13 +43,16 @@ private typedef EnumPayloadPlan = {
 }
 
 /**
- * Flattens value-struct parameters of non-escaping boxed enum constructors inline into the enum's payload slots
- * (ADR 0035, step 3). Runs before `value-constructors` and `scalar-arguments`, so `MakeEnum` reads only the struct's
- * leaf fields (no longer escaping the struct) and `EnumField` reconstructs a local `ValueInit` that scalar replacement
- * eliminates whenever it stays non-escaping.
+ * Flattens value-struct parameters of boxed enum constructors inline into the enum's payload slots
+ * (ADR 0035, step 3), including enums that escape to `Dynamic`. Runs before `value-constructors` and `scalar-arguments`,
+ * so `MakeEnum` reads only the struct's leaf fields (no longer escaping the struct) and `EnumField` reconstructs a local
+ * `ValueInit` that scalar replacement eliminates whenever it stays non-escaping.
  *
- * Boxed enums that escape to `Dynamic`, reflection, natives, or exposed boundaries keep their original constructor
- * parameters unchanged.
+ * `Type.enumParameters`, `Type.enumEq`, and `Type.createEnum` already go through compiler-generated `MakeEnum`/`EnumField`
+ * helpers that this pass rewrites. For runtime `Std.string` (`__std_string`), this pass wraps `__std_string` to dispatch
+ * flattened enums (and boxed enums/arrays that can hold them) through logical enum stringifiers so physical flattened
+ * fields are never exposed. Boxed enums that cross true FFI/host boundaries (`cNatives`, external natives, `@:expose`, or
+ * the entry point signature) keep their original constructor parameters unchanged.
  */
 @:nullSafety(Strict)
 class IrInlineEnumPayloads extends IrFunctionPass {
@@ -65,6 +67,17 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		new IrStepKey<IrEnumPayloadEscapeRecord, Map<String, Bool>>("inline-enum-payloads-choice",
 		IrEnumPayloadEscapeRecord.same);
 
+	public static inline final STD_STRING_WRAPPER_NAME = "$enum-payload-std-string";
+	static inline final ENUM_TEXT_PREFIX = "$enum-payload-text:";
+	static inline final ARRAY_TEXT_NAME = "$enum-payload-array-text";
+
+	// Summary bits.
+	static inline final SUMMARY_ENUM_OPS = 1;
+	static inline final SUMMARY_STD_STRING = 2;
+
+	// Helper request kinds.
+	static inline final REQ_STD_STRING_WRAPPER = 0;
+
 	/** The fact of one enum's flattened layout (interned text), or 0 when the enum is not flattened. */
 	static inline final PLAN = 0;
 
@@ -74,25 +87,32 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	/** The fact of the value objects' layouts (`IrInlineValueLayout.declarationsFact`). */
 	static inline final LAYOUTS = 2;
 
+	/** Whether `__std_string` calls must be rewritten to the logical enum stringifier wrapper (1 or 0). */
+	static inline final HAS_STD_STRING = 3;
+
 	final program:IrProgram;
 	final reflectableObjects:Null<Array<String>>;
 	final builder:IrBodyBuilder;
 	final stageMemos:Null<IrStageMemos>;
+	final isHashLink:Bool;
 	final objects:Map<String, IrObject>;
 	final table:IrObjectTable;
 	final layouts:IrInlineValueLayout;
 	final declarations:() -> Int;
 	final plans:Map<String, EnumPayloadPlan> = [];
+	var hasStdStringNative = false;
+	var needsStdStringWrapper = false;
 
 	/** The program with flattened enum cases, once `finish` runs; the program itself when none are flattened. */
 	public var projected(default, null):Null<IrProgram> = null;
 
 	public function new(program:IrProgram, reflectableObjects:Null<Array<String>>, builder:IrBodyBuilder,
-			stageMemos:Null<IrStageMemos>) {
+			stageMemos:Null<IrStageMemos>, isHashLink = true) {
 		this.program = program;
 		this.reflectableObjects = reflectableObjects;
 		this.builder = builder;
 		this.stageMemos = stageMemos;
+		this.isHashLink = isHashLink;
 		objects = IrProgramIndex.of(program).objectsByName();
 		table = IrObjectTable.of(objects);
 		layouts = new IrInlineValueLayout(table);
@@ -228,26 +248,24 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			if (plan != null)
 				plans.set(name, plan);
 		}
+		if (!Maps.isEmpty(plans))
+			for (native in program.natives)
+				if (native.name == "__std_string") {
+					hasStdStringNative = true;
+					break;
+				}
 	}
 
-	function choiceInputs():Array<String> {
-		var inputs:Array<String> = [IrInlineValueLayout.valueDeclarations(program.objects)];
-		var reflectable = reflectableObjects;
-		if (reflectable != null)
-			for (name in reflectable)
-				inputs.push(name);
-		return inputs;
-	}
+	function choiceInputs():Array<String>
+		return [IrInlineValueLayout.valueDeclarations(program.objects)];
 
 	public static function isOpaqueStorageNative(name:String):Bool
 		return IrArrayRuntimeNatives.isStorage(name)
 			|| StringTools.startsWith(name, "__map_")
 			|| name == "__reference_equal";
 
-	static function isAnonymousReflectionHelper(name:String):Bool
-		return StringTools.startsWith(name, "$dynamic-structure:")
-			|| StringTools.endsWith(name, ".__string")
-			&& compiler.semantic.SemanticSignature.isAnonymousName(name.substr(0, name.length - 9));
+	static function isExternalNative(native:IrNative):Bool
+		return native.library != "haxeon_runtime";
 
 	static function sameMap(left:Map<String, Bool>, right:Map<String, Bool>):Bool {
 		for (name in left.keys())
@@ -262,7 +280,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	function choose(candidatePlans:Map<String, EnumPayloadPlan>, functions:Array<IrFunction>, names:IrFunctionIndex,
 			memo:Null<IrWalkMemo<IrEnumPayloadEscapeRecord, Map<String, Bool>>>):Map<String, Bool> {
 		var eligible:Map<String, Bool> = [for (name in candidatePlans.keys()) name => true];
-		var natives = [for (n in program.natives) n.name => n];
+		var externalNatives:Map<String, Bool> = [];
 		var roots:Array<IrType> = [], rooted:Array<Bool> = [];
 		function escape(type:IrType):Void
 			roots.push(type);
@@ -280,17 +298,14 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			IrEnumEscapeReach.addNativeRoot(roots, n.result);
 		}
 		for (n in program.natives)
-			if (!IrArrayRuntimeNatives.isStorage(n.name)) {
+			if (isExternalNative(n)) {
+				externalNatives.set(n.name, true);
 				for (a in n.arguments)
 					IrEnumEscapeReach.addNativeRoot(roots, a);
 				IrEnumEscapeReach.addNativeRoot(roots, n.result);
 			}
 		var reach = new IrEnumEscapeReach(program, _ -> false);
 		for (fn in functions) {
-			// Synthesized anonymous-record `__string` and `$dynamic-structure:` helpers are only reachable if the
-			// anonymous record itself escapes to Dynamic (which `reach` already traces from the escaping record).
-			if (isAnonymousReflectionHelper(fn.name))
-				continue;
 			var record = memo != null ? memo.summary(fn) : IrEnumPayloadEscapeRecord.of(fn, builder);
 			for (id in record.kindTypes)
 				escape(IrTypeIds.type(id));
@@ -305,21 +320,11 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 				escapeId(id);
 			var callees = record.callees, arguments = record.arguments;
 			for (index in 0...callees.length) {
-				var name = callees[index], position = arguments[index * 2], type = arguments[index * 2 + 1];
+				var name = callees[index], type = arguments[index * 2 + 1];
 				if (rooted.length > type && rooted[type])
 					continue;
-				if (natives.exists(name) && !isOpaqueStorageNative(name))
+				if (externalNatives.exists(name))
 					escapeId(type);
-				else {
-					var target = names.get(name);
-					if (target != null && memo != null)
-						memo.signature(target);
-					if (target != null && position < target.arguments.length && switch target.arguments[position].type {
-						case Dyn: true;
-						default: false;
-					})
-						escapeId(type);
-				}
 			}
 			var closures = record.closures, index = 0;
 			while (index < closures.length) {
@@ -333,66 +338,38 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 				index += 3;
 			}
 		}
-		var reflectionUsed = IrObjectReflection.usedByProgram(program);
-		if (reflectionUsed) {
-			var reflectable = reflectableObjects;
-			if (reflectable != null)
-				for (name in reflectable)
-					escape(Obj(name));
-			for (object in program.objects)
-				if (object.isValue
-					|| compiler.semantic.SemanticSignature.isAnonymousName(object.name)
-					|| StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX))
-					escape(Obj(object.name));
+		if (roots.length > 0)
 			for (name in reach.collectWalked(REACH, roots, _ -> false, memo == null ? null : stageMemos).keys())
 				eligible.remove(name);
-		} else {
-			// Without object reflection (`Reflect.field`), passing an ordinary class instance through `Dynamic`
-			// (such as `ObjectMap` or a generic callback) cannot expose enums inside its fields to `Std.string` or
-			// `Type.enumParameters` — only `Enum`, `Array`, `Iterator`, `Nullable`, and anonymous records (whose
-			// synthesized `__string` prints their fields) transitively expose enum payloads.
-			var enumsByName = IrProgramIndex.of(program).enumsByName();
-			var seenEnums:Map<String, Bool> = [], seenAnons:Map<String, Bool> = [];
-			var pending:Array<IrType> = roots.copy();
-			while (pending.length > 0) {
-				var current = pending.pop();
-				if (current == null)
-					break;
-				switch current {
-					case Enum(name):
-						if (!seenEnums.exists(name)) {
-							seenEnums.set(name, true);
-							eligible.remove(name);
-							var decl = enumsByName.get(name);
-							if (decl != null)
-								for (c in decl.cases)
-									for (p in c.params)
-										pending.push(p);
-						}
-					case Array(inner) | Iterator(inner) | Nullable(inner):
-						pending.push(inner);
-					case Obj(name) if (compiler.semantic.SemanticSignature.isAnonymousName(name)):
-						if (!seenAnons.exists(name)) {
-							seenAnons.set(name, true);
-							var obj = objects.get(name);
-							if (obj != null)
-								for (f in obj.fields)
-									pending.push(f.type);
-						}
-					default:
-				}
-			}
-		}
 		return eligible;
 	}
 
 	override public function summarize(fn:IrFunction):Int {
 		var body = fn.encodedBody();
-		return body.mayContain(IrOpcode.MakeEnum) || body.mayContain(IrOpcode.EnumField) ? 1 : 0;
+		var flags = 0;
+		if (body.mayContain(IrOpcode.MakeEnum) || body.mayContain(IrOpcode.EnumField))
+			flags |= SUMMARY_ENUM_OPS;
+		if (body.mayContain(IrOpcode.Call)) {
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.Call && body.symbol(row).name == "__std_string") {
+						flags |= SUMMARY_STD_STRING;
+						return flags;
+					}
+					row = body.nextRow(row);
+				}
+			}
+		}
+		return flags;
 	}
 
-	override public function request(kind:Int, type:IrType, name:Null<String>):Void
-		throw new InternalError("inline-enum-payloads asks for no helper");
+	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
+		if (kind == REQ_STD_STRING_WRAPPER)
+			needsStdStringWrapper = true;
+		else
+			throw new InternalError('Unknown inline-enum-payloads helper request $kind');
+	}
 
 	override public function fact(kind:Int, key:String):Int
 		return switch kind {
@@ -401,6 +378,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			case PLAN:
 				var plan = plans.get(key), known = stageMemos;
 				plan == null || known == null ? 0 : known.stageFacts.intern(plan.signature);
+			case HAS_STD_STRING: !Maps.isEmpty(plans) && hasStdStringNative ? 1 : 0;
 			default: 0;
 		};
 
@@ -412,38 +390,47 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			return fn;
 		}
 		var body = fn.encodedBody();
-		var touchesPlan = false;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				switch body.opcode(row) {
-					case IrOpcode.MakeEnum:
-						var enumName = body.symbol(row).name;
-						reader.read(PLAN, enumName);
-						var plan = plans.get(enumName);
-						if (plan != null && plan.cases[body.auxInt(row, 1)].changed)
-							touchesPlan = true;
-					case IrOpcode.EnumField:
-						switch body.valueType(body.operand(row, 0)) {
-							case Enum(enumName):
-								reader.read(PLAN, enumName);
-								var plan = plans.get(enumName);
-								if (plan != null && plan.cases[body.auxInt(row, 0)].changed)
-									touchesPlan = true;
-							default:
-						}
-					default:
-				}
-				row = body.nextRow(row);
+		var touchesPlan = false, rewritesStdString = false;
+		if ((summary & SUMMARY_STD_STRING) != 0) {
+			reader.read(HAS_STD_STRING, "");
+			if (hasStdStringNative) {
+				rewritesStdString = true;
+				reader.request(REQ_STD_STRING_WRAPPER, Dyn, null);
 			}
 		}
-		if (!touchesPlan)
+		if ((summary & SUMMARY_ENUM_OPS) != 0)
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					switch body.opcode(row) {
+						case IrOpcode.MakeEnum:
+							var enumName = body.symbol(row).name;
+							reader.read(PLAN, enumName);
+							var plan = plans.get(enumName);
+							if (plan != null && plan.cases[body.auxInt(row, 1)].changed)
+								touchesPlan = true;
+						case IrOpcode.EnumField:
+							switch body.valueType(body.operand(row, 0)) {
+								case Enum(enumName):
+									reader.read(PLAN, enumName);
+									var plan = plans.get(enumName);
+									if (plan != null && plan.cases[body.auxInt(row, 0)].changed)
+										touchesPlan = true;
+								default:
+							}
+						default:
+					}
+					row = body.nextRow(row);
+				}
+			}
+		if (!touchesPlan && !rewritesStdString)
 			return fn;
-		reader.read(LAYOUTS, "");
-		return IrFunction.ofOwnedBody(rewriteBody(body));
+		if (touchesPlan)
+			reader.read(LAYOUTS, "");
+		return IrFunction.ofOwnedBody(rewriteBody(body, touchesPlan, rewritesStdString));
 	}
 
-	function rewriteBody(body:IrBody):IrBody {
+	function rewriteBody(body:IrBody, touchesPlan:Bool, rewritesStdString:Bool):IrBody {
 		builder.startFrom(body);
 		var nextId = body.valueLimit();
 		inline function fresh(name:String, type:IrType):IrValueId {
@@ -457,7 +444,11 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			while (row >= 0) {
 				var op = body.opcode(row), where = body.position(row);
 				switch op {
-					case IrOpcode.MakeEnum:
+					case IrOpcode.Call if (rewritesStdString && body.symbol(row).name == "__std_string"):
+						for (index in 0...body.operandCount(row))
+							builder.operandId(body.operand(row, index));
+						builder.row(IrOpcode.Call, body.output(row), IrSymbol.of(STD_STRING_WRAPPER_NAME).id, where);
+					case IrOpcode.MakeEnum if (touchesPlan):
 						var enumName = body.symbol(row).name,
 							constructor = body.auxInt(row, 1),
 							plan = plans.get(enumName),
@@ -493,7 +484,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 						var start = builder.int(body.auxInt(row, 0));
 						builder.int(constructor);
 						builder.row(IrOpcode.MakeEnum, body.output(row), start, where);
-					case IrOpcode.EnumField:
+					case IrOpcode.EnumField if (touchesPlan):
 						var input = body.operand(row, 0),
 							enumName = switch body.valueType(input) {
 								case Enum(name): name;
@@ -571,7 +562,6 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			return rewritten;
 		}
 		var result = program.copy();
-		result.functions = rewritten;
 		result.enums = [for (entry in program.enums) {
 			var plan = plans.get(entry.name);
 			plan == null ? entry : {
@@ -584,14 +574,319 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 				inlineStorage: entry.inlineStorage
 			};
 		}];
+		var functions = rewritten;
+		if (needsStdStringWrapper && hasStdStringNative) {
+			var stringified = collectStringifiedEnums();
+			var natives = result.natives.copy();
+			ensureRuntimeNative(natives, "__std_is_exact_type", [Dyn, TypeRef], Bool);
+			ensureRuntimeNative(natives, "__string_concat", [Bytes, Bytes], Bytes);
+			if (isHashLink) {
+				ensureRuntimeNative(natives, "__std_is_of_type", [Dyn, TypeRef], Bool);
+				ensureRuntimeNative(natives, "__reflect_array_length", [Dyn], I32);
+				ensureRuntimeNative(natives, "__reflect_array_get", [Dyn, I32], Dyn);
+			}
+			result.natives = natives;
+			var enumsByName = IrProgramIndex.of(program).enumsByName();
+			functions = rewritten.copy();
+			for (enumName in stringified) {
+				var entry = enumsByName.get(enumName);
+				if (entry != null)
+					functions.push(buildEnumTextFunction(entry, plans.get(enumName), enumsByName));
+			}
+			if (isHashLink)
+				functions.push(buildArrayTextFunction());
+			functions.push(buildStdStringWrapper(stringified));
+		}
+		result.functions = functions;
 		projected = result;
-		return rewritten;
+		return functions;
+	}
+
+	static function ensureRuntimeNative(natives:Array<IrNative>, name:String, arguments:Array<IrType>,
+			result:IrType):Void {
+		for (native in natives)
+			if (native.name == name)
+				return;
+		natives.push({
+			name: name,
+			library: "haxeon_runtime",
+			symbol: name,
+			arguments: arguments,
+			result: result
+		});
+	}
+
+	/**
+	 * Whether `type` mentions an inline-enum storage object (`$inline-enum:...`). Such enums never escape to `Dynamic`
+	 * (otherwise `IrInlineEnumEligibility` would have kept them boxed), so they must not be dispatched from
+	 * `$enum-payload-std-string` where `ToDyn` would try to box an inline-enum packet.
+	 */
+	function mentionsInlineEnum(type:IrType, visited:Map<String, Bool>):Bool
+		return switch type {
+			case Obj(name):
+				if (StringTools.startsWith(name, IrInlineEnumLayout.VALUE_PREFIX))
+					return true;
+				if (visited.exists(name))
+					return false;
+				visited.set(name, true);
+				var object = objects.get(name);
+				if (object != null && object.isValue)
+					for (field in object.fields)
+						if (mentionsInlineEnum(IrTypeTools.valueType(field.type), visited))
+							return true;
+				false;
+			case Array(inner) | Iterator(inner) | Nullable(inner):
+				mentionsInlineEnum(inner, visited);
+			default: false;
+		};
+
+	function enumMentionsInlineEnum(entry:IrEnum):Bool {
+		var visited:Map<String, Bool> = [];
+		for (enumCase in entry.cases)
+			for (param in enumCase.params)
+				if (mentionsInlineEnum(param, visited))
+					return true;
+		return false;
+	}
+
+	/**
+	 * All boxed enums that `$enum-payload-std-string` must format logically: every flattened enum, plus every
+	 * non-flattened boxed enum whose cases can transitively hold a flattened enum or `Dyn` (so nested `Std.string`
+	 * never falls back to raw `hl_to_string` on a flattened child).
+	 */
+	function collectStringifiedEnums():Array<String> {
+		var included:Map<String, Bool> = [];
+		var enumsByName = IrProgramIndex.of(program).enumsByName();
+		for (name in plans.keys()) {
+			var entry = enumsByName.get(name);
+			if (entry != null && !enumMentionsInlineEnum(entry))
+				included.set(name, true);
+		}
+		function mayReachIncluded(type:IrType):Bool
+			return switch type {
+				case Dyn: true;
+				case Enum(name): included.exists(name);
+				case Array(inner) | Iterator(inner) | Nullable(inner): mayReachIncluded(inner);
+				default: false;
+			};
+		var changed = true;
+		while (changed) {
+			changed = false;
+			for (entry in program.enums) {
+				if (included.exists(entry.name) || entry.inlineStorage != null || IrEnumTagStorage.eligible(entry)
+					|| enumMentionsInlineEnum(entry))
+					continue;
+				var reaches = false;
+				for (enumCase in entry.cases) {
+					for (param in enumCase.params)
+						if (mayReachIncluded(param)) {
+							reaches = true;
+							break;
+						}
+					if (reaches)
+						break;
+				}
+				if (reaches) {
+					included.set(entry.name, true);
+					changed = true;
+				}
+			}
+		}
+		var names = [for (name in included.keys()) name];
+		names.sort(Reflect.compare);
+		return names;
+	}
+
+	function buildEnumTextFunction(entry:IrEnum, plan:Null<EnumPayloadPlan>,
+			enumsByName:Map<String, IrEnum>):IrFunction {
+		var fn = new IrBuilder(),
+			input = fn.argument("value", Enum(entry.name));
+		if (entry.cases.length == 0) {
+			fn.returnValue(fn.constString(""));
+			return fn.finish(ENUM_TEXT_PREFIX + entry.name, Bytes, GeneratedHelper);
+		}
+		var index = entry.cases.length > 1 ? fn.enumIndex(input) : null;
+		for (caseIndex in 0...entry.cases.length) {
+			var isLast = caseIndex == entry.cases.length - 1;
+			var matched = isLast ? null : fn.createBlock(),
+				next = isLast ? null : fn.createBlock();
+			if (index != null && matched != null && next != null) {
+				fn.branch(fn.equal(index, fn.constInt(caseIndex)), matched, next);
+				fn.select(matched);
+			}
+			var enumCase = entry.cases[caseIndex],
+				casePlan = plan == null ? null : plan.cases[caseIndex];
+			if (enumCase.params.length == 0)
+				fn.returnValue(fn.constString(enumCase.name));
+			else {
+				var line = fn.constString(enumCase.name + "(");
+				for (paramIndex in 0...enumCase.params.length) {
+					if (paramIndex > 0)
+						line = fn.call("__string_concat", [line, fn.constString(",")], Bytes);
+					var paramType = enumCase.params[paramIndex],
+						valueType = IrTypeTools.valueType(paramType),
+						slots = casePlan == null ? null : casePlan.paramSlots[paramIndex],
+						physStart = casePlan == null ? paramIndex : casePlan.paramStart[paramIndex];
+					var paramValue:IrValue;
+					if (slots == null)
+						paramValue = fn.enumField(input, caseIndex, physStart, valueType);
+					else {
+						var structName = switch valueType {
+							case Obj(name): name;
+							default: throw new InternalError('Expected value object for enum stringifier of "${entry.name}"');
+						};
+						var reconstructed = fn.valueInit(structName);
+						for (offset in 0...slots.length) {
+							var slot = slots[offset],
+								leaf = fn.enumField(input, caseIndex, physStart + offset, slot.type),
+								target = reconstructed,
+								targetType = valueType;
+							for (position in 0...slot.path.length - 1) {
+								var field = fieldOf(targetType, slot.path[position]),
+									fieldType = IrTypeTools.valueType(field.type);
+								target = fn.fieldGet(target, field.name, fieldType);
+								targetType = fieldType;
+							}
+							fn.fieldSet(target, slot.path[slot.path.length - 1], leaf);
+						}
+						paramValue = reconstructed;
+					}
+					var part = formatValue(fn, paramValue, valueType, enumsByName);
+					line = fn.call("__string_concat", [line, part], Bytes);
+				}
+				line = fn.call("__string_concat", [line, fn.constString(")")], Bytes);
+				fn.returnValue(line);
+			}
+			if (next != null)
+				fn.select(next);
+		}
+		return fn.finish(ENUM_TEXT_PREFIX + entry.name, Bytes, GeneratedHelper);
+	}
+
+	function formatValue(fn:IrBuilder, value:IrValue, type:IrType, enumsByName:Map<String, IrEnum>):IrValue
+		return switch type {
+			case Dyn:
+				fn.call(STD_STRING_WRAPPER_NAME, [value], Bytes);
+			case EnumTag(tagName):
+				formatEnumTag(fn, value, tagName, enumsByName);
+			default:
+				fn.call(STD_STRING_WRAPPER_NAME, [fn.toDyn(value)], Bytes);
+		};
+
+	function formatEnumTag(fn:IrBuilder, value:IrValue, tagName:String, enumsByName:Map<String, IrEnum>):IrValue {
+		var tagEnum = enumsByName.get(tagName);
+		if (tagEnum == null)
+			throw new InternalError('Missing tag enum declaration "$tagName" for enum stringifier');
+		var isNull = fn.createBlock(),
+			present = fn.createBlock(),
+			done = fn.createBlock(),
+			inputs:Array<IrPhiInput> = [];
+		fn.branch(fn.equal(value, fn.constNull(EnumTag(tagName))), isNull, present);
+		fn.select(isNull);
+		inputs.push({block: isNull.id, value: fn.constString("null")});
+		fn.jump(done);
+		fn.select(present);
+		if (tagEnum.cases.length == 0) {
+			inputs.push({block: present.id, value: fn.constString("")});
+			fn.jump(done);
+		} else if (tagEnum.cases.length == 1) {
+			inputs.push({block: present.id, value: fn.constString(tagEnum.cases[0].name)});
+			fn.jump(done);
+		} else {
+			var tagIndex = fn.enumIndex(value);
+			for (caseIndex in 0...tagEnum.cases.length) {
+				var isLast = caseIndex == tagEnum.cases.length - 1;
+				if (isLast) {
+					inputs.push({block: fn.currentBlock().id, value: fn.constString(tagEnum.cases[caseIndex].name)});
+					fn.jump(done);
+				} else {
+					var matched = fn.createBlock(), next = fn.createBlock();
+					fn.branch(fn.equal(tagIndex, fn.constInt(caseIndex)), matched, next);
+					fn.select(matched);
+					inputs.push({block: matched.id, value: fn.constString(tagEnum.cases[caseIndex].name)});
+					fn.jump(done);
+					fn.select(next);
+				}
+			}
+		}
+		fn.select(done);
+		return fn.phi(Bytes, inputs);
+	}
+
+	function buildArrayTextFunction():IrFunction {
+		var fn = new IrBuilder(),
+			input = fn.argument("value", Dyn),
+			length = fn.call("__reflect_array_length", [input], I32),
+			zero = fn.constInt(0),
+			one = fn.constInt(1),
+			entryBlock = fn.currentBlock(),
+			header = fn.createBlock(),
+			bodyBlock = fn.createBlock(),
+			addComma = fn.createBlock(),
+			afterComma = fn.createBlock(),
+			exitBlock = fn.createBlock(),
+			initial = fn.constString("[");
+		fn.jump(header);
+		fn.select(header);
+		var indexInputs:Array<IrPhiInput> = [{block: entryBlock.id, value: zero}],
+			textInputs:Array<IrPhiInput> = [{block: entryBlock.id, value: initial}],
+			index = fn.phi(I32, indexInputs),
+			text = fn.phi(Bytes, textInputs);
+		fn.branch(fn.less(index, length), bodyBlock, exitBlock);
+		fn.select(bodyBlock);
+		fn.branch(fn.less(zero, index), addComma, afterComma);
+		fn.select(addComma);
+		var withComma = fn.call("__string_concat", [text, fn.constString(",")], Bytes);
+		fn.jump(afterComma);
+		fn.select(afterComma);
+		var prefix = fn.phi(Bytes, [
+			{block: bodyBlock.id, value: text},
+			{block: addComma.id, value: withComma}
+		]);
+		var element = fn.call("__reflect_array_get", [input, index], Dyn),
+			part = fn.call(STD_STRING_WRAPPER_NAME, [element], Bytes),
+			updated = fn.call("__string_concat", [prefix, part], Bytes),
+			nextIndex = fn.add(index, one);
+		indexInputs.push({block: afterComma.id, value: nextIndex});
+		textInputs.push({block: afterComma.id, value: updated});
+		fn.jump(header);
+		fn.select(exitBlock);
+		fn.returnValue(fn.call("__string_concat", [text, fn.constString("]")], Bytes));
+		return fn.finish(ARRAY_TEXT_NAME, Bytes, GeneratedHelper);
+	}
+
+	function buildStdStringWrapper(stringified:Array<String>):IrFunction {
+		var fn = new IrBuilder(),
+			input = fn.argument("value", Dyn),
+			isNull = fn.createBlock(),
+			nonNull = fn.createBlock();
+		fn.branch(fn.equal(input, fn.constNull(Dyn)), isNull, nonNull);
+		fn.select(isNull);
+		fn.returnValue(fn.call("__std_string", [input], Bytes));
+		fn.select(nonNull);
+		for (enumName in stringified) {
+			var matched = fn.createBlock(), next = fn.createBlock();
+			fn.branch(fn.call("__std_is_exact_type", [input, fn.typeValue(Enum(enumName))], Bool), matched, next);
+			fn.select(matched);
+			fn.returnValue(fn.call(ENUM_TEXT_PREFIX + enumName, [fn.safeCast(input, Enum(enumName))], Bytes));
+			fn.select(next);
+		}
+		if (isHashLink) {
+			var isArray = fn.createBlock(), fallback = fn.createBlock();
+			fn.branch(fn.call("__std_is_of_type", [input, fn.typeValue(Array(Dyn))], Bool), isArray, fallback);
+			fn.select(isArray);
+			fn.returnValue(fn.call(ARRAY_TEXT_NAME, [input], Bytes));
+			fn.select(fallback);
+		}
+		fn.returnValue(fn.call("__std_string", [input], Bytes));
+		return fn.finish(STD_STRING_WRAPPER_NAME, Bytes, GeneratedHelper);
 	}
 }
 
 /**
- * What a function lets escape to Dynamic, reflection, natives, or exposed boundaries, for `IrInlineEnumPayloads`.
- * Unlike `IrTagEscapeRecord`, `EnumIndex` is not an escape: reading a constructor's tag does not observe payload layout.
+ * What a function lets escape to true FFI/host boundaries (`cNatives`, external non-runtime natives, or explicit
+ * boxing opcodes), for `IrInlineEnumPayloads`. `Dynamic` escapes, `Std.string`, `Type.enumParameters`, `Type.enumEq`,
+ * `Type.createEnum`, and `Reflect` are safe and no longer block flattening.
  */
 @:nullSafety(Strict)
 private class IrEnumPayloadEscapeRecord {
@@ -609,7 +904,7 @@ private class IrEnumPayloadEscapeRecord {
 	public static function of(fn:IrFunction, builder:IrBodyBuilder):IrEnumPayloadEscapeRecord {
 		var record = read(fn.encodedBody());
 		var types:Null<Array<Int>> = switch fn.kind {
-			case EnumDynamicUnbox(type) | EnumTagAdapter(type, _): [IrTypeIds.id(type)];
+			case EnumTagAdapter(type, _): [IrTypeIds.id(type)];
 			default: null;
 		};
 		if (types == null)
@@ -652,47 +947,47 @@ private class IrEnumPayloadEscapeRecord {
 
 	static function read(body:IrBody):IrEnumPayloadEscapeRecord {
 		var record = new IrEnumPayloadEscapeRecord();
-		// A `ToDyn` or `TypeValue` whose only uses are typed array-storage natives or map setters (tracked separately
-		// via `mapStores`) is container transport/allocation, not a Dynamic/reflection escape that observes enum payloads.
-		var deferredSource:Null<Map<Int, Int>> = null;
-		var deferredEscaped:Null<Map<Int, Bool>> = null;
+		var dynSource:Null<Map<Int, Int>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.ToDyn:
-						if (deferredSource == null)
-							deferredSource = [];
-						deferredSource.set((body.output(row):Int), body.valueTypeId(body.operand(row, 0)));
+						if (dynSource == null)
+							dynSource = [];
+						dynSource.set((body.output(row):Int), body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.TypeValue:
-						if (deferredSource == null)
-							deferredSource = [];
-						deferredSource.set((body.output(row):Int), body.aux(row));
+						if (dynSource == null)
+							dynSource = [];
+						dynSource.set((body.output(row):Int), body.aux(row));
 					default:
 				}
 				row = body.nextRow(row);
 			}
 		}
+		function operandTypeId(op:IrValueId):Int {
+			var type = body.valueTypeId(op), sources = dynSource;
+			if (!leads(IrTypeIds.type(type)) && sources != null) {
+				var source = sources.get((op:Int));
+				if (source != null)
+					return source;
+			}
+			return type;
+		}
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				var op = body.opcode(row);
-				var storageTransport = false;
-				switch op {
-					case IrOpcode.EnumDynamicBox | IrOpcode.EnumDynamicView | IrOpcode.EnumTagBox
-						| IrOpcode.EnumTagUnbox
+				switch body.opcode(row) {
+					case IrOpcode.EnumTagBox | IrOpcode.EnumTagUnbox
 						| IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox:
 						record.escapeType(body.aux(row));
-					case IrOpcode.ToVirtual | IrOpcode.Throw | IrOpcode.Rethrow:
-						record.escape(body, body.operand(row, 0));
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, count = body.operandCount(row);
 						var isStorage = IrInlineEnumPayloads.isOpaqueStorageNative(name);
 						var isMapSet = count >= 3 && IrEnumEscapeReach.mapSetter(name);
-						storageTransport = isStorage || isMapSet;
 						if (!isStorage && !isMapSet)
 							for (index in 0...count) {
-								var type = body.valueTypeId(body.operand(row, index));
+								var type = operandTypeId(body.operand(row, index));
 								if (!leads(IrTypeIds.type(type)))
 									continue;
 								if (!record.hasArgument(name, index, type)) {
@@ -708,37 +1003,15 @@ private class IrEnumPayloadEscapeRecord {
 						}
 					case IrOpcode.CNativeCall:
 						for (index in 0...body.operandCount(row))
-							record.escape(body, body.operand(row, index));
-					case IrOpcode.CallClosure:
-						switch body.valueType(body.operand(row, 0)) {
-							case Dyn: for (index in 1...body.operandCount(row))
-								record.escape(body, body.operand(row, index));
-							default:
-						}
+							record.escapeType(operandTypeId(body.operand(row, index)));
 					case IrOpcode.InstanceClosure:
 						record.closures.push(body.valueTypeId(body.output(row)));
 						record.closures.push(body.valueTypeId(body.operand(row, 0)));
 					default:
 				}
-				if (deferredSource != null && !storageTransport && op != IrOpcode.SafeCast) {
-					for (index in 0...body.operandCount(row)) {
-						var opId:Int = body.operand(row, index);
-						if (deferredSource.exists(opId)) {
-							if (deferredEscaped == null)
-								deferredEscaped = [];
-							deferredEscaped.set(opId, true);
-						}
-					}
-				}
 				row = body.nextRow(row);
 			}
 		}
-		if (deferredSource != null && deferredEscaped != null)
-			for (id in deferredEscaped.keys()) {
-				var src = deferredSource.get(id);
-				if (src != null)
-					record.escapeType(src);
-			}
 		return record.escaped.length + record.callees.length + record.closures.length + record.mapStores.length == 0
 			? NONE : record;
 	}

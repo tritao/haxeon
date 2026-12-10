@@ -1,21 +1,24 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.hl.HlValidator;
+import compiler.hl.HlWriter;
 import compiler.hl.lower.HlLower;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
 
 /**
- * Boxed enums (such as recursive AST enums) flatten non-escaping value-struct payloads inline into their constructor
- * fields (ADR 0035, step 3), so constructing and matching them does not box the struct. Escaping enums keep their
- * nominal struct payload intact.
+ * Boxed enums (such as recursive AST enums) flatten value-struct payloads inline into their constructor fields
+ * (ADR 0035, step 3), including enums that escape to `Dynamic`, `Std.string`, `Type.enumParameters`, `Type.enumEq`,
+ * and `Type.createEnum`, so constructing and matching them does not box the struct while runtime observers still see
+ * the exact logical payload.
  */
 class InlineEnumPayloadsMain {
 	static final source =
 		'
-		struct Span {
+		struct Span implements Equatable {
 			public final file:String;
 			public final start:Int;
 			public final end:Int;
@@ -28,6 +31,9 @@ class InlineEnumPayloadsMain {
 
 			public function width():Int
 				return end - start;
+
+			public function toString():String
+				return file + ":" + start + ".." + end;
 		}
 
 		struct Outer {
@@ -48,8 +54,14 @@ class InlineEnumPayloadsMain {
 		}
 
 		enum EscapingNode {
+			EscEmpty;
 			EscLeaf(value:Int, span:Span);
 			EscPair(left:EscapingNode, right:EscapingNode);
+			EscNested(outer:Outer, label:String);
+		}
+
+		enum Wrapper {
+			Wrap(inner:EscapingNode);
 		}
 
 		function makeLeaf(value:Int, span:Span):AstNode
@@ -74,13 +86,107 @@ class InlineEnumPayloadsMain {
 			return eval(tree) + eval(Empty);
 		}
 
-		function checkEscaping():Int {
-			var node = EscLeaf(9, new Span("e.hx", 1, 3));
-			var text = Std.string(node);
-			return text.length > 0 ? switch node {
-				case EscLeaf(v, s): v + s.width();
+		function makeAndEvalEscaping(v:Int):Int {
+			var node = EscLeaf(v, new Span("e.hx", 1, 3));
+			return switch node {
+				case EscEmpty: 0;
+				case EscLeaf(n, s): n + s.width();
 				case EscPair(_, _): 0;
-			} : -1;
+				case EscNested(o, _): o.tag;
+			};
+		}
+
+		function checkEscaping():Int {
+			var s1 = new Span("e.hx", 1, 3);
+			var s2 = new Span("e.hx", 1, 3);
+			var s3 = new Span("e.hx", 1, 4);
+			var node = EscLeaf(9, s1);
+			var dynNode:Dynamic = node;
+			var same = EscLeaf(9, s2);
+			var diff = EscLeaf(9, s3);
+
+			// Type.enumEq (static and Dynamic)
+			if (!Type.enumEq(node, same))
+				return -1;
+			if (Type.enumEq(node, diff))
+				return -2;
+			var dynSame:Dynamic = same;
+			var dynDiff:Dynamic = diff;
+			if (!Type.enumEq(dynNode, dynSame))
+				return -3;
+			if (Type.enumEq(dynNode, dynDiff))
+				return -4;
+
+			// Type.enumParameters (static and Dynamic)
+			var params = Type.enumParameters(node);
+			if (params.length != 2)
+				return -5;
+			var pVal:Int = params[0];
+			var pSpan:Span = params[1];
+			if (pVal != 9 || pSpan.file != "e.hx" || pSpan.width() != 2)
+				return -6;
+			var dynParams = Type.enumParameters(dynNode);
+			if (dynParams.length != 2)
+				return -7;
+			var dpSpan:Span = dynParams[1];
+			if (dpSpan.start != 1 || dpSpan.end != 3)
+				return -8;
+
+			// Type.createEnum
+			var createArgs:Array<Dynamic> = [9, new Span("e.hx", 1, 3)];
+			var created = Type.createEnum(EscapingNode, "EscLeaf", createArgs);
+			if (!Type.enumEq(created, node))
+				return -9;
+
+			// Std.string on flattened enum, nested pair, array, wrapper enum, and nested struct
+			var t1 = Std.string(node);
+			var t2 = Std.string(dynNode);
+			if (t1 != t2)
+				return -10;
+			if (t1.indexOf("EscLeaf(9,") != 0 || t1.indexOf("e.hx,1,3") >= 0)
+				return -11;
+			var pair = EscPair(node, EscLeaf(10, new Span("f.hx", 2, 5)));
+			var tPair = Std.string(pair);
+			if (tPair.indexOf("EscPair(EscLeaf(9,") != 0 || tPair.indexOf("e.hx,1,3") >= 0)
+				return -12;
+			var arr:Array<Dynamic> = [node];
+			var tArr = Std.string(arr);
+			if (tArr.indexOf("[EscLeaf(9,") != 0 || tArr.indexOf("e.hx,1,3") >= 0)
+				return -13;
+			var wrapped = Wrap(node);
+			var tWrap = Std.string(wrapped);
+			if (tWrap.indexOf("Wrap(EscLeaf(9,") != 0 || tWrap.indexOf("e.hx,1,3") >= 0)
+				return -14;
+			var nested = EscNested(new Outer(7, new Span("g.hx", 0, 4)), "ok");
+			var tNested = Std.string(nested);
+			if (tNested.indexOf("EscNested(") != 0 || tNested.indexOf(",ok)") < 0 || tNested.indexOf("7,g.hx,0,4") >= 0)
+				return -15;
+
+			return makeAndEvalEscaping(9);
+		}
+
+		function checkExactStrings():String {
+			var node = EscLeaf(9, new Span("e.hx", 1, 3));
+			var dynNode:Dynamic = node;
+			var pair = EscPair(node, EscLeaf(10, new Span("f.hx", 2, 5)));
+			var arr:Array<Dynamic> = [node];
+			var wrapped = Wrap(node);
+			var nested = EscNested(new Outer(7, new Span("g.hx", 0, 4)), "ok");
+			if (Std.string(node) != "EscLeaf(9,e.hx:1..3)")
+				return "bad node: " + Std.string(node);
+			if (Std.string(dynNode) != "EscLeaf(9,e.hx:1..3)")
+				return "bad dynNode: " + Std.string(dynNode);
+			if (Std.string(pair) != "EscPair(EscLeaf(9,e.hx:1..3),EscLeaf(10,f.hx:2..5))")
+				return "bad pair: " + Std.string(pair);
+			if (Std.string(arr) != "[EscLeaf(9,e.hx:1..3)]")
+				return "bad arr: " + Std.string(arr);
+			if (Std.string(wrapped) != "Wrap(EscLeaf(9,e.hx:1..3))")
+				return "bad wrapped: " + Std.string(wrapped);
+			if (Std.string(EscEmpty) != "EscEmpty")
+				return "bad empty: " + Std.string(EscEmpty);
+			if (Std.string(nested) != "EscNested(@Outer,ok)")
+				return "bad nested: " + Std.string(nested);
+			return "OK";
 		}
 
 		function checkNestedArrays():Int {
@@ -96,6 +202,9 @@ class InlineEnumPayloadsMain {
 		}
 	';
 
+	static final vmSource = source
+		+ '\nfunction vmEntry():Void { var status = checkExactStrings(); if (status != "OK") throw status; }\n';
+
 	static function main():Void {
 		for (inlining in [false, true]) {
 			var session = new Compiler("stdlib");
@@ -108,7 +217,7 @@ class InlineEnumPayloadsMain {
 			var program = session.compile("Main").ir;
 			IrVerifier.verify(program);
 
-			// Verify AstNode cases were flattened inline, while EscapingNode stayed unflattened.
+			// Verify both AstNode and Dynamic-escaping EscapingNode cases were flattened inline.
 			var astEnum:Null<IrEnum> = null, escEnum:Null<IrEnum> = null;
 			for (entry in program.enums) {
 				if (entry.name == "AstNode")
@@ -132,13 +241,20 @@ class InlineEnumPayloadsMain {
 			// Nested(outer:Outer, label:String) -> [I32, Bytes, I32, I32, Bytes]
 			if (astEnum.cases[3].params.length != 5)
 				throw 'Expected AstNode.Nested to flatten to 5 params, got ${astEnum.cases[3].params.length}';
-			// EscapingNode.EscLeaf(value:Int, span:Span) stays 2 params because it escapes to Std.string.
-			if (escEnum.cases[0].params.length != 2)
-				throw 'Expected EscapingNode.EscLeaf to remain unflattened (2 params), got ${escEnum.cases[0].params.length}';
+			// EscapingNode.EscEmpty: 0 params
+			if (escEnum.cases[0].params.length != 0)
+				throw 'Expected EscapingNode.EscEmpty to have 0 params, got ${escEnum.cases[0].params.length}';
+			// EscapingNode.EscLeaf(value:Int, span:Span) -> [I32, Bytes, I32, I32]
+			if (escEnum.cases[1].params.length != 4)
+				throw 'Expected EscapingNode.EscLeaf to flatten to 4 params, got ${escEnum.cases[1].params.length}';
+			// EscapingNode.EscNested(outer:Outer, label:String) -> [I32, Bytes, I32, I32, Bytes]
+			if (escEnum.cases[3].params.length != 5)
+				throw 'Expected EscapingNode.EscNested to flatten to 5 params, got ${escEnum.cases[3].params.length}';
 
-			// Verify buildAndEval and eval allocate zero Span or Outer boxes after scalar replacement (even with inlining off!).
+			// Verify buildAndEval, eval, and makeAndEvalEscaping allocate zero Span or Outer boxes after scalar
+			// replacement (even with inlining off!).
 			for (fn in program.functions)
-				if (fn.name == "Main.buildAndEval" || fn.name == "Main.eval") {
+				if (fn.name == "Main.buildAndEval" || fn.name == "Main.eval" || fn.name == "Main.makeAndEvalEscaping") {
 					var body = fn.encodedBody();
 					for (block in 0...body.blockCount()) {
 						var row = body.firstRow(block);
@@ -169,7 +285,40 @@ class InlineEnumPayloadsMain {
 				throw 'Expected 144 from IrInterpreter (inlining=$inlining), got $got';
 
 			// Verify HashLink lowering + validation succeeds cleanly.
-			HlValidator.validate(HlLower.lower(program));
+			HlValidator.validate(HlLower.lower(IrArrayFactory.physical(program)));
+
+			// Verify exact Std.string output on the real HashLink VM.
+			var vmSession = new Compiler("stdlib");
+			vmSession.configure("inline-enum-payloads-vm", "inline-enum-payloads-vm",
+				compiler.backend.BackendTargets.defines("hl"));
+			vmSession.options = new CompileOptions({inlining: inlining, checkReuse: false});
+			vmSession.livePatching = false;
+			vmSession.developmentMetadata = false;
+			vmSession.update("Main.hx",
+				StringTools.replace(vmSource, "function main():Int {", "function oldMain():Int {")
+				+ "\nfunction main():Void { vmEntry(); if (oldMain() != 144) throw 'bad oldMain'; }\n");
+			var vmProgram = vmSession.compile("Main").ir;
+			IrVerifier.verify(vmProgram);
+			var hlCode = HlLower.lower(IrArrayFactory.physical(vmProgram));
+			HlValidator.validate(hlCode);
+			var hlPath = '/tmp/haxeon-inline-enum-payloads-${inlining ? "inline" : "noinline"}.hl';
+			HlWriter.writeFile(hlCode, hlPath);
+			var sdk = Sys.getEnv("HAXEON_SDK");
+			var hlBin = (sdk != null && sdk != "" ? sdk : "out/sdk") + "/bin/hl";
+			try {
+				var process = new sys.io.Process(hlBin, [hlPath]);
+				var err = process.stderr.readAll().toString();
+				var code = process.exitCode();
+				process.close();
+				if (code != 0)
+					throw 'HL VM execution failed (inlining=$inlining, exit=$code): $err';
+			} catch (e:Dynamic) {
+				if (sys.FileSystem.exists(hlPath))
+					sys.FileSystem.deleteFile(hlPath);
+				throw e;
+			}
+			if (sys.FileSystem.exists(hlPath))
+				sys.FileSystem.deleteFile(hlPath);
 
 			// Verify incremental warm edit with --check-reuse succeeds cleanly.
 			session.update("Main.hx", StringTools.replace(source, "makeLeaf(100, s1)", "makeLeaf(200, s1)"));

@@ -613,6 +613,10 @@ class IrInterpreter {
 				interpArray(arguments[0]).values.join(Std.string(arguments[1]));
 			case "__array_copy_any", "__array_slice_any", "__array_concat_any":
 				typedArrayNative(name.substring("__array_".length, name.lastIndexOf("_")), Dyn, arguments);
+			case "__array_get_any":
+				interpArray(arguments[0]).values[Std.int(arguments[1])];
+			case "__array_set_any":
+				interpArray(arguments[0]).values[Std.int(arguments[1])] = arguments[2];
 			case "__string_length":
 				if (arguments[0] == null)
 					throw "Null access .length";
@@ -621,6 +625,7 @@ class IrInterpreter {
 			case "__string_concat3": Std.string(arguments[0]) + Std.string(arguments[1]) + Std.string(arguments[2]);
 			case "__string_equal": arguments[0] == null || arguments[1] == null ? arguments[0]
 				== arguments[1] : Std.string(arguments[0]) == Std.string(arguments[1]);
+			case "__string_index_of": Std.string(arguments[0]).indexOf(Std.string(arguments[1]));
 			case "__string_char_code_at": Std.string(arguments[0]).charCodeAt(Std.int(arguments[1]));
 			case "__string_to_lower_case": Std.string(arguments[0]).toLowerCase();
 			case "__string_to_upper_case": Std.string(arguments[0]).toUpperCase();
@@ -664,6 +669,8 @@ class IrInterpreter {
 					&& !(arguments[0] is Float)
 					&& !(arguments[0] is String)
 					&& !Reflect.isFunction(arguments[0]);
+			case "__reflect_array_length": interpArray(arguments[0]).values.length;
+			case "__reflect_array_get": interpArray(arguments[0]).values[Std.int(arguments[1])];
 			case _ if (IrInstructions.sizedBoxWidth(name) != null):
 				new InterpSizedBox(IrInstructions.sizedBoxWidth(name), arguments[0]);
 			default: throw 'IR interpreter cannot execute native "$name"';

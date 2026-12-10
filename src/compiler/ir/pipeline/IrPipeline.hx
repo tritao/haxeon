@@ -772,7 +772,7 @@ class IrPipeline {
 
 	static function inlineEnumPayloads(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrInlineEnumPayloads(program, context.reflectable, context.passScratch.bodyBuilder,
-			context.stageMemos);
+			context.stageMemos, context.laneTarget == IrValueLaneTarget.HashLink);
 
 	static function inlineEnumPayloadsProgram(program:IrProgram, pass:IrFunctionPass):IrProgram
 		return cast(pass, IrInlineEnumPayloads).result();
