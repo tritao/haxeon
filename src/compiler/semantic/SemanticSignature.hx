@@ -162,9 +162,12 @@ class SemanticSignature {
 		return arguments.length == 0 ? shown : '$shown<${[for (argument in arguments) display(argument)].join(",")}>';
 	}
 
-	public static function parsedFunction(fn:AstFunction, aliases:Array<AstTypeAlias>):String {
-		var definitions:Map<String, AstType> = [for (alias in aliases) alias.name => alias.type],
-			typeParameters = fn.typeParameters;
+	public static function parsedFunction(fn:AstFunction, aliases:Array<AstTypeAlias>):String
+		return parsedFunctionWithDefinitions(fn, [for (alias in aliases) alias.name => alias.type]);
+
+	public static function parsedFunctionWithDefinitions(fn:AstFunction,
+			definitions:Map<String, AstType>):String {
+		var typeParameters = fn.typeParameters;
 		// The argument names and `inline` are part of it too: a body is typed against its signature's arguments, and a build that
 		// keeps the validated signature (`SemanticProgram.replaceBodies`) keeps their names and the flag.
 		return fn.name
@@ -207,6 +210,9 @@ class SemanticSignature {
 
 	public static function parsed(type:AstType, aliases:Array<AstTypeAlias>):String
 		return parsedType(type, [for (alias in aliases) alias.name => alias.type], []);
+
+	public static function parsedWithDefinitions(type:AstType, definitions:Map<String, AstType>):String
+		return parsedType(type, definitions, []);
 
 	public static function parsedParameters(parameters:Array<String>,
 			constraints:Null<Array<compiler.syntax.Ast.AstTypeConstraint>>,

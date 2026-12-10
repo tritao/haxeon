@@ -162,6 +162,7 @@ class ModuleAnalyzer {
 			return;
 		}
 		var preScanned:Null<ScannedDependencies> = null;
+		var preDeclared:Null<Array<PrecomputedClassDecl>> = null;
 		try {
 			var parsed = sourceParse(state);
 			lookupParses.remove(state.name);
@@ -174,6 +175,7 @@ class ModuleAnalyzer {
 			state.warningSuppressions = parsed.warningSuppressions != null
 				? parsed.warningSuppressions : compiler.WarningRule.WarningSuppressions.of(parsed.ast);
 			preScanned = parsed.scanned;
+			preDeclared = parsed.declaredClasses;
 			declarationOwners.release(state.name);
 			if (!state.source.isStandardLibrarySource)
 				checkStandardTypeNames(state.name, state.parsedAst());
@@ -191,7 +193,7 @@ class ModuleAnalyzer {
 			throw error;
 		}
 		resolveSourceDependencies(state, preScanned);
-		declareClasses(state);
+		declareClasses(state, preDeclared);
 	}
 
 	/**
@@ -609,15 +611,21 @@ class ModuleAnalyzer {
 				if (state.ast == null
 				&& !(lookupParses.exists(state.name) && lookupParses.get(state.name).source == state.source)) state
 		];
+		if (pending.length == 0)
+			return;
 		var parsed:Array<Null<LookupParse>> = [];
 		parsed.resize(pending.length);
 		for (index in 0...pending.length)
 			parsed[index] = null;
-		compiler.core.Parallel.forEach(pending.length, threads, index -> {
+		// Schedule longest sources first (LPT) so large files start early instead of forming straggler tails.
+		var order = [for (index in 0...pending.length) index];
+		order.sort((left, right) -> pending[right].source.text.length - pending[left].source.text.length);
+		compiler.core.Parallel.forEachWith(pending.length, threads, () -> 0, (slot, _) -> {
+			var index = order[slot];
 			try
 				parsed[index] = parseText(pending[index], true)
 			catch (_:haxe.Exception) {}
-		});
+		}, 1);
 		for (index in 0...pending.length) {
 			var result = parsed[index];
 			if (result != null)
@@ -674,14 +682,16 @@ class ModuleAnalyzer {
 		program = ModuleFields.fold(TypeStatics.fold(EnumConstants.fold(program)), state.name);
 		declareAnchors(state.source, program);
 		var scanned:Null<ScannedDependencies> = null,
-			warningSuppressions:Null<compiler.WarningRule.WarningSuppressions> = null;
+			warningSuppressions:Null<compiler.WarningRule.WarningSuppressions> = null,
+			declaredClasses:Null<Array<PrecomputedClassDecl>> = null;
 		if (preScan) {
 			scanned = new ScannedDependencies();
 			scanBodyDependenciesInto(program, scanned);
 			warningSuppressions = compiler.WarningRule.WarningSuppressions.of(program);
+			declaredClasses = buildDeclaredClasses(state.name, program);
 		}
 		return new LookupParse(state.source, testedDefines, keepTokens ? tokens : TokenTable.empty, program,
-			embedded.inputs(), parser.warnings, leftOut, scanned, warningSuppressions);
+			embedded.inputs(), parser.warnings, leftOut, scanned, warningSuppressions, declaredClasses);
 	}
 
 	static function scanBodyDependenciesInto(ast:compiler.syntax.Ast.AstProgram, scanned:ScannedDependencies):Void {
@@ -1028,20 +1038,35 @@ class ModuleAnalyzer {
 	}
 
 	/** Declares the module's classes, with their fields and methods, in the session's registry of runtime types. */
-	function declareClasses(state:ModuleState):Void {
-		var ast = state.parsedAst();
+	function declareClasses(state:ModuleState, ?precomputed:Array<PrecomputedClassDecl>):Void {
+		var declarations = precomputed != null ? precomputed : buildDeclaredClasses(state.name, state.parsedAst());
+		for (entry in declarations)
+			types.declareClass(entry.className, entry.base, entry.fields, entry.methods, entry.isValue);
+	}
+
+	static function buildDeclaredClasses(moduleName:String,
+			ast:compiler.syntax.Ast.AstProgram):Array<PrecomputedClassDecl> {
+		if (ast.classes.length == 0)
+			return [];
+		var definitions:Map<String, compiler.syntax.Ast.AstType> = [
+			for (alias in ast.aliases) alias.name => alias.type
+		];
+		var result:Array<PrecomputedClassDecl> = [];
 		for (classDecl in ast.classes) {
-			var className = ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
+			var className = ModuleCanonicalizer.typePath(moduleName, ast.packageName, classDecl.name,
 				classDecl.visibility),
 				base = classDecl.base;
 			var fields:Array<compiler.types.TypeRegistry.DeclaredField> = [for (field in classDecl.fields)
 				{
 					name: field.name,
-					type: SemanticSignature.parsed(field.type ?? compiler.syntax.Ast.AstType.InferredType, ast.aliases)
+					type: SemanticSignature.parsedWithDefinitions(field.type
+						?? compiler.syntax.Ast.AstType.InferredType,
+						definitions)
 				}],
 				methods:Array<compiler.types.TypeRegistry.DeclaredMethod> = [for (method in classDecl.methods)
 					{
-						name: method.name, signature: SemanticSignature.parsedFunction(method, ast.aliases)
+						name: method.name,
+						signature: SemanticSignature.parsedFunctionWithDefinitions(method, definitions)
 					}];
 			var isValue = classDecl.isStruct == true, isNativeValue = false;
 			for (metadata in classDecl.metadata)
@@ -1053,10 +1078,24 @@ class ModuleAnalyzer {
 							isNativeValue = true;
 						case _:
 					}
-			types.declareClass(className, base == null ? null : SemanticSignature.parsed(base, ast.aliases), fields,
-				methods, isValue && !isNativeValue);
+			result.push({
+				className: className,
+				base: base == null ? null : SemanticSignature.parsedWithDefinitions(base, definitions),
+				fields: fields,
+				methods: methods,
+				isValue: isValue && !isNativeValue
+			});
 		}
+		return result;
 	}
+}
+
+private typedef PrecomputedClassDecl = {
+	final className:String;
+	final base:Null<String>;
+	final fields:Array<compiler.types.TypeRegistry.DeclaredField>;
+	final methods:Array<compiler.types.TypeRegistry.DeclaredMethod>;
+	final isValue:Bool;
 }
 
 /** A module's source parsed ahead of its own parse, for an import lookup. */
@@ -1080,8 +1119,12 @@ private class LookupParse {
 	/** Pre-extracted warning suppressions from parallel `prefetchParses`, or null for lookup-only parses. */
 	public final warningSuppressions:Null<compiler.WarningRule.WarningSuppressions>;
 
+	/** Precomputed `TypeRegistry.declareClass` payloads from parallel `prefetchParses`. */
+	public final declaredClasses:Null<Array<PrecomputedClassDecl>>;
+
 	public function new(source, defines, tokens, ast, embeddedInputs, warnings, leftOut,
-			?scanned:ScannedDependencies, ?warningSuppressions:compiler.WarningRule.WarningSuppressions) {
+			?scanned:ScannedDependencies, ?warningSuppressions:compiler.WarningRule.WarningSuppressions,
+			?declaredClasses:Array<PrecomputedClassDecl>) {
 		this.source = source;
 		this.defines = defines;
 		this.tokens = tokens;
@@ -1091,5 +1134,6 @@ private class LookupParse {
 		this.leftOut = leftOut;
 		this.scanned = scanned;
 		this.warningSuppressions = warningSuppressions;
+		this.declaredClasses = declaredClasses;
 	}
 }

@@ -26,7 +26,7 @@ private typedef CanonicalModuleJob = {
 	final ast:AstProgram;
 	final importedTypes:Map<String, String>;
 	final packageTypes:Null<Array<Map<String, String>>>;
-	final ambiguous:Null<Array<{name:String, marker:String}>>;
+	final weight:Int;
 }
 
 private typedef CanonicalModuleResult = {
@@ -355,23 +355,14 @@ class SemanticAssembly {
 			var importedTypes = followOtherNames(context.moduleAnalyzer.importAliases(ast.imports),
 				programNames.otherNameTargets);
 			var visiblePackage = ast.packageName,
-				packageTypes:Null<Array<Map<String, String>>> = null,
-				ambiguous:Null<Array<{name:String, marker:String}>> = null;
-			if (visiblePackage != null) {
-				packageTypes = nameIndex.visibleTypes(visiblePackage);
-				var shadowed = ImportShadowing.ambiguousNames(ast, importedTypes, packageTypes);
-				if (!Maps.isEmpty(shadowed)) {
-					ambiguous = [];
-					for (shadowName => marker in shadowed)
-						ambiguous.push({name: shadowName, marker: marker});
-				}
-			}
+				packageTypes:Null<Array<Map<String, String>>> = visiblePackage != null
+					? nameIndex.visibleTypes(visiblePackage) : null;
 			return {
 				name: name,
 				ast: ast,
 				importedTypes: importedTypes,
 				packageTypes: packageTypes,
-				ambiguous: ambiguous
+				weight: state.source.text.length
 			};
 		}
 		function runCanonicalJobs(batch:Array<CanonicalModuleJob>):Array<Null<CanonicalModuleResult>> {
@@ -380,15 +371,33 @@ class SemanticAssembly {
 				return batchResults;
 			batchResults.resize(batch.length);
 			var resolvedIndex:ProgramNameIndex = nameIndex;
-			var threads = batch.length >= 16 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
-			if (threads > 1)
-				compiler.core.Parallel.forEachWith(batch.length, threads, () -> 0,
-					(index, _) -> batchResults[index] = canonicalizeModule(batch[index], entryModule, programNames,
-					resolvedIndex),
-					8);
-			else
+			var threads = batch.length >= 4 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+			if (threads > 1) {
+				// Schedule largest modules first (LPT) with chunk=1 so big files start early and never form straggler tails.
+				var order = [for (index in 0...batch.length) index];
+				order.sort((left, right) -> batch[right].weight - batch[left].weight);
+				var buildersLock = new sys.thread.Mutex();
+				var builders:Array<compiler.syntax.AstBody.AstBodyBuilder> = [];
+				compiler.core.Parallel.forEachWith(batch.length, threads, () -> {
+					var builder = new compiler.syntax.AstBody.AstBodyBuilder();
+					buildersLock.acquire();
+					builders.push(builder);
+					buildersLock.release();
+					builder;
+				}, (slot, bodyBuilder) -> {
+					var index = order[slot];
+					batchResults[index] = canonicalizeModule(batch[index], entryModule, programNames, resolvedIndex,
+						bodyBuilder);
+				}, 1);
+				for (builder in builders)
+					builder.release();
+			} else {
+				var bodyBuilder = new compiler.syntax.AstBody.AstBodyBuilder();
 				for (index in 0...batch.length)
-					batchResults[index] = canonicalizeModule(batch[index], entryModule, programNames, resolvedIndex);
+					batchResults[index] = canonicalizeModule(batch[index], entryModule, programNames, resolvedIndex,
+						bodyBuilder);
+				bodyBuilder.release();
+			}
 			return batchResults;
 		}
 		var missingBeforePrints = false;
@@ -1271,7 +1280,8 @@ class SemanticAssembly {
 
 	/** Canonicalizes one module into worker-local arrays; reads only immutable `programNames` and `nameIndex` tables. */
 	static function canonicalizeModule(job:CanonicalModuleJob, entryModule:String, programNames:ProgramNames,
-			nameIndex:ProgramNameIndex):CanonicalModuleResult {
+			nameIndex:ProgramNameIndex,
+			?sharedBuilder:compiler.syntax.AstBody.AstBodyBuilder):CanonicalModuleResult {
 		var name = job.name,
 			ast = job.ast,
 			importedTypes = job.importedTypes,
@@ -1350,14 +1360,15 @@ class SemanticAssembly {
 					}
 				}
 		}
-		var ambiguous = job.ambiguous;
-		if (ambiguous != null)
-			for (entry in ambiguous)
-				aliases.set(entry.name, entry.marker);
 		var packageTypes = job.packageTypes;
-		if (packageTypes != null)
+		if (packageTypes != null) {
+			var shadowed = ImportShadowing.ambiguousNames(ast, importedTypes, packageTypes);
+			if (!Maps.isEmpty(shadowed))
+				for (shadowName => marker in shadowed)
+					aliases.set(shadowName, marker);
 			for (layer in packageTypes)
 				aliases.attach(layer);
+		}
 		aliases.attachPlain(nameIndex.plainSourceAliases);
 		aliases.attachPlain(nameIndex.preludeAliases);
 		ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, name);
@@ -1391,7 +1402,8 @@ class SemanticAssembly {
 		if (ast.fields != null)
 			for (field in ast.fields)
 				locals.set(field.name, true);
-		var bodyBuilder = new compiler.syntax.AstBody.AstBodyBuilder();
+		var ownedBuilder = sharedBuilder == null;
+		var bodyBuilder = ownedBuilder ? new compiler.syntax.AstBody.AstBodyBuilder() : sharedBuilder;
 		for (interfaceDecl in ast.interfaces)
 			localInterfaces.push(ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName, name,
 				entryModule, locals, bodyBuilder));
@@ -1509,7 +1521,8 @@ class SemanticAssembly {
 			if (constructed)
 				constructors.push(className + ".new");
 		}
-		bodyBuilder.release();
+		if (ownedBuilder)
+			bodyBuilder.release();
 		return {
 			scope: scope,
 			aliases: localAliases,
@@ -1536,23 +1549,64 @@ class SemanticAssembly {
 			perModule = state.moduleNames,
 			order:Array<String> = [],
 			contributions:Array<ModuleNames> = [];
+		var pendingIndices:Array<Int> = [],
+			pendingNames:Array<String> = [],
+			pendingStates:Array<ModuleState> = [],
+			ids:Array<Int> = [],
+			resolved:Array<Null<ModuleNames>> = [];
 		for (name in names) {
 			var module = state.modules.get(name);
 			if (module == null)
 				continue;
 			var id = state.inputs.moduleId(name), kept = perModule.kept(id);
+			var slot = order.length;
 			order.push(name);
-			var made = if (module.ast == null && module.outline != null) {
+			ids.push(id);
+			if (module.ast == null && module.outline != null) {
 				var outline = module.outline;
-				kept != null && kept.madeFromOutline(outline, entryModule)
-					? kept : ModuleNames.fromOutline(name, outline, entryModule);
+				if (kept != null && kept.madeFromOutline(outline, entryModule)) {
+					resolved.push(kept);
+				} else {
+					resolved.push(null);
+					pendingIndices.push(slot);
+					pendingNames.push(name);
+					pendingStates.push(module);
+				}
 			} else {
 				var ast = module.parsedAst();
-				kept != null && kept.madeFrom(ast, entryModule)
-					? kept : new ModuleNames(name, ast, entryModule);
-			};
-			contributions.push(perModule.put(database, id, made));
+				if (kept != null && kept.madeFrom(ast, entryModule)) {
+					resolved.push(kept);
+				} else {
+					resolved.push(null);
+					pendingIndices.push(slot);
+					pendingNames.push(name);
+					pendingStates.push(module);
+				}
+			}
 		}
+		if (pendingIndices.length > 0) {
+			var built:Array<Null<ModuleNames>> = [];
+			built.resize(pendingIndices.length);
+			var threads = pendingIndices.length >= 16 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+			if (threads > 1)
+				compiler.core.Parallel.forEachWith(pendingIndices.length, threads, () -> 0, (index, _) -> {
+					var mod = pendingStates[index], modName = pendingNames[index];
+					built[index] = mod.ast == null && mod.outline != null
+						? ModuleNames.fromOutline(modName, mod.outline, entryModule)
+						: new ModuleNames(modName, mod.parsedAst(), entryModule);
+				}, 8);
+			else
+				for (index in 0...pendingIndices.length) {
+					var mod = pendingStates[index], modName = pendingNames[index];
+					built[index] = mod.ast == null && mod.outline != null
+						? ModuleNames.fromOutline(modName, mod.outline, entryModule)
+						: new ModuleNames(modName, mod.parsedAst(), entryModule);
+				}
+			for (index in 0...pendingIndices.length)
+				resolved[pendingIndices[index]] = built[index];
+		}
+		for (slot in 0...order.length)
+			contributions.push(perModule.put(database, ids[slot], resolved[slot]));
 		var whole = state.programNames, kept = whole.kept(0);
 		if (kept == null || !kept.madeFrom(order, contributions))
 			return whole.put(database, 0, new ProgramNames(order, contributions, state.modules));

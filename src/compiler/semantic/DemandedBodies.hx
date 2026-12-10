@@ -221,11 +221,35 @@ class DemandedBodies {
 				if (field.isStatic && field.initializer != null)
 					scanField(field, declaration.typeParameters, declaration.name, false);
 		}
+		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 		while (pending.length > 0 || replays.length > 0) {
 			if (replays.length > 0) {
 				var name = replays.pop(), references = storedReferences(name);
 				if (references != null)
 					follow(references, owners.get(name), ownerOf(name));
+				continue;
+			}
+			if (threads > 1 && pending.length >= 64) {
+				var batchFns:Array<AstFunction> = [];
+				while (pending.length > 0) {
+					var fn = functionNamed(pending.pop());
+					if (fn != null)
+						batchFns.push(fn);
+				}
+				if (batchFns.length == 0)
+					continue;
+				var batchRefs:Array<Null<StoredReferences>> = [];
+				batchRefs.resize(batchFns.length);
+				compiler.core.Parallel.forEachWith(batchFns.length, threads, () -> new ScannedDependencies(true),
+					(index, dependencies) -> batchRefs[index] = scanFunctionInto(batchFns[index], dependencies), 32);
+				for (index in 0...batchFns.length) {
+					var fn = batchFns[index], stored = batchRefs[index];
+					if (stored == null)
+						continue;
+					if (retainScanned)
+						scanned.set(fn.name, stored);
+					follow(stored, owners.get(fn.name), ownerOf(fn.name));
+				}
 				continue;
 			}
 			var fn = functionNamed(pending.pop());
@@ -365,6 +389,26 @@ class DemandedBodies {
 	function release(dependencies:ScannedDependencies):Void {
 		dependencies.clear();
 		scanners.push(dependencies);
+	}
+
+	static function scanFunctionInto(fn:AstFunction, dependencies:ScannedDependencies):StoredReferences {
+		var references = required(dependencies),
+			typeParameters = fn.typeParameters == null ? EMPTY_STRINGS : fn.typeParameters;
+		for (argument in fn.arguments) {
+			var type = argument.type;
+			if (type != null)
+				DependencyScanner.scanType(type, null, null, typeParameters, references.types);
+			var value = argument.defaultValue;
+			if (value != null)
+				DependencyScanner.scanExpression(value, dependencies, typeParameters);
+		}
+		var result = fn.result;
+		if (result != null)
+			DependencyScanner.scanType(result, null, null, typeParameters, references.types);
+		DependencyScanner.scanBody(fn.body, dependencies, typeParameters);
+		var stored = StoredReferences.of(references);
+		dependencies.clear();
+		return stored;
 	}
 
 	function scanFunction(fn:AstFunction):Void {
