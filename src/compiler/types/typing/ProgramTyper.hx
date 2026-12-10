@@ -1,6 +1,7 @@
 package compiler.types.typing;
 
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolMap;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.runtime.BuiltinMethods;
 import compiler.core.AllocationMeter;
@@ -748,7 +749,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// Reflection can expose a field as Dynamic without a source-level enum conversion.
 		// Keep the concrete enum operations available for those raw runtime descriptors.
 		var reflectedClassIndex = lazyPartial ? typedClasses.length : 0,
-			reflectedEnums:Map<String, Bool> = [];
+			reflectedEnums = new SymbolMap<Bool>();
 		function requestFieldReflection(classDecl:TypedClass):Void {
 			var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : typedFunctions.length > 0
 				? typedFunctions[0].name : null;
@@ -1505,7 +1506,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (classDecl.isNativeValue || classDecl.isFlat)
 				for (layout in classDecl.nativeLayouts)
 					if (layout.target == session.nativeAbiTarget)
-						session.nativeLayoutsByName.set(classDecl.name, layout);
+						session.registerNativeLayout(classDecl.name, layout);
 
 	/**
 	 * Types `classDecl`: its fields, their initializers and its method signatures, and its method bodies unless they are deferred. A
@@ -1876,7 +1877,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					'Enum "${declaration.name}" must implement an interface', declaration.span);
 				return;
 		};
-		var contract = session.interfaceDecls.get(interfaceName.name);
+		var contract = session.interfaceDecls.getById(interfaceName.symbol);
 		if (contract == null)
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				UnresolvedNameKind.WantedInterface, interfaceName.name,
@@ -2099,7 +2100,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			case TInt, TFloat, TBool, TString: true;
 			case TNullable(element): constantType(element);
 			case TInstance(NominalKind.Enum, name, _):
-				var enumDecl = session.enumDecls.get(name.name);
+				var enumDecl = session.enumDecls.getById(name.symbol);
 				enumDecl != null && !Lambda.exists(enumDecl.cases, constructor -> constructor.params.length > 0);
 			default: false;
 		};
@@ -2169,7 +2170,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				switch type {
 					case TInstance(NominalKind.Enum, enumName, _):
 						var caseName = name.indexOf(".") < 0 ? name : name.substr(name.lastIndexOf(".") + 1),
-							enumDecl = session.enumDecls.get(enumName.name);
+							enumDecl = session.enumDecls.getById(enumName.symbol);
 						enumDecl != null && Lambda.exists(enumDecl.cases, constructor -> constructor.name == caseName);
 					default: false;
 				}
@@ -3084,7 +3085,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					for (target in targets)
 						requiredNativeLayout(layoutsByTarget, target, classDecl.name)
 				];
-				session.nativeLayoutsByName.set(classDecl.name,
+				session.registerNativeLayout(classDecl.name,
 					requiredNativeLayout(layoutsByTarget, session.nativeAbiTarget, classDecl.name));
 				{
 					name:classDecl.name,
@@ -3451,9 +3452,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 			return;
 		}
-		if (!session.interfaceDecls.exists(interfaceName.name))
+		if (!session.interfaceDecls.existsById(interfaceName.symbol))
 			return;
-		var interfaceDecl = session.interfaceDecls.get(interfaceName.name),
+		var interfaceDecl = session.interfaceDecls.getById(interfaceName.symbol),
 			interfaceSubstitutions = session.representation.nominalSubstitutions(interfaceInstance);
 		for (baseType in interfaceDecl.bases) {
 			var baseInstance = session.declarations.resolve(baseType, interfaceDecl.span, interfaceSubstitutions),

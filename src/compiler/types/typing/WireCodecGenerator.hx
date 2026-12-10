@@ -287,9 +287,9 @@ class WireCodecGenerator {
 			case TAbstract(_, _, representation): isRequestType(session, representation);
 			case TAnonymous(_, _): true;
 			case TInstance(NominalKind.Class, name, arguments): arguments.length == 0
-				&& session.classDecls.exists(name.name);
+				&& session.classDecls.existsById(name.symbol);
 			// A generic enum is a wire type for wire-typed arguments, `Void` among them: `Result<Answer, E>`.
-			case TInstance(NominalKind.Enum, name, arguments): session.enumDecls.exists(name.name)
+			case TInstance(NominalKind.Enum, name, arguments): session.enumDecls.existsById(name.symbol)
 				&& Lambda.foreach(arguments,
 				argument -> VoidArguments.isVoid(argument) || isRequestType(session, argument));
 			default: false;
@@ -323,7 +323,7 @@ class WireCodecGenerator {
 			case TAnonymous(_, fields):
 				session.declarations.wireAliasCandidates([for (field in fields) field.name]);
 			case TInstance(NominalKind.Class, name, arguments) if (arguments.length == 0):
-				var declaration = session.classDecls.header(name.name);
+				var declaration = session.classDecls.headerById(name.symbol);
 				reads.read(WireShape, name.name);
 				if (declaration != null)
 					for (field in declaration.fields)
@@ -333,7 +333,7 @@ class WireCodecGenerator {
 							visit(session.declarations.types.fieldType(name.name, field), field.span);
 						}
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = session.enumDecls.entry(name.name);
+				var declaration = session.enumDecls.entryById(name.symbol);
 				reads.read(WireShape, name.name);
 				if (declaration != null)
 					for (enumCase in declaration.cases)
@@ -506,7 +506,7 @@ class WireCodecGenerator {
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'MessagePack record "$name" cannot extend another class yet',
 						declaration.span);
-				validateWireMarker(session.classDecls.get(name.name).metadata);
+				validateWireMarker(session.classDecls.getById(name.symbol).metadata);
 				if (declaration.isNativeValue)
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Wire record "$name" requires managed storage',
 						span);
@@ -518,7 +518,7 @@ class WireCodecGenerator {
 				for (wireField in fields)
 					visit(wireField.field.type, wireField.field.span);
 			case TInstance(NominalKind.Enum, name, _):
-				validateWireMarker(session.enumDecls.get(name.name).metadata);
+				validateWireMarker(session.enumDecls.getById(name.symbol).metadata);
 				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span);
 				if (cases.length == 0)

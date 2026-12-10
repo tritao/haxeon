@@ -128,7 +128,7 @@ class EnumEqualityGenerator {
 	static function hasArguments(session:TypingSession, type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = session.enumDecls.get(name.name);
+				var declaration = session.enumDecls.getById(name.symbol);
 				declaration != null && Lambda.exists(declaration.cases, constructor -> constructor.params.length != 0);
 			default: false;
 		};
@@ -183,7 +183,7 @@ class EnumEqualityGenerator {
 					[], span));
 				statements.push(TReturn(call(session, element, leftValue, rightValue, span, reflective), span));
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = session.enumDecls.get(name.name);
+				var declaration = session.enumDecls.getById(name.symbol);
 				if (declaration == null)
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE, 'Type.enumEq cannot resolve enum "$name"', span);
 				var custom = reflective ? null : EnumConformanceMethods.method(session, type, "equals");

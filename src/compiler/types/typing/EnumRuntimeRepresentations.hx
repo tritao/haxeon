@@ -51,7 +51,7 @@ class EnumRuntimeRepresentations {
 			case TInstance(_, name, _): name;
 			default: throw new InternalError("Invalid enum request");
 		};
-		var source = session.enumDecls.get(origin.name);
+		var source = session.enumDecls.getById(origin.symbol);
 		if (source == null) throw new InternalError('Missing enum declaration "$origin"');
 		var arguments = switch type {
 			case TInstance(_, _, arguments): arguments;
@@ -62,7 +62,7 @@ class EnumRuntimeRepresentations {
 			specializationOrigin: origin.name,
 			specializationArguments: arguments,
 			isRecursive: isRecursive(origin.name),
-			equatable: DeclaredConformance.has(session, type, StdlibNames.EQUATABLE),
+			equatable: DeclaredConformance.hasId(session, type, compiler.types.DeclarationIndex.DeclarationId.EQUATABLE),
 			hashable: DeclaredConformance.has(session, type, StdlibNames.HASHABLE),
 			metadata: source.metadata,
 			cases: [for (constructor in source.cases) {

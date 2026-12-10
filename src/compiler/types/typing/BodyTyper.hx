@@ -3499,7 +3499,7 @@ class BodyTyper implements BodyTyping {
 	function flatRawPointerPointee(type:CompilerType):Null<CompilerType> {
 		var pointee = rawPointerPointeeType(type);
 		return switch pointee {
-			case TInstance(NominalKind.Class, name, []) if (session.nativeLayoutsByName.exists(name.name)): pointee;
+			case TInstance(NominalKind.Class, name, []) if (session.hasNativeLayoutById(name.symbol)): pointee;
 			case _: null;
 		};
 	}

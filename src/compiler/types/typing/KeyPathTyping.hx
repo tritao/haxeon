@@ -5,6 +5,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.core.Symbol.SymbolMap;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
@@ -182,12 +183,12 @@ class KeyPathTyping {
 			}
 			return false;
 		}
-		var seen:Map<String, Bool> = [];
+		var seen = new SymbolMap<Bool>();
 		function visit(type:CompilerType):Bool {
 			return switch type {
 				case TInstance(NominalKind.Class, name,
-					_) if (session.classDecls.existsById(name.symbol) && !seen.exists(name.name)):
-					seen.set(name.name, true);
+					_) if (session.classDecls.existsById(name.symbol) && !seen.exists(name.symbol)):
+					seen.set(name.symbol, true);
 					for (entry in DiffIntrinsics.conformanceFields(session, type)) {
 						if (session.relations.isValueClass(entry.type)
 							&& ValuePlaceRules.isObservableField(session, type, entry.field.name)) return true;

@@ -569,8 +569,8 @@ class TypeRelations {
 		if (valueCapability && actual.match(TVoid))
 			return true;
 		switch actual {
-			case TAbstract(name, _, _) if (!valueCapability && declarations.enumAbstracts.exists(name.name)):
-				var declaration = declarations.enumAbstracts.get(name.name);
+			case TAbstract(name, _, _) if (!valueCapability && declarations.enumAbstracts.existsById(name.symbol)):
+				var declaration = declarations.enumAbstracts.getById(name.symbol);
 				if (declaration.conformances != null)
 					for (conformance in declaration.conformances) {
 						var resolved = declarations.resolve(conformance, declaration.span);
@@ -604,7 +604,7 @@ class TypeRelations {
 				case TInt, TInt64, TBool, TFloat, TString, TNativeScalar(_), TKeyPath(_, _, _):
 					return true;
 				case TAbstract(name, _, representation):
-					return !declarations.declaresEqualityOperator(name.name)
+					return !declarations.declaresEqualityOperatorById(name)
 						&& satisfiesConstraint(representation, expected);
 				case TNullable(element):
 					return satisfiesConstraint(element, expected);
@@ -638,7 +638,7 @@ class TypeRelations {
 			case TInstance(NominalKind.Enum, name, arguments) if ((switch expected {
 				case TInstance(NominalKind.Interface, _, _): true;
 				default: false;
-			})): var declaration = declarations.enums.header(name.name);
+			})): var declaration = declarations.enums.headerById(name.symbol);
 			if (declaration == null || declaration.conformances == null)
 				return false;
 			var substitutions:Map<String, CompilerType> = [];
@@ -965,7 +965,7 @@ class TypeRelations {
 	public function isValueClass(type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, name, _):
-				var declaration = declarations.classes.header(name.name);
+				var declaration = declarations.classes.headerById(name.symbol);
 				if (declaration == null) false;
 				else {
 					var found = declaration.isStruct == true;
@@ -979,7 +979,7 @@ class TypeRelations {
 
 	function isStructType(type:CompilerType):Bool
 		return switch type {
-			case TInstance(NominalKind.Class, name, _): var declaration = declarations.classes.header(name.name);
+			case TInstance(NominalKind.Class, name, _): var declaration = declarations.classes.headerById(name.symbol);
 				declaration != null && declaration.isStruct == true;
 			default: false;
 		};

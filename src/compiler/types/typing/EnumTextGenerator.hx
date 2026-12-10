@@ -26,7 +26,7 @@ class EnumTextGenerator {
 	public static function prints(session:TypingSession, type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _), TNullable(TInstance(NominalKind.Enum, name, _)):
-				session.enumDecls.exists(name.name);
+				session.enumDecls.existsById(name.symbol);
 			default: false;
 		};
 
@@ -111,7 +111,7 @@ class EnumTextGenerator {
 					span));
 				statements.push(TReturn(print(new TypedExpression(TCast(value), element, span)), span));
 			case TInstance(NominalKind.Enum, enumName, _):
-				var declaration = session.enumDecls.get(enumName.name);
+				var declaration = session.enumDecls.getById(enumName.symbol);
 				if (declaration == null)
 					throw new InternalError('Enum text cannot resolve enum "$enumName"');
 				var index = new TypedExpression(TEnumIndex(value), TInt, span);

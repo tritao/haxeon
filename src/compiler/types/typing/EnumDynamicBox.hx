@@ -1,7 +1,8 @@
 package compiler.types.typing;
 
 import compiler.core.Source.SourceSpan;
-import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolMap;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
@@ -19,22 +20,22 @@ class EnumDynamicBox {
 	public static function requestReflectedTypes(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan,
 			?seen:Array<Array<compiler.types.Type.AnonymousField>>,
-			?seenEnums:Map<String, Bool>):Void {
+			?seenEnums:SymbolMap<Bool>):Void {
 		switch type {
 			case TInstance(NominalKind.Enum, id, arguments):
 				if (arguments.length == 0) {
 					if (seenEnums != null) {
-						if (seenEnums.exists(id.name))
+						if (seenEnums.exists(id.symbol))
 							return;
-						seenEnums.set(id.name, true);
+						seenEnums.set(id.symbol, true);
 					}
 					EnumEqualityGenerator.requestReflective(session, type, origin, span);
-					if (DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
+					if (DeclaredConformance.hasId(session, type, DeclarationId.EQUATABLE))
 						EnumEqualityGenerator.request(session, type, origin, span);
 				} else {
 					if (!session.representation.containsTypeParameter(type, [])) {
 						EnumEqualityGenerator.requestReflective(session, type, origin, span);
-						if (DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
+						if (DeclaredConformance.hasId(session, type, DeclarationId.EQUATABLE))
 							EnumEqualityGenerator.request(session,
 								type, origin, span);
 					}
@@ -85,7 +86,7 @@ class EnumDynamicBox {
 		var origin = session.currentContext.name;
 		session.monomorphs.afterKnown(type, known -> {
 			EnumEqualityGenerator.requestReflective(session, known, origin, span);
-			if (DeclaredConformance.has(session, known, StdlibNames.EQUATABLE))
+			if (DeclaredConformance.hasId(session, known, DeclarationId.EQUATABLE))
 				EnumEqualityGenerator.request(session, known, origin, span);
 		});
 	}

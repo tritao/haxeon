@@ -25,7 +25,7 @@ class EnumConformanceMethods {
 	public static function method(session:TypingSession, type:CompilerType, name:String):Null<AstFunction> {
 		return switch type {
 			case TInstance(NominalKind.Enum, owner, _):
-				var declaration = session.enumDecls.get(owner.name), found:Null<AstFunction> = null;
+				var declaration = session.enumDecls.getById(owner.symbol), found:Null<AstFunction> = null;
 				if (declaration != null && declaration.methods != null)
 					for (candidate in declaration.methods) if (candidate.name == name) found = candidate;
 				found;
@@ -130,7 +130,7 @@ class EnumConformanceMethods {
 				// Typed from the enum's method as the program has it.
 				session.readMember(FactAspect.Signature, owner.name, method.name);
 				session.readMember(FactAspect.Body, owner.name, method.name);
-				var declaration = session.enumDecls.get(owner.name), substitutions:Map<String, CompilerType> = [];
+				var declaration = session.enumDecls.getById(owner.symbol), substitutions:Map<String, CompilerType> = [];
 				if (declaration == null) throw new InternalError('Missing enum declaration "$owner"');
 				for (index in 0...declaration.typeParameters.length)
 					substitutions.set(declaration.typeParameters[index], index < arguments.length ? arguments[index]

@@ -434,7 +434,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 		var first = receiverFor(declared, receiver, bodyTyper.argumentTypesOf(fn, [])[0]),
 			typed = typeDeclaredCallArguments(arguments, fn, scope, key, span, null, false, first);
-		return applyCallEffect(new TypedExpression(session.cNativeFunctions.exists(key) ? TCNativeCall(key,
+		return applyCallEffect(new TypedExpression(session.isCNativeFunction(key) ? TCNativeCall(key,
 			typed) : TCall(key, typed), bodyTyper.functionResultType(fn, fn.span), span), key, scope);
 	}
 
@@ -927,7 +927,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				case TInstance(NominalKind.NativeValue, name, _): name;
 				case _: throw new InternalError("Native value type check lost its nominal type");
 			};
-			var layout = session.nativeLayoutsByName.get(name.name);
+			var layout = session.nativeLayoutById(name.symbol);
 			if (layout == null)
 				fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'Native value "$name" has no layout for ABI target "${session.nativeAbiTarget}"', span);
@@ -954,7 +954,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	function flatValueRecordName(type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(NominalKind.Class, name, []) if (session.nativeLayoutsByName.exists(name.name)): name.name;
+			case TInstance(NominalKind.Class, name, []) if (session.hasNativeLayoutById(name.symbol)): name.name;
 			case _: null;
 		};
 
@@ -2238,7 +2238,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var typed = traced ? [traceLine(arguments, scope, span)] : printed ? [printedText(name, arguments[0], scope,
 			span)] : signature != null ? typeDeclaredCallArguments(arguments, signature, scope, name,
 			span) : typeCallArguments(arguments, expectedArguments, scope, name, span);
-		var call = new TypedExpression(session.cNativeFunctions.exists(name) ? TCNativeCall(name, typed) : TCall(name,
+		var call = new TypedExpression(session.isCNativeFunction(name) ? TCNativeCall(name, typed) : TCall(name,
 			typed), result, span);
 		session.invalidateCallEffects(name, scope);
 		return session.isNoReturnCall(name) ? new TypedExpression(TNoReturn(call), TNever, call.span) : call;

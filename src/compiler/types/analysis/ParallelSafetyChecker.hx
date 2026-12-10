@@ -5,6 +5,8 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Maps;
 import compiler.core.Source.SourceSpan;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstPredicates;
 import compiler.types.Type.CompilerType;
@@ -29,7 +31,7 @@ import compiler.types.TypedBody;
 @:nullSafety(Strict)
 class ParallelSafetyChecker {
 	final parallelParams:Map<String, Array<Int>>;
-	final threadSafeClasses:Map<String, Bool>;
+	final threadSafeClasses:SymbolMap<Bool>;
 	final threadSafeStatics:Map<String, Bool>;
 	final mutableStatics:Map<String, Bool>;
 	final mutableFinalStatics:Map<String, Bool>;
@@ -39,7 +41,7 @@ class ParallelSafetyChecker {
 	final visitingParamMutations:Map<String, Bool> = [];
 	final diagnostics:Array<Diagnostic> = [];
 
-	function new(parallelParams:Map<String, Array<Int>>, threadSafeClasses:Map<String, Bool>,
+	function new(parallelParams:Map<String, Array<Int>>, threadSafeClasses:SymbolMap<Bool>,
 			threadSafeStatics:Map<String, Bool>, mutableStatics:Map<String, Bool>,
 			mutableFinalStatics:Map<String, Bool>, functionsByName:Map<String, TypedFunction>) {
 		this.parallelParams = parallelParams;
@@ -66,15 +68,14 @@ class ParallelSafetyChecker {
 			}
 		if (Maps.isEmpty(parallelParams))
 			return;
-		var threadSafeClasses:Map<String, Bool> = [];
-		for (classDecl in ast.classes)
-			if (AstPredicates.marksThreadSafe(classDecl.metadata))
-				threadSafeClasses.set(classDecl.name, true);
+		var threadSafeClasses = new SymbolMap<Bool>();
 		var threadSafeStatics:Map<String, Bool> = [],
 			mutableStatics:Map<String, Bool> = [],
 			mutableFinalStatics:Map<String, Bool> = [];
 		for (classDecl in ast.classes) {
-			var classSafe = threadSafeClasses.exists(classDecl.name);
+			var classSafe = AstPredicates.marksThreadSafe(classDecl.metadata);
+			if (classSafe)
+				threadSafeClasses.set(SymbolTable.intern(classDecl.name), true);
 			for (field in classDecl.fields)
 				if (field.isStatic) {
 					var key = classDecl.name + "." + field.name;
@@ -617,7 +618,9 @@ class ParallelSafetyChecker {
 		for (index in 0...limit)
 			if (!isThreadSafeType(fn.arguments[index].type))
 				paramBits.set(fn.arguments[index].local, 1 << (index + shift));
-		var ownerSafe = fn.owner != null && threadSafeClasses.exists(fn.owner);
+		var owner = fn.owner,
+			ownerSafe = owner != null && !threadSafeClasses.isEmpty()
+				&& threadSafeClasses.exists(SymbolTable.known(owner));
 		var mask = 0;
 		inline function noteTarget(expr:TypedExpression):Void {
 			var local = localRoot(expr);
@@ -744,7 +747,8 @@ class ParallelSafetyChecker {
 	function isThreadSafeType(type:CompilerType):Bool
 		return switch type {
 			case TNullable(inner): isThreadSafeType(inner);
-			case TInstance(NominalKind.Class, name, _): threadSafeClasses.exists(name.name);
+			case TInstance(NominalKind.Class, name, _): !threadSafeClasses.isEmpty()
+				&& threadSafeClasses.exists(name.symbol);
 			default: false;
 		};
 

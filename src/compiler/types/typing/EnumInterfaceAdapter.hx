@@ -84,7 +84,7 @@ class EnumInterfaceAdapter {
 				case TInstance(NominalKind.Interface, value, _): value;
 				default: throw new InternalError("Invalid interface base");
 			};
-			var declaration = session.interfaceDecls.get(name.name);
+			var declaration = session.interfaceDecls.getById(name.symbol);
 			if (declaration == null) throw new InternalError('Missing interface "$name"');
 			var substitutions = session.representation.nominalSubstitutions(interfaceType);
 			for (base in declaration.bases)
@@ -98,7 +98,7 @@ class EnumInterfaceAdapter {
 					case TInstance(_, _, arguments): arguments;
 					default: [];
 				};
-				var enumDeclaration = session.enumDecls.get(enumName.name),
+				var enumDeclaration = session.enumDecls.getById(enumName.symbol),
 					enumSubstitutions:Map<String, CompilerType> = [];
 				if (enumDeclaration == null) throw new InternalError('Missing enum declaration "$enumName"');
 				for (index in 0...enumDeclaration.typeParameters.length)

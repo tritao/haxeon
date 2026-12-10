@@ -1019,7 +1019,7 @@ class TypeRepresentation {
 		return switch type {
 			case THlBytes: true; // A raw pointer is a scalar carrier, not a shared managed reference.
 			case TInstance(NominalKind.Class, name,
-				_) if (session.nativeLayoutsByName.exists(name.name) || session.relations.isValueClass(type)): true;
+				_) if (session.hasNativeLayoutById(name.symbol) || session.relations.isValueClass(type)): true;
 			case TInstance(NominalKind.Enum, _, _): true;
 			case TAbstract(_, _, representation), TNullable(representation), TArray(representation),
 				TIterator(representation):

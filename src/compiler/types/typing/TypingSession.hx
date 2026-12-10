@@ -21,7 +21,9 @@ import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationPrints;
 import compiler.semantic.DeclarationTable;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 
 /** Per-class side-effect delta captured by a parallel worker and merged in exact declaration order. */
 typedef ClassBodyDelta = {
@@ -766,6 +768,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public final genericSpecializations:GenericSpecializationRegistry;
 	public final nativeAbiTarget:String;
 	public final nativeLayoutsByName:Map<String, TypedNativeLayout>;
+	public final nativeLayoutsById:SymbolMap<TypedNativeLayout>;
 	public final emittedGenericBodies:Map<String, Bool> = [];
 	public final noReturnFunctions:Map<String, Bool>;
 	public final runtimeDependencyTracker = new RuntimeDependencyTracker();
@@ -773,6 +776,24 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public final flagsMasks:Map<String, haxe.Int64>;
 
 	public final cNativeFunctions:Map<String, Bool>;
+
+	/** Registers a native layout in both string and `SymbolId` lookup tables. */
+	public inline function registerNativeLayout(name:String, layout:TypedNativeLayout):Void {
+		nativeLayoutsByName.set(name, layout);
+		nativeLayoutsById.set(SymbolTable.intern(name), layout);
+	}
+
+	/** Fast `SymbolId`-keyed native layout lookup (returns null immediately when no layouts exist). */
+	public inline function nativeLayoutById(id:SymbolId):Null<TypedNativeLayout>
+		return nativeLayoutsById.isEmpty() ? null : nativeLayoutsById.get(id);
+
+	/** Fast `SymbolId`-keyed native layout presence check (returns false immediately when no layouts exist). */
+	public inline function hasNativeLayoutById(id:SymbolId):Bool
+		return !nativeLayoutsById.isEmpty() && nativeLayoutsById.exists(id);
+
+	/** Fast presence check for `@:cNative` functions (returns false immediately when none are declared). */
+	public inline function isCNativeFunction(name:String):Bool
+		return !compiler.core.Maps.isEmpty(cNativeFunctions) && cNativeFunctions.exists(name);
 
 	/** Inline constants and enum abstract values resolved so far. */
 	public final constants = new InlineConstantState();
@@ -820,6 +841,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			this.genericSpecializations = workerSource.genericSpecializations.copy();
 			this.nativeAbiTarget = workerSource.nativeAbiTarget;
 			this.nativeLayoutsByName = workerSource.nativeLayoutsByName;
+			this.nativeLayoutsById = workerSource.nativeLayoutsById;
 			this.noReturnFunctions = workerSource.noReturnFunctions;
 			this.flagsMasks = workerSource.flagsMasks;
 			this.cNativeFunctions = workerSource.cNativeFunctions;
@@ -874,6 +896,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
 		this.nativeAbiTarget = nativeAbiTarget == null ? "portable-abi64" : nativeAbiTarget;
 		this.nativeLayoutsByName = [];
+		this.nativeLayoutsById = new SymbolMap();
 		this.noReturnFunctions = [];
 		this.flagsMasks = [];
 		this.cNativeFunctions = [];
@@ -1039,15 +1062,15 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			case TInstance(_, name, _), TAbstract(name, _, _):
 				var span = helperSpans.get(name.name);
 				if (span == null && declarations != null && declarations.isLazy()) {
-					var cls = classDecls.entry(name.name);
+					var cls = classDecls.entryById(name.symbol);
 					if (cls != null)
 						span = cls.span;
 					else {
-						var en = enumDecls.entry(name.name);
+						var en = enumDecls.entryById(name.symbol);
 						if (en != null)
 							span = en.span;
 						else {
-							var abs = declarations.abstracts.entry(name.name);
+							var abs = declarations.abstracts.entryById(name.symbol);
 							if (abs != null)
 								span = abs.span;
 						}
@@ -1270,7 +1293,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	function valueStorageType(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element), TAbstract(_, _, element): valueStorageType(element);
-			case TInstance(NominalKind.Class, name, _): !classDecls.exists(name.name) || relations.isValueClass(type);
+			case TInstance(NominalKind.Class, name, _): !classDecls.existsById(name.symbol) || relations.isValueClass(type);
 			case TDynamic, TTypeParameter(_, _), TInstance(NominalKind.NativeValue, _, _): true;
 			default: false;
 		};

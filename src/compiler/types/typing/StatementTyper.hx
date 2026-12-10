@@ -1231,7 +1231,7 @@ class StatementTyper {
 	function rejectEnumConstantMutation(type:CompilerType, fieldName:String, span:SourceSpan):Void
 		switch type {
 			case TInstance(NominalKind.Enum, owner, _):
-				var enumDecl = session.enumDecls.header(owner.name);
+				var enumDecl = session.enumDecls.headerById(owner.symbol);
 				if (enumDecl != null && compiler.semantic.EnumConstants.declared(enumDecl, fieldName) != null)
 					fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						'Per-case constant "$owner.$fieldName" cannot be assigned',
@@ -1257,7 +1257,7 @@ class StatementTyper {
 				var expected = bodyTyper.fieldType(objType, fieldName, span);
 				if (expected != null && !session.relations.isStruct(expected)
 					&& !TypeRepresentation.mentionsTypeParameter(expected)) {
-					var ownerDecl = session.classDecls.get(className.name);
+					var ownerDecl = session.classDecls.getById(className.symbol);
 					var isFinal = false;
 					if (ownerDecl != null)
 						for (f in ownerDecl.fields)
@@ -1305,7 +1305,7 @@ class StatementTyper {
 					var expected = bodyTyper.fieldType(objType, fieldName, span);
 					if (expected != null && !session.relations.isStruct(expected)
 						&& !TypeRepresentation.mentionsTypeParameter(expected)) {
-						var ownerDecl = session.classDecls.get(className.name);
+						var ownerDecl = session.classDecls.getById(className.symbol);
 						var isFinal = false;
 						if (ownerDecl != null)
 							for (f in ownerDecl.fields)

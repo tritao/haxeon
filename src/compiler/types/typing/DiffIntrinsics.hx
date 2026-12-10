@@ -224,7 +224,7 @@ class DiffIntrinsics {
 		function collect(current:CompilerType):Void {
 			switch current {
 				case TInstance(NominalKind.Class, name, arguments):
-					var declaration = session.classDecls.get(name.name);
+					var declaration = session.classDecls.getById(name.symbol);
 					if (declaration == null) throw new InternalError('Missing value type declaration "$name"');
 					var substitutions:Map<String, CompilerType> = [];
 					for (index in 0...declaration.typeParameters.length) {
@@ -253,7 +253,7 @@ class DiffIntrinsics {
 			methodName:String):Null<ConformanceMethod> {
 		return switch type {
 			case TInstance(NominalKind.Class, name, arguments):
-				var declaration = session.classDecls.get(name.name);
+				var declaration = session.classDecls.getById(name.symbol);
 				if (declaration == null) throw new InternalError('Missing value type declaration "$name"');
 				var found:Null<AstFunction> = null;
 				for (method in declaration.methods) if (method.name == methodName) {

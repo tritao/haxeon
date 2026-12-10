@@ -206,7 +206,7 @@ class DeclarationIndex {
 	var hasLazyAliases = false;
 
 	/** Cache for lazy recursive-alias checks (`isRecursiveAlias`), only allocated when lazy aliases are present. */
-	var recursiveAliasesChecked:Null<Map<String, Bool>> = null;
+	var recursiveAliasesChecked:Null<SymbolMap<Bool>> = null;
 
 	/** Where the lookups of the unit being typed are recorded (`DeclarationReads`); null where nothing records. */
 	public var reads(default, null):Null<DeclarationReads> = null;
@@ -322,23 +322,28 @@ class DeclarationIndex {
 	}
 
 	// This index belongs to one semantic declaration snapshot; rebuilding the index drops the cache.
-	final abstractEqualityOperators:Map<String, Bool>;
+	final abstractEqualityOperators:SymbolMap<Bool>;
 
-	/** Whether this abstract declares its own equality operator. */
-	public function declaresEqualityOperator(name:String):Bool {
-		readShape(name);
-		if (abstractEqualityOperators.exists(name))
-			return abstractEqualityOperators.get(name);
-		var declaration = abstractDeclaration(name), found = false;
+	/** Whether this abstract declares its own equality operator, keyed by pre-interned `DeclarationId`. */
+	public function declaresEqualityOperatorById(id:DeclarationId):Bool {
+		readShape(id.name);
+		var cached = abstractEqualityOperators.get(id.symbol);
+		if (cached != null)
+			return cached;
+		var declaration = abstractDeclarationById(id.symbol), found = false;
 		if (declaration != null)
 			for (method in declaration.methods)
 				if (methodDeclaresOperator(method, "==")) {
 					found = true;
 					break;
 				}
-		abstractEqualityOperators.set(name, found);
+		abstractEqualityOperators.set(id.symbol, found);
 		return found;
 	}
+
+	/** Whether this abstract declares its own equality operator. */
+	public function declaresEqualityOperator(name:String):Bool
+		return declaresEqualityOperatorById(DeclarationId.of(name));
 
 	/** Match operator metadata identically for conformance and overload selection. */
 	public static function methodDeclaresOperator(method:AstFunction, symbol:String):Bool {
@@ -384,6 +389,9 @@ class DeclarationIndex {
 	public inline function abstractDeclaration(name:String):Null<compiler.syntax.Ast.AstAbstract>
 		return abstracts.get(name);
 
+	public inline function abstractDeclarationById(id:SymbolId):Null<compiler.syntax.Ast.AstAbstract>
+		return abstracts.getById(id);
+
 	public function abstractNames():Array<String> {
 		var names = [for (name in abstracts.withoutReads().keys()) name];
 		names.sort(Reflect.compare);
@@ -396,8 +404,8 @@ class DeclarationIndex {
 	public final classes:DeclarationTable<AstClass>;
 	public final symbols:Map<String, DeclarationSymbol>;
 
-	final typeConstraints:Map<String, Array<AstTypeConstraint>>;
-	final typeParametersByOwner:Map<String, Map<String, CompilerType>>;
+	final typeConstraints:SymbolMap<Map<String, Array<AstTypeConstraint>>>;
+	final typeParametersByOwner:SymbolMap<Map<String, CompilerType>>;
 
 	public final inheritance:NominalInheritance;
 	public final conversions:AbstractConversionGraph;
@@ -408,7 +416,7 @@ class DeclarationIndex {
 	 * Typedefs of an anonymous structure that lie on a cycle of typedef references, found from the declarations alone so
 	 * that a structure's name never depends on which typedef happened to be resolved first.
 	 */
-	final recursiveAliases:Map<String, Bool>;
+	final recursiveAliases:SymbolMap<Bool>;
 
 	/** Where a diagnostic about the program as a whole is reported: its first declaration. */
 	public final fallbackSpan:SourceSpan;
@@ -601,17 +609,17 @@ class DeclarationIndex {
 		enumAbstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
 			DeclarationFacts.KIND_ENUM_ABSTRACTS, null, true);
 		enumAbstractList = [];
-		abstractEqualityOperators = [];
+		abstractEqualityOperators = new SymbolMap();
 		interfaces = new DeclarationTable<AstInterface>(FactAspect.Shape, FactAspect.Shape,
 			DeclarationFacts.KIND_INTERFACES, null, true);
 		classes = new DeclarationTable<AstClass>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_CLASSES,
 			null, true);
 		symbols = [];
-		typeConstraints = [];
-		typeParametersByOwner = [];
+		typeConstraints = new SymbolMap();
+		typeParametersByOwner = new SymbolMap();
 		aliasSpans = [];
 		internalTypes = [];
-		resolvedAliases = [];
+		resolvedAliases = new SymbolMap();
 		declaredTypes = new DeclaredTypes(this);
 		types = declaredTypes;
 		fallbackSpan = firstSpan(program, emptySpan);
@@ -836,21 +844,24 @@ class DeclarationIndex {
 	function typeParameterSatisfiesWithin(actual:CompilerType, expected:CompilerType, visiting:Array<String>):Bool
 		return switch actual {
 			case TTypeParameter(owner, parameter):
-				var ownerName = owner.name,
-					key = '$ownerName:$parameter';
-				if (visiting.indexOf(key) >= 0) false;
-				else {
-					var constraints = typeConstraints.get(key);
-					if (constraints == null) {
-						var materialize = onMissingType;
-						if (materialize != null && !typeParametersByOwner.exists(ownerName)) {
-							materialize(ownerName);
-							constraints = typeConstraints.get(key);
-						}
+				var ownerSym = owner.symbol,
+					ownerConstraints = typeConstraints.get(ownerSym);
+				if (ownerConstraints == null) {
+					var materialize = onMissingType;
+					if (materialize != null && !typeParametersByOwner.exists(ownerSym)) {
+						materialize(owner.name);
+						ownerConstraints = typeConstraints.get(ownerSym);
 					}
-					var substitutions = typeParametersByOwner.get(ownerName) ?? [];
-					var found = false;
-					if (constraints != null)
+				}
+				var constraints = ownerConstraints == null ? null : ownerConstraints.get(parameter);
+				if (constraints == null)
+					false;
+				else {
+					var key = '${owner.name}:$parameter';
+					if (visiting.indexOf(key) >= 0) false;
+					else {
+						var substitutions = typeParametersByOwner.get(ownerSym) ?? noSubstitutions;
+						var found = false;
 						for (constraint in constraints) {
 							var bound = resolve(constraint.type, constraint.span, substitutions);
 							if (TypeRelations.equals(bound, expected)
@@ -861,7 +872,8 @@ class DeclarationIndex {
 								|| typeParameterSatisfiesWithin(bound, expected, visiting.concat([key])))
 								found = true;
 						}
-					found;
+						found;
+					}
 				}
 			case _: false;
 		};
@@ -873,6 +885,13 @@ class DeclarationIndex {
 	 */
 	public function typeParameterBounds(type:CompilerType):Array<CompilerType> {
 		var bounds:Array<CompilerType> = [];
+		switch type {
+			case TTypeParameter(owner, _):
+				if (onMissingType == null && typeConstraints.get(owner.symbol) == null)
+					return bounds;
+			default:
+				return bounds;
+		}
 		collectBounds(type, bounds, []);
 		return bounds;
 	}
@@ -880,27 +899,30 @@ class DeclarationIndex {
 	function collectBounds(type:CompilerType, bounds:Array<CompilerType>, visiting:Array<String>):Void
 		switch type {
 			case TTypeParameter(owner, parameter):
-				var ownerName = owner.name, key = '$ownerName:$parameter';
+				var ownerSym = owner.symbol,
+					ownerConstraints = typeConstraints.get(ownerSym);
+				if (ownerConstraints == null) {
+					var materialize = onMissingType;
+					if (materialize != null && !typeParametersByOwner.exists(ownerSym)) {
+						materialize(owner.name);
+						ownerConstraints = typeConstraints.get(ownerSym);
+					}
+				}
+				var constraints = ownerConstraints == null ? null : ownerConstraints.get(parameter);
+				if (constraints == null)
+					return;
+				var key = '${owner.name}:$parameter';
 				if (visiting.indexOf(key) >= 0)
 					return;
 				visiting.push(key);
-				var constraints = typeConstraints.get(key);
-				if (constraints == null) {
-					var materialize = onMissingType;
-					if (materialize != null && !typeParametersByOwner.exists(ownerName)) {
-						materialize(ownerName);
-						constraints = typeConstraints.get(key);
+				var substitutions = typeParametersByOwner.get(ownerSym) ?? noSubstitutions;
+				for (constraint in constraints) {
+					var bound = resolve(constraint.type, constraint.span, substitutions);
+					switch bound {
+						case TTypeParameter(_, _): collectBounds(bound, bounds, visiting);
+						default: bounds.push(bound);
 					}
 				}
-				var substitutions = typeParametersByOwner.get(ownerName) ?? [];
-				if (constraints != null)
-					for (constraint in constraints) {
-						var bound = resolve(constraint.type, constraint.span, substitutions);
-						switch bound {
-							case TTypeParameter(_, _): collectBounds(bound, bounds, visiting);
-							default: bounds.push(bound);
-						}
-					}
 			default:
 		}
 
@@ -914,7 +936,7 @@ class DeclarationIndex {
 	function isClassType(type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, name, _):
-				var header = classes.header(name.name);
+				var header = classes.headerById(name.symbol);
 				header != null && header.isStruct != true;
 			case _: false;
 		};
@@ -959,27 +981,33 @@ class DeclarationIndex {
 
 	public function indexLocalTypeParameters(owner:String, substitutions:Map<String, CompilerType>,
 			constraints:Array<AstTypeConstraint>):Void {
-		if (constraints.length == 0 || typeParametersByOwner.exists(owner))
+		if (constraints.length == 0)
 			return;
-		typeParametersByOwner.set(owner, substitutions);
-		indexConstraints(owner, constraints);
+		var ownerSym = SymbolTable.intern(owner);
+		if (typeParametersByOwner.exists(ownerSym))
+			return;
+		typeParametersByOwner.set(ownerSym, substitutions);
+		indexConstraints(ownerSym, constraints);
 	}
 
 	function indexTypeParameters(owner:String, parameters:Array<String>,
 			constraints:Null<Array<AstTypeConstraint>>):Void {
 		if (constraints != null && constraints.length > 0) {
-			typeParametersByOwner.set(owner,
-				[for (name in parameters) name => TTypeParameter(DeclarationId.of(owner), name)]);
-			indexConstraints(owner, constraints);
+			var ownerId = DeclarationId.of(owner);
+			typeParametersByOwner.set(ownerId.symbol,
+				[for (name in parameters) name => TTypeParameter(ownerId, name)]);
+			indexConstraints(ownerId.symbol, constraints);
 		}
 	}
 
-	function indexConstraints(owner:String, constraints:Array<AstTypeConstraint>):Void {
+	function indexConstraints(ownerSym:SymbolId, constraints:Array<AstTypeConstraint>):Void {
+		var ownerMap = typeConstraints.get(ownerSym);
+		if (ownerMap == null)
+			typeConstraints.set(ownerSym, ownerMap = []);
 		for (constraint in constraints) {
-			var key = '$owner:${constraint.parameter}',
-				entries = typeConstraints.get(key);
+			var entries = ownerMap.get(constraint.parameter);
 			if (entries == null)
-				typeConstraints.set(key, entries = []);
+				ownerMap.set(constraint.parameter, entries = []);
 			entries.push(constraint);
 		}
 	}
@@ -1069,7 +1097,7 @@ class DeclarationIndex {
 										aliasSubstitutions.set(alias.typeParameters[i], resolvedArguments[i]);
 									if (alias.typeConstraints != null && alias.typeConstraints.length > 0)
 										validateTypeArguments(name, alias.typeConstraints, aliasSubstitutions, span);
-									resolveAlias(alias, resolving, aliasSubstitutions);
+									resolveAlias(alias, entry.id(name).symbol, resolving, aliasSubstitutions);
 								}
 							case AbstractType(decl):
 								if (arguments.length != decl.typeParameters.length)
@@ -1234,7 +1262,7 @@ class DeclarationIndex {
 				case AliasType(alias):
 					if (alias.typeParameters.length != 0)
 						fail('Type "$name" expects ${alias.typeParameters.length} type arguments, got 0', span);
-					resolveAlias(alias, resolving, substitutions);
+					resolveAlias(alias, entry.id(name).symbol, resolving, substitutions);
 				case AbstractType(decl):
 					if (decl.typeParameters.length != 0)
 						fail('Type "$name" expects ${decl.typeParameters.length} type arguments, got 0', span);
@@ -1338,7 +1366,7 @@ class DeclarationIndex {
 	 * cache. And resolution failures throw before anything is stored, so a cached value is always a complete,
 	 * error-free result. Results are shared between mentions, which is safe because the types are immutable.
 	 */
-	final resolvedAliases:Map<String, CompilerType>;
+	final resolvedAliases:SymbolMap<CompilerType>;
 
 	/** Typedefs of anonymous structures whose fields are being resolved, by alias name and type arguments. */
 	final openStructures:Map<String, OpenStructure> = [];
@@ -1364,11 +1392,11 @@ class DeclarationIndex {
 	 * whichever typedef in it is resolved first: `A = Array<B>, B = {a:A}` is fine. A cycle that never enters a structure
 	 * (`A = B, B = A`, `A = Array<A>`) could never be expanded and is an error.
 	 */
-	function resolveAlias(alias:AstTypeAlias, resolving:Null<Map<String, Bool>>,
+	function resolveAlias(alias:AstTypeAlias, aliasSymbol:SymbolId, resolving:Null<Map<String, Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType {
-		var cacheable = alias.typeParameters.length == 0 && isEmpty(substitutions);
+		var cacheable = alias.typeParameters.length == 0 && (substitutions == noSubstitutions || isEmpty(substitutions));
 		if (cacheable) {
-			var cached = resolvedAliases.get(alias.name);
+			var cached = resolvedAliases.get(aliasSymbol);
 			if (cached != null)
 				return cached;
 		}
@@ -1410,7 +1438,7 @@ class DeclarationIndex {
 					openDepth--;
 					restoreOpenStructure(key, enclosing);
 					opened = false;
-					resolved = TAnonymous(isRecursiveAlias(alias)
+					resolved = TAnonymous(isRecursiveAlias(alias, aliasSymbol)
 						? compiler.semantic.SemanticSignature.recursiveAnonymousName(key)
 						: compiler.semantic.SemanticSignature.anonymousTypeName(open.fields),
 						open.fields);
@@ -1436,7 +1464,7 @@ class DeclarationIndex {
 		if (outerReferenced < shallowestReferenced)
 			shallowestReferenced = outerReferenced;
 		if (cacheable && !dependsOnOpen)
-			resolvedAliases.set(alias.name, resolved);
+			resolvedAliases.set(aliasSymbol, resolved);
 		return resolved;
 	}
 
@@ -1447,19 +1475,19 @@ class DeclarationIndex {
 			entered.set(key, outer);
 	}
 
-	function isRecursiveAlias(alias:AstTypeAlias):Bool {
+	function isRecursiveAlias(alias:AstTypeAlias, aliasSymbol:SymbolId):Bool {
 		if (onMissingType == null && !hasLazyAliases)
-			return recursiveAliases.exists(alias.name);
+			return recursiveAliases.exists(aliasSymbol);
 		var checked = recursiveAliasesChecked;
 		if (checked == null)
-			recursiveAliasesChecked = checked = [];
-		var cached = checked.get(alias.name);
+			recursiveAliasesChecked = checked = new SymbolMap();
+		var cached = checked.get(aliasSymbol);
 		if (cached != null)
 			return cached;
 		var result = reachesAliasSelf(alias);
-		checked.set(alias.name, result);
+		checked.set(aliasSymbol, result);
 		if (result)
-			recursiveAliases.set(alias.name, true);
+			recursiveAliases.set(aliasSymbol, true);
 		return result;
 	}
 
@@ -1506,9 +1534,9 @@ class DeclarationIndex {
 		}
 
 	/** The typedefs of anonymous structures that can reach themselves through typedef references. */
-	function findRecursiveAliases():Map<String, Bool> {
+	function findRecursiveAliases():SymbolMap<Bool> {
 		var edges:Map<String, Array<String>> = [],
-			result:Map<String, Bool> = [];
+			result = new SymbolMap<Bool>();
 		for (name => alias in aliases.withoutReads()) {
 			var referenced:Array<String> = [];
 			collectAliasReferences(alias.type, alias.typeParameters, referenced);
@@ -1525,7 +1553,7 @@ class DeclarationIndex {
 			while (pending.length > 0) {
 				var next = pending.pop();
 				if (next == name) {
-					result.set(name, true);
+					result.set(SymbolTable.intern(name), true);
 					break;
 				}
 				if (seen.exists(next))
@@ -1707,10 +1735,11 @@ class DeclarationIndex {
 			if (!aliases.exists(name))
 				throw new InternalError('Alias "$name" disappeared during cycle validation');
 			var alias = aliases.get(name),
+				aliasId = DeclarationId.of(alias.name),
 				substitutions:Map<String, CompilerType> = [];
 			for (parameter in alias.typeParameters)
-				substitutions.set(parameter, TTypeParameter(DeclarationId.of(alias.name), parameter));
-			resolveAlias(alias, [], substitutions);
+				substitutions.set(parameter, TTypeParameter(aliasId, parameter));
+			resolveAlias(alias, aliasId.symbol, [], substitutions);
 		}
 		for (name in classes.withoutReads().keys()) {
 			visitClass(name, []);
