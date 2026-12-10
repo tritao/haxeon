@@ -18,16 +18,17 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.runtime.RuntimeType;
 import compiler.types.TypedAst.TypeTestKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.ValueCopyLayout;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedAst.TypedFunction;
-import compiler.types.TypedAst.TypedStatement;
-import compiler.types.TypedAst.TypedSwitchArm;
 import compiler.types.TypedAst.TypedSwitchBinding;
-import compiler.types.TypedAst.TypedSwitchPredicate;
-import compiler.types.TypedAst.TypedSwitchArrayPattern;
+import compiler.types.TypedBody;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedBodySwitchArm;
+import compiler.types.TypedBody.TypedBodySwitchArrayElement;
+import compiler.types.TypedBody.TypedBodySwitchPredicate;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
 import compiler.ir.gen.IrSsaVariables.IrSsaScratch;
 import compiler.ir.gen.IrMapLowering.MapWalkLocals;
@@ -37,28 +38,10 @@ import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrObject;
 
-typedef OptionalFieldPlace = {
-	final owner:TypedExpression;
-	final field:String;
-	final path:Array<String>;
-	@:optional final checkedDepth:Int;
-}
-typedef ArrayValuePath = {
-	final name:String;
-	final type:CompilerType;
-}
-typedef ArrayValuePlace = {
-	final array:TypedExpression;
-	final index:TypedExpression;
-	final root:TypedExpression;
-	final elementType:CompilerType;
-	final path:Array<ArrayValuePath>;
-}
 typedef CleanupRegion = {
-	final body:Null<Array<TypedStatement>>;
-	@:optional final typedBody:compiler.types.TypedBody;
-	@:optional final stmtsStart:Int;
-	@:optional final stmtsCount:Int;
+	final typedBody:TypedBody;
+	final stmtsStart:Int;
+	final stmtsCount:Int;
 	final span:compiler.core.Source.SourceSpan;
 	final trapDepth:Int;
 	final loopDepth:Int;
@@ -72,7 +55,6 @@ private class FunctionScratch {
 
 	public var cleanupRegions:Array<CleanupRegion> = [];
 	public var loweringScopedDisposal = false;
-	public final localOptionalPlaces = new haxe.ds.ObjectMap<TypedLocal, OptionalFieldPlace>();
 	public final bodyLocalOptionalPlaces =
 		new haxe.ds.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyLowering.BodyOptionalFieldPlace>();
 	public var hasOptionalPlaces = false;
@@ -99,7 +81,6 @@ private class FunctionScratch {
 		cleanupRegions.truncate(0);
 		loweringScopedDisposal = false;
 		if (hasOptionalPlaces) {
-			localOptionalPlaces.clear();
 			bodyLocalOptionalPlaces.clear();
 			hasOptionalPlaces = false;
 		}
@@ -122,7 +103,6 @@ private class FunctionScratch {
 		cells = EMPTY_CELLS;
 		cellCaptures = EMPTY_STRINGS;
 		if (hasOptionalPlaces) {
-			localOptionalPlaces.clear();
 			bodyLocalOptionalPlaces.clear();
 			hasOptionalPlaces = false;
 		}
@@ -182,6 +162,9 @@ class IrGenerator {
 	/** The state of the function being generated; a fresh one per function (see `generateBody`). */
 	var scratch = new FunctionScratch(false);
 
+	/** Lazily created encoder for synthesized functions that only carry `TypedStatement` trees (`fn.body == null`). */
+	var bodyEncoder:Null<TypedBodyBuilder> = null;
+
 	/** A worker-local clone sharing read-only `facts`, `profile`, and object maps with fresh per-worker scratch. */
 	public function workerClone():IrGenerator {
 		var clone = new IrGenerator(facts, profile);
@@ -195,6 +178,10 @@ class IrGenerator {
 		ssaScratch = new IrSsaScratch();
 		scratch = new FunctionScratch(false);
 		ownerAliases = new compiler.semantic.SemanticTypeMap<String>();
+		if (bodyEncoder != null) {
+			bodyEncoder.release();
+			bodyEncoder = null;
+		}
 	}
 
 	/** A generator for a typed program, for callers that need one outside a build (tests, tools). */
@@ -414,10 +401,17 @@ class IrGenerator {
 					builder.store(scratch.cellLocal(local), cell);
 				}
 		var body = fn.body;
-		if (body != null)
-			IrBodyLowering.lowerRoot(this, body, builder, localTypes, fn.span.end);
-		else
-			IrStatementLowering.lowerStatements(this, fn.statements, builder, localTypes, fn.span.end);
+		var encodedTemp = false;
+		if (body == null) {
+			var enc = bodyEncoder;
+			if (enc == null)
+				bodyEncoder = enc = new TypedBodyBuilder();
+			body = enc.encode(fn.statements);
+			encodedTemp = true;
+		}
+		IrBodyLowering.lowerRoot(this, body, builder, localTypes, fn.span.end);
+		if (encodedTemp)
+			body.release();
 		if (!builder.isTerminated()) {
 			if (scratch.valueConstructor != null)
 				builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(scratch.valueConstructor)));
@@ -848,16 +842,6 @@ class IrGenerator {
 		return false;
 	}
 
-	/** Instance bodies keep their concrete receiver even when their shared parameters are Dynamic. */
-	function lowerOwnerReceiver(expression:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):IrValue
-		return switch expression.expression {
-			case TLocal(local) if (local == TypedLocal.RECEIVER && isErasedGenericOwner(expression.type)
-				&& localTypes.exists(TypedLocal.RECEIVER)):
-				builder.load(TypedLocal.RECEIVER, localTypes.get(TypedLocal.RECEIVER));
-			default: IrExpressionLowering.lowerExpression(this, expression, builder, localTypes);
-		};
-
 	/** `Nullable` of a boxed primitive, `Dyn` for anything else a nullable can hold. */
 	function nullablePrimitive(element:IrType):IrType
 		return switch element {
@@ -929,16 +913,6 @@ class IrGenerator {
 	// Inline delegates for sibling lowering modules (`IrBodyLowering`).
 	inline function isSpecializedMap(key:CompilerType, value:CompilerType)
 		return IrMapLowering.isSpecializedMap(this, key, value);
-
-	inline function lowerCleanupBody(body:Null<Array<TypedStatement>>, span:compiler.core.Source.SourceSpan,
-			scopedDisposal:Bool, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
-			?typedBody:compiler.types.TypedBody, stmtsStart:Int = 0, stmtsCount:Int = 0):Void
-		IrStatementLowering.lowerCleanupBody(this, body, span, scopedDisposal, builder, localTypes, typedBody,
-			stmtsStart, stmtsCount);
-
-	inline function emitExitCleanups(builder:IrLocalsBuilder, localTypes:IrLocalTypes, loopDepth:Int,
-			destinationTrapDepth:Int):Void
-		IrStatementLowering.emitExitCleanups(this, builder, localTypes, loopDepth, destinationTrapDepth);
 
 	inline function lowerMapGet(builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue, key:IrValue,
 			keyType:CompilerType, valueType:CompilerType,
@@ -1038,10 +1012,6 @@ class IrGenerator {
 			visiting:Array<String>):Void
 		IrValueAndArrayLowering.lowerFlatValueStore(this, name, pointer, value, builder, visiting);
 
-	inline function lowerExpression(expression:TypedExpression, builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):IrValue
-		return IrExpressionLowering.lowerExpression(this, expression, builder, localTypes);
-
 	inline function copyValue(builder:IrLocalsBuilder, source:IrValue, layout:ValueCopyLayout,
 			localTypes:IrLocalTypes):IrValue
 		return IrValueAndArrayLowering.copyValue(this, builder, source, layout, localTypes);
@@ -1051,12 +1021,11 @@ class IrGenerator {
 		return IrValueAndArrayLowering.lowerArraySortValues(this, element, comparatorType, spanStart, arrayValue,
 			comparatorValue, builder, localTypes);
 
-	inline function lowerSwitchArrayPattern(pattern:TypedSwitchArrayPattern, subjectLocal:TypedLocal,
-			subjectType:IrType,
-			tuple:Bool, caseIndex:Int, checkBlock:IrBlockId,
+	inline function lowerSwitchArrayPattern(body:TypedBody, elements:Array<TypedBodySwitchArrayElement>,
+			subjectLocal:TypedLocal, subjectType:IrType, tuple:Bool, caseIndex:Int, checkBlock:IrBlockId,
 			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
-		IrSwitchLowering.lowerSwitchArrayPattern(this, pattern, subjectLocal, subjectType, tuple, caseIndex, checkBlock,
-			matchBlock, nextBlock, builder, localTypes);
+		IrSwitchLowering.lowerSwitchArrayPattern(this, body, elements, subjectLocal, subjectType, tuple, caseIndex,
+			checkBlock, matchBlock, nextBlock, builder, localTypes);
 
 	inline function throwUnmatchedNull(builder:IrLocalsBuilder)
 		return IrSwitchLowering.throwUnmatchedNull(this, builder);
@@ -1064,18 +1033,17 @@ class IrGenerator {
 	inline function tupleElementLocal(subject:TypedLocal, index:Int)
 		return IrSwitchLowering.tupleElementLocal(this, subject, index);
 
-	inline function lowerSwitchArrayPatternBindings(pattern:TypedSwitchArrayPattern, subjectLocal:TypedLocal,
-			subjectType:IrType,
-			tuple:Bool, caseSpan:compiler.core.Source.SourceSpan,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
-		IrSwitchLowering.lowerSwitchArrayPatternBindings(this, pattern, subjectLocal, subjectType, tuple, caseSpan,
-			builder, localTypes);
+	inline function lowerSwitchArrayPatternBindings(body:TypedBody, elements:Array<TypedBodySwitchArrayElement>,
+			subjectLocal:TypedLocal, subjectType:IrType, tuple:Bool, spanFile:compiler.core.Source.SourceFile,
+			spanStart:Int, spanEnd:Int, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
+		IrSwitchLowering.lowerSwitchArrayPatternBindings(this, body, elements, subjectLocal, subjectType, tuple,
+			spanFile, spanStart, spanEnd, builder, localTypes);
 
-	inline function lowerEnumPredicates(subjectLocal:TypedLocal, subjectType:IrType, constructorIndex:Int,
-			predicates:Array<TypedSwitchPredicate>, firstBlock:IrBlockId,
+	inline function lowerEnumPredicates(body:TypedBody, subjectLocal:TypedLocal, subjectType:IrType,
+			constructorIndex:Int, predicates:Array<TypedBodySwitchPredicate>, firstBlock:IrBlockId,
 			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
-		IrSwitchLowering.lowerEnumPredicates(this, subjectLocal, subjectType, constructorIndex, predicates, firstBlock,
-			matchBlock, nextBlock, builder, localTypes);
+		IrSwitchLowering.lowerEnumPredicates(this, body, subjectLocal, subjectType, constructorIndex, predicates,
+			firstBlock, matchBlock, nextBlock, builder, localTypes);
 
 	inline function lowerEnumBinding(builder:IrLocalsBuilder, subject:IrValue, constructorIndex:Int,
 			binding:TypedSwitchBinding):IrValue
@@ -1091,8 +1059,9 @@ class IrGenerator {
 	inline function nullableSwitchValueType(type:CompilerType)
 		return IrSwitchLowering.nullableSwitchValueType(this, type);
 
-	inline function readsNullAsFalse(subject:CompilerType, arms:Array<TypedSwitchArm>, hasDefault:Bool):Bool
-		return IrSwitchLowering.readsNullAsFalse(this, subject, arms, hasDefault);
+	inline function readsNullAsFalse(body:TypedBody, subject:CompilerType, arms:Array<TypedBodySwitchArm>,
+			hasDefault:Bool):Bool
+		return IrSwitchLowering.readsNullAsFalse(this, body, subject, arms, hasDefault);
 
 	inline function nullReachesFallback(subject:CompilerType, nullAsFalse:Bool)
 		return IrSwitchLowering.nullReachesFallback(this, subject, nullAsFalse);
@@ -1102,9 +1071,6 @@ class IrGenerator {
 
 	inline function isDirectEnumType(type:CompilerType)
 		return IrSwitchLowering.isDirectEnumType(this, type);
-
-	inline function isNullExpression(expression:TypedExpression)
-		return IrSwitchLowering.isNullExpression(this, expression);
 
 	inline function lowerNullableEnumEqualityFlags(leftNull:Bool, rightNull:Bool, left:IrValue, right:IrValue,
 			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue
@@ -1134,19 +1100,6 @@ class IrGenerator {
 
 	inline function lowerArrayAllocation(builder:IrLocalsBuilder, element:CompilerType, length:IrValue):IrValue
 		return IrValueAndArrayLowering.lowerArrayAllocation(this, builder, element, length);
-
-	inline function comprehensionLoop(breakFlag:TypedLocal, afterBlock:IrBlockId, builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):IrLoopContext
-		return IrExpressionLowering.comprehensionLoop(this, breakFlag, afterBlock, builder, localTypes);
-
-	inline function endComprehensionLoop(loop:IrLoopContext, span:compiler.core.Source.SourceSpan,
-			builder:IrLocalsBuilder):Void
-		IrExpressionLowering.endComprehensionLoop(this, loop, span, builder);
-
-	inline function lowerLoopHeader(builder:IrLocalsBuilder, span:compiler.core.Source.SourceSpan, header:IrBlockId,
-			check:IrBlockId, after:IrBlockId,
-			loop:IrLoopContext):Void
-		IrExpressionLowering.lowerLoopHeader(this, builder, span, header, check, after, loop);
 
 	inline function arrayElementType(array:IrValue)
 		return IrValueAndArrayLowering.arrayElementType(this, array);
@@ -1195,12 +1148,11 @@ class IrGenerator {
 	static inline function isBoolType(type:CompilerType):Bool
 		return IrSwitchLowering.isBoolType(type);
 
-	static inline function boolLiteral(expression:TypedExpression):Null<Bool>
-		return IrSwitchLowering.boolLiteral(expression);
+	static inline function boolLiteral(body:TypedBody, id:TypedExprId):Null<Bool>
+		return IrSwitchLowering.boolLiteral(body, id);
 }
 
-/** What `IrSwitchLowering.switchTablePlan` and `lowerTableSwitch` read of a statement's or an expression's switch arm. */
-/** A switch on an enum as a jump table (`IrSwitchLowering.switchTablePlan`). Arms are by index; -1 is none (the default). */
+/** A switch on an enum or dense `Int` as a jump table (`IrBodyLowering.bodySwitchTablePlan`). Arms are by index; -1 is none (the default). */
 typedef SwitchTablePlan = {
 	/** Per arm, the arm to run when its argument patterns or guard fail. */
 	final fallbacks:Array<Int>;

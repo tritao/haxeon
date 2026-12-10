@@ -7,9 +7,7 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.runtime.RuntimeType;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
 import compiler.ir.model.IrBlockId;
 import compiler.ir.model.Ir.IrValue;
@@ -18,12 +16,6 @@ import compiler.core.StdlibNames;
 
 /** Resolved key and value types of a map operation being lowered. */
 typedef MapTypes = {
-	final key:CompilerType;
-	final value:CompilerType;
-}
-
-typedef MapWalk = {
-	final map:TypedExpression;
 	final key:CompilerType;
 	final value:CompilerType;
 }
@@ -242,23 +234,12 @@ class IrMapLowering {
 		return mapEnumName(gen, keyType) == null || isPayloadEnumKey(gen, keyType) ? key : builder.enumIndex(key);
 
 	/** The walk over a map that a loop or comprehension over it is (ADR 0029), or null for any other iterable. */
-	static function mapWalk(gen:IrGenerator, iterable:TypedExpression):Null<MapWalk>
-		return switch iterable.type {
-			case TMap(key, value): {map: iterable, key: key, value: value};
-			default: null;
-		};
-
 	/**
 	 * One operation of a walk over a map: the walk record and the end of the entries it starts from, the next entry
 	 * position, the key or value there, and the map's size. A map class has them as methods. After the map moved its
 	 * entries, every map's loop translates its position through the record and takes the record's successor with the
 	 * runtime's walk record operations.
 	 */
-	static function lowerMapWalkCall(gen:IrGenerator, builder:IrLocalsBuilder, walk:MapWalk, operation:String,
-			arguments:Array<IrValue>,
-			result:IrType):IrValue
-		return lowerMapWalkCallByTypes(gen, builder, walk.key, walk.value, operation, arguments, result);
-
 	static function lowerMapWalkCallByTypes(gen:IrGenerator, builder:IrLocalsBuilder, key:CompilerType,
 			value:CompilerType, operation:String,
 			arguments:Array<IrValue>, result:IrType):IrValue {
@@ -281,11 +262,6 @@ class IrMapLowering {
 	}
 
 	/** The key at an entry position of a walk, as the source sees it: an int-backed enum key becomes its constructor. */
-	static function lowerMapWalkKey(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes, walk:MapWalk,
-			map:IrValue,
-			position:IrValue):IrValue
-		return lowerMapWalkKeyByTypes(gen, builder, localTypes, walk.key, walk.value, map, position);
-
 	static function lowerMapWalkKeyByTypes(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
 			keyType:CompilerType,
 			valueType:CompilerType, map:IrValue, position:IrValue):IrValue {
@@ -321,10 +297,6 @@ class IrMapLowering {
 	}
 
 	/** The value at an entry position of a walk. */
-	static function lowerMapWalkValue(gen:IrGenerator, builder:IrLocalsBuilder, walk:MapWalk, map:IrValue,
-			position:IrValue):IrValue
-		return lowerMapWalkValueByTypes(gen, builder, walk.key, walk.value, map, position);
-
 	static function lowerMapWalkValueByTypes(gen:IrGenerator, builder:IrLocalsBuilder, keyType:CompilerType,
 			valueType:CompilerType,
 			map:IrValue, position:IrValue):IrValue {
@@ -345,16 +317,9 @@ class IrMapLowering {
 	}
 
 	/**
-	 * Starts a walk over `walk.map`: stores the map, its walk record, the end of its entries and the first position to
+	 * Starts a walk over a map: stores the map, its walk record, the end of its entries and the first position to
 	 * look at.
 	 */
-	static function startMapWalk(gen:IrGenerator, walk:MapWalk, names:MapWalkLocals, builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):Void {
-		startMapWalkValue(gen, walk.key, walk.value, gen.lowerType(walk.map.type),
-			IrExpressionLowering.lowerExpression(gen, walk.map, builder, localTypes),
-			names, builder, localTypes);
-	}
-
 	static function startMapWalkValue(gen:IrGenerator, keyType:CompilerType, valueType:CompilerType, mapType:IrType,
 			mapValue:IrValue,
 			names:MapWalkLocals, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
@@ -377,10 +342,6 @@ class IrMapLowering {
 	 * is left. When the map moved its entries since the walk took its record, the position and the end are translated
 	 * through the record, the walk moves on to the record's successor, and the step looks again.
 	 */
-	static function stepMapWalk(gen:IrGenerator, walk:MapWalk, names:MapWalkLocals, body:IrBlockId, after:IrBlockId,
-			builder:IrLocalsBuilder):Void
-		stepMapWalkByTypes(gen, walk.key, walk.value, gen.lowerType(walk.map.type), names, body, after, builder);
-
 	static function stepMapWalkByTypes(gen:IrGenerator, keyType:CompilerType, valueType:CompilerType, mapType:IrType,
 			names:MapWalkLocals,
 			body:IrBlockId, after:IrBlockId, builder:IrLocalsBuilder):Void {
@@ -420,13 +381,6 @@ class IrMapLowering {
 	}
 
 	/** Binds the key and the value a walk's loop binds at the current entry. */
-	static function bindMapWalkEntry(gen:IrGenerator, walk:MapWalk, names:MapWalkLocals, keyLocal:Null<TypedLocal>,
-			valueLocal:Null<TypedLocal>,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
-		bindMapWalkEntryByTypes(gen, walk.key, walk.value, gen.lowerType(walk.map.type), names, keyLocal, valueLocal,
-			builder,
-			localTypes);
-
 	static function bindMapWalkEntryByTypes(gen:IrGenerator, keyType:CompilerType, valueType:CompilerType,
 			mapType:IrType, names:MapWalkLocals,
 			keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, builder:IrLocalsBuilder,
@@ -451,53 +405,6 @@ class IrMapLowering {
 			position: builder.internalLocal('walk-position'),
 			entry: builder.internalLocal('walk-entry')
 		};
-
-	/**
-	 * A loop over a map, walking its entries in place in insertion order (ADR 0029). The body may change the map: a key
-	 * removed before the loop reaches it is skipped, a key added is not visited, and a clear ends the loop.
-	 */
-	static function lowerMapWalkLoop(gen:IrGenerator, keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>,
-			walk:MapWalk,
-			body:Array<TypedStatement>,
-			span:compiler.core.Source.SourceSpan, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
-		var names = mapWalkNames(gen, builder),
-			breakFlag = builder.internalLocal('for-break'),
-			scopeEnd = IrStatementLowering.statementsScopeEnd(gen, body, span.end);
-		localTypes.set(breakFlag, Bool);
-		if (keyLocal != null) {
-			localTypes.set(keyLocal, gen.lowerType(walk.key));
-			builder.debugLocal(keyLocal, span, scopeEnd);
-		}
-		if (valueLocal != null) {
-			localTypes.set(valueLocal, gen.lowerType(walk.value));
-			builder.debugLocal(valueLocal, span, scopeEnd);
-		}
-		startMapWalk(gen, walk, names, builder, localTypes);
-		builder.store(breakFlag, builder.constBool(false));
-		var conditionBlock = builder.createBlock(),
-			checkBlock = builder.createOpenBlock(),
-			bodyBlock = builder.createBlock(),
-			afterBlock = builder.createBlock();
-		builder.jump(conditionBlock);
-		builder.select(checkBlock);
-		stepMapWalk(gen, walk, names, bodyBlock, afterBlock, builder);
-		builder.select(bodyBlock);
-		bindMapWalkEntry(gen, walk, names, keyLocal, valueLocal, builder, localTypes);
-		var loop:IrLoopContext = {
-			breakBlock: afterBlock,
-			continueBlock: conditionBlock,
-			breakFlag: breakFlag,
-			trapDepth: builder.trapDepth(),
-			breakUsed: false
-		};
-		builder.loopContexts.push(loop);
-		IrStatementLowering.lowerStatements(gen, body, builder, localTypes, scopeEnd);
-		builder.loopContexts.pop();
-		if (!builder.isTerminated())
-			builder.jump(conditionBlock);
-		IrExpressionLowering.lowerLoopHeader(gen, builder, span, conditionBlock, checkBlock, afterBlock, loop);
-		builder.select(afterBlock);
-	}
 
 	/** Convert an int-backed enum key array back to source-level enum values. */
 	static function lowerMapKeys(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes, map:IrValue,

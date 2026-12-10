@@ -704,13 +704,13 @@ class IrBodyLowering {
 							localTypes.set(savedReturn, returnValue.type);
 							builder.store(savedReturn, returnValue);
 						}
-						gen.emitExitCleanups(builder, localTypes, 0, 0);
+						emitExitCleanups(gen, builder, localTypes, 0, 0);
 						if (!builder.isTerminated())
 							builder.returnValue(savedReturn == null ? returnValue : builder.load(savedReturn,
 								returnValue.type));
 					}
 				case SReturnVoid:
-					gen.emitExitCleanups(builder, localTypes, 0, 0);
+					emitExitCleanups(gen, builder, localTypes, 0, 0);
 					if (!builder.isTerminated()) {
 						if (gen.scratch.valueConstructor == null)
 							builder.returnVoid();
@@ -725,7 +725,7 @@ class IrBodyLowering {
 					if (loops.length == 0)
 						throw new InternalError("break outside loop");
 					var loop = loops[loops.length - 1];
-					gen.emitExitCleanups(builder, localTypes, loops.length, loop.trapDepth);
+					emitExitCleanups(gen, builder, localTypes, loops.length, loop.trapDepth);
 					if (builder.isTerminated())
 						break;
 					loop.breakUsed = true;
@@ -735,7 +735,7 @@ class IrBodyLowering {
 					if (loops.length == 0)
 						throw new InternalError("continue outside loop");
 					var loop = loops[loops.length - 1];
-					gen.emitExitCleanups(builder, localTypes, loops.length, loop.trapDepth);
+					emitExitCleanups(gen, builder, localTypes, loops.length, loop.trapDepth);
 					if (builder.isTerminated())
 						break;
 					builder.jump(loop.continueBlock);
@@ -836,7 +836,7 @@ class IrBodyLowering {
 					loops.pop();
 					if (!builder.isTerminated())
 						builder.jump(conditionBlock);
-					gen.lowerLoopHeader(builder, body.decodeStmtSpan(stmtId), conditionBlock, checkBlock, afterBlock,
+					lowerLoopHeader(builder, body.decodeStmtSpan(stmtId), conditionBlock, checkBlock, afterBlock,
 						loop);
 					builder.select(afterBlock);
 					if (infinite)
@@ -866,7 +866,7 @@ class IrBodyLowering {
 					loops.pop();
 					if (!builder.isTerminated())
 						builder.jump(conditionBlock);
-					gen.lowerLoopHeader(builder, body.decodeStmtSpan(stmtId), conditionBlock, conditionCheck,
+					lowerLoopHeader(builder, body.decodeStmtSpan(stmtId), conditionBlock, conditionCheck,
 						afterBlock, loop);
 					builder.select(conditionCheck);
 					lowerBranch(gen, body, condId, bodyBlock, afterBlock, builder, localTypes);
@@ -889,13 +889,51 @@ class IrBodyLowering {
 		}
 	}
 
+	/** Protect the remaining statements from the registration point through block exit. */
+	static function lowerCleanupBody(gen:IrGenerator, typedBody:TypedBody, stmtsStart:Int, stmtsCount:Int,
+			span:compiler.core.Source.SourceSpan, scopedDisposal:Bool, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):Void {
+		var previous = gen.scratch.loweringScopedDisposal;
+		gen.scratch.loweringScopedDisposal = scopedDisposal;
+		try {
+			lowerStmts(gen, typedBody, stmtsStart, stmtsCount, builder, localTypes, span.end);
+		} catch (error:haxe.Exception) {
+			gen.scratch.loweringScopedDisposal = previous;
+			throw error;
+		}
+		gen.scratch.loweringScopedDisposal = previous;
+	}
+
+	/** Emit the applicable cleanups on a return or loop exit, closing only traps crossed by that exit. */
+	static function emitExitCleanups(gen:IrGenerator, builder:IrLocalsBuilder, localTypes:IrLocalTypes, loopDepth:Int,
+			destinationTrapDepth:Int):Void {
+		var original = gen.scratch.cleanupRegions,
+			depth = builder.trapDepth(),
+			index = original.length;
+		while (index > 0) {
+			index--;
+			var region = original[index];
+			if (loopDepth > 0 && region.loopDepth < loopDepth)
+				break;
+			builder.closeTrapsBetween(depth, region.trapDepth - 1);
+			depth = region.trapDepth - 1;
+			gen.scratch.cleanupRegions = original.slice(0, index);
+			lowerCleanupBody(gen, region.typedBody, region.stmtsStart, region.stmtsCount, region.span,
+				region.scopedDisposal, builder, localTypes);
+			if (builder.isTerminated())
+				break;
+		}
+		gen.scratch.cleanupRegions = original;
+		if (!builder.isTerminated())
+			builder.closeTrapsBetween(depth, destinationTrapDepth);
+	}
+
 	static function lowerCleanupRegionInBody(gen:IrGenerator, body:TypedBody, deferStart:Int, deferCount:Int,
 			remStart:Int, remCount:Int, span:compiler.core.Source.SourceSpan, scopedDisposal:Bool,
 			builder:IrLocalsBuilder, localTypes:IrLocalTypes, scopeEnd:Int):Void {
 		var handler = builder.createBlock(), after = builder.createBlock();
 		builder.beginTry(handler, after);
 		gen.scratch.cleanupRegions.push({
-			body: null,
 			typedBody: body,
 			stmtsStart: deferStart,
 			stmtsCount: deferCount,
@@ -909,7 +947,7 @@ class IrBodyLowering {
 		var continues = !builder.isTerminated();
 		if (continues) {
 			builder.endTry();
-			gen.lowerCleanupBody(null, span, scopedDisposal, builder, localTypes, body, deferStart, deferCount);
+			lowerCleanupBody(gen, body, deferStart, deferCount, span, scopedDisposal, builder, localTypes);
 			continues = !builder.isTerminated();
 			if (continues)
 				builder.jump(after);
@@ -922,7 +960,7 @@ class IrBodyLowering {
 		builder.store(primary, builder.catchValue());
 		var suppressed = builder.createBlock(), rethrow = builder.createBlock();
 		builder.beginTry(suppressed, rethrow, true);
-		gen.lowerCleanupBody(null, span, scopedDisposal, builder, localTypes, body, deferStart, deferCount);
+		lowerCleanupBody(gen, body, deferStart, deferCount, span, scopedDisposal, builder, localTypes);
 		if (builder.isTerminated())
 			builder.discardTry();
 		else {
@@ -1425,7 +1463,7 @@ class IrBodyLowering {
 		builder.loopContexts.pop();
 		if (!builder.isTerminated())
 			builder.jump(conditionBlock);
-		gen.lowerLoopHeader(builder, span, conditionBlock, checkBlock, afterBlock, loop);
+		lowerLoopHeader(builder, span, conditionBlock, checkBlock, afterBlock, loop);
 		builder.select(afterBlock);
 	}
 
@@ -1526,7 +1564,7 @@ class IrBodyLowering {
 		loops.pop();
 		if (!builder.isTerminated())
 			builder.jump(conditionBlock);
-		gen.lowerLoopHeader(builder, loopSpan, conditionBlock, checkBlock, afterBlock, loop);
+		lowerLoopHeader(builder, loopSpan, conditionBlock, checkBlock, afterBlock, loop);
 		builder.select(afterBlock);
 	}
 
@@ -1612,25 +1650,18 @@ class IrBodyLowering {
 				builder.select(joinBlock);
 			}
 		} else {
-			var arms:Array<TypedSwitchArm> = [];
-			if (caseTable != null)
-				for (caseIndex in 0...cCount) {
-					var sc = caseTable[cStart + caseIndex];
-					for (arm in body.decodeSwitchArms(sc.armsStart, sc.armsCount))
-						arms.push(arm);
-				}
 			var checkBlock = builder.currentBlock(),
 				matchesEverything = false,
-				nullAsFalse = gen.readsNullAsFalse(subjType, arms, hasDefault);
-			for (armIndex in 0...arms.length) {
-				var caseIndex = caseOf[armIndex], arm = arms[armIndex];
-				if (arm.guard == null && arm.isCatchAll)
+				nullAsFalse = gen.readsNullAsFalse(body, subjType, bodyArms, hasDefault);
+			for (armIndex in 0...bodyArms.length) {
+				var caseIndex = caseOf[armIndex], arm = bodyArms[armIndex];
+				if (arm.guardExpr == TypedExprId.NONE && arm.isCatchAll)
 					matchesEverything = true;
 				var matchBlock = builder.createBlock(),
-					bodyBlock = arm.guard == null ? matchBlock : builder.createBlock(),
+					bodyBlock = arm.guardExpr == TypedExprId.NONE ? matchBlock : builder.createBlock(),
 					nextBlock = builder.createBlock();
 				if (arm.arrayPattern != null)
-					gen.lowerSwitchArrayPattern(arm.arrayPattern, switchLocal, switchType, tuple, armIndex,
+					gen.lowerSwitchArrayPattern(body, arm.arrayPattern, switchLocal, switchType, tuple, armIndex,
 						checkBlock, matchBlock, nextBlock, builder, localTypes);
 				else if (tuple) {
 					builder.select(checkBlock);
@@ -1647,8 +1678,8 @@ class IrBodyLowering {
 					}
 					var valueType = gen.nullableSwitchValueType(subjType),
 						predicateBlock = arm.predicates.length == 0 ? matchBlock : builder.createBlock(),
-						boolPattern = IrGenerator.boolLiteral(arm.value);
-					if (valueType != null && !gen.isNullExpression(arm.value) && !arm.isCatchAll) {
+						boolPattern = IrGenerator.boolLiteral(body, arm.valueExpr);
+					if (valueType != null && !isNullExpr(body, arm.valueExpr) && !arm.isCatchAll) {
 						var nonNullBlock = builder.createBlock();
 						builder.branch(builder.equal(subjectValue, builder.constNull(switchType)),
 							nullAsFalse && boolPattern == false ? predicateBlock : nextBlock, nonNullBlock);
@@ -1665,9 +1696,9 @@ class IrBodyLowering {
 						var switchValue = arm.constructorIndex >= 0
 							&& gen.isEnumType(subjType) ? builder.enumIndex(subjectValue) : subjectValue;
 						var caseValue = arm.constructorIndex >= 0
-							? builder.constInt(arm.constructorIndex) : gen.lowerExpression(arm.value,
-							builder, localTypes);
-						var matches = if (gen.isNullExpression(arm.value)) builder.equal(switchValue,
+							? builder.constInt(arm.constructorIndex) : lowerExpr(gen, body, arm.valueExpr, builder,
+							localTypes);
+						var matches = if (isNullExpr(body, arm.valueExpr)) builder.equal(switchValue,
 							builder.constNull(switchType));
 						else if ((switch switchValue.type {
 							case Bytes: true;
@@ -1677,33 +1708,34 @@ class IrBodyLowering {
 						builder.branch(matches, predicateBlock, nextBlock);
 					}
 					if (arm.predicates.length > 0)
-						gen.lowerEnumPredicates(switchLocal, switchType, arm.constructorIndex, arm.predicates,
+						gen.lowerEnumPredicates(body, switchLocal, switchType, arm.constructorIndex, arm.predicates,
 							predicateBlock, matchBlock, nextBlock, builder, localTypes);
 				}
 				builder.select(matchBlock);
-				var subjectBinding = arm.subjectBinding;
-				if (subjectBinding != null) {
+				if (arm.subjectBinding >= 0) {
+					var subjectBinding = body.locals[arm.subjectBinding];
 					localTypes.set(subjectBinding, switchType);
 					gen.initializeLocal(subjectBinding, builder.load(switchLocal, switchType), builder, localTypes);
-					builder.debugLocal(subjectBinding, arm.span, arm.span.end);
+					builder.debugLocalCoords(subjectBinding, body.files[arm.spanFile], arm.spanStart, arm.spanEnd,
+						arm.spanEnd);
 				}
 				if (arm.arrayPattern != null)
-					gen.lowerSwitchArrayPatternBindings(arm.arrayPattern, switchLocal, switchType, tuple, arm.span,
-						builder, localTypes);
+					gen.lowerSwitchArrayPatternBindings(body, arm.arrayPattern, switchLocal, switchType, tuple,
+						body.files[arm.spanFile], arm.spanStart, arm.spanEnd, builder, localTypes);
 				else {
 					if (arm.constructorIndex >= 0)
 						for (binding in arm.bindings) {
 							localTypes.set(binding.local, gen.lowerType(binding.type));
-							builder.debugLocal(binding.local, arm.span, arm.span.end);
+							builder.debugLocalCoords(binding.local, body.files[arm.spanFile], arm.spanStart,
+								arm.spanEnd, arm.spanEnd);
 						}
 					for (binding in arm.bindings)
 						gen.initializeLocal(binding.local,
 							gen.lowerEnumBinding(builder, builder.load(switchLocal, switchType), arm.constructorIndex,
 							binding), builder, localTypes);
 				}
-				var guard = arm.guard;
-				if (guard != null) {
-					builder.branch(gen.lowerExpression(guard, builder, localTypes), bodyBlock, nextBlock);
+				if (arm.guardExpr != TypedExprId.NONE) {
+					builder.branch(lowerExpr(gen, body, arm.guardExpr, builder, localTypes), bodyBlock, nextBlock);
 					builder.select(bodyBlock);
 				}
 				lowerCaseBody(caseIndex);
@@ -1812,40 +1844,34 @@ class IrBodyLowering {
 			builder.select(afterBlock);
 			return builder.load(resultLocal, resultType);
 		}
-		var arms:Array<TypedSwitchArm> = [];
-		if (caseTable != null)
-			for (caseIndex in 0...cCount) {
-				var sc = caseTable[cStart + caseIndex];
-				for (arm in body.decodeSwitchArms(sc.armsStart, sc.armsCount))
-					arms.push(arm);
-			}
 		var entryBlock = builder.currentBlock(),
-			nullAsFalse = gen.readsNullAsFalse(subjType, arms, hasDefault),
+			nullAsFalse = gen.readsNullAsFalse(body, subjType, bodyArms, hasDefault),
 			throwsAtFallback = !hasDefault && (tuple || gen.nullReachesFallback(subjType, nullAsFalse));
 		var bodyBlocks:Array<IrBlockId> = [];
 		var matchBlocks:Array<IrBlockId> = [];
 		var checkBlocks:Array<IrBlockId> = [entryBlock];
-		for (armIndex in 0...arms.length) {
+		for (armIndex in 0...bodyArms.length) {
 			var matchBlock = builder.createBlock();
 			matchBlocks.push(matchBlock);
-			bodyBlocks.push(arms[armIndex].guard == null ? matchBlock : builder.createBlock());
-			if (armIndex + 1 < arms.length)
+			bodyBlocks.push(bodyArms[armIndex].guardExpr == TypedExprId.NONE ? matchBlock : builder.createBlock());
+			if (armIndex + 1 < bodyArms.length)
 				checkBlocks.push(builder.createBlock());
 		}
 		var fallbackBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
-		if (arms.length == 0)
+		if (bodyArms.length == 0)
 			builder.jumpFrom(entryBlock, fallbackBlock);
-		for (armIndex in 0...arms.length) {
-			var arm = arms[armIndex],
-				isExhaustiveFinalCase = !hasDefault && armIndex == arms.length - 1 && arm.guard == null,
+		for (armIndex in 0...bodyArms.length) {
+			var arm = bodyArms[armIndex],
+				isExhaustiveFinalCase = !hasDefault && armIndex == bodyArms.length - 1
+					&& arm.guardExpr == TypedExprId.NONE,
 				bodyBlock = bodyBlocks[armIndex],
-				nextBlock = armIndex + 1 < arms.length
+				nextBlock = armIndex + 1 < bodyArms.length
 					? checkBlocks[armIndex + 1]
 					: (!hasDefault && !throwsAtFallback ? afterBlock : fallbackBlock);
 			var matchBlock = matchBlocks[armIndex];
 			if (arm.arrayPattern != null)
-				gen.lowerSwitchArrayPattern(arm.arrayPattern, subjectLocal, subjectType, tuple, armIndex,
+				gen.lowerSwitchArrayPattern(body, arm.arrayPattern, subjectLocal, subjectType, tuple, armIndex,
 					checkBlocks[armIndex], matchBlocks[armIndex], nextBlock, builder, localTypes);
 			else if (tuple) {
 				builder.select(checkBlocks[armIndex]);
@@ -1861,8 +1887,8 @@ class IrBodyLowering {
 					subjectValue = builder.load(subjectLocal, subjectType);
 				}
 				var valueType = gen.nullableSwitchValueType(subjType),
-					boolPattern = IrGenerator.boolLiteral(arm.value);
-				if (valueType != null && !gen.isNullExpression(arm.value) && !arm.isCatchAll
+					boolPattern = IrGenerator.boolLiteral(body, arm.valueExpr);
+				if (valueType != null && !isNullExpr(body, arm.valueExpr) && !arm.isCatchAll
 					&& !isExhaustiveFinalCase) {
 					var nonNullBlock = builder.createBlock();
 					builder.branch(builder.equal(subjectValue, builder.constNull(subjectType)),
@@ -1884,8 +1910,9 @@ class IrBodyLowering {
 					var comparisonValue = arm.constructorIndex >= 0
 						&& gen.isEnumType(subjType) ? builder.enumIndex(subjectValue) : subjectValue;
 					var caseValue = arm.constructorIndex >= 0
-						? builder.constInt(arm.constructorIndex) : gen.lowerExpression(arm.value, builder, localTypes);
-					var matches = if (gen.isNullExpression(arm.value)) builder.equal(comparisonValue,
+						? builder.constInt(arm.constructorIndex) : lowerExpr(gen, body, arm.valueExpr, builder,
+						localTypes);
+					var matches = if (isNullExpr(body, arm.valueExpr)) builder.equal(comparisonValue,
 						builder.constNull(subjectType));
 					else if ((switch comparisonValue.type {
 						case Bytes: true;
@@ -1895,19 +1922,19 @@ class IrBodyLowering {
 					var predicateBlock = arm.predicates.length == 0 ? matchBlock : builder.createBlock();
 					builder.branch(matches, predicateBlock, nextBlock);
 					if (arm.predicates.length > 0)
-						gen.lowerEnumPredicates(subjectLocal, subjectType, arm.constructorIndex, arm.predicates,
+						gen.lowerEnumPredicates(body, subjectLocal, subjectType, arm.constructorIndex, arm.predicates,
 							predicateBlock, matchBlock, nextBlock, builder, localTypes);
 				}
 			}
 			builder.select(matchBlock);
-			var subjectBinding = arm.subjectBinding;
-			if (subjectBinding != null) {
+			if (arm.subjectBinding >= 0) {
+				var subjectBinding = body.locals[arm.subjectBinding];
 				localTypes.set(subjectBinding, subjectType);
 				gen.initializeLocal(subjectBinding, builder.load(subjectLocal, subjectType), builder, localTypes);
 			}
 			if (arm.arrayPattern != null)
-				gen.lowerSwitchArrayPatternBindings(arm.arrayPattern, subjectLocal, subjectType, tuple, arm.span,
-					builder, localTypes);
+				gen.lowerSwitchArrayPatternBindings(body, arm.arrayPattern, subjectLocal, subjectType, tuple,
+					body.files[arm.spanFile], arm.spanStart, arm.spanEnd, builder, localTypes);
 			else {
 				for (binding in arm.bindings) {
 					localTypes.set(binding.local, gen.lowerType(binding.type));
@@ -1916,9 +1943,8 @@ class IrBodyLowering {
 						binding), builder, localTypes);
 				}
 			}
-			var guard = arm.guard;
-			if (guard != null) {
-				builder.branch(gen.lowerExpression(guard, builder, localTypes), bodyBlock, nextBlock);
+			if (arm.guardExpr != TypedExprId.NONE) {
+				builder.branch(lowerExpr(gen, body, arm.guardExpr, builder, localTypes), bodyBlock, nextBlock);
 				builder.select(bodyBlock);
 			}
 			lowerCaseResult(caseOf[armIndex], afterBlock);
@@ -2089,9 +2115,8 @@ class IrBodyLowering {
 		for (index in 0...arms.length) {
 			var arm = arms[index], failure = blockOf(plan.fallbacks[index]);
 			if (arm.predicates.length > 0)
-				gen.lowerEnumPredicates(subjectLocal, subjectType, arm.constructorIndex,
-					body.decodeSwitchPredicates(arm.predicates), entryBlocks[index], matchBlocks[index], failure,
-					builder, localTypes);
+				gen.lowerEnumPredicates(body, subjectLocal, subjectType, arm.constructorIndex, arm.predicates,
+					entryBlocks[index], matchBlocks[index], failure, builder, localTypes);
 			builder.select(matchBlocks[index]);
 			if (arm.subjectBinding >= 0) {
 				var subjectBinding = body.locals[arm.subjectBinding];
@@ -3559,7 +3584,7 @@ class IrBodyLowering {
 				if (loops.length == 0)
 					throw new InternalError("break outside loop");
 				var loop = loops[loops.length - 1];
-				gen.emitExitCleanups(builder, localTypes, loops.length, loop.trapDepth);
+				emitExitCleanups(gen, builder, localTypes, loops.length, loop.trapDepth);
 				if (!builder.isTerminated()) {
 					loop.breakUsed = true;
 					builder.store(loop.breakFlag, builder.constBool(true));
@@ -3572,7 +3597,7 @@ class IrBodyLowering {
 				if (loops.length == 0)
 					throw new InternalError("continue outside loop");
 				var loop = loops[loops.length - 1];
-				gen.emitExitCleanups(builder, localTypes, loops.length, loop.trapDepth);
+				emitExitCleanups(gen, builder, localTypes, loops.length, loop.trapDepth);
 				if (!builder.isTerminated())
 					builder.jump(loop.continueBlock);
 				builder.select(builder.createBlock());
@@ -3951,7 +3976,7 @@ class IrBodyLowering {
 		var conditionBlock = builder.createOpenBlock(),
 			bodyBlock = builder.createBlock(),
 			afterBlock = builder.createBlock();
-		var loop = jumps ? gen.comprehensionLoop(new TypedLocal('$' + 'comprehension-break:$spanStart'), afterBlock,
+		var loop = jumps ? comprehensionLoop(new TypedLocal('$' + 'comprehension-break:$spanStart'), afterBlock,
 			builder, localTypes) : null;
 		builder.jump(conditionBlock);
 		builder.select(conditionBlock);
@@ -4010,7 +4035,7 @@ class IrBodyLowering {
 			builder.select(nextBlock);
 		}
 		if (loop != null)
-			gen.endComprehensionLoop(loop, body.decodeExprSpan(id), builder);
+			endComprehensionLoop(loop, body.decodeExprSpan(id), builder);
 		builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 		builder.jump(conditionBlock);
 		builder.select(afterBlock);
@@ -4078,7 +4103,7 @@ class IrBodyLowering {
 			afterBlock = builder.createBlock();
 		var loop = (containsLoopJumpInBody(body, keyExprId) || containsLoopJumpInBody(body, valExprId)
 			|| (condId != TypedExprId.NONE && containsLoopJumpInBody(body, condId)))
-			? gen.comprehensionLoop(new TypedLocal('$' + 'map-comprehension-break:$spanStart'), afterBlock, builder,
+			? comprehensionLoop(new TypedLocal('$' + 'map-comprehension-break:$spanStart'), afterBlock, builder,
 			localTypes) : null;
 		builder.jump(conditionBlock);
 		builder.select(conditionBlock);
@@ -4128,10 +4153,58 @@ class IrBodyLowering {
 			builder.select(nextBlock);
 		}
 		if (loop != null)
-			gen.endComprehensionLoop(loop, body.decodeExprSpan(id), builder);
+			endComprehensionLoop(loop, body.decodeExprSpan(id), builder);
 		builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 		builder.jump(conditionBlock);
 		builder.select(afterBlock);
 		return builder.load(resultLocal, resultType);
+	}
+
+	/**
+	 * The loop a comprehension whose body can `break` or `continue` is to them: a round's end is a block of its own,
+	 * `continueBlock`, which `endComprehensionLoop` closes; the comprehension goes on with its step from there.
+	 */
+	static function comprehensionLoop(breakFlag:TypedLocal, afterBlock:IrBlockId, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):IrLoopContext {
+		localTypes.set(breakFlag, Bool);
+		builder.store(breakFlag, builder.constBool(false));
+		return {
+			breakBlock: afterBlock,
+			continueBlock: builder.createBlock(),
+			breakFlag: breakFlag,
+			trapDepth: builder.trapDepth(),
+			breakUsed: false
+		};
+	}
+
+	/**
+	 * Ends a round of `loop`'s body (the comprehension at `span`): on to its end block, which leaves after a `break` and
+	 * otherwise takes the step.
+	 */
+	static function endComprehensionLoop(loop:IrLoopContext, span:compiler.core.Source.SourceSpan,
+			builder:IrLocalsBuilder):Void {
+		builder.loopContexts.pop();
+		if (!builder.isTerminated())
+			builder.jump(loop.continueBlock);
+		var step = builder.createBlock();
+		lowerLoopHeader(builder, span, loop.continueBlock, step, loop.breakBlock, loop);
+		builder.select(step);
+	}
+
+	/**
+	 * Closes a loop's header once its body has been lowered, so a loop that never breaks tests nothing: its
+	 * `break` flag is only read when some `break` stored to it. Fills `header`, where a round of `loop` (the loop at
+	 * `span`) ends: it is lowered after the body, but belongs to the loop itself, so a breakpoint on the body's last
+	 * line does not bind to it.
+	 */
+	static function lowerLoopHeader(builder:IrLocalsBuilder, span:compiler.core.Source.SourceSpan, header:IrBlockId,
+			check:IrBlockId, after:IrBlockId, loop:IrLoopContext):Void {
+		var previous = builder.enterSource(span);
+		builder.select(header);
+		if (loop.breakUsed)
+			builder.branch(builder.load(loop.breakFlag, Bool), after, check);
+		else
+			builder.jump(check);
+		builder.restoreSource(previous);
 	}
 }

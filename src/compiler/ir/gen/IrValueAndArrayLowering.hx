@@ -13,7 +13,6 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.runtime.RuntimeType;
 import compiler.types.typing.ValueEqualityGenerator;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.ValueCopyLayout;
 import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
@@ -22,8 +21,6 @@ import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrObjectField;
 import compiler.core.StdlibNames;
-import compiler.ir.gen.IrGenerator.OptionalFieldPlace;
-import compiler.ir.gen.IrGenerator.ArrayValuePlace;
 
 /** Value places (optional/flat/array), value copies, array operations, specialized equality, and observable fields. */
 @:allow(compiler.ir.gen)
@@ -43,181 +40,6 @@ class IrValueAndArrayLowering {
 			case _: null;
 		};
 
-	static function flatRawPointerProjection(gen:IrGenerator, expression:TypedExpression):Null<{
-		pointer:TypedExpression,
-		recordName:String,
-		path:Array<String>
-	}> {
-		return switch expression.expression {
-			case TCall("$rawptr.ref.flat", [pointer]):
-				var recordName = flatValueObjectName(gen, expression.type);
-				recordName == null ? null : {pointer: pointer, recordName: recordName, path: []};
-			case TField(object, name):
-				var projection = flatRawPointerProjection(gen, object);
-				projection == null ? null : {
-					pointer: projection.pointer,
-					recordName: projection.recordName,
-					path: projection.path.concat([name])
-				};
-			case TCast(inner), TAbiCast(inner): flatRawPointerProjection(gen, inner);
-			case _: null;
-		};
-	}
-
-	/** Find a field place inside a nullable value field without materializing an independent value copy. */
-	static function optionalFieldPlace(gen:IrGenerator, expression:TypedExpression):Null<OptionalFieldPlace> {
-		return switch expression.expression {
-			case TLocal(local) if (gen.scratch.localOptionalPlaces.exists(local))
-				: gen.scratch.localOptionalPlaces.get(local);
-			case TLocal(local) if (gen.scratch.cells.exists(local) && expression.storageType != null
-				&& isNullableValueType(gen, expression.storageType)):
-				optionalCellPlace(gen, local, gen.scratch.cells.get(local) ?? "", false, expression.span);
-			case TCaptured(name) if (gen.scratch.cellCaptures.exists(name) && expression.storageType != null
-				&& isNullableValueType(gen, expression.storageType)):
-				optionalCellPlace(gen, new TypedLocal(name), gen.captureCell(name), true, expression.span);
-			case TCall("$value.place", [inner]): optionalFieldPlace(gen, inner);
-			case TCast(inner), TAbiCast(inner):
-				switch inner.expression {
-					case TLocal(local) if (gen.scratch.cells.exists(local) && isNullableValueType(gen, inner.type)):
-						optionalCellPlace(gen, local, gen.scratch.cells.get(local) ?? "", false, inner.span);
-					case TCaptured(name) if (gen.scratch.cellCaptures.exists(name)
-						&& isNullableValueType(gen, inner.type)):
-						optionalCellPlace(gen, new TypedLocal(name), gen.captureCell(name), true, inner.span);
-					case TField(owner, field) if (isNullableValueType(gen, inner.type)):
-						var parent = optionalFieldPlace(gen, owner);
-						parent == null ? {
-							owner: owner, field: field, path: []
-						} : {
-							owner: parent.owner,
-							field: parent.field,
-							path: parent.path.concat([field]),
-							checkedDepth: parent.checkedDepth
-						};
-					default: optionalFieldPlace(gen, inner);
-				}
-			case TField(parent,
-				field) if (isValueType(gen, expression.type) || isNullableValueType(gen, expression.type)):
-				var place = optionalFieldPlace(gen, parent);
-				place == null ? null : {
-					owner: place.owner,
-					field: place.field,
-					path: place.path.concat([field]),
-					checkedDepth: place.checkedDepth
-				};
-			default: null;
-		};
-	}
-
-	/** A nested value reached from an array slot needs the changed value written back to that slot. */
-	static function arrayValuePlace(gen:IrGenerator, expression:TypedExpression):Null<ArrayValuePlace>
-		return switch expression.expression {
-			case TIndex(array, index): var element = switch array.type {
-					case TArray(value): value;
-					default: null;
-				};
-				element != null && (isValueType(gen, element) || isNullableValueType(gen, element)) ? {
-					array: array,
-					index: index,
-					root: expression,
-					elementType: element,
-					path: []
-				} : null;
-			case TField(parent, field) if (isValueType(gen, expression.type)):
-				var parentPlace = arrayValuePlace(gen, parent);
-				parentPlace == null ? null : {
-					array: parentPlace.array,
-					index: parentPlace.index,
-					root: parentPlace.root,
-					elementType: parentPlace.elementType,
-					path: parentPlace.path.concat([
-						{
-							name: field,
-							type: expression.type
-						}
-					])
-				};
-			case TCast(inner), TAbiCast(inner): arrayValuePlace(gen, inner);
-			case TCall("$value.place", [inner]): arrayValuePlace(gen, inner);
-			default: null;
-		};
-
-	static function simpleArrayValuePath(gen:IrGenerator, place:ArrayValuePlace):Bool {
-		for (part in place.path) {
-			var valid = switch part.type {
-				case TInstance(NominalKind.Class, name, _): gen.facts.valueClasses.exists(name.name);
-				default: false;
-			};
-			if (!valid)
-				return false;
-		}
-		return switch place.elementType {
-			case TNullable(TInstance(NominalKind.Class, name, _)),
-				TInstance(NominalKind.Class, name, _): gen.facts.valueClasses.exists(name.name);
-			default: false;
-		};
-	}
-
-	static function replaceArrayValueRoot(gen:IrGenerator, expression:TypedExpression, place:ArrayValuePlace,
-			replacement:TypedExpression):TypedExpression
-		return switch expression.expression {
-			case TIndex(array, index) if (array == place.array && index == place.index): replacement;
-			case TField(parent,
-				field): new TypedExpression(TField(replaceArrayValueRoot(gen, parent, place, replacement),
-				field), expression.type, expression.span);
-			case TCast(inner): new TypedExpression(TCast(replaceArrayValueRoot(gen, inner, place, replacement)),
-				expression.type, expression.span);
-			case TAbiCast(inner): new TypedExpression(TAbiCast(replaceArrayValueRoot(gen, inner, place, replacement)),
-				expression.type, expression.span);
-			case TCall("$value.place",
-				[inner]): new TypedExpression(TCall("$value.place",
-				[replaceArrayValueRoot(gen, inner, place, replacement)]),
-				expression.type, expression.span);
-			default: expression;
-		};
-
-	/** Evaluate an array-backed receiver once and keep its root marked as a writable place. */
-	static function lowerArrayValueReceiver(gen:IrGenerator, expression:TypedExpression, place:ArrayValuePlace,
-			builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):IrValue {
-		var operands = IrExpressionLowering.lowerOperands(gen, [place.array, place.index], builder, localTypes),
-			rootType = gen.lowerType(place.elementType),
-			valueType = switch place.elementType {
-				case TNullable(inner): inner;
-				default: place.elementType;
-			},
-				rootLocal = new TypedLocal('$' + 'array-place-binding:${gen.scratch.arrayValuePlaceSerial++}');
-		var previous = builder.beginGenerated(IrGenerator.ArrayValuePlaceReason);
-		var root = elementGet(gen, builder, operands[0], operands[1], rootType);
-		builder.restoreSource(previous);
-		if (!gen.sameIrType(rootType, gen.lowerType(valueType))) {
-			var missing = builder.createBlock(),
-				present = builder.createBlock(),
-				rawLocal = new TypedLocal(rootLocal.text + ":nullable");
-			localTypes.set(rawLocal, rootType);
-			builder.store(rawLocal, root);
-			builder.branch(builder.equal(builder.load(rawLocal, rootType), builder.constNull(rootType)), missing,
-				present);
-			builder.select(missing);
-			builder.throwValue(builder.toDyn(builder.constString("Null access")));
-			builder.select(present);
-			root = builder.safeCast(builder.load(rawLocal, rootType), gen.lowerType(valueType));
-		}
-		localTypes.set(rootLocal, root.type);
-		builder.store(rootLocal, root);
-		var replacement = new TypedExpression(TLocal(rootLocal), valueType, place.root.span);
-		return IrExpressionLowering.lowerExpression(gen, replaceArrayValueRoot(gen, expression, place, replacement),
-			builder, localTypes);
-	}
-
-	/** The place of a cell's value: of `local`'s cell, or with `captured` of the cell the environment's field `local` holds. */
-	static function optionalCellPlace(gen:IrGenerator, local:TypedLocal, cellClass:String, captured:Bool,
-			span:compiler.core.Source.SourceSpan):OptionalFieldPlace {
-		var marker = new TypedExpression(TLocal(local), TDynamic, span),
-			owner = new TypedExpression(TCall(captured ? "$optional-cell-captured" : "$optional-cell-local", [marker]),
-				TInstance(NominalKind.Class, DeclarationId.of(cellClass), []), span);
-		return {owner: owner, field: "value", path: []};
-	}
-
 	static function valueRepresentationName(gen:IrGenerator, type:CompilerType):Null<String>
 		return switch TypeRelations.abstractRepresentation(type) {
 			case TInstance(NominalKind.Class, name, _) if (gen.facts.valueClasses.exists(name.name)): name.name;
@@ -235,21 +57,6 @@ class IrValueAndArrayLowering {
 			case TInstance(NominalKind.Class, name, _): gen.facts.valueClasses.exists(name.name);
 			default: false;
 		};
-
-	static function optionalFieldCopy(gen:IrGenerator, expression:TypedExpression):Null<{
-		owner:TypedExpression,
-		field:String,
-		value:TypedExpression
-	}> {
-		return switch expression.expression {
-			case TCopy(value, _) if (isNullableValueType(gen, value.type)):
-				switch value.expression {
-					case TField(owner, field): {owner: owner, field: field, value: value};
-					default: null;
-				}
-			default: null;
-		};
-	}
 
 	/** A logical optional field that will be represented by inline slots. */
 	static function optionalStoredFieldOwner(gen:IrGenerator, type:IrType, field:String):Null<String> {
@@ -270,26 +77,6 @@ class IrValueAndArrayLowering {
 			name = object.base;
 		}
 		return null;
-	}
-
-	static function nullableFieldComparedWithNull(gen:IrGenerator, left:TypedExpression, right:TypedExpression):Null<{
-		owner:TypedExpression,
-		field:String
-	}> {
-		var candidate = IrSwitchLowering.isNullExpression(gen, left) ? right : IrSwitchLowering.isNullExpression(gen,
-			right) ? left : null;
-		if (candidate == null || !isNullableValueType(gen, candidate.type))
-			return null;
-		return switch candidate.expression {
-			// Only a field stored inline has a presence slot to test: a generic class's erased object stores it as a
-			// reference, which the ordinary null comparison tests.
-			case TField(owner, field) if (optionalFieldPlace(gen, owner) != null
-				|| optionalStoredFieldOwner(gen, gen.lowerType(owner.type), field) != null): {
-					owner: owner,
-					field: field
-				};
-			default: null;
-		};
 	}
 
 	static function isInlineAtomic(gen:IrGenerator, type:IrType):Bool
@@ -315,10 +102,6 @@ class IrValueAndArrayLowering {
 		}
 		throw new InternalError('Unknown optional field "$field"');
 	}
-
-	static function optionalPlaceGetter(gen:IrGenerator, place:OptionalFieldPlace, declaring:String,
-			requested:IrType):String
-		return optionalPlaceGetterByPath(gen, place.field, place.path, declaring, requested);
 
 	static function optionalPlaceGetterByPath(gen:IrGenerator, fieldName:String, path:Array<String>, declaring:String,
 			requested:IrType):String {
@@ -353,16 +136,6 @@ class IrValueAndArrayLowering {
 	}
 
 	/** Evaluate and validate the receiver before evaluating a write's right-hand side. */
-	static function prepareOptionalFieldPlace(gen:IrGenerator, place:OptionalFieldPlace, builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):{
-				local:TypedLocal,
-				type:IrType
-			} {
-		return prepareOptionalFieldPlaceFromOwner(gen,
-			IrExpressionLowering.lowerExpression(gen, place.owner, builder, localTypes), place.field,
-			place.path, place.checkedDepth ?? -1, builder, localTypes);
-	}
-
 	static function prepareOptionalFieldPlaceFromOwner(gen:IrGenerator, owner:IrValue, field:String,
 			pathParts:Array<String>,
 			checkedDepth:Int, builder:IrLocalsBuilder, localTypes:IrLocalTypes):{
@@ -604,19 +377,6 @@ class IrValueAndArrayLowering {
 	 * take the left element, so equal elements keep their order. Elements stay typed: the comparator receives them through
 	 * the ABI boundary casts it declares, and the scratch array has the element's own storage, so nothing is boxed.
 	 */
-	static function lowerArraySort(gen:IrGenerator, array:TypedExpression, comparator:TypedExpression,
-			span:compiler.core.Source.SourceSpan,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
-		var element = switch array.type {
-			case TArray(value): value;
-			default: throw new InternalError("Array.sort requires an array");
-		};
-		return lowerArraySortValues(gen, element, gen.lowerType(comparator.type), span.start,
-			IrExpressionLowering.lowerExpression(gen, array, builder, localTypes),
-			IrExpressionLowering.lowerExpression(gen, comparator, builder, localTypes), builder,
-			localTypes);
-	}
-
 	static function lowerArraySortValues(gen:IrGenerator, element:CompilerType, comparatorType:IrType, spanStart:Int,
 			arrayValue:IrValue,
 			comparatorValue:IrValue, builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
@@ -805,13 +565,6 @@ class IrValueAndArrayLowering {
 		return builder.constVoid();
 	}
 
-	static function lowerNullableEnumEquality(gen:IrGenerator, a:TypedExpression, b:TypedExpression, left:IrValue,
-			right:IrValue,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue
-		return lowerNullableEnumEqualityFlags(gen, IrSwitchLowering.isNullableEnumExpression(gen, a),
-			IrSwitchLowering.isNullableEnumExpression(gen, b), left, right,
-			builder, localTypes);
-
 	static function lowerNullableEnumEqualityFlags(gen:IrGenerator, leftNull:Bool, rightNull:Bool, left:IrValue,
 			right:IrValue,
 			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
@@ -861,21 +614,6 @@ class IrValueAndArrayLowering {
 		return builder.load(resultLocal, Bool);
 	}
 
-	/** A copy used directly as a receiver has no surviving place to receive its writes. */
-	static function temporaryValueCopy(gen:IrGenerator, value:TypedExpression):Bool
-		return switch value.expression {
-			case TCopy(_, _): true;
-			case TCast(inner), TAbiCast(inner): temporaryValueCopy(gen, inner);
-			default: false;
-		};
-
-	static function lowerObservableFieldRead(gen:IrGenerator, object:TypedExpression, field:String, fieldBit:Int,
-			resultType:IrType,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue
-		return lowerObservableFieldReadValue(gen,
-			IrExpressionLowering.lowerExpression(gen, object, builder, localTypes), field, fieldBit, resultType,
-			builder, localTypes);
-
 	static function lowerObservableFieldReadValue(gen:IrGenerator, receiverValue:IrValue, field:String, fieldBit:Int,
 			resultType:IrType,
 			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
@@ -913,13 +651,6 @@ class IrValueAndArrayLowering {
 		builder.select(readBlock);
 		return builder.fieldGet(builder.load(receiverLocal, receiverValue.type), field, resultType);
 	}
-
-	static function isCurrentObject(gen:IrGenerator, expression:TypedExpression):Bool
-		return switch expression.expression {
-			case TLocal(local) if (local == TypedLocal.RECEIVER): true;
-			case TCast(inner), TAbiCast(inner): isCurrentObject(gen, inner);
-			default: false;
-		};
 
 	static function observableFieldChanged(gen:IrGenerator, type:CompilerType, before:IrValue, after:IrValue,
 			builder:IrLocalsBuilder,
@@ -1031,20 +762,6 @@ class IrValueAndArrayLowering {
 			object != null && object.isValue;
 		});
 
-	static function emptyReadOnlyArrayElement(gen:IrGenerator, value:TypedExpression,
-			target:CompilerType):Null<CompilerType> {
-		switch value.expression {
-			case TArrayLiteral(values) if (values.length == 0):
-			default:
-				return null;
-		}
-		var element = switch target {
-			case TAbstract(id, _, TArray(element)) if (id.name == "haxe.ds.ReadOnlyArray"): element;
-			default: return null;
-		};
-		return arrayValueElement(gen, gen.lowerArrayElement(element)) ? null : element;
-	}
-
 	static function lowerEmptyReadOnlyArray(gen:IrGenerator, builder:IrLocalsBuilder, element:CompilerType):IrValue {
 		var elementType = gen.lowerType(element),
 			elementIr = gen.lowerArrayElement(element),
@@ -1108,15 +825,6 @@ class IrValueAndArrayLowering {
 			&& IrTypeTools.isDynamic(gen.lowerType(element))
 			? '__array_${operation}_any' : RuntimeType.arrayNative(element,
 			operation);
-
-	static function nullableScalarEquality(gen:IrGenerator, left:TypedExpression, right:TypedExpression):Bool {
-		if (IrSwitchLowering.isNullExpression(gen, left) || IrSwitchLowering.isNullExpression(gen, right))
-			return false;
-		var leftType = gen.lowerType(left.type), rightType = gen.lowerType(right.type);
-		if (!IrTypeIdentity.same(leftType, rightType))
-			return false;
-		return isNullableScalar(leftType);
-	}
 
 	static function isNullableScalar(type:IrType):Bool
 		return switch type {
