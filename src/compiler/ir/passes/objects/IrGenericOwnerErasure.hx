@@ -234,7 +234,9 @@ class IrGenericOwnerErasure {
 			exact.sort((a, b) -> (a.object == owner ? 0 : 1) - (b.object == owner ? 0 : 1));
 			var own = byName.get(owner),
 				ownArm = own == null ? null : armOf(own, operation, member, byName, byFunction),
-				fast = own != null && !own.isValue && ownArm != null && (ownArm.field != null || ownArm.method != null);
+				fast = own != null && !own.isValue && ownArm != null && (ownArm.field != null || ownArm.method != null),
+				direct = fast && allInheritOwner(candidates, owner, byName)
+					&& (operation != "call" || candidates.length == 1);
 			var plan:ErasedPlan = {
 				owner: owner,
 				operation: operation,
@@ -251,6 +253,15 @@ class IrGenericOwnerErasure {
 					reader.read(OPERATION, name);
 					dispatchOf(plan, name, name, byName, ProviderOperations.detailed(ProviderOperation.GenericErased,
 						operation + ":" + member));
+				}));
+				continue;
+			}
+			if (direct) {
+				// Every runtime layout for this erased owner inherits `Obj(owner)` directly (no sibling specialized layout):
+				// cast straight to `Obj(owner)` and perform the operation in one straight-line block with no dispatch helper.
+				functions.push(derived.make(name, reader -> {
+					reader.read(OPERATION, name);
+					directPathOf(plan, name, byName);
 				}));
 				continue;
 			}
@@ -370,6 +381,24 @@ class IrGenericOwnerErasure {
 		arms(plan.checked, "__std_is_of_type");
 		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for ${plan.owner}.${plan.member}')));
 		return builder.finish(functionName, plan.result, Provider(TypeKey.of(Obj(plan.owner)), detail));
+	}
+
+	/** Direct straight-line accessor when every candidate layout inherits `Obj(plan.owner)` directly. */
+	static function directPathOf(plan:ErasedPlan, name:String, byName:Map<String, IrObject>):IrFunction {
+		var own = plan.own;
+		if (own == null)
+			throw new InternalError('The erased operation "$name" has no direct path');
+		var direct = new IrBuilder(),
+			receiver = direct.argument("receiver", Dyn),
+			arguments = [
+				for (index in 1...plan.arguments.length)
+					direct.argument('argument$index', plan.arguments[index])
+			],
+			ownType:IrType = Obj(plan.owner);
+		emitArm(direct, plan, name, arguments, own, direct.safeCast(receiver, ownType), byName);
+		return direct.finish(name, plan.result, Provider(TypeKey.of(ownType),
+			ProviderOperations.detailed(ProviderOperation.GenericErased, plan.operation + ":" + plan.member)), null,
+			true);
 	}
 
 	/** The fast path `name` of an operation whose owner's own class has the member: that class's arm, else `dispatch`. */
@@ -533,6 +562,24 @@ class IrGenericOwnerErasure {
 	static function sameTypes(a:Array<IrType>, b:Array<IrType>):Bool {
 		if (a.length != b.length) return false;
 		for (index in 0...a.length) if (!IrVerifier.sameType(a[index], b[index])) return false;
+		return true;
+	}
+
+	static function allInheritOwner(candidates:Array<IrObject>, owner:String, objects:Map<String, IrObject>):Bool {
+		if (candidates.length == 0)
+			return false;
+		for (candidate in candidates) {
+			var current:Null<IrObject> = candidate, found = false;
+			while (current != null) {
+				if (current.name == owner) {
+					found = true;
+					break;
+				}
+				current = current.base == null ? null : objects.get(current.base);
+			}
+			if (!found)
+				return false;
+		}
 		return true;
 	}
 
