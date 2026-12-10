@@ -1,0 +1,528 @@
+package compiler.types.typing;
+
+import compiler.core.Source.SourceSpan;
+import compiler.semantic.InitializerUnit;
+import compiler.syntax.Ast.AstClass;
+import compiler.syntax.Ast.AstEnum;
+import compiler.syntax.Ast.AstField;
+import compiler.syntax.Ast.AstInterface;
+import compiler.types.DeclarationIndex.DeclarationId;
+import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
+import compiler.types.TypeRelations;
+import compiler.types.TypedAst.TypedClass;
+import compiler.types.TypedAst.TypedEnum;
+import compiler.types.TypedAst.TypedField;
+import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedAst.TypedInterface;
+import compiler.types.TypedAst.TypedNative;
+import compiler.types.TypedDeclarations;
+import compiler.types.typing.ProgramTyper.LazyDeclarationSlots;
+
+/**
+ * Incremental declaration reuse, `LazyDeclarationSlots` splicing, previous-build carry-over,
+ * and parallel class-body worker-delta merging for `ProgramTyper`.
+ */
+class ProgramTyperReuse {
+	/** Splices freshly typed unkept items into `keptList` at their exact module-order slots (ADR 0025, F5.3c). */
+	public static function spliceLazy<T>(keptList:Array<T>, additions:Array<{at:Int, item:T}>):Array<T> {
+		if (additions.length == 0)
+			return keptList;
+		var byPos:Map<Int, Array<T>> = [];
+		for (entry in additions) {
+			var bucket = byPos.get(entry.at);
+			if (bucket == null) {
+				bucket = [];
+				byPos.set(entry.at, bucket);
+			}
+			bucket.push(entry.item);
+		}
+		var merged:Array<T> = [];
+		for (i in 0...keptList.length) {
+			var before = byPos.get(i);
+			if (before != null)
+				for (item in before)
+					merged.push(item);
+			merged.push(keptList[i]);
+		}
+		var tail = byPos.get(keptList.length);
+		if (tail != null)
+			for (item in tail)
+				merged.push(item);
+		return merged;
+	}
+
+	/** Reorders `typedNatives` to match `nativeOrder`, preserving any unlisted natives in their original order. */
+	public static function orderNatives(typedNatives:Array<TypedNative>, nativeOrder:Array<String>):Array<TypedNative> {
+		var byName:Map<String, TypedNative> = [for (n in typedNatives) n.name => n];
+		var ordered:Array<TypedNative> = [];
+		for (nName in nativeOrder) {
+			var found = byName.get(nName);
+			if (found != null) {
+				ordered.push(found);
+				byName.remove(nName);
+			}
+		}
+		for (n in typedNatives)
+			if (byName.exists(n.name))
+				ordered.push(n);
+		return ordered;
+	}
+
+	static inline function isUnkeptSource(unkeptSources:Null<Map<String, Bool>>, span:SourceSpan):Bool
+		return unkeptSources != null && unkeptSources.exists(span.file.origin.path);
+
+	/** Merges kept and newly typed enums across fresh, full-kept, eager-partial, and lazy-partial builds. */
+	public static function mergeEnums(programEnums:Array<AstEnum>, keptTyped:Null<TypedDeclarations>,
+			partialKept:Bool, lazyPartial:Bool, unkeptSources:Null<Map<String, Bool>>,
+			lazySlots:Null<LazyDeclarationSlots>, typeEnumDecl:AstEnum->TypedEnum):Array<TypedEnum> {
+		if (keptTyped == null)
+			return [for (enumDecl in programEnums) typeEnumDecl(enumDecl)];
+		if (!partialKept)
+			return [
+				for (declaration in keptTyped.enums)
+					if (declaration.specializationOrigin == null) declaration
+			];
+		if (lazyPartial) {
+			var keptEnums = [
+				for (declaration in keptTyped.enums)
+					if (declaration.specializationOrigin == null) declaration
+			];
+			var addedEnums:Array<{at:Int, item:TypedEnum}> = [];
+			for (enumDecl in programEnums)
+				if (isUnkeptSource(unkeptSources, enumDecl.span)) {
+					var at = lazySlots != null ? (lazySlots.enumBefore.get(enumDecl.span.file.origin.path)
+						?? keptEnums.length) : keptEnums.length;
+					addedEnums.push({at: at, item: typeEnumDecl(enumDecl)});
+				}
+			return spliceLazy(keptEnums, addedEnums);
+		}
+		var keptEnums = [
+			for (declaration in keptTyped.enums)
+				if (declaration.specializationOrigin == null) declaration.name => declaration
+		];
+		return [for (enumDecl in programEnums) {
+			var cached = !isUnkeptSource(unkeptSources, enumDecl.span) ? keptEnums.get(enumDecl.name) : null;
+			cached != null ? cached : typeEnumDecl(enumDecl);
+		}];
+	}
+
+	/** Merges kept and newly typed interfaces, recording freshly typed unkept interfaces on lazy-partial builds. */
+	public static function mergeInterfaces(programInterfaces:Array<AstInterface>, keptTyped:Null<TypedDeclarations>,
+			partialKept:Bool, lazyPartial:Bool, unkeptSources:Null<Map<String, Bool>>,
+			lazySlots:Null<LazyDeclarationSlots>, unkeptInterfaces:Array<TypedInterface>,
+			typeInterfaceDecl:AstInterface->TypedInterface):Array<TypedInterface> {
+		if (keptTyped == null)
+			return [for (interfaceDecl in programInterfaces) typeInterfaceDecl(interfaceDecl)];
+		if (!partialKept)
+			return keptTyped.interfaces;
+		if (lazyPartial) {
+			var keptInterfaces = keptTyped.interfaces.copy();
+			var addedInterfaces:Array<{at:Int, item:TypedInterface}> = [];
+			for (interfaceDecl in programInterfaces)
+				if (isUnkeptSource(unkeptSources, interfaceDecl.span)) {
+					var at = lazySlots != null ? (lazySlots.interfaceBefore.get(interfaceDecl.span.file.origin.path)
+						?? keptInterfaces.length) : keptInterfaces.length;
+					var typedIface = typeInterfaceDecl(interfaceDecl);
+					unkeptInterfaces.push(typedIface);
+					addedInterfaces.push({at: at, item: typedIface});
+				}
+			return spliceLazy(keptInterfaces, addedInterfaces);
+		}
+		var keptInterfaces = [for (declaration in keptTyped.interfaces) declaration.name => declaration];
+		return [for (interfaceDecl in programInterfaces) {
+			var cached = !isUnkeptSource(unkeptSources, interfaceDecl.span)
+				? keptInterfaces.get(interfaceDecl.name) : null;
+			cached != null ? cached : typeInterfaceDecl(interfaceDecl);
+		}];
+	}
+
+	/**
+	 * Ask again for the enum and class specializations of the previous program and return its other retained generated
+	 * classes. A class no source declares (a key path cache) keeps only the static fields retained code reads, so a cache
+	 * does not collect fields for paths nothing uses any more.
+	 */
+	public static function takeFromPrevious(session:TypingSession, retained:RetainedFromPrevious, carryClasses:Bool,
+			keptSpecializationMethods:Map<String, Bool>,
+			?carriedSpecializations:Map<String, TypedClass>,
+			?carriedEnumSpecializations:Map<String, Bool>,
+			?typedEnums:Array<TypedEnum>):Array<TypedClass> {
+		var previous = retained.declarations,
+			carried:Array<TypedClass> = [],
+			keptSpecializations = retained.specializations;
+		if (carriedEnumSpecializations != null && typedEnums != null) {
+			// On a lazy body-only restart (ADR 0025, F5.3c), no declaration changed: carry all restored
+			// enum specializations directly without materializing their origin or type-argument modules.
+			for (entry in previous.enums)
+				if (entry.specializationOrigin != null) {
+					carriedEnumSpecializations.set(entry.name, true);
+					typedEnums.push(entry);
+				}
+		} else
+			session.enumRepresentations.restore(previous.enums, retained.enums);
+		session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases,
+			carriedSpecializations != null ? [for (c in previous.classes) c.name => true] : retained.classes);
+		for (cached in previous.classes) {
+			if (carriedSpecializations != null && cached.specializationOrigin != null) {
+				// On a lazy body-only restart (ADR 0025, F5.3c), no declaration changed: carry all restored
+				// specializations directly without materializing their origin or type-argument modules.
+				carriedSpecializations.set(cached.name, cached);
+				carried.push(cached);
+				for (method in cached.methods)
+					keptSpecializationMethods.set(method.name, true);
+				continue;
+			}
+			if (!retained.classes.exists(cached.name))
+				continue;
+			if (cached.specializationOrigin != null) {
+				if (cached.specializationArguments != null
+					&& session.classDecls.exists(cached.specializationOrigin)
+					&& session.representation.typeNamesExist(cached.specializationArguments)) {
+					var kept = keptSpecializations.get(cached.name);
+					if (kept != null && kept.output != null
+						&& kept.typed.specializationOrigin == cached.specializationOrigin)
+						session.representation.restoreKeptGenericOwner(cached.name, cached.specializationOrigin,
+							cached.specializationArguments);
+					else
+						session.representation.genericOwner(TInstance(NominalKind.Class,
+							DeclarationId.of(cached.specializationOrigin),
+							cached.specializationArguments));
+				}
+			} else if (carryClasses && (carriedSpecializations != null || !session.classDecls.exists(cached.name))) {
+				carried.push({
+					name: cached.name,
+					genericParameters: cached.genericParameters,
+					isValue: cached.isValue,
+					isFlat: cached.isFlat,
+					isPortable: cached.isPortable,
+					isNativeValue: cached.isNativeValue,
+					nativeLayouts: cached.nativeLayouts,
+					base: cached.base,
+					interfaces: cached.interfaces,
+					fields: cached.fields.copy(),
+					methods: cached.methods,
+					span: cached.span
+				});
+			}
+		}
+		return carried;
+	}
+
+	/**
+	 * The specialization the last build typed for `request`, which this build keeps with what typing it asked for: nothing it read
+	 * changed since, and it specializes the same declaration. Null when this build types it.
+	 */
+	public static function keptSpecialization(retained:Null<RetainedFromPrevious>,
+			request:TypeRepresentation.GenericOwnerRepresentation):Null<RetainedFromPrevious.OwnerSpecialization> {
+		var kept = retained == null ? null : retained.specializations.get(request.name);
+		return kept != null && kept.output != null && kept.typed.specializationOrigin == request.origin ? kept : null;
+	}
+
+	/**
+	 * The declarations a selected function is named under: every dotted prefix of each selected name. Checking a declaration
+	 * against every selected name would be quadratic (millions of string concatenations in a large program).
+	 */
+	public static function selectedOwners(selected:Null<Map<String, Bool>>):Map<String, Bool> {
+		var owners:Map<String, Bool> = [];
+		if (selected != null)
+			for (name in selected.keys()) {
+				var dot = name.indexOf(".");
+				while (dot >= 0) {
+					owners.set(name.substr(0, dot), true);
+					dot = name.indexOf(".", dot + 1);
+				}
+			}
+		return owners;
+	}
+
+	/**
+	 * The declaration each of the cached program's classes is typed from, or null for a generated class. The cached program lists
+	 * the declared classes first, in `parsed`'s order, so each is found at its position; they are looked up by name only when that
+	 * does not hold.
+	 */
+	public static function cachedDeclarations(parsed:Array<AstClass>, cached:Array<TypedClass>):Array<Null<AstClass>> {
+		var aligned = cached.length >= parsed.length, index = 0;
+		while (aligned && index < parsed.length) {
+			aligned = cached[index].name == parsed[index].name;
+			index++;
+		}
+		if (aligned)
+			return [for (index in 0...cached.length) index < parsed.length ? parsed[index] : null];
+		var parsedByName = [for (decl in parsed) decl.name => decl];
+		return [for (cachedClass in cached) parsedByName.get(cachedClass.name)];
+	}
+
+	/**
+	 * The cached classes this build types again: those a selected function is named under (`owners`), or whose file changed. The
+	 * others' unannotated fields keep the types they were typed with (`seedFieldTypes`), given before anything reads them.
+	 */
+	public static function classesToRefresh(declarations:Array<Null<AstClass>>, cached:Array<TypedClass>,
+			selected:Null<Map<String, Bool>>, owners:Map<String, Bool>, types:DeclarationTypeTable):Map<String, Bool> {
+		var refreshing:Map<String, Bool> = [];
+		for (index in 0...cached.length) {
+			var declaration = declarations[index], cachedClass = cached[index];
+			if (declaration == null)
+				continue;
+			var inferred = hasInferredField(declaration);
+			// The typed class holds a generic class's field types erased, not in its type parameters, so it is typed again.
+			if (declaration.typeParameters.length > 0 && inferred
+				|| selected != null
+				&& (owners.exists(cachedClass.name) || declaration.span.file.origin != cachedClass.span.file.origin))
+				refreshing.set(cachedClass.name, true);
+			else if (inferred)
+				seedFieldTypes(declaration, cachedClass, types);
+		}
+		return refreshing;
+	}
+
+	public static function hasInferredField(declaration:AstClass):Bool {
+		for (field in declaration.fields)
+			if (field.type == null && !field.isInline)
+				return true;
+		return false;
+	}
+
+	/**
+	 * Gives the unannotated fields of `declaration`, which this build does not type again, the types the previous build typed them
+	 * with: the declaration is unchanged and, by the invalidation rule, so is every type its initializers read
+	 * (docs/design/LAZY_DECLARATION_TYPING.md, "Warm builds: reused declarations").
+	 */
+	static function seedFieldTypes(declaration:AstClass, cachedClass:TypedClass, types:DeclarationTypeTable):Void {
+		var cachedList = cachedClass.fields,
+			cachedFields:Null<Map<String, TypedField>> = null;
+		for (index in 0...declaration.fields.length) {
+			var field = declaration.fields[index];
+			if (field.type == null) {
+				var cachedField = index < cachedList.length && cachedList[index].name == field.name
+					? cachedList[index] : {
+					if (cachedFields == null)
+					cachedFields = [for (entry in cachedList) entry.name => entry];
+				cachedFields.get(field.name);
+				};
+				if (cachedField != null)
+					types.seedField(DeclarationTypeTable.fieldKey(declaration.name, field), cachedField.type);
+			}
+		}
+	}
+
+	static function mergeRefreshedClass(refreshed:TypedClass, cachedClass:TypedClass,
+			selected:Null<Map<String, Bool>>):TypedClass {
+		var cachedMethods = [for (method in cachedClass.methods) method.name => method];
+		var methods = [
+			for (method in refreshed.methods)
+				selected == null
+				|| selected.exists(method.name) ? method : cachedMethods.exists(method.name)
+				? cachedMethods.get(method.name) : method
+		];
+		return {
+			name: refreshed.name,
+			genericParameters: refreshed.genericParameters,
+			isValue: refreshed.isValue,
+			isFlat: refreshed.isFlat,
+			isPortable: refreshed.isPortable,
+			isNativeValue: refreshed.isNativeValue,
+			nativeLayouts: cachedClass.nativeLayouts,
+			base: refreshed.base,
+			interfaces: refreshed.interfaces,
+			fields: refreshed.fields,
+			methods: methods,
+			span: refreshed.span
+		};
+	}
+
+	public static function refreshCachedClasses(declarations:Array<Null<AstClass>>, cached:Array<TypedClass>,
+			selected:Null<Map<String, Bool>>, refreshing:Map<String, Bool>,
+			requestBaseOwner:AstClass->Void,
+			typeClass:(AstClass, Null<Map<String, Bool>>) -> TypedClass):Array<TypedClass> {
+		return [for (index in 0...cached.length) {
+			var cachedClass = cached[index], declaration = declarations[index];
+			if (!refreshing.exists(cachedClass.name)) {
+				// A kept class extends what it extended, so the base specialization it names is asked for again.
+				if (declaration != null && declaration.base != null
+					&& (cachedClass.base == null
+					|| compiler.semantic.GeneratedNames.isOwnerSpecialization(cachedClass.base)))
+					requestBaseOwner(declaration);
+				cachedClass;
+			} else
+				mergeRefreshedClass(typeClass(declaration, selected), cachedClass, selected);
+		}];
+	}
+
+	/**
+	 * Refreshes classes when `keptTyped` holds restored source declarations for unchanged modules and `semantic` is lazily
+	 * materialized (ADR 0025, F5.3c): keeps unchanged restored classes without parsing their modules, refreshes only classes
+	 * with selected methods, and splices freshly typed unkept classes at their exact module-order positions.
+	 */
+	public static function refreshLazyPartialCachedClasses(session:TypingSession, parsed:Array<AstClass>,
+			cached:Array<TypedClass>, selected:Null<Map<String, Bool>>, refreshing:Map<String, Bool>,
+			owners:Map<String, Bool>, unkeptSources:Map<String, Bool>, lazySlots:Null<LazyDeclarationSlots>,
+			isExternClass:AstClass->Bool,
+			typeClass:(AstClass, Null<Map<String, Bool>>) -> TypedClass):Array<TypedClass> {
+		var keptClasses:Array<TypedClass> = [];
+		for (entry in cached) {
+			if (entry.specializationOrigin != null)
+				continue;
+			if (refreshing.exists(entry.name) || (selected != null && owners.exists(entry.name))) {
+				var declaration = session.classDecls.entry(entry.name);
+				if (declaration == null) {
+					keptClasses.push(entry);
+					continue;
+				}
+				keptClasses.push(mergeRefreshedClass(typeClass(declaration, selected), entry, selected));
+			} else
+				keptClasses.push(entry);
+		}
+		var additions:Array<{at:Int, item:TypedClass}> = [];
+		for (declaration in parsed) {
+			if (!unkeptSources.exists(declaration.span.file.origin.path) || isExternClass(declaration))
+				continue;
+			var at = lazySlots != null ? (lazySlots.classBefore.get(declaration.span.file.origin.path)
+				?? keptClasses.length) : keptClasses.length;
+			additions.push({at: at, item: typeClass(declaration, selected)});
+		}
+		return spliceLazy(keptClasses, additions);
+	}
+
+	/**
+	 * Refreshes classes when `keptTyped` holds restored source declarations for unchanged modules and `unkeptSources` names
+	 * the modules edited since the store was written (ADR 0025, F5.3): keeps unchanged restored classes and types only edited
+	 * or refreshed classes in `program.classes` order.
+	 */
+	public static function refreshPartialCachedClasses(parsed:Array<AstClass>, cached:Array<TypedClass>,
+			selected:Null<Map<String, Bool>>, refreshing:Map<String, Bool>,
+			unkeptSources:Map<String, Bool>, deferredBaseOwners:Array<AstClass>,
+			isExternClass:AstClass->Bool,
+			typeClass:(AstClass, Null<Map<String, Bool>>) -> TypedClass):Array<TypedClass> {
+		var cachedByName:Map<String, TypedClass> = [
+			for (entry in cached)
+				if (entry.specializationOrigin == null) entry.name => entry
+		];
+		var result:Array<TypedClass> = [];
+		for (declaration in parsed) {
+			if (isExternClass(declaration))
+				continue;
+			var cachedClass = unkeptSources.exists(declaration.span.file.origin.path)
+				? null : cachedByName.get(declaration.name);
+			if (cachedClass != null && !refreshing.exists(cachedClass.name)) {
+				if (declaration.base != null
+					&& (cachedClass.base == null
+					|| compiler.semantic.GeneratedNames.isOwnerSpecialization(cachedClass.base)))
+					deferredBaseOwners.push(declaration);
+				result.push(cachedClass);
+			} else {
+				var refreshed = typeClass(declaration, selected);
+				result.push(cachedClass == null ? refreshed : mergeRefreshedClass(refreshed, cachedClass, selected));
+			}
+		}
+		return result;
+	}
+
+	public static function bindCachedNativeLayouts(session:TypingSession, classes:Array<TypedClass>):Void
+		for (classDecl in classes)
+			if (classDecl.isNativeValue || classDecl.isFlat)
+				for (layout in classDecl.nativeLayouts)
+					if (layout.target == session.nativeAbiTarget)
+						session.registerNativeLayout(classDecl.name, layout);
+
+	/** Indexes previous build's declared classes by name when no declarations are kept, for field-initializer reuse. */
+	public static function indexPreviousClasses(keptTyped:Null<TypedDeclarations>,
+			retained:Null<RetainedFromPrevious>, selected:Null<Map<String, Bool>>):Null<Map<String, TypedClass>> {
+		if (keptTyped != null || retained == null || selected == null)
+			return null;
+		return [
+			for (cached in retained.declarations.classes)
+				if (cached.specializationOrigin == null) cached.name => cached
+		];
+	}
+
+	static function matchesPreviousField(candidate:TypedField, field:AstField):Bool
+		return candidate.initializer != null
+			&& candidate.isStatic == field.isStatic
+			&& candidate.isInline == field.isInline
+			&& candidate.isFinal == field.isFinal
+			&& candidate.readAccess == field.readAccess
+			&& candidate.writeAccess == field.writeAccess
+			&& candidate.span.file.origin == field.span.file.origin
+			&& candidate.span.start == field.span.start
+			&& candidate.span.end == field.span.end;
+
+	/** Seeds unannotated, unchanged non-generic class field initializers from the previous build so signature edits skip re-typing them. */
+	public static function seedUnchangedFields(declarations:Array<AstClass>, previous:Map<String, TypedClass>,
+			selected:Map<String, Bool>, types:DeclarationTypeTable):Void {
+		for (classDecl in declarations) {
+			if (classDecl.isExtern == true || classDecl.typeParameters.length > 0)
+				continue;
+			var prevClass = previous.get(classDecl.name);
+			if (prevClass == null)
+				continue;
+			for (field in classDecl.fields) {
+				if (field.type != null || field.isInline || field.initializer == null)
+					continue;
+				if (selected.exists(InitializerUnit.of(classDecl.name, field.name)))
+					continue;
+				for (candidate in prevClass.fields)
+					if (candidate.name == field.name) {
+						if (matchesPreviousField(candidate, field))
+							types.seedFieldUnit(classDecl.name, field, {
+								type: candidate.type,
+								initializer: candidate.initializer,
+								warnings: candidate.warnings,
+								output: null
+							});
+						break;
+					}
+			}
+		}
+	}
+
+	/** Returns the matching typed field from `previousClass` if its initializer is unchanged and not selected for retyping. */
+	public static function findReusableField(previousClass:Null<TypedClass>, className:String, field:AstField,
+			type:CompilerType, selected:Null<Map<String, Bool>>):Null<TypedField> {
+		if (previousClass == null || field.type == null || selected == null)
+			return null;
+		if (selected.exists(InitializerUnit.of(className, field.name)))
+			return null;
+		for (candidate in previousClass.fields)
+			if (candidate.name == field.name)
+				return matchesPreviousField(candidate, field) && TypeRelations.equals(candidate.type, type)
+					? candidate : null;
+		return null;
+	}
+
+	/**
+	 * Types class bodies in parallel across worker typers, draining each class's `ClassBodyDelta` and merging
+	 * deltas and worker end-state back into `session` in deterministic class declaration order.
+	 */
+	public static function typeClassBodiesParallel<TWorker>(session:TypingSession, classes:Array<TypedClass>,
+			classDeclarations:Array<Null<AstClass>>, threads:Int, @:escaping createWorker:() -> TWorker,
+			@:escaping workerSession:TWorker->TypingSession,
+			@:escaping typeSingle:(TWorker, AstClass, TypedClass, Array<TypingOutput>) -> Null<Array<TypedFunction>>,
+			methods:Array<Null<Array<TypedFunction>>>, outputs:Array<Array<TypingOutput>>):Void {
+		session.prewarmForParallel();
+		var deltas:Array<Null<TypingSession.ClassBodyDelta>> = [for (_ in classes) null],
+			workers:Array<TWorker> = [for (_ in 0...threads) createWorker()],
+			nextWorker = 0,
+			workersLock = new sys.thread.Mutex();
+		compiler.core.Parallel.forEachWith(classes.length, threads, () -> {
+			workersLock.acquire();
+			var worker = nextWorker < workers.length ? workers[nextWorker++] : createWorker();
+			workersLock.release();
+			return worker;
+		}, (index, worker) -> {
+			var declaration = classDeclarations[index];
+			if (declaration != null) {
+				var classOutputs:Array<TypingOutput> = [];
+				methods[index] = typeSingle(worker, declaration, classes[index], classOutputs);
+				outputs[index] = classOutputs;
+				deltas[index] = workerSession(worker).drainClassDelta();
+			}
+		}, 4);
+		for (index in 0...classes.length) {
+			var delta = deltas[index];
+			if (delta != null)
+				session.mergeClassDelta(delta);
+		}
+		for (worker in workers)
+			session.mergeWorkerEndState(workerSession(worker));
+	}
+}
