@@ -1073,6 +1073,25 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
   - On the self-compile restart, `prepare` dropped 5.2× (`1,217 ms → 232 ms`) and `prepare-bytes` dropped 8.1×
     (`647 MB → 80 MB`).
 
+#### Cold-save compaction & codec fast path (format v28)
+
+- Auditing a cold self-compile whole-segment save (`4,870 ms`, `323.8 MB` for `53,335` stored IR bodies) showed `ir-functions`
+  (`2,394 ms`, `142.2 MB`: `IrBodyCodec.writeSharedCompressed` `2,288 ms` with `100%` unedited compacted bodies, `IrIdentityWriter`
+  `28.3 MB` uncompressed of which `21.9 MB` is `POSITION_TABLE`, and `614,574` un-deduplicated version entries = `4.9 MB`) and
+  `hl-lowered` (`343 ms`, `75.9 MB` uncompressed) as the two largest cold-save costs.
+- Landed in format v28 without changing any restart invariant (`0` parsed, `0` sections encoded, `0` stored bodies decoded on
+  settled restart; `1` retyped / `17` parsed on 1-file body edit; `--check-reuse --shift-store-ids` byte-identical):
+  - **Per-function LZ4 compression of `hl-lowered`** (`HlLoweredStore`) with reused scratch buffers and debug-location dedup map:
+    `hl-lowered` shrank `75.9 MB → 38.1 MB` (`-49.8%`, `2.0×` smaller) while keeping lazy per-function decoding.
+  - **LZ4 compression of the shared `IrIdentityWriter` table** in `IrFunctionTable`: `28.3 MB → 11.0 MB` (`-61.0%`, `2.56×` smaller),
+    untouched on settled restarts due to lazy table loading.
+  - **O(1) stamped deduplication of `IrFunctionTable.versions`**: `614,574 → 49,883` entries (`-91.9%`, `-4.5 MB`, `45 ms → 2 ms`).
+  - **Compacted (`!body.edited`) fast path in `IrBodyCodec`** (bulk `writeTo` block copies for 6 columns and flat `0...rows` pass)
+    plus `IrColumn`-backed `IrIdentityWriter` tables, `IdIndices.resize`, and symbol-indexed `generatedReasonSymbol()` caching:
+    `IrBodyCodec.writeSharedCompressed` dropped `2,288 ms → 1,984 ms` (`-304 ms`, `-13.3%`).
+- Overall on the compiler self-build: whole-segment size dropped **`323.8 MB → 264.3 MB` (`-59.5 MB`, `-18.4%`)** and cold-save
+  wall time dropped **`4,870 ms → 4,497 ms` (`-373 ms`, `-7.7%`)** (including `blockChecksum` + stream I/O `253 ms → 194 ms`).
+
 ## Consequences
 
 - An idle server exit, a crash and a one-shot build all start from the last build's results instead of from sources.

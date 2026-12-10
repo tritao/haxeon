@@ -122,6 +122,10 @@ abstract IrPosition(Int) {
 	public function generatedReason():Null<String>
 		return isGenerated() ? IrSymbol.at(field(IrPositionTable.FLAGS) >>> IrPositionTable.REASON_SHIFT).name : null;
 
+	/** The `IrSymbol` id of why the compiler generated the row, or -1 for a translation of source. */
+	public inline function generatedReasonSymbol():Int
+		return isGenerated() ? (field(IrPositionTable.FLAGS) >>> IrPositionTable.REASON_SHIFT) : -1;
+
 	/** The location's anchor (`SourceLocation.anchor`); meaningful only when `located`. */
 	public inline function anchor():Int
 		return field(IrPositionTable.ANCHOR);

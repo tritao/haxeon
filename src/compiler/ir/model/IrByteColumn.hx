@@ -56,6 +56,10 @@ abstract IrByteColumn(IrByteColumnStorage) {
 	public inline function release():Void
 		this.release();
 
+	/** Copies the column's `length` bytes into `target` from byte `at`. */
+	public inline function writeTo(target:haxe.io.Bytes, at:Int):Void
+		this.writeTo(target, at);
+
 	/** A byte column of the `count` bytes of `bytes` from byte `at`, which must hold them: a stored column read as it lies. */
 	public static function ofBytes(bytes:haxe.io.Bytes, at:Int, count:Int):IrByteColumn {
 		if (at < 0 || count < 0 || at + count > bytes.length)
@@ -164,6 +168,10 @@ private class IrByteColumnStorage extends Span<UInt8> {
 		length = count;
 	}
 
+	public function writeTo(target:haxe.io.Bytes, at:Int):Void
+		if (length > 0)
+			CollectedBlocks.copy((target.getData():RawPtr<UInt8>), at, base, 0, length);
+
 	public function copy():IrByteColumnStorage {
 		var result = new IrByteColumnStorage();
 		if (length > 0) {
@@ -230,6 +238,10 @@ private class IrByteColumnStorage {
 		result.assign(this);
 		return result;
 	}
+
+	public function writeTo(target:haxe.io.Bytes, at:Int):Void
+		for (index in 0...values.length)
+			target.set(at + index, values[index]);
 
 	public function release():Void
 		values.truncate(0);

@@ -27,6 +27,7 @@ import compiler.ir.model.SourceProvenance.SourceLocation;
  * targets]. Operands are the row's input values, in a fixed order per opcode, the output left out.
  */
 @:allow(compiler.ir.model.IrBodyBuilder)
+@:allow(compiler.ir.codec.IrBodyCodec)
 @:nullSafety(Strict)
 class IrBody {
 	/** The `nextRow` of a row no block holds any more. */

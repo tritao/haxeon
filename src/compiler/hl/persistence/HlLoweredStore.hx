@@ -35,21 +35,132 @@ class HlLoweredStore extends QueryObjectTable {
 
 	final anchors = new StoreNumbers();
 
+	/** Reused scratch buffers for per-function payload packing and LZ4 compression during `write`. */
+	static inline final COMPRESS_THRESHOLD = 128;
+
+	var rawScratch = haxe.io.Bytes.alloc(0);
+	#if hl
+	var packedScratch = haxe.io.Bytes.alloc(0);
+	#end
+	final debugDistinct = new Map<Int, Int>();
+	final debugOrder:Array<HlDebugLocation> = [];
+	final debugRuns:Array<Int> = [];
+
 	public function new(keys:HlRequestKeys, functions:IrFunctionTable) {
 		super(NAME);
 		this.keys = keys;
 		this.functions = functions;
 	}
 
-	/** Writes `entry` of `hl-lowered`. */
+	/** Writes `entry` of `hl-lowered`, packing and LZ4-compressing its integer/bytecode payload per function. */
 	public function write(entry:HlLoweredFunction, output:QueryStoreWriter):Void {
 		output.text(entry.name);
 		output.int(functions.numberOf(entry.source));
-		writeFunction(entry.fn, output);
-		output.int(entry.keys.length);
+		var fn = entry.fn, body = fn.body, locations = fn.debugLocations;
+		debugDistinct.clear();
+		debugOrder.truncate(0);
+		debugRuns.truncate(0);
+		for (location in locations) {
+			var key:Int = cast location;
+			if (!debugDistinct.exists(key)) {
+				debugDistinct.set(key, debugOrder.length);
+				debugOrder.push(location);
+			}
+		}
+		var at = 0;
+		while (at < locations.length) {
+			var location = locations[at], end = at + 1;
+			while (end < locations.length && locations[end] == location)
+				end++;
+			var key:Int = cast location;
+			debugRuns.push(debugDistinct.get(key) ?? 0);
+			debugRuns.push(end - at);
+			at = end;
+		}
+		var opcodesLen = body.opcodes.length, opcodesPadded = (opcodesLen + 3) & ~3;
+		var payloadSize = 8
+			+ 4 + fn.registers.length * 4
+			+ 4 + opcodesPadded
+			+ 20 + (body.a.length + body.b.length + body.c.length + body.d.length + body.pool.length) * 4
+			+ 4 + debugOrder.length * 36
+			+ 4 + debugRuns.length * 4
+			+ 4 + fn.debugAssignments.length * 12
+			+ 4 + entry.keys.length * 4
+			+ 4 + entry.answers.length * 4;
+		if (rawScratch.length < payloadSize)
+			rawScratch = haxe.io.Bytes.alloc(payloadSize + (payloadSize >> 2));
+		var buf = rawScratch, pos = 0;
+		inline function putInt(value:Int):Void {
+			buf.setInt32(pos, value);
+			pos += 4;
+		}
+		inline function putInts(values:Array<Int>):Void {
+			putInt(values.length);
+			for (value in values)
+				putInt(value);
+		}
+		inline function putColumn(column:IrColumn):Void {
+			putInt(column.length);
+			if (column.length > 0) {
+				column.writeTo(buf, pos);
+				pos += column.length * 4;
+			}
+		}
+		putInt(fn.type);
+		putInt(fn.functionIndex);
+		putInts(fn.registers);
+		putInt(opcodesLen);
+		if (opcodesLen > 0)
+			buf.blit(pos, body.opcodes, 0, opcodesLen);
+		if (opcodesPadded > opcodesLen)
+			buf.fill(pos + opcodesLen, opcodesPadded - opcodesLen, 0);
+		pos += opcodesPadded;
+		putColumn(body.a);
+		putColumn(body.b);
+		putColumn(body.c);
+		putColumn(body.d);
+		putColumn(body.pool);
+		putInt(debugOrder.length);
+		for (location in debugOrder) {
+			putInt(anchors.numberOf(location.anchor));
+			putInt(location.line);
+			putInt(location.column);
+			putInt(location.endLine);
+			putInt(location.endColumn);
+			putInt(location.start);
+			putInt(location.end);
+			putInt(location.flags);
+			putInt(location.generatedText ? 1 : 0);
+		}
+		putInts(debugRuns);
+		putInt(fn.debugAssignments.length);
+		for (assignment in fn.debugAssignments) {
+			putInt(assignment.name);
+			putInt(assignment.position);
+			putInt(assignment.scopeEnd);
+		}
+		putInt(entry.keys.length);
 		for (key in entry.keys)
-			output.int(requests.numberOf(key));
-		writeInts(output, entry.answers);
+			putInt(requests.numberOf(key));
+		putInts(entry.answers);
+		#if hl
+		if (payloadSize >= COMPRESS_THRESHOLD) {
+			var maxPacked = portable.Lz4.maxCompressedSize(payloadSize);
+			if (packedScratch.length < maxPacked)
+				packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
+			var packedSize = portable.Lz4.compressInto(buf, payloadSize, packedScratch, portable.Lz4.FAST);
+			if (packedSize > 0 && packedSize < payloadSize) {
+				output.int(payloadSize);
+				var view = #if haxeon haxe.io.Bytes.view(packedScratch, 0, packedSize) #else packedScratch.sub(0,
+					packedSize) #end;
+				output.bytes(view);
+				return;
+			}
+		}
+		#end
+		output.int(0);
+		var rawView = #if haxeon haxe.io.Bytes.view(buf, 0, payloadSize) #else buf.sub(0, payloadSize) #end;
+		output.bytes(rawView);
 	}
 
 	/** Reads an entry `write` wrote. */
@@ -68,9 +179,95 @@ class HlLoweredStore extends QueryObjectTable {
 	}
 
 	function readWith(input:QueryStoreReader, requestIds:Array<Int>, anchorIds:Array<Int>):HlLoweredFunction {
-		var name = input.text(), source = functions.loadedAt(input.int()), fn = readFunction(input, anchorIds);
-		var keys = [for (_ in 0...input.int()) StoreNumbers.idAt(requestIds, input.int())];
-		return new HlLoweredFunction(name, source, fn, keys, readInts(input));
+		var name = input.text(), source = functions.loadedAt(input.int());
+		var uncompressedSize = input.int();
+		if (uncompressedSize < 0)
+			throw new InternalError("invalid uncompressed HL lowered size in query store");
+		var raw = input.bytesInPlace();
+		var payload = if (uncompressedSize > 0) {
+			#if hl
+			portable.Lz4.decompress(raw, 0, raw.length, uncompressedSize);
+			#else
+			throw new InternalError("cannot decompress LZ4 HL lowered payload on this target");
+			#end
+		} else {
+			raw;
+		};
+		var pos = 0, limit = payload.length;
+		inline function nextInt():Int {
+			if (pos + 4 > limit)
+				throw new InternalError("truncated HL lowered payload in query store");
+			var value = payload.getInt32(pos);
+			pos += 4;
+			return value;
+		}
+		inline function nextInts():Array<Int> {
+			var count = nextInt();
+			if (count < 0 || pos + count * 4 > limit)
+				throw new InternalError("truncated HL lowered ints in query store");
+			var out = [for (_ in 0...count) nextInt()];
+			return out;
+		}
+		inline function nextColumn():IrColumn {
+			var count = nextInt();
+			if (count < 0 || pos + count * 4 > limit)
+				throw new InternalError("truncated HL lowered column in query store");
+			if (count == 0)
+				return HlBody.EMPTY_COLUMN;
+			var col = IrColumn.ofBytes(payload, pos, count);
+			pos += count * 4;
+			return col;
+		}
+		var type = nextInt(), functionIndex = nextInt(), registers = nextInts();
+		var opcodesLen = nextInt(), opcodesPadded = (opcodesLen + 3) & ~3;
+		if (opcodesLen < 0 || pos + opcodesPadded > limit)
+			throw new InternalError("truncated HL lowered opcodes in query store");
+		var opcodes = #if haxeon uncompressedSize == 0 ? haxe.io.Bytes.view(payload, pos,
+			opcodesLen) : payload.sub(pos, opcodesLen) #else payload.sub(pos, opcodesLen) #end;
+		pos += opcodesPadded;
+		var a = nextColumn(), b = nextColumn(), c = nextColumn(), d = nextColumn(), pool = nextColumn();
+		var body = new HlBody(opcodes, a, b, c, d, pool);
+		var orderCount = nextInt();
+		if (orderCount < 0)
+			throw new InternalError("invalid debug location count in query store");
+		var order:Array<HlDebugLocation> = [];
+		for (_ in 0...orderCount) {
+			var anchor = StoreNumbers.idAt(anchorIds, nextInt()),
+				line = nextInt(),
+				column = nextInt(),
+				endLine = nextInt(),
+				endColumn = nextInt(),
+				start = nextInt(),
+				end = nextInt(),
+				flags = nextInt(),
+				generatedText = nextInt() != 0;
+			order.push(HlDebugLocation.of(compiler.ir.model.IrPosition.make(true, anchor, start, end, line, column,
+				endLine, endColumn, generatedText, flags == 1 ? HlDebugLocation.GENERATED : null)));
+		}
+		var runs = nextInts(), locations:Array<HlDebugLocation> = [], at = 0;
+		while (at + 1 < runs.length) {
+			var index = runs[at], count = runs[at + 1];
+			if (index < 0 || index >= order.length || count <= 0)
+				throw new InternalError("invalid debug locations in query store");
+			for (_ in 0...count)
+				locations.push(order[index]);
+			at += 2;
+		}
+		var assignCount = nextInt();
+		if (assignCount < 0)
+			throw new InternalError("invalid debug assignment count in query store");
+		var assignments:Array<HlDebugAssignment> = [];
+		for (_ in 0...assignCount) {
+			var assignName = nextInt(), assignPos = nextInt(), scopeEnd = nextInt();
+			assignments.push({name: assignName, position: assignPos, scopeEnd: scopeEnd});
+		}
+		var fn = HlFunction.ofBody(type, functionIndex, registers, body, locations, assignments);
+		var keyCount = nextInt();
+		if (keyCount < 0)
+			throw new InternalError("invalid request key count in query store");
+		var keys = [for (_ in 0...keyCount) StoreNumbers.idAt(requestIds, nextInt())];
+		var answers = nextInts();
+		return new HlLoweredFunction(name, source, fn, keys, answers);
 	}
 
 	function save(output:QueryStoreWriter):Void {
@@ -83,6 +280,13 @@ class HlLoweredStore extends QueryObjectTable {
 			output.text(anchor.path);
 			output.text(anchor.key);
 		}
+		rawScratch = haxe.io.Bytes.alloc(0);
+		#if hl
+		packedScratch = haxe.io.Bytes.alloc(0);
+		#end
+		debugDistinct.clear();
+		debugOrder.truncate(0);
+		debugRuns.truncate(0);
 	}
 
 	function load(input:QueryStoreReader):Void {
@@ -234,127 +438,6 @@ class HlLoweredStore extends QueryObjectTable {
 				MethodSlotKnown(typeName, name, answer);
 			case other: throw new InternalError('invalid request kind $other in query store');
 		};
-
-	function writeFunction(fn:HlFunction, output:QueryStoreWriter):Void {
-		output.int(fn.type);
-		output.int(fn.functionIndex);
-		writeInts(output, fn.registers);
-		writeBody(fn.body, output);
-		// The locations, each once, then which one each opcode has, in runs: one location serves an opcode run of its position.
-		// A location is an interned position: equal locations are one Int.
-		var locations = fn.debugLocations,
-			distinct = new Map<Int, Int>(),
-			order:Array<HlDebugLocation> = [];
-		for (location in locations) {
-			var key:Int = cast location;
-			if (!distinct.exists(key)) {
-				distinct.set(key, order.length);
-				order.push(location);
-			}
-		}
-		output.int(order.length);
-		for (location in order) {
-			output.int(anchors.numberOf(location.anchor));
-			output.int(location.line);
-			output.int(location.column);
-			output.int(location.endLine);
-			output.int(location.endColumn);
-			output.int(location.start);
-			output.int(location.end);
-			output.int(location.flags);
-			output.int(location.generatedText ? 1 : 0);
-		}
-		var runs:Array<Int> = [], at = 0;
-		while (at < locations.length) {
-			var location = locations[at], end = at + 1;
-			while (end < locations.length && locations[end] == location)
-				end++;
-			var key:Int = cast location;
-			runs.push(distinct.get(key) ?? 0);
-			runs.push(end - at);
-			at = end;
-		}
-		writeInts(output, runs);
-		output.int(fn.debugAssignments.length);
-		for (assignment in fn.debugAssignments) {
-			output.int(assignment.name);
-			output.int(assignment.position);
-			output.int(assignment.scopeEnd);
-		}
-	}
-
-	function readFunction(input:QueryStoreReader, anchorIds:Array<Int>):HlFunction {
-		var type = input.int(), functionIndex = input.int(), registers = readInts(input);
-		var body = readBody(input);
-		var order:Array<HlDebugLocation> = [];
-		for (_ in 0...input.int()) {
-			var anchor = StoreNumbers.idAt(anchorIds, input.int()),
-				line = input.int(),
-				column = input.int(),
-				endLine = input.int(),
-				endColumn = input.int(),
-				start = input.int(),
-				end = input.int(),
-				flags = input.int(),
-				generatedText = input.int() != 0;
-			order.push(HlDebugLocation.of(compiler.ir.model.IrPosition.make(true, anchor, start, end, line, column,
-				endLine,
-				endColumn, generatedText, flags == 1 ? HlDebugLocation.GENERATED : null)));
-		}
-		var runs = readInts(input), locations:Array<HlDebugLocation> = [], at = 0;
-		while (at + 1 < runs.length) {
-			var index = runs[at], count = runs[at + 1];
-			if (index < 0 || index >= order.length || count <= 0)
-				throw new InternalError("invalid debug locations in query store");
-			for (_ in 0...count)
-				locations.push(order[index]);
-			at += 2;
-		}
-		var assignments:Array<HlDebugAssignment> = [];
-		for (_ in 0...input.int()) {
-			var name = input.int(), position = input.int(), scopeEnd = input.int();
-			assignments.push({name: name, position: position, scopeEnd: scopeEnd});
-		}
-		return HlFunction.ofBody(type, functionIndex, registers, body, locations, assignments);
-	}
-
-	/** A body as its columns: the opcodes' bytes, then each operand column; an unused column (`HlBody`) is written empty. */
-	static function writeBody(body:HlBody, output:QueryStoreWriter):Void {
-		output.bytes(body.opcodes);
-		writeColumn(body.a, output);
-		writeColumn(body.b, output);
-		writeColumn(body.c, output);
-		writeColumn(body.d, output);
-		writeColumn(body.pool, output);
-	}
-
-	function readBody(input:QueryStoreReader):HlBody {
-		var opcodes = input.bytesInPlace();
-		var a = readColumn(input),
-			b = readColumn(input),
-			c = readColumn(input),
-			d = readColumn(input),
-			pool = readColumn(input);
-		return new HlBody(opcodes, a, b, c, d, pool);
-	}
-
-	static function writeColumn(column:IrColumn, output:QueryStoreWriter):Void
-		output.laidOut(column.length * 4, (bytes, at) -> column.writeTo(bytes, at));
-
-	static function readColumn(input:QueryStoreReader):IrColumn {
-		var bytes = input.bytesInPlace();
-		if (bytes.length == 0)
-			return HlBody.EMPTY_COLUMN;
-		return IrColumn.ofBytes(bytes, 0, bytes.length >> 2);
-	}
-
-	static function writeInts(output:QueryStoreWriter, values:Array<Int>):Void {
-		output.int(values.length);
-		output.ints(values, 0, values.length);
-	}
-
-	static function readInts(input:QueryStoreReader):Array<Int>
-		return [for (_ in 0...input.int()) input.int()];
 
 	static function writeOptional(output:QueryStoreWriter, value:Null<Int>):Void {
 		output.int(value == null ? 0 : 1);

@@ -282,24 +282,50 @@ class IrBodyCodec {
 		for (index in 0...body.argumentCount())
 			named[body.argument(index)] = true;
 		var rows = 0, operands = 0, ints = 0, floats = 0, strings = 0;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				rows++;
-				var output = body.output(row);
-				if (output.exists())
+		if (!body.edited) {
+			var opcodesCol = body.opcodes,
+				outputsCol = body.outputs,
+				operandPoolCol = body.operandPool;
+			rows = opcodesCol.length;
+			operands = operandPoolCol.length;
+			for (row in 0...rows) {
+				var output = outputsCol[row];
+				if (output >= 0)
 					named[output] = true;
-				var count = body.operandCount(row);
-				operands += count;
-				for (operand in 0...count)
-					named[body.operand(row, operand)] = true;
-				switch body.opcode(row).aux() {
-					case FloatIndex: floats++;
-					case StringIndex: strings++;
-					case IntRun, SymbolRun: ints += body.runLength(row);
-					case Plain, TypeId, SymbolId, SymbolFlag:
+			}
+			for (index in 0...operands)
+				named[operandPoolCol[index]] = true;
+			if (body.floats.length > 0 || body.strings.length > 0 || body.ints.length > 0) {
+				for (row in 0...rows) {
+					var op:IrOpcode = opcodesCol[row];
+					switch op.aux() {
+						case FloatIndex: floats++;
+						case StringIndex: strings++;
+						case IntRun, SymbolRun: ints += body.runLength(row);
+						case Plain, TypeId, SymbolId, SymbolFlag:
+					}
 				}
-				row = body.nextRow(row);
+			}
+		} else {
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					rows++;
+					var output = body.output(row);
+					if (output.exists())
+						named[output] = true;
+					var count = body.operandCount(row);
+					operands += count;
+					for (operand in 0...count)
+						named[body.operand(row, operand)] = true;
+					switch body.opcode(row).aux() {
+						case FloatIndex: floats++;
+						case StringIndex: strings++;
+						case IntRun, SymbolRun: ints += body.runLength(row);
+						case Plain, TypeId, SymbolId, SymbolFlag:
+					}
+					row = body.nextRow(row);
+				}
 			}
 		}
 		if (!fingerprint)
@@ -347,6 +373,7 @@ class IrBodyCodec {
 		}
 
 		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
+		var valueTypesCol = body.valueTypes, valueNamesArr = body.valueNames;
 		for (id in 0...namedLength) {
 			if (!named[id]) {
 				bytes.setInt32(types + id * 4, -1);
@@ -354,17 +381,13 @@ class IrBodyCodec {
 					bytes.setInt32(names + id * 4, -1);
 				continue;
 			}
-			var value = IrValueId.of(id), typeId = body.valueTypeId(value);
+			var typeId = valueTypesCol[id];
 			if (typeId < 0)
 				throw new InternalError('IR body ${body.name} names value $id, which has no type');
 			bytes.setInt32(types + id * 4, type(typeId));
 			if (!fingerprint)
-				bytes.setInt32(names + id * 4, string(body.valueName(value)));
+				bytes.setInt32(names + id * 4, string(valueNamesArr[id]));
 		}
-		at = base + offsets[ARGUMENTS];
-		for (index in 0...body.argumentCount())
-			bytes.setInt32(at + index * 4, body.argument(index));
-
 		var blockIds = base + offsets[BLOCK_IDS],
 			blockRows = base + offsets[BLOCK_ROWS],
 			opcodes = base + offsets[OPCODES],
@@ -378,24 +401,55 @@ class IrBodyCodec {
 		floatsAt = base + offsets[FLOATS];
 		stringsAt = base + offsets[STRINGS];
 		ints = floats = strings = 0;
-		var written = 0, operandCount = 0;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), first = written;
-			while (row >= 0) {
-				var at = written * 4;
-				bytes.set(opcodes + written, body.opcode(row));
-				bytes.setInt32(outputs + at, body.output(row));
-				for (operand in 0...body.operandCount(row))
-					bytes.setInt32(operands + 4 * operandCount++, body.operand(row, operand));
-				bytes.setInt32(operandEnds + at, operandCount);
-				bytes.setInt32(auxes + at, aux(body, row));
-				if (!fingerprint)
-					bytes.setInt32(positions + at, identities.position(body.position(row)));
-				written++;
-				row = body.nextRow(row);
+		if (!body.edited) {
+			body.argumentIds.writeTo(bytes, base + offsets[ARGUMENTS]);
+			body.blockIds.writeTo(bytes, blockIds);
+			var blockCount = body.blockIds.length,
+				firstRows = body.blockFirstRows,
+				lastRows = body.blockLastRows;
+			for (block in 0...blockCount) {
+				var first = firstRows[block];
+				bytes.setInt32(blockRows + block * 4, first < 0 ? 0 : lastRows[block] - first + 1);
 			}
-			bytes.setInt32(blockIds + block * 4, body.blockId(block));
-			bytes.setInt32(blockRows + block * 4, written - first);
+			body.opcodes.writeTo(bytes, opcodes);
+			body.outputs.writeTo(bytes, outputs);
+			body.operandEnds.writeTo(bytes, operandEnds);
+			body.operandPool.writeTo(bytes, operands);
+			var rowCount = body.opcodes.length, posCol = body.positions;
+			if (!fingerprint) {
+				for (row in 0...rowCount) {
+					var rowAt = row * 4;
+					bytes.setInt32(auxes + rowAt, aux(body, row));
+					bytes.setInt32(positions + rowAt,
+						identities.position(compiler.ir.model.IrPosition.ofInt(posCol[row])));
+				}
+			} else {
+				for (row in 0...rowCount)
+					bytes.setInt32(auxes + row * 4, aux(body, row));
+			}
+		} else {
+			at = base + offsets[ARGUMENTS];
+			for (index in 0...body.argumentCount())
+				bytes.setInt32(at + index * 4, body.argument(index));
+			var written = 0, operandCount = 0;
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block), first = written;
+				while (row >= 0) {
+					var rowAt = written * 4;
+					bytes.set(opcodes + written, body.opcode(row));
+					bytes.setInt32(outputs + rowAt, body.output(row));
+					for (operand in 0...body.operandCount(row))
+						bytes.setInt32(operands + 4 * operandCount++, body.operand(row, operand));
+					bytes.setInt32(operandEnds + rowAt, operandCount);
+					bytes.setInt32(auxes + rowAt, aux(body, row));
+					if (!fingerprint)
+						bytes.setInt32(positions + rowAt, identities.position(body.position(row)));
+					written++;
+					row = body.nextRow(row);
+				}
+				bytes.setInt32(blockIds + block * 4, body.blockId(block));
+				bytes.setInt32(blockRows + block * 4, written - first);
+			}
 		}
 		if (!fingerprint) {
 			at = base + offsets[BINDINGS];

@@ -33,6 +33,11 @@ class IrFunctionTable extends QueryObjectTable {
 	 */
 	var versions:Array<Int> = [];
 
+	/** Stamped by `versionStamp` to deduplicate `versions` in O(1) per segment without clearing. */
+	final versionSeen:Array<Int> = [];
+
+	var versionStamp = 1;
+
 	/** While a segment loads: by saved `IrFunction.version`, its loaded function number + 1 (0 for unset). */
 	var loadedVersions:Array<Int> = [];
 
@@ -131,8 +136,18 @@ class IrFunctionTable extends QueryObjectTable {
 	 * start at 1), such as a fact's mark for none, and reads back as it is.
 	 */
 	public function version(version:Int, output:QueryStoreWriter):Void {
-		if (version > 0)
-			versions.push(version);
+		if (version > 0) {
+			if (version >= versionSeen.length) {
+				var old = versionSeen.length;
+				versionSeen.resize(version + 1 + (version >> 2));
+				for (i in old...versionSeen.length)
+					versionSeen[i] = 0;
+			}
+			if (versionSeen[version] != versionStamp) {
+				versionSeen[version] = versionStamp;
+				versions.push(version);
+			}
+		}
 		output.int(version);
 	}
 
@@ -253,7 +268,28 @@ class IrFunctionTable extends QueryObjectTable {
 		output.int(next - pending.length);
 		output.int(pending.length);
 		IrBodyCodec.writeSharedCompressed(pendingBodies, identities, output);
-		output.bytes(identities.toBytes());
+		var idBytes = identities.toBytes();
+		#if hl
+		if (idBytes.length >= 128) {
+			var maxPacked = portable.Lz4.maxCompressedSize(idBytes.length);
+			var packed = haxe.io.Bytes.alloc(maxPacked);
+			var packedSize = portable.Lz4.compressInto(idBytes, idBytes.length, packed, portable.Lz4.FAST);
+			if (packedSize > 0 && packedSize < idBytes.length) {
+				output.int(idBytes.length);
+				var view = #if haxeon haxe.io.Bytes.view(packed, 0, packedSize) #else packed.sub(0, packedSize) #end;
+				output.bytes(view);
+			} else {
+				output.int(0);
+				output.bytes(idBytes);
+			}
+		} else {
+			output.int(0);
+			output.bytes(idBytes);
+		}
+		#else
+		output.int(0);
+		output.bytes(idBytes);
+		#end
 		output.ints(functionBodies, 0, functionBodies.length);
 		var mapped:Array<Int> = [];
 		for (version in versions)
@@ -267,6 +303,7 @@ class IrFunctionTable extends QueryObjectTable {
 		pending = [];
 		pendingBodies = [];
 		versions = [];
+		versionStamp++;
 		writing = null;
 	}
 
@@ -284,7 +321,20 @@ class IrFunctionTable extends QueryObjectTable {
 			bodies.push(input.bytesInPlace());
 		}
 		var headersBytes = input.bytesInPlace();
-		var identities = IrIdentityReader.of(input.bytesInPlace());
+		var idUncompressedSize = input.int();
+		if (idUncompressedSize < 0)
+			throw new InternalError("invalid uncompressed IR identity table size in query store");
+		var idRaw = input.bytesInPlace();
+		var idBytes = if (idUncompressedSize > 0) {
+			#if hl
+			portable.Lz4.decompress(idRaw, 0, idRaw.length, idUncompressedSize);
+			#else
+			throw new InternalError("cannot decompress LZ4 IR identity table on this target");
+			#end
+		} else {
+			idRaw;
+		};
+		var identities = IrIdentityReader.of(idBytes);
 		reading = identities;
 		var headerPos = 0, headersLength = headersBytes.length;
 		for (index in 0...bodyCount) {
@@ -334,6 +384,7 @@ class IrFunctionTable extends QueryObjectTable {
 		pending = [];
 		pendingBodies = [];
 		versions = [];
+		versionStamp++;
 		writing = null;
 	}
 

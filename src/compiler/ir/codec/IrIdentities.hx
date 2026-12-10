@@ -1,6 +1,7 @@
 package compiler.ir.codec;
 
 import compiler.core.InternalError;
+import compiler.ir.model.IrColumn;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
@@ -20,17 +21,18 @@ class IrIdentityWriter {
 	final fingerprint:Bool;
 	final stringIndices:Map<String, Int> = [];
 	var emptyStringIndex = -1;
-	final stringEnds:Array<Int> = [];
+	final stringEnds = new IrColumn();
 	final stringBytes = new BytesOutput();
 	final typeIndices:IdIndices;
-	final typeEnds:Array<Int> = [];
+	final typeEnds = new IrColumn();
 	final typeBytes = new BytesOutput();
 	final symbolIndices:IdIndices;
-	final symbols:Array<Int> = [];
+	final symbols = new IrColumn();
 	final anchorIndices:IdIndices;
-	final anchors:Array<Int> = [];
+	final anchors = new IrColumn();
 	final positionIndices:IdIndices;
-	final positions:Array<Int> = [];
+	final positions = new IrColumn();
+	final reasonStringIndices:IdIndices;
 
 	/** A table for the bodies of one file: indexed by this process's dense ids, as it meets most of them. */
 	public static function shared():IrIdentityWriter
@@ -44,6 +46,7 @@ class IrIdentityWriter {
 		symbolIndices = new IdIndices(dense);
 		anchorIndices = new IdIndices(dense);
 		positionIndices = new IdIndices(dense);
+		reasonStringIndices = new IdIndices(dense);
 	}
 
 	/** The table alone, for the bodies written with it (`IrIdentityReader.of`). Ends the table. */
@@ -69,16 +72,11 @@ class IrIdentityWriter {
 
 	/** Writes the tables into `bytes` from `base`, each at its section's offset (`measure`, `IrBodyCodec.place`). Ends the table. */
 	function fill(bytes:Bytes, base:Int, offsets:Array<Int>):Void {
-		inline function column(section:Int, values:Array<Int>):Void {
-			var at = base + offsets[section];
-			for (index in 0...values.length)
-				bytes.setInt32(at + index * 4, values[index]);
-		}
-		column(IrBodyCodec.STRING_ENDS, stringEnds);
-		column(IrBodyCodec.TYPE_ENDS, typeEnds);
-		column(IrBodyCodec.SYMBOLS, symbols);
-		column(IrBodyCodec.ANCHORS, anchors);
-		column(IrBodyCodec.POSITION_TABLE, positions);
+		stringEnds.writeTo(bytes, base + offsets[IrBodyCodec.STRING_ENDS]);
+		typeEnds.writeTo(bytes, base + offsets[IrBodyCodec.TYPE_ENDS]);
+		symbols.writeTo(bytes, base + offsets[IrBodyCodec.SYMBOLS]);
+		anchors.writeTo(bytes, base + offsets[IrBodyCodec.ANCHORS]);
+		positions.writeTo(bytes, base + offsets[IrBodyCodec.POSITION_TABLE]);
 		var texts = stringBytes.getBytes(), types = typeBytes.getBytes();
 		bytes.blit(base + offsets[IrBodyCodec.STRING_BYTES], texts, 0, texts.length);
 		bytes.blit(base + offsets[IrBodyCodec.TYPE_BYTES], types, 0, types.length);
@@ -141,25 +139,32 @@ class IrIdentityWriter {
 
 	/** The index among the positions of `position`: its flags, reason, anchor and span (`IrBodyCodec.POSITION_STRIDE`). */
 	public function position(position:IrPosition):Int {
-		var known = positionIndices.get(position.toInt());
+		var posId = position.toInt();
+		var known = positionIndices.get(posId);
 		if (known >= 0)
 			return known;
-		var reason = position.generatedReason(), located = position.located();
+		var reasonSym = position.generatedReasonSymbol(), located = position.located();
 		var flags = (located ? IrBodyCodec.LOCATED : 0)
 			| (located && position.generatedText() ? IrBodyCodec.GENERATED_TEXT : 0)
-			| (reason != null ? IrBodyCodec.GENERATED : 0);
-		var reasonIndex = reason != null ? string(reason) : -1, anchorIndex = located ? anchor(position.anchor()) : -1;
+			| (reasonSym >= 0 ? IrBodyCodec.GENERATED : 0);
+		var reasonIndex = -1;
+		if (reasonSym >= 0) {
+			reasonIndex = reasonStringIndices.get(reasonSym);
+			if (reasonIndex < 0) {
+				reasonIndex = string(IrSymbol.at(reasonSym).name);
+				reasonStringIndices.set(reasonSym, reasonIndex);
+			}
+		}
+		var anchorIndex = located ? anchor(position.anchor()) : -1;
 		var index = Std.int(positions.length / IrBodyCodec.POSITION_STRIDE);
-		positions.push(flags);
-		positions.push(reasonIndex);
-		positions.push(anchorIndex);
-		positions.push(located ? position.start() : 0);
-		positions.push(located ? position.end() : 0);
-		positions.push(located ? position.line() : 0);
-		positions.push(located ? position.column() : 0);
-		positions.push(located ? position.endLine() : 0);
-		positions.push(located ? position.endColumn() : 0);
-		positionIndices.set(position.toInt(), index);
+		if (located) {
+			positions.push5(flags, reasonIndex, anchorIndex, position.start(), position.end());
+			positions.push4(position.line(), position.column(), position.endLine(), position.endColumn());
+		} else {
+			positions.push5(flags, reasonIndex, -1, 0, 0);
+			positions.push4(0, 0, 0, 0);
+		}
+		positionIndices.set(posId, index);
 		return index;
 	}
 }
@@ -190,8 +195,12 @@ private class IdIndices {
 			byKey.set(id, index);
 			return;
 		}
-		while (byId.length <= id)
-			byId.push(0);
+		if (id >= byId.length) {
+			var old = byId.length;
+			byId.resize(id + 1 + (id >> 2));
+			for (i in old...byId.length)
+				byId[i] = 0;
+		}
 		byId[id] = index + 1;
 	}
 }
