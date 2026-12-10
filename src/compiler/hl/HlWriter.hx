@@ -46,8 +46,11 @@ class HlWriter {
 	var debugFiles:Array<String> = [];
 	var debugFileIndices:Map<String, Int> = [];
 
+	@:processWide("an empty anchor table, never changed")
+	static final EMPTY_SOURCES:SourceAnchors = new SourceAnchors([]);
+
 	/** Where the module's debug locations count from (`HlCode.sources`). */
-	var sources:SourceAnchors = new SourceAnchors([]);
+	var sources:SourceAnchors = EMPTY_SOURCES;
 
 	/** By anchor id, the index of its file in `debugFiles` once looked up, else -1. */
 	var anchorFiles:Array<Int> = [];

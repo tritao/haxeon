@@ -907,9 +907,15 @@ private class SectionEncoder {
 	/** In `local`, an entry the section names, whose index `settleIndices` gives. */
 	static inline final NAMED = -2;
 
+	@:processWide("shared empty reads for one-shot non-memoized section encoding, never mutated")
+	static final EMPTY_READS = new HlSectionReads();
+
 	final writer:HlSectionWriter;
 	final code:HlCode;
 	final relocations:HlRelocations;
+	final bodyWriter = new HlWriter();
+	final headsWriter = new HlWriter();
+	final sectionWriter = new HlWriter();
 
 	/** Where this build's tables hold what the function being collected names. */
 	final remap = new HlRemap();
@@ -997,11 +1003,14 @@ private class SectionEncoder {
 			if (checkReuse && sectionBytes(snapshots).compare(bytes) != 0)
 				throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
 		} else {
-			own = new HlSectionReads();
-			named = new HlSectionReads();
 			if (memoize) {
+				own = new HlSectionReads();
+				named = new HlSectionReads();
 				readOwn(own, owned, snapshots);
 				readNamed(named);
+			} else {
+				own = EMPTY_READS;
+				named = EMPTY_READS;
 			}
 			bytes = sectionBytes(snapshots);
 			wasEncoded = true;
@@ -1612,14 +1621,19 @@ private class SectionEncoder {
 	}
 
 	function sectionBytes(snapshots:Array<compiler.hl.HlCode.HlSourceSnapshot>):Bytes {
-		var t = tables, w = new HlWriter(), out = w.output, path = writer.paths[section];
+		var t = tables, w = bodyWriter, out = w.output, path = writer.paths[section];
 		w.hasDebug = writer.hasDebug;
 		w.sources = code.sources;
 		w.debugFileIndices = t.fileIndices;
 		w.anchorFiles = anchorFiles;
 		w.local = local;
+		if (writer.compression == null) {
+			w.writeUnsignedIndex(HlSectionWriter.SECTION_CODE);
+			w.writeUnsignedIndex(HlSectionWriter.SECTION_CODE_VERSION);
+			w.writeUnsignedIndex(0);
+		}
 		// The names are known once the heads are: the heads are written aside first, then the counts and the pool before them.
-		var heads = new HlWriter();
+		var heads = headsWriter;
 		for (functionIndex in t.functionImports) {
 			var position = writer.functionPositions[functionIndex];
 			heads.writeUnsignedIndex(t.name(writer.paths[writer.functionHomes[position]]));
@@ -1665,7 +1679,7 @@ private class SectionEncoder {
 		])
 			w.writeUnsignedIndex(count);
 		w.writeStrings(t.names);
-		w.writeShared(heads.bytes());
+		heads.output.flushTo(out);
 		for (index in t.ints)
 			out.writeInt32(code.ints[index]);
 		for (index in t.floats)
@@ -1689,22 +1703,24 @@ private class SectionEncoder {
 		}
 		w.local = local;
 		writeDebugSections(w, snapshots);
-		var payload = out.finish().flatten();
-		var section = new HlWriter();
-		section.writeUnsignedIndex(HlSectionWriter.SECTION_CODE);
-		section.writeUnsignedIndex(HlSectionWriter.SECTION_CODE_VERSION);
-		var block = writer.compression == null ? null : Lz4.compress(payload, writer.compression);
-		if (block == null) {
-			section.writeUnsignedIndex(0);
-			section.writeShared(payload);
-		} else {
-			section.writeUnsignedIndex(HlSectionWriter.SECTION_LZ4);
-			section.writeUnsignedIndex(payload.length);
-			section.writeShared(block);
-		}
 		if (path == "")
 			throw new InternalError("A module section without a path");
-		return section.bytes();
+		var payload = out.flattenAndReset();
+		if (writer.compression == null)
+			return payload;
+		var block = Lz4.compress(payload, writer.compression);
+		var sec = sectionWriter;
+		sec.writeUnsignedIndex(HlSectionWriter.SECTION_CODE);
+		sec.writeUnsignedIndex(HlSectionWriter.SECTION_CODE_VERSION);
+		if (block == null) {
+			sec.writeUnsignedIndex(0);
+			sec.writeShared(payload);
+		} else {
+			sec.writeUnsignedIndex(HlSectionWriter.SECTION_LZ4);
+			sec.writeUnsignedIndex(payload.length);
+			sec.writeShared(block);
+		}
+		return sec.output.flattenAndReset();
 	}
 
 	/** The section's opcode source spans, by its function index, and the snapshots it carries. */
@@ -1726,11 +1742,17 @@ private class SectionEncoder {
 		}
 		// The groups of the types the section defines, by their local indices.
 		if (code.typeLifetimes.length > 0) {
-			var owned:Map<Int, Bool> = [for (type in tables.types) type => true],
+			var typeImports = tables.typeImports.length,
 				groups:Array<compiler.hl.HlCode.HlTypeLifetimes> = [];
 			for (entry in code.typeLifetimes) {
-				var types = [for (type in entry.types) if (owned.exists(type)) type];
-				if (types.length > 0)
+				var types:Null<Array<Int>> = null;
+				for (type in entry.types)
+					if (local.types[type] >= typeImports) {
+						if (types == null)
+							types = [];
+						types.push(type);
+					}
+				if (types != null)
 					groups.push({group: entry.group, types: types});
 			}
 			if (groups.length > 0)

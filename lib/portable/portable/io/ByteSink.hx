@@ -166,4 +166,47 @@ class ByteSink {
 		closeChunk();
 		return total == 0 ? SegmentedBytes.EMPTY : new SegmentedBytes(segments.copy(), lengths.copy(), total);
 	}
+
+	/**
+	 * Copies everything written into one contiguous `Bytes` and resets this sink for reuse, keeping its current scratch chunk so
+	 * repeated encodings do not reallocate intermediate buffers.
+	 */
+	public function flattenAndReset():Bytes {
+		var len = total + used;
+		if (len == 0)
+			return NONE;
+		var result = Bytes.alloc(len), offset = 0;
+		for (i in 0...segments.length) {
+			var segLen = lengths[i];
+			result.blit(offset, segments[i], 0, segLen);
+			offset += segLen;
+		}
+		if (used > 0)
+			result.blit(offset, chunk, 0, used);
+		if (segments.length > 0) {
+			segments = [];
+			lengths = [];
+		}
+		total = 0;
+		used = 0;
+		if (chunk.length == 0)
+			nextChunk = FIRST_CHUNK;
+		return result;
+	}
+
+	/** Copies everything written into `target` and resets this sink for reuse, keeping its current scratch chunk. */
+	public function flushTo(target:ByteSink):Void {
+		for (i in 0...segments.length)
+			target.writeBytes(segments[i], 0, lengths[i]);
+		if (used > 0)
+			target.writeBytes(chunk, 0, used);
+		if (segments.length > 0) {
+			segments = [];
+			lengths = [];
+		}
+		total = 0;
+		used = 0;
+		if (chunk.length == 0)
+			nextChunk = FIRST_CHUNK;
+	}
 }

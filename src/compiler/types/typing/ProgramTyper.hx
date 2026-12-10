@@ -547,7 +547,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		checkNativeBoundBodies(program, selected);
 		checkEnumMethods(program.enums, selected);
 		checkDefaults(defaults);
-		session.mergeUnits(classUnits.concat(functionUnits).concat(abstractUnits));
+		var mergedUnits = classUnits.concat(functionUnits).concat(abstractUnits);
+		session.mergeUnits(mergedUnits);
+		classUnits.truncate(0);
+		functionUnits.truncate(0);
+		abstractUnits.truncate(0);
+		mergedUnits.truncate(0);
 		for (fn in moduleFunctions)
 			typedFunctions.push(fn);
 		for (classDecl in typedClasses)
