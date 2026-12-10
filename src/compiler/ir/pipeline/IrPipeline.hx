@@ -178,7 +178,8 @@ class IrPipeline {
 			IrInliner.CALL_EDGES,
 			IrScalarArguments.CLOSURE_NAMES,
 			IrScalarClosures.USES,
-			IrProgramAssembler.RUNTIME_NEEDS
+			IrProgramAssembler.RUNTIME_NEEDS,
+			IrEntryPrune.INITIALIZER_SUMMARY
 		], [
 			IrEntryPrune.DISPATCH_WALK,
 			IrEntryPrune.PRUNE_WALK,

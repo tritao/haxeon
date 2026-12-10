@@ -1025,6 +1025,12 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
   byte-identical output, gated in `tests/integration/test-store-restart.sh`).
 - Under `--check-reuse`, `FrontendCompilation.typeProgram` still parses and verifies `assembleSettledTypedProgram` against
   fresh typing (classes, enums, interfaces, natives, anonymous types, and `ProgramFacts`).
+- **Zero stored-body decodes on restart (store format v22, C1/C2 completion):** Persisted `IrEntryPrune.INITIALIZER_SUMMARY`
+  (`entry-prune-initializer`) and memoized `withoutCalls` via `IrDerivedHelpers` (eliminating 50 decodes), reused stored
+  `classOf`/`isInstance`/descriptor-initializer/`__init` functions in `FrontendCompilation.assembleTables` on settled restarts
+  (eliminating 18 decodes), and memoized `cNativeCalls` and `__entry` in `IrProgramAssembler.finish` via
+  `IrDerivedHelpers("runtime-surface")` (eliminating the final decode). A plain restarted self-compile now parses **0 modules**
+  and decodes **0 of 48,515 stored bodies**, gated permanently in `tests/integration/test-store-restart.sh`.
 - **F5.3 handoff (restarted edits without full parse):** Extend `DeclarationIndex` to answer lookups for unchanged modules
   directly from `ModuleTypedDeclarations` + `ModuleOutline` so a restarted 1-file edit parses only the edited module and any
   lazily inspected inline/typedef/abstract dependencies.

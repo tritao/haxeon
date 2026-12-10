@@ -960,13 +960,27 @@ class IrProgramAssembler {
 			take(whole);
 			return whole.flags;
 		}
+		var cNativeHelpers:Null<compiler.ir.pipeline.IrDerivedHelpers> = null;
 		for (index in 0...allFunctions.length) {
 			var fn = allFunctions[index], flags = takeFunction(fn);
-			if (flags & IrRuntimeNeeds.C_NATIVES != 0) {
+			if (flags & IrRuntimeNeeds.C_NATIVES != 0 && program.cNatives.length > 0) {
 				// The function stops being the one the assembly holds, whose array may be a cache's.
 				if (allFunctions == assembly.functions)
 					allFunctions = allFunctions.copy();
-				allFunctions[index] = cNativeCalls(fn.encodedBody(), cNativeNames, builder);
+				if (stageMemos == null)
+					allFunctions[index] = cNativeCalls(fn.encodedBody(), cNativeNames, builder);
+				else {
+					if (cNativeHelpers == null) {
+						cNativeHelpers = new compiler.ir.pipeline.IrDerivedHelpers("runtime-surface", stageMemos);
+						cNativeHelpers.print = (_, name) -> cNativeNames.exists(name) ? "c-native" : "";
+					}
+					var calls = IrRuntimeNeeds.of(fn, stageMemos).calls;
+					allFunctions[index] = cNativeHelpers.make(fn.name, reader -> {
+						for (callee in calls)
+							reader.read(0, callee);
+						return cNativeCalls(fn.encodedBody(), cNativeNames, builder);
+					}, fn.version);
+				}
 			}
 		}
 		// A live layout's natives come before every function slot, so its runtime surface is what the declared program needs: a
@@ -1333,18 +1347,35 @@ class IrProgramAssembler {
 				mainFunction = fn;
 		if (mainFunction == null)
 			throw new InternalError('IR program has no executable entry point "${entryPoint == null ? "main" : entryPoint}"');
-		var entry = new IrBuilder();
-		// The initializers can be a live build's field migrations alone, with no static initialization to run (`__init`).
-		if (staticInitializers != null && Lambda.exists(staticInitializers, fn -> fn.name == "__init"))
-			entry.call("__init", [], Void);
-		var result = entry.call(mainFunction.name, [], mainFunction.result);
-		if ((switch (mainFunction.result) {
-			case I32: true;
-			default: false;
-		}))
-			result = entry.call("__exit", [result], Void);
-		entry.returnValue(result);
-		program.functions.push(entry.finish("__entry", Void, Ordinary));
+		var hasInit = staticInitializers != null && Lambda.exists(staticInitializers, fn -> fn.name == "__init");
+		function makeEntry():IrFunction {
+			var entry = new IrBuilder();
+			// The initializers can be a live build's field migrations alone, with no static initialization to run (`__init`).
+			if (hasInit)
+				entry.call("__init", [], Void);
+			var result = entry.call(mainFunction.name, [], mainFunction.result);
+			if ((switch (mainFunction.result) {
+				case I32: true;
+				default: false;
+			}))
+				result = entry.call("__exit", [result], Void);
+			entry.returnValue(result);
+			return entry.finish("__entry", Void, Ordinary);
+		}
+		var entryFn:IrFunction;
+		if (stageMemos == null)
+			entryFn = makeEntry();
+		else {
+			var entryHelper = new compiler.ir.pipeline.IrDerivedHelpers("runtime-surface", stageMemos);
+			var entrySpec = (hasInit ? "1:" : "0:") + mainFunction.name + ":"
+				+ compiler.ir.model.IrTypeIdentity.text(mainFunction.result);
+			entryHelper.print = (_, _) -> entrySpec;
+			entryFn = entryHelper.make("__entry", reader -> {
+				reader.read(1, "__entry");
+				return makeEntry();
+			});
+		}
+		program.functions.push(entryFn);
 		return program;
 	}
 

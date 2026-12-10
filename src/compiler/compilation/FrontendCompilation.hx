@@ -3546,6 +3546,14 @@ class FrontendCompilation {
 			settledFromStore = build.semanticAssembly.settledFromStore == true;
 		if (semantic == null && !settledFromStore)
 			throw new compiler.core.InternalError("IR assembly runs after typing, which leaves the semantic program");
+		function reuseOrPut(fn:IrFunction):IrFunction {
+			if (settledFromStore) {
+				var kept = generation.kept(fn.symbol.id);
+				if (kept != null)
+					return kept;
+			}
+			return generation.put(queries, fn.symbol.id, fn);
+		}
 		var oneShotStaticRefs:Null<Map<Int, compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences>> =
 			context.options.keepSession ? null : [];
 		function refsOf(fn:IrFunction):compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences {
@@ -3587,7 +3595,7 @@ class FrontendCompilation {
 			if (classOf != null) {
 				build.irNatives = classOf.natives;
 				// Made from the program's classes and enums: one made the same is last build's, so its stage memos hold.
-				var keptFunctions = [for (fn in classOf.functions) generation.put(queries, fn.symbol.id, fn)];
+				var keptFunctions = [for (fn in classOf.functions) reuseOrPut(fn)];
 				for (fn in keptFunctions)
 					build.cached.push(fn);
 				classOf = {
@@ -3656,7 +3664,7 @@ class FrontendCompilation {
 				generator.typeTest);
 			if (isInstance != null) {
 				build.irNatives = isInstance.natives;
-				var keptFn = generation.put(queries, isInstance.fn.symbol.id, isInstance.fn);
+				var keptFn = reuseOrPut(isInstance.fn);
 				build.cached.push(keptFn);
 				isInstance = {natives: isInstance.natives, fn: keptFn};
 			}
@@ -3673,7 +3681,7 @@ class FrontendCompilation {
 			context.options.checkReuse, keptDescriptors).concat(liveInitializers);
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
-			initializers[index] = generation.put(queries, initializers[index].symbol.id, initializers[index]);
+			initializers[index] = reuseOrPut(initializers[index]);
 		build.initializers = initializers;
 		TypingWarnings.publishGeneration(context, build.names, generationWarnings, build.rollbackModules);
 		// The printers made with the objects (`structurePrinter`), for every structure the program has.

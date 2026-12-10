@@ -74,10 +74,8 @@ if ! grep -q 'reused: stored result' "$work/restart.log" || ! cmp -s "$work/cold
 	echo "FAIL: the same build after the restart was not answered by the stored result, or changed the output" >&2
 	exit 1
 fi
-# Without the reuse checks a restart decodes a stored body only where a step reads the body rather than what the store keeps of it
-# (ADR 0025 decision 9). The build reports the decodes by the reader that made them, a stage by its name or the phase around the
-# stages; the readers listed still decode, each until what it reads of a function is stored, and any other fails.
-still_decoding=(entry-prune frontend runtime-surface)
+# Without the reuse checks a settled restart parses 0 modules and decodes 0 stored bodies (ADR 0025 decision 9, C1/F5.2).
+still_decoding=()
 store=$work/plain-store
 build plain-cold
 build plain-restart

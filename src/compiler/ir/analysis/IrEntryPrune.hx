@@ -157,20 +157,21 @@ class IrEntryPrune {
 			var named:Map<String, Bool> = [for (name in initializers) name => true],
 				scratch:Null<IrPassScratch> = null,
 				trims = stageMemos == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, stageMemos),
-				readGlobals = walked.readGlobals;
+				readGlobals = walked.readGlobals,
+				emptied:Map<String, Bool> = [];
 			if (trims != null)
-				trims.print = (_, global) -> readGlobals.exists(global) ? "read" : "";
-			var emptied:Map<String, Bool> = [];
+				trims.print = (aspect, name) -> aspect == STORED_GLOBAL
+					? (readGlobals.exists(name) ? "read" : "") : (emptied.exists(name) ? "emptied" : "");
 			for (index in 0...program.functions.length) {
 				var fn = program.functions[index];
 				if (!named.exists(fn.name))
 					continue;
 				if (scratch == null)
 					scratch = new IrPassScratch();
-				var trimmed = withoutUnreadStores(fn, readGlobals, scratch, uninitialized, trims);
+				var trimmed = withoutUnreadStores(fn, readGlobals, scratch, uninitialized, trims, stageMemos);
 				if (trimmed != null) {
 					program.functions[index] = trimmed;
-					if (doesNothing(trimmed.encodedBody()))
+					if (initializerSummary(trimmed, scratch, stageMemos).empty)
 						emptied.set(trimmed.name, true);
 				}
 			}
@@ -179,7 +180,7 @@ class IrEntryPrune {
 				for (index in 0...program.functions.length) {
 					var fn = program.functions[index];
 					if (named.exists(fn.name) && !emptied.exists(fn.name)) {
-						var trimmed = withoutCalls(fn, emptied, scratch);
+						var trimmed = withoutCalls(fn, emptied, scratch, trims, stageMemos);
 						if (trimmed != null)
 							program.functions[index] = trimmed;
 					}
@@ -205,39 +206,44 @@ class IrEntryPrune {
 	 * the static holds what its initializer gives. With `trims`, a session's, the rewrite is last build's when `fn` is the same
 	 * and each static it stores is read as it was then.
 	 */
+	static function initializerSummary(fn:IrFunction, scratch:IrPassScratch,
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrInitializerSummary
+		return stageMemos == null || fn.version == 0 ? IrInitializerSummary.scan(fn, scratch)
+			: INITIALIZER_SUMMARY.of(stageMemos).made(fn, f -> IrInitializerSummary.scan(f, scratch));
+
 	static function withoutUnreadStores(fn:IrFunction, read:Map<String, Bool>, scratch:IrPassScratch,
-			removed:Map<String, Bool>, trims:Null<compiler.ir.pipeline.IrDerivedHelpers>):Null<IrFunction> {
-		var body = fn.encodedBody(), any = false;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (unreadStore(body, row, read, scratch)) {
-					any = true;
-					if (!storesZero(body, row))
-						removed.set(body.symbol(row).name, true);
-				}
-				row = body.nextRow(row);
+			removed:Map<String, Bool>, trims:Null<compiler.ir.pipeline.IrDerivedHelpers>,
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Null<IrFunction> {
+		var info = initializerSummary(fn, scratch, stageMemos), any = false;
+		for (i in 0...info.pureStores.length) {
+			var global = info.pureStores[i];
+			if (!read.exists(global)) {
+				any = true;
+				if (!info.zeroFlags[i])
+					removed.set(global, true);
 			}
 		}
 		if (!any)
 			return null;
 		if (trims == null)
-			return trimmed(body, read, scratch);
+			return trimmed(fn.encodedBody(), read, scratch);
 		return trims.make(fn.name, reader -> {
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.GlobalSet)
-						reader.read(STORED_GLOBAL, body.symbol(row).name);
-					row = body.nextRow(row);
-				}
-			}
-			return trimmed(body, read, scratch);
+			for (global in info.allGlobals)
+				reader.read(STORED_GLOBAL, global);
+			return trimmed(fn.encodedBody(), read, scratch);
 		}, fn.version);
 	}
 
 	/** The fact a trimmed initializer reads, by static: whether the walk reached a read of it. */
 	static inline final STORED_GLOBAL = 0;
+
+	/** The fact a call-trimmed initializer reads, by callee: whether that callee was emptied. */
+	static inline final EMPTIED_CALLEE = 1;
+
+	@:processWide("a contribution's declaration, only ever read")
+	public static final INITIALIZER_SUMMARY = new compiler.ir.reuse.IrStageMemos
+		.IrContributionKey<IrInitializerSummary>("entry-prune-initializer", IrInitializerSummary.same,
+		IrInitializerSummary.write, IrInitializerSummary.readStored);
 
 	/** The stage the trimmed initializers are derived in (`IrDerivedHelpers`). */
 	static inline final STAGE = "entry-prune";
@@ -293,33 +299,49 @@ class IrEntryPrune {
 	}
 
 	/** `fn` without its calls of `targets` whose result nothing uses; null when it has none. */
-	static function withoutCalls(fn:IrFunction, targets:Map<String, Bool>, scratch:IrPassScratch):Null<IrFunction> {
-		var body = fn.encodedBody();
-		if (!callsAny(body, targets))
+	static function withoutCalls(fn:IrFunction, targets:Map<String, Bool>, scratch:IrPassScratch,
+			trims:Null<compiler.ir.pipeline.IrDerivedHelpers>,
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Null<IrFunction> {
+		var info = initializerSummary(fn, scratch, stageMemos), hits = false;
+		for (callee in info.calls)
+			if (targets.exists(callee)) {
+				hits = true;
+				break;
+			}
+		if (!hits)
 			return null;
-		var edited = body.thaw(), used = scratch.marked;
-		used.clear();
-		for (block in 0...edited.blockCount()) {
-			var row = edited.firstRow(block);
-			while (row >= 0) {
-				for (index in 0...edited.operandCount(row))
-					used.add(edited.operand(row, index));
-				row = edited.nextRow(row);
+		function make():IrFunction {
+			var body = fn.encodedBody(), edited = body.thaw(), used = scratch.marked;
+			used.clear();
+			for (block in 0...edited.blockCount()) {
+				var row = edited.firstRow(block);
+				while (row >= 0) {
+					for (index in 0...edited.operandCount(row))
+						used.add(edited.operand(row, index));
+					row = edited.nextRow(row);
+				}
 			}
-		}
-		for (index in 0...edited.bindingCount())
-			used.add(edited.bindingValue(index));
-		for (block in 0...edited.blockCount()) {
-			var row = edited.firstRow(block);
-			while (row >= 0) {
-				var next = edited.nextRow(row), output = edited.output(row);
-				if (edited.opcode(row) == IrOpcode.Call && targets.exists(edited.symbol(row).name)
-					&& !(output.exists() && used.has(output)))
-					edited.removeRow(block, row);
-				row = next;
+			for (index in 0...edited.bindingCount())
+				used.add(edited.bindingValue(index));
+			for (block in 0...edited.blockCount()) {
+				var row = edited.firstRow(block);
+				while (row >= 0) {
+					var next = edited.nextRow(row), output = edited.output(row);
+					if (edited.opcode(row) == IrOpcode.Call && targets.exists(edited.symbol(row).name)
+						&& !(output.exists() && used.has(output)))
+						edited.removeRow(block, row);
+					row = next;
+				}
 			}
+			return IrFunction.ofOwnedBody(edited);
 		}
-		return IrFunction.ofOwnedBody(edited);
+		if (trims == null)
+			return make();
+		return trims.make(fn.name + "$calls", reader -> {
+			for (callee in info.calls)
+				reader.read(EMPTIED_CALLEE, callee);
+			return make();
+		}, fn.version);
 	}
 
 	static function callsAny(body:IrBody, targets:Map<String, Bool>):Bool {
@@ -447,5 +469,104 @@ class IrEntryPrune {
 				}
 			}
 		}
+	}
+
+	/** Pure `GlobalSet` stores, all `GlobalSet` targets, call targets, and emptiness of one initializer body. */
+	public static function scanInitializer(fn:IrFunction, scratch:IrPassScratch):IrInitializerSummary {
+		var body = fn.encodedBody(),
+			pureStores:Array<String> = [],
+			zeroFlags:Array<Bool> = [],
+			allGlobals:Array<String> = [],
+			calls:Array<String> = [];
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.GlobalSet:
+						var name = body.symbol(row).name;
+						allGlobals.push(name);
+						if (pure(body, body.operand(row, 0), scratch)) {
+							pureStores.push(name);
+							zeroFlags.push(storesZero(body, row));
+						}
+					case IrOpcode.Call:
+						calls.push(body.symbol(row).name);
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return new IrInitializerSummary(pureStores, zeroFlags, allGlobals, calls, doesNothing(body));
+	}
+}
+
+/**
+ * Persisted summary of a static initializer body for `IrEntryPrune` (ADR 0025, C1): lets `withoutUnreadStores`, `doesNothing`,
+ * and `withoutCalls` run without decoding stored initializer bodies on restart.
+ */
+class IrInitializerSummary {
+	public final pureStores:Array<String>;
+	public final zeroFlags:Array<Bool>;
+	public final allGlobals:Array<String>;
+	public final calls:Array<String>;
+	public final empty:Bool;
+
+	public function new(pureStores:Array<String>, zeroFlags:Array<Bool>, allGlobals:Array<String>, calls:Array<String>,
+			empty:Bool) {
+		this.pureStores = pureStores;
+		this.zeroFlags = zeroFlags;
+		this.allGlobals = allGlobals;
+		this.calls = calls;
+		this.empty = empty;
+	}
+
+	public static function scan(fn:IrFunction, scratch:IrPassScratch):IrInitializerSummary
+		return IrEntryPrune.scanInitializer(fn, scratch);
+
+	public static function same(left:IrInitializerSummary, right:IrInitializerSummary):Bool {
+		if (left.empty != right.empty || left.pureStores.length != right.pureStores.length
+			|| left.allGlobals.length != right.allGlobals.length || left.calls.length != right.calls.length)
+			return false;
+		for (i in 0...left.pureStores.length)
+			if (left.pureStores[i] != right.pureStores[i] || left.zeroFlags[i] != right.zeroFlags[i])
+				return false;
+		for (i in 0...left.allGlobals.length)
+			if (left.allGlobals[i] != right.allGlobals[i])
+				return false;
+		for (i in 0...left.calls.length)
+			if (left.calls[i] != right.calls[i])
+				return false;
+		return true;
+	}
+
+	public static function write(summary:IrInitializerSummary, _:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.flag(summary.empty);
+		output.count(summary.pureStores.length);
+		for (i in 0...summary.pureStores.length) {
+			output.text(summary.pureStores[i]);
+			output.flag(summary.zeroFlags[i]);
+		}
+		output.count(summary.allGlobals.length);
+		for (name in summary.allGlobals)
+			output.text(name);
+		output.count(summary.calls.length);
+		for (name in summary.calls)
+			output.text(name);
+	}
+
+	public static function readStored(_:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrInitializerSummary {
+		var empty = input.flag(),
+			pureCount = input.count(),
+			pureStores:Array<String> = [],
+			zeroFlags:Array<Bool> = [];
+		for (_ in 0...pureCount) {
+			pureStores.push(input.text());
+			zeroFlags.push(input.flag());
+		}
+		var allGlobals = [for (_ in 0...input.count()) input.text()],
+			calls = [for (_ in 0...input.count()) input.text()];
+		return new IrInitializerSummary(pureStores, zeroFlags, allGlobals, calls, empty);
 	}
 }
