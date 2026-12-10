@@ -4,6 +4,8 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.ValueCopyLayout;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 
 /**
  * Value classes have value semantics: binding an instance to a new location (a variable, argument, return value or
@@ -39,6 +41,29 @@ class ValueCopy {
 			case TNew(_, _, _), TCall(_, _), TCNativeCall(_, _), TMethodCall(_, _, _), TClosureCall(_, _),
 				TSuperCall(_, _), TObjectLiteral(_, _, _),
 				TArrayPop(_), TCopy(_, _): true;
+			default: false;
+		};
+
+	public static function bindId(session:TypingSession, b:TypedBodyBuilder, valueId:TypedExprId,
+			type:CompilerType):TypedExprId {
+		if (isFreshId(b, valueId))
+			return valueId;
+		var nullable = type.match(TNullable(_)),
+			stored = switch type {
+				case TNullable(element): element;
+				default: type;
+			};
+		if (stored.match(TTypeParameter(_, _)))
+			return b.emitParameterConversionId(valueId, Bind, type, b.exprSpanAt(valueId), b.exprStableFlowAt(valueId));
+		var layout = layoutOf(session, stored, null);
+		return layout == null ? valueId : b.emitCopyId(valueId, layout, nullable ? type : b.exprTypeAt(valueId),
+			b.exprSpanAt(valueId));
+	}
+
+	static function isFreshId(b:TypedBodyBuilder, id:TypedExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KNew | KCall | KCNativeCall | KMethodCall | KClosureCall | KSuperCall | KObjectLiteral | KArrayPop
+				| KCopy: true;
 			default: false;
 		};
 

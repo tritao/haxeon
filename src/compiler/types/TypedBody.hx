@@ -1396,6 +1396,17 @@ final class TypedBodyBuilder {
 	public inline function localAt(index:Int):TypedLocal
 		return scratchLocals[index];
 
+	public inline function typeAt(index:Int):CompilerType
+		return scratchTypes[index];
+
+	public function exprStorageTypeAt(id:TypedExprId):Null<CompilerType> {
+		var extraId = exprExtraAt(id);
+		if (extraId < 0 || extras == null)
+			return null;
+		var st = extras[extraId].storageType;
+		return st < 0 ? null : scratchTypes[st];
+	}
+
 	public function exprExtraAt(id:TypedExprId):Int {
 		var ids = extraExprIds;
 		if (ids == null)
@@ -2500,6 +2511,27 @@ final class TypedBodyBuilder {
 
 	public inline function emitContinueExprId(span:SourceSpan):TypedExprId
 		return emitExprDirect(KContinueExpression, TNever, span, 0, 0, 0);
+
+	public function emitCopyId(valId:TypedExprId, layout:ValueCopyLayout, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var layouts = copyLayouts;
+		if (layouts == null)
+			copyLayouts = layouts = [];
+		var idx = layouts.length;
+		layouts.push(layout);
+		return emitExprDirect(KCopy, type, span, valId, idx, 0);
+	}
+
+	public function emitParameterConversionId(valId:TypedExprId, conv:ParameterConversionKind, type:CompilerType,
+			span:SourceSpan, stable:Bool = false):TypedExprId {
+		var kindCode = switch conv {
+			case Coerce: 0;
+			case Boundary: 1;
+			case Cast: 2;
+			case Bind: 3;
+		};
+		return emitExprDirect(KParameterConversion, type, span, valId, kindCode, 0, stable);
+	}
 
 	public function encodeStmt(stmt:TypedStatement):TypedStmtId {
 		return switch stmt {

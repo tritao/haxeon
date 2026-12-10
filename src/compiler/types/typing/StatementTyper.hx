@@ -291,10 +291,8 @@ class StatementTyper {
 				Assignment(span));
 			valueType = builder.exprTypeAt(valueId);
 		} else {
-			if (session.relations.isStruct(valueType)) {
-				valueId = builder.encodeExpr(ValueCopy.bind(session, builder.decodeExpr(valueId), valueType));
-				valueType = builder.exprTypeAt(valueId);
-			}
+			valueId = ValueCopy.bindId(session, builder, valueId, valueType);
+			valueType = builder.exprTypeAt(valueId);
 		}
 		// Its type's empty variables (`var list = []`, `var x = null`) are this local's: one nothing fills is reported by it.
 		if (declared == null)
@@ -1136,13 +1134,13 @@ class StatementTyper {
 	public function typeIf(predicate:AstExpression, thenBranch:Array<AstStatement>, elseBranch:Array<AstStatement>,
 			span:SourceSpan, scope:Scope,
 			result:Null<CompilerType>):TypedStmtId {
-		var typedCondition = ConversionResolver.boolValue(bodyTyper.typeExpression(predicate, scope),
-			bodyTyper, Condition("if"));
-		if (!TypeRelations.equals(typedCondition.type, TBool))
-			fail(DiagnosticCode.BOOLEAN_CONDITION, "If condition must be Bool", span);
 		var builder = b(),
-			thenScope = FlowAnalysis.narrowedScope(scope, typedCondition, true, session.isPureCall),
-			elseScope = FlowAnalysis.narrowedScope(scope, typedCondition, false, session.isPureCall),
+			condId = ConversionResolver.boolValueId(bodyTyper.typeExpressionId(predicate, scope), bodyTyper,
+				Condition("if"));
+		if (!TypeRelations.equals(builder.exprTypeAt(condId), TBool))
+			fail(DiagnosticCode.BOOLEAN_CONDITION, "If condition must be Bool", span);
+		var thenScope = FlowAnalysis.narrowedScopeId(scope, builder, condId, true, session.isPureCall),
+			elseScope = FlowAnalysis.narrowedScopeId(scope, builder, condId, false, session.isPureCall),
 			mark = session.checkpoint(),
 			thenMark = builder.markStmts(),
 			thenFailure:Null<CompileError> = null;
@@ -1171,39 +1169,39 @@ class StatementTyper {
 		var elseStart = builder.commitStmts(elseMark);
 		if (thenFailure != null)
 			throw thenFailure;
+		var elseCanRun = !(builder.exprKindAt(condId) == KBoolLiteral && builder.exprArg0At(condId) != 0);
 		var continuing:Array<Scope> = [];
 		if (!alwaysExitsPool(thenStart, thenCount))
 			continuing.push(thenScope);
-		if (ControlFlow.elseCanRun(typedCondition)
-			&& (elseBranch.length == 0 || !alwaysExitsPool(elseStart, elseCount)))
+		if (elseCanRun && (elseBranch.length == 0 || !alwaysExitsPool(elseStart, elseCount)))
 			continuing.push(elseScope);
 		scope.join(continuing);
-		if (elseBranch.length == 0 && ControlFlow.elseCanRun(typedCondition)
-			&& alwaysExitsPool(thenStart, thenCount))
-			FlowAnalysis.refineAfterGuard(scope, typedCondition, session.isPureCall);
-		return builder.emitIf(typedCondition, thenStart, thenCount, elseStart, elseCount, span);
+		if (elseBranch.length == 0 && elseCanRun && alwaysExitsPool(thenStart, thenCount))
+			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
+		return builder.emitIfId(condId, thenStart, thenCount, elseStart, elseCount, span);
 	}
 
 	public function typeWhile(predicate:AstExpression, body:Array<AstStatement>, span:SourceSpan, scope:Scope,
 			result:Null<CompilerType>):TypedStmtId {
 		LoopFlow.enter(session, scope, body.concat([Expression(predicate, span)]), null, span);
-		var typedCondition = ConversionResolver.boolValue(bodyTyper.typeExpression(predicate, scope),
-			bodyTyper, Condition("while"));
-		if (!TypeRelations.equals(typedCondition.type, TBool))
+		var builder = b(),
+			condId = ConversionResolver.boolValueId(bodyTyper.typeExpressionId(predicate, scope), bodyTyper,
+				Condition("while"));
+		if (!TypeRelations.equals(builder.exprTypeAt(condId), TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "While condition must be Bool", span);
-		var builder = b(), context = session.currentContext;
+		var context = session.currentContext;
 		context.loopDepth++;
 		// The condition is evaluated right before every iteration, so what it proves holds where the body starts.
 		var bodyMark = builder.markStmts();
 		bodyTyper.typeStatementsDirect(body,
-			FlowAnalysis.narrowedScope(scope, typedCondition, true, session.isPureCall), result);
+			FlowAnalysis.narrowedScopeId(scope, builder, condId, true, session.isPureCall), result);
 		var bodyCount = builder.stmtStack.length - bodyMark;
 		var bodyStart = builder.commitStmts(bodyMark);
 		context.loopDepth--;
 		// The loop ends when the condition is false, unless a break leaves it first.
 		if (!AstScan.breaksOut(body))
-			FlowAnalysis.refineAfterGuard(scope, typedCondition, session.isPureCall);
-		return builder.emitWhile(typedCondition, bodyStart, bodyCount, span);
+			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
+		return builder.emitWhileId(condId, bodyStart, bodyCount, span);
 	}
 
 	public function typeDoWhile(body:Array<AstStatement>, predicate:AstExpression, span:SourceSpan, scope:Scope,
@@ -1216,17 +1214,17 @@ class StatementTyper {
 		var bodyCount = builder.stmtStack.length - bodyMark;
 		var bodyStart = builder.commitStmts(bodyMark);
 		context.loopDepth--;
-		var typedCondition = ConversionResolver.boolValue(bodyTyper.typeExpression(predicate, bodyScope),
-			bodyTyper, Condition("while"));
-		if (!TypeRelations.equals(typedCondition.type, TBool))
+		var condId = ConversionResolver.boolValueId(bodyTyper.typeExpressionId(predicate, bodyScope), bodyTyper,
+			Condition("while"));
+		if (!TypeRelations.equals(builder.exprTypeAt(condId), TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "Do-while condition must be Bool", span);
 		// The body runs at least once, so what it assigns and narrows holds afterwards, unless a break or continue can skip the
 		// rest of it.
 		if (!AstScan.breaksOut(body) && !AstScan.continuesOut(body))
 			scope.join([bodyScope]);
 		if (!AstScan.breaksOut(body))
-			FlowAnalysis.refineAfterGuard(scope, typedCondition, session.isPureCall);
-		return builder.emitDoWhile(bodyStart, bodyCount, typedCondition, span);
+			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
+		return builder.emitDoWhileId(bodyStart, bodyCount, condId, span);
 	}
 
 	public function typeForIn(name:String, valueName:Null<String>, iterable:AstExpression, body:Array<AstStatement>,

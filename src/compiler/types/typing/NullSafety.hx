@@ -12,6 +12,8 @@ import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 
 /**
  * Where a value meets a type that does not take null, as the null-safety checker names it: what its message says and where it
@@ -549,6 +551,93 @@ class NullSafety {
 	/** `left + right` at `span` where one is a String: a concatenation takes one nullable operand, as Haxe's does, but not two. */
 	public function checkConcatenation(left:TypedExpression, right:TypedExpression, span:SourceSpan):Void
 		if (active() && left.type.match(TNullable(_) | TNull) && right.type.match(TNullable(_) | TNull))
+			report("Cannot concatenate two nullable values.", span);
+
+	// --- Columnar TypedBodyBuilder / TypedExprId equivalents
+
+	public function isNullableId(b:TypedBodyBuilder, id:TypedExprId):Bool {
+		var context = session.currentContext;
+		return switch b.exprTypeAt(id) {
+			case TNull: true;
+			case TNullable(_):
+				!(context.nullSafetyMode == Loose && provedAcrossCallsId(b, id));
+			default:
+				switch b.exprKindAt(id) {
+					case KNullLiteral: true;
+					case KCaptured if (context.nullSafetyClosure && context.nullSafetyMode != Loose):
+						var stored = b.exprStorageTypeAt(id);
+						stored != null && stored.match(TNullable(_));
+					case KCast if (context.nullSafetyMode == StrictThreaded):
+						var fieldId:TypedExprId = b.exprArg0At(id);
+						b.exprTypeAt(fieldId).match(TNullable(_)) && isMutableFieldId(b, fieldId);
+					default: false;
+				}
+		};
+	}
+
+	function provedAcrossCallsId(b:TypedBodyBuilder, id:TypedExprId):Bool {
+		var scope = session.currentContext.flowScope;
+		if (scope == null)
+			return false;
+		return switch b.exprKindAt(id) {
+			case KField | KStaticField:
+				var proved = scope.resolveAccessAcrossCallsId(b, id);
+				proved != null && !acceptsNull(proved);
+			default: false;
+		};
+	}
+
+	function isMutableFieldId(b:TypedBodyBuilder, fieldId:TypedExprId):Bool
+		return switch b.exprKindAt(fieldId) {
+			case KField: !isFinalField(b.exprTypeAt(b.exprArg0At(fieldId)), b.stringAt(b.exprArg1At(fieldId)));
+			case KStaticField: !isFinalStatic(b.stringAt(b.exprArg0At(fieldId)), b.stringAt(b.exprArg1At(fieldId)));
+			default: false;
+		};
+
+	public function checkConversionId(b:TypedBodyBuilder, id:TypedExprId, expected:CompilerType,
+			use:NullSafetyUse):Void {
+		if (use == Unchecked || !active())
+			return;
+		var expectedType = Monomorphs.follow(expected);
+		if (acceptsNull(expectedType))
+			return;
+		if (isNullableId(b, id)) {
+			reportUse(use, b.decodeExpr(id), expectedType);
+			return;
+		}
+		var actual = unfoldNull(Monomorphs.follow(b.exprTypeAt(id)));
+		if (nestedMismatch(actual, expectedType, 0))
+			report('Cannot unify ${SemanticSignature.display(actual)} with ${SemanticSignature.display(expectedType)}',
+				switch use {
+					case Assignment(span), Return(span), Cast(span), FieldInitializer(_, span): span;
+					default: b.exprSpanAt(id);
+				});
+	}
+
+	public function checkReceiverId(b:TypedBodyBuilder, id:TypedExprId, member:String, span:SourceSpan):Void
+		if (active() && isNullableId(b, id))
+			report('Cannot access "$member" of a nullable value.', span);
+
+	public function checkCalleeId(b:TypedBodyBuilder, id:TypedExprId):Void
+		if (active() && isNullableId(b, id))
+			report("Cannot call a nullable value.", b.exprSpanAt(id));
+
+	public function checkArrayAccessId(b:TypedBodyBuilder, id:TypedExprId, span:SourceSpan):Void
+		if (active() && isNullableId(b, id))
+			report("Cannot perform array access on nullable value.", span);
+
+	public function checkIterableId(b:TypedBodyBuilder, id:TypedExprId):Void
+		if (active() && isNullableId(b, id))
+			report("Cannot iterate over nullable value.", b.exprSpanAt(id));
+
+	public function checkThrowId(b:TypedBodyBuilder, id:TypedExprId, span:SourceSpan):Void
+		if (active() && isNullableId(b, id))
+			report("Cannot throw nullable value.", span);
+
+	public function checkConcatenationId(b:TypedBodyBuilder, leftId:TypedExprId, rightId:TypedExprId,
+			span:SourceSpan):Void
+		if (active() && b.exprTypeAt(leftId).match(TNullable(_) | TNull)
+			&& b.exprTypeAt(rightId).match(TNullable(_) | TNull))
 			report("Cannot concatenate two nullable values.", span);
 
 	/** The span of `object.name` in `object.name(...)` at `span`, `object` at `objectSpan`: from the receiver to the name's end, as Haxe points. */

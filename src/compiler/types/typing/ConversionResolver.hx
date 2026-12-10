@@ -18,6 +18,7 @@ import compiler.types.IterationProtocol;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.NullSafety.NullSafetyUse;
@@ -88,6 +89,22 @@ class ConversionResolver {
 		var plain = plainValue(value, bodyTyper, use);
 		return plain.type.match(TDynamic) ? bodyTyper.coerce(plain, TBool, "condition",
 			DiagnosticCode.BOOLEAN_CONDITION, use) : plain;
+	}
+
+	public static function plainValueId(valueId:TypedExprId, bodyTyper:BodyTyping, ?use:NullSafetyUse):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		return switch b.exprTypeAt(valueId) {
+			case TNullable(element) if (TypeRelations.hasNullDefault(element)):
+				bodyTyper.coerceId(valueId, element, "operand", DiagnosticCode.VALUE_CONVERSION, use);
+			default: valueId;
+		};
+	}
+
+	public static function boolValueId(valueId:TypedExprId, bodyTyper:BodyTyping, ?use:NullSafetyUse):TypedExprId {
+		var plainId = plainValueId(valueId, bodyTyper, use);
+		var b = bodyTyper.activeBuilder;
+		return b.exprTypeAt(plainId).match(TDynamic) ? bodyTyper.coerceId(plainId, TBool, "condition",
+			DiagnosticCode.BOOLEAN_CONDITION, use) : plainId;
 	}
 
 	/** `value ?? default`: a nullable scalar read as its element type, null giving the type's Haxe default. Evaluates `value` once. */

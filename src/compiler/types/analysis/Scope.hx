@@ -10,6 +10,8 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.FlowPlace.FlowPlaces;
 import compiler.types.analysis.FlowPlace.FlowRegion;
 
@@ -241,6 +243,13 @@ class Scope {
 		return switch expression.expression {
 			case TLocal(local): localBinding(local);
 			case TCaptured(field): captureBinding(field);
+			default: null;
+		};
+
+	public function typedBindingId(b:TypedBodyBuilder, id:TypedExprId):Null<LocalBinding>
+		return switch b.exprKindAt(id) {
+			case KLocal: localBinding(b.localAt(b.exprArg0At(id)));
+			case KCaptured: captureBinding(b.stringAt(b.exprArg0At(id)));
 			default: null;
 		};
 
@@ -628,6 +637,23 @@ class Scope {
 	/** Whether the place `access` reads had a null check or other refinement here that an assignment or call cleared. */
 	public function accessWasCleared(access:TypedExpression):Bool {
 		var place = FlowAnalysis.accessPlace(access, places, false);
+		return place != null && facts.wasCleared(place);
+	}
+
+	public function resolveAccessId(b:TypedBodyBuilder, id:TypedExprId):Null<CompilerType> {
+		if (!facts.mayResolveExpressions())
+			return null;
+		var place = FlowAnalysis.accessPlaceId(b, id, places, false);
+		return place == null ? null : facts.resolve(place);
+	}
+
+	public function resolveAccessAcrossCallsId(b:TypedBodyBuilder, id:TypedExprId):Null<CompilerType> {
+		var place = FlowAnalysis.accessPlaceId(b, id, places, false);
+		return place == null ? null : facts.resolveAcrossCalls(place);
+	}
+
+	public function accessWasClearedId(b:TypedBodyBuilder, id:TypedExprId):Bool {
+		var place = FlowAnalysis.accessPlaceId(b, id, places, false);
 		return place != null && facts.wasCleared(place);
 	}
 

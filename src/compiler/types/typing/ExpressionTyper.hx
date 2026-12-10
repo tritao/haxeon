@@ -215,6 +215,12 @@ class ExpressionTyper {
 			case NotEqual(left, right, span)
 				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
 				fastEqualityId(left, right, scope, true, span);
+			case And(left, right, span):
+				logicalId(left, right, scope, true, span);
+			case Or(left, right, span):
+				logicalId(left, right, scope, false, span);
+			case Conditional(predicate, whenTrue, whenFalse, span):
+				typeConditionalId(predicate, whenTrue, whenFalse, span, scope, expectedType);
 			default:
 				b.encodeExpr(typeExpressionIn(expression, scope, expectedType, inferDynamicLambdaResult));
 		};
@@ -263,6 +269,72 @@ class ExpressionTyper {
 			return b.emitBinary(KDiv, b.emitIntToFloatId(lId, b.exprSpanAt(lId)),
 				b.emitIntToFloatId(rId, b.exprSpanAt(rId)), TFloat, span);
 		return b.encodeExpr(numericTyped(b.decodeExpr(lId), b.decodeExpr(rId), scope, 3, span));
+	}
+
+	function logicalId(left:AstExpression, right:AstExpression, scope:Scope, isAnd:Bool,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lId = ConversionResolver.boolValueId(typeExpressionId(left, scope), bodyTyper, Operand(span));
+		if (!sameType(b.exprTypeAt(lId), TBool))
+			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical operators require Bool operands", span);
+		var rightScope = FlowAnalysis.narrowedScopeId(scope, b, lId, isAnd, session.isPureCall);
+		var rId = ConversionResolver.boolValueId(typeExpressionId(right, rightScope), bodyTyper, Operand(span));
+		if (!sameType(b.exprTypeAt(rId), TBool))
+			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical operators require Bool operands", span);
+		return b.emitBinary(isAnd ? KAnd : KOr, lId, rId, TBool, span);
+	}
+
+	function typeConditionalId(predicate:AstExpression, whenTrue:AstExpression, whenFalse:AstExpression,
+			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var condId = ConversionResolver.boolValueId(typeExpressionId(predicate, scope, TBool), bodyTyper,
+			Condition("if"));
+		if (!sameType(b.exprTypeAt(condId), TBool))
+			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Conditional expression requires a Bool condition", span);
+		var trueScope = FlowAnalysis.narrowedScopeId(scope, b, condId, true, session.isPureCall),
+			falseScope = FlowAnalysis.narrowedScopeId(scope, b, condId, false, session.isPureCall),
+			contextualType = expectedType;
+		if (contextualType == null) {
+			contextualType = bodyTyper.contextualExpressionType(whenTrue, trueScope);
+			if (contextualType == null)
+				contextualType = bodyTyper.contextualExpressionType(whenFalse, falseScope);
+			if (contextualType != null && !isNullable(contextualType) && !contextualType.match(TNull)
+				&& (containsNullLiteral(whenTrue) || containsNullLiteral(whenFalse)))
+				contextualType = TNullable(contextualType);
+		}
+		var earlyFalseId:TypedExprId = TypedExprId.NONE;
+		if (contextualType == null && isEmptyLiteral(whenTrue)) {
+			earlyFalseId = typeExpressionId(whenFalse, falseScope);
+			var eft = b.exprTypeAt(earlyFalseId);
+			if (!eft.match(TNull) && !eft.match(TNever))
+				contextualType = eft;
+		}
+		var trueId = typeExpressionId(whenTrue, trueScope, contextualType),
+			trueType = b.exprTypeAt(trueId),
+			branchExpected = expectedType == null && !trueType.match(TNull) && !trueType.match(TNever)
+				? (containsNullLiteral(whenFalse) ? CompilerType.TNullable(trueType) : trueType) : expectedType,
+			falseId = earlyFalseId != TypedExprId.NONE ? earlyFalseId : typeExpressionId(whenFalse, falseScope,
+				branchExpected),
+			resultType = expectedType == null ? commonConditionalType(trueType, b.exprTypeAt(falseId)) : expectedType;
+		if (resultType == null)
+			fail(DiagnosticCode.TYPE_CONSTRAINT, "Conditional branches must have matching types", span);
+		trueId = branchResultId(trueId, resultType, "conditional branch");
+		falseId = branchResultId(falseId, resultType, "conditional branch");
+		scope.join(continuingPaths([trueScope, falseScope], [b.exprTypeAt(trueId), b.exprTypeAt(falseId)]));
+		return b.emitConditional(condId, trueId, falseId, resultType, span);
+	}
+
+	function branchResultId(valueId:TypedExprId, resultType:CompilerType, context:String):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var vt = b.exprTypeAt(valueId);
+		if (!resultType.match(TVoid) || vt.match(TVoid) || vt.match(TNever))
+			return bodyTyper.coerceId(valueId, resultType, context, DiagnosticCode.TYPE_CONSTRAINT,
+				Assignment(b.exprSpanAt(valueId)));
+		var vSpan = b.exprSpanAt(valueId);
+		var mark = b.markStmts();
+		b.pushStmt(b.emitExpressionStmtId(valueId, vSpan));
+		var start = b.commitStmts(mark);
+		return b.emitBlockExpr(start, 1, b.emitVoidLiteral(TVoid, vSpan), TVoid, vSpan);
 	}
 
 	function fastBitwiseId(left:AstExpression, right:AstExpression, scope:Scope, operation:Int, kind:TypedExprKind,
