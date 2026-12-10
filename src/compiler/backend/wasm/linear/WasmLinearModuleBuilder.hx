@@ -92,6 +92,8 @@ class WasmLinearModuleBuilder {
 	var closureAdapters:WasmLinearClosureAdapters;
 	var scalarAbi:compiler.backend.wasm.WasmScalarAbi;
 	var fieldLowering:compiler.backend.wasm.WasmFlattenValueFields;
+	var unitStore:Null<compiler.query.StoredBackendUnits>;
+	var unitCache:Null<compiler.backend.wasm.WasmUnitCache>;
 
 	public function new(program:IrProgram, logicalProgram:IrProgram, enumDeclarations:Array<IrEnum>,
 			options:BackendOptions, patchChanged:Null<Array<String>>,
@@ -107,7 +109,8 @@ class WasmLinearModuleBuilder {
 	}
 
 	public static function compile(program:IrProgram, options:BackendOptions, patchChanged:Null<Array<String>>,
-			target:WasmTargetConfig):compiler.backend.wasm.WasmCompilation {
+			target:WasmTargetConfig,
+			?unitStore:compiler.query.StoredBackendUnits):compiler.backend.wasm.WasmCompilation {
 		var logical = new IrProgram(program.entryPoint);
 		logical.functions = program.functions.copy();
 		logical.objects = program.objects.copy();
@@ -221,6 +224,7 @@ class WasmLinearModuleBuilder {
 		builder.closureAdapters = adapters;
 		builder.scalarAbi = abi;
 		builder.fieldLowering = fields;
+		builder.unitStore = unitStore;
 		return builder.compileModule();
 	}
 
@@ -228,6 +232,21 @@ class WasmLinearModuleBuilder {
 		prepareModule();
 		buildRuntime();
 		declareFunctions();
+		if (unitStore != null) {
+			unitCache = new compiler.backend.wasm.WasmUnitCache(unitStore,
+				compiler.backend.wasm.WasmUnitCache.LINEAR_FORMAT, options, program, module, functions, globals,
+				strings, methods, tableSlots, staticDataAddresses, closureTypes, [
+					allocator,
+					rootTop,
+					rootFrameTop,
+					rootLimit,
+					exceptionTag == null ? -1 : exceptionTag,
+					pendingExceptionFlag == null ? -1 : pendingExceptionFlag,
+					pendingExceptionValue == null ? -1 : pendingExceptionValue,
+					fuelChargeFunction == null ? -1 : fuelChargeFunction,
+					hasHaxeExceptions ? 1 : 0
+				]);
+		}
 		var gcRootMetadata = lowerFunctions();
 		publishMetadata(gcRootMetadata);
 		finalizeExports();
@@ -235,10 +254,13 @@ class WasmLinearModuleBuilder {
 			WasmExceptionLowering.lower(module);
 		if (runtimeNeutral)
 			WasmFuelMetering.instrument(module, requiredFuelFunction(), [pendingExport]);
+		if (unitCache != null)
+			unitCache.finalize(module);
 		WasmOpportunityCensus.report(module, "wasm32");
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
-			runtimeTypeIds: module.runtimeTypeIds
+			runtimeTypeIds: module.runtimeTypeIds,
+			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
 		};
 	}
 
@@ -584,12 +606,35 @@ class WasmLinearModuleBuilder {
 				|| fn.name == WasmLinearClosureAdapters.SIGNATURE_FUNCTION)
 				return;
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
-			module.setFunction(functionIndex,
-				WasmFunctionLower.lower(module, fn, functions, module.functionType(functionIndex), layout, allocator,
-				rootTop, rootFrameTop, rootLimit,
-				globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program, representation,
-				staticDataAddresses,
-				runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
+			var cache = unitCache;
+			if (cache != null) {
+				var fnType = module.functionType(functionIndex),
+					fp = cache.fingerprint(fn, functionIndex, rootPoints),
+					reused = cache.tryReuse(fn, functionIndex, fnType, fp);
+				if (reused != null) {
+					module.setFunction(functionIndex, reused);
+					return;
+				}
+				var beforeFuncs = module.functions.length,
+					beforeTypes = module.types.length,
+					beforeGlobals = module.globals.length,
+					beforeData = module.data.length;
+				module.setFunction(functionIndex,
+					WasmFunctionLower.lower(module, fn, functions, fnType, layout, allocator,
+					rootTop, rootFrameTop, rootLimit,
+					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
+					representation, staticDataAddresses,
+					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
+				cache.noteLowered(fn, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals, beforeData);
+			} else {
+				module.setFunction(functionIndex,
+					WasmFunctionLower.lower(module, fn, functions, module.functionType(functionIndex), layout,
+					allocator,
+					rootTop, rootFrameTop, rootLimit,
+					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
+					representation, staticDataAddresses,
+					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
+			}
 		});
 		WasmLinearGc.wrapRuntimeFunctions(linear, linear.builtAfterDeclaration);
 		compiler.backend.wasm.WasmTypedInterfaceTables.lower(module, functions, tableSlots);

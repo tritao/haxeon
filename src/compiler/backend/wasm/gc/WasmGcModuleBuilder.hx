@@ -51,8 +51,8 @@ import compiler.runtime.RuntimeType;
 /** Owns construction and lowering of a complete Wasm GC module. */
 class WasmGcModuleBuilder {
 	public static function compile(program:IrProgram, options:BackendOptions, patchChanged:Null<Array<String>>,
-			scalarAccessors:Map<String, WasmGcValueArrayAccessors.WasmGcValueArrayScalarAccess>):compiler.backend.wasm
-		.WasmCompilation {
+			scalarAccessors:Map<String, WasmGcValueArrayAccessors.WasmGcValueArrayScalarAccess>,
+			?unitStore:compiler.query.StoredBackendUnits):compiler.backend.wasm.WasmCompilation {
 		var importMemory = options.importMemory == true,
 			contract = options.memoryContract,
 			memoryBase = contract == null ? (options.memoryBase == null ? 0 : options.memoryBase) : contract.guestBase;
@@ -344,6 +344,13 @@ class WasmGcModuleBuilder {
 						methods:object.methods
 				}]);
 		var scalarScratch = new compiler.ir.model.IrPassScratch();
+		var unitCache = unitStore == null ? null : new compiler.backend.wasm.WasmUnitCache(unitStore,
+			compiler.backend.wasm.WasmUnitCache.GC_FORMAT, options, program, module, gcContext.functions,
+			gcContext.globals, [], gcContext.methods, tableSlots, staticData.addresses, closureTypes, [
+				exceptionTag == null ? -1 : exceptionTag,
+				plan.objectRootTypeIndex,
+				plan.staticDataTypeIndex
+			], gcContext.closureProbeQueryTargets);
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.name) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				continue;
@@ -353,11 +360,32 @@ class WasmGcModuleBuilder {
 					&& signature.throwsReceiver ? fn : IrScalarReplacement.rewriteBody(fn, scalarObjects, scalarScratch,
 					true);
 			try {
-				module.setFunction(functionIndex,
-					WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex), null,
-					-1, 0, 0, 0, gcContext.globals, [],
-					gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
-					staticData.addresses));
+				if (unitCache != null) {
+					var fnType = module.functionType(functionIndex),
+						fp = unitCache.fingerprint(body, functionIndex, []),
+						reused = unitCache.tryReuse(body, functionIndex, fnType, fp);
+					if (reused != null) {
+						module.setFunction(functionIndex, reused);
+						continue;
+					}
+					var beforeFuncs = module.functions.length,
+						beforeTypes = module.types.length,
+						beforeGlobals = module.globals.length,
+						beforeData = module.data.length;
+					module.setFunction(functionIndex,
+						WasmFunctionLower.lower(module, body, gcContext.functions, fnType, null,
+						-1, 0, 0, 0, gcContext.globals, [],
+						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
+						staticData.addresses));
+					unitCache.noteLowered(body, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals,
+						beforeData);
+				} else {
+					module.setFunction(functionIndex,
+						WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex),
+						null, -1, 0, 0, 0, gcContext.globals, [],
+						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
+						staticData.addresses));
+				}
 			} catch (error:Dynamic) {
 				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
 			}
@@ -395,10 +423,13 @@ class WasmGcModuleBuilder {
 			WasmExceptionLowering.lower(module);
 		if (options.wasmGcAllocationCount == true)
 			instrumentGcAllocations(module);
+		if (unitCache != null)
+			unitCache.finalize(module);
 		WasmOpportunityCensus.report(module, "wasm-gc");
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
-			runtimeTypeIds: plan.runtimeTypeIds
+			runtimeTypeIds: plan.runtimeTypeIds,
+			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
 		};
 	}
 

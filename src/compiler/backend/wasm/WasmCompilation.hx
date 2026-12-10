@@ -6,4 +6,5 @@ import compiler.backend.Backend.BackendResult;
 typedef WasmCompilation = {
 	final artifact:BackendResult;
 	final runtimeTypeIds:WasmTypeIdPlan;
+	@:optional final reusedFunctions:Int;
 }

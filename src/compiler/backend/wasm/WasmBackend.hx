@@ -72,7 +72,13 @@ class WasmBackend implements Backend {
 	public function new() {}
 
 	public function compile(program:IrProgram, options:BackendOptions):BackendResult {
-		return compileInternal(program, options, null).artifact;
+		return compileInternal(program, options, null, null).artifact;
+	}
+
+	/** Compiles `program` with an optional persisted per-function `unitCache`, returning the compilation and reuse count. */
+	public function compileWithCache(program:IrProgram, options:BackendOptions,
+			unitCache:Null<compiler.query.StoredBackendUnits>):WasmCompilation {
+		return compileInternal(program, options, null, unitCache);
 	}
 
 	/** Compile the initial live module and retain its actual target-level type identities. */
@@ -138,7 +144,7 @@ class WasmBackend implements Backend {
 		};
 
 	function compileInternal(program:IrProgram, options:BackendOptions,
-			patchChanged:Null<Array<String>>):WasmCompilation {
+			patchChanged:Null<Array<String>>, ?unitCache:compiler.query.StoredBackendUnits):WasmCompilation {
 		// Wasm currently uses dynamic boxes for all nullables; inline struct optionals must run before this erasure.
 		// Profiler probes record nothing on wasm yet.
 		var target = WasmTarget.forBackend(options.target, options.debugNames),
@@ -152,9 +158,9 @@ class WasmBackend implements Backend {
 		if (scalarAccessors != null) program = scalarAccessors.program;
 		program = erased.run(program, passes);
 		if (scalarAccessors != null)
-			return WasmGcModuleBuilder.compile(program, options, patchChanged, scalarAccessors.accesses);
+			return WasmGcModuleBuilder.compile(program, options, patchChanged, scalarAccessors.accesses, unitCache);
 		if (target.referenceModel == Linear32)
-			return WasmLinearModuleBuilder.compile(program, options, patchChanged, target);
+			return WasmLinearModuleBuilder.compile(program, options, patchChanged, target, unitCache);
 		throw new InternalError("Wasm backend target " + Std.string(options.target) + " is not implemented yet");
 	}
 }

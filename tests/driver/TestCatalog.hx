@@ -122,6 +122,7 @@ class TestCatalog {
 		"AstBodyRoundTripMain",
 		"DeclarationChangesMain",
 		"IrStoreRestartMain",
+		"BackendUnitCacheRestartMain",
 		"StoredModulesRestartMain",
 		"IrFunctionDigestMain",
 		"WholeNumberMain",

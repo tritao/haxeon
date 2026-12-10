@@ -60,7 +60,12 @@ class WasmBackendSession implements BackendSession {
 				throw new InternalError('Wasm session for ${Std.string(target)} was given options for ${Std.string(requested.target)}');
 			return requested;
 		}
-		return {target: target, debugNames: true, developmentMetadata: context.developmentMetadata};
+		return {
+			target: target,
+			debugNames: true,
+			developmentMetadata: context.developmentMetadata,
+			checkReuse: context.options.checkReuse
+		};
 	}
 
 	public function environmentKey(context:CompilationContext):String
@@ -72,7 +77,10 @@ class WasmBackendSession implements BackendSession {
 		compiler.ir.analysis.IrReachability.IrReachabilityReport.report("final program", ir);
 		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Sys.time() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
-		var last = lastBytes, bytes = new WasmBackend().compile(ir, options(context)).bytes;
+		var last = lastBytes,
+			compiled = new WasmBackend().compileWithCache(ir, options(context),
+				context.options.keepSession ? context.state.storedWasmUnits : null),
+			bytes = compiled.artifact.bytes;
 		lastBytes = bytes;
 		// Unchanged: the module is the bytes of the one this session built last.
 		var unchanged = last != null && last.compare(bytes) == 0;
@@ -91,7 +99,7 @@ class WasmBackendSession implements BackendSession {
 			revision: 1,
 			moduleFunctions: ir.functions.length,
 			moduleNatives: ir.natives.length,
-			linkedFunctions: 0,
+			linkedFunctions: compiled.reusedFunctions == null ? 0 : compiled.reusedFunctions,
 			movedFunctions: 0,
 			timings: noTimings,
 			abiPlanningDoneAt: abiPlanningDoneAt,

@@ -148,6 +148,12 @@ class SessionState {
 	/** The last plain build's `PipelineSnapshot`, persisted in the query store so an unchanged restart skips the IR stages. */
 	public var storedPipelineSnapshot(default, null):StoredPipelineSnapshot;
 
+	/** Persisted per-function lowered C units (`hlc-units`), loaded lazily only when the C backend runs. */
+	public var storedHlcUnits(default, null):compiler.query.StoredBackendUnits;
+
+	/** Persisted per-function encoded Wasm bodies (`wasm-units`), loaded lazily only when the Wasm backend runs. */
+	public var storedWasmUnits(default, null):compiler.query.StoredBackendUnits;
+
 	/** What the builds are made from, as the database's inputs (`BuildInputs`). */
 	public var inputs(default, null):BuildInputs;
 	public var publishedAbi:Null<RuntimeAbiDescriptor> = null;
@@ -495,12 +501,16 @@ class SessionState {
 			storedModules = queries.register(new compiler.modules.StoredModules());
 			buildResults = queries.register(new BuildResults());
 			storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions));
+			storedHlcUnits = queries.register(new compiler.query.StoredBackendUnits("hlc-units", true));
+			storedWasmUnits = queries.register(new compiler.query.StoredBackendUnits("wasm-units", true));
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;
 			storedModules = sharing.storedModules;
 			buildResults = sharing.buildResults;
 			storedPipelineSnapshot = sharing.storedPipelineSnapshot;
+			storedHlcUnits = sharing.storedHlcUnits;
+			storedWasmUnits = sharing.storedWasmUnits;
 			purity = sharing.purity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;

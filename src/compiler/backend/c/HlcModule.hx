@@ -22,6 +22,7 @@ typedef HlcFile = {
  * `program` is the program it lowered.
  */
 @:allow(compiler.backend.c.HlcImage)
+@:allow(compiler.backend.c.HlcUnitCache)
 class HlcModule {
 	public final code:HlCode;
 	public final symbols:HlSymbolTable;
@@ -57,6 +58,11 @@ class HlcModule {
 	/** Whether a function reads value arrays inline, which `hlc.h`'s view helper serves. */
 	public var readsValueArrays = false;
 
+	/** How many functions `emit` reused from `StoredBackendUnits` vs lowered fresh. */
+	public var reusedFunctions(default, null) = 0;
+
+	public var loweredFunctions(default, null) = 0;
+
 	/** The object types allocated inline. */
 	final allocationTypes:Map<Int, Bool> = [];
 
@@ -91,8 +97,13 @@ class HlcModule {
 	/** The source paths the `#line` directives name, as written, each with its C string literal. */
 	final sourcePaths:Map<String, String> = [];
 
+	/** Optional per-function sink for `#line` source paths recorded while lowering a single cached function. */
+	var activeSourcePaths:Null<Map<String, Bool>> = null;
+
 	/** The C string literal of `path` for a `#line` directive, recording that a directive names it. */
 	public function linePath(path:String):String {
+		if (activeSourcePaths != null)
+			activeSourcePaths.set(path, true);
 		var quoted = sourcePaths.get(path);
 		if (quoted == null) {
 			quoted = quote(path);
@@ -408,7 +419,9 @@ class HlcModule {
 		return slots.get(name) ?? throw new InternalError('Function $name has no slot');
 
 	/** Lowers every function of the program and writes the files. */
-	public function emit():Array<HlcFile> {
+	public function emit(?unitCache:compiler.query.StoredBackendUnits, checkReuse:Bool = false):Array<HlcFile> {
+		reusedFunctions = 0;
+		loweredFunctions = 0;
 		var lowering = new HlcFunctionLower(this),
 			files:Map<String, StringBuf> = [],
 			fileOrder:Array<String> = [];
@@ -426,12 +439,14 @@ class HlcModule {
 			catch (error:InternalError)
 				throw new InternalError('C backend, collecting ${bodies[index].name}: ${error.message}');
 		settleNames();
+		var cacheHelper = unitCache != null ? new HlcUnitCache(this) : null,
+			nextUnits:Map<String, compiler.query.StoredBackendUnits.StoredBackendUnit> = [];
 		var fileNames = sourceFiles(bodies), usages:Map<String, HlcUsage> = [];
 		// A module's functions are split into files of about FILE_SIZE characters, which compile in parallel: a C compiler's
 		// time grows with a file's functions, and the largest modules would otherwise be the whole build's time.
 		var parts:Map<String, Int> = [];
 		for (index in 0...functions.length) {
-			var body = bodies[index], slot = slotOf(functions[index].name), module = fileNames[index];
+			var fn = functions[index], body = bodies[index], slot = slotOf(fn.name), module = fileNames[index];
 			var part = parts.exists(module) ? parts.get(module) : 1;
 			var file = part == 1 ? module : haxe.io.Path.withoutExtension(module) + '.part$part.c';
 			var buffer = files.get(file);
@@ -449,16 +464,85 @@ class HlcModule {
 				fileOrder.push(file);
 			}
 			// A file declares its own functions too: the prototype puts each in the generated code's section (`HLC_FUNCTION`).
-			use(fileUsage);
 			fileUsage.functions.set(slot, true);
-			try
-				lowering.lower(body, slot, buffer)
-			catch (error:HlcFunctionLower.HlcUnsupported)
-				throw error
-			catch (error:InternalError)
-				throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
+			if (cacheHelper != null && unitCache != null) {
+				var fp = cacheHelper.fingerprint(fn, body, slot),
+					cached = unitCache.lookup(HlcUnitCache.FORMAT, fn.name, fp),
+					reused = false;
+				if (cached != null) {
+					var decoded = HlcUnitCache.decode(cached.bytes);
+					var replayedUsage = new HlcUsage();
+					if (cacheHelper.replayUsage(decoded, replayedUsage)) {
+						if (checkReuse) {
+							var freshBuf = new StringBuf(),
+								freshUsage = new HlcUsage(),
+								freshPaths:Map<String, Bool> = [],
+								prevReads = readsValueArrays;
+							readsValueArrays = false;
+							activeSourcePaths = freshPaths;
+							use(freshUsage);
+							lowering.lower(body, slot, freshBuf);
+							activeSourcePaths = null;
+							var freshReads = readsValueArrays;
+							readsValueArrays = prevReads;
+							var freshText = freshBuf.toString();
+							if (freshText != decoded.cText || freshReads != decoded.readsValueArrays
+								|| !HlcUnitCache.sameUsage(freshUsage, replayedUsage)
+								|| !HlcUnitCache.samePaths(freshPaths, decoded.sourcePaths))
+								throw new InternalError('--check-reuse: cached HLC unit for ${fn.name} differs from fresh lowering');
+						}
+						buffer.add(decoded.cText);
+						HlcUnitCache.mergeUsage(replayedUsage, fileUsage);
+						for (path in decoded.sourcePaths)
+							linePath(path);
+						if (decoded.readsValueArrays)
+							readsValueArrays = true;
+						nextUnits.set(fn.name, cached);
+						reusedFunctions++;
+						reused = true;
+					}
+				}
+				if (!reused) {
+					var fnBuf = new StringBuf(),
+						fnUsage = new HlcUsage(),
+						fnPaths:Map<String, Bool> = [],
+						prevReads = readsValueArrays;
+					readsValueArrays = false;
+					activeSourcePaths = fnPaths;
+					use(fnUsage);
+					try
+						lowering.lower(body, slot, fnBuf)
+					catch (error:HlcFunctionLower.HlcUnsupported) {
+						activeSourcePaths = null;
+						throw error;
+					} catch (error:InternalError) {
+						activeSourcePaths = null;
+						throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
+					}
+					activeSourcePaths = null;
+					var fnReads = readsValueArrays;
+					readsValueArrays = prevReads || fnReads;
+					var cText = fnBuf.toString();
+					buffer.add(cText);
+					HlcUnitCache.mergeUsage(fnUsage, fileUsage);
+					nextUnits.set(fn.name, compiler.query.StoredBackendUnits.makeUnit(fn.name, fp,
+						cacheHelper.encode(cText, fnReads, fnUsage, fnPaths)));
+					loweredFunctions++;
+				}
+			} else {
+				use(fileUsage);
+				try
+					lowering.lower(body, slot, buffer)
+				catch (error:HlcFunctionLower.HlcUnsupported)
+					throw error
+				catch (error:InternalError)
+					throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
+				loweredFunctions++;
+			}
 			defined.set(slot, true);
 		}
+		if (unitCache != null)
+			unitCache.recordUnits(HlcUnitCache.FORMAT, nextUnits);
 		for (slot in 0...slotTypes.length)
 			if (slotTypes[slot] >= 0 && !native[slot] && !defined.exists(slot))
 				throw new InternalError('C backend: slot $slot (${slotName(slot)}) has no IR function');

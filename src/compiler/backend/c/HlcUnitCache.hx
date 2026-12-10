@@ -1,0 +1,475 @@
+package compiler.backend.c;
+
+import compiler.backend.c.HlcTypes.HlcUsage;
+import compiler.hl.HlCode.HlTypeDef;
+import compiler.hl.lower.HlLoweringDecisions;
+import compiler.ir.codec.CanonicalIrCodec;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.query.StoredBackendUnits;
+import compiler.query.WideDigest;
+import haxe.io.Bytes;
+import haxe.io.BytesInput;
+import haxe.io.BytesOutput;
+
+/** Decoded payload of one cached HLC lowered function unit. */
+typedef HlcCachedUnit = {
+	final cText:String;
+	final readsValueArrays:Bool;
+	final structs:Array<String>;
+	final types:Array<String>;
+	final globals:Array<String>;
+	final natives:Array<String>;
+	final allocations:Array<String>;
+	final functions:Array<String>;
+	final sourcePaths:Array<String>;
+}
+
+/**
+ * Fingerprints, serializes, and replays per-function lowered C units against `StoredBackendUnits`. Every cached entry is
+ * verified by a 128-bit process-independent `BackendUnitFingerprint` and records its `HlcUsage` by settled C symbol names so
+ * cached functions replay cleanly across compiler restarts regardless of table numbering.
+ */
+class HlcUnitCache {
+	public static inline final FORMAT = "hlc-unit-v1";
+
+	final module:HlcModule;
+	final envFirst:Int;
+	final envSecond:Int;
+	final envThird:Int;
+	final envFourth:Int;
+	final digest = new WideDigest();
+
+	final structIndexByName:Map<String, Int> = [];
+	final typeIndexByName:Map<String, Int> = [];
+	final globalIndexByName:Map<String, Int> = [];
+	final nativeSlotByName:Map<String, Int> = [];
+	final allocationIndexByName:Map<String, Int> = [];
+
+	public function new(module:HlcModule) {
+		this.module = module;
+		var structNames = module.types.structNames;
+		if (structNames != null)
+			for (index in 0...structNames.length)
+				structIndexByName.set(structNames[index], index);
+		for (index in 0...module.typeNames.length)
+			typeIndexByName.set(module.typeNames[index], index);
+		for (index in 0...module.globalNames.length)
+			globalIndexByName.set(module.globalNames[index], index);
+		for (index in 0...module.allocationNames.length)
+			allocationIndexByName.set(module.allocationNames[index], index);
+		for (slot in 0...module.nativeNames.length) {
+			var name = module.nativeNames[slot];
+			if (name != null)
+				nativeSlotByName.set(name, slot);
+		}
+
+		digest.reset();
+		digestEnvironment(digest);
+		digest.finish();
+		envFirst = digest.first;
+		envSecond = digest.second;
+		envThird = digest.third;
+		envFourth = digest.fourth;
+	}
+
+	/** Computes the 128-bit process-independent fingerprint for lowering `fn` (`body`) in `slot`. */
+	public function fingerprint(fn:IrFunction, body:IrBody, slot:Int):BackendUnitFingerprint {
+		digest.reset();
+		digest.digest(envFirst, envSecond, envThird, envFourth);
+		digest.string(fn.name);
+		digest.string(module.cNames[slot]);
+		digestSignature(module.slotTypes[slot], digest);
+		var interfaceKey = module.view.typedInterfaceKey(body.name);
+		digest.string(interfaceKey == null ? "" : interfaceKey);
+		digest.bytes(IrBodyCodec.encode(fn));
+		var sources = module.code.sources, seenAnchors:Map<Int, Bool> = [];
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var pos = body.position(row);
+				if (pos.located()) {
+					var anchor = pos.anchor();
+					if (!seenAnchors.exists(anchor)) {
+						seenAnchors.set(anchor, true);
+						digest.string(sources.path(anchor));
+					}
+				}
+				switch body.opcode(row) {
+					case IrOpcode.ConstString:
+						digestGlobal(module.symbols.internStringConstant(body.string(row)), digest);
+					case IrOpcode.MakeEnum:
+						if (HlLoweringDecisions.isEnumConstant(body, row))
+							digestGlobal(module.symbols.internEnumConstant(body.symbol(row).name,
+								body.auxInt(row, 1)), digest);
+					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
+						digestGlobal(module.symbols.requireGlobalIndex(body.symbol(row).name), digest);
+					case IrOpcode.TypeDescriptor:
+						digestGlobal(module.symbols
+							.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row)
+							.name)), digest);
+					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
+						var targetName = body.symbol(row).name;
+						var targetSlot = module.slots.get(targetName);
+						if (targetSlot != null)
+							digestSlotRef(targetSlot, digest);
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
+		digest.finish();
+		return StoredBackendUnits.fingerprintOf(digest);
+	}
+
+	/** Encodes a lowered function's C text, `readsValueArrays` flag, settled-name `HlcUsage`, and `#line` source paths. */
+	public function encode(cText:String, readsValueArrays:Bool, usage:HlcUsage, sourcePaths:Map<String, Bool>):Bytes {
+		var out = new BytesOutput();
+		out.bigEndian = false;
+		writeString(out, cText);
+		out.writeByte(readsValueArrays ? 1 : 0);
+		var structNames = module.types.structNames;
+		writeNames(out, usage.structs, index -> structNames == null ? "" : structNames[index]);
+		writeNames(out, usage.types, index -> module.typeNames[index]);
+		writeNames(out, usage.globals, index -> module.globalNames[index]);
+		writeNames(out, usage.natives, slot -> module.nativeNames[slot] ?? "");
+		writeNames(out, usage.allocations, index -> module.allocationNames[index]);
+		writeNames(out, usage.functions, slot -> module.cNames[slot]);
+		var paths = [for (path in sourcePaths.keys()) path];
+		paths.sort(Reflect.compare);
+		out.writeInt32(paths.length);
+		for (path in paths)
+			writeString(out, path);
+		return out.getBytes();
+	}
+
+	/** Decodes a cached function unit's bytes. */
+	public static function decode(bytes:Bytes):HlcCachedUnit {
+		var input = new BytesInput(bytes);
+		input.bigEndian = false;
+		var cText = readString(input);
+		var readsValueArrays = input.readByte() != 0;
+		var structs = readNames(input);
+		var types = readNames(input);
+		var globals = readNames(input);
+		var natives = readNames(input);
+		var allocations = readNames(input);
+		var functions = readNames(input);
+		var sourcePaths = readNames(input);
+		return {
+			cText: cText,
+			readsValueArrays: readsValueArrays,
+			structs: structs,
+			types: types,
+			globals: globals,
+			natives: natives,
+			allocations: allocations,
+			functions: functions,
+			sourcePaths: sourcePaths
+		};
+	}
+
+	/** Replays `unit`'s named usages into `target`, returning false if any name does not exist in this module. */
+	public function replayUsage(unit:HlcCachedUnit, target:HlcUsage):Bool {
+		var structs:Array<Int> = [];
+		for (name in unit.structs) {
+			var idx = structIndexByName.get(name);
+			if (idx == null)
+				return false;
+			structs.push(idx);
+		}
+		var types:Array<Int> = [];
+		for (name in unit.types) {
+			var idx = typeIndexByName.get(name);
+			if (idx == null)
+				return false;
+			types.push(idx);
+		}
+		var globals:Array<Int> = [];
+		for (name in unit.globals) {
+			var idx = globalIndexByName.get(name);
+			if (idx == null)
+				return false;
+			globals.push(idx);
+		}
+		var natives:Array<Int> = [];
+		for (name in unit.natives) {
+			var slot = nativeSlotByName.get(name);
+			if (slot == null)
+				return false;
+			natives.push(slot);
+		}
+		var allocations:Array<Int> = [];
+		for (name in unit.allocations) {
+			var idx = allocationIndexByName.get(name);
+			if (idx == null)
+				return false;
+			allocations.push(idx);
+		}
+		var functions:Array<Int> = [];
+		for (name in unit.functions) {
+			var slot = module.cNameSlots.get(name);
+			if (slot == null)
+				return false;
+			functions.push(slot);
+		}
+		for (idx in structs)
+			target.structs.set(idx, true);
+		for (idx in types)
+			target.types.set(idx, true);
+		for (idx in globals)
+			target.globals.set(idx, true);
+		for (slot in natives)
+			target.natives.set(slot, true);
+		for (idx in allocations)
+			target.allocations.set(idx, true);
+		for (slot in functions)
+			target.functions.set(slot, true);
+		return true;
+	}
+
+	/** Copies all entries from `source` into `target`. */
+	public static function mergeUsage(source:HlcUsage, target:HlcUsage):Void {
+		for (idx in source.structs.keys())
+			target.structs.set(idx, true);
+		for (idx in source.types.keys())
+			target.types.set(idx, true);
+		for (idx in source.globals.keys())
+			target.globals.set(idx, true);
+		for (slot in source.natives.keys())
+			target.natives.set(slot, true);
+		for (idx in source.allocations.keys())
+			target.allocations.set(idx, true);
+		for (slot in source.functions.keys())
+			target.functions.set(slot, true);
+	}
+
+	/** Checks whether two `HlcUsage` sets contain the exact same indices. */
+	public static function sameUsage(left:HlcUsage, right:HlcUsage):Bool
+		return sameIntSet(left.structs, right.structs)
+			&& sameIntSet(left.types, right.types)
+			&& sameIntSet(left.globals, right.globals)
+			&& sameIntSet(left.natives, right.natives)
+			&& sameIntSet(left.allocations, right.allocations)
+			&& sameIntSet(left.functions, right.functions);
+
+	/** Checks whether a captured path map matches a sorted cached path list. */
+	public static function samePaths(captured:Map<String, Bool>, expected:Array<String>):Bool {
+		var count = 0;
+		for (_ in captured.keys())
+			count++;
+		if (count != expected.length)
+			return false;
+		for (path in expected)
+			if (!captured.exists(path))
+				return false;
+		return true;
+	}
+
+	static function sameIntSet(left:Map<Int, Bool>, right:Map<Int, Bool>):Bool {
+		var leftCount = 0, rightCount = 0;
+		for (key in left.keys()) {
+			leftCount++;
+			if (!right.exists(key))
+				return false;
+		}
+		for (_ in right.keys())
+			rightCount++;
+		return leftCount == rightCount;
+	}
+
+	function digestEnvironment(d:WideDigest):Void {
+		d.string(FORMAT);
+		d.bool(module.inlineAllocation);
+		var pureNames = [for (name in module.pureCalls.keys()) name];
+		pureNames.sort(Reflect.compare);
+		d.int(pureNames.length);
+		for (name in pureNames)
+			d.string(name);
+		var program = module.program;
+		d.bytes(CanonicalIrCodec.encodeWalkTables(program.natives, program.cNatives, program.objects,
+			program.interfaces, program.enums, program.staticFields));
+		var objectNames = [for (object in program.objects) object.name];
+		objectNames.sort(Reflect.compare);
+		d.int(objectNames.length);
+		for (name in objectNames) {
+			d.string(name);
+			var nonNull = module.nonNullFieldsOf(name);
+			var fieldNames = [for (field in nonNull.keys()) field];
+			fieldNames.sort(Reflect.compare);
+			d.int(fieldNames.length);
+			for (field in fieldNames)
+				d.string(field);
+		}
+		var code = module.code, structNames = module.types.structNames;
+		d.int(code.types.length);
+		for (index in 0...code.types.length) {
+			d.string(structNames == null ? "" : structNames[index]);
+			d.string(module.typeNames[index]);
+			d.string(module.allocationNames[index]);
+			digestTypeDef(code.types[index], d);
+		}
+		var allocs = [for (index in module.allocationTypes.keys()) module.allocationNames[index]];
+		allocs.sort(Reflect.compare);
+		d.int(allocs.length);
+		for (name in allocs)
+			d.string(name);
+		// Natives and runtime/generated helpers may be called implicitly during lowering.
+		var implicitSlots:Array<{name:String, slot:Int}> = [];
+		for (slot in 0...module.slotTypes.length) {
+			if (module.slotTypes[slot] < 0)
+				continue;
+			var name = module.slotNames[slot];
+			if (module.native[slot]
+				|| (name != null && (StringTools.startsWith(name, "__") || StringTools.startsWith(name, "$"))))
+				implicitSlots.push({name: name ?? 'slot$slot', slot: slot});
+		}
+		implicitSlots.sort((a, b) -> Reflect.compare(a.name, b.name));
+		d.int(implicitSlots.length);
+		for (entry in implicitSlots) {
+			d.string(entry.name);
+			digestSlotRef(entry.slot, d);
+		}
+	}
+
+	function digestTypeDef(type:HlTypeDef, d:WideDigest):Void {
+		var strings = module.code.strings;
+		switch type {
+			case Simple(kind):
+				d.int(1);
+				d.int(kind);
+			case Flavored(kind, flavor):
+				d.int(2);
+				d.int(kind);
+				d.int(flavor);
+			case EnumTag(name, values):
+				d.int(3);
+				d.string(strings[name]);
+				d.int(values.length);
+				for (value in values)
+					d.string(strings[value]);
+			case Parameterized(kind, parameter):
+				d.int(4);
+				d.int(kind);
+				d.int(parameter);
+			case Abstract(name):
+				d.int(5);
+				d.string(strings[name]);
+			case Function(arguments, result):
+				d.int(6);
+				d.int(arguments.length);
+				for (arg in arguments)
+					d.int(arg);
+				d.int(result);
+			case Method(arguments, result):
+				d.int(7);
+				d.int(arguments.length);
+				for (arg in arguments)
+					d.int(arg);
+				d.int(result);
+			case Object(name, base, global, fields, methods, bindings, _, _):
+				d.int(8);
+				d.string(strings[name]);
+				d.int(base);
+				d.string(global >= 0 && global < module.globalNames.length ? module.globalNames[global] : "");
+				d.int(fields.length);
+				for (field in fields) {
+					d.string(strings[field.name]);
+					d.int(field.type);
+				}
+				d.int(methods.length);
+				for (method in methods) {
+					d.string(strings[method.name]);
+					d.int(method.prototype);
+					digestSlotRef(method.functionIndex, d);
+				}
+				d.int(bindings.length);
+				var bi = 0;
+				while (bi + 1 < bindings.length) {
+					d.int(bindings[bi]);
+					digestSlotRef(bindings[bi + 1], d);
+					bi += 2;
+				}
+			case Structure(name, global, fields, _, _):
+				d.int(9);
+				d.string(strings[name]);
+				d.string(global >= 0 && global < module.globalNames.length ? module.globalNames[global] : "");
+				d.int(fields.length);
+				for (field in fields) {
+					d.string(strings[field.name]);
+					d.int(field.type);
+				}
+			case Virtual(name, fields):
+				d.int(10);
+				d.string(strings[name]);
+				d.int(fields.length);
+				for (field in fields) {
+					d.string(strings[field.name]);
+					d.int(field.type);
+				}
+			case Enum(name, global, constructs):
+				d.int(11);
+				d.string(strings[name]);
+				d.string(global >= 0 && global < module.globalNames.length ? module.globalNames[global] : "");
+				d.int(constructs.length);
+				for (construct in constructs) {
+					d.string(strings[construct.name]);
+					d.int(construct.params.length);
+					for (param in construct.params)
+						d.int(param);
+				}
+		}
+	}
+
+	function digestSignature(typeIndex:Int, d:WideDigest):Void {
+		var sig = module.types.signature(typeIndex);
+		d.int(sig.result);
+		d.int(sig.arguments.length);
+		for (arg in sig.arguments)
+			d.int(arg);
+	}
+
+	function digestSlotRef(slot:Int, d:WideDigest):Void {
+		if (slot < 0 || slot >= module.slotTypes.length || module.slotTypes[slot] < 0) {
+			d.int(-1);
+			return;
+		}
+		var isNative = module.native[slot];
+		d.bool(isNative);
+		d.string(isNative ? (module.nativeNames[slot] ?? "") : module.cNames[slot]);
+		if (isNative)
+			d.string(module.nativeSymbols[slot] ?? "");
+		digestSignature(module.slotTypes[slot], d);
+	}
+
+	function digestGlobal(global:Int, d:WideDigest):Void {
+		d.string(module.globalNames[global]);
+		d.int(module.code.globals[global]);
+	}
+
+	static function writeString(out:BytesOutput, value:String):Void {
+		var bytes = Bytes.ofString(value);
+		out.writeInt32(bytes.length);
+		out.writeBytes(bytes, 0, bytes.length);
+	}
+
+	static function readString(input:BytesInput):String {
+		var length = input.readInt32();
+		return input.readString(length);
+	}
+
+	static function writeNames(out:BytesOutput, set:Map<Int, Bool>, nameOf:Int->String):Void {
+		var names = [for (index in set.keys()) nameOf(index)];
+		names.sort(Reflect.compare);
+		out.writeInt32(names.length);
+		for (name in names)
+			writeString(out, name);
+	}
+
+	static function readNames(input:BytesInput):Array<String> {
+		var count = input.readInt32();
+		return [for (_ in 0...count) readString(input)];
+	}
+}
