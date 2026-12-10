@@ -423,11 +423,46 @@ class LanguageService {
 	**/
 	public final analysisOnly:Bool;
 
-	public function new(stdlib:String, ?identityState:haxe.io.Bytes, analysisOnly = false) {
+	/** Optional explicit build cache override (`--build-cache=<dir>|off|on`), or null for env / project discovery. */
+	public final buildCache:Null<String>;
+
+	/** Optional explicit base cache override (`--base-cache=<dir>|off`), or null for env / SDK discovery. */
+	public final baseCache:Null<String>;
+
+	/** Whether the active compiler was warm-booted from a disk build cache or SDK base cache. */
+	public var storeLoaded(get, never):Bool;
+
+	inline function get_storeLoaded():Bool
+		return compiler.storeLoaded;
+
+	var hydratingReleasedBodies = false;
+
+	public function new(stdlib:String, ?identityState:haxe.io.Bytes, analysisOnly = false, ?buildCache:String,
+			?baseCache:String) {
 		this.stdlib = stdlib;
 		this.analysisOnly = analysisOnly;
-		compiler = new Compiler(stdlib, identityState);
+		this.buildCache = buildCache;
+		this.baseCache = baseCache;
+		compiler = identityState == null
+			? createCompiler(null, null, compiler.backend.BackendTargets.defines("hl"), null)
+			: new Compiler(stdlib, identityState);
 		compiler.analysisOnly = analysisOnly;
+	}
+
+	function createCompiler(identityState:Null<haxe.io.Bytes>, ffi:Null<compiler.ffi.FfiRegistry.FfiConfiguration>,
+			defines:Array<String>, projectCacheDirectories:Null<Array<String>>):Compiler {
+		var stored = BuildCacheLoader.load(stdlib, defines, ffi, buildCache, baseCache, projectCacheDirectories);
+		if (stored != null) {
+			try {
+				var warm = new Compiler(stdlib, null, ffi, stored);
+				if (warm.storeLoaded) {
+					if (PeakProbe.on())
+						PeakProbe.mark("lsp-warm-boot-store-loaded");
+					return warm;
+				}
+			} catch (_:compiler.query.QueryStore.StoreUnreadable) {}
+		}
+		return new Compiler(stdlib, identityState, ffi);
 	}
 
 	/**
@@ -514,7 +549,7 @@ class LanguageService {
 			ffiIdentity:String = "", ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
 			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
-			?sourceScope:Array<String>):Void {
+			?sourceScope:Array<String>, ?buildCacheDirectories:Array<String>):Void {
 		var key = scopeIdentity + "\n" + ffiIdentity,
 			nextNullSafety = nullSafety == null ? [] : nullSafety,
 			nextSourcePackages = sourcePackages == null ? [] : sourcePackages,
@@ -547,10 +582,19 @@ class LanguageService {
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
 				if (activeConfiguration == null && key == "default\n" && ffi == null && nextScope == null) {
-					selected = compiler;
+					if (!compiler.storeLoaded && buildCacheDirectories != null && buildCacheDirectories.length > 0) {
+						var warm = createCompiler(null, null, defines, buildCacheDirectories);
+						if (warm.storeLoaded) {
+							warm.analysisOnly = analysisOnly;
+							replayScopedSources(warm, null);
+							selected = warm;
+						} else
+							selected = compiler;
+					} else
+						selected = compiler;
 				} else {
 					PeakProbe.mark("lsp-configure-new-compiler");
-					selected = new Compiler(stdlib, compiler.exportIdentityState(), ffi);
+					selected = createCompiler(compiler.exportIdentityState(), ffi, defines, buildCacheDirectories);
 					selected.analysisOnly = analysisOnly;
 					var replayed = replayScopedSources(selected, nextScope);
 					if (PeakProbe.on())
@@ -1128,7 +1172,7 @@ class LanguageService {
 			result:Array<InlayHint> = [];
 		if (state == null)
 			return result;
-		ensureBodiesIndexed(state, token);
+		state = ensureBodiesIndexed(state, token);
 		var model = effectiveSemanticModel(state),
 			tokens = effectiveTokens(state);
 		if (model == null || tokens == null)
@@ -1530,7 +1574,7 @@ class LanguageService {
 			ast = state == null ? null : effectiveAst(state);
 		if (state == null || ast == null)
 			return completionResult(result);
-		ensureBodiesIndexed(state, token);
+		state = ensureBodiesIndexed(state, token);
 		var prefix = identifierPrefix(state.source, position);
 		var qualifier = memberQualifier(state.source, position),
 			model = effectiveSemanticModel(state),
@@ -1715,7 +1759,7 @@ class LanguageService {
 			result:Array<SemanticToken> = [];
 		if (state == null)
 			return result;
-		ensureBodiesIndexed(state, token);
+		state = ensureBodiesIndexed(state, token);
 		var tokens = effectiveTokens(state),
 			model = effectiveSemanticModel(state);
 		var semanticTypes:Map<String, String> = [];
@@ -1768,7 +1812,7 @@ class LanguageService {
 			ast = state == null ? null : effectiveAst(state);
 		if (state == null || ast == null)
 			return null;
-		ensureBodiesIndexed(state);
+		state = ensureBodiesIndexed(state);
 		var model = effectiveSemanticModel(state),
 			indexedId = model == null ? null : model.index.symbolIdAt(position),
 			described = indexedId == null ? null : apiEntry(indexedId);
@@ -1842,7 +1886,7 @@ class LanguageService {
 		var state = stateFor(path);
 		if (state == null)
 			return null;
-		ensureBodiesIndexed(state);
+		state = ensureBodiesIndexed(state);
 		var tokens = effectiveTokens(state),
 			model = effectiveSemanticModel(state);
 		if (tokens == null || model == null)
@@ -2403,10 +2447,34 @@ class LanguageService {
 		return indexed == null ? [] : indexed;
 	}
 
+	/** Whether `state` still holds any unit restored from a disk build cache whose body was released. */
+	function hasReleasedUnits(state:ModuleState):Bool {
+		if (!compiler.storeLoaded)
+			return false;
+		for (unit in state.units.all)
+			if (unit.typed != null && unit.typed.releasedReaches != null)
+				return true;
+		return false;
+	}
+
 	/** Indexes any typed bodies left out of `state` during analysis, once, before a single-document query reads its index. */
-	function ensureBodiesIndexed(state:ModuleState, ?token:CancellationToken):Void {
+	function ensureBodiesIndexed(state:ModuleState, ?token:CancellationToken):ModuleState {
+		if (!hydratingReleasedBodies && hasReleasedUnits(state)) {
+			hydratingReleasedBodies = true;
+			try {
+				compiler.analyze(state.name, token, {
+					tolerateUnresolved: analysisOnly,
+					indexedBodyModules: [state.name => true]
+				});
+			} catch (cancelled:compiler.core.CancellationError) {
+				hydratingReleasedBodies = false;
+				throw cancelled;
+			} catch (_:CompileError) {}
+			hydratingReleasedBodies = false;
+			state = compiler.modules.get(state.name) ?? state;
+		}
 		if (!analysisOnly)
-			return;
+			return state;
 		var indexed = false;
 		try {
 			indexed = indexModuleBodies(state, token);
@@ -2416,6 +2484,7 @@ class LanguageService {
 		}
 		if (indexed)
 			compiler.semanticWorkspace.invalidateResolutionCache();
+		return state;
 	}
 
 	/**
@@ -2424,6 +2493,31 @@ class LanguageService {
 		analysis saved.
 	**/
 	function indexLeftOutBodies(?token:CancellationToken):Void {
+		if (!hydratingReleasedBodies) {
+			var releasedModules:Array<String> = [];
+			for (state in compiler.modules) {
+				if (token != null)
+					token.check();
+				if (!state.source.isStandardLibrarySource && !ModuleReachability.isPlaceholder(state)
+					&& hasReleasedUnits(state))
+					releasedModules.push(state.name);
+			}
+			if (releasedModules.length > 0) {
+				releasedModules.sort(Reflect.compare);
+				hydratingReleasedBodies = true;
+				try {
+					compiler.analyze(releasedModules[0], token, {
+						roots: releasedModules,
+						tolerateUnresolved: analysisOnly,
+						indexedBodyModules: [for (name in releasedModules) name => true]
+					});
+				} catch (cancelled:compiler.core.CancellationError) {
+					hydratingReleasedBodies = false;
+					throw cancelled;
+				} catch (_:CompileError) {}
+				hydratingReleasedBodies = false;
+			}
+		}
 		var indexed = false;
 		try {
 			for (state in compiler.modules) {
@@ -2581,7 +2675,7 @@ class LanguageService {
 		var state = stateFor(path);
 		if (state == null)
 			return null;
-		ensureBodiesIndexed(state);
+		state = ensureBodiesIndexed(state);
 		var model = effectiveSemanticModel(state);
 		return model == null ? null : {
 			state: state,

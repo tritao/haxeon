@@ -302,8 +302,25 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		if (declared == null && !pending.iterator().hasNext())
 			return;
 		var byPath:Map<String, SourceFile> = [for (module in state.modules) module.source.path => module.source];
-		function fileOf(path:String):Null<SourceFile>
-			return byPath.get(path);
+		var byAbsolutePath:Null<Map<String, SourceFile>> = null;
+		function fileOf(path:String):Null<SourceFile> {
+			var found = byPath.get(path);
+			if (found != null)
+				return found;
+			if (byAbsolutePath == null) {
+				byAbsolutePath = [];
+				for (module in state.modules) {
+					var sourcePath = module.source.path;
+					if (sourcePath != "")
+						try {
+							byAbsolutePath.set(compiler.core.Paths.key(sys.FileSystem.absolutePath(sourcePath)),
+								module.source);
+						} catch (_:Dynamic) {}
+				}
+			}
+			return try byAbsolutePath.get(compiler.core.Paths.key(sys.FileSystem.absolutePath(path)))
+				catch (_:Dynamic) null;
+		}
 		if (declared != null) {
 			restoredDeclarationsInBuild = true;
 			// The store holds the record, restored or not: a save compares the build's declarations with its digest (`capture`).

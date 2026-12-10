@@ -10,6 +10,26 @@ class QueryStoreIdentity {
 	/** Whether `storedIdentity` matches `expected`, either exactly or as a base-store prefix when `prefixMatch` is set. */
 	public static inline function matchesIdentity(expected:String, storedIdentity:String, prefixMatch:Bool):Bool
 		return prefixMatch ? StringTools.startsWith(storedIdentity, expected) : storedIdentity == expected;
+
+	/**
+	 * Reads the identity string stored at the start of a query store segment without loading its memos, or returns null when
+	 * `bytes` is not a readable segment of this version.
+	 */
+	public static function readIdentity(bytes:Bytes):Null<String> {
+		try {
+			var input = QueryStore.QueryStoreReader.open(bytes);
+			if (input == null)
+				return null;
+			var header = input.header;
+			if (header.length != 2 || header[1] < 1 || header[1] > header[0])
+				return null;
+			return input.text();
+		} catch (_:QueryStore.StoreUnreadable) {
+			return null;
+		} catch (_:compiler.core.InternalError) {
+			return null;
+		}
+	}
 }
 
 /**

@@ -12,18 +12,28 @@ class LspMain {
 
 	/**
 	 * Serves one client on standard input and output until it exits. `--stdlib=PATH` names the standard library, as `haxeon lsp`
-	 * does with its SDK's; without it, `stdlib` in the working directory.
+	 * does with its SDK's; without it, `stdlib` in the working directory. `--build-cache=PATH|off|on` (or `HAXEON_BUILD_CACHE`)
+	 * and `--base-cache=PATH|off` (or `HAXEON_BASE_CACHE`) configure read-only warm-boot loading from disk build caches.
 	 */
 	public static function run(arguments:Array<String>):Int {
 		ProcessMemory.languageServer();
-		var stdlib = "stdlib";
+		var stdlib = "stdlib", buildCache:Null<String> = null, baseCache:Null<String> = null;
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--stdlib=") && argument.length > "--stdlib=".length)
 				stdlib = argument.substr("--stdlib=".length);
+			else if (StringTools.startsWith(argument, "--build-cache=") && argument.length > "--build-cache=".length)
+				buildCache = argument.substr("--build-cache=".length);
+			else if (StringTools.startsWith(argument, "--query-store=") && argument.length > "--query-store=".length)
+				buildCache = argument.substr("--query-store=".length);
+			else if (StringTools.startsWith(argument, "--base-cache=") && argument.length > "--base-cache=".length)
+				baseCache = argument.substr("--base-cache=".length);
+			else if (StringTools.startsWith(argument, "--query-store-base=")
+				&& argument.length > "--query-store-base=".length)
+				baseCache = argument.substr("--query-store-base=".length);
 			else
 				throw new InternalError('Unexpected lsp argument "$argument"');
 		std.io.Stdio.setBinary();
-		var protocol = new LspProtocol(new compiler.service.LanguageService(stdlib, null, true)),
+		var protocol = new LspProtocol(new compiler.service.LanguageService(stdlib, null, true, buildCache, baseCache)),
 			input = Sys.stdin(),
 			output = Sys.stdout(),
 			outputMutex = new sys.thread.Mutex(),

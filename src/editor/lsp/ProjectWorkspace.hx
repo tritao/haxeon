@@ -52,13 +52,18 @@ class HaxeProjectConfiguration {
 	/** The source roots whose function-typed parameters escape by default, as its build passes them (`CompilerInputs.escapingClosures`). */
 	public final escapingClosures:ReadOnlyArray<String>;
 
+	/** Candidate project build cache directories (`<buildDir>/.haxeon/queries`, `<projectRoot>/.haxeon/queries`) for warm-booting LSP. */
+	public final buildCacheDirectories:ReadOnlyArray<String>;
+
 	public function new(file:String, classPaths:Array<String>, entries:Array<String>, defines:Array<String>,
 			libraries:Array<String>,
 			?ffi:compiler.ffi.FfiRegistry.FfiConfiguration, ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
-			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>) {
+			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
+			?buildCacheDirectories:Array<String>) {
 		this.documentedPackage = documentedPackage;
 		this.escapingClosures = escapingClosures == null ? [] : escapingClosures.copy();
+		this.buildCacheDirectories = buildCacheDirectories == null ? [] : buildCacheDirectories.copy();
 		this.ffi = ffi == null ? new compiler.ffi.FfiRegistry.FfiConfiguration() : ffi;
 		ffiIdentity = TextDigest.sha256(haxe.Json.stringify({
 			interfaces: this.ffi.interfaceSources(),
@@ -655,7 +660,8 @@ class ProjectWorkspace {
 		if (classPaths.length == 0)
 			classPaths.push(base);
 		presumeProjectDirectoryOutputs(base, classPaths);
-		return new HaxeProjectConfiguration(file, classPaths, entries, defines, libraries);
+		return new HaxeProjectConfiguration(file, classPaths, entries, defines, libraries, null, null, null, null, null,
+			null, [Path.join([base, ".haxeon", "queries"])]);
 	}
 
 	function parseJson(file:String):HaxeProjectConfiguration {
@@ -680,7 +686,8 @@ class ProjectWorkspace {
 		if (classPaths.length == 0)
 			classPaths.push(base);
 		presumeProjectDirectoryOutputs(base, classPaths);
-		return new HaxeProjectConfiguration(file, classPaths, entries, defines, libraries);
+		return new HaxeProjectConfiguration(file, classPaths, entries, defines, libraries, null, null, null, null, null,
+			null, [Path.join([base, ".haxeon", "queries"])]);
 	}
 
 	function configurationFromResolved(file:String, resolved:project.ResolvedProject, recordGlobalState:Bool,
@@ -771,10 +778,16 @@ class ProjectWorkspace {
 				: [for (entry in inputs.sourcePackages) if (entry.name != resolved.rootPackage.name) entry],
 			documentedPackage = recordGlobalState
 				&& resolved.manifest.documentationRequired ? resolved.rootPackage.name : null;
+		var buildCacheDirectories = [
+			Path.join([HaxeonProjectBuild.outputDirectory(resolved, false), ".haxeon", "queries"])
+		];
+		var projectQueries = Path.join([Path.directory(file), ".haxeon", "queries"]);
+		if (!Paths.equals(buildCacheDirectories[0], projectQueries))
+			buildCacheDirectories.push(projectQueries);
 		return new HaxeProjectConfiguration(file, roots,
 			recordGlobalState && inputs.entry != null ? [inputs.entry] : [],
 			defines, [], ffi, inputs.nullSafety, sourcePackages, documentedPackage, inputs.warnings([]),
-			inputs.escapingClosures);
+			inputs.escapingClosures, buildCacheDirectories);
 	}
 
 	/** A class path that is its configuration's own directory is a project directory, where build and out are presumed outputs. */

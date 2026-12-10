@@ -213,6 +213,12 @@ typedef AnalysisResult = {
 	 * an abstract's member nothing calls, a generic body, an interface's default. Kept when the analysis indexes semantics.
 	 */
 	final checkedBodies:Array<compiler.types.TypedAst.TypedFunction>;
+
+	/** How many functions the frontend typed during this analysis. */
+	@:optional final frontendTypedFunctions:Int;
+
+	/** For an analysis on a compiler started from a build cache: how many stored modules were restored, of how many. */
+	@:optional final storedModulesRestored:Null<String>;
 }
 
 /** What an analysis (`Compiler.analyze`) is for. A field left out takes the default an editor's analysis has. */

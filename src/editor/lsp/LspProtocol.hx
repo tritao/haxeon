@@ -1726,7 +1726,7 @@ class LspProtocol {
 		service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 			configuration.ffiIdentity, configuration.nullSafety.copy(), configuration.sourcePackages.copy(),
 			configuration.documentedPackage, configuration.warnings.copy(), configuration.escapingClosures.copy(),
-			scope);
+			scope, [for (dir in configuration.buildCacheDirectories) dir]);
 	}
 
 	static function documentUri(request:Dynamic):String

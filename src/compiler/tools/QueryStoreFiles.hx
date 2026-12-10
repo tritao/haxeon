@@ -62,6 +62,46 @@ class QueryStoreFiles {
 	}
 
 	/**
+	 * Read-only, lock-free snapshot of the completed segments in `directory`, oldest first: never acquires `store.lock`, never
+	 * deletes replaced segments, and never writes `used`, so a language server warm-booting from a project build cache never
+	 * blocks or contends with concurrent `haxeon build` writes. Because segments are written to `.tmp.*` files and atomically
+	 * renamed into place, every live `.segment` file is complete and immutable; if a segment disappears concurrently or cannot
+	 * be read, returns an empty result instead of modifying the directory.
+	 */
+	public static function readOnly(directory:String):StoreSegments {
+		var empty:StoreSegments = {segments: [], tip: 0};
+		try {
+			var liveSegments = live(directory);
+			if (liveSegments.length == 0)
+				return empty;
+			return {
+				segments: [for (file in liveSegments) segment(file.path)],
+				tip: liveSegments[liveSegments.length - 1].number
+			};
+		} catch (_:haxe.Exception) {
+			return empty;
+		}
+	}
+
+	/** Approximate last-used timestamp (seconds since epoch) of the store in `directory`, or 0.0 when unavailable. */
+	public static function lastUsedTime(directory:String):Float {
+		try {
+			var used = haxe.io.Path.join([directory, USED]);
+			if (FileSystem.exists(used))
+				return FileSystem.stat(used).mtime.getTime() / 1000.0;
+			var newest = 0.0;
+			for (file in live(directory)) {
+				var mtime = FileSystem.stat(file.path).mtime.getTime() / 1000.0;
+				if (mtime > newest)
+					newest = mtime;
+			}
+			return newest;
+		} catch (_:haxe.Exception) {
+			return 0.0;
+		}
+	}
+
+	/**
 	 * The paths of the store's segments in `directory`, newest first. When the store has a lock file, takes the lock so a
 	 * reader started right after a writer that returned early observes the segment it was writing.
 	 */

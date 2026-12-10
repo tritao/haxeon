@@ -49,6 +49,8 @@ class FrontendTypingPhase {
 			semanticAssembly = build.semanticAssembly,
 			canonicalProgram = semanticAssembly.canonicalProgram,
 			selected = semanticAssembly.selected;
+		if (build.indexSemantics)
+			selectReleasedIndexedBodies(build, selected);
 		build.allocationAfterAnalysis = build.allocationAfterSemantic;
 		build.analysisDoneAt = build.frontendDoneAt;
 		build.typingDoneAt = build.frontendDoneAt;
@@ -828,13 +830,48 @@ class FrontendTypingPhase {
 			if (module != null)
 				modules.set(module, true);
 		}
-		if (build.indexSemantics)
+		if (build.indexSemantics) {
 			for (module in assembly.staleModules.keys()) {
 				var state = build.context.state.modules.get(module);
 				if (state != null && !state.packageCode)
 					modules.set(module, true);
 			}
+			// Modules restored from a disk build cache have no SemanticModel yet: build their declaration/type index
+			// without re-typing their bodies so cross-module hover, completion and go-to-definition resolve them.
+			for (name in build.names) {
+				var state = build.context.state.modules.get(name);
+				if (state != null && state.semanticModel == null)
+					modules.set(name, true);
+			}
+		}
 		return modules;
+	}
+
+	/**
+	 * When an indexing analysis (such as `LanguageService`) warm-boots from a disk build cache, restored units carry released
+	 * headers (`TypedFunction.releasedReaches != null`) without body expressions. Select those units for modules whose bodies
+	 * must be indexed now so their locals and expressions are typed and indexed, while leaving untouched dependency and stdlib
+	 * modules restored without re-typing.
+	 */
+	static function selectReleasedIndexedBodies(build:FrontendBuild, selected:Map<String, Bool>):Void {
+		var context = build.context,
+			indexedBodies = context.indexedBodyModules,
+			owners = build.semanticAssembly.owners;
+		for (name in build.names) {
+			var state = context.state.modules.get(name);
+			if (state == null)
+				continue;
+			if (indexedBodies != null) {
+				if (!indexedBodies.exists(name))
+					continue;
+			} else if (state.source.isStandardLibrarySource || state.packageCode)
+				continue;
+			for (unitName => unit in state.units.all)
+				if (unit.typed != null && unit.typed.releasedReaches != null
+					&& owners.exists(unitName)
+					&& !selected.exists(unitName))
+					selected.set(unitName, true);
+		}
 	}
 
 	/**
@@ -934,9 +971,16 @@ class FrontendTypingPhase {
 			// An unannotated function's signature, as the table gave it, also where this build did not index its body.
 			for (module in build.reindexedModules.keys()) {
 				var state = build.context.state.modules.get(module);
-				if (state != null)
+				if (state != null) {
+					var model = state.semanticModel;
+					if (model != null)
+						for (unit in state.units.all)
+							if (unit.typed != null && unit.typed.releasedReaches != null)
+								model.index.indexTypedSignature(unit.typed,
+									build.context.state.semanticWorkspace.resolveSymbolId);
 					for (key => signature in state.inferredSignatures)
 						recordInferredSignature(build.context, module, key, signature);
+				}
 			}
 		}
 		build.allocationAfterIndexPublication = AllocationMeter.sample();

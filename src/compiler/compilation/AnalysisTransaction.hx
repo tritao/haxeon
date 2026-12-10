@@ -110,7 +110,9 @@ class AnalysisTransaction {
 				nonExceptionThrows: typed.nonExceptionThrows,
 				lambdaTrailingValues: typed.lambdaTrailingValues,
 				moduleNamespaceUses: namespaceUses,
-				checkedBodies: [for (body in frontend.checkedBodies) body.typed]
+				checkedBodies: [for (body in frontend.checkedBodies) body.typed],
+				frontendTypedFunctions: context.frontendTypedFunctions,
+				storedModulesRestored: candidate.storedModules.restoredReport()
 			};
 		} catch (error:haxe.Exception) {
 			if (error is compiler.core.CancellationError)

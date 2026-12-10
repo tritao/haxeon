@@ -380,6 +380,7 @@ class TestCatalog {
 		"LintIntegerTextMain",
 		"LintMissingImportMain",
 		"LanguageServiceMain",
+		"LanguageServiceBuildCacheMain",
 		"ImplicitConstructorServiceMain",
 		"InheritedDocumentationServiceMain",
 		"ProtocolMain",
