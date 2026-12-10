@@ -1,0 +1,660 @@
+package compiler.service;
+
+import compiler.core.CancellationToken;
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.Source.SourceFile;
+import compiler.core.Source.SourceSpan;
+import compiler.modules.ModuleReachability;
+import compiler.modules.ModuleState;
+import compiler.semantic.EnumConstants;
+import compiler.semantic.SemanticIndex.SemanticSymbolId;
+import compiler.semantic.SemanticModel;
+import compiler.service.LanguageService.DocumentHighlight;
+import compiler.service.LanguageService.DocumentSymbol;
+import compiler.service.LanguageService.SemanticToken;
+import compiler.service.LanguageService.SymbolLocation;
+import compiler.service.LanguageService.TextEdit;
+import compiler.service.LanguageService.WorkspaceCompletionIndex;
+import compiler.service.LanguageService.WorkspaceSymbol;
+import compiler.syntax.ConditionalCompilation;
+import compiler.syntax.Lexer;
+import compiler.syntax.Parser;
+import compiler.syntax.Token.TokenKind;
+import compiler.syntax.TokenTable;
+import compiler.types.DeclarationIndex.DeclarationKind;
+
+/**
+ * References, rename, document highlights, semantic tokens, and document/workspace symbol queries
+ * backed by `LanguageService`.
+ */
+@:allow(compiler.service)
+class LanguageServiceReferences {
+	static inline final MAX_REFERENCE_RESULTS = 10000;
+
+	public static function references(service:LanguageService, path:String, position:Int,
+			?token:CancellationToken):Array<SymbolLocation> {
+		var indexed = indexedReferences(service, path, position, token);
+		return indexed == null ? [] : indexed;
+	}
+
+	static function indexedReferences(service:LanguageService, path:String, position:Int,
+			?token:CancellationToken):Null<Array<SymbolLocation>> {
+		service.indexLeftOutBodies(token);
+		var context = service.semanticQuery(path, position);
+		if (context == null)
+			return null;
+		var id = context.symbol;
+		if (id == null)
+			return null;
+		var result:Array<SymbolLocation> =
+			[for (location in service.compiler.semanticWorkspace.indexedLocations(id, token))
+			{
+				path: location.span.file.path,
+				span: location.span,
+				revision: LanguageService.snapshotRevision(location.state),
+				stale: LanguageService.snapshotRevision(location.state) != location.state.revision
+			}];
+		result.sort((left, right) -> {
+			var path = Reflect.compare(left.path, right.path);
+			return path == 0 ? Reflect.compare(left.span.start, right.span.start) : path;
+		});
+		return result.length > MAX_REFERENCE_RESULTS ? result.slice(0, MAX_REFERENCE_RESULTS) : result;
+	}
+
+	public static function rename(service:LanguageService, path:String, position:Int, replacement:String,
+			?token:CancellationToken):Array<TextEdit> {
+		service.indexLeftOutBodies(token);
+		var context = service.semanticQuery(path, position),
+			indexedId = context == null ? null : context.symbol,
+			name = symbolAt(service, path, position),
+			result:Array<TextEdit> = [];
+		if (indexedId == null || name == null || !isIdentifier(replacement) || replacement == name)
+			return result;
+		var targetReferences = references(service, path, position, token);
+		if (indexedRenameCollides(service, indexedId, replacement, targetReferences))
+			return result;
+		for (reference in targetReferences)
+			result.push({
+				path: reference.path,
+				span: reference.span,
+				replacement: replacement,
+				revision: reference.revision,
+				stale: reference.stale
+			});
+		return result;
+	}
+
+	static function indexedRenameCollides(service:LanguageService, target:SemanticSymbolId, replacement:String,
+			affected:Array<SymbolLocation>):Bool {
+		var affectedPaths:Map<String, Bool> = [];
+		for (location in affected)
+			affectedPaths.set(location.path, true);
+		for (state in service.compiler.modules) {
+			if (!affectedPaths.exists(state.source.path))
+				continue;
+			var tokens = LanguageService.effectiveTokens(state),
+				model = LanguageService.effectiveSemanticModel(state);
+			if (tokens != null && model != null)
+				for (token in tokens)
+					if (tokens.kind(token) == Identifier && tokens.text(token) == replacement) {
+						var existing = model.index.symbolIdAt(tokens.start(token) + 1);
+						if (existing != null && Std.string(existing) != Std.string(target)
+							&& semanticNamesCollide(service, target, existing))
+							return true;
+					}
+		}
+		return false;
+	}
+
+	static function semanticNamesCollide(service:LanguageService, left:SemanticSymbolId,
+			right:SemanticSymbolId):Bool {
+		var leftSymbol = service.compiler.semanticWorkspace.indexedSymbol(left),
+			rightSymbol = service.compiler.semanticWorkspace.indexedSymbol(right);
+		if (leftSymbol == null || rightSymbol == null)
+			return false;
+		var leftLocal = localCollisionScope(left),
+			rightLocal = localCollisionScope(right);
+		if (leftLocal != null || rightLocal != null)
+			return leftLocal != null && leftLocal == rightLocal;
+		if (leftSymbol.symbol.kind == DeclarationKind.Member && rightSymbol.symbol.kind == DeclarationKind.Member)
+			return declarationOwner(leftSymbol.symbol.name) == declarationOwner(rightSymbol.symbol.name);
+		return leftSymbol.state.name == rightSymbol.state.name;
+	}
+
+	static function localCollisionScope(id:SemanticSymbolId):Null<String> {
+		var value = Std.string(id), marker = value.indexOf(":local:");
+		if (marker < 0)
+			return null;
+		var identity = value.indexOf(":$" + "l", marker + 7);
+		return identity < 0 ? value : value.substring(0, identity);
+	}
+
+	static function declarationOwner(name:String):String {
+		var separator = name.lastIndexOf(".");
+		return separator < 0 ? name : name.substring(0, separator);
+	}
+
+	static function symbolAt(service:LanguageService, path:String, position:Int):Null<String> {
+		var state = service.stateFor(path);
+		var tokens = state == null ? null : LanguageService.effectiveTokens(state);
+		if (state == null || tokens == null)
+			return null;
+		for (token in tokens)
+			if (tokens.kind(token) == Identifier && position >= tokens.start(token) && position <= tokens.end(token))
+				return tokens.text(token);
+		return null;
+	}
+
+	static function isIdentifier(value:String):Bool {
+		if (value.length == 0 || !LanguageService.isIdentifierStart(value.charCodeAt(0)))
+			return false;
+		for (i in 1...value.length)
+			if (!LanguageService.isIdentifierPart(value.charCodeAt(i)))
+				return false;
+		return true;
+	}
+
+	public static function documentHighlights(service:LanguageService, path:String, position:Int,
+			?token:CancellationToken):Array<DocumentHighlight> {
+		if (token != null)
+			token.check();
+		var context = service.semanticQuery(path, position),
+			result:Array<DocumentHighlight> = [];
+		if (context == null || context.symbol == null)
+			return result;
+		var declaration = context.model.index.symbol(context.symbol),
+			source = context.state.source;
+		for (span in context.model.index.locations(context.symbol)) {
+			if (token != null)
+				token.check();
+			result.push({
+				span: span,
+				write: declaration != null && sameSpan(span, declaration.declaration)
+					|| assignmentFollows(source, span.end)
+			});
+		}
+		result.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
+		return result;
+	}
+
+	public static function semanticTokens(service:LanguageService, path:String,
+			?token:CancellationToken):Array<SemanticToken> {
+		var state = service.stateFor(path),
+			result:Array<SemanticToken> = [];
+		if (state == null)
+			return result;
+		state = service.ensureBodiesIndexed(state, token);
+		var tokens = LanguageService.effectiveTokens(state),
+			model = LanguageService.effectiveSemanticModel(state);
+		var semanticTypes:Map<String, String> = [];
+		if (tokens == null)
+			return result;
+		for (index in 0...tokens.length) {
+			var lexical = TokenId.ofRow(index);
+			if (token != null)
+				token.check();
+			// The `=` of a `>=`, which is one operator with its `>`.
+			if (tokens.kind(lexical) == Eof || index > 0 && tokens.startsGreaterEqual(TokenId.ofRow(index - 1)))
+				continue;
+			var type:Null<String> = switch tokens.kind(lexical) {
+				case Identifier: var semantic = semanticTokenType(service, model, tokens.start(lexical),
+					semanticTypes);
+					semantic == "variable" && isParameterToken(tokens, index) ? "parameter" : semantic;
+				case TypeInt, TypeBool, TypeFloat, TypeString, Void: "type";
+				case Integer, Float: "number";
+				case StringLiteral: "string";
+				case LeftParen, RightParen, LeftBrace, RightBrace, Colon, Semicolon, Comma, Dot, Assign, PlusAssign,
+					MinusAssign, Increment, Decrement, Plus,
+					Minus, Arrow, Star, Slash, Percent, Less, Greater, LessEqual, GreaterEqual, EqualEqual, NotEqual,
+					Not, BitNot, AndAnd, OrOr, Ampersand,
+					Pipe, Caret, LeftBracket, RightBracket, Question, At: "operator";
+				default: "keyword";
+			};
+			if (type != null) {
+				var indexed = model == null ? null : model.index.symbolAt(tokens.start(lexical)), modifiers = [];
+				if (indexed != null && semanticDeclaration(model, indexed.id, tokens.span(lexical))) {
+					modifiers.push("declaration");
+					if (service.documentationFor(state, indexed.declaration).deprecated)
+						modifiers.push("deprecated");
+					if (hasDeclarationModifier(tokens, index, Static))
+						modifiers.push("static");
+					if (hasDeclarationModifier(tokens, index, Final))
+						modifiers.push("readonly");
+				}
+				var end = tokens.startsGreaterEqual(lexical)
+					? tokens.end(TokenId.ofRow(index + 1)) : tokens.end(lexical);
+				addSemanticSpan(state.source, tokens.start(lexical), end, type, modifiers, result);
+			}
+		}
+		addCommentTokens(state.source, result);
+		result.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
+		return result;
+	}
+
+	static function sameSpan(left:SourceSpan, right:SourceSpan):Bool
+		return left.file.path == right.file.path && left.start == right.start && left.end == right.end;
+
+	static function assignmentFollows(source:SourceFile, position:Int):Bool {
+		while (position < source.bytes.length) {
+			var code = source.bytes.get(position);
+			if (code != 32 && code != 9 && code != 10 && code != 13)
+				break;
+			position++;
+		}
+		if (position >= source.bytes.length)
+			return false;
+		var current = source.bytes.get(position),
+			next = position + 1 < source.bytes.length ? source.bytes.get(position + 1) : -1;
+		if (current == "=".code)
+			return next != "=".code && next != ">".code;
+		return (current == "+".code || current == "-".code || current == "*".code || current == "/".code
+			|| current == "%".code || current == "&".code
+			|| current == "|".code || current == "^".code)
+			&& next == "=".code;
+	}
+
+	static function semanticTokenType(service:LanguageService, model:Null<SemanticModel>, position:Int,
+			cache:Map<String, String>):String {
+		if (model == null)
+			return "variable";
+		var id = model.index.symbolIdAt(position + 1);
+		if (id == null)
+			return "variable";
+		var key = Std.string(id), cached = cache.get(key);
+		if (cached != null)
+			return cached;
+		var symbol = model.index.symbol(id);
+		if (symbol == null) {
+			var resolved = service.compiler.semanticWorkspace.indexedSymbol(id);
+			if (resolved != null)
+				symbol = resolved.symbol;
+		}
+		if (symbol == null)
+			return "variable";
+		var type = switch symbol.kind {
+			case DeclarationKind.Alias, DeclarationKind.Abstract: "type";
+			case DeclarationKind.Class: "class";
+			case DeclarationKind.Interface: "interface";
+			case DeclarationKind.Enum: "enum";
+			case DeclarationKind.EnumCase: "enumMember";
+			case DeclarationKind.TypeParameter: "typeParameter";
+			case DeclarationKind.Function: "function";
+			case DeclarationKind.Member:
+				service.compiler.semanticWorkspace.indexedSignature(symbol.id) != null ? "method"
+					: Std.string(symbol.id).indexOf(":local:") >= 0 ? "variable" : "property";
+		};
+		cache.set(key, type);
+		return type;
+	}
+
+	static function isParameterToken(tokens:TokenTable, index:Int):Bool {
+		if (index + 1 >= tokens.length || tokens.kind(TokenId.ofRow(index + 1)) != Colon)
+			return false;
+		var depth = 0, cursor = index - 1;
+		while (cursor >= 0) {
+			switch tokens.kind(TokenId.ofRow(cursor)) {
+				case RightParen:
+					depth++;
+				case LeftParen:
+					if (depth == 0)
+						return cursor > 0 && (tokens.kind(TokenId.ofRow(cursor - 1)) == Identifier
+							|| tokens.kind(TokenId.ofRow(cursor - 1)) == New);
+					depth--;
+				case LeftBrace, RightBrace, Semicolon:
+					return false;
+				default:
+			}
+			cursor--;
+		}
+		return false;
+	}
+
+	static function hasDeclarationModifier(tokens:TokenTable, index:Int, modifier:TokenKind):Bool {
+		var cursor = index - 1;
+		while (cursor >= 0) {
+			var kind = tokens.kind(TokenId.ofRow(cursor));
+			if (kind == modifier)
+				return true;
+			if (kind == LeftBrace || kind == RightBrace || kind == Semicolon)
+				return false;
+			cursor--;
+		}
+		return false;
+	}
+
+	static function semanticDeclaration(model:SemanticModel, id:SemanticSymbolId, span:SourceSpan):Bool {
+		var locations = model.index.locations(id);
+		return locations.length > 0 && sameSpan(locations[0], span);
+	}
+
+	static function addCommentTokens(file:SourceFile, result:Array<SemanticToken>):Void {
+		var source = file.text, position = 0;
+		while (position + 1 < source.length) {
+			var quote = source.charAt(position);
+			if (quote == "\"" || quote == "'") {
+				position++;
+				while (position < source.length) {
+					if (source.charAt(position) == "\\")
+						position += 2;
+					else if (source.charAt(position++) == quote)
+						break;
+				}
+				continue;
+			}
+			if (source.charAt(position) != "/") {
+				position++;
+				continue;
+			}
+			var next = source.charAt(position + 1), start = position;
+			if (next == "/") {
+				position += 2;
+				while (position < source.length && source.charCodeAt(position) != 10)
+					position++;
+				addSemanticSpan(file, file.byteOffsetForStringOffset(start), file.byteOffsetForStringOffset(position),
+					"comment", [], result);
+			} else if (next == "*") {
+				position += 2;
+				while (position + 1 < source.length
+					&& !(source.charAt(position) == "*" && source.charAt(position + 1) == "/"))
+					position++;
+				position = Std.int(Math.min(source.length, position + 2));
+				addSemanticSpan(file, file.byteOffsetForStringOffset(start), file.byteOffsetForStringOffset(position),
+					"comment", [], result);
+			} else
+				position++;
+		}
+	}
+
+	static function addSemanticSpan(file:SourceFile, start:Int, end:Int, type:String, modifiers:Array<String>,
+			result:Array<SemanticToken>):Void {
+		var partStart = start, position = start;
+		while (position < end) {
+			if (file.bytes.get(position) == "\n".code) {
+				if (position > partStart)
+					result.push({span: file.span(partStart, position), type: type, modifiers: modifiers.copy()});
+				partStart = position + 1;
+			}
+			position++;
+		}
+		if (end > partStart)
+			result.push({span: file.span(partStart, end), type: type, modifiers: modifiers.copy()});
+	}
+
+	public static function documentSymbols(service:LanguageService, path:String):Array<DocumentSymbol> {
+		var state = service.stateFor(path),
+			result:Array<DocumentSymbol> = [],
+			ast = state == null ? null : LanguageService.effectiveAst(state);
+		if (state == null || ast == null)
+			return result;
+		for (fn in ast.functions)
+			result.push({
+				name: fn.name,
+				kind: "function",
+				detail: '${fn.name}():${LanguageService.resultText(state, ast, null, fn)}',
+				span: fn.span
+			});
+		for (alias in ast.aliases)
+			result.push({
+				name: alias.name,
+				kind: "type",
+				detail: 'typedef ${alias.name}${alias.typeParameters.length == 0 ? "" : "<" + alias.typeParameters.join(",") + ">"}=${LanguageService.typeName(alias.type)}',
+				span: alias.span
+			});
+		for (interfaceDecl in ast.interfaces) {
+			result.push({
+				name: interfaceDecl.name,
+				kind: "interface",
+				detail: 'interface ${interfaceDecl.name}',
+				span: interfaceDecl.span
+			});
+			for (method in interfaceDecl.methods)
+				result.push({
+					name: method.name,
+					kind: "method",
+					detail: '${method.name}():${LanguageService.typeName(method.result)}',
+					span: method.span
+				});
+		}
+		for (enumDecl in ast.enums) {
+			result.push({
+				name: enumDecl.name,
+				kind: "enum",
+				detail: 'enum ${enumDecl.name}',
+				span: enumDecl.span
+			});
+			for (caseDecl in enumDecl.cases)
+				result.push({
+					name: caseDecl.name,
+					kind: "enumCase",
+					detail: '${enumDecl.name}.${caseDecl.name}(${[for (param in caseDecl.params) (param.optional ? "?" : "") + LanguageService.typeName(param.type)].join(",")})',
+					span: caseDecl.span
+				});
+		}
+		for (classDecl in ast.classes) {
+			result.push({
+				name: classDecl.name,
+				kind: classDecl.isStruct == true ? "struct" : "class",
+				detail: '${classDecl.isStruct == true ? "struct" : "class"} ${classDecl.name}',
+				span: classDecl.span
+			});
+			for (field in classDecl.fields)
+				result.push({
+					name: field.name,
+					kind: "field",
+					detail: '${field.name}:${LanguageService.fieldTypeText(state, ast, classDecl.name, field)}',
+					span: field.span
+				});
+			for (method in classDecl.methods)
+				result.push({
+					name: method.name,
+					kind: "method",
+					detail: '${method.name}():${LanguageService.resultText(state, ast, classDecl.name, method)}',
+					span: method.span
+				});
+		}
+		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		LanguageService.tagResults(result, state);
+		return result;
+	}
+
+	public static function workspaceSymbols(service:LanguageService, query:String,
+			?token:CancellationToken):Array<WorkspaceSymbol> {
+		var normalized = query.toLowerCase(),
+			result:Array<WorkspaceSymbol> = [];
+		for (state in service.compiler.modules) {
+			if (token != null)
+				token.check();
+			if (ModuleReachability.isPlaceholder(state))
+				continue;
+			for (symbol in indexedWorkspaceSymbols(service, state))
+				if (normalized.length == 0 || symbol.name.toLowerCase().indexOf(normalized) >= 0)
+					result.push(symbol);
+		}
+		service.workspaceIndexComplete = true;
+		service.workspaceIndexScanActive = false;
+		service.workspaceIndexOrder = [];
+		service.workspaceIndexCoverage = [];
+		service.workspaceIndexCursor = 0;
+		result.sort((left, right) -> {
+			var leftPrefix = StringTools.startsWith(left.name.toLowerCase(), normalized),
+				rightPrefix = StringTools.startsWith(right.name.toLowerCase(), normalized);
+			if (leftPrefix != rightPrefix)
+				return leftPrefix ? -1 : 1;
+			var name = Reflect.compare(left.name, right.name);
+			return name == 0 ? Reflect.compare(left.identity, right.identity) : name;
+		});
+		return result.length > 200 ? result.slice(0, 200) : result;
+	}
+
+	/** Index a bounded number of workspace files for low-priority editor queries. */
+	public static function indexWorkspaceSymbolsChunk(service:LanguageService, limit:Int,
+			?token:CancellationToken):Bool {
+		if (service.workspaceIndexComplete && !service.workspaceIndexScanActive)
+			return false;
+		if (limit < 1)
+			return true;
+		if (!service.workspaceIndexScanActive) {
+			service.workspaceIndexOrder =
+				[for (name => state in service.compiler.modules) if (!ModuleReachability.isPlaceholder(state)) name];
+			service.workspaceIndexOrder.sort(Reflect.compare);
+			service.workspaceIndexCoverage = [for (name in service.workspaceIndexOrder) name => true];
+			service.workspaceIndexCursor = 0;
+			service.workspaceIndexScanActive = true;
+		}
+		var indexed = 0;
+		while (service.workspaceIndexCursor < service.workspaceIndexOrder.length && indexed < limit) {
+			if (token != null)
+				token.check();
+			var name = service.workspaceIndexOrder[service.workspaceIndexCursor++],
+				state = service.compiler.modules.get(name);
+			if (state == null)
+				continue;
+			var cached = service.workspaceIndex.get(name);
+			if (cached == null || cached.revision != state.revision) {
+				indexedWorkspaceSymbols(service, state);
+				indexed++;
+			}
+		}
+		if (service.workspaceIndexCursor >= service.workspaceIndexOrder.length) {
+			service.workspaceIndexComplete = true;
+			service.workspaceIndexScanActive = false;
+			service.workspaceIndexOrder = [];
+			service.workspaceIndexCoverage = [];
+			service.workspaceIndexCursor = 0;
+			return false;
+		}
+		return true;
+	}
+
+	public static function workspaceSymbolsIndexNeedsWork(service:LanguageService):Bool
+		return !service.workspaceIndexComplete || service.workspaceIndexScanActive;
+
+	/** Return only indexed workspace candidates; never parse files on a completion request. */
+	public static function cachedWorkspaceSymbols(service:LanguageService, query:String,
+			?token:CancellationToken):WorkspaceCompletionIndex {
+		var normalized = query.toLowerCase(),
+			result:Array<WorkspaceSymbol> = [],
+			incomplete = !service.workspaceIndexComplete;
+		for (state in service.compiler.modules) {
+			if (token != null)
+				token.check();
+			if (ModuleReachability.isPlaceholder(state))
+				continue;
+			var cached = service.workspaceIndex.get(state.name);
+			if (cached == null || cached.revision != state.revision) {
+				incomplete = true;
+				continue;
+			}
+			for (symbol in cached.symbols)
+				if (normalized.length == 0 || symbol.name.toLowerCase().indexOf(normalized) >= 0)
+					result.push(symbol);
+		}
+		result.sort((left, right) -> {
+			var leftPrefix = StringTools.startsWith(left.name.toLowerCase(), normalized),
+				rightPrefix = StringTools.startsWith(right.name.toLowerCase(), normalized);
+			if (leftPrefix != rightPrefix)
+				return leftPrefix ? -1 : 1;
+			var name = Reflect.compare(left.name, right.name);
+			return name == 0 ? Reflect.compare(left.identity, right.identity) : name;
+		});
+		if (result.length > 200) {
+			result.truncate(200);
+			incomplete = true;
+		}
+		return {symbols: result, isIncomplete: incomplete};
+	}
+
+	public static function resolveWorkspaceSymbol(service:LanguageService, identity:String,
+			revision:Int):Null<WorkspaceSymbol> {
+		for (state in service.compiler.modules)
+			if (state.revision == revision && !ModuleReachability.isPlaceholder(state))
+				for (symbol in indexedWorkspaceSymbols(service, state))
+					if (symbol.identity == identity)
+						return symbol;
+		return null;
+	}
+
+	public static function workspaceSymbolIdentity(service:LanguageService, identity:String):Null<WorkspaceSymbol> {
+		for (state in service.compiler.modules)
+			if (!ModuleReachability.isPlaceholder(state))
+				for (symbol in indexedWorkspaceSymbols(service, state))
+					if (symbol.identity == identity)
+						return symbol;
+		return null;
+	}
+
+	public static function indexedWorkspaceSymbols(service:LanguageService,
+			state:ModuleState):Array<WorkspaceSymbol> {
+		var cached = service.workspaceIndex.get(state.name);
+		if (cached != null && cached.revision == state.revision)
+			return cached.symbols;
+		var ast = LanguageService.effectiveAst(state);
+		if (ast == null)
+			try {
+				var conditional = ConditionalCompilation.process(state.source, service.editorDefines);
+				ast = new Parser(new Lexer(state.source, conditional.text).tokenizeTable()).parseProgram();
+			} catch (_:CompileError) {}
+		var result:Array<WorkspaceSymbol> = [];
+		if (ast != null) {
+			for (fn in ast.functions)
+				addWorkspaceSymbol(service, result, state, fn.name, "function", null,
+					'${fn.name}():${LanguageService.resultText(state, ast, null, fn)}',
+					fn.span);
+			for (alias in ast.aliases)
+				addWorkspaceSymbol(service, result, state, alias.name, "type", null,
+					'typedef ${alias.name}=${LanguageService.typeName(alias.type)}', alias.span);
+			for (decl in ast.abstracts)
+				addWorkspaceSymbol(service, result, state, decl.name, "type", null,
+					(decl.values == null ? 'abstract ' : 'enum abstract ') + decl.name, decl.span);
+			for (decl in ast.interfaces) {
+				addWorkspaceSymbol(service, result, state, decl.name, "interface", null, 'interface ${decl.name}',
+					decl.span);
+				for (method in decl.methods)
+					addWorkspaceSymbol(service, result, state, method.name, "method", decl.name,
+						'${method.name}():${LanguageService.typeName(method.result)}', method.span);
+			}
+			for (decl in ast.enums) {
+				addWorkspaceSymbol(service, result, state, decl.name, "enum", null, 'enum ${decl.name}', decl.span);
+				for (item in decl.cases)
+					addWorkspaceSymbol(service, result, state, item.name, "enumCase", decl.name,
+						decl.name + "." + item.name, item.span);
+				for (constant in decl.constants ?? [])
+					addWorkspaceSymbol(service, result, state, constant.name, "field", decl.name,
+						'${constant.name}:${LanguageService.typeName(constant.type)}', constant.span);
+				for (method in decl.methods ?? [])
+					if (!EnumConstants.isGetter(method.name))
+						addWorkspaceSymbol(service, result, state, method.name, "method", decl.name,
+							'${method.name}():${LanguageService.resultText(state, ast, decl.name, method)}',
+							method.span);
+			}
+			for (decl in ast.classes) {
+				addWorkspaceSymbol(service, result, state, decl.name, "class", null, 'class ${decl.name}', decl.span);
+				for (field in decl.fields)
+					addWorkspaceSymbol(service, result, state, field.name, "field", decl.name,
+						'${field.name}:${LanguageService.fieldTypeText(state, ast, decl.name, field)}', field.span);
+				for (method in decl.methods)
+					addWorkspaceSymbol(service, result, state, method.name, "method", decl.name,
+						'${method.name}():${LanguageService.resultText(state, ast, decl.name, method)}', method.span);
+			}
+		}
+		service.workspaceIndex.set(state.name, {revision: state.revision, symbols: result});
+		return result;
+	}
+
+	static function addWorkspaceSymbol(service:LanguageService, result:Array<WorkspaceSymbol>, state:ModuleState,
+			name:String, kind:String, container:Null<String>, detail:String, span:SourceSpan):Void {
+		var documentation = service.documentationFor(state, span);
+		result.push({
+			identity: state.name + ":" + kind + ":" + (container == null ? "" : container + ".") + name,
+			name: name,
+			kind: kind,
+			container: container,
+			detail: detail,
+			path: state.source.path,
+			span: span,
+			revision: state.revision,
+			documentation: documentation.markdown,
+			deprecated: documentation.deprecated
+		});
+	}
+}
