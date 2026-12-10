@@ -53,8 +53,10 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		this.devirt = devirt;
 	}
 
-	override public function parallelMemoized():Bool
-		return !statsEnabled;
+	override public function parallelMemoized():Bool {
+		var d = devirt;
+		return d == null || d.parallelMemoized();
+	}
 
 	override public function readsFactValues():Bool
 		return false;
@@ -100,7 +102,8 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		var mutated = false;
 
 		// 1. Late enum-tag escapes.
-		var bodyBuilder = parallel() || reader.isRecording() ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder;
+		var bodyBuilder = parallel()
+			|| reader.isRecording() ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder;
 		var escaped = rewriteEscapesBody(source, bodyBuilder, reader);
 		if (escaped != null) {
 			edited = escaped;
