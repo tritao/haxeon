@@ -18,6 +18,7 @@ import compiler.types.IterationProtocol;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
@@ -186,6 +187,149 @@ class ConversionResolver {
 		if (session.nullSafety.active())
 			session.nullSafety.checkConversion(value, expected, use == null ? Argument(callee, position) : use);
 		return converted;
+	}
+
+	public function coerceId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
+			code:DiagnosticCode = DiagnosticCode.VALUE_CONVERSION, ?use:NullSafetyUse):TypedExprId {
+		var converted = convertId(b, valueId, expected, context, 0, code);
+		if (use != null && session.nullSafety.active())
+			session.nullSafety.checkConversionId(b, valueId, expected, use);
+		return converted;
+	}
+
+	public function coerceArgumentId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, callee:String,
+			position:Int, ?use:NullSafetyUse):TypedExprId {
+		var converted = convertId(b, valueId, expected, callee, position, DiagnosticCode.VALUE_CONVERSION);
+		if (session.nullSafety.active())
+			session.nullSafety.checkConversionId(b, valueId, expected, use == null ? Argument(callee, position) : use);
+		return converted;
+	}
+
+	function convertId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String, position:Int,
+			code:DiagnosticCode):TypedExprId {
+		var actual = b.exprTypeAt(valueId);
+		if (session.monomorphs.active()) {
+			Monomorphs.unify(actual, expected);
+			expected = Monomorphs.resolve(expected);
+			var protocol = IterationProtocol.name(expected);
+			if (protocol != null) {
+				var actualElement = IterationProtocol.protocolElement(session.declarations, actual, protocol),
+					expectedElement = IterationProtocol.protocolElement(session.declarations, expected, protocol);
+				if (actualElement != null && expectedElement != null) {
+					Monomorphs.unify(actualElement, expectedElement);
+					expected = Monomorphs.resolve(expected);
+				}
+			}
+			if (Monomorphs.contains(actual)) {
+				actual = Monomorphs.resolve(actual);
+				b.setExprTypeAt(valueId, actual);
+			}
+		}
+		session.monomorphs.gain(actual, expected);
+		if (actual.match(TNever))
+			return neverAsId(b, valueId, expected);
+		if (mentionsTypeParameter(actual, expected) && !isNullIntoNullable(actual, expected)
+			&& !session.relations.conversion(actual, expected).match(Incompatible))
+			return b.emitParameterConversionId(valueId, Coerce, expected, b.exprSpanAt(valueId),
+				b.exprStableFlowAt(valueId));
+		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
+			return b.encodeExpr(dynamicStructure(b.decodeExpr(valueId), expected));
+		if (IterationProtocol.name(expected) != null && !actual.match(TNull) && !TypeRelations.equals(actual, expected))
+			return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+		switch actual {
+			case TNullable(TInstance(NominalKind.Enum, _, _)):
+				switch expected {
+					case TInstance(NominalKind.Interface, _, _) | TNullable(TInstance(NominalKind.Interface, _, _)):
+						return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+					default:
+				}
+			case TNullable(TNativeScalar("u32")) if (TypeRelations.equals(expected, TDynamic)):
+				return b.emitToDynamicId(valueId, b.exprSpanAt(valueId));
+			default:
+		}
+		switch [actual, expected] {
+			case [TNullable(element), TNullable(target)]
+				if (session.relations.conversion(element, target).match(AbstractCast)):
+				return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+			case [TNullable(element), TAbstract(_, _, _)]
+				if (session.relations.conversion(element, expected).match(AbstractCast)):
+				return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+			default:
+		}
+		return switch session.relations.conversion(actual, expected) {
+			case Identity:
+				switch [actual, expected] {
+					case [TInstance(NominalKind.Enum, _, aArgs), TInstance(NominalKind.Enum, _, eArgs)]
+						if (aArgs.length > 0 || eArgs.length > 0):
+						var decoded = b.decodeExpr(valueId);
+						var rebuilt = enumSpecializationConversion(decoded, expected, decoded.span);
+						rebuilt != null ? b.encodeExpr(rebuilt) : ValueCopy.bindId(session, b, valueId, expected);
+					default:
+						ValueCopy.bindId(session, b, valueId, expected);
+				}
+			case IntToFloat:
+				b.emitIntToFloatId(valueId, b.exprSpanAt(valueId));
+			case IntToInt64:
+				b.emitIntToInt64Id(valueId, b.exprSpanAt(valueId));
+			case Float32ToFloat:
+				b.emitCastId(valueId, TFloat, b.exprSpanAt(valueId));
+			case IntegerWidening if (TypeRelations.narrowIntegerRange(actual) != null):
+				var span = b.exprSpanAt(valueId);
+				var integer = b.emitCastId(valueId, TInt, span);
+				switch expected {
+					case TInt64: b.emitIntToInt64Id(integer, span);
+					case TFloat: b.emitIntToFloatId(integer, span);
+					case TInt: integer;
+					default: b.emitCastId(valueId, expected, span);
+				}
+			case IntegerWidening | FromDynamic | UnwrapNullable:
+				b.emitCastId(valueId, expected, b.exprSpanAt(valueId));
+			case ToDynamic:
+				var owned = ValueCopy.bindId(session, b, valueId, actual);
+				var enumType = EnumDynamicBox.enumType(actual);
+				if (enumType != null)
+					b.encodeExpr(EnumDynamicBox.box(session, b.decodeExpr(owned), enumType, b.exprSpanAt(owned)));
+				else switch actual {
+					case TArray(element) if (EnumDynamicBox.enumType(element) != null):
+						b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+					default:
+						b.emitToDynamicId(owned, b.exprSpanAt(owned));
+				}
+			case ToInterface(name):
+				switch actual {
+					case TInstance(NominalKind.Enum, _, _):
+						b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+					default:
+						var owned = ValueCopy.bindId(session, b, valueId, actual);
+						b.emitToInterfaceId(owned, name, expected, b.exprSpanAt(owned));
+				}
+			case WrapNullable:
+				wrapNullableId(b, valueId, expected);
+			case ReferenceCast | AbstractCast | UnwrapNullableDefault | Incompatible:
+				b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
+		};
+	}
+
+	static function neverAsId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType):TypedExprId {
+		if (b.exprKindAt(valueId) == KBlockExpression && b.exprTypeAt(b.exprAuxAt(valueId)).match(TNever))
+			neverAsId(b, b.exprAuxAt(valueId), expected);
+		b.setExprTypeAt(valueId, expected);
+		return valueId;
+	}
+
+	static function wrapNullableId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType):TypedExprId {
+		return switch b.exprKindAt(valueId) {
+			case KBlockExpression if (b.exprTypeAt(b.exprAuxAt(valueId)).match(TNull)):
+				var wrappedResult = wrapNullableId(b, b.exprAuxAt(valueId), expected);
+				b.emitBlockExpr(b.exprArg0At(valueId), b.exprArg1At(valueId), wrappedResult, expected,
+					b.exprSpanAt(valueId));
+			case KConditional if (b.exprTypeAt(valueId).match(TNull)):
+				var wrappedYes = wrapNullableId(b, b.exprArg1At(valueId), expected);
+				var wrappedNo = wrapNullableId(b, b.exprAuxAt(valueId), expected);
+				b.emitConditional(b.exprArg0At(valueId), wrappedYes, wrappedNo, expected, b.exprSpanAt(valueId));
+			default:
+				b.emitNullableWrapId(valueId, expected, b.exprSpanAt(valueId));
+		};
 	}
 
 	/** What a mismatch names: `context`, or, with `position` set, that argument of a call to `context`. */

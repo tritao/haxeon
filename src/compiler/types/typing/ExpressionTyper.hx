@@ -136,8 +136,12 @@ class ExpressionTyper {
 				bodyTyper.typeMemberId(object, name, span, scope);
 			case Index(array, offset, span):
 				typeIndexId(array, offset, span, scope);
-			case ArrayLiteral(values, span) if (expectedType != null):
+			case Range(start, rangeEnd, span):
+				typeRangeId(start, rangeEnd, span, scope);
+			case ArrayLiteral(values, span):
 				typeArrayLiteralId(values, span, scope, expectedType);
+			case New(typeName, arguments, span):
+				typeNewId(typeName, arguments, span, scope, expectedType);
 			case Call(name, arguments, span, reference):
 				bodyTyper.typeCallId(name, arguments, span, reference, scope, expectedType);
 			case MethodCall(object, name, arguments, span):
@@ -369,6 +373,15 @@ class ExpressionTyper {
 		var rt = b.exprTypeAt(rId);
 		var simple = (lt.match(TInt) && rt.match(TInt)) || (lt.match(TFloat) && rt.match(TFloat))
 			|| (lt.match(TBool) && rt.match(TBool)) || (lt.match(TString) && rt.match(TString));
+		if (!simple && sameType(lt, rt))
+			switch lt {
+				case TInstance(NominalKind.Class, name, []):
+					var decl = session.classDecls.get(name.name);
+					simple = decl == null || decl.isStruct != true;
+				case TInstance(NominalKind.Interface, _, []) | TArray(_) | TDynamic:
+					simple = true;
+				default:
+			}
 		if (simple) {
 			var eqId = b.emitBinary(KEqual, lId, rId, TBool, span);
 			return negated ? b.emitUnary(KNot, eqId, TBool, span) : eqId;
@@ -404,24 +417,101 @@ class ExpressionTyper {
 		return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), null, array, offset, span, scope));
 	}
 
-	function typeArrayLiteralId(values:Array<AstExpression>, span:SourceSpan, scope:Scope,
-			expectedType:CompilerType):TypedExprId {
+	function typeRangeId(start:AstExpression, rangeEnd:AstExpression, span:SourceSpan, scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		switch expectedType {
-			case TArray(_) if (values.length == 0):
-				return b.emitArrayLiteralIds(0, 0, expectedType, span);
-			case TArray(elem) if (!session.monomorphs.active() || !compiler.types.Monomorphs.contains(elem)):
-				var mark = b.markExprs();
-				for (v in values) {
-					var vId = bodyTyper.coerceId(typeExpressionId(v, scope, elem), elem, "array element",
-						DiagnosticCode.VALUE_CONVERSION);
-					b.pushExpr(vId);
+		var sId = ConversionResolver.plainValueId(typeExpressionId(start, scope, TInt), bodyTyper, Operand(span));
+		var eId = ConversionResolver.plainValueId(typeExpressionId(rangeEnd, scope, TInt), bodyTyper, Operand(span));
+		if (!b.exprTypeAt(sId).match(TInt) || !b.exprTypeAt(eId).match(TInt))
+			fail(DiagnosticCode.INDEX_OR_ITERATION, "Range bounds must be Int values", span);
+		return b.emitRangeId(sId, eId, TIterator(TInt), span);
+	}
+
+	function typeNewId(typeName:String, arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var decl = session.classDecls.get(typeName);
+		if (decl != null && decl.isStruct != true && decl.isAbstract != true && decl.isExtern != true
+			&& (decl.typeParameters == null || decl.typeParameters.length == 0)
+			&& !session.declarations.abstracts.exists(typeName)
+			&& !hasNamedOrSpreadArgs(arguments)) {
+			var ctorKey = typeName + ".new";
+			var ctor = session.signatures.get(ctorKey);
+			var hasCtor = ctor != null;
+			var expectedCount = hasCtor ? ctor.arguments.length : 0;
+			if (arguments.length == expectedCount && (!hasCtor || (ctor.isInline != true && !hasRestArg(ctor)))) {
+				var ok = true;
+				var argTypes:Null<Array<CompilerType>> = null;
+				if (hasCtor && expectedCount > 0) {
+					argTypes = bodyTyper.argumentTypesOf(ctor, TypingContext.EMPTY_SUBSTITUTIONS);
+					if (argTypes.length != expectedCount)
+						ok = false;
+					else
+						for (t in argTypes)
+							if (t.match(TFunction(_, _, _))
+								|| (session.monomorphs.active() && compiler.types.Monomorphs.contains(t))) {
+								ok = false;
+								break;
+							}
 				}
-				var count = b.exprStack.length - mark;
-				var start = b.commitExprs(mark);
-				return b.emitArrayLiteralIds(start, count, expectedType, span);
-			default:
+				if (ok) {
+					var mark = b.markExprs();
+					if (argTypes != null)
+						for (i in 0...expectedCount) {
+							var expected = argTypes[i];
+							var argId = bodyTyper.coerceArgumentId(typeExpressionId(arguments[i], scope, expected),
+								expected, ctorKey, i + 1);
+							b.pushExpr(argId);
+						}
+					var argStart = b.commitExprs(mark);
+					var resType:CompilerType = TInstance(NominalKind.Class, DeclarationId.of(typeName), []);
+					var id = b.emitNewIds(typeName, hasCtor, argStart, expectedCount, resType, span);
+					if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
+						session.invalidateUnknownCall(scope);
+					return id;
+				}
+			}
 		}
+		var constructed = callResolver.typeConstruction(typeName, [], arguments, span, scope, expectedType, false);
+		if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
+			session.invalidateUnknownCall(scope);
+		return b.encodeExpr(constructed);
+	}
+
+	static function hasNamedOrSpreadArgs(arguments:Array<AstExpression>):Bool {
+		for (arg in arguments)
+			switch arg {
+				case NamedArgument(_, _, _) | Spread(_, _): return true;
+				default:
+			}
+		return false;
+	}
+
+	static function hasRestArg(fn:compiler.syntax.Ast.AstFunction):Bool {
+		for (param in fn.arguments)
+			if (RestArguments.isRest(param.type))
+				return true;
+		return false;
+	}
+
+	function typeArrayLiteralId(values:Array<AstExpression>, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (expectedType != null)
+			switch expectedType {
+				case TArray(_) if (values.length == 0):
+					return b.emitArrayLiteralIds(0, 0, expectedType, span);
+				case TArray(elem) if (!session.monomorphs.active() || !compiler.types.Monomorphs.contains(elem)):
+					var mark = b.markExprs();
+					for (v in values) {
+						var vId = bodyTyper.coerceId(typeExpressionId(v, scope, elem), elem, "array element",
+							DiagnosticCode.VALUE_CONVERSION);
+						b.pushExpr(vId);
+					}
+					var count = b.exprStack.length - mark;
+					var start = b.commitExprs(mark);
+					return b.emitArrayLiteralIds(start, count, expectedType, span);
+				default:
+			}
 		return b.encodeExpr(typeArrayLiteral(values, span, scope, expectedType));
 	}
 

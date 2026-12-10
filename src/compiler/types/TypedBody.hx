@@ -2475,6 +2475,43 @@ final class TypedBodyBuilder {
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KArrayLiteral, type, span, argsStart, argsCount, 0);
 
+	public inline function emitRangeId(startId:TypedExprId, endId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KRange, type, span, startId, endId, 0);
+
+	public inline function emitMapLiteralIds(pairsStart:Int, pairCount:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KMapLiteral, type, span, pairsStart, pairCount, 0);
+
+	public function emitObjectLiteralIds(name:String, fieldNames:Array<String>, fieldValsStart:Int,
+			isDynamic:Bool, type:CompilerType, span:SourceSpan):TypedExprId {
+		var count = fieldNames.length;
+		var meta = -1;
+		if (count > 0) {
+			var start = intPool.length;
+			intPool.resize(start + count * 2);
+			for (i in 0...count) {
+				intPool[start + i * 2] = internString(fieldNames[i]);
+				intPool[start + i * 2 + 1] = intPool[fieldValsStart + i];
+			}
+			meta = pushPool2(start, count);
+		}
+		return emitExprDirect(KObjectLiteral, type, span, internString(name), isDynamic ? 1 : 0, meta);
+	}
+
+	public function emitTypeTestId(valId:TypedExprId, target:CompilerType, kind:TypeTestKind,
+			span:SourceSpan):TypedExprId {
+		var code = switch kind {
+			case Instance: 0;
+			case Exact: 1;
+			case ExactObject: 2;
+		};
+		return emitExprDirect(KTypeTest, TBool, span, valId, internType(target), code);
+	}
+
+	public inline function setExprTypeAt(id:TypedExprId, type:CompilerType):Void
+		exprInts[id * TypedBody.EXPR_STRIDE] = internType(type);
+
 	public inline function emitCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
 		return emitExprDirect(KCast, type, span, valId, 0, 0);
 

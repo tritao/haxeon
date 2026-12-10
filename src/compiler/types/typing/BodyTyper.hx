@@ -3748,20 +3748,39 @@ class BodyTyper implements BodyTyping {
 
 	public function coerceId(valueId:compiler.types.TypedBody.TypedExprId, expected:CompilerType, context:String,
 			?code:DiagnosticCode, ?use:NullSafetyUse):compiler.types.TypedBody.TypedExprId {
-		var fast = fastCoerceId(valueId, expected);
-		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
-			return fast;
 		var b = activeBuilder;
-		return b.encodeExpr(coerce(b.decodeExpr(valueId), expected, context, code, use));
+		if (expected.match(TDynamic))
+			rejectScopedDynamicId(b, valueId);
+		return conversionResolver.coerceId(b, valueId, expected, context,
+			code == null ? DiagnosticCode.VALUE_CONVERSION : code, use);
 	}
 
 	public function coerceArgumentId(valueId:compiler.types.TypedBody.TypedExprId, expected:CompilerType,
 			callee:String, position:Int, ?use:NullSafetyUse):compiler.types.TypedBody.TypedExprId {
-		var fast = fastCoerceId(valueId, expected);
-		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
-			return fast;
 		var b = activeBuilder;
-		return b.encodeExpr(coerceArgument(b.decodeExpr(valueId), expected, callee, position, use));
+		if (expected.match(TDynamic))
+			rejectScopedDynamicId(b, valueId);
+		return conversionResolver.coerceArgumentId(b, valueId, expected, callee, position, use);
+	}
+
+	function rejectScopedDynamicId(b:compiler.types.TypedBody.TypedBodyBuilder,
+			id:compiler.types.TypedBody.TypedExprId):Void {
+		if (!context.scopedBindings.keys().hasNext())
+			return;
+		var cur = id;
+		while (true)
+			switch b.exprKindAt(cur) {
+				case KLocal:
+					var name = context.scopedBindings.get(b.localAt(b.exprArg0At(cur)));
+					if (name != null)
+						fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+							'Scoped binding "$name" cannot be converted to Dynamic', b.exprSpanAt(id));
+					return;
+				case KCast | KAbiCast | KNullableWrap | KToDynamic | KToInterface | KParameterConversion:
+					cur = b.exprArg0At(cur);
+				default:
+					return;
+			}
 	}
 
 	/**
