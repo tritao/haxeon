@@ -9,7 +9,10 @@ typedef SegmentFrame = {
 	final header:Array<Int>;
 	final sectionLengths:Array<Int>;
 	final blockChecksums:Array<Int>;
-	final nameStarts:Array<Int>;
+	final nameCount:Int;
+	final nameOffsetsAt:Int;
+	final nameBlobAt:Int;
+	final nameBlobLength:Int;
 	final trailerAt:Int;
 }
 
@@ -23,7 +26,7 @@ typedef SegmentFrame = {
  */
 class QueryStoreFormat {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 29;
+	public static inline final VERSION = 30;
 
 	/** The prologue's size: the magic, the version and the trailer checksum's two Ints. */
 	public static inline final PROLOGUE = 16;
@@ -57,16 +60,18 @@ class QueryStoreFormat {
 	}
 
 	/**
-	 * Encodes the trailer of a segment: the header's Ints, the section lengths, the per-block body checksums, the name table
-	 * (each name its size and its UTF-8 bytes), and `trailerAt` as the final four bytes.
+	 * Encodes the trailer of a segment: the header's Ints, the section lengths, the per-block body checksums, the FlatBuffers-style
+	 * name table (count, `count + 1` packed `Int32` offsets into a contiguous UTF-8 byte blob, and the blob), and `trailerAt` as the
+	 * final four bytes.
 	 */
 	@:allow(compiler.query)
 	static function encodeTrailer(header:Array<Int>, sectionLengths:Array<Int>, blockChecksums:Array<Int>,
 			names:Array<String>, trailerAt:Int):Bytes {
-		var encoded = [for (name in names) Bytes.ofString(name)],
-			size = 4 * (5 + header.length + sectionLengths.length + blockChecksums.length + encoded.length);
+		var encoded = [for (name in names) Bytes.ofString(name)];
+		var blobSize = 0;
 		for (name in encoded)
-			size += name.length;
+			blobSize += name.length;
+		var size = 4 * (6 + header.length + sectionLengths.length + blockChecksums.length + encoded.length) + blobSize;
 		var result = Bytes.alloc(size), at = 0;
 		function put(value:Int):Void {
 			result.setInt32(at, value);
@@ -82,10 +87,17 @@ class QueryStoreFormat {
 		for (value in blockChecksums)
 			put(value);
 		put(encoded.length);
+		var offset = 0;
+		put(0);
 		for (name in encoded) {
-			put(name.length);
-			result.blit(at, name, 0, name.length);
-			at += name.length;
+			offset += name.length;
+			put(offset);
+		}
+		for (name in encoded) {
+			if (name.length > 0) {
+				result.blit(at, name, 0, name.length);
+				at += name.length;
+			}
 		}
 		put(trailerAt);
 		return result;
@@ -130,23 +142,25 @@ class QueryStoreFormat {
 		if (blockChecksumCount != expectedBlocks * 2)
 			throw new StoreUnreadable("a query store segment has an invalid block checksum table");
 		var blockChecksums = [for (_ in 0...blockChecksumCount) next()];
-		var count = next(), nameStarts = [];
-		if (count < 0)
+		var nameCount = next();
+		if (nameCount < 0)
 			throw new StoreUnreadable("a query store segment is cut short");
-		for (_ in 0...count) {
-			var size = next();
-			if (size < 0 || at + size > trailerEnd)
-				throw new StoreUnreadable("a query store segment is cut short");
-			nameStarts.push(at);
-			at += size;
-		}
-		if (at != trailerEnd)
+		var nameOffsetsAt = at;
+		var remaining = trailerEnd - nameOffsetsAt;
+		if (remaining < 4 || nameCount > ((remaining - 4) >> 2))
 			throw new StoreUnreadable("a query store segment is cut short");
+		var nameBlobAt = nameOffsetsAt + (nameCount + 1) * 4;
+		var nameBlobLength = trailerEnd - nameBlobAt;
+		if (bytes.getInt32(nameOffsetsAt) != 0 || bytes.getInt32(nameOffsetsAt + (nameCount << 2)) != nameBlobLength)
+			throw new StoreUnreadable("a query store segment has an invalid name table");
 		return {
 			header: header,
 			sectionLengths: sectionLengths,
 			blockChecksums: blockChecksums,
-			nameStarts: nameStarts,
+			nameCount: nameCount,
+			nameOffsetsAt: nameOffsetsAt,
+			nameBlobAt: nameBlobAt,
+			nameBlobLength: nameBlobLength,
 			trailerAt: trailerAt
 		};
 	}

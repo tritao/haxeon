@@ -439,7 +439,7 @@ class QueryStoreMain {
 		f.build([1, 5, 3]);
 		var fBefore = f.database.computations;
 		expect(f.totalAt(0) == 6 && f.database.computations == fBefore, "the compacted store holds the last build");
-		#if (haxeon && hl)
+		#if hl
 		// A segment is unmapped once nothing read from it in place is left: a server does not keep the segments it replaced.
 		var mappedBefore = QueryStoreFiles.mappedBytes();
 		expect(segmentsRead(directory) > 0 && QueryStoreFiles.mappedBytes() > mappedBefore, "a segment read is mapped");

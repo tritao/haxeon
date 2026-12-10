@@ -86,55 +86,99 @@ class NameTableWriter {
 }
 
 /**
- * Segment-scoped name table reader for `QueryStoreReader`: decodes UTF-8 strings from the trailer lazily on first access and
- * caches `QueryNames` resolution per segment so each name is resolved at most once per `QueryNames`.
+ * Segment-scoped name table reader for `QueryStoreReader`: reads packed `Int32` offsets directly from the trailer's zero-copy
+ * slice, materializes UTF-8 strings lazily on first access into on-demand 256-entry pages, and caches `QueryNames` resolution per
+ * segment so each name is resolved at most once per `QueryNames`.
  */
 class NameTableReader {
+	static inline final PAGE_SHIFT = 8;
+	static inline final PAGE_SIZE = 1 << PAGE_SHIFT;
+	static inline final PAGE_MASK = PAGE_SIZE - 1;
+
 	final source:Bytes;
 
-	/** Where each name of the name table starts, after its size; each is made a string when first read (`decoded`). */
-	final nameStarts:Array<Int>;
+	/** Byte offset in `source` of the `count + 1` packed little-endian `Int32` offsets relative to `blobAt`. */
+	final offsetsAt:Int;
 
-	final decoded:Array<Null<String>>;
+	/** Byte offset in `source` of the contiguous UTF-8 byte blob. */
+	final blobAt:Int;
 
-	/** By `QueryNames`, what each name denotes once asked (`resolve`), plus two (it may be -1); 0 until then. */
-	final resolved = new haxe.ds.ObjectMap<QueryNames, Array<Int>>();
+	/** Byte length of the contiguous UTF-8 byte blob. */
+	final blobLength:Int;
+
+	/** Two-level lazy page table of decoded strings (`PAGE_SIZE` entries per page), allocated on demand. */
+	var decodedPages:Null<Array<Null<Array<Null<String>>>>> = null;
+
+	/** By `QueryNames`, two-level lazy page table of what each name denotes once asked (`resolve`), plus two (0 until then). */
+	final resolved = new haxe.ds.ObjectMap<QueryNames, Array<Null<Array<Int>>>>();
 
 	@:allow(compiler.query)
 	final count:Int;
 
+	final pageCount:Int;
+
 	@:allow(compiler.query)
-	function new(source:Bytes, nameStarts:Array<Int>) {
+	function new(source:Bytes, count:Int, offsetsAt:Int, blobAt:Int, blobLength:Int) {
 		this.source = source;
-		this.nameStarts = nameStarts;
-		this.count = nameStarts.length;
-		decoded = [for (_ in 0...nameStarts.length) null];
+		this.count = count;
+		this.offsetsAt = offsetsAt;
+		this.blobAt = blobAt;
+		this.blobLength = blobLength;
+		this.pageCount = (count + PAGE_MASK) >> PAGE_SHIFT;
 	}
 
 	/** Name `index` of the name table, made a string the first time. */
 	@:allow(compiler.query)
 	function name(index:Int):String {
-		var known = decoded[index];
-		if (known != null)
-			return known;
-		var at = nameStarts[index], made = source.getString(at, source.getInt32(at - 4));
-		decoded[index] = made;
+		var pages = decodedPages;
+		var pageIndex = index >> PAGE_SHIFT;
+		var slot = index & PAGE_MASK;
+		if (pages != null) {
+			var page = pages[pageIndex];
+			if (page != null) {
+				var known = page[slot];
+				if (known != null)
+					return known;
+			}
+		} else {
+			pages = [for (_ in 0...pageCount) null];
+			decodedPages = pages;
+		}
+		var page = pages[pageIndex];
+		if (page == null) {
+			page = [for (_ in 0...PAGE_SIZE) null];
+			pages[pageIndex] = page;
+		}
+		var start = source.getInt32(offsetsAt + (index << 2));
+		var end = source.getInt32(offsetsAt + ((index + 1) << 2));
+		if (start < 0 || end < start || end > blobLength)
+			throw new QueryStore.StoreUnreadable("a query store segment has an invalid name offset");
+		var made = source.getString(blobAt + start, end - start);
+		page[slot] = made;
 		return made;
 	}
 
 	/** What name `index` denotes to `names`, asked of it once per name in this segment. */
 	@:allow(compiler.query)
 	function resolve(names:QueryNames, index:Int):Int {
-		var ids = resolved.get(names);
-		if (ids == null) {
-			ids = [for (_ in 0...nameStarts.length) 0];
-			resolved.set(names, ids);
+		var pages = resolved.get(names);
+		if (pages == null) {
+			pages = [for (_ in 0...pageCount) null];
+			resolved.set(names, pages);
 		}
-		var known = ids[index];
-		if (known != 0)
-			return known - 2;
+		var pageIndex = index >> PAGE_SHIFT;
+		var slot = index & PAGE_MASK;
+		var page = pages[pageIndex];
+		if (page != null) {
+			var known = page[slot];
+			if (known != 0)
+				return known - 2;
+		} else {
+			page = [for (_ in 0...PAGE_SIZE) 0];
+			pages[pageIndex] = page;
+		}
 		var id = names.resolve(name(index));
-		ids[index] = id + 2;
+		page[slot] = id + 2;
 		return id;
 	}
 }

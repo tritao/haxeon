@@ -31,21 +31,42 @@ class StoreNatives {
 		return false;
 	#end
 
-	#if (haxeon && hl)
-	/** Memory-maps the store file at `path` as read-only bytes, or returns null when it cannot be mapped. */
-	public static inline function map(path:String):Null<Bytes>
+	#if hl
+	/** Memory-maps the store file at `path` as read-only bytes, or returns null when it cannot be mapped (e.g. empty or missing). */
+	public static inline function map(path:String):Null<Bytes> {
+		#if haxeon
 		return nativeMap(path);
+		#else
+		var mapping = nativeMapRaw(path);
+		return mapping == null ? null : new MappedBytes(mapping, nativeMappingData(mapping),
+			nativeMappingSize(mapping));
+		#end
+	}
 
 	/** Total bytes currently held by active store memory mappings in this process. */
 	public static inline function mappedBytes():Float
 		return nativeMappedBytes();
 
+	@:hlNative("haxeon_runtime", "__store_mapped_bytes")
+	static function nativeMappedBytes():Float
+		return 0;
+	#end
+
+	#if (haxeon && hl)
 	@:hlNative("haxeon_runtime", "__store_map")
 	static function nativeMap(path:String):Null<Bytes>
 		return null;
+	#elseif hl
+	@:hlNative("haxeon_runtime", "__store_map_raw")
+	static function nativeMapRaw(path:String):Null<hl.Abstract<"store_mapping">>
+		return null;
 
-	@:hlNative("haxeon_runtime", "__store_mapped_bytes")
-	static function nativeMappedBytes():Float
+	@:hlNative("haxeon_runtime", "__store_mapping_data")
+	static function nativeMappingData(mapping:hl.Abstract<"store_mapping">):hl.Bytes
+		return null;
+
+	@:hlNative("haxeon_runtime", "__store_mapping_size")
+	static function nativeMappingSize(mapping:hl.Abstract<"store_mapping">):Int
 		return 0;
 	#end
 
@@ -73,3 +94,15 @@ class StoreNatives {
 	static function nativeLockRelease(lock:hl.Abstract<"realtime_file_lock">):Void {}
 	#end
 }
+
+#if (hl && !haxeon)
+/** Read-only `haxe.io.Bytes` backed by a GC-finalized `store_mapping` handle (`native/runtime/store.c`). */
+private class MappedBytes extends Bytes {
+	final owner:hl.Abstract<"store_mapping">;
+
+	public function new(owner:hl.Abstract<"store_mapping">, data:hl.Bytes, length:Int) {
+		super(data, length);
+		this.owner = owner;
+	}
+}
+#end

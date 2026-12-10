@@ -159,50 +159,33 @@ static void store_unmap(void *value) {
 #endif
 }
 
-/* Bytes over `size` mapped bytes at `data`, which keep the mapping until the collector finds neither them nor a view of them. */
-static realtime_bytes *store_mapped_bytes(void *data, size_t size) {
-	store_mapping *mapping = (store_mapping *)hl_gc_alloc_finalizer(sizeof(store_mapping));
-	mapping->finalize = store_unmap;
-	mapping->data = data;
-	mapping->size = size;
-#ifdef HL_WIN
-	InterlockedAdd64((volatile LONG64 *)&store_mapped, (LONG64)size);
-#else
-	__atomic_add_fetch(&store_mapped, (int64)size, __ATOMIC_RELAXED);
-#endif
-	realtime_bytes *bytes = realtime_bytes_wrap((vbyte *)data, (int)size);
-	bytes->owner = mapping;
-	return bytes;
-}
-
-/*
- * The segment file at `path` mapped read-only, as Bytes over the mapping (compiler.tools.QueryStoreFiles.segment); NULL when it
- * cannot be opened or mapped. A segment is never written in place, so what is read from it (a body, a section) can stay where it
- * lies: the mapping is held while the Bytes or any view of them is, and unmapped by the collector after. On Windows the file is
- * opened to let others delete it, which takes effect once no process maps it.
- */
-HL_PRIM realtime_bytes *HL_NAME(__store_map)(vstring *path) {
+/* Opens and maps `path` read-only into a GC-finalized `store_mapping`, or returns NULL (setting `*is_empty` for 0-byte files). */
+static store_mapping *store_map_open(vstring *path, bool *is_empty) {
+	*is_empty = false;
 	if (path == NULL) hl_error("Invalid segment path");
+	void *data = NULL;
+	size_t size = 0;
 #ifdef HL_WIN
 	HANDLE file = CreateFileW((const wchar_t *)realtime_string_ustr(path), GENERIC_READ,
 		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE) return NULL;
-	LARGE_INTEGER size;
-	if (!GetFileSizeEx(file, &size) || size.QuadPart > 0x7fffffff) {
+	LARGE_INTEGER file_size;
+	if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart > 0x7fffffff) {
 		CloseHandle(file);
 		return NULL;
 	}
-	if (size.QuadPart == 0) {
+	if (file_size.QuadPart == 0) {
 		CloseHandle(file);
-		return realtime_bytes_make(0);
+		*is_empty = true;
+		return NULL;
 	}
-	HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
+	HANDLE mapping_handle = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
 	CloseHandle(file);
-	if (mapping == NULL) return NULL;
-	void *data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
-	CloseHandle(mapping);
+	if (mapping_handle == NULL) return NULL;
+	data = MapViewOfFile(mapping_handle, FILE_MAP_READ, 0, 0, 0);
+	CloseHandle(mapping_handle);
 	if (data == NULL) return NULL;
-	return store_mapped_bytes(data, (size_t)size.QuadPart);
+	size = (size_t)file_size.QuadPart;
 #else
 	char *owned = realtime_utf8_copy(path);
 	int descriptor = open(owned, O_RDONLY
@@ -219,15 +202,62 @@ HL_PRIM realtime_bytes *HL_NAME(__store_map)(vstring *path) {
 	}
 	if (status.st_size == 0) {
 		close(descriptor);
-		return realtime_bytes_make(0);
+		*is_empty = true;
+		return NULL;
 	}
-	void *data = mmap(NULL, (size_t)status.st_size, PROT_READ, MAP_PRIVATE, descriptor, 0);
+	data = mmap(NULL, (size_t)status.st_size, PROT_READ, MAP_PRIVATE, descriptor, 0);
 	close(descriptor);
 	if (data == MAP_FAILED) return NULL;
-	return store_mapped_bytes(data, (size_t)status.st_size);
+	size = (size_t)status.st_size;
 #endif
+	store_mapping *mapping = (store_mapping *)hl_gc_alloc_finalizer(sizeof(store_mapping));
+	mapping->finalize = store_unmap;
+	mapping->data = data;
+	mapping->size = size;
+#ifdef HL_WIN
+	InterlockedAdd64((volatile LONG64 *)&store_mapped, (LONG64)size);
+#else
+	__atomic_add_fetch(&store_mapped, (int64)size, __ATOMIC_RELAXED);
+#endif
+	return mapping;
+}
+
+/*
+ * The segment file at `path` mapped read-only, as Bytes over the mapping (compiler.tools.QueryStoreFiles.segment); NULL when it
+ * cannot be opened or mapped. A segment is never written in place, so what is read from it (a body, a section) can stay where it
+ * lies: the mapping is held while the Bytes or any view of them is, and unmapped by the collector after. On Windows the file is
+ * opened to let others delete it, which takes effect once no process maps it.
+ */
+HL_PRIM realtime_bytes *HL_NAME(__store_map)(vstring *path) {
+	bool is_empty = false;
+	store_mapping *mapping = store_map_open(path, &is_empty);
+	if (is_empty) return realtime_bytes_make(0);
+	if (mapping == NULL) return NULL;
+	realtime_bytes *bytes = realtime_bytes_wrap((vbyte *)mapping->data, (int)mapping->size);
+	bytes->owner = mapping;
+	return bytes;
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__store_map,_STRING);
+
+/*
+ * Raw read-only mapping handle for stock-Haxe HL builds (`portable.StoreNatives.map`), where `haxe.io.Bytes` is a Haxe class
+ * rather than `realtime_bytes`. Returns NULL for empty files or when mapping fails so the caller can fall back cleanly.
+ */
+HL_PRIM store_mapping *HL_NAME(__store_map_raw)(vstring *path) {
+	bool is_empty = false;
+	return store_map_open(path, &is_empty);
+}
+DEFINE_PRIM(_ABSTRACT(store_mapping),__store_map_raw,_STRING);
+
+HL_PRIM vbyte *HL_NAME(__store_mapping_data)(store_mapping *mapping) {
+	return mapping == NULL ? NULL : (vbyte *)mapping->data;
+}
+DEFINE_PRIM(_BYTES,__store_mapping_data,_ABSTRACT(store_mapping));
+
+HL_PRIM int HL_NAME(__store_mapping_size)(store_mapping *mapping) {
+	return mapping == NULL ? 0 : (int)mapping->size;
+}
+DEFINE_PRIM(_I32,__store_mapping_size,_ABSTRACT(store_mapping));
 
 /* How many bytes of segments are mapped now (`__store_map`), until the collector finalizes their mappings. */
 HL_PRIM double HL_NAME(__store_mapped_bytes)(void) {

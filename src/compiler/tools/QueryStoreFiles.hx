@@ -126,18 +126,17 @@ class QueryStoreFiles {
 	}
 
 	/**
-	 * The bytes of the segment at `path`. Compiled by Haxeon they are the file mapped, read where they lie and held while the
-	 * process runs (a segment is never written in place); otherwise the file read whole. Throws when it cannot be read.
+	 * The bytes of the segment at `path`. On HashLink they are mapped read-only, read where they lie and unmapped once nothing
+	 * holds them (a segment is never written in place), falling back to reading the file whole when mapping fails or on targets
+	 * without native mapping. Throws when the file cannot be read.
 	 */
 	public static function segment(path:String):Bytes {
-		#if (haxeon && hl)
+		#if hl
 		var mapped = portable.StoreNatives.map(path);
-		if (mapped == null)
-			throw new StoreUnreadable("a query store segment could not be mapped: " + path);
-		return mapped;
-		#else
-		return File.getBytes(path);
+		if (mapped != null)
+			return mapped;
 		#end
+		return File.getBytes(path);
 	}
 
 	/**
@@ -145,7 +144,7 @@ class QueryStoreFiles {
 	 * collector finds. 0 where segments are read into memory instead.
 	 */
 	public static function mappedBytes():Float {
-		#if (haxeon && hl)
+		#if hl
 		return portable.StoreNatives.mappedBytes();
 		#else
 		return 0;

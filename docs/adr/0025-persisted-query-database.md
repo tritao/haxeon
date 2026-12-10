@@ -1111,6 +1111,24 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
 - With `QuerySummary`, `IrContributionMemo`, `IrWalkMemo`, `ModuleFunctionEdges`, `DeclarationPrints`, and `ProgramPurity`
   all persisted, **ADR 0025 §9 is complete**.
 
+#### Universal read-only `mmap` & FlatBuffers-style lazy `NameTable` (format v30)
+
+- **Read-only `mmap` across all HashLink builds (`native/runtime/store.c`, `portable.StoreNatives`, `QueryStoreFiles`):**
+  - Previously `QueryStoreFiles.segment` mapped segments only under `#if (haxeon && hl)` (where `haxe.io.Bytes` is `realtime_bytes`),
+    falling back to `File.getBytes` on stock-Haxe-built HashLink binaries (`#if (hl && !haxeon)`), which eagerly read the entire
+    ~265 MB segment onto the GC heap.
+  - Factored `store_map_open` in `native/runtime/store.c` (`mmap(PROT_READ, MAP_PRIVATE)` on POSIX, `CreateFileMappingW` /
+    `MapViewOfFile` on Windows, GC-finalized `store_mapping` unmapped via `store_unmap`) and exposed `__store_map_raw`,
+    `__store_mapping_data`, and `__store_mapping_size` for `portable.StoreNatives` (`MappedBytes extends Bytes` holding the
+    finalized `store_mapping` owner). `QueryStoreFiles.segment` now maps segments read-only on all `#if hl` builds (both CLI
+    `read` and LSP lock-free `readOnly`) with safe fallback to `File.getBytes` for empty files, failed mappings, or non-HL targets.
+- **FlatBuffers-style offset-table `NameTable` & lazy paged `NameTableReader` (`QueryStoreFormat`, `QueryStoreIdentity`, `QueryStore`):**
+  - Replaced the trailer's interleaved `[len, utf8, ...]` name table with a packed `count + 1` `Int32` offset table followed by a
+    contiguous UTF-8 byte blob, validated in O(1) by `QueryStoreFormat.openFrame` with zero scan over the name blob and zero
+    `nameStarts` array allocation.
+  - Replaced `NameTableReader`'s eager `count`-element `decoded` and per-`QueryNames` `resolved` arrays with two-level on-demand
+    256-entry page tables backed by zero-copy offset reads directly from the mapped segment `Bytes`.
+
 ## Consequences
 
 - An idle server exit, a crash and a one-shot build all start from the last build's results instead of from sources.

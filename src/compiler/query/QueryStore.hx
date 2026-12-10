@@ -500,10 +500,10 @@ class QueryStoreReader {
 
 	var verifiedEnd = 0;
 
-	function new(bytes:Bytes, nameStarts:Array<Int>, sectionLengths:Array<Int>, blockChecksums:Array<Int>,
-			header:Array<Int>, start:Int, end:Int) {
+	function new(bytes:Bytes, nameCount:Int, nameOffsetsAt:Int, nameBlobAt:Int, nameBlobLength:Int,
+			sectionLengths:Array<Int>, blockChecksums:Array<Int>, header:Array<Int>, start:Int, end:Int) {
 		this.source = bytes;
-		this.nameTable = new NameTableReader(bytes, nameStarts);
+		this.nameTable = new NameTableReader(bytes, nameCount, nameOffsetsAt, nameBlobAt, nameBlobLength);
 		this.sectionLengths = sectionLengths;
 		this.blockChecksums = blockChecksums;
 		blockVerified = [for (_ in 0...(blockChecksums.length >> 1)) false];
@@ -521,8 +521,10 @@ class QueryStoreReader {
 	@:allow(compiler.query)
 	static function open(bytes:Bytes):Null<QueryStoreReader> {
 		var frame = QueryStoreFormat.openFrame(bytes);
-		return frame == null ? null : new QueryStoreReader(bytes, frame.nameStarts, frame.sectionLengths,
-			frame.blockChecksums, frame.header, QueryStoreFormat.PROLOGUE, frame.trailerAt);
+		return frame == null ? null : new QueryStoreReader(bytes, frame.nameCount, frame.nameOffsetsAt,
+			frame.nameBlobAt,
+			frame.nameBlobLength, frame.sectionLengths, frame.blockChecksums, frame.header, QueryStoreFormat.PROLOGUE,
+			frame.trailerAt);
 	}
 
 	inline function ensureVerified(from:Int, length:Int):Void {
