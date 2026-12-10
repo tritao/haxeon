@@ -2421,6 +2421,18 @@ final class TypedBodyBuilder {
 	public inline function emitEnumLiteral(name:String, index:Int, type:CompilerType, span:SourceSpan):TypedExprId
 		return emitExprDirect(KEnumLiteral, type, span, internString(name), index, 0);
 
+	public function emitEnumConstructIds(name:String, index:Int, argsStart:Int, argsCount:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var meta = argsCount == 0 ? -1 : pushPool2(argsStart, argsCount);
+		return emitExprDirect(KEnumConstruct, type, span, internString(name), index, meta);
+	}
+
+	public function emitCollectionCallIds(recvId:TypedExprId, op:String, argsStart:Int, argsCount:Int,
+			type:CompilerType, span:SourceSpan):TypedExprId {
+		var meta = argsCount == 0 ? -1 : pushPool2(argsStart, argsCount);
+		return emitExprDirect(KCollectionCall, type, span, recvId, internString(op), meta);
+	}
+
 	public inline function emitArrayLength(arrId:TypedExprId, span:SourceSpan):TypedExprId
 		return emitExprDirect(KArrayLength, TInt, span, arrId, 0, 0);
 

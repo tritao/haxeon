@@ -144,6 +144,8 @@ class ExpressionTyper {
 				typeNewId(typeName, arguments, span, scope, expectedType);
 			case Call(name, arguments, span, reference):
 				bodyTyper.typeCallId(name, arguments, span, reference, scope, expectedType);
+			case ClosureCall(callee, arguments, span):
+				typeClosureCallId(callee, arguments, span, scope, expectedType);
 			case MethodCall(object, name, arguments, span):
 				bodyTyper.typeMethodCallId(object, name, arguments, span, scope, expectedType);
 			case BlockExpression(statements, result, span):
@@ -415,6 +417,46 @@ class ExpressionTyper {
 			default:
 		}
 		return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), null, array, offset, span, scope));
+	}
+
+	function typeClosureCallId(callee:AstExpression, arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (!hasNamedOrSpreadArgs(arguments)
+			&& callee.match(Variable(_, _, _) | DeclaredVariable(_, _, _) | TemporaryVariable(_, _))) {
+			var calleeId = typeExpressionId(callee, scope);
+			var calleeType = b.exprTypeAt(calleeId);
+			switch calleeType {
+				case TFunction(paramTypes, resType, flags) if (paramTypes.length == arguments.length):
+					var ok = true;
+					for (i in 0...paramTypes.length) {
+						var pt = paramTypes[i];
+						if (pt.match(TFunction(_, _, _))
+							|| (flags != null && i < flags.length && flags[i] != 0)
+							|| (session.monomorphs.active() && compiler.types.Monomorphs.contains(pt))) {
+							ok = false;
+							break;
+						}
+					}
+					if (ok && (!session.monomorphs.active() || !compiler.types.Monomorphs.contains(resType))) {
+						session.nullSafety.checkCalleeId(b, calleeId);
+						var mark = b.markExprs();
+						for (i in 0...arguments.length) {
+							var expected = paramTypes[i];
+							var argId = bodyTyper.coerceArgumentId(typeExpressionId(arguments[i], scope, expected),
+								expected, "closure", i + 1);
+							b.pushExpr(argId);
+						}
+						var argStart = b.commitExprs(mark);
+						session.invalidateUnknownCall(scope);
+						scope.invalidateAllExpressions();
+						return b.emitClosureCallIds(calleeId, argStart, arguments.length, resType, span);
+					}
+				default:
+			}
+			return b.encodeExpr(callResolver.typeClosureCall(callee, arguments, span, scope, null, true, expectedType));
+		}
+		return b.encodeExpr(callResolver.typeClosureCall(callee, arguments, span, scope, null, true, expectedType));
 	}
 
 	function typeRangeId(start:AstExpression, rangeEnd:AstExpression, span:SourceSpan, scope:Scope):TypedExprId {

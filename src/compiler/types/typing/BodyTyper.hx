@@ -2188,6 +2188,55 @@ class BodyTyper implements BodyTyping {
 				return b.emitLocal(resolvedName == "this" ? TypedLocal.RECEIVER : binding.local, type, prefixSpan);
 			}
 		}
+		// Fast path 0: Own-class `this.field` and own-class static field reads (bare identifier inside a class).
+		if (binding == null && bound == null && resolvedName.indexOf(".") < 0) {
+			if (thisType != null && !thisType.match(TNullable(_))) {
+				switch thisType {
+					case TInstance(NominalKind.Class, className, args)
+						if (args.length == 0 && PlatformAbi.field(thisType, resolvedName) == null
+						&& DynamicMethods.declaration(session, className.name, resolvedName, false) == null
+						&& ClassProperties.instanceField(session, thisType, resolvedName) == null):
+						var fieldType = findFieldType(thisType, resolvedName);
+						if (fieldType != null && isFastIdentityType(fieldType)) {
+							var recvId = b.emitLocal(TypedLocal.RECEIVER, thisType, prefixSpan);
+							var isStable = isFinalInstanceField(thisType, resolvedName);
+							var fieldId = b.emitField(recvId, resolvedName, fieldType, prefixSpan, isStable);
+							var refined = scope.resolveAccessId(b, fieldId);
+							if (refined == null || sameType(fieldType, refined))
+								return fieldId;
+							if (refined.match(TNull) && fieldType.match(TNullable(_)))
+								return b.emitNullableWrapId(b.emitNullLiteral(TNull, prefixSpan), fieldType,
+									prefixSpan);
+							return b.emitCastId(fieldId, refined, prefixSpan);
+						}
+					default:
+				}
+			}
+			if (owner != null && !session.enumAbstractDecls.exists(owner) && !session.enumDecls.exists(owner)
+				&& DynamicMethods.declaration(session, owner, resolvedName, true) == null) {
+				var ownStatic = findStaticFieldNullable(owner, resolvedName);
+				if (ownStatic != null && isFastIdentityType(ownStatic.type)) {
+					var ownerDecl = session.classDecls.get(ownStatic.owner);
+					var isPlain = false;
+					if (ownerDecl != null)
+						for (f in ownerDecl.fields)
+							if (f.isStatic && f.name == resolvedName) {
+								isPlain = f.readAccess == null && !f.isInline;
+								break;
+							}
+					if (isPlain) {
+						var sfId = b.emitStaticField(ownStatic.owner, resolvedName, ownStatic.type, prefixSpan);
+						var refined = scope.resolveAccessId(b, sfId);
+						if (refined == null || sameType(ownStatic.type, refined))
+							return sfId;
+						if (refined.match(TNull) && ownStatic.type.match(TNullable(_)))
+							return b.emitNullableWrapId(b.emitNullLiteral(TNull, prefixSpan), ownStatic.type,
+								prefixSpan);
+						return b.emitCastId(sfId, refined, prefixSpan);
+					}
+				}
+			}
+		}
 		return b.encodeExpr(typeVariableExpression(name, span, reference, scope, expectedType, bound, rawGeneric,
 			receiver));
 	}
@@ -2841,7 +2890,7 @@ class BodyTyper implements BodyTyping {
 					if (ownerDecl != null)
 						for (f in ownerDecl.fields)
 							if (f.isStatic && f.name == name) {
-								isPlain = f.readAccess == null;
+								isPlain = f.readAccess == null && !f.isInline;
 								break;
 							}
 					if (isPlain) {
@@ -2858,12 +2907,30 @@ class BodyTyper implements BodyTyping {
 				&& DynamicMethods.declaration(session, className.name, name, false) == null
 				&& ClassProperties.instanceField(session, objType, name) == null):
 				var fieldType = findFieldType(objType, name);
-				if (fieldType != null && !fieldType.match(TNullable(_)) && isFastIdentityType(fieldType)) {
+				if (fieldType != null && isFastIdentityType(fieldType)) {
 					MemberAccess.field(session, className.name, name, false, span);
 					var isStable = (b.exprKindAt(objId) == KLocal || b.exprStableFlowAt(objId))
 						&& isFinalInstanceField(objType, name);
-					return b.emitField(objId, name, fieldType, span, isStable);
+					var fieldId = b.emitField(objId, name, fieldType, span, isStable);
+					var refined = scope.resolveAccessId(b, fieldId);
+					if (refined == null || sameType(fieldType, refined))
+						return fieldId;
+					if (refined.match(TNull) && fieldType.match(TNullable(_)))
+						return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), fieldType, span);
+					return b.emitCastId(fieldId, refined, span);
 				}
+			case TAnonymous(_, fields) if (name != "rawValue" && name != "ref"):
+				for (field in fields)
+					if (field.name == name && isFastIdentityType(field.type)) {
+						var isStable = (b.exprKindAt(objId) == KLocal || b.exprStableFlowAt(objId)) && field.isFinal;
+						var fieldId = b.emitField(objId, name, field.type, span, isStable);
+						var refined = scope.resolveAccessId(b, fieldId);
+						if (refined == null || sameType(field.type, refined))
+							return fieldId;
+						if (refined.match(TNull) && field.type.match(TNullable(_)))
+							return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), field.type, span);
+						return b.emitCastId(fieldId, refined, span);
+					}
 			default:
 		}
 		return b.encodeExpr(memberOrExtension(b.decodeExpr(objId), name, span, scope));
@@ -3381,21 +3448,115 @@ class BodyTyper implements BodyTyping {
 		var b = activeBuilder;
 		var objId = typeReceiverId(object, scope);
 		var objType = b.exprTypeAt(objId);
-		// Fast path 1: Array.push(x) / Array.pop()
+		// Fast path 1: Array / Map / String intrinsics.
 		switch objType {
-			case TArray(elem) if (name == "push" && arguments.length == 1
-				&& !arguments[0].match(NamedArgument(_, _, _) | Spread(_, _)) && isFastIdentityType(elem)):
+			case TArray(elem) if (name == "push" && arguments.length == 1 && !hasNamedOrSpread(arguments)
+				&& isFastIdentityType(elem)):
 				var argId = coerceArgumentId(typeExpressionId(arguments[0], scope, elem), elem, "push", 1);
 				scope.invalidateRegion(compiler.types.analysis.FlowPlace.FlowRegion.ArrayEntries);
 				return b.emitExprDirect(KArrayPush, TInt, span, objId, argId, 0);
+			case TArray(_) if (name == "copy" && arguments.length == 0):
+				return b.emitCollectionCallIds(objId, "copy", 0, 0, objType, span);
 			case TArray(elem) if (name == "pop" && arguments.length == 0):
 				scope.invalidateRegion(compiler.types.analysis.FlowPlace.FlowRegion.ArrayEntries);
 				return b.emitExprDirect(KArrayPop, TNullable(elem), span, objId, 0, 0);
+			case TMap(keyType, valType) if (!hasNamedOrSpread(arguments)):
+				switch name {
+					case "get" if (arguments.length == 1):
+						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
+						var keyId = coerceArgumentId(typeExpressionId(arguments[0], scope, keyType), keyType, "get", 1);
+						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
+							false);
+						var refined = entry == null ? null : scope.resolveExpression(entry);
+						var resType = refined != null ? refined : (valType.match(TNullable(_)) ? valType
+							: TNullable(valType));
+						return b.emitMapGetIds(objId, keyId, resType, span);
+					case "set" if (arguments.length == 2):
+						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
+						var keyId = coerceArgumentId(typeExpressionId(arguments[0], scope, keyType), keyType, "set", 1);
+						var valId = coerceArgumentId(typeExpressionId(arguments[1], scope, valType), valType, "set", 2);
+						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
+							true);
+						if (entry != null)
+							scope.refineExpression(entry, valType,
+								compiler.types.analysis.FlowAnalysis.entryFactsSurviveCallsId(scope, b, objId));
+						var mark = b.markExprs();
+						b.pushExpr(keyId);
+						b.pushExpr(valId);
+						var argStart = b.commitExprs(mark);
+						return b.emitCollectionCallIds(objId, "set", argStart, 2, TVoid, span);
+					case "exists" if (arguments.length == 1):
+						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
+						var keyId = coerceArgumentId(typeExpressionId(arguments[0], scope, keyType), keyType, "exists",
+							1);
+						var mark = b.markExprs();
+						b.pushExpr(keyId);
+						var argStart = b.commitExprs(mark);
+						return b.emitCollectionCallIds(objId, "exists", argStart, 1, TBool, span);
+					default:
+				}
+			case TString if (!hasNamedOrSpread(arguments)):
+				switch name {
+					case "charAt" if (arguments.length == 1):
+						var idxId = coerceArgumentId(typeExpressionId(arguments[0], scope, TInt), TInt, "charAt", 1);
+						return b.emitExprDirect(KStringCharAt, TString, span, objId, idxId, 0);
+					case "charCodeAt" if (arguments.length == 1):
+						var idxId = coerceArgumentId(typeExpressionId(arguments[0], scope, TInt), TInt, "charCodeAt",
+							1);
+						return b.emitExprDirect(KStringCharCodeAt, TNullable(TInt), span, objId, idxId, 0);
+					case "indexOf" if (arguments.length == 1):
+						var needleId = coerceArgumentId(typeExpressionId(arguments[0], scope, TString), TString,
+							"indexOf", 1);
+						return b.emitExprDirect(KStringIndexOf, TInt, span, objId, needleId, 0);
+					case "substring" if (arguments.length == 1 || arguments.length == 2):
+						var startId = coerceArgumentId(typeExpressionId(arguments[0], scope, TInt), TInt, "substring",
+							1);
+						var endId = arguments.length == 2 ? coerceArgumentId(typeExpressionId(arguments[1], scope,
+							TInt), TInt, "substring", 2) : compiler.types.TypedBody.TypedExprId.NONE;
+						return b.emitExprDirect(KStringSubstring, TString, span, objId, startId, endId);
+					default:
+				}
 			default:
 		}
-		// Fast path 2: Direct static method call on a class (`Class.staticMethod(a, b)`).
+		// Fast path 2: Direct static method call on a class (`Class.staticMethod(a, b)`) or enum constructor (`Enum.Ctor(a, b)`).
 		if (b.exprKindAt(objId) == KClassRef) {
 			var className = b.stringAt(b.exprArg0At(objId));
+			if (session.enumDecls.exists(className) && !hasNamedOrSpread(arguments)) {
+				var enumDecl = session.enumDecls.required(className);
+				if (enumDecl.typeParameters == null || enumDecl.typeParameters.length == 0) {
+					for (cIdx in 0...enumDecl.cases.length) {
+						var c = enumDecl.cases[cIdx];
+						if (c.name == name && c.params.length == arguments.length) {
+							var ok = true;
+							var paramTypes:Array<CompilerType> = [];
+							for (arg in c.params) {
+								var pt = session.declarations.resolve(arg.type, span,
+									TypingContext.EMPTY_SUBSTITUTIONS);
+								if (pt.match(TFunction(_, _, _))) {
+									ok = false;
+									break;
+								}
+								paramTypes.push(pt);
+							}
+							if (ok) {
+								var mark = b.markExprs();
+								for (i in 0...arguments.length) {
+									var expected = paramTypes[i];
+									var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected),
+										expected, className + "." + name, i + 1);
+									b.pushExpr(argId);
+								}
+								var argStart = b.commitExprs(mark);
+								var enumType:CompilerType = TInstance(NominalKind.Enum, DeclarationId.of(className),
+									[]);
+								return b.emitEnumConstructIds(className, cIdx, argStart, arguments.length, enumType,
+									span);
+							}
+							break;
+						}
+					}
+				}
+			}
 			var methodInfo = MemberAccess.methodInfo(session, className, name);
 			if (methodInfo != null && methodInfo.isStatic) {
 				var methodKey = methodInfo.owner + "." + name;
