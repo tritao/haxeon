@@ -622,6 +622,7 @@ class FrontendCompilation {
 			build.typedUnits = [];
 			build.anonymousUnits = [];
 			build.keptStructures = [];
+			build.objectInputs = null;
 			build.inferredSignatures = [];
 			build.reindexedModules = [];
 			build.currentSpecializedOwners = [];
