@@ -80,6 +80,38 @@ class BodyTyper implements BodyTyping {
 	final anonymousTypeRegistry:AnonymousTypeRegistry;
 	public final bodyBuilder:compiler.types.TypedBody.TypedBodyBuilder =
 		new compiler.types.TypedBody.TypedBodyBuilder();
+	final builderPool:Array<compiler.types.TypedBody.TypedBodyBuilder> = [
+		new compiler.types.TypedBody.TypedBodyBuilder()
+	];
+	var builderDepth = 0;
+
+	public var activeBuilder(get, never):compiler.types.TypedBody.TypedBodyBuilder;
+
+	inline function get_activeBuilder():compiler.types.TypedBody.TypedBodyBuilder
+		return builderPool[builderDepth - 1];
+
+	public function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody
+		.TypedBodyBuilder {
+		var index = builderDepth;
+		builderDepth++;
+		if (index >= builderPool.length)
+			builderPool.push(new compiler.types.TypedBody.TypedBodyBuilder());
+		var b = builderPool[index];
+		b.begin(borrowed);
+		return b;
+	}
+
+	public function finishBuilder(rootStart:Int, rootCount:Int):compiler.types.TypedBody {
+		var b = builderPool[builderDepth - 1];
+		builderDepth--;
+		return b.finishDirect(rootStart, rootCount);
+	}
+
+	public function abortBuilder():Void {
+		var b = builderPool[builderDepth - 1];
+		builderDepth--;
+		b.abort();
+	}
 	final exhaustiveSwitchFn:(CompilerType, Array<TypedSwitchCase>) -> Bool;
 	var defaultArgumentCaller:Null<String>;
 	var context(get, never):TypingContext;
@@ -422,16 +454,48 @@ class BodyTyper implements BodyTyping {
 		}
 		context.expectedReturnType = result;
 		var monomorphs = frame == null ? session.monomorphs.begin(session.closureConversion.mark()) : frame;
-		var typedStatements = typeStatements(fn.body.statements, scope, result);
-		// Once per source function, on the body as typed (`ClosureEscapes`).
-		if (specializedName == null && closureParameters.length > 0)
-			ClosureEscapes.check(typedStatements, closureParameters, [], context.borrowedArguments, context.lambdaKeeps,
-				true);
 		var compactBody:Null<compiler.types.TypedBody> = null;
 		var statements:Array<TypedStatement> = EMPTY_STATEMENTS;
-		if (!session.keepsCheckedBodies && elaboration == null && typedStatements.length > 0) {
-			compactBody = bodyBuilder.encode(typedStatements);
-			typedStatements = EMPTY_STATEMENTS;
+		var decodedEarly:Null<Array<TypedStatement>> = null;
+		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
+		if (fn.body.statements.length > 0) {
+			var b = pushBuilder(specializedName == null && closureParameters.length > 0 ? context.borrowedArguments
+				: null);
+			usedBuilder = b;
+			try {
+				var mark = b.markStmts();
+				typeStatementsDirect(fn.body.statements, scope, result);
+				var count = b.stmtStack.length - mark;
+				var start = b.commitStmts(mark);
+				if (session.keepsCheckedBodies || elaboration != null) {
+					decodedEarly = b.decodeBuilderStmts(start, count);
+					abortBuilder();
+				} else {
+					compactBody = finishBuilder(start, count);
+				}
+			} catch (error:haxe.Exception) {
+				abortBuilder();
+				throw error;
+			}
+			if (compactBody != null && compactBody.rootCount == 0) {
+				compactBody.release();
+				compactBody = null;
+			}
+		}
+		// Once per source function, on the body as typed (`ClosureEscapes`).
+		if (specializedName == null && closureParameters.length > 0) {
+			if (compactBody != null && usedBuilder != null) {
+				var decodedBorrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
+				var decodedForEscapes = compactBody.decodeWithBorrowed(usedBuilder.lastBorrowedExprIds,
+					decodedBorrowed);
+				ClosureEscapes.check(decodedForEscapes, closureParameters, [], decodedBorrowed, context.lambdaKeeps,
+					true);
+			} else if (decodedEarly != null && decodedEarly.length > 0) {
+				ClosureEscapes.check(decodedEarly, closureParameters, [], context.borrowedArguments,
+					context.lambdaKeeps, true);
+			}
+		}
+		if (!session.keepsCheckedBodies && elaboration == null && compactBody != null) {
 			if (inference != null) {
 				closeSignature(declaration, functionName, argumentTypes, result);
 				var map = settleFrame(monomorphs);
@@ -480,6 +544,12 @@ class BodyTyper implements BodyTyping {
 				compiler.types.analysis.LostStructChanges.checkBody(compactBody, arguments, session.relations,
 					session.warn);
 		} else {
+			var typedStatements = decodedEarly != null
+				? decodedEarly : (compactBody == null ? EMPTY_STATEMENTS : compactBody.decode());
+			if (compactBody != null) {
+				compactBody.release();
+				compactBody = null;
+			}
 			if (inference != null) {
 				closeSignature(declaration, functionName, argumentTypes, result);
 				var map = settleFrame(monomorphs);
@@ -767,6 +837,12 @@ class BodyTyper implements BodyTyping {
 		return map == null ? statements : map.statements(statements);
 	}
 
+	public function settleMonomorphsBody(frame:MonomorphFrame,
+			body:compiler.types.TypedBody):compiler.types.TypedBody {
+		var map = settleFrame(frame);
+		return map == null ? body : map.mapTypedBody(body);
+	}
+
 	/**
 	 * A function or lambda may not name two parameters alike. Haxe lets the last one win; that is almost always a mistake,
 	 * so Haxeon reports it, as Rust does.
@@ -1026,7 +1102,27 @@ class BodyTyper implements BodyTyping {
 			result:Null<CompilerType>):Array<TypedStatement> {
 		if (statements.length == 0)
 			return [];
-		var output:Array<TypedStatement> = [],
+		var b = pushBuilder();
+		try {
+			var mark = b.markStmts();
+			typeStatementsDirect(statements, scope, result);
+			var count = b.stmtStack.length - mark;
+			var start = b.commitStmts(mark);
+			var decoded = b.decodeBuilderStmts(start, count);
+			abortBuilder();
+			return decoded;
+		} catch (error:haxe.Exception) {
+			abortBuilder();
+			throw error;
+		}
+	}
+
+	public function typeStatementsDirect(statements:Array<AstStatement>, scope:Scope,
+			result:Null<CompilerType>):Void {
+		if (statements.length == 0)
+			return;
+		var b = activeBuilder,
+			baseMark = b.markStmts(),
 			failed:Null<Array<Diagnostic>> = null,
 			// Typing a statement leaves the session as it found it: a failed one is rewound to it.
 			mark = session.checkpoint(),
@@ -1034,11 +1130,13 @@ class BodyTyper implements BodyTyping {
 			pastReturningTry = false,
 			exhaustive = exhaustiveSwitchFn;
 		for (statementIndex in 0...statements.length) {
-			var typedBefore = output.length;
-			if (!pastReturningTry && ControlFlow.alwaysReturns(output, exhaustive)) {
-				if (isNoReturnPlaceholder(output, statements[statementIndex]))
+			var typedBefore = b.stmtStack.length;
+			var typedCount = typedBefore - baseMark;
+			if (!pastReturningTry && typedCount > 0
+				&& ControlFlow.alwaysReturnsBuilderStack(b, baseMark, typedCount, exhaustive)) {
+				if (isNoReturnPlaceholderBuilder(b, baseMark, typedCount, statements[statementIndex]))
 					continue;
-				if (ControlFlow.alwaysReturnsOutsideTry(output, exhaustive)) {
+				if (ControlFlow.alwaysReturnsOutsideTryBuilderStack(b, baseMark, typedCount, exhaustive)) {
 					// Every statement after it is unreachable too: the first is reported.
 					var unreachable = new Diagnostic(DiagnosticCode.UNREACHABLE_STATEMENT, "Unreachable statement",
 						statementSpan(statements[statementIndex]));
@@ -1051,7 +1149,7 @@ class BodyTyper implements BodyTyping {
 					statementSpan(statements[statementIndex]), Warning));
 			}
 			try
-				typeStatementRange(statements, statementIndex, statementIndex + 1, scope, result, output)
+				typeStatementRange(statements, statementIndex, statementIndex + 1, scope, result)
 			catch (error:CompileError) {
 				var statement = statements[statementIndex];
 				var cycle = (error is DeclarationTypeTable.DeclarationCycle);
@@ -1059,7 +1157,7 @@ class BodyTyper implements BodyTyping {
 					throw failed == null || cycle ? error : new CompileError(failed[0],
 						failed.slice(1).concat(error.diagnostics));
 				session.rewind(mark);
-				output.truncate(typedBefore);
+				b.truncateStmts(typedBefore);
 				declareFailedLocal(statement, scope);
 				if (failed == null)
 					failed = [];
@@ -1069,7 +1167,6 @@ class BodyTyper implements BodyTyping {
 		}
 		if (failed != null)
 			throw new CompileError(failed[0], failed.slice(1));
-		return output;
 	}
 
 	/**
@@ -1130,34 +1227,27 @@ class BodyTyper implements BodyTyping {
 		bindCell(binding, type);
 	}
 
-	/** Types `statements[from...to]` into `output`, stopping at the first error. */
+	/** Types `statements[from...to]` onto `activeBuilder.stmtStack`, stopping at the first error. */
 	function typeStatementRange(statements:Array<AstStatement>, from:Int, to:Int, scope:Scope,
-			result:Null<CompilerType>,
-			output:Array<TypedStatement>):Void {
+			result:Null<CompilerType>):Void {
+		var b = activeBuilder;
 		for (statementIndex in from...to) {
 			var statement = statements[statementIndex];
 			var generatedWrite = statementTyper.typeGeneratedAssignment(statements[statementIndex], scope);
-			if (generatedWrite != null) {
-				output.push(generatedWrite);
+			if (generatedWrite != compiler.types.TypedBody.TypedStmtId.NONE) {
+				b.pushStmt(generatedWrite);
 				continue;
 			}
-			var simpleStatement = statementTyper.typeSimpleStatement(statement, scope, result, statements,
-				statementIndex);
-			if (simpleStatement != null) {
-				for (typedStatement in simpleStatement)
-					output.push(typedStatement);
+			if (statementTyper.typeSimpleStatement(statement, scope, result, statements, statementIndex))
 				continue;
-			}
 			switch statement {
 				case AnnotatedStatement(NullableOnly, If(Equal(value, NullLiteral(_), _), _, otherwise, _), _)
 					if (!StructurePatterns.keepsNullBranch(typeExpression(value, scope).type)):
-					for (typed in typeStatements(otherwise, scope, result))
-						output.push(typed);
+					typeStatementsDirect(otherwise, scope, result);
 				case AnnotatedStatement(metadata, inner, _):
 					session.currentContext.scopeMetadata(metadata, 1);
 					try {
-						for (typed in typeStatements([inner], scope, result))
-							output.push(typed);
+						typeStatementsDirect([inner], scope, result);
 					} catch (error:haxe.Exception) {
 						session.currentContext.scopeMetadata(metadata, -1);
 						throw error;
@@ -1173,12 +1263,8 @@ class BodyTyper implements BodyTyping {
 					throw new InternalError("Simple statement was not dispatched");
 				case ScopedDeclaration(name, declared, initializer, span, nameSpan):
 					var declaration = VarDeclaration(name, declared, initializer, span, nameSpan);
-					var typed = statementTyper.typeSimpleStatement(declaration, scope, result, statements,
-						statementIndex);
-					if (typed == null)
+					if (!statementTyper.typeSimpleStatement(declaration, scope, result, statements, statementIndex))
 						throw new InternalError("Scoped declaration was not typed");
-					for (item in typed)
-						output.push(item);
 					var bound = scope.bindingOf(nameSpan.start);
 					if (bound == null)
 						throw new InternalError("Scoped binding was not declared");
@@ -1208,7 +1294,11 @@ class BodyTyper implements BodyTyping {
 							[call], [], span)];
 						default: [call];
 					};
-					output.push(TDefer(typeStatements(cleanup, new Scope(scope), result), span, true));
+					var cMark = b.markStmts();
+					typeStatementsDirect(cleanup, new Scope(scope), result);
+					var cCount = b.stmtStack.length - cMark;
+					var cStart = b.commitStmts(cMark);
+					b.pushStmt(b.emitDefer(cStart, cCount, span, true));
 				case Return(_, _):
 					throw new InternalError("Simple statement was not dispatched");
 				case ReturnVoid(_):
@@ -1216,31 +1306,35 @@ class BodyTyper implements BodyTyping {
 				case Throw(_, _):
 					throw new InternalError("Simple statement was not dispatched");
 				case Try(tryBranch, catches, span):
-					output.push(statementTyper.typeTry(tryBranch, catches, span, scope, result));
+					b.pushStmt(statementTyper.typeTry(tryBranch, catches, span, scope, result));
 				case Defer(body, span):
 					validateDeferredControl(body, 0);
-					output.push(TDefer(typeStatements(body, new Scope(scope), result), span, false));
+					var dMark = b.markStmts();
+					typeStatementsDirect(body, new Scope(scope), result);
+					var dCount = b.stmtStack.length - dMark;
+					var dStart = b.commitStmts(dMark);
+					b.pushStmt(b.emitDefer(dStart, dCount, span, false));
 				case Break(_):
 					throw new InternalError("Simple statement was not dispatched");
 				case Continue(_):
 					throw new InternalError("Simple statement was not dispatched");
 				case Increment(name, delta, span, reference):
-					output.push(statementTyper.typeIncrement(name, delta, span, reference, scope));
+					b.pushStmt(statementTyper.typeIncrement(name, delta, span, reference, scope));
 				case Assignment(name, expression, span, _, reference):
-					output.push(statementTyper.typeAssignment(name, expression, span, reference, scope));
+					b.pushStmt(statementTyper.typeAssignment(name, expression, span, reference, scope));
 				case IndexAssignment(array, offset, expression, span):
-					output.push(statementTyper.typeIndexAssignment(array, offset, expression, span, scope));
+					b.pushStmt(statementTyper.typeIndexAssignment(array, offset, expression, span, scope));
 				case FieldAssignment(receiverExpression, fieldName, expression, span):
-					output.push(statementTyper.typeFieldAssignment(receiverExpression, fieldName, expression, span,
+					b.pushStmt(statementTyper.typeFieldAssignment(receiverExpression, fieldName, expression, span,
 						scope));
 				case If(predicate, thenBranch, elseBranch, span):
-					output.push(statementTyper.typeIf(predicate, thenBranch, elseBranch, span, scope, result));
+					b.pushStmt(statementTyper.typeIf(predicate, thenBranch, elseBranch, span, scope, result));
 				case While(predicate, body, span):
-					output.push(statementTyper.typeWhile(predicate, body, span, scope, result));
+					b.pushStmt(statementTyper.typeWhile(predicate, body, span, scope, result));
 				case DoWhile(body, predicate, span):
-					output.push(statementTyper.typeDoWhile(body, predicate, span, scope, result));
+					b.pushStmt(statementTyper.typeDoWhile(body, predicate, span, scope, result));
 				case ForIn(name, valueName, iterable, body, span, keySpan, valueSpan):
-					output.push(statementTyper.typeForIn(name, valueName, iterable, body, span, keySpan, valueSpan,
+					b.pushStmt(statementTyper.typeForIn(name, valueName, iterable, body, span, keySpan, valueSpan,
 						scope,
 						result));
 				case Switch(expression, cases, defaultBranch, hasDefault, span)
@@ -1248,29 +1342,25 @@ class BodyTyper implements BodyTyping {
 					// Extractor cases match as nested switches (`ExtractorPatterns`).
 					for (capture in ExtractorPatterns.captures(compiler.syntax.SwitchCases.patterns(cases)))
 						rejectMatchPatternVariable(capture);
-					for (typed in typeStatements(ExtractorPatterns.rewriteStatement(expression,
+					typeStatementsDirect(ExtractorPatterns.rewriteStatement(expression,
 						compiler.syntax.SwitchCases.perPattern(cases), defaultBranch,
-						hasDefault, span, context.temporaries), scope, result))
-						output.push(typed);
+						hasDefault, span, context.temporaries), scope, result);
 				case Switch(expression, cases, defaultBranch, hasDefault, span)
 					if (StructurePatterns.present(compiler.syntax.SwitchCases.patterns(cases))):
 					// Structure patterns match as the tuple switch of the fields they name (`StructurePatterns`).
 					var rewrite = StructurePatterns.rewriteStatement(expression,
 						compiler.syntax.SwitchCases.perPattern(cases), defaultBranch, hasDefault,
 						span, context.temporaries);
-					var typedStatements:Array<TypedStatement>;
 					enterStructureSwitch(span, rewrite.columns);
 					try
-						typedStatements = typeStatements(rewrite.rewritten, scope, result)
+						typeStatementsDirect(rewrite.rewritten, scope, result)
 					catch (error:haxe.Exception) {
 						leaveStructureSwitch();
 						throw error;
 					}
 					leaveStructureSwitch();
-					for (typed in typedStatements)
-						output.push(typed);
 				case Switch(expression, cases, defaultBranch, hasDefault, span):
-					output.push(statementTyper.typeSwitch(expression, cases, defaultBranch, hasDefault, span, scope,
+					b.pushStmt(statementTyper.typeSwitch(expression, cases, defaultBranch, hasDefault, span, scope,
 						result));
 				case Expression(_, _):
 					throw new InternalError("Simple statement was not dispatched");
@@ -1278,14 +1368,13 @@ class BodyTyper implements BodyTyping {
 		}
 	}
 
-	static function isNoReturnPlaceholder(output:Array<TypedStatement>, statement:AstStatement):Bool {
-		if (output.length == 0)
+	static function isNoReturnPlaceholderBuilder(b:compiler.types.TypedBody.TypedBodyBuilder, baseMark:Int,
+			count:Int, statement:AstStatement):Bool {
+		if (count <= 0)
 			return false;
-		var previousIsNoReturn = switch output[output.length - 1] {
-			case TExpression(expression, _): (switch (expression.type) {
-					case TNever: true;
-					default: false;
-				});
+		var lastId = b.stmtStack[baseMark + count - 1];
+		var previousIsNoReturn = switch b.stmtKindAt(lastId) {
+			case SExpression: b.exprTypeAt(b.stmtArg0At(lastId)).match(TNever);
 			default: false;
 		};
 		return previousIsNoReturn && switch statement {
@@ -1991,6 +2080,10 @@ class BodyTyper implements BodyTyping {
 			inferDynamicLambdaResult:Bool = false):TypedExpression
 		return expressionTyper.typeExpression(expression, scope, expectedType, inferDynamicLambdaResult);
 
+	public function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
+		return expressionTyper.typeExpressionId(expression, scope, expectedType, inferDynamicLambdaResult);
+
 	/** Dotted assignment syntax carries the statement span; each receiver still needs its own source range. */
 	@:allow(compiler.types.typing.CallResolver)
 	@:allow(compiler.types.typing.StatementTyper)
@@ -2039,6 +2132,66 @@ class BodyTyper implements BodyTyping {
 		return typeVariableExpression(name, span, null, scope, expectedType, binding);
 	}
 
+	public function typeBoundVariableId(binding:Null<compiler.types.analysis.Scope.LocalBinding>, name:String,
+			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
+		if (binding == null)
+			throw new InternalError('Generated syntax reads "$name" before its declaration', span);
+		return typeVariableExpressionId(name, span, null, scope, expectedType, binding);
+	}
+
+	public function typeVariableExpressionId(name:String, span:SourceSpan, reference:Null<AstReference>, scope:Scope,
+			expectedType:Null<CompilerType>, ?bound:compiler.types.analysis.Scope.LocalBinding,
+			rawGeneric:Bool = false, receiver:Bool = false):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
+		var referenceName = name, referenceSpan = span;
+		var sourceName = AstReference.bareName(reference),
+			owner = context.lexicalOwner,
+			thisType = scope.receiverType();
+		var asAbstract = name == "abstract" && bound == null && owner != null
+			&& session.declarations.abstracts.exists(owner) && scope.receiverBinding() != null;
+		var resolvedName = asAbstract ? "this" : name;
+		if (resolvedName != "this"
+			&& sourceName != null
+			&& sourceName.indexOf(".") < 0
+			&& owner != null
+			&& (findStaticFieldNullable(owner, sourceName) != null
+			|| thisType != null
+			&& findFieldType(thisType, sourceName) != null
+			|| lexicalMethod(sourceName) != null))
+			resolvedName = sourceName;
+		var prefixSpan = referencePrefixSpan(resolvedName, span);
+		if (resolvedName == "this" && context.memberInitializer)
+			fail(DiagnosticCode.NAME_OR_MEMBER, "Cannot access this or other member field in variable initialization",
+				prefixSpan);
+		var binding = bound != null ? bound : referenceBinding(referenceName, referenceSpan, resolvedName, scope);
+		var type = binding == null ? null : scope.typeOf(binding);
+		if (type != null && session.monomorphs.active())
+			type = compiler.types.Monomorphs.resolve(type);
+		if (binding != null && type != null) {
+			var called = binding.localFunction;
+			var captured = scope.isCaptured(binding);
+			if ((called == null || (called.isInline != true && called.generic == null))
+				&& binding.keyPathConstant == null
+				&& !type.match(TNull)
+				&& scope.mapKeySourceOf(binding) == null
+				&& !captured
+				&& context.storage.cell(binding.local) == null
+				&& !(resolvedName == "this" && !asAbstract && owner != null
+				&& session.declarations.abstracts.exists(owner))) {
+				if (!scope.privateMapUseIsKnownFor(binding, prefixSpan))
+					fail(DiagnosticCode.INTERNAL_ANALYSIS,
+						'Internal compiler error: "$resolvedName" was analysed as a map nothing else can reach, but this use was not seen by that analysis',
+						prefixSpan);
+				if (!scope.isAssignedBinding(binding))
+					fail(DiagnosticCode.DEFINITE_ASSIGNMENT, 'Local "$resolvedName" may be used before assignment',
+						prefixSpan);
+				return b.emitLocal(resolvedName == "this" ? TypedLocal.RECEIVER : binding.local, type, prefixSpan);
+			}
+		}
+		return b.encodeExpr(typeVariableExpression(name, span, reference, scope, expectedType, bound, rawGeneric,
+			receiver));
+	}
+
 	/**
 	 * `object` typed as a member's receiver (`object.member`, `object.method()`): there an abstract's name stands for its
 	 * statics, which it does nowhere else.
@@ -2048,6 +2201,13 @@ class BodyTyper implements BodyTyping {
 			case Variable(name, span, reference): typeVariableExpression(name, span, reference, scope, null, null,
 				false, true);
 			default: typeExpression(object, scope);
+		};
+
+	public function typeReceiverId(object:AstExpression, scope:Scope):compiler.types.TypedBody.TypedExprId
+		return switch object {
+			case Variable(name, span, reference): typeVariableExpressionId(name, span, reference, scope, null, null,
+				false, true);
+			default: typeExpressionId(object, scope);
 		};
 
 	/**
@@ -2556,6 +2716,93 @@ class BodyTyper implements BodyTyping {
 		return new TypedExpression(TBlockExpression(typedStatements, typedResult), typedResult.type, span);
 	}
 
+	public function typeBlockExpressionId(statements:Array<AstStatement>, result:AstExpression, span:SourceSpan,
+			scope:Scope, expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
+		var expression = BlockExpression(statements, result, span);
+		var literal = LambdaSyntax.annotated(expression);
+		if (literal != null && expectedType != null)
+			switch statements[0] {
+				case VarDeclaration(_, FunctionType(parameters, _, _), _, _, _):
+					switch expectedType {
+						case TFunction(expectedParameters, _, _) if (parameters.length == expectedParameters.length):
+							return b.encodeExpr(typeBlockExpression(statements, result, span, scope, expectedType));
+						default:
+					}
+				default:
+			}
+		if (expectedType != null && expectedType.match(TVoid))
+			switch result {
+				case Variable(resultName, _) if (declaresUntyped(statements, resultName)):
+					var mark = b.markStmts();
+					typeStatementsDirect(discardResult(statements, resultName), new Scope(scope),
+						context.expectedReturnType);
+					var count = b.stmtStack.length - mark;
+					var start = b.commitStmts(mark);
+					var voidId = b.emitVoidLiteral(TVoid, span);
+					return b.emitBlockExpr(start, count, voidId, TVoid, span);
+				default:
+			}
+		if (expectedType != null && !expectedType.match(TVoid))
+			switch result {
+				case Variable(resultName,
+					_) if (declaresUntyped(statements, resultName) && !context.resultLocalTypes.exists(resultName)):
+					context.resultLocalTypes.set(resultName, expectedType);
+				default:
+			}
+		var blockScope = new Scope(scope);
+		var mark = b.markStmts();
+		typeStatementsDirect(statements, blockScope, context.expectedReturnType);
+		var count = b.stmtStack.length - mark;
+		var start = b.commitStmts(mark);
+		if (ControlFlow.alwaysExitsBuilderPool(b, start, count, (type, cases) -> this.exhaustiveSwitch(type, cases))) {
+			var unreachId = b.emitUnreachable(TNever, span);
+			return b.emitBlockExpr(start, count, unreachId, TNever, span);
+		}
+		var resultId = typeExpressionId(result, blockScope, expectedType);
+		var resultType = b.exprTypeAt(resultId);
+		if ((switch (expectedType) {
+			case TVoid: true;
+			default: false;
+		}) && (switch (resultType) {
+			case TVoid: false;
+			default: true;
+		}) && (switch (resultType) {
+			case TNever: false;
+			default: true;
+		})) {
+			var resultSpan = b.exprSpanAt(resultId);
+			var newMark = b.markStmts();
+			for (i in 0...count)
+				b.pushStmt(b.poolAt(start + i));
+			b.pushStmt(b.emitExpressionStmtId(resultId, resultSpan));
+			count = b.stmtStack.length - newMark;
+			start = b.commitStmts(newMark);
+			resultId = b.emitVoidLiteral(TVoid, resultSpan);
+			resultType = TVoid;
+		}
+		if (expectedType != null && (switch (expectedType) {
+			case TNull: false;
+			default: true;
+		}) && (switch (expectedType) {
+			case TVoid: false;
+			default: true;
+		}) && (switch (resultType) {
+			case TNever: false;
+			default: true;
+		})) {
+			resultId = coerceId(resultId, expectedType, "block expression", DiagnosticCode.TYPE_CONSTRAINT);
+			resultType = b.exprTypeAt(resultId);
+		}
+		if ((switch (resultType) {
+			case TNever: false;
+			default: true;
+		})) {
+			scope.join([blockScope]);
+		}
+		return b.emitBlockExpr(start, count, resultId, resultType, span);
+	}
+
 	public function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {
 		// The canonical program names a built-in type's static by its module's member, so one left here is not a static.
 		switch object {
@@ -2564,6 +2811,62 @@ class BodyTyper implements BodyTyping {
 			default:
 		}
 		return memberOrExtension(typeReceiver(object, scope), name, span, scope);
+	}
+
+	public function typeMemberId(object:AstExpression, name:String, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId {
+		switch object {
+			case Variable(owner, _) if (compiler.runtime.BuiltinMethods.isType(owner) && !scope.hasVisibleLocal(owner)):
+				throw CallResolver.missingBuiltinStatic(owner, name, span);
+			default:
+		}
+		var b = activeBuilder;
+		var objId = typeReceiverId(object, scope);
+		var objType = b.exprTypeAt(objId);
+		if (name == "length") {
+			if (objType.match(TArray(_)))
+				return b.emitArrayLength(objId, span);
+			if (objType.match(TString))
+				return b.emitStringLength(objId, span);
+		}
+		if (b.exprKindAt(objId) == KClassRef) {
+			var className = b.stringAt(b.exprArg0At(objId));
+			if (!session.enumAbstractDecls.exists(className) && !session.enumDecls.exists(className)
+				&& DynamicMethods.declaration(session, className, name, true) == null) {
+				var staticField = findStaticFieldNullable(className, name);
+				if (staticField != null && !staticField.type.match(TNullable(_))
+					&& isFastIdentityType(staticField.type)) {
+					var ownerDecl = session.classDecls.get(staticField.owner);
+					var isPlain = false;
+					if (ownerDecl != null)
+						for (f in ownerDecl.fields)
+							if (f.isStatic && f.name == name) {
+								isPlain = f.readAccess == null;
+								break;
+							}
+					if (isPlain) {
+						MemberAccess.field(session, staticField.owner, name, true, span);
+						return b.emitStaticField(staticField.owner, name, staticField.type, span);
+					}
+				}
+			}
+		}
+		switch objType {
+			case TInstance(NominalKind.Class, className, args)
+				if (args.length == 0 && b.exprKindAt(objId) != KClassRef && name != "rawValue" && name != "ref"
+				&& PlatformAbi.field(objType, name) == null
+				&& DynamicMethods.declaration(session, className.name, name, false) == null
+				&& ClassProperties.instanceField(session, objType, name) == null):
+				var fieldType = findFieldType(objType, name);
+				if (fieldType != null && !fieldType.match(TNullable(_)) && isFastIdentityType(fieldType)) {
+					MemberAccess.field(session, className.name, name, false, span);
+					var isStable = (b.exprKindAt(objId) == KLocal || b.exprStableFlowAt(objId))
+						&& isFinalInstanceField(objType, name);
+					return b.emitField(objId, name, fieldType, span, isStable);
+				}
+			default:
+		}
+		return b.encodeExpr(memberOrExtension(b.decodeExpr(objId), name, span, scope));
 	}
 
 	/**
@@ -3073,6 +3376,223 @@ class BodyTyper implements BodyTyping {
 			declared == receiver ? null : declared);
 	}
 
+	public function typeMethodCallId(object:AstExpression, name:String, arguments:Array<AstExpression>,
+			span:SourceSpan, scope:Scope, ?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
+		var objId = typeReceiverId(object, scope);
+		var objType = b.exprTypeAt(objId);
+		// Fast path 1: Array.push(x) / Array.pop()
+		switch objType {
+			case TArray(elem) if (name == "push" && arguments.length == 1
+				&& !arguments[0].match(NamedArgument(_, _, _) | Spread(_, _)) && isFastIdentityType(elem)):
+				var argId = coerceArgumentId(typeExpressionId(arguments[0], scope, elem), elem, "push", 1);
+				scope.invalidateRegion(compiler.types.analysis.FlowPlace.FlowRegion.ArrayEntries);
+				return b.emitExprDirect(KArrayPush, TInt, span, objId, argId, 0);
+			case TArray(elem) if (name == "pop" && arguments.length == 0):
+				scope.invalidateRegion(compiler.types.analysis.FlowPlace.FlowRegion.ArrayEntries);
+				return b.emitExprDirect(KArrayPop, TNullable(elem), span, objId, 0, 0);
+			default:
+		}
+		// Fast path 2: Direct static method call on a class (`Class.staticMethod(a, b)`).
+		if (b.exprKindAt(objId) == KClassRef) {
+			var className = b.stringAt(b.exprArg0At(objId));
+			var methodInfo = MemberAccess.methodInfo(session, className, name);
+			if (methodInfo != null && methodInfo.isStatic) {
+				var methodKey = methodInfo.owner + "." + name;
+				var method = session.signatures.get(methodKey);
+				if (method != null && method.isInline != true && method.isExtern != true
+					&& (method.typeParameters == null || method.typeParameters.length == 0)
+					&& method.arguments.length == arguments.length
+					&& DynamicMethods.declaration(session, methodInfo.owner, name, true) == null
+					&& !hasNamedOrSpread(arguments) && !hasRestParam(method)) {
+					var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
+					var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
+					if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, resType)) {
+						MemberAccess.method(session, methodInfo.owner, name, span);
+						var mark = b.markExprs();
+						for (i in 0...arguments.length) {
+							var expected = argTypes[i];
+							var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected), expected,
+								methodKey, i + 1);
+							b.pushExpr(argId);
+						}
+						var argStart = b.commitExprs(mark);
+						var callId = b.emitCallIds(methodKey, argStart, arguments.length, resType, span);
+						session.invalidateCallEffects(methodKey, scope);
+						if (!session.isPureCall(methodKey))
+							scope.invalidateAllExpressions();
+						return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
+					}
+				}
+			}
+		}
+		// Fast path 3: Direct non-generic, non-extern, non-inline class instance method with exact arg count.
+		switch objType {
+			case TInstance(NominalKind.Class, className, args)
+				if (args.length == 0 && b.exprKindAt(objId) != KClassRef && name != "with"
+				&& PlatformAbi.method(objType, name) == null):
+				var methodInfo = MemberAccess.methodInfo(session, className.name, name);
+				if (methodInfo != null && !methodInfo.isStatic) {
+					var methodKey = methodInfo.owner + "." + name;
+					var method = session.signatures.get(methodKey);
+					if (method != null && method.isInline != true && method.isExtern != true
+						&& (method.typeParameters == null || method.typeParameters.length == 0)
+						&& method.arguments.length == arguments.length
+						&& DynamicMethods.declaration(session, methodInfo.owner, name, false) == null
+						&& !hasNamedOrSpread(arguments) && !hasRestParam(method)) {
+						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
+						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
+						if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, resType)) {
+							MemberAccess.method(session, methodInfo.owner, name, span);
+							var mark = b.markExprs();
+							for (i in 0...arguments.length) {
+								var expected = argTypes[i];
+								var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected), expected,
+									methodKey, i + 1);
+								b.pushExpr(argId);
+							}
+							var argStart = b.commitExprs(mark);
+							var callId = b.emitMethodCallIds(objId, methodKey, argStart, arguments.length, resType,
+								span);
+							session.invalidateCallEffects(methodKey, scope);
+							if (!session.isPureCall(methodKey))
+								scope.invalidateAllExpressions();
+							return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
+						}
+					}
+				}
+			default:
+		}
+		var declared = b.decodeExpr(objId), receiver = methodReceiver(declared);
+		if (callResolver.isEnumMatch(receiver, name, arguments))
+			return b.encodeExpr(callResolver.typeEnumMatch(object, arguments[0], span, scope));
+		var call = callResolver.typeMethodCall(receiver, name, arguments, span, scope, expectedType, true, true,
+			declared == receiver ? null : declared);
+		if (!expressionTyper.isPureCallExpression(call))
+			scope.invalidateAllExpressions();
+		return b.encodeExpr(call);
+	}
+
+	public function typeCallId(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+			reference:Null<AstReference>, scope:Scope,
+			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
+		if (name != "super" && !StringTools.startsWith(name, "super.") && !StringTools.startsWith(name, "$")
+			&& name != "trace" && name != "cast" && !hasNamedOrSpread(arguments)
+			&& referenceBinding(name, span, name, scope) == null) {
+			var dot = name.lastIndexOf(".");
+			if (dot > 0) {
+				// Direct qualified static/module function call (e.g. `Foo.bar(a, b)`).
+				var method = session.signatures.get(name);
+				if (method != null && method.isInline != true && method.isExtern != true
+					&& (method.typeParameters == null || method.typeParameters.length == 0)
+					&& method.arguments.length == arguments.length && !hasRestParam(method)
+					&& session.enumAbstractDecls.get(name.substring(0, dot)) == null) {
+					var info = session.methodInfoOf(name);
+					if (info == null || (info.isStatic
+						&& DynamicMethods.declaration(session, info.owner, name.substring(dot + 1), true) == null)) {
+						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
+						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
+						if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, resType)) {
+							if (info != null)
+								MemberAccess.method(session, info.owner, name.substring(dot + 1), span);
+							var mark = b.markExprs();
+							for (i in 0...arguments.length) {
+								var expected = argTypes[i];
+								var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected), expected,
+									name, i + 1);
+								b.pushExpr(argId);
+							}
+							var argStart = b.commitExprs(mark);
+							var callId = b.emitCallIds(name, argStart, arguments.length, resType, span);
+							session.invalidateCallEffects(name, scope);
+							if (!session.isPureCall(name))
+								scope.invalidateAllExpressions();
+							return session.isNoReturnCall(name) ? b.emitNoReturnId(callId, span) : callId;
+						}
+					}
+				}
+			} else if (context.lexicalOwner != null && !session.declarations.abstracts.exists(context.lexicalOwner)) {
+				var owner = context.lexicalOwner;
+				var ownerDecl = session.classDecls.get(owner);
+				if (ownerDecl != null && (ownerDecl.typeParameters == null || ownerDecl.typeParameters.length == 0)) {
+					// Direct unqualified call to own class's static or instance method.
+					var methodInfo = MemberAccess.methodInfo(session, owner, name);
+					if (methodInfo != null && (methodInfo.isStatic || scope.receiverType() != null)) {
+						var methodKey = methodInfo.owner + "." + name;
+						var method = session.signatures.get(methodKey);
+						if (method != null && method.isInline != true && method.isExtern != true
+							&& (method.typeParameters == null || method.typeParameters.length == 0)
+							&& method.arguments.length == arguments.length && !hasRestParam(method)
+							&& DynamicMethods.declaration(session, methodInfo.owner, name, methodInfo.isStatic) == null)
+							{
+							var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
+							var resType = session.declarations.types.resultType(method,
+								TypingContext.EMPTY_SUBSTITUTIONS);
+							if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, resType)) {
+								var mark = b.markExprs();
+								for (i in 0...arguments.length) {
+									var expected = argTypes[i];
+									var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected),
+										expected, methodKey, i + 1);
+									b.pushExpr(argId);
+								}
+								var argStart = b.commitExprs(mark);
+								var callId = if (methodInfo.isStatic)
+									b.emitCallIds(methodKey, argStart, arguments.length, resType, span);
+								else {
+									var recvType = scope.receiverType();
+									var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
+									b.emitMethodCallIds(recvId, methodKey, argStart, arguments.length, resType, span);
+								};
+								session.invalidateCallEffects(methodKey, scope);
+								if (!session.isPureCall(methodKey))
+									scope.invalidateAllExpressions();
+								return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
+							}
+						}
+					}
+				}
+			}
+		}
+		var rawPointerCall = callResolver.typeRawPointerNullCall(name, arguments, span, expectedType);
+		if (rawPointerCall != null)
+			return b.encodeExpr(rawPointerCall);
+		if (name == "super")
+			return b.encodeExpr(callResolver.typeSuperCall(arguments, span, scope));
+		var runtimeDataCall = callResolver.typeRuntimeDataCall(name, arguments, span, scope);
+		if (runtimeDataCall != null)
+			return b.encodeExpr(runtimeDataCall);
+		var builtinCall = callResolver.typeBuiltinCall(name, arguments, span, scope, expectedType);
+		if (builtinCall != null)
+			return b.encodeExpr(builtinCall);
+		return b.encodeExpr(callResolver.typeNamedCall(name, arguments, span, reference, scope, expectedType));
+	}
+
+	static function hasNamedOrSpread(arguments:Array<AstExpression>):Bool {
+		for (arg in arguments)
+			switch arg {
+				case NamedArgument(_, _, _) | Spread(_, _): return true;
+				default:
+			}
+		return false;
+	}
+
+	static function hasRestParam(fn:AstFunction):Bool {
+		for (param in fn.arguments)
+			if (RestArguments.isRest(param.type))
+				return true;
+		return false;
+	}
+
+	function areSimpleCallTypes(argTypes:Array<CompilerType>, resType:CompilerType):Bool {
+		for (t in argTypes) {
+			if (!isFastIdentityType(t) || t.match(TFunction(_, _, _)))
+				return false;
+		}
+		return isFastIdentityType(resType) || resType.match(TVoid);
+	}
+
 	/** The type of a value of `fn`, whose arguments have `types`: the signature of its dispatch entry (`DefaultArguments`). */
 	function dispatchFunctionType(fn:AstFunction, types:Array<CompilerType>, result:CompilerType):CompilerType
 		return TFunction([
@@ -3185,6 +3705,63 @@ class BodyTyper implements BodyTyping {
 		rejectScopedDynamic(value, expected);
 		return conversionResolver.coerce(value, expected, context,
 			code == null ? DiagnosticCode.VALUE_CONVERSION : code, use);
+	}
+
+	function isFastIdentityType(type:CompilerType):Bool {
+		if (session.monomorphs.active() && compiler.types.Monomorphs.contains(type))
+			return false;
+		if (TypeRepresentation.mentionsTypeParameter(type))
+			return false;
+		return switch type {
+			case TInt | TFloat | TBool | TString | TInt64 | TNativeScalar(_): true;
+			case TInstance(NominalKind.Class, name, _):
+				var decl = session.classDecls.get(name.name);
+				decl == null || decl.isStruct != true;
+			case TInstance(NominalKind.Interface, _, _): true;
+			case TInstance(NominalKind.Enum, _, args): args.length == 0;
+			case TArray(_) | TMap(_, _) | TFunction(_, _, _) | TAnonymous(_, _): true;
+			case TAbstract(_, _, rep): isFastIdentityType(rep);
+			case TNullable(inner): isFastIdentityType(inner);
+			default: false;
+		};
+	}
+
+	function fastCoerceId(valueId:compiler.types.TypedBody.TypedExprId,
+			expected:CompilerType):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
+		var actual = b.exprTypeAt(valueId);
+		if (TypeRelations.equals(actual, expected) && isFastIdentityType(actual))
+			return valueId;
+		switch [actual, expected] {
+			case [TInt, TFloat]:
+				return b.emitIntToFloatId(valueId, b.exprSpanAt(valueId));
+			case [TInt, TInt64]:
+				return b.emitIntToInt64Id(valueId, b.exprSpanAt(valueId));
+			case [TNull, TNullable(_)] if (b.exprKindAt(valueId) == KNullLiteral):
+				return b.emitNullableWrapId(valueId, expected, b.exprSpanAt(valueId));
+			case [_, TNullable(inner)] if (TypeRelations.equals(actual, inner) && isFastIdentityType(actual)):
+				return b.emitNullableWrapId(valueId, expected, b.exprSpanAt(valueId));
+			default:
+		}
+		return compiler.types.TypedBody.TypedExprId.NONE;
+	}
+
+	public function coerceId(valueId:compiler.types.TypedBody.TypedExprId, expected:CompilerType, context:String,
+			?code:DiagnosticCode, ?use:NullSafetyUse):compiler.types.TypedBody.TypedExprId {
+		var fast = fastCoerceId(valueId, expected);
+		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
+			return fast;
+		var b = activeBuilder;
+		return b.encodeExpr(coerce(b.decodeExpr(valueId), expected, context, code, use));
+	}
+
+	public function coerceArgumentId(valueId:compiler.types.TypedBody.TypedExprId, expected:CompilerType,
+			callee:String, position:Int, ?use:NullSafetyUse):compiler.types.TypedBody.TypedExprId {
+		var fast = fastCoerceId(valueId, expected);
+		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
+			return fast;
+		var b = activeBuilder;
+		return b.encodeExpr(coerceArgument(b.decodeExpr(valueId), expected, callee, position, use));
 	}
 
 	/**

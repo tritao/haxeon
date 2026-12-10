@@ -32,6 +32,19 @@ interface BodyTyping {
 	// Expressions, statements and types.
 	function typeExpression(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExpression;
+	function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
+	function typeBlockExpressionId(statements:Array<AstStatement>, result:AstExpression, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId;
+	function typeVariableExpressionId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
+			scope:Scope, expectedType:Null<CompilerType>, ?bound:compiler.types.analysis.Scope.LocalBinding,
+			rawGeneric:Bool = false, receiver:Bool = false):compiler.types.TypedBody.TypedExprId;
+	function typeBoundVariableId(binding:Null<compiler.types.analysis.Scope.LocalBinding>, name:String,
+			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId;
+	function coerceId(valueId:compiler.types.TypedBody.TypedExprId, expected:CompilerType, context:String,
+			?code:DiagnosticCode, ?use:NullSafetyUse):compiler.types.TypedBody.TypedExprId;
+	function coerceArgumentId(valueId:compiler.types.TypedBody.TypedExprId, expected:CompilerType, callee:String,
+			position:Int, ?use:NullSafetyUse):compiler.types.TypedBody.TypedExprId;
 	/** `declared`, the receiver of a method call, as the value the method is called on (`BodyTyper.methodReceiver`). */
 	function methodReceiver(declared:TypedExpression):TypedExpression;
 
@@ -51,7 +64,13 @@ interface BodyTyping {
 
 	function typeStatements(statements:Array<AstStatement>, scope:Scope,
 			result:Null<CompilerType>):Array<TypedStatement>;
+	function typeStatementsDirect(statements:Array<AstStatement>, scope:Scope, result:Null<CompilerType>):Void;
+	var activeBuilder(get, never):compiler.types.TypedBody.TypedBodyBuilder;
+	function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder;
+	function finishBuilder(rootStart:Int, rootCount:Int):compiler.types.TypedBody;
+	function abortBuilder():Void;
 	function settleMonomorphs(frame:MonomorphFrame, statements:Array<TypedStatement>):Array<TypedStatement>;
+	function settleMonomorphsBody(frame:MonomorphFrame, body:compiler.types.TypedBody):compiler.types.TypedBody;
 	function encodeBody(statements:Array<TypedStatement>):compiler.types.TypedBody;
 	function lowerType(type:AstType, span:SourceSpan):CompilerType;
 	function functionResultType(fn:AstFunction, span:SourceSpan):CompilerType;
@@ -68,6 +87,14 @@ interface BodyTyping {
 			receiver:Bool = false):TypedExpression;
 
 	function typeReceiver(object:AstExpression, scope:Scope):TypedExpression;
+	function typeReceiverId(object:AstExpression, scope:Scope):compiler.types.TypedBody.TypedExprId;
+	function typeMemberId(object:AstExpression, name:String, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId;
+	function typeMethodCallId(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
+			scope:Scope, ?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
+	function typeCallId(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+			reference:Null<compiler.syntax.Ast.AstReference>, scope:Scope,
+			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
 
 	function referenceBinding(referenceName:String, referenceSpan:SourceSpan, name:String,
 			scope:Scope):Null<compiler.types.analysis.Scope.LocalBinding>;

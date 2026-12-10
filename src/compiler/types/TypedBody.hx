@@ -326,6 +326,7 @@ final class TypedBodyCold {
 	public final extraExprIds:Null<Array<Int>>;
 	public final extras:Null<Array<TypedBodyExtra>>;
 	public final spanFiles:Null<IrColumn>;
+	public final longSpans:Null<IrColumn>;
 	public final catches:Null<Array<TypedBodyCatch>>;
 	public final captures:Null<Array<TypedBodyCapture>>;
 	public final switchCases:Null<Array<TypedBodySwitchCase>>;
@@ -335,13 +336,14 @@ final class TypedBodyCold {
 	public final paramOps:Null<Array<ParameterOperation>>;
 
 	public function new(extraExprIds:Null<Array<Int>>, extras:Null<Array<TypedBodyExtra>>, spanFiles:Null<IrColumn>,
-			catches:Null<Array<TypedBodyCatch>>, captures:Null<Array<TypedBodyCapture>>,
+			longSpans:Null<IrColumn>, catches:Null<Array<TypedBodyCatch>>, captures:Null<Array<TypedBodyCapture>>,
 			switchCases:Null<Array<TypedBodySwitchCase>>, switchExprCases:Null<Array<TypedBodySwitchExprCase>>,
 			switchArms:Null<Array<TypedBodySwitchArm>>, copyLayouts:Null<Array<ValueCopyLayout>>,
 			paramOps:Null<Array<ParameterOperation>>) {
 		this.extraExprIds = extraExprIds;
 		this.extras = extras;
 		this.spanFiles = spanFiles;
+		this.longSpans = longSpans;
 		this.catches = catches;
 		this.captures = captures;
 		this.switchCases = switchCases;
@@ -368,8 +370,8 @@ final class TypedBodyCold {
  */
 @:lifetime(typed)
 final class TypedBody {
-	public static inline final EXPR_STRIDE = 6;
-	public static inline final STMT_STRIDE = 5;
+	public static inline final EXPR_STRIDE = 5;
+	public static inline final STMT_STRIDE = 4;
 	public static inline final STABLE_FLOW_BIT = 0x80;
 
 	public var bytes:IrByteColumn;
@@ -426,23 +428,34 @@ final class TypedBody {
 		return c == null || c.spanFiles == null ? 0 : c.spanFiles[id];
 	}
 
-	public inline function exprSpanStartAt(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 1];
+	function longSpanAt(index:Int):Int {
+		var c = cold;
+		if (c == null || c.longSpans == null)
+			return 0;
+		return c.longSpans[index];
+	}
 
-	public inline function exprSpanEndAt(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 2];
+	public inline function exprSpanStartAt(id:TypedExprId):Int {
+		var packed = ints[id * EXPR_STRIDE + 1];
+		return packed >= 0 ? (packed >>> 12) : longSpanAt((~packed) * 2);
+	}
+
+	public inline function exprSpanEndAt(id:TypedExprId):Int {
+		var packed = ints[id * EXPR_STRIDE + 1];
+		return packed >= 0 ? ((packed >>> 12) + (packed & 0xFFF)) : longSpanAt((~packed) * 2 + 1);
+	}
 
 	public inline function exprArg0At(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 3];
+		return ints[id * EXPR_STRIDE + 2];
 
 	public inline function setExprArg0At(id:TypedExprId, value:Int):Void
-		ints[id * EXPR_STRIDE + 3] = value;
+		ints[id * EXPR_STRIDE + 2] = value;
 
 	public inline function exprArg1At(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 4];
+		return ints[id * EXPR_STRIDE + 3];
 
 	public inline function exprAuxAt(id:TypedExprId):Int
-		return ints[id * EXPR_STRIDE + 5];
+		return ints[id * EXPR_STRIDE + 4];
 
 	public function exprExtraAt(id:TypedExprId):Int {
 		var c = cold;
@@ -476,20 +489,24 @@ final class TypedBody {
 		return c == null || c.spanFiles == null ? 0 : c.spanFiles[exprCount + id];
 	}
 
-	public inline function stmtSpanStartAt(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE];
+	public inline function stmtSpanStartAt(id:TypedStmtId):Int {
+		var packed = ints[stmtBase + id * STMT_STRIDE];
+		return packed >= 0 ? (packed >>> 12) : longSpanAt((~packed) * 2);
+	}
 
-	public inline function stmtSpanEndAt(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 1];
+	public inline function stmtSpanEndAt(id:TypedStmtId):Int {
+		var packed = ints[stmtBase + id * STMT_STRIDE];
+		return packed >= 0 ? ((packed >>> 12) + (packed & 0xFFF)) : longSpanAt((~packed) * 2 + 1);
+	}
 
 	public inline function stmtArg0At(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 2];
+		return ints[stmtBase + id * STMT_STRIDE + 1];
 
 	public inline function stmtArg1At(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 3];
+		return ints[stmtBase + id * STMT_STRIDE + 2];
 
 	public inline function stmtArg2At(id:TypedStmtId):Int
-		return ints[stmtBase + id * STMT_STRIDE + 4];
+		return ints[stmtBase + id * STMT_STRIDE + 3];
 
 	public inline function poolAt(offset:Int):Int
 		return ints[poolBase + offset];
@@ -499,8 +516,12 @@ final class TypedBody {
 		bytes.release();
 		ints.release();
 		var c = cold;
-		if (c != null && c.spanFiles != null)
-			c.spanFiles.release();
+		if (c != null) {
+			if (c.spanFiles != null)
+				c.spanFiles.release();
+			if (c.longSpans != null)
+				c.longSpans.release();
+		}
 		exprCount = 0;
 		stmtBase = 0;
 		poolBase = 0;
@@ -899,23 +920,68 @@ final class TypedBody {
 		return out;
 	}
 
+	var activeBorrowedIds:Null<Array<Int>> = null;
+	var activeBorrowedOut:Null<haxe.ds.ObjectMap<TypedExpression, Bool>> = null;
+
+	public function decodeWithBorrowed(borrowedIds:Array<Int>,
+			borrowedOut:haxe.ds.ObjectMap<TypedExpression, Bool>):Array<TypedStatement> {
+		if (borrowedIds.length == 0)
+			return decode();
+		activeBorrowedIds = borrowedIds;
+		activeBorrowedOut = borrowedOut;
+		try {
+			var out = decode();
+			activeBorrowedIds = null;
+			activeBorrowedOut = null;
+			return out;
+		} catch (error:haxe.Exception) {
+			activeBorrowedIds = null;
+			activeBorrowedOut = null;
+			throw error;
+		}
+	}
+
+	public static function containsSortedInt(sorted:Array<Int>, target:Int):Bool {
+		var lo = 0, hi = sorted.length - 1;
+		while (lo <= hi) {
+			var mid = (lo + hi) >> 1;
+			var v = sorted[mid];
+			if (v == target)
+				return true;
+			if (v < target)
+				lo = mid + 1;
+			else
+				hi = mid - 1;
+		}
+		return false;
+	}
+
 	public function decodeExpr(id:TypedExprId):TypedExpression {
 		var kind = decodeExprKind(id);
 		var type = types[exprTypeAt(id)];
 		var span = decodeExprSpan(id);
 		var stable = exprStableFlowAt(id);
 		var extraId = exprExtraAt(id);
+		var result:TypedExpression;
 		if (extraId < 0)
-			return stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
-		var coldData = cold;
-		var extraTable = coldData == null ? null : coldData.extras;
-		if (extraTable == null)
-			return stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
-		var extra = extraTable[extraId];
-		return new TypedExpression(kind, type, span, stable || extra.stableFlowValue,
-			extra.mapKeySource == TypedExprId.NONE ? null : decodeExpr(extra.mapKeySource),
-			extra.storageType < 0 ? null : types[extra.storageType],
-			extra.semanticReference < 0 ? null : strings[extra.semanticReference], extra.parameterSource);
+			result = stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
+		else {
+			var coldData = cold;
+			var extraTable = coldData == null ? null : coldData.extras;
+			if (extraTable == null)
+				result = stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
+			else {
+				var extra = extraTable[extraId];
+				result = new TypedExpression(kind, type, span, stable || extra.stableFlowValue,
+					extra.mapKeySource == TypedExprId.NONE ? null : decodeExpr(extra.mapKeySource),
+					extra.storageType < 0 ? null : types[extra.storageType],
+					extra.semanticReference < 0 ? null : strings[extra.semanticReference], extra.parameterSource);
+			}
+		}
+		var bIds = activeBorrowedIds;
+		if (bIds != null && activeBorrowedOut != null && containsSortedInt(bIds, id))
+			activeBorrowedOut.set(result, true);
+		return result;
 	}
 
 	function decodeExprKind(id:TypedExprId):TypedExpressionKind {
@@ -1164,6 +1230,12 @@ final class TypedBodyBuilder {
 	final stmtInts = new IrColumn();
 	final stmtSpanFiles = new IrColumn();
 	final intPool = new IrColumn();
+	final scratchLongSpans = new IrColumn();
+	public final stmtStack:Array<TypedStmtId> = [];
+	public final exprStack:Array<TypedExprId> = [];
+	public final lastBorrowedExprIds:Array<Int> = [];
+	var borrowedSource:Null<haxe.ds.ObjectMap<TypedExpression, Bool>> = null;
+	public var trackingBorrowed = false;
 
 	// Reusable scratch pools (copied exact-sized into the resulting TypedBody to avoid intermediate array growth).
 	final scratchFloats:Array<Float> = [];
@@ -1172,8 +1244,10 @@ final class TypedBodyBuilder {
 	final scratchTypes:Array<CompilerType> = [];
 	final scratchFiles:Array<SourceFile> = [];
 	final scalarTypeIds:Array<Int> = [-1, -1, -1, -1, -1, -1, -1];
-	var classTypeMap:Null<Map<Int, Int>> = null;
-	var stringMap:Null<Map<String, Int>> = null;
+	final classTypeMap:Map<Int, Int> = [];
+	var hasClassTypeMap = false;
+	final stringMap:Map<String, Int> = [];
+	var hasStringMap = false;
 
 	var extraExprIds:Null<Array<Int>> = null;
 	var extras:Null<Array<TypedBodyExtra>> = null;
@@ -1184,6 +1258,7 @@ final class TypedBodyBuilder {
 	var switchArms:Null<Array<TypedBodySwitchArm>> = null;
 	var copyLayouts:Null<Array<ValueCopyLayout>> = null;
 	var paramOps:Null<Array<ParameterOperation>> = null;
+	var deferredStmts:Null<Array<{stmtId:TypedStmtId, stmt:TypedStatement}>> = null;
 
 	public function new() {}
 
@@ -1195,13 +1270,631 @@ final class TypedBodyBuilder {
 		stmtInts.release();
 		stmtSpanFiles.release();
 		intPool.release();
+		scratchLongSpans.release();
+	}
+
+	inline function packSpan(start:Int, end:Int):Int {
+		var len = end - start;
+		if (start >= 0 && start < 0x80000 && len >= 0 && len <= 0xFFF)
+			return (start << 12) | len;
+		var idx = scratchLongSpans.length >> 1;
+		scratchLongSpans.push(start);
+		scratchLongSpans.push(end);
+		return ~idx;
+	}
+
+	inline function unpackSpanStart(packed:Int):Int
+		return packed >= 0 ? (packed >>> 12) : scratchLongSpans[(~packed) * 2];
+
+	inline function unpackSpanEnd(packed:Int):Int
+		return packed >= 0 ? ((packed >>> 12) + (packed & 0xFFF)) : scratchLongSpans[(~packed) * 2 + 1];
+
+	public function begin(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):Void {
+		reset();
+		stmtStack.truncate(0);
+		exprStack.truncate(0);
+		lastBorrowedExprIds.truncate(0);
+		borrowedSource = borrowed;
+		trackingBorrowed = borrowed != null;
+	}
+
+	public function abort():Void {
+		stmtStack.truncate(0);
+		exprStack.truncate(0);
+		trackingBorrowed = false;
+		detachPools();
+	}
+
+	public inline function markExprs():Int
+		return exprStack.length;
+
+	public inline function pushExpr(id:TypedExprId):Void
+		exprStack.push(id);
+
+	public inline function truncateExprs(mark:Int):Void
+		exprStack.truncate(mark);
+
+	public function commitExprs(mark:Int):Int {
+		var count = exprStack.length - mark;
+		if (count <= 0)
+			return 0;
+		var start = intPool.length;
+		intPool.resize(start + count);
+		for (i in 0...count)
+			intPool[start + i] = exprStack[mark + i];
+		exprStack.truncate(mark);
+		return start;
+	}
+
+	public inline function markBorrowedExpr(id:TypedExprId):Void {
+		if (trackingBorrowed)
+			lastBorrowedExprIds.push(id);
+	}
+
+	public inline function markStmts():Int
+		return stmtStack.length;
+
+	public inline function pushStmt(id:TypedStmtId):Void
+		stmtStack.push(id);
+
+	public inline function truncateStmts(mark:Int):Void
+		stmtStack.truncate(mark);
+
+	public function commitStmts(mark:Int):Int {
+		var count = stmtStack.length - mark;
+		if (count <= 0)
+			return 0;
+		var start = intPool.length;
+		intPool.resize(start + count);
+		for (i in 0...count)
+			intPool[start + i] = stmtStack[mark + i];
+		stmtStack.truncate(mark);
+		return start;
+	}
+
+	public inline function stmtKindAt(id:TypedStmtId):TypedStmtKind
+		return stmtKind[id];
+
+	public inline function stmtArg0At(id:TypedStmtId):Int
+		return stmtInts[id * TypedBody.STMT_STRIDE + 1];
+
+	public inline function stmtArg1At(id:TypedStmtId):Int
+		return stmtInts[id * TypedBody.STMT_STRIDE + 2];
+
+	public inline function stmtArg2At(id:TypedStmtId):Int
+		return stmtInts[id * TypedBody.STMT_STRIDE + 3];
+
+	public inline function poolAt(index:Int):Int
+		return intPool[index];
+
+	public inline function exprKindAt(id:TypedExprId):TypedExprKind
+		return exprKind[id] & 0x7F;
+
+	public inline function exprStableFlowAt(id:TypedExprId):Bool
+		return (exprKind[id] & TypedBody.STABLE_FLOW_BIT) != 0;
+
+	public inline function exprTypeAt(id:TypedExprId):CompilerType
+		return scratchTypes[exprInts[id * TypedBody.EXPR_STRIDE]];
+
+	public inline function exprSpanAt(id:TypedExprId):SourceSpan {
+		var packed = exprInts[id * TypedBody.EXPR_STRIDE + 1];
+		return new SourceSpan(scratchFiles[exprSpanFiles[id]], unpackSpanStart(packed), unpackSpanEnd(packed));
+	}
+
+	public inline function exprArg0At(id:TypedExprId):Int
+		return exprInts[id * TypedBody.EXPR_STRIDE + 2];
+
+	public inline function exprArg1At(id:TypedExprId):Int
+		return exprInts[id * TypedBody.EXPR_STRIDE + 3];
+
+	public inline function exprAuxAt(id:TypedExprId):Int
+		return exprInts[id * TypedBody.EXPR_STRIDE + 4];
+
+	public inline function stringAt(index:Int):String
+		return scratchStrings[index];
+
+	public inline function localAt(index:Int):TypedLocal
+		return scratchLocals[index];
+
+	public function exprExtraAt(id:TypedExprId):Int {
+		var ids = extraExprIds;
+		if (ids == null)
+			return -1;
+		var target:Int = id;
+		var lo = 0, hi = ids.length - 1;
+		while (lo <= hi) {
+			var mid = (lo + hi) >> 1;
+			var v = ids[mid];
+			if (v == target)
+				return mid;
+			if (v < target)
+				lo = mid + 1;
+			else
+				hi = mid - 1;
+		}
+		return -1;
+	}
+
+	public function exprMapKeySourceAt(id:TypedExprId):TypedExprId {
+		var extraId = exprExtraAt(id);
+		if (extraId < 0 || extras == null)
+			return TypedExprId.NONE;
+		return extras[extraId].mapKeySource;
+	}
+
+	public function decodeExpr(id:TypedExprId):TypedExpression {
+		// Lightweight view over current scratch columns for rare cold-helper interop without finishDirect().
+		var b = id * TypedBody.EXPR_STRIDE;
+		var type = scratchTypes[exprInts[b]];
+		var packed = exprInts[b + 1];
+		var span = new SourceSpan(scratchFiles[exprSpanFiles[id]], unpackSpanStart(packed), unpackSpanEnd(packed));
+		var stable = exprStableFlowAt(id);
+		var kind = decodeBuilderExprKind(id);
+		var extraId = exprExtraAt(id);
+		var result:TypedExpression;
+		if (extraId < 0 || extras == null)
+			result = stable ? new TypedExpression(kind, type, span, true) : new TypedExpression(kind, type, span);
+		else {
+			var ex = extras[extraId];
+			result = new TypedExpression(kind, type, span, stable || ex.stableFlowValue,
+				ex.mapKeySource == TypedExprId.NONE ? null : decodeExpr(ex.mapKeySource),
+				ex.storageType < 0 ? null : scratchTypes[ex.storageType],
+				ex.semanticReference < 0 ? null : scratchStrings[ex.semanticReference], ex.parameterSource);
+		}
+		if (borrowedSource != null && lastBorrowedExprIds.length > 0
+			&& TypedBody.containsSortedInt(lastBorrowedExprIds, id))
+			borrowedSource.set(result, true);
+		return result;
+	}
+
+	function decodeBuilderExprs(start:Int, count:Int):Array<TypedExpression> {
+		var out:Array<TypedExpression> = [];
+		for (i in 0...count)
+			out.push(decodeExpr(intPool[start + i]));
+		return out;
+	}
+
+	public function decodeBuilderStmts(start:Int, count:Int):Array<TypedStatement> {
+		flushDeferredStmts();
+		var out:Array<TypedStatement> = [];
+		for (i in 0...count)
+			out.push(decodeBuilderStmt(intPool[start + i]));
+		return out;
+	}
+
+	public function decodeBuilderStmt(id:TypedStmtId):TypedStatement {
+		var b = id * TypedBody.STMT_STRIDE;
+		var packed = stmtInts[b];
+		var span = new SourceSpan(scratchFiles[stmtSpanFiles[id]], unpackSpanStart(packed), unpackSpanEnd(packed));
+		var a0 = stmtInts[b + 1], a1 = stmtInts[b + 2], a2 = stmtInts[b + 3];
+		return switch stmtKind[id] {
+			case SDeclare: TDeclare(scratchLocals[a0], scratchTypes[a1], span);
+			case SVar: TVar(scratchLocals[a0], decodeExpr(a1), span);
+			case SAssign: TAssign(scratchLocals[a0], decodeExpr(a1), span);
+			case SCapturedAssign: TCapturedAssign(scratchStrings[a0], decodeExpr(a1), span);
+			case SFieldAssign: TFieldAssign(decodeExpr(a0), scratchStrings[a1], decodeExpr(a2), span);
+			case SStaticFieldAssign: TStaticFieldAssign(scratchStrings[a0], scratchStrings[a1], decodeExpr(a2), span);
+			case SIndexAssign: TIndexAssign(decodeExpr(a0), decodeExpr(a1), decodeExpr(a2), span);
+			case SMapAssign: TMapAssign(decodeExpr(a0), decodeExpr(a1), decodeExpr(a2), span);
+			case SReturn: TReturn(decodeExpr(a0), span);
+			case SReturnVoid: TReturnVoid(span);
+			case SThrow: TThrow(decodeExpr(a0), span);
+			case SDefer: TDefer(decodeBuilderStmts(a0, a1), span, a2 != 0);
+			case STry:
+				var cStart = intPool[a2], cCount = intPool[a2 + 1];
+				var decodedCatches:Array<TypedCatch> = [];
+				if (catches != null)
+					for (i in 0...cCount) {
+						var c = catches[cStart + i];
+						decodedCatches.push({
+							local: scratchLocals[c.local],
+							type: scratchTypes[c.type],
+							subject: c.subject,
+							statements: decodeBuilderStmts(c.stmtsStart, c.stmtsCount),
+							span: new SourceSpan(scratchFiles[c.spanFile], c.spanStart, c.spanEnd)
+						});
+					}
+				TTry(decodeBuilderStmts(a0, a1), decodedCatches, span);
+			case SIf:
+				var thenStart = intPool[a1], thenCount = intPool[a1 + 1];
+				var elseStart = intPool[a1 + 2], elseCount = intPool[a1 + 3];
+				TIf(decodeExpr(a0), decodeBuilderStmts(thenStart, thenCount), decodeBuilderStmts(elseStart, elseCount),
+					span);
+			case SWhile: TWhile(decodeExpr(a0), decodeBuilderStmts(a1, a2), span);
+			case SDoWhile: TDoWhile(decodeBuilderStmts(a1, a2), decodeExpr(a0), span);
+			case SForIn:
+				var kLocal = intPool[a1], vLocal = intPool[a1 + 1];
+				var bodyStart = intPool[a1 + 2], bodyCount = intPool[a1 + 3];
+				TForIn(kLocal < 0 ? null : scratchLocals[kLocal], vLocal < 0 ? null : scratchLocals[vLocal],
+					decodeExpr(a0), decodeBuilderStmts(bodyStart, bodyCount), span);
+			case SBreak: TBreak(span);
+			case SContinue: TContinue(span);
+			case SSwitch:
+				var cStart = intPool[a1], cCount = intPool[a1 + 1];
+				var defStart = intPool[a1 + 2], defCount = intPool[a1 + 3];
+				var decodedCases:Array<TypedSwitchCase> = [];
+				if (switchCases != null)
+					for (i in 0...cCount) {
+						var sc = switchCases[cStart + i];
+						decodedCases.push({
+							arms: decodeBuilderSwitchArms(sc.armsStart, sc.armsCount),
+							statements: decodeBuilderStmts(sc.stmtsStart, sc.stmtsCount)
+						});
+					}
+				TSwitch(decodeExpr(a0), decodedCases, decodeBuilderStmts(defStart, defCount), a2 != 0, span);
+			case SIncrement: TIncrement(scratchLocals[a0], scratchTypes[a1], a2, span);
+			case SCapturedIncrement: TCapturedIncrement(scratchStrings[a0], scratchTypes[a1], a2, span);
+			case SExpression: TExpression(decodeExpr(a0), span);
+			default: throw new InternalError('Unknown TypedBodyBuilder statement kind ${stmtKind[id]}');
+		};
+	}
+
+	function decodeBuilderSwitchArms(start:Int, count:Int):Array<TypedSwitchArm> {
+		var out:Array<TypedSwitchArm> = [];
+		if (switchArms == null)
+			return out;
+		for (i in 0...count) {
+			var a = switchArms[start + i];
+			var arrPat:Null<TypedSwitchArrayPattern> = null;
+			if (a.arrayPattern != null) {
+				var els:Array<TypedSwitchArrayElement> = [];
+				for (el in a.arrayPattern)
+					els.push({
+						type: scratchTypes[el.type],
+						value: el.valueExpr == TypedExprId.NONE ? null : decodeExpr(el.valueExpr),
+						subjectBinding: el.subjectBinding < 0 ? null : scratchLocals[el.subjectBinding],
+						isCatchAll: el.isCatchAll,
+						constructorIndex: el.constructorIndex,
+						bindings: el.bindings,
+						predicates: decodeBuilderSwitchPredicates(el.predicates)
+					});
+				arrPat = {elements: els};
+			}
+			out.push({
+				value: decodeExpr(a.valueExpr),
+				subjectBinding: a.subjectBinding < 0 ? null : scratchLocals[a.subjectBinding],
+				arrayPattern: arrPat,
+				isCatchAll: a.isCatchAll,
+				guard: a.guardExpr == TypedExprId.NONE ? null : decodeExpr(a.guardExpr),
+				enumName: a.enumName < 0 ? null : scratchStrings[a.enumName],
+				constructorIndex: a.constructorIndex,
+				bindings: a.bindings,
+				predicates: decodeBuilderSwitchPredicates(a.predicates),
+				span: new SourceSpan(scratchFiles[a.spanFile], a.spanStart, a.spanEnd)
+			});
+		}
+		return out;
+	}
+
+	function decodeBuilderSwitchPredicates(list:Array<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
+		var out:Array<TypedSwitchPredicate> = [];
+		for (p in list)
+			out.push({
+				value: p.valueExpr == TypedExprId.NONE ? null : decodeExpr(p.valueExpr),
+				arrayLength: p.arrayLength,
+				type: scratchTypes[p.type],
+				fieldStorageType: scratchTypes[p.fieldStorageType],
+				index: p.index,
+				path: p.path,
+				nestedConstructorIndex: p.nestedConstructorIndex
+			});
+		return out;
+	}
+
+	function decodeBuilderExprKind(id:TypedExprId):TypedExpressionKind {
+		var a0 = exprArg0At(id), a1 = exprArg1At(id), aux = exprAuxAt(id);
+		return switch exprKindAt(id) {
+			case KIntLiteral: TIntLiteral(a0);
+			case KInt64Literal: TInt64Literal(a0, a1);
+			case KFloatLiteral: TFloatLiteral(scratchFloats[a0]);
+			case KStringLiteral: TStringLiteral(scratchStrings[a0]);
+			case KRuntimeDataAddress:
+				var raw:Array<Int> = [];
+				for (i in 0...a1)
+					raw.push(intPool[a0 + i]);
+				TRuntimeDataAddress(raw);
+			case KBoolLiteral: TBoolLiteral(a0 != 0);
+			case KEnumLiteral: TEnumLiteral(scratchStrings[a0], a1);
+			case KEnumConstruct:
+				var args = aux < 0 ? [] : decodeBuilderExprs(intPool[aux], intPool[aux + 1]);
+				TEnumConstruct(scratchStrings[a0], a1, args);
+			case KEnumIndex: TEnumIndex(decodeExpr(a0));
+			case KEnumField: TEnumField(decodeExpr(a0), a1, aux);
+			case KNullLiteral: TNullLiteral;
+			case KUnreachable: TUnreachable;
+			case KVoidLiteral: TVoidLiteral;
+			case KNullableWrap: TNullableWrap(decodeExpr(a0));
+			case KCopy:
+				if (copyLayouts == null)
+					throw new InternalError("Missing copyLayouts in TypedBodyBuilder");
+				TCopy(decodeExpr(a0), copyLayouts[a1]);
+			case KIntToFloat: TIntToFloat(decodeExpr(a0));
+			case KIntToInt64: TIntToInt64(decodeExpr(a0));
+			case KFloatToInt: TFloatToInt(decodeExpr(a0));
+			case KToDynamic: TToDynamic(decodeExpr(a0));
+			case KTypeTest:
+				var testKind = switch aux {
+					case 0: TypeTestKind.Instance;
+					case 1: TypeTestKind.Exact;
+					default: TypeTestKind.ExactObject;
+				};
+				TTypeTest(decodeExpr(a0), scratchTypes[a1], testKind);
+			case KLocal: TLocal(scratchLocals[a0]);
+			case KCaptured: TCaptured(scratchStrings[a0]);
+			case KClassRef: TClassRef(scratchStrings[a0]);
+			case KStaticField: TStaticField(scratchStrings[a0], scratchStrings[a1]);
+			case KFunctionRef: TFunctionRef(scratchStrings[a0]);
+			case KMethodRef:
+				var dyn:Null<Bool> = switch aux {
+					case 0: null;
+					case 1: false;
+					default: true;
+				};
+				TMethodRef(decodeExpr(a0), scratchStrings[a1], dyn);
+			case KLambda:
+				var decodedCaptures:Array<TypedCapture> = [];
+				if (aux >= 0 && captures != null) {
+					var cStart = intPool[aux], cCount = intPool[aux + 1];
+					for (i in 0...cCount) {
+						var cap = captures[cStart + i];
+						var source = switch cap.sourceKind {
+							case TypedBodyCapture.SRC_LOCAL: CaptureLocal(scratchLocals[cap.sourceArg0]);
+							case TypedBodyCapture.SRC_RECEIVER: CaptureReceiver;
+							case TypedBodyCapture.SRC_CELL_LOCAL: CaptureCellLocal(scratchLocals[cap.sourceArg0],
+								scratchStrings[cap.sourceArg1]);
+							case TypedBodyCapture.SRC_ENV_FIELD: CaptureEnvironmentField(scratchStrings[cap.sourceArg0]);
+							case TypedBodyCapture.SRC_CELL_ENV_FIELD:
+								CaptureCellEnvironmentField(scratchStrings[cap.sourceArg0],
+									scratchStrings[cap.sourceArg1]);
+							default: CaptureExpression(decodeExpr(cap.sourceArg0));
+						};
+						decodedCaptures.push({
+							field: scratchStrings[cap.field],
+							local: scratchLocals[cap.local],
+							type: scratchTypes[cap.type],
+							storageType: scratchTypes[cap.storageType],
+							source: source
+						});
+					}
+				}
+				TLambda(scratchStrings[a0], a1 < 0 ? null : scratchStrings[a1], decodedCaptures);
+			case KAdd: TAdd(decodeExpr(a0), decodeExpr(a1));
+			case KSub: TSub(decodeExpr(a0), decodeExpr(a1));
+			case KMul: TMul(decodeExpr(a0), decodeExpr(a1));
+			case KDiv: TDiv(decodeExpr(a0), decodeExpr(a1));
+			case KMod: TMod(decodeExpr(a0), decodeExpr(a1));
+			case KBitAnd: TBitAnd(decodeExpr(a0), decodeExpr(a1));
+			case KBitXor: TBitXor(decodeExpr(a0), decodeExpr(a1));
+			case KBitOr: TBitOr(decodeExpr(a0), decodeExpr(a1));
+			case KShiftLeft: TShiftLeft(decodeExpr(a0), decodeExpr(a1));
+			case KShiftRight: TShiftRight(decodeExpr(a0), decodeExpr(a1));
+			case KUnsignedShiftRight: TUnsignedShiftRight(decodeExpr(a0), decodeExpr(a1));
+			case KNegate: TNegate(decodeExpr(a0));
+			case KLess: TLess(decodeExpr(a0), decodeExpr(a1));
+			case KLessEqual: TLessEqual(decodeExpr(a0), decodeExpr(a1));
+			case KEqual: TEqual(decodeExpr(a0), decodeExpr(a1));
+			case KNot: TNot(decodeExpr(a0));
+			case KAnd: TAnd(decodeExpr(a0), decodeExpr(a1));
+			case KOr: TOr(decodeExpr(a0), decodeExpr(a1));
+			case KConditional: TConditional(decodeExpr(a0), decodeExpr(a1), decodeExpr(aux));
+			case KBlockExpression: TBlockExpression(decodeBuilderStmts(a0, a1), decodeExpr(aux));
+			case KThrowExpression: TThrowExpression(decodeExpr(a0));
+			case KBreakExpression: TBreakExpression;
+			case KContinueExpression: TContinueExpression;
+			case KNoReturn: TNoReturn(decodeExpr(a0));
+			case KCast: TCast(decodeExpr(a0));
+			case KAbiCast: TAbiCast(decodeExpr(a0));
+			case KParameterConversion:
+				var conv = switch a1 {
+					case 0: ParameterConversionKind.Coerce;
+					case 1: ParameterConversionKind.Boundary;
+					case 2: ParameterConversionKind.Cast;
+					default: ParameterConversionKind.Bind;
+				};
+				TParameterConversion(decodeExpr(a0), conv);
+			case KParameterOperation:
+				if (paramOps == null)
+					throw new InternalError("Missing paramOps in TypedBodyBuilder");
+				TParameterOperation(paramOps[a0], decodeBuilderExprs(a1, aux));
+			case KSwitchExpression:
+				var decodedCases:Array<TypedSwitchExpressionCase> = [];
+				if (aux >= 0 && switchExprCases != null) {
+					var cStart = intPool[aux], cCount = intPool[aux + 1];
+					for (i in 0...cCount) {
+						var sc = switchExprCases[cStart + i];
+						decodedCases.push({
+							arms: decodeBuilderSwitchArms(sc.armsStart, sc.armsCount),
+							result: decodeExpr(sc.resultExpr)
+						});
+					}
+				}
+				TSwitchExpression(decodeExpr(a0), decodedCases, a1 == TypedExprId.NONE ? null : decodeExpr(a1));
+			case KObjectLiteral:
+				var fields:Array<TypedObjectField> = [];
+				if (aux >= 0) {
+					var fStart = intPool[aux], fCount = intPool[aux + 1];
+					for (i in 0...fCount) {
+						var p = fStart + i * 2;
+						fields.push({name: scratchStrings[intPool[p]], value: decodeExpr(intPool[p + 1])});
+					}
+				}
+				TObjectLiteral(scratchStrings[a0], fields, a1 != 0);
+			case KArrayLiteral: TArrayLiteral(decodeBuilderExprs(a0, a1));
+			case KTuple: TTuple(decodeBuilderExprs(a0, a1));
+			case KMapLiteral:
+				var entries:Array<TypedMapEntry> = [];
+				for (i in 0...a1) {
+					var p = a0 + i * 2;
+					entries.push({key: decodeExpr(intPool[p]), value: decodeExpr(intPool[p + 1])});
+				}
+				TMapLiteral(entries);
+			case KArrayComprehension:
+				var kLocal = intPool[aux], vLocal = intPool[aux + 1];
+				var condId:TypedExprId = intPool[aux + 2];
+				TArrayComprehension(kLocal < 0 ? null : scratchLocals[kLocal],
+					vLocal < 0 ? null : scratchLocals[vLocal],
+					decodeExpr(a0), condId == TypedExprId.NONE ? null : decodeExpr(condId), decodeExpr(a1),
+					intPool[aux + 3] != 0);
+			case KMapComprehension:
+				var kLocal = intPool[aux], vLocal = intPool[aux + 1];
+				var condId:TypedExprId = intPool[aux + 2], valId:TypedExprId = intPool[aux + 3];
+				TMapComprehension(kLocal < 0 ? null : scratchLocals[kLocal], vLocal < 0 ? null : scratchLocals[vLocal],
+					decodeExpr(a0), condId == TypedExprId.NONE ? null : decodeExpr(condId), decodeExpr(a1),
+					decodeExpr(valId));
+			case KRange: TRange(decodeExpr(a0), decodeExpr(a1));
+			case KCall: TCall(scratchStrings[a0], decodeBuilderExprs(a1, aux));
+			case KCNativeCall: TCNativeCall(scratchStrings[a0], decodeBuilderExprs(a1, aux));
+			case KCollectionCall:
+				var args = aux < 0 ? [] : decodeBuilderExprs(intPool[aux], intPool[aux + 1]);
+				TCollectionCall(decodeExpr(a0), scratchStrings[a1], args);
+			case KClosureCall: TClosureCall(decodeExpr(a0), decodeBuilderExprs(a1, aux));
+			case KToInterface: TToInterface(decodeExpr(a0), scratchStrings[a1]);
+			case KNew:
+				var args = aux < 0 ? [] : decodeBuilderExprs(intPool[aux], intPool[aux + 1]);
+				TNew(scratchStrings[a0], args, a1 != 0);
+			case KNewArray: TNewArray(scratchTypes[a0], decodeExpr(a1));
+			case KNewMap: TNewMap(scratchTypes[a0], scratchTypes[a1]);
+			case KField: TField(decodeExpr(a0), scratchStrings[a1]);
+			case KMethodCall:
+				var args = aux < 0 ? [] : decodeBuilderExprs(intPool[aux], intPool[aux + 1]);
+				TMethodCall(decodeExpr(a0), scratchStrings[a1], args);
+			case KSuperCall: TSuperCall(scratchStrings[a0], decodeBuilderExprs(a1, aux));
+			case KIndex: TIndex(decodeExpr(a0), decodeExpr(a1));
+			case KPostfixLocal: TPostfixLocal(scratchLocals[a0], a1);
+			case KPostfixCaptured: TPostfixCaptured(scratchStrings[a0], a1);
+			case KPostfixStaticField: TPostfixStaticField(scratchStrings[a0], scratchStrings[a1], aux);
+			case KPostfixField: TPostfixField(decodeExpr(a0), scratchStrings[a1], aux);
+			case KPostfixIndex: TPostfixIndex(decodeExpr(a0), decodeExpr(a1), aux);
+			case KMapGet: TMapGet(decodeExpr(a0), decodeExpr(a1));
+			case KArrayLength: TArrayLength(decodeExpr(a0));
+			case KStringLength: TStringLength(decodeExpr(a0));
+			case KStringIndexOf: TStringIndexOf(decodeExpr(a0), decodeExpr(a1));
+			case KStringCharAt: TStringCharAt(decodeExpr(a0), decodeExpr(a1));
+			case KStringCharCodeAt: TStringCharCodeAt(decodeExpr(a0), decodeExpr(a1));
+			case KStringFromCharCode: TStringFromCharCode(decodeExpr(a0));
+			case KStringSubstring:
+				TStringSubstring(decodeExpr(a0), decodeExpr(a1), aux == TypedExprId.NONE ? null : decodeExpr(aux));
+			case KArrayPush: TArrayPush(decodeExpr(a0), decodeExpr(a1));
+			case KArrayUnshift: TArrayUnshift(decodeExpr(a0), decodeExpr(a1));
+			case KArrayPop: TArrayPop(decodeExpr(a0));
+			case KArraySort: TArraySort(decodeExpr(a0), decodeExpr(a1));
+			case KEnumDynamicBox: TEnumDynamicBox(decodeExpr(a0), scratchTypes[a1]);
+			case KEnumDynamicView: TEnumDynamicView(decodeExpr(a0), scratchTypes[a1]);
+			default:
+				throw new InternalError('Unknown TypedBodyBuilder expression kind ${exprKindAt(id)}');
+		};
+	}
+
+	public var exprCount(get, never):Int;
+
+	inline function get_exprCount():Int
+		return exprKind.length;
+
+	public inline function catchesTable():Null<Array<TypedBodyCatch>>
+		return catches;
+
+	public inline function switchCasesTable():Null<Array<TypedBodySwitchCase>>
+		return switchCases;
+
+	public inline function switchArmsTable():Null<Array<TypedBodySwitchArm>>
+		return switchArms;
+
+	public function decodeSwitchCasesForExhaustive(start:Int, count:Int):Array<TypedSwitchCase> {
+		var out:Array<TypedSwitchCase> = [];
+		var caseTable = switchCases;
+		var armTable = switchArms;
+		if (caseTable == null || armTable == null)
+			return out;
+		for (i in 0...count) {
+			var sc = caseTable[start + i];
+			var arms:Array<TypedSwitchArm> = [];
+			for (j in 0...sc.armsCount) {
+				var a = armTable[sc.armsStart + j];
+				var valSpan = new SourceSpan(scratchFiles[a.spanFile], a.spanStart, a.spanEnd);
+				var valExpr = decodeSimpleExpr(a.valueExpr, valSpan);
+				var guardExpr = a.guardExpr == TypedExprId.NONE ? null : decodeSimpleExpr(a.guardExpr, valSpan);
+				var preds:Array<TypedSwitchPredicate> = [];
+				for (p in a.predicates)
+					preds.push({
+						value: p.valueExpr == TypedExprId.NONE ? null : decodeSimpleExpr(p.valueExpr, valSpan),
+						arrayLength: p.arrayLength,
+						type: scratchTypes[p.type],
+						fieldStorageType: scratchTypes[p.fieldStorageType],
+						index: p.index,
+						path: p.path,
+						nestedConstructorIndex: p.nestedConstructorIndex
+					});
+				arms.push({
+					value: valExpr,
+					subjectBinding: a.subjectBinding < 0 ? null : scratchLocals[a.subjectBinding],
+					arrayPattern: null,
+					isCatchAll: a.isCatchAll,
+					guard: guardExpr,
+					enumName: a.enumName < 0 ? null : scratchStrings[a.enumName],
+					constructorIndex: a.constructorIndex,
+					bindings: a.bindings,
+					predicates: preds,
+					span: valSpan
+				});
+			}
+			out.push({arms: arms, statements: []});
+		}
+		return out;
+	}
+
+	function decodeSimpleExpr(id:TypedExprId, fallbackSpan:SourceSpan):TypedExpression {
+		var b = id * TypedBody.EXPR_STRIDE;
+		var type = scratchTypes[exprInts[b]];
+		var packed = exprInts[b + 1];
+		var span = new SourceSpan(scratchFiles[exprSpanFiles[id]], unpackSpanStart(packed), unpackSpanEnd(packed));
+		var a0 = exprInts[b + 2], a1 = exprInts[b + 3];
+		var kind:TypedExpressionKind = switch exprKindAt(id) {
+			case KIntLiteral: TIntLiteral(a0);
+			case KBoolLiteral: TBoolLiteral(a0 != 0);
+			case KStringLiteral: TStringLiteral(scratchStrings[a0]);
+			case KNullLiteral: TNullLiteral;
+			case KEnumLiteral: TEnumLiteral(scratchStrings[a0], a1);
+			default: TVoidLiteral;
+		};
+		return new TypedExpression(kind, type, span);
 	}
 
 	public function encode(statements:Array<TypedStatement>):TypedBody {
 		reset();
 		var rootCount = statements.length;
 		var rootStart = encodeStmts(statements);
+		return finishDirect(rootStart, rootCount);
+	}
 
+	public function emitDeferredStmt(stmt:TypedStatement, span:SourceSpan):TypedStmtId {
+		var id = emitStmt(SDeclare, span, 0, 0, 0);
+		var list = deferredStmts;
+		if (list == null)
+			deferredStmts = list = [];
+		list.push({stmtId: id, stmt: stmt});
+		return id;
+	}
+
+	function flushDeferredStmts():Void {
+		var list = deferredStmts;
+		if (list == null)
+			return;
+		deferredStmts = null;
+		for (entry in list) {
+			var realId = encodeStmt(entry.stmt);
+			var dst:Int = entry.stmtId;
+			var src:Int = realId;
+			stmtKind[dst] = stmtKind[src];
+			stmtSpanFiles[dst] = stmtSpanFiles[src];
+			var dstBase = dst * TypedBody.STMT_STRIDE;
+			var srcBase = src * TypedBody.STMT_STRIDE;
+			for (k in 0...TypedBody.STMT_STRIDE)
+				stmtInts[dstBase + k] = stmtInts[srcBase + k];
+		}
+	}
+
+	public function finishDirect(rootStart:Int, rootCount:Int):TypedBody {
+		flushDeferredStmts();
 		var eCount = exprKind.length;
 		var sCount = stmtKind.length;
 		var packedBytes = new IrByteColumn();
@@ -1233,11 +1926,15 @@ final class TypedBodyBuilder {
 				spanFiles[eCount + i] = stmtSpanFiles[i];
 		}
 
-		var hasCold = extras != null || spanFiles != null || catches != null || captures != null
+		var longSpansCol:Null<IrColumn> = null;
+		if (scratchLongSpans.length > 0)
+			longSpansCol = scratchLongSpans.copy();
+
+		var hasCold = extras != null || spanFiles != null || longSpansCol != null || catches != null || captures != null
 			|| switchCases != null || switchExprCases != null || switchArms != null || copyLayouts != null
 			|| paramOps != null;
-		var coldData = hasCold ? new TypedBodyCold(extraExprIds, extras, spanFiles, catches, captures, switchCases,
-			switchExprCases, switchArms, copyLayouts, paramOps) : null;
+		var coldData = hasCold ? new TypedBodyCold(extraExprIds, extras, spanFiles, longSpansCol, catches, captures,
+			switchCases, switchExprCases, switchArms, copyLayouts, paramOps) : null;
 
 		var body = new TypedBody(packedBytes, packedInts, eCount, eInts, eInts + sInts, rootStart, rootCount,
 			scratchFloats.length == 0 ? EMPTY_FLOATS : scratchFloats.copy(),
@@ -1246,14 +1943,26 @@ final class TypedBodyBuilder {
 			scratchTypes.length == 0 ? EMPTY_TYPES : scratchTypes.copy(),
 			scratchFiles.length == 0 ? EMPTY_FILES : scratchFiles.copy(), coldData);
 
+		stmtStack.truncate(0);
+		detachPools();
+		return body;
+	}
+
+	function detachPools():Void {
 		// Detach pool references from scratch builder so it holds no pointers after returning.
 		scratchFloats.truncate(0);
 		scratchStrings.truncate(0);
 		scratchLocals.truncate(0);
 		scratchTypes.truncate(0);
 		scratchFiles.truncate(0);
-		classTypeMap = null;
-		stringMap = null;
+		if (hasClassTypeMap) {
+			classTypeMap.clear();
+			hasClassTypeMap = false;
+		}
+		if (hasStringMap) {
+			stringMap.clear();
+			hasStringMap = false;
+		}
 		extraExprIds = null;
 		extras = null;
 		catches = null;
@@ -1263,7 +1972,8 @@ final class TypedBodyBuilder {
 		switchArms = null;
 		copyLayouts = null;
 		paramOps = null;
-		return body;
+		deferredStmts = null;
+		borrowedSource = null;
 	}
 
 	function reset():Void {
@@ -1274,14 +1984,21 @@ final class TypedBodyBuilder {
 		stmtInts.truncate(0);
 		stmtSpanFiles.truncate(0);
 		intPool.truncate(0);
+		scratchLongSpans.truncate(0);
 
 		scratchFloats.truncate(0);
 		scratchStrings.truncate(0);
 		scratchLocals.truncate(0);
 		scratchTypes.truncate(0);
 		scratchFiles.truncate(0);
-		classTypeMap = null;
-		stringMap = null;
+		if (hasClassTypeMap) {
+			classTypeMap.clear();
+			hasClassTypeMap = false;
+		}
+		if (hasStringMap) {
+			stringMap.clear();
+			hasStringMap = false;
+		}
 		for (i in 0...7)
 			scalarTypeIds[i] = -1;
 		extraExprIds = null;
@@ -1293,6 +2010,8 @@ final class TypedBodyBuilder {
 		switchArms = null;
 		copyLayouts = null;
 		paramOps = null;
+		deferredStmts = null;
+		borrowedSource = null;
 	}
 
 	function internFloat(value:Float):Int {
@@ -1308,14 +2027,13 @@ final class TypedBodyBuilder {
 	}
 
 	function internString(value:String):Int {
-		var map = stringMap;
-		if (map != null) {
-			var existing = map.get(value);
+		if (hasStringMap) {
+			var existing = stringMap.get(value);
 			if (existing != null)
 				return existing;
 			var id = scratchStrings.length;
 			scratchStrings.push(value);
-			map.set(value, id);
+			stringMap.set(value, id);
 			return id;
 		}
 		var len = scratchStrings.length;
@@ -1325,10 +2043,9 @@ final class TypedBodyBuilder {
 		var id = len;
 		scratchStrings.push(value);
 		if (len >= 24) {
-			map = new Map();
 			for (i in 0...scratchStrings.length)
-				map.set(scratchStrings[i], i);
-			stringMap = map;
+				stringMap.set(scratchStrings[i], i);
+			hasStringMap = true;
 		}
 		return id;
 	}
@@ -1366,14 +2083,13 @@ final class TypedBodyBuilder {
 		switch type {
 			case TInstance(NominalKind.Class, declId, args) if (args.length == 0):
 				var key = declId.index;
-				var cmap = classTypeMap;
-				if (cmap != null) {
-					var existing = cmap.get(key);
+				if (hasClassTypeMap) {
+					var existing = classTypeMap.get(key);
 					if (existing != null)
 						return existing;
 					var id = scratchTypes.length;
 					scratchTypes.push(type);
-					cmap.set(key, id);
+					classTypeMap.set(key, id);
 					return id;
 				}
 				var len = scratchTypes.length;
@@ -1387,14 +2103,13 @@ final class TypedBodyBuilder {
 				var id = len;
 				scratchTypes.push(type);
 				if (len >= 24) {
-					cmap = new Map();
 					for (i in 0...scratchTypes.length)
 						switch scratchTypes[i] {
 							case TInstance(NominalKind.Class, otherId, otherArgs) if (otherArgs.length == 0):
-								cmap.set(otherId.index, i);
+								classTypeMap.set(otherId.index, i);
 							default:
 						}
-					classTypeMap = cmap;
+					hasClassTypeMap = true;
 				}
 				return id;
 			default:
@@ -1456,106 +2171,402 @@ final class TypedBodyBuilder {
 		var id = stmtKind.length;
 		stmtKind.push(kind);
 		stmtSpanFiles.push(internFile(span.file));
-		stmtInts.push(span.start);
-		stmtInts.push(span.end);
+		stmtInts.push(packSpan(span.start, span.end));
 		stmtInts.push(arg0);
 		stmtInts.push(arg1);
 		stmtInts.push(arg2);
 		return id;
 	}
 
-	function encodeStmt(stmt:TypedStatement):TypedStmtId {
+	public function emitDeclare(local:TypedLocal, type:CompilerType, span:SourceSpan):TypedStmtId
+		return emitStmt(SDeclare, span, internLocal(local), internType(type), 0);
+
+	public function emitVar(local:TypedLocal, init:TypedExpression, span:SourceSpan):TypedStmtId
+		return emitStmt(SVar, span, internLocal(local), encodeExpr(init), 0);
+
+	public function emitAssign(local:TypedLocal, value:TypedExpression, span:SourceSpan):TypedStmtId
+		return emitStmt(SAssign, span, internLocal(local), encodeExpr(value), 0);
+
+	public function emitCapturedAssign(name:String, value:TypedExpression, span:SourceSpan):TypedStmtId
+		return emitStmt(SCapturedAssign, span, internString(name), encodeExpr(value), 0);
+
+	public function emitFieldAssign(object:TypedExpression, name:String, value:TypedExpression,
+			span:SourceSpan):TypedStmtId
+		return emitStmt(SFieldAssign, span, encodeExpr(object), internString(name), encodeExpr(value));
+
+	public function emitStaticFieldAssign(name:String, field:String, value:TypedExpression,
+			span:SourceSpan):TypedStmtId
+		return emitStmt(SStaticFieldAssign, span, internString(name), internString(field), encodeExpr(value));
+
+	public function emitIndexAssign(array:TypedExpression, index:TypedExpression, value:TypedExpression,
+			span:SourceSpan):TypedStmtId
+		return emitStmt(SIndexAssign, span, encodeExpr(array), encodeExpr(index), encodeExpr(value));
+
+	public function emitMapAssign(map:TypedExpression, key:TypedExpression, value:TypedExpression,
+			span:SourceSpan):TypedStmtId
+		return emitStmt(SMapAssign, span, encodeExpr(map), encodeExpr(key), encodeExpr(value));
+
+	public function emitReturn(expr:TypedExpression, span:SourceSpan):TypedStmtId
+		return emitStmt(SReturn, span, encodeExpr(expr), 0, 0);
+
+	public function emitReturnVoid(span:SourceSpan):TypedStmtId
+		return emitStmt(SReturnVoid, span, 0, 0, 0);
+
+	public function emitThrow(expr:TypedExpression, span:SourceSpan):TypedStmtId
+		return emitStmt(SThrow, span, encodeExpr(expr), 0, 0);
+
+	public function emitDefer(bodyStart:Int, bodyCount:Int, span:SourceSpan, scopedDisposal:Bool):TypedStmtId
+		return emitStmt(SDefer, span, bodyStart, bodyCount, scopedDisposal ? 1 : 0);
+
+	public function makeCatch(local:TypedLocal, type:CompilerType, subject:compiler.types.TypedAst.TypedCatchSubject,
+			stmtsStart:Int, stmtsCount:Int, span:SourceSpan):TypedBodyCatch
+		return new TypedBodyCatch(internLocal(local), internType(type), subject, stmtsStart, stmtsCount,
+			internFile(span.file), span.start, span.end);
+
+	public function emitTry(tryStart:Int, tryCount:Int, built:Array<TypedBodyCatch>, span:SourceSpan):TypedStmtId {
+		var catchTable = catches;
+		if (catchTable == null)
+			catches = catchTable = [];
+		var cStart = catchTable.length;
+		for (item in built)
+			catchTable.push(item);
+		var meta = pushPool2(cStart, built.length);
+		return emitStmt(STry, span, tryStart, tryCount, meta);
+	}
+
+	public function emitIf(cond:TypedExpression, thenStart:Int, thenCount:Int, elseStart:Int, elseCount:Int,
+			span:SourceSpan):TypedStmtId {
+		var condId = encodeExpr(cond);
+		var meta = pushPool4(thenStart, thenCount, elseStart, elseCount);
+		return emitStmt(SIf, span, condId, meta, 0);
+	}
+
+	public function emitWhile(cond:TypedExpression, bodyStart:Int, bodyCount:Int, span:SourceSpan):TypedStmtId {
+		var condId = encodeExpr(cond);
+		return emitStmt(SWhile, span, condId, bodyStart, bodyCount);
+	}
+
+	public function emitDoWhile(bodyStart:Int, bodyCount:Int, cond:TypedExpression, span:SourceSpan):TypedStmtId {
+		var condId = encodeExpr(cond);
+		return emitStmt(SDoWhile, span, condId, bodyStart, bodyCount);
+	}
+
+	public function emitForIn(keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, iterable:TypedExpression,
+			bodyStart:Int, bodyCount:Int, span:SourceSpan):TypedStmtId {
+		var iterId = encodeExpr(iterable);
+		var kId = keyLocal == null ? -1 : internLocal(keyLocal);
+		var vId = valueLocal == null ? -1 : internLocal(valueLocal);
+		var meta = pushPool4(kId, vId, bodyStart, bodyCount);
+		return emitStmt(SForIn, span, iterId, meta, 0);
+	}
+
+	public function emitBreak(span:SourceSpan):TypedStmtId
+		return emitStmt(SBreak, span, 0, 0, 0);
+
+	public function emitContinue(span:SourceSpan):TypedStmtId
+		return emitStmt(SContinue, span, 0, 0, 0);
+
+	public function makeSwitchCase(arms:Array<TypedSwitchArm>, stmtsStart:Int, stmtsCount:Int):TypedBodySwitchCase {
+		var armsStart = encodeSwitchArms(arms);
+		return new TypedBodySwitchCase(armsStart, arms.length, stmtsStart, stmtsCount);
+	}
+
+	public function emitSwitch(subject:TypedExpression, builtCases:Array<TypedBodySwitchCase>, defStart:Int,
+			defCount:Int, hasDefault:Bool, span:SourceSpan):TypedStmtId {
+		var subjId = encodeExpr(subject);
+		var caseTable = switchCases;
+		if (caseTable == null)
+			switchCases = caseTable = [];
+		var cStart = caseTable.length;
+		for (item in builtCases)
+			caseTable.push(item);
+		var meta = pushPool4(cStart, builtCases.length, defStart, defCount);
+		return emitStmt(SSwitch, span, subjId, meta, hasDefault ? 1 : 0);
+	}
+
+	public function emitIncrement(local:TypedLocal, valueType:CompilerType, delta:Int, span:SourceSpan):TypedStmtId
+		return emitStmt(SIncrement, span, internLocal(local), internType(valueType), delta);
+
+	public function emitCapturedIncrement(name:String, valueType:CompilerType, delta:Int, span:SourceSpan):TypedStmtId
+		return emitStmt(SCapturedIncrement, span, internString(name), internType(valueType), delta);
+
+	public function emitExpressionStmt(expr:TypedExpression, span:SourceSpan):TypedStmtId
+		return emitStmt(SExpression, span, encodeExpr(expr), 0, 0);
+
+	public inline function emitVarId(local:TypedLocal, initId:TypedExprId, span:SourceSpan):TypedStmtId
+		return emitStmt(SVar, span, internLocal(local), initId, 0);
+
+	public inline function emitAssignId(local:TypedLocal, valueId:TypedExprId, span:SourceSpan):TypedStmtId
+		return emitStmt(SAssign, span, internLocal(local), valueId, 0);
+
+	public inline function emitCapturedAssignId(name:String, valueId:TypedExprId, span:SourceSpan):TypedStmtId
+		return emitStmt(SCapturedAssign, span, internString(name), valueId, 0);
+
+	public inline function emitFieldAssignId(objectId:TypedExprId, name:String, valueId:TypedExprId,
+			span:SourceSpan):TypedStmtId
+		return emitStmt(SFieldAssign, span, objectId, internString(name), valueId);
+
+	public inline function emitStaticFieldAssignId(name:String, field:String, valueId:TypedExprId,
+			span:SourceSpan):TypedStmtId
+		return emitStmt(SStaticFieldAssign, span, internString(name), internString(field), valueId);
+
+	public inline function emitIndexAssignId(arrayId:TypedExprId, indexId:TypedExprId, valueId:TypedExprId,
+			span:SourceSpan):TypedStmtId
+		return emitStmt(SIndexAssign, span, arrayId, indexId, valueId);
+
+	public inline function emitMapAssignId(mapId:TypedExprId, keyId:TypedExprId, valueId:TypedExprId,
+			span:SourceSpan):TypedStmtId
+		return emitStmt(SMapAssign, span, mapId, keyId, valueId);
+
+	public inline function emitReturnId(exprId:TypedExprId, span:SourceSpan):TypedStmtId
+		return emitStmt(SReturn, span, exprId, 0, 0);
+
+	public inline function emitThrowId(exprId:TypedExprId, span:SourceSpan):TypedStmtId
+		return emitStmt(SThrow, span, exprId, 0, 0);
+
+	public function emitIfId(condId:TypedExprId, thenStart:Int, thenCount:Int, elseStart:Int, elseCount:Int,
+			span:SourceSpan):TypedStmtId {
+		var meta = pushPool4(thenStart, thenCount, elseStart, elseCount);
+		return emitStmt(SIf, span, condId, meta, 0);
+	}
+
+	public inline function emitWhileId(condId:TypedExprId, bodyStart:Int, bodyCount:Int, span:SourceSpan):TypedStmtId
+		return emitStmt(SWhile, span, condId, bodyStart, bodyCount);
+
+	public inline function emitDoWhileId(bodyStart:Int, bodyCount:Int, condId:TypedExprId,
+			span:SourceSpan):TypedStmtId
+		return emitStmt(SDoWhile, span, condId, bodyStart, bodyCount);
+
+	public function emitForInId(keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, iterId:TypedExprId,
+			bodyStart:Int, bodyCount:Int, span:SourceSpan):TypedStmtId {
+		var kId = keyLocal == null ? -1 : internLocal(keyLocal);
+		var vId = valueLocal == null ? -1 : internLocal(valueLocal);
+		var meta = pushPool4(kId, vId, bodyStart, bodyCount);
+		return emitStmt(SForIn, span, iterId, meta, 0);
+	}
+
+	public inline function emitExpressionStmtId(exprId:TypedExprId, span:SourceSpan):TypedStmtId
+		return emitStmt(SExpression, span, exprId, 0, 0);
+
+	public function emitExprDirect(kind:TypedExprKind, type:CompilerType, span:SourceSpan, arg0:Int, arg1:Int,
+			aux:Int, stable:Bool = false):TypedExprId {
+		var id = exprKind.length;
+		exprKind.push(stable ? (cast kind:Int) | TypedBody.STABLE_FLOW_BIT : (cast kind:Int));
+		exprSpanFiles.push(internFile(span.file));
+		exprInts.push(internType(type));
+		exprInts.push(packSpan(span.start, span.end));
+		exprInts.push(arg0);
+		exprInts.push(arg1);
+		exprInts.push(aux);
+		return id;
+	}
+
+	public inline function emitIntLiteral(value:Int, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KIntLiteral, type, span, value, 0, 0);
+
+	public inline function emitInt64Literal(high:Int, low:Int, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KInt64Literal, type, span, high, low, 0);
+
+	public inline function emitFloatLiteral(value:Float, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KFloatLiteral, type, span, internFloat(value), 0, 0);
+
+	public inline function emitStringLiteral(value:String, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KStringLiteral, type, span, internString(value), 0, 0);
+
+	public inline function emitBoolLiteral(value:Bool, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KBoolLiteral, type, span, value ? 1 : 0, 0, 0);
+
+	public inline function emitNullLiteral(type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KNullLiteral, type, span, 0, 0, 0);
+
+	public inline function emitVoidLiteral(type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KVoidLiteral, type, span, 0, 0, 0);
+
+	public inline function emitUnreachable(type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KUnreachable, type, span, 0, 0, 0);
+
+	public inline function emitLocal(local:TypedLocal, type:CompilerType, span:SourceSpan,
+			stable:Bool = false):TypedExprId
+		return emitExprDirect(KLocal, type, span, internLocal(local), 0, 0, stable);
+
+	public inline function emitCaptured(name:String, type:CompilerType, span:SourceSpan,
+			stable:Bool = false):TypedExprId
+		return emitExprDirect(KCaptured, type, span, internString(name), 0, 0, stable);
+
+	public inline function emitClassRef(name:String, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KClassRef, type, span, internString(name), 0, 0);
+
+	public inline function emitStaticField(owner:String, field:String, type:CompilerType, span:SourceSpan,
+			stable:Bool = false):TypedExprId
+		return emitExprDirect(KStaticField, type, span, internString(owner), internString(field), 0, stable);
+
+	public inline function emitFunctionRef(name:String, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KFunctionRef, type, span, internString(name), 0, 0);
+
+	public inline function emitField(objId:TypedExprId, name:String, type:CompilerType, span:SourceSpan,
+			stable:Bool = false):TypedExprId
+		return emitExprDirect(KField, type, span, objId, internString(name), 0, stable);
+
+	public inline function emitEnumLiteral(name:String, index:Int, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KEnumLiteral, type, span, internString(name), index, 0);
+
+	public inline function emitArrayLength(arrId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KArrayLength, TInt, span, arrId, 0, 0);
+
+	public inline function emitStringLength(strId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KStringLength, TInt, span, strId, 0, 0);
+
+	public inline function emitBinary(kind:TypedExprKind, leftId:TypedExprId, rightId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(kind, type, span, leftId, rightId, 0);
+
+	public inline function emitUnary(kind:TypedExprKind, valId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(kind, type, span, valId, 0, 0);
+
+	public inline function emitConditional(condId:TypedExprId, thenId:TypedExprId, elseId:TypedExprId,
+			type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KConditional, type, span, condId, thenId, elseId);
+
+	public inline function emitBlockExpr(stmtsStart:Int, stmtsCount:Int, resultId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KBlockExpression, type, span, stmtsStart, stmtsCount, resultId);
+
+	public inline function emitCallIds(name:String, argsStart:Int, argsCount:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KCall, type, span, internString(name), argsStart, argsCount);
+
+	public function emitMethodCallIds(objId:TypedExprId, name:String, argsStart:Int, argsCount:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var meta = argsCount == 0 ? -1 : pushPool2(argsStart, argsCount);
+		return emitExprDirect(KMethodCall, type, span, objId, internString(name), meta);
+	}
+
+	public inline function emitClosureCallIds(calleeId:TypedExprId, argsStart:Int, argsCount:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KClosureCall, type, span, calleeId, argsStart, argsCount);
+
+	public function emitNewIds(typeName:String, hasConstructor:Bool, argsStart:Int, argsCount:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var meta = argsCount == 0 ? -1 : pushPool2(argsStart, argsCount);
+		return emitExprDirect(KNew, type, span, internString(typeName), hasConstructor ? 1 : 0, meta);
+	}
+
+	public inline function emitIndexIds(arrId:TypedExprId, idxId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KIndex, type, span, arrId, idxId, 0);
+
+	public inline function emitMapGetIds(mapId:TypedExprId, keyId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KMapGet, type, span, mapId, keyId, 0);
+
+	public inline function emitArrayLiteralIds(argsStart:Int, argsCount:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KArrayLiteral, type, span, argsStart, argsCount, 0);
+
+	public inline function emitCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KCast, type, span, valId, 0, 0);
+
+	public inline function emitAbiCastId(valId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KAbiCast, type, span, valId, 0, 0);
+
+	public inline function emitNullableWrapId(valId:TypedExprId, type:CompilerType, span:SourceSpan):TypedExprId
+		return emitExprDirect(KNullableWrap, type, span, valId, 0, 0);
+
+	public inline function emitToDynamicId(valId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KToDynamic, TDynamic, span, valId, 0, 0);
+
+	public inline function emitToInterfaceId(valId:TypedExprId, name:String, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KToInterface, type, span, valId, internString(name), 0);
+
+	public inline function emitIntToFloatId(valId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KIntToFloat, TFloat, span, valId, 0, 0);
+
+	public inline function emitIntToInt64Id(valId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KIntToInt64, TInt64, span, valId, 0, 0);
+
+	public inline function emitFloatToIntId(valId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KFloatToInt, TInt, span, valId, 0, 0);
+
+	public inline function emitThrowExprId(valId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KThrowExpression, TNever, span, valId, 0, 0);
+
+	public inline function emitNoReturnId(valId:TypedExprId, span:SourceSpan):TypedExprId
+		return emitExprDirect(KNoReturn, TNever, span, valId, 0, 0);
+
+	public inline function emitBreakExprId(span:SourceSpan):TypedExprId
+		return emitExprDirect(KBreakExpression, TNever, span, 0, 0, 0);
+
+	public inline function emitContinueExprId(span:SourceSpan):TypedExprId
+		return emitExprDirect(KContinueExpression, TNever, span, 0, 0, 0);
+
+	public function encodeStmt(stmt:TypedStatement):TypedStmtId {
 		return switch stmt {
 			case TDeclare(local, type, span):
-				emitStmt(SDeclare, span, internLocal(local), internType(type), 0);
+				emitDeclare(local, type, span);
 			case TVar(local, init, span):
-				emitStmt(SVar, span, internLocal(local), encodeExpr(init), 0);
+				emitVar(local, init, span);
 			case TAssign(local, value, span):
-				emitStmt(SAssign, span, internLocal(local), encodeExpr(value), 0);
+				emitAssign(local, value, span);
 			case TCapturedAssign(name, value, span):
-				emitStmt(SCapturedAssign, span, internString(name), encodeExpr(value), 0);
+				emitCapturedAssign(name, value, span);
 			case TFieldAssign(object, name, value, span):
-				emitStmt(SFieldAssign, span, encodeExpr(object), internString(name), encodeExpr(value));
+				emitFieldAssign(object, name, value, span);
 			case TStaticFieldAssign(name, field, value, span):
-				emitStmt(SStaticFieldAssign, span, internString(name), internString(field), encodeExpr(value));
+				emitStaticFieldAssign(name, field, value, span);
 			case TIndexAssign(array, index, value, span):
-				emitStmt(SIndexAssign, span, encodeExpr(array), encodeExpr(index), encodeExpr(value));
+				emitIndexAssign(array, index, value, span);
 			case TMapAssign(map, key, value, span):
-				emitStmt(SMapAssign, span, encodeExpr(map), encodeExpr(key), encodeExpr(value));
+				emitMapAssign(map, key, value, span);
 			case TReturn(expr, span):
-				emitStmt(SReturn, span, encodeExpr(expr), 0, 0);
+				emitReturn(expr, span);
 			case TReturnVoid(span):
-				emitStmt(SReturnVoid, span, 0, 0, 0);
+				emitReturnVoid(span);
 			case TThrow(expr, span):
-				emitStmt(SThrow, span, encodeExpr(expr), 0, 0);
+				emitThrow(expr, span);
 			case TDefer(body, span, scopedDisposal):
 				var start = encodeStmts(body);
-				emitStmt(SDefer, span, start, body.length, scopedDisposal ? 1 : 0);
+				emitDefer(start, body.length, span, scopedDisposal);
 			case TTry(tryBranch, catchList, span):
 				var tryStart = encodeStmts(tryBranch);
 				var built:Array<TypedBodyCatch> = [];
 				for (c in catchList) {
 					var cStmtsStart = encodeStmts(c.statements);
-					built.push(new TypedBodyCatch(internLocal(c.local), internType(c.type), c.subject, cStmtsStart,
-						c.statements.length, internFile(c.span.file), c.span.start, c.span.end));
+					built.push(makeCatch(c.local, c.type, c.subject, cStmtsStart, c.statements.length, c.span));
 				}
-				var catchTable = catches;
-				if (catchTable == null)
-					catches = catchTable = [];
-				var cStart = catchTable.length;
-				for (item in built)
-					catchTable.push(item);
-				var meta = pushPool2(cStart, built.length);
-				emitStmt(STry, span, tryStart, tryBranch.length, meta);
+				emitTry(tryStart, tryBranch.length, built, span);
 			case TIf(cond, thenBranch, elseBranch, span):
-				var condId = encodeExpr(cond);
 				var thenStart = encodeStmts(thenBranch);
 				var elseStart = encodeStmts(elseBranch);
-				var meta = pushPool4(thenStart, thenBranch.length, elseStart, elseBranch.length);
-				emitStmt(SIf, span, condId, meta, 0);
+				emitIf(cond, thenStart, thenBranch.length, elseStart, elseBranch.length, span);
 			case TWhile(cond, body, span):
-				var condId = encodeExpr(cond);
 				var bodyStart = encodeStmts(body);
-				emitStmt(SWhile, span, condId, bodyStart, body.length);
+				emitWhile(cond, bodyStart, body.length, span);
 			case TDoWhile(body, cond, span):
 				var bodyStart = encodeStmts(body);
-				var condId = encodeExpr(cond);
-				emitStmt(SDoWhile, span, condId, bodyStart, body.length);
+				emitDoWhile(bodyStart, body.length, cond, span);
 			case TForIn(keyLocal, valueLocal, iterable, body, span):
-				var iterId = encodeExpr(iterable);
-				var kId = keyLocal == null ? -1 : internLocal(keyLocal);
-				var vId = valueLocal == null ? -1 : internLocal(valueLocal);
 				var bodyStart = encodeStmts(body);
-				var meta = pushPool4(kId, vId, bodyStart, body.length);
-				emitStmt(SForIn, span, iterId, meta, 0);
+				emitForIn(keyLocal, valueLocal, iterable, bodyStart, body.length, span);
 			case TBreak(span):
-				emitStmt(SBreak, span, 0, 0, 0);
+				emitBreak(span);
 			case TContinue(span):
-				emitStmt(SContinue, span, 0, 0, 0);
+				emitContinue(span);
 			case TSwitch(subject, cases, defaultBranch, hasDefault, span):
-				var subjId = encodeExpr(subject);
 				var builtCases:Array<TypedBodySwitchCase> = [];
 				for (sc in cases) {
-					var armsStart = encodeSwitchArms(sc.arms);
 					var stmtsStart = encodeStmts(sc.statements);
-					builtCases.push(new TypedBodySwitchCase(armsStart, sc.arms.length, stmtsStart,
-						sc.statements.length));
+					builtCases.push(makeSwitchCase(sc.arms, stmtsStart, sc.statements.length));
 				}
-				var caseTable = switchCases;
-				if (caseTable == null)
-					switchCases = caseTable = [];
-				var cStart = caseTable.length;
-				for (item in builtCases)
-					caseTable.push(item);
 				var defStart = encodeStmts(defaultBranch);
-				var meta = pushPool4(cStart, builtCases.length, defStart, defaultBranch.length);
-				emitStmt(SSwitch, span, subjId, meta, hasDefault ? 1 : 0);
+				emitSwitch(subject, builtCases, defStart, defaultBranch.length, hasDefault, span);
 			case TIncrement(local, valueType, delta, span):
-				emitStmt(SIncrement, span, internLocal(local), internType(valueType), delta);
+				emitIncrement(local, valueType, delta, span);
 			case TCapturedIncrement(name, valueType, delta, span):
-				emitStmt(SCapturedIncrement, span, internString(name), internType(valueType), delta);
+				emitCapturedIncrement(name, valueType, delta, span);
 			case TExpression(expr, span):
-				emitStmt(SExpression, span, encodeExpr(expr), 0, 0);
+				emitExpressionStmt(expr, span);
 		};
 	}
 
@@ -1609,11 +2620,12 @@ final class TypedBodyBuilder {
 		var paramSrc = expr.parameterSource;
 		var mapKeyId:TypedExprId = mapKey == null ? TypedExprId.NONE : encodeExpr(mapKey);
 		var id = exprKind.length;
+		if (borrowedSource != null && borrowedSource.exists(expr))
+			lastBorrowedExprIds.push(id);
 		exprKind.push(stable ? (cast kind:Int) | TypedBody.STABLE_FLOW_BIT : (cast kind:Int));
 		exprSpanFiles.push(internFile(expr.span.file));
 		exprInts.push(internType(expr.type));
-		exprInts.push(expr.span.start);
-		exprInts.push(expr.span.end);
+		exprInts.push(packSpan(expr.span.start, expr.span.end));
 		exprInts.push(arg0);
 		exprInts.push(arg1);
 		exprInts.push(aux);
@@ -1632,7 +2644,7 @@ final class TypedBodyBuilder {
 		return id;
 	}
 
-	function encodeExpr(expr:TypedExpression):TypedExprId {
+	public function encodeExpr(expr:TypedExpression):TypedExprId {
 		return switch expr.expression {
 			case TIntLiteral(value): emitExpr(expr, KIntLiteral, value, 0, 0);
 			case TInt64Literal(high, low): emitExpr(expr, KInt64Literal, high, low, 0);

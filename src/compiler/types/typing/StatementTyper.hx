@@ -34,13 +34,16 @@ import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.analysis.Scope;
 import compiler.types.analysis.Scope.LocalFunction;
-import compiler.types.TypedAst.TypedCatch;
 import compiler.types.TypedAst.TypedCatchSubject;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedBodyCatch;
+import compiler.types.TypedBody.TypedBodySwitchCase;
+import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.analysis.Scope.LocalBinding;
 import compiler.types.typing.NullSafety.NullSafetyUse;
 import compiler.core.StdlibNames;
@@ -60,8 +63,11 @@ class StatementTyper {
 		this.closureTyper = closureTyper;
 	}
 
-	function alwaysExits(statements:Array<TypedStatement>):Bool
-		return ControlFlow.alwaysExits(statements,
+	inline function b():TypedBodyBuilder
+		return bodyTyper.activeBuilder;
+
+	function alwaysExitsPool(start:Int, count:Int):Bool
+		return ControlFlow.alwaysExitsBuilderPool(b(), start, count,
 			(type, cases) -> bodyTyper.exhaustiveSwitch(type, cases));
 
 	/**
@@ -110,7 +116,7 @@ class StatementTyper {
 	 */
 	function declareInlineFunction(name:String, declared:Null<AstType>,
 			arguments:Array<AstArgument>,
-			body:Array<AstStatement>, lambdaSpan:SourceSpan, declaration:Int, scope:Scope):Array<TypedStatement> {
+			body:Array<AstStatement>, lambdaSpan:SourceSpan, declaration:Int, scope:Scope):Void {
 		scope.defineAs(declaration, name, TDynamic, true, null, false, {arguments: arguments,
 			body: body,
 			outerLocals: scope.visibleLocalNames(),
@@ -122,7 +128,6 @@ class StatementTyper {
 				default: null;
 			}
 		});
-		return [];
 	}
 
 	/**
@@ -181,7 +186,7 @@ class StatementTyper {
 	function declareGenericFunction(name:String, declared:Null<AstType>,
 			arguments:Array<AstArgument>,
 			body:Array<AstStatement>, identity:String, generic:AstLocalGenerics,
-			lambdaSpan:SourceSpan, span:SourceSpan, declaration:Int, scope:Scope, isInline:Bool):Array<TypedStatement> {
+			lambdaSpan:SourceSpan, span:SourceSpan, declaration:Int, scope:Scope, isInline:Bool):Void {
 		var context = session.currentContext,
 			resultSyntax = switch declared {
 				case FunctionType(_, result, _): result;
@@ -203,10 +208,13 @@ class StatementTyper {
 		var closure = closureTyper.typeLambda(arguments, body, identity, lambdaSpan, scope, local.semantic, false,
 			context, local);
 		var declarationScope = scope.captureSnapshot();
-		return local.initialize(binding.local, closure,
+		var initStmts = local.initialize(binding.local, closure,
 			(substitutions, type, key) -> session.withLexicalContext(context,
 			() -> closureTyper.typeLambda(arguments, body, LambdaName.specialization(identity, key), lambdaSpan,
 			declarationScope, type, false, context, null, substitutions)));
+		var builder = b();
+		for (s in initStmts)
+			builder.pushStmt(builder.emitDeferredStmt(s, span));
 	}
 
 	/**
@@ -214,15 +222,16 @@ class StatementTyper {
 	 * (`BindingWalker`): its name's position, or the temporary's own.
 	 */
 	function typeLocalDeclaration(name:String, declared:Null<AstType>, initializer:AstExpression, span:SourceSpan,
-			declaration:Int, scope:Scope, statements:Array<AstStatement>, statementIndex:Int):Array<TypedStatement> {
+			declaration:Int, scope:Scope, statements:Array<AstStatement>, statementIndex:Int):Void {
 		var context = session.currentContext;
 		var localFunction:Null<LocalFunction> = null;
 		// A lambda with a declared result type is bound through a typed local; look through that wrapper.
 		var lambda = initializer;
 		switch initializer {
 			case Lambda(arguments, body, identity, lambdaSpan, isInline, _, generic) if (generic != null):
-				return declareGenericFunction(name, declared, arguments, body, identity, generic, lambdaSpan, span,
+				declareGenericFunction(name, declared, arguments, body, identity, generic, lambdaSpan, span,
 					declaration, scope, isInline == true);
+				return;
 			case BlockExpression(wrapper, Variable(_, _), _) if (wrapper.length == 1):
 				switch wrapper[0] {
 					case VarDeclaration(_, _, wrapped, _, _): lambda = wrapped;
@@ -230,7 +239,8 @@ class StatementTyper {
 				}
 			case Lambda(arguments, body, _, lambdaSpan, true) if (LocalInlineFunctions.expands(initializer)
 				&& !callsThroughClosure(declaration)):
-				return declareInlineFunction(name, declared, arguments, body, lambdaSpan, declaration, scope);
+				declareInlineFunction(name, declared, arguments, body, lambdaSpan, declaration, scope);
+				return;
 			default:
 		}
 		switch lambda {
@@ -267,48 +277,63 @@ class StatementTyper {
 					recursiveCell = context.storage.cell(binding.local);
 				default:
 			}
-		var value = bodyTyper.typeExpression(initializer, scope, declaredType);
+		var builder = b();
+		var valueId = bodyTyper.typeExpressionId(initializer, scope, declaredType);
+		var valueType = builder.exprTypeAt(valueId);
 		// `var x = null` is a `Null<?>` whose `?` the first assignment of a value fills (`Monomorphs`).
-		if (declaredType == null && TypeRelations.equals(value.type, TNull)) {
+		if (declaredType == null && TypeRelations.equals(valueType, TNull)) {
 			var variable = session.monomorphs.create('the type of local "$name"', span);
 			if (variable != null)
 				declaredType = TNullable(variable);
 		}
-		if (declaredType != null)
-			value = bodyTyper.coerce(value, declaredType, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
+		if (declaredType != null) {
+			valueId = bodyTyper.coerceId(valueId, declaredType, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				Assignment(span));
-		else {
-			value = ValueCopy.bind(session, value, value.type);
+			valueType = builder.exprTypeAt(valueId);
+		} else {
+			if (session.relations.isStruct(valueType)) {
+				valueId = builder.encodeExpr(ValueCopy.bind(session, builder.decodeExpr(valueId), valueType));
+				valueType = builder.exprTypeAt(valueId);
+			}
 		}
 		// Its type's empty variables (`var list = []`, `var x = null`) are this local's: one nothing fills is reported by it.
 		if (declared == null)
-			compiler.types.Monomorphs.nameLocal(declaredType != null ? declaredType : value.type, name, span);
-		if (recursiveCell != null && predeclared != null)
-			return [TDeclare(predeclared.local, declaredType, span), TAssign(predeclared.local, value, span)];
-		else if (TypeRelations.equals(value.type, TNull))
+			compiler.types.Monomorphs.nameLocal(declaredType != null ? declaredType : valueType, name, span);
+		if (recursiveCell != null && predeclared != null) {
+			builder.pushStmt(builder.emitDeclare(predeclared.local, declaredType, span));
+			builder.pushStmt(builder.emitAssignId(predeclared.local, valueId, span));
+			return;
+		} else if (TypeRelations.equals(valueType, TNull))
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Null requires an explicit nullable type for local "$name"',
 				span);
-		if (localFunction == null && declared == null)
-			localFunction = aliasedFunction(declaration, value, statements, statementIndex, scope);
-		var binding = predeclared != null ? predeclared : scope.defineAs(declaration, name, value.type, true, null,
+		if (localFunction == null && declared == null && builder.exprKindAt(valueId) == KFunctionRef)
+			localFunction = aliasedFunction(declaration, builder.decodeExpr(valueId), statements, statementIndex,
+				scope);
+		var binding = predeclared != null ? predeclared : scope.defineAs(declaration, name, valueType, true, null,
 			false,
 			localFunction);
-		var pathConstant = KeyPathTyping.known(session, value);
-		if (pathConstant != null && !context.assignedDeclarations.exists(binding.declaration)) {
-			binding.keyPathConstant = pathConstant.name;
-			return [];
+		if (valueType.match(TKeyPath(_, _, _)) && !context.assignedDeclarations.exists(binding.declaration)) {
+			var pathConstant = KeyPathTyping.known(session, builder.decodeExpr(valueId));
+			if (pathConstant != null) {
+				binding.keyPathConstant = pathConstant.name;
+				return;
+			}
 		}
-		scope.setMapKeySourceOf(binding, value.mapKeySource);
+		var mapKeyId = builder.exprMapKeySourceAt(valueId);
+		if (mapKeyId != compiler.types.TypedBody.TypedExprId.NONE)
+			scope.setMapKeySourceOf(binding, builder.decodeExpr(mapKeyId));
+		else
+			scope.setMapKeySourceOf(binding, null);
 		// A local never reassigned holds its initializer: a constructor without arguments is then known by value.
-		var constructor = switch value.expression {
-			case TEnumLiteral(_, index): index;
-			case TEnumConstruct(_, index, arguments) if (arguments.length == 0): index;
+		var constructor = switch builder.exprKindAt(valueId) {
+			case KEnumLiteral: builder.exprArg1At(valueId);
+			case KEnumConstruct if (builder.exprAuxAt(valueId) < 0): builder.exprArg1At(valueId);
 			default: -1;
 		};
 		if (constructor >= 0 && !context.assignedDeclarations.exists(binding.declaration))
 			binding.knownConstructor = constructor;
-		bodyTyper.bindCell(binding, value.type);
-		return [TVar(binding.local, value, span)];
+		bodyTyper.bindCell(binding, valueType);
+		builder.pushStmt(builder.emitVarId(binding.local, valueId, span));
 	}
 
 	/**
@@ -320,10 +345,11 @@ class StatementTyper {
 
 	public function typeSimpleStatement(statement:AstStatement, scope:Scope, result:Null<CompilerType>,
 			statements:Array<AstStatement>,
-			statementIndex:Int):Null<Array<TypedStatement>> {
+			statementIndex:Int):Bool {
 		var context = session.currentContext;
-		return switch statement {
-			case ErrorStatement(_): [];
+		switch statement {
+			case ErrorStatement(_):
+				return true;
 			case UninitializedDeclaration(name, declared, span, nameSpan):
 				var declaredType = (switch (declared) {
 					case InferredType: true;
@@ -333,56 +359,53 @@ class StatementTyper {
 				registerDeclaredType(declaredType);
 				var binding = scope.define(name, declaredType, nameSpan, false);
 				bodyTyper.bindCell(binding, declaredType);
-				[TDeclare(binding.local, declaredType, span)];
+				var builder = b();
+				builder.pushStmt(builder.emitDeclare(binding.local, declaredType, span));
+				return true;
 			case VarDeclaration(name, declared, initializer, span, nameSpan):
 				typeLocalDeclaration(name, declared, initializer, span, nameSpan.start, scope, statements,
 					statementIndex);
+				return true;
 			case TemporaryDeclaration(local, declared, initializer, span):
 				typeLocalDeclaration(local.name, declared, initializer, span, local.declaration, scope, statements,
 					statementIndex);
+				return true;
 			case Return(expression, span):
+				var builder = b();
 				var expected = result == null ? context.inferredResult : result;
-				var value = bodyTyper.typeExpression(expression, scope,
-					expected == null ? null : compiler.types.Monomorphs.expectation(expected)),
-					output:Array<TypedStatement> = [];
+				var valueId = bodyTyper.typeExpressionId(expression, scope,
+					expected == null ? null : compiler.types.Monomorphs.expectation(expected));
+				var valueType = builder.exprTypeAt(valueId);
 				// An unannotated function's result that a `return null` meets first is a `Null<?>`, which a later return fills.
 				if (expected != null && compiler.types.Monomorphs.isUnbound(expected)
-					&& TypeRelations.equals(value.type, TNull)) {
+					&& TypeRelations.equals(valueType, TNull)) {
 					var element = session.monomorphs.create("the type of the null it returns", span);
 					if (element != null)
 						compiler.types.Monomorphs.close(expected, TNullable(element));
 				}
-				var thrown = switch value.expression {
-					case TThrowExpression(thrown): thrown;
-					default: null;
-				};
-				if (thrown != null) {
-					// `return throw e`, and an expression-bodied lambda whose body throws,
-					// never produce a value: a throw statement, which leaves the function's
-					// result to its other returns (or Void) instead of inferring Never.
-					output.push(TThrow(thrown, span));
-				} else if (expected == null && (switch (value.type) {
+				if (builder.exprKindAt(valueId) == KThrowExpression) {
+					builder.pushStmt(builder.emitThrowId(builder.exprArg0At(valueId), span));
+				} else if (expected == null && (switch (valueType) {
 					case TNever: true;
 					default: false;
 				})) {
-					// Likewise a call that never returns, such as the body of `try fail() catch (e:String) 40`.
-					output.push(TExpression(value, span));
+					builder.pushStmt(builder.emitExpressionStmtId(valueId, span));
 				} else if (expected != null && (switch (expected) {
 					case TVoid: true;
 					default: false;
 				}) && context.contextualVoidLambda) {
-					rejectDroppedMustUse(value, span);
-					output.push(TExpression(value, span));
-					output.push(TReturnVoid(span));
+					rejectDroppedMustUseType(valueType, span);
+					builder.pushStmt(builder.emitExpressionStmtId(valueId, span));
+					builder.pushStmt(builder.emitReturnVoid(span));
 				} else {
 					if (expected == null)
-						context.inferredResult = value.type;
+						context.inferredResult = valueType;
 					else
-						value = bodyTyper.coerce(value, expected, "return", DiagnosticCode.TYPE_CONSTRAINT,
+						valueId = bodyTyper.coerceId(valueId, expected, "return", DiagnosticCode.TYPE_CONSTRAINT,
 							Return(span));
-					output.push(TReturn(value, span));
+					builder.pushStmt(builder.emitReturnId(valueId, span));
 				}
-				output;
+				return true;
 			case ReturnVoid(span):
 				var expected = result == null ? context.inferredResult : result;
 				// An unannotated function's result that a `return;` meets first is Void.
@@ -395,30 +418,41 @@ class StatementTyper {
 					default: true;
 				}))
 					fail(DiagnosticCode.TYPE_CONSTRAINT, "Return type mismatch", span);
-				[TReturnVoid(span)];
+				var builder = b();
+				builder.pushStmt(builder.emitReturnVoid(span));
+				return true;
 			case Throw(expression, span):
 				var value = bodyTyper.typeExpression(expression, scope);
 				if (TypeRelations.equals(value.type, TVoid))
 					fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, "Cannot throw a Void value", span);
-				[TThrow(ThrownValue.of(session, bodyTyper, value, span), span)];
+				var builder = b();
+				builder.pushStmt(builder.emitThrow(ThrownValue.of(session, bodyTyper, value, span), span));
+				return true;
 			case Break(span):
 				if (context.loopDepth == 0)
 					fail(DiagnosticCode.LOOP_CONTROL, "break is only valid inside a loop", span);
-				[TBreak(span)];
+				var builder = b();
+				builder.pushStmt(builder.emitBreak(span));
+				return true;
 			case Continue(span):
 				if (context.loopDepth == 0)
 					fail(DiagnosticCode.LOOP_CONTROL, "continue is only valid inside a loop", span);
-				[TContinue(span)];
+				var builder = b();
+				builder.pushStmt(builder.emitContinue(span));
+				return true;
 			case Expression(expression, span):
-				var value = bodyTyper.typeExpression(expression, scope, (switch (result) {
+				var builder = b();
+				var valueId = bodyTyper.typeExpressionId(expression, scope, (switch (result) {
 					case TVoid: true;
 					default: false;
 				})
 					|| context.contextualVoidLambda ? TVoid : null);
-				rejectDroppedMustUse(value, span);
-				[TExpression(value, span)];
-			default: null;
-		};
+				rejectDroppedMustUseType(builder.exprTypeAt(valueId), span);
+				builder.pushStmt(builder.emitExpressionStmtId(valueId, span));
+				return true;
+			default:
+				return false;
+		}
 	}
 
 	/** The target of `_ = value;`, which drops the value. */
@@ -428,9 +462,9 @@ class StatementTyper {
 	 * Rejects dropping `value` when its type is must-use (`MustUse`): by an expression statement, or as the expression body of a
 	 * lambda that returns Void. `_ = value;` drops one on purpose.
 	 */
-	function rejectDroppedMustUse(value:TypedExpression, span:SourceSpan):Void {
+	function rejectDroppedMustUseType(rawType:CompilerType, span:SourceSpan):Void {
 		// Only a nominal type declares it: Never and Dynamic meet every bound, and no value of theirs is must-use.
-		var type = compiler.types.Monomorphs.follow(value.type),
+		var type = compiler.types.Monomorphs.follow(rawType),
 			nominal = switch type {
 				case TInstance(_, _, _): true;
 				default: false;
@@ -442,7 +476,7 @@ class StatementTyper {
 	}
 
 	public function typeIncrement(name:String, delta:Int, span:SourceSpan, reference:Null<AstReference>,
-			scope:Scope):TypedStatement {
+			scope:Scope):TypedStmtId {
 		var written = name;
 		name = sourceTarget(name, span, reference, scope);
 		var dot = name.indexOf("."),
@@ -491,7 +525,7 @@ class StatementTyper {
 				updated = delta > 0 ? new TypedExpression(TAdd(oldValue, one), staticField.type,
 					span) : new TypedExpression(TSub(oldValue, one), staticField.type, span);
 			scope.invalidateExpression(scope.places.staticField(staticField.owner, fieldName, true));
-			return TStaticFieldAssign(staticField.owner, fieldName, updated, span);
+			return b().emitStaticFieldAssign(staticField.owner, fieldName, updated, span);
 		}
 		if (!sameType(current, TInt) && !sameType(current, TFloat))
 			fail(DiagnosticCode.INCREMENT_TARGET, 'Increment requires a numeric local "$name"', span);
@@ -499,9 +533,9 @@ class StatementTyper {
 		if (scope.isCaptured(binding)) {
 			if (!scope.isCellCaptured(binding))
 				fail(DiagnosticCode.MUTABLE_CAPTURE, 'Captured variable "$name" requires mutable capture cells', span);
-			return TCapturedIncrement(name, current, delta, span);
+			return b().emitCapturedIncrement(name, current, delta, span);
 		}
-		return TIncrement(binding.local, current, delta, span);
+		return b().emitIncrement(binding.local, current, delta, span);
 	}
 
 	/**
@@ -531,7 +565,7 @@ class StatementTyper {
 	 * binding; null for any other statement.
 	 */
 	public function typeGeneratedAssignment(statement:AstStatement, scope:Scope,
-			?assigned:AssignedValue):Null<TypedStatement>
+			?assigned:AssignedValue):TypedStmtId
 		return switch statement {
 			case TemporaryAssignment(local, value, span):
 				typeAssignment(local.name, value, span, null, scope, assigned,
@@ -540,7 +574,7 @@ class StatementTyper {
 			case DeclaredAssignment(name, declaration, value, span):
 				typeAssignment(name, value, span, null, scope, assigned,
 					requiredBinding(scope.bindingOf(declaration), name, span));
-			default: null;
+			default: TypedStmtId.NONE;
 		};
 
 	static function requiredBinding(binding:Null<LocalBinding>, name:String, span:SourceSpan):LocalBinding {
@@ -558,18 +592,25 @@ class StatementTyper {
 			default:
 		}
 		var assigned = new AssignedValue(session, span);
-		var generated = typeGeneratedAssignment(assignment, scope, assigned);
-		if (generated != null)
-			return assigned.value(generated);
-		var statement = switch assignment {
-			case Assignment(name, expression, storeSpan, _,
-				reference): typeAssignment(name, expression, storeSpan, reference, scope, assigned);
-			case FieldAssignment(receiver, fieldName, expression, storeSpan):
-				typeFieldAssignment(receiver, fieldName, expression, storeSpan, scope, assigned);
-			case IndexAssignment(array, offset, expression, storeSpan):
-				typeIndexAssignment(array, offset, expression, storeSpan, scope, assigned);
-			default: throw new InternalError("An assignment value holds an assignment");
-		};
+		var builder = bodyTyper.pushBuilder();
+		var statement:TypedStatement;
+		try {
+			var generated = typeGeneratedAssignment(assignment, scope, assigned);
+			var stmtId = if (generated != TypedStmtId.NONE) generated else switch assignment {
+				case Assignment(name, expression, storeSpan, _,
+					reference): typeAssignment(name, expression, storeSpan, reference, scope, assigned);
+				case FieldAssignment(receiver, fieldName, expression, storeSpan):
+					typeFieldAssignment(receiver, fieldName, expression, storeSpan, scope, assigned);
+				case IndexAssignment(array, offset, expression, storeSpan):
+					typeIndexAssignment(array, offset, expression, storeSpan, scope, assigned);
+				default: throw new InternalError("An assignment value holds an assignment");
+			};
+			statement = builder.decodeBuilderStmt(stmtId);
+			bodyTyper.abortBuilder();
+		} catch (e:haxe.Exception) {
+			bodyTyper.abortBuilder();
+			throw e;
+		}
 		return assigned.value(statement);
 	}
 
@@ -586,10 +627,10 @@ class StatementTyper {
 		return assigned == null ? call : assigned.setter(call);
 
 	public function typeAssignment(name:String, expression:AstExpression, span:SourceSpan,
-			reference:Null<AstReference>, scope:Scope, ?assigned:AssignedValue, ?bound:LocalBinding):TypedStatement {
+			reference:Null<AstReference>, scope:Scope, ?assigned:AssignedValue, ?bound:LocalBinding):TypedStmtId {
 		// `_ = value;` evaluates the value and drops it on purpose: `_` names no variable there.
 		if (name == DISCARD && bound == null)
-			return TExpression(bodyTyper.typeExpression(expression, scope), span);
+			return b().emitExpressionStmt(bodyTyper.typeExpression(expression, scope), span);
 		var written = name;
 		name = sourceTarget(name, span, reference, scope);
 		var dot = name.lastIndexOf(".");
@@ -618,7 +659,7 @@ class StatementTyper {
 					var propertyWrite = bodyTyper.accessorPropertyWrite(bodyTyper.implicitReceiver(span, scope), name,
 						expression, span, scope, assigned);
 					if (propertyWrite != null)
-						return TExpression(propertyWrite, span);
+						return b().emitExpressionStmt(propertyWrite, span);
 					PropertyWriteRules.rejectInstanceMutation(session, thisType, name, span);
 					var assignedValue = bodyTyper.typeExpression(expression, scope, instanceField),
 						value = stored(assigned,
@@ -632,8 +673,8 @@ class StatementTyper {
 					FinalFieldRules.rejectInstanceMutation(session, receiver, name, span);
 					if (propertySetter != null) {
 						session.invalidateSetterEffects(propertySetter, name, scope);
-						return TExpression(setterStore(assigned, bodyTyper.propertySetterCall(receiver, propertySetter,
-							value, span)), span);
+						return b().emitExpressionStmt(setterStore(assigned, bodyTyper.propertySetterCall(receiver,
+							propertySetter, value, span)), span);
 					}
 					var receiverPlace = FlowAnalysis.accessPlace(receiver, scope.places, true);
 					scope.invalidateField(name);
@@ -642,7 +683,7 @@ class StatementTyper {
 						scope.invalidateExpression(fieldPlace);
 						scope.refineExpression(fieldPlace, assignmentFlowType(assignedValue.type, instanceField));
 					}
-					return TFieldAssign(receiver, name, session.representation.boundaryCast(value,
+					return b().emitFieldAssign(receiver, name, session.representation.boundaryCast(value,
 						session.representation.resolveField(thisType, name, span).physical),
 						span);
 				}
@@ -664,19 +705,46 @@ class StatementTyper {
 					assigned);
 			}
 			var expected = scope.declaredTypeOf(binding);
+			if (assigned == null) {
+				var builder = b();
+				var assignedId = bodyTyper.typeExpressionId(expression, scope, expected);
+				var assignedType = builder.exprTypeAt(assignedId);
+				var valueId = bodyTyper.coerceId(assignedId, expected, 'local "$name"',
+					DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
+				var valueType = builder.exprTypeAt(valueId);
+				var statement:TypedStmtId;
+				if (scope.isCaptured(binding)) {
+					if (!scope.isCellCaptured(binding))
+						fail(DiagnosticCode.MUTABLE_CAPTURE,
+							'Captured variable "$name" requires mutable capture cells', span);
+					statement = builder.emitCapturedAssignId(name, valueId, span);
+				} else
+					statement = builder.emitAssignId(binding.local, valueId, span);
+				scope.markAssignedBinding(binding);
+				var mapKeyId = builder.exprMapKeySourceAt(valueId);
+				if (mapKeyId != compiler.types.TypedBody.TypedExprId.NONE)
+					scope.setMapKeySourceOf(binding, builder.decodeExpr(mapKeyId));
+				else
+					scope.setMapKeySourceOf(binding, null);
+				scope.invalidateExpressionsForBinding(binding);
+				var flowType = assignmentFlowType(assignedType, valueType);
+				scope.recordAssignmentOf(binding, flowType);
+				scope.refineBinding(binding, flowType);
+				return statement;
+			}
 			var assignedValue = bodyTyper.typeExpression(expression, scope, expected),
 				value = stored(assigned,
 					bodyTyper.coerce(assignedValue, expected, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					Assignment(span)),
 					assignedValue),
-				statement:TypedStatement;
+				statement:TypedStmtId;
 			if (scope.isCaptured(binding)) {
 				if (!scope.isCellCaptured(binding))
 					fail(DiagnosticCode.MUTABLE_CAPTURE, 'Captured variable "$name" requires mutable capture cells',
 						span);
-				statement = TCapturedAssign(name, value, span);
+				statement = b().emitCapturedAssign(name, value, span);
 			} else
-				statement = TAssign(binding.local, value, span);
+				statement = b().emitAssign(binding.local, value, span);
 			scope.markAssignedBinding(binding);
 			scope.setMapKeySourceOf(binding, value.mapKeySource);
 			scope.invalidateExpressionsForBinding(binding);
@@ -696,11 +764,11 @@ class StatementTyper {
 		if (sameType(object.type, TDynamic))
 			return dynamicFieldAssignment(object, fieldName, expression, span, scope, assigned);
 		var methodStore = methodAssignment(object, fieldName, expression, span, scope, assigned);
-		if (methodStore != null)
+		if (methodStore != TypedStmtId.NONE)
 			return methodStore;
 		var propertyWrite = bodyTyper.accessorPropertyWrite(object, fieldName, expression, span, scope, assigned);
 		if (propertyWrite != null)
-			return TExpression(propertyWrite, span);
+			return b().emitExpressionStmt(propertyWrite, span);
 		PropertyWriteRules.rejectInstanceMutation(session, object.type, fieldName, span);
 		rejectFinalAnonymousFieldMutation(object.type, fieldName, span);
 		rejectEnumConstantMutation(object.type, fieldName, span);
@@ -730,14 +798,14 @@ class StatementTyper {
 					setter:Null<String> = platformField == null ? null : platformField.set,
 					propertySetter = setter == null ? ClassProperties.instanceAccessor(session, object.type, fieldName,
 						false, object, span) : null,
-					statement = if (setter != null) TExpression(new TypedExpression(TCall(setter, [object, value]),
-						TVoid, span), span) else {
+					statement = if (setter != null) b().emitExpressionStmt(new TypedExpression(TCall(setter,
+						[object, value]), TVoid, span), span) else {
 							propertySetter != null
-								? TExpression(setterStore(assigned, bodyTyper.propertySetterCall(object,
+								? b().emitExpressionStmt(setterStore(assigned, bodyTyper.propertySetterCall(object,
 								propertySetter, value, span)),
 								span) : {value = session.representation.boundaryCast(value,
 								session.representation.resolveField(object.type, fieldName, span).physical);
-							TFieldAssign(object, fieldName, value, span);
+							b().emitFieldAssign(object, fieldName, value, span);
 							};
 						};
 				if (setter != null) session.invalidateUnknownCall(scope);
@@ -755,15 +823,39 @@ class StatementTyper {
 	}
 
 	public function typeIndexAssignment(array:AstExpression, offset:AstExpression, expression:AstExpression,
-			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):TypedStatement {
-		var declaredArray = bodyTyper.typeExpression(array, scope),
-			typedArray = BodyTyper.unwrapNullable(declaredArray),
+			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):TypedStmtId {
+		var builder = b();
+		if (assigned == null) {
+			var arrId = bodyTyper.typeExpressionId(array, scope);
+			var arrType = builder.exprTypeAt(arrId);
+			switch arrType {
+				case TArray(element):
+					var idxId = bodyTyper.typeExpressionId(offset, scope);
+					if (builder.exprTypeAt(idxId).match(TInt)) {
+						var valId = bodyTyper.coerceId(bodyTyper.typeExpressionId(expression, scope, element), element,
+							"array element", DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
+						scope.invalidateRegion(FlowRegion.ArrayEntries);
+						return builder.emitIndexAssignId(arrId, idxId, valId, span);
+					}
+				default:
+			}
+			// Fallback using already-typed array expression to avoid double-typing.
+			var declaredArray = builder.decodeExpr(arrId);
+			return typeIndexAssignmentOnArray(declaredArray, array, offset, expression, span, scope, assigned);
+		}
+		var declaredArray = bodyTyper.typeExpression(array, scope);
+		return typeIndexAssignmentOnArray(declaredArray, array, offset, expression, span, scope, assigned);
+	}
+
+	function typeIndexAssignmentOnArray(declaredArray:TypedExpression, array:AstExpression, offset:AstExpression,
+			expression:AstExpression, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
+		var typedArray = BodyTyper.unwrapNullable(declaredArray),
 			accessSpan = new SourceSpan(span.file, compiler.syntax.Parser.expressionSpan(array).start,
 				compiler.syntax.Parser.expressionSpan(offset).end + 1);
 		session.nullSafety.checkArrayAccess(declaredArray, accessSpan);
 		var setter = bodyTyper.abstractIndexCall(typedArray, true, [offset, expression], span, scope);
 		if (setter != null)
-			return TExpression(setterStore(assigned, setter), span);
+			return b().emitExpressionStmt(setterStore(assigned, setter), span);
 		var typedIndex = bodyTyper.typeExpression(offset, scope);
 		return switch typedArray.type {
 			case TDynamic:
@@ -774,9 +866,8 @@ class StatementTyper {
 						DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				scope.invalidateRegion(FlowRegion.ArrayEntries);
 				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OPS);
-				TExpression(new TypedExpression(TCall(StdlibNames.DYNAMIC_OPS_SET_INDEX, [typedArray, index, value]),
-					TVoid,
-					span), span);
+				b().emitExpressionStmt(new TypedExpression(TCall(StdlibNames.DYNAMIC_OPS_SET_INDEX,
+					[typedArray, index, value]), TVoid, span), span);
 			case TMap(key, mapValue):
 				DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
 				typedIndex = bodyTyper.coerce(typedIndex, key, "map key", DiagnosticCode.ASSIGNMENT_OR_BINDING,
@@ -789,7 +880,7 @@ class StatementTyper {
 					entry = FlowAnalysis.mapEntryPlace(typedArray, typedIndex, scope.places, true);
 				if (entry != null)
 					scope.refineExpression(entry, mapValue, FlowAnalysis.entryFactsSurviveCalls(scope, typedArray));
-				TMapAssign(typedArray, typedIndex, value, span);
+				b().emitMapAssign(typedArray, typedIndex, value, span);
 			default:
 				typedIndex = ConversionResolver.plainValue(typedIndex, bodyTyper, Index(accessSpan));
 				if ((switch typedIndex.type {
@@ -812,13 +903,13 @@ class StatementTyper {
 				// A stored value can replace any literal-index element reached through an alias.
 				// Drop these transient refinements globally rather than retaining an unsound path fact.
 				scope.invalidateRegion(FlowRegion.ArrayEntries);
-				TIndexAssign(typedArray, typedIndex, value, span);
+				b().emitIndexAssign(typedArray, typedIndex, value, span);
 		};
 	}
 
 	/** `dynamicValue.field = value`: the field is set when the program runs, and the value is boxed. */
 	function dynamicFieldAssignment(object:TypedExpression, fieldName:String, expression:AstExpression, span:SourceSpan,
-			scope:Scope, assigned:Null<AssignedValue>):TypedStatement {
+			scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
 		var assignedValue = bodyTyper.typeExpression(expression, scope),
 			value = stored(assigned, assignedValue, assignedValue);
 		scope.invalidateField(fieldName);
@@ -826,7 +917,7 @@ class StatementTyper {
 	}
 
 	function dynamicFieldStore(object:TypedExpression, fieldName:String, value:TypedExpression,
-			span:SourceSpan):TypedStatement {
+			span:SourceSpan):TypedStmtId {
 		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_ACCESS);
 		var boxed = bodyTyper.coerce(value, TDynamic, 'field "$fieldName"', DiagnosticCode.ASSIGNMENT_OR_BINDING),
 			call = new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_SET_FIELD, [
@@ -834,7 +925,7 @@ class StatementTyper {
 				new TypedExpression(TStringLiteral(fieldName), TString, span),
 				boxed
 			]), TVoid, span);
-		return TExpression(call, span);
+		return b().emitExpressionStmt(call, span);
 	}
 
 	/** A per-case constant is the same for every value of its case, so it is never assigned. */
@@ -851,7 +942,7 @@ class StatementTyper {
 
 	public function typeFieldAssignment(receiverExpression:AstExpression, fieldName:String, expression:AstExpression,
 			span:SourceSpan,
-			scope:Scope, ?assigned:AssignedValue):TypedStatement {
+			scope:Scope, ?assigned:AssignedValue):TypedStmtId {
 		var declaredObject = bodyTyper.typeReceiver(receiverExpression, scope),
 			object = TypeParameterMembers.receiver(session, bodyTyper,
 				bodyTyper.writeReceiver(declaredObject, fieldName,
@@ -862,11 +953,11 @@ class StatementTyper {
 		if (sameType(object.type, TDynamic))
 			return dynamicFieldAssignment(object, fieldName, expression, span, scope, assigned);
 		var methodStore = methodAssignment(object, fieldName, expression, span, scope, assigned);
-		if (methodStore != null)
+		if (methodStore != TypedStmtId.NONE)
 			return methodStore;
 		var propertyWrite = bodyTyper.accessorPropertyWrite(object, fieldName, expression, span, scope, assigned);
 		if (propertyWrite != null)
-			return TExpression(propertyWrite, span);
+			return b().emitExpressionStmt(propertyWrite, span);
 		PropertyWriteRules.rejectInstanceMutation(session, object.type, fieldName, span);
 		rejectFinalAnonymousFieldMutation(object.type, fieldName, span);
 		rejectEnumConstantMutation(object.type, fieldName, span);
@@ -893,16 +984,16 @@ class StatementTyper {
 				var setter:Null<String> = platformField == null ? null : platformField.set,
 					propertySetter = setter == null ? ClassProperties.instanceAccessor(session, object.type, fieldName,
 						false, object, span) : null;
-				var statement = if (setter != null) TExpression(new TypedExpression(TCall(setter, [object, value]),
-					TVoid, span), span) else {
+				var statement = if (setter != null) b().emitExpressionStmt(new TypedExpression(TCall(setter,
+					[object, value]), TVoid, span), span) else {
 						if (propertySetter != null)
-							TExpression(setterStore(assigned,
+							b().emitExpressionStmt(setterStore(assigned,
 								bodyTyper.propertySetterCall(object, propertySetter, value,
 								span)), span)
 								else {
 								value = session.representation.boundaryCast(value,
 									session.representation.resolveField(object.type, fieldName, span).physical);
-								TFieldAssign(object, fieldName, value, span);
+								b().emitFieldAssign(object, fieldName, value, span);
 							}
 					};
 				if (setter != null) session.invalidateUnknownCall(scope);
@@ -920,11 +1011,11 @@ class StatementTyper {
 	}
 
 	function methodAssignment(object:TypedExpression, name:String, expression:AstExpression, span:SourceSpan,
-			scope:Scope, assigned:Null<AssignedValue>):Null<TypedStatement> {
+			scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
 		var owner = TypeValues.memberOwner(object),
 			isStatic = object.expression.match(TClassRef(_));
 		if (owner == null || DynamicMethods.declaration(session, owner, name, isStatic) == null)
-			return null;
+			return TypedStmtId.NONE;
 		var field = DynamicMethods.resolve(session, object, name, span);
 		if (field == null)
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
@@ -938,22 +1029,22 @@ class StatementTyper {
 		if (field.setter != null) {
 			session.invalidateUnknownCall(scope);
 			var call = bodyTyper.propertySetterCall(object, field.setter, value, span);
-			return TExpression(assigned == null ? call : assigned.setter(call), span);
+			return b().emitExpressionStmt(assigned == null ? call : assigned.setter(call), span);
 		}
 		return isStatic ? staticStore(DynamicMethods.staticOwner(session, owner), name, value, source.type, field.type,
 			span, scope, assigned)
-			: TFieldAssign(object, name, session.representation.boundaryCast(value, field.storage.type, object.type),
-			span);
+			: b().emitFieldAssign(object, name,
+			session.representation.boundaryCast(value, field.storage.type, object.type), span);
 	}
 
 	/** A store of `value` to the static `name` of `owner`: a call of its setter where it is a property (`ClassProperties`). */
 	function staticStore(owner:String, name:String, value:TypedExpression, assignedType:CompilerType,
-			storedType:CompilerType, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStatement {
+			storedType:CompilerType, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
 		var setterCall = ClassProperties.writeStatic(session, bodyTyper, owner, name, value, span, scope);
 		if (setterCall != null)
-			return TExpression(setterStore(assigned, setterCall), span);
+			return b().emitExpressionStmt(setterStore(assigned, setterCall), span);
 		refineStaticStore(scope, owner, name, assignedType, storedType);
-		return TStaticFieldAssign(owner, name, value, span);
+		return b().emitStaticFieldAssign(owner, name, value, span);
 	}
 
 	/** A store to a static field replaces what earlier null checks said about it, and about anything reached through it. */
@@ -977,12 +1068,16 @@ class StatementTyper {
 		return TypeRelations.equals(left, right);
 
 	public function typeTry(tryBranch:Array<AstStatement>, catches:Array<AstCatch>, span:SourceSpan, scope:Scope,
-			result:Null<CompilerType>):TypedStatement {
-		var typedCatches:Array<TypedCatch> = [],
+			result:Null<CompilerType>):TypedStmtId {
+		var builder = b(),
+			typedCatches:Array<TypedBodyCatch> = [],
 			catchScopes:Array<Scope> = [],
 			tryScope = new Scope(scope),
-			exceptionalInvalidations = tryScope.trackInvalidations(),
-			typedTry = bodyTyper.typeStatements(tryBranch, tryScope, result);
+			exceptionalInvalidations = tryScope.trackInvalidations();
+		var tryMark = builder.markStmts();
+		bodyTyper.typeStatementsDirect(tryBranch, tryScope, result);
+		var tryCount = builder.stmtStack.length - tryMark;
+		var tryStart = builder.commitStmts(tryMark);
 		for (i in 0...catches.length) {
 			var catchClause = catches[i],
 				loweredCatchType = bodyTyper.lowerType(catchClause.type, catchClause.span);
@@ -1008,22 +1103,21 @@ class StatementTyper {
 			var caught = catchScope.define(catchClause.name, loweredCatchType, catchClause.nameSpan);
 			bodyTyper.bindCell(caught, loweredCatchType);
 			var subject = catchSubject(loweredCatchType);
-			typedCatches.push({
-				local: caught.local,
-				type: loweredCatchType,
-				subject: subject,
-				statements: bodyTyper.typeStatements(catchClause.statements, catchScope, result),
-				span: catchClause.span
-			});
+			var cMark = builder.markStmts();
+			bodyTyper.typeStatementsDirect(catchClause.statements, catchScope, result);
+			var cCount = builder.stmtStack.length - cMark;
+			var cStart = builder.commitStmts(cMark);
+			typedCatches.push(builder.makeCatch(caught.local, loweredCatchType, subject, cStart, cCount,
+				catchClause.span));
 		}
 		var continuing:Array<Scope> = [];
-		if (!alwaysExits(typedTry))
+		if (!alwaysExitsPool(tryStart, tryCount))
 			continuing.push(tryScope);
 		for (i in 0...typedCatches.length)
-			if (!alwaysExits(typedCatches[i].statements))
+			if (!alwaysExitsPool(typedCatches[i].stmtsStart, typedCatches[i].stmtsCount))
 				continuing.push(catchScopes[i]);
 		scope.join(continuing);
-		return TTry(typedTry, typedCatches, span);
+		return builder.emitTry(tryStart, tryCount, typedCatches, span);
 	}
 
 	/**
@@ -1041,71 +1135,86 @@ class StatementTyper {
 
 	public function typeIf(predicate:AstExpression, thenBranch:Array<AstStatement>, elseBranch:Array<AstStatement>,
 			span:SourceSpan, scope:Scope,
-			result:Null<CompilerType>):TypedStatement {
+			result:Null<CompilerType>):TypedStmtId {
 		var typedCondition = ConversionResolver.boolValue(bodyTyper.typeExpression(predicate, scope),
 			bodyTyper, Condition("if"));
 		if (!TypeRelations.equals(typedCondition.type, TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "If condition must be Bool", span);
-		var thenScope = FlowAnalysis.narrowedScope(scope, typedCondition, true, session.isPureCall),
+		var builder = b(),
+			thenScope = FlowAnalysis.narrowedScope(scope, typedCondition, true, session.isPureCall),
 			elseScope = FlowAnalysis.narrowedScope(scope, typedCondition, false, session.isPureCall),
 			mark = session.checkpoint(),
-			typedThen:Array<TypedStatement>,
+			thenMark = builder.markStmts(),
 			thenFailure:Null<CompileError> = null;
 		// The else branch is typed though the then branch failed, as Haxe reports the errors of both.
 		try
-			typedThen = bodyTyper.typeStatements(thenBranch, thenScope, result)
+			bodyTyper.typeStatementsDirect(thenBranch, thenScope, result)
 		catch (error:CompileError) {
 			if (error is DeclarationTypeTable.DeclarationCycle)
 				throw error;
 			session.rewind(mark);
+			builder.truncateStmts(thenMark);
 			thenFailure = error;
-			typedThen = [];
 		}
-		var typedElse = try bodyTyper.typeStatements(elseBranch, elseScope, result) catch (error:CompileError) {
+		var thenCount = builder.stmtStack.length - thenMark;
+		var thenStart = builder.commitStmts(thenMark);
+		var elseMark = builder.markStmts();
+		try
+			bodyTyper.typeStatementsDirect(elseBranch, elseScope, result)
+		catch (error:CompileError) {
+			builder.truncateStmts(elseMark);
 			if (thenFailure == null || (error is DeclarationTypeTable.DeclarationCycle))
 				throw error;
 			throw new CompileError(thenFailure.diagnostic, thenFailure.diagnostics.slice(1).concat(error.diagnostics));
-		};
+		}
+		var elseCount = builder.stmtStack.length - elseMark;
+		var elseStart = builder.commitStmts(elseMark);
 		if (thenFailure != null)
 			throw thenFailure;
 		var continuing:Array<Scope> = [];
-		if (!alwaysExits(typedThen))
+		if (!alwaysExitsPool(thenStart, thenCount))
 			continuing.push(thenScope);
 		if (ControlFlow.elseCanRun(typedCondition)
-			&& (elseBranch.length == 0 || !alwaysExits(typedElse)))
+			&& (elseBranch.length == 0 || !alwaysExitsPool(elseStart, elseCount)))
 			continuing.push(elseScope);
 		scope.join(continuing);
 		if (elseBranch.length == 0 && ControlFlow.elseCanRun(typedCondition)
-			&& alwaysExits(typedThen))
+			&& alwaysExitsPool(thenStart, thenCount))
 			FlowAnalysis.refineAfterGuard(scope, typedCondition, session.isPureCall);
-		return TIf(typedCondition, typedThen, typedElse, span);
+		return builder.emitIf(typedCondition, thenStart, thenCount, elseStart, elseCount, span);
 	}
 
 	public function typeWhile(predicate:AstExpression, body:Array<AstStatement>, span:SourceSpan, scope:Scope,
-			result:Null<CompilerType>):TypedStatement {
+			result:Null<CompilerType>):TypedStmtId {
 		LoopFlow.enter(session, scope, body.concat([Expression(predicate, span)]), null, span);
 		var typedCondition = ConversionResolver.boolValue(bodyTyper.typeExpression(predicate, scope),
 			bodyTyper, Condition("while"));
 		if (!TypeRelations.equals(typedCondition.type, TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "While condition must be Bool", span);
-		var context = session.currentContext;
+		var builder = b(), context = session.currentContext;
 		context.loopDepth++;
 		// The condition is evaluated right before every iteration, so what it proves holds where the body starts.
-		var typedBody = bodyTyper.typeStatements(body,
+		var bodyMark = builder.markStmts();
+		bodyTyper.typeStatementsDirect(body,
 			FlowAnalysis.narrowedScope(scope, typedCondition, true, session.isPureCall), result);
+		var bodyCount = builder.stmtStack.length - bodyMark;
+		var bodyStart = builder.commitStmts(bodyMark);
 		context.loopDepth--;
 		// The loop ends when the condition is false, unless a break leaves it first.
 		if (!AstScan.breaksOut(body))
 			FlowAnalysis.refineAfterGuard(scope, typedCondition, session.isPureCall);
-		return TWhile(typedCondition, typedBody, span);
+		return builder.emitWhile(typedCondition, bodyStart, bodyCount, span);
 	}
 
 	public function typeDoWhile(body:Array<AstStatement>, predicate:AstExpression, span:SourceSpan, scope:Scope,
-			result:Null<CompilerType>):TypedStatement {
+			result:Null<CompilerType>):TypedStmtId {
 		LoopFlow.enter(session, scope, body.concat([Expression(predicate, span)]), null, span);
-		var bodyScope = new Scope(scope), context = session.currentContext;
+		var builder = b(), bodyScope = new Scope(scope), context = session.currentContext;
 		context.loopDepth++;
-		var typedBody = bodyTyper.typeStatements(body, bodyScope, result);
+		var bodyMark = builder.markStmts();
+		bodyTyper.typeStatementsDirect(body, bodyScope, result);
+		var bodyCount = builder.stmtStack.length - bodyMark;
+		var bodyStart = builder.commitStmts(bodyMark);
 		context.loopDepth--;
 		var typedCondition = ConversionResolver.boolValue(bodyTyper.typeExpression(predicate, bodyScope),
 			bodyTyper, Condition("while"));
@@ -1117,12 +1226,12 @@ class StatementTyper {
 			scope.join([bodyScope]);
 		if (!AstScan.breaksOut(body))
 			FlowAnalysis.refineAfterGuard(scope, typedCondition, session.isPureCall);
-		return TDoWhile(typedBody, typedCondition, span);
+		return builder.emitDoWhile(bodyStart, bodyCount, typedCondition, span);
 	}
 
 	public function typeForIn(name:String, valueName:Null<String>, iterable:AstExpression, body:Array<AstStatement>,
 			span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>, scope:Scope,
-			result:Null<CompilerType>):TypedStatement {
+			result:Null<CompilerType>):TypedStmtId {
 		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
 			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
@@ -1221,9 +1330,12 @@ class StatementTyper {
 				default:
 					fail(DiagnosticCode.INDEX_OR_ITERATION, "Key/value for-in requires a Map", span);
 			}
-		var context = session.currentContext;
+		var builder = b(), context = session.currentContext;
 		context.loopDepth++;
-		var typedBody = bodyTyper.typeStatements(body, loopScope, result);
+		var bodyMark = builder.markStmts();
+		bodyTyper.typeStatementsDirect(body, loopScope, result);
+		var bodyCount = builder.stmtStack.length - bodyMark;
+		var bodyStart = builder.commitStmts(bodyMark);
 		context.loopDepth--;
 		var valueLocal:Null<TypedLocal> = valueBinding == null ? null : valueBinding.local;
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
@@ -1231,16 +1343,23 @@ class StatementTyper {
 			var receiver = new TypedExpression(TLocal(held), typedIterable.type, span);
 			var hasNext = IterationProtocol.call(session, receiver, "hasNext");
 			var next = IterationProtocol.call(session, receiver, "next");
-			return TIf(new TypedExpression(TBoolLiteral(true), TBool, span), [
-				TVar(held, typedIterable, span),
-				TWhile(hasNext, [TVar(keyBinding.local, next, span)].concat(typedBody), span)
-			], [], span);
+			var loopMark = builder.markStmts();
+			builder.pushStmt(builder.emitVar(keyBinding.local, next, span));
+			for (i in 0...bodyCount)
+				builder.pushStmt(builder.poolAt(bodyStart + i));
+			var loopCount = builder.stmtStack.length - loopMark;
+			var loopStart = builder.commitStmts(loopMark);
+			var ifMark = builder.markStmts();
+			builder.pushStmt(builder.emitVar(held, typedIterable, span));
+			builder.pushStmt(builder.emitWhile(hasNext, loopStart, loopCount, span));
+			var ifCount = builder.stmtStack.length - ifMark;
+			var ifStart = builder.commitStmts(ifMark);
+			return builder.emitIf(new TypedExpression(TBoolLiteral(true), TBool, span), ifStart, ifCount, 0, 0, span);
 		}
 		if (walk != null)
-			return TForIn(walk.bindsKey ? keyBinding.local : null, walk.bindsKey ? valueLocal : keyBinding.local,
-				walk.map,
-				typedBody, span);
-		return TForIn(keyBinding.local, null, typedIterable, typedBody, span);
+			return builder.emitForIn(walk.bindsKey ? keyBinding.local : null,
+				walk.bindsKey ? valueLocal : keyBinding.local, walk.map, bodyStart, bodyCount, span);
+		return builder.emitForIn(keyBinding.local, null, typedIterable, bodyStart, bodyCount, span);
 	}
 
 	/**
@@ -1249,7 +1368,7 @@ class StatementTyper {
 	 */
 	function typeKeyValueForIn(name:String, keySpan:SourceSpan, valueName:String, valueSpan:SourceSpan,
 			iterable:AstExpression, typedIterable:TypedExpression,
-			body:Array<AstStatement>, span:SourceSpan, scope:Scope, result:Null<CompilerType>):TypedStatement {
+			body:Array<AstStatement>, span:SourceSpan, scope:Scope, result:Null<CompilerType>):TypedStmtId {
 		var iterator = session.temporary("__haxeon_key_value_iterator" + span.start),
 			entry = session.temporary("__haxeon_key_value_entry" + span.start),
 			step:Array<AstStatement> = [
@@ -1286,7 +1405,7 @@ class StatementTyper {
 
 	public function typeSwitch(expression:AstExpression, cases:Array<AstSwitchCase>, defaultBranch:Array<AstStatement>,
 			hasDefault:Bool, span:SourceSpan,
-			scope:Scope, result:Null<CompilerType>):TypedStatement {
+			scope:Scope, result:Null<CompilerType>):TypedStmtId {
 		var tupleElements = TupleSwitch.subjectElements(expression),
 			typedExpression = tupleElements == null ? bodyTyper.typeExpression(expression,
 				scope) : TupleSwitch.typeSubject(bodyTyper, tupleElements, span, scope),
@@ -1310,7 +1429,9 @@ class StatementTyper {
 					span: switchCase.span
 				}];
 		}
-		var typedCases:Array<TypedSwitchCase> = [],
+		var builder = b(),
+			typedCases:Array<TypedSwitchCase> = [],
+			builtCases:Array<TypedBodySwitchCase> = [],
 			caseScopes:Array<Scope> = [],
 			seenCases:Map<String, Bool> = [],
 			caseTyper = new SwitchCaseTyper(bodyTyper);
@@ -1324,12 +1445,14 @@ class StatementTyper {
 					TBool, "switch guard", DiagnosticCode.TYPE_CONSTRAINT, Condition("if"));
 			if (typedGuard != null)
 				caseScope = FlowAnalysis.narrowedScope(caseScope, typedGuard, true, session.isPureCall);
-			var typedBody = bodyTyper.typeStatements(switchCase.statements, caseScope, result);
+			var cMark = builder.markStmts();
+			bodyTyper.typeStatementsDirect(switchCase.statements, caseScope, result);
+			var cCount = builder.stmtStack.length - cMark;
+			var cStart = builder.commitStmts(cMark);
 			caseScopes.push(caseScope);
-			typedCases.push({
-				arms: [for (match in matches) SwitchCaseTyper.arm(match, typedGuard)],
-				statements: typedBody
-			});
+			var arms = [for (match in matches) SwitchCaseTyper.arm(match, typedGuard)];
+			typedCases.push({arms: arms, statements: []});
+			builtCases.push(builder.makeSwitchCase(arms, cStart, cCount));
 		}
 		if (tupleTypes != null && !hasDefault) {
 			var arms = [for (typedCase in typedCases) for (arm in typedCase.arms) arm],
@@ -1398,28 +1521,38 @@ class StatementTyper {
 				unmatchedEnumAbstract = bodyTyper.unmatchedValue(typedExpression.type, span);
 				var nullArm = SwitchNullCoverage.nullAccessArm(typedExpression, seenCases, span);
 				if (nullArm != null) {
-					typedCases.push({arms: [nullArm], statements: [TThrow(SwitchNullCoverage.nullAccess(span), span)]});
+					var nullMark = builder.markStmts();
+					builder.pushStmt(builder.emitThrow(SwitchNullCoverage.nullAccess(span), span));
+					var nullStart = builder.commitStmts(nullMark);
+					typedCases.push({arms: [nullArm], statements: []});
+					builtCases.push(builder.makeSwitchCase([nullArm], nullStart, 1));
 					caseScopes.push(new Scope(scope));
 				}
 			}
 		}
 		var defaultScope = new Scope(scope),
-			typedDefault = bodyTyper.typeStatements(defaultBranch, defaultScope, result),
+			defMark = builder.markStmts(),
 			continuing:Array<Scope> = [];
+		bodyTyper.typeStatementsDirect(defaultBranch, defaultScope, result);
+		var defCount = builder.stmtStack.length - defMark;
+		var defStart = builder.commitStmts(defMark);
 		if (unmatchedEnumAbstract != null) {
-			typedDefault = [TThrow(unmatchedEnumAbstract, span)];
+			var unmMark = builder.markStmts();
+			builder.pushStmt(builder.emitThrow(unmatchedEnumAbstract, span));
+			defStart = builder.commitStmts(unmMark);
+			defCount = 1;
 			hasDefault = true;
 		}
-		for (i in 0...typedCases.length)
-			if (!alwaysExits(typedCases[i].statements))
+		for (i in 0...builtCases.length)
+			if (!alwaysExitsPool(builtCases[i].stmtsStart, builtCases[i].stmtsCount))
 				continuing.push(caseScopes[i]);
 		if (hasDefault) {
-			if (!alwaysExits(typedDefault))
+			if (!alwaysExitsPool(defStart, defCount))
 				continuing.push(defaultScope);
 		} else if (tupleTypes == null && !bodyTyper.exhaustiveSwitch(typedExpression.type, typedCases))
 			continuing.push(scope);
 		scope.join(continuing);
-		return TSwitch(typedExpression, typedCases, typedDefault, hasDefault, span);
+		return builder.emitSwitch(typedExpression, builtCases, defStart, defCount, hasDefault, span);
 	}
 
 

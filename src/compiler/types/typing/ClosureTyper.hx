@@ -342,10 +342,6 @@ class ClosureTyper {
 			bodyTyper.bindCell(parameters[i], lambdaArguments[i].type);
 		var variantFrame = variantSubstitutions == null && generic == null ? null
 			: session.monomorphs.begin(session.closureConversion.mark());
-		var typedBody = bodyTyper.typeStatements(body, typedBodyScope, expectedFunction == null
-			|| inferContextualResult ? null : expectedFunction.result),
-			inferredResult:CompilerType;
-		// On the body as typed (`ClosureEscapes`): the lambda's own closure parameters, and which closures it captures it keeps.
 		var flags = lambdaFlags(arguments, expectedFunction == null ? null : expectedFunction.flags),
 			checkedParameters:Array<CheckedParameter> = [
 				for (index in 0...arguments.length)
@@ -357,14 +353,43 @@ class ClosureTyper {
 				for (capture in captures)
 					if (compiler.types.Monomorphs.follow(capture.type).match(TFunction(_, _, _))) capture.field
 			],
-			keptCaptures = ClosureEscapes.check(typedBody, checkedParameters, capturedClosures,
-				context.borrowedArguments,
+			needsEscapeCheck = checkedParameters.length > 0 || capturedClosures.length > 0;
+		var compactBody:Null<compiler.types.TypedBody> = null;
+		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
+		if (body.length > 0) {
+			var b = bodyTyper.pushBuilder(needsEscapeCheck ? context.borrowedArguments : null);
+			usedBuilder = b;
+			try {
+				var mark = b.markStmts();
+				bodyTyper.typeStatementsDirect(body, typedBodyScope, expectedFunction == null
+					|| inferContextualResult ? null : expectedFunction.result);
+				var count = b.stmtStack.length - mark;
+				var start = b.commitStmts(mark);
+				compactBody = bodyTyper.finishBuilder(start, count);
+			} catch (error:haxe.Exception) {
+				bodyTyper.abortBuilder();
+				throw error;
+			}
+			if (compactBody.rootCount == 0) {
+				compactBody.release();
+				compactBody = null;
+			}
+		}
+		var inferredResult:CompilerType;
+		// On the body as typed (`ClosureEscapes`): the lambda's own closure parameters, and which closures it captures it keeps.
+		var keptCaptures = if (needsEscapeCheck && compactBody != null && usedBuilder != null) {
+			var decodedBorrowed = new haxe.ds.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool>();
+			var decodedForEscapes = compactBody.decodeWithBorrowed(usedBuilder.lastBorrowedExprIds,
+				decodedBorrowed);
+			ClosureEscapes.check(decodedForEscapes, checkedParameters, capturedClosures, decodedBorrowed,
 				context.lambdaKeeps, false);
+		} else new Map();
 		if (session.recordsLambdaTrailingValues && span.generatedReason == null
 			&& compiler.syntax.AstPredicates.endsInExpression(body))
 			session.output.records.lambdaTrailingValues.push({
 				span: span,
-				arrowAgrees: context.contextualVoidLambda || endsInVoid(typedBody)
+				arrowAgrees: context.contextualVoidLambda
+					|| (compactBody != null && endsInVoid(compactBody.decode()))
 			});
 		if (expectedFunction != null && !inferContextualResult)
 			inferredResult = expectedFunction.result;
@@ -380,15 +405,18 @@ class ClosureTyper {
 				compiler.types.Monomorphs.unify(inferredResult, variable);
 		}
 		if (variantFrame != null) {
-			typedBody = bodyTyper.settleMonomorphs(variantFrame, typedBody);
+			if (compactBody != null)
+				compactBody = bodyTyper.settleMonomorphsBody(variantFrame, compactBody);
+			else
+				bodyTyper.settleMonomorphs(variantFrame, []);
 			inferredResult = session.monomorphs.settled(inferredResult);
 		}
 		context.expectedReturnType = inferredResult;
 		if ((switch (inferredResult) {
 			case TVoid: false;
 			default: true;
-		}) && !ControlFlow.returnsOnEveryPath(typedBody,
-			(type, cases) -> bodyTyper.exhaustiveSwitch(type, cases)))
+		}) && (compactBody == null || !ControlFlow.returnsOnEveryPathBody(compactBody,
+			(type, cases) -> bodyTyper.exhaustiveSwitch(type, cases))))
 			fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function $lambdaName does not return on every path', span);
 		var lambdaCells = context.storage.cells.copy(),
 			lambdaCellTypes = context.storage.types.copy(),
@@ -399,8 +427,12 @@ class ClosureTyper {
 				+ '${outerContext.name}:$capturedIdentity';
 		if (environment != null)
 			session.closureConversion.addEnvironment(environment, captures);
-		var compactBody:Null<compiler.types.TypedBody> = !session.keepsCheckedBodies
-			&& typedBody.length > 0 ? bodyTyper.encodeBody(typedBody) : null;
+		var decodedStatements:Array<compiler.types.TypedAst.TypedStatement> = [];
+		if (session.keepsCheckedBodies && compactBody != null) {
+			decodedStatements = compactBody.decode();
+			compactBody.release();
+			compactBody = null;
+		}
 		session.closureConversion.addFunction({
 			name: lambdaName,
 			role: LambdaFunction,
@@ -411,7 +443,7 @@ class ClosureTyper {
 			isConstructor: false,
 			arguments: lambdaArguments,
 			result: inferredResult,
-			statements: compactBody != null ? [] : typedBody,
+			statements: decodedStatements,
 			body: compactBody,
 			cells: lambdaCells,
 			cellCaptures: copyMap(captureCells),

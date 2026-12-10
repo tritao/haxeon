@@ -5,6 +5,7 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.TypedBody;
+import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.TypedChildren;
@@ -60,6 +61,201 @@ class ControlFlow {
 	public static function returnsOnEveryPathBody(body:TypedBody,
 			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool
 		return alwaysTerminatesBody(body, body.rootStart, body.rootCount, exhaustive, false, true);
+
+	/** Columnar `alwaysExits` on a committed `TypedBodyBuilder` statement pool range. */
+	public static function alwaysExitsBuilderPool(builder:TypedBodyBuilder, start:Int, count:Int,
+			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool
+		return alwaysTerminatesBuilderPool(builder, start, count, exhaustive, true, false);
+
+	/** Columnar `alwaysReturns` on an in-progress `TypedBodyBuilder.stmtStack[mark...mark+count]` slice. */
+	public static function alwaysReturnsBuilderStack(builder:TypedBodyBuilder, mark:Int, count:Int,
+			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool {
+		var stack = builder.stmtStack;
+		for (i in 0...count)
+			if (stmtTerminatesBuilder(builder, stack[mark + i], exhaustive, false, false, true))
+				return true;
+		return false;
+	}
+
+	/** Columnar `alwaysReturnsOutsideTry` on an in-progress `TypedBodyBuilder.stmtStack[mark...mark+count]` slice. */
+	public static function alwaysReturnsOutsideTryBuilderStack(builder:TypedBodyBuilder, mark:Int, count:Int,
+			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool {
+		var stack = builder.stmtStack;
+		for (i in 0...count)
+			if (stmtTerminatesBuilder(builder, stack[mark + i], exhaustive, false, false, false))
+				return true;
+		return false;
+	}
+
+	static function alwaysTerminatesBuilderPool(builder:TypedBodyBuilder, start:Int, count:Int,
+			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool, loopExit:Bool, complete:Bool,
+			countTry:Bool = true):Bool {
+		for (i in 0...count)
+			if (stmtTerminatesBuilder(builder, builder.poolAt(start + i), exhaustive, loopExit, complete, countTry))
+				return true;
+		return false;
+	}
+
+	static function stmtTerminatesBuilder(builder:TypedBodyBuilder, id:TypedStmtId,
+			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool, loopExit:Bool, complete:Bool,
+			countTry:Bool):Bool {
+		switch builder.stmtKindAt(id) {
+			case SReturn | SReturnVoid | SThrow:
+				return true;
+			case SBreak | SContinue if (loopExit):
+				return true;
+			case SExpression:
+				var exprId:TypedExprId = builder.stmtArg0At(id);
+				if (builder.exprTypeAt(exprId).match(TNever))
+					return true;
+			case SIf:
+				var condId:TypedExprId = builder.stmtArg0At(id);
+				var meta = builder.stmtArg1At(id);
+				var thenStart = builder.poolAt(meta), thenCount = builder.poolAt(meta + 1);
+				var elseStart = builder.poolAt(meta + 2), elseCount = builder.poolAt(meta + 3);
+				var isTrueLit = builder.exprKindAt(condId) == KBoolLiteral && builder.exprArg0At(condId) != 0;
+				if ((complete || loopExit) && isTrueLit) {
+					if (alwaysTerminatesBuilderPool(builder, thenStart, thenCount, exhaustive, loopExit, complete,
+						countTry))
+						return true;
+				} else if (elseCount > 0
+					&& alwaysTerminatesBuilderPool(builder, thenStart, thenCount, exhaustive, loopExit, complete,
+					countTry)
+					&& alwaysTerminatesBuilderPool(builder, elseStart, elseCount, exhaustive, loopExit, complete,
+					countTry))
+					return true;
+			case SDoWhile:
+				if (alwaysTerminatesBuilderPool(builder, builder.stmtArg1At(id), builder.stmtArg2At(id), exhaustive,
+					loopExit, complete, countTry))
+					return true;
+			case SWhile:
+				var condId:TypedExprId = builder.stmtArg0At(id);
+				if ((loopExit || complete) && builder.exprKindAt(condId) == KBoolLiteral
+					&& builder.exprArg0At(condId) != 0) {
+					var bStart = builder.stmtArg1At(id), bCount = builder.stmtArg2At(id);
+					var hasBreakExpr = false;
+					for (e in 0...builder.exprCount)
+						if (builder.exprKindAt(e) == KBreakExpression) {
+							hasBreakExpr = true;
+							break;
+						}
+					if (!hasBreakExpr && !canBreakBuilderLoop(builder, bStart, bCount))
+						return true;
+				}
+			case STry if (countTry):
+				var tryStart = builder.stmtArg0At(id), tryCount = builder.stmtArg1At(id);
+				var meta = builder.stmtArg2At(id);
+				var cStart = builder.poolAt(meta), cCount = builder.poolAt(meta + 1);
+				var catchTable = builder.catchesTable();
+				if (cCount > 0 && catchTable != null
+					&& alwaysTerminatesBuilderPool(builder, tryStart, tryCount, exhaustive, loopExit, complete)) {
+					var allCatches = true;
+					for (c in 0...cCount) {
+						var caught = catchTable[cStart + c];
+						if (!alwaysTerminatesBuilderPool(builder, caught.stmtsStart, caught.stmtsCount, exhaustive,
+							loopExit, complete)) {
+							allCatches = false;
+							break;
+						}
+					}
+					if (allCatches)
+						return true;
+				}
+			case SSwitch:
+				var subjId:TypedExprId = builder.stmtArg0At(id);
+				var meta = builder.stmtArg1At(id);
+				var hasDefault = builder.stmtArg2At(id) != 0;
+				var cStart = builder.poolAt(meta), cCount = builder.poolAt(meta + 1);
+				var defStart = builder.poolAt(meta + 2), defCount = builder.poolAt(meta + 3);
+				var caseTable = builder.switchCasesTable();
+				var armTable = builder.switchArmsTable();
+				var allCases = true;
+				if (caseTable != null)
+					for (c in 0...cCount) {
+						var sc = caseTable[cStart + c];
+						if (!alwaysTerminatesBuilderPool(builder, sc.stmtsStart, sc.stmtsCount, exhaustive, loopExit,
+							complete, countTry)) {
+							allCases = false;
+							break;
+						}
+					}
+				if (allCases) {
+					var covered = if (hasDefault) alwaysTerminatesBuilderPool(builder, defStart, defCount, exhaustive,
+						loopExit, complete, countTry);
+					else {
+						var hasCatchAll = false;
+						if (complete && caseTable != null && armTable != null)
+							for (c in 0...cCount) {
+								var sc = caseTable[cStart + c];
+								for (a in 0...sc.armsCount) {
+									var arm = armTable[sc.armsStart + a];
+									if (arm.guardExpr == TypedExprId.NONE && arm.isCatchAll) {
+										hasCatchAll = true;
+										break;
+									}
+								}
+								if (hasCatchAll)
+									break;
+							}
+						if (hasCatchAll || builder.exprKindAt(subjId) == KTuple)
+							true;
+						else
+							exhaustive(builder.exprTypeAt(subjId),
+								builder.decodeSwitchCasesForExhaustive(cStart, cCount));
+					};
+					if (covered)
+						return true;
+				}
+			default:
+		}
+		return false;
+	}
+
+	static function canBreakBuilderLoop(builder:TypedBodyBuilder, start:Int, count:Int):Bool {
+		for (i in 0...count) {
+			var id:TypedStmtId = builder.poolAt(start + i);
+			switch builder.stmtKindAt(id) {
+				case SBreak:
+					return true;
+				case SIf:
+					var meta = builder.stmtArg1At(id);
+					if (canBreakBuilderLoop(builder, builder.poolAt(meta), builder.poolAt(meta + 1))
+						|| canBreakBuilderLoop(builder, builder.poolAt(meta + 2), builder.poolAt(meta + 3)))
+						return true;
+				case STry:
+					if (canBreakBuilderLoop(builder, builder.stmtArg0At(id), builder.stmtArg1At(id)))
+						return true;
+					var meta = builder.stmtArg2At(id);
+					var catchTable = builder.catchesTable();
+					if (catchTable != null) {
+						var cStart = builder.poolAt(meta), cCount = builder.poolAt(meta + 1);
+						for (j in 0...cCount) {
+							var c = catchTable[cStart + j];
+							if (canBreakBuilderLoop(builder, c.stmtsStart, c.stmtsCount))
+								return true;
+						}
+					}
+				case SDefer:
+					if (canBreakBuilderLoop(builder, builder.stmtArg0At(id), builder.stmtArg1At(id)))
+						return true;
+				case SSwitch:
+					var meta = builder.stmtArg1At(id);
+					var caseTable = builder.switchCasesTable();
+					if (caseTable != null) {
+						var cStart = builder.poolAt(meta), cCount = builder.poolAt(meta + 1);
+						for (j in 0...cCount) {
+							var sc = caseTable[cStart + j];
+							if (canBreakBuilderLoop(builder, sc.stmtsStart, sc.stmtsCount))
+								return true;
+						}
+					}
+					if (canBreakBuilderLoop(builder, builder.poolAt(meta + 2), builder.poolAt(meta + 3)))
+						return true;
+				default:
+			}
+		}
+		return false;
+	}
 
 	static function alwaysTerminatesBody(body:TypedBody, start:Int, count:Int,
 			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool, loopExit:Bool, complete:Bool,

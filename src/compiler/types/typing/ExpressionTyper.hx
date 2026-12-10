@@ -38,6 +38,8 @@ import compiler.types.analysis.Scope;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedExpressionKind;
@@ -87,6 +89,307 @@ class ExpressionTyper {
 		var result = typeExpressionIn(expression, scope, expectedType, inferDynamicLambdaResult);
 		context.flowScope = outer;
 		return result;
+	}
+
+	public function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExprId {
+		if (!session.hasBody() || session.currentContext.nullSafetyMode != Loose)
+			return typeExpressionInId(expression, scope, expectedType, inferDynamicLambdaResult);
+		var context = session.currentContext, outer = context.flowScope;
+		context.flowScope = scope;
+		var result = typeExpressionInId(expression, scope, expectedType, inferDynamicLambdaResult);
+		context.flowScope = outer;
+		return result;
+	}
+
+	function typeExpressionInId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (expectedType != null && session.monomorphs.active())
+			expectedType = compiler.types.Monomorphs.expectation(expectedType);
+		return switch expression {
+			case AnnotatedExpression(NullableOnly, Conditional(Equal(value, NullLiteral(_), _), _, otherwise, _), _)
+				if (!StructurePatterns.keepsNullBranch(b.exprTypeAt(typeExpressionId(value, scope)))):
+				typeExpressionId(otherwise, scope, expectedType, inferDynamicLambdaResult);
+			case AnnotatedExpression(metadata, inner, _):
+				session.currentContext.scopeMetadata(metadata, 1);
+				var value:TypedExprId;
+				try
+					value = typeExpressionId(inner, scope, expectedType, inferDynamicLambdaResult)
+				catch (error:haxe.Exception) {
+					session.currentContext.scopeMetadata(metadata, -1);
+					throw error;
+				}
+				session.currentContext.scopeMetadata(metadata, -1);
+				value;
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				StringLiteral(_, _), BoolLiteral(_, _), NullLiteral(_), Unreachable(_), EmptyExpression(_),
+				ErrorExpression(_):
+				typeLiteralId(expression, expectedType);
+			case Variable(name, span, reference):
+				bodyTyper.typeVariableExpressionId(name, span, reference, scope, expectedType);
+			case TemporaryVariable(local, span):
+				bodyTyper.typeBoundVariableId(scope.bindingOfTemporary(local), local.name, span, scope, expectedType);
+			case DeclaredVariable(name, declaration, span):
+				bodyTyper.typeBoundVariableId(scope.bindingOf(declaration), name, span, scope, expectedType);
+			case Member(object, name, span):
+				bodyTyper.typeMemberId(object, name, span, scope);
+			case Index(array, offset, span):
+				typeIndexId(array, offset, span, scope);
+			case ArrayLiteral(values, span) if (expectedType != null):
+				typeArrayLiteralId(values, span, scope, expectedType);
+			case Call(name, arguments, span, reference):
+				bodyTyper.typeCallId(name, arguments, span, reference, scope, expectedType);
+			case MethodCall(object, name, arguments, span):
+				bodyTyper.typeMethodCallId(object, name, arguments, span, scope, expectedType);
+			case BlockExpression(statements, result, span):
+				bodyTyper.typeBlockExpressionId(statements, result, span, scope, expectedType);
+			case BreakExpression(span):
+				if (session.currentContext.loopDepth == 0)
+					fail(DiagnosticCode.LOOP_CONTROL, "break is only valid inside a loop", span);
+				b.emitBreakExprId(span);
+			case ContinueExpression(span):
+				if (session.currentContext.loopDepth == 0)
+					fail(DiagnosticCode.LOOP_CONTROL, "continue is only valid inside a loop", span);
+				b.emitContinueExprId(span);
+			case Not(value, span):
+				var vId = typeExpressionId(value, scope);
+				if (b.exprTypeAt(vId).match(TBool))
+					b.emitUnary(KNot, vId, TBool, span);
+				else
+					b.encodeExpr(logicalNotTyped(b.decodeExpr(vId), span, scope));
+			case Negate(value, span) if (expectedType == null || !isSizedInteger(expectedType)):
+				var expected = (switch (expectedType) {
+					case TInt64, TNativeScalar("f32"): expectedType;
+					default: null;
+				});
+				var vId = typeExpressionId(value, scope, expected);
+				var vt = b.exprTypeAt(vId);
+				if (vt.match(TInt) || vt.match(TFloat))
+					b.emitUnary(KNegate, vId, vt, span);
+				else
+					b.encodeExpr(negateTyped(b.decodeExpr(vId), span, scope));
+			case Add(left, right, span) if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBinaryId(left, right, scope, KAdd, span, expectedType);
+			case Sub(left, right, span) if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBinaryId(left, right, scope, KSub, span, expectedType);
+			case Mul(left, right, span) if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBinaryId(left, right, scope, KMul, span, expectedType);
+			case Div(left, right, span) if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastDivId(left, right, scope, span);
+			case Mod(left, right, span) if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBinaryId(left, right, scope, KMod, span, expectedType);
+			case BitAnd(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBitwiseId(left, right, scope, 0, KBitAnd, span);
+			case BitXor(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBitwiseId(left, right, scope, 1, KBitXor, span);
+			case BitOr(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBitwiseId(left, right, scope, 2, KBitOr, span);
+			case ShiftLeft(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBitwiseId(left, right, scope, 3, KShiftLeft, span);
+			case ShiftRight(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBitwiseId(left, right, scope, 4, KShiftRight, span);
+			case UnsignedShiftRight(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastBitwiseId(left, right, scope, 5, KUnsignedShiftRight, span);
+			case Less(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastOrderId(left, right, scope, 0, KLess, false, span);
+			case LessEqual(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastOrderId(left, right, scope, 1, KLessEqual, false, span);
+			case Greater(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastOrderId(left, right, scope, 0, KLess, true, span);
+			case GreaterEqual(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastOrderId(left, right, scope, 1, KLessEqual, true, span);
+			case Equal(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastEqualityId(left, right, scope, false, span);
+			case NotEqual(left, right, span)
+				if (!left.match(HexBitsLiteral(_, _)) && !right.match(HexBitsLiteral(_, _))):
+				fastEqualityId(left, right, scope, true, span);
+			default:
+				b.encodeExpr(typeExpressionIn(expression, scope, expectedType, inferDynamicLambdaResult));
+		};
+	}
+
+	function logicalNotTyped(typed:TypedExpression, span:SourceSpan, scope:Scope):TypedExpression {
+		var overloaded = callResolver.typeAbstractOperator("!", [typed], span, scope);
+		if (overloaded != null)
+			return overloaded;
+		typed = ConversionResolver.boolValue(typed, bodyTyper, Operand(span));
+		if (!sameType(typed.type, TBool))
+			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical negation requires Bool", span);
+		return new TypedExpression(TNot(typed), TBool, span);
+	}
+
+	function fastBinaryId(left:AstExpression, right:AstExpression, scope:Scope, kind:TypedExprKind, span:SourceSpan,
+			expected:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lId = typeExpressionId(left, scope);
+		var rId = typeExpressionId(right, scope);
+		var lt = b.exprTypeAt(lId), rt = b.exprTypeAt(rId);
+		if (lt.match(TInt) && rt.match(TInt))
+			return b.emitBinary(kind, lId, rId, TInt, span);
+		if (kind != KMod && lt.match(TFloat) && rt.match(TFloat))
+			return b.emitBinary(kind, lId, rId, TFloat, span);
+		if (kind == KAdd && lt.match(TString) && rt.match(TString))
+			return b.emitBinary(KAdd, lId, rId, TString, span);
+		var l = b.decodeExpr(lId), r = b.decodeExpr(rId);
+		return b.encodeExpr(switch kind {
+			case KAdd: arithmeticTyped(l, r, scope, true, span, expected);
+			case KSub: arithmeticTyped(l, r, scope, false, span, expected);
+			case KMul: numericTyped(l, r, scope, 2, span);
+			case KMod: moduloTyped(l, r, scope, span);
+			default: throw new InternalError("Unexpected binary kind");
+		});
+	}
+
+	function fastDivId(left:AstExpression, right:AstExpression, scope:Scope, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lId = typeExpressionId(left, scope);
+		var rId = typeExpressionId(right, scope);
+		var lt = b.exprTypeAt(lId), rt = b.exprTypeAt(rId);
+		if (lt.match(TFloat) && rt.match(TFloat))
+			return b.emitBinary(KDiv, lId, rId, TFloat, span);
+		if (lt.match(TInt) && rt.match(TInt))
+			return b.emitBinary(KDiv, b.emitIntToFloatId(lId, b.exprSpanAt(lId)),
+				b.emitIntToFloatId(rId, b.exprSpanAt(rId)), TFloat, span);
+		return b.encodeExpr(numericTyped(b.decodeExpr(lId), b.decodeExpr(rId), scope, 3, span));
+	}
+
+	function fastBitwiseId(left:AstExpression, right:AstExpression, scope:Scope, operation:Int, kind:TypedExprKind,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lId = typeExpressionId(left, scope);
+		var rId = typeExpressionId(right, scope);
+		if (b.exprTypeAt(lId).match(TInt) && b.exprTypeAt(rId).match(TInt))
+			return b.emitBinary(kind, lId, rId, TInt, span);
+		return b.encodeExpr(bitwiseTyped(b.decodeExpr(lId), b.decodeExpr(rId), scope, operation, span));
+	}
+
+	function fastOrderId(left:AstExpression, right:AstExpression, scope:Scope, operation:Int, kind:TypedExprKind,
+			reversed:Bool, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lId = typeExpressionId(left, scope);
+		var lt = b.exprTypeAt(lId);
+		var rId = typeExpressionId(right, scope, lt);
+		var rt = b.exprTypeAt(rId);
+		if ((lt.match(TInt) && rt.match(TInt)) || (lt.match(TFloat) && rt.match(TFloat)))
+			return reversed ? b.emitBinary(kind, rId, lId, TBool, span) : b.emitBinary(kind, lId, rId, TBool, span);
+		return b.encodeExpr(comparisonTyped(b.decodeExpr(lId), b.decodeExpr(rId), scope, operation, span,
+			reversed ? (operation == 0 ? ">" : ">=") : null, reversed));
+	}
+
+	function fastEqualityId(left:AstExpression, right:AstExpression, scope:Scope, negated:Bool,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lId = typeExpressionId(left, scope);
+		var lt = b.exprTypeAt(lId);
+		var rId = typeExpressionId(right, scope, lt);
+		var rt = b.exprTypeAt(rId);
+		var simple = (lt.match(TInt) && rt.match(TInt)) || (lt.match(TFloat) && rt.match(TFloat))
+			|| (lt.match(TBool) && rt.match(TBool)) || (lt.match(TString) && rt.match(TString));
+		if (simple) {
+			var eqId = b.emitBinary(KEqual, lId, rId, TBool, span);
+			return negated ? b.emitUnary(KNot, eqId, TBool, span) : eqId;
+		}
+		if (lt.match(TNullable(_)) && rt.match(TNull) && b.exprKindAt(rId) == KNullLiteral) {
+			var wrapped = b.emitNullableWrapId(rId, lt, b.exprSpanAt(rId));
+			var eqId = b.emitBinary(KEqual, lId, wrapped, TBool, span);
+			return negated ? b.emitUnary(KNot, eqId, TBool, span) : eqId;
+		}
+		if (lt.match(TNull) && rt.match(TNullable(_)) && b.exprKindAt(lId) == KNullLiteral) {
+			var wrapped = b.emitNullableWrapId(lId, rt, b.exprSpanAt(lId));
+			var eqId = b.emitBinary(KEqual, wrapped, rId, TBool, span);
+			return negated ? b.emitUnary(KNot, eqId, TBool, span) : eqId;
+		}
+		var l = b.decodeExpr(lId), r = b.decodeExpr(rId);
+		return b.encodeExpr(negated ? notEqualTyped(l, r, scope, span) : comparisonTyped(l, r, scope, 2, span, "==",
+			false));
+	}
+
+	function typeIndexId(array:AstExpression, offset:AstExpression, span:SourceSpan, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var arrId = typeExpressionId(array, scope);
+		var arrType = b.exprTypeAt(arrId);
+		switch arrType {
+			case TArray(elem):
+				var idxId = typeExpressionId(offset, scope);
+				if (b.exprTypeAt(idxId).match(TInt))
+					return b.emitIndexIds(arrId, idxId, elem, span);
+				return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), b.decodeExpr(idxId), array, offset, span,
+					scope));
+			default:
+		}
+		return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), null, array, offset, span, scope));
+	}
+
+	function typeArrayLiteralId(values:Array<AstExpression>, span:SourceSpan, scope:Scope,
+			expectedType:CompilerType):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		switch expectedType {
+			case TArray(_) if (values.length == 0):
+				return b.emitArrayLiteralIds(0, 0, expectedType, span);
+			case TArray(elem) if (!session.monomorphs.active() || !compiler.types.Monomorphs.contains(elem)):
+				var mark = b.markExprs();
+				for (v in values) {
+					var vId = bodyTyper.coerceId(typeExpressionId(v, scope, elem), elem, "array element",
+						DiagnosticCode.VALUE_CONVERSION);
+					b.pushExpr(vId);
+				}
+				var count = b.exprStack.length - mark;
+				var start = b.commitExprs(mark);
+				return b.emitArrayLiteralIds(start, count, expectedType, span);
+			default:
+		}
+		return b.encodeExpr(typeArrayLiteral(values, span, scope, expectedType));
+	}
+
+	function typeLiteralId(expression:AstExpression, expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		switch expectedType {
+			case TNullable(element = TNativeScalar(_) | TInt64): expectedType = element;
+			default:
+		}
+		return switch expression {
+			case IntegerLiteral(value, span) if (expectedType != null && expectedType.match(TNativeScalar("f32"))):
+				b.emitFloatLiteral(value, expectedType, span);
+			case IntegerLiteral(value, span):
+				var type = switch expectedType {
+					case TInt64: TInt64;
+					case TNativeScalar(name) if (name != "f32"): expectedType;
+					case _: TInt;
+				};
+				requireFits(value, type, span);
+				b.emitIntLiteral(value, type, span);
+			case HexBitsLiteral(bits, span):
+				var wide = expectedType == null ? null : takesHexValue(compiler.types.Monomorphs.follow(expectedType));
+				wide != null ? b.encodeExpr(unsignedHexLiteral(bits, wide, span)) : typeLiteralId(IntegerLiteral(bits,
+					span), expectedType);
+			case Int64Literal(value, span):
+				b.encodeExpr(typeInt64Literal(value, expectedType, span));
+			case FloatLiteral(value, span):
+				var type = switch expectedType {
+					case TNativeScalar("f32"): expectedType;
+					case _: TFloat;
+				};
+				b.emitFloatLiteral(value, type, span);
+			case StringLiteral(value, span): b.emitStringLiteral(value, TString, span);
+			case BoolLiteral(value, span): b.emitBoolLiteral(value, TBool, span);
+			case NullLiteral(span): b.emitNullLiteral(TNull, span);
+			case Unreachable(span): b.emitUnreachable(TNever, span);
+			case EmptyExpression(span): b.emitVoidLiteral(TVoid, span);
+			case ErrorExpression(span): b.emitNullLiteral(TDynamic, span);
+			default: throw new InternalError("ExpressionTyper.typeLiteralId requires a literal expression");
+		};
 	}
 
 	function typeExpressionIn(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
@@ -1841,13 +2144,19 @@ class ExpressionTyper {
 	}
 
 	public function typeIndex(array:AstExpression, offset:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
-		var declaredArray = bodyTyper.typeExpression(array, scope),
-			typedArray = BodyTyper.unwrapNullable(declaredArray);
+		var declaredArray = bodyTyper.typeExpression(array, scope);
+		return typeIndexOnTyped(declaredArray, null, array, offset, span, scope);
+	}
+
+	function typeIndexOnTyped(declaredArray:TypedExpression, pretypedIndex:Null<TypedExpression>, array:AstExpression,
+			offset:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
+		var typedArray = BodyTyper.unwrapNullable(declaredArray);
 		session.nullSafety.checkArrayAccess(declaredArray, span);
-		var accessed = bodyTyper.abstractIndexCall(typedArray, false, [offset], span, scope);
+		var accessed = pretypedIndex == null ? bodyTyper.abstractIndexCall(typedArray, false, [offset], span, scope)
+			: null;
 		if (accessed != null)
 			return accessed;
-		var typedIndex = bodyTyper.typeExpression(offset, scope);
+		var typedIndex = pretypedIndex != null ? pretypedIndex : bodyTyper.typeExpression(offset, scope);
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedArray.type, null);
 		if (forwardedArray != null)
 			typedArray = session.representation.boundaryCast(typedArray, forwardedArray);
@@ -2357,6 +2666,10 @@ class ExpressionTyper {
 			case TInt64, TNativeScalar("f32"): true;
 			default: false;
 		}) ? expectedType : null);
+		return negateTyped(typedValue, span, scope);
+	}
+
+	function negateTyped(typedValue:TypedExpression, span:SourceSpan, scope:Scope):TypedExpression {
 		var overloaded = callResolver.typeAbstractOperator("u-", [typedValue], span, scope);
 		if (overloaded != null)
 			return overloaded;
@@ -2892,7 +3205,12 @@ class ExpressionTyper {
 
 	public function arithmetic(a:AstExpression, b:AstExpression, scope:Scope, add:Bool, span:SourceSpan,
 			expected:Null<CompilerType>):TypedExpression {
-		var operands = typeOperands(a, b, scope), left = operands.left, right = operands.right;
+		var operands = typeOperands(a, b, scope);
+		return arithmeticTyped(operands.left, operands.right, scope, add, span, expected);
+	}
+
+	function arithmeticTyped(left:TypedExpression, right:TypedExpression, scope:Scope, add:Bool, span:SourceSpan,
+			expected:Null<CompilerType>):TypedExpression {
 		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
@@ -2956,7 +3274,12 @@ class ExpressionTyper {
 
 	public function numeric(a:AstExpression, b:AstExpression, scope:Scope, operation:Int,
 			span:SourceSpan):TypedExpression {
-		var operands = typeOperands(a, b, scope), left = operands.left, right = operands.right;
+		var operands = typeOperands(a, b, scope);
+		return numericTyped(operands.left, operands.right, scope, operation, span);
+	}
+
+	function numericTyped(left:TypedExpression, right:TypedExpression, scope:Scope, operation:Int,
+			span:SourceSpan):TypedExpression {
 		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
@@ -2978,7 +3301,11 @@ class ExpressionTyper {
 	}
 
 	public function modulo(a:AstExpression, b:AstExpression, scope:Scope, span:SourceSpan):TypedExpression {
-		var operands = typeOperands(a, b, scope), left = operands.left, right = operands.right;
+		var operands = typeOperands(a, b, scope);
+		return moduloTyped(operands.left, operands.right, scope, span);
+	}
+
+	function moduloTyped(left:TypedExpression, right:TypedExpression, scope:Scope, span:SourceSpan):TypedExpression {
 		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
@@ -3007,7 +3334,12 @@ class ExpressionTyper {
 
 	public function bitwise(a:AstExpression, b:AstExpression, scope:Scope, operation:Int,
 			span:SourceSpan):TypedExpression {
-		var operands = typeOperands(a, b, scope), left = operands.left, right = operands.right;
+		var operands = typeOperands(a, b, scope);
+		return bitwiseTyped(operands.left, operands.right, scope, operation, span);
+	}
+
+	function bitwiseTyped(left:TypedExpression, right:TypedExpression, scope:Scope, operation:Int,
+			span:SourceSpan):TypedExpression {
 		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
@@ -3081,7 +3413,12 @@ class ExpressionTyper {
 	public function comparison(a:AstExpression, b:AstExpression, scope:Scope, operation:Int, span:SourceSpan,
 			?symbol:String,
 			reversed:Bool = false):TypedExpression {
-		var operands = typeOperands(a, b, scope, true), left = operands.left, right = operands.right;
+		var operands = typeOperands(a, b, scope, true);
+		return comparisonTyped(operands.left, operands.right, scope, operation, span, symbol, reversed);
+	}
+
+	function comparisonTyped(left:TypedExpression, right:TypedExpression, scope:Scope, operation:Int, span:SourceSpan,
+			symbol:Null<String>, reversed:Bool):TypedExpression {
 		// The operands meet as Haxe unifies them: `None == other` fixes the parameter of one from the other.
 		if (compiler.types.Monomorphs.containsUnbound(left.type)
 			|| compiler.types.Monomorphs.containsUnbound(right.type)) {
@@ -3486,7 +3823,11 @@ class ExpressionTyper {
 	}
 
 	function notEqual(a:AstExpression, b:AstExpression, scope:Scope, span:SourceSpan):TypedExpression {
-		var operands = typeOperands(a, b, scope, true), left = operands.left, right = operands.right;
+		var operands = typeOperands(a, b, scope, true);
+		return notEqualTyped(operands.left, operands.right, scope, span);
+	}
+
+	function notEqualTyped(left:TypedExpression, right:TypedExpression, scope:Scope, span:SourceSpan):TypedExpression {
 		// The operands meet as Haxe unifies them: `None == other` fixes the parameter of one from the other.
 		if (compiler.types.Monomorphs.containsUnbound(left.type)
 			|| compiler.types.Monomorphs.containsUnbound(right.type)) {
@@ -3719,7 +4060,7 @@ class ExpressionTyper {
 		return SemanticSignature.anonymousTypeName(fields);
 
 	/** Argument effects were applied while typing them; only the callee itself is checked here. */
-	function isPureCallExpression(call:TypedExpression):Bool
+	public function isPureCallExpression(call:TypedExpression):Bool
 		return switch call.expression {
 			case TCall(name, _), TCNativeCall(name, _), TMethodCall(_, name, _): session.isPureCall(name);
 			case TCast(inner), TAbiCast(inner), TParameterConversion(inner, _),
