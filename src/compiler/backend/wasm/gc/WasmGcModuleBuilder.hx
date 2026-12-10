@@ -418,6 +418,7 @@ class WasmGcModuleBuilder {
 				throw new InternalError('Wasm GC export "$exported" is not a reachable function');
 			module.exports.push({name: exported, functionIndex: exportIndex});
 		}
+		compiler.backend.wasm.WasmOptimizer.optimizeModule(module);
 		// The legacy form stays available for engines without try_table, such as WAMR's interpreter.
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);

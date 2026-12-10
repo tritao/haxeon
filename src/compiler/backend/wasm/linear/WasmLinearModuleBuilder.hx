@@ -250,6 +250,7 @@ class WasmLinearModuleBuilder {
 		var gcRootMetadata = lowerFunctions();
 		publishMetadata(gcRootMetadata);
 		finalizeExports();
+		compiler.backend.wasm.WasmOptimizer.optimizeModule(module);
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);
 		if (runtimeNeutral)

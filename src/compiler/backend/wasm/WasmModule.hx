@@ -205,6 +205,14 @@ class WasmModule {
 		};
 	}
 
+	/** Number of fields of struct type `typeIndex`, or -1 when `typeIndex` is not a struct. */
+	public function structFieldCount(typeIndex:Int):Int {
+		return switch typeAt(typeIndex).composite {
+			case Struct(fields): fields.length;
+			default: -1;
+		};
+	}
+
 	public function addFunction(fn:WasmFunction):Int {
 		functions.push(fn);
 		return imports.length + functions.length - 1;

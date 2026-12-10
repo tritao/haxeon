@@ -1,8 +1,13 @@
 package compiler.backend.wasm;
 
+import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
+import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmTypes.WasmCatchClause;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.WasmTypes.WasmTypeEquality;
+import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
 
 /** Small target-level cleanup passes over a lowered function body, safe before an external Wasm optimizer. */
@@ -34,13 +39,13 @@ class WasmOptimizer {
 	 * stays in its local, where the collector finds it.
 	 */
 	public static function compactLocals(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int,
-			functionType:Int->WasmFunctionType):{
+			functionType:Int->WasmFunctionType, ?structFieldCount:Int->Int):{
 				body:Array<WasmInstruction>,
 				locals:Array<WasmLocal>
 			} {
 		var current = body;
 		while (true) {
-			var next = forward(current, functionType);
+			var next = forward(current, functionType, structFieldCount);
 			if (next == null)
 				break;
 			current = next;
@@ -74,12 +79,26 @@ class WasmOptimizer {
 				case LocalTee(index): LocalTee(translated(index));
 				default: instruction;
 			}];
-		return WasmLocalCoalescing.run(compacted, retained, parameters);
+		var coalesced = WasmLocalCoalescing.run(compacted, retained, parameters);
+		return {body: optimize(coalesced.body), locals: coalesced.locals};
+	}
+
+	/** Optimizes every non-pre-encoded function body in `module` (including runtime and adapter helpers). */
+	public static function optimizeModule(module:WasmModule):Void {
+		for (index in 0...module.functions.length) {
+			var fn = module.functions[index];
+			if (fn.encodedBody != null || fn.body.length == 0)
+				continue;
+			var optimized = optimize(fn.body);
+			if (optimized != fn.body)
+				module.setFunction(module.imports.length + index,
+					new WasmFunction(fn.name, fn.type, fn.locals, optimized));
+		}
 	}
 
 	/** One round of `compactLocals`' rewrites, or null when none applies. */
-	static function forward(body:Array<WasmInstruction>,
-			functionType:Int->WasmFunctionType):Null<Array<WasmInstruction>> {
+	static function forward(body:Array<WasmInstruction>, functionType:Int->WasmFunctionType,
+			structFieldCount:Null<Int->Int>):Null<Array<WasmInstruction>> {
 		var readCounts:Map<Int, Int> = [], writes:Map<Int, Int> = [];
 		for (instruction in body)
 			switch instruction {
@@ -106,13 +125,13 @@ class WasmOptimizer {
 						result[index] = Drop;
 						changed = true;
 					} else if (readCount == 1 && writes.get(local) == 1) {
-						var read = onlyRead(body, index, local, functionType);
+						var read = onlyRead(body, index, local, functionType, structFieldCount);
 						if (read >= 0) {
 							removed[index] = removed[read] = true;
 							settled = read;
 							changed = true;
 						} else {
-							var sunk = sinkToRead(body, index, local, settled, functionType);
+							var sunk = sinkToRead(body, index, local, settled, functionType, structFieldCount);
 							if (sunk != null) {
 								for (position in sunk.start...index + 1)
 									removed[position] = true;
@@ -159,13 +178,13 @@ class WasmOptimizer {
 	 * as it found it without reaching below it, or -1.
 	 */
 	static function onlyRead(body:Array<WasmInstruction>, write:Int, local:Int,
-			functionType:Int->WasmFunctionType):Int {
+			functionType:Int->WasmFunctionType, structFieldCount:Null<Int->Int>):Int {
 		var height = 0, end = Std.int(Math.min(body.length, write + 1 + FORWARD_WINDOW));
 		for (index in write + 1...end) {
 			var instruction = body[index];
 			if (reads(instruction, local))
 				return height == 0 ? index : -1;
-			var effect = stackEffect(instruction, functionType);
+			var effect = stackEffect(instruction, functionType, structFieldCount);
 			if (effect < 0)
 				return -1;
 			height -= effect >> 8;
@@ -182,7 +201,7 @@ class WasmOptimizer {
 	 * and nothing on the way writes a local it reads. Null otherwise.
 	 */
 	static function sinkToRead(body:Array<WasmInstruction>, write:Int, local:Int, settled:Int,
-			functionType:Int->WasmFunctionType):Null<{
+			functionType:Int->WasmFunctionType, structFieldCount:Null<Int->Int>):Null<{
 				start:Int,
 				read:Int
 			}> {
@@ -199,7 +218,7 @@ class WasmOptimizer {
 					inputs.set(index, true);
 				default:
 			}
-			var effect = stackEffect(instruction, functionType), pushes = effect & 0xff;
+			var effect = stackEffect(instruction, functionType, structFieldCount), pushes = effect & 0xff;
 			if (pushes > needed)
 				return null;
 			needed += (effect >> 8) - pushes;
@@ -209,7 +228,7 @@ class WasmOptimizer {
 			var instruction = body[index];
 			if (reads(instruction, local))
 				return {start: start, read: index};
-			if (stackEffect(instruction, functionType) < 0)
+			if (stackEffect(instruction, functionType, structFieldCount) < 0)
 				return null;
 			switch instruction {
 				case LocalSet(written) | LocalTee(written) if (inputs.exists(written)):
@@ -236,7 +255,8 @@ class WasmOptimizer {
 		};
 
 	/** A straight-line instruction's operands popped (high byte) and results pushed (low byte), or -1 when unknown. */
-	static function stackEffect(instruction:WasmInstruction, functionType:Int->WasmFunctionType):Int {
+	static function stackEffect(instruction:WasmInstruction, functionType:Int->WasmFunctionType,
+			structFieldCount:Null<Int->Int>):Int {
 		inline function effect(pops:Int, pushes:Int):Int
 			return (pops << 8) | pushes;
 		return switch instruction {
@@ -263,6 +283,11 @@ class WasmOptimizer {
 				| ArrayNewData(_, _) | ArrayGet(_) | ArrayGetSigned(_) | ArrayGetUnsigned(_):
 				effect(2, 1);
 			case MemoryCopy | MemoryFill | ArraySet(_): effect(3, 0);
+			case ArrayFill(_): effect(4, 0);
+			case ArrayCopy(_, _): effect(5, 0);
+			case StructNew(typeIndex) if (structFieldCount != null):
+				var fields = structFieldCount(typeIndex);
+				fields >= 0 && fields < 256 ? effect(fields, 1) : -1;
 			case Call(index):
 				var type = functionType(index);
 				type.parameters.length < 256 && type.results.length < 256 ? effect(type.parameters.length,
@@ -284,49 +309,390 @@ class WasmOptimizer {
 		};
 
 	public static function optimize(input:Array<WasmInstruction>):Array<WasmInstruction> {
-		var current = input.copy(), changed = true;
-		while (changed) {
-			changed = false;
-			var next:Array<WasmInstruction> = [];
-			var index = 0;
-			while (index < current.length) {
-				if (index + 1 < current.length) {
-					var pair = rewritePair(current[index], current[index + 1]);
-					if (pair != null)
-						switch pair {
-							case RemovePair:
-								index += 2;
-								changed = true;
-								continue;
-							case ReplacePair(instruction):
-								next.push(instruction);
-								index += 2;
-								changed = true;
-								continue;
-						}
-				}
-				if (index + 2 < current.length) {
-					var folded:Null<WasmInstruction> = fold(current[index], current[index + 1], current[index + 2]);
-					if (folded != null) {
-						next.push(folded);
+		var current = input, everChanged = false;
+		while (true) {
+			var peep = peepholePass(current);
+			if (peep != null) {
+				current = peep;
+				everChanged = true;
+			}
+			var cf = controlFlowPass(current);
+			if (cf != null) {
+				current = cf;
+				everChanged = true;
+				continue;
+			}
+			if (peep == null)
+				break;
+		}
+		return everChanged ? current : input;
+	}
+
+	static function peepholePass(current:Array<WasmInstruction>):Null<Array<WasmInstruction>> {
+		var next:Array<WasmInstruction> = [], index = 0, changed = false;
+		while (index < current.length) {
+			if (current[index] == Nop) {
+				index++;
+				changed = true;
+				continue;
+			}
+			if (index + 1 < current.length) {
+				var pair = rewritePair(current[index], current[index + 1]);
+				if (pair != null)
+					switch pair {
+						case RemovePair:
+							index += 2;
+							changed = true;
+							continue;
+						case ReplacePair(instruction):
+							next.push(instruction);
+							index += 2;
+							changed = true;
+							continue;
+					}
+			}
+			if (index + 2 < current.length) {
+				switch [current[index], current[index + 1], current[index + 2]] {
+					case [I32Eqz, I32Eqz, If(result)]:
+						next.push(If(result));
 						index += 3;
 						changed = true;
 						continue;
-					}
+					case [I32Eqz, I32Eqz, BrIf(depth)]:
+						next.push(BrIf(depth));
+						index += 3;
+						changed = true;
+						continue;
+					default:
 				}
-				next.push(current[index++]);
+				var folded:Null<WasmInstruction> = fold(current[index], current[index + 1], current[index + 2]);
+				if (folded != null) {
+					next.push(folded);
+					index += 3;
+					changed = true;
+					continue;
+				}
 			}
-			current = next;
+			next.push(current[index++]);
 		}
-		return current;
+		return changed ? next : null;
+	}
+
+	/**
+	 * Simplifies structured control flow emitted by lowering:
+	 * - drops unreachable instructions after `br`, `br_table`, `return`, `throw`, or `unreachable` within a block;
+	 * - removes fallthrough `br` instructions that jump straight to enclosing void `block`/`if` ends;
+	 * - removes empty `else` branches (`else; end`);
+	 * - turns `if; br d; end` and `if; br d; else <body>; end` into `br_if (d - 1)` (and the mirrored `else; br d` into
+	 *   `i32.eqz; br_if (d - 1)`), eliminating the `if` scope;
+	 * - folds `i32.eqz; if <then> else <else> end` by swapping the branches;
+	 * - unwraps unreferenced void `block ... end` scopes;
+	 * - drops a redundant `return` at the very end of a function body.
+	 */
+	static function controlFlowPass(body:Array<WasmInstruction>):Null<Array<WasmInstruction>> {
+		var next:Array<WasmInstruction> = [],
+			frames:Array<ControlFrame> = [],
+			index = 0,
+			length = body.length,
+			changed = false;
+		while (index < length) {
+			var instruction = body[index];
+			switch instruction {
+				case I32Eqz if (index + 1 < length && body[index + 1].match(If(_))):
+					var ifPos = index + 1,
+						bounds = findControlBounds(body, ifPos);
+					if (bounds.elsePos >= 0 && bounds.endPos >= 0) {
+						next.push(body[ifPos]);
+						for (pos in bounds.elsePos + 1...bounds.endPos)
+							next.push(body[pos]);
+						next.push(Else);
+						for (pos in ifPos + 1...bounds.elsePos)
+							next.push(body[pos]);
+						next.push(End);
+						index = bounds.endPos + 1;
+						changed = true;
+						continue;
+					}
+					next.push(instruction);
+					index++;
+				case Block(null):
+					var endPos = findControlBounds(body, index).endPos;
+					if (endPos >= 0 && !hasBranchTo(body, index + 1, endPos, 0)) {
+						emitShifted(next, body, index + 1, endPos, -1);
+						index = endPos + 1;
+						changed = true;
+						continue;
+					}
+					frames.push({kind: KBlock, result: null});
+					next.push(instruction);
+					index++;
+				case Block(result):
+					frames.push({kind: KBlock, result: result});
+					next.push(instruction);
+					index++;
+				case Loop(result):
+					frames.push({kind: KLoop, result: result});
+					next.push(instruction);
+					index++;
+				case Try(result):
+					frames.push({kind: KTry, result: result});
+					next.push(instruction);
+					index++;
+				case TryTable(result, _):
+					frames.push({kind: KTryTable, result: result});
+					next.push(instruction);
+					index++;
+				case If(null):
+					var bounds = findControlBounds(body, index),
+						elsePos = bounds.elsePos,
+						endPos = bounds.endPos;
+					// `if; br d; end` -> `br_if (d - 1)` when `d` targets a 0-arity enclosing label.
+					if (elsePos < 0 && endPos == index + 2) {
+						switch body[index + 1] {
+							case Br(depth) if (canBranchZero(frames, depth)):
+								next.push(BrIf(depth - 1));
+								index = endPos + 1;
+								changed = true;
+								continue;
+							default:
+						}
+					}
+					// `if; br d; else <body>; end` -> `br_if (d - 1); <body>`
+					if (elsePos == index + 2 && endPos >= 0) {
+						switch body[index + 1] {
+							case Br(depth) if (canBranchZero(frames, depth)
+								&& !hasBranchTo(body, elsePos + 1, endPos, 0)):
+								next.push(BrIf(depth - 1));
+								emitShifted(next, body, elsePos + 1, endPos, -1);
+								index = endPos + 1;
+								changed = true;
+								continue;
+							default:
+						}
+					}
+					// `if; <body>; else; br d; end` -> `i32.eqz; br_if (d - 1); <body>` (only if `br d` is not a fallthrough).
+					if (elsePos > index && endPos == elsePos + 2) {
+						switch body[elsePos + 1] {
+							case Br(depth) if (canBranchZero(frames, depth)
+								&& !isFallthroughBr(body, elsePos + 1, depth,
+								frames.concat([{kind: KIf, result: null}]))
+								&& !hasBranchTo(body, index + 1, elsePos, 0)):
+								next.push(I32Eqz);
+								next.push(BrIf(depth - 1));
+								emitShifted(next, body, index + 1, elsePos, -1);
+								index = endPos + 1;
+								changed = true;
+								continue;
+							default:
+						}
+					}
+					frames.push({kind: KIf, result: null});
+					next.push(instruction);
+					index++;
+				case If(result):
+					frames.push({kind: KIf, result: result});
+					next.push(instruction);
+					index++;
+				case Else:
+					if (index + 1 < length && body[index + 1] == End) {
+						index++;
+						changed = true;
+						continue;
+					}
+					next.push(instruction);
+					index++;
+				case End:
+					if (frames.length > 0)
+						frames.pop();
+					next.push(instruction);
+					index++;
+				case Br(depth):
+					var afterDead = skipDeadTail(body, index + 1);
+					if (afterDead > index + 1)
+						changed = true;
+					if (isFallthroughBr(body, afterDead - 1, depth, frames)) {
+						index = afterDead;
+						changed = true;
+						continue;
+					}
+					next.push(instruction);
+					index = afterDead;
+				case BrTable(_, _) | Return | Throw(_) | Unreachable:
+					next.push(instruction);
+					var afterDead = skipDeadTail(body, index + 1);
+					if (afterDead > index + 1)
+						changed = true;
+					index = afterDead;
+				default:
+					next.push(instruction);
+					index++;
+			}
+		}
+		if (next.length > 0 && next[next.length - 1] == Return) {
+			next.pop();
+			changed = true;
+		}
+		return changed ? next : null;
+	}
+
+	/** Whether `Br(depth)` inside an `If(null)` targets an outer frame in `frames` whose branch arity is 0. */
+	static function canBranchZero(frames:Array<ControlFrame>, depth:Int):Bool {
+		if (depth < 1 || depth > frames.length)
+			return false;
+		var target = frames[frames.length - depth];
+		return target.kind == KLoop || target.result == null;
+	}
+
+	/** Skips unreachable instructions following an unconditional transfer up to `Else`, `Catch`, or `End` at depth 0. */
+	static function skipDeadTail(body:Array<WasmInstruction>, start:Int):Int {
+		var pos = start, depth = 0;
+		while (pos < body.length) {
+			switch body[pos] {
+				case Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _):
+					depth++;
+				case Else | Catch(_) if (depth == 0):
+					return pos;
+				case End:
+					if (depth == 0)
+						return pos;
+					depth--;
+				default:
+			}
+			pos++;
+		}
+		return pos;
+	}
+
+	/** Finds the matching `Else` (at depth 0, or -1) and `End` for a control opener at `opener`. */
+	static function findControlBounds(body:Array<WasmInstruction>, opener:Int):{elsePos:Int, endPos:Int} {
+		var depth = 0, elsePos = -1;
+		for (pos in opener + 1...body.length)
+			switch body[pos] {
+				case Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _):
+					depth++;
+				case Else if (depth == 0 && elsePos < 0):
+					elsePos = pos;
+				case End:
+					if (depth == 0)
+						return {elsePos: elsePos, endPos: pos};
+					depth--;
+				default:
+			}
+		return {elsePos: elsePos, endPos: -1};
+	}
+
+	/**
+	 * Whether `Br(depth)` ending at `brPos` (so the next reachable token is at `brPos + 1`) falls straight through
+	 * to the `End` of its target frame without executing any intervening instruction.
+	 */
+	static function isFallthroughBr(body:Array<WasmInstruction>, brPos:Int, depth:Int,
+			frames:Array<ControlFrame>):Bool {
+		if (depth < 0 || depth >= frames.length)
+			return false;
+		for (k in 0...depth + 1) {
+			var frame = frames[frames.length - 1 - k];
+			if (frame.result != null || (frame.kind != KBlock && frame.kind != KIf))
+				return false;
+		}
+		var pos = brPos + 1;
+		for (k in 0...depth + 1) {
+			if (pos >= body.length)
+				return false;
+			var frame = frames[frames.length - 1 - k];
+			if (frame.kind == KIf && body[pos] == Else) {
+				var endPos = findControlBounds(body, pos).endPos;
+				if (endPos < 0)
+					return false;
+				pos = endPos + 1;
+			} else if (body[pos] == End)
+				pos++;
+			else
+				return false;
+		}
+		return true;
+	}
+
+	/** Whether any branch in `body[start...end]` targets `targetDepth` relative to `start`. */
+	static function hasBranchTo(body:Array<WasmInstruction>, start:Int, end:Int, targetDepth:Int):Bool {
+		var depth = 0;
+		for (pos in start...end)
+			switch body[pos] {
+				case Block(_) | Loop(_) | If(_) | Try(_):
+					depth++;
+				case TryTable(_, catches):
+					for (clause in catches)
+						switch clause {
+							case Tag(_, label) | CatchAll(label) if (label == depth + targetDepth):
+								return true;
+							default:
+						}
+					depth++;
+				case End:
+					depth--;
+				case Br(d) | BrIf(d) if (d == depth + targetDepth):
+					return true;
+				case BrTable(targets, defaultDepth):
+					if (defaultDepth == depth + targetDepth)
+						return true;
+					for (d in targets)
+						if (d == depth + targetDepth)
+							return true;
+				default:
+			}
+		return false;
+	}
+
+	/** Copies `body[start...end]` into `output`, shifting every branch targeting strictly outside by `delta`. */
+	static function emitShifted(output:Array<WasmInstruction>, body:Array<WasmInstruction>, start:Int, end:Int,
+			delta:Int):Void {
+		var depth = 0;
+		for (pos in start...end) {
+			var instruction = body[pos];
+			switch instruction {
+				case Block(_) | Loop(_) | If(_) | Try(_):
+					output.push(instruction);
+					depth++;
+				case TryTable(result, catches):
+					var shifted = [for (clause in catches) switch clause {
+						case Tag(tag, label): Tag(tag, label > depth ? label + delta : label);
+						case CatchAll(label): CatchAll(label > depth ? label + delta : label);
+					}];
+					output.push(TryTable(result, shifted));
+					depth++;
+				case End:
+					output.push(instruction);
+					depth--;
+				case Br(d):
+					output.push(d > depth ? Br(d + delta) : instruction);
+				case BrIf(d):
+					output.push(d > depth ? BrIf(d + delta) : instruction);
+				case BrTable(targets, defaultDepth):
+					output.push(BrTable([for (d in targets) d > depth ? d + delta : d],
+						defaultDepth > depth ? defaultDepth + delta : defaultDepth));
+				default:
+					output.push(instruction);
+			}
+		}
 	}
 
 	static function rewritePair(left:WasmInstruction, right:WasmInstruction):Null<PairRewrite> {
-		return switch left {
-			case Nop: ReplacePair(right);
-			case LocalGet(leftValue):
-				switch right {
-					case LocalSet(rightValue) if (leftValue == rightValue): RemovePair;
+		return switch [left, right] {
+			case [LocalGet(a), LocalSet(b)] if (a == b): RemovePair;
+			case [LocalGet(a), LocalTee(b)] if (a == b): ReplacePair(LocalGet(a));
+			case [LocalSet(a), LocalGet(b)] if (a == b): ReplacePair(LocalTee(a));
+			case [LocalTee(a), Drop]: ReplacePair(LocalSet(a));
+			case [I32Const(0), I32Eq]: ReplacePair(I32Eqz);
+			case [I32Const(value), I32Eqz]: ReplacePair(I32Const(value == 0 ? 1 : 0));
+			case [I32Const(0), I32Add | I32Sub | I32Or | I32Xor | I32Shl | I32ShrS | I32ShrU]: RemovePair;
+			case [I32Const(1), I32Mul]: RemovePair;
+			case [RefCast(a), RefCast(b)] if (a.nullable == b.nullable && WasmTypeEquality.heapTypes(a.heap, b.heap)):
+				ReplacePair(left);
+			case [
+				StructNew(t) | StructNewDefault(t) | ArrayNew(t) | ArrayNewDefault(t) | ArrayNewData(t, _),
+				RefCast(target)
+			]:
+				switch target.heap {
+					case Type(targetType) if (targetType == t): ReplacePair(left);
 					default: null;
 				}
 			default: null;
@@ -411,4 +777,17 @@ class WasmOptimizer {
 private enum PairRewrite {
 	RemovePair;
 	ReplacePair(instruction:WasmInstruction);
+}
+
+private enum FrameKind {
+	KBlock;
+	KLoop;
+	KIf;
+	KTry;
+	KTryTable;
+}
+
+private typedef ControlFrame = {
+	final kind:FrameKind;
+	final result:Null<WasmValueType>;
 }

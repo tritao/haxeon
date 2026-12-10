@@ -59,8 +59,51 @@ class WasmLocalCoalescing {
 			slotMembers[chosen].push(local);
 			slotOf.push(chosen);
 		}
-		if (merged.length == count)
+		// Group slots by Wasm value type so `WasmEncoder.writeLocals` emits one run per distinct type,
+		// ordering hotter type groups and slots first to keep frequent local indices in 1-byte LEB128.
+		var slotRefs = [for (_ in 0...merged.length) 0];
+		for (instruction in body)
+			switch instruction {
+				case LocalGet(local) | LocalSet(local) | LocalTee(local) if (local >= parameters):
+					slotRefs[slotOf[local - parameters]]++;
+				default:
+			}
+		var groupIndex:Map<String, Int> = [],
+			groups:Array<{key:String, totalRefs:Int, slots:Array<Int>, first:Int}> = [];
+		for (slot in 0...merged.length) {
+			var key = slotTypes[slot], gi = groupIndex.get(key);
+			if (gi == null) {
+				gi = groups.length;
+				groupIndex.set(key, gi);
+				groups.push({key: key, totalRefs: 0, slots: [], first: slot});
+			}
+			groups[gi].totalRefs += slotRefs[slot];
+			groups[gi].slots.push(slot);
+		}
+		groups.sort((left, right) -> left.totalRefs != right.totalRefs
+			? right.totalRefs - left.totalRefs : left.first - right.first);
+		var perm = [for (_ in 0...merged.length) 0],
+			ordered:Array<WasmLocal> = [];
+		for (group in groups) {
+			group.slots.sort((left, right) -> slotRefs[left] != slotRefs[right]
+				? slotRefs[right] - slotRefs[left] : left - right);
+			for (slot in group.slots) {
+				perm[slot] = ordered.length;
+				ordered.push(merged[slot]);
+			}
+		}
+		var reordered = merged.length != count;
+		if (!reordered)
+			for (slot in 0...merged.length)
+				if (perm[slot] != slot) {
+					reordered = true;
+					break;
+				}
+		if (!reordered)
 			return {body: body, locals: locals};
+		for (local in 0...slotOf.length)
+			slotOf[local] = perm[slotOf[local]];
+		merged = ordered;
 		function translated(index:Int):Int
 			return index < parameters ? index : parameters + slotOf[index - parameters];
 		var result:Array<WasmInstruction> = [], index = 0;

@@ -124,6 +124,87 @@ class WasmLocalCompactionMain {
 			throw 'Locals live at once shared a slot: ${loop.body} ${handler.body}';
 		if (across.locals.length != 2)
 			throw 'Expected one local forwarded and one kept: ${across.body}';
+		// Peephole & control-flow optimizations: algebraic identities, i32.const 0 + i32.eq -> i32.eqz,
+		// local.set/get -> local.tee, local.tee + drop -> local.set, redundant fallthrough br + unreferenced block,
+		// if/br -> br_if, i32.eqz + if/else branch swap, dead tail after return, and trailing return removal.
+		var peepBody:Array<WasmInstruction> = [
+			LocalGet(0), I32Const(0), I32Add, I32Const(1), I32Mul, LocalSet(1),
+			LocalGet(1), I32Const(0), I32Eq,
+			If(null),
+			I32Const(100), Return, I32Const(999), Drop,
+			Else,
+			LocalGet(1), LocalTee(2), Drop,
+			LocalGet(2), I32Const(0), I32Or, LocalSet(1),
+			LocalGet(1), I32Eqz, I32Eqz,
+			If(null),
+			LocalGet(1), I32Const(10), I32Add, Return,
+			End,
+			End,
+			I32Const(-1), Return
+		],
+			peep = WasmOptimizer.optimize(peepBody);
+		if (Lambda.exists(peep, i -> i.match(I32Eq) || i.match(I32Mul) || i.match(I32Or) || i.match(Drop)))
+			throw 'Peephole did not fold redundant instructions: $peep';
+		if (peep[peep.length - 1] == Return)
+			throw 'Trailing return was not removed: $peep';
+		var cfBody:Array<WasmInstruction> = [
+			Block(null),
+			Block(null),
+			LocalGet(0), I32Const(0), I32LtS,
+			If(null),
+			Br(1),
+			Else,
+			LocalGet(0), I32Const(5), I32Add, LocalSet(1),
+			Br(2),
+			End,
+			End,
+			LocalGet(0), I32Const(10), I32Sub, LocalSet(1),
+			End,
+			LocalGet(1), Return
+		],
+			cf = WasmOptimizer.optimize(cfBody);
+		if (Lambda.exists(cf, i -> i.match(If(_)) || i.match(Else)))
+			throw 'Control-flow pass did not simplify if/br into br_if: $cf';
+		if (!Lambda.exists(cf, i -> i.match(BrIf(_))))
+			throw 'Control-flow pass did not emit br_if: $cf';
+		// Interleaved local types all live at once: coalescing cannot reduce their count,
+		// but groups identical types contiguously for compact local declarations.
+		var groupedLocals:Array<WasmLocal> = [{type: I32}, {type: F64}, {type: I32}, {type: F64}],
+			groupedBody:Array<WasmInstruction> = [
+				LocalGet(0), I32Const(1), I32Add, LocalSet(1),
+				LocalGet(0), F64ConvertI32S, LocalSet(2),
+				LocalGet(0), I32Const(2), I32Add, LocalSet(3),
+				LocalGet(2), F64Const(3.0), F64Add, LocalSet(4),
+				LocalGet(1), LocalGet(1), I32Add,
+				LocalGet(3), LocalGet(3), I32Add, I32Add,
+				LocalGet(2), LocalGet(4), F64Add, LocalGet(4), F64Add, I32FromF64, I32Add, Return
+			],
+			grouped = compactBody(groupedBody, groupedLocals, 1);
+		if (grouped.locals.length != 4)
+			throw 'Expected 4 live locals in grouped test: ${grouped.locals}';
+		var groupedRuns = 1;
+		for (i in 1...grouped.locals.length)
+			if (WasmModule.valueTypeKey(grouped.locals[i].type) != WasmModule.valueTypeKey(grouped.locals[i - 1].type))
+				groupedRuns++;
+		if (groupedRuns != 2)
+			throw 'Coalesced locals were not grouped by type: ${grouped.locals}';
+		// Redundant ref.cast after struct.new and duplicate ref.cast.
+		var pairStruct = module.addType({
+			finalType: true,
+			supertypes: [],
+			composite: Struct([{type: Value(I32), mutable: false}])
+		}),
+			gcCastBody:Array<WasmInstruction> = [
+				LocalGet(0),
+				StructNew(pairStruct),
+				RefCast({nullable: false, heap: Type(pairStruct)}),
+				RefCast({nullable: false, heap: Type(pairStruct)}),
+				StructGet(pairStruct, 0),
+				Return
+			],
+			gcCast = WasmOptimizer.optimize(gcCastBody);
+		if (Lambda.exists(gcCast, i -> i.match(RefCast(_))))
+			throw 'Redundant ref.cast after struct.new was not removed: $gcCast';
 		module.addFunction(new WasmFunction("main", mainType, compact.locals, compact.body));
 		module.addFunction(new WasmFunction("trap", trapType, compactTrap.locals, compactTrap.body));
 		module.exceptionTagType = module.typeIndex({parameters: [I32], results: []});
@@ -145,6 +226,14 @@ class WasmLocalCompactionMain {
 		module.exports.push({name: "shared", functionIndex: 7});
 		module.exports.push({name: "loop", functionIndex: 8});
 		module.exports.push({name: "handler", functionIndex: 9});
+		module.addFunction(new WasmFunction("peep", mainType, [{type: I32}, {type: I32}], peep));
+		module.addFunction(new WasmFunction("cf", mainType, [{type: I32}], cf));
+		module.addFunction(new WasmFunction("grouped", mainType, grouped.locals, grouped.body));
+		module.addFunction(new WasmFunction("gcCast", mainType, [], gcCast));
+		module.exports.push({name: "peep", functionIndex: 10});
+		module.exports.push({name: "cf", functionIndex: 11});
+		module.exports.push({name: "grouped", functionIndex: 12});
+		module.exports.push({name: "gcCast", functionIndex: 13});
 		var root = Sys.getEnv("TMPDIR");
 		if (root == null || root == "")
 			throw "TMPDIR is required";
@@ -158,7 +247,7 @@ class WasmLocalCompactionMain {
 		try {
 			sys.io.File.saveBytes(path, WasmEncoder.encode(module));
 			var js =
-				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));for(let x of [-3,0,9])if(e.sink(x)!==2*x+65)throw Error("sunk value changed: "+e.sink(x));for(let x of [1,3,5])if(e.shared(x)!==2*(x+1)*(x+1)||e.loop(x)!==2*(x+7)*x+3*x*(x+1)||e.handler(x)!==5*x+20)throw Error("coalesced locals changed a value: "+[e.shared(x),e.loop(x),e.handler(x)]);let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
+				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));for(let x of [-3,0,9])if(e.sink(x)!==2*x+65)throw Error("sunk value changed: "+e.sink(x));for(let x of [1,3,5])if(e.shared(x)!==2*(x+1)*(x+1)||e.loop(x)!==2*(x+7)*x+3*x*(x+1)||e.handler(x)!==5*x+20)throw Error("coalesced locals changed a value: "+[e.shared(x),e.loop(x),e.handler(x)]);for(let x of [-4,0,7])if(e.peep(x)!==(x===0?100:x+10)||e.cf(x)!==(x<0?x-10:x+5)||e.grouped(x)!==7*x+12||e.gcCast(x)!==x)throw Error("optimized Wasm changed behavior for "+x+": "+[e.peep(x),e.cf(x),e.grouped(x),e.gcCast(x)]);let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
 			if (Sys.command("node", ["-e", js, path]) != 0)
 				throw "Compacted Wasm changed behavior";
 		} catch (error:Dynamic) {
