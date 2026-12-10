@@ -449,6 +449,7 @@ class FrontendCompilation {
 		startPass(build);
 		checkCancelled(token);
 		FrontendGraphPhase.resolveGraph(build);
+		compiler.syntax.Lexer.releaseScratch();
 		if (PeakProbe.on())
 			PeakProbe.mark("graph-done",
 				"modules=" + build.names.length + " loaded=" + Lambda.count(context.state.modules)

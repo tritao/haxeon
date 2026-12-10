@@ -37,6 +37,12 @@ class Lexer {
 			scratch.borrowed = false;
 	}
 
+	/** Drops this thread's scratch token columns and name table once a parsing phase finishes so their peak capacity is not retained. */
+	public static function releaseScratch():Void {
+		scratchColumns.value = null;
+		nameTables.value = null;
+	}
+
 	/** The file's tokens as objects, for callers that keep them; `tokenizeTable` gives the same tokens as a table. */
 	public function tokenize():Array<Token>
 		return tokenizeTable().toTokens();

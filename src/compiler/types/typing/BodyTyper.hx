@@ -3947,7 +3947,7 @@ class BodyTyper implements BodyTyping {
 			if (methodInfo != null && methodInfo.isStatic) {
 				var methodKey = methodInfo.owner + "." + name;
 				var method = session.signatures.get(methodKey);
-				if (method != null && method.isInline != true && method.isExtern != true
+				if (method != null && method.isExtern != true
 					&& (method.typeParameters == null || method.typeParameters.length == 0)
 					&& method.arguments.length == argCount
 					&& DynamicMethods.declaration(session, methodInfo.owner, name, true) == null
@@ -3981,7 +3981,7 @@ class BodyTyper implements BodyTyping {
 				if (methodInfo != null && !methodInfo.isStatic) {
 					var methodKey = methodInfo.owner + "." + name;
 					var method = session.signatures.get(methodKey);
-					if (method != null && method.isInline != true && method.isExtern != true
+					if (method != null && method.isExtern != true
 						&& (method.typeParameters == null || method.typeParameters.length == 0)
 						&& method.arguments.length == argCount
 						&& DynamicMethods.declaration(session, methodInfo.owner, name, false) == null
@@ -4217,12 +4217,49 @@ class BodyTyper implements BodyTyping {
 			refCode = body.poolAt(meta + 1);
 		}
 		var plainArgs = !hasColumnarNamedOrSpread(body, argStartSrc, argCount);
+		var directBinding = plainArgs && name != "super" && !StringTools.startsWith(name, "super.")
+			&& !StringTools.startsWith(name, "$") && name != "trace" && name != "cast"
+			? referenceBinding(name, span, name, scope) : null;
+		if (directBinding != null && directBinding.localFunction == null) {
+			var calleeType = scope.typeOf(directBinding);
+			if (calleeType != null && session.monomorphs.active())
+				calleeType = compiler.types.Monomorphs.resolve(calleeType);
+			switch calleeType {
+				case TFunction(paramTypes, resType, flags) if (paramTypes.length == argCount):
+					var ok = true;
+					for (i in 0...paramTypes.length) {
+						var pt = paramTypes[i];
+						if (pt.match(TFunction(_, _, _))
+							|| (flags != null && i < flags.length && flags[i] != 0)
+							|| (session.monomorphs.active() && compiler.types.Monomorphs.contains(pt))) {
+							ok = false;
+							break;
+						}
+					}
+					if (ok && (!session.monomorphs.active() || !compiler.types.Monomorphs.contains(resType))) {
+						var calleeId = typeBoundVariableId(directBinding, name, span, scope, null);
+						session.nullSafety.checkCalleeId(b, calleeId);
+						var mark = b.markExprs();
+						for (i in 0...argCount) {
+							var expected = paramTypes[i];
+							var argId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc + i),
+								scope, expected), expected, name, i + 1);
+							b.pushExpr(argId);
+						}
+						var argStart = b.commitExprs(mark);
+						session.invalidateUnknownCall(scope);
+						scope.invalidateAllExpressions();
+						return b.emitClosureCallIds(calleeId, argStart, argCount, resType, span);
+					}
+				default:
+			}
+		}
 		if (name != "super" && !StringTools.startsWith(name, "super.") && !StringTools.startsWith(name, "$")
-			&& name != "trace" && name != "cast" && plainArgs && referenceBinding(name, span, name, scope) == null) {
+			&& name != "trace" && name != "cast" && plainArgs && directBinding == null) {
 			var dot = name.lastIndexOf(".");
 			if (dot > 0) {
 				var method = session.signatures.get(name);
-				if (method != null && method.isInline != true && method.isExtern != true
+				if (method != null && method.isExtern != true
 					&& (method.typeParameters == null || method.typeParameters.length == 0)
 					&& method.arguments.length == argCount && !hasRestParam(method)
 					&& session.enumAbstractDecls.get(name.substring(0, dot)) == null) {
@@ -4293,41 +4330,57 @@ class BodyTyper implements BodyTyping {
 							span, scope, expectedType);
 						if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 							return fast;
+					} else if (prefix == "this" && scope.receiverType() != null) {
+						var recvId = b.emitLocal(TypedLocal.RECEIVER, scope.receiverType(), span);
+						var fast = tryColumnarMethodCallOnId(recvId, memberName, body, argStartSrc, argCount, plainArgs,
+							span, scope, expectedType);
+						if (fast != compiler.types.TypedBody.TypedExprId.NONE)
+							return fast;
 					} else if (prefix != "this" && prefix != "super") {
-						var binding = referenceBinding(prefix, span, prefix, scope);
-						if (binding != null && binding.localFunction == null) {
-							var fastReceiver = switch binding.declared {
-								case TNullable(_) | TDynamic | TAbstract(_, _, _): false;
-								default: true;
-							};
-							if (fastReceiver) {
-								var objId = typeBoundVariableId(binding, prefix, span, scope, null);
-								var fast = tryColumnarMethodCallOnId(objId, memberName, body, argStartSrc, argCount,
+						if (prefix.indexOf(".") > 0) {
+							var pathId = resolveColumnarReceiverPathId(prefix, span, scope);
+							if (pathId != compiler.types.TypedBody.TypedExprId.NONE) {
+								var fast = tryColumnarMethodCallOnId(pathId, memberName, body, argStartSrc, argCount,
 									plainArgs, span, scope, expectedType);
 								if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 									return fast;
 							}
-						} else if (binding == null && !StringTools.endsWith(context.name, ".new")
-							&& scope.receiverType() != null) {
-							var recvType = scope.receiverType();
-							switch recvType {
-								case TInstance(NominalKind.Class, className, args)
-									if (args.length == 0 && prefix != "rawValue" && prefix != "ref"
-									&& PlatformAbi.field(recvType, prefix) == null
-									&& DynamicMethods.declaration(session, className.name, prefix, false) == null
-									&& ClassProperties.instanceField(session, recvType, prefix) == null):
-									var fieldType = findFieldType(recvType, prefix);
-									if (fieldType != null && isFastIdentityType(fieldType)) {
-										MemberAccess.field(session, className.name, prefix, false, span);
-										var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
-										var isStable = isFinalInstanceField(recvType, prefix);
-										var fieldId = b.emitField(recvId, prefix, fieldType, span, isStable);
-										var fast = tryColumnarMethodCallOnId(fieldId, memberName, body, argStartSrc,
-											argCount, plainArgs, span, scope, expectedType);
-										if (fast != compiler.types.TypedBody.TypedExprId.NONE)
-											return fast;
-									}
-								default:
+						} else {
+							var binding = referenceBinding(prefix, span, prefix, scope);
+							if (binding != null && binding.localFunction == null) {
+								var fastReceiver = switch binding.declared {
+									case TNullable(_) | TDynamic | TAbstract(_, _, _): false;
+									default: true;
+								};
+								if (fastReceiver) {
+									var objId = typeBoundVariableId(binding, prefix, span, scope, null);
+									var fast = tryColumnarMethodCallOnId(objId, memberName, body, argStartSrc, argCount,
+										plainArgs, span, scope, expectedType);
+									if (fast != compiler.types.TypedBody.TypedExprId.NONE)
+										return fast;
+								}
+							} else if (binding == null && !StringTools.endsWith(context.name, ".new")
+								&& scope.receiverType() != null) {
+								var recvType = scope.receiverType();
+								switch recvType {
+									case TInstance(NominalKind.Class, className, args)
+										if (args.length == 0 && prefix != "rawValue" && prefix != "ref"
+										&& PlatformAbi.field(recvType, prefix) == null
+										&& DynamicMethods.declaration(session, className.name, prefix, false) == null
+										&& ClassProperties.instanceField(session, recvType, prefix) == null):
+										var fieldType = findFieldType(recvType, prefix);
+										if (fieldType != null && isFastIdentityType(fieldType)) {
+											MemberAccess.field(session, className.name, prefix, false, span);
+											var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
+											var isStable = isFinalInstanceField(recvType, prefix);
+											var fieldId = b.emitField(recvId, prefix, fieldType, span, isStable);
+											var fast = tryColumnarMethodCallOnId(fieldId, memberName, body, argStartSrc,
+												argCount, plainArgs, span, scope, expectedType);
+											if (fast != compiler.types.TypedBody.TypedExprId.NONE)
+												return fast;
+										}
+									default:
+								}
 							}
 						}
 					}
@@ -4340,7 +4393,7 @@ class BodyTyper implements BodyTyping {
 					if (methodInfo != null && (methodInfo.isStatic || scope.receiverType() != null)) {
 						var methodKey = methodInfo.owner + "." + name;
 						var method = session.signatures.get(methodKey);
-						if (method != null && method.isInline != true && method.isExtern != true
+						if (method != null && method.isExtern != true
 							&& (method.typeParameters == null || method.typeParameters.length == 0)
 							&& method.arguments.length == argCount && !hasRestParam(method)
 							&& DynamicMethods.declaration(session, methodInfo.owner, name, methodInfo.isStatic) == null)
@@ -4385,7 +4438,7 @@ class BodyTyper implements BodyTyping {
 						case TInstance(NominalKind.Class, baseName, args) if (args.length == 0):
 							var ctorKey = baseName.name + ".new";
 							var ctor = session.signatures.get(ctorKey);
-							if (ctor != null && ctor.isInline != true && ctor.isExtern != true
+							if (ctor != null && ctor.isExtern != true
 								&& (ctor.typeParameters == null || ctor.typeParameters.length == 0)
 								&& ctor.arguments.length == argCount && !hasRestParam(ctor)) {
 								var argTypes = argumentTypesOf(ctor, TypingContext.EMPTY_SUBSTITUTIONS);
@@ -4409,6 +4462,78 @@ class BodyTyper implements BodyTyping {
 		}
 		return typeCallId(name, body.decodeExpressions(argStartSrc, argCount), span, body.decodeReference(refCode),
 			scope, expectedType);
+	}
+
+	function resolveColumnarReceiverPathId(path:String, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
+		var firstDot = path.indexOf(".");
+		if (firstDot <= 0)
+			return compiler.types.TypedBody.TypedExprId.NONE;
+		var seg0 = path.substring(0, firstDot);
+		var curId = compiler.types.TypedBody.TypedExprId.NONE;
+		if (seg0 == "this") {
+			var recvType = scope.receiverType();
+			if (recvType == null)
+				return compiler.types.TypedBody.TypedExprId.NONE;
+			curId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
+		} else if (seg0 == "super") {
+			return compiler.types.TypedBody.TypedExprId.NONE;
+		} else {
+			var binding = referenceBinding(seg0, span, seg0, scope);
+			if (binding != null && binding.localFunction == null) {
+				var fastReceiver = switch binding.declared {
+					case TNullable(_) | TDynamic | TAbstract(_, _, _): false;
+					default: true;
+				};
+				if (!fastReceiver)
+					return compiler.types.TypedBody.TypedExprId.NONE;
+				curId = typeBoundVariableId(binding, seg0, span, scope, null);
+			} else if (binding == null && !StringTools.endsWith(context.name, ".new") && scope.receiverType() != null) {
+				var recvType = scope.receiverType();
+				switch recvType {
+					case TInstance(NominalKind.Class, className, args)
+						if (args.length == 0 && seg0 != "rawValue" && seg0 != "ref"
+						&& PlatformAbi.field(recvType, seg0) == null
+						&& DynamicMethods.declaration(session, className.name, seg0, false) == null
+						&& ClassProperties.instanceField(session, recvType, seg0) == null):
+						var fieldType = findFieldType(recvType, seg0);
+						if (fieldType == null || !isFastIdentityType(fieldType))
+							return compiler.types.TypedBody.TypedExprId.NONE;
+						MemberAccess.field(session, className.name, seg0, false, span);
+						var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
+						curId = b.emitField(recvId, seg0, fieldType, span, isFinalInstanceField(recvType, seg0));
+					default:
+						return compiler.types.TypedBody.TypedExprId.NONE;
+				}
+			} else {
+				return compiler.types.TypedBody.TypedExprId.NONE;
+			}
+		}
+		var pos = firstDot + 1;
+		while (pos < path.length) {
+			var nextDot = path.indexOf(".", pos);
+			var seg = nextDot < 0 ? path.substring(pos) : path.substring(pos, nextDot);
+			var curType = b.exprTypeAt(curId);
+			switch curType {
+				case TInstance(NominalKind.Class, className, args)
+					if (args.length == 0 && seg != "rawValue" && seg != "ref"
+					&& PlatformAbi.field(curType, seg) == null
+					&& DynamicMethods.declaration(session, className.name, seg, false) == null
+					&& ClassProperties.instanceField(session, curType, seg) == null):
+					var fieldType = findFieldType(curType, seg);
+					if (fieldType == null || !isFastIdentityType(fieldType))
+						return compiler.types.TypedBody.TypedExprId.NONE;
+					MemberAccess.field(session, className.name, seg, false, span);
+					curId = b.emitField(curId, seg, fieldType, span, isFinalInstanceField(curType, seg));
+				default:
+					return compiler.types.TypedBody.TypedExprId.NONE;
+			}
+			if (nextDot < 0)
+				break;
+			pos = nextDot + 1;
+		}
+		return curId;
 	}
 
 	public function typeCallId(name:String, arguments:Array<AstExpression>, span:SourceSpan,

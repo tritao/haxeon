@@ -323,6 +323,7 @@ final class AstBody {
 	}
 
 	@:allow(compiler.syntax.AstBodyBuilder)
+	@:allow(compiler.semantic)
 	static function fromColumns(bytes:IrByteColumn, ints:IrColumn, spans:Array<SourceSpan>, exprCount:Int,
 			stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int, strings:Array<String>,
 			floats:Array<Float>, cold:Null<AstBodyCold>):AstBody {

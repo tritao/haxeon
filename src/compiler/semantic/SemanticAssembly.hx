@@ -1514,6 +1514,7 @@ class SemanticAssembly {
 			if (constructed)
 				constructors.push(className + ".new");
 		}
+		bodyBuilder.release();
 		return {
 			scope: scope,
 			aliases: localAliases,

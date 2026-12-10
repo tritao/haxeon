@@ -345,6 +345,14 @@ class ExpressionTyper {
 					default:
 						typeExpressionInId(body.decodeExpression(id), scope, expectedType, inferDynamicLambdaResult);
 				}
+			case KTextOf:
+				var vId = typeColumnarExpressionId(body, body.exprArg0At(id), scope, TDynamic);
+				if (b.exprTypeAt(vId).match(TString))
+					vId;
+				else
+					b.encodeExpr(StringConversion.convert(session, b.decodeExpr(vId), bodyTyper, scope));
+			case KObjectLiteral:
+				typeColumnarObjectLiteralId(body, id, scope, expectedType);
 			case KAnd | KOr:
 				var isAnd = body.exprKindAt(id) == KAnd;
 				var lId = ConversionResolver.boolValueId(typeColumnarExpressionId(body, body.exprArg0At(id), scope),
@@ -555,6 +563,78 @@ class ExpressionTyper {
 		return b.encodeExpr(typeArrayLiteral(body.decodeExpressions(startSrc, countSrc), span, scope, expectedType));
 	}
 
+	function typeColumnarObjectLiteralId(body:AstBody, id:AstExprId, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var startSrc = body.exprArg0At(id), countSrc = body.exprArg1At(id);
+		var span = body.exprSpanAt(id);
+		var objectExpected = objectLiteralExpectation(expectedType),
+			expectedFields = anonymousFields(objectExpected),
+			seen:Map<String, Bool> = [],
+			fieldNames:Array<String> = [];
+		var mark = b.markExprs();
+		for (i in 0...countSrc) {
+			var base = startSrc + i * 3;
+			var fieldName = body.strings[body.poolAt(base)];
+			var fieldSpan = body.extraSpanAt(body.poolAt(base + 2));
+			if (seen.exists(fieldName)) {
+				b.commitExprs(mark);
+				fail(DiagnosticCode.DUPLICATE_PARAMETER_OR_FIELD, 'Duplicate object field "$fieldName"', fieldSpan);
+			}
+			seen.set(fieldName, true);
+			var expectedField = anonymousField(expectedFields, fieldName);
+			if (expectedFields != null && expectedField == null) {
+				b.commitExprs(mark);
+				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Unexpected object field "$fieldName"', fieldSpan);
+			}
+			var fieldExpected = expectedField != null ? expectedField.type : objectExpected == null
+				&& isDynamicExpectation(expectedType) ? TDynamic : null;
+			var valId = typeColumnarExpressionId(body, body.poolAt(base + 1), scope, fieldExpected);
+			if (expectedField != null)
+				valId = bodyTyper.coerceId(valId, expectedField.type, 'object field "$fieldName"',
+					DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(b.exprSpanAt(valId)));
+			else if (b.exprTypeAt(valId).match(TNull))
+				valId = bodyTyper.coerceId(valId, TDynamic, 'object field "$fieldName"',
+					DiagnosticCode.ASSIGNMENT_OR_BINDING);
+			fieldNames.push(fieldName);
+			b.pushExpr(valId);
+		}
+		if (expectedFields != null)
+			for (field in expectedFields)
+				if (!field.optional && !seen.exists(field.name)) {
+					b.commitExprs(mark);
+					fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Missing object field "${field.name}"', span);
+				}
+		var resolvedResult:CompilerType,
+			isDynamic = objectExpected == null && (isDynamicExpectation(expectedType) || countSrc == 0);
+		if (objectExpected == null) {
+			var inferred:Array<AnonymousField> = [
+				for (i in 0...countSrc) {
+					name: fieldNames[i],
+					type: b.exprTypeAt(b.exprStack[mark + i]),
+					optional: false,
+					isFinal: false
+				}
+			];
+			inferred.sort((left, right) -> Reflect.compare(left.name, right.name));
+			var open = isDynamic ? null : session.monomorphs.openStructure(inferred, span);
+			resolvedResult = if (open != null) open;
+			else if (isDynamic && mentionsOpenField(inferred)) TDynamic;
+			else TAnonymous(anonymousTypeName(inferred), inferred);
+		} else
+			resolvedResult = objectExpected;
+		var typeName = switch resolvedResult {
+			case TAnonymous(name, _): name;
+			default: "";
+		};
+		if (isDynamic)
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OBJECT);
+		anonymousTypeRegistry.register(resolvedResult);
+		var fieldValsStart = countSrc == 0 ? 0 : b.commitExprs(mark);
+		return b.emitObjectLiteralIds(typeName, fieldNames, fieldValsStart, isDynamic,
+			isDynamic ? TDynamic : resolvedResult, span);
+	}
+
 	function typeColumnarMapLiteralId(body:AstBody, id:AstExprId, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
@@ -613,7 +693,7 @@ class ExpressionTyper {
 			var ctor = session.signatures.get(ctorKey);
 			var hasCtor = ctor != null;
 			var expectedCount = hasCtor ? ctor.arguments.length : 0;
-			if (argCount == expectedCount && (!hasCtor || (ctor.isInline != true && !hasRestArg(ctor)))) {
+			if (argCount == expectedCount && (!hasCtor || !hasRestArg(ctor))) {
 				var ok = true;
 				var argTypes:Null<Array<CompilerType>> = null;
 				if (hasCtor && expectedCount > 0) {
