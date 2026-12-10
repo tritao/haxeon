@@ -116,8 +116,7 @@ class QueryStoreFiles {
 			var output = new StreamedSegment(temporary);
 			try {
 				write(whole, output);
-				output.close();
-				StreamedSegment.sign(temporary);
+				output.finish();
 			} catch (error:haxe.Exception) {
 				output.close();
 				FileSystem.deleteFile(temporary);
@@ -289,48 +288,43 @@ typedef StoreSegments = {
 	final tip:Int;
 }
 
-/** A segment streamed to a file (`QueryStoreFiles.save`): appended as it is written, its section lengths written back in place. */
+/**
+ * A segment streamed to a file (`QueryStoreFiles.save`): appended as it is written, its checksum taken in the same pass over
+ * everything after `SegmentChecksum.START` and written to the prologue at `finish`.
+ */
 private class StreamedSegment implements compiler.query.QueryStore.QueryStoreOutput {
 	final output:sys.io.FileOutput;
+	final checksum = new compiler.query.QueryStore.SegmentChecksum();
+	var written = 0;
 	var open = true;
 
 	public function new(path:String)
 		output = File.write(path, true);
 
-	public function append(bytes:Bytes, from:Int, length:Int):Void
+	public function append(bytes:Bytes, from:Int, length:Int):Void {
 		output.writeFullBytes(bytes, from, length);
-
-	public function patch(at:Int, value:Int):Void {
-		output.seek(at, sys.io.FileSeek.SeekBegin);
-		output.writeInt32(value);
-		output.seek(0, sys.io.FileSeek.SeekEnd);
+		var skip = compiler.query.QueryStore.SegmentChecksum.START - written;
+		if (skip < length) {
+			var offset = skip > 0 ? skip : 0;
+			checksum.add(bytes, from + offset, length - offset);
+		}
+		written += length;
 	}
+
+	/** Writes the checksum into the prologue and closes the file. */
+	public function finish():Void
+		if (open) {
+			open = false;
+			var lanes = checksum.finish();
+			output.seek(8, sys.io.FileSeek.SeekBegin);
+			output.writeInt32(lanes.first);
+			output.writeInt32(lanes.second);
+			output.close();
+		}
 
 	public function close():Void
 		if (open) {
 			open = false;
 			output.close();
 		}
-
-	/** Puts the checksum of the segment written at `path` (`SegmentChecksum`, over its bytes after the checksum) in its prologue. */
-	public static function sign(path:String):Void {
-		var input = File.read(path, true),
-			sum = new compiler.query.QueryStore.SegmentChecksum(),
-			piece = Bytes.alloc(1 << 22);
-		try {
-			input.seek(compiler.query.QueryStore.SegmentChecksum.START, sys.io.FileSeek.SeekBegin);
-			while (true) {
-				var read = input.readBytes(piece, 0, piece.length);
-				if (read <= 0)
-					break;
-				sum.add(piece, 0, read);
-			}
-		} catch (_:haxe.io.Eof) {}
-		input.close();
-		var lanes = sum.finish(), update = File.update(path, true);
-		update.seek(8, sys.io.FileSeek.SeekBegin);
-		update.writeInt32(lanes.first);
-		update.writeInt32(lanes.second);
-		update.close();
-	}
 }

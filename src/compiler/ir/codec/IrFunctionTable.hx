@@ -206,8 +206,7 @@ class IrFunctionTable extends QueryObjectTable {
 		output.int(pendingBodies.length);
 		output.int(next - pending.length);
 		output.int(pending.length);
-		for (body in pendingBodies)
-			IrBodyCodec.writeShared(body, identities, output);
+		IrBodyCodec.writeSharedAll(pendingBodies, identities, output);
 		output.bytes(identities.toBytes());
 		for (number in functionBodies)
 			output.int(number);

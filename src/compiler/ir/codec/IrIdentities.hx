@@ -19,6 +19,7 @@ import haxe.io.BytesOutput;
 class IrIdentityWriter {
 	final fingerprint:Bool;
 	final stringIndices:Map<String, Int> = [];
+	var emptyStringIndex = -1;
 	final stringEnds:Array<Int> = [];
 	final stringBytes = new BytesOutput();
 	final typeIndices:IdIndices;
@@ -85,13 +86,20 @@ class IrIdentityWriter {
 
 	/** The index of `text` among the strings, with lambda ordinals left out in a fingerprint. */
 	public function string(text:String):Int {
+		if (text.length == 0 && emptyStringIndex >= 0)
+			return emptyStringIndex;
 		var written = fingerprint ? IrTypeCodec.withoutOrdinals(text) : text, known = stringIndices.get(written);
-		if (known != null)
+		if (known != null) {
+			if (text.length == 0)
+				emptyStringIndex = known;
 			return known;
+		}
 		var index = stringEnds.length, bytes = Bytes.ofString(written);
 		stringBytes.writeFullBytes(bytes, 0, bytes.length);
 		stringEnds.push(stringBytes.length);
 		stringIndices.set(written, index);
+		if (text.length == 0)
+			emptyStringIndex = index;
 		return index;
 	}
 

@@ -274,7 +274,7 @@ class QueryDatabase {
 			for (_ in 0...input.int()) {
 				var name = input.text(),
 					saved = input.int(),
-					length = input.int(),
+					length = input.sectionLength(),
 					start = input.tell(),
 					kind = byName.get(name);
 				if (saved < 0 || saved > 0xFF || length < 0)
@@ -331,7 +331,7 @@ class QueryDatabase {
 			// A kind's name, its number in the segment, then its section's length.
 			var kind = input.text();
 			input.int();
-			var length = input.int(), start = input.tell();
+			var length = input.sectionLength(), start = input.tell();
 			if (kind == name)
 				return input;
 			input.seek(start + length);

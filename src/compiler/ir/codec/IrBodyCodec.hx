@@ -94,6 +94,14 @@ class IrBodyCodec {
 		output.laidOut(codec.measure(body), codec.fill);
 	}
 
+	/** Writes every body of `bodies` to `output` with `identities`, reusing one codec across the batch. */
+	public static function writeSharedAll(bodies:Array<IrBody>, identities:IrIdentityWriter,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var codec = new IrBodyCodec(identities, true), fill = codec.fill;
+		for (body in bodies)
+			output.laidOut(codec.measure(body), fill);
+	}
+
 	/** The function these bytes (from `encode`) are, its body frozen. */
 	public static function decode(bytes:Bytes):IrFunction
 		return IrFunction.ofBody(decodeBody(bytes));
@@ -142,6 +150,8 @@ class IrBodyCodec {
 	/** Whether each value is written: those the linked rows, the arguments and the bindings name. */
 	var named:Array<Bool> = [];
 
+	var namedLength = 0;
+
 	/** The `META` and `KIND` sections, made by `measure`: they name identities first, as the order of the tables requires. */
 	final meta:Array<Int> = [];
 
@@ -169,8 +179,15 @@ class IrBodyCodec {
 	 */
 	function measure(body:IrBody):Int {
 		this.body = body;
-		var named = [for (_ in 0...body.valueLimit()) false];
-		this.named = named;
+		var limit = body.valueLimit();
+		var named = this.named;
+		if (named.length < limit)
+			named.resize(limit);
+		for (index in 0...limit)
+			named[index] = false;
+		this.namedLength = limit;
+		meta.truncate(0);
+		kind.truncate(0);
 		for (index in 0...body.argumentCount())
 			named[body.argument(index)] = true;
 		var rows = 0, operands = 0, ints = 0, floats = 0, strings = 0;
@@ -206,8 +223,8 @@ class IrBodyCodec {
 
 		lengths[META] = meta.length;
 		lengths[KIND] = kind.length;
-		lengths[VALUE_TYPES] = named.length;
-		lengths[VALUE_NAMES] = fingerprint ? 0 : named.length;
+		lengths[VALUE_TYPES] = limit;
+		lengths[VALUE_NAMES] = fingerprint ? 0 : limit;
 		lengths[ARGUMENTS] = body.argumentCount();
 		lengths[BLOCK_IDS] = lengths[BLOCK_ROWS] = body.blockCount();
 		lengths[OPCODES] = lengths[OUTPUTS] = lengths[OPERAND_ENDS] = lengths[AUXES] = rows;
@@ -239,7 +256,7 @@ class IrBodyCodec {
 		}
 
 		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
-		for (id in 0...named.length) {
+		for (id in 0...namedLength) {
 			if (!named[id]) {
 				bytes.setInt32(types + id * 4, -1);
 				if (!fingerprint)
@@ -263,7 +280,8 @@ class IrBodyCodec {
 			outputs = base + offsets[OUTPUTS],
 			operandEnds = base + offsets[OPERAND_ENDS],
 			operands = base + offsets[OPERANDS],
-			auxes = base + offsets[AUXES];
+			auxes = base + offsets[AUXES],
+			positions = fingerprint ? 0 : base + offsets[POSITIONS];
 		target = bytes;
 		intsAt = base + offsets[INTS];
 		floatsAt = base + offsets[FLOATS];
@@ -280,6 +298,8 @@ class IrBodyCodec {
 					bytes.setInt32(operands + 4 * operandCount++, body.operand(row, operand));
 				bytes.setInt32(operandEnds + at, operandCount);
 				bytes.setInt32(auxes + at, aux(body, row));
+				if (!fingerprint)
+					bytes.setInt32(positions + at, identities.position(body.position(row)));
 				written++;
 				row = body.nextRow(row);
 			}
@@ -287,14 +307,6 @@ class IrBodyCodec {
 			bytes.setInt32(blockRows + block * 4, written - first);
 		}
 		if (!fingerprint) {
-			var positions = base + offsets[POSITIONS], written = 0;
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					bytes.setInt32(positions + 4 * written++, identities.position(body.position(row)));
-					row = body.nextRow(row);
-				}
-			}
 			at = base + offsets[BINDINGS];
 			for (index in 0...body.bindingCount()) {
 				bytes.setInt32(at, string(body.bindingIdentity(index)));

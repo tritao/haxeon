@@ -544,6 +544,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** Parallel to `frameIds`: the objects each function being inlined has consulted so far. */
 	final objectFrames:Array<Map<String, Bool>> = [];
 
+	/** Cleared object maps kept for reuse across frames so each inlined function does not allocate one. */
+	final objectFramePool:Array<Map<String, Bool>> = [];
+
 	var depth = 0;
 
 	/**
@@ -1237,7 +1240,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		depth++;
 		frameIds.push(id);
 		frameImpure.push(false);
-		var consultedObjects:Null<Map<String, Bool>> = memoizes ? [] : null;
+		var consultedObjects:Null<Map<String, Bool>> = if (!memoizes) null else if (objectFramePool.length > 0)
+			objectFramePool.pop() else [];
 		if (queries != null && memos != null) {
 			if (held)
 				queries.forms.begin(memos.database, slot);
@@ -1289,6 +1293,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			return;
 		}
 		objectFrames.pop();
+		if (consultedObjects != null) {
+			consultedObjects.clear();
+			objectFramePool.push(consultedObjects);
+		}
 		table.consulted = objectFrames.length > 0 ? objectFrames[objectFrames.length - 1] : null;
 		var form = result == null ? IrInlinedForm.NONE : IrInlinedForm.of(result);
 		if (queries != null && memos != null) {
