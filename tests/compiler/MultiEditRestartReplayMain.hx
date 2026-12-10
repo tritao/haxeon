@@ -1,0 +1,395 @@
+import compiler.CompileOptions;
+import compiler.ir.tools.IrInterpreter;
+import compiler.tools.CompilerArguments;
+import compiler.tools.CompilerDriver;
+import compiler.tools.CompilerSession;
+import compiler.tools.QueryStoreFiles;
+import haxe.io.Bytes;
+import sys.FileSystem;
+import sys.io.File;
+
+/**
+ * ADR 0025 §8 multi-edit restart replay & server ↔ disk handoff gate.
+ *
+ * Verifies byte-identical HashLink output against fresh cold compiles across a full sequence of varied edits, each across a
+ * process restart (a fresh `CompilerSession` loaded from the disk query store):
+ *   1. Cold build -> save store
+ *   2. Settled restart (0 edits) -> byte-identical, 0 parsed, 0 retyped, 0 stage rewrites, no spurious delta
+ *   3. Body edit (edit 1 function body) -> byte-identical, minimal parsed (1) & retyped (1), save delta
+ *   4. Signature edit (change parameter + return type and update caller) -> byte-identical, save delta
+ *   5. Add a new module & call it -> byte-identical, save delta
+ *   6. Remove that module & revert caller -> byte-identical, save delta
+ *   7. Enum / generic specialization edit (new enum constructor + new generic type argument) -> byte-identical, save delta
+ *   8. Settled restart after all 5 edits (6 segments) -> byte-identical, 0 parsed, 0 retyped, 0 stage rewrites
+ *   9. Server ↔ disk handoff: warm session compiles edit A -> saves store -> fresh session loads store -> compiles settled
+ *      (0 parsed, 0 retyped) -> compiles edit B -> saves delta -> third session loads store -> compiles settled (0 parsed,
+ *      0 retyped), all byte-identical to fresh cold builds
+ *  10. Full multi-edit replay under `--shift-store-ids --check-reuse`
+ */
+class MultiEditRestartReplayMain {
+	static final INITIAL_MATH_OPS = "class MathOps {\n"
+		+ "  public static function helper(x:Int):Int return x * 2;\n"
+		+ "  public static function compute(x:Int):Int return helper(x) + 1;\n"
+		+ "  public static function untouched(x:Int):Int return x + 100;\n"
+		+ "}\n";
+
+	static final INITIAL_MODEL = "enum Shape {\n"
+		+ "  Circle(r:Int);\n"
+		+ "  Rect(w:Int, h:Int);\n"
+		+ "}\n"
+		+ "class Box<T> {\n"
+		+ "  public var value:T;\n"
+		+ "  public function new(value:T) {\n"
+		+ "    this.value = value;\n"
+		+ "  }\n"
+		+ "  public function get():T return value;\n"
+		+ "}\n"
+		+ "class Model {\n"
+		+ "  public static function area(s:Shape):Int {\n"
+		+ "    return switch s {\n"
+		+ "      case Circle(r): r * r * 3;\n"
+		+ "      case Rect(w, h): w * h;\n"
+		+ "    };\n"
+		+ "  }\n"
+		+ "}\n";
+
+	static final INITIAL_EXTRA1 = "class Extra1 {\n" + "  public static function value():Int return 10;\n" + "}\n";
+
+	static final INITIAL_EXTRA2 = "class Extra2 {\n" + "  public static function value():Int return 20;\n" + "}\n";
+
+	static final INITIAL_MAIN = "import Model;\n"
+		+ "class Main {\n"
+		+ "  public static function run():Int {\n"
+		+ "    var box = new Box<Int>(MathOps.compute(4));\n"
+		+ "    var a = Model.area(Circle(3));\n"
+		+ "    return box.get() + a + MathOps.untouched(1) + Extra1.value() + Extra2.value();\n"
+		+ "  }\n"
+		+ "  public static function main():Void {\n"
+		+ "    Sys.println(run());\n"
+		+ "  }\n"
+		+ "}\n";
+
+	static function main():Void {
+		var baseRoot = FileSystem.fullPath(".") + "/out/multi-edit-restart-replay-" + Std.random(0x3fffffff);
+		FileSystem.createDirectory(baseRoot);
+		try {
+			runMultiEditSequence(baseRoot + "/plain", false);
+			runServerDiskHandoff(baseRoot + "/handoff");
+			runMultiEditSequence(baseRoot + "/checked-shifted", true);
+			Sys.println("PASS: MultiEditRestartReplayMain");
+		} catch (error) {
+			removeTree(baseRoot);
+			throw error;
+		}
+		removeTree(baseRoot);
+	}
+
+	static function runMultiEditSequence(root:String, checkAndShift:Bool):Void {
+		var label = checkAndShift ? "checked+shifted" : "plain";
+		var src = root + "/src";
+		var stores = root + "/stores";
+		FileSystem.createDirectory(root);
+		FileSystem.createDirectory(src);
+
+		var mathOpsPath = src + "/MathOps.hx";
+		var modelPath = src + "/Model.hx";
+		var extra1Path = src + "/Extra1.hx";
+		var extra2Path = src + "/Extra2.hx";
+		var bonusPath = src + "/Bonus.hx";
+		var mainPath = src + "/Main.hx";
+		var warmOut = root + "/warm.hl";
+		var coldOut = root + "/cold.hl";
+
+		File.saveContent(mathOpsPath, INITIAL_MATH_OPS);
+		File.saveContent(modelPath, INITIAL_MODEL);
+		File.saveContent(extra1Path, INITIAL_EXTRA1);
+		File.saveContent(extra2Path, INITIAL_EXTRA2);
+		File.saveContent(mainPath, INITIAL_MAIN);
+
+		function buildCold(step:String, expectedValue:Int):Bytes {
+			var args = [
+				"--target=hl",
+				"--entry=Main",
+				"--root=" + src,
+				"--output=" + coldOut,
+				"--query-store=off",
+				"--keep-ir",
+				mainPath
+			];
+			var request = CompilerArguments.parse(args);
+			var result = CompilerDriver.compile(request, _ -> {}, new CompilerSession());
+			var actual = runIr(result);
+			expect(actual == expectedValue, '$label/$step (cold): expected $expectedValue, got $actual');
+			return File.getBytes(coldOut);
+		}
+
+		function buildRestarted(step:String, save:Bool, expectedValue:Int,
+				useCheckAndShift:Bool):{
+					result:compiler.Compiler.CompileResult,
+					bytes:Bytes
+				} {
+			var args = [
+				"--target=hl",
+				"--entry=Main",
+				"--root=" + src,
+				"--output=" + warmOut,
+				"--query-store=" + stores,
+				"--keep-ir"
+			];
+			if (useCheckAndShift) {
+				args.push(CompileOptions.CHECK_REUSE);
+				args.push(CompileOptions.SHIFT_STORE_IDS);
+			}
+			args.push(mainPath);
+			var request = CompilerArguments.parse(args);
+			var session = new CompilerSession();
+			var result = CompilerDriver.compile(request, _ -> {}, session);
+			var actual = runIr(result);
+			expect(actual == expectedValue, '$label/$step (warm): expected $expectedValue, got $actual');
+			if (save)
+				expect(session.saveQueryStore(request), '$label/$step: saveQueryStore failed');
+			return {result: result, bytes: File.getBytes(warmOut)};
+		}
+
+		// 1. Cold build -> save store.
+		// MathOps.compute(4) = 9, area(Circle(3)) = 27, untouched(1) = 101, Extra1 = 10, Extra2 = 20 => 167.
+		var cold0 = buildCold("cold", 167);
+		var warm0 = buildRestarted("cold-save", true, 167, false);
+		expectSameBytes(cold0, warm0.bytes, '$label/cold');
+		var storeDirs = QueryStoreFiles.stores(stores);
+		expect(storeDirs.length == 1, '$label/cold: expected 1 store, got ${storeDirs.length}');
+		var store = storeDirs[0];
+		expect(QueryStoreFiles.count(store) == 1,
+			'$label/cold: expected 1 segment, got ${QueryStoreFiles.count(store)}');
+
+		// 2. Settled restart (0 edits) -> byte-identical, 0 parsed (in plain mode), 0 retyped, 0 stage rewrites.
+		var settled1 = buildRestarted("settled-1", true, 167, checkAndShift);
+		expectSameBytes(cold0, settled1.bytes, '$label/settled-1');
+		expect(settled1.result.metrics.retypedFunctions == 0,
+			'$label/settled-1: expected 0 retyped, got ${settled1.result.metrics.retypedFunctions}');
+		expect(settled1.result.metrics.stageRewrites == 0,
+			'$label/settled-1: expected 0 stageRewrites, got ${settled1.result.metrics.stageRewrites}');
+		expect(settled1.result.metrics.linkedFunctions > 0,
+			'$label/settled-1: expected linkedFunctions > 0, got ${settled1.result.metrics.linkedFunctions}');
+		if (!checkAndShift) {
+			expect(settled1.result.metrics.modulesParsed == 0,
+				'$label/settled-1: expected 0 modulesParsed, got ${settled1.result.metrics.modulesParsed}');
+			expect(QueryStoreFiles.count(store) == 1,
+				'$label/settled-1: settled restart should write no segment, got ${QueryStoreFiles.count(store)}');
+		}
+
+		// 3. Body edit (edit 1 function body in MathOps.hx) -> byte-identical, minimal retyped & parsed, save delta.
+		var bodyEditedMath = StringTools.replace(INITIAL_MATH_OPS, "helper(x) + 1", "helper(x) + 15");
+		File.saveContent(mathOpsPath, bodyEditedMath);
+		// 167 + 14 = 181.
+		var coldBody = buildCold("body-edit", 181);
+		var warmBody = buildRestarted("body-edit", true, 181, checkAndShift);
+		expectSameBytes(coldBody, warmBody.bytes, '$label/body-edit');
+		if (!checkAndShift) {
+			expect(warmBody.result.metrics.modulesParsed == 1,
+				'$label/body-edit: expected 1 moduleParsed, got ${warmBody.result.metrics.modulesParsed}');
+			expect(warmBody.result.metrics.retypedFunctions == 1,
+				'$label/body-edit: expected 1 retypedFunction, got ${warmBody.result.metrics.retypedFunctions}');
+		}
+		var segmentsAfterBody = QueryStoreFiles.count(store);
+		expect(segmentsAfterBody >= 2, '$label/body-edit: expected delta segment, got $segmentsAfterBody');
+
+		// 4. Signature edit (change MathOps.compute parameter + return type and update caller in Main.hx) -> save delta.
+		var sigEditedMath = StringTools.replace(bodyEditedMath,
+			"public static function compute(x:Int):Int return helper(x) + 15;",
+			"public static function compute(x:Int, bonus:Int):Float return (helper(x) + bonus) * 1.5;");
+		var sigEditedMain = StringTools.replace(INITIAL_MAIN, "MathOps.compute(4)", "Std.int(MathOps.compute(4, 4))");
+		File.saveContent(mathOpsPath, sigEditedMath);
+		File.saveContent(mainPath, sigEditedMain);
+		// compute(4, 4) = (8 + 4) * 1.5 = 18.0 -> 18; 18 + 27 + 101 + 10 + 20 = 176.
+		var coldSig = buildCold("signature-edit", 176);
+		var warmSig = buildRestarted("signature-edit", true, 176, checkAndShift);
+		expectSameBytes(coldSig, warmSig.bytes, '$label/signature-edit');
+		var segmentsAfterSig = QueryStoreFiles.count(store);
+		expect(segmentsAfterSig == segmentsAfterBody + 1,
+			'$label/signature-edit: expected segment ${segmentsAfterBody + 1}, got $segmentsAfterSig');
+
+		// 5. Add a new module (Bonus.hx) & call it from Main.hx -> byte-identical, save delta.
+		var bonusSource = "class Bonus {\n" + "  public static function extra(n:Int):Int return n * 5 + 2;\n" + "}\n";
+		var addModMain = StringTools.replace(sigEditedMain, "Extra2.value();", "Extra2.value() + Bonus.extra(3);");
+		File.saveContent(bonusPath, bonusSource);
+		File.saveContent(mainPath, addModMain);
+		// 176 + 17 = 193.
+		var coldAdd = buildCold("add-module", 193);
+		var warmAdd = buildRestarted("add-module", true, 193, checkAndShift);
+		expectSameBytes(coldAdd, warmAdd.bytes, '$label/add-module');
+		var segmentsAfterAdd = QueryStoreFiles.count(store);
+		expect(segmentsAfterAdd == segmentsAfterSig + 1,
+			'$label/add-module: expected segment ${segmentsAfterSig + 1}, got $segmentsAfterAdd');
+
+		// 6. Remove Bonus.hx & revert caller in Main.hx -> byte-identical, save delta.
+		FileSystem.deleteFile(bonusPath);
+		File.saveContent(mainPath, sigEditedMain);
+		// Back to 176.
+		var coldRemove = buildCold("remove-module", 176);
+		var warmRemove = buildRestarted("remove-module", true, 176, checkAndShift);
+		expectSameBytes(coldRemove, warmRemove.bytes, '$label/remove-module');
+		var segmentsAfterRemove = QueryStoreFiles.count(store);
+		expect(segmentsAfterRemove == segmentsAfterAdd + 1,
+			'$label/remove-module: expected segment ${segmentsAfterAdd + 1}, got $segmentsAfterRemove');
+
+		// 7. Enum + generic specialization edit (new enum constructor Triangle + new Box<String> specialization) -> save delta.
+		var enumEditedModel = StringTools.replace(StringTools.replace(INITIAL_MODEL, "  Rect(w:Int, h:Int);\n",
+			"  Rect(w:Int, h:Int);\n  Triangle(b:Int, h:Int);\n"),
+			"      case Rect(w, h): w * h;\n",
+			"      case Rect(w, h): w * h;\n      case Triangle(b, h): Std.int(b * h / 2);\n");
+		var enumEditedMain = StringTools.replace(sigEditedMain, "var a = Model.area(Circle(3));",
+			"var a = Model.area(Circle(3)) + Model.area(Triangle(4, 5));\n"
+			+ "    var tag = new Box<String>(\"haxeon\");\n"
+			+ "    a += tag.get().length;");
+		File.saveContent(modelPath, enumEditedModel);
+		File.saveContent(mainPath, enumEditedMain);
+		// 176 + 10 (Triangle) + 6 ("haxeon".length) = 192.
+		var coldEnum = buildCold("enum-generic-edit", 192);
+		var warmEnum = buildRestarted("enum-generic-edit", true, 192, checkAndShift);
+		expectSameBytes(coldEnum, warmEnum.bytes, '$label/enum-generic-edit');
+		var segmentsAfterEnum = QueryStoreFiles.count(store);
+		expect(segmentsAfterEnum == segmentsAfterRemove + 1,
+			'$label/enum-generic-edit: expected segment ${segmentsAfterRemove + 1}, got $segmentsAfterEnum');
+
+		// 8. Settled restart after all 5 edits across 6 segments -> byte-identical, 0 parsed, 0 retyped, 0 stage rewrites.
+		var settledFinal = buildRestarted("settled-final", false, 192, checkAndShift);
+		expectSameBytes(coldEnum, settledFinal.bytes, '$label/settled-final');
+		expect(settledFinal.result.metrics.retypedFunctions == 0,
+			'$label/settled-final: expected 0 retyped, got ${settledFinal.result.metrics.retypedFunctions}');
+		expect(settledFinal.result.metrics.stageRewrites == 0,
+			'$label/settled-final: expected 0 stageRewrites, got ${settledFinal.result.metrics.stageRewrites}');
+		if (!checkAndShift) {
+			expect(settledFinal.result.metrics.modulesParsed == 0,
+				'$label/settled-final: expected 0 modulesParsed, got ${settledFinal.result.metrics.modulesParsed}');
+		}
+	}
+
+	/**
+	 * Server ↔ disk handoff:
+	 *   - Warm server session compiles initial build + edit A in memory -> saves store to disk
+	 *   - Fresh session 2 loads store from disk -> compiles settled (0 parsed, 0 retyped) -> compiles edit B -> saves delta
+	 *   - Fresh session 3 loads store from disk -> compiles settled (0 parsed, 0 retyped)
+	 *   All outputs must be byte-identical to fresh cold builds.
+	 */
+	static function runServerDiskHandoff(root:String):Void {
+		var src = root + "/src";
+		var stores = root + "/stores";
+		FileSystem.createDirectory(root);
+		FileSystem.createDirectory(src);
+
+		var mathOpsPath = src + "/MathOps.hx";
+		var modelPath = src + "/Model.hx";
+		var extra1Path = src + "/Extra1.hx";
+		var extra2Path = src + "/Extra2.hx";
+		var mainPath = src + "/Main.hx";
+		var warmOut = root + "/warm.hl";
+		var coldOut = root + "/cold.hl";
+
+		File.saveContent(mathOpsPath, INITIAL_MATH_OPS);
+		File.saveContent(modelPath, INITIAL_MODEL);
+		File.saveContent(extra1Path, INITIAL_EXTRA1);
+		File.saveContent(extra2Path, INITIAL_EXTRA2);
+		File.saveContent(mainPath, INITIAL_MAIN);
+
+		function makeRequest(outPath:String, useStore:Bool) {
+			var args = [
+				"--target=hl",
+				"--entry=Main",
+				"--root=" + src,
+				"--output=" + outPath,
+				useStore ? "--query-store=" + stores : "--query-store=off",
+				"--keep-ir",
+				mainPath
+			];
+			return CompilerArguments.parse(args);
+		}
+
+		function buildCold(step:String, expectedValue:Int):Bytes {
+			var request = makeRequest(coldOut, false);
+			var result = CompilerDriver.compile(request, _ -> {}, new CompilerSession());
+			var actual = runIr(result);
+			expect(actual == expectedValue, 'handoff/$step (cold): expected $expectedValue, got $actual');
+			return File.getBytes(coldOut);
+		}
+
+		// Warm server session: initial build, then edit A in memory, then save store to disk.
+		var server1 = new CompilerSession();
+		var req0 = makeRequest(warmOut, true);
+		var res0 = CompilerDriver.compile(req0, _ -> {}, server1);
+		expect(runIr(res0) == 167, 'handoff/initial: expected 167, got ${runIr(res0)}');
+
+		// Edit A: change Extra1.value() from 10 to 105 (different byte length so FileStamp always detects it).
+		File.saveContent(extra1Path, "class Extra1 {\n" + "  public static function value():Int return 105;\n" + "}\n");
+		var reqA = makeRequest(warmOut, true);
+		var resA = CompilerDriver.compile(reqA, _ -> {}, server1);
+		expect(runIr(resA) == 262, 'handoff/edit-A: expected 262, got ${runIr(resA)}');
+		expect(server1.saveQueryStore(reqA), "handoff/edit-A: saveQueryStore failed");
+		var coldA = buildCold("edit-A", 262);
+		expectSameBytes(coldA, File.getBytes(warmOut), "handoff/edit-A");
+
+		// Fresh session 2 loads store from disk -> settled compile (0 parsed, 0 retyped).
+		var session2 = new CompilerSession();
+		var reqS2Settled = makeRequest(warmOut, true);
+		var resS2Settled = CompilerDriver.compile(reqS2Settled, _ -> {}, session2);
+		expect(runIr(resS2Settled) == 262, 'handoff/session2-settled: expected 262, got ${runIr(resS2Settled)}');
+		expect(resS2Settled.metrics.modulesParsed == 0,
+			'handoff/session2-settled: expected 0 modulesParsed, got ${resS2Settled.metrics.modulesParsed}');
+		expect(resS2Settled.metrics.retypedFunctions == 0,
+			'handoff/session2-settled: expected 0 retypedFunctions, got ${resS2Settled.metrics.retypedFunctions}');
+		expectSameBytes(coldA, File.getBytes(warmOut), "handoff/session2-settled");
+
+		// Session 2 compiles edit B (signature change in Extra2 + caller in Main) -> saves delta.
+		File.saveContent(extra2Path,
+			"class Extra2 {\n" + "  public static function value(mult:Int):Int return 20 * mult;\n" + "}\n");
+		File.saveContent(mainPath, StringTools.replace(INITIAL_MAIN, "Extra2.value()", "Extra2.value(3)"));
+		// 262 - 20 + 60 = 302.
+		var reqB = makeRequest(warmOut, true);
+		var resB = CompilerDriver.compile(reqB, _ -> {}, session2);
+		expect(runIr(resB) == 302, 'handoff/edit-B: expected 302, got ${runIr(resB)}');
+		expect(session2.saveQueryStore(reqB), "handoff/edit-B: saveQueryStore failed");
+		var coldB = buildCold("edit-B", 302);
+		expectSameBytes(coldB, File.getBytes(warmOut), "handoff/edit-B");
+
+		var storeDirs = QueryStoreFiles.stores(stores);
+		expect(storeDirs.length == 1 && QueryStoreFiles.count(storeDirs[0]) == 2,
+			'handoff/edit-B: expected 1 store with 2 segments, got ${storeDirs.length} stores');
+
+		// Third session loads store (base + delta) -> settled compile (0 parsed, 0 retyped).
+		var session3 = new CompilerSession();
+		var reqS3Settled = makeRequest(warmOut, true);
+		var resS3Settled = CompilerDriver.compile(reqS3Settled, _ -> {}, session3);
+		expect(runIr(resS3Settled) == 302, 'handoff/session3-settled: expected 302, got ${runIr(resS3Settled)}');
+		expect(resS3Settled.metrics.modulesParsed == 0,
+			'handoff/session3-settled: expected 0 modulesParsed, got ${resS3Settled.metrics.modulesParsed}');
+		expect(resS3Settled.metrics.retypedFunctions == 0,
+			'handoff/session3-settled: expected 0 retypedFunctions, got ${resS3Settled.metrics.retypedFunctions}');
+		expectSameBytes(coldB, File.getBytes(warmOut), "handoff/session3-settled");
+	}
+
+	static function runIr(result:compiler.Compiler.CompileResult):Int {
+		return new IrInterpreter(result.ir).run("Main.run");
+	}
+
+	static function expectSameBytes(expected:Bytes, actual:Bytes, label:String):Void {
+		expect(expected.compare(actual) == 0,
+			'$label: output bytes differ from fresh cold build (expected ${expected.length} bytes, got ${actual.length})');
+	}
+
+	static function removeTree(path:String):Void {
+		if (!FileSystem.exists(path))
+			return;
+		if (FileSystem.isDirectory(path)) {
+			for (entry in FileSystem.readDirectory(path))
+				removeTree(path + "/" + entry);
+			FileSystem.deleteDirectory(path);
+		} else {
+			FileSystem.deleteFile(path);
+		}
+	}
+
+	static function expect(condition:Bool, message:String):Void {
+		if (!condition)
+			throw "MultiEditRestartReplayMain: " + message;
+	}
+}

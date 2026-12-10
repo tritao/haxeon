@@ -498,7 +498,7 @@ class IrFunctionStages {
 
 	/** The kinds the stages share (`derived`, the functions a stage's `finish` adds). */
 	public static function sharedStages():Array<compiler.ir.reuse.IrStageMemos.IrSharedStage>
-		return [{name: DERIVED, settles: false}, {name: ADDED, settles: true}];
+		return [{name: DERIVED, settles: true}, {name: ADDED, settles: true}];
 
 	static inline final ADDED = "ir-added";
 
@@ -521,7 +521,7 @@ class IrFunctionStages {
 			return make(reader);
 		}
 		var database = memos.database,
-			queries = memos.sharedStage(DERIVED, false),
+			queries = memos.sharedStage(DERIVED, true),
 			kind = queries.functions,
 			slot = kind.slotFor(queries.sharedKey(partName(stage, part), IrSymbol.of(name).functionKey()));
 		var same = queries.madeFrom(slot, input);

@@ -97,7 +97,7 @@ class IrPipeline {
 		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
 		IrFunctionStages.stage(IrEnumTagLoweringPass.STAGE, enumTagLowering, loweredEnumInput).when(lowersEnums),
-		new IrAssemblyStage("inline-enum-lowering", inlineEnums).when(lowersEnums).checksPrune(),
+		new IrAssemblyStage("inline-enum-lowering", inlineEnums).when(lowersEnums).memoized().checksPrune(),
 		IrFunctionStages.stage("optional-scalar-flow", optionalScalarFlow).when(hasObjects).checksPrune(),
 		IrFunctionStages.stage(IrStaticNullChecks.STAGE, staticNullChecks).checksPrune(),
 		new IrAssemblyStage("reflectable-objects", reflectableObjects).when(hasReflectable),
@@ -159,12 +159,12 @@ class IrPipeline {
 				stages.push(stage.name);
 		// The stages that run a pass with memos from within another stage.
 		for (name in [
-			compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass.STAGE,
 			compiler.ir.passes.arrays.IrArrayFactory.IrArrayFactoryPass.STAGE,
 			compiler.ir.passes.arrays.IrValueArrayScalarLowering.STAGE,
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.STAGE
 		])
-			stages.push(name);
+			if (stages.indexOf(name) < 0)
+				stages.push(name);
 		return new compiler.ir.reuse.IrStageMemos.IrMemoDeclarations([
 			compiler.abi.PositionalName.PRINTS,
 			IrClassTypeTests.PLANS,

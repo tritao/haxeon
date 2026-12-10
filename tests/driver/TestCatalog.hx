@@ -124,6 +124,7 @@ class TestCatalog {
 		"IrStoreRestartMain",
 		"BackendUnitCacheRestartMain",
 		"StoredModulesRestartMain",
+		"MultiEditRestartReplayMain",
 		"IrFunctionDigestMain",
 		"WholeNumberMain",
 		"GenericDynamicArgumentMain",
