@@ -110,10 +110,10 @@ class HlLoweredTables {
 	public final metadata:HlTableLengths;
 
 	/** What lowering made of the declarations, or null for tables of a compile that keeps no session, which no build extends. */
-	final declarations:Null<HlLoweredDeclarations>;
+	public final declarations:Null<HlLoweredDeclarations>;
 
 	/** The function layout: the name in each slot. */
-	final slots:Array<String>;
+	public final slots:Array<String>;
 
 	/** The settings the functions were lowered with (`HlLower.settings`). */
 	final settings:String;
@@ -134,10 +134,23 @@ class HlLoweredTables {
 	 */
 	public final serial:Int;
 
+	/** The slot layout map (`name => slotIndex`) from the build that made these tables, reused when layout matches. */
+	public final slotLayout:Null<Map<String, Int>>;
+
+	/** The ordered function names (`code.functionNames`) of the build that made these tables. */
+	public final functionNames:Null<Array<String>>;
+
+	/** The ordered function indices (`relocations.functionIndices`) of the build that made these tables. */
+	public final functionIndices:Null<Array<Int>>;
+
+	/** The `IrFunction` list of the build that made these tables, for O(1)-per-function identity change detection. */
+	public final programFunctions:Null<Array<compiler.ir.model.IrFunction>>;
+
 	public function new(metadata:HlTableLengths, declarations:Null<HlLoweredDeclarations>, slots:Array<String>,
 			settings:String, tables:HlSymbolTable, answers:HlRequestAnswers,
 			constants:Array<compiler.hl.HlCode.HlConstant>,
-			chain:Int, serial:Int) {
+			chain:Int, serial:Int, ?slotLayout:Map<String, Int>, ?functionNames:Array<String>,
+			?functionIndices:Array<Int>, ?programFunctions:Array<compiler.ir.model.IrFunction>) {
 		this.chain = chain;
 		this.serial = serial;
 		this.settings = settings;
@@ -147,6 +160,10 @@ class HlLoweredTables {
 		this.tables = tables;
 		this.answers = answers;
 		this.constants = constants;
+		this.slotLayout = slotLayout;
+		this.functionNames = functionNames;
+		this.functionIndices = functionIndices;
+		this.programFunctions = programFunctions;
 	}
 
 	/**
@@ -173,7 +190,7 @@ class HlLoweredTables {
 	}
 
 	function sameLayout(slots:Array<String>, settings:String):Bool
-		return settings == this.settings && IrObjectTools.sameNames(slots, this.slots);
+		return settings == this.settings && (slots == this.slots || IrObjectTools.sameNames(slots, this.slots));
 }
 
 /**
@@ -191,14 +208,16 @@ class HlLoweredDeclarations {
 	public final objectsByName:Map<String, IrObject>;
 	public final nativeVisible:Map<String, Bool>;
 	public final natives:Array<HlNative>;
+	public final runtimeNatives:Array<IrNative>;
+	public final runtimeNativesByName:Map<String, IrNative>;
+	public final dispatchNatives:Array<IrNative>;
 
 	final enums:Array<IrEnum>;
 	final runtimeEnums:Array<IrEnum>;
 	final interfaces:Array<IrInterface>;
 	final objects:Array<IrObject>;
 	final staticFields:Array<IrStaticField>;
-	final runtimeNatives:Array<IrNative>;
-	final dispatchNatives:Array<IrNative>;
+	final programNatives:Array<IrNative>;
 	final typedEntries:Map<String, Array<IrObjectMethod>>;
 
 	/** Copies of the lists it was made from: a later stage may add to a program's list. */
@@ -214,7 +233,9 @@ class HlLoweredDeclarations {
 		interfaces = program.interfaces.copy();
 		objects = program.objects.copy();
 		staticFields = program.staticFields.copy();
+		programNatives = program.natives.copy();
 		this.runtimeNatives = runtimeNatives.copy();
+		this.runtimeNativesByName = [for (native in this.runtimeNatives) native.name => native];
 		this.dispatchNatives = dispatchNatives.copy();
 		this.typedEntries = typedEntries;
 		this.objectTypes = objectTypes;
@@ -224,6 +245,10 @@ class HlLoweredDeclarations {
 		this.nativeVisible = nativeVisible;
 		this.natives = natives.copy();
 	}
+
+	/** Whether `now` matches the program's declared natives these declarations were made from. */
+	public function sameProgramNatives(now:Array<IrNative>):Bool
+		return same(programNatives, now, Equality.sameNative);
 
 	/** Whether lowering these declarations would make what this holds. */
 	public function holds(program:IrProgram, runtimeEnums:Array<IrEnum>,
@@ -238,10 +263,12 @@ class HlLoweredDeclarations {
 	}
 
 	static function same<T>(kept:Array<T>, now:Array<T>, equal:(T, T) -> Bool):Bool {
+		if (kept == now)
+			return true;
 		if (kept.length != now.length)
 			return false;
 		for (index in 0...kept.length)
-			if (!equal(kept[index], now[index]))
+			if (kept[index] != now[index] && !equal(kept[index], now[index]))
 				return false;
 		return true;
 	}

@@ -167,7 +167,8 @@ class HlSectionWriter {
 			patchable:Bool = false,
 			?manifestPlan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan,
 			?manifestDigests:compiler.hl.persistence.HlSectionManifest.HlManifestDigests):HlSectionOutput {
-		var writer = new HlSectionWriter(code, compression, patchable, manifestPlan),
+		var writer = new HlSectionWriter(code, compression, patchable, manifestPlan,
+				previous == null ? null : previous.layout),
 			cache = HlSectionCache.following(previous, writer.format(), modules, declarations);
 		var output = writer.encode(cache, modules, declarations, checkReuse, memoize, manifestPlan, manifestDigests);
 		if (checkReuse)
@@ -250,16 +251,16 @@ class HlSectionWriter {
 	var globalHomes:Array<Int> = [];
 
 	/** By function index: the position in `code.functions`, or -1 for a native. */
-	final functionPositions:Array<Int> = [];
+	final functionPositions:Array<Int>;
 
 	/** By function index: the position in `code.natives`, or -1 for a function. */
-	final nativePositions:Array<Int> = [];
+	final nativePositions:Array<Int>;
 
 	/** By global index: its constant in `code.constants`, or -1. */
-	final constantOfGlobal:Array<Int> = [];
+	final constantOfGlobal:Array<Int>;
 
 	/** By global index: the type whose class value it holds, or -1. */
-	final valueOfGlobal:Array<Int> = [];
+	final valueOfGlobal:Array<Int>;
 
 	/** By source hash, the section that carries the snapshot. */
 	var snapshotHomes:Map<Int, Int> = [];
@@ -279,7 +280,8 @@ class HlSectionWriter {
 	var ownedGlobals:Array<Array<Int>> = [];
 
 	function new(code:HlCode, compression:Null<Int>, patchable:Bool,
-			?manifestPlan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan) {
+			?manifestPlan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan,
+			?previousLayout:HlSectionLayout) {
 		this.code = code;
 		var relocated = code.relocations;
 		if (relocated == null)
@@ -314,34 +316,59 @@ class HlSectionWriter {
 		}
 		if (code.functionNames.length != code.functions.length)
 			throw new InternalError("A module of sections needs the name of every function");
-		var maxIndex = -1;
-		for (position in 0...code.functions.length) {
-			var idx = relocations.functionIndices[position];
-			if (idx > maxIndex)
-				maxIndex = idx;
-		}
-		for (position in 0...code.natives.length) {
-			var idx = code.natives[position].functionIndex;
-			if (idx > maxIndex)
-				maxIndex = idx;
-		}
-		var slotCount = maxIndex + 1;
-		fill(functionPositions, slotCount);
-		fill(nativePositions, slotCount);
-		for (position in 0...code.functions.length)
-			functionPositions[relocations.functionIndices[position]] = position;
-		for (position in 0...code.natives.length)
-			nativePositions[code.natives[position].functionIndex] = position;
-		fill(constantOfGlobal, code.globals.length);
-		for (index in 0...code.constants.length)
-			constantOfGlobal[code.constants[index].global] = index;
-		fill(valueOfGlobal, code.globals.length);
-		for (index in 0...code.types.length)
-			switch code.types[index] {
-				case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
-					valueOfGlobal[global - 1] = index;
-				default:
+		var canReuseSlots = previousLayout != null && manifestPlan == null
+			&& relocations.extended == previousLayout.serial && code.natives.length == previousLayout.natives
+			&& sameInts(relocations.functionIndices, previousLayout.functionIndices);
+		if (canReuseSlots && previousLayout != null) {
+			functionPositions = previousLayout.functionPositions;
+			nativePositions = previousLayout.nativePositions;
+		} else {
+			var maxIndex = -1;
+			for (position in 0...code.functions.length) {
+				var idx = relocations.functionIndices[position];
+				if (idx > maxIndex)
+					maxIndex = idx;
 			}
+			for (position in 0...code.natives.length) {
+				var idx = code.natives[position].functionIndex;
+				if (idx > maxIndex)
+					maxIndex = idx;
+			}
+			var slotCount = maxIndex + 1;
+			var fnPos:Array<Int> = [], natPos:Array<Int> = [];
+			fill(fnPos, slotCount);
+			fill(natPos, slotCount);
+			for (position in 0...code.functions.length)
+				fnPos[relocations.functionIndices[position]] = position;
+			for (position in 0...code.natives.length)
+				natPos[code.natives[position].functionIndex] = position;
+			functionPositions = fnPos;
+			nativePositions = natPos;
+		}
+		var canReuseGlobals = canReuseSlots && previousLayout != null
+			&& code.globals.length == previousLayout.globals;
+		if (canReuseGlobals && previousLayout != null && code.constants.length == previousLayout.constants)
+			constantOfGlobal = previousLayout.constantOfGlobal;
+		else {
+			var constOf:Array<Int> = [];
+			fill(constOf, code.globals.length);
+			for (index in 0...code.constants.length)
+				constOf[code.constants[index].global] = index;
+			constantOfGlobal = constOf;
+		}
+		if (canReuseGlobals && previousLayout != null && code.types.length == previousLayout.types)
+			valueOfGlobal = previousLayout.valueOfGlobal;
+		else {
+			var valOf:Array<Int> = [];
+			fill(valOf, code.globals.length);
+			for (index in 0...code.types.length)
+				switch code.types[index] {
+					case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
+						valOf[global - 1] = index;
+					default:
+				}
+			valueOfGlobal = valOf;
+		}
 	}
 
 	static function sectionThreads():Int {
@@ -517,11 +544,7 @@ class HlSectionWriter {
 		globalHomes = last.globalHomes;
 		snapshotHomes = last.snapshotHomes;
 		ownedFunctions = last.ownedFunctions;
-		// The functions' homes from what each section owns, kept as the smaller of the two.
-		functionHomes = [for (_ in 0...code.functions.length) 0];
-		for (id in 0...paths.length)
-			for (position in ownedFunctions[id])
-				functionHomes[position] = id;
+		functionHomes = last.functionHomes;
 		ownedTypes = last.ownedTypes;
 		ownedGlobals = last.ownedGlobals;
 		var marks = [for (_ in paths) false], missing = false;
@@ -851,7 +874,8 @@ class HlSectionWriter {
 		for (section in written)
 			module.appendShared(section.bytes);
 		var layout = laidOut ? new HlSectionLayout(relocations.serial, relocations.functionIndices, paths, sectionIds,
-			typeHomes, globalHomes, code.types.length, code.globals.length, code.natives.length,
+			functionHomes, typeHomes, globalHomes, code.types.length, code.globals.length, code.natives.length,
+			code.constants.length, functionPositions, nativePositions, constantOfGlobal, valueOfGlobal,
 			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, code.sourceSnapshots, modules, written,
 			linked) : null;
 		var nextManifest:Null<compiler.hl.persistence.HlSectionManifest> = null;
@@ -2478,11 +2502,17 @@ private class HlSectionLayout {
 	public final functionIndices:Array<Int>;
 	public final paths:Array<String>;
 	public final ids:Map<String, Int>;
+	public final functionHomes:Array<Int>;
 	public final typeHomes:Array<Int>;
 	public final globalHomes:Array<Int>;
 	public final types:Int;
 	public final globals:Int;
 	public final natives:Int;
+	public final constants:Int;
+	public final functionPositions:Array<Int>;
+	public final nativePositions:Array<Int>;
+	public final constantOfGlobal:Array<Int>;
+	public final valueOfGlobal:Array<Int>;
 	public final ownedFunctions:Array<Array<Int>>;
 	public final ownedTypes:Array<Array<Int>>;
 	public final ownedGlobals:Array<Array<Int>>;
@@ -2494,19 +2524,25 @@ private class HlSectionLayout {
 	/** The loader's index of each function (`HlSectionOutput.linkedIndices`). */
 	public final linked:Array<Int>;
 
-	public function new(serial, functionIndices, paths, ids, typeHomes, globalHomes, types, globals,
-			natives,
+	public function new(serial, functionIndices, paths, ids, functionHomes, typeHomes, globalHomes, types, globals,
+			natives, constants, functionPositions, nativePositions, constantOfGlobal, valueOfGlobal,
 			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, snapshots, modules, sections, linked) {
 		this.linked = linked;
 		this.serial = serial;
 		this.functionIndices = functionIndices;
 		this.paths = paths;
 		this.ids = ids;
+		this.functionHomes = functionHomes;
 		this.typeHomes = typeHomes;
 		this.globalHomes = globalHomes;
 		this.types = types;
 		this.globals = globals;
 		this.natives = natives;
+		this.constants = constants;
+		this.functionPositions = functionPositions;
+		this.nativePositions = nativePositions;
+		this.constantOfGlobal = constantOfGlobal;
+		this.valueOfGlobal = valueOfGlobal;
 		this.ownedFunctions = ownedFunctions;
 		this.ownedTypes = ownedTypes;
 		this.ownedGlobals = ownedGlobals;

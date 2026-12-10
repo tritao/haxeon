@@ -515,6 +515,38 @@ class HlLower {
 	}
 
 	/**
+	 * Whether `byName` (the previous warm build's runtime natives) already covers every runtime native required by `changed`,
+	 * the functions whose `IrFunction` identity changed since that build. When true, the caller can carry forward the previous
+	 * `runtimeNatives` without scanning the unchanged functions; when false, the caller falls back to `discoverRuntimeNatives`.
+	 */
+	public static function carryRuntimeNatives(byName:Map<String, IrNative>, changed:Array<IrFunction>,
+			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):Bool {
+		for (fn in changed) {
+			if (compiler.ir.passes.objects.IrTypedDispatch.isDispatchEntry(fn.name))
+				if (!byName.exists(HlTypedMethodTables.SLOT_NATIVE)
+					|| !byName.exists(HlTypedMethodTables.ENTRY_NATIVE))
+					return false;
+			if ((compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(fn.name)
+				|| fn.mayContain(IrOpcode.ClassId)) && !byName.exists(HlLoweringDecisions.CLASS_ID))
+				return false;
+			var own = memo == null ? null : memo.of(fn);
+			if (own == null) {
+				own = functionNatives(fn);
+				if (memo != null)
+					own = memo.keep(fn, own);
+			}
+			for (native in own) {
+				var known = byName.get(native.name);
+				if (known == null
+					|| (known != native
+					&& !sameNative(known, native.arguments, native.result, native.library, native.symbol)))
+					return false;
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * `baseline`, the natives a module was published with, followed by those `program` and its `selected` functions call that it
 	 * lacks, as `discoverRuntimeNatives` finds them. `changed` names the baseline's natives the program declares with another
 	 * library, symbol or signature: the published module's code calls them as they were, so they cannot be kept.
@@ -648,6 +680,7 @@ class HlLower {
 	function lowerProgramWithNatives(program:IrProgram, runtimeNatives:Array<IrNative>):Void {
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
+		var layoutExtended = false;
 		if (!functionIndices.iterator().hasNext()) {
 			var nextFunction = 0;
 			for (native in runtimeNatives)
@@ -656,17 +689,28 @@ class HlLower {
 				addFunctionName(native.name, nextFunction++);
 			for (fn in program.functions)
 				addFunctionName(fn.name, nextFunction++);
+			layoutExtended = true;
 		} else {
-			var nextFunction = 0;
-			for (index in functionIndices)
-				if (index >= nextFunction)
-					nextFunction = index + 1;
+			var nextFunction = -1;
+			function ensureNext():Int {
+				if (nextFunction < 0) {
+					nextFunction = 0;
+					for (index in functionIndices)
+						if (index >= nextFunction)
+							nextFunction = index + 1;
+				}
+				return nextFunction++;
+			}
 			for (native in runtimeNatives)
-				if (!functionIndices.exists(native.name))
-					addFunctionName(native.name, nextFunction++);
+				if (!functionIndices.exists(native.name)) {
+					addFunctionName(native.name, ensureNext());
+					layoutExtended = true;
+				}
 			for (native in cCallNatives)
-				if (!functionIndices.exists(native.name))
-					addFunctionName(native.name, nextFunction++);
+				if (!functionIndices.exists(native.name)) {
+					addFunctionName(native.name, ensureNext());
+					layoutExtended = true;
+				}
 		}
 		var runtimeEnums = developmentMetadata
 			? program.enums : compiler.ir.passes.enums.IrEnumRuntimeTypes.declarations(program,
@@ -677,8 +721,10 @@ class HlLower {
 		// the published ones, which hold its declarations as the last build lowered them while nothing was renamed or redefined
 		// since (`HlPublishedFunctions.serial`).
 		var live = trustCache ? published : null,
-			slots = relocatable ? slotNames() : null,
 			previousTables = relocatable ? this.previousTables : null,
+			reusedSlotLayout = relocatable && !layoutExtended && previousTables != null
+				&& previousTables.slotLayout == functionIndices,
+			slots = relocatable ? (reusedSlotLayout && previousTables != null ? previousTables.slots : slotNames()) : null,
 			memos = relocatable ? queries : null;
 		var mInputs = manifestInputs;
 		if (relocatable && memos != null && mInputs != null) {
@@ -1124,11 +1170,18 @@ class HlLower {
 					default:
 				}
 		}
+		var fnNames:Array<String> = reusedSlotLayout && previousTables != null && previousTables.functionNames != null
+			&& previousTables.functionNames.length == program.functions.length ? previousTables.functionNames
+			: [for (fn in program.functions) fn.name];
+		var fnIndices:Null<Array<Int>> = !relocatable ? null : (reusedSlotLayout && previousTables != null
+			&& previousTables.functionIndices != null
+			&& previousTables.functionIndices.length == program.functions.length ? previousTables.functionIndices
+			: [for (fn in program.functions) requireFunction(fn.name)]);
 		if (slots != null && activePlan == null)
 			loweredTables = new compiler.hl.incremental.HlRelocations.HlLoweredTables(metadata, declarations, slots,
 				settings,
 				symbols,
-				current, code.constants, chain, serial);
+				current, code.constants, chain, serial, functionIndices, fnNames, fnIndices, program.functions);
 		var functionsDoneAt = Sys.time() * 1000.0;
 		PeakProbe.mark("lower-functions-done");
 		var allocationAfterFunctions = AllocationMeter.sample();
@@ -1156,13 +1209,13 @@ class HlLower {
 		code.strings = symbols.stringTable();
 		code.types = symbols.types;
 		code.globals = symbols.globalTable();
-		code.functionNames = [for (fn in program.functions) fn.name];
+		code.functionNames = fnNames;
 		code.globalNames = symbols.globalNames();
 		if (trustCache)
 			code.typeKeys = symbols.renamedTypeKeys();
-		if (relocatable)
+		if (relocatable && fnIndices != null)
 			code.relocations = new compiler.hl.incremental.HlRelocations(relocated,
-				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, current,
+				fnIndices, relocatedTypes, relocatedMoves, current,
 				chain, serial, extendedSerial, changed, retyped);
 		else if (trustCache || sectioned)
 			code.relocations = compiler.hl.incremental.HlRelocations.identity(relocated, liveChain, serial,

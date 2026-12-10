@@ -47,9 +47,46 @@ class HlPlainBuild {
 			reachable: plain.reachable,
 			natives: [for (native in plain.program.natives) native.name => true],
 			globals: [for (field in plain.program.staticFields) field.name => true],
-			classes: [for (object in plain.program.objects) object.name => true]
+			classes: [for (object in plain.program.objects) object.name => true],
+			cache: buildCache(program, plain.program)
 		});
 		return plain;
+	}
+
+	/** Builds the in-memory index/table cache from a walk's `program` and its pruned `plain` result (zero hash lookups). */
+	static function buildCache(program:IrProgram, plain:IrProgram):Null<HlPlainCache> {
+		var src = program.functions, kept = plain.functions;
+		if (src.length == kept.length) {
+			var allSame = true;
+			for (i in 0...src.length)
+				if (src[i].name != kept[i].name) {
+					allSame = false;
+					break;
+				}
+			if (allSame)
+				return {
+					allFunctions: true,
+					keptFunctionIndices: [],
+					natives: plain.natives,
+					staticFields: plain.staticFields,
+					objects: plain.objects
+				};
+		}
+		var indices:Array<Int> = [], j = 0;
+		for (i in 0...src.length)
+			if (j < kept.length && src[i].name == kept[j].name) {
+				indices.push(i);
+				j++;
+			}
+		if (j != kept.length)
+			return null;
+		return {
+			allFunctions: false,
+			keptFunctionIndices: indices,
+			natives: plain.natives,
+			staticFields: plain.staticFields,
+			objects: plain.objects
+		};
 	}
 
 	/** The walk of `program` from its entry and the trim of its tables, reading each reached function's edges from `step`. */
@@ -73,13 +110,42 @@ class HlPlainBuild {
 		pruned.interfaces = program.interfaces;
 		pruned.enums = program.enums;
 		pruned.keepFacts(program);
-		pruned.functions = [for (fn in program.functions) if (names.reachable.exists(fn.name)) fn];
+		var cached = names.cache;
+		if (cached != null) {
+			if (cached.allFunctions)
+				pruned.functions = program.functions;
+			else {
+				var indices = cached.keptFunctionIndices, src = program.functions;
+				pruned.functions = [for (i in indices) src[i]];
+			}
+			pruned.natives = cached.natives;
+			pruned.staticFields = cached.staticFields;
+			pruned.objects = cached.objects;
+			return {program: pruned, reachable: names.reachable};
+		}
+		var keptIndices:Array<Int> = [],
+			fns:Array<compiler.ir.model.IrFunction> = [];
+		for (i in 0...program.functions.length) {
+			var fn = program.functions[i];
+			if (names.reachable.exists(fn.name)) {
+				keptIndices.push(i);
+				fns.push(fn);
+			}
+		}
+		pruned.functions = fns;
 		pruned.natives = [for (native in program.natives) if (names.natives.exists(native.name)) native];
 		pruned.staticFields = [for (field in program.staticFields) if (names.globals.exists(field.name)) field];
 		pruned.objects = [for (object in program.objects) if (names.classes.exists(object.name)) {
 			var methods = [for (method in object.methods) if (names.reachable.exists(method.functionName.name)) method];
 			methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
 		}];
+		names.cache = {
+			allFunctions: keptIndices.length == program.functions.length,
+			keptFunctionIndices: keptIndices.length == program.functions.length ? [] : keptIndices,
+			natives: pruned.natives,
+			staticFields: pruned.staticFields,
+			objects: pruned.objects
+		};
 		return {program: pruned, reachable: names.reachable};
 	}
 
@@ -121,4 +187,14 @@ typedef HlPlainNames = {
 	final natives:Map<String, Bool>;
 	final globals:Map<String, Bool>;
 	final classes:Map<String, Bool>;
+	@:optional var cache:Null<HlPlainCache>;
+}
+
+/** In-memory cache of the filtered tables and reachable function positions for a held `HlPlainNames` (not persisted). */
+typedef HlPlainCache = {
+	final allFunctions:Bool;
+	final keptFunctionIndices:Array<Int>;
+	final natives:Array<compiler.ir.model.Ir.IrNative>;
+	final staticFields:Array<compiler.ir.model.Ir.IrStaticField>;
+	final objects:Array<compiler.ir.model.Ir.IrObject>;
 }

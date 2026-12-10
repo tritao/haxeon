@@ -1107,10 +1107,34 @@ class HlModuleAssembler {
 		// A live build adds to the published natives those of the functions it lowers again, so it keeps no function's.
 		var nativeUses = queries == null || livePatching ? null : queries.natives;
 		var changedNatives:Array<String> = [];
+		var prevTables = plain && !reuseLowered ? loweredTables : null,
+			prevDecls = prevTables == null ? null : prevTables.declarations,
+			prevFns = prevTables == null ? null : prevTables.programFunctions,
+			namesMatchPrev = false;
 		if (reuseLowered && previousNatives.length > 0) {
 			var extended = HlLower.extendRuntimeNatives(previousNatives, ordered, regenerated, nativeUses);
 			runtimeNatives = extended.natives;
 			changedNatives = extended.changed;
+		} else if (prevDecls != null && prevFns != null && prevFns.length == ordered.functions.length) {
+			var changedFns:Array<IrFunction> = [],
+				fns = ordered.functions,
+				sameOrder = true;
+			for (i in 0...fns.length) {
+				var fn = fns[i], prev = prevFns[i];
+				if (fn == prev)
+					continue;
+				if (fn.name != prev.name)
+					sameOrder = false;
+				changedFns.push(fn);
+			}
+			namesMatchPrev = sameOrder;
+			if (prevDecls.sameProgramNatives(ordered.natives)
+				&& (changedFns.length == 0
+				|| (changedFns.length < fns.length
+				&& HlLower.carryRuntimeNatives(prevDecls.runtimeNativesByName, changedFns, nativeUses))))
+				runtimeNatives = prevDecls.runtimeNatives;
+			else
+				runtimeNatives = HlLower.discoverRuntimeNatives(ordered, nativeUses);
 		} else
 			runtimeNatives = HlLower.discoverRuntimeNatives(ordered, nativeUses);
 		// New runtime imports shift every function slot, and the published code calls a changed one as it was. Publish a fresh
@@ -1152,7 +1176,17 @@ class HlModuleAssembler {
 					result.set(name, next++);
 			return result;
 		}
-		var layout = slotLayout();
+		var canReuseSlotLayout = prevTables != null && prevDecls != null && namesMatchPrev
+			&& runtimeNatives == prevDecls.runtimeNatives && prevTables.slotLayout != null
+			&& nextDispatch.length == prevDecls.dispatchNatives.length;
+		if (canReuseSlotLayout && prevDecls != null)
+			for (i in 0...nextDispatch.length)
+				if (nextDispatch[i] != prevDecls.dispatchNatives[i].name) {
+					canReuseSlotLayout = false;
+					break;
+				}
+		var layout = canReuseSlotLayout && prevTables != null && prevTables.slotLayout != null
+			? prevTables.slotLayout : slotLayout();
 		if (reuseLowered)
 			for (fn in ordered.functions) {
 				var previous = published.entries.get(fn.name);
