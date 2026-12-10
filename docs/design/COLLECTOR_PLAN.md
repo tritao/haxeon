@@ -569,16 +569,18 @@ mark loop is unchanged. Slices, each with `HL_GC_LINES_VERIFY` and a byte-identi
    `gc_lines_units_fast`.
 3. The other kinds, finalizers last. Done behind `HL_GC_LINES`: all four kinds (`MEM_KIND_DYNAMIC`, `MEM_KIND_RAW`,
    `MEM_KIND_NOPTR`, and `MEM_KIND_FINALIZER`) route `<= 8 KB` blocks to fixed 64 KB line pages (`gc_call_finalizers`
-   and `gc_allocator_finalize_block` walk/clear `starts`/`ends`). Mark-loop optimizations (`gc_allocator_mark_bid`
-   checking `bmp` before `starts` to skip `starts` on ~80% already-marked pointers, `ends` prefetch in `ahead[]`, and
-   `GC_TLAB_RUN=16384` for shared per-kind line TLABs) cut self-compile `mark_ms` from 1,513 ms to 1,263–1,308 ms and
-   `lazy_flush_ms` from 1,111 ms to 303 ms (`finalizers_ms` 0.008 ms). Verified with `HL_GC_LINES_VERIFY=1` across
-   `gc-lines` (small + medium objects/bytes + `EReg` finalizers under default, young, and stress=89), `gc-card-stores`
-   (young + verify=2), `test-jit-inline-allocation.sh`, `test-jit-boxed-allocation.sh`, and a byte-identical
-   self-compile (mapped heap at peak collection 4: 1,278.9 MB vs 1,373.4 MB default, -94.5 MB; peak RSS 1,397.9 MB vs
-   1,390.2 MB default; wall time 23.67 s vs 20.31 s default).
+   and `gc_allocator_finalize_block` walk/clear `starts`/`ends`). Mark-loop, flush, and overflow optimizations
+   (`gc_allocator_mark_bid` checking `bmp` before `starts`, `ends` prefetch in `ahead[]`, `GC_TLAB_RUN=16384`, true
+   O(1) Immix overflow page for medium blocks in `gc_alloc_var` eliminating its 7.5% cache-miss scan of 17k pages, no
+   `gc_free_pages` rewind on `gc_allocator_free_block`, and in-place `starts &= bmp` + 64-line word scan in
+   `gc_lines_flush`) cut self-compile `lazy_flush_ms` from 1,111 ms to 289 ms (-74%), `mark_ms` from 1,513 ms to
+   1,293–1,407 ms, and narrowed wall-time delta from +4.22 s to +2.49–2.52 s (22.34 s vs 19.85 s default; 23.11 s vs
+   20.59 s default). Verified with `HL_GC_LINES_VERIFY=1` across `gc-lines` (small + medium objects/bytes + `EReg`
+   finalizers under default, young, and stress=89), `gc-card-stores` (young + verify=2),
+   `test-jit-inline-allocation.sh`, `test-jit-boxed-allocation.sh`, and a byte-identical self-compile (mapped heap at
+   peak collection 4: 1,324.5 MB vs 1,373.4 MB default, -48.9 MB; peak RSS 1,412.7 MB vs 1,389.6 MB default).
 4. Line pages by default; the size classes, their thread-buffer slots and the variable pages deleted (gated on closing
-   the remaining ~3.3 s mutator/mark wall-time gap on the self-compile).
+   the remaining ~2.5 s wall-time gap on the self-compile).
 
 Measured first, beside slice 2: how much of the space held is page size rather than size classes. Small-class pages
 grow to 512 KB once a class has eight, so one survivor holds that much; a census after the sweep with pages capped at
