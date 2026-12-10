@@ -42,7 +42,9 @@ import compiler.core.AllocationMeter.PhaseAllocation;
 import compiler.core.Parallel;
 import compiler.core.StdlibNames;
 import compiler.hl.lower.HlLowerOverlay.HlLowerMerger;
+import compiler.hl.lower.HlLowerOverlay.HlWorkerFactLog;
 import compiler.hl.lower.HlLowerOverlay.HlWorkerLog;
+import compiler.hl.lower.HlLowerOverlay.HlWorkerRequestLog;
 
 typedef HlLowerMetrics = {
 	final allocationPhases:Array<PhaseAllocation>;
@@ -81,6 +83,12 @@ class HlLower {
 	final symbols:HlSymbolTable;
 	/** Non-null on parallel workers: intercepts `intern*` calls into a per-function overlay over read-only `symbols`. */
 	var overlay:Null<HlLowerOverlay> = null;
+
+	/** Non-null on parallel relocatable workers: records `HlSymbolRequest`s into a per-worker log for Phase 3 replay. */
+	var requestLog:Null<HlWorkerRequestLog> = null;
+
+	/** Non-null on parallel relocatable workers with memos: records `HlLoweringView` fact reads for Phase 3 replay. */
+	var factLog:Null<HlWorkerFactLog> = null;
 	/** Every function's index by name: the layout the assembler gave, which lowering extends with the natives it lacks. */
 	final functionIndices:Map<String, Int>;
 
@@ -315,7 +323,8 @@ class HlLower {
 			?frozen:String->Bool, checkReuse:Bool = false, ?sources:compiler.core.SourceAnchor.SourceAnchors,
 			relocatable:Bool = false, liveChain:Int = 0, ?queries:compiler.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables, sectioned:Bool = false,
-			?workerOf:HlLower, ?manifestInputs:compiler.hl.persistence.HlSectionManifest.HlManifestInputs) {
+			?workerOf:HlLower, ?manifestInputs:compiler.hl.persistence.HlSectionManifest.HlManifestInputs,
+			relocatableWorker:Bool = false, recordFacts:Bool = false) {
 		var isWorker = workerOf != null;
 		var prog = program;
 		if (!isWorker && prog == null)
@@ -350,9 +359,16 @@ class HlLower {
 			this.enumTypeIndices = workerOf.enumTypeIndices;
 			this.cNatives = workerOf.cNatives;
 			this.typedInterfaces = workerOf.typedInterfaces;
-			this.view = workerOf.view;
+			if (recordFacts) {
+				var facts = new HlWorkerFactLog();
+				this.factLog = facts;
+				this.view = workerOf.view.createWorkerView(facts);
+			} else
+				this.view = workerOf.view;
 			this.consumed = workerOf.consumed;
 			this.overlay = new HlLowerOverlay(workerOf.symbols);
+			if (relocatableWorker)
+				this.requestLog = new HlWorkerRequestLog();
 		} else {
 			var p:IrProgram = cast prog;
 			symbols.classIds = p.classIds.ids;
@@ -391,6 +407,10 @@ class HlLower {
 	static function createWorker(parent:HlLower):HlLower
 		return new HlLower(null, parent.symbols, null, null, null, 0, parent.developmentMetadata, null, false, null,
 			false, null, false, 0, null, null, false, parent);
+
+	static function createRelocatableWorker(parent:HlLower, recordFacts:Bool):HlLower
+		return new HlLower(null, parent.symbols, null, null, null, 0, parent.developmentMetadata, null, false, null,
+			false, null, false, 0, null, null, false, parent, null, true, recordFacts);
 
 	/** Lowers `program`, the program this lowering was made for. */
 	function lowerProgram(program:IrProgram):HlCode {
@@ -890,10 +910,14 @@ class HlLower {
 		// What changed since the build that made the tables this one extends (`HlRelocations.changed`).
 		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null && live == null ? null : [],
 			retyped = false;
-		var parallelThreads = !trustCache && !relocatable && program.functions.length >= PARALLEL_MIN_FUNCTIONS
-			? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
-		if (parallelThreads > 1)
+		var canParallel = !trustCache && program.functions.length >= PARALLEL_MIN_FUNCTIONS
+			&& (activePlan == null || activePlan.dirtyPositions.length >= PARALLEL_MIN_FUNCTIONS);
+		var parallelThreads = canParallel ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (parallelThreads > 1 && !relocatable)
 			lowerFunctionsParallel(program, parallelThreads, relocated);
+		else if (parallelThreads > 1 && relocatable)
+			retyped = lowerFunctionsRelocatableParallel(program, parallelThreads, memos, activePlan, current, serial,
+				extendedSerial, changed, relocated, relocatedTypes, relocatedMoves);
 		else
 			for (position in 0...program.functions.length) {
 				if (activePlan != null && !activePlan.dirtySections[activePlan.manifest.functionHomes[position]]) {
@@ -1236,6 +1260,344 @@ class HlLower {
 			if (sectioned)
 				relocated.push(new compiler.hl.incremental.HlLoweredFunction(functions[position].name, null, lowered,
 					EMPTY_INTS, EMPTY_INTS));
+		}
+	}
+
+	/**
+	 * Three-phase parallel lowering for relocatable (compile-server / `--check-reuse`) builds:
+	 * - Phase 1 (serial, read-only on `symbols`): classifies every function as skipped (`activePlan`), cached (`memos`),
+	 *   or cache-miss. When misses `< PARALLEL_MIN_FUNCTIONS`, finishes inline serially with zero worker overhead.
+	 * - Phase 2 (parallel): each worker lowers its assigned misses into its own `HlLowerOverlay`, `HlWorkerRequestLog`,
+	 *   and (when `memos != null`) `HlWorkerFactLog`, leaving shared `symbols`, `requestKeys`, and `view` untouched.
+	 * - Phase 3 (serial, ascending program order): interleaves skipped entries, cache hits (`HlLink.relocate`), and
+	 *   parallel-lowered misses (`merger.merge` + `merger.replayRequests` + fact replay) in exact program order so
+	 *   symbol tables, `HlRelocations`, and `.hl` output are 100% byte-identical to single-threaded lowering.
+	 */
+	function lowerFunctionsRelocatableParallel(program:IrProgram, threads:Int,
+			memos:Null<compiler.hl.incremental.HlFunctionQueries>,
+			activePlan:Null<compiler.hl.persistence.HlSectionManifest.HlManifestPlan>,
+			current:compiler.hl.incremental.HlRequestAnswers, serial:Int, extendedSerial:Int,
+			changed:Null<Array<Int>>, relocated:Array<compiler.hl.incremental.HlLoweredFunction>,
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
+		var functions = program.functions, count = functions.length;
+		var cachedEntries:Array<Null<compiler.hl.incremental.HlLoweredFunction>> = [];
+		cachedEntries.resize(count);
+		var cachedSlots:Array<Int> = [];
+		cachedSlots.resize(count);
+		var missPositions:Array<Int> = [];
+		var missSlots:Array<Int> = [];
+		// Phase 1: fast serial classification without mutating `symbols`.
+		for (position in 0...count) {
+			if (activePlan != null && !activePlan.dirtySections[activePlan.manifest.functionHomes[position]]) {
+				cachedSlots[position] = -2;
+				continue;
+			}
+			var fn = functions[position];
+			var slot = memos == null ? -1 : memos.lowered.slotFor(fn.symbol.functionKey()),
+				entry = memos == null ? null : memos.loweredFor(slot, fn);
+			cachedSlots[position] = slot;
+			if (entry != null && memos != null)
+				cachedEntries[position] = entry;
+			else {
+				missPositions.push(position);
+				missSlots.push(slot);
+			}
+		}
+
+		var missCount = missPositions.length;
+		var retyped = false;
+		if (missCount < PARALLEL_MIN_FUNCTIONS) {
+			for (position in 0...count) {
+				var slot = cachedSlots[position];
+				if (slot == -2) {
+					code.functions.push(SKIPPED_FUNCTION);
+					relocated.push(SKIPPED_LOWERED);
+					relocatedTypes.push(-1);
+					relocatedMoves.push(false);
+					reusedFunctions++;
+					continue;
+				}
+				var fn = functions[position];
+				var entry = cachedEntries[position];
+				if (entry != null && memos != null) {
+					if (applyCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
+						changed, relocated, relocatedTypes, relocatedMoves))
+						retyped = true;
+					else if (code.functions.length == position) {
+						if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
+							relocated, relocatedTypes, relocatedMoves))
+							retyped = true;
+					}
+					continue;
+				}
+				if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed, relocated,
+					relocatedTypes, relocatedMoves))
+					retyped = true;
+			}
+			return retyped;
+		}
+
+		// Phase 2: parallel lowering of cache misses against read-only `symbols` and `view`.
+		view.warmForParallel();
+		symbols.warmTypeIndex(program.objects, program.enums);
+		var baseInts = symbols.ints.length,
+			baseFloats = symbols.floats.length,
+			baseStrings = symbols.stringCount,
+			baseTypes = symbols.types.length,
+			baseGlobals = symbols.globalCount;
+		var recordFacts = memos != null;
+		var loweredFunctions:Array<Null<HlFunction>> = [];
+		loweredFunctions.resize(missCount);
+		var symLogs:Array<Null<HlWorkerLog>> = [];
+		symLogs.resize(missCount);
+		var symOpStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var symOpEnd:Array<Int> = [for (_ in 0...missCount) 0];
+		var symIntStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var symFloatStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var symStrStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var symGlobalTypeStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var reqLogs:Array<Null<HlWorkerRequestLog>> = [];
+		reqLogs.resize(missCount);
+		var reqOpStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var reqOpEnd:Array<Int> = [for (_ in 0...missCount) 0];
+		var reqIntStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var reqFloatStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var reqStrStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var reqTypeStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var reqLayoutStart:Array<Int> = [for (_ in 0...missCount) 0];
+		var factLogs:Array<Null<HlWorkerFactLog>> = [];
+		if (recordFacts)
+			factLogs.resize(missCount);
+		var factStart:Array<Int> = recordFacts ? [for (_ in 0...missCount) 0] : [];
+		var factEnd:Array<Int> = recordFacts ? [for (_ in 0...missCount) 0] : [];
+		var sole = consumed;
+		Parallel.forEachWith(missCount, threads, () -> createRelocatableWorker(this, recordFacts), (missIdx, worker) -> {
+			var position = missPositions[missIdx];
+			var fn = functions[position];
+			var workerOverlay = worker.overlay, workerReqLog = worker.requestLog;
+			if (workerOverlay == null || workerReqLog == null)
+				throw new InternalError("Parallel relocatable lowering worker missing overlay or request log");
+			workerOverlay.beginFunction();
+			workerReqLog.beginFunction();
+			var workerFactLog = worker.factLog;
+			if (workerFactLog != null)
+				workerFactLog.beginFunction();
+			try {
+				var own = fn.encodedBody(), source = worker.loweringBody(fn), lowered = worker.lowerFunction(source);
+				var soleMap = sole;
+				if (soleMap != null && soleMap.get(own) == true) {
+					worker.body = null;
+					if (source != own)
+						source.release();
+					own.release();
+				}
+				loweredFunctions[missIdx] = lowered;
+				if (workerOverlay.hasPending()) {
+					var log = workerOverlay.log;
+					symLogs[missIdx] = log;
+					symOpStart[missIdx] = workerOverlay.opStart;
+					symOpEnd[missIdx] = log.ops.length;
+					symIntStart[missIdx] = workerOverlay.intStart;
+					symFloatStart[missIdx] = workerOverlay.floatStart;
+					symStrStart[missIdx] = workerOverlay.strStart;
+					symGlobalTypeStart[missIdx] = workerOverlay.globalTypeStart;
+				}
+				reqLogs[missIdx] = workerReqLog;
+				reqOpStart[missIdx] = workerReqLog.opStart;
+				reqOpEnd[missIdx] = workerReqLog.ops.length;
+				reqIntStart[missIdx] = workerReqLog.intStart;
+				reqFloatStart[missIdx] = workerReqLog.floatStart;
+				reqStrStart[missIdx] = workerReqLog.strStart;
+				reqTypeStart[missIdx] = workerReqLog.typeStart;
+				reqLayoutStart[missIdx] = workerReqLog.layoutStart;
+				if (workerFactLog != null && workerFactLog.hasPending()) {
+					factLogs[missIdx] = workerFactLog;
+					factStart[missIdx] = workerFactLog.start;
+					factEnd[missIdx] = workerFactLog.kinds.length;
+				}
+			} catch (error:InternalError) {
+				throw new InternalError('HashLink lowering failed for ${fn.name}${worker.failingRow()}: ${error.message}',
+					error.span, error);
+			} catch (missing:HlMissingEntity) {
+				throw new InternalError('HashLink lowering failed for ${fn.name}${worker.failingRow()}: ${missing.message}');
+			}
+		}, 32);
+
+		// Phase 3: serial deterministic commit in ascending program order.
+		var merger = new HlLowerMerger(symbols, baseInts, baseFloats, baseStrings, baseTypes, baseGlobals);
+		var nextMiss = 0;
+		for (position in 0...count) {
+			var slot = cachedSlots[position];
+			if (slot == -2) {
+				code.functions.push(SKIPPED_FUNCTION);
+				relocated.push(SKIPPED_LOWERED);
+				relocatedTypes.push(-1);
+				relocatedMoves.push(false);
+				reusedFunctions++;
+				continue;
+			}
+			var fn = functions[position];
+			if (nextMiss < missCount && missPositions[nextMiss] == position) {
+				var missIdx = nextMiss++;
+				var lowered = loweredFunctions[missIdx];
+				if (lowered == null)
+					throw new InternalError('Parallel lowering missing result for ${fn.name}');
+				loweredFunctions[missIdx] = null;
+				var symLog = symLogs[missIdx];
+				var hasSymLog = symLog != null;
+				if (symLog != null) {
+					symLogs[missIdx] = null;
+					merger.merge(lowered, symLog, symOpStart[missIdx], symOpEnd[missIdx], symIntStart[missIdx],
+						symFloatStart[missIdx], symStrStart[missIdx], symGlobalTypeStart[missIdx]);
+				}
+				var keys:Array<Int> = [], ans:Array<Int> = [];
+				requestKeys.startFunction();
+				var reqLog = reqLogs[missIdx];
+				if (reqLog != null) {
+					reqLogs[missIdx] = null;
+					merger.replayRequests(reqLog, reqOpStart[missIdx], reqOpEnd[missIdx], reqIntStart[missIdx],
+						reqFloatStart[missIdx], reqStrStart[missIdx], reqTypeStart[missIdx], reqLayoutStart[missIdx],
+						hasSymLog, requestKeys, keys, ans);
+				}
+				var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys, ans);
+				if (checkingLinks)
+					verifyAnswers(entry);
+				if (memos != null) {
+					var missSlot = missSlots[missIdx];
+					memos.lowered.begin(memos.database, missSlot);
+					view.beginFunction();
+					var fLog = factLogs[missIdx];
+					if (fLog != null) {
+						factLogs[missIdx] = null;
+						var fKinds = fLog.kinds, fNames = fLog.names;
+						for (i in factStart[missIdx]...factEnd[missIdx])
+							view.recordRead(fKinds[i], fNames[i]);
+					}
+					view.endFunction();
+					memos.keepLowered(missSlot, entry);
+					if (changed != null) {
+						changed.push(position);
+						if (!memos.relocatedInto(missSlot, extendedSerial)
+							|| memos.relocatedType(missSlot) != lowered.type)
+							retyped = true;
+					}
+					memos.relocated(missSlot, serial, lowered.type, false);
+				}
+				relocated.push(entry);
+				relocatedTypes.push(lowered.type);
+				relocatedMoves.push(false);
+				code.functions.push(lowered);
+			} else {
+				var entry = cachedEntries[position];
+				if (entry != null && memos != null) {
+					if (applyCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
+						changed, relocated, relocatedTypes, relocatedMoves))
+						retyped = true;
+					else if (code.functions.length == position) {
+						if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
+							relocated, relocatedTypes, relocatedMoves))
+							retyped = true;
+					}
+				} else if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
+					relocated, relocatedTypes, relocatedMoves))
+					retyped = true;
+			}
+		}
+		return retyped;
+	}
+
+	/**
+	 * Attempts to reuse a cached relocatable lowering `entry` at `position`. Pushes into `code.functions`/`relocated`
+	 * when valid (not `STALE`), returning whether `retyped` became true. Leaves `code.functions.length == position`
+	 * when `STALE` so the caller falls through to lowering `fn`.
+	 */
+	function applyCachedRelocatableHit(position:Int, fn:IrFunction, slot:Int,
+			entry:compiler.hl.incremental.HlLoweredFunction, memos:compiler.hl.incremental.HlFunctionQueries,
+			current:compiler.hl.incremental.HlRequestAnswers, serial:Int, extendedSerial:Int,
+			changed:Null<Array<Int>>, relocated:Array<compiler.hl.incremental.HlLoweredFunction>,
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
+		var relocation:Int,
+			type:Int,
+			same = extendedSerial != 0 && memos.relocatedInto(slot, extendedSerial),
+			sameRelocation = same ? (memos.relocatedMoves(slot)
+				? compiler.hl.incremental.HlLink.MOVES : compiler.hl.incremental.HlLink.STAYS) : 0;
+		if (same && !checkingLinks) {
+			relocation = sameRelocation;
+			type = memos.relocatedType(slot);
+		} else {
+			relocation = compiler.hl.incremental.HlLink.relocate(entry, current, remap);
+			type = relocation == compiler.hl.incremental.HlLink.MOVES
+				? remap.get(compiler.hl.incremental.HlRequestKeys.TYPES, entry.fn.type) : entry.fn.type;
+			if (same && (relocation != sameRelocation || type != memos.relocatedType(slot)))
+				throw new InternalError('--check-reuse: ${fn.name} relocates otherwise than in the tables this build extends');
+		}
+		if (relocation == compiler.hl.incremental.HlLink.STALE)
+			return false;
+		var moves = relocation == compiler.hl.incremental.HlLink.MOVES, retyped = false;
+		if (!same && changed != null) {
+			changed.push(position);
+			retyped = true;
+		}
+		memos.relocated(slot, serial, type, moves);
+		code.functions.push(entry.fn);
+		relocated.push(entry);
+		relocatedTypes.push(type);
+		relocatedMoves.push(moves);
+		reusedFunctions++;
+		if (moves)
+			movedFunctions++;
+		return retyped;
+	}
+
+	/** Lowers a single relocatable cache-miss function serially, returning whether `retyped` became true. */
+	function lowerRelocatableMissSerial(position:Int, fn:IrFunction, slot:Int,
+			memos:Null<compiler.hl.incremental.HlFunctionQueries>, serial:Int, extendedSerial:Int,
+			changed:Null<Array<Int>>, relocated:Array<compiler.hl.incremental.HlLoweredFunction>,
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
+		try {
+			recordedKeys = [];
+			recordedAnswers = [];
+			requestKeys.startFunction();
+			if (memos != null)
+				memos.lowered.begin(memos.database, slot);
+			view.beginFunction();
+			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
+			var sole = consumed;
+			if (sole != null && sole.get(own) == true) {
+				this.body = null;
+				if (source != own)
+					source.release();
+				own.release();
+			}
+			var keys = recordedKeys;
+			if (keys == null)
+				throw new InternalError("HashLink lowering: a function's requests were not recorded");
+			var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys, recordedAnswers);
+			view.endFunction();
+			recordedKeys = null;
+			if (checkingLinks)
+				verifyAnswers(entry);
+			var retyped = false;
+			if (memos != null) {
+				memos.keepLowered(slot, entry);
+				if (changed != null) {
+					changed.push(position);
+					if (!memos.relocatedInto(slot, extendedSerial)
+						|| memos.relocatedType(slot) != lowered.type)
+						retyped = true;
+				}
+				memos.relocated(slot, serial, lowered.type, false);
+			}
+			relocated.push(entry);
+			relocatedTypes.push(lowered.type);
+			relocatedMoves.push(false);
+			code.functions.push(lowered);
+			return retyped;
+		} catch (error:InternalError) {
+			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
+				error.span, error);
+		} catch (missing:HlMissingEntity) {
+			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${missing.message}');
 		}
 	}
 
@@ -3700,8 +4062,13 @@ class HlLower {
 	// the function being lowered is recorded: those requests are what lets another build give the function other indices.
 	function internInt(value:Int):Int {
 		var local = overlay;
-		if (local != null)
-			return local.internInt(value);
+		if (local != null) {
+			var index = local.internInt(value);
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordConstInt(value, index);
+			return index;
+		}
 		var index = symbols.internInt(value), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordConstInt(value, index, keys, recordedAnswers);
@@ -3710,8 +4077,13 @@ class HlLower {
 
 	function internFloat(value:Float):Int {
 		var local = overlay;
-		if (local != null)
-			return local.internFloat(value);
+		if (local != null) {
+			var index = local.internFloat(value);
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordConstFloat(value, index);
+			return index;
+		}
 		var index = symbols.internFloat(value), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordConstFloat(value, index, keys, recordedAnswers);
@@ -3720,8 +4092,13 @@ class HlLower {
 
 	function internString(value:String):Int {
 		var local = overlay;
-		if (local != null)
-			return local.internString(value);
+		if (local != null) {
+			var index = local.internString(value);
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordConstString(value, index);
+			return index;
+		}
 		var index = symbols.internString(value), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordConstString(value, index, keys, recordedAnswers);
@@ -3737,8 +4114,13 @@ class HlLower {
 	 */
 	function internTypeId(id:Int):Int {
 		var local = overlay;
-		if (local != null)
-			return local.internTypeId(id);
+		if (local != null) {
+			var index = local.internTypeId(id);
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordType(id, index);
+			return index;
+		}
 		var index = symbols.internTypeId(id), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordType(id, index, keys, recordedAnswers);
@@ -3747,7 +4129,10 @@ class HlLower {
 
 	/** The type of the interface `name`, which type tests name (`HlSymbolTable.interfaceType`). */
 	function interfaceType(name:String):Int {
-		var index = symbols.interfaceType(name), keys = recordedKeys;
+		var index = symbols.interfaceType(name), reqLog = requestLog;
+		if (reqLog != null)
+			reqLog.recordInterfaceType(name, index);
+		var keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordInterfaceType(name, index, keys, recordedAnswers);
 		return index;
@@ -3758,8 +4143,13 @@ class HlLower {
 
 	function internReference(type:IrType):Int {
 		var id = IrTypeIds.id(type), local = overlay;
-		if (local != null)
-			return local.internReferenceId(id);
+		if (local != null) {
+			var index = local.internReferenceId(id);
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordRefTo(id, index);
+			return index;
+		}
 		var index = symbols.internReferenceId(id), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordRefTo(id, index, keys, recordedAnswers);
@@ -3769,8 +4159,13 @@ class HlLower {
 	/** An object type laid out like the runtime header `kind` (`HlSymbolTable.internRuntimeHeader`). */
 	function internRuntimeHeader(kind:HlRuntimeHeader):Int {
 		var local = overlay;
-		if (local != null)
-			return local.internRuntimeHeader(kind);
+		if (local != null) {
+			var index = local.internRuntimeHeader(kind);
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordRuntimeHeader(kind, index);
+			return index;
+		}
 		var index = symbols.internRuntimeHeader(kind);
 		if (recordedKeys != null)
 			record(RuntimeHeader(kind, index));
@@ -3786,8 +4181,13 @@ class HlLower {
 
 	function internNativeStorage(type:IrType, layout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
 		var local = overlay;
-		if (local != null)
-			return local.internNarrowStorage(type, layout);
+		if (local != null) {
+			var index = local.internNarrowStorage(type, layout);
+			var reqLog = requestLog;
+			if (reqLog != null && layout != null)
+				reqLog.recordNativeStorage(type, layout, index);
+			return index;
+		}
 		var index = symbols.internNarrowStorage(type, layout);
 		if (recordedKeys != null && layout != null)
 			record(NativeStorage(type, layout, index));
@@ -3796,8 +4196,13 @@ class HlLower {
 
 	function internGlobalSlot(name:String, type:IrType):Int {
 		var local = overlay;
-		if (local != null)
-			return local.internGlobal(name, type);
+		if (local != null) {
+			var index = local.internGlobal(name, type);
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordGlobalSlot(name, type, index);
+			return index;
+		}
 		var index = symbols.internGlobal(name, type);
 		if (recordedKeys != null)
 			record(GlobalSlot(name, type, index));
@@ -3805,7 +4210,10 @@ class HlLower {
 	}
 
 	function requireGlobal(name:String):Int {
-		var index = symbols.requireGlobalIndex(name), keys = recordedKeys;
+		var index = symbols.requireGlobalIndex(name), reqLog = requestLog;
+		if (reqLog != null)
+			reqLog.recordGlobalByName(name, index);
+		var keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordGlobalByName(name, index, keys, recordedAnswers);
 		return index;
@@ -3813,8 +4221,13 @@ class HlLower {
 
 	function internStringLiteral(value:String):Int {
 		var local = overlay;
-		if (local != null)
-			return local.internStringConstant(value);
+		if (local != null) {
+			var index = local.internStringConstant(value);
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordStringLiteral(value, index);
+			return index;
+		}
 		var index = symbols.internStringConstant(value), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordStringLiteral(value, index, keys, recordedAnswers);
@@ -3823,8 +4236,13 @@ class HlLower {
 
 	function internEnumValue(enumName:String, constructor:Int):Int {
 		var local = overlay;
-		if (local != null)
-			return local.internEnumConstant(enumName, constructor);
+		if (local != null) {
+			var index = local.internEnumConstant(enumName, constructor);
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordEnumValue(enumName, constructor, index);
+			return index;
+		}
 		var index = symbols.internEnumConstant(enumName, constructor), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordEnumValue(enumName, constructor, index, keys, recordedAnswers);
@@ -3843,6 +4261,9 @@ class HlLower {
 			index = publishedObjectType(name);
 		if (index == null)
 			throw new HlMissingEntity('Unknown IR object "$name"');
+		var reqLog = requestLog;
+		if (reqLog != null)
+			reqLog.recordType(IrTypeIds.id(IrType.Obj(name)), index);
 		var keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordType(IrTypeIds.id(IrType.Obj(name)), index, keys, recordedAnswers);
@@ -3908,6 +4329,9 @@ class HlLower {
 		var byName = fieldSlots.get(typeName),
 			cached = byName == null ? null : byName.get(name);
 		if (cached != null) {
+			var reqLog = requestLog;
+			if (reqLog != null)
+				reqLog.recordFieldSlot(cached.owner, name, cached.index);
 			var keys = recordedKeys;
 			if (keys != null)
 				requestKeys.recordFieldSlot(cached.owner, name, cached.index, keys, recordedAnswers);
@@ -3927,6 +4351,9 @@ class HlLower {
 						fieldSlots.set(typeName, byName);
 					}
 					byName.set(name, published);
+					var reqLog = requestLog;
+					if (reqLog != null)
+						reqLog.recordFieldSlot(published.owner, name, published.index);
 					var keys = recordedKeys;
 					if (keys != null)
 						requestKeys.recordFieldSlot(published.owner, name, published.index, keys, recordedAnswers);
@@ -3953,6 +4380,9 @@ class HlLower {
 			fieldSlots.set(typeName, byName);
 		}
 		byName.set(name, {index: resolved, owner: owner});
+		var reqLog = requestLog;
+		if (reqLog != null)
+			reqLog.recordFieldSlot(owner, name, resolved);
 		var keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordFieldSlot(owner, name, resolved, keys, recordedAnswers);
@@ -4060,7 +4490,10 @@ class HlLower {
 			case Obj(objectName): objectName;
 			default: return null;
 		};
-		var slots = symbols.objectMethodSlots(typeName), keys = recordedKeys;
+		var slots = symbols.objectMethodSlots(typeName), reqLog = requestLog;
+		if (reqLog != null)
+			reqLog.recordMethodSlotKnown(typeName, name, HlRemap.methodSlotAnswer(symbols, typeName, name));
+		var keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordMethodSlotKnown(typeName, name, HlRemap.methodSlotAnswer(symbols, typeName, name), keys,
 				recordedAnswers);
@@ -4086,7 +4519,10 @@ class HlLower {
 				throw new InternalError('The interface call $interfaceName.$name reached HashLink: it calls its dispatch entry (IrInterfaceDispatch)');
 			default: throw new InternalError('IR value ${(value : Int)} is not an object');
 		};
-		var slot = symbols.requireObjectMethodIndex(typeName, name), keys = recordedKeys;
+		var slot = symbols.requireObjectMethodIndex(typeName, name), reqLog = requestLog;
+		if (reqLog != null)
+			reqLog.recordMethodSlot(typeName, name, slot);
+		var keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordMethodSlot(typeName, name, slot, keys, recordedAnswers);
 		return slot;
@@ -4152,6 +4588,9 @@ class HlLower {
 		var index = functionIndices.get(name);
 		if (index == null)
 			throw new InternalError('Unknown IR function "$name"');
+		var reqLog = requestLog;
+		if (reqLog != null)
+			reqLog.recordFunctionRef(name, index);
 		var keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordFunctionRef(name, index, keys, recordedAnswers);

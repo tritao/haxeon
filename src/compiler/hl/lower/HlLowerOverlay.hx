@@ -2,6 +2,8 @@ package compiler.hl.lower;
 
 import compiler.hl.HlFunction;
 import compiler.hl.HlOp;
+import compiler.hl.incremental.HlRequestKeys;
+import compiler.hl.incremental.HlSymbolRequest;
 import compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.hl.incremental.HlSymbolTable;
 import compiler.ir.model.Ir.IrScalarStorage;
@@ -33,6 +35,186 @@ class HlWorkerLog {
 	public final globalTypes:Array<IrType> = [];
 
 	public function new() {}
+}
+
+/**
+ * Per-worker append-only flat buffer recording `HlLoweringView` fact reads `(kind, name)` during parallel relocatable
+ * lowering so Phase 3 can replay them into `HlLoweringView` in deterministic program order.
+ */
+@:nullSafety(Strict)
+class HlWorkerFactLog {
+	public final kinds:Array<Int> = [];
+	public final names:Array<String> = [];
+
+	/** Start offset in `kinds` / `names` for the function currently being lowered. */
+	public var start(default, null) = 0;
+
+	public function new() {}
+
+	public inline function beginFunction():Void
+		start = kinds.length;
+
+	public inline function hasPending():Bool
+		return kinds.length > start;
+
+	public inline function record(kind:Int, name:String):Void {
+		kinds.push(kind);
+		names.push(name);
+	}
+}
+
+/**
+ * Per-worker append-only flat buffer recording every `HlSymbolRequest` made during parallel relocatable lowering.
+ * Indices returned by `HlLowerOverlay` may be temporary local indices (`>= base*`) and are remapped during Phase 3
+ * replay (`HlLowerMerger.replayRequests`) after the function's symbol log is merged into `HlSymbolTable`.
+ */
+@:nullSafety(Strict)
+class HlWorkerRequestLog {
+	public static inline final CONST_INT = 0;
+	public static inline final CONST_FLOAT = 1;
+	public static inline final CONST_STRING = 2;
+	public static inline final TYPE_OF = 3;
+	public static inline final REF_TO = 4;
+	public static inline final RUNTIME_HEADER = 5;
+	public static inline final NARROW_STORAGE = 6;
+	public static inline final GLOBAL_SLOT = 7;
+	public static inline final GLOBAL_BY_NAME = 8;
+	public static inline final STRING_LITERAL = 9;
+	public static inline final ENUM_VALUE = 10;
+	public static inline final FUNCTION_REF = 11;
+	public static inline final FIELD_SLOT = 12;
+	public static inline final METHOD_SLOT = 13;
+	public static inline final INTERFACE_TYPE = 14;
+	public static inline final METHOD_SLOT_KNOWN = 15;
+
+	public final ops:Array<Int> = [];
+	public final ints:Array<Int> = [];
+	public final floats:Array<Float> = [];
+	public final strings:Array<String> = [];
+	public final types:Array<IrType> = [];
+	public final layouts:Array<IrScalarStorage> = [];
+
+	/** Start offsets for the function currently being lowered. */
+	public var opStart(default, null) = 0;
+
+	public var intStart(default, null) = 0;
+	public var floatStart(default, null) = 0;
+	public var strStart(default, null) = 0;
+	public var typeStart(default, null) = 0;
+	public var layoutStart(default, null) = 0;
+
+	public function new() {}
+
+	public inline function beginFunction():Void {
+		opStart = ops.length;
+		intStart = ints.length;
+		floatStart = floats.length;
+		strStart = strings.length;
+		typeStart = types.length;
+		layoutStart = layouts.length;
+	}
+
+	public inline function recordConstInt(value:Int, index:Int):Void {
+		ops.push(CONST_INT);
+		ints.push(value);
+		ints.push(index);
+	}
+
+	public inline function recordConstFloat(value:Float, index:Int):Void {
+		ops.push(CONST_FLOAT);
+		floats.push(value);
+		ints.push(index);
+	}
+
+	public inline function recordConstString(value:String, index:Int):Void {
+		ops.push(CONST_STRING);
+		strings.push(value);
+		ints.push(index);
+	}
+
+	public inline function recordType(typeId:Int, index:Int):Void {
+		ops.push(TYPE_OF);
+		ints.push(typeId);
+		ints.push(index);
+	}
+
+	public inline function recordRefTo(typeId:Int, index:Int):Void {
+		ops.push(REF_TO);
+		ints.push(typeId);
+		ints.push(index);
+	}
+
+	public inline function recordRuntimeHeader(kind:HlRuntimeHeader, index:Int):Void {
+		ops.push(RUNTIME_HEADER);
+		ints.push(kind == BytesHeader ? 0 : 1);
+		ints.push(index);
+	}
+
+	public inline function recordNativeStorage(type:IrType, layout:IrScalarStorage, index:Null<Int>):Void {
+		ops.push(NARROW_STORAGE);
+		types.push(type);
+		layouts.push(layout);
+		ints.push(index == null ? -1 : index);
+	}
+
+	public inline function recordGlobalSlot(name:String, type:IrType, index:Int):Void {
+		ops.push(GLOBAL_SLOT);
+		strings.push(name);
+		types.push(type);
+		ints.push(index);
+	}
+
+	public inline function recordGlobalByName(name:String, index:Int):Void {
+		ops.push(GLOBAL_BY_NAME);
+		strings.push(name);
+		ints.push(index);
+	}
+
+	public inline function recordStringLiteral(value:String, index:Int):Void {
+		ops.push(STRING_LITERAL);
+		strings.push(value);
+		ints.push(index);
+	}
+
+	public inline function recordEnumValue(enumName:String, constructor:Int, index:Int):Void {
+		ops.push(ENUM_VALUE);
+		strings.push(enumName);
+		ints.push(constructor);
+		ints.push(index);
+	}
+
+	public inline function recordFunctionRef(name:String, index:Int):Void {
+		ops.push(FUNCTION_REF);
+		strings.push(name);
+		ints.push(index);
+	}
+
+	public inline function recordFieldSlot(owner:String, name:String, index:Int):Void {
+		ops.push(FIELD_SLOT);
+		strings.push(owner);
+		strings.push(name);
+		ints.push(index);
+	}
+
+	public inline function recordMethodSlot(typeName:String, name:String, slot:Int):Void {
+		ops.push(METHOD_SLOT);
+		strings.push(typeName);
+		strings.push(name);
+		ints.push(slot);
+	}
+
+	public inline function recordInterfaceType(name:String, index:Int):Void {
+		ops.push(INTERFACE_TYPE);
+		strings.push(name);
+		ints.push(index);
+	}
+
+	public inline function recordMethodSlotKnown(typeName:String, name:String, answer:Int):Void {
+		ops.push(METHOD_SLOT_KNOWN);
+		strings.push(typeName);
+		strings.push(name);
+		ints.push(answer);
+	}
 }
 
 /**
@@ -649,6 +831,99 @@ class HlLowerMerger {
 				var name = assignment.name;
 				if (name >= baseStrings)
 					assignment.name = remapStrings[name - baseStrings];
+			}
+		}
+	}
+
+	/**
+	 * Replays a function's `HlWorkerRequestLog` slice into `requestKeys`, remapping any temporary local symbol indices
+	 * (`>= base*`) using the remap tables left by the immediately preceding `merge` call (when `hasSymLog` is true).
+	 */
+	public function replayRequests(reqLog:HlWorkerRequestLog, opStart:Int, opEnd:Int, intStart:Int, floatStart:Int,
+			strStart:Int, typeStart:Int, layoutStart:Int, hasSymLog:Bool, requestKeys:HlRequestKeys,
+			keys:Array<Int>, answers:Array<Int>):Void {
+		var ops = reqLog.ops,
+			ints = reqLog.ints,
+			floats = reqLog.floats,
+			strings = reqLog.strings,
+			types = reqLog.types,
+			layouts = reqLog.layouts,
+			iInt = intStart,
+			iFloat = floatStart,
+			iStr = strStart,
+			iType = typeStart,
+			iLayout = layoutStart;
+		for (i in opStart...opEnd) {
+			switch ops[i] {
+				case HlWorkerRequestLog.CONST_INT:
+					var value = ints[iInt++], idx = ints[iInt++];
+					if (hasSymLog && idx >= baseInts)
+						idx = remapInts[idx - baseInts];
+					requestKeys.recordConstInt(value, idx, keys, answers);
+				case HlWorkerRequestLog.CONST_FLOAT:
+					var value = floats[iFloat++], idx = ints[iInt++];
+					if (hasSymLog && idx >= baseFloats)
+						idx = remapFloats[idx - baseFloats];
+					requestKeys.recordConstFloat(value, idx, keys, answers);
+				case HlWorkerRequestLog.CONST_STRING:
+					var value = strings[iStr++], idx = ints[iInt++];
+					if (hasSymLog && idx >= baseStrings)
+						idx = remapStrings[idx - baseStrings];
+					requestKeys.recordConstString(value, idx, keys, answers);
+				case HlWorkerRequestLog.TYPE_OF:
+					var typeId = ints[iInt++], idx = ints[iInt++];
+					if (hasSymLog && idx >= baseTypes)
+						idx = remapTypes[idx - baseTypes];
+					requestKeys.recordType(typeId, idx, keys, answers);
+				case HlWorkerRequestLog.REF_TO:
+					var typeId = ints[iInt++], idx = ints[iInt++];
+					if (hasSymLog && idx >= baseTypes)
+						idx = remapTypes[idx - baseTypes];
+					requestKeys.recordRefTo(typeId, idx, keys, answers);
+				case HlWorkerRequestLog.RUNTIME_HEADER:
+					var kind:HlRuntimeHeader = ints[iInt++] == 0 ? BytesHeader : ArrayHeader,
+						idx = ints[iInt++];
+					if (hasSymLog && idx >= baseTypes)
+						idx = remapTypes[idx - baseTypes];
+					requestKeys.record(RuntimeHeader(kind, idx), keys, answers);
+				case HlWorkerRequestLog.NARROW_STORAGE:
+					var type = types[iType++], layout = layouts[iLayout++], raw = ints[iInt++];
+					var idx:Null<Int> = raw < 0 ? null : (hasSymLog && raw >= baseTypes ? remapTypes[raw - baseTypes] : raw);
+					requestKeys.record(NativeStorage(type, layout, idx), keys, answers);
+				case HlWorkerRequestLog.GLOBAL_SLOT:
+					var name = strings[iStr++], type = types[iType++], idx = ints[iInt++];
+					if (hasSymLog && idx >= baseGlobals)
+						idx = remapGlobals[idx - baseGlobals];
+					requestKeys.record(GlobalSlot(name, type, idx), keys, answers);
+				case HlWorkerRequestLog.GLOBAL_BY_NAME:
+					var name = strings[iStr++], idx = ints[iInt++];
+					requestKeys.recordGlobalByName(name, idx, keys, answers);
+				case HlWorkerRequestLog.STRING_LITERAL:
+					var value = strings[iStr++], idx = ints[iInt++];
+					if (hasSymLog && idx >= baseGlobals)
+						idx = remapGlobals[idx - baseGlobals];
+					requestKeys.recordStringLiteral(value, idx, keys, answers);
+				case HlWorkerRequestLog.ENUM_VALUE:
+					var enumName = strings[iStr++], constructor = ints[iInt++], idx = ints[iInt++];
+					if (hasSymLog && idx >= baseGlobals)
+						idx = remapGlobals[idx - baseGlobals];
+					requestKeys.recordEnumValue(enumName, constructor, idx, keys, answers);
+				case HlWorkerRequestLog.FUNCTION_REF:
+					var name = strings[iStr++], idx = ints[iInt++];
+					requestKeys.recordFunctionRef(name, idx, keys, answers);
+				case HlWorkerRequestLog.FIELD_SLOT:
+					var owner = strings[iStr++], name = strings[iStr++], idx = ints[iInt++];
+					requestKeys.recordFieldSlot(owner, name, idx, keys, answers);
+				case HlWorkerRequestLog.METHOD_SLOT:
+					var typeName = strings[iStr++], name = strings[iStr++], slot = ints[iInt++];
+					requestKeys.recordMethodSlot(typeName, name, slot, keys, answers);
+				case HlWorkerRequestLog.INTERFACE_TYPE:
+					var name = strings[iStr++], idx = ints[iInt++];
+					requestKeys.recordInterfaceType(name, idx, keys, answers);
+				case HlWorkerRequestLog.METHOD_SLOT_KNOWN:
+					var typeName = strings[iStr++], name = strings[iStr++], answer = ints[iInt++];
+					requestKeys.recordMethodSlotKnown(typeName, name, answer, keys, answers);
+				default:
 			}
 		}
 	}

@@ -70,6 +70,9 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/** Whether a function is being lowered, whose reads are recorded. */
 	var recording = false;
 
+	/** Non-null on parallel relocatable workers: intercepts fact reads into a per-worker log instead of mutating `queries`. */
+	var workerFactLog:Null<HlLowerOverlay.HlWorkerFactLog> = null;
+
 	/** The ids of the facts by kind and key, as `IrStageFacts.id` gave them, so a key is interned once per lowering. */
 	final known:Array<Map<String, Int>> = [[], [], [], []];
 
@@ -109,9 +112,27 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	public function endFunction():Void
 		recording = false;
 
+	/** Creates an isolated worker view sharing read-only tables and recording fact reads into `log`. */
+	public function createWorkerView(log:HlLowerOverlay.HlWorkerFactLog):HlLoweringView {
+		var worker = new HlLoweringView(typedKeys, objects);
+		worker.nonNullFields = nonNullFields;
+		worker.workerFactLog = log;
+		worker.recording = true;
+		return worker;
+	}
+
+	/** Replays a recorded fact read into `queries` during Phase 3 sequential merge. */
+	public inline function recordRead(kind:Int, name:String):Void
+		record(kind, name);
+
 	inline function read(kind:Int, name:String):Void
-		if (recording)
-			record(kind, name);
+		if (recording) {
+			var log = workerFactLog;
+			if (log != null)
+				log.record(kind, name);
+			else
+				record(kind, name);
+		}
 
 	function record(kind:Int, name:String):Void {
 		var kept = queries;
