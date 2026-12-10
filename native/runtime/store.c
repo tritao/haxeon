@@ -205,11 +205,15 @@ HL_PRIM realtime_bytes *HL_NAME(__store_map)(vstring *path) {
 	return store_mapped_bytes(data, (size_t)size.QuadPart);
 #else
 	char *owned = realtime_utf8_copy(path);
-	int descriptor = open(owned, O_RDONLY);
+	int descriptor = open(owned, O_RDONLY
+#ifdef O_CLOEXEC
+		| O_CLOEXEC
+#endif
+	);
 	free(owned);
 	if (descriptor < 0) return NULL;
 	struct stat status;
-	if (fstat(descriptor, &status) != 0 || status.st_size > 0x7fffffff) {
+	if (fstat(descriptor, &status) != 0 || !S_ISREG(status.st_mode) || status.st_size < 0 || status.st_size > 0x7fffffff) {
 		close(descriptor);
 		return NULL;
 	}

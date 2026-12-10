@@ -214,7 +214,9 @@ HL_PRIM realtime_file_lock *HL_NAME(__fs_lock_try)(vstring *path) {
 			&attributes, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
 		opened = GetLastError();
 		if (file != INVALID_HANDLE_VALUE || opened != ERROR_SHARING_VIOLATION) break;
+		hl_blocking(true);
 		Sleep(10);
+		hl_blocking(false);
 	}
 	free(acl); free(sid_storage);
 	if (file == INVALID_HANDLE_VALUE) { realtime_fs_fail(opened); return NULL; }
