@@ -359,7 +359,7 @@ class NullSafety {
 	function isFinalField(type:CompilerType, name:String):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, className, _):
-				var declaration = session.classDecls.get(className.name);
+				var declaration = session.classDecls.getById(className.symbol);
 				if (declaration == null) false else {
 					var found = false, isFinal = false;
 					for (field in declaration.fields)

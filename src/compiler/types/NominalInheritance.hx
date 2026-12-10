@@ -11,19 +11,28 @@ class NominalInheritance {
 		this.declarations = declarations;
 
 	public function substitutions(type:CompilerType):Map<String, CompilerType> {
-		var result:Map<String, CompilerType> = [];
 		switch type {
 			case TInstance(Class, name, arguments):
+				if (arguments.length == 0)
+					return DeclarationIndex.NO_SUBSTITUTIONS;
 				var decl = declarations.classes.getById(name.symbol);
-				if (decl != null)
-					bind(decl.typeParameters, arguments, result);
+				if (decl == null || decl.typeParameters.length == 0)
+					return DeclarationIndex.NO_SUBSTITUTIONS;
+				var result:Map<String, CompilerType> = [];
+				bind(decl.typeParameters, arguments, result);
+				return result;
 			case TInstance(Interface, name, arguments):
+				if (arguments.length == 0)
+					return DeclarationIndex.NO_SUBSTITUTIONS;
 				var decl = declarations.interfaces.getById(name.symbol);
-				if (decl != null)
-					bind(decl.typeParameters, arguments, result);
+				if (decl == null || decl.typeParameters.length == 0)
+					return DeclarationIndex.NO_SUBSTITUTIONS;
+				var result:Map<String, CompilerType> = [];
+				bind(decl.typeParameters, arguments, result);
+				return result;
 			default:
+				return DeclarationIndex.NO_SUBSTITUTIONS;
 		}
-		return result;
 	}
 
 	static final EMPTY_PARENTS:Array<CompilerType> = [];

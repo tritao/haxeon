@@ -1027,7 +1027,7 @@ class BodyTyper implements BodyTyping {
 	function referenceCapture(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element): referenceCapture(element);
-			case TInstance(NominalKind.Class, name, _): session.classDecls.exists(name.name)
+			case TInstance(NominalKind.Class, name, _): session.classDecls.existsById(name.symbol)
 				&& !session.relations.isValueClass(type);
 			case TFunction(_, _, _), TAbstract(_, _, _), TDynamic, TNativeAbstract(_): false;
 			default: TypeRelations.isReference(type);
@@ -1434,7 +1434,7 @@ class BodyTyper implements BodyTyping {
 						fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 							'Scoped binding "$name" requires Disposable conformance', span);
 					bound.scoped = true;
-					context.scopedBindings.set(bound.local, name);
+					context.ensureScopedBindings().set(bound.local, name);
 					// The cleanup reads the binding this statement declares, by its declaration.
 					var call = Expression(MethodCall(DeclaredVariable(name, nameSpan.start, span), "dispose", [], span),
 						span);
@@ -2001,24 +2001,31 @@ class BodyTyper implements BodyTyping {
 
 	/** Enters the switch at `span` rewritten from structure patterns, whose tuple reads the fields at `columns`, until `leave`. */
 	public function enterStructureSwitch(span:SourceSpan, columns:Array<String>):Void
-		context.structureSwitches.push({span: span, columns: columns});
+		context.ensureStructureSwitches().push({span: span, columns: columns});
 
-	public function leaveStructureSwitch():Void
-		context.structureSwitches.pop();
+	public function leaveStructureSwitch():Void {
+		var switches = context.structureSwitches;
+		if (switches != null)
+			switches.pop();
+	}
 
 	/** The fields the tuple of the switch at `span` reads, when it was rewritten from structure patterns. */
 	public function structureSwitchColumns(span:SourceSpan):Null<Array<String>> {
-		for (entry in context.structureSwitches)
-			if (entry.span == span)
-				return entry.columns;
+		var switches = context.structureSwitches;
+		if (switches != null)
+			for (entry in switches)
+				if (entry.span == span)
+					return entry.columns;
 		return null;
 	}
 
 	/** Fails when `span`, a name a pattern binds, is in the pattern of `value.match(pattern)`. */
 	public function rejectMatchPatternVariable(span:SourceSpan):Void {
-		for (pattern in context.postfixMatchPatterns)
-			if (pattern.file.origin == span.file.origin && pattern.start <= span.start && span.end <= pattern.end)
-				fail(DiagnosticCode.PATTERN_OR_DEFER, "Pattern variables are not allowed in .match patterns", span);
+		var patterns = context.postfixMatchPatterns;
+		if (patterns != null)
+			for (pattern in patterns)
+				if (pattern.file.origin == span.file.origin && pattern.start <= span.start && span.end <= pattern.end)
+					fail(DiagnosticCode.PATTERN_OR_DEFER, "Pattern variables are not allowed in .match patterns", span);
 	}
 
 
@@ -2187,7 +2194,8 @@ class BodyTyper implements BodyTyping {
 
 	function expectedEnumAbstractDeclaresValue(expected:CompilerType, valueName:String):Bool {
 		var declaration = switch expected {
-			case TAbstract(name, _, _) | TNullable(TAbstract(name, _, _)): session.enumAbstractDecls.get(name.name);
+			case TAbstract(name, _,
+				_) | TNullable(TAbstract(name, _, _)): session.enumAbstractDecls.getById(name.symbol);
 			default: null;
 		};
 		if (declaration != null)
@@ -2861,7 +2869,7 @@ class BodyTyper implements BodyTyping {
 	function enumConstantOwner(type:CompilerType, name:String):Null<String> {
 		return switch type {
 			case TInstance(NominalKind.Enum, owner, _):
-				var declaration = session.enumDecls.header(owner.name);
+				var declaration = session.enumDecls.headerById(owner.symbol);
 				if (declaration == null || declaration.constants == null)
 					return null;
 				session.readMember(FactAspect.Signature, owner.name, EnumConstants.getterName(name));
@@ -2962,9 +2970,10 @@ class BodyTyper implements BodyTyping {
 			}
 		if (expectedType != null && !expectedType.match(TVoid))
 			switch result {
-				case Variable(resultName,
-					_) if (declaresUntyped(statements, resultName) && !context.resultLocalTypes.exists(resultName)):
-					context.resultLocalTypes.set(resultName, expectedType);
+				case Variable(resultName, _) if (declaresUntyped(statements, resultName)):
+					var locals = context.ensureResultLocalTypes();
+					if (!locals.exists(resultName))
+						locals.set(resultName, expectedType);
 				default:
 			}
 		var blockScope = new Scope(scope),
@@ -3114,9 +3123,10 @@ class BodyTyper implements BodyTyping {
 			}
 		if (expectedType != null && !expectedType.match(TVoid))
 			switch result {
-				case Variable(resultName,
-					_) if (declaresUntyped(statements, resultName) && !context.resultLocalTypes.exists(resultName)):
-					context.resultLocalTypes.set(resultName, expectedType);
+				case Variable(resultName, _) if (declaresUntyped(statements, resultName)):
+					var locals = context.ensureResultLocalTypes();
+					if (!locals.exists(resultName))
+						locals.set(resultName, expectedType);
 				default:
 			}
 		var blockScope = new Scope(scope);
@@ -3255,7 +3265,7 @@ class BodyTyper implements BodyTyping {
 				&& ClassProperties.instanceField(session, objType, name) == null):
 				var fieldType = findFieldType(objType, name);
 				if (fieldType != null && isFastIdentityType(fieldType)) {
-					MemberAccess.field(session, className.name, name, false, span);
+					MemberAccess.fieldById(session, className, name, false, span);
 					var isStable = (b.exprKindAt(objId) == KLocal || b.exprStableFlowAt(objId))
 						&& isFinalInstanceField(objType, name);
 					var fieldId = b.emitField(objId, name, fieldType, span, isStable);
@@ -3677,7 +3687,7 @@ class BodyTyper implements BodyTyping {
 	function isFinalInstanceField(type:CompilerType, name:String):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, className, _):
-				var declaration = session.classDecls.get(className.name);
+				var declaration = session.classDecls.getById(className.symbol);
 				if (declaration == null) false;
 				else {
 					var found = false;
@@ -3973,7 +3983,7 @@ class BodyTyper implements BodyTyping {
 			case TInstance(NominalKind.Class | NominalKind.Interface, className, args)
 				if (args.length == 0 && b.exprKindAt(objId) != KClassRef && name != "with"
 				&& PlatformAbi.method(objType, name) == null):
-				var methodInfo = MemberAccess.methodInfo(session, className.name, name);
+				var methodInfo = MemberAccess.methodInfoById(session, className, name);
 				if (methodInfo != null && !methodInfo.isStatic) {
 					var methodKey = methodInfo.owner + "." + name;
 					var method = session.signatures.get(methodKey);
@@ -4152,7 +4162,7 @@ class BodyTyper implements BodyTyping {
 			case TInstance(NominalKind.Class | NominalKind.Interface, className, args)
 				if (args.length == 0 && b.exprKindAt(objId) != KClassRef && name != "with"
 				&& PlatformAbi.method(objType, name) == null):
-				var methodInfo = MemberAccess.methodInfo(session, className.name, name);
+				var methodInfo = MemberAccess.methodInfoById(session, className, name);
 				if (methodInfo != null && !methodInfo.isStatic) {
 					var methodKey = methodInfo.owner + "." + name;
 					var method = session.signatures.get(methodKey);
@@ -4359,7 +4369,7 @@ class BodyTyper implements BodyTyping {
 										&& ClassProperties.instanceField(session, recvType, prefix) == null):
 										var fieldType = findFieldType(recvType, prefix);
 										if (fieldType != null && isFastIdentityType(fieldType)) {
-											MemberAccess.field(session, className.name, prefix, false, span);
+											MemberAccess.fieldById(session, className, prefix, false, span);
 											var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
 											var isStable = isFinalInstanceField(recvType, prefix);
 											var fieldId = b.emitField(recvId, prefix, fieldType, span, isStable);
@@ -4491,7 +4501,7 @@ class BodyTyper implements BodyTyping {
 						var fieldType = findFieldType(recvType, seg0);
 						if (fieldType == null || !isFastIdentityType(fieldType))
 							return compiler.types.TypedBody.TypedExprId.NONE;
-						MemberAccess.field(session, className.name, seg0, false, span);
+						MemberAccess.fieldById(session, className, seg0, false, span);
 						var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
 						curId = b.emitField(recvId, seg0, fieldType, span, isFinalInstanceField(recvType, seg0));
 					default:
@@ -4515,7 +4525,7 @@ class BodyTyper implements BodyTyping {
 					var fieldType = findFieldType(curType, seg);
 					if (fieldType == null || !isFastIdentityType(fieldType))
 						return compiler.types.TypedBody.TypedExprId.NONE;
-					MemberAccess.field(session, className.name, seg, false, span);
+					MemberAccess.fieldById(session, className, seg, false, span);
 					curId = b.emitField(curId, seg, fieldType, span, isFinalInstanceField(curType, seg));
 				default:
 					return compiler.types.TypedBody.TypedExprId.NONE;
@@ -4777,9 +4787,12 @@ class BodyTyper implements BodyTyping {
 	}
 
 	function scopedSource(value:TypedExpression):Null<String> {
+		var bindings = this.context.scopedBindings;
+		if (bindings == null)
+			return null;
 		return switch value.expression {
 			// Only a local: a scoped local is never captured (`ScopedEscapeChecker` rejects that before typing).
-			case TLocal(local): this.context.scopedBindings.get(local);
+			case TLocal(local): bindings.get(local);
 			case TCopy(inner, _), TNullableWrap(inner), TCast(inner), TAbiCast(inner),
 				TParameterConversion(inner, _): scopedSource(inner);
 			default: null;
@@ -4858,13 +4871,14 @@ class BodyTyper implements BodyTyping {
 
 	function rejectScopedDynamicId(b:compiler.types.TypedBody.TypedBodyBuilder,
 			id:compiler.types.TypedBody.TypedExprId):Void {
-		if (!context.scopedBindings.keys().hasNext())
+		var bindings = context.scopedBindings;
+		if (bindings == null)
 			return;
 		var cur = id;
 		while (true)
 			switch b.exprKindAt(cur) {
 				case KLocal:
-					var name = context.scopedBindings.get(b.localAt(b.exprArg0At(cur)));
+					var name = bindings.get(b.localAt(b.exprArg0At(cur)));
 					if (name != null)
 						fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 							'Scoped binding "$name" cannot be converted to Dynamic', b.exprSpanAt(id));
@@ -4969,7 +4983,7 @@ class BodyTyper implements BodyTyping {
 				default:
 			}
 		var owner = expected == null ? session.constants.enumAbstractConstantOwner : switch expected {
-			case TAbstract(name, _, _) if (session.enumAbstractDecls.exists(name.name)): name.name;
+			case TAbstract(name, _, _) if (session.enumAbstractDecls.existsById(name.symbol)): name.name;
 			default: session.constants.enumAbstractConstantOwner;
 		};
 		var declaration = owner == null ? null : session.enumAbstractDecls.get(owner);
@@ -5170,7 +5184,7 @@ class BodyTyper implements BodyTyping {
 				found;
 			case TInstance(Class, className, _):
 				var found:Null<CompilerType> = null;
-				var classDecl = session.classDecls.get(className.name);
+				var classDecl = session.classDecls.getById(className.symbol);
 				if (classDecl != null) {
 					for (field in classDecl.fields)
 						if (field.name == name && !field.isStatic)
@@ -5400,7 +5414,7 @@ class BodyTyper implements BodyTyping {
 	public function missingEnumAbstractValues(type:CompilerType, missing:Array<String>):String {
 		var raw = switch type {
 			case TAbstract(name, _, _) | TNullable(TAbstract(name, _, _)):
-				var declaration = session.declarations.abstracts.get(name.name);
+				var declaration = session.declarations.abstracts.getById(name.symbol);
 				declaration != null && declaration.isRawEnum == true;
 			default: false;
 		};

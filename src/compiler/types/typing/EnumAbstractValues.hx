@@ -15,7 +15,7 @@ import compiler.types.analysis.Scope;
 class EnumAbstractValues {
 	public static function switchable(session:TypingSession, type:CompilerType):Bool
 		return switch type {
-			case TAbstract(name, _, representation) if (session.enumAbstractDecls.exists(name.name)):
+			case TAbstract(name, _, representation) if (session.enumAbstractDecls.existsById(name.symbol)):
 				switch representation {
 					case TInt, TString: true;
 					default: false;

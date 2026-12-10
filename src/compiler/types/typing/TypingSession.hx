@@ -21,6 +21,7 @@ import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationPrints;
 import compiler.semantic.DeclarationTable;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolMap;
 
 /** Per-class side-effect delta captured by a parallel worker and merged in exact declaration order. */
 typedef ClassBodyDelta = {
@@ -83,7 +84,11 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public var signaturesByOwner:Map<String, Map<String, AstFunction>> = [];
 
+	public var signaturesByOwnerId:SymbolMap<Map<String, AstFunction>> = new SymbolMap();
+
 	public var methodsByOwner:Map<String, Map<String, SemanticMethodInfo>> = [];
+
+	public var methodsByOwnerId:SymbolMap<Map<String, SemanticMethodInfo>> = new SymbolMap();
 
 	/**
 	 * `name` with a typedef owner replaced by the class or abstract it names (`Alias.make` is `Real.make`), as Haxe reaches
@@ -568,7 +573,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			loopDepth: context == null ? 0 : context.loopDepth,
 			privateAccessDepth: context == null ? 0 : context.privateAccessDepth,
 			nullSafetyOffDepth: context == null ? 0 : context.nullSafetyOffDepth,
-			structureSwitches: context == null ? 0 : context.structureSwitches.length,
+			structureSwitches: context == null
+				|| context.structureSwitches == null ? 0 : context.structureSwitches.length,
 			nullSafetyFindings: nullSafety.findings.length
 		};
 	}
@@ -609,9 +615,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			context.loopDepth = mark.loopDepth;
 			context.privateAccessDepth = mark.privateAccessDepth;
 			context.nullSafetyOffDepth = mark.nullSafetyOffDepth;
-			if (context.structureSwitches.length > mark.structureSwitches)
-				context.structureSwitches.splice(mark.structureSwitches,
-					context.structureSwitches.length - mark.structureSwitches);
+			var switches = context.structureSwitches;
+			if (switches != null && switches.length > mark.structureSwitches)
+				switches.splice(mark.structureSwitches, switches.length - mark.structureSwitches);
 		}
 	}
 
@@ -833,7 +839,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			this.signatures = workerSource.signatures.withReads(workerReads);
 			this.methodInfo = workerSource.methodInfo;
 			this.signaturesByOwner = workerSource.signaturesByOwner;
+			this.signaturesByOwnerId = workerSource.signaturesByOwnerId;
 			this.methodsByOwner = workerSource.methodsByOwner;
+			this.methodsByOwnerId = workerSource.methodsByOwnerId;
 			this.staticExtensions = workerSource.staticExtensions;
 			this.classDecls = this.declarations.classes;
 			this.interfaceDecls = this.declarations.interfaces;
@@ -1087,7 +1095,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		declarations.bindTableMaterializer(signatures);
 		methodInfo = semantic.methodInfo;
 		signaturesByOwner = semantic.signaturesByOwner;
+		signaturesByOwnerId = semantic.signaturesByOwnerId;
 		methodsByOwner = semantic.methodsByOwner;
+		methodsByOwnerId = semantic.methodsByOwnerId;
 		signatures.reads = declarations.reads;
 		staticExtensions = semantic.staticExtensions;
 		enumDecls = declarations.enums;

@@ -42,6 +42,7 @@ class GenericInstantiation {
 			scope:Scope, owner:Null<String>,
 			isStatic:Bool, ?presetSubstitutions:Map<String, CompilerType>, ?receiver:TypedExpression):TypedExpression {
 		var substitutions:Map<String, CompilerType> = presetSubstitutions == null
+			|| compiler.types.DeclarationIndex.isEmpty(presetSubstitutions)
 			? [] : [for (parameter => type in presetSubstitutions) parameter => type];
 		var semanticExpected = instantiate(baseName, fn, arguments, span, scope, substitutions);
 		// An iterable parameter is structural, but a generic body can keep its concrete
@@ -185,8 +186,10 @@ class GenericInstantiation {
 			scope:Scope, substitutions:Map<String, CompilerType>):Array<CompilerType> {
 		bindTypeArguments(baseName, fn, arguments, span, substitutions);
 		settleTypeArguments(baseName, fn, arguments, substitutions, span);
-		for (parameter in [for (parameter in substitutions.keys()) parameter])
-			substitutions.set(parameter, session.monomorphs.closeReached(requiredMapValue(substitutions, parameter)));
+		if (!compiler.types.DeclarationIndex.isEmpty(substitutions))
+			for (parameter in [for (parameter in substitutions.keys()) parameter])
+				substitutions.set(parameter,
+					session.monomorphs.closeReached(requiredMapValue(substitutions, parameter)));
 		return argumentTypes(baseName, fn, arguments, span, scope, substitutions);
 	}
 

@@ -6,9 +6,11 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.core.Symbol.SymbolMap;
 import compiler.semantic.TypeStatics;
 import compiler.semantic.ModuleFields;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.InternalAccess;
 import compiler.syntax.Ast;
 
@@ -57,10 +59,26 @@ class MemberAccess {
 		// An abstract's or enum's static variables are its storage class's (`TypeStatics`).
 		if (isStatic && (session.declarations.abstracts.exists(className) || session.enumDecls.exists(className)))
 			className = TypeStatics.storageName(className);
+		return classFieldWalk(session, className, session.classDecls.get(className), name, isStatic);
+	}
+
+	/** `classField` keyed by pre-interned `DeclarationId`, avoiding outer `StringMap` lookups. */
+	public static function classFieldById(session:TypingSession, owner:DeclarationId, name:String,
+			isStatic:Bool):Null<DeclaredField> {
+		if (isStatic && (session.declarations.abstracts.existsById(owner.symbol)
+			|| session.enumDecls.existsById(owner.symbol))) {
+			var storage = TypeStatics.storageName(owner.name);
+			return classFieldWalk(session, storage, session.classDecls.get(storage), name, isStatic);
+		}
+		return classFieldWalk(session, owner.name, session.classDecls.getById(owner.symbol), name, isStatic);
+	}
+
+	static function classFieldWalk(session:TypingSession, className:String, firstDecl:Null<AstClass>, name:String,
+			isStatic:Bool):Null<DeclaredField> {
 		// A cycle is found without remembering the walk: a second walker at half the speed meets the first only on one.
 		var owner:Null<String> = className, slow:Null<String> = className, steps = 0;
+		var declaration = firstDecl;
 		while (owner != null) {
-			var declaration = session.classDecls.get(owner);
 			if (declaration == null)
 				return null;
 			for (field in declaration.fields)
@@ -74,6 +92,7 @@ class MemberAccess {
 				slow = baseClassOf(session, slow);
 			if (owner != null && owner == slow)
 				throw new InternalError('Cyclic class hierarchy while resolving "$className.$name"');
+			declaration = owner == null ? null : session.classDecls.get(owner);
 		}
 		return null;
 	}
@@ -93,6 +112,20 @@ class MemberAccess {
 		return members == null ? null : members.get(name);
 	}
 
+	static function memberById<V>(session:TypingSession, table:SymbolMap<Map<String, V>>, owner:DeclarationId,
+			name:String):Null<V> {
+		session.readMember(FactAspect.Signature, owner.name, name);
+		var members = table.get(owner.symbol);
+		if (members == null) {
+			var miss = session.signatures.onMiss;
+			if (miss != null) {
+				miss(owner.name);
+				members = table.get(owner.symbol);
+			}
+		}
+		return members == null ? null : members.get(name);
+	}
+
 	static function baseClassOf(session:TypingSession, className:Null<String>):Null<String> {
 		var declaration = className == null ? null : session.classDecls.get(className);
 		return declaration == null || declaration.base == null ? null : baseName(declaration.base);
@@ -106,6 +139,33 @@ class MemberAccess {
 	public static function methodInfo(session:TypingSession, className:String, name:String):Null<SemanticMethodInfo> {
 		var found = findMethod(session, className, name);
 		return found == null || found.isStatic && found.owner != className ? null : found;
+	}
+
+	/** `methodInfo` keyed by pre-interned `DeclarationId`, avoiding the outer `StringMap` lookup. */
+	public static function methodInfoById(session:TypingSession, owner:DeclarationId,
+			name:String):Null<SemanticMethodInfo> {
+		var found = findMethodById(session, owner, name);
+		return found == null || found.isStatic && found.ownerSymbol != owner.symbol ? null : found;
+	}
+
+	static function findMethodById(session:TypingSession, owner:DeclarationId,
+			name:String):Null<SemanticMethodInfo> {
+		var info = memberById(session, session.methodsByOwnerId, owner, name);
+		if (info != null)
+			return info;
+		var classDecl = session.classDecls.getById(owner.symbol);
+		if (classDecl != null) {
+			var base = classDecl.base;
+			return base == null ? null : findMethod(session, BodyTyper.inheritanceName(base), name);
+		}
+		var interfaceDecl = session.interfaceDecls.getById(owner.symbol);
+		if (interfaceDecl != null)
+			for (base in interfaceDecl.bases) {
+				var inherited = findMethod(session, BodyTyper.inheritanceName(base), name);
+				if (inherited != null)
+					return inherited;
+			}
+		return null;
 	}
 
 	static function findMethod(session:TypingSession, className:String, name:String):Null<SemanticMethodInfo> {
@@ -139,9 +199,18 @@ class MemberAccess {
 			requireField(session, found.declaration, found.field, span);
 	}
 
+	public static function fieldById(session:TypingSession, owner:DeclarationId, name:String, isStatic:Bool,
+			span:SourceSpan):Void {
+		var found = classFieldById(session, owner, name, isStatic);
+		if (found != null)
+			requireField(session, found.declaration, found.field, span);
+	}
+
 	/** Source reaches `field` of `declaration`, found already (a write, which finds the field to check its property rules). */
 	public static function requireField(session:TypingSession, declaration:AstClass, field:AstField,
-			span:SourceSpan):Void
+			span:SourceSpan):Void {
+		if (field.visibility == AstVisibility.Public && !session.declarations.hasInternalTypes())
+			return;
 		require(session, {
 		// An abstract's static is reached as the abstract's member, where its storage class keeps it.
 		owner: TypeStatics.ownerOf(declaration.name) ?? declaration.name,
@@ -150,6 +219,7 @@ class MemberAccess {
 			declaredIn: field.span,
 			ownerMetadata: declaration.metadata,
 			metadata: field.metadata}, span);
+	}
 
 	/** Source reaches the property `field` of abstract `declaration`: a read or write, which calls its accessor. */
 	public static function abstractProperty(session:TypingSession, declaration:AstAbstract,
@@ -193,9 +263,24 @@ class MemberAccess {
 		}, span);
 
 	public static function method(session:TypingSession, owner:String, name:String, span:SourceSpan):Void {
-		var member = declaredMethod(session, owner, name);
-		if (member != null)
-			require(session, member, span);
+		var declared = member(session, session.signaturesByOwner, owner, name);
+		if (declared != null)
+			methodDeclared(session, owner, name, declared, span);
+	}
+
+	/**
+	 * `method` when the caller already resolved `declared:AstFunction` (e.g. from `SemanticMethodInfo.signature`): avoids a
+	 * redundant `signaturesByOwner` lookup, and fast-paths `Public` methods without allocating a `DeclaredMember` or probing
+	 * `interfaceDecls` / `classDecls`.
+	 */
+	public static function methodDeclared(session:TypingSession, owner:String, name:String, declared:AstFunction,
+			span:SourceSpan):Void {
+		if (declared.visibility == AstVisibility.Public) {
+			if (session.declarations.isInternalType(owner))
+				InternalAccess.require(session.declarations.sourcePackages, owner, declared.span, span);
+			return;
+		}
+		require(session, declaredMemberOf(session, owner, name, declared), span);
 	}
 
 	/**
@@ -229,7 +314,12 @@ class MemberAccess {
 
 	static function declaredMethod(session:TypingSession, owner:String, name:String):Null<DeclaredMember> {
 		var declared = member(session, session.signaturesByOwner, owner, name);
-		return declared == null ? null : {
+		return declared == null ? null : declaredMemberOf(session, owner, name, declared);
+	}
+
+	static function declaredMemberOf(session:TypingSession, owner:String, name:String,
+			declared:AstFunction):DeclaredMember
+		return {
 			owner: owner,
 			name: name,
 			visibility: session.interfaceDecls.exists(owner) ? AstVisibility.Public : declared.visibility
@@ -239,7 +329,6 @@ class MemberAccess {
 			ownerMetadata: ownerMetadata(session, owner),
 			metadata: declared.metadata
 		};
-	}
 
 	/**
 	 * Requires that `member` may be reached from the code being typed (`E1030`, worded as Haxe words it): it is public, or the code

@@ -76,7 +76,7 @@ class TypeParameterMembers {
 			return true;
 		return switch type {
 			case TInstance(NominalKind.Class | NominalKind.Interface, owner, _):
-				MemberAccess.methodInfo(session, owner.name, name) != null;
+				MemberAccess.methodInfoById(session, owner, name) != null;
 			case TAbstract(owner, _, _):
 				session.signatures.exists(owner + "." + name);
 			default: false;

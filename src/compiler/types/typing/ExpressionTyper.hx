@@ -1148,10 +1148,10 @@ class ExpressionTyper {
 		if (!simple && sameType(lt, rt))
 			switch lt {
 				case TInstance(NominalKind.Class, name, []):
-					var decl = session.classDecls.get(name.name);
+					var decl = session.classDecls.getById(name.symbol);
 					simple = decl == null || decl.isStruct != true;
 				case TInstance(NominalKind.Enum, name, []):
-					var decl = session.enumDecls.get(name.name);
+					var decl = session.enumDecls.getById(name.symbol);
 					if (decl != null) {
 						var hasPayload = false;
 						for (c in decl.cases)
@@ -2582,7 +2582,7 @@ class ExpressionTyper {
 		return switch type {
 			case TInstance(NominalKind.NativeValue, name, _): name.name;
 			case TInstance(NominalKind.Class, name,
-				_) if (isStructDeclaration(session.classDecls.get(name.name))): name.name;
+				_) if (isStructDeclaration(session.classDecls.getById(name.symbol))): name.name;
 			case TNullable(element): descriptorRecordName(element);
 			case TAbstract(_, _, representation): descriptorRecordName(representation);
 			case _: null;

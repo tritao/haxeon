@@ -386,14 +386,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				prepareNativeLayouts(unkeptNativeClasses);
 		}
 		if (requireMain && !(lazyKept && entryPoint != null && selected != null && !selected.exists(entryPoint))) {
-			var main:AstFunction;
-			if (entryPoint != null && session.signatures.exists(entryPoint))
-				main = session.signatures.required(entryPoint);
-			else if (entryPoint == null && session.signatures.exists("main"))
-				main = session.signatures.required("main");
-			else if (entryPoint == null && session.signatures.exists("Main.main"))
-				main = session.signatures.required("Main.main");
-			else
+			var main:Null<AstFunction> = entryPoint != null
+				? session.signatures.get(entryPoint) : {var found = session.signatures.get("main");
+			found != null ? found : session.signatures.get("Main.main");
+			};
+			if (main == null)
 				throw new CompileError(new compiler.core.Diagnostic(DiagnosticCode.DECLARATION_CONFLICT,
 					'Program must define executable entry point "${entryPoint == null ? "main" : entryPoint}"',
 					entrySpan ?? session.declarations.fallbackSpan));

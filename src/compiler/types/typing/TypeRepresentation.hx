@@ -181,8 +181,20 @@ class TypeRepresentation {
 		return semanticType(type, span, substitutions);
 
 	/** Resolve a method result through the receiver's nominal projection. */
+	static inline function isOwnNonGeneric(receiver:CompilerType, owner:String):Bool
+		return switch receiver {
+			case TInstance(Class, name, arguments), TInstance(Interface, name, arguments):
+				arguments.length == 0 && name.name == owner;
+			default: false;
+		};
+
 	public function resolveMethodResult(receiver:CompilerType, owner:String,
 			method:AstFunction):TypeRepresentationResult {
+		if (isOwnNonGeneric(receiver, owner)) {
+			var semantic = session.declarations.types.resultType(method,
+				compiler.types.DeclarationIndex.NO_SUBSTITUTIONS);
+			return {semantic: semantic, physical: semantic};
+		}
 		var substitutions = methodSubstitutions(receiver, owner),
 			semantic = session.declarations.types.resultType(method, substitutions.semantic);
 		return {
@@ -221,10 +233,28 @@ class TypeRepresentation {
 	/** Adapt semantic call arguments to the physical method signature, of the body or of the dispatch entry. */
 	public function adaptMethodArguments(receiver:CompilerType, owner:String, method:AstFunction,
 			arguments:Array<TypedExpression>, dispatch:Bool = false):Array<TypedExpression> {
-		return adaptArguments(arguments, [
-			for (representation in resolveMethodArguments(receiver, owner, method, dispatch))
-				representation.physical
-		], receiver);
+		if (arguments.length == 0)
+			return arguments;
+		if (isOwnNonGeneric(receiver, owner)) {
+			var physical = session.declarations.types.argumentTypes(method,
+				compiler.types.DeclarationIndex.NO_SUBSTITUTIONS);
+			return [for (index in 0...arguments.length) {
+				var target = dispatch
+					&& DefaultArguments.valueDefault(method.arguments[index], physical[index], session.relations)
+					? CompilerTypes.nullable(physical[index]) : physical[index];
+				boundaryCast(arguments[index], target, receiver);
+			}];
+		}
+		var substitutions = methodSubstitutions(receiver, owner),
+			semantic = session.declarations.types.argumentTypes(method, substitutions.semantic),
+			physical = substitutions.physical == substitutions.semantic
+				? semantic : session.declarations.types.argumentTypes(method, substitutions.physical);
+		return [for (index in 0...arguments.length) {
+			var target = dispatch
+				&& DefaultArguments.valueDefault(method.arguments[index], semantic[index], session.relations)
+				? CompilerTypes.nullable(physical[index]) : physical[index];
+			boundaryCast(arguments[index], target, receiver);
+		}];
 	}
 
 	function dispatchArgument(argument:AstArgument, substitutions:{
@@ -253,6 +283,8 @@ class TypeRepresentation {
 	/** Build substitutions for a declaration when an omitted argument is erased. */
 	public function typeParameterSubstitutions(parameters:Array<String>,
 			arguments:Array<CompilerType>):Map<String, CompilerType> {
+		if (parameters.length == 0)
+			return compiler.types.DeclarationIndex.NO_SUBSTITUTIONS;
 		var result:Map<String, CompilerType> = [];
 		for (index in 0...parameters.length)
 			result.set(parameters[index], index < arguments.length ? arguments[index] : TDynamic);
@@ -551,9 +583,9 @@ class TypeRepresentation {
 			switch type {
 				case TInstance(kind, name, arguments):
 					var declared = switch kind {
-						case NominalKind.Class: session.classDecls.exists(name.name);
-						case NominalKind.Enum: session.enumDecls.exists(name.name);
-						case NominalKind.Interface: session.interfaceDecls.exists(name.name);
+						case NominalKind.Class: session.classDecls.existsById(name.symbol);
+						case NominalKind.Enum: session.enumDecls.existsById(name.symbol);
+						case NominalKind.Interface: session.interfaceDecls.existsById(name.symbol);
 						default: true;
 					};
 					if (!declared || !typeNamesExist(arguments))
@@ -621,7 +653,7 @@ class TypeRepresentation {
 	function isOwnInstance(type:CompilerType):Bool
 		return switch type {
 			case TInstance(Class, name, arguments) if (arguments.length > 0):
-				var declaration = session.classDecls.get(name.name);
+				var declaration = session.classDecls.getById(name.symbol);
 				if (declaration == null || declaration.typeParameters.length != arguments.length) false;
 				else {
 					var own = true;
@@ -1269,7 +1301,7 @@ class TypeRepresentation {
 				case TInstance(Class, className, _): className;
 				default: return null;
 			};
-			var declaration = session.classDecls.get(className.name);
+			var declaration = session.classDecls.getById(className.symbol);
 			if (declaration == null)
 				return null;
 			for (field in declaration.fields)
@@ -1384,7 +1416,7 @@ class TypeRepresentation {
 				throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, 'Unknown anonymous field "$name"',
 					span));
 			case TInstance(Class, className, _):
-				var declaration = session.classDecls.get(className.name);
+				var declaration = session.classDecls.getById(className.symbol);
 				if (declaration != null) {
 					for (field in declaration.fields)
 						if (field.name == name && !field.isStatic)
@@ -1410,7 +1442,7 @@ class TypeRepresentation {
 		return switch type {
 			// A class's value in its own type parameters stores as each representation of them does: the elaboration pass makes it.
 			case TInstance(Class, _, _) if (isOwnInstance(type)): fieldType(type, name, span);
-			case TInstance(Class, className, _) if (session.classDecls.exists(className.name)):
+			case TInstance(Class, className, _) if (session.classDecls.existsById(className.symbol)):
 				var declaration = session.classDecls.required(className.name),
 					specialization = representedOwner(type),
 					substitutions = specialization == null
@@ -1437,7 +1469,7 @@ class TypeRepresentation {
 	function isErasedGenericReceiver(type:CompilerType):Bool {
 		switch type {
 			case TInstance(Class, name, arguments):
-				var declaration = session.classDecls.get(name.name);
+				var declaration = session.classDecls.getById(name.symbol);
 				if (declaration == null || !GenericSpecializationPolicy.isGeneric(declaration))
 					return false;
 				for (argument in arguments)

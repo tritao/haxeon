@@ -731,8 +731,11 @@ class DeclarationIndex {
 		return this;
 	}
 
+	/** Shared empty substitution map; never mutated. */
+	public static final NO_SUBSTITUTIONS:Map<String, CompilerType> = new Map();
+
 	/** No substitutions: resolution only reads them. */
-	static final noSubstitutions:compiler.core.ReadOnlyMap<String, CompilerType> = new Map();
+	static final noSubstitutions:compiler.core.ReadOnlyMap<String, CompilerType> = NO_SUBSTITUTIONS;
 
 	/**
 	 * `resolving` (the aliases and abstracts being resolved, to report cycles) is made when the first one is entered, and is
@@ -1058,11 +1061,14 @@ class DeclarationIndex {
 										for (argument in arguments)
 											resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 									];
-									var aliasSubstitutions =
-										[for (parameter => value in substitutions) parameter => value];
+									var aliasSubstitutions:Map<String, CompilerType> = substitutions == noSubstitutions
+										|| isEmpty(substitutions) ? [] : [
+											for (parameter => value in substitutions) parameter => value
+										];
 									for (i in 0...alias.typeParameters.length)
 										aliasSubstitutions.set(alias.typeParameters[i], resolvedArguments[i]);
-									validateTypeArguments(name, alias.typeConstraints, aliasSubstitutions, span);
+									if (alias.typeConstraints != null && alias.typeConstraints.length > 0)
+										validateTypeArguments(name, alias.typeConstraints, aliasSubstitutions, span);
 									resolveAlias(alias, resolving, aliasSubstitutions);
 								}
 							case AbstractType(decl):
@@ -1073,11 +1079,14 @@ class DeclarationIndex {
 									for (argument in arguments)
 										resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 								];
-								var abstractSubstitutions =
-									[for (parameter => value in substitutions) parameter => value];
+								var abstractSubstitutions:Map<String, CompilerType> = substitutions == noSubstitutions
+									|| isEmpty(substitutions) ? [] : [
+										for (parameter => value in substitutions) parameter => value
+									];
 								for (index in 0...arguments.length)
 									abstractSubstitutions.set(decl.typeParameters[index], resolvedArguments[index]);
-								validateTypeArguments(name, decl.typeConstraints, abstractSubstitutions, span);
+								if (decl.typeConstraints != null && decl.typeConstraints.length > 0)
+									validateTypeArguments(name, decl.typeConstraints, abstractSubstitutions, span);
 								CompilerTypes.abstractType(entry.id(name), resolvedArguments,
 									resolveAbstract(decl, span, resolving, abstractSubstitutions));
 							case ClassType(_) | InterfaceType(_) | EnumType(_):
@@ -1107,10 +1116,12 @@ class DeclarationIndex {
 									for (argument in arguments)
 										resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 								];
-								var applied = declarationSubstitutions(name, parameters);
-								for (index in 0...parameters.length)
-									applied.set(parameters[index], resolvedArguments[index]);
-								validateTypeArguments(name, constraints, applied, span);
+								if (constraints != null && constraints.length > 0) {
+									var applied = declarationSubstitutions(name, parameters);
+									for (index in 0...parameters.length)
+										applied.set(parameters[index], resolvedArguments[index]);
+									validateTypeArguments(name, constraints, applied, span);
+								}
 								CompilerTypes.instance(kind, entry.id(name), resolvedArguments);
 						}
 					} else {
@@ -1209,7 +1220,7 @@ class DeclarationIndex {
 
 	function resolveNamedType(name:String, span:SourceSpan, resolving:Null<Map<String, Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>, syntheticSpan:Bool = false):CompilerType {
-		if (substitutions != noSubstitutions) {
+		if (substitutions != noSubstitutions && !isEmpty(substitutions)) {
 			var substituted = substitutions.get(name);
 			if (substituted != null)
 				return substituted;
@@ -1273,11 +1284,17 @@ class DeclarationIndex {
 		return true;
 	}
 
+	/** Whether any type in this index (or a lazy materializer) may be `internal`. */
+	public inline function hasInternalTypes():Bool
+		return onMissingType != null || !compiler.core.Maps.isEmpty(internalTypes);
+
 	/**
 	 * Requires that the source at `span`, where the type `name` is written, may name it: a type written `internal` is named
 	 * only in its own package (`InternalAccess`). A type the compiler resolves for the program as a whole is not checked.
 	 */
 	public function requireVisible(name:String, span:SourceSpan):Void {
+		if (!hasInternalTypes())
+			return;
 		var declared = internalTypes.get(name);
 		if (declared == null) {
 			var materialize = onMissingType;
@@ -1292,6 +1309,8 @@ class DeclarationIndex {
 
 	/** Whether the type `name` is written `internal`. */
 	public function isInternalType(name:String):Bool {
+		if (!hasInternalTypes())
+			return false;
 		if (internalTypes.exists(name))
 			return true;
 		var materialize = onMissingType;
@@ -1568,17 +1587,15 @@ class DeclarationIndex {
 	 * Whether a type resolved now, with no substitutions, is complete and can be kept: not while a typedef's structure is open,
 	 * since a type resolved meanwhile may refer to it before its fields are all in.
 	 */
-	public function resolvesShareable(substitutions:Null<compiler.core.ReadOnlyMap<String, CompilerType>>):Bool
-		return openDepth == 0 && (substitutions == null || isEmpty(substitutions));
+	public inline function resolvesShareable(substitutions:Null<compiler.core.ReadOnlyMap<String, CompilerType>>):Bool
+		return openDepth == 0 && (substitutions == null || substitutions == noSubstitutions || isEmpty(substitutions));
 
 	/** Haxeon's maps count their entries; stock Haxe's only iterate them, and Haxeon's iteration copies the keys out first. */
-	public static function isEmpty(substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):Bool {
+	public static inline function isEmpty(substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):Bool {
 		#if haxeon
 		return substitutions.size() == 0;
 		#else
-		for (_ in substitutions.keys())
-			return false;
-		return true;
+		return !substitutions.keys().hasNext();
 		#end
 	}
 
@@ -1982,9 +1999,9 @@ class DeclarationIndex {
 		var declId = DeclarationId.of(name);
 		return decl == null || decl.typeParameters.length == 0 ? CompilerTypes.bareInstance(NominalKind.Class,
 			declId) : TInstance(NominalKind.Class, declId, [
-			for (parameter in decl.typeParameters)
-				CompilerTypes.typeParameter(declId, parameter)
-		]);
+				for (parameter in decl.typeParameters)
+					CompilerTypes.typeParameter(declId, parameter)
+			]);
 	}
 
 	static function inferredPair(method:AstFunction, original:AstFunction):Bool

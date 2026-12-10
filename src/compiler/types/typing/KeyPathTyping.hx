@@ -166,7 +166,7 @@ class KeyPathTyping {
 
 	static function requireRoot(session:TypingSession, type:CompilerType, span:SourceSpan):Void
 		switch type {
-			case TInstance(NominalKind.Class, name, _) if (session.classDecls.exists(name.name)):
+			case TInstance(NominalKind.Class, name, _) if (session.classDecls.existsById(name.symbol)):
 			default: fail('Key path root must be a class or struct, got "${SemanticSignature.display(type)}"', span);
 		}
 
@@ -186,7 +186,7 @@ class KeyPathTyping {
 		function visit(type:CompilerType):Bool {
 			return switch type {
 				case TInstance(NominalKind.Class, name,
-					_) if (session.classDecls.exists(name.name) && !seen.exists(name.name)):
+					_) if (session.classDecls.existsById(name.symbol) && !seen.exists(name.name)):
 					seen.set(name.name, true);
 					for (entry in DiffIntrinsics.conformanceFields(session, type)) {
 						if (session.relations.isValueClass(entry.type)
@@ -204,7 +204,7 @@ class KeyPathTyping {
 		requireRoot(session, owner, span);
 		return switch owner {
 			case TInstance(NominalKind.Class, className, _):
-				var declaration = session.classDecls.get(className.name);
+				var declaration = session.classDecls.getById(className.symbol);
 				if (declaration == null) throw new InternalError('Missing key path owner "$className"');
 				var substitutions = session.representation.nominalSubstitutions(owner);
 				for (field in declaration.fields)

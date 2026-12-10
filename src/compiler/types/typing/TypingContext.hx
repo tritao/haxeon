@@ -8,7 +8,8 @@ import compiler.types.analysis.Scope;
 /** Mutable state owned by one function or lambda while its body is checked. */
 class TypingContext {
 	/** Shared empty substitution map for non-generic bodies; never mutated. */
-	public static final EMPTY_SUBSTITUTIONS:Map<String, CompilerType> = [];
+	public static final EMPTY_SUBSTITUTIONS:Map<String, CompilerType> =
+		compiler.types.DeclarationIndex.NO_SUBSTITUTIONS;
 
 	/** Whether this body is a unit's outermost, which records the unit's reads until it is left (`TypingSession.enterBody`). */
 	public var recordsReads = false;
@@ -77,9 +78,9 @@ class TypingContext {
 	public var parameters:Null<Array<compiler.syntax.Ast.AstArgument>> = null;
 
 	/** The type a block expression's result local (a try expression's) has: the type the block is expected to have. */
-	public final resultLocalTypes:Map<String, CompilerType> = [];
+	public var resultLocalTypes:Null<Map<String, CompilerType>> = null;
 	/** The `scoped` locals, with their names, used to reject conversions that erase their lifetime. */
-	public final scopedBindings:Map<compiler.types.TypedAst.TypedLocal, String> = [];
+	public var scopedBindings:Null<Map<compiler.types.TypedAst.TypedLocal, String>> = null;
 	/** Numbers the temporaries the body makes; its lambdas share it with it, as they share its resolution. */
 	public var temporaries = new compiler.syntax.Ast.TemporaryNumbers(compiler.syntax.Ast.TemporaryNumbers.TYPER);
 
@@ -94,10 +95,39 @@ class TypingContext {
 	public var loopDepth:Int = 0;
 
 	/** The switches with structure patterns being typed, by span, with the fields their tuples read (`StructurePatterns`). */
-	public final structureSwitches:Array<{span:compiler.core.Source.SourceSpan, columns:Array<String>}> = [];
+	public var structureSwitches:Null<Array<{span:compiler.core.Source.SourceSpan, columns:Array<String>}>> = null;
 
 	/** The patterns of `value.match(pattern)` being typed, which bind no names (`BodyTyper.declarePatternName`). */
-	public final postfixMatchPatterns:Array<compiler.core.Source.SourceSpan> = [];
+	public var postfixMatchPatterns:Null<Array<compiler.core.Source.SourceSpan>> = null;
+
+	public inline function ensureResultLocalTypes():Map<String, CompilerType> {
+		var map = resultLocalTypes;
+		if (map == null)
+			resultLocalTypes = map = [];
+		return map;
+	}
+
+	public inline function ensureScopedBindings():Map<compiler.types.TypedAst.TypedLocal, String> {
+		var map = scopedBindings;
+		if (map == null)
+			scopedBindings = map = [];
+		return map;
+	}
+
+	public inline function ensureStructureSwitches():Array<{span:compiler.core.Source.SourceSpan,
+		columns:Array<String>}> {
+		var list = structureSwitches;
+		if (list == null)
+			structureSwitches = list = [];
+		return list;
+	}
+
+	public inline function ensurePostfixMatchPatterns():Array<compiler.core.Source.SourceSpan> {
+		var list = postfixMatchPatterns;
+		if (list == null)
+			postfixMatchPatterns = list = [];
+		return list;
+	}
 
 	/** Nesting depth of an explicit `@:privateAccess` expression or statement. */
 	public var privateAccessDepth:Int = 0;

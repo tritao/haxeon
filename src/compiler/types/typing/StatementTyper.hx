@@ -141,7 +141,8 @@ class StatementTyper {
 	 */
 	function uninitializedType(name:String, span:SourceSpan):CompilerType {
 		var context = session.currentContext,
-			result = context.resultLocalTypes.get(name);
+			resultLocals = context.resultLocalTypes,
+			result = resultLocals == null ? null : resultLocals.get(name);
 		if (result != null)
 			return result;
 		var variable = session.monomorphs.create('the type of local "$name"', span);

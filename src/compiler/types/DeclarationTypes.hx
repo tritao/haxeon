@@ -162,7 +162,7 @@ class DeclaredTypes implements DeclarationTypes {
 		var cached = fieldTypes.get(field);
 		if (cached == null && parent != null)
 			cached = parent.fieldTypes.get(field);
-		if (cached != null && replayed(fieldReads.get(field)))
+		if (cached != null && (recordsReads() == null || replayed(fieldReads.get(field))))
 			return cached;
 		var type = resolveRecorded(() -> declarations.resolve(declarations.declaredFieldType(owner, field), field.span,
 			null));
@@ -184,7 +184,7 @@ class DeclaredTypes implements DeclarationTypes {
 		var cached = resultTypes.get(fn);
 		if (cached == null && parent != null)
 			cached = parent.resultTypes.get(fn);
-		if (cached != null && replayed(resultReads.get(fn)))
+		if (cached != null && (recordsReads() == null || replayed(resultReads.get(fn))))
 			return cached;
 		var type = resolveRecorded(() -> declarations.resolve(fn.result, fn.span, null));
 		var run = lastRun;
@@ -204,7 +204,7 @@ class DeclaredTypes implements DeclarationTypes {
 		var cached = enumParameterTypes.get(parameter);
 		if (cached == null && parent != null)
 			cached = parent.enumParameterTypes.get(parameter);
-		if (cached != null && replayed(enumParameterReads.get(parameter)))
+		if (cached != null && (recordsReads() == null || replayed(enumParameterReads.get(parameter))))
 			return cached;
 		var type = resolveRecorded(() -> declarations.resolve(parameter.type, parameter.span, null));
 		var run = lastRun;
@@ -229,7 +229,7 @@ class DeclaredTypes implements DeclarationTypes {
 		var cached = argumentTypesByArgument.get(argument);
 		if (cached == null && parent != null)
 			cached = parent.argumentTypesByArgument.get(argument);
-		if (cached != null && replayed(argumentReads.get(argument)))
+		if (cached != null && (recordsReads() == null || replayed(argumentReads.get(argument))))
 			return cached;
 		var type = resolveRecorded(() -> optional(argument, declarations.resolve(argument.type, argument.span, null)));
 		var run = lastRun;

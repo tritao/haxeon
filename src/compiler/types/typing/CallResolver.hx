@@ -179,7 +179,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			for (operand in operands)
 				switch operand.type {
 					case TAbstract(owner, _, _):
-						var declaration = session.enumAbstractDecls.get(owner.name);
+						var declaration = session.enumAbstractDecls.getById(owner.symbol);
 						if (declaration != null && FlagsGenerator.conforms(session, declaration)) {
 							if (!sameType(operands[0].type, operand.type) || !sameType(operands[1].type, operand.type))
 								fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
@@ -281,7 +281,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	public function typeEnumMatch(object:AstExpression, pattern:AstExpression, span:SourceSpan,
 			scope:Scope):TypedExpression {
 		var matched = session.temporary("__haxeon_match" + span.start),
-			patterns = session.currentContext.postfixMatchPatterns;
+			patterns = session.currentContext.ensurePostfixMatchPatterns();
 		var cases:Array<AstSwitchExpressionCase> = [
 			{
 				patterns: compiler.syntax.Parser.expandPatternAlternatives(pattern),
@@ -370,9 +370,9 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			case TInstance(_, name, _): name.name;
 			default: null;
 		};
-		if (typeName == null || !session.signatures.exists(typeName + ".new"))
+		var constructor = typeName == null ? null : session.signatures.get(typeName + ".new");
+		if (constructor == null)
 			return null;
-		var constructor = session.signatures.required(typeName + ".new");
 		if (!compiler.semantic.ImplicitConstructors.isMemberwise(constructor))
 			return null;
 		for (argument in arguments)
@@ -1429,7 +1429,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			var substitutions:Map<String, CompilerType> = [];
 			switch receiver.type {
 				case TInstance(NominalKind.Enum, owner, typeArguments):
-					var declaration = session.enumDecls.get(owner.name);
+					var declaration = session.enumDecls.getById(owner.symbol);
 					if (declaration == null)
 						throw new InternalError('Missing enum declaration "$owner"');
 					for (index in 0...declaration.typeParameters.length)
@@ -1443,31 +1443,28 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				expectedType);
 		}
 		// A class named as a receiver is its static members' owner; its type is the class value's, `Class<T>`.
-		var className = switch receiver.expression {
-			case TClassRef(referenced): referenced;
+		var className:Null<String>, ownerId:Null<DeclarationId> = null, classReference = false;
+		switch receiver.expression {
+			case TClassRef(referenced):
+				className = referenced;
+				classReference = true;
 			default:
 				switch receiver.type {
 					case TInstance(Class, value, _), TInstance(Interface, value, _):
-						value.name;
+						ownerId = value;
+						className = value.name;
 					default:
-						null;
+						className = null;
 				}
-		};
+		}
 		if (className == null)
 			throw missingOn(receiver, name, span);
-		var methodInfo = findMethod(className, name);
-		var classReference = switch receiver.expression {
-			case TClassRef(_):
-				true;
-			default:
-				false;
-		};
+		var methodInfo = ownerId != null
+			? MemberAccess.methodInfoById(session, ownerId, name) : findMethod(className, name);
 		if (classReference && methodInfo != null && methodInfo.isStatic) {
-			var methodKey = methodInfo.owner + "." + name,
-				method = session.signatures.get(methodKey);
-			if (method == null)
-				fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Missing signature for method "$methodKey"', span);
-			MemberAccess.method(session, methodInfo.owner, name, span);
+			var methodKey = methodInfo.qualifiedName,
+				method = methodInfo.signature;
+			MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
 			var generated = typeWireCall(methodKey, method, arguments, span, scope, expectedType);
 			if (generated != null)
 				return generated;
@@ -1495,13 +1492,12 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 		if (methodInfo == null || methodInfo.isStatic)
 			throw classReference ? missingStatic(className, name, span) : missingMember(receiver.type, name, span);
-		MemberAccess.method(session, methodInfo.owner, name, span);
-		var methodOwnerType = projectNominal(receiver.type, methodInfo.owner),
-			substitutions = session.representation.nominalSubstitutions(methodOwnerType),
-			methodKey = methodInfo.owner + "." + name,
-			method = session.signatures.get(methodKey);
-		if (method == null)
-			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Missing signature for method "$methodKey"', span);
+		var methodKey = methodInfo.qualifiedName,
+			method = methodInfo.signature;
+		MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
+		var methodOwnerType = ownerId != null && ownerId.symbol == methodInfo.ownerSymbol
+			? receiver.type : projectNominal(receiver.type, methodInfo.owner),
+			substitutions = session.representation.nominalSubstitutions(methodOwnerType);
 		if (IntrinsicMembers.isMember(methodKey, method))
 			return typeIntrinsicMember(methodKey, receiver, arguments, span, scope);
 		if (session.relations.isValueClass(receiver.type) && !session.isPureCall(methodKey)
@@ -1555,7 +1551,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			case TAbstract(name, _, _): name;
 			default: return null;
 		};
-		var declaration = session.enumAbstractDecls.get(owner.name);
+		var declaration = session.enumAbstractDecls.getById(owner.symbol);
 		if (declaration == null)
 			return null;
 		if (RawEnumGenerator.conforms(session, declaration))
@@ -1614,11 +1610,11 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				method = candidate;
 		if (method == null)
 			throw missingOn(receiver, name, span);
-		MemberAccess.method(session, abstractName, name, span);
 		var methodKey = abstractName + "." + name,
 			signature = session.signatures.required(methodKey),
 			substitutions = session.representation.typeParameterSubstitutions(declaration.typeParameters,
 				typeArguments);
+		MemberAccess.methodDeclared(session, abstractName, name, signature, span);
 		if (declaration.isExtern == true || method.isExtern == true) {
 			var typed = typeDeclaredCallArguments(arguments, signature, scope, methodKey, span,
 				substitutions),
@@ -2299,11 +2295,9 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var methodInfo = findMethod(owner, name);
 		if (methodInfo == null)
 			return null;
-		var methodKey = methodInfo.owner + "." + name,
-			method = session.signatures.get(methodKey);
-		if (method == null)
-			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Missing signature for method "$methodKey"', span);
-		MemberAccess.method(session, methodInfo.owner, name, span);
+		var methodKey = methodInfo.qualifiedName,
+			method = methodInfo.signature;
+		MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
 		// An intrinsic instance method (`Span.get`) is expanded where the receiver is typed: the call is on `this`.
 		if (IntrinsicMembers.isMember(methodKey, method))
 			return typeIntrinsicMember(methodKey, bodyTyper.implicitReceiver(span, scope), arguments, span, scope);
@@ -2322,7 +2316,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			}
 			// As through an explicit `this`: the owner's parameters are the receiver's.
 			var preset:Map<String, CompilerType> = receiver == null
-				? [] : session.representation.nominalSubstitutions(projectNominal(receiver.type, methodInfo.owner)),
+				? [] : copyMap(session.representation.nominalSubstitutions(projectNominal(receiver.type,
+				methodInfo.owner))),
 				parameters = BodyTyper.functionTypeParameters(method);
 			// A Void expectation is a statement whose result is discarded, not a result of type Void.
 			var written = bindTypeArguments(method.name, parameters, preset, span);
@@ -2919,8 +2914,9 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		},
 			substitutions = session.representation.nominalSubstitutions(baseInstance),
 			constructorName = resolvedBase.name + ".new",
-			hasConstructor = session.signatures.exists(constructorName),
-			expected = PlatformAbi.constructorArguments(resolvedBase.name),
+			method = session.signatures.get(constructorName),
+			hasConstructor = method != null,
+			expected = hasConstructor ? null : PlatformAbi.constructorArguments(resolvedBase.name),
 			resolvedExpected:Array<CompilerType> = [];
 		if (expected != null)
 			resolvedExpected = expected;
@@ -2928,12 +2924,12 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			fail(DiagnosticCode.CALL_FORM,
 				'Constructor "$resolvedBase" expects ${resolvedExpected.length} arguments, got ${arguments.length}',
 				span);
-		MemberAccess.method(session, resolvedBase.name, "new", span);
-		var semanticArguments = hasConstructor ? typeDeclaredCallArguments(arguments,
-			session.signatures.required(constructorName), scope,
+		if (method != null)
+			MemberAccess.methodDeclared(session, resolvedBase.name, "new", method, span);
+		var semanticArguments = method != null ? typeDeclaredCallArguments(arguments,
+			method, scope,
 			constructorName, span, substitutions) : typeCallArguments(arguments, resolvedExpected, scope,
 			constructorName, span),
-			method = hasConstructor ? session.signatures.required(constructorName) : null,
 			physicalArguments = session.representation.adaptConstructorArguments(baseInstance, resolvedBase.name,
 				method,
 				semanticArguments);
@@ -2969,16 +2965,16 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 		if (methodInfo == null || methodInfo.isStatic)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Base class has no instance method "$name"', span);
-		var methodKey = methodInfo.owner + "." + name,
-			method = session.signatures.get(methodKey);
+		var methodKey = methodInfo.qualifiedName,
+			method = methodInfo.signature;
 		// No class replaces an intrinsic instance method (`Span.get`), so the base's is this object's: expand it on `this`.
-		if (method != null && IntrinsicMembers.isMember(methodKey, method))
+		if (IntrinsicMembers.isMember(methodKey, method))
 			return typeIntrinsicMember(methodKey, bodyTyper.implicitReceiver(span, scope), arguments, span, scope);
-		if (method == null || method.isExtern == true)
+		if (method.isExtern == true)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Missing body for base method "$methodKey"', span);
 		if (method.isAbstract == true)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot call super.$name: "$methodKey" is abstract', span);
-		MemberAccess.method(session, methodInfo.owner, name, span);
+		MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
 		if (DynamicMethods.isDynamic(session, method, methodInfo.owner))
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot call super.$name since it\'s a dynamic method', span);
 		if (BodyTyper.functionTypeParameters(method).length > 0)
@@ -3838,7 +3834,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	function hasNaturalDefault(element:CompilerType):Bool
 		return switch element {
 			case TInt | TInt64 | TFloat | TBool | TNativeScalar(_) | TNullable(_) | TDynamic: true;
-			case TAbstract(owner, _, representation): !session.enumAbstractDecls.exists(owner.name)
+			case TAbstract(owner, _, representation): !session.enumAbstractDecls.existsById(owner.symbol)
 				&& hasNaturalDefault(representation);
 			case TMonomorph(_): hasNaturalDefault(session.monomorphs.settled(element));
 			default: false;
@@ -3983,7 +3979,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	function enumAbstractStorage(type:CompilerType):CompilerType
 		return switch type {
 			case TAbstract(owner, _,
-				representation) if (session.enumAbstractDecls.exists(owner.name)): enumAbstractStorage(representation);
+				representation) if (session.enumAbstractDecls.existsById(owner.symbol))
+				: enumAbstractStorage(representation);
 			default: type;
 		};
 
@@ -4124,7 +4121,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		return switch type {
 			case TInstance(Class, className, []):
 				var found = false;
-				var classDecl = session.classDecls.get(className.name);
+				var classDecl = session.classDecls.getById(className.symbol);
 				if (classDecl != null) {
 					for (field in classDecl.fields)
 						if (field.name == name && !field.isStatic)
@@ -4239,16 +4236,16 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					substitutions.set(parameters[index], contextualArguments[index]);
 
 		var constructorName = typeName + ".new",
-			hasConstructor = session.signatures.exists(constructorName),
+			constructor = session.signatures.get(constructorName),
+			hasConstructor = constructor != null,
 			implicitConstructor = !hasConstructor
 				&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(declaration);
-		if (!hasConstructor) {
+		if (constructor == null) {
 			if (arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
 					span);
 		} else {
-			var constructor = session.signatures.required(constructorName),
-				required = constructor.arguments.length;
+			var required = constructor.arguments.length;
 			arguments = NamedArguments.bind(constructor.arguments, arguments, 0, constructorName);
 			while (required > 0 && AstPredicates.isOptionalArgument(constructor.arguments[required - 1]))
 				required--;
@@ -4261,7 +4258,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 
 		var typed:Array<TypedExpression> = [],
-			constructor = hasConstructor ? session.signatures.required(constructorName) : null,
 			// Parameters skipped before a named one: their defaults are typed once the arguments have fixed the types.
 			skipped:Array<Int> = [];
 		for (index in 0...arguments.length) {
@@ -4337,49 +4333,49 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				'Class "$typeName" is abstract: construct one of its subclasses', span);
 		if (hasExplicitTypeArguments) {
-			if (!session.classDecls.exists(typeName) || session.interfaceDecls.exists(typeName))
+			var classDecl = session.classDecls.get(typeName);
+			if (classDecl == null || session.interfaceDecls.exists(typeName))
 				throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 					UnresolvedNameKind.WantedClass, typeName, span));
-			var classDecl = session.classDecls.required(typeName),
-				valueType = session.representation.semanticType(AppliedType(typeName, typeArguments), span,
-					session.currentContext.typeSubstitutions),
+			var valueType = session.representation.semanticType(AppliedType(typeName, typeArguments), span,
+				session.currentContext.typeSubstitutions),
 				substitutions = session.representation.nominalSubstitutions(valueType),
 				constructorName = typeName + ".new",
-				hasConstructor = session.signatures.exists(constructorName),
+				constructor = session.signatures.get(constructorName),
+				hasConstructor = constructor != null,
 				implicitConstructor = !hasConstructor
 					&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(classDecl);
-			if (!hasConstructor && arguments.length != 0)
+			if (constructor == null && arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
 					span);
-			var constructor = hasConstructor ? session.signatures.required(constructorName) : null,
-				semanticArguments = constructor == null ? [] : typeDeclaredCallArguments(arguments,
-					constructor, scope, constructorName, span,
-					substitutions),
+			var semanticArguments = constructor == null ? [] : typeDeclaredCallArguments(arguments,
+				constructor, scope, constructorName, span,
+				substitutions),
 				typed = session.representation.adaptConstructorArguments(valueType, typeName, constructor,
 					semanticArguments);
 			return new TypedExpression(TNew(typeName, typed, hasConstructor || implicitConstructor), valueType, span);
 		}
-		if ((!session.classDecls.exists(typeName) && !PlatformAbi.isType(typeName))
-			|| session.interfaceDecls.exists(typeName))
+		var classDecl = session.classDecls.get(typeName);
+		if ((classDecl == null && !PlatformAbi.isType(typeName))
+			|| (classDecl == null && session.interfaceDecls.exists(typeName)))
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				UnresolvedNameKind.WantedClass, typeName, span));
-		var classDecl = session.classDecls.exists(typeName) ? session.classDecls.required(typeName) : null;
 		if (classDecl != null && classDecl.typeParameters.length > 0)
 			return typeInferredClassConstruction(typeName, arguments, span, scope, expectedType);
 		var constructorName = typeName + ".new",
-			hasConstructor = session.signatures.exists(constructorName),
+			constructor = session.signatures.get(constructorName),
+			hasConstructor = constructor != null,
 			implicitConstructor = !hasConstructor && classDecl != null
 				&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(classDecl);
-		var expected = hasConstructor ? bodyTyper.argumentTypesOf(session.signatures.required(constructorName))
-			: PlatformAbi.constructorArguments(typeName),
+		var expected = hasConstructor ? null : PlatformAbi.constructorArguments(typeName),
 			resolvedExpected:Array<CompilerType> = [];
 		if (expected != null)
 			resolvedExpected = expected;
 		if (!hasConstructor && arguments.length != resolvedExpected.length)
 			fail(DiagnosticCode.CALL_FORM,
 				'Constructor "$typeName" expects ${resolvedExpected.length} arguments, got ${arguments.length}', span);
-		var typed = hasConstructor ? typeDeclaredCallArguments(arguments,
-			session.signatures.required(constructorName), scope,
+		var typed = constructor != null ? typeDeclaredCallArguments(arguments,
+			constructor, scope,
 			constructorName, span) : typeCallArguments(arguments, resolvedExpected, scope, constructorName, span),
 			nativeConstructor = PlatformAbi.constructorNative(typeName),
 			valueType = PlatformAbi.valueType(typeName);
