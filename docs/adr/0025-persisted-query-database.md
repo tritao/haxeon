@@ -1036,9 +1036,21 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
   When a project's own `--query-store` has no segments yet, `--query-store-base` seeds the new database via prefix-matched
   read-only loading (`QueryDatabase.load(..., prefixMatch = true)`), restoring unchanged stdlib/shared modules without ever
   modifying the base store and writing a self-contained project store at save time (`StoredBuildResultMain.testLayeredBaseStore`).
-- **F5.3 handoff (restarted edits without full parse):** Extend `DeclarationIndex` to answer lookups for unchanged modules
-  directly from `ModuleTypedDeclarations` + `ModuleOutline` so a restarted 1-file edit parses only the edited module and any
-  lazily inspected inline/typedef/abstract dependencies.
+- **F5.3 foundational slice as landed (store format v23 — fast restarted 1-file body edits):**
+  - Persists a 128-bit `WideDigest` of `ProgramNames.universe` (`lastBuildAliasUniverseDigest`) in `StoredDeclarations`.
+  - When a restarted build has the same alias universe and entry module, `SemanticAssembly.run` skips `DeclarationPrints.update`
+    for unchanged restored modules whose prints already live in `DeclarationFacts`, and `FrontendCompilation.parseReached`
+    preserves restored outline dependencies/reads instead of re-running `addTypeDependencies` and `ModuleOutline.of`.
+  - When no declaration fact moved (`facts.declarationsChangedAt < facts.revision`), `FrontendCompilation.typeProgram` assembles
+    restored `ModuleTypedDeclarations` for unchanged modules as partial `keptTyped` (`unkeptSources` names only edited files)
+    and passes them to `ProgramTyper`, skipping re-typing and re-validation of unchanged class/enum/interface/native headers
+    and reusing stored static initializer IR in `bootFunction`.
+  - Verified on a real restarted 1-file body edit (`CompilerDriver.hx`) on the compiler's own sources: `frontend` dropped
+    2,335 → 1,622 ms (-31%, `contribution-rebuild` 886 → 218 ms, -75%), `typing/lowering` dropped 970 → 718 ms (-26%,
+    `metadata` 191 → 22 ms, -88%), total compile 6,047 → 5,270 ms (-13%, wall 9,651 → 8,743 ms) with byte-identical output.
+- **Next F5.3 follow-up (lazy parsing on restarted edits):** Extend `DeclarationIndex` / `SemanticProgram` to materialize
+  unchanged modules on demand from `ModuleTypedDeclarations` + `ModuleOutline` so a restarted 1-file edit parses only the
+  edited module and its lazily inspected dependencies.
 
 ## Consequences
 

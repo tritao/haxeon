@@ -39,6 +39,12 @@ typedef TypingRequest = {
 	/** The last build's typed declarations, which a warm build keeps while none changed (`ProgramTyper.declarationsKept`). */
 	final ?keptTyped:compiler.types.TypedDeclarations;
 
+	/** When `keptTyped` is assembled from restored unchanged modules (ADR 0025, F5.3), source paths of unkept modules. */
+	final ?unkeptSources:Map<String, Bool>;
+
+	/** Previous build's native declaration order, used to preserve order when `unkeptSources` merges fresh and kept natives. */
+	final ?nativeOrder:Array<String>;
+
 	/** What whole-program inference says of the functions (which are pure, which never return), read instead of inferred. */
 	final ?facts:ProgramFacts;
 
@@ -75,5 +81,6 @@ class Typer {
 			request.reverseTypingOrder == true, request.nullSafety,
 			request.lambdaTrailingValues == true).typeProgramMeasured(semantic, request.selected,
 			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,
-			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true);
+			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true,
+			request.unkeptSources, request.nativeOrder);
 }

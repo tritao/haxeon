@@ -116,6 +116,7 @@ class SessionState {
 	public var lastBuildModuleOrder:Array<String> = [];
 
 	public var lastBuildEntryModule:String = "";
+	public var lastBuildAliasUniverseDigest:String = "";
 	public var lastBuildNativeAbiTarget:String = "";
 	public var lastBuildNativeOrder:Array<String> = [];
 	public var lastBuildTypeDescriptors:Array<compiler.types.TypeDescriptorContents.StoredTypeDescriptor> = [];
@@ -545,6 +546,7 @@ class SessionState {
 		result.demandRoots = demandRoots;
 		result.lastBuildModuleOrder = lastBuildModuleOrder;
 		result.lastBuildEntryModule = lastBuildEntryModule;
+		result.lastBuildAliasUniverseDigest = lastBuildAliasUniverseDigest;
 		result.lastBuildNativeAbiTarget = lastBuildNativeAbiTarget;
 		result.lastBuildNativeOrder = lastBuildNativeOrder;
 		result.lastBuildTypeDescriptors = lastBuildTypeDescriptors;

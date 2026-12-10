@@ -84,6 +84,7 @@ typedef SemanticAssemblyResult = {
 
 	final invalidated:Map<String, Bool>;
 	final ?settledFromStore:Bool;
+	final ?restoredDeclarationsValid:Bool;
 	final selected:Map<String, Bool>;
 
 	/**
@@ -237,6 +238,10 @@ class SemanticAssembly {
 			session.aliasUniverseRevision = facts.revision;
 		}
 		var aliasRevision = session.aliasUniverseRevision;
+		var universeDigest = aliasUniverseDigest(programNames.universe);
+		var sameRestoredUniverse = session.storedModules.sameRestoredUniverse(session, entryModule, universeDigest);
+		var canReuseRestoredDeclarations = session.storedModules.canReuseDeclarationsOnRestart(session, names,
+			entryModule, context.nativeLayoutTarget(), universeDigest);
 		var arriving = moduleSetFacts(session, facts, previousNames, programNames);
 		// Whether this build's edits can have stopped the program reaching a library body it reached: a module left, a declaration
 		// other than a body changed, a module's static extensions changed, or a changed body names less (below).
@@ -505,7 +510,11 @@ class SemanticAssembly {
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
 			// Prints are what a next build compares with: a compile that keeps no session has none.
-			if (context.options.keepSession) {
+			// An unchanged module restored from the store in the same alias universe and entry module already holds current
+			// declaration prints in `facts` (ADR 0025, F5.3).
+			if (context.options.keepSession
+				&& (context.options.checkReuse || !sameRestoredUniverse || before == null
+				|| state.lastGoodRevision != state.revision)) {
 				var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
 					state.source);
 				facts.setPrints(name, update.prints);
@@ -777,6 +786,7 @@ class SemanticAssembly {
 		}
 		session.lastBuildModuleOrder = names.copy();
 		session.lastBuildEntryModule = entryModule;
+		session.lastBuildAliasUniverseDigest = universeDigest;
 		session.lastBuildNativeAbiTarget = context.nativeLayoutTarget();
 		var canonicalProgram:AstProgram = {
 			packageName: null,
@@ -889,6 +899,8 @@ class SemanticAssembly {
 			interfaceModules: interfaceModules,
 			staleModules: invalidModules,
 			invalidated: invalidated,
+			restoredDeclarationsValid: canReuseRestoredDeclarations && facts.declarationsChangedAt < facts.revision
+				&& !reachMayDrop,
 			selected: selected,
 			wholeReach: wholeReach,
 			checkedReach: checkedReach,
@@ -908,6 +920,13 @@ class SemanticAssembly {
 			invalidationMs: invalidatedAt - canonicalizedAt,
 			allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
 		};
+	}
+
+	static function aliasUniverseDigest(universe:String):String {
+		var digest = new compiler.query.WideDigest();
+		digest.string(universe);
+		digest.finish();
+		return digest.first + ":" + digest.second + ":" + digest.third + ":" + digest.fourth;
 	}
 
 	/** Canonicalizes one module into worker-local arrays; reads only immutable `programNames` and `nameIndex` tables. */

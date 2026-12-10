@@ -952,13 +952,21 @@ class FrontendCompilation {
 		var context = build.context;
 		var phaseStarted = now();
 		var state = context.state.writableState(name, build.rollbackModules);
+		var hasRestoredOutline = state.outline != null && !context.options.checkReuse;
+		var restoredDeps = hasRestoredOutline ? state.dependencies : null;
+		var restoredReads = hasRestoredOutline ? state.resolutionReads : null;
 		context.parse(state);
 		build.graphParseMs += now() - phaseStarted;
-		phaseStarted = now();
-		context.moduleAnalyzer.addTypeDependencies(state);
-		build.graphDependencyMs += now() - phaseStarted;
-		if (context.options.keepSession || context.livePatching || context.options.checkReuse)
-			state.outline = compiler.modules.ModuleOutline.of(state);
+		if (hasRestoredOutline && restoredDeps != null && restoredReads != null) {
+			state.dependencies = restoredDeps;
+			state.resolutionReads = restoredReads;
+		} else {
+			phaseStarted = now();
+			context.moduleAnalyzer.addTypeDependencies(state);
+			build.graphDependencyMs += now() - phaseStarted;
+			if (context.options.keepSession || context.livePatching || context.options.checkReuse)
+				state.outline = compiler.modules.ModuleOutline.of(state);
+		}
 		if (state.lastGoodRevision == state.revision && state.lastGoodAst == null) {
 			state.lastGoodTokens = state.tokens;
 			state.lastGoodAst = state.ast;
@@ -1052,6 +1060,18 @@ class FrontendCompilation {
 			build.analysisDoneAt = now();
 			semantic.declarations.tolerateUnresolvedReadOnly = false;
 			semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
+			var keptTyped:Null<compiler.types.TypedDeclarations> = canReuseSemantic
+				? context.state.typedDeclarations : null;
+			var unkeptSources:Null<Map<String, Bool>> = null;
+			var nativeOrder:Null<Array<String>> = null;
+			if (keptTyped == null && !context.tolerateUnresolved
+				&& semanticAssembly.restoredDeclarationsValid == true && context.state.typedDeclarations != null
+				&& !(context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))) {
+				var assembled = assembleRestoredKeptDeclarations(build);
+				keptTyped = assembled.declarations;
+				unkeptSources = assembled.unkeptSources;
+				nativeOrder = context.state.lastBuildNativeOrder;
+			}
 			var typedResult = try Typer.type(semantic, {
 				selected: selected,
 				externals: context.natives.signatures(),
@@ -1060,7 +1080,9 @@ class FrontendCompilation {
 				requireMain: build.lowerToIr || context.requireEntry,
 				specializations: context.state.genericSpecializations,
 				nativeAbiTarget: context.nativeLayoutTarget(),
-				keptTyped: canReuseSemantic ? context.state.typedDeclarations : null,
+				keptTyped: keptTyped,
+				unkeptSources: unkeptSources,
+				nativeOrder: nativeOrder,
 				facts: semanticAssembly.facts,
 				retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
 					semanticAssembly.owners, build.lowerToIr),
@@ -1192,6 +1214,58 @@ class FrontendCompilation {
 			}
 			throw error;
 		}
+	}
+
+	static function assembleRestoredKeptDeclarations(build:FrontendBuild):{
+		declarations:compiler.types.TypedDeclarations,
+		unkeptSources:Map<String, Bool>
+	} {
+		var context = build.context,
+			names = build.names,
+			stored = context.state.typedDeclarations,
+			classes:Array<compiler.types.TypedAst.TypedClass> = [],
+			enums:Array<compiler.types.TypedAst.TypedEnum> = [],
+			interfaces:Array<compiler.types.TypedAst.TypedInterface> = [],
+			natives:Array<compiler.types.TypedAst.TypedNative> = [],
+			unkeptSources:Map<String, Bool> = [];
+		for (name in names) {
+			var state = context.state.modules.get(name);
+			if (state == null)
+				continue;
+			var decls = state.lastGoodRevision == state.revision ? state.typedDeclarations : null;
+			if (decls == null) {
+				unkeptSources.set(state.source.path, true);
+				continue;
+			}
+			for (entry in decls.classes)
+				classes.push(entry);
+			for (entry in decls.enums)
+				enums.push(entry);
+			for (entry in decls.interfaces)
+				interfaces.push(entry);
+			for (entry in decls.natives)
+				natives.push(entry);
+		}
+		if (context.state.lastBuildNativeOrder.length > 0 && natives.length > 0) {
+			var byName:Map<String, compiler.types.TypedAst.TypedNative> = [for (n in natives) n.name => n];
+			var ordered:Array<compiler.types.TypedAst.TypedNative> = [];
+			for (nName in context.state.lastBuildNativeOrder) {
+				var found = byName.get(nName);
+				if (found != null) {
+					ordered.push(found);
+					byName.remove(nName);
+				}
+			}
+			for (n in natives)
+				if (byName.exists(n.name))
+					ordered.push(n);
+			natives = ordered;
+		}
+		return {
+			declarations: new compiler.types.TypedDeclarations(classes, enums, interfaces, natives,
+				stored == null ? [] : stored.genericOwnerAliases),
+			unkeptSources: unkeptSources
+		};
 	}
 
 	static function assembleSettledTypedProgram(build:FrontendBuild):TypedProgram {
@@ -1994,7 +2068,14 @@ class FrontendCompilation {
 			generation = state.irGeneration,
 			key = IrSymbol.of(name).id,
 			slot = generation.slotFor(key);
-		if (settledFromStore) {
+		var storedInit = settledFromStore;
+		if (!storedInit)
+			for (field in from)
+				if (field.initializer == null && field.hasStoredInitializer == true) {
+					storedInit = true;
+					break;
+				}
+		if (storedInit) {
 			var kept = generation.kept(key);
 			if (kept != null)
 				return kept;

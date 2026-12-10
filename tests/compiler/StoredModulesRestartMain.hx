@@ -40,6 +40,7 @@ class StoredModulesRestartMain {
 		editsAfterRestart();
 		outlinesMatchParsesAndTrackNewModules();
 		sourceDeclarationsPersistAndMatchTyping();
+		bodyOnlyEditAfterRestartReusesUnchangedDeclarations();
 		Sys.println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
@@ -255,6 +256,60 @@ class StoredModulesRestartMain {
 			&& updatedModel.typedDeclarations.classes[1].fields.length == 2,
 			"two-segment restart restored updated Item fields");
 		matchesFresh(twice, rebuiltEdited, editedSources, "two-segment declaration restart");
+	}
+
+	/**
+	 * A restarted 1-file body-only edit (ADR 0025, F5.3) skips `DeclarationPrints.update` for unchanged restored modules and
+	 * passes restored `ModuleTypedDeclarations` as partial `keptTyped` to `ProgramTyper`, matching a fresh build both with and
+	 * without `--check-reuse`.
+	 */
+	static function bodyOnlyEditAfterRestartReusesUnchangedDeclarations():Void {
+		var model = "interface Described { function weight():Int; }\n"
+			+ "enum Shape { Circle(r:Int); Square(s:Int); }\n"
+			+ "struct Vec { public var x:Int; public var y:Int; public function new(x:Int, y:Int) { this.x = x; this.y = y; } }\n"
+			+ "class Config {\n"
+			+ "  public static var BASE:Int = 10 + 5;\n"
+			+ "  public var factor:Int;\n"
+			+ "  public function new(f:Int) { factor = f; }\n"
+			+ "}\n"
+			+ "class Item implements Described {\n"
+			+ "  public var count:Int;\n"
+			+ "  public function new(c:Int) { count = c; }\n"
+			+ "  public function weight():Int return count * 2;\n"
+			+ "}\n";
+		var mainSource = "import Model;\n"
+			+ "function compute(item:Described, v:Vec, s:Shape):Int {\n"
+			+ "  var area = switch s { case Circle(r): r * r; case Square(n): n; };\n"
+			+ "  return Config.BASE + item.weight() + v.x + v.y + area;\n"
+			+ "}\n"
+			+ "function main():Int {\n"
+			+ "  var cfg = new Config(2);\n"
+			+ "  return compute(new Item(cfg.factor), new Vec(1, 2), Shape.Circle(3));\n"
+			+ "}\n";
+		var sources = ["Model.hx" => model, "Main.hx" => mainSource];
+		var first = compiler(sources);
+		var built = first.compile("Main");
+		expect(run(built) == 16, "body-only restart test initial build runs");
+		var whole = save(first, true);
+
+		var editedMain = StringTools.replace(mainSource, "return Config.BASE",
+			"var delta = 4;\n  return delta + Config.BASE");
+		var editedSources = ["Model.hx" => model, "Main.hx" => editedMain];
+
+		// Plain restart (exercises skipped DeclarationPrints.update + partial keptTyped).
+		var plain = loaded([whole], false);
+		update(plain, editedSources);
+		var plainResult = plain.compile("Main");
+		expect(run(plainResult) == 20, "plain restarted body-only edit runs");
+		expect(restoredModules(plainResult) > 0, "plain restarted body-only edit restored unchanged modules");
+		matchesFresh(plain, plainResult, editedSources, "plain restarted body-only edit");
+
+		// Checked restart (exercises partial keptTyped verified under --check-reuse + --shift-store-ids).
+		var checked = loaded([whole], true);
+		update(checked, editedSources);
+		var checkedResult = checked.compile("Main");
+		expect(run(checkedResult) == 20, "checked restarted body-only edit runs");
+		matchesFresh(checked, checkedResult, editedSources, "checked restarted body-only edit");
 	}
 
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,

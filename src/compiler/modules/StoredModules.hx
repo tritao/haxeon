@@ -285,6 +285,33 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		return true;
 	}
 
+	/**
+	 * Whether the loaded store's `ProgramNames` alias universe and entry module match this build, so unchanged restored
+	 * modules already have current declaration prints in `DeclarationFacts` (ADR 0025, F5.3).
+	 */
+	public function sameRestoredUniverse(state:SessionState, entryModule:String, universeDigest:String):Bool
+		return restoredSessionMeta && restorable && state.lastBuildEntryModule == entryModule
+			&& state.lastBuildAliasUniverseDigest != "" && state.lastBuildAliasUniverseDigest == universeDigest;
+
+	/**
+	 * Whether a restarted build that did not settle whole can reuse restored `ModuleTypedDeclarations` for unchanged modules
+	 * when no declaration fact moves in this build (ADR 0025, F5.3).
+	 */
+	public function canReuseDeclarationsOnRestart(state:SessionState, names:Array<String>, entryModule:String,
+			nativeAbiTarget:String, universeDigest:String):Bool {
+		if (!sameRestoredUniverse(state, entryModule, universeDigest) || state.typedDeclarations == null)
+			return false;
+		if (state.semanticProgram != null || state.lastBuildNativeAbiTarget != nativeAbiTarget)
+			return false;
+		var previousOrder = state.lastBuildModuleOrder;
+		if (previousOrder.length != names.length)
+			return false;
+		for (i in 0...names.length)
+			if (previousOrder[i] != names[i])
+				return false;
+		return restoredRecords > 0;
+	}
+
 	/** Whether the loaded store holds a record for module `name` that has not yet been committed away. */
 	public function hadStoredModule(name:String):Bool
 		return pending.exists(name);
@@ -337,6 +364,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						state.purity.restoreFromStore(restored.pure, restored.noReturn);
 						state.lastBuildModuleOrder = restored.moduleOrder;
 						state.lastBuildEntryModule = restored.entryModule;
+						state.lastBuildAliasUniverseDigest = restored.aliasUniverseDigest;
 						state.lastBuildNativeAbiTarget = restored.nativeAbiTarget;
 						state.lastBuildNativeOrder = restored.nativeOrder;
 						state.demandRoots = restored.demandRoots;
@@ -1122,6 +1150,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		writer.texts(declarations.noReturn);
 		writer.texts(declarations.moduleOrder);
 		output.text(declarations.entryModule);
+		output.text(declarations.aliasUniverseDigest);
 		output.text(declarations.nativeAbiTarget);
 		writer.texts(declarations.nativeOrder);
 		output.text(declarations.demandRoots);
@@ -1160,6 +1189,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		noReturn:Array<String>,
 		moduleOrder:Array<String>,
 		entryModule:String,
+		aliasUniverseDigest:String,
 		nativeAbiTarget:String,
 		nativeOrder:Array<String>,
 		demandRoots:String,
@@ -1213,6 +1243,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			noReturn = reader.texts(),
 			moduleOrder = reader.texts(),
 			entryModule = input.text(),
+			aliasUniverseDigest = input.text(),
 			nativeAbiTarget = input.text(),
 			nativeOrder = reader.texts(),
 			demandRoots = input.text();
@@ -1260,6 +1291,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			noReturn: noReturn,
 			moduleOrder: moduleOrder,
 			entryModule: entryModule,
+			aliasUniverseDigest: aliasUniverseDigest,
 			nativeAbiTarget: nativeAbiTarget,
 			nativeOrder: nativeOrder,
 			demandRoots: demandRoots,
@@ -1288,6 +1320,7 @@ private class StoredDeclarations {
 	public final noReturn:Array<String>;
 	public final moduleOrder:Array<String>;
 	public final entryModule:String;
+	public final aliasUniverseDigest:String;
 	public final nativeAbiTarget:String;
 	public final nativeOrder:Array<String>;
 	public final demandRoots:String;
@@ -1299,8 +1332,8 @@ private class StoredDeclarations {
 
 	function new(present:Bool, classes:Array<TypedClass>, enums:Array<compiler.types.TypedAst.TypedEnum>,
 			aliases:Array<String>, pure:Array<String>, noReturn:Array<String>, moduleOrder:Array<String>,
-			entryModule:String, nativeAbiTarget:String, nativeOrder:Array<String>, demandRoots:String,
-			typeDescriptors:Array<StoredTypeDescriptor>, anonymousTypes:Array<TypedAnonymous>,
+			entryModule:String, aliasUniverseDigest:String, nativeAbiTarget:String, nativeOrder:Array<String>,
+			demandRoots:String, typeDescriptors:Array<StoredTypeDescriptor>, anonymousTypes:Array<TypedAnonymous>,
 			lifetimeGroups:Array<String>) {
 		this.present = present;
 		this.classes = classes;
@@ -1310,6 +1343,7 @@ private class StoredDeclarations {
 		this.noReturn = noReturn;
 		this.moduleOrder = moduleOrder;
 		this.entryModule = entryModule;
+		this.aliasUniverseDigest = aliasUniverseDigest;
 		this.nativeAbiTarget = nativeAbiTarget;
 		this.nativeOrder = nativeOrder;
 		this.demandRoots = demandRoots;
@@ -1320,7 +1354,7 @@ private class StoredDeclarations {
 
 	public static function of(declarations:Null<TypedDeclarations>, state:Null<SessionState>):StoredDeclarations {
 		if (declarations == null)
-			return new StoredDeclarations(false, [], [], [], [], [], [], "", "", [], "", [], [], []);
+			return new StoredDeclarations(false, [], [], [], [], [], [], "", "", "", [], "", [], [], []);
 		var keys = [for (key in declarations.genericOwnerAliases.keys()) key], aliases:Array<String> = [];
 		keys.sort(Reflect.compare);
 		for (key in keys) {
@@ -1338,6 +1372,7 @@ private class StoredDeclarations {
 			noReturn = state == null ? [] : state.purity.sortedNoReturnKeys(),
 			moduleOrder = state == null ? [] : state.lastBuildModuleOrder,
 			entryModule = state == null ? "" : state.lastBuildEntryModule,
+			aliasUniverseDigest = state == null ? "" : state.lastBuildAliasUniverseDigest,
 			nativeAbiTarget = state == null ? "" : state.lastBuildNativeAbiTarget,
 			nativeOrder = [for (entry in declarations.natives) entry.name],
 			demandRoots = state == null ? "" : state.demandRoots,
@@ -1368,7 +1403,8 @@ private class StoredDeclarations {
 			}
 		}
 		return new StoredDeclarations(true, classes, enums, aliases, pure, noReturn, moduleOrder, entryModule,
-			nativeAbiTarget, nativeOrder, demandRoots, typeDescriptors, anonymousTypes, lifetimeGroups);
+			aliasUniverseDigest, nativeAbiTarget, nativeOrder, demandRoots, typeDescriptors, anonymousTypes,
+			lifetimeGroups);
 	}
 
 	static function sameArray(left:Array<String>, right:Array<String>):Bool {
@@ -1383,7 +1419,8 @@ private class StoredDeclarations {
 	public function same(other:Null<StoredDeclarations>):Bool {
 		if (other == null || other.present != present || other.classes.length != classes.length
 			|| other.enums.length != enums.length || other.aliases.length != aliases.length
-			|| other.entryModule != entryModule || other.nativeAbiTarget != nativeAbiTarget
+			|| other.entryModule != entryModule || other.aliasUniverseDigest != aliasUniverseDigest
+			|| other.nativeAbiTarget != nativeAbiTarget
 			|| other.demandRoots != demandRoots || other.typeDescriptors.length != typeDescriptors.length
 			|| other.anonymousTypes.length != anonymousTypes.length
 			|| !sameArray(pure, other.pure) || !sameArray(noReturn, other.noReturn)
