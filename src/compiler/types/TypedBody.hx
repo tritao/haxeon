@@ -428,7 +428,7 @@ final class TypedBody {
 		return c == null || c.spanFiles == null ? 0 : c.spanFiles[id];
 	}
 
-	function longSpanAt(index:Int):Int {
+	public function longSpanAt(index:Int):Int {
 		var c = cold;
 		if (c == null || c.longSpans == null)
 			return 0;
@@ -1909,32 +1909,25 @@ final class TypedBodyBuilder {
 		var eCount = exprKind.length;
 		var sCount = stmtKind.length;
 		var packedBytes = new IrByteColumn();
-		packedBytes.resize(eCount + sCount);
-		for (i in 0...eCount)
-			packedBytes[i] = exprKind[i];
-		for (i in 0...sCount)
-			packedBytes[eCount + i] = stmtKind[i];
+		packedBytes.reserve(eCount + sCount);
+		packedBytes.appendFrom(exprKind);
+		packedBytes.appendFrom(stmtKind);
 
 		var eInts = exprInts.length;
 		var sInts = stmtInts.length;
 		var pInts = intPool.length;
 		var packedInts = new IrColumn();
-		packedInts.resize(eInts + sInts + pInts);
-		for (i in 0...eInts)
-			packedInts[i] = exprInts[i];
-		for (i in 0...sInts)
-			packedInts[eInts + i] = stmtInts[i];
-		for (i in 0...pInts)
-			packedInts[eInts + sInts + i] = intPool[i];
+		packedInts.reserve(eInts + sInts + pInts);
+		packedInts.appendFrom(exprInts);
+		packedInts.appendFrom(stmtInts);
+		packedInts.appendFrom(intPool);
 
 		var spanFiles:Null<IrColumn> = null;
 		if (scratchFiles.length > 1) {
 			spanFiles = new IrColumn();
-			spanFiles.resize(eCount + sCount);
-			for (i in 0...eCount)
-				spanFiles[i] = exprSpanFiles[i];
-			for (i in 0...sCount)
-				spanFiles[eCount + i] = stmtSpanFiles[i];
+			spanFiles.reserve(eCount + sCount);
+			spanFiles.appendFrom(exprSpanFiles);
+			spanFiles.appendFrom(stmtSpanFiles);
 		}
 
 		var longSpansCol:Null<IrColumn> = null;
@@ -2063,6 +2056,8 @@ final class TypedBodyBuilder {
 
 	function internLocal(local:TypedLocal):Int {
 		var len = scratchLocals.length;
+		if (len > 0 && scratchLocals[len - 1] == local)
+			return len - 1;
 		for (i in 0...len)
 			if (scratchLocals[i] == local)
 				return i;
@@ -2130,9 +2125,16 @@ final class TypedBodyBuilder {
 		return id;
 	}
 
-	function internFile(file:SourceFile):Int {
+	inline function internFile(file:SourceFile):Int {
 		var len = scratchFiles.length;
-		for (i in 0...len)
+		if (len > 0 && scratchFiles[0] == file)
+			return 0;
+		return internFileSlow(file);
+	}
+
+	function internFileSlow(file:SourceFile):Int {
+		var len = scratchFiles.length;
+		for (i in 1...len)
 			if (scratchFiles[i] == file)
 				return i;
 		var id = len;
@@ -2149,10 +2151,7 @@ final class TypedBodyBuilder {
 
 	function pushPool4(a:Int, b:Int, c:Int, d:Int):Int {
 		var start = intPool.length;
-		intPool.push(a);
-		intPool.push(b);
-		intPool.push(c);
-		intPool.push(d);
+		intPool.push4(a, b, c, d);
 		return start;
 	}
 
@@ -2182,10 +2181,7 @@ final class TypedBodyBuilder {
 		var id = stmtKind.length;
 		stmtKind.push(kind);
 		stmtSpanFiles.push(internFile(span.file));
-		stmtInts.push(packSpan(span.start, span.end));
-		stmtInts.push(arg0);
-		stmtInts.push(arg1);
-		stmtInts.push(arg2);
+		stmtInts.push4(packSpan(span.start, span.end), arg0, arg1, arg2);
 		return id;
 	}
 
@@ -2364,11 +2360,7 @@ final class TypedBodyBuilder {
 		var id = exprKind.length;
 		exprKind.push(stable ? (cast kind:Int) | TypedBody.STABLE_FLOW_BIT : (cast kind:Int));
 		exprSpanFiles.push(internFile(span.file));
-		exprInts.push(internType(type));
-		exprInts.push(packSpan(span.start, span.end));
-		exprInts.push(arg0);
-		exprInts.push(arg1);
-		exprInts.push(aux);
+		exprInts.push5(internType(type), packSpan(span.start, span.end), arg0, arg1, aux);
 		return id;
 	}
 

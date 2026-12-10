@@ -3869,19 +3869,26 @@ class BodyTyper implements BodyTyping {
 	}
 
 	function isFastIdentityType(type:CompilerType):Bool {
-		if (session.monomorphs.active() && compiler.types.Monomorphs.contains(type))
-			return false;
-		if (TypeRepresentation.mentionsTypeParameter(type))
-			return false;
 		return switch type {
 			case TInt | TFloat | TBool | TString | TInt64 | TNativeScalar(_): true;
-			case TInstance(NominalKind.Class, name, _):
+			case TInstance(NominalKind.Class, name, args):
+				if (args.length > 0 && ((session.monomorphs.active() && compiler.types.Monomorphs.contains(type))
+					|| TypeRepresentation.mentionsTypeParameter(type)))
+					return false;
 				var decl = session.classDecls.get(name.name);
 				decl == null || decl.isStruct != true;
-			case TInstance(NominalKind.Interface, _, _): true;
+			case TInstance(NominalKind.Interface, _, args):
+				args.length == 0 || !((session.monomorphs.active() && compiler.types.Monomorphs.contains(type))
+					|| TypeRepresentation.mentionsTypeParameter(type));
 			case TInstance(NominalKind.Enum, _, args): args.length == 0;
-			case TArray(_) | TMap(_, _) | TFunction(_, _, _) | TAnonymous(_, _): true;
-			case TAbstract(_, _, rep): isFastIdentityType(rep);
+			case TArray(el): isFastIdentityType(el);
+			case TMap(k, v): isFastIdentityType(k) && isFastIdentityType(v);
+			case TFunction(_, _, _) | TAnonymous(_, _):
+				!((session.monomorphs.active() && compiler.types.Monomorphs.contains(type))
+					|| TypeRepresentation.mentionsTypeParameter(type));
+			case TAbstract(_, args, rep):
+				(args.length == 0 || !((session.monomorphs.active() && compiler.types.Monomorphs.contains(type))
+					|| TypeRepresentation.mentionsTypeParameter(type))) && isFastIdentityType(rep);
 			case TNullable(inner): isFastIdentityType(inner);
 			default: false;
 		};

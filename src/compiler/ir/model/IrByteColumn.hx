@@ -49,6 +49,10 @@ abstract IrByteColumn(IrByteColumnStorage) {
 	public inline function assign(from:IrByteColumn):Void
 		this.assign(cast from);
 
+	/** Appends all entries of `from` in one block copy. */
+	public inline function appendFrom(from:IrByteColumn):Void
+		this.appendFrom(cast from);
+
 	public inline function release():Void
 		this.release();
 
@@ -141,6 +145,17 @@ private class IrByteColumnStorage extends Span<UInt8> {
 		length = from.length;
 	}
 
+	public function appendFrom(from:IrByteColumnStorage):Void {
+		var count = from.length;
+		if (count == 0)
+			return;
+		var end = length + count;
+		if (end > capacity)
+			grow(end);
+		CollectedBlocks.copy(base, length, from.base, 0, count);
+		length = end;
+	}
+
 	/** Holds the `count` entries of `bytes` from byte `at`, in a block of their size. */
 	public function take(bytes:haxe.io.Bytes, at:Int, count:Int):Void {
 		reserve(count);
@@ -198,6 +213,16 @@ private class IrByteColumnStorage {
 		values.resize(from.length);
 		for (index in 0...from.length)
 			values[index] = from.values[index];
+	}
+
+	public function appendFrom(from:IrByteColumnStorage):Void {
+		var count = from.length;
+		if (count == 0)
+			return;
+		var start = values.length;
+		values.resize(start + count);
+		for (index in 0...count)
+			values[start + index] = from.values[index];
 	}
 
 	public function copy():IrByteColumnStorage {

@@ -39,6 +39,18 @@ abstract IrColumn(IrColumnStorage) {
 	public inline function push(value:Int):Int
 		return this.push(value);
 
+	/** Appends 4 entries in one capacity check. */
+	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void
+		this.push4(a, b, c, d);
+
+	/** Appends 5 entries in one capacity check. */
+	public inline function push5(a:Int, b:Int, c:Int, d:Int, e:Int):Void
+		this.push5(a, b, c, d, e);
+
+	/** Appends all entries of `from` in one block copy. */
+	public inline function appendFrom(from:IrColumn):Void
+		this.appendFrom(cast from);
+
 	/** Makes the column `length` long; new entries are 0. */
 	public inline function resize(length:Int):Void
 		this.resize(length);
@@ -134,6 +146,42 @@ private class IrColumnStorage extends Span<Int> {
 			grow(length + 1);
 		base.offset(length).store(value);
 		return ++length;
+	}
+
+	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void {
+		var end = length + 4;
+		if (end > capacity)
+			grow(end);
+		var p = base.offset(length);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		p.offset(3).store(d);
+		length = end;
+	}
+
+	public inline function push5(a:Int, b:Int, c:Int, d:Int, e:Int):Void {
+		var end = length + 5;
+		if (end > capacity)
+			grow(end);
+		var p = base.offset(length);
+		p.store(a);
+		p.offset(1).store(b);
+		p.offset(2).store(c);
+		p.offset(3).store(d);
+		p.offset(4).store(e);
+		length = end;
+	}
+
+	public function appendFrom(from:IrColumnStorage):Void {
+		var count = from.length;
+		if (count == 0)
+			return;
+		var end = length + count;
+		if (end > capacity)
+			grow(end);
+		CollectedBlocks.copy(base, length * 4, from.base, 0, count * 4);
+		length = end;
 	}
 
 	/**
@@ -307,6 +355,31 @@ private class IrColumnStorage {
 
 	public inline function push(value:Int):Int
 		return values.push(value);
+
+	public inline function push4(a:Int, b:Int, c:Int, d:Int):Void {
+		values.push(a);
+		values.push(b);
+		values.push(c);
+		values.push(d);
+	}
+
+	public inline function push5(a:Int, b:Int, c:Int, d:Int, e:Int):Void {
+		values.push(a);
+		values.push(b);
+		values.push(c);
+		values.push(d);
+		values.push(e);
+	}
+
+	public function appendFrom(from:IrColumnStorage):Void {
+		var count = from.length;
+		if (count == 0)
+			return;
+		var start = values.length;
+		values.resize(start + count);
+		for (index in 0...count)
+			values[start + index] = from.values[index];
+	}
 
 	public function resize(length:Int):Void
 		values.resize(length);
