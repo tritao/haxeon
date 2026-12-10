@@ -3798,9 +3798,10 @@ class FrontendCompilation {
 		// the passes run anyway and the result is compared with the reused one.
 		// A build that keeps no session has no next build to give its final IR to, so it records no inputs to match.
 		var inputs = context.options.keepSession ? inputsOf(build) : null,
-			previousPipeline = context.state.pipelineSnapshot,
+			previousPipeline = context.state.pipelineSnapshot
+				?? (context.options.keepSession ? context.state.storedPipelineSnapshot.snapshot() : null),
 			reuseMiss = context.livePatching ? "live patching" : previousPipeline == null
-				|| inputs == null ? "no earlier build" : previousPipeline.mismatch(inputs),
+				|| inputs == null ? "no earlier build" : previousPipeline.mismatch(inputs, generator.profile),
 			matchesPrevious = reuseMiss == null,
 			checkingReuse = context.options.checkReuse,
 			reusedPipeline:Null<PipelineSnapshot> = matchesPrevious ? previousPipeline : null,
@@ -3817,6 +3818,8 @@ class FrontendCompilation {
 		if (reusedPipeline != null && !checkingReuse) {
 			ir = reusedPipeline.ir;
 			inlinerChanged = [];
+			if (context.state.pipelineSnapshot == null && inputs != null && !context.livePatching)
+				context.state.pipelineSnapshot = new PipelineSnapshot(inputs, ir, generator.profile);
 		} else {
 			var canonicalObjects = build.canonicalObjects;
 			var meter = context.meterPasses ? new compiler.core.IrPassMeter() : null;
@@ -3931,7 +3934,7 @@ class FrontendCompilation {
 			if (checkingReuse && context.livePatching && context.state.compiledOnce && !context.isWasmTarget())
 				checkLiveAfresh(build, ir);
 			context.state.pipelineSnapshot = context.livePatching
-				|| inputs == null ? null : new PipelineSnapshot(inputs, ir);
+				|| inputs == null ? null : new PipelineSnapshot(inputs, ir, generator.profile);
 		}
 		build.ir = ir;
 		build.inlinerChanged = inlinerChanged;

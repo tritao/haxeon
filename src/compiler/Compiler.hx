@@ -1084,6 +1084,8 @@ class Compiler {
 	function adoptCandidate(candidate:SessionState):Void {
 		var oldest = publication.oldestSnapshot();
 		// A computed memo the taken build did not use, of a kind it used, is of a function its program no longer has.
+		if (candidate.pipelineSnapshot != null)
+			candidate.storedPipelineSnapshot.record(candidate.pipelineSnapshot);
 		candidate.queries.sweep();
 		candidate.committed = candidate.queries.commit();
 		// Only live-patching publications roll back to an earlier snapshot; plain sessions only need rollback to the adopted commit.

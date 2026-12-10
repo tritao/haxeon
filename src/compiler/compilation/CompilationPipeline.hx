@@ -101,7 +101,7 @@ class CompilationPipeline {
 		var snapshot = context.state.pipelineSnapshot;
 		if (snapshot != null && !backendReused) {
 			// A new object: the one in the compiler is the last successful build's, and a build that fails must leave it as it is.
-			var next = new PipelineSnapshot(snapshot.inputs, snapshot.ir);
+			var next = new PipelineSnapshot(snapshot.inputs, snapshot.ir, snapshot.profile);
 			next.backend = backend;
 			// Read again: what the assembly read can depend on the module it made (the files it placed positions in).
 			next.backendEnvironment = session.environmentKey(context);
@@ -225,8 +225,8 @@ class CompilationPipeline {
 				reuse: reusedFrom == null ? "none (" + frontend.reuseMiss + ")" : backendReused ? "ir+module" : "ir",
 				linkedFunctions: backend.linkedFunctions,
 				movedFunctions: backend.movedFunctions,
-				// A build that reused the last one's IR ran no stage.
-				stageRewrites: reusedFrom == null
+				// A build that reused the last one's IR ran no stage, unless `--check-reuse` ran them to verify.
+				stageRewrites: (reusedFrom == null || checkingReuse)
 					&& context.options.keepSession ? context.state.stageMemos.rewrites : 0,
 				sectionsEncoded: backend.sectionsEncoded,
 				storedBodiesDecoded: storedBodiesDecoded(context),

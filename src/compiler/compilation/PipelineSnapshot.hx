@@ -25,8 +25,11 @@ typedef PipelineInputs = {
 	/** The program tables, in a program of their own: natives, C natives, objects, interfaces, enums, static fields and the entry. */
 	final tables:IrProgram;
 
-	/** What the IR generator knows about the whole typed program, which the passes read through it. */
-	final facts:ProgramFacts;
+	/** What the IR generator knows about the whole typed program, which the passes read through it; null when loaded from a store. */
+	final facts:Null<ProgramFacts>;
+
+	/** Canonical text of `facts` (`ProgramFacts.inputState`) when loaded from a query store; null for an in-memory snapshot. */
+	final ?factsState:Null<String>;
 
 	/** Everything else the passes read, as one comparable text. */
 	final environment:String;
@@ -46,29 +49,34 @@ class PipelineSnapshot {
 	public final inputs:PipelineInputs;
 	public final ir:IrProgram;
 
+	/** The target profile this snapshot was built for, used to render `inputs.facts` when persisting to a query store. */
+	public final profile:Null<TargetProfile>;
+
 	/** The backend's result for `ir`, set once the build has assembled it; null until then. */
 	public var backend:Null<BackendAssemblyResult>;
 
 	/** What the backend read besides `ir`. */
 	public var backendEnvironment:String = "";
 
-	public function new(inputs:PipelineInputs, ir:IrProgram) {
+	public function new(inputs:PipelineInputs, ir:IrProgram, ?profile:TargetProfile) {
 		this.inputs = inputs;
 		this.ir = ir;
+		this.profile = profile;
 	}
 
 	/** Why `next` cannot reuse a build made from `this.inputs`, or null when it can. */
-	public function mismatch(next:PipelineInputs):Null<String>
-		return inputsDifference(inputs, next);
+	public function mismatch(next:PipelineInputs, ?profile:TargetProfile):Null<String>
+		return inputsDifference(inputs, next, profile);
 
 	/** What differs between two pipeline inputs, positions included, or null when the pipeline would read the same. */
-	public static function inputsDifference(previous:PipelineInputs, next:PipelineInputs):Null<String> {
+	public static function inputsDifference(previous:PipelineInputs, next:PipelineInputs,
+			?profile:TargetProfile):Null<String> {
 		if (previous.environment != next.environment)
 			return "environment: " + firstDifference(previous.environment, next.environment);
 		var tables = tablesDifference(previous.tables, next.tables);
 		if (tables != null)
 			return 'program tables: $tables';
-		var facts = previous.facts.difference(next.facts);
+		var facts = factsDifference(previous, next, profile);
 		if (facts != null)
 			return 'generator facts: $facts';
 		var function_ = differingFunction(previous.functions, next.functions);
@@ -78,6 +86,24 @@ class PipelineSnapshot {
 		return initializer == null ? null : 'initializer $initializer';
 	}
 
+	static function factsDifference(previous:PipelineInputs, next:PipelineInputs,
+			profile:Null<TargetProfile>):Null<String> {
+		if (previous.facts != null && next.facts != null)
+			return previous.facts.difference(next.facts);
+		var before = factsStateOf(previous, profile), after = factsStateOf(next, profile);
+		if (before == null || after == null)
+			return "missing profile";
+		return before == after ? null : firstDifference(before, after);
+	}
+
+	static function factsStateOf(inputs:PipelineInputs, profile:Null<TargetProfile>):Null<String> {
+		if (inputs.factsState != null)
+			return inputs.factsState;
+		if (inputs.facts != null && profile != null)
+			return inputs.facts.inputState(profile);
+		return null;
+	}
+
 	/**
 	 * `--check-reuse` of the comparison by parts: inputs it found equal must have the same canonical encoding of their tables and the
 	 * same text of their facts, which read every part. Throws otherwise.
@@ -85,10 +111,10 @@ class PipelineSnapshot {
 	public static function checkEqualInputs(previous:PipelineInputs, next:PipelineInputs, profile:TargetProfile):Void {
 		if (CanonicalIrCodec.encodeTables(previous.tables).compare(CanonicalIrCodec.encodeTables(next.tables)) != 0)
 			throw new InternalError("--check-reuse: program tables compared equal by their parts encode otherwise");
-		var before = previous.facts.inputState(profile), after = next.facts.inputState(profile);
-		if (before != after)
+		var before = factsStateOf(previous, profile), after = factsStateOf(next, profile);
+		if (before == null || after == null || before != after)
 			throw new InternalError("--check-reuse: generator facts compared equal by their parts render otherwise ("
-				+ firstDifference(before, after) + ")");
+				+ firstDifference(before ?? "", after ?? "") + ")");
 	}
 
 	/** The first table entry that differs between two programs' tables, by its kind and name, or null when they read the same. */

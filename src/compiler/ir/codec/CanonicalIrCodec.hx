@@ -106,7 +106,14 @@ class CanonicalIrCodec {
 		return output.getBytes();
 	}
 
-	public static function decode(bytes:Bytes):IrProgram {
+	public static function decode(bytes:Bytes):IrProgram
+		return read(bytes, true);
+
+	/** The program tables `encodeTables` wrote, without functions or verification. */
+	public static function decodeTables(bytes:Bytes):IrProgram
+		return read(bytes, false);
+
+	static function read(bytes:Bytes, withFunctions:Bool):IrProgram {
 		var input = new BytesInput(bytes);
 		input.bigEndian = false;
 		try {
@@ -123,10 +130,12 @@ class CanonicalIrCodec {
 			program.enums = readEnums(input, bytes.length);
 			program.staticFields = readStaticFields(input, bytes.length);
 			program.classIds = readClassIds(input, bytes.length);
-			program.functions = readFunctions(input, bytes.length);
+			if (withFunctions)
+				program.functions = readFunctions(input, bytes.length);
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing canonical Haxeon IR data");
-			IrVerifier.verify(program);
+			if (withFunctions)
+				IrVerifier.verify(program);
 			return program;
 		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated canonical Haxeon IR");

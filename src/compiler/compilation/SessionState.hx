@@ -145,6 +145,9 @@ class SessionState {
 	/** The last build's root result, as a query store keeps it to answer the same build after a restart (`BuildResults`). */
 	public var buildResults(default, null):BuildResults;
 
+	/** The last plain build's `PipelineSnapshot`, persisted in the query store so an unchanged restart skips the IR stages. */
+	public var storedPipelineSnapshot(default, null):StoredPipelineSnapshot;
+
 	/** What the builds are made from, as the database's inputs (`BuildInputs`). */
 	public var inputs(default, null):BuildInputs;
 	public var publishedAbi:Null<RuntimeAbiDescriptor> = null;
@@ -492,11 +495,13 @@ class SessionState {
 			unitIrFacts = ModuleFunctionEdges.UnitIrFacts.kind(queries, functions);
 			storedModules = queries.register(new compiler.modules.StoredModules());
 			buildResults = queries.register(new BuildResults());
+			storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions));
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;
 			storedModules = sharing.storedModules;
 			buildResults = sharing.buildResults;
+			storedPipelineSnapshot = sharing.storedPipelineSnapshot;
 			purity = sharing.purity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;

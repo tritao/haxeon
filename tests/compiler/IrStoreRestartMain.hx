@@ -101,6 +101,38 @@ class IrStoreRestartMain {
 		update(fromCompacted, sources);
 		expect(run(fromCompacted.compile("Main")) == 27, "the build from a compacted restarted store runs");
 
+		// Plain (non-live) builds persist their PipelineSnapshot so an unchanged restart reuses the final IR directly,
+		// while `--check-reuse --shift-store-ids` still runs the full pipeline and verifies the persisted snapshot.
+		var plainFirst = new Compiler("stdlib");
+		plainFirst.livePatching = false;
+		update(plainFirst, SOURCES);
+		var plainBuilt = plainFirst.compile("Main");
+		expect(run(plainBuilt) == 23, "the plain cold build runs");
+		var plainWhole = plainFirst.state.queries.save(IDENTITY, true).bytes();
+		var plainRestarted = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, [plainWhole]));
+		plainRestarted.livePatching = false;
+		expect(plainRestarted.storeLoaded, "the plain store loads");
+		update(plainRestarted, SOURCES);
+		var plainRebuilt = plainRestarted.compile("Main");
+		expect(run(plainRebuilt) == 23, "the plain restarted build runs");
+		expect(plainRebuilt.metrics.reuse == "ir",
+			'the plain restarted build reused ${plainRebuilt.metrics.reuse}, expected "ir"');
+		expect(plainRebuilt.metrics.stageRewrites == 0, "the plain restarted build makes no stage rewrites");
+		var plainChecked = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, [plainWhole], true));
+		plainChecked.livePatching = false;
+		plainChecked.options = new compiler.CompileOptions({checkReuse: true, shiftStoreIds: true});
+		expect(plainChecked.storeLoaded, "the shifted plain store loads");
+		update(plainChecked, SOURCES);
+		var plainVerified = plainChecked.compile("Main");
+		expect(run(plainVerified) == 23, "the checked plain restarted build runs");
+		expect(plainVerified.metrics.stageRewrites == 0, "the checked plain restarted build makes no stage rewrites");
+		var plainEdited = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, [plainWhole]));
+		plainEdited.livePatching = false;
+		update(plainEdited, sources);
+		var plainEditResult = plainEdited.compile("Main");
+		expect(run(plainEditResult) == 27, "the edited plain restarted build runs the edit");
+		expect(plainEditResult.metrics.reuse != "ir", "the edited plain restarted build does not reuse stale IR");
+
 		// A store of another identity is not loaded.
 		expect(!new Compiler("stdlib", null, null, new StoredQueries("another configuration", [whole])).storeLoaded,
 			"a store of another identity loads");
