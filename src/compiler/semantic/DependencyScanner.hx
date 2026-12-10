@@ -418,6 +418,9 @@ class DependencyScanner {
 				for (statement in body)
 					scanStatement(statement, dependencies, typeParameters);
 			case Try(tryBranch, catches, _):
+				// What a catch can see of a failed runtime check (ADR 0033). Without a catch, a failed check ends the program
+				// with or without one, so a program that only throws does not carry it.
+				dependencies.optional.set(StdlibNames.RUNTIME_ERROR, true);
 				for (x in tryBranch)
 					scanStatement(x, dependencies, typeParameters);
 				for (catchClause in catches) {

@@ -15,9 +15,11 @@ import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrArrayFactory;
+import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneReference;
+import compiler.ir.text.IrText;
 import compiler.ir.verify.IrVerifier;
 import compiler.runtime.RuntimeType;
 
@@ -276,9 +278,14 @@ class IrInterpreter {
 				null;
 			case IrOpcode.NewObject: newObject(body.symbol(row).name);
 			case IrOpcode.ValueInit: newObject(compiler.ir.model.IrTypeTools.valueObjectName(outType));
+			// The interpreter's objects are read by name, so a structure's field is one of whatever object it holds.
 			case IrOpcode.FieldGet: objectField(input(0), body.symbol(row).name);
+			case IrOpcode.StructureGet: objectField(input(0), IrStructureAccess.fieldName(body, row));
 			case IrOpcode.FieldSet:
 				setObjectField(input(0), body.symbol(row).name, input(1));
+				null;
+			case IrOpcode.StructureSet:
+				setObjectField(input(0), IrStructureAccess.fieldName(body, row), input(1));
 				null;
 			case IrOpcode.ArrayGet: arrayGet(input(0), Std.int(input(1)));
 			case IrOpcode.ArraySet:
@@ -610,6 +617,8 @@ class IrInterpreter {
 			case "__array_alloc_typed_ref":
 				new InterpArray([for (_ in 0...Std.int(arguments[0])) null], Std.int(arguments[0]) + 8,
 					cast(arguments[1], InterpTypeRef).type);
+			case "__runtime_fail":
+				throw Std.string(arguments[1]);
 			case "__array_check_cast":
 				checkArrayCast(arguments[0], cast(arguments[1], InterpTypeRef).type);
 			case "__array_join_bytes":
@@ -917,13 +926,19 @@ class IrInterpreter {
 		if (!(input is InterpArray))
 			throw "Cannot cast to Array";
 		var array:InterpArray = cast input;
-		if (Type.enumEq(element, Dyn) || IrVerifier.sameType(element, array.elementType))
+		// An Array<Dynamic> view checks nothing, as on every backend; an array of structures, dynamic at run time too, needs
+		// dynamic storage.
+		if (Type.enumEq(element, Dyn)
+			|| IrVerifier.sameType(IrTypeTools.runtimeType(element), IrTypeTools.runtimeType(array.elementType)))
 			return array;
-		if (!Type.enumEq(array.elementType, Dyn))
-			throw "Array element type mismatch";
+		// The runtimes' message: the storage's element type, then the view's.
+		var mismatch =
+			'Array element type mismatch: ${IrText.printType(array.elementType)} -> ${IrText.printType(element)}';
+		if (!Type.enumEq(IrTypeTools.runtimeType(array.elementType), Dyn))
+			throw mismatch;
 		for (item in array.values)
 			if (!matchesArrayElement(item, element))
-				throw "Array element type mismatch";
+				throw mismatch;
 		array.elementType = element;
 		return array;
 	}
@@ -931,7 +946,7 @@ class IrInterpreter {
 	function matchesArrayElement(input:Dynamic, type:IrType):Bool {
 		if (input == null)
 			return switch type {
-				case Nullable(_) | Bytes | Array(_) | Enum(_) | Virtual(_) | Function(_, _) | Dyn: true;
+				case Nullable(_) | Bytes | Array(_) | Enum(_) | Virtual(_) | Structure(_) | Function(_, _) | Dyn: true;
 				case Obj(name): var object = objectDeclaration(name);
 					object == null || !object.isValue;
 				default: false;

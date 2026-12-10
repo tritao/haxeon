@@ -208,6 +208,7 @@ class FrontendTypingPhase {
 				},
 				runtimeDependencies: [],
 				keyPathUses: [],
+				openedStructures: [],
 				typedUnits: [],
 				anonymousUnits: [],
 				ownerSpecializations: [],
@@ -266,25 +267,124 @@ class FrontendTypingPhase {
 				verifyRestoredDeclarations(build, typedNew);
 			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 			context.frontendTypedFunctions = typedNew.functions.length;
+			var allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
+				typedResult.typedUnits, semanticAssembly.invalidated);
+			if (Sys.getEnv("HAXEON_DUMP_OPEN_STRUCTURES") != null) {
+				var count = 0;
+				for (u => shapes in typedResult.openedStructures) {
+					var list = [for (s in shapes.keys()) if (!StringTools.startsWith(s, "$tinst:")) s];
+					if (list.length > 0) {
+						count += list.length;
+						Sys.stderr().writeString('open-structure: $u -> ${list.join(", ")}\n');
+					}
+				}
+				var total = 0;
+				for (_ in allOpenedStructures.keys())
+					total++;
+				Sys.stderr().writeString('open-structure-total: $total shapes ($count unit-openings)\n');
+			}
 			var previousDeclarations = context.state.typedDeclarations,
 				previousFacts = context.state.lastProgramFacts,
 				programFacts:compiler.ir.pipeline.ProgramFacts;
 			if (previousDeclarations != null && previousFacts != null
-				&& previousFacts.holdsFor(previousDeclarations, typedNew)) {
+				&& previousFacts.holdsFor(previousDeclarations, typedNew, context.livePatching, allOpenedStructures)) {
 				if (context.options.checkReuse) {
-					var fresh = compiler.ir.pipeline.ProgramFacts.of(typedNew),
+					var fresh = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
+						allOpenedStructures),
 						diff = previousFacts.difference(fresh);
 					if (diff != null)
 						throw new InternalError('--check-reuse: reused ProgramFacts differs in $diff');
 				}
 				programFacts = previousFacts;
 			} else
-				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew);
+				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
+					allOpenedStructures);
+			build.allStructuresOpenFlipped = previousFacts != null
+				&& previousFacts.allStructuresOpen != programFacts.allStructuresOpen;
+			build.flippedStructures = null;
+			if (previousFacts != null && !build.allStructuresOpenFlipped && previousFacts != programFacts) {
+				var flipped:Null<Map<String, Bool>> = null;
+				for (shape in previousFacts.openStructures.keys())
+					if (!programFacts.openStructures.exists(shape)) {
+						if (flipped == null)
+							flipped = [];
+						flipped.set(shape, true);
+					}
+				for (shape in programFacts.openStructures.keys())
+					if (!previousFacts.openStructures.exists(shape)) {
+						if (flipped == null)
+							flipped = [];
+						flipped.set(shape, true);
+					}
+				build.flippedStructures = flipped;
+			}
+			// If a structure's openness flipped on a warm build, any unchanged function whose typed body was already released
+			// needs to be retyped so `publishFunctions` can regenerate its IR under the new `programFacts`.
+			if ((build.allStructuresOpenFlipped || build.flippedStructures != null)
+				&& selectReleasedFlippedUnits(context, names, selected, semanticAssembly.invalidated,
+				build.flippedStructures, build.allStructuresOpenFlipped)) {
+				if (canReuseSemantic && previousSemantic != null) {
+					semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
+					carryTolerated(context, semantic, selected);
+				} else {
+					semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved);
+					if (previousSemantic != null && context.tolerateUnresolved)
+						reselectTolerating(previousSemantic, semantic, canonicalProgram, selected);
+				}
+				toleratedFrom = semantic;
+				semantic.staticExtensions = semanticAssembly.staticExtensions;
+				reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
+					!context.options.keepSession && !context.options.checkReuse);
+				typeUses = [];
+				build.reads = reads;
+				semantic.declarations.bindReads(reads);
+				semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
+				semantic.declarations.tolerateUnresolvedReadOnly = false;
+				semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
+				typedResult = try Typer.type(semantic, {
+					selected: selected,
+					externals: context.natives.signatures(),
+					entryPoint: semanticAssembly.entryPoint,
+					entrySpan: semanticAssembly.entrySpan,
+					requireMain: build.lowerToIr || context.requireEntry,
+					specializations: context.state.genericSpecializations,
+					nativeAbiTarget: context.nativeLayoutTarget(),
+					keptTyped: keptTyped,
+					unkeptSources: unkeptSources,
+					nativeOrder: nativeOrder,
+					lazySlots: lazySlots,
+					facts: semanticAssembly.facts,
+					retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
+						semanticAssembly.owners, build.lowerToIr),
+					kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses),
+					reverseTypingOrder: context.options.reverseTypingOrder,
+					nullSafety: context.options.nullSafety,
+					lambdaTrailingValues: context.options.lambdaTrailingValues,
+					defaults: selectedDefaults(build),
+					keepCheckedBodies: build.indexSemantics
+				}) catch (error:Dynamic) {
+					semantic.declarations.bindTolerated(null, null);
+					semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
+					semantic.declarations.bindReads(null);
+					throw error;
+				};
+				semantic.declarations.bindTolerated(null, null);
+				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
+				typedNew = typedResult.program;
+				build.typedNew = typedNew;
+				build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
+				context.frontendTypedFunctions = typedNew.functions.length;
+				allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
+					typedResult.typedUnits, semanticAssembly.invalidated);
+				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
+					allOpenedStructures);
+			}
 			build.generator = new IrGenerator(programFacts, context.targetProfile());
 			build.typerMetrics = typedResult.metrics;
 			var runtimeDependencies = typedResult.runtimeDependencies;
 			build.runtimeDependencies = runtimeDependencies;
 			build.keyPathUses = typedResult.keyPathUses;
+			build.openedStructures = typedResult.openedStructures;
 			build.typedUnits = typedResult.typedUnits;
 			build.anonymousUnits = typedResult.anonymousUnits;
 			if (!settledLazy && context.options.keepSession)
@@ -492,6 +592,216 @@ class FrontendTypingPhase {
 			lambdaTrailingValues: []
 		};
 	}
+
+	/**
+	 * Collects all opened structure shapes from this build's typing and unchanged units in the session, resolving any generic
+	 * type-parameter openings (`$tparam:owner:param` + `$tinst:owner:param:shape`) into concrete shape names (ADR 0040).
+	 */
+	static function collectAllOpenedStructures(context:CompilationContext, names:Array<String>,
+			typedNew:compiler.types.TypedAst.TypedProgram, typedUnits:Map<String, Bool>,
+			invalidated:Map<String, Bool>):Map<String, Bool> {
+		var result:Map<String, Bool> = [];
+		if (context.livePatching)
+			return result;
+		var raw:Map<String, Bool> = [],
+			typedOpened = typedNew.openStructures;
+		if (typedOpened != null)
+			for (entry in typedOpened.keys())
+				raw.set(entry, true);
+		var skip:Map<String, Bool> = [];
+		for (unit in typedUnits.keys())
+			skip.set(unit, true);
+		for (unit in invalidated.keys())
+			skip.set(unit, true);
+		var typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [
+			for (fn in typedNew.functions)
+				fn.name => fn
+		];
+		for (name in names) {
+			var modState = context.state.modules.get(name);
+			if (modState != null && modState.units.anyOpenedStructures())
+				modState.units.collectOpenedStructures(skip, typedByName, raw);
+		}
+		var openedParams:Null<Map<String, Bool>> = null,
+			paramPrefix = compiler.types.typing.ConversionResolver.TYPE_PARAM_PREFIX,
+			instPrefix = compiler.types.typing.ConversionResolver.TYPE_INST_PREFIX;
+		for (entry in raw.keys()) {
+			if (StringTools.startsWith(entry, paramPrefix)) {
+				if (openedParams == null)
+					openedParams = [];
+				openedParams.set(entry.substr(paramPrefix.length), true);
+			} else if (!StringTools.startsWith(entry, instPrefix))
+				result.set(entry, true);
+		}
+		if (openedParams != null) {
+			for (entry in raw.keys()) {
+				if (!StringTools.startsWith(entry, instPrefix))
+					continue;
+				var rest = entry.substr(instPrefix.length),
+					sep = rest.indexOf("\u0001");
+				if (sep <= 0)
+					continue;
+				var key = rest.substr(0, sep),
+					shape = rest.substr(sep + 1);
+				if (openedParams.exists(key))
+					result.set(shape, true);
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Selects any unchanged unit with a released body that mentions a flipped structure shape, so it is retyped before IR
+	 * generation. Returns whether any unit was added.
+	 */
+	static function selectReleasedFlippedUnits(context:CompilationContext, names:Array<String>,
+			selected:Map<String, Bool>, invalidated:Map<String, Bool>, flipped:Null<Map<String, Bool>>,
+			allFlipped:Bool):Bool {
+		var added = false, typeCache:Map<Int, Bool> = [];
+		for (name in names) {
+			var modState = context.state.modules.get(name);
+			if (modState == null)
+				continue;
+			for (unitName => unit in modState.units.all) {
+				if (selected.exists(unitName))
+					continue;
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
+				if (structureFlipped(modState, unitName, unit, fn, flipped, allFlipped, typeCache)) {
+					var target = fn.origin != null ? fn.origin : unitName;
+					selected.set(target, true);
+					invalidated.set(target, true);
+					added = true;
+				}
+			}
+		}
+		return added;
+	}
+
+	public static function structureFlipped(state:Null<ModuleState>, unitName:String,
+			unit:Null<compiler.modules.ModuleUnits.ModuleUnit>,
+			fn:Null<compiler.types.TypedAst.TypedFunction>, flipped:Null<Map<String, Bool>>, allFlipped:Bool,
+			typeCache:Null<Map<Int, Bool>>):Bool {
+		if (!allFlipped && flipped == null)
+			return false;
+		if (state != null && state.structures != null) {
+			var met = state.structures.get(unitName);
+			if (met != null && met.length > 0) {
+				if (allFlipped)
+					return true;
+				for (anon in met)
+					if (flipped.exists(anon.name))
+						return true;
+			}
+		}
+		if (fn != null) {
+			for (arg in fn.arguments)
+				if (typeMentionsFlipped(arg.type, flipped, allFlipped, null))
+					return true;
+			if (typeMentionsFlipped(fn.result, flipped, allFlipped, null))
+				return true;
+		}
+		if (unit != null) {
+			if (unit.made != null)
+				for (object in unit.made)
+					for (field in object.fields)
+						if (irTypeMentionsFlipped(field.type, flipped, allFlipped))
+							return true;
+			if (unit.ir != null && irFunctionMentionsFlipped(unit.ir, flipped, allFlipped, typeCache))
+				return true;
+		}
+		return false;
+	}
+
+	static function irFunctionMentionsFlipped(ir:compiler.ir.model.IrFunction, flipped:Null<Map<String, Bool>>,
+			allFlipped:Bool, typeCache:Null<Map<Int, Bool>>):Bool {
+		for (arg in ir.arguments)
+			if (irTypeMentionsFlipped(arg.type, flipped, allFlipped))
+				return true;
+		if (irTypeMentionsFlipped(ir.result, flipped, allFlipped))
+			return true;
+		var body = ir.body;
+		for (v in 0...body.valueLimit()) {
+			var vid:compiler.ir.model.IrValueId = cast v;
+			if (body.hasValue(vid)
+				&& irTypeIdMentionsFlipped(body.valueTypeId(vid), flipped, allFlipped, typeCache))
+				return true;
+		}
+		for (row in body.rows())
+			if (body.opcode(row).aux() == compiler.ir.model.IrOpcode.IrAux.TypeId
+				&& irTypeIdMentionsFlipped(body.aux(row), flipped, allFlipped, typeCache))
+				return true;
+		return false;
+	}
+
+	static function irTypeIdMentionsFlipped(id:Int, flipped:Null<Map<String, Bool>>, allFlipped:Bool,
+			typeCache:Null<Map<Int, Bool>>):Bool {
+		if (typeCache != null) {
+			var cached = typeCache.get(id);
+			if (cached != null)
+				return cached;
+		}
+		var result = irTypeMentionsFlipped(compiler.ir.model.IrTypeIds.type(id), flipped, allFlipped);
+		if (typeCache != null)
+			typeCache.set(id, result);
+		return result;
+	}
+
+	static function irTypeMentionsFlipped(type:compiler.ir.model.Ir.IrType, flipped:Null<Map<String, Bool>>,
+			allFlipped:Bool):Bool
+		return switch type {
+			case Obj(name) | Structure(name) | Virtual(name):
+				if (allFlipped)
+					StringTools.startsWith(name, "$anon:")
+						else flipped != null && flipped.exists(name);
+			case Nullable(inner) | Array(inner) | Iterator(inner):
+				irTypeMentionsFlipped(inner, flipped, allFlipped);
+			case Function(arguments, result):
+				for (arg in arguments)
+					if (irTypeMentionsFlipped(arg, flipped, allFlipped))
+						return true;
+				irTypeMentionsFlipped(result, flipped, allFlipped);
+			default: false;
+		};
+
+	static function typeMentionsFlipped(type:compiler.types.Type.CompilerType, flipped:Null<Map<String, Bool>>,
+			allFlipped:Bool, visited:Null<Map<String, Bool>>):Bool
+		return switch type {
+			case TAnonymous(name, fields):
+				if (allFlipped || (flipped != null && flipped.exists(name)))
+					return true;
+				if (visited == null)
+					visited = [];
+				if (visited.exists(name))
+					return false;
+				visited.set(name, true);
+				for (field in fields)
+					if (typeMentionsFlipped(field.type, flipped, allFlipped, visited))
+						return true;
+				false;
+			case TNullable(inner) | TArray(inner) | TIterator(inner):
+				typeMentionsFlipped(inner, flipped, allFlipped, visited);
+			case TMap(key, value):
+				typeMentionsFlipped(key, flipped, allFlipped, visited)
+					|| typeMentionsFlipped(value, flipped, allFlipped, visited);
+			case TKeyPath(root, value, _):
+				typeMentionsFlipped(root, flipped, allFlipped, visited)
+					|| typeMentionsFlipped(value, flipped, allFlipped, visited);
+			case TAbstract(_, _, rep):
+				typeMentionsFlipped(rep, flipped, allFlipped, visited);
+			case TInstance(_, _, args):
+				for (arg in args)
+					if (typeMentionsFlipped(arg, flipped, allFlipped, visited))
+						return true;
+				false;
+			case TFunction(args, res, _):
+				for (arg in args)
+					if (typeMentionsFlipped(arg, flipped, allFlipped, visited))
+						return true;
+				typeMentionsFlipped(res, flipped, allFlipped, visited);
+			default: false;
+		};
 
 	/**
 	 * Gives each module of `names` the unknown types its declarations named that an editor's analysis typed as `Dynamic`

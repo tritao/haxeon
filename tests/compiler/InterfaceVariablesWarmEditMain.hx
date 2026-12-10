@@ -4,8 +4,8 @@ import compiler.Compiler;
 
 /**
  * A warm build after an interface's variables change gives the bytes of a fresh build of the same sources. The class that
- * implements the interface lives in a module the edit leaves alone, but the accessors it is given for the interface's variables
- * (`InterfaceFieldAccessors`) follow the interface: one appears, goes or changes with the edit, as a fresh build has it.
+ * implements the interface lives in a module the edit leaves alone, but what the interface's dispatch entries read or write of it
+ * (`IrInterfaceDispatch.memberOf`) follows the interface: an entry appears, goes or changes with the edit, as a fresh build has it.
  */
 class InterfaceVariablesWarmEditMain {
 	static final shapeSource = "interface Shape { var x:Int; var area(get, never):Int; }";

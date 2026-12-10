@@ -1,6 +1,5 @@
 package compiler.ir.passes.objects;
 
-import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
@@ -233,7 +232,8 @@ class IrTypedDispatch {
 
 	/** The dispatchers `functions` ask for, and their entries; `site` names the place in the pipeline it runs at (`requests`). */
 	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, site:IrTypedDispatchSite,
-			?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder):Void {
+			?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder,
+			?createdClasses:Map<String, Bool>, ?interfaceBoxes:Map<String, Bool>):Void {
 		// In a session each dispatcher and entry is last build's while what it is made of prints the same.
 		var helpers = new compiler.ir.pipeline.IrDerivedHelpers(site.name, stageMemos, builder);
 		var objects = declarations.objects();
@@ -283,22 +283,13 @@ class IrTypedDispatch {
 			}
 			return count;
 		}
-		function findMethod(object:IrObject, method:String):Null<IrFunction> {
-			var current:Null<IrObject> = object;
-			while (current != null) {
-				for (entry in current.methods) if (entry.name == method) return byFunction.get(entry.functionName.name);
-				IrEntryPrune.noteMethodLookup(current.name, method);
-				current = current.base == null ? null : byName.get(current.base);
-			}
-			return null;
-		}
 		function isManagedReference(type:IrType):Bool {
 			return switch type {
 				case Obj(name): var object = byName.get(name);
 					object == null || !object.isValue;
 				case Nullable(I32 | I64 | F32 | F64 | Bool): true;
 				case Nullable(inner): isManagedReference(inner);
-				case Dyn | Virtual(_) | Enum(_) | Bytes | ManagedBytes | Array(_) | Function(_,
+				case Dyn | Virtual(_) | Structure(_) | Enum(_) | Bytes | ManagedBytes | Array(_) | Function(_,
 					_) | Iterator(_) | Abstract(_): true;
 				default: false;
 			};
@@ -340,25 +331,40 @@ class IrTypedDispatch {
 					if (!IrVerifier.sameType(existing.arguments[index].type, signature.arguments[index]))
 						throw new InternalError('Conflicting typed dispatch "$name"');
 			}
-			var candidates =
-				[for (object in objects) if (!object.isValue && implementsInterface(object, contract)) object];
+			var candidates = [
+				for (object in objects)
+					if (!object.isValue && implementsInterface(object, contract)
+					&& (createdClasses == null || createdClasses.exists(object.name)
+					|| (interfaceBoxes != null && interfaceBoxes.exists(object.name))))
+					object
+			];
 			candidates.sort((a, b) -> {
 				var order = depth(b) - depth(a);
 				return order == 0 ? Reflect.compare(a.name, b.name) : order;
 			});
-			// The candidates with a method that takes the call's arguments, each with what its entry calls.
-			var targets:Array<{candidate:IrObject, valueName:Null<String>, implementation:IrFunction}> = [];
+			// The candidates with a method that takes the call's arguments, or the variable of an interface variable's hidden
+			// accessor, each with what its entry calls, reads or writes (`IrInterfaceDispatch.memberOf`).
+			var targets:Array<TypedTarget> = [];
 			for (candidate in candidates) {
 				var valueName = StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX)
 					? candidate.name.substr(IrValueInterfaceBoxes.BOX_PREFIX.length) : null;
-				var owner = valueName == null ? candidate : byName.get(valueName);
-				var implementation = owner == null ? null : findMethod(owner, method);
-				if (implementation != null && implementation.arguments.length == signature.arguments.length)
-					targets.push({candidate: candidate, valueName: valueName, implementation: implementation});
+				var member = IrInterfaceDispatch.memberOf(valueName ?? candidate.name, method,
+					signature.arguments.length,
+					declarations, byName, byFunction);
+				if (member != null)
+					targets.push({
+						candidate: candidate,
+						valueName: valueName,
+						implementation: member.implementation,
+						field: member.field
+					});
 			}
 			plans.set(name, planText(signature, targets, byName));
 			for (target in targets) {
-				var candidate = target.candidate, valueName = target.valueName, implementation = target.implementation;
+				var candidate = target.candidate,
+					valueName = target.valueName,
+					implementation = target.implementation,
+					field = target.field;
 				var entryName = adapterName(name, candidate.name);
 				add(helpers.make(entryName, reader -> {
 					reader.read(DISPATCH, name);
@@ -368,14 +374,24 @@ class IrTypedDispatch {
 							[for (index in 1...signature.arguments.length) entry.argument('argument${index - 1}',
 							signature.arguments[index])];
 					var compatible = true;
-					for (index in 0...entryArgs.length)
-						if (!carriersCompatible(entryArgs[index].type, implementation.arguments[index + 1].type))
-							compatible = false;
-					if (!carriersCompatible(signature.result, implementation.result)) compatible = false;
+					if (field != null) {
+						var type = compiler.ir.model.IrTypeTools.valueType(field.type);
+						compatible = entryArgs.length == 0 ? carriersCompatible(signature.result,
+							type) : carriersCompatible(entryArgs[0].type, type);
+					} else if (implementation != null) {
+						for (index in 0...entryArgs.length)
+							if (!carriersCompatible(entryArgs[index].type, implementation.arguments[index + 1].type))
+								compatible = false;
+						if (!carriersCompatible(signature.result, implementation.result)) compatible = false;
+					}
 					if (!compatible)
 						entry.throwValue(entry.toDyn(entry.constString('Invalid implementation for $contract.$method')));
+					else if (field != null)
+						IrInterfaceDispatch.accessField(entry, signature, entryArgs, valueName ?? candidate.name, field,
+							entry.safeCast(dynamicValue, Obj(candidate.name)), byName);
 					else {
-						var concrete = entry.safeCast(dynamicValue, Obj(candidate.name)),
+						var implementation:IrFunction = cast implementation,
+							concrete = entry.safeCast(dynamicValue, Obj(candidate.name)),
 							receiver = valueName == null ? concrete : entry.fieldGet(concrete,
 								IrValueInterfaceBoxes.PAYLOAD,
 								Obj(valueName)),
@@ -430,8 +446,7 @@ class IrTypedDispatch {
 	 * What a dispatcher of `signature` and its entries are made of: each target in order, with the method its entry calls and
 	 * that method's signature, and whether each object those types name is a value, which their conversions read.
 	 */
-	static function planText(signature:{arguments:Array<IrType>, result:IrType},
-			targets:Array<{candidate:IrObject, valueName:Null<String>, implementation:IrFunction}>,
+	static function planText(signature:{arguments:Array<IrType>, result:IrType}, targets:Array<TypedTarget>,
 			objects:Map<String, IrObject>):String {
 		var lines = [IrTypeIdentity.listText(signature.arguments) + ":" + IrTypeIdentity.text(signature.result)],
 			named:Map<String, Bool> = [];
@@ -444,12 +459,19 @@ class IrTypedDispatch {
 		for (type in signature.arguments) note(type);
 		note(signature.result);
 		for (target in targets) {
-			var implementation = target.implementation;
-			lines.push(target.candidate.name + " " + (target.valueName ?? "") + " " + implementation.name + " "
-				+ IrTypeIdentity.listText([for (argument in implementation.arguments) argument.type]) + ":"
-				+ IrTypeIdentity.text(implementation.result));
-			for (argument in implementation.arguments) note(argument.type);
-			note(implementation.result);
+			var implementation = target.implementation,
+				field = target.field,
+				head = target.candidate.name + " " + (target.valueName ?? "") + " ";
+			if (field != null) {
+				lines.push(head + "field " + field.name + ":" + IrTypeIdentity.text(field.type));
+				note(field.type);
+			} else if (implementation != null) {
+				lines.push(head + implementation.name + " "
+					+ IrTypeIdentity.listText([for (argument in implementation.arguments) argument.type]) + ":"
+					+ IrTypeIdentity.text(implementation.result));
+				for (argument in implementation.arguments) note(argument.type);
+				note(implementation.result);
+			}
 		}
 		var names = [for (name in named.keys()) name];
 		names.sort(Reflect.compare);
@@ -547,4 +569,12 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;
+}
+
+/** A class a typed dispatcher takes: the method its entry calls, or the variable it reads or writes (`IrInterfaceDispatch.memberOf`). */
+private typedef TypedTarget = {
+	final candidate:IrObject;
+	final valueName:Null<String>;
+	final implementation:Null<IrFunction>;
+	final field:Null<IrObjectField>;
 }

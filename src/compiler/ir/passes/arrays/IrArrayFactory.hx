@@ -52,6 +52,7 @@ class IrArrayFactory {
 			case Enum(name): "enum:" + name;
 			case Abstract(name): "abs:" + name;
 			case Virtual(name): "virt:" + name;
+			case Structure(name): "struct:" + name;
 			case EnumTag(name): "etag:" + name;
 			case Nullable(element): "null<" + typeKey(element) + ">";
 			case Array(element): "arr<" + typeKey(element) + ">";

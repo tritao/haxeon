@@ -50,6 +50,9 @@ class IrTypeIdentity {
 			case [Enum(x), Enum(y)], [EnumTag(x), EnumTag(y)], [Obj(x), Obj(y)], [Abstract(x), Abstract(y)], [
 				Virtual(x),
 				Virtual(y)
+			], [
+				Structure(x),
+				Structure(y)
 			]:
 				x == y;
 			case [Function(xs, x), Function(ys, y)]: sameList(xs, ys) && same(x, y);
@@ -129,6 +132,8 @@ class IrTypeIdentity {
 				named(out, "Abstract(", name);
 			case Virtual(name):
 				named(out, "Virtual(", name);
+			case Structure(name):
+				named(out, "Structure(", name);
 			case Function(arguments, result):
 				out.add("Function(");
 				writeList(out, arguments);

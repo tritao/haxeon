@@ -16,6 +16,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch.IrNonNullScratch;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrValueId;
+import compiler.ir.passes.objects.IrStructureAccess;
 
 /** An IR construct the C backend does not lower yet: the compile stops with what and where (docs/design/AOT_BACKEND.md). */
 class HlcUnsupported extends InternalError {}
@@ -700,6 +701,8 @@ class HlcFunctionLower {
 			case IrOpcode.FieldSet if (scalarLocals.get(body.operand(row, 0)) != null):
 				var slot = scalarSlot(body.operand(row, 0), body.symbol(row).name);
 				line('s$slot = ${operandAs(row, 1, scalarLocalTypes[slot])};');
+			case IrOpcode.StructureGet, IrOpcode.StructureSet:
+				lowerStructureAccess(row);
 			case IrOpcode.FieldGet:
 				var object = body.operand(row, 0), name = body.symbol(row).name;
 				var field = fieldOf(object, name),
@@ -838,6 +841,51 @@ class HlcFunctionLower {
 		return HlLoweringDecisions.isEnumTag(body.valueType(value));
 
 	/** The native storage of an integer field (`HlLower.internNativeStorage` has one only for those), or null. */
+	/**
+	 * A field of a structure value, as the JIT runs `OStructGet` and `OStructSet`: in place when the object is exactly the shape's
+	 * record, else through the reader or writer (`IrStructureAccess`), which fails on null and reads or writes by name.
+	 */
+	function lowerStructureAccess(row:Int):Void {
+		var write = body.opcode(row) == IrOpcode.StructureSet,
+			object = body.operand(row, 0),
+			name = IrStructureAccess.fieldName(body, row);
+		var recordType:IrType = switch body.valueType(object) {
+			case Structure(shape): Obj(shape);
+			default: throw new InternalError('A structure access on a value that is not a structure in ${body.name}');
+		}, record = module.typeIndex(recordType);
+		var field:Null<HlcField> = null;
+		for (candidate in types.fields(record))
+			if (candidate.name == name)
+				field = candidate;
+		if (field == null)
+			throw new InternalError('Record ${types.typeName(record)} has no field $name in ${body.name}');
+		var place = '((${types.structName(record)}*)${v(object)})->f${field.index}',
+			storage = integerStorage(recordType, name, field.type),
+			slot = module.requireSlot(IrStructureAccess.helper(body, row)),
+			global = module.stringConstant(name);
+		line('if( ${v(object)} && ((hl_type**)${v(object)})[0] == ${typeAddress(record)} ) {');
+		if (write) {
+			if (storage != null)
+				line('$place = (${types.cType(field.type)})${v(body.operand(row, 1))};');
+			else
+				store(place, operandAs(row, 1, field.type), field.type);
+		} else if (storage != null && types.kind(typeOf(body.output(row))) == HlType.I64)
+			line('${v(body.output(row))} = (${types.cType(typeOf(body.output(row)))})(${storageType(storage)})$place;');
+		else
+			assign(row, place, field.type);
+		line('} else {');
+		var arguments = ['(vdynamic*)${v(object)}', '*${globalAddress(global)}'],
+			argumentTypes = [module.dyn, module.code.globals[global]];
+		if (write) {
+			var value = body.operand(row, 1);
+			arguments.push(v(value));
+			argumentTypes.push(typeOf(value));
+			line(callExpression(slot, arguments, argumentTypes) + ";");
+		} else
+			callSlot(row, slot, arguments, argumentTypes);
+		line('}');
+	}
+
 	function integerStorage(type:IrType, name:String, fieldType:Int):Null<compiler.ir.model.Ir.IrScalarStorage>
 		return switch types.kind(fieldType) {
 			case Ui8, Ui16, I32, I64: module.fieldStorage(type, name);
@@ -1001,7 +1049,8 @@ class HlcFunctionLower {
 			case Type:
 				if (opcode != IrOpcode.Equal)
 					throw unsupported("an ordering of types");
-				return 'hl_same_type($a,$b)';
+				// Equal pointers decide a type compared with itself (an exact type test), as the JIT does, without the call.
+				return '($a == $b || hl_same_type($a,$b))';
 			case Null:
 				if (opcode != IrOpcode.Equal)
 					throw unsupported("an ordering of nullable values");
@@ -1172,10 +1221,12 @@ class HlcFunctionLower {
 
 	/** `HlLower.lowerRuntimeFastPath`'s byte read and write, as `lowerArrayPush` writes a push. */
 	function lowerBytesAccess(row:Int, base:String, get:Bool):Void {
-		var native = module.requireSlot(base), slow = callOf(row, native), out = target(row);
+		var native = module.requireSlot(base), header = runtimeHeaderOf(BytesHeader);
+		if (out == null)
+			return;
+		var slow = callOf(row, native), out = target(row);
 		var receiver = v(body.operand(row, 0)), id = temporaries++;
-		var header = runtimeHeaderOf(BytesHeader),
-			headerStruct = structNameOf(header),
+		var headerStruct = structNameOf(header),
 			data = "",
 			length = "";
 		if (this.out != null)
@@ -1205,8 +1256,12 @@ class HlcFunctionLower {
 			default:
 				return false;
 		}
-		var header = runtimeHeaderOf(BytesHeader),
-			headerStruct = structNameOf(header),
+		var header = runtimeHeaderOf(BytesHeader);
+		if (name != "__bytes_length" && name != "__bytes_get_data")
+			module.requireSlot(name);
+		if (out == null)
+			return true;
+		var headerStruct = structNameOf(header),
 			data = "",
 			length = "";
 		if (this.out != null)

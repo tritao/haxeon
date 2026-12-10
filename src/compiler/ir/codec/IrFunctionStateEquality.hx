@@ -85,7 +85,8 @@ class IrFunctionStateEquality {
 			case IrOpcode.StaticDataAddress: 1 + left.auxInt(x, 0);
 			case IrOpcode.BeginTry: 3;
 			case IrOpcode.ConstInt64: 2;
-			case IrOpcode.EndTry, IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.Branch: 2;
+			case IrOpcode.EndTry, IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.Branch, IrOpcode.StructureGet,
+				IrOpcode.StructureSet: 2;
 			case IrOpcode.Switch: 2 + left.auxInt(x, 1);
 			// A type operand (`typeOperand`) is a type id, so it is compared here too.
 			default: return left.aux(x) == right.aux(y);

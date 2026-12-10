@@ -33,7 +33,7 @@ inline_cases=(
 	q3-nullary-enum-string
 	q3-dynamic-array-boundaries
 	array-read-out-of-range
-	runtime-failure-messages
+	runtime-errors
 	builtin-statics
 	hex-literal-contexts
 	flags-int64
@@ -641,8 +641,10 @@ async function run(name, target) {
     if (WebAssembly.Module.customSections(module, "haxeon.gc.roots").length !== 0)
       return {failure: "GC module contains custom root metadata"};
   }
-  const instance = await WebAssembly.instantiate(module, {haxeon_runtime: runtime, haxeon_host: host, std});
+  // Instantiating runs the static initializers, which are part of the program: a trap there fails its case as one in main does.
+  let instance = null;
   try {
+    instance = await WebAssembly.instantiate(module, {haxeon_runtime: runtime, haxeon_host: host, std});
     return {exit: instance.exports.main()};
   } catch (error) {
     if (error instanceof ExitSignal)
@@ -652,7 +654,7 @@ async function run(name, target) {
       return {exit: 1};
     // The runtime-neutral profile has no Wasm exceptions: an exception nothing handles traps at the exported boundary and
     // leaves the pending state set, which no other trap does.
-    if (target === "neutral" && error instanceof WebAssembly.RuntimeError
+    if (target === "neutral" && error instanceof WebAssembly.RuntimeError && instance !== null
         && instance.exports["haxeon.exception.pending"]() === 1)
       return {exit: 1};
     return {failure: `trap: ${error.message}`};
@@ -1319,7 +1321,8 @@ async function run(name, target) {
     throw new Error(`Wasm parity failures:\n  ${failures.join("\n  ")}`);
   console.log(`PASS: ${cases.length - skipped} Haxe fixtures checked across Wasm32, Wasm GC and HL (${skipped} skipped), ${neutralRuns} of them also in the runtime-neutral profile`);
 })().catch(error => {
-  console.error(error.message ?? error);
+  // The stack names the module function that trapped: a trap's message alone ("unreachable") does not say which case ran.
+  console.error(error.stack ?? error);
   process.exitCode = 1;
 });
 JS

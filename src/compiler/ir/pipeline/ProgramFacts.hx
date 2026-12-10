@@ -50,8 +50,18 @@ class ProgramFacts {
 	/** The native ABI the program's C types take their widths from (`HxiAbi.forTarget`); "" for none. */
 	public var nativeAbiTarget = "";
 
+	/** Structure shapes opened by conversions from Dynamic or another type (ADR 0040). */
+	public var openStructures:Map<String, Bool> = [];
+
+	/** Whether every structure shape stays open (live builds, ADR 0040 decision 3). */
+	public var allStructuresOpen = false;
+
+	public inline function isOpenStructure(name:String):Bool
+		return allStructuresOpen || openStructures.exists(name);
+
 	/** Derived on every build when declarations changed; kept across builds while `holdsFor` holds. */
-	public static function of(typed:TypedProgram):ProgramFacts {
+	public static function of(typed:TypedProgram, allStructuresOpen = false,
+			?openStructures:Map<String, Bool>):ProgramFacts {
 		var facts = new ProgramFacts();
 		for (enumDecl in typed.enums)
 			facts.addEnum(enumDecl);
@@ -70,6 +80,10 @@ class ProgramFacts {
 			add(classDecl);
 		facts.genericOwnerAliases = typed.genericOwnerAliases;
 		facts.nativeAbiTarget = typed.nativeAbiTarget;
+		facts.allStructuresOpen = allStructuresOpen;
+		var opened = openStructures != null ? openStructures : typed.openStructures;
+		if (opened != null)
+			facts.openStructures = opened;
 		return facts;
 	}
 
@@ -78,8 +92,12 @@ class ProgramFacts {
 	 * declaration identity, comparing only the few fields `addEnum`/`addClass` read when a single class or specialized enum was
 	 * refreshed. It reads the declarations alone, which a session keeps without the last program's function bodies.
 	 */
-	public function holdsFor(previous:compiler.types.TypedDeclarations, current:TypedProgram):Bool {
-		if (nativeAbiTarget != current.nativeAbiTarget)
+	public function holdsFor(previous:compiler.types.TypedDeclarations, current:TypedProgram,
+			currentAllStructuresOpen = false, ?currentOpenStructures:Map<String, Bool>):Bool {
+		if (nativeAbiTarget != current.nativeAbiTarget || allStructuresOpen != currentAllStructuresOpen)
+			return false;
+		var nextOpened = currentOpenStructures != null ? currentOpenStructures : current.openStructures;
+		if (!sameFlags(openStructures, nextOpened == null ? [] : nextOpened))
 			return false;
 		if (previous.enums == current.enums && previous.interfaces == current.interfaces
 			&& previous.classes == current.classes && previous.genericOwnerAliases == current.genericOwnerAliases)
@@ -218,6 +236,8 @@ class ProgramFacts {
 		});
 		section("typedInterfaceContracts", [for (key in typedInterfaceContracts.keys()) key],
 			key -> Std.string(typedInterfaceContracts.get(key)));
+		out.add("allStructuresOpen{" + (allStructuresOpen ? "1" : "0") + "}\n");
+		section("openStructures", [for (key in openStructures.keys()) key], key -> flag(openStructures.get(key)));
 		out.add("nativeAbiTarget{" + nativeAbiTarget + "}");
 		out.add("target{" + profile.key() + "}");
 		return out.toString();
@@ -232,6 +252,10 @@ class ProgramFacts {
 			return null;
 		if (nativeAbiTarget != other.nativeAbiTarget)
 			return "nativeAbiTarget";
+		if (allStructuresOpen != other.allStructuresOpen)
+			return "allStructuresOpen";
+		if (!sameFlags(openStructures, other.openStructures))
+			return "openStructures";
 		if (!sameCounts(enumConstructorCounts, other.enumConstructorCounts))
 			return "enumConstructorCounts";
 		if (!sameFlags(enumEquatableTypes, other.enumEquatableTypes))

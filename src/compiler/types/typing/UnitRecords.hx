@@ -42,6 +42,9 @@ class UnitRecords {
 	/** The key path literals (`$keypath.literal:...`) each body uses. */
 	final keyPathUses:Map<String, UnitAnswers> = [];
 
+	/** The structure shapes each body opens (ADR 0040): converted from Dynamic or another type. */
+	final openedStructures:Map<String, UnitAnswers> = [];
+
 	/**
 	 * The locals whose type nothing fixed, in the order their bodies settled. A body whose typing fails takes back what it added
 	 * (`TypingSession.recover`), so only bodies that typed are here.
@@ -68,6 +71,18 @@ class UnitRecords {
 	/** Each record by unit, its answers as a map: the shapes the build publishes. */
 	public function keyPathUsesByUnit():Map<String, Map<String, Bool>>
 		return answersByUnit(keyPathUses);
+
+	public function openedStructuresByUnit():Map<String, Map<String, Bool>>
+		return answersByUnit(openedStructures);
+
+	/** All structure shapes opened by any unit recorded here. */
+	public function allOpenedStructures():Map<String, Bool> {
+		var result:Map<String, Bool> = [];
+		for (record in openedStructures)
+			for (shape in record.answers.keys())
+				result.set(shape, true);
+		return result;
+	}
 
 	/** The anonymous types each unit registered, by unit, each unit's ordered by name. */
 	public function orderedAnonymousUnits():Map<String, Array<compiler.types.TypedAst.TypedAnonymous>> {
@@ -122,6 +137,9 @@ class UnitRecords {
 	public function recordKeyPathUse(user:String, literal:String):Void
 		mark(keyPathUses, user, literal);
 
+	public function recordOpenedStructure(unit:String, shape:String):Void
+		mark(openedStructures, unit, shape);
+
 	/** Adds these records to `target`. */
 	public function mergeInto(target:UnitRecords):Void {
 		for (unit => uses in anonymousUnits)
@@ -131,6 +149,7 @@ class UnitRecords {
 			target.typedUnits.set(unit, true);
 		mergeLintFactsInto(target);
 		mergeQueries(keyPathUses, target.keyPathUses);
+		mergeQueries(openedStructures, target.openedStructures);
 	}
 
 	/** Adds these records' lint facts to `target`: of a body checked for its errors, whose other records the program drops. */

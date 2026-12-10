@@ -77,13 +77,13 @@ static uint64_t realtime_value_array_payload_words(realtime_value_array *array, 
 static int realtime_value_array_scalar_bytes(realtime_value_array *array, int capacity) {
 	uint64_t words = realtime_value_array_payload_words(array, capacity);
 	uint64_t bytes = words * ((unsigned int)array->word_bits / 8);
-	if( bytes > INT_MAX - HL_WSIZE ) hl_error("Value array scalar lane is too large");
+	if( bytes > INT_MAX - HL_WSIZE ) hl_error_kind(HL_ERROR_INVALID_LENGTH, "Value array scalar lane is too large");
 	return (int)bytes;
 }
 
 static int realtime_value_array_reference_bytes(realtime_value_array *array, int capacity) {
 	uint64_t slots = (uint64_t)(unsigned int)capacity * (unsigned int)array->reference_stride;
-	if( slots > (INT_MAX - HL_WSIZE) / sizeof(void*) ) hl_error("Value array reference lane is too large");
+	if( slots > (INT_MAX - HL_WSIZE) / sizeof(void*) ) hl_error_kind(HL_ERROR_INVALID_LENGTH, "Value array reference lane is too large");
 	return (int)(slots * sizeof(void*));
 }
 
@@ -113,12 +113,12 @@ static void realtime_value_array_set_valid(realtime_value_array *array, int inde
 }
 
 static void realtime_value_array_check_index(realtime_value_array *array, int index) {
-	if( index < 0 || index >= array->array.size ) hl_error("Array index out of bounds");
+	if( index < 0 || index >= array->array.size ) hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Array index out of bounds");
 }
 
 static void realtime_value_array_check_read(realtime_value_array *array, int index) {
 	realtime_value_array_check_index(array, index);
-	if( !realtime_value_array_valid_at(array, index) ) hl_error("Null access");
+	if( !realtime_value_array_valid_at(array, index) ) hl_error_kind(HL_ERROR_NULL_ACCESS, "Null access");
 }
 
 /* A growth allocates both lanes before changing the live header. Pending slots root the new blocks, and the trap
@@ -274,18 +274,18 @@ HL_PRIM varray *HL_NAME(__value_array_retype)(varray *value, hl_type *element, i
 		realtime_value_array *existing = realtime_value_array_require(value);
 		if( !hl_same_type(existing->array.at, element) || existing->scalar_stride_bits != scalar_stride_bits
 			|| existing->reference_stride != reference_stride || existing->word_bits != word_bits
-			|| existing->has_validity != has_validity ) hl_error("Array element type mismatch");
+			|| existing->has_validity != has_validity ) hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch");
 		return value;
 	}
 	if( element == NULL || read == NULL || write == NULL || accepts == NULL
 		|| (value->at->kind != HDYN && !hl_same_type(value->at, element)) )
-		hl_error("Array element type mismatch");
+		hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch");
 	int length = value->size;
 	vdynamic **values = hl_aptr(value, vdynamic*);
 	for( int i = 0; i < length; i++ ) {
 		vdynamic *item = realtime_value_array_escape_element(value, values, i, element);
 		if( !(has_validity && item == NULL) && !hl_call1(bool, accepts, vdynamic*, item) )
-			hl_error("Array element type mismatch");
+			hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch");
 	}
 	varray *candidate = HL_NAME(__value_array_alloc)(length, element, scalar_stride_bits, reference_stride, word_bits, has_validity);
 	HL_NAME(__value_array_set_bridge)(candidate, read, write, accepts);
@@ -500,14 +500,14 @@ static realtime_value_array *realtime_value_array_new_like(realtime_value_array 
 /* Conversion may throw or run a collection; do not expose a partially written destination element. */
 HL_PRIM void HL_NAME(__value_array_dynamic_store)(varray *value, int index, vdynamic *input) {
 	realtime_value_array_require(value);
-	if( index < 0 || index >= value->size ) hl_error("Array index out of bounds");
+	if( index < 0 || index >= value->size ) hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Array index out of bounds");
 	HL_NAME(__value_array_dynamic_write)(value, index, input);
 }
 
 /* `push` through a Dynamic view: the bridge inserts the element at the end, the only way a value array lengthens. */
 HL_PRIM void HL_NAME(__value_array_dynamic_append)(varray *value, vdynamic *input) {
 	realtime_value_array *array = realtime_value_array_require(value);
-	if( value->size == INT_MAX ) hl_error("Array index out of bounds");
+	if( value->size == INT_MAX ) hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Array index out of bounds");
 	if( array->dynamic_write == NULL ) hl_error("Missing inline value array write bridge");
 	hl_call4(void, array->dynamic_write, varray*, value, int, value->size, vdynamic*, input, bool, true);
 }
@@ -567,9 +567,9 @@ static bool realtime_lane_storage_compatible(varray *left, varray *right) {
 }
 static void realtime_lane_storage_fail(int32_t error) {
 	switch( error ) {
-	case 0: hl_error("Array index out of bounds"); break;
-	case 1: hl_error("Array.resize length must be non-negative"); break;
-	case 2: hl_error("Value array is too large"); break;
+	case 0: hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Array index out of bounds"); break;
+	case 1: hl_error_kind(HL_ERROR_INVALID_LENGTH, "Array.resize length must be non-negative"); break;
+	case 2: hl_error_kind(HL_ERROR_INVALID_LENGTH, "Value array is too large"); break;
 	case 3: hl_error("Incompatible inline value arrays"); break;
 	default: hl_error("Invalid lane runtime failure");
 	}

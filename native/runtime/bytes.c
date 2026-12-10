@@ -12,7 +12,7 @@ static realtime_bytes *realtime_bytes_alloc( void ) {
 }
 
 realtime_bytes *realtime_bytes_make( int length ) {
-	if( length < 0 ) hl_error("Negative byte length");
+	if( length < 0 ) hl_error_kind(HL_ERROR_INVALID_LENGTH, "Negative byte length");
 	// the data first: the object is then the last allocation, and its stores need no barrier
 	vbyte *data = length == 0 ? NULL : (vbyte *)hl_gc_alloc_gen(&hlt_bytes,length,MEM_KIND_NOPTR | MEM_ZERO);
 	realtime_bytes *bytes = realtime_bytes_alloc();
@@ -30,7 +30,7 @@ realtime_bytes *realtime_bytes_wrap( vbyte *data, int length ) {
 
 void realtime_bytes_bounds( realtime_bytes *bytes, int position, int length ) {
 	if( bytes == NULL || position < 0 || length < 0 || position > bytes->length - length )
-		hl_error("Bytes access out of bounds");
+		hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Bytes access out of bounds");
 }
 
 HL_PRIM realtime_bytes *HL_NAME(__bytes_view)( realtime_bytes *bytes, int offset, int length ) {

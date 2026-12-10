@@ -401,6 +401,7 @@ class ExpressionTyper {
 			var bits = b.emitCallIds(StdlibNames.FLOAT_TO_UNSIGNED_BITS, argStart, 1, TInt64, span);
 			return b.emitCastId(bits, targetType, span);
 		}
+		conversionResolver.recordStructureOpenings(b.exprTypeAt(vId), targetType);
 		return conversionResolver.adaptFunctionId(b, vId, targetType, span);
 	}
 
@@ -3499,9 +3500,11 @@ class ExpressionTyper {
 		// Where a type parameter is on either side, what the cast makes depends on what the parameter stands for (a Dynamic
 		// value cast to a structure keeps or copies the record): it is recorded, and the elaboration pass makes it.
 		if (TypeRepresentation.mentionsTypeParameter(typedValue.type)
-			|| TypeRepresentation.mentionsTypeParameter(targetType))
+			|| TypeRepresentation.mentionsTypeParameter(targetType)) {
+			conversionResolver.recordStructureOpenings(typedValue.type, targetType);
 			return new TypedExpression(TParameterConversion(typedValue, Cast), targetType, span,
 				typedValue.stableFlowValue);
+		}
 		// A Float cast to a UInt32 or UInt64 truncates as unsigned: through the 64 bits that hold every such value.
 		if (TypeRelations.isUnsignedInteger(targetType) && TypeRelations.integerKind(typedValue.type) == null
 			&& (sameType(typedValue.type, TFloat) || typedValue.type.match(TNativeScalar("f32")))) {
@@ -3511,6 +3514,7 @@ class ExpressionTyper {
 			]), TInt64, span);
 			return new TypedExpression(TCast(bits), targetType, span);
 		}
+		conversionResolver.recordStructureOpenings(typedValue.type, targetType);
 		return conversionResolver.adaptFunction(typedValue, targetType, span);
 	}
 

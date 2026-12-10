@@ -61,7 +61,8 @@ class FrontendIrAssemblyPhase {
 		if (semantic == null)
 			throw new InternalError("the objects are made before the program is typed");
 		// A kept object takes this build's inputs, so last build's go with it.
-		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints);
+		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints,
+			generator.facts.allStructuresOpen, generator.facts.openStructures);
 		build.objectInputs = inputs;
 		var declaredObjects:Array<IrObject> = [],
 			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
@@ -236,7 +237,9 @@ class FrontendIrAssemblyPhase {
 			generation = state.irGeneration,
 			slot = generation.slotFor(IrSymbol.of(IrProgramAssembler.anonymousStringName(anonymous.name)).id),
 			object = IrSymbol.of(anonymous.name).id;
-		if (generation.current(queries, slot)) {
+		var flipped = build.allStructuresOpenFlipped
+			|| (build.flippedStructures != null && build.flippedStructures.exists(anonymous.name));
+		if (!flipped && generation.current(queries, slot)) {
 			if (queries.checkReuse) {
 				generation.begin(queries, slot);
 				state.irObjects.get(queries, object);
@@ -269,9 +272,11 @@ class FrontendIrAssemblyPhase {
 	 * The boot function `name` made from `from` (`IrProgramAssembler.staticInitializersFrom`), a result in the session's database:
 	 * last build's while it is made from the same typed fields (`SessionState.initializerInputs`), else made now.
 	 */
-	public static function bootFunction(state:SessionState, name:String, from:Array<compiler.types.TypedAst.TypedField>,
+	public static function bootFunction(build:FrontendBuild, name:String,
+			from:Array<compiler.types.TypedAst.TypedField>,
 			make:() -> IrFunction, settledLazy:Bool = false):IrFunction {
-		var queries = state.queries,
+		var state = build.context.state,
+			queries = state.queries,
 			generation = state.irGeneration,
 			key = IrSymbol.of(name).id,
 			slot = generation.slotFor(key);
@@ -282,13 +287,14 @@ class FrontendIrAssemblyPhase {
 					storedInit = true;
 					break;
 				}
-		if (storedInit) {
+		var flipped = build.allStructuresOpenFlipped || build.flippedStructures != null;
+		if (storedInit && !flipped) {
 			var kept = generation.kept(key);
 			if (kept != null)
 				return kept;
 		}
 		state.initializerInputs.put(queries, key, from);
-		if (generation.current(queries, slot)) {
+		if (!flipped && generation.current(queries, slot)) {
 			if (queries.checkReuse) {
 				generation.begin(queries, slot);
 				state.initializerInputs.get(queries, key);
@@ -558,7 +564,7 @@ class FrontendIrAssemblyPhase {
 			checkReuse) : IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, descriptors, generationWarnings, refsOf,
-			(name, from, make) -> bootFunction(state, name, from, make, settledLazy),
+			(name, from, make) -> bootFunction(build, name, from, make, settledLazy),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,
 			context.options.checkReuse, keptDescriptors).concat(liveInitializers);
@@ -805,6 +811,9 @@ class FrontendIrAssemblyPhase {
 			throw new InternalError('--check-reuse: the frontend run afresh fails where the warm build passed (${error.message})');
 		if (freshBuild == null)
 			throw new InternalError("--check-reuse: the frontend run afresh produced no IR tables");
+		var factsDiff = freshBuild.generator.facts.difference(build.generator.facts);
+		if (factsDiff != null)
+			throw new InternalError('--check-reuse: warm ProgramFacts differs from fresh ($factsDiff)');
 		var freshInputs = inputsOf(freshBuild),
 			keptInputs = inputsOf(build),
 			difference = PipelineSnapshot.inputsDifference(freshInputs, keptInputs);

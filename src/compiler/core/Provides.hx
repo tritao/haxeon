@@ -39,10 +39,10 @@ enum abstract ProviderOperation(String) to String {
 	var ValueArrayMethod = "value-array-method";
 	var ValueArrayAccess = "value-array-access";
 	var GenericErased = "generic-erased";
+	var StructureAccess = "structure-access";
 	var GenericTypeTest = "generic-type-test";
 	var MethodReference = "method-reference";
 	var OverrideBridge = "override-bridge";
-	var DynamicStructure = "dynamic-structure";
 	var StaticInitializer = "static-initializer";
 	var ReceiverCheck = "receiver-check";
 	var RawEnum = "raw-enum";

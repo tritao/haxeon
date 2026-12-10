@@ -16,7 +16,6 @@ import compiler.types.typing.ValueEqualityGenerator;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.ValueCopyLayout;
 import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
-import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrObjectField;
@@ -1082,7 +1081,7 @@ class IrValueAndArrayLowering {
 			// The runtime hands back the stored element pointer, which a headerless value class cannot be cast from.
 			case Obj(_) if (IrMapLowering.isHeaderlessValueClass(gen, element)): return builder.call(nativeName,
 				arguments, resultType);
-			case Obj(_), Enum(_), ManagedBytes, Abstract(_), Virtual(_), Function(_, _), Nullable(_): Dyn;
+			case Obj(_), Enum(_), ManagedBytes, Abstract(_), Virtual(_), Structure(_), Function(_, _), Nullable(_): Dyn;
 			default: resultType;
 		} : resultType;
 		return gen.referenceResultCast(builder, builder.call(nativeName, arguments, nativeResult), resultType);

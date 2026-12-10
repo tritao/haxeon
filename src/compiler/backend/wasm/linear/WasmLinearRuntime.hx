@@ -119,6 +119,9 @@ class WasmLinearRuntime {
 			return dynamicArray;
 		return switch symbol {
 			// std.memory.Collector: wasm32's collector only collects fully, and counts its collections in the heap state.
+			// Every check calls `std.RuntimeError.raise` itself (ADR 0033): the runtime keeps nothing.
+			case "__runtime_error_install":
+				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: []}, [], [Return]));
 			case "__collector_collect" | "__collector_collect_fully":
 				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [], results: []}, [],
 					[Call(context.collectorFunction), Return]));
@@ -179,13 +182,16 @@ class WasmLinearRuntime {
 				if (context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload
 					|| programMapNames(program).length > 0)
 					context.runtimeFunction("__string_concat");
-				var index = module.addFunction(dynamicString(module, name, strings, program,
-					context.runtimeFunction("__haxeon_i32_to_string"),
-					context.runtimeFunction("__haxeon_i64_to_string"), context.runtimeFunction(UNSIGNED_64_TO_STRING)));
+				var integerString = context.runtimeFunction("__haxeon_i32_to_string"),
+					int64String = context.runtimeFunction("__haxeon_i64_to_string"),
+					unsigned64String = context.runtimeFunction(UNSIGNED_64_TO_STRING),
+					// Its body calls itself for the values inside a value: its index comes first.
+					index = module.addFunction(new WasmFunction(name, {parameters: [I32], results: [I32]}));
 				context.functions.set(name, index);
-				// Requested once the functions it calls have indices: complete it now (finalizeDynamicString).
-				if (context.functionsDeclared)
-					finalizeDynamicString(context);
+				module.setFunction(index, dynamicString(module, name, strings, program, integerString, int64String,
+					unsigned64String, context.functions.get(StdlibNames.FLOAT_TEXT_FORMAT), context.functions,
+					context.enumStringTable, context.enumStringRows,
+					context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload));
 				index;
 			case "__dynamic_object_type_id":
 				var body:Array<WasmInstruction> = [
@@ -3037,9 +3043,8 @@ class WasmLinearRuntime {
 	}
 
 	static function dynamicString(module:WasmModule, name:String, strings:Map<String, Int>, program:IrProgram,
-			integerString:Int, int64String:Int, unsigned64String:Int,
-			?floatString:Int, ?functions:Map<String, Int>, ?enumTable:Int = 0, ?enumRows:Int = 0,
-			?enumPayloads:Bool = false):WasmFunction {
+			integerString:Int, int64String:Int, unsigned64String:Int, floatString:Null<Int>, functions:Map<String, Int>,
+			enumTable:Int, enumRows:Int, enumPayloads:Bool):WasmFunction {
 		var nullString = requiredStringOffset(strings, "null"),
 			objectString = requiredStringOffset(strings, "Object"),
 			trueString = requiredStringOffset(strings, "true"),
@@ -3094,7 +3099,7 @@ class WasmLinearRuntime {
 			builder.return_();
 		});
 		// Enum payload recursion must retain Std.string's array behavior too.
-		var arrayString = functions == null ? null : functions.get(StdlibNames.VALUE_TEXT_OF_ARRAY);
+		var arrayString = functions.get(StdlibNames.VALUE_TEXT_OF_ARRAY);
 		if (arrayString != null) {
 			builder.localGet(value);
 			builder.emit(I32Load(0));
@@ -3106,14 +3111,11 @@ class WasmLinearRuntime {
 				builder.return_();
 			});
 		}
-		if (functions != null)
-			emitMapStrings(builder, value, module, program, strings, functions, integerString, int64String,
-				floatString);
+		emitMapStrings(builder, value, module, program, strings, functions, integerString, int64String, floatString);
 		// Objects print through their class's toString, or their class name without one, as on HL.
-		// Method indices exist only after user functions are declared (finalizeDynamicString).
 		for (object in program.objects) {
 			var method = IrReachability.stringMethod(program, object.name),
-				methodIndex = method == null || functions == null ? null : functions.get(method);
+				methodIndex = method == null ? null : functions.get(method);
 			builder.localGet(value);
 			builder.emit(I32Load(0));
 			builder.i32Const(module.runtimeTypeId(Obj(object.name)));
@@ -3515,23 +3517,6 @@ class WasmLinearRuntime {
 		if (programMapNames(program).length > 0)
 			result = result.concat(["[", "]", ", ", " => "]);
 		return result.concat(descriptors.names());
-	}
-
-	public static function finalizeDynamicString(context:WasmLinearContext):Void {
-		var dynamicString = context.functions.get("__std_string"),
-			floatString = context.functions.get(StdlibNames.FLOAT_TEXT_FORMAT);
-		if (dynamicString == null)
-			return;
-		var integerString = context.functions.get("__haxeon_i32_to_string"),
-			int64String = context.functions.get("__haxeon_i64_to_string"),
-			unsigned64String = context.functions.get(UNSIGNED_64_TO_STRING);
-		if (integerString == null || int64String == null || unsigned64String == null)
-			throw new InternalError("Dynamic string numeric formatters were not registered");
-		context.module.setFunction(dynamicString,
-			WasmLinearRuntime.dynamicString(context.module, "__std_string", context.strings, context.program,
-			integerString, int64String, unsigned64String, floatString,
-			context.functions, context.enumStringTable, context.enumStringRows,
-			(context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload)));
 	}
 
 	public static function addStringEqual(module:WasmModule, name:String):Int {

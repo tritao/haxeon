@@ -1,5 +1,8 @@
 package compiler.backend.wasm;
 
+import compiler.ir.names.IrRuntimeFailure;
+import compiler.ir.pipeline.IrFunctionStages;
+import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.backend.Backend;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.Backend.BackendResult;
@@ -28,6 +31,7 @@ class WasmBackend implements Backend {
 	 * the module they build, since those passes hand state (scalar ABI, adapters, field lowering) to the builder.
 	 */
 	public static final logical:IrStageList = new IrStageList("wasm-logical", [
+		new IrStage(IrStructureAccess.LATE_STAGE, structureAccess),
 		new IrStage("canonical-values", canonicalValues),
 		new IrStage("array-factory", arrayFactory),
 		new IrStage("strip-instrumentation", stripInstrumentation)
@@ -38,6 +42,19 @@ class WasmBackend implements Backend {
 		new IrStage("nullable-erasure", nullableErasure),
 		new IrStage("dynamic-calls", dynamicCalls)
 	]);
+
+	/**
+	 * Wasm has no instruction for a structure field access, so each is expanded into the exact-record test, the access in place and
+	 * the reader or writer call (`IrStructureAccess`, its late run).
+	 */
+	static function structureAccess(program:IrProgram, context:IrPipelineContext):IrProgram {
+		var pass = new IrStructureAccess(program.objects, context.passScratch, null, true),
+			result = program.copy();
+		result.functions = IrFunctionStages.apply(IrStructureAccess.LATE_STAGE, pass, program.functions);
+		if (pass.madeHelpers())
+			IrRuntimeFailure.declare(result.natives);
+		return result;
+	}
 
 	/**
 	 * Every function with a body renumbered in the order its values first appear (`IrBodyBuilder.renumbered`): the Wasm passes

@@ -4,7 +4,6 @@ import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.model.IrFunction;
-import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.pipeline.ProgramFacts;
@@ -457,7 +456,7 @@ class IrGenerator {
 
 	function referenceCastType(type:IrType):Bool
 		return switch type {
-			case Obj(_), Virtual(_), Function(_, _), Array(_), Abstract(_), ManagedBytes: true;
+			case Obj(_), Virtual(_), Structure(_), Function(_, _), Array(_), Abstract(_), ManagedBytes: true;
 			default: false;
 		};
 
@@ -539,6 +538,10 @@ class IrGenerator {
 				};
 			case Virtual(name): switch right {
 					case Virtual(other): name == other;
+					default: false;
+				};
+			case Structure(name): switch right {
+					case Structure(other): name == other;
 					default: false;
 				};
 			case Nullable(element): switch right {
@@ -695,6 +698,7 @@ class IrGenerator {
 			case TNullable(inner): isIdentityReference(inner);
 			case TInstance(NominalKind.Class, name, _): !facts.valueClasses.exists(name.name);
 			case TInstance(NominalKind.Interface, _, _): true;
+			case TAnonymous(name, _): !facts.valueClasses.exists(name);
 			default: false;
 		};
 
@@ -707,7 +711,6 @@ class IrGenerator {
 		var intrinsic = switch kind {
 			case Instance: "__std_is_of_type";
 			case Exact: "__std_is_exact_type";
-			case ExactObject: IrExactTypeFacts.TEST;
 		};
 		var origin = switch target {
 			case TInstance(NominalKind.Class, name, _) if (facts.genericClasses.exists(name.name)): name.name;
@@ -782,7 +785,9 @@ class IrGenerator {
 					if (!argument.match(TVoid)) lowerType(argument)
 			],
 				lowerResult(result));
-			case TAnonymous(name, _): Obj(name);
+			// A value-type record or a closed structure (ADR 0040) is its record object type; an open or live structure is Structure(name).
+			case TAnonymous(name, _): facts.valueClasses.exists(name)
+				|| !facts.isOpenStructure(name) ? Obj(name) : Structure(name);
 		};
 
 	/**

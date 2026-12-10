@@ -98,21 +98,36 @@ enum abstract IrOpcode(Int) from Int to Int {
 	 */
 	var ConstInt64 = 75;
 
-	var Unreachable = 76;
-	var Return = 77;
-	var Throw = 78;
-	var Rethrow = 79;
-	var Jump = 80;
-	var Branch = 81;
-	var Switch = 82;
+	/**
+	 * Field aux (a symbol, as `FieldGet`'s) of a structure value (`Structure(S)`, docs/design/STRUCTURE_VALUES.md): the field as
+	 * the shape `S` declares it, of whatever object the value holds. It reads nothing else and throws on a null object or a value
+	 * that is not of the field's type. It stays one row until `IrStructureAccess` expands it while types are still logical:
+	 * the exact record of `S` reads its field in place, any other object by name.
+	 */
+	var StructureGet = 76;
+
+	/** Field aux of a structure value set to operand 1, as `StructureGet` reads it. */
+	var StructureSet = 77;
+
+	var Unreachable = 78;
+	var Return = 79;
+	var Throw = 80;
+	var Rethrow = 81;
+	var Jump = 82;
+	var Branch = 83;
+	var Switch = 84;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 83;
+	public static inline final COUNT = 85;
 
 	/**
-	 * This opcode's bit in an opcode set (`IrBody.mayContain`): one word, so opcodes 32 apart share a bit, and a set bit says only
-	 * that the set may hold any opcode of its residue.
+	 * The word of an opcode set (`IrBody.mayContain`) that holds this opcode: a set is exact, one bit per opcode in three words,
+	 * as one word let `Branch`, in every function, stand for opcodes 32 apart.
 	 */
+	public inline function setWord():Int
+		return this >> 5;
+
+	/** This opcode's bit in its word of an opcode set (`setWord`). */
 	public inline function setBit():Int
 		return 1 << (this & 31);
 
@@ -197,6 +212,8 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"UnsignedToFloat",
 		"SpanGet",
 		"ConstInt64",
+		"StructureGet",
+		"StructureSet",
 		"Unreachable",
 		"Return",
 		"Throw",
@@ -221,6 +238,7 @@ enum abstract IrOpcode(Int) from Int to Int {
 				IrOpcode.GlobalGet,
 				IrOpcode.GlobalSet, IrOpcode.TypeDescriptor, IrOpcode.NewObject, IrOpcode.FieldGet,
 				IrOpcode.FieldSet: SymbolId;
+			case IrOpcode.StructureGet, IrOpcode.StructureSet: SymbolPair;
 			case IrOpcode.MethodCall: SymbolFlag;
 			case IrOpcode.MakeEnum: SymbolRun;
 			case IrOpcode.Phi, IrOpcode.StaticDataAddress, IrOpcode.ConstInt64, IrOpcode.BeginTry, IrOpcode.EndTry,
@@ -256,4 +274,7 @@ enum abstract IrAux(Int) {
 
 	/** The start of a run in the int pool whose first entry is a symbol id (`MakeEnum`). */
 	var SymbolRun;
+
+	/** The start of a two-entry run of symbol ids in the int pool (`StructureGet`, `StructureSet`). */
+	var SymbolPair;
 }

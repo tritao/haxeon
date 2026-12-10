@@ -190,6 +190,22 @@ class WasmGcModuleBuilder {
 			module.globals.push({type: I32, mutable: true, init: [I32Const(memoryEnd)]});
 		}
 		addGcCNativeImports(module, functions, program, usedCNatives);
+		addGcRuntimeImports(module, functions, program, usedNatives, options.wasmHostStacks == true);
+		// The program's functions come before the runtime's, so a runtime function calls any of them by index: a failed
+		// check calls `std.RuntimeError.raise` (ADR 0033).
+		for (object in program.objects)
+			for (method in object.methods)
+				methods.set(object.name + "." + method.name, method.functionName.name);
+		for (fn in program.functions) {
+			if (!reachable.exists(fn.name))
+				continue;
+			if (fn.name == "__entry" && preferredEntry != "__entry")
+				continue;
+			var scalarSignature = scalarAbi.signatures.get(fn.name),
+				type = scalarSignature == null ? plan.wasmFunctionType([for (argument in fn.arguments) argument.type],
+					fn.result) : plan.scalarSignatureType(scalarSignature);
+			functions.set(fn.name, module.addFunction(new WasmFunction(fn.name, type)));
+		}
 		addGcRuntimeNativeFunctions(module, functions, plan, gcRepresentation, program, usedNatives,
 			options.wasmHostStacks == true);
 		for (native in program.natives)
@@ -218,8 +234,6 @@ class WasmGcModuleBuilder {
 					built != null ? built : addGcTypeTest(module, functions, plan, gcRepresentation, test));
 			}
 		addGcMapRuntimeFunctions(module, functions, plan, program, usedNatives);
-		compiler.backend.wasm.WasmValueLaneRuntime.declare(module, functions, program,
-			fn -> plan.wasmFunctionType([for (a in fn.arguments) a.type], fn.result));
 		WasmGcValueArrays.register(gcContext, module, functions, plan, program, usedNatives, scalarAccessors);
 		WasmGcDynamicArrays.register(module, functions, plan, gcRepresentation, program, usedNatives);
 		addGcMapProjectionFunctions(module, functions, plan, program, reachable);
@@ -261,20 +275,6 @@ class WasmGcModuleBuilder {
 				mutable: true,
 				init: representation.values.zeroValue(IrTypeTools.valueType(field.type))
 			});
-		}
-		for (object in program.objects)
-			for (method in object.methods)
-				methods.set(object.name + "." + method.name, method.functionName.name);
-		for (fn in program.functions) {
-			if (StringTools.startsWith(fn.name, compiler.ir.passes.values.IrValueLaneRuntime.PREFIX)
-				&& functions.exists(fn.name))
-				continue;
-			if (!reachable.exists(fn.name) || (fn.name == "__entry" && preferredEntry != "__entry"))
-				continue;
-			var scalarSignature = scalarAbi.signatures.get(fn.name),
-				type = scalarSignature == null ? plan.wasmFunctionType([for (argument in fn.arguments) argument.type],
-					fn.result) : plan.scalarSignatureType(scalarSignature);
-			functions.set(fn.name, module.addFunction(new WasmFunction(fn.name, type)));
 		}
 		var closureTypes = collectGcClosureTypes(module, plan, program);
 		addGcClosureThunks(module, plan, functions, program, reachable);
@@ -820,11 +820,9 @@ class WasmGcModuleBuilder {
 			}
 	}
 
-	static function addGcRuntimeNativeFunctions(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
-			representation:WasmGcRepresentation,
-			program:IrProgram, used:Map<String, Bool>, hostStacks:Bool):Void {
-		// Imports first: they take the function indices before every defined function, so adding one after a defined
-		// function would leave that function's recorded index pointing at its neighbour.
+	/** The runtime natives the host provides. Imports take the first function indices, so these come before any function. */
+	static function addGcRuntimeImports(module:WasmModule, functions:Map<String, Int>, program:IrProgram,
+			used:Map<String, Bool>, hostStacks:Bool):Void {
 		for (native in program.natives)
 			if (used.exists(native.name)
 				&& (isGcRuntimeMathImport(native.symbol) || isGcRuntimeSystemImport(native.symbol)
@@ -841,6 +839,11 @@ class WasmGcModuleBuilder {
 					results: results
 				}));
 			}
+	}
+
+	static function addGcRuntimeNativeFunctions(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
+			representation:WasmGcRepresentation,
+			program:IrProgram, used:Map<String, Bool>, hostStacks:Bool):Void {
 		// Without CompileOptions.wasmHostStacks a stack has no bytes, and the module imports nothing for it.
 		for (native in program.natives)
 			if (used.exists(native.name) && !hostStacks && isHostStackNative(native.symbol))
@@ -848,6 +851,12 @@ class WasmGcModuleBuilder {
 					module.addFunction(new WasmFunction(native.name,
 					plan.wasmFunctionType(native.arguments, native.result),
 					[], [I32Const(0), Return])));
+		// Every check calls `std.RuntimeError.raise` itself (ADR 0033): the runtime keeps nothing.
+		for (native in program.natives)
+			if (used.exists(native.name) && native.symbol == "__runtime_error_install")
+				functions.set(native.name,
+					module.addFunction(new WasmFunction(native.name,
+					plan.wasmFunctionType(native.arguments, native.result), [], [Return])));
 		for (native in program.natives)
 			if (used.exists(native.name) && native.symbol == "__math_fmod")
 				functions.set(native.name,
@@ -940,7 +949,8 @@ class WasmGcModuleBuilder {
 	public static function isSupportedGcRuntimeNative(name:String):Bool {
 		// The interface dispatch's exact class test and the type tests' class id are lowered at their calls (WasmFunctionLower).
 		if (name == compiler.ir.analysis.IrExactTypeFacts.TEST
-			|| name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID)
+			|| name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID
+			|| name == compiler.ir.names.IrRuntimeFailure.NAME)
 			return true;
 		if (name == "__value_iterator_new" || name == "__value_iterator_array" || name == "__value_iterator_advance")
 			return true;
@@ -995,7 +1005,7 @@ class WasmGcModuleBuilder {
 				"__sys_monotonic_time",
 				"sys_cpu_time", "sys_thread_cpu_time",
 				"sys_process_memory", "sys_getpid", "sys_sleep", "sys_get_char", "sys_exit", "native_alloc",
-				"native_free": true;
+				"native_free", "__runtime_error_install": true;
 			default: false;
 		};
 	}
@@ -1402,7 +1412,7 @@ class WasmGcModuleBuilder {
 				throw new InternalError('Wasm GC instance closure target "$targetName" has no receiver parameter');
 			var receiverType:Null<String> = switch target.arguments[0].type {
 				case Obj(name): name;
-				case Dyn | Virtual(_): null;
+				case Dyn | Virtual(_) | Structure(_): null;
 				default: throw new InternalError('Wasm GC instance closure target "$targetName" has unsupported receiver type ${Std.string(target.arguments[0].type)}');
 			}, thunkName = gcClosureThunkName(targetName), functionIndex = functions.get(targetName);
 			if (functionIndex == null)

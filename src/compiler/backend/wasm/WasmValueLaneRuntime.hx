@@ -1,8 +1,5 @@
 package compiler.backend.wasm;
 
-import compiler.backend.wasm.WasmModule.WasmFunction;
-import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
@@ -27,13 +24,6 @@ class WasmValueLaneRuntime {
 		program.natives = program.natives.concat(policy.natives);
 		for (fn in policy.functions) reachable.set(fn.name, true);
 		for (native in policy.natives) used.set(native.name, true);
-	}
-
-	/** Runtime callers need these indices before ordinary program functions are declared. */
-	public static function declare(module:WasmModule, functions:Map<String, Int>, program:IrProgram,
-			type:IrFunction->WasmFunctionType):Void {
-		for (fn in program.functions) if (StringTools.startsWith(fn.name, IrValueLaneRuntime.PREFIX))
-			functions.set(fn.name, module.addFunction(new WasmFunction(fn.name, type(fn))));
 	}
 
 	public static function operation(symbol:String):Null<String> return switch symbol {

@@ -73,8 +73,8 @@ class WasmLinearModuleBuilder {
 	var globals:Map<String, Int>;
 	var linear:WasmLinearContext;
 	var allocator:Int;
-	var runtimeFunctionCount:Int;
 	var methods:Map<String, String>;
+	var fuelImport = -1;
 	var staticDataAddresses:Map<String, Int>;
 	var staticClosureDescriptors:Map<String, Int>;
 	var staticClosureRecords:Map<String, {name:String, bytes:haxe.io.Bytes}>;
@@ -144,8 +144,8 @@ class WasmLinearModuleBuilder {
 			generated = logical.functions.slice(originalCount);
 		generated = compiler.ir.passes.values.IrValueInterfaceBoxes.rewrite(generated, logical.objects,
 			logical.interfaces, logical.createdClasses, existing);
-		generated = compiler.ir.passes.objects.IrCheckedDynamicCasts.rewrite(generated, logical.objects, true,
-			existing);
+		generated = compiler.ir.passes.objects.IrCheckedDynamicCasts.rewrite(generated, logical.objects,
+			logical.natives, true, existing);
 		logical.functions = existing.concat(generated);
 		while (true) {
 			var missing = WasmDynamicCalls.missingVarargsAdapters(logical.functions, logical.enums);
@@ -231,8 +231,10 @@ class WasmLinearModuleBuilder {
 
 	function compileModule():compiler.backend.wasm.WasmCompilation {
 		prepareModule();
-		buildRuntime();
+		addImports();
 		declareFunctions();
+		buildRuntime();
+		finishDeclarations();
 		if (unitStore != null) {
 			unitCache = new compiler.backend.wasm.WasmUnitCache(unitStore,
 				compiler.backend.wasm.WasmUnitCache.LINEAR_FORMAT, options, program, module, functions, globals,
@@ -353,8 +355,7 @@ class WasmLinearModuleBuilder {
 		}
 		for (value in ["null", "true", "false",
 			"Object"].concat(WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors))
-			.concat(WasmLinearDynamicArrays.runtimeStrings(program))
-			.concat(WasmLinearFailure.messages(program, usedNatives)))
+			.concat(WasmLinearDynamicArrays.runtimeStrings(program)))
 			if (!strings.exists(value)) {
 				var bytes = WasmModuleSupport.stringBytes(value, module.runtimeTypeIds),
 					offset = nextData;
@@ -482,11 +483,21 @@ class WasmLinearModuleBuilder {
 		linear.pendingExceptionValue = pendingExceptionValue;
 	}
 
-	function buildRuntime():Void {
+	/** Imports take the first function indices, so they come before every defined function. */
+	function addImports():Void {
 		WasmModuleSupport.addCNativeImports(module, functions, program, usedCNatives);
 		WasmLinearRuntime.addImports(linear, usedNatives);
+		if (runtimeNeutral)
+			fuelImport = WasmRuntimeNeutralProfile.addFuelImport(module);
+	}
+
+	/**
+	 * Builds the runtime after the program's functions are declared, so a runtime function calls any of them by index:
+	 * a failed check calls `std.RuntimeError.raise`, a dynamic string calls each class's `toString`.
+	 */
+	function buildRuntime():Void {
+		var first = module.functions.length;
 		if (runtimeNeutral) {
-			var fuelImport = WasmRuntimeNeutralProfile.addFuelImport(module);
 			fuelChargeFunction = WasmRuntimeNeutralProfile.addFuelFunction(module, fuelImport);
 			linear.fuelChargeFunction = fuelChargeFunction;
 		}
@@ -496,16 +507,10 @@ class WasmLinearModuleBuilder {
 		WasmLinearGc.build(linear);
 		allocator = WasmLinearAllocator.build(linear);
 		functions.set("__haxeon_alloc", allocator);
-		compiler.backend.wasm.WasmValueLaneRuntime.declare(module, functions, program, fn -> {
-			return {
-				parameters: [for (a in fn.arguments) WasmModuleSupport.requireValueType(a.type)],
-				results: WasmModuleSupport.resultTypes(fn.result)
-			};
-		});
 		// Lane storage comes first: the dynamic-view array runtime is built differently when it is linked.
 		WasmLinearValueArrays.register(linear, usedNatives);
 		WasmLinearRuntime.register(linear, usedNatives);
-		runtimeFunctionCount = module.functions.length;
+		linear.noteRuntime(first, module.functions.length);
 	}
 
 	/**
@@ -543,9 +548,6 @@ class WasmLinearModuleBuilder {
 			for (method in object.methods)
 				methods.set(object.name + "." + method.name, method.functionName.name);
 		for (fn in program.functions) {
-			if (StringTools.startsWith(fn.name, compiler.ir.passes.values.IrValueLaneRuntime.PREFIX)
-				&& functions.exists(fn.name))
-				continue;
 			if (!reachable.exists(fn.name))
 				continue;
 			if (fn.name == "__entry" && preferredEntry != "__entry")
@@ -568,7 +570,9 @@ class WasmLinearModuleBuilder {
 			var type:WasmFunctionType = {parameters: parameters, results: results};
 			functions.set(fn.name, module.addFunction(new WasmFunction(fn.name, type)));
 		}
-		linear.functionsDeclared = true;
+	}
+
+	function finishDeclarations():Void {
 		closureTypes = WasmModuleSupport.collectClosureTypes(module, program, scalarAbi);
 		var linearRepresentation = new WasmLinearRepresentation(layout, allocator, linear, scalarAbi, null, null,
 			staticClosureDescriptors, closureAdapters);
@@ -595,8 +599,6 @@ class WasmLinearModuleBuilder {
 		exceptionTag = exceptionTagType == null ? null : 0;
 		module.exceptionTagType = exceptionTagType;
 		linear.exceptionTag = exceptionTag;
-		WasmLinearRuntime.finalizeDynamicString(linear);
-		WasmLinearGc.wrapRuntimeFunctions(linear, [for (position in 0...runtimeFunctionCount) position]);
 		// Only a patch replaces table entries from outside; a release module keeps its table to itself.
 		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
 	}
@@ -640,7 +642,7 @@ class WasmLinearModuleBuilder {
 				deferredCompaction.set(functionIndex, true);
 			}
 		});
-		WasmLinearGc.wrapRuntimeFunctions(linear, linear.builtAfterDeclaration);
+		WasmLinearGc.wrapRuntimeFunctions(linear, linear.runtimePositions);
 		compiler.backend.wasm.WasmTypedInterfaceTables.lower(module, functions, tableSlots);
 		return metadata;
 	}

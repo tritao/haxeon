@@ -13,6 +13,23 @@ class IrTypeTools {
 			default: throw new InternalError('Value initializer requires an object type');
 		};
 	/** Whether values currently use a boxed dynamic representation: `Dyn` or a nullable. */
+	/**
+	 * The type a value of `type` has at run time: a structure is any object, held as a dynamic value is (decision 2 of
+	 * docs/design/STRUCTURE_VALUES.md), so it and every type built of it are the types built of `Dyn` at run time, as on HashLink,
+	 * where a structure is `dyn`: an array of structures has dynamic storage, as the runtime type ids, array storage checks and the
+	 * interpreter see it.
+	 */
+	public static function runtimeType(type:IrType):IrType
+		return switch type {
+			case Structure(_): Dyn;
+			case Nullable(inner): Nullable(runtimeType(inner));
+			case Array(inner): Array(runtimeType(inner));
+			case Iterator(inner): Iterator(runtimeType(inner));
+			case Function(arguments, result): Function([for (argument in arguments) runtimeType(argument)],
+				runtimeType(result));
+			default: type;
+		};
+
 	public static function isDynamic(type:IrType):Bool
 		return switch type {
 			case Dyn, Nullable(_): true;

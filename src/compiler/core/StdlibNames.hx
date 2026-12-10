@@ -111,6 +111,17 @@ class StdlibNames {
 	/** What a catch of `Exception` sees of a thrown value that is no exception. */
 	public static inline final VALUE_EXCEPTION = "std.ValueException";
 
+	/** What a failed runtime check throws (ADR 0033), and what it found. */
+	public static inline final RUNTIME_ERROR = "std.RuntimeError";
+
+	public static inline final RUNTIME_ERROR_KIND = "std.RuntimeErrorKind";
+
+	/** `RuntimeError.raise(kind, message)`: every runtime's way to throw a failed check. */
+	public static inline final RUNTIME_ERROR_RAISE = "std.RuntimeError.raise";
+
+	/** `RuntimeError.install()`: HashLink's runtime throws through `raise` once the program's entry calls it. */
+	public static inline final RUNTIME_ERROR_INSTALL = "std.RuntimeError.install";
+
 	/** Where a call was written, which the compiler fills in for an optional argument of the type. */
 	public static inline final SOURCE_LOCATION = "std.SourceLocation";
 
@@ -135,6 +146,8 @@ class StdlibNames {
 		DISPOSABLE,
 		EXCEPTION,
 		VALUE_EXCEPTION,
+		RUNTIME_ERROR,
+		RUNTIME_ERROR_KIND,
 		SOURCE_LOCATION
 	];
 
@@ -438,6 +451,10 @@ class StdlibNames {
 		EXCEPTION_CAUGHT,
 		EXCEPTION_CAUGHT_VALUE,
 		VALUE_EXCEPTION,
+		RUNTIME_ERROR,
+		RUNTIME_ERROR_KIND,
+		RUNTIME_ERROR_RAISE,
+		RUNTIME_ERROR_INSTALL,
 		SOURCE_LOCATION,
 		OBJECT_MAP,
 		STRING_CODES,

@@ -35,7 +35,7 @@ import haxe.io.Bytes;
 @:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 6;
+	public static inline final VERSION = 7;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -496,7 +496,7 @@ class IrBodyCodec {
 					switch op.aux() {
 						case FloatIndex: floats++;
 						case StringIndex: strings++;
-						case IntRun, SymbolRun: ints += body.runLength(row);
+						case IntRun, SymbolRun, SymbolPair: ints += body.runLength(row);
 						case Plain, TypeId, SymbolId, SymbolFlag:
 					}
 				}
@@ -516,7 +516,7 @@ class IrBodyCodec {
 					switch body.opcode(row).aux() {
 						case FloatIndex: floats++;
 						case StringIndex: strings++;
-						case IntRun, SymbolRun: ints += body.runLength(row);
+						case IntRun, SymbolRun, SymbolPair: ints += body.runLength(row);
 						case Plain, TypeId, SymbolId, SymbolFlag:
 					}
 					row = body.nextRow(row);
@@ -704,6 +704,11 @@ class IrBodyCodec {
 				for (index in 1...body.runLength(row))
 					poolInt(body.auxInt(row, index));
 				start;
+			case SymbolPair:
+				var start = ints;
+				poolInt(symbol(body.auxInt(row, 0)));
+				poolInt(symbol(body.auxInt(row, 1)));
+				start;
 		};
 	}
 
@@ -884,6 +889,12 @@ class IrBodyCodec {
 					var symId = body.auxInt(row, 0);
 					if (identities.knownSymbol(symId) < 0)
 						missing.addSymbol(symId);
+				case SymbolPair:
+					var sym0 = body.auxInt(row, 0), sym1 = body.auxInt(row, 1);
+					if (identities.knownSymbol(sym0) < 0)
+						missing.addSymbol(sym0);
+					if (identities.knownSymbol(sym1) < 0)
+						missing.addSymbol(sym1);
 			}
 			var posId = rowDataCol[row * 7 + 2];
 			if (posId != lastPosId) {
@@ -1158,6 +1169,24 @@ class IrBodyCodec {
 					}
 					start;
 				}
+			case SymbolPair:
+				var sym0 = body.auxInt(row, 0), sym1 = body.auxInt(row, 1);
+				var idx0 = identities.knownSymbol(sym0), idx1 = identities.knownSymbol(sym1);
+				if (idx0 < 0 || idx1 < 0) {
+					var m = noteMissing();
+					if (idx0 < 0)
+						m.addSymbol(sym0);
+					if (idx1 < 0)
+						m.addSymbol(sym1);
+					0;
+				} else {
+					var start = ints;
+					if (tryMissing == null) {
+						poolInt(idx0);
+						poolInt(idx1);
+					}
+					start;
+				}
 		};
 	}
 
@@ -1200,7 +1229,7 @@ class IrBodyCodec {
 					switch op.aux() {
 						case FloatIndex: floats++;
 						case StringIndex: strings++;
-						case IntRun, SymbolRun: ints += body.runLength(row);
+						case IntRun, SymbolRun, SymbolPair: ints += body.runLength(row);
 						case Plain, TypeId, SymbolId, SymbolFlag:
 					}
 				}
@@ -1220,7 +1249,7 @@ class IrBodyCodec {
 					switch body.opcode(row).aux() {
 						case FloatIndex: floats++;
 						case StringIndex: strings++;
-						case IntRun, SymbolRun: ints += body.runLength(row);
+						case IntRun, SymbolRun, SymbolPair: ints += body.runLength(row);
 						case Plain, TypeId, SymbolId, SymbolFlag:
 					}
 					row = body.nextRow(row);
@@ -1375,6 +1404,11 @@ class IrBodyCodec {
 				poolInt(identities.knownSymbol(body.auxInt(row, 0)));
 				for (index in 1...body.runLength(row))
 					poolInt(body.auxInt(row, index));
+				start;
+			case SymbolPair:
+				var start = ints;
+				poolInt(identities.knownSymbol(body.auxInt(row, 0)));
+				poolInt(identities.knownSymbol(body.auxInt(row, 1)));
 				start;
 		};
 	}
@@ -1684,6 +1718,11 @@ private class IrBodyReader {
 				run(aux, 2);
 				ints[aux] = symbol(ints[aux]);
 				aux;
+			case SymbolPair:
+				run(aux, 2);
+				ints[aux] = symbol(ints[aux]);
+				ints[aux + 1] = symbol(ints[aux + 1]);
+				aux;
 			case IntRun: checkRun(opcode, aux, operandCount);
 		};
 
@@ -1912,12 +1951,12 @@ private class SharedCompressWorker {
 	static inline final SLAB_SIZE = 262144;
 
 	final codec:IrBodyCodec;
-	var rawScratch:Bytes = Bytes.alloc(16384);
-	var packedScratch:Bytes = Bytes.alloc(16384);
-	var slab:Bytes = Bytes.alloc(SLAB_SIZE);
+	var rawScratch:haxe.io.Bytes = haxe.io.Bytes.alloc(16384);
+	var packedScratch:haxe.io.Bytes = haxe.io.Bytes.alloc(16384);
+	var slab:haxe.io.Bytes = haxe.io.Bytes.alloc(SLAB_SIZE);
 	var slabPos:Int = 0;
 	public var lastUncompressedSize:Int = 0;
-	public var lastSlab:Null<Bytes> = null;
+	public var lastSlab:Null<haxe.io.Bytes> = null;
 	public var lastOffset:Int = 0;
 	public var lastLength:Int = 0;
 	public var lastMissing:Null<MissingIdentities> = null;
@@ -1938,7 +1977,7 @@ private class SharedCompressWorker {
 		}
 		var size = codec.measureReadOnly(body, metaData, metaBase, kindData, kindStart, kindLen);
 		if (rawScratch.length < size)
-			rawScratch = Bytes.alloc(size + (size >> 2));
+			rawScratch = haxe.io.Bytes.alloc(size + (size >> 2));
 		var missing = codec.tryFillReadOnly(rawScratch, 0);
 		if (missing != null) {
 			lastMissing = missing;
@@ -1956,16 +1995,16 @@ private class SharedCompressWorker {
 			kindStart:Int, kindLen:Int):Void {
 		var size = codec.measureReadOnly(body, metaData, metaBase, kindData, kindStart, kindLen);
 		if (rawScratch.length < size)
-			rawScratch = Bytes.alloc(size + (size >> 2));
+			rawScratch = haxe.io.Bytes.alloc(size + (size >> 2));
 		codec.fillReadOnly(rawScratch, 0);
 		compressRaw(size);
 	}
 
-	inline function compressRaw(size:Int):Void {
+	function compressRaw(size:Int):Void {
 		if (size >= IrBodyCodec.COMPRESS_THRESHOLD) {
 			var maxPacked = portable.Lz4.maxCompressedSize(size);
 			if (packedScratch.length < maxPacked)
-				packedScratch = Bytes.alloc(maxPacked + (maxPacked >> 2));
+				packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
 			var packedSize = portable.Lz4.compressInto(rawScratch, size, packedScratch, portable.Lz4.FAST);
 			if (packedSize > 0 && packedSize < size) {
 				lastUncompressedSize = size;
@@ -1977,9 +2016,9 @@ private class SharedCompressWorker {
 		emitIntoSlab(rawScratch, size);
 	}
 
-	inline function emitIntoSlab(src:Bytes, len:Int):Void {
+	inline function emitIntoSlab(src:haxe.io.Bytes, len:Int):Void {
 		if (slabPos + len > slab.length) {
-			slab = Bytes.alloc(len > SLAB_SIZE ? len : SLAB_SIZE);
+			slab = haxe.io.Bytes.alloc(len > SLAB_SIZE ? len : SLAB_SIZE);
 			slabPos = 0;
 		}
 		if (len > 0)

@@ -55,6 +55,15 @@ class IrInlineEnumLowering {
 	/** By type id: 1 when the type contains a selected enum, 0 when not, -1 not known yet. */
 	final mentions:Array<Int> = [];
 
+	/**
+	 * The demotion of the structure accesses to fields of a selected enum, which a record stores inline after this stage
+	 * (`IrStructureDemotion`); null when the stage runs on no pipeline's program.
+	 */
+	public var structures:Null<compiler.ir.passes.objects.IrStructureDemotion> = null;
+
+	/** How a shape's record stores a field, for `structures` (`IrStructureDemotion.storageCode`). */
+	public var structureStorage:(String, String) -> Int = (_, _) -> 0;
+
 	/** By type id: the id of the type with its selected enums as their value packets, or -1 not known yet. */
 	final mappedIds:Array<Int> = [];
 
@@ -85,7 +94,9 @@ class IrInlineEnumLowering {
 	 * it changes or makes is owned by the next stage.
 	 */
 	public static function run(program:IrProgram, target:IrValueLaneTarget, canonicalObjects:Array<IrObject>,
-			?reflectableObjects:Array<String>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos):IrProgram {
+			?reflectableObjects:Array<String>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos,
+			?scratch:compiler.ir.model.IrPassScratch, ?createdClasses:Map<String, Bool>,
+			?interfaceBoxes:Map<String, Bool>):IrProgram {
 		var objectsByName = IrProgramIndex.of(program).objectsByName();
 		var planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
 			canonicalObjects, false, null, stageMemos, objectsByName);
@@ -299,6 +310,12 @@ class IrInlineEnumLowering {
 				helper,
 				[for (object in result.objects) if (object.isValue) object.name => true],
 				[for (entry in result.interfaces) entry.name => true], mapped, containsMapped);
+		if (scratch != null) {
+			lowering.structures = new compiler.ir.passes.objects.IrStructureDemotion(scratch);
+			lowering.structureStorage = (shape,
+				field) -> compiler.ir.passes.objects.IrStructureDemotion.storageCode(false,
+				compiler.ir.passes.nullability.IrNullableScalarFlow.splitScalar(objectsByName, shape, field));
+		}
 		// What the lowering of a function and the helpers read of the program besides the enums a function names: the selected
 		// enums' declarations and storage, the value objects and the interfaces.
 		function layout():String {
@@ -332,7 +349,7 @@ class IrInlineEnumLowering {
 				result.functions.push(fn);
 		}
 		IrTypedDispatch.generate(result.functions, IrProgramIndex.of(result), IrTypedDispatch.AT_LOWERING,
-			stageMemos);
+			stageMemos, null, createdClasses, interfaceBoxes);
 		var extraStart = dispatched + made.length;
 		if (result.functions.length > extraStart)
 			made = made.concat(result.functions.slice(extraStart));
@@ -388,6 +405,16 @@ class IrInlineEnumLowering {
 			?reader:IrFactReader):IrFunction {
 		if (!mentionsSelected(body))
 			return fn;
+		var structures = this.structures;
+		if (structures != null) {
+			var demoted = structures.demote(fn,
+				(body, row) -> mentionsId(IrTypeIds.id(compiler.ir.passes.objects.IrStructureDemotion.accessedType(body,
+				row))), structureStorage, builder != null);
+			if (demoted != fn) {
+				fn = demoted;
+				body = demoted.encodedBody();
+			}
+		}
 		var edited = body.forEditing(builder);
 		rewrite(edited, reader);
 		return IrFunction.ofOwnedBody(edited);

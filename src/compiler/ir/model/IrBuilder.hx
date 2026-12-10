@@ -182,6 +182,7 @@ class IrBuilder implements IrInstructionBuilder {
 	/** A call of method `name` on `receiver`; a `terminal` one dispatches to no override. */
 	public function methodCall(receiver:IrValue, name:String, args:Array<IrValue>, result:IrType,
 			terminal = false):IrValue {
+		receiver = recordOf(receiver);
 		var out = temporary(IrTypeTools.valueType(result));
 		writable().methodCall(out, receiver, name, args, terminal, position());
 		return out;
@@ -203,6 +204,7 @@ class IrBuilder implements IrInstructionBuilder {
 	}
 
 	public function instanceClosure(name:String, receiver:IrValue, type:IrType):IrValue {
+		receiver = recordOf(receiver);
 		var out = temporary(type);
 		writable().unaryAux(IrOpcode.InstanceClosure, out, receiver, IrSymbol.of(name).id, position());
 		return out;
@@ -251,6 +253,7 @@ class IrBuilder implements IrInstructionBuilder {
 		return plain(IrOpcode.NewObject, Obj(typeName), IrSymbol.of(typeName).id);
 
 	public function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue {
+		object = recordOf(object);
 		var out = temporary(type);
 		writable().unaryAux(IrOpcode.FieldGet, out, object, IrSymbol.of(fieldName).id, position());
 		return out;
@@ -276,7 +279,17 @@ class IrBuilder implements IrInstructionBuilder {
 		return unary(IrOpcode.IteratorNext, element, iterator);
 
 	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void
-		writable().store(IrOpcode.FieldSet, [object, value], IrSymbol.of(fieldName).id, position());
+		writable().store(IrOpcode.FieldSet, [recordOf(object), value], IrSymbol.of(fieldName).id, position());
+
+	/**
+	 * The object whose field or method an access names. A structure value's fields are accessed only by its own rows
+	 * (`StructureGet`, `StructureSet`), which `IrStructureAccess` expands; a pass works on the records it reaches.
+	 */
+	function recordOf(object:IrValue):IrValue
+		return switch object.type {
+			case Structure(name): throw new InternalError('A pass accessed the structure value of shape $name directly');
+			default: object;
+		};
 
 	public function globalGet(name:String, type:IrType):IrValue
 		return plain(IrOpcode.GlobalGet, type, IrSymbol.of(name).id);

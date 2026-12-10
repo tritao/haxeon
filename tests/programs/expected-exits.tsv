@@ -710,7 +710,7 @@ null-check-facts	42
 null-access-throws	42
 anonymous-local-null	42
 dynamic-structure-identity	42
-dynamic-structure-shared-copy	42
+dynamic-structure-shared-access	42
 array-native-null-access	42
 float-to-int-range	42
 loop-bounds-replaced-array	42
@@ -857,8 +857,13 @@ enum-text	42
 dispatch-entry-null-receiver	42
 interface-view-allocations	42
 nested-array-views	42
-runtime-failure-messages	42
 builtin-statics	42
 std-text-parse-allocations	42
 generic-null-comparison	42
 hex-literal-contexts	42
+jit-tracked-phi-renaming	42
+runtime-errors	42
+generic-extern-natives	42
+observable-interface-variable	42
+structure-enum-tag-dynamic-set	42
+structure-generic-dynamic-open	42

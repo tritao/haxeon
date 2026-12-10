@@ -30,9 +30,11 @@ class WasmGcReflection {
 				bytes:haxe.io.Bytes,
 				init:Array<WasmInstruction>
 			}> {
-		var size = WasmReflectionTable.tableSize(program, plan.runtimeTypeIds);
-		if (size == 0)
+		// A program can read by name without a class that reflects (a structure access whose object is a dynamic object): its
+		// table has no rows, and every lookup misses.
+		if (!WasmReflectionTable.declares(program))
 			return null;
+		var size = WasmReflectionTable.tableSize(program, plan.runtimeTypeIds);
 		if (plan.staticDataTypeIndex < 0)
 			throw new InternalError("Wasm GC reflection table has no planned array type");
 		var bytes = haxe.io.Bytes.alloc(size);

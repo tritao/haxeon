@@ -870,6 +870,8 @@ class TestMain {
 		// A C native binding on a function with a body would silently run the body instead.
 		expectCompileError('class Lock { @:cNative("c", "acquire", "v()") public static function acquire():Void {} } function main():Int return 0;',
 			'@:cNative binds only an extern function; "Lock.acquire" has a body, which would run instead');
+		expectCompileError('@:cNative("c", "pick", "p(p)") extern function pick<T>(value:T):T; function main():Int return 0;',
+			'Extern function "Main.pick" has type parameters, which a @:cNative function cannot: its ABI signature gives each argument its C type');
 		// Operator initializers may name static fields: qualified, bare in the owning class, or across classes.
 		Frontend.compile('class Units { public static final RADIAN = Other.F / 180; public static final TURN = RADIAN * 360; '
 			+ 'public static final COUNT = Other.N + 1; public static final BACK = -Other.N; public static final HALF = Other.N / 2; '

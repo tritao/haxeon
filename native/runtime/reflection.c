@@ -12,8 +12,6 @@ static const uchar observable_state_name[] = {'$', 'h', 'a', 'x', 'e', 'o', 'n',
 
 HL_PRIM vdynamic *HL_NAME(__reflect_copy)(vdynamic *object) {
 	if (!object) return NULL;
-	if (object->t->kind == HVIRTUAL && ((vvirtual *)object)->value)
-		return HL_NAME(__reflect_copy)(((vvirtual *)object)->value);
 	if (object->t->kind != HOBJ) return hl_obj_copy(object);
 
 	vdynamic *copy = (vdynamic *)hl_alloc_obj(object->t);
@@ -54,9 +52,8 @@ DEFINE_PRIM(_DYN,__reflect_copy,_DYN);
 
 static hl_field_lookup *reflect_layout_field(vdynamic *object, int hfield);
 
-/* The class instance `object` is or a virtual views, or NULL. */
+/* The class instance `object` is, or NULL. */
 static vdynamic *reflect_instance(vdynamic *object) {
-	if (object && object->t->kind == HVIRTUAL) object = ((vvirtual *)object)->value;
 	return object && object->t->kind == HOBJ ? object : NULL;
 }
 
@@ -263,7 +260,6 @@ DEFINE_PRIM(_STRING,__reflect_field_name,_DYN _I32);
 HL_PRIM vstring *HL_NAME(__reflect_class_name)(vdynamic *object) {
 	if (!object) return NULL;
 	hl_type *type = object->t;
-	if (type->kind == HVIRTUAL && ((vvirtual *)object)->value) type = ((vvirtual *)object)->value->t;
 	if (type->kind != HOBJ || !type->obj || !type->obj->name) return NULL;
 	return realtime_string_of_ustr(type->obj->name);
 }
@@ -290,7 +286,6 @@ HL_PRIM bool HL_NAME(__reflect_is_object)(vdynamic *value) {
 	case HOBJ:
 	case HARRAY:
 	case HTYPE:
-	case HVIRTUAL:
 	case HDYNOBJ:
 	case HENUM:
 	case HSTRUCT:

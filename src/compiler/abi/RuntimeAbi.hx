@@ -61,7 +61,7 @@ class RuntimeAbi {
 		texts = [];
 		for (object in program.objects) {
 			names.push(object.name);
-			texts.push(kept == null ? objectText(object) : kept.text(RuntimeAbiTexts.OBJECT, object.name, object,
+			texts.push(kept == null ? objectText(object) : kept.objects.text(object.name, object,
 				objectText, IrDeclarationEquality.sameObject));
 		}
 		var objects = table(names, texts, previous == null ? null : previous.objects);
@@ -69,16 +69,15 @@ class RuntimeAbi {
 		texts = [];
 		for (declaration in program.interfaces) {
 			names.push(declaration.name);
-			texts.push(kept == null ? interfaceText(declaration) : kept.text(RuntimeAbiTexts.INTERFACE,
-				declaration.name,
-				declaration, interfaceText, IrDeclarationEquality.sameInterface));
+			texts.push(kept == null ? interfaceText(declaration) : kept.interfaces.text(declaration.name, declaration,
+				interfaceText, IrDeclarationEquality.sameInterface));
 		}
 		var interfaces = table(names, texts, previous == null ? null : previous.interfaces);
 		names = [];
 		texts = [];
 		for (declaration in program.enums) {
 			names.push(declaration.name);
-			texts.push(kept == null ? enumText(declaration) : kept.text(RuntimeAbiTexts.ENUM, declaration.name,
+			texts.push(kept == null ? enumText(declaration) : kept.enums.text(declaration.name,
 				declaration, enumText, IrDeclarationEquality.sameEnum));
 		}
 		var enums = table(names, texts, previous == null ? null : previous.enums);
@@ -223,59 +222,67 @@ class RuntimeAbi {
  * with what it describes, as one name can describe an interface in one build and a class in the next.
  */
 class RuntimeAbiTexts {
-	public static inline final OBJECT = 0;
-	public static inline final INTERFACE = 1;
-	public static inline final ENUM = 2;
-
-	final database:compiler.query.QueryDatabase;
-
 	public final functions:compiler.ir.reuse.IrFunctionValues<String>;
 
 	/** Where each positionally named function of the last live build starts, by name, for the next (`PositionalName.placeOf`). */
 	public var places:Map<String, PositionalName.PositionalPlace> = [];
 
-	final declarations:compiler.query.ComputedQueryKind<RuntimeAbiText>;
+	/** The texts of the objects, the interfaces and the enums, each kept with the declaration it was made of, by name. */
+	public final objects:RuntimeAbiTextKind<IrObject>;
+
+	public final interfaces:RuntimeAbiTextKind<IrInterface>;
+	public final enums:RuntimeAbiTextKind<IrEnum>;
 
 	public function new(database:compiler.query.QueryDatabase) {
-		this.database = database;
 		functions = new compiler.ir.reuse.IrFunctionValues<String>(database, "abi-functions",
 			(left, right) -> left == right);
-		declarations = database.register(new compiler.query.ComputedQueryKind<RuntimeAbiText>("abi-declarations",
-			RuntimeAbiText.same));
-	}
-
-	/**
-	 * The text of `declaration`, a `kind` (`OBJECT`, `INTERFACE`, `ENUM`) named `name`: the one kept when it was made of a
-	 * declaration of that kind `same` finds equal, else `make`'s, kept. The stages make their declarations again every build, so
-	 * the parts decide; the kept text then names this build's object, which the next build most often gives again, and lets the
-	 * old one go.
-	 */
-	public function text<T>(kind:Int, name:String, declaration:T, make:T->String, same:(T, T) -> Bool):String {
-		var key = compiler.ir.model.IrSymbol.of(name).id, known = declarations.kept(key);
-		if (known != null && known.kind == kind
-			&& (known.declaration == declaration || same(known.declaration, declaration))) {
-			var slot = declarations.slotOf(key);
-			if (known.declaration != declaration)
-				declarations.replace(slot, new RuntimeAbiText(kind, declaration, known.text));
-			declarations.hold(database, slot);
-			return known.text;
-		}
-		return declarations.put(database, key, new RuntimeAbiText(kind, declaration, make(declaration))).text;
+		objects = new RuntimeAbiTextKind<IrObject>(database, "abi-objects");
+		interfaces = new RuntimeAbiTextKind<IrInterface>(database, "abi-interfaces");
+		enums = new RuntimeAbiTextKind<IrEnum>(database, "abi-enums");
 	}
 }
 
-/** A declaration's text in the runtime ABI, with what it describes (`RuntimeAbiTexts.OBJECT`, ...) and the declaration it was made of. */
-class RuntimeAbiText {
-	public final kind:Int;
-	public final declaration:Dynamic;
+/** The texts of one kind of declaration, kept by name with the declaration each was made of (`RuntimeAbiTexts`). */
+@:generic
+class RuntimeAbiTextKind<T> {
+	final database:compiler.query.QueryDatabase;
+	final texts:compiler.query.ComputedQueryKind<RuntimeAbiText<T>>;
+
+	public function new(database:compiler.query.QueryDatabase, name:String) {
+		this.database = database;
+		texts = database.register(new compiler.query.ComputedQueryKind<RuntimeAbiText<T>>(name,
+			(left, right) -> left.same(right)));
+	}
+
+	/**
+	 * The text of `declaration`, named `name`: the one kept when it was made of a declaration `same` finds equal, else `make`'s,
+	 * kept. The stages make their declarations again every build, so the parts decide; the kept text then names this build's
+	 * object, which the next build most often gives again, and lets the old one go.
+	 */
+	public function text(name:String, declaration:T, make:T->String, same:(T, T) -> Bool):String {
+		var key = compiler.ir.model.IrSymbol.of(name).id, known = texts.kept(key);
+		if (known != null && (known.declaration == declaration || same(known.declaration, declaration))) {
+			var slot = texts.slotOf(key);
+			if (known.declaration != declaration)
+				texts.replace(slot, new RuntimeAbiText(declaration, known.text));
+			texts.hold(database, slot);
+			return known.text;
+		}
+		return texts.put(database, key, new RuntimeAbiText(declaration, make(declaration))).text;
+	}
+}
+
+/** A declaration's text in the runtime ABI, with the declaration it was made of. */
+class RuntimeAbiText<T> {
+	public final declaration:T;
 	public final text:String;
 
-	public function new(kind:Int, declaration:Dynamic, text:String) {
-		this.kind = kind;
+	public function new(declaration:T, text:String) {
 		this.declaration = declaration;
 		this.text = text;
 	}
 
-	public static function same(left:RuntimeAbiText, right:RuntimeAbiText):Bool
-		return left.kind == right.kind && left.declaration == right.declaration && left.text == right.text;
+	/** Whether `other` is made of the same declaration object, with the same text. */
+	public function same(other:RuntimeAbiText<T>):Bool
+		return declaration == other.declaration && text == other.text;
 }

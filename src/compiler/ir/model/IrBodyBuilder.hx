@@ -30,7 +30,10 @@ class IrBodyBuilder {
 	final opcodes = new IrByteColumn();
 
 	/** The opcodes of the rows made, as `IrBody`'s. */
-	var opcodeSet = 0;
+	var opcodeSet0 = 0;
+
+	var opcodeSet1 = 0;
+	var opcodeSet2 = 0;
 
 	/** Interleaved row fields (stride 7): output, aux, position, operandStart, operandEnd, previousRow, nextRow. */
 	final rowData = new IrColumn();
@@ -122,7 +125,7 @@ class IrBodyBuilder {
 	/** Empties the builder for another body. */
 	public function reset():Void {
 		opcodes.truncate(0);
-		opcodeSet = 0;
+		opcodeSet0 = opcodeSet1 = opcodeSet2 = 0;
 		rowData.truncate(0);
 		operandsFrom = 0;
 		selected = -1;
@@ -188,7 +191,7 @@ class IrBodyBuilder {
 			case StringIndex:
 				strings.push(source.strings[aux]);
 				strings.length - 1;
-			case IntRun, SymbolRun:
+			case IntRun, SymbolRun, SymbolPair:
 				copyInts(source, aux, source.runLength(row));
 			case Plain, TypeId, SymbolId, SymbolFlag:
 				aux;
@@ -396,7 +399,9 @@ class IrBodyBuilder {
 			builder = new IrBodyBuilder();
 		builder.reset();
 		builder.opcodes.assign(source.opcodes);
-		builder.opcodeSet = source.opcodeSet;
+		builder.opcodeSet0 = source.opcodeSet0;
+		builder.opcodeSet1 = source.opcodeSet1;
+		builder.opcodeSet2 = source.opcodeSet2;
 		builder.rowData.assign(source.rowData);
 		builder.operands.assign(source.operandPool);
 		builder.ints.assign(source.ints);
@@ -510,7 +515,12 @@ class IrBodyBuilder {
 		else
 			blocks[bBase + BLOCK_FIRST] = row;
 		blocks[bBase + BLOCK_LAST] = row;
-		opcodeSet |= opcode.setBit();
+		switch opcode.setWord() {
+			case 0: opcodeSet0 |= opcode.setBit();
+			case 1: opcodeSet1 |= opcode.setBit();
+			case 2: opcodeSet2 |= opcode.setBit();
+			default: throw new compiler.core.InternalError('Opcode ${opcode.name()} is past the opcode set');
+		}
 		opcodes.push(opcode);
 		rowData.push7(output, aux, position.toInt(), operandsFrom, operands.length, previous, -1);
 		operandsFrom = operands.length;
@@ -560,6 +570,17 @@ class IrBodyBuilder {
 	public inline function int(value:Int):Int {
 		ints.push(value);
 		return ints.length - 1;
+	}
+
+	/** Appends two symbol ids to the int pool and gives the run's start (`IrAux.SymbolPair`). */
+	public inline function symbolPair(first:IrSymbol, second:IrSymbol):Int
+		return symbolIdPair(first.id, second.id);
+
+	/** Appends two raw symbol ids to the int pool and gives the run's start (`IrAux.SymbolPair`). */
+	public inline function symbolIdPair(first:Int, second:Int):Int {
+		var start = int(first);
+		int(second);
+		return start;
 	}
 
 	public function binding(binding:IrDebugBinding):Void {

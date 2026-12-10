@@ -16,6 +16,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.types.TypedAst.TypedLocal;
 
 /** Source-level identity and lexical range of a local the debugger shows. */
@@ -667,6 +668,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
+	/** A method of a structure's record is called only on the record itself (its printer), never on a structure value. */
+	function requireNotStructure(object:IrValue, what:String):Void
+		switch object.type {
+			case Structure(shape): throw new InternalError('$what on the structure value of shape $shape');
+			default:
+		}
+
 	public function toVirtual(value:IrValue, type:IrType):IrValue {
 		var out = temporary(type);
 		writable().unary(IrOpcode.ToVirtual, out, value, here());
@@ -681,12 +689,14 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function methodCall(object:IrValue, methodName:String, args:Array<IrValue>, result:IrType,
 			terminalReceiver:Bool = false):IrValue {
+		requireNotStructure(object, 'The method call $methodName');
 		var out = temporary(compiler.ir.model.IrTypeTools.valueType(result));
 		writable().methodCall(out, object, methodName, withoutUnits(args), terminalReceiver, here());
 		return out;
 	}
 
 	public function instanceClosure(name:String, receiver:IrValue, type:IrType):IrValue {
+		requireNotStructure(receiver, 'The method closure $name');
 		var out = temporary(type);
 		writable().unaryAux(IrOpcode.InstanceClosure, out, receiver, rows.symbolId(name), here());
 		return out;
@@ -704,22 +714,40 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
+	/** A field of `object`; of a structure value, one `StructureGet` row (`IrStructureAccess`). */
 	public function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue {
 		var scalar = splitScalar(object, fieldName, type);
 		if (scalar != null)
 			return IrNullableScalarFlow.readSplit(this, object, fieldName, scalar);
 		var out = temporary(type);
-		writable().unaryAux(IrOpcode.FieldGet, out, object, rows.symbolId(fieldName), here());
+		if (isStructure(object)) {
+			var rows = writable();
+			rows.unaryAux(IrOpcode.StructureGet, out, object,
+				rows.symbolIdPair(rows.symbolId(fieldName),
+				rows.symbolId(IrStructureAccess.helperName(false, type))),
+				here());
+		} else
+			writable().unaryAux(IrOpcode.FieldGet, out, object, rows.symbolId(fieldName), here());
 		return out;
 	}
 
+	/** A store into a field of `object`; of a structure value, one `StructureSet` row, as `fieldGet`. */
 	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void {
 		var scalar = splitScalar(object, fieldName, value.type);
-		if (scalar == null)
-			writable().store(IrOpcode.FieldSet, [object, value], rows.symbolId(fieldName), here());
-		else
+		if (scalar != null)
 			IrNullableScalarFlow.writeSplit(this, object, fieldName, scalar, value);
+		else if (isStructure(object)) {
+			var rows = writable();
+			rows.store(IrOpcode.StructureSet, [object, value],
+				rows.symbolIdPair(rows.symbolId(fieldName),
+				rows.symbolId(IrStructureAccess.helperName(true, value.type))),
+				here());
+		} else
+			writable().store(IrOpcode.FieldSet, [object, value], rows.symbolId(fieldName), here());
 	}
+
+	static inline function isStructure(value:IrValue):Bool
+		return value.type.match(Structure(_));
 
 	/**
 	 * The scalar of the field `fieldName` of `object` when its class stores it split (ADR 0023), or null. An access carries its

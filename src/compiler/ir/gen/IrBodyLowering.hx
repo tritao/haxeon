@@ -2786,11 +2786,7 @@ class IrBodyLowering {
 					}
 				}
 			case KTypeTest:
-				var testKind = switch body.exprAuxAt(id) {
-					case 0: TypeTestKind.Instance;
-					case 1: TypeTestKind.Exact;
-					default: TypeTestKind.ExactObject;
-				};
+				var testKind = body.exprAuxAt(id) == 0 ? TypeTestKind.Instance : TypeTestKind.Exact;
 				gen.typeTest(builder, lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes),
 					body.types[body.exprArg1At(id)], testKind);
 			case KCall:
@@ -3258,7 +3254,11 @@ class IrBodyLowering {
 					if (gen.facts.observableStateOwner(physicalName) != null)
 						builder.call(StdlibNames.RECORD_OBSERVABLE_CREATION,
 							[builder.toDyn(builder.load(objectLocal, objectType))], Void);
-					builder.load(objectLocal, objectType);
+					var record = builder.load(objectLocal, objectType);
+					switch gen.lowerType(exprType) {
+						case Structure(name) if (name == physicalName): builder.toVirtual(record, Structure(name));
+						default: record;
+					}
 				}
 			case KArrayLiteral:
 				var element = switch exprType {

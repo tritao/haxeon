@@ -63,7 +63,7 @@ class ValueArrayAccessMain {
 			+ 'return a[0].leaf.x == 22 && a[1].leaf.x == 8 && removed[0].leaf.x == 33 && a[2].leaf.x == 6 '
 			+ '&& total == 81 && copiesOK && missing && nestedCopy ? copy.leaf.x + a[12].leaf.x : 0; }';
 		var frontend = compiler.Frontend.compile(frontendSource);
-		var wasmFrontend = compiler.Frontend.compile(frontendSource);
+		var wasmFrontend = compiler.Frontend.compile(frontendSource, "wasm-gc");
 		var nullableSource = 'class OptionalOwner { public function new() {} } '
 			+ 'struct OptionalChild { public var x:Int; public var owner:OptionalOwner; '
 			+ 'public function new(x:Int, owner:OptionalOwner) { this.x = x; this.owner = owner; } } '
@@ -1948,7 +1948,7 @@ class ValueArrayAccessMain {
 			+ Std.random(0x7fffffff)
 			+ ".hl";
 		try {
-			var linearFrontend = compiler.Frontend.compile(frontendSource);
+			var linearFrontend = compiler.Frontend.compile(frontendSource, "wasm32");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(linearFrontend, 32, Wasm32);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(linearFrontend);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(linearFrontend);
@@ -1996,7 +1996,7 @@ class ValueArrayAccessMain {
 				{source: nestedScalarSource, element: Nullable(Obj("OptionalScalarElement"))},
 				{source: multipleArraySource, element: Obj("MultiA")}
 			]) {
-				var linearNullable = compiler.Frontend.compile(test.source);
+				var linearNullable = compiler.Frontend.compile(test.source, "wasm32");
 				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(linearNullable, 32, Wasm32);
 				compiler.ir.passes.values.IrValueConstructors.rewrite(linearNullable);
 				compiler.ir.passes.values.IrValuePhiScalarization.rewrite(linearNullable);
@@ -2106,10 +2106,10 @@ class ValueArrayAccessMain {
 			]) {
 				var linearDynamic:IrProgram;
 				if (test.checked) {
-					linearDynamic = compiler.Frontend.compile(test.source, compiler.Frontend.DEFAULT_TARGET,
+					linearDynamic = compiler.Frontend.compile(test.source, "wasm32",
 						compiler.ir.pipeline.TargetProfile.portable.withNativeArrayChecks(true));
 				} else
-					linearDynamic = compiler.Frontend.compile(test.source);
+					linearDynamic = compiler.Frontend.compile(test.source, "wasm32");
 				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(linearDynamic, test.element, 32, Wasm32);
 				compiler.ir.passes.values.IrValueConstructors.rewrite(linearDynamic);
 				compiler.ir.passes.values.IrValuePhiScalarization.rewrite(linearDynamic);
@@ -2156,10 +2156,10 @@ class ValueArrayAccessMain {
 			]) {
 				var nullableWasm:IrProgram;
 				if (test.checked) {
-					nullableWasm = compiler.Frontend.compile(test.source, compiler.Frontend.DEFAULT_TARGET,
+					nullableWasm = compiler.Frontend.compile(test.source, "wasm-gc",
 						compiler.ir.pipeline.TargetProfile.portable.withNativeArrayChecks(true));
 				} else
-					nullableWasm = compiler.Frontend.compile(test.source);
+					nullableWasm = compiler.Frontend.compile(test.source, "wasm-gc");
 				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(nullableWasm, 32, WasmGc);
 				compiler.ir.passes.values.IrValueConstructors.rewrite(nullableWasm);
 				compiler.ir.passes.values.IrValuePhiScalarization.rewrite(nullableWasm);
@@ -2199,7 +2199,7 @@ class ValueArrayAccessMain {
 				+ 'return values[0].x == 0 ? copied[0].x+sliced[0].x+joined[0].x : -1; } } function main():Int return 42;';
 			for (target in [Wasm32, WasmGc])
 				for (inlineEnabled in [false, true]) {
-					var rangeProgram = compiler.Frontend.compile(rangeSource);
+					var rangeProgram = compiler.Frontend.compile(rangeSource, target == Wasm32 ? "wasm32" : "wasm-gc");
 					compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(rangeProgram, 32, target);
 					var rangeCalls = 0;
 					for (fn in rangeProgram.functions)
@@ -2257,7 +2257,7 @@ class ValueArrayAccessMain {
 			var censusSource = 'struct CensusPoint { public var x:Int; public function new(x:Int) this.x = x; } '
 				+ 'function main():Int { var points:Array<CensusPoint> = []; for (i in 0...100) points.push(new CensusPoint(i)); '
 				+ 'var sum = 0; for (point in points) sum += point.x; return sum; }';
-			var linearCensus = compiler.Frontend.compile(censusSource);
+			var linearCensus = compiler.Frontend.compile(censusSource, "wasm32");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(linearCensus, Obj("CensusPoint"), 32, Wasm32);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(linearCensus);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(linearCensus);
@@ -2293,7 +2293,7 @@ class ValueArrayAccessMain {
 			}
 			if (sys.FileSystem.exists(wasmPath))
 				sys.FileSystem.deleteFile(wasmPath);
-			var census = compiler.Frontend.compile(censusSource);
+			var census = compiler.Frontend.compile(censusSource, "wasm-gc");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(census, Obj("CensusPoint"), 32, WasmGc);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(census);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(census);
@@ -2333,7 +2333,7 @@ class ValueArrayAccessMain {
 				+ 'function main():Int { var owner = new CensusOwner(); var points:Array<Null<CensusOptional>> = []; '
 				+ 'for (i in 0...100) points.push(new CensusOptional(i, owner)); var sum=0; '
 				+ 'for (point in points) if (point != null && point.owner == owner) sum += point.x; return sum; }';
-			var linearOptionalCensus = compiler.Frontend.compile(optionalCensusSource);
+			var linearOptionalCensus = compiler.Frontend.compile(optionalCensusSource, "wasm32");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(linearOptionalCensus,
 				Nullable(Obj("CensusOptional")), 32,
 				Wasm32);
@@ -2373,7 +2373,7 @@ class ValueArrayAccessMain {
 			}
 			if (sys.FileSystem.exists(wasmPath))
 				sys.FileSystem.deleteFile(wasmPath);
-			var optionalCensus = compiler.Frontend.compile(optionalCensusSource);
+			var optionalCensus = compiler.Frontend.compile(optionalCensusSource, "wasm-gc");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(optionalCensus,
 				Nullable(Obj("CensusOptional")), 32, WasmGc);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(optionalCensus);

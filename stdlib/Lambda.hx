@@ -27,7 +27,7 @@ class Lambda {
 	/** The number of values, or of those `predicate` accepts. */
 	public static function count<T>(values:Iterable<T>, ?predicate:T->Bool):Int {
 		if (predicate == null && (values is Array))
-			return (cast(values, Array<T>)).length;
+			return (cast(values, Array<Dynamic>)).length;
 		var total = 0;
 		for (value in values)
 			if (predicate == null || predicate(value))

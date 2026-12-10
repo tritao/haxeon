@@ -147,9 +147,13 @@ function fields(object:Dynamic):Array<String> {
 	return result;
 }
 
-/** A shallow copy of `object`, with the same fields; the native copy keeps the declared field types, null fields included. */
-inline function copy(object:Dynamic):Dynamic
-	return nativeCopy(object);
+/**
+ * A shallow copy of `object`, with the same fields; the native copy keeps the declared field types, null fields included. A
+ * record's copy is a record of the same type, so the copy is of `object`'s type (ADR 0039: the runtime's conversions are
+ * the compiler's).
+ */
+inline function copy<T>(object:Null<T>):Null<T>
+	return cast nativeCopy(object);
 
 /** Whether `value` is a function. */
 inline function isFunction(value:Dynamic):Bool

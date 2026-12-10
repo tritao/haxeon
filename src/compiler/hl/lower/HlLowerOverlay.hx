@@ -256,12 +256,16 @@ class HlLowerOverlay {
 	var localStringMap:Null<Map<String, Int>> = null;
 
 	final localTypeIds:Array<Int> = [];
+	final localTypeKeys:Array<String> = [];
 	final localTypeSlots:Array<Int> = [];
 	var localTypeMap:Null<Map<Int, Int>> = null;
+	var localTypeKeyMap:Null<Map<String, Int>> = null;
 
 	final localRefIds:Array<Int> = [];
+	final localRefKeys:Array<String> = [];
 	final localRefSlots:Array<Int> = [];
 	var localRefMap:Null<Map<Int, Int>> = null;
+	var localRefKeyMap:Null<Map<String, Int>> = null;
 
 	var localHeader0 = -1;
 	var localHeader1 = -1;
@@ -322,18 +326,28 @@ class HlLowerOverlay {
 				localTypeCount = 0;
 				if (localTypeIds.length > 0) {
 					localTypeIds.truncate(0);
+					localTypeKeys.truncate(0);
 					localTypeSlots.truncate(0);
 					if (localTypeMap != null) {
 						localTypeMap.clear();
 						localTypeMap = null;
 					}
+					if (localTypeKeyMap != null) {
+						localTypeKeyMap.clear();
+						localTypeKeyMap = null;
+					}
 				}
 				if (localRefIds.length > 0) {
 					localRefIds.truncate(0);
+					localRefKeys.truncate(0);
 					localRefSlots.truncate(0);
 					if (localRefMap != null) {
 						localRefMap.clear();
 						localRefMap = null;
+					}
+					if (localRefKeyMap != null) {
+						localRefKeyMap.clear();
+						localRefKeyMap = null;
 					}
 				}
 				localHeader0 = -1;
@@ -470,8 +484,9 @@ class HlLowerOverlay {
 		var workerCached = id < baseTypeCache.length ? baseTypeCache[id] : -1;
 		if (workerCached >= 0)
 			return workerCached;
+		var key:Null<String> = null;
 		if (workerCached == -1) {
-			var key = HlSymbolTable.typeKey(IrTypeIds.type(id));
+			key = HlSymbolTable.typeKey(IrTypeIds.type(id));
 			var found = base.findTypeKey(key);
 			while (baseTypeCache.length <= id)
 				baseTypeCache.push(-1);
@@ -491,8 +506,26 @@ class HlLowerOverlay {
 				if (localTypeIds[i] == id)
 					return baseTypes + localTypeSlots[i];
 		}
-		var slot = localTypeCount++;
+		// Distinct IR type ids can share an HL type key (e.g. two Virtual or Structure types both lower to dyn);
+		// reuse the same local overlay slot so register allocation matches sequential lowering byte-for-byte.
+		if (key == null)
+			key = HlSymbolTable.typeKey(IrTypeIds.type(id));
+		var existingSlot = -1;
+		var keyMap = localTypeKeyMap;
+		if (keyMap != null) {
+			var foundSlot = keyMap.get(key);
+			if (foundSlot != null)
+				existingSlot = foundSlot;
+		} else {
+			for (i in 0...localTypeKeys.length)
+				if (localTypeKeys[i] == key) {
+					existingSlot = localTypeSlots[i];
+					break;
+				}
+		}
+		var slot = existingSlot >= 0 ? existingSlot : localTypeCount++;
 		localTypeIds.push(id);
+		localTypeKeys.push(key);
 		localTypeSlots.push(slot);
 		if (map != null)
 			map.set(id, slot);
@@ -502,8 +535,20 @@ class HlLowerOverlay {
 				map.set(localTypeIds[i], localTypeSlots[i]);
 			localTypeMap = map;
 		}
-		log.ops.push(HlWorkerLog.TYPE);
-		log.ints.push(id);
+		if (keyMap != null) {
+			if (existingSlot < 0)
+				keyMap.set(key, slot);
+		} else if (localTypeKeys.length == LINEAR_LIMIT) {
+			keyMap = [];
+			for (i in 0...localTypeKeys.length)
+				if (!keyMap.exists(localTypeKeys[i]))
+					keyMap.set(localTypeKeys[i], localTypeSlots[i]);
+			localTypeKeyMap = keyMap;
+		}
+		if (existingSlot < 0) {
+			log.ops.push(HlWorkerLog.TYPE);
+			log.ints.push(id);
+		}
 		return baseTypes + slot;
 	}
 
@@ -511,8 +556,9 @@ class HlLowerOverlay {
 		var workerCached = id < baseRefCache.length ? baseRefCache[id] : -1;
 		if (workerCached >= 0)
 			return workerCached;
+		var key:Null<String> = null;
 		if (workerCached == -1) {
-			var key = "ref:" + HlSymbolTable.typeKey(IrTypeIds.type(id));
+			key = "ref:" + HlSymbolTable.typeKey(IrTypeIds.type(id));
 			var found = base.findTypeKey(key);
 			while (baseRefCache.length <= id)
 				baseRefCache.push(-1);
@@ -532,8 +578,24 @@ class HlLowerOverlay {
 				if (localRefIds[i] == id)
 					return baseTypes + localRefSlots[i];
 		}
-		var slot = localTypeCount++;
+		if (key == null)
+			key = "ref:" + HlSymbolTable.typeKey(IrTypeIds.type(id));
+		var existingSlot = -1;
+		var keyMap = localRefKeyMap;
+		if (keyMap != null) {
+			var foundSlot = keyMap.get(key);
+			if (foundSlot != null)
+				existingSlot = foundSlot;
+		} else {
+			for (i in 0...localRefKeys.length)
+				if (localRefKeys[i] == key) {
+					existingSlot = localRefSlots[i];
+					break;
+				}
+		}
+		var slot = existingSlot >= 0 ? existingSlot : localTypeCount++;
 		localRefIds.push(id);
+		localRefKeys.push(key);
 		localRefSlots.push(slot);
 		if (map != null)
 			map.set(id, slot);
@@ -543,8 +605,20 @@ class HlLowerOverlay {
 				map.set(localRefIds[i], localRefSlots[i]);
 			localRefMap = map;
 		}
-		log.ops.push(HlWorkerLog.REF);
-		log.ints.push(id);
+		if (keyMap != null) {
+			if (existingSlot < 0)
+				keyMap.set(key, slot);
+		} else if (localRefKeys.length == LINEAR_LIMIT) {
+			keyMap = [];
+			for (i in 0...localRefKeys.length)
+				if (!keyMap.exists(localRefKeys[i]))
+					keyMap.set(localRefKeys[i], localRefSlots[i]);
+			localRefKeyMap = keyMap;
+		}
+		if (existingSlot < 0) {
+			log.ops.push(HlWorkerLog.REF);
+			log.ints.push(id);
+		}
 		return baseTypes + slot;
 	}
 
@@ -778,38 +852,15 @@ class HlLowerMerger {
 				hasStrings = remapStrings.length > 0,
 				hasTypes = remapTypes.length > 0,
 				hasGlobals = remapGlobals.length > 0;
-			if (hasInts || hasFloats || hasStrings || hasTypes || hasGlobals) {
-				var a = body.a, b = body.b;
-				for (i in 0...count) {
-					switch body.opcode(i) {
-						case HlOp.LoadInt if (hasInts):
-							var v = b[i];
-							if (v >= baseInts)
-								b[i] = remapInts[v - baseInts];
-						case HlOp.LoadFloat if (hasFloats):
-							var v = b[i];
-							if (v >= baseFloats)
-								b[i] = remapFloats[v - baseFloats];
-						case HlOp.LoadString if (hasStrings):
-							var v = b[i];
-							if (v >= baseStrings)
-								b[i] = remapStrings[v - baseStrings];
-						case HlOp.LoadType | HlOp.New if (hasTypes):
-							var v = b[i];
-							if (v >= baseTypes)
-								b[i] = remapTypes[v - baseTypes];
-						case HlOp.GlobalGet if (hasGlobals):
-							var v = b[i];
-							if (v >= baseGlobals)
-								b[i] = remapGlobals[v - baseGlobals];
-						case HlOp.GlobalSet if (hasGlobals):
-							var v = a[i];
-							if (v >= baseGlobals)
-								a[i] = remapGlobals[v - baseGlobals];
-						default:
-					}
-				}
-			}
+			if (hasInts || hasFloats || hasStrings || hasTypes || hasGlobals)
+				HlBody.remapTableRefs(body, false, (kind, v) -> switch kind {
+					case HlBody.REF_INT if (hasInts && v >= baseInts): remapInts[v - baseInts];
+					case HlBody.REF_FLOAT if (hasFloats && v >= baseFloats): remapFloats[v - baseFloats];
+					case HlBody.REF_STRING if (hasStrings && v >= baseStrings): remapStrings[v - baseStrings];
+					case HlBody.REF_TYPE if (hasTypes && v >= baseTypes): remapTypes[v - baseTypes];
+					case HlBody.REF_GLOBAL if (hasGlobals && v >= baseGlobals): remapGlobals[v - baseGlobals];
+					default: v;
+				});
 		}
 
 		// In-place remap of register types and function type.

@@ -20,6 +20,7 @@ import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.enums.IrInlineEnumStorage;
+import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
@@ -1295,7 +1296,7 @@ class IrVerifier {
 						default: null;
 					},
 						reference = switch source {
-					case Obj(_) | Virtual(_) | Dyn: true;
+					case Obj(_) | Virtual(_) | Structure(_) | Dyn: true;
 					default: false;
 				};
 				if (!reference || target == null || target.isValue)
@@ -1305,13 +1306,15 @@ class IrVerifier {
 					throw new InternalError('IR class id must be an I32, not $outType');
 				var valueType = body.valueType(body.operand(row, 0));
 				switch valueType {
-					case Obj(_), Virtual(_):
-					default: throw new InternalError('IR class id of $valueType is not of an object or an interface value');
+					case Obj(_), Virtual(_), Structure(_):
+					default: throw new InternalError('IR class id of $valueType is not of an object, an interface or a structure value');
 				}
 			case IrOpcode.ToVirtual:
 				switch outType {
 					case Virtual(_):
-					default: throw new InternalError('IR virtual conversion must produce a virtual value');
+					// A structure value is made from its exact shape's record (STRUCTURE_VALUES.md, until slice 4 converts others).
+					case Structure(name) if (sameType(body.valueType(body.operand(row, 0)), Obj(name))):
+					default: throw new InternalError('IR virtual conversion must produce an interface value, or a structure from its record');
 				}
 			case IrOpcode.MethodCall:
 				var methodName = body.symbol(row).name,
@@ -1362,6 +1365,18 @@ class IrVerifier {
 					throw new InternalError('Unknown IR field "${objectType.name}.$fieldName"');
 				if (!sameType(IrTypeTools.valueType(field.type), valueType))
 					throw new InternalError('Mismatched IR field "${objectType.name}.$fieldName": got $valueType, expected ${field.type}');
+			case IrOpcode.StructureGet, IrOpcode.StructureSet:
+				// The field as the shape's record declares it: the type every object the value may hold is read or written as.
+				var fieldName = IrStructureAccess.fieldName(body, row),
+					shape = switch body.valueType(body.operand(row, 0)) {
+						case Structure(name): name;
+						default: throw new InternalError('A structure field "$fieldName" accessed on a value that is not a structure');
+					},
+						record = objects.get(shape),
+						field = record == null ? null : findField(record, fieldName, objects),
+						accessed = opcode == IrOpcode.StructureGet ? outType : body.valueType(body.operand(row, 1));
+				if (field == null || !sameType(accessed, IrTypeTools.valueType(field.type)))
+					throw new InternalError('Unknown or mismatched structure field "$shape.$fieldName": accessed as $accessed, declared ${field == null ? "missing" : Std.string(field.type)}');
 			case IrOpcode.ArrayGet:
 				var aux = body.aux(row);
 				if (aux != 0 && aux != 1)
@@ -1550,7 +1565,7 @@ class IrVerifier {
 					case Obj(name): var object = objects.get(name);
 						object != null && !object.isValue;
 					// Managed references retain identity at erased boundaries; the operation never creates a box.
-					case Bytes, ManagedBytes, Virtual(_), Dyn, Array(_), Iterator(_), Abstract(_): true;
+					case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, Array(_), Iterator(_), Abstract(_): true;
 					case Nullable(inner): isIdentityReference(inner, objects);
 					default: false;
 				};
@@ -1725,7 +1740,7 @@ class IrVerifier {
 	}
 
 	static function methodSignature(type:IrType, name:String,
-			signatures:IrVerifyTable<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>,
+			signatures:IrVerifyTable<IrSignature>,
 			objects:IrVerifyTable<IrObject>,
 			interfaces:IrVerifyTable<IrInterface>):Null<{
 				arguments:Array<IrType>,
@@ -1840,8 +1855,8 @@ class IrVerifier {
 
 	static function isReference(type:IrType):Bool
 		return switch type {
-			case Bytes, RawPtr, ManagedBytes, Dyn, Nullable(_), Obj(_), Enum(_), Abstract(_), Virtual(_), Array(_),
-				Iterator(_), Function(_, _): true;
+			case Bytes, RawPtr, ManagedBytes, Dyn, Nullable(_), Obj(_), Enum(_), Abstract(_), Virtual(_), Structure(_),
+				Array(_), Iterator(_), Function(_, _): true;
 			default: false;
 		};
 
@@ -1849,7 +1864,7 @@ class IrVerifier {
 		return switch type {
 			case Obj(name): var object = objects.get(name);
 				object != null && !object.isValue;
-			case Bytes, ManagedBytes, Virtual(_), Dyn, Array(_), Iterator(_): true;
+			case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, Array(_), Iterator(_): true;
 			case Nullable(inner): isIdentityReference(inner, objects);
 			default: false;
 		};
@@ -1916,7 +1931,7 @@ class IrVerifier {
 					case Dyn: true;
 					default: false;
 				};
-			case Bytes, RawPtr, Function(_, _), Nullable(_): switch expected {
+			case Bytes, RawPtr, Function(_, _), Nullable(_), Structure(_): switch expected {
 					case Dyn: true;
 					default: false;
 				};
@@ -2135,7 +2150,7 @@ class IrVerifyProgram {
 	/** The program's functions by name, whose signatures `signatures` reads. */
 	final functions:compiler.ir.pipeline.IrFunctionIndex;
 
-	final signatures:IrVerifyTable<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>;
+	final signatures:IrVerifyTable<IrSignature>;
 	final objects:IrVerifyTable<IrObject>;
 	final interfaces:IrVerifyTable<IrInterface>;
 	final enums:IrVerifyTable<IrEnum>;
@@ -2155,7 +2170,7 @@ class IrVerifyProgram {
 
 	public function new(checkBodies:Bool, inlineEnums:Null<IrInlineEnumChecks>,
 			functions:compiler.ir.pipeline.IrFunctionIndex,
-			signatures:IrVerifyTable<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>,
+			signatures:IrVerifyTable<IrSignature>,
 			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
 			globals:IrVerifyTable<IrType>, scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>,
 			physicalValues:IrVerifyTable<Bool>, closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>,
@@ -2217,22 +2232,37 @@ class IrVerifyProgram {
 	public function functionAt(key:Int):Null<IrFunction>
 		return functions.at(key);
 
-	/** What a read of `key` in the table of `kind` gets, or the inline enum check's context. */
-	public function answer(kind:Int, key:String):Dynamic {
-		var enumChecks = inlineEnums;
+	/** What a read of `key` gets in each table, as the fact's answer (`IrVerifyAnswers.settle`). */
+	public function signature(key:String):Null<IrSignature>
+		return signatures.answer(key);
+
+	public function object(key:String):Null<IrObject>
+		return objects.answer(key);
+
+	public function interfaceAnswer(key:String):Null<IrInterface>
+		return interfaces.answer(key);
+
+	public function enumAnswer(key:String):Null<IrEnum>
+		return enums.answer(key);
+
+	public function global(key:String):Null<IrType>
+		return globals.answer(key);
+
+	public function classId(key:String):Null<Int>
+		return classIds.answer(key);
+
+	/** A read of `key` in `SCALAR_FUNCTIONS`, `CARRIER_SLOTS` or `PHYSICAL_VALUES`. */
+	public function flag(kind:Int, key:String):Null<Bool>
 		return switch kind {
-			case SIGNATURES: signatures.answer(key);
-			case OBJECTS: objects.answer(key);
-			case INTERFACES: interfaces.answer(key);
-			case ENUMS: enums.answer(key);
-			case GLOBALS: globals.answer(key);
 			case SCALAR_FUNCTIONS: scalarFunctions.answer(key);
 			case CARRIER_SLOTS: carrierSlots.answer(key);
-			case PHYSICAL_VALUES: physicalValues.answer(key);
-			case CLOSURE_CASTS: closureCasts.answer(key);
-			case CLASS_IDS: classIds.answer(key);
-			case _: enumChecks == null ? null : enumChecks.context;
+			case _: physicalValues.answer(key);
 		};
+
+	/** A read of `key` in `CLOSURE_CASTS`, or the inline enum check's context (`INLINE_ENUMS`). */
+	public function text(kind:Int, key:String):Null<String> {
+		var enumChecks = inlineEnums;
+		return kind == CLOSURE_CASTS ? closureCasts.answer(key) : enumChecks == null ? null : enumChecks.context;
 	}
 
 	/** Checks `fn` against the program. */
@@ -2301,6 +2331,6 @@ class IrVerifyTable<V> {
 	}
 
 	/** What a read of `key` gets, as the fact's answer. */
-	public function answer(key:String):Dynamic
+	public function answer(key:String):Null<V>
 		return read(key);
 }

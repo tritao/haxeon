@@ -71,7 +71,8 @@ class IrBodyCallExpansion {
 	}
 
 	/**
-	 * Replaces the call at row `call` of block `head` (an index) by a copy of the branching callee. The head keeps the rows
+	 * Replaces the call at row `call` of block `head` (an index) by a copy of the branching callee; the row may be any operation
+	 * whose operands are the callee's arguments, with or without an output. The head keeps the rows
 	 * before the call, then the receiver check and upcasts, and jumps into the copy, whose blocks follow it with new ids; a new
 	 * continuation block merges the returned values with a phi and takes the rows after the call and the head's terminator.
 	 * Gives the next free block id.
@@ -157,13 +158,16 @@ class IrBodyCallExpansion {
 				row = callee.nextRow(row);
 			}
 		}
-		// The continuation defines the call's output, then runs whatever followed the call.
+		// The continuation defines the call's output, if it has one, then runs whatever followed the call.
 		var tail = body.nextRow(call);
 		body.removeRow(head, call);
-		body.beginRow();
-		var merge = if (body.valueTypeId(output) == voidType)
+		var merge = if (!output.exists())
+			-1;
+		else if (body.valueTypeId(output) == voidType) {
+			body.beginRow();
 			body.endRow(IrOpcode.ConstVoid, output, 0, where);
-		else {
+		} else {
+			body.beginRow();
 			for (value in returnedValues)
 				body.pushOperand(IrValueId.of(value));
 			var start = body.pushInt(returnedBlocks[0]);
@@ -171,7 +175,8 @@ class IrBodyCallExpansion {
 				body.pushInt(returnedBlocks[index]);
 			body.endRow(IrOpcode.Phi, output, start, where);
 		}
-		body.linkBefore(after, -1, merge);
+		if (merge >= 0)
+			body.linkBefore(after, -1, merge);
 		body.moveTail(head, tail, after);
 		for (made in rows)
 			body.linkBefore(head, -1, made);

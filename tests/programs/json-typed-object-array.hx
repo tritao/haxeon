@@ -12,17 +12,13 @@ function main():Int {
 	if (restored != original || restored[0].id != "first")
 		return 1;
 
-	// JSON produces dynamic objects, which are not Item records: the first typed view rejects
-	// them before any typed field read.
-	var rejected = false;
-	try {
-		var copied:Array<Item> = Json.parse(Json.stringify(original));
-		if (copied[0].type == "cad-plate")
-			return 2;
-	} catch (error:Dynamic) {
-		rejected = Std.string(error).indexOf("Array element type mismatch") >= 0;
-	}
-	if (!rejected)
+	// JSON produces dynamic objects, not Item records: as in Haxe, an Array<Item> holds them as they are, and a typed
+	// field access reads and writes them by name.
+	var copied:Array<Item> = Json.parse(Json.stringify(original));
+	if (copied[0].type != "cad-plate" || copied[0].id != "first")
+		return 2;
+	copied[0].type = "cad-shaft";
+	if (copied[0].type != "cad-shaft" || original[0].type != "cad-plate")
 		return 3;
 
 	// Array<Dynamic> is a view over any element storage; String values are boxed on read.
@@ -42,7 +38,7 @@ function main():Int {
 	if (!wrongElementType || strings.length != 2)
 		return 6;
 
-	// Exact storage of one element type is never viewed as another.
+	// Exact storage of one element type is never viewed as another: an array of structures has dynamic storage (ADR 0034).
 	var stringsAsItems = false;
 	try {
 		var unsafe:Array<Item> = cast stringsAsDynamic;

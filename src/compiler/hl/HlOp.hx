@@ -3,7 +3,8 @@ package compiler.hl;
 /**
  * Dense integer opcode tags for `HlBody` (the columnar counterpart of `HlInstruction`, distinct from
  * the wire-format `HlOpcode` table). Each instruction stores up to 4 integer fields (`a`, `b`, `c`, `d`),
- * with variadic opcodes (`CallN`, `CallClosure`, `CallMethod`, `MakeEnum`, `Switch`) storing
+ * with variadic opcodes (`CallN`, `CallClosure`, `CallMethod`, `MakeEnum`, `Switch`) and the structure accesses
+ * (`StructGet`, `StructSet`) storing
  * `(poolStart, poolCount)` in `(c, d)` indexing into `HlBody.pool`.
  */
 enum abstract HlOp(Int) from Int to Int {
@@ -91,7 +92,14 @@ enum abstract HlOp(Int) from Int to Int {
 	public static inline final Throw:HlOp = 81;
 	public static inline final Rethrow:HlOp = 82;
 
+	/** A structure field access (`HlInstruction.StructGet`/`StructSet`): its two registers in `(a, b)`, and in the pool the
+	 * reader or writer, the record type, the field and the name's global. */
+	public static inline final StructGet:HlOp = 83;
+
+	public static inline final StructSet:HlOp = 84;
+
 	/** Whether this opcode stores a variadic slice `(poolStart, poolCount)` in `(c, d)`. */
 	public inline function hasPool():Bool
-		return this == CallN || this == CallClosure || this == CallMethod || this == MakeEnum || this == Switch;
+		return this == CallN || this == CallClosure || this == CallMethod || this == MakeEnum || this == Switch
+			|| this == StructGet || this == StructSet;
 }

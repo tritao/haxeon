@@ -336,6 +336,22 @@ class HlValidator {
 						throw new InternalError('Invalid object method $f1 in function ${fn.functionIndex}');
 					for (offset in 0...f3)
 						requireRegister(fn, body.pool[f2 + offset]);
+				case HlOp.StructGet | HlOp.StructSet:
+					var record = body.poolAt(position, 1), field = body.poolAt(position, 2);
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					requireCallable(functionIndices, body.poolAt(position, 0), fn.functionIndex);
+					requireType(code, record, 'function', fn.functionIndex);
+					requireGlobal(code, body.poolAt(position, 3), 'function', fn.functionIndex);
+					// The VM moves the field between the record and the register as the field's type, in place and through the
+					// reader or writer alike: the register must have it.
+					var fieldType = classFieldType(code, record, field),
+						register = op == HlOp.StructGet ? f0 : f1;
+					if (fieldType == null)
+						throw new InternalError('Invalid structure field $field of type $record in function ${fn.functionIndex}');
+					if (fn.registers[register] != fieldType)
+						throw new InternalError('Structure field $field of type $record is type $fieldType, register $register type '
+							+ '${fn.registers[register]}, in function ${fn.functionIndex}');
 				case HlOp.New:
 					requireRegister(fn, f0);
 					requireType(code, f1, 'object allocation in function', fn.functionIndex);
@@ -463,6 +479,30 @@ class HlValidator {
 				labels.set(id, position);
 			}
 		return labels;
+	}
+
+	/** The type of field `field` of class `type`, its ancestors' fields counted first as HashLink counts them; null if it has none. */
+	static function classFieldType(code:HlCode, type:Int, field:Int):Null<Int> {
+		var chain = [];
+		var current = type;
+		while (current >= 0 && current < code.types.length && chain.length <= code.types.length)
+			switch code.types[current] {
+				case Object(_, base, _, _, _, _, _, _):
+					chain.unshift(current);
+					current = base;
+				default:
+					return null;
+			}
+		var index = field;
+		for (owner in chain)
+			switch code.types[owner] {
+				case Object(_, _, _, fields, _, _, _, _):
+					if (index < fields.length)
+						return fields[index].type;
+					index -= fields.length;
+				default:
+			}
+		return null;
 	}
 
 	static function requireCallable(indices:Array<Bool>, callee:Int, caller:Int):Void {

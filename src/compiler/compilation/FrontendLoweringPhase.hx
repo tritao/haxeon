@@ -152,6 +152,7 @@ class FrontendLoweringPhase {
 			generatedByModule = build.semanticAssembly.generatedByModule,
 			invalidated = build.semanticAssembly.invalidated,
 			keyPathUses = build.keyPathUses,
+			openedStructures = build.openedStructures,
 			retyped = build.retyped,
 			regenerated = build.regenerated,
 			indexSemantics = build.indexSemantics,
@@ -162,6 +163,8 @@ class FrontendLoweringPhase {
 		var touchedModules:Map<String, Bool> = [],
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
 			generatedFunctions:Map<String, Bool> = [],
+			flippedTypeCache:Null<Map<Int, Bool>> = build.allStructuresOpenFlipped || build.flippedStructures != null
+				? [] : null,
 			closureObjects = build.closureObjects;
 		build.closureObjects = null;
 		build.touchedModules = touchedModules;
@@ -222,24 +225,29 @@ class FrontendLoweringPhase {
 				generatedNames.set(fn.name, true);
 			}
 			var current:ModuleState = context.state.modules.get(module),
-				keyPathRecord = keyPathUses.get(fn.name),
+				unit = current == null ? null : current.units.get(fn.name),
 				semanticOrigin = fn.origin,
+				wasTyped = unit == null || unit.typed != fn || build.typedUnits.exists(fn.name)
+					|| (semanticOrigin != null && build.typedUnits.exists(semanticOrigin)),
+				keyPathRecord = wasTyped ? keyPathUses.get(fn.name) : (unit == null ? null : unit.keyPathUses),
+				openedRecord = wasTyped ? openedStructures.get(fn.name) : (unit == null ? null : unit.openedStructures),
+				structureChanged = FrontendTypingPhase.structureFlipped(current, fn.name, unit, fn,
+					build.flippedStructures, build.allStructuresOpenFlipped, flippedTypeCache),
 				semanticallyInvalidated = invalidated.exists(fn.name) || semanticOrigin != null
 					&& invalidated.exists(semanticOrigin);
 			if (semanticallyInvalidated)
 				retyped.push(fn.name);
 			// A function kept as the last build made it, already published at this module's current revision with its IR
 			// and key paths unchanged, needs no copy of the module state.
-			var unit = current == null ? null : current.units.get(fn.name);
 			if (unit != null && unit.typed == fn && unit.typedAt == current.revision
-				&& unit.keyPathUses == keyPathRecord
+				&& unit.keyPathUses == keyPathRecord && unit.openedStructures == openedRecord && !structureChanged
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& lowerToIr && !unit.irPending && unit.ir != null)
 				continue;
 			touchedModules.set(module, true);
 			var state = context.state.writableState(module, rollbackModules),
 				held = state.units.typed(fn.name);
-			state.units.setTyped(fn.name, fn, state.revision, keyPathRecord);
+			state.units.setTyped(fn.name, fn, state.revision, keyPathRecord, openedRecord);
 			// A function kept as the last build made it keeps the objects it made then.
 			if (held != fn)
 				keepMadeObjects(state, fn.name, objectsMadeBy(fn, closureObjects));
@@ -257,7 +265,7 @@ class FrontendLoweringPhase {
 			if (lowerToIr) {
 				var previous = state.units.irPending(fn.name) ? null : state.units.ir(fn.name);
 				// Typed to the very function the module holds (a helper kept as the last build made it): its IR is the one it has.
-				if (held == fn && previous != null)
+				if (held == fn && previous != null && !structureChanged)
 					continue;
 				var pre = preGenerated == null ? null : preGenerated[pos],
 					ir = pre != null ? pre : fn.releasedReaches == null
@@ -289,10 +297,42 @@ class FrontendLoweringPhase {
 			checkClosureObjectsOwned(typedNew.functions, closureObjects);
 		publishUnitReads(build);
 		publishStructures(build);
+		publishOpenedStructures(build);
 		publishDeclarationTypeDigests(build);
 		publishInferredSignatures(build);
 		publishTypedBodies(build);
 		build.allocationAfterFunctions = AllocationMeter.sample();
+	}
+
+	/**
+	 * Records opened structures for non-function typing units (such as field initializers) that `publishFunctions` does not visit.
+	 */
+	static function publishOpenedStructures(build:FrontendBuild):Void {
+		var context = build.context;
+		if (!context.options.keepSession)
+			return;
+		var owners = build.semanticAssembly.owners,
+			opened = build.openedStructures;
+		for (unit => shapes in opened) {
+			if (build.typedByName.exists(unit))
+				continue;
+			var module = unitModule(unit, owners, build.typedByName),
+				state = module == null ? null : context.state.modules.get(module);
+			if (module == null || state == null)
+				continue;
+			context.state.writableState(module, build.rollbackModules).units.setOpenedStructures(unit, shapes);
+		}
+		for (unit in build.typedUnits.keys()) {
+			if (build.typedByName.exists(unit) || opened.exists(unit))
+				continue;
+			var module = unitModule(unit, owners, build.typedByName),
+				state = module == null ? null : context.state.modules.get(module);
+			if (module == null || state == null)
+				continue;
+			var existing = state.units.get(unit);
+			if (existing != null && existing.openedStructures != null)
+				context.state.writableState(module, build.rollbackModules).units.setOpenedStructures(unit, null);
+		}
 	}
 
 	/** Lowers the functions an earlier check-only build typed but did not lower, when this build lowers. */

@@ -27,6 +27,9 @@ class ModuleUnit {
 	/** The key path literals the typed function uses, or null for none: a literal's helpers stay only while one is used. */
 	public var keyPathUses(default, null):Null<Map<String, Bool>> = null;
 
+	/** The structure shapes this typed unit opens (ADR 0040), or null for none. */
+	public var openedStructures(default, null):Null<Map<String, Bool>> = null;
+
 	/** The IR the function was lowered to. A build that typed it again without lowering leaves the old one, `irPending`. */
 	public var ir(default, null):Null<IrFunction> = null;
 
@@ -67,13 +70,14 @@ class ModuleUnit {
 
 	function empty():Bool
 		return typed == null && (bits & (TYPED_BODY | IR_PENDING)) == 0 && ir == null && made == null
-			&& keyPathUses == null;
+			&& keyPathUses == null && openedStructures == null;
 
 	function copy():ModuleUnit {
 		var result = new ModuleUnit();
 		result.typed = typed;
 		result.bits = bits;
 		result.keyPathUses = keyPathUses == null ? null : keyPathUses.copy();
+		result.openedStructures = openedStructures == null ? null : openedStructures.copy();
 		result.ir = ir;
 		result.made = made;
 		return result;
@@ -95,6 +99,8 @@ class ModuleUnits {
 	var madeCount = 0;
 
 	var keyPathCount = 0;
+
+	var openedStructuresCount = 0;
 
 	/** How many units are generated helpers (`FunctionOriginKind.Helper`), shared provider helpers, or key-path literal helpers. */
 	var helperCount = 0;
@@ -161,6 +167,10 @@ class ModuleUnits {
 	public inline function anyKeyPathUses():Bool
 		return keyPathCount > 0;
 
+	/** Whether a unit opens any structure shape. */
+	public inline function anyOpenedStructures():Bool
+		return openedStructuresCount > 0;
+
 	/** Whether a unit waits for its IR. */
 	public inline function anyPending():Bool
 		return pendingCount > 0;
@@ -192,8 +202,40 @@ class ModuleUnits {
 	public function typedNames():Array<String>
 		return [for (name => unit in units) if (unit.typed != null) name];
 
+	/** Adds opened structure shapes of every unit not in `skip` into `target`. */
+	public function collectOpenedStructures(skip:Map<String, Bool>,
+			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, target:Map<String, Bool>):Void {
+		if (openedStructuresCount == 0)
+			return;
+		for (name => unit in units) {
+			if (skip.exists(name))
+				continue;
+			var typed = unit.typed;
+			if (typed != null && typed.origin != null && skip.exists(typed.origin))
+				continue;
+			var current = typedByName.get(name);
+			if (current != null && current != typed)
+				continue;
+			var opened = unit.openedStructures;
+			if (opened != null)
+				for (shape in opened.keys())
+					target.set(shape, true);
+		}
+	}
+
+	/** Gives `name` its opened structure shapes, or none when null. */
+	public function setOpenedStructures(name:String, opened:Null<Map<String, Bool>>):Void {
+		var unit = opened != null ? writable(name) : units.get(name);
+		if (unit == null)
+			return;
+		openedStructuresCount += (opened != null ? 1 : 0) - (unit.openedStructures != null ? 1 : 0);
+		unit.openedStructures = opened;
+		if (opened == null)
+			release(name, unit);
+	}
 	/** The typed function of `name`, typed at module revision `revision`, with the key path literals it uses. */
-	public function setTyped(name:String, fn:TypedFunction, revision:Int, keyPathUses:Null<Map<String, Bool>>):Void {
+	public function setTyped(name:String, fn:TypedFunction, revision:Int, keyPathUses:Null<Map<String, Bool>>,
+			?openedStructures:Null<Map<String, Bool>>):Void {
 		var unit = writable(name);
 		var previous = unit.typed;
 		if (previous != fn) {
@@ -207,6 +249,8 @@ class ModuleUnits {
 		unit.setTypedAt(revision);
 		keyPathCount += (keyPathUses != null ? 1 : 0) - (unit.keyPathUses != null ? 1 : 0);
 		unit.keyPathUses = keyPathUses;
+		openedStructuresCount += (openedStructures != null ? 1 : 0) - (unit.openedStructures != null ? 1 : 0);
+		unit.openedStructures = openedStructures;
 	}
 
 	/** Gives the unit its IR, or none when null. */
@@ -271,6 +315,9 @@ class ModuleUnits {
 		if (unit.keyPathUses != null)
 			keyPathCount--;
 		unit.keyPathUses = null;
+		if (unit.openedStructures != null)
+			openedStructuresCount--;
+		unit.openedStructures = null;
 		unit.ir = null;
 		if (unit.irPending) {
 			unit.setIrPending(false);
@@ -316,6 +363,7 @@ class ModuleUnits {
 		pendingCount = 0;
 		madeCount = 0;
 		keyPathCount = 0;
+		openedStructuresCount = 0;
 		helperCount = 0;
 		sharedHelperCount = 0;
 		keyPathHelperCount = 0;
@@ -338,6 +386,8 @@ class ModuleUnits {
 			madeCount++;
 		if (unit.keyPathUses != null)
 			keyPathCount++;
+		if (unit.openedStructures != null)
+			openedStructuresCount++;
 		var fn = unit.typed;
 		if (fn != null) {
 			if (isHelper(fn))
@@ -368,6 +418,7 @@ class ModuleUnits {
 		result.pendingCount = pendingCount;
 		result.madeCount = madeCount;
 		result.keyPathCount = keyPathCount;
+		result.openedStructuresCount = openedStructuresCount;
 		result.helperCount = helperCount;
 		result.sharedHelperCount = sharedHelperCount;
 		result.keyPathHelperCount = keyPathHelperCount;

@@ -1,5 +1,6 @@
 package compiler.hl.lower;
 
+import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.PeakProbe;
 import compiler.core.InternalError;
@@ -724,7 +725,8 @@ class HlLower {
 			previousTables = relocatable ? this.previousTables : null,
 			reusedSlotLayout = relocatable && !layoutExtended && previousTables != null
 				&& previousTables.slotLayout == functionIndices,
-			slots = relocatable ? (reusedSlotLayout && previousTables != null ? previousTables.slots : slotNames()) : null,
+			slots = relocatable
+				? (reusedSlotLayout && previousTables != null ? previousTables.slots : slotNames()) : null,
 			memos = relocatable ? queries : null;
 		var mInputs = manifestInputs;
 		if (relocatable && memos != null && mInputs != null) {
@@ -1692,7 +1694,7 @@ class HlLower {
 			for (interfaceDecl in pendingInterfaces) {
 				var ready = true;
 				for (base in interfaceDecl.bases)
-					if (!symbols.hasInterfaceMethods(base))
+					if (!symbols.hasInterface(base))
 						ready = false;
 				if (ready) {
 					symbols.internInterface(interfaceDecl);
@@ -2650,8 +2652,9 @@ class HlLower {
 						requireRegister(IrValueId.of(array), registers));
 				else if (switch body.valueType(output) {
 					case Obj(name): exactTypes.exactType(block, value) == name;
-					// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object.
-					case Virtual(_): true;
+					// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object. A
+					// `Dynamic` becomes a structure unchecked, as in Haxe: its accesses read it by name when it is not the record.
+					case Virtual(_), Structure(_): true;
 					default: false;
 				})
 					// A dominating exact-class test proved the value an object of exactly this class.
@@ -2849,6 +2852,23 @@ class HlLower {
 					requireObjectType(body.symbol(row).name), 0);
 			case IrOpcode.FieldGet:
 				lowerFieldGet(row, output, registers, registerTypes, instructions);
+			// One instruction: the VM tests for the shape's record and reads or writes the field in place, else calls the reader or
+			// writer (`IrStructureAccess`), which the early run made for this field type.
+			case IrOpcode.StructureGet:
+				var object = body.operand(row, 0),
+					shape = structureShape(object),
+					field = IrStructureAccess.fieldName(body, row);
+				instructions.emitStructure(HlOp.StructGet, defineRegister(output, registers, registerTypes),
+					requireRegister(object, registers), requireFunction(IrStructureAccess.helper(body, row)),
+					requireObjectType(shape), requireObjectFieldByType(shape, field), internStringLiteral(field));
+			case IrOpcode.StructureSet:
+				var object = body.operand(row, 0),
+					shape = structureShape(object),
+					field = IrStructureAccess.fieldName(body, row);
+				instructions.emitStructure(HlOp.StructSet, requireRegister(object, registers),
+					requireRegister(body.operand(row, 1), registers),
+					requireFunction(IrStructureAccess.helper(body, row)),
+					requireObjectType(shape), requireObjectFieldByType(shape, field), internStringLiteral(field));
 			case IrOpcode.FieldSet:
 				var object = body.operand(row, 0),
 					fieldName = body.symbol(row).name,
@@ -3265,6 +3285,13 @@ class HlLower {
 		instructions.emit(HlOp.ShiftLeft, destination, source, shift);
 		instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 	}
+
+	/** The shape of the structure value `object`: the name of its record. */
+	function structureShape(object:IrValueId):String
+		return switch requireBody().valueType(object) {
+			case Structure(shape): shape;
+			default: throw new InternalError('IR value ${(object : Int)} is not a structure');
+		};
 
 	function lowerFieldGet(row:Int, output:IrValueId, registers:Array<Int>, registerTypes:Array<Int>,
 			instructions:HlBodyBuilder):Void {

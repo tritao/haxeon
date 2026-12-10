@@ -204,6 +204,14 @@ debugger shows the callee's file and line. Two things to fix in stage 1:
 Stack traces and profiler samples attribute an inlined callee to its caller. That is acceptable for v1; an
 `inlinedAt` provenance field and a new debug section (unknown section kinds are skipped by readers) can come later.
 
+**Open: logical locals.** HashLink's debug info gives a local a name, a register and a position; its type is the register's.
+That holds while a local is one register of its own type, and the lowering breaks it more and more: a value type split into
+lanes over several registers, an enum lowered to its tag, a nullable unboxed into a flag and a value, an erased generic, a
+structure that is `dyn` (STRUCTURE_VALUES.md, slice 2a). The design: one debug section, "logical locals", made from the IR
+debug bindings, that gives each source binding its logical type and how to rebuild it from registers (these registers are its
+fields, this one its tag), as DWARF location expressions do; the AOT backend's DWARF would read the same data. It waits for a
+debugger that reads it, and is designed with that debugger: a section no tool reads is format to keep for nothing.
+
 ## Determinism
 
 Output must be independent of host and history (commit `634823b6`; self-hosting byte-identity in ROADMAP). Never let

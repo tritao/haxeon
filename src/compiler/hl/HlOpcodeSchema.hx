@@ -40,6 +40,7 @@ class HlOpcodeSchema {
 				HlOpcode.JULt, HlOpcode.JEq, HlOpcode.JNotEq, HlOpcode.JNotLt, HlOpcode.JNotGte, HlOpcode.JSGte,
 				HlOpcode.JSGt, HlOpcode.JUGte, HlOpcode.RefOffset: 3;
 			case HlOpcode.Call2, HlOpcode.EnumField: 4;
+			case HlOpcode.StructGet, HlOpcode.StructSet: 6;
 			case HlOpcode.CallN, HlOpcode.CallMethod, HlOpcode.CallThis, HlOpcode.CallClosure,
 				HlOpcode.MakeEnum: VARIABLE_ARITY;
 			case HlOpcode.Switch: SWITCH_ARITY;
@@ -77,7 +78,7 @@ class HlOpcodeSchema {
 				HlOpcode.SetEnumField, HlOpcode.RefOffset, HlOpcode.Prefetch, HlOpcode.Asm: 3;
 			case HlOpcode.Call2, HlOpcode.EnumField: 4;
 			case HlOpcode.Call3: 5;
-			case HlOpcode.Call4: 6;
+			case HlOpcode.Call4, HlOpcode.StructGet, HlOpcode.StructSet: 6;
 			case HlOpcode.CallN, HlOpcode.CallMethod, HlOpcode.CallThis, HlOpcode.CallClosure,
 				HlOpcode.MakeEnum: VARIABLE_ARITY;
 			case HlOpcode.Switch: SWITCH_ARITY;
@@ -101,7 +102,7 @@ class HlOpcodeSchema {
 		"OSetMem", "OSetArray", "ONew", "OArraySize", "OType", "OGetType", "OGetTID", "ORef", "OUnref", "OSetref",
 		"OMakeEnum", "OEnumAlloc", "OEnumIndex", "OEnumField", "OSetEnumField", "OAssert", "ORefData", "ORefOffset",
 		"ONop", "OPrefetch", "OAsm", "OCatch", "OCleanupTrap", "OEndCleanupTrap",
-		"OStackArea"
+		"OStackArea", "OStructGet", "OStructSet"
 	];
 
 	public static function validate(opcode:Int, operands:Array<Int>):Void {

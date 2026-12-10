@@ -1,5 +1,6 @@
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
 import sys.io.File;
@@ -93,14 +94,19 @@ class NullReassignmentMain {
 				var result = c.compile("Main");
 				if (GeneratedProgramRunner.exitCode(result) != 42)
 					throw 'Valid null reassignment $index returned the wrong result';
-				if (c == warm)
-					for (target in [Wasm32, WasmGc])
-						File.saveBytes(SuiteOutput.path('null-reassignment-$target-$index.wasm'),
-							new WasmBackend().compile(result.ir, {
-								target: target,
-								debugNames: true
-							}).bytes);
 			}
+		// Each Wasm module is the program compiled for its target, warm across the programs as the HashLink session is: the
+		// standard library differs by target (its natives are HashLink's), so HashLink's IR is not a Wasm program.
+		for (target in [Wasm32, WasmGc]) {
+			var c = new Compiler("stdlib");
+			c.configure('null-reassignment-$target', "null-reassignment",
+				BackendTargets.defines(target == Wasm32 ? "wasm32" : "wasm-gc"));
+			for (index in 0...valid.length) {
+				c.update("Main.hx", source(valid[index]));
+				File.saveBytes(SuiteOutput.path('null-reassignment-$target-$index.wasm'),
+					new WasmBackend().compile(c.compile("Main").ir, {target: target, debugNames: true}).bytes);
+			}
+		}
 		File.saveContent(SuiteOutput.path("null-reassignment-count.txt"), Std.string(valid.length));
 		for (index in 0...invalid.length)
 			for (c in [warm, compiler()]) {

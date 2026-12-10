@@ -20,6 +20,9 @@ typedef LeftOutDeclaration = {
 
 	final member:Null<String>;
 
+	/** Whether it is a module-level function or variable, which the module's code names bare, not a type's member. */
+	final moduleLevel:Bool;
+
 	/** The targets it is on, as written. */
 	final targets:Array<String>;
 
@@ -81,41 +84,47 @@ class TargetOnly {
 		var packageName = program.packageName;
 		function typePath(name:String, visibility:compiler.syntax.Ast.AstVisibility):String
 			return ModuleCanonicalizer.typePath(moduleName, packageName, name, visibility);
-		function keep(metadata:Null<Array<AstMetadata>>, type:String, member:Null<String>, span:SourceSpan):Bool {
+		function keep(metadata:Null<Array<AstMetadata>>, type:String, member:Null<String>, span:SourceSpan,
+				moduleLevel:Bool):Bool {
 			var targets = targetsOf(metadata);
 			if (targets == null || includes(targets, target))
 				return true;
 			leftOut.push({
 				type: type,
 				member: member,
+				moduleLevel: moduleLevel,
 				targets: targets,
 				span: span
 			});
 			return false;
 		}
-		function methods(list:Array<AstFunction>, type:String):Array<AstFunction>
-			return [for (method in list) if (keep(method.metadata, type, method.name, method.span)) method];
-		function fields(list:Array<AstField>, type:String):Array<AstField>
-			return [for (field in list) if (keep(field.metadata, type, field.name, field.span)) field];
+		function methods(list:Array<AstFunction>, type:String, moduleLevel:Bool):Array<AstFunction>
+			return [
+				for (method in list)
+					if (keep(method.metadata, type, method.name, method.span, moduleLevel)) method
+			];
+		function fields(list:Array<AstField>, type:String, moduleLevel:Bool):Array<AstField>
+			return [for (field in list) if (keep(field.metadata, type, field.name, field.span, moduleLevel)) field];
 		return {packageName: packageName,
 			imports: program.imports,
 			usings: program.usings,
 			aliases: [
 				for (declaration in program.aliases)
 					if (keep(declaration.metadata, typePath(declaration.name, declaration.visibility), null,
-					declaration.span))
+					declaration.span, false))
 					declaration
 			],
 			enums: [
 				for (declaration in program.enums)
 					if (keep(declaration.metadata, typePath(declaration.name, declaration.visibility), null,
-					declaration.span))
+					declaration.span, false))
 					declaration
 			],
 			abstracts: [for (declaration in program.abstracts) {
 				var type = typePath(declaration.name, declaration.visibility);
-				if (keep(declaration.metadata, type, null, declaration.span)) {
-					var keptFields = fields(declaration.fields, type), keptMethods = methods(declaration.methods, type);
+				if (keep(declaration.metadata, type, null, declaration.span, false)) {
+					var keptFields = fields(declaration.fields, type, false),
+						keptMethods = methods(declaration.methods, type, false);
 					if (keptFields.length == declaration.fields.length
 						&& keptMethods.length == declaration.methods.length)
 						declaration;
@@ -125,8 +134,9 @@ class TargetOnly {
 			}],
 				interfaces: [for (declaration in program.interfaces) {
 			var type = typePath(declaration.name, declaration.visibility);
-			if (keep(declaration.documentationMetadata, type, null, declaration.span)) {
-				var keptFields = fields(declaration.fields, type), keptMethods = methods(declaration.methods, type);
+			if (keep(declaration.documentationMetadata, type, null, declaration.span, false)) {
+				var keptFields = fields(declaration.fields, type, false),
+					keptMethods = methods(declaration.methods, type, false);
 				if (keptFields.length == declaration.fields.length && keptMethods.length == declaration.methods.length)
 					declaration;
 				else
@@ -135,16 +145,17 @@ class TargetOnly {
 		}],
 			classes: [for (declaration in program.classes) {
 			var type = typePath(declaration.name, declaration.visibility);
-			if (keep(declaration.metadata, type, null, declaration.span)) {
-				var keptFields = fields(declaration.fields, type), keptMethods = methods(declaration.methods, type);
+			if (keep(declaration.metadata, type, null, declaration.span, false)) {
+				var keptFields = fields(declaration.fields, type, false),
+					keptMethods = methods(declaration.methods, type, false);
 				if (keptFields.length == declaration.fields.length && keptMethods.length == declaration.methods.length)
 					declaration;
 				else
 					classWithMembers(declaration, keptFields, keptMethods);
 			}
 		}],
-			functions: methods(program.functions, moduleName),
-			fields: program.fields == null ? null : fields(program.fields, moduleName)};
+			functions: methods(program.functions, moduleName, true),
+			fields: program.fields == null ? null : fields(program.fields, moduleName, true)};
 	}
 
 	/** The targets `@:only` names in `metadata`, or null when it has none. */

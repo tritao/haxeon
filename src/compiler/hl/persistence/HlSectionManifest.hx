@@ -409,6 +409,9 @@ class HlSectionManifest {
 				d.int(25);
 				digestTypes(d, arguments);
 				digestType(d, result);
+			case Structure(name):
+				d.int(26);
+				d.string(name);
 		}
 
 	public static function write(manifest:HlSectionManifest, table:IrFunctionTable, output:QueryStoreWriter):Void {

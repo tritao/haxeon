@@ -8,16 +8,16 @@ import std.collections.MapWalkRecord;
 internal extern function objectMapAlloc():hl.Abstract<"hl_obj_map">;
 
 @:hlNative("std", "hoset")
-internal extern function objectMapSet(map:hl.Abstract<"hl_obj_map">, key:Dynamic, value:Dynamic):Void;
+internal extern function objectMapSet<K, V>(map:hl.Abstract<"hl_obj_map">, key:K, value:V):Void;
 
 @:hlNative("std", "hoget")
-internal extern function objectMapGet(map:hl.Abstract<"hl_obj_map">, key:Dynamic):Dynamic;
+internal extern function objectMapGet<K, V>(map:hl.Abstract<"hl_obj_map">, key:K):Null<V>;
 
 @:hlNative("std", "hoexists")
-internal extern function objectMapExists(map:hl.Abstract<"hl_obj_map">, key:Dynamic):Bool;
+internal extern function objectMapExists<K>(map:hl.Abstract<"hl_obj_map">, key:K):Bool;
 
 @:hlNative("std", "horemove")
-internal extern function objectMapRemove(map:hl.Abstract<"hl_obj_map">, key:Dynamic):Bool;
+internal extern function objectMapRemove<K>(map:hl.Abstract<"hl_obj_map">, key:K):Bool;
 
 @:hlNative("std", "hokeys")
 internal extern function objectMapKeys(map:hl.Abstract<"hl_obj_map">):Array<Dynamic>;
@@ -44,10 +44,10 @@ internal extern function objectMapEnd(map:hl.Abstract<"hl_obj_map">):Int;
 internal extern function objectMapNext(map:hl.Abstract<"hl_obj_map">, record:MapWalkRecord, from:Int, end:Int):Int;
 
 @:hlNative("std", "hokey")
-internal extern function objectMapKey(map:hl.Abstract<"hl_obj_map">, position:Int):Dynamic;
+internal extern function objectMapKey<K>(map:hl.Abstract<"hl_obj_map">, position:Int):K;
 
 @:hlNative("std", "hovalue")
-internal extern function objectMapValue(map:hl.Abstract<"hl_obj_map">, position:Int):Dynamic;
+internal extern function objectMapValue<V>(map:hl.Abstract<"hl_obj_map">, position:Int):V;
 
 #end
 
@@ -199,19 +199,37 @@ class ObjectMap<K, V> {
 
 	/** What `key` maps to, or null when it maps to nothing. */
 	public function get(key:K):Null<V>
-		return cast objectMapGet(handle, key);
+		return objectMapGet(handle, key);
 
 	/** Whether `key` maps to a value. */
 	public function exists(key:K):Bool
 		return objectMapExists(handle, key);
 
 	/** The keys, in a new array. */
-	@:noCompletion public function keyArray():Array<K>
-		return cast objectMapKeys(handle);
+	@:noCompletion public function keyArray():Array<K> {
+		var result:Array<K> = [], record = objectMapWalk(handle), end = objectMapEnd(handle), position = 0;
+		while (true) {
+			position = objectMapNext(handle, record, position, end);
+			if (position < 0)
+				break;
+			result.push(objectMapKey(handle, position));
+			position++;
+		}
+		return result;
+	}
 
 	/** The values, in a new array, in the order of `keyArray`. */
-	@:noCompletion public function valueArray():Array<V>
-		return cast objectMapValues(handle);
+	@:noCompletion public function valueArray():Array<V> {
+		var result:Array<V> = [], record = objectMapWalk(handle), end = objectMapEnd(handle), position = 0;
+		while (true) {
+			position = objectMapNext(handle, record, position, end);
+			if (position < 0)
+				break;
+			result.push(objectMapValue(handle, position));
+			position++;
+		}
+		return result;
+	}
 
 	/** Removes every key. */
 	public function clear():Void
@@ -246,11 +264,11 @@ class ObjectMap<K, V> {
 
 	/** The key at a position `walkNext` gave. */
 	@:noCompletion public function walkKey(position:Int):K
-		return cast objectMapKey(handle, position);
+		return objectMapKey(handle, position);
 
 	/** The value at a position `walkNext` gave. */
 	@:noCompletion public function walkValue(position:Int):V
-		return cast objectMapValue(handle, position);
+		return objectMapValue(handle, position);
 	#end
 
 	/** The keys, as they were when it was called. */

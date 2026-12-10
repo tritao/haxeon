@@ -105,8 +105,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default: throw new InternalError('Wasm GC null value requires a reference type, got $type');
 		};
 
-	public function failureMessage(failure:WasmRuntimeFailure):Array<WasmInstruction>
-		return [Call(gc.failureMessage(failure))];
+	public function raiseFailure(failure:WasmRuntimeFailure):Null<Array<WasmInstruction>>
+		return gc.raiseFailure(failure);
+
+	public function raiseFunction():Null<Int>
+		return gc.functions.get(StdlibNames.RUNTIME_ERROR_RAISE);
 
 	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult {
 		if (value == "Reached compiler-generated unreachable block")
@@ -819,7 +822,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				case Abstract("native_pointer"):
 					[LocalGet(valueLocal), LocalSet(destination)];
 				case Obj(_), Enum(_), Array(_), Iterator(_), Function(_, _), Bytes, ManagedBytes, Dyn, Abstract(_),
-					Virtual(_):
+					Virtual(_), Structure(_):
 					[LocalGet(valueLocal), LocalSet(destination)];
 				default:
 					throw new InternalError('Wasm GC cannot convert $value.type to Dynamic yet');
@@ -846,6 +849,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	public function safeCast(output:IrValue, value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult {
 		switch output.type {
+			// A value becomes a structure unchecked, as in Haxe: its accesses read it by name when it is not the record.
+			case Structure(_):
+				return [LocalGet(valueLocal), LocalSet(destination)];
 			case EnumTag(name):
 				if (compiler.ir.verify.IrVerifier.sameType(output.type, value.type))
 					return [LocalGet(valueLocal), LocalSet(destination)];
@@ -883,22 +889,19 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				StructGet(boxType, 0),
 				LocalSet(destination)
 			];
-			return switch output.type {
-				case RawPtr, TypeRef, Abstract("native_callback"):
-					[
-						LocalGet(valueLocal),
-						RefIsNull,
-						If(null),
-						I32Const(0),
-						LocalSet(destination),
-						Else,
-						LocalGet(valueLocal),
-						RefTest({nullable: false, heap: Type(boxType)}),
-						I32Eqz,
-						If(null)
-					].concat(trapInstructions(InvalidCast)).concat([End]).concat(unbox).concat([End]);
-				default: unbox;
-			};
+			// Null reads as zero, as HashLink's hl_dyn_casti does; a box of another type fails the cast (ADR 0033).
+			return [
+				LocalGet(valueLocal),
+				RefIsNull,
+				If(null),
+				I32Const(0),
+				LocalSet(destination),
+				Else,
+				LocalGet(valueLocal),
+				RefTest({nullable: false, heap: Type(boxType)}),
+				I32Eqz,
+				If(null)
+			].concat(trapInstructions(InvalidCast)).concat([End]).concat(unbox).concat([End]);
 		}
 		var closureCast = switch output.type {
 			case Function(_, _): gc.functions
@@ -1028,7 +1031,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				nativePointerRaw(leftLocal).concat(nativePointerRaw(rightLocal)).concat([I32Eq, LocalSet(output)]);
 			case I32, EnumTag(_), Bool, TypeRef, RawPtr, Abstract("native_callback"):
 				[LocalGet(leftLocal), LocalGet(rightLocal), I32Eq, LocalSet(output)];
-			case Dyn, Nullable(_), Abstract(_), Virtual(_):
+			case Dyn, Nullable(_), Abstract(_), Virtual(_), Structure(_):
 				[
 					LocalGet(leftLocal), RefCast({nullable: true, heap: Eq}),
 					LocalGet(rightLocal), RefCast({
@@ -1235,7 +1238,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalGet(valueLocal), RefCast({nullable: false, heap: Type(bool)}), StructGet(bool, 0)
 			])
 			.concat(fromBool)
-			.concat([LocalSet(outputLocal), Else, Unreachable, End, End, End]);
+			.concat([LocalSet(outputLocal), Else]) // Anything else fails the cast (ADR 0033), as on HashLink.
+			.concat(trapInstructions(InvalidCast))
+			.concat([End, End, End]);
 	}
 
 

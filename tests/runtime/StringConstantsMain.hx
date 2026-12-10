@@ -28,9 +28,14 @@ class StringConstantsMain {
 		live.registerNative("allocated", "std", "gc_total_allocated", [], CompilerType.TFloat);
 		live.update("Main.hx", source);
 		var liveResult = live.compile("Main");
-		if (liveResult.artifact.hashLink().module.constants.length
-			!= fixedResult.artifact.hashLink().module.constants.length)
-			throw 'A live module should hold the same ${fixedResult.artifact.hashLink().module.constants.length} literal constants, got ${liveResult.artifact.hashLink().module.constants.length}';
+		// A live module also keeps the runtime helpers a fixed build prunes, with their messages: each literal the program's own
+		// code holds is one constant in both.
+		function texts(module:compiler.hl.HlCode):Array<String>
+			return [for (constant in module.constants) module.strings[constant.fields[0]]];
+		var liveTexts = texts(liveResult.artifact.hashLink().module);
+		for (text in texts(fixedResult.artifact.hashLink().module))
+			if (liveTexts.filter(other -> other == text).length != 1)
+				throw 'A live module should hold the literal "$text" as one constant, as a fixed one does: $liveTexts';
 		File.saveBytes(Sys.args()[0], fixedResult.artifact.hashLink().hashLinkBytes().flatten());
 	}
 }

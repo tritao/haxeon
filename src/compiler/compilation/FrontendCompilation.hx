@@ -149,6 +149,9 @@ class FrontendBuild {
 		var target:String;
 	}>;
 	public var keyPathUses:Map<String, Map<String, Bool>>;
+	public var openedStructures:Map<String, Map<String, Bool>>;
+	public var flippedStructures:Null<Map<String, Bool>> = null;
+	public var allStructuresOpenFlipped = false;
 	public var typedUnits:Map<String, Bool>;
 
 	/** The structures each unit met in this build's typing, which its module keeps (`publishStructures`). */
@@ -349,6 +352,8 @@ class ObjectInputs {
 	final genericOwnerAliases:Map<String, String>;
 	public final abiTarget:String;
 	public final printsStructures:Bool;
+	final allStructuresOpen:Bool;
+	final openStructures:Map<String, Bool>;
 
 	/** The inputs last compared with these (`holds`), and whether they are the same. */
 	var compared:Null<ObjectInputs> = null;
@@ -356,11 +361,13 @@ class ObjectInputs {
 	var comparedHolds = false;
 
 	public function new(declarations:Null<compiler.types.DeclarationIndex>, genericOwnerAliases:Map<String, String>,
-			abiTarget:String, printsStructures:Bool) {
+			abiTarget:String, printsStructures:Bool, allStructuresOpen:Bool, openStructures:Map<String, Bool>) {
 		this.declarations = declarations;
 		this.genericOwnerAliases = genericOwnerAliases;
 		this.abiTarget = abiTarget;
 		this.printsStructures = printsStructures;
+		this.allStructuresOpen = allStructuresOpen;
+		this.openStructures = openStructures;
 	}
 
 	/**
@@ -379,8 +386,21 @@ class ObjectInputs {
 
 	public function same(other:ObjectInputs):Bool {
 		if (declarations == null || other.declarations == null || other.declarations != declarations
-			|| other.abiTarget != abiTarget || other.printsStructures != printsStructures)
+			|| other.abiTarget != abiTarget || other.printsStructures != printsStructures
+			|| other.allStructuresOpen != allStructuresOpen)
 			return false;
+		if (other.openStructures != openStructures) {
+			var openCount = 0;
+			for (shape in openStructures.keys()) {
+				if (!other.openStructures.exists(shape))
+					return false;
+				openCount++;
+			}
+			for (_ in other.openStructures.keys())
+				openCount--;
+			if (openCount != 0)
+				return false;
+		}
 		var count = 0;
 		for (type => alias in genericOwnerAliases) {
 			if (other.genericOwnerAliases.get(type) != alias)
@@ -405,6 +425,8 @@ class FrontendCompilation {
 		var tables = throughTables(context, entryModule, token, rollbackModules, lowerToIr, indexSemantics);
 		if (tables.result != null)
 			return tables.result;
+		// The tables phase ends once its frame is gone: a dead slot there may still name the typed program it let go.
+		PhaseCollections.end("tables", context.options.phaseCollections);
 		var build = tables.build;
 		if (build == null)
 			throw new InternalError("The frontend ended with neither a result nor a build to lower");
@@ -570,6 +592,9 @@ class FrontendCompilation {
 			build.currentSpecializedOwners = [];
 			build.touchedModules = [];
 			build.keyPathUses = [];
+			build.openedStructures = [];
+			build.flippedStructures = null;
+			build.allStructuresOpenFlipped = false;
 			build.runtimeDependencies = [];
 			build.releasedBodies.truncate(0);
 			build.cachedNames = [];
@@ -590,7 +615,6 @@ class FrontendCompilation {
 				context.state.types.clear();
 			}
 		}
-		PhaseCollections.end("tables", context.options.phaseCollections);
 		return {result: null, build: build};
 	}
 

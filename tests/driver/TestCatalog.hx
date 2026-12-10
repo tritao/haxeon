@@ -81,6 +81,7 @@ class TestCatalog {
 		"WarmStageFactsMain",
 		"ManyValueArrayElementsMain",
 		"StructurePrinterWarmEditMain",
+		"StructureStorageWarmEditMain",
 		"EnumTextWarmEditMain",
 		"NonNullFieldWarmEditMain",
 		"StructuralWarmEditMain",

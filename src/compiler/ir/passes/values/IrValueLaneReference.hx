@@ -19,7 +19,8 @@ class IrValueLaneReference {
 
 	/** Target lowering checks that the chosen lane actually stores this type as a reference. */
 	public static function canCarry(type:IrType):Bool return switch type {
-		case Dyn, Bytes, ManagedBytes, Obj(_), Enum(_), Array(_), Iterator(_), Function(_, _), Virtual(_): true;
+		case Dyn, Bytes, ManagedBytes, Obj(_), Enum(_), Array(_), Iterator(_), Function(_, _), Virtual(_),
+			Structure(_): true;
 		case Abstract(name): name != TYPE_NAME;
 		case Nullable(inner): canCarry(inner) || switch inner {
 				case I32, I64, F32, F64, Bool: true;

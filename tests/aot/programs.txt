@@ -206,6 +206,7 @@ gc-stats
 generic-abstract
 generic-array-storage
 generic-callable-abi
+generic-extern-natives
 generic-class
 generic-constrained-owner-hash
 generic-constrained-owner-lookup-allocations

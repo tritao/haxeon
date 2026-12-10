@@ -320,7 +320,7 @@ class IrTagEscapeReader extends IrFunctionPass {
 
 	public function fieldType(type:IrType, field:String, ?current:IrFactReader):Null<IrType> {
 		var active = current != null ? current : reader, tables = lookups, key = switch type {
-			case Obj(_): typeKey(type);
+			case Obj(_) | Structure(_): typeKey(type);
 			default: null;
 		};
 		if (key == null)
@@ -555,7 +555,7 @@ class IrTagEscapeSignatures {
 	/** The declared type of `field` on an object of `type`, inherited ones included, or null. */
 	public function fieldType(type:IrType, field:String):Null<IrType> {
 		var name = switch type {
-			case Obj(name):
+			case Obj(name) | Structure(name):
 				name;
 			default:
 				return null;
@@ -911,6 +911,12 @@ class IrBodyTagEscapes {
 				var value = body.operand(row, 1), name = tagName(body.valueType(value));
 				if (name != null
 					&& isDyn(reads.fieldType(body.valueType(body.operand(row, 0)), body.symbol(row).name, reader)))
+					boxOperand(block, row, 1, value, name);
+			case IrOpcode.StructureSet:
+				var value = body.operand(row, 1), name = tagName(body.valueType(value));
+				if (name != null
+					&& isDyn(reads.fieldType(body.valueType(body.operand(row, 0)),
+					compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row), reader)))
 					boxOperand(block, row, 1, value, name);
 			case IrOpcode.GlobalSet:
 				var value = body.operand(row, 0), name = tagName(body.valueType(value));

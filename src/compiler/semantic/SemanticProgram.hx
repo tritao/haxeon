@@ -255,7 +255,7 @@ class SemanticProgram {
 			var methods = withSelectedBodies(decl.name, decl.methods, replacement.methods, selected, changedSignatures,
 				null);
 			forgetReplaced(decl.methods, methods);
-			var next:Dynamic = copyWithMethods(decl, methods);
+			var next = copyWithMethods(decl, methods);
 			// Keep validated field types while refreshing source-bearing initializer syntax.
 			Reflect.setField(next, "span", replacement.span);
 			Reflect.setField(next, "metadata", replacement.metadata);
@@ -264,7 +264,7 @@ class SemanticProgram {
 				if (fields[index] != decl.fields[index])
 					declarations.declaredTypes.forgetField(decl.fields[index]);
 			Reflect.setField(next, "fields", fields);
-			classes[index] = cast next;
+			classes[index] = next;
 			nextClassSources[index] = replacement;
 		}
 		if (!Maps.isEmpty(selectedAbstracts)) {
@@ -280,7 +280,7 @@ class SemanticProgram {
 						changedSignatures,
 						decl.typeParameters);
 					forgetReplaced(decl.methods, methods);
-					abstracts[index] = cast copyWithMethods(decl, methods);
+					abstracts[index] = copyWithMethods(decl, methods);
 				}
 			}
 		}
@@ -459,9 +459,9 @@ class SemanticProgram {
 	}
 
 	static function copyWithMethods<T>(declaration:T, methods:Array<AstFunction>):T {
-		var result:Dynamic = Reflect.copy(declaration);
+		var result = Reflect.copy(declaration) ?? throw new InternalError("A copy of a declaration is null");
 		Reflect.setField(result, "methods", methods);
-		return cast result;
+		return result;
 	}
 
 	static function withBody(signature:AstFunction, body:AstFunction):AstFunction {

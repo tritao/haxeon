@@ -185,7 +185,7 @@ static void realtime_string_buffer_reserve( realtime_string_buffer *buffer, int 
 	int capacity = buffer->capacity < 64 ? 64 : buffer->capacity;
 	while( capacity < needed ) {
 		if( capacity > 0x3FFFFFFF )
-			hl_error("StringBuf is too large");
+			hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
 		capacity *= 2;
 	}
 	uchar *data = (uchar *)hl_gc_alloc_noptr((size_t)capacity * sizeof(uchar));
@@ -207,7 +207,7 @@ HL_PRIM void HL_NAME(__string_buffer_add)( realtime_string_buffer *buffer, vstri
 	if( length <= 0 )
 		return;
 	if( length > 0x7FFFFFFF - buffer->length )
-		hl_error("StringBuf is too large");
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
 	realtime_string_buffer_reserve(buffer, buffer->length + length);
 	if( length == 1 )
 		buffer->data[buffer->length] = value->bytes[0];
@@ -559,8 +559,8 @@ HL_PRIM vstring *HL_NAME(__string_from_char_code)( int code ) {
 DEFINE_PRIM(_STRING,__string_from_char_code,_I32);
 
 HL_PRIM vstring *HL_NAME(__string_from_bytes)( vbyte *value, int length ) {
-	if( length < 0 ) hl_error("Negative string length");
-	if( value == NULL && length != 0 ) hl_error("Null string bytes");
+	if( length < 0 ) hl_error_kind(HL_ERROR_INVALID_LENGTH, "Negative string length");
+	if( value == NULL && length != 0 ) hl_error_kind(HL_ERROR_NULL_ACCESS, "Null string bytes");
 	for( int index = 0; index < length; index++ )
 		if( ((const uchar *)value)[index] == 0 ) hl_error("HashLink String cannot contain NUL; use Bytes for binary data");
 	return realtime_string_copy((const uchar *)value,length);
@@ -634,8 +634,6 @@ DEFINE_PRIM(_I32,__reflect_compare,_DYN _DYN);
    never fall back to comparing their allocation addresses. Entirely nullary
    enums have tag equality even without a generated conformance helper. */
 HL_PRIM bool HL_NAME(__dynamic_equal)(vdynamic *left, vdynamic *right) {
-	while( left != NULL && left->t->kind == HVIRTUAL && ((vvirtual*)left)->value != NULL ) left = ((vvirtual*)left)->value;
-	while( right != NULL && right->t->kind == HVIRTUAL && ((vvirtual*)right)->value != NULL ) right = ((vvirtual*)right)->value;
 	/* Abstract handles are boxed when erased. Compare callback handles, not the
 	   addresses of the independently allocated Dynamic wrappers. */
 	if( left != NULL && right != NULL && left->t->kind == HABSTRACT && right->t->kind == HABSTRACT

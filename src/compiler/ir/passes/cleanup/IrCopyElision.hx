@@ -71,7 +71,7 @@ class IrCopyElision {
 	static function canCarryIdentity(type:IrType):Bool
 		return switch type {
 			case Bytes, RawPtr, ManagedBytes, Dyn, TypeRef, Array(_), Enum(_), Obj(_), Abstract(_), Virtual(_),
-				Iterator(_), Function(_, _): true;
+				Structure(_), Iterator(_), Function(_, _): true;
 			case Nullable(element): canCarryIdentity(element);
 			case _: false;
 		};

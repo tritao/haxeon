@@ -14,6 +14,7 @@ import compiler.ir.model.Ir.IrObjectTools;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir;
+import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.semantic.SemanticSignature;
 
@@ -169,7 +170,7 @@ class IrReachability {
 
 	/**
 	 * Every type the functions and tables of `program` name, as `visit(owner, type)`: the types of a function's arguments, result and instruction outputs;
-	 * the types an instruction names without producing a value of them (a type value, the type operand of an enum intrinsic); the signatures of the
+	 * the types an instruction names without producing a value of them (a type value, the type operand of an enum intrinsic, the record a structure access tests); the signatures of the
 	 * natives and C natives; the globals; the payloads of the enums; the interface method signatures. The classes of `program.objects` are not listed
 	 * (`objectTypes`): the trim follows them from the classes named here, the check looks at every one.
 	 */
@@ -196,6 +197,12 @@ class IrReachability {
 						IrOpcode.EnumTagBox,
 						IrOpcode.EnumTagUnbox, IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
 						visit(fn.name, body.typeOperand(row));
+					// A structure access tests its object against the shape's record, which a `Dynamic` alone may have reached.
+					case IrOpcode.StructureGet, IrOpcode.StructureSet:
+						switch body.valueType(body.operand(row, 0)) {
+							case Structure(shape): visit(fn.name, Obj(shape));
+							default:
+						}
 					default:
 				}
 				row = body.nextRow(row);
@@ -366,6 +373,13 @@ class IrBodyEdges {
 						case Dyn: true;
 						default: false;
 					})): add(DYNAMIC_ITERATION, "", null);
+					// A structure access reads any other object by name, and a split field through its helper.
+					case IrOpcode.StructureGet, IrOpcode.StructureSet:
+						add(CALL, IrStructureAccess.byName(opcode), null);
+						add(CALL, IrStructureAccess.helper(body, row), null);
+						var split = IrStructureAccess.splitHelper(body, row);
+						if (split != null)
+							add(CALL, split, null);
 					case IrOpcode.MethodCall:
 						var method = body.symbol(row).name;
 						switch body.valueType(body.operand(row, 0)) {
@@ -587,6 +601,18 @@ class IrReachabilityWalk {
 						case Dyn: true;
 						default: false;
 					})): used.set("__array_get_any", true);
+					case IrOpcode.StructureGet, IrOpcode.StructureSet:
+						var byName = IrStructureAccess.byName(opcode),
+							helper = IrStructureAccess.helper(body, row),
+							split = IrStructureAccess.splitHelper(body, row);
+						used.set(byName, true);
+						pending.push(byName);
+						used.set(helper, true);
+						pending.push(helper);
+						if (split != null) {
+							used.set(split, true);
+							pending.push(split);
+						}
 					case IrOpcode.MethodCall if (!keepLiveClasses):
 						switch body.valueType(body.operand(row, 0)) {
 							case Obj(typeName):
@@ -720,6 +746,12 @@ class IrReachabilityWalk {
 				// Dynamic iterators read through the Array<Dynamic> element reader.
 				case IrOpcode.IteratorNext if (body.valueType(body.output(row)).match(Dyn)):
 					into.set("__array_get_any", true);
+				case IrOpcode.StructureGet, IrOpcode.StructureSet:
+					into.set(IrStructureAccess.byName(body.opcode(row)), true);
+					into.set(IrStructureAccess.helper(body, row), true);
+					var split = IrStructureAccess.splitHelper(body, row);
+					if (split != null)
+						into.set(split, true);
 				default:
 			}
 	}

@@ -1,6 +1,8 @@
 package compiler.backend.wasm.gc;
 
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.core.InternalError;
+import compiler.core.StdlibNames;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
@@ -183,10 +185,11 @@ class WasmGcDynamicArrays {
 
 	/**
 	 * The element of the arrays storage of `type` holds, when that storage records it (ADR 0034): every array of arrays but
-	 * one of `Array<Dynamic>`, which holds arrays of any storage. Null for any other type.
+	 * one of `Array<Dynamic>` (or of a structure, which is `Dynamic` at run time: `IrTypeTools.runtimeType`), which holds
+	 * arrays of any storage. Null for any other type.
 	 */
 	static function nestedElement(type:IrType):Null<IrType>
-		return switch type {
+		return switch IrTypeTools.runtimeType(type) {
 			case Array(Dyn): null;
 			case Array(element): element;
 			default: null;
@@ -328,9 +331,9 @@ class WasmGcDynamicArrays {
 			case "__array_insert_any":
 				valueOperation("insert", 0, [1], 2, result);
 			case "__array_pop_any":
-				take("pop", "Array.pop on an empty array", 0, result);
+				take("pop", "Array.pop on an empty array", EmptyPop, 0, result);
 			case "__array_shift_any":
-				take("shift", "Array.shift on an empty array", 0, result);
+				take("shift", "Array.shift on an empty array", EmptyShift, 0, result);
 			case "__array_remove_at_any":
 				removeAt(0, 1);
 			case "__array_concat_any":
@@ -478,12 +481,14 @@ class WasmGcDynamicArrays {
 		return result;
 	}
 
-	/** Throw the message as a Haxe exception, or trap when the program cannot catch one. */
-	function raise(message:Int):Void
-		push(throws ? [LocalGet(message), Throw(0)] : [Unreachable]);
+	/** Raises `failure` with the message in local `message` (`std.RuntimeError.raise`), or traps when the program cannot throw. */
+	function raise(message:Int, failure:WasmRuntimeFailure):Void {
+		var raise = throws ? functions.get(StdlibNames.RUNTIME_ERROR_RAISE) : null;
+		push(raise == null ? [Unreachable] : [I32Const(failure.kind()), LocalGet(message), Call(raise), Unreachable]);
+	}
 
-	function raiseText(text:String):Void
-		raise(literal(text));
+	function raiseText(text:String, failure:WasmRuntimeFailure):Void
+		raise(literal(text), failure);
 
 	/** Haxe spelling for array diagnostics, as `realtime_array_type_name` prints it. */
 	static function staticTypeName(type:IrType):String
@@ -579,7 +584,7 @@ class WasmGcDynamicArrays {
 	}
 
 	function raiseCast(valueLocal:Int, typeLocal:Int):Void
-		raise(callShared(CAST_MESSAGE, [valueLocal, typeLocal]));
+		raise(callShared(CAST_MESSAGE, [valueLocal, typeLocal]), InvalidCast);
 
 	// Conversions between dynamic values and element storage.
 
@@ -662,7 +667,7 @@ class WasmGcDynamicArrays {
 						typeName(elementType(result)),
 						literal(" -> "),
 						typeName(nestedType)
-					]));
+					]), ElementTypeMismatch);
 					push([
 						End,
 						LocalGet(result),
@@ -774,17 +779,7 @@ class WasmGcDynamicArrays {
 	function checkCast(array:Int, target:Int, result:Int):Void {
 		push([LocalGet(array), LocalSet(result), LocalGet(array), RefIsNull, I32Eqz, If(null)]);
 		var current = elementType(array);
-		push([
-			LocalGet(current),
-			LocalGet(target),
-			I32Eq,
-			LocalGet(target),
-			I32Const(typeId(Dyn)),
-			I32Eq,
-			I32Or,
-			I32Eqz,
-			If(null)
-		]);
+		push([LocalGet(current), LocalGet(target), I32Eq, I32Eqz, If(null)]);
 		push([LocalGet(current), I32Const(typeId(Dyn)), I32Eq, If(null)]);
 		retype(array, target);
 		body.push(Else);
@@ -793,7 +788,7 @@ class WasmGcDynamicArrays {
 			typeName(current),
 			literal(" -> "),
 			typeName(target)
-		]));
+		]), ElementTypeMismatch);
 		push([End, End, End]);
 	}
 
@@ -850,7 +845,7 @@ class WasmGcDynamicArrays {
 				literal(" is "),
 				valueTypeName(valueLocal),
 				literal(")")
-			]));
+			]), ElementTypeMismatch);
 			body.push(End);
 		});
 		push([LocalGet(source), ArrayLen, ArrayNewDefault(storageType), LocalSet(converted)]);
@@ -872,7 +867,7 @@ class WasmGcDynamicArrays {
 		push([LocalGet(index), I32Const(0), I32LtS, LocalGet(index)]);
 		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()));
 		push([I32LtS, I32Eqz, I32Or, If(null)]);
-		raiseText("Array index out of bounds");
+		raiseText("Array index out of bounds", IndexOutOfBounds);
 		body.push(End);
 	}
 
@@ -898,7 +893,7 @@ class WasmGcDynamicArrays {
 				RefIsNull,
 				If(null)
 			]);
-			raiseText("Missing inline value array read bridge");
+			raiseText("Missing inline value array read bridge", InvalidValueArrayLayout);
 			push([
 				End,
 				LocalGet(array),
@@ -935,7 +930,7 @@ class WasmGcDynamicArrays {
 				RefIsNull,
 				If(null)
 			]);
-			raiseText("Missing inline value array type bridge");
+			raiseText("Missing inline value array type bridge", InvalidValueArrayLayout);
 			push([
 				End,
 				LocalGet(valueLocal),
@@ -948,7 +943,7 @@ class WasmGcDynamicArrays {
 				I32Eqz,
 				If(null)
 			]);
-			raiseText("Array element type mismatch");
+			raiseText("Array element type mismatch", ElementTypeMismatch);
 			push([
 				End,
 				LocalGet(array),
@@ -986,7 +981,7 @@ class WasmGcDynamicArrays {
 				RefIsNull,
 				If(null)
 			]);
-			raiseText("Missing inline value array type bridge");
+			raiseText("Missing inline value array type bridge", InvalidValueArrayLayout);
 			push([
 				End,
 				LocalGet(valueLocal),
@@ -999,7 +994,7 @@ class WasmGcDynamicArrays {
 				I32Eqz,
 				If(null)
 			]);
-			raiseText("Array element type mismatch");
+			raiseText("Array element type mismatch", ElementTypeMismatch);
 			push([End]);
 			if (operation == "push")
 				push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([LocalSet(position)]));
@@ -1030,9 +1025,9 @@ class WasmGcDynamicArrays {
 	}
 
 	/** pop and shift: box the removed element returned by the concrete operation. */
-	function take(operation:String, emptyMessage:String, array:Int, result:Int):Void {
+	function take(operation:String, emptyMessage:String, empty:WasmRuntimeFailure, array:Int, result:Int):Void {
 		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([I32Const(0), I32LeS, If(null)]));
-		raiseText(emptyMessage);
+		raiseText(emptyMessage, empty);
 		body.push(End);
 		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
 			var position = allocateLocal(I32),
@@ -1145,7 +1140,7 @@ class WasmGcDynamicArrays {
 				I32Eqz,
 				If(null)
 			]));
-			raiseText("Array is too large");
+			raiseText("Array is too large", ValueArrayTooLarge);
 			push([End]);
 			push(loadField(left, WasmGcTypePlan.arrayLengthFieldIndex()));
 			push(loadField(right, WasmGcTypePlan.arrayLengthFieldIndex()).concat([I32Add, LocalSet(total)]));
@@ -1248,7 +1243,7 @@ class WasmGcDynamicArrays {
 
 	function resize(array:Int, length:Int):Void {
 		push([LocalGet(length), I32Const(0), I32LtS, If(null)]);
-		raiseText("Array.resize length must be non-negative");
+		raiseText("Array.resize length must be non-negative", NegativeResize);
 		body.push(End);
 		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions))
 			push([

@@ -655,8 +655,10 @@ class BodyTyper implements BodyTyping {
 		return session.representation.boundaryCast(value, target);
 
 	/** `value` cast to `target` at `span`, of substituted types, as an unsafe `cast` makes it (`GenericElaboration`). */
-	public function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression
+	public function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression {
+		conversionResolver.recordStructureOpenings(value.type, target);
 		return conversionResolver.adaptFunction(value, target, span);
+	}
 
 	/** `value` bound to a new location of `target`, a substituted type, as `ValueCopy.bind` makes it (`GenericElaboration`). */
 	public function elaborateBinding(value:TypedExpression, target:CompilerType):TypedExpression
@@ -5164,9 +5166,8 @@ class BodyTyper implements BodyTyping {
 		return null;
 	}
 
-	/** Generates the `Dynamic` to structure copies requested and not in `generated` yet (`DynamicStructureGenerator`). */
-	public function generateDynamicStructures(generated:Map<String, TypedFunction>):Array<TypedFunction>
-		return DynamicStructureGenerator.generate(session, conversionResolver, generated);
+	function registerAnonymousTypes(type:CompilerType):Void
+		anonymousTypeRegistry.register(type);
 
 	static function statementSpan(statement:AstStatement):SourceSpan
 		return switch statement {

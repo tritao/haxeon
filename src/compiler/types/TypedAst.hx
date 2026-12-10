@@ -326,9 +326,6 @@ enum TypeTestKind {
 
 	/** `Std.isExactType`: of the class itself, not a subclass. */
 	Exact;
-
-	/** An object, never null, of exactly the target's type: a structure's record, whose layout typed reads rely on. */
-	ExactObject;
 }
 
 typedef TypedObjectField = {
@@ -876,6 +873,9 @@ typedef TypedProgram = {
 	final functions:Array<TypedFunction>;
 	final closurePlan:TypedClosurePlan;
 	final anonymousTypes:Array<TypedAnonymous>;
+
+	/** Structure shapes opened by conversions from Dynamic or another type (ADR 0040). */
+	@:optional final openStructures:Null<Map<String, Bool>>;
 
 	final natives:Array<TypedNative>;
 

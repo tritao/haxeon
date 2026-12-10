@@ -87,22 +87,19 @@ static int32_t realtime_lane_prepare_write(varray * v0, int32_t v1, bool v2, boo
 	int32_t v4;
 	int32_t v5;
 	bool v6;
-	int32_t v15;
-	bool v16;
-	int32_t v26;
-	int32_t p26;
+	int32_t v14;
+	bool v15;
+	int32_t v23;
+	int32_t p23;
+	int32_t v9;
 	int32_t v10;
 	int32_t v11;
-	int32_t v12;
-	int32_t v14;
+	int32_t v13;
 	int32_t v7;
-	vdynamic * v9;
-	bool v20;
-	int32_t v17;
-	vdynamic * v19;
-	int32_t v24;
+	bool v18;
+	int32_t v16;
 	int32_t v21;
-	vdynamic * v23;
+	int32_t v19;
 	goto block_0;
 block_0:
 	v4 = realtime_lane_storage_length(v0);
@@ -112,75 +109,68 @@ block_1:
 	v6 = v4 < v5;
 	if (v6) { goto block_4; } else { goto block_5; }
 block_2:
-	v15 = 0;
-	v16 = v15 <= v1;
-	if (v16) { goto block_6; } else { goto block_7; }
+	v14 = 0;
+	v15 = v14 <= v1;
+	if (v15) { goto block_6; } else { goto block_7; }
 block_3:
-	return v26;
+	return v23;
 block_4:
-	v10 = 1;
-	v11 = (int32_t)((uint32_t)v4 + (uint32_t)v10);
-	v12 = realtime_lane_capacity_for(v0, v11);
-	realtime_lane_storage_replace_capacity(v0, v12, v3);
-	v14 = realtime_lane_insert(v0, v1);
-	p26 = v14; v26 = p26; goto block_3;
+	v9 = 1;
+	v10 = (int32_t)((uint32_t)v4 + (uint32_t)v9);
+	v11 = realtime_lane_capacity_for(v0, v10);
+	realtime_lane_storage_replace_capacity(v0, v11, v3);
+	v13 = realtime_lane_insert(v0, v1);
+	p23 = v13; v23 = p23; goto block_3;
 block_5:
 	v7 = 2;
 	realtime_lane_storage_fail(v7);
-	v9 = NULL;
-	hl_throw(v9); abort();
+	abort();
 block_6:
-	v20 = v1 < v4;
-	if (v20) { goto block_8; } else { goto block_9; }
+	v18 = v1 < v4;
+	if (v18) { goto block_8; } else { goto block_9; }
 block_7:
-	v17 = 0;
-	realtime_lane_storage_fail(v17);
-	v19 = NULL;
-	hl_throw(v19); abort();
+	v16 = 0;
+	realtime_lane_storage_fail(v16);
+	abort();
 block_8:
-	v24 = realtime_lane_capacity_for(v0, v4);
-	realtime_lane_storage_replace_capacity(v0, v24, v3);
-	p26 = v1; v26 = p26; goto block_3;
+	v21 = realtime_lane_capacity_for(v0, v4);
+	realtime_lane_storage_replace_capacity(v0, v21, v3);
+	p23 = v1; v23 = p23; goto block_3;
 block_9:
-	v21 = 0;
-	realtime_lane_storage_fail(v21);
-	v23 = NULL;
-	hl_throw(v23); abort();
+	v19 = 0;
+	realtime_lane_storage_fail(v19);
+	abort();
 }
 
 static void realtime_lane_clear_element(varray * v0, int32_t v1) {
 	int32_t v2;
 	bool v3;
-	int32_t v7;
-	bool v8;
+	int32_t v6;
+	bool v7;
 	int32_t v4;
-	vdynamic * v6;
-	int32_t v12;
-	int32_t v9;
-	vdynamic * v11;
+	int32_t v10;
+	int32_t v8;
 	goto block_0;
 block_0:
 	v2 = 0;
 	v3 = v2 <= v1;
 	if (v3) { goto block_1; } else { goto block_2; }
 block_1:
-	v7 = realtime_lane_storage_length(v0);
-	v8 = v1 < v7;
-	if (v8) { goto block_3; } else { goto block_4; }
+	v6 = realtime_lane_storage_length(v0);
+	v7 = v1 < v6;
+	if (v7) { goto block_3; } else { goto block_4; }
 block_2:
 	v4 = 0;
 	realtime_lane_storage_fail(v4);
-	v6 = NULL;
-	hl_throw(v6); abort();
+	abort();
 block_3:
-	v12 = 1;
-	realtime_lane_clear_range(v0, v1, v12);
+	v10 = 1;
+	realtime_lane_clear_range(v0, v1, v10);
 	return;
 block_4:
-	v9 = 0;
-	realtime_lane_storage_fail(v9);
-	v11 = NULL;
-	hl_throw(v11); abort();
+	v8 = 0;
+	realtime_lane_storage_fail(v8);
+	abort();
 }
 
 static void realtime_lane_clear_range(varray * v0, int32_t v1, int32_t v2) {
@@ -284,31 +274,29 @@ block_11:
 static void realtime_lane_resize(varray * v0, int32_t v1) {
 	int32_t v2;
 	bool v3;
-	int32_t v7;
-	bool v8;
+	int32_t v6;
+	bool v7;
 	int32_t v4;
-	vdynamic * v6;
-	int32_t v10;
+	int32_t v9;
 	goto block_0;
 block_0:
 	v2 = 0;
 	v3 = v2 <= v1;
 	if (v3) { goto block_1; } else { goto block_2; }
 block_1:
-	v7 = realtime_lane_storage_length(v0);
-	v8 = v7 < v1;
-	if (v8) { goto block_3; } else { goto block_4; }
+	v6 = realtime_lane_storage_length(v0);
+	v7 = v6 < v1;
+	if (v7) { goto block_3; } else { goto block_4; }
 block_2:
 	v4 = 1;
 	realtime_lane_storage_fail(v4);
-	v6 = NULL;
-	hl_throw(v6); abort();
+	abort();
 block_3:
 	realtime_lane_reserve(v0, v1);
 	goto block_5;
 block_4:
-	v10 = (int32_t)((uint32_t)v7 - (uint32_t)v1);
-	realtime_lane_clear_range(v0, v1, v10);
+	v9 = (int32_t)((uint32_t)v6 - (uint32_t)v1);
+	realtime_lane_clear_range(v0, v1, v9);
 	goto block_5;
 block_5:
 	realtime_lane_storage_publish_length(v0, v1);
@@ -319,27 +307,26 @@ static int32_t realtime_lane_insert(varray * v0, int32_t v1) {
 	int32_t v2;
 	int32_t v3;
 	bool v4;
-	int32_t v8;
-	bool v9;
+	int32_t v7;
+	bool v8;
 	int32_t v5;
-	vdynamic * v7;
+	int32_t v9;
 	int32_t v10;
+	int32_t p10;
 	int32_t v11;
-	int32_t p11;
-	int32_t v12;
-	bool v13;
+	bool v12;
+	int32_t v13;
 	int32_t v14;
-	int32_t v15;
-	int32_t p15;
-	bool v16;
+	int32_t p14;
+	bool v15;
+	int32_t v16;
+	int32_t p16;
 	int32_t v17;
-	int32_t p17;
 	int32_t v18;
-	int32_t v19;
+	int32_t v21;
 	int32_t v22;
 	int32_t v23;
-	int32_t v24;
-	int32_t v26;
+	int32_t v25;
 	goto block_0;
 block_0:
 	v2 = realtime_lane_storage_length(v0);
@@ -347,63 +334,60 @@ block_0:
 	v4 = v2 < v3;
 	if (v4) { goto block_1; } else { goto block_2; }
 block_1:
-	v8 = 0;
-	v9 = v1 < v8;
-	if (v9) { goto block_3; } else { goto block_4; }
+	v7 = 0;
+	v8 = v1 < v7;
+	if (v8) { goto block_3; } else { goto block_4; }
 block_2:
 	v5 = 2;
 	realtime_lane_storage_fail(v5);
-	v7 = NULL;
-	hl_throw(v7); abort();
+	abort();
 block_3:
-	v10 = (int32_t)((uint32_t)v1 + (uint32_t)v2);
-	p11 = v10; v11 = p11; goto block_5;
+	v9 = (int32_t)((uint32_t)v1 + (uint32_t)v2);
+	p10 = v9; v10 = p10; goto block_5;
 block_4:
-	p11 = v1; v11 = p11; goto block_5;
+	p10 = v1; v10 = p10; goto block_5;
 block_5:
-	v12 = 0;
-	v13 = v11 < v12;
-	if (v13) { goto block_6; } else { goto block_7; }
+	v11 = 0;
+	v12 = v10 < v11;
+	if (v12) { goto block_6; } else { goto block_7; }
 block_6:
-	v14 = 0;
-	p15 = v14; v15 = p15; goto block_8;
+	v13 = 0;
+	p14 = v13; v14 = p14; goto block_8;
 block_7:
-	p15 = v11; v15 = p15; goto block_8;
+	p14 = v10; v14 = p14; goto block_8;
 block_8:
-	v16 = v2 < v15;
-	if (v16) { goto block_9; } else { goto block_10; }
+	v15 = v2 < v14;
+	if (v15) { goto block_9; } else { goto block_10; }
 block_9:
-	p17 = v2; v17 = p17; goto block_11;
+	p16 = v2; v16 = p16; goto block_11;
 block_10:
-	p17 = v15; v17 = p17; goto block_11;
+	p16 = v14; v16 = p16; goto block_11;
 block_11:
-	v18 = 1;
-	v19 = (int32_t)((uint32_t)v2 + (uint32_t)v18);
-	realtime_lane_reserve(v0, v19);
-	realtime_lane_storage_publish_length(v0, v19);
-	v22 = 1;
-	v23 = (int32_t)((uint32_t)v17 + (uint32_t)v22);
-	v24 = (int32_t)((uint32_t)v2 - (uint32_t)v17);
-	realtime_lane_move(v0, v23, v0, v17, v24);
-	v26 = 1;
-	realtime_lane_clear_range(v0, v17, v26);
-	return v17;
+	v17 = 1;
+	v18 = (int32_t)((uint32_t)v2 + (uint32_t)v17);
+	realtime_lane_reserve(v0, v18);
+	realtime_lane_storage_publish_length(v0, v18);
+	v21 = 1;
+	v22 = (int32_t)((uint32_t)v16 + (uint32_t)v21);
+	v23 = (int32_t)((uint32_t)v2 - (uint32_t)v16);
+	realtime_lane_move(v0, v22, v0, v16, v23);
+	v25 = 1;
+	realtime_lane_clear_range(v0, v16, v25);
+	return v16;
 }
 
 static void realtime_lane_remove_at(varray * v0, int32_t v1) {
 	int32_t v2;
 	int32_t v3;
 	bool v4;
-	bool v8;
+	bool v7;
 	int32_t v5;
-	vdynamic * v7;
+	int32_t v10;
+	int32_t v11;
 	int32_t v12;
-	int32_t v13;
 	int32_t v14;
-	int32_t v16;
-	int32_t v17;
-	int32_t v9;
-	vdynamic * v11;
+	int32_t v15;
+	int32_t v8;
 	goto block_0;
 block_0:
 	v2 = realtime_lane_storage_length(v0);
@@ -411,27 +395,25 @@ block_0:
 	v4 = v3 <= v1;
 	if (v4) { goto block_1; } else { goto block_2; }
 block_1:
-	v8 = v1 < v2;
-	if (v8) { goto block_3; } else { goto block_4; }
+	v7 = v1 < v2;
+	if (v7) { goto block_3; } else { goto block_4; }
 block_2:
 	v5 = 0;
 	realtime_lane_storage_fail(v5);
-	v7 = NULL;
-	hl_throw(v7); abort();
+	abort();
 block_3:
-	v12 = 1;
-	v13 = (int32_t)((uint32_t)v1 + (uint32_t)v12);
-	v14 = (int32_t)((uint32_t)v2 - (uint32_t)v13);
-	realtime_lane_move(v0, v1, v0, v13, v14);
-	v16 = 1;
-	v17 = (int32_t)((uint32_t)v2 - (uint32_t)v16);
-	realtime_lane_resize(v0, v17);
+	v10 = 1;
+	v11 = (int32_t)((uint32_t)v1 + (uint32_t)v10);
+	v12 = (int32_t)((uint32_t)v2 - (uint32_t)v11);
+	realtime_lane_move(v0, v1, v0, v11, v12);
+	v14 = 1;
+	v15 = (int32_t)((uint32_t)v2 - (uint32_t)v14);
+	realtime_lane_resize(v0, v15);
 	return;
 block_4:
-	v9 = 0;
-	realtime_lane_storage_fail(v9);
-	v11 = NULL;
-	hl_throw(v11); abort();
+	v8 = 0;
+	realtime_lane_storage_fail(v8);
+	abort();
 }
 
 static varray * realtime_lane_copy(varray * v0) {
@@ -552,50 +534,46 @@ block_21:
 
 static varray * realtime_lane_concat(varray * v0, varray * v1) {
 	bool v2;
+	int32_t v5;
 	int32_t v6;
 	int32_t v7;
 	int32_t v8;
-	int32_t v9;
-	bool v10;
+	bool v9;
 	int32_t v3;
-	vdynamic * v5;
+	int32_t v12;
+	varray * v13;
 	int32_t v14;
-	varray * v15;
-	int32_t v16;
+	int32_t v15;
 	int32_t v17;
-	int32_t v19;
-	int32_t v11;
-	vdynamic * v13;
+	int32_t v10;
 	goto block_0;
 block_0:
 	v2 = realtime_lane_storage_compatible(v0, v1);
 	if (v2) { goto block_1; } else { goto block_2; }
 block_1:
-	v6 = realtime_lane_storage_length(v0);
-	v7 = realtime_lane_storage_length(v1);
-	v8 = 2147483647;
-	v9 = (int32_t)((uint32_t)v8 - (uint32_t)v6);
-	v10 = v7 <= v9;
-	if (v10) { goto block_3; } else { goto block_4; }
+	v5 = realtime_lane_storage_length(v0);
+	v6 = realtime_lane_storage_length(v1);
+	v7 = 2147483647;
+	v8 = (int32_t)((uint32_t)v7 - (uint32_t)v5);
+	v9 = v6 <= v8;
+	if (v9) { goto block_3; } else { goto block_4; }
 block_2:
 	v3 = 3;
 	realtime_lane_storage_fail(v3);
-	v5 = NULL;
-	hl_throw(v5); abort();
+	abort();
 block_3:
-	v14 = (int32_t)((uint32_t)v6 + (uint32_t)v7);
-	v15 = realtime_lane_storage_new_like(v0, v14);
-	v16 = 0;
+	v12 = (int32_t)((uint32_t)v5 + (uint32_t)v6);
+	v13 = realtime_lane_storage_new_like(v0, v12);
+	v14 = 0;
+	v15 = 0;
+	realtime_lane_move(v13, v14, v0, v15, v5);
 	v17 = 0;
-	realtime_lane_move(v15, v16, v0, v17, v6);
-	v19 = 0;
-	realtime_lane_move(v15, v6, v1, v19, v7);
-	return v15;
+	realtime_lane_move(v13, v5, v1, v17, v6);
+	return v13;
 block_4:
-	v11 = 2;
-	realtime_lane_storage_fail(v11);
-	v13 = NULL;
-	hl_throw(v13); abort();
+	v10 = 2;
+	realtime_lane_storage_fail(v10);
+	abort();
 }
 
 static varray * realtime_lane_splice(varray * v0, int32_t v1, int32_t v2) {

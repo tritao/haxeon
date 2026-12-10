@@ -10,6 +10,7 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.TypeKey;
+import compiler.ir.names.IrRuntimeFailure;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -64,11 +65,17 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		this.builder = builder;
 	}
 
-	public static function rewrite(functions:Array<IrFunction>, objects:Array<IrObject>, checkObjects:Bool,
-			?existingFunctions:Array<IrFunction>,
-			checkValueObjects:Bool = false, checkFunctionCasts:Bool = false):Array<IrFunction>
-		return IrFunctionStages.apply(STAGE, new IrCheckedDynamicCasts(IrProgramIndex.ofTables(objects), checkObjects,
-			existingFunctions, checkValueObjects, checkFunctionCasts), functions);
+	/** The stage run apart from a stage list; the helpers' failure is declared in `natives` when any was made. */
+	public static function rewrite(functions:Array<IrFunction>, objects:Array<IrObject>, natives:Array<IrNative>,
+			checkObjects:Bool, ?existingFunctions:Array<IrFunction>, checkValueObjects:Bool = false,
+			checkFunctionCasts:Bool = false):Array<IrFunction> {
+		var pass = new IrCheckedDynamicCasts(IrProgramIndex.ofTables(objects), checkObjects, existingFunctions,
+			checkValueObjects, checkFunctionCasts),
+			result = IrFunctionStages.apply(STAGE, pass, functions);
+		if (pass.madeHelpers())
+			IrRuntimeFailure.declare(natives);
+		return result;
+	}
 
 	/** The functions the helpers must not be made again for: `functions`, after the existing ones. */
 	function index(functions:Array<IrFunction>):Void {
@@ -137,10 +144,12 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	 * `rewrite` run apart from a stage list, in the stage `stage`: a checked cast becomes a call of its helper in place, in the body
 	 * itself, or a copy when a cache holds it. The helpers are built as functions and encoded. With `stageMemos` each function's
 	 * rewrite is derived from its version and the declarations it read (`IrFunctionStages.derived`), and so are the helpers.
+	 * The helpers fail through `IrRuntimeFailure`, which is declared in `natives` when any was made.
 	 */
 	public static function rewriteBodies(stage:String, functions:Array<IrFunction>, index:IrProgramIndex,
 			checkObjects:Bool, existingFunctions:Null<Array<IrFunction>>, checkValueObjects:Bool,
-			checkFunctionCasts:Bool, builder:IrBodyBuilder, ?stageMemos:IrStageMemos):Array<IrFunction> {
+			checkFunctionCasts:Bool, natives:Null<Array<IrNative>>, builder:IrBodyBuilder,
+			?stageMemos:IrStageMemos):Array<IrFunction> {
 		var pass = new IrCheckedDynamicCasts(index, checkObjects, existingFunctions, checkValueObjects,
 			checkFunctionCasts, stage, stageMemos, builder);
 		pass.index(functions);
@@ -151,6 +160,8 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 				IrFunctionStages.derived(stage, fn.name, pass, stageMemos == null ? 0 : fn.version, stageMemos,
 				builder, reader -> pass.rewriteBody(fn, reader))
 		];
+		if (natives != null && pass.madeHelpers())
+			IrRuntimeFailure.declare(natives);
 		return rewritten.concat(pass.generated);
 	}
 
@@ -217,10 +228,23 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 				{checked: inner, name: IrTypeIdentity.text(inner), allowNull: true};
 			case Virtual(name):
 				{checked: type, name: name, allowNull: true};
+			// Where the target checks no cast itself, every reference a Dynamic can hold is checked as an object is.
+			case Bytes if (checkObjects):
+				{checked: type, name: "String", allowNull: true};
+			case Nullable(Bytes) if (checkObjects):
+				{checked: Bytes, name: "String", allowNull: true};
+			case Enum(name) if (checkObjects):
+				{checked: type, name: name, allowNull: true};
+			case Nullable(inner = Enum(name)) if (checkObjects):
+				{checked: inner, name: name, allowNull: true};
 			default: null;
 		};
 
 	final helperByType:Map<Int, Null<String>> = [];
+
+	/** Whether the pass made a helper, which fails through `IrRuntimeFailure`. */
+	public function madeHelpers():Bool
+		return helpers.keys().hasNext();
 
 	/** The helper that checks a cast from `Dyn` to `type`, made the first time it is asked for; null when the cast is not checked. */
 	function helperFor(type:IrType):Null<String> {
@@ -262,7 +286,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			builder.select(accepted);
 			builder.returnValue(builder.safeCast(input, type));
 			builder.select(rejected);
-			builder.throwValue(builder.toDyn(builder.constString('Invalid cast to $label')));
+			IrRuntimeFailure.fail(builder, IrRuntimeFailure.INVALID_CAST, 'Invalid cast to $label');
 			return builder.finish(name, type, Provider(TypeKey.of(type), ProviderOperation.CheckedCast));
 		}
 		generated.push(IrFunctionStages.derived(stage, name, this, IrFunctionStages.FROM_NAME, stageMemos, builder,

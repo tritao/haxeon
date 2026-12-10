@@ -84,6 +84,9 @@ enum abstract HlOpcode(Int) from Int to Int {
 	var EndCleanupTrap = 103;
 	/** An area of a constant number of bytes in the function's own frame (results come back through one). */
 	var StackArea = 104;
+	/** A field of a structure value, in place on its shape's record, else through a reader or writer (the fork's own). */
+	var StructGet = 105;
+	var StructSet = 106;
 	var ToVirtual = 65;
 
 	// Opcodes Haxeon does not emit; HlModuleReader decodes them in modules other compilers wrote.

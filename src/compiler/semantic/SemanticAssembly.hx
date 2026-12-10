@@ -27,6 +27,7 @@ private typedef CanonicalModuleJob = {
 	final importedTypes:Map<String, String>;
 	final packageTypes:Null<Array<Map<String, String>>>;
 	final weight:Int;
+	final leftOut:Array<compiler.semantic.TargetOnly.LeftOutDeclaration>;
 }
 
 private typedef CanonicalModuleResult = {
@@ -417,7 +418,8 @@ class SemanticAssembly {
 				ast: ast,
 				importedTypes: importedTypes,
 				packageTypes: packageTypes,
-				weight: state.source.text.length
+				weight: state.source.text.length,
+				leftOut: state.leftOut
 			};
 		}
 		function runCanonicalJobs(batch:Array<CanonicalModuleJob>):Array<Null<CanonicalModuleResult>> {
@@ -1780,6 +1782,11 @@ class SemanticAssembly {
 				locals.set(field.name, true);
 		var ownedBuilder = sharedBuilder == null;
 		var bodyBuilder = ownedBuilder ? new compiler.syntax.AstBody.AstBodyBuilder() : sharedBuilder;
+		// A module-level one `@:only` left out of this target is still the module's name, so a use reaches the error naming
+		// its targets.
+		for (declaration in job.leftOut)
+			if (declaration.moduleLevel)
+				locals.set(declaration.member, true);
 		for (interfaceDecl in ast.interfaces)
 			localInterfaces.push(ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName, name,
 				entryModule, locals, bodyBuilder));

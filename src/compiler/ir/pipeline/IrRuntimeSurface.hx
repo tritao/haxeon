@@ -1,5 +1,7 @@
 package compiler.ir.pipeline;
 
+import compiler.core.StdlibNames;
+
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.gen.IrGenerator;
@@ -287,6 +289,9 @@ class IrRuntimeSurface {
 		// A sized integer boxes with its width (`IrInstructions.toDynSized`).
 		if (needFlags & IrRuntimeNeeds.SIZED_BOX != 0)
 			IrInstructions.declareSizedBoxes(program.natives);
+		if (needFlags & IrRuntimeNeeds.RUNTIME_FAIL != 0
+			&& !hasNative(natives, compiler.ir.names.IrRuntimeFailure.NAME))
+			compiler.ir.names.IrRuntimeFailure.declare(program.natives);
 		if (needFlags & IrRuntimeNeeds.DYNAMIC_OBJECT_TYPE_ID != 0 && !hasNative(natives, "__dynamic_object_type_id"))
 			program.natives.push({
 				name: "__dynamic_object_type_id",
@@ -561,8 +566,12 @@ class IrRuntimeSurface {
 		if (mainFunction == null)
 			throw new InternalError('IR program has no executable entry point "${entryPoint == null ? "main" : entryPoint}"');
 		var hasInit = staticInitializers != null && Lambda.exists(staticInitializers, fn -> fn.name == "__init");
+		var hasRuntimeErrorInstall = Lambda.exists(allFunctions, fn -> fn.name == StdlibNames.RUNTIME_ERROR_INSTALL);
 		function makeEntry():IrFunction {
 			var entry = new IrBuilder();
+			// First, so a failed runtime check anywhere after, initialization included, throws a `RuntimeError` (ADR 0033).
+			if (hasRuntimeErrorInstall)
+				entry.call(StdlibNames.RUNTIME_ERROR_INSTALL, [], Void);
 			// The initializers can be a live build's field migrations alone, with no static initialization to run (`__init`).
 			if (hasInit)
 				entry.call("__init", [], Void);
@@ -578,7 +587,7 @@ class IrRuntimeSurface {
 		if (stageMemos == null)
 			return makeEntry();
 		var entryHelper = new compiler.ir.pipeline.IrDerivedHelpers("runtime-surface", stageMemos);
-		var entrySpec = (hasInit ? "1:" : "0:") + mainFunction.name + ":"
+		var entrySpec = (hasRuntimeErrorInstall ? "1:" : "0:") + (hasInit ? "1:" : "0:") + mainFunction.name + ":"
 			+ compiler.ir.model.IrTypeIdentity.text(mainFunction.result);
 		entryHelper.print = (_, _) -> entrySpec;
 		return entryHelper.make("__entry", reader -> {
@@ -803,6 +812,7 @@ class IrRuntimeNeeds {
 	public static inline final C_NATIVES = 32768;
 	public static inline final SIZED_BOX = 65536;
 	public static inline final MAP_WALK = 131072;
+	public static inline final RUNTIME_FAIL = 262144;
 
 	public var flags(default, null) = 0;
 	public final fastPaths:Array<String> = [];
@@ -886,6 +896,8 @@ class IrRuntimeNeeds {
 			flags |= MAP_WALK;
 		if (name == "__dynamic_object_type_id")
 			flags |= DYNAMIC_OBJECT_TYPE_ID;
+		if (name == compiler.ir.names.IrRuntimeFailure.NAME)
+			flags |= RUNTIME_FAIL;
 		if (name == "__std_is_exact_type")
 			flags |= EXACT_TYPE_TEST;
 		if (StringTools.startsWith(name, IrInstructions.SIZED_BOX_PREFIX))
@@ -948,6 +960,9 @@ class IrRuntimeNeeds {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
+					// A structure access tests its object's class wherever it is expanded (`IrStructureDemotion`).
+					case IrOpcode.StructureGet, IrOpcode.StructureSet:
+						flags |= OBJECT_EXACT_TYPE_TEST;
 					case IrOpcode.Call:
 						once(needs.calls, body.symbol(row).name);
 					// Dynamic iterators read through the storage element type, like Array<Dynamic> reads.

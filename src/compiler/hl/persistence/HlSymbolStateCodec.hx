@@ -18,7 +18,7 @@ class HlSymbolStateCodec {
 		var out = new BytesOutput();
 		out.bigEndian = false;
 		out.writeString("HSS");
-		out.writeByte(1);
+		out.writeByte(2);
 		writeInts(out, state.ints);
 		writeStrings(out, state.strings);
 		writeFloats(out, state.floats);
@@ -28,7 +28,6 @@ class HlSymbolStateCodec {
 		writeMap(out, state.globalIndices);
 		writeMap(out, state.objectIndices);
 		writeNested(out, state.objectMethodIndices);
-		writeNested(out, state.interfaceMethodIndices);
 		return out.getBytes();
 	}
 
@@ -36,7 +35,7 @@ class HlSymbolStateCodec {
 		var input = new BytesInput(bytes);
 		input.bigEndian = false;
 		try {
-			if (input.readString(3) != "HSS" || input.readByte() != 1)
+			if (input.readString(3) != "HSS" || input.readByte() != 2)
 				throw new InternalError("Invalid HashLink symbol state");
 			var ints = readInts(input),
 				strings = readStrings(input, bytes.length),
@@ -47,8 +46,7 @@ class HlSymbolStateCodec {
 				typeIndices = readMap(input, bytes.length),
 				globalIndices = readMap(input, bytes.length),
 				objectIndices = readMap(input, bytes.length),
-				objectMethods = readNested(input, bytes.length),
-				interfaceMethods = readNested(input, bytes.length);
+				objectMethods = readNested(input, bytes.length);
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing HashLink symbol state data");
 			validateRange(typeIndices, types.length, "type");
@@ -63,8 +61,7 @@ class HlSymbolStateCodec {
 				typeIndices: typeIndices,
 				globalIndices: globalIndices,
 				objectIndices: objectIndices,
-				objectMethodIndices: objectMethods,
-				interfaceMethodIndices: interfaceMethods
+				objectMethodIndices: objectMethods
 			};
 		} catch (_:haxe.io.Eof)
 			throw new InternalError("Truncated HashLink symbol state");

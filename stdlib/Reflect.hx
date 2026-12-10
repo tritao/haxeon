@@ -113,7 +113,7 @@ internal extern function reflectCompareMethods(left:Dynamic, right:Dynamic):Bool
 /** Haxe's `Reflect`, over `runtime.DynamicAccess`, which the compiler itself calls for Dynamic fields. */
 class Reflect {
 	/** A shallow copy of the anonymous object `object`, with the same fields and values; null for null. */
-	public static inline function copy(object:Dynamic):Dynamic
+	public static inline function copy<T>(object:Null<T>):Null<T>
 		return runtime.DynamicAccess.copy(object);
 
 	/**

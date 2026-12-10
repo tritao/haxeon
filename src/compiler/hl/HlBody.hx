@@ -124,6 +124,83 @@ class HlBody {
 		return builder.finish();
 	}
 
+	public static inline final REF_INT = 0;
+	public static inline final REF_FLOAT = 1;
+	public static inline final REF_STRING = 2;
+	public static inline final REF_TYPE = 3;
+	public static inline final REF_GLOBAL = 4;
+	public static inline final REF_FUNCTION = 5;
+
+	/**
+	 * Visits every module-table index referenced by instructions in `body` (ints, floats, strings, types, globals, functions).
+	 * Single source of truth shared by `HlSectionWriter`, `HlLink`, and `HlLowerOverlay` so new opcodes cannot drift.
+	 */
+	public static inline function forEachTableRef(body:HlBody, visit:(kind:Int, index:Int) -> Void):Void {
+		for (i in 0...body.length)
+			switch body.opcode(i) {
+				case HlOp.LoadInt:
+					visit(REF_INT, body.argB(i));
+				case HlOp.LoadFloat:
+					visit(REF_FLOAT, body.argB(i));
+				case HlOp.LoadString:
+					visit(REF_STRING, body.argB(i));
+				case HlOp.LoadType | HlOp.New:
+					visit(REF_TYPE, body.argB(i));
+				case HlOp.GlobalGet:
+					visit(REF_GLOBAL, body.argB(i));
+				case HlOp.GlobalSet:
+					visit(REF_GLOBAL, body.argA(i));
+				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
+					visit(REF_FUNCTION, body.argB(i));
+				case HlOp.StructGet | HlOp.StructSet:
+					var start = body.poolStart(i);
+					visit(REF_FUNCTION, body.pool[start]);
+					visit(REF_TYPE, body.pool[start + 1]);
+					visit(REF_GLOBAL, body.pool[start + 3]);
+				default:
+			}
+	}
+
+	/**
+	 * Remaps every module-table index referenced by instructions in `body`. When `copy` is true, returns a new `HlBody` with
+	 * copied columns (copying `pool` lazily only when a pooled instruction is remapped); when `copy` is false, mutates `body`
+	 * in place and returns `body`.
+	 */
+	public static inline function remapTableRefs(body:HlBody, copy:Bool, map:(kind:Int, index:Int) -> Int):HlBody {
+		var count = body.length;
+		if (count == 0)
+			return copy ? EMPTY : body;
+		var a = copy ? body.a.copy() : body.a,
+			b = copy ? body.b.copy() : body.b,
+			pool = body.pool;
+		for (i in 0...count)
+			switch body.opcode(i) {
+				case HlOp.LoadInt:
+					b[i] = map(REF_INT, b[i]);
+				case HlOp.LoadFloat:
+					b[i] = map(REF_FLOAT, b[i]);
+				case HlOp.LoadString:
+					b[i] = map(REF_STRING, b[i]);
+				case HlOp.LoadType | HlOp.New:
+					b[i] = map(REF_TYPE, b[i]);
+				case HlOp.GlobalGet:
+					b[i] = map(REF_GLOBAL, b[i]);
+				case HlOp.GlobalSet:
+					a[i] = map(REF_GLOBAL, a[i]);
+				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
+					b[i] = map(REF_FUNCTION, b[i]);
+				case HlOp.StructGet | HlOp.StructSet:
+					if (copy && pool == body.pool)
+						pool = body.pool.copy();
+					var start = body.poolStart(i);
+					pool[start] = map(REF_FUNCTION, pool[start]);
+					pool[start + 1] = map(REF_TYPE, pool[start + 1]);
+					pool[start + 3] = map(REF_GLOBAL, pool[start + 3]);
+				default:
+			}
+		return copy ? new HlBody(body.opcodes, a, b, body.c, body.d, pool) : body;
+	}
+
 	/** Decodes the flat columns back into `Array<HlInstruction>` (for tests and diagnostics). */
 	public function decode():Array<HlInstruction> {
 		var result:Array<HlInstruction> = [];
@@ -218,6 +295,8 @@ class HlBody {
 			case HlOp.Return: Return(f0);
 			case HlOp.Throw: Throw(f0);
 			case HlOp.Rethrow: Rethrow(f0);
+			case HlOp.StructGet: StructGet(f0, f1, pool[f2], pool[f2 + 1], pool[f2 + 2], pool[f2 + 3]);
+			case HlOp.StructSet: StructSet(f0, f1, pool[f2], pool[f2 + 1], pool[f2 + 2], pool[f2 + 3]);
 			default: throw new InternalError('Unknown HlOp $op');
 		};
 	}
@@ -315,6 +394,16 @@ class HlBodyBuilder {
 		for (value in values)
 			pool.push(value);
 		emit(op, f0, f1, start, values.length);
+	}
+
+	/** A structure field access: `first` and `second` as `StructGet`'s or `StructSet`'s registers, the rest in the pool. */
+	public function emitStructure(op:HlOp, first:Int, second:Int, accessor:Int, record:Int, field:Int, name:Int):Void {
+		var start = pool.length;
+		pool.push(accessor);
+		pool.push(record);
+		pool.push(field);
+		pool.push(name);
+		emit(op, first, second, start, 4);
 	}
 
 	public function emitInstruction(instruction:HlInstruction):Void {
@@ -485,6 +574,10 @@ class HlBodyBuilder {
 				emit(HlOp.Throw, reg);
 			case Rethrow(reg):
 				emit(HlOp.Rethrow, reg);
+			case StructGet(dst, obj, reader, record, field, name):
+				emitStructure(HlOp.StructGet, dst, obj, reader, record, field, name);
+			case StructSet(obj, value, writer, record, field, name):
+				emitStructure(HlOp.StructSet, obj, value, writer, record, field, name);
 		}
 	}
 

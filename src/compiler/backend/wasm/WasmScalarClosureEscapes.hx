@@ -60,7 +60,7 @@ class WasmScalarClosureEscapes {
 				hadGenerated = true;
 				batch = IrValueInterfaceBoxes.rewrite(batch, result.objects, program.interfaces, program.createdClasses,
 					result.functions);
-				batch = IrCheckedDynamicCasts.rewrite(batch, result.objects, true, result.functions);
+				batch = IrCheckedDynamicCasts.rewrite(batch, result.objects, result.natives, true, result.functions);
 				for (fn in batch)
 					result.functions.push(pass.rewriteFunction(fn));
 			}

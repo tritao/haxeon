@@ -1211,6 +1211,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			typed[offset + index] = bodyTyper.coerce(bodyTyper.typeDefaultExpression(declared, expected, callName),
 				expected, 'default argument ${offset + index + 1} to "$callName"');
 		}
+		if (fn != null && fn.isExtern != true)
+			ConversionResolver.recordTypeParameterInstantiations(session, fn.name, parameters, substitutions);
 		return {arguments: [for (argument in typed) requiredArgument(argument)], substitutions: substitutions};
 	}
 
@@ -2193,8 +2195,14 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			var infoOwner:Null<String> = calledMethod == null ? null : calledMethod.owner,
 				infoStatic = calledMethod == null ? true : calledMethod.isStatic;
 			var preset:Map<String, CompilerType> = [];
-			var written = bindTypeArguments(name, BodyTyper.functionTypeParameters(signature), preset, span);
+			var parameters = BodyTyper.functionTypeParameters(signature),
+				written = bindTypeArguments(name, parameters, preset, span);
+			// As a method call does, a type parameter the arguments do not give is the expected result's.
+			if (!written && expectedType != null && !sameType(expectedType, TVoid))
+				genericInstantiation.inferTypeParameters(signature.result, expectedType, parameters, preset, span);
 			var prepared = typeGenericCallArguments(signature, arguments, scope, span, null, preset, written);
+			if (signature.isExtern == true)
+				return genericNativeCall(name, signature, prepared.arguments, prepared.substitutions, span, scope);
 			return genericInstantiation.specialize(name, signature, prepared.arguments, span, scope, infoOwner,
 				infoStatic, prepared.substitutions);
 		}
@@ -2209,6 +2217,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			result = external.result;
 		} else {
 			var dot = name.lastIndexOf(".");
+			var leftOut = dot > 0 ? session.declarations.leftOutDeclaration(name.substr(0, dot),
+				name.substr(dot + 1)) : null;
+			if (leftOut != null)
+				fail(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(leftOut), span);
 			if (dot > 0 && isStaticOwner(name.substr(0, dot))) {
 				var extension = typeNameExtensionCall(name.substr(0, dot), name.substr(dot + 1), arguments, span, scope,
 					expectedType);
@@ -2238,10 +2250,41 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var typed = traced ? [traceLine(arguments, scope, span)] : printed ? [printedText(name, arguments[0], scope,
 			span)] : signature != null ? typeDeclaredCallArguments(arguments, signature, scope, name,
 			span) : typeCallArguments(arguments, expectedArguments, scope, name, span);
+		session.invalidateCallEffects(name, scope);
+		return namedCall(name, typed, result, span);
+	}
+
+	/**
+	 * The call of the function `name` with `typed`, of type `result`: a C native's own call when it is one, and one that does not
+	 * return when the function never does.
+	 */
+	function namedCall(name:String, typed:Array<TypedExpression>, result:CompilerType,
+			span:SourceSpan):TypedExpression {
 		var call = new TypedExpression(session.isCNativeFunction(name) ? TCNativeCall(name, typed) : TCall(name,
 			typed), result, span);
-		session.invalidateCallEffects(name, scope);
 		return session.isNoReturnCall(name) ? new TypedExpression(TNoReturn(call), TNever, call.span) : call;
+	}
+
+	/**
+	 * A call of a generic extern function: the native has one signature, its type parameters erased (`ExternTyper`), so the
+	 * call passes its arguments as that signature takes them and reads the result back as the type the call instantiates. The
+	 * conversions are the compiler's, not the program's: a value read back is one the program gave the native as that type.
+	 */
+	function genericNativeCall(name:String, signature:AstFunction, arguments:Array<TypedExpression>,
+			substitutions:Map<String, CompilerType>, span:SourceSpan, scope:Scope):TypedExpression {
+		var expected = genericInstantiation.instantiate(name, signature, arguments, span, scope, substitutions),
+			erased = DynamicMethods.eraseParameters(signature, []),
+			native = bodyTyper.argumentTypesOf(signature, erased),
+			typed = [
+				for (index in 0...arguments.length)
+					bodyTyper.coerceArgument(bodyTyper.coerceArgument(arguments[index], expected[index], name,
+					index + 1),
+					native[index], name, index + 1)
+			],
+			call = namedCall(name, typed, session.representation.semanticType(signature.result, span, erased), span);
+		session.invalidateCallEffects(name, scope);
+		return call.type == TNever ? call : session.representation.boundaryCast(call,
+			session.representation.semanticType(signature.result, span, substitutions));
 	}
 
 	/** The text `print(value)` or `println(value)` writes: `value` converted as interpolation converts it, with a newline for println. */
@@ -4287,6 +4330,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			bodyTyper.recordBorrowedArguments(typed, semanticExpected,
 				FunctionTypes.ofArguments(constructor.arguments));
 		}
+		if (declaration.isExtern != true)
+			ConversionResolver.recordTypeParameterInstantiations(session, typeName, parameters, substitutions);
 		var typeArguments = [for (parameter in parameters) requiredMapValue(substitutions, parameter)],
 			valueType = CompilerTypes.instance(NominalKind.Class, DeclarationId.of(typeName), typeArguments),
 			representationArguments = session.representation.adaptConstructorArguments(valueType, typeName, constructor,
@@ -4326,6 +4371,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				constructorName = typeName + ".new",
 				constructor = session.signatures.get(constructorName),
 				hasRuntimeCtor = hasRuntimeConstructor(constructor != null, classDecl);
+			if (classDecl.isExtern != true)
+				ConversionResolver.recordTypeParameterInstantiations(session, typeName, classDecl.typeParameters,
+					substitutions);
+			new AnonymousTypeRegistry(session).register(valueType);
 			if (constructor == null && arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
 					span);

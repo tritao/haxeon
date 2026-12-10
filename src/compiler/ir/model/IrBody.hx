@@ -27,8 +27,8 @@ import compiler.ir.model.SourceProvenance.SourceLocation;
  * The auxiliary field by opcode: a constant (`ConstInt`, `ConstBool` 0 or 1, `MemoryStore` size, `MemoryLoad` and
  * `SpanGet` size << 1 | signed, `Jump` target); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`, the intrinsics);
  * a symbol id (`Call`, `StaticClosure`, `InstanceClosure`, `CNativeCall`, `GlobalGet`, `GlobalSet`, `NewObject`, `FieldGet`,
- * `FieldSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the int pool: `Phi` one predecessor block
- * per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`
+ * `FieldSet`, `StructureGet`, `StructureSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the
+ * int pool: `Phi` one predecessor block per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`
  * [type symbol, constructor], `EnumField` [constructor, field], `Branch` [when true, when false], `Switch` [otherwise, count,
  * targets]. Operands are the row's input values, in a fixed order per opcode, the output left out.
  */
@@ -84,11 +84,14 @@ class IrBody {
 	public var edits(default, null) = 0;
 
 	/**
-	 * The opcodes the body may hold (`IrOpcode.setBit`): set as rows are made or changed, never cleared by an edit that drops a
-	 * row, so a clear bit means no row has the opcode, and a pass that looks only at rows of opcodes the body cannot hold skips
-	 * it unread.
+	 * The opcodes the body may hold, a bit each in three words (`IrOpcode.setWord`): set as rows are made or changed, never cleared
+	 * by an edit that drops a row, so a clear bit means no row has the opcode, and a pass that looks only at rows of opcodes the
+	 * body cannot hold skips it unread.
 	 */
-	var opcodeSet = 0;
+	var opcodeSet0 = 0;
+
+	var opcodeSet1 = 0;
+	var opcodeSet2 = 0;
 
 	/** Number of blocks in `blocks` (`blocks.length / BLOCK_STRIDE`), cached to avoid division. */
 	var numBlocks = 0;
@@ -139,7 +142,9 @@ class IrBody {
 		this.inlineHint = inlineHint;
 		this.retention = retention;
 		if (shared != null) {
-			opcodeSet = shared.opcodeSet;
+			opcodeSet0 = shared.opcodeSet0;
+			opcodeSet1 = shared.opcodeSet1;
+			opcodeSet2 = shared.opcodeSet2;
 			numBlocks = shared.numBlocks;
 			shared.lends++;
 			lender = shared;
@@ -186,7 +191,7 @@ class IrBody {
 				values[base] = stored.valueTypes[v];
 				values[base | 1] = -1;
 			}
-			var row = 0, set = 0;
+			var row = 0;
 			for (block in 0...blockCount) {
 				var bBase = block * BLOCK_STRIDE;
 				blocks[bBase] = stored.blockIds[block];
@@ -205,8 +210,7 @@ class IrBody {
 					rowData[rBase + ROW_NEXT] = row + 1 < end ? row + 1 : -1;
 					if (output >= 0 && values[(output << 1) | 1] < 0)
 						values[(output << 1) | 1] = row;
-					var opcode:IrOpcode = opcodes[row];
-					set |= opcode.setBit();
+					mark(opcodes[row]);
 					row++;
 				}
 			}
@@ -217,7 +221,6 @@ class IrBody {
 				bindings[base | 2] = stored.bindingEnds[index];
 				bindings[base | 3] = stored.bindingValues[index];
 			}
-			opcodeSet = set;
 
 			releaseColumn(stored.outputs);
 			releaseColumn(stored.auxes);
@@ -236,7 +239,9 @@ class IrBody {
 		} else {
 			if (builder == null)
 				throw new InternalError('IR body $name has neither a builder nor a body to share');
-			opcodeSet = builder.opcodeSet;
+			opcodeSet0 = builder.opcodeSet0;
+			opcodeSet1 = builder.opcodeSet1;
+			opcodeSet2 = builder.opcodeSet2;
 			numBlocks = builder.numBlocks;
 			if (borrow) {
 				opcodes = builder.opcodes;
@@ -352,7 +357,20 @@ class IrBody {
 
 	/** Whether a row of the body may have `opcode`: false only when none has. */
 	public inline function mayContain(opcode:IrOpcode):Bool
-		return opcodeSet & opcode.setBit() != 0;
+		return (switch opcode.setWord() {
+			case 0: opcodeSet0;
+			case 1: opcodeSet1;
+			default: opcodeSet2;
+		}) & opcode.setBit() != 0;
+
+	/** Adds `opcode` to the opcodes the body may hold. */
+	inline function mark(opcode:IrOpcode):Void
+		switch opcode.setWord() {
+			case 0: opcodeSet0 |= opcode.setBit();
+			case 1: opcodeSet1 |= opcode.setBit();
+			case 2: opcodeSet2 |= opcode.setBit();
+			default: throw new InternalError('Opcode ${opcode.name()} is past the opcode set');
+		}
 
 	/** The value the row defines; one that does not `exist` when it defines none. */
 	public inline function output(row:Int):IrValueId
@@ -378,7 +396,8 @@ class IrBody {
 			case IrOpcode.BeginTry: 3;
 			case IrOpcode.ConstInt64: 2;
 			case IrOpcode.Switch: 2 + ints[aux(row) + 1];
-			case IrOpcode.EndTry, IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.Branch: 2;
+			case IrOpcode.EndTry, IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.Branch, IrOpcode.StructureGet,
+				IrOpcode.StructureSet: 2;
 			default: 0;
 		};
 
@@ -430,7 +449,7 @@ class IrBody {
 	public function symbol(row:Int):IrSymbol
 		return IrSymbol.at(switch opcode(row) {
 			case IrOpcode.MethodCall: aux(row) >> 1;
-			case IrOpcode.MakeEnum: auxInt(row, 0);
+			case IrOpcode.MakeEnum, IrOpcode.StructureGet, IrOpcode.StructureSet: auxInt(row, 0);
 			default: aux(row);
 		});
 
@@ -890,7 +909,7 @@ class IrBody {
 	 */
 	public function setOperation(row:Int, opcode:IrOpcode, aux:Int):Void {
 		overwriting();
-		opcodeSet |= opcode.setBit();
+		mark(opcode);
 		opcodes[row] = opcode;
 		rowData[row * ROW_STRIDE + ROW_AUX] = aux;
 	}
@@ -1059,7 +1078,7 @@ class IrBody {
 		if (rowData == EMPTY_COLUMN)
 			rowData = new IrColumn();
 		var row = opcodes.length;
-		opcodeSet |= opcode.setBit();
+		mark(opcode);
 		opcodes.push(opcode);
 		rowData.push7(output, aux, position.toInt(), rowOperandsFrom, operandPool.length, UNLINKED, UNLINKED);
 		rowOperandsFrom = operandPool.length;
@@ -1085,7 +1104,8 @@ class IrBody {
 			case IrOpcode.ConstFloat: addFloat(source.floats[aux]);
 			case IrOpcode.ConstString: addString(source.strings[aux]);
 			case IrOpcode.StaticDataAddress: copyInts(source, aux, 1 + source.ints[aux]);
-			case IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.ConstInt64: copyInts(source, aux, 2);
+			case IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.ConstInt64, IrOpcode.StructureGet,
+				IrOpcode.StructureSet: copyInts(source, aux, 2);
 			case IrOpcode.Phi:
 				if (ints == EMPTY_COLUMN)
 					ints = new IrColumn();

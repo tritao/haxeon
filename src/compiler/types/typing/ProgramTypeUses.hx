@@ -209,6 +209,10 @@ class ProgramTypeUses {
 				for (argument in arguments)
 					uses = addStructures(session, uses, argument);
 				addStructures(session, uses, result);
+			case TInstance(_, _, arguments):
+				for (argument in arguments)
+					uses = addStructures(session, uses, argument);
+				uses;
 			default: uses;
 		};
 

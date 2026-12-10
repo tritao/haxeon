@@ -305,9 +305,8 @@ The current subset includes:
 - Variables and properties in an interface (`interface Shape { var x:Int; var area(get, never):Int; }`), as in Haxe: an
   implementing class has each, public, with an access that unifies with the interface's (each side the same, or the
   interface's `null` or `never`) and the same type, and the accessors of its `get` and `set` sides, in Haxe's words and at
-  its places. An access through the interface calls a method of the interface, the property's accessor or, for a
-  variable, a hidden accessor each implementing class is given, so it reaches the object's variable or accessor on every
-  backend; a `null` side cannot be accessed through the interface, even inside an implementing class (Haxe allows that).
+  its places. An access through the interface reaches the property's accessor or, for a variable, the object's own
+  variable in place, on every backend; a `null` side cannot be accessed through the interface, even inside an implementing class (Haxe allows that).
 - `print(value)` and `println(value)` everywhere without an import (a Haxeon extension): any value to the standard
   output, `println` ending the line. The value converts at compile time as interpolation converts it, so `println(x)`
   prints what `println('$x')` does: a class's or abstract's `toString`, an enum's case, an array's elements, `null`.
@@ -436,19 +435,14 @@ compiler-owned runtime ABI. Arrays support checked indexing, `.length`, `copy`,
 preserves object identity so aliases and fields continue to observe the same
 array. `exists(predicate)` short-circuits at the first match and evaluates its receiver and predicate once.
 
-Converting `Dynamic` to an anonymous structure reuses a record of the exact target runtime type. The result
-compares equal by identity, and writes through it are visible through every alias. This includes matching
-nested records and records with optional fields. The target's typed field accesses use fixed offsets, so a
-class instance, a dynamic object, or an anonymous record of a different runtime type requires a new record.
-Stock Haxe on HashLink can alias these layouts through virtual views. With Haxeon's copy fallback, writes
-to the new record do not update the source, and the two compare unequal by identity. Nested conversions
-reuse matching records and copy mismatched ones. Arrays of records in the copy fallback are rebuilt, while
-direct array casts remain checked storage views and preserve their identity.
-
-The copy fallback checks required fields and field types. Optional missing fields remain null, and malformed
-fields raise a Haxe exception identifying the field. Recursive structural conversion targets are rejected
-with E1016 because the copy fallback cannot handle cycles. Typed recursive structures remain supported.
-These conversions, dynamic object literals, and field reflection are tested on HashLink, Wasm32, and Wasm GC.
+Converting `Dynamic` to an anonymous structure is a retype, as in Haxe: there is no check and no copy. The
+result is the same object, so it compares equal by identity and writes through it are visible through every
+alias, nested records and arrays of records included. A field access reads the structure's own record in
+place; any other object, such as a dynamic object from `Json.parse` or a record of another shape, is read and
+written by field name. A field the object lacks reads as its type's default (`0`, `false` or `null`); a field
+that holds a value of another type throws a `RuntimeError` of kind `InvalidCast`, and reading a field of a null
+structure throws one of kind `NullAccess`. These conversions, dynamic object literals, and field reflection
+are tested on HashLink, Wasm32, and Wasm GC.
 
 On HashLink, an in-capacity typed array push and in-range `Bytes.get`/`set` use inline instructions. Growth and
 out-of-range byte access use the existing runtime functions. Reference pushes retain the managed write barrier.

@@ -6,7 +6,6 @@ import compiler.core.Source.SourceSpan;
 import compiler.ir.model.IrByteColumn;
 import compiler.ir.model.IrColumn;
 import compiler.types.Type.CompilerType;
-import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst;
 
 /** Index into a `TypedBody`'s expression rows, or `NONE` (-1). */
@@ -1248,11 +1247,7 @@ final class TypedBody {
 			case KFloatToInt: TFloatToInt(decodeExpr(exprArg0At(id)));
 			case KToDynamic: TToDynamic(decodeExpr(exprArg0At(id)));
 			case KTypeTest:
-				var testKind = switch exprAuxAt(id) {
-					case 0: TypeTestKind.Instance;
-					case 1: TypeTestKind.Exact;
-					default: TypeTestKind.ExactObject;
-				};
+				var testKind = exprAuxAt(id) == 0 ? TypeTestKind.Instance : TypeTestKind.Exact;
 				TTypeTest(decodeExpr(exprArg0At(id)), types[exprArg1At(id)], testKind);
 			case KLocal: TLocal(locals[exprArg0At(id)]);
 			case KCaptured: TCaptured(strings[exprArg0At(id)]);
@@ -1855,11 +1850,7 @@ final class TypedBodyBuilder {
 			case KFloatToInt: TFloatToInt(decodeExpr(a0));
 			case KToDynamic: TToDynamic(decodeExpr(a0));
 			case KTypeTest:
-				var testKind = switch aux {
-					case 0: TypeTestKind.Instance;
-					case 1: TypeTestKind.Exact;
-					default: TypeTestKind.ExactObject;
-				};
+				var testKind = aux == 0 ? TypeTestKind.Instance : TypeTestKind.Exact;
 				TTypeTest(decodeExpr(a0), scratchTypes[a1], testKind);
 			case KLocal: TLocal(scratchLocals[a0]);
 			case KCaptured: TCaptured(scratchStrings[a0]);
@@ -2776,7 +2767,6 @@ final class TypedBodyBuilder {
 		var code = switch kind {
 			case Instance: 0;
 			case Exact: 1;
-			case ExactObject: 2;
 		};
 		return emitExprDirect(KTypeTest, TBool, span, valId, internType(target), code);
 	}
@@ -3024,7 +3014,6 @@ final class TypedBodyBuilder {
 				var kindCode = switch kind {
 					case Instance: 0;
 					case Exact: 1;
-					case ExactObject: 2;
 				};
 				emitExpr(expr, KTypeTest, encodeExpr(value), internType(target), kindCode);
 			case TLocal(local): emitExpr(expr, KLocal, internLocal(local), 0, 0);

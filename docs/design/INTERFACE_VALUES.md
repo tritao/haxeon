@@ -271,4 +271,6 @@ HashLink type metadata (implementation log 5).
    another id and the dispatch entry ordered its arms differently (`checkLiveAfresh` now starts from the session's ids).
    `NominalInterfacePatchMain` calls through a function no edit changes, which reaches the class a patch adds only through the entry the
    patch replaces. The native audit: every `HVIRTUAL` site in `native/runtime` (`arrays.c`, `reflection.c`, `strings.c`) unwraps a
-   virtual to the object it views, which structural views still need; none assumes an interface.
+   virtual to the object it views; none assumes an interface. Haxeon makes no virtual value (`ToVirtual` lowers to `ToDyn`, a
+   structure is its `$anon` record), and the VM makes one only for a register of a virtual type, which Haxeon never declares, so the
+   unwraps were deleted; the one `HVIRTUAL` test left is of a type, the interface a type test names (`realtime_implements`).

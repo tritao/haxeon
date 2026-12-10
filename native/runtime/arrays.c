@@ -59,11 +59,7 @@ static bool realtime_is_number( hl_type *type ) {
 
 static bool realtime_is_of_type( vdynamic *value, hl_type *type ) {
 	if( value == NULL || type == NULL ) return false;
-	/* A structural view (a HashLink virtual) of an object is tested as the object; an interface value is its object already. */
-	if( value->t->kind == HVIRTUAL ) {
-		vdynamic *concrete = ((vvirtual*)value)->value;
-		return concrete != NULL && realtime_is_of_type(concrete, type);
-	}
+	/* No value is a HashLink virtual (an interface or structure value is its object); an interface's type is one. */
 	if( type->kind == HVIRTUAL )
 		return value->t->kind == HOBJ && realtime_implements(value->t, type);
 	/* A number box is each number type its own type widens to without loss: a boxed Int16 an Int16, an Int and a Float,
@@ -92,15 +88,11 @@ HL_PRIM bool HL_NAME(__std_is_of_type)(vdynamic *value, hl_type *type) {
 }
 DEFINE_PRIM(_BOOL,__std_is_of_type,_DYN _TYPE);
 
-/* The class id of `value` when it is an object of a class (a structural view of one gives the object's), else -1: the key of the
+/* The class id of `value` when it is an object of a class, else -1: the key of the
    compiler's type tests through class ids, which take the test above for -1. A type's id is -1 unless the program numbered its
    class, and only an object's type is read: the runtime's static types are no class. */
 HL_PRIM int HL_NAME(__object_class_id)( vdynamic *value ) {
 	if( value == NULL ) return -1;
-	if( value->t->kind == HVIRTUAL ) {
-		value = ((vvirtual*)value)->value;
-		if( value == NULL ) return -1;
-	}
 	return value->t->kind == HOBJ ? value->t->class_id : -1;
 }
 DEFINE_PRIM(_I32,__object_class_id,_DYN);
@@ -114,10 +106,6 @@ DEFINE_PRIM(_BOOL,__closure_is_of_type,_DYN _TYPE);
 
 HL_PRIM bool HL_NAME(__std_is_exact_type)(vdynamic *value, hl_type *type) {
 	if( value == NULL || type == NULL ) return false;
-	if( value->t->kind == HVIRTUAL ) {
-		vdynamic *concrete = ((vvirtual*)value)->value;
-		return concrete != NULL && concrete->t == type;
-	}
 	if( value->t == type ) return true;
 	/* A boxed scalar is exactly its own type, whichever type value of it names it: a flavored width is not its kind's
 	   core type. */
@@ -129,7 +117,6 @@ DEFINE_PRIM(_BOOL,__std_is_exact_type,_DYN _TYPE);
 
 /* Match IrTypeIdentity.id(Obj(name)); arithmetic is deliberately modulo 2^32. */
 HL_PRIM int HL_NAME(__dynamic_object_type_id)(vdynamic *value) {
-	if( value != NULL && value->t->kind == HVIRTUAL ) value = ((vvirtual*)value)->value;
 	if( value == NULL || (value->t->kind != HOBJ && value->t->kind != HSTRUCT) ) return 0;
 	uint32_t hash = 2166136261u;
 	const uchar prefix[] = {'O', 'b', 'j', '(', 0};
@@ -312,7 +299,7 @@ static const uchar *realtime_array_type_name(hl_type *type) {
 
 static HL_NO_RETURN( void realtime_array_retype_mismatch(varray *array, hl_type *elementType, int index, vdynamic *value) );
 static void realtime_array_retype_mismatch(varray *array, hl_type *elementType, int index, vdynamic *value) {
-	hl_error("Array element type mismatch: %s -> %s (element %d is %s)", realtime_array_type_name(array->at),
+	hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch: %s -> %s (element %d is %s)", realtime_array_type_name(array->at),
 		realtime_array_type_name(elementType), index, value == NULL ? USTR("null") : realtime_array_type_name(value->t));
 }
 
@@ -462,17 +449,18 @@ HL_PRIM hl_type *HL_NAME(__array_type_of)( hl_type *element ) {
 }
 DEFINE_PRIM(_TYPE,__array_type_of,_TYPE);
 
-/* Concrete array views require exact storage; dynamic storage is retyped on the first view. */
+/* Concrete array views require exact storage; dynamic storage is retyped on the first view. Array<Dynamic> views are not
+ * checked at all, so a dynamic target here is an array of structures, which needs dynamic storage. */
 HL_PRIM varray *HL_NAME(__array_check_cast)( varray *array, hl_type *elementType ) {
 	if (elementType == NULL)
 		hl_error("Invalid array element type");
-	if (array == NULL || realtime_array_same_storage(array->at, elementType) || elementType->kind == HDYN)
+	if (array == NULL || realtime_array_same_storage(array->at, elementType))
 		return array;
 	if (array->at->kind == HDYN) {
 		realtime_array_retype(array, elementType);
 		return array;
 	}
-	hl_error("Array element type mismatch: %s -> %s", realtime_array_type_name(array->at), realtime_array_type_name(elementType));
+	hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch: %s -> %s", realtime_array_type_name(array->at), realtime_array_type_name(elementType));
 	return array;
 }
 DEFINE_PRIM(_ARR,__array_check_cast,_ARR _TYPE);
@@ -487,7 +475,7 @@ static varray *realtime_array_copy(varray *array) {
 /* The result takes the left array's element type; the right one must match it, strings by shape. */
 static varray *realtime_array_concat(varray *left, varray *right) {
 	if (!realtime_array_same_storage(left->at, right->at))
-		hl_error("Array.concat element type mismatch");
+		hl_error_kind(HL_ERROR_INVALID_CAST, "Array.concat element type mismatch");
 	varray *result = realtime_alloc_array(left->at, left->size + right->size);
 	int stride = hl_type_size(left->at);
 	if (left->size > 0)
@@ -698,7 +686,7 @@ HL_PRIM void HL_NAME(__array_insert_##SUFFIX)( varray *array, int position, VALU
 } \
 HL_PRIM VALUE_TYPE HL_NAME(__array_pop_##SUFFIX)( varray *array ) { \
 	if (array->size <= 0) \
-		hl_error("Array.pop on an empty array"); \
+		hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Array.pop on an empty array"); \
 	VALUE_TYPE value = (VALUE_TYPE)((STORAGE_TYPE *)hl_aptr(array, vbyte))[array->size - 1]; \
 	array->size--; \
 	hl_gc_clear_values(hl_aptr(array, vbyte) + array->size * hl_type_size(array->at), hl_type_size(array->at),array->at); \
@@ -706,7 +694,7 @@ HL_PRIM VALUE_TYPE HL_NAME(__array_pop_##SUFFIX)( varray *array ) { \
 } \
 HL_PRIM VALUE_TYPE HL_NAME(__array_shift_##SUFFIX)( varray *array ) { \
 	if (array->size <= 0) \
-		hl_error("Array.shift on an empty array"); \
+		hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Array.shift on an empty array"); \
 	VALUE_TYPE value = (VALUE_TYPE)((STORAGE_TYPE *)hl_aptr(array, vbyte))[0]; \
 	int stride = hl_type_size(array->at); \
 	array->size--; \
@@ -716,7 +704,7 @@ HL_PRIM VALUE_TYPE HL_NAME(__array_shift_##SUFFIX)( varray *array ) { \
 } \
 HL_PRIM void HL_NAME(__array_resize_##SUFFIX)( varray *array, int length ) { \
 	if (length < 0) \
-		hl_error("Array.resize length must be non-negative"); \
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "Array.resize length must be non-negative"); \
 	int old_length = array->size; \
 	if (length > array->capacity) \
 		hl_array_reserve(array, length); \
@@ -822,7 +810,7 @@ HL_PRIM void HL_NAME(__array_set_any)( varray *array, int index, vdynamic *value
 	/* A write stays inside the array, as a read does (ADR 0031): `push` is what lengthens it. */
 	hl_array_check(array, index);
 	if (HL_NAME(__value_array_is)(array)) {
-		if (!HL_NAME(__value_array_dynamic_accepts)(array, value)) hl_error("Array element type mismatch");
+		if (!HL_NAME(__value_array_dynamic_accepts)(array, value)) hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch");
 		HL_NAME(__value_array_dynamic_store)(array, index, value);
 		return;
 	}
@@ -833,7 +821,7 @@ DEFINE_PRIM(_VOID,__array_set_any,_ARR _I32 _DYN);
 
 HL_PRIM int HL_NAME(__array_push_any)( varray *array, vdynamic *value ) {
 	if (HL_NAME(__value_array_is)(array)) {
-		if (!HL_NAME(__value_array_dynamic_accepts)(array, value)) hl_error("Array element type mismatch");
+		if (!HL_NAME(__value_array_dynamic_accepts)(array, value)) hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch");
 		HL_NAME(__value_array_dynamic_append)(array, value);
 		return array->size;
 	}
@@ -853,7 +841,7 @@ DEFINE_PRIM(_I32,__array_unshift_any,_ARR _DYN);
 
 HL_PRIM void HL_NAME(__array_insert_any)( varray *array, int position, vdynamic *value ) {
 	if (HL_NAME(__value_array_is)(array)) {
-		if (!HL_NAME(__value_array_dynamic_accepts)(array, value)) hl_error("Array element type mismatch");
+		if (!HL_NAME(__value_array_dynamic_accepts)(array, value)) hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch");
 		HL_NAME(__value_array_dynamic_insert)(array, position, value);
 		return;
 	}
@@ -872,7 +860,7 @@ DEFINE_PRIM(_VOID,__array_insert_any,_ARR _I32 _DYN);
 
 HL_PRIM vdynamic *HL_NAME(__array_pop_any)( varray *array ) {
 	if (array->size <= 0)
-		hl_error("Array.pop on an empty array");
+		hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Array.pop on an empty array");
 	vdynamic *value = realtime_any_read(array, array->size - 1);
 	if (HL_NAME(__value_array_is)(array)) {
 		HL_NAME(__value_array_resize)(array, array->size - 1);
@@ -886,7 +874,7 @@ DEFINE_PRIM(_DYN,__array_pop_any,_ARR);
 
 HL_PRIM vdynamic *HL_NAME(__array_shift_any)( varray *array ) {
 	if (array->size <= 0)
-		hl_error("Array.shift on an empty array");
+		hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Array.shift on an empty array");
 	vdynamic *value = realtime_any_read(array, 0);
 	if (HL_NAME(__value_array_is)(array)) {
 		HL_NAME(__value_array_splice)(array, 0, 1);
@@ -902,7 +890,7 @@ DEFINE_PRIM(_DYN,__array_shift_any,_ARR);
 
 /* Remove a known index without boxing or losing uninitialized value-array slots. */
 HL_PRIM void HL_NAME(__array_remove_at_any)(varray *array, int index) {
-	if (index < 0 || index >= array->size) hl_error("Array index out of bounds");
+	if (index < 0 || index >= array->size) hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "Array index out of bounds");
 	if (HL_NAME(__value_array_is)(array)) {
 		HL_NAME(__value_array_remove_at)(array, index);
 		return;
@@ -953,7 +941,7 @@ HL_PRIM void HL_NAME(__array_resize_any)( varray *array, int length ) {
 		return;
 	}
 	if (length < 0)
-		hl_error("Array.resize length must be non-negative");
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "Array.resize length must be non-negative");
 	int old_length = array->size;
 	realtime_any_reserve(array, length);
 	int stride = hl_type_size(array->at);
@@ -1012,7 +1000,7 @@ DEFINE_PRIM(_VOID,array_int_push,_OBJ(_BYTES _I32) _I32);
 HL_PRIM int HL_NAME(array_int_get)( vobj *object, int index ) {
 	int length = *array_int_length(object);
 	if (index < 0 || index >= length)
-		hl_error("IntArray index out of bounds");
+		hl_error_kind(HL_ERROR_INDEX_OUT_OF_BOUNDS, "IntArray index out of bounds");
 	return ((int *)*array_int_storage(object))[index];
 }
 DEFINE_PRIM(_I32,array_int_get,_OBJ(_BYTES _I32) _I32);

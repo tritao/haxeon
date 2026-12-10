@@ -681,6 +681,9 @@ class HlModuleAssembler {
 				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
 					if (slots.exists(body.argB(index)))
 						return true;
+				case HlOp.StructGet | HlOp.StructSet:
+					if (slots.exists(body.poolAt(index, 0)))
+						return true;
 				default:
 			}
 		return false;

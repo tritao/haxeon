@@ -667,7 +667,7 @@ class IrStageQueries {
 	var lastFactObjects:Null<Array<compiler.ir.model.Ir.IrObject>> = null;
 	var lastFactFlag:Bool = false;
 	var hasFactFlag:Bool = false;
-	var lastFactExtra:Dynamic = null;
+	var lastFactExtra:Null<Dynamic> = null;
 
 	public function sameTables(program:compiler.ir.model.Ir.IrProgram):Bool {
 		var known = lastFactTables;

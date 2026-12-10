@@ -11,6 +11,7 @@ import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
+import compiler.ir.passes.objects.IrStructureAccess;
 
 /** A row written into a body's selected block at a position. */
 typedef RowWriter = (rows:IrBodyBuilder, at:IrPosition) -> Void;
@@ -42,7 +43,8 @@ class IrBodyMain {
 			p = value("p", RawPtr),
 			arr = value("arr", Array(I32)),
 			e = value("e", Enum("Shape")),
-			closure = value("closure", Function([I32], I32));
+			closure = value("closure", Function([I32], I32)),
+			structure = value("structure", Structure("Point"));
 		var instructions:Array<RowWriter> = [
 			(rows, at) -> rows.plain(IrOpcode.ConstVoid, value("void", Void), 0, at),
 			(rows, at) -> rows.plain(IrOpcode.ConstInt, value("int", I32), -7, at),
@@ -115,6 +117,10 @@ class IrBodyMain {
 			(rows, at) -> rows.plain(IrOpcode.ValueInit, value("init", Obj("Point")), 0, at),
 			(rows, at) -> rows.unaryAux(IrOpcode.FieldGet, value("field", I32), o, symbol("x"), at),
 			(rows, at) -> rows.store(IrOpcode.FieldSet, [o, a], symbol("x"), at),
+			(rows, at) -> rows.unaryAux(IrOpcode.StructureGet, value("structureField", I32), structure,
+				rows.symbolPair(IrSymbol.of("x"), IrSymbol.of(IrStructureAccess.helperName(false, I32))), at),
+			(rows, at) -> rows.store(IrOpcode.StructureSet, [structure, a],
+				rows.symbolPair(IrSymbol.of("x"), IrSymbol.of(IrStructureAccess.helperName(true, I32))), at),
 			(rows, at) -> rows.binary(IrOpcode.ArrayGet, value("element", I32), arr, a, at),
 			(rows, at) -> rows.store(IrOpcode.ArraySet, [arr, a, b], 0, at),
 			(rows, at) -> rows.unary(IrOpcode.ArraySize, value("size", I32), arr, at),

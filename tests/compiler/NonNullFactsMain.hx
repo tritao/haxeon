@@ -3,9 +3,11 @@ import compiler.ir.analysis.IrNonNullFields;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.passes.objects.IrStructureAccess;
 
 class NonNullFactsMain {
 	static function expect(value:Bool, message:String):Void
@@ -155,6 +157,7 @@ class NonNullFactsMain {
 		checkAllocationScaling();
 		checkProgramFacts();
 		checkInstanceAllocations();
+		checkStructureWrites();
 		Sys.println("PASS: non-null facts respect branches, loops, allocation and handlers");
 	}
 
@@ -264,5 +267,44 @@ class NonNullFactsMain {
 			"a field the constructor sets is never null");
 		expect(!IrNonNullFields.of(program(true)).fieldsOf("Holder").exists("label"),
 			"no field is never null when a native makes objects without their constructor");
+	}
+
+	/**
+	 * A structure's field write stores into its record or, for a value that is not one, into whatever object holds a field of
+	 * that name: a null written so makes the field of every class of that name nullable.
+	 */
+	static function checkStructureWrites():Void {
+		function program(written:Bool):IrProgram {
+			var made = new IrProgram("main");
+			made.objects.push({
+				name: "Holder",
+				isValue: false,
+				base: null,
+				interfaces: [],
+				fields: [{name: "label", type: Bytes}],
+				methods: []
+			});
+			var b = new IrBuilder(), receiver = b.argument("this", Obj("Holder"));
+			b.fieldSet(receiver, "label", b.constString("set"));
+			b.returnValue(b.constVoid());
+			made.functions.push(b.finish("Holder.new", Void, Ordinary));
+			b = new IrBuilder();
+			var shaped = b.argument("shaped", Structure("Shape"));
+			if (written) {
+				var rows = b.rowsIn(b.currentBlock());
+				rows.store(IrOpcode.StructureSet, [shaped, b.constNull(Bytes)],
+					rows.symbolPair(IrSymbol.of("label"), IrSymbol.of(IrStructureAccess.helperName(true, Bytes))),
+					IrPosition.generated("a test's write"));
+			}
+			var holder = b.newObject("Holder");
+			b.call("Holder.new", [holder], Void);
+			b.returnValue(b.constVoid());
+			made.functions.push(b.finish("main", Void, Ordinary));
+			return made;
+		}
+		expect(IrNonNullFields.of(program(false)).fieldsOf("Holder").exists("label"),
+			"a field the constructor sets is never null with no structure write");
+		expect(!IrNonNullFields.of(program(true)).fieldsOf("Holder").exists("label"),
+			"a structure write of null to a field of the name makes it nullable");
 	}
 }

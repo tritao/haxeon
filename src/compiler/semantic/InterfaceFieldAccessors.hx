@@ -1,6 +1,7 @@
 package compiler.semantic;
 
 import compiler.core.Source.SourceSpan;
+import compiler.core.StdlibNames;
 import compiler.syntax.Ast;
 import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstClass;
@@ -57,6 +58,14 @@ class InterfaceFieldAccessors {
 	/** Whether `name` is a hidden accessor of a physical variable (`$get_x`, `$set_x`). */
 	public static function isHiddenAccessor(name:String):Bool
 		return StringTools.startsWith(name, GET_PREFIX) || StringTools.startsWith(name, SET_PREFIX);
+
+	/** The variable the hidden accessor `name` reads or writes (`x` of `$get_x`), or null when `name` is not one. */
+	public static function hiddenVariable(name:String):Null<String>
+		return isHiddenAccessor(name) ? name.substr(GET_PREFIX.length) : null;
+
+	/** Whether the hidden accessor `name` writes its variable (`$set_x`). */
+	public static function isHiddenSetter(name:String):Bool
+		return StringTools.startsWith(name, SET_PREFIX);
 
 	/**
 	 * The access of a side of `field` as Haxe reads it: a plain `var` is `default` on both, a `final` is `default` to read and
@@ -181,6 +190,32 @@ class InterfaceFieldAccessors {
 			}
 			return false;
 		}
+		function extendsObservable(name:Null<String>, visited:Array<String>):Bool {
+			if (name == StdlibNames.OBSERVABLE)
+				return true;
+			var declaration = name == null ? null : interfaceByName.get(name);
+			if (declaration == null || visited.indexOf(name) >= 0)
+				return false;
+			visited.push(name);
+			for (base in declaration.bases)
+				if (extendsObservable(nominalName(base), visited))
+					return true;
+			return false;
+		}
+		function isObservable(className:Null<String>):Bool {
+			var seen:Map<String, Bool> = [];
+			while (className != null && !seen.exists(className)) {
+				seen.set(className, true);
+				var index = indexOf.get(className);
+				if (index == null)
+					return false;
+				for (implemented in classes[index].interfaces)
+					if (extendsObservable(nominalName(implemented), []))
+						return true;
+				className = nominalName(classes[index].base);
+			}
+			return false;
+		}
 		function visit(className:String):Void {
 			if (done.exists(className))
 				return;
@@ -195,12 +230,17 @@ class InterfaceFieldAccessors {
 			var declaration = classes[index];
 			if (declaration.isExtern == true)
 				return;
+			// A class's own variable is read and written by the interface's dispatch entry, in place (`IrInterfaceDispatch`). A struct,
+			// which an interface reaches through its box, keeps an accessor of it, and so does an observable class, whose reads and
+			// writes IR generation tracks.
+			var throughAccessor = declaration.isStruct == true || isObservable(className);
 			var methods:Array<AstFunction> = [];
 			for (implemented in declaration.interfaces)
 				collect(implemented, interfaceByName, [], (member, type, read) -> {
 					if (!hasMethod(className, member.accessor)
 						&& [for (method in methods) method.name].indexOf(member.accessor) < 0
-						&& (member.dynamicMethod ? hasMethod(className, member.name) : hasVariable(className,
+						&& (member.dynamicMethod ? hasMethod(className, member.name) : throughAccessor
+						&& hasVariable(className,
 						member.name)))
 						methods.push(accessor(member.accessor, type, read, false, declaration.span, member.name));
 				});

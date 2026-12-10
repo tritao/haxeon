@@ -693,6 +693,12 @@ class IrNonNullFields {
 							default:
 								made.anyOwner.push(name);
 						}
+					case IrOpcode.StructureSet:
+						// A structure's field is written in its record, or by name in whatever object the value holds (the
+						// access's miss path): a store to the field of every owner of the name.
+						if (isReference(body.valueType(body.operand(row, 1)))
+							&& fresh(body, body.operand(row, 1), receiver, keys) != IrObjectInit.FRESH)
+							made.anyOwner.push(compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
 					case IrOpcode.Call:
 						if (body.operandCount(row) >= 2)
 							switch body.valueType(body.operand(row, 0)) {
@@ -869,7 +875,7 @@ class IrNonNullFields {
 
 	static function isReference(type:IrType):Bool
 		return switch type {
-			case Obj(_), Array(_), Virtual(_), Function(_, _), Enum(_), Bytes, Dyn: true;
+			case Obj(_), Array(_), Virtual(_), Structure(_), Function(_, _), Enum(_), Bytes, Dyn: true;
 			default: false;
 		};
 }

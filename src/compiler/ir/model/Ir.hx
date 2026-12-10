@@ -49,6 +49,15 @@ enum IrType {
 	Obj(name:String);
 	Abstract(name:String);
 	Virtual(name:String);
+
+	/**
+	 * A structure value (docs/design/STRUCTURE_VALUES.md): the object it was made from or converted from, held as any object is
+	 * (`dyn` on HashLink, the object root reference on Wasm GC, a pointer on wasm32), so every structure slot has one physical type.
+	 * `name` is the structure's exact shape, the `$anon:` record class a literal of it makes. A field access reads the object as
+	 * that record (IrStructureAccess).
+	 */
+	Structure(name:String);
+
 	Iterator(element:IrType);
 	Function(arguments:Array<IrType>, result:IrType);
 }
@@ -199,8 +208,8 @@ typedef IrObject = {
 @:nullSafety(Strict)
 class IrObjectTools {
 	public static function withMethods(object:IrObject, methods:Array<IrObjectMethod>):IrObject {
-		var copy:Dynamic = Reflect.copy(object);
-		copy.methods = methods;
+		var copy = Reflect.copy(object) ?? throw new compiler.core.InternalError("A copy of an IR object is null");
+		Reflect.setField(copy, "methods", methods);
 		return copy;
 	}
 

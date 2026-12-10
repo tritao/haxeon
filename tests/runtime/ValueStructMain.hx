@@ -25,14 +25,14 @@ class ValueStructMain {
 			}
 		if (!foundStructure || !foundPacked)
 			throw "value structures must emit HSTRUCT and packed embedded fields";
-		var restored = HlTypeDefStateCodec.decode(HlTypeDefStateCodec.encode(result.artifact.hashLink().module.types),
-			result.artifact.hashLink().module.strings.length, result.artifact.hashLink().module.globals.length);
-		if ([for (type in restored)
-			if (switch type {
-				case Structure(_, _, _, _, _): true;
-				default: false;
-			}) type].length != 1)
-				throw "persisted backend state lost the value structure representation";
+		// The standard library's value classes are structures too: every one must survive the round trip, as it was.
+		function structures(types:Array<HlTypeDef>):Array<String>
+			return [for (type in types) if (type.match(Structure(_, _, _, _, _))) Std.string(type)];
+		var module = result.artifact.hashLink().module,
+			restored = HlTypeDefStateCodec.decode(HlTypeDefStateCodec.encode(module.types), module.strings.length,
+				module.globals.length);
+		if (structures(restored).join("\n") != structures(module.types).join("\n"))
+			throw "persisted backend state lost the value structure representation";
 		var representationChange = new Compiler("stdlib");
 		representationChange.update("Main.hx", "class Point { public var x:Int; } function main():Int return 0;");
 		representationChange.compile("Main");

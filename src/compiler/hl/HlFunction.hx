@@ -181,6 +181,16 @@ enum HlInstruction {
 	 */
 	StackArea(destination:Int, size:Int);
 
+	/**
+	 * A field of a structure value (docs/design/STRUCTURE_VALUES.md; the fork's `OStructGet`): in place when `object` is exactly the
+	 * record type `record`, as its field `field`; any other object, null included, through `reader` called with the object and the
+	 * field's name, the string global `name`. The VM writes the test, so an access is one instruction.
+	 */
+	StructGet(destination:Int, object:Int, reader:Int, record:Int, field:Int, name:Int);
+
+	/** `StructGet`'s store of `value` (`OStructSet`): through `writer`, called with the object, the name and the value. */
+	StructSet(object:Int, value:Int, writer:Int, record:Int, field:Int, name:Int);
+
 	Unref(destination:Int, reference:Int);
 	Setref(reference:Int, source:Int);
 	RefOffset(destination:Int, reference:Int, index:Int);

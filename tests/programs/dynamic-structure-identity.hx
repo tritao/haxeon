@@ -63,11 +63,7 @@ class Main {
 		var narrowed:Point = dynamicWider;
 		require(narrowed.x == 10, "different layout read");
 		narrowed.x = 11;
-		#if haxeon
-		require(wider.x == 10 && narrowed != dynamicWider, "different layout copy");
-		#else
 		require(wider.x == 11 && narrowed == dynamicWider, "different layout alias");
-		#end
 	}
 
 	public function new() {}

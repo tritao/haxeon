@@ -17,7 +17,8 @@ class TargetOnlyMain {
 		+ "\tpublic function new() {}\n"
 		+ "}\n"
 		+ "@:only(hl) class Native {}\n"
-		+ "@:only(hl) class Cell<T> {}\n";
+		+ "@:only(hl) class Cell<T> {}\n"
+		+ "@:only(hl) function ticks():Int return 1;\n";
 
 	static function main():Void {
 		var session = new Compiler("stdlib");
@@ -43,6 +44,9 @@ class TargetOnlyMain {
 		expect("wasm-gc", "return Device.linear();", "Device.linear is only available on hl and wasm32");
 		expect("wasm-gc", "return new Device().handle;", "Device.handle is only available on hl");
 		expect("wasm32", "var native:Native = null; return 42;", "Native is only available on hl");
+		// A module-level function called bare is named by its module.
+		expect("hl", "return ticks() + 41;", null);
+		expect("wasm32", "return ticks() + 41;", "Main.ticks is only available on hl");
 		// A type with parameters is named with its arguments, and the error is the same.
 		expect("wasm32", "var cell:Cell<Int> = null; return 42;", "Cell is only available on hl");
 		expect("hl", "var cell:Cell<Int> = null; return 42;", null);
@@ -54,6 +58,17 @@ class TargetOnlyMain {
 		} catch (error:CompileError) error.diagnostic.message;
 		if (extended != "Cell is only available on hl")
 			throw 'On wasm32, extending Cell<Int> gave ${extended == null ? "no error" : '"$extended"'}';
+		// A member the main class keeps to hl is no module-level name: module code calling `twice` reaches the imported one.
+		session.update("Helpers.hx", "function twice(value:Int):Int return value * 2;\n");
+		session.update("Main.hx",
+			"import Helpers.twice;\nclass Main {\n\t@:only(hl) public static function twice(value:Int):Int return value;\n}\n"
+			+ "function main():Int return twice(21);\n");
+		var imported = try {
+			session.compile("Main");
+			null;
+		} catch (error:CompileError) error.diagnostic.message;
+		if (imported != null)
+			throw 'On wasm32, a module function calling an imported twice beside an hl-only Main.twice gave "$imported"';
 		// Back on hl, the same session has the declarations again.
 		expect("hl", "return new Device().handle + Device.collections() + 38;", null);
 		Sys.println("PASS: @:only leaves declarations out of other targets and names where they are");

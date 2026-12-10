@@ -200,3 +200,35 @@ DEFINE_PRIM(_I32,__date_get_minutes,_ABSTRACT(realtime_date));
 DEFINE_PRIM(_I32,__date_get_utc_minutes,_ABSTRACT(realtime_date));
 DEFINE_PRIM(_I32,__date_get_seconds,_ABSTRACT(realtime_date));
 DEFINE_PRIM(_I32,__date_get_utc_seconds,_ABSTRACT(realtime_date));
+
+/* The program's `std.RuntimeError.raise` (ADR 0033), which every failed runtime check throws through once installed. */
+static vclosure *runtime_error_raise = NULL;
+
+static void runtime_error_throw( int kind, vdynamic *message ) {
+	vclosure *raise = runtime_error_raise;
+	if( raise == NULL ) return;
+	vdynamic *arguments[2];
+	arguments[0] = hl_make_dyn(&kind,&hlt_i32);
+	arguments[1] = (vdynamic *)realtime_string_of_ustr(message == NULL ? NULL : (const uchar *)message->v.ptr);
+	hl_dyn_call(raise,arguments,2);
+}
+
+HL_PRIM void HL_NAME(__runtime_error_install)( vclosure *raise ) {
+	if( runtime_error_raise == NULL ) hl_add_root(&runtime_error_raise);
+	runtime_error_raise = raise;
+	hl_set_error_thrower(runtime_error_throw);
+}
+DEFINE_PRIM(_VOID,__runtime_error_install,_FUN(_VOID,_I32 _STRING));
+
+/* A failed check the compiled code makes itself (a checked cast, a structure accessor's null check): the same throw as the
+ * runtime's own checks (IrRuntimeFailure). */
+HL_PRIM void HL_NAME(__runtime_fail)( int kind, vstring *message ) {
+	// The message as every other failure gives it: its characters boxed as bytes, which the thrower reads.
+	vdynamic *box = NULL;
+	if( message != NULL ) {
+		box = hl_alloc_dynamic(&hlt_bytes);
+		box->v.ptr = (vbyte *)message->bytes;
+	}
+	hl_throw_error(kind, box);
+}
+DEFINE_PRIM(_VOID,__runtime_fail,_I32 _STRING);

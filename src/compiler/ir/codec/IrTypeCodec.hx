@@ -8,7 +8,7 @@ import haxe.io.BytesOutput;
 /** Deterministic, strictly validated persistence for IR types. */
 @:nullSafety(Strict)
 class IrTypeCodec {
-	static inline final VERSION = 8;
+	static inline final VERSION = 9;
 	static inline final MAX_DEPTH = 64;
 	static inline final MAX_ARGUMENTS = 0x10000;
 	static inline final MAX_STRING_BYTES = 0x100000;
@@ -81,6 +81,8 @@ class IrTypeCodec {
 				writeNamed(output, 10, name, erase);
 			case Virtual(name):
 				writeNamed(output, 11, name, erase);
+			case Structure(name):
+				writeNamed(output, 26, name, erase);
 			case Function(arguments, result):
 				if (arguments.length > MAX_ARGUMENTS)
 					throw new InternalError("Too many IR function type arguments");
@@ -132,6 +134,7 @@ class IrTypeCodec {
 			case 9: Obj(readString(input, totalLength));
 			case 10: Abstract(readString(input, totalLength));
 			case 11: Virtual(readString(input, totalLength));
+			case 26: Structure(readString(input, totalLength));
 			case 12:
 				var count = input.readInt32();
 				if (count < 0 || count > MAX_ARGUMENTS)

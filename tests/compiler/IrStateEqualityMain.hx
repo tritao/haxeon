@@ -138,6 +138,13 @@ class IrStateEqualityMain {
 					rows -> rows.makeEnum(v, "name", 0, [w, v], at()),
 					rows -> rows.makeEnum(v, "name", 0, [v, w], elsewhere)
 				]);
+			case SymbolPair:
+				rowCase(rows -> rows.store(opcode, [v, w], rows.symbolPair(IrSymbol.of("a"), IrSymbol.of("b")), at()), [
+					rows -> rows.store(opcode, [changed, w], rows.symbolPair(IrSymbol.of("a"), IrSymbol.of("b")), at()),
+					rows -> rows.store(opcode, [v, w], rows.symbolPair(IrSymbol.of("x"), IrSymbol.of("b")), at()),
+					rows -> rows.store(opcode, [v, w], rows.symbolPair(IrSymbol.of("a"), IrSymbol.of("y")), at()),
+					rows -> rows.store(opcode, [v, w], rows.symbolPair(IrSymbol.of("a"), IrSymbol.of("b")), elsewhere)
+				]);
 			case FloatIndex:
 				rowCase(rows -> rows.constFloat(v, 1.5, at()), [
 					rows -> rows.constFloat(changed, 1.5, at()),
@@ -166,6 +173,13 @@ class IrStateEqualityMain {
 							rows -> rows.staticDataAddress(v, [0, 254], at()),
 							rows -> rows.staticDataAddress(v, [0], at()),
 							rows -> rows.staticDataAddress(v, [0, 255], elsewhere)
+						]);
+					case IrOpcode.ConstInt64:
+						rowCase(rows -> rows.constInt64(v, 1, 2, at()), [
+							rows -> rows.constInt64(changed, 1, 2, at()),
+							rows -> rows.constInt64(v, 3, 2, at()),
+							rows -> rows.constInt64(v, 1, 3, at()),
+							rows -> rows.constInt64(v, 1, 2, elsewhere)
 						]);
 					case IrOpcode.BeginTry:
 						rowCase(rows -> rows.beginTry(0, 1, true, at()), [

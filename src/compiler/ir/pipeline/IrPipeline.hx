@@ -43,6 +43,7 @@ import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.verify.IrVerifyStage;
 import compiler.ir.passes.objects.IrObjectReflection;
+import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrProgram;
@@ -89,6 +90,7 @@ class IrPipeline {
 		new IrAssemblyStage("class-ids", classIds).when(hasObjects),
 		IrFunctionStages.stage("interface-calls", interfaceCalls).when(hasObjects),
 		new IrAssemblyStage("interface-dispatch", interfaceDispatch).when(hasObjects),
+		IrFunctionStages.stage(IrStructureAccess.STAGE, structureAccess).when(hasObjects),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
 		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses),
 		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
@@ -468,11 +470,15 @@ class IrPipeline {
 	static function typedInterfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var functions = assembly.functions,
 			start = functions.length,
-			declarations = IrProgramIndex.ofAssembly(assembly);
+			declarations = IrProgramIndex.ofAssembly(assembly),
+			walk = assembly.dispatchWalk,
+			retainsObjects = context.livePatching
+				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
+			created = walk == null || retainsObjects ? null : walk.createdClasses;
 		IrTypedDispatch.generate(functions, declarations, IrTypedDispatch.AT_DISPATCH, context.stageMemos,
-			context.passScratch.bodyBuilder);
+			context.passScratch.bodyBuilder, created, created == null ? null : assembly.interfaceBoxes);
 		if (functions.length > start) {
-			var existing = functions.slice(0, start), walk = assembly.dispatchWalk;
+			var existing = functions.slice(0, start);
 			assembly.functions = existing.concat(IrValueInterfaceBoxes.rewriteDerived("typed-interface-boxes",
 				functions.slice(start), declarations, existing, context.stageMemos, context.passScratch.bodyBuilder,
 				walk == null ? null : walk.createdClasses));
@@ -523,6 +529,10 @@ class IrPipeline {
 			&& !Lambda.exists(natives, native -> native.name == IrInterfaceDispatch.METHOD)
 			&& Lambda.exists(functions, fn -> IrInterfaceDispatch.isEntry(fn.name)))
 			natives.push(IrInterfaceDispatch.METHOD_NATIVE);
+		if (foreignObjects && natives != null && IrInterfaceDispatch.hasVariableEntry(functions))
+			for (native in [IrInterfaceDispatch.FIELD_NATIVE, IrInterfaceDispatch.SET_FIELD_NATIVE])
+				if (!Lambda.exists(natives, declared -> declared.name == native.name))
+					natives.push(native);
 		return assembly;
 	}
 
@@ -545,6 +555,13 @@ class IrPipeline {
 		return new IrClassTypeTests(IrProgramIndex.ofAssembly(assembly), classIds, memos,
 			context.passScratch.bodyBuilder);
 	}
+
+	/**
+	 * The structure accesses to fields whose type a later stage rewrites, expanded while types are logical; the readers and
+	 * writers of all, so their checked casts are lowered with the rest.
+	 */
+	static function structureAccess(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+		return new IrStructureAccess(assembly.objects ?? [], context.passScratch, context.stageMemos, false);
 
 	/** Declares the class id read the type test helpers call, when some were made. */
 	static function classIdNative(assembly:IrAssembly, pass:IrFunctionPass):Void {
@@ -608,8 +625,13 @@ class IrPipeline {
 	}
 
 	static function inlineEnums(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+		var walk = assembly.dispatchWalk,
+			retainsObjects = context.livePatching
+				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
+			created = walk == null || retainsObjects ? null : walk.createdClasses;
 		var enumOutput = IrInlineEnumLowering.run(assembly.enumInput, context.laneTarget, context.canonicalObjects,
-			assembly.reflectableObjects, context.passScratch.bodyBuilder, context.stageMemos);
+			assembly.reflectableObjects, context.passScratch.bodyBuilder, context.stageMemos, context.passScratch,
+			created, created == null ? null : assembly.interfaceBoxes);
 		assembly.functions = enumOutput.functions;
 		assembly.objects = enumOutput.objects;
 		assembly.interfaces = enumOutput.interfaces;
@@ -700,7 +722,7 @@ class IrPipeline {
 				assembly.generator.profile.nativeReflectionDispatch,
 				existing,
 				true,
-				true, context.passScratch.bodyBuilder, context.stageMemos));
+				true, assembly.natives, context.passScratch.bodyBuilder, context.stageMemos));
 		}
 		return assembly;
 	}

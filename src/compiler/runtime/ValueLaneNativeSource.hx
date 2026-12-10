@@ -122,6 +122,8 @@ class ValueLaneNativeSource {
 					var value = body.operand(terminator, 0);
 					body.valueType(value) == Void ?"return;":'return ${variableOf(value)};';
 				case IrOpcode.Throw: 'hl_throw(${variableOf(body.operand(terminator, 0))}); abort();';
+				// After a call that does not return (a lane failure), as the IR verifier requires.
+				case IrOpcode.Unreachable: "abort();";
 				default: throw new InternalError('Unsupported lane runtime C terminator: ${body.opcode(terminator).name()}');
 			}) + "\n");
 		}

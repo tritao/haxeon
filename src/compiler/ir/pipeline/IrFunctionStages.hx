@@ -70,7 +70,7 @@ class IrFunctionStages {
 
 	static function runCold(name:String, pass:IrFunctionPass, functions:Array<IrFunction>,
 			part:Null<String>):Array<IrFunction> {
-		var count = functions.length;
+		var count = functions.length, opcodes = pass.rewrites();
 		var threads = count >= PARALLEL_MIN_FUNCTIONS ? irThreads() : 1;
 		var hasSummary = pass.hasSummary();
 		var summaries:Array<Int> = [];
@@ -78,10 +78,11 @@ class IrFunctionStages {
 			summaries.resize(count);
 			if (threads > 1 && pass.parallelSummarize())
 				compiler.core.Parallel.forEachWith(count, threads, () -> 0,
-					(index, _) -> summaries[index] = pass.summarize(functions[index]));
+					(index, _) -> summaries[index] = rewritten(functions[index], opcodes)
+					? pass.summarize(functions[index]) : 0);
 			else
 				for (index in 0...count)
-					summaries[index] = pass.summarize(functions[index]);
+					summaries[index] = rewritten(functions[index], opcodes) ? pass.summarize(functions[index]) : 0;
 		}
 		var names = new IrFunctionIndex(name, functions);
 		pass.prepare(functions, summaries, names);
@@ -96,6 +97,8 @@ class IrFunctionStages {
 			compiler.core.Parallel.forEachWith(count, threads, () -> new IrFactReader(pass, null, null),
 				(index, reader) -> {
 					var fn = functions[index];
+					if (!rewritten(fn, opcodes))
+						return;
 					reader.begin(true);
 					outputs[index] = pass.transform(fn, hasSummary ? summaries[index] : 0, reader);
 					if (requests != null)
@@ -120,6 +123,8 @@ class IrFunctionStages {
 			output:Null<Array<IrFunction>> = null;
 		for (index in 0...count) {
 			var fn = functions[index];
+			if (!rewritten(fn, opcodes))
+				continue;
 			reader.begin(false);
 			var next = pass.transform(fn, hasSummary ? summaries[index] : 0, reader);
 			if (output != null)
@@ -357,7 +362,7 @@ class IrFunctionStages {
 			memos:Null<IrStageMemos>, ?builder:compiler.ir.model.IrBodyBuilder, ?part:String):Array<IrFunction> {
 		if (memos == null)
 			return runCold(name, pass, functions, part);
-		var count = functions.length;
+		var count = functions.length, opcodes = pass.rewrites();
 		var database = memos.database,
 			stage = memos.stage(name),
 			kind = stage.functions,
@@ -556,8 +561,13 @@ class IrFunctionStages {
 		if (threads > 1 && hasSummary && pass.parallelMemoizedSummarize()) {
 			var toSummarize:Null<Array<Int>> = null;
 			for (index in 0...count) {
-				var fn = functions[index],
-					key = fn.symbol.functionKey(),
+				var fn = functions[index];
+				if (!rewritten(fn, opcodes)) {
+					slots[index] = SKIPPED;
+					summaries[index] = 0;
+					continue;
+				}
+				var key = fn.symbol.functionKey(),
 					slot = kind.slotFor(part == null || partKeys == null ? key : stage.partKey(part, partKeys, key));
 				if (stage.madeFrom(slot, fn.version)) {
 					slots[index] = slot;
@@ -583,8 +593,14 @@ class IrFunctionStages {
 			}
 		} else {
 			for (index in 0...count) {
-				var fn = functions[index],
-					key = fn.symbol.functionKey(),
+				var fn = functions[index];
+				// A function with none of the pass's opcodes has no slot (`SKIPPED`): the run hands it on.
+				if (!rewritten(fn, opcodes)) {
+					slots[index] = SKIPPED;
+					summaries[index] = 0;
+					continue;
+				}
+				var key = fn.symbol.functionKey(),
 					slot = kind.slotFor(part == null || partKeys == null ? key : stage.partKey(part, partKeys, key));
 				if (stage.madeFrom(slot, fn.version)) {
 					slots[index] = slot;
@@ -616,6 +632,8 @@ class IrFunctionStages {
 			var misses:Array<Int> = [];
 			for (index in 0...count) {
 				var slot = slots[index], same = slot >= 0;
+				if (slot == SKIPPED)
+					continue;
 				if (fastVisits) {
 					if (same && kind.verifiedIn(slot) == previous) {
 						kind.hold(database, slot);
@@ -743,11 +761,16 @@ class IrFunctionStages {
 			if (stage.hasRequests)
 				for (index in 0...count) {
 					var s = slots[index];
+					if (s == SKIPPED)
+						continue;
 					stage.replay(s < 0 ? ~s : s, pass);
 				}
 		} else {
 			for (index in 0...count) {
 				var slot = slots[index], same = slot >= 0;
+				// A function the pass does not rewrite is in the output as it is, as one a memo gives back unchanged is.
+				if (slot == SKIPPED)
+					continue;
 				if (fastVisits) {
 					if (same && kind.verifiedIn(slot) == previous) {
 						kind.hold(database, slot);
@@ -857,6 +880,16 @@ class IrFunctionStages {
 		return result;
 	}
 
+	/** Whether a pass that rewrites `opcodes` (`IrFunctionPass.rewrites`; null: any) may rewrite `fn`. */
+	static function rewritten(fn:IrFunction, opcodes:Null<Array<compiler.ir.model.IrOpcode>>):Bool {
+		if (opcodes == null)
+			return true;
+		for (opcode in opcodes)
+			if (fn.mayContain(opcode))
+				return true;
+		return false;
+	}
+
 	/**
 	 * The kinds of the functions the stages derive (`derived`) and of those their `finish` adds: one each, every stage a part of it,
 	 * as a stage derives or adds a few functions where it rewrites them all.
@@ -867,6 +900,8 @@ class IrFunctionStages {
 	public static function sharedStages():Array<compiler.ir.reuse.IrStageMemos.IrSharedStage>
 		return [{name: DERIVED, settles: true}, {name: ADDED, settles: true}];
 
+	/** The slot of a function the run hands on without a memo (`IrFunctionPass.rewrites`): no slot's complement is. */
+	static inline final SKIPPED = 0x80000000;
 	static inline final ADDED = "ir-added";
 
 	/** The input of a function `derived` makes from nothing but its name, such as a helper its name describes. */

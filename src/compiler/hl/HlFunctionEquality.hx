@@ -83,6 +83,10 @@ class HlFunctionEquality {
 				la == ra && lb == rb && sameLabel(lc, rc, forward, backward);
 			case HlOp.Jump | HlOp.Label:
 				sameLabel(la, ra, forward, backward);
+			// The reader or writer, the record type and the name are table entries; the field is the record's own.
+			case HlOp.StructGet | HlOp.StructSet:
+				la == ra && lb == rb && left.pool[lc + 2] == right.pool[rc + 2]
+					&& (!indexed || samePool(left, right, lc, ld, rc, rd));
 			case HlOp.Switch:
 				if (la != ra || ld != rd) false else {
 					var matched = true;

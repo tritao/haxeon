@@ -11,6 +11,7 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -56,6 +57,33 @@ class IrInterfaceDispatch {
 
 	/** The runtime's method of an object by name, bound to it, or null (`__interface_method`, native/runtime/reflection.c). */
 	public static inline final METHOD = "__interface_method";
+
+	/** The runtime's field of an object by name (`__reflect_field`): a foreign receiver's variable, which no accessor reads. */
+	public static final FIELD_NATIVE:IrNative = {
+		name: "__reflect_field",
+		library: "haxeon_runtime",
+		symbol: "__reflect_field",
+		arguments: [Dyn, Bytes],
+		result: Dyn
+	};
+
+	/** The runtime's store of an object's field by name (`__reflect_set_field`), as `FIELD_NATIVE` reads it. */
+	public static final SET_FIELD_NATIVE:IrNative = {
+		name: "__reflect_set_field",
+		library: "haxeon_runtime",
+		symbol: "__reflect_set_field",
+		arguments: [Dyn, Bytes, Dyn],
+		result: Void
+	};
+
+	/** Whether `functions` hold an entry of an interface variable's hidden accessor, whose foreign receivers `FIELD_NATIVE` reads. */
+	public static function hasVariableEntry(functions:Array<IrFunction>):Bool {
+		for (fn in functions)
+			if (isEntry(fn.name)
+				&& compiler.semantic.InterfaceFieldAccessors.hiddenVariable(parse(fn.name).method) != null)
+				return true;
+		return false;
+	}
 
 	/** The declaration of `METHOD`, which a program with entries has. */
 	public static final METHOD_NATIVE:IrNative = {
@@ -329,20 +357,43 @@ class IrInterfaceDispatch {
 			var object = byName.get(candidate), id = classIds.get(candidate);
 			if (object == null || object.isValue || id == null)
 				continue;
-			var functionName = declarations.findMethod(candidate, method),
-				implementation = functionName == null ? null : byFunction.get(functionName);
-			if (implementation != null && implementation.arguments.length == signature.arguments.length) {
-				var known:Int = id, found:IrFunction = implementation;
+			var member = memberOf(candidate, method, signature.arguments.length, declarations, byName, byFunction);
+			if (member != null) {
+				var known:Int = id;
 				targets.push({
 					object: candidate,
 					id: known,
 					valueName: null,
-					implementation: found
+					implementation: member.implementation,
+					field: member.field
 				});
 			}
 		}
 		targets.sort((left, right) -> left.id - right.id);
 		return targets;
+	}
+
+	/**
+	 * What the class `className` runs for `method` with `arity` arguments, its receiver counted: the method it has, or, for the hidden
+	 * accessor of an interface variable it has no method for (`$get_x`, `$set_x`), its own variable, which the arm reads or writes in
+	 * place. A dynamic method's accessors and a struct's are methods. Null when it has neither.
+	 */
+	public static function memberOf(className:String, method:String, arity:Int, declarations:IrProgramIndex,
+			byName:Map<String, IrObject>, byFunction:IrFunctionIndex):Null<DispatchMember> {
+		var object = byName.get(className);
+		if (object == null)
+			return null;
+		var functionName = declarations.findMethod(className, method),
+			implementation = functionName == null ? null : byFunction.get(functionName);
+		if (implementation != null)
+			return implementation.arguments.length == arity ? {implementation: implementation, field: null} : null;
+		var variable = compiler.semantic.InterfaceFieldAccessors.hiddenVariable(method);
+		if (variable == null)
+			return null;
+		var field = IrGenericOwnerErasure.findField(object, variable, byName);
+		// A getter takes the receiver, a setter the receiver and the value.
+		var takes = (compiler.semantic.InterfaceFieldAccessors.isHiddenSetter(method) ? 2 : 1) == arity;
+		return field == null || !takes ? null : {implementation: null, field: field};
 	}
 
 	/**
@@ -360,16 +411,16 @@ class IrInterfaceDispatch {
 			var valueName = StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX)
 				? candidate.name.substr(IrValueInterfaceBoxes.BOX_PREFIX.length) : null,
 				owner = valueName == null ? candidate.name : valueName,
-				functionName = byName.exists(owner) ? declarations.findMethod(owner, method) : null,
-				implementation = functionName == null ? null : byFunction.get(functionName);
-			if (implementation != null && implementation.arguments.length == signature.arguments.length) {
+				member = memberOf(owner, method, signature.arguments.length, declarations, byName, byFunction);
+			if (member != null) {
 				// Stock Haxe's null safety narrows a local but not the same local inside an object literal.
-				var known:Int = id, found:IrFunction = implementation;
+				var known:Int = id;
 				targets.push({
 					object: candidate.name,
 					id: known,
 					valueName: valueName,
-					implementation: found
+					implementation: member.implementation,
+					field: member.field
 				});
 			}
 		}
@@ -435,7 +486,21 @@ class IrInterfaceDispatch {
 			builder.returnValue(builder.callClosure(contract, arguments, signature.result));
 			builder.select(missing);
 		}
-		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $owner.$method')));
+		// A foreign receiver of an interface variable's entry has no accessor either: its variable is read or written by name.
+		var variable = foreignObjects ? compiler.semantic.InterfaceFieldAccessors.hiddenVariable(method) : null;
+		if (variable == null)
+			builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $owner.$method')));
+		else if (compiler.semantic.InterfaceFieldAccessors.isHiddenSetter(method)) {
+			builder.call(SET_FIELD_NATIVE.name, [
+				receiver,
+				builder.constString(variable),
+				IrGenericOwnerErasure.convert(builder, arguments[0], Dyn, byName)
+			], Void);
+			builder.returnValue(IrGenericOwnerErasure.convert(builder, arguments[0], signature.result, byName));
+		} else
+			builder.returnValue(IrGenericOwnerErasure.convert(builder,
+				builder.call(FIELD_NATIVE.name, [receiver, builder.constString(variable)], Dyn), signature.result,
+				byName));
 		return builder.finish(name, signature.result, Provider(TypeKey.of(signature.arguments[0]),
 			ProviderOperations.detailed(isClass ? ProviderOperation.ClassCall : ProviderOperation.InterfaceCall, name)),
 			null, spliced && targets.length <= SPLICED_TARGETS);
@@ -447,10 +512,15 @@ class IrInterfaceDispatch {
 	 */
 	static function callTarget(builder:IrBuilder, signature:{arguments:Array<IrType>, result:IrType},
 			arguments:Array<IrValue>, target:DispatchTarget, concrete:IrValue, byName:Map<String, IrObject>):Void {
-		var implementation = target.implementation,
-			valueName = target.valueName,
+		var valueName = target.valueName,
 			receiver = valueName == null ? concrete : builder.fieldGet(concrete, IrValueInterfaceBoxes.PAYLOAD,
 				Obj(valueName)),
+			field = target.field;
+		if (field != null) {
+			accessField(builder, signature, arguments, target.object, field, receiver, byName);
+			return;
+		}
+		var implementation:IrFunction = cast target.implementation,
 			adapted = [for (index in 0...arguments.length)
 				IrGenericOwnerErasure.convert(builder, arguments[index], implementation.arguments[index + 1].type,
 				byName)],
@@ -459,6 +529,30 @@ class IrInterfaceDispatch {
 			case Void: result;
 			default: IrGenericOwnerErasure.convert(builder, result, signature.result, byName);
 		});
+	}
+
+	/**
+	 * The arm of a target whose class has no accessor for an interface variable: its variable `field`, read or (with an argument)
+	 * written in place, a split nullable scalar through its flag and payload (ADR 0023), converted between the contract's carrier and
+	 * the variable's type. A write gives back the value, as the accessor did.
+	 */
+	public static function accessField(builder:IrBuilder, signature:{arguments:Array<IrType>, result:IrType},
+			arguments:Array<IrValue>, className:String, field:IrObjectField, receiver:IrValue,
+			byName:Map<String, IrObject>):Void {
+		var scalar = IrNullableScalarFlow.splitScalar(byName, className, field.name),
+			type = compiler.ir.model.IrTypeTools.valueType(field.type);
+		if (arguments.length == 0) {
+			var value = scalar == null ? builder.fieldGet(receiver, field.name,
+				type) : IrNullableScalarFlow.readSplit(builder, receiver, field.name, scalar);
+			builder.returnValue(IrGenericOwnerErasure.convert(builder, value, signature.result, byName));
+			return;
+		}
+		var value = IrGenericOwnerErasure.convert(builder, arguments[0], type, byName);
+		if (scalar == null)
+			builder.fieldSet(receiver, field.name, value);
+		else
+			IrNullableScalarFlow.writeSplit(builder, receiver, field.name, scalar, value);
+		builder.returnValue(IrGenericOwnerErasure.convert(builder, arguments[0], signature.result, byName));
 	}
 
 	static function findInterfaceMethod(declaration:IrInterface, method:String,
@@ -483,11 +577,15 @@ class IrInterfaceDispatch {
 			named:Array<String>, objects:Map<String, IrObject>):String {
 		var lines = [IrTypeIdentity.listText(signature.arguments) + ":" + IrTypeIdentity.text(signature.result)];
 		for (target in targets) {
-			var implementation = target.implementation;
-			lines.push(target.id + " " + target.object + " " + (target.valueName ?? "") + " " + implementation.name
-				+ " "
-				+ IrTypeIdentity.listText([for (argument in implementation.arguments) argument.type]) + ":"
-				+ IrTypeIdentity.text(implementation.result));
+			var implementation = target.implementation,
+				field = target.field,
+				head = target.id + " " + target.object + " " + (target.valueName ?? "") + " ";
+			if (field != null)
+				lines.push(head + "field " + field.name + ":" + IrTypeIdentity.text(field.type));
+			else if (implementation != null)
+				lines.push(head + implementation.name + " "
+					+ IrTypeIdentity.listText([for (argument in implementation.arguments) argument.type]) + ":"
+					+ IrTypeIdentity.text(implementation.result));
 		}
 		for (name in named)
 			lines.push(name + switch kindOf(objects, name) {
@@ -512,9 +610,14 @@ class IrInterfaceDispatch {
 			note(type);
 		note(signature.result);
 		for (target in targets) {
-			for (argument in target.implementation.arguments)
-				note(argument.type);
-			note(target.implementation.result);
+			var implementation = target.implementation, field = target.field;
+			if (implementation != null) {
+				for (argument in implementation.arguments)
+					note(argument.type);
+				note(implementation.result);
+			}
+			if (field != null)
+				note(field.type);
 		}
 		var names = [for (name in named.keys()) name];
 		names.sort(Reflect.compare);
@@ -581,18 +684,12 @@ class IrInterfaceDispatchPlan {
 			: target.valueName ?? target.object;
 		if (className == null)
 			return -1;
-		var functionName = byName.exists(className) ? declarations.findMethod(className, method) : null,
-			implementation = functionName == null ? null : byFunction.get(functionName),
-			takes = implementation != null && implementation.arguments.length == signature.arguments.length;
-		if (takes != (target != null))
+		var member = IrInterfaceDispatch.memberOf(className, method, signature.arguments.length, declarations, byName,
+			byFunction);
+		if ((member != null) != (target != null))
 			return -1;
-		if (target != null) {
-			var found:IrFunction = cast implementation;
-			if (target.id != id
-				|| (found != target.implementation && !sameSignature(found, target.implementation)))
-				return -1;
-			return 1;
-		}
+		if (member != null && target != null)
+			return target.id != id || !sameMember(member, target) ? -1 : 1;
 		return 0;
 	}
 
@@ -647,6 +744,16 @@ class IrInterfaceDispatchPlan {
 		return true;
 	}
 
+	/** Whether `member` is what `target` was made of: the same function by name and signature, or the same variable and type. */
+	static function sameMember(member:DispatchMember, target:DispatchTarget):Bool {
+		var found = member.implementation, kept = target.implementation, field = member.field, keptField = target.field;
+		if (found != null && kept != null)
+			return found == kept || sameSignature(found, kept);
+		if (field != null && keptField != null)
+			return field.name == keptField.name && IrTypeIdentity.same(field.type, keptField.type);
+		return false;
+	}
+
 	/** Whether `found` is `kept`'s function by name and signature: what a plan reads of a method. */
 	static function sameSignature(found:IrFunction, kept:IrFunction):Bool {
 		if (found.name != kept.name || found.arguments.length != kept.arguments.length
@@ -676,7 +783,14 @@ class IrInterfaceDispatchPlan {
 			output.int(valueName == null ? 0 : 1);
 			if (valueName != null)
 				output.text(valueName);
-			output.int(table.numberOf(target.implementation));
+			var implementation = target.implementation;
+			output.int(implementation == null ? -1 : table.numberOf(implementation));
+			var field = target.field;
+			output.int(field == null ? 0 : 1);
+			if (field != null) {
+				output.text(field.name);
+				output.int(table.typeIndex(field.type));
+			}
 		}
 		output.int(plan.named.length);
 		for (index in 0...plan.named.length) {
@@ -696,11 +810,18 @@ class IrInterfaceDispatchPlan {
 			targets:Array<DispatchTarget> = [];
 		for (_ in 0...input.int()) {
 			var object = input.text(), id = input.int(), valueName = input.int() == 0 ? null : input.text();
+			var implIndex = input.int(),
+				implementation = implIndex < 0 ? null : table.loadedAt(implIndex),
+				field:Null<IrObjectField> = input.int() == 0 ? null : {
+					name: input.text(),
+					type: table.typeAt(input.int())
+				};
 			targets.push({
 				object: object,
 				id: id,
 				valueName: valueName,
-				implementation: table.loadedAt(input.int())
+				implementation: implementation,
+				field: field
 			});
 		}
 		var named:Array<String> = [], kinds:Array<Int> = [];
@@ -730,7 +851,18 @@ typedef DispatchTarget = {
 	final object:String;
 	final id:Int;
 	final valueName:Null<String>;
-	final implementation:IrFunction;
+
+	/** The method the arm calls, or null when it reads or writes `field`. */
+	final implementation:Null<IrFunction>;
+
+	/** The class's variable the arm reads or writes in place, for an interface variable's hidden accessor (`memberOf`). */
+	final field:Null<IrObjectField>;
+}
+
+/** What a class runs for an entry's method (`IrInterfaceDispatch.memberOf`): a method, or its variable. */
+typedef DispatchMember = {
+	final implementation:Null<IrFunction>;
+	final field:Null<IrObjectField>;
 }
 
 /**

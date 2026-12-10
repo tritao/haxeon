@@ -39,6 +39,9 @@ typedef MeasuredTypedProgram = {
 	/** The key path literals each freshly typed function uses, by function name. */
 	final keyPathUses:Map<String, Map<String, Bool>>;
 
+	/** The structure shapes each freshly typed function opens (ADR 0040), by function name. */
+	final openedStructures:Map<String, Map<String, Bool>>;
+
 	/** The units this typing typed: function bodies, and field initializers (`Class.__init.x`). */
 	final typedUnits:Map<String, Bool>;
 

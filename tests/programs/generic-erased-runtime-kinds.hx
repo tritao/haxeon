@@ -43,9 +43,12 @@ function main():Int {
 	var item:Iterator<Int> = [8, 9].iterator();
 	var iterators = new RuntimeKindBox<RuntimeKindAnchor, Iterator<Int>>(new RuntimeKindAnchor(1), item);
 	var iteratorView:RuntimeKindBox<Dynamic, Dynamic> = iterators;
+	if (iterators.value.next() != 8) return 7;
+	// Iterator<Int> is a structure: a Dynamic becomes one unchecked, as in Haxe, and reading a field it lacks fails.
+	iteratorView.value = 12;
 	rejected = false;
-	try iteratorView.value = 12 catch (_:Dynamic) rejected = true;
-	if (!rejected || iterators.value.next() != 8) return 7;
+	try iterators.value.next() catch (_:Dynamic) rejected = true;
+	if (!rejected) return 11;
 	var next:Iterator<Int> = [13].iterator();
 	iteratorView.value = next;
 	if (iterators.value.next() != 13) return 8;

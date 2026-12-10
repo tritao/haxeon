@@ -228,10 +228,9 @@ class IrGenericOwnerErasure {
 				candidates.sort((a, b) -> cachedDepth(b) - cachedDepth(a));
 				candidatesByOwner.set(owner, candidates);
 			}
-			// The checked arms, most derived first, after an exact-class arm per candidate, the owner's own layout first.
-			var checked = [for (candidate in candidates) armOf(candidate, operation, member, byName, byFunction)],
-				exact = checked.copy();
-			exact.sort((a, b) -> (a.object == owner ? 0 : 1) - (b.object == owner ? 0 : 1));
+			// An exact-class arm per candidate, the owner's own layout first, then the rest most derived first.
+			var arms = [for (candidate in candidates) armOf(candidate, operation, member, byName, byFunction)];
+			arms.sort((a, b) -> (a.object == owner ? 0 : 1) - (b.object == owner ? 0 : 1));
 			var own = byName.get(owner),
 				ownArm = own == null ? null : armOf(own, operation, member, byName, byFunction),
 				fast = own != null && !own.isValue && ownArm != null && (ownArm.field != null || ownArm.method != null),
@@ -243,8 +242,7 @@ class IrGenericOwnerErasure {
 				member: member,
 				arguments: signature.arguments,
 				result: signature.result,
-				exact: exact,
-				checked: checked,
+				arms: arms,
 				own: fast ? ownArm : null
 			};
 			plans.set(name, plan);
@@ -310,10 +308,8 @@ class IrGenericOwnerErasure {
 			else
 				parts.push('$label ${arm.object} none');
 		}
-		for (entry in plan.exact)
+		for (entry in plan.arms)
 			arm("exact", entry);
-		for (entry in plan.checked)
-			arm("checked", entry);
 		var own = plan.own;
 		if (own != null)
 			arm("own", own);
@@ -357,9 +353,9 @@ class IrGenericOwnerErasure {
 	}
 
 	/**
-	 * The full accessor of the operation `name`, as the function `functionName`: an exact-class arm per class, a type compare and a
-	 * cast that cannot fail (IrExactTypeFacts), then the checked arms for what no exact arm matched: an object reached through a
-	 * virtual, or a class the exact arms do not list.
+	 * The full accessor of the operation `name`, as the function `functionName`: an exact-class arm per class of the owner's family, a
+	 * type compare and a cast that cannot fail (IrExactTypeFacts). Every object of the family is of one of those classes: Haxeon makes
+	 * no HashLink virtual that could stand for one, so a receiver no arm takes is invalid.
 	 */
 	static function dispatchOf(plan:ErasedPlan, name:String, functionName:String, byName:Map<String, IrObject>,
 			detail:ProviderOperation):IrFunction {
@@ -367,18 +363,16 @@ class IrGenericOwnerErasure {
 			receiver = builder.argument("receiver", Dyn),
 			arguments = [for (index in 1...plan.arguments.length) builder.argument('argument$index',
 				plan.arguments[index])];
-		function arms(list:Array<ErasedArm>, test:String):Void
-			for (arm in list) {
-				if (arm.field == null && arm.method == null)
-					continue;
-				var matched = builder.createBlock(), next = builder.createBlock(), type:IrType = Obj(arm.object);
-				builder.branch(builder.call(test, [receiver, builder.typeValue(type)], Bool), matched, next);
-				builder.select(matched);
-				emitArm(builder, plan, name, arguments, arm, builder.safeCast(receiver, type), byName);
-				builder.select(next);
-			}
-		arms(plan.exact, IrExactTypeFacts.TEST);
-		arms(plan.checked, "__std_is_of_type");
+		for (arm in plan.arms) {
+			if (arm.field == null && arm.method == null)
+				continue;
+			var matched = builder.createBlock(), next = builder.createBlock(), type:IrType = Obj(arm.object);
+			builder.branch(builder.call(IrExactTypeFacts.TEST, [receiver, builder.typeValue(type)], Bool), matched,
+				next);
+			builder.select(matched);
+			emitArm(builder, plan, name, arguments, arm, builder.safeCast(receiver, type), byName);
+			builder.select(next);
+		}
 		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for ${plan.owner}.${plan.member}')));
 		return builder.finish(functionName, plan.result, Provider(TypeKey.of(Obj(plan.owner)), detail));
 	}
@@ -513,8 +507,8 @@ class IrGenericOwnerErasure {
 					case Nullable(_): true;
 					case Obj(name): var declaration = objects.get(name);
 						declaration == null || !declaration.isValue;
-					case Virtual(_) | Enum(_) | Bytes | ManagedBytes | RawPtr | TypeRef | Abstract(_) | Iterator(_)
-						| Array(_) | Function(_, _): true;
+					case Virtual(_) | Structure(_) | Enum(_) | Bytes | ManagedBytes | RawPtr | TypeRef | Abstract(_)
+						| Iterator(_) | Array(_) | Function(_, _): true;
 					default: false;
 				}, accepted = builder.createBlock(), checkType = builder.createBlock(),
 					rejected = builder.createBlock();
@@ -602,7 +596,7 @@ class IrGenericOwnerErasure {
 	}
 
 	/** The field `name` of `object` or of a base, as declared: a field stored split (ADR 0023) by its nullable type. */
-	static function findField(object:IrObject, name:String, objects:Map<String, IrObject>):Null<IrObjectField> {
+	public static function findField(object:IrObject, name:String, objects:Map<String, IrObject>):Null<IrObjectField> {
 		var current:Null<IrObject> = object;
 		while (current != null) {
 			for (field in current.fields) if (field.name == name) return field;
@@ -638,8 +632,7 @@ private typedef ErasedPlan = {
 	final member:String;
 	final arguments:Array<IrType>;
 	final result:IrType;
-	final exact:Array<ErasedArm>;
-	final checked:Array<ErasedArm>;
+	final arms:Array<ErasedArm>;
 
 	/** The owner's own arm, when the operation has a fast path. */
 	final own:Null<ErasedArm>;

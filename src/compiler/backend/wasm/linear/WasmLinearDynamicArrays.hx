@@ -1,14 +1,15 @@
 package compiler.backend.wasm.linear;
 
 import compiler.backend.wasm.WasmNumberBoxes;
+import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.core.InternalError;
+import compiler.core.StdlibNames;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
-import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
@@ -75,7 +76,6 @@ class WasmLinearDynamicArrays {
 	final elementTypes:Array<IrType>;
 	/** The unboxed storage types this program's arrays can have, in `forStorage` order. */
 	final unboxed:Array<IrType>;
-	final throws:Bool;
 	final helpers:Map<String, Int> = [];
 
 	function new(context:WasmLinearContext) {
@@ -84,7 +84,6 @@ class WasmLinearDynamicArrays {
 		program = context.program;
 		elementTypes = viewedElementTypes(program);
 		unboxed = unboxedStorage(program);
-		throws = WasmModuleSupport.hasExceptions(program);
 	}
 
 	static function uses(program:IrProgram):Bool {
@@ -454,8 +453,9 @@ class WasmLinearDynamicArrays {
 		};
 	}
 
-	/** Raise the message on the stack; the enclosing path is unreachable afterwards. */
-	function raise(builder:WasmFunctionBuilder):Void {
+	/** Raises `failure` with the message on the stack (ADR 0033); the enclosing path is unreachable afterwards. */
+	function raise(builder:WasmFunctionBuilder, failure:WasmRuntimeFailure):Void {
+		builder.i32Const(failure.kind());
 		builder.call(builder.functionRef(fail()));
 		builder.emit(Unreachable);
 	}
@@ -471,27 +471,14 @@ class WasmLinearDynamicArrays {
 	function intToString():Int
 		return context.runtimeFunction("__haxeon_i32_to_string");
 
-	/** Throw the message as a Haxe exception, or trap when the program cannot catch one. */
+	/** Calls `std.RuntimeError.raise` with a message and a failure's kind, or traps when the program cannot throw. */
 	function fail():Int
 		return helper("__haxeon_array_fail", name -> {
-			var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: []}),
-				message = builder.parameter("message", 0);
-			if (throws) {
-				if (context.options.wasmRuntimeNeutral == true) {
-					var pendingFlag = context.pendingExceptionFlag,
-						pendingValue = context.pendingExceptionValue;
-					if (pendingFlag == null || pendingValue == null)
-						throw new InternalError("Runtime-neutral exception globals were not initialized");
-					builder.localGet(message);
-					builder.emit(GlobalSet(pendingValue));
-					builder.i32Const(1);
-					builder.emit(GlobalSet(pendingFlag));
-					builder.return_();
-				} else {
-					builder.localGet(message);
-					builder.emit(Throw(0));
-				}
-			} else
+			var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: []}),
+				raise = context.functions.get(StdlibNames.RUNTIME_ERROR_RAISE);
+			if (raise != null)
+				builder.emitAll([LocalGet(1), LocalGet(0), Call(raise)]);
+			else
 				builder.emit(Unreachable);
 			return module.addFunction(builder.finish());
 		});
@@ -754,7 +741,7 @@ class WasmLinearDynamicArrays {
 			literal(" to "),
 			typeNameOf(elementType)
 		]);
-		raise(builder);
+		raise(builder, InvalidCast);
 	}
 
 	/**
@@ -805,7 +792,7 @@ class WasmLinearDynamicArrays {
 										literal(" -> "),
 										typeNameOf(nestedType)
 									]);
-									raise(builder);
+									raise(builder, ElementTypeMismatch);
 								});
 							});
 						});
@@ -984,8 +971,6 @@ class WasmLinearDynamicArrays {
 		builder.localTee(elementType);
 		builder.localGet(target);
 		builder.emit(I32Eq);
-		isOneOf(builder, target, [Dyn]);
-		builder.emit(I32Or);
 		builder.if_(builder -> {
 			builder.localGet(array);
 			builder.return_();
@@ -1004,7 +989,7 @@ class WasmLinearDynamicArrays {
 			literal(" -> "),
 			typeNameOf(target)
 		]);
-		raise(builder);
+		raise(builder, ElementTypeMismatch);
 		return module.addFunction(builder.finish());
 	}
 
@@ -1081,7 +1066,7 @@ class WasmLinearDynamicArrays {
 						valueTypeNameOf(value),
 						literal(")")
 					]);
-					raise(builder);
+					raise(builder, ElementTypeMismatch);
 				});
 			});
 			isOneOf(builder, target, [Bool].concat(unboxed));
@@ -1203,7 +1188,7 @@ class WasmLinearDynamicArrays {
 		builder.emit(I32Or);
 		builder.if_(builder -> {
 			builder.i32Const(string("Array index out of bounds"));
-			raise(builder);
+			raise(builder, IndexOutOfBounds);
 		});
 		builder.localGet(array);
 		builder.localGet(index);
@@ -1243,7 +1228,7 @@ class WasmLinearDynamicArrays {
 				If(null)
 			]);
 			builder.i32Const(string("Array element type mismatch: "));
-			raise(builder);
+			raise(builder, ElementTypeMismatch);
 			builder.emitAll([
 				End,
 				LocalGet(array),
@@ -1280,7 +1265,7 @@ class WasmLinearDynamicArrays {
 		builder.i32Eqz();
 		builder.if_(builder -> {
 			builder.i32Const(string("Array index out of bounds"));
-			raise(builder);
+			raise(builder, IndexOutOfBounds);
 		});
 		builder.localGet(array);
 		builder.call(builder.functionRef(stride()));
@@ -1330,7 +1315,7 @@ class WasmLinearDynamicArrays {
 				If(null)
 			]);
 			builder.i32Const(string("Array element type mismatch: "));
-			raise(builder);
+			raise(builder, ElementTypeMismatch);
 			builder.emit(End);
 			if (operation == "push") builder.emitAll([
 				LocalGet(array),
@@ -1383,7 +1368,7 @@ class WasmLinearDynamicArrays {
 		builder.emit(I32LeS);
 		builder.if_(builder -> {
 			builder.i32Const(string(first ? "Array.shift on an empty array" : "Array.pop on an empty array"));
-			raise(builder);
+			raise(builder, first ? EmptyShift : EmptyPop);
 		});
 		if (first)
 			builder.i32Const(0);
@@ -1454,7 +1439,7 @@ class WasmLinearDynamicArrays {
 			If(null)
 		]);
 		builder.i32Const(string("Array index out of bounds"));
-		raise(builder);
+		raise(builder, IndexOutOfBounds);
 		builder.emit(End);
 		if (context.functions.exists("$lane-runtime:remove-at")) builder.emitAll([
 			LocalGet(array), I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET), I32Const(WasmLayout.VALUE_ARRAY_MARKER),
@@ -1634,7 +1619,7 @@ class WasmLinearDynamicArrays {
 		builder.emit(I32LtS);
 		builder.if_(builder -> {
 			builder.i32Const(string("Array.resize length must be non-negative"));
-			raise(builder);
+			raise(builder, NegativeResize);
 		});
 		if (context.functions.exists("$lane-runtime:resize")) {
 			builder.emitAll(WasmLinearValueArrays.resolveForward(array));

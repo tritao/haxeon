@@ -224,6 +224,7 @@ class TypedProgramAssembler {
 			functions: functions,
 			closurePlan: session.programOutput.closureConversion.plan(),
 			anonymousTypes: orderedAnonymousTypes(),
+			openStructures: session.programOutput.records.allOpenedStructures(),
 			natives: natives,
 			unboundLocals: session.programOutput.records.unboundLocals.copy(),
 			nonExceptionThrows: session.programOutput.records.nonExceptionThrows.copy(),

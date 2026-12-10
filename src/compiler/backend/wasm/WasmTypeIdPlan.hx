@@ -26,8 +26,8 @@ class WasmTypeIdPlan {
 
 	public function new(types:Array<IrType>, ?classIds:Map<String, Int>) {
 		var keys:Map<String, IrType> = [];
-		function add(type:IrType):Void {
-			var key = IrTypeIdentity.text(type);
+		function add(source:IrType):Void {
+			var type = IrTypeTools.runtimeType(source), key = IrTypeIdentity.text(type);
 			if (keys.exists(key)) return;
 			keys.set(key, type);
 			switch type {
@@ -94,7 +94,7 @@ class WasmTypeIdPlan {
 	}
 
 	public function id(type:IrType):Int {
-		var key = IrTypeIdentity.text(type), result = ids.get(key);
+		var key = IrTypeIdentity.text(IrTypeTools.runtimeType(type)), result = ids.get(key);
 		if (result == null) throw new InternalError('Wasm runtime type was not planned: $key');
 		return result;
 	}

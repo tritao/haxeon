@@ -694,7 +694,7 @@ class IrTagEscapeRecord {
 	static function leads(type:IrType):Bool
 		return switch type {
 			case Enum(_), EnumTag(_), Nullable(_), Array(_), Iterator(_), Function(_, _), Obj(_), Virtual(_),
-				Abstract(_):
+				Structure(_), Abstract(_):
 				true;
 			default:
 				false;

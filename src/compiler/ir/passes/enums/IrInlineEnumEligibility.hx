@@ -874,7 +874,8 @@ class IrInlineEnumUses {
 	public static function read(body:IrBody, ?scratch:IrInlineEnumUsesScratch):IrInlineEnumUses {
 		var work = scratch ?? new IrInlineEnumUsesScratch();
 		work.reset();
-		var events = work.events,
+		var dynamicType = IrTypeIds.id(Dyn),
+			events = work.events,
 			descriptors = work.descriptors,
 			closures = work.closures,
 			mapStores = work.mapStores,
@@ -981,9 +982,11 @@ class IrInlineEnumUses {
 					case IrOpcode.ToDyn:
 						addUse(DYNAMIC, body.valueTypeId(body.operand(row, 0)), 2);
 					case IrOpcode.SafeCast if (!foreignMethodCast(body, row)):
+						// A value cast out of Dyn came from Dynamic: its escape is a Dynamic escape, however the program reached it.
+						var input = body.valueTypeId(body.operand(row, 0));
 						events.push(CAST);
-						events.push(body.valueTypeId(body.operand(row, 0)));
-						events.push(3);
+						events.push(input);
+						events.push(input == dynamicType ? 2 : 3);
 						events.push(body.valueTypeId(body.output(row)));
 					case IrOpcode.MethodCall:
 						// An enum has no method table. A value a class or interface call carries goes by value: typed interface

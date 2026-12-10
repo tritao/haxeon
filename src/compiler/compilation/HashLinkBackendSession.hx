@@ -376,8 +376,33 @@ class HashLinkBackendSession implements BackendSession {
 			var afresh = compiler.hl.HlSectionWriter.write(freshModule, modules, declarations, portable.Lz4.FAST,
 				false,
 				null, false);
-			if (!afresh.bytes.equals(written.bytes))
-				throw new InternalError('--check-reuse: the sections of a build with ${candidateAssembler.reusedFunctions} functions kept from the last build differ from the sections of one lowered afresh');
+			if (!afresh.bytes.equals(written.bytes)) {
+				var detail = 'sections ${written.written.length} vs ${afresh.written.length}';
+				var count = written.written.length < afresh.written.length
+					? written.written.length : afresh.written.length;
+				for (i in 0...count) {
+					var ws = written.written[i], as = afresh.written[i];
+					if (ws.path != as.path || ws.bytes.compare(as.bytes) != 0) {
+						var fnDiff = "";
+						for (fi in 0...assembly.module.functions.length) {
+							var fname = assembly.module.functionNames[fi];
+							if (fname != null && StringTools.startsWith(fname, ws.path)) {
+								var wf = assembly.module.functions[fi],
+									af = freshModule.functions[fi],
+									d = compiler.hl.HlFunctionEquality.difference(wf, af, false);
+								if (d != null) {
+									fnDiff = ', fn $fname ($d)';
+									break;
+								}
+							}
+						}
+						detail =
+							'section ${ws.path} (${ws.bytes.length} vs ${as.path} ${as.bytes.length} bytes$fnDiff)';
+						break;
+					}
+				}
+				throw new InternalError('--check-reuse: the sections of a build with ${candidateAssembler.reusedFunctions} functions kept from the last build differ from the sections of one lowered afresh ($detail)');
+			}
 		}
 		// Linked as the sections the last indices were made from, they are those indices again.
 		var kept = context.options.keepSession ? this.functionIndices : null,

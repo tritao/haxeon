@@ -121,6 +121,7 @@ class CHeaderEmitter {
 			case Obj(name): 'Object<$name>';
 			case Abstract(name): 'Abstract<$name>';
 			case Virtual(name): 'Virtual<$name>';
+			case Structure(name): 'Structure<$name>';
 		};
 
 	static function sanitize(value:String, uppercase:Bool = false):String {

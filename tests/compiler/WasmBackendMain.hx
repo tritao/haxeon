@@ -271,9 +271,14 @@ class WasmBackendMain {
 		var pointFields = hlObjectFields(capabilityCode, "Point"),
 			recordFields = hlObjectFields(capabilityCode, "Record"),
 			readerFields = hlObjectFields(capabilityCode, "ReaderImpl");
-		// An interface value is the object itself (docs/design/INTERFACE_VALUES.md): no class carries a cache field for one.
+		// An interface adds no field to a class: a class type lists the interfaces it implements (docs/design/INTERFACE_VALUES.md).
 		if (pointFields.length != 1 || recordFields.length != 1 || readerFields.length != 0)
-			throw "No class or struct carries a HashLink virtual-cache field: an interface value is the object itself";
+			throw "Interfaces must not add HashLink fields to structs or classes";
+		if (hlObjectInterfaces(capabilityCode, "Record").length != 0)
+			throw "Compiler-known value capabilities must not be listed among a HashLink class type's interfaces";
+		var readerInterfaces = hlObjectInterfaces(capabilityCode, "ReaderImpl");
+		if (readerInterfaces.join(",") != "Reader")
+			throw 'An ordinary runtime interface must be listed among its class\'s HashLink type\'s interfaces, not [${readerInterfaces.join(",")}]';
 		var layout =
 			new WasmLayout(Frontend.compile("class Box { public var value:Int; public function new() {} } function main():Int return 0;"));
 		if (layout.object("Box").fields[0].offset != WasmLayout.HEADER_SIZE)
@@ -1421,6 +1426,22 @@ class WasmBackendMain {
 				case _:
 			}
 		throw 'Missing HashLink type "$name"';
+	}
+
+	/** The names of the interfaces the HashLink type of class `name` lists, without their nominal identities. */
+	static function hlObjectInterfaces(code:HlCode, name:String):Array<String> {
+		for (type in code.types)
+			switch type {
+				case Object(typeName, _, _, _, _, _, _, interfaces) if (code.strings[typeName] == name):
+					return [for (index in interfaces)
+						switch code.types[index] {
+							// A virtual's name carries its nominal identity after `#`.
+							case Virtual(virtualName, _): code.strings[virtualName].split("#")[0];
+							case _: "?";
+						}];
+				case _:
+			}
+		throw 'Missing HashLink class type "$name"';
 	}
 
 	static function containsBytes(bytes:haxe.io.Bytes, value:String):Bool {

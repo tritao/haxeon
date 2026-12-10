@@ -1,6 +1,6 @@
 # Structure values: open anonymous types and width subtyping (design note)
 
-Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built". The representation slices are re-planned on INTERFACE_VALUES.md's class-id entries, proposed 2026-12-08 ("The representation slices on class-id entries").
+Status: in progress; decisions 1 to 5 taken by the user; slices 0, 5 (open literal structures) and 6 (`localExpectedTypes` deleted) have landed, see "As built". The representation slices are re-planned on INTERFACE_VALUES.md's class-id entries, proposed 2026-12-08 ("The representation slices on class-id entries"); slices 8, 2a and 2b are done.
 Architecture plan step 2.6 (`../reports/2026-11-architecture-review.md`), approved as a step by the user on 2026-11-18;
 this note is its design.
 Follows 2.3 (type variables) and runs beside 2.5 ([LAZY_DECLARATION_TYPING.md](LAZY_DECLARATION_TYPING.md)), with
@@ -25,7 +25,8 @@ below follows from it:
    so `narrow == wide` is false, writes are lost and `Reflect` sees the narrow fields. It is reverted, and this step
    brings width subtyping back with identity.
 3. **No class or interface to structure**, no structure variance in `Array` parameters or function types, no
-   optional/required unification, and `Dynamic` to a structure copies (`ConversionResolver.dynamicStructure`).
+   optional/required unification, and `Dynamic` to a structure copied (`ConversionResolver.dynamicStructure`; a retype
+   since slices 2a and 2b).
 
 On HashLink, Haxe types every structure slot as a virtual (`HVirtual`), a view that points at the fields of the
 object it wraps. Views of one object share it, so writes go through and identity holds. Wasm has no virtuals.
@@ -528,24 +529,63 @@ it the only one, by giving its leaves two more kinds, and to re-slice the repres
   The entry's name says what it is for (`$interface-call:`, `$class-call:`, and a field form), its plan is a provider row like the
   others, and the search, the id facts, the splice of small entries and the live call by name are shared. The miss path of a field
   leaf in a live HashLink build is a read by name (`Reflect.field`'s runtime path), as a method's is `__interface_method`.
-- **Slice 3, erased generic owners.** The erased operations of `G<Dynamic>` (`get`, `set`, `call`) become entries over the classes
-  of `G`'s family. This replaces `IrGenericOwnerErasure`'s linear chain of exact tests (`dispatchOf`) and its own-class fast path
-  (`fastPathOf`): an entry of up to four classes is spliced into its caller already, in a build that is not live. The checked arms (`__std_is_of_type`) stay as the
-  miss path while a value can still reach the owner behind a structural virtual, and go with 2a. Gate: `benchmarks/structure-access`
-  and lru on HashLink and both Wasm targets, self-compile instructions, Wasm module sizes.
-- **Slice 8, interface variables.** A `default` side through an interface calls `$get_x`/`$set_x` today, so its entry's leaf calls a
-  hidden accessor each implementing class is given (`InterfaceFieldAccessors.add`). With field leaves the entry reads or writes the
-  class's variable inline, and the hidden accessors on classes are deleted; the interface keeps the names only as its entries' keys.
-  `get`/`set` sides are real methods and stay calls. Needs nothing from 2a.
-- **2a and 2b, structures.** `IrType.Structure(S)` is the object, physically `dyn` as an interface value is. A field access on a
-  structure value is an entry keyed by the structure's field (the classes whose layout has it, which the class-id plan already knows
-  per program); its miss path is the read by name, which is also what a `Dynamic` retyped to a structure without the field takes
-  (decision 2). The structures' HashLink virtuals then go: no `ToVirtual` of a structure is emitted, and the `HVIRTUAL` unwraps in
-  `native/runtime` that INTERFACE_VALUES.md's audit kept for structural views are deleted with them. Slice 4 (the typer's relations)
-  follows, unchanged.
+- **Slice 3, erased generic owners: not on entries for speed (measured 2026-12-08).** The erased operations of `G<Dynamic>` already
+  have exact-class arms and, when the owner's own class has the member, a fast path the inliner places at the call: one type compare
+  and the field load. An entry would replace that compare with a class id read and a compare of ids: no faster. In
+  `benchmarks/structure-access` the erased read costs 16.2 ns against 3.0 ns for a class field, and the dispatch is not where it
+  goes: the element read of the `Array<Box<Dynamic>>` is a call, and the field's `Dynamic` is converted to `Int` on every read.
+  Moving the operations onto the entries would only unify the generators, and costs a second generation: the operations are made
+  before the reachability walk, which must see their targets, and the entries after the class ids. They join the entries with 2b,
+  which generates field entries for structures at that point anyway. Haxeon makes no HashLink virtual value (`ToVirtual` lowers to
+  `ToDyn`), so the operations' checked arms (`__std_is_of_type` after the exact ones) take nothing the exact arms do not.
+- **Slice 8, interface variables (done).** A `default` side through an interface called `$get_x`/`$set_x`, so its entry's leaf called
+  a hidden accessor each implementing class was given (`InterfaceFieldAccessors.add`). A dispatch target is now a method or, for a
+  hidden accessor the class has no method for, its variable (`IrInterfaceDispatch.memberOf`), which the leaf reads or writes in place,
+  a split nullable scalar through its flag and payload (`accessField`); the typed dispatchers of generic contracts
+  (`IrTypedDispatch`) take the same targets. Classes get no hidden accessor of a variable; a struct, reached through its box, and a
+  dynamic method's callback slot keep theirs. In a live HashLink build a receiver no arm takes is tried by method name first, so an
+  object of an earlier load that has the accessor still runs it, then its variable is read or written by name (`__reflect_field`,
+  `__reflect_set_field`; `NominalInterfacePatchMain` reads and writes one across a reload). `get`/`set` sides are real methods and
+  stay calls. Measured, 1,024 objects of two classes, 20,000 read-and-write rounds: HashLink 65 to 47 ms, wasm32 46.1 to 29.9 ms
+  (module 23,387 to 23,223 bytes), Wasm GC unchanged (46.2 and 46.8 ms; 6,771 to 6,930 bytes: V8 inlined the accessor already).
+- **2a and 2b, structures (done).** `IrType.Structure(S)`, with `S` the `$anon` record of the structure's shape, is the object,
+  physically `dyn` on HashLink as an interface value is, the object root reference on Wasm GC and a pointer on wasm32. A literal makes
+  its record and views it as the structure (`ToVirtual`, a move). A field read or write is one IR row, `StructureGet` or
+  `StructureSet`: on an object that is exactly the record of `S` it accesses the field in place; any other object, null included,
+  goes through the reader or writer of the field's type, `$structure:get:T` or `$structure:set:T` (`IrStructureAccess`), which fails
+  on null and reads or writes the field by name as a `Dynamic` access does. HashLink runs the row as one instruction, the fork's
+  `OStructGet` or `OStructSet`: the JIT compares the object's type with the record's by pointer and calls the reader or writer on a
+  miss, and HL/C writes the same test in C. A row means exactly "on a hit, the plain field op on the record": the readers stage
+  (`IrStructureAccess`, before the checked casts are lowered) binds each row to its reader or writer, by name in the row, as a call
+  names its callee, since later stages change how the field's type is represented (an enum's tag, a function's calling convention)
+  but not which reader the row calls; and it expands (`IrStructureDemotion`) the rows to fields the record does not declare as one
+  slot of their own type: a nullable scalar split into a flag and a payload, an integer of a width or signedness of its own, a value
+  object stored inline. The one stage that decides a field's storage itself, inline enum lowering, expands the rows to the fields it
+  inlines before it rewrites them. Wasm has no instruction for a row, so its backend expands every row first (the same demotion);
+  emitting the test there as `br_on_cast_fail` and `struct.get` is left for a measured change. An expansion of every row at IR level
+  cost about ten HashLink instructions per access where the opcode is one, which the compiler's own code paid in the time to lower
+  and write it. The fork and `HlValidator` both check that the record is an object type, the field is one of its fields and the
+  register has exactly the field's type, which is what caught sized integer fields on the in-place path. `Dynamic` to a structure is a retype
+  (decision 2): no check and no copy, so identity holds and a missing field reads as its type's default. The typer's copying conversion
+  (`DynamicStructureGenerator`) and the exact-object type test it needed are deleted. At run time a structure is `Dyn`
+  (`IrTypeTools.runtimeType`), as it is `dyn` on HashLink: arrays of structures have dynamic storage and Wasm runtime type ids, so an
+  `Array<S>` view takes dynamic storage (a JSON array, an array of another shape) and rejects other exact storage, ADR 0034's checked
+  views unchanged.
+
+  As built, the guard is one exact-record test, not a field entry over the classes that have the field: until slice 4 a structure value
+  holds its own record, or an object retyped from `Dynamic` (a dynamic object, another shape's record, an object kept across a reload),
+  and the second kind is what the by-name accessor is for. Field entries come with slice 4, when a class or interface value can become
+  a structure; slice 3's erased operations join them then, not before. 2a could not land alone: with unguarded reads, an `Array<Item>`
+  from `Json.parse` read the dynamic objects' memory as `Item` records.
+
+  Debug info is left as HashLink has it, not as haxeon-e4's review asked (logical types in development-mode variable metadata):
+  HashLink's debug info gives a local a name, a register and a position, and its type is the register's. A structure's register is
+  `dyn`, and the debugger shows a `dyn` as the object it holds, the record, so its fields display as before; only the structure's own
+  name is not shown. Logical types for locals are an open item for every representation the lowering changes, of which a
+  structure is the mildest ([INLINING_AND_VALUE_TYPES.md](INLINING_AND_VALUE_TYPES.md), "Debug and profiling").
 
 Order: field leaves with slice 8 first (smallest, measurable on its own: an interface variable read becomes a field read in the
-common case), then slice 3, then 2a with 2b. 3b of the order handed over on 2026-11-22 (stop erasing regular recursion in generic enums) is about enum payload
+common case), then 2a with 2b, with slice 3 joining in 2b. 3b of the order handed over on 2026-11-22 (stop erasing regular recursion in generic enums) is about enum payload
 layout, not dispatch: it stays a separate slice, unchanged, and can go before or after these. Each is a commit series that leaves the tree green with the gates above.
 
 Open, to decide from measurements: how many field entries a large program makes (the UI's structures by field) against the

@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.core.StdlibNames;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrOpcode;
@@ -234,12 +235,11 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult
 		return UseDefault;
 
-	public function failureMessage(failure:WasmRuntimeFailure):Array<WasmInstruction> {
-		var message = runtime.strings.get(failure);
-		if (message == null)
-			throw new InternalError('The wasm32 failure "$failure" has no message in static data (WasmLinearFailure.messages)');
-		return [I32Const(message)];
-	}
+	public function raiseFailure(failure:WasmRuntimeFailure):Null<Array<WasmInstruction>>
+		return WasmLinearFailure.of(runtime).raiseCall(failure);
+
+	public function raiseFunction():Null<Int>
+		return runtime.functions.get(StdlibNames.RUNTIME_ERROR_RAISE);
 
 	public function newObject(typeName:String, destination:Int):Array<WasmInstruction> {
 		var object = layout.object(typeName),
@@ -899,7 +899,11 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		return UseDefault;
 
 	public function safeCast(output:IrValue, value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult
-		return UseDefault;
+		return switch output.type {
+			// A value becomes a structure unchecked, as in Haxe: its accesses read it by name when it is not the record.
+			case Structure(_): [LocalGet(valueLocal), LocalSet(destination)];
+			default: UseDefault;
+		};
 
 	public function toVirtual(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult
 		return UseDefault;

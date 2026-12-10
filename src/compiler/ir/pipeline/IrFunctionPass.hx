@@ -44,6 +44,14 @@ class IrFunctionPass extends IrFactSource {
 	public function parallelMemoizedSummarize():Bool
 		return parallelMemoized() && parallelSummarize();
 
+	/**
+	 * The opcodes the pass rewrites, or null for a pass that may rewrite any function. The run hands a function whose body has none
+	 * of them on as it is, without a memo: such a function must be one `summarize` gives 0 and `transform` leaves alone, reading and
+	 * asking for nothing. A stage that rewrites few functions saves its per-function cost on every build that way.
+	 */
+	public function rewrites():Null<Array<compiler.ir.model.IrOpcode>>
+		return null;
+
 	/** Whether `summarize` computes per-function information (false when `summarize` always returns 0). */
 	public function hasSummary():Bool
 		return true;

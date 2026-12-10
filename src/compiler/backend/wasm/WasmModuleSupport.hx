@@ -529,7 +529,7 @@ class WasmModuleSupport {
 			case F32: F32;
 			case F64: F64;
 			case RawPtr, Bytes, ManagedBytes, Dyn, TypeRef, Array(_), Enum(_), Obj(_), Abstract(_), Virtual(_),
-				Iterator(_), Function(_, _): I32;
+				Structure(_), Iterator(_), Function(_, _): I32;
 			default: throw new InternalError('Wasm scalar backend does not yet support IR type ${Std.string(type)}');
 		};
 }

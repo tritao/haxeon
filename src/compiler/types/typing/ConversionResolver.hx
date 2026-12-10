@@ -16,14 +16,12 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.TypedAst.TypedCapture;
-import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.NullSafety.NullSafetyUse;
-import compiler.core.StdlibNames;
 
 /** Applies the conversion plan selected by the compilation's type relations. */
 class ConversionResolver {
@@ -228,12 +226,13 @@ class ConversionResolver {
 		session.monomorphs.gain(actual, expected);
 		if (actual.match(TNever))
 			return neverAsId(b, valueId, expected);
+		recordStructureOpenings(actual, expected);
 		if (mentionsTypeParameter(actual, expected) && !isNullIntoNullable(actual, expected)
 			&& !session.relations.conversion(actual, expected).match(Incompatible))
 			return b.emitParameterConversionId(valueId, Coerce, expected, b.exprSpanAt(valueId),
 				b.exprStableFlowAt(valueId));
 		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
-			return b.encodeExpr(dynamicStructure(b.decodeExpr(valueId), expected));
+			return b.emitCastId(valueId, expected, b.exprSpanAt(valueId));
 		if (IterationProtocol.name(expected) != null && !actual.match(TNull) && !TypeRelations.equals(actual, expected))
 			return b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
 		switch actual {
@@ -265,12 +264,12 @@ class ConversionResolver {
 		return switch session.relations.conversion(actual, expected) {
 			case Identity:
 				switch expected {
-			case TNullable(element) if (!actual.match(TNull) && !actual.match(TDynamic) && !isNullable(actual)):
-				var converted = convertId(b, valueId, element, context, position, code);
-				return b.emitNullableWrapId(converted, expected, b.exprSpanAt(valueId));
-			default:
-		}
-		switch [actual, expected] {
+					case TNullable(element) if (!actual.match(TNull) && !actual.match(TDynamic) && !isNullable(actual)):
+						var converted = convertId(b, valueId, element, context, position, code);
+						return b.emitNullableWrapId(converted, expected, b.exprSpanAt(valueId));
+					default:
+				}
+				switch [actual, expected] {
 					case [TInstance(NominalKind.Enum, _, aArgs), TInstance(NominalKind.Enum, _, eArgs)]
 						if (aArgs.length > 0 || eArgs.length > 0):
 						var decoded = b.decodeExpr(valueId);
@@ -328,7 +327,7 @@ class ConversionResolver {
 			span:SourceSpan):TypedExprId {
 		var actual = b.exprTypeAt(valueId);
 		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
-			return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
+			return b.emitCastId(valueId, expected, span);
 		if (expectedFunctionType(actual) != null && expectedFunctionType(expected) != null)
 			return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
 		switch [actual, expected] {
@@ -398,6 +397,7 @@ class ConversionResolver {
 			return neverAs(value, expected);
 		// Where a type parameter is on either side, what the conversion is physically depends on what the parameter stands for:
 		// it is recorded, and the elaboration pass makes it for each representation (`GenericElaboration`).
+		recordStructureOpenings(value.type, expected);
 		if (mentionsTypeParameter(value.type, expected) && !isNullIntoNullable(value.type, expected)
 			&& !session.relations.conversion(value.type, expected).match(Incompatible))
 			return new TypedExpression(TParameterConversion(value, Coerce), expected, value.span,
@@ -406,7 +406,7 @@ class ConversionResolver {
 			case TDynamic: true;
 			default: false;
 		}) && anonymousTarget(expected) != null)
-			return dynamicStructure(value, expected);
+			return new TypedExpression(TCast(value), expected, value.span);
 		if (IterationProtocol.name(expected) != null && (switch (value.type) {
 			case TNull: false;
 			default: true;
@@ -614,171 +614,235 @@ class ConversionResolver {
 			default: type;
 		};
 
+	public static inline final TYPE_PARAM_PREFIX = "$tparam:";
+	public static inline final TYPE_INST_PREFIX = "$tinst:";
+
+	/**
+	 * Records any structure shape (or generic type parameter) opened by converting `from` to `to` (ADR 0040): conversions from
+	 * `Dynamic` or another type open the target shape and any structure reachable inside its fields. The `runtime` package is
+	 * trusted.
+	 */
+	public function recordStructureOpenings(from:CompilerType, to:CompilerType):Void {
+		if (session.output.checkOnly)
+			return;
+		scanStructureOpenings(from, to);
+	}
+
+	/**
+	 * Records structure shapes passed as type arguments to a non-extern generic function or class (`$tinst:owner:param:shape`),
+	 * so if the generic body opens that type parameter from `Dynamic`, the instantiated shape is opened too (ADR 0040).
+	 */
+	public static function recordTypeParameterInstantiations(session:TypingSession, owner:String,
+			parameters:Array<String>, substitutions:Map<String, CompilerType>):Void {
+		if (session.output.checkOnly || parameters.length == 0)
+			return;
+		for (parameter in parameters) {
+			var concrete = substitutions.get(parameter);
+			if (concrete == null)
+				continue;
+			recordInstantiatedStructures(session, owner, parameter, concrete, null);
+		}
+	}
+
+	static inline function isTrustedRuntimeUnit(unit:String):Bool
+		return unit == ""
+			|| StringTools.startsWith(unit, "runtime.")
+			|| StringTools.startsWith(unit, "$generic:runtime.")
+			|| StringTools.startsWith(unit, "$generic:$owner:runtime.");
+
+	static function recordInstantiatedStructures(session:TypingSession, owner:String, parameter:String,
+			type:CompilerType, visited:Null<Map<String, Bool>>):Null<Map<String, Bool>> {
+		while (true) {
+			switch type {
+				case TNullable(inner): type = inner;
+					continue;
+				case TAbstract(_, _, rep): type = rep;
+					continue;
+				case TMonomorph(cell) if (cell.bound != null): type = cell.bound;
+					continue;
+				default: break;
+			}
+		}
+		switch type {
+			case TAnonymous(name, fields):
+				var unit = session.currentContext.name;
+				if (isTrustedRuntimeUnit(unit) || compiler.types.Monomorphs.isOpenStructureName(name))
+					return visited;
+				if (visited == null)
+					visited = [];
+				if (visited.exists(name))
+					return visited;
+				visited.set(name, true);
+				session.output.records.recordOpenedStructure(unit,
+					TYPE_INST_PREFIX + owner + ":" + parameter + "\u0001" + name);
+				for (field in fields)
+					visited = recordInstantiatedStructures(session, owner, parameter, field.type, visited);
+			case TArray(inner) | TIterator(inner):
+				visited = recordInstantiatedStructures(session, owner, parameter, inner, visited);
+			case TMap(key, value):
+				visited = recordInstantiatedStructures(session, owner, parameter, key, visited);
+				visited = recordInstantiatedStructures(session, owner, parameter, value, visited);
+			case TKeyPath(root, value, _):
+				visited = recordInstantiatedStructures(session, owner, parameter, root, visited);
+				visited = recordInstantiatedStructures(session, owner, parameter, value, visited);
+			case TInstance(_, _, arguments) if (arguments.length > 0):
+				for (argument in arguments)
+					visited = recordInstantiatedStructures(session, owner, parameter, argument, visited);
+			case TFunction(arguments, result, _):
+				for (argument in arguments)
+					visited = recordInstantiatedStructures(session, owner, parameter, argument, visited);
+				visited = recordInstantiatedStructures(session, owner, parameter, result, visited);
+			default:
+		}
+		return visited;
+	}
+
+	function scanStructureOpenings(source:CompilerType, target:CompilerType):Void {
+		while (true) {
+			switch target {
+				case TNullable(inner): target = inner;
+					continue;
+				case TAbstract(_, _, rep): target = rep;
+					continue;
+				case TMonomorph(cell) if (cell.bound != null): target = cell.bound;
+					continue;
+				default: break;
+			}
+		}
+		// Fast exit: targets that cannot hold a structure shape or type parameter at all (the vast majority of conversions).
+		switch target {
+			case TAnonymous(_, _), TTypeParameter(_, _), TArray(_), TIterator(_), TMap(_, _), TKeyPath(_, _, _),
+				TFunction(_, _, _):
+			case TInstance(_, _, args) if (args.length > 0):
+			default:
+				return;
+		}
+		while (true) {
+			switch source {
+				case TNullable(inner): source = inner;
+					continue;
+				case TAbstract(_, _, rep): source = rep;
+					continue;
+				case TMonomorph(cell) if (cell.bound != null): source = cell.bound;
+					continue;
+				default: break;
+			}
+		}
+		if (source.match(TNull) || source.match(TNever))
+			return;
+		if (source.match(TDynamic)) {
+			markOpenedStructures(target, null);
+			return;
+		}
+		var protocol = IterationProtocol.name(target);
+		if (protocol != null && session.relations.isAssignable(source, target)) {
+			var srcElement = IterationProtocol.protocolElement(session.declarations, source, protocol),
+				dstElement = IterationProtocol.protocolElement(session.declarations, target, protocol);
+			if (srcElement != null && dstElement != null) {
+				scanStructureOpenings(srcElement, dstElement);
+				return;
+			}
+		}
+		switch [source, target] {
+			case [TArray(a), TArray(b)], [TIterator(a), TIterator(b)]:
+				scanStructureOpenings(a, b);
+			case [TMap(kA, vA), TMap(kB, vB)]:
+				scanStructureOpenings(kA, kB);
+				scanStructureOpenings(vA, vB);
+			case [TKeyPath(rA, vA, _), TKeyPath(rB, vB, _)]:
+				scanStructureOpenings(rA, rB);
+				scanStructureOpenings(vA, vB);
+			case [TInstance(_, nameA, argsA), TInstance(_, nameB, argsB)]:
+				if (nameA.name == nameB.name && argsA.length == argsB.length) {
+					for (index in 0...argsA.length)
+						scanStructureOpenings(argsA[index], argsB[index]);
+				} else if (session.relations.isAssignable(source, target)) {
+					if (containsDynamicTypeArg(argsA))
+						markOpenedStructures(target, null);
+				} else
+					markOpenedStructures(target, null);
+			case [TFunction(argsA, resA, _), TFunction(argsB, resB, _)] if (argsA.length == argsB.length):
+				for (index in 0...argsA.length)
+					scanStructureOpenings(argsB[index], argsA[index]);
+				scanStructureOpenings(resA, resB);
+			case [TAnonymous(nameA, _), TAnonymous(nameB, _)]
+				if (nameA == nameB || compiler.types.Monomorphs.isOpenStructureName(nameA)):
+			case [TTypeParameter(ownerA, nameA), TTypeParameter(ownerB, nameB)]
+				if (ownerA.name == ownerB.name && nameA == nameB):
+			default:
+				markOpenedStructures(target, null);
+		}
+	}
+
+	static function containsDynamicTypeArg(args:Array<CompilerType>):Bool {
+		for (arg in args)
+			if (isOrWrapsDynamic(arg))
+				return true;
+		return false;
+	}
+
+	static function isOrWrapsDynamic(type:CompilerType):Bool
+		return switch type {
+			case TDynamic: true;
+			case TNullable(inner) | TArray(inner) | TIterator(inner): isOrWrapsDynamic(inner);
+			case TAbstract(_, _, rep): isOrWrapsDynamic(rep);
+			case TMonomorph(cell) if (cell.bound != null): isOrWrapsDynamic(cell.bound);
+			case TMap(k, v): isOrWrapsDynamic(k) || isOrWrapsDynamic(v);
+			case TKeyPath(r, v, _): isOrWrapsDynamic(r) || isOrWrapsDynamic(v);
+			case TInstance(_, _, args): containsDynamicTypeArg(args);
+			case TFunction(args, res, _): containsDynamicTypeArg(args) || isOrWrapsDynamic(res);
+			default: false;
+		};
+
+	function markOpenedStructures(type:CompilerType, visited:Null<Map<String, Bool>>):Null<Map<String, Bool>> {
+		switch type {
+			case TAnonymous(name, fields):
+				var unit = session.currentContext.name;
+				if (isTrustedRuntimeUnit(unit) || compiler.types.Monomorphs.isOpenStructureName(name))
+					return visited;
+				if (visited == null)
+					visited = [];
+				if (visited.exists(name))
+					return visited;
+				visited.set(name, true);
+				session.output.records.recordOpenedStructure(unit, name);
+				for (field in fields)
+					visited = markOpenedStructures(field.type, visited);
+			case TTypeParameter(owner, paramName):
+				var unit = session.currentContext.name;
+				if (isTrustedRuntimeUnit(unit))
+					return visited;
+				session.output.records.recordOpenedStructure(unit, TYPE_PARAM_PREFIX + owner.name + ":" + paramName);
+			case TNullable(inner) | TArray(inner) | TIterator(inner):
+				visited = markOpenedStructures(inner, visited);
+			case TMap(key, value):
+				visited = markOpenedStructures(key, visited);
+				visited = markOpenedStructures(value, visited);
+			case TKeyPath(root, value, _):
+				visited = markOpenedStructures(root, visited);
+				visited = markOpenedStructures(value, visited);
+			case TAbstract(_, _, representation):
+				visited = markOpenedStructures(representation, visited);
+			case TMonomorph(cell) if (cell.bound != null):
+				visited = markOpenedStructures(cell.bound, visited);
+			case TInstance(_, _, arguments):
+				for (argument in arguments)
+					visited = markOpenedStructures(argument, visited);
+			case TFunction(arguments, result, _):
+				for (argument in arguments)
+					visited = markOpenedStructures(argument, visited);
+				visited = markOpenedStructures(result, visited);
+			default:
+		}
+		return visited;
+	}
+
 	static function anonymousTarget(type:CompilerType):Null<CompilerType>
 		return switch type {
 			case TAnonymous(_, _): type;
 			case TNullable(element): anonymousTarget(element);
 			default: null;
 		};
-
-	/** Array casts remain storage views; only arrays inside a record copy need element conversion. */
-	static function structuralCopyTarget(type:CompilerType):Null<CompilerType>
-		return switch type {
-			case TAnonymous(_, _): type;
-			case TArray(element) if (structuralCopyTarget(element) != null): type;
-			case TNullable(element): structuralCopyTarget(element);
-			default: null;
-		};
-
-	/**
-	 * Reuse the target record layout when present. Otherwise check and copy fields at the boundary, in the one helper
-	 * of the target type (`DynamicStructureGenerator`).
-	 */
-	function dynamicStructure(value:TypedExpression, expected:CompilerType):TypedExpression {
-		var target = structuralCopyTarget(expected);
-		if (target == null)
-			throw new InternalError("Expected anonymous conversion target");
-		// Cyclic Dynamic input cannot be copied without an identity table, so a target that contains itself is rejected.
-		if (containsItself(target, []))
-			fail(DiagnosticCode.RUNTIME_SUPPORT,
-				"Recursive Dynamic to anonymous structure conversion is not supported; convert the recursive fields explicitly",
-				value.span);
-		var origin = session.currentContext.name;
-		session.runtimeDependencyTracker.record(origin, StdlibNames.DYNAMIC_ACCESS);
-		new AnonymousTypeRegistry(session).register(target);
-		var converted =
-			new TypedExpression(TCall(DynamicStructureGenerator.request(session, target, origin, value.span),
-			[value]), target, value.span);
-		return TypeRelations.equals(target, expected) ? converted : new TypedExpression(TCast(converted), expected,
-			value.span);
-	}
-
-	/** Whether copying `type` copies a structure of a type it is already copying (`open`, by name). */
-	static function containsItself(type:CompilerType, open:Array<String>):Bool
-		return switch type {
-			case TAnonymous(name, fields):
-				if (open.indexOf(name) >= 0)
-					return true;
-				open.push(name);
-				for (field in fields) {
-					var copied = structuralCopyTarget(field.type);
-					if (copied != null && containsItself(copied, open))
-						return true;
-				}
-				open.pop();
-				false;
-			case TArray(element):
-				var copied = structuralCopyTarget(element);
-				copied != null && containsItself(copied, open);
-			case TNullable(element): containsItself(element, open);
-			default: false;
-		};
-
-	/** The body of the helper converting a `Dynamic` value (its argument `argument`) into `target`, with the helper's own `span`. */
-	public function dynamicStructureBody(argument:TypedLocal, target:CompilerType,
-			span:SourceSpan):Array<TypedStatement> {
-		var source = new TypedExpression(TLocal(argument), TDynamic, span);
-		var statements:Array<TypedStatement> = [];
-		var isNull = new TypedExpression(TEqual(source,
-			coerce(new TypedExpression(TNullLiteral, TNull, span), TDynamic, "null comparison")), TBool, span);
-		statements.push(TIf(isNull, [
-			TReturn(coerce(new TypedExpression(TNullLiteral, TNull, span), target, "null structure"), span)
-		], [], span));
-		var result:TypedExpression;
-		switch target {
-			case TAnonymous(name, fields):
-				// Typed field accesses use this record's offsets, so only the exact runtime type can be reused.
-				var matchesLayout = new TypedExpression(TTypeTest(source, target, ExactObject), TBool, span);
-				statements.push(TIf(matchesLayout, [
-					TReturn(new TypedExpression(TCast(source), target, span), span)
-				], [], span));
-				var output:Array<compiler.types.TypedAst.TypedObjectField> = [];
-				for (field in fields) {
-					var key = new TypedExpression(TStringLiteral(field.name), TString, span);
-					if (!field.optional) {
-						var present = new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_HAS_FIELD, [source, key]),
-							TBool,
-							span);
-						var message =
-							new TypedExpression(TStringLiteral('Missing required field "${field.name}" in dynamic structure conversion'),
-							TString, span);
-						statements.push(TIf(new TypedExpression(TNot(present), TBool, span),
-							[TThrow(coerce(message, TDynamic, "conversion error"), span)], [], span));
-					}
-					var fieldLocal = new TypedLocal("$field:" + field.name);
-					statements.push(TVar(fieldLocal,
-						new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_FIELD, [source, key]), TDynamic, span),
-						span));
-					var read = new TypedExpression(TLocal(fieldLocal), TDynamic, span);
-					var matches = dynamicFieldMatches(read, field.type);
-					if (matches != null) {
-						var message =
-							new TypedExpression(TStringLiteral('Invalid type for field "${field.name}" in dynamic structure conversion'),
-							TString, span);
-						statements.push(TIf(new TypedExpression(TNot(matches), TBool, span),
-							[TThrow(coerce(message, TDynamic, "conversion error"), span)], [], span));
-					}
-					output.push({
-						name: field.name,
-						value: structuralCopyTarget(field.type) != null ? dynamicStructure(read,
-							field.type) : coerce(read, field.type, 'dynamic field "${field.name}"')
-					});
-				}
-				result = new TypedExpression(TObjectLiteral(name, output, false), target, span);
-			case TArray(element):
-				var matches = dynamicFieldMatches(source, target);
-				if (matches == null)
-					throw new InternalError("Missing array conversion check");
-				var message =
-					new TypedExpression(TStringLiteral("Expected an array in dynamic structure conversion"),
-					TString, span);
-				statements.push(TIf(new TypedExpression(TNot(matches), TBool, span),
-					[TThrow(coerce(message, TDynamic, "conversion error"), span)], [],
-					span));
-				var itemsLocal = new TypedLocal("items"), copiedLocal = new TypedLocal("copied");
-				var array = new TypedExpression(TLocal(itemsLocal), CompilerTypes.ARRAY_DYNAMIC, span);
-				var copied = new TypedExpression(TLocal(copiedLocal), target, span);
-				statements.push(TVar(itemsLocal,
-					new TypedExpression(TCast(source), CompilerTypes.ARRAY_DYNAMIC, span), span));
-				statements.push(TVar(copiedLocal, new TypedExpression(TArrayLiteral([]), target, span),
-					span));
-				var itemLocal = new TypedLocal("item"),
-					item = dynamicStructure(new TypedExpression(TLocal(itemLocal), TDynamic, span), element);
-				statements.push(TForIn(itemLocal, null, array,
-					[TExpression(new TypedExpression(TArrayPush(copied, item), TInt, span), span)], span));
-				result = copied;
-			default:
-				throw new InternalError("Unsupported structural copy target");
-		}
-		statements.push(TReturn(result, span));
-		return statements;
-	}
-
-	/** Reject wrong primitive/callable kinds before backend casts, so malformed data throws a Haxe exception. */
-	function dynamicFieldMatches(value:TypedExpression, type:CompilerType):Null<TypedExpression> {
-		var span = value.span;
-		function typeTest(target:CompilerType):TypedExpression
-			return new TypedExpression(TTypeTest(value, target, Instance), TBool, span);
-		var matches:Null<TypedExpression> = switch type {
-			case TDynamic, TAnonymous(_, _): null;
-			case TNullable(element): dynamicFieldMatches(value, element);
-			case TAbstract(_, _, representation): dynamicFieldMatches(value, representation);
-			case TInt, TFloat: new TypedExpression(TOr(typeTest(TInt), typeTest(TFloat)), TBool, span);
-			case TInt64, TBool, TString: typeTest(type);
-			case TArray(_): typeTest(TArray(TDynamic));
-			case TInstance(_, _, _): typeTest(type);
-			case TFunction(_, _, _): new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_IS_FUNCTION, [value]), TBool,
-				span);
-			default: null;
-		};
-		if (matches != null
-			&& (isNullable(type) || TypeRelations.isReference(type) && !session.relations.isValueClass(type))) {
-			var nil = coerce(new TypedExpression(TNullLiteral, TNull, span), TDynamic, "nullable field");
-			matches = new TypedExpression(TOr(new TypedExpression(TEqual(value, nil), TBool, span), matches), TBool,
-				span);
-		}
-		return matches;
-	}
 
 	/** Reify an explicitly erased structural contract once at the boundary, never inside a loop. */
 	function iterationAdapter(value:TypedExpression, expected:CompilerType):TypedExpression {
@@ -875,8 +939,9 @@ class ConversionResolver {
 			case TDynamic: true;
 			default: false;
 		})
-			&& anonymousTarget(expected) != null ? dynamicStructure(value, expected) : functionAdapter(value, expected,
-			span);
+			&& anonymousTarget(expected) != null ? new TypedExpression(TCast(value), expected,
+			span) : functionAdapter(value,
+			expected, span);
 		return switch [value.type, expected] {
 			case [TArray(element), TArray(TDynamic)]:
 				var enumType = EnumDynamicBox.enumType(element);

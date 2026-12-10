@@ -7,7 +7,6 @@ import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.abi.NameRewrite;
 import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.HlCode.HlVirtualField;
 import compiler.hl.HlCode.HlObjectMethod;
 import compiler.hl.HlCode.HlObjectField;
 import compiler.hl.HlCode.HlEnumConstructor;
@@ -50,7 +49,6 @@ typedef HlSymbolState = {
 	final globalIndices:Array<HlNamedIndex>;
 	final objectIndices:Array<HlNamedIndex>;
 	final objectMethodIndices:Array<HlNamedSlots>;
-	final interfaceMethodIndices:Array<HlNamedSlots>;
 }
 
 /**
@@ -94,7 +92,6 @@ class HlSymbolTable {
 	var typeIndex:Array<Int> = [];
 	var objectIndices:Map<String, Int> = [];
 	var objectMethodIndices:Map<String, Map<String, Int>> = [];
-	var interfaceMethodIndices:Map<String, Map<String, Int>> = [];
 	var pendingTypes:Map<String, Bool> = [];
 	/** Counts are needed only while reserved boxed descriptors are still being assembled. */
 	final pendingEnumCaseCounts:Map<String, Int> = [];
@@ -131,7 +128,6 @@ class HlSymbolTable {
 		result.stringConstantCount = stringConstantCount;
 		copyMap(objectIndices, result.objectIndices);
 		copyNestedMap(objectMethodIndices, result.objectMethodIndices);
-		copyNestedMap(interfaceMethodIndices, result.interfaceMethodIndices);
 		return result;
 	}
 
@@ -151,7 +147,6 @@ class HlSymbolTable {
 		result.typeIndex = typeIndex;
 		result.objectIndices = objectIndices;
 		result.objectMethodIndices = objectMethodIndices;
-		result.interfaceMethodIndices = interfaceMethodIndices;
 		result.pendingTypes = pendingTypes;
 		shared = ALL;
 		result.shared = ALL;
@@ -178,7 +173,6 @@ class HlSymbolTable {
 		typeIndex = forked.typeIndex;
 		objectIndices = forked.objectIndices;
 		objectMethodIndices = forked.objectMethodIndices;
-		interfaceMethodIndices = forked.interfaceMethodIndices;
 		pendingTypes = forked.pendingTypes;
 		pendingEnumCaseCounts.clear();
 		shared = ALL;
@@ -339,12 +333,9 @@ class HlSymbolTable {
 		}
 		if (copied & OBJECTS != 0) {
 			objectIndices = [for (key => value in objectIndices) key => value];
-			var objectMethods:Map<String, Map<String, Int>> = [],
-				interfaceMethods:Map<String, Map<String, Int>> = [];
+			var objectMethods:Map<String, Map<String, Int>> = [];
 			copyNestedMap(objectMethodIndices, objectMethods);
-			copyNestedMap(interfaceMethodIndices, interfaceMethods);
 			objectMethodIndices = objectMethods;
-			interfaceMethodIndices = interfaceMethods;
 		}
 		shared &= ~copied;
 	}
@@ -407,8 +398,7 @@ class HlSymbolTable {
 			typeIndices: orderedMap(typeIndices),
 			globalIndices: orderedMap(namedGlobals()),
 			objectIndices: orderedMap(objectIndices),
-			objectMethodIndices: orderedNestedMap(objectMethodIndices),
-			interfaceMethodIndices: orderedNestedMap(interfaceMethodIndices)
+			objectMethodIndices: orderedNestedMap(objectMethodIndices)
 		};
 
 	public static function fromState(state:HlSymbolState):HlSymbolTable {
@@ -452,7 +442,6 @@ class HlSymbolTable {
 		result.stringConstantCount = globals.stringConstants.length;
 		loadMap(state.objectIndices, result.objectIndices, "object");
 		loadNestedMap(state.objectMethodIndices, result.objectMethodIndices, "object method");
-		loadNestedMap(state.interfaceMethodIndices, result.interfaceMethodIndices, "interface method");
 		return result;
 	}
 
@@ -666,9 +655,9 @@ class HlSymbolTable {
 				return internFunctionByKey(arguments, result, key);
 			case Enum(name):
 				throw new InternalError('Enum type "$name" must be registered before use');
-			case Virtual(_):
-				// An interface value is its object (docs/design/INTERFACE_VALUES.md); the interface's own type is what type tests
-				// name (`interfaceType`).
+			case Virtual(_), Structure(_):
+				// An interface or structure value is its object (docs/design/INTERFACE_VALUES.md, STRUCTURE_VALUES.md); the
+				// interface's own type is what type tests name (`interfaceType`).
 				var dynamicIndex = internType(Dyn);
 				typeIndices.set(key, dynamicIndex);
 				return dynamicIndex;
@@ -676,7 +665,7 @@ class HlSymbolTable {
 				// Nullable value objects retain their payload type in IR, but still use the previous Dyn ABI.
 				// HashLink's HNULL describes primitive boxes, not an inline nullable HSTRUCT.
 				switch element {
-					case Obj(_) | Virtual(_):
+					case Obj(_) | Virtual(_) | Structure(_):
 						var dynamicIndex = internType(Dyn);
 						typeIndices.set(key, dynamicIndex);
 						return dynamicIndex;
@@ -725,7 +714,8 @@ class HlSymbolTable {
 					case Iterator(_): throw new InternalError('Iterator type must be handled by the outer type switch');
 					case Obj(name): throw new InternalError('Object type "$name" must be registered before use');
 					case Abstract(name): throw new InternalError('Abstract type "$name" must be handled by the outer type switch');
-					case Virtual(name): throw new InternalError('Virtual type "$name" must be registered before use');
+					case Virtual(name),
+						Structure(name): throw new InternalError('View type "$name" must be registered before use');
 					case Function(_, _): throw new InternalError('Function type must be interned with internFunction');
 					case Enum(name): throw new InternalError('Enum type "$name" must be registered before use');
 				});
@@ -817,53 +807,17 @@ class HlSymbolTable {
 		return index;
 	}
 
+	/**
+	 * The type of interface `interfaceDecl`: a HashLink virtual with no fields, which only names the interface. An interface value is its
+	 * object (docs/design/INTERFACE_VALUES.md) and its calls go through dispatch entries, so the type is what type tests and the
+	 * classes' `implements` lists name; its identity digests the interface's contract, so a live patch that changes the contract
+	 * makes another type. Its bases are interned first (`HlLower`).
+	 */
 	public function internInterface(interfaceDecl:IrInterface):Int {
 		var name = interfaceDecl.name, key = 'virt:$name';
 		if (typeIndices.exists(key) && !pendingTypes.exists(key))
 			return typeIndices.get(key);
 		ensureWritable();
-		var fields:Array<Null<HlVirtualField>> = [], slots:Map<String, Int> = [], next = 0;
-		for (base in interfaceDecl.bases)
-			if (interfaceMethodIndices.exists(base)) {
-				var inherited = interfaceMethodIndices.get(base);
-				for (methodName => slot in inherited) {
-					slots.set(methodName, slot);
-					if (slot >= next)
-						next = slot + 1;
-					var baseKey = 'virt:$base';
-					if (typeIndices.exists(baseKey)) {
-						var baseIndex = typeIndices.get(baseKey);
-						switch types[baseIndex] {
-							case Virtual(_, baseFields):
-								if (slot < baseFields.length) {
-									if (slot >= fields.length)
-										fields.resize(slot + 1);
-									fields[slot] = baseFields[slot];
-								}
-							default:
-						}
-					}
-				}
-			}
-		for (method in interfaceDecl.methods) {
-			var slot:Int;
-			if (slots.exists(method.name))
-				slot = slots.get(method.name);
-			else {
-				slot = next++;
-				slots.set(method.name, slot);
-			}
-			var type = internFunction(method.arguments, method.result);
-			if (slot >= fields.length)
-				fields.resize(slot + 1);
-			fields[slot] = {name: internString(method.name), type: type};
-		}
-		var completeFields:Array<HlVirtualField> = [];
-		for (field in fields)
-			if (field == null) {
-				throw new InternalError('Interface "$name" has an unassigned virtual slot');
-			} else
-				completeFields.push(field);
 		var contract = [name];
 		for (base in interfaceDecl.bases) {
 			var baseIndex = interfaceType(base);
@@ -878,13 +832,12 @@ class HlSymbolTable {
 		var identity = internString(name + "#" + compiler.core.TextDigest.sha256(contract.join("\n")));
 		var index = typeIndices.exists(key) ? typeIndices.get(key) : types.length;
 		if (pendingTypes.exists(key)) {
-			types[index] = Virtual(identity, completeFields);
+			types[index] = Virtual(identity, []);
 			pendingTypes.remove(key);
 		} else {
-			types.push(Virtual(identity, completeFields));
+			types.push(Virtual(identity, []));
 			typeIndices.set(key, index);
 		}
-		interfaceMethodIndices.set(name, slots);
 		return index;
 	}
 
@@ -1215,8 +1168,11 @@ class HlSymbolTable {
 	public function hasType(key:String):Bool
 		return typeIndices.exists(key);
 
-	public function hasInterfaceMethods(name:String):Bool
-		return interfaceMethodIndices.exists(name);
+	/** Whether interface `name`'s type is interned (`internInterface`). */
+	public function hasInterface(name:String):Bool {
+		var key = 'virt:$name';
+		return typeIndices.exists(key) && !pendingTypes.exists(key);
+	}
 
 	public function hasObjectMethods(name:String):Bool
 		return objectMethodIndices.exists(name);
@@ -1390,7 +1346,7 @@ class HlSymbolTable {
 			case Abstract(name): 'abstract:$name';
 			case Enum(name): 'enum:$name';
 			case EnumTag(name): 'enum-tag:$name';
-			case Virtual(_): "dyn";
+			case Virtual(_), Structure(_): "dyn";
 			case Function(arguments,
 				result): 'fun(${[for (argument in arguments) typeKey(argument)].join(",")})->${typeKey(result)}';
 		};

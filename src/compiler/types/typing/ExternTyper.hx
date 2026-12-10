@@ -6,7 +6,6 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.ffi.NativeLayout;
 import compiler.syntax.Ast.AstFunction;
-import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstExprKind;
@@ -14,17 +13,19 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.NativeConvention;
 import compiler.types.TypedAst.TypedNative;
 
+/** A function's argument types, or its result type, as its native takes and gives them: its own type parameters erased. */
 typedef ArgumentTypesResolver = AstFunction->Array<CompilerType>;
-typedef TypeResolver = (type:AstType, span:SourceSpan) -> CompilerType;
+
+typedef ResultTypeResolver = AstFunction->CompilerType;
 
 /** Projects extern and native declarations into the typed native boundary. */
 class ExternTyper {
 	final argumentTypes:ArgumentTypesResolver;
-	final lowerType:TypeResolver;
+	final resultType:ResultTypeResolver;
 
-	public function new(@:escaping argumentTypes:ArgumentTypesResolver, @:escaping lowerType:TypeResolver) {
+	public function new(@:escaping argumentTypes:ArgumentTypesResolver, @:escaping resultType:ResultTypeResolver) {
 		this.argumentTypes = argumentTypes;
-		this.lowerType = lowerType;
+		this.resultType = resultType;
 	}
 
 	public function typeExtern(fn:AstFunction, ?externalName:String, ?receiverType:CompilerType, ?defaultLibrary:String,
@@ -85,6 +86,11 @@ class ExternTyper {
 			library = values[0];
 			symbol = values[1];
 			convention = NativeConvention.CNative(values[2], nonBlocking == null);
+			// The ABI signature gives each argument its C type, which an erased type parameter has none of.
+			if (fn.typeParameters != null && fn.typeParameters.length > 0)
+				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
+					'Extern function "${fn.name}" has type parameters, which a @:cNative function cannot: its ABI signature gives each argument its C type',
+					cBinding.span);
 		}
 		// Only a C function's call can leave the GC's blocking mode out: a HashLink native manages its own.
 		if (nonBlocking != null && cBinding == null)
@@ -99,7 +105,7 @@ class ExternTyper {
 				fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'Native layout types cannot cross a foreign function boundary by value yet', fn.span);
 		// An extern function has no body, so its result is always written: it does not need DeclarationIndex.resultType.
-		var result = resultOverride == null ? lowerType(fn.result, fn.span) : resultOverride;
+		var result = resultOverride == null ? resultType(fn) : resultOverride;
 		if (NativeLayout.containsNativeLayoutType(result))
 			fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Native layout types cannot cross a foreign function boundary by value yet', fn.span);

@@ -10,23 +10,26 @@ class NominalInterfacePatchMain {
 		result.setExportedFunctions(["Main.make", "Main.probe", "Main.reject"]);
 		return result;
 	}
-	static function contract(version:Int):String return "interface BaseReader { function score():Int; }\n"
+	static function contract(version:Int):String return "interface BaseReader { var count:Int; function score():Int; }\n"
 		+ "interface Reader extends BaseReader {}\n" + "interface Other { function score():Int; }\n"
 		+ 'function contractVersion():Int return $version;\n';
 	static function source(extra:Bool,
 			version:Int):String return "import Contract.Reader; import Contract.BaseReader; import Contract.Other; import Contract.contractVersion;\n"
-		+ "class Owner implements Reader { public var saved:Reader; public function new() { saved=this; } public function score():Int return 7; }\n"
-		+ (extra ? "class Added implements Reader { public function new() {} public function score():Int return 9; }\n"
+		+ "class Owner implements Reader { public var saved:Reader; public var count:Int = 5; public function new() { saved=this; } public function score():Int return 7; }\n"
+		+ (extra
+		? "class Added implements Reader { public var count:Int = 6; public function new() {} public function score():Int return 9; }\n"
 		: "")
 		+ "function make():Owner return new Owner();\n" // Unchanged by every edit: a call through it reaches a class a patch adds through the dispatch entry the patch replaces.
-		+ "function scoreOf(reader:Reader):Int return reader.score();\n" + "function probe(value:Dynamic):Int {\n"
+		+ "function scoreOf(reader:Reader):Int return reader.score();\n" // The variable through the interface: a retained object of an earlier load is read and written by name.
+		+ "function countOf(reader:Reader):Int { var before = reader.count; reader.count = before + 1; var after = reader.count; reader.count = before; return after - before == 1 ? before : -1; }\n"
+		+ "function probe(value:Dynamic):Int {\n"
 		+ " if (!Std.isOfType(value, Reader) || !Std.isOfType(value, BaseReader)) return 1;\n"
 		+ " if (Std.isOfType(value, Other)) return 2;\n"
 		+ " var cached:Reader=cast Reflect.field(value,\"saved\"); if (!Std.isOfType(cached,Reader) || !Std.isOfType(cached,BaseReader) || Std.isOfType(cached,Other)) return 4;\n"
 		+ " var view:Reader=cast value;\n"
-		+ ' return view.score()==7 && scoreOf(view)==7 && contractVersion()==$version ? 42 : 3;\n}\n'
+		+ ' return view.score()==7 && scoreOf(view)==7 && countOf(view)==5 && contractVersion()==$version ? 42 : 3;\n}\n'
 		+ (extra
-		? "function added():Int { var value:Dynamic=new Added(); if (!Std.isOfType(value,Reader) || Std.isOfType(value,Other)) return 1; var view:Reader=cast value; return view.score()==9 && scoreOf(view)==9?42:2; }\n"
+		? "function added():Int { var value:Dynamic=new Added(); if (!Std.isOfType(value,Reader) || Std.isOfType(value,Other)) return 1; var view:Reader=cast value; return view.score()==9 && scoreOf(view)==9 && countOf(view)==6?42:2; }\n"
 		: "") + "function main():Int return probe(make())" + (extra ? "+(added()==42?0:10)" : "") + ";\n";
 	static function main():Void {
 		var compiler = configuredCompiler();

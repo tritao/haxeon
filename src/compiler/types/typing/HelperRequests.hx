@@ -33,13 +33,6 @@ typedef EnumInterfaceAdapterRequest = {
 	final span:SourceSpan;
 }
 
-/** A copy of a `Dynamic` record into the anonymous structure (or array of them) `type`. */
-typedef DynamicStructureRequest = {
-	final type:CompilerType;
-	final origin:String;
-	final span:SourceSpan;
-}
-
 /** A synthesized member of a `Flags` enum abstract or a raw-value enum. */
 typedef MemberHelperRequest = {
 	final owner:String;
@@ -61,7 +54,6 @@ enum HelperRequest {
 	CompareHelper(name:String, request:EqualityRequest);
 	FlagsHelper(name:String, request:MemberHelperRequest);
 	RawEnumHelper(name:String, request:MemberHelperRequest);
-	DynamicStructureHelper(name:String, request:DynamicStructureRequest);
 }
 
 /**
@@ -98,7 +90,6 @@ class HelperRequests {
 	public final rawEnums:Map<String, MemberHelperRequest> = [];
 
 	/** `Dynamic` to anonymous structure copies, one per target type. */
-	public final dynamicStructures:Map<String, DynamicStructureRequest> = [];
 
 	/** The first request of each name, in the order they were made. */
 	final entries:Array<HelperRequest> = [];
@@ -116,7 +107,6 @@ class HelperRequests {
 				HashHelper(name, _),
 				CompareHelper(name, _): name;
 			case EnumMethodHelper(name, _), FlagsHelper(name, _), RawEnumHelper(name, _): name;
-			case DynamicStructureHelper(name, _): name;
 			case EnumInterfaceAdapterHelper(name, _): name + ".new";
 			case WireCodecHelper(_, _), JsonCodecHelper(_, _): null;
 		};
@@ -139,7 +129,6 @@ class HelperRequests {
 			case CompareHelper(name, value): addTo(compares, name, value);
 			case FlagsHelper(name, value): addTo(flags, name, value);
 			case RawEnumHelper(name, value): addTo(rawEnums, name, value);
-			case DynamicStructureHelper(name, value): addTo(dynamicStructures, name, value);
 		};
 		if (added)
 			entries.push(request);

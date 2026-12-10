@@ -141,8 +141,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			bodyTyper.session.nullSafety.rules = nullSafety;
 		this.reverseTypingOrder = reverseTypingOrder;
 		this.session = bodyTyper.session;
-		this.externTyper = new ExternTyper(fn -> bodyTyper.argumentTypesOf(fn),
-			(type, span) -> bodyTyper.lowerType(type, span));
+		// A generic extern's native takes and gives its type parameters erased (`CallResolver.genericNativeCall`).
+		this.externTyper = new ExternTyper(fn -> BodyTyper.functionTypeParameters(fn).length == 0
+			? bodyTyper.argumentTypesOf(fn) : bodyTyper.argumentTypesOf(fn, DynamicMethods.eraseParameters(fn, [])),
+			fn -> BodyTyper.functionTypeParameters(fn).length == 0 ? bodyTyper.lowerType(fn.result,
+			fn.span) : session.representation.semanticType(fn.result, fn.span, DynamicMethods.eraseParameters(fn,
+			[])));
 		this.assembler = new TypedProgramAssembler(session);
 	}
 
@@ -721,8 +725,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			enumAdapters:Map<String, TypedClass> = [],
 			codecs:Map<String, TypedFunction> = [],
 			rawMethods:Map<String, TypedFunction> = [],
-			flagMethods:Map<String, TypedFunction> = [],
-			dynamicStructures:Map<String, TypedFunction> = [];
+			flagMethods:Map<String, TypedFunction> = [];
 		function requestCount():Int
 			return session.programOutput.requests.count() + Lambda.count(session.keyPaths.definitions)
 				+ session.representation.genericOwnerRequestCount()
@@ -738,8 +741,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				compares,
 				equalities,
 				enumTexts,
-				enumMethods,
-				dynamicStructures
+				enumMethods
 			];
 		while (true) {
 			drainRuntimeTypes();
@@ -787,8 +789,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				enumMethods.set(method.name, method);
 				assembler.registerFunction(method);
 			}
-			for (copy in bodyTyper.generateDynamicStructures(dynamicStructures))
-				assembler.registerFunction(copy);
 			drainRuntimeTypes();
 			reflectNewClasses();
 			if (before == requestCount()
@@ -824,7 +824,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		appendSorted(compares);
 		appendSorted(equalities);
 		appendSorted(enumTexts);
-		appendSorted(dynamicStructures);
 		var nativeTypeDescriptors = semantic.isLazy ? [] : bodyTyper.expressionTyper.nativeTypeDescriptors();
 		var generatedDoneAt = Sys.time() * 1000.0;
 		var allocationAfterGenerated = AllocationMeter.sample();
@@ -853,6 +852,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			inferredSignatures: inferredSignatures,
 			checkedBodies: checkedBodies,
 			keyPathUses: session.programOutput.records.keyPathUsesByUnit(),
+			openedStructures: session.programOutput.records.openedStructuresByUnit(),
 			metrics: {
 				allocationPhases: [
 					AllocationMeter.delta("typer-setup", allocationAtStart, allocationAfterSetup),
@@ -1167,7 +1167,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					scratchOwnerMethodUnit = null;
 					session.beginUnitWith(reused);
 				} else session.beginUnit(),
-				typedMethod:TypedFunction;
+					typedMethod:TypedFunction;
 			try {
 				var physical = genericDynamic ? DynamicMethods.eraseParameters(method, substitutions) : substitutions;
 				typedMethod = if (genericDynamic || declaration.typeParameters.length > 0

@@ -32,8 +32,11 @@ interface WasmValueRepresentation {
 	public function nullValue(type:IrType, destination:Int):Array<WasmInstruction>;
 	public function constantString(value:String, destination:Int, strings:Map<String, Int>):WasmLoweringResult;
 
-	/** The message of `failure` as a Dynamic value on the stack, for a check that throws it. */
-	public function failureMessage(failure:WasmRuntimeFailure):Array<WasmInstruction>;
+	/** The call of `std.RuntimeError.raise` with `failure`'s kind (ADR 0033), or null when the module has none to call. */
+	public function raiseFailure(failure:WasmRuntimeFailure):Null<Array<WasmInstruction>>;
+
+	/** The index of `std.RuntimeError.raise` (kind, message), which throws; null in a module that cannot throw. */
+	public function raiseFunction():Null<Int>;
 	public function toDynamic(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult;
 	public function safeCast(output:IrValue, value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult;
 	public function toVirtual(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult;

@@ -137,6 +137,7 @@ class IrTypeMap<V> {
 			case Obj(name): mix(17) ^ nameHash(name, rememberNames);
 			case Abstract(name): mix(18) ^ nameHash(name, rememberNames);
 			case Virtual(name): mix(19) ^ nameHash(name, rememberNames);
+			case Structure(name): mix(31) ^ nameHash(name, rememberNames);
 			case Function(arguments, result):
 				var code = mix(20) ^ hash(result, rememberNames);
 				for (argument in arguments)

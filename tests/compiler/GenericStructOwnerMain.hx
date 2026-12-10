@@ -256,9 +256,11 @@ class GenericStructOwnerMain {
 			if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
 			var path = '$directory/haxeon-type-handle-${Std.random(0x7fffffff)}.wasm';
 			File.saveBytes(path, bytes);
+			// The program has no `RuntimeError.raise` to throw with (ADR 0033), so on Wasm the invalid handle traps.
 			var script = 'const fs=require("fs"), m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
-				+ 'const i=new WebAssembly.Instance(m,{haxeon_runtime:{},std:{sys_exit(){}}}); const result=i.exports.main(), invalid=i.exports.invalidHandle(), nil=i.exports.nullHandle(); '
-				+ 'if(result!==42 || invalid!==42 || nil!==42) { console.error("result="+result+", invalid="+invalid+", null="+nil); process.exit(1); }';
+				+ 'const i=new WebAssembly.Instance(m,{haxeon_runtime:{},std:{sys_exit(){}}}); const result=i.exports.main(), nil=i.exports.nullHandle(); '
+				+ 'let invalid="returned"; try { invalid=i.exports.invalidHandle(); } catch(e) { if(!(e instanceof WebAssembly.RuntimeError)) throw e; invalid="trapped"; } '
+				+ 'if(result!==42 || invalid!=="trapped" || nil!==42) { console.error("result="+result+", invalid="+invalid+", null="+nil); process.exit(1); }';
 			var process = new sys.io.Process("node", ["-e", script, path]);
 			var error = process.stderr.readAll().toString(), status = process.exitCode();
 			process.close();

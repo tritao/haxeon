@@ -816,6 +816,18 @@ class IrWalkSummary {
 						types.push(body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.SafeCast:
 						types.push(body.valueTypeId(output));
+					// What `IrStructureAccess` expands it to after the walk: the object to `Dynamic` and the by-name reader or writer for
+					// any other object, which casts the field's value from `Dynamic` or boxes it, and a split field's helper.
+					case IrOpcode.StructureGet, IrOpcode.StructureSet:
+						once(calls, compiler.ir.passes.objects.IrStructureAccess.byName(body.opcode(row)));
+						once(calls, compiler.ir.passes.objects.IrStructureAccess.helper(body, row));
+						var split = compiler.ir.passes.objects.IrStructureAccess.splitHelper(body, row);
+						if (split != null)
+							once(calls, split);
+						types.push(body.valueTypeId(body.operand(row, 0)));
+						types.push(body.opcode(row) == IrOpcode.StructureGet
+							? body.valueTypeId(output) : body.valueTypeId(body.operand(row,
+							1)));
 					case IrOpcode.GlobalGet:
 						once(readGlobals, body.symbol(row).name);
 					case IrOpcode.MethodCall:

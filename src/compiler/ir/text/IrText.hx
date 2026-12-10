@@ -149,6 +149,9 @@ class IrText {
 			case SymbolRun:
 				text.add(" @" + name(IrSymbol.at(body.auxInt(row, 0)).name));
 				runTo(text, body, row, 1);
+			case SymbolPair:
+				text.add(" @" + name(IrSymbol.at(body.auxInt(row, 0)).name));
+				text.add(" @" + name(IrSymbol.at(body.auxInt(row, 1)).name));
 		}
 	}
 
@@ -191,6 +194,8 @@ class IrText {
 				text.add("Abstract(" + name(subject) + ")");
 			case Virtual(subject):
 				text.add("Virtual(" + name(subject) + ")");
+			case Structure(subject):
+				text.add("Structure(" + name(subject) + ")");
 			case Function(arguments, result):
 				text.add("(");
 				for (index in 0...arguments.length) {
@@ -496,6 +501,12 @@ private class IrTextParser {
 					var start = builder.int(IrSymbol.of(nameToken()).id);
 					intRun();
 					start;
+				case SymbolPair:
+					expect("@");
+					var start = builder.int(IrSymbol.of(nameToken()).id);
+					expect("@");
+					builder.int(IrSymbol.of(nameToken()).id);
+					start;
 			};
 			endOfLine();
 			builder.row(opcode, output, aux, where);
@@ -552,7 +563,7 @@ private class IrTextParser {
 				var element = type();
 				expect(">");
 				return head == "Nullable" ? Nullable(element) : head == "Array" ? Array(element) : Iterator(element);
-			case "Enum" | "EnumTag" | "Obj" | "Abstract" | "Virtual":
+			case "Enum" | "EnumTag" | "Obj" | "Abstract" | "Virtual" | "Structure":
 				expect("(");
 				var subject = nameToken();
 				expect(")");
@@ -561,6 +572,7 @@ private class IrTextParser {
 					case "EnumTag": EnumTag(subject);
 					case "Obj": Obj(subject);
 					case "Abstract": Abstract(subject);
+					case "Structure": Structure(subject);
 					default: Virtual(subject);
 				};
 			default:

@@ -72,11 +72,10 @@ class WasmLinearContext {
 	/** The natives the program declares, by name, for the runtime functions built from them. */
 	public final natives:Map<String, IrNative> = [];
 
-	/** Set once the module's own functions are declared, so a runtime function that calls them can be completed. */
-	public var functionsDeclared = false;
+	/** Positions of the runtime's functions, which the module builder wraps for the collector once all are built. */
+	public final runtimePositions:Array<Int> = [];
 
-	/** Positions of the runtime functions built since `functionsDeclared`, which the module builder wraps for the collector. */
-	public final builtAfterDeclaration:Array<Int> = [];
+	final runtimePositionNoted:Map<Int, Bool> = [];
 
 	/** The dynamic-view array runtime, made on its first operation. */
 	public var dynamicArrays:Null<WasmLinearDynamicArrays>;
@@ -123,9 +122,16 @@ class WasmLinearContext {
 		if (index == null)
 			throw new InternalError('The wasm32 runtime has no function "$name"');
 		functions.set(name, index);
-		if (functionsDeclared && defining == 0)
-			for (position in first...module.functions.length)
-				builtAfterDeclaration.push(position);
+		if (defining == 0)
+			noteRuntime(first, module.functions.length);
 		return index;
 	}
+
+	/** Notes the functions at positions `first` to `end` as the runtime's (`runtimePositions`). */
+	public function noteRuntime(first:Int, end:Int):Void
+		for (position in first...end)
+			if (!runtimePositionNoted.exists(position)) {
+				runtimePositionNoted.set(position, true);
+				runtimePositions.push(position);
+			}
 }

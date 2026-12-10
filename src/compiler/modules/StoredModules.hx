@@ -391,7 +391,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		for (unit in stored.units) {
 			var typed = unit.typed;
 			if (typed != null) {
-				module.units.setTyped(unit.name, typed, module.revision, unit.keyPathUses);
+				module.units.setTyped(unit.name, typed, module.revision, unit.keyPathUses, unit.openedStructures);
 				module.units.setIr(unit.name, state.irGeneration.kept(IrSymbol.of(unit.name).id));
 				module.units.setMade(unit.name, unit.made);
 			}
@@ -452,6 +452,13 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.flag(uses != null);
 			if (uses != null) {
 				var keys = [for (key in uses.keys()) key];
+				keys.sort(Reflect.compare);
+				writer.texts(keys);
+			}
+			var opened = unit.openedStructures;
+			output.flag(opened != null);
+			if (opened != null) {
+				var keys = [for (key in opened.keys()) key];
 				keys.sort(Reflect.compare);
 				writer.texts(keys);
 			}
@@ -545,15 +552,16 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		for (_ in 0...input.count()) {
 			var name = input.text(), typedBody = input.flag();
 			if (!input.flag()) {
-				units.push(new RestoredUnit(name, typedBody, null, null, null));
+				units.push(new RestoredUnit(name, typedBody, null, null, null, null));
 				continue;
 			}
 			var recorded = input.flag(), typed = reader.header();
 			var uses:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
+			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			var made:Array<IrObject> = [
 				for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
 			];
-			var unit = new RestoredUnit(name, typedBody, typed, uses, made.length == 0 ? null : made);
+			var unit = new RestoredUnit(name, typedBody, typed, uses, opened, made.length == 0 ? null : made);
 			unit.recorded = recorded;
 			units.push(unit);
 		}
@@ -677,17 +685,19 @@ private class RestoredUnit {
 	public final typedBody:Bool;
 	public final typed:Null<TypedFunction>;
 	public final keyPathUses:Null<Map<String, Bool>>;
+	public final openedStructures:Null<Map<String, Bool>>;
 	public final made:Null<Array<IrObject>>;
 
 	/** Whether the unit had a record of what it read when the store was written, which restoring it requires again. */
 	public var recorded = false;
 
 	public function new(name:String, typedBody:Bool, typed:Null<TypedFunction>, keyPathUses:Null<Map<String, Bool>>,
-			made:Null<Array<IrObject>>) {
+			openedStructures:Null<Map<String, Bool>>, made:Null<Array<IrObject>>) {
 		this.name = name;
 		this.typedBody = typedBody;
 		this.typed = typed;
 		this.keyPathUses = keyPathUses;
+		this.openedStructures = openedStructures;
 		this.made = made;
 	}
 }

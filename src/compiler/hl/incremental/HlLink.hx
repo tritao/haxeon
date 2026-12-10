@@ -85,31 +85,14 @@ class HlLink {
 		return to;
 	}
 
-	static function rewriteBody(body:HlBody, remap:HlRemap):HlBody {
-		var count = body.length;
-		if (count == 0)
-			return HlBody.EMPTY;
-		var a = body.a.copy(), b = body.b.copy();
-		for (i in 0...count)
-			switch body.opcode(i) {
-				case HlOp.LoadInt:
-					b[i] = index(remap, HlRequestKeys.INTS, b[i], "integer constant");
-				case HlOp.LoadFloat:
-					b[i] = index(remap, HlRequestKeys.FLOATS, b[i], "float constant");
-				case HlOp.LoadString:
-					b[i] = index(remap, HlRequestKeys.STRINGS, b[i], "string");
-				case HlOp.LoadType:
-					b[i] = index(remap, HlRequestKeys.TYPES, b[i], "type");
-				case HlOp.GlobalGet:
-					b[i] = index(remap, HlRequestKeys.GLOBALS, b[i], "global");
-				case HlOp.GlobalSet:
-					a[i] = index(remap, HlRequestKeys.GLOBALS, a[i], "global");
-				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
-					b[i] = index(remap, HlRequestKeys.FUNCTIONS, b[i], "function");
-				case HlOp.New:
-					b[i] = index(remap, HlRequestKeys.TYPES, b[i], "allocated type");
-				default:
-			}
-		return new HlBody(body.opcodes, a, b, body.c, body.d, body.pool);
-	}
+	static function rewriteBody(body:HlBody, remap:HlRemap):HlBody
+		return HlBody.remapTableRefs(body, true, (kind, value) -> switch kind {
+			case HlBody.REF_INT: index(remap, HlRequestKeys.INTS, value, "integer constant");
+			case HlBody.REF_FLOAT: index(remap, HlRequestKeys.FLOATS, value, "float constant");
+			case HlBody.REF_STRING: index(remap, HlRequestKeys.STRINGS, value, "string");
+			case HlBody.REF_TYPE: index(remap, HlRequestKeys.TYPES, value, "type");
+			case HlBody.REF_GLOBAL: index(remap, HlRequestKeys.GLOBALS, value, "global");
+			case HlBody.REF_FUNCTION: index(remap, HlRequestKeys.FUNCTIONS, value, "function");
+			default: value;
+		});
 }

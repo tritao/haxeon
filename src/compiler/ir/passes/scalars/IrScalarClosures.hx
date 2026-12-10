@@ -452,7 +452,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		generated = IrCheckedDynamicCasts.rewriteBodies(CAST_STAGE, generated, IrProgramIndex.of(program), false,
 			rewritten,
 			false,
-			false, scratch.bodyBuilder, stageMemos);
+			false, program.natives, scratch.bodyBuilder, stageMemos);
 		var result = rewritten.concat(generated);
 		program.functions = result;
 		var hasTypeTest = false;

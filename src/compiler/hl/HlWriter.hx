@@ -963,6 +963,19 @@ class HlWriter {
 			operands.push(body.pool[start + offset]);
 	}
 
+	/** A structure field access's operands: its two registers, then from the pool the function, the record type, the field and
+	 * the name's global. */
+	function putStructure(first:Int, second:Int, body:HlBody, start:Int):Void {
+		var local = this.local,
+			accessor = body.pool[start],
+			record = body.pool[start + 1],
+			name = body.pool[start + 3];
+		put4(first, second, local == null ? accessor : local.functions[accessor],
+			local == null ? record : local.types[record]);
+		operands.push(body.pool[start + 2]);
+		operands.push(local == null ? name : local.globals[name]);
+	}
+
 	/** Lowers the instruction at `index` in `body` into `opcode` and the operands left in `operands`; nothing is allocated per instruction. */
 	function lowerBodyAt(body:HlBody, index:Int, position:Int, scratch:HlFunctionScratch):HlOpcode {
 		var local = this.local,
@@ -1218,6 +1231,12 @@ class HlWriter {
 			case HlOp.Label:
 				put0();
 				HlOpcode.Label;
+			case HlOp.StructGet:
+				putStructure(f0, f1, body, f2);
+				HlOpcode.StructGet;
+			case HlOp.StructSet:
+				putStructure(f0, f1, body, f2);
+				HlOpcode.StructSet;
 			case HlOp.Return:
 				put1(f0);
 				HlOpcode.Ret;

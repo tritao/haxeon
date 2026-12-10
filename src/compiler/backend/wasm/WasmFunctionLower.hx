@@ -628,17 +628,22 @@ class WasmFunctionLower {
 		body.push(Return);
 	}
 
-	/** Fails a runtime check with `failure`: throws its message, or traps in a module without exceptions. */
-	function trapOrThrow(failure:WasmRuntimeFailure, extraIfs:Int = 0):Array<WasmInstruction> {
-		var tag = context.exceptionTag;
-		if (tag != null) return context.representation.values.failureMessage(failure).concat([Throw(tag)]);
-		if (!context.runtimeNeutral || context.exceptionState == null) return [Unreachable];
-		return context.representation.values.failureMessage(failure).concat([
-			GlobalSet(requiredPendingExceptionValue()),
-			I32Const(1),
-			GlobalSet(requiredPendingExceptionFlag()),
-			Br(context.exceptionDepth + extraIfs)
-		]);
+	/**
+	 * Fails a runtime check with `failure`: calls `std.RuntimeError.raise` (ADR 0033), which throws, or traps in a module that
+	 * cannot throw. In a runtime-neutral module the call leaves the exception pending, and the function leaves for its handler.
+	 */
+	function trapOrThrow(failure:WasmRuntimeFailure, extraIfs:Int = 0):Array<WasmInstruction>
+		return failWith(context.representation.values.raiseFailure(failure), extraIfs);
+
+	/** `trapOrThrow` with the call of `raise` given: null traps. */
+	function failWith(raise:Null<Array<WasmInstruction>>, extraIfs:Int):Array<WasmInstruction> {
+		if (raise == null)
+			return [Unreachable];
+		if (!context.runtimeNeutral)
+			return raise.concat([Unreachable]);
+		if (context.exceptionState == null)
+			return [Unreachable];
+		return raise.concat([Br(context.exceptionDepth + extraIfs)]);
 	}
 
 	/**
@@ -802,6 +807,8 @@ class WasmFunctionLower {
 			case IrOpcode.SpanGet:
 				// A span is native memory, which Wasm does not have yet (`runtime.memory.Span`).
 				throw new InternalError("A span read reached Wasm, where runtime.memory.Span is left out (@:only(hl))");
+			case IrOpcode.StructureGet, IrOpcode.StructureSet:
+				throw new InternalError("A structure access reached Wasm unexpanded (IrStructureAccess)");
 			case IrOpcode.MemoryStore:
 				var pointer = ir.value(ir.operand(row, 0)), value = ir.value(ir.operand(row, 1)), size = ir.aux(row);
 				var store:Array<WasmInstruction> = switch value.type {
@@ -907,8 +914,16 @@ class WasmFunctionLower {
 							true;
 						default:
 							false;
-					})): emit(body,
+					})): emit(
+						body,
+						// Null reads as false, as HashLink's hl_dyn_casti does; a box of another type fails the cast (ADR 0033).
 						[
+							LocalGet(requiredLocal(values, value.id)),
+							I32Eqz,
+							If(null),
+							I32Const(0),
+							LocalSet(requiredLocal(values, output.id)),
+							Else,
 							LocalGet(requiredLocal(values, value.id)),
 							I32Load(0),
 							I32Const(typeId(output.type)),
@@ -917,10 +932,12 @@ class WasmFunctionLower {
 							LocalGet(requiredLocal(values, value.id)),
 							load(output.type, WasmLayout.DYN_PAYLOAD_OFFSET),
 							LocalSet(requiredLocal(values, output.id)),
-							Else,
-							Unreachable,
+							Else
+						].concat(trapOrThrow(InvalidCast, 2)).concat([
+							End,
 							End
-						]);
+						])
+					);
 					case RawPtr | TypeRef | Abstract("native_callback") if ((switch (value.type) {
 						case Dyn:
 							true;
@@ -1761,6 +1778,16 @@ class WasmFunctionLower {
 						requiredLocal(values, output.id)));
 					return;
 				}
+				if (name.name == compiler.ir.names.IrRuntimeFailure.NAME) {
+					// A check the IR makes itself fails as the runtime's own checks do (ADR 0033), with its kind and message.
+					var raise = context.representation.values.raiseFunction();
+					emit(body, failWith(raise == null ? null : [
+						LocalGet(requiredLocal(values, arguments[0].id)),
+						LocalGet(requiredLocal(values, arguments[1].id)),
+						Call(raise)
+					], 0));
+					return;
+				}
 				if (name.name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID) {
 					emit(body,
 						model.objectClassId(requiredLocal(values, arguments[0].id), requiredLocal(values, output.id)));
@@ -2536,7 +2563,7 @@ class WasmFunctionLower {
 	/**
 	 * The number a box holds, as `target` (I32, I64, F64 or F32), through the box reader (`WasmNumberBoxes`): an integer
 	 * past the Int64 range converts to a Float as unsigned; a Bool box converts as its Int, a null box reads as zero, and
-	 * anything else traps.
+	 * anything else fails the cast (ADR 0033), as on HashLink.
 	 */
 	function dynamicNumber(target:IrType, value:Int, output:Int):Array<WasmInstruction> {
 		var placement = context.placement,
@@ -2579,6 +2606,8 @@ class WasmFunctionLower {
 				load(Bool, WasmLayout.DYN_PAYLOAD_OFFSET)
 			])
 			.concat(fromBool)
-			.concat([LocalSet(output), Else, Unreachable, End, End, End]);
+			.concat([LocalSet(output), Else])
+			.concat(trapOrThrow(InvalidCast, 3))
+			.concat([End, End, End]);
 	}
 }

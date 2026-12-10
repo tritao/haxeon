@@ -138,8 +138,17 @@ class PipelineSnapshot {
 	/** The first entry of `next` that differs from `previous`'s at its place, as `label` and its name, or null when none does. */
 	static function entriesDifference<T>(label:String, previous:Array<T>, next:Array<T>, same:(T, T) -> Bool,
 			name:T->String):Null<String> {
-		if (previous.length != next.length)
+		if (previous.length != next.length) {
+			var nextNames:Map<String, Bool> = [for (item in next) name(item) => true];
+			for (item in previous)
+				if (!nextNames.exists(name(item)))
+					return '$label count ${previous.length} -> ${next.length} (missing ${name(item)})';
+			var prevNames:Map<String, Bool> = [for (item in previous) name(item) => true];
+			for (item in next)
+				if (!prevNames.exists(name(item)))
+					return '$label count ${previous.length} -> ${next.length} (extra ${name(item)})';
 			return '$label count ${previous.length} -> ${next.length}';
+		}
 		for (index in 0...next.length)
 			if (!same(previous[index], next[index]))
 				return '$label ${name(next[index])}';

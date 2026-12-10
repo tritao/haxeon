@@ -1,7 +1,6 @@
 package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.EnumStringDescriptors;
-import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
@@ -9,6 +8,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
 import compiler.core.InternalError;
+import compiler.core.StdlibNames;
 
 /** Module-lifetime configuration and indices for native Wasm GC lowering. */
 class WasmGcContext {
@@ -38,7 +38,6 @@ class WasmGcContext {
 
 	final stringSegments:Map<String, Int> = [];
 	final stringGlobals:Map<String, Int> = [];
-	final failureMessages:Map<String, Int> = [];
 	final staticClosureGlobals:Map<String, Int> = [];
 	final enumCaseGlobals:Map<String, Int> = [];
 	var enumTagAdapters:Null<Map<String, {box:Null<String>, unbox:Null<String>}>>;
@@ -120,25 +119,18 @@ class WasmGcContext {
 	}
 
 	/**
-	 * Fails a runtime check with `failure`: throws its message with the exception tag `tag`, or traps when the function has
-	 * none. The message comes from a function made on first use, so each site costs a call.
+	 * Fails a runtime check with `failure`: calls `std.RuntimeError.raise`, which throws (ADR 0033), where the function can
+	 * throw (`tag`), or traps.
 	 */
-	public function failure(failure:WasmRuntimeFailure, tag:Null<Int>):Array<WasmInstruction>
-		return tag == null ? [Unreachable] : [Call(failureMessage(failure)), Throw(tag)];
+	public function failure(failure:WasmRuntimeFailure, tag:Null<Int>):Array<WasmInstruction> {
+		var raise = tag == null ? null : raiseFailure(failure);
+		return raise == null ? [Unreachable] : raise.concat([Unreachable]);
+	}
 
-	/** The function that returns `failure`'s message, made on first use. */
-	public function failureMessage(failure:WasmRuntimeFailure):Int {
-		var existing = failureMessages.get(failure);
-		if (existing != null)
-			return existing;
-		var bytes:WasmValueType = Ref({nullable: true, heap: Type(plan.bytesTypeIndex)}),
-			index = module.addFunction(new WasmFunction("$runtime-failure:" + failure, {
-				parameters: [],
-				results: [bytes]
-			},
-				[{type: bytes}], stringLiteral(failure, 0).concat([LocalGet(0)])));
-		failureMessages.set(failure, index);
-		return index;
+	/** The call of `raise` with `failure`'s kind and no message, or null when the program has no `raise`. */
+	public function raiseFailure(failure:WasmRuntimeFailure):Null<Array<WasmInstruction>> {
+		var raise = functions.get(StdlibNames.RUNTIME_ERROR_RAISE);
+		return raise == null ? null : [I32Const(failure.kind()), RefNull(Type(plan.bytesTypeIndex)), Call(raise)];
 	}
 
 	public function stringGlobal(value:String):Int {

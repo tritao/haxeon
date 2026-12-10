@@ -10,7 +10,7 @@ import compiler.backend.wasm.linear.WasmLinearRuntime;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrPosition;
 
-/** Finalization fills existing slots: appending an orphan duplicated the whole stringifier. */
+/** The stringifier is built once, complete, in its own slot: an orphan copy duplicated the whole of it. */
 @:access(compiler.backend.wasm.gc.WasmGcModuleBuilder)
 class WasmStringFinalizationMain {
 	static function main():Void {
@@ -80,7 +80,6 @@ class WasmStringFinalizationMain {
 			context.enumStringTable = 256;
 			context.enumStringRows = 1;
 			WasmLinearRuntime.register(context, [for (native in program.natives) native.name => true]);
-			WasmLinearRuntime.finalizeDynamicString(context);
 			return module.functions[functions.get("__std_string")].body.length;
 		}
 		if (instructionCount(1) != instructionCount(100))
@@ -309,15 +308,8 @@ class WasmStringFinalizationMain {
 				});
 		context.allocatorFunction = allocator;
 		WasmLinearRuntime.register(context, [for (native in program.natives) native.name => true]);
-		var slot = functions.get("__std_string"),
-			count = module.functions.length;
-		if (slot == null)
+		if (functions.get("__std_string") == null)
 			throw "Missing stringifier";
-		for (_ in 0...2) {
-			WasmLinearRuntime.finalizeDynamicString(context);
-			if (module.functions.length != count || functions.get("__std_string") != slot)
-				throw "String finalization appended a duplicate function or moved its slot";
-		}
 		for (name in ["__std_string", "__haxeon_i32_to_string", "__haxeon_i64_to_string"]) {
 			var found = 0;
 			for (fn in module.functions)
@@ -326,7 +318,7 @@ class WasmStringFinalizationMain {
 			if (found != 1)
 				throw 'Expected one "$name", found $found';
 		}
-		Sys.println("PASS: dynamic string finalization preserves slots and emits one stringifier and one formatter per numeric kind");
+		Sys.println("PASS: the dynamic stringifier is built once, with one formatter per numeric kind");
 	}
 
 	static function checkReachableEnums():Void {

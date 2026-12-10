@@ -4,7 +4,6 @@ import portable.Lz4;
 import compiler.core.InternalError;
 import compiler.core.Parallel;
 import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.HlFunction.HlInstruction;
 import compiler.hl.HlWriter.HlSectionIndices;
 import compiler.hl.incremental.HlRelocations;
 import compiler.hl.incremental.HlRequestKeys;
@@ -168,7 +167,7 @@ class HlSectionWriter {
 			?manifestPlan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan,
 			?manifestDigests:compiler.hl.persistence.HlSectionManifest.HlManifestDigests):HlSectionOutput {
 		var writer = new HlSectionWriter(code, compression, patchable, manifestPlan,
-				previous == null ? null : previous.layout),
+			previous == null ? null : previous.layout),
 			cache = HlSectionCache.following(previous, writer.format(), modules, declarations);
 		var output = writer.encode(cache, modules, declarations, checkReuse, memoize, manifestPlan, manifestDigests);
 		if (checkReuse)
@@ -1056,7 +1055,9 @@ class HlSectionWriter {
 	function filePathsOf(owned:Array<Int>):Array<String> {
 		if (!hasDebug)
 			return noFilePaths;
-		var result:Array<String> = [], seen:Null<Map<String, Bool>> = null, last:Null<String> = null,
+		var result:Array<String> = [],
+			seen:Null<Map<String, Bool>> = null,
+			last:Null<String> = null,
 			sources = code.sources;
 		for (position in owned)
 			for (anchor in code.functions[position].anchors()) {
@@ -1502,35 +1503,17 @@ private class SectionEncoder {
 			uses.push(HlSectionWriter.USE_TYPE);
 			uses.push(register);
 		}
-		var body = fn.body;
-		for (index in 0...body.length)
-			switch body.opcode(index) {
-				case HlOp.LoadInt:
-					uses.push(HlSectionWriter.USE_INT);
-					uses.push(body.argB(index));
-				case HlOp.LoadFloat:
-					uses.push(HlSectionWriter.USE_FLOAT);
-					uses.push(body.argB(index));
-				case HlOp.LoadString:
-					uses.push(HlSectionWriter.USE_STRING);
-					uses.push(body.argB(index));
-				case HlOp.LoadType:
-					uses.push(HlSectionWriter.USE_TYPE);
-					uses.push(body.argB(index));
-				case HlOp.GlobalGet:
-					uses.push(HlSectionWriter.USE_GLOBAL);
-					uses.push(body.argB(index));
-				case HlOp.GlobalSet:
-					uses.push(HlSectionWriter.USE_GLOBAL);
-					uses.push(body.argA(index));
-				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
-					uses.push(HlSectionWriter.USE_FUNCTION);
-					uses.push(body.argB(index));
-				case HlOp.New:
-					uses.push(HlSectionWriter.USE_TYPE);
-					uses.push(body.argB(index));
-				default:
-			}
+		HlBody.forEachTableRef(fn.body, (kind, value) -> {
+			uses.push(switch kind {
+				case HlBody.REF_INT: HlSectionWriter.USE_INT;
+				case HlBody.REF_FLOAT: HlSectionWriter.USE_FLOAT;
+				case HlBody.REF_STRING: HlSectionWriter.USE_STRING;
+				case HlBody.REF_TYPE: HlSectionWriter.USE_TYPE;
+				case HlBody.REF_GLOBAL: HlSectionWriter.USE_GLOBAL;
+				default: HlSectionWriter.USE_FUNCTION;
+			});
+			uses.push(value);
+		});
 		for (assignment in fn.debugAssignments) {
 			uses.push(HlSectionWriter.USE_DEBUG_NAME);
 			uses.push(assignment.name);
