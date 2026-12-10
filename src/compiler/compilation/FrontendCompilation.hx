@@ -688,12 +688,32 @@ class FrontendCompilation {
 		if (!context.tolerateUnresolved || context.state.moduleSetChanges.length > 0)
 			for (placeholder in ModuleReachability.removePlaceholders(modules))
 				releasePlaceholder(context, placeholder);
+		var addedNames:Null<Map<String, Bool>> = null,
+			addedKeys:Null<Map<Int, Bool>> = null;
+		if (context.state.storedModules.hasPendingOutlines() && context.state.moduleSetChanges.length > 0) {
+			addedNames = [];
+			addedKeys = [];
+			for (name in context.state.moduleSetChanges)
+				if (!context.state.storedModules.hadStoredModule(name)) {
+					addedNames.set(name, true);
+					addedKeys.set(ModuleAnalyzer.resolutionReadKey(name), true);
+					addedKeys.set(ModuleAnalyzer.resolutionReadKey(QualifiedName.parentOrEmpty(name) + ".*"), true);
+				}
+			if (Maps.isEmpty(addedNames)) {
+				addedNames = null;
+				addedKeys = null;
+			}
+		}
 		resolveAgainAfterModuleSetChanges(build);
 		// The graph walk parses what it reaches one module at a time; with `--parse-threads`, every module that needs it is parsed first,
 		// on that many threads.
 		if (context.options.parseThreads > 1)
-			context.moduleAnalyzer.prefetchParses([for (name in sortedModuleNames(modules)) modules.get(name)],
-				context.options.parseThreads);
+			context.moduleAnalyzer.prefetchParses([for (name in sortedModuleNames(modules)) {
+				var state = modules.get(name);
+				if (state != null && state.ast == null && state.outline == null
+					&& !context.state.storedModules.hadStoredModule(name))
+					state;
+			}], context.options.parseThreads);
 		// What is reachable depends on the roots as much as on the entry (an analysis can add roots of its own).
 		var graphRoots = context.rootModules.concat(context.runtimeModules),
 			reachabilityKey = entryModule + "\n" + graphRoots.join("\n"),
@@ -711,12 +731,15 @@ class FrontendCompilation {
 					reuseGraph = false;
 					break;
 				}
-				if (state.ast == null)
-					state = parseReached(build, name);
+				var current:ModuleState = state;
+				if (current.ast == null) {
+					var restored = tryRestoreOutline(build, current, addedNames, addedKeys);
+					current = restored != null ? restored : parseReached(build, name);
+				}
 				var cached = cachedReachability.dependencies.get(name);
-				if (cached != state.dependencies)
+				if (cached != current.dependencies)
 					analyzedAgain.push(name);
-				if (!SessionState.sameDependencies(cached, state.dependencies))
+				if (!SessionState.sameDependencies(cached, current.dependencies))
 					reuseGraph = false;
 			}
 		if (reuseGraph && cachedReachability != null) {
@@ -746,21 +769,29 @@ class FrontendCompilation {
 					var wave:Array<ModuleState> = [reachability.next()];
 					while (reachability.hasNext(token))
 						wave.push(reachability.next());
-					var unparsed = [for (state in wave) if (state.ast == null) state];
+					var unparsed = [
+						for (state in wave)
+							if (state.ast == null && tryRestoreOutline(build, state, addedNames, addedKeys) == null)
+							state
+					];
 					if (unparsed.length >= 8) {
 						var prefetchStarted = now();
 						context.moduleAnalyzer.prefetchParses(unparsed, parseThreads);
 						build.graphParseMs += now() - prefetchStarted;
 					}
 					for (reachableState in wave) {
-						var parsed = reachableState.ast == null ? parseReached(build,
-							reachableState.name) : reachableState;
+						var latest = modules.get(reachableState.name);
+						var current = latest != null ? latest : reachableState;
+						var parsed = current.ast == null && current.outline == null
+							? parseReached(build, current.name) : current;
 						reachability.includeDependencies(parsed);
 					}
 				} else {
 					var reachableState = reachability.next();
-					if (reachableState.ast == null)
-						reachableState = parseReached(build, reachableState.name);
+					if (reachableState.ast == null) {
+						var restored = tryRestoreOutline(build, reachableState, addedNames, addedKeys);
+						reachableState = restored != null ? restored : parseReached(build, reachableState.name);
+					}
 					reachability.includeDependencies(reachableState);
 				}
 			}
@@ -784,6 +815,11 @@ class FrontendCompilation {
 		build.names = names;
 		build.initializationClasses = initializationClasses;
 		compiler.modules.CodeIdentityTable.refresh(context, names, build.rollbackModules);
+		for (name in names) {
+			var state = modules.get(name);
+			if (state != null && state.ast != null && state.outline == null)
+				state.outline = compiler.modules.ModuleOutline.of(state);
+		}
 		build.frontendGraphDoneAt = now();
 		build.allocationAfterGraph = AllocationMeter.sample();
 	}
@@ -809,9 +845,17 @@ class FrontendCompilation {
 		var modules = session.modules;
 		for (name in sortedModuleNames(modules)) {
 			var state = modules.get(name);
-			if (state == null || state.ast == null || !readsAny(state, changed, keys))
+			if (state == null || (state.ast == null && state.outline == null) || !readsAny(state, changed, keys))
 				continue;
-			context.moduleAnalyzer.resolveAgain(session.writableState(name, build.rollbackModules));
+			var writable = session.writableState(name, build.rollbackModules);
+			if (writable.ast == null) {
+				writable.outline = null;
+				writable.dependencies = [];
+				writable.resolutionReads = [];
+			} else {
+				context.moduleAnalyzer.resolveAgain(writable);
+				writable.outline = compiler.modules.ModuleOutline.of(writable);
+			}
 		}
 	}
 
@@ -837,11 +881,53 @@ class FrontendCompilation {
 
 	/** The classes module `name` declares, by path, in order. */
 	static function classesOf(modules:Map<String, ModuleState>, name:String):Array<String> {
-		var ast = modules.get(name).parsedAst();
+		var state = modules.get(name);
+		if (state != null && state.ast == null && state.outline != null)
+			return state.outline.classes;
+		var ast = state.parsedAst();
 		return [
 			for (classDecl in ast.classes)
 				ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name, classDecl.visibility)
 		];
+	}
+
+	/**
+	 * Restores `state`'s dependencies and outline from `StoredModules` without parsing when its source matches, no newly added
+	 * module invalidates its `resolutionReads`, and every dependency it names still exists.
+	 */
+	static function tryRestoreOutline(build:FrontendBuild, state:ModuleState, addedNames:Null<Map<String, Bool>>,
+			addedKeys:Null<Map<Int, Bool>>):Null<ModuleState> {
+		if (state.outline != null)
+			return state;
+		var context = build.context;
+		var outline = context.state.storedModules.restoreOutline(state);
+		if (outline == null)
+			return null;
+		if (addedNames != null && addedKeys != null && outlineReadsAny(outline, addedNames, addedKeys))
+			return null;
+		var modules = context.state.modules;
+		for (dependency in outline.dependencies)
+			if (!modules.exists(dependency)) {
+				context.moduleAnalyzer.loadSourceModuleDependency(dependency);
+				if (!modules.exists(dependency))
+					return null;
+			}
+		var writable = context.state.writableState(state.name, build.rollbackModules);
+		writable.outline = outline;
+		writable.dependencies = outline.dependencies.copy();
+		writable.resolutionReads = outline.resolutionReads.copy();
+		return writable;
+	}
+
+	static function outlineReadsAny(outline:compiler.modules.ModuleOutline, names:Map<String, Bool>,
+			keys:Map<Int, Bool>):Bool {
+		for (key in outline.resolutionReads)
+			if (keys.exists(key))
+				return true;
+		for (name in outline.dependencies)
+			if (names.exists(name))
+				return true;
+		return false;
 	}
 
 	/** Parses a module the graph reached without a syntax tree and records its type dependencies, timing each. */
@@ -854,10 +940,40 @@ class FrontendCompilation {
 		phaseStarted = now();
 		context.moduleAnalyzer.addTypeDependencies(state);
 		build.graphDependencyMs += now() - phaseStarted;
+		state.outline = compiler.modules.ModuleOutline.of(state);
 		return state;
 	}
 
+	/**
+	 * Lazily parses reachable modules whose graph walk used a persisted `ModuleOutline` before `SemanticAssembly.run` reads
+	 * their syntax trees (F4.1; F4.2 moves `SemanticAssembly` itself onto outlines).
+	 */
+	static function ensureParsedForAssembly(build:FrontendBuild):Void {
+		var context = build.context, modules = context.state.modules;
+		var unparsed = [for (name in build.names) {
+			var state = modules.get(name);
+			if (state != null && state.ast == null)
+				state;
+		}];
+		if (unparsed.length == 0)
+			return;
+		var parseThreads = context.options.parseThreads > 1
+			? context.options.parseThreads : compiler.ir.pipeline.IrFunctionStages.irThreads();
+		if (parseThreads > 1 && unparsed.length >= 8)
+			context.moduleAnalyzer.prefetchParses(unparsed, parseThreads);
+		for (state in unparsed) {
+			var restored = state.outline;
+			var parsed = parseReached(build, state.name);
+			if (context.options.checkReuse && restored != null) {
+				var fresh = parsed.outline;
+				if (fresh == null || !restored.same(fresh))
+					throw new InternalError('--check-reuse: restored ModuleOutline for ${state.name} differs from fresh parse');
+			}
+		}
+	}
+
 	static function assembleSemantics(build:FrontendBuild):Void {
+		ensureParsedForAssembly(build);
 		build.semanticAssembly = SemanticAssembly.run(build.context, build.entryModule, build.token,
 			build.rollbackModules,
 			build.names, build.context.lowers, build.indexSemantics);

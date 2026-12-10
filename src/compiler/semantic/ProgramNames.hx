@@ -64,7 +64,11 @@ class ModuleNameParts {
 	/** The module's `using`s and its types' `@:using` paths (`StaticExtensionTable.usingsKey`). */
 	final usings:String;
 
-	public function new(moduleName:String, ast:AstProgram, entryModule:String) {
+	public function new(moduleName:String, ast:Null<AstProgram>, entryModule:String, ?precomputedUsings:String) {
+		if (ast == null) {
+			usings = precomputedUsings == null ? "" : precomputedUsings;
+			return;
+		}
 		var packageName = ast.packageName;
 		for (declaration in ast.aliases) {
 			var first = aliases.length;
@@ -140,6 +144,102 @@ class ModuleNameParts {
 			}
 		}
 		usings = StaticExtensionTable.usingsKey(ast);
+	}
+
+	/** Writes these parts to a query store (`ModuleOutline.write`). */
+	public function write(output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.text(usings);
+		for (list in [inferred, inlineStatics, members, privateTypes]) {
+			output.count(list.length);
+			for (name in list)
+				output.text(name);
+		}
+		output.count(aliases.length);
+		for (alias in aliases) {
+			output.text(alias.sourceName);
+			output.text(alias.declarationName);
+		}
+		output.count(otherNames.length);
+		for (entry in otherNames) {
+			output.count(entry.sourceNames.length);
+			for (name in entry.sourceNames)
+				output.text(name);
+			output.count(entry.targets.length);
+			for (name in entry.targets)
+				output.text(name);
+		}
+		output.count(enumCases.length);
+		for (entry in enumCases) {
+			output.text(entry.type);
+			output.count(entry.cases.length);
+			for (name in entry.cases)
+				output.text(name);
+		}
+		output.count(fields.length);
+		for (field in fields) {
+			output.text(field.path);
+			output.text(field.storage);
+			output.flag(field.isInline);
+			output.flag(field.typeStatic);
+		}
+	}
+
+	/** Reads parts written by `write` (`ModuleOutline.read`). */
+	public static function read(input:compiler.query.QueryStore.QueryStoreReader):ModuleNameParts {
+		var usings = input.text();
+		var result = new ModuleNameParts("", null, "", usings);
+		for (list in [result.inferred, result.inlineStatics, result.members, result.privateTypes])
+			for (_ in 0...input.count())
+				list.push(input.text());
+		for (_ in 0...input.count())
+			result.aliases.push({sourceName: input.text(), declarationName: input.text()});
+		for (_ in 0...input.count()) {
+			var sourceNames = [for (_ in 0...input.count()) input.text()];
+			var targets = [for (_ in 0...input.count()) input.text()];
+			result.otherNames.push({sourceNames: sourceNames, targets: targets});
+		}
+		for (_ in 0...input.count()) {
+			var type = input.text();
+			var cases = [for (_ in 0...input.count()) input.text()];
+			result.enumCases.push({type: type, cases: cases});
+		}
+		for (_ in 0...input.count())
+			result.fields.push({
+				path: input.text(),
+				storage: input.text(),
+				isInline: input.flag(),
+				typeStatic: input.flag()
+			});
+		return result;
+	}
+
+	/** These parts adapted for a program whose entry is `entryModule`, when the module has an inferred top-level `main`. */
+	public function forEntry(moduleName:String, entryModule:String, hasInferredMain:Bool):ModuleNameParts {
+		if (!hasInferredMain || moduleName != entryModule)
+			return this;
+		var result = new ModuleNameParts(moduleName, null, entryModule, usings);
+		for (alias in aliases)
+			result.aliases.push(alias);
+		for (entry in otherNames)
+			result.otherNames.push(entry);
+		for (entry in enumCases)
+			result.enumCases.push(entry);
+		var target = moduleName + ".main", replaced = false;
+		for (name in inferred)
+			if (!replaced && name == target) {
+				result.inferred.push("main");
+				replaced = true;
+			} else
+				result.inferred.push(name);
+		for (name in inlineStatics)
+			result.inlineStatics.push(name);
+		for (name in members)
+			result.members.push(name);
+		for (name in privateTypes)
+			result.privateTypes.push(name);
+		for (field in fields)
+			result.fields.push(field);
+		return result;
 	}
 
 	/** Feeds these names to `digest`, in order. */
@@ -277,7 +377,8 @@ class ModuleNameParts {
  */
 class ModuleNames {
 	final moduleName:String;
-	final ast:AstProgram;
+	final ast:Null<AstProgram>;
+	final outline:Null<compiler.modules.ModuleOutline>;
 	final entryModule:String;
 
 	final first:Int;
@@ -287,9 +388,11 @@ class ModuleNames {
 	var offeredSecond = 0;
 	var offeredKnown = false;
 
-	public function new(moduleName:String, ast:AstProgram, entryModule:String) {
+	public function new(moduleName:String, ast:Null<AstProgram>, entryModule:String,
+			?outline:compiler.modules.ModuleOutline) {
 		this.moduleName = moduleName;
 		this.ast = ast;
+		this.outline = outline;
 		this.entryModule = entryModule;
 		var digest = new compiler.query.Digest();
 		parts().feed(digest);
@@ -297,13 +400,23 @@ class ModuleNames {
 		second = digest.second;
 	}
 
-	/** The names, made from the parse. */
+	/** The module's names from its persisted outline, without a parse. */
+	public static function fromOutline(moduleName:String, outline:compiler.modules.ModuleOutline,
+			entryModule:String):ModuleNames
+		return new ModuleNames(moduleName, null, entryModule, outline);
+
+	/** The names, made from the parse or the outline. */
 	public function parts():ModuleNameParts
-		return new ModuleNameParts(moduleName, ast, entryModule);
+		return outline != null ? outline.namePartsForEntry(moduleName, entryModule) : new ModuleNameParts(moduleName,
+			ast, entryModule);
 
 	/** Whether this was made from the parse `ast` for a program whose entry is `entryModule`. */
 	public function madeFrom(ast:AstProgram, entryModule:String):Bool
 		return this.ast == ast && this.entryModule == entryModule;
+
+	/** Whether this was made from the outline `outline` for a program whose entry is `entryModule`. */
+	public function madeFromOutline(outline:compiler.modules.ModuleOutline, entryModule:String):Bool
+		return this.outline == outline && this.entryModule == entryModule;
 
 	/** Whether two modules give the same names, whatever parses they come from. */
 	public static function same(left:ModuleNames, right:ModuleNames):Bool
@@ -318,7 +431,12 @@ class ModuleNames {
 
 	function digestOffered():Void
 		if (!offeredKnown) {
-			var digest = new compiler.query.Digest().string(StaticExtensionTable.offeredKey(moduleName, ast));
+			var offered = if (outline != null)
+				outline.offeredKey
+				else if (ast != null)
+				StaticExtensionTable.offeredKey(moduleName, ast)
+				else "";
+			var digest = new compiler.query.Digest().string(offered);
 			offeredFirst = digest.first;
 			offeredSecond = digest.second;
 			offeredKnown = true;

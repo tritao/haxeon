@@ -54,6 +54,9 @@ class ModuleState {
 	public var lastGoodRevision:Int = 0;
 	public var dependencies:Array<String> = [];
 
+	/** The module's persisted syntactic outline (`ModuleOutline`), kept past syntax release for `StoredModules`. */
+	public var outline:Null<ModuleOutline> = null;
+
 	/**
 	 * What resolving `dependencies` read of the set of modules besides the modules it found: the names it looked for and did not
 	 * find, and the packages it listed, as `pack.*` (`ModuleAnalyzer.resolveSourceDependencies`), each by its key
@@ -228,6 +231,7 @@ class ModuleState {
 		recoveredSemanticModel = null;
 		semanticModel = null;
 		diagnostics = [];
+		outline = null;
 		dirty = true;
 	}
 
@@ -251,6 +255,7 @@ class ModuleState {
 		result.lastGoodSource = lastGoodSource;
 		result.lastGoodRevision = lastGoodRevision;
 		result.dependencies = dependencies.copy();
+		result.outline = outline;
 		result.resolutionReads = resolutionReads;
 		result.conditionalDefines = conditionalDefines.copy();
 		result.embeddedInputs = embeddedInputs.copy();

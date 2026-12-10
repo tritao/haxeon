@@ -233,6 +233,30 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
+	/** Whether the loaded store holds a record for module `name` that has not yet been committed away. */
+	public function hadStoredModule(name:String):Bool
+		return pending.exists(name);
+
+	/** Whether the loaded store has any pending module records whose outlines can be restored. */
+	public function hasPendingOutlines():Bool
+		return loadedRecords > 0 && pending.iterator().hasNext();
+
+	/**
+	 * The persisted outline of `module` from the loaded store when its source matches, or null: lets `resolveGraph` discover
+	 * dependencies and declared classes without parsing the file. Does not consume the pending record, which `restore` still
+	 * reads for the module's typed units and products.
+	 */
+	public function restoreOutline(module:ModuleState):Null<ModuleOutline> {
+		var record = pending.get(module.name);
+		if (record == null)
+			return null;
+		var input = record.open();
+		if (input.scalar() != module.source.contentHash() || input.scalar() != module.source.secondContentHash()
+			|| input.count() != module.source.bytes.length)
+			return null;
+		return ModuleOutline.read(input);
+	}
+
 	/**
 	 * Restores, into the build's state, the stored modules among `names` that this process has not typed yet: their units, IR and
 	 * products. A module whose file changed since, or whose record names a file that did, or one of whose units lost what it read,
@@ -318,6 +342,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		module.lastGoodSemanticModel = module.semanticModel;
 		module.lastGoodSource = module.source;
 		module.lastGoodRevision = module.revision;
+		if (module.outline == null)
+			module.outline = stored.outline;
 		module.staticExtensionKey = stored.staticExtensionKey;
 		module.inferredSignatures = stored.inferredSignatures;
 		module.declarationTypeDigests = stored.declarationTypeDigests;
@@ -337,6 +363,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.scalar(state.source.contentHash());
 		output.scalar(state.source.secondContentHash());
 		output.count(state.source.bytes.length);
+		ModuleOutline.write(output, state.outline);
 		output.text(state.staticExtensionKey);
 		var names =
 			[for (name => unit in state.units.all) if (unit.ir != null && unit.typed != null || unit.typedBody) name];
@@ -432,7 +459,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	static function readModule(reader:ModuleRecordReader):RestoredModule {
-		var input = reader.input, staticExtensionKey = input.text();
+		var input = reader.input, outline = ModuleOutline.read(input), staticExtensionKey = input.text();
 		var units:Array<RestoredUnit> = [];
 		for (_ in 0...input.count()) {
 			var name = input.text(), typedBody = input.flag();
@@ -493,8 +520,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			}]];
 			structures = new ModuleStructures(structureUnits, types);
 		}
-		return new RestoredModule(staticExtensionKey, units, inferredSignatures, declarationTypeDigests, typingWarnings,
-			bodyReferences, structures);
+		return new RestoredModule(outline, staticExtensionKey, units, inferredSignatures, declarationTypeDigests,
+			typingWarnings, bodyReferences, structures);
 	}
 
 	/**
@@ -693,6 +720,7 @@ private class RestoredUnit {
 }
 
 private class RestoredModule {
+	public final outline:Null<ModuleOutline>;
 	public final staticExtensionKey:String;
 	public final units:Array<RestoredUnit>;
 	public final inferredSignatures:Map<String, InferredSignature>;
@@ -701,10 +729,11 @@ private class RestoredModule {
 	public final bodyReferences:Map<String, StoredReferences>;
 	public final structures:Null<ModuleStructures>;
 
-	public function new(staticExtensionKey:String, units:Array<RestoredUnit>,
+	public function new(outline:Null<ModuleOutline>, staticExtensionKey:String, units:Array<RestoredUnit>,
 			inferredSignatures:Map<String, InferredSignature>,
 			declarationTypeDigests:Map<String, String>, typingWarnings:Map<String, Array<Diagnostic>>,
 			bodyReferences:Map<String, StoredReferences>, structures:Null<ModuleStructures>) {
+		this.outline = outline;
 		this.staticExtensionKey = staticExtensionKey;
 		this.units = units;
 		this.inferredSignatures = inferredSignatures;

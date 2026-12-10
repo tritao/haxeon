@@ -1,7 +1,9 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.ir.tools.IrInterpreter;
 import compiler.query.QueryStore.StoredQueries;
+import compiler.semantic.ProgramNames.ModuleNames;
 
 /**
  * A session restarted from its query store keeps what typing made of each module (`StoredModules`, ADR 0025 F3 c): a restart of an
@@ -35,6 +37,7 @@ class StoredModulesRestartMain {
 		for (program in PROGRAMS)
 			restartsAsBuilt(program, sys.io.File.getContent("tests/programs/" + program));
 		editsAfterRestart();
+		outlinesMatchParsesAndTrackNewModules();
 		Sys.println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
@@ -95,6 +98,54 @@ class StoredModulesRestartMain {
 		matchesFresh(twice, rebuilt, sources, "the restart from two segments");
 	}
 
+	/**
+	 * Persisted `ModuleOutline`s match fresh parses (verified by `--check-reuse`), produce identical `ModuleNames` and `offeredKey`
+	 * digests without an AST, and fall back to parsing when a new module enters the program under a recorded resolution read.
+	 */
+	static function outlinesMatchParsesAndTrackNewModules():Void {
+		var sources = ["Lib.hx" => LIB, "Main.hx" => MAIN];
+		var first = compiler(sources);
+		first.compile("Main");
+		var whole = save(first, true);
+
+		// `--check-reuse` compares every restored `ModuleOutline` against a fresh parse in `ensureParsedForAssembly`.
+		var checked = loaded([whole], true);
+		update(checked, sources);
+		var mainState = checked.state.modules.get("Main");
+		expect(mainState != null, "Main module loaded");
+		var outline = checked.state.storedModules.restoreOutline(mainState);
+		expect(outline != null, "Main outline persisted in query store");
+		var rebuilt = checked.compile("Main");
+		expect(rebuilt.metrics.retypedFunctions == 0, "checked restart typed nothing again");
+		var parsedMain = checked.state.modules.get("Main");
+		expect(parsedMain != null && parsedMain.ast != null, "Main parsed for assembly");
+		var fromAst = new ModuleNames("Main", parsedMain.parsedAst(), "Main"),
+			fromOutline = ModuleNames.fromOutline("Main", outline, "Main");
+		expect(ModuleNames.same(fromAst, fromOutline), "ModuleNames.fromOutline matches AST");
+		expect(ModuleNames.sameOffered(fromAst, fromOutline), "ModuleNames.fromOutline offeredKey matches AST");
+
+		// Adding a new module after restart whose name appears in a stored module's `resolutionReads` invalidates its outline.
+		var util = "package a; class Util {} class Extra { public static function answer():Int return 10; }";
+		var caller = "import a.Util; function main():Int return Extra.answer();";
+		var baseSources = ["a/Util.hx" => util, "Main.hx" => caller];
+		var session1 = compiler(baseSources);
+		var built1 = session1.compile("Main");
+		expect(run(built1) == 10, "before adding Extra, a.Util.Extra is used");
+		expect(!built1.moduleNames.contains("Extra"), "Extra is not in the first build");
+		var store1 = save(session1, true);
+
+		var session2 = loaded([store1]);
+		var withExtra = [
+			"a/Util.hx" => util,
+			"Extra.hx" => "class Extra { public static function answer():Int return 42; }",
+			"Main.hx" => caller
+		];
+		update(session2, withExtra);
+		var built2 = session2.compile("Main");
+		expect(built2.moduleNames.contains("Extra"), "after adding Extra on restart, Main's outline re-resolves Extra");
+		matchesFresh(session2, built2, withExtra, "adding a module on restart");
+	}
+
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,
 			what:String):Void {
 		var fresh = compiler(sources), expected = fresh.compile("Main");
@@ -107,9 +158,11 @@ class StoredModulesRestartMain {
 		return target.state.queries.save(IDENTITY, whole).bytes();
 	}
 
-	static function loaded(segments:Array<haxe.io.Bytes>):Compiler {
+	static function loaded(segments:Array<haxe.io.Bytes>, checkReuse = false):Compiler {
 		// The tables numbered otherwise than the writer's (`CompileOptions.shiftStoreIds`): an id the store leaks fails.
 		var result = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments, true));
+		if (checkReuse)
+			result.options = new CompileOptions({checkReuse: true});
 		expect(result.storeLoaded, "the store loads");
 		return result;
 	}
