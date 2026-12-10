@@ -373,6 +373,57 @@ class IrTypeDescriptors {
 		return null;
 	}
 
+	/** Captures `contents` and its `runtimeType` nominal kind/arity for store persistence (`StoredTypeDescriptor`). */
+	public static function storedDescriptorOf(declarations:compiler.types.DeclarationIndex,
+			contents:TypeDescriptorContents):compiler.types.TypeDescriptorContents.StoredTypeDescriptor {
+		var kind = 0, arity = 0;
+		if (declarations.classes.exists(contents.name)) {
+			kind = 1;
+			arity = declarations.classes.get(contents.name).typeParameters.length;
+		} else if (declarations.interfaces.exists(contents.name)) {
+			kind = 2;
+			arity = declarations.interfaces.get(contents.name).typeParameters.length;
+		} else if (declarations.enums.exists(contents.name)) {
+			kind = 3;
+			arity = declarations.enums.get(contents.name).typeParameters.length;
+		}
+		return {
+			name: contents.name,
+			base: contents.base,
+			ownInstanceFields: contents.ownInstanceFields,
+			classFields: contents.classFields,
+			cases: contents.cases,
+			runtimeKind: kind,
+			runtimeArity: arity
+		};
+	}
+
+	/** Restores `runtimeType` from persisted `StoredTypeDescriptor` records without `DeclarationIndex`. */
+	public static function runtimeTypeFromStored(stored:Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor>,
+			declaration:String):Null<CompilerType> {
+		switch declaration {
+			case "Int": return TInt;
+			case "Float": return TFloat;
+			case "Bool": return TBool;
+			case "Array": return TArray(TDynamic);
+			case "String": return TString;
+			case StdlibNames.INT64: return TInt64;
+			case StdlibNames.BYTES: return TBytes;
+			default:
+		}
+		var entry = stored.get(declaration);
+		if (entry == null || entry.runtimeKind == 0)
+			return null;
+		var id = compiler.types.DeclarationIndex.DeclarationId.of(declaration);
+		var args:Array<CompilerType> = [for (_ in 0...entry.runtimeArity) TDynamic];
+		return switch entry.runtimeKind {
+			case 1: TInstance(NominalKind.Class, id, args);
+			case 2: TInstance(NominalKind.Interface, id, args);
+			case 3: TInstance(NominalKind.Enum, id, args);
+			default: null;
+		};
+	}
+
 	/** The static field that holds `declaration`'s descriptor; the dots of its path would read as an owner, so they are colons. */
 	public static function global(declaration:String):String
 		return StdlibNames.TYPE_DESCRIPTOR + "." + FIELD_PREFIX + declaration.split(".").join(":");

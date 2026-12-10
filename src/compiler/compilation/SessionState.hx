@@ -112,6 +112,15 @@ class SessionState {
 	 */
 	public var demandRoots:String = "";
 
+	/** Last committed build metadata persisted in `StoredModules` so a settled restart can verify an unchanged build without parsing. */
+	public var lastBuildModuleOrder:Array<String> = [];
+
+	public var lastBuildEntryModule:String = "";
+	public var lastBuildNativeAbiTarget:String = "";
+	public var lastBuildNativeOrder:Array<String> = [];
+	public var lastBuildTypeDescriptors:Array<compiler.types.TypeDescriptorContents.StoredTypeDescriptor> = [];
+	public var lastBuildAnonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous> = [];
+
 	/**
 	 * The session's query database (`docs/design/QUERY_ENGINE.md`): the build inputs, the facts typed units read and what each
 	 * unit read. Every copy shares it, as an input is set outside builds and a print only moves forward; the units' records are
@@ -308,7 +317,8 @@ class SessionState {
 	/** Keeps the semantic program's lifetime groups, which the backend reads after the semantic program is gone. */
 	public function keepLifetimeGroups():Void {
 		var semantic = semanticProgram;
-		lifetimeGroups = semantic == null ? [] : semantic.lifetimeGroups;
+		if (semantic != null)
+			lifetimeGroups = semantic.lifetimeGroups;
 	}
 
 	/**
@@ -532,6 +542,13 @@ class SessionState {
 		result.prunes = prunes;
 		result.aliasUniverse = aliasUniverse;
 		result.aliasUniverseRevision = aliasUniverseRevision;
+		result.demandRoots = demandRoots;
+		result.lastBuildModuleOrder = lastBuildModuleOrder;
+		result.lastBuildEntryModule = lastBuildEntryModule;
+		result.lastBuildNativeAbiTarget = lastBuildNativeAbiTarget;
+		result.lastBuildNativeOrder = lastBuildNativeOrder;
+		result.lastBuildTypeDescriptors = lastBuildTypeDescriptors;
+		result.lastBuildAnonymousTypes = lastBuildAnonymousTypes;
 		result.publishedAbi = publishedAbi;
 		result.compiledOnce = compiledOnce;
 		result.classIds = classIds;

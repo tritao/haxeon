@@ -700,6 +700,9 @@ typedef TypedField = {
 
 	/** Warnings from typing the initializer, kept as a function body's are. */
 	final ?warnings:Array<compiler.core.Diagnostic>;
+
+	/** True on a restored source class header when this field had a static initializer in the stored build (body lives in `ir-generation`). */
+	final ?hasStoredInitializer:Bool;
 }
 
 /** Class declaration with resolved field, method, and inheritance contracts. */

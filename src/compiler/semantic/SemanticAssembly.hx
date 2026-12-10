@@ -83,6 +83,7 @@ typedef SemanticAssemblyResult = {
 	final staleModules:Map<String, Bool>;
 
 	final invalidated:Map<String, Bool>;
+	final ?settledFromStore:Bool;
 	final selected:Map<String, Bool>;
 
 	/**
@@ -247,6 +248,85 @@ class SemanticAssembly {
 					reachMayDrop = true;
 		}
 		var aliasesPreparedAt = Sys.time() * 1000.0;
+		var entryPoint = context.state.executableEntryPoint(entryModule);
+		var demandRoots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
+		if (!context.options.checkReuse && lowers && !refreshUnchangedModules && !context.livePatching
+			&& !context.describesRuntimeAbi() && !context.tolerateUnresolved
+			&& session.storedModules.canSettleWithoutParse(session, names, entryModule, context.nativeLayoutTarget(),
+			demandRoots, staticExtensions, facts)) {
+			for (name in names) {
+				var state = modules.get(name);
+				if (state == null)
+					continue;
+				for (unitName in state.units.all.keys())
+					owners.set(unitName, name);
+				var outline = state.outline;
+				if (outline != null) {
+					for (className in outline.classes) {
+						session.declarationOwners.claim(className, name);
+						if (!owners.exists(className + ".new"))
+							owners.set(className + ".new", name);
+					}
+					for (alias in outline.nameParts.aliases)
+						session.declarationOwners.claim(alias.declarationName, name);
+					for (priv in outline.nameParts.privateTypes)
+						session.declarationOwners.claim(priv, name);
+				}
+				var moduleDecls = state.typedDeclarations;
+				if (moduleDecls != null) {
+					for (cls in moduleDecls.classes)
+						session.declarationOwners.claim(cls.name, name);
+					for (en in moduleDecls.enums)
+						session.declarationOwners.claim(en.name, name);
+					for (iface in moduleDecls.interfaces) {
+						session.declarationOwners.claim(iface.name, name);
+						interfaceModules.set(iface.name, name);
+					}
+				}
+			}
+			var doneAt = Sys.time() * 1000.0;
+			return {
+				canonicalProgram: {
+					packageName: null,
+					imports: [],
+					aliases: [],
+					enums: [],
+					abstracts: [],
+					interfaces: [],
+					classes: [],
+					functions: []
+				},
+				functions: [],
+				derived: [],
+				owners: owners,
+				staticExtensions: staticExtensions,
+				generatedByModule: [],
+				defaultCopies: [],
+				defaultUnits: [],
+				interfaceModules: interfaceModules,
+				staleModules: [],
+				invalidated: [],
+				settledFromStore: true,
+				selected: [],
+				wholeReach: null,
+				checkedReach: null,
+				invalidations: [],
+				entryPoint: entryPoint,
+				entrySpan: context.state.executableEntrySpan(entryModule),
+				inferredDeclarations: programNames.inferredDeclarations,
+				facts: {
+					pure: session.purity.pure,
+					noReturn: session.purity.noReturn,
+					inference: session.purity.currentInference
+				},
+				aliasSetupMs: aliasesPreparedAt - startedAt,
+				canonicalizationMs: 0.0,
+				contributionReuseMs: doneAt - aliasesPreparedAt,
+				contributionRebuildMs: 0.0,
+				invalidationMs: 0.0,
+				allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
+			};
+		}
 		if (ensureParsed != null) {
 			var unparsed:Array<ModuleState> = [];
 			for (name in names) {
@@ -681,7 +761,9 @@ class SemanticAssembly {
 					invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
 				}
 			}
-		var entryPoint = context.state.executableEntryPoint(entryModule);
+		session.lastBuildModuleOrder = names.copy();
+		session.lastBuildEntryModule = entryModule;
+		session.lastBuildNativeAbiTarget = context.nativeLayoutTarget();
 		var canonicalProgram:AstProgram = {
 			packageName: null,
 			imports: [],

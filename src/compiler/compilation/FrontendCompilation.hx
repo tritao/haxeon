@@ -395,7 +395,7 @@ class KeptObject {
  * owners its types lower to, which demand typing may ask for or drop with a body; and the target's layout and printers.
  */
 class ObjectInputs {
-	final declarations:compiler.types.DeclarationIndex;
+	final declarations:Null<compiler.types.DeclarationIndex>;
 	final genericOwnerAliases:Map<String, String>;
 	public final abiTarget:String;
 	public final printsStructures:Bool;
@@ -405,7 +405,7 @@ class ObjectInputs {
 
 	var comparedHolds = false;
 
-	public function new(declarations:compiler.types.DeclarationIndex, genericOwnerAliases:Map<String, String>,
+	public function new(declarations:Null<compiler.types.DeclarationIndex>, genericOwnerAliases:Map<String, String>,
 			abiTarget:String, printsStructures:Bool) {
 		this.declarations = declarations;
 		this.genericOwnerAliases = genericOwnerAliases;
@@ -428,8 +428,8 @@ class ObjectInputs {
 	}
 
 	public function same(other:ObjectInputs):Bool {
-		if (other.declarations != declarations || other.abiTarget != abiTarget
-			|| other.printsStructures != printsStructures)
+		if (declarations == null || other.declarations == null || other.declarations != declarations
+			|| other.abiTarget != abiTarget || other.printsStructures != printsStructures)
 			return false;
 		var count = 0;
 		for (type => alias in genericOwnerAliases) {
@@ -553,8 +553,9 @@ class FrontendCompilation {
 		}
 		// Typing ends here: its scopes, flow facts and resolutions are dead, and publication lowers the typed program it left.
 		PhaseCollections.end("typing", context.options.phaseCollections);
-		TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules,
-			build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
+		if (build.semanticAssembly.settledFromStore != true)
+			TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules,
+				build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
 		rebuildSemanticIndex(build, build.indexSemantics ? typedFieldTypes(build) : null);
 		PeakProbe.mark("semantic-index-done");
 		if (lowerToIr || !context.analysisOnly)
@@ -1012,6 +1013,10 @@ class FrontendCompilation {
 		build.allocationAfterProgramTyping = build.allocationAfterSemantic;
 		build.runtimeDependencies = [];
 		var toleratedFrom:Null<SemanticProgram> = null;
+		if (semanticAssembly.settledFromStore == true) {
+			typeSettledFromStore(build);
+			return;
+		}
 		try {
 			checkCancelled(build.token);
 			var previousSemantic = context.state.semanticProgram;
@@ -1076,6 +1081,7 @@ class FrontendCompilation {
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
 			build.typedNew = typedNew;
+			context.state.lastBuildAnonymousTypes = typedNew.anonymousTypes;
 			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated)) {
 				var freshDeclarations = compiler.types.TypedDeclarations.of(typedNew);
 				for (name in names) {
@@ -1089,6 +1095,44 @@ class FrontendCompilation {
 						freshDeclarations);
 					if (fresh == null || !compiler.modules.StoredModules.sameModuleDeclarations(restored, fresh))
 						throw new InternalError('--check-reuse: restored ModuleTypedDeclarations for $name differs from fresh typing');
+				}
+				if (context.state.typedDeclarations != null
+					&& context.state.lastBuildModuleOrder.length == names.length) {
+					var settledTyped = assembleSettledTypedProgram(build);
+					function checkSet(label:String, expected:Array<String>, actual:Array<String>):Void {
+						if (expected.length != actual.length) {
+							var inActual:Map<String, Bool> = [for (n in actual) n => true],
+								inExpected:Map<String, Bool> = [for (n in expected) n => true];
+							var missing = [for (n in expected) if (!inActual.exists(n)) n],
+								extra = [for (n in actual) if (!inExpected.exists(n)) n];
+							throw new InternalError('--check-reuse: settled $label count ${actual.length} != ${expected.length} (missing: ${missing.slice(0, 5)}, extra: ${extra.slice(0, 5)})');
+						}
+						for (i in 0...expected.length)
+							if (expected[i] != actual[i])
+								throw new InternalError('--check-reuse: settled $label[$i] "${actual[i]}" != "${expected[i]}"');
+					}
+					checkSet("classes", [for (c in typedNew.classes) c.name],
+						[for (c in settledTyped.classes) c.name]);
+					checkSet("enums", [for (e in typedNew.enums) e.name], [for (e in settledTyped.enums) e.name]);
+					checkSet("interfaces", [for (i in typedNew.interfaces) i.name],
+						[for (i in settledTyped.interfaces) i.name]);
+					checkSet("natives", [for (n in typedNew.natives) n.name],
+						[for (n in settledTyped.natives) n.name]);
+					var expectedAnon:Map<String, Bool> = [for (a in typedNew.anonymousTypes) a.name => true];
+					for (name in names) {
+						var state = context.state.modules.get(name);
+						if (state != null && state.structures != null)
+							for (entry in ModuleStructures.listed(state, semanticAssembly.owners))
+								expectedAnon.set(entry.name, true);
+					}
+					var expectedAnonNames = [for (k in expectedAnon.keys()) k];
+					expectedAnonNames.sort(Reflect.compare);
+					checkSet("anonymousTypes", expectedAnonNames, [for (a in settledTyped.anonymousTypes) a.name]);
+					var settledFacts = compiler.ir.pipeline.ProgramFacts.of(settledTyped),
+						freshFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew),
+						factsDiff = settledFacts.difference(freshFacts);
+					if (factsDiff != null)
+						throw new InternalError('--check-reuse: settled ProgramFacts differs in $factsDiff');
 				}
 			}
 			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
@@ -1146,6 +1190,120 @@ class FrontendCompilation {
 			}
 			throw error;
 		}
+	}
+
+	static function assembleSettledTypedProgram(build:FrontendBuild):TypedProgram {
+		var context = build.context,
+			names = build.names,
+			stored = context.state.typedDeclarations;
+		if (stored == null)
+			throw new InternalError("settledFromStore requires restored TypedDeclarations");
+		var classes:Array<compiler.types.TypedAst.TypedClass> = [],
+			enums:Array<compiler.types.TypedAst.TypedEnum> = [],
+			interfaces:Array<compiler.types.TypedAst.TypedInterface> = [],
+			natives:Array<compiler.types.TypedAst.TypedNative> = [];
+		for (name in names) {
+			var state = context.state.modules.get(name),
+				decls = state == null ? null : state.typedDeclarations;
+			if (decls == null)
+				continue;
+			for (entry in decls.classes)
+				classes.push(entry);
+			for (entry in decls.enums)
+				enums.push(entry);
+			for (entry in decls.interfaces)
+				interfaces.push(entry);
+			for (entry in decls.natives)
+				natives.push(entry);
+		}
+		for (entry in stored.classes)
+			classes.push(entry);
+		for (entry in stored.enums)
+			enums.push(entry);
+		if (context.state.lastBuildNativeOrder.length > 0 && natives.length > 0) {
+			var byName:Map<String, compiler.types.TypedAst.TypedNative> = [for (n in natives) n.name => n];
+			var ordered:Array<compiler.types.TypedAst.TypedNative> = [];
+			for (nName in context.state.lastBuildNativeOrder) {
+				var found = byName.get(nName);
+				if (found != null) {
+					ordered.push(found);
+					byName.remove(nName);
+				}
+			}
+			for (n in natives)
+				if (byName.exists(n.name))
+					ordered.push(n);
+			natives = ordered;
+		}
+		var anonymousByName:Map<String, compiler.types.TypedAst.TypedAnonymous> = [];
+		for (entry in context.state.lastBuildAnonymousTypes)
+			anonymousByName.set(entry.name, entry);
+		var owners = build.semanticAssembly.owners;
+		for (name in names) {
+			var state = context.state.modules.get(name);
+			if (state != null && state.structures != null)
+				for (entry in ModuleStructures.listed(state, owners))
+					if (!anonymousByName.exists(entry.name))
+						anonymousByName.set(entry.name, entry);
+		}
+		var anonymousNames = [for (key in anonymousByName.keys()) key];
+		anonymousNames.sort(Reflect.compare);
+		var anonymousTypes = [for (key in anonymousNames) anonymousByName.get(key)];
+		return {
+			nativeAbiTarget: context.nativeLayoutTarget(),
+			genericOwnerAliases: stored.genericOwnerAliases,
+			nativeTypeDescriptors: [],
+			enums: enums,
+			interfaces: interfaces,
+			classes: classes,
+			functions: [],
+			closurePlan: {storage: [], environments: []},
+			anonymousTypes: anonymousTypes,
+			natives: natives,
+			unboundLocals: [],
+			nonExceptionThrows: [],
+			lambdaTrailingValues: []
+		};
+	}
+
+	/**
+	 * Assembles `build.typedNew` and `build.generator` directly from persisted `ModuleTypedDeclarations` and
+	 * `StoredDeclarations` when `SemanticAssembly` determined every module is settled unchanged from the query store
+	 * (ADR 0025, F5.2): skips `SemanticProgram.analyze` and `Typer.type` with zero parsed modules.
+	 */
+	static function typeSettledFromStore(build:FrontendBuild):Void {
+		var context = build.context;
+		var typedNew = assembleSettledTypedProgram(build);
+		build.typedNew = typedNew;
+		build.nativeTypeDescriptors = [];
+		context.frontendTypedFunctions = 0;
+		var programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew);
+		build.generator = new IrGenerator(programFacts, context.targetProfile());
+		build.typerMetrics = {
+			allocationPhases: [],
+			declarationMs: 0.0,
+			shapeConnectionMs: 0.0,
+			signatureTypingMs: 0.0,
+			setupMs: 0.0,
+			noReturnMs: 0.0,
+			metadataMs: 0.0,
+			classBodiesMs: 0.0,
+			functionBodiesMs: 0.0,
+			generatedMs: 0.0,
+			bodyTransitionMs: 0.0,
+			assemblyMs: 0.0,
+			finalizationMs: 0.0
+		};
+		build.runtimeDependencies = [];
+		build.keyPathUses = [];
+		build.typedUnits = [];
+		build.anonymousUnits = [];
+		build.inferredSignatures = [];
+		build.checkedBodies = [];
+		build.allocationAfterAnalysis = AllocationMeter.sample();
+		build.analysisDoneAt = now();
+		build.allocationAfterProgramTyping = build.allocationAfterAnalysis;
+		build.typingDoneAt = build.analysisDoneAt;
 	}
 
 	/**
@@ -1616,10 +1774,11 @@ class FrontendCompilation {
 				if (classDecl.specializationOrigin != null) classDecl.name => true
 		];
 		var semantic = state.semanticProgram;
-		if (semantic == null)
+		if (semantic == null && build.semanticAssembly.settledFromStore != true)
 			throw new InternalError("the objects are made before the program is typed");
 		// A kept object takes this build's inputs, so last build's go with it.
-		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints);
+		var inputs = new ObjectInputs(semantic == null ? null : semantic.declarations, typedNew.genericOwnerAliases,
+			abiTarget, prints);
 		build.objectInputs = inputs;
 		var declaredObjects:Array<IrObject> = [],
 			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
@@ -1828,11 +1987,16 @@ class FrontendCompilation {
 	 * last build's while it is made from the same typed fields (`SessionState.initializerInputs`), else made now.
 	 */
 	static function bootFunction(state:SessionState, name:String, from:Array<compiler.types.TypedAst.TypedField>,
-			make:() -> IrFunction):IrFunction {
+			make:() -> IrFunction, settledFromStore:Bool = false):IrFunction {
 		var queries = state.queries,
 			generation = state.irGeneration,
 			key = IrSymbol.of(name).id,
 			slot = generation.slotFor(key);
+		if (settledFromStore) {
+			var kept = generation.kept(key);
+			if (kept != null)
+				return kept;
+		}
 		state.initializerInputs.put(queries, key, from);
 		if (generation.current(queries, slot)) {
 			if (queries.checkReuse) {
@@ -2746,6 +2910,13 @@ class FrontendCompilation {
 	 * its edit reached; `--check-reuse` prunes every module afresh beside it and compares (`checkPrune`).
 	 */
 	static function pruneCachedFunctions(build:FrontendBuild):Void {
+		if (build.semanticAssembly.settledFromStore == true) {
+			build.allocationBeforeModulePrune = AllocationMeter.sample();
+			build.allocationAfterModulePrune = build.allocationBeforeModulePrune;
+			build.retyped = [];
+			build.allocationAfterPrune = build.allocationBeforeModulePrune;
+			return;
+		}
 		var context = build.context,
 			modules = context.state.modules,
 			names = build.names,
@@ -3371,8 +3542,9 @@ class FrontendCompilation {
 		build.enums = IrProgramAssembler.enumsFrom(generator, typedNew);
 		var generationWarnings:Array<compiler.core.Diagnostic> = [];
 		var state = context.state, queries = state.queries, generation = state.irGeneration;
-		var semantic = state.semanticProgram;
-		if (semantic == null)
+		var semantic = state.semanticProgram,
+			settledFromStore = build.semanticAssembly.settledFromStore == true;
+		if (semantic == null && !settledFromStore)
 			throw new compiler.core.InternalError("IR assembly runs after typing, which leaves the semantic program");
 		var oneShotStaticRefs:Null<Map<Int, compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences>> =
 			context.options.keepSession ? null : [];
@@ -3428,10 +3600,14 @@ class FrontendCompilation {
 				keptDescriptors.keepOfValues(nativesBeforeClassOf, build.objects, typedNew, cachedBeforeClassOf,
 					build.enums, classOf);
 		}
-		var declarations = semantic.declarations,
+		var declarations = semantic == null ? null : semantic.declarations,
 			alsoDescribed = classOf == null ? null : classOf.declarations,
+			storedDescriptors:Null<Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor>> =
+				declarations == null ? [
+					for (entry in state.lastBuildTypeDescriptors) entry.name => entry
+				] : null,
 			descriptors:Array<compiler.types.TypeDescriptorContents>;
-		if (keptDescriptors != null
+		if (declarations != null && keptDescriptors != null
 			&& keptDescriptors.describedHolds(declarations, build.cached, refsOf,
 			alsoDescribed)) {
 			if (context.options.checkReuse)
@@ -3441,15 +3617,24 @@ class FrontendCompilation {
 			descriptors = keptDescriptors.descriptors;
 		} else {
 			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
-				name -> compiler.types.TypeDescriptorContents.of(declarations, name),
-				refsOf, alsoDescribed);
-			if (keptDescriptors != null)
+				declarations != null ? name -> compiler.types.TypeDescriptorContents.of(declarations, name) : name -> {
+					var stored = storedDescriptors == null ? null : storedDescriptors.get(name);
+					stored == null ? compiler.types.TypeDescriptorContents.empty(name)
+						: compiler.types.TypeDescriptorContents.ofStored(stored);
+				},
+					refsOf, alsoDescribed);
+			if (declarations != null && keptDescriptors != null)
 				keptDescriptors.keepDescribed(declarations, build.cached, refsOf,
 					alsoDescribed, descriptors);
 		}
+		if (declarations != null)
+			state.lastBuildTypeDescriptors = [
+				for (desc in descriptors)
+					compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations, desc)
+			];
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
 		var isInstance:Null<{natives:Array<compiler.ir.model.Ir.IrNative>, fn:IrFunction}>;
-		if (keptDescriptors != null
+		if (declarations != null && keptDescriptors != null
 			&& keptDescriptors.isInstanceHolds(build.irNatives, descriptors, declarations, generator.profile,
 			generator.facts)) {
 			if (context.options.checkReuse)
@@ -3464,7 +3649,10 @@ class FrontendCompilation {
 		} else {
 			var nativesBeforeIsInstance = build.irNatives;
 			isInstance = compiler.ir.passes.objects.IrTypeDescriptors.isInstance(nativesBeforeIsInstance, descriptors,
-				name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name),
+				declarations != null ? name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations,
+				name) : name -> storedDescriptors == null
+				? null : compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors,
+				name),
 				generator.typeTest);
 			if (isInstance != null) {
 				build.irNatives = isInstance.natives;
@@ -3472,14 +3660,14 @@ class FrontendCompilation {
 				build.cached.push(keptFn);
 				isInstance = {natives: isInstance.natives, fn: keptFn};
 			}
-			if (keptDescriptors != null)
+			if (declarations != null && keptDescriptors != null)
 				keptDescriptors.keepIsInstance(nativesBeforeIsInstance, descriptors, declarations, generator.profile,
 					generator.facts, isInstance);
 		}
 		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, descriptors, generationWarnings, refsOf,
-			(name, from, make) -> bootFunction(state, name, from, make),
+			(name, from, make) -> bootFunction(state, name, from, make, settledFromStore),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,
 			context.options.checkReuse, keptDescriptors).concat(liveInitializers);

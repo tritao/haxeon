@@ -86,7 +86,7 @@ interface QueryStoreOutput {
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 20;
+	public static inline final VERSION = 21;
 
 	/** The prologue's size: the magic, the version and the trailer checksum's two Ints. */
 	public static inline final PROLOGUE = 16;

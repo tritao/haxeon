@@ -9,7 +9,7 @@ either compiler:
   Haxeon, the natives bound directly under stock Haxe).
 - `portable.ContentDigest`: SHA-256.
 - `portable.FileStamp`: a file's size, times, inode and device, to tell whether it was written between two looks.
-- `portable.Lz4`: LZ4 blocks, compressed by HashLink's native and decoded in Haxe.
+- `portable.Lz4`: LZ4 blocks, compressed and decompressed by native C LZ4 on HashLink and AOT C, with pure-Haxe decoding fallback.
 - `portable.CurrentThread`: names the calling thread, and asks the system to run it as interactive work, under either
   compiler.
 - `portable.io`: byte sinks, segmented bytes and file trees.

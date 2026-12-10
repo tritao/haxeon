@@ -1076,8 +1076,10 @@ class HlLower {
 				} else
 					remaining.push(object);
 			}
-			if (!progressed)
-				throw new InternalError('Unable to order object metadata dependencies');
+			if (!progressed) {
+				var sample = pending[0];
+				throw new InternalError('Unable to order object metadata dependencies (first: ${sample.name}, base: ${sample.base})');
+			}
 			pending = remaining;
 		}
 		for (field in program.staticFields)

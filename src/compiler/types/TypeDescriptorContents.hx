@@ -42,6 +42,15 @@ class TypeDescriptorContents {
 		return new TypeDescriptorContents(name, null, [], [], []);
 	}
 
+	/** Restores a descriptor from its persisted `StoredTypeDescriptor` record. */
+	public static function ofStored(entry:StoredTypeDescriptor):TypeDescriptorContents
+		return new TypeDescriptorContents(entry.name, entry.base, entry.ownInstanceFields, entry.classFields,
+			entry.cases);
+
+	/** A descriptor with no listed members (an interface or builtin). */
+	public static function empty(name:String):TypeDescriptorContents
+		return new TypeDescriptorContents(name, null, [], [], []);
+
 	/** `declaration`'s instance fields, without its bases'. */
 	static function ownInstanceFieldsOf(declaration:AstClass):Array<String> {
 		var fields:Array<String> = [];
@@ -65,4 +74,19 @@ class TypeDescriptorContents {
 		members.sort((left, right) -> left.start - right.start);
 		return [for (member in members) member.name];
 	}
+}
+
+/**
+ * Persisted runtime type descriptor and `Std.isOfType` nominal arity for one described type (ADR 0025, F5.2): lets a settled
+ * restarted build assemble runtime type descriptors without rebuilding `DeclarationIndex` from parsed ASTs.
+ * `runtimeKind`: 0 = none/builtin, 1 = Class, 2 = Interface, 3 = Enum.
+ */
+typedef StoredTypeDescriptor = {
+	final name:String;
+	final base:Null<String>;
+	final ownInstanceFields:Array<String>;
+	final classFields:Array<String>;
+	final cases:Array<String>;
+	final runtimeKind:Int;
+	final runtimeArity:Int;
 }

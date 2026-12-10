@@ -95,10 +95,6 @@ class ModuleTypedDeclarations {
 				|| (owner == "" && entry.name == "main" && outline.entryPoint == "main"))
 				natives.push(entry);
 		}
-		classes.sort((left, right) -> Reflect.compare(left.name, right.name));
-		enums.sort((left, right) -> Reflect.compare(left.name, right.name));
-		interfaces.sort((left, right) -> Reflect.compare(left.name, right.name));
-		natives.sort((left, right) -> Reflect.compare(left.name, right.name));
 		return new ModuleTypedDeclarations(classes, enums, interfaces, natives);
 	}
 }

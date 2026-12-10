@@ -1011,20 +1011,23 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
 - Synthesized instance-initializer constructors appended only when a class body is typed are normalized out of the class header
   (they live in `ModuleUnits`), keeping the module record digest identical across cold and restarted no-op builds.
 
-**F5.2 handoff (to reach `modules parsed: 0` on restart):**
+**F5.2 as landed (store format v21 — `modules parsed: 0` on settled restart):**
 
-1. **`ProgramPurity` persistence:** `ProgramPurity.update` currently runs `solveAnew` over `ModuleState.canonical*` ASTs on
-   restart because `solvedAt < 0`. Persist per-module purity/no-return answers (and dependency entries) so unchanged restored
-   modules skip `PurityInference` without ASTs.
-2. **`DemandedBodies` and derived declarations:** For settled restored modules (`lastGoodRevision == revision` and no
-   invalidated unit), supply `owners`, `interfaceModules`, derived units (`ImplicitConstructors`, `InterfaceFieldAccessors`,
-   `InterfaceDefaults`), and `DemandedBodies` roots/members from `ModuleOutline` + `ModuleTypedDeclarations` + `ModuleUnits`
-   (replaying persisted `bodyReferences` on whole walks).
-3. **Skip canonicalization and declaration re-typing for unchanged restored modules:** Once (1) and (2) no longer read
-   `canonicalProgram` for settled restored modules, `SemanticAssembly.run` can skip `ensureParsed` and canonicalization for
-   unchanged restored modules, and `FrontendCompilation.typeProgram` can assemble `keptTyped` from restored
-   `ModuleTypedDeclarations` + `StoredDeclarations` (falling back to lazy per-module parse/canonicalization only for modules
-   edited or queried by an edited module's body typing).
+- `StoredDeclarations` persists full specialized class and enum headers (preserving `ProgramTyper`'s declaration order),
+  `ProgramPurity` answers (`pure` / `noReturn`), `StoredTypeDescriptor` records (`TypeDescriptorContents` + `Std.isOfType`
+  nominal arities), declaration-level `TypedAnonymous` structures, `lifetimeGroups`, `nativeOrder`, and session build metadata
+  (`moduleOrder`, `entryModule`, `nativeAbiTarget`, `demandRoots`). Per-module records also persist `TypedField` metadata
+  names, `hasStoredInitializer`, and `SourceFile` declaration anchors (`SourceFile.anchorDeclarations`).
+- When every module in a restarted build is unchanged from the loaded store (`StoredModules.canSettleWithoutParse`),
+  `SemanticAssembly.run` skips `ensureParsed` and canonicalization, populates `SessionState.declarationOwners` and `owners`
+  from `ModuleOutline` + `ModuleTypedDeclarations` + `ModuleUnits`, and `FrontendCompilation.typeSettledFromStore` assembles
+  `TypedProgram` directly without running `SemanticProgram.analyze` or `Typer.type` (`modules parsed: 0`, `typing: 0 ms`,
+  byte-identical output, gated in `tests/integration/test-store-restart.sh`).
+- Under `--check-reuse`, `FrontendCompilation.typeProgram` still parses and verifies `assembleSettledTypedProgram` against
+  fresh typing (classes, enums, interfaces, natives, anonymous types, and `ProgramFacts`).
+- **F5.3 handoff (restarted edits without full parse):** Extend `DeclarationIndex` to answer lookups for unchanged modules
+  directly from `ModuleTypedDeclarations` + `ModuleOutline` so a restarted 1-file edit parses only the edited module and any
+  lazily inspected inline/typedef/abstract dependencies.
 
 ## Consequences
 

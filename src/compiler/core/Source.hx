@@ -193,6 +193,18 @@ class SourceFile {
 		return index == null ? NO_ANCHOR : index;
 	}
 
+	/** The member declaration ranges and anchor keys recorded by `declareAnchors`, for store persistence without reparsing. */
+	public function anchorDeclarations():{starts:Array<Int>, ends:Array<Int>, keys:Array<String>} {
+		if (origin != this)
+			return origin.anchorDeclarations();
+		var count = anchorStarts.length;
+		return {
+			starts: [for (i in 0...count) anchorStarts[i]],
+			ends: [for (i in 0...count) anchorEnds[i]],
+			keys: [for (i in 0...count) SourceAnchor.at(anchorIds[i]).key]
+		};
+	}
+
 	/** The anchor id of declaration `index`. */
 	public function anchorId(index:Int):Int {
 		if (origin != this)

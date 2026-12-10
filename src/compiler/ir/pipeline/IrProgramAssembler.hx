@@ -221,10 +221,12 @@ class IrProgramAssembler {
 		function assign(classDecl:compiler.types.TypedAst.TypedClass,
 				field:compiler.types.TypedAst.TypedField):TypedStatement
 			return TStaticFieldAssign(classDecl.name, field.name, field.initializer, field.span);
+		function hasInit(field:compiler.types.TypedAst.TypedField):Bool
+			return field.initializer != null || field.hasStoredInitializer == true;
 		var probes:Map<String, IrFunction> = [];
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields)
-				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && field.initializer != null) {
+				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && hasInit(field)) {
 					var global = classDecl.name + "." + field.name;
 					// Named for its field: a probe is never emitted, and a session keeps each by its name.
 					var probe = "__init$probe:" + global;
@@ -270,14 +272,14 @@ class IrProgramAssembler {
 		// Static method closures must exist when class initialization begins, including calls from __init__.
 		for (classDecl in classes)
 			for (field in classDecl.fields)
-				if (field.isStatic && field.isDynamicMethod == true && field.initializer != null) {
+				if (field.isStatic && field.isDynamicMethod == true && hasInit(field)) {
 					var name = "__init$method" + functions.length;
 					functions.push(made(name, [field],
 						() -> initializerFunction(generator, name, [assign(classDecl, field)], field.span)));
 				}
 		for (classDecl in classes)
 			for (field in classDecl.fields)
-				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && field.initializer != null) {
+				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && hasInit(field)) {
 					spans.push(field.span);
 					fields.push(field);
 					statements.push(assign(classDecl, field));

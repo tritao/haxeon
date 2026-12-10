@@ -113,6 +113,31 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		solvedAt = -1;
 	}
 
+	/**
+	 * Restores the last build's purity and no-return answers from the query store without parsing or canonicalizing modules.
+	 * Leaves `solvedAt = -1` so any subsequent edit that changes declarations or modules re-solves cleanly.
+	 */
+	public function restoreFromStore(pureKeys:Array<String>, noReturnKeys:Array<String>):Void {
+		reset();
+		pure = [for (key in pureKeys) key => true];
+		noReturn = [for (key in noReturnKeys) key => true];
+		solvedAt = -1;
+	}
+
+	/** Sorted keys of `pure` for deterministic store persistence. */
+	public function sortedPureKeys():Array<String> {
+		var keys = [for (key in pure.keys()) key];
+		keys.sort(Reflect.compare);
+		return keys;
+	}
+
+	/** Sorted keys of `noReturn` for deterministic store persistence. */
+	public function sortedNoReturnKeys():Array<String> {
+		var keys = [for (key in noReturn.keys()) key];
+		keys.sort(Reflect.compare);
+		return keys;
+	}
+
 	function reset():Void {
 		contributed = [];
 		signatures = [];

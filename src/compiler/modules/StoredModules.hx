@@ -28,6 +28,7 @@ import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedNative;
 import compiler.types.TypedAst.TypedNativeFieldLayout;
 import compiler.types.TypedAst.TypedNativeLayout;
+import compiler.types.TypeDescriptorContents.StoredTypeDescriptor;
 import compiler.types.TypedDeclarations;
 import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
 
@@ -48,7 +49,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	var modules:Null<Map<String, ModuleState>> = null;
 
 	var declarations:Null<TypedDeclarations> = null;
+	var capturedDeclarations:Null<StoredDeclarations> = null;
 	var facts:Null<compiler.semantic.DeclarationFacts> = null;
+
+	/** True when `restore` populated `SessionState`'s purity and build metadata from the loaded store. */
+	var restoredSessionMeta = false;
 
 	/** By module, what the store holds of it: the digest of its record, and the state it was written from. */
 	var written:Map<String, WrittenRecord<ModuleState>> = [];
@@ -104,7 +109,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				.same(stored.digest))
 				stored.state = module;
 		}
-		var declared = StoredDeclarations.of(declarations), stored = writtenDeclarations;
+		var declared = StoredDeclarations.of(declarations, state), stored = writtenDeclarations;
+		capturedDeclarations = declared;
 		if (stored != null && !declarationsWritten(declared)) {
 			var files = held();
 			if (digestOf(output -> writeDeclarations(new ModuleRecordWriter(output, path -> files.get(path)), declared))
@@ -160,7 +166,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		var current = modules;
 		if (current == null)
 			return false;
-		if (!declarationsWritten(StoredDeclarations.of(declarations)))
+		var declared = capturedDeclarations ?? StoredDeclarations.of(declarations, null);
+		if (!declarationsWritten(declared))
 			return true;
 		for (name => state in current)
 			if (writtenState(name) != state)
@@ -197,7 +204,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.flag(false);
 			written.remove(name);
 		}
-		var declared = StoredDeclarations.of(declarations), writes = since == 0 || !declarationsWritten(declared);
+		var declared = capturedDeclarations ?? StoredDeclarations.of(declarations, null),
+			writes = since == 0 || !declarationsWritten(declared);
 		output.flag(writes);
 		if (writes)
 			writtenDeclarations = new WrittenRecord(declared,
@@ -241,6 +249,40 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				pending.remove(name);
 			restoredInBuild = [];
 		}
+	}
+
+	/**
+	 * Whether every module in `names` was restored unchanged from the query store at the exact same build configuration
+	 * (`moduleOrder`, `entryModule`, `nativeAbiTarget`, `demandRoots`, `staticExtensions`), with no declaration fact moved and
+	 * no pending invalidated unit, so semantic assembly and typing can skip parsing and re-typing completely (ADR 0025, F5.2).
+	 */
+	public function canSettleWithoutParse(state:SessionState, names:Array<String>, entryModule:String,
+			nativeAbiTarget:String, demandRoots:String, staticExtensions:compiler.semantic.StaticExtensionTable,
+			facts:compiler.semantic.DeclarationFacts):Bool {
+		if (!restoredSessionMeta || !restorable || state.typedDeclarations == null)
+			return false;
+		if (state.semanticProgram != null)
+			return false;
+		if (facts.changedInBuild() || state.unitsPending.length > 0)
+			return false;
+		if (state.lastBuildEntryModule != entryModule || state.lastBuildNativeAbiTarget != nativeAbiTarget
+			|| state.demandRoots != demandRoots)
+			return false;
+		var previousOrder = state.lastBuildModuleOrder;
+		if (previousOrder.length != names.length)
+			return false;
+		for (i in 0...names.length)
+			if (previousOrder[i] != names[i])
+				return false;
+		for (name in names) {
+			var module = state.modules.get(name);
+			if (module == null || module.lastGoodRevision != module.revision || module.outline == null
+				|| module.typedDeclarations == null)
+				return false;
+			if (module.staticExtensionKey != staticExtensions.keyOfModule(name))
+				return false;
+		}
+		return true;
 	}
 
 	/** Whether the loaded store holds a record for module `name` that has not yet been committed away. */
@@ -290,7 +332,18 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				restorable = input.flag();
 				if (restorable)
 					try {
-						state.typedDeclarations = readDeclarations(new ModuleRecordReader(input, fileOf));
+						var restored = readDeclarations(new ModuleRecordReader(input, fileOf));
+						state.typedDeclarations = restored.declarations;
+						state.purity.restoreFromStore(restored.pure, restored.noReturn);
+						state.lastBuildModuleOrder = restored.moduleOrder;
+						state.lastBuildEntryModule = restored.entryModule;
+						state.lastBuildNativeAbiTarget = restored.nativeAbiTarget;
+						state.lastBuildNativeOrder = restored.nativeOrder;
+						state.demandRoots = restored.demandRoots;
+						state.lastBuildTypeDescriptors = restored.typeDescriptors;
+						state.lastBuildAnonymousTypes = restored.anonymousTypes;
+						state.lifetimeGroups = restored.lifetimeGroups;
+						restoredSessionMeta = true;
 					} catch (_:StaleRecord) {
 						restorable = false;
 					}
@@ -354,6 +407,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		module.lastGoodRevision = module.revision;
 		if (module.outline == null)
 			module.outline = stored.outline;
+		if (stored.anchorKeys.length > 0)
+			module.source.declareAnchors(stored.anchorStarts, stored.anchorEnds, stored.anchorKeys);
 		module.typedDeclarations = stored.declarations;
 		module.staticExtensionKey = stored.staticExtensionKey;
 		module.inferredSignatures = stored.inferredSignatures;
@@ -591,6 +646,13 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			?? state.typedDeclarations;
 		// Separate writer so anonymous-type back-references do not depend on whether `units` were restored or freshly typed.
 		writeModuleDeclarations(new ModuleRecordWriter(output, held), moduleDeclarations);
+		var anchors = state.source.anchorDeclarations();
+		output.count(anchors.keys.length);
+		for (index in 0...anchors.keys.length) {
+			output.count(anchors.starts[index]);
+			output.count(anchors.ends[index]);
+			output.text(anchors.keys[index]);
+		}
 	}
 
 	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>):RestoredModule {
@@ -658,8 +720,17 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			structures = new ModuleStructures(structureUnits, types);
 		}
 		var moduleDeclarations = readModuleDeclarations(new ModuleRecordReader(input, fileOf));
+		var anchorCount = input.count(),
+			anchorStarts:Array<Int> = [],
+			anchorEnds:Array<Int> = [],
+			anchorKeys:Array<String> = [];
+		for (_ in 0...anchorCount) {
+			anchorStarts.push(input.count());
+			anchorEnds.push(input.count());
+			anchorKeys.push(input.text());
+		}
 		return new RestoredModule(outline, moduleDeclarations, staticExtensionKey, units, inferredSignatures,
-			declarationTypeDigests, typingWarnings, bodyReferences, structures);
+			declarationTypeDigests, typingWarnings, bodyReferences, structures, anchorStarts, anchorEnds, anchorKeys);
 	}
 
 	static function writeModuleDeclarations(writer:ModuleRecordWriter,
@@ -733,6 +804,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.flag(field.isStatic);
 			output.flag(field.isInline);
 			output.flag(field.isFinal);
+			writer.texts([for (meta in field.metadata) meta.name]);
+			output.flag(field.initializer != null || field.hasStoredInitializer == true);
 			writer.span(field.span);
 			var fieldWarnings = field.warnings;
 			writer.diagnostics(fieldWarnings == null || fieldWarnings.length == 0 ? null : fieldWarnings);
@@ -783,11 +856,13 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				isStatic = input.flag(),
 				isInline = input.flag(),
 				isFinal = input.flag(),
+				metaNames = reader.texts(),
+				hasInit = input.flag(),
 				at = reader.span(),
 				warnings = reader.diagnostics();
 			{
 				name:fieldName,
-					metadata:[],
+					metadata:[for (metaName in metaNames) {name: metaName, arguments: [], span: at}],
 					type:type,
 					initializer:null,
 					inlineValue:null,
@@ -798,7 +873,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					isInline:isInline,
 					isFinal:isFinal,
 					span:at,
-					warnings:warnings
+					warnings:warnings,
+					hasStoredInitializer:hasInit
 			};
 		}];
 		var methods = [for (_ in 0...input.count()) readMethodSignature(reader)];
@@ -1020,13 +1096,21 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		if (!storable)
 			return;
 		output.count(declarations.classes.length);
-		for (entry in declarations.classes)
-			writer.generatedClass(entry);
+		for (entry in declarations.classes) {
+			var origin = entry.specializationOrigin, arguments = entry.specializationArguments;
+			output.flag(origin != null && arguments != null);
+			if (origin != null && arguments != null) {
+				output.text(origin);
+				writer.types.types(arguments);
+				writeSourceClass(writer, entry);
+			} else
+				writer.generatedClass(entry);
+		}
 		output.count(declarations.enums.length);
 		for (entry in declarations.enums) {
-			output.text(entry.name);
 			output.text(entry.specializationOrigin ?? "");
 			writer.types.types(entry.specializationArguments ?? []);
+			writeSourceEnum(writer, entry);
 		}
 		var pairs = declarations.aliases.length >> 1;
 		output.count(pairs);
@@ -1034,23 +1118,90 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.text(declarations.aliases[index * 2]);
 			output.text(declarations.aliases[index * 2 + 1]);
 		}
+		writer.texts(declarations.pure);
+		writer.texts(declarations.noReturn);
+		writer.texts(declarations.moduleOrder);
+		output.text(declarations.entryModule);
+		output.text(declarations.nativeAbiTarget);
+		writer.texts(declarations.nativeOrder);
+		output.text(declarations.demandRoots);
+		output.count(declarations.typeDescriptors.length);
+		for (desc in declarations.typeDescriptors) {
+			output.text(desc.name);
+			writer.optionalText(desc.base);
+			writer.texts(desc.ownInstanceFields);
+			writer.texts(desc.classFields);
+			writer.texts(desc.cases);
+			output.count(desc.runtimeKind);
+			output.count(desc.runtimeArity);
+		}
+		var lifetimePairs = declarations.lifetimeGroups.length >> 1;
+		output.count(lifetimePairs);
+		for (index in 0...lifetimePairs) {
+			output.text(declarations.lifetimeGroups[index * 2]);
+			output.text(declarations.lifetimeGroups[index * 2 + 1]);
+		}
+		output.count(declarations.anonymousTypes.length);
+		for (structure in declarations.anonymousTypes) {
+			output.text(structure.name);
+			output.count(structure.fields.length);
+			for (field in structure.fields) {
+				output.text(field.name);
+				writer.types.type(field.type);
+				output.flag(field.optional);
+				output.flag(field.isFinal);
+			}
+		}
 	}
 
-	static function readDeclarations(reader:ModuleRecordReader):TypedDeclarations {
+	static function readDeclarations(reader:ModuleRecordReader):{
+		declarations:TypedDeclarations,
+		pure:Array<String>,
+		noReturn:Array<String>,
+		moduleOrder:Array<String>,
+		entryModule:String,
+		nativeAbiTarget:String,
+		nativeOrder:Array<String>,
+		demandRoots:String,
+		typeDescriptors:Array<StoredTypeDescriptor>,
+		anonymousTypes:Array<TypedAnonymous>,
+		lifetimeGroups:Map<String, String>
+	} {
 		var input = reader.input;
-		var classes:Array<TypedClass> = [for (_ in 0...input.count()) reader.generatedClass()];
+		var classes:Array<TypedClass> = [for (_ in 0...input.count()) {
+			if (input.flag()) {
+				var origin = input.text(), arguments = reader.types.types(), baseClass = readSourceClass(reader);
+				{
+					name:baseClass.name,
+						genericParameters:baseClass.genericParameters,
+						specializationOrigin:origin,
+						specializationArguments:arguments,
+						isValue:baseClass.isValue,
+						isFlat:baseClass.isFlat,
+						isPortable:baseClass.isPortable,
+						isNativeValue:baseClass.isNativeValue,
+						nativeLayouts:baseClass.nativeLayouts,
+						base:baseClass.base,
+						interfaces:baseClass.interfaces,
+						fields:baseClass.fields,
+						methods:baseClass.methods,
+						span:baseClass.span
+				};
+			} else
+				reader.generatedClass();
+		}];
 		var enums:Array<compiler.types.TypedAst.TypedEnum> = [for (_ in 0...input.count()) {
-			var name = input.text(), origin = input.text();
+			var origin = input.text(), arguments = reader.types.types(), baseEnum = readSourceEnum(reader);
 			{
-				name:name,
+				name:baseEnum.name,
 					specializationOrigin:origin,
-					specializationArguments:reader.types.types(),
-					isRecursive:false,
-					equatable:false,
-					hashable:false,
-					metadata:[],
-					cases:[],
-					span:compiler.core.Source.SourceSpan.generated("restored specialization")
+					specializationArguments:arguments,
+					isRecursive:baseEnum.isRecursive,
+					equatable:baseEnum.equatable,
+					hashable:baseEnum.hashable,
+					metadata:baseEnum.metadata,
+					cases:baseEnum.cases,
+					span:baseEnum.span
 			};
 		}];
 		var aliases:Map<String, String> = [];
@@ -1058,15 +1209,70 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var key = input.text();
 			aliases.set(key, input.text());
 		}
-		return new TypedDeclarations(classes, enums, [], [], aliases);
+		var pure = reader.texts(),
+			noReturn = reader.texts(),
+			moduleOrder = reader.texts(),
+			entryModule = input.text(),
+			nativeAbiTarget = input.text(),
+			nativeOrder = reader.texts(),
+			demandRoots = input.text();
+		var typeDescriptors:Array<StoredTypeDescriptor> = [for (_ in 0...input.count()) {
+			var name = input.text(),
+				base = reader.optionalText(),
+				ownInstanceFields = reader.texts(),
+				classFields = reader.texts(),
+				cases = reader.texts(),
+				runtimeKind = input.count(),
+				runtimeArity = input.count();
+			{
+				name:name,
+					base:base,
+					ownInstanceFields:ownInstanceFields,
+					classFields:classFields,
+					cases:cases,
+					runtimeKind:runtimeKind,
+					runtimeArity:runtimeArity
+			};
+		}];
+		var lifetimeGroups:Map<String, String> = [];
+		for (_ in 0...input.count()) {
+			var key = input.text();
+			lifetimeGroups.set(key, input.text());
+		}
+		var anonymousTypes:Array<TypedAnonymous> = [for (_ in 0...input.count()) {
+			var structureName = input.text();
+			var fields:Array<compiler.types.Type.AnonymousField> = [for (_ in 0...input.count()) {
+				var fieldName = input.text(), type = reader.types.type(), optional = input.flag();
+				{
+					name:fieldName,
+						type:type,
+						optional:optional,
+						isFinal:input.flag()
+				};
+			}];
+			{
+				name:structureName, fields:fields
+			};
+		}];
+		return {
+			declarations: new TypedDeclarations(classes, enums, [], [], aliases),
+			pure: pure,
+			noReturn: noReturn,
+			moduleOrder: moduleOrder,
+			entryModule: entryModule,
+			nativeAbiTarget: nativeAbiTarget,
+			nativeOrder: nativeOrder,
+			demandRoots: demandRoots,
+			typeDescriptors: typeDescriptors,
+			anonymousTypes: anonymousTypes,
+			lifetimeGroups: lifetimeGroups
+		};
 	}
 }
 
 /**
  * What a store holds of a build's declarations (`StoredModules.writeDeclarations`): the classes no source declares, the enum
- * specializations and the owner aliases. A build makes its enum specializations' entries again, so two builds hold the same when
- * those have the same names (a specialization's name is its origin and arguments), the classes are the same entries, and the
- * aliases the same pairs.
+ * specializations, the owner aliases, purity answers, runtime type descriptors, and session build metadata.
  */
 private class StoredDeclarations {
 	/** Whether a build had declarations at all. */
@@ -1078,17 +1284,43 @@ private class StoredDeclarations {
 	/** The aliases as key, owner pairs, by key. */
 	public final aliases:Array<String>;
 
+	public final pure:Array<String>;
+	public final noReturn:Array<String>;
+	public final moduleOrder:Array<String>;
+	public final entryModule:String;
+	public final nativeAbiTarget:String;
+	public final nativeOrder:Array<String>;
+	public final demandRoots:String;
+	public final typeDescriptors:Array<StoredTypeDescriptor>;
+	public final anonymousTypes:Array<TypedAnonymous>;
+
+	/** Lifetime groups as key, group pairs, by key. */
+	public final lifetimeGroups:Array<String>;
+
 	function new(present:Bool, classes:Array<TypedClass>, enums:Array<compiler.types.TypedAst.TypedEnum>,
-			aliases:Array<String>) {
+			aliases:Array<String>, pure:Array<String>, noReturn:Array<String>, moduleOrder:Array<String>,
+			entryModule:String, nativeAbiTarget:String, nativeOrder:Array<String>, demandRoots:String,
+			typeDescriptors:Array<StoredTypeDescriptor>, anonymousTypes:Array<TypedAnonymous>,
+			lifetimeGroups:Array<String>) {
 		this.present = present;
 		this.classes = classes;
 		this.enums = enums;
 		this.aliases = aliases;
+		this.pure = pure;
+		this.noReturn = noReturn;
+		this.moduleOrder = moduleOrder;
+		this.entryModule = entryModule;
+		this.nativeAbiTarget = nativeAbiTarget;
+		this.nativeOrder = nativeOrder;
+		this.demandRoots = demandRoots;
+		this.typeDescriptors = typeDescriptors;
+		this.anonymousTypes = anonymousTypes;
+		this.lifetimeGroups = lifetimeGroups;
 	}
 
-	public static function of(declarations:Null<TypedDeclarations>):StoredDeclarations {
+	public static function of(declarations:Null<TypedDeclarations>, state:Null<SessionState>):StoredDeclarations {
 		if (declarations == null)
-			return new StoredDeclarations(false, [], [], []);
+			return new StoredDeclarations(false, [], [], [], [], [], [], "", "", [], "", [], [], []);
 		var keys = [for (key in declarations.genericOwnerAliases.keys()) key], aliases:Array<String> = [];
 		keys.sort(Reflect.compare);
 		for (key in keys) {
@@ -1102,14 +1334,62 @@ private class StoredDeclarations {
 				|| compiler.compilation.ModuleFunctionEdges.generatedTypeName(entry.name)) entry
 		],
 			enums = [for (entry in declarations.enums) if (entry.specializationOrigin != null) entry];
-		classes.sort((left, right) -> Reflect.compare(left.name, right.name));
-		enums.sort((left, right) -> Reflect.compare(left.name, right.name));
-		return new StoredDeclarations(true, classes, enums, aliases);
+		var pure = state == null ? [] : state.purity.sortedPureKeys(),
+			noReturn = state == null ? [] : state.purity.sortedNoReturnKeys(),
+			moduleOrder = state == null ? [] : state.lastBuildModuleOrder,
+			entryModule = state == null ? "" : state.lastBuildEntryModule,
+			nativeAbiTarget = state == null ? "" : state.lastBuildNativeAbiTarget,
+			nativeOrder = [for (entry in declarations.natives) entry.name],
+			demandRoots = state == null ? "" : state.demandRoots,
+			typeDescriptors = state == null ? [] : state.lastBuildTypeDescriptors;
+		var anonymousTypes:Array<TypedAnonymous> = [];
+		if (state != null && state.lastBuildAnonymousTypes.length > 0) {
+			var inModules:Map<String, Bool> = [];
+			for (module in state.modules)
+				if (module.structures != null)
+					for (unitName in module.units.all.keys()) {
+						var list = module.structures.get(unitName);
+						if (list != null)
+							for (s in list)
+								inModules.set(s.name, true);
+					}
+			for (s in state.lastBuildAnonymousTypes)
+				if (!inModules.exists(s.name))
+					anonymousTypes.push(s);
+			anonymousTypes.sort((left, right) -> Reflect.compare(left.name, right.name));
+		}
+		var lifetimeGroups:Array<String> = [];
+		if (state != null) {
+			var groupKeys = [for (key in state.lifetimeGroups.keys()) key];
+			groupKeys.sort(Reflect.compare);
+			for (key in groupKeys) {
+				lifetimeGroups.push(key);
+				lifetimeGroups.push(state.lifetimeGroups.get(key) ?? "");
+			}
+		}
+		return new StoredDeclarations(true, classes, enums, aliases, pure, noReturn, moduleOrder, entryModule,
+			nativeAbiTarget, nativeOrder, demandRoots, typeDescriptors, anonymousTypes, lifetimeGroups);
+	}
+
+	static function sameArray(left:Array<String>, right:Array<String>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i] != right[i])
+				return false;
+		return true;
 	}
 
 	public function same(other:Null<StoredDeclarations>):Bool {
 		if (other == null || other.present != present || other.classes.length != classes.length
-			|| other.enums.length != enums.length || other.aliases.length != aliases.length)
+			|| other.enums.length != enums.length || other.aliases.length != aliases.length
+			|| other.entryModule != entryModule || other.nativeAbiTarget != nativeAbiTarget
+			|| other.demandRoots != demandRoots || other.typeDescriptors.length != typeDescriptors.length
+			|| other.anonymousTypes.length != anonymousTypes.length
+			|| !sameArray(pure, other.pure) || !sameArray(noReturn, other.noReturn)
+			|| !sameArray(moduleOrder, other.moduleOrder)
+			|| !sameArray(nativeOrder, other.nativeOrder)
+			|| !sameArray(lifetimeGroups, other.lifetimeGroups))
 			return false;
 		for (index in 0...classes.length)
 			if (other.classes[index] != classes[index])
@@ -1119,6 +1399,16 @@ private class StoredDeclarations {
 				return false;
 		for (index in 0...aliases.length)
 			if (other.aliases[index] != aliases[index])
+				return false;
+		for (index in 0...typeDescriptors.length) {
+			var a = typeDescriptors[index], b = other.typeDescriptors[index];
+			if (a.name != b.name || a.base != b.base || a.runtimeKind != b.runtimeKind
+				|| a.runtimeArity != b.runtimeArity || !sameArray(a.ownInstanceFields, b.ownInstanceFields)
+				|| !sameArray(a.classFields, b.classFields) || !sameArray(a.cases, b.cases))
+				return false;
+		}
+		for (index in 0...anonymousTypes.length)
+			if (other.anonymousTypes[index].name != anonymousTypes[index].name)
 				return false;
 		return true;
 	}
@@ -1209,12 +1499,16 @@ private class RestoredModule {
 	public final typingWarnings:Map<String, Array<Diagnostic>>;
 	public final bodyReferences:Map<String, StoredReferences>;
 	public final structures:Null<ModuleStructures>;
+	public final anchorStarts:Array<Int>;
+	public final anchorEnds:Array<Int>;
+	public final anchorKeys:Array<String>;
 
 	public function new(outline:Null<ModuleOutline>, declarations:Null<ModuleTypedDeclarations>,
 			staticExtensionKey:String, units:Array<RestoredUnit>,
 			inferredSignatures:Map<String, InferredSignature>,
 			declarationTypeDigests:Map<String, String>, typingWarnings:Map<String, Array<Diagnostic>>,
-			bodyReferences:Map<String, StoredReferences>, structures:Null<ModuleStructures>) {
+			bodyReferences:Map<String, StoredReferences>, structures:Null<ModuleStructures>,
+			anchorStarts:Array<Int>, anchorEnds:Array<Int>, anchorKeys:Array<String>) {
 		this.outline = outline;
 		this.declarations = declarations;
 		this.staticExtensionKey = staticExtensionKey;
@@ -1224,5 +1518,8 @@ private class RestoredModule {
 		this.typingWarnings = typingWarnings;
 		this.bodyReferences = bodyReferences;
 		this.structures = structures;
+		this.anchorStarts = anchorStarts;
+		this.anchorEnds = anchorEnds;
+		this.anchorKeys = anchorKeys;
 	}
 }
