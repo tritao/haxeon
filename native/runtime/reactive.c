@@ -11,16 +11,9 @@ static REALTIME_REACTIVE_TLS vdynamic *realtime_reactive_collector;
 /* Module initialization claims the process-wide application thread. */
 static _Atomic(uintptr_t) realtime_reactive_owner;
 
-/* HashLink objects do not move. The hash is only a hint: collisions are
-   resolved by comparing the source references themselves. */
+/* Address-independent identity hash stable across GC block moves. */
 HL_PRIM int HL_NAME(__reactive_hash)( vdynamic *source ) {
-	uintptr_t address = (uintptr_t)source;
-	uint32_t hash = (uint32_t)address ^ (uint32_t)(address >> 16);
-	hash ^= hash >> 16;
-	hash *= 0x7feb352du;
-	hash ^= hash >> 15;
-	hash *= 0x846ca68bu;
-	return (int)(hash ^ (hash >> 16));
+	return (int)hl_gc_identity_hash(source);
 }
 DEFINE_PRIM(_I32,__reactive_hash,_DYN);
 

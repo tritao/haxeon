@@ -658,6 +658,33 @@ Self-compile results (default VM, 1,138 sources, `HL_GC_MEASURE=1`, byte-identic
 - Verified across all 12 default-VM GC & JIT integration tests (`test-gc-young.sh`, `test-gc-native-threads.sh`, etc.)
   and `test-gc-lines.sh` with `HL_GC_LINES_VERIFY=1`.
 
+#### Progress (2026-12-10, Slice 2: moving prerequisites)
+
+Implemented the moving-collector prerequisites in `vendor/hashlink/src/gc_move.c` (with public declarations in `hl.h`
+and lifecycle hooks in `gc.c`), updated every address-hashing / pointer-comparison caller, and pinned managed buffers
+across blocking FFI calls:
+
+- **Stable address-independent identity hash (`hl_gc_identity_hash`, `hl_gc_move_record_relocation`)**: lazily allocates
+  a 2-bit per-block side state (`UNHASHED`, `HASHED`, `HASHED_MOVED`) on `gc_pheader` (zero memory overhead on pages
+  whose objects are never hashed) plus a compact open-addressed side table (`gc_moved_hashes`) for relocated hashed
+  blocks, swept cleanly after full marks and freed on page detach. Switched `ObjectMap` (`hl_hohash`), `hl_mlookup_hash`
+  (`std/maps.c`), `hl_ptr_compare` / `hl_dyn_compare` (`std/cast.c`), and `__reactive_hash` (`native/runtime/reactive.c`)
+  onto `hl_gc_identity_hash`.
+- **Native pinning contract (`hl_gc_pin`, `hl_gc_unpin`, `hl_gc_is_pinned`)**: thread-safe, refcounted open-addressed
+  pin table normalizing interior pointers to block starts via `gc_allocator_block_holding`; integrated into
+  `gc_mark_from_roots` so pinned blocks stay both alive and unmoved across full and young collections (O(1) zero-cost
+  fast path when empty). Pinned managed argument/output/UTF-8/aggregate buffers across `hl_blocking(true)` in
+  `native/runtime/native_call.c`.
+- **Non-movability & derived-interior-pointer classification (`hl_gc_can_move`)**: classifies `MEM_KIND_FINALIZER`,
+  `MEM_KIND_RAW`, `GC_LARGE_PART`, explicitly pinned blocks, and `HVIRTUAL` (self-interior / derived field pointers) as
+  non-movable.
+- **Verification**: added `tests/native/gc_move_prereqs.c` + `tests/integration/test-gc-move-prereqs.sh` covering
+  identity-hash stability, single/double relocation, `hl_ptr_compare` invariance, refcounted/interior pinning, hidden
+  root survival across `hl_gc_major`, `hl_gc_can_move` classification, and 4-thread concurrent pin/hash stress under
+  both `HL_GC_YOUNG=0` and `HL_GC_YOUNG=1`. All 13 default-VM GC & JIT tests PASS, `test-gc-move-prereqs.sh` and
+  `test-gc-lines.sh` with `HL_GC_LINES_VERIFY=1` PASS on `HL_GC_LINES=ON`, and the 1,138-source self-compile stays
+  byte-identical (`21.27 s` wall, `0.05–0.06%` pinned blocks, zero `mark_ms` regression).
+
 Estimate: 4–6 weeks; the layout work is larger than first written.
 
 ### Decision point after phase 4

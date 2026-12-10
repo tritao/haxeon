@@ -738,7 +738,11 @@ HL_PRIM int HL_NAME(native_call)( haxeon_native_function *function, vbyte *argum
 		values[index] = arguments + index * HAXEON_NATIVE_SLOT_SIZE;
 	union { uint64_t integer; double floating; void *pointer; } result;
 	memset(&result,0,sizeof(result));
+	hl_gc_pin(arguments);
+	hl_gc_pin(output);
 	haxeon_native_ffi_call(&function->cif,FFI_FN(function->symbol),function->result_type == HAXEON_NATIVE_VOID ? NULL : &result,values);
+	hl_gc_unpin(output);
+	hl_gc_unpin(arguments);
 	if( function->result_type != HAXEON_NATIVE_VOID ) memcpy(output,&result,HAXEON_NATIVE_SLOT_SIZE);
 	haxeon_native_error[0] = 0;
 	return 0;
@@ -1128,6 +1132,8 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 	if( argument_count != dynamic_argument_count + (synthetic_first ? 1 : 0) ) hl_error("Native argument count does not match its signature");
 	unsigned char slots[HAXEON_NATIVE_MAX_ARGUMENTS * HAXEON_NATIVE_SLOT_SIZE];
 	void *values[HAXEON_NATIVE_MAX_ARGUMENTS];
+	void *pinned[HAXEON_NATIVE_MAX_ARGUMENTS + 1];
+	int pinned_count = 0;
 	memset(slots,0,sizeof(slots));
 	for( int index = 0; index < argument_count; index++ ) {
 		if( synthetic_first && index == 0 ) {
@@ -1180,6 +1186,7 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 					hl_error("Unsupported abstract ordinary C pointer argument");
 			}
 			memcpy(slots + index * HAXEON_NATIVE_SLOT_SIZE,&pointer,sizeof(void *));
+			if( pointer != NULL ) pinned[pinned_count++] = pointer;
 			break;
 		}
 		case HAXEON_NATIVE_AGGREGATE: {
@@ -1189,6 +1196,7 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 			if( bytes == NULL || bytes->length != argument_sizes[index] )
 				hl_error("Ordinary C aggregate argument has the wrong size");
 			values[index] = bytes->data;
+			if( bytes->data != NULL ) pinned[pinned_count++] = bytes->data;
 			continue;
 		}
 		case HAXEON_NATIVE_UTF8: case HAXEON_NATIVE_UTF8_NULLABLE: {
@@ -1196,6 +1204,7 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 			const char *converted = realtime_string_utf8((vstring *)value);
 			if( haxeon_native_utf8_size(converted) < 0 ) hl_error("Ordinary C UTF-8 argument is invalid");
 			memcpy(slots + index * HAXEON_NATIVE_SLOT_SIZE,&converted,sizeof(converted));
+			if( converted != NULL ) pinned[pinned_count++] = (void *)converted;
 			break;
 		}
 		default: hl_error("Unsupported ordinary C argument type");
@@ -1206,11 +1215,16 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 	if( result_code == HAXEON_NATIVE_AGGREGATE ) {
 		if( aggregate_output == NULL ) hl_error("Aggregate ordinary C result requires a typed destination");
 		realtime_bytes *bytes = realtime_bytes_make(result_size);
+		if( bytes->data != NULL ) pinned[pinned_count++] = bytes->data;
+		for( int i = 0; i < pinned_count; i++ ) hl_gc_pin(pinned[i]);
 		haxeon_native_ffi_call(cif,FFI_FN(symbol),bytes->data,values);
+		for( int i = pinned_count - 1; i >= 0; i-- ) hl_gc_unpin(pinned[i]);
 		*aggregate_output = bytes;
 		return NULL;
 	}
+	for( int i = 0; i < pinned_count; i++ ) hl_gc_pin(pinned[i]);
 	haxeon_native_ffi_call(cif,FFI_FN(symbol),result_code == HAXEON_NATIVE_VOID ? NULL : output,values);
+	for( int i = pinned_count - 1; i >= 0; i-- ) hl_gc_unpin(pinned[i]);
 	if( result_code == HAXEON_NATIVE_VOID ) return NULL;
 	vdynamic *result;
 	switch( result_code ) {
