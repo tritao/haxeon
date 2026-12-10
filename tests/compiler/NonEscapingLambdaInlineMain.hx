@@ -104,6 +104,21 @@ class NonEscapingLambdaInlineMain {
 			}
 		}
 
+		class CallbackHolder {
+			public var fn:Void->Void;
+			public function new() {}
+		}
+
+		function capturedMutableClosure():Int {
+			var holder = new CallbackHolder();
+			var release:Void->Int = function() return -1000;
+			holder.fn = function() {
+				release = function() return 42;
+			};
+			holder.fn();
+			return release();
+		}
+
 		function main():Int {
 			var box = new Box(new Counter(10));
 			var guard = new Guard(new Counter(10));
@@ -114,7 +129,8 @@ class NonEscapingLambdaInlineMain {
 			var g = guardedRead(guard, 4); // 14, releases=1, locked=0
 			var e = guardedThrow(guard, -1); // -100, releases=2, locked=0
 			var f = guardedThrow(guard, 2); // 12, releases=3, locked=0
-			return a + b + c + d + g + (e == -100 ? 1 : 0) + f + box.accesses + guard.releases * 10 + guard.locked;
+			var m = capturedMutableClosure(); // 42
+			return a + b + c + d + g + (e == -100 ? 1 : 0) + f + box.accesses + guard.releases * 10 + guard.locked + m;
 		}
 		';
 
@@ -170,10 +186,10 @@ class NonEscapingLambdaInlineMain {
 				}
 			}
 
-			// 30 + 15 + 37 + 14 + 14 + 1 + 12 + 1 + 30 + 0 = 154
+			// 30 + 15 + 37 + 14 + 14 + 1 + 12 + 1 + 30 + 0 + 42 = 196
 			var got = new IrInterpreter(program).run("main");
-			if (got != 154)
-				throw 'Expected 154 from IrInterpreter (inlining=$inlining), got $got';
+			if (got != 196)
+				throw 'Expected 196 from IrInterpreter (inlining=$inlining), got $got';
 
 			HlValidator.validate(HlLower.lower(program));
 
@@ -181,7 +197,7 @@ class NonEscapingLambdaInlineMain {
 			session.update("Main.hx", StringTools.replace(source, "sumWithCapture(5, 3)", "sumWithCapture(5, 4)"));
 			var warmed = session.compile("Main").ir;
 			IrVerifier.verify(warmed);
-			if (new IrInterpreter(warmed).run("main") != 164)
+			if (new IrInterpreter(warmed).run("main") != 206)
 				throw 'Warm edit produced wrong result (inlining=$inlining)';
 		}
 		Sys.println("PASS: non-escaping lambda inlining and closure/environment elision");
