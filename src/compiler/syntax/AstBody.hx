@@ -274,6 +274,13 @@ final class AstBody {
 	public static inline final EXPR_STRIDE = 3;
 	public static inline final STMT_STRIDE = 3;
 
+	static final EMPTY_BYTES = new IrByteColumn();
+	static final EMPTY_INTS = new IrColumn();
+	static final EMPTY_SPANS:Array<SourceSpan> = [];
+	static final EMPTY_STRINGS:Array<String> = [];
+	static final EMPTY_FLOATS:Array<Float> = [];
+	static final EMPTY_STATEMENTS:Array<AstStatement> = [];
+
 	var list:Null<Array<AstStatement>>;
 	var released:Bool;
 	var columnar:Bool;
@@ -299,17 +306,17 @@ final class AstBody {
 		this.list = statements;
 		this.released = false;
 		this.columnar = false;
-		this.bytes = new IrByteColumn();
-		this.ints = new IrColumn();
-		this.spans = [];
+		this.bytes = EMPTY_BYTES;
+		this.ints = EMPTY_INTS;
+		this.spans = EMPTY_SPANS;
 		this.exprCount = 0;
 		this.stmtBase = 0;
 		this.poolBase = 0;
 		this.extraSpanBase = 0;
 		this.rootStart = 0;
 		this.rootCount = 0;
-		this.strings = [];
-		this.floats = [];
+		this.strings = EMPTY_STRINGS;
+		this.floats = EMPTY_FLOATS;
 		this.cold = null;
 	}
 
@@ -317,7 +324,7 @@ final class AstBody {
 	static function fromColumns(bytes:IrByteColumn, ints:IrColumn, spans:Array<SourceSpan>, exprCount:Int,
 			stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int, strings:Array<String>,
 			floats:Array<Float>, cold:Null<AstBodyCold>):AstBody {
-		var body = new AstBody([]);
+		var body = new AstBody(EMPTY_STATEMENTS);
 		body.list = null;
 		body.columnar = true;
 		body.bytes = bytes;
@@ -335,14 +342,42 @@ final class AstBody {
 		return body;
 	}
 
+	/** Creates an empty columnar `AstBody` backed by shared read-only empty columns. */
+	public static inline function emptyColumnar():AstBody
+		return fromColumns(EMPTY_BYTES, EMPTY_INTS, EMPTY_SPANS, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS, null);
+
+	/** Wraps `statements` as an `AstBody`, using zero-allocation columnar storage for empty bodies. */
+	public static inline function of(statements:Array<AstStatement>):AstBody
+		return statements.length == 0 ? emptyColumnar() : new AstBody(statements);
+
 	/** Encodes `statements` into a compact columnar `AstBody`, optionally reusing `builder`'s scratch buffers. */
 	public static function encode(statements:Array<AstStatement>, ?builder:AstBodyBuilder):AstBody {
+		if (statements.length == 0)
+			return emptyColumnar();
 		var active = builder != null ? builder : new AstBodyBuilder();
 		return active.encode(statements);
 	}
 
 	inline function get_isColumnar():Bool
 		return columnar;
+
+	/** Whether this body has no root statements, without decoding columnar storage. */
+	public inline function isEmpty():Bool {
+		if (released)
+			throw new InternalError("A function body was read after its owner released it");
+		return columnar ? rootCount == 0 : (list == null || list.length == 0);
+	}
+
+	/** Number of root statements in this body, without decoding columnar storage. */
+	public inline function rootStatementCount():Int {
+		if (released)
+			throw new InternalError("A function body was read after its owner released it");
+		return columnar ? rootCount : (list == null ? 0 : list.length);
+	}
+
+	/** Whether a columnar body contains any `KLambda` expression (returns true for legacy bodies so callers walk them). */
+	public inline function hasLambdas():Bool
+		return !columnar || (cold != null && cold.lambdas != null && cold.lambdas.length > 0);
 
 	function get_statements():Array<AstStatement> {
 		if (released)
@@ -355,19 +390,27 @@ final class AstBody {
 
 	/** Drops the body's storage: called by the body's owner once nothing reads it again. */
 	public function release():Void {
+		var wasColumnar = columnar;
 		released = true;
+		columnar = false;
 		list = null;
-		bytes.release();
-		ints.release();
-		spans = [];
+		if (wasColumnar) {
+			if (bytes.length > 0)
+				bytes.release();
+			if (ints.length > 0)
+				ints.release();
+		}
+		bytes = EMPTY_BYTES;
+		ints = EMPTY_INTS;
+		spans = EMPTY_SPANS;
 		exprCount = 0;
 		stmtBase = 0;
 		poolBase = 0;
 		extraSpanBase = 0;
 		rootStart = 0;
 		rootCount = 0;
-		strings = [];
-		floats = [];
+		strings = EMPTY_STRINGS;
+		floats = EMPTY_FLOATS;
 		cold = null;
 	}
 
@@ -410,6 +453,12 @@ final class AstBody {
 
 	public inline function extraSpanAt(offset:Int):SourceSpan
 		return spans[extraSpanBase + offset];
+
+	public inline function typeAt(index:Int):AstType
+		return decodeTypeAt(index);
+
+	public inline function rootStmtId(index:Int):AstStmtId
+		return poolAt(rootStart + index);
 
 	/** Approximate encoded byte footprint of the flat columns (`bytes` + `ints` + `spans`). */
 	public function encodedBytes():Int
@@ -1202,6 +1251,8 @@ final class AstBodyBuilder {
 	public function finish(rootStart:Int, rootCount:Int):AstBody {
 		var eCount = exprKinds.length;
 		var sCount = stmtKinds.length;
+		if (rootCount == 0 && eCount == 0 && sCount == 0)
+			return AstBody.emptyColumnar();
 
 		var bytes = new IrByteColumn();
 		bytes.reserve(eCount + sCount);

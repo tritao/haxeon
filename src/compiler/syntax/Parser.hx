@@ -442,7 +442,7 @@ class Parser {
 				isStatic: false,
 				arguments: [],
 				result: InferredType,
-				body: new AstBody(statements),
+				body: AstBody.of(statements),
 				span: statementSpan(statements[0]).merge(statementEnd(statements))
 			});
 		}
@@ -1267,7 +1267,7 @@ class Parser {
 			typeConstraints: typeConstraints,
 			arguments: arguments,
 			result: result,
-			body: new AstBody(statements),
+			body: AstBody.of(statements),
 			span: start.merge(end)
 		};
 	}
@@ -1887,7 +1887,7 @@ class Parser {
 				typeConstraints: typeConstraints,
 				arguments: arguments,
 				result: result,
-				body: new AstBody(statements),
+				body: AstBody.of(statements),
 				isDefault: isDefault ? true : null,
 				span: methodStart.merge(end)
 			});

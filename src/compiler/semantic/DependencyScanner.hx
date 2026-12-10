@@ -4,9 +4,387 @@ import compiler.core.StdlibNames;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 
 /** Collects qualified source dependencies referenced by syntax trees. */
 class DependencyScanner {
+	/** Scans all statements of `body`, walking columnar `AstBody` directly without decoding when columnar. */
+	public static function scanBody(body:AstBody, dependencies:ScannedDependencies,
+			?typeParameters:Array<String>):Void {
+		if (body.isEmpty())
+			return;
+		if (!body.isColumnar) {
+			for (statement in body.statements)
+				scanStatement(statement, dependencies, typeParameters);
+			return;
+		}
+		scanColumnarBlock(body, body.rootStart, body.rootCount, dependencies, typeParameters);
+	}
+
+	static function scanColumnarBlock(body:AstBody, start:Int, count:Int, dependencies:ScannedDependencies,
+			typeParameters:Null<Array<String>>):Void {
+		for (i in 0...count)
+			scanColumnarStmt(body, body.poolAt(start + i), dependencies, typeParameters);
+	}
+
+	static function scanColumnarStmt(body:AstBody, id:AstStmtId, dependencies:ScannedDependencies,
+			typeParameters:Null<Array<String>>):Void {
+		switch body.stmtKindAt(id) {
+			case SAnnotatedStatement:
+				scanColumnarStmt(body, body.stmtArg1At(id), dependencies, typeParameters);
+			case SErrorStatement | SReturnVoid | SBreak | SContinue:
+			case SUninitializedDeclaration:
+				scanAnnotation(body.typeAt(body.stmtArg1At(id)), dependencies, typeParameters);
+			case SScopedDeclaration:
+				dependencies.required.set(StdlibNames.DISPOSABLE, true);
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 < 0)
+					scanAnnotation(body.typeAt(body.poolAt(~arg2)), dependencies, typeParameters);
+				scanColumnarExpr(body, body.stmtArg1At(id), dependencies, typeParameters);
+			case SVarDeclaration:
+				var initId:AstExprId = body.stmtArg1At(id);
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 < 0) {
+					var parameters = lambdaTypeParameters(body, initId, typeParameters);
+					scanAnnotation(body.typeAt(body.poolAt(~arg2)), dependencies, parameters);
+				}
+				scanColumnarExpr(body, initId, dependencies, typeParameters);
+			case STemporaryDeclaration:
+				var initId:AstExprId = body.stmtArg1At(id);
+				var typeId = body.stmtArg2At(id);
+				if (typeId >= 0) {
+					var parameters = lambdaTypeParameters(body, initId, typeParameters);
+					scanAnnotation(body.typeAt(typeId), dependencies, parameters);
+				}
+				scanColumnarExpr(body, initId, dependencies, typeParameters);
+			case SAssignment:
+				referenced(body.strings[body.stmtArg0At(id)], dependencies);
+				scanColumnarExpr(body, body.stmtArg1At(id), dependencies, typeParameters);
+			case STemporaryAssignment:
+				scanColumnarExpr(body, body.stmtArg1At(id), dependencies, typeParameters);
+			case SDeclaredAssignment:
+				scanColumnarExpr(body, body.stmtArg2At(id), dependencies, typeParameters);
+			case SReturn | SThrow | SExpression:
+				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
+			case SDefer:
+				scanColumnarBlock(body, body.stmtArg0At(id), body.stmtArg1At(id), dependencies, typeParameters);
+			case STry:
+				scanColumnarBlock(body, body.stmtArg0At(id), body.stmtArg1At(id), dependencies, typeParameters);
+				var meta = body.stmtArg2At(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (i in 0...cCount) {
+							var c = catchTable[cStart + i];
+							var cType = body.typeAt(c.type);
+							scanAnnotation(cType, dependencies, typeParameters);
+							if (!cType.match(NamedType("Dynamic")))
+								dependencies.optional.set(StdlibNames.EXCEPTION, true);
+							scanColumnarBlock(body, c.stmtsStart, c.stmtsCount, dependencies, typeParameters);
+						}
+				}
+			case SIndexAssignment:
+				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
+				scanColumnarExpr(body, body.stmtArg1At(id), dependencies, typeParameters);
+				scanColumnarExpr(body, body.stmtArg2At(id), dependencies, typeParameters);
+			case SFieldAssignment:
+				scanColumnarOwner(body, body.stmtArg0At(id), body.strings[body.stmtArg1At(id)], dependencies,
+					typeParameters);
+				scanColumnarExpr(body, body.stmtArg2At(id), dependencies, typeParameters);
+			case SIncrement:
+				referenced(body.strings[body.stmtArg0At(id)], dependencies);
+			case SIf:
+				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0) {
+					scanColumnarBlock(body, body.stmtArg1At(id), arg2, dependencies, typeParameters);
+				} else {
+					var meta = body.stmtArg1At(id);
+					scanColumnarBlock(body, body.poolAt(meta), body.poolAt(meta + 1), dependencies, typeParameters);
+					scanColumnarBlock(body, body.poolAt(meta + 2), body.poolAt(meta + 3), dependencies, typeParameters);
+				}
+			case SWhile:
+				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
+				scanColumnarBlock(body, body.stmtArg1At(id), body.stmtArg2At(id), dependencies, typeParameters);
+			case SDoWhile:
+				scanColumnarBlock(body, body.stmtArg1At(id), body.stmtArg2At(id), dependencies, typeParameters);
+				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
+			case SForIn:
+				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
+				var meta = body.stmtArg1At(id);
+				scanColumnarBlock(body, body.poolAt(meta + 4), body.poolAt(meta + 5), dependencies, typeParameters);
+			case SSwitch:
+				if (body.stmtArg2At(id) == 0)
+					dependencies.optional.set(StdlibNames.UNMATCHED_VALUE, true);
+				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
+				var meta = body.stmtArg1At(id);
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						for (j in 0...sc.patternsCount)
+							scanColumnarExpr(body, body.poolAt(sc.patternsStart + j), dependencies, typeParameters);
+						if (sc.guardExpr != AstExprId.NONE)
+							scanColumnarExpr(body, sc.guardExpr, dependencies, typeParameters);
+						scanColumnarBlock(body, sc.stmtsStart, sc.stmtsCount, dependencies, typeParameters);
+					}
+				scanColumnarBlock(body, body.poolAt(meta + 2), body.poolAt(meta + 3), dependencies, typeParameters);
+			default:
+		}
+	}
+
+	static function lambdaTypeParameters(body:AstBody, initId:AstExprId,
+			typeParameters:Null<Array<String>>):Null<Array<String>> {
+		if (body.exprKindAt(initId) != AstExprKind.KLambda)
+			return typeParameters;
+		var coldData = body.cold;
+		var lamTable = coldData == null ? null : coldData.lambdas;
+		if (lamTable == null)
+			return typeParameters;
+		var generic = lamTable[body.exprArg0At(initId)].generic;
+		if (generic == null)
+			return typeParameters;
+		return typeParameters == null ? generic.parameters : typeParameters.concat(generic.parameters);
+	}
+
+	static function scanColumnarExpr(body:AstBody, id:AstExprId, dependencies:ScannedDependencies,
+			typeParameters:Null<Array<String>>):Void {
+		switch body.exprKindAt(id) {
+			case KAnnotatedExpression:
+				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
+				| KOr | KExtractor | KRange | KIndex:
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
+			case KNot | KPropagate | KNegate | KThrowExpression | KSpread | KTextOf | KPostfixIncrement:
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+			case KCapture | KNamedArgument:
+				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
+			case KConditional:
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprAuxAt(id), dependencies, typeParameters);
+			case KBlockExpression:
+				scanColumnarBlock(body, body.exprArg0At(id), body.exprArg1At(id), dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprAuxAt(id), dependencies, typeParameters);
+			case KAssignmentValue:
+				scanColumnarStmt(body, body.exprArg0At(id), dependencies, typeParameters);
+			case KCast:
+				var typeId = body.exprArg1At(id);
+				if (typeId >= 0)
+					scanAnnotation(body.typeAt(typeId), dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+			case KCheckType | KIsType:
+				scanAnnotation(body.typeAt(body.exprArg1At(id)), dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+			case KGenericCall:
+				var tStart = body.exprArg1At(id), tCount = body.exprAuxAt(id);
+				for (i in 0...tCount)
+					scanAnnotation(body.typeAt(body.poolAt(tStart + i)), dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+			case KSwitchExpression:
+				var def:AstExprId = body.exprArg1At(id);
+				if (def == AstExprId.NONE)
+					dependencies.optional.set(StdlibNames.UNMATCHED_VALUE, true);
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchExprCases;
+					if (caseTable != null)
+						for (i in 0...cCount) {
+							var sc = caseTable[cStart + i];
+							for (j in 0...sc.patternsCount)
+								scanColumnarExpr(body, body.poolAt(sc.patternsStart + j), dependencies, typeParameters);
+							if (sc.guardExpr != AstExprId.NONE)
+								scanColumnarExpr(body, sc.guardExpr, dependencies, typeParameters);
+							scanColumnarExpr(body, sc.resultExpr, dependencies, typeParameters);
+						}
+				}
+				if (def != AstExprId.NONE)
+					scanColumnarExpr(body, def, dependencies, typeParameters);
+			case KObjectLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count)
+					scanColumnarExpr(body, body.poolAt(start + i * 3 + 1), dependencies, typeParameters);
+			case KArrayLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count)
+					scanColumnarExpr(body, body.poolAt(start + i), dependencies, typeParameters);
+			case KMapLiteral:
+				dependencies.companionOwners.set("Map", true);
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count) {
+					var base = start + i * 3;
+					scanColumnarExpr(body, body.poolAt(base), dependencies, typeParameters);
+					scanColumnarExpr(body, body.poolAt(base + 1), dependencies, typeParameters);
+				}
+			case KArrayComprehension:
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+				var meta = body.exprAuxAt(id);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				if (cond != AstExprId.NONE)
+					scanColumnarExpr(body, cond, dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
+			case KMapComprehension:
+				dependencies.companionOwners.set("Map", true);
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+				var meta = body.exprAuxAt(id);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				if (cond != AstExprId.NONE)
+					scanColumnarExpr(body, cond, dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
+				scanColumnarExpr(body, body.poolAt(meta + 3), dependencies, typeParameters);
+			case KMember:
+				var member = body.strings[body.exprArg1At(id)];
+				scanEnumValueTool(member, dependencies);
+				scanColumnarOwner(body, body.exprArg0At(id), member, dependencies, typeParameters);
+			case KVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				var builtin = compiler.runtime.BuiltinMethods.staticOfPath(name);
+				if (builtin != null) {
+					builtinStatic(builtin, dependencies);
+				} else {
+					referenced(name, dependencies);
+					scanQualifiedDependency(name, dependencies);
+					if (name.indexOf(".") < 0 && isTypeName(name))
+						scanAnnotation(NamedType(name), dependencies, typeParameters);
+				}
+			case KMethodCall:
+				var name = body.strings[body.exprArg1At(id)];
+				var references = dependencies.references;
+				if (references != null)
+					references.methods.set(name, true);
+				scanLibraryMethod(name, dependencies);
+				scanColumnarOwner(body, body.exprArg0At(id), name, dependencies, typeParameters);
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var aStart = body.poolAt(meta), aCount = body.poolAt(meta + 1);
+					for (i in 0...aCount)
+						scanColumnarExpr(body, body.poolAt(aStart + i), dependencies, typeParameters);
+				}
+			case KCall:
+				var name = body.strings[body.exprArg0At(id)];
+				var receiver = compiler.runtime.BuiltinMethods.staticReceiverOf(name),
+					builtin = receiver == null ? compiler.runtime.BuiltinMethods.staticOfPath(name) : null;
+				if (receiver != null) {
+					builtinStatic(receiver, dependencies);
+					scanLibraryMethod(name.substr(name.lastIndexOf(".") + 1), dependencies);
+				} else if (builtin != null) {
+					builtinStatic(builtin, dependencies);
+				} else {
+					for (module in compiler.runtime.BuiltinMethods.modulesGivingLastOf(name))
+						dependencies.optional.set(module, true);
+					var dot = name.lastIndexOf(".");
+					if (dot > 0)
+						scanEnumValueTool(name.substr(dot + 1), dependencies);
+					referenced(name, dependencies);
+					addQualifiedOwner(name, dependencies);
+				}
+				var aStart = body.exprArg1At(id), aux = body.exprAuxAt(id);
+				var aCount = aux >= 0 ? aux >>> 1 : body.poolAt(~aux);
+				for (i in 0...aCount)
+					scanColumnarExpr(body, body.poolAt(aStart + i), dependencies, typeParameters);
+			case KClosureCall:
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+				var aStart = body.exprArg1At(id), aCount = body.exprAuxAt(id);
+				for (i in 0...aCount)
+					scanColumnarExpr(body, body.poolAt(aStart + i), dependencies, typeParameters);
+			case KNew:
+				var typeName = body.strings[body.exprArg0At(id)];
+				dependencies.required.set(typeName, true);
+				var references = dependencies.references;
+				if (references != null)
+					references.types.set(typeName, true);
+				var aStart = body.exprArg1At(id), aCount = body.exprAuxAt(id);
+				for (i in 0...aCount)
+					scanColumnarExpr(body, body.poolAt(aStart + i), dependencies, typeParameters);
+			case KNewGeneric:
+				var typeName = body.strings[body.exprArg0At(id)];
+				dependencies.required.set(typeName, true);
+				var references = dependencies.references;
+				if (references != null)
+					references.types.set(typeName, true);
+				var meta = body.exprArg1At(id);
+				var tStart = body.poolAt(meta), tCount = body.poolAt(meta + 1);
+				for (i in 0...tCount)
+					scanAnnotation(body.typeAt(body.poolAt(tStart + i)), dependencies, typeParameters);
+				var aStart = body.poolAt(meta + 2), aCount = body.poolAt(meta + 3);
+				for (i in 0...aCount)
+					scanColumnarExpr(body, body.poolAt(aStart + i), dependencies, typeParameters);
+			case KNewArray:
+				scanAnnotation(body.typeAt(body.exprArg0At(id)), dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
+			case KNativeLayoutQuery:
+				scanAnnotation(body.typeAt(body.exprArg1At(id)), dependencies, typeParameters);
+			case KKeyPathLiteral:
+				var root = body.typeAt(body.exprArg0At(id));
+				switch root {
+					case NamedType(name):
+						var candidate = name;
+						while (candidate.length > 0) {
+							dependencies.optional.set(candidate, true);
+							candidate = compiler.core.QualifiedName.parentOrEmpty(candidate);
+						}
+					default:
+						scanType(root, dependencies.required, dependencies.companionOwners, typeParameters,
+							mentionedIn(dependencies));
+				}
+			case KNewMap:
+				var key = body.typeAt(body.exprArg0At(id));
+				var value = body.typeAt(body.exprArg1At(id));
+				if (mayUseObjectMap(key, null))
+					dependencies.companionOwners.set("Map", true);
+				scanAnnotation(key, dependencies, typeParameters);
+				scanAnnotation(value, dependencies, typeParameters);
+			case KLambda:
+				var coldData = body.cold;
+				var lamTable = coldData == null ? null : coldData.lambdas;
+				if (lamTable != null) {
+					var lam = lamTable[body.exprArg0At(id)];
+					var generic = lam.generic;
+					if (generic != null) {
+						typeParameters = typeParameters == null
+							? generic.parameters : typeParameters.concat(generic.parameters);
+						for (constraint in generic.constraints)
+							scanAnnotation(constraint.type, dependencies, typeParameters);
+					}
+					for (argument in lam.arguments)
+						scanAnnotation(body.typeAt(argument.type), dependencies, typeParameters);
+				}
+				scanColumnarBlock(body, body.exprArg1At(id), body.exprAuxAt(id), dependencies, typeParameters);
+			default:
+		}
+	}
+
+	static function scanColumnarOwner(body:AstBody, objectId:AstExprId, member:String,
+			dependencies:ScannedDependencies, typeParameters:Null<Array<String>>):Void {
+		if (body.exprKindAt(objectId) == AstExprKind.KVariable) {
+			var owner = body.strings[body.exprArg0At(objectId)];
+			var builtin = compiler.runtime.BuiltinMethods.staticOfPath(owner)
+				?? compiler.runtime.BuiltinMethods.staticOf(owner, member);
+			if (builtin != null) {
+				builtinStatic(builtin, dependencies);
+			} else if (owner.indexOf(".") > 0 || isTypeName(owner)) {
+				referenced(owner + "." + member, dependencies);
+				scanQualifiedDependency(owner, dependencies);
+			} else {
+				scanColumnarExpr(body, objectId, dependencies, typeParameters);
+			}
+		} else {
+			scanColumnarExpr(body, objectId, dependencies, typeParameters);
+		}
+	}
 	public static function scanStatement(s:AstStatement, dependencies:ScannedDependencies,
 			?typeParameters:Array<String>):Void
 		switch s {

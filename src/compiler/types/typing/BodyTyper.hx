@@ -458,7 +458,7 @@ class BodyTyper implements BodyTyping {
 		var statements:Array<TypedStatement> = EMPTY_STATEMENTS;
 		var decodedEarly:Null<Array<TypedStatement>> = null;
 		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
-		if (fn.body.statements.length > 0) {
+		if (!fn.body.isEmpty()) {
 			var b = pushBuilder(specializedName == null && closureParameters.length > 0 ? context.borrowedArguments
 				: null);
 			usedBuilder = b;
@@ -527,7 +527,7 @@ class BodyTyper implements BodyTyping {
 					compactBody = map.mapTypedBody(compactBody);
 			}
 			if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
-				if (compiler.types.analysis.AstScan.returns(fn.body.statements))
+				if (compiler.types.analysis.AstScan.returnsBody(fn.body))
 					fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
 						fn.span);
 				if (!ControlFlow.alwaysExitsBody(compactBody, (type, cases) -> this.exhaustiveSwitch(type, cases)))
@@ -578,7 +578,7 @@ class BodyTyper implements BodyTyping {
 			}
 			statements = inference == null ? settleMonomorphs(monomorphs, typedStatements) : typedStatements;
 			if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
-				if (compiler.types.analysis.AstScan.returns(fn.body.statements))
+				if (compiler.types.analysis.AstScan.returnsBody(fn.body))
 					fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
 						fn.span);
 				if (!ControlFlow.alwaysExits(statements, (type, cases) -> this.exhaustiveSwitch(type, cases)))

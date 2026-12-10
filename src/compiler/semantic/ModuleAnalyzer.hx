@@ -754,8 +754,7 @@ class ModuleAnalyzer {
 		for (fn in functions) {
 			var parameters = ownerParameters.length == 0 ? fn.typeParameters
 				: ownerParameters.concat(fn.typeParameters ?? []);
-			for (statement in fn.body.statements)
-				DependencyScanner.scanStatement(statement, dependencies, parameters);
+			DependencyScanner.scanBody(fn.body, dependencies, parameters);
 			// A default value is read where the function is called, but it names what the module needs as a body does.
 			for (argument in fn.arguments)
 				if (argument.defaultValue != null)

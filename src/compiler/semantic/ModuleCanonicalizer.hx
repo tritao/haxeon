@@ -590,7 +590,7 @@ class ModuleCanonicalizer {
 		}
 		return AstFunctions.copy(method, method.name, false, method.metadata, method.typeParameters, typeConstraints,
 			arguments,
-			canonicalType(method.result, aliases, parameters), new AstBody(statements), method.span);
+			canonicalType(method.result, aliases, parameters), AstBody.of(statements), method.span);
 	}
 
 	public static function canonicalConstraints(constraints:Null<Array<AstTypeConstraint>>,

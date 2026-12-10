@@ -7,6 +7,9 @@ import compiler.core.Source.SourceSpan;
 import compiler.ffi.NativeLayout;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.NativeConvention;
 import compiler.types.TypedAst.TypedNative;
@@ -28,13 +31,13 @@ class ExternTyper {
 			?resultOverride:CompilerType,
 			allowStubBody:Bool = false):TypedNative {
 		// A function `@:hlNative` binds keeps its body, which is only checked (`AstFunctions.bindingNative`).
-		if (fn.body.statements.length != 0 && !compiler.syntax.AstFunctions.hasMetadata(fn, "hlNative")) {
+		if (!fn.body.isEmpty() && !compiler.syntax.AstFunctions.hasMetadata(fn, "hlNative")) {
 			if (!allowStubBody)
 				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, 'Extern function "${fn.name}" cannot have a body',
 					fn.span);
 			// In a class whose `@:hlNative` names a library every static is a native, so its body never runs: it may only be
 			// the stub stock Haxe needs. Code there would be silently replaced by a native of the same name.
-			if (!isStubBody(fn.body.statements))
+			if (!isStubBody(fn.body))
 				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 					'Function "${fn.name}" is a native of its class\'s @:hlNative library, so its body never runs; '
 					+ 'move it out of the class, or leave only a stub (`return null;`, another literal, or nothing)',
@@ -111,10 +114,34 @@ class ExternTyper {
 	}
 
 	/** A native's stub body: nothing, or the return of a literal, cast or not (`return cast null;` where null is not a value). */
-	static function isStubBody(statements:Array<compiler.syntax.Ast.AstStatement>):Bool
-		return statements.length == 0 || statements.length == 1 && switch statements[0] {
-			case ReturnVoid(_): true;
-			case Return(Cast(value, _, _), _) | Return(value, _): isLiteral(value);
+	public static function isStubBody(body:AstBody):Bool {
+		var count = body.rootStatementCount();
+		if (count == 0)
+			return true;
+		if (count != 1)
+			return false;
+		if (!body.isColumnar)
+			return switch body.statements[0] {
+				case ReturnVoid(_): true;
+				case Return(Cast(value, _, _), _) | Return(value, _): isLiteral(value);
+				default: false;
+			};
+		var stmt = body.rootStmtId(0);
+		return switch body.stmtKindAt(stmt) {
+			case SReturnVoid: true;
+			case SReturn:
+				var value:AstExprId = body.stmtArg0At(stmt);
+				if (body.exprKindAt(value) == AstExprKind.KCast)
+					value = body.exprArg0At(value);
+				isColumnarLiteral(body.exprKindAt(value));
+			default: false;
+		};
+	}
+
+	static inline function isColumnarLiteral(kind:AstExprKind):Bool
+		return switch kind {
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
+				| KNullLiteral: true;
 			default: false;
 		};
 

@@ -1472,7 +1472,7 @@ class SemanticAssembly {
 				for (method in canonicalEnum.methods) {
 					var qualified = canonicalEnum.name + "." + method.name;
 					localFunctions.push(AstFunctions.withName(method, qualified));
-					LambdaCollector.collect(method.body.statements, qualified, name, localGenerated);
+					LambdaCollector.collectBody(method.body, qualified, name, localGenerated);
 				}
 		}
 		for (abstractDecl in ast.abstracts) {
@@ -1482,7 +1482,7 @@ class SemanticAssembly {
 			for (method in canonicalAbstract.methods) {
 				var qualified = canonicalAbstract.name + "." + method.name;
 				localFunctions.push(AstFunctions.withName(method, qualified));
-				LambdaCollector.collect(method.body.statements, qualified, name, localGenerated);
+				LambdaCollector.collectBody(method.body, qualified, name, localGenerated);
 			}
 		}
 		var functionUses:Array<AliasTable.ModuleNamespaceUse> = [];
@@ -1497,7 +1497,7 @@ class SemanticAssembly {
 		for (canonical in canonicalFunctions) {
 			localFunctions.push(canonical);
 			localProgramFunctions.push(canonical);
-			LambdaCollector.collect(canonical.body.statements, canonical.name, name, localGenerated);
+			LambdaCollector.collectBody(canonical.body, canonical.name, name, localGenerated);
 		}
 		for (classDecl in ast.classes) {
 			var className = ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
@@ -1520,7 +1520,7 @@ class SemanticAssembly {
 					className + "." + method.name, classAliases);
 				localFunctions.push(canonical);
 				classMethods.push(AstFunctions.withName(canonical, method.name));
-				LambdaCollector.collect(canonical.body.statements, canonical.name, name, localGenerated);
+				LambdaCollector.collectBody(canonical.body, canonical.name, name, localGenerated);
 			}
 			var canonicalFields:Array<compiler.syntax.Ast.AstField> = [];
 			for (field in classDecl.fields) {

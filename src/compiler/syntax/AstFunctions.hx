@@ -160,7 +160,7 @@ class AstFunctions {
 			typeConstraints:Null<Array<AstTypeConstraint>>, arguments:Array<AstArgument>,
 			result:AstType, statements:Array<AstStatement>):AstFunction
 		return copy(fn, name, fn.isStatic, fn.metadata, fn.typeParameters, typeConstraints, arguments, result,
-			new AstBody(statements), fn.span);
+			AstBody.of(statements), fn.span);
 
 	public static inline function withName(fn:AstFunction, name:String):AstFunction
 		return copy(fn, name, fn.isStatic, fn.metadata, fn.typeParameters, fn.typeConstraints, fn.arguments, fn.result,

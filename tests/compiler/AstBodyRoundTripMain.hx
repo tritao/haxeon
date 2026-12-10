@@ -1,12 +1,17 @@
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import compiler.semantic.DependencyScanner;
+import compiler.semantic.LambdaCollector;
+import compiler.semantic.ScannedDependencies;
 import compiler.syntax.Ast;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstChildren;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
+import compiler.types.analysis.AstScan;
+import compiler.types.typing.ExternTyper;
 import sys.io.File;
 
 /**
@@ -691,6 +696,58 @@ class AstBodyRoundTripMain {
 		assert(threw, "reading released AstBody.statements must throw InternalError");
 	}
 
+	static function assertMapEq(a:Map<String, Bool>, b:Map<String, Bool>, label:String):Void {
+		for (k in a.keys())
+			assert(b.exists(k), '$label: columnar missing key "$k"');
+		for (k in b.keys())
+			assert(a.exists(k), '$label: columnar extra key "$k"');
+	}
+
+	static function assertScannerParity(legacy:AstBody, encoded:AstBody, label:String):Void {
+		assert(legacy.isEmpty() == encoded.isEmpty(), '$label: isEmpty mismatch');
+		assert(legacy.rootStatementCount() == encoded.rootStatementCount(), '$label: rootStatementCount mismatch');
+
+		// DependencyScanner parity (including BodyReferences).
+		var treeDeps = new ScannedDependencies(true);
+		var colDeps = new ScannedDependencies(true);
+		DependencyScanner.scanBody(legacy, treeDeps);
+		DependencyScanner.scanBody(encoded, colDeps);
+		assertMapEq(treeDeps.required, colDeps.required, '$label: deps.required');
+		assertMapEq(treeDeps.optional, colDeps.optional, '$label: deps.optional');
+		assertMapEq(treeDeps.companionOwners, colDeps.companionOwners, '$label: deps.companionOwners');
+		var treeRef = treeDeps.references;
+		var colRef = colDeps.references;
+		if (treeRef != null && colRef != null) {
+			assertMapEq(treeRef.names, colRef.names, '$label: refs.names');
+			assertMapEq(treeRef.types, colRef.types, '$label: refs.types');
+			assertMapEq(treeRef.methods, colRef.methods, '$label: refs.methods');
+		}
+
+		// LambdaCollector parity.
+		var treeLambdas:Map<String, Map<String, Bool>> = [];
+		var colLambdas:Map<String, Map<String, Bool>> = [];
+		LambdaCollector.collectBody(legacy, label, "TestMod", treeLambdas);
+		LambdaCollector.collectBody(encoded, label, "TestMod", colLambdas);
+		var treeMod = treeLambdas.get("TestMod");
+		var colMod = colLambdas.get("TestMod");
+		if (treeMod == null)
+			assert(colMod == null, '$label: columnar found extra lambdas');
+		else {
+			assert(colMod != null, '$label: columnar missed lambdas');
+			if (colMod != null)
+				assertMapEq(treeMod, colMod, '$label: lambdas');
+		}
+
+		// AstScan parity.
+		assert(AstScan.returnsBody(legacy) == AstScan.returnsBody(encoded), '$label: AstScan.returnsBody mismatch');
+		assert(AstScan.returnsValueBody(legacy) == AstScan.returnsValueBody(encoded),
+			'$label: AstScan.returnsValueBody mismatch');
+
+		// ExternTyper.isStubBody parity.
+		assert(ExternTyper.isStubBody(legacy) == ExternTyper.isStubBody(encoded),
+			'$label: ExternTyper.isStubBody mismatch');
+	}
+
 	static function collectBodies(program:AstProgram, out:Array<{name:String, body:AstBody}>):Void {
 		for (fn in program.functions)
 			out.push({name: fn.name, body: fn.body});
@@ -740,6 +797,7 @@ class AstBodyRoundTripMain {
 					'$path:${entry.name}: walkedStmts ($walkedStmts) != stmtCount (${encoded.stmtCount()})');
 				assert(walkedExprs == encoded.exprCount,
 					'$path:${entry.name}: walkedExprs ($walkedExprs) != exprCount (${encoded.exprCount})');
+				assertScannerParity(entry.body, encoded, '$path:${entry.name}');
 
 				totalBodies++;
 				totalStmts += encoded.stmtCount();

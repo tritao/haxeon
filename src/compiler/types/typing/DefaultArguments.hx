@@ -95,6 +95,14 @@ class DefaultArguments {
 	/** `fn` with the prologue of `withPrologue`; `types` are its arguments'. */
 	public static function withFunctionPrologue(fn:AstFunction, types:Array<CompilerType>,
 			relations:TypeRelations):AstFunction {
+		var hasCalleeDefault = false;
+		for (index in 0...fn.arguments.length)
+			if (filledByCallee(fn.arguments[index], types[index], relations)) {
+				hasCalleeDefault = true;
+				break;
+			}
+		if (!hasCalleeDefault)
+			return fn;
 		var statements = withPrologue(fn.arguments, types, fn.body.statements, relations);
 		return statements == fn.body.statements ? fn : AstFunctions.copy(fn, fn.name, fn.isStatic, fn.metadata,
 			fn.typeParameters, fn.typeConstraints, fn.arguments, fn.result, new AstBody(statements), fn.span);
