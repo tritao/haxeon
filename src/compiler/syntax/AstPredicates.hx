@@ -92,6 +92,28 @@ class AstPredicates {
 	/** The metadata that marks an escaping argument, without its `@:`. */
 	public static inline final ESCAPING_METADATA = "escaping";
 
+	/** The metadata that marks a closure parameter invoked concurrently across worker threads (ADR 0039). */
+	public static inline final PARALLEL_METADATA = "parallel";
+
+	/** The metadata that marks a type or static field as safe for concurrent access across threads (ADR 0039). */
+	public static inline final THREAD_SAFE_METADATA = "threadSafe";
+
+	/** Whether `metadata` holds `@:parallel`. */
+	public static function marksParallel(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool
+		return hasMetadata(metadata, PARALLEL_METADATA);
+
+	/** Whether `metadata` holds `@:threadSafe`. */
+	public static function marksThreadSafe(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool
+		return hasMetadata(metadata, THREAD_SAFE_METADATA);
+
+	static function hasMetadata(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>, name:String):Bool {
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == name)
+					return true;
+		return false;
+	}
+
 	/**
 	 * Whether `argument`'s type is made nullable, by Haxe's rule: `?x:Int` and `?x:Int = 7` are `Null<Int>`, as is
 	 * `x:Int = null`; `x:Int = 7` is `Int`.

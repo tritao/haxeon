@@ -739,6 +739,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var bodyTransitionDoneAt = Sys.time() * 1000.0;
 		var result:TypedProgram = assembler.assemble(typedEnums, typedInterfaces, typedClasses, typedFunctions,
 			typedNatives, nativeTypeDescriptors);
+		compiler.types.analysis.ParallelSafetyChecker.check(semantic.program, result);
 		var assemblyDoneAt = Sys.time() * 1000.0;
 		var allocationAfterAssembly = AllocationMeter.sample();
 		semantic.lifecycle.advanceAll(Finalized);

@@ -1,0 +1,167 @@
+import compiler.CompileOptions;
+import compiler.Compiler;
+import compiler.core.Diagnostic.CompileError;
+
+/**
+ * Verifies ADR 0039 Step 2 (`ParallelSafetyChecker`):
+ * - Valid `@:parallel` closures reading captured data, writing disjoint `out[index] = ...`, reading `static final`
+ *   immutables, and using `@:threadSafe` types compile cleanly.
+ * - Mutating captured locals, maps, or arrays (non-index writes / `push`) inside a `@:parallel` closure is rejected.
+ * - Transitive writes/reads of unsynchronized `static var` or mutations of `static final` containers are rejected.
+ */
+class ParallelSafetyMain {
+	static final PRELUDE =
+		'
+		@:threadSafe
+		class SafeCounter {
+			public var value = 0;
+			public function new() {}
+			public function bump():Void value++;
+		}
+
+		class Pool {
+			public static function forEach(count:Int, @:parallel @:escaping work:Int->Void):Void {
+				for (i in 0...count)
+					work(i);
+			}
+		}
+		';
+
+	public static function main():Void {
+		expectPass("valid parallel reads, disjoint out[i], static final, @:threadSafe", PRELUDE
+			+ '
+			class App {
+				static final SCALE = 3;
+				static final safeCounter = new SafeCounter();
+
+				public static function main():Int {
+					var input = [1, 2, 3, 4];
+					var out = [0, 0, 0, 0];
+					var lookup:Map<String, Int> = ["a" => 10];
+					var counter = new SafeCounter();
+					Pool.forEach(4, i -> {
+						var base = lookup.get("a");
+						out[i] = input[i] * SCALE + (base == null ? 0 : base);
+						counter.bump();
+						safeCounter.bump();
+					});
+					return out[0];
+				}
+			}
+		');
+
+		expectFail("captured scalar mutation", "captured", PRELUDE
+			+ '
+			class App {
+				public static function main():Int {
+					var total = 0;
+					Pool.forEach(4, i -> {
+						total += i;
+					});
+					return total;
+				}
+			}
+		');
+
+		expectFail("captured map mutation", 'captured "cache"', PRELUDE
+			+ '
+			class App {
+				public static function main():Int {
+					var cache:Map<String, Int> = [];
+					Pool.forEach(4, i -> {
+						cache.set("k", i);
+					});
+					return 0;
+				}
+			}
+		');
+
+		expectFail("captured array push", "captured array", PRELUDE
+			+ '
+			class App {
+				public static function main():Int {
+					var out:Array<Int> = [];
+					Pool.forEach(4, i -> {
+						out.push(i);
+					});
+					return out.length;
+				}
+			}
+		');
+
+		expectFail("captured array non-index write", "non-index offset", PRELUDE
+			+ '
+			class App {
+				public static function main():Int {
+					var out = [0, 0, 0, 0];
+					Pool.forEach(4, i -> {
+						out[0] = i;
+					});
+					return out[0];
+				}
+			}
+		');
+
+		expectFail("transitive static var write", "unsynchronized static field", PRELUDE
+			+ '
+			class App {
+				static var lastVersion = 0;
+
+				static function nextVersion():Int {
+					lastVersion = lastVersion + 1;
+					return lastVersion;
+				}
+
+				public static function main():Int {
+					var out = [0, 0, 0, 0];
+					Pool.forEach(4, i -> {
+						out[i] = nextVersion();
+					});
+					return out[0];
+				}
+			}
+		');
+
+		expectFail("transitive static final array mutation", "static final", PRELUDE
+			+ '
+			class App {
+				static final scratch:Array<Int> = [];
+
+				static function record(v:Int):Void {
+					scratch.push(v);
+				}
+
+				public static function main():Int {
+					Pool.forEach(4, i -> {
+						record(i);
+					});
+					return scratch.length;
+				}
+			}
+		');
+
+		Sys.println("PASS: ParallelSafetyChecker enforces ADR 0039 capture and static-state rules");
+	}
+
+	static function expectPass(label:String, source:String):Void {
+		var session = new Compiler("stdlib");
+		session.options = new CompileOptions();
+		session.update("App.hx", source);
+		session.compile("App");
+	}
+
+	static function expectFail(label:String, expectedSnippet:String, source:String):Void {
+		var session = new Compiler("stdlib");
+		session.options = new CompileOptions();
+		session.update("App.hx", source);
+		try {
+			session.compile("App");
+		} catch (error:CompileError) {
+			for (diag in error.diagnostics)
+				if (diag.message.indexOf(expectedSnippet) >= 0)
+					return;
+			throw 'Case "$label" failed with unexpected diagnostics: ${[for (d in error.diagnostics) d.message].join("; ")}';
+		}
+		throw 'Case "$label" unexpectedly compiled without a @:parallel safety error';
+	}
+}
