@@ -1,0 +1,270 @@
+package compiler.ir.pipeline;
+
+import compiler.ir.gen.IrGenerator;
+import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrFunction;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.ir.passes.values.IrInlineValueLayout;
+import compiler.types.DeclarationIndex.DeclarationId;
+import compiler.types.Type.NominalKind;
+import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
+import compiler.types.TypedAst.TypedProgram;
+import compiler.types.TypedAst.TypedStatement;
+
+/**
+ * Synthesizes compiler-generated IR functions for static initialization (`__init`), live field
+ * migration (`__liveinit`), and anonymous structure printing (`__string`).
+ */
+class IrProgramInitializers {
+	/**
+	 * The boot functions: `__init` runs every class's `__init__`, then the static field initializers, in bounded parts, in the
+	 * order Haxe runs them (`StaticInitializationOrder`). `classOrder` names the classes in module order; without it the typed
+	 * program's order is used. Each class the order reaches in a loop is Haxe's warning, added to `warnings` when given.
+	 *
+	 * With `generated`, a function made from typed fields is asked for by its key, with the fields it initializes, so a session can
+	 * give the one it made from the same fields (`FrontendCompilation.bootFunction`): a typed field is the same object while its
+	 * initializer's unit is current, and a field belongs to one class.
+	 */
+	public static function staticInitializersFrom(generator:IrGenerator, typed:TypedProgram,
+			classOrder:Null<Array<String>>,
+			program:Array<IrFunction>, descriptors:Array<compiler.types.TypeDescriptorContents>,
+			?warnings:Array<compiler.core.Diagnostic>,
+			?references:IrFunction->StaticInitializationOrder.IrStaticReferences,
+			?generated:(String, Array<compiler.types.TypedAst.TypedField>,
+		() -> IrFunction) -> IrFunction,
+			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
+			checks:Bool = false,
+			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept):Array<IrFunction> {
+		function made(key:String, from:Array<compiler.types.TypedAst.TypedField>, make:() -> IrFunction):IrFunction
+			return generated == null ? make() : generated(key, from, make);
+		function assign(classDecl:compiler.types.TypedAst.TypedClass,
+				field:compiler.types.TypedAst.TypedField):TypedStatement
+			return TStaticFieldAssign(classDecl.name, field.name, field.initializer, field.span);
+		function hasInit(field:compiler.types.TypedAst.TypedField):Bool
+			return field.initializer != null || field.hasStoredInitializer == true;
+		var probes:Map<String, IrFunction> = [];
+		for (classDecl in typed.classes)
+			for (field in classDecl.fields)
+				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && hasInit(field)) {
+					var global = classDecl.name + "." + field.name;
+					// Named for its field: a probe is never emitted, and a session keeps each by its name.
+					var probe = "__init$probe:" + global;
+					probes.set(global, made(probe, [field],
+						() -> initializerFunction(generator, probe, [assign(classDecl, field)], field.span)));
+				}
+		var ordered = orderedClasses(typed.classes, classOrder),
+			classes:Array<compiler.types.TypedAst.TypedClass> = [],
+			loops:Array<compiler.types.TypedAst.TypedClass> = [],
+			inits:Array<IrFunction> = [];
+		function work():Void {
+			var defined = new IrFunctionIndex("static-initialization", program, column),
+				initialization = StaticInitializationOrder.of(ordered, probes, defined, references);
+			classes = initialization.order;
+			loops = initialization.loops;
+			inits = [];
+			for (classDecl in classes) {
+				var init = defined.get(StaticInitializationOrder.initFunction(classDecl.name));
+				if (init != null)
+					inits.push(init);
+			}
+		}
+		if (kept != null && kept.holds(ordered, probes, program)) {
+			if (checks) {
+				work();
+				kept.check(ordered, classes, loops, inits);
+			}
+			classes = kept.orderOf(ordered);
+			loops = kept.loopsOf(ordered);
+			inits = kept.inits;
+		} else {
+			work();
+			if (kept != null)
+				kept.keep(ordered, probes, program, classes, loops, inits);
+		}
+		if (warnings != null)
+			for (classDecl in loops)
+				warnings.push(StaticInitializationOrder.loopWarning(classDecl));
+		var functions:Array<IrFunction> = [],
+			statements:Array<TypedStatement> = [],
+			fields:Array<compiler.types.TypedAst.TypedField> = [],
+			spans:Array<compiler.core.Source.SourceSpan> = [];
+		// Static method closures must exist when class initialization begins, including calls from __init__.
+		for (classDecl in classes)
+			for (field in classDecl.fields)
+				if (field.isStatic && field.isDynamicMethod == true && hasInit(field)) {
+					var name = "__init$method" + functions.length;
+					functions.push(made(name, [field],
+						() -> initializerFunction(generator, name, [assign(classDecl, field)], field.span)));
+				}
+		for (classDecl in classes)
+			for (field in classDecl.fields)
+				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && hasInit(field)) {
+					spans.push(field.span);
+					fields.push(field);
+					statements.push(assign(classDecl, field));
+				}
+		// The type descriptors the program reads come first: a static initializer can read one.
+		if (descriptors.length > 0) {
+			var descriptorInits = typeDescriptors != null ? typeDescriptors.initializersOf(descriptors,
+				checks) : compiler.ir.passes.objects.IrTypeDescriptors.initializers(descriptors);
+			functions = descriptorInits.concat(functions);
+		}
+		if (statements.length == 0 && inits.length == 0 && functions.length == 0)
+			return [];
+		var bindingCount = functions.length;
+		for (offset in 0...Std.int((statements.length + 7) / 8)) {
+			var start = offset * 8, name = "__init$part" + offset;
+			functions.push(made(name, fields.slice(start, start + 8),
+				() -> initializerFunction(generator, name, statements.slice(start, start + 8), spans[start])));
+		}
+		var calls =
+			[for (fn in functions.slice(0, bindingCount).concat(inits).concat(functions.slice(bindingCount))) fn.name];
+		// Made from names alone, it is made every build: a session keeps last build's while it is the same.
+		// Returns no call's value, so a call the prune finds does nothing can go (`IrEntryPrune.run`).
+		var bindings = new IrBuilder();
+		for (name in calls)
+			bindings.call(name, [], Void);
+		bindings.returnValue(bindings.constVoid());
+		functions.unshift(bindings.finish("__init", Void, Ordinary));
+		return functions;
+	}
+
+	/**
+	 * For a live build: a function per class that runs the declaration initializers of the class's fields the running module
+	 * does not have yet, on an instance made before they existed. A patch that adds those fields runs it on every live
+	 * instance of the class and its subclasses (`hl_module_patch_migrate`); instances made later run the initializers in
+	 * their constructor as usual. Existing instances get the initializer, never a constructor rerun:
+	 * a field a constructor assigns keeps its zero value. `published(class)` tells whether the running module has the class,
+	 * `publishedField(class, field)` whether it has the field; a class it lacks needs no migration.
+	 */
+	public static function liveInitializersFrom(generator:IrGenerator, typed:TypedProgram, published:String->Bool,
+			publishedField:(String, String) -> Bool):Array<IrFunction> {
+		var functions:Array<IrFunction> = [],
+			values:Map<String, Bool> = [for (entry in typed.classes) if (entry.isValue) entry.name => true];
+		for (classDecl in typed.classes) {
+			if (classDecl.isValue || classDecl.isNativeValue || !published(classDecl.name))
+				continue;
+			var statements:Array<TypedStatement> = [];
+			for (field in classDecl.fields) {
+				var initializer = field.initializer;
+				var publishedName = switch generator.lowerType(field.type) {
+					case Nullable(Obj(name)) if (values.exists(name)):
+						IrInlineValueLayout.slotName(field.name, [], true);
+					case type if (IrNullableScalarFlow.inner(type) != null
+						&& IrProgramDeclarations.selectedNativeLayout(classDecl.nativeLayouts,
+						typed.nativeAbiTarget) == null):
+						IrInlineValueLayout.fieldSlot(field.name, true);
+					default: field.name;
+				};
+				if (field.isStatic || initializer == null || !IrProgramDeclarations.hasPhysicalStorage(field)
+					|| publishedField(classDecl.name, publishedName))
+					continue;
+				statements.push(TFieldAssign(new TypedExpression(TLocal(TypedLocal.RECEIVER),
+					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []), field.span), field.name,
+					initializer, field.span));
+			}
+			if (statements.length > 0)
+				functions.push(generator.generateFunction({
+					name: classDecl.name + "."
+						+ IrProgramAssembler.LIVE_INITIALIZER,
+					// Made by the compiler, so it says what it is (`IrProviders.check`).
+					role: OtherFunction,
+					owner: classDecl.name,
+					isStatic: false,
+					// Gives it a receiver without a prototype slot, as a constructor has.
+					isConstructor: true,
+					arguments: [],
+					result: TVoid,
+					statements: statements,
+					cells: [],
+					cellCaptures: [],
+					span: classDecl.span
+				}));
+		}
+		return functions;
+	}
+
+	/** The function that prints a value of the anonymous structure type `name` (see `anonymousString`). */
+	public static inline function anonymousStringName(name:String):String
+		return name + ".__string";
+
+	/**
+	 * The `__string` method of an anonymous structure type: `{a : 1, b : x}`, its fields in layout order (as Reflect.fields lists
+	 * them), each as Std.string converts it, as Haxe prints a structure. It is a runtime method only, with no `toString` field, so
+	 * Haxe code and Reflect do not see it; every backend's printer calls it as it calls a class's toString, and reachability keeps
+	 * it only for structures that are created while something converts values to strings. Only for a compile with the
+	 * `__std_string` intrinsic, as `structureObject` gives them (see `FrontendCompilation.printsStructures`).
+	 */
+	public static function anonymousString(generator:IrGenerator,
+			anonymous:compiler.types.TypedAst.TypedAnonymous):IrFunction {
+		var span = new compiler.core.Source.SourceSpan(new compiler.core.Source.SourceFile("<generated>", ""), 0, 0),
+			self = new TypedExpression(TLocal(TypedLocal.RECEIVER), TAnonymous(anonymous.name, anonymous.fields),
+				span);
+		function text(value:String):TypedExpression
+			return new TypedExpression(TStringLiteral(value), TString, span);
+		function join(left:TypedExpression, right:TypedExpression):TypedExpression
+			return new TypedExpression(TAdd(left, right), TString, span);
+		var line = text("{");
+		for (index in 0...anonymous.fields.length) {
+			var field = anonymous.fields[index],
+				value = new TypedExpression(TField(self, field.name), field.type, span);
+			line = join(line, text((index > 0 ? ", " : "") + field.name + " : "));
+			line = join(line, new TypedExpression(TCall("__std_string", [
+				new TypedExpression(TToDynamic(value), TDynamic, span)
+			]), TString, span));
+		}
+		return generator.generateFunction({
+			name: anonymousStringName(anonymous.name),
+			role: ProviderFunction(TAnonymous(anonymous.name, anonymous.fields),
+				compiler.core.Provides.ProviderOperation.StructureString),
+			owner: anonymous.name,
+			isStatic: false,
+			isConstructor: false,
+			arguments: [],
+			result: TString,
+			statements: [TReturn(join(line, text("}")), span)],
+			cells: [],
+			cellCaptures: [],
+			span: span
+		});
+	}
+
+	static function initializerFunction(generator:IrGenerator, name:String, statements:Array<TypedStatement>,
+			span:compiler.core.Source.SourceSpan):IrFunction
+		return generator.generateFunction({
+			name: name,
+			role: UserFunction,
+			owner: null,
+			isStatic: true,
+			isConstructor: false,
+			arguments: [],
+			result: TVoid,
+			statements: statements,
+			cells: [],
+			cellCaptures: [],
+			span: span
+		});
+
+	static function orderedClasses(classes:Array<compiler.types.TypedAst.TypedClass>,
+			?order:Array<String>):Array<compiler.types.TypedAst.TypedClass> {
+		if (order == null)
+			return classes;
+		var byName:Map<String, compiler.types.TypedAst.TypedClass> = [];
+		for (classDecl in classes)
+			byName.set(classDecl.name, classDecl);
+		var result:Array<compiler.types.TypedAst.TypedClass> = [],
+			seen:Map<String, Bool> = [];
+		for (name in order) {
+			if (byName.exists(name)) {
+				var classDecl = byName.get(name);
+				result.push(classDecl);
+				seen.set(name, true);
+			}
+		}
+		for (classDecl in classes)
+			if (!seen.exists(classDecl.name))
+				result.push(classDecl);
+		return result;
+	}
+}

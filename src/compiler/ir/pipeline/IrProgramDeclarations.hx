@@ -1,0 +1,442 @@
+package compiler.ir.pipeline;
+
+import compiler.core.InternalError;
+import compiler.core.StdlibNames;
+import compiler.ir.gen.IrGenerator;
+import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.model.Ir.IrEnum;
+import compiler.ir.model.Ir.IrInterface;
+import compiler.ir.model.Ir.IrNative;
+import compiler.ir.model.Ir.IrObject;
+import compiler.ir.model.Ir.IrObjectField;
+import compiler.ir.model.Ir.IrObjectFieldNativeLayout;
+import compiler.ir.model.Ir.IrObjectMethod;
+import compiler.ir.model.Ir.IrStaticField;
+import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.IrTypeTools;
+import compiler.ir.passes.enums.IrInlineEnumLayout;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.types.DeclarationIndex.DeclarationId;
+import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
+import compiler.types.TypeRelations;
+import compiler.types.TypedAst.TypedNativeLayout;
+import compiler.types.TypedAst.TypedProgram;
+
+/**
+ * Lowers typed declarations into IR program tables: objects, interfaces, enums, natives, C natives,
+ * static fields, reflection lists, and native field layouts.
+ */
+class IrProgramDeclarations {
+	/**
+	 * The objects of `typed`'s classes, by name, each to its declaration's name: a specialization's is its generic's. A class of
+	 * the `runtime` package is how a value is represented (a structure on Wasm, a class value), never the class of a value.
+	 */
+	public static function classDeclarations(typed:TypedProgram):Map<String, String>
+		return [
+			for (classDecl in typed.classes)
+				if (!classDecl.isNativeValue && !classDecl.isValue
+				&& !StringTools.startsWith(classDecl.specializationOrigin ?? classDecl.name, "runtime."))
+				classDecl.name => classDecl.specializationOrigin ?? classDecl.name
+		];
+
+	/** `typed`'s enums, by name, each to its declaration's name: a specialization's is its generic's. */
+	public static function enumDeclarations(typed:TypedProgram):Map<String, String>
+		return [for (enumDecl in typed.enums) enumDecl.name => enumDecl.specializationOrigin ?? enumDecl.name];
+
+	/**
+	 * Objects `Reflect` may inspect by field name: classes and anonymous records, not closure storage. `kept` are the structures the
+	 * program has besides the typed program's: those only units a warm build did not type met.
+	 */
+	public static function reflectableObjectsFrom(typed:TypedProgram,
+			?kept:Array<compiler.types.TypedAst.TypedAnonymous>):Array<String> {
+		var names = [for (classDecl in typed.classes) if (!classDecl.isNativeValue) classDecl.name];
+		for (anonymous in typed.anonymousTypes)
+			names.push(anonymous.name);
+		if (kept != null)
+			for (anonymous in kept)
+				names.push(anonymous.name);
+		// The order reaches the generated reflection functions, and a typed program lists its classes in the order they were typed in:
+		// a warm build and a fresh one must see the same list.
+		names.sort(Reflect.compare);
+		return names;
+	}
+
+	public static function nativesFrom(generator:IrGenerator, typed:TypedProgram):Array<IrNative>
+		return [for (native in typed.natives)
+			if ((switch (native.convention) {
+				case HashLinkNative: true;
+				default: false;
+			})) {
+				name: native.name,
+				library: native.library,
+				symbol: native.symbol,
+				arguments: [for (argument in native.arguments) generator.lowerType(argument)],
+				result: generator.lowerType(native.result)
+			}];
+
+	public static function cNativesFrom(generator:IrGenerator, typed:TypedProgram):Array<IrCNative> {
+		var result:Array<IrCNative> = [];
+		for (native in typed.natives)
+			switch native.convention {
+				case CNative(signature, blocking):
+					result.push({
+						name: native.name,
+						library: native.library,
+						symbol: native.symbol,
+						signature: signature,
+						pointerOwnership: "unspecified",
+						pointerRelease: null,
+						pointerLength: null,
+						pointerNullable: false,
+						arguments: [for (argument in native.arguments) generator.lowerType(argument)],
+						argumentModes: [for (_ in native.arguments) Value],
+						result: generator.lowerType(native.result),
+						blocking: blocking
+					});
+				case HashLinkNative:
+			}
+		return result;
+	}
+
+	/**
+	 * Sorted by name: the typed program lists specialized enums in the order they were first made, which depends on which functions a
+	 * session typed (a warm session types fewer than a fresh compiler), and the order is the order of the module's type table.
+	 */
+	public static function enumsFrom(generator:IrGenerator, typed:TypedProgram):Array<IrEnum> {
+		// A payload of type `Void` has no storage (`ProgramFacts.enumVoidPayloads`); a sized one keeps its width, as a result
+		// does, and is constructed from and read as its compute type (`IrTypeTools.valueType`).
+		var result:Array<IrEnum> = [for (enumDecl in typed.enums)
+			{
+				name: enumDecl.name,
+				isRecursive: enumDecl.isRecursive,
+				cases: [for (caseDecl in enumDecl.cases)
+					{
+						name: caseDecl.name,
+						params: [for (param in caseDecl.params) if (!param.match(TVoid)) generator.lowerResult(param)]
+					}]
+			}];
+		result.sort((left, right) -> Reflect.compare(left.name, right.name));
+		return result;
+	}
+
+	public static function interfacesFrom(generator:IrGenerator, typed:TypedProgram):Array<IrInterface> {
+		return [for (interfaceDecl in typed.interfaces)
+			{
+				name: interfaceDecl.name,
+				bases: interfaceDecl.bases,
+				methods: [for (method in interfaceDecl.methods)
+					{
+						name: method.name,
+						arguments: [for (argument in method.arguments) generator.lowerType(argument)],
+						result: generator.lowerResult(method.result)
+					}]
+			}];
+	}
+
+	/**
+	 * The objects of `typed`: its classes' (`classObject`), its closures' cells and environments (`closureObjectsFrom`) and its
+	 * structures' (`structureObject`). With `canonicalValuesOnly`, only the value classes whose layout on the canonical ABI differs.
+	 */
+	public static function objectsFrom(generator:IrGenerator, typed:TypedProgram, ?layoutTarget:String,
+			canonicalValuesOnly:Bool = false, printsStructures:Bool = false):Array<IrObject> {
+		var abiTarget = layoutTarget == null ? typed.nativeAbiTarget : layoutTarget;
+		var objects:Array<IrObject> = [],
+			byName = classesByName(typed);
+		for (classDecl in typed.classes)
+			if (!classDecl.isNativeValue
+				&& (!canonicalValuesOnly
+				|| classDecl.isValue
+				&& selectedNativeLayout(classDecl.nativeLayouts, typed.nativeAbiTarget) != null
+				&& !matchesCanonicalLayout(classDecl, typed.nativeAbiTarget)))
+				objects.push(classObject(generator, classDecl, byName, abiTarget));
+		if (canonicalValuesOnly)
+			return objects;
+		for (object in closureObjectsFrom(generator, typed.closurePlan))
+			objects.push(object);
+		for (anonymous in typed.anonymousTypes)
+			objects.push(structureObject(generator, anonymous, printsStructures, abiTarget));
+		return objects;
+	}
+
+	/** The classes of `typed` by name, which `classObject` reads its class's bases and its fields' classes from. */
+	public static function classesByName(typed:TypedProgram):Map<String, compiler.types.TypedAst.TypedClass>
+		return [for (classDecl in typed.classes) classDecl.name => classDecl];
+
+	/**
+	 * The object of `classDecl`, not a native value, with its layout on `abiTarget`: what it reads besides the class is its bases'
+	 * dynamic methods and its fields' classes, in `classesByName`, and the generator's facts.
+	 */
+	public static function classObject(generator:IrGenerator, classDecl:compiler.types.TypedAst.TypedClass,
+			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject {
+		var nativeLayout = selectedNativeLayout(classDecl.nativeLayouts, abiTarget),
+			fields:Array<IrObjectField> = [];
+		for (field in classDecl.fields)
+			if (!field.isStatic && hasPhysicalStorage(field)) {
+				var layout = nativeFieldLayout(nativeLayout, field.name),
+					fieldLayout:Null<IrObjectFieldNativeLayout> = layout == null ? null : {
+						offset: layout.offset,
+						size: layout.size,
+						alignment: layout.alignment,
+						signed: isSignedField(field.type, abiTarget),
+						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
+					};
+				var type = declaredType(generator, field.type, abiTarget);
+				// A nullable scalar field of a class is a flag and a payload (ADR 0023); a value's or a native layout's keeps one field.
+				if (IrNullableScalarFlow.inner(IrTypeTools.valueType(type)) != null && !classDecl.isValue
+					&& nativeLayout == null)
+					for (slot in IrNullableScalarFlow.splitFields(field.name, type))
+						fields.push(slot);
+				else
+					fields.push({name: field.name, type: type, nativeLayout: fieldLayout});
+			}
+		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
+			fields.push({
+				name: "$haxeonObservableState",
+				type: generator.lowerType(TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.OBSERVABLE_SOURCE),
+					[]))
+			});
+		var dynamicSlots:Map<String, Bool> = [];
+		var current = classDecl;
+		while (current != null) {
+			for (field in current.fields)
+				if (!field.isStatic && field.isDynamicMethod == true)
+					dynamicSlots.set(field.name, true);
+			current = current.base == null ? null : classesByName.get(current.base);
+		}
+		var methods:Array<IrObjectMethod> = [];
+		for (methodDecl in classDecl.methods)
+			if (!methodDecl.isStatic && !methodDecl.isConstructor) {
+				var functionName = methodDecl.name;
+				var separator = lastSeparator(functionName);
+				var methodName = functionName.substring(separator + 1, functionName.length);
+				// A method slot holds the method's dispatch entry when it has one (`DefaultArguments`).
+				methods.push({
+					name: dynamicSlots.exists(methodName)
+						? compiler.ir.gen.IrMethodReferences.dynamicSlot(methodName) : methodName,
+					functionName: compiler.ir.model.IrSymbol.of(methodDecl.dispatchEntry == null
+						? functionName : methodDecl.dispatchEntry)
+				});
+				// HashLink string conversion calls a proto method named `__string`; the runtime reads the
+				// String object it returns.
+				if (methodName == "toString" && methodDecl.arguments.length == 0
+					&& (switch (methodDecl.result) {
+						case TString: true;
+						default: false;
+					}))
+						methods.push({
+							name: "__string",
+							functionName: compiler.ir.model.IrSymbol.of(functionName)
+						});
+			}
+		if (generator.facts.observableClassFieldCount(classDecl.name) != null)
+			methods.push({
+				name: "$haxeonObservableFieldCount",
+				functionName: compiler.ir.model.IrSymbol.of(classDecl.name + ".$haxeonObservableFieldCount")
+			});
+		return {
+			name: classDecl.name,
+			isValue: classDecl.isValue,
+			nativeLayout: nativeLayout == null ? null : {
+				target: nativeLayout.target,
+				size: nativeLayout.size,
+				alignment: nativeLayout.alignment
+			},
+			base: classDecl.base,
+			interfaces: classDecl.interfaces,
+			fields: fields,
+			methods: methods
+		};
+	}
+
+	/** The objects of the cells and environments of `plan`'s closures. */
+	public static function closureObjectsFrom(generator:IrGenerator,
+			plan:compiler.types.TypedAst.TypedClosurePlan):Array<IrObject> {
+		var objects:Array<IrObject> = [];
+		for (cell in plan.storage)
+			objects.push({
+				name: cell.name,
+				isValue: false,
+				base: null,
+				interfaces: [],
+				fields: [{name: "value", type: generator.lowerType(cell.valueType)}],
+				methods: []
+			});
+		for (environment in plan.environments)
+			objects.push({name: environment.name,
+				isValue: false,
+				base: null,
+				interfaces: [],
+				fields: [for (capture in environment.captures)
+				{name: capture.field,
+				type: generator.lowerType(switch capture.source {
+					case CaptureCellLocal(_, cellClass), CaptureCellEnvironmentField(_, cellClass):
+						TInstance(NominalKind.Class, DeclarationId.of(cellClass), []);
+					default: capture.storageType;
+				})}],
+					methods: []});
+		return objects;
+	}
+
+	/**
+	 * The object of structure `anonymous`, its fields in its order. With `printsStructures` (a compile that has the `__std_string`
+	 * intrinsic) it has the `__string` method `anonymousString` generates.
+	 */
+	public static function structureObject(generator:IrGenerator, anonymous:compiler.types.TypedAst.TypedAnonymous,
+			printsStructures:Bool, abiTarget:String):IrObject
+		return {
+			name: anonymous.name,
+			isValue: false,
+			base: null,
+			interfaces: [],
+			// A sized scalar keeps its width, as a class field's does.
+			fields: [for (field in anonymous.fields)
+				{name: field.name, type: declaredType(generator, field.type, abiTarget)}],
+			methods: printsStructures
+				? [{
+					name: "__string",
+					functionName: compiler.ir.model.IrSymbol
+						.of(IrProgramInitializers.anonymousStringName(anonymous.name))
+				}] : []
+		};
+
+	/** Reuse field data when the target and canonical layouts have the same physical representation. */
+	public static function matchesCanonicalLayout(classDecl:compiler.types.TypedAst.TypedClass, target:String):Bool {
+		var current = selectedNativeLayout(classDecl.nativeLayouts, target),
+			canonical = selectedNativeLayout(classDecl.nativeLayouts, IrInlineEnumLayout.CANONICAL_ABI);
+		if (current == null
+			|| canonical == null
+			|| current.size != canonical.size
+			|| current.alignment != canonical.alignment
+			|| current.fields.length != canonical.fields.length)
+			return false;
+		for (i in 0...current.fields.length) {
+			var left = current.fields[i], right = canonical.fields[i];
+			if (left.name != right.name || left.offset != right.offset || left.size != right.size
+				|| left.alignment != right.alignment)
+				return false;
+		}
+		for (field in classDecl.fields)
+			if (!field.isStatic
+				&& hasPhysicalStorage(field)
+				&& isSignedField(field.type, target) != isSignedField(field.type, IrInlineEnumLayout.CANONICAL_ABI))
+				return false;
+		return true;
+	}
+
+	public static function selectedNativeLayout(layouts:haxe.ds.ReadOnlyArray<TypedNativeLayout>,
+			target:String):Null<TypedNativeLayout> {
+		for (layout in layouts)
+			if (layout.target == target)
+				return layout;
+		return null;
+	}
+
+	static function nativeFieldLayout(layout:Null<TypedNativeLayout>,
+			fieldName:String):Null<compiler.types.TypedAst.TypedNativeFieldLayout> {
+		if (layout == null)
+			return null;
+		for (field in layout.fields)
+			if (field.name == fieldName)
+				return field;
+		throw new InternalError('Missing Flat field layout "${layout.target}:$fieldName"');
+	}
+
+	static function isFlatRecordField(type:CompilerType, classes:Map<String, compiler.types.TypedAst.TypedClass>,
+			target:String):Bool
+		return switch type {
+			case TInstance(NominalKind.Class, name, _): var declaration = classes.get(name.name);
+				declaration != null && declaration.isFlat && selectedNativeLayout(declaration.nativeLayouts,
+					target) != null;
+			case _: false;
+		};
+
+	static function isSignedField(type:CompilerType, target:String):Bool
+		return switch type {
+			case TInt | TInt64: true;
+			case TNativeScalar("c_wchar"): compiler.ffi.HxiAbi.forTarget(target).wcharBits != 16;
+			case TNativeScalar(name):
+				name == "i8"
+					|| name == "i16"
+					|| name == "i64"
+					|| name == "c_schar"
+					|| name == "c_short"
+					|| name == "c_int"
+					|| name == "c_long"
+					|| name == "c_long_long";
+			case TAbstract(_, _, representation): isSignedField(representation, target);
+			case _: false;
+		};
+
+	/**
+	 * The IR type a field of `type` is declared with on `target`: a sized integer, or a C scalar narrower than the register it
+	 * computes in, keeps its width, and a `Null` one its payload's (docs/design/DECLARED_WIDTHS.md). A C scalar whose width no
+	 * type held in its compute type says (a 4-byte `c_long`, computed in I64) is held register-wide; a C record's layout still
+	 * stores it at its width.
+	 */
+	public static function declaredType(generator:IrGenerator, type:CompilerType, target:String):IrType {
+		var width = switch TypeRelations.abstractRepresentation(type) {
+			case TNullable(inner):
+				var payload = scalarWidth(inner, target);
+				payload == null ? null : Nullable(payload);
+			default: scalarWidth(type, target);
+		};
+		return width ?? generator.lowerType(type);
+	}
+
+	/** The width type of the scalar `type` on `target`, or null when it is held at its register's width. */
+	static function scalarWidth(type:CompilerType, target:String):Null<IrType>
+		return switch TypeRelations.abstractRepresentation(type) {
+			case TNativeScalar("i8" | "c_schar"): I8;
+			case TNativeScalar("u8" | "c_uchar" | "c_char"): U8;
+			case TNativeScalar("i16" | "c_short"): I16;
+			case TNativeScalar("u16" | "c_ushort"): U16;
+			case TNativeScalar("u32"): U32;
+			case TNativeScalar("u64"): U64;
+			case TNativeScalar("c_wchar"): compiler.ffi.HxiAbi.forTarget(target).wcharBits == 16 ? U16 : null;
+			default: null;
+		};
+
+	/** A property is stored when either side accesses it directly, or when `@:isVar` asks accessors to keep a backing field. */
+	public static function hasPhysicalStorage(field:compiler.types.TypedAst.TypedField):Bool {
+		if (hasDirectFieldAccess(field.readAccess) || hasDirectFieldAccess(field.writeAccess))
+			return true;
+		for (metadata in field.metadata)
+			if (metadata.name == "isVar")
+				return true;
+		return false;
+	}
+
+	static function hasDirectFieldAccess(access:Null<compiler.syntax.Ast.AstFieldAccess>):Bool
+		return switch access {
+			case GetAccess, SetAccess, NeverAccess: false;
+			default: true;
+		};
+
+	static function lastSeparator(value:String):Int
+		return lastSeparatorCode(value, 46);
+
+	/** The index of the last `_` in `value`, or -1. */
+	public static inline function lastUnderscore(value:String):Int
+		return lastSeparatorCode(value, 95);
+
+	static function lastSeparatorCode(value:String, separator:Int):Int {
+		var index = value.length - 1;
+		while (index >= 0 && value.charCodeAt(index) != separator)
+			index--;
+		return index;
+	}
+
+	/** The static fields of `typed`'s classes, and of the program's type descriptors (`IrTypeDescriptors.described`). */
+	public static function staticFieldsFrom(generator:IrGenerator, typed:TypedProgram,
+			descriptors:Array<compiler.types.TypeDescriptorContents>):Array<IrStaticField> {
+		var result = compiler.ir.passes.objects.IrTypeDescriptors.staticFields(descriptors);
+		for (classDecl in typed.classes)
+			for (field in classDecl.fields) {
+				if (field.isStatic && !field.isInline)
+					result.push({name: classDecl.name + "." + field.name, type: generator.lowerType(field.type)});
+			}
+		result.sort((a, b) -> Reflect.compare(a.name, b.name));
+		return result;
+	}
+}
