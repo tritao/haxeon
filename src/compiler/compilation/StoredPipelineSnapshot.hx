@@ -165,8 +165,10 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 	static function readOptionalStringMap(input:QueryStoreReader):Null<Map<String, String>>
 		return input.flag() ? readStringMap(input) : null;
 
-	static function writeOptionalSubtrees(values:Null<Map<String, {final first:Int, final end:Int}>>,
-			output:QueryStoreWriter):Void {
+	static function writeOptionalSubtrees(values:Null<Map<String, {final first:Int;
+	final end:Int;
+	}>>,
+		output:QueryStoreWriter):Void {
 		output.flag(values != null);
 		if (values == null)
 			return;
@@ -181,10 +183,14 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
-	static function readOptionalSubtrees(input:QueryStoreReader):Null<Map<String, {final first:Int, final end:Int}>> {
+	static function readOptionalSubtrees(input:QueryStoreReader):Null<Map<String, {final first:Int;
+	final end:Int;
+	}>> {
 		if (!input.flag())
 			return null;
-		var result:Map<String, {final first:Int, final end:Int}> = [];
+		var result:Map<String, {final first:Int;
+		final end:Int;
+		}> = [];
 		for (_ in 0...input.count()) {
 			var key = input.text(), first = input.scalar(), end = input.scalar();
 			result.set(key, {first: first, end: end});
