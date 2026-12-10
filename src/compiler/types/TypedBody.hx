@@ -991,7 +991,7 @@ final class TypedBody {
 		return decodeStmts(rootStart, rootCount);
 	}
 
-	public function decodeStmts(start:Int, count:Int):Array<TypedStatement> {
+	function decodeStmts(start:Int, count:Int):Array<TypedStatement> {
 		if (count == 0)
 			return [];
 		var out:Array<TypedStatement> = [];
@@ -1015,7 +1015,7 @@ final class TypedBody {
 	public function decodeExprSpan(id:TypedExprId):SourceSpan
 		return new SourceSpan(files[exprSpanFileAt(id)], exprSpanStartAt(id), exprSpanEndAt(id));
 
-	public function decodeStmt(id:TypedStmtId):TypedStatement {
+	function decodeStmt(id:TypedStmtId):TypedStatement {
 		var span = decodeStmtSpan(id);
 		return switch stmtKindAt(id) {
 			case SDeclare: TDeclare(locals[stmtArg0At(id)], types[stmtArg1At(id)], span);
@@ -1185,7 +1185,7 @@ final class TypedBody {
 		return false;
 	}
 
-	public function decodeExpr(id:TypedExprId):TypedExpression {
+	function decodeExpr(id:TypedExprId):TypedExpression {
 		var kind = decodeExprKind(id);
 		var type = types[exprTypeAt(id)];
 		var span = decodeExprSpan(id);
@@ -2715,6 +2715,21 @@ final class TypedBodyBuilder {
 	public inline function emitMapLiteralIds(pairsStart:Int, pairCount:Int, type:CompilerType,
 			span:SourceSpan):TypedExprId
 		return emitExprDirect(KMapLiteral, type, span, pairsStart, pairCount, 0);
+
+	public inline function emitNewArrayId(element:CompilerType, lengthId:TypedExprId, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KNewArray, type, span, internType(element), lengthId, 0);
+
+	public inline function emitNewMapId(key:CompilerType, value:CompilerType, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KNewMap, type, span, internType(key), internType(value), 0);
+
+	public inline function emitSuperCallIds(owner:String, argsStart:Int, argsCount:Int, span:SourceSpan):TypedExprId
+		return emitExprDirect(KSuperCall, TVoid, span, internString(owner), argsStart, argsCount);
+
+	public inline function emitPostfixLocalId(local:TypedLocal, delta:Int, type:CompilerType,
+			span:SourceSpan):TypedExprId
+		return emitExprDirect(KPostfixLocal, type, span, internLocal(local), delta, 0);
 
 	public function emitObjectLiteralIds(name:String, fieldNames:Array<String>, fieldValsStart:Int,
 			isDynamic:Bool, type:CompilerType, span:SourceSpan):TypedExprId {

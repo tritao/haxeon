@@ -299,8 +299,8 @@ class ControlFlow {
 								hasBreakExpr = true;
 								break;
 							}
-						var infinite = hasBreakExpr ? isInfiniteLoop(body.decodeExpr(condId),
-							body.decodeStmts(bStart, bCount)) : !canBreakBodyLoop(body, bStart, bCount);
+						var infinite = hasBreakExpr ? !canBreakBodyLoopFull(body, bStart, bCount) : !canBreakBodyLoop(body,
+							bStart, bCount);
 						if (infinite)
 							return true;
 					}
@@ -383,6 +383,34 @@ class ControlFlow {
 			}
 		}
 		return false;
+	}
+
+	static function canBreakBodyLoopFull(body:TypedBody, start:Int, count:Int):Bool {
+		var found = false;
+		var visitExpr:TypedExprId->Void = null;
+		var visitStmts:Int->Int->Void = null;
+		visitExpr = (eid:TypedExprId) -> {
+			if (found)
+				return;
+			switch body.exprKindAt(eid) {
+				case KBreakExpression: found = true;
+				default: body.forEachExprChild(eid, visitExpr, visitStmts);
+			}
+		};
+		visitStmts = (sStart:Int, sCount:Int) -> {
+			for (i in 0...sCount) {
+				if (found)
+					return;
+				var sid:TypedStmtId = body.poolAt(sStart + i);
+				switch body.stmtKindAt(sid) {
+					case SBreak: found = true;
+					case SWhile | SDoWhile | SForIn: visitExpr(body.stmtArg0At(sid));
+					default: body.forEachStmtChild(sid, visitExpr, visitStmts);
+				}
+			}
+		};
+		visitStmts(start, count);
+		return found;
 	}
 
 	static function canBreakBodyLoop(body:TypedBody, start:Int, count:Int):Bool {

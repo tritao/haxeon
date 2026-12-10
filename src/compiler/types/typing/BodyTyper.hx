@@ -3622,9 +3622,9 @@ class BodyTyper implements BodyTyping {
 				}
 			}
 		}
-		// Fast path 3: Direct non-generic, non-extern, non-inline class instance method with exact arg count.
+		// Fast path 3: Direct non-generic, non-extern, non-inline class or interface instance method with exact arg count.
 		switch objType {
-			case TInstance(NominalKind.Class, className, args)
+			case TInstance(NominalKind.Class | NominalKind.Interface, className, args)
 				if (args.length == 0 && b.exprKindAt(objId) != KClassRef && name != "with"
 				&& PlatformAbi.method(objType, name) == null):
 				var methodInfo = MemberAccess.methodInfo(session, className.name, name);
@@ -3754,8 +3754,39 @@ class BodyTyper implements BodyTyping {
 		var rawPointerCall = callResolver.typeRawPointerNullCall(name, arguments, span, expectedType);
 		if (rawPointerCall != null)
 			return b.encodeExpr(rawPointerCall);
-		if (name == "super")
+		if (name == "super") {
+			var owner = context.lexicalOwner;
+			var baseAst = (owner != null && session.classDecls.exists(owner)) ? session.classDecls.required(owner).base : null;
+			if (baseAst != null && !hasNamedOrSpread(arguments)) {
+				var baseInstance = session.declarations.resolve(baseAst, span, context.typeSubstitutions);
+				if (!session.declarations.isToleratedSupertype(baseAst, baseInstance)) {
+					switch baseInstance {
+						case TInstance(NominalKind.Class, baseName, args) if (args.length == 0):
+							var ctorKey = baseName.name + ".new";
+							var ctor = session.signatures.get(ctorKey);
+							if (ctor != null && ctor.isInline != true && ctor.isExtern != true
+								&& (ctor.typeParameters == null || ctor.typeParameters.length == 0)
+								&& ctor.arguments.length == arguments.length && !hasRestParam(ctor)) {
+								var argTypes = argumentTypesOf(ctor, TypingContext.EMPTY_SUBSTITUTIONS);
+								if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, TVoid)) {
+									MemberAccess.method(session, baseName.name, "new", span);
+									var mark = b.markExprs();
+									for (i in 0...arguments.length) {
+										var expected = argTypes[i];
+										var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected),
+											expected, ctorKey, i + 1);
+										b.pushExpr(argId);
+									}
+									var argStart = b.commitExprs(mark);
+									return b.emitSuperCallIds(baseName.name, argStart, arguments.length, span);
+								}
+							}
+						default:
+					}
+				}
+			}
 			return b.encodeExpr(callResolver.typeSuperCall(arguments, span, scope));
+		}
 		var runtimeDataCall = callResolver.typeRuntimeDataCall(name, arguments, span, scope);
 		if (runtimeDataCall != null)
 			return b.encodeExpr(runtimeDataCall);

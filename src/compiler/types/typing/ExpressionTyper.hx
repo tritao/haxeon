@@ -140,6 +140,31 @@ class ExpressionTyper {
 				typeRangeId(start, rangeEnd, span, scope);
 			case ArrayLiteral(values, span):
 				typeArrayLiteralId(values, span, scope, expectedType);
+			case MapLiteral(entries, span):
+				typeMapLiteralId(entries, span, scope, expectedType);
+			case NewArray(element, length, span):
+				var lenId = typeExpressionId(length, scope);
+				if (!b.exprTypeAt(lenId).match(TInt))
+					fail(DiagnosticCode.INDEX_OR_ITERATION, "Array length must be Int", b.exprSpanAt(lenId));
+				var loweredElement = bodyTyper.lowerType(element, span);
+				if (!(b.exprKindAt(lenId) == KIntLiteral && b.exprArg0At(lenId) == 0))
+					callResolver.checkNewArrayElements(loweredElement, span);
+				b.emitNewArrayId(loweredElement, lenId, TArray(loweredElement), span);
+			case NewMap(key, value, span):
+				var loweredKey = bodyTyper.lowerType(key, span),
+					loweredValue = bodyTyper.lowerType(value, span);
+				DeclaredConformance.requireMapRuntime(session, loweredKey, loweredValue, span);
+				b.emitNewMapId(loweredKey, loweredValue, TMap(loweredKey, loweredValue), span);
+			case Cast(value, target, span):
+				typeCastId(value, target, span, scope, expectedType);
+			case CheckType(value, type, span):
+				var targetType = bodyTyper.lowerType(type, span);
+				var vId = typeExpressionId(value, scope, targetType);
+				bodyTyper.coerceId(vId, targetType, "type check", DiagnosticCode.TYPE_CONSTRAINT, Cast(span));
+			case ThrowExpression(value, span):
+				b.emitThrowExprId(ThrownValue.ofId(session, bodyTyper, b, typeExpressionId(value, scope), span), span);
+			case PostfixIncrement(target, delta, span):
+				typePostfixIncrementId(target, delta, span, scope);
 			case New(typeName, arguments, span):
 				typeNewId(typeName, arguments, span, scope, expectedType);
 			case Call(name, arguments, span, reference):
@@ -550,6 +575,95 @@ class ExpressionTyper {
 		return false;
 	}
 
+	function typeCastId(value:AstExpression, target:Null<AstType>, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var targetType = target == null ? (expectedType == null ? TDynamic : expectedType) : bodyTyper.lowerType(target,
+			span);
+		var vId = typeExpressionId(value, scope, target == null || isSizedInteger(targetType) ? null : targetType);
+		if (target != null)
+			session.nullSafety.checkConversionId(b, vId, targetType, Cast(span));
+		var vt = b.exprTypeAt(vId);
+		if (vt.match(TNever))
+			return bodyTyper.coerceId(vId, targetType, "cast", DiagnosticCode.TYPE_CONSTRAINT);
+		if (vt.match(TNull)) {
+			if (session.relations.isAssignable(vt, targetType))
+				return b.encodeExpr(coerceCastNull(b.decodeExpr(vId), targetType));
+			vId = b.encodeExpr(coerceCastNull(b.decodeExpr(vId), TDynamic));
+			vt = b.exprTypeAt(vId);
+		}
+		if (TypeRepresentation.mentionsTypeParameter(vt) || TypeRepresentation.mentionsTypeParameter(targetType))
+			return b.emitParameterConversionId(vId, Cast, targetType, span, b.exprStableFlowAt(vId));
+		if (TypeRelations.isUnsignedInteger(targetType) && TypeRelations.integerKind(vt) == null
+			&& (sameType(vt, TFloat) || vt.match(TNativeScalar("f32")))) {
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.FLOAT_METHODS);
+			var coerced = bodyTyper.coerceId(vId, TFloat, "cast", DiagnosticCode.TYPE_CONSTRAINT);
+			var mark = b.markExprs();
+			b.pushExpr(coerced);
+			var argStart = b.commitExprs(mark);
+			var bits = b.emitCallIds(StdlibNames.FLOAT_TO_UNSIGNED_BITS, argStart, 1, TInt64, span);
+			return b.emitCastId(bits, targetType, span);
+		}
+		return conversionResolver.adaptFunctionId(b, vId, targetType, span);
+	}
+
+	function typePostfixIncrementId(target:AstExpression, delta:Int, span:SourceSpan, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var binding:Null<LocalBinding> = switch target {
+			case Variable(_, _): bodyTyper.localAt(target, scope);
+			case DeclaredVariable(_, decl, _): scope.bindingOf(decl);
+			case TemporaryVariable(local, _): scope.bindingOfTemporary(local);
+			default: null;
+		};
+		if (binding != null && !binding.receiver && binding.localFunction == null
+			&& (binding.declared.match(TInt) || binding.declared.match(TFloat))
+			&& scope.captureBinding(binding.source) == null && !isStaticProperty(target, scope)) {
+			scope.invalidateExpressionsForBinding(binding);
+			return b.emitPostfixLocalId(binding.local, delta, binding.declared, span);
+		}
+		return b.encodeExpr(postfixIncrement(target, delta, span, scope));
+	}
+
+	function typeMapLiteralId(entries:Array<AstMapEntry>, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var expected = mapExpectation(expectedType),
+			keyType = expected == null ? null : expected.key,
+			valueType = expected == null ? null : expected.value;
+		var mark = b.markExprs();
+		for (entry in entries) {
+			var kId = typeExpressionId(entry.key, scope, keyType),
+				vId = typeExpressionId(entry.value, scope, valueType),
+				resolvedKey:CompilerType,
+				resolvedValue:CompilerType;
+			if (keyType == null) {
+				resolvedKey = b.exprTypeAt(kId);
+				keyType = resolvedKey;
+			} else
+				resolvedKey = keyType;
+			if (valueType == null) {
+				resolvedValue = b.exprTypeAt(vId);
+				valueType = resolvedValue;
+			} else
+				resolvedValue = valueType;
+			b.pushExpr(bodyTyper.coerceId(kId, resolvedKey, "map key", DiagnosticCode.TYPE_CONSTRAINT,
+				ParameterOf("set", "k")));
+			b.pushExpr(bodyTyper.coerceId(vId, resolvedValue, "map value", DiagnosticCode.TYPE_CONSTRAINT,
+				ParameterOf("set", "v")));
+		}
+		if (keyType == null && entries.length == 0)
+			keyType = session.monomorphs.create("the key type of this empty map", span, true);
+		if (valueType == null && entries.length == 0)
+			valueType = session.monomorphs.create("the value type of this empty map", span, true);
+		if (keyType == null || valueType == null) {
+			b.commitExprs(mark);
+			fail(DiagnosticCode.TYPE_CONSTRAINT, "An empty map literal requires an expected key and value type", span);
+		}
+		DeclaredConformance.requireMapRuntime(session, keyType, valueType, span);
+		var pairsStart = entries.length == 0 ? 0 : b.commitExprs(mark);
+		return b.emitMapLiteralIds(pairsStart, entries.length, TMap(keyType, valueType), span);
+	}
+
 	function typeArrayLiteralId(values:Array<AstExpression>, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
@@ -561,7 +675,7 @@ class ExpressionTyper {
 					var mark = b.markExprs();
 					for (v in values) {
 						var vId = bodyTyper.coerceId(typeExpressionId(v, scope, elem), elem, "array element",
-							DiagnosticCode.VALUE_CONVERSION);
+							DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
 						b.pushExpr(vId);
 					}
 					var count = b.exprStack.length - mark;
@@ -569,6 +683,38 @@ class ExpressionTyper {
 					return b.emitArrayLiteralIds(start, count, expectedType, span);
 				default:
 			}
+		else if (values.length > 0) {
+			var mark = b.markExprs();
+			var elementType:Null<CompilerType> = null;
+			for (v in values) {
+				var vId = typeExpressionId(v, scope, (elementType != null && elementType.match(TNull)) ? null : elementType);
+				var vt = b.exprTypeAt(vId);
+				var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
+				if (joined == null) {
+					b.exprStack.truncate(mark);
+					fail(DiagnosticCode.TYPE_CONSTRAINT,
+						"Array elements have incompatible types; use Array<Dynamic> for a mixed-type array",
+						b.exprSpanAt(vId));
+				}
+				elementType = joined;
+				b.pushExpr(vId);
+			}
+			if (elementType != null) {
+				if (elementType.match(TNull)) {
+					var variable = session.monomorphs.create("the element type of this array of nulls", span);
+					if (variable != null)
+						elementType = TNullable(variable);
+				}
+				for (i in mark...b.exprStack.length) {
+					var rawId = b.exprStack[i];
+					b.exprStack[i] = bodyTyper.coerceId(rawId, elementType, "array element",
+						DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
+				}
+				var count = b.exprStack.length - mark;
+				var start = b.commitExprs(mark);
+				return b.emitArrayLiteralIds(start, count, TArray(elementType), span);
+			}
+		}
 		return b.encodeExpr(typeArrayLiteral(values, span, scope, expectedType));
 	}
 

@@ -247,6 +247,12 @@ class ConversionResolver {
 				return b.emitToDynamicId(valueId, b.exprSpanAt(valueId));
 			default:
 		}
+		switch expected {
+			case TNullable(element) if (!actual.match(TNull) && !actual.match(TDynamic) && !isNullable(actual)):
+				var converted = convertId(b, valueId, element, context, position, code);
+				return b.emitNullableWrapId(converted, expected, b.exprSpanAt(valueId));
+			default:
+		}
 		switch [actual, expected] {
 			case [TNullable(element), TNullable(target)]
 				if (session.relations.conversion(element, target).match(AbstractCast)):
@@ -258,7 +264,13 @@ class ConversionResolver {
 		}
 		return switch session.relations.conversion(actual, expected) {
 			case Identity:
-				switch [actual, expected] {
+				switch expected {
+			case TNullable(element) if (!actual.match(TNull) && !actual.match(TDynamic) && !isNullable(actual)):
+				var converted = convertId(b, valueId, element, context, position, code);
+				return b.emitNullableWrapId(converted, expected, b.exprSpanAt(valueId));
+			default:
+		}
+		switch [actual, expected] {
 					case [TInstance(NominalKind.Enum, _, aArgs), TInstance(NominalKind.Enum, _, eArgs)]
 						if (aArgs.length > 0 || eArgs.length > 0):
 						var decoded = b.decodeExpr(valueId);
@@ -305,9 +317,29 @@ class ConversionResolver {
 				}
 			case WrapNullable:
 				wrapNullableId(b, valueId, expected);
-			case ReferenceCast | AbstractCast | UnwrapNullableDefault | Incompatible:
+			case ReferenceCast:
+				adaptFunctionId(b, valueId, expected, b.exprSpanAt(valueId));
+			case AbstractCast | UnwrapNullableDefault | Incompatible:
 				b.encodeExpr(convert(b.decodeExpr(valueId), expected, context, position, code));
 		};
+	}
+
+	public function adaptFunctionId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType,
+			span:SourceSpan):TypedExprId {
+		var actual = b.exprTypeAt(valueId);
+		if (actual.match(TDynamic) && anonymousTarget(expected) != null)
+			return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
+		if (expectedFunctionType(actual) != null && expectedFunctionType(expected) != null)
+			return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
+		switch [actual, expected] {
+			case [TArray(element), TArray(TDynamic)] if (EnumDynamicBox.enumType(element) != null):
+				return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
+			case [TInstance(NominalKind.Enum, _, aArgs), TInstance(NominalKind.Enum, _, eArgs)]
+				if (aArgs.length > 0 || eArgs.length > 0):
+				return b.encodeExpr(adaptFunction(b.decodeExpr(valueId), expected, span));
+			default:
+		}
+		return b.emitCastId(valueId, expected, span);
 	}
 
 	static function neverAsId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType):TypedExprId {

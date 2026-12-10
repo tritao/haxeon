@@ -8,9 +8,23 @@ import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedBody.TypedBodyBuilder;
+import compiler.types.TypedBody.TypedExprId;
 
 /** The value a `throw` throws. */
 class ThrownValue {
+	public static function ofId(session:TypingSession, bodyTyper:BodyTyping, b:TypedBodyBuilder, valueId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var valueType = b.exprTypeAt(valueId);
+		session.nullSafety.checkThrowId(b, valueId, span);
+		if (!isException(session, valueType) && !inAbstractMethod(session))
+			session.output.records.nonExceptionThrows.push({
+				span: span,
+				thrown: SemanticSignature.display(Monomorphs.follow(valueType))
+			});
+		return TypeRelations.equals(valueType, TNull) ? bodyTyper.coerceId(valueId, TDynamic, "thrown value",
+			DiagnosticCode.COVERAGE_THROW_OR_EXTERN) : valueId;
+	}
 	/**
 	 * `value` as `throw` at `span` throws it: `throw null` throws a null Dynamic, as in Haxe, where a catch of Dynamic (or Any) binds
 	 * null, a catch of Exception a ValueException of null, and a catch of any other type lets it through. A value whose static

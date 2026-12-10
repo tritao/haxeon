@@ -73,7 +73,10 @@ private typedef ArrayValuePlace = {
 	final path:Array<ArrayValuePath>;
 }
 private typedef CleanupRegion = {
-	final body:Array<TypedStatement>;
+	final body:Null<Array<TypedStatement>>;
+	@:optional final typedBody:compiler.types.TypedBody;
+	@:optional final stmtsStart:Int;
+	@:optional final stmtsCount:Int;
 	final span:compiler.core.Source.SourceSpan;
 	final trapDepth:Int;
 	final loopDepth:Int;
@@ -88,6 +91,7 @@ private class FunctionScratch {
 	public var cleanupRegions:Array<CleanupRegion> = [];
 	public var loweringScopedDisposal = false;
 	public final localOptionalPlaces = new haxe.ds.ObjectMap<TypedLocal, OptionalFieldPlace>();
+	public final bodyLocalOptionalPlaces = new haxe.ds.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyLowering.BodyOptionalFieldPlace>();
 	public var hasOptionalPlaces = false;
 	public var arrayValuePlaceSerial = 0;
 
@@ -113,6 +117,7 @@ private class FunctionScratch {
 		loweringScopedDisposal = false;
 		if (hasOptionalPlaces) {
 			localOptionalPlaces.clear();
+			bodyLocalOptionalPlaces.clear();
 			hasOptionalPlaces = false;
 		}
 		arrayValuePlaceSerial = 0;
@@ -135,6 +140,7 @@ private class FunctionScratch {
 		cellCaptures = EMPTY_STRINGS;
 		if (hasOptionalPlaces) {
 			localOptionalPlaces.clear();
+			bodyLocalOptionalPlaces.clear();
 			hasOptionalPlaces = false;
 		}
 		if (hasDerivedLocals) {
@@ -555,14 +561,17 @@ class IrGenerator {
 	}
 
 	/** Protect the remaining statements from the registration point through block exit. */
-	function lowerCleanupBody(body:Array<TypedStatement>, span:compiler.core.Source.SourceSpan, scopedDisposal:Bool,
-			builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):Void {
+	function lowerCleanupBody(body:Null<Array<TypedStatement>>, span:compiler.core.Source.SourceSpan,
+			scopedDisposal:Bool, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
+			?typedBody:compiler.types.TypedBody, stmtsStart:Int = 0, stmtsCount:Int = 0):Void {
 		var previous = scratch.loweringScopedDisposal;
 		scratch.loweringScopedDisposal = scopedDisposal;
-		try
-			lowerStatements(body, builder, localTypes, span.end)
-		catch (error:haxe.Exception) {
+		try {
+			if (typedBody != null)
+				IrBodyLowering.lowerStmts(this, typedBody, stmtsStart, stmtsCount, builder, localTypes, span.end);
+			else if (body != null)
+				lowerStatements(body, builder, localTypes, span.end);
+		} catch (error:haxe.Exception) {
 			scratch.loweringScopedDisposal = previous;
 			throw error;
 		}
@@ -634,7 +643,8 @@ class IrGenerator {
 			builder.closeTrapsBetween(depth, region.trapDepth - 1);
 			depth = region.trapDepth - 1;
 			scratch.cleanupRegions = original.slice(0, index);
-			lowerCleanupBody(region.body, region.span, region.scopedDisposal, builder, localTypes);
+			lowerCleanupBody(region.body, region.span, region.scopedDisposal, builder, localTypes, region.typedBody,
+				region.stmtsStart ?? 0, region.stmtsCount ?? 0);
 			if (builder.isTerminated())
 				break;
 		}
@@ -1724,14 +1734,18 @@ class IrGenerator {
 	 * runtime's walk record operations.
 	 */
 	function lowerMapWalkCall(builder:IrLocalsBuilder, walk:MapWalk, operation:String, arguments:Array<IrValue>,
-			result:IrType):IrValue {
+			result:IrType):IrValue
+		return lowerMapWalkCallByTypes(builder, walk.key, walk.value, operation, arguments, result);
+
+	function lowerMapWalkCallByTypes(builder:IrLocalsBuilder, key:CompilerType, value:CompilerType, operation:String,
+			arguments:Array<IrValue>, result:IrType):IrValue {
 		switch operation {
 			case "translate": return builder.call(RuntimeType.WALK_TRANSLATE, arguments, result);
 			case "successor": return builder.call(RuntimeType.WALK_SUCCESSOR, arguments, result);
 			default:
 		}
-		if (isSpecializedMap(walk.key, walk.value))
-			return builder.call(specializedMapOwner(walk.key, walk.value) + "." + switch operation {
+		if (isSpecializedMap(key, value))
+			return builder.call(specializedMapOwner(key, value) + "." + switch operation {
 				case "walk": "walkRecord";
 				case "end": "walkEnd";
 				case "next": "walkNext";
@@ -1740,22 +1754,26 @@ class IrGenerator {
 				case "size": "size";
 				default: throw new InternalError('Unknown map walk operation "$operation"');
 			}, arguments, result);
-		return builder.call(RuntimeType.mapNative(walk.key, walk.value, operation), arguments, result);
+		return builder.call(RuntimeType.mapNative(key, value, operation), arguments, result);
 	}
 
 	/** The key at an entry position of a walk, as the source sees it: an int-backed enum key becomes its constructor. */
 	function lowerMapWalkKey(builder:IrLocalsBuilder, localTypes:IrLocalTypes, walk:MapWalk, map:IrValue,
-			position:IrValue):IrValue {
-		var keyType = walk.key;
+			position:IrValue):IrValue
+		return lowerMapWalkKeyByTypes(builder, localTypes, walk.key, walk.value, map, position);
+
+	function lowerMapWalkKeyByTypes(builder:IrLocalsBuilder, localTypes:IrLocalTypes, keyType:CompilerType,
+			valueType:CompilerType, map:IrValue, position:IrValue):IrValue {
 		if (mapEnumName(keyType) == null || isPayloadEnumKey(keyType))
-			return lowerMapWalkCall(builder, walk, "key", [map, position], lowerArrayElement(keyType));
+			return lowerMapWalkCallByTypes(builder, keyType, valueType, "key", [map, position],
+				lowerArrayElement(keyType));
 		var enumName = requireMapEnumName(keyType),
 			runtimeName = compiler.types.typing.EnumRuntimeType.name(keyType),
 			enumConstructorCount = facts.enumConstructorCounts.get(enumName);
 		if (enumConstructorCount == null || enumConstructorCount == 0)
 			throw new InternalError('Missing non-empty enum layout for map key "$enumName"');
 		var sourceKeyType = lowerType(keyType),
-			raw = lowerMapWalkCall(builder, walk, "key", [map, position], I32),
+			raw = lowerMapWalkCallByTypes(builder, keyType, valueType, "key", [map, position], I32),
 			rawLocal = new TypedLocal('$' + 'map-walk-key-raw:${raw.id}'),
 			keyLocal = new TypedLocal('$' + 'map-walk-key:${raw.id}'),
 			joinBlock = builder.createBlock();
@@ -1778,18 +1796,22 @@ class IrGenerator {
 	}
 
 	/** The value at an entry position of a walk. */
-	function lowerMapWalkValue(builder:IrLocalsBuilder, walk:MapWalk, map:IrValue, position:IrValue):IrValue {
-		var valueType = walk.value,
-			target = lowerType(valueType);
-		if (isSpecializedMap(walk.key, valueType))
-			return abiBoundaryCast(builder, lowerMapWalkCall(builder, walk, "value", [map, position], target), target);
-		var name = RuntimeType.requireMapName(walk.key, valueType);
+	function lowerMapWalkValue(builder:IrLocalsBuilder, walk:MapWalk, map:IrValue, position:IrValue):IrValue
+		return lowerMapWalkValueByTypes(builder, walk.key, walk.value, map, position);
+
+	function lowerMapWalkValueByTypes(builder:IrLocalsBuilder, keyType:CompilerType, valueType:CompilerType,
+			map:IrValue, position:IrValue):IrValue {
+		var target = lowerType(valueType);
+		if (isSpecializedMap(keyType, valueType))
+			return abiBoundaryCast(builder,
+				lowerMapWalkCallByTypes(builder, keyType, valueType, "value", [map, position], target), target);
+		var name = RuntimeType.requireMapName(keyType, valueType);
 		if (StringTools.endsWith(name, "_ref")) {
-			var stored = lowerMapWalkCall(builder, walk, "value", [map, position], Dyn),
+			var stored = lowerMapWalkCallByTypes(builder, keyType, valueType, "value", [map, position], Dyn),
 				box = mapValueBox(valueType);
 			return box == null ? abiBoundaryCast(builder, stored, target) : unboxMapValue(builder, stored, box, target);
 		}
-		var payload = lowerMapWalkCall(builder, walk, "value", [map, position],
+		var payload = lowerMapWalkCallByTypes(builder, keyType, valueType, "value", [map, position],
 			lowerType(RuntimeType.mapValueType(name)));
 		return sameIrType(payload.type, target) ? payload : abiBoundaryCast(builder, payload, target);
 	}
@@ -1800,16 +1822,23 @@ class IrGenerator {
 	 */
 	function startMapWalk(walk:MapWalk, names:MapWalkLocals, builder:IrLocalsBuilder,
 			localTypes:IrLocalTypes):Void {
-		var mapType = lowerType(walk.map.type);
+		startMapWalkValue(walk.key, walk.value, lowerType(walk.map.type), lowerExpression(walk.map, builder, localTypes),
+			names, builder, localTypes);
+	}
+
+	function startMapWalkValue(keyType:CompilerType, valueType:CompilerType, mapType:IrType, mapValue:IrValue,
+			names:MapWalkLocals, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
 		localTypes.set(names.map, mapType);
 		localTypes.set(names.record, MAP_WALK_TYPE);
 		localTypes.set(names.end, I32);
 		localTypes.set(names.position, I32);
 		localTypes.set(names.entry, I32);
-		builder.store(names.map, lowerExpression(walk.map, builder, localTypes));
+		builder.store(names.map, mapValue);
 		builder.store(names.record,
-			lowerMapWalkCall(builder, walk, "walk", [builder.load(names.map, mapType)], MAP_WALK_TYPE));
-		builder.store(names.end, lowerMapWalkCall(builder, walk, "end", [builder.load(names.map, mapType)], I32));
+			lowerMapWalkCallByTypes(builder, keyType, valueType, "walk", [builder.load(names.map, mapType)],
+				MAP_WALK_TYPE));
+		builder.store(names.end,
+			lowerMapWalkCallByTypes(builder, keyType, valueType, "end", [builder.load(names.map, mapType)], I32));
 		builder.store(names.position, builder.constInt(0));
 	}
 
@@ -1819,15 +1848,18 @@ class IrGenerator {
 	 * through the record, the walk moves on to the record's successor, and the step looks again.
 	 */
 	function stepMapWalk(walk:MapWalk, names:MapWalkLocals, body:IrBlockId, after:IrBlockId,
-			builder:IrLocalsBuilder):Void {
-		var mapType = lowerType(walk.map.type),
-			lookBlock = builder.createOpenBlock(),
+			builder:IrLocalsBuilder):Void
+		stepMapWalkByTypes(walk.key, walk.value, lowerType(walk.map.type), names, body, after, builder);
+
+	function stepMapWalkByTypes(keyType:CompilerType, valueType:CompilerType, mapType:IrType, names:MapWalkLocals,
+			body:IrBlockId, after:IrBlockId, builder:IrLocalsBuilder):Void {
+		var lookBlock = builder.createOpenBlock(),
 			foundBlock = builder.createBlock(),
 			endedBlock = builder.createBlock(),
 			movedBlock = builder.createBlock();
 		builder.jump(lookBlock);
 		builder.select(lookBlock);
-		var entry = lowerMapWalkCall(builder, walk, "next", [
+		var entry = lowerMapWalkCallByTypes(builder, keyType, valueType, "next", [
 			builder.load(names.map, mapType),
 			builder.load(names.record, MAP_WALK_TYPE),
 			builder.load(names.position, I32),
@@ -1841,32 +1873,39 @@ class IrGenerator {
 		builder.select(endedBlock);
 		builder.branch(builder.equal(builder.load(names.entry, I32), builder.constInt(-1)), after, movedBlock);
 		builder.select(movedBlock);
-		builder.store(names.position, lowerMapWalkCall(builder, walk, "translate", [
+		builder.store(names.position, lowerMapWalkCallByTypes(builder, keyType, valueType, "translate", [
 			builder.load(names.record, MAP_WALK_TYPE),
 			builder.load(names.position, I32)
 		], I32));
-		builder.store(names.end, lowerMapWalkCall(builder, walk, "translate", [
+		builder.store(names.end, lowerMapWalkCallByTypes(builder, keyType, valueType, "translate", [
 			builder.load(names.record, MAP_WALK_TYPE),
 			builder.load(names.end, I32)
 		], I32));
 		builder.store(names.record,
-			lowerMapWalkCall(builder, walk, "successor", [builder.load(names.record, MAP_WALK_TYPE)], MAP_WALK_TYPE));
+			lowerMapWalkCallByTypes(builder, keyType, valueType, "successor",
+				[builder.load(names.record, MAP_WALK_TYPE)], MAP_WALK_TYPE));
 		builder.jump(lookBlock);
 		builder.seal(lookBlock);
 	}
 
 	/** Binds the key and the value a walk's loop binds at the current entry. */
 	function bindMapWalkEntry(walk:MapWalk, names:MapWalkLocals, keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
-		var mapType = lowerType(walk.map.type);
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
+		bindMapWalkEntryByTypes(walk.key, walk.value, lowerType(walk.map.type), names, keyLocal, valueLocal, builder,
+			localTypes);
+
+	function bindMapWalkEntryByTypes(keyType:CompilerType, valueType:CompilerType, mapType:IrType, names:MapWalkLocals,
+			keyLocal:Null<TypedLocal>, valueLocal:Null<TypedLocal>, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):Void {
 		if (keyLocal != null)
 			initializeLocal(keyLocal,
-				lowerMapWalkKey(builder, localTypes, walk, builder.load(names.map, mapType),
+				lowerMapWalkKeyByTypes(builder, localTypes, keyType, valueType, builder.load(names.map, mapType),
 				builder.load(names.entry, I32)),
 				builder, localTypes);
 		if (valueLocal != null)
 			initializeLocal(valueLocal,
-				lowerMapWalkValue(builder, walk, builder.load(names.map, mapType), builder.load(names.entry, I32)),
+				lowerMapWalkValueByTypes(builder, keyType, valueType, builder.load(names.map, mapType),
+				builder.load(names.entry, I32)),
 				builder, localTypes);
 	}
 
@@ -2405,17 +2444,20 @@ class IrGenerator {
 		throw new InternalError('Unknown optional field "$field"');
 	}
 
-	function optionalPlaceGetter(place:OptionalFieldPlace, declaring:String, requested:IrType):String {
-		if (place.path.length == 0)
-			return IrOptionalFieldStorage.placeGetterName(declaring, place.field, []);
+	function optionalPlaceGetter(place:OptionalFieldPlace, declaring:String, requested:IrType):String
+		return optionalPlaceGetterByPath(place.field, place.path, declaring, requested);
+
+	function optionalPlaceGetterByPath(fieldName:String, path:Array<String>, declaring:String, requested:IrType):String {
+		if (path.length == 0)
+			return IrOptionalFieldStorage.placeGetterName(declaring, fieldName, []);
 		var owner = inlineValueObjects.get(declaring),
 			type:Null<IrType> = null;
 		if (owner == null)
 			throw new InternalError('Missing optional field owner "$declaring"');
 		for (field in owner.fields)
-			if (field.name == place.field)
+			if (field.name == fieldName)
 				type = field.type;
-		for (part in place.path) {
+		for (part in path) {
 			var name = switch type {
 				case Obj(value), Nullable(Obj(value)): value;
 				default: throw new InternalError('Invalid optional place path');
@@ -2431,8 +2473,8 @@ class IrGenerator {
 		}
 		return switch [type, requested] {
 			case [Nullable(Obj(name)), Obj(other)] if (name == other):
-				IrOptionalFieldStorage.placeUnwrappedGetterName(declaring, place.field, place.path);
-			default: IrOptionalFieldStorage.placeGetterName(declaring, place.field, place.path);
+				IrOptionalFieldStorage.placeUnwrappedGetterName(declaring, fieldName, path);
+			default: IrOptionalFieldStorage.placeGetterName(declaring, fieldName, path);
 		};
 	}
 
@@ -2442,26 +2484,34 @@ class IrGenerator {
 				local:TypedLocal,
 				type:IrType
 			} {
-		var owner = lowerExpression(place.owner, builder, localTypes),
-			ownerLocal = new TypedLocal('$' + 'optional-place-owner:${owner.id}');
+		return prepareOptionalFieldPlaceFromOwner(lowerExpression(place.owner, builder, localTypes), place.field,
+			place.path, place.checkedDepth ?? -1, builder, localTypes);
+	}
+
+	function prepareOptionalFieldPlaceFromOwner(owner:IrValue, field:String, pathParts:Array<String>,
+			checkedDepth:Int, builder:IrLocalsBuilder, localTypes:IrLocalTypes):{
+				local:TypedLocal,
+				type:IrType
+			} {
+		var ownerLocal = new TypedLocal('$' + 'optional-place-owner:${owner.id}');
 		localTypes.set(ownerLocal, owner.type);
 		builder.store(ownerLocal, owner);
-		var declaring = inlineValueObjects.get(optionalFieldOwner(owner.type, place.field)),
+		var declaring = inlineValueObjects.get(optionalFieldOwner(owner.type, field)),
 			fieldType:Null<IrType> = null;
 		if (declaring == null)
 			throw new InternalError('Missing optional field owner');
-		for (field in declaring.fields)
-			if (field.name == place.field)
-				fieldType = field.type;
+		for (candidate in declaring.fields)
+			if (candidate.name == field)
+				fieldType = candidate.type;
 		if (fieldType == null)
-			throw new InternalError('Missing optional field "${place.field}"');
+			throw new InternalError('Missing optional field "$field"');
 		var path:Array<String> = [];
-		for (index in 0...place.path.length + 1) {
+		for (index in 0...pathParts.length + 1) {
 			switch fieldType {
 				case Nullable(Obj(name)) if (facts.valueClasses.exists(name)):
-					if (place.checkedDepth == null || index >= place.checkedDepth) {
+					if (checkedDepth < 0 || index >= checkedDepth) {
 						var flag = builder.fieldGet(builder.load(ownerLocal, owner.type),
-							IrInlineValueLayout.slotName(place.field, path, true), Bool),
+							IrInlineValueLayout.slotName(field, path, true), Bool),
 							present = builder.createBlock(),
 							missing = builder.createBlock();
 						builder.branch(flag, present, missing);
@@ -2472,16 +2522,16 @@ class IrGenerator {
 					fieldType = Obj(name);
 				default:
 			}
-			if (index < place.path.length) {
+			if (index < pathParts.length) {
 				var name = switch fieldType {
 					case Obj(value): value;
 					default: throw new InternalError("Invalid optional field path");
-				}, object = inlineValueObjects.get(name), component = place.path[index], next:Null<IrType> = null;
+				}, object = inlineValueObjects.get(name), component = pathParts[index], next:Null<IrType> = null;
 				if (object == null || !object.isValue)
 					throw new InternalError('Invalid optional value path through "$name"');
-				for (field in object.fields)
-					if (field.name == component)
-						next = field.type;
+				for (candidate in object.fields)
+					if (candidate.name == component)
+						next = candidate.type;
 				if (next == null)
 					throw new InternalError('Unknown optional value field "$name.$component"');
 				path.push(component);
@@ -4275,15 +4325,20 @@ class IrGenerator {
 	 * the ABI boundary casts it declares, and the scratch array has the element's own storage, so nothing is boxed.
 	 */
 	function lowerArraySort(array:TypedExpression, comparator:TypedExpression, span:compiler.core.Source.SourceSpan,
-			builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):IrValue {
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
 		var element = switch array.type {
 			case TArray(value): value;
 			default: throw new InternalError("Array.sort requires an array");
 		};
+		return lowerArraySortValues(element, lowerType(comparator.type), span.start,
+			lowerExpression(array, builder, localTypes), lowerExpression(comparator, builder, localTypes), builder,
+			localTypes);
+	}
+
+	function lowerArraySortValues(element:CompilerType, comparatorType:IrType, spanStart:Int, arrayValue:IrValue,
+			comparatorValue:IrValue, builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
 		var elementType = lowerType(element),
-			comparatorType = lowerType(comparator.type),
-			suffix = Std.string(span.start);
+			suffix = Std.string(spanStart);
 		var arrayType:IrType = Array(lowerArrayElement(element));
 		var comparatorArguments = switch comparatorType {
 			case Function(arguments, _): arguments;
@@ -4324,8 +4379,8 @@ class IrGenerator {
 		}
 		function at(array:IrValue, index:IrValue):IrValue
 			return elementGet(builder, array, index, elementType);
-		builder.store(arrayLocal, lowerExpression(array, builder, localTypes));
-		builder.store(comparatorLocal, lowerExpression(comparator, builder, localTypes));
+		builder.store(arrayLocal, arrayValue);
+		builder.store(comparatorLocal, comparatorValue);
 		builder.store(lengthLocal, builder.arraySize(sorted()));
 
 		// Insertion sort over each run [low, high).
@@ -5058,13 +5113,15 @@ class IrGenerator {
 	};
 
 	function lowerNullableEnumEquality(a:TypedExpression, b:TypedExpression, left:IrValue, right:IrValue,
-			builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):IrValue {
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue
+		return lowerNullableEnumEqualityFlags(isNullableEnumExpression(a), isNullableEnumExpression(b), left, right,
+			builder, localTypes);
+
+	function lowerNullableEnumEqualityFlags(leftNull:Bool, rightNull:Bool, left:IrValue, right:IrValue,
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
 		var leftLocal = new TypedLocal('$' + 'nullable-enum-left:${left.id}'),
 			rightLocal = new TypedLocal('$' + 'nullable-enum-right:${right.id}'),
 			resultLocal = new TypedLocal('$' + 'nullable-enum-equal:${left.id}'),
-			leftNull = isNullableEnumExpression(a),
-			rightNull = isNullableEnumExpression(b),
 			nullBlock = builder.createBlock(),
 			nonNullBlock = builder.createBlock();
 		var otherNullBlock = leftNull && rightNull ? builder.createBlock() : null,
@@ -5447,10 +5504,13 @@ class IrGenerator {
 		};
 
 	function lowerObservableFieldRead(object:TypedExpression, field:String, fieldBit:Int, resultType:IrType,
-			builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes):IrValue {
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue
+		return lowerObservableFieldReadValue(lowerExpression(object, builder, localTypes), field, fieldBit, resultType,
+			builder, localTypes);
+
+	function lowerObservableFieldReadValue(receiverValue:IrValue, field:String, fieldBit:Int, resultType:IrType,
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
 		var serial = scratch.observableAccessSerial++,
-			receiverValue = lowerExpression(object, builder, localTypes),
 			receiverLocal = new TypedLocal('$' + 'observable-read-owner:$serial'),
 			sourceLocal = new TypedLocal('$' + 'observable-read-source:$serial'),
 			sourceType:IrType = Obj(StdlibNames.OBSERVABLE_SOURCE);
