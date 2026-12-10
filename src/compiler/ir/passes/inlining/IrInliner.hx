@@ -1145,7 +1145,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 		}
 		if (queue.length > 0) {
-			var resolved = methodResolution();
+			final resolved = methodResolution();
 			for (object in program.objects)
 				resolved.subtreeOf(object.name);
 			var head = 0;
@@ -1552,7 +1552,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		};
 		// The answer comes from the shared table; what the walk used to read is recorded for the memo's dependencies: the class
 		// and its bases, and every class that extends it.
-		var resolved = methodResolution();
+		final resolved = methodResolution();
 		var consulted = table.consulted;
 		if (consulted != null) {
 			var name:Null<String> = typeName;
@@ -1930,7 +1930,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	function finishColdWaves(threads:Int):Void {
 		var count = functions.length;
-		var resolved = methodResolution();
+		final resolved:IrMethodResolution = methodResolution();
 		for (object in program.objects)
 			resolved.subtreeOf(object.name);
 		var prePackets = packetNames();
