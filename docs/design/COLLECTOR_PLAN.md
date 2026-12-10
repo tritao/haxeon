@@ -950,6 +950,37 @@ faults vs `lines EVAC=0` `23.25 s` / `23.04 s` user / `2.02 s` sys / `496k` mino
   `+3.25 s` (8 B granule mutator extent writes + `mark_bmp` L3 spill) plus `+2.12 s` from evacuation (`1.01 s` parallel
   `p0–p3` + `0.77 s` `p4` synchronous `munmap` of ~28k 64 KB pages + kernel minor faults on re-allocation).
 
+#### Progress (2026-12-10, Phase 5b Slice 2: O(1) line-page refill cursor & 2 KB line TLAB)
+
+Profiled `HL_GC_LINES=ON (EVAC=0)` with `perf stat` and `perf record`/`perf annotate` and found the #1 hotspot on
+`cpu_core`: `gc_alloc_gen_owner_full` (`5.57%`) + `hl_gc_alloc_gen_owner` (`3.56%`) = `9.13%` of all cycles. Inside
+`gc_allocator_alloc_line_runs`, newly allocated 64 KB pages were prepended to `gc_pages[pid]` and assigned to
+`gc_free_pages[pid]`, so once a fresh page filled up, `gc_free_pages[pid]` walked back across all previously exhausted
+pages in **$O(N^2)$** time (`46.8%` `need_flush`, `30.0%` freelist count, `7.9%` `ph->next_page`).
+
+- **O(1) fresh line-page cursor (`gc_line_fresh[pid]` in `allocator.c`)**: keeps newly allocated 64 KB line pages
+  separate from the post-GC recycle list `gc_free_pages[pid]`, so every post-GC page is visited at most once per cycle
+  and fresh-page refills are strictly O(1).
+- **2 KB line TLAB (`gc.c`)**: widened `gc_tlab_thread` on `HL_GC_LINES=ON` from `256 B` to `2048 B` (using `MZERO`
+  above 5 words in `gc_tlab_clear`), routing `264 B–2 KB` arrays, maps, and buffers through the lock-free bump pointer.
+- **One-shot 1,138-source self-compile (clean, byte-identical `.hl`)**:
+  - `HL_GC_LINES=ON (EVAC=0)`: wall `23.25 s -> 22.38 s` (`-0.87 s`), user `23.04 s -> 22.05 s` (`-0.99 s`).
+  - `HL_GC_LINES=ON (EVAC=1)`: wall `25.37 s -> 22.59 s` (**`-2.78 s` faster**, only `+0.21 s` over `EVAC=0`!), user
+    `26.78 s -> 23.50 s` (**`-3.28 s`**), Peak RSS **`1,382.0 MB`** (matches/beats default VM `1,382.2 MB`).
+  - `HL_GC_LINES=ON + HL_GC_YOUNG=1`: also verified clean and byte-identical (`25.15 s` wall, `1,467.6 MB` Peak RSS,
+    `593.8k` minor faults, 4 evac GCs).
+- **Compile-Server Gate (`perf-guard.py --only=incremental --no-cache`)**:
+  - **`signature_edit_instructions`**: **`21.68G` (`+2.38%`, PASSES baseline `ok`!** Within `+0.88%` of default
+    `21.49G`; `signature_edit` cycles `10.61G` **beat** default `10.69G`!).
+  - **`signature_edit` GC pause**: **`632.2 ms`** (`-61.7%` vs Slice 1 `1,650 ms`).
+  - **`body_edit_instructions`**: **`0.900G`** (`-1.13%` vs baseline, `-1.23%` vs default `0.911G`); `generated_300`
+    `252.0M` and `generated_1200` `864.3M` both `ok` and beat default (`261.3M` / `873.2M`).
+  - **Steady-state Peak RSS**: **`1,282 MB`** (`no-op`, `-172 MB` vs default `1,454 MB`) / **`1,298 MB`** (`body edit
+    3`, `-183 MB` vs default `1,481 MB`); `server_live_bytes = 746.5 MB` (`0 B` growth); `cold` wall **`21.16 s`**
+    (`-4.21 s` vs default); `body edit 6` wall **`1.16 s`** (vs `1.26 s` default).
+- **Verification**: `test-gc-move-prereqs.sh`, `test-gc-move-stress.sh`, and `test-gc-lines.sh` (`HL_GC_LINES_VERIFY=1`)
+  all PASS.
+
 Estimate: 3–4 weeks. Risk: high; a wrong pin rule is memory corruption.
 
 ### Phase 5b: LXR without concurrency
