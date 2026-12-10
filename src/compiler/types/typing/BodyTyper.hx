@@ -2255,8 +2255,8 @@ class BodyTyper implements BodyTyping {
 				} else if (session.enumDecls.exists(staticName)) {
 					return b.emitClassRef(staticName,
 						TAbstract(DeclarationId.of(StdlibNames.ENUM),
-							[TInstance(NominalKind.Enum, DeclarationId.of(staticName), [])],
-							TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), [])),
+						[TInstance(NominalKind.Enum, DeclarationId.of(staticName), [])],
+						TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), [])),
 						prefixSpan);
 				}
 			}

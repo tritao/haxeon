@@ -461,9 +461,12 @@ class TypedLint {
 				case KStringIndexOf: "indexOf";
 				case KCall:
 					var name = body.strings[body.exprArg0At(id)];
-					if (name == "__string_index_of_from") "indexOf"; else if (name == "__string_last_index_of"
-						|| name == "__string_last_index_of_from") "lastIndexOf"; else if (name.indexOf("StringBuf.addSub") >= 0)
-						"StringBuf.addSub"; else null;
+					if (name == "__string_index_of_from") "indexOf";
+					else if (name == "__string_last_index_of"
+						|| name == "__string_last_index_of_from") "lastIndexOf";
+					else if (name.indexOf("StringBuf.addSub") >= 0)
+						"StringBuf.addSub";
+					else null;
 				default: null;
 			};
 			if (what != null)
