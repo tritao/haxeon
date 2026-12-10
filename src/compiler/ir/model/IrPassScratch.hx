@@ -34,26 +34,28 @@ class IrPassScratch {
 	/** The tables of `IrNonNullFacts`. */
 	public final nonNull = new IrNonNullScratch();
 
+	static inline final RELEASE_LIMIT = 4096;
+
 	/** A worklist of value ids, for the passes over bodies. */
-	public final pendingIds:Array<Int> = [];
+	public var pendingIds:Array<Int> = [];
 
 	/** Two tables of Ints by value or block id, for the passes over bodies. */
-	public final firstInts:Array<Int> = [];
+	public var firstInts:Array<Int> = [];
 
-	public final secondInts:Array<Int> = [];
+	public var secondInts:Array<Int> = [];
 
 	/** The tables of `IrBodyLoadStoreForwarding`. */
 	public final bodyLoadStore = new IrBodyLoadStoreScratch();
 
 	/** A third table of Ints by value or block id, and a list of block ids, for the passes over bodies. */
-	public final thirdInts:Array<Int> = [];
+	public var thirdInts:Array<Int> = [];
 
-	public final blockList:Array<Int> = [];
+	public var blockList:Array<Int> = [];
 
 	/** Two flat lists of tuples of Ints, for the passes over bodies that record a few edits before making them. */
-	public final firstTuples:Array<Int> = [];
+	public var firstTuples:Array<Int> = [];
 
-	public final secondTuples:Array<Int> = [];
+	public var secondTuples:Array<Int> = [];
 
 	/** The graph the passes over bodies refill (`IrBodyGraph.reset`). */
 	public final bodyGraph = new IrBodyGraph();
@@ -71,6 +73,25 @@ class IrPassScratch {
 	public final callExpansion = new IrBodyCallExpansion();
 
 	public function new() {}
+
+	/** Releases oversized reusable buffers after processing an unusually large function so TLS scratch stays bounded. */
+	public function releaseLargeBuffers():Void {
+		nonNull.releaseLargeBuffers();
+		if (pendingIds.length > RELEASE_LIMIT)
+			pendingIds = [];
+		if (firstInts.length > RELEASE_LIMIT)
+			firstInts = [];
+		if (secondInts.length > RELEASE_LIMIT)
+			secondInts = [];
+		if (thirdInts.length > RELEASE_LIMIT)
+			thirdInts = [];
+		if (blockList.length > RELEASE_LIMIT)
+			blockList = [];
+		if (firstTuples.length > RELEASE_LIMIT)
+			firstTuples = [];
+		if (secondTuples.length > RELEASE_LIMIT)
+			secondTuples = [];
+	}
 
 	/** `values` with `count` entries, each `value`; its storage is kept between uses. */
 	public static function filledInts(values:Array<Int>, count:Int, value:Int):Array<Int> {

@@ -121,18 +121,12 @@ class IrPipeline {
 		new IrStage("value-array-rewrite", valueArrayRewrite),
 		IrFunctionStages.programStage("inline-enum-payloads", inlineEnumPayloads,
 			inlineEnumPayloadsProgram).when(inlinesEnumPayloads),
-		IrFunctionStages.programStage("value-constructors", valueConstructors).when(wasmValueLanes),
-		IrFunctionStages.programStage("scalar-argument-joins", valuePhiScalarizationBodies).when(wasmValueLanes),
-		IrFunctionStages.programStage("scalar-arguments", scalarArgumentsOnly).when(wasmValueLanes),
-		IrFunctionStages.programStage("value-phi-scalarization", valuePhiScalarizationBodies).when(wasmValueLanes),
-		IrFunctionStages.programStage("value-constructors", valueConstructors).when(wasmWithoutLanes),
-		IrFunctionStages.programStage("value-phi-scalarization", valuePhiScalarizationBodies).when(wasmWithoutLanes),
-		IrFunctionStages.programStage("value-constructors", valueConstructors).when(hashLink),
-		IrFunctionStages.programStage("scalar-argument-joins", valuePhiScalarizationBodies).when(hashLink),
-		IrFunctionStages.programStage("scalar-arguments", scalarArguments).when(hashLink),
-		IrFunctionStages.programStage("scalar-closures", scalarClosures).when(hashLink),
+		IrFunctionStages.programStage("value-constructors", valueConstructors),
+		IrFunctionStages.programStage("scalar-argument-joins", valuePhiScalarizationBodies).when(usesScalarArguments),
+		IrFunctionStages.programStage("scalar-arguments", scalarArguments).when(usesScalarArguments),
+		IrFunctionStages.programStage("scalar-closures", scalarClosures).when(usesScalarClosures),
 		new IrStage("scalar-replacement-objects", scalarReplacementObjects),
-		IrFunctionStages.programStage("value-phi-scalarization", valuePhiScalarizationBodies).when(hashLink),
+		IrFunctionStages.programStage("value-phi-scalarization", valuePhiScalarizationBodies),
 		IrFunctionStages.programStage("scalar-replacement", scalarReplacement),
 		IrFunctionStages.programStage("nullable-scalar-flow", nullableScalarFlow),
 		IrFunctionStages.programStage("late-enum-tag-escapes", lateEnumTagEscapes),
@@ -265,15 +259,13 @@ class IrPipeline {
 	static function wasm(program:IrProgram, context:IrPipelineContext):Bool
 		return context.isWasm();
 
-	static function hashLink(program:IrProgram, context:IrPipelineContext):Bool
+	static function usesScalarArguments(program:IrProgram, context:IrPipelineContext):Bool
+		return !context.isWasm()
+			|| context.laneTarget == IrValueLaneTarget.Wasm32
+			|| context.laneTarget == IrValueLaneTarget.WasmGc;
+
+	static function usesScalarClosures(program:IrProgram, context:IrPipelineContext):Bool
 		return !context.isWasm();
-
-	static function wasmWithoutLanes(program:IrProgram, context:IrPipelineContext):Bool
-		return context.isWasm() && !wasmValueLanes(program, context);
-
-	static function wasmValueLanes(program:IrProgram, context:IrPipelineContext):Bool
-		return context.isWasm()
-			&& (context.laneTarget == IrValueLaneTarget.Wasm32 || context.laneTarget == IrValueLaneTarget.WasmGc);
 
 	static function verifiesHere(program:IrProgram, context:IrPipelineContext):Bool
 		return !context.isWasm() && context.options.verifyIr;
@@ -799,13 +791,9 @@ class IrPipeline {
 	static function valuePhiScalarizationBodies(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return IrValuePhiScalarization.pass(program, context.passScratch, context.stageMemos);
 
-	/** Wasm's scalar argument ABI, with value lanes. */
-	static function scalarArgumentsOnly(program:IrProgram, context:IrPipelineContext):IrFunctionPass
-		return new IrScalarArguments(program, true, context.passScratch, context.stageMemos);
-
-	/** HashLink's scalar argument and result ABI. */
+	/** Target scalar argument ABI (Wasm keeps arguments-only with value lanes; HashLink/C also lowers result areas). */
 	static function scalarArguments(program:IrProgram, context:IrPipelineContext):IrFunctionPass
-		return new IrScalarArguments(program, false, context.passScratch, context.stageMemos);
+		return new IrScalarArguments(program, context.isWasm(), context.passScratch, context.stageMemos);
 
 	static function scalarClosures(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrScalarClosures(program, context.passScratch, context.stageMemos);
