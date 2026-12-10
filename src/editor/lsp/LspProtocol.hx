@@ -4,6 +4,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import compiler.core.Source.SourceFile;
 import compiler.modules.ModulePath;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
@@ -996,10 +997,9 @@ class LspProtocol {
 		var symbol = service.resolveWorkspaceSymbol(identity, revision);
 		if (symbol == null)
 			throw new LspRequestError(-32801, "Workspace symbol no longer matches its source revision");
-		var target = documentForPath(symbol.path);
 		Reflect.setField(item, "location", {
 			uri: documents.uri(project.diskPath(symbol.path)),
-			range: target.range(symbol.span.start, symbol.span.end)
+			range: sourceRange(symbol.span.file, symbol.span.start, symbol.span.end)
 		});
 		if (symbol.deprecated)
 			Reflect.setField(item, "tags", [1]);
@@ -1139,15 +1139,18 @@ class LspProtocol {
 		token.check();
 		return [for (action in service.codeActions(compilerPath(document), start, end)) {
 			var changes:Map<String, Array<Dynamic>> = [],
-				targets:Map<String, LspDocument> = [];
+				openTargets:Map<String, LspDocument> = [];
 			for (edit in action.edits) {
-				var uri = documents.uri(project.diskPath(edit.path)),
-					target = documentForPath(edit.path),
+				var diskPath = project.diskPath(edit.path),
+					uri = documents.uri(diskPath),
+					open = documents.forPath(diskPath),
+					target = open != null ? open.snapshot : closedSourceForPath(edit.path, diskPath),
 					existing = changes.get(uri);
 				if (existing == null)
 					changes.set(uri, existing = []);
-				targets.set(uri, target);
-				existing.push({range: target.range(edit.span.start, edit.span.end), newText: edit.replacement});
+				if (open != null)
+					openTargets.set(uri, open);
+				existing.push({range: sourceRange(target, edit.span.start, edit.span.end), newText: edit.replacement});
 			}
 			{
 				title:action.title,
@@ -1158,7 +1161,7 @@ class LspProtocol {
 					{
 						textDocument: {
 							uri: uri,
-							version: versionOf(targets.get(uri))
+							version: versionOf(openTargets.get(uri))
 						},
 						edits: edits
 					}]}
@@ -1201,24 +1204,19 @@ class LspProtocol {
 		var relations = incoming ? service.incomingCalls(identity, revision, token) : service.outgoingCalls(identity,
 			revision, token);
 		relations = [for (relation in relations) if (!placeholderPath(relation.item.path)) relation];
-		return incoming ? [for (relation in relations) {
-			var target = documentForPath(relation.item.path);
+		return incoming ? [for (relation in relations)
 			{
-				from:callHierarchyItem(relation.item),
-					fromRanges:[for (range in relation.ranges) target.range(range.start, range.end)]
-			};
-		}] : [for (relation in relations) {
-			var target = documentForPath(relation.item.path);
+				from: callHierarchyItem(relation.item),
+				fromRanges: [for (range in relation.ranges) sourceRange(range.file, range.start, range.end)]
+			}] : [for (relation in relations)
 			{
-				to:callHierarchyItem(relation.item),
-					fromRanges:[for (range in relation.ranges) target.range(range.start, range.end)]
-			};
-		}];
+				to: callHierarchyItem(relation.item),
+				fromRanges: [for (range in relation.ranges) sourceRange(range.file, range.start, range.end)]
+			}];
 	}
 
 	function callHierarchyItem(item:compiler.service.LanguageService.CallHierarchyItem):Dynamic {
-		var target = documentForPath(item.path),
-			range = target.range(item.span.start, item.span.end);
+		var range = sourceRange(item.span.file, item.span.start, item.span.end);
 		return {
 			name: item.name,
 			kind: symbolKind(item.kind),
@@ -1254,8 +1252,7 @@ class LspProtocol {
 	}
 
 	function typeHierarchyItem(item:compiler.service.LanguageService.TypeHierarchyItem):Dynamic {
-		var target = documentForPath(item.path),
-			range = target.range(item.span.start, item.span.end);
+		var range = sourceRange(item.span.file, item.span.start, item.span.end);
 		return {
 			name: item.name,
 			kind: symbolKind(item.kind),
@@ -1443,7 +1440,7 @@ class LspProtocol {
 			for (location in service.implementations(compilerPath(document),
 				positionOffset(document, position(request)), token))
 				if (!placeholderPath(location.path))
-				locationJson(location.path, location.span.start, location.span.end)
+				locationJson(location.path, location.span.start, location.span.end, location.span.file)
 		];
 	}
 
@@ -1455,7 +1452,7 @@ class LspProtocol {
 		return [
 			for (location in locations)
 				if (!placeholderPath(location.path))
-				locationJson(location.path, location.span.start, location.span.end)
+				locationJson(location.path, location.span.start, location.span.end, location.span.file)
 		];
 	}
 
@@ -1566,23 +1563,26 @@ class LspProtocol {
 			edits = service.rename(compilerPath(document), positionOffset(document, position(request)),
 				requiredString(params, "newName"), token),
 			grouped:Map<String, Array<Dynamic>> = [],
-			targets:Map<String, LspDocument> = [];
+			openTargets:Map<String, LspDocument> = [];
 		for (edit in edits) {
 			if (edit.stale == true)
 				throw new LspRequestError(-32801, "Rename result is based on stale source");
-			var uri = documents.uri(project.diskPath(edit.path)),
-				target = documentForPath(edit.path),
+			var diskPath = project.diskPath(edit.path),
+				uri = documents.uri(diskPath),
+				open = documents.forPath(diskPath),
+				target = open != null ? open.snapshot : closedSourceForPath(edit.path, diskPath),
 				existing = grouped.get(uri);
 			if (existing == null)
 				grouped.set(uri, existing = []);
-			targets.set(uri, target);
-			existing.push({range: target.range(edit.span.start, edit.span.end), newText: edit.replacement});
+			if (open != null)
+				openTargets.set(uri, open);
+			existing.push({range: sourceRange(target, edit.span.start, edit.span.end), newText: edit.replacement});
 		}
 		return {documentChanges: [for (uri => textEdits in grouped)
 			{
 				textDocument: {
 					uri: uri,
-					version: versionOf(targets.get(uri))
+					version: versionOf(openTargets.get(uri))
 				},
 				edits: textEdits
 			}]};
@@ -1592,24 +1592,30 @@ class LspProtocol {
 	static function placeholderPath(path:String):Bool
 		return StringTools.startsWith(path, compiler.modules.ModuleReachability.PLACEHOLDER_PREFIX);
 
-	function locationJson(path:String, start:Int, end:Int, ?source:compiler.core.Source.SourceFile):Dynamic {
-		var target = source == null ? documentForPath(path) : new LspDocument(documents.uri(project.diskPath(path)),
-			path, 0, source.text);
-		return {uri: documents.uri(project.diskPath(path)), range: target.range(start, end)};
+	function locationJson(path:String, start:Int, end:Int, ?source:SourceFile):Dynamic {
+		var target = source == null ? sourceForPath(path) : source;
+		return {uri: documents.uri(project.diskPath(path)), range: sourceRange(target, start, end)};
 	}
 
-	function documentForPath(path:String):LspDocument {
+	function sourceForPath(path:String):SourceFile {
 		var diskPath = project.diskPath(path),
 			open = documents.forPath(diskPath);
 		if (open != null)
-			return open;
+			return open.snapshot;
+		return closedSourceForPath(path, diskPath);
+	}
+
+	function closedSourceForPath(path:String, diskPath:String):SourceFile {
 		var state = service.compiler.moduleForPath(path);
 		if (state == null && diskPath != path)
 			state = service.compiler.moduleForPath(diskPath);
 		if (state == null)
 			throw new InternalError('Unknown source path: $path');
-		return new LspDocument(documents.uri(diskPath), diskPath, state.revision, state.source.text);
+		return state.source;
 	}
+
+	static function sourceRange(source:SourceFile, start:Int, end:Int):Dynamic
+		return {start: source.lspPosition(start), end: source.lspPosition(end)};
 
 	function document(request:Dynamic):LspDocument
 		return documents.get(documentUri(request));
@@ -1900,8 +1906,7 @@ class LspProtocol {
 
 	static function diagnosticJson(diagnostic:Diagnostic):Dynamic {
 		var json:Dynamic = {
-			range: new LspDocument("", diagnostic.span.file.path, 0,
-				diagnostic.span.file.text).range(diagnostic.span.start, diagnostic.span.end),
+			range: sourceRange(diagnostic.span.file, diagnostic.span.start, diagnostic.span.end),
 			severity: Std.string(diagnostic.severity) == "Warning" ? 2 : 1,
 			code: diagnostic.code,
 			source: "haxeon",

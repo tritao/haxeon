@@ -16,12 +16,15 @@ class CommandRegistry implements Observable {
 	 * shortcut.
 	 */
 	public static inline var GlobalScope:String = "global";
-	var commands:Map<String, Command>;
-	var commandScopes:Map<String, String>;
-	var commandOrder:Array<String>;
-	var activeScopeStack:Array<String>;
+	@:unobservable final commands:Map<String, Command>;
+	@:unobservable final commandScopes:Map<String, String>;
+	@:unobservable final commandOrder:Array<String>;
+	@:unobservable final activeScopeStack:Array<String>;
 	/** User bindings that replace a command's registered shortcuts; an empty list unbinds it. */
-	var customShortcuts:Map<String, Array<Shortcut>>;
+	@:unobservable final customShortcuts:Map<String, Array<Shortcut>>;
+	var commandsRevision:Int;
+	var shortcutsRevision:Int;
+	var scopesRevision:Int;
 	/** Optional observer for semantic command recording. */
 	public var onInvoked:Null<String->CommandResult->Void> = null;
 
@@ -32,6 +35,9 @@ class CommandRegistry implements Observable {
 		commandOrder = [];
 		activeScopeStack = [GlobalScope];
 		customShortcuts = new Map();
+		commandsRevision = 0;
+		shortcutsRevision = 0;
+		scopesRevision = 0;
 	}
 
 	/** Registers a command without replacing an existing ID. */
@@ -41,30 +47,45 @@ class CommandRegistry implements Observable {
 			throw "Command registry cannot register null commands";
 		if (commands.exists(command.id))
 			throw 'Command ${command.id} is already registered';
-		var nextCommands = copyCommands(commands),
-			nextScopes = copyScopes(commandScopes),
-			nextOrder = commandOrder.copy();
-		nextCommands.set(command.id, command);
-		nextScopes.set(command.id, scope);
-		nextOrder.push(command.id);
-		commands = nextCommands;
-		commandScopes = nextScopes;
-		commandOrder = nextOrder;
+		commandsRevision++;
+		commands.set(command.id, command);
+		commandScopes.set(command.id, scope);
+		commandOrder.push(command.id);
+	}
+
+	/** Registers every command in `entries` under `scope` without replacing an existing ID. */
+	public function registerAll(entries:Array<Command>, scope:String = GlobalScope):Void {
+		validateScope(scope);
+		if (entries == null || entries.length == 0)
+			return;
+		if (entries.length == 1) {
+			register(entries[0], scope);
+			return;
+		}
+		var pending:Map<String, Bool> = new Map();
+		for (command in entries) {
+			if (command == null)
+				throw "Command registry cannot register null commands";
+			if (commands.exists(command.id) || pending.exists(command.id))
+				throw 'Command ${command.id} is already registered';
+			pending.set(command.id, true);
+		}
+		commandsRevision++;
+		for (command in entries) {
+			commands.set(command.id, command);
+			commandScopes.set(command.id, scope);
+			commandOrder.push(command.id);
+		}
 	}
 
 	/** Removes the command `id`. Returns whether there was one. */
 	public function unregister(id:String):Bool {
 		if (id == null || !commands.exists(id))
 			return false;
-		var nextCommands = copyCommands(commands),
-			nextScopes = copyScopes(commandScopes),
-			nextOrder = commandOrder.copy();
-		nextCommands.remove(id);
-		nextScopes.remove(id);
-		nextOrder.remove(id);
-		commands = nextCommands;
-		commandScopes = nextScopes;
-		commandOrder = nextOrder;
+		commandsRevision++;
+		commands.remove(id);
+		commandScopes.remove(id);
+		commandOrder.remove(id);
 		return true;
 	}
 
@@ -73,29 +94,49 @@ class CommandRegistry implements Observable {
 	 * shortcut bindings for commands that will be registered again (for example across a live reload/rebuild).
 	 */
 	public function clear():Void {
-		if (commandOrder.length == 0 && activeScopeStack.length == 1)
+		var hadCommands = commandOrder.length > 0;
+		var hadExtraScopes = activeScopeStack.length > 1;
+		if (!hadCommands && !hadExtraScopes)
 			return;
-		commands = new Map();
-		commandScopes = new Map();
-		commandOrder = [];
-		activeScopeStack = [GlobalScope];
+		if (hadCommands)
+			commandsRevision++;
+		if (hadExtraScopes)
+			scopesRevision++;
+		if (hadCommands) {
+			commands.clear();
+			commandScopes.clear();
+			commandOrder.truncate(0);
+		}
+		if (hadExtraScopes)
+			activeScopeStack.truncate(1);
 	}
 
 	/** The command `id`, or null. */
-	public function get(id:String):Null<Command>
-		return id == null ? null : commands.get(id);
+	public function get(id:String):Null<Command> {
+		if (id == null)
+			return null;
+		var _ = commandsRevision;
+		return commands.get(id);
+	}
 
 	/** The registered commands' ids, in registration order. */
-	public function ids():Array<String>
+	public function ids():Array<String> {
+		var _ = commandsRevision;
 		return commandOrder.copy();
+	}
 
 	/** The scope a command was registered in, or null for an unknown ID. */
-	public function scopeOf(id:String):Null<String>
-		return id == null ? null : commandScopes.get(id);
+	public function scopeOf(id:String):Null<String> {
+		if (id == null)
+			return null;
+		var _ = commandsRevision;
+		return commandScopes.get(id);
+	}
 
 	/** The shortcuts that run a command now: the user's bindings, or else the registered ones. */
 	public function shortcutsFor(id:String):Array<Shortcut> {
-		var custom = customShortcuts.get(id);
+		var _ = shortcutsRevision;
+		var custom = id == null ? null : customShortcuts.get(id);
 		if (custom != null)
 			return custom.copy();
 		var command = get(id);
@@ -114,33 +155,44 @@ class CommandRegistry implements Observable {
 		for (shortcut in shortcuts)
 			if (shortcut != null && !Lambda.exists(unique, existing -> existing.equals(shortcut)))
 				unique.push(shortcut);
-		var command = get(id);
-		var nextShortcuts = copyShortcuts(customShortcuts);
-		if (command != null && sameShortcuts(unique, command.defaultShortcuts()))
-			nextShortcuts.remove(id);
-		else
-			nextShortcuts.set(id, unique);
-		customShortcuts = nextShortcuts;
+		var command = commands.get(id);
+		var existing = customShortcuts.get(id);
+		if (command != null && sameShortcuts(unique, command.defaultShortcuts())) {
+			if (existing == null)
+				return;
+			shortcutsRevision++;
+			customShortcuts.remove(id);
+		} else {
+			if (existing != null && sameShortcuts(existing, unique))
+				return;
+			shortcutsRevision++;
+			customShortcuts.set(id, unique);
+		}
 	}
 
 	/** Drops the user's bindings for the command `id`: its registered shortcuts run it again. */
 	public function resetShortcuts(id:String):Void {
-		if (!customShortcuts.exists(id)) return;
-		var nextShortcuts = copyShortcuts(customShortcuts);
-		nextShortcuts.remove(id);
-		customShortcuts = nextShortcuts;
+		if (id == null || !customShortcuts.exists(id)) return;
+		shortcutsRevision++;
+		customShortcuts.remove(id);
 	}
 
 	/** Whether the user has rebound the command `id`. */
-	public function hasCustomShortcuts(id:String):Bool
-		return customShortcuts.exists(id);
+	public function hasCustomShortcuts(id:String):Bool {
+		var _ = shortcutsRevision;
+		return id != null && customShortcuts.exists(id);
+	}
 
 	/** Command IDs with custom bindings, including ones not registered yet. */
-	public function customShortcutIds():Array<String>
+	public function customShortcutIds():Array<String> {
+		var _ = shortcutsRevision;
 		return [for (id in customShortcuts.keys()) id];
+	}
 
 	/** Registered commands in the scope that the shortcut runs now, in registration order. */
 	public function commandsBoundTo(shortcut:Shortcut, scope:String = GlobalScope):Array<String> {
+		var _ = commandsRevision;
+		var _ = shortcutsRevision;
 		var result:Array<String> = [];
 		for (id in commandOrder)
 			if (commandScopes.get(id) == scope
@@ -172,17 +224,18 @@ class CommandRegistry implements Observable {
 	 * The active scopes, the global one first and the most specific last: a shortcut runs the command of the last
 	 * scope that binds it.
 	 */
-	public function activeScopes():Array<String>
+	public function activeScopes():Array<String> {
+		var _ = scopesRevision;
 		return activeScopeStack.copy();
+	}
 
 	/** Activates a context-specific scope until it is popped. */
 	public function pushScope(scope:String):Void {
 		validateScope(scope);
 		if (scope == GlobalScope)
 			return;
-		var next = activeScopeStack.copy();
-		next.push(scope);
-		activeScopeStack = next;
+		scopesRevision++;
+		activeScopeStack.push(scope);
 	}
 
 	/**
@@ -193,12 +246,11 @@ class CommandRegistry implements Observable {
 		validateScope(scope);
 		if (scope == GlobalScope)
 			return false;
-		var next = activeScopeStack.copy();
-		var index = next.length - 1;
+		var index = activeScopeStack.length - 1;
 		while (index > 0) {
-			if (next[index] == scope) {
-				next.splice(index, 1);
-				activeScopeStack = next;
+			if (activeScopeStack[index] == scope) {
+				scopesRevision++;
+				activeScopeStack.splice(index, 1);
 				return true;
 			}
 			index--;
@@ -215,7 +267,12 @@ class CommandRegistry implements Observable {
 				if (scope != GlobalScope)
 					next.push(scope);
 			}
-		activeScopeStack = next;
+		if (sameStrings(activeScopeStack, next))
+			return;
+		scopesRevision++;
+		activeScopeStack.truncate(1);
+		for (index in 1...next.length)
+			activeScopeStack.push(next[index]);
 	}
 
 	/** Runs a callback with a temporary highest-priority scope. */
@@ -336,14 +393,14 @@ class CommandRegistry implements Observable {
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (history == null)
 			throw "History commands require an edit history";
-		register(new Command(undoId, "Undo", () -> {
-			history.undo();
-		},
-			new Shortcut(UiKey.Z, UiModifier.Control), () -> history.canUndo));
-		register(new Command(redoId, "Redo", () -> {
-			history.redo();
-		},
-			new Shortcut(UiKey.Y, UiModifier.Control), () -> history.canRedo));
+		registerAll([
+			new Command(undoId, "Undo", () -> {
+				history.undo();
+			}, new Shortcut(UiKey.Z, UiModifier.Control), () -> history.canUndo),
+			new Command(redoId, "Redo", () -> {
+				history.redo();
+			}, new Shortcut(UiKey.Y, UiModifier.Control), () -> history.canRedo)
+		]);
 	}
 
 	/** Adds undo/redo commands that follow the document in the invocation context. */
@@ -351,20 +408,22 @@ class CommandRegistry implements Observable {
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (document == null)
 			throw "Document history commands require a document";
-		register(Command.contextual(undoId, "Undo", context -> {
-			if (context.document != document)
-				return CommandResult.rejected("The active document changed");
-			return document.undo() ? CommandResult.executed() : CommandResult.rejected("Nothing to undo");
-		}, new Shortcut(UiKey.Z, UiModifier.Control), context -> {
-			return context.document == document && document.canUndo;
-		}));
-		register(Command.contextual(redoId, "Redo", context -> {
-			if (context.document != document)
-				return CommandResult.rejected("The active document changed");
-			return document.redo() ? CommandResult.executed() : CommandResult.rejected("Nothing to redo");
-		}, new Shortcut(UiKey.Y, UiModifier.Control), context -> {
-			return context.document == document && document.canRedo;
-		}));
+		registerAll([
+			Command.contextual(undoId, "Undo", context -> {
+				if (context.document != document)
+					return CommandResult.rejected("The active document changed");
+				return document.undo() ? CommandResult.executed() : CommandResult.rejected("Nothing to undo");
+			}, new Shortcut(UiKey.Z, UiModifier.Control), context -> {
+				return context.document == document && document.canUndo;
+			}),
+			Command.contextual(redoId, "Redo", context -> {
+				if (context.document != document)
+					return CommandResult.rejected("The active document changed");
+				return document.redo() ? CommandResult.executed() : CommandResult.rejected("Nothing to redo");
+			}, new Shortcut(UiKey.Y, UiModifier.Control), context -> {
+				return context.document == document && document.canRedo;
+			})
+		]);
 	}
 
 	function validateScope(scope:String):Void {
@@ -372,21 +431,12 @@ class CommandRegistry implements Observable {
 			throw "Command scopes require a stable name";
 	}
 
-	static function copyCommands(source:Map<String, Command>):Map<String, Command> {
-		var result:Map<String, Command> = new Map();
-		for (key in source.keys()) result.set(key, source.get(key));
-		return result;
-	}
-
-	static function copyScopes(source:Map<String, String>):Map<String, String> {
-		var result:Map<String, String> = new Map();
-		for (key in source.keys()) result.set(key, source.get(key));
-		return result;
-	}
-
-	static function copyShortcuts(source:Map<String, Array<Shortcut>>):Map<String, Array<Shortcut>> {
-		var result:Map<String, Array<Shortcut>> = new Map();
-		for (key in source.keys()) result.set(key, source.get(key));
-		return result;
+	static function sameStrings(first:Array<String>, second:Array<String>):Bool {
+		if (first.length != second.length)
+			return false;
+		for (index in 0...first.length)
+			if (first[index] != second[index])
+				return false;
+		return true;
 	}
 }

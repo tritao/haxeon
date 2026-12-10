@@ -100,6 +100,7 @@ class LspProtocolMain {
 		inMemoryImplicitSdkConfiguration();
 		workspaceRenameRequiresResolved();
 		hoverOnToleratedUnresolvedTypes();
+		closedFileSourcePositions();
 		var positions = new LspDocument("file:///workspace/Lines.hx", "/workspace/Lines.hx", 1, "one\nthree");
 		var converted:Dynamic = positions.position(6);
 		if (positions.offset(1, 2) != 6 || converted.line != 1 || converted.character != 2)
@@ -2206,6 +2207,293 @@ class LspProtocolMain {
 			throw "hover on method with tolerated unresolved parameter type returned null: "
 				+ Json.stringify(methodHover);
 		Sys.println("PASS: hover on declarations with tolerated unresolved types succeeds without internal error");
+	}
+
+	/**
+	 * Closed-file range conversions reuse `ModuleState.source` directly and must produce exact UTF-16 positions across
+	 * CRLF line endings, multi-byte BMP characters, non-BMP surrogate pairs, and repeated lookups.
+	 */
+	static function closedFileSourcePositions():Void {
+		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-closed-positions-"
+			+ Std.random(0x7fffffff);
+		try {
+			closedFileSourcePositionsAt(base);
+		} catch (failure:Dynamic) {
+			FileTree.remove(base);
+			throw failure;
+		}
+		FileTree.remove(base);
+	}
+
+	static function closedFileSourcePositionsAt(base:String):Void {
+		var openPath = base + "/src/OpenEntry.hx",
+			closedPath = base + "/src/ClosedTarget.hx",
+			openUri = FileUri.fromPath(openPath),
+			closedUri = FileUri.fromPath(closedPath),
+			openSource =
+				"class OpenEntry {\n\tpublic static function entry():Int return ClosedTarget.target();\n\tpublic static function main():Int return entry();\n}\n",
+			closedSource =
+				"class ClosedTarget {\r\n"
+				+ "\t/* caf\u00e9 😀 */ public static function target():Int return 1;\r\n"
+				+ "\t/* caf\u00e9 😀 */ public static function invoke():Int return OpenEntry.entry() + OpenEntry.entry();\r\n"
+				+ "}\r\n";
+		sys.FileSystem.createDirectory(base + "/src");
+		sys.io.File.saveContent(base + "/haxeon.json",
+			'{"version":1,"package":{"name":"closedpos"},"entry":"OpenEntry","sourceRoots":["src"]}');
+		sys.io.File.saveContent(openPath, openSource);
+		sys.io.File.saveContent(closedPath, closedSource);
+		var closedDoc = new LspDocument(closedUri, closedPath, 0, closedSource),
+			openDoc = new LspDocument(openUri, openPath, 1, openSource);
+		function sliceDoc(doc:LspDocument, range:Dynamic):String {
+			var start = doc.offset(range.start.line, range.start.character),
+				end = doc.offset(range.end.line, range.end.character);
+			return doc.snapshot.slice(start, end);
+		}
+		function sliceClosed(range:Dynamic):String
+			return sliceDoc(closedDoc, range);
+		if (closedDoc.snapshot.slice(closedDoc.offset(1, 38), closedDoc.offset(1, 44)) != "target"
+			|| closedDoc.snapshot.slice(closedDoc.offset(2, 68), closedDoc.offset(2, 73)) != "entry"
+			|| closedDoc.snapshot.slice(closedDoc.offset(2, 88), closedDoc.offset(2, 93)) != "entry"
+			|| openDoc.snapshot.slice(openDoc.offset(1, 56), openDoc.offset(1, 62)) != "target")
+			throw "closed-file UTF-16/CRLF reference oracle columns are inconsistent";
+		var protocol = new LspProtocol(new compiler.service.LanguageService("stdlib", null, true));
+		request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9200,
+			method: "initialize",
+			params: {rootUri: FileUri.fromPath(base)}
+		}));
+		// Repeated workspaceSymbol/resolve lookups against an unopened CRLF + non-ASCII + surrogate-pair file.
+		var symbols = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9201,
+			method: "workspace/symbol",
+			params: {query: "target"}
+		}));
+		var targetSymbol:Dynamic = null;
+		for (symbol in cast(symbols.result, Array<Dynamic>))
+			if (symbol.name == "target")
+				targetSymbol = symbol;
+		if (targetSymbol == null)
+			throw "workspace/symbol did not find ClosedTarget.target: " + Json.stringify(symbols.result);
+		var resolvedFirst = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9202,
+			method: "workspaceSymbol/resolve",
+			params: targetSymbol
+		})),
+			resolvedSecond = request(protocol, Json.stringify({
+				jsonrpc: "2.0",
+				id: 9203,
+				method: "workspaceSymbol/resolve",
+				params: targetSymbol
+			})),
+			resolvedRange = resolvedFirst.result.location.range,
+			resolvedSlice = sliceClosed(resolvedRange);
+		if (Paths.key(FileUri.toPath(resolvedFirst.result.location.uri)) != Paths.key(closedPath)
+			|| resolvedRange.start.line != 1
+			|| resolvedRange.end.line != 1
+			|| !((resolvedSlice == "target" && resolvedRange.start.character == 38 && resolvedRange.end.character == 44)
+				|| (StringTools.startsWith(resolvedSlice, "function target")
+					&& resolvedRange.start.character == 29))
+			|| Json.stringify(resolvedSecond.result.location) != Json.stringify(resolvedFirst.result.location))
+			throw "workspaceSymbol/resolve returned wrong closed-file UTF-16/CRLF range: "
+				+ Json.stringify(resolvedFirst.result) + " slice=" + resolvedSlice;
+		// Open only OpenEntry.hx; ClosedTarget.hx stays closed for definition, references, call hierarchy, and rename.
+		protocol.handle(Json.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: openUri,
+					languageId: "haxe",
+					version: 1,
+					text: openSource
+				}
+			}
+		}));
+		var definition = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9204,
+			method: "textDocument/definition",
+			params: {
+				textDocument: {uri: openUri},
+				position: openDoc.position(openSource.indexOf("target") + 2)
+			}
+		}));
+		var definitionRange = definition.result.range,
+			definitionSlice = sliceClosed(definitionRange);
+		if (Paths.key(FileUri.toPath(definition.result.uri)) != Paths.key(closedPath)
+			|| definitionRange.start.line != 1
+			|| !((definitionSlice == "target" && definitionRange.start.character == 38
+				&& definitionRange.end.character == 44)
+				|| (StringTools.startsWith(definitionSlice, "function target")
+					&& definitionRange.start.character == 29)))
+			throw "textDocument/definition returned wrong closed-file UTF-16/CRLF range: "
+				+ Json.stringify(definition.result) + " slice=" + definitionSlice;
+		var prepared = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9205,
+			method: "textDocument/prepareCallHierarchy",
+			params: {
+				textDocument: {uri: openUri},
+				position: openDoc.position(openSource.indexOf("entry") + 2)
+			}
+		}));
+		if (prepared.result == null || prepared.result.length != 1)
+			throw "prepareCallHierarchy did not return OpenEntry.entry";
+		var incomingFirst = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9206,
+			method: "callHierarchy/incomingCalls",
+			params: {item: prepared.result[0]}
+		})),
+			incomingSecond = request(protocol, Json.stringify({
+				jsonrpc: "2.0",
+				id: 9207,
+				method: "callHierarchy/incomingCalls",
+				params: {item: prepared.result[0]}
+			}));
+		var closedIncoming:Dynamic = null;
+		for (entry in cast(incomingFirst.result, Array<Dynamic>))
+			if (Paths.key(FileUri.toPath(entry.from.uri)) == Paths.key(closedPath) && entry.from.name == "invoke")
+				closedIncoming = entry;
+		if (closedIncoming == null
+			|| closedIncoming.from.range.start.line != 2
+			|| closedIncoming.fromRanges.length != 2
+			|| Json.stringify(incomingSecond.result) != Json.stringify(incomingFirst.result))
+			throw "callHierarchy/incomingCalls returned inconsistent closed-file results: "
+				+ Json.stringify(incomingFirst.result);
+		var fromSlice = sliceClosed(closedIncoming.from.range),
+			fromRanges:Array<Dynamic> = cast closedIncoming.fromRanges,
+			firstCallSlice = sliceClosed(fromRanges[0]),
+			secondCallSlice = sliceClosed(fromRanges[1]);
+		if (!((fromSlice == "invoke" && closedIncoming.from.range.start.character == 38)
+				|| (StringTools.startsWith(fromSlice, "function invoke")
+					&& closedIncoming.from.range.start.character == 29))
+			|| fromRanges[0].start.line != 2
+			|| fromRanges[1].start.line != 2
+			|| !((firstCallSlice == "OpenEntry.entry()" && fromRanges[0].start.character == 58)
+				|| (firstCallSlice == "entry" && fromRanges[0].start.character == 68))
+			|| !((secondCallSlice == "OpenEntry.entry()" && fromRanges[1].start.character == 78)
+				|| (secondCallSlice == "entry" && fromRanges[1].start.character == 88)))
+			throw "callHierarchy/incomingCalls returned wrong closed-file UTF-16/CRLF fromRanges: "
+				+ Json.stringify(fromRanges) + ' slices=[$firstCallSlice, $secondCallSlice]';
+		// Cross-file callHierarchy/outgoingCalls: open OpenEntry.entry -> closed ClosedTarget.target.
+		var openOutgoing = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9210,
+			method: "callHierarchy/outgoingCalls",
+			params: {item: prepared.result[0]}
+		}));
+		var openToClosed:Dynamic = null;
+		for (entry in cast(openOutgoing.result, Array<Dynamic>))
+			if (Paths.key(FileUri.toPath(entry.to.uri)) == Paths.key(closedPath) && entry.to.name == "target")
+				openToClosed = entry;
+		if (openToClosed == null || openToClosed.to.range.start.line != 1 || openToClosed.fromRanges.length != 1)
+			throw "callHierarchy/outgoingCalls (open->closed) returned unexpected result: "
+				+ Json.stringify(openOutgoing.result);
+		var openToClosedToSlice = sliceClosed(openToClosed.to.range),
+			openToClosedRanges:Array<Dynamic> = cast openToClosed.fromRanges,
+			openCallSlice = sliceDoc(openDoc, openToClosedRanges[0]);
+		if (!((openToClosedToSlice == "target" && openToClosed.to.range.start.character == 38)
+				|| (StringTools.startsWith(openToClosedToSlice, "function target")
+					&& openToClosed.to.range.start.character == 29))
+			|| openToClosedRanges[0].start.line != 1
+			|| !((openCallSlice == "target" && openToClosedRanges[0].start.character == 56
+				&& openToClosedRanges[0].end.character == 62)
+				|| (openCallSlice == "ClosedTarget.target()" && openToClosedRanges[0].start.character == 43)))
+			throw "callHierarchy/outgoingCalls (open->closed) returned wrong caller/callee ranges: "
+				+ Json.stringify(openToClosed) + ' toSlice=$openToClosedToSlice callSlice=$openCallSlice';
+		// Cross-file callHierarchy/outgoingCalls: closed ClosedTarget.invoke -> open OpenEntry.entry.
+		var closedOutgoing = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9211,
+			method: "callHierarchy/outgoingCalls",
+			params: {item: closedIncoming.from}
+		}));
+		var closedToOpen:Dynamic = null;
+		for (entry in cast(closedOutgoing.result, Array<Dynamic>))
+			if (Paths.key(FileUri.toPath(entry.to.uri)) == Paths.key(openPath) && entry.to.name == "entry")
+				closedToOpen = entry;
+		if (closedToOpen == null || closedToOpen.to.range.start.line != 1 || closedToOpen.fromRanges.length != 2)
+			throw "callHierarchy/outgoingCalls (closed->open) returned unexpected result: "
+				+ Json.stringify(closedOutgoing.result);
+		var closedOutRanges:Array<Dynamic> = cast closedToOpen.fromRanges,
+			closedOutFirst = sliceClosed(closedOutRanges[0]),
+			closedOutSecond = sliceClosed(closedOutRanges[1]);
+		if (closedOutRanges[0].start.line != 2
+			|| closedOutRanges[1].start.line != 2
+			|| !((closedOutFirst == "OpenEntry.entry()" && closedOutRanges[0].start.character == 58)
+				|| (closedOutFirst == "entry" && closedOutRanges[0].start.character == 68
+					&& closedOutRanges[0].end.character == 73))
+			|| !((closedOutSecond == "OpenEntry.entry()" && closedOutRanges[1].start.character == 78)
+				|| (closedOutSecond == "entry" && closedOutRanges[1].start.character == 88
+					&& closedOutRanges[1].end.character == 93)))
+			throw "callHierarchy/outgoingCalls (closed->open) returned wrong closed-file UTF-16/CRLF fromRanges: "
+				+ Json.stringify(closedOutRanges) + ' slices=[$closedOutFirst, $closedOutSecond]';
+		var references = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9208,
+			method: "textDocument/references",
+			params: {
+				textDocument: {uri: openUri},
+				position: openDoc.position(openSource.indexOf("entry") + 2),
+				context: {includeDeclaration: true}
+			}
+		}));
+		var closedReferences:Array<Dynamic> = [
+			for (location in cast(references.result, Array<Dynamic>))
+				if (Paths.key(FileUri.toPath(location.uri)) == Paths.key(closedPath)) location
+		];
+		closedReferences.sort((left, right) -> Std.int(left.range.start.character) - Std.int(right.range.start.character));
+		if (closedReferences.length != 2
+			|| closedReferences[0].range.start.line != 2
+			|| closedReferences[0].range.start.character != 68
+			|| closedReferences[0].range.end.character != 73
+			|| sliceClosed(closedReferences[0].range) != "entry"
+			|| closedReferences[1].range.start.line != 2
+			|| closedReferences[1].range.start.character != 88
+			|| closedReferences[1].range.end.character != 93
+			|| sliceClosed(closedReferences[1].range) != "entry")
+			throw "textDocument/references returned wrong closed-file UTF-16/CRLF ranges: "
+				+ Json.stringify(closedReferences);
+		var renamed = request(protocol, Json.stringify({
+			jsonrpc: "2.0",
+			id: 9209,
+			method: "textDocument/rename",
+			params: {
+				textDocument: {uri: openUri},
+				position: openDoc.position(openSource.indexOf("entry") + 2),
+				newName: "renamedEntry"
+			}
+		}));
+		var openChange:Dynamic = null, closedChange:Dynamic = null;
+		for (change in cast(renamed.result.documentChanges, Array<Dynamic>)) {
+			var changeKey = Paths.key(FileUri.toPath(change.textDocument.uri));
+			if (changeKey == Paths.key(openPath))
+				openChange = change;
+			else if (changeKey == Paths.key(closedPath))
+				closedChange = change;
+		}
+		if (openChange == null || openChange.textDocument.version != 1 || closedChange == null
+			|| closedChange.textDocument.version != null)
+			throw "textDocument/rename did not preserve open version and null closed version: "
+				+ Json.stringify(renamed.result.documentChanges);
+		var closedEdits:Array<Dynamic> = cast closedChange.edits;
+		closedEdits.sort((left, right) -> Std.int(left.range.start.character) - Std.int(right.range.start.character));
+		if (closedEdits.length != 2
+			|| closedEdits[0].range.start.line != 2
+			|| closedEdits[0].range.start.character != 68
+			|| closedEdits[0].range.end.character != 73
+			|| sliceClosed(closedEdits[0].range) != "entry"
+			|| closedEdits[1].range.start.line != 2
+			|| closedEdits[1].range.start.character != 88
+			|| closedEdits[1].range.end.character != 93
+			|| sliceClosed(closedEdits[1].range) != "entry")
+			throw "textDocument/rename returned wrong closed-file UTF-16/CRLF edit ranges: "
+				+ Json.stringify(closedEdits);
+		Sys.println("PASS: closed-file LSP lookups reuse SourceFile with exact UTF-16 and CRLF positions");
 	}
 
 	/** `file:` URIs are percent-encoded, never form-encoded: a `+` in a path is a plus. */

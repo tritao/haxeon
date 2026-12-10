@@ -11,7 +11,7 @@ class LspDocument {
 	public var version(default, null):Int;
 	public var source(default, null):String;
 
-	var snapshot:SourceFile;
+	public var snapshot(default, null):SourceFile;
 
 	public function new(uri:String, path:String, version:Int, source:String) {
 		this.uri = uri;
