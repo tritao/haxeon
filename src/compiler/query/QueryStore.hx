@@ -85,10 +85,17 @@ interface QueryStoreOutput {
  */
 class QueryStoreWriter {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 15;
+	public static inline final VERSION = 16;
 
 	/** The prologue's size: the magic, the version and the checksum's two Ints. */
 	public static inline final PROLOGUE = 16;
+
+	/** Flags packed into each `ComputedQueryKind` memo tag word. */
+	public static inline final MEMO_NEXT_SLOT = 1;
+
+	public static inline final MEMO_SAME_REVS = 2;
+	public static inline final MEMO_HAS_READS = 4;
+	public static inline final MEMO_UNKNOWN_READS = 8;
 
 	static inline final FIRST_CHUNK = 1 << 16;
 	static inline final LARGEST_CHUNK = 1 << 22;

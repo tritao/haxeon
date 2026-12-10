@@ -20,18 +20,12 @@ class IrFunctionTable extends QueryObjectTable {
 	public static inline final NAME = "ir-functions";
 
 	/**
-	 * The number of every function and every body the store holds. Kept until the store is written whole: one a later memo holds
-	 * again is not written again.
+	 * The number (+ 1, 0 for unset) of every function the store holds, indexed by `IrFunction.version` (unique per `IrFunction`
+	 * instance in this process), and of every body by identity. Kept until the store is written whole.
 	 */
-	final numbers = new haxe.ds.ObjectMap<IrFunction, Int>();
+	final numbersByVersion:Array<Int> = [];
 
 	final bodyNumbers = new haxe.ds.ObjectMap<compiler.ir.model.IrBody, Int>();
-
-	/**
-	 * The same numbers by the function's version (`IrFunction.version`), for what a memo keeps of the function it was made from:
-	 * a version, which names one function object of this process.
-	 */
-	final byVersion = new Map<Int, Int>();
 
 	/**
 	 * The versions the kinds wrote into the segment being written (`version`), which it maps to numbers once every kind numbered its
@@ -91,14 +85,26 @@ class IrFunctionTable extends QueryObjectTable {
 	public function new()
 		super(NAME);
 
+	inline function setFunctionNumber(version:Int, number:Int):Void {
+		if (version >= numbersByVersion.length) {
+			var old = numbersByVersion.length;
+			numbersByVersion.resize(version + 1 + (version >> 2));
+			for (i in old...numbersByVersion.length)
+				numbersByVersion[i] = 0;
+		}
+		numbersByVersion[version] = number + 1;
+	}
+
 	/** The number of `fn` in the store, given now when the store does not hold it yet; the next segment writes it. */
 	public function numberOf(fn:IrFunction):Int {
-		var known = numbers.get(fn);
-		if (known != null)
-			return known;
+		var version = fn.version;
+		if (version >= 0 && version < numbersByVersion.length) {
+			var known = numbersByVersion[version];
+			if (known != 0)
+				return known - 1;
+		}
 		var number = next++;
-		numbers.set(fn, number);
-		byVersion.set(fn.version, number);
+		setFunctionNumber(version, number);
 		pending.push(fn);
 		return number;
 	}
@@ -208,13 +214,15 @@ class IrFunctionTable extends QueryObjectTable {
 		output.int(pending.length);
 		IrBodyCodec.writeSharedAll(pendingBodies, identities, output);
 		output.bytes(identities.toBytes());
-		for (number in functionBodies)
-			output.int(number);
-		var mapped = [for (version in versions) if (byVersion.exists(version)) version];
+		output.ints(functionBodies, 0, functionBodies.length);
+		var mapped:Array<Int> = [];
+		for (version in versions)
+			if (version >= 0 && version < numbersByVersion.length && numbersByVersion[version] != 0)
+				mapped.push(version);
 		output.int(mapped.length);
 		for (version in mapped) {
 			output.int(version);
-			output.int(byVersion.get(version) ?? 0);
+			output.int(numbersByVersion[version] - 1);
 		}
 		pending = [];
 		pendingBodies = [];
@@ -234,8 +242,7 @@ class IrFunctionTable extends QueryObjectTable {
 		nextBody = loadedBodies.length;
 		for (_ in 0...count) {
 			var stored = storedBodyAt(input.int()), fn = stored.loadFunction();
-			numbers.set(fn, loaded.length);
-			byVersion.set(fn.version, loaded.length);
+			setFunctionNumber(fn.version, loaded.length);
 			loaded.push(fn);
 		}
 		next = loaded.length;
@@ -249,9 +256,8 @@ class IrFunctionTable extends QueryObjectTable {
 	}
 
 	function restart():Void {
-		numbers.clear();
+		numbersByVersion.truncate(0);
 		bodyNumbers.clear();
-		byVersion.clear();
 		next = 0;
 		nextBody = 0;
 		generation++;

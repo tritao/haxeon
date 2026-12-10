@@ -133,35 +133,71 @@ class ComputedQueryKind<V> extends QueryKindBase {
 
 	/**
 	 * Writes the key of every slot that holds a memo, so that a read of it in this segment or a later one can be found again, and
-	 * the memos computed after revision `since`, with their values.
+	 * the memos computed after revision `since`, with their values. Dense key tables and uniform revisions/empty reads are packed
+	 * into a single tag word per memo.
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var identity = keyIdentity, codec = this.codec, fingerprint = this.fingerprint;
 		if (identity == null || codec == null && fingerprint == null)
 			return;
-		output.int(given);
+		var allPresent = true;
+		for (slot in 0...given)
+			if (keys[slot] < 0 || verifiedAt[slot] == 0) {
+				allPresent = false;
+				break;
+			}
+		output.int(allPresent ? ~given : given);
 		var written = [];
-		for (slot in 0...given) {
-			var key = keys[slot];
-			if (key < 0 || verifiedAt[slot] == 0)
-				output.int(0);
-			else {
-				output.int(1);
-				identity.write(key, output);
+		if (allPresent) {
+			for (slot in 0...given) {
+				identity.write(keys[slot], output);
 				if (computedAt[slot] > since)
 					written.push(slot);
 			}
+		} else {
+			for (slot in 0...given) {
+				var key = keys[slot];
+				if (key < 0 || verifiedAt[slot] == 0)
+					output.int(0);
+				else {
+					output.int(1);
+					identity.write(key, output);
+					if (computedAt[slot] > since)
+						written.push(slot);
+				}
+			}
 		}
 		output.int(written.length);
+		if (written.length == 0)
+			return;
+		var first = written[0],
+			commonVerified = verifiedAt[first],
+			commonChanged = changes[first],
+			commonComputed = computedAt[first];
+		output.int(commonVerified);
+		output.int(commonChanged);
+		output.int(commonComputed);
+		var previousSlot = -1;
 		for (slot in written) {
-			output.int(slot);
-			output.int(verifiedAt[slot]);
-			output.int(changes[slot]);
-			output.int(computedAt[slot]);
-			var at = readsAt[slot];
-			if (at == QueryKindBase.UNKNOWN_READS)
-				output.int(-1);
-			else {
+			var nextSlot = slot == previousSlot + 1,
+				sameRevs = verifiedAt[slot] == commonVerified && changes[slot] == commonChanged
+					&& computedAt[slot] == commonComputed,
+				at = readsAt[slot],
+				unknownReads = at == QueryKindBase.UNKNOWN_READS,
+				hasReads = !unknownReads && at != 0 && pool[at] > 0;
+			var tag = (nextSlot ? compiler.query.QueryStore.QueryStoreWriter.MEMO_NEXT_SLOT : 0)
+				| (sameRevs ? compiler.query.QueryStore.QueryStoreWriter.MEMO_SAME_REVS : 0)
+				| (hasReads ? compiler.query.QueryStore.QueryStoreWriter.MEMO_HAS_READS : 0)
+				| (unknownReads ? compiler.query.QueryStore.QueryStoreWriter.MEMO_UNKNOWN_READS : 0);
+			output.int(tag);
+			if (!nextSlot)
+				output.int(slot);
+			if (!sameRevs) {
+				output.int(verifiedAt[slot]);
+				output.int(changes[slot]);
+				output.int(computedAt[slot]);
+			}
+			if (hasReads) {
 				var count = pool[at];
 				output.int(count);
 				output.ints(pool, at + 1, count);
@@ -170,6 +206,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				codec.write(values[slot], slot, output);
 			else if (fingerprint != null)
 				output.bytes(loadedFingerprints.get(slot) ?? fingerprint(values[slot]));
+			previousSlot = slot;
 		}
 	}
 
@@ -183,17 +220,24 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var identity = keyIdentity;
 		if (identity == null)
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
-		var count = input.int();
+		var rawCount = input.int(), allPresent = rawCount < 0, count = allPresent ? ~rawCount : rawCount;
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid slot count in query store");
 		loadedSlotOf = [];
-		for (_ in 0...count) {
-			if (input.int() == 0) {
-				loadedSlotOf.push(-1);
-				continue;
+		if (allPresent) {
+			for (_ in 0...count) {
+				var key = identity.read(input);
+				loadedSlotOf.push(key < 0 ? -1 : slotFor(key));
 			}
-			var key = identity.read(input);
-			loadedSlotOf.push(key < 0 ? -1 : slotFor(key));
+		} else {
+			for (_ in 0...count) {
+				if (input.int() == 0) {
+					loadedSlotOf.push(-1);
+					continue;
+				}
+				var key = identity.read(input);
+				loadedSlotOf.push(key < 0 ? -1 : slotFor(key));
+			}
 		}
 		loadedMemosAt = input.tell();
 	}
@@ -208,15 +252,30 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		if (codec == null && fingerprint == null)
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
 		input.seek(loadedMemosAt);
-		for (_ in 0...input.int()) {
-			var slot = loadedRead(input.int()),
-				verified = input.int(),
-				changed = input.int(),
-				computed = input.int(),
-				count = input.int(),
-				reads = count < 0 ? null : loadReads(input, load, count),
+		var count = input.int();
+		if (count == 0)
+			return;
+		var commonVerified = input.int(),
+			commonChanged = input.int(),
+			commonComputed = input.int(),
+			previousSlot = -1;
+		for (_ in 0...count) {
+			var tag = input.int(),
+				savedSlot = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_NEXT_SLOT) != 0 ? previousSlot
+					+ 1 : input.int(),
+				slot = loadedRead(savedSlot),
+				verified = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_SAME_REVS) != 0
+					? commonVerified : input.int(),
+				changed = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_SAME_REVS) != 0
+					? commonChanged : input.int(),
+				computed = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_SAME_REVS) != 0
+					? commonComputed : input.int(),
+				unknownReads = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_UNKNOWN_READS) != 0,
+				hasReads = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_HAS_READS) != 0,
+				reads = unknownReads ? null : hasReads ? loadReads(input, load, input.int()) : null,
 				value = codec != null ? codec.read(input, slot) : null,
 				printed = codec != null ? null : input.bytes();
+			previousSlot = savedSlot;
 			if (slot < 0)
 				continue;
 			forgetReads(slot);
@@ -227,9 +286,9 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			values[slot] = value;
 			if (printed != null)
 				loadedFingerprints.set(slot, printed);
-			if (reads == null)
+			if (unknownReads || hasReads && reads == null)
 				readsAt[slot] = QueryKindBase.UNKNOWN_READS;
-			else if (reads.length > 0) {
+			else if (reads != null && reads.length > 0) {
 				var at = pool.length;
 				pool.push(reads.length);
 				for (read in reads)

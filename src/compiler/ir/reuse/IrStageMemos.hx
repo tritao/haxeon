@@ -372,6 +372,9 @@ class IrStageQueries {
 
 	public final shared:Bool;
 
+	/** Whether this stage keys its memos by `(part, function)` rather than by function alone. */
+	public final parted:Bool;
+
 	/** What divides a key's part from its function's name, in the name a report gives the key: no function name holds it. */
 	static inline final PART_END = "\n";
 
@@ -384,13 +387,15 @@ class IrStageQueries {
 			table:compiler.ir.codec.IrFunctionTable) {
 		this.settles = settles;
 		this.shared = shared;
+		this.parted = shared || name == compiler.ir.passes.arrays.IrValueArrayProgramRewrite.STAGE
+			|| name == compiler.ir.passes.arrays.IrValueArrayScalarLowering.STAGE;
 		// Locals, so that naming a key does not read the queries before they are made.
 		var byKey = functionsByKey, partNames = partNamesByKey;
 		function keyName(key:Int):String
 			return byKey.length > 0
 				? partNames[key] + PART_END + IrStageMemos.functionName(byKey[key]) : IrStageMemos.functionName(key);
-		// A store holds a key as its part, when the kind has parts, and its function's name (`readKey`), each function name cached
-		// once per segment (`writeNamed`).
+		// A store holds a key as its part and its function's name for parted stages (`readKey`), or directly as
+		// `IrStageMemos.functionKeyIdentity` for every unparted stage (no per-key flag).
 		function writeKey(key:Int, output:compiler.query.QueryStore.QueryStoreWriter):Void {
 			output.flag(byKey.length > 0);
 			if (byKey.length == 0) {
@@ -403,7 +408,8 @@ class IrStageQueries {
 		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name,
 			settles ? compiler.ir.codec.IrFunctionStateEquality.same : IrStageMemos.sameObject, null, keyName));
 		visits = new IrStageFacts.IrFactVisits<IrFunction>(functions);
-		functions.persistAs(new compiler.query.QueryStore.QueryKeyIdentity(writeKey, readKey),
+		functions.persistAs(parted ? new compiler.query.QueryStore.QueryKeyIdentity(writeKey,
+			readKey) : IrStageMemos.functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, slot, output) -> write(table, fn, slot,
 			output),
 			(input, slot) -> read(table, input, slot)));
@@ -472,6 +478,8 @@ class IrStageQueries {
 
 	/** The keys of the functions of part `name` (`partKey`). */
 	public function part(name:String):Array<Int> {
+		if (!parted)
+			throw new compiler.core.InternalError('stage "${functions.kindName}" is not marked parted');
 		var known = parts.get(name);
 		if (known == null)
 			parts.set(name, known = []);

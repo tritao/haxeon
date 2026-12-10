@@ -969,6 +969,30 @@ purity (about 1.0 s), the IR program's assembly and stage list (about 1.9 s), an
 6. Per-value checksums verified in every build. A wrong build costs more than a few percent of the lazy reads.
 7. The stock-built compiler copies instead of mapping, permanently: it is the bootstrap, not what ships.
 
+#### Store write compaction (format v14–v16)
+
+Profiling a cold self-compile store write (originally 5.16 s for 339 MiB on the HL VM) showed two main costs: encoding ~643k
+per-function stage memos across 87 kinds (3.10 s, ~95% untouched pass-throughs) and encoding 47.4k `IrBody`s (1.53 s, 193 MB:
+~85 MB from `ir-generation`, ~53 MB from `inliner` cleaned bodies, ~25 MB from `inliner` spliced forms, and ~30 MB from all
+other pre-inliner passes combined).
+
+Landed in formats v14–v16 without changing any restart invariant:
+
+- **v14:** Section lengths moved to the trailer and `trailerAt` to the final 4 bytes so streamed segments compute
+  `SegmentChecksum` in one pass during `append()` (no backward `seek` or full-file re-read), write-side `QueryNames` caching
+  (`QueryStoreWriter.writeNamed`), chunk-batched `ints()`, one reused `IrBodyCodec` with a fused row+position loop across
+  `IrFunctionTable.save`, and pooled `consultedObjects` in `IrInliner`.
+- **v15:** One-shot `--query-store` builds (`CompilerDriver.compileOnce`) release tokens, ASTs, semantic models and canonical
+  declarations after typing; `IrStageQueries` uses O(1) `partNamesByKey` and compact `INPUT_SAME` pass-through encoding
+  (omitting `IrFunctionTable.versions` entries for unchanged functions).
+- **v16:** `IrFunctionTable` indexes functions by dense `IrFunction.version` (`Array<Int>`) instead of `ObjectMap`;
+  `ComputedQueryKind` packs dense key presence and uniform revisions / empty reads into a single tag word per memo; unparted
+  `IrStageQueries` share `IrStageMemos.functionKeyIdentity` directly without a per-key part flag.
+
+Next if further cold store-mode reduction is needed: checkpointing `IrPipeline.target` at entry and exit (collapsing 12
+target-stage kinds and ~4,500 intermediate bodies while keeping `IrPipeline.assembly` walk/summary versions intact), and
+optional per-body LZ4 block compression (`portable.Lz4`, §6) to shrink disk footprint while keeping lazy per-body decoding.
+
 ## Consequences
 
 - An idle server exit, a crash and a one-shot build all start from the last build's results instead of from sources.
