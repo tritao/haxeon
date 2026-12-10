@@ -77,7 +77,6 @@ interface BodyTyping {
 	function abortBuilder():Void;
 	function settleMonomorphs(frame:MonomorphFrame, statements:Array<TypedStatement>):Array<TypedStatement>;
 	function settleMonomorphsBody(frame:MonomorphFrame, body:compiler.types.TypedBody):compiler.types.TypedBody;
-	function encodeBody(statements:Array<TypedStatement>):compiler.types.TypedBody;
 	function lowerType(type:AstType, span:SourceSpan):CompilerType;
 	function functionResultType(fn:AstFunction, span:SourceSpan):CompilerType;
 	function dynamicIndex(index:TypedExpression):TypedExpression;

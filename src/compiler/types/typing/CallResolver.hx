@@ -4117,25 +4117,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		};
 	}
 
-	function hasInstanceField(type:CompilerType, name:String):Bool
-		return switch type {
-			case TInstance(Class, className, []):
-				var found = false;
-				var classDecl = session.classDecls.getById(className.symbol);
-				if (classDecl != null) {
-					for (field in classDecl.fields)
-						if (field.name == name && !field.isStatic)
-							found = true;
-					var base = classDecl.base;
-					if (!found && base != null)
-						found = hasInstanceField(TInstance(NominalKind.Class,
-							DeclarationId.of(BodyTyper.inheritanceName(base)), []),
-							name);
-				}
-				found;
-			default: false;
-		};
-
 	/**
 	 * `receiver.name(arguments)` on a map: as `typeArrayMethod`, by `MAP_INTRINSICS` and `std.builtin.MapMethods`.
 	 */
@@ -4213,6 +4194,10 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	public static function nullableMapValue(type:CompilerType):CompilerType
 		return CompilerTypes.nullable(type);
 
+	public static inline function hasRuntimeConstructor(hasExplicit:Bool,
+			decl:Null<compiler.syntax.Ast.AstClass>):Bool
+		return hasExplicit || (decl != null && compiler.semantic.ImplicitConstructors.hasInstanceInitializers(decl));
+
 	public function typeInferredClassConstruction(typeName:String, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
@@ -4237,9 +4222,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 		var constructorName = typeName + ".new",
 			constructor = session.signatures.get(constructorName),
-			hasConstructor = constructor != null,
-			implicitConstructor = !hasConstructor
-				&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(declaration);
+			hasRuntimeCtor = hasRuntimeConstructor(constructor != null, declaration);
 		if (constructor == null) {
 			if (arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
@@ -4308,7 +4291,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			valueType = CompilerTypes.instance(NominalKind.Class, DeclarationId.of(typeName), typeArguments),
 			representationArguments = session.representation.adaptConstructorArguments(valueType, typeName, constructor,
 				typed);
-		return new TypedExpression(TNew(typeName, representationArguments, hasConstructor || implicitConstructor),
+		return new TypedExpression(TNew(typeName, representationArguments, hasRuntimeCtor),
 			valueType, span);
 	}
 
@@ -4342,9 +4325,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				substitutions = session.representation.nominalSubstitutions(valueType),
 				constructorName = typeName + ".new",
 				constructor = session.signatures.get(constructorName),
-				hasConstructor = constructor != null,
-				implicitConstructor = !hasConstructor
-					&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(classDecl);
+				hasRuntimeCtor = hasRuntimeConstructor(constructor != null, classDecl);
 			if (constructor == null && arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "$typeName" expects 0 arguments, got ${arguments.length}',
 					span);
@@ -4353,7 +4334,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				substitutions),
 				typed = session.representation.adaptConstructorArguments(valueType, typeName, constructor,
 					semanticArguments);
-			return new TypedExpression(TNew(typeName, typed, hasConstructor || implicitConstructor), valueType, span);
+			return new TypedExpression(TNew(typeName, typed, hasRuntimeCtor), valueType, span);
 		}
 		var classDecl = session.classDecls.get(typeName);
 		if ((classDecl == null && !PlatformAbi.isType(typeName))
@@ -4365,8 +4346,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var constructorName = typeName + ".new",
 			constructor = session.signatures.get(constructorName),
 			hasConstructor = constructor != null,
-			implicitConstructor = !hasConstructor && classDecl != null
-				&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(classDecl);
+			hasRuntimeCtor = hasRuntimeConstructor(hasConstructor, classDecl);
 		var expected = hasConstructor ? null : PlatformAbi.constructorArguments(typeName),
 			resolvedExpected:Array<CompilerType> = [];
 		if (expected != null)
@@ -4380,7 +4360,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			nativeConstructor = PlatformAbi.constructorNative(typeName),
 			valueType = PlatformAbi.valueType(typeName);
 		return nativeConstructor == null
-			? new TypedExpression(TNew(typeName, typed, hasConstructor || implicitConstructor), valueType,
+			? new TypedExpression(TNew(typeName, typed, hasRuntimeCtor), valueType,
 			span) : new TypedExpression(TCall(nativeConstructor, typed), valueType, span);
 	}
 

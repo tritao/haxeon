@@ -273,21 +273,9 @@ class BodyTyper implements BodyTyping {
 		};
 	}
 
-	static function requiredExpression(value:Null<TypedExpression>):TypedExpression {
-		if (value == null)
-			throw new InternalError("Expected typed expression");
-		return value;
-	}
-
 	static function requiredString(value:Null<String>):String {
 		if (value == null)
 			throw new InternalError("Expected string");
-		return value;
-	}
-
-	static function requiredStrings(value:Null<Array<String>>):Array<String> {
-		if (value == null)
-			throw new InternalError("Expected string array");
 		return value;
 	}
 
@@ -305,12 +293,6 @@ class BodyTyper implements BodyTyping {
 			result.set(copied.typeParameters[index],
 				session.declarations.resolve(copied.typeArguments[index], span, outer));
 		return result;
-	}
-
-	static function requiredFunction(value:Null<AstFunction>):AstFunction {
-		if (value == null)
-			throw new InternalError("Expected function declaration");
-		return value;
 	}
 
 	/**
@@ -840,9 +822,6 @@ class BodyTyper implements BodyTyping {
 	 * Ends a body's type variables (`Monomorphs`): one nothing filled is Dynamic (or an error, for a `new Map()`), and every
 	 * one is replaced by its type in the body's statements, its lambdas and their cache entries, and its closure cells, so none leaves the typer.
 	 */
-	public function encodeBody(statements:Array<TypedStatement>):compiler.types.TypedBody
-		return bodyBuilder.encode(statements);
-
 	public function settleMonomorphs(frame:MonomorphFrame, statements:Array<TypedStatement>):Array<TypedStatement> {
 		var map = settleFrame(frame);
 		return map == null ? statements : map.statements(statements);
@@ -3051,6 +3030,13 @@ class BodyTyper implements BodyTyping {
 			return b.emitBlockExpr(start, count, unreachId, TNever, span);
 		}
 		var resultId = typeColumnarExpressionId(body, resultIdSrc, blockScope, expectedType);
+		return finishBlockExpressionId(start, count, resultId, blockScope, scope, span, expectedType);
+	}
+
+	function finishBlockExpressionId(start:Int, count:Int, resultId:compiler.types.TypedBody.TypedExprId,
+			blockScope:Scope, scope:Scope, span:SourceSpan,
+			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
 		var resultType = b.exprTypeAt(resultId);
 		if ((switch (expectedType) {
 			case TVoid: true;
@@ -3139,47 +3125,7 @@ class BodyTyper implements BodyTyping {
 			return b.emitBlockExpr(start, count, unreachId, TNever, span);
 		}
 		var resultId = typeExpressionId(result, blockScope, expectedType);
-		var resultType = b.exprTypeAt(resultId);
-		if ((switch (expectedType) {
-			case TVoid: true;
-			default: false;
-		}) && (switch (resultType) {
-			case TVoid: false;
-			default: true;
-		}) && (switch (resultType) {
-			case TNever: false;
-			default: true;
-		})) {
-			var resultSpan = b.exprSpanAt(resultId);
-			var newMark = b.markStmts();
-			for (i in 0...count)
-				b.pushStmt(b.poolAt(start + i));
-			b.pushStmt(b.emitExpressionStmtId(resultId, resultSpan));
-			count = b.stmtStack.length - newMark;
-			start = b.commitStmts(newMark);
-			resultId = b.emitVoidLiteral(TVoid, resultSpan);
-			resultType = TVoid;
-		}
-		if (expectedType != null && (switch (expectedType) {
-			case TNull: false;
-			default: true;
-		}) && (switch (expectedType) {
-			case TVoid: false;
-			default: true;
-		}) && (switch (resultType) {
-			case TNever: false;
-			default: true;
-		})) {
-			resultId = coerceId(resultId, expectedType, "block expression", DiagnosticCode.TYPE_CONSTRAINT);
-			resultType = b.exprTypeAt(resultId);
-		}
-		if ((switch (resultType) {
-			case TNever: false;
-			default: true;
-		})) {
-			scope.join([blockScope]);
-		}
-		return b.emitBlockExpr(start, count, resultId, resultType, span);
+		return finishBlockExpressionId(start, count, resultId, blockScope, scope, span, expectedType);
 	}
 
 	public function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {
@@ -3308,13 +3254,6 @@ class BodyTyper implements BodyTyping {
 				throw error;
 			return bound;
 		}
-	}
-
-	function typeGenericCallArguments(fn:AstFunction, arguments:Array<AstExpression>, scope:Scope, span:SourceSpan):{
-		arguments:Array<TypedExpression>,
-		substitutions:Map<String, CompilerType>
-	} {
-		return callResolver.typeGenericCallArguments(fn, arguments, scope, span);
 	}
 
 	/** A read of a static field, with any branch-local null refinement applied. */
@@ -3453,17 +3392,6 @@ class BodyTyper implements BodyTyping {
 			case TClassRef(owner): MemberAccess.classField(session, owner, name, true) != null;
 			default: false;
 		};
-
-	function specializeGeneric(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>, span:SourceSpan,
-			scope:Scope, owner:Null<String>,
-			isStatic:Bool, ?presetSubstitutions:Map<String, CompilerType>, ?receiver:TypedExpression):TypedExpression {
-		return genericInstantiation.specialize(baseName, fn, arguments, span, scope, owner, isStatic,
-			presetSubstitutions, receiver);
-	}
-
-	function inferTypeParameters(pattern:AstType, actual:CompilerType, parameters:Array<String>,
-			substitutions:Map<String, CompilerType>, span:SourceSpan):Void
-		return genericInstantiation.inferTypeParameters(pattern, actual, parameters, substitutions, span);
 
 	/** Resolve and memoize an inline field so every use shares its typed value. */
 	function resolveInlineConstant(owner:String, name:String, span:SourceSpan):Null<ResolvedInlineConstant>
@@ -3758,9 +3686,6 @@ class BodyTyper implements BodyTyping {
 		return new TypedExpression(TMethodCall(object, setter, arguments), methodResult.physical, span);
 	}
 
-	function fieldRepresentationType(type:CompilerType, name:String, span:SourceSpan):CompilerType
-		return session.representation.resolveField(type, name, span).physical;
-
 	public function findStaticField(className:String, name:String, span:SourceSpan):{owner:String, type:CompilerType} {
 		var result = findStaticFieldNullable(className, name);
 		if (result != null)
@@ -3809,6 +3734,64 @@ class BodyTyper implements BodyTyping {
 		return false;
 	}
 
+	inline function typeFastArgId(body:Null<AstBody>, argStartSrc:Int, arguments:Null<Array<AstExpression>>,
+			index:Int, scope:Scope, expected:CompilerType):compiler.types.TypedBody.TypedExprId
+		return body != null ? typeColumnarExpressionId(body, body.poolAt(argStartSrc + index), scope,
+			expected) : typeExpressionId(arguments[index], scope, expected);
+
+	function tryFastEnumConstructId(className:String, caseName:String, callLabel:String, body:Null<AstBody>,
+			argStartSrc:Int, arguments:Null<Array<AstExpression>>, argCount:Int, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId {
+		if (!session.enumDecls.exists(className))
+			return compiler.types.TypedBody.TypedExprId.NONE;
+		var enumDecl = session.enumDecls.required(className);
+		if (enumDecl.typeParameters != null && enumDecl.typeParameters.length > 0)
+			return compiler.types.TypedBody.TypedExprId.NONE;
+		var b = activeBuilder;
+		for (cIdx in 0...enumDecl.cases.length) {
+			var c = enumDecl.cases[cIdx];
+			if (c.name == caseName && c.params.length == argCount) {
+				var paramTypes:Array<CompilerType> = [];
+				for (arg in c.params) {
+					var pt = session.declarations.resolve(arg.type, span, TypingContext.EMPTY_SUBSTITUTIONS);
+					if (pt.match(TFunction(_, _, _)))
+						return compiler.types.TypedBody.TypedExprId.NONE;
+					paramTypes.push(pt);
+				}
+				var mark = b.markExprs();
+				for (i in 0...argCount) {
+					var expected = paramTypes[i];
+					b.pushExpr(coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, i, scope, expected),
+						expected, callLabel, i + 1));
+				}
+				var argStart = b.commitExprs(mark);
+				var enumType:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(className));
+				return b.emitEnumConstructIds(className, cIdx, argStart, argCount, enumType, span);
+			}
+		}
+		return compiler.types.TypedBody.TypedExprId.NONE;
+	}
+
+	function emitFastDirectCallId(objId:compiler.types.TypedBody.TypedExprId, methodKey:String,
+			argTypes:Array<CompilerType>, resType:CompilerType, body:Null<AstBody>, argStartSrc:Int,
+			arguments:Null<Array<AstExpression>>, argCount:Int, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
+		var mark = b.markExprs();
+		for (i in 0...argCount) {
+			var expected = argTypes[i];
+			b.pushExpr(coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, i, scope, expected), expected,
+				methodKey, i + 1));
+		}
+		var argStart = b.commitExprs(mark);
+		var callId = objId == compiler.types.TypedBody.TypedExprId.NONE ? b.emitCallIds(methodKey, argStart, argCount,
+			resType, span) : b.emitMethodCallIds(objId, methodKey, argStart, argCount, resType, span);
+		session.invalidateCallEffects(methodKey, scope);
+		if (!session.isPureCall(methodKey))
+			scope.invalidateAllExpressions();
+		return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
+	}
+
 	public function typeColumnarMethodCallId(body:AstBody, id:AstExprId, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId {
 		var b = activeBuilder;
@@ -3820,8 +3803,7 @@ class BodyTyper implements BodyTyping {
 		var argCount = meta < 0 ? 0 : body.poolAt(meta + 1);
 		var objId = typeColumnarReceiverId(body, objExprId, scope);
 		var plainArgs = !hasColumnarNamedOrSpread(body, argStartSrc, argCount);
-		var fast = tryColumnarMethodCallOnId(objId, name, body, argStartSrc, argCount, plainArgs, span, scope,
-			expectedType);
+		var fast = tryFastMethodCallOnId(objId, name, body, argStartSrc, null, argCount, plainArgs, span, scope);
 		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 			return fast;
 		var arguments = body.decodeExpressions(argStartSrc, argCount);
@@ -3836,15 +3818,15 @@ class BodyTyper implements BodyTyping {
 		return b.encodeExpr(call);
 	}
 
-	function tryColumnarMethodCallOnId(objId:compiler.types.TypedBody.TypedExprId, name:String, body:AstBody,
-			argStartSrc:Int, argCount:Int, plainArgs:Bool, span:SourceSpan, scope:Scope,
-			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId {
+	function tryFastMethodCallOnId(objId:compiler.types.TypedBody.TypedExprId, name:String, body:Null<AstBody>,
+			argStartSrc:Int, arguments:Null<Array<AstExpression>>, argCount:Int, plainArgs:Bool, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId {
 		var b = activeBuilder;
 		var objType = b.exprTypeAt(objId);
 		switch objType {
 			case TArray(elem) if (name == "push" && argCount == 1 && plainArgs && isFastIdentityType(elem)):
-				var argId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc), scope, elem),
-					elem, "push", 1);
+				var argId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, elem), elem, "push",
+					1);
 				scope.invalidateRegion(compiler.types.analysis.FlowPlace.FlowRegion.ArrayEntries);
 				return b.emitExprDirect(KArrayPush, TInt, span, objId, argId, 0);
 			case TArray(_) if (name == "copy" && argCount == 0):
@@ -3853,8 +3835,8 @@ class BodyTyper implements BodyTyping {
 				switch name {
 					case "get" if (argCount == 1):
 						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
-						var keyId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc), scope,
-							keyType), keyType, "get", 1);
+						var keyId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, keyType),
+							keyType, "get", 1);
 						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
 							false);
 						var refined = entry == null ? null : scope.resolveExpression(entry);
@@ -3862,10 +3844,10 @@ class BodyTyper implements BodyTyping {
 						return b.emitMapGetIds(objId, keyId, resType, span);
 					case "set" if (argCount == 2):
 						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
-						var keyId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc), scope,
-							keyType), keyType, "set", 1);
-						var valId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc + 1), scope,
-							valType), valType, "set", 2);
+						var keyId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, keyType),
+							keyType, "set", 1);
+						var valId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 1, scope, valType),
+							valType, "set", 2);
 						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
 							true);
 						if (entry != null)
@@ -3878,8 +3860,8 @@ class BodyTyper implements BodyTyping {
 						return b.emitCollectionCallIds(objId, "set", argStart, 2, TVoid, span);
 					case "exists" if (argCount == 1):
 						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
-						var keyId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc), scope,
-							keyType), keyType, "exists", 1);
+						var keyId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, keyType),
+							keyType, "exists", 1);
 						var mark = b.markExprs();
 						b.pushExpr(keyId);
 						var argStart = b.commitExprs(mark);
@@ -3889,66 +3871,33 @@ class BodyTyper implements BodyTyping {
 			case TString if (plainArgs):
 				switch name {
 					case "charAt" if (argCount == 1):
-						var idxId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc), scope,
-							TInt), TInt, "charAt", 1);
+						var idxId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, TInt), TInt,
+							"charAt", 1);
 						return b.emitExprDirect(KStringCharAt, TString, span, objId, idxId, 0);
 					case "charCodeAt" if (argCount == 1):
-						var idxId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc), scope,
-							TInt), TInt, "charCodeAt", 1);
+						var idxId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, TInt), TInt,
+							"charCodeAt", 1);
 						return b.emitExprDirect(KStringCharCodeAt, TInt, span, objId, idxId, 0);
 					case "indexOf" if (argCount == 1):
-						var needleId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc), scope,
-							TString), TString, "indexOf", 1);
+						var needleId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, TString),
+							TString, "indexOf", 1);
 						return b.emitExprDirect(KStringIndexOf, TInt, span, objId, needleId, 0);
 					case "substring" if (argCount == 1 || argCount == 2):
-						var startId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc), scope,
-							TInt), TInt, "substring", 1);
-						var endId = argCount == 2 ? coerceArgumentId(typeColumnarExpressionId(body,
-							body.poolAt(argStartSrc + 1), scope, TInt), TInt, "substring",
-							2) : compiler.types.TypedBody.TypedExprId.NONE;
+						var startId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, TInt),
+							TInt, "substring", 1);
+						var endId = argCount == 2 ? coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 1,
+							scope, TInt), TInt, "substring", 2) : compiler.types.TypedBody.TypedExprId.NONE;
 						return b.emitExprDirect(KStringSubstring, TString, span, objId, startId, endId);
 					default:
 				}
 			default:
 		}
-		if (b.exprKindAt(objId) == KClassRef) {
+		if (b.exprKindAt(objId) == KClassRef && plainArgs) {
 			var className = b.stringAt(b.exprArg0At(objId));
-			if (session.enumDecls.exists(className) && plainArgs) {
-				var enumDecl = session.enumDecls.required(className);
-				if (enumDecl.typeParameters == null || enumDecl.typeParameters.length == 0) {
-					for (cIdx in 0...enumDecl.cases.length) {
-						var c = enumDecl.cases[cIdx];
-						if (c.name == name && c.params.length == argCount) {
-							var ok = true;
-							var paramTypes:Array<CompilerType> = [];
-							for (arg in c.params) {
-								var pt = session.declarations.resolve(arg.type, span,
-									TypingContext.EMPTY_SUBSTITUTIONS);
-								if (pt.match(TFunction(_, _, _))) {
-									ok = false;
-									break;
-								}
-								paramTypes.push(pt);
-							}
-							if (ok) {
-								var mark = b.markExprs();
-								for (i in 0...argCount) {
-									var expected = paramTypes[i];
-									var argId = coerceArgumentId(typeColumnarExpressionId(body,
-										body.poolAt(argStartSrc + i), scope, expected), expected,
-										className + "." + name, i + 1);
-									b.pushExpr(argId);
-								}
-								var argStart = b.commitExprs(mark);
-								var enumType:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum,
-									DeclarationId.of(className));
-								return b.emitEnumConstructIds(className, cIdx, argStart, argCount, enumType, span);
-							}
-							break;
-						}
-					}
-				}
-			}
+			var enumId = tryFastEnumConstructId(className, name, className + "." + name, body, argStartSrc, arguments,
+				argCount, span, scope);
+			if (enumId != compiler.types.TypedBody.TypedExprId.NONE)
+				return enumId;
 			var methodInfo = MemberAccess.methodInfo(session, className, name);
 			if (methodInfo != null && methodInfo.isStatic) {
 				var methodKey = methodInfo.owner + "." + name;
@@ -3957,31 +3906,20 @@ class BodyTyper implements BodyTyping {
 					&& (method.typeParameters == null || method.typeParameters.length == 0)
 					&& method.arguments.length == argCount
 					&& DynamicMethods.declaration(session, methodInfo.owner, name, true) == null
-					&& plainArgs && !hasRestParam(method)) {
+					&& !hasRestParam(method)) {
 					var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 					var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
 					if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
 						MemberAccess.method(session, methodInfo.owner, name, span);
-						var mark = b.markExprs();
-						for (i in 0...argCount) {
-							var expected = argTypes[i];
-							var argId = coerceArgumentId(typeColumnarExpressionId(body, body.poolAt(argStartSrc + i),
-								scope, expected), expected, methodKey, i + 1);
-							b.pushExpr(argId);
-						}
-						var argStart = b.commitExprs(mark);
-						var callId = b.emitCallIds(methodKey, argStart, argCount, resType, span);
-						session.invalidateCallEffects(methodKey, scope);
-						if (!session.isPureCall(methodKey))
-							scope.invalidateAllExpressions();
-						return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
+						return emitFastDirectCallId(compiler.types.TypedBody.TypedExprId.NONE, methodKey, argTypes,
+							resType, body, argStartSrc, arguments, argCount, span, scope);
 					}
 				}
 			}
 		}
 		switch objType {
 			case TInstance(NominalKind.Class | NominalKind.Interface, className, args)
-				if (args.length == 0 && b.exprKindAt(objId) != KClassRef && name != "with"
+				if (plainArgs && args.length == 0 && b.exprKindAt(objId) != KClassRef && name != "with"
 				&& PlatformAbi.method(objType, name) == null):
 				var methodInfo = MemberAccess.methodInfoById(session, className, name);
 				if (methodInfo != null && !methodInfo.isStatic) {
@@ -3991,24 +3929,13 @@ class BodyTyper implements BodyTyping {
 						&& (method.typeParameters == null || method.typeParameters.length == 0)
 						&& method.arguments.length == argCount
 						&& DynamicMethods.declaration(session, methodInfo.owner, name, false) == null
-						&& plainArgs && !hasRestParam(method)) {
+						&& !hasRestParam(method)) {
 						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
 							MemberAccess.method(session, methodInfo.owner, name, span);
-							var mark = b.markExprs();
-							for (i in 0...argCount) {
-								var expected = argTypes[i];
-								var argId = coerceArgumentId(typeColumnarExpressionId(body,
-									body.poolAt(argStartSrc + i), scope, expected), expected, methodKey, i + 1);
-								b.pushExpr(argId);
-							}
-							var argStart = b.commitExprs(mark);
-							var callId = b.emitMethodCallIds(objId, methodKey, argStart, argCount, resType, span);
-							session.invalidateCallEffects(methodKey, scope);
-							if (!session.isPureCall(methodKey))
-								scope.invalidateAllExpressions();
-							return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
+							return emitFastDirectCallId(objId, methodKey, argTypes, resType, body, argStartSrc,
+								arguments, argCount, span, scope);
 						}
 					}
 				}
@@ -4021,179 +3948,10 @@ class BodyTyper implements BodyTyping {
 			span:SourceSpan, scope:Scope, ?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId {
 		var b = activeBuilder;
 		var objId = typeReceiverId(object, scope);
-		var objType = b.exprTypeAt(objId);
-		// Fast path 1: Array / Map / String intrinsics.
-		switch objType {
-			case TArray(elem) if (name == "push" && arguments.length == 1 && !hasNamedOrSpread(arguments)
-				&& isFastIdentityType(elem)):
-				var argId = coerceArgumentId(typeExpressionId(arguments[0], scope, elem), elem, "push", 1);
-				scope.invalidateRegion(compiler.types.analysis.FlowPlace.FlowRegion.ArrayEntries);
-				return b.emitExprDirect(KArrayPush, TInt, span, objId, argId, 0);
-			case TArray(_) if (name == "copy" && arguments.length == 0):
-				return b.emitCollectionCallIds(objId, "copy", 0, 0, objType, span);
-			case TMap(keyType, valType) if (!hasNamedOrSpread(arguments)):
-				switch name {
-					case "get" if (arguments.length == 1):
-						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
-						var keyId = coerceArgumentId(typeExpressionId(arguments[0], scope, keyType), keyType, "get", 1);
-						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
-							false);
-						var refined = entry == null ? null : scope.resolveExpression(entry);
-						var resType = refined != null ? refined : CompilerTypes.nullable(valType);
-						return b.emitMapGetIds(objId, keyId, resType, span);
-					case "set" if (arguments.length == 2):
-						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
-						var keyId = coerceArgumentId(typeExpressionId(arguments[0], scope, keyType), keyType, "set", 1);
-						var valId = coerceArgumentId(typeExpressionId(arguments[1], scope, valType), valType, "set", 2);
-						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
-							true);
-						if (entry != null)
-							scope.refineExpression(entry, valType,
-								compiler.types.analysis.FlowAnalysis.entryFactsSurviveCallsId(scope, b, objId));
-						var mark = b.markExprs();
-						b.pushExpr(keyId);
-						b.pushExpr(valId);
-						var argStart = b.commitExprs(mark);
-						return b.emitCollectionCallIds(objId, "set", argStart, 2, TVoid, span);
-					case "exists" if (arguments.length == 1):
-						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
-						var keyId = coerceArgumentId(typeExpressionId(arguments[0], scope, keyType), keyType, "exists",
-							1);
-						var mark = b.markExprs();
-						b.pushExpr(keyId);
-						var argStart = b.commitExprs(mark);
-						return b.emitCollectionCallIds(objId, "exists", argStart, 1, TBool, span);
-					default:
-				}
-			case TString if (!hasNamedOrSpread(arguments)):
-				switch name {
-					case "charAt" if (arguments.length == 1):
-						var idxId = coerceArgumentId(typeExpressionId(arguments[0], scope, TInt), TInt, "charAt", 1);
-						return b.emitExprDirect(KStringCharAt, TString, span, objId, idxId, 0);
-					case "charCodeAt" if (arguments.length == 1):
-						var idxId = coerceArgumentId(typeExpressionId(arguments[0], scope, TInt), TInt, "charCodeAt",
-							1);
-						return b.emitExprDirect(KStringCharCodeAt, TInt, span, objId, idxId, 0);
-					case "indexOf" if (arguments.length == 1):
-						var needleId = coerceArgumentId(typeExpressionId(arguments[0], scope, TString), TString,
-							"indexOf", 1);
-						return b.emitExprDirect(KStringIndexOf, TInt, span, objId, needleId, 0);
-					case "substring" if (arguments.length == 1 || arguments.length == 2):
-						var startId = coerceArgumentId(typeExpressionId(arguments[0], scope, TInt), TInt, "substring",
-							1);
-						var endId = arguments.length == 2 ? coerceArgumentId(typeExpressionId(arguments[1], scope,
-							TInt), TInt, "substring", 2) : compiler.types.TypedBody.TypedExprId.NONE;
-						return b.emitExprDirect(KStringSubstring, TString, span, objId, startId, endId);
-					default:
-				}
-			default:
-		}
-		// Fast path 2: Direct static method call on a class (`Class.staticMethod(a, b)`) or enum constructor (`Enum.Ctor(a, b)`).
-		if (b.exprKindAt(objId) == KClassRef) {
-			var className = b.stringAt(b.exprArg0At(objId));
-			if (session.enumDecls.exists(className) && !hasNamedOrSpread(arguments)) {
-				var enumDecl = session.enumDecls.required(className);
-				if (enumDecl.typeParameters == null || enumDecl.typeParameters.length == 0) {
-					for (cIdx in 0...enumDecl.cases.length) {
-						var c = enumDecl.cases[cIdx];
-						if (c.name == name && c.params.length == arguments.length) {
-							var ok = true;
-							var paramTypes:Array<CompilerType> = [];
-							for (arg in c.params) {
-								var pt = session.declarations.resolve(arg.type, span,
-									TypingContext.EMPTY_SUBSTITUTIONS);
-								if (pt.match(TFunction(_, _, _))) {
-									ok = false;
-									break;
-								}
-								paramTypes.push(pt);
-							}
-							if (ok) {
-								var mark = b.markExprs();
-								for (i in 0...arguments.length) {
-									var expected = paramTypes[i];
-									var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected),
-										expected, className + "." + name, i + 1);
-									b.pushExpr(argId);
-								}
-								var argStart = b.commitExprs(mark);
-								var enumType:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum,
-									DeclarationId.of(className));
-								return b.emitEnumConstructIds(className, cIdx, argStart, arguments.length, enumType,
-									span);
-							}
-							break;
-						}
-					}
-				}
-			}
-			var methodInfo = MemberAccess.methodInfo(session, className, name);
-			if (methodInfo != null && methodInfo.isStatic) {
-				var methodKey = methodInfo.owner + "." + name;
-				var method = session.signatures.get(methodKey);
-				if (method != null && method.isInline != true && method.isExtern != true
-					&& (method.typeParameters == null || method.typeParameters.length == 0)
-					&& method.arguments.length == arguments.length
-					&& DynamicMethods.declaration(session, methodInfo.owner, name, true) == null
-					&& !hasNamedOrSpread(arguments) && !hasRestParam(method)) {
-					var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
-					var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
-					if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, resType)) {
-						MemberAccess.method(session, methodInfo.owner, name, span);
-						var mark = b.markExprs();
-						for (i in 0...arguments.length) {
-							var expected = argTypes[i];
-							var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected), expected,
-								methodKey, i + 1);
-							b.pushExpr(argId);
-						}
-						var argStart = b.commitExprs(mark);
-						var callId = b.emitCallIds(methodKey, argStart, arguments.length, resType, span);
-						session.invalidateCallEffects(methodKey, scope);
-						if (!session.isPureCall(methodKey))
-							scope.invalidateAllExpressions();
-						return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
-					}
-				}
-			}
-		}
-		// Fast path 3: Direct non-generic, non-extern, non-inline class or interface instance method with exact arg count.
-		switch objType {
-			case TInstance(NominalKind.Class | NominalKind.Interface, className, args)
-				if (args.length == 0 && b.exprKindAt(objId) != KClassRef && name != "with"
-				&& PlatformAbi.method(objType, name) == null):
-				var methodInfo = MemberAccess.methodInfoById(session, className, name);
-				if (methodInfo != null && !methodInfo.isStatic) {
-					var methodKey = methodInfo.owner + "." + name;
-					var method = session.signatures.get(methodKey);
-					if (method != null && method.isInline != true && method.isExtern != true
-						&& (method.typeParameters == null || method.typeParameters.length == 0)
-						&& method.arguments.length == arguments.length
-						&& DynamicMethods.declaration(session, methodInfo.owner, name, false) == null
-						&& !hasNamedOrSpread(arguments) && !hasRestParam(method)) {
-						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, resType)) {
-							MemberAccess.method(session, methodInfo.owner, name, span);
-							var mark = b.markExprs();
-							for (i in 0...arguments.length) {
-								var expected = argTypes[i];
-								var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected), expected,
-									methodKey, i + 1);
-								b.pushExpr(argId);
-							}
-							var argStart = b.commitExprs(mark);
-							var callId = b.emitMethodCallIds(objId, methodKey, argStart, arguments.length, resType,
-								span);
-							session.invalidateCallEffects(methodKey, scope);
-							if (!session.isPureCall(methodKey))
-								scope.invalidateAllExpressions();
-							return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
-						}
-					}
-				}
-			default:
-		}
+		var fast = tryFastMethodCallOnId(objId, name, null, 0, arguments, arguments.length,
+			!hasNamedOrSpread(arguments), span, scope);
+		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
+			return fast;
 		var declared = b.decodeExpr(objId), receiver = methodReceiver(declared);
 		if (callResolver.isEnumMatch(receiver, name, arguments))
 			return b.encodeExpr(callResolver.typeEnumMatch(object, arguments[0], span, scope));
@@ -4202,6 +3960,96 @@ class BodyTyper implements BodyTyping {
 		if (!expressionTyper.isPureCallExpression(call))
 			scope.invalidateAllExpressions();
 		return b.encodeExpr(call);
+	}
+
+	function tryFastDirectNamedCallId(name:String, body:Null<AstBody>, argStartSrc:Int,
+			arguments:Null<Array<AstExpression>>, argCount:Int, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId {
+		var b = activeBuilder;
+		var dot = name.lastIndexOf(".");
+		if (dot > 0) {
+			var method = session.signatures.get(name);
+			if (method != null && method.isExtern != true
+				&& (method.typeParameters == null || method.typeParameters.length == 0)
+				&& method.arguments.length == argCount && !hasRestParam(method)
+				&& session.enumAbstractDecls.get(name.substring(0, dot)) == null) {
+				var info = session.methodInfoOf(name);
+				if (info == null || (info.isStatic
+					&& DynamicMethods.declaration(session, info.owner, name.substring(dot + 1), true) == null)) {
+					var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
+					var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
+					if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
+						if (info != null)
+							MemberAccess.method(session, info.owner, name.substring(dot + 1), span);
+						return emitFastDirectCallId(compiler.types.TypedBody.TypedExprId.NONE, name, argTypes, resType,
+							body, argStartSrc, arguments, argCount, span, scope);
+					}
+				}
+			}
+		} else if (context.lexicalOwner != null && !session.declarations.abstracts.exists(context.lexicalOwner)) {
+			var owner = context.lexicalOwner;
+			var ownerDecl = session.classDecls.get(owner);
+			if (ownerDecl != null && (ownerDecl.typeParameters == null || ownerDecl.typeParameters.length == 0)) {
+				var methodInfo = MemberAccess.methodInfo(session, owner, name);
+				if (methodInfo != null && (methodInfo.isStatic || scope.receiverType() != null)) {
+					var methodKey = methodInfo.owner + "." + name;
+					var method = session.signatures.get(methodKey);
+					if (method != null && method.isExtern != true
+						&& (method.typeParameters == null || method.typeParameters.length == 0)
+						&& method.arguments.length == argCount && !hasRestParam(method)
+						&& DynamicMethods.declaration(session, methodInfo.owner, name, methodInfo.isStatic) == null) {
+						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
+						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
+						if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
+							var recvId = methodInfo.isStatic
+								? compiler.types.TypedBody.TypedExprId.NONE : b.emitLocal(TypedLocal.RECEIVER,
+								scope.receiverType(), span);
+							return emitFastDirectCallId(recvId, methodKey, argTypes, resType, body, argStartSrc,
+								arguments, argCount, span, scope);
+						}
+					}
+				}
+			}
+		}
+		return compiler.types.TypedBody.TypedExprId.NONE;
+	}
+
+	function tryFastSuperCallId(body:Null<AstBody>, argStartSrc:Int, arguments:Null<Array<AstExpression>>,
+			argCount:Int, plainArgs:Bool, span:SourceSpan, scope:Scope):compiler.types.TypedBody.TypedExprId {
+		if (!plainArgs)
+			return compiler.types.TypedBody.TypedExprId.NONE;
+		var owner = context.lexicalOwner;
+		var baseAst = (owner != null && session.classDecls.exists(owner))
+			? session.classDecls.required(owner).base : null;
+		if (baseAst == null)
+			return compiler.types.TypedBody.TypedExprId.NONE;
+		var baseInstance = session.declarations.resolve(baseAst, span, context.typeSubstitutions);
+		if (session.declarations.isToleratedSupertype(baseAst, baseInstance))
+			return compiler.types.TypedBody.TypedExprId.NONE;
+		switch baseInstance {
+			case TInstance(NominalKind.Class, baseName, args) if (args.length == 0):
+				var ctorKey = baseName.name + ".new";
+				var ctor = session.signatures.get(ctorKey);
+				if (ctor != null && ctor.isExtern != true
+					&& (ctor.typeParameters == null || ctor.typeParameters.length == 0)
+					&& ctor.arguments.length == argCount && !hasRestParam(ctor)) {
+					var argTypes = argumentTypesOf(ctor, TypingContext.EMPTY_SUBSTITUTIONS);
+					if (argTypes.length == argCount && areSimpleCallTypes(argTypes, TVoid)) {
+						MemberAccess.method(session, baseName.name, "new", span);
+						var b = activeBuilder;
+						var mark = b.markExprs();
+						for (i in 0...argCount) {
+							var expected = argTypes[i];
+							b.pushExpr(coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, i, scope, expected),
+								expected, ctorKey, i + 1));
+						}
+						var argStart = b.commitExprs(mark);
+						return b.emitSuperCallIds(baseName.name, argStart, argCount, span);
+					}
+				}
+			default:
+		}
+		return compiler.types.TypedBody.TypedExprId.NONE;
 	}
 
 	public function typeColumnarCallId(body:AstBody, id:AstExprId, scope:Scope,
@@ -4261,86 +4109,30 @@ class BodyTyper implements BodyTyping {
 		}
 		if (name != "super" && !StringTools.startsWith(name, "super.") && !StringTools.startsWith(name, "$")
 			&& name != "trace" && name != "cast" && plainArgs && directBinding == null) {
+			var direct = tryFastDirectNamedCallId(name, body, argStartSrc, null, argCount, span, scope);
+			if (direct != compiler.types.TypedBody.TypedExprId.NONE)
+				return direct;
 			var dot = name.lastIndexOf(".");
 			if (dot > 0) {
-				var method = session.signatures.get(name);
-				if (method != null && method.isExtern != true
-					&& (method.typeParameters == null || method.typeParameters.length == 0)
-					&& method.arguments.length == argCount && !hasRestParam(method)
-					&& session.enumAbstractDecls.get(name.substring(0, dot)) == null) {
-					var info = session.methodInfoOf(name);
-					if (info == null || (info.isStatic
-						&& DynamicMethods.declaration(session, info.owner, name.substring(dot + 1), true) == null)) {
-						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
-							if (info != null)
-								MemberAccess.method(session, info.owner, name.substring(dot + 1), span);
-							var mark = b.markExprs();
-							for (i in 0...argCount) {
-								var expected = argTypes[i];
-								var argId = coerceArgumentId(typeColumnarExpressionId(body,
-									body.poolAt(argStartSrc + i), scope, expected), expected, name, i + 1);
-								b.pushExpr(argId);
-							}
-							var argStart = b.commitExprs(mark);
-							var callId = b.emitCallIds(name, argStart, argCount, resType, span);
-							session.invalidateCallEffects(name, scope);
-							if (!session.isPureCall(name))
-								scope.invalidateAllExpressions();
-							return session.isNoReturnCall(name) ? b.emitNoReturnId(callId, span) : callId;
-						}
-					}
-				}
 				var prefix = name.substring(0, dot);
 				var memberName = name.substring(dot + 1);
-				if (session.enumDecls.exists(prefix)) {
-					var enumDecl = session.enumDecls.required(prefix);
-					if (enumDecl.typeParameters == null || enumDecl.typeParameters.length == 0) {
-						for (cIdx in 0...enumDecl.cases.length) {
-							var c = enumDecl.cases[cIdx];
-							if (c.name == memberName && c.params.length == argCount) {
-								var ok = true;
-								var paramTypes:Array<CompilerType> = [];
-								for (arg in c.params) {
-									var pt = session.declarations.resolve(arg.type, span,
-										TypingContext.EMPTY_SUBSTITUTIONS);
-									if (pt.match(TFunction(_, _, _))) {
-										ok = false;
-										break;
-									}
-									paramTypes.push(pt);
-								}
-								if (ok) {
-									var mark = b.markExprs();
-									for (i in 0...argCount) {
-										var expected = paramTypes[i];
-										var argId = coerceArgumentId(typeColumnarExpressionId(body,
-											body.poolAt(argStartSrc + i), scope, expected), expected, name, i + 1);
-										b.pushExpr(argId);
-									}
-									var argStart = b.commitExprs(mark);
-									var enumType:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum,
-										DeclarationId.of(prefix));
-									return b.emitEnumConstructIds(prefix, cIdx, argStart, argCount, enumType, span);
-								}
-								break;
-							}
-						}
-					}
-				} else if (memberName != "match") {
+				var enumId = tryFastEnumConstructId(prefix, memberName, name, body, argStartSrc, null, argCount, span,
+					scope);
+				if (enumId != compiler.types.TypedBody.TypedExprId.NONE)
+					return enumId;
+				if (!session.enumDecls.exists(prefix) && memberName != "match") {
 					if (prefix == "this" && scope.receiverType() != null) {
 						var recvId = b.emitLocal(TypedLocal.RECEIVER, scope.receiverType(), span);
-						var fast = tryColumnarMethodCallOnId(recvId, memberName, body, argStartSrc, argCount, plainArgs,
-							span, scope, expectedType);
+						var fast = tryFastMethodCallOnId(recvId, memberName, body, argStartSrc, null, argCount,
+							plainArgs, span, scope);
 						if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 							return fast;
 					} else if (prefix != "this" && prefix != "super") {
 						if (prefix.indexOf(".") > 0) {
 							var pathId = resolveColumnarReceiverPathId(prefix, span, scope);
 							if (pathId != compiler.types.TypedBody.TypedExprId.NONE) {
-								var fast = tryColumnarMethodCallOnId(pathId, memberName, body, argStartSrc, argCount,
-									plainArgs, span, scope, expectedType);
+								var fast = tryFastMethodCallOnId(pathId, memberName, body, argStartSrc, null, argCount,
+									plainArgs, span, scope);
 								if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 									return fast;
 							}
@@ -4353,8 +4145,8 @@ class BodyTyper implements BodyTyping {
 								};
 								if (fastReceiver) {
 									var objId = typeBoundVariableId(binding, prefix, span, scope, null);
-									var fast = tryColumnarMethodCallOnId(objId, memberName, body, argStartSrc, argCount,
-										plainArgs, span, scope, expectedType);
+									var fast = tryFastMethodCallOnId(objId, memberName, body, argStartSrc, null,
+										argCount, plainArgs, span, scope);
 									if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 										return fast;
 								}
@@ -4373,8 +4165,8 @@ class BodyTyper implements BodyTyping {
 											var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
 											var isStable = isFinalInstanceField(recvType, prefix);
 											var fieldId = b.emitField(recvId, prefix, fieldType, span, isStable);
-											var fast = tryColumnarMethodCallOnId(fieldId, memberName, body, argStartSrc,
-												argCount, plainArgs, span, scope, expectedType);
+											var fast = tryFastMethodCallOnId(fieldId, memberName, body, argStartSrc,
+												null, argCount, plainArgs, span, scope);
 											if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 												return fast;
 										}
@@ -4384,80 +4176,12 @@ class BodyTyper implements BodyTyping {
 						}
 					}
 				}
-			} else if (context.lexicalOwner != null && !session.declarations.abstracts.exists(context.lexicalOwner)) {
-				var owner = context.lexicalOwner;
-				var ownerDecl = session.classDecls.get(owner);
-				if (ownerDecl != null && (ownerDecl.typeParameters == null || ownerDecl.typeParameters.length == 0)) {
-					var methodInfo = MemberAccess.methodInfo(session, owner, name);
-					if (methodInfo != null && (methodInfo.isStatic || scope.receiverType() != null)) {
-						var methodKey = methodInfo.owner + "." + name;
-						var method = session.signatures.get(methodKey);
-						if (method != null && method.isExtern != true
-							&& (method.typeParameters == null || method.typeParameters.length == 0)
-							&& method.arguments.length == argCount && !hasRestParam(method)
-							&& DynamicMethods.declaration(session, methodInfo.owner, name, methodInfo.isStatic) == null)
-							{
-							var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
-							var resType = session.declarations.types.resultType(method,
-								TypingContext.EMPTY_SUBSTITUTIONS);
-							if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
-								var mark = b.markExprs();
-								for (i in 0...argCount) {
-									var expected = argTypes[i];
-									var argId = coerceArgumentId(typeColumnarExpressionId(body,
-										body.poolAt(argStartSrc + i), scope, expected), expected, methodKey, i + 1);
-									b.pushExpr(argId);
-								}
-								var argStart = b.commitExprs(mark);
-								var callId = if (methodInfo.isStatic)
-									b.emitCallIds(methodKey, argStart, argCount, resType, span);
-								else {
-									var recvType = scope.receiverType();
-									var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
-									b.emitMethodCallIds(recvId, methodKey, argStart, argCount, resType, span);
-								};
-								session.invalidateCallEffects(methodKey, scope);
-								if (!session.isPureCall(methodKey))
-									scope.invalidateAllExpressions();
-								return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
-							}
-						}
-					}
-				}
 			}
 		}
-		if (name == "super" && plainArgs) {
-			var owner = context.lexicalOwner;
-			var baseAst = (owner != null && session.classDecls.exists(owner))
-				? session.classDecls.required(owner).base : null;
-			if (baseAst != null) {
-				var baseInstance = session.declarations.resolve(baseAst, span, context.typeSubstitutions);
-				if (!session.declarations.isToleratedSupertype(baseAst, baseInstance)) {
-					switch baseInstance {
-						case TInstance(NominalKind.Class, baseName, args) if (args.length == 0):
-							var ctorKey = baseName.name + ".new";
-							var ctor = session.signatures.get(ctorKey);
-							if (ctor != null && ctor.isExtern != true
-								&& (ctor.typeParameters == null || ctor.typeParameters.length == 0)
-								&& ctor.arguments.length == argCount && !hasRestParam(ctor)) {
-								var argTypes = argumentTypesOf(ctor, TypingContext.EMPTY_SUBSTITUTIONS);
-								if (argTypes.length == argCount && areSimpleCallTypes(argTypes, TVoid)) {
-									MemberAccess.method(session, baseName.name, "new", span);
-									var mark = b.markExprs();
-									for (i in 0...argCount) {
-										var expected = argTypes[i];
-										var argId = coerceArgumentId(typeColumnarExpressionId(body,
-											body.poolAt(argStartSrc + i), scope, expected), expected, ctorKey, i + 1);
-										b.pushExpr(argId);
-									}
-									var argStart = b.commitExprs(mark);
-									return b.emitSuperCallIds(baseName.name, argStart, argCount, span);
-								}
-							}
-						default:
-					}
-				}
-			}
+		if (name == "super") {
+			var superId = tryFastSuperCallId(body, argStartSrc, null, argCount, plainArgs, span, scope);
+			if (superId != compiler.types.TypedBody.TypedExprId.NONE)
+				return superId;
 		}
 		return typeCallId(name, body.decodeExpressions(argStartSrc, argCount), span, body.decodeReference(refCode),
 			scope, expectedType);
@@ -4541,119 +4265,21 @@ class BodyTyper implements BodyTyping {
 			reference:Null<AstReference>, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId {
 		var b = activeBuilder;
+		var plainArgs = !hasNamedOrSpread(arguments);
 		if (name != "super" && !StringTools.startsWith(name, "super.") && !StringTools.startsWith(name, "$")
-			&& name != "trace" && name != "cast" && !hasNamedOrSpread(arguments)
+			&& name != "trace" && name != "cast" && plainArgs
 			&& referenceBinding(name, span, name, scope) == null) {
-			var dot = name.lastIndexOf(".");
-			if (dot > 0) {
-				// Direct qualified static/module function call (e.g. `Foo.bar(a, b)`).
-				var method = session.signatures.get(name);
-				if (method != null && method.isInline != true && method.isExtern != true
-					&& (method.typeParameters == null || method.typeParameters.length == 0)
-					&& method.arguments.length == arguments.length && !hasRestParam(method)
-					&& session.enumAbstractDecls.get(name.substring(0, dot)) == null) {
-					var info = session.methodInfoOf(name);
-					if (info == null || (info.isStatic
-						&& DynamicMethods.declaration(session, info.owner, name.substring(dot + 1), true) == null)) {
-						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, resType)) {
-							if (info != null)
-								MemberAccess.method(session, info.owner, name.substring(dot + 1), span);
-							var mark = b.markExprs();
-							for (i in 0...arguments.length) {
-								var expected = argTypes[i];
-								var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected), expected,
-									name, i + 1);
-								b.pushExpr(argId);
-							}
-							var argStart = b.commitExprs(mark);
-							var callId = b.emitCallIds(name, argStart, arguments.length, resType, span);
-							session.invalidateCallEffects(name, scope);
-							if (!session.isPureCall(name))
-								scope.invalidateAllExpressions();
-							return session.isNoReturnCall(name) ? b.emitNoReturnId(callId, span) : callId;
-						}
-					}
-				}
-			} else if (context.lexicalOwner != null && !session.declarations.abstracts.exists(context.lexicalOwner)) {
-				var owner = context.lexicalOwner;
-				var ownerDecl = session.classDecls.get(owner);
-				if (ownerDecl != null && (ownerDecl.typeParameters == null || ownerDecl.typeParameters.length == 0)) {
-					// Direct unqualified call to own class's static or instance method.
-					var methodInfo = MemberAccess.methodInfo(session, owner, name);
-					if (methodInfo != null && (methodInfo.isStatic || scope.receiverType() != null)) {
-						var methodKey = methodInfo.owner + "." + name;
-						var method = session.signatures.get(methodKey);
-						if (method != null && method.isInline != true && method.isExtern != true
-							&& (method.typeParameters == null || method.typeParameters.length == 0)
-							&& method.arguments.length == arguments.length && !hasRestParam(method)
-							&& DynamicMethods.declaration(session, methodInfo.owner, name, methodInfo.isStatic) == null)
-							{
-							var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
-							var resType = session.declarations.types.resultType(method,
-								TypingContext.EMPTY_SUBSTITUTIONS);
-							if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, resType)) {
-								var mark = b.markExprs();
-								for (i in 0...arguments.length) {
-									var expected = argTypes[i];
-									var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected),
-										expected, methodKey, i + 1);
-									b.pushExpr(argId);
-								}
-								var argStart = b.commitExprs(mark);
-								var callId = if (methodInfo.isStatic)
-									b.emitCallIds(methodKey, argStart, arguments.length, resType, span);
-								else {
-									var recvType = scope.receiverType();
-									var recvId = b.emitLocal(TypedLocal.RECEIVER, recvType, span);
-									b.emitMethodCallIds(recvId, methodKey, argStart, arguments.length, resType, span);
-								};
-								session.invalidateCallEffects(methodKey, scope);
-								if (!session.isPureCall(methodKey))
-									scope.invalidateAllExpressions();
-								return session.isNoReturnCall(methodKey) ? b.emitNoReturnId(callId, span) : callId;
-							}
-						}
-					}
-				}
-			}
+			var direct = tryFastDirectNamedCallId(name, null, 0, arguments, arguments.length, span, scope);
+			if (direct != compiler.types.TypedBody.TypedExprId.NONE)
+				return direct;
 		}
 		var rawPointerCall = callResolver.typeRawPointerNullCall(name, arguments, span, expectedType);
 		if (rawPointerCall != null)
 			return b.encodeExpr(rawPointerCall);
 		if (name == "super") {
-			var owner = context.lexicalOwner;
-			var baseAst = (owner != null && session.classDecls.exists(owner))
-				? session.classDecls.required(owner).base : null;
-			if (baseAst != null && !hasNamedOrSpread(arguments)) {
-				var baseInstance = session.declarations.resolve(baseAst, span, context.typeSubstitutions);
-				if (!session.declarations.isToleratedSupertype(baseAst, baseInstance)) {
-					switch baseInstance {
-						case TInstance(NominalKind.Class, baseName, args) if (args.length == 0):
-							var ctorKey = baseName.name + ".new";
-							var ctor = session.signatures.get(ctorKey);
-							if (ctor != null && ctor.isInline != true && ctor.isExtern != true
-								&& (ctor.typeParameters == null || ctor.typeParameters.length == 0)
-								&& ctor.arguments.length == arguments.length && !hasRestParam(ctor)) {
-								var argTypes = argumentTypesOf(ctor, TypingContext.EMPTY_SUBSTITUTIONS);
-								if (argTypes.length == arguments.length && areSimpleCallTypes(argTypes, TVoid)) {
-									MemberAccess.method(session, baseName.name, "new", span);
-									var mark = b.markExprs();
-									for (i in 0...arguments.length) {
-										var expected = argTypes[i];
-										var argId = coerceArgumentId(typeExpressionId(arguments[i], scope, expected),
-											expected, ctorKey, i + 1);
-										b.pushExpr(argId);
-									}
-									var argStart = b.commitExprs(mark);
-									return b.emitSuperCallIds(baseName.name, argStart, arguments.length, span);
-								}
-							}
-						default:
-					}
-				}
-			}
+			var superId = tryFastSuperCallId(null, 0, arguments, arguments.length, plainArgs, span, scope);
+			if (superId != compiler.types.TypedBody.TypedExprId.NONE)
+				return superId;
 			return b.encodeExpr(callResolver.typeSuperCall(arguments, span, scope));
 		}
 		var runtimeDataCall = callResolver.typeRuntimeDataCall(name, arguments, span, scope);
@@ -4696,12 +4322,6 @@ class BodyTyper implements BodyTyping {
 				DefaultArguments.dispatchType(fn.arguments[index], types[index], session.relations)
 		], result, FunctionTypes.ofArguments(fn.arguments));
 
-	function coerceArguments(arguments:Array<TypedExpression>, expected:Array<CompilerType>,
-			name:String):Array<TypedExpression> {
-		return callResolver.coerceArguments(arguments, expected, name);
-	}
-
-
 	/**
 	 * `fn`'s argument types through the declaration query, in `substitutions` or, when none are given, the current body's: the
 	 * callee-facing view, where `?x:T` and `x:T = null` are `Null<T>`.
@@ -4714,9 +4334,6 @@ class BodyTyper implements BodyTyping {
 	/** The type an unannotated argument's default value gives it, as the declaration query asks it (until slice 4 types it). */
 	public function defaultValueType(value:AstExpression):Null<CompilerType>
 		return knownExpressionType(value);
-
-	static function isSourceLocationParameter(argument:AstArgument):Bool
-		return CallResolver.isSourceLocationParameter(argument);
 
 	public function typeDefaultExpression(argument:AstArgument, expected:CompilerType,
 			declarationName:String):TypedExpression {
@@ -4766,12 +4383,6 @@ class BodyTyper implements BodyTyping {
 		var projected = session.declarations.inheritance.project(type, target);
 		return projected == null ? type : projected;
 	}
-
-	static function nominalName(type:CompilerType):String
-		return switch type {
-			case TInstance(_, name, _): name.name;
-			default: "";
-		};
 
 	public static function inheritanceName(type:AstType):String
 		return switch type {
@@ -4830,26 +4441,6 @@ class BodyTyper implements BodyTyping {
 			case TNullable(inner): isFastIdentityType(inner);
 			default: false;
 		};
-	}
-
-	function fastCoerceId(valueId:compiler.types.TypedBody.TypedExprId,
-			expected:CompilerType):compiler.types.TypedBody.TypedExprId {
-		var b = activeBuilder;
-		var actual = b.exprTypeAt(valueId);
-		if (TypeRelations.equals(actual, expected) && isFastIdentityType(actual))
-			return valueId;
-		switch [actual, expected] {
-			case [TInt, TFloat]:
-				return b.emitIntToFloatId(valueId, b.exprSpanAt(valueId));
-			case [TInt, TInt64]:
-				return b.emitIntToInt64Id(valueId, b.exprSpanAt(valueId));
-			case [TNull, TNullable(_)] if (b.exprKindAt(valueId) == KNullLiteral):
-				return b.emitNullableWrapId(valueId, expected, b.exprSpanAt(valueId));
-			case [_, TNullable(inner)] if (TypeRelations.equals(actual, inner) && isFastIdentityType(actual)):
-				return b.emitNullableWrapId(valueId, expected, b.exprSpanAt(valueId));
-			default:
-		}
-		return compiler.types.TypedBody.TypedExprId.NONE;
 	}
 
 	public function coerceId(valueId:compiler.types.TypedBody.TypedExprId, expected:CompilerType, context:String,
@@ -5543,24 +5134,9 @@ class BodyTyper implements BodyTyping {
 				TVoid;
 		};
 
-	function arrayLengthType(type:CompilerType):CompilerType
-		return isArray(type) ? TInt : TVoid;
-
 	static function isArray(type:CompilerType):Bool
 		return switch type {
 			case TArray(_): true;
-			default: false;
-		};
-
-	static function isIterator(type:CompilerType):Bool
-		return switch type {
-			case TIterator(_): true;
-			default: false;
-		};
-
-	static function isMap(type:CompilerType):Bool
-		return switch type {
-			case TMap(_, _): true;
 			default: false;
 		};
 
@@ -5568,18 +5144,6 @@ class BodyTyper implements BodyTyping {
 		return switch type {
 			case TInstance(Enum, _, _): true;
 			case TNullable(inner), TAbstract(_, _, inner): isEnum(inner);
-			default: false;
-		};
-
-	public static function isNullableEnum(type:CompilerType):Bool
-		return switch type {
-			case TNullable(inner): isEnum(inner);
-			default: false;
-		};
-
-	static function isNullable(type:CompilerType):Bool
-		return switch type {
-			case TNullable(_): true;
 			default: false;
 		};
 
@@ -5603,9 +5167,6 @@ class BodyTyper implements BodyTyping {
 	/** Generates the `Dynamic` to structure copies requested and not in `generated` yet (`DynamicStructureGenerator`). */
 	public function generateDynamicStructures(generated:Map<String, TypedFunction>):Array<TypedFunction>
 		return DynamicStructureGenerator.generate(session, conversionResolver, generated);
-
-	function registerAnonymousTypes(type:CompilerType):Void
-		anonymousTypeRegistry.register(type);
 
 	static function statementSpan(statement:AstStatement):SourceSpan
 		return switch statement {
