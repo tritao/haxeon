@@ -579,8 +579,24 @@ mark loop is unchanged. Slices, each with `HL_GC_LINES_VERIFY` and a byte-identi
    and a byte-identical self-compile (wall time 22.63–23.09 s vs 20.41–20.43 s default; mapped heap at GC #4:
    1,350.7 MB vs 1,373.4 MB default, -22.7 MB; peak RSS 1,437.9 MB vs 1,390.7 MB default; `lazy_flush_ms` 306 ms vs
    1,111 ms initial; `mark_ms` 1,370 ms; `finalizers_ms` 0.008 ms).
-4. Line pages by default; the size classes, their thread-buffer slots and the variable pages deleted (gated on closing
-   the remaining ~2.2–2.6 s wall-time gap on the self-compile).
+4. Line pages by default; the size classes, their thread-buffer slots and the variable pages deleted. **Gate findings
+   (2026-12-10):**
+   - **Compile-server edit loop** (`cold`, `noop`, `body-1..4`, `sig-edit`, `late-body-1..2`, `HAXEON_PEAK_CENSUS=write-done`):
+     at `late-body-2` (~1,009 MB live), `HL_GC_LINES=ON` (8 B granule) mapped **2,423.0 MB** (resident 2,404.3 MB,
+     outside-pages 436.2 MB, peak RSS 2,842.9 MB, `body-4` 3.60 s, `sig-edit` 11.05 s, total `mark_ms` 12,614 ms,
+     `lazy_flush_ms` 4,471 ms) against the default VM's **1,980.8 MB** mapped (resident 1,962.0 MB, outside-pages
+     201.6 MB, peak RSS 2,166.0 MB, `body-4` 1.51 s, `sig-edit` 8.35 s, total `mark_ms` 8,028 ms, `lazy_flush_ms`
+     1,995 ms). Without evacuation (phase 5a), a single surviving 24 B object pins its entire 128 B line whereas fixed
+     size classes immediately reuse dead 24 B slots beside live ones, and 37.8k 64 KB pages add +235 MB of off-page
+     `mark_bmp` + `gc_freelist` malloc overhead.
+   - **16-byte granule experiment** (`uint8_t starts/ends`, 1 KB header + 512 B `mark_bmp` per 64 KB page): cut
+     server outside-pages by -131 MB (436 -> 305 MB) and server edit wall time by ~0.55–1.1 s (`body-4` 3.07 s,
+     `sig-edit` 9.94 s), and cut one-shot `mark_ms` by -9% (1,370 -> 1,246 ms), but rounding 24 B -> 32 B and
+     40 B -> 48 B inflated live bytes by +6–12% (+62 MB on server, +38 MB at self-compile GC #2) and mapped heap by
+     +101–105 MB (1,452 MB one-shot, 2,528 MB server; one-shot wall 23.59 s vs 23.09 s). Not taken; 8-byte granule
+     kept.
+   - **Conclusion:** Phase 3's line heap is complete behind `HL_GC_LINES=ON`, and remains opt-in until phase 4
+     (precise layouts) and phase 5a (opportunistic evacuation) land to reclaim pinned lines.
 
 Measured first, beside slice 2: how much of the space held is page size rather than size classes. Small-class pages
 grow to 512 KB once a class has eight, so one survivor holds that much; a census after the sweep with pages capped at
