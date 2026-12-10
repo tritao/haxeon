@@ -99,7 +99,11 @@ class HaxeonSdk {
 	public static function includeDirectory(home:String):String
 		return Path.join([home, "include"]);
 
-	/** The SDK's optional prebuilt read-only base query store (`queries/`, built by `haxeon dev build-stdlib-store`). */
+	/** The SDK's optional prebuilt read-only base build cache (`build-cache/`, built by `haxeon dev build-stdlib-cache`). */
+	public static function buildCache(home:String):String
+		return Path.join([home, "build-cache"]);
+
+	/** Legacy path for the SDK's prebuilt read-only base build cache (`queries/`); kept for backwards compatibility. */
 	public static function queryStore(home:String):String
 		return Path.join([home, "queries"]);
 

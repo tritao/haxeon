@@ -15,7 +15,8 @@ class CompilerArguments {
 	static final VALUED = [
 		"--output", "--api-json", "--api-source", "--target", "--build-mode", "--entry", "--ir-output",
 		"--inputs-output", "--baseline",
-		"--baseline-output", "--query-store", "--query-store-read",
+		"--baseline-output", "--build-cache", "--base-cache", "--query-store", "--query-store-read",
+		"--query-store-base",
 		"--root", "--sources-file", "--package-root", "--dependency-root", "--ffi-header", "--ffi-library",
 		"--ffi-interface",
 		"--ffi-projection", "--define", "--dump-function", "--session", "--verbosity", "--diagnostic-format", "--color",
@@ -96,12 +97,18 @@ class CompilerArguments {
 				baseline = value(argument, "--baseline=");
 			else if (StringTools.startsWith(argument, "--baseline-output="))
 				baselineOutput = value(argument, "--baseline-output=");
-			else if (StringTools.startsWith(argument, "--query-store=")) {
+			else if (StringTools.startsWith(argument, "--build-cache=")) {
+				var directory = value(argument, "--build-cache=");
+				queryStore = directory == "off" ? Off : ReadWrite(directory);
+			} else if (StringTools.startsWith(argument, "--query-store=")) {
 				var directory = value(argument, "--query-store=");
 				queryStore = directory == "off" ? Off : ReadWrite(directory);
 			} else if (StringTools.startsWith(argument, "--query-store-read="))
 				queryStore = Read(value(argument, "--query-store-read="));
-			else if (StringTools.startsWith(argument, "--query-store-base=")) {
+			else if (StringTools.startsWith(argument, "--base-cache=")) {
+				var base = value(argument, "--base-cache=");
+				queryStoreBase = base == "off" ? null : base;
+			} else if (StringTools.startsWith(argument, "--query-store-base=")) {
 				var base = value(argument, "--query-store-base=");
 				queryStoreBase = base == "off" ? null : base;
 			}

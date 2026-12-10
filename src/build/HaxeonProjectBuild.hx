@@ -26,11 +26,11 @@ typedef ProjectBuildOptions = {
 	/** The command line's warning rules (`-W`), after the packages' own. */
 	final ?warnings:Array<compiler.WarningRule>;
 
-	/** Whether the compile worker keeps a query store under the build directory (`--query-store=off`); on by default. */
-	final ?queryStore:Bool;
+	/** Build cache directory or `"off"` (`--build-cache=<dir>|off`); null uses the default under the build directory. */
+	final ?buildCache:String;
 
-	/** Optional read-only base query store (`--query-store-base=<dir>`) to seed cold builds. */
-	final ?queryStoreBase:String;
+	/** Optional read-only base build cache (`--base-cache=<dir>|off`) to seed cold builds. */
+	final ?baseCache:String;
 
 	/** Print the plan instead of building (`--plan`), with why each artifact is in it when `explain`. */
 	final ?planOnly:Bool;
@@ -136,8 +136,8 @@ class HaxeonProjectBuild {
 				compilerHome: home,
 				extraDefines: defines,
 				warnings: options.warnings,
-				queryStore: options.queryStore,
-				queryStoreBase: options.queryStoreBase,
+				buildCache: options.buildCache,
+				baseCache: options.baseCache,
 				selfHosted: options.selfHosted,
 				live: options.live,
 				session: session,

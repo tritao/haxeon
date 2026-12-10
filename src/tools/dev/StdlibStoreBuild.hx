@@ -12,9 +12,9 @@ import sys.FileSystem;
 import sys.io.File;
 
 /**
- * `haxeon dev build-stdlib-store [--output=<dir>] [--target=hl] [--build-mode=release]`: prebuilds a read-only base query store
- * (defaulting to `<sdk>/queries`) by compiling a minimal stdlib seed program with the SDK's compiler. Cold project builds using
- * this SDK auto-detect `<sdk>/queries` via `CompilerClient.withQueryStore` and restore unchanged stdlib modules from it.
+ * `haxeon dev build-stdlib-cache [--output=<dir>] [--target=hl] [--build-mode=release]`: prebuilds a read-only base build cache
+ * (defaulting to `<sdk>/build-cache`) by compiling a minimal stdlib seed program with the SDK's compiler. Cold project builds
+ * using this SDK auto-detect `<sdk>/build-cache` via `CompilerClient.withQueryStore` and restore unchanged stdlib modules from it.
  */
 class StdlibStoreBuild {
 	static final SEED_SOURCE = [
@@ -62,7 +62,7 @@ class StdlibStoreBuild {
 	public static function run(arguments:Array<String>, home:String):Int {
 		home = Path.normalize(home);
 		var sdk = HaxeonSdk.ofCheckout(home),
-			output = HaxeonSdk.queryStore(sdk),
+			output = HaxeonSdk.buildCache(sdk),
 			target = "hl",
 			buildMode = "release";
 		for (argument in arguments)
@@ -73,7 +73,7 @@ class StdlibStoreBuild {
 			else if (StringTools.startsWith(argument, "--build-mode="))
 				buildMode = argument.substr("--build-mode=".length);
 			else
-				throw new InternalError('Usage: haxeon dev build-stdlib-store [--output=DIR] [--target=TARGET] [--build-mode=MODE] (unexpected "$argument")');
+				throw new InternalError('Usage: haxeon dev build-stdlib-cache [--output=DIR] [--target=TARGET] [--build-mode=MODE] (unexpected "$argument")');
 		if (output == "")
 			throw new InternalError("--output takes a directory");
 		if (target == "")
@@ -108,8 +108,8 @@ class StdlibStoreBuild {
 				"--root=" + workDir,
 				"--stdlib=" + stdlib,
 				"--session=fresh",
-				"--query-store=" + output,
-				"--query-store-base=off",
+				"--build-cache=" + output,
+				"--base-cache=off",
 				"--output=" + seedOutput,
 				seedSource
 			];
@@ -120,7 +120,7 @@ class StdlibStoreBuild {
 			removeTree(workDir);
 			if (status != 0)
 				return status;
-			Sys.println('Built stdlib query store in $output (target=$target, build-mode=$buildMode)');
+			Sys.println('Built stdlib build cache in $output (target=$target, build-mode=$buildMode)');
 			return 0;
 		} catch (error:Dynamic) {
 			removeTree(workDir);

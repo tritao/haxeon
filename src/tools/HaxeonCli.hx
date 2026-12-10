@@ -95,11 +95,11 @@ private typedef BuildOptions = {
 	final noInline:Bool;
 
 	/**
-	 * `--query-store=off`: the compile worker keeps no query store, which it otherwise keeps under the build directory so a worker
-	 * that starts again builds on the work of the one before (ADR 0025).
+	 * `--build-cache=<dir>|off` (alias `--query-store=<dir>|off`): where the compile worker keeps its build cache, or `"off"`
+	 * to disable it; null keeps the default under the build directory so a restarted worker builds on prior work (ADR 0025).
 	 */
-	final queryStore:Bool;
-	final queryStoreBase:Null<String>;
+	final buildCache:Null<String>;
+	final baseCache:Null<String>;
 
 	final gradleInputs:Null<String>;
 
@@ -1101,8 +1101,8 @@ class HaxeonCli {
 			var buildStatus = try HaxeonProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
-				queryStore: options.queryStore,
-				queryStoreBase: options.queryStoreBase,
+				buildCache: options.buildCache,
+				baseCache: options.baseCache,
 				jobs: options.jobs,
 				planOnly: options.plan,
 				explain: options.explain,
@@ -1240,8 +1240,8 @@ class HaxeonCli {
 							var status = HaxeonProjectBuild.build(candidate, home, output, {
 								defines: options.defines,
 								warnings: options.warnings,
-								queryStore: options.queryStore,
-								queryStoreBase: options.queryStoreBase,
+								buildCache: options.buildCache,
+								baseCache: options.baseCache,
 								jobs: options.jobs,
 								selfHosted: options.selfHosted,
 								scope: change.compilerOnly ? Edit : app != null ? BuildScope.Module : Full,
@@ -1294,8 +1294,8 @@ class HaxeonCli {
 			var buildStatus = try HaxeonProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
-				queryStore: options.queryStore,
-				queryStoreBase: options.queryStoreBase,
+				buildCache: options.buildCache,
+				baseCache: options.baseCache,
 				jobs: options.jobs,
 				planOnly: options.plan,
 				explain: options.explain,
@@ -1344,8 +1344,8 @@ class HaxeonCli {
 		var buildStatus = try HaxeonProjectBuild.build(project, home, module, {
 			defines: options.defines,
 			warnings: options.warnings,
-			queryStore: options.queryStore,
-			queryStoreBase: options.queryStoreBase,
+			buildCache: options.buildCache,
+			baseCache: options.baseCache,
 			jobs: options.jobs,
 			planOnly: options.plan,
 			explain: options.explain,
@@ -1448,8 +1448,8 @@ class HaxeonCli {
 			status = HaxeonProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
-				queryStore: options.queryStore,
-				queryStoreBase: options.queryStoreBase,
+				buildCache: options.buildCache,
+				baseCache: options.baseCache,
 				jobs: options.jobs,
 				timings: options.timings,
 				resolutionMs: resolutionMs,
@@ -1852,6 +1852,17 @@ class HaxeonCli {
 		return resolvePath(value, Sys.getCwd());
 	}
 
+	/** A `--build-cache` or `--base-cache` value: `"off"`, `"on"` (for default build cache), or a directory path. */
+	static function parseCacheOption(option:String, value:String, allowOn:Bool):Null<String> {
+		if (value.length == 0)
+			throw new UsageError('Option "$option" requires a directory or "off"');
+		if (value == "off")
+			return "off";
+		if (allowOn && value == "on")
+			return null;
+		return resolvePath(value, Sys.getCwd());
+	}
+
 	static function parseBuildOptions(arguments:Array<String>):BuildOptions {
 		var projectPath = ".",
 			target:Null<String> = null,
@@ -1874,8 +1885,8 @@ class HaxeonCli {
 			quiet = false,
 			compilerOnly = false,
 			noInline = false,
-			queryStore = true,
-			queryStoreBase:Null<String> = null,
+			buildCache:Null<String> = null,
+			baseCache:Null<String> = null,
 			gradleInputs:Null<String> = null,
 			standardLibrary = false,
 			projectGiven = false,
@@ -1912,11 +1923,25 @@ class HaxeonCli {
 				compilerOnly = true;
 			else if (argument == "--no-inline")
 				noInline = true;
-			else if (argument == "--query-store=off" || argument == "--query-store=on")
-				queryStore = argument == "--query-store=on";
+			else if (StringTools.startsWith(argument, "--build-cache="))
+				buildCache = parseCacheOption("--build-cache", argument.substr("--build-cache=".length), true);
+			else if (StringTools.startsWith(argument, "--query-store="))
+				buildCache = parseCacheOption("--query-store", argument.substr("--query-store=".length), true);
+			else if (argument == "--build-cache" || argument == "--query-store") {
+				if (index >= arguments.length)
+					throw new UsageError('Option "$argument" requires a value');
+				buildCache = parseCacheOption(argument, arguments[index++], true);
+			} else if (StringTools.startsWith(argument, "--base-cache="))
+				baseCache = parseCacheOption("--base-cache", argument.substr("--base-cache=".length), false);
 			else if (StringTools.startsWith(argument, "--query-store-base="))
-				queryStoreBase = argument.substr("--query-store-base=".length);
-			else if (argument == "--standard-library")
+				baseCache = parseCacheOption("--query-store-base", argument.substr("--query-store-base=".length),
+					false);
+			else if (argument == "--base-cache" || argument == "--query-store-base") {
+				if (index >= arguments.length)
+					throw new UsageError('Option "$argument" requires a value');
+				baseCache = parseCacheOption(argument, arguments[index++], false);
+			}
+				else if (argument == "--standard-library")
 				standardLibrary = true;
 			else if (argument == "--watch")
 				watch = true;
@@ -2080,8 +2105,8 @@ class HaxeonCli {
 			quiet: quiet,
 			compilerOnly: compilerOnly,
 			noInline: noInline,
-			queryStore: queryStore,
-			queryStoreBase: queryStoreBase,
+			buildCache: buildCache,
+			baseCache: baseCache,
 			gradleInputs: gradleInputs,
 			standardLibrary: standardLibrary,
 			watch: watch,
@@ -2130,8 +2155,8 @@ class HaxeonCli {
 			quiet: quiet,
 			compilerOnly: false,
 			noInline: false,
-			queryStore: true,
-			queryStoreBase: null,
+			buildCache: null,
+			baseCache: null,
 			gradleInputs: null,
 			standardLibrary: false,
 			watch: false,

@@ -611,40 +611,65 @@ class CompilerClient {
 			() -> interpret(sources.compilerSource, arguments, sources.home)), session);
 
 	/**
-	 * `arguments`, a build the worker serves, with the query store it keeps under the build root (ADR 0025, D1), so a worker that
-	 * starts again builds on the work of the one before: unless the request names a store mode (`--query-store=off` among them)
-	 * or is live, whose sessions keep their history otherwise. A build without a worker keeps none.
+	 * `arguments`, a build the worker serves, with the build cache (query store) it keeps under the build root (ADR 0025, D1),
+	 * so a worker that starts again builds on the work of the one before: unless the request names a cache mode
+	 * (`--build-cache=off` / `--query-store=off` among them) or is live, whose sessions keep their history otherwise.
+	 * A build without a worker keeps none.
 	 *
-	 * Base store precedence: explicit `--query-store-base=` flag > `HAXEON_QUERY_STORE_BASE` env var > `<home>/queries` when
-	 * that directory exists.
+	 * Build cache precedence: explicit `--build-cache=` / `--query-store=` flag > `HAXEON_BUILD_CACHE` env var
+	 * > `HAXEON_QUERY_STORE` env var > `<buildRoot>/.haxeon/queries`.
+	 * Base cache precedence: explicit `--base-cache=` / `--query-store-base=` flag > `HAXEON_BASE_CACHE` env var
+	 * > `HAXEON_QUERY_STORE_BASE` env var > `<home>/build-cache` > `<home>/queries` when that directory exists.
 	 */
 	public static function withQueryStore(arguments:Array<String>, buildRoot:String, ?home:String):Array<String> {
 		var hasStore = false, hasBase = false, live = false;
 		for (argument in arguments) {
 			if (argument == "--live")
 				live = true;
-			else if (StringTools.startsWith(argument, "--query-store-base="))
+			else if (StringTools.startsWith(argument, "--base-cache=")
+				|| StringTools.startsWith(argument, "--query-store-base="))
 				hasBase = true;
-			else if (StringTools.startsWith(argument, "--query-store=")
+			else if (StringTools.startsWith(argument, "--build-cache=")
+				|| StringTools.startsWith(argument, "--query-store=")
 				|| StringTools.startsWith(argument, "--query-store-read="))
 				hasStore = true;
 		}
 		if (live)
 			return arguments;
 		var result = arguments;
-		if (!hasStore)
-			result = result.concat(["--query-store=" + Path.join([buildRoot, ".haxeon", "queries"])]);
+		if (!hasStore) {
+			var envStore = firstNonEmptyEnv("HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE");
+			if (envStore != null && envStore != "on")
+				result = result.concat(["--build-cache=" + envStore]);
+			else
+				result = result.concat(["--build-cache=" + Path.join([buildRoot, ".haxeon", "queries"])]);
+		}
 		if (!hasBase) {
-			var envBase = Sys.getEnv("HAXEON_QUERY_STORE_BASE");
-			if (envBase != null && StringTools.trim(envBase) != "")
-				result = result.concat(["--query-store-base=" + StringTools.trim(envBase)]);
+			var envBase = firstNonEmptyEnv("HAXEON_BASE_CACHE", "HAXEON_QUERY_STORE_BASE");
+			if (envBase != null)
+				result = result.concat(["--base-cache=" + envBase]);
 			else if (home != null && home != "") {
-				var sdkBase = build.HaxeonSdk.queryStore(home);
+				var sdkBase = build.HaxeonSdk.buildCache(home);
 				if (FileSystem.exists(sdkBase) && FileSystem.isDirectory(sdkBase))
-					result = result.concat(["--query-store-base=" + sdkBase]);
+					result = result.concat(["--base-cache=" + sdkBase]);
+				else {
+					var legacyBase = build.HaxeonSdk.queryStore(home);
+					if (FileSystem.exists(legacyBase) && FileSystem.isDirectory(legacyBase))
+						result = result.concat(["--base-cache=" + legacyBase]);
+				}
 			}
 		}
 		return result;
+	}
+
+	static function firstNonEmptyEnv(primary:String, fallback:String):Null<String> {
+		var value = Sys.getEnv(primary);
+		if (value != null && StringTools.trim(value) != "")
+			return StringTools.trim(value);
+		value = Sys.getEnv(fallback);
+		if (value != null && StringTools.trim(value) != "")
+			return StringTools.trim(value);
+		return null;
 	}
 
 	/** The roots of the compiler's sources, none for a release. */

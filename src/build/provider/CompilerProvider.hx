@@ -163,12 +163,12 @@ class CompilerProvider {
 		if (android && !context.checkOnly) {
 			arguments.push("--baseline-output=" + output + ".hcs");
 		}
-		// The worker keeps a query store unless the command asks it not to (`CompilerClient.withQueryStore`). The bootstrap
+		// The worker keeps a build cache unless the command asks it not to (`CompilerClient.withQueryStore`). The bootstrap
 		// compiler runs without a worker, and predates the mode.
-		if (!context.queryStore && !context.selfHosted)
-			arguments.push("--query-store=off");
-		if (context.queryStoreBase != null && !context.selfHosted)
-			arguments.push("--query-store-base=" + context.queryStoreBase);
+		if (context.buildCache != null && !context.selfHosted)
+			arguments.push("--build-cache=" + context.buildCache);
+		if (context.baseCache != null && !context.selfHosted)
+			arguments.push("--base-cache=" + context.baseCache);
 		var baseline = context.baseline;
 		if (baseline != null) {
 			arguments.push("--baseline=" + baseline);

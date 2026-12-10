@@ -53,8 +53,9 @@ class StoredBuildResultMain {
 	}
 
 	/**
-	 * A new project seeded from a read-only `--query-store-base` (ADR 0025 / ADR 0005) restores unchanged shared/stdlib
-	 * modules from the base store, writes byte-identical output to a cold build, and saves a self-contained project store.
+	 * A new project seeded from a read-only `--base-cache` (or legacy `--query-store-base`, ADR 0025 / ADR 0005) restores
+	 * unchanged shared/stdlib modules from the base cache, writes byte-identical output to a cold build, and saves a
+	 * self-contained project cache.
 	 */
 	static function testLayeredBaseStore(root:String):Void {
 		var appRoot = root + "/app";
@@ -80,72 +81,198 @@ class StoredBuildResultMain {
 			session.saveOneShotQueryStore(request);
 			return lines;
 		}
-		runApp("cold.hl", ["--query-store=off"]);
+		runApp("cold.hl", ["--build-cache=off"]);
 		var coldBytes = File.getBytes(appRoot + "/cold.hl");
 		var layeredLines = runApp("layered.hl", [
-			"--query-store-base=" + root + "/store",
-			"--query-store=" + appRoot + "/app-store"
+			"--base-cache=" + root + "/store",
+			"--build-cache=" + appRoot + "/app-store"
 		]);
 		var joined = layeredLines.join("\n");
 		expect(joined.indexOf("stored modules restored:") >= 0 && joined.indexOf("stored modules restored: 0 of") < 0,
-			"layered build restores shared/stdlib modules from --query-store-base:\n" + joined);
+			"layered build restores shared/stdlib modules from --base-cache:\n" + joined);
 		expect(File.getBytes(appRoot + "/layered.hl").compare(coldBytes) == 0,
 			"layered build output is byte-identical to a cold build");
 		expect(Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [appRoot + "/layered.hl"]) == 3,
 			"layered build runs with expected exit code");
-		var selfContained = runApp("layered.hl", ["--query-store=" + appRoot + "/app-store"]);
+		var selfContained = runApp("layered.hl", ["--build-cache=" + appRoot + "/app-store"]);
 		expect([for (line in selfContained) if (StringTools.endsWith(line, "(stored result)")) line].length > 0,
-			"project store written after seeding from --query-store-base is self-contained");
+			"project cache written after seeding from --base-cache is self-contained");
+
+		// Legacy --query-store / --query-store-base aliases continue to work identically.
+		var aliasLines = runApp("layered-alias.hl", [
+			"--query-store-base=" + root + "/store",
+			"--query-store=" + appRoot + "/app-store-alias"
+		]);
+		var aliasJoined = aliasLines.join("\n");
+		expect(aliasJoined.indexOf("stored modules restored:") >= 0
+			&& aliasJoined.indexOf("stored modules restored: 0 of") < 0,
+			"layered build restores shared/stdlib modules from --query-store-base alias:\n" + aliasJoined);
+		expect(File.getBytes(appRoot + "/layered-alias.hl").compare(coldBytes) == 0,
+			"layered build with legacy aliases is byte-identical to a cold build");
 	}
 
 	/**
-	 * `CompilerClient.withQueryStore` resolves the read-only base store with precedence:
-	 * explicit `--query-store-base=` > `HAXEON_QUERY_STORE_BASE` env var > `<home>/queries` when that directory exists.
+	 * `CompilerClient.withQueryStore` resolves the build cache and read-only base cache with precedence:
+	 * - build cache: explicit `--build-cache=` / `--query-store=` > `HAXEON_BUILD_CACHE` > `HAXEON_QUERY_STORE` > `<buildRoot>/.haxeon/queries`
+	 * - base cache: explicit `--base-cache=` / `--query-store-base=` > `HAXEON_BASE_CACHE` > `HAXEON_QUERY_STORE_BASE` > `<home>/build-cache` > `<home>/queries`
 	 */
 	static function testWithQueryStoreAutoDetection(root:String):Void {
 		var buildRoot = Path.join([root, "client-build"]),
-			sdkWithQueries = Path.join([root, "sdk-with-queries"]),
-			sdkQueries = Path.join([sdkWithQueries, "queries"]),
-			sdkWithoutQueries = Path.join([root, "sdk-without-queries"]),
-			previousEnv = Sys.getEnv("HAXEON_QUERY_STORE_BASE");
-		FileSystem.createDirectory(sdkWithQueries);
-		FileSystem.createDirectory(sdkQueries);
-		FileSystem.createDirectory(sdkWithoutQueries);
+			sdkWithBoth = Path.join([root, "sdk-with-both"]),
+			sdkBuildCache = Path.join([sdkWithBoth, "build-cache"]),
+			sdkLegacyBoth = Path.join([sdkWithBoth, "queries"]),
+			sdkWithLegacyOnly = Path.join([root, "sdk-with-queries"]),
+			sdkLegacyQueries = Path.join([sdkWithLegacyOnly, "queries"]),
+			sdkWithoutCache = Path.join([root, "sdk-without-cache"]),
+			previousBuildCache = Sys.getEnv("HAXEON_BUILD_CACHE"),
+			previousQueryStore = Sys.getEnv("HAXEON_QUERY_STORE"),
+			previousBaseCache = Sys.getEnv("HAXEON_BASE_CACHE"),
+			previousQueryStoreBase = Sys.getEnv("HAXEON_QUERY_STORE_BASE");
+		FileSystem.createDirectory(sdkWithBoth);
+		FileSystem.createDirectory(sdkBuildCache);
+		FileSystem.createDirectory(sdkLegacyBoth);
+		FileSystem.createDirectory(sdkWithLegacyOnly);
+		FileSystem.createDirectory(sdkLegacyQueries);
+		FileSystem.createDirectory(sdkWithoutCache);
+		function cacheFlags(args:Array<String>):Array<String>
+			return [
+				for (arg in args)
+					if (StringTools.startsWith(arg, "--build-cache=")
+					|| StringTools.startsWith(arg, "--query-store=")) arg
+			];
 		function baseFlags(args:Array<String>):Array<String>
-			return [for (arg in args) if (StringTools.startsWith(arg, "--query-store-base=")) arg];
-		try {
+			return [
+				for (arg in args)
+					if (StringTools.startsWith(arg, "--base-cache=")
+					|| StringTools.startsWith(arg, "--query-store-base=")) arg
+			];
+		function clearEnv():Void {
+			Sys.putEnv("HAXEON_BUILD_CACHE", "");
+			Sys.putEnv("HAXEON_QUERY_STORE", "");
+			Sys.putEnv("HAXEON_BASE_CACHE", "");
 			Sys.putEnv("HAXEON_QUERY_STORE_BASE", "");
-			var autoDetected = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithQueries));
-			expect(autoDetected.length == 1 && autoDetected[0] == "--query-store-base=" + sdkQueries,
-				"auto-detects <home>/queries when directory exists: " + autoDetected.join(", "));
+		}
+		function restoreEnv():Void {
+			Sys.putEnv("HAXEON_BUILD_CACHE", previousBuildCache ?? "");
+			Sys.putEnv("HAXEON_QUERY_STORE", previousQueryStore ?? "");
+			Sys.putEnv("HAXEON_BASE_CACHE", previousBaseCache ?? "");
+			Sys.putEnv("HAXEON_QUERY_STORE_BASE", previousQueryStoreBase ?? "");
+		}
+		try {
+			clearEnv();
+			// Default build cache path + <home>/build-cache preferred over <home>/queries.
+			var defaultResult = CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithBoth);
+			var defaultCache = cacheFlags(defaultResult);
+			expect(defaultCache.length == 1 && defaultCache[0] == "--build-cache=" + Path.join([
+				buildRoot,
+				".haxeon",
+				"queries"
+			]),
+				"defaults to <buildRoot>/.haxeon/queries: " + defaultCache.join(", "));
+			var autoDetected = baseFlags(defaultResult);
+			expect(autoDetected.length == 1 && autoDetected[0] == "--base-cache=" + sdkBuildCache,
+				"prefers <home>/build-cache over <home>/queries: " + autoDetected.join(", "));
 
-			var missingSdk = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithoutQueries));
+			// Falls back to legacy <home>/queries when <home>/build-cache does not exist.
+			var legacyDetected = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot,
+				sdkWithLegacyOnly));
+			expect(legacyDetected.length == 1 && legacyDetected[0] == "--base-cache=" + sdkLegacyQueries,
+				"falls back to <home>/queries when <home>/build-cache is absent: " + legacyDetected.join(", "));
+
+			var missingSdk = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithoutCache));
 			expect(missingSdk.length == 0,
-				"does not add --query-store-base when <home>/queries does not exist: " + missingSdk.join(", "));
+				"does not add --base-cache when neither <home>/build-cache nor <home>/queries exists: "
+				+ missingSdk.join(", "));
 
-			Sys.putEnv("HAXEON_QUERY_STORE_BASE", "/custom/env/store");
-			var fromEnv = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithQueries));
-			expect(fromEnv.length == 1 && fromEnv[0] == "--query-store-base=/custom/env/store",
-				"HAXEON_QUERY_STORE_BASE takes precedence over <home>/queries: " + fromEnv.join(", "));
+			// Build cache env vars: HAXEON_BUILD_CACHE > HAXEON_QUERY_STORE.
+			Sys.putEnv("HAXEON_QUERY_STORE", "/legacy/env/cache");
+			var fromLegacyStoreEnv = cacheFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot,
+				sdkWithoutCache));
+			expect(fromLegacyStoreEnv.length == 1 && fromLegacyStoreEnv[0] == "--build-cache=/legacy/env/cache",
+				"HAXEON_QUERY_STORE sets build cache when HAXEON_BUILD_CACHE is unset: "
+				+ fromLegacyStoreEnv.join(", "));
 
-			var explicit = baseFlags(CompilerClient.withQueryStore([
+			Sys.putEnv("HAXEON_BUILD_CACHE", "/primary/env/cache");
+			var fromPrimaryStoreEnv = cacheFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot,
+				sdkWithoutCache));
+			expect(fromPrimaryStoreEnv.length == 1 && fromPrimaryStoreEnv[0] == "--build-cache=/primary/env/cache",
+				"HAXEON_BUILD_CACHE takes precedence over HAXEON_QUERY_STORE: " + fromPrimaryStoreEnv.join(", "));
+
+			var explicitCache = cacheFlags(CompilerClient.withQueryStore([
 				"--target=hl",
-				"--query-store-base=/explicit/store"
-			], buildRoot, sdkWithQueries));
-			expect(explicit.length == 1 && explicit[0] == "--query-store-base=/explicit/store",
-				"explicit --query-store-base= takes precedence over env and <home>/queries: " + explicit.join(", "));
+				"--build-cache=off"
+			], buildRoot, sdkWithoutCache));
+			expect(explicitCache.length == 1 && explicitCache[0] == "--build-cache=off",
+				"explicit --build-cache=off takes precedence over env: " + explicitCache.join(", "));
 
-			var explicitOff = baseFlags(CompilerClient.withQueryStore([
+			var explicitLegacyCache = cacheFlags(CompilerClient.withQueryStore([
 				"--target=hl",
-				"--query-store-base=off"
-			], buildRoot, sdkWithQueries));
-			expect(explicitOff.length == 1 && explicitOff[0] == "--query-store-base=off",
-				"explicit --query-store-base=off is preserved: " + explicitOff.join(", "));
+				"--query-store=/explicit/legacy/cache"
+			], buildRoot, sdkWithoutCache));
+			expect(explicitLegacyCache.length == 1 && explicitLegacyCache[0] == "--query-store=/explicit/legacy/cache",
+				"explicit --query-store= alias takes precedence over env: " + explicitLegacyCache.join(", "));
+
+			// Base cache env vars: HAXEON_BASE_CACHE > HAXEON_QUERY_STORE_BASE > SDK dir.
+			Sys.putEnv("HAXEON_QUERY_STORE_BASE", "/legacy/env/base");
+			var fromLegacyBaseEnv = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithBoth));
+			expect(fromLegacyBaseEnv.length == 1 && fromLegacyBaseEnv[0] == "--base-cache=/legacy/env/base",
+				"HAXEON_QUERY_STORE_BASE takes precedence over SDK dir: " + fromLegacyBaseEnv.join(", "));
+
+			Sys.putEnv("HAXEON_BASE_CACHE", "/primary/env/base");
+			var fromPrimaryBaseEnv = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithBoth));
+			expect(fromPrimaryBaseEnv.length == 1 && fromPrimaryBaseEnv[0] == "--base-cache=/primary/env/base",
+				"HAXEON_BASE_CACHE takes precedence over HAXEON_QUERY_STORE_BASE and SDK dir: "
+				+ fromPrimaryBaseEnv.join(", "));
+
+			var explicitBase = baseFlags(CompilerClient.withQueryStore([
+				"--target=hl",
+				"--base-cache=/explicit/base"
+			], buildRoot, sdkWithBoth));
+			expect(explicitBase.length == 1 && explicitBase[0] == "--base-cache=/explicit/base",
+				"explicit --base-cache= takes precedence over env and SDK dir: " + explicitBase.join(", "));
+
+			var explicitBaseOff = baseFlags(CompilerClient.withQueryStore([
+				"--target=hl",
+				"--base-cache=off"
+			], buildRoot, sdkWithBoth));
+			expect(explicitBaseOff.length == 1 && explicitBaseOff[0] == "--base-cache=off",
+				"explicit --base-cache=off is preserved: " + explicitBaseOff.join(", "));
+
+			var explicitLegacyBase = baseFlags(CompilerClient.withQueryStore([
+				"--target=hl",
+				"--query-store-base=/explicit/legacy/base"
+			], buildRoot, sdkWithBoth));
+			expect(explicitLegacyBase.length == 1
+				&& explicitLegacyBase[0] == "--query-store-base=/explicit/legacy/base",
+				"explicit --query-store-base= alias is preserved: " + explicitLegacyBase.join(", "));
+
+			// CompilerArguments.parse accepts both primary flags and legacy aliases.
+			var parsedPrimary = CompilerArguments.parse([
+				"--target=hl", "--entry=Main", "--root=" + root,
+				"--build-cache=" + root + "/c1", "--base-cache=" + root + "/b1",
+				root + "/Main.hx"
+			]);
+			expect(parsedPrimary.queryStore.match(ReadWrite(_)) && parsedPrimary.queryStoreBase == root + "/b1",
+				"CompilerArguments.parse accepts --build-cache and --base-cache");
+			var parsedPrimaryOff = CompilerArguments.parse([
+				"--target=hl", "--entry=Main", "--root=" + root,
+				"--build-cache=off", "--base-cache=off",
+				root + "/Main.hx"
+			]);
+			expect(parsedPrimaryOff.queryStore.match(Off) && parsedPrimaryOff.queryStoreBase == null,
+				"CompilerArguments.parse accepts --build-cache=off and --base-cache=off");
+			var parsedAlias = CompilerArguments.parse([
+				"--target=hl", "--entry=Main", "--root=" + root,
+				"--query-store=" + root + "/c2", "--query-store-base=" + root + "/b2",
+				root + "/Main.hx"
+			]);
+			expect(parsedAlias.queryStore.match(ReadWrite(_)) && parsedAlias.queryStoreBase == root + "/b2",
+				"CompilerArguments.parse accepts --query-store and --query-store-base aliases");
 		} catch (error:Dynamic) {
-			Sys.putEnv("HAXEON_QUERY_STORE_BASE", previousEnv ?? "");
+			restoreEnv();
 			throw error;
 		}
-		Sys.putEnv("HAXEON_QUERY_STORE_BASE", previousEnv ?? "");
+		restoreEnv();
 	}
 
 	/** One build in a session of its own, as a process of its own runs it, with the store in `root`. */

@@ -30,8 +30,8 @@ class CliHelp {
 		"  --diagnostic-format FORMAT   full (default) or short, one line per diagnostic",
 		"  --jobs COUNT                 Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
 		"  --no-inline                  Compile without inlining, whatever the project says",
-		"  --query-store=off            Keep no query store: a compile worker that starts again builds from nothing",
-		"  --query-store-base=<dir>     Seed cold query stores from a read-only base store (or HAXEON_QUERY_STORE_BASE, else <sdk>/queries)",
+		"  --build-cache=<dir>|off      Keep build cache in <dir> (or HAXEON_BUILD_CACHE), or off to disable",
+		"  --base-cache=<dir>|off       Seed cold builds from a read-only base cache (or HAXEON_BASE_CACHE, else <sdk>/build-cache)",
 		"  --self-hosted                Compile with bootstrap/compiler.hl",
 	];
 
