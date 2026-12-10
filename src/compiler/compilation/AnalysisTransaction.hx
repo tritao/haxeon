@@ -10,6 +10,7 @@ import compiler.core.Maps;
 import compiler.core.NameMarker;
 import compiler.core.PeakProbe;
 import compiler.core.QualifiedName;
+import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.query.WideDigest;
 import compiler.semantic.AliasTable;
@@ -225,7 +226,7 @@ class AnalysisTransaction {
 		for (name in programNames.moduleOrder) {
 			inProgram.set(name, true);
 			var state = snapshot.modules.get(name);
-			if (state == null || compiler.modules.ModuleReachability.isPlaceholder(state))
+			if (state == null || ModuleReachability.isPlaceholder(state))
 				return null;
 			var isDirty = state.ast == null || state.revision != state.lastGoodRevision;
 			if (isDirty) {

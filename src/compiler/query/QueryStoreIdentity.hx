@@ -187,12 +187,8 @@ class NameTableReader {
 		var pageIndex = index >> PAGE_SHIFT;
 		var slot = index & PAGE_MASK;
 		var page = pages[pageIndex];
-		if (page != null) {
-			var known = page[slot];
-			if (known != 0)
-				return known - 2;
-		}
-		return resolveSlow(names, pages, pageIndex, slot, index);
+		var known = page != null ? page[slot] : 0;
+		return known != 0 ? known - 2 : resolveSlow(names, pages, pageIndex, slot, index);
 	}
 
 	function resolveSlow(names:QueryNames, pages:Array<Null<Array<Int>>>, pageIndex:Int, slot:Int, index:Int):Int {
