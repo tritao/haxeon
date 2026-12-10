@@ -244,8 +244,14 @@ class HashLinkBackendSession implements BackendSession {
 		// A plain build keeps the functions of the last ones whose IR is unchanged instead of lowering them again
 		// (`HlFunctionQueries.lowered`), and extends the last one's tables.
 		var plainBuild = !context.livePatching;
+		var modules = [for (name => state in context.state.modules) name => state.source.contentHash()],
+			declarations = context.state.declarationOwners,
+			lifetimeGroupOf = (name:String) -> compiler.semantic.LifetimeGroups.groupOf(context.state.lifetimeGroups,
+				name);
 		var candidateAssembler = plainBuild ? new HlModuleAssembler() : context.state.compiledOnce
 			&& PatchPlanner.requiresFreshLayout(decision) ? freshLayout(baseAssembler) : baseAssembler.copy();
+		var previousSections = context.livePatching ? candidateAssembler.liveSections() : queries == null
+			? null : (sections != null ? sections : queries.storedSections.cache());
 		candidateAssembler.fieldReserve = context.livePatching ? context.liveFieldReserve : 0;
 		candidateAssembler.developmentMetadata = context.developmentMetadata || context.livePatching;
 		candidateAssembler.sources = context.sourceAnchors(placedAnchors);
@@ -254,8 +260,18 @@ class HashLinkBackendSession implements BackendSession {
 		candidateAssembler.consumesProgram = plainBuild && !context.options.keepIr;
 		candidateAssembler.livePatching = context.livePatching;
 		candidateAssembler.queries = queries;
-		if (plainBuild && queries != null)
+		if (plainBuild && queries != null) {
 			candidateAssembler.loweredTables = loweredTables;
+			if (Sys.getEnv("HAXEON_IR_CENSUS") != "1")
+				candidateAssembler.manifestInputs = {
+					manifest: queries.storedManifest.current(),
+					previousSections: previousSections,
+					modules: modules,
+					declarations: declarations,
+					lifetimeGroupOf: lifetimeGroupOf,
+					compression: portable.Lz4.FAST
+				};
+		}
 		var assemblerCopiedAt = Sys.time() * 1000.0;
 		var allocationAfterCopy = AllocationMeter.sample();
 		// Only a live build keeps slots for the functions prototypes dispatch to; a plain one lays out a fresh module.
@@ -289,11 +305,31 @@ class HashLinkBackendSession implements BackendSession {
 		PeakProbe.mark("backend-assembled");
 		PhaseCollections.end("backend", context.options.phaseCollections);
 		var allocationAfterAssembly = AllocationMeter.sample();
-		if (candidateAssembler.developmentMetadata)
-			attachSourceSnapshots(context, assembly.module);
-		assembly.module.assignLifetimes(name -> compiler.semantic.LifetimeGroups.groupOf(context.state.lifetimeGroups,
-			name));
-		notePlacedFiles(assembly.module);
+		var manifestPlan = assembly.manifestPlan;
+		if (candidateAssembler.developmentMetadata) {
+			attachSourceSnapshots(context, assembly.module, manifestPlan);
+			if (manifestPlan != null && manifestPlan.dirtyCount > 0
+				&& cleanSectionSnapshotsChanged(assembly.module, manifestPlan, modules, declarations)) {
+				// Ultra-rare: a dirty section added or removed a source snapshot owned by a clean section.
+				// Fall back to a full assembly so that clean section is re-encoded with the updated snapshot.
+				var fallback = new HlModuleAssembler();
+				fallback.fieldReserve = candidateAssembler.fieldReserve;
+				fallback.developmentMetadata = candidateAssembler.developmentMetadata;
+				fallback.sources = candidateAssembler.sources;
+				fallback.checkReuse = candidateAssembler.checkReuse;
+				fallback.irVerified = candidateAssembler.irVerified;
+				fallback.livePatching = false;
+				fallback.queries = queries;
+				assembly = fallback.assemble(assemblyIr, regenerated, decision, null,
+					context.state.rehydrationBaseline);
+				candidateAssembler = fallback;
+				manifestPlan = null;
+				attachSourceSnapshots(context, assembly.module, null);
+			}
+		}
+		if (manifestPlan == null || manifestPlan.dirtyCount > 0)
+			assembly.module.assignLifetimes(lifetimeGroupOf);
+		notePlacedFiles(assembly.module, manifestPlan);
 		// A build with functions kept from the last one must write the sections lowering every function gives: they are compared
 		// once written, since the dense tables are numbered as each build asked for their entries.
 		var freshModule:Null<HlCode> = null;
@@ -319,17 +355,14 @@ class HashLinkBackendSession implements BackendSession {
 		// Every HashLink build is written as module sections, which the loader links and numbers itself: a function's index is its
 		// index there. A plain build keeps its sections in the lowered cache, a live one with the published functions; a compile that
 		// keeps no session memoizes none for a next build.
-		var modules = [for (name => state in context.state.modules) name => state.source.contentHash()],
-			declarations = context.state.declarationOwners,
-			previousSections = context.livePatching ? candidateAssembler.liveSections() : queries == null
-				? null : (sections != null ? sections : queries.storedSections.cache()),
-			written = compiler.hl.HlSectionWriter.write(assembly.module, modules, declarations, portable.Lz4.FAST,
-				context.options.checkReuse, previousSections, context.livePatching || context.options.keepSession,
-				context.livePatching);
+		var written = compiler.hl.HlSectionWriter.write(assembly.module, modules, declarations, portable.Lz4.FAST,
+			context.options.checkReuse, previousSections, context.livePatching || context.options.keepSession,
+			context.livePatching, manifestPlan, assembly.manifestDigests);
 		if (plainBuild && queries != null) {
 			loweredTables = candidateAssembler.loweredTables;
 			sections = written.cache;
 			queries.storedSections.record(written.cache);
+			queries.storedManifest.record(written.manifest);
 		}
 		candidateAssembler.wroteSections(written.cache, written.written);
 		if (context.options.checkReuse)
@@ -498,25 +531,56 @@ class HashLinkBackendSession implements BackendSession {
 	}
 
 	/** Records the files `code`'s debug locations are placed in (`placedFiles`). */
-	function notePlacedFiles(code:HlCode):Void {
+	function notePlacedFiles(code:HlCode,
+			?plan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan):Void {
 		var files:Map<String, Bool> = [], sources = code.sources;
-		for (fn in code.functions)
-			for (anchor in fn.anchors())
-				files.set(sources.path(anchor), true);
+		if (plan != null) {
+			for (id in 0...plan.manifest.sections.length)
+				if (!plan.dirtySections[id])
+					for (path in plan.manifest.sections[id].filePaths)
+						files.set(path, true);
+			for (position in plan.dirtyPositions)
+				for (anchor in code.functions[position].anchors())
+					files.set(sources.path(anchor), true);
+		} else {
+			for (fn in code.functions)
+				for (anchor in fn.anchors())
+					files.set(sources.path(anchor), true);
+		}
 		placedFiles = files;
 	}
 
-	static function attachSourceSnapshots(context:CompilationContext, code:HlCode):Void {
+	static function attachSourceSnapshots(context:CompilationContext, code:HlCode,
+			?plan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan):Void {
+		if (plan != null && plan.dirtyCount == 0)
+			return;
 		var referenced:Map<Int, Bool> = [], sources = code.sources;
-		for (fn in code.functions) {
-			var previous = -1;
-			for (location in fn.debugLocations)
-				if (location.anchor != previous && !location.generatedText) {
-					previous = location.anchor;
-					var hash = sources.hash(previous);
-					if (hash != 0)
+		if (plan != null) {
+			for (id in 0...plan.manifest.sections.length)
+				if (!plan.dirtySections[id])
+					for (hash in plan.manifest.sections[id].files)
 						referenced.set(hash, true);
-				}
+			for (position in plan.dirtyPositions) {
+				var previous = -1;
+				for (location in code.functions[position].debugLocations)
+					if (location.anchor != previous && !location.generatedText) {
+						previous = location.anchor;
+						var hash = sources.hash(previous);
+						if (hash != 0)
+							referenced.set(hash, true);
+					}
+			}
+		} else {
+			for (fn in code.functions) {
+				var previous = -1;
+				for (location in fn.debugLocations)
+					if (location.anchor != previous && !location.generatedText) {
+						previous = location.anchor;
+						var hash = sources.hash(previous);
+						if (hash != 0)
+							referenced.set(hash, true);
+					}
+			}
 		}
 		var byHash:Map<Int, Bytes> = [];
 		for (state in context.state.modules) {
@@ -536,6 +600,43 @@ class HashLinkBackendSession implements BackendSession {
 		if (code.sourceSnapshots.length > 0)
 			code.debugSections.push(compiler.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
 				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), portable.Lz4.FAST));
+	}
+
+	/**
+	 * Whether any clean section in `plan` gained or lost a source snapshot in `code.sourceSnapshots` compared to what the
+	 * stored manifest recorded for it.
+	 */
+	static function cleanSectionSnapshotsChanged(code:HlCode,
+			plan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan, modules:Map<String, Int>,
+			declarations:compiler.semantic.DeclarationOwners):Bool {
+		var byHash:Map<Int, String> = [];
+		for (module => hash in modules)
+			if (!byHash.exists(hash)
+				|| compiler.ir.pipeline.StaticInitializationOrder.compareModules(module, byHash.get(hash)) < 0)
+				byHash.set(hash, module);
+		var manifest = plan.manifest;
+		var sectionIds:Map<String, Int> = [for (id in 0...manifest.sections.length) manifest.sections[id].path => id];
+		var actual:Array<Array<Int>> = [for (_ in 0...manifest.sections.length)[]];
+		for (snapshot in code.sourceSnapshots) {
+			var mod = byHash.get(snapshot.sourceHash),
+				path = mod == null ? compiler.hl.HlSectionWriter.SHARED_SECTION
+					: compiler.hl.HlSectionWriter.homeOf(mod, declarations, modules),
+				id = sectionIds.get(path);
+			if (id == null)
+				return true;
+			actual[id].push(snapshot.sourceHash);
+		}
+		for (id in 0...manifest.sections.length) {
+			if (plan.dirtySections[id])
+				continue;
+			var expected = manifest.sections[id].snapshotHashes, got = actual[id];
+			if (expected.length != got.length)
+				return true;
+			for (i in 0...expected.length)
+				if (expected[i] != got[i])
+					return true;
+		}
+		return false;
 	}
 
 	/** Separate frame so `sole` (`ObjectMap<IrBody, Bool>`) is not pinned on `assemble`'s stack across backend assembly. */

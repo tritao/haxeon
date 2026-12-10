@@ -65,6 +65,8 @@ typedef MeasuredHlCode = {
 
 	final code:HlCode;
 	final metrics:HlLowerMetrics;
+	final manifestPlan:Null<compiler.hl.persistence.HlSectionManifest.HlManifestPlan>;
+	final manifestDigests:Null<compiler.hl.persistence.HlSectionManifest.HlManifestDigests>;
 }
 
 /** Lowers verified SSA IR into indexed HashLink types, registers, and opcodes. */
@@ -72,6 +74,8 @@ typedef MeasuredHlCode = {
 class HlLower {
 	static final EMPTY_IR_TYPES:Array<IrType> = [];
 	static inline final PARALLEL_MIN_FUNCTIONS = 64;
+	static final SKIPPED_FUNCTION = HlFunction.ofBody(0, 0, [], HlBody.EMPTY, null, []);
+	static final SKIPPED_LOWERED = new compiler.hl.incremental.HlLoweredFunction("", null, SKIPPED_FUNCTION, [], []);
 
 	final code:HlCode;
 	final symbols:HlSymbolTable;
@@ -151,6 +155,12 @@ class HlLower {
 	/** The tables this build relocated its functions into, once lowered; null unless it is relocatable. */
 	var loweredTables:Null<compiler.hl.incremental.HlRelocations.HlLoweredTables> = null;
 
+	/** Optional manifest inputs for O(changed) dirty-section skipping on plain builds. */
+	final manifestInputs:Null<compiler.hl.persistence.HlSectionManifest.HlManifestInputs>;
+
+	var manifestPlan:Null<compiler.hl.persistence.HlSectionManifest.HlManifestPlan> = null;
+	var manifestDigests:Null<compiler.hl.persistence.HlSectionManifest.HlManifestDigests> = null;
+
 	/**
 	 * What the steps around lowering work out from each function, kept in the session's database (`HlFunctionQueries`), with what a
 	 * plain build's lowering made of each function.
@@ -211,7 +221,8 @@ class HlLower {
 			?sources:compiler.core.SourceAnchor.SourceAnchors, liveChain:Int = 0,
 			?queries:compiler.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables,
-			?unverified:Array<String>, ?consumed:haxe.ds.ObjectMap<IrBody, Bool>):MeasuredHlCode {
+			?unverified:Array<String>, ?consumed:haxe.ds.ObjectMap<IrBody, Bool>,
+			?manifestInputs:compiler.hl.persistence.HlSectionManifest.HlManifestInputs):MeasuredHlCode {
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var affected = regenerated;
@@ -246,7 +257,7 @@ class HlLower {
 			relocatable = !trustCache && (queries != null || checkReuse),
 			lowerer = new HlLower(program, symbols, indices, affected, runtimeNatives, fieldReserve,
 				developmentMetadata, published, trustCache, frozen, checkReuse, sources, relocatable,
-				liveChain, queries, previousTables, true);
+				liveChain, queries, previousTables, true, null, manifestInputs);
 		lowerer.consumed = consumed;
 		var code = lowerer.lowerProgram(program);
 		return {
@@ -254,6 +265,8 @@ class HlLower {
 			tables: lowerer.loweredTables,
 			reusedFunctions: lowerer.reusedFunctions,
 			movedFunctions: lowerer.movedFunctions,
+			manifestPlan: lowerer.manifestPlan,
+			manifestDigests: lowerer.manifestDigests,
 			metrics: {
 				allocationPhases: [
 					AllocationMeter.delta("backend-verification", allocationAtStart, allocationAfterVerification)
@@ -302,11 +315,12 @@ class HlLower {
 			?frozen:String->Bool, checkReuse:Bool = false, ?sources:compiler.core.SourceAnchor.SourceAnchors,
 			relocatable:Bool = false, liveChain:Int = 0, ?queries:compiler.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables, sectioned:Bool = false,
-			?workerOf:HlLower) {
+			?workerOf:HlLower, ?manifestInputs:compiler.hl.persistence.HlSectionManifest.HlManifestInputs) {
 		var isWorker = workerOf != null;
 		var prog = program;
 		if (!isWorker && prog == null)
 			throw new InternalError("HashLink lowering requires a program");
+		this.manifestInputs = isWorker ? null : manifestInputs;
 		this.liveChain = isWorker ? 0 : liveChain;
 		this.queries = isWorker ? null : queries;
 		this.frozen = isWorker ? null : frozen;
@@ -645,8 +659,165 @@ class HlLower {
 		var live = trustCache ? published : null,
 			slots = relocatable ? slotNames() : null,
 			previousTables = relocatable ? this.previousTables : null,
-			keptDeclarations = previousTables == null || slots == null ? null : previousTables.keptDeclarations(program,
-				runtimeEnums, runtimeNatives, cCallNatives, typedInterfaces.entries, slots, settings),
+			memos = relocatable ? queries : null;
+		var mInputs = manifestInputs;
+		if (relocatable && memos != null && mInputs != null) {
+			var digests:compiler.hl.persistence.HlSectionManifest.HlManifestDigests = {
+				declarationsDigest: compiler.hl.persistence.HlSectionManifest.computeDeclarationsDigest(program,
+					runtimeEnums, runtimeNatives, cCallNatives, typedInterfaces.entries, settings,
+					mInputs.lifetimeGroupOf, view.nonNullFieldsTable()),
+				homesDigest: compiler.hl.persistence.HlSectionManifest.computeHomesDigest(mInputs.declarations,
+					mInputs.modules),
+				functionLayoutDigest: compiler.hl.persistence.HlSectionManifest.computeFunctionLayoutDigest(program),
+				sources: program.functions.copy()
+			};
+			manifestDigests = digests;
+			var stored = mInputs.manifest, prevSections = mInputs.previousSections;
+			if (previousTables == null && stored != null && prevSections != null
+				&& stored.spans == developmentMetadata
+				&& stored.sources.length == program.functions.length
+				&& compiler.hl.persistence.HlSectionManifest.sameFingerprint(stored.declarationsDigest,
+				digests.declarationsDigest)
+				&& compiler.hl.persistence.HlSectionManifest.sameFingerprint(stored.homesDigest, digests.homesDigest)
+				&& compiler.hl.persistence.HlSectionManifest.sameFingerprint(stored.functionLayoutDigest,
+				digests.functionLayoutDigest)) {
+				var expectedFormat = (stored.hasDebug ? "debug" : "plain") + (developmentMetadata ? "+spans" : "") + ":"
+					+ mInputs.compression;
+				var allPresent = stored.format == expectedFormat;
+				if (allPresent)
+					for (sec in stored.sections)
+						if (!prevSections.hasKept(sec.path)) {
+							allPresent = false;
+							break;
+						}
+				if (allPresent) {
+					// All HlLoweringView facts (OBJECT, TYPED, NON_NULL, SETTINGS) are covered by `declarationsDigest`,
+					// so clean sections need neither `hl-lowered` nor `HlLoweredStore` to be loaded.
+					var dirtySections = [for (_ in 0...stored.sections.length) false];
+					var changedFileHashes:Null<Map<Int, Bool>> = null;
+					for (mod => oldHash in stored.moduleHashes) {
+						var nowHash = mInputs.modules.get(mod);
+						if (nowHash != oldHash) {
+							if (changedFileHashes == null)
+								changedFileHashes = [];
+							changedFileHashes.set(oldHash, true);
+							if (nowHash != null)
+								changedFileHashes.set(nowHash, true);
+						}
+					}
+					if (changedFileHashes != null) {
+						for (id in 0...stored.sections.length) {
+							var sec = stored.sections[id];
+							for (fileHash in sec.files)
+								if (changedFileHashes.exists(fileHash)) {
+									dirtySections[id] = true;
+									break;
+								}
+							if (!dirtySections[id] && stored.spans)
+								for (snapHash in sec.snapshotHashes)
+									if (changedFileHashes.exists(snapHash)) {
+										dirtySections[id] = true;
+										break;
+									}
+						}
+						if (stored.spans) {
+							for (mod => oldHash in stored.moduleHashes) {
+								var nowHash = mInputs.modules.get(mod);
+								if (nowHash != oldHash) {
+									var homePath = compiler.hl.HlSectionWriter.homeOf(mod, mInputs.declarations,
+										mInputs.modules);
+									for (id in 0...stored.sections.length)
+										if (stored.sections[id].path == homePath) {
+											dirtySections[id] = true;
+											break;
+										}
+								}
+							}
+						}
+					}
+					for (position in 0...program.functions.length) {
+						var home = stored.functionHomes[position];
+						if (dirtySections[home])
+							continue;
+						var fn = program.functions[position], storedFn = stored.sources[position];
+						if (storedFn != fn && !compiler.ir.codec.IrFunctionStateEquality.same(storedFn, fn))
+							dirtySections[home] = true;
+					}
+					var dirtyCount = 0;
+					for (d in dirtySections)
+						if (d)
+							dirtyCount++;
+					var dirtyPositions:Array<Int> = [];
+					if (dirtyCount > 0)
+						for (position in 0...program.functions.length)
+							if (dirtySections[stored.functionHomes[position]])
+								dirtyPositions.push(position);
+					manifestPlan = {
+						manifest: stored,
+						dirtySections: dirtySections,
+						dirtyCount: dirtyCount,
+						dirtyPositions: dirtyPositions,
+						digests: digests
+					};
+				}
+			}
+		}
+		var activePlan = manifestPlan;
+		if (activePlan != null && activePlan.dirtyCount == 0) {
+			for (native in runtimeNatives)
+				code.natives.push({
+					library: symbols.internString(native.library),
+					name: symbols.internString(native.name),
+					type: 0,
+					functionIndex: requireFunction(native.name)
+				});
+			for (native in cCallNatives)
+				code.natives.push({
+					library: symbols.internString(native.library),
+					name: symbols.internString(native.name),
+					type: 0,
+					functionIndex: requireFunction(native.name)
+				});
+			var metadataDoneAt = Sys.time() * 1000.0;
+			var allocationAfterMetadata = AllocationMeter.sample();
+			var fnCount = program.functions.length;
+			var relocated:Array<compiler.hl.incremental.HlLoweredFunction> = [for (_ in 0...fnCount) SKIPPED_LOWERED],
+				relocatedTypes:Array<Int> = [for (_ in 0...fnCount) -1],
+				relocatedMoves:Array<Bool> = [for (_ in 0...fnCount) false];
+			code.functions = [for (_ in 0...fnCount) SKIPPED_FUNCTION];
+			reusedFunctions = fnCount;
+			movedFunctions = 0;
+			var functionsDoneAt = Sys.time() * 1000.0;
+			var allocationAfterFunctions = AllocationMeter.sample();
+			code.entryPoint = requireFunction(program.entryPoint);
+			code.ints = symbols.ints;
+			code.floats = symbols.floats;
+			code.strings = symbols.stringTable();
+			code.types = symbols.types;
+			code.globals = symbols.globalTable();
+			code.functionNames = [for (fn in program.functions) fn.name];
+			code.globalNames = symbols.globalNames();
+			code.relocations = new compiler.hl.incremental.HlRelocations(relocated,
+				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, null, 0, 0, 0,
+				[], false);
+			var finalizedAt = Sys.time() * 1000.0;
+			var allocationAfterFinalize = AllocationMeter.sample();
+			allocationPhases = [
+				AllocationMeter.delta("backend-metadata", allocationAtStart, allocationAfterMetadata),
+				AllocationMeter.delta("backend-functions", allocationAfterMetadata, allocationAfterFunctions),
+				AllocationMeter.delta("backend-debug", allocationAfterFunctions, allocationAfterFunctions),
+				AllocationMeter.delta("backend-debug-span-groups", allocationAfterFunctions, allocationAfterFunctions),
+				AllocationMeter.delta("backend-debug-encode", allocationAfterFunctions, allocationAfterFunctions),
+				AllocationMeter.delta("backend-finalize", allocationAfterFunctions, allocationAfterFinalize)
+			];
+			metadataMs = metadataDoneAt - startedAt;
+			functionsMs = functionsDoneAt - metadataDoneAt;
+			debugMs = 0.0;
+			finalizationMs = finalizedAt - functionsDoneAt;
+			return;
+		}
+		var keptDeclarations = previousTables == null || slots == null ? null : previousTables.keptDeclarations(program,
+			runtimeEnums, runtimeNatives, cCallNatives, typedInterfaces.entries, slots, settings),
 			liveDeclarations = live == null || live.serial == 0 ? null : live.declarations,
 			extended = previousTables,
 			metadata:compiler.hl.incremental.HlSymbolTable.HlTableLengths,
@@ -699,15 +870,18 @@ class HlLower {
 		var current = new compiler.hl.incremental.HlRequestAnswers(requestKeys, symbols, functionIndices,
 			extended == null ? null : extended.answers);
 		answers = current;
+		// Avoid eagerly loading the entire 22k-entry `hl-lowered` store table on a small restarted edit: re-lowering a
+		// handful of functions in the dirty section(s) takes ~1-2 ms vs ~250 ms + 105 MB to load `HlLoweredStore`.
+		if (activePlan != null && memos != null && !memos.loweredLoaded && activePlan.dirtyPositions.length <= 64)
+			memos = null;
 		var entries:Map<String, compiler.hl.incremental.HlLoweredFunction> = [],
-			memos = relocatable ? queries : null,
 			relocated:Array<compiler.hl.incremental.HlLoweredFunction> = [],
 			relocatedTypes:Array<Int> = [],
 			relocatedMoves:Array<Bool> = [];
-		if (memos != null)
+		if (memos != null) {
 			memos.lowered.reserve(program.functions.length, compiler.ir.model.IrSymbol.functionKeysGiven());
-		if (memos != null)
 			memos.startLowering(view.space);
+		}
 		// The number of the tables this build makes, and of those it extends, whose functions it relocates as they were relocated
 		// there (`HlFunctionQueries.relocated`). A live build's tables extend the published ones (`HlPublishedFunctions.serial`).
 		var numbering = memos != null ? memos : live != null ? queries : null,
@@ -722,6 +896,14 @@ class HlLower {
 			lowerFunctionsParallel(program, parallelThreads, relocated);
 		else
 			for (position in 0...program.functions.length) {
+				if (activePlan != null && !activePlan.dirtySections[activePlan.manifest.functionHomes[position]]) {
+					code.functions.push(SKIPPED_FUNCTION);
+					relocated.push(SKIPPED_LOWERED);
+					relocatedTypes.push(-1);
+					relocatedMoves.push(false);
+					reusedFunctions++;
+					continue;
+				}
 				var fn = program.functions[position];
 				var kept = trustCache && !regenerated.exists(fn.name)
 					&& published != null ? published.entries.get(fn.name) : null;
@@ -866,7 +1048,59 @@ class HlLower {
 			live.serial = serial;
 			live.declarations = declarations;
 		}
-		if (slots != null)
+		if (activePlan != null && mInputs != null) {
+			var maxIdx = -1;
+			for (fn in program.functions) {
+				var idx = requireFunction(fn.name);
+				if (idx > maxIdx)
+					maxIdx = idx;
+			}
+			var posByIndex:Array<Int> = [];
+			posByIndex.resize(maxIdx + 1);
+			for (i in 0...posByIndex.length)
+				posByIndex[i] = -1;
+			for (pos in 0...program.functions.length)
+				posByIndex[requireFunction(program.functions[pos].name)] = pos;
+			inline function ensureImportedType(fnIndex:Int):Void {
+				if (fnIndex >= 0 && fnIndex < posByIndex.length) {
+					var pos = posByIndex[fnIndex];
+					if (pos >= 0 && relocatedTypes[pos] < 0) {
+						var f = program.functions[pos];
+						var argTypes = f.arguments.length == 0 ? EMPTY_IR_TYPES : [for (a in f.arguments) a.type];
+						relocatedTypes[pos] = symbols.internType(IrType.Function(argTypes, f.result));
+					}
+				}
+			}
+			for (pos in activePlan.dirtyPositions) {
+				var entry = relocated[pos];
+				for (key in entry.keys)
+					if (requestKeys.table(key) == compiler.hl.incremental.HlRequestKeys.FUNCTIONS)
+						ensureImportedType(current.answer(key));
+			}
+			var dirtyPaths:Map<String, Bool> = [];
+			for (id in 0...activePlan.dirtySections.length)
+				if (activePlan.dirtySections[id])
+					dirtyPaths.set(activePlan.manifest.sections[id].path, true);
+			var typeCount = symbols.types.length;
+			for (tIndex in 0...typeCount)
+				switch symbols.types[tIndex] {
+					case Object(name, _, _, _, methods, bindings, _, _) | Structure(name, _, _, methods, bindings):
+						var typeName = symbols.string(name);
+						if (HlSymbolTable.isSharedDefinition(typeName)
+							|| dirtyPaths.exists(compiler.hl.HlSectionWriter.homeOf(typeName, mInputs.declarations,
+							mInputs.modules))) {
+							for (method in methods)
+								ensureImportedType(method.functionIndex);
+							var at = 1;
+							while (at < bindings.length) {
+								ensureImportedType(bindings[at]);
+								at += 2;
+							}
+						}
+					default:
+				}
+		}
+		if (slots != null && activePlan == null)
 			loweredTables = new compiler.hl.incremental.HlRelocations.HlLoweredTables(metadata, declarations, slots,
 				settings,
 				symbols,

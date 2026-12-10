@@ -20,10 +20,10 @@ typedef HlValidatedPrefix = {
 class HlValidator {
 	/** Validates `code`, or with `since`, what it adds to a module validated before; `checkReuse` validates all of it. */
 	public static function validate(code:HlCode, ?cache:HlValidationMarks, checkReuse:Bool = false,
-			?since:HlValidatedPrefix):Void {
+			?since:HlValidatedPrefix, ?knownSnapshots:Map<Int, Bool>, allowSkipped:Bool = false):Void {
 		if (code.types.length == 0)
 			throw new InternalError("HL module has no types");
-		var known = checkReuse ? null : since;
+		var known = checkReuse && !allowSkipped ? null : since;
 		for (index in (known == null ? 0 : known.types)...code.types.length) {
 			switch code.types[index] {
 				case EnumTag(boxedType, cacheGlobals):
@@ -109,12 +109,13 @@ class HlValidator {
 		}
 		for (global in (known == null ? 0 : known.globals)...code.globals.length)
 			requireType(code, code.globals[global], "global");
-		validateFunctions(code, cache, known == null ? null : known.changed);
-		validateDebug(code, cache, checkReuse);
+		validateFunctions(code, cache, known == null ? null : known.changed, allowSkipped);
+		validateDebug(code, cache, checkReuse, knownSnapshots);
 	}
 
 	/** The function indices, and the code of the functions at `positions`, or of every function. */
-	static function validateFunctions(code:HlCode, cache:Null<HlValidationMarks>, positions:Null<Array<Int>>):Void {
+	static function validateFunctions(code:HlCode, cache:Null<HlValidationMarks>, positions:Null<Array<Int>>,
+			allowSkipped:Bool = false):Void {
 		// Indices are dense, so which are taken is an array by index, not a map.
 		var functionIndices:Array<Bool> = [];
 		functionIndices.resize(code.natives.length + code.functions.length);
@@ -130,7 +131,8 @@ class HlValidator {
 			var fn = code.functions[position],
 				type = relocations == null ? fn.type : relocations.functionTypes[position],
 				index = relocations == null ? fn.functionIndex : relocations.functionIndices[position];
-			requireType(code, type, 'function', index);
+			if (!allowSkipped || type >= 0)
+				requireType(code, type, 'function', index);
 			addFunctionIndex(functionIndices, index);
 		}
 		var count = positions != null ? positions.length : code.functions.length;
@@ -188,7 +190,8 @@ class HlValidator {
 			kept.validated = true;
 	}
 
-	static function validateDebug(code:HlCode, cache:Null<HlValidationMarks>, checkReuse:Bool):Void {
+	static function validateDebug(code:HlCode, cache:Null<HlValidationMarks>, checkReuse:Bool,
+			?knownSnapshots:Map<Int, Bool>):Void {
 		var debugSections:Map<String, Bool> = [];
 		for (section in code.debugSections) {
 			if (section.kind <= 0 || section.version <= 0 || section.flags < 0
@@ -204,7 +207,8 @@ class HlValidator {
 		for (snapshot in code.sourceSnapshots) {
 			if (snapshot.sourceHash == 0
 				|| snapshotHashes.exists(snapshot.sourceHash)
-				|| (cache == null || !cache.isSnapshotValidated(snapshot.content, snapshot.sourceHash))
+				|| (knownSnapshots == null || !knownSnapshots.exists(snapshot.sourceHash))
+				&& (cache == null || !cache.isSnapshotValidated(snapshot.content, snapshot.sourceHash))
 				&& hashBytes(snapshot.content) != snapshot.sourceHash)
 				throw new InternalError("Invalid source snapshot");
 			if (cache != null)

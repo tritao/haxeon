@@ -111,6 +111,8 @@ typedef HlAssemblyResult = {
 	final debugAssemblyMs:Float;
 	final lowerFinalizationMs:Float;
 	final allocationPhases:Array<PhaseAllocation>;
+	@:optional final manifestPlan:Null<compiler.hl.persistence.HlSectionManifest.HlManifestPlan>;
+	@:optional final manifestDigests:Null<compiler.hl.persistence.HlSectionManifest.HlManifestDigests>;
 }
 
 /**
@@ -232,6 +234,9 @@ class HlModuleAssembler {
 	 * (`HlFunctionQueries.lowered`); null for a compile without one, which keeps nothing for a next build.
 	 */
 	public var queries:Null<HlFunctionQueries> = null;
+
+	/** Optional manifest inputs for O(changed) dirty-section skipping on plain builds. */
+	public var manifestInputs:Null<compiler.hl.persistence.HlSectionManifest.HlManifestInputs> = null;
 
 	/**
 	 * The IR given to `assemble` was verified already (a build verifies its final IR before any backend): only the adapters the
@@ -1204,7 +1209,8 @@ class HlModuleAssembler {
 			present == null ? (_:String) -> false : name -> RetiredName.is(name) || !present.exists(name), checkReuse,
 			sources, liveChain,
 			queries, livePatching ? null : loweredTables, adapters,
-			consumes ? IrFunction.soleBodies(ordered.functions) : null),
+			consumes ? IrFunction.soleBodies(ordered.functions) : null,
+			livePatching ? null : manifestInputs),
 			module = lowered.code;
 		if (!livePatching)
 			loweredTables = lowered.tables;
@@ -1265,7 +1271,9 @@ class HlModuleAssembler {
 			functionLoweringMs: lowered.metrics.functionsMs,
 			debugAssemblyMs: lowered.metrics.debugMs,
 			lowerFinalizationMs: lowered.metrics.finalizationMs,
-			allocationPhases: lowered.metrics.allocationPhases
+			allocationPhases: lowered.metrics.allocationPhases,
+			manifestPlan: lowered.manifestPlan,
+			manifestDigests: lowered.manifestDigests
 		};
 	}
 }

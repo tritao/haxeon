@@ -52,6 +52,9 @@ typedef HlSectionOutput = {
 
 	final encoded:Int;
 	final changed:Int;
+
+	/** Updated build-level section manifest for `StoredHlSections`, or null when not memoized / not a plain build. */
+	@:optional final manifest:Null<compiler.hl.persistence.HlSectionManifest>;
 }
 
 /** A section as a build wrote it: its module path, its bytes and their digest (`HlSectionEntry`), as 16 hexadecimal digits. */
@@ -161,10 +164,12 @@ class HlSectionWriter {
 	 */
 	public static function write(code:HlCode, modules:Map<String, Int>, declarations:DeclarationOwners,
 			?compression:Int, checkReuse:Bool = false, ?previous:HlSectionCache, memoize:Bool = true,
-			patchable:Bool = false):HlSectionOutput {
-		var writer = new HlSectionWriter(code, compression, patchable),
+			patchable:Bool = false,
+			?manifestPlan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan,
+			?manifestDigests:compiler.hl.persistence.HlSectionManifest.HlManifestDigests):HlSectionOutput {
+		var writer = new HlSectionWriter(code, compression, patchable, manifestPlan),
 			cache = HlSectionCache.following(previous, writer.format(), modules, declarations);
-		var output = writer.encode(cache, modules, declarations, checkReuse, memoize);
+		var output = writer.encode(cache, modules, declarations, checkReuse, memoize, manifestPlan, manifestDigests);
 		if (checkReuse)
 			HlStaticLink.link(output.bytes.flatten());
 		return output;
@@ -265,13 +270,16 @@ class HlSectionWriter {
 	/** The files of every section of a module without lines, or of a write that lays out none (`filesOf`). */
 	final noFiles:Array<Int> = [];
 
+	final noFilePaths:Array<String> = [];
+
 	/** By section: the positions in `code.functions`, and the types and globals, it owns, each in order. */
 	var ownedFunctions:Array<Array<Int>> = [];
 
 	var ownedTypes:Array<Array<Int>> = [];
 	var ownedGlobals:Array<Array<Int>> = [];
 
-	function new(code:HlCode, compression:Null<Int>, patchable:Bool) {
+	function new(code:HlCode, compression:Null<Int>, patchable:Bool,
+			?manifestPlan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan) {
 		this.code = code;
 		var relocated = code.relocations;
 		if (relocated == null)
@@ -287,18 +295,23 @@ class HlSectionWriter {
 					default:
 				}
 		definedString = string;
-		var debug = false;
-		for (fn in code.functions)
-			if (fn.debugLocations.length > 0) {
-				debug = true;
-				break;
-			}
-		hasDebug = debug;
-		var withSpans = false;
-		for (section in code.debugSections)
-			if (section.kind == HlWriter.OPCODE_SOURCE_SPANS)
-				withSpans = true;
-		spans = withSpans;
+		if (manifestPlan != null) {
+			hasDebug = manifestPlan.manifest.hasDebug;
+			spans = manifestPlan.manifest.spans;
+		} else {
+			var debug = false;
+			for (fn in code.functions)
+				if (fn.debugLocations.length > 0) {
+					debug = true;
+					break;
+				}
+			hasDebug = debug;
+			var withSpans = false;
+			for (section in code.debugSections)
+				if (section.kind == HlWriter.OPCODE_SOURCE_SPANS)
+					withSpans = true;
+			spans = withSpans;
+		}
 		if (code.functionNames.length != code.functions.length)
 			throw new InternalError("A module of sections needs the name of every function");
 		var maxIndex = -1;
@@ -695,17 +708,31 @@ class HlSectionWriter {
 	// ---- encoding
 
 	function encode(cache:HlSectionCache, modules:Map<String, Int>, declarations:DeclarationOwners,
-			checkReuse:Bool, memoize:Bool):HlSectionOutput {
-		var last = cache.layout;
+			checkReuse:Bool, memoize:Bool,
+			?manifestPlan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan,
+			?manifestDigests:compiler.hl.persistence.HlSectionManifest.HlManifestDigests):HlSectionOutput {
+		if (manifestPlan != null && manifestPlan.dirtyCount == 0)
+			return encodeZeroDirtyManifest(cache, manifestPlan.manifest, memoize);
+		var last = manifestPlan != null ? null : cache.layout;
 		if (last != null && !continues(last, cache))
 			last = null;
-		HlValidator.validate(code, cache.validation, checkReuse, last == null ? null : {
-			types: last.types,
-			globals: last.globals,
-			changed: relocations.changed
-		});
-		var marks = last == null ? null : continueHomes(last, cache, modules, declarations);
-		if (marks == null)
+		if (manifestPlan != null)
+			HlValidator.validate(code, cache.validation, checkReuse, {
+				types: 0,
+				globals: 0,
+				changed: manifestPlan.dirtyPositions
+			}, manifestPlan.manifest.allSnapshotHashes, true);
+		else
+			HlValidator.validate(code, cache.validation, checkReuse, last == null ? null : {
+				types: last.types,
+				globals: last.globals,
+				changed: relocations.changed
+			});
+		var marks = manifestPlan != null ? null : (last == null ? null : continueHomes(last, cache, modules,
+			declarations));
+		if (manifestPlan != null)
+			assignHomesFromManifest(manifestPlan.manifest, cache, modules, declarations);
+		else if (marks == null)
 			assignHomes(cache, modules, declarations);
 		// Most sections carry no snapshot, and share one empty list.
 		var none:Array<compiler.hl.HlCode.HlSourceSnapshot> = [],
@@ -719,7 +746,7 @@ class HlSectionWriter {
 			}
 		}
 		// Only a session's build of numbered tables is laid out for the next write to continue.
-		var laidOut = memoize && relocations.serial != 0,
+		var laidOut = manifestPlan == null && memoize && relocations.serial != 0,
 			entries:Map<String, HlSectionEntry> = [],
 			written:Array<HlSectionEntry> = [],
 			encoded = 0,
@@ -735,11 +762,11 @@ class HlSectionWriter {
 		results.resize(paths.length);
 		for (id in 0...paths.length) {
 			var kept = marks != null && last != null ? last.sections[id] : cache.kept(paths[id]),
-				held = marks != null && !marks[id];
+				held = manifestPlan != null ? !manifestPlan.dirtySections[id] : (marks != null && !marks[id]);
 			keptBySection[id] = kept;
 			heldBySection[id] = held;
 			// A section no change marks is held as it is; one marked, or any when nothing says what changed, is checked.
-			if (kept != null && held && !checkReuse) {
+			if (kept != null && held && (manifestPlan != null || !checkReuse)) {
 				results[id] = {
 					entry: kept,
 					encoded: false,
@@ -797,7 +824,8 @@ class HlSectionWriter {
 				entries.set(paths[id], result.entry);
 			written.push(result.entry);
 		}
-		var linked = !relinked && last != null ? last.linked : link(written);
+		var linked = manifestPlan != null ? linkManifest(manifestPlan.manifest, manifestPlan.dirtySections,
+			written) : (!relinked && last != null ? last.linked : link(written));
 		var entry = functionPositions[code.entryPoint];
 		if (entry < 0)
 			throw new InternalError("The entry of a module of sections is a native");
@@ -826,6 +854,48 @@ class HlSectionWriter {
 			typeHomes, globalHomes, code.types.length, code.globals.length, code.natives.length,
 			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, code.sourceSnapshots, modules, written,
 			linked) : null;
+		var nextManifest:Null<compiler.hl.persistence.HlSectionManifest> = null;
+		if (memoize) {
+			if (manifestPlan != null) {
+				var prev = manifestPlan.manifest,
+					nextSections = prev.sections.copy();
+				for (id in 0...paths.length)
+					if (manifestPlan.dirtySections[id]) {
+						var collected = written[id].collected;
+						nextSections[id] = {
+							path: paths[id],
+							ownedFunctions: ownedFunctions[id],
+							nativeOrder: collected == null ? noFilePaths : collected.nativeOrder,
+							files: filesOf(ownedFunctions[id]),
+							filePaths: filePathsOf(ownedFunctions[id]),
+							snapshotHashes: snapshots[id].length == 0
+								? noFiles : [for (s in snapshots[id]) s.sourceHash]
+						};
+					}
+				nextManifest = new compiler.hl.persistence.HlSectionManifest(format(), hasDebug, spans,
+					manifestPlan.digests.declarationsDigest, manifestPlan.digests.homesDigest,
+					manifestPlan.digests.functionLayoutDigest, functionHomes[entry], functionKey(entry),
+					manifestPlan.digests.sources, prev.functionHomes, nextSections, modules);
+			} else if (manifestDigests != null) {
+				var manifestSections:Array<compiler.hl.persistence.HlSectionManifest.HlManifestSection> =
+					[for (id in 0...paths.length) {
+						var collected = written[id].collected;
+						{
+							path:paths[id],
+								ownedFunctions:ownedFunctions[id],
+								nativeOrder:collected == null ? noFilePaths : collected.nativeOrder,
+								files:filesOf(ownedFunctions[id]),
+								filePaths:filePathsOf(ownedFunctions[id]),
+								snapshotHashes:snapshots[id].length == 0
+								? noFiles : [for (s in snapshots[id]) s.sourceHash]
+						};
+					}];
+				nextManifest = new compiler.hl.persistence.HlSectionManifest(format(), hasDebug, spans,
+					manifestDigests.declarationsDigest, manifestDigests.homesDigest,
+					manifestDigests.functionLayoutDigest, functionHomes[entry], functionKey(entry),
+					manifestDigests.sources, functionHomes, manifestSections, modules);
+			}
+		}
 		return {
 			bytes: module.finish(),
 			buildId: portable.ContentDigest.makeHex(prefix),
@@ -839,8 +909,137 @@ class HlSectionWriter {
 			}],
 			sections: paths.length,
 			encoded: encoded,
-			changed: changed
+			changed: changed,
+			manifest: nextManifest
 		};
+	}
+
+	/** Zero-dirty-section fast path: reuses all stored section bytes and manifest metadata without validation or encoding. */
+	function encodeZeroDirtyManifest(cache:HlSectionCache, manifest:compiler.hl.persistence.HlSectionManifest,
+			memoize:Bool):HlSectionOutput {
+		paths = [for (sec in manifest.sections) sec.path];
+		ownedFunctions = [for (sec in manifest.sections) sec.ownedFunctions];
+		var written:Array<HlSectionEntry> = [], entries:Map<String, HlSectionEntry> = [];
+		for (id in 0...paths.length) {
+			var kept = cache.kept(paths[id]);
+			if (kept == null)
+				throw new InternalError('HashLink sections: missing stored section ${paths[id]}');
+			written.push(kept);
+			if (memoize)
+				entries.set(paths[id], kept);
+		}
+		var linked = linkManifest(manifest, null, null);
+		var head = new HlWriter();
+		head.output.writeString("HLB");
+		head.output.writeByte(VERSION);
+		head.writeUnsignedIndex(hasDebug ? FILE_DEBUG : 0);
+		head.writeUnsignedIndex(paths.length);
+		var offset = 0;
+		for (id in 0...paths.length) {
+			var section = written[id];
+			head.writeSizedString(paths[id]);
+			head.output.writeInt32(offset);
+			head.output.writeInt32(section.bytes.length);
+			head.output.writeInt32(section.digestLow);
+			head.output.writeInt32(section.digestHigh);
+			offset += section.bytes.length;
+		}
+		head.writeSizedString(paths[manifest.entrySection]);
+		head.writeSizedString(manifest.entryFunction);
+		var prefix = head.bytes(), module = new ByteSink();
+		module.appendShared(prefix);
+		for (section in written)
+			module.appendShared(section.bytes);
+		return {
+			bytes: module.finish(),
+			buildId: portable.ContentDigest.makeHex(prefix),
+			linkedIndices: linked,
+			relinked: true,
+			cache: cache.next(entries, null),
+			written: [for (id in 0...paths.length) {
+				path: paths[id],
+				bytes: written[id].bytes,
+				digest: written[id].digest
+			}],
+			sections: paths.length,
+			encoded: 0,
+			changed: 0,
+			manifest: manifest
+		};
+	}
+
+	/** Populates section homes from a matched `HlSectionManifest`, placing only types, globals, and snapshots. */
+	function assignHomesFromManifest(manifest:compiler.hl.persistence.HlSectionManifest, cache:HlSectionCache,
+			modules:Map<String, Int>, declarations:DeclarationOwners):Void {
+		paths = [for (sec in manifest.sections) sec.path];
+		sectionIds = [for (id in 0...paths.length) paths[id] => id];
+		ownedFunctions = [for (sec in manifest.sections) sec.ownedFunctions];
+		functionHomes = manifest.functionHomes;
+		function section(module:String):Int {
+			var id = sectionIds.get(module);
+			if (id == null)
+				throw new InternalError('HashLink sections: manifest missing section $module');
+			return id;
+		}
+		typeHomes = [];
+		globalHomes = [];
+		placeTypes(0, section, cache, modules, declarations);
+		placeGlobals(0, 0, section, cache, modules, declarations);
+		snapshotHomes = [];
+		if (spans) {
+			var byHash = modulesByHash(modules);
+			for (snapshot in code.sourceSnapshots)
+				snapshotHomes.set(snapshot.sourceHash,
+					snapshotSection(snapshot.sourceHash, byHash, section, cache, modules, declarations));
+		}
+		ownedGlobals = [for (_ in paths)[]];
+		ownedTypes = [for (_ in paths)[]];
+		for (global in 0...globalHomes.length)
+			if (globalHomes[global] >= 0)
+				ownedGlobals[globalHomes[global]].push(global);
+		for (type in 0...typeHomes.length)
+			if (typeHomes[type] >= 0)
+				ownedTypes[typeHomes[type]].push(type);
+	}
+
+	/** Links function and native indices using manifest `nativeOrder` for clean sections and `written` for dirty ones. */
+	function linkManifest(manifest:compiler.hl.persistence.HlSectionManifest, dirtySections:Null<Array<Bool>>,
+			written:Null<Array<HlSectionEntry>>):Array<Int> {
+		var linked = [for (_ in 0...functionPositions.length) -1], natives:Map<String, Int> = [], count = 0, next = 0;
+		for (id in 0...manifest.sections.length) {
+			for (position in ownedFunctions[id])
+				linked[relocations.functionIndices[position]] = next++;
+			var nativeOrder:Null<Array<String>> = if (dirtySections != null && dirtySections[id] && written != null) {
+				var collected = written[id].collected;
+				collected == null ? null : collected.nativeOrder;
+			} else {
+				manifest.sections[id].nativeOrder;
+			};
+			if (nativeOrder != null)
+				for (key in nativeOrder)
+					if (!natives.exists(key))
+						natives.set(key, count++);
+		}
+		for (native in code.natives) {
+			var slot = natives.get(code.strings[native.library] + "\n" + code.strings[native.name]);
+			if (slot != null)
+				linked[native.functionIndex] = next + slot;
+		}
+		return linked;
+	}
+
+	/** The distinct source file paths placed by the functions at `owned` (`HashLinkBackendSession.placedFiles`). */
+	function filePathsOf(owned:Array<Int>):Array<String> {
+		if (!hasDebug)
+			return noFilePaths;
+		var result:Array<String> = [], sources = code.sources;
+		for (position in owned)
+			for (anchor in code.functions[position].anchors()) {
+				var path = sources.path(anchor);
+				if (result.indexOf(path) < 0)
+					result.push(path);
+			}
+		return result;
 	}
 
 	/** Populates `code.sources` for every anchor referenced by `pending` before parallel workers read it. */
@@ -2124,6 +2323,10 @@ class HlSectionCache {
 		result.layout = layout;
 		return result;
 	}
+
+	/** Whether this cache holds a stored or in-memory section entry for `path`. */
+	public function hasKept(path:String):Bool
+		return kept(path) != null;
 
 	/** The section at `path` the last write wrote, if it was encoded alike. */
 	function kept(path:String):Null<HlSectionEntry> {

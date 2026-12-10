@@ -60,6 +60,9 @@ class HlFunctionQueries {
 	var loweringRun = 0;
 	var previousLowering = 0;
 
+	/** Whether `lowered` has been loaded/used in this process (false on a fresh restart while lazy-load is still pending). */
+	public var loweredLoaded(default, null) = false;
+
 	/** The facts lowering reads, of the session's kind of them (`IrStageFacts`), and the answers they were worked out from. */
 	public final facts:compiler.ir.reuse.IrStageFacts;
 
@@ -88,6 +91,9 @@ class HlFunctionQueries {
 
 	/** The encoded HashLink module sections of the last plain build, persisted in the query store (ADR 0025, Slice C3). */
 	public final storedSections:compiler.hl.persistence.StoredHlSections;
+
+	/** The section manifest of the last plain build, for O(changed) dirty-section skipping across restarts. */
+	public final storedManifest:compiler.hl.persistence.StoredHlManifest;
 
 	public function new(database:QueryDatabase, facts:compiler.ir.reuse.IrStageFacts,
 			functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn, table:compiler.ir.codec.IrFunctionTable) {
@@ -149,6 +155,7 @@ class HlFunctionQueries {
 			};
 		});
 		storedSections = database.register(new compiler.hl.persistence.StoredHlSections());
+		storedManifest = database.register(new compiler.hl.persistence.StoredHlManifest(table));
 	}
 
 	/** The edges of `fn` for `plainReach`, kept by the function: read from its body only when the session has none for it. */
@@ -164,6 +171,7 @@ class HlFunctionQueries {
 	 * read up to date and marks the readers of those that changed, so `loweredFor` verifies only those.
 	 */
 	public function startLowering(space:Int):Void {
+		loweredLoaded = true;
 		facts.markReaders(database, space, loweredVisits);
 		loweringRun = facts.runOf(space);
 		previousLowering = facts.previousRun(space);
@@ -193,6 +201,24 @@ class HlFunctionQueries {
 			lowered.replace(slot, entry);
 		}
 		return entry;
+	}
+
+	/**
+	 * Whether the memo in `slot` of `lowered` has its lowering facts up to date at the current revision, without decoding its
+	 * lazy `HlLoweredFunction` payload from the query store. Updates `verifiedAt` when current.
+	 */
+	public function isLoweredCurrent(slot:Int):Bool {
+		var verified = lowered.verifiedIn(slot);
+		if (verified == 0)
+			return false;
+		if (previousLowering != 0 && verified == previousLowering && loweredVisits.unchanged(slot, loweringRun)) {
+			if (database.checkReuse && !lowered.current(database, slot))
+				throw new compiler.core
+					.InternalError('--check-reuse: the lowering memo in slot $slot was taken as held, but a fact it read changed');
+			lowered.hold(database, slot);
+			return true;
+		}
+		return lowered.current(database, slot);
 	}
 
 	/** Whether the memo in `slot` was last relocated into the tables numbered `serial` (`relocated`). */
