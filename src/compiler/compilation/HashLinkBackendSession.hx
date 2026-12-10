@@ -322,13 +322,14 @@ class HashLinkBackendSession implements BackendSession {
 		var modules = [for (name => state in context.state.modules) name => state.source.contentHash()],
 			declarations = context.state.declarationOwners,
 			previousSections = context.livePatching ? candidateAssembler.liveSections() : queries == null
-				? null : sections,
+				? null : (sections != null ? sections : queries.storedSections.cache()),
 			written = compiler.hl.HlSectionWriter.write(assembly.module, modules, declarations, portable.Lz4.FAST,
 				context.options.checkReuse, previousSections, context.livePatching || context.options.keepSession,
 				context.livePatching);
 		if (plainBuild && queries != null) {
 			loweredTables = candidateAssembler.loweredTables;
 			sections = written.cache;
+			queries.storedSections.record(written.cache);
 		}
 		candidateAssembler.wroteSections(written.cache, written.written);
 		if (context.options.checkReuse)

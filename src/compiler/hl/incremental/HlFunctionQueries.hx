@@ -86,6 +86,9 @@ class HlFunctionQueries {
 	/** The program's functions by number, the column the IR stages' views write too (`IrStageMemos.functions`). */
 	public final functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn;
 
+	/** The encoded HashLink module sections of the last plain build, persisted in the query store (ADR 0025, Slice C3). */
+	public final storedSections:compiler.hl.persistence.StoredHlSections;
+
 	public function new(database:QueryDatabase, facts:compiler.ir.reuse.IrStageFacts,
 			functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn, table:compiler.ir.codec.IrFunctionTable) {
 		this.database = database;
@@ -128,6 +131,7 @@ class HlFunctionQueries {
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrBodyEdges>((edges, _,
 			output) -> IrBodyEdges.write(edges, table, output),
 			(input, _) -> IrBodyEdges.read(table, input)));
+		storedSections = database.register(new compiler.hl.persistence.StoredHlSections());
 	}
 
 	/** The edges of `fn` for `plainReach`, kept by the function: read from its body only when the session has none for it. */

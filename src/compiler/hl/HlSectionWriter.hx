@@ -11,6 +11,7 @@ import compiler.hl.incremental.HlRequestKeys;
 import compiler.hl.incremental.HlSymbolRequest.HlRemap;
 import compiler.hl.incremental.HlSymbolTable;
 import compiler.ir.pipeline.StaticInitializationOrder;
+import compiler.query.WideDigest;
 import compiler.semantic.DeclarationOwners;
 import compiler.semantic.DeclarationOwners.DeclarationLineage;
 import haxe.io.Bytes;
@@ -57,6 +58,24 @@ typedef HlSectionOutput = {
 typedef HlWrittenSection = {
 	final path:String;
 	final bytes:Bytes;
+	final digest:String;
+}
+
+/** A 128-bit process-independent fingerprint of everything a section's encoding read (`readOwn` and `readNamed`). */
+typedef HlSectionFingerprint = {
+	final first:Int;
+	final second:Int;
+	final third:Int;
+	final fourth:Int;
+}
+
+/** A persisted section entry kept in the query store (`StoredHlSections`), free of process-local ids. */
+typedef HlStoredSection = {
+	final path:String;
+	final fingerprint:HlSectionFingerprint;
+	final bytes:Bytes;
+	final digestLow:Int;
+	final digestHigh:Int;
 	final digest:String;
 }
 
@@ -845,9 +864,11 @@ class HlSectionWriter {
 		for (id in 0...written.length) {
 			for (position in ownedFunctions[id])
 				linked[relocations.functionIndices[position]] = next++;
-			for (key in written[id].collected.nativeOrder)
-				if (!natives.exists(key))
-					natives.set(key, count++);
+			var collected = written[id].collected;
+			if (collected != null)
+				for (key in collected.nativeOrder)
+					if (!natives.exists(key))
+						natives.set(key, count++);
 		}
 		for (native in code.natives) {
 			var slot = natives.get(code.strings[native.library] + "\n" + code.strings[native.name]);
@@ -941,6 +962,11 @@ private class SectionEncoder {
 	/** By index in the dense string table, its bytes once this worker wrote it (`encodedString`). */
 	final encodedStrings:Array<Null<Bytes>> = [];
 
+	/** Reusable 128-bit digester and zero-allocation reader for section fingerprints (`StoredHlSections`). */
+	final sectionDigest = new WideDigest();
+
+	final digestReads = new HlSectionReads();
+
 	public function new(writer:HlSectionWriter) {
 		this.writer = writer;
 		code = writer.code;
@@ -963,10 +989,15 @@ private class SectionEncoder {
 			var known:HlSectionEntry = kept;
 			var entry = held || !laidOut ? known : known.placed(writer.filesOf(owned));
 			if (checkReuse) {
-				if (held && !unchanged(kept, sameHomes, owned, ownedTypes, ownedGlobals, snapshots, true))
+				if (held && kept.own != null
+					&& !unchanged(kept, sameHomes, owned, ownedTypes, ownedGlobals, snapshots, true))
 					throw new InternalError('--check-reuse: section ${writer.paths[id]} was held, but what its encoding reads changed');
 				collect(id, owned, ownedGlobals, ownedTypes);
 				settleIndices();
+				if (held && kept.own == null
+					&& (kept.fingerprint == null
+					|| !sameFingerprint(computeFingerprint(owned, snapshots), kept.fingerprint)))
+					throw new InternalError('--check-reuse: section ${writer.paths[id]} was held, but what its encoding reads changed');
 				if (sectionBytes(snapshots).compare(kept.bytes) != 0)
 					throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
 			}
@@ -979,26 +1010,38 @@ private class SectionEncoder {
 		}
 		collect(id, owned, ownedGlobals, ownedTypes);
 		settleIndices();
-		var own:HlSectionReads, named:HlSectionReads, bytes:Null<Bytes>;
+		var own:Null<HlSectionReads> = null,
+			named:Null<HlSectionReads> = null,
+			fingerprint:Null<HlSectionFingerprint> = null,
+			bytes:Null<Bytes> = null;
 		var matchedKept = false;
 		if (memoize && kept != null) {
-			kept.own.check();
-			if (readOwn(kept.own, owned, snapshots) && kept.own.complete()) {
-				kept.named.check();
-				if (readNamed(kept.named) && kept.named.complete())
+			if (kept.own != null && kept.named != null) {
+				kept.own.check();
+				if (readOwn(kept.own, owned, snapshots) && kept.own.complete()) {
+					kept.named.check();
+					if (readNamed(kept.named) && kept.named.complete())
+						matchedKept = true;
+				}
+			} else if (kept.fingerprint != null) {
+				fingerprint = computeFingerprint(owned, snapshots);
+				if (sameFingerprint(fingerprint, kept.fingerprint))
 					matchedKept = true;
 			}
 		}
 		var wasEncoded = false;
 		if (matchedKept) {
 			var known:HlSectionEntry = kept;
-			if (known.own.exactObjects)
-				own = known.own;
-			else {
-				own = new HlSectionReads();
-				readOwn(own, owned, snapshots);
+			if (known.own != null && known.named != null) {
+				if (known.own.exactObjects)
+					own = known.own;
+				else {
+					own = new HlSectionReads();
+					readOwn(own, owned, snapshots);
+				}
+				named = known.named;
 			}
-			named = known.named;
+			fingerprint = known.fingerprint;
 			bytes = known.bytes;
 			if (checkReuse && sectionBytes(snapshots).compare(bytes) != 0)
 				throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
@@ -1006,8 +1049,24 @@ private class SectionEncoder {
 			if (memoize) {
 				own = new HlSectionReads();
 				named = new HlSectionReads();
+				var activeDigest = fingerprint == null ? sectionDigest : null;
+				if (activeDigest != null)
+					activeDigest.reset();
+				own.recordWith(activeDigest);
 				readOwn(own, owned, snapshots);
+				own.recordWith(null);
+				named.recordWith(activeDigest);
 				readNamed(named);
+				named.recordWith(null);
+				if (activeDigest != null) {
+					activeDigest.finish();
+					fingerprint = {
+						first: activeDigest.first,
+						second: activeDigest.second,
+						third: activeDigest.third,
+						fourth: activeDigest.fourth
+					};
+				}
 			} else {
 				own = EMPTY_READS;
 				named = EMPTY_READS;
@@ -1016,13 +1075,14 @@ private class SectionEncoder {
 			wasEncoded = true;
 		}
 		var same = kept != null && (bytes == kept.bytes || bytes.compare(kept.bytes) == 0);
-		var sameNativeOrder = kept != null
-			&& HlSectionWriter.sameStrings(tables.nativeOrder, kept.collected.nativeOrder),
-			imports = kept != null && HlSectionWriter.sameInts(tables.functionImports, kept.collected.imports)
-				? kept.collected.imports : tables.functionImports.copy(),
-			nativeOrder = sameNativeOrder && kept != null ? kept.collected.nativeOrder
+		var keptCollected = kept == null ? null : kept.collected;
+		var sameNativeOrder = keptCollected != null
+			&& HlSectionWriter.sameStrings(tables.nativeOrder, keptCollected.nativeOrder),
+			imports = keptCollected != null && HlSectionWriter.sameInts(tables.functionImports, keptCollected.imports)
+				? keptCollected.imports : tables.functionImports.copy(),
+			nativeOrder = sameNativeOrder && keptCollected != null ? keptCollected.nativeOrder
 				: tables.nativeOrder.copy();
-		var entry = HlSectionEntry.of(own, named, {
+		var entry = HlSectionEntry.of(own, named, fingerprint, {
 			chain: relocations.chain,
 			ownedTypes: ownedTypes,
 			// A live build can redefine a type it published (`unchanged`); otherwise a run of tables never does.
@@ -1040,6 +1100,26 @@ private class SectionEncoder {
 			relinked: !sameNativeOrder
 		};
 	}
+
+	function computeFingerprint(owned:Array<Int>,
+			snapshots:Array<compiler.hl.HlCode.HlSourceSnapshot>):HlSectionFingerprint {
+		sectionDigest.reset();
+		digestReads.digestOnlyWith(sectionDigest);
+		readOwn(digestReads, owned, snapshots);
+		readNamed(digestReads);
+		digestReads.recordWith(null);
+		sectionDigest.finish();
+		return {
+			first: sectionDigest.first,
+			second: sectionDigest.second,
+			third: sectionDigest.third,
+			fourth: sectionDigest.fourth
+		};
+	}
+
+	static inline function sameFingerprint(left:HlSectionFingerprint, right:HlSectionFingerprint):Bool
+		return left.first == right.first && left.second == right.second && left.third == right.third
+			&& left.fourth == right.fourth;
 
 	// ---- what a section names
 
@@ -1546,6 +1626,28 @@ private class SectionEncoder {
 			if (!reads.same)
 				return false;
 		}
+		if (code.typeLifetimes.length > 0) {
+			var typeImports = t.typeImports.length;
+			for (entry in code.typeLifetimes) {
+				var count = 0;
+				for (type in entry.types)
+					if (local.types[type] >= typeImports)
+						count++;
+				if (count > 0) {
+					reads.string(entry.group);
+					reads.int(count);
+					for (type in entry.types) {
+						var loc = local.types[type];
+						if (loc >= typeImports)
+							reads.int(loc);
+					}
+					if (!reads.same)
+						return false;
+				}
+			}
+			reads.int(-1);
+		} else
+			reads.int(0);
 		return reads.same;
 	}
 
@@ -1572,6 +1674,8 @@ private class SectionEncoder {
 			ownedGlobals:Array<Int>, snapshots:Array<compiler.hl.HlCode.HlSourceSnapshot>,
 			relocatedAlike = false):Bool {
 		var collected = kept.collected, own = kept.own;
+		if (collected == null || own == null)
+			return false;
 		if (collected.chain != relocations.chain || !sameHomes || own.functions() != owned.length
 			|| !HlSectionWriter.sameInts(collected.ownedTypes, ownedTypes)
 			|| !HlSectionWriter.sameInts(collected.ownedGlobals, ownedGlobals))
@@ -2082,6 +2186,51 @@ class HlSectionCache {
 		result.layout = layout;
 		return result;
 	}
+
+	/** Creates a section cache from persisted query-store sections for a restarted plain build. */
+	public static function fromStored(format:String, stored:Map<String, HlStoredSection>):HlSectionCache {
+		var entries:Map<String, HlSectionEntry> = [
+			for (path => section in stored)
+				path => HlSectionEntry.fromStored(section)
+		];
+		return new HlSectionCache(entries, new HlValidationMarks(), format, [], new DeclarationLineage(), -1, [], 0);
+	}
+
+	/** Exports the sections of this cache in process-independent form for persistence in the query store. */
+	public function exportStored():{format:String, sections:Map<String, HlStoredSection>} {
+		var result:Map<String, HlStoredSection> = [];
+		var last = layout;
+		if (last != null) {
+			for (id in 0...last.paths.length) {
+				var entry = last.sections[id], fp = entry.fingerprint;
+				if (fp != null) {
+					var path = last.paths[id];
+					result.set(path, {
+						path: path,
+						fingerprint: fp,
+						bytes: entry.bytes,
+						digestLow: entry.digestLow,
+						digestHigh: entry.digestHigh,
+						digest: entry.digest
+					});
+				}
+			}
+		} else {
+			for (path => entry in entries) {
+				var fp = entry.fingerprint;
+				if (fp != null)
+					result.set(path, {
+						path: path,
+						fingerprint: fp,
+						bytes: entry.bytes,
+						digestLow: entry.digestLow,
+						digestHigh: entry.digestHigh,
+						digest: entry.digest
+					});
+			}
+		}
+		return {format: format, sections: result};
+	}
 }
 
 /**
@@ -2139,9 +2288,10 @@ private class HlSectionLayout {
  * hashes of the files its functions' lines are in.
  */
 private class HlSectionEntry {
-	public final own:HlSectionReads;
-	public final named:HlSectionReads;
-	public final collected:HlCollected;
+	public final own:Null<HlSectionReads>;
+	public final named:Null<HlSectionReads>;
+	public final fingerprint:Null<HlSectionFingerprint>;
+	public final collected:Null<HlCollected>;
 
 	/** The content hashes of the files the lines of the section's functions are in: a change to one may move them. */
 	public final files:Array<Int>;
@@ -2156,10 +2306,12 @@ private class HlSectionEntry {
 	/** The digest as 16 hexadecimal digits. */
 	public final digest:String;
 
-	function new(own:HlSectionReads, named:HlSectionReads, collected:HlCollected, files:Array<Int>, bytes:Bytes,
-			digestLow:Int, digestHigh:Int, digest:String) {
+	function new(own:Null<HlSectionReads>, named:Null<HlSectionReads>, fingerprint:Null<HlSectionFingerprint>,
+			collected:Null<HlCollected>, files:Array<Int>, bytes:Bytes, digestLow:Int, digestHigh:Int,
+			digest:String) {
 		this.own = own;
 		this.named = named;
+		this.fingerprint = fingerprint;
 		this.collected = collected;
 		this.files = files;
 		this.bytes = bytes;
@@ -2168,12 +2320,18 @@ private class HlSectionEntry {
 		this.digest = digest;
 	}
 
+	/** A persisted entry loaded from the query store: matched by `fingerprint`, no in-memory reads or dense-table indices. */
+	public static function fromStored(stored:HlStoredSection):HlSectionEntry
+		return new HlSectionEntry(null, null, stored.fingerprint, null, [], stored.bytes, stored.digestLow,
+			stored.digestHigh, stored.digest);
+
 	/** The entry of `bytes`, with the digest of `same` when it holds the same bytes. */
-	public static function of(own:HlSectionReads, named:HlSectionReads, collected:HlCollected, files:Array<Int>,
-			bytes:Bytes, same:Null<HlSectionEntry>):HlSectionEntry {
+	public static function of(own:Null<HlSectionReads>, named:Null<HlSectionReads>,
+			fingerprint:Null<HlSectionFingerprint>, collected:HlCollected, files:Array<Int>, bytes:Bytes,
+			same:Null<HlSectionEntry>):HlSectionEntry {
 		if (same != null)
-			return new HlSectionEntry(own, named, collected, files, same.bytes, same.digestLow, same.digestHigh,
-				same.digest);
+			return new HlSectionEntry(own, named, fingerprint, collected, files, same.bytes, same.digestLow,
+				same.digestHigh, same.digest);
 		var low = 0x811C9DC5, high = 0x01000193 ^ bytes.length, index = 0, words = bytes.length & ~3;
 		// A word read at a time, its bytes taken in order (little endian): one read per four bytes.
 		while (index < words) {
@@ -2196,7 +2354,7 @@ private class HlSectionEntry {
 			low = (low ^ byte) * 0x01000193;
 			high = (high ^ byte) * 0x01000197;
 		}
-		return new HlSectionEntry(own, named, collected, files, bytes, low, high,
+		return new HlSectionEntry(own, named, fingerprint, collected, files, bytes, low, high,
 			StringTools.hex(high, 8) + StringTools.hex(low, 8));
 	}
 
@@ -2210,7 +2368,7 @@ private class HlSectionEntry {
 			if (same)
 				return this;
 		}
-		return new HlSectionEntry(own, named, collected, files, bytes, digestLow, digestHigh, digest);
+		return new HlSectionEntry(own, named, fingerprint, collected, files, bytes, digestLow, digestHigh, digest);
 	}
 }
 
@@ -2247,6 +2405,10 @@ private class HlSectionReads {
 	final types:Array<HlTypeDef> = [];
 	final objects:Array<HlFunction> = [];
 	var checking = false;
+	var digest:Null<WideDigest> = null;
+	var digestOnly = false;
+	final labelMap:Map<Int, Int> = [];
+	final anchorMap:Map<Int, Int> = [];
 	var intAt = 0;
 	var floatAt = 0;
 	var stringAt = 0;
@@ -2261,9 +2423,27 @@ private class HlSectionReads {
 	public inline function isChecking():Bool
 		return checking;
 
+	/** Records into arrays while also feeding `d` (when non-null) to build a process-independent fingerprint. */
+	public function recordWith(d:Null<WideDigest>):Void {
+		checking = false;
+		digest = d;
+		digestOnly = false;
+		same = true;
+	}
+
+	/** Feeds `d` directly without recording into arrays or allocating local type tables (`isChecking() == true`). */
+	public function digestOnlyWith(d:WideDigest):Void {
+		checking = true;
+		digest = d;
+		digestOnly = true;
+		same = true;
+	}
+
 	/** Starts checking the recorded values, from the first. */
 	public function check():Void {
 		checking = true;
+		digest = null;
+		digestOnly = false;
 		same = true;
 		exactObjects = true;
 		intAt = floatAt = stringAt = typeAt = objectAt = 0;
@@ -2280,53 +2460,298 @@ private class HlSectionReads {
 		return same && intAt == ints.length && floatAt == floats.length && stringAt == strings.length
 			&& typeAt == types.length && objectAt == objects.length;
 
-	public function int(value:Int):Void
-		if (!checking)
+	public function int(value:Int):Void {
+		var d = digest;
+		if (digestOnly) {
+			if (d != null)
+				d.int(value);
+			return;
+		}
+		if (!checking) {
 			ints.push(value);
-		else {
+			if (d != null)
+				d.int(value);
+		} else {
 			if (intAt >= ints.length || ints[intAt] != value)
 				same = false;
 			intAt++;
 		}
+	}
 
 	/** Floats by their bits, as the module pools them. */
-	public function float(value:Float):Void
-		if (!checking)
+	public function float(value:Float):Void {
+		var d = digest;
+		if (digestOnly) {
+			if (d != null)
+				digestFloat(value, d);
+			return;
+		}
+		if (!checking) {
 			floats.push(value);
-		else {
+			if (d != null)
+				digestFloat(value, d);
+		} else {
 			if (floatAt >= floats.length || !sameBits(floats[floatAt], value))
 				same = false;
 			floatAt++;
 		}
+	}
+
+	static inline function digestFloat(value:Float, d:WideDigest):Void {
+		var bits = haxe.io.FPHelper.doubleToI64(value);
+		d.int(bits.low);
+		d.int(bits.high);
+	}
 
 	static function sameBits(left:Float, right:Float):Bool
 		return HlSymbolTable.sameFloat(left, right)
 			|| Math.isNaN(left) && Math.isNaN(right)
 			&& haxe.io.FPHelper.doubleToI64(left) == haxe.io.FPHelper.doubleToI64(right);
 
-	public function string(value:String):Void
-		if (!checking)
+	public function string(value:String):Void {
+		var d = digest;
+		if (digestOnly) {
+			if (d != null)
+				d.string(value);
+			return;
+		}
+		if (!checking) {
 			strings.push(value);
-		else {
+			if (d != null)
+				d.string(value);
+		} else {
 			if (stringAt >= strings.length || strings[stringAt] != value)
 				same = false;
 			stringAt++;
 		}
+	}
 
-	public function type(value:HlTypeDef):Void
-		if (!checking)
+	public function type(value:HlTypeDef):Void {
+		var d = digest;
+		if (digestOnly) {
+			if (d != null)
+				digestType(value, d);
+			return;
+		}
+		if (!checking) {
 			types.push(value);
-		else {
+			if (d != null)
+				digestType(value, d);
+		} else {
 			if (typeAt >= types.length || !HlSymbolTable.sameType(types[typeAt], value))
 				same = false;
 			typeAt++;
 		}
+	}
 
 	/** Checks dense `value`, mapped through `local`, against the next recorded section-local type without allocating. */
 	public function localType(value:HlTypeDef, local:HlSectionIndices):Void {
+		if (digestOnly) {
+			var d = digest;
+			if (d != null)
+				digestLocalType(value, local, d);
+			return;
+		}
 		if (typeAt >= types.length || !sameLocalType(types[typeAt], value, local))
 			same = false;
 		typeAt++;
+	}
+
+	static function digestType(value:HlTypeDef, d:WideDigest):Void
+		switch value {
+			case Simple(kind):
+				d.int(0);
+				d.int(kind);
+			case Flavored(kind, flavor):
+				d.int(1);
+				d.int(kind);
+				d.int(flavor);
+			case EnumTag(boxed, cacheGlobals):
+				d.int(2);
+				d.int(boxed);
+				d.int(cacheGlobals.length);
+				for (global in cacheGlobals)
+					d.int(global);
+			case Parameterized(kind, parameter):
+				d.int(3);
+				d.int(kind);
+				d.int(parameter);
+			case Abstract(name):
+				d.int(4);
+				d.int(name);
+			case Function(arguments, result):
+				d.int(5);
+				d.int(arguments.length);
+				for (argument in arguments)
+					d.int(argument);
+				d.int(result);
+			case Method(arguments, result):
+				d.int(6);
+				d.int(arguments.length);
+				for (argument in arguments)
+					d.int(argument);
+				d.int(result);
+			case Object(name, base, global, fields, methods, bindings, classId, interfaces):
+				d.int(7);
+				d.int(name);
+				d.int(base);
+				d.int(global);
+				d.int(fields.length);
+				for (field in fields) {
+					d.int(field.name);
+					d.int(field.type);
+				}
+				d.int(methods.length);
+				for (method in methods) {
+					d.int(method.name);
+					d.int(method.functionIndex);
+					d.int(method.prototype);
+				}
+				d.int(bindings.length);
+				for (entry in bindings)
+					d.int(entry);
+				d.int(classId);
+				d.int(interfaces.length);
+				for (iface in interfaces)
+					d.int(iface);
+			case Structure(name, global, fields, methods, bindings):
+				d.int(8);
+				d.int(name);
+				d.int(global);
+				d.int(fields.length);
+				for (field in fields) {
+					d.int(field.name);
+					d.int(field.type);
+				}
+				d.int(methods.length);
+				for (method in methods) {
+					d.int(method.name);
+					d.int(method.functionIndex);
+					d.int(method.prototype);
+				}
+				d.int(bindings.length);
+				for (entry in bindings)
+					d.int(entry);
+			case Virtual(name, fields):
+				d.int(9);
+				d.int(name);
+				d.int(fields.length);
+				for (field in fields) {
+					d.int(field.name);
+					d.int(field.type);
+				}
+			case Enum(name, global, constructors):
+				d.int(10);
+				d.int(name);
+				d.int(global);
+				d.int(constructors.length);
+				for (constructor in constructors) {
+					d.int(constructor.name);
+					d.int(constructor.params.length);
+					for (param in constructor.params)
+						d.int(param);
+				}
+		}
+
+	static function digestLocalType(dense:HlTypeDef, local:HlSectionIndices, d:WideDigest):Void {
+		var localTypes = local.types,
+			localStrings = local.strings,
+			localGlobals = local.globals,
+			localFunctions = local.functions;
+		switch dense {
+			case Simple(kind):
+				d.int(0);
+				d.int(kind);
+			case Flavored(kind, flavor):
+				d.int(1);
+				d.int(kind);
+				d.int(flavor);
+			case EnumTag(boxed, cacheGlobals):
+				d.int(2);
+				d.int(localTypes[boxed]);
+				d.int(cacheGlobals.length);
+				for (global in cacheGlobals)
+					d.int(localGlobals[global]);
+			case Parameterized(kind, parameter):
+				d.int(3);
+				d.int(kind);
+				d.int(localTypes[parameter]);
+			case Abstract(name):
+				d.int(4);
+				d.int(localStrings[name]);
+			case Function(arguments, result):
+				d.int(5);
+				d.int(arguments.length);
+				for (argument in arguments)
+					d.int(localTypes[argument]);
+				d.int(localTypes[result]);
+			case Method(arguments, result):
+				d.int(6);
+				d.int(arguments.length);
+				for (argument in arguments)
+					d.int(localTypes[argument]);
+				d.int(localTypes[result]);
+			case Object(name, base, global, fields, methods, bindings, classId, interfaces):
+				d.int(7);
+				d.int(localStrings[name]);
+				d.int(base < 0 ? -1 : localTypes[base]);
+				d.int(global > 0 ? localGlobals[global - 1] + 1 : 0);
+				d.int(fields.length);
+				for (field in fields) {
+					d.int(localStrings[field.name]);
+					d.int(localTypes[field.type]);
+				}
+				d.int(methods.length);
+				for (method in methods) {
+					d.int(localStrings[method.name]);
+					d.int(localFunctions[method.functionIndex]);
+					d.int(method.prototype);
+				}
+				d.int(bindings.length);
+				for (index in 0...bindings.length)
+					d.int(index % 2 == 1 ? localFunctions[bindings[index]] : bindings[index]);
+				d.int(classId);
+				d.int(interfaces.length);
+				for (iface in interfaces)
+					d.int(localTypes[iface]);
+			case Structure(name, global, fields, methods, bindings):
+				d.int(8);
+				d.int(localStrings[name]);
+				d.int(global > 0 ? localGlobals[global - 1] + 1 : 0);
+				d.int(fields.length);
+				for (field in fields) {
+					d.int(localStrings[field.name]);
+					d.int(localTypes[field.type]);
+				}
+				d.int(methods.length);
+				for (method in methods) {
+					d.int(localStrings[method.name]);
+					d.int(localFunctions[method.functionIndex]);
+					d.int(method.prototype);
+				}
+				d.int(bindings.length);
+				for (index in 0...bindings.length)
+					d.int(index % 2 == 1 ? localFunctions[bindings[index]] : bindings[index]);
+			case Virtual(name, fields):
+				d.int(9);
+				d.int(localStrings[name]);
+				d.int(fields.length);
+				for (field in fields) {
+					d.int(localStrings[field.name]);
+					d.int(localTypes[field.type]);
+				}
+			case Enum(name, global, constructors):
+				d.int(10);
+				d.int(localStrings[name]);
+				d.int(global > 0 ? localGlobals[global - 1] + 1 : 0);
+				d.int(constructors.length);
+				for (constructor in constructors) {
+					d.int(localStrings[constructor.name]);
+					d.int(constructor.params.length);
+					for (param in constructor.params)
+						d.int(localTypes[param]);
+				}
+		}
 	}
 
 	static function sameLocalType(recorded:HlTypeDef, dense:HlTypeDef, local:HlSectionIndices):Bool {
@@ -2428,10 +2853,18 @@ private class HlSectionReads {
 	 * names and the anchors its locations count from, which the reads after it compare (`HlSectionWriter.readNamed`). With
 	 * `spans` the locations' columns and ranges are encoded too.
 	 */
-	public function object(value:HlFunction, spans:Bool):Void
-		if (!checking)
+	public function object(value:HlFunction, spans:Bool):Void {
+		var d = digest;
+		if (digestOnly) {
+			if (d != null)
+				digestObject(value, spans, d);
+			return;
+		}
+		if (!checking) {
 			objects.push(value);
-		else {
+			if (d != null)
+				digestObject(value, spans, d);
+		} else {
 			if (objectAt >= objects.length)
 				same = false;
 			else if (objects[objectAt] != value) {
@@ -2441,6 +2874,117 @@ private class HlSectionReads {
 			}
 			objectAt++;
 		}
+	}
+
+	/**
+	 * Feeds `fn`'s structure into `d` with canonicalized label and anchor numbers and without dense table indices (which
+	 * `readNamed` digests in section-local indices), matching `sameCode(a, b, spans)` without process-local ids.
+	 */
+	function digestObject(fn:HlFunction, spans:Bool, d:WideDigest):Void {
+		d.int(fn.registers.length);
+		var body = fn.body;
+		d.int(body.length);
+		var nextLabel = 0;
+		inline function canonicalLabel(label:Int):Int {
+			var mapped = labelMap.get(label);
+			if (mapped == null) {
+				mapped = nextLabel++;
+				labelMap.set(label, mapped);
+			}
+			return mapped;
+		}
+		for (index in 0...body.length) {
+			var op = body.opcode(index);
+			d.int(op);
+			var a = body.argA(index),
+				b = body.argB(index),
+				c = body.argC(index),
+				dd = body.argD(index);
+			switch op {
+				case HlOp.LoadInt | HlOp.LoadFloat | HlOp.LoadString | HlOp.LoadType | HlOp.GlobalGet | HlOp.Call0
+					| HlOp.StaticClosure:
+					d.int(a);
+				case HlOp.GlobalSet:
+					d.int(b);
+				case HlOp.Call1 | HlOp.InstanceClosure | HlOp.New:
+					d.int(a);
+					d.int(c);
+				case HlOp.Call2:
+					d.int(a);
+					d.int(c);
+					d.int(dd);
+				case HlOp.CallN:
+					d.int(a);
+					d.int(dd);
+					for (offset in 0...dd)
+						d.int(body.pool[c + offset]);
+				case HlOp.CallClosure | HlOp.CallMethod | HlOp.MakeEnum:
+					d.int(a);
+					d.int(b);
+					d.int(dd);
+					for (offset in 0...dd)
+						d.int(body.pool[c + offset]);
+				case HlOp.Trap:
+					d.int(a);
+					d.int(canonicalLabel(b));
+					d.int(c);
+				case HlOp.JumpNull | HlOp.JumpTrue | HlOp.JumpFalse | HlOp.JumpNotNull:
+					d.int(a);
+					d.int(canonicalLabel(b));
+				case HlOp.JumpSignedLessOrEqual | HlOp.JumpSignedLess | HlOp.JumpUnsignedLess | HlOp.JumpEqual
+					| HlOp.JumpSignedGreaterOrEqual | HlOp.JumpUnsignedGreaterOrEqual | HlOp.JumpSignedGreater
+					| HlOp.JumpNotEqual | HlOp.JumpNotLess | HlOp.JumpNotGreaterOrEqual:
+					d.int(a);
+					d.int(b);
+					d.int(canonicalLabel(c));
+				case HlOp.Jump | HlOp.Label:
+					d.int(canonicalLabel(a));
+				case HlOp.Switch:
+					d.int(a);
+					d.int(dd);
+					for (offset in 0...dd)
+						d.int(canonicalLabel(body.pool[c + offset]));
+				default:
+					d.int(a);
+					d.int(b);
+					d.int(c);
+					d.int(dd);
+			}
+		}
+		if (nextLabel > 0)
+			labelMap.clear();
+		var locations = fn.debugLocations;
+		d.int(locations.length);
+		if (locations.length > 0) {
+			var nextAnchor = 0;
+			for (location in locations) {
+				var anchor = location.anchor, mapped = anchorMap.get(anchor);
+				if (mapped == null) {
+					mapped = nextAnchor++;
+					anchorMap.set(anchor, mapped);
+				}
+				d.int(mapped);
+				d.int(location.line);
+				if (spans) {
+					d.int(location.column);
+					d.int(location.endLine);
+					d.int(location.endColumn);
+					d.int(location.start);
+					d.int(location.end);
+					d.int(location.flags);
+					d.bool(location.generatedText);
+				}
+			}
+			if (nextAnchor > 0)
+				anchorMap.clear();
+		}
+		var assignments = fn.debugAssignments;
+		d.int(assignments.length);
+		for (assignment in assignments) {
+			d.int(assignment.position);
+			d.int(assignment.scopeEnd);
+		}
+	}
 
 	static function sameCode(a:HlFunction, b:HlFunction, spans:Bool):Bool {
 		if (HlFunctionEquality.difference(a, b, false) != null)

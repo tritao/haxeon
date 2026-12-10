@@ -85,13 +85,18 @@ if ! cmp -s "$work/plain-cold.hl" "$work/plain-restart.hl"; then
 fi
 plain=$(grep -o 'stored bodies decoded: [0-9]* of [0-9]*' "$work/plain-restart.log" | sed 's/stored bodies decoded: //' || true)
 plain_parsed=$(grep -o 'modules parsed: [0-9]*' "$work/plain-restart.log" | grep -o '[0-9]*$' || true)
+plain_sections=$(grep -o 'sections encoded: [0-9]* of [0-9]*' "$work/plain-restart.log" | sed 's/sections encoded: //' || true)
 readers=$(grep -o 'stored bodies decoded: [0-9]* of [0-9]* \[[^]]*\]' "$work/plain-restart.log" | sed 's/.*\[//; s/\]$//' || true)
-if [[ -z $plain || -z $plain_parsed ]]; then
-	echo "FAIL: the restarted build without the reuse checks did not report the modules it parsed and the stored bodies it decoded" >&2
+if [[ -z $plain || -z $plain_parsed || -z $plain_sections ]]; then
+	echo "FAIL: the restarted build without the reuse checks did not report the modules it parsed, sections it encoded, and stored bodies it decoded" >&2
 	exit 1
 fi
 if [[ $plain_parsed != 0 ]]; then
 	echo "FAIL: the restarted build without the reuse checks parsed $plain_parsed modules, where it parses 0 (ADR 0025, F5.2)" >&2
+	exit 1
+fi
+if [[ $plain_sections != "0 of "* ]]; then
+	echo "FAIL: the restarted build without the reuse checks encoded $plain_sections sections, where it encodes 0 (ADR 0025, C3)" >&2
 	exit 1
 fi
 for entry in ${readers//,/}; do
@@ -101,4 +106,4 @@ for entry in ${readers//,/}; do
 		exit 1
 	fi
 done
-echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; without the reuse checks it parsed $plain_parsed modules and decoded $plain stored bodies${readers:+ ($readers)} ($((SECONDS - started)) s)"
+echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; without the reuse checks it parsed $plain_parsed modules, encoded $plain_sections sections, and decoded $plain stored bodies${readers:+ ($readers)} ($((SECONDS - started)) s)"
