@@ -632,6 +632,32 @@ Gate: phase 0's counters show under 10% of live blocks reached only through word
 and the UI; and with a debug mode that moves *every* movable block at every full collection, the test driver, the
 UI suites, the self-compile (byte-identical) and the UI soak pass.
 
+#### Progress (2026-12-10, Slice 1: precise heap layouts)
+
+Implemented precise GC layouts for the dominant pointer-holding block kinds in the fork (`gc.c`, `gc_cards.c`,
+`gc_measure.c`, `std/types.c`, `std/maps.h`, `std/maps.c`):
+
+- **Pointer-array storage (`hlt_array_storage`)**: skips the leading type word and scans every remaining word as a
+  precise pointer.
+- **Map headers (`t_map` -> `hlt_map`), walk records (`hl_map_walk` -> `hlt_map_walk`), and map value arrays**:
+  `t_map` and `hl_map_walk` carry precise `mark_bits` (skipping `nexts`, which is an interior pointer into `cells`),
+  pointer-bearing map value arrays are typed `hlt_array_storage`, and `hl_mlookup_` values (`int`) use `MEM_KIND_NOPTR`.
+- **Closures (`HFUN` / `vclosure` / `vclosure_wrapper`)**: skips scanning when `hasValue == 0`, scans only `value` when
+  `hasValue == 1` (skipping any trailing stack capture words), and scans `value` + `wrappedFun` when `hasValue == 2`.
+- **Pointer-holding `vdynamic` boxes** (`HBYTES`, `HDYN`, `HTYPE`, `HREF`, `HABSTRACT`, `HNULL`, `HMETHOD` without
+  custom `mark_bits`): scans only `v.ptr`.
+- **Dynamic objects (`hlt_dynobj`)**: explicit `mark_bits` for `lookup`, `raw_data`, `values`, and `virtuals`.
+
+Self-compile results (default VM, 1,138 sources, `HL_GC_MEASURE=1`, byte-identical output):
+
+- **Pinned live blocks**: dropped from **19.9–27.0%** (`1.03M–1.26M` blocks, `50.8–84.5 MB`) down to **0.05–0.06%**
+  (`1,928–3,168` blocks, `78 KB–13.5 MB`; **-99.8%**), well below the `<10%` gate on the compiler.
+- **Layout coverage**: `layout_bytes` rose from `83.5 MB` (61%) to `137.4 MB` (**99.5%** of scanned bytes at GC #4).
+- **Mark time (`mark_ms`, GC #1–4)**: dropped from `718.9 ms` to `633.9 ms` (**-11.8%**; GC #4 `216.4 ms -> 134.6 ms`,
+  **-37.8%**).
+- Verified across all 12 default-VM GC & JIT integration tests (`test-gc-young.sh`, `test-gc-native-threads.sh`, etc.)
+  and `test-gc-lines.sh` with `HL_GC_LINES_VERIFY=1`.
+
 Estimate: 4–6 weeks; the layout work is larger than first written.
 
 ### Decision point after phase 4
