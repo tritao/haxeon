@@ -2663,8 +2663,8 @@ class BodyTyper implements BodyTyping {
 					session.relations) ? DefaultArguments.dispatchName(functionName) : functionName),
 					dispatchFunctionType(fn, types, functionResultType(fn, fn.span)), span);
 			}
-				else if (session.externals.exists(name)) {
-				var external = session.externals.get(name);
+				else if (session.env.externals.exists(name)) {
+				var external = session.env.externals.get(name);
 				new TypedExpression(TFunctionRef(name),
 					CompilerTypes.fn(external.arguments, external.result, CompilerTypes.EMPTY_FLAGS), span);
 			} else if ((abstractName = session.enumAbstractName(name)) != null) {

@@ -65,32 +65,42 @@ typedef TypingCheckpoint = {
 }
 
 /**
- * The typing state of one compilation: the program view bodies are typed against (declarations, relations, signatures,
- * representations, the facts about purity and no-return functions) and the body context stack, plus where typing writes:
- * the output of the unit being typed (`output`), merged into the program's (`programOutput`) in declaration order.
+ * The typing state of one compilation: an immutable program-wide environment (`env:ProgramTypeEnv`) shared across all
+ * bodies and parallel workers, paired with per-session read-tracking overlays (`declarations`, `relations`, `signatures`,
+ * `classDecls`, `interfaceDecls`, `enumDecls`, `enumAbstractDecls`) and per-body mutable typing state (the body context
+ * stack, type variables, and the unit/program outputs merged in declaration order).
  */
 class TypingSession implements compiler.types.analysis.PurityInference.PurityNames {
+	/** Immutable program-wide type environment shared across the main session and all parallel worker sessions. */
+	public final env:ProgramTypeEnv;
+
 	/** The program's functions by name (`SemanticProgram.signatures`): a lookup reads the function's signature. */
 	public var signatures = new DeclarationTable<AstFunction>(FactAspect.Signature, FactAspect.Signature,
 		DeclarationPrints.KIND_FUNCTIONS);
 
 	/**
-	 * What the program knows of each method, by name. Its values are flat records, so they stay in a map: a lookup goes through
-	 * `methodInfoOf`, which reads the method's signature.
-	 */
-	var methodInfo:Map<String, SemanticMethodInfo> = [];
-
-	/**
 	 * `signatures` and `methodInfo` by owner, then member name, as the program bound last has them; a lookup of a member reads its
 	 * signature (`readSignature`).
 	 */
-	public var signaturesByOwner:Map<String, Map<String, AstFunction>> = [];
+	public var signaturesByOwner(get, never):Map<String, Map<String, AstFunction>>;
 
-	public var signaturesByOwnerId:SymbolMap<Map<String, AstFunction>> = new SymbolMap();
+	inline function get_signaturesByOwner():Map<String, Map<String, AstFunction>>
+		return env.signaturesByOwner;
 
-	public var methodsByOwner:Map<String, Map<String, SemanticMethodInfo>> = [];
+	public var signaturesByOwnerId(get, never):SymbolMap<Map<String, AstFunction>>;
 
-	public var methodsByOwnerId:SymbolMap<Map<String, SemanticMethodInfo>> = new SymbolMap();
+	inline function get_signaturesByOwnerId():SymbolMap<Map<String, AstFunction>>
+		return env.signaturesByOwnerId;
+
+	public var methodsByOwner(get, never):Map<String, Map<String, SemanticMethodInfo>>;
+
+	inline function get_methodsByOwner():Map<String, Map<String, SemanticMethodInfo>>
+		return env.methodsByOwner;
+
+	public var methodsByOwnerId(get, never):SymbolMap<Map<String, SemanticMethodInfo>>;
+
+	inline function get_methodsByOwnerId():SymbolMap<Map<String, SemanticMethodInfo>>
+		return env.methodsByOwnerId;
 
 	/**
 	 * `name` with a typedef owner replaced by the class or abstract it names (`Alias.make` is `Real.make`), as Haxe reaches
@@ -128,20 +138,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/** What the program knows of method `name`, or null: a read of its signature. */
-	public function methodInfoOf(name:String):Null<SemanticMethodInfo> {
-		var recorder = reads();
-		if (recorder != null)
-			recorder.read(FactAspect.Signature, name);
-		var found = methodInfo.get(name);
-		if (found == null) {
-			var miss = signatures.onMiss;
-			if (miss != null) {
-				miss(name);
-				found = methodInfo.get(name);
-			}
-		}
-		return found;
-	}
+	public inline function methodInfoOf(name:String):Null<SemanticMethodInfo>
+		return env.methodInfoOf(name, signatures, reads());
 
 	/**
 	 * The enum `enumName`, for code that names its constructor `caseName` alone: a read of the enum's shape and of that constructor
@@ -178,15 +176,19 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/** The program's static extensions (`StaticExtensions`), from the program bound last. */
-	public var staticExtensions:compiler.semantic.StaticExtensionTable = compiler.semantic.StaticExtensionTable.empty();
-	public final externals:Map<String, {arguments:Array<CompilerType>, result:CompilerType}>;
+	public var staticExtensions(get, never):compiler.semantic.StaticExtensionTable;
+
+	inline function get_staticExtensions():compiler.semantic.StaticExtensionTable
+		return env.staticExtensions;
+
+	public var externals(get, never):Map<String, {arguments:Array<CompilerType>, result:CompilerType}>;
+
+	inline function get_externals():Map<String, {arguments:Array<CompilerType>, result:CompilerType}>
+		return env.externals;
+
 	public var classDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>;
 	public var interfaceDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstInterface>;
 	public var enumDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstEnum>;
-
-	var enumsByFile:Null<Map<String, Array<{name:String, declaration:compiler.syntax.Ast.AstEnum}>>> = null;
-
-	var enumAbstractsByFile:Null<Map<String, Array<compiler.syntax.Ast.AstAbstract>>> = null;
 
 	public final enumRepresentations:EnumRuntimeRepresentations;
 	public var enumAbstractDecls:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstAbstract>;
@@ -554,7 +556,13 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public final recoveredErrors:Array<Diagnostic> = [];
 
 	/** Whether to record `UnitRecords.lambdaTrailingValues`: `CompileOptions.lambdaTrailingValues`. */
-	public var recordsLambdaTrailingValues = false;
+	public var recordsLambdaTrailingValues(get, set):Bool;
+
+	inline function get_recordsLambdaTrailingValues():Bool
+		return env.recordsLambdaTrailingValues;
+
+	inline function set_recordsLambdaTrailingValues(value:Bool):Bool
+		return env.recordsLambdaTrailingValues = value;
 
 	/**
 	 * Where typing stands, to come back to when what is typed next fails: between bodies (`recover`), or between the statements
@@ -766,16 +774,37 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			addedAnonymousTypes.push({name: name, fields: fields});
 
 	public final genericSpecializations:GenericSpecializationRegistry;
-	public final nativeAbiTarget:String;
-	public final nativeLayoutsByName:Map<String, TypedNativeLayout>;
-	public final nativeLayoutsById:SymbolMap<TypedNativeLayout>;
+	public var nativeAbiTarget(get, never):String;
+
+	inline function get_nativeAbiTarget():String
+		return env.nativeAbiTarget;
+
+	public var nativeLayoutsByName(get, never):Map<String, TypedNativeLayout>;
+
+	inline function get_nativeLayoutsByName():Map<String, TypedNativeLayout>
+		return env.nativeLayoutsByName;
+
+	public var nativeLayoutsById(get, never):SymbolMap<TypedNativeLayout>;
+
+	inline function get_nativeLayoutsById():SymbolMap<TypedNativeLayout>
+		return env.nativeLayoutsById;
 	public final emittedGenericBodies:Map<String, Bool> = [];
-	public final noReturnFunctions:Map<String, Bool>;
+	public var noReturnFunctions(get, never):Map<String, Bool>;
+
+	inline function get_noReturnFunctions():Map<String, Bool>
+		return env.noReturnFunctions;
+
 	public final runtimeDependencyTracker = new RuntimeDependencyTracker();
 
-	public final flagsMasks:Map<String, haxe.Int64>;
+	public var flagsMasks(get, never):Map<String, haxe.Int64>;
 
-	public final cNativeFunctions:Map<String, Bool>;
+	inline function get_flagsMasks():Map<String, haxe.Int64>
+		return env.flagsMasks;
+
+	public var cNativeFunctions(get, never):Map<String, Bool>;
+
+	inline function get_cNativeFunctions():Map<String, Bool>
+		return env.cNativeFunctions;
 
 	/** Registers a native layout in both string and `SymbolId` lookup tables. */
 	public inline function registerNativeLayout(name:String, layout:TypedNativeLayout):Void {
@@ -837,14 +866,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			?workerSource:TypingSession) {
 		output = programOutput;
 		if (workerSource != null) {
-			this.externals = workerSource.externals;
+			this.env = workerSource.env;
 			this.genericSpecializations = workerSource.genericSpecializations.copy();
-			this.nativeAbiTarget = workerSource.nativeAbiTarget;
-			this.nativeLayoutsByName = workerSource.nativeLayoutsByName;
-			this.nativeLayoutsById = workerSource.nativeLayoutsById;
-			this.noReturnFunctions = workerSource.noReturnFunctions;
-			this.flagsMasks = workerSource.flagsMasks;
-			this.cNativeFunctions = workerSource.cNativeFunctions;
 			this.keyPaths = workerSource.keyPaths.workerCopy();
 			this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
 			this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
@@ -853,31 +876,17 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			this.enumRepresentations = new EnumRuntimeRepresentations(this);
 			this.nullSafety = new NullSafety(this);
 			this.nullSafety.rules = workerSource.nullSafety.rules;
-			var workerReads = workerSource.declarations.reads == null ? null : new compiler.semantic
+			var workerReads = env.declarations.reads == null ? null : new compiler.semantic
 				.DeclarationReads(new compiler.semantic.DeclarationFacts(new compiler.query.QueryDatabase()),
 				true);
-			this.declarations = workerSource.declarations.workerClone(workerReads);
+			this.declarations = env.declarations.workerClone(workerReads);
 			this.relations = new TypeRelations(this.declarations);
-			this.signatures = workerSource.signatures.withReads(workerReads);
-			this.methodInfo = workerSource.methodInfo;
-			this.signaturesByOwner = workerSource.signaturesByOwner;
-			this.signaturesByOwnerId = workerSource.signaturesByOwnerId;
-			this.methodsByOwner = workerSource.methodsByOwner;
-			this.methodsByOwnerId = workerSource.methodsByOwnerId;
-			this.staticExtensions = workerSource.staticExtensions;
+			this.signatures = env.signatures.withReads(workerReads);
 			this.classDecls = this.declarations.classes;
 			this.interfaceDecls = this.declarations.interfaces;
 			this.enumDecls = this.declarations.enums;
 			this.enumAbstractDecls = this.declarations.enumAbstracts;
-			this.enumsByFile = workerSource.enumsByFile;
-			this.enumAbstractsByFile = workerSource.enumAbstractsByFile;
-			this.helperSpans = workerSource.helperSpans;
-			this.inferredPureFunctions = workerSource.inferredPureFunctions;
-			this.localPurity = compiler.types.analysis.PurityInference.create(signatures.withoutReads(),
-				classDecls.withoutReads(), enumDecls.withoutReads(), this, workerSource.localPurity);
-			this.recordsLambdaTrailingValues = workerSource.recordsLambdaTrailingValues;
-			this.keptHelpers = workerSource.keptHelpers;
-			this.declaresFunction = workerSource.declaresFunction;
+			this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
 			this.constants.seedFrom(workerSource.constants);
 			for (k => v in workerSource.anonymousTypes)
 				this.anonymousTypes.set(k, v);
@@ -892,14 +901,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			this.addedTypedUnits = [];
 			return;
 		}
-		this.externals = externals == null ? [] : externals;
+		this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
 		this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
-		this.nativeAbiTarget = nativeAbiTarget == null ? "portable-abi64" : nativeAbiTarget;
-		this.nativeLayoutsByName = [];
-		this.nativeLayoutsById = new SymbolMap();
-		this.noReturnFunctions = [];
-		this.flagsMasks = [];
-		this.cNativeFunctions = [];
 		this.keyPaths = new KeyPathState();
 		anonymousTypeRegistry = new AnonymousTypeRegistry(this);
 		this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
@@ -908,12 +911,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		this.nullSafety = new NullSafety(this);
 	}
 
-	/** Pre-warms every lazy read-only cache so parallel workers can share the underlying tables safely. */
+	/** Pre-warms every lazy read-only cache so parallel workers can share `env` safely. */
 	public function prewarmForParallel():Void {
-		declarations.prewarmForParallel();
-		declarations.bindTableMaterializer(signatures);
-		enumsInFile("");
-		enumAbstractsInFile("");
+		env.prewarmForParallel();
 		localPurityInference();
 	}
 
@@ -1048,49 +1048,13 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public inline function hasBody():Bool
 		return bodyContexts.length > 0;
 
-	var helperSpans:Map<String, SourceSpan> = [];
-	final builtinHelperSpan:SourceSpan = SourceSpan.generated("value-equality");
-
 	/**
 	 * A shared generated implementation belongs to the type, independently of which caller requested it. A helper placed at a
 	 * declaration holds positions in that declaration's file, as a copied default argument does: the unit being typed reads the
 	 * file's text (`FactAspect.Snapshot`), so a helper kept from the last build is made again once that text moves it.
 	 */
-	public function helperSpan(type:CompilerType, fallback:SourceSpan):SourceSpan {
-		return switch type {
-			case TNullable(element): helperSpan(element, fallback);
-			case TInstance(_, name, _), TAbstract(name, _, _):
-				var span = helperSpans.get(name.name);
-				if (span == null && declarations != null && declarations.isLazy()) {
-					var cls = classDecls.entryById(name.symbol);
-					if (cls != null)
-						span = cls.span;
-					else {
-						var en = enumDecls.entryById(name.symbol);
-						if (en != null)
-							span = en.span;
-						else {
-							var abs = declarations.abstracts.entryById(name.symbol);
-							if (abs != null)
-								span = abs.span;
-						}
-					}
-					if (span != null)
-						helperSpans.set(name.name, span);
-				}
-				if (span == null)
-					builtinHelperSpan;
-				else {
-					var recorder = reads();
-					if (recorder != null && span.generatedReason == null)
-						recorder.read(FactAspect.Snapshot, span.file.path);
-					span;
-				}
-			// A structural type (an array, a map, an anonymous structure, a function) belongs to no declaration: its helper carries the
-			// generated span, never the span of whichever caller asked first.
-			case _: builtinHelperSpan;
-		};
-	}
+	public inline function helperSpan(type:CompilerType, fallback:SourceSpan):SourceSpan
+		return env.helperSpan(type, fallback, declarations, classDecls, enumDecls, reads());
 
 	public function bindSemantic(semantic:SemanticProgram,
 			?defaultValueType:compiler.syntax.Ast.AstExpression->Null<CompilerType>,
@@ -1098,35 +1062,17 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			checkKeys:Bool = false):Void {
 		resolvedNames.clear();
 		constants.clearEnumAbstractValues();
-		flagsMasks.clear();
-		for (declaration in semantic.program.enums)
-			helperSpans.set(declaration.name, declaration.span);
-		for (declaration in semantic.program.classes)
-			helperSpans.set(declaration.name, declaration.span);
-		for (declaration in semantic.program.abstracts)
-			helperSpans.set(declaration.name, declaration.span);
+		env.bindSemantic(semantic);
 
-		declarations = semantic.declarations;
+		declarations = env.declarations;
 		// Every reader of a declaration's type asks the program's table from here on.
 		types = new DeclarationTypeTable(declarations.declaredTypes, semantic, defaultValueType, this, typing,
-			moduleKeys,
-			checkKeys);
+			moduleKeys, checkKeys);
 		declarations.bindTypes(types);
-		relations = semantic.relations;
-		signatures = new DeclarationTable(FactAspect.Signature, FactAspect.Signature, DeclarationPrints.KIND_FUNCTIONS,
-			semantic.signatures);
-		declarations.bindTableMaterializer(signatures);
-		methodInfo = semantic.methodInfo;
-		signaturesByOwner = semantic.signaturesByOwner;
-		signaturesByOwnerId = semantic.signaturesByOwnerId;
-		methodsByOwner = semantic.methodsByOwner;
-		methodsByOwnerId = semantic.methodsByOwnerId;
-		signatures.reads = declarations.reads;
-		staticExtensions = semantic.staticExtensions;
-		enumDecls = declarations.enums;
-		enumsByFile = null;
-		enumAbstractsByFile = null;
-		enumAbstractDecls = declarations.enumAbstracts;
+		relations = env.relations;
+		signatures = env.signatures;
+		enumDecls = env.enumDecls;
+		enumAbstractDecls = env.enumAbstractDecls;
 	}
 
 	/**
@@ -1134,99 +1080,22 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		a scan of every enum in the program for each identifier typed. `declarations.enums` is final, so the index lasts
 		until the next `bindSemantic`.
 	**/
-	public function enumsInFile(path:String):Array<{name:String, declaration:compiler.syntax.Ast.AstEnum}> {
-		if (declarations != null && declarations.isLazy()) {
-			var found:Null<Array<{name:String, declaration:compiler.syntax.Ast.AstEnum}>> = null;
-			for (name => declaration in enumDecls.loadedEntries())
-				if (declaration.span.file.path == path) {
-					if (found == null)
-						found = [];
-					found.push({name: name, declaration: declaration});
-				}
-			var recorder = reads();
-			if (recorder != null && found != null)
-				for (entry in found)
-					recorder.read(FactAspect.Members, entry.name);
-			return found == null ? noEnums : found;
-		}
-		var index = enumsByFile;
-		if (index == null) {
-			index = [];
-			for (name => declaration in enumDecls.withoutReads()) {
-				var filePath = declaration.span.file.path,
-					entries = index.get(filePath);
-				if (entries == null) {
-					entries = [];
-					index.set(filePath, entries);
-				}
-				entries.push({name: name, declaration: declaration});
-			}
-			enumsByFile = index;
-		}
-		var found = index.get(path);
-		// What a file's enums are is a read of each of them, whichever unit built the index.
-		var recorder = reads();
-		if (recorder != null && found != null)
-			for (entry in found)
-				recorder.read(FactAspect.Members, entry.name);
-		return found == null ? noEnums : found;
-	}
+	public inline function enumsInFile(path:String):Array<{name:String, declaration:compiler.syntax.Ast.AstEnum}>
+		return env.enumsInFile(path, enumDecls, declarations != null && declarations.isLazy(), reads());
 
 	/**
 	 * The enum abstracts declared in the file at `path`. A bare value name with no expected type resolves
 	 * against them, its own abstract's and the imported ones (which name resolution qualifies), as in Haxe.
 	 */
-	public function enumAbstractsInFile(path:String):haxe.ds.ReadOnlyArray<compiler.syntax.Ast.AstAbstract> {
-		if (declarations != null && declarations.isLazy()) {
-			var found:Null<Array<compiler.syntax.Ast.AstAbstract>> = null;
-			for (declaration in enumAbstractDecls.loadedEntries())
-				if (declaration.span.file.path == path) {
-					if (found == null)
-						found = [];
-					found.push(declaration);
-				}
-			var recorder = reads();
-			if (recorder != null && found != null)
-				for (declaration in found)
-					recorder.read(FactAspect.Members, declaration.name);
-			return found == null ? [] : found;
-		}
-		var index = enumAbstractsByFile;
-		if (index == null) {
-			index = [];
-			for (declaration in enumAbstractDecls.withoutReads()) {
-				var filePath = declaration.span.file.path,
-					entries = index.get(filePath);
-				if (entries == null) {
-					entries = [];
-					index.set(filePath, entries);
-				}
-				entries.push(declaration);
-			}
-			enumAbstractsByFile = index;
-		}
-		var found = index.get(path);
-		// What a file's enum abstracts are is a read of each of them, whichever unit built the index.
-		var recorder = reads();
-		if (recorder != null && found != null)
-			for (declaration in found)
-				recorder.read(FactAspect.Members, declaration.name);
-		if (found == null)
-			return [];
-		return found;
-	}
-
-
-	@:processWide("a shared empty value, never added to")
-	static final noEnums:Array<{
-		name:String,
-		declaration:compiler.syntax.Ast.AstEnum
-	}> = [];
+	public inline function enumAbstractsInFile(path:String):haxe.ds.ReadOnlyArray<compiler.syntax.Ast.AstAbstract>
+		return env.enumAbstractsInFile(path, enumAbstractDecls, declarations != null && declarations.isLazy(),
+			reads());
 
 	public function bindNominalDeclarations():Void {
 		resolvedNames.clear();
-		interfaceDecls = declarations.interfaces;
-		classDecls = declarations.classes;
+		env.bindNominalDeclarations();
+		interfaceDecls = env.interfaceDecls;
+		classDecls = env.classDecls;
 	}
 
 	/** `@:pure` on a function, or on the class of a static method, promises no observable writes.
@@ -1235,13 +1104,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * The unit being typed reads the answer (`FactAspect.Purity`): typed bodies are cached between incremental compiles, so a
 	 * later compile whose purity answer for `name` changed types this body again, even though its own source did not change.
 	 */
-	public function isPureCall(name:String):Bool {
-		var answer = inferredPureFunctions.exists(name) || isAnnotatedPure(name);
-		var recorder = reads();
-		if (recorder != null)
-			recorder.read(FactAspect.Purity, name);
-		return answer;
-	}
+	public inline function isPureCall(name:String):Bool
+		return env.isPureCall(name, signatures, classDecls, reads());
 
 	/**
 	 * Records that the unit being typed read what `unit` gave an unannotated declaration: its result and arguments, or its field's
@@ -1254,14 +1118,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/** A value method can have global effects without writing its receiver. */
-	public function isReadOnlyReceiver(name:String):Bool {
-		var key = compiler.types.analysis.ReceiverMutationInference.PREFIX + name,
-			answer = inferredPureFunctions.exists(key);
-		var recorder = reads();
-		if (recorder != null)
-			recorder.read(FactAspect.Purity, key);
-		return answer;
-	}
+	public inline function isReadOnlyReceiver(name:String):Bool
+		return env.isReadOnlyReceiver(name, reads());
 
 	/** Whether writes through a binding may update the binding itself rather than a referenced object. */
 	public function mayHoldValue(type:Null<compiler.syntax.Ast.AstType>,
@@ -1293,7 +1151,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	function valueStorageType(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element), TAbstract(_, _, element): valueStorageType(element);
-			case TInstance(NominalKind.Class, name, _): !classDecls.existsById(name.symbol) || relations.isValueClass(type);
+			case TInstance(NominalKind.Class, name, _): !classDecls.existsById(name.symbol)
+				|| relations.isValueClass(type);
 			case TDynamic, TTypeParameter(_, _), TInstance(NominalKind.NativeValue, _, _): true;
 			default: false;
 		};
@@ -1372,21 +1231,18 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Annotated functions and read-only compiler intrinsics; the inference seeds from these. */
 	public function isAnnotatedPure(name:String):Bool
-		return StringTools.startsWith(name, FlagsGenerator.PREFIX)
-			|| StringTools.startsWith(name, RawEnumGenerator.PREFIX)
-			|| compiler.runtime.CompilerIntrinsics.isPure(name) || DiffIntrinsics.isConstant(name)
-			|| hasPureAnnotation(name);
+		return env.isAnnotatedPure(name, signatures, classDecls);
 
 	/** Static and module functions inferred pure by `PurityInference`. */
-	public var inferredPureFunctions:Map<String, Bool> = [];
+	public var inferredPureFunctions(get, set):Map<String, Bool>;
+
+	inline function get_inferredPureFunctions():Map<String, Bool>
+		return env.inferredPureFunctions;
+
+	inline function set_inferredPureFunctions(value:Map<String, Bool>):Map<String, Bool>
+		return env.inferredPureFunctions = value;
 
 	var localPurity:Null<compiler.types.analysis.PurityInference> = null;
-
-	/** Gives the inference the program's purity was found with, whose tables `localPurityInference` takes (`ProgramFacts.inference`). */
-	var programInference:Null<() -> compiler.types.analysis.PurityInference> = null;
-
-	/** `--check-reuse`: the tables taken from `programInference` are compared with tables made from this session's declarations. */
-	var checkPurityTables = false;
 
 	/**
 	 * Whether calling this local function can change state that flow facts describe. Its body is read like any other
@@ -1440,18 +1296,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	function localPurityInference():compiler.types.analysis.PurityInference {
 		var inference = localPurity;
 		if (inference == null) {
-			var program = programInference, tables = program == null ? null : program();
-			programInference = null;
-			inference = compiler.types.analysis.PurityInference.create(signatures.withoutReads(),
-				classDecls.withoutReads(), enumDecls.withoutReads(), this, tables);
-			if (tables != null && checkPurityTables) {
-				var different = compiler.types.analysis.PurityInference.differentTable(inference,
-					compiler.types.analysis.PurityInference.create(signatures.withoutReads(), classDecls.withoutReads(),
-					enumDecls.withoutReads(), this));
-				if (different != null)
-					throw new compiler.core
-						.InternalError('--check-reuse: the program purity\'s $different are not those the typed declarations give');
-			}
+			inference = env.createLocalPurity(signatures, classDecls, enumDecls, this);
 			localPurity = inference;
 		}
 		return inference;
@@ -1471,48 +1316,26 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * them (`ProgramFacts.inference`); `check` (`--check-reuse`) compares those with tables made from this session's declarations.
 	 */
 	public function usePureFunctions(known:Map<String, Bool>,
-			@:escaping inference:() -> compiler.types.analysis.PurityInference,
-			check:Bool):Void {
+			@:escaping inference:() -> compiler.types.analysis.PurityInference, check:Bool):Void {
 		localPurity = null;
-		programInference = inference;
-		checkPurityTables = check;
-		inferredPureFunctions = known;
+		env.usePureFunctions(known, inference, check);
 	}
 
 	public function inferPureFunctions():Void {
 		localPurity = null;
-		programInference = null;
-		inferredPureFunctions = compiler.types.analysis.PurityInference.infer(signatures.withoutReads(),
-			classDecls.withoutReads(),
-			declarations.abstracts.withoutReads(), declarations.aliases.withoutReads(), enumDecls.withoutReads(),
-			this);
+		env.inferPureFunctions(this);
 	}
 
 	public function isTypeName(name:String):Bool
 		return classDecls.has(name) || interfaceDecls.has(name) || enumDecls.has(name)
 			|| declarations.abstracts.has(name) || enumAbstractName(name) != null;
 
-	public function hasPureAnnotation(name:String):Bool {
-		var fn = signatures.entry(name);
-		if (fn == null)
-			return false;
-		if (compiler.types.analysis.PurityAnnotations.hasPureMetadata(fn.metadata))
-			return true;
-		var dot = name.lastIndexOf(".");
-		if (dot < 0 || !fn.isStatic)
-			return false;
-		var owner = classDecls.entry(name.substr(0, dot));
-		return owner != null && compiler.types.analysis.PurityAnnotations.hasPureMetadata(owner.metadata);
-	}
+	public inline function hasPureAnnotation(name:String):Bool
+		return env.hasPureAnnotation(name, signatures, classDecls);
 
 	/** Whether a call to `name` was typed as never returning; recorded the same way as `isPureCall`. */
-	public function isNoReturnCall(name:String):Bool {
-		var answer = noReturnFunctions.exists(name);
-		var recorder = reads();
-		if (recorder != null)
-			recorder.read(FactAspect.NoReturn, name);
-		return answer;
-	}
+	public inline function isNoReturnCall(name:String):Bool
+		return env.isNoReturnCall(name, reads());
 
 	/** Select and register the concrete storage for a Map. */
 	public function mapName(key:CompilerType, value:CompilerType):Null<String> {
@@ -1525,21 +1348,11 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return isPayloadEnumKey(key) ? null : RuntimeType.mapName(key, value);
 	}
 
-	public function isPayloadEnumKey(key:CompilerType):Bool {
-		var info = enumKeyType(key);
-		if (info == null)
-			return false;
-		var declaration = enumDecls.get(info.name);
-		if (declaration == null)
-			return false;
-		for (constructor in declaration.cases)
-			if (constructor.params.length > 0)
-				return true;
-		return false;
-	}
+	public inline function isPayloadEnumKey(key:CompilerType):Bool
+		return env.isPayloadEnumKey(key, enumDecls);
 
-	public function specializedMapKey(key:CompilerType):CompilerType
-		return isPayloadEnumKey(key) ? key : RuntimeType.specializedMapKey(key);
+	public inline function specializedMapKey(key:CompilerType):CompilerType
+		return env.specializedMapKey(key, enumDecls);
 
 	public function mapOwner(key:CompilerType, value:CompilerType):Null<String> {
 		var hashable = DeclaredConformance.has(this, key, StdlibNames.HASHABLE);
@@ -1562,14 +1375,6 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			case TInstance(NominalKind.Class, _, _): relations.isValueClass(type);
 			default: false;
 		};
-
-	static function enumKeyType(type:CompilerType):Null<{name:String, arguments:Array<CompilerType>}> {
-		return switch type {
-			case TAbstract(_, _, representation): enumKeyType(representation);
-			case TInstance(NominalKind.Enum, name, arguments): {name: name.name, arguments: arguments};
-			default: null;
-		};
-	}
 
 	public function enterBody(name:String, ?typeSubstitutions:Map<String, CompilerType>, ?ownerOverride:String,
 			?sourceFunctionName:String):TypingContext
@@ -1624,29 +1429,27 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * made nothing but the function and the helpers it asked for (`UnitReads.standalone`), which the prune keeps with it
 	 * (`ProgramUnits`).
 	 */
-	public function keptHelper(helper:String, origin:String,
-			span:SourceSpan):Null<compiler.types.TypedAst.TypedFunction> {
-		var kept = keptHelpers == null ? null : keptHelpers.get(helper);
-		if (kept == null || !samePlace(kept.span, span))
-			return null;
-		return kept.origin == origin
-			|| kept.origin != null && declaresFunction != null && declaresFunction(kept.origin) ? kept : null;
-	}
+	public inline function keptHelper(helper:String, origin:String,
+			span:SourceSpan):Null<compiler.types.TypedAst.TypedFunction>
+		return env.keptHelper(helper, origin, span);
 
 	/** Whether a function name is declared by a module in the current program (`KeptDeclarations.declares`). */
-	public var declaresFunction:Null<String->Bool> = null;
+	public var declaresFunction(get, set):Null<String->Bool>;
 
-	/** Whether two spans are the same place of the same parse, or the same compiler-owned place. */
-	static function samePlace(left:SourceSpan, right:SourceSpan):Bool {
-		if (left.start != right.start || left.end != right.end)
-			return false;
-		var reason = left.generatedReason;
-		return reason == null ? left.file == right.file : reason == right.generatedReason
-			&& left.file.path == right.file.path;
-	}
+	inline function get_declaresFunction():Null<String->Bool>
+		return env.declaresFunction;
+
+	inline function set_declaresFunction(value:Null<String->Bool>):Null<String->Bool>
+		return env.declaresFunction = value;
 
 	/** The helpers the last build made that this one may keep (`keptHelper`). */
-	public var keptHelpers:Null<Map<String, compiler.types.TypedAst.TypedFunction>> = null;
+	public var keptHelpers(get, set):Null<Map<String, compiler.types.TypedAst.TypedFunction>>;
+
+	inline function get_keptHelpers():Null<Map<String, compiler.types.TypedAst.TypedFunction>>
+		return env.keptHelpers;
+
+	inline function set_keptHelpers(value:Null<Map<String, compiler.types.TypedAst.TypedFunction>>):Null<Map<String, compiler.types.TypedAst.TypedFunction>>
+		return env.keptHelpers = value;
 
 	/** The structures attributed to units so far, which typing a helper can add to (`madeBesidesRequests`). */
 	var anonymousUses = 0;
