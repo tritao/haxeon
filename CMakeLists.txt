@@ -609,6 +609,16 @@ add_custom_target(haxeon-native DEPENDS ${HAXEON_PUBLISHED_PROGRAMS} ${HAXEON_CL
 # What the haxeon launchers bring up to date before running it: the command and the CLI's bytecode.
 add_custom_target(haxeon-command DEPENDS "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon${CMAKE_EXECUTABLE_SUFFIX}" "${HAXEON_CLI_BYTECODE}"
   ${_sdk_native_scripts} ${_shader_tool})
+# Optional SDK stdlib base build cache (<sdk>/build-cache): explicit target, not part of haxeon-native or ALL so
+# everyday native builds stay fast. Run `cmake --build --preset <preset> --target haxeon-stdlib-cache` or
+# `scripts/build-stdlib-cache.sh [--all-targets]`.
+add_custom_target(haxeon-stdlib-cache
+  COMMAND "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon${CMAKE_EXECUTABLE_SUFFIX}" dev build-stdlib-cache
+  DEPENDS haxeon-command "${HAXEON_HASHLINK_OUTPUT_DIR}/hl${CMAKE_EXECUTABLE_SUFFIX}"
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  COMMENT "Building stdlib base build cache in ${HAXEON_SDK_DIR}/build-cache"
+  VERBATIM
+)
 if(TARGET haxeon-compiler-server)
   add_dependencies(haxeon-native haxeon-compiler-server haxeon-compiler-server-sources)
 endif()

@@ -45,7 +45,7 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *   haxeon dev package [--output=DIR] [--version=VERSION] [--no-archive]
  *       Stage this checkout's release for this platform and archive it (ReleasePackage, docs/DEVELOPMENT.md, Releases).
  *
- *   haxeon dev build-stdlib-cache [--output=DIR] [--target=TARGET] [--build-mode=MODE]
+ *   haxeon dev build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]]
  *       Prebuild a read-only stdlib base build cache in DIR (default: <sdk>/build-cache) for cold project builds (StdlibStoreBuild).
  *
  *   haxeon dev check-tests
@@ -242,7 +242,7 @@ class DevCommand {
 			summary: "Stage this platform's release in DIR (default out/release) and archive it"
 		},
 		{
-			usage: "build-stdlib-cache [--output=DIR] [--target=TARGET] [--build-mode=MODE]",
+			usage: "build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]]",
 			summary: "Prebuild a read-only stdlib base build cache in DIR (default <sdk>/build-cache; default target=hl, build-mode=release)"
 		},
 		{

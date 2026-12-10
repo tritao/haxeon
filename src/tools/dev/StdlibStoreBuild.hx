@@ -11,13 +11,28 @@ import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
+/** Parsed options for `haxeon dev build-stdlib-cache`. */
+typedef StdlibStoreBuildOptions = {
+	final output:String;
+	final targets:Array<String>;
+	final buildModes:Array<String>;
+}
+
 /**
- * `haxeon dev build-stdlib-cache [--output=<dir>] [--target=hl] [--build-mode=release]`: prebuilds a read-only base build cache
- * (defaulting to `<sdk>/build-cache`) by compiling a minimal stdlib seed program with the SDK's compiler. Cold project builds
- * using this SDK auto-detect `<sdk>/build-cache` via `CompilerClient.withQueryStore` and restore unchanged stdlib modules from it.
+ * `haxeon dev build-stdlib-cache [--output=<dir>] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]]`:
+ * prebuilds a read-only base build cache (defaulting to `<sdk>/build-cache`) by compiling a minimal stdlib seed program with
+ * the SDK's compiler for each requested `(target, build-mode)` pair. Cold project builds using this SDK auto-detect
+ * `<sdk>/build-cache` via `CompilerClient.withQueryStore` and restore unchanged stdlib modules from it.
  */
 class StdlibStoreBuild {
-	static final SEED_SOURCE = [
+	/** All backend targets supported for stdlib base cache prebuilding. */
+	public static final ALL_TARGETS = ["hl", "hlc", "wasm32", "wasm-gc"];
+
+	/** All build modes supported for stdlib base cache prebuilding. */
+	public static final ALL_BUILD_MODES = ["development", "release"];
+
+	/** Minimal stdlib seed program compiled into the base build cache. */
+	public static final SEED_SOURCE = [
 		"import haxe.Json;",
 		"import haxe.ds.ObjectMap;",
 		"import haxe.io.Bytes;",
@@ -59,27 +74,101 @@ class StdlibStoreBuild {
 		""
 	].join("\n");
 
-	public static function run(arguments:Array<String>, home:String):Int {
-		home = Path.normalize(home);
-		var sdk = HaxeonSdk.ofCheckout(home),
-			output = HaxeonSdk.buildCache(sdk),
-			target = "hl",
-			buildMode = "release";
+	public static function parseArguments(arguments:Array<String>, defaultOutput:String):StdlibStoreBuildOptions {
+		var output = defaultOutput,
+			targets:Array<String> = [],
+			buildModes:Array<String> = [];
+		function addTargets(raw:String):Void {
+			var parts = raw.split(",");
+			var added = false;
+			for (part in parts) {
+				var name = normalizeTarget(StringTools.trim(part));
+				if (name == null)
+					throw new InternalError('Unsupported --target "$part" (expected one of: ${ALL_TARGETS.join(", ")})');
+				if (targets.indexOf(name) < 0)
+					targets.push(name);
+				added = true;
+			}
+			if (!added)
+				throw new InternalError("--target takes a target name");
+		}
+		function addBuildModes(raw:String):Void {
+			var parts = raw.split(",");
+			var added = false;
+			for (part in parts) {
+				var mode = StringTools.trim(part);
+				if (mode == "all") {
+					for (item in ALL_BUILD_MODES)
+						if (buildModes.indexOf(item) < 0)
+							buildModes.push(item);
+					added = true;
+				} else if (mode == "release" || mode == "development") {
+					if (buildModes.indexOf(mode) < 0)
+						buildModes.push(mode);
+					added = true;
+				} else
+					throw new InternalError('--build-mode takes release, development, or all, not "$part"');
+			}
+			if (!added)
+				throw new InternalError("--build-mode takes a build mode");
+		}
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--output="))
 				output = absolute(argument.substr("--output=".length));
 			else if (StringTools.startsWith(argument, "--target="))
-				target = argument.substr("--target=".length);
-			else if (StringTools.startsWith(argument, "--build-mode="))
-				buildMode = argument.substr("--build-mode=".length);
+				addTargets(argument.substr("--target=".length));
+			else if (StringTools.startsWith(argument, "--targets="))
+				addTargets(argument.substr("--targets=".length));
+			else if (argument == "--all-targets") {
+				for (item in ALL_TARGETS)
+					if (targets.indexOf(item) < 0)
+						targets.push(item);
+			} else if (StringTools.startsWith(argument, "--build-mode="))
+				addBuildModes(argument.substr("--build-mode=".length));
+			else if (StringTools.startsWith(argument, "--build-modes="))
+				addBuildModes(argument.substr("--build-modes=".length));
 			else
-				throw new InternalError('Usage: haxeon dev build-stdlib-cache [--output=DIR] [--target=TARGET] [--build-mode=MODE] (unexpected "$argument")');
+				throw new InternalError('Usage: haxeon dev build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]] (unexpected "$argument")');
 		if (output == "")
 			throw new InternalError("--output takes a directory");
-		if (target == "")
-			throw new InternalError("--target takes a target name");
-		if (buildMode != "release" && buildMode != "development")
-			throw new InternalError('--build-mode takes release or development, not "$buildMode"');
+		if (targets.length == 0)
+			targets.push("hl");
+		if (buildModes.length == 0)
+			buildModes.push("release");
+		return {output: output, targets: targets, buildModes: buildModes};
+	}
+
+	/** Output file path for compiling `StdlibSeed` for `target` and `buildMode` inside `workDir`. */
+	public static function seedOutputPath(workDir:String, target:String, buildMode:String):String {
+		var suffix = switch target {
+			case "hl": ".hl";
+			case "hlc": "";
+			case "wasm32" | "wasm-gc": ".wasm";
+			default: ".out";
+		};
+		return Path.join([workDir, 'seed-$target-$buildMode$suffix']);
+	}
+
+	/** Compiler arguments for compiling `StdlibSeed` into `cacheDir` for one `(target, buildMode)` pair. */
+	public static function seedCompileArguments(target:String, buildMode:String, workDir:String, stdlib:String,
+			cacheDir:String, seedSource:String):Array<String>
+		return [
+			"--target=" + target,
+			"--build-mode=" + buildMode,
+			"--entry=StdlibSeed",
+			"--root=" + workDir,
+			"--stdlib=" + stdlib,
+			"--session=fresh",
+			"--build-cache=" + cacheDir,
+			"--base-cache=off",
+			"--output=" + seedOutputPath(workDir, target, buildMode),
+			seedSource
+		];
+
+	public static function run(arguments:Array<String>, home:String):Int {
+		home = Path.normalize(home);
+		var sdk = HaxeonSdk.ofCheckout(home),
+			options = parseArguments(arguments, HaxeonSdk.buildCache(sdk));
 
 		var vm = HashLinkPath.executable(sdk);
 		if (!FileSystem.exists(vm))
@@ -94,39 +183,52 @@ class StdlibStoreBuild {
 				+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),
 			workDir = Path.join([home, "out", ".stdlib-store-seed-" + nonce]),
 			seedSource = Path.join([workDir, "StdlibSeed.hx"]),
-			seedOutput = Path.join([workDir, target == "hl" ? "seed.hl" : "seed.out"]);
+			stagingOutput = options.output + ".tmp-" + nonce,
+			startedAt = Sys.time();
 
 		try {
 			Directories.ensure(workDir);
 			File.saveContent(seedSource, SEED_SOURCE);
-			removeTree(output);
-			Directories.ensure(output);
-			var compileArgs = [
-				"--target=" + target,
-				"--build-mode=" + buildMode,
-				"--entry=StdlibSeed",
-				"--root=" + workDir,
-				"--stdlib=" + stdlib,
-				"--session=fresh",
-				"--build-cache=" + output,
-				"--base-cache=off",
-				"--output=" + seedOutput,
-				seedSource
-			];
-			var status = CompilerClient.runOneShotServer(vm, sources, compileArgs, workDir,
-				() -> CompilerClient.runOneShot(vm, sources, compileArgs, workDir,
-				CompilerClient.runtimeLibraryEnvironment(sdk), () -> 1),
-				null, true);
+			Directories.ensure(Path.directory(options.output));
+			removeTree(stagingOutput);
+			Directories.ensure(stagingOutput);
+			for (target in options.targets) {
+				for (buildMode in options.buildModes) {
+					var pairStartedAt = Sys.time();
+					var compileArgs = seedCompileArguments(target, buildMode, workDir, stdlib, stagingOutput,
+						seedSource);
+					var status = CompilerClient.runOneShotServer(vm, sources, compileArgs, workDir,
+						() -> CompilerClient.runOneShot(vm, sources, compileArgs, workDir,
+						CompilerClient.runtimeLibraryEnvironment(sdk), () -> 1),
+						null, true);
+					if (status != 0) {
+						removeTree(stagingOutput);
+						removeTree(workDir);
+						return status;
+					}
+					var elapsedMs = Math.round((Sys.time() - pairStartedAt) * 1000);
+					Sys.println('  seeded $target ($buildMode) in ${elapsedMs} ms');
+				}
+			}
+			removeTree(options.output);
+			FileSystem.rename(stagingOutput, options.output);
 			removeTree(workDir);
-			if (status != 0)
-				return status;
-			Sys.println('Built stdlib build cache in $output (target=$target, build-mode=$buildMode)');
+			var totalMs = Math.round((Sys.time() - startedAt) * 1000);
+			Sys.println('Built stdlib build cache in ${options.output} (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
 			return 0;
 		} catch (error:Dynamic) {
+			removeTree(stagingOutput);
 			removeTree(workDir);
 			throw error;
 		}
 	}
+
+	static function normalizeTarget(name:String):Null<String>
+		return switch name {
+			case "hl" | "hlc" | "wasm32" | "wasm-gc": name;
+			case "wasmgc": "wasm-gc";
+			default: null;
+		};
 
 	static function absolute(path:String):String
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));

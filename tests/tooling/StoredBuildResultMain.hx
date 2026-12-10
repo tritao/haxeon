@@ -5,6 +5,7 @@ import compiler.tools.CompilerSession;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
+import tools.dev.StdlibStoreBuild;
 
 /**
  * A one-shot build with a query store keeps its result (`BuildResults`, ADR 0025 F3 d): the same build in a later process is
@@ -49,6 +50,7 @@ class StoredBuildResultMain {
 			"a fresh-session build is not answered from the store");
 		testLayeredBaseStore(root);
 		testWithQueryStoreAutoDetection(root);
+		testStdlibStoreBuildSeeding(root);
 		Sys.println("PASS: a query store answers an unchanged one-shot build, and builds again once an input or output changed");
 	}
 
@@ -273,6 +275,117 @@ class StoredBuildResultMain {
 			throw error;
 		}
 		restoreEnv();
+	}
+
+	/**
+	 * A shared stdlib base cache built with `StdlibStoreBuild` across HL, HLC, Wasm32, and Wasm-GC seeds fresh cold projects
+	 * for every target and produces byte-identical output to cold builds.
+	 */
+	static function testStdlibStoreBuildSeeding(root:String):Void {
+		var defaultOptions = StdlibStoreBuild.parseArguments([], "/sdk/build-cache");
+		expect(defaultOptions.output == "/sdk/build-cache"
+			&& defaultOptions.targets.join(",") == "hl"
+			&& defaultOptions.buildModes.join(",") == "release",
+			"StdlibStoreBuild defaults to <sdk>/build-cache, target=hl, build-mode=release");
+		var allOptions = StdlibStoreBuild.parseArguments(["--all-targets", "--build-mode=all"], "/sdk/build-cache");
+		expect(allOptions.targets.join(",") == "hl,hlc,wasm32,wasm-gc"
+			&& allOptions.buildModes.join(",") == "development,release",
+			"StdlibStoreBuild parses --all-targets and --build-mode=all");
+		var normalizedOptions = StdlibStoreBuild.parseArguments(["--targets=hl,wasmgc,hl", "--build-mode=development"],
+			"/sdk/build-cache");
+		expect(normalizedOptions.targets.join(",") == "hl,wasm-gc"
+			&& normalizedOptions.buildModes.join(",") == "development",
+			"StdlibStoreBuild normalizes wasmgc and deduplicates targets");
+
+		var seedDir = Path.join([root, "stdlib-seed"]),
+			baseCache = Path.join([root, "stdlib-base-cache"]),
+			seedSource = Path.join([seedDir, "StdlibSeed.hx"]),
+			coldAppDir = Path.join([root, "cold-seeded-app"]),
+			coldAppSource = Path.join([coldAppDir, "ColdApp.hx"]);
+		FileSystem.createDirectory(seedDir);
+		FileSystem.createDirectory(baseCache);
+		FileSystem.createDirectory(coldAppDir);
+		File.saveContent(seedSource, StdlibStoreBuild.SEED_SOURCE);
+		File.saveContent(coldAppSource,
+			"class ColdApp { public static function main():Int { var text = StringTools.trim(\"  ok  \"); "
+			+ "var map = new Map<String, Int>(); map.set(text, text.length); return (map.get(text) ?? 0) + 5; } }\n");
+
+		for (target in StdlibStoreBuild.ALL_TARGETS) {
+			var seedRequest = CompilerArguments.parse(StdlibStoreBuild.seedCompileArguments(target, "release", seedDir,
+				"stdlib", baseCache, seedSource));
+			var seedSession = new CompilerSession();
+			CompilerDriver.compileOnce(seedRequest, _ -> {}, seedSession, _ -> {});
+			seedSession.saveOneShotQueryStore(seedRequest);
+		}
+		var storeDirs = [
+			for (entry in FileSystem.readDirectory(baseCache))
+				if (FileSystem.isDirectory(Path.join([baseCache, entry]))) entry
+		];
+		expect(storeDirs.length == StdlibStoreBuild.ALL_TARGETS.length,
+			'multi-target stdlib base cache keeps one store per target (expected ${StdlibStoreBuild.ALL_TARGETS.length}, got ${storeDirs.length})');
+
+		function compileColdApp(target:String, output:String, extra:Array<String>):Array<String> {
+			var args = [
+				"--target=" + target,
+				"--build-mode=release",
+				"--entry=ColdApp",
+				"--root=" + coldAppDir,
+				"--stdlib=stdlib",
+				"--verbosity=diagnostic",
+				"--output=" + output
+			];
+			for (arg in extra)
+				args.push(arg);
+			args.push(coldAppSource);
+			var request = CompilerArguments.parse(args), lines:Array<String> = [], session = new CompilerSession();
+			CompilerDriver.compileOnce(request, line -> lines.push(line), session, _ -> {});
+			session.saveOneShotQueryStore(request);
+			return lines;
+		}
+
+		for (target in StdlibStoreBuild.ALL_TARGETS) {
+			var suffix = switch target {
+				case "hl": ".hl";
+				case "hlc": "";
+				default: ".wasm";
+			};
+			var coldOutput = Path.join([coldAppDir, 'cold-$target$suffix']),
+				seededOutput = Path.join([coldAppDir, 'seeded-$target$suffix']);
+			var coldLines = compileColdApp(target, coldOutput, ["--build-cache=off", "--base-cache=off"]);
+			var coldJoined = coldLines.join("\n");
+			expect(coldJoined.indexOf("stored bodies decoded:") < 0
+				&& coldJoined.indexOf("stored modules restored:") < 0,
+				'cold $target build does not read any query store:\n' + coldJoined);
+			var seededLines = compileColdApp(target, seededOutput, [
+				"--base-cache=" + baseCache,
+				"--build-cache=" + Path.join([coldAppDir, "cache-" + target])
+			]);
+			var joined = seededLines.join("\n");
+			var reusedModules = joined.indexOf("stored modules restored:") >= 0
+				&& joined.indexOf("stored modules restored: 0 of") < 0;
+			var reusedBodies = joined.indexOf("stored bodies decoded:") >= 0
+				&& joined.indexOf("stored bodies decoded: 0 of") < 0;
+			expect(reusedModules || reusedBodies,
+				'cold $target project seeds from StdlibStoreBuild base cache:\n' + joined);
+			if (target == "hlc") {
+				var coldDir = coldOutput + ".c", seededDir = seededOutput + ".c";
+				var coldFiles = FileSystem.readDirectory(coldDir), seededFiles = FileSystem.readDirectory(seededDir);
+				coldFiles.sort(Reflect.compare);
+				seededFiles.sort(Reflect.compare);
+				expect(coldFiles.join("\n") == seededFiles.join("\n") && coldFiles.length > 0,
+					'seeded hlc build emits the same C file set as a cold build');
+				for (name in coldFiles)
+					expect(File.getBytes(Path.join([seededDir, name]))
+						.compare(File.getBytes(Path.join([coldDir, name]))) == 0,
+						'seeded hlc build C file $name is byte-identical to a cold build');
+			} else {
+				expect(File.getBytes(seededOutput).compare(File.getBytes(coldOutput)) == 0,
+					'seeded $target build output is byte-identical to a cold build');
+				if (target == "hl")
+					expect(Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [seededOutput]) == 7,
+						"seeded hl build runs with expected exit code");
+			}
+		}
 	}
 
 	/** One build in a session of its own, as a process of its own runs it, with the store in `root`. */

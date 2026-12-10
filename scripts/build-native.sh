@@ -17,3 +17,11 @@ cmake --build --preset "$preset"
 if [[ -f "$root_dir/vendor/nativekit/.tools/emsdk/emsdk_env.sh" ]]; then
 	bash "$root_dir/scripts/build-web-sdk.sh"
 fi
+
+# Optional: stage the SDK's prebuilt stdlib base build cache (<sdk>/build-cache).
+# Opt-in so everyday native builds stay fast (set HAXEON_BUILD_STDLIB_CACHE=1 or =all).
+if [[ ${HAXEON_BUILD_STDLIB_CACHE:-0} == all ]]; then
+	bash "$root_dir/scripts/build-stdlib-cache.sh" --all-targets
+elif [[ ${HAXEON_BUILD_STDLIB_CACHE:-0} == 1 ]]; then
+	bash "$root_dir/scripts/build-stdlib-cache.sh"
+fi

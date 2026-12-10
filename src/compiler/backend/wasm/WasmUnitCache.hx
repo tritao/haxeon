@@ -174,7 +174,7 @@ class WasmUnitCache {
 	 */
 	public function finalize(module:WasmModule):Void {
 		for (entry in pending) {
-			var fn = module.functions[entry.functionIndex];
+			var fn = module.functionAt(entry.functionIndex);
 			var bytes = WasmEncoder.encodeFunctionBody(fn);
 			if (entry.previous != null && entry.previous.bytes.compare(bytes) != 0)
 				throw new InternalError('--check-reuse: cached Wasm unit for ${entry.name} differs from fresh lowering');
