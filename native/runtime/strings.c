@@ -296,13 +296,53 @@ HL_PRIM int HL_NAME(__string_length)( vstring *value ) {
 }
 DEFINE_PRIM(_I32,__string_length,_STRING);
 
+static inline bool realtime_ustr_equal( const uchar *a, const uchar *b, int len ) {
+	if( a == b || len == 0 ) return true;
+	size_t n = (size_t)len * sizeof(uchar);
+	const unsigned char *pa = (const unsigned char*)a;
+	const unsigned char *pb = (const unsigned char*)b;
+	if( n <= 8 ) {
+		if( n >= 4 ) {
+			uint32_t a0, b0, a1, b1;
+			memcpy(&a0, pa, 4); memcpy(&b0, pb, 4);
+			memcpy(&a1, pa + n - 4, 4); memcpy(&b1, pb + n - 4, 4);
+			return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+		}
+		return a[0] == b[0];
+	}
+	if( n <= 16 ) {
+		uint64_t a0, b0, a1, b1;
+		memcpy(&a0, pa, 8); memcpy(&b0, pb, 8);
+		memcpy(&a1, pa + n - 8, 8); memcpy(&b1, pb + n - 8, 8);
+		return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+	}
+	if( n <= 32 ) {
+		uint64_t a0, b0, a1, b1;
+		memcpy(&a0, pa, 8); memcpy(&b0, pb, 8);
+		memcpy(&a1, pa + 8, 8); memcpy(&b1, pb + 8, 8);
+		if( ((a0 ^ b0) | (a1 ^ b1)) != 0 ) return false;
+		memcpy(&a0, pa + n - 16, 8); memcpy(&b0, pb + n - 16, 8);
+		memcpy(&a1, pa + n - 8, 8); memcpy(&b1, pb + n - 8, 8);
+		return ((a0 ^ b0) | (a1 ^ b1)) == 0;
+	}
+	uint64_t a0, b0, a1, b1;
+	memcpy(&a0, pa, 8); memcpy(&b0, pb, 8);
+	memcpy(&a1, pa + n - 8, 8); memcpy(&b1, pb + n - 8, 8);
+	if( ((a0 ^ b0) | (a1 ^ b1)) != 0 ) return false;
+	return memcmp(pa + 8, pb + 8, n - 16) == 0;
+}
+
 HL_PRIM bool HL_NAME(__string_equal)( vstring *left, vstring *right ) {
 	// The same text, held by one String or by two that share their code units (map keys), is equal without being read.
 	if( left == right ) return true;
 	if( left == NULL || right == NULL ) return false;
-	if( left->bytes == right->bytes ) return left->length == right->length;
-	return left->length == right->length
-		&& (left->length == 0 || memcmp(left->bytes, right->bytes, left->length * sizeof(uchar)) == 0);
+	if( left->length != right->length ) return false;
+	if( left->bytes == right->bytes ) return true;
+	if( left->t == hl_string_type && right->t == hl_string_type && hl_string_type->obj->nfields == 3 ) {
+		int lh = left->hash, rh = right->hash;
+		if( lh != 0 && rh != 0 && lh != rh ) return false;
+	}
+	return realtime_ustr_equal(left->bytes, right->bytes, left->length);
 }
 DEFINE_PRIM(_BOOL,__string_equal,_STRING _STRING);
 
