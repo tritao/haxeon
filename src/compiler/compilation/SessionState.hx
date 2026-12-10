@@ -151,8 +151,14 @@ class SessionState {
 	/** Persisted per-function lowered C units (`hlc-units`), loaded lazily only when the C backend runs. */
 	public var storedHlcUnits(default, null):compiler.query.StoredBackendUnits;
 
+	/** Persisted build-level HLC manifest (`hlc-manifest`), loaded lazily only when the C backend runs. */
+	public var storedHlcManifest(default, null):compiler.backend.c.StoredHlcManifest;
+
 	/** Persisted per-function encoded Wasm bodies (`wasm-units`), loaded lazily only when the Wasm backend runs. */
 	public var storedWasmUnits(default, null):compiler.query.StoredBackendUnits;
+
+	/** Persisted build-level Wasm manifest (`wasm-manifest`), loaded lazily only when the Wasm backend runs. */
+	public var storedWasmManifest(default, null):compiler.backend.wasm.StoredWasmManifest;
 
 	/** What the builds are made from, as the database's inputs (`BuildInputs`). */
 	public var inputs(default, null):BuildInputs;
@@ -481,7 +487,9 @@ class SessionState {
 			buildResults = queries.register(new BuildResults());
 			storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions));
 			storedHlcUnits = queries.register(new compiler.query.StoredBackendUnits("hlc-units", true));
+			storedHlcManifest = queries.register(new compiler.backend.c.StoredHlcManifest(functions));
 			storedWasmUnits = queries.register(new compiler.query.StoredBackendUnits("wasm-units", true));
+			storedWasmManifest = queries.register(new compiler.backend.wasm.StoredWasmManifest(functions));
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;
@@ -489,7 +497,9 @@ class SessionState {
 			buildResults = sharing.buildResults;
 			storedPipelineSnapshot = sharing.storedPipelineSnapshot;
 			storedHlcUnits = sharing.storedHlcUnits;
+			storedHlcManifest = sharing.storedHlcManifest;
 			storedWasmUnits = sharing.storedWasmUnits;
+			storedWasmManifest = sharing.storedWasmManifest;
 			purity = sharing.purity;
 			storedPurity = sharing.storedPurity;
 			inputs = sharing.inputs;

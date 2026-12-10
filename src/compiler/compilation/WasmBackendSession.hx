@@ -4,6 +4,7 @@ import compiler.abi.RuntimeAbi;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
+import compiler.backend.wasm.WasmBuildManifest;
 import compiler.backend.wasm.WasmPatch.WasmPatchArtifact;
 import compiler.backend.wasm.WasmPatch.WasmPatchState;
 import compiler.compilation.BackendArtifact;
@@ -77,10 +78,63 @@ class WasmBackendSession implements BackendSession {
 		compiler.ir.analysis.IrReachability.IrReachabilityReport.report("final program", ir);
 		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Sys.time() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
-		var last = lastBytes,
-			compiled = new WasmBackend().compileWithCache(ir, options(context),
-				context.options.keepSession ? context.state.storedWasmUnits : null),
+		var opts = options(context);
+		var manifestStore = context.options.keepSession ? context.state.storedWasmManifest : null;
+		var manifestDigest = manifestStore != null ? WasmBuildManifest.computeDigest(ir, opts,
+			opts.sources != null ? context.sourcesKey() : "") : null;
+		var previousManifest = manifestStore != null ? manifestStore.current() : null;
+		var manifestHit = previousManifest != null && manifestDigest != null
+			&& previousManifest.matches(manifestDigest, ir.functions) ? previousManifest : null;
+		var last = lastBytes;
+		if (manifestHit != null && !context.options.checkReuse) {
+			var bytes = manifestHit.bytes();
+			lastBytes = bytes;
+			// Unchanged: the module is the bytes of the one this session built last.
+			var unchanged = last != null && last.compare(bytes) == 0;
+			var builtAt = Sys.time() * 1000.0;
+			if (token != null)
+				token.check();
+			return {
+				artifact: WasmBuild({bytes: bytes}),
+				assembler: null,
+				abi: abi,
+				reloadReasons: [],
+				changedFunctions: [],
+				requiresReload: false,
+				unchanged: unchanged,
+				baseRevision: 0,
+				revision: 1,
+				moduleFunctions: ir.functions.length,
+				moduleNatives: ir.natives.length,
+				linkedFunctions: manifestHit.reusedFunctions,
+				movedFunctions: 0,
+				timings: noTimings,
+				abiPlanningDoneAt: abiPlanningDoneAt,
+				backendAssemblyDoneAt: builtAt,
+				patchEncodingDoneAt: builtAt,
+				assemblerCopyMs: 0.0,
+				snapshotAttachmentMs: 0.0,
+				allocationPhases: [
+					AllocationMeter.delta("abi", allocationAtStart, allocationAfterAbi),
+					AllocationMeter.delta("wasm-manifest-reuse", allocationAfterAbi, AllocationMeter.sample())
+				]
+			};
+		}
+		var compiled = new WasmBackend().compileWithCache(ir, opts,
+			context.options.keepSession ? context.state.storedWasmUnits : null),
 			bytes = compiled.artifact.bytes;
+		if (manifestHit != null && context.options.checkReuse) {
+			var cachedBytes = manifestHit.bytes();
+			if (cachedBytes.compare(bytes) != 0)
+				throw new InternalError('--check-reuse: cached Wasm manifest output differs from fresh lowering (${cachedBytes.length} -> ${bytes.length} bytes)');
+		}
+		if (manifestStore != null && manifestDigest != null) {
+			if (manifestHit != null)
+				manifestStore.record(manifestHit);
+			else
+				manifestStore.record(new WasmBuildManifest(WasmBuildManifest.FORMAT, manifestDigest,
+					ir.functions.copy(), ir.functions.length, bytes));
+		}
 		lastBytes = bytes;
 		// Unchanged: the module is the bytes of the one this session built last.
 		var unchanged = last != null && last.compare(bytes) == 0;

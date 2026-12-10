@@ -8,13 +8,14 @@ import haxe.io.Bytes;
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 /**
- * Verifies persisted per-unit backend caching (`StoredBackendUnits`) across compiler restarts for HLC (`hlc-units`) and
- * Wasm (`wasm-units`, both `wasm32` and `wasm-gc`):
- *   - Unchanged restart produces byte-identical output, reuses cached lowered units (`linkedFunctions > 0`), and writes no
- *     spurious store delta (`changedSinceSave() == false`).
- *   - Editing one function in a multi-module program invalidates only the affected unit(s), reuses the remaining lowered
- *     units, and produces output byte-identical to a fresh cold build (verified with `--check-reuse` as well).
- *   - Lazy loading ensures a HashLink restart does not eagerly deserialize `hlc-units` or `wasm-units`.
+ * Verifies persisted backend build manifests (`hlc-manifest`, `wasm-manifest`) and per-unit caches (`hlc-units`,
+ * `wasm-units`) across compiler restarts for HLC, `wasm32`, and `wasm-gc`:
+ *   - Unchanged (settled) restart hits the persisted manifest without touching per-unit caches, produces byte-identical
+ *     output, writes 0 store delta (`changedSinceSave() == false`), and passes `--check-reuse` against full lowering.
+ *   - Body edit invalidates the manifest cleanly, falls back to `StoredBackendUnits` to reuse unchanged functions, produces
+ *     byte-identical output (including under `--check-reuse`), and delta segments reload cleanly into a settled manifest hit.
+ *   - Signature edit invalidates the manifest cleanly and produces byte-identical output (including under `--check-reuse`).
+ *   - Lazy loading ensures a HashLink restart does not eagerly deserialize any HLC or Wasm manifest or unit cache.
  */
 class BackendUnitCacheRestartMain {
 	static inline final IDENTITY = "backend-unit-cache-restart";
@@ -32,6 +33,16 @@ class BackendUnitCacheRestartMain {
 	static final EDITED_MATH_B =
 		"class MathB { public static function combine(x:Int, y:Int):Int return MathA.doubleAdd(x, y) + 19; "
 		+ "public static function scale(v:Int):Int return v * 3; }";
+
+	static final SIG_EDITED_SOURCES:Map<String, String> = [
+		"MathA.hx" => "class MathA { public static function doubleAdd(a:Int, b:Int, c:Int):Int return a * 2 + b + c; "
+			+ "public static function square(x:Int):Int return x * x; }",
+		"MathB.hx"
+			=> "class MathB { public static function combine(x:Int, y:Int):Int return MathA.doubleAdd(x, y, 1) + 7; "
+			+ "public static function scale(v:Int):Int return v * 3; }",
+		"Main.hx" => "function main():Int { var a = MathA.square(4); var b = MathB.combine(a, 5); "
+			+ "return MathB.scale(b) + MathA.doubleAdd(2, 3, 4); }"
+	];
 
 	static function main():Void {
 		testHlc();
@@ -51,21 +62,37 @@ class BackendUnitCacheRestartMain {
 
 		var store = cold.state.queries.save(IDENTITY + ":hlc", true).bytes();
 
-		// Unchanged restart: byte-identical files, all lowered functions reused, no spurious delta.
+		// Settled restart: hits hlc-manifest, skips hlc-units & full lowering, byte-identical output, 0 store delta.
 		var restarted = makeCompiler("hlc", [store]);
 		expect(restarted.storeLoaded, "hlc: store failed to load on restart");
+		expect(restarted.state.storedHlcManifest.isPendingLoad(),
+			"hlc: hlc-manifest should be lazy until backend runs");
 		expect(restarted.state.storedHlcUnits.isPendingLoad(), "hlc: hlc-units should be lazy until backend runs");
 		updateAll(restarted, SOURCES);
 		var restartedResult = restarted.compile("Main");
-		expect(!restarted.state.storedHlcUnits.isPendingLoad(), "hlc: hlc-units should load when HLC backend runs");
+		Sys.println('hlc: cold backend=${roundMs(coldResult.metrics.backendAssemblyMs)}ms, settled-restart backend=${roundMs(restartedResult.metrics.backendAssemblyMs)}ms');
+		expect(!restarted.state.storedHlcManifest.isPendingLoad(),
+			"hlc: hlc-manifest should load when HLC backend runs");
+		expect(restarted.state.storedHlcUnits.isPendingLoad(),
+			"hlc: hlc-units must stay deferred on a settled manifest hit");
+		expect(restarted.state.storedWasmManifest.isPendingLoad(),
+			"hlc: wasm-manifest must stay deferred during HLC build");
 		expect(restarted.state.storedWasmUnits.isPendingLoad(), "hlc: wasm-units must stay deferred during HLC build");
 		expectSameCFiles(coldFiles, restartedResult.artifact.c().files, "hlc unchanged restart");
 		expect(restartedResult.metrics.linkedFunctions > 0,
 			'hlc: restarted build reused ${restartedResult.metrics.linkedFunctions} units, expected > 0');
-		expect(!restarted.state.queries.changedKinds().contains("hlc-units"),
-			'hlc: unchanged restart dirtied hlc-units (changedKinds: ${restarted.state.queries.changedKinds().join(", ")})');
+		var changed = restarted.state.queries.changedKinds();
+		expect(!changed.contains("hlc-manifest") && !changed.contains("hlc-units"),
+			'hlc: settled restart dirtied backend store kinds (changedKinds: ${changed.join(", ")})');
 
-		// Edited restart: edit MathB.combine only.
+		// Verify --check-reuse on settled restart (manifest hit compared against fresh lowering).
+		var settledChecked = makeCompiler("hlc", [store]);
+		settledChecked.options = new CompileOptions({checkReuse: true});
+		updateAll(settledChecked, SOURCES);
+		var settledCheckedResult = settledChecked.compile("Main");
+		expectSameCFiles(coldFiles, settledCheckedResult.artifact.c().files, "hlc settled --check-reuse");
+
+		// Body-edited restart: edit MathB.combine only; manifest misses cleanly and falls back to hlc-units.
 		var editedSources = SOURCES.copy();
 		editedSources.set("MathB.hx", EDITED_MATH_B);
 
@@ -76,6 +103,8 @@ class BackendUnitCacheRestartMain {
 		var restartedEdited = makeCompiler("hlc", [store]);
 		updateAll(restartedEdited, editedSources);
 		var editedResult = restartedEdited.compile("Main");
+		expect(!restartedEdited.state.storedHlcUnits.isPendingLoad(),
+			"hlc: hlc-units should load when manifest misses on body edit");
 		expectSameCFiles(coldEditedFiles, editedResult.artifact.c().files, "hlc edited restart");
 		expect(editedResult.metrics.linkedFunctions > 0,
 			'hlc: edited restart reused ${editedResult.metrics.linkedFunctions} units, expected > 0');
@@ -89,16 +118,32 @@ class BackendUnitCacheRestartMain {
 		var checkedResult = checked.compile("Main");
 		expectSameCFiles(coldEditedFiles, checkedResult.artifact.c().files, "hlc edited --check-reuse");
 
-		// Delta segment save after edit should be smaller than whole store and reload cleanly.
+		// Delta segment save after edit should be smaller than whole store and reload cleanly into a settled manifest hit.
 		var delta = restartedEdited.state.queries.save(IDENTITY + ":hlc", false).bytes();
 		expect(delta.length < store.length,
 			'hlc: delta segment (${delta.length}) should be smaller than whole store (${store.length})');
 		var reloadedDelta = makeCompiler("hlc", [store, delta]);
 		updateAll(reloadedDelta, editedSources);
 		var deltaResult = reloadedDelta.compile("Main");
+		expect(reloadedDelta.state.storedHlcUnits.isPendingLoad(),
+			"hlc: delta settled restart should hit updated manifest without loading hlc-units");
 		expectSameCFiles(coldEditedFiles, deltaResult.artifact.c().files, "hlc delta restart");
 		expect(deltaResult.metrics.linkedFunctions == restartedResult.metrics.linkedFunctions,
 			'hlc: delta restart reused ${deltaResult.metrics.linkedFunctions}, expected ${restartedResult.metrics.linkedFunctions}');
+		var deltaChanged = reloadedDelta.state.queries.changedKinds();
+		expect(!deltaChanged.contains("hlc-manifest") && !deltaChanged.contains("hlc-units"),
+			'hlc: delta settled restart dirtied backend store kinds (changedKinds: ${deltaChanged.join(", ")})');
+
+		// Signature-edited restart: manifest invalidates cleanly and matches cold build (including --check-reuse).
+		var coldSigEdited = makeCompiler("hlc");
+		updateAll(coldSigEdited, SIG_EDITED_SOURCES);
+		var coldSigFiles = coldSigEdited.compile("Main").artifact.c().files;
+
+		var restartedSig = makeCompiler("hlc", [store]);
+		restartedSig.options = new CompileOptions({checkReuse: true});
+		updateAll(restartedSig, SIG_EDITED_SOURCES);
+		var sigResult = restartedSig.compile("Main");
+		expectSameCFiles(coldSigFiles, sigResult.artifact.c().files, "hlc signature edit --check-reuse");
 	}
 
 	static function testWasm(target:String):Void {
@@ -111,24 +156,39 @@ class BackendUnitCacheRestartMain {
 
 		var store = cold.state.queries.save(IDENTITY + ":" + target, true).bytes();
 
-		// Unchanged restart: byte-identical module, cached functions reused, no spurious delta.
+		// Settled restart: hits wasm-manifest, skips wasm-units & full lowering, byte-identical output, 0 store delta.
 		var restarted = makeCompiler(target, [store]);
 		expect(restarted.storeLoaded, '$target: store failed to load on restart');
+		expect(restarted.state.storedWasmManifest.isPendingLoad(),
+			'$target: wasm-manifest should be lazy until backend runs');
 		expect(restarted.state.storedWasmUnits.isPendingLoad(),
 			'$target: wasm-units should be lazy until backend runs');
 		updateAll(restarted, SOURCES);
 		var restartedResult = restarted.compile("Main");
-		expect(!restarted.state.storedWasmUnits.isPendingLoad(),
-			'$target: wasm-units should load when Wasm backend runs');
+		Sys.println('$target: cold backend=${roundMs(coldResult.metrics.backendAssemblyMs)}ms, settled-restart backend=${roundMs(restartedResult.metrics.backendAssemblyMs)}ms');
+		expect(!restarted.state.storedWasmManifest.isPendingLoad(),
+			'$target: wasm-manifest should load when Wasm backend runs');
+		expect(restarted.state.storedWasmUnits.isPendingLoad(),
+			'$target: wasm-units must stay deferred on a settled manifest hit');
+		expect(restarted.state.storedHlcManifest.isPendingLoad(),
+			'$target: hlc-manifest must stay deferred during Wasm build');
 		expect(restarted.state.storedHlcUnits.isPendingLoad(),
 			'$target: hlc-units must stay deferred during Wasm build');
 		expectSameBytes(coldBytes, restartedResult.artifact.wasm().bytes, '$target unchanged restart');
 		expect(restartedResult.metrics.linkedFunctions > 0,
 			'$target: restarted build reused ${restartedResult.metrics.linkedFunctions} units, expected > 0');
-		expect(!restarted.state.queries.changedKinds().contains("wasm-units"),
-			'$target: unchanged restart dirtied wasm-units (changedKinds: ${restarted.state.queries.changedKinds().join(", ")})');
+		var changed = restarted.state.queries.changedKinds();
+		expect(!changed.contains("wasm-manifest") && !changed.contains("wasm-units"),
+			'$target: settled restart dirtied backend store kinds (changedKinds: ${changed.join(", ")})');
 
-		// Edited restart: edit MathB.combine only.
+		// Verify --check-reuse on settled restart (manifest hit compared against fresh lowering).
+		var settledChecked = makeCompiler(target, [store]);
+		settledChecked.options = new CompileOptions({checkReuse: true});
+		updateAll(settledChecked, SOURCES);
+		var settledCheckedResult = settledChecked.compile("Main");
+		expectSameBytes(coldBytes, settledCheckedResult.artifact.wasm().bytes, '$target settled --check-reuse');
+
+		// Body-edited restart: edit MathB.combine only; manifest misses cleanly and falls back to wasm-units.
 		var editedSources = SOURCES.copy();
 		editedSources.set("MathB.hx", EDITED_MATH_B);
 
@@ -139,6 +199,8 @@ class BackendUnitCacheRestartMain {
 		var restartedEdited = makeCompiler(target, [store]);
 		updateAll(restartedEdited, editedSources);
 		var editedResult = restartedEdited.compile("Main");
+		expect(!restartedEdited.state.storedWasmUnits.isPendingLoad(),
+			'$target: wasm-units should load when manifest misses on body edit');
 		expectSameBytes(coldEditedBytes, editedResult.artifact.wasm().bytes, '$target edited restart');
 		expect(editedResult.metrics.linkedFunctions > 0,
 			'$target: edited restart reused ${editedResult.metrics.linkedFunctions} units, expected > 0');
@@ -152,16 +214,32 @@ class BackendUnitCacheRestartMain {
 		var checkedResult = checked.compile("Main");
 		expectSameBytes(coldEditedBytes, checkedResult.artifact.wasm().bytes, '$target edited --check-reuse');
 
-		// Delta segment save after edit should reload cleanly and reuse all units.
+		// Delta segment save after edit should reload cleanly into a settled manifest hit.
 		var delta = restartedEdited.state.queries.save(IDENTITY + ":" + target, false).bytes();
 		expect(delta.length < store.length,
 			'$target: delta segment (${delta.length}) should be smaller than whole store (${store.length})');
 		var reloadedDelta = makeCompiler(target, [store, delta]);
 		updateAll(reloadedDelta, editedSources);
 		var deltaResult = reloadedDelta.compile("Main");
+		expect(reloadedDelta.state.storedWasmUnits.isPendingLoad(),
+			'$target: delta settled restart should hit updated manifest without loading wasm-units');
 		expectSameBytes(coldEditedBytes, deltaResult.artifact.wasm().bytes, '$target delta restart');
 		expect(deltaResult.metrics.linkedFunctions == restartedResult.metrics.linkedFunctions,
 			'$target: delta restart reused ${deltaResult.metrics.linkedFunctions}, expected ${restartedResult.metrics.linkedFunctions}');
+		var deltaChanged = reloadedDelta.state.queries.changedKinds();
+		expect(!deltaChanged.contains("wasm-manifest") && !deltaChanged.contains("wasm-units"),
+			'$target: delta settled restart dirtied backend store kinds (changedKinds: ${deltaChanged.join(", ")})');
+
+		// Signature-edited restart: manifest invalidates cleanly and matches cold build (including --check-reuse).
+		var coldSigEdited = makeCompiler(target);
+		updateAll(coldSigEdited, SIG_EDITED_SOURCES);
+		var coldSigBytes = coldSigEdited.compile("Main").artifact.wasm().bytes;
+
+		var restartedSig = makeCompiler(target, [store]);
+		restartedSig.options = new CompileOptions({checkReuse: true});
+		updateAll(restartedSig, SIG_EDITED_SOURCES);
+		var sigResult = restartedSig.compile("Main");
+		expectSameBytes(coldSigBytes, sigResult.artifact.wasm().bytes, '$target signature edit --check-reuse');
 	}
 
 	static function testLazyLoadOnHashLink():Void {
@@ -175,11 +253,18 @@ class BackendUnitCacheRestartMain {
 		expect(restarted.storeLoaded, "hl: store failed to load");
 		updateAll(restarted, SOURCES);
 		restarted.compile("Main");
+		expect(restarted.state.storedHlcManifest.isPendingLoad(),
+			"hl: hlc-manifest must remain deferred on HashLink restart");
 		expect(restarted.state.storedHlcUnits.isPendingLoad(),
 			"hl: hlc-units must remain deferred on HashLink restart");
+		expect(restarted.state.storedWasmManifest.isPendingLoad(),
+			"hl: wasm-manifest must remain deferred on HashLink restart");
 		expect(restarted.state.storedWasmUnits.isPendingLoad(),
 			"hl: wasm-units must remain deferred on HashLink restart");
 	}
+
+	static inline function roundMs(ms:Float):Float
+		return Math.round(ms * 100) / 100;
 
 	static function makeCompiler(target:String, ?segments:Array<Bytes>):Compiler {
 		var stored = segments == null ? null : new StoredQueries(IDENTITY + ":" + target, segments);

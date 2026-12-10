@@ -2,7 +2,9 @@ package compiler.compilation;
 
 import compiler.abi.RuntimeAbi;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.c.HlcBuildManifest;
 import compiler.backend.c.HlcModule;
+import compiler.backend.c.HlcModule.HlcFile;
 import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
@@ -40,6 +42,43 @@ class HlcBackendSession implements BackendSession {
 		var allocationAtStart = AllocationMeter.sample();
 		var abi = RuntimeAbi.describe(ir), abiPlanningDoneAt = Sys.time() * 1000.0;
 		var allocationAfterAbi = AllocationMeter.sample();
+		var manifestStore = context.options.keepSession ? context.state.storedHlcManifest : null;
+		var manifestDigest = manifestStore != null ? HlcBuildManifest.computeDigest(ir,
+			context.options.inlineAllocation, context.sourcesKey(), context.state.lifetimeGroups) : null;
+		var previousManifest = manifestStore != null ? manifestStore.current() : null;
+		var manifestHit = previousManifest != null && manifestDigest != null
+			&& previousManifest.matches(manifestDigest, ir.functions) ? previousManifest : null;
+		if (manifestHit != null && !context.options.checkReuse) {
+			var cachedFiles = manifestHit.files();
+			var builtAt = Sys.time() * 1000.0;
+			if (token != null)
+				token.check();
+			return {
+				artifact: HashLinkCBuild({files: cachedFiles}),
+				assembler: null,
+				abi: abi,
+				reloadReasons: [],
+				changedFunctions: [],
+				requiresReload: false,
+				unchanged: false,
+				baseRevision: 0,
+				revision: 1,
+				moduleFunctions: manifestHit.moduleFunctions,
+				moduleNatives: manifestHit.moduleNatives,
+				linkedFunctions: manifestHit.reusedFunctions,
+				movedFunctions: 0,
+				timings: noTimings,
+				abiPlanningDoneAt: abiPlanningDoneAt,
+				backendAssemblyDoneAt: builtAt,
+				patchEncodingDoneAt: builtAt,
+				assemblerCopyMs: 0.0,
+				snapshotAttachmentMs: 0.0,
+				allocationPhases: [
+					AllocationMeter.delta("abi", allocationAtStart, allocationAfterAbi),
+					AllocationMeter.delta("hlc-manifest-reuse", allocationAfterAbi, AllocationMeter.sample())
+				]
+			};
+		}
 		var plain = HlPlainBuild.reachable(ir, context.options.checkReuse).program,
 			assembler = HlPlainBuild.assembler(false);
 		assembler.keepsProgram = true;
@@ -57,6 +96,20 @@ class HlcBackendSession implements BackendSession {
 			context.options.inlineAllocation);
 		var files = hlcModule.emit(context.options.keepSession ? context.state.storedHlcUnits : null,
 			context.options.checkReuse);
+		if (manifestHit != null && context.options.checkReuse) {
+			var diff = filesDifference(manifestHit.files(), files);
+			if (diff != null)
+				throw new compiler.core
+					.InternalError('--check-reuse: cached HLC manifest output differs from fresh lowering ($diff)');
+		}
+		if (manifestStore != null && manifestDigest != null) {
+			if (manifestHit != null)
+				manifestStore.record(manifestHit);
+			else
+				manifestStore.record(new HlcBuildManifest(HlcBuildManifest.FORMAT, manifestDigest,
+					ir.functions.copy(), assembly.module.functions.length, assembly.module.natives.length,
+					hlcModule.reusedFunctions + hlcModule.loweredFunctions, files));
+		}
 		var builtAt = Sys.time() * 1000.0;
 		return {
 			artifact: HashLinkCBuild({files: files}),
@@ -120,8 +173,10 @@ class HlcBackendSession implements BackendSession {
 			allocationPhases: []
 		};
 
-	public function difference(previous:BackendAssemblyResult, fresh:BackendAssemblyResult):Null<String> {
-		var left = BackendArtifacts.c(previous.artifact).files, right = BackendArtifacts.c(fresh.artifact).files;
+	public function difference(previous:BackendAssemblyResult, fresh:BackendAssemblyResult):Null<String>
+		return filesDifference(BackendArtifacts.c(previous.artifact).files, BackendArtifacts.c(fresh.artifact).files);
+
+	static function filesDifference(left:Array<HlcFile>, right:Array<HlcFile>):Null<String> {
 		if (left.length != right.length)
 			return "C file count " + left.length + " -> " + right.length;
 		for (index in 0...left.length)
