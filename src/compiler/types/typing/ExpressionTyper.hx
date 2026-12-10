@@ -486,6 +486,7 @@ class ExpressionTyper {
 		if (decl != null && decl.isStruct != true && decl.isAbstract != true && decl.isExtern != true
 			&& (decl.typeParameters == null || decl.typeParameters.length == 0)
 			&& !session.declarations.abstracts.exists(typeName)
+			&& !session.interfaceDecls.exists(typeName)
 			&& !hasNamedOrSpreadArgs(arguments)) {
 			var ctorKey = typeName + ".new";
 			var ctor = session.signatures.get(ctorKey);
@@ -507,6 +508,7 @@ class ExpressionTyper {
 							}
 				}
 				if (ok) {
+					MemberAccess.method(session, typeName, "new", span);
 					var mark = b.markExprs();
 					if (argTypes != null)
 						for (i in 0...expectedCount) {
@@ -516,8 +518,10 @@ class ExpressionTyper {
 							b.pushExpr(argId);
 						}
 					var argStart = b.commitExprs(mark);
+					var implicitCtor = !hasCtor
+						&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(decl);
 					var resType:CompilerType = TInstance(NominalKind.Class, DeclarationId.of(typeName), []);
-					var id = b.emitNewIds(typeName, hasCtor, argStart, expectedCount, resType, span);
+					var id = b.emitNewIds(typeName, hasCtor || implicitCtor, argStart, expectedCount, resType, span);
 					if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 						session.invalidateUnknownCall(scope);
 					return id;
