@@ -1356,6 +1356,9 @@ class IrVerifier {
 				if (!sameType(IrTypeTools.valueType(field.type), valueType))
 					throw new InternalError('Mismatched IR field "${objectType.name}.$fieldName": got $valueType, expected ${field.type}');
 			case IrOpcode.ArrayGet:
+				var aux = body.aux(row);
+				if (aux != 0 && aux != 1)
+					throw new InternalError('IR array read has invalid aux flag $aux');
 				expect(body, body.operand(row, 1), I32);
 				switch body.valueType(body.operand(row, 0)) {
 					case Array(element):
@@ -1364,6 +1367,9 @@ class IrVerifier {
 					default: throw new InternalError('IR array read requires an Array value');
 				}
 			case IrOpcode.ArraySet:
+				var aux = body.aux(row);
+				if (aux != 0 && aux != 1)
+					throw new InternalError('IR array write has invalid aux flag $aux');
 				expect(body, body.operand(row, 1), I32);
 				switch body.valueType(body.operand(row, 0)) {
 					case Array(element):
@@ -1421,7 +1427,8 @@ class IrVerifier {
 					case Enum(_):
 					default: throw new InternalError('IR enum field requires an enum value');
 				};
-				var enumDecl = enums.getById(body.valueSymbolId(enumOperand)), constructor = body.auxInt(row, 0),
+				var enumDecl = enums.getById(body.valueSymbolId(enumOperand)),
+					constructor = body.auxInt(row, 0),
 					field = body.auxInt(row, 1);
 				if (enumDecl == null || constructor < 0 || constructor >= enumDecl.cases.length)
 					throw new InternalError('Invalid IR enum field constructor');

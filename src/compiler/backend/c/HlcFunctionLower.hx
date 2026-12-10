@@ -657,7 +657,7 @@ class HlcFunctionLower {
 			case IrOpcode.ArrayGet:
 				var array = body.operand(row, 0), index = body.operand(row, 1);
 				requireArray(array);
-				if (!inRange(array, index))
+				if (body.aux(row) == 0 && !inRange(array, index))
 					line('if( (unsigned)${v(index)} >= (unsigned)${v(array)}->size ) hl_array_out_of_bounds(${v(array)},${v(index)});');
 				arrayBounds.prove(array, index);
 				var storage = integerStorageCType(body.valueType(array));
@@ -670,7 +670,7 @@ class HlcFunctionLower {
 				var array = body.operand(row, 0), index = body.operand(row, 1), value = body.operand(row, 2);
 				requireArray(array);
 				// A write stays inside the array, as a read does (ADR 0031).
-				if (!inRange(array, index))
+				if (body.aux(row) == 0 && !inRange(array, index))
 					line('if( (unsigned)${v(index)} >= (unsigned)${v(array)}->size ) hl_array_out_of_bounds(${v(array)},${v(index)});');
 				arrayBounds.prove(array, index);
 				var storage = integerStorageCType(body.valueType(array));

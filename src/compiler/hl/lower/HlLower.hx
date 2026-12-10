@@ -2254,8 +2254,8 @@ class HlLower {
 					instructions.emit(HlOp.ArraySet, requireRegister(array, registers),
 						requireRegister(index, registers), stored);
 				} else if (rawArrayShift(body.valueType(array)) != null)
-					lowerRawArrayWrite(array, index, requireRegister(value, registers), instructions, registers,
-						registerTypes);
+					lowerRawArrayWrite(array, index, requireRegister(value, registers), body.aux(row) != 0,
+						instructions, registers, registerTypes);
 				else
 					instructions.emit(HlOp.ArraySet, requireRegister(array, registers),
 						requireRegister(index, registers), requireRegister(value, registers));
@@ -3326,15 +3326,17 @@ class HlLower {
 	 * A pair proven in range with nothing but arithmetic in between skips the test. A call in between may shrink the array,
 	 * so `a[i] += f(x)` tests again after `f`, and raises if `f` removed the element.
 	 */
-	function lowerRawArrayWrite(array:IrValueId, index:IrValueId, source:Int, instructions:HlBodyBuilder,
-			registers:Array<Int>, registerTypes:Array<Int>):Void {
+	function lowerRawArrayWrite(array:IrValueId, index:IrValueId, source:Int, unchecked:Bool,
+			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
 		var body = requireBody();
 		var arrayType = body.valueType(array), elementShift = rawArrayShift(arrayType);
 		if (elementShift == null)
 			throw new InternalError("Inline array access requires an Int or Float array");
 		var arrayRegister = requireRegister(array, registers),
 			indexRegister = requireRegister(index, registers);
-		if (!arrayBounds.isProven(array, index)) {
+		if (unchecked)
+			arrayBounds.prove(array, index);
+		else if (!arrayBounds.isProven(array, index)) {
 			var outOfRange = freshLabel(),
 				inRange = freshLabel(),
 				size = temporaryRegister(IrType.I32, registerTypes),
