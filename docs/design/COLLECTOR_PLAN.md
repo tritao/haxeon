@@ -892,6 +892,35 @@ Eliminated the `gc_fwd_table` hash table and parallelized evacuation pin-discove
   - Peak RSS: `1,592 MB` (no-op) / `1,636 MB` (body edit) / `1,921 MB` (sig edit) — **`-215 to -229 MB`** below
     `EVAC=0`, with `server_live_bytes = 746.5 MB` and `0 B` growth.
 
+#### Progress (2026-12-10, Slice 3: synchronous empty-page reclaim around evacuation & `hl_type` size fast path)
+
+Closed the Peak RSS (`VmHWM`) gap on both the one-shot self-compile and the compile server (`vendor/hashlink/src/allocator.c`, `gc.c`, `gc_move.c`):
+
+- **Synchronous empty line-page reclaim (`gc_allocator_reclaim_empty_lines`)**: unlinks and unmaps already-empty
+  `MEM_KIND_DYNAMIC` / `MEM_KIND_NOPTR` line pages *before* Pass 2 allocates fresh evacuation destination pages, and
+  immediately unmaps emptied candidate pages right after Pass 4 (instead of leaving 7,000–10,000 dead 64 KB pages
+  resident for the async background sweeper while the mutator allocates). Eliminates the `VmHWM` high-water-mark spike.
+- **`gc_flush_mark` `hl_type` size fast path**: computes object size directly from `hl_type` (`HOBJ`/`HSTRUCT`
+  `rt->size`, `HENUM` `constructs[idx].size`, `HDYNOBJ`, `HFUN`, boxes) and removes the unnecessary `meta[line]`
+  prefetch. Confirmed empirically that the remaining `mark_ms` delta (`1,086 ms` vs `676 ms` default) is structural to
+  8-byte granule bitmap size (`18.6 MB` `mark_bmp` spilling L3 vs `3.5 MB` on fixed size classes), not `starts`/`ends`
+  lookups.
+- **Verification**: `test-gc-move-prereqs.sh`, `test-gc-move-stress.sh`, and `test-gc-lines.sh` (`HL_GC_LINES_VERIFY=1`)
+  all PASS; 1,138-source self-compile `.hl` output is 100% byte-identical.
+- **One-shot self-compile (clean, no `HL_GC_MEASURE`)**:
+  - Default VM: Peak RSS `1,381.3 MB`, wall `20.01 s`.
+  - `HL_GC_LINES=ON` Phase 5a Slice 3: Peak RSS **`1,341.7 MB`** (**`-39.6 MB` below default VM!**), wall `25.30 s`;
+    with `HL_GC_MEASURE=1`: Peak RSS dropped `-84.5 MB` vs Slice 2 (`1,585.0 -> 1,500.5 MB`), GC #4 mapped `726.4 MB`
+    (`-586.7 MB` vs default), End mapped `629.3 MB` (`-693.9 MB` vs default).
+- **Compile-Server Gate (`perf-guard.py --only=incremental --no-cache`)**:
+  - Steady-state Peak RSS (`no-op`): **`1,262 MB`** vs `1,454 MB` default (**`-192 MB` below default VM**, **`-545 MB`**
+    below `EVAC=0`!).
+  - `body edit 3` Peak RSS: **`1,268 MB`** vs `1,481 MB` default (**`-213 MB` below default VM**, **`-572 MB`** below
+    `EVAC=0`!).
+  - `signature edit` Peak RSS: **`1,778 MB`** (`-372 MB` vs `EVAC=0`, `-143 MB` vs Slice 2; vs `1,703 MB` default).
+  - `body_edit_instructions`: `0.906G` (`-0.45%` vs default); `body edit 6` wall `1.15 s` (vs `1.26 s` default); `cold`
+    wall `23.32 s` (vs `25.37 s` default); `server_live_bytes = 746.6 MB`.
+
 Estimate: 3–4 weeks. Risk: high; a wrong pin rule is memory corruption.
 
 ### Phase 5b: LXR without concurrency
