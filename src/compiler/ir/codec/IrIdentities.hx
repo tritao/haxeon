@@ -167,6 +167,36 @@ class IrIdentityWriter {
 		positionIndices.set(posId, index);
 		return index;
 	}
+
+	/** Interns `posId` if not yet present, avoiding `IrPosition` work on cache hits. */
+	inline function internPositionId(posId:Int):Void {
+		if (positionIndices.get(posId) < 0)
+			position(IrPosition.ofInt(posId));
+	}
+
+	/** Read-only lookup of a string already interned by `string`; safe from parallel workers once Phase 1 completes. */
+	inline function knownString(text:String):Int {
+		if (text.length == 0)
+			return emptyStringIndex;
+		var known = stringIndices.get(text);
+		return known != null ? known : -1;
+	}
+
+	/** Read-only lookup of a type id already interned by `type`. */
+	inline function knownType(id:Int):Int
+		return typeIndices.get(id);
+
+	/** Read-only lookup of a symbol id already interned by `symbol`. */
+	inline function knownSymbol(id:Int):Int
+		return symbolIndices.get(id);
+
+	/** Read-only lookup of an anchor id already interned by `anchor`. */
+	inline function knownAnchor(id:Int):Int
+		return anchorIndices.get(id);
+
+	/** Read-only lookup of a position int id already interned by `position`. */
+	inline function knownPosition(posId:Int):Int
+		return positionIndices.get(posId);
 }
 
 /**

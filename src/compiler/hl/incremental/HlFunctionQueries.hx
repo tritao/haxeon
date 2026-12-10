@@ -102,7 +102,7 @@ class HlFunctionQueries {
 			.persistLazyAs(compiler.ir.reuse.IrStageMemos.functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<HlLoweredFunction>((entry, _, output) -> store.write(entry,
 			output),
-			(input, _) -> store.read(input)),
+			(input, _) -> store.read(input)).withBatchSave(store.prepareBatch, store.finishBatch),
 			() -> store.segmentReader(), store));
 		loweredVisits = new compiler.ir.reuse.IrStageFacts.IrFactVisits<HlLoweredFunction>(lowered);
 		facts.printWith(compiler.hl.lower.HlLoweringView.SPACE, loweringAnswers);

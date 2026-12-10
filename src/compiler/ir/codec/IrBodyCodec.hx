@@ -32,6 +32,7 @@ import haxe.io.Bytes;
  * bindings, and lambda ordinals left out of every name (`IrTypeCodec.withoutOrdinals`). Its bytes are hashed, never read back.
  */
 @:nullSafety(Strict)
+@:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
 	public static inline final VERSION = 6;
@@ -105,13 +106,27 @@ class IrBodyCodec {
 	/** Minimum body size in bytes to attempt per-body LZ4 compression in `writeSharedCompressed`. */
 	static inline final COMPRESS_THRESHOLD = 128;
 
+	static inline final PARALLEL_MIN_BODIES = 64;
+	static inline final PARALLEL_BATCH_SIZE = 4096;
+
 	/**
 	 * Writes every body of `bodies` to `output` with `identities`, compressing bodies of at least `COMPRESS_THRESHOLD` bytes
-	 * individually with LZ4 fast mode (reusing two scratch buffers across the batch), followed by a compact uncompressed header
+	 * individually with LZ4 fast mode (reusing scratch buffers across the batch), followed by a compact uncompressed header
 	 * table so `decodeSharedHeader` can construct `IrFunction` metadata at load time without decompressing any body.
+	 *
+	 * When multiple worker threads are available on HashLink, encodes and compresses in bounded batches using a 3-phase
+	 * pipeline: Phase 1 interns all identities on the main thread in exact deterministic order; Phase 2 encodes and
+	 * LZ4-compresses each body in parallel using read-only identity lookups; Phase 3 writes the compressed payloads in order.
 	 */
 	public static function writeSharedCompressed(bodies:Array<IrBody>, identities:IrIdentityWriter,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		#if hl
+		var threads = bodies.length >= PARALLEL_MIN_BODIES ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads > 1) {
+			writeSharedCompressedParallel(bodies, identities, output, threads);
+			return;
+		}
+		#end
 		var codec = new IrBodyCodec(identities, true), fill = codec.fill;
 		#if hl
 		var rawScratch = haxe.io.Bytes.alloc(0), packedScratch = haxe.io.Bytes.alloc(0);
@@ -166,6 +181,159 @@ class IrBodyCodec {
 				target.setInt32(base + index * 4, headers[index]);
 		});
 	}
+
+	#if hl
+	static function writeSharedCompressedParallel(bodies:Array<IrBody>, identities:IrIdentityWriter,
+			output:compiler.query.QueryStore.QueryStoreWriter, threads:Int):Void {
+		var preCodec = new IrBodyCodec(identities, true);
+		var batchMeta:Array<Int> = [];
+		batchMeta.resize(PARALLEL_BATCH_SIZE * 4);
+		var batchKindStarts:Array<Int> = [];
+		batchKindStarts.resize(PARALLEL_BATCH_SIZE);
+		var batchKindLens:Array<Int> = [];
+		batchKindLens.resize(PARALLEL_BATCH_SIZE);
+		var batchKindData:Array<Int> = [];
+		var batchUncompressed:Array<Int> = [];
+		batchUncompressed.resize(PARALLEL_BATCH_SIZE);
+		var batchSlabs:Array<Null<Bytes>> = [];
+		batchSlabs.resize(PARALLEL_BATCH_SIZE);
+		var batchOffsets:Array<Int> = [];
+		batchOffsets.resize(PARALLEL_BATCH_SIZE);
+		var batchLengths:Array<Int> = [];
+		batchLengths.resize(PARALLEL_BATCH_SIZE);
+		var batchMissing:Array<Null<MissingIdentities>> = [];
+		batchMissing.resize(PARALLEL_BATCH_SIZE);
+		var headers:Array<Int> = [];
+		var total = bodies.length;
+		var batchStart = 0;
+		while (batchStart < total) {
+			var batchEnd = batchStart + PARALLEL_BATCH_SIZE;
+			if (batchEnd > total)
+				batchEnd = total;
+			var batchCount = batchEnd - batchStart;
+			batchKindData.truncate(0);
+			// Step 1 (main thread): intern only each body's meta (name, result) and kind.
+			for (localIdx in 0...batchCount)
+				preCodec.internMetaAndKind(bodies[batchStart + localIdx], batchMeta, localIdx * 4, batchKindData,
+					batchKindStarts, batchKindLens, localIdx);
+			// Step 2 (parallel workers): optimistically encode + LZ4-compress using read-only identity lookups.
+			// Bodies that hit any unseen identity record their missing IDs for deterministic main-thread interning.
+			var start = batchStart;
+			var metaData = batchMeta;
+			var kindData = batchKindData;
+			var kindStarts = batchKindStarts;
+			var kindLens = batchKindLens;
+			var uncompressedOut = batchUncompressed;
+			var slabsOut = batchSlabs;
+			var offsetsOut = batchOffsets;
+			var lengthsOut = batchLengths;
+			var missingOut = batchMissing;
+			compiler.core.Parallel.forEachWith(batchCount, threads, () -> new SharedCompressWorker(identities),
+				(localIdx, worker) -> {
+					worker.tryEncodeAndCompress(bodies[start + localIdx], metaData, localIdx * 4, kindData,
+						kindStarts[localIdx], kindLens[localIdx]);
+					uncompressedOut[localIdx] = worker.lastUncompressedSize;
+					slabsOut[localIdx] = worker.lastSlab;
+					offsetsOut[localIdx] = worker.lastOffset;
+					lengthsOut[localIdx] = worker.lastLength;
+					missingOut[localIdx] = worker.lastMissing;
+				}, 64);
+			// Step 3 (main thread): deterministically intern missing IDs in body order, collect retry indices, and append headers.
+			var retryIndices:Array<Int> = [];
+			for (localIdx in 0...batchCount) {
+				var missing = batchMissing[localIdx];
+				if (missing != null) {
+					var mTypes = missing.types;
+					if (mTypes != null)
+						for (t in mTypes)
+							identities.type(t);
+					var mStrings = missing.strings;
+					if (mStrings != null)
+						for (s in mStrings)
+							identities.string(s);
+					var mSymbols = missing.symbols;
+					if (mSymbols != null)
+						for (sym in mSymbols)
+							identities.symbol(sym);
+					var mAnchors = missing.anchors;
+					if (mAnchors != null)
+						for (a in mAnchors)
+							identities.anchor(a);
+					var mPositions = missing.positions;
+					if (mPositions != null)
+						for (p in mPositions)
+							identities.internPositionId(p);
+					batchMissing[localIdx] = null;
+					retryIndices.push(localIdx);
+				}
+			}
+			for (localIdx in 0...batchCount) {
+				var body = bodies[batchStart + localIdx];
+				var metaBase = localIdx * 4;
+				headers.push(batchMeta[metaBase]);
+				headers.push(batchMeta[metaBase + 1]);
+				headers.push(batchMeta[metaBase + 2]);
+				headers.push(batchMeta[metaBase + 3]);
+				var kindStart = batchKindStarts[localIdx], kindLen = batchKindLens[localIdx];
+				headers.push(kindLen);
+				for (k in 0...kindLen)
+					headers.push(batchKindData[kindStart + k]);
+				var argCount = body.argumentCount();
+				headers.push(argCount);
+				for (index in 0...argCount) {
+					var id = body.argument(index);
+					headers.push(id);
+					headers.push(identities.knownString(body.valueName(id)));
+					headers.push(identities.knownType(body.valueTypeId(id)));
+				}
+			}
+			// Step 4 (parallel workers): encode + LZ4-compress only the bodies that had unseen identities in Step 2.
+			var retryCount = retryIndices.length;
+			if (retryCount > 0) {
+				var retrySlabs:Array<Null<Bytes>> = [];
+				retrySlabs.resize(retryCount);
+				var retryOffsets:Array<Int> = [];
+				retryOffsets.resize(retryCount);
+				var retryLengths:Array<Int> = [];
+				retryLengths.resize(retryCount);
+				var retryUncompressed:Array<Int> = [];
+				retryUncompressed.resize(retryCount);
+				var retryThreads = retryCount >= PARALLEL_MIN_BODIES ? threads : 1;
+				compiler.core.Parallel.forEachWith(retryCount, retryThreads,
+					() -> new SharedCompressWorker(identities), (rIdx, worker) -> {
+						var localIdx = retryIndices[rIdx];
+						worker.encodeAndCompressExact(bodies[start + localIdx], metaData, localIdx * 4, kindData,
+							kindStarts[localIdx], kindLens[localIdx]);
+						retryUncompressed[rIdx] = worker.lastUncompressedSize;
+						retrySlabs[rIdx] = worker.lastSlab;
+						retryOffsets[rIdx] = worker.lastOffset;
+						retryLengths[rIdx] = worker.lastLength;
+					}, 64);
+				for (rIdx in 0...retryCount) {
+					var localIdx = retryIndices[rIdx];
+					batchUncompressed[localIdx] = retryUncompressed[rIdx];
+					batchSlabs[localIdx] = retrySlabs[rIdx];
+					batchOffsets[localIdx] = retryOffsets[rIdx];
+					batchLengths[localIdx] = retryLengths[rIdx];
+				}
+			}
+			// Step 5 (main thread): emit compressed payloads sequentially in exact deterministic order.
+			for (localIdx in 0...batchCount) {
+				var slab = batchSlabs[localIdx];
+				if (slab == null)
+					throw new InternalError("missing encoded IR body payload");
+				output.int(batchUncompressed[localIdx]);
+				output.bytesSlice(slab, batchOffsets[localIdx], batchLengths[localIdx]);
+				batchSlabs[localIdx] = null;
+			}
+			batchStart = batchEnd;
+		}
+		output.laidOut(headers.length * 4, (target, base) -> {
+			for (index in 0...headers.length)
+				target.setInt32(base + index * 4, headers[index]);
+		});
+	}
+	#end
 
 	/**
 	 * The function described by the compact header at byte offset `headerOffset` in `headers` (written by
@@ -257,6 +425,9 @@ class IrBodyCodec {
 	var ints = 0;
 	var floats = 0;
 	var strings = 0;
+	#if hl
+	var tryMissing:Null<MissingIdentities> = null;
+	#end
 
 	function new(identities:IrIdentityWriter, shared:Bool) {
 		this.identities = identities;
@@ -617,6 +788,567 @@ class IrBodyCodec {
 
 	inline function anchor(id:Int):Int
 		return identities.anchor(id);
+
+	#if hl
+	inline function firstPositionMissing(body:IrBody):Bool
+		return !body.edited && body.opcodes.length > 0 && identities.knownPosition(body.positions[0]) < 0;
+
+	/**
+	 * Fast-path missing-identity collector used when a body's first position is already known to be unseen: skips
+	 * `measureReadOnly`, header layout, and all byte writes, collecting only the unseen identities in deterministic order.
+	 */
+	function collectMissingOnly(body:IrBody):MissingIdentities {
+		var missing = new MissingIdentities();
+		var limit = body.valueLimit();
+		var named = this.named;
+		if (named.length < limit)
+			named.resize(limit);
+		for (index in 0...limit)
+			named[index] = false;
+		for (index in 0...body.argumentCount())
+			named[body.argument(index)] = true;
+		var outputsCol = body.outputs, operandPoolCol = body.operandPool;
+		var rowCount = body.opcodes.length;
+		for (row in 0...rowCount) {
+			var output = outputsCol[row];
+			if (output >= 0)
+				named[output] = true;
+		}
+		for (index in 0...operandPoolCol.length)
+			named[operandPoolCol[index]] = true;
+		for (index in 0...body.bindingCount())
+			named[body.bindingValue(index)] = true;
+
+		var valueTypesCol = body.valueTypes, valueNamesArr = body.valueNames;
+		for (id in 0...limit) {
+			if (!named[id])
+				continue;
+			var typeId = valueTypesCol[id];
+			if (typeId < 0)
+				throw new InternalError('IR body ${body.name} names value $id, which has no type');
+			if (identities.knownType(typeId) < 0)
+				missing.addType(typeId);
+			var vName = valueNamesArr[id];
+			if (identities.knownString(vName) < 0)
+				missing.addString(vName);
+		}
+		var opcodesCol = body.opcodes, posCol = body.positions;
+		var lastPosId = -1;
+		for (row in 0...rowCount) {
+			var op:IrOpcode = opcodesCol[row];
+			switch op.aux() {
+				case Plain, FloatIndex, IntRun:
+				case StringIndex:
+					var text = body.string(row);
+					if (identities.knownString(text) < 0)
+						missing.addString(text);
+				case TypeId:
+					var value = body.aux(row);
+					if (identities.knownType(value) < 0)
+						missing.addType(value);
+				case SymbolId:
+					var value = body.aux(row);
+					if (identities.knownSymbol(value) < 0)
+						missing.addSymbol(value);
+				case SymbolFlag:
+					var symId = body.aux(row) >> 1;
+					if (identities.knownSymbol(symId) < 0)
+						missing.addSymbol(symId);
+				case SymbolRun:
+					var symId = body.auxInt(row, 0);
+					if (identities.knownSymbol(symId) < 0)
+						missing.addSymbol(symId);
+			}
+			var posId = posCol[row];
+			if (posId != lastPosId) {
+				lastPosId = posId;
+				if (identities.knownPosition(posId) < 0)
+					missing.addPosition(posId);
+			}
+		}
+		for (index in 0...body.bindingCount()) {
+			var bId = body.bindingIdentity(index);
+			if (identities.knownString(bId) < 0)
+				missing.addString(bId);
+			var bName = body.bindingName(index);
+			if (identities.knownString(bName) < 0)
+				missing.addString(bName);
+			var bAnchor = body.bindingAnchor(index);
+			if (identities.knownAnchor(bAnchor) < 0)
+				missing.addAnchor(bAnchor);
+		}
+		return missing;
+	}
+
+	/** Step 1 (main thread): interns only `body.name`, `body.result`, and `body.kind`, recording `meta` and `kind`. */
+	function internMetaAndKind(body:IrBody, metaOut:Array<Int>, metaBase:Int, kindData:Array<Int>,
+			kindStarts:Array<Int>, kindLens:Array<Int>, localIdx:Int):Void {
+		metaOut[metaBase] = string(body.name);
+		metaOut[metaBase + 1] = type(body.result);
+		metaOut[metaBase + 2] = body.inlineHint ? 1 : 0;
+		metaOut[metaBase + 3] = body.retention;
+		var kindStart = kindData.length;
+		writeKind(kindData, body.kind);
+		kindStarts[localIdx] = kindStart;
+		kindLens[localIdx] = kindData.length - kindStart;
+	}
+
+	/**
+	 * Step 2 (worker thread): optimistically writes `body` into `bytes` using read-only identity lookups. If any identity
+	 * has not yet been interned, returns a `MissingIdentities` collector containing every unseen identity in deterministic
+	 * order; otherwise returns `null` (meaning `bytes` is complete and ready for LZ4 compression).
+	 */
+	function tryFillReadOnly(bytes:Bytes, base:Int):Null<MissingIdentities> {
+		var body = this.body;
+		if (body == null)
+			throw new InternalError("an IR body written before it was measured");
+		var named = this.named;
+		tryMissing = null;
+		writeHead(bytes, base, SHARED, lengths, offsets);
+		var at = base + offsets[META];
+		for (value in meta) {
+			bytes.setInt32(at, value);
+			at += 4;
+		}
+		at = base + offsets[KIND];
+		for (value in kind) {
+			bytes.setInt32(at, value);
+			at += 4;
+		}
+		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
+		var valueTypesCol = body.valueTypes, valueNamesArr = body.valueNames;
+		for (id in 0...namedLength) {
+			if (!named[id]) {
+				bytes.setInt32(types + id * 4, -1);
+				bytes.setInt32(names + id * 4, -1);
+				continue;
+			}
+			var typeId = valueTypesCol[id];
+			if (typeId < 0)
+				throw new InternalError('IR body ${body.name} names value $id, which has no type');
+			var tIdx = identities.knownType(typeId);
+			if (tIdx < 0)
+				noteMissing().addType(typeId);
+			else if (tryMissing == null)
+				bytes.setInt32(types + id * 4, tIdx);
+			var vName = valueNamesArr[id];
+			var sIdx = identities.knownString(vName);
+			if (sIdx < 0)
+				noteMissing().addString(vName);
+			else if (tryMissing == null)
+				bytes.setInt32(names + id * 4, sIdx);
+		}
+		var blockIds = base + offsets[BLOCK_IDS],
+			blockRows = base + offsets[BLOCK_ROWS],
+			opcodes = base + offsets[OPCODES],
+			outputs = base + offsets[OUTPUTS],
+			operandEnds = base + offsets[OPERAND_ENDS],
+			operands = base + offsets[OPERANDS],
+			auxes = base + offsets[AUXES],
+			positions = base + offsets[POSITIONS];
+		target = bytes;
+		intsAt = base + offsets[INTS];
+		floatsAt = base + offsets[FLOATS];
+		stringsAt = base + offsets[STRINGS];
+		ints = floats = strings = 0;
+		var lastPosId = -1, lastPosIdx = -1;
+		if (!body.edited) {
+			if (tryMissing == null) {
+				body.argumentIds.writeTo(bytes, base + offsets[ARGUMENTS]);
+				body.blockIds.writeTo(bytes, blockIds);
+				var blockCount = body.blockIds.length,
+					firstRows = body.blockFirstRows,
+					lastRows = body.blockLastRows;
+				for (block in 0...blockCount) {
+					var first = firstRows[block];
+					bytes.setInt32(blockRows + block * 4, first < 0 ? 0 : lastRows[block] - first + 1);
+				}
+				body.opcodes.writeTo(bytes, opcodes);
+				body.outputs.writeTo(bytes, outputs);
+				body.operandEnds.writeTo(bytes, operandEnds);
+				body.operandPool.writeTo(bytes, operands);
+			}
+			var rowCount = body.opcodes.length, posCol = body.positions;
+			for (row in 0...rowCount) {
+				var rowAt = row * 4;
+				var auxVal = tryAuxReadOnly(body, row);
+				if (tryMissing == null)
+					bytes.setInt32(auxes + rowAt, auxVal);
+				var posId = posCol[row];
+				var pIdx:Int;
+				if (posId == lastPosId) {
+					pIdx = lastPosIdx;
+				} else {
+					lastPosId = posId;
+					pIdx = identities.knownPosition(posId);
+					lastPosIdx = pIdx;
+					if (pIdx < 0)
+						noteMissing().addPosition(posId);
+				}
+				if (pIdx >= 0 && tryMissing == null)
+					bytes.setInt32(positions + rowAt, pIdx);
+			}
+		} else {
+			if (tryMissing == null) {
+				at = base + offsets[ARGUMENTS];
+				for (index in 0...body.argumentCount())
+					bytes.setInt32(at + index * 4, body.argument(index));
+			}
+			var written = 0, operandCount = 0;
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block), first = written;
+				while (row >= 0) {
+					var rowAt = written * 4;
+					if (tryMissing == null) {
+						bytes.set(opcodes + written, body.opcode(row));
+						bytes.setInt32(outputs + rowAt, body.output(row));
+						for (operand in 0...body.operandCount(row))
+							bytes.setInt32(operands + 4 * operandCount++, body.operand(row, operand));
+						bytes.setInt32(operandEnds + rowAt, operandCount);
+					}
+					var auxVal = tryAuxReadOnly(body, row);
+					if (tryMissing == null)
+						bytes.setInt32(auxes + rowAt, auxVal);
+					var posId = body.position(row).toInt();
+					var pIdx:Int;
+					if (posId == lastPosId) {
+						pIdx = lastPosIdx;
+					} else {
+						lastPosId = posId;
+						pIdx = identities.knownPosition(posId);
+						lastPosIdx = pIdx;
+						if (pIdx < 0)
+							noteMissing().addPosition(posId);
+					}
+					if (pIdx >= 0 && tryMissing == null)
+						bytes.setInt32(positions + rowAt, pIdx);
+					written++;
+					row = body.nextRow(row);
+				}
+				if (tryMissing == null) {
+					bytes.setInt32(blockIds + block * 4, body.blockId(block));
+					bytes.setInt32(blockRows + block * 4, written - first);
+				}
+			}
+		}
+		at = base + offsets[BINDINGS];
+		for (index in 0...body.bindingCount()) {
+			var bId = body.bindingIdentity(index);
+			var bIdIdx = identities.knownString(bId);
+			if (bIdIdx < 0)
+				noteMissing().addString(bId);
+			var bName = body.bindingName(index);
+			var bNameIdx = identities.knownString(bName);
+			if (bNameIdx < 0)
+				noteMissing().addString(bName);
+			var bAnchor = body.bindingAnchor(index);
+			var bAnchorIdx = identities.knownAnchor(bAnchor);
+			if (bAnchorIdx < 0)
+				noteMissing().addAnchor(bAnchor);
+			if (tryMissing == null) {
+				bytes.setInt32(at, bIdIdx);
+				bytes.setInt32(at + 4, bNameIdx);
+				bytes.setInt32(at + 8, body.bindingValue(index));
+				bytes.setInt32(at + 12, bAnchorIdx);
+				bytes.setInt32(at + 16, body.bindingScopeStart(index));
+				bytes.setInt32(at + 20, body.bindingScopeEnd(index));
+			}
+			at += 24;
+		}
+		var result = tryMissing;
+		tryMissing = null;
+		return result;
+	}
+
+	inline function noteMissing():MissingIdentities {
+		var m = tryMissing;
+		if (m == null)
+			tryMissing = m = new MissingIdentities();
+		return m;
+	}
+
+	inline function tryAuxReadOnly(body:IrBody, row:Int):Int {
+		var value = body.aux(row);
+		return switch body.opcode(row).aux() {
+			case Plain: value;
+			case FloatIndex:
+				if (tryMissing == null)
+					target.setDouble(floatsAt + floats * 8, body.float(row));
+				floats++;
+			case StringIndex:
+				var text = body.string(row);
+				var sIdx = identities.knownString(text);
+				if (sIdx < 0) {
+					noteMissing().addString(text);
+					0;
+				} else {
+					if (tryMissing == null)
+						target.setInt32(stringsAt + strings * 4, sIdx);
+					strings++;
+				}
+			case TypeId:
+				var tIdx = identities.knownType(value);
+				if (tIdx < 0) {
+					noteMissing().addType(value);
+					0;
+				} else
+					tIdx;
+			case SymbolId:
+				var symIdx = identities.knownSymbol(value);
+				if (symIdx < 0) {
+					noteMissing().addSymbol(value);
+					0;
+				} else
+					symIdx;
+			case SymbolFlag:
+				var symId = value >> 1;
+				var symIdx = identities.knownSymbol(symId);
+				if (symIdx < 0) {
+					noteMissing().addSymbol(symId);
+					0;
+				} else
+					symIdx << 1 | (value & 1);
+			case IntRun:
+				var start = ints;
+				if (tryMissing == null)
+					for (index in 0...body.runLength(row))
+						poolInt(body.auxInt(row, index));
+				start;
+			case SymbolRun:
+				var symId = body.auxInt(row, 0);
+				var symIdx = identities.knownSymbol(symId);
+				if (symIdx < 0) {
+					noteMissing().addSymbol(symId);
+					0;
+				} else {
+					var start = ints;
+					if (tryMissing == null) {
+						poolInt(symIdx);
+						for (index in 1...body.runLength(row))
+							poolInt(body.auxInt(row, index));
+					}
+					start;
+				}
+		};
+	}
+
+	/** Phase 2 (worker thread): measures `body` using pre-computed `meta` and `kind` without mutating `identities`. */
+	function measureReadOnly(body:IrBody, metaData:Array<Int>, metaBase:Int, kindData:Array<Int>, kindStart:Int,
+			kindLen:Int):Int {
+		this.body = body;
+		var limit = body.valueLimit();
+		var named = this.named;
+		if (named.length < limit)
+			named.resize(limit);
+		for (index in 0...limit)
+			named[index] = false;
+		this.namedLength = limit;
+		meta.truncate(0);
+		meta.push(metaData[metaBase]);
+		meta.push(metaData[metaBase + 1]);
+		meta.push(metaData[metaBase + 2]);
+		meta.push(metaData[metaBase + 3]);
+		kind.truncate(0);
+		for (k in 0...kindLen)
+			kind.push(kindData[kindStart + k]);
+		for (index in 0...body.argumentCount())
+			named[body.argument(index)] = true;
+		var rows = 0, operands = 0, ints = 0, floats = 0, strings = 0;
+		if (!body.edited) {
+			var opcodesCol = body.opcodes, outputsCol = body.outputs, operandPoolCol = body.operandPool;
+			rows = opcodesCol.length;
+			operands = operandPoolCol.length;
+			for (row in 0...rows) {
+				var output = outputsCol[row];
+				if (output >= 0)
+					named[output] = true;
+			}
+			for (index in 0...operands)
+				named[operandPoolCol[index]] = true;
+			if (body.floats.length > 0 || body.strings.length > 0 || body.ints.length > 0) {
+				for (row in 0...rows) {
+					var op:IrOpcode = opcodesCol[row];
+					switch op.aux() {
+						case FloatIndex: floats++;
+						case StringIndex: strings++;
+						case IntRun, SymbolRun: ints += body.runLength(row);
+						case Plain, TypeId, SymbolId, SymbolFlag:
+					}
+				}
+			}
+		} else {
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					rows++;
+					var output = body.output(row);
+					if (output.exists())
+						named[output] = true;
+					var count = body.operandCount(row);
+					operands += count;
+					for (operand in 0...count)
+						named[body.operand(row, operand)] = true;
+					switch body.opcode(row).aux() {
+						case FloatIndex: floats++;
+						case StringIndex: strings++;
+						case IntRun, SymbolRun: ints += body.runLength(row);
+						case Plain, TypeId, SymbolId, SymbolFlag:
+					}
+					row = body.nextRow(row);
+				}
+			}
+		}
+		for (index in 0...body.bindingCount())
+			named[body.bindingValue(index)] = true;
+
+		lengths[META] = meta.length;
+		lengths[KIND] = kind.length;
+		lengths[VALUE_TYPES] = limit;
+		lengths[VALUE_NAMES] = limit;
+		lengths[ARGUMENTS] = body.argumentCount();
+		lengths[BLOCK_IDS] = lengths[BLOCK_ROWS] = body.blockCount();
+		lengths[OPCODES] = lengths[OUTPUTS] = lengths[OPERAND_ENDS] = lengths[AUXES] = rows;
+		lengths[OPERANDS] = operands;
+		lengths[INTS] = ints;
+		lengths[FLOATS] = floats;
+		lengths[STRINGS] = strings;
+		lengths[POSITIONS] = rows;
+		lengths[BINDINGS] = body.bindingCount() * BINDING_STRIDE;
+		return place(lengths, offsets);
+	}
+
+	/** Phase 2 (worker thread): writes `body` into `bytes` using read-only identity lookups. */
+	function fillReadOnly(bytes:Bytes, base:Int):Void {
+		var body = this.body;
+		if (body == null)
+			throw new InternalError("an IR body written before it was measured");
+		var named = this.named;
+		writeHead(bytes, base, SHARED, lengths, offsets);
+		var at = base + offsets[META];
+		for (value in meta) {
+			bytes.setInt32(at, value);
+			at += 4;
+		}
+		at = base + offsets[KIND];
+		for (value in kind) {
+			bytes.setInt32(at, value);
+			at += 4;
+		}
+		var types = base + offsets[VALUE_TYPES], names = base + offsets[VALUE_NAMES];
+		var valueTypesCol = body.valueTypes, valueNamesArr = body.valueNames;
+		for (id in 0...namedLength) {
+			if (!named[id]) {
+				bytes.setInt32(types + id * 4, -1);
+				bytes.setInt32(names + id * 4, -1);
+				continue;
+			}
+			var typeId = valueTypesCol[id];
+			if (typeId < 0)
+				throw new InternalError('IR body ${body.name} names value $id, which has no type');
+			bytes.setInt32(types + id * 4, identities.knownType(typeId));
+			bytes.setInt32(names + id * 4, identities.knownString(valueNamesArr[id]));
+		}
+		var blockIds = base + offsets[BLOCK_IDS],
+			blockRows = base + offsets[BLOCK_ROWS],
+			opcodes = base + offsets[OPCODES],
+			outputs = base + offsets[OUTPUTS],
+			operandEnds = base + offsets[OPERAND_ENDS],
+			operands = base + offsets[OPERANDS],
+			auxes = base + offsets[AUXES],
+			positions = base + offsets[POSITIONS];
+		target = bytes;
+		intsAt = base + offsets[INTS];
+		floatsAt = base + offsets[FLOATS];
+		stringsAt = base + offsets[STRINGS];
+		ints = floats = strings = 0;
+		if (!body.edited) {
+			body.argumentIds.writeTo(bytes, base + offsets[ARGUMENTS]);
+			body.blockIds.writeTo(bytes, blockIds);
+			var blockCount = body.blockIds.length,
+				firstRows = body.blockFirstRows,
+				lastRows = body.blockLastRows;
+			for (block in 0...blockCount) {
+				var first = firstRows[block];
+				bytes.setInt32(blockRows + block * 4, first < 0 ? 0 : lastRows[block] - first + 1);
+			}
+			body.opcodes.writeTo(bytes, opcodes);
+			body.outputs.writeTo(bytes, outputs);
+			body.operandEnds.writeTo(bytes, operandEnds);
+			body.operandPool.writeTo(bytes, operands);
+			var rowCount = body.opcodes.length, posCol = body.positions;
+			var lastPosId = -1, lastPosIdx = -1;
+			for (row in 0...rowCount) {
+				var rowAt = row * 4;
+				bytes.setInt32(auxes + rowAt, auxReadOnly(body, row));
+				var posId = posCol[row];
+				if (posId != lastPosId) {
+					lastPosId = posId;
+					lastPosIdx = identities.knownPosition(posId);
+				}
+				bytes.setInt32(positions + rowAt, lastPosIdx);
+			}
+		} else {
+			at = base + offsets[ARGUMENTS];
+			for (index in 0...body.argumentCount())
+				bytes.setInt32(at + index * 4, body.argument(index));
+			var written = 0, operandCount = 0;
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block), first = written;
+				while (row >= 0) {
+					var rowAt = written * 4;
+					bytes.set(opcodes + written, body.opcode(row));
+					bytes.setInt32(outputs + rowAt, body.output(row));
+					for (operand in 0...body.operandCount(row))
+						bytes.setInt32(operands + 4 * operandCount++, body.operand(row, operand));
+					bytes.setInt32(operandEnds + rowAt, operandCount);
+					bytes.setInt32(auxes + rowAt, auxReadOnly(body, row));
+					bytes.setInt32(positions + rowAt, identities.knownPosition(body.position(row).toInt()));
+					written++;
+					row = body.nextRow(row);
+				}
+				bytes.setInt32(blockIds + block * 4, body.blockId(block));
+				bytes.setInt32(blockRows + block * 4, written - first);
+			}
+		}
+		at = base + offsets[BINDINGS];
+		for (index in 0...body.bindingCount()) {
+			bytes.setInt32(at, identities.knownString(body.bindingIdentity(index)));
+			bytes.setInt32(at + 4, identities.knownString(body.bindingName(index)));
+			bytes.setInt32(at + 8, body.bindingValue(index));
+			bytes.setInt32(at + 12, identities.knownAnchor(body.bindingAnchor(index)));
+			bytes.setInt32(at + 16, body.bindingScopeStart(index));
+			bytes.setInt32(at + 20, body.bindingScopeEnd(index));
+			at += 24;
+		}
+	}
+
+	function auxReadOnly(body:IrBody, row:Int):Int {
+		var value = body.aux(row);
+		return switch body.opcode(row).aux() {
+			case Plain: value;
+			case FloatIndex:
+				target.setDouble(floatsAt + floats * 8, body.float(row));
+				floats++;
+			case StringIndex:
+				target.setInt32(stringsAt + strings * 4, identities.knownString(body.string(row)));
+				strings++;
+			case TypeId: identities.knownType(value);
+			case SymbolId: identities.knownSymbol(value);
+			case SymbolFlag: identities.knownSymbol(value >> 1) << 1 | (value & 1);
+			case IntRun:
+				var start = ints;
+				for (index in 0...body.runLength(row))
+					poolInt(body.auxInt(row, index));
+				start;
+			case SymbolRun:
+				var start = ints;
+				poolInt(identities.knownSymbol(body.auxInt(row, 0)));
+				for (index in 1...body.runLength(row))
+					poolInt(body.auxInt(row, index));
+				start;
+		};
+	}
+	#end
 
 	/**
 	 * Lays out sections of `lengths` entries: each starts where the one before ends, on an 8-byte boundary, after the header and
@@ -1096,3 +1828,136 @@ private class IrKindReader {
 	inline function flag():Bool
 		return IrBodyReader.flag(next());
 }
+
+#if hl
+@:nullSafety(Strict)
+private class MissingIdentities {
+	public var types:Null<Array<Int>> = null;
+	public var strings:Null<Array<String>> = null;
+	public var symbols:Null<Array<Int>> = null;
+	public var anchors:Null<Array<Int>> = null;
+	public var positions:Null<Array<Int>> = null;
+
+	public function new() {}
+
+	public inline function addType(id:Int):Void {
+		var list = types;
+		if (list == null)
+			types = list = [];
+		list.push(id);
+	}
+
+	public inline function addString(text:String):Void {
+		var list = strings;
+		if (list == null)
+			strings = list = [];
+		list.push(text);
+	}
+
+	public inline function addSymbol(id:Int):Void {
+		var list = symbols;
+		if (list == null)
+			symbols = list = [];
+		list.push(id);
+	}
+
+	public inline function addAnchor(id:Int):Void {
+		var list = anchors;
+		if (list == null)
+			anchors = list = [];
+		list.push(id);
+	}
+
+	public inline function addPosition(id:Int):Void {
+		var list = positions;
+		if (list == null)
+			positions = list = [];
+		list.push(id);
+	}
+}
+
+@:nullSafety(Strict)
+@:allow(compiler.ir.codec.IrBodyCodec)
+private class SharedCompressWorker {
+	static inline final SLAB_SIZE = 262144;
+
+	final codec:IrBodyCodec;
+	var rawScratch:Bytes = Bytes.alloc(16384);
+	var packedScratch:Bytes = Bytes.alloc(16384);
+	var slab:Bytes = Bytes.alloc(SLAB_SIZE);
+	var slabPos:Int = 0;
+	public var lastUncompressedSize:Int = 0;
+	public var lastSlab:Null<Bytes> = null;
+	public var lastOffset:Int = 0;
+	public var lastLength:Int = 0;
+	public var lastMissing:Null<MissingIdentities> = null;
+
+	public function new(identities:IrIdentityWriter) {
+		codec = new IrBodyCodec(identities, true);
+	}
+
+	public function tryEncodeAndCompress(body:IrBody, metaData:Array<Int>, metaBase:Int, kindData:Array<Int>,
+			kindStart:Int, kindLen:Int):Void {
+		if (codec.firstPositionMissing(body)) {
+			lastMissing = codec.collectMissingOnly(body);
+			lastUncompressedSize = 0;
+			lastSlab = null;
+			lastOffset = 0;
+			lastLength = 0;
+			return;
+		}
+		var size = codec.measureReadOnly(body, metaData, metaBase, kindData, kindStart, kindLen);
+		if (rawScratch.length < size)
+			rawScratch = Bytes.alloc(size + (size >> 2));
+		var missing = codec.tryFillReadOnly(rawScratch, 0);
+		if (missing != null) {
+			lastMissing = missing;
+			lastUncompressedSize = 0;
+			lastSlab = null;
+			lastOffset = 0;
+			lastLength = 0;
+			return;
+		}
+		lastMissing = null;
+		compressRaw(size);
+	}
+
+	public function encodeAndCompressExact(body:IrBody, metaData:Array<Int>, metaBase:Int, kindData:Array<Int>,
+			kindStart:Int, kindLen:Int):Void {
+		var size = codec.measureReadOnly(body, metaData, metaBase, kindData, kindStart, kindLen);
+		if (rawScratch.length < size)
+			rawScratch = Bytes.alloc(size + (size >> 2));
+		codec.fillReadOnly(rawScratch, 0);
+		compressRaw(size);
+	}
+
+	inline function compressRaw(size:Int):Void {
+		if (size >= IrBodyCodec.COMPRESS_THRESHOLD) {
+			var maxPacked = portable.Lz4.maxCompressedSize(size);
+			if (packedScratch.length < maxPacked)
+				packedScratch = Bytes.alloc(maxPacked + (maxPacked >> 2));
+			var packedSize = portable.Lz4.compressInto(rawScratch, size, packedScratch, portable.Lz4.FAST);
+			if (packedSize > 0 && packedSize < size) {
+				lastUncompressedSize = size;
+				emitIntoSlab(packedScratch, packedSize);
+				return;
+			}
+		}
+		lastUncompressedSize = 0;
+		emitIntoSlab(rawScratch, size);
+	}
+
+	inline function emitIntoSlab(src:Bytes, len:Int):Void {
+		if (slabPos + len > slab.length) {
+			slab = Bytes.alloc(len > SLAB_SIZE ? len : SLAB_SIZE);
+			slabPos = 0;
+		}
+		if (len > 0)
+			slab.blit(slabPos, src, 0, len);
+		lastSlab = slab;
+		lastOffset = slabPos;
+		lastLength = len;
+		slabPos += len;
+	}
+}
+#end

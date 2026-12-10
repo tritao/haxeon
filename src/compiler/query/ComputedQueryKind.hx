@@ -232,30 +232,50 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		output.int(commonChanged);
 		output.int(commonComputed);
 		var previousSlot = -1;
+		var batchPrepare = codec != null ? codec.prepareSave : null;
+		var batchFinish = codec != null ? codec.finishSave : null;
+		if (codec != null && batchPrepare != null && written.length >= 64) {
+			var batchValues:Array<V> = [];
+			var batchStart = 0;
+			while (batchStart < written.length) {
+				var batchEnd = batchStart + 2048;
+				if (batchEnd > written.length)
+					batchEnd = written.length;
+				batchValues.truncate(0);
+				for (i in batchStart...batchEnd) {
+					var slot = written[i];
+					var value = values[slot];
+					if (value == null && lazy && lazyReaders[slot] != null)
+						value = decodeSlot(slot);
+					batchValues.push(value);
+				}
+				batchPrepare(batchValues);
+				try {
+					for (i in batchStart...batchEnd) {
+						var slot = written[i];
+						previousSlot = writeMemoHeader(output, slot, previousSlot, commonVerified, commonChanged,
+							commonComputed);
+						var value = batchValues[i - batchStart];
+						if (lazy) {
+							var section = output.beginSection();
+							codec.write(value, slot, output);
+							output.endSection(section);
+						} else
+							codec.write(value, slot, output);
+					}
+				} catch (error:haxe.Exception) {
+					if (batchFinish != null)
+						batchFinish();
+					throw error;
+				}
+				if (batchFinish != null)
+					batchFinish();
+				batchStart = batchEnd;
+			}
+			return;
+		}
 		for (slot in written) {
-			var nextSlot = slot == previousSlot + 1,
-				sameRevs = verifiedAt[slot] == commonVerified && changes[slot] == commonChanged
-					&& computedAt[slot] == commonComputed,
-				at = readsAt[slot],
-				unknownReads = at == QueryKindBase.UNKNOWN_READS,
-				hasReads = !unknownReads && at != 0 && pool[at] > 0;
-			var tag = (nextSlot ? compiler.query.QueryStore.QueryStoreWriter.MEMO_NEXT_SLOT : 0)
-				| (sameRevs ? compiler.query.QueryStore.QueryStoreWriter.MEMO_SAME_REVS : 0)
-				| (hasReads ? compiler.query.QueryStore.QueryStoreWriter.MEMO_HAS_READS : 0)
-				| (unknownReads ? compiler.query.QueryStore.QueryStoreWriter.MEMO_UNKNOWN_READS : 0);
-			output.int(tag);
-			if (!nextSlot)
-				output.int(slot);
-			if (!sameRevs) {
-				output.int(verifiedAt[slot]);
-				output.int(changes[slot]);
-				output.int(computedAt[slot]);
-			}
-			if (hasReads) {
-				var count = pool[at];
-				output.int(count);
-				output.ints(pool, at + 1, count);
-			}
+			previousSlot = writeMemoHeader(output, slot, previousSlot, commonVerified, commonChanged, commonComputed);
 			if (codec != null) {
 				var value = values[slot];
 				if (value == null && lazy && lazyReaders[slot] != null)
@@ -268,8 +288,35 @@ class ComputedQueryKind<V> extends QueryKindBase {
 					codec.write(value, slot, output);
 			} else if (fingerprint != null)
 				output.bytes(loadedFingerprints.get(slot) ?? fingerprint(values[slot]));
-			previousSlot = slot;
 		}
+	}
+
+	inline function writeMemoHeader(output:compiler.query.QueryStore.QueryStoreWriter, slot:Int, previousSlot:Int,
+			commonVerified:Int, commonChanged:Int, commonComputed:Int):Int {
+		var nextSlot = slot == previousSlot + 1,
+			sameRevs = verifiedAt[slot] == commonVerified && changes[slot] == commonChanged
+				&& computedAt[slot] == commonComputed,
+			at = readsAt[slot],
+			unknownReads = at == QueryKindBase.UNKNOWN_READS,
+			hasReads = !unknownReads && at != 0 && pool[at] > 0;
+		var tag = (nextSlot ? compiler.query.QueryStore.QueryStoreWriter.MEMO_NEXT_SLOT : 0)
+			| (sameRevs ? compiler.query.QueryStore.QueryStoreWriter.MEMO_SAME_REVS : 0)
+			| (hasReads ? compiler.query.QueryStore.QueryStoreWriter.MEMO_HAS_READS : 0)
+			| (unknownReads ? compiler.query.QueryStore.QueryStoreWriter.MEMO_UNKNOWN_READS : 0);
+		output.int(tag);
+		if (!nextSlot)
+			output.int(slot);
+		if (!sameRevs) {
+			output.int(verifiedAt[slot]);
+			output.int(changes[slot]);
+			output.int(computedAt[slot]);
+		}
+		if (hasReads) {
+			var count = pool[at];
+			output.int(count);
+			output.ints(pool, at + 1, count);
+		}
+		return slot;
 	}
 
 	/**

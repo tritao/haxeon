@@ -65,11 +65,20 @@ class QueryNames {
 class QueryValueCodec<V> {
 	public final write:(V, Int, QueryStoreWriter) -> Void;
 	public final read:(QueryStoreReader, Int) -> V;
+	public var prepareSave(default, null):Null<Array<V>->Void> = null;
+	public var finishSave(default, null):Null<() -> Void> = null;
 
 	public function new(@:escaping write:(V, Int, QueryStoreWriter) -> Void,
 			@:escaping read:(QueryStoreReader, Int) -> V) {
 		this.write = write;
 		this.read = read;
+	}
+
+	/** Registers optional batch prepare/finish hooks called by `ComputedQueryKind.save` around bounded batches of values. */
+	public function withBatchSave(@:escaping prepare:Array<V>->Void, @:escaping finish:() -> Void):QueryValueCodec<V> {
+		prepareSave = prepare;
+		finishSave = finish;
+		return this;
 	}
 }
 
@@ -280,14 +289,19 @@ class QueryStoreWriter {
 
 	/** Bytes a kind or table writes as they are, such as an encoding of its own: their length, then them, padded to four. */
 	public function bytes(value:Bytes):Void {
+		bytesSlice(value, 0, value.length);
+	}
+
+	/** Slice `[offset, offset + count)` of `value` written identically to `bytes`, without allocating a sub-buffer. */
+	public function bytesSlice(value:Bytes, offset:Int, count:Int):Void {
 		var digest = running;
 		if (digest != null)
-			digest.bytes(value);
+			digest.bytes(offset == 0 && count == value.length ? value : value.sub(offset, count));
 		var held = body;
 		if (held == null)
 			return;
-		raw(value.length);
-		var from = 0, padded = (value.length + 3) & ~3;
+		raw(count);
+		var from = 0, padded = (count + 3) & ~3;
 		while (from < padded) {
 			held = body;
 			if (held == null)
@@ -295,9 +309,9 @@ class QueryStoreWriter {
 			if (length == held.length)
 				held = startChunk(0);
 			var piece = padded - from < held.length - length ? padded - from : held.length - length,
-				copied = value.length - from < piece ? value.length - from : piece;
+				copied = count - from < piece ? count - from : piece;
 			if (copied > 0)
-				held.blit(length, value, from, copied);
+				held.blit(length, value, offset + from, copied);
 			if (copied < piece)
 				held.fill(length + copied, piece - copied, 0);
 			length += piece;
