@@ -16,20 +16,30 @@ import sys.FileSystem;
 import sys.io.File;
 import tools.LiveHostBuild;
 
+/** Parsed options for `haxeon dev package`. */
+typedef ReleasePackageOptions = {
+	final output:String;
+	final version:String;
+	final archive:Bool;
+	final stdlibCache:Bool;
+}
+
 /**
- * `haxeon dev package [--output=DIR] [--version=VERSION] [--no-archive]`: stages this checkout's release for the platform it runs
- * on, `DIR/haxeon-VERSION-PLATFORM/` (`DIR` is `out/release` by default), and archives it beside, as `.tar.gz` or, on Windows,
- * `.zip` (docs/DEVELOPMENT.md, Releases). The release is Haxeon's SDK (docs/design/SDK_LAYOUT.md), made in three steps:
+ * `haxeon dev package [--output=DIR] [--version=VERSION] [--no-archive] [--no-stdlib-cache]`: stages this checkout's release
+ * for the platform it runs on, `DIR/haxeon-VERSION-PLATFORM/` (`DIR` is `out/release` by default), and archives it beside, as
+ * `.tar.gz` or, on Windows, `.zip` (docs/DEVELOPMENT.md, Releases). The release is Haxeon's SDK (docs/design/SDK_LAYOUT.md),
+ * made in three steps:
  *
  * - the install: a copy of the checkout's out/sdk as its native build staged it (CMakeLists.txt, `haxeon-sdk`), which is the one
- *   definition of the layout, without what a release has of its own (its manifest and registry) and without the leftovers of
- *   publishing by rename;
+ *   definition of the layout, without what a release has of its own (its manifest, registry, and build cache) and without the
+ *   leftovers of publishing by rename;
  * - the named roots materialized: the standard library, the templates, and the registry, each first-party package published from
  *   the checkout's at its version (`publishRegistry`), at the relative roots the release's manifest names;
  * - what only a release has: the programs a checkout builds from the compiler's sources when a command needs them, prebuilt and
  *   stamped with the sources' digest (`AotCompiler.shipped`: the compiler's bytecode, with the pinned Haxe as the CLI builds the
- *   compiler in a checkout, and both flavors of the live development host, `LiveHostBuild`), LICENSE, NOTICE and README.md, and
- *   the manifest, which records that digest and names no `source`, which makes the directory a release (`build.HaxeonSdk`).
+ *   compiler in a checkout, and both flavors of the live development host, `LiveHostBuild`), a pre-warmed read-only stdlib base
+ *   build cache (`build-cache/`, via `StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE, NOTICE and README.md, and the
+ *   manifest, which records that digest and names no `source`, which makes the directory a release (`build.HaxeonSdk`).
  *
  * The compiler built ahead of time is in the install when `haxeon dev aot` built it from these sources; a stale one is an error,
  * as the release would never run it. The compiler's sources stay behind: every stamp must hold the digest the manifest records.
@@ -47,11 +57,12 @@ class ReleasePackage {
 	/** The jobs the live hosts' builds run, as a build's default. */
 	static inline final BUILD_JOBS = 4;
 
-	public static function run(arguments:Array<String>, home:String):Int {
+	public static function parseArguments(arguments:Array<String>, home:String):ReleasePackageOptions {
 		home = Path.normalize(home);
 		var output = Path.join([home, "out", "release"]),
 			version = project.PackageCompatibility.CURRENT_HAXEON,
-			archive = true;
+			archive = true,
+			stdlibCache = true;
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--output="))
 				output = absolute(argument.substr("--output=".length));
@@ -59,10 +70,34 @@ class ReleasePackage {
 				version = argument.substr("--version=".length);
 			else if (argument == "--no-archive")
 				archive = false;
+			else if (argument == "--no-stdlib-cache")
+				stdlibCache = false;
 			else
-				throw new InternalError('Usage: haxeon dev package [--output=DIR] [--version=VERSION] [--no-archive] (unexpected "$argument")');
+				throw new InternalError('Usage: haxeon dev package [--output=DIR] [--version=VERSION] [--no-archive] [--no-stdlib-cache] (unexpected "$argument")');
 		if (version == "" || ~/[\/\\\s]/.match(version))
 			throw new InternalError('Not a release version: "$version"');
+		return {
+			output: output,
+			version: version,
+			archive: archive,
+			stdlibCache: stdlibCache
+		};
+	}
+
+	/** Whether a top-level entry of the checkout's `out/sdk` should be copied into a staged release. */
+	public static function shouldCopySdkEntry(entry:String):Bool
+		return entry != HaxeonSdk.MANIFEST && entry != "registry" && entry != "build-cache" && entry != "queries";
+
+	/** Arguments passed to `StdlibStoreBuild.run` to pre-warm `<releaseRoot>/build-cache`. */
+	public static function stdlibCacheArguments(releaseRoot:String):Array<String>
+		return ["--output=" + HaxeonSdk.buildCache(releaseRoot), "--all-targets", "--build-mode=all"];
+
+	public static function run(arguments:Array<String>, home:String):Int {
+		home = Path.normalize(home);
+		var options = parseArguments(arguments, home),
+			output = options.output,
+			version = options.version,
+			archive = options.archive;
 
 		var sdk = HaxeonSdk.ofCheckout(home),
 			compilerSource = AotCompiler.sources(sdk),
@@ -88,7 +123,7 @@ class ReleasePackage {
 		cmake(home, ["-E", "make_directory", root]);
 		// Include the staged platform payloads with the host SDK files.
 		for (entry in FileSystem.readDirectory(sdk))
-			if (entry != HaxeonSdk.MANIFEST && entry != "registry")
+			if (shouldCopySdkEntry(entry))
 				cmake(home, [
 					"-E",
 					FileSystem.isDirectory(Path.join([sdk, entry])) ? "copy_directory" : "copy",
@@ -128,6 +163,11 @@ class ReleasePackage {
 			// A new file, not one with the build's own mode: a compiler's output is private to its user.
 			File.copy(program.path, Path.join([bin, program.name]));
 			File.saveContent(AotCompiler.stampOf(Path.join([bin, program.name])), digest + "\n");
+		}
+		if (options.stdlibCache) {
+			var cacheStatus = StdlibStoreBuild.run(stdlibCacheArguments(root), home);
+			if (cacheStatus != 0)
+				throw new InternalError('Failed to build stdlib build cache for release (exit $cacheStatus)');
 		}
 		// The stamps hold the digest of what the release holds: no source changed while it was made.
 		if (AotCompiler.sourcesDigest(sdk, compilerSource) != digest)

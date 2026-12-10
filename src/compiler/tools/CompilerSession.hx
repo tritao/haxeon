@@ -690,14 +690,30 @@ class CompilerSession {
 			defines: request.defines,
 			// Another set of passes is another session: caches (inlining, pipeline, lowering) hold their results.
 			options: request.options.baseKey(),
-			stdlib: request.stdlib,
-			interfaces: interfaces,
-			projections: projections
+			interfaces: [
+				for (item in interfaces)
+					{path: relocatableFfiPath(item.path, request.stdlib), text: item.text}
+			],
+			projections: [
+				for (item in projections)
+					{path: relocatableFfiPath(item.path, request.stdlib), text: item.text}
+			]
 		});
+
+	static function relocatableFfiPath(path:String, stdlib:String):String {
+		var normalizedPath = StringTools.replace(Path.normalize(path), "\\", "/"),
+			normalizedStdlib = StringTools.replace(Path.normalize(stdlib), "\\", "/");
+		if (normalizedStdlib != "" && !StringTools.endsWith(normalizedStdlib, "/"))
+			normalizedStdlib += "/";
+		if (normalizedStdlib != "" && StringTools.startsWith(normalizedPath, normalizedStdlib))
+			return "<stdlib>/" + normalizedPath.substr(normalizedStdlib.length);
+		return normalizedPath;
+	}
 
 	static function identityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
 			projections:Array<FfiProjectionSource>):String
 		return baseIdentityOf(request, interfaces, projections) + "\n--project--\n" + Json.stringify({
+			stdlib: request.stdlib,
 			options: request.options.key(),
 			exports: request.exports,
 			live: request.live,

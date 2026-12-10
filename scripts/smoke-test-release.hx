@@ -56,6 +56,12 @@ function main() {
 	var root = unpack(archive, Path.join([work, "unpacked"])), haxeon = Path.join([root, "bin", "haxeon" + SUFFIX]);
 	isolate(Path.join([work, "home"]));
 
+	var buildCache = Path.join([root, "build-cache"]);
+	if (!FileSystem.exists(buildCache) || !FileSystem.isDirectory(buildCache)
+		|| [for (entry in FileSystem.readDirectory(buildCache))
+		if (FileSystem.isDirectory(Path.join([buildCache, entry]))) entry].length == 0)
+		fail("the release does not include a prebuilt build-cache directory");
+
 	Sys.println("== haxeon --version");
 	var version = stdout("haxeon --version", haxeon, ["--version"], work);
 	Sys.println(version);

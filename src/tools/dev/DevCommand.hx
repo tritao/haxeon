@@ -42,7 +42,7 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *       command and the CLI run it while it is current (build.AotCompiler, AotBuild): what a release ships prebuilt.
  *       --no-publish leaves it in out/aot.
  *
- *   haxeon dev package [--output=DIR] [--version=VERSION] [--no-archive]
+ *   haxeon dev package [--output=DIR] [--version=VERSION] [--no-archive] [--no-stdlib-cache]
  *       Stage this checkout's release for this platform and archive it (ReleasePackage, docs/DEVELOPMENT.md, Releases).
  *
  *   haxeon dev build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]]
@@ -238,8 +238,8 @@ class DevCommand {
 				+ "; --no-publish: leave the executable in out/aot"
 		},
 		{
-			usage: "package [--output=DIR] [--version=VERSION] [--no-archive]",
-			summary: "Stage this platform's release in DIR (default out/release) and archive it"
+			usage: "package [--output=DIR] [--version=VERSION] [--no-archive] [--no-stdlib-cache]",
+			summary: "Stage this platform's release in DIR (default out/release) with a prebuilt stdlib cache and archive it"
 		},
 		{
 			usage: "build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]]",

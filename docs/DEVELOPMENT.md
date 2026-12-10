@@ -508,7 +508,7 @@ From a checkout with the native build done (`scripts/build-native.sh`, or `scrip
 
 ```sh
 scripts/haxeon dev aot                         # optional: the CLI and compiler built ahead of time, included when current
-scripts/haxeon dev package [--version=V] [--output=DIR] [--no-archive]
+scripts/haxeon dev package [--version=V] [--output=DIR] [--no-archive] [--no-stdlib-cache]
 scripts/haxeon scripts/smoke-test-release.hx out/release/haxeon-V-PLATFORM.tar.gz --aot   # --no-aot without it
 ```
 
@@ -518,7 +518,8 @@ definition of the layout), without its manifest and live registry; it materializ
 library, the templates, and the registry with each package published, its path dependencies on the others as version
 ranges, its submodules' files in it and its `publish.exclude` left out); and it adds what only a release has: the programs
 built from the compiler's sources (the compiler's bytecode with the pinned Haxe, `tools.CompilerExecutable` through the
-tool cache, and both live hosts with Haxeon, `tools.LiveHostBuild`), each stamped with the sources' digest, LICENSE,
+tool cache, and both live hosts with Haxeon, `tools.LiveHostBuild`), each stamped with the sources' digest, a pre-warmed
+read-only stdlib base build cache (`build-cache/`, via `tools.dev.StdlibStoreBuild`, unless `--no-stdlib-cache`), LICENSE,
 NOTICE and README.md, and the manifest recording that digest. It checks that the sources still have that digest, and
 archives the directory with `cmake -E tar`. The compiler's sources are not shipped. It changes nothing in the checkout's
 VM directory. A stale `haxeon-aot` is an error, since the release would never run it: rebuild it or remove it. The

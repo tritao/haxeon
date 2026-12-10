@@ -5,6 +5,7 @@ import compiler.tools.CompilerSession;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
+import tools.dev.ReleasePackage;
 import tools.dev.StdlibStoreBuild;
 
 /**
@@ -51,6 +52,7 @@ class StoredBuildResultMain {
 		testLayeredBaseStore(root);
 		testWithQueryStoreAutoDetection(root);
 		testStdlibStoreBuildSeeding(root);
+		testReleasePackageStdlibCache();
 		Sys.println("PASS: a query store answers an unchanged one-shot build, and builds again once an input or output changed");
 	}
 
@@ -324,13 +326,14 @@ class StoredBuildResultMain {
 		expect(storeDirs.length == StdlibStoreBuild.ALL_TARGETS.length,
 			'multi-target stdlib base cache keeps one store per target (expected ${StdlibStoreBuild.ALL_TARGETS.length}, got ${storeDirs.length})');
 
+		var relocatedStdlib = FileSystem.fullPath("stdlib");
 		function compileColdApp(target:String, output:String, extra:Array<String>):Array<String> {
 			var args = [
 				"--target=" + target,
 				"--build-mode=release",
 				"--entry=ColdApp",
 				"--root=" + coldAppDir,
-				"--stdlib=stdlib",
+				"--stdlib=" + relocatedStdlib,
 				"--verbosity=diagnostic",
 				"--output=" + output
 			];
@@ -386,6 +389,59 @@ class StoredBuildResultMain {
 						"seeded hl build runs with expected exit code");
 			}
 		}
+	}
+
+	/**
+	 * `ReleasePackage` pre-warms `<release>/build-cache` by default for all targets and build modes, supports opting out via
+	 * `--no-stdlib-cache`, and excludes any checkout-local `build-cache` / `queries` from the copied `out/sdk` entries.
+	 */
+	static function testReleasePackageStdlibCache():Void {
+		var home = "/checkout/haxeon";
+		var defaults = ReleasePackage.parseArguments([], home);
+		expect(defaults.output == Path.join([home, "out", "release"])
+			&& defaults.archive
+			&& defaults.stdlibCache,
+			"ReleasePackage defaults to archiving and building stdlib build-cache");
+
+		var optOut = ReleasePackage.parseArguments([
+			"--output=/tmp/rel",
+			"--version=0.4.0-rc.1",
+			"--no-archive",
+			"--no-stdlib-cache"
+		], home);
+		expect(optOut.output == "/tmp/rel"
+			&& optOut.version == "0.4.0-rc.1"
+			&& !optOut.archive
+			&& !optOut.stdlibCache,
+			"ReleasePackage parses --output, --version, --no-archive, and --no-stdlib-cache");
+
+		var rejected = false;
+		try {
+			ReleasePackage.parseArguments(["--unknown-flag"], home);
+		} catch (_:Dynamic) {
+			rejected = true;
+		}
+		expect(rejected, "ReleasePackage rejects unknown flags");
+
+		expect(!ReleasePackage.shouldCopySdkEntry("haxeon-sdk.toml")
+			&& !ReleasePackage.shouldCopySdkEntry("registry")
+			&& !ReleasePackage.shouldCopySdkEntry("build-cache")
+			&& !ReleasePackage.shouldCopySdkEntry("queries"),
+			"ReleasePackage skips checkout manifest, live registry, and checkout-local build-cache/queries");
+		expect(ReleasePackage.shouldCopySdkEntry("bin")
+			&& ReleasePackage.shouldCopySdkEntry("lib")
+			&& ReleasePackage.shouldCopySdkEntry("include")
+			&& ReleasePackage.shouldCopySdkEntry("cmake")
+			&& ReleasePackage.shouldCopySdkEntry("platforms"),
+			"ReleasePackage copies staged SDK payload directories");
+
+		var releaseRoot = "/tmp/rel/haxeon-0.4.0-linux-x86_64";
+		var cacheArgs = ReleasePackage.stdlibCacheArguments(releaseRoot);
+		var cacheOptions = StdlibStoreBuild.parseArguments(cacheArgs, "/ignored");
+		expect(cacheOptions.output == Path.join([releaseRoot, "build-cache"])
+			&& cacheOptions.targets.join(",") == StdlibStoreBuild.ALL_TARGETS.join(",")
+			&& cacheOptions.buildModes.join(",") == StdlibStoreBuild.ALL_BUILD_MODES.join(","),
+			"ReleasePackage stdlibCacheArguments builds <release>/build-cache for all targets and build modes");
 	}
 
 	/** One build in a session of its own, as a process of its own runs it, with the store in `root`. */
