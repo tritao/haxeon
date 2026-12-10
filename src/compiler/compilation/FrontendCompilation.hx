@@ -578,7 +578,6 @@ class FrontendCompilation {
 			context.state.irObjects.clear();
 			for (state in context.state.modules) {
 				state.units.releaseTyped();
-				state.functionEdges = null;
 				if (!context.livePatching) {
 					state.outline = null;
 					if (state.diagnostics.length == 0)

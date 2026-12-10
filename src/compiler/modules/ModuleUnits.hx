@@ -1,7 +1,9 @@
 package compiler.modules;
 
+import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.IrFunction;
+import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.TypedFunction;
 
 /**
@@ -94,6 +96,14 @@ class ModuleUnits {
 
 	var keyPathCount = 0;
 
+	/** How many units are generated helpers (`FunctionOriginKind.Helper`) or shared provider helpers (`ProviderOperations.sharedAcrossModules`). */
+	var helperCount = 0;
+
+	var sharedHelperCount = 0;
+
+	/** Incremented whenever a unit's typed function or IR is added, replaced or removed. */
+	public var version(default, null) = 0;
+
 	public function new()
 		units = [];
 
@@ -154,6 +164,14 @@ class ModuleUnits {
 	public inline function anyPending():Bool
 		return pendingCount > 0;
 
+	/** Whether a unit is a generated helper (`FunctionOriginKind.Helper`). */
+	public inline function anyHelpers():Bool
+		return helperCount > 0;
+
+	/** Whether a unit is a shared provider helper (`ProviderOperations.sharedAcrossModules`). */
+	public inline function anySharedHelpers():Bool
+		return sharedHelperCount > 0;
+
 	/** The names of the units that wait for their IR, sorted. */
 	public function pendingNames():Array<String> {
 		var result:Array<String> = [];
@@ -176,6 +194,12 @@ class ModuleUnits {
 	/** The typed function of `name`, typed at module revision `revision`, with the key path literals it uses. */
 	public function setTyped(name:String, fn:TypedFunction, revision:Int, keyPathUses:Null<Map<String, Bool>>):Void {
 		var unit = writable(name);
+		var previous = unit.typed;
+		if (previous != fn) {
+			helperCount += (isHelper(fn) ? 1 : 0) - (isHelper(previous) ? 1 : 0);
+			sharedHelperCount += (isSharedHelper(fn) ? 1 : 0) - (isSharedHelper(previous) ? 1 : 0);
+			version++;
+		}
 		unit.typed = fn;
 		unit.setTypedAt(revision);
 		keyPathCount += (keyPathUses != null ? 1 : 0) - (unit.keyPathUses != null ? 1 : 0);
@@ -187,6 +211,8 @@ class ModuleUnits {
 		var unit = ir != null ? writable(name) : units.get(name);
 		if (unit == null)
 			return;
+		if (unit.ir != ir)
+			version++;
 		unit.ir = ir;
 		if (ir == null)
 			release(name, unit);
@@ -226,6 +252,15 @@ class ModuleUnits {
 		var unit = units.get(name);
 		if (unit == null)
 			return;
+		var previous = unit.typed;
+		if (previous != null) {
+			if (isHelper(previous))
+				helperCount--;
+			if (isSharedHelper(previous))
+				sharedHelperCount--;
+		}
+		if (previous != null || unit.ir != null)
+			version++;
 		unit.typed = null;
 		unit.setTypedAt(0);
 		if (unit.keyPathUses != null)
@@ -276,6 +311,9 @@ class ModuleUnits {
 		pendingCount = 0;
 		madeCount = 0;
 		keyPathCount = 0;
+		helperCount = 0;
+		sharedHelperCount = 0;
+		version++;
 		for (name => unit in units) {
 			change(unit);
 			if (unit.empty())
@@ -294,7 +332,23 @@ class ModuleUnits {
 			madeCount++;
 		if (unit.keyPathUses != null)
 			keyPathCount++;
+		var fn = unit.typed;
+		if (fn != null) {
+			if (isHelper(fn))
+				helperCount++;
+			if (isSharedHelper(fn))
+				sharedHelperCount++;
+		}
 	}
+
+	static function isHelper(fn:Null<TypedFunction>):Bool
+		return fn != null && fn.originKind == FunctionOriginKind.Helper;
+
+	static function isSharedHelper(fn:Null<TypedFunction>):Bool
+		return fn != null && switch fn.role {
+			case ProviderFunction(_, operation): ProviderOperations.sharedAcrossModules(operation);
+			default: false;
+		};
 
 	public function copy():ModuleUnits {
 		var result = new ModuleUnits();
@@ -303,6 +357,9 @@ class ModuleUnits {
 		result.pendingCount = pendingCount;
 		result.madeCount = madeCount;
 		result.keyPathCount = keyPathCount;
+		result.helperCount = helperCount;
+		result.sharedHelperCount = sharedHelperCount;
+		result.version = version;
 		return result;
 	}
 

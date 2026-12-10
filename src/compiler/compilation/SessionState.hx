@@ -92,7 +92,7 @@ class SessionState {
 
 	/**
 	 * How many builds of this state pruned their modules: a module takes its last prune as it is only when that prune was the
-	 * previous one (`ModuleFunctionEdges.keptPrune`), so a module the program left for a while, or one a build that was not taken
+	 * previous one (`FrontendPrunePhase.keepsPrune`), so a module the program left for a while, or one a build that was not taken
 	 * pruned, is pruned again.
 	 */
 	public var prunes:Int = 0;
@@ -234,6 +234,11 @@ class SessionState {
 	public var programNames(default, null):ComputedQueryKind<compiler.semantic.ProgramNames>;
 
 	/**
+	 * The last settled prune of each module (`FrontendPrunePhase`), by module id (`BuildInputs.moduleId`), in the session's database.
+	 */
+	public var modulePrunes(default, null):ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>;
+
+	/**
 	 * The generic owner specializations the last builds typed, with what typing each produced (`OwnerSpecialization`), by the
 	 * specialization's symbol: put every build by the typer, the kept one while nothing it read changed (`RetainedFromPrevious`).
 	 * Every copy shares it.
@@ -292,8 +297,8 @@ class SessionState {
 			state.units.releaseTyped();
 			state.units.clearTypedBodies();
 			state.bodyReferences = [];
-			state.functionEdges = null;
 		}
+		modulePrunes.clear();
 		lastTypedProgram = null;
 		lastProgramFacts = null;
 		typedDeclarations = null;
@@ -314,10 +319,9 @@ class SessionState {
 	 * functions kept with their inputs. Changes the modules and the memos in place, as `releaseRetained` does.
 	 */
 	public function releaseGeneratedIr():Void {
-		for (state in modules) {
+		for (state in modules)
 			state.units.releaseIr();
-			state.functionEdges = null;
-		}
+		modulePrunes.clear();
 		irGeneration.clear();
 		irObjects.clear();
 		initializerInputs.clear();
@@ -493,6 +497,8 @@ class SessionState {
 				(left, right) -> left == right, null, moduleInputs.moduleName, true));
 			programNames = queries.register(new ComputedQueryKind<compiler.semantic.ProgramNames>("program-names",
 				(left, right) -> left == right, null, null, true));
+			modulePrunes = queries.register(new ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>("module-prunes",
+				(left, right) -> left == right, null, moduleInputs.moduleName, true));
 			ownerSpecializations = queries.register(new ComputedQueryKind<OwnerSpecialization>("owner-specializations",
 				(left, right) -> left == right, null, symbolName, true));
 			stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions,
@@ -521,6 +527,7 @@ class SessionState {
 			declarationKeys = sharing.declarationKeys;
 			moduleNames = sharing.moduleNames;
 			programNames = sharing.programNames;
+			modulePrunes = sharing.modulePrunes;
 			ownerSpecializations = sharing.ownerSpecializations;
 			stageMemos = sharing.stageMemos;
 			unitIrFacts = sharing.unitIrFacts;

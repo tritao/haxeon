@@ -126,13 +126,6 @@ class ModuleState {
 	/** The structures each unit the module holds met (`ModuleStructures`), or null for none. */
 	public var structures:Null<compiler.compilation.ModuleStructures> = null;
 
-
-	/**
-	 * What the publication's whole-program questions read of the units' typed functions and IR (`ModuleFunctionEdges`), or null
-	 * until they are asked: whoever changes a function of either marks it (`ModuleFunctionEdges.changed`).
-	 */
-	public var functionEdges:Null<compiler.compilation.ModuleFunctionEdges> = null;
-
 	public var dirty:Bool = true;
 	public var canonicalFunctions:Array<AstFunction> = [];
 	public var canonicalAllFunctions:Array<AstFunction> = [];
@@ -276,7 +269,6 @@ class ModuleState {
 		result.unindexedBodies = copyMap(unindexedBodies);
 		result.bodyReferences = copyMap(bodyReferences);
 		result.structures = structures == null ? null : structures.copy();
-		result.functionEdges = functionEdges == null ? null : functionEdges.copy();
 		result.dirty = dirty;
 		result.canonicalFunctions = canonicalFunctions;
 		result.canonicalAllFunctions = canonicalAllFunctions;

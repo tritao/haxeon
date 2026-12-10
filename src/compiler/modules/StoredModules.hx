@@ -436,7 +436,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		module.typingWarnings = stored.typingWarnings;
 		module.bodyReferences = stored.bodyReferences;
 		module.structures = stored.structures;
-		module.functionEdges = null;
 	}
 
 	/** Structural equality on persisted source-declaration headers (forwards to `StoredModuleCodec.sameModuleDeclarations`). */

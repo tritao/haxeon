@@ -7,6 +7,14 @@ import compiler.core.InternalError;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
 
+/** The last settled prune of a module, kept in `SessionState.modulePrunes` by module id. */
+typedef ModulePruneRecord = {
+	var prunedIn:Int;
+	final parseVersion:Int;
+	final unitsVersion:Int;
+	final kept:Null<Array<String>>;
+}
+
 /** What the prune of one module finds (`FrontendCompilation.pruneModule`). */
 typedef ModulePrune = {
 	/** The cached functions it drops. */
@@ -185,7 +193,7 @@ class FrontendPrunePhase {
 			var fn = holder.units.typed(name);
 			if (fn == null)
 				continue;
-			var edge = ModuleFunctionEdges.helperEdges(holder, facts, context.state.unitIrFacts).get(name),
+			var edge = ModuleFunctionEdges.helperEdge(holder, name, facts, context.state.unitIrFacts),
 				helpers = edge == null ? null : edge.uses;
 			if (helpers != null)
 				for (helper in helpers)
@@ -338,7 +346,7 @@ class FrontendPrunePhase {
 	}
 
 	/**
-	 * Takes the module's last prune as it is (`ModuleFunctionEdges.keptPrune`) when what it read of this build is as it was: none of
+	 * Takes the module's last prune as it is (`SessionState.modulePrunes`) when what it read of this build is as it was: none of
 	 * the generated functions it kept (those with an origin, `applyPrune` holds it to that), nor their origins, was typed again or
 	 * invalidated, each specialization and shared helper among them is still one of the program's units (`ProgramUnits`; a shared
 	 * helper kept only for its origin makes the module prune in full), and the specialized owners they are members of are still the program's. The kept
@@ -346,34 +354,39 @@ class FrontendPrunePhase {
 	 */
 	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int, called:Map<String, Bool>,
 			reached:ProgramUnits.ProgramUnitsMark):Bool {
-		var kept = ModuleFunctionEdges.keptPrune(state, count);
-		if (kept == null || state.units.anyPending())
+		var moduleId = build.context.state.inputs.moduleId(state.name),
+			record = build.context.state.modulePrunes.kept(moduleId);
+		if (record == null || record.prunedIn != count - 1 || record.parseVersion != state.parseVersion
+			|| record.unitsVersion != state.units.version || state.units.anyPending())
 			return false;
-		var typedByName = build.typedByName,
-			invalidated = build.semanticAssembly.invalidated,
-			currentSpecializedOwners = build.currentSpecializedOwners;
-		for (name in kept) {
-			var fn = state.units.typed(name);
-			if (fn == null)
-				return false;
-			var origin = fn.origin;
-			if (typedByName.exists(name) || invalidated.exists(name) || origin == null || typedByName.exists(origin)
-				|| invalidated.exists(origin))
-				return false;
-			var physicalOwner = fn.physicalOwner;
-			if (physicalOwner != null) {
-				if (!currentSpecializedOwners.exists(physicalOwner))
+		var kept = record.kept;
+		if (kept != null) {
+			var typedByName = build.typedByName,
+				invalidated = build.semanticAssembly.invalidated,
+				currentSpecializedOwners = build.currentSpecializedOwners;
+			for (name in kept) {
+				var fn = state.units.typed(name);
+				if (fn == null)
 					return false;
-			} else if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
-				&& !reached.has(name))
-				return false;
-			if (!called.exists(name) && ModuleFunctionEdges.shared(fn))
-				return false;
+				var origin = fn.origin;
+				if (typedByName.exists(name) || invalidated.exists(name) || origin == null
+					|| typedByName.exists(origin) || invalidated.exists(origin))
+					return false;
+				var physicalOwner = fn.physicalOwner;
+				if (physicalOwner != null) {
+					if (!currentSpecializedOwners.exists(physicalOwner))
+						return false;
+				} else if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
+					&& !reached.has(name))
+					return false;
+				if (!called.exists(name) && ModuleFunctionEdges.shared(fn))
+					return false;
+			}
+			var owners = build.semanticAssembly.owners;
+			for (name in kept)
+				owners.set(name, state.name);
 		}
-		var owners = build.semanticAssembly.owners;
-		for (name in kept)
-			owners.set(name, state.name);
-		ModuleFunctionEdges.keepPrune(state, count, null, true);
+		record.prunedIn = count;
 		return true;
 	}
 
@@ -474,7 +487,13 @@ class FrontendPrunePhase {
 						+ '"${fn.physicalOwner}" without an origin');
 			}
 		}
-		ModuleFunctionEdges.keepPrune(state, count, kept.length == 0 ? null : kept, false);
+		var moduleId = build.context.state.inputs.moduleId(state.name);
+		build.context.state.modulePrunes.put(build.context.state.queries, moduleId, {
+			prunedIn: count,
+			parseVersion: state.parseVersion,
+			unitsVersion: state.units.version,
+			kept: kept.length == 0 ? null : kept
+		});
 	}
 
 	/**
@@ -705,7 +724,6 @@ class FrontendPrunePhase {
 			if (record != null && record.module == state.name)
 				facts.removeUnit(unit);
 			ModuleStructures.set(state, cached, null);
-			ModuleFunctionEdges.changed(state, cached);
 		}
 
 	/**

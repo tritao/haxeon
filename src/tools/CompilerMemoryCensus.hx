@@ -91,7 +91,6 @@ class CompilerMemoryCensus {
 					state.bodyReferences = [];
 					state.units.clearKeyPathUses();
 					state.structures = null;
-					state.functionEdges = null;
 				}
 			},
 				{name: "IR functions of modules",
@@ -99,7 +98,6 @@ class CompilerMemoryCensus {
 					for (state in compiler.modules) {
 						state.units.releaseIr();
 						state.units.clearPending();
-						state.functionEdges = null;
 					}
 					compiler.state.irGeneration.clear();
 					compiler.state.initializerInputs.clear();

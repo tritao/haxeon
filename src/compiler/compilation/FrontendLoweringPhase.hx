@@ -248,10 +248,8 @@ class FrontendLoweringPhase {
 				held = state.units.typed(fn.name);
 			state.units.setTyped(fn.name, fn, state.revision, keyPathRecord);
 			// A function kept as the last build made it keeps the objects it made then.
-			if (held != fn) {
-				ModuleFunctionEdges.changed(state, fn.name);
+			if (held != fn)
 				keepMadeObjects(state, fn.name, objectsMadeBy(fn, closureObjects));
-			}
 			var model = state.semanticModel;
 			if (indexSemantics && model != null && !defaultCopy(build, fn)) {
 				if (indexedBodies == null || indexedBodies.exists(module)) {
@@ -287,8 +285,6 @@ class FrontendLoweringPhase {
 				// Typed again to the IR it already had (a helper every build types from the program's requests, an edit that changes
 				// nothing the function compiles to): the function keeps that IR, so nothing after it sees a change.
 				var made = generation.put(context.state.queries, key, ir);
-				if (state.units.ir(fn.name) != made)
-					ModuleFunctionEdges.changed(state, fn.name);
 				state.units.setIr(fn.name, made);
 				keepIrFacts(context, made);
 				if (made != previous)
@@ -329,7 +325,6 @@ class FrontendLoweringPhase {
 					ir = context.state.irGeneration.put(context.state.queries, ir.symbol.id, ir);
 					state.units.setIr(functionName, ir);
 					keepIrFacts(context, ir);
-					ModuleFunctionEdges.changed(state, functionName);
 					if (state.units.typedAt(functionName) == 0)
 						throw new InternalError('Pending IR function "$functionName" has no typed source revision');
 					state.units.setIrPending(functionName, false);
@@ -429,11 +424,7 @@ class FrontendLoweringPhase {
 							specializations = [];
 						specializations.push(fact);
 					}
-			var id = facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit), before = facts.unitRecord(id);
-			// A function's edges read its unit's record (`ModuleFunctionEdges.helperEdge`): the module a record moves away from (a
-			// helper another module asked for first this time) holds edges made from it, which no longer hold.
-			if (before != null && before.module != module && context.state.modules.exists(before.module))
-				ModuleFunctionEdges.changed(context.state.writableState(before.module, build.rollbackModules), unit);
+			var id = facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit);
 			facts.recordUnit(id,
 				new compiler.semantic.DeclarationFacts.UnitReads(facts.revision, read, module, specializations,
 				reads.standalone.exists(unit)));
