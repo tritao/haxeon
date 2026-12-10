@@ -981,6 +981,30 @@ pages in **$O(N^2)$** time (`46.8%` `need_flush`, `30.0%` freelist count, `7.9%`
 - **Verification**: `test-gc-move-prereqs.sh`, `test-gc-move-stress.sh`, and `test-gc-lines.sh` (`HL_GC_LINES_VERIFY=1`)
   all PASS.
 
+#### Progress (2026-12-10, Phase 5b Slice 3: fast block-start pin check & parallel `madvise` Pass 4)
+
+Profiled `HL_GC_LINES=ON (EVAC=1)` after the O(1) refill fix (`gc_alloc_gen_owner_full` vanished from the top 50,
+leaving `hl_gc_alloc_gen_owner` at `4.31%` of `cpu_core`, `gc_allocator_block_holding` in Pass 1d, and synchronous
+`munmap` in Pass 4):
+
+- **Fast block-start check (`gc_allocator_is_block_start` in `allocator.c`, Pass 1d in `gc_move.c`)**: in Pass 1d's
+  precise-pointer loop (99.5% of pointers), checks `gc_lines_has_start` in 3 instructions and skips
+  `gc_allocator_block_holding` whenever `p` is already a block start. Cut Pass 1 (`p1`) across 5 GCs from
+  `351.4 ms -> 272.5 ms` (**-22.5%**).
+- **Parallel `madvise(MADV_DONTNEED)` in Pass 4 (`gc_evac_pass4_release_worker`)**: drops physical RSS of all emptied
+  candidate pages in parallel across `hl.gc.mark.0..3` using `mmap_lock` read-mode `madvise` (leaving VA unmapping to
+  the async background sweeper). Cut Pass 4 (`p4`) across 5 GCs from `768.9 ms -> 361.4 ms` (**-53.0%**, **2.1×
+  faster**; GC #2 `306.5 -> 93.8 ms`, 3.3× faster).
+- **Total `evac_ms` across all 5 self-compile GCs**: `6,477.9 ms (Phase 5a Slice 1) -> 1,240.2 ms` (**5.2× faster**,
+  moving 4.43M objects + releasing 33,208 pages; `173–347 ms` per GC); clean self-compile `22.78 s` wall, Peak RSS
+  `1,382.3 MB` (matches default `1,382.2 MB`), **100% byte-identical**.
+- **Compile-Server Gate (`perf-guard.py --only=incremental --no-cache`)**: all GC/allocator instruction and memory
+  metrics PASS (`server_live_bytes 746.5 MB` / `0 B` growth, `body_edit_instructions 0.901G` `-1.01%`,
+  `signature_edit_instructions 21.72G` `ok`, `generated_300/1200` `251.9M / 864.2M` `ok`, steady-state Peak RSS
+  `1,280–1,289 MB` **`-174 to -192 MB`** below default `1,454–1,481 MB`, `cold` wall `21.24 s` `-4.13 s` vs default).
+- **Verification**: `test-gc-move-prereqs.sh`, `test-gc-move-stress.sh`, and `test-gc-lines.sh` (`HL_GC_LINES_VERIFY=1`)
+  all PASS.
+
 Estimate: 3–4 weeks. Risk: high; a wrong pin rule is memory corruption.
 
 ### Phase 5b: LXR without concurrency
