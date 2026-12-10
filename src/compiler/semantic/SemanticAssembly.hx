@@ -616,7 +616,9 @@ class SemanticAssembly {
 			checkPurity(purity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
 
 		var invalid:Map<String, Bool> = [],
-			invalidationReasons:Map<String, Array<InvalidationReason>> = [],
+			recordInvalidations = context.options.keepSession || context.options.checkReuse
+				|| Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null,
+			invalidationReasons:Null<Map<String, Array<InvalidationReason>>> = recordInvalidations ? [] : null,
 			initialBuild = true;
 		for (moduleName in names) {
 			if (!modules.exists(moduleName))
@@ -719,6 +721,7 @@ class SemanticAssembly {
 		}
 		// A call may resolve to a static extension without its body naming it (`text.trim()` after `using StringTools`). When the
 		// extensions a module's code sees change, every body of the module is typed again.
+		var changedExtensionModules:Null<Map<String, Bool>> = null;
 		for (moduleName in names) {
 			var moduleState = modules.get(moduleName);
 			if (moduleState == null)
@@ -729,16 +732,19 @@ class SemanticAssembly {
 			if (moduleState.staticExtensionKey != "")
 				reachMayDrop = true;
 			context.state.writableState(moduleName, rollbackModules).staticExtensionKey = key;
-			for (fn in functions)
-				if (owners.get(fn.name) == moduleName)
-					invalidate(invalid, invalidationReasons, fn.name, StaticExtensions, moduleName);
+			if (!initialBuild || recordInvalidations) {
+				if (changedExtensionModules == null)
+					changedExtensionModules = [];
+				changedExtensionModules.set(moduleName, true);
+			}
 		}
-		var invalidated:Map<String, Bool> = [];
-		for (name in invalid.keys())
-			invalidated.set(name, true);
-		// Semantic indexes are replaced as module-sized snapshots. If one function
-		// changes meaning, or its source revision changes, refresh every function in
-		// that module without reporting the unchanged functions as invalidated.
+		if (changedExtensionModules != null)
+			for (fn in functions) {
+				var owner = owners.get(fn.name);
+				if (owner != null && changedExtensionModules.exists(owner))
+					invalidate(invalid, invalidationReasons, fn.name, StaticExtensions, owner);
+			}
+		var invalidated:Map<String, Bool> = invalid;
 		var invalidModules:Map<String, Bool> = [];
 		for (functionName in invalid.keys()) {
 			var owner = owners.get(functionName);
@@ -749,18 +755,26 @@ class SemanticAssembly {
 			if (modules.exists(moduleName)
 				&& modules.get(moduleName).lastGoodRevision != modules.get(moduleName).revision)
 				invalidModules.set(moduleName, true);
-		if (!Maps.isEmpty(invalidModules))
-			for (fn in functions) {
-				var owner = owners.get(fn.name);
-				if (owner != null && invalidModules.exists(owner) && !invalid.exists(fn.name)) {
-					// The refresh exists to rebuild a module's semantic index, which only editor services read. Without one, a
-					// function that was typed and lowered from this revision of its module's source has nothing to redo: its
-					// body, spans and dependencies are unchanged (anything that did change is invalid by another reason).
-					if (!refreshUnchangedModules && typedAtCurrentRevision(modules.get(owner), fn.name))
-						continue;
-					invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
+		if (!initialBuild) {
+			invalidated = [];
+			for (name in invalid.keys())
+				invalidated.set(name, true);
+			// Semantic indexes are replaced as module-sized snapshots. If one function
+			// changes meaning, or its source revision changes, refresh every function in
+			// that module without reporting the unchanged functions as invalidated.
+			if (!Maps.isEmpty(invalidModules))
+				for (fn in functions) {
+					var owner = owners.get(fn.name);
+					if (owner != null && invalidModules.exists(owner) && !invalid.exists(fn.name)) {
+						// The refresh exists to rebuild a module's semantic index, which only editor services read. Without one, a
+						// function that was typed and lowered from this revision of its module's source has nothing to redo: its
+						// body, spans and dependencies are unchanged (anything that did change is invalid by another reason).
+						if (!refreshUnchangedModules && typedAtCurrentRevision(modules.get(owner), fn.name))
+							continue;
+						invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
+					}
 				}
-			}
+		}
 		session.lastBuildModuleOrder = names.copy();
 		session.lastBuildEntryModule = entryModule;
 		session.lastBuildNativeAbiTarget = context.nativeLayoutTarget();
@@ -786,12 +800,13 @@ class SemanticAssembly {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
 			return state != null && state.units.typedBody(name);
 		}
+		var retainScanned = context.options.keepSession || context.options.checkReuse;
 		var changedKept = [for (name in invalid.keys()) if (kept(name)) name],
 			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
 				programNames,
 				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
 				invalidModules,
-				false);
+				false, null, retainScanned);
 		var roots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
 		if (roots != session.demandRoots) {
 			reachMayDrop = reachMayDrop || session.demandRoots != "";
@@ -877,7 +892,7 @@ class SemanticAssembly {
 			selected: selected,
 			wholeReach: wholeReach,
 			checkedReach: checkedReach,
-			invalidations: orderedInvalidations(invalidationReasons),
+			invalidations: invalidationReasons == null ? [] : orderedInvalidations(invalidationReasons),
 			entryPoint: entryPoint,
 			entrySpan: context.state.executableEntrySpan(entryModule),
 			inferredDeclarations: programNames.inferredDeclarations,
@@ -1371,10 +1386,12 @@ class SemanticAssembly {
 			&& state.units.typedAt(name) == state.revision
 			&& (state.units.hasIr(name) || state.units.irPending(name));
 
-	static function invalidate(invalid:Map<String, Bool>, reasons:Map<String, Array<InvalidationReason>>,
+	static function invalidate(invalid:Map<String, Bool>, reasons:Null<Map<String, Array<InvalidationReason>>>,
 			artifact:String, kind:InvalidationKind,
 			cause:String, ?causeId:String, ?via:String):Void {
 		invalid.set(artifact, true);
+		if (reasons == null)
+			return;
 		var entries = reasons.get(artifact);
 		if (entries == null) {
 			entries = [];

@@ -60,6 +60,9 @@ class DemandedBodies {
 	/** Whether settled bodies, modules and types are walked as well, by their stored references. */
 	final whole:Bool;
 
+	/** Whether scanned bodies are compacted into `StoredReferences` for session retention (`keepSession` / `checkReuse`). */
+	final retainScanned:Bool;
+
 	/** The references each body this walk scanned has, and those a whole walk follows in place of scans of its own. */
 	final scanned:Map<String, StoredReferences>;
 
@@ -87,8 +90,10 @@ class DemandedBodies {
 	function new(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>,
 			modules:Map<String, ModuleState>, names:ProgramNames, invalid:Map<String, Bool>,
-			invalidModules:Map<String, Bool>, whole:Bool, scanned:Map<String, StoredReferences>) {
+			invalidModules:Map<String, Bool>, whole:Bool, scanned:Map<String, StoredReferences>,
+			retainScanned:Bool) {
 		this.whole = whole;
+		this.retainScanned = retainScanned;
 		this.scanned = scanned;
 		this.program = program;
 		this.functionList = functionList;
@@ -174,10 +179,11 @@ class DemandedBodies {
 			owners:Map<String, String>, modules:Map<String, ModuleState>, names:ProgramNames, entryPoint:Null<String>,
 			exported:Array<String>,
 			rootModules:Array<String>, lowers:Bool, changed:Array<String>, invalid:Map<String, Bool>,
-			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>):DemandedWalk {
+			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>,
+			retainScanned = true):DemandedWalk {
 		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, invalid, invalidModules,
 			whole,
-			scanned ?? []);
+			scanned ?? [], retainScanned);
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed);
 		return {reached: walk.reached, scanned: walk.scanned};
 	}
@@ -347,9 +353,8 @@ class DemandedBodies {
 		var initializer = field.initializer;
 		if (initializer != null)
 			DependencyScanner.scanExpression(initializer, dependencies, typeParameters);
-		var stored = StoredReferences.of(references);
+		followBodyReferences(references, owners.get(owner + ".new"), owner);
 		release(dependencies);
-		follow(stored, owners.get(owner + ".new"), owner);
 	}
 
 	function scanner():ScannedDependencies {
@@ -379,10 +384,15 @@ class DemandedBodies {
 			DependencyScanner.scanType(result, null, null, typeParameters, references.types);
 		for (statement in fn.body.statements)
 			DependencyScanner.scanStatement(statement, dependencies, typeParameters);
-		var stored = StoredReferences.of(references);
-		release(dependencies);
-		scanned.set(fn.name, stored);
-		follow(stored, owners.get(fn.name), ownerOf(fn.name));
+		if (retainScanned) {
+			var stored = StoredReferences.of(references);
+			release(dependencies);
+			scanned.set(fn.name, stored);
+			follow(stored, owners.get(fn.name), ownerOf(fn.name));
+		} else {
+			followBodyReferences(references, owners.get(fn.name), ownerOf(fn.name));
+			release(dependencies);
+		}
 	}
 
 	/** The type or module `name` is a member of, whose own statics and functions its body names without qualifying them. */
@@ -402,54 +412,74 @@ class DemandedBodies {
 	function follow(references:StoredReferences, module:Null<String>, scope:Null<String>):Void {
 		var own = scope == null ? null : lookup(module),
 			ownClass = own == null || scope == null ? null : own.classes.get(scope);
-		for (index in 0...references.namesCount()) {
-			var name = references.name(index);
-			reach(name);
-			if (name.indexOf(".") < 0) {
-				// An unqualified name is a local, or a function or static of the type or module the body is in.
-				if (own != null && scope != null) {
-					var member = own.member(scope, name);
-					if (member != null)
-						reach(member);
-				}
-				if (ownClass != null)
-					readStaticField(ownClass, name);
-			} else if (!owners.exists(name))
-				readStatic(name);
-			// A type used as a value (`Sys`, a class passed as `Class<T>`) can be reached into by reflection.
-			if (!created.exists(name)) {
-				var found = typeLookup(name);
-				if (found != null
-					&& (found.classes.exists(name) || found.enums.exists(name) || found.abstracts.exists(name)))
-					create(name);
-			}
-		}
+		for (index in 0...references.namesCount())
+			followName(references.name(index), own, ownClass, scope);
 		for (index in 0...references.typesCount())
 			create(references.type(index));
 		if (references.methodsCount() == 0)
 			return;
 		var state = module == null ? null : modules.get(module),
 			usings = state == null ? null : extensions.ofModule(state.source.path);
-		for (index in 0...references.methodsCount()) {
-			var method = references.method(index);
-			if (usings != null)
-				for (owner in usings) {
-					var ext = typeLookup(owner.name);
-					if (ext != null) {
-						var member = ext.member(owner.name, method);
-						if (member != null)
-							reach(member);
-					}
+		for (index in 0...references.methodsCount())
+			followMethod(references.method(index), usings);
+	}
+
+	/** Reaches what a live scan's `references` name without materializing a `StoredReferences` copy. */
+	function followBodyReferences(references:BodyReferences, module:Null<String>, scope:Null<String>):Void {
+		var own = scope == null ? null : lookup(module),
+			ownClass = own == null || scope == null ? null : own.classes.get(scope);
+		for (name in references.names.keys())
+			followName(name, own, ownClass, scope);
+		for (type in references.types.keys())
+			create(type);
+		if (compiler.core.Maps.isEmpty(references.methods))
+			return;
+		var state = module == null ? null : modules.get(module),
+			usings = state == null ? null : extensions.ofModule(state.source.path);
+		for (method in references.methods.keys())
+			followMethod(method, usings);
+	}
+
+	function followName(name:String, own:Null<ModuleLookup>, ownClass:Null<AstClass>, scope:Null<String>):Void {
+		reach(name);
+		if (name.indexOf(".") < 0) {
+			// An unqualified name is a local, or a function or static of the type or module the body is in.
+			if (own != null && scope != null) {
+				var member = own.member(scope, name);
+				if (member != null)
+					reach(member);
+			}
+			if (ownClass != null)
+				readStaticField(ownClass, name);
+		} else if (!owners.exists(name))
+			readStatic(name);
+		// A type used as a value (`Sys`, a class passed as `Class<T>`) can be reached into by reflection.
+		if (!created.exists(name)) {
+			var found = typeLookup(name);
+			if (found != null
+				&& (found.classes.exists(name) || found.enums.exists(name) || found.abstracts.exists(name)))
+				create(name);
+		}
+	}
+
+	function followMethod(method:String, usings:Null<Array<StaticExtensionTable.StaticExtensionOwner>>):Void {
+		if (usings != null)
+			for (owner in usings) {
+				var ext = typeLookup(owner.name);
+				if (ext != null) {
+					var member = ext.member(owner.name, method);
+					if (member != null)
+						reach(member);
 				}
-			if (!calledMethods.exists(method)) {
-				calledMethods.set(method, true);
-				for (owner in typeExtensions.keys()) {
-					var ext = typeLookup(owner);
-					if (ext != null) {
-						var member = ext.member(owner, method);
-						if (member != null)
-							reach(member);
-					}
+			}
+		if (!calledMethods.exists(method)) {
+			calledMethods.set(method, true);
+			for (owner in typeExtensions.keys()) {
+				var ext = typeLookup(owner);
+				if (ext != null) {
+					var member = ext.member(owner, method);
+					if (member != null)
+						reach(member);
 				}
 			}
 		}
