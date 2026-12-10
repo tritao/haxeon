@@ -909,6 +909,30 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		// Every function is inlined before any is cleaned up: a caller inlines a callee's form before its cleanup, which edits it.
 		for (id in 0...inliner.functions.length)
 			inliner.finish(id);
+		var preCleaned:Null<Array<Null<IrFunction>>> = null,
+			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		if (unique && threads > 1 && inputFunctions.length >= 64) {
+			var pendingIds:Array<Int> = [],
+				pendingBodies:Array<IrBody> = [];
+			for (index in 0...inputFunctions.length)
+				if (inliner.cleanedForms[index] == null) {
+					var inlined = inliner.finishedForm(index);
+					if (inlined != null) {
+						pendingIds.push(index);
+						pendingBodies.push(inlined);
+					}
+				}
+			if (pendingIds.length >= 64) {
+				var results:Array<Null<IrFunction>> = [];
+				results.resize(inputFunctions.length);
+				compiler.core.Parallel.forEachWith(pendingIds.length, threads, () -> new IrPassScratch(),
+					(pos, scratch) -> {
+						var index = pendingIds[pos];
+						results[index] = inliner.cleanUpWith(inputFunctions[index], pendingBodies[pos], null, scratch);
+					});
+				preCleaned = results;
+			}
+		}
 		for (index in 0...inputFunctions.length) {
 			var fn = inputFunctions[index],
 				key = fn.symbol.functionKey(),
@@ -916,8 +940,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				result:IrFunction;
 			// Keep inlining decisions based on the original post-inline bodies. Removing dead values in a memoized callee
 			// would otherwise change the caller's budget and can introduce new allocations through a different expansion.
-			var early = inliner.cleanedForms[id], inlined = early == null ? inliner.finishedForm(id) : null;
-			if (early != null)
+			var pre = preCleaned == null ? null : preCleaned[index],
+				early = pre != null ? null : inliner.cleanedForms[id],
+				inlined = pre == null && early == null ? inliner.finishedForm(id) : null;
+			if (pre != null)
+				result = pre;
+			else if (early != null)
 				result = early;
 			else if (inlined != null)
 				result = inliner.cleanUp(fn, inlined);
@@ -1016,14 +1044,17 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * body, as a function decoded only when something reads its blocks (`IrFunction.ofBody`); a function nothing changed is its
 	 * source, which keeps its body for the backends.
 	 */
-	function cleanUp(fn:IrFunction, inlined:IrBody, ?working:IrBody):IrFunction {
-		var body = working != null ? working : inlined.frozen ? inlined.thaw(passScratch.bodyBuilder) : inlined,
+	function cleanUp(fn:IrFunction, inlined:IrBody, ?working:IrBody):IrFunction
+		return cleanUpWith(fn, inlined, working, passScratch);
+
+	function cleanUpWith(fn:IrFunction, inlined:IrBody, working:Null<IrBody>, scratch:IrPassScratch):IrFunction {
+		var body = working != null ? working : inlined.frozen ? inlined.thaw(scratch.bodyBuilder) : inlined,
 			before = body.edits;
-		IrJumpThreading.threadConstantBranchesBody(body, passScratch);
-		IrResultAreaPromotion.runBody(body, passScratch);
-		IrDeadPureValues.runBody(body, passScratch);
-		IrReceiverCheckElision.runBody(body, passScratch);
-		IrJumpThreading.runBody(body, passScratch);
+		IrJumpThreading.threadConstantBranchesBody(body, scratch);
+		IrResultAreaPromotion.runBody(body, scratch);
+		IrDeadPureValues.runBody(body, scratch);
+		IrReceiverCheckElision.runBody(body, scratch);
+		IrJumpThreading.runBody(body, scratch);
 		if (working != null && body.edits == before)
 			return IrFunction.ofBody(inlined);
 		var id = idOfKey(fn.symbol.givenFunctionKey());
@@ -1033,7 +1064,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				own.freeze(false);
 			return fn;
 		}
-		return IrFunction.ofBody(body.freeze(memoizes, passScratch.bodyBuilder));
+		return IrFunction.ofBody(body.freeze(memoizes, scratch.bodyBuilder));
 	}
 
 	/**
