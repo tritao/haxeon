@@ -44,13 +44,14 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	/** The escape reach of the closed tags' choice, a session's walk (`IrEnumEscapeReach.collectWalked`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final REACH =
-		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("closed-tag-reach");
+		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("closed-tag-reach",
+		IrEnumEscapeReach.escapeResultsCodec(), false);
 
 	/** The closed tags, a session's step whose summary of a function is what it lets escape (`IrTagEscapeRecord`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
-		new IrStepKey<IrTagEscapeRecord, Map<String, Bool>>("closed-tag-choice",
-		IrTagEscapeRecord.same);
+		IrStepKey.withValues("closed-tag-choice", IrTagEscapeRecord.same, ESCAPES,
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet());
 
 	/** The fact of an enum tag: 1 when it is closed. */
 	static inline final CLOSED = 0;

@@ -125,12 +125,29 @@ class HlFunctionQueries {
 		enumUses =
 			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses")));
 		enumUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
-		plainReach = database.register(new IrWalkMemo<IrBodyEdges, HlPlainBuild.HlPlainNames>("hl-plain-reach",
-			IrBodyEdges.same, null));
 		bodyEdges = new IrFunctionValues<IrBodyEdges>(database, "hl-body-edges", IrBodyEdges.same)
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrBodyEdges>((edges, _,
 			output) -> IrBodyEdges.write(edges, table, output),
 			(input, _) -> IrBodyEdges.read(table, input)));
+		plainReach = database.register(new IrWalkMemo<IrBodyEdges, HlPlainBuild.HlPlainNames>("hl-plain-reach",
+			IrBodyEdges.same))
+			.persistResultAs(table, bodyEdges.of, (names, _, output) -> {
+				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.reachable, output);
+				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.natives, output);
+				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.globals, output);
+				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.classes, output);
+			}, (_, input) -> {
+			var reachable = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				natives = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				globals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				classes = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input);
+			{
+				reachable:reachable,
+					natives:natives,
+					globals:globals,
+					classes:classes
+			};
+		});
 		storedSections = database.register(new compiler.hl.persistence.StoredHlSections());
 	}
 

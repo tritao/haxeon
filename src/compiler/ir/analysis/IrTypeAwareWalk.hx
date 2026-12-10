@@ -215,6 +215,43 @@ class IrTypeAwareWalk {
 		return result;
 	}
 
+	/** Codec for persisting an `IrWalkResult` in `IrWalkMemo.persistResultAs` (ADR 0025 decision 9). */
+	public static function resultCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrWalkResult>
+		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrWalkResult>((result, _, output) -> {
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.reached, output);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.created, output);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.createdClasses, output);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.demanded, output);
+			output.int(result.missingProviders.length);
+			for (missing in result.missingProviders)
+				output.text(missing);
+			output.int(result.providersReached);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.declarationOnly, output);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.calledNatives, output);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.readGlobals, output);
+		}, (_, input) -> {
+			var reached = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				created = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				createdClasses = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				demanded = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				missingProviders = [for (_ in 0...input.count()) input.text()],
+				providersReached = input.int(),
+				declarationOnly = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				calledNatives = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				readGlobals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input);
+			{
+				reached:reached,
+					created:created,
+					createdClasses:createdClasses,
+					demanded:demanded,
+					missingProviders:missingProviders,
+					providersReached:providersReached,
+					declarationOnly:declarationOnly,
+					calledNatives:calledNatives,
+					readGlobals:readGlobals
+			};
+		});
+
 	/** Whether two walks found the same, for `--check-reuse`. */
 	static function sameResult(left:IrWalkResult, right:IrWalkResult):Bool {
 		function same(a:Map<String, Bool>, b:Map<String, Bool>):Bool {
@@ -773,8 +810,8 @@ class IrWalkSummary {
 								default:
 									types.push(IrTypeIds.id(Enum(enumName)));
 							}
-						else
-							types.push(IrTypeIds.id(Enum(enumName)));
+								else
+								types.push(IrTypeIds.id(Enum(enumName)));
 					case IrOpcode.ToDyn:
 						types.push(body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.SafeCast:

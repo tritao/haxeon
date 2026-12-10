@@ -42,12 +42,14 @@ class IrInlineEnumEligibility {
 	/** The escape reach of the reflected layouts, a session's walk (`IrEnumEscapeReach.collectWalked`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final REFLECTED =
-		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("inline-enum-reflected-reach");
+		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("inline-enum-reflected-reach",
+		IrEnumEscapeReach.escapeResultsCodec(), false);
 
 	/** The escape reach of the escape reasons, a session's walk (`IrEnumEscapeReach.collectEach`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final ESCAPES =
-		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("inline-enum-escape-reach");
+		new IrWalkKey<compiler.ir.analysis.IrEnumEscapeReach.IrEscapeResults>("inline-enum-escape-reach",
+		IrEnumEscapeReach.escapeResultsCodec(), false);
 
 	/**
 	 * The eligibility, a session's step whose summary of a function is what it lets escape or keeps in value form
@@ -55,8 +57,47 @@ class IrInlineEnumEligibility {
 	 */
 	@:processWide("a step's declaration, only ever read")
 	public static final STEP =
-		new IrStepKey<IrInlineEnumUses, IrInlineEnumDecision>("inline-enum-eligibility",
-		IrInlineEnumUses.same);
+		IrStepKey.withValues("inline-enum-eligibility", IrInlineEnumUses.same, USES, decisionCodec());
+
+	static function decisionCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrInlineEnumDecision>
+		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrInlineEnumDecision>((value, table, output) -> {
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(value.allowed, output);
+			var reasonNames = [for (name in value.reasons.keys()) name];
+			reasonNames.sort(Reflect.compare);
+			output.int(reasonNames.length);
+			for (name in reasonNames) {
+				output.text(name);
+				output.text(value.reasons.get(name) ?? "");
+			}
+			var descNames = [for (name in value.callableDescriptors.keys()) name];
+			descNames.sort(Reflect.compare);
+			output.int(descNames.length);
+			for (name in descNames) {
+				output.text(name);
+				var descriptors = value.callableDescriptors.get(name);
+				var ids = descriptors == null ? [] : [for (id in descriptors.keys()) id];
+				compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(ids, table, output);
+			}
+		}, (table, input) -> {
+			var allowed = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
+				reasons:Map<String, String> = [];
+			for (_ in 0...input.count()) {
+				var name = input.text(), reason = input.text();
+				reasons.set(name, reason);
+			}
+			var callableDescriptors:Map<String, Map<Int, Bool>> = [];
+			for (_ in 0...input.count()) {
+				var name = input.text(),
+					ids = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
+					set:Map<Int, Bool> = [];
+				for (id in ids)
+					set.set(id, true);
+				callableDescriptors.set(name, set);
+			}
+			{
+				allowed:allowed, reasons:reasons, callableDescriptors:callableDescriptors
+			};
+		});
 
 	public final allowed:Map<String, Bool> = [];
 	public final reasons:Map<String, String> = [];
@@ -191,7 +232,7 @@ class IrInlineEnumEligibility {
 				collected.resize(count);
 				compiler.core.Parallel.forEachWith(count, threads, () -> new IrInlineEnumUsesScratch(),
 					(index, workerScratch) -> collected[index] = IrInlineEnumUses.read(fns[index].encodedBody(),
-						workerScratch));
+					workerScratch));
 				for (item in collected)
 					if (item != null)
 						uses.push(item);

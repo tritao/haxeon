@@ -373,7 +373,7 @@ private class IrInlinerScratch {
 	public final calleeSlots:Array<Int> = [];
 	public final sourceUnchanged:Array<Bool> = [];
 	public final cleanedForms:Array<Null<IrFunction>> = [];
-	public final edges:Array<IrCallEdges> = [];
+	public final edges:Array<Null<IrCallEdges>> = [];
 	public final visiting:Array<Bool> = [];
 
 	public function new() {}
@@ -419,8 +419,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** The inliner's components of the call graph, a session's step whose summary of a function is its call edges. */
 	@:processWide("a step's declaration, only ever read")
-	public static final COMPONENTS = new IrStepKey<IrCallEdges, Array<Int>>("inliner-components",
-		IrCallEdges.sameCalls);
+	public static final COMPONENTS = IrStepKey.withValues("inliner-components", IrCallEdges.sameCalls, CALL_EDGES,
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.functionKeyList());
 
 	// The kinds of the stage's facts (`fact`), each keyed by a name. What a function's inlining reads of the program is these, what
 	// it read of the callees it looked at (`IrInlineQueries.callees`) and their forms, so its memo holds while its source is the same
@@ -487,7 +487,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * By function id, what its source calls (`IrCallEdges`): the call graph's edges, and the instructions of its source body for the
 	 * screen of what may be inlined after the body is edited.
 	 */
-	final edges:Array<IrCallEdges>;
+	final edges:Array<Null<IrCallEdges>>;
+	var storedCallEdges:Null<compiler.ir.reuse.IrFunctionValues<IrCallEdges>> = null;
 
 	/**
 	 * Whether the functions' inlining edits their source bodies in place: in a compile that keeps no session, when no source has a
@@ -725,22 +726,31 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			stored = CALL_EDGES.of(memos),
 			read = (fn:IrFunction) -> stored.made(fn, callEdges),
 			kept = step.kept(memos.database, program, functions, [], [], read);
-		for (fn in functions) {
-			var record = step.settledSummary(fn.symbol.functionKey(), fn);
-			edges.push(record != null ? record : read(fn));
-		}
-		if (kept != null && !checkingMemo) {
+		storedCallEdges = stored;
+		edges.resize(functions.length);
+		if (kept != null) {
+			if (checkingMemo && kept.join(",") != strongComponents().join(","))
+				throw new InternalError("--check-reuse: the inliner's components differ from its call graph's");
 			components = kept;
 			return;
 		}
 		step.begin(memos.database);
-		for (fn in functions)
-			step.summary(fn);
+		for (index in 0...functions.length)
+			edges[index] = step.summary(functions[index]);
 		var made = strongComponents();
-		if (kept != null && kept.join(",") != made.join(","))
-			throw new InternalError("--check-reuse: the inliner's components differ from its call graph's");
 		step.end(memos.database, made);
 		components = made;
+	}
+
+	function edgesOf(id:Int):IrCallEdges {
+		var known = edges[id];
+		if (known != null)
+			return known;
+		var stored = storedCallEdges,
+			fn = functions[id],
+			made = stored != null ? stored.made(fn, callEdges) : IrCallEdges.read(sourceBody(fn));
+		edges[id] = made;
+		return made;
 	}
 
 	/** What `fn`'s source calls. */
@@ -751,7 +761,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	function strongComponents():Array<Int> {
 		var count = functions.length, targets:Array<Array<Int>> = [], memos = this.memos;
 		for (id in 0...count) {
-			var calls:Array<Int> = [], record = edges[id];
+			var calls:Array<Int> = [], record = edgesOf(id);
 			for (site in record.sites)
 				if (site >= 0) {
 					var target = functionId(site);
@@ -1143,7 +1153,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				var id = queue[head], depth = depths[head++];
 				if (depth > IrCopyElision.MaxDepth)
 					continue;
-				var record = edges[id];
+				var record = edgesOf(id);
 				for (site in record.sites) {
 					var target = if (site >= 0) functionId(site) else {
 						var method = -site - 1,
@@ -1238,7 +1248,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** Function `id`'s parameter types (`IrTypeIds`), worked out once for what its source calls (`IrCallEdges`). */
 	function parameterTypes(id:Int):Array<Int> {
-		var record = edges[id], known = record.parameters;
+		var record = edgesOf(id), known = record.parameters;
 		if (known != null)
 			return known;
 		var made = [for (argument in functions[id].arguments) IrTypeIds.id(argument.type)];
@@ -1266,7 +1276,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** Whether function `id` may be spliced at all, by its name and its source alone. */
 	inline function isCandidate(id:Int):Bool
-		return edges[id].candidate && functions[id].name != entryPoint;
+		return edgesOf(id).candidate && functions[id].name != entryPoint;
 
 	/**
 	 * Whether the memo of function `id` holds in this compile: made from the same version of its source, and nothing it read changed.
@@ -1562,7 +1572,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** Cheap syntactic screen on function `id`'s original body, before the callee's own calls are inlined. */
 	inline function looksInlinable(id:Int):Bool
-		return edges[id].inlinable && functions[id].name != entryPoint;
+		return edgesOf(id).inlinable && functions[id].name != entryPoint;
 
 	static function fits(fn:IrBody):Bool {
 		if (fn.blockCount() > (fn.inlineHint ? HintMaxBlocks : MaxBlocks)
@@ -1934,7 +1944,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (inProgress[id])
 				return maxWaves;
 			inProgress[id] = true;
-			var maxChild = -1, record = edges[id], myComp = components[id];
+			var maxChild = -1, record = edgesOf(id), myComp = components[id];
 			for (site in record.sites) {
 				var target = if (site >= 0) functionId(site) else {
 					var method = -site - 1,
@@ -2087,7 +2097,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (id < 0 || components[callerId] == components[id])
 			return -1;
 		var original = functions[id], count = body.operandCount(row);
-		if (!edges[id].inlinable || original.name == entryPoint || original.arguments.length != count)
+		if (!edgesOf(id).inlinable || original.name == entryPoint || original.arguments.length != count)
 			return -1;
 		for (index in 0...count)
 			if (!bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))

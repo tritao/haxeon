@@ -52,9 +52,6 @@ class IrStageMemos {
 	/** The whole-program walks and steps (`IrMemoDeclarations.steps`), by name. */
 	final walks:Map<String, IrWalkMemo<Dynamic, Dynamic>> = [];
 
-	/** The walks that follow edges (`walk`), which share the summary of a function they are given as the same object. */
-	final edgeWalks:Array<IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, Dynamic>> = [];
-
 	/** The contribution summaries the steps declare (`IrSummaryKey`), by name. */
 	final summaries:Map<String, IrContributionSummary<Dynamic>> = [];
 
@@ -114,6 +111,7 @@ class IrStageMemos {
 	public final table:compiler.ir.codec.IrFunctionTable;
 
 	/** Each function's walk summary, which every walk of the session reads (`walkSummary`). */
+	@:allow(compiler.ir.reuse)
 	final walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>;
 
 	/**
@@ -138,7 +136,7 @@ class IrStageMemos {
 		for (key in declarations.contributions)
 			contributions.set(key.name(), key.register(database, table));
 		for (key in declarations.steps) {
-			var made = key.registerStep(database, table, edgeWalks);
+			var made = key.registerStep(database, table, walkSummaries, contributions);
 			contributions.set(key.name(), made);
 			walks.set(key.name(), made);
 		}
@@ -801,7 +799,8 @@ class IrKeptKey<V> implements IrContributionDeclaration {
 interface IrStepDeclaration {
 	function name():String;
 	function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
-			edgeWalks:Array<IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, Dynamic>>):IrWalkMemo<Dynamic, Dynamic>;
+			walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>,
+			contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic>;
 }
 
 /**
@@ -831,30 +830,101 @@ class IrStepCodec<S, R> {
 }
 
 /**
- * A whole-program step, declared once by the step that runs it: its kind's name, when two summaries of a function read the same,
- * and, for a step whose memo is kept with the store, how it is written (`IrStepCodec`). The session registers every step
- * (`IrMemoDeclarations`); the step reads its memo through `of`.
+ * How a walk's or step's result is written to a query store and read back (`IrWalkMemo.persistResultAs`), when its per-function
+ * summaries already live in a persisted `IrFunctionValues` or the walk reads no summaries (ADR 0025 decision 9).
  */
+@:nullSafety(Strict)
+class IrResultCodec<R> {
+	public final writeResult:(R, compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreWriter) -> Void;
+	public final readResult:(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> R;
+
+	public function new(@:escaping writeResult:(R, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping readResult:(compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreReader) -> R) {
+		this.writeResult = writeResult;
+		this.readResult = readResult;
+	}
+
+	/** Writes a set of names (`Map<String, Bool>`) in sorted order. */
+	public static function writeNameSet(names:Map<String, Bool>,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var list = [for (name in names.keys()) name];
+		list.sort(Reflect.compare);
+		output.int(list.length);
+		for (name in list)
+			output.text(name);
+	}
+
+	/** Reads a set of names written by `writeNameSet`. */
+	public static function readNameSet(input:compiler.query.QueryStore.QueryStoreReader):Map<String, Bool> {
+		var names:Map<String, Bool> = [];
+		for (_ in 0...input.count())
+			names.set(input.text(), true);
+		return names;
+	}
+
+	/** A codec for a set of names (`Map<String, Bool>`). */
+	public static function nameSet():IrResultCodec<Map<String, Bool>>
+		return new IrResultCodec<Map<String, Bool>>((names, _, output) -> writeNameSet(names, output),
+			(_, input) -> readNameSet(input));
+
+	/** A codec for a list of function keys (`IrSymbol.functionKey`), translated by function name (`functionKeys`). */
+	public static function functionKeyList():IrResultCodec<Array<Int>>
+		return new IrResultCodec<Array<Int>>((values, _, output) -> {
+			output.int(values.length);
+			for (key in values)
+				output.writeNamed(IrStageMemos.functionKeys, key, IrStageMemos.functionName);
+		}, (_, input) -> [for (_ in 0...input.count()) input.named(IrStageMemos.functionKeys)]);
+}
+
+/**
+ * A whole-program step, declared once by the step that runs it: its kind's name, when two summaries of a function read the same,
+ * and, for a step whose memo is kept with the store, how it is written (`IrStepCodec`, or `withValues` when its summaries already
+ * live in a persisted `IrContributionKey`). The session registers every step (`IrMemoDeclarations`); the step reads its memo
+ * through `of`.
+ */
+typedef IrSummaryLookup<S> = IrFunction -> Null<S>;
+
 @:nullSafety(Strict)
 class IrStepKey<S, R> implements IrStepDeclaration {
 	final kindName:String;
 	final same:(S, S) -> Bool;
 	final codec:Null<IrStepCodec<S, R>>;
+	final lookupFactory:Null<Map<String, compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>>;
+	final resultCodec:Null<IrResultCodec<R>>;
 
-	public function new(kindName:String, @:escaping same:(S, S) -> Bool, ?codec:IrStepCodec<S, R>) {
+	public function new(kindName:String, @:escaping same:(S, S) -> Bool, ?codec:IrStepCodec<S, R>,
+			?lookupFactory:Map<String, compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>,
+			?resultCodec:IrResultCodec<R>) {
 		this.kindName = kindName;
 		this.same = same;
 		this.codec = codec;
+		this.lookupFactory = lookupFactory;
+		this.resultCodec = resultCodec;
 	}
+
+	/** A step whose per-function summaries are already persisted under `values`, persisting only its memo and result. */
+	public static function withValues<S, R>(kindName:String, @:escaping same:(S, S) -> Bool,
+			values:IrContributionKey<S>, resultCodec:IrResultCodec<R>):IrStepKey<S, R>
+		return new IrStepKey<S, R>(kindName, same, null, contributions -> values.lookupIn(contributions), resultCodec);
 
 	public function name():String
 		return kindName;
 
 	public function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
-			_:Array<IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, Dynamic>>):IrWalkMemo<Dynamic, Dynamic> {
-		var made = database.register(new IrWalkMemo<S, R>(kindName, same, null)), stored = codec;
+			walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>,
+			contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
+		var made = database.register(new IrWalkMemo<S, R>(kindName, same)),
+			stored = codec,
+			res = resultCodec;
 		if (stored != null)
 			made.persistAs(table, stored.writeSummary, stored.readSummary, stored.writeResult, stored.readResult);
+		else if (res != null) {
+			var factory = lookupFactory,
+				lookup:Null<IrFunction->Null<S>> = factory == null ? null : factory(contributions);
+			made.persistResultAs(table, lookup, res.writeResult, res.readResult);
+		}
 		return cast made;
 	}
 
@@ -864,25 +934,32 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 }
 
 /**
- * A whole-program walk that follows each function's edges (`IrWalkSummary`), declared once by the step that runs it. The
- * session's edge walks share the summary of a function they are given as the same object.
+ * A whole-program walk that follows each function's edges (`IrWalkSummary`) or signatures alone, declared once by the step that
+ * runs it. Persisted through `IrWalkMemo.persistResultAs` using the session's persisted `walkSummaries` (ADR 0025 decision 9).
  */
 @:nullSafety(Strict)
 class IrWalkKey<R> implements IrStepDeclaration {
 	final kindName:String;
+	final resultCodec:IrResultCodec<R>;
+	final usesWalkSummaries:Bool;
 
-	public function new(kindName:String)
+	public function new(kindName:String, resultCodec:IrResultCodec<R>, usesWalkSummaries:Bool = true) {
 		this.kindName = kindName;
+		this.resultCodec = resultCodec;
+		this.usesWalkSummaries = usesWalkSummaries;
+	}
 
 	public function name():String
 		return kindName;
 
-	public function registerStep(database:compiler.query.QueryDatabase, _:compiler.ir.codec.IrFunctionTable,
-			edgeWalks:Array<IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, Dynamic>>):IrWalkMemo<Dynamic, Dynamic> {
+	public function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
+			walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>,
+			contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
 		var made =
-			database.register(new IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, Dynamic>(kindName,
-			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.same, edgeWalks));
-		edgeWalks.push(made);
+			database.register(new IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, R>(kindName,
+			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.same));
+		made.persistResultAs(table, usesWalkSummaries ? walkSummaries.of : null, resultCodec.writeResult,
+			resultCodec.readResult);
 		return cast made;
 	}
 
@@ -935,6 +1012,12 @@ class IrContributionKey<T> implements IrContributionDeclaration {
 	/** The session's values of this contribution. */
 	public inline function of(memos:IrStageMemos):IrFunctionValues<T>
 		return cast memos.contribution(kindName);
+
+	/** Returns the lazy per-function lookup (`IrFunctionValues.of`) for this contribution. */
+	public function lookupIn(contributions:Map<String, compiler.query.QueryKind.QueryKindBase>):IrFunction->Null<T> {
+		var values:IrFunctionValues<T> = cast contributions.get(kindName);
+		return values.of;
+	}
 }
 
 interface IrSummaryDeclaration {

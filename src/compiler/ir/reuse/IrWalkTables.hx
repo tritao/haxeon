@@ -36,15 +36,42 @@ class IrWalkTables {
 		var known = digested;
 		if (known != null)
 			return known;
+		var last = lastDigested;
+		if (last != null && sameIdentity(last.tables)) {
+			digested = last.digest;
+			return last.digest;
+		}
 		var made = portable.ContentDigest.make(compiler.ir.codec.CanonicalIrCodec.encodeWalkTables(natives,
 			cNatives,
 			objects, interfaces, enums, staticFields));
 		digested = made;
+		lastDigested = {tables: this, digest: made};
 		return made;
 	}
 
 	/** `digest`, once worked out: the tables never change. */
 	var digested:Null<haxe.io.Bytes> = null;
+
+	/** The last tables digested, reused by walks seeing identical immutable table entries. */
+	@:processWide("a single digest memo over immutable table entries; a miss recomputes the digest")
+	static var lastDigested:Null<{
+		tables:IrWalkTables,
+		digest:haxe.io.Bytes
+	}> = null;
+
+	function sameIdentity(other:IrWalkTables):Bool
+		return sameList(objects, other.objects) && sameList(interfaces, other.interfaces)
+			&& sameList(natives, other.natives) && sameList(cNatives, other.cNatives)
+			&& sameList(staticFields, other.staticFields) && sameList(enums, other.enums);
+
+	static function sameList<T>(left:Array<T>, right:Array<T>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
 
 	/** The digest of `program`'s tables (`digest`). */
 	public static function digestOf(program:IrProgram):haxe.io.Bytes

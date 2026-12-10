@@ -115,7 +115,28 @@ class IrEnumEscapeReach {
 
 	/** The declaration of a step that reaches by the closures and map stores of every function (`collectStores`). */
 	public static function storesStep(name:String):IrStepKey<Array<Array<Int>>, Map<String, Bool>>
-		return new IrStepKey<Array<Array<Int>>, Map<String, Bool>>(name, sameStores);
+		return IrStepKey.withValues(name, sameStores, STORES, compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet());
+
+	/** Codec for persisting `IrEscapeResults` in `IrWalkMemo.persistResultAs` (ADR 0025 decision 9). */
+	public static function escapeResultsCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrEscapeResults>
+		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrEscapeResults>((value, table, output) -> {
+			output.int(value.results.length);
+			for (result in value.results)
+				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result, output);
+			compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypes(value.asked, table, output);
+			output.int(value.answers.length);
+			for (answer in value.answers)
+				output.flag(answer);
+		}, (table, input) -> {
+			var results = [
+				for (_ in 0...input.count()) compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input)
+			],
+				asked = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypes(table, input),
+				answers = [for (_ in 0...input.count()) input.flag()];
+			{
+				results:results, asked:asked, answers:answers
+			};
+		});
 
 	/** What `fn` gives the reach. */
 	static function storesOf(fn:IrFunction):Array<Array<Int>> {

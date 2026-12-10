@@ -933,7 +933,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	/** The tag equalities something calls, a session's walk (`IrTypeAwareWalk.referenced`). */
 	@:processWide("a step's declaration, only ever read")
 	public static final CALLED_EQUALITIES =
-		new IrWalkKey<Map<String, Bool>>("called-tag-equalities");
+		new IrWalkKey<Map<String, Bool>>("called-tag-equalities",
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet());
 
 	// Facts, after the escapes' (`IrTagEscapeReader.FIRST_OWN`).
 	static inline final ELIGIBLE = 8;

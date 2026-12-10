@@ -68,7 +68,7 @@ class IrPruneWatch {
 class IrEntryPrune {
 	/** The walk of the dispatch decisions, a session's walk (`IrTypeAwareWalk.runKept`). */
 	@:processWide("a step's declaration, only ever read")
-	public static final DISPATCH_WALK = new IrWalkKey<IrWalkResult>("dispatch-walk");
+	public static final DISPATCH_WALK = new IrWalkKey<IrWalkResult>("dispatch-walk", IrTypeAwareWalk.resultCodec());
 
 	/**
 	 * The stubs of declarations nothing can call (`declarationStub`), each under its declaration's function key: a stub is made of the
@@ -81,7 +81,7 @@ class IrEntryPrune {
 
 	/** The walk the prune removes by. */
 	@:processWide("a step's declaration, only ever read")
-	public static final PRUNE_WALK = new IrWalkKey<IrWalkResult>("entry-prune-walk");
+	public static final PRUNE_WALK = new IrWalkKey<IrWalkResult>("entry-prune-walk", IrTypeAwareWalk.resultCodec());
 
 	/**
 	 * The walk `run` prunes by, without removing anything: what `roots` (and `@:keep`) reach in `program`. In a session the walk is

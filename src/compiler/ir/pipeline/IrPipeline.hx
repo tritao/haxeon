@@ -177,6 +177,7 @@ class IrPipeline {
 			IrClosedEnumTagAbi.ESCAPES,
 			IrEnumDynamicDispatch.BOXES_OF,
 			compiler.ir.passes.enums.IrInlineEnumEligibility.USES,
+			compiler.ir.passes.enums.IrInlineEnumPayloads.ESCAPES,
 			IrInliner.CALL_EDGES,
 			IrScalarArguments.CLOSURE_NAMES,
 			IrScalarClosures.USES,

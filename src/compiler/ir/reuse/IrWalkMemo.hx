@@ -70,22 +70,18 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
 	var readResult:Null<(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> R> = null;
 
+	/** Looks up a changed function's previous summary from its persisted `IrFunctionValues` (`persistResultAs`). */
+	var lookupSummary:Null<IrFunction->Null<S>> = null;
+
 	/** The digest of the tables of a memo a store gave, until a build compares its program's tables with it (`settle`). */
 	var storedTables:Null<haxe.io.Bytes> = null;
 
 	/** The revision the memo last changed at (its tables, what it was given, a function settled, its result), for `save`. */
 	var changedIn = 0;
 
-	/**
-	 * The session's walks that read the same summaries, this one among them, which share the summary of a function they are given as
-	 * the same object; null for a walk whose summaries are its own.
-	 */
-	final session:Null<Array<IrWalkMemo<S, Dynamic>>>;
-
-	public function new(name:String, @:escaping same:(S, S) -> Bool, session:Null<Array<IrWalkMemo<S, Dynamic>>>) {
+	public function new(name:String, @:escaping same:(S, S) -> Bool) {
 		super(name);
 		this.same = same;
-		this.session = session;
 		settled = true;
 		changes.push(0);
 	}
@@ -104,6 +100,24 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		this.table = table;
 		this.writeSummary = writeSummary;
 		this.readSummary = readSummary;
+		this.writeResult = writeResult;
+		this.readResult = readResult;
+		return this;
+	}
+
+	/**
+	 * Writes the memo to query stores without duplicating per-function summaries: when `lookupSummary` is given, a changed
+	 * function's previous summary is looked up lazily from its persisted `IrFunctionValues`; when null, the walk has no summaries.
+	 */
+	public function persistResultAs(table:compiler.ir.codec.IrFunctionTable,
+			lookupSummary:Null<IrFunction->Null<S>>,
+			@:escaping writeResult:(R, compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreWriter) -> Void,
+			@:escaping readResult:(compiler.ir.codec.IrFunctionTable,
+		compiler.query.QueryStore.QueryStoreReader) -> R):IrWalkMemo<S, R> {
+		keyIdentity = compiler.query.QueryStore.QueryKeyIdentity.unnamed();
+		this.table = table;
+		this.lookupSummary = lookupSummary;
 		this.writeResult = writeResult;
 		this.readResult = readResult;
 		return this;
@@ -172,10 +186,12 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			// whose summary no walk read gets one only when a walk reads it (`summary`): nothing read the one it had.
 			if (read != null) {
 				var before = summaries[key];
+				if (before == null && lookupSummary != null && last != null)
+					before = lookupSummary(last);
 				if (before == null)
 					changes[2 * key + 1] = revision;
 				else {
-					var now = sharedSummary(key, fn, read);
+					var now = read(fn);
 					summaries[key] = now;
 					if (!same(before, now))
 						changes[2 * key + 1] = revision;
@@ -249,18 +265,6 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		reader = null;
 	}
 
-	/** What another walk settled for `fn`, whose key is `key`, when it was given the same object; else read now. */
-	function sharedSummary(key:Int, fn:IrFunction, read:IrFunction->S):S {
-		var walks = session;
-		if (walks != null)
-			for (walk in walks) {
-				var known = walk.settledSummary(key, fn);
-				if (known != null)
-					return known;
-			}
-		return read(fn);
-	}
-
 	/** The summary this walk settled for `fn`, whose key is `key`, when it settled that object, else null. */
 	public function settledSummary(key:Int, fn:IrFunction):Null<S> {
 		ensureLoaded();
@@ -274,7 +278,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		if (known == null) {
 			if (read == null || key >= summaries.length)
 				throw new InternalError('the walk $kindName reads the summary of ${fn.name}, which it settled without one');
-			summaries[key] = known = sharedSummary(key, fn, read);
+			summaries[key] = known = read(fn);
 		} else if (checking && read != null && !same(known, read(fn)))
 			throw new InternalError('--check-reuse: the walk $kindName reused a summary of ${fn.name} that differs from its instructions');
 		if (recording && readMarks[key] & 1 == 0) {
@@ -322,7 +326,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var table = this.table, writeSummary = this.writeSummary, writeResult = this.writeResult, known = result;
-		if (table == null || writeSummary == null || writeResult == null)
+		if (table == null || writeResult == null)
 			return;
 		var tables = this.tables, digest = tables != null ? tables.digest() : storedTables;
 		if (known == null || digest == null) {
@@ -346,10 +350,12 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				throw new InternalError('the walk $kindName writes a function it did not settle');
 			places[key] = index;
 			table.version(fn.version, output);
-			var summary = key < summaries.length ? summaries[key] : null;
-			output.int(summary == null ? 0 : 1);
-			if (summary != null)
-				writeSummary(summary, table, output);
+			if (writeSummary != null) {
+				var summary = key < summaries.length ? summaries[key] : null;
+				output.int(summary == null ? 0 : 1);
+				if (summary != null)
+					writeSummary(summary, table, output);
+			}
 		}
 		output.int(reads.length);
 		for (read in reads)
@@ -364,7 +370,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
 			load:compiler.query.QueryStore.QueryStoreLoad):Void {
 		var table = this.table, readSummary = this.readSummary, readResult = this.readResult;
-		if (table == null || readSummary == null || readResult == null)
+		if (table == null || readResult == null)
 			throw new InternalError('query kind $kindName is not persisted');
 		input.seek(loadedMemosAt);
 		clear();
@@ -378,7 +384,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			loadedSummaries:Array<Null<S>> = [];
 		for (_ in 0...count) {
 			loaded.push(table.loadedFunction(input));
-			loadedSummaries.push(input.int() == 0 ? null : readSummary(table, input));
+			if (readSummary != null)
+				loadedSummaries.push(input.int() == 0 ? null : readSummary(table, input));
 		}
 		var readPlaces = [for (_ in 0...input.int()) input.int()], value = readResult(table, input);
 		for (fn in loaded)
@@ -390,14 +397,16 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			if (key >= length)
 				length = key + 1;
 		functions.resize(length);
-		summaries.resize(length);
+		if (readSummary != null)
+			summaries.resize(length);
 		QueryRead.extend(readMarks, length);
 		QueryRead.extend(changes, 2 * length + 1);
 		for (index in 0...count) {
 			var key = keys[index];
 			order.push(key);
 			functions[key] = cast loaded[index];
-			summaries[key] = loadedSummaries[index];
+			if (readSummary != null)
+				summaries[key] = loadedSummaries[index];
 		}
 		for (place in readPlaces)
 			reads.push(place == 0 ? 0 : 2 * order[(place - 1) >> 1] + ((place - 1) & 1) + 1);
