@@ -212,7 +212,7 @@ class IrStageMemos {
 	/** What a function's name denotes in this process: its name's number (`IrSymbol.functionKey`). */
 	public static final functionKeys =
 		new compiler.query.QueryStore.QueryNames(name -> compiler.ir.model.IrSymbol.of(name)
-		.functionKey());
+		.functionKey(), () -> compiler.ir.model.IrSymbol.functionKeysGiven());
 
 	/** The keys of a kind keyed by its functions' names' numbers, written as the names (`functionKeys`). */
 	public static final functionKeyIdentity = compiler.query.QueryStore.QueryKeyIdentity.byNames(functionName,
@@ -358,6 +358,11 @@ class IrStageQueries {
 
 	final sharedParts:Map<String, Map<Int, Int>> = [];
 
+	/** 1-entry cache for `readKey` on parted stages (`value-array-rewrite`, `value-array-scalar`). */
+	var lastPartName:Null<String> = null;
+
+	var lastPartKeys:Null<Array<Int>> = null;
+
 	final functionsByKey:Array<Int> = [];
 	final partNamesByKey:Array<String> = [];
 
@@ -418,7 +423,15 @@ class IrStageQueries {
 		if (!input.flag())
 			return input.named(IrStageMemos.functionKeys);
 		var part = input.text(), named = input.named(IrStageMemos.functionKeys);
-		return shared ? sharedKey(part, named) : partKey(part, this.part(part), named);
+		if (shared)
+			return sharedKey(part, named);
+		var partKeys = part == lastPartName ? lastPartKeys : null;
+		if (partKeys == null) {
+			partKeys = this.part(part);
+			lastPartName = part;
+			lastPartKeys = partKeys;
+		}
+		return partKey(part, partKeys, named);
 	}
 
 	/** What a memo was made from, packed with flags for a non-zero summary or helper requests (a pass-through writes two Ints). */
@@ -469,8 +482,12 @@ class IrStageQueries {
 			var kind = input.int(), type = table.typeAt(input.int()), named = input.int() != 0;
 			new IrStageRequest(kind, type, named ? input.text() : null);
 		}];
-		if (slot >= 0)
-			made(slot, from, summary, asked);
+		if (slot >= 0) {
+			if (summary == 0 && asked == null && slot < inputs.length && !hasSummaries && !hasRequests)
+				inputs[slot] = from;
+			else
+				made(slot, from, summary, asked);
+		}
 		return fn;
 	}
 
@@ -479,8 +496,13 @@ class IrStageQueries {
 		if (!parted)
 			throw new compiler.core.InternalError('stage "${functions.kindName}" is not marked parted');
 		var known = parts.get(name);
-		if (known == null)
-			parts.set(name, known = []);
+		if (known == null) {
+			known = [];
+			var named = compiler.ir.model.IrSymbol.functionKeysGiven();
+			if (named > 0)
+				compiler.query.QueryKind.QueryRead.extend(known, named + (named >> 4));
+			parts.set(name, known);
+		}
 		return known;
 	}
 
@@ -617,6 +639,8 @@ class IrStageQueries {
 		hasRequests = false;
 		parts.clear();
 		sharedParts.clear();
+		lastPartName = null;
+		lastPartKeys = null;
 		functionsByKey.truncate(0);
 		lastInput = null;
 		lastBaseline = null;

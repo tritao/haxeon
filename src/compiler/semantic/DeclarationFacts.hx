@@ -727,7 +727,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var count = input.int();
 		if (count < 0 || count > compiler.query.QueryKind.QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
-		loadedIds = [for (_ in 0...count) identity.read(input)];
+		var result:Array<Int> = [];
+		result.resize(count);
+		for (i in 0...count)
+			result[i] = readFact(input);
+		loadedIds = result;
 		loadedMemosAt = input.tell();
 	}
 
@@ -759,16 +763,36 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		}
 		for (_ in 0...input.int()) {
 			var module = input.text(), at = input.int(), count = input.int();
-			var keys = [for (_ in 0...count) input.int()],
-				tags = [for (_ in 0...count) input.int()],
-				lanes = [for (_ in 0...count * 4) input.int()];
-			// The facts have other ids in this process: the keys are translated and sorted again.
-			var order = [for (entry in 0...count) entry],
-				translated = [for (key in keys) loadedFact(key >> 2) * 4 + (key & 3)];
-			order.sort((left, right) -> translated[left] - translated[right]);
-			var modulePrints =
+			var translated:Array<Int> = [];
+			translated.resize(count);
+			var sorted = true, prevKey = -1;
+			for (i in 0...count) {
+				var rawKey = input.int();
+				var t = loadedFact(rawKey >> 2) * 4 + (rawKey & 3);
+				if (t < prevKey)
+					sorted = false;
+				prevKey = t;
+				translated[i] = t;
+			}
+			var tags:Array<Int> = [];
+			tags.resize(count);
+			for (i in 0...count)
+				tags[i] = input.int();
+			var laneCount = count * 4;
+			var lanes:Array<Int> = [];
+			lanes.resize(laneCount);
+			for (i in 0...laneCount)
+				lanes[i] = input.int();
+			var modulePrints = if (sorted) {
+				new compiler.semantic.DeclarationPrints.ModulePrints(translated, tags, lanes);
+			} else {
+				// The facts have other ids in this process: the keys are translated and sorted again.
+				var order = [for (entry in 0...count) entry];
+				order.sort((left, right) -> translated[left] - translated[right]);
 				new compiler.semantic.DeclarationPrints.ModulePrints([for (entry in order) translated[entry]],
-				[for (entry in order) tags[entry]], [for (entry in order) for (lane in 0...4) lanes[entry * 4 + lane]]);
+					[for (entry in order) tags[entry]],
+					[for (entry in order) for (lane in 0...4) lanes[entry * 4 + lane]]);
+			};
 			prints.set(module, modulePrints);
 			printsChangedAt.set(module, at);
 		}
@@ -785,14 +809,25 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				continue;
 			}
 			var revision = input.int(), module = input.text(), known = true;
-			var reads = [for (_ in 0...input.count()) {
+			var readCount = input.count();
+			var reads:Array<Int> = [];
+			reads.resize(readCount);
+			for (r in 0...readCount) {
 				var read = load.read(input.int());
 				if (read < 0)
 					known = false;
-				read;
-			}];
-			var specializations = input.flag() ? [for (_ in 0...input.count()) loadedFact(input.int())] : null,
-				standalone = input.flag();
+				reads[r] = read;
+			}
+			var specializations:Null<Array<Int>> = null;
+			if (input.flag()) {
+				var specCount = input.count();
+				var specs:Array<Int> = [];
+				specs.resize(specCount);
+				for (s in 0...specCount)
+					specs[s] = loadedFact(input.int());
+				specializations = specs;
+			}
+			var standalone = input.flag();
 			if (!known) {
 				dropLoadedRecord(id);
 				continue;

@@ -29,6 +29,9 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 
 	var written:Null<RecordedSnapshot> = null;
 
+	/** Lazily held header of a stored snapshot, avoiding full IR + map decoding when inputs do not match. */
+	var pending:Null<PendingSnapshot> = null;
+
 	public function new(table:IrFunctionTable) {
 		super(KIND);
 		this.table = table;
@@ -44,8 +47,67 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 	/** The persisted pipeline snapshot, loaded lazily on first use, or null when the store held none. */
 	public function snapshot():Null<PipelineSnapshot> {
 		ensureLoaded();
+		if (recorded == null && pending != null)
+			materializePending();
 		var current = recorded;
 		return current == null ? null : current.snapshot;
+	}
+
+	/**
+	 * Checks whether the stored snapshot matches `inputs` without decoding its final IR or tables on a function/environment/facts
+	 * mismatch. Materializes and returns the full `PipelineSnapshot` only when those cheap checks pass.
+	 */
+	public function match(inputs:PipelineInputs, profile:TargetProfile):{
+		snapshot:Null<PipelineSnapshot>,
+		mismatch:Null<String>
+	} {
+		ensureLoaded();
+		var current = recorded;
+		if (current != null)
+			return {snapshot: current.snapshot, mismatch: current.snapshot.mismatch(inputs, profile)};
+		var held = pending;
+		if (held == null)
+			return {snapshot: null, mismatch: "no earlier build"};
+		if (held.environment != inputs.environment)
+			return {snapshot: null, mismatch: "environment"};
+		var reader = held.reader;
+		var savedPos = reader.tell();
+		var fnMismatch = try {
+			table.withSegment(held.segment, () -> {
+				reader.seek(held.functionsAt);
+				var mismatch = matchFunctionList(reader, table, inputs.functions, "function");
+				if (mismatch == null)
+					mismatch = matchFunctionList(reader, table, inputs.initializers, "initializer");
+				mismatch;
+			});
+		} catch (error:haxe.Exception) {
+			reader.seek(savedPos);
+			throw error;
+		};
+		reader.seek(savedPos);
+		if (fnMismatch != null)
+			return {snapshot: null, mismatch: fnMismatch};
+		var afterFacts = inputs.factsState ?? (inputs.facts != null ? inputs.facts.inputState(profile) : null);
+		if (afterFacts == null || held.factsState != afterFacts)
+			return {snapshot: null, mismatch: "generator facts"};
+		var loaded = materializePending();
+		return loaded == null ? {snapshot: null, mismatch: "no earlier build"} : {
+			snapshot: loaded.snapshot,
+			mismatch: loaded.snapshot.mismatch(inputs, profile)
+		};
+	}
+
+	static function matchFunctionList(reader:QueryStoreReader, table:IrFunctionTable, next:Array<IrFunction>,
+			label:String):Null<String> {
+		var count = reader.count();
+		if (count != next.length)
+			return '$label count $count -> ${next.length}';
+		for (index in 0...count) {
+			var prev = table.loadedAt(reader.int());
+			if (!compiler.ir.codec.IrFunctionStateEquality.same(prev, next[index]))
+				return '$label ${next[index].name}';
+		}
+		return null;
 	}
 
 	/**
@@ -60,6 +122,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		var factsState = snapshot.inputs.factsState;
 		if (factsState == null && (snapshot.inputs.facts == null || snapshot.profile == null))
 			return;
+		pending = null;
 		recorded = {
 			snapshot: snapshot,
 			factsState: factsState,
@@ -71,6 +134,8 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		return recorded != written;
 
 	override function save(output:QueryStoreWriter, since:Int):Void {
+		if (recorded == null && pending != null && since == 0)
+			materializePending();
 		var current = recorded;
 		var shouldWrite = current != null && (since == 0 || current != written);
 		output.flag(shouldWrite);
@@ -108,43 +173,73 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 	override function loadMemos(input:QueryStoreReader, load:QueryStoreLoad):Void {
 		if (!input.flag())
 			return;
-		var environment = input.text(),
-			tables = CanonicalIrCodec.decodeTables(input.bytes()),
-			factsState = input.text(),
-			functions = readFunctions(input),
-			initializers = readFunctions(input),
-			ir = CanonicalIrCodec.decodeTables(input.bytes()),
-			parents = readOptionalStringMap(input),
-			subtrees = readOptionalSubtrees(input);
-		ir.classIds = {
-			ids: ir.classIds.ids,
-			next: ir.classIds.next,
-			ofProgram: ir.classIds.ofProgram,
-			parents: parents,
-			subtrees: subtrees
-		};
-		ir.functions = readFunctions(input);
-		ir.positionalFingerprints = readStringMap(input);
-		ir.prunedFunctions = readFlagMap(input);
-		ir.stubbedFunctions = readFlagMap(input);
-		ir.uninitializedGlobals = readFlagMap(input);
-		ir.reachedNatives = readOptionalFlagMap(input);
-		ir.createdClasses = readOptionalFlagMap(input);
-		var inputs:PipelineInputs = {
-			functions: functions,
-			initializers: initializers,
-			tables: tables,
-			facts: null,
+		var environment = input.text(), tablesAt = input.tell();
+		input.skipBytes();
+		var factsState = input.text(), functionsAt = input.tell();
+		recorded = null;
+		written = null;
+		pending = {
+			reader: input,
+			segment: table.currentSegment(),
+			environment: environment,
+			tablesAt: tablesAt,
 			factsState: factsState,
-			environment: environment
+			functionsAt: functionsAt
 		};
-		var loaded:RecordedSnapshot = {
-			snapshot: new PipelineSnapshot(inputs, ir),
-			factsState: factsState,
-			profile: null
+	}
+
+	function materializePending():Null<RecordedSnapshot> {
+		var held = pending;
+		if (held == null)
+			return recorded;
+		pending = null;
+		var input = held.reader, savedPos = input.tell();
+		var loaded = try {
+			table.withSegment(held.segment, () -> {
+				input.seek(held.tablesAt);
+				var tables = CanonicalIrCodec.decodeTables(input.bytes());
+				input.seek(held.functionsAt);
+				var functions = readFunctions(input),
+					initializers = readFunctions(input),
+					ir = CanonicalIrCodec.decodeTables(input.bytes()),
+					parents = readOptionalStringMap(input),
+					subtrees = readOptionalSubtrees(input);
+				ir.classIds = {
+					ids: ir.classIds.ids,
+					next: ir.classIds.next,
+					ofProgram: ir.classIds.ofProgram,
+					parents: parents,
+					subtrees: subtrees
+				};
+				ir.functions = readFunctions(input);
+				ir.positionalFingerprints = readStringMap(input);
+				ir.prunedFunctions = readFlagMap(input);
+				ir.stubbedFunctions = readFlagMap(input);
+				ir.uninitializedGlobals = readFlagMap(input);
+				ir.reachedNatives = readOptionalFlagMap(input);
+				ir.createdClasses = readOptionalFlagMap(input);
+				var inputs:PipelineInputs = {
+					functions: functions,
+					initializers: initializers,
+					tables: tables,
+					facts: null,
+					factsState: held.factsState,
+					environment: held.environment
+				};
+				({
+					snapshot: new PipelineSnapshot(inputs, ir),
+					factsState: held.factsState,
+					profile: null
+				}:RecordedSnapshot);
+			});
+		} catch (error:haxe.Exception) {
+			input.seek(savedPos);
+			throw error;
 		};
+		input.seek(savedPos);
 		recorded = loaded;
 		written = loaded;
+		return loaded;
 	}
 
 	function writeFunctions(functions:Array<IrFunction>, output:QueryStoreWriter):Void {
@@ -246,4 +341,13 @@ private typedef RecordedSnapshot = {
 	final snapshot:PipelineSnapshot;
 	var factsState:Null<String>;
 	final profile:Null<TargetProfile>;
+}
+
+private typedef PendingSnapshot = {
+	final reader:QueryStoreReader;
+	final segment:compiler.ir.codec.IrFunctionTable.IrFunctionSegment;
+	final environment:String;
+	final tablesAt:Int;
+	final factsState:String;
+	final functionsAt:Int;
 }

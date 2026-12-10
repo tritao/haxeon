@@ -346,18 +346,42 @@ class IrBodyCodec {
 		var inlineHint = IrBodyReader.flag(headers.getInt32(headerOffset + 8));
 		var retention:IrRetention = headers.getInt32(headerOffset + 12);
 		var kindLen = headers.getInt32(headerOffset + 16);
-		var kindInts = [for (i in 0...kindLen) headers.getInt32(headerOffset + 20 + i * 4)];
+		var kind:IrFunctionKind = if (kindLen == 1) {
+			switch (headers.getInt32(headerOffset + 20)) {
+				case 0: Ordinary;
+				case 5: SourceLambda;
+				case 6: IterationAdapter;
+				case 7: GeneratedHelper;
+				case 9: NullableScalarArguments;
+				case 10: WasmClosureRestore;
+				case 11: ScalarArguments;
+				case 17: DefaultArgumentsEntry;
+				default:
+					new IrKindReader(identities, [headers.getInt32(headerOffset + 20)]).read();
+			}
+		} else {
+			var kindInts:Array<Int> = [];
+			kindInts.resize(kindLen);
+			for (i in 0...kindLen)
+				kindInts[i] = headers.getInt32(headerOffset + 20 + i * 4);
+			new IrKindReader(identities, kindInts).read();
+		};
 		var argAt = headerOffset + 20 + kindLen * 4;
 		var argCount = headers.getInt32(argAt);
 		argAt += 4;
-		var arguments = [for (_ in 0...argCount) {
-			var id = headers.getInt32(argAt);
-			var argName = identities.text(headers.getInt32(argAt + 4));
-			var argType = IrTypeIds.type(identities.type(headers.getInt32(argAt + 8)));
-			argAt += 12;
-			new compiler.ir.model.Ir.IrValue(id, argName, argType);
-		}];
-		var kind = new IrKindReader(identities, kindInts).read();
+		var arguments:Array<compiler.ir.model.Ir.IrValue> = [];
+		if (argCount > 0) {
+			var argSlots:Array<Null<compiler.ir.model.Ir.IrValue>> = [];
+			argSlots.resize(argCount);
+			for (i in 0...argCount) {
+				var id = headers.getInt32(argAt);
+				var argName = identities.text(headers.getInt32(argAt + 4));
+				var argType = IrTypeIds.type(identities.type(headers.getInt32(argAt + 8)));
+				argAt += 12;
+				argSlots[i] = new compiler.ir.model.Ir.IrValue(id, argName, argType);
+			}
+			arguments = cast argSlots;
+		}
 		return IrFunction.ofStored(name, arguments, result, inlineHint, retention, kind, decode);
 	}
 

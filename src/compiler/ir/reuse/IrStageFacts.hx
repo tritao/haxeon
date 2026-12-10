@@ -53,8 +53,10 @@ class IrStageFacts extends QueryKindBase {
 
 	final previousRuns:Array<Int> = [];
 
-	/** By space, its facts. */
+	/** By space, its facts, and whether `ids[space]` has been populated from `spaceFacts[space]`. */
 	final spaceFacts:Array<Array<Int>> = [];
+
+	final spaceIndexed:Array<Bool> = [];
 
 	/**
 	 * By fact, the slots of its stage's kind whose memos read it (`addReader`): a list of edges from `readerHead` (the edge plus one,
@@ -79,6 +81,8 @@ class IrStageFacts extends QueryKindBase {
 
 	/** The texts `intern` numbered: a fact whose value is a whole-program choice the stage spells out takes the text's number. */
 	final interned:Map<String, Int> = [];
+
+	var pendingInterned:Null<Array<{reader:compiler.query.QueryStore.QueryStoreReader, at:Int, count:Int}>> = null;
 
 	var lastInterned = 0;
 
@@ -121,6 +125,7 @@ class IrStageFacts extends QueryKindBase {
 		runRevisions.push(0);
 		previousRuns.push(0);
 		spaceFacts.push([]);
+		spaceIndexed.push(true);
 		readerKinds.push(null);
 		spaces.set(stage, space);
 		return space;
@@ -152,7 +157,24 @@ class IrStageFacts extends QueryKindBase {
 		return rawId(space, kind, key);
 	}
 
+	function ensureSpaceIndexed(space:Int):Void {
+		if (spaceIndexed[space])
+			return;
+		spaceIndexed[space] = true;
+		var byKind = ids[space];
+		for (id in spaceFacts[space]) {
+			if (spaceOf[id] != space)
+				continue;
+			var kind = kinds[id];
+			while (byKind.length <= kind)
+				byKind.push([]);
+			byKind[kind].set(keys[id], id);
+		}
+	}
+
 	function rawId(space:Int, kind:Int, key:String):Int {
+		if (!spaceIndexed[space])
+			ensureSpaceIndexed(space);
 		var byKind = ids[space];
 		while (byKind.length <= kind)
 			byKind.push([]);
@@ -335,9 +357,26 @@ class IrStageFacts extends QueryKindBase {
 	public function printWith(stage:String, prints:IrFactPrints):Void
 		printers.set(stage, prints);
 
+	function ensureInternedLoaded():Void {
+		var pending = pendingInterned;
+		if (pending == null)
+			return;
+		pendingInterned = null;
+		for (batch in pending) {
+			var reader = batch.reader, saved = reader.tell();
+			reader.seek(batch.at);
+			for (_ in 0...batch.count) {
+				var text = reader.text(), number = reader.int();
+				interned.set(text, number);
+			}
+			reader.seek(saved);
+		}
+	}
+
 	/** A number for `text`, the same every time it is asked for in the session and different for another text. */
 	public function intern(text:String):Int {
 		ensureLoaded();
+		ensureInternedLoaded();
 		var known = interned.get(text);
 		if (known != null)
 			return known;
@@ -349,6 +388,7 @@ class IrStageFacts extends QueryKindBase {
 	/** The number `intern` gave `text`, or 0 when it gave none: for comparing a print with a fact's value without keeping it. */
 	public function internedAs(text:String):Int {
 		ensureLoaded();
+		ensureInternedLoaded();
 		return interned.get(text) ?? 0;
 	}
 
@@ -403,6 +443,7 @@ class IrStageFacts extends QueryKindBase {
 			else
 				output.int(storedValue(id));
 		}
+		ensureInternedLoaded();
 		var from = since == 0 ? 0 : internedSaved,
 			texts = [for (text => number in interned) if (number > from) text];
 		output.int(lastInterned);
@@ -437,16 +478,48 @@ class IrStageFacts extends QueryKindBase {
 		var count = input.int();
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
-		loadedIds = [for (_ in 0...count) {
-			if (input.int() == 0)
-				-1;
-			else {
-				var spaceIdx = input.int(), kind = input.int(), key = input.text();
-				if (spaceIdx < 0 || spaceIdx >= loadedSpaces.length || kind < 0)
-					throw new compiler.core.InternalError("invalid fact key in query store");
-				rawId(loadedSpaces[spaceIdx], kind, key);
+		if (keys.length + count > verifiedAt.length) {
+			var target = keys.length + count;
+			QueryRead.extend(verifiedAt, target);
+			QueryRead.extend(changes, target);
+		}
+		var result:Array<Int> = [];
+		result.resize(count);
+		if (keys.length == 0 && free.length == 0) {
+			for (space in loadedSpaces)
+				spaceIndexed[space] = false;
+			for (i in 0...count) {
+				if (input.int() == 0)
+					result[i] = -1;
+				else {
+					var spaceIdx = input.int(), kind = input.int(), key = input.text();
+					if (spaceIdx < 0 || spaceIdx >= loadedSpaces.length || kind < 0)
+						throw new compiler.core.InternalError("invalid fact key in query store");
+					var space = loadedSpaces[spaceIdx], made = keys.length;
+					spaceOf.push(space);
+					kinds.push(kind);
+					keys.push(key);
+					values.push(0);
+					computedIn.push(0);
+					readerHead.push(0);
+					versionValued.push(false);
+					spaceFacts[space].push(made);
+					result[i] = made;
+				}
 			}
-		}];
+		} else {
+			for (i in 0...count) {
+				if (input.int() == 0)
+					result[i] = -1;
+				else {
+					var spaceIdx = input.int(), kind = input.int(), key = input.text();
+					if (spaceIdx < 0 || spaceIdx >= loadedSpaces.length || kind < 0)
+						throw new compiler.core.InternalError("invalid fact key in query store");
+					result[i] = rawId(loadedSpaces[spaceIdx], kind, key);
+				}
+			}
+		}
+		loadedIds = result;
 		loadedMemosAt = input.tell();
 	}
 
@@ -483,10 +556,17 @@ class IrStageFacts extends QueryKindBase {
 			versionValued[id] = isVersion;
 			computedIn[id] = 0;
 		}
-		var last = input.int();
-		for (_ in 0...input.int()) {
-			var text = input.text(), number = input.int();
-			interned.set(text, number);
+		var last = input.int(), internCount = input.int();
+		if (internCount > 0) {
+			var at = input.tell();
+			for (_ in 0...internCount) {
+				input.int();
+				input.int();
+			}
+			var pending = pendingInterned;
+			if (pending == null)
+				pendingInterned = pending = [];
+			pending.push({reader: input, at: at, count: internCount});
 		}
 		if (last > lastInterned)
 			lastInterned = last;
@@ -531,7 +611,8 @@ class IrStageFacts extends QueryKindBase {
 				kept.set(values[id], true);
 				continue;
 			}
-			ids[space][kinds[id]].remove(keys[id]);
+			if (spaceIndexed[space])
+				ids[space][kinds[id]].remove(keys[id]);
 			spaceOf[id] = -1;
 			readerHead[id] = 0;
 			keys[id] = "";
@@ -546,6 +627,7 @@ class IrStageFacts extends QueryKindBase {
 				if (spaceOf[id] >= 0)
 					spaceFacts[spaceOf[id]].push(id);
 			compactReaders();
+			ensureInternedLoaded();
 			var stale = [for (text => number in interned) if (!kept.exists(number)) text];
 			for (text in stale)
 				interned.remove(text);

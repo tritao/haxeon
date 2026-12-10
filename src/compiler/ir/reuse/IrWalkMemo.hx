@@ -468,43 +468,64 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			given = [for (_ in 0...input.int()) input.text()],
 			givenTypes = [for (_ in 0...input.int()) IrTypeIds.id(table.typeAt(input.int()))],
 			count = input.int(),
-			loaded:Array<Null<IrFunction>> = [],
-			loadedSummaries:Array<Null<S>> = [];
-		for (_ in 0...count) {
-			loaded.push(table.loadedFunction(input));
-			if (readSummary != null)
-				loadedSummaries.push(input.int() == 0 ? null : readSummary(table, input));
-		}
-		var readPlaces = [for (_ in 0...input.int()) input.int()], value = readResult(table, input);
-		for (fn in loaded)
+			loadedList:Array<Null<IrFunction>> = [],
+			loadedSummaries:Array<Null<S>> = [],
+			valid = true,
+			maxKey = -1;
+		loadedList.resize(count);
+		order.resize(count);
+		if (readSummary != null)
+			loadedSummaries.resize(count);
+		for (index in 0...count) {
+			var fn = table.loadedFunction(input);
 			if (fn == null)
-				return;
-		var keys = [for (fn in loaded)(cast fn:IrFunction).symbol.functionKey()];
+				valid = false;
+			else {
+				loadedList[index] = fn;
+				var key = fn.symbol.functionKey();
+				order[index] = key;
+				if (key > maxKey)
+					maxKey = key;
+			}
+			if (readSummary != null)
+				loadedSummaries[index] = input.int() == 0 ? null : readSummary(table, input);
+		}
+		var readCount = input.int();
+		if (valid) {
+			reads.resize(readCount);
+			for (i in 0...readCount) {
+				var place = input.int();
+				reads[i] = place == 0 ? 0 : 2 * order[(place - 1) >> 1] + ((place - 1) & 1) + 1;
+			}
+		} else {
+			for (_ in 0...readCount)
+				input.int();
+		}
+		var value = readResult(table, input);
+		if (!valid) {
+			order = [];
+			reads.truncate(0);
+			return;
+		}
 		var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
-		for (key in keys)
-			if (key >= length)
-				length = key + 1;
+		if (maxKey >= length)
+			length = maxKey + 1;
 		functions.resize(length);
 		if (readSummary != null)
 			summaries.resize(length);
 		QueryRead.extend(readMarks, length);
 		QueryRead.extend(changes, 2 * length + 1);
 		var distinct = true;
-		var loadedList:Array<IrFunction> = [];
 		for (index in 0...count) {
-			var key = keys[index], fn:IrFunction = cast loaded[index];
-			order.push(key);
+			var key = order[index], fn:IrFunction = cast loadedList[index];
 			if (functions[key] != null)
 				distinct = false;
 			functions[key] = fn;
-			loadedList.push(fn);
 			if (readSummary != null)
 				summaries[key] = loadedSummaries[index];
 		}
-		lastFunctions = distinct ? loadedList : null;
+		lastFunctions = distinct ? cast loadedList : null;
 		maxChangedRevision = 0;
-		for (place in readPlaces)
-			reads.push(place == 0 ? 0 : 2 * order[(place - 1) >> 1] + ((place - 1) & 1) + 1);
 		storedTables = digest;
 		this.given = given;
 		this.givenTypes = givenTypes;

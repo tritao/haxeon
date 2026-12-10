@@ -50,10 +50,12 @@ class IrFunctionTable extends QueryObjectTable {
 
 	var pendingBodies:Array<compiler.ir.model.IrBody> = [];
 
-	/** While loading, the functions and bodies by number. */
-	var loaded:Array<IrFunction> = [];
+	/** While loading, the functions (materialized lazily on first `loadedAt`) and bodies by number. */
+	var loaded:Array<Null<IrFunction>> = [];
 
-	var loadedBodies:Array<IrStoredBody> = [];
+	var loadedBodyIds:Array<Int> = [];
+
+	var loadedBodies:Array<Null<IrStoredBody>> = [];
 
 	/** How many bodies the store held when loaded, and how many of them were read since (`IrStoredBody`). */
 	public var storedBodies(default, null) = 0;
@@ -189,7 +191,14 @@ class IrFunctionTable extends QueryObjectTable {
 	public function loadedAt(number:Int):IrFunction {
 		if (number < 0 || number >= loaded.length)
 			throw new InternalError('invalid function $number in query store');
-		return loaded[number];
+		var fn = loaded[number];
+		if (fn == null) {
+			var stored = storedBodyAt(loadedBodyIds[number]);
+			fn = stored.loadFunction();
+			setFunctionNumber(fn.version, number);
+			loaded[number] = fn;
+		}
+		return fn;
 	}
 
 	/** The body numbered `number` in the store being loaded (`numberOfBody`), decoded now. */
@@ -203,7 +212,10 @@ class IrFunctionTable extends QueryObjectTable {
 	function storedBodyAt(number:Int):IrStoredBody {
 		if (number < 0 || number >= loadedBodies.length)
 			throw new InternalError('invalid body $number in query store');
-		return loadedBodies[number];
+		var stored = loadedBodies[number];
+		if (stored == null)
+			throw new InternalError('invalid body $number in query store');
+		return stored;
 	}
 
 	/** Numbers `body`, decoded from the store's body `number` at its first read (`IrStoredBody`), as the body the store holds. */
@@ -219,27 +231,37 @@ class IrFunctionTable extends QueryObjectTable {
 		return identities().type(compiler.ir.model.IrTypeIds.id(type));
 
 	/** The identity and function tables of the segment currently being loaded, for lazy value decoders to capture. */
-	public function currentSegment():{identities:Null<IrIdentityReader>, loaded:Array<IrFunction>} return {
+	public function currentSegment():IrFunctionSegment return {
 		identities: reading,
-		loaded: loaded
+		loaded: loaded,
+		loadedBodyIds: loadedBodyIds,
+		loadedBodies: loadedBodies
 	};
 
 	/** Runs `decode` with `segment`'s identity and loaded-function tables bound, then restores the previous ones. */
-	public function withSegment<T>(segment:Null<{identities:Null<IrIdentityReader>, loaded:Array<IrFunction>}>,
-			decode:() -> T):T {
-		var previousReading = reading, previousLoaded = loaded;
+	public function withSegment<T>(segment:Null<IrFunctionSegment>, decode:() -> T):T {
+		var previousReading = reading,
+			previousLoaded = loaded,
+			previousBodyIds = loadedBodyIds,
+			previousBodies = loadedBodies;
 		if (segment != null) {
 			reading = segment.identities;
 			loaded = segment.loaded;
+			loadedBodyIds = segment.loadedBodyIds;
+			loadedBodies = segment.loadedBodies;
 		}
 		try {
 			var result = decode();
 			reading = previousReading;
 			loaded = previousLoaded;
+			loadedBodyIds = previousBodyIds;
+			loadedBodies = previousBodies;
 			return result;
 		} catch (error:haxe.Exception) {
 			reading = previousReading;
 			loaded = previousLoaded;
+			loadedBodyIds = previousBodyIds;
+			loadedBodies = previousBodies;
 			throw error;
 		}
 	}
@@ -312,13 +334,15 @@ class IrFunctionTable extends QueryObjectTable {
 		if (firstBody != loadedBodies.length || first != loaded.length || bodyCount < 0 || count < 0)
 			throw new InternalError("the functions of a query store segment do not follow the segment before");
 		var uncompressedSizes:Array<Int> = [];
-		var bodies:Array<haxe.io.Bytes> = [];
-		for (_ in 0...bodyCount) {
+		var bodies:Array<Null<haxe.io.Bytes>> = [];
+		uncompressedSizes.resize(bodyCount);
+		bodies.resize(bodyCount);
+		for (index in 0...bodyCount) {
 			var uncompressedSize = input.int();
 			if (uncompressedSize < 0)
 				throw new InternalError("invalid uncompressed IR body size in query store");
-			uncompressedSizes.push(uncompressedSize);
-			bodies.push(input.bytesInPlace());
+			uncompressedSizes[index] = uncompressedSize;
+			bodies[index] = input.bytesInPlace();
 		}
 		var headersBytes = input.bytesInPlace();
 		var idUncompressedSize = input.int();
@@ -337,6 +361,7 @@ class IrFunctionTable extends QueryObjectTable {
 		var identities = IrIdentityReader.of(idBytes);
 		reading = identities;
 		var headerPos = 0, headersLength = headersBytes.length;
+		loadedBodies.resize(firstBody + bodyCount);
 		for (index in 0...bodyCount) {
 			if (headerPos + 20 > headersLength)
 				throw new InternalError("truncated IR body header in query store");
@@ -352,22 +377,29 @@ class IrFunctionTable extends QueryObjectTable {
 			var nextPos = argCountAt + 4 + argCount * 12;
 			if (nextPos > headersLength)
 				throw new InternalError("truncated IR body header in query store");
-			loadedBodies.push(new IrStoredBody(this, generation, loadedBodies.length, bodies[index],
-				uncompressedSizes[index], headersBytes, headerPos, identities));
+			var bodyNumber = firstBody + index;
+			loadedBodies[bodyNumber] = new IrStoredBody(this, generation, bodyNumber, cast bodies[index],
+				uncompressedSizes[index], headersBytes, headerPos, identities);
 			headerPos = nextPos;
 		}
 		if (headerPos != headersLength)
 			throw new InternalError("trailing IR body header data in query store");
 		storedBodies += bodyCount;
 		nextBody = loadedBodies.length;
-		for (_ in 0...count) {
-			var stored = storedBodyAt(input.int()), fn = stored.loadFunction();
-			setFunctionNumber(fn.version, loaded.length);
-			loaded.push(fn);
+		loaded.resize(first + count);
+		loadedBodyIds.resize(first + count);
+		for (index in 0...count) {
+			var bodyId = input.int();
+			if (bodyId < 0 || bodyId >= loadedBodies.length)
+				throw new InternalError('invalid body $bodyId in query store');
+			loadedBodyIds[first + index] = bodyId;
 		}
 		next = loaded.length;
 		loadedVersions = [];
-		for (_ in 0...input.int()) {
+		var versionCount = input.int();
+		if (versionCount > 0)
+			compiler.query.QueryKind.QueryRead.extend(loadedVersions, versionCount + (versionCount >> 2));
+		for (_ in 0...versionCount) {
 			var version = input.int(), number = input.int();
 			if (version <= 0 || version > IrBodyCodec.MAX_COUNT || number < 0 || number >= loaded.length)
 				throw new InternalError("a query store segment maps a version to a function it does not hold");
@@ -399,10 +431,18 @@ class IrFunctionTable extends QueryObjectTable {
 
 	function finishLoad():Void {
 		loaded = [];
+		loadedBodyIds = [];
 		loadedBodies = [];
 		loadedVersions = [];
 		reading = null;
 	}
+}
+
+typedef IrFunctionSegment = {
+	final identities:Null<IrIdentityReader>;
+	final loaded:Array<Null<IrFunction>>;
+	final loadedBodyIds:Array<Int>;
+	final loadedBodies:Array<Null<IrStoredBody>>;
 }
 
 /**

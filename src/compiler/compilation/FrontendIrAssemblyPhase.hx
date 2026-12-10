@@ -582,11 +582,20 @@ class FrontendIrAssemblyPhase {
 		// the passes run anyway and the result is compared with the reused one.
 		// A build that keeps no session has no next build to give its final IR to, so it records no inputs to match.
 		var inputs = context.options.keepSession ? inputsOf(build) : null,
-			previousPipeline = context.state.pipelineSnapshot
-				?? (context.options.keepSession ? context.state.storedPipelineSnapshot.snapshot() : null),
-			reuseMiss = context.livePatching ? "live patching" : previousPipeline == null
-				|| inputs == null ? "no earlier build" : previousPipeline.mismatch(inputs, generator.profile),
-			matchesPrevious = reuseMiss == null,
+			previousPipeline = context.state.pipelineSnapshot,
+			reuseMiss:Null<String>;
+		if (context.livePatching)
+			reuseMiss = "live patching";
+		else if (inputs == null)
+			reuseMiss = "no earlier build";
+		else if (previousPipeline != null)
+			reuseMiss = previousPipeline.mismatch(inputs, generator.profile);
+		else {
+			var matched = context.state.storedPipelineSnapshot.match(inputs, generator.profile);
+			previousPipeline = matched.snapshot;
+			reuseMiss = matched.mismatch;
+		}
+		var matchesPrevious = reuseMiss == null,
 			checkingReuse = context.options.checkReuse,
 			reusedPipeline:Null<PipelineSnapshot> = matchesPrevious ? previousPipeline : null,
 			ir:IrProgram,

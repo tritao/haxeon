@@ -296,6 +296,7 @@ class QueryDatabase {
 			var input = readers[segIdx],
 				bySaved:Array<Null<QueryKindBase>> = [],
 				sectionStarts = [for (_ in 0...kinds.length) -1],
+				sectionLengths = [for (_ in 0...kinds.length) 0],
 				keysLoaded = [for (_ in 0...kinds.length) false],
 				eagerSegment:Array<QueryKindBase> = [];
 			for (_ in 0...input.int()) {
@@ -311,6 +312,7 @@ class QueryDatabase {
 				if (kind != null && bySaved.indexOf(kind) < 0) {
 					bySaved[saved] = kind;
 					sectionStarts[kind.index] = start;
+					sectionLengths[kind.index] = length;
 					if (!seenKinds.exists(kind.index)) {
 						seenKinds.set(kind.index, true);
 						segmentKinds.push(kind);
@@ -334,8 +336,8 @@ class QueryDatabase {
 			if (input.int() != tables.length)
 				throw new compiler.core.InternalError("a query store segment holds other object tables");
 			var load = new compiler.query.QueryStore.QueryStoreLoad(bySaved, this, segIdx, keysLoaded, multi);
-			loadedSegments.push(new LoadedSegment(segIdx, input, bySaved, load, sectionStarts, keysLoaded,
-				input.tell()));
+			loadedSegments.push(new LoadedSegment(segIdx, input, bySaved, load, sectionStarts, sectionLengths,
+				keysLoaded, input.tell()));
 			eagerPerSegment.push(eagerSegment);
 		}
 		for (segIdx in 0...loadedSegments.length) {
@@ -385,6 +387,8 @@ class QueryDatabase {
 			var table = tables[tableIdx];
 			for (seg in loadedSegments) {
 				var input = seg.input, savedPos = input.tell();
+				if (tableIdx == 0)
+					input.verifyRangeParallel(seg.nextTableAt, input.bodyEnd() - seg.nextTableAt);
 				input.seek(seg.nextTableAt);
 				if (input.text() != table.name)
 					throw new compiler.core.InternalError("a query store segment holds other object tables");
@@ -466,6 +470,9 @@ class QueryDatabase {
 			if (start < 0)
 				continue;
 			var input = seg.input, savedPos = input.tell();
+			var secLen = seg.sectionLengths[kind.index];
+			if (secLen > 0)
+				input.verifyRangeParallel(start, secLen);
 			if (!seg.keysLoaded[kind.index]) {
 				input.seek(start);
 				kind.loadKeys(input);
@@ -700,6 +707,7 @@ private class LoadedSegment {
 	public final bySaved:Array<Null<QueryKindBase>>;
 	public final load:compiler.query.QueryStore.QueryStoreLoad;
 	public final sectionStarts:Array<Int>;
+	public final sectionLengths:Array<Int>;
 	public final keysLoaded:Array<Bool>;
 	public var nextTableAt:Int;
 	public var tablesLoaded:Int = 0;
@@ -707,12 +715,13 @@ private class LoadedSegment {
 
 	public function new(index:Int, input:compiler.query.QueryStore.QueryStoreReader,
 			bySaved:Array<Null<QueryKindBase>>, load:compiler.query.QueryStore.QueryStoreLoad,
-			sectionStarts:Array<Int>, keysLoaded:Array<Bool>, nextTableAt:Int) {
+			sectionStarts:Array<Int>, sectionLengths:Array<Int>, keysLoaded:Array<Bool>, nextTableAt:Int) {
 		this.index = index;
 		this.input = input;
 		this.bySaved = bySaved;
 		this.load = load;
 		this.sectionStarts = sectionStarts;
+		this.sectionLengths = sectionLengths;
 		this.keysLoaded = keysLoaded;
 		this.nextTableAt = nextTableAt;
 	}

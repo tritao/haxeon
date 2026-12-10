@@ -18,9 +18,14 @@ class QueryKeyIdentity {
 	public final write:(Int, QueryStoreWriter) -> Void;
 	public final read:QueryStoreReader->Int;
 
-	public function new(@:escaping write:(Int, QueryStoreWriter) -> Void, @:escaping read:QueryStoreReader->Int) {
+	/** Non-null when this identity is `byNames`/`byName`, allowing bulk readers to resolve without per-key closures. */
+	public final names:Null<QueryNames>;
+
+	public function new(@:escaping write:(Int, QueryStoreWriter) -> Void, @:escaping read:QueryStoreReader->Int,
+			?names:QueryNames) {
 		this.write = write;
 		this.read = read;
+		this.names = names;
 	}
 
 	/** Keys written as names: `nameOf` gives a key's name, `keyOf` the key a name denotes, asked once per name and segment. */
@@ -39,7 +44,7 @@ class QueryKeyIdentity {
 	/** Keys written as names that `names` resolves, which other kinds whose keys are the same names share. */
 	public static function byNames(@:escaping nameOf:Int->String, names:QueryNames):QueryKeyIdentity
 		return new QueryKeyIdentity((key, output) -> output.writeNamed(names, key, nameOf),
-			input -> input.named(names));
+			input -> input.named(names), names);
 }
 
 /**
@@ -49,8 +54,13 @@ class QueryKeyIdentity {
 class QueryNames {
 	final idOf:String->Int;
 
-	public function new(@:escaping idOf:String->Int)
+	/** Optional hint returning the upper bound of dense keys assigned so far, so bulk loaders can size slot arrays once. */
+	public final maxKeyHint:Null<() -> Int>;
+
+	public function new(@:escaping idOf:String->Int, ?maxKeyHint:() -> Int) {
 		this.idOf = idOf;
+		this.maxKeyHint = maxKeyHint;
+	}
 
 	@:allow(compiler.query)
 	inline function resolve(name:String):Int
@@ -559,6 +569,50 @@ class QueryStoreReader {
 		verifiedEnd = blockEnd < end ? blockEnd : end;
 	}
 
+	/** Verifies all integrity blocks covering `[from, from + length)` (in parallel when >= 4 unverified blocks) and caches the range. */
+	@:allow(compiler.query)
+	function verifyRangeParallel(from:Int, length:Int):Void {
+		if (length <= 0 || from < start || from + length > end)
+			return;
+		var firstBlock = (from - start) >> QueryStoreFormat.BLOCK_SHIFT;
+		var lastBlock = (from + length - 1 - start) >> QueryStoreFormat.BLOCK_SHIFT;
+		var pending:Null<Array<Int>> = null;
+		for (block in firstBlock...lastBlock + 1)
+			if (!blockVerified[block]) {
+				if (pending == null)
+					pending = [];
+				pending.push(block);
+			}
+		if (pending != null) {
+			#if hl
+			if (pending.length >= 4) {
+				var blocks = pending,
+					source = this.source,
+					checksums = this.blockChecksums,
+					start = this.start,
+					end = this.end;
+				compiler.core.Parallel.forEachWith(blocks.length, 4, () -> new SegmentChecksum(), (i, hasher) -> {
+					QueryStoreFormat.verifyBlock(source, hasher, checksums, start, end, blocks[i]);
+				});
+				for (block in blocks)
+					blockVerified[block] = true;
+			} else
+			#end
+			for (block in pending) {
+				QueryStoreFormat.verifyBlock(source, blockHasher, blockChecksums, start, end, block);
+				blockVerified[block] = true;
+			}
+		}
+		verifiedStart = start + (firstBlock << QueryStoreFormat.BLOCK_SHIFT);
+		var blockEnd = start + ((lastBlock + 1) << QueryStoreFormat.BLOCK_SHIFT);
+		verifiedEnd = blockEnd < end ? blockEnd : end;
+	}
+
+	/** End byte offset of the segment body. */
+	@:allow(compiler.query)
+	inline function bodyEnd():Int
+		return end;
+
 	public inline function int():Int {
 		if (position + 4 > end)
 			throw new InternalError("truncated query store");
@@ -594,8 +648,37 @@ class QueryStoreReader {
 		return nameTable.name(nameIndex());
 
 	/** What the name read next denotes to `names`, asked of it once per name in this segment. */
-	public function named(names:QueryNames):Int
+	public inline function named(names:QueryNames):Int
 		return nameTable.resolve(names, nameIndex());
+
+	/** Pre-fetches the resolved page table for `names`, for tight loops calling `namedWithPages`. */
+	public inline function resolvePages(names:QueryNames):Array<Null<Array<Int>>>
+		return nameTable.resolvePages(names);
+
+	/** Reads the next name and resolves it against pre-fetched `pages` for `names`. */
+	public inline function namedWithPages(names:QueryNames, pages:Array<Null<Array<Int>>>):Int
+		return nameTable.resolveWithPages(names, pages, nameIndex());
+
+	/** Reads `count` contiguous named keys into `out[0...count)` with one bounds + integrity check. */
+	public function readNamedBatch(names:QueryNames, count:Int, out:Array<Int>):Void {
+		var byteLen = count << 2;
+		if (position + byteLen > end)
+			throw new InternalError("truncated query store");
+		ensureVerified(position, byteLen);
+		var pages = nameTable.resolvePages(names),
+			source = this.source,
+			pos = position,
+			nameCount = nameTable.count,
+			nameTable = this.nameTable;
+		for (i in 0...count) {
+			var idx = source.getInt32(pos);
+			pos += 4;
+			if (idx < 0 || idx >= nameCount)
+				throw new InternalError("invalid name in query store");
+			out[i] = nameTable.resolveWithPages(names, pages, idx);
+		}
+		position = pos;
+	}
 
 	/** Bytes written by `QueryStoreWriter.bytes`, copied out of the store. */
 	public function bytes():Bytes {
@@ -606,6 +689,14 @@ class QueryStoreReader {
 		var value = source.sub(position, size);
 		position += (size + 3) & ~3;
 		return value;
+	}
+
+	/** Steps over bytes written by `QueryStoreWriter.bytes` without verifying or copying their payload. */
+	public function skipBytes():Void {
+		var size = int();
+		if (size < 0 || position + size > end)
+			throw new InternalError("truncated query store");
+		position += (size + 3) & ~3;
 	}
 
 	/**

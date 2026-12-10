@@ -41,14 +41,18 @@ class IrFunctionValues<V> extends QueryKindBase {
 	var keys:Array<Int> = [];
 	var next:Array<Int> = [];
 
-	/** For values loaded lazily from a query store: the segment reader, byte offset, and table snapshot until first read. */
-	var lazyReaders:Array<Null<compiler.query.QueryStore.QueryStoreReader>> = [];
-
+	/**
+	 * For values loaded lazily from a query store: byte offset + 1 (0 for not lazy), shared per-segment sources, and (only when
+	 * more than one segment loaded into this kind) per-entry source indices.
+	 */
 	var lazyOffsets:Array<Int> = [];
-	var lazySegments:Array<Null<{
-		identities:Null<compiler.ir.codec.IrIdentities.IrIdentityReader>,
-		loaded:Array<IrFunction>
-	}>> = [];
+
+	var lazySources:Array<{
+		reader:compiler.query.QueryStore.QueryStoreReader,
+		segment:compiler.ir.codec.IrFunctionTable.IrFunctionSegment
+	}> = [];
+
+	var lazySourceIds:Array<Int> = [];
 
 	/** By key, its first entry plus one, 0 for none. */
 	var heads:Array<Int> = [];
@@ -99,23 +103,22 @@ class IrFunctionValues<V> extends QueryKindBase {
 		askedIn[entry] = revision;
 		usedAt = revision;
 		var value = values[entry];
-		if (value == null && lazyReaders[entry] != null)
+		if (value == null && lazyOffsets[entry] != 0)
 			return decodeEntry(entry);
 		return value;
 	}
 
 	/** Decodes a lazily loaded entry from its mapped segment on first read and caches it in `values`. */
 	function decodeEntry(entry:Int):V {
-		var reader = lazyReaders[entry],
-			at = lazyOffsets[entry],
-			segment = lazySegments[entry],
+		var atPlus = lazyOffsets[entry],
 			codec = this.codec,
 			table = this.table;
-		if (reader == null || codec == null || table == null)
+		if (atPlus == 0 || codec == null || table == null)
 			throw new compiler.core.InternalError('lazy value of $kindName has no reader');
-		lazyReaders[entry] = null;
+		var srcIdx = entry < lazySourceIds.length ? lazySourceIds[entry] : 0;
+		var source = lazySources[srcIdx];
+		var reader = source.reader, at = atPlus - 1, segment = source.segment;
 		lazyOffsets[entry] = 0;
-		lazySegments[entry] = null;
 		var saved = reader.tell();
 		reader.seek(at);
 		var value = try {
@@ -183,9 +186,9 @@ class IrFunctionValues<V> extends QueryKindBase {
 				keptAt.push(0);
 				keys.push(0);
 				next.push(0);
-				lazyReaders.push(null);
 				lazyOffsets.push(0);
-				lazySegments.push(null);
+				if (lazySourceIds.length > 0)
+					lazySourceIds.push(0);
 			}
 			from[entry] = version;
 			keys[entry] = key;
@@ -194,25 +197,21 @@ class IrFunctionValues<V> extends QueryKindBase {
 			grown = true;
 		}
 		values[entry] = value;
-		lazyReaders[entry] = null;
 		lazyOffsets[entry] = 0;
-		lazySegments[entry] = null;
 		askedIn[entry] = revision;
 		usedAt = revision;
 		return entry;
 	}
 
-	/** Records a lazily loaded entry pointing at `at` in `reader` without decoding its value yet. */
-	function setLazy(key:Int, version:Int, reader:compiler.query.QueryStore.QueryStoreReader, at:Int,
-			segment:Null<{
-				identities:Null<compiler.ir.codec.IrIdentities.IrIdentityReader>,
-				loaded:Array<IrFunction>
-			}>,
-			revision:Int):Int {
+	/** Records a lazily loaded entry pointing at `at` in `sourceIdx` without decoding its value yet. */
+	function setLazy(key:Int, version:Int, at:Int, sourceIdx:Int, revision:Int):Int {
 		var entry = set(key, version, null, revision);
-		lazyReaders[entry] = reader;
-		lazyOffsets[entry] = at;
-		lazySegments[entry] = segment;
+		lazyOffsets[entry] = at + 1;
+		if (sourceIdx > 0 || lazySourceIds.length > 0) {
+			if (entry >= lazySourceIds.length)
+				QueryRead.extend(lazySourceIds, from.length);
+			lazySourceIds[entry] = sourceIdx;
+		}
 		return entry;
 	}
 
@@ -236,7 +235,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 		output.int(written.length);
 		for (entry in written) {
 			var key = keys[entry], value = values[entry];
-			if (value == null && lazyReaders[entry] != null)
+			if (value == null && lazyOffsets[entry] != 0)
 				value = decodeEntry(entry);
 			identity.write(key, output);
 			table.version(from[entry], output);
@@ -256,11 +255,71 @@ class IrFunctionValues<V> extends QueryKindBase {
 		if (codec == null || table == null || identity == null)
 			throw new compiler.core.InternalError('query kind $kindName is not persisted');
 		input.seek(loadedMemosAt);
-		var revision = database.revision, segment = table.currentSegment();
-		for (_ in 0...input.int()) {
-			var key = identity.read(input), version = table.loadedVersion(input), at = input.skipSection();
+		var count = input.int();
+		if (count == 0)
+			return;
+		var revision = database.revision,
+			sourceIdx = lazySources.length;
+		lazySources.push({reader: input, segment: table.currentSegment()});
+		var names = identity.names;
+		var pages = names != null ? input.resolvePages(names) : null;
+		if (from.length == 0 && free.length == 0) {
+			var named = compiler.ir.model.IrSymbol.functionKeysGiven();
+			if (named > heads.length)
+				QueryRead.extend(heads, named + (named >> 4));
+			values.resize(count);
+			QueryRead.extend(from, count);
+			QueryRead.extend(askedIn, count);
+			QueryRead.extend(keptAt, count);
+			QueryRead.extend(keys, count);
+			QueryRead.extend(next, count);
+			QueryRead.extend(lazyOffsets, count);
+			var out = 0,
+				heads = this.heads,
+				from = this.from,
+				askedIn = this.askedIn,
+				keys = this.keys,
+				next = this.next,
+				lazyOffsets = this.lazyOffsets;
+			for (_ in 0...count) {
+				var key = names != null && pages != null ? input.namedWithPages(names, pages) : identity.read(input);
+				var version = table.loadedVersion(input), at = input.skipSection();
+				if (key >= 0 && version > 0) {
+					if (key >= heads.length) {
+						var curNamed = compiler.ir.model.IrSymbol.functionKeysGiven();
+						var length = key + 1 > curNamed ? key + 1 : curNamed;
+						QueryRead.extend(heads, length + (length >> 4));
+					}
+					from[out] = version;
+					askedIn[out] = revision;
+					keys[out] = key;
+					next[out] = heads[key];
+					heads[key] = out + 1;
+					lazyOffsets[out] = at + 1;
+					out++;
+				}
+			}
+			if (out < count) {
+				values.resize(out);
+				from.resize(out);
+				askedIn.resize(out);
+				keptAt.resize(out);
+				keys.resize(out);
+				next.resize(out);
+				lazyOffsets.resize(out);
+			}
+			if (out > 0) {
+				grown = true;
+				usedAt = revision;
+			}
+			return;
+		}
+		for (_ in 0...count) {
+			var key = names != null && pages != null ? input.namedWithPages(names, pages) : identity.read(input),
+				version = table.loadedVersion(input),
+				at = input.skipSection();
 			if (key >= 0 && version > 0)
-				keptAt[setLazy(key, version, input, at, segment, revision)] = 0;
+				keptAt[setLazy(key, version, at, sourceIdx, revision)] = 0;
 		}
 	}
 
@@ -283,9 +342,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 					from[entry] = 0;
 					keptAt[entry] = 0;
 					values[entry] = null;
-					lazyReaders[entry] = null;
 					lazyOffsets[entry] = 0;
-					lazySegments[entry] = null;
 					next[entry] = 0;
 					free.push(entry);
 					dropped++;

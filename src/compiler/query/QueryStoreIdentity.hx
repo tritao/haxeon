@@ -112,6 +112,11 @@ class NameTableReader {
 	/** By `QueryNames`, two-level lazy page table of what each name denotes once asked (`resolve`), plus two (0 until then). */
 	final resolved = new haxe.ds.ObjectMap<QueryNames, Array<Null<Array<Int>>>>();
 
+	/** 1-entry inline cache for the most recently resolved `QueryNames` (almost always `functionKeys`). */
+	var lastResolvedNames:Null<QueryNames> = null;
+
+	var lastResolvedPages:Null<Array<Null<Array<Int>>>> = null;
+
 	@:allow(compiler.query)
 	final count:Int;
 
@@ -158,14 +163,27 @@ class NameTableReader {
 		return made;
 	}
 
-	/** What name `index` denotes to `names`, asked of it once per name in this segment. */
+	/** Returns the two-level resolved page table for `names`, creating it on first use. */
 	@:allow(compiler.query)
-	function resolve(names:QueryNames, index:Int):Int {
+	function resolvePages(names:QueryNames):Array<Null<Array<Int>>> {
+		if (names == lastResolvedNames) {
+			var cached = lastResolvedPages;
+			if (cached != null)
+				return cached;
+		}
 		var pages = resolved.get(names);
 		if (pages == null) {
 			pages = [for (_ in 0...pageCount) null];
 			resolved.set(names, pages);
 		}
+		lastResolvedNames = names;
+		lastResolvedPages = pages;
+		return pages;
+	}
+
+	/** What name `index` denotes to `names` using its pre-fetched page table `pages`. */
+	@:allow(compiler.query)
+	inline function resolveWithPages(names:QueryNames, pages:Array<Null<Array<Int>>>, index:Int):Int {
 		var pageIndex = index >> PAGE_SHIFT;
 		var slot = index & PAGE_MASK;
 		var page = pages[pageIndex];
@@ -173,7 +191,13 @@ class NameTableReader {
 			var known = page[slot];
 			if (known != 0)
 				return known - 2;
-		} else {
+		}
+		return resolveSlow(names, pages, pageIndex, slot, index);
+	}
+
+	function resolveSlow(names:QueryNames, pages:Array<Null<Array<Int>>>, pageIndex:Int, slot:Int, index:Int):Int {
+		var page = pages[pageIndex];
+		if (page == null) {
 			page = [for (_ in 0...PAGE_SIZE) 0];
 			pages[pageIndex] = page;
 		}
@@ -181,4 +205,9 @@ class NameTableReader {
 		page[slot] = id + 2;
 		return id;
 	}
+
+	/** What name `index` denotes to `names`, asked of it once per name in this segment. */
+	@:allow(compiler.query)
+	inline function resolve(names:QueryNames, index:Int):Int
+		return resolveWithPages(names, resolvePages(names), index);
 }

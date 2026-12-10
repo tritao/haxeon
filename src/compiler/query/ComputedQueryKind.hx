@@ -332,24 +332,65 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var rawCount = input.int(), allPresent = rawCount < 0, count = allPresent ? ~rawCount : rawCount;
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid slot count in query store");
+		var names = identity.names;
 		loadedSlotOf = [];
 		if (count > 0) {
 			loadedSlotOf.resize(count);
 			if (given + count > keys.length)
 				grow(given + count);
+			var hintFn = names != null ? names.maxKeyHint : null;
+			var hint = hintFn != null ? hintFn() : count;
+			var targetSlots = hint > count ? hint : count;
+			if (slots.length < targetSlots)
+				QueryRead.extend(slots, targetSlots);
 		}
+		var slots = this.slots, keys = this.keys, loadedSlotOf = this.loadedSlotOf;
+		var noFree = free.length == 0;
 		if (allPresent) {
-			for (i in 0...count) {
-				var key = identity.read(input);
-				loadedSlotOf[i] = key < 0 ? -1 : rawSlotFor(key);
+			if (names != null) {
+				if (count > 0) {
+					input.readNamedBatch(names, count, loadedSlotOf);
+					for (i in 0...count) {
+						var key = loadedSlotOf[i];
+						if (key < 0)
+							loadedSlotOf[i] = -1;
+						else if (noFree && key < slots.length && slots[key] == 0) {
+							var slot = given++;
+							keys[slot] = key;
+							slots[key] = slot + 1;
+							loadedSlotOf[i] = slot;
+						} else {
+							loadedSlotOf[i] = rawSlotFor(key);
+							slots = this.slots;
+							noFree = free.length == 0;
+						}
+					}
+				}
+			} else {
+				for (i in 0...count) {
+					var key = identity.read(input);
+					if (key < 0)
+						loadedSlotOf[i] = -1;
+					else if (noFree && key < slots.length && slots[key] == 0) {
+						var slot = given++;
+						keys[slot] = key;
+						slots[key] = slot + 1;
+						loadedSlotOf[i] = slot;
+					} else {
+						loadedSlotOf[i] = rawSlotFor(key);
+						slots = this.slots;
+						noFree = free.length == 0;
+					}
+				}
 			}
 		} else {
+			var pages = names != null ? input.resolvePages(names) : null;
 			for (i in 0...count) {
 				if (input.int() == 0) {
 					loadedSlotOf[i] = -1;
 					continue;
 				}
-				var key = identity.read(input);
+				var key = names != null && pages != null ? input.namedWithPages(names, pages) : identity.read(input);
 				loadedSlotOf[i] = key < 0 ? -1 : rawSlotFor(key);
 			}
 		}
@@ -383,11 +424,19 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			commonChanged = input.int(),
 			commonComputed = input.int(),
 			previousSlot = -1;
+		var loadedSlotOf = this.loadedSlotOf,
+			loadedSlotLen = loadedSlotOf.length,
+			verifiedAt = this.verifiedAt,
+			changes = this.changes,
+			computedAt = this.computedAt,
+			values = this.values,
+			readsAt = this.readsAt,
+			fingerprint = this.fingerprint;
 		for (_ in 0...count) {
 			var tag = input.int(),
 				savedSlot = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_NEXT_SLOT) != 0 ? previousSlot
 					+ 1 : input.int(),
-				slot = loadedRead(savedSlot),
+				slot = savedSlot < loadedSlotLen ? loadedSlotOf[savedSlot] : -1,
 				verified = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_SAME_REVS) != 0
 					? commonVerified : input.int(),
 				changed = (tag & compiler.query.QueryStore.QueryStoreWriter.MEMO_SAME_REVS) != 0
@@ -399,17 +448,20 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			var readsPoolAt = 0, readsComplete = true;
 			if (!unknownReads && hasReads) {
 				var readCount = input.int();
-				readsPoolAt = pool.length;
-				pool.push(readCount);
-				for (_ in 0...readCount) {
-					var read = load.read(input.int());
-					if (read < 0)
-						readsComplete = false;
-					pool.push(read);
-				}
-				if (!readsComplete || readCount == 0) {
-					pool.resize(readsPoolAt);
-					readsPoolAt = 0;
+				if (readCount > 0) {
+					readsPoolAt = pool.length;
+					pool.resize(readsPoolAt + 1 + readCount);
+					pool[readsPoolAt] = readCount;
+					for (r in 0...readCount) {
+						var read = load.read(input.int());
+						if (read < 0)
+							readsComplete = false;
+						pool[readsPoolAt + 1 + r] = read;
+					}
+					if (!readsComplete) {
+						pool.resize(readsPoolAt);
+						readsPoolAt = 0;
+					}
 				}
 			}
 			var lazyAt = lazy && codec != null ? input.skipSection() : 0,
@@ -422,7 +474,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				continue;
 			}
 			forgetReads(slot);
-			loadedFingerprints.remove(slot);
+			if (fingerprint != null)
+				loadedFingerprints.remove(slot);
 			verifiedAt[slot] = verified;
 			changes[slot] = changed;
 			computedAt[slot] = computed;
@@ -593,15 +646,21 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var verifiedAt = this.verifiedAt, revision = database.revision, verified = verifiedAt[slot];
 		if (verified == revision)
 			return true;
-		if (verified == 0 || readsAt[slot] == QueryKindBase.UNKNOWN_READS || database.onStack(index, slot))
+		var at = readsAt[slot];
+		if (verified == 0 || at == QueryKindBase.UNKNOWN_READS || database.onStack(index, slot))
 			return false;
+		if (at == 0) {
+			verifiedAt[slot] = revision;
+			usedAt = revision;
+			return true;
+		}
 		// The memo is put on the stack (a read that comes back to it is a cycle) and the pool kept in place only once a read needs a
 		// call, which may verify or compute other keys: a read answered inline reaches nothing.
 		var held = true,
 			called = false,
 			kinds = database.kinds,
 			pool = this.pool,
-			position = readsAt[slot],
+			position = at,
 			last = position + 1 + pool[position];
 		position++;
 		while (position < last) {

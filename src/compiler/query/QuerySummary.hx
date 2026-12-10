@@ -24,6 +24,9 @@ import compiler.query.QueryKind.QueryRead;
  * a restarted build holds a contribution while its function is the one the store holds, without reading the function again.
  */
 class QuerySummary extends QueryKindBase {
+	/** Shared immutable empty contribution for contributors with 0 keys loaded from a store. */
+	static final EMPTY_CONTRIBUTION:Array<Int> = [];
+
 	final keyName:Null<Int->String>;
 
 	/** How many contributions name each key. */
@@ -385,16 +388,37 @@ class QuerySummary extends QueryKindBase {
 			readItem(key, input);
 		// The revisions a contribution changes keys at here are replaced by those the segment holds, below.
 		var revision = 0;
-		for (_ in 0...input.int()) {
-			var contributor = identity.read(input), count = input.int();
+		var entryCount = input.int();
+		if (entryCount > givenIn.length) {
+			var length = entryCount + (entryCount >> 4);
+			QueryRead.extend(givenIn, length);
+			QueryRead.extend(givenAt, length);
+			QueryRead.extend(givenFrom, length);
+			QueryRead.extend(retractedAt, length);
+			contributions.resize(length);
+		}
+		var names = identity.names;
+		var pages = names != null ? input.resolvePages(names) : null;
+		var loadedKeys = this.loadedKeys, loadedKeyCount = loadedKeys.length;
+		for (_ in 0...entryCount) {
+			var contributor = names != null && pages != null ? input.namedWithPages(names,
+				pages) : identity.read(input),
+				count = input.int();
 			var keys:Null<Array<Int>> = null, at = 0, from = 0;
-			if (count >= 0) {
-				keys = [for (_ in 0...count) {
+			if (count == 0) {
+				keys = EMPTY_CONTRIBUTION;
+				at = input.int();
+				from = readFrom(input);
+			} else if (count > 0) {
+				var list:Array<Int> = [];
+				list.resize(count);
+				for (i in 0...count) {
 					var saved = input.int();
-					if (saved < 0 || saved >= loadedKeys.length)
+					if (saved < 0 || saved >= loadedKeyCount)
 						throw new InternalError("summary " + kindName + " names a key its segment does not hold");
-					loadedKeys[saved];
-				}];
+					list[i] = loadedKeys[saved];
+				}
+				keys = list;
 				at = input.int();
 				from = readFrom(input);
 			}
@@ -419,7 +443,8 @@ class QuerySummary extends QueryKindBase {
 			givenAt[contributor] = keys == null ? 0 : at;
 			givenFrom[contributor] = keys == null ? 0 : from;
 			retractedAt[contributor] = 0;
-			replace(revision, old, keys);
+			if (old != null || count > 0)
+				replace(revision, old, keys);
 		}
 		// The revisions the keys changed at in the process that wrote the segment, which the readers it holds were verified against.
 		for (index in 0...loadedKeys.length) {
