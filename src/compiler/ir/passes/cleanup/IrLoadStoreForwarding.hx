@@ -1,6 +1,7 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolId;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody;
@@ -31,17 +32,22 @@ class IrLoadStoreForwarding {
 		return IrBodyLoadStoreForwarding.run(body, objects, scratch);
 
 	/** A native-width store may change its input before a later load observes it. */
-	public static function storeNeedsNormalization(type:IrType, field:String, objects:Null<IrObjectTable>):Bool {
+	public static function storeNeedsNormalization(type:IrType, field:String, objects:Null<IrObjectTable>,
+			?objectId:SymbolId):Bool {
 		if (objects == null)
 			return false;
-		var name:Null<String> = switch type {
-			case Obj(value): value;
-			default: null;
+		var object:Null<IrObject> = if (objectId != null && !objectId.isNone()) {
+			switch type {
+				case Obj(_): objects.getById(objectId);
+				default: null;
+			}
+		} else {
+			switch type {
+				case Obj(value): objects.get(value);
+				default: null;
+			}
 		};
-		while (name != null) {
-			var object = objects.get(name);
-			if (object == null)
-				return false;
+		while (object != null) {
 			for (entry in object.fields)
 				if (entry.name == field) {
 					// A Float32 field rounds even when its enclosing object has no native layout.
@@ -56,7 +62,8 @@ class IrLoadStoreForwarding {
 						default: false;
 					};
 				}
-			name = object.base;
+			var base = object.base;
+			object = base == null ? null : objects.get(base);
 		}
 		return false;
 	}
@@ -118,21 +125,21 @@ private class IrBodyLoadStoreForwarding {
 						var object = body.resolve(body.operand(row, 0)),
 							value = body.resolve(body.operand(row, 1)),
 							field = body.aux(row);
-						if (excludedField(body.valueType(value), objects) || !plainObject(body.valueType(object)))
+						if (excludedFieldValue(body, value, objects) || !plainObject(body.valueType(object)))
 							// An inline struct store can overwrite fields reached through earlier interior pointers.
 							tables.forgetAll();
 						else {
 							tables.dropFields(-1, field);
 							if (!IrLoadStoreForwarding.storeNeedsNormalization(body.valueType(object),
 								IrSymbol.at(field).name,
-								objects))
+								objects, body.valueSymbolId(object)))
 								tables.pushField(object, field, value);
 						}
 					case IrOpcode.FieldGet:
 						var out = body.output(row), object = body.resolve(body.operand(row, 0)), field = body.aux(row);
 						if (!plainObject(body.valueType(object)))
 							tables.forgetAll();
-						else if (!excludedField(body.valueType(out), objects)) {
+						else if (!excludedFieldValue(body, out, objects)) {
 							var known = -1;
 							for (index in 0...fieldObjects.length)
 								if (fieldObjects[index] == object && fieldNames[index] == field)
@@ -150,7 +157,7 @@ private class IrBodyLoadStoreForwarding {
 						var array = body.resolve(body.operand(row, 0)),
 							index = body.resolve(body.operand(row, 1)),
 							value = body.resolve(body.operand(row, 2));
-						if (!plainArray(body.valueType(array)) || excludedField(body.valueType(value), objects))
+						if (!plainArray(body.valueType(array)) || excludedFieldValue(body, value, objects))
 							tables.forgetAll();
 						else {
 							var constant = constants.has(index),
@@ -165,7 +172,7 @@ private class IrBodyLoadStoreForwarding {
 							index = body.resolve(body.operand(row, 1));
 						if (!plainArray(body.valueType(array)))
 							tables.forgetAll();
-						else if (!excludedField(body.valueType(out), objects)) {
+						else if (!excludedFieldValue(body, out, objects)) {
 							var constant = constants.has(index),
 								key = constant ? constantValues[index] : (index:Int),
 								known = -1;
@@ -297,7 +304,7 @@ private class IrBodyLoadStoreForwarding {
 								after.present[key] = false;
 								key = nextOfField[key];
 							}
-						case IrOpcode.FieldGet if (!excludedField(body.valueType(body.output(row)), objects)):
+						case IrOpcode.FieldGet if (!excludedFieldValue(body, body.output(row), objects)):
 							var key = tables.keyOf(body.operand(row, 0), body.aux(row));
 							if (key < 0)
 								throw new InternalError('No field key for ${IrSymbol.at(body.aux(row)).name}');
@@ -338,11 +345,11 @@ private class IrBodyLoadStoreForwarding {
 	static function forgetsFields(body:IrBody, row:Int, objects:Null<IrObjectTable>, checkSymbol:Int,
 			identitySymbol:Int):Bool
 		return switch body.opcode(row) {
-			case IrOpcode.FieldSet: excludedField(body.valueType(body.operand(row, 1)), objects)
+			case IrOpcode.FieldSet: excludedFieldValue(body, body.operand(row, 1), objects)
 				|| !plainObject(body.valueType(body.operand(row, 0)));
 			case IrOpcode.FieldGet: !plainObject(body.valueType(body.operand(row, 0)));
 			case IrOpcode.ArraySet: !plainArray(body.valueType(body.operand(row, 0)))
-				|| excludedField(body.valueType(body.operand(row, 2)), objects);
+				|| excludedFieldValue(body, body.operand(row, 2), objects);
 			case IrOpcode.ArrayGet: !plainArray(body.valueType(body.operand(row, 0)));
 			// Across blocks, even a non-writing call is an explicit barrier.
 			case IrOpcode.Call: true;
@@ -401,9 +408,9 @@ private class IrBodyLoadStoreForwarding {
 			default: false;
 		};
 
-	static function excludedField(type:IrType, objects:Null<IrObjectTable>):Bool
-		return switch type {
-			case Obj(name): var descriptor = objects == null ? null : objects.get(name);
+	static inline function excludedFieldValue(body:IrBody, value:IrValueId, objects:Null<IrObjectTable>):Bool
+		return switch body.valueType(value) {
+			case Obj(_): var descriptor = objects == null ? null : objects.getById(body.valueSymbolId(value));
 				descriptor == null || descriptor.isValue;
 			default: false;
 		};

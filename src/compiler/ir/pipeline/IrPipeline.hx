@@ -804,7 +804,7 @@ class IrPipeline {
 		return new IrScalarClosures(program, context.passScratch, context.stageMemos);
 
 	static function scalarReplacementObjects(program:IrProgram, context:IrPipelineContext):IrProgram {
-		context.scalarObjects = IrObjectTable.of(IrProgramIndex.of(program).objectsByName());
+		context.scalarObjects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		return program;
 	}
 

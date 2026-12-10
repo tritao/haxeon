@@ -3,6 +3,13 @@ import compiler.core.Parallel;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
+import compiler.ir.model.Ir.IrObject;
+import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrProgramIndex;
+import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeIds;
 
 class SymbolTableMain {
 	static function assert(condition:Bool, message:String):Void {
@@ -190,12 +197,96 @@ class SymbolTableMain {
 		Parallel.releaseWorkers();
 	}
 
+	static function testIrProgramIndexSymbolLookups():Void {
+		// IrTypeIds.symbolId returns interned SymbolId for named types and NONE for unnamed types.
+		assert(IrTypeIds.symbolId(IrTypeIds.id(I32)).isNone(), "I32 must map to SymbolId.NONE");
+		assert(IrTypeIds.symbolId(IrTypeIds.id(Dyn)).isNone(), "Dyn must map to SymbolId.NONE");
+		assert(IrTypeIds.symbolId(IrTypeIds.id(Array(I32))).isNone(), "Array(I32) must map to SymbolId.NONE");
+
+		var baseSym = SymbolTable.intern("SymIdxBase");
+		var subSym = SymbolTable.intern("SymIdxSub");
+		var ifaceSym = SymbolTable.intern("SymIdxIface");
+		var enumSym = SymbolTable.intern("SymIdxEnum");
+		var globalSym = SymbolTable.intern("SymIdxGlobal");
+
+		assert(IrTypeIds.symbolId(IrTypeIds.id(Obj("SymIdxBase"))) == baseSym, "Obj type id must map to baseSym");
+		assert(IrTypeIds.symbolId(IrTypeIds.id(Enum("SymIdxEnum"))) == enumSym, "Enum type id must map to enumSym");
+		assert(IrTypeIds.symbolId(IrTypeIds.id(EnumTag("SymIdxEnum"))) == enumSym,
+			"EnumTag type id must map to enumSym");
+		assert(IrTypeIds.symbolId(IrTypeIds.id(Virtual("SymIdxIface"))) == ifaceSym,
+			"Virtual type id must map to ifaceSym");
+
+		var program = new IrProgram("main");
+		var baseObj:IrObject = {
+			name: "SymIdxBase",
+			isValue: false,
+			base: null,
+			interfaces: ["SymIdxIface"],
+			fields: [],
+			methods: [{name: "ping", functionName: IrSymbol.of("SymIdxBase.ping")}]
+		};
+		var subObj:IrObject = {
+			name: "SymIdxSub",
+			isValue: false,
+			base: "SymIdxBase",
+			interfaces: [],
+			fields: [],
+			methods: []
+		};
+		program.objects = [baseObj, subObj];
+		program.interfaces = [{name: "SymIdxIface", bases: [], methods: []}];
+		program.enums = [{name: "SymIdxEnum", cases: []}];
+		program.staticFields = [{name: "SymIdxGlobal", type: I32}];
+
+		var index = IrProgramIndex.of(program);
+		assert(index.objectById(baseSym) == baseObj, "objectById(baseSym) must return baseObj");
+		assert(index.objectById(subSym) == subObj, "objectById(subSym) must return subObj");
+		assert(index.objectById(SymbolId.NONE) == null, "objectById(NONE) must return null");
+		assert(index.interfaceById(ifaceSym) != null, "interfaceById(ifaceSym) must find interface");
+		assert(index.enumById(enumSym) != null, "enumById(enumSym) must find enum");
+		assert(index.staticFieldById(globalSym) != null, "staticFieldById(globalSym) must find staticField");
+
+		assert(index.isObjectSubtypeId(subSym, baseSym), "SymIdxSub must be subtype of SymIdxBase");
+		assert(!index.isObjectSubtypeId(baseSym, subSym), "SymIdxBase must not be subtype of SymIdxSub");
+		assert(index.inheritanceDepthId(baseSym) == 0, "base inheritance depth must be 0");
+		assert(index.inheritanceDepthId(subSym) == 1, "sub inheritance depth must be 1");
+		assert(index.findMethodById(subSym, "ping") == "SymIdxBase.ping",
+			"findMethodById must resolve inherited method");
+
+		// IrObjectTable.ofIndex fast SymbolId path
+		var objTable = IrObjectTable.ofIndex(index);
+		assert(objTable.getById(baseSym) == baseObj, "IrObjectTable.getById must resolve baseObj");
+		assert(objTable.getById(subSym) == subObj, "IrObjectTable.getById must resolve subObj");
+
+		// adopt() shares SymbolMap tables across program handoffs
+		var adoptedProgram = new IrProgram("main");
+		adoptedProgram.objects = program.objects;
+		adoptedProgram.interfaces = program.interfaces;
+		var adoptedIndex = IrProgramIndex.of(adoptedProgram).adopt(index);
+		assert(adoptedIndex.objectById(subSym) == subObj, "adopted index must resolve subObj by SymbolId");
+
+		// Invalidation when program.objects grows
+		var extraSym = SymbolTable.intern("SymIdxExtra");
+		var extraObj:IrObject = {
+			name: "SymIdxExtra",
+			isValue: false,
+			base: "SymIdxSub",
+			interfaces: [],
+			fields: [],
+			methods: []
+		};
+		program.objects.push(extraObj);
+		assert(index.objectById(extraSym) == extraObj, "objectById must rebuild when program.objects grows");
+		assert(index.inheritanceDepthId(extraSym) == 2, "inheritanceDepthId must rebuild when program.objects grows");
+	}
+
 	static function main():Void {
 		testNoneAndBasics();
 		testOverflowChunks();
 		testInvalidIds();
 		testSymbolMap();
 		testParallelInterning();
+		testIrProgramIndexSymbolLookups();
 		Sys.println("PASS: SymbolTable and SymbolMap unit + concurrency checks succeeded");
 	}
 }

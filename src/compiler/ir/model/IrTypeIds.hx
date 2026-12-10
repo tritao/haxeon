@@ -1,6 +1,8 @@
 package compiler.ir.model;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.model.Ir.IrType;
 import sys.thread.Mutex;
 
@@ -30,6 +32,9 @@ class IrTypeIds {
 	 */
 	@:processWide("interned types, by id: only filled, or replaced by a longer copy, under the lock")
 	static var byId:Array<Null<IrType>> = firstTypes();
+
+	@:processWide("interned type names as SymbolId, parallel to byId; NONE for unnamed types")
+	static var byIdSymbol:Array<SymbolId> = firstSymbols();
 
 	@:processWide("how many types are interned, written under the lock")
 	static var count = SIMPLE_COUNT;
@@ -66,6 +71,13 @@ class IrTypeIds {
 			throw unknown(id);
 		return type;
 	}
+
+	/**
+	 * The interned `SymbolId` of the named type with id `id` (`Obj`, `Enum`, `EnumTag`, `Virtual`, `Abstract`),
+	 * or `SymbolId.NONE` for unnamed types. Lock-free single array load.
+	 */
+	public static inline function symbolId(id:Int):SymbolId
+		return byIdSymbol[id];
 
 	static function unknown(id:Int):InternalError
 		return new InternalError('No IR type has id $id');
@@ -108,6 +120,9 @@ class IrTypeIds {
 		return types;
 	}
 
+	static function firstSymbols():Array<SymbolId>
+		return [for (_ in 0...1 << 12) SymbolId.NONE];
+
 	/**
 	 * `id` under the lock. A new type is kept as the table's own instance, its parts the table's instances and its argument list
 	 * a copy, so a caller that later changes a list it passed cannot change a key.
@@ -123,12 +138,24 @@ class IrTypeIds {
 			case Function(arguments, result): Function([for (argument in arguments) part(argument)], part(result));
 			case _: type;
 		}
-		var result = count, types = byId;
-		if (result == types.length) {
-			types = types.copy();
-			types.resize(result * 2);
-			byId = types;
+		var sym = switch own {
+			case Obj(name) | Enum(name) | EnumTag(name) | Virtual(name) | Abstract(name):
+				SymbolTable.intern(name);
+			case _:
+				SymbolId.NONE;
 		}
+		var result = count, types = byId, symbols = byIdSymbol;
+		if (result == types.length) {
+			var grown = result * 2;
+			types = types.copy();
+			types.resize(grown);
+			byId = types;
+			symbols = symbols.copy();
+			while (symbols.length < grown)
+				symbols.push(SymbolId.NONE);
+			byIdSymbol = symbols;
+		}
+		symbols[result] = sym;
 		types[result] = own;
 		ids.set(own, result);
 		count = result + 1;

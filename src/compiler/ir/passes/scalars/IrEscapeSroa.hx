@@ -64,7 +64,7 @@ class IrEscapeSroa extends IrFunctionPass {
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
 		var objects = context.scalarObjects;
 		if (objects == null)
-			objects = IrObjectTable.of(IrProgramIndex.of(program).objectsByName());
+			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var stats = Sys.getEnv("HAXEON_IR_ESCAPE_SROA_STATS");
 		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
 		return new IrEscapeSroa(objects, context.passScratch, context.stageMemos, context.stageMemos == null,
@@ -487,7 +487,7 @@ class IrBodyEscapeSroa {
 						var object = body.output(row);
 						switch body.valueType(object) {
 							case Obj(typeName):
-								var descriptor = objects.get(typeName);
+								var descriptor = objects.getById(body.valueSymbolId(object));
 								if (descriptor != null && !descriptor.isValue) {
 									var idx = candValues.length;
 									candValues.push(object);

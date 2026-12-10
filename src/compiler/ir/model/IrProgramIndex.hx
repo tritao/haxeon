@@ -1,5 +1,8 @@
 package compiler.ir.model;
 
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrEnum;
@@ -31,10 +34,23 @@ class IrProgramIndex {
 	final objectTable = new IrNameTable<IrObject>(object -> object.name);
 	final interfaceTable = new IrNameTable<IrInterface>(entry -> entry.name);
 
+	/** The table snapshots the derived lookups below were made from. */
+	var objectsSource:Null<Array<IrObject>> = null;
+	var objectsCount = -1;
+	var interfacesSource:Null<Array<IrInterface>> = null;
+	var interfacesCount = -1;
+
 	/** The tables' maps the derived lookups below were made from. */
 	var objectMap:Map<String, IrObject> = [];
+	var objectMapReady = false;
 
 	var interfaceMap:Map<String, IrInterface> = [];
+	var interfaceMapReady = false;
+
+	var objectIdMap:Null<SymbolMap<IrObject>> = null;
+	var interfaceIdMap:Null<SymbolMap<IrInterface>> = null;
+	var baseIds:Null<SymbolMap<SymbolId>> = null;
+
 	var subtypes:Map<String, Array<IrObject>> = [];
 
 	/**
@@ -166,8 +182,17 @@ class IrProgramIndex {
 		if (from.objectTable.matches(objs) && from.interfaceTable.matches(ifaces)) {
 			objectTable.copyFrom(from.objectTable);
 			interfaceTable.copyFrom(from.interfaceTable);
+			objectsSource = objs;
+			objectsCount = objs.length;
+			interfacesSource = ifaces;
+			interfacesCount = ifaces.length;
 			objectMap = from.objectMap;
+			objectMapReady = from.objectMapReady;
 			interfaceMap = from.interfaceMap;
+			interfaceMapReady = from.interfaceMapReady;
+			objectIdMap = from.objectIdMap;
+			interfaceIdMap = from.interfaceIdMap;
+			baseIds = from.baseIds;
 			subtypes = [];
 			subclassNames = from.subclassNames;
 			positionsByName = from.positionsByName;
@@ -177,17 +202,38 @@ class IrProgramIndex {
 		return this;
 	}
 
-	/** The objects and interfaces indexed as the program holds them now; what was derived from older ones is dropped. */
-	function classes():Void {
-		var objectsNow = objectTable.over(objects()), interfacesNow = interfaceTable.over(interfaces());
-		if (objectsNow == objectMap && interfacesNow == interfaceMap)
+	/** Invalidates derived class/interface lookups when either declaration list changed. */
+	function syncClasses():Void {
+		var objs = objects(), ifaces = interfaces();
+		if (objs == objectsSource && objs.length == objectsCount && ifaces == interfacesSource
+			&& ifaces.length == interfacesCount)
 			return;
-		objectMap = objectsNow;
-		interfaceMap = interfacesNow;
+		objectsSource = objs;
+		objectsCount = objs.length;
+		interfacesSource = ifaces;
+		interfacesCount = ifaces.length;
+		objectMapReady = false;
+		interfaceMapReady = false;
+		objectIdMap = null;
+		interfaceIdMap = null;
+		baseIds = null;
 		subtypes = [];
 		subclassNames = null;
 		positionsByName = null;
 		implementors = null;
+	}
+
+	/** The objects and interfaces indexed as the program holds them now; what was derived from older ones is dropped. */
+	function classes():Void {
+		syncClasses();
+		if (!objectMapReady) {
+			objectMap = objectTable.over(objects());
+			objectMapReady = true;
+		}
+		if (!interfaceMapReady) {
+			interfaceMap = interfaceTable.over(interfaces());
+			interfaceMapReady = true;
+		}
 	}
 
 	/** The function `name`, the program's last of that name. */
@@ -217,6 +263,21 @@ class IrProgramIndex {
 		return objectMap.get(name);
 	}
 
+	/** The objects by interned `SymbolId`, the first of each name; nothing may write it. */
+	public function objectsById():SymbolMap<IrObject> {
+		syncClasses();
+		var map = objectIdMap;
+		if (map == null) {
+			map = objectTable.overById(objects());
+			objectIdMap = map;
+		}
+		return map;
+	}
+
+	/** Fast `SymbolId` lookup of an object declaration (zero string hashing, zero lock). */
+	public inline function objectById(id:SymbolId):Null<IrObject>
+		return objectsById().get(id);
+
 	public function interfaceOf(name:String):Null<IrInterface> {
 		classes();
 		return interfaceMap.get(name);
@@ -228,9 +289,32 @@ class IrProgramIndex {
 		return interfaceMap;
 	}
 
+	/** The interfaces by interned `SymbolId`, the first of each name; nothing may write it. */
+	public function interfacesById():SymbolMap<IrInterface> {
+		syncClasses();
+		var map = interfaceIdMap;
+		if (map == null) {
+			map = interfaceTable.overById(interfaces());
+			interfaceIdMap = map;
+		}
+		return map;
+	}
+
+	/** Fast `SymbolId` lookup of an interface declaration (zero string hashing, zero lock). */
+	public inline function interfaceById(id:SymbolId):Null<IrInterface>
+		return interfacesById().get(id);
+
 	/** The enums by name, the first of each name, as `objectsByName`. */
 	public function enumsByName():Map<String, IrEnum>
 		return enums.over(enumList());
+
+	/** The enums by interned `SymbolId`, the first of each name; nothing may write it. */
+	public function enumsById():SymbolMap<IrEnum>
+		return enums.overById(enumList());
+
+	/** Fast `SymbolId` lookup of an enum declaration (zero string hashing, zero lock). */
+	public inline function enumById(id:SymbolId):Null<IrEnum>
+		return enumsById().get(id);
 
 	/** The static fields by name, as `enumsByName`. */
 	public function staticFieldsByName():Map<String, IrStaticField>
@@ -239,6 +323,14 @@ class IrProgramIndex {
 	public function staticField(name:String):Null<IrStaticField>
 		return staticFieldsByName().get(name);
 
+	/** The static fields by interned `SymbolId`, the first of each name; nothing may write it. */
+	public function staticFieldsById():SymbolMap<IrStaticField>
+		return staticFields.overById(staticFieldList());
+
+	/** Fast `SymbolId` lookup of a static field declaration (zero string hashing, zero lock). */
+	public inline function staticFieldById(id:SymbolId):Null<IrStaticField>
+		return staticFieldsById().get(id);
+
 	/** The runtime natives by name, as `enumsByName`. */
 	public function nativesByName():Map<String, IrNative>
 		return natives.over(nativeList());
@@ -246,12 +338,114 @@ class IrProgramIndex {
 	public function native(name:String):Null<IrNative>
 		return nativesByName().get(name);
 
+	/** The runtime natives by interned `SymbolId`, the first of each name; nothing may write it. */
+	public function nativesById():SymbolMap<IrNative>
+		return natives.overById(nativeList());
+
+	/** Fast `SymbolId` lookup of a runtime native declaration (zero string hashing, zero lock). */
+	public inline function nativeById(id:SymbolId):Null<IrNative>
+		return nativesById().get(id);
+
 	/** The C natives by name, as `enumsByName`. */
 	public function cNativesByName():Map<String, IrCNative>
 		return cNatives.over(cNativeList());
 
 	public function cNative(name:String):Null<IrCNative>
 		return cNativesByName().get(name);
+
+	/** The C natives by interned `SymbolId`, the first of each name; nothing may write it. */
+	public function cNativesById():SymbolMap<IrCNative>
+		return cNatives.overById(cNativeList());
+
+	/** Fast `SymbolId` lookup of a C native declaration (zero string hashing, zero lock). */
+	public inline function cNativeById(id:SymbolId):Null<IrCNative>
+		return cNativesById().get(id);
+
+	/**
+	 * Direct base class `SymbolId` for each subclass `SymbolId` (classes without a base are absent).
+	 * Built lazily on first `SymbolId` hierarchy query; nothing may write it.
+	 */
+	public function objectBaseIds():SymbolMap<SymbolId> {
+		syncClasses();
+		var map = baseIds;
+		if (map == null) {
+			map = new SymbolMap<SymbolId>();
+			var seen = new SymbolMap<Bool>();
+			for (object in objects()) {
+				var nameId = SymbolTable.intern(object.name);
+				if (seen.exists(nameId))
+					continue;
+				seen.set(nameId, true);
+				var base = object.base;
+				if (base != null)
+					map.set(nameId, SymbolTable.intern(base));
+			}
+			baseIds = map;
+		}
+		return map;
+	}
+
+	/** Eagerly materializes all `SymbolId` lookup maps so concurrent parallel workers can read without lazy writes. */
+	public function materializeById():Void {
+		objectsById();
+		interfacesById();
+		enumsById();
+		staticFieldsById();
+		nativesById();
+		cNativesById();
+		objectBaseIds();
+	}
+
+	/** `SymbolId` variant of `isObjectSubtype` using pure integer lookups. */
+	public function isObjectSubtypeId(actual:SymbolId, expected:SymbolId):Bool {
+		if (actual == expected)
+			return true;
+		var bases = objectBaseIds();
+		var current = actual;
+		while (!current.isNone()) {
+			var next = bases.get(current);
+			if (next == null)
+				return false;
+			if (next == expected)
+				return true;
+			current = next;
+		}
+		return false;
+	}
+
+	/** `SymbolId` variant of `inheritanceDepth` using pure integer lookups. */
+	public function inheritanceDepthId(typeId:SymbolId):Int {
+		var bases = objectBaseIds();
+		var depth = 0, current = typeId;
+		while (true) {
+			var next = bases.get(current);
+			if (next == null)
+				break;
+			depth++;
+			current = next;
+		}
+		return depth;
+	}
+
+	/** `SymbolId` variant of `findMethod` walking the object hierarchy via `SymbolId`s. */
+	public function findMethodById(objectId:SymbolId, methodName:String):Null<String> {
+		var byId = objectsById(), bases = objectBaseIds();
+		var current = objectId;
+		while (!current.isNone()) {
+			var object = byId.get(current);
+			if (object == null)
+				return null;
+			for (method in object.methods)
+				if (method.name == methodName)
+					return method.functionName.name;
+			IrEntryPrune.noteMethodLookup(object.name, methodName);
+			var next = bases.get(current);
+			if (next == null)
+				break;
+			current = next;
+		}
+		return null;
+	}
 
 	public function isObjectSubtype(actual:String, expected:String):Bool {
 		classes();
@@ -493,12 +687,13 @@ class IrProgramIndex {
 	static final EMPTY_NAMES:Array<String> = [];
 }
 
-/** One table of a program by name, the first entry of each name, made again when the program holds another array or it grew. */
+/** One table of a program by name and/or interned `SymbolId`, the first entry of each name, made again when the program holds another array or it grew. */
 private class IrNameTable<T> {
 	final nameOf:T->String;
 	var source:Null<Array<T>> = null;
 	var count = -1;
-	var byName:Map<String, T> = [];
+	var byName:Null<Map<String, T>> = null;
+	var byId:Null<SymbolMap<T>> = null;
 	public var unique = true;
 
 	public function new(@:escaping nameOf:T->String)
@@ -511,24 +706,54 @@ private class IrNameTable<T> {
 		source = other.source;
 		count = other.count;
 		byName = other.byName;
+		byId = other.byId;
 		unique = other.unique;
 	}
 
-	public function over(list:Array<T>):Map<String, T> {
+	inline function sync(list:Array<T>):Void {
 		if (list != source || list.length != count) {
 			source = list;
 			count = list.length;
-			byName = [];
+			byName = null;
+			byId = null;
+			unique = true;
+		}
+	}
+
+	public function over(list:Array<T>):Map<String, T> {
+		sync(list);
+		var map = byName;
+		if (map == null) {
+			map = [];
 			unique = true;
 			for (entry in list) {
 				var name = nameOf(entry);
-				if (!byName.exists(name))
-					byName.set(name, entry);
+				if (!map.exists(name))
+					map.set(name, entry);
 				else
 					unique = false;
 			}
+			byName = map;
 		}
-		return byName;
+		return map;
+	}
+
+	public function overById(list:Array<T>):SymbolMap<T> {
+		sync(list);
+		var map = byId;
+		if (map == null) {
+			map = new SymbolMap<T>();
+			unique = true;
+			for (entry in list) {
+				var id = SymbolTable.intern(nameOf(entry));
+				if (!map.exists(id))
+					map.set(id, entry);
+				else
+					unique = false;
+			}
+			byId = map;
+		}
+		return map;
 	}
 }
 

@@ -1,6 +1,7 @@
 package compiler.ir.verify;
 
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolId;
 import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
@@ -531,14 +532,17 @@ class IrVerifier {
 			throw new InternalError('Unknown IR entry point "${program.entryPoint}"');
 		// A class id proves a class only where the ids are the program's (IrExactTypeFacts).
 		var classIds = program.classIds.ofProgram ? program.classIds.ids : null;
+		var objectsById = index.objectsById(),
+			interfacesById = index.interfacesById(),
+			enumsById = index.enumsById();
 		return new IrVerifyProgram(checkBodies, inlineEnums, functionsByName,
 			new IrVerifyTable<IrSignature>(IrVerifyProgram.SIGNATURES, signature, (key:String) -> false),
 			new IrVerifyTable<IrObject>(IrVerifyProgram.OBJECTS, (key:String) -> objects.get(key),
-			(key:String) -> objects.exists(key)),
+			(key:String) -> objects.exists(key), (id:SymbolId) -> objectsById.get(id)),
 			new IrVerifyTable<IrInterface>(IrVerifyProgram.INTERFACES, (key:String) -> interfaces.get(key),
-			(key:String) -> interfaces.exists(key)),
+			(key:String) -> interfaces.exists(key), (id:SymbolId) -> interfacesById.get(id)),
 			new IrVerifyTable<IrEnum>(IrVerifyProgram.ENUMS, (key:String) -> enums.get(key),
-			(key:String) -> enums.exists(key)),
+			(key:String) -> enums.exists(key), (id:SymbolId) -> enumsById.get(id)),
 			new IrVerifyTable<IrType>(IrVerifyProgram.GLOBALS, (key:String) -> {
 				var field = globals.get(key);
 				field == null ? null : field.type;
@@ -1280,7 +1284,7 @@ class IrVerifier {
 				// Where it is valid is checked with the body's facts (`verifyExactCast`); here, what it casts.
 				var source = body.valueType(body.operand(row, 0)),
 					target = switch outType {
-						case Obj(name): objects.get(name);
+						case Obj(_): objects.getById(body.valueSymbolId(out));
 						default: null;
 					},
 						reference = switch source {
@@ -1319,13 +1323,18 @@ class IrVerifier {
 				if (!sameType(outType, IrTypeTools.valueType(signature.result)))
 					throw new InternalError('Wrong IR method result type for "$methodName": got $outType, expected ${signature.result}');
 			case IrOpcode.NewObject:
-				var typeName = body.symbol(row).name, object:IrObject = objects.get(typeName);
-				if (object == null || !isObjectType(outType, typeName))
+				var typeName = body.symbol(row).name;
+				if (!isObjectType(outType, typeName))
+					throw new InternalError('Unknown or mismatched IR object "$typeName"');
+				var object:IrObject = objects.getById(body.valueSymbolId(out));
+				if (object == null)
 					throw new InternalError('Unknown or mismatched IR object "$typeName"');
 				if (object.isValue)
 					throw new InternalError('IR object allocation cannot initialize value "$typeName"');
 			case IrOpcode.ValueInit:
-				var typeName = IrTypeTools.valueObjectName(outType), object = objects.get(typeName);
+				var typeName = IrTypeTools.valueObjectName(outType),
+					outSym = body.valueSymbolId(out),
+					object = outSym.isNone() ? objects.get(typeName) : objects.getById(outSym);
 				if (object == null || !object.isValue || !isObjectType(outType, typeName))
 					throw new InternalError('Unknown or mismatched IR value "$typeName"');
 			case IrOpcode.FieldGet:
@@ -1390,7 +1399,7 @@ class IrVerifier {
 				var typeName = body.symbol(row).name, constructor = body.auxInt(row, 1);
 				if (!isEnumType(outType, typeName, enums))
 					throw new InternalError('Unknown or mismatched IR enum "$typeName"');
-				var enumDecl = enums.get(typeName);
+				var enumDecl = enums.getById(body.valueSymbolId(out));
 				if (enumDecl == null || constructor < 0 || constructor >= enumDecl.cases.length)
 					throw new InternalError('Invalid IR enum constructor "$typeName"');
 				var constructorDecl = enumDecl.cases[constructor], count = body.operandCount(row);
@@ -1407,11 +1416,13 @@ class IrVerifier {
 					default: throw new InternalError('IR enum index requires an enum value');
 				}
 			case IrOpcode.EnumField:
-				var typeName = switch body.valueType(body.operand(row, 0)) {
-					case Enum(name): name;
+				var enumOperand = body.operand(row, 0);
+				switch body.valueType(enumOperand) {
+					case Enum(_):
 					default: throw new InternalError('IR enum field requires an enum value');
 				};
-				var enumDecl = enums.get(typeName), constructor = body.auxInt(row, 0), field = body.auxInt(row, 1);
+				var enumDecl = enums.getById(body.valueSymbolId(enumOperand)), constructor = body.auxInt(row, 0),
+					field = body.auxInt(row, 1);
 				if (enumDecl == null || constructor < 0 || constructor >= enumDecl.cases.length)
 					throw new InternalError('Invalid IR enum field constructor');
 				var constructorDecl = enumDecl.cases[constructor];
@@ -1581,7 +1592,7 @@ class IrVerifier {
 	static function requireObject(body:IrBody, value:IrValueId, objects:IrVerifyTable<IrObject>):IrObject {
 		return switch body.valueType(value) {
 			case Obj(name):
-				var object = objects.get(name);
+				var object = objects.getById(body.valueSymbolId(value));
 				if (object == null)
 					throw new InternalError('Unknown IR object "$name"');
 				object;
@@ -2215,14 +2226,17 @@ class IrVerifyProgram {
 class IrVerifyTable<V> {
 	final read:String->Null<V>;
 	final has:String->Bool;
+	final readById:Null<SymbolId->Null<V>>;
 	final kind:Int;
 
 	public var reader:Null<compiler.ir.reuse.IrFactReader> = null;
 
-	public function new(kind:Int, @:escaping read:String->Null<V>, @:escaping has:String->Bool) {
+	public function new(kind:Int, @:escaping read:String->Null<V>, @:escaping has:String->Bool,
+			@:escaping ?readById:SymbolId->Null<V>) {
 		this.kind = kind;
 		this.read = read;
 		this.has = has;
+		this.readById = readById;
 	}
 
 	public function get(key:String):Null<V> {
@@ -2230,6 +2244,15 @@ class IrVerifyTable<V> {
 		if (recording != null)
 			recording.read(kind, key);
 		return read(key);
+	}
+
+	/** Fast `SymbolId` lookup (zero string hashing when `readById` is backed by `SymbolMap`). */
+	public inline function getById(id:SymbolId):Null<V> {
+		var recording = reader;
+		if (recording != null)
+			recording.read(kind, id.name());
+		var byId = readById;
+		return byId != null ? byId(id) : read(id.name());
 	}
 
 	public function exists(key:String):Bool {

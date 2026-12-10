@@ -1,6 +1,7 @@
 package compiler.ir.model;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.SourceProvenance;
@@ -494,6 +495,13 @@ class IrBody {
 
 	public inline function valueType(value:IrValueId):IrType
 		return IrTypeIds.type(valueTypes[value]);
+
+	/**
+	 * The process-wide `SymbolId` of `value`'s named type (`Obj`, `Enum`, `EnumTag`, `Virtual`, `Abstract`),
+	 * or `SymbolId.NONE` for unnamed types. Lock-free single array load.
+	 */
+	public inline function valueSymbolId(value:IrValueId):SymbolId
+		return IrTypeIds.symbolId(valueTypes[value]);
 
 	public inline function valueName(value:IrValueId):String
 		return valueNames[value];
