@@ -445,18 +445,19 @@ void discard_stale_renderer(RendererSlot &slot, const nk_surface_frame_target &t
     slot.registered_custom_effects = 0;
 }
 
-bool register_custom_effects(RendererSlot &slot) {
+nkui_result register_custom_effects(RendererSlot &slot) {
     while (slot.registered_custom_effects < slot.custom_effects.size()) {
         const auto &stored = slot.custom_effects[slot.registered_custom_effects];
         const auto registration = stored.native();
         if (!slot.renderer->registerCustomEffect(registration)) {
+            const nkui_result failure = map_renderer_failure(slot.renderer.get());
             slot.renderer.reset();
             slot.registered_custom_effects = 0;
-            return false;
+            return failure;
         }
         ++slot.registered_custom_effects;
     }
-    return true;
+    return NKUI_OK;
 }
 
 // The handle tables are never destroyed. A program may exit with handles still live, and their teardown then would
@@ -691,7 +692,7 @@ bool render_sealed_submission(RenderSubmission &submission, bool target_bound = 
                     success = !new_backend || slot->renderer->initialize();
                     if (success) {
                         failed_stage = "registering custom effects";
-                        success = register_custom_effects(*slot);
+                        success = register_custom_effects(*slot) == NKUI_OK;
                     }
                     if (success)
                         renderer_impl = slot->renderer.get();
@@ -3308,9 +3309,7 @@ extern "C" nkui_result nkui_renderer_prepare(nkui_renderer renderer, nk_surface 
     }
     if (!slot->renderer->valid() && !slot->renderer->initialize())
         return map_renderer_failure(slot->renderer.get());
-    if (!register_custom_effects(*slot))
-        return NKUI_ERROR_RENDERING;
-    return NKUI_OK;
+    return register_custom_effects(*slot);
 }
 
 extern "C" nkui_result nkui_renderer_get_gpu_renderer(
@@ -3419,7 +3418,7 @@ nkui_renderer_register_custom_effect(nkui_renderer renderer,
         if (!nk::core::render_executor_physical() && slot->renderer &&
             !slot->renderer->registerCustomEffect(slot->custom_effects.back().native())) {
             slot->custom_effects.pop_back();
-            return NKUI_ERROR_RENDERING;
+            return map_renderer_failure(slot->renderer.get());
         }
         if (!nk::core::render_executor_physical() && slot->renderer)
             ++slot->registered_custom_effects;
@@ -4061,8 +4060,11 @@ static nkui_result renderer_render_frame_impl(nkui_renderer renderer, nkui_displ
         const bool new_backend = !renderer_slot->renderer->valid();
         if (new_backend && !renderer_slot->renderer->initialize())
             return map_renderer_failure(renderer_slot->renderer.get());
-        if (new_backend && !register_custom_effects(*renderer_slot))
-            return NKUI_ERROR_RENDERING;
+        if (new_backend) {
+            const nkui_result effects_result = register_custom_effects(*renderer_slot);
+            if (effects_result != NKUI_OK)
+                return effects_result;
+        }
         for (auto *engine : text_engines) {
             if (!renderer_slot->renderer->uploadAtlases(*engine))
                 return map_renderer_failure(renderer_slot->renderer.get());
@@ -4393,8 +4395,11 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
         const bool new_backend = !renderer_slot->renderer->valid();
         if (new_backend && !renderer_slot->renderer->initialize())
             return map_renderer_failure(renderer_slot->renderer.get());
-        if (new_backend && !register_custom_effects(*renderer_slot))
-            return NKUI_ERROR_RENDERING;
+        if (new_backend) {
+            const nkui_result effects_result = register_custom_effects(*renderer_slot);
+            if (effects_result != NKUI_OK)
+                return effects_result;
+        }
         if (auto *text = session_state->frame.text_engine()) {
             if (!renderer_slot->renderer->uploadAtlases(*text))
                 return map_renderer_failure(renderer_slot->renderer.get());
