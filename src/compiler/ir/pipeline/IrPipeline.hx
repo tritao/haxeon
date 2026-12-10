@@ -136,6 +136,8 @@ class IrPipeline {
 		IrFunctionStages.programStage("scalar-replacement", scalarReplacement),
 		IrFunctionStages.programStage("nullable-scalar-flow", nullableScalarFlow),
 		IrFunctionStages.programStage("late-enum-tag-escapes", lateEnumTagEscapes),
+		IrFunctionStages.programStage(compiler.ir.passes.objects.IrDevirtualization.STAGE,
+			compiler.ir.passes.objects.IrDevirtualization.stage).when(devirtualizes),
 		new IrStage("inliner", inliner),
 		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrEscapeSroa.STAGE,
 			compiler.ir.passes.scalars.IrEscapeSroa.stage),
@@ -258,6 +260,9 @@ class IrPipeline {
 
 	static function inlinesEnumPayloads(program:IrProgram, context:IrPipelineContext):Bool
 		return !context.livePatching && IrInlineEnumPayloads.hasCandidates(program);
+
+	static function devirtualizes(program:IrProgram, context:IrPipelineContext):Bool
+		return !context.livePatching;
 
 	static function wasm(program:IrProgram, context:IrPipelineContext):Bool
 		return context.isWasm();
