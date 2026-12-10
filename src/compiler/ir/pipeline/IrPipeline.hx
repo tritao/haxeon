@@ -137,6 +137,8 @@ class IrPipeline {
 		IrFunctionStages.programStage("nullable-scalar-flow", nullableScalarFlow),
 		IrFunctionStages.programStage("late-enum-tag-escapes", lateEnumTagEscapes),
 		new IrStage("inliner", inliner),
+		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrEscapeSroa.STAGE,
+			compiler.ir.passes.scalars.IrEscapeSroa.stage),
 		IrFunctionStages.programStage(compiler.ir.verify.IrVerifyStage.IrVerifyAnswers.SPACE,
 			verifier).when(verifiesHere),
 		new IrStage("verifier-check", verifierCheck).when(checksVerification)
