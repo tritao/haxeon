@@ -562,35 +562,47 @@ class FrontendCompilation {
 		else
 			skipObjects(build);
 		PeakProbe.mark("objects-done");
-		publishFunctions(build);
-		PeakProbe.mark("publish-functions-done");
-		publishIndex(build);
-		PeakProbe.mark("publish-index-done");
-		pruneCachedFunctions(build);
-		PeakProbe.mark("prune-done");
-		publishKeptStructures(build);
-		generatePendingIr(build);
-		PeakProbe.mark("pending-ir-done");
-		reportStages(build);
-		if (context.options.checkReuse) {
-			checkHelperCalls(build.context.state.modules, build.names);
-			ModuleFunctionEdges.check(build.context.state, build.names);
-			for (name in build.names) {
-				var state = build.context.state.modules.get(name);
-				if (state != null)
-					ModuleStructures.check(state, build.semanticAssembly.owners);
+		var oneShot = lowerToIr && !context.options.keepSession && !build.indexSemantics
+			&& !context.options.checkReuse && !context.options.reverseTypingOrder && !context.state.compiledOnce;
+		if (oneShot) {
+			publishFunctionsOneShot(build);
+			PeakProbe.mark("publish-functions-done");
+			reportStages(build);
+			PeakProbe.mark("publish-done");
+			finishTyping(build);
+			checkCancelled(token);
+			PeakProbe.mark("typing-done");
+		} else {
+			publishFunctions(build);
+			PeakProbe.mark("publish-functions-done");
+			publishIndex(build);
+			PeakProbe.mark("publish-index-done");
+			pruneCachedFunctions(build);
+			PeakProbe.mark("prune-done");
+			publishKeptStructures(build);
+			generatePendingIr(build);
+			PeakProbe.mark("pending-ir-done");
+			reportStages(build);
+			if (context.options.checkReuse) {
+				checkHelperCalls(build.context.state.modules, build.names);
+				ModuleFunctionEdges.check(build.context.state, build.names);
+				for (name in build.names) {
+					var state = build.context.state.modules.get(name);
+					if (state != null)
+						ModuleStructures.check(state, build.semanticAssembly.owners);
+				}
 			}
+			PeakProbe.mark("publish-done");
+			finishTyping(build);
+			if (!lowerToIr)
+				return {
+					result: result(build, null, build.typingLoweringDoneAt, null, null),
+					build: null
+				};
+			collectCachedIr(build);
+			checkCancelled(token);
+			PeakProbe.mark("typing-done");
 		}
-		PeakProbe.mark("publish-done");
-		finishTyping(build);
-		if (!lowerToIr)
-			return {
-				result: result(build, null, build.typingLoweringDoneAt, null, null),
-				build: null
-			};
-		collectCachedIr(build);
-		checkCancelled(token);
-		PeakProbe.mark("typing-done");
 		// A compile that keeps no session (or a one-shot store build) assembles the IR from the typed program alone; syntax is dead.
 		if (dropsSyntax) {
 			context.state.releaseSyntax();
@@ -639,8 +651,11 @@ class FrontendCompilation {
 			for (state in context.state.modules) {
 				state.units.releaseTyped();
 				state.functionEdges = null;
-				if (!context.livePatching && state.diagnostics.length == 0)
-					state.source.releaseText(!context.developmentMetadata);
+				if (!context.livePatching) {
+					state.outline = null;
+					if (state.diagnostics.length == 0)
+						state.source.releaseText(!context.developmentMetadata);
+				}
 			}
 			if (!context.livePatching) {
 				context.state.semanticProgram = null;
@@ -1478,6 +1493,11 @@ class FrontendCompilation {
 	 * another type than `fieldTypes` (the types typing gave, by key), with their type references indexed.
 	 */
 	static function rebuildSemanticIndex(build:FrontendBuild, fieldTypes:Null<Map<String, CompilerType>>):Void {
+		if (!build.indexSemantics) {
+			build.reindexedModules = [];
+			build.allocationAfterIndexRebuild = AllocationMeter.sample();
+			return;
+		}
 		var context = build.context;
 		var reindexedModules = indexedModules(build);
 		if (build.indexSemantics && fieldTypes != null) {
@@ -1825,6 +1845,106 @@ class FrontendCompilation {
 		generation.begin(queries, slot);
 		state.initializerInputs.get(queries, key);
 		return generation.end(queries, slot, make());
+	}
+
+	/**
+	 * One-shot lowering path (`!keepSession && !indexSemantics && !checkReuse && !reverseTypingOrder && !compiledOnce`):
+	 * lowers every typed function directly to IR in parallel waves, releasing each wave's `TypedStatement` trees immediately
+	 * once lowered, and skips incremental unit/read/digest/prune bookkeeping that no subsequent build will ever read.
+	 */
+	static function publishFunctionsOneShot(build:FrontendBuild):Void {
+		var token = build.token,
+			typedNew = build.typed(),
+			generator = build.generator,
+			invalidated = build.semanticAssembly.invalidated,
+			functions = typedNew.functions,
+			count = functions.length,
+			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		build.touchedModules = [];
+		build.typedByName = [];
+		var generatedIr:Array<IrFunction> = [];
+		if (threads > 1 && count >= 64) {
+			var workers:Array<IrGenerator> = [for (_ in 0...threads) generator.workerClone()],
+				workersLock = new sys.thread.Mutex(),
+				waveSize = 2048,
+				offset = 0;
+			while (offset < count) {
+				var waveCount = count - offset < waveSize ? count - offset : waveSize;
+				var waveStart = offset;
+				var waveSlots:Array<Null<IrFunction>> = [];
+				waveSlots.resize(waveCount);
+				var nextWorker = 0;
+				compiler.core.Parallel.forEachWith(waveCount, threads, () -> {
+					workersLock.acquire();
+					var worker = nextWorker < workers.length ? workers[nextWorker++] : generator.workerClone();
+					workersLock.release();
+					return worker;
+				}, (index, worker) -> {
+					checkCancelled(token);
+					waveSlots[index] = worker.generateFunction(functions[waveStart + index]);
+				});
+				for (i in 0...waveCount) {
+					var ir = waveSlots[i];
+					if (ir != null)
+						generatedIr.push(ir);
+					var fn = functions[waveStart + i];
+					if (fn.statements.length > 0)
+						fn.statements.truncate(0);
+				}
+				offset += waveCount;
+			}
+			for (worker in workers)
+				worker.releaseScratch();
+		} else {
+			for (pos in 0...count) {
+				checkCancelled(token);
+				var fn = functions[pos];
+				generatedIr.push(generator.generateFunction(fn));
+				if (fn.statements.length > 0)
+					fn.statements.truncate(0);
+			}
+		}
+		var retyped = build.retyped;
+		for (fn in functions) {
+			var origin = fn.origin;
+			if (invalidated.exists(fn.name) || origin != null && invalidated.exists(origin))
+				retyped.push(fn.name);
+		}
+		generatedIr.sort((left, right) -> Reflect.compare(left.name, right.name));
+		var hasDuplicate = false;
+		for (i in 1...generatedIr.length)
+			if (generatedIr[i].name == generatedIr[i - 1].name) {
+				hasDuplicate = true;
+				break;
+			}
+		var uniqueIr = generatedIr;
+		if (hasDuplicate) {
+			uniqueIr = [];
+			for (ir in generatedIr) {
+				if (uniqueIr.length > 0 && uniqueIr[uniqueIr.length - 1].name == ir.name)
+					uniqueIr[uniqueIr.length - 1] = ir;
+				else
+					uniqueIr.push(ir);
+			}
+		}
+		build.cached = uniqueIr;
+		build.cachedNames = [for (ir in uniqueIr) ir.name];
+		build.retyped = uniqueSorted(retyped);
+		build.regenerated = build.cachedNames.copy();
+		dropUnusedKeyPathFields(typedNew, build.cached);
+		// Nothing reads typing reads, signatures, or per-unit records past lowering on a one-shot build.
+		build.reads = null;
+		build.inferredSignatures = [];
+		build.keyPathUses = [];
+		build.typedUnits = [];
+		build.anonymousUnits = [];
+		var doneSample = AllocationMeter.sample();
+		build.allocationAfterFunctions = doneSample;
+		build.allocationAfterIndexPublication = doneSample;
+		build.allocationBeforeModulePrune = doneSample;
+		build.allocationAfterModulePrune = doneSample;
+		build.allocationAfterPrune = doneSample;
+		build.irGenerationDoneAt = now();
 	}
 
 	/**
@@ -3254,8 +3374,20 @@ class FrontendCompilation {
 		var semantic = state.semanticProgram;
 		if (semantic == null)
 			throw new compiler.core.InternalError("IR assembly runs after typing, which leaves the semantic program");
+		var oneShotStaticRefs:Null<Map<Int, compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences>> =
+			context.options.keepSession ? null : [];
+		function refsOf(fn:IrFunction):compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences {
+			if (oneShotStaticRefs == null)
+				return staticReferencesOf(state, fn);
+			var key = fn.symbol.id, cached = oneShotStaticRefs.get(key);
+			if (cached == null) {
+				cached = compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences.of(fn);
+				oneShotStaticRefs.set(key, cached);
+			}
+			return cached;
+		}
 		build.irNatives = compiler.ir.passes.objects.IrTypeDescriptors.withoutUncalled(build.irNatives, build.cached,
-			fn -> staticReferencesOf(state, fn));
+			refsOf);
 		build.cached = compiler.ir.passes.objects.IrTypeDescriptors.withoutUnreadParameters(build.irNatives,
 			build.cached);
 		var keptDescriptors = context.options.keepSession ? state.stageMemos.typeDescriptors : null;
@@ -3300,19 +3432,19 @@ class FrontendCompilation {
 			alsoDescribed = classOf == null ? null : classOf.declarations,
 			descriptors:Array<compiler.types.TypeDescriptorContents>;
 		if (keptDescriptors != null
-			&& keptDescriptors.describedHolds(declarations, build.cached, fn -> staticReferencesOf(state, fn),
+			&& keptDescriptors.describedHolds(declarations, build.cached, refsOf,
 			alsoDescribed)) {
 			if (context.options.checkReuse)
 				keptDescriptors.checkDescribed(compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
 					name -> compiler.types.TypeDescriptorContents.of(declarations, name),
-					fn -> staticReferencesOf(state, fn), alsoDescribed));
+					refsOf, alsoDescribed));
 			descriptors = keptDescriptors.descriptors;
 		} else {
 			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
 				name -> compiler.types.TypeDescriptorContents.of(declarations, name),
-				fn -> staticReferencesOf(state, fn), alsoDescribed);
+				refsOf, alsoDescribed);
 			if (keptDescriptors != null)
-				keptDescriptors.keepDescribed(declarations, build.cached, fn -> staticReferencesOf(state, fn),
+				keptDescriptors.keepDescribed(declarations, build.cached, refsOf,
 					alsoDescribed, descriptors);
 		}
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
@@ -3346,7 +3478,7 @@ class FrontendCompilation {
 		}
 		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
-			build.cached, descriptors, generationWarnings, fn -> staticReferencesOf(state, fn),
+			build.cached, descriptors, generationWarnings, refsOf,
 			(name, from, make) -> bootFunction(state, name, from, make),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,
@@ -4297,15 +4429,22 @@ class FrontendCompilation {
 		var byName:Map<String, IrObject> = [for (object in build.declaredObjects) object.name => object],
 			modules = build.context.state.modules;
 		build.declaredObjects = null;
-		for (name in build.names) {
-			var state = modules.get(name);
-			if (state != null && state.units.anyMade())
-				for (_ => unit in state.units.all) {
-					var made = unit.made;
-					if (made != null)
-						for (object in made)
-							byName.set(object.name, object);
-				}
+		var closureObjects = build.closureObjects;
+		if (closureObjects != null) {
+			build.closureObjects = null;
+			for (object in closureObjects)
+				byName.set(object.name, object);
+		} else {
+			for (name in build.names) {
+				var state = modules.get(name);
+				if (state != null && state.units.anyMade())
+					for (_ => unit in state.units.all) {
+						var made = unit.made;
+						if (made != null)
+							for (object in made)
+								byName.set(object.name, object);
+					}
+			}
 		}
 		var names = [for (name in byName.keys()) name];
 		names.sort(Reflect.compare);
