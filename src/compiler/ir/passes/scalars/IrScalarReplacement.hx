@@ -40,8 +40,8 @@ class IrScalarReplacement {
 	 * this returns; whether the body changed.
 	 */
 	public static function runBody(body:IrBody, objects:IrObjectTable, scratch:IrPassScratch, forcePhis = false,
-			constructFields = false):Bool
-		return scratch.scalarReplacement.runOn(body, objects, forcePhis, constructFields);
+			constructFields = false, replaceObjects = false):Bool
+		return scratch.scalarReplacement.runOn(body, objects, forcePhis, constructFields, replaceObjects);
 
 	/**
 	 * `runBody` on `fn`'s body (`encodedBody`), for the pipeline's stage and the Wasm module builders: `fn` itself when nothing
@@ -221,13 +221,21 @@ class IrBodyScalarReplacement {
 	}
 
 	/** `run`, then `constructInPlace` when `constructFields`, then the aliases swept; whether the body changed. */
-	function runOn(body:IrBody, objects:IrObjectTable, forcePhis:Bool, constructFields:Bool):Bool {
+	function runOn(body:IrBody, objects:IrObjectTable, forcePhis:Bool, constructFields:Bool,
+			replaceObjects = false):Bool {
 		this.body = body;
 		this.objects = objects;
 		graphReady = false;
 		var changed = false;
-		if (findCandidates() > 0) {
-			changed = replaceCandidates(forcePhis);
+		if (findCandidates(replaceObjects) > 0) {
+			if (replaceObjects) {
+				while (replaceCandidates(forcePhis)) {
+					changed = true;
+					body.sweepAliases();
+				}
+			} else {
+				changed = replaceCandidates(forcePhis);
+			}
 			if (constructFields && constructInPlace())
 				changed = true;
 			body.sweepAliases();
@@ -319,7 +327,7 @@ class IrBodyScalarReplacement {
 		frontierTail[block] = added;
 	}
 
-	function findCandidates():Int {
+	function findCandidates(replaceObjects:Bool):Int {
 		var body = requireBody();
 		var objects = requireObjects();
 		candidateValues.truncate(0);
@@ -328,15 +336,26 @@ class IrBodyScalarReplacement {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.ValueInit) {
-					var object = body.output(row),
-						typeName = IrTypeTools.valueObjectName(body.valueType(object)),
-						descriptor = objects.get(typeName);
-					if (descriptor != null && descriptor.isValue) {
-						candidateValues.push(object);
-						candidateBlocks.push(block);
-						candidateTypes.push(typeName);
-					}
+				switch body.opcode(row) {
+					case IrOpcode.ValueInit:
+						var object = body.output(row),
+							typeName = IrTypeTools.valueObjectName(body.valueType(object)),
+							descriptor = objects.get(typeName);
+						if (descriptor != null && descriptor.isValue) {
+							candidateValues.push(object);
+							candidateBlocks.push(block);
+							candidateTypes.push(typeName);
+						}
+					case IrOpcode.NewObject if (replaceObjects):
+						var object = body.output(row),
+							typeName = IrTypeTools.valueObjectName(body.valueType(object)),
+							descriptor = objects.get(typeName);
+						if (descriptor != null) {
+							candidateValues.push(object);
+							candidateBlocks.push(block);
+							candidateTypes.push(typeName);
+						}
+					default:
 				}
 				row = body.nextRow(row);
 			}
@@ -421,11 +440,13 @@ class IrBodyScalarReplacement {
 
 	/** `IrScalarReplacement.usesAreFieldAccesses`: rows up to the allocation in its block count as before it. */
 	function usesAreFieldAccesses(object:IrValueId, home:Int, allocation:Int, singleBlock:Bool):Bool {
-		var body = requireBody();
+		var body = requireBody(), homeId = body.blockId(home), crossBlockRead = false, homeWriteAfterTry = false;
 		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), after = false;
+			var row = body.firstRow(block), after = false, seenTry = false;
 			while (row >= 0) {
 				var opcode = body.opcode(row), count = body.operandCount(row);
+				if (block == home && after && opcode == IrOpcode.BeginTry)
+					seenTry = true;
 				if (opcode.isTerminator()) {
 					if (count > 0 && body.operand(row, 0) == object)
 						return false;
@@ -442,8 +463,15 @@ class IrBodyScalarReplacement {
 						if (block == home) {
 							if (!after)
 								return false;
-						} else if (singleBlock || !graph.contains(body.blockId(block)))
+							if (singleBlock && seenTry && opcode == IrOpcode.FieldSet)
+								homeWriteAfterTry = true;
+						} else if (!graph.contains(body.blockId(block)))
 							return false;
+						else if (singleBlock) {
+							if (opcode != IrOpcode.FieldGet || !dominates(homeId, body.blockId(block)))
+								return false;
+							crossBlockRead = true;
+						}
 						switch opcode {
 							case IrOpcode.FieldGet:
 							case IrOpcode.FieldSet if (body.operand(row, 1) != object):
@@ -457,7 +485,7 @@ class IrBodyScalarReplacement {
 				row = body.nextRow(row);
 			}
 		}
-		return true;
+		return !(crossBlockRead && homeWriteAfterTry);
 	}
 
 	/** `IrScalarReplacement.replace`; whether it replaced the object, or declined phis that would not pay. */
@@ -543,8 +571,9 @@ class IrBodyScalarReplacement {
 				}
 			}
 		}
-		// Phis cost register moves on every edge; they only pay off when the allocation they remove runs repeatedly.
+		// Phis cost register moves on every edge; they only pay off when the allocation they remove runs repeatedly, or is a heap object.
 		if (!forcePhis
+			&& body.opcode(allocation) != IrOpcode.NewObject
 			&& !StringTools.startsWith(typeName, IrOptionalScalarFlow.WRAPPER)
 			&& phiBlocks.length > 0
 			&& !inLoop(homeId)) {

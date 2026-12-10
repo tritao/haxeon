@@ -240,6 +240,7 @@ class TestCatalog {
 		"InlineEnumPayloadsMain",
 		"ScalarReturnAbiMain",
 		"ParallelSafetyMain",
+		"NonEscapingLambdaInlineMain",
 		"SemanticModelMain",
 		"DeclarationAliasCacheMain",
 		"RecursiveTypedefMain",

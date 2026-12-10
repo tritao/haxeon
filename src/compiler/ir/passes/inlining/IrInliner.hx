@@ -24,6 +24,7 @@ import compiler.ir.passes.cleanup.IrStrengthReduction;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrValueId;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.pipeline.TargetProfile;
@@ -408,6 +409,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	public static inline var HintBudget = 96;
 
 	static inline var MaxBlocks = 12;
+	static inline var HintMaxBlocks = 32;
 	static inline var MaxInlinesPerFunction = 48;
 	static inline var MaxFunctionInstructions = 3000;
 	static inline var MaxChainDepth = 24;
@@ -1473,14 +1475,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return edges[id].inlinable && functions[id].name != entryPoint;
 
 	static function fits(fn:IrBody):Bool {
-		if (fn.blockCount() > MaxBlocks || fn.instructionCount() > (fn.inlineHint ? HintBudget : SmallBudget))
+		if (fn.blockCount() > (fn.inlineHint ? HintMaxBlocks : MaxBlocks)
+			|| fn.instructionCount() > (fn.inlineHint ? HintBudget : SmallBudget))
 			return false;
 		var returns = 0;
 		for (block in 0...fn.blockCount()) {
 			var row = fn.firstRow(block);
 			while (row >= 0) {
 				switch fn.opcode(row) {
-					case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:
+					case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch if (!fn.inlineHint):
 						return false;
 					default:
 				}
@@ -1531,11 +1534,16 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0 && !found) {
-					if (body.opcode(row) == IrOpcode.ValueInit) {
-						var object =
-							table.get(compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(body.output(row))));
-						if (object != null && object.isValue)
+					switch body.opcode(row) {
+						case IrOpcode.CallClosure if (closureTarget(body, row) >= 0):
 							found = true;
+						case IrOpcode.ValueInit:
+							var object =
+								table.get(compiler.ir.model.IrTypeTools
+								.valueObjectName(body.valueType(body.output(row))));
+							if (object != null && object.isValue)
+								found = true;
+						default:
 					}
 					row = body.nextRow(row);
 				}
@@ -1555,6 +1563,19 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (inlines < MaxInlinesPerFunction && instructions < MaxFunctionInstructions) {
 				var row = body.firstRow(index);
 				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.CallClosure) {
+						var def = closureTarget(body, row);
+						if (def >= 0) {
+							row = devirtualizeClosureCall(body, index, row, def);
+							callee = calleeOf(body, row);
+							if (callee != null) {
+								call = row;
+								break;
+							}
+							row = body.nextRow(row);
+							continue;
+						}
+					}
 					callee = row < ownRows ? calleeOf(body, row) : null;
 					if (callee != null) {
 						call = row;
@@ -1581,11 +1602,112 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			index++;
 		}
 		body.sweepAliases();
+		var removedInstanceClosure = removeDeadClosures(body);
 		if (expanded)
 			body = IrValuePhiScalarization.runBody(body, objects, table, phiLayout(), packetNames(), passScratch);
-		IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields);
+		IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields, removedInstanceClosure);
+		while (removedInstanceClosure && removeDeadClosures(body))
+			IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields, true);
 		IrCopyElision.runBody(body, this, passScratch);
 		return body;
+	}
+
+	/**
+	 * The defining `StaticClosure` or `InstanceClosure` row of `CallClosure` at `row` when its callable operand resolves to one
+	 * (directly or through a single-write field of a fresh closure/adapter environment), else -1.
+	 */
+	static function closureTarget(body:IrBody, row:Int):Int {
+		var closure = body.resolve(body.operand(row, 0));
+		switch body.valueType(closure) {
+			case Function(_, _):
+			default:
+				return -1;
+		}
+		var def = (closure:Int) < body.valueLimit() ? body.definingRow(closure) : -1;
+		if (def >= 0 && body.opcode(def) == IrOpcode.FieldGet) {
+			var holder = body.resolve(body.operand(def, 0)),
+				holderDef = (holder:Int) < body.valueLimit() ? body.definingRow(holder) : -1;
+			if (holderDef >= 0 && body.opcode(holderDef) == IrOpcode.NewObject) {
+				var field = body.aux(def), stored = IrValueId.of(-1), writes = 0;
+				for (block in 0...body.blockCount()) {
+					var scan = body.firstRow(block);
+					while (scan >= 0) {
+						if (body.opcode(scan) == IrOpcode.FieldSet && body.aux(scan) == field
+							&& body.resolve(body.operand(scan, 0)) == holder) {
+							stored = body.resolve(body.operand(scan, 1));
+							writes++;
+						}
+						scan = body.nextRow(scan);
+					}
+				}
+				if (writes == 1 && stored.exists())
+					def = (stored:Int) < body.valueLimit() ? body.definingRow(stored) : -1;
+				else
+					def = -1;
+			}
+		}
+		if (def < 0)
+			return -1;
+		return switch body.opcode(def) {
+			case IrOpcode.StaticClosure, IrOpcode.InstanceClosure: def;
+			default: -1;
+		};
+	}
+
+	/** Rewrites `CallClosure` at `row` of `block` whose target is `StaticClosure` or `InstanceClosure` at `def` into a direct `Call`. */
+	static function devirtualizeClosureCall(body:IrBody, block:Int, row:Int, def:Int):Int {
+		var where = body.position(row), output = body.output(row), count = body.operandCount(row);
+		body.beginRow();
+		if (body.opcode(def) == IrOpcode.InstanceClosure)
+			body.pushOperand(body.resolve(body.operand(def, 0)));
+		for (index in 1...count)
+			body.pushOperand(body.resolve(body.operand(row, index)));
+		var direct = body.endRow(IrOpcode.Call, output, body.aux(def), where);
+		body.linkBefore(block, row, direct);
+		body.removeRow(block, row);
+		return direct;
+	}
+
+	/**
+	 * Removes unused `StaticClosure` rows and unused `InstanceClosure` rows whose receiver is a fresh allocation (so removing
+	 * them cannot drop a null check), freeing captured closure environments for scalar replacement. Returns whether any
+	 * `InstanceClosure` was removed.
+	 */
+	function removeDeadClosures(body:IrBody):Bool {
+		var used = passScratch.marked, removedInstanceClosure = false;
+		used.clear();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				for (index in 0...body.operandCount(row))
+					used.add(body.operand(row, index));
+				row = body.nextRow(row);
+			}
+		}
+		for (index in 0...body.bindingCount())
+			used.add(body.bindingValue(index));
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row), output = body.output(row);
+				if (output.exists() && !used.has(output))
+					switch body.opcode(row) {
+						case IrOpcode.StaticClosure:
+							body.removeRow(block, row);
+						case IrOpcode.InstanceClosure:
+							var receiver = body.operand(row, 0),
+								def = (receiver:Int) < body.valueLimit() ? body.definingRow(receiver) : -1;
+							if (def >= 0
+								&& (body.opcode(def) == IrOpcode.NewObject || body.opcode(def) == IrOpcode.ValueInit)) {
+								body.removeRow(block, row);
+								removedInstanceClosure = true;
+							}
+						default:
+					}
+				row = next;
+			}
+		}
+		return removedInstanceClosure;
 	}
 
 	/** Value receivers are non-null values; reference receivers must retain the method call's null check. */
@@ -1694,7 +1816,7 @@ class IrCallEdges {
 				switch body.opcode(row) {
 					case IrOpcode.ValueInit if (!edges.copies && IrCopyElision.isValueCopyRow(body, row)):
 						edges.copies = true;
-					case IrOpcode.Call:
+					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 						if (sites == null)
 							sites = [];
 						sites.push(body.aux(row));

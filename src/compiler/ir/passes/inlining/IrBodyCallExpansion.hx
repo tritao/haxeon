@@ -87,7 +87,7 @@ class IrBodyCallExpansion {
 			body.pushOperand(body.operand(call, 0));
 			rows.push(body.endRow(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where));
 		}
-		bindArgumentValues(body, call, callee, values, rows, where, false);
+		bindArgumentValues(body, call, callee, values, rows, where, true);
 		// Every definition first, so phis and back edges can refer to values defined later in block order.
 		var blockLimit = 0;
 		for (block in 0...callee.blockCount())
@@ -115,6 +115,11 @@ class IrBodyCallExpansion {
 			case IrOpcode.Branch:
 				successors.push(body.auxInt(headTerminator, 0));
 				successors.push(body.auxInt(headTerminator, 1));
+			case IrOpcode.Switch:
+				successors.push(body.auxInt(headTerminator, 0));
+				var caseCount = body.auxInt(headTerminator, 1);
+				for (index in 0...caseCount)
+					successors.push(body.auxInt(headTerminator, 2 + index));
 			default:
 		}
 		var row = body.nextRow(call);
