@@ -47,7 +47,9 @@ class CompilerDriver {
 			@:escaping diagnostics:String->Void):Void {
 		var startedAt = Sys.time() * 1000.0, stored = session.storedBuild(request);
 		if (stored == null) {
-			session.recordBuild(request, compilePrepared(prepare(request, progress, session), null, null, diagnostics));
+			var run = prepare(request, progress, session);
+			run.compiler.releaseSyntaxAfterTyping = true;
+			session.recordBuild(request, compilePrepared(run, null, null, diagnostics));
 			return;
 		}
 		var printer = new DiagnosticPrinter(request, session.sourcePlaces);

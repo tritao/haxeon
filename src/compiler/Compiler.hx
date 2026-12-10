@@ -313,6 +313,12 @@ class Compiler {
 	public var meterPasses = false;
 
 	/**
+	 * Release tokens, ASTs, semantic models and canonical declarations once typing finishes even when `options.keepSession` is on
+	 * (a one-shot `--query-store` build, `CompilerDriver.compileOnce`, whose store only persists typed products and IR memos).
+	 */
+	public var releaseSyntaxAfterTyping = false;
+
+	/**
 	 * Reserved slots a live HashLink build gives each object (see `HlLower.reservedSlots`): how many fields a session can
 	 * add to one class before the edit needs a reload, which lays the slots out afresh. Each costs a pointer per instance.
 	 */

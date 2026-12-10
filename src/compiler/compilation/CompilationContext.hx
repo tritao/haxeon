@@ -55,6 +55,9 @@ class CompilationContext {
 	/** See `Compiler.meterPasses`. */
 	public final meterPasses:Bool;
 
+	/** See `Compiler.releaseSyntaxAfterTyping`. */
+	public final releaseSyntaxAfterTyping:Bool;
+
 	public final backendOptions:Null<compiler.backend.Backend.BackendOptions>;
 
 	/** The passes and self-checks this compile runs (`CompileOptions`). */
@@ -115,6 +118,7 @@ class CompilationContext {
 		this.indexedBodyModules = indexedBodyModules;
 		developmentMetadata = owner.developmentMetadata;
 		meterPasses = owner.meterPasses;
+		releaseSyntaxAfterTyping = owner.releaseSyntaxAfterTyping;
 		backendOptions = owner.backendOptions;
 		options = owner.options;
 		liveFieldReserve = owner.liveFieldReserve;

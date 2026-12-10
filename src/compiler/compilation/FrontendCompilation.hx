@@ -531,14 +531,15 @@ class FrontendCompilation {
 				+ (context.parseBytes - build.parseBytesAtStart));
 		assembleSemantics(build);
 		PeakProbe.mark("semantic-assembly-done");
+		var dropsSyntax = !context.options.keepSession || context.releaseSyntaxAfterTyping;
 		if (lowerToIr && !context.options.keepSession && !build.indexSemantics) {
 			context.state.releaseParses();
 			context.moduleAnalyzer.releaseLookupParses();
 		}
 		typeProgram(build);
 		PeakProbe.mark("type-program-done");
-		// A compile that keeps no session lowers the typed program alone: function bodies are dead once typing ends, so their
-		// owners release them before typing's collection, which then hands their pages back (docs/adr/0038).
+		// A compile that keeps no session (or a one-shot store build that never compiles again in this process) lowers the typed
+		// program alone: syntax bodies are dead once typing ends, so their owners release them before typing's collection.
 		context.state.keepLifetimeGroups();
 		if (lowerToIr && !context.options.keepSession) {
 			SemanticAssembly.releaseBodies(build.semanticAssembly);
@@ -590,8 +591,8 @@ class FrontendCompilation {
 		collectCachedIr(build);
 		checkCancelled(token);
 		PeakProbe.mark("typing-done");
-		// A compile that keeps no session assembles the IR from the typed program alone; the syntax is no longer needed.
-		if (!context.options.keepSession) {
+		// A compile that keeps no session (or a one-shot store build) assembles the IR from the typed program alone; syntax is dead.
+		if (dropsSyntax) {
 			context.state.releaseSyntax();
 			context.moduleAnalyzer.releaseLookupParses();
 			// `--check-reuse` prunes afresh from the assembly's functions after the IR is made.

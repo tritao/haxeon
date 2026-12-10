@@ -361,6 +361,7 @@ class IrStageQueries {
 	final sharedParts:Map<String, Map<Int, Int>> = [];
 
 	final functionsByKey:Array<Int> = [];
+	final partNamesByKey:Array<String> = [];
 
 	/**
 	 * Whether a function put into the kind again the same is the one kept (`settle`): a kind of what the stages make afresh every
@@ -384,21 +385,20 @@ class IrStageQueries {
 		this.settles = settles;
 		this.shared = shared;
 		// Locals, so that naming a key does not read the queries before they are made.
-		var byKey = functionsByKey, ownParts = parts, ownSharedParts = sharedParts;
+		var byKey = functionsByKey, partNames = partNamesByKey;
 		function keyName(key:Int):String
 			return byKey.length > 0
-				? partOf(key, byKey[key], shared ? null : ownParts,
-				ownSharedParts) + PART_END + IrStageMemos.functionName(byKey[key])
-				: IrStageMemos.functionName(key);
-		// A store holds a key as its part, when the kind has parts, and its function's name (`readKey`).
+				? partNames[key] + PART_END + IrStageMemos.functionName(byKey[key]) : IrStageMemos.functionName(key);
+		// A store holds a key as its part, when the kind has parts, and its function's name (`readKey`), each function name cached
+		// once per segment (`writeNamed`).
 		function writeKey(key:Int, output:compiler.query.QueryStore.QueryStoreWriter):Void {
 			output.flag(byKey.length > 0);
 			if (byKey.length == 0) {
-				output.text(IrStageMemos.functionName(key));
+				output.writeNamed(IrStageMemos.functionKeys, key, IrStageMemos.functionName);
 				return;
 			}
-			output.text(partOf(key, byKey[key], shared ? null : ownParts, ownSharedParts));
-			output.text(IrStageMemos.functionName(byKey[key]));
+			output.text(partNames[key]);
+			output.writeNamed(IrStageMemos.functionKeys, byKey[key], IrStageMemos.functionName);
 		}
 		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name,
 			settles ? compiler.ir.codec.IrFunctionStateEquality.same : IrStageMemos.sameObject, null, keyName));
@@ -414,43 +414,34 @@ class IrStageQueries {
 		if (!input.flag())
 			return input.named(IrStageMemos.functionKeys);
 		var part = input.text(), named = input.named(IrStageMemos.functionKeys);
-		return shared ? sharedKey(part, named) : partKey(this.part(part), named);
+		return shared ? sharedKey(part, named) : partKey(part, this.part(part), named);
 	}
 
-	/**
-	 * The part `key`, of the function whose name's number is `named`, is of: among `parts` (`partKey`), or `sharedParts` for a kind
-	 * the stages share (`sharedKey`). Found by looking, as only a store asks, when it names the key.
-	 */
-	static function partOf(key:Int, named:Int, parts:Null<Map<String, Array<Int>>>,
-			sharedParts:Map<String, Map<Int, Int>>):String {
-		if (parts == null) {
-			for (name => keys in sharedParts)
-				if (keys.get(named) == key)
-					return name;
-		} else
-			for (name => keys in parts)
-				if (named < keys.length && keys[named] == key + 1)
-					return name;
-		throw new compiler.core.InternalError('the IR stage key $key is of no part');
-	}
-
-	/** What a memo was made from, besides a function: its name, or nothing it keeps. */
+	/** What a memo was made from, packed with flags for a non-zero summary or helper requests (a pass-through writes two Ints). */
 	static inline final INPUT_FUNCTION = 0;
 
 	static inline final INPUT_NAME = 1;
 	static inline final INPUT_NONE = 2;
+	static inline final INPUT_SAME = 3;
+	static inline final HAS_SUMMARY = 4;
+	static inline final HAS_ASKED = 8;
 
 	function write(table:compiler.ir.codec.IrFunctionTable, fn:IrFunction, slot:Int,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		output.int(table.numberOf(fn));
-		var input = slot < inputs.length ? inputs[slot] : 0;
-		output.int(input == FROM_NAME ? INPUT_NAME : input == 0 ? INPUT_NONE : INPUT_FUNCTION);
-		if (input != FROM_NAME && input != 0)
+		var input = slot < inputs.length ? inputs[slot] : 0,
+			summary = slot < summaries.length ? summaries[slot] : 0,
+			asked = asked(slot);
+		var inputTag = input == fn.version
+			&& input > 0 ? INPUT_SAME : input == FROM_NAME ? INPUT_NAME : input == 0 ? INPUT_NONE : INPUT_FUNCTION;
+		var flags = inputTag | (summary != 0 ? HAS_SUMMARY : 0) | (asked != null && asked.length > 0 ? HAS_ASKED : 0);
+		output.int(flags);
+		if (inputTag == INPUT_FUNCTION)
 			table.version(input, output);
-		output.int(slot < summaries.length ? summaries[slot] : 0);
-		var asked = asked(slot);
-		output.int(asked == null ? 0 : asked.length);
-		if (asked != null)
+		if (summary != 0)
+			output.int(summary);
+		if (asked != null && asked.length > 0) {
+			output.int(asked.length);
 			for (request in asked) {
 				output.int(request.kind);
 				output.int(table.typeIndex(request.type));
@@ -459,16 +450,18 @@ class IrStageQueries {
 				if (name != null)
 					output.text(name);
 			}
+		}
 	}
 
 	function read(table:compiler.ir.codec.IrFunctionTable, input:compiler.query.QueryStore.QueryStoreReader,
 			slot:Int):IrFunction {
-		var fn = table.loadedAt(input.int()), from = switch input.int() {
+		var fn = table.loadedAt(input.int()), flags = input.int(), from = switch (flags & 3) {
+			case INPUT_SAME: fn.version;
 			case INPUT_NAME: FROM_NAME;
 			case INPUT_FUNCTION: table.loadedVersion(input);
 			default: 0;
-		}, summary = input.int(), count = input.int();
-		var asked:Null<Array<IrStageRequest>> = count == 0 ? null : [for (_ in 0...count) {
+		}, summary = (flags & HAS_SUMMARY) != 0 ? input.int() : 0;
+		var asked:Null<Array<IrStageRequest>> = (flags & HAS_ASKED) == 0 ? null : [for (_ in 0...input.int()) {
 			var kind = input.int(), type = table.typeAt(input.int()), named = input.int() != 0;
 			new IrStageRequest(kind, type, named ? input.text() : null);
 		}];
@@ -486,12 +479,13 @@ class IrStageQueries {
 	}
 
 	/** The key of the function whose name's number is `named` in the part `name`, whose keys are `keys` (`part`). */
-	public inline function partKey(keys:Array<Int>, named:Int):Int
-		return named < keys.length && keys[named] != 0 ? keys[named] - 1 : givePartKey(keys, named);
+	public inline function partKey(name:String, keys:Array<Int>, named:Int):Int
+		return named < keys.length && keys[named] != 0 ? keys[named] - 1 : givePartKey(name, keys, named);
 
-	function givePartKey(keys:Array<Int>, named:Int):Int {
+	function givePartKey(name:String, keys:Array<Int>, named:Int):Int {
 		var key = functionsByKey.length;
 		functionsByKey.push(named);
+		partNamesByKey.push(name);
 		if (named >= keys.length)
 			compiler.query.QueryKind.QueryRead.extend(keys, named + 1 + (named >> 1));
 		keys[named] = key + 1;
@@ -518,6 +512,7 @@ class IrStageQueries {
 			return known;
 		var key = functionsByKey.length;
 		functionsByKey.push(named);
+		partNamesByKey.push(name);
 		keys.set(named, key);
 		return key;
 	}
