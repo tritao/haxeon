@@ -386,6 +386,20 @@ class IrTagEscapeReader extends IrFunctionPass {
 		walk.rewrite(edited, true);
 		return IrFunction.ofOwnedBody(edited);
 	}
+
+	/**
+	 * Rewrites the requests and escapes of `body`, lazily thawing via `builder` only when escapes or requests
+	 * exist. Returns the edited body if any rewrite occurred, or `null` when `body` is unchanged.
+	 */
+	function rewriteEscapesBody(body:IrBody, builder:IrBodyBuilder, ?current:IrFactReader):Null<IrBody> {
+		var walk = new IrBodyTagEscapes(this, current);
+		if (!walk.rewrite(body, false))
+			return null;
+		var edited = body.forEditing(builder);
+		var before = edited.edits;
+		walk.rewrite(edited, true);
+		return edited.edits != before ? edited : null;
+	}
 }
 
 /**

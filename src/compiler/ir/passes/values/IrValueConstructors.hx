@@ -183,6 +183,12 @@ class IrValueConstructors extends IrFunctionPass {
 		if (summary != CALLS_CONSTRUCTOR)
 			return fn;
 		var source = fn.encodedBody();
+		var body = expandBody(source, reader, CONSTRUCTOR);
+		return body == source ? fn : IrFunction.ofOwnedBody(body);
+	}
+
+	/** Expands value accessors and constructors in `source`, returning `source` when nothing changes or an owned thawed body. */
+	public function expandBody(source:IrBody, reader:IrFactReader, factKind:Int = CONSTRUCTOR):IrBody {
 		if (stageMemos != null)
 			for (block in 0...source.blockCount()) {
 				var row = source.firstRow(block);
@@ -190,11 +196,11 @@ class IrValueConstructors extends IrFunctionPass {
 					if (source.opcode(row) == IrOpcode.Call) {
 						var name = source.symbol(row).name;
 						if (name != source.name && StringTools.endsWith(name, SUFFIX))
-							reader.read(CONSTRUCTOR, name);
+							reader.read(factKind, name);
 					} else if (source.opcode(row) == IrOpcode.MethodCall) {
 						var name = methodName(source, row);
 						if (name != null && name != source.name)
-							reader.read(CONSTRUCTOR, name);
+							reader.read(factKind, name);
 					}
 					row = source.nextRow(row);
 				}
@@ -202,10 +208,9 @@ class IrValueConstructors extends IrFunctionPass {
 		var bodyBuilder = stageMemos == null ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder,
 			valuesScratch = stageMemos == null ? [] : calleeValues,
 			expansion = stageMemos == null ? null : scratch.callExpansion;
-		var body = expand(expandStraightLine(expandAccessors(source, false, bodyBuilder, valuesScratch), prepared,
+		return expand(expandStraightLine(expandAccessors(source, false, bodyBuilder, valuesScratch), prepared,
 			false, bodyBuilder, valuesScratch),
 			branches, bodyBuilder, expansion);
-		return body == source ? fn : IrFunction.ofOwnedBody(body);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void

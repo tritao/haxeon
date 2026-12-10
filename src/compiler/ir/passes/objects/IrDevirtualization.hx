@@ -74,6 +74,11 @@ class IrDevirtualization extends IrFunctionPass {
 		return program;
 	}
 
+	public static inline function mayHaveBodyCandidates(body:IrBody):Bool
+		return body.mayContain(IrOpcode.MethodCall)
+			|| (body.mayContain(IrOpcode.Call) && (body.mayContain(IrOpcode.ToVirtual) || body.mayContain(IrOpcode.Upcast)
+			|| body.mayContain(IrOpcode.NewObject) || body.mayContain(IrOpcode.ExactCast)));
+
 	static inline function mayHaveCandidates(fn:IrFunction):Bool
 		return fn.mayContain(IrOpcode.MethodCall)
 			|| (fn.mayContain(IrOpcode.Call) && (fn.mayContain(IrOpcode.ToVirtual) || fn.mayContain(IrOpcode.Upcast)
@@ -184,6 +189,20 @@ class IrDevirtualization extends IrFunctionPass {
 		if (!mayHaveCandidates(fn))
 			return fn;
 		var source = fn.encodedBody();
+		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
+		var edited = transformBody(source, null, localScratch, reader, 0);
+		return edited == null ? fn : IrFunction.ofOwnedBody(edited);
+	}
+
+	/**
+	 * Runs devirtualization on `source`, reusing `existingEdited` in place when non-null or lazily thawing
+	 * via `localScratch.bodyBuilder` only when candidates are found. Returns the edited body if any call was
+	 * devirtualized, or `null` when nothing changed.
+	 */
+	public function transformBody(source:IrBody, existingEdited:Null<IrBody>, localScratch:IrPassScratch,
+			reader:IrFactReader, factBase:Int):Null<IrBody> {
+		if (!mayHaveBodyCandidates(source))
+			return null;
 		var recordFacts = memos != null;
 		var devirt = workerScratch();
 		devirt.clear();
@@ -193,7 +212,7 @@ class IrDevirtualization extends IrFunctionPass {
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {
-				if (resolveCall(source, row, recordFacts ? reader : null, devirt)) {
+				if (resolveCall(source, row, recordFacts ? reader : null, factBase, devirt)) {
 					devirt.push(block, row);
 					if (!devirt.nonNullFromDef && devirt.originalMethodCall)
 						needsNonNullAnalysis = true;
@@ -203,29 +222,34 @@ class IrDevirtualization extends IrFunctionPass {
 		}
 		var count = devirt.count;
 		if (count == 0)
-			return fn;
+			return null;
 
-		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
-		var edited = source.forEditing(localScratch.bodyBuilder), before = edited.edits;
-		// If thawing compacted row indices, re-collect row indices against `edited`.
-		if (edited != source && source.edited) {
-			devirt.clear();
-			needsNonNullAnalysis = false;
-			for (block in 0...edited.blockCount()) {
-				var row = edited.firstRow(block);
-				while (row >= 0) {
-					if (resolveCall(edited, row, null, devirt)) {
-						devirt.push(block, row);
-						if (!devirt.nonNullFromDef && devirt.originalMethodCall)
-							needsNonNullAnalysis = true;
+		var edited:IrBody;
+		if (existingEdited != null) {
+			edited = existingEdited;
+		} else {
+			edited = source.forEditing(localScratch.bodyBuilder);
+			// If thawing compacted row indices, re-collect row indices against `edited`.
+			if (edited != source && source.edited) {
+				devirt.clear();
+				needsNonNullAnalysis = false;
+				for (block in 0...edited.blockCount()) {
+					var row = edited.firstRow(block);
+					while (row >= 0) {
+						if (resolveCall(edited, row, null, factBase, devirt)) {
+							devirt.push(block, row);
+							if (!devirt.nonNullFromDef && devirt.originalMethodCall)
+								needsNonNullAnalysis = true;
+						}
+						row = edited.nextRow(row);
 					}
-					row = edited.nextRow(row);
 				}
+				count = devirt.count;
+				if (count == 0)
+					return null;
 			}
-			count = devirt.count;
-			if (count == 0)
-				return fn;
 		}
+		var before = edited.edits;
 
 		var proven:Null<compiler.ir.model.IrPassScratch.IrValueMarks> = null;
 		if (needsNonNullAnalysis) {
@@ -233,7 +257,7 @@ class IrDevirtualization extends IrFunctionPass {
 			var isMethodRecv = false;
 			if (receiverClass != null) {
 				if (recordFacts)
-					reader.read(METHOD_RECEIVER, receiverClass + "\u0001" + edited.name);
+					reader.read(factBase + METHOD_RECEIVER, receiverClass + "\u0001" + edited.name);
 				isMethodRecv = IrNonNullFacts.isMethodReceiver(edited, objects.get(receiverClass));
 			}
 			proven = IrNonNullFacts.analyzeBody(edited, localScratch.bodyGraph.reset(edited), localScratch.nonNull,
@@ -279,13 +303,13 @@ class IrDevirtualization extends IrFunctionPass {
 		if (needsNonNullAnalysis)
 			localScratch.releaseLargeBuffers();
 		if (edited.edits == before)
-			return fn;
+			return null;
 		if (statsEnabled)
 			rewrittenFunctions++;
-		return IrFunction.ofOwnedBody(edited);
+		return edited;
 	}
 
-	function resolveCall(body:IrBody, row:Int, reader:Null<IrFactReader>, out:DevirtScratch):Bool {
+	function resolveCall(body:IrBody, row:Int, reader:Null<IrFactReader>, factBase:Int, out:DevirtScratch):Bool {
 		var op = body.opcode(row);
 		var isMethodCall = op == IrOpcode.MethodCall;
 		var isDispatchEntry = false;
@@ -358,12 +382,12 @@ class IrDevirtualization extends IrFunctionPass {
 			if (exactObject == null || exactObject.isValue)
 				return false;
 			if (reader != null)
-				reader.read(EXACT_TARGET, exactClass + "\u0001" + methodName);
+				reader.read(factBase + EXACT_TARGET, exactClass + "\u0001" + methodName);
 			targetName = resolution.find(exactClass, methodName);
 			isExact = true;
 		} else {
 			if (reader != null)
-				reader.read(UNIQUE_TARGET, owner + "\u0001" + methodName);
+				reader.read(factBase + UNIQUE_TARGET, owner + "\u0001" + methodName);
 			targetName = resolution.uniqueImplementationReadOnly(owner, methodName);
 		}
 		if (targetName == null)

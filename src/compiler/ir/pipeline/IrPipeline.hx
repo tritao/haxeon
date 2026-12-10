@@ -30,19 +30,16 @@ import compiler.ir.model.IrProviders;
 import compiler.ir.analysis.IrReachability.IrReachabilityReport;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.scalars.IrScalarClosures;
-import compiler.ir.passes.scalars.IrScalarReplacement;
+import compiler.ir.passes.scalars.IrValueScalarReplacement;
 import compiler.ir.passes.nullability.IrStaticNullChecks;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.objects.IrClassIds;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
 import compiler.ir.passes.objects.IrInterfaceDispatch.IrInterfaceCalls;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
-import compiler.ir.passes.values.IrValueConstructors;
-import compiler.ir.passes.values.IrValueObjectRows;
-import compiler.ir.model.IrOpcode;
+import compiler.ir.passes.values.IrValueConstructorJoins;
 import compiler.ir.passes.values.IrValueDynamicDispatch;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
-import compiler.ir.passes.values.IrValuePhiScalarization;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.verify.IrVerifyStage;
 import compiler.ir.passes.objects.IrObjectReflection;
@@ -121,17 +118,14 @@ class IrPipeline {
 		new IrStage("value-array-rewrite", valueArrayRewrite),
 		IrFunctionStages.programStage("inline-enum-payloads", inlineEnumPayloads,
 			inlineEnumPayloadsProgram).when(inlinesEnumPayloads),
-		IrFunctionStages.programStage("value-constructors", valueConstructors),
-		IrFunctionStages.programStage("scalar-argument-joins", valuePhiScalarizationBodies).when(usesScalarArguments),
+		IrFunctionStages.programStage(IrValueConstructorJoins.STAGE, valueConstructorJoins),
 		IrFunctionStages.programStage("scalar-arguments", scalarArguments).when(usesScalarArguments),
 		IrFunctionStages.programStage("scalar-closures", scalarClosures).when(usesScalarClosures),
 		new IrStage("scalar-replacement-objects", scalarReplacementObjects),
-		IrFunctionStages.programStage("value-phi-scalarization", valuePhiScalarizationBodies),
-		IrFunctionStages.programStage("scalar-replacement", scalarReplacement),
+		IrFunctionStages.programStage(IrValueScalarReplacement.STAGE, valueScalarReplacement),
 		IrFunctionStages.programStage("nullable-scalar-flow", nullableScalarFlow),
-		IrFunctionStages.programStage("late-enum-tag-escapes", lateEnumTagEscapes),
-		IrFunctionStages.programStage(compiler.ir.passes.objects.IrDevirtualization.STAGE,
-			compiler.ir.passes.objects.IrDevirtualization.stage).when(devirtualizes),
+		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPreInlineFinalize.STAGE,
+			compiler.ir.passes.cleanup.IrPreInlineFinalize.stage),
 		new IrStage("inliner", inliner),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
 			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage),
@@ -252,9 +246,6 @@ class IrPipeline {
 
 	static function inlinesEnumPayloads(program:IrProgram, context:IrPipelineContext):Bool
 		return !context.livePatching && IrInlineEnumPayloads.hasCandidates(program);
-
-	static function devirtualizes(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.livePatching;
 
 	static function wasm(program:IrProgram, context:IrPipelineContext):Bool
 		return context.isWasm();
@@ -781,15 +772,13 @@ class IrPipeline {
 		return cast(pass, IrInlineEnumPayloads).result();
 
 	/**
-	 * Value joins are scalarized before `scalar-arguments` (`scalar-argument-joins`), before the scalar call ABI is chosen; its call rewrite can
-	 * introduce further value joins, so `value-phi-scalarization` runs again after it.
+	 * Value constructors and accessors are expanded, and value joins are scalarized before `scalar-arguments`,
+	 * before the scalar call ABI is chosen; its call rewrite can introduce further value joins, so
+	 * `value-scalar-replacement` scalarizes value phis again before scalar replacement.
 	 */
-	static function valueConstructors(program:IrProgram, context:IrPipelineContext):IrFunctionPass
-		return new IrValueConstructors(program, context.passScratch, context.stageMemos);
-
-	/** The last value phi scalarization before scalar replacement. */
-	static function valuePhiScalarizationBodies(program:IrProgram, context:IrPipelineContext):IrFunctionPass
-		return IrValuePhiScalarization.pass(program, context.passScratch, context.stageMemos);
+	static function valueConstructorJoins(program:IrProgram, context:IrPipelineContext):IrFunctionPass
+		return new IrValueConstructorJoins(program, context.passScratch, context.stageMemos,
+			usesScalarArguments(program, context));
 
 	/** Target scalar argument ABI (Wasm keeps arguments-only with value lanes; HashLink/C also lowers result areas). */
 	static function scalarArguments(program:IrProgram, context:IrPipelineContext):IrFunctionPass
@@ -803,26 +792,14 @@ class IrPipeline {
 		return program;
 	}
 
-	/** A function that allocates a value object is rewritten (`IrValueObjectRows`). */
-	static function scalarReplacement(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
-		var scalarObjects = context.scalarObjects,
-			hashLink = !context.isWasm(),
-			scratch = context.passScratch,
-			memos = context.stageMemos;
-		return new IrValueObjectRows(IrOpcode.ValueInit, scalarObjects, scratch.bodyBuilder,
-			fn -> IrScalarReplacement.rewriteBody(fn, scalarObjects,
-			memos == null ? compiler.ir.model.IrPassScratch.worker() : scratch, false, hashLink),
-			compiler.ir.passes.values.IrInlineValueLayout.declarationsFact(program.objects, memos),
-			memos == null);
-	}
+	/** Fused value phi scalarization and scalar replacement of value objects. */
+	static function valueScalarReplacement(program:IrProgram, context:IrPipelineContext):IrFunctionPass
+		return new IrValueScalarReplacement(program, context.scalarObjects, !context.isWasm(), context.passScratch,
+			context.stageMemos);
 
 	static function nullableScalarFlow(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrNullableScalarFlow(program, context.passScratch, context.stageMemos,
 			context.options.checkReuse, context.isWasm() ? ValuePair : ResultArea);
-
-	/** Also after the retained HashLink assembly's adapters, which can introduce fresh nominal-tag escapes. */
-	static function lateEnumTagEscapes(program:IrProgram, context:IrPipelineContext):IrFunctionPass
-		return new IrTagEscapesPass(program, context.passScratch.bodyBuilder);
 
 	/** Runs also when only load/store forwarding is enabled: it compares and publishes the final IR. */
 	static function inliner(program:IrProgram, context:IrPipelineContext):IrProgram {
