@@ -738,11 +738,30 @@ class FrontendCompilation {
 					name -> context.state.writableState(name, build.rollbackModules)));
 		} else {
 			var reachability = new ModuleReachability(modules, entryModule, graphRoots, context.tolerateUnresolved);
+			var parseThreads = context.options.parseThreads > 1
+				? context.options.parseThreads : compiler.ir.pipeline.IrFunctionStages.irThreads();
 			while (reachability.hasNext(token)) {
-				var reachableState = reachability.next();
-				if (reachableState.ast == null)
-					reachableState = parseReached(build, reachableState.name);
-				reachability.includeDependencies(reachableState);
+				if (parseThreads > 1) {
+					var wave:Array<ModuleState> = [reachability.next()];
+					while (reachability.hasNext(token))
+						wave.push(reachability.next());
+					var unparsed = [for (state in wave) if (state.ast == null) state];
+					if (unparsed.length >= 8) {
+						var prefetchStarted = now();
+						context.moduleAnalyzer.prefetchParses(unparsed, parseThreads);
+						build.graphParseMs += now() - prefetchStarted;
+					}
+					for (reachableState in wave) {
+						var parsed = reachableState.ast == null ? parseReached(build,
+							reachableState.name) : reachableState;
+						reachability.includeDependencies(parsed);
+					}
+				} else {
+					var reachableState = reachability.next();
+					if (reachableState.ast == null)
+						reachableState = parseReached(build, reachableState.name);
+					reachability.includeDependencies(reachableState);
+				}
 			}
 			try names = reachability.finish(token,
 				name -> context.state.writableState(name, build.rollbackModules)) catch (error:CompileError) {
