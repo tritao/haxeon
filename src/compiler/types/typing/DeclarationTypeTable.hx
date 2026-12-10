@@ -336,34 +336,71 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * `type` with each type parameter `substitutions` names replaced. A field's type mentions one only inside the types that can
 	 * hold it (`ProgramTyper.typeFieldInitializer` rejects a structure that would), so a structure is left as it is.
 	 */
-	public static function substitute(type:CompilerType, substitutions:Null<Map<String, CompilerType>>):CompilerType
-		return substitutions == null
-			|| compiler.types.DeclarationIndex.isEmpty(substitutions) ? type : substituteWithin(type,
-			substitutions);
+	public static function substitute(type:CompilerType, substitutions:Null<Map<String, CompilerType>>):CompilerType {
+		if (substitutions == null || compiler.types.DeclarationIndex.isEmpty(substitutions))
+			return type;
+		var replaced = substituteOrNull(type, substitutions);
+		return replaced == null ? type : replaced;
+	}
 
-	static function substituteWithin(type:CompilerType, substitutions:Map<String, CompilerType>):CompilerType
+	static function substituteOrNull(type:CompilerType,
+			substitutions:Map<String, CompilerType>):Null<CompilerType>
 		return switch type {
 			case TTypeParameter(_, name):
-				var replacement = substitutions.get(name);
-				replacement == null ? type : replacement;
-			case TNullable(element): TNullable(substituteWithin(element, substitutions));
-			case TArray(element): TArray(substituteWithin(element, substitutions));
-			case TIterator(element): TIterator(substituteWithin(element, substitutions));
-			case TMap(key, value): TMap(substituteWithin(key, substitutions), substituteWithin(value, substitutions));
+				substitutions.get(name);
+			case TNullable(element):
+				var next = substituteOrNull(element, substitutions);
+				next == null ? null : CompilerTypes.nullable(next);
+			case TArray(element):
+				var next = substituteOrNull(element, substitutions);
+				next == null ? null : CompilerTypes.array(next);
+			case TIterator(element):
+				var next = substituteOrNull(element, substitutions);
+				next == null ? null : CompilerTypes.iterator(next);
+			case TMap(key, value):
+				var nextKey = substituteOrNull(key, substitutions);
+				var nextValue = substituteOrNull(value, substitutions);
+				nextKey == null && nextValue == null ? null : CompilerTypes.map(nextKey == null ? key : nextKey,
+					nextValue == null ? value : nextValue);
 			case TKeyPath(root, value, writable):
-				TKeyPath(substituteWithin(root, substitutions), substituteWithin(value, substitutions), writable);
-			case TFunction(arguments, result, flags): TFunction(substituteEach(arguments, substitutions),
-				substituteWithin(result, substitutions), flags);
-			case TInstance(kind, name, arguments): TInstance(kind, name, substituteEach(arguments, substitutions));
+				var nextRoot = substituteOrNull(root, substitutions);
+				var nextValue = substituteOrNull(value, substitutions);
+				nextRoot == null && nextValue == null ? null : TKeyPath(nextRoot == null ? root : nextRoot,
+					nextValue == null ? value : nextValue, writable);
+			case TFunction(arguments, result, flags):
+				var nextArguments = substituteEachOrNull(arguments, substitutions);
+				var nextResult = substituteOrNull(result, substitutions);
+				nextArguments == null && nextResult == null ? null : CompilerTypes.fn(
+					nextArguments == null ? arguments : nextArguments, nextResult == null ? result : nextResult, flags);
+			case TInstance(kind, name, arguments):
+				if (arguments.length == 0)
+					null;
+				else {
+					var nextArguments = substituteEachOrNull(arguments, substitutions);
+					nextArguments == null ? null : CompilerTypes.instance(kind, name, nextArguments);
+				}
 			case TAbstract(name, arguments, representation):
-				TAbstract(name, substituteEach(arguments, substitutions),
-					substituteWithin(representation, substitutions));
-			default: type;
+				var nextArguments = arguments.length == 0 ? null : substituteEachOrNull(arguments, substitutions);
+				var nextRep = substituteOrNull(representation, substitutions);
+				nextArguments == null && nextRep == null ? null : CompilerTypes.abstractType(name,
+					nextArguments == null ? arguments : nextArguments, nextRep == null ? representation : nextRep);
+			default: null;
 		};
 
-	static function substituteEach(types:Array<CompilerType>,
-			substitutions:Map<String, CompilerType>):Array<CompilerType>
-		return [for (part in types) substituteWithin(part, substitutions)];
+	static function substituteEachOrNull(types:Array<CompilerType>,
+			substitutions:Map<String, CompilerType>):Null<Array<CompilerType>> {
+		var copied:Null<Array<CompilerType>> = null;
+		for (index in 0...types.length) {
+			var next = substituteOrNull(types[index], substitutions);
+			if (next != null) {
+				if (copied == null) {
+					copied = types.copy();
+				}
+				copied[index] = next;
+			}
+		}
+		return copied;
+	}
 
 	/** Gives the unannotated field `key` of a class this build does not type again the type an earlier build gave it. */
 	public function seedField(key:String, type:CompilerType):Void

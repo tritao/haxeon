@@ -420,11 +420,11 @@ class ConversionResolver {
 		// An optional enum needs an adapter only when present. Bind its expression once before the presence check.
 		switch value.type {
 			case TNullable(TInstance(NominalKind.Enum, enumName, enumArguments)):
-				var element:CompilerType = TInstance(NominalKind.Enum, enumName, enumArguments);
+				var element:CompilerType = CompilerTypes.instance(NominalKind.Enum, enumName, enumArguments);
 				var interfaceType = switch expected {
 					case TInstance(NominalKind.Interface, _, _): expected;
 					case TNullable(TInstance(NominalKind.Interface, interfaceName, interfaceArguments)):
-						TInstance(NominalKind.Interface, interfaceName, interfaceArguments);
+						CompilerTypes.instance(NominalKind.Interface, interfaceName, interfaceArguments);
 					default: null;
 				};
 				if (interfaceType != null && session.relations.satisfiesConstraint(element, interfaceType)) {
@@ -536,7 +536,7 @@ class ConversionResolver {
 						var arrayEnum = EnumDynamicBox.enumType(element);
 						if (arrayEnum == null) new TypedExpression(TToDynamic(owned), expected, value.span);
 						else {
-							var view = new TypedExpression(TCast(owned), TArray(TDynamic), value.span);
+							var view = new TypedExpression(TCast(owned), CompilerTypes.ARRAY_DYNAMIC, value.span);
 							new TypedExpression(TToDynamic(EnumDynamicBox.view(session, view, arrayEnum, value.span)),
 								expected, value.span);
 						}
@@ -548,7 +548,7 @@ class ConversionResolver {
 					case TInstance(NominalKind.Enum, _, _):
 						var adapter = EnumInterfaceAdapter.request(session, value.type, expected, value.span);
 						new TypedExpression(TNew(adapter, [value], true),
-							TInstance(NominalKind.Class, DeclarationId.of(adapter), []),
+							CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(adapter)),
 							value.span);
 					default: ValueCopy.bind(session, value, value.type);
 				};
@@ -736,10 +736,10 @@ class ConversionResolver {
 					[TThrow(coerce(message, TDynamic, "conversion error"), span)], [],
 					span));
 				var itemsLocal = new TypedLocal("items"), copiedLocal = new TypedLocal("copied");
-				var array = new TypedExpression(TLocal(itemsLocal), TArray(TDynamic), span);
+				var array = new TypedExpression(TLocal(itemsLocal), CompilerTypes.ARRAY_DYNAMIC, span);
 				var copied = new TypedExpression(TLocal(copiedLocal), target, span);
 				statements.push(TVar(itemsLocal,
-					new TypedExpression(TCast(source), TArray(TDynamic), span), span));
+					new TypedExpression(TCast(source), CompilerTypes.ARRAY_DYNAMIC, span), span));
 				statements.push(TVar(copiedLocal, new TypedExpression(TArrayLiteral([]), target, span),
 					span));
 				var itemLocal = new TypedLocal("item"),

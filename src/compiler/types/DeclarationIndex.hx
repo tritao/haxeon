@@ -149,7 +149,14 @@ private class ResolvedTypeEntry {
 	public inline function bareNominal(name:String, nominal:NominalKind):CompilerType {
 		var known = cachedBareType;
 		if (known == null)
-			known = cachedBareType = TInstance(nominal, id(name), []);
+			known = cachedBareType = CompilerTypes.bareInstance(nominal, id(name));
+		return known;
+	}
+
+	public inline function bareAbstract(name:String, representation:CompilerType):CompilerType {
+		var known = cachedBareType;
+		if (known == null)
+			known = cachedBareType = CompilerTypes.abstractType(id(name), CompilerTypes.EMPTY_TYPES, representation);
 		return known;
 	}
 
@@ -528,6 +535,10 @@ class DeclarationIndex {
 					entry.bareNominal(name, NominalKind.Enum);
 				case ClassType(decl) if (decl.typeParameters.length == 0):
 					entry.bareNominal(name, NominalKind.Class);
+				case AbstractType(decl) if (decl.typeParameters.length == 0):
+					var primitive = primitiveAbstractRepresentation(decl);
+					if (primitive != null)
+						entry.bareAbstract(name, primitive);
 				default:
 			}
 		}
@@ -994,12 +1005,12 @@ class DeclarationIndex {
 					case StdlibNames.INT64, "Int64": TInt64;
 					case StdlibNames.BYTES: TBytes;
 					case StdlibNames.HL_BYTES: THlBytes;
-					case "Flat": TInstance(NominalKind.Interface, DeclarationId.FLAT, []);
-					case "Portable": TInstance(NominalKind.Interface, DeclarationId.PORTABLE, []);
+					case "Flat": CompilerTypes.FLAT_INTERFACE;
+					case "Portable": CompilerTypes.PORTABLE_INTERFACE;
 					default:
 						var scalar = compiler.ffi.NativeLayout.scalarTag(name);
-						scalar != null ? TNativeScalar(scalar) : resolveNamedType(name, span, resolving, substitutions,
-							syntheticSpan);
+						scalar != null ? CompilerTypes.nativeScalar(scalar) : resolveNamedType(name, span, resolving,
+							substitutions, syntheticSpan);
 				}
 			case AppliedType(name, arguments):
 				if (name == "KeyPath" || name == "WritableKeyPath") {
@@ -1013,7 +1024,7 @@ class DeclarationIndex {
 					requireVisible(name, span);
 					if (arguments.length != 1)
 						fail('Type "List" expects 1 type argument, got ${arguments.length}', span);
-					TArray(resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan));
+					CompilerTypes.array(resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan));
 				} else if (name == "Iterator" || name == "Iterable") {
 					requireVisible(name, span);
 					if (arguments.length != 1)
@@ -1067,7 +1078,7 @@ class DeclarationIndex {
 								for (index in 0...arguments.length)
 									abstractSubstitutions.set(decl.typeParameters[index], resolvedArguments[index]);
 								validateTypeArguments(name, decl.typeConstraints, abstractSubstitutions, span);
-								TAbstract(entry.id(name), resolvedArguments,
+								CompilerTypes.abstractType(entry.id(name), resolvedArguments,
 									resolveAbstract(decl, span, resolving, abstractSubstitutions));
 							case ClassType(_) | InterfaceType(_) | EnumType(_):
 								var parameters:Array<String>,
@@ -1100,7 +1111,7 @@ class DeclarationIndex {
 								for (index in 0...parameters.length)
 									applied.set(parameters[index], resolvedArguments[index]);
 								validateTypeArguments(name, constraints, applied, span);
-								TInstance(kind, entry.id(name), resolvedArguments);
+								CompilerTypes.instance(kind, entry.id(name), resolvedArguments);
 						}
 					} else {
 						readShape(name);
@@ -1120,17 +1131,15 @@ class DeclarationIndex {
 						}
 					}
 				}
-			case ArrayType(element): TArray(resolveInner(element, span, resolving, substitutions, syntheticSpan));
-			case MapType(key, value): TMap(resolveInner(key, span, resolving, substitutions, syntheticSpan),
-				resolveInner(value, span, resolving, substitutions, syntheticSpan));
+			case ArrayType(element):
+				CompilerTypes.array(resolveInner(element, span, resolving, substitutions, syntheticSpan));
+			case MapType(key, value):
+				CompilerTypes.map(resolveInner(key, span, resolving, substitutions, syntheticSpan),
+					resolveInner(value, span, resolving, substitutions, syntheticSpan));
 			case NullableType(element):
-				var resolved = resolveInner(element, span, resolving, substitutions, syntheticSpan);
-				switch resolved {
-					case TNullable(_): resolved;
-					default: TNullable(resolved);
-				}
+				CompilerTypes.nullable(resolveInner(element, span, resolving, substitutions, syntheticSpan));
 			case FunctionType(arguments, result, flags):
-				TFunction([
+				CompilerTypes.fn([
 					for (argument in arguments)
 						resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 				], resolveInner(result, span, resolving, substitutions, syntheticSpan), FunctionTypes.canonical(flags));
@@ -1218,7 +1227,9 @@ class DeclarationIndex {
 				case AbstractType(decl):
 					if (decl.typeParameters.length != 0)
 						fail('Type "$name" expects ${decl.typeParameters.length} type arguments, got 0', span);
-					TAbstract(entry.id(name), [], resolveAbstract(decl, span, resolving, substitutions));
+					var primitive = primitiveAbstractRepresentation(decl);
+					primitive != null ? entry.bareAbstract(name, primitive) : CompilerTypes.abstractType(entry.id(name),
+						CompilerTypes.EMPTY_TYPES, resolveAbstract(decl, span, resolving, substitutions));
 				case InterfaceType(interfaceDecl):
 					if (interfaceDecl.typeParameters.length != 0)
 						fail('Type "$name" expects ${interfaceDecl.typeParameters.length} type arguments, got 0', span);
@@ -1295,7 +1306,7 @@ class DeclarationIndex {
 			span:SourceSpan):CompilerType {
 		if (arity != 0)
 			fail('Type "$name" expects $arity type arguments, got 0', span);
-		return TInstance(kind, DeclarationId.of(name), []);
+		return CompilerTypes.bareInstance(kind, DeclarationId.of(name));
 	}
 
 	/**
@@ -1571,6 +1582,21 @@ class DeclarationIndex {
 		#end
 	}
 
+	static function primitiveAbstractRepresentation(decl:compiler.syntax.Ast.AstAbstract):Null<CompilerType> {
+		var metadata = decl.metadata;
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == "hlType")
+					return null;
+		return switch decl.underlying {
+			case IntType: TInt;
+			case BoolType: TBool;
+			case FloatType: TFloat;
+			case StringType: TString;
+			default: null;
+		};
+	}
+
 	function resolveAbstract(decl:compiler.syntax.Ast.AstAbstract, span:SourceSpan, resolving:Null<Map<String, Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType {
 		var metadata = decl.metadata;
@@ -1616,9 +1642,9 @@ class DeclarationIndex {
 			case TNullable(_): type;
 			case TInt, TInt64, TBool, TFloat, TString, TDynamic, TNativeAbstract(_), TAnonymous(_, _), TArray(_),
 				TIterator(_), TFunction(_, _, _), TMap(_, _):
-				TNullable(type);
+				CompilerTypes.nullable(type);
 			case TInstance(NominalKind.NativeValue, _, _): type;
-			case TInstance(_, _, _): TNullable(type);
+			case TInstance(_, _, _): CompilerTypes.nullable(type);
 			default: type;
 		};
 
@@ -1953,9 +1979,11 @@ class DeclarationIndex {
 	/** `name`'s instance type over its own type parameters. */
 	function declaredInstance(name:String):CompilerType {
 		var decl = classes.get(name);
-		return TInstance(NominalKind.Class, DeclarationId.of(name), decl == null ? [] : [
+		var declId = DeclarationId.of(name);
+		return decl == null || decl.typeParameters.length == 0 ? CompilerTypes.bareInstance(NominalKind.Class,
+			declId) : TInstance(NominalKind.Class, declId, [
 			for (parameter in decl.typeParameters)
-				TTypeParameter(DeclarationId.of(name), parameter)
+				CompilerTypes.typeParameter(declId, parameter)
 		]);
 	}
 

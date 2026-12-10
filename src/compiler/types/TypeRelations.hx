@@ -424,7 +424,8 @@ class TypeRelations {
 					var substitutions:Map<String, CompilerType> = [];
 					for (index in 0...declaration.typeParameters.length) {
 						var parameter = declaration.typeParameters[index],
-							argument = index < arguments.length ? arguments[index] : TTypeParameter(name, parameter);
+							argument = index < arguments.length ? arguments[index] : CompilerTypes.typeParameter(name,
+								parameter);
 						substitutions.set(parameter, argument);
 						substitutions.set(name.name + "." + parameter, argument);
 					}
@@ -469,7 +470,8 @@ class TypeRelations {
 					var substitutions:Map<String, CompilerType> = [];
 					for (index in 0...declaration.typeParameters.length) {
 						var parameter = declaration.typeParameters[index],
-							argument = index < arguments.length ? arguments[index] : TTypeParameter(name, parameter);
+							argument = index < arguments.length ? arguments[index] : CompilerTypes.typeParameter(name,
+								parameter);
 						substitutions.set(parameter, argument);
 						substitutions.set(name.name + "." + parameter, argument);
 					}
@@ -642,7 +644,7 @@ class TypeRelations {
 			var substitutions:Map<String, CompilerType> = [];
 			for (index in 0...declaration.typeParameters.length)
 				substitutions.set(declaration.typeParameters[index],
-					index < arguments.length ? arguments[index] : TTypeParameter(name,
+					index < arguments.length ? arguments[index] : CompilerTypes.typeParameter(name,
 					declaration.typeParameters[index]));
 			for (conformance in declaration.conformances) {
 				var resolved = declarations.resolve(conformance, declaration.span, substitutions);
@@ -778,64 +780,87 @@ class TypeRelations {
 		// A filled type variable is the type it holds; an empty one equals only itself.
 		left = Monomorphs.follow(left);
 		right = Monomorphs.follow(right);
+		if (Type.enumIndex(left) != Type.enumIndex(right))
+			return false;
 		return switch left {
-			case TAbstract(name, arguments, _):
+			case TInt | TInt64 | TBool | TFloat | TString | TBytes | THlBytes | TDynamic | TNever | TRange | TVoid |
+				TNull:
+				true;
+			case TInstance(kind, name, arguments):
 				switch right {
-					case TAbstract(other, otherArguments, _): name == other
-						&& sameTypes(arguments, otherArguments, visiting);
+					case TInstance(otherKind, other, otherArguments):
+						kind == otherKind && name == other
+						&& (arguments == otherArguments || sameTypes(arguments, otherArguments, visiting));
 					default: false;
 				}
-			case TTypeParameter(owner, name): switch right {
-					case TTypeParameter(otherOwner, otherName): owner == otherOwner
-						&& name == otherName;
+			case TAbstract(name, arguments, _):
+				switch right {
+					case TAbstract(other, otherArguments, _):
+						name == other && (arguments == otherArguments || sameTypes(arguments, otherArguments, visiting));
 					default: false;
-				};
+				}
+			case TTypeParameter(owner, name):
+				switch right {
+					case TTypeParameter(otherOwner, otherName): owner == otherOwner && name == otherName;
+					default: false;
+				}
 			case TNativeScalar(name):
 				switch right {
 					case TNativeScalar(other): name == other;
 					default: false;
-				};
-			case TInstance(kind, name, arguments): sameNominal(right, kind, name.name, arguments, visiting);
-			case TNativeAbstract(name): sameNativeAbstract(right, name);
-			case TNullable(element): sameUnary(right, element, true, visiting);
-			case TArray(element): sameUnary(right, element, false, visiting);
-			case TIterator(element): switch right {
+				}
+			case TNativeAbstract(name):
+				switch right {
+					case TNativeAbstract(other): name == other;
+					default: false;
+				}
+			case TNullable(element):
+				switch right {
+					case TNullable(other): equalsWithin(element, other, visiting);
+					default: false;
+				}
+			case TArray(element):
+				switch right {
+					case TArray(other): equalsWithin(element, other, visiting);
+					default: false;
+				}
+			case TIterator(element):
+				switch right {
 					case TIterator(other): equalsWithin(element, other, visiting);
 					default: false;
-				};
+				}
 			case TMap(key, value):
 				switch right {
-					case TMap(otherKey, otherValue): equalsWithin(key, otherKey, visiting)
-						&& equalsWithin(value, otherValue, visiting);
+					case TMap(otherKey, otherValue):
+						equalsWithin(key, otherKey, visiting) && equalsWithin(value, otherValue, visiting);
 					default: false;
 				}
 			case TFunction(arguments, result, flags): sameFunction(right, arguments, result, flags, visiting);
-			case TKeyPath(root, value, writable): switch right {
-					case TKeyPath(otherRoot, otherValue, otherWritable): writable == otherWritable
-						&& equalsWithin(root, otherRoot,
-						visiting) && equalsWithin(value, otherValue, visiting);
+			case TKeyPath(root, value, writable):
+				switch right {
+					case TKeyPath(otherRoot, otherValue, otherWritable):
+						writable == otherWritable
+						&& equalsWithin(root, otherRoot, visiting)
+						&& equalsWithin(value, otherValue, visiting);
 					default: false;
-				};
+				}
 			case TAnonymous(_, fields):
 				switch right {
 					case TAnonymous(_, otherFields): sameAnonymousFields(fields, otherFields, visiting);
 					default: false;
 				}
-			default: Type.enumEq(left, right);
+			case TMonomorph(cell):
+				switch right {
+					case TMonomorph(other): cell == other;
+					default: false;
+				}
 		};
 	}
 
-	static function sameNominal(type:CompilerType, kind:compiler.types.Type.NominalKind, name:String,
-			arguments:Array<CompilerType>,
-			visiting:Null<Array<FieldPair>>):Bool
-		return switch type {
-			case TInstance(otherKind, other, otherArguments): kind == otherKind && name == other.name
-				&& sameTypes(arguments, otherArguments, visiting);
-			default: false;
-		};
-
 	static function sameTypes(left:Array<CompilerType>, right:Array<CompilerType>,
 			visiting:Null<Array<FieldPair>>):Bool {
+		if (left == right)
+			return true;
 		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)
@@ -880,20 +905,6 @@ class TypeRelations {
 		inProgress.pop();
 		return same;
 	}
-
-	static function sameNativeAbstract(type:CompilerType, name:String):Bool
-		return switch type {
-			case TNativeAbstract(other): name == other;
-			default: false;
-		};
-
-	static function sameUnary(type:CompilerType, element:CompilerType, nullable:Bool,
-			visiting:Null<Array<FieldPair>>):Bool
-		return switch type {
-			case TNullable(other) if (nullable): equalsWithin(element, other, visiting);
-			case TArray(other) if (!nullable): equalsWithin(element, other, visiting);
-			default: false;
-		};
 
 	static function sameFunction(type:CompilerType, arguments:Array<CompilerType>, result:CompilerType,
 			flags:Array<Int>, visiting:Null<Array<FieldPair>>):Bool
@@ -1026,10 +1037,10 @@ class TypeRelations {
 	/** The integer type of `bits` bits and that signedness. */
 	static function integerType(bits:Int, signed:Bool):CompilerType
 		return switch bits {
-			case 8: TNativeScalar(signed ? "i8" : "u8");
-			case 16: TNativeScalar(signed ? "i16" : "u16");
-			case 32: signed ? TInt : TNativeScalar("u32");
-			default: signed ? TInt64 : TNativeScalar("u64");
+			case 8: signed ? CompilerTypes.NATIVE_SCALAR_I8 : CompilerTypes.NATIVE_SCALAR_U8;
+			case 16: signed ? CompilerTypes.NATIVE_SCALAR_I16 : CompilerTypes.NATIVE_SCALAR_U16;
+			case 32: signed ? TInt : CompilerTypes.NATIVE_SCALAR_U32;
+			default: signed ? TInt64 : CompilerTypes.NATIVE_SCALAR_U64;
 		};
 
 	/** Whether every value of the integer kind `narrow` is one of `wide`. */
@@ -1087,7 +1098,7 @@ class TypeRelations {
 	 */
 	public function hasIdentity(type:CompilerType):Bool {
 		type = Monomorphs.follow(type);
-		var reference = TInstance(NominalKind.Interface, DeclarationId.of(StdlibNames.REFERENCE), []);
+		var reference = CompilerTypes.REFERENCE_INTERFACE;
 		return switch type {
 			case TInstance(NominalKind.Class, _, _): !isStruct(type);
 			case TInstance(NominalKind.Interface, name, _): name == DeclarationId.REFERENCE

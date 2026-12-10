@@ -57,7 +57,7 @@ class TypedTypeMap {
 								for (record in recordFields)
 									if (record.name == fieldName && record.optional
 										&& !TypeRelations.equals(valType, record.type)
-										&& TypeRelations.equals(TNullable(valType), record.type)) {
+										&& TypeRelations.equals(CompilerTypes.nullable(valType), record.type)) {
 										var mapped = statements(body.decode());
 										body.release();
 										return TypedBody.encode(mapped);
@@ -266,7 +266,7 @@ class TypedTypeMap {
 			var value = expression(field.value);
 			for (record in recordFields)
 				if (record.name == field.name && record.optional && !TypeRelations.equals(value.type, record.type)
-					&& TypeRelations.equals(TNullable(value.type), record.type)) {
+					&& TypeRelations.equals(CompilerTypes.nullable(value.type), record.type)) {
 					value = new TypedExpression(TNullableWrap(value), record.type, value.span);
 					break;
 				}

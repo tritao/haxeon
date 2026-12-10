@@ -237,8 +237,8 @@ class TypeRepresentation {
 	/** `resolved`, the type of `argument`, as the dispatch entry takes it: `Null<T>` for an argument with a value default. */
 	function dispatchResult(argument:AstArgument, resolved:TypeRepresentationResult):TypeRepresentationResult
 		return DefaultArguments.valueDefault(argument, resolved.semantic, session.relations) ? {
-			semantic: TNullable(resolved.semantic),
-			physical: TNullable(resolved.physical)
+			semantic: CompilerTypes.nullable(resolved.semantic),
+			physical: CompilerTypes.nullable(resolved.physical)
 		} : resolved;
 
 	/** Adapt constructor arguments, including constructors without a declaration. */
@@ -268,7 +268,7 @@ class TypeRepresentation {
 		};
 		var substitutions = typeParameters.length == 0 ? null : typeParameterSubstitutions(typeParameters, arguments),
 			resolved = session.declarations.declaredTypes.enumParameterType(parameter, substitutions);
-		return parameter.optional ? TNullable(resolved) : resolved;
+		return parameter.optional ? CompilerTypes.nullable(resolved) : resolved;
 	}
 
 	/** Build the receiver type used while typing a generic class body. */
@@ -283,8 +283,8 @@ class TypeRepresentation {
 			for (parameter in parameters)
 				substitutions != null && substitutions.exists(parameter) ? substitutions.get(parameter) : TDynamic
 		];
-		return TInstance(contract != null ? NominalKind.Interface : NominalKind.Class, DeclarationId.of(owner),
-			arguments);
+		return CompilerTypes.instance(contract != null ? NominalKind.Interface : NominalKind.Class,
+			DeclarationId.of(owner), arguments);
 	}
 
 	/**
@@ -378,7 +378,7 @@ class TypeRepresentation {
 		// (`new Table(["a" => {x: 1}])`) is closed now.
 		if (session.monomorphs.mentionsOpen(type)) {
 			arguments = [for (argument in arguments) session.monomorphs.closeReached(argument)];
-			type = TInstance(NominalKind.Class, DeclarationId.of(name), arguments);
+			type = CompilerTypes.instance(NominalKind.Class, DeclarationId.of(name), arguments);
 		}
 		var substitutions:Map<String, CompilerType> = [],
 			policies:Array<String> = [],
@@ -1258,7 +1258,7 @@ class TypeRepresentation {
 
 	/** Each of `parameters` of `owner` as itself. */
 	static function ownParameters(owner:String, parameters:Array<String>):Map<String, CompilerType>
-		return [for (parameter in parameters) parameter => TTypeParameter(DeclarationId.of(owner), parameter)];
+		return [for (parameter in parameters) parameter => CompilerTypes.typeParameter(DeclarationId.of(owner), parameter)];
 
 	/** The class that declares the instance field `name` of `receiver`: its class, or the nearest base that has it. */
 	function fieldOwner(receiver:CompilerType, name:String):Null<String> {

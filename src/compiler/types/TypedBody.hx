@@ -1472,7 +1472,9 @@ final class TypedBodyBuilder {
 	final scratchLocals:Array<TypedLocal> = [];
 	final scratchTypes:Array<CompilerType> = [];
 	final scratchFiles:Array<SourceFile> = [];
-	final scalarTypeIds:Array<Int> = [-1, -1, -1, -1, -1, -1, -1];
+	static inline final SCALAR_TYPE_SLOTS = 19;
+
+	final scalarTypeIds:Array<Int> = [for (_ in 0...SCALAR_TYPE_SLOTS) -1];
 	final classTypeMap:Map<Int, Int> = [];
 	var hasClassTypeMap = false;
 	final stringMap:Map<String, Int> = [];
@@ -2232,7 +2234,7 @@ final class TypedBodyBuilder {
 			stringMap.clear();
 			hasStringMap = false;
 		}
-		for (i in 0...7)
+		for (i in 0...SCALAR_TYPE_SLOTS)
 			scalarTypeIds[i] = -1;
 		extraExprIds = null;
 		extras = null;
@@ -2295,6 +2297,23 @@ final class TypedBodyBuilder {
 		return id;
 	}
 
+	static inline function nominalTypeKey(type:CompilerType):Int
+		return switch type {
+			case TInstance(kind, declId, args) if (args.length == 0):
+				(declId.index << 4) | CompilerTypes.nominalOrdinal(kind);
+			case TNullable(TInstance(kind, declId, args)) if (args.length == 0):
+				(declId.index << 4) | 4 | CompilerTypes.nominalOrdinal(kind);
+			case TArray(TInstance(kind, declId, args)) if (args.length == 0):
+				(declId.index << 4) | 8 | CompilerTypes.nominalOrdinal(kind);
+			case TAbstract(declId, args, _) if (args.length == 0):
+				(declId.index << 4) | 12;
+			case TNullable(TAbstract(declId, args, _)) if (args.length == 0):
+				(declId.index << 4) | 13;
+			case TArray(TAbstract(declId, args, _)) if (args.length == 0):
+				(declId.index << 4) | 14;
+			default: -1;
+		};
+
 	function internType(type:CompilerType):Int {
 		var slot = switch type {
 			case TInt: 0;
@@ -2304,6 +2323,18 @@ final class TypedBodyBuilder {
 			case TVoid: 4;
 			case TDynamic: 5;
 			case TNull: 6;
+			case TInt64: 7;
+			case TBytes: 8;
+			case TNullable(TInt): 9;
+			case TNullable(TFloat): 10;
+			case TNullable(TBool): 11;
+			case TNullable(TString): 12;
+			case TNullable(TDynamic): 13;
+			case TArray(TInt): 14;
+			case TArray(TFloat): 15;
+			case TArray(TBool): 16;
+			case TArray(TString): 17;
+			case TArray(TDynamic): 18;
 			default: -1;
 		};
 		if (slot >= 0) {
@@ -2311,46 +2342,39 @@ final class TypedBodyBuilder {
 			if (existing >= 0)
 				return existing;
 			var id = scratchTypes.length;
-			scratchTypes.push(type);
+			scratchTypes.push(CompilerTypes.canonical(type));
 			scalarTypeIds[slot] = id;
 			return id;
 		}
-		switch type {
-			case TInstance(NominalKind.Class, declId, args) if (args.length == 0):
-				var key = declId.index;
-				if (hasClassTypeMap) {
-					var existing = classTypeMap.get(key);
-					if (existing != null)
-						return existing;
-					var id = scratchTypes.length;
-					scratchTypes.push(type);
-					classTypeMap.set(key, id);
-					return id;
-				}
-				var len = scratchTypes.length;
-				for (i in 0...len)
-					switch scratchTypes[i] {
-						case TInstance(NominalKind.Class, otherId, otherArgs) if (otherArgs.length == 0
-							&& otherId.index == key):
-							return i;
-						default:
-					}
-				var id = len;
-				scratchTypes.push(type);
-				if (len >= 24) {
-					for (i in 0...scratchTypes.length)
-						switch scratchTypes[i] {
-							case TInstance(NominalKind.Class, otherId, otherArgs) if (otherArgs.length == 0):
-								classTypeMap.set(otherId.index, i);
-							default:
-						}
-					hasClassTypeMap = true;
-				}
+		var key = nominalTypeKey(type);
+		if (key >= 0) {
+			if (hasClassTypeMap) {
+				var existing = classTypeMap.get(key);
+				if (existing != null)
+					return existing;
+				var id = scratchTypes.length;
+				scratchTypes.push(CompilerTypes.canonical(type));
+				classTypeMap.set(key, id);
 				return id;
-			default:
+			}
+			var len = scratchTypes.length;
+			for (i in 0...len)
+				if (nominalTypeKey(scratchTypes[i]) == key)
+					return i;
+			var id = len;
+			scratchTypes.push(CompilerTypes.canonical(type));
+			if (len >= 24) {
+				for (i in 0...scratchTypes.length) {
+					var existingKey = nominalTypeKey(scratchTypes[i]);
+					if (existingKey >= 0)
+						classTypeMap.set(existingKey, i);
+				}
+				hasClassTypeMap = true;
+			}
+			return id;
 		}
 		var id = scratchTypes.length;
-		scratchTypes.push(type);
+		scratchTypes.push(CompilerTypes.canonical(type));
 		return id;
 	}
 

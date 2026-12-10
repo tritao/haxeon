@@ -153,32 +153,34 @@ class CompilerTypeReader {
 			case CompilerTypeTag.HL_BYTES: THlBytes;
 			case CompilerTypeTag.DYNAMIC: TDynamic;
 			case CompilerTypeTag.NATIVE_ABSTRACT: TNativeAbstract(input.text());
-			case CompilerTypeTag.NATIVE_SCALAR: TNativeScalar(input.text());
+			case CompilerTypeTag.NATIVE_SCALAR: CompilerTypes.nativeScalar(input.text());
 			case CompilerTypeTag.NEVER: TNever;
 			case CompilerTypeTag.RANGE: TRange;
 			case CompilerTypeTag.VOID: TVoid;
 			case CompilerTypeTag.TYPE_PARAMETER:
 				var owner = declaration();
-				TTypeParameter(owner, input.text());
+				CompilerTypes.typeParameter(owner, input.text());
 			case CompilerTypeTag.ABSTRACT:
 				var decl = declaration(), arguments = types();
-				TAbstract(decl, arguments, type());
+				CompilerTypes.abstractType(decl, arguments, type());
 			case CompilerTypeTag.INSTANCE:
 				var kind:NominalKind = cast input.text(), decl = declaration();
-				TInstance(kind, decl, types());
+				CompilerTypes.instance(kind, decl, types());
 			case CompilerTypeTag.NULL: TNull;
-			case CompilerTypeTag.NULLABLE: TNullable(type());
-			case CompilerTypeTag.ARRAY: TArray(type());
-			case CompilerTypeTag.ITERATOR: TIterator(type());
+			case CompilerTypeTag.NULLABLE: CompilerTypes.nullable(type());
+			case CompilerTypeTag.ARRAY: CompilerTypes.array(type());
+			case CompilerTypeTag.ITERATOR: CompilerTypes.iterator(type());
 			case CompilerTypeTag.MAP:
 				var key = type();
-				TMap(key, type());
+				CompilerTypes.map(key, type());
 			case CompilerTypeTag.KEY_PATH:
 				var root = type(), value = type();
 				TKeyPath(root, value, input.flag());
 			case CompilerTypeTag.FUNCTION:
 				var arguments = types(), result = type();
-				TFunction(arguments, result, [for (_ in 0...input.count()) input.scalar()]);
+				var flagCount = input.count();
+				var flags = flagCount == 0 ? CompilerTypes.EMPTY_FLAGS : [for (_ in 0...flagCount) input.scalar()];
+				CompilerTypes.fn(arguments, result, flags);
 			case CompilerTypeTag.ANONYMOUS:
 				var name = input.text(), fields:Array<AnonymousField> = [];
 				// Numbered before its fields are read: a field's type can be this one.
@@ -203,8 +205,10 @@ class CompilerTypeReader {
 		};
 	}
 
-	public function types():Array<CompilerType>
-		return [for (_ in 0...input.count()) type()];
+	public function types():Array<CompilerType> {
+		var count = input.count();
+		return count == 0 ? CompilerTypes.EMPTY_TYPES : [for (_ in 0...count) type()];
+	}
 
 	inline function declaration():DeclarationId
 		return DeclarationId.of(input.text());

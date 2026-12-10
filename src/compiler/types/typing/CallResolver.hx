@@ -583,7 +583,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			return new TypedExpression(TCall(name, [runTimeEnumValue(name, value, span)]), switch kind {
 				case "enumIndex": TInt;
 				case "enumConstructor": TString;
-				default: TArray(TDynamic);
+				default: CompilerTypes.ARRAY_DYNAMIC;
 			}, span);
 		value = bodyTyper.coerce(value, type, '$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		return switch kind {
@@ -1923,7 +1923,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}) && arguments.length == 0 && switch callee {
 			case Lambda(lambdaArguments, _, _, _): lambdaArguments.length == 0;
 			default: false;
-		}, typedCallee = bodyTyper.typeExpression(callee, scope, discarded ? TFunction([], TVoid, []) : null);
+		}, typedCallee = bodyTyper.typeExpression(callee, scope, discarded ? CompilerTypes.VOID_VOID_FUNCTION : null);
 		// Where null safety checks, calling a nullable function value is its finding, as in Haxe; elsewhere it is no function.
 		if (session.nullSafety.active() && typedCallee.type.match(TNullable(TFunction(_, _, _)))) {
 			session.nullSafety.checkCallee(typedCallee);
@@ -2564,7 +2564,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	function typeEnumStaticCall(owner:String, method:AstFunction, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		MemberAccess.enumMethod(session, owner, method, span);
-		return typeEnumMethodCall(TInstance(NominalKind.Enum, DeclarationId.of(owner), []), method, null, arguments, [],
+		return typeEnumMethodCall(CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(owner)), method, null,
+			arguments, [],
 			owner + "." + method.name, span, scope, expectedType);
 	}
 
@@ -2618,7 +2619,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var instance = enumCase.aliasType ?? enumInstanceOf(enumCase, expectedType),
 			typedArguments:Array<TypedExpression>;
 		if (instance == null && enumCase.typeParameters.length == 0)
-			instance = TInstance(NominalKind.Enum, DeclarationId.of(enumCase.enumName), []);
+			instance = CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(enumCase.enumName));
 		if (NamedArguments.any(arguments))
 			arguments = NamedArguments.bind([
 				for (parameter in enumCase.params)
@@ -3606,17 +3607,18 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		"reverse" => (resolver, call, element) -> resolver.movingEntries(call,
 		new TypedExpression(TCollectionCall(call.receiver, "reverse", []), TVoid, call.span)),
 		"splice" => (resolver, call, element) -> resolver.movingEntries(call,
-		new TypedExpression(TCollectionCall(call.receiver, "splice", call.arguments), TArray(element), call.span)),
+		new TypedExpression(TCollectionCall(call.receiver, "splice", call.arguments), CompilerTypes.array(element),
+		call.span)),
 		"copy" => (resolver, call, element) -> new TypedExpression(TCollectionCall(call.receiver, "copy", []),
-		TArray(element), call.span),
+		CompilerTypes.array(element), call.span),
 		"concat" => (resolver, call, element) -> new TypedExpression(TCollectionCall(call.receiver, "concat",
-		call.arguments), TArray(element), call.span),
+		call.arguments), CompilerTypes.array(element), call.span),
 		// The runtime takes the end, the length when it is omitted.
 		"slice" => (resolver, call, element) -> resolver.withOptional(call, 1, true,
 		(values, arguments) -> new TypedExpression(TCollectionCall(values, "slice", [
 			arguments[0],
 			arguments[1] ?? new TypedExpression(TArrayLength(values), TInt, call.span)
-		]), TArray(element), call.span)),
+		]), CompilerTypes.array(element), call.span)),
 		"iterator" => (resolver, call, element) -> resolver.iterator(call.receiver, element, call.span),
 		"sort" => (resolver, call, element) -> {
 			resolver.invalidateClosureWrites(call.written[0], null, call.scope);
@@ -3663,7 +3665,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			call.receiver,
 			call.arguments[0]
 		]),
-		TArray(TString), call.span)];
+		CompilerTypes.ARRAY_STRING, call.span)];
 
 	/**
 	 * Whether the compiler expands each call of the function `name` instead of calling it: an intrinsic (`StdlibNames`), or a
@@ -4038,7 +4040,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	function iterator(values:TypedExpression, element:CompilerType, span:SourceSpan):TypedExpression {
 		// This becomes a typed IteratorNew IR operation. A Dynamic coercion can
 		// replace an enum array with its erased view and lose the element type.
-		return new TypedExpression(TCall("__iterator_new", [values]), TIterator(element), span);
+		return new TypedExpression(TCall("__iterator_new", [values]), CompilerTypes.iterator(element), span);
 	}
 
 	/**
@@ -4084,7 +4086,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			default: null;
 		};
 		return binding != null && binding.iterationParameter ? new TypedExpression(TCollectionCall(iterable,
-			"valueArray", []), TArray(value), iterable.span) : iterable;
+			"valueArray", []), CompilerTypes.array(value), iterable.span) : iterable;
 	}
 
 	public static function mapKeyIteratorSource(value:TypedExpression):Null<TypedExpression>
@@ -4184,13 +4186,13 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		"clear" => (resolver, call, key, value) -> resolver.forgettingEntries(call,
 		new TypedExpression(TCollectionCall(call.receiver, "clear", []), TVoid, call.span)),
 		"keys" => (resolver, call, key, value) -> resolver.iterator(new TypedExpression(TCollectionCall(call.receiver,
-		"keys", []), TArray(key), call.span), key, call.span),
+		"keys", []), CompilerTypes.array(key), call.span), key, call.span),
 		"values" => (resolver, call, key, value) -> resolver.mapValues(call, value),
 		"keyArray" => (resolver, call, key,
 		value) -> new TypedExpression(TCollectionCall(call.receiver, "keyArray", []),
-		TArray(key), call.span),
+		CompilerTypes.array(key), call.span),
 		"valueArray" => (resolver, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver,
-		"valueArray", []), TArray(value), call.span),
+		"valueArray", []), CompilerTypes.array(value), call.span),
 		"iterator" => (resolver, call, key, value) -> resolver.mapValues(call, value),
 		"copy" => (resolver, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver, "copy", []),
 		call.receiver.type, call.span),
@@ -4199,9 +4201,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	/** `map.values()`: an iterator over a snapshot of the values. */
 	function mapValues(call:BuiltinCall, value:CompilerType):TypedExpression
-		return iterator(new TypedExpression(TCollectionCall(call.receiver, "values", []), TArray(value), call.span),
-			value,
-			call.span);
+		return iterator(new TypedExpression(TCollectionCall(call.receiver, "values", []), CompilerTypes.array(value),
+			call.span), value, call.span);
 
 	/** `result`, an operation that removes the map's entries: what typing knew of any entry no longer holds. */
 	function forgettingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {
@@ -4213,10 +4214,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	}
 
 	public static function nullableMapValue(type:CompilerType):CompilerType
-		return switch type {
-			case TNullable(_): type;
-			default: TNullable(type);
-		};
+		return CompilerTypes.nullable(type);
 
 	public function typeInferredClassConstruction(typeName:String, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope,
@@ -4311,7 +4309,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				FunctionTypes.ofArguments(constructor.arguments));
 		}
 		var typeArguments = [for (parameter in parameters) requiredMapValue(substitutions, parameter)],
-			valueType = TInstance(NominalKind.Class, DeclarationId.of(typeName), typeArguments),
+			valueType = CompilerTypes.instance(NominalKind.Class, DeclarationId.of(typeName), typeArguments),
 			representationArguments = session.representation.adaptConstructorArguments(valueType, typeName, constructor,
 				typed);
 		return new TypedExpression(TNew(typeName, representationArguments, hasConstructor || implicitConstructor),
@@ -4582,7 +4580,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			span:SourceSpan):TypedExpression {
 		var resultType:CompilerType = switch element {
 			case TNullable(_): element;
-			default: TNullable(element);
+			default: CompilerTypes.nullable(element);
 		};
 		var id = new TypedLocal('$' + 'array-take:${session.currentContext.arrayTakeTemporary++}'),
 			array = new TypedExpression(TLocal(id), receiver.type, span),
@@ -4653,7 +4651,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		// `value` is evaluated once: test the held copy, then cast it or yield null.
 		var held = new TypedLocal('$' + 'downcast:${span.start}'),
 			heldValue = new TypedExpression(TLocal(held), TDynamic, span),
-			result = TNullable(castType);
+			result = CompilerTypes.nullable(castType);
 		return new TypedExpression(TBlockExpression([TVar(held, value, span)],
 			new TypedExpression(TConditional(test(heldValue, false),
 			new TypedExpression(TNullableWrap(new TypedExpression(TCast(heldValue), castType, span)), result, span),
@@ -4694,7 +4692,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	function heldTypeTest(value:TypedExpression, type:TypedExpression, exact:Bool, span:SourceSpan):TypedExpression {
 		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.TYPE_TEST);
 		var descriptor = new TypedExpression(TCast(type),
-			TNullable(TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), [])), span);
+			CompilerTypes.nullableBareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR)), span);
 		return new TypedExpression(TCall(exact
 			? StdlibNames.TYPE_TEST_IS_EXACT_INSTANCE : StdlibNames.TYPE_TEST_IS_INSTANCE,
 			[value, descriptor]), TBool, span);

@@ -65,8 +65,18 @@ class GenericElaboration extends TypedTypeMap {
 
 	/** `type` with each type parameter of `owners` replaced by its representation in `substitutions`. */
 	public static function substitute(type:CompilerType, owners:Array<String>,
-			substitutions:Map<String, CompilerType>):CompilerType
-		return new ParameterSubstitution(owners, substitutions).within(type);
+			substitutions:Map<String, CompilerType>):CompilerType {
+		switch type {
+			case TInt | TInt64 | TBool | TFloat | TString | TBytes | THlBytes | TDynamic | TNativeAbstract(_) |
+				TNativeScalar(_) | TNever | TRange | TVoid | TNull:
+				return type;
+			case TInstance(_, _, arguments) if (arguments.length == 0):
+				return type;
+			default:
+		}
+		var replaced = new ParameterSubstitution(owners, substitutions).withinOrNull(type);
+		return replaced == null ? type : replaced;
+	}
 }
 
 /**
@@ -80,7 +90,7 @@ private class ParameterSubstitution {
 	final substitutions:Map<String, CompilerType>;
 
 	/** The structures being rebuilt, by their fields, with what they are rebuilt as and whether their own fields reached them. */
-	final structures:Array<{from:Array<compiler.types.Type.AnonymousField>, to:CompilerType, reentered:Bool}> = [];
+	var structures:Null<Array<{from:Array<compiler.types.Type.AnonymousField>, to:CompilerType, reentered:Bool}>> = null;
 
 	public function new(owners:Array<String>, substitutions:Map<String, CompilerType>) {
 		this.owners = owners;
@@ -88,42 +98,90 @@ private class ParameterSubstitution {
 	}
 
 	public function within(type:CompilerType):CompilerType {
-		function each(types:Array<CompilerType>):Array<CompilerType>
-			return [for (part in types) within(part)];
+		var replaced = withinOrNull(type);
+		return replaced == null ? type : replaced;
+	}
+
+	public function withinOrNull(type:CompilerType):Null<CompilerType> {
 		return switch type {
 			case TMonomorph(_) if (!compiler.types.Monomorphs.isUnbound(type)):
 				within(compiler.types.Monomorphs.follow(type));
 			case TTypeParameter(owner, name) if (owners.indexOf(owner.name) >= 0):
-				var replacement = substitutions.get(name);
-				replacement == null ? type : replacement;
+				substitutions.get(name);
 			// `Null<T>` at a nullable `T` is that type, as resolving `Null<Null<Item>>` gives `Null<Item>`.
-			case TNullable(element): switch within(element) {
-					case substituted = TNullable(_): substituted;
-					case substituted: TNullable(substituted);
+			case TNullable(element):
+				var next = withinOrNull(element);
+				next == null ? null : CompilerTypes.nullable(next);
+			case TArray(element):
+				var next = withinOrNull(element);
+				next == null ? null : CompilerTypes.array(next);
+			case TIterator(element):
+				var next = withinOrNull(element);
+				next == null ? null : CompilerTypes.iterator(next);
+			case TMap(key, value):
+				var nextKey = withinOrNull(key);
+				var nextValue = withinOrNull(value);
+				nextKey == null && nextValue == null ? null : CompilerTypes.map(nextKey == null ? key : nextKey,
+					nextValue == null ? value : nextValue);
+			case TKeyPath(root, value, writable):
+				var nextRoot = withinOrNull(root);
+				var nextValue = withinOrNull(value);
+				nextRoot == null && nextValue == null ? null : TKeyPath(nextRoot == null ? root : nextRoot,
+					nextValue == null ? value : nextValue, writable);
+			case TFunction(arguments, result, flags):
+				var nextArgs = eachOrNull(arguments);
+				var nextResult = withinOrNull(result);
+				nextArgs == null && nextResult == null ? null : CompilerTypes.fn(
+					nextArgs == null ? arguments : nextArgs, nextResult == null ? result : nextResult, flags);
+			case TInstance(kind, name, arguments):
+				if (arguments.length == 0)
+					null;
+				else {
+					var nextArgs = eachOrNull(arguments);
+					nextArgs == null ? null : CompilerTypes.instance(kind, name, nextArgs);
 				}
-			case TArray(element): TArray(within(element));
-			case TIterator(element): TIterator(within(element));
-			case TMap(key, value): TMap(within(key), within(value));
-			case TKeyPath(root, value, writable): TKeyPath(within(root), within(value), writable);
-			case TFunction(arguments, result, flags): TFunction(each(arguments), within(result), flags);
-			case TInstance(kind, name, arguments): TInstance(kind, name, each(arguments));
-			case TAbstract(name, arguments, representation): TAbstract(name, each(arguments), within(representation));
-			case TAnonymous(name, fields): structure(type, name, fields);
-			default: type;
+			case TAbstract(name, arguments, representation):
+				var nextArgs = arguments.length == 0 ? null : eachOrNull(arguments);
+				var nextRep = withinOrNull(representation);
+				nextArgs == null && nextRep == null ? null : CompilerTypes.abstractType(name,
+					nextArgs == null ? arguments : nextArgs, nextRep == null ? representation : nextRep);
+			case TAnonymous(name, fields):
+				structureOrNull(type, name, fields);
+			default: null;
 		};
 	}
 
-	function structure(type:CompilerType, name:String, fields:Array<compiler.types.Type.AnonymousField>):CompilerType {
-		for (entry in structures)
-			if (entry.from == fields) {
-				entry.reentered = true;
-				return entry.to;
+	function eachOrNull(types:Array<CompilerType>):Null<Array<CompilerType>> {
+		var copied:Null<Array<CompilerType>> = null;
+		for (index in 0...types.length) {
+			var next = withinOrNull(types[index]);
+			if (next != null) {
+				if (copied == null)
+					copied = types.copy();
+				copied[index] = next;
 			}
+		}
+		return copied;
+	}
+
+	function structureOrNull(type:CompilerType, name:String,
+			fields:Array<compiler.types.Type.AnonymousField>):Null<CompilerType> {
+		var active = structures;
+		if (active != null)
+			for (entry in active)
+				if (entry.from == fields) {
+					entry.reentered = true;
+					return entry.to;
+				}
 		if (!mentions(type, []))
-			return type;
+			return null;
+		if (active == null) {
+			active = [];
+			structures = active;
+		}
 		var made:Array<compiler.types.Type.AnonymousField> = [];
 		var result = TAnonymous(name, made), entry = {from: fields, to: result, reentered: false};
-		structures.push(entry);
+		active.push(entry);
 		for (field in fields)
 			made.push({
 				name: field.name,
@@ -131,7 +189,7 @@ private class ParameterSubstitution {
 				optional: field.optional,
 				isFinal: field.isFinal
 			});
-		structures.remove(entry);
+		active.remove(entry);
 		// A structure named after its fields is named after the substituted ones, as the typer names it at those types; one its own
 		// fields reach keeps its name, which they hold.
 		return !entry.reentered && StringTools.startsWith(name, "$anon:")

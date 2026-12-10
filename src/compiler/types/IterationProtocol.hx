@@ -127,12 +127,14 @@ class IterationProtocol {
 		switch type {
 			case TArray(element):
 				if (name == "iterator")
-					return {type: TFunction([], TIterator(element), []), owner: null};
+					return {type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, CompilerTypes.iterator(element),
+						CompilerTypes.EMPTY_FLAGS), owner: null};
 				if (name == "keyValueIterator")
 					return {type: TFunction([], keyValueContract("KeyValueIterator", TInt, element), []), owner: null};
 			case TMap(key, element):
 				if (name == "iterator")
-					return {type: TFunction([], TIterator(element), []), owner: null};
+					return {type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, CompilerTypes.iterator(element),
+						CompilerTypes.EMPTY_FLAGS), owner: null};
 				if (name == "keyValueIterator")
 					return {type: TFunction([], keyValueContract("KeyValueIterator", key, element), []), owner: null};
 			case TIterator(element):

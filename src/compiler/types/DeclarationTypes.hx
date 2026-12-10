@@ -244,10 +244,7 @@ class DeclaredTypes implements DeclarationTypes {
 	/** `type` as an argument's callers see it: `Null<T>` when the argument is optional by Haxe's rule. */
 	/** `type`, the type `argument` declares, as callers see it: nullable when the argument is optional. */
 	public static function optional(argument:AstArgument, type:CompilerType):CompilerType
-		return compiler.syntax.AstPredicates.isNullableArgument(argument) && !(switch type {
-			case TNullable(_): true;
-			default: false;
-		}) ? TNullable(type) : type;
+		return compiler.syntax.AstPredicates.isNullableArgument(argument) ? CompilerTypes.nullable(type) : type;
 
 	/** Whether `argument` is unannotated with a default value, so its type is the value's. */
 	public static function typedByDefault(argument:AstArgument):Bool

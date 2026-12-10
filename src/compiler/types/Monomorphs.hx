@@ -29,18 +29,27 @@ class Monomorphs {
 		return StringTools.startsWith(name, OPEN_STRUCTURE_PREFIX);
 
 	/** The type `type` stands for: a filled type variable's type, followed through chains, or `type` itself. */
-	public static function follow(type:CompilerType):CompilerType {
+	public static inline function follow(type:CompilerType):CompilerType
+		return switch type {
+			case TMonomorph(cell): followCell(type, cell);
+			default: type;
+		};
+
+	static function followCell(type:CompilerType, cell:MonomorphCell):CompilerType {
 		var current = type;
-		while (true)
-			switch current {
-				case TMonomorph(cell):
-					var bound = cell.bound;
-					if (bound == null)
-						return current;
+		var currentCell = cell;
+		while (true) {
+			var bound = currentCell.bound;
+			if (bound == null)
+				return current;
+			switch bound {
+				case TMonomorph(next):
 					current = bound;
+					currentCell = next;
 				default:
-					return current;
+					return bound;
 			}
+		}
 	}
 
 	/** Whether `type` is an empty type variable. */
@@ -176,22 +185,21 @@ class Monomorphs {
 			case TMonomorph(cell):
 				var bound = cell.bound;
 				bound == null ? type : resolveWithin(bound, anonymous);
-			case TNullable(element): TNullable(resolveWithin(element, anonymous));
-			case TArray(element): TArray(resolveWithin(element, anonymous));
-			case TIterator(element): TIterator(resolveWithin(element, anonymous));
-			case TMap(key, value): TMap(resolveWithin(key, anonymous), resolveWithin(value, anonymous));
+			case TNullable(element): CompilerTypes.nullable(resolveWithin(element, anonymous));
+			case TArray(element): CompilerTypes.array(resolveWithin(element, anonymous));
+			case TIterator(element): CompilerTypes.iterator(resolveWithin(element, anonymous));
+			case TMap(key, value): CompilerTypes.map(resolveWithin(key, anonymous), resolveWithin(value, anonymous));
 			case TKeyPath(root, value, writable): TKeyPath(resolveWithin(root, anonymous),
 				resolveWithin(value, anonymous),
 				writable);
-			case TFunction(arguments,
-				result, flags): TFunction([for (argument in arguments) resolveWithin(argument, anonymous)],
-				resolveWithin(result, anonymous), flags);
-			case TInstance(kind, name, arguments): TInstance(kind, name,
-				[for (argument in arguments) resolveWithin(argument,
-				anonymous)]);
-			case TAbstract(name, arguments, representation): TAbstract(name,
-				[for (argument in arguments) resolveWithin(argument,
-				anonymous)], resolveWithin(representation, anonymous));
+			case TFunction(arguments, result, flags):
+				CompilerTypes.fn([for (argument in arguments) resolveWithin(argument, anonymous)],
+					resolveWithin(result, anonymous), flags);
+			case TInstance(kind, name, arguments):
+				CompilerTypes.instance(kind, name, [for (argument in arguments) resolveWithin(argument, anonymous)]);
+			case TAbstract(name, arguments, representation):
+				CompilerTypes.abstractType(name, [for (argument in arguments) resolveWithin(argument, anonymous)],
+					resolveWithin(representation, anonymous));
 			// An open literal structure is one object for all its aliases: its own fields are resolved in place, so a field it gains
 			// later is seen through every alias.
 			case TAnonymous(name, fields) if (isOpenStructureName(name)):
@@ -246,11 +254,11 @@ class Monomorphs {
 	 * fix a local's type.
 	 */
 	public static function unify(actual:CompilerType, expected:CompilerType):Void
-		unifyWithin(actual, expected, []);
+		unifyWithin(actual, expected, null);
 
 	/** `unify`, where `meeting` holds the pairs of structures being met further out: a recursive structure meets its own once. */
 	static function unifyWithin(actual:CompilerType, expected:CompilerType,
-			meeting:Array<Array<AnonymousField>>):Void {
+			meeting:Null<Array<Array<AnonymousField>>>):Void {
 		var left = follow(actual), right = follow(expected);
 		switch [left, right] {
 			case [TMonomorph(a), TMonomorph(b)]:
@@ -288,17 +296,18 @@ class Monomorphs {
 					unifyWithin(a1[index], a2[index], meeting);
 			// Two structures meet field by field, by name (`{a:String}` fills `{a:?}`); a field only one has is the caller's to check.
 			case [TAnonymous(_, a), TAnonymous(_, b)] if (a != b):
-				for (index in 0...meeting.length >> 1)
-					if (meeting[index * 2] == a && meeting[index * 2 + 1] == b)
+				var active = meeting == null ? [] : meeting;
+				for (index in 0...active.length >> 1)
+					if (active[index * 2] == a && active[index * 2 + 1] == b)
 						return;
-				meeting.push(a);
-				meeting.push(b);
+				active.push(a);
+				active.push(b);
 				for (field in a)
 					for (other in b)
 						if (other.name == field.name)
-							unifyWithin(field.type, other.type, meeting);
-				meeting.pop();
-				meeting.pop();
+							unifyWithin(field.type, other.type, active);
+				active.pop();
+				active.pop();
 			default:
 		}
 	}
@@ -318,7 +327,8 @@ class Monomorphs {
 	 * Two function results meet as `unify` meets values, except that a result declared `Void` fills a variable: a callback
 	 * written `function():Void` fixes the `T` of `Void->T` as one whose body is statements does (`ClosureTyper`).
 	 */
-	static function unifyResults(actual:CompilerType, expected:CompilerType, meeting:Array<Array<AnonymousField>>):Void
+	static function unifyResults(actual:CompilerType, expected:CompilerType,
+			meeting:Null<Array<Array<AnonymousField>>>):Void
 		switch [follow(actual), follow(expected)] {
 			case [TVoid, TMonomorph(cell)], [TMonomorph(cell), TVoid]:
 				cell.bound = TVoid;
