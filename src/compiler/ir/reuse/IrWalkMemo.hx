@@ -148,10 +148,11 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			var made = new IrWalkTables(program), stored = storedTables;
 			tables = made;
 			storedTables = null;
-			changedIn = revision;
 			// A memo a store gave holds for tables with the digest it was written with.
-			if (known != null || !sameDigest(stored, made))
+			if (known != null || !sameDigest(stored, made)) {
+				changedIn = revision;
 				whole = true;
+			}
 		}
 		if (!IrObjectTools.sameNames(given, this.given) || !IrTypeIds.sameList(givenTypes, this.givenTypes)) {
 			this.given = given;
