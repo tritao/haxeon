@@ -159,7 +159,7 @@ class CompilerClient {
 				var socket = connection.socket;
 				socket.setTimeout(600);
 				CompilerServerProtocol.writeRequest(socket.output, connection.token,
-					background ? Background(arguments) : Compile(withQueryStore(arguments, buildRoot)));
+					background ? Background(arguments) : Compile(withQueryStore(arguments, buildRoot, home)));
 				if (release != null)
 					release();
 				release = null;
@@ -223,7 +223,8 @@ class CompilerClient {
 	 * unsupported hosts or if the one-shot server cannot start.
 	 */
 	public static function runOneShotServer(command:String, sources:build.AotCompiler.SourcesDigest,
-			arguments:Array<String>, buildRoot:String, fallback:Void->Int, ?session:build.BuildSession):Int {
+			arguments:Array<String>, buildRoot:String, fallback:Void->Int, ?session:build.BuildSession,
+			waitForFlush:Bool = false):Int {
 		if ((Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
 			&& Sys.systemName() != "Windows") #if eval || Sys.systemName() == "Windows" #end)
 			return fallback();
@@ -267,7 +268,7 @@ class CompilerClient {
 			var socket = connection.socket;
 			socket.setTimeout(600);
 			CompilerServerProtocol.writeRequest(socket.output, connection.token,
-				Compile(withQueryStore(arguments, buildRoot)));
+				Compile(withQueryStore(arguments, buildRoot, home)));
 			while (true) {
 				switch CompilerServerProtocol.readResponse(socket.input) {
 					case Message(text):
@@ -277,6 +278,11 @@ class CompilerClient {
 					case Status(code):
 						socket.close();
 						connection = null;
+						if (waitForFlush && statePath != null) {
+							var flushDeadline = Sys.time() + 30;
+							while (FileSystem.exists(statePath) && Sys.time() < flushDeadline)
+								Sys.sleep(0.05);
+						}
 						return code;
 				}
 			}
@@ -608,8 +614,11 @@ class CompilerClient {
 	 * `arguments`, a build the worker serves, with the query store it keeps under the build root (ADR 0025, D1), so a worker that
 	 * starts again builds on the work of the one before: unless the request names a store mode (`--query-store=off` among them)
 	 * or is live, whose sessions keep their history otherwise. A build without a worker keeps none.
+	 *
+	 * Base store precedence: explicit `--query-store-base=` flag > `HAXEON_QUERY_STORE_BASE` env var > `<home>/queries` when
+	 * that directory exists.
 	 */
-	public static function withQueryStore(arguments:Array<String>, buildRoot:String):Array<String> {
+	public static function withQueryStore(arguments:Array<String>, buildRoot:String, ?home:String):Array<String> {
 		var hasStore = false, hasBase = false, live = false;
 		for (argument in arguments) {
 			if (argument == "--live")
@@ -629,6 +638,11 @@ class CompilerClient {
 			var envBase = Sys.getEnv("HAXEON_QUERY_STORE_BASE");
 			if (envBase != null && StringTools.trim(envBase) != "")
 				result = result.concat(["--query-store-base=" + StringTools.trim(envBase)]);
+			else if (home != null && home != "") {
+				var sdkBase = build.HaxeonSdk.queryStore(home);
+				if (FileSystem.exists(sdkBase) && FileSystem.isDirectory(sdkBase))
+					result = result.concat(["--query-store-base=" + sdkBase]);
+			}
 		}
 		return result;
 	}

@@ -1,6 +1,8 @@
+import build.execution.CompilerClient;
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerSession;
+import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -46,6 +48,7 @@ class StoredBuildResultMain {
 		expect(!build(root, "main.hl", ["--session=fresh"]).answered,
 			"a fresh-session build is not answered from the store");
 		testLayeredBaseStore(root);
+		testWithQueryStoreAutoDetection(root);
 		Sys.println("PASS: a query store answers an unchanged one-shot build, and builds again once an input or output changed");
 	}
 
@@ -93,6 +96,56 @@ class StoredBuildResultMain {
 		var selfContained = runApp("layered.hl", ["--query-store=" + appRoot + "/app-store"]);
 		expect([for (line in selfContained) if (StringTools.endsWith(line, "(stored result)")) line].length > 0,
 			"project store written after seeding from --query-store-base is self-contained");
+	}
+
+	/**
+	 * `CompilerClient.withQueryStore` resolves the read-only base store with precedence:
+	 * explicit `--query-store-base=` > `HAXEON_QUERY_STORE_BASE` env var > `<home>/queries` when that directory exists.
+	 */
+	static function testWithQueryStoreAutoDetection(root:String):Void {
+		var buildRoot = Path.join([root, "client-build"]),
+			sdkWithQueries = Path.join([root, "sdk-with-queries"]),
+			sdkQueries = Path.join([sdkWithQueries, "queries"]),
+			sdkWithoutQueries = Path.join([root, "sdk-without-queries"]),
+			previousEnv = Sys.getEnv("HAXEON_QUERY_STORE_BASE");
+		FileSystem.createDirectory(sdkWithQueries);
+		FileSystem.createDirectory(sdkQueries);
+		FileSystem.createDirectory(sdkWithoutQueries);
+		function baseFlags(args:Array<String>):Array<String>
+			return [for (arg in args) if (StringTools.startsWith(arg, "--query-store-base=")) arg];
+		try {
+			Sys.putEnv("HAXEON_QUERY_STORE_BASE", "");
+			var autoDetected = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithQueries));
+			expect(autoDetected.length == 1 && autoDetected[0] == "--query-store-base=" + sdkQueries,
+				"auto-detects <home>/queries when directory exists: " + autoDetected.join(", "));
+
+			var missingSdk = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithoutQueries));
+			expect(missingSdk.length == 0,
+				"does not add --query-store-base when <home>/queries does not exist: " + missingSdk.join(", "));
+
+			Sys.putEnv("HAXEON_QUERY_STORE_BASE", "/custom/env/store");
+			var fromEnv = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithQueries));
+			expect(fromEnv.length == 1 && fromEnv[0] == "--query-store-base=/custom/env/store",
+				"HAXEON_QUERY_STORE_BASE takes precedence over <home>/queries: " + fromEnv.join(", "));
+
+			var explicit = baseFlags(CompilerClient.withQueryStore([
+				"--target=hl",
+				"--query-store-base=/explicit/store"
+			], buildRoot, sdkWithQueries));
+			expect(explicit.length == 1 && explicit[0] == "--query-store-base=/explicit/store",
+				"explicit --query-store-base= takes precedence over env and <home>/queries: " + explicit.join(", "));
+
+			var explicitOff = baseFlags(CompilerClient.withQueryStore([
+				"--target=hl",
+				"--query-store-base=off"
+			], buildRoot, sdkWithQueries));
+			expect(explicitOff.length == 1 && explicitOff[0] == "--query-store-base=off",
+				"explicit --query-store-base=off is preserved: " + explicitOff.join(", "));
+		} catch (error:Dynamic) {
+			Sys.putEnv("HAXEON_QUERY_STORE_BASE", previousEnv ?? "");
+			throw error;
+		}
+		Sys.putEnv("HAXEON_QUERY_STORE_BASE", previousEnv ?? "");
 	}
 
 	/** One build in a session of its own, as a process of its own runs it, with the store in `root`. */

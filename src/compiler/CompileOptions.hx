@@ -397,6 +397,29 @@ class CompileOptions {
 				&& flag != NO_PHASE_COLLECTIONS && flag != CHECK_REUSE && flag != SHIFT_STORE_IDS) flag
 		].join(" ");
 
+	/**
+	 * The part of `key` that applies to shared/stdlib modules loaded from a read-only `--query-store-base`: leaves out
+	 * project-scoped source-package, friend, escaping-closure, and script-module flags so a prebuilt stdlib store matches
+	 * projects with the same global compiler options.
+	 */
+	public function baseKey():String
+		return [
+			for (flag in arguments())
+				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
+				&& !StringTools.startsWith(flag, SOURCE_PACKAGE) && !StringTools.startsWith(flag, PACKAGE_FRIEND)
+				&& !StringTools.startsWith(flag, ESCAPING_CLOSURES) && !StringTools.startsWith(flag, SCRIPT_MODULE)
+				&& !isScopedNullSafety(flag)
+				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
+				&& flag != NO_PHASE_COLLECTIONS && flag != CHECK_REUSE && flag != SHIFT_STORE_IDS) flag
+		].join(" ");
+
+	static function isScopedNullSafety(flag:String):Bool {
+		if (!StringTools.startsWith(flag, NULL_SAFETY))
+			return false;
+		var rule = NullSafetyRule.parse(flag.substr(NULL_SAFETY.length));
+		return rule != null && rule.path != "";
+	}
+
 	/** Whether `argument` is one of the flags `arguments` writes. */
 	public static function isFlag(argument:String):Bool
 		return switch argument {

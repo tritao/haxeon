@@ -689,7 +689,7 @@ class CompilerSession {
 			wasmRuntimeNeutral: request.wasmRuntimeNeutral,
 			defines: request.defines,
 			// Another set of passes is another session: caches (inlining, pipeline, lowering) hold their results.
-			options: request.options.key(),
+			options: request.options.baseKey(),
 			stdlib: request.stdlib,
 			interfaces: interfaces,
 			projections: projections
@@ -698,6 +698,7 @@ class CompilerSession {
 	static function identityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
 			projections:Array<FfiProjectionSource>):String
 		return baseIdentityOf(request, interfaces, projections) + "\n--project--\n" + Json.stringify({
+			options: request.options.key(),
 			exports: request.exports,
 			live: request.live,
 			baselineOutput: request.baselineOutput != null,

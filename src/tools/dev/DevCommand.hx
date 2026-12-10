@@ -45,6 +45,9 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *   haxeon dev package [--output=DIR] [--version=VERSION] [--no-archive]
  *       Stage this checkout's release for this platform and archive it (ReleasePackage, docs/DEVELOPMENT.md, Releases).
  *
+ *   haxeon dev build-stdlib-store [--output=DIR] [--target=TARGET] [--build-mode=MODE]
+ *       Prebuild a read-only stdlib base query store in DIR (default: <sdk>/queries) for cold project builds (StdlibStoreBuild).
+ *
  *   haxeon dev check-tests
  *       Fail on a test file under tests/ that no suite, test driver case or workflow runs (TestRegistration).
  *
@@ -78,6 +81,7 @@ class DevCommand {
 			case "bootstrap": bootstrap(arguments, home);
 			case "aot": AotBuild.run(arguments, home);
 			case "package": ReleasePackage.run(arguments, home);
+			case "build-stdlib-store": StdlibStoreBuild.run(arguments, home);
 			case "help", "--help", "-h", "": usage(command == "" ? 2 : 0);
 			case _:
 				Sys.stderr().writeString('Unknown dev command: $command\n');
@@ -236,6 +240,10 @@ class DevCommand {
 		{
 			usage: "package [--output=DIR] [--version=VERSION] [--no-archive]",
 			summary: "Stage this platform's release in DIR (default out/release) and archive it"
+		},
+		{
+			usage: "build-stdlib-store [--output=DIR] [--target=TARGET] [--build-mode=MODE]",
+			summary: "Prebuild a read-only stdlib base query store in DIR (default <sdk>/queries; default target=hl, build-mode=release)"
 		},
 		{
 			usage: "check-tests",

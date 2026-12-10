@@ -31,7 +31,7 @@ class CliHelp {
 		"  --jobs COUNT                 Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
 		"  --no-inline                  Compile without inlining, whatever the project says",
 		"  --query-store=off            Keep no query store: a compile worker that starts again builds from nothing",
-		"  --query-store-base=<dir>     Seed cold query stores from a read-only base store (or HAXEON_QUERY_STORE_BASE)",
+		"  --query-store-base=<dir>     Seed cold query stores from a read-only base store (or HAXEON_QUERY_STORE_BASE, else <sdk>/queries)",
 		"  --self-hosted                Compile with bootstrap/compiler.hl",
 	];
 

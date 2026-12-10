@@ -101,9 +101,11 @@ class CompilerArguments {
 				queryStore = directory == "off" ? Off : ReadWrite(directory);
 			} else if (StringTools.startsWith(argument, "--query-store-read="))
 				queryStore = Read(value(argument, "--query-store-read="));
-			else if (StringTools.startsWith(argument, "--query-store-base="))
-				queryStoreBase = value(argument, "--query-store-base=");
-			else if (StringTools.startsWith(argument, "--root="))
+			else if (StringTools.startsWith(argument, "--query-store-base=")) {
+				var base = value(argument, "--query-store-base=");
+				queryStoreBase = base == "off" ? null : base;
+			}
+				else if (StringTools.startsWith(argument, "--root="))
 				roots.push(value(argument, "--root="));
 			else if (StringTools.startsWith(argument, "--stdlib="))
 				stdlib = value(argument, "--stdlib=");

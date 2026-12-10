@@ -99,6 +99,10 @@ class HaxeonSdk {
 	public static function includeDirectory(home:String):String
 		return Path.join([home, "include"]);
 
+	/** The SDK's optional prebuilt read-only base query store (`queries/`, built by `haxeon dev build-stdlib-store`). */
+	public static function queryStore(home:String):String
+		return Path.join([home, "queries"]);
+
 	/** A release's manifest: its own roots, and what the release was made from. */
 	public static function releaseManifest(version:String, commit:String, platform:String,
 			compilerSources:String):String
