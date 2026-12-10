@@ -606,10 +606,11 @@ class FrontendIrAssemblyPhase {
 			var canonicalObjects = build.canonicalObjects;
 			var meter = context.meterPasses ? new compiler.core.IrPassMeter() : null;
 			var assembleInput = cached;
+			var retention = context.retentionPolicy(build.lowerToIr, build.indexSemantics);
 			// On a one-shot plain build, nothing reads the pre-pipeline generated IR after `assemble` consumes it:
 			// release `build.cached`, `cached`, and `state.irFunctions` before running the 30 assembly stages so
 			// two full copies of the IR are never live at once.
-			if (!context.options.keepSession && !context.livePatching && !context.describesRuntimeAbi()) {
+			if (retention.releaseGeneratedIrBeforePipeline) {
 				build.cached = [];
 				cached = [];
 				context.state.releaseGeneratedIr();
@@ -629,7 +630,7 @@ class FrontendIrAssemblyPhase {
 				}], context.options, meter, context.options.keepSession ? context.state.stageMemos : null,
 					context.state.classIds);
 			assembleInput = [];
-			if (!context.options.keepSession && !context.livePatching) {
+			if (retention.releasePipelineTablesAfterAssemble) {
 				build.objects = [];
 				objects = [];
 				build.initializers = [];
@@ -689,7 +690,7 @@ class FrontendIrAssemblyPhase {
 			passes.stageMemos = context.options.keepSession ? context.state.stageMemos : null;
 			// The generator's functions are the pipeline's input and only a next build reads them again: a build that keeps no
 			// session lets them go while the passes run, which then hold the only copy of the program.
-			if (!context.options.keepSession) {
+			if (retention.releaseCachedBeforeTargetPasses) {
 				build.cached = [];
 				cached = [];
 				context.state.releaseGeneratedIr();

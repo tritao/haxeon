@@ -508,8 +508,8 @@ class FrontendCompilation {
 				+ (context.parseBytes - build.parseBytesAtStart));
 		assembleSemantics(build);
 		PeakProbe.mark("semantic-assembly-done");
-		var dropsSyntax = !context.options.keepSession || context.releaseSyntaxAfterTyping;
-		if (lowerToIr && !context.options.keepSession && !build.indexSemantics) {
+		var retention = context.retentionPolicy(lowerToIr, build.indexSemantics);
+		if (retention.releaseParsesAfterAssembly) {
 			context.state.releaseParses();
 			context.moduleAnalyzer.releaseLookupParses();
 		}
@@ -518,11 +518,11 @@ class FrontendCompilation {
 		// A compile that keeps no session (or a one-shot store build that never compiles again in this process) lowers the typed
 		// program alone: syntax bodies are dead once typing ends, so their owners release them before typing's collection.
 		context.state.keepLifetimeGroups();
-		if (lowerToIr && !context.options.keepSession) {
+		if (retention.releaseBodiesAfterTyping) {
 			SemanticAssembly.releaseBodies(build.semanticAssembly);
 			context.state.releaseBodies();
 			context.moduleAnalyzer.releaseLookupParses();
-			if (!context.livePatching && !context.options.checkReuse) {
+			if (retention.releaseExpressionsAfterTyping) {
 				SemanticAssembly.releaseExpressions(build.semanticAssembly);
 				context.state.releaseExpressions();
 				releaseTypedMetadata(build.typedNew);
@@ -582,17 +582,17 @@ class FrontendCompilation {
 			PeakProbe.mark("typing-done");
 		}
 		// A compile that keeps no session (or a one-shot store build) assembles the IR from the typed program alone; syntax is dead.
-		if (dropsSyntax) {
+		if (retention.releaseSyntaxAfterTables) {
 			context.state.releaseSyntax();
 			context.moduleAnalyzer.releaseLookupParses();
 			// `--check-reuse` prunes afresh from the assembly's functions after the IR is made.
-			if (!context.options.checkReuse)
+			if (retention.releaseAssemblySyntaxAfterTables)
 				SemanticAssembly.releaseSyntax(build.semanticAssembly);
 		}
 		FrontendIrAssemblyPhase.assembleTables(build);
 		PeakProbe.mark("tables-done");
 		// The IR is made from the tables from here on: a compile that keeps no session lets the typed program go.
-		if (!context.options.keepSession) {
+		if (retention.releaseTypedAfterTables) {
 			build.generator.releaseScratch();
 			build.typedNew = null;
 			context.state.lastTypedProgram = null;
