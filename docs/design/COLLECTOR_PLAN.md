@@ -685,6 +685,37 @@ across blocking FFI calls:
   `test-gc-lines.sh` with `HL_GC_LINES_VERIFY=1` PASS on `HL_GC_LINES=ON`, and the 1,138-source self-compile stays
   byte-identical (`21.27 s` wall, `0.05–0.06%` pinned blocks, zero `mark_ms` regression).
 
+#### Progress (2026-12-10, Slice 3: move-everything debug verifier `HL_GC_MOVE_STRESS=1`)
+
+Implemented the stop-the-world forwarding and pointer-fixup engine in `vendor/hashlink/src/gc_move.c` (with page-list
+evacuation isolation helpers `gc_allocator_evac_begin`/`end` in `allocator.c`, exported `hlt_map` in `std/maps.c`, and
+`hl_gc_move_stress_moved_count` in `hl.h`), gated behind `HL_GC_MOVE_STRESS=1` (`=2` logs per-collection stats; zero
+overhead when off):
+
+- **Pass 1 (pin discovery)**: pins blocks reached from conservative stacks/registers/`gc_pinned_lists`, explicit
+  `hl_gc_pin` entries, unlayouted/conservative blocks (`MEM_KIND_RAW`, `MEM_KIND_FINALIZER`, `HARRAY`), interior heap
+  pointers (`p != block_start`), heap-resident `hl_type` / root holders, and `HVIRTUAL` derived field targets
+  (`v->value`, `vdynobj->raw_data`/`values`, `hl_vfields`).
+- **Pass 2 (evacuation & poisoning)**: isolates fresh destination pages via `gc_allocator_evac_begin`/`end` so
+  evacuation never touches source pages, copies every unpinned movable block onto a fresh page (preserving
+  `owner_class`, `page_kind`, young card old-marks, and identity hashes via `hl_gc_move_record_relocation`), unmarks the
+  old copy, and poisons old payload bytes with `0xDF` (zeroing word 0 of `MEM_KIND_DYNAMIC` so stale conservative stack
+  words safely skip dead blocks while any live dereference fails loudly).
+- **Pass 3 (fixup)**: rewrites every exact root (`gc_roots`) and precise heap pointer slot (sharing the exact
+  `gc_flush_mark` layout decoder) plus `t_map`'s derived interior pointer `nexts` when `cells` moves.
+- **Verification (Phase 4 gate passed)**:
+  - Added `tests/native/gc_move_stress.c` + `tests/integration/test-gc-move-stress.sh` (proving 429 blocks moved across 3
+    collections with `ObjectMap`, `IntMap`, `vdynobj`, closures, pointer arrays, `hl_ptr_compare`, and `hl_gc_pin`
+    staying intact on both default VM and `HL_GC_LINES=ON` under `HL_GC_YOUNG=0` and `1`).
+  - All **14** default-VM GC & JIT integration tests PASS under `HL_GC_MOVE_STRESS=1` (including 4-thread
+    `test-gc-native-threads.sh` under `HL_GC_YOUNG=1 HL_GC_YOUNG_VERIFY=2`).
+  - `tests/integration/test-gc-lines.sh` PASSES under `HL_GC_LINES_VERIFY=1 HL_GC_MOVE_STRESS=1`.
+  - **Full 1,138-source self-compile under `HL_GC_MOVE_STRESS=2`**:
+    - Default VM: **20,847,994 live objects moved** (`99.97%` of live blocks at GC #1–4), **35,650,888 pointers
+      rewritten**, **100% byte-identical** `.hl` output.
+    - `HL_GC_LINES=ON` (`HL_GC_LINES_VERIFY=1`): **21,703,966 live objects moved**, **37,465,368 pointers rewritten**,
+      **100% byte-identical** `.hl` output.
+
 Estimate: 4–6 weeks; the layout work is larger than first written.
 
 ### Decision point after phase 4
