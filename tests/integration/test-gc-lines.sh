@@ -31,6 +31,10 @@ run default gc-lines "blocks checked"
 run young gc-lines "blocks checked" HL_GC_YOUNG=1 HL_GC_YOUNG_TRIGGER=262144
 run stress gc-lines "blocks checked" HL_GC_STRESS=89
 run young gc-card-stores "stores checked" HL_GC_YOUNG=1 HL_GC_YOUNG_VERIFY=2 HL_GC_YOUNG_TRIGGER=262144
+HL_GC_LINES_VERIFY=1 HL_JIT_TEST_VM="$hl" bash "$root/tests/integration/test-jit-inline-allocation.sh" >"$work/jit-inline.log" 2>&1 ||
+	{ cat "$work/jit-inline.log" >&2; echo "FAIL: JIT inline allocation on line pages" >&2; exit 1; }
+HL_GC_LINES_VERIFY=1 HL_JIT_TEST_VM="$hl" bash "$root/tests/integration/test-jit-boxed-allocation.sh" >"$work/jit-box.log" 2>&1 ||
+	{ cat "$work/jit-box.log" >&2; echo "FAIL: JIT boxed allocation on line pages" >&2; exit 1; }
 compiler=$("$root/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)
 mode=$("$root/scripts/haxeon" dev tool-build-mode)
 (cd "$root" && find src lib/portable stdlib -name '*.hx' | LC_ALL=C sort) >"$work/sources.txt"

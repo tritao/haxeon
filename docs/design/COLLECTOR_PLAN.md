@@ -562,9 +562,17 @@ mark loop is unchanged. Slices, each with `HL_GC_LINES_VERIFY` and a byte-identi
    verify failure on the `test-gc-*` scripts, a UI soak and the self-compile; self-compile cycles and instructions
    unchanged (+0.07%); medium-block pages about 230 MB against 238 MB at the self-compile's last collection.
 2. The small classes: thread buffers that bump through holes of free lines, one per kind, and the JIT's inline
-   allocation on them. This is where the space is: at the self-compile's last collection the 24 to 40 byte classes map
-   935 MB for 153 MB live.
-3. The other kinds, finalizers last.
+   allocation on them. Done behind `HL_GC_LINES`: fixed 64 KB line pages (no page growth), line-aligned TLAB runs
+   (`gc_allocator_alloc_line_run`) with lock-free `starts`/`ends` bit-sets in C (`gc_lines_mark_extent`) and JIT
+   (`emit_small_alloc` on x86-64 via 16-bit `BTS` and AArch64 via byte `LDRB/ORR/STRB`), a separate overflow cursor
+   (`gc_short_pages`) for medium blocks (264 B to 8 KB), mark-driven flush (`gc_lines_flush`), and inline
+   `gc_lines_units_fast`.
+3. The other kinds, finalizers last. `MEM_KIND_DYNAMIC`, `MEM_KIND_RAW`, and `MEM_KIND_NOPTR` all route to line pages
+   behind `HL_GC_LINES`; finalizers remain on size-table pages. Verified with `HL_GC_LINES_VERIFY=1` across `gc-lines`
+   (small + medium objects/bytes under default, young, and stress=89), `gc-card-stores` (young + verify=2),
+   `test-jit-inline-allocation.sh`, `test-jit-boxed-allocation.sh`, and a byte-identical self-compile (mapped heap at
+   peak collection 4: 1279 MB vs 1373 MB default, -94 MB; peak RSS 1274–1403 MB vs 1389 MB default; wall time 23.8 s
+   vs 19.9 s default, with mark-time overhead remaining to optimize before slice 4).
 4. Line pages by default; the size classes, their thread-buffer slots and the variable pages deleted.
 
 Measured first, beside slice 2: how much of the space held is page size rather than size classes. Small-class pages
