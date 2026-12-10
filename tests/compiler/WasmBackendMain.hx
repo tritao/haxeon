@@ -57,8 +57,9 @@ class WasmBackendMain {
 					throw "unreachable closure casts must not generate adapters";
 				default:
 			}
-		var modeProgram = Frontend.compile("function main():Int return 42;");
 		for (target in [Wasm32, WasmGc]) {
+			var modeProgram = Frontend.compile("function main():Int return 42;",
+				target == Wasm32 ? "wasm32" : "wasm-gc");
 			var release = new WasmBackend().compile(modeProgram, {
 				target: target,
 				debugNames: true,
@@ -76,7 +77,8 @@ class WasmBackendMain {
 		WasmTypeIdPlanMain.run();
 		ValueDynamicEqualityInterpreterMain.run();
 		var allocationProgram = Frontend.compile("class Box { public var value:Int; "
-			+ "public function new(value:Int) this.value = value; } function main():Int return new Box(42).value;"),
+			+ "public function new(value:Int) this.value = value; } function main():Int return new Box(42).value;",
+			"wasm-gc"),
 			allocationDisabled = new WasmBackend().compile(allocationProgram, {
 				target: WasmGc,
 				debugNames: true
@@ -235,7 +237,7 @@ class WasmBackendMain {
 		if (fieldReads != 1 || holderChecks != 1)
 			throw "A nested scalar field read needs one field access and one holder check";
 		var scalarPatchProgram = Frontend.compile("struct V { public var x:Int; } "
-			+ "function keep(v:V):V return v; function main():Int return keep(new V(42)).x;"),
+			+ "function keep(v:V):V return v; function main():Int return keep(new V(42)).x;", "wasm-gc"),
 			scalarPatchBackend = new WasmBackend(),
 			scalarPatchBase = scalarPatchBackend.compilePatchBase(scalarPatchProgram,
 				{
@@ -286,7 +288,7 @@ class WasmBackendMain {
 		var rawPointerBuilder = new IrBuilder();
 		rawPointerBuilder.returnValue(rawPointerBuilder.cNativeCall("inspect_raw_pointer",
 			[rawPointerBuilder.argument("address", RawPtr)], RawPtr));
-		var rawPointerProgram = Frontend.compile("function main():Int return 42;");
+		var rawPointerProgram = Frontend.compile("function main():Int return 42;", "wasm-gc");
 		rawPointerProgram.entryPoint = "main";
 		rawPointerProgram.functions = [
 			rawPointerBuilder.finish("main", RawPtr, Ordinary)
@@ -447,7 +449,8 @@ class WasmBackendMain {
 			if (manyLiveReferences[index] != manyRootArguments[index].id)
 				throw "Wasm GC-root bitsets did not preserve deterministic reference ordering";
 		var referenceProgram =
-			Frontend.compile("function sum(value:Int):Int { var result = 0; while (value > 0) { result = result + value; value = value - 1; } return result; } function main():Int return sum(3);");
+			Frontend.compile("function sum(value:Int):Int { var result = 0; while (value > 0) { result = result + value; value = value - 1; } return result; } function main():Int return sum(3);",
+			"wasm32");
 		var visitedRootFunctions:Array<String> = [];
 		var streamedRoots = WasmGcRoots.encodeAndVisit(referenceProgram,
 			(fn, _) -> visitedRootFunctions.push(fn.name));
@@ -552,7 +555,7 @@ class WasmBackendMain {
 			.run("main") != 42)
 			throw "The SSA interpreter must preserve inherited object fields";
 		var first = compile("function main():Int return 40 + 2;");
-		var neutralProgram = Frontend.compile(File.getContent("tests/programs/wasm-runtime-neutral.hx")),
+		var neutralProgram = Frontend.compile(File.getContent("tests/programs/wasm-runtime-neutral.hx"), "wasm32"),
 			neutralProfile = new WasmBackend().compile(neutralProgram, {
 				target: Wasm32,
 				debugNames: true,
@@ -649,7 +652,8 @@ class WasmBackendMain {
 		if (int64FlagsWasm.bytes.length < 8 || int64FlagsWasm.bytes.get(0) != 0 || int64FlagsWasm.bytes.get(1) != 97)
 			throw "Wasm Int64 flag operations failed to lower into a module";
 		var memoryStats = new WasmBackend()
-			.compile(Frontend.compile("function main():Int { var values = [1, 2, 3]; return values.length; }"),
+			.compile(Frontend.compile("function main():Int { var values = [1, 2, 3]; return values.length; }",
+			"wasm32"),
 			{
 				target: Wasm32,
 				debugNames: true,
@@ -749,7 +753,8 @@ class WasmBackendMain {
 
 	static function compileGcObjectProgram():haxe.io.Bytes {
 		var source = File.getContent("tests/programs/wasm-gc-objects.hx"),
-			bytes = new WasmBackend().compile(Frontend.compile(source), {target: WasmGc, debugNames: true}).bytes;
+			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
+				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
 			"__haxeon_alloc",
 			"__haxeon_gc_mark",
@@ -764,7 +769,8 @@ class WasmBackendMain {
 
 	static function compileGcArrayProgram():haxe.io.Bytes {
 		var source = File.getContent("tests/programs/wasm-gc-arrays.hx"),
-			bytes = new WasmBackend().compile(Frontend.compile(source), {target: WasmGc, debugNames: true}).bytes;
+			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
+				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
 			"__haxeon_alloc",
 			"__haxeon_gc_mark",
@@ -779,7 +785,8 @@ class WasmBackendMain {
 
 	static function compileGcEnumProgram():haxe.io.Bytes {
 		var source = File.getContent("tests/programs/wasm-gc-enums.hx"),
-			bytes = new WasmBackend().compile(Frontend.compile(source), {target: WasmGc, debugNames: true}).bytes;
+			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
+				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
 			"__haxeon_alloc",
 			"__haxeon_gc_mark",
@@ -794,7 +801,8 @@ class WasmBackendMain {
 
 	static function compileGcClosureProgram():haxe.io.Bytes {
 		var source = File.getContent("tests/programs/wasm-gc-closures.hx"),
-			bytes = new WasmBackend().compile(Frontend.compile(source), {target: WasmGc, debugNames: true}).bytes;
+			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
+				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
 			"__haxeon_alloc",
 			"__haxeon_gc_mark",
@@ -809,7 +817,7 @@ class WasmBackendMain {
 
 	static function compileGcDynamicProgram():haxe.io.Bytes {
 		var source = File.getContent("tests/programs/wasm-gc-dynamic.hx"),
-			program = Frontend.compile(source);
+			program = Frontend.compile(source, "wasm-gc");
 		var bytes = new WasmBackend().compile(program, {target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
 			"__haxeon_alloc",
@@ -825,7 +833,8 @@ class WasmBackendMain {
 
 	static function compileGcNativePointerReflectProgram():haxe.io.Bytes {
 		var source = File.getContent("tests/programs/wasm-gc-native-pointer-reflect.hx"),
-			bytes = new WasmBackend().compile(Frontend.compile(source), {target: WasmGc, debugNames: true}).bytes;
+			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
+				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
 			"__haxeon_alloc",
 			"__haxeon_gc_mark",
@@ -840,7 +849,8 @@ class WasmBackendMain {
 
 	static function compileGcExceptionProgram():haxe.io.Bytes {
 		var source = File.getContent("tests/programs/wasm-gc-exceptions.hx"),
-			bytes = new WasmBackend().compile(Frontend.compile(source), {target: WasmGc, debugNames: true}).bytes;
+			bytes = new WasmBackend().compile(Frontend.compile(source, "wasm-gc"),
+				{target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
 			"__haxeon_alloc",
 			"__haxeon_gc_mark",
@@ -855,7 +865,7 @@ class WasmBackendMain {
 
 	static function compileGcStringProgram():haxe.io.Bytes {
 		var source = File.getContent("tests/programs/wasm-gc-strings.hx"),
-			program = Frontend.compile(source);
+			program = Frontend.compile(source, "wasm-gc");
 		var bytes = new WasmBackend().compile(program, {target: WasmGc, debugNames: true}).bytes;
 		for (forbidden in [
 			"__haxeon_alloc",

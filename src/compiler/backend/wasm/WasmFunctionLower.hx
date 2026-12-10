@@ -630,10 +630,10 @@ class WasmFunctionLower {
 
 	/** Fails a runtime check with `failure`: throws its message, or traps in a module without exceptions. */
 	function trapOrThrow(failure:WasmRuntimeFailure, extraIfs:Int = 0):Array<WasmInstruction> {
-		var tag = context.exceptionTag, message = context.representation.values.failureMessage(failure);
-		if (tag != null) return message.concat([Throw(tag)]);
+		var tag = context.exceptionTag;
+		if (tag != null) return context.representation.values.failureMessage(failure).concat([Throw(tag)]);
 		if (!context.runtimeNeutral || context.exceptionState == null) return [Unreachable];
-		return message.concat([
+		return context.representation.values.failureMessage(failure).concat([
 			GlobalSet(requiredPendingExceptionValue()),
 			I32Const(1),
 			GlobalSet(requiredPendingExceptionFlag()),

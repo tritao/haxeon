@@ -212,18 +212,24 @@ class ExpressionTyper {
 			case KPostfixIncrement:
 				typeColumnarPostfixIncrementId(body, id, scope);
 			case KHexBitsLiteral:
+				var bits = body.exprArg0At(id);
 				var litExpected = expectedType;
 				switch litExpected {
 					case TNullable(element = TNativeScalar(_) | TInt64): litExpected = element;
 					default:
 				}
-				var value = body.exprArg0At(id);
-				var type = switch litExpected {
-					case TInt64: TInt64;
-					case TNativeScalar(name) if (name != "f32"): litExpected;
-					case _: TInt;
-				};
-				b.emitIntLiteral(value, type, span);
+				var wide = litExpected == null ? null : takesHexValue(compiler.types.Monomorphs.follow(litExpected));
+				if (wide != null) {
+					b.encodeExpr(unsignedHexLiteral(bits, wide, span));
+				} else {
+					var type = switch litExpected {
+						case TInt64: TInt64;
+						case TNativeScalar(name) if (name != "f32"): litExpected;
+						case _: TInt;
+					};
+					requireFits(bits, type, span);
+					b.emitIntLiteral(bits, type, span);
+				}
 			case KInt64Literal:
 				var litExpected = expectedType;
 				switch litExpected {

@@ -2688,7 +2688,7 @@ class IrBodyLowering {
 					if (builder.isTerminated())
 						return right;
 					builder.equal(left, right);
-				} else if (aType == TString && bType == TString) {
+				} else if (aType == TString && bType == TString && !isNullExpr(body, a) && !isNullExpr(body, b)) {
 					var left = lowerExpr(gen, body, a, builder, localTypes);
 					if (builder.isTerminated())
 						return left;

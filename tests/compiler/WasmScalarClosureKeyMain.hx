@@ -14,6 +14,7 @@ class WasmScalarClosureKeyMain {
 	static function plan(exposed:Bool, nullable:Bool = false):WasmScalarAbi {
 		var compiler = new Compiler("stdlib");
 		compiler.configure("scalar-key", "scalar-key", BackendTargets.defines("wasm32"));
+		compiler.options = new compiler.CompileOptions({inlining: false});
 		var boundary = exposed ? '@:expose function boundary(f:R->Int->Int):Int return 42;' : '';
 		compiler.update("Main.hx", 'struct R { public var x:Int; public function new(x:Int) this.x=x; } '
 			+ 'function apply(f:R->Int->Int):Int return f(new R(40),2); '
