@@ -99,7 +99,7 @@ class IrStageFacts extends QueryKindBase {
 		super("ir-stage-facts");
 		this.table = table;
 		if (table != null)
-			keyIdentity = compiler.query.QueryStore.QueryKeyIdentity.byName(factName, factOf);
+			keyIdentity = compiler.query.QueryStore.QueryKeyIdentity.unnamed();
 	}
 
 	override function supportsLazyLoad():Bool
@@ -107,20 +107,6 @@ class IrStageFacts extends QueryKindBase {
 
 	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
 		return table;
-
-	/** Divides a fact's space, kind and key in the name a store gives it: no stage's name holds it. */
-	static inline final NAME_PART_END = "\n";
-
-	function factName(id:Int):String
-		return spaceNames[spaceOf[id]] + NAME_PART_END + kinds[id] + NAME_PART_END + keys[id];
-
-	function factOf(name:String):Int {
-		var spaceEnd = name.indexOf(NAME_PART_END), kindEnd = name.indexOf(NAME_PART_END, spaceEnd + 1);
-		var kind = spaceEnd < 0 || kindEnd < 0 ? null : Std.parseInt(name.substring(spaceEnd + 1, kindEnd));
-		if (kind == null || kind < 0)
-			throw new compiler.core.InternalError("invalid fact name in query store");
-		return rawId(spaceFor(name.substr(0, spaceEnd)), kind, name.substr(kindEnd + 1));
-	}
 
 	/** The space of `stage`, made the first time it is named. */
 	function spaceFor(stage:String):Int {
@@ -385,9 +371,13 @@ class IrStageFacts extends QueryKindBase {
 	 * the last segment (all of them for a whole store, `since` 0).
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
-		var identity = keyIdentity, table = this.table;
-		if (identity == null || table == null)
+		var table = this.table;
+		if (keyIdentity == null || table == null)
 			return;
+		// Local space table: each stage name is written once per section and referenced by dense section-local index.
+		output.int(spaceNames.length);
+		for (name in spaceNames)
+			output.text(name);
 		output.int(spaceOf.length);
 		var written = [];
 		for (id in 0...spaceOf.length) {
@@ -396,7 +386,9 @@ class IrStageFacts extends QueryKindBase {
 				continue;
 			}
 			output.int(1);
-			identity.write(id, output);
+			output.int(spaceOf[id]);
+			output.int(kinds[id]);
+			output.text(keys[id]);
 			if (changes[id] > since)
 				written.push(id);
 		}
@@ -436,13 +428,25 @@ class IrStageFacts extends QueryKindBase {
 	var loadedIds:Array<Int> = [];
 
 	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {
-		var identity = keyIdentity;
-		if (identity == null)
+		if (keyIdentity == null)
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
+		var spaceCount = input.int();
+		if (spaceCount < 0 || spaceCount > QueryRead.KEY_MASK + 1)
+			throw new compiler.core.InternalError("invalid fact space count in query store");
+		var loadedSpaces = [for (_ in 0...spaceCount) spaceFor(input.text())];
 		var count = input.int();
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
-		loadedIds = [for (_ in 0...count) input.int() == 0 ? -1 : identity.read(input)];
+		loadedIds = [for (_ in 0...count) {
+			if (input.int() == 0)
+				-1;
+			else {
+				var spaceIdx = input.int(), kind = input.int(), key = input.text();
+				if (spaceIdx < 0 || spaceIdx >= loadedSpaces.length || kind < 0)
+					throw new compiler.core.InternalError("invalid fact key in query store");
+				rawId(loadedSpaces[spaceIdx], kind, key);
+			}
+		}];
 		loadedMemosAt = input.tell();
 	}
 

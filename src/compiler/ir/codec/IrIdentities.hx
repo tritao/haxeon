@@ -205,13 +205,18 @@ class IrIdentityReader {
 	final bytes:Bytes;
 	final offsets:Array<Int>;
 	final lengths:Array<Int>;
-	final strings:Array<Null<String>>;
+	final stringCount:Int;
+	final typeCount:Int;
+	final symbolCount:Int;
+	final anchorCount:Int;
+	final positionCount:Int;
 
-	// This process's id of each entry, or -1 until it is first asked for.
-	final types:Array<Int>;
-	final symbols:Array<Int>;
-	final anchors:Array<Int>;
-	final positions:Array<Int>;
+	// Lazily allocated on first access per table so a restarted build that decodes 0 bodies allocates nothing for unused tables.
+	var strings:Null<Array<Null<String>>> = null;
+	var types:Null<Array<Int>> = null;
+	var symbols:Null<Array<Int>> = null;
+	var anchors:Null<Array<Int>> = null;
+	var positions:Null<Array<Int>> = null;
 
 	/** The table `IrIdentityWriter.toBytes` wrote. */
 	public static function of(bytes:Bytes):IrIdentityReader {
@@ -231,31 +236,37 @@ class IrIdentityReader {
 		this.lengths = lengths;
 		if (lengths[IrBodyCodec.POSITION_TABLE] % IrBodyCodec.POSITION_STRIDE != 0)
 			throw new InternalError("Invalid IR position table");
-		strings = [for (_ in 0...lengths[IrBodyCodec.STRING_ENDS]) null];
-		types = [for (_ in 0...lengths[IrBodyCodec.TYPE_ENDS]) -1];
-		symbols = [for (_ in 0...lengths[IrBodyCodec.SYMBOLS]) -1];
-		anchors = [for (_ in 0...lengths[IrBodyCodec.ANCHORS]) -1];
-		positions = [for (_ in 0...Std.int(lengths[IrBodyCodec.POSITION_TABLE] / IrBodyCodec.POSITION_STRIDE)) -1];
+		stringCount = lengths[IrBodyCodec.STRING_ENDS];
+		typeCount = lengths[IrBodyCodec.TYPE_ENDS];
+		symbolCount = lengths[IrBodyCodec.SYMBOLS];
+		anchorCount = lengths[IrBodyCodec.ANCHORS];
+		positionCount = Std.int(lengths[IrBodyCodec.POSITION_TABLE] / IrBodyCodec.POSITION_STRIDE);
 	}
 
 	public function text(index:Int):String {
-		if (index < 0 || index >= strings.length)
+		if (index < 0 || index >= stringCount)
 			throw new InternalError('IR body names string $index, which it does not have');
-		var known = strings[index];
+		var cache = strings;
+		if (cache == null)
+			strings = cache = [for (_ in 0...stringCount) null];
+		var known = cache[index];
 		if (known != null)
 			return known;
 		var start = index == 0 ? 0 : int(IrBodyCodec.STRING_ENDS, index - 1), end = int(IrBodyCodec.STRING_ENDS, index);
 		if (start < 0 || end < start || end > lengths[IrBodyCodec.STRING_BYTES])
 			throw new InternalError("Invalid IR body string table");
 		var text = bytes.getString(offsets[IrBodyCodec.STRING_BYTES] + start, end - start);
-		strings[index] = text;
+		cache[index] = text;
 		return text;
 	}
 
 	public function type(index:Int):Int {
-		if (index < 0 || index >= types.length)
+		if (index < 0 || index >= typeCount)
 			throw new InternalError('IR body names type $index, which it does not have');
-		var known = types[index];
+		var cache = types;
+		if (cache == null)
+			types = cache = [for (_ in 0...typeCount) -1];
+		var known = cache[index];
 		if (known >= 0)
 			return known;
 		var start = index == 0 ? 0 : int(IrBodyCodec.TYPE_ENDS, index - 1), end = int(IrBodyCodec.TYPE_ENDS, index);
@@ -268,53 +279,67 @@ class IrIdentityReader {
 		if (input.position != end - start)
 			throw new InternalError("Trailing IR body type data");
 		var id = IrTypeIds.id(type);
-		types[index] = id;
+		cache[index] = id;
 		return id;
 	}
 
 	public function symbol(index:Int):Int {
-		if (index < 0 || index >= symbols.length)
+		if (index < 0 || index >= symbolCount)
 			throw new InternalError('IR body names symbol $index, which it does not have');
-		var known = symbols[index];
+		var cache = symbols;
+		if (cache == null)
+			symbols = cache = [for (_ in 0...symbolCount) -1];
+		var known = cache[index];
 		if (known >= 0)
 			return known;
 		var id = IrSymbol.of(text(int(IrBodyCodec.SYMBOLS, index))).id;
-		symbols[index] = id;
+		cache[index] = id;
 		return id;
 	}
 
 	public function anchor(index:Int):Int {
-		if (index < 0 || index >= anchors.length)
+		if (index < 0 || index >= anchorCount)
 			throw new InternalError('IR body names anchor $index, which it does not have');
-		var known = anchors[index];
+		var cache = anchors;
+		if (cache == null)
+			anchors = cache = [for (_ in 0...anchorCount) -1];
+		var known = cache[index];
 		if (known >= 0)
 			return known;
 		var text = text(int(IrBodyCodec.ANCHORS, index)), separator = text.indexOf("\n");
 		if (separator <= 0)
 			throw new InternalError("Invalid IR source anchor");
 		var id = compiler.core.SourceAnchor.of(text.substr(0, separator), text.substr(separator + 1)).id;
-		anchors[index] = id;
+		cache[index] = id;
 		return id;
 	}
 
-	public function position(index:Int):IrPosition {
-		if (index < 0 || index >= positions.length)
-			throw new InternalError('IR body names position $index, which it does not have');
-		var known = positions[index];
-		if (known >= 0)
-			return IrPosition.ofInt(known);
-		var at = index * IrBodyCodec.POSITION_STRIDE, flags = int(IrBodyCodec.POSITION_TABLE, at);
+	/** Decodes entry `index` of a `POSITION_TABLE` at byte offset `tableOffset` in `source`, resolving anchors and reasons in `identities`. */
+	@:allow(compiler.ir.codec)
+	static function decodePosition(source:Bytes, tableOffset:Int, index:Int, identities:IrIdentityReader):IrPosition {
+		var base = tableOffset + index * IrBodyCodec.POSITION_STRIDE * 4;
+		var flags = source.getInt32(base);
 		if (flags < 0 || flags > 7)
 			throw new InternalError("Invalid IR position flags");
-		var reason = flags & IrBodyCodec.GENERATED != 0 ? text(int(IrBodyCodec.POSITION_TABLE, at + 1)) : null;
-		inline function field(offset:Int):Int
-			return int(IrBodyCodec.POSITION_TABLE, at + offset);
-		var position = flags & IrBodyCodec.LOCATED == 0 ? IrPosition.make(false, 0, 0, 0, 0, 0, 0, 0, false,
-			reason) : IrPosition.make(true, anchor(field(2)), field(3), field(4), field(5), field(6), field(7),
-			field(8),
-			flags & IrBodyCodec.GENERATED_TEXT != 0, reason);
-		positions[index] = position.toInt();
-		return position;
+		var reason = flags & IrBodyCodec.GENERATED != 0 ? identities.text(source.getInt32(base + 4)) : null;
+		return flags & IrBodyCodec.LOCATED == 0 ? IrPosition.make(false, 0, 0, 0, 0, 0, 0, 0, false,
+			reason) : IrPosition.make(true, identities.anchor(source.getInt32(base + 8)), source.getInt32(base + 12),
+			source.getInt32(base + 16), source.getInt32(base + 20), source.getInt32(base + 24),
+			source.getInt32(base + 28), source.getInt32(base + 32), flags & IrBodyCodec.GENERATED_TEXT != 0, reason);
+	}
+
+	public function position(index:Int):IrPosition {
+		if (index < 0 || index >= positionCount)
+			throw new InternalError('IR body names position $index, which it does not have');
+		var cache = positions;
+		if (cache == null)
+			positions = cache = [for (_ in 0...positionCount) -1];
+		var known = cache[index];
+		if (known >= 0)
+			return IrPosition.ofInt(known);
+		var pos = decodePosition(bytes, offsets[IrBodyCodec.POSITION_TABLE], index, this);
+		cache[index] = pos.toInt();
+		return pos;
 	}
 
 	inline function int(section:Int, index:Int):Int

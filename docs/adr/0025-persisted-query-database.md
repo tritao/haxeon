@@ -222,6 +222,11 @@ name resolution and 0.17 s of position interning, and 0.45 s of a 1.3 s save. Tw
 
 Per-block integrity checks replace the whole-file checksum with the same format change.
 
+*Slice 1 (format v27)*: `IrStageFacts` uses a section-local space table with structured `(spaceIndex, kind, key)` keys instead
+of concatenating synthetic `space\nkind\nkey` strings into the segment name table; `IrFunctionTable.load` reads the shared IR
+identity table in place (`bytesInPlace`) with lazy per-table caches in `IrIdentityReader` (allocating nothing for unread tables
+such as positions/symbols/anchors on a 0-decoded-body restart) and a dense `loadedVersions` array in place of a hash map.
+
 ## Measurements
 
 Taken 2026-12-04 on Linux x86-64, the compiler on the HashLink VM (JIT), pinned to one performance core, compiling its own

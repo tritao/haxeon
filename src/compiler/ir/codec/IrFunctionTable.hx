@@ -33,7 +33,8 @@ class IrFunctionTable extends QueryObjectTable {
 	 */
 	var versions:Array<Int> = [];
 
-	var loadedVersions = new Map<Int, Int>();
+	/** While a segment loads: by saved `IrFunction.version`, its loaded function number + 1 (0 for unset). */
+	var loadedVersions:Array<Int> = [];
 
 	var next = 0;
 	var nextBody = 0;
@@ -135,6 +136,19 @@ class IrFunctionTable extends QueryObjectTable {
 		output.int(version);
 	}
 
+	inline function setLoadedVersion(version:Int, number:Int):Void {
+		if (version >= loadedVersions.length) {
+			var old = loadedVersions.length;
+			loadedVersions.resize(version + 1 + (version >> 2));
+			for (i in old...loadedVersions.length)
+				loadedVersions[i] = 0;
+		}
+		loadedVersions[version] = number + 1;
+	}
+
+	inline function loadedVersionNumber(version:Int):Int
+		return version > 0 && version < loadedVersions.length ? loadedVersions[version] - 1 : -1;
+
 	/**
 	 * The version of the loaded function `version` (written by `version`) named in the segment being loaded, or 0 when the store
 	 * does not hold that function.
@@ -143,8 +157,8 @@ class IrFunctionTable extends QueryObjectTable {
 		var version = input.int();
 		if (version <= 0)
 			return version;
-		var number = loadedVersions.get(version);
-		return number == null ? 0 : loadedAt(number).version;
+		var number = loadedVersionNumber(version);
+		return number < 0 ? 0 : loadedAt(number).version;
 	}
 
 	/** The loaded function `version` (written by `version`) names in the segment being loaded, or null when the store does not hold it. */
@@ -152,8 +166,8 @@ class IrFunctionTable extends QueryObjectTable {
 		var version = input.int();
 		if (version <= 0)
 			return null;
-		var number = loadedVersions.get(version);
-		return number == null ? null : loadedAt(number);
+		var number = loadedVersionNumber(version);
+		return number < 0 ? null : loadedAt(number);
 	}
 
 	/** The function numbered `number` in the store being loaded, from this segment or an earlier one. */
@@ -270,7 +284,7 @@ class IrFunctionTable extends QueryObjectTable {
 			bodies.push(input.bytesInPlace());
 		}
 		var headersBytes = input.bytesInPlace();
-		var identities = IrIdentityReader.of(input.bytes());
+		var identities = IrIdentityReader.of(input.bytesInPlace());
 		reading = identities;
 		var headerPos = 0, headersLength = headersBytes.length;
 		for (index in 0...bodyCount) {
@@ -302,12 +316,12 @@ class IrFunctionTable extends QueryObjectTable {
 			loaded.push(fn);
 		}
 		next = loaded.length;
-		loadedVersions = new Map<Int, Int>();
+		loadedVersions = [];
 		for (_ in 0...input.int()) {
 			var version = input.int(), number = input.int();
-			if (number < 0 || number >= loaded.length)
+			if (version <= 0 || version > IrBodyCodec.MAX_COUNT || number < 0 || number >= loaded.length)
 				throw new InternalError("a query store segment maps a version to a function it does not hold");
-			loadedVersions.set(version, number);
+			setLoadedVersion(version, number);
 		}
 	}
 
@@ -327,7 +341,7 @@ class IrFunctionTable extends QueryObjectTable {
 		return {identities: reading, versions: loadedVersions};
 
 	override function restoreSegmentState(state:Dynamic):Void {
-		var saved:{identities:Null<IrIdentityReader>, versions:Map<Int, Int>} = state;
+		var saved:{identities:Null<IrIdentityReader>, versions:Array<Int>} = state;
 		reading = saved.identities;
 		loadedVersions = saved.versions;
 	}
@@ -335,7 +349,7 @@ class IrFunctionTable extends QueryObjectTable {
 	function finishLoad():Void {
 		loaded = [];
 		loadedBodies = [];
-		loadedVersions = new Map<Int, Int>();
+		loadedVersions = [];
 		reading = null;
 	}
 }
