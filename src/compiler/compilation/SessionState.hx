@@ -274,7 +274,7 @@ class SessionState {
 	public var declarationOwners(default, null):DeclarationOwners = new DeclarationOwners();
 
 	/**
-	 * Releases what only a next build would reuse, for a compile that keeps no session (`CompileOptions.keepSession`), before its
+	 * Releases what only a next build would reuse, governed by `BuildRetentionPolicy.releaseTypedAfterTables`, before the
 	 * backend: the modules' tokens, syntax trees, semantic models, typed and IR bodies and canonical declarations, the pipeline
 	 * snapshot, the typed and semantic programs and the caches. Diagnostics and warnings stay. The modules are changed in place, even
 	 * where the state they were copied from shares them: such a compile never returns to that state.
@@ -302,10 +302,10 @@ class SessionState {
 	}
 
 	/**
-	 * Releases the modules' generated IR functions, for a compile that keeps no session once its IR pipeline has its input: the
-	 * passes then hold the only copy of the program. The memos keyed by those functions are emptied with them, as their keys would
-	 * keep the functions alive, and so are the printers and boot functions kept with their inputs. Changes the modules and the
-	 * memos in place, as `releaseRetained` does.
+	 * Releases the modules' generated IR functions, governed by `BuildRetentionPolicy.releaseGeneratedIrBeforePipeline` and
+	 * `BuildRetentionPolicy.releaseCachedBeforeTargetPasses`: the passes then hold the only copy of the program. The memos keyed
+	 * by those functions are emptied with them, as their keys would keep the functions alive, and so are the printers and boot
+	 * functions kept with their inputs. Changes the modules and the memos in place, as `releaseRetained` does.
 	 */
 	public function releaseGeneratedIr():Void {
 		for (state in modules) {
@@ -326,8 +326,8 @@ class SessionState {
 	}
 
 	/**
-	 * Releases the modules' raw tokens, parses and semantic models once semantic assembly has canonicalized them, for a compile
-	 * that keeps no session and does not index semantics: typing reads the canonical program alone, and import suggestions on an
+	 * Releases the modules' raw tokens, parses and semantic models once semantic assembly has canonicalized them, governed by
+	 * `BuildRetentionPolicy.releaseParsesAfterAssembly`: typing reads the canonical program alone, and import suggestions on an
 	 * error re-parse on demand.
 	 */
 	public function releaseParses():Void {
@@ -349,10 +349,10 @@ class SessionState {
 	}
 
 	/**
-	 * Releases what dies when typing ends, for a compile that keeps no session (docs/adr/0038): every module's bodies, then its
-	 * tokens, parses and semantic models, and the semantic program's bodies. The declarations stay, without bodies, for
-	 * publication, pruning and live patching's parameter defaults; `releaseSyntax` lets the modules' go after. Changes the
-	 * modules in place, as `releaseRetained` does.
+	 * Releases what dies when typing ends, governed by `BuildRetentionPolicy.releaseBodiesAfterTyping` (docs/adr/0038): every
+	 * module's bodies, then its tokens, parses and semantic models, and the semantic program's bodies. The declarations stay,
+	 * without bodies, for publication, pruning and live patching's parameter defaults; `releaseSyntax` lets the modules' go after.
+	 * Changes the modules in place, as `releaseRetained` does.
 	 */
 	public function releaseBodies():Void {
 		var semantic = semanticProgram;
@@ -364,9 +364,8 @@ class SessionState {
 	}
 
 	/**
-	 * Releases declaration-level expressions (`defaultValue`, `initializer`, metadata arguments) once typing ends, when nothing
-	 * later reads them (plain builds without live patching or `--check-reuse`), so the `syntax` lifetime group's pages empty out
-	 * before publication.
+	 * Releases declaration-level expressions (`defaultValue`, `initializer`, metadata arguments) once typing ends, governed by
+	 * `BuildRetentionPolicy.releaseExpressionsAfterTyping`, so the `syntax` lifetime group's pages empty out before publication.
 	 */
 	public function releaseExpressions():Void {
 		declarationKeys.clear();
@@ -381,10 +380,10 @@ class SessionState {
 	}
 
 	/**
-	 * Releases the modules' tokens, syntax trees, semantic models and canonical declarations, for a compile that keeps no session
-	 * once typing is done: the IR is assembled from the typed program. What the session keeps of them for a next build goes too:
-	 * the names every module sees hold the parses, and the declaration keys the canonical declarations. Changes the modules and
-	 * those kinds in place, as `releaseRetained` does.
+	 * Releases the modules' tokens, syntax trees, semantic models and canonical declarations once typing and publication finish,
+	 * governed by `BuildRetentionPolicy.releaseSyntaxAfterTables`: the IR is assembled from the typed program. What the session
+	 * keeps of them for a next build goes too: the names every module sees hold the parses, and the declaration keys the
+	 * canonical declarations. Changes the modules and those kinds in place, as `releaseRetained` does.
 	 */
 	public function releaseSyntax():Void {
 		declarationKeys.clear();

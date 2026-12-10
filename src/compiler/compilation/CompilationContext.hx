@@ -55,8 +55,14 @@ class CompilationContext {
 	/** See `Compiler.meterPasses`. */
 	public final meterPasses:Bool;
 
-	/** See `Compiler.releaseSyntaxAfterTyping`. */
+	/** See `Compiler.releaseSyntaxAfterTyping` and `BuildRetentionPolicy`. */
 	public final releaseSyntaxAfterTyping:Bool;
+
+	/**
+	 * Retention and memory-release policy for this build's default `(lowers, buildSemanticModels)` flags.
+	 * Use `retentionPolicy(lowerToIr, indexSemantics)` when a frontend pass overrides `lowerToIr` or `indexSemantics`.
+	 */
+	public final retention:BuildRetentionPolicy;
 
 	public final backendOptions:Null<compiler.backend.Backend.BackendOptions>;
 
@@ -122,12 +128,24 @@ class CompilationContext {
 		backendOptions = owner.backendOptions;
 		options = owner.options;
 		liveFieldReserve = owner.liveFieldReserve;
+		retention = BuildRetentionPolicy.compute(options.keepSession, releaseSyntaxAfterTyping, livePatching,
+			options.checkReuse, buildSemanticModels, lowers, describesRuntimeAbi());
 		// A copy: the loader remembers the names no root holds, and each build probes again for those.
 		// Only builds that construct semantic models (IDE/language service) read retained token tables after parsing.
 		moduleAnalyzer = new ModuleAnalyzer(state.modules, state.types, natives, defines,
 			owner.backendTarget, owner.sourceLoader.copy(), buildSemanticModels,
 			state.declarationOwners, buildSemanticModels, options.scriptModule, options);
 	}
+
+	/**
+	 * Retention and memory-release policy for a frontend pass with explicit `lowerToIr` and `indexSemantics` flags.
+	 * Reuses `retention` when they match this context's defaults.
+	 */
+	public function retentionPolicy(lowerToIr:Bool, indexSemantics:Bool):BuildRetentionPolicy
+		return lowerToIr == lowers
+			&& indexSemantics == buildSemanticModels ? retention : BuildRetentionPolicy.compute(options.keepSession,
+			releaseSyntaxAfterTyping, livePatching, options.checkReuse, indexSemantics, lowerToIr,
+			describesRuntimeAbi());
 
 	/** A context with this one's configuration over `state`. */
 	public function over(state:SessionState):CompilationContext

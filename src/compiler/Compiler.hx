@@ -315,6 +315,7 @@ class Compiler {
 	/**
 	 * Release tokens, ASTs, semantic models and canonical declarations once typing finishes even when `options.keepSession` is on
 	 * (a one-shot `--query-store` build, `CompilerDriver.compileOnce`, whose store only persists typed products and IR memos).
+	 * Fed into `BuildRetentionPolicy.releaseSyntaxAfterTables`.
 	 */
 	public var releaseSyntaxAfterTyping = false;
 

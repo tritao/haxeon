@@ -1,0 +1,133 @@
+package compiler.compilation;
+
+/**
+ * Immutable retention and memory-release policy computed once per build from the build's mode flags
+ * (`keepSession`, `releaseSyntaxAfterTyping`, `livePatching`, `checkReuse`, `indexSemantics`, `lowerToIr`,
+ * `describesRuntimeAbi`).
+ *
+ * Centralizes every phase-boundary release decision so frontend and pipeline stages do not duplicate
+ * ad-hoc boolean combinations of session, live-patching, reuse-checking and store flags.
+ */
+final class BuildRetentionPolicy {
+	/**
+	 * Release raw tokens, ASTs, semantic models and lookup parses right after semantic assembly canonicalizes
+	 * the program (`SessionState.releaseParses`, `ModuleAnalyzer.releaseLookupParses`).
+	 *
+	 * Holds only on lowering builds that keep no session and do not index semantics
+	 * (`lowerToIr && !keepSession && !indexSemantics`): typing reads the canonical program alone (error import
+	 * suggestions re-parse on demand). Kept when `keepSession` is on (later builds reuse parses), when
+	 * `indexSemantics` is on (language service / semantic indexing reads tokens and models), or on analysis-only
+	 * builds (`!lowerToIr`).
+	 */
+	public final releaseParsesAfterAssembly:Bool;
+
+	/**
+	 * Release syntax function bodies (and parses) once typing finishes, before `PhaseCollections.end("typing")`
+	 * (`SemanticAssembly.releaseBodies`, `SessionState.releaseBodies`).
+	 *
+	 * Holds on lowering builds that keep no session (`lowerToIr && !keepSession`): publication lowers the typed
+	 * program alone, so syntax bodies are dead once typing ends and releasing them early lets the GC reclaim
+	 * syntax pages before publication. One-shot `--query-store` builds (`keepSession && releaseSyntaxAfterTyping`)
+	 * keep bodies until `releaseSyntaxAfterTables` so `TypingWarnings.publish` and incremental publication / store
+	 * persistence can still inspect them.
+	 */
+	public final releaseBodiesAfterTyping:Bool;
+
+	/**
+	 * Release declaration-level expressions (`defaultValue`, `initializer`, metadata arguments) alongside bodies
+	 * once typing finishes (`SemanticAssembly.releaseExpressions`, `SessionState.releaseExpressions`, typed
+	 * metadata expressions).
+	 *
+	 * Holds when `releaseBodiesAfterTyping && !livePatching && !checkReuse`: on plain non-session builds nothing
+	 * reads declaration expressions after typing, letting the `syntax` lifetime group empty out before
+	 * publication. Kept under `--live` (`livePatching`) because live patching still reads parameter default
+	 * expressions from `semanticProgram.signatures` during IR pipeline setup (`ir.parameterDefaults`), and kept
+	 * under `--check-reuse` (`checkReuse`) so reuse verification can re-inspect declaration expressions and keys.
+	 */
+	public final releaseExpressionsAfterTyping:Bool;
+
+	/**
+	 * Release module tokens, ASTs, semantic models, lookup parses and canonical declarations once typing and
+	 * publication finish and before IR table assembly (`SessionState.releaseSyntax`,
+	 * `ModuleAnalyzer.releaseLookupParses`).
+	 *
+	 * Holds on lowering builds that either keep no session or explicitly drop syntax after typing
+	 * (`lowerToIr && (!keepSession || releaseSyntaxAfterTyping)`). In particular, one-shot `--query-store` builds
+	 * (`CompilerDriver.compileOnce`, where `keepSession` is true so typed products and IR memos persist to the
+	 * store) release syntax here—after `TypingWarnings.publish` and publication, rather than before—because the
+	 * query store persists typed products, outlines and IR memos rather than raw syntax trees or canonical
+	 * declarations.
+	 */
+	public final releaseSyntaxAfterTables:Bool;
+
+	/**
+	 * Release the `SemanticAssemblyResult`'s canonical program and declarations alongside
+	 * `releaseSyntaxAfterTables` (`SemanticAssembly.releaseSyntax`).
+	 *
+	 * Holds when `releaseSyntaxAfterTables && !checkReuse`: `--check-reuse` keeps assembly syntax so it can run
+	 * fresh prune verification (`freshPrune`) against the assembly's canonical functions.
+	 */
+	public final releaseAssemblySyntaxAfterTables:Bool;
+
+	/**
+	 * Release the typed program, `TypedDeclarations`, incremental invalidation records, per-module typed units
+	 * and frontend publication scratch once IR tables are assembled (and `SessionState.releaseRetained` before
+	 * the backend).
+	 *
+	 * Holds on lowering builds that keep no session (`lowerToIr && !keepSession`): downstream IR pipeline and
+	 * backend phases read the IR tables and final IR alone. (Under `--live`, `semanticProgram`, outlines and
+	 * source texts still stay until the IR pipeline finishes reading parameter defaults and positional sources.)
+	 */
+	public final releaseTypedAfterTables:Bool;
+
+	/**
+	 * Release pre-pipeline generated IR (`build.cached`, `state.releaseGeneratedIr`) before
+	 * `IrProgramAssembler.assemble` runs its 30 assembly stages, so two full copies of the IR are never live at
+	 * once.
+	 *
+	 * Holds when `lowerToIr && !keepSession && !livePatching && !describesRuntimeAbi`: on a one-shot plain
+	 * HashLink build, nothing reads the pre-pipeline functions after `assemble` receives them. Kept when
+	 * `keepSession` is on (later builds reuse generated IR), when `livePatching` is on (positional places/sources
+	 * scan `cached` after `assemble`), or when `describesRuntimeAbi` is on (positional fingerprints scan `cached`
+	 * after `assemble`, e.g. Wasm or live builds).
+	 */
+	public final releaseGeneratedIrBeforePipeline:Bool;
+
+	/**
+	 * Clear the frontend's pre-assembly IR table arrays (`objects`, `initializers`, `canonicalObjects`,
+	 * `interfaces`, `enums`, `staticFields`, `irNatives`, `irCNatives`) right after `IrProgramAssembler.assemble`
+	 * returns.
+	 *
+	 * Holds when `lowerToIr && !keepSession && !livePatching`: once `assemble` produces the `IrProgram`, those
+	 * arrays are dead on non-session, non-live builds. Kept when `keepSession` or `livePatching` is on.
+	 */
+	public final releasePipelineTablesAfterAssemble:Bool;
+
+	/**
+	 * Release any remaining pre-pipeline generated IR (`build.cached`, `state.releaseGeneratedIr`) before
+	 * `IrPipeline.target.run` executes target passes, leaving the pipeline holding the only copy of the program.
+	 *
+	 * Holds on lowering builds that keep no session (`lowerToIr && !keepSession`): by this point positional
+	 * fingerprints (`describesRuntimeAbi`) and positional places/sources (`livePatching`) have already been
+	 * extracted from `cached`, so only a kept session will read the generator's functions again.
+	 */
+	public final releaseCachedBeforeTargetPasses:Bool;
+
+	public function new(keepSession:Bool, releaseSyntaxAfterTyping:Bool, livePatching:Bool, checkReuse:Bool,
+			indexSemantics:Bool, lowerToIr:Bool, describesRuntimeAbi:Bool) {
+		releaseParsesAfterAssembly = lowerToIr && !keepSession && !indexSemantics;
+		releaseBodiesAfterTyping = lowerToIr && !keepSession;
+		releaseExpressionsAfterTyping = releaseBodiesAfterTyping && !livePatching && !checkReuse;
+		releaseSyntaxAfterTables = lowerToIr && (!keepSession || releaseSyntaxAfterTyping);
+		releaseAssemblySyntaxAfterTables = releaseSyntaxAfterTables && !checkReuse;
+		releaseTypedAfterTables = lowerToIr && !keepSession;
+		releaseGeneratedIrBeforePipeline = lowerToIr && !keepSession && !livePatching && !describesRuntimeAbi;
+		releasePipelineTablesAfterAssemble = lowerToIr && !keepSession && !livePatching;
+		releaseCachedBeforeTargetPasses = lowerToIr && !keepSession;
+	}
+
+	public static function compute(keepSession:Bool, releaseSyntaxAfterTyping:Bool, livePatching:Bool, checkReuse:Bool,
+			indexSemantics:Bool, lowerToIr:Bool, describesRuntimeAbi:Bool):BuildRetentionPolicy
+		return new BuildRetentionPolicy(keepSession, releaseSyntaxAfterTyping, livePatching, checkReuse, indexSemantics,
+			lowerToIr, describesRuntimeAbi);
+}

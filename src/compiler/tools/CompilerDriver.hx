@@ -66,16 +66,14 @@ class CompilerDriver {
 			session:Null<CompilerSession>, releaseSyntax:Bool, cancellation:Null<CancellationToken>,
 			published:Null<() -> Void>, diagnostics:Null<String->Void>):CompileResult {
 		var run = prepare(request, progress, session);
-		if (releaseSyntax)
-			run.compiler.releaseSyntaxAfterTyping = true;
+		run.compiler.releaseSyntaxAfterTyping = releaseSyntax;
 		try {
 			return compilePrepared(run, cancellation, published, diagnostics);
 		} catch (error:compiler.query.QueryStore.StoreUnreadable) {
 			if (!run.compilerSession.discardUnreadableStore(run.report, error.message))
 				throw error;
 			run = prepare(request, progress, run.compilerSession);
-			if (releaseSyntax)
-				run.compiler.releaseSyntaxAfterTyping = true;
+			run.compiler.releaseSyntaxAfterTyping = releaseSyntax;
 			return compilePrepared(run, cancellation, published, diagnostics);
 		}
 	}
