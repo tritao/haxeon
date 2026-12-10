@@ -30,9 +30,23 @@ class NonEscapingLambdaInlineMain {
 			}
 		}
 
-		class Guard<T> {
-			public var locked = 0;
+		class LockCounter {
+			public var depth = 0;
 			public var releases = 0;
+
+			public function new() {}
+
+			public inline function acquire():Void
+				depth++;
+
+			public inline function release():Void {
+				depth--;
+				releases++;
+			}
+		}
+
+		class Guard<T> {
+			public final lock = new LockCounter();
 			final value:T;
 
 			public function new(value:T) {
@@ -40,15 +54,13 @@ class NonEscapingLambdaInlineMain {
 			}
 
 			public inline function with<R>(fn:T->R):R {
-				locked++;
+				lock.acquire();
 				try {
 					var result = fn(value);
-					locked--;
-					releases++;
+					lock.release();
 					return result;
-				} catch (error:Dynamic) {
-					locked--;
-					releases++;
+				} catch (error:haxe.Exception) {
+					lock.release();
 					throw error;
 				}
 			}
@@ -126,11 +138,11 @@ class NonEscapingLambdaInlineMain {
 			var b = directLambda(7, 8); // 15
 			var c = nestedHigherOrder(5); // 11 + 21 + 5 = 37
 			var d = boxedRead(box, 4); // 14, accesses=1
-			var g = guardedRead(guard, 4); // 14, releases=1, locked=0
-			var e = guardedThrow(guard, -1); // -100, releases=2, locked=0
-			var f = guardedThrow(guard, 2); // 12, releases=3, locked=0
+			var g = guardedRead(guard, 4); // 14, releases=1, depth=0
+			var e = guardedThrow(guard, -1); // -100, releases=2, depth=0
+			var f = guardedThrow(guard, 2); // 12, releases=3, depth=0
 			var m = capturedMutableClosure(); // 42
-			return a + b + c + d + g + (e == -100 ? 1 : 0) + f + box.accesses + guard.releases * 10 + guard.locked + m;
+			return a + b + c + d + g + (e == -100 ? 1 : 0) + f + box.accesses + guard.lock.releases * 10 + guard.lock.depth + m;
 		}
 		';
 
@@ -178,7 +190,8 @@ class NonEscapingLambdaInlineMain {
 					"Main.sumWithCapture",
 					"Main.directLambda",
 					"Main.nestedHigherOrder",
-					"Main.boxedRead"
+					"Main.boxedRead",
+					"Main.guardedRead"
 				]) {
 					var stats = countAllocations(findFunction(program, fnName));
 					if (stats.closures != 0 || stats.callClosures != 0 || stats.newObjects != 0)

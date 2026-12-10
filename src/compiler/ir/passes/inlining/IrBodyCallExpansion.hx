@@ -142,7 +142,7 @@ class IrBodyCallExpansion {
 		returnedBlocks.truncate(0);
 		for (block in 0...count) {
 			var into = head + 1 + block;
-			if (callee.terminatorRow(block) < 0)
+			if (callee.terminatorRow(block) < 0 && callee.firstRow(block) >= 0)
 				throw new InternalError("Inliner found a callee block without a terminator");
 			row = callee.firstRow(block);
 			while (row >= 0) {

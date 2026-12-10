@@ -638,6 +638,75 @@ class IrGenerator {
 			builder.closeTrapsBetween(depth, destinationTrapDepth);
 	}
 
+	/**
+	 * Whether `catchClause` catches every exception (`Dynamic` or `haxe.Exception`) and only uses its bound local in a final
+	 * `throw local` statement, so `Exception.caught` wrapping can be skipped in favor of direct `rethrowValue`.
+	 */
+	static function isRethrowOnlyCatch(catchClause:compiler.types.TypedAst.TypedCatch):Bool {
+		var catchesAll = switch catchClause.type {
+			case TDynamic: true;
+			case TInstance(_, name, _): name.name == StdlibNames.EXCEPTION;
+			default: false;
+		};
+		if (!catchesAll || catchClause.statements.length == 0)
+			return false;
+		var target = catchClause.local,
+			last = catchClause.statements[catchClause.statements.length - 1];
+		var rethrowsTarget = switch last {
+			case TThrow(expr, _): isCatchLocalRef(expr, target);
+			default: false;
+		};
+		if (!rethrowsTarget)
+			return false;
+		var used = false;
+		var checkExpr:TypedExpression->Void = null, checkStmts:Array<TypedStatement>->Void = null;
+		checkExpr = (expr:TypedExpression) -> {
+			if (used)
+				return;
+			switch expr.expression {
+				case TLocal(local) | TPostfixLocal(local, _) if (local == target):
+					used = true;
+					return;
+				case TLambda(_, _, captures):
+					for (capture in captures)
+						switch capture.source {
+							case CaptureLocal(local) | CaptureCellLocal(local, _) if (local == target):
+								used = true;
+								return;
+							default:
+						}
+				default:
+			}
+			compiler.types.TypedChildren.ofExpression(expr.expression, checkExpr, checkStmts);
+		};
+		checkStmts = (list:Array<TypedStatement>) -> {
+			for (stmt in list) {
+				if (used)
+					return;
+				switch stmt {
+					case TAssign(local, _, _) | TIncrement(local, _, _, _) if (local == target):
+						used = true;
+						return;
+					default:
+				}
+				compiler.types.TypedChildren.ofStatement(stmt, checkExpr, checkStmts);
+			}
+		};
+		for (index in 0...catchClause.statements.length - 1) {
+			if (used)
+				return false;
+			checkStmts([catchClause.statements[index]]);
+		}
+		return !used;
+	}
+
+	static function isCatchLocalRef(expr:TypedExpression, target:TypedLocal):Bool
+		return switch expr.expression {
+			case TLocal(local): local == target;
+			case TToDynamic(inner) | TCast(inner) | TAbiCast(inner): isCatchLocalRef(inner, target);
+			default: false;
+		};
+
 	function lowerStatements(statements:Array<TypedStatement>, builder:IrLocalsBuilder, localTypes:IrLocalTypes,
 			scopeEnd:Int):Void {
 		var loops = builder.loopContexts;
@@ -934,78 +1003,92 @@ class IrGenerator {
 					var exceptionType:IrType = Dyn;
 					localTypes.set(exceptionLocal, exceptionType);
 					builder.store(exceptionLocal, exception);
-					// What the catches test, made once from the thrown value: Exception.caught(thrown) for catches of
-					// exceptions, and the value it unwraps to for catches of other types (TypedCatchSubject).
-					var caughtLocal = new TypedLocal('$' + 'exception-caught:${catchBlock}'),
-						unwrappedLocal = new TypedLocal('$' + 'exception-unwrapped:${catchBlock}'),
-						madeCaught = false,
-						madeUnwrapped = false;
-					for (catchClause in catches)
-						switch catchClause.subject {
-							case Caught if (!madeCaught):
-								madeCaught = true;
-								localTypes.set(caughtLocal, Dyn);
-								builder.store(caughtLocal,
-									builder.toDyn(builder.call(StdlibNames.EXCEPTION_CAUGHT,
-									[builder.load(exceptionLocal, Dyn)],
-									lowerType(TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.EXCEPTION),
-									[])))));
-							case Unwrapped if (!madeUnwrapped):
-								madeUnwrapped = true;
-								localTypes.set(unwrappedLocal, Dyn);
-								builder.store(unwrappedLocal,
-									builder.call(StdlibNames.EXCEPTION_CAUGHT_VALUE,
-									[builder.load(exceptionLocal, Dyn)], Dyn));
-							default:
+					if (catches.length == 1 && isRethrowOnlyCatch(catches[0])) {
+						// A single catch-all clause whose only use of the caught local is a final rethrow (`try { ... } catch (e) { cleanup(); throw e; }`,
+						// e.g. `Locked.with`) does not need `Exception.caught` wrapping: run its cleanup and rethrow the original value directly.
+						var catchClause = catches[0];
+						if (catchClause.statements.length > 1)
+							lowerStatements(catchClause.statements.slice(0, catchClause.statements.length - 1), builder,
+								localTypes, catchClause.span.end);
+						if (!builder.isTerminated())
+							builder.rethrowValue(builder.load(exceptionLocal, Dyn));
+						builder.select(afterBlock);
+						if (!tryActive)
+							builder.markUnreachable();
+					} else {
+						// What the catches test, made once from the thrown value: Exception.caught(thrown) for catches of
+						// exceptions, and the value it unwraps to for catches of other types (TypedCatchSubject).
+						var caughtLocal = new TypedLocal('$' + 'exception-caught:${catchBlock}'),
+							unwrappedLocal = new TypedLocal('$' + 'exception-unwrapped:${catchBlock}'),
+							madeCaught = false,
+							madeUnwrapped = false;
+						for (catchClause in catches)
+							switch catchClause.subject {
+								case Caught if (!madeCaught):
+									madeCaught = true;
+									localTypes.set(caughtLocal, Dyn);
+									builder.store(caughtLocal,
+										builder.toDyn(builder.call(StdlibNames.EXCEPTION_CAUGHT,
+										[builder.load(exceptionLocal, Dyn)],
+										lowerType(TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.EXCEPTION),
+										[])))));
+								case Unwrapped if (!madeUnwrapped):
+									madeUnwrapped = true;
+									localTypes.set(unwrappedLocal, Dyn);
+									builder.store(unwrappedLocal,
+										builder.call(StdlibNames.EXCEPTION_CAUGHT_VALUE,
+										[builder.load(exceptionLocal, Dyn)], Dyn));
+								default:
+							}
+						for (i in 0...catches.length) {
+							var catchClause = catches[i],
+								catchIrType = lowerType(catchClause.type),
+								subjectLocal = switch catchClause.subject {
+									case Thrown: exceptionLocal;
+									case Caught: caughtLocal;
+									case Unwrapped: unwrappedLocal;
+								},
+									nextDispatch:Null<IrBlockId> = null;
+							// `catch (e:Dynamic)` and `catch (e:haxe.Exception)` catch every value.
+							var catchesAll = switch catchClause.type {
+								case TDynamic: true;
+								case TInstance(_, name, _): name.name == StdlibNames.EXCEPTION;
+								default: false;
+							};
+							if (!catchesAll) {
+								var handlerBlock = builder.createBlock(),
+									mismatchBlock = builder.createBlock();
+								nextDispatch = mismatchBlock;
+								builder.branch(builder.call("__exception_matches", [
+									builder.load(subjectLocal, Dyn),
+									builder.typeValue(catchIrType)
+								], Bool),
+									handlerBlock, mismatchBlock);
+								builder.select(handlerBlock);
+							} else
+								catchesEveryValue = true;
+							localTypes.set(catchClause.local, catchIrType);
+							builder.debugLocal(catchClause.local, catchClause.span, catchClause.span.end);
+							var caught = builder.load(subjectLocal, Dyn);
+							initializeLocal(catchClause.local, (switch (catchClause.type) {
+								case TDynamic: true;
+								default: false;
+							}) ? caught : builder.safeCast(caught, catchIrType), builder, localTypes);
+							lowerStatements(catchClause.statements, builder, localTypes, catchClause.span.end);
+							if (!builder.isTerminated()) {
+								catchActive = true;
+								builder.jump(afterBlock);
+							}
+							if (nextDispatch == null)
+								break;
+							builder.select(nextDispatch);
 						}
-					for (i in 0...catches.length) {
-						var catchClause = catches[i],
-							catchIrType = lowerType(catchClause.type),
-							subjectLocal = switch catchClause.subject {
-								case Thrown: exceptionLocal;
-								case Caught: caughtLocal;
-								case Unwrapped: unwrappedLocal;
-							},
-								nextDispatch:Null<IrBlockId> = null;
-						// `catch (e:Dynamic)` and `catch (e:haxe.Exception)` catch every value.
-						var catchesAll = switch catchClause.type {
-							case TDynamic: true;
-							case TInstance(_, name, _): name.name == StdlibNames.EXCEPTION;
-							default: false;
-						};
-						if (!catchesAll) {
-							var handlerBlock = builder.createBlock(),
-								mismatchBlock = builder.createBlock();
-							nextDispatch = mismatchBlock;
-							builder.branch(builder.call("__exception_matches", [
-								builder.load(subjectLocal, Dyn),
-								builder.typeValue(catchIrType)
-							], Bool),
-								handlerBlock, mismatchBlock);
-							builder.select(handlerBlock);
-						} else
-							catchesEveryValue = true;
-						localTypes.set(catchClause.local, catchIrType);
-						builder.debugLocal(catchClause.local, catchClause.span, catchClause.span.end);
-						var caught = builder.load(subjectLocal, Dyn);
-						initializeLocal(catchClause.local, (switch (catchClause.type) {
-							case TDynamic: true;
-							default: false;
-						}) ? caught : builder.safeCast(caught, catchIrType), builder, localTypes);
-						lowerStatements(catchClause.statements, builder, localTypes, catchClause.span.end);
-						if (!builder.isTerminated()) {
-							catchActive = true;
-							builder.jump(afterBlock);
-						}
-						if (nextDispatch == null)
-							break;
-						builder.select(nextDispatch);
+						if (!catchesEveryValue && !builder.isTerminated())
+							builder.rethrowValue(builder.load(exceptionLocal, Dyn));
+						builder.select(afterBlock);
+						if (!tryActive && !catchActive)
+							builder.markUnreachable();
 					}
-					if (!catchesEveryValue && !builder.isTerminated())
-						builder.rethrowValue(builder.load(exceptionLocal, Dyn));
-					builder.select(afterBlock);
-					if (!tryActive && !catchActive)
-						builder.markUnreachable();
 				case TBreak(_):
 					if (loops.length == 0)
 						throw new InternalError("break outside loop");

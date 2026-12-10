@@ -409,7 +409,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	public static inline var HintBudget = 96;
 
 	static inline var MaxBlocks = 12;
-	static inline var HintMaxBlocks = 32;
+	static inline var HintMaxBlocks = 48;
 	static inline var MaxInlinesPerFunction = 48;
 	static inline var MaxFunctionInstructions = 3000;
 	static inline var MaxChainDepth = 24;
@@ -1498,18 +1498,20 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var returns = 0;
 		for (block in 0...fn.blockCount()) {
 			var row = fn.firstRow(block);
-			while (row >= 0) {
-				switch fn.opcode(row) {
-					case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch if (!fn.inlineHint):
-						return false;
-					default:
+			if (!fn.inlineHint)
+				while (row >= 0) {
+					switch fn.opcode(row) {
+						case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:
+							return false;
+						default:
+					}
+					row = fn.nextRow(row);
 				}
-				row = fn.nextRow(row);
-			}
 			var terminator = fn.terminatorRow(block);
-			if (terminator < 0)
-				return false;
-			if (fn.opcode(terminator) == IrOpcode.Return)
+			if (terminator < 0) {
+				if (fn.firstRow(block) >= 0)
+					return false;
+			} else if (fn.opcode(terminator) == IrOpcode.Return)
 				returns++;
 		}
 		return returns > 0;

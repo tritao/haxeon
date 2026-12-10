@@ -69,7 +69,7 @@ class IrInterpreter {
 			values.set(body.argument(index), arguments[index]);
 		var current = body.blockId(0),
 			predecessor:Null<Int> = null,
-			activeCatch:Null<Int> = null,
+			activeCatches:Array<Int> = [],
 			thrown:Dynamic = null;
 		while (true) {
 			if (++steps > maxSteps)
@@ -95,9 +95,10 @@ class IrInterpreter {
 							if (!found)
 								throw 'IR interpreter has no phi input from block $predecessor';
 						case IrOpcode.BeginTry:
-							activeCatch = body.auxInt(row, 0);
+							activeCatches.push(body.auxInt(row, 0));
 						case IrOpcode.EndTry:
-							activeCatch = null;
+							if (activeCatches.length > 0)
+								activeCatches.pop();
 						case IrOpcode.Catch:
 							values.set(output, thrown);
 							thrown = null;
@@ -133,12 +134,14 @@ class IrInterpreter {
 				}
 			} catch (failure:Dynamic) {
 				// A trap is no exception of the interpreted program: its own try blocks do not see it.
-				if (activeCatch == null || (failure is IrInterpreterTrap))
+				if (activeCatches.length == 0 || (failure is IrInterpreterTrap))
 					throw failure;
 				thrown = failure;
 				predecessor = current;
-				current = activeCatch;
-				activeCatch = null;
+				var nextCatch = activeCatches.pop();
+				if (nextCatch == null)
+					throw failure;
+				current = nextCatch;
 			}
 		}
 	}
