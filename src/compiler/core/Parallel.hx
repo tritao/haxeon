@@ -4,6 +4,43 @@ import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;
 
+private class PoolWorker {
+	public final wake = new Lock();
+	public var job:Null<() -> Void> = null;
+	public var done:Null<Lock> = null;
+	public var stopped = false;
+
+	public function new() {
+		Thread.create(loop);
+	}
+
+	function loop():Void {
+		while (true) {
+			wake.wait();
+			if (stopped) {
+				var signal = done;
+				done = null;
+				if (signal != null)
+					signal.release();
+				return;
+			}
+			runOnce();
+		}
+	}
+
+	function runOnce():Void {
+		var fn = job, signal = done;
+		job = null;
+		done = null;
+		if (fn != null)
+			fn();
+		fn = null;
+		if (signal != null)
+			signal.release();
+		signal = null;
+	}
+}
+
 /**
  * Runs independent pieces of work on several threads, the caller's among them. A piece is an index: `work(index)` must write
  * only what belongs to its index, such as a slot of an array the caller sized, and read nothing another piece writes. The caller
@@ -11,6 +48,65 @@ import sys.thread.Thread;
  * rethrown to the caller once every thread is done.
  */
 class Parallel {
+	@:processWide("synchronizes access to the shared worker pool")
+	static final poolLock = new Mutex();
+
+	@:processWide("reusable worker threads shared across parallel compiler phases")
+	static final pool:Array<PoolWorker> = [];
+
+	@:processWide("prevents nested parallel calls from deadlocking on the shared pool")
+	static var poolBusy = false;
+
+	static function dispatch(workerCount:Int, @:escaping run:() -> Void):Void {
+		poolLock.acquire();
+		if (poolBusy) {
+			poolLock.release();
+			run();
+			return;
+		}
+		poolBusy = true;
+		while (pool.length < workerCount)
+			pool.push(new PoolWorker());
+		poolLock.release();
+		var finished = new Lock();
+		for (i in 0...workerCount) {
+			var worker = pool[i];
+			worker.job = run;
+			worker.done = finished;
+			worker.wake.release();
+		}
+		run();
+		for (_ in 0...workerCount)
+			finished.wait();
+		poolLock.acquire();
+		poolBusy = false;
+		poolLock.release();
+	}
+
+	/** Stops all parked pool workers so their stacks and TLS scratch are reclaimed before phase memory boundaries. */
+	public static function releaseWorkers():Void {
+		poolLock.acquire();
+		if (poolBusy || pool.length == 0) {
+			poolLock.release();
+			return;
+		}
+		poolBusy = true;
+		var stopping = pool.copy();
+		pool.truncate(0);
+		poolLock.release();
+		var finished = new Lock();
+		for (worker in stopping) {
+			worker.stopped = true;
+			worker.done = finished;
+			worker.wake.release();
+		}
+		for (_ in 0...stopping.length)
+			finished.wait();
+		poolLock.acquire();
+		poolBusy = false;
+		poolLock.release();
+	}
+
 	/** `work` is marked escaping because the threads that run it hold it; they all end before this returns. */
 	public static function forEach(count:Int, threads:Int, @:escaping work:Int->Void):Void {
 		if (count <= 0)
@@ -22,7 +118,7 @@ class Parallel {
 				work(index);
 			return;
 		}
-		var next = 0, failure:Null<haxe.Exception> = null, mutex = new Mutex(), finished = new Lock();
+		var next = 0, failure:Null<haxe.Exception> = null, mutex = new Mutex();
 		function take():Int {
 			mutex.acquire();
 			var index = failure == null && next < count ? next++ : -1;
@@ -43,14 +139,7 @@ class Parallel {
 				index = take();
 			}
 		}
-		for (_ in 1...threads)
-			Thread.create(() -> {
-				run();
-				finished.release();
-			});
-		run();
-		for (_ in 1...threads)
-			finished.wait();
+		dispatch(threads - 1, run);
 		var thrown = failure;
 		if (thrown != null)
 			throw thrown;
@@ -74,7 +163,7 @@ class Parallel {
 				work(index, state);
 			return;
 		}
-		var next = 0, failure:Null<haxe.Exception> = null, mutex = new Mutex(), finished = new Lock();
+		var next = 0, failure:Null<haxe.Exception> = null, mutex = new Mutex();
 		function take():Int {
 			mutex.acquire();
 			var start = failure == null && next < count ? next : -1;
@@ -100,14 +189,7 @@ class Parallel {
 				start = take();
 			}
 		}
-		for (_ in 1...threads)
-			Thread.create(() -> {
-				run();
-				finished.release();
-			});
-		run();
-		for (_ in 1...threads)
-			finished.wait();
+		dispatch(threads - 1, run);
 		var thrown = failure;
 		if (thrown != null)
 			throw thrown;

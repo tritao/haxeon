@@ -11,6 +11,7 @@ import portable.Collector;
 class PhaseCollections {
 	/** Ends phase `name`: collects when `enabled` (`CompileOptions.phaseCollections`). */
 	public static function end(name:String, enabled:Bool):Void {
+		Parallel.releaseWorkers();
 		// The boundary's mark: a census there (`HAXEON_PEAK_CENSUS=ir-end`) is the phase's live data, which the performance guard gates.
 		if (PeakProbe.on())
 			PeakProbe.mark(name + "-end");
