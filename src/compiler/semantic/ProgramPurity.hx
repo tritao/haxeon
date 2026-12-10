@@ -49,12 +49,18 @@ private class Contribution {
  */
 class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNames {
 	final facts:DeclarationFacts;
+	final stored:Null<StoredPurity>;
 
 	/** The inferred-pure functions and constructions, and the value-class methods that write nothing of their receiver. */
 	public var pure(default, null):Map<String, Bool> = [];
 
 	/** The functions declared never to return. */
 	public var noReturn(default, null):Map<String, Bool> = [];
+
+	/** Nodes walked vs reused from persisted `StoredPurity` during the last `update` call. */
+	public var walkedNodes(default, null):Int = 0;
+
+	public var reusedNodes(default, null):Int = 0;
 
 	// The program: what each module contributed, and its declarations by name over all of them, the signature table as
 	// `SemanticProgram.fillSignatures` makes it. A declaration whose facts did not change may be held as an earlier build made it.
@@ -87,6 +93,13 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	var operators:Map<String, Bool> = [];
 	var readers = new compiler.query.ReadFilter();
 	var groups:Map<String, Int> = [];
+	var groupNames:Array<String> = [];
+
+	/** True when `pure` / `noReturn` were restored from the query store and have not yet been solved anew. */
+	var restoredAnswers = false;
+
+	/** `@:pure`-annotated functions from the restored build, for `moves` comparison when `solveAnew` runs after a restart. */
+	var restoredAnnotatedPure:Map<String, Bool> = [];
 
 	/** The facts' changes the last update was brought up to date with (`DeclarationFacts.changeCount`); -1 for none. */
 	var solvedAt = -1;
@@ -102,26 +115,44 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** A node that stands for a set of functions. */
 	static inline final SET = 16;
 
-	public function new(facts:DeclarationFacts)
+	public function new(facts:DeclarationFacts, ?stored:StoredPurity) {
 		this.facts = facts;
+		this.stored = stored;
+	}
 
 	/** Forgets everything: the next update starts over. */
 	public function clear():Void {
 		pure = [];
 		noReturn = [];
+		restoredAnswers = false;
+		restoredAnnotatedPure = [];
 		reset();
 		solvedAt = -1;
 	}
 
 	/**
 	 * Restores the last build's purity and no-return answers from the query store without parsing or canonicalizing modules.
-	 * Leaves `solvedAt = -1` so any subsequent edit that changes declarations or modules re-solves cleanly.
+	 * Leaves `solvedAt = -1` so any subsequent edit that changes declarations or modules re-solves incrementally from
+	 * persisted `StoredPurity` nodes.
 	 */
-	public function restoreFromStore(pureKeys:Array<String>, noReturnKeys:Array<String>):Void {
+	public function restoreFromStore(pureKeys:Array<String>, noReturnKeys:Array<String>,
+			?annotatedPureKeys:Array<String>):Void {
 		reset();
 		pure = [for (key in pureKeys) key => true];
 		noReturn = [for (key in noReturnKeys) key => true];
+		restoredAnnotatedPure = annotatedPureKeys == null ? [] : [for (key in annotatedPureKeys) key => true];
+		restoredAnswers = true;
 		solvedAt = -1;
+	}
+
+	/** Sorted keys of `@:pure`-annotated functions for deterministic store persistence. */
+	public function sortedAnnotatedPureKeys():Array<String> {
+		var keys = restoredAnswers ? [for (key in restoredAnnotatedPure.keys()) key] : [
+			for (key in signatures.keys())
+				if (PurityAnnotations.hasPureAnnotation(key, signatures, classes)) key
+		];
+		keys.sort(Reflect.compare);
+		return keys;
 	}
 
 	/** Sorted keys of `pure` for deterministic store persistence. */
@@ -159,6 +190,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		operators = [];
 		readers = new compiler.query.ReadFilter();
 		groups = [];
+		groupNames = [];
 	}
 
 	/**
@@ -168,12 +200,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function update(modules:Map<String, ModuleState>, names:Array<String>, derived:Map<String, AstClass>,
 			derivedMethods:Array<String>, owners:Map<String, String>, keepSession:Bool = true):Void {
+		walkedNodes = 0;
+		reusedNodes = 0;
 		var changes = solvedAt < 0 || !unique ? null : facts.changesSince(solvedAt);
 		solvedAt = facts.changeCount;
 		if (readers.full)
 			rebuildReaders();
 		if (changes == null) {
-			solveAnew(modules, names, derived, owners, keepSession);
+			solveAnew(modules, names, derived, derivedMethods, owners, keepSession);
 			return;
 		}
 		var changed:Map<Int, Bool> = [for (id in changes) id => true];
@@ -236,7 +270,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			}
 		}
 		if (clash) {
-			solveAnew(modules, names, derived, owners);
+			solveAnew(modules, names, derived, derivedMethods, owners, keepSession);
 			return;
 		}
 		// A class whose made methods changed is held again: one given them or losing them, or one whose made method's signature
@@ -359,15 +393,25 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				if (id >= 0)
 					facts.changed(id);
 			}
+		syncStored(keepSession);
 	}
 
-	/** Infers every answer anew, and moves each one a typed body read that it changes. */
+	/** Infers every answer anew (reusing persisted `StoredPurity` nodes whose recorded reads still hold), and moves each answer a typed body read that it changes. */
 	function solveAnew(modules:Map<String, ModuleState>, names:Array<String>, derived:Map<String, AstClass>,
-			owners:Map<String, String>, keepSession:Bool = true):Void {
+			derivedMethods:Array<String>, owners:Map<String, String>, keepSession:Bool = true):Void {
 		var previousPure = pure,
 			previousNoReturn = noReturn,
-			wasAnnotated = annotatedIn(signatures, classes),
-			moves = contributed.iterator().hasNext();
+			hadLive = contributed.iterator().hasNext(),
+			previousAnnotated = restoredAnnotatedPure,
+			wasAnnotated = hadLive ? annotatedIn(signatures, classes)
+				: (name -> previousAnnotated.exists(name)
+				|| StringTools.startsWith(name, compiler.types.typing.FlagsGenerator.PREFIX)
+				|| StringTools.startsWith(name, compiler.types.typing.RawEnumGenerator.PREFIX)
+				|| compiler.runtime.CompilerIntrinsics.isPure(name)
+				|| compiler.types.typing.DiffIntrinsics.isConstant(name)),
+			moves = hadLive || restoredAnswers;
+		restoredAnswers = false;
+		restoredAnnotatedPure = [];
 		pure = [];
 		noReturn = [];
 		reset();
@@ -474,17 +518,50 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				}
 			}
 		} else {
+			var restored = unique && stored != null ? stored.restoredByName() : null;
+			var hasRestored = restored != null && restored.iterator().hasNext();
+			var derivedSet:Null<Map<String, Bool>> = hasRestored && derivedMethods.length > 0
+				? [for (method in derivedMethods) method => true] : null;
 			for (key => fn in signatures) {
-				walkFunction(key, owners, null, false);
 				if (NoReturnDeclarations.has(fn))
 					noReturn.set(key, true);
+				if (hasRestored && (derivedSet == null || !derivedSet.exists(key))) {
+					var role = inference.roleOf(key, fn, abstracts);
+					if (role == 0)
+						continue;
+					var kept = restored.get(key);
+					if (kept != null && kept.role == role
+						&& facts.currentSince(kept.entry.reads, kept.entry.revision)) {
+						installRestoredNode(key, role, kept.entry, owners.get(key));
+						reusedNodes++;
+						continue;
+					}
+				}
+				walkFunction(key, owners, null, false);
 			}
-			for (name in classes.keys())
+			for (name in classes.keys()) {
+				if (hasRestored && !derived.exists(name)) {
+					var fn = signatures.get(name + ".new");
+					var role = inference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
+						? 0 : FRESH;
+					if (role == 0)
+						continue;
+					var ctorKey = PurityInference.constructorFact(name);
+					var kept = restored.get(ctorKey);
+					if (kept != null && kept.role == role
+						&& facts.currentSince(kept.entry.reads, kept.entry.revision)) {
+						installRestoredNode(ctorKey, role, kept.entry, owners.get(name + ".new"));
+						reusedNodes++;
+						continue;
+					}
+				}
 				walkConstruction(name, owners, null, false);
+			}
 		}
 		updateSets(null);
 		receivers(null, null);
 		publish(settle(null), null);
+		syncStored(keepSession);
 		if (!moves)
 			return;
 		facts.forEach(FactAspect.Purity, (id, name) -> {
@@ -696,9 +773,41 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		if (known == null) {
 			known = readers.groups;
 			groups.set(key, known);
+			groupNames.push(key);
 			readers.add(known, -1, [], true);
 		}
 		return known;
+	}
+
+	/** Installs a persisted `StoredPurity` node directly into the graph without re-walking its AST body. */
+	function installRestoredNode(name:String, role:Int, entry:PurityDependencyEntry, module:Null<String>):Void {
+		var id = nodeOf(name), group = groupOf(module);
+		readers.add(group, id, entry.reads, false);
+		nodeGroups[id] = group;
+		roles[id] = role;
+		entries[id] = entry;
+		attach(id);
+	}
+
+	/** Persists the current per-module purity nodes into `StoredPurity` when the session is kept. */
+	function syncStored(keepSession:Bool):Void {
+		if (!keepSession || !unique || stored == null)
+			return;
+		var byModule:Map<String, Array<StoredPurity.StoredPurityNode>> = [];
+		for (id in 0...names.length) {
+			var role = roles[id], entry = entries[id];
+			if (role == 0 || role & SET != 0 || entry == null)
+				continue;
+			var group = nodeGroups[id];
+			var module = group >= 0 && group < groupNames.length ? groupNames[group] : "";
+			var list = byModule.get(module);
+			if (list == null) {
+				list = [];
+				byModule.set(module, list);
+			}
+			list.push(new StoredPurity.StoredPurityNode(names[id], role, entry));
+		}
+		stored.recordModules(byModule, facts.revision);
 	}
 
 	/** Walks function `key` again where what it is taken for or what its walk read changed, or always (`force`). */
@@ -752,6 +861,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var entry = entries[id];
 		if (!force && roles[id] == role && entry != null && facts.currentSince(entry.reads, entry.revision))
 			return;
+		walkedNodes++;
 		var found = inference.record(facts, own, compute), group = groupOf(module);
 		readers.add(group, id, found.reads, nodeGroups[id] == group);
 		nodeGroups[id] = group;

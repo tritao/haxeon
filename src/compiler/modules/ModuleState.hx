@@ -125,13 +125,11 @@ class ModuleState {
 	/** The structures each unit the module holds met (`ModuleStructures`), or null for none. */
 	public var structures:Null<compiler.compilation.ModuleStructures> = null;
 
-	public var canonicalFunctions:Array<AstFunction> = [];
 	public var canonicalAllFunctions:Array<AstFunction> = [];
 
-	/** The module-namespace uses of the module's canonical code (AliasTable.ModuleNamespaceUse), and of its functions alone. */
+	/** The module-namespace uses of the module's canonical code (AliasTable.ModuleNamespaceUse). */
 	public var canonicalNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse> = [];
 
-	public var canonicalFunctionNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse> = [];
 	public var canonicalProgramFunctions:Array<AstFunction> = [];
 	public var canonicalAliases:Array<compiler.syntax.Ast.AstTypeAlias> = [];
 	public var canonicalEnums:Array<compiler.syntax.Ast.AstEnum> = [];
@@ -167,7 +165,7 @@ class ModuleState {
 		for (program in [ast, recoveredAst, lastGoodAst])
 			if (program != null)
 				AstFunctions.releaseBodies(program);
-		for (functions in [canonicalFunctions, canonicalAllFunctions, canonicalProgramFunctions])
+		for (functions in [canonicalAllFunctions, canonicalProgramFunctions])
 			for (fn in functions)
 				fn.body.release();
 		AstFunctions.releaseDeclared([], canonicalClasses, canonicalInterfaces, canonicalEnums, canonicalAbstracts);
@@ -175,7 +173,7 @@ class ModuleState {
 
 	/** Releases the declaration-level expressions of this module's canonical declarations once typing no longer needs them. */
 	public function releaseExpressions():Void {
-		for (functions in [canonicalFunctions, canonicalAllFunctions, canonicalProgramFunctions])
+		for (functions in [canonicalAllFunctions, canonicalProgramFunctions])
 			for (fn in functions)
 				AstFunctions.releaseFunctionExpressions(fn);
 		AstFunctions.releaseDeclaredExpressions([], canonicalClasses, canonicalInterfaces, canonicalEnums,
@@ -242,7 +240,6 @@ class ModuleState {
 
 	/** Releases canonical declarations and resets canonicalization state so a later pass starts over. */
 	public function releaseCanonical():Void {
-		canonicalFunctions = [];
 		canonicalAllFunctions = [];
 		canonicalProgramFunctions = [];
 		canonicalAliases = [];
@@ -251,7 +248,6 @@ class ModuleState {
 		canonicalInterfaces = [];
 		canonicalClasses = [];
 		canonicalNamespaceUses = [];
-		canonicalFunctionNamespaceUses = [];
 		// Nothing canonical is left to reuse: a later canonicalization starts over.
 		canonicalRevision = -1;
 		if (structures != null)
@@ -304,10 +300,8 @@ class ModuleState {
 		result.unindexedBodies = unindexedBodies.copy();
 		result.bodyReferences = bodyReferences.copy();
 		result.structures = structures == null ? null : structures.copy();
-		result.canonicalFunctions = canonicalFunctions;
 		result.canonicalAllFunctions = canonicalAllFunctions;
 		result.canonicalNamespaceUses = canonicalNamespaceUses;
-		result.canonicalFunctionNamespaceUses = canonicalFunctionNamespaceUses;
 		result.canonicalProgramFunctions = canonicalProgramFunctions;
 		result.canonicalAliases = canonicalAliases;
 		result.canonicalEnums = canonicalEnums;

@@ -1092,6 +1092,25 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
 - Overall on the compiler self-build: whole-segment size dropped **`323.8 MB → 264.3 MB` (`-59.5 MB`, `-18.4%`)** and cold-save
   wall time dropped **`4,870 ms → 4,497 ms` (`-373 ms`, `-7.7%`)** (including `blockChecksum` + stream I/O `253 ms → 194 ms`).
 
+#### ADR 0025 §9 completion: persisted `ProgramPurity` edges and `DeclarationPrints` scope (format v29)
+
+- **Persisted per-module `ProgramPurity` (`StoredPurity`, kind `"program-purity"`):**
+  - Persists each module's `ProgramPurity` dependency nodes (`name`, `role`, `revision`, translated `reads`, and callee
+    `dependencies`) in a lazily loaded `QueryKindBase` (`supportsLazyLoad() => true`), so settled and lazy body-only
+    restarts pay zero load cost and write no delta.
+  - On a restarted signature, add-module, or remove-module edit, `ProgramPurity.solveAnew` verifies restored nodes via
+    `DeclarationFacts.currentSince(entry.reads, entry.revision)` and installs unchanged modules' nodes directly without
+    re-walking their AST bodies.
+  - Persists `@:pure`-annotated function keys (`annotatedPure`) in `StoredDeclarations` so purity/no-return changes across a
+    restart properly invalidate callers in unchanged modules.
+- **Persisted `DeclarationPrints` scope & restart retraction:**
+  - Persists per-module `ModuleState.canonicalScope` in `StoredModules` so restarted edits in the same alias universe keep
+    `sameScope = true` and skip re-walking unchanged function bodies and field initializers in `DeclarationPrints.update`.
+  - Uses persisted `SessionState.lastBuildModuleOrder` in `SemanticAssembly.moduleSetFacts` and `reachMayDrop` so modules
+    removed across a restart properly retract their persisted `ModulePrints` and move their facts.
+- With `QuerySummary`, `IrContributionMemo`, `IrWalkMemo`, `ModuleFunctionEdges`, `DeclarationPrints`, and `ProgramPurity`
+  all persisted, **ADR 0025 §9 is complete**.
+
 ## Consequences
 
 - An idle server exit, a crash and a one-shot build all start from the last build's results instead of from sources.

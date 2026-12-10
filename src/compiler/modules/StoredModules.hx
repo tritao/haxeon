@@ -315,7 +315,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					try {
 						var restored = StoredModuleCodec.readDeclarations(new ModuleRecordReader(input, fileOf));
 						state.typedDeclarations = restored.declarations;
-						state.purity.restoreFromStore(restored.pure, restored.noReturn);
+						state.purity.restoreFromStore(restored.pure, restored.noReturn, restored.annotatedPure);
 						state.lastBuildModuleOrder = restored.moduleOrder;
 						state.lastBuildEntryModule = restored.entryModule;
 						state.lastBuildAliasUniverseDigest = restored.aliasUniverseDigest;
@@ -388,6 +388,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		if (stored.anchorKeys.length > 0)
 			module.source.declareAnchors(stored.anchorStarts, stored.anchorEnds, stored.anchorKeys);
 		module.typedDeclarations = stored.declarations;
+		module.canonicalScope = stored.canonicalScope;
 		module.staticExtensionKey = stored.staticExtensionKey;
 		module.inferredSignatures = stored.inferredSignatures;
 		module.declarationTypeDigests = stored.declarationTypeDigests;
@@ -412,6 +413,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.scalar(state.source.secondContentHash());
 		output.count(state.source.bytes.length);
 		ModuleOutline.write(output, state.outline);
+		output.text(state.canonicalScope);
 		output.text(state.staticExtensionKey);
 		var names =
 			[for (name => unit in state.units.all) if (unit.ir != null && unit.typed != null || unit.typedBody) name];
@@ -520,6 +522,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>):RestoredModule {
 		var reader = new ModuleRecordReader(input, fileOf),
 			outline = ModuleOutline.read(input),
+			canonicalScope = input.text(),
 			staticExtensionKey = input.text();
 		var units:Array<RestoredUnit> = [];
 		for (_ in 0...input.count()) {
@@ -591,8 +594,9 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			anchorEnds.push(input.count());
 			anchorKeys.push(input.text());
 		}
-		return new RestoredModule(outline, moduleDeclarations, staticExtensionKey, units, inferredSignatures,
-			declarationTypeDigests, typingWarnings, bodyReferences, structures, anchorStarts, anchorEnds, anchorKeys);
+		return new RestoredModule(outline, moduleDeclarations, canonicalScope, staticExtensionKey, units,
+			inferredSignatures, declarationTypeDigests, typingWarnings, bodyReferences, structures, anchorStarts,
+			anchorEnds, anchorKeys);
 	}
 }
 
@@ -674,6 +678,7 @@ private class RestoredUnit {
 private class RestoredModule {
 	public final outline:Null<ModuleOutline>;
 	public final declarations:Null<ModuleTypedDeclarations>;
+	public final canonicalScope:String;
 	public final staticExtensionKey:String;
 	public final units:Array<RestoredUnit>;
 	public final inferredSignatures:Map<String, InferredSignature>;
@@ -686,13 +691,14 @@ private class RestoredModule {
 	public final anchorKeys:Array<String>;
 
 	public function new(outline:Null<ModuleOutline>, declarations:Null<ModuleTypedDeclarations>,
-			staticExtensionKey:String, units:Array<RestoredUnit>,
+			canonicalScope:String, staticExtensionKey:String, units:Array<RestoredUnit>,
 			inferredSignatures:Map<String, InferredSignature>,
 			declarationTypeDigests:Map<String, String>, typingWarnings:Map<String, Array<Diagnostic>>,
 			bodyReferences:Map<String, StoredReferences>, structures:Null<ModuleStructures>,
 			anchorStarts:Array<Int>, anchorEnds:Array<Int>, anchorKeys:Array<String>) {
 		this.outline = outline;
 		this.declarations = declarations;
+		this.canonicalScope = canonicalScope;
 		this.staticExtensionKey = staticExtensionKey;
 		this.units = units;
 		this.inferredSignatures = inferredSignatures;

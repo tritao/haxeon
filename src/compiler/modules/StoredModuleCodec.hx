@@ -28,6 +28,7 @@ typedef RestoredDeclarations = {
 	declarations:TypedDeclarations,
 	pure:Array<String>,
 	noReturn:Array<String>,
+	annotatedPure:Array<String>,
 	moduleOrder:Array<String>,
 	entryModule:String,
 	aliasUniverseDigest:String,
@@ -549,6 +550,7 @@ class StoredModuleCodec {
 		}
 		writer.texts(declarations.pure);
 		writer.texts(declarations.noReturn);
+		writer.texts(declarations.annotatedPure);
 		writer.texts(declarations.moduleOrder);
 		output.text(declarations.entryModule);
 		output.text(declarations.aliasUniverseDigest);
@@ -629,6 +631,7 @@ class StoredModuleCodec {
 		}
 		var pure = reader.texts(),
 			noReturn = reader.texts(),
+			annotatedPure = reader.texts(),
 			moduleOrder = reader.texts(),
 			entryModule = input.text(),
 			aliasUniverseDigest = input.text(),
@@ -677,6 +680,7 @@ class StoredModuleCodec {
 			declarations: new TypedDeclarations(classes, enums, [], [], aliases),
 			pure: pure,
 			noReturn: noReturn,
+			annotatedPure: annotatedPure,
 			moduleOrder: moduleOrder,
 			entryModule: entryModule,
 			aliasUniverseDigest: aliasUniverseDigest,
@@ -706,6 +710,7 @@ class StoredDeclarations {
 
 	public final pure:Array<String>;
 	public final noReturn:Array<String>;
+	public final annotatedPure:Array<String>;
 	public final moduleOrder:Array<String>;
 	public final entryModule:String;
 	public final aliasUniverseDigest:String;
@@ -719,9 +724,9 @@ class StoredDeclarations {
 	public final lifetimeGroups:Array<String>;
 
 	function new(present:Bool, classes:Array<TypedClass>, enums:Array<TypedEnum>, aliases:Array<String>,
-			pure:Array<String>, noReturn:Array<String>, moduleOrder:Array<String>, entryModule:String,
-			aliasUniverseDigest:String, nativeAbiTarget:String, nativeOrder:Array<String>, demandRoots:String,
-			typeDescriptors:Array<StoredTypeDescriptor>, anonymousTypes:Array<TypedAnonymous>,
+			pure:Array<String>, noReturn:Array<String>, annotatedPure:Array<String>, moduleOrder:Array<String>,
+			entryModule:String, aliasUniverseDigest:String, nativeAbiTarget:String, nativeOrder:Array<String>,
+			demandRoots:String, typeDescriptors:Array<StoredTypeDescriptor>, anonymousTypes:Array<TypedAnonymous>,
 			lifetimeGroups:Array<String>) {
 		this.present = present;
 		this.classes = classes;
@@ -729,6 +734,7 @@ class StoredDeclarations {
 		this.aliases = aliases;
 		this.pure = pure;
 		this.noReturn = noReturn;
+		this.annotatedPure = annotatedPure;
 		this.moduleOrder = moduleOrder;
 		this.entryModule = entryModule;
 		this.aliasUniverseDigest = aliasUniverseDigest;
@@ -742,7 +748,7 @@ class StoredDeclarations {
 
 	public static function of(declarations:Null<TypedDeclarations>, state:Null<SessionState>):StoredDeclarations {
 		if (declarations == null)
-			return new StoredDeclarations(false, [], [], [], [], [], [], "", "", "", [], "", [], [], []);
+			return new StoredDeclarations(false, [], [], [], [], [], [], [], "", "", "", [], "", [], [], []);
 		var keys = [for (key in declarations.genericOwnerAliases.keys()) key], aliases:Array<String> = [];
 		keys.sort(Reflect.compare);
 		for (key in keys) {
@@ -758,6 +764,7 @@ class StoredDeclarations {
 			enums = [for (entry in declarations.enums) if (entry.specializationOrigin != null) entry];
 		var pure = state == null ? [] : state.purity.sortedPureKeys(),
 			noReturn = state == null ? [] : state.purity.sortedNoReturnKeys(),
+			annotatedPure = state == null ? [] : state.purity.sortedAnnotatedPureKeys(),
 			moduleOrder = state == null ? [] : state.lastBuildModuleOrder,
 			entryModule = state == null ? "" : state.lastBuildEntryModule,
 			aliasUniverseDigest = state == null ? "" : state.lastBuildAliasUniverseDigest,
@@ -790,9 +797,9 @@ class StoredDeclarations {
 				lifetimeGroups.push(state.lifetimeGroups.get(key) ?? "");
 			}
 		}
-		return new StoredDeclarations(true, classes, enums, aliases, pure, noReturn, moduleOrder, entryModule,
-			aliasUniverseDigest, nativeAbiTarget, nativeOrder, demandRoots, typeDescriptors, anonymousTypes,
-			lifetimeGroups);
+		return new StoredDeclarations(true, classes, enums, aliases, pure, noReturn, annotatedPure, moduleOrder,
+			entryModule, aliasUniverseDigest, nativeAbiTarget, nativeOrder, demandRoots, typeDescriptors,
+			anonymousTypes, lifetimeGroups);
 	}
 
 	static function sameArray(left:Array<String>, right:Array<String>):Bool {
@@ -811,7 +818,8 @@ class StoredDeclarations {
 			|| other.nativeAbiTarget != nativeAbiTarget || other.demandRoots != demandRoots
 			|| other.typeDescriptors.length != typeDescriptors.length
 			|| other.anonymousTypes.length != anonymousTypes.length || !sameArray(pure, other.pure)
-			|| !sameArray(noReturn, other.noReturn) || !sameArray(moduleOrder, other.moduleOrder)
+			|| !sameArray(noReturn, other.noReturn) || !sameArray(annotatedPure, other.annotatedPure)
+			|| !sameArray(moduleOrder, other.moduleOrder)
 			|| !sameArray(nativeOrder, other.nativeOrder) || !sameArray(lifetimeGroups, other.lifetimeGroups))
 			return false;
 		for (index in 0...classes.length)

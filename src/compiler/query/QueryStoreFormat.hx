@@ -23,7 +23,7 @@ typedef SegmentFrame = {
  */
 class QueryStoreFormat {
 	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 28;
+	public static inline final VERSION = 29;
 
 	/** The prologue's size: the magic, the version and the trailer checksum's two Ints. */
 	public static inline final PROLOGUE = 16;

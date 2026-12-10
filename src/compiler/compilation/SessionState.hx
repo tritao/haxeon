@@ -76,6 +76,7 @@ class SessionState {
 	 * brought up to date from whatever program they were last over, and the facts they move only move forward.
 	 */
 	public var purity(default, null):compiler.semantic.ProgramPurity;
+	public var storedPurity(default, null):compiler.semantic.StoredPurity;
 
 	/**
 	 * When the units of `unitsCheckedIn`'s modules were last checked against what they read, as a count of the facts' changes
@@ -428,7 +429,8 @@ class SessionState {
 		if (sharing == null) {
 			queries = new QueryDatabase();
 			declarationFacts = new compiler.semantic.DeclarationFacts(queries);
-			purity = new compiler.semantic.ProgramPurity(declarationFacts);
+			storedPurity = queries.register(new compiler.semantic.StoredPurity());
+			purity = new compiler.semantic.ProgramPurity(declarationFacts, storedPurity);
 			inputs = new BuildInputs(queries);
 			var symbolName = (id:Int) -> IrSymbol.at(id).name;
 			var symbolKeys = compiler.query.QueryStore.QueryKeyIdentity.byName(symbolName,
@@ -489,6 +491,7 @@ class SessionState {
 			storedHlcUnits = sharing.storedHlcUnits;
 			storedWasmUnits = sharing.storedWasmUnits;
 			purity = sharing.purity;
+			storedPurity = sharing.storedPurity;
 			inputs = sharing.inputs;
 			irGeneration = sharing.irGeneration;
 			storedFunctions = sharing.storedFunctions;

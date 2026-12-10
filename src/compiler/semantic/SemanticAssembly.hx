@@ -38,8 +38,6 @@ private typedef CanonicalModuleResult = {
 	final classes:Array<AstClass>;
 	final functions:Array<AstFunction>;
 	final programFunctions:Array<AstFunction>;
-	final canonicalFunctions:Array<AstFunction>;
-	final functionNamespaceUses:Array<AliasTable.ModuleNamespaceUse>;
 	final namespaceUses:Array<AliasTable.ModuleNamespaceUse>;
 	final constructors:Array<String>;
 	final generated:Null<Map<String, Bool>>;
@@ -259,9 +257,13 @@ class SemanticAssembly {
 		// Whether this build's edits can have stopped the program reaching a library body it reached: a module left, a declaration
 		// other than a body changed, a module's static extensions changed, or a changed body names less (below).
 		var reachMayDrop = false;
-		if (previousNames != null && !previousNames.sameModules(programNames)) {
+		var previousOrder = previousNames != null ? previousNames.moduleOrder
+			: (session.lastBuildModuleOrder.length > 0 ? session.lastBuildModuleOrder : null);
+		if (previousOrder != null
+			&& !(previousNames != null ? previousNames.sameModules(programNames)
+			: compiler.compilation.SessionState.sameDependencies(previousOrder, programNames.moduleOrder))) {
 			var now:Map<String, Bool> = [for (name in programNames.moduleOrder) name => true];
-			for (name in previousNames.moduleOrder)
+			for (name in previousOrder)
 				if (!now.exists(name))
 					reachMayDrop = true;
 		}
@@ -392,13 +394,13 @@ class SemanticAssembly {
 		var missingBeforePrints = false;
 		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult):Void {
 			var before = arriving == null || !arriving.exists(name) ? facts.printsOf(name) : null,
-				sameScope = state.canonicalScope == built.scope && state.canonicalAliasRevision == aliasRevision;
+				sameScope = state.canonicalScope == built.scope
+					&& (state.canonicalAliasRevision == aliasRevision
+					|| sameRestoredUniverse && state.canonicalScope != "");
 			if (before == null)
 				missingBeforePrints = true;
 			var generated = built.generated;
 			state = context.state.writableState(name, rollbackModules);
-			state.canonicalFunctionNamespaceUses = built.functionNamespaceUses;
-			state.canonicalFunctions = built.canonicalFunctions;
 			state.canonicalRevision = state.revision;
 			state.canonicalEntry = entryModule;
 			state.canonicalAliasRevision = aliasRevision;
@@ -1418,16 +1420,9 @@ class SemanticAssembly {
 				LambdaCollector.collectBody(method.body, qualified, name, localGenerated);
 			}
 		}
-		var functionUses:Array<AliasTable.ModuleNamespaceUse> = [];
-		aliases.recordNamespaceUses(functionUses);
-		var canonicalFunctions = [
-			for (fn in ast.functions)
-				ModuleCanonicalizer.canonicalFunction(fn, name, entryModule, locals, null, aliases, bodyBuilder)
-		];
-		aliases.recordNamespaceUses(namespaceUses);
-		for (use in functionUses)
-			namespaceUses.push(use);
-		for (canonical in canonicalFunctions) {
+		for (fn in ast.functions) {
+			var canonical = ModuleCanonicalizer.canonicalFunction(fn, name, entryModule, locals, null, aliases,
+				bodyBuilder);
 			localFunctions.push(canonical);
 			localProgramFunctions.push(canonical);
 			LambdaCollector.collectBody(canonical.body, canonical.name, name, localGenerated);
@@ -1524,8 +1519,6 @@ class SemanticAssembly {
 			classes: localClasses,
 			functions: localFunctions,
 			programFunctions: localProgramFunctions,
-			canonicalFunctions: canonicalFunctions,
-			functionNamespaceUses: functionUses,
 			namespaceUses: namespaceUses,
 			constructors: constructors,
 			generated: localGenerated.get(name)
@@ -1625,7 +1618,14 @@ class SemanticAssembly {
 		var removed = session.removedModules;
 		if (removed.iterator().hasNext())
 			session.removedModules = [];
-		if (previous == null || previous.sameModules(current))
+		var previousOrder = previous != null ? previous.moduleOrder
+			: (session.lastBuildModuleOrder.length > 0 ? session.lastBuildModuleOrder : null);
+		if (previousOrder == null)
+			return null;
+		if (previous != null && previous.sameModules(current))
+			return null;
+		if (previous == null
+			&& compiler.compilation.SessionState.sameDependencies(previousOrder, current.moduleOrder))
 			return null;
 		var now:Map<String, Bool> = [for (name in current.moduleOrder) name => true],
 			before:Map<String, Bool> = [],
@@ -1637,7 +1637,7 @@ class SemanticAssembly {
 				classes: [],
 				functions: []
 			};
-		for (name in previous.moduleOrder) {
+		for (name in previousOrder) {
 			before.set(name, true);
 			if (now.exists(name))
 				continue;
@@ -1647,7 +1647,8 @@ class SemanticAssembly {
 				facts.removePrints(name);
 			}
 		}
-		return [for (name in current.moduleOrder) if (!before.exists(name)) name => true];
+		var arrived = [for (name in current.moduleOrder) if (!before.exists(name)) name => true];
+		return Maps.isEmpty(arrived) ? null : arrived;
 	}
 
 	/** A module's canonical declarations as its state holds them, which `DeclarationPrints` prints. */

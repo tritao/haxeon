@@ -341,7 +341,8 @@ class LazyDeclarationTableMain {
 		expect(sameBytes(expected, rebuilt),
 			"restarted 1-file body edit must produce byte-identical output to a fresh cold build");
 
-		// Restart and change a signature in Used.hx: must fall back cleanly to eager and match cold output.
+		// Restart and change a signature in Used.hx: must fall back cleanly to eager, reuse persisted purity nodes
+		// for unchanged modules, and match cold output (both plain and under --check-reuse with shifted store IDs).
 		var sigSources = [for (k => v in sources) k => v];
 		sigSources.set("Used.hx", StringTools.replace(usedSource, "compute(x:Int):Int", "compute(x:Int, y:Int = 2):Int")
 			.split("helper(n) + 1").join("helper(n) + y"));
@@ -352,8 +353,25 @@ class LazyDeclarationTableMain {
 		var sigRebuilt = sigRestart.compile("Main", null, false);
 		expect(new IrInterpreter(sigRebuilt.ir).run("main") == 158,
 			'signature edit after restart should return 158, got ${new IrInterpreter(sigRebuilt.ir).run("main")}');
-		expect(sameBytes(buildFresh(sigSources), sigRebuilt),
+		expect(sigRestart.state.purity.reusedNodes > 0,
+			'restarted signature edit should reuse persisted purity nodes for unchanged modules, got ${sigRestart.state.purity.reusedNodes}');
+		expect(sigRestart.state.purity.walkedNodes < sigRestart.state.purity.reusedNodes,
+			'restarted signature edit should walk fewer purity nodes (${sigRestart.state.purity.walkedNodes}) than it reuses (${sigRestart.state.purity.reusedNodes})');
+		var expectedSig = buildFresh(sigSources);
+		expect(sameBytes(expectedSig, sigRebuilt),
 			"signature edit after restart must produce byte-identical output to a fresh cold build");
+
+		// Same restarted signature edit with --check-reuse + shifted store IDs.
+		var sigChecked = new Compiler("stdlib", null, null, new StoredQueries(identity, [storeBytes], true));
+		sigChecked.livePatching = false;
+		sigChecked.options = new compiler.CompileOptions({checkReuse: true, shiftStoreIds: true});
+		for (path => text in sigSources)
+			sigChecked.update(path, text);
+		var sigCheckedRebuilt = sigChecked.compile("Main", null, false);
+		expect(sigChecked.state.purity.reusedNodes > 0,
+			'checked restarted signature edit should reuse persisted purity nodes, got ${sigChecked.state.purity.reusedNodes}');
+		expect(sameBytes(expectedSig, sigCheckedRebuilt),
+			"checked restarted signature edit must produce byte-identical output to a fresh cold build");
 	}
 
 	static function expect(condition:Bool, message:String):Void {
