@@ -1,0 +1,2240 @@
+package compiler.ir.gen;
+
+import compiler.core.InternalError;
+import compiler.core.StdlibNames;
+import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
+import compiler.ir.gen.IrLocalsBuilder;
+import compiler.ir.gen.IrLoopContext;
+import compiler.ir.model.Ir.IrType;
+import compiler.ir.model.Ir.IrValue;
+import compiler.ir.model.IrBlockId;
+import compiler.ir.model.IrTypeTools;
+import compiler.ir.names.IrReferenceIdentity;
+import compiler.ir.passes.objects.IrTypedDispatch;
+import compiler.ir.passes.nullability.IrOptionalValueFlow;
+import compiler.runtime.RuntimeType;
+import compiler.types.DeclarationIndex.DeclarationId;
+import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
+import compiler.types.TypeRelations;
+import compiler.types.TypedAst;
+import compiler.types.TypedBody;
+import compiler.types.TypedBody.TypedBodyCapture;
+import compiler.types.TypedBody.TypedBodyCatch;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedExprKind;
+import compiler.types.TypedBody.TypedStmtId;
+import compiler.types.TypedBody.TypedStmtKind;
+
+/**
+ * Direct columnar lowering from `TypedBody` into `IrLocalsBuilder`, avoiding `TypedStatement` /
+ * `TypedExpression` / `SourceSpan` re-allocation during IR generation.
+ *
+ * Every hot statement and expression kind lowers directly from `TypedBody`'s flat integer/byte columns
+ * with zero AST reconstruction; rare cold edge cases (optional inline field places, array value places,
+ * flat raw pointer projections, switch expressions, comprehensions, array sort) delegate on demand to
+ * `IrGenerator`'s existing handlers via single-node decoding.
+ */
+class IrBodyLowering {
+	public static function lowerRoot(gen:IrGenerator, body:TypedBody, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes, scopeEnd:Int):Void {
+		lowerStmts(gen, body, body.rootStart, body.rootCount, builder, localTypes, scopeEnd);
+	}
+
+	static inline function stmtsScopeEnd(body:TypedBody, start:Int, count:Int, fallback:Int):Int
+		return count == 0 ? fallback : body.stmtSpanEndAt(body.poolAt(start + count - 1));
+
+	static function hasSpecialPlace(gen:IrGenerator, body:TypedBody, id:TypedExprId):Bool {
+		return switch body.exprKindAt(id) {
+			case KLocal:
+				var local = body.locals[body.exprArg0At(id)];
+				gen.scratch.localOptionalPlaces.exists(local) || gen.scratch.cells.exists(local);
+			case KCaptured:
+				gen.scratch.cellCaptures.exists(body.strings[body.exprArg0At(id)]);
+			case KIndex:
+				var arrType = body.types[body.exprTypeAt(body.exprArg0At(id))];
+				switch arrType {
+					case TArray(el): gen.isValueType(el) || gen.isNullableValueType(el);
+					default: false;
+				};
+			case KCall:
+				var name = body.strings[body.exprArg0At(id)];
+				name == "$value.place" || name == "$rawptr.ref.flat";
+			case KCast | KAbiCast:
+				var inner = body.exprArg0At(id);
+				if (body.exprKindAt(inner) == KField
+					&& gen.isNullableValueType(body.types[body.exprTypeAt(inner)]))
+					true;
+				else
+					hasSpecialPlace(gen, body, inner);
+			case KField:
+				hasSpecialPlace(gen, body, body.exprArg0At(id));
+			default:
+				false;
+		};
+	}
+
+	static function isNullExpr(body:TypedBody, id:TypedExprId):Bool {
+		return switch body.exprKindAt(id) {
+			case KNullLiteral: true;
+			case KNullableWrap | KToDynamic:
+				body.exprKindAt(body.exprArg0At(id)) == KNullLiteral;
+			default: false;
+		};
+	}
+
+	static function isNullableEnumExpr(gen:IrGenerator, body:TypedBody, id:TypedExprId):Bool {
+		if (gen.isNullableEnumType(body.types[body.exprTypeAt(id)]))
+			return true;
+		return switch body.exprKindAt(id) {
+			case KCast | KAbiCast: isNullableEnumExpr(gen, body, body.exprArg0At(id));
+			default: false;
+		};
+	}
+
+	static function nullableScalarEqualityInBody(gen:IrGenerator, body:TypedBody, a:TypedExprId, b:TypedExprId):Bool {
+		if (isNullExpr(body, a) || isNullExpr(body, b))
+			return false;
+		var lt = gen.lowerType(body.types[body.exprTypeAt(a)]),
+			rt = gen.lowerType(body.types[body.exprTypeAt(b)]);
+		if (!compiler.ir.model.IrTypeIdentity.same(lt, rt))
+			return false;
+		return IrGenerator.isNullableScalar(lt);
+	}
+
+	static function isCurrentObjectInBody(body:TypedBody, id:TypedExprId):Bool
+		return body.exprKindAt(id) == KLocal && body.locals[body.exprArg0At(id)] == TypedLocal.RECEIVER;
+
+	static function temporaryValueCopyInBody(body:TypedBody, id:TypedExprId):Bool {
+		return switch body.exprKindAt(id) {
+			case KCopy: true;
+			case KCast | KAbiCast: temporaryValueCopyInBody(body, body.exprArg0At(id));
+			default: false;
+		};
+	}
+
+	static function storageTypeOf(body:TypedBody, id:TypedExprId):Null<CompilerType> {
+		var extraId = body.exprExtraAt(id);
+		if (extraId < 0)
+			return null;
+		var cold = body.cold;
+		if (cold == null || cold.extras == null)
+			return null;
+		var st = cold.extras[extraId].storageType;
+		return st < 0 ? null : body.types[st];
+	}
+
+	static function hasMapKeySource(body:TypedBody, id:TypedExprId):Bool {
+		var extraId = body.exprExtraAt(id);
+		if (extraId < 0)
+			return false;
+		var cold = body.cold;
+		return cold != null && cold.extras != null && cold.extras[extraId].mapKeySource != TypedExprId.NONE;
+	}
+
+	static function lowerStmts(gen:IrGenerator, body:TypedBody, start:Int, count:Int, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes, scopeEnd:Int):Void {
+		var loops = builder.loopContexts;
+		for (statementIndex in 0...count) {
+			if (builder.isTerminated())
+				break;
+			var stmtId:TypedStmtId = body.poolAt(start + statementIndex);
+			var spanFile = body.files[body.stmtSpanFileAt(stmtId)];
+			var spanStart = body.stmtSpanStartAt(stmtId);
+			var spanEnd = body.stmtSpanEndAt(stmtId);
+			builder.atCoords(spanFile, spanStart, spanEnd);
+			switch body.stmtKindAt(stmtId) {
+				case SDefer:
+					var remaining:Array<TypedStatement> = [];
+					for (r in statementIndex...count)
+						remaining.push(body.decodeStmt(body.poolAt(start + r)));
+					gen.lowerStatements(remaining, builder, localTypes, scopeEnd);
+					return;
+				case SDeclare:
+					var local = body.locals[body.stmtArg0At(stmtId)];
+					var type = body.types[body.stmtArg1At(stmtId)];
+					localTypes.set(local, gen.lowerType(type));
+					builder.debugLocal(local, body.decodeStmtSpan(stmtId), scopeEnd);
+					var cellClass = gen.scratch.cells.get(local);
+					if (cellClass != null) {
+						localTypes.set(gen.scratch.cellLocal(local), Obj(cellClass));
+						builder.store(gen.scratch.cellLocal(local), builder.newObject(cellClass));
+					}
+				case SVar:
+					var local = body.locals[body.stmtArg0At(stmtId)];
+					var initId:TypedExprId = body.stmtArg1At(stmtId);
+					if (body.exprKindAt(initId) == KCall && body.strings[body.exprArg0At(initId)] == "$value.place") {
+						gen.lowerStatements([body.decodeStmt(stmtId)], builder, localTypes, scopeEnd);
+					} else {
+						builder.debugLocal(local, body.decodeStmtSpan(stmtId), scopeEnd);
+						gen.initializeLocal(local, lowerExpr(gen, body, initId, builder, localTypes), builder,
+							localTypes);
+					}
+				case SAssign:
+					var local = body.locals[body.stmtArg0At(stmtId)];
+					var loweredValue = lowerExpr(gen, body, body.stmtArg1At(stmtId), builder, localTypes),
+						cellClass = gen.scratch.cells.get(local);
+					if (!builder.isTerminated())
+						if (cellClass == null)
+							builder.store(local, loweredValue);
+						else
+							builder.fieldSet(builder.load(gen.scratch.cellLocal(local), Obj(cellClass)), "value",
+								loweredValue);
+				case SCapturedAssign:
+					var name = body.strings[body.stmtArg0At(stmtId)];
+					var owner = gen.environmentType(localTypes, "Captured assignment", name),
+						cellClass = gen.captureCell(name);
+					var loweredValue = lowerExpr(gen, body, body.stmtArg1At(stmtId), builder, localTypes);
+					if (!builder.isTerminated()) {
+						var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name, Obj(cellClass));
+						builder.fieldSet(cell, "value", loweredValue);
+					}
+				case SFieldAssign:
+					var objId:TypedExprId = body.stmtArg0At(stmtId);
+					var name = body.strings[body.stmtArg1At(stmtId)];
+					var valId:TypedExprId = body.stmtArg2At(stmtId);
+					var objType = body.types[body.exprTypeAt(objId)];
+					if (gen.observableFieldBit(objType, name) != null || gen.isErasedGenericOwner(objType)
+						|| hasSpecialPlace(gen, body, objId)
+						|| gen.optionalStoredFieldOwner(gen.lowerType(objType), name) != null) {
+						gen.lowerStatements([body.decodeStmt(stmtId)], builder, localTypes, scopeEnd);
+					} else {
+						var v0 = lowerExpr(gen, body, objId, builder, localTypes);
+						if (!builder.isTerminated()) {
+							var v1 = lowerExpr(gen, body, valId, builder, localTypes);
+							if (!builder.isTerminated())
+								builder.fieldSet(v0, name, v1);
+						}
+					}
+				case SStaticFieldAssign:
+					var name = body.strings[body.stmtArg0At(stmtId)];
+					var field = body.strings[body.stmtArg1At(stmtId)];
+					var loweredValue = lowerExpr(gen, body, body.stmtArg2At(stmtId), builder, localTypes);
+					if (!builder.isTerminated())
+						builder.globalSet(name + "." + field, loweredValue);
+				case SIndexAssign:
+					var v0 = lowerExpr(gen, body, body.stmtArg0At(stmtId), builder, localTypes);
+					if (!builder.isTerminated()) {
+						var v1 = lowerExpr(gen, body, body.stmtArg1At(stmtId), builder, localTypes);
+						if (!builder.isTerminated()) {
+							var v2 = lowerExpr(gen, body, body.stmtArg2At(stmtId), builder, localTypes);
+							if (!builder.isTerminated())
+								gen.elementSet(builder, v0, v1, v2);
+						}
+					}
+				case SMapAssign:
+					var mapId:TypedExprId = body.stmtArg0At(stmtId);
+					var mapType = switch body.types[body.exprTypeAt(mapId)] {
+						case TMap(keyType, valueType): {key: keyType, value: valueType};
+						default: throw new InternalError("Map assignment requires a map value");
+					};
+					var v0 = lowerExpr(gen, body, mapId, builder, localTypes);
+					if (!builder.isTerminated()) {
+						var v1 = lowerExpr(gen, body, body.stmtArg1At(stmtId), builder, localTypes);
+						if (!builder.isTerminated()) {
+							var v2 = lowerExpr(gen, body, body.stmtArg2At(stmtId), builder, localTypes);
+							if (!builder.isTerminated())
+								gen.lowerMapSet(builder, localTypes, v0, v1, v2, mapType.key, mapType.value);
+						}
+					}
+				case SReturn:
+					var returnValue = lowerExpr(gen, body, body.stmtArg0At(stmtId), builder, localTypes);
+					if (!builder.isTerminated()) {
+						var savedReturn:Null<TypedLocal> = null;
+						if (gen.scratch.cleanupRegions.length > 0) {
+							savedReturn = new TypedLocal('$' + 'cleanup-return:${builder.currentBlock().id}');
+							localTypes.set(savedReturn, returnValue.type);
+							builder.store(savedReturn, returnValue);
+						}
+						gen.emitExitCleanups(builder, localTypes, 0, 0);
+						if (!builder.isTerminated())
+							builder.returnValue(savedReturn == null ? returnValue : builder.load(savedReturn,
+								returnValue.type));
+					}
+				case SReturnVoid:
+					gen.emitExitCleanups(builder, localTypes, 0, 0);
+					if (!builder.isTerminated()) {
+						if (gen.scratch.valueConstructor == null)
+							builder.returnVoid();
+						else
+							builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(gen.scratch.valueConstructor)));
+					}
+				case SThrow:
+					builder.throwValue(builder.toDyn(lowerExpr(gen, body, body.stmtArg0At(stmtId), builder,
+						localTypes)));
+				case STry:
+					lowerTry(gen, body, stmtId, spanEnd, builder, localTypes);
+				case SBreak:
+					if (loops.length == 0)
+						throw new InternalError("break outside loop");
+					var loop = loops[loops.length - 1];
+					gen.emitExitCleanups(builder, localTypes, loops.length, loop.trapDepth);
+					if (builder.isTerminated())
+						break;
+					loop.breakUsed = true;
+					builder.store(loop.breakFlag, builder.constBool(true));
+					builder.jump(loop.continueBlock);
+				case SContinue:
+					if (loops.length == 0)
+						throw new InternalError("continue outside loop");
+					var loop = loops[loops.length - 1];
+					gen.emitExitCleanups(builder, localTypes, loops.length, loop.trapDepth);
+					if (builder.isTerminated())
+						break;
+					builder.jump(loop.continueBlock);
+				case SIncrement:
+					var local = body.locals[body.stmtArg0At(stmtId)];
+					var valueType = body.types[body.stmtArg1At(stmtId)];
+					var delta = body.stmtArg2At(stmtId);
+					if (gen.scratch.cells.exists(local)) {
+						var cell = builder.load(gen.scratch.cellLocal(local), Obj(gen.scratch.cells.get(local) ?? "")),
+							value = builder.fieldGet(cell, "value", gen.lowerType(valueType)),
+							one = (switch valueType {
+								case TInt: true;
+								default: false;
+							}) ? builder.constInt(1) : builder.constFloat(1.0);
+						builder.fieldSet(cell, "value", delta > 0 ? builder.add(value, one) : builder.sub(value, one));
+					} else {
+						var type = gen.localType(localTypes, local, "Missing increment local");
+						var one = (switch type {
+							case I32: true;
+							default: false;
+						}) ? builder.constInt(1) : builder.constFloat(1.0);
+						builder.store(local, delta > 0 ? builder.add(builder.load(local, type),
+							one) : builder.sub(builder.load(local, type), one));
+					}
+				case SCapturedIncrement:
+					var name = body.strings[body.stmtArg0At(stmtId)];
+					var valueType = body.types[body.stmtArg1At(stmtId)];
+					var delta = body.stmtArg2At(stmtId);
+					var owner = gen.environmentType(localTypes, "Captured increment", name);
+					var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name,
+						Obj(gen.captureCell(name))),
+						value = builder.fieldGet(cell, "value", gen.lowerType(valueType)),
+						one = (switch valueType {
+							case TInt: true;
+							default: false;
+						}) ? builder.constInt(1) : builder.constFloat(1.0);
+					builder.fieldSet(cell, "value", delta > 0 ? builder.add(value, one) : builder.sub(value, one));
+				case SIf:
+					var condId:TypedExprId = body.stmtArg0At(stmtId);
+					var meta = body.stmtArg1At(stmtId);
+					var thenStart = body.poolAt(meta), thenCount = body.poolAt(meta + 1);
+					var elseStart = body.poolAt(meta + 2), elseCount = body.poolAt(meta + 3);
+					if (body.exprKindAt(condId) == KBoolLiteral) {
+						if (body.exprArg0At(condId) != 0)
+							lowerStmts(gen, body, thenStart, thenCount, builder, localTypes,
+								stmtsScopeEnd(body, thenStart, thenCount, spanEnd));
+						else
+							lowerStmts(gen, body, elseStart, elseCount, builder, localTypes,
+								stmtsScopeEnd(body, elseStart, elseCount, spanEnd));
+					} else {
+						var thenBlock = builder.createBlock(),
+							elseBlock = builder.createBlock();
+						lowerBranch(gen, body, condId, thenBlock, elseBlock, builder, localTypes);
+						builder.select(thenBlock);
+						lowerStmts(gen, body, thenStart, thenCount, builder, localTypes,
+							stmtsScopeEnd(body, thenStart, thenCount, spanEnd));
+						var thenActive = !builder.isTerminated(),
+							thenExit = builder.currentBlock();
+						builder.select(elseBlock);
+						lowerStmts(gen, body, elseStart, elseCount, builder, localTypes,
+							stmtsScopeEnd(body, elseStart, elseCount, spanEnd));
+						var elseActive = !builder.isTerminated(),
+							elseExit = builder.currentBlock(),
+							joinBlock = builder.createBlock();
+						if (thenActive)
+							builder.jumpFrom(thenExit, joinBlock);
+						if (elseActive)
+							builder.jumpFrom(elseExit, joinBlock);
+						if (thenActive || elseActive)
+							builder.select(joinBlock);
+					}
+				case SWhile:
+					var condId:TypedExprId = body.stmtArg0At(stmtId);
+					var bodyStart = body.stmtArg1At(stmtId), bodyCount = body.stmtArg2At(stmtId);
+					var infinite = body.exprKindAt(condId) == KBoolLiteral && body.exprArg0At(condId) != 0
+						&& !canBreakCurrentLoopOrExpr(body, condId, bodyStart, bodyCount);
+					var breakFlag = builder.internalLocal('while-break');
+					localTypes.set(breakFlag, Bool);
+					builder.store(breakFlag, builder.constBool(false));
+					var conditionBlock = builder.createBlock(),
+						checkBlock = builder.createOpenBlock(),
+						bodyBlock = builder.createBlock(),
+						afterBlock = builder.createBlock();
+					builder.jump(conditionBlock);
+					builder.select(checkBlock);
+					lowerBranch(gen, body, condId, bodyBlock, afterBlock, builder, localTypes);
+					builder.select(bodyBlock);
+					var loop:IrLoopContext = {
+						breakBlock: afterBlock,
+						continueBlock: conditionBlock,
+						breakFlag: breakFlag,
+						trapDepth: builder.trapDepth(),
+						breakUsed: false
+					};
+					loops.push(loop);
+					lowerStmts(gen, body, bodyStart, bodyCount, builder, localTypes,
+						stmtsScopeEnd(body, bodyStart, bodyCount, spanEnd));
+					loops.pop();
+					if (!builder.isTerminated())
+						builder.jump(conditionBlock);
+					gen.lowerLoopHeader(builder, body.decodeStmtSpan(stmtId), conditionBlock, checkBlock, afterBlock,
+						loop);
+					builder.select(afterBlock);
+					if (infinite)
+						builder.markUnreachable();
+				case SDoWhile:
+					var condId:TypedExprId = body.stmtArg0At(stmtId);
+					var bodyStart = body.stmtArg1At(stmtId), bodyCount = body.stmtArg2At(stmtId);
+					var breakFlag = builder.internalLocal('do-while-break');
+					localTypes.set(breakFlag, Bool);
+					builder.store(breakFlag, builder.constBool(false));
+					var bodyBlock = builder.createOpenBlock(),
+						conditionBlock = builder.createBlock(),
+						conditionCheck = builder.createBlock(),
+						afterBlock = builder.createBlock();
+					builder.jump(bodyBlock);
+					builder.select(bodyBlock);
+					var loop:IrLoopContext = {
+						breakBlock: afterBlock,
+						continueBlock: conditionBlock,
+						breakFlag: breakFlag,
+						trapDepth: builder.trapDepth(),
+						breakUsed: false
+					};
+					loops.push(loop);
+					lowerStmts(gen, body, bodyStart, bodyCount, builder, localTypes,
+						stmtsScopeEnd(body, bodyStart, bodyCount, spanEnd));
+					loops.pop();
+					if (!builder.isTerminated())
+						builder.jump(conditionBlock);
+					gen.lowerLoopHeader(builder, body.decodeStmtSpan(stmtId), conditionBlock, conditionCheck,
+						afterBlock, loop);
+					builder.select(conditionCheck);
+					lowerBranch(gen, body, condId, bodyBlock, afterBlock, builder, localTypes);
+					builder.select(afterBlock);
+				case SForIn:
+					lowerForIn(gen, body, stmtId, spanEnd, builder, localTypes, scopeEnd);
+				case SSwitch:
+					lowerSwitch(gen, body, stmtId, spanEnd, builder, localTypes);
+				case SExpression:
+					var exprId:TypedExprId = body.stmtArg0At(stmtId);
+					lowerExpr(gen, body, exprId, builder, localTypes);
+					if ((switch body.types[body.exprTypeAt(exprId)] {
+						case TNever: true;
+						default: false;
+					}))
+						builder.markUnreachable();
+				default:
+					gen.lowerStatements([body.decodeStmt(stmtId)], builder, localTypes, scopeEnd);
+			}
+		}
+	}
+
+	static function canBreakCurrentLoopOrExpr(body:TypedBody, condId:TypedExprId, start:Int, count:Int):Bool {
+		for (i in 0...body.exprCount)
+			if (body.exprKindAt(i) == KBreakExpression)
+				return !compiler.types.analysis.ControlFlow.isInfiniteLoop(body.decodeExpr(condId),
+					body.decodeStmts(start, count));
+		return canBreakCurrentLoop(body, start, count);
+	}
+
+	static function canBreakCurrentLoop(body:TypedBody, start:Int, count:Int):Bool {
+		for (i in 0...count) {
+			var id:TypedStmtId = body.poolAt(start + i);
+			switch body.stmtKindAt(id) {
+				case SBreak:
+					return true;
+				case SIf:
+					var meta = body.stmtArg1At(id);
+					if (canBreakCurrentLoop(body, body.poolAt(meta), body.poolAt(meta + 1))
+						|| canBreakCurrentLoop(body, body.poolAt(meta + 2), body.poolAt(meta + 3)))
+						return true;
+				case STry:
+					if (canBreakCurrentLoop(body, body.stmtArg0At(id), body.stmtArg1At(id)))
+						return true;
+					var meta = body.stmtArg2At(id);
+					var cold = body.cold;
+					var catchTable = cold == null ? null : cold.catches;
+					if (catchTable != null) {
+						var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+						for (j in 0...cCount) {
+							var c = catchTable[cStart + j];
+							if (canBreakCurrentLoop(body, c.stmtsStart, c.stmtsCount))
+								return true;
+						}
+					}
+				case SDefer:
+					if (canBreakCurrentLoop(body, body.stmtArg0At(id), body.stmtArg1At(id)))
+						return true;
+				case SSwitch:
+					var meta = body.stmtArg1At(id);
+					var cold = body.cold;
+					var caseTable = cold == null ? null : cold.switchCases;
+					if (caseTable != null) {
+						var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+						for (j in 0...cCount) {
+							var sc = caseTable[cStart + j];
+							if (canBreakCurrentLoop(body, sc.stmtsStart, sc.stmtsCount))
+								return true;
+						}
+					}
+					if (canBreakCurrentLoop(body, body.poolAt(meta + 2), body.poolAt(meta + 3)))
+						return true;
+				case SWhile | SDoWhile | SForIn:
+				// Inner loop consumes its own breaks.
+				default:
+			}
+		}
+		return false;
+	}
+
+	static function isCatchLocalRefInBody(body:TypedBody, id:TypedExprId, target:TypedLocal):Bool {
+		return switch body.exprKindAt(id) {
+			case KLocal: body.locals[body.exprArg0At(id)] == target;
+			case KToDynamic | KCast | KAbiCast: isCatchLocalRefInBody(body, body.exprArg0At(id), target);
+			default: false;
+		};
+	}
+
+	static function isRethrowOnlyCatchInBody(body:TypedBody, c:TypedBodyCatch):Bool {
+		var catchType = body.types[c.type];
+		var catchesAll = switch catchType {
+			case TDynamic: true;
+			case TInstance(_, name, _): name.name == StdlibNames.EXCEPTION;
+			default: false;
+		};
+		if (!catchesAll || c.stmtsCount == 0)
+			return false;
+		var target = body.locals[c.local];
+		var lastId:TypedStmtId = body.poolAt(c.stmtsStart + c.stmtsCount - 1);
+		if (body.stmtKindAt(lastId) != SThrow || !isCatchLocalRefInBody(body, body.stmtArg0At(lastId), target))
+			return false;
+		if (c.stmtsCount == 1)
+			return true;
+		// For multi-statement rethrow catches, check via decoded prefix (rare).
+		var prefix:Array<TypedStatement> = [];
+		for (i in 0...c.stmtsCount - 1)
+			prefix.push(body.decodeStmt(body.poolAt(c.stmtsStart + i)));
+		var synthetic:TypedCatch = {
+			local: target,
+			type: catchType,
+			subject: c.subject,
+			statements: prefix.concat([body.decodeStmt(lastId)]),
+			span: new compiler.core.Source.SourceSpan(body.files[c.spanFile], c.spanStart, c.spanEnd)
+		};
+		return IrGenerator.isRethrowOnlyCatch(synthetic);
+	}
+
+	static function lowerTry(gen:IrGenerator, body:TypedBody, stmtId:TypedStmtId, spanEnd:Int,
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
+		var tryStart = body.stmtArg0At(stmtId), tryCount = body.stmtArg1At(stmtId);
+		var meta = body.stmtArg2At(stmtId);
+		var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+		var cold = body.cold;
+		var catchTable = cold == null ? null : cold.catches;
+		var catchBlock = builder.createBlock(),
+			afterBlock = builder.createBlock();
+		builder.beginTry(catchBlock, afterBlock);
+		lowerStmts(gen, body, tryStart, tryCount, builder, localTypes,
+			stmtsScopeEnd(body, tryStart, tryCount, spanEnd));
+		var tryActive = !builder.isTerminated();
+		if (!tryActive)
+			builder.discardTry();
+		else {
+			builder.endTry();
+			builder.jump(afterBlock);
+		}
+		builder.select(catchBlock);
+		var exception = builder.catchValue(),
+			exceptionLocal = new TypedLocal('$' + 'exception:${catchBlock}'),
+			catchActive = false,
+			catchesEveryValue = false;
+		var exceptionType:IrType = Dyn;
+		localTypes.set(exceptionLocal, exceptionType);
+		builder.store(exceptionLocal, exception);
+		if (cCount == 1 && catchTable != null && isRethrowOnlyCatchInBody(body, catchTable[cStart])) {
+			var c = catchTable[cStart];
+			if (c.stmtsCount > 1)
+				lowerStmts(gen, body, c.stmtsStart, c.stmtsCount - 1, builder, localTypes, c.spanEnd);
+			if (!builder.isTerminated())
+				builder.rethrowValue(builder.load(exceptionLocal, Dyn));
+			builder.select(afterBlock);
+			if (!tryActive)
+				builder.markUnreachable();
+			return;
+		}
+		var caughtLocal = new TypedLocal('$' + 'exception-caught:${catchBlock}'),
+			unwrappedLocal = new TypedLocal('$' + 'exception-unwrapped:${catchBlock}'),
+			madeCaught = false,
+			madeUnwrapped = false;
+		if (catchTable != null) {
+			for (i in 0...cCount)
+				switch catchTable[cStart + i].subject {
+					case Caught if (!madeCaught):
+						madeCaught = true;
+						localTypes.set(caughtLocal, Dyn);
+						builder.store(caughtLocal,
+							builder.toDyn(builder.call(StdlibNames.EXCEPTION_CAUGHT,
+							[builder.load(exceptionLocal, Dyn)],
+							gen.lowerType(TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.EXCEPTION), [])))));
+					case Unwrapped if (!madeUnwrapped):
+						madeUnwrapped = true;
+						localTypes.set(unwrappedLocal, Dyn);
+						builder.store(unwrappedLocal,
+							builder.call(StdlibNames.EXCEPTION_CAUGHT_VALUE, [builder.load(exceptionLocal, Dyn)], Dyn));
+					default:
+				}
+			for (i in 0...cCount) {
+				var c = catchTable[cStart + i],
+					cType = body.types[c.type],
+					cLocal = body.locals[c.local],
+					catchIrType = gen.lowerType(cType),
+					subjectLocal = switch c.subject {
+						case Thrown: exceptionLocal;
+						case Caught: caughtLocal;
+						case Unwrapped: unwrappedLocal;
+					},
+						nextDispatch:Null<IrBlockId> = null;
+				var catchesAll = switch cType {
+					case TDynamic: true;
+					case TInstance(_, name, _): name.name == StdlibNames.EXCEPTION;
+					default: false;
+				};
+				if (!catchesAll) {
+					var handlerBlock = builder.createBlock(),
+						mismatchBlock = builder.createBlock();
+					nextDispatch = mismatchBlock;
+					builder.branch(builder.call("__exception_matches", [
+						builder.load(subjectLocal, Dyn),
+						builder.typeValue(catchIrType)
+					], Bool),
+						handlerBlock, mismatchBlock);
+					builder.select(handlerBlock);
+				} else
+					catchesEveryValue = true;
+				localTypes.set(cLocal, catchIrType);
+				builder.debugLocal(cLocal,
+					new compiler.core.Source.SourceSpan(body.files[c.spanFile], c.spanStart, c.spanEnd), c.spanEnd);
+				var caught = builder.load(subjectLocal, Dyn);
+				gen.initializeLocal(cLocal, (switch cType {
+					case TDynamic: true;
+					default: false;
+				}) ? caught : builder.safeCast(caught, catchIrType), builder, localTypes);
+				lowerStmts(gen, body, c.stmtsStart, c.stmtsCount, builder, localTypes, c.spanEnd);
+				if (!builder.isTerminated()) {
+					catchActive = true;
+					builder.jump(afterBlock);
+				}
+				if (nextDispatch == null)
+					break;
+				builder.select(nextDispatch);
+			}
+		}
+		if (!catchesEveryValue && !builder.isTerminated())
+			builder.rethrowValue(builder.load(exceptionLocal, Dyn));
+		builder.select(afterBlock);
+		if (!tryActive && !catchActive)
+			builder.markUnreachable();
+	}
+
+	static function arrayIteratorSourceInBody(body:TypedBody, id:TypedExprId):TypedExprId {
+		if (body.exprKindAt(id) == KCall && body.strings[body.exprArg0At(id)] == "__iterator_new"
+			&& body.exprAuxAt(id) == 1) {
+			var source:TypedExprId = body.poolAt(body.exprArg1At(id));
+			var arrayId:TypedExprId = body.exprKindAt(source) == KToDynamic ? body.exprArg0At(source) : source;
+			switch body.types[body.exprTypeAt(arrayId)] {
+				case TArray(_): return arrayId;
+				default:
+			}
+		}
+		return id;
+	}
+
+	static function lowerForIn(gen:IrGenerator, body:TypedBody, stmtId:TypedStmtId, spanEnd:Int,
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes, scopeEnd:Int):Void {
+		var sourceIterId:TypedExprId = body.stmtArg0At(stmtId);
+		var meta = body.stmtArg1At(stmtId);
+		var kId = body.poolAt(meta), vId = body.poolAt(meta + 1);
+		var bodyStart = body.poolAt(meta + 2), bodyCount = body.poolAt(meta + 3);
+		// Map walks (direct map iteration or Map.keys()/values()) delegate to IrGenerator's mapWalk handler.
+		var sourceType = body.types[body.exprTypeAt(sourceIterId)];
+		if (vId >= 0 || sourceType.match(TMap(_, _)) || hasMapKeySource(body, sourceIterId)
+			|| (body.exprKindAt(sourceIterId) == KCollectionCall
+			&& body.types[body.exprTypeAt(body.exprArg0At(sourceIterId))].match(TMap(_, _)))) {
+			gen.lowerStatements([body.decodeStmt(stmtId)], builder, localTypes, scopeEnd);
+			return;
+		}
+		var item = kId < 0 ? throw new InternalError("A loop over items binds each item") : body.locals[kId];
+		var iterableId = arrayIteratorSourceInBody(body, sourceIterId);
+		var iterType = body.types[body.exprTypeAt(iterableId)];
+		var arrayLocal = builder.internalLocal('for-array'),
+			indexLocal = builder.internalLocal('for-index'),
+			breakFlag = builder.internalLocal('for-break'),
+			iterator = switch iterType {
+				case TIterator(_): true;
+				default: false;
+			};
+		var arrayType:IrType = gen.lowerType(iterType);
+		var elementType = switch iterType {
+			case TArray(element): gen.lowerType(element);
+			case TIterator(element): gen.lowerType(element);
+			case TRange: I32;
+			default: throw new InternalError('For-in iterable is not an array');
+		};
+		var counted = body.exprKindAt(iterableId) == KRange;
+		var rangeStart:TypedExprId = counted ? body.exprArg0At(iterableId) : TypedExprId.NONE;
+		var rangeEnd:TypedExprId = counted ? body.exprArg1At(iterableId) : TypedExprId.NONE;
+		var rangeEndLocal = builder.internalLocal('for-end');
+		if (!counted)
+			localTypes.set(arrayLocal, arrayType);
+		localTypes.set(indexLocal, I32);
+		localTypes.set(breakFlag, Bool);
+		localTypes.set(item, elementType);
+		var loopSpan = body.decodeStmtSpan(stmtId);
+		builder.debugLocal(item, loopSpan, stmtsScopeEnd(body, bodyStart, bodyCount, spanEnd));
+		if (counted) {
+			localTypes.set(rangeEndLocal, I32);
+			builder.store(indexLocal,
+				builder.sub(lowerExpr(gen, body, rangeStart, builder, localTypes), builder.constInt(1)));
+			builder.store(rangeEndLocal, lowerExpr(gen, body, rangeEnd, builder, localTypes));
+		} else
+			builder.store(arrayLocal, lowerExpr(gen, body, iterableId, builder, localTypes));
+		if (!iterator && !counted)
+			builder.store(indexLocal, builder.constInt(-1));
+		builder.store(breakFlag, builder.constBool(false));
+		var conditionBlock = builder.createBlock(),
+			checkBlock = builder.createOpenBlock(),
+			bodyBlock = builder.createBlock(),
+			afterBlock = builder.createBlock();
+		builder.jump(conditionBlock);
+		builder.select(checkBlock);
+		if (counted) {
+			var indexValue = builder.add(builder.load(indexLocal, I32), builder.constInt(1));
+			builder.store(indexLocal, indexValue);
+			builder.branch(builder.less(indexValue, builder.load(rangeEndLocal, I32)), bodyBlock, afterBlock);
+		} else if (iterator)
+			builder.branch(builder.iteratorHasNext(builder.load(arrayLocal, arrayType)), bodyBlock, afterBlock);
+		else {
+			var indexValue = builder.add(builder.load(indexLocal, I32), builder.constInt(1));
+			builder.store(indexLocal, indexValue);
+			var arrayValue = builder.load(arrayLocal, arrayType);
+			builder.branch(builder.less(indexValue, builder.arraySize(arrayValue)), bodyBlock, afterBlock);
+		}
+		builder.select(bodyBlock);
+		if (counted)
+			gen.initializeLocal(item, builder.load(indexLocal, I32), builder, localTypes);
+		else if (iterator) {
+			var next = builder.iteratorNext(builder.load(arrayLocal, arrayType), elementType);
+			gen.initializeLocal(item, next, builder, localTypes);
+		} else {
+			var bodyArray = builder.load(arrayLocal, arrayType),
+				bodyIndex = builder.load(indexLocal, I32);
+			gen.initializeLocal(item, gen.elementGet(builder, bodyArray, bodyIndex, elementType), builder, localTypes);
+		}
+		var loops = builder.loopContexts;
+		var loop:IrLoopContext = {
+			breakBlock: afterBlock,
+			continueBlock: conditionBlock,
+			breakFlag: breakFlag,
+			trapDepth: builder.trapDepth(),
+			breakUsed: false
+		};
+		loops.push(loop);
+		lowerStmts(gen, body, bodyStart, bodyCount, builder, localTypes,
+			stmtsScopeEnd(body, bodyStart, bodyCount, spanEnd));
+		loops.pop();
+		if (!builder.isTerminated())
+			builder.jump(conditionBlock);
+		gen.lowerLoopHeader(builder, loopSpan, conditionBlock, checkBlock, afterBlock, loop);
+		builder.select(afterBlock);
+	}
+
+	static function lowerSwitch(gen:IrGenerator, body:TypedBody, stmtId:TypedStmtId, spanEnd:Int,
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
+		var subjId:TypedExprId = body.stmtArg0At(stmtId);
+		var meta = body.stmtArg1At(stmtId);
+		var hasDefault = body.stmtArg2At(stmtId) != 0;
+		var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+		var defStart = body.poolAt(meta + 2), defCount = body.poolAt(meta + 3);
+		var cold = body.cold;
+		var caseTable = cold == null ? null : cold.switchCases;
+		var armTable = cold == null ? null : cold.switchArms;
+		var subjType = body.types[body.exprTypeAt(subjId)];
+		var switchLocal = builder.internalLocal('switch'),
+			switchType = gen.lowerType(subjType);
+		// Store switch subject: handle tuple directly or single expression without decoding.
+		var tuple = false;
+		if (body.exprKindAt(subjId) == KTuple) {
+			tuple = true;
+			var tStart = body.exprArg0At(subjId), tCount = body.exprArg1At(subjId);
+			for (index in 0...tCount) {
+				var elId:TypedExprId = body.poolAt(tStart + index);
+				var elementLocal = gen.tupleElementLocal(switchLocal, index);
+				localTypes.set(elementLocal, gen.lowerType(body.types[body.exprTypeAt(elId)]));
+				builder.store(elementLocal, lowerExpr(gen, body, elId, builder, localTypes));
+			}
+		} else {
+			localTypes.set(switchLocal, switchType);
+			builder.store(switchLocal, lowerExpr(gen, body, subjId, builder, localTypes));
+		}
+		var exits:Array<IrBlockId> = [];
+		var arms:Array<TypedSwitchArm> = [];
+		var caseOf:Array<Int> = [];
+		var bodies:Array<Null<IrBlockId>> = [for (_ in 0...cCount) null];
+		if (caseTable != null) {
+			for (caseIndex in 0...cCount) {
+				var sc = caseTable[cStart + caseIndex];
+				var decodedArms = body.decodeSwitchArms(sc.armsStart, sc.armsCount);
+				for (arm in decodedArms) {
+					arms.push(arm);
+					caseOf.push(caseIndex);
+				}
+			}
+		}
+		function lowerCaseBody(caseIndex:Int):Void {
+			if (caseTable == null)
+				return;
+			var shared = bodies[caseIndex], sc = caseTable[cStart + caseIndex];
+			if (shared != null) {
+				builder.jump(shared);
+				return;
+			}
+			if (sc.armsCount > 1) {
+				var block = builder.createOpenBlock();
+				builder.jump(block);
+				builder.select(block);
+				bodies[caseIndex] = block;
+			}
+			var firstArmEnd = armTable != null && sc.armsCount > 0 ? armTable[sc.armsStart].spanEnd : spanEnd;
+			lowerStmts(gen, body, sc.stmtsStart, sc.stmtsCount, builder, localTypes, firstArmEnd);
+			if (!builder.isTerminated())
+				exits.push(builder.currentBlock());
+		}
+		var tablePlan = gen.switchTablePlan(subjType, arms, true);
+		if (tablePlan != null) {
+			var defaultBlock = builder.createBlock();
+			gen.lowerTableSwitch(tablePlan, arms, switchLocal, switchType, defaultBlock, true, builder, localTypes,
+				armIndex -> lowerCaseBody(caseOf[armIndex]));
+			builder.select(defaultBlock);
+			if (!hasDefault && tablePlan.catchAll < 0 && gen.isNullableEnumType(subjType))
+				gen.throwUnmatchedNull(builder);
+			else if (!hasDefault && (gen.isEnumType(subjType) || tablePlan.catchAll >= 0))
+				builder.markUnreachable();
+			else
+				lowerStmts(gen, body, defStart, defCount, builder, localTypes,
+					stmtsScopeEnd(body, defStart, defCount, spanEnd));
+			if (!builder.isTerminated())
+				exits.push(builder.currentBlock());
+			if (exits.length > 0) {
+				var joinBlock = builder.createBlock();
+				for (exit in exits)
+					builder.jumpFrom(exit, joinBlock);
+				builder.select(joinBlock);
+			}
+		} else {
+			var checkBlock = builder.currentBlock(),
+				matchesEverything = false,
+				nullAsFalse = gen.readsNullAsFalse(subjType, arms, hasDefault);
+			for (armIndex in 0...arms.length) {
+				var caseIndex = caseOf[armIndex], arm = arms[armIndex];
+				if (arm.guard == null && arm.isCatchAll)
+					matchesEverything = true;
+				var matchBlock = builder.createBlock(),
+					bodyBlock = arm.guard == null ? matchBlock : builder.createBlock(),
+					nextBlock = builder.createBlock();
+				if (arm.arrayPattern != null)
+					gen.lowerSwitchArrayPattern(arm.arrayPattern, switchLocal, switchType, tuple, armIndex,
+						checkBlock, matchBlock, nextBlock, builder, localTypes);
+				else if (tuple) {
+					builder.select(checkBlock);
+					builder.jump(matchBlock);
+				} else {
+					builder.select(checkBlock);
+					var subjectValue = builder.load(switchLocal, switchType);
+					if (gen.isNullableEnumType(subjType) && arm.constructorIndex >= 0) {
+						var nonNullBlock = builder.createBlock();
+						builder.branch(builder.equal(subjectValue, builder.constNull(switchType)), nextBlock,
+							nonNullBlock);
+						builder.select(nonNullBlock);
+						subjectValue = builder.load(switchLocal, switchType);
+					}
+					var valueType = gen.nullableSwitchValueType(subjType),
+						predicateBlock = arm.predicates.length == 0 ? matchBlock : builder.createBlock(),
+						boolPattern = IrGenerator.boolLiteral(arm.value);
+					if (valueType != null && !gen.isNullExpression(arm.value) && !arm.isCatchAll) {
+						var nonNullBlock = builder.createBlock();
+						builder.branch(builder.equal(subjectValue, builder.constNull(switchType)),
+							nullAsFalse && boolPattern == false ? predicateBlock : nextBlock, nonNullBlock);
+						builder.select(nonNullBlock);
+						subjectValue = gen.abiBoundaryCast(builder, builder.load(switchLocal, switchType),
+							gen.lowerType(valueType));
+					}
+					if (arm.isCatchAll)
+						builder.jump(predicateBlock);
+					else if (boolPattern != null)
+						builder.branch(subjectValue, boolPattern ? predicateBlock : nextBlock,
+							boolPattern ? nextBlock : predicateBlock);
+					else {
+						var switchValue = arm.constructorIndex >= 0
+							&& gen.isEnumType(subjType) ? builder.enumIndex(subjectValue) : subjectValue;
+						var caseValue = arm.constructorIndex >= 0
+							? builder.constInt(arm.constructorIndex) : gen.lowerExpression(arm.value,
+							builder, localTypes);
+						var matches = if (gen.isNullExpression(arm.value)) builder.equal(switchValue,
+							builder.constNull(switchType));
+						else if ((switch switchValue.type {
+							case Bytes: true;
+							default: false;
+						})) builder.call("__string_equal", [switchValue, caseValue], Bool);
+						else builder.equal(switchValue, caseValue);
+						builder.branch(matches, predicateBlock, nextBlock);
+					}
+					if (arm.predicates.length > 0)
+						gen.lowerEnumPredicates(switchLocal, switchType, arm.constructorIndex, arm.predicates,
+							predicateBlock, matchBlock, nextBlock, builder, localTypes);
+				}
+				builder.select(matchBlock);
+				var subjectBinding = arm.subjectBinding;
+				if (subjectBinding != null) {
+					localTypes.set(subjectBinding, switchType);
+					gen.initializeLocal(subjectBinding, builder.load(switchLocal, switchType), builder, localTypes);
+					builder.debugLocal(subjectBinding, arm.span, arm.span.end);
+				}
+				if (arm.arrayPattern != null)
+					gen.lowerSwitchArrayPatternBindings(arm.arrayPattern, switchLocal, switchType, tuple, arm.span,
+						builder, localTypes);
+				else {
+					if (arm.constructorIndex >= 0)
+						for (binding in arm.bindings) {
+							localTypes.set(binding.local, gen.lowerType(binding.type));
+							builder.debugLocal(binding.local, arm.span, arm.span.end);
+						}
+					for (binding in arm.bindings)
+						gen.initializeLocal(binding.local,
+							gen.lowerEnumBinding(builder, builder.load(switchLocal, switchType), arm.constructorIndex,
+							binding), builder, localTypes);
+				}
+				var guard = arm.guard;
+				if (guard != null) {
+					builder.branch(gen.lowerExpression(guard, builder, localTypes), bodyBlock, nextBlock);
+					builder.select(bodyBlock);
+				}
+				lowerCaseBody(caseIndex);
+				checkBlock = nextBlock;
+			}
+			builder.select(checkBlock);
+			if (!hasDefault && (tuple || gen.nullReachesFallback(subjType, nullAsFalse) && !matchesEverything))
+				gen.throwUnmatchedNull(builder);
+			else if (!hasDefault && (gen.isEnumType(subjType) || IrGenerator.isBoolType(subjType) || matchesEverything))
+				builder.markUnreachable();
+			else
+				lowerStmts(gen, body, defStart, defCount, builder, localTypes,
+					stmtsScopeEnd(body, defStart, defCount, spanEnd));
+			if (!builder.isTerminated())
+				exits.push(builder.currentBlock());
+			if (exits.length > 0) {
+				var joinBlock = builder.createBlock();
+				for (exit in exits)
+					builder.jumpFrom(exit, joinBlock);
+				builder.select(joinBlock);
+			}
+		}
+	}
+
+	static function lowerSwitchExpression(gen:IrGenerator, body:TypedBody, id:TypedExprId, exprType:CompilerType,
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+		var subjId:TypedExprId = body.exprArg0At(id);
+		var defId:TypedExprId = body.exprArg1At(id);
+		var meta = body.exprAuxAt(id);
+		var hasDefault = defId != TypedExprId.NONE;
+		var cStart = meta < 0 ? 0 : body.poolAt(meta), cCount = meta < 0 ? 0 : body.poolAt(meta + 1);
+		var cold = body.cold;
+		var caseTable = cold == null ? null : cold.switchExprCases;
+		var subjType = body.types[body.exprTypeAt(subjId)];
+		var subjectLocal = builder.internalLocal('switch-expression-subject'),
+			resultLocal = builder.internalLocal('switch-expression-result'),
+			subjectType = gen.lowerType(subjType),
+			resultType = gen.lowerType(exprType);
+		localTypes.set(resultLocal, resultType);
+		var tuple = false;
+		if (body.exprKindAt(subjId) == KTuple) {
+			tuple = true;
+			var tStart = body.exprArg0At(subjId), tCount = body.exprArg1At(subjId);
+			for (index in 0...tCount) {
+				var elId:TypedExprId = body.poolAt(tStart + index);
+				var elementLocal = gen.tupleElementLocal(subjectLocal, index);
+				localTypes.set(elementLocal, gen.lowerType(body.types[body.exprTypeAt(elId)]));
+				builder.store(elementLocal, lowerExpr(gen, body, elId, builder, localTypes));
+			}
+		} else {
+			localTypes.set(subjectLocal, subjectType);
+			builder.store(subjectLocal, lowerExpr(gen, body, subjId, builder, localTypes));
+		}
+		var arms:Array<TypedSwitchArm> = [];
+		var caseOf:Array<Int> = [];
+		var results:Array<Null<IrBlockId>> = [for (_ in 0...cCount) null];
+		if (caseTable != null) {
+			for (caseIndex in 0...cCount) {
+				var sc = caseTable[cStart + caseIndex];
+				var decodedArms = body.decodeSwitchArms(sc.armsStart, sc.armsCount);
+				for (arm in decodedArms) {
+					arms.push(arm);
+					caseOf.push(caseIndex);
+				}
+			}
+		}
+		function lowerCaseResult(caseIndex:Int, afterBlock:IrBlockId):Void {
+			if (caseTable == null)
+				return;
+			var shared = results[caseIndex], sc = caseTable[cStart + caseIndex];
+			if (shared != null) {
+				builder.jump(shared);
+				return;
+			}
+			if (sc.armsCount > 1) {
+				var block = builder.createOpenBlock();
+				builder.jump(block);
+				builder.select(block);
+				results[caseIndex] = block;
+			}
+			var caseResult = gen.abiBoundaryCast(builder, lowerExpr(gen, body, sc.resultExpr, builder, localTypes),
+				resultType);
+			if (!builder.isTerminated()) {
+				builder.store(resultLocal, caseResult);
+				builder.jump(afterBlock);
+			}
+		}
+		var tablePlan = gen.switchTablePlan(subjType, arms, hasDefault);
+		if (tablePlan != null) {
+			var afterBlock = builder.createBlock(), fallbackBlock = builder.createBlock();
+			gen.lowerTableSwitch(tablePlan, arms, subjectLocal, subjectType, fallbackBlock, false, builder, localTypes,
+				armIndex -> lowerCaseResult(caseOf[armIndex], afterBlock));
+			builder.select(fallbackBlock);
+			if (!hasDefault && tablePlan.catchAll < 0 && gen.isNullableEnumType(subjType))
+				gen.throwUnmatchedNull(builder);
+			else if (!hasDefault)
+				builder.markUnreachable();
+			else {
+				var fallbackResult = gen.abiBoundaryCast(builder, lowerExpr(gen, body, defId, builder, localTypes),
+					resultType);
+				if (!builder.isTerminated()) {
+					builder.store(resultLocal, fallbackResult);
+					builder.jump(afterBlock);
+				}
+			}
+			builder.select(afterBlock);
+			return builder.load(resultLocal, resultType);
+		}
+		var entryBlock = builder.currentBlock(),
+			nullAsFalse = gen.readsNullAsFalse(subjType, arms, hasDefault),
+			throwsAtFallback = !hasDefault && (tuple || gen.nullReachesFallback(subjType, nullAsFalse));
+		var bodyBlocks:Array<IrBlockId> = [];
+		var matchBlocks:Array<IrBlockId> = [];
+		var checkBlocks:Array<IrBlockId> = [entryBlock];
+		for (armIndex in 0...arms.length) {
+			var matchBlock = builder.createBlock();
+			matchBlocks.push(matchBlock);
+			bodyBlocks.push(arms[armIndex].guard == null ? matchBlock : builder.createBlock());
+			if (armIndex + 1 < arms.length)
+				checkBlocks.push(builder.createBlock());
+		}
+		var fallbackBlock = builder.createBlock(),
+			afterBlock = builder.createBlock();
+		if (arms.length == 0)
+			builder.jumpFrom(entryBlock, fallbackBlock);
+		for (armIndex in 0...arms.length) {
+			var arm = arms[armIndex],
+				isExhaustiveFinalCase = !hasDefault && armIndex == arms.length - 1 && arm.guard == null,
+				bodyBlock = bodyBlocks[armIndex],
+				nextBlock = armIndex + 1 < arms.length
+					? checkBlocks[armIndex + 1]
+					: (!hasDefault && !throwsAtFallback ? afterBlock : fallbackBlock);
+			var matchBlock = matchBlocks[armIndex];
+			if (arm.arrayPattern != null)
+				gen.lowerSwitchArrayPattern(arm.arrayPattern, subjectLocal, subjectType, tuple, armIndex,
+					checkBlocks[armIndex], matchBlocks[armIndex], nextBlock, builder, localTypes);
+			else if (tuple) {
+				builder.select(checkBlocks[armIndex]);
+				builder.jump(matchBlock);
+			} else {
+				builder.select(checkBlocks[armIndex]);
+				var subjectValue = builder.load(subjectLocal, subjectType);
+				if (gen.isNullableEnumType(subjType) && arm.constructorIndex >= 0 && !isExhaustiveFinalCase) {
+					var nonNullBlock = builder.createBlock();
+					builder.branch(builder.equal(subjectValue, builder.constNull(subjectType)), nextBlock,
+						nonNullBlock);
+					builder.select(nonNullBlock);
+					subjectValue = builder.load(subjectLocal, subjectType);
+				}
+				var valueType = gen.nullableSwitchValueType(subjType),
+					boolPattern = IrGenerator.boolLiteral(arm.value);
+				if (valueType != null && !gen.isNullExpression(arm.value) && !arm.isCatchAll
+					&& !isExhaustiveFinalCase) {
+					var nonNullBlock = builder.createBlock();
+					builder.branch(builder.equal(subjectValue, builder.constNull(subjectType)),
+						nullAsFalse && boolPattern == false ? matchBlock : nextBlock, nonNullBlock);
+					builder.select(nonNullBlock);
+					subjectValue = gen.abiBoundaryCast(builder, builder.load(subjectLocal, subjectType),
+						gen.lowerType(valueType));
+				}
+				if (arm.isCatchAll)
+					builder.jump(matchBlock);
+				else if (isExhaustiveFinalCase) {
+					if (arm.constructorIndex >= 0 && gen.isEnumType(subjType))
+						builder.enumIndex(subjectValue);
+					builder.jump(matchBlock);
+				} else if (boolPattern != null)
+					builder.branch(subjectValue, boolPattern ? matchBlock : nextBlock,
+						boolPattern ? nextBlock : matchBlock);
+				else {
+					var comparisonValue = arm.constructorIndex >= 0
+						&& gen.isEnumType(subjType) ? builder.enumIndex(subjectValue) : subjectValue;
+					var caseValue = arm.constructorIndex >= 0
+						? builder.constInt(arm.constructorIndex) : gen.lowerExpression(arm.value, builder, localTypes);
+					var matches = if (gen.isNullExpression(arm.value)) builder.equal(comparisonValue,
+						builder.constNull(subjectType));
+					else if ((switch comparisonValue.type {
+						case Bytes: true;
+						default: false;
+					})) builder.call("__string_equal", [comparisonValue, caseValue], Bool);
+					else builder.equal(comparisonValue, caseValue);
+					var predicateBlock = arm.predicates.length == 0 ? matchBlock : builder.createBlock();
+					builder.branch(matches, predicateBlock, nextBlock);
+					if (arm.predicates.length > 0)
+						gen.lowerEnumPredicates(subjectLocal, subjectType, arm.constructorIndex, arm.predicates,
+							predicateBlock, matchBlock, nextBlock, builder, localTypes);
+				}
+			}
+			builder.select(matchBlock);
+			var subjectBinding = arm.subjectBinding;
+			if (subjectBinding != null) {
+				localTypes.set(subjectBinding, subjectType);
+				gen.initializeLocal(subjectBinding, builder.load(subjectLocal, subjectType), builder, localTypes);
+			}
+			if (arm.arrayPattern != null)
+				gen.lowerSwitchArrayPatternBindings(arm.arrayPattern, subjectLocal, subjectType, tuple, arm.span,
+					builder, localTypes);
+			else {
+				for (binding in arm.bindings) {
+					localTypes.set(binding.local, gen.lowerType(binding.type));
+					gen.initializeLocal(binding.local,
+						gen.lowerEnumBinding(builder, builder.load(subjectLocal, subjectType), arm.constructorIndex,
+						binding), builder, localTypes);
+				}
+			}
+			var guard = arm.guard;
+			if (guard != null) {
+				builder.branch(gen.lowerExpression(guard, builder, localTypes), bodyBlock, nextBlock);
+				builder.select(bodyBlock);
+			}
+			lowerCaseResult(caseOf[armIndex], afterBlock);
+		}
+		if (throwsAtFallback) {
+			builder.select(fallbackBlock);
+			gen.throwUnmatchedNull(builder);
+		} else if (hasDefault) {
+			builder.select(fallbackBlock);
+			var fallbackResult = gen.abiBoundaryCast(builder, lowerExpr(gen, body, defId, builder, localTypes),
+				resultType);
+			if (!builder.isTerminated()) {
+				builder.store(resultLocal, fallbackResult);
+				builder.jump(afterBlock);
+			}
+		}
+		builder.select(afterBlock);
+		return builder.load(resultLocal, resultType);
+	}
+
+	static function lowerBranch(gen:IrGenerator, body:TypedBody, condId:TypedExprId, whenTrue:IrBlockId,
+			whenFalse:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Bool {
+		switch body.exprKindAt(condId) {
+			case KNot:
+				return lowerBranch(gen, body, body.exprArg0At(condId), whenFalse, whenTrue, builder, localTypes);
+			case KAnd:
+				var middle = builder.createBlock();
+				if (!lowerBranch(gen, body, body.exprArg0At(condId), middle, whenFalse, builder, localTypes))
+					return false;
+				builder.select(middle);
+				return lowerBranch(gen, body, body.exprArg1At(condId), whenTrue, whenFalse, builder, localTypes);
+			case KOr:
+				var middle = builder.createBlock();
+				if (!lowerBranch(gen, body, body.exprArg0At(condId), whenTrue, middle, builder, localTypes))
+					return false;
+				builder.select(middle);
+				return lowerBranch(gen, body, body.exprArg1At(condId), whenTrue, whenFalse, builder, localTypes);
+			default:
+				var value = lowerExpr(gen, body, condId, builder, localTypes);
+				if (builder.isTerminated())
+					return false;
+				builder.branch(value, whenTrue, whenFalse);
+				return true;
+		}
+	}
+
+	static function lowerLogical(gen:IrGenerator, body:TypedBody, leftId:TypedExprId, rightId:TypedExprId, and:Bool,
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):IrValue {
+		var resultLocal = builder.internalLocal('logical');
+		localTypes.set(resultLocal, Bool);
+		var operands:Array<TypedExprId> = [],
+			pending:Array<TypedExprId> = [rightId, leftId];
+		while (pending.length > 0) {
+			var current:TypedExprId = cast pending.pop();
+			var k = body.exprKindAt(current);
+			if (and && k == KAnd || !and && k == KOr) {
+				pending.push(body.exprArg1At(current));
+				pending.push(body.exprArg0At(current));
+			} else
+				operands.push(current);
+		}
+		var shortBlock = builder.createBlock(),
+			joinBlock = builder.createBlock(),
+			valueActive = true,
+			valueExit:IrBlockId = builder.currentBlock();
+		for (index in 0...operands.length) {
+			var value = lowerExpr(gen, body, operands[index], builder, localTypes);
+			valueActive = !builder.isTerminated();
+			valueExit = builder.currentBlock();
+			if (!valueActive)
+				break;
+			if (index == operands.length - 1)
+				builder.store(resultLocal, value);
+			else {
+				var nextBlock = builder.createBlock();
+				if (and)
+					builder.branch(value, nextBlock, shortBlock);
+				else
+					builder.branch(value, shortBlock, nextBlock);
+				builder.select(nextBlock);
+			}
+		}
+		if (valueActive)
+			builder.jumpFrom(valueExit, joinBlock);
+		builder.select(shortBlock);
+		builder.store(resultLocal, builder.constBool(and ? false : true));
+		var shortActive = !builder.isTerminated(),
+			shortExit = builder.currentBlock();
+		if (shortActive)
+			builder.jumpFrom(shortExit, joinBlock);
+		builder.select(joinBlock);
+		return builder.load(resultLocal, Bool);
+	}
+
+	static function lowerOwnerReceiver(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):IrValue {
+		if (body.exprKindAt(id) == KLocal) {
+			var local = body.locals[body.exprArg0At(id)];
+			if (local == TypedLocal.RECEIVER && gen.isErasedGenericOwner(body.types[body.exprTypeAt(id)])
+				&& localTypes.exists(TypedLocal.RECEIVER))
+				return builder.load(TypedLocal.RECEIVER, localTypes.get(TypedLocal.RECEIVER));
+		}
+		return lowerExpr(gen, body, id, builder, localTypes);
+	}
+
+	static function lowerOperands(gen:IrGenerator, body:TypedBody, start:Int, count:Int, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes, firstOwner:Bool = false):Array<IrValue> {
+		if (count == 0)
+			return IrGenerator.EMPTY_VALUES;
+		var values:Array<IrValue> = [];
+		for (index in 0...count) {
+			var exprId:TypedExprId = body.poolAt(start + index);
+			var value = firstOwner && index == 0 ? lowerOwnerReceiver(gen, body, exprId, builder,
+				localTypes) : lowerExpr(gen, body, exprId, builder, localTypes);
+			if (builder.isTerminated())
+				return IrGenerator.EMPTY_VALUES;
+			values.push(value);
+		}
+		return values;
+	}
+
+	static function lowerExpr(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):IrValue {
+		var previous = builder.enterSourceCoords(body.files[body.exprSpanFileAt(id)], body.exprSpanStartAt(id),
+			body.exprSpanEndAt(id));
+		try {
+			var result = lowerExprAt(gen, body, id, builder, localTypes);
+			builder.restoreSource(previous);
+			return result;
+		} catch (error:haxe.Exception) {
+			builder.restoreSource(previous);
+			throw error;
+		}
+	}
+
+	static function isArithmeticKind(k:TypedExprKind):Bool {
+		return switch k {
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight: true;
+			default: false;
+		};
+	}
+
+	static function lowerArithmeticChain(gen:IrGenerator, body:TypedBody, rootId:TypedExprId, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):IrValue {
+		var chain:Array<TypedExprId> = [], leftmost = rootId;
+		while (true) {
+			var k = body.exprKindAt(leftmost);
+			if (!isArithmeticKind(k))
+				break;
+			if (k == KAdd && (switch gen.lowerType(body.types[body.exprTypeAt(leftmost)]) {
+				case Bytes: true;
+				default: false;
+			}))
+				break;
+			chain.push(leftmost);
+			leftmost = body.exprArg0At(leftmost);
+		}
+		var value = lowerExpr(gen, body, leftmost, builder, localTypes);
+		var index = chain.length;
+		while (index-- > 0) {
+			if (builder.isTerminated())
+				return value;
+			var nodeId = chain[index];
+			var prev = builder.enterSourceCoords(body.files[body.exprSpanFileAt(nodeId)],
+				body.exprSpanStartAt(nodeId), body.exprSpanEndAt(nodeId));
+			var right = lowerExpr(gen, body, body.exprArg1At(nodeId), builder, localTypes);
+			if (builder.isTerminated()) {
+				builder.restoreSource(prev);
+				return right;
+			}
+			var nodeType = body.types[body.exprTypeAt(nodeId)];
+			value = switch body.exprKindAt(nodeId) {
+				case KAdd: gen.wrapNarrow(builder.add(value, right), nodeType, builder);
+				case KSub: gen.wrapNarrow(builder.sub(value, right), nodeType, builder);
+				case KMul: gen.wrapNarrow(builder.mul(value, right), nodeType, builder);
+				case KDiv: gen.wrapNarrow(TypeRelations.isUnsignedInteger(nodeType) ? builder.unsignedDiv(value,
+					right) : builder.div(value, right), nodeType, builder);
+				case KMod: gen.wrapNarrow(TypeRelations.isUnsignedInteger(nodeType) ? builder.unsignedMod(value,
+					right) : builder.mod(value, right), nodeType, builder);
+				case KBitAnd: gen.wrapNarrow(builder.bitAnd(value, right), nodeType, builder);
+				case KBitXor: gen.wrapNarrow(builder.bitXor(value, right), nodeType, builder);
+				case KBitOr: gen.wrapNarrow(builder.bitOr(value, right), nodeType, builder);
+				case KShiftLeft: gen.wrapNarrow(builder.shiftLeft(value, right), nodeType, builder);
+				case KShiftRight: gen.wrapNarrow(TypeRelations.isUnsignedInteger(nodeType)
+					? builder.unsignedShiftRight(value, right) : builder.shiftRight(value, right), nodeType,
+					builder);
+				case KUnsignedShiftRight: gen.wrapNarrow(builder.unsignedShiftRight(value, right), nodeType, builder);
+				default: throw new InternalError("Expected arithmetic operator in TypedBody chain");
+			};
+			builder.restoreSource(prev);
+		}
+		return value;
+	}
+
+	static function collectStringConcat(gen:IrGenerator, body:TypedBody, id:TypedExprId,
+			parts:Array<TypedExprId>, foldedTexts:Array<Null<String>>):Void {
+		var k = body.exprKindAt(id);
+		if (k == KAdd && (switch gen.lowerType(body.types[body.exprTypeAt(id)]) {
+			case Bytes: true;
+			default: false;
+		})) {
+			collectStringConcat(gen, body, body.exprArg0At(id), parts, foldedTexts);
+			collectStringConcat(gen, body, body.exprArg1At(id), parts, foldedTexts);
+		} else if (k == KStringLiteral) {
+			var text = body.strings[body.exprArg0At(id)];
+			var len = parts.length;
+			if (len > 0 && foldedTexts[len - 1] != null) {
+				foldedTexts[len - 1] = foldedTexts[len - 1] + text;
+			} else {
+				parts.push(id);
+				foldedTexts.push(text);
+			}
+		} else {
+			parts.push(id);
+			foldedTexts.push(null);
+		}
+	}
+
+	static function lowerStringConcat(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):IrValue {
+		var parts:Array<TypedExprId> = [], foldedTexts:Array<Null<String>> = [];
+		collectStringConcat(gen, body, id, parts, foldedTexts);
+		if (parts.length == 1) {
+			var txt = foldedTexts[0];
+			if (txt != null) {
+				var p = parts[0];
+				var prev = builder.enterSourceCoords(body.files[body.exprSpanFileAt(p)], body.exprSpanStartAt(p),
+					body.exprSpanEndAt(p));
+				var v = builder.constString(txt);
+				builder.restoreSource(prev);
+				return v;
+			}
+			return lowerExpr(gen, body, parts[0], builder, localTypes);
+		}
+		var values:Array<IrValue> = [];
+		for (i in 0...parts.length) {
+			var p = parts[i], txt = foldedTexts[i];
+			var v = if (txt != null) {
+				var prev = builder.enterSourceCoords(body.files[body.exprSpanFileAt(p)], body.exprSpanStartAt(p),
+					body.exprSpanEndAt(p));
+				var lit = builder.constString(txt);
+				builder.restoreSource(prev);
+				lit;
+			} else lowerExpr(gen, body, p, builder, localTypes);
+			if (builder.isTerminated()) {
+				values = IrGenerator.EMPTY_VALUES;
+				break;
+			}
+			values.push(v);
+		}
+		if (values.length == 0)
+			return builder.constString("");
+		var accumulated:IrValue = values[0], index = 1;
+		while (index < values.length) {
+			var take = gen.profile.nativeStringFastPaths ? Std.int(Math.min(values.length - index, 7)) : 1;
+			var group:Array<IrValue> = [accumulated];
+			for (offset in 0...take)
+				group.push(values[index + offset]);
+			index += take;
+			accumulated = group.length == 2 ? builder.call("__string_concat", group,
+				Bytes) : builder.call('__string_concat${group.length}', group, Bytes);
+		}
+		return accumulated;
+	}
+
+	static function lowerExprAt(gen:IrGenerator, body:TypedBody, id:TypedExprId, builder:IrLocalsBuilder,
+			localTypes:IrLocalTypes):IrValue {
+		var exprType = body.types[body.exprTypeAt(id)];
+		return switch body.exprKindAt(id) {
+			case KParameterConversion | KParameterOperation:
+				throw new InternalError("A type parameter's conversion or operation reached IR generation without being elaborated");
+			case KCopy:
+				var cold = body.cold;
+				var layouts = cold == null ? null : cold.copyLayouts;
+				if (layouts == null)
+					throw new InternalError("Missing copyLayouts table in TypedBody");
+				var layout = layouts[body.exprArg1At(id)];
+				switch exprType {
+					case TNullable(_):
+						builder.call(IrOptionalValueFlow.copyName(layout.name),
+							[lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)], gen.lowerType(exprType));
+					default: gen.copyValue(builder, lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes),
+						layout, localTypes);
+				}
+			case KIntLiteral: builder.constInt(body.exprArg0At(id), gen.lowerType(exprType));
+			case KInt64Literal: builder.constInt64(body.exprArg0At(id), body.exprArg1At(id));
+			case KFloatLiteral: builder.constFloat(body.floats[body.exprArg0At(id)], gen.lowerType(exprType));
+			case KStringLiteral: builder.constString(body.strings[body.exprArg0At(id)]);
+			case KBoolLiteral: builder.constBool(body.exprArg0At(id) != 0);
+			case KEnumLiteral:
+				builder.makeEnum(compiler.types.typing.EnumRuntimeType.name(exprType), body.exprArg1At(id), []);
+			case KEnumConstruct:
+				var meta = body.exprAuxAt(id);
+				var lowered = meta < 0 ? IrGenerator.EMPTY_VALUES : lowerOperands(gen, body, body.poolAt(meta),
+					body.poolAt(meta + 1), builder, localTypes);
+				builder.makeEnum(compiler.types.typing.EnumRuntimeType.name(exprType), body.exprArg1At(id), [
+					for (operand in lowered)
+						if (!operand.type.match(Void)) operand
+				]);
+			case KEnumIndex: builder.enumIndex(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes));
+			case KEnumField:
+				gen.enumPayload(builder, lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes),
+					body.exprArg1At(id), body.exprAuxAt(id), gen.lowerType(exprType));
+			case KNullLiteral:
+				throw new InternalError('Uncoerced null literal typed as $exprType at ${body.files[body.exprSpanFileAt(id)].path}:${body.exprSpanStartAt(id)}');
+			case KVoidLiteral: builder.constVoid();
+			case KUnreachable:
+				var placeholder = gen.unreachableValue(gen.lowerType(exprType), builder);
+				builder.markUnreachable();
+				placeholder;
+			case KNoReturn:
+				var result = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
+				switch exprType {
+					case TNever: result;
+					default:
+						builder.markUnreachable();
+						builder.select(builder.createBlock());
+						gen.unreachableValue(gen.lowerType(exprType), builder);
+				}
+			case KClassRef: builder.typeDescriptor(body.strings[body.exprArg0At(id)]);
+			case KStaticField:
+				builder.globalGet(body.strings[body.exprArg0At(id)] + "." + body.strings[body.exprArg1At(id)],
+					gen.lowerType(exprType));
+			case KNullableWrap:
+				var innerId:TypedExprId = body.exprArg0At(id);
+				var innerKind = body.exprKindAt(innerId);
+				if (innerKind == KNullLiteral)
+					builder.constNull(gen.lowerType(exprType));
+				else if (innerKind == KCast
+					&& TypeRelations.equals(body.types[body.exprTypeAt(body.exprArg0At(innerId))],
+					exprType) && IrTypeTools.isDynamic(gen.lowerType(exprType)))
+					lowerExpr(gen, body, body.exprArg0At(innerId), builder, localTypes);
+				else {
+					var lowered = lowerExpr(gen, body, innerId, builder, localTypes),
+						target = gen.lowerType(exprType);
+					gen.sameIrType(lowered.type, target) ? lowered : gen.abiBoundaryCast(builder, lowered, target);
+				}
+			case KIntToFloat:
+				var innerId:TypedExprId = body.exprArg0At(id);
+				if (body.exprKindAt(innerId) == KIntLiteral)
+					builder.constFloat(body.exprArg0At(innerId));
+				else
+					builder.intToFloat(lowerExpr(gen, body, innerId, builder, localTypes));
+			case KIntToInt64: builder.intToInt64(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes));
+			case KFloatToInt: builder.floatToInt(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes));
+			case KToDynamic:
+				var innerId:TypedExprId = body.exprArg0At(id);
+				if (body.exprKindAt(innerId) == KNullLiteral)
+					builder.constNull(Dyn);
+				else
+					gen.boxTyped(body.types[body.exprTypeAt(innerId)], lowerExpr(gen, body, innerId, builder,
+						localTypes), builder, localTypes);
+			case KEnumDynamicBox:
+				builder.intrinsic(compiler.ir.model.Ir.IrIntrinsic
+					.EnumDynamicBox(gen.lowerType(body.types[body.exprArg1At(id)])),
+					[lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)], Dyn);
+			case KEnumDynamicView:
+				builder.intrinsic(compiler.ir.model.Ir.IrIntrinsic
+					.EnumDynamicView(gen.lowerType(body.types[body.exprArg1At(id)])),
+					[lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)], gen.lowerType(exprType));
+			case KLocal:
+				var local = body.locals[body.exprArg0At(id)];
+				if (!gen.scratch.cells.exists(local)) {
+					var type = gen.localType(localTypes, local, "Missing typed local");
+					gen.abiBoundaryCast(builder, builder.load(local, type), gen.lowerType(exprType));
+				} else {
+					var cell = builder.load(gen.scratch.cellLocal(local), Obj(gen.scratch.cells.get(local) ?? ""));
+					var st = storageTypeOf(body, id);
+					gen.abiBoundaryCast(builder,
+						builder.fieldGet(cell, "value", gen.lowerType(st == null ? exprType : st)),
+						gen.lowerType(exprType));
+				}
+			case KCaptured:
+				var name = body.strings[body.exprArg0At(id)];
+				var owner = gen.environmentType(localTypes, "Captured value", name);
+				var st = storageTypeOf(body, id);
+				if (!gen.scratch.cellCaptures.exists(name)) {
+					gen.abiBoundaryCast(builder,
+						builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name,
+						gen.lowerType(st == null ? exprType : st)),
+						gen.lowerType(exprType));
+				} else {
+					var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name,
+						Obj(gen.captureCell(name)));
+					gen.abiBoundaryCast(builder,
+						builder.fieldGet(cell, "value", gen.lowerType(st == null ? exprType : st)),
+						gen.lowerType(exprType));
+				}
+			case KFunctionRef: builder.staticClosure(body.strings[body.exprArg0At(id)], gen.lowerType(exprType));
+			case KLambda:
+				var name = body.strings[body.exprArg0At(id)];
+				var envId = body.exprArg1At(id);
+				if (envId < 0)
+					builder.staticClosure(name, gen.lowerType(exprType));
+				else {
+					var envName = body.strings[envId];
+					var object = builder.newObject(envName);
+					var meta = body.exprAuxAt(id);
+					var cold = body.cold;
+					var capTable = cold == null ? null : cold.captures;
+					if (meta >= 0 && capTable != null) {
+						var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+						for (i in 0...cCount) {
+							var cap = capTable[cStart + i];
+							var capStorageType = gen.lowerType(body.types[cap.storageType]);
+							var fieldType = switch cap.sourceKind {
+								case TypedBodyCapture.SRC_CELL_LOCAL | TypedBodyCapture.SRC_CELL_ENV_FIELD:
+									Obj(body.strings[cap.sourceArg1]);
+								default: capStorageType;
+							};
+							var value = switch cap.sourceKind {
+								case TypedBodyCapture.SRC_EXPRESSION:
+									gen.abiBoundaryCast(builder,
+										lowerExpr(gen, body, cap.sourceArg0, builder, localTypes), capStorageType);
+								case TypedBodyCapture.SRC_LOCAL:
+									var loc = body.locals[cap.sourceArg0];
+									gen.abiBoundaryCast(builder,
+										builder.load(loc, gen.localType(localTypes, loc, "Missing captured binding")),
+										capStorageType);
+								case TypedBodyCapture.SRC_RECEIVER:
+									gen.abiBoundaryCast(builder, builder.load(TypedLocal.RECEIVER,
+										gen.requireLocalType(localTypes, TypedLocal.RECEIVER,
+										"Captured receiver has no ABI local")), capStorageType);
+								case TypedBodyCapture.SRC_CELL_LOCAL:
+									builder.load(gen.scratch.cellLocal(body.locals[cap.sourceArg0]),
+										Obj(body.strings[cap.sourceArg1]));
+								case TypedBodyCapture.SRC_ENV_FIELD:
+									gen.abiBoundaryCast(builder,
+										builder.fieldGet(builder.load(TypedLocal.RECEIVER,
+										gen.requireLocalType(localTypes, TypedLocal.RECEIVER,
+										"Capture has no environment")), body.strings[cap.sourceArg0], capStorageType),
+										gen.lowerType(body.types[cap.type]));
+								default:
+									builder.fieldGet(builder.load(TypedLocal.RECEIVER,
+										gen.requireLocalType(localTypes, TypedLocal.RECEIVER,
+										"Capture has no environment")), body.strings[cap.sourceArg0],
+										Obj(body.strings[cap.sourceArg1]));
+							};
+							builder.fieldSet(object, body.strings[cap.field],
+								gen.sameIrType(fieldType, value.type) ? value : gen.abiBoundaryCast(builder, value,
+								fieldType));
+						}
+					}
+					builder.instanceClosure(name, object, gen.lowerType(exprType));
+				}
+			case KAdd if ((switch gen.lowerType(exprType) {
+				case Bytes: true;
+				default: false;
+			})): lowerStringConcat(gen, body, id, builder, localTypes);
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight:
+				lowerArithmeticChain(gen, body, id, builder, localTypes);
+			case KNegate:
+				var innerId:TypedExprId = body.exprArg0At(id);
+				var innerType = body.types[body.exprTypeAt(innerId)];
+				var typed = lowerExpr(gen, body, innerId, builder, localTypes);
+				switch innerType {
+					case TInt, TInt64, TNativeScalar("u32" | "u64"):
+						builder.sub(builder.constInt(0, gen.lowerType(innerType)), typed);
+					case TFloat: builder.mul(typed, builder.constFloat(-1.0));
+					case TNativeScalar("f32"): builder.mul(typed, builder.constFloat(-1.0, F32));
+					case TNativeScalar("i8" | "u8" | "i16" | "u16"):
+						gen.wrapNarrow(builder.sub(builder.constInt(0), typed), innerType, builder);
+					default: throw new InternalError('Cannot lower numeric negation for $innerType');
+				}
+			case KLess:
+				var a:TypedExprId = body.exprArg0At(id), b:TypedExprId = body.exprArg1At(id);
+				var left = lowerExpr(gen, body, a, builder, localTypes);
+				if (builder.isTerminated())
+					return left;
+				var right = lowerExpr(gen, body, b, builder, localTypes);
+				if (builder.isTerminated())
+					return right;
+				TypeRelations.isUnsignedInteger(body.types[body.exprTypeAt(a)]) ? builder.unsignedLess(left,
+					right) : builder.less(left, right);
+			case KLessEqual:
+				var a:TypedExprId = body.exprArg0At(id), b:TypedExprId = body.exprArg1At(id);
+				var left = lowerExpr(gen, body, a, builder, localTypes);
+				if (builder.isTerminated())
+					return left;
+				var right = lowerExpr(gen, body, b, builder, localTypes);
+				if (builder.isTerminated())
+					return right;
+				TypeRelations.isUnsignedInteger(body.types[body.exprTypeAt(a)]) ? builder.unsignedLessEqual(left,
+					right) : builder.lessEqual(left, right);
+			case KNot:
+				builder.equal(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes),
+					builder.constBool(false));
+			case KAnd: lowerLogical(gen, body, body.exprArg0At(id), body.exprArg1At(id), true, builder, localTypes);
+			case KOr: lowerLogical(gen, body, body.exprArg0At(id), body.exprArg1At(id), false, builder, localTypes);
+			case KEqual:
+				var a:TypedExprId = body.exprArg0At(id), b:TypedExprId = body.exprArg1At(id);
+				var aIsNull = isNullExpr(body, a), bIsNull = isNullExpr(body, b);
+				// Fast reject for nullableFieldComparedWithNull: only possible if one side is null and the other is KField of a nullable value class.
+				if ((aIsNull && body.exprKindAt(b) == KField && gen.isNullableValueType(body.types[body.exprTypeAt(b)]))
+					|| (bIsNull && body.exprKindAt(a) == KField
+					&& gen.isNullableValueType(body.types[body.exprTypeAt(a)]))) {
+					gen.lowerExpressionAt(body.decodeExpr(id), builder, localTypes);
+				} else if (nullableScalarEqualityInBody(gen, body, a, b)) {
+					var left = lowerExpr(gen, body, a, builder, localTypes);
+					if (builder.isTerminated())
+						return left;
+					var right = lowerExpr(gen, body, b, builder, localTypes);
+					if (builder.isTerminated())
+						return right;
+					gen.lowerNullableScalarEquality(left, right, builder, localTypes);
+				} else if (isNullableEnumExpr(gen, body, a) || isNullableEnumExpr(gen, body, b)) {
+					gen.lowerExpressionAt(body.decodeExpr(id), builder, localTypes);
+				} else {
+					var left = lowerExpr(gen, body, a, builder, localTypes);
+					if (builder.isTerminated())
+						return left;
+					var right = lowerExpr(gen, body, b, builder, localTypes);
+					if (builder.isTerminated())
+						return right;
+					var aType = body.types[body.exprTypeAt(a)], bType = body.types[body.exprTypeAt(b)];
+					var isEnum = gen.isDirectEnumType(aType) && !aIsNull && !bIsNull;
+					if (isEnum) {
+						left = builder.enumIndex(left);
+						right = builder.enumIndex(right);
+					}
+					if (!aIsNull && !bIsNull && gen.isIdentityReference(aType) && gen.isIdentityReference(bType))
+						builder.call(IrReferenceIdentity.NAME, [left, right], Bool);
+					else if (aIsNull || bIsNull)
+						builder.equal(left, right);
+					else if ((switch gen.lowerType(aType) {
+						case Bytes: true;
+						default: false;
+					}))
+						builder.call("__string_equal", [left, right], Bool);
+					else if (IrTypeTools.isDynamic(gen.lowerType(aType))
+						|| IrTypeTools.isDynamic(gen.lowerType(bType)))
+						builder.call("__dynamic_equal", [left, right], Bool);
+					else
+						builder.equal(left, right);
+				}
+			case KTypeTest:
+				var testKind = switch body.exprAuxAt(id) {
+					case 0: TypeTestKind.Instance;
+					case 1: TypeTestKind.Exact;
+					default: TypeTestKind.ExactObject;
+				};
+				gen.typeTest(builder, lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes),
+					body.types[body.exprArg1At(id)], testKind);
+			case KCall:
+				var name = body.strings[body.exprArg0At(id)];
+				var firstChar = name.length > 0 ? StringTools.fastCodeAt(name, 0) : 0;
+				var argsStart = body.exprArg1At(id), argsCount = body.exprAuxAt(id);
+				if (name == "$value.place" && argsCount == 1) {
+					lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+				} else if (name == "$receiver.checked" && argsCount == 1) {
+					var checked = lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+					if (!builder.isTerminated())
+						builder.call(compiler.ir.names.IrReceiverCheck.NAME, [checked], Void);
+					checked;
+				} else if (name == StdlibNames.INT64_TO_INT && argsCount == 1) {
+					builder.int64ToInt(lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes));
+				} else if (name == StdlibNames.INT64_TO_FLOAT && argsCount == 1) {
+					builder.int64ToFloat(lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes));
+				} else if (name == "__iterator_has_next" && argsCount == 1) {
+					builder.iteratorHasNext(lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes));
+				} else if (name == "__iterator_next" && argsCount == 1) {
+					builder.iteratorNext(lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes),
+						gen.lowerType(exprType));
+				} else if (name == "__reference_equal" && argsCount == 2) {
+					builder.call(IrReferenceIdentity.NAME,
+						lowerOperands(gen, body, argsStart, argsCount, builder, localTypes), Bool);
+				} else if (firstChar == "$".code || firstChar == "_".code || name == StdlibNames.VALUE_TEXT_OF
+					|| (argsCount > 0 && compiler.semantic.GeneratedNames.isSpecialization(name)
+					&& hasSpecialPlace(gen, body, body.poolAt(argsStart)))) {
+					gen.lowerExpressionAt(body.decodeExpr(id), builder, localTypes);
+				} else {
+					var directBase = argsCount > 0 && isCurrentObjectInBody(body, body.poolAt(argsStart))
+						&& gen.directBaseMethod(name, localTypes);
+					builder.call(name, lowerOperands(gen, body, argsStart, argsCount, builder, localTypes, directBase),
+						gen.lowerType(exprType));
+				}
+			case KCNativeCall:
+				builder.cNativeCall(body.strings[body.exprArg0At(id)],
+					lowerOperands(gen, body, body.exprArg1At(id), body.exprAuxAt(id), builder, localTypes),
+					gen.lowerType(exprType));
+			case KCollectionCall:
+				var recId:TypedExprId = body.exprArg0At(id);
+				var written = body.strings[body.exprArg1At(id)];
+				var operation = switch written {
+					case "keyArray": "keys";
+					case "valueArray": "values";
+					default: written;
+				};
+				var recType = body.types[body.exprTypeAt(recId)];
+				var customMap = switch recType {
+					case TMap(key, value): gen.isSpecializedMap(key, value);
+					default: false;
+				}, nativeName = switch recType {
+					case TArray(element): RuntimeType.arrayNative(element, operation);
+					case TMap(key, value) if (!customMap): RuntimeType.mapNative(key, value, operation);
+					case TMap(_, _): "";
+					default: throw new InternalError("Collection operation requires an Array or Map receiver");
+				};
+				var meta = body.exprAuxAt(id);
+				var argsStart = meta < 0 ? 0 : body.poolAt(meta), argsCount = meta < 0 ? 0 : body.poolAt(meta + 1);
+				var lowered:Array<IrValue> = [];
+				var recVal = lowerExpr(gen, body, recId, builder, localTypes);
+				if (!builder.isTerminated()) {
+					lowered.push(recVal);
+					for (i in 0...argsCount) {
+						var v = lowerExpr(gen, body, body.poolAt(argsStart + i), builder, localTypes);
+						if (builder.isTerminated()) {
+							lowered = IrGenerator.EMPTY_VALUES;
+							break;
+						}
+						lowered.push(v);
+					}
+				}
+				if (lowered.length == 0)
+					recVal;
+				else switch recType {
+					case TArray(element) if ((operation == "value_index_of" || operation == "index_of")
+						&& gen.usesArraySearchEquality(element)):
+						gen.lowerValueArrayIndexOf(builder, localTypes, element, lowered);
+					case TArray(element) if (operation == "remove" && gen.usesArraySearchEquality(element)):
+						gen.lowerValueArrayRemove(builder, localTypes, element, lowered);
+					case TArray(element):
+						gen.lowerArrayNativeCall(builder, element, operation, lowered, gen.lowerType(exprType));
+					case TMap(key, value) if (operation == "set"):
+						gen.lowerMapSet(builder, localTypes, lowered[0], lowered[1], lowered[2], key, value);
+					case TMap(key, value) if (operation == "keys"):
+						gen.lowerMapKeys(builder, localTypes, lowered[0], key, value);
+					case TMap(key, value)
+						if (operation == "values" && !customMap
+						&& StringTools.endsWith(RuntimeType.requireMapName(key, value), "_ref")
+						&& gen.requiresDynamicBox(gen.lowerType(value))):
+						var element = gen.lowerType(value),
+							raw = builder.call(nativeName, lowered, Array(Dyn));
+						var checked = builder.call("__array_check_cast", [raw, builder.typeValue(element)], Array(Dyn));
+						builder.safeCast(builder.toDyn(checked), Array(element));
+					case TMap(key, value) if (customMap):
+						var arguments = lowered.slice(1);
+						if ((operation == "exists" || operation == "remove") && arguments.length > 0)
+							arguments[0] = gen.lowerMapKey(builder, arguments[0], key);
+						gen.lowerSpecializedMapCall(builder, lowered[0], operation, arguments, key, value,
+							gen.lowerType(exprType));
+					case TMap(key, _) if (operation == "exists" || operation == "remove"):
+						lowered[1] = gen.lowerMapKey(builder, lowered[1], key);
+						builder.call(nativeName, lowered, gen.lowerType(exprType));
+					default:
+						builder.call(nativeName, lowered, gen.lowerType(exprType));
+				}
+			case KConditional:
+				var yesBlock = builder.createBlock(),
+					noBlock = builder.createBlock(),
+					afterBlock = builder.createBlock(),
+					conditionalLocal = builder.internalLocal('conditional'),
+					resultType = gen.lowerType(exprType);
+				localTypes.set(conditionalLocal, resultType);
+				lowerBranch(gen, body, body.exprArg0At(id), yesBlock, noBlock, builder, localTypes);
+				builder.select(yesBlock);
+				var yesValue = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (!builder.isTerminated()) {
+					builder.store(conditionalLocal, yesValue);
+					builder.jump(afterBlock);
+				}
+				builder.select(noBlock);
+				var noValue = lowerExpr(gen, body, body.exprAuxAt(id), builder, localTypes);
+				if (!builder.isTerminated()) {
+					builder.store(conditionalLocal, noValue);
+					builder.jump(afterBlock);
+				}
+				builder.select(afterBlock);
+				builder.load(conditionalLocal, resultType);
+			case KBlockExpression:
+				var placeholder = gen.unreachableValue(gen.lowerType(exprType), builder);
+				lowerStmts(gen, body, body.exprArg0At(id), body.exprArg1At(id), builder, localTypes,
+					body.exprSpanEndAt(id));
+				if (builder.isTerminated()) placeholder;
+				else lowerExpr(gen, body, body.exprAuxAt(id), builder, localTypes);
+			case KThrowExpression:
+				builder.throwValue(builder.toDyn(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)));
+				builder.select(builder.createBlock());
+				gen.unreachableValue(gen.lowerType(exprType), builder);
+			case KCast | KAbiCast:
+				var kind = body.exprKindAt(id);
+				var valId:TypedExprId = body.exprArg0At(id);
+				var valType = body.types[body.exprTypeAt(valId)];
+				var target = gen.lowerType(exprType);
+				var isSpecialCast = (kind == KCast && (TypeRelations.narrowIntegerRange(exprType) != null
+					|| (switch exprType {
+						case TNativeScalar(n) | TNullable(TNativeScalar(n)): gen.cLongBits(n) == 32;
+						default: false;
+					}) || (target.match(Dyn) && gen.boxesByWidth(valType))))
+						|| (body.exprKindAt(valId) == KArrayLiteral && body.exprArg1At(valId) == 0);
+				if (isSpecialCast) {
+					gen.lowerExpressionAt(body.decodeExpr(id), builder, localTypes);
+				} else {
+					var source = lowerExpr(gen, body, valId, builder, localTypes);
+					var unwrapValue = switch valType {
+						case TNullable(element):
+							var name = gen.valueRepresentationName(element);
+							name != null && gen.sameIrType(target, Obj(name));
+						default: false;
+					};
+					if (unwrapValue) {
+						var sourceLocal = new TypedLocal('$' + 'nullable-unwrapped:${source.id}'),
+							sourceType = source.type,
+							missing = builder.createBlock(),
+							present = builder.createBlock();
+						localTypes.set(sourceLocal, sourceType);
+						builder.store(sourceLocal, source);
+						builder.branch(builder.equal(source, builder.constNull(source.type)), missing, present);
+						builder.select(missing);
+						builder.throwValue(builder.toDyn(builder.constString("Null access")));
+						builder.select(present);
+						source = builder.load(sourceLocal, sourceType);
+					}
+					if (gen.sameIrType(source.type, target)) source;
+					else if (IrTypeTools.nullableElement(source.type) != null
+						|| IrTypeTools.nullableElement(target) != null) gen.abiBoundaryCast(builder, source, target);
+					else if (source.type.match(Dyn)) gen.checkedCast(builder, source, target);
+					else if (target.match(Dyn)) builder.toDyn(source);
+					else if (gen.isUpcast(source.type, target)) builder.upcast(source, target);
+					else if (gen.referenceCastType(source.type) && gen.referenceCastType(target))
+						gen.checkedCast(builder, builder.toDyn(source), target);
+					else if (source.type.match(I64) && target.match(I32)) builder.int64ToInt(source);
+					else if (source.type.match(I32) && target.match(I64)) {
+						var extended = builder.intToInt64(source);
+						gen.isUnsigned32(valType) ? builder.bitAnd(extended,
+							builder.unsignedShiftRight(builder.constInt(-1, I64),
+							builder.constInt(32))) : extended;
+					} else if (source.type.match(F64) && target.match(I32)) builder.floatToInt(source);
+					else if (source.type.match(F32) && target.match(I32))
+						builder.floatToInt(builder.floatToFloat(source, F64));
+					else if (source.type.match(I32) && target.match(F64))
+						gen.isUnsigned32(valType) ? builder.unsignedToFloat(source) : builder.intToFloat(source);
+					else if (source.type.match(I32) && target.match(F32))
+						builder.floatToFloat(gen.isUnsigned32(valType)
+							? builder.unsignedToFloat(source) : builder.intToFloat(source), F32);
+					else if (source.type.match(I64) && (target.match(F64) || target.match(F32))) {
+						var wide = TypeRelations.isUnsignedInteger(valType)
+							? builder.unsignedToFloat(source) : builder.int64ToFloat(source);
+						target.match(F32) ? builder.floatToFloat(wide, F32) : wide;
+					} else if ((source.type.match(F64) && target.match(F32))
+						|| (source.type.match(F32) && target.match(F64)))
+						builder.floatToFloat(source, target);
+					else {
+						var span = body.decodeExprSpan(id), position = span.file.lineColumnAt(span.start);
+						throw new InternalError('Unsupported cast from ${source.type} to $target at ${span.file.path}:${position.line}:${position.column}',
+							span);
+					}
+				}
+			case KSwitchExpression:
+				lowerSwitchExpression(gen, body, id, exprType, builder, localTypes);
+			case KClosureCall:
+				var calleeId:TypedExprId = body.exprArg0At(id);
+				var argsStart = body.exprArg1At(id), argsCount = body.exprAuxAt(id);
+				var calleeVal = lowerExpr(gen, body, calleeId, builder, localTypes);
+				if (builder.isTerminated())
+					return calleeVal;
+				var loweredArgs = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes);
+				if (builder.isTerminated())
+					return calleeVal;
+				builder.callClosure(calleeVal, loweredArgs, gen.lowerType(exprType));
+			case KToInterface:
+				builder.toVirtual(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes),
+					Virtual(body.strings[body.exprArg1At(id)]));
+			case KNew:
+				var typeName = body.strings[body.exprArg0At(id)];
+				var hasConstructor = body.exprArg1At(id) != 0;
+				var meta = body.exprAuxAt(id);
+				var argsStart = meta < 0 ? 0 : body.poolAt(meta), argsCount = meta < 0 ? 0 : body.poolAt(meta + 1);
+				var resultType = gen.lowerType(exprType),
+					physicalName = switch resultType {
+						case Obj(name): name;
+						default: typeName;
+					};
+				if (gen.facts.valueClasses.exists(physicalName)) {
+					var constructed = hasConstructor ? builder.call('$physicalName.new',
+						lowerOperands(gen, body, argsStart, argsCount, builder, localTypes),
+						Obj(physicalName)) : builder.valueInit(physicalName);
+					switch resultType {
+						case Dyn: builder.toDyn(constructed);
+						default: constructed;
+					}
+				} else {
+					var object = builder.newObject(physicalName),
+						objectType:IrType = Obj(physicalName),
+						objectLocal = builder.internalLocal('new-object');
+					localTypes.set(objectLocal, objectType);
+					builder.store(objectLocal, object);
+					if (gen.facts.observableStateOwner(physicalName) != null)
+						builder.call(StdlibNames.RECORD_OBSERVABLE_CREATION,
+							[builder.toDyn(builder.load(objectLocal, objectType))], Void);
+					if (hasConstructor) {
+						var loweredArguments = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes),
+							constructorArgs:Array<IrValue> = [builder.load(objectLocal, objectType)];
+						for (argument in loweredArguments)
+							constructorArgs.push(argument);
+						builder.call('$physicalName.new', constructorArgs, Void);
+					}
+					var constructed = builder.load(objectLocal, objectType);
+					resultType.match(Dyn) ? builder.toDyn(constructed) : constructed;
+				}
+			case KObjectLiteral:
+				var typeName = body.strings[body.exprArg0At(id)];
+				var isDynamic = body.exprArg1At(id) != 0;
+				var meta = body.exprAuxAt(id);
+				var fStart = meta < 0 ? 0 : body.poolAt(meta), fCount = meta < 0 ? 0 : body.poolAt(meta + 1);
+				if (isDynamic && gen.profile.dynamicObjectLiterals) {
+					var object = builder.call("__reflect_dynamic_object", [], IrType.Dyn),
+						objectLocal = builder.internalLocal('dynamic-object-literal');
+					localTypes.set(objectLocal, IrType.Dyn);
+					builder.store(objectLocal, object);
+					for (i in 0...fCount) {
+						var fName = body.strings[body.poolAt(fStart + i * 2)];
+						var fValId:TypedExprId = body.poolAt(fStart + i * 2 + 1);
+						var fieldValue = lowerExpr(gen, body, fValId, builder, localTypes);
+						builder.call("__reflect_set_field", [
+							builder.load(objectLocal, IrType.Dyn),
+							builder.constString(fName),
+							gen.boxTyped(body.types[body.exprTypeAt(fValId)], fieldValue, builder, localTypes)
+						], Void);
+					}
+					builder.load(objectLocal, IrType.Dyn);
+				} else if (isDynamic) {
+					var objectType:IrType = Obj(StdlibNames.DYNAMIC_OBJECT),
+						object = builder.call(StdlibNames.DYNAMIC_OBJECT_CREATE, [], objectType),
+						objectLocal = builder.internalLocal('dynamic-object-literal');
+					localTypes.set(objectLocal, objectType);
+					builder.store(objectLocal, object);
+					for (i in 0...fCount) {
+						var fName = body.strings[body.poolAt(fStart + i * 2)];
+						var fValId:TypedExprId = body.poolAt(fStart + i * 2 + 1);
+						var fieldValue = lowerExpr(gen, body, fValId, builder, localTypes);
+						builder.call(StdlibNames.DYNAMIC_OBJECT_INITIALIZE, [
+							builder.load(objectLocal, objectType),
+							builder.constString(fName),
+							gen.boxTyped(body.types[body.exprTypeAt(fValId)], fieldValue, builder, localTypes)
+						], Void);
+					}
+					builder.toDyn(builder.load(objectLocal, objectType));
+				} else {
+					var physicalName = switch exprType {
+						case TAnonymous(name, _): name;
+						default: typeName;
+					}, object = gen.facts.valueClasses.exists(physicalName) ? builder.valueInit(physicalName)
+						: builder.newObject(physicalName), objectType:IrType = Obj(physicalName),
+						objectLocal = builder.internalLocal('object-literal');
+					localTypes.set(objectLocal, objectType);
+					builder.store(objectLocal, object);
+					for (i in 0...fCount) {
+						var fName = body.strings[body.poolAt(fStart + i * 2)];
+						var fValId:TypedExprId = body.poolAt(fStart + i * 2 + 1);
+						var fieldValue = lowerExpr(gen, body, fValId, builder, localTypes);
+						builder.fieldSet(builder.load(objectLocal, objectType), fName, fieldValue);
+					}
+					if (gen.facts.observableStateOwner(physicalName) != null)
+						builder.call(StdlibNames.RECORD_OBSERVABLE_CREATION,
+							[builder.toDyn(builder.load(objectLocal, objectType))], Void);
+					builder.load(objectLocal, objectType);
+				}
+			case KArrayLiteral:
+				var element = switch exprType {
+					case TArray(element): element;
+					default: throw new InternalError("Array literal requires an array type");
+				};
+				var vStart = body.exprArg0At(id), vCount = body.exprArg1At(id);
+				if (vCount == 0)
+					gen.lowerArrayAllocation(builder, element, builder.constInt(0));
+				else {
+					var arrayType:IrType = Array(gen.lowerArrayElement(element)),
+						array = gen.lowerArrayAllocation(builder, element, builder.constInt(vCount)),
+						arrayLocal = builder.internalLocal('array-literal');
+					localTypes.set(arrayLocal, arrayType);
+					builder.store(arrayLocal, array);
+					for (index in 0...vCount) {
+						var elementValue = lowerExpr(gen, body, body.poolAt(vStart + index), builder, localTypes);
+						builder.arraySet(builder.load(arrayLocal, arrayType), builder.constInt(index), elementValue);
+					}
+					builder.load(arrayLocal, arrayType);
+				}
+			case KMapLiteral:
+				var types = switch exprType {
+					case TMap(key, value): {key: key, value: value};
+					default: throw new InternalError("Map literal requires a map type");
+				}, resultType = gen.lowerType(exprType), map = gen.lowerMapAllocation(builder, types.key, types.value,
+					resultType), mapLocal = builder.internalLocal('map-literal');
+				localTypes.set(mapLocal, resultType);
+				builder.store(mapLocal, map);
+				var eStart = body.exprArg0At(id), eCount = body.exprArg1At(id);
+				for (i in 0...eCount) {
+					var kVal = lowerExpr(gen, body, body.poolAt(eStart + i * 2), builder, localTypes);
+					if (builder.isTerminated())
+						break;
+					var vVal = lowerExpr(gen, body, body.poolAt(eStart + i * 2 + 1), builder, localTypes);
+					if (builder.isTerminated())
+						break;
+					gen.lowerMapSet(builder, localTypes, builder.load(mapLocal, resultType), kVal, vVal, types.key,
+						types.value);
+				}
+				builder.load(mapLocal, resultType);
+			case KNewArray:
+				gen.lowerArrayAllocation(builder, body.types[body.exprArg0At(id)],
+					lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes));
+			case KNewMap:
+				gen.lowerMapAllocation(builder, body.types[body.exprArg0At(id)], body.types[body.exprArg1At(id)],
+					gen.lowerType(exprType));
+			case KField:
+				var objId:TypedExprId = body.exprArg0At(id);
+				var name = body.strings[body.exprArg1At(id)];
+				var objType = body.types[body.exprTypeAt(objId)];
+				var observableBit = gen.observableFieldBit(objType, name);
+				if (observableBit != null)
+					gen.lowerExpressionAt(body.decodeExpr(id), builder, localTypes);
+				else {
+					var receiver = lowerOwnerReceiver(gen, body, objId, builder, localTypes);
+					if (receiver.type.match(Dyn) && gen.isErasedGenericOwner(objType))
+						builder.call(gen.erasedOwnerOperation(objType, "get", name), [receiver],
+							gen.lowerType(exprType));
+					else
+						builder.fieldGet(receiver, name, gen.lowerType(exprType));
+				}
+			case KMethodCall:
+				var objId:TypedExprId = body.exprArg0At(id);
+				if (hasSpecialPlace(gen, body, objId)) {
+					gen.lowerExpressionAt(body.decodeExpr(id), builder, localTypes);
+				} else {
+					var name = body.strings[body.exprArg1At(id)];
+					var meta = body.exprAuxAt(id);
+					var argsStart = meta < 0 ? 0 : body.poolAt(meta), argsCount = meta < 0 ? 0 : body.poolAt(meta + 1);
+					var receiver = lowerOwnerReceiver(gen, body, objId, builder, localTypes);
+					if (builder.isTerminated())
+						return receiver;
+					var callArgs = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes);
+					if (builder.isTerminated())
+						return receiver;
+					var separator = IrGenerator.lastSeparator(name);
+					var method = name.substring(separator + 1, name.length);
+					var objType = body.types[body.exprTypeAt(objId)];
+					if (receiver.type.match(Dyn) && gen.isErasedGenericOwner(objType))
+						builder.call(gen.erasedOwnerOperation(objType, "call", method), [receiver].concat(callArgs),
+							gen.lowerType(exprType));
+					else {
+						var typedInterface = gen.typedInterfaceForCall(objType, method, gen.lowerType(exprType),
+							[for (argument in callArgs) argument.type]);
+						if (typedInterface == null)
+							builder.methodCall(receiver, method, callArgs, gen.lowerType(exprType),
+								gen.scratch.loweringScopedDisposal || temporaryValueCopyInBody(body, objId));
+						else
+							builder.call(IrTypedDispatch.callName(typedInterface, method,
+								[for (argument in callArgs) argument.type], gen.lowerType(exprType)),
+								[receiver].concat(callArgs), gen.lowerType(exprType));
+					}
+				}
+			case KSuperCall:
+				var owner = body.strings[body.exprArg0At(id)];
+				var loweredArguments = lowerOperands(gen, body, body.exprArg1At(id), body.exprAuxAt(id), builder,
+					localTypes);
+				var receiverType = localTypes.get(TypedLocal.RECEIVER),
+					physicalBase = switch receiverType {
+						case Obj(name) if (gen.facts.classBases.exists(name)): gen.facts.classBases.get(name);
+						default: owner;
+					};
+				builder.call(physicalBase + ".new",
+					[builder.load(TypedLocal.RECEIVER, receiverType)].concat(loweredArguments), Void);
+			case KIndex:
+				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v0;
+				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v1;
+				gen.elementGet(builder, v0, v1, gen.lowerType(exprType));
+			case KPostfixLocal:
+				var local = body.locals[body.exprArg0At(id)], delta = body.exprArg1At(id);
+				if (!gen.scratch.cells.exists(local)) {
+					var type = gen.lowerType(exprType),
+						oldValue = builder.load(local, type),
+						one = gen.incrementOne(exprType, builder);
+					builder.store(local, gen.stepped(exprType, oldValue, one, delta, builder));
+					oldValue;
+				} else {
+					var cell = builder.load(gen.scratch.cellLocal(local), Obj(gen.scratch.cells.get(local) ?? "")),
+						oldValue = builder.fieldGet(cell, "value", gen.lowerType(exprType)),
+						one = gen.incrementOne(exprType, builder);
+					builder.fieldSet(cell, "value", gen.stepped(exprType, oldValue, one, delta, builder));
+					oldValue;
+				}
+			case KPostfixCaptured:
+				var name = body.strings[body.exprArg0At(id)], delta = body.exprArg1At(id);
+				var owner = gen.environmentType(localTypes, "Captured increment", name);
+				var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name,
+					Obj(gen.captureCell(name))),
+					oldValue = builder.fieldGet(cell, "value", gen.lowerType(exprType)),
+					one = gen.incrementOne(exprType, builder);
+				builder.fieldSet(cell, "value", gen.stepped(exprType, oldValue, one, delta, builder));
+				oldValue;
+			case KPostfixStaticField:
+				var key = body.strings[body.exprArg0At(id)] + "." + body.strings[body.exprArg1At(id)];
+				var delta = body.exprAuxAt(id);
+				var oldValue = builder.globalGet(key, gen.lowerType(exprType)),
+					one = gen.incrementOne(exprType, builder);
+				builder.globalSet(key, gen.stepped(exprType, oldValue, one, delta, builder));
+				oldValue;
+			case KPostfixIndex:
+				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v0;
+				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v1;
+				var oldValue = gen.elementGet(builder, v0, v1, gen.lowerType(exprType)),
+					one = gen.incrementOne(exprType, builder);
+				gen.elementSet(builder, v0, v1, gen.stepped(exprType, oldValue, one, body.exprAuxAt(id), builder));
+				oldValue;
+			case KMapGet:
+				var mapId:TypedExprId = body.exprArg0At(id);
+				var mapType = switch body.types[body.exprTypeAt(mapId)] {
+					case TMap(keyType, valueType): {key: keyType, value: valueType};
+					default: throw new InternalError("Map read requires a map value");
+				};
+				var v0 = lowerExpr(gen, body, mapId, builder, localTypes);
+				if (builder.isTerminated())
+					return v0;
+				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v1;
+				gen.lowerMapGet(builder, localTypes, v0, v1, mapType.key, mapType.value, exprType);
+			case KArrayLength:
+				builder.arraySize(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes));
+			case KStringLength:
+				builder.call("__string_length", [lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)], I32);
+			case KStringIndexOf:
+				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v0;
+				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v1;
+				builder.call("__string_index_of", [v0, v1], I32);
+			case KStringCharCodeAt:
+				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v0;
+				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v1;
+				builder.call("__string_char_code_at", [v0, v1], I32);
+			case KStringCharAt:
+				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v0;
+				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v1;
+				builder.call("__string_char_at", [v0, v1], Bytes);
+			case KStringFromCharCode:
+				builder.call("__string_from_char_code",
+					[lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)], Bytes);
+			case KStringSubstring:
+				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v0;
+				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v1;
+				var endId:TypedExprId = body.exprAuxAt(id);
+				var v2 = endId == TypedExprId.NONE ? builder.call("__string_length", [v0],
+					I32) : lowerExpr(gen, body, endId, builder, localTypes);
+				if (builder.isTerminated())
+					return v2;
+				builder.call("__string_substring", [v0, v1, v2], Bytes);
+			case KArrayPush:
+				var arrId:TypedExprId = body.exprArg0At(id);
+				var element = switch body.types[body.exprTypeAt(arrId)] {
+					case TArray(valueType): valueType;
+					default: throw new InternalError("Array.push requires an array value");
+				};
+				var v0 = lowerExpr(gen, body, arrId, builder, localTypes);
+				if (builder.isTerminated())
+					return v0;
+				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v1;
+				gen.lowerArrayNativeCall(builder, element, "push", [v0, v1], I32);
+			case KArrayUnshift:
+				var arrId:TypedExprId = body.exprArg0At(id);
+				var element = switch body.types[body.exprTypeAt(arrId)] {
+					case TArray(valueType): valueType;
+					default: throw new InternalError("Array.unshift requires an array value");
+				};
+				var v0 = lowerExpr(gen, body, arrId, builder, localTypes);
+				if (builder.isTerminated())
+					return v0;
+				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
+				if (builder.isTerminated())
+					return v1;
+				gen.lowerArrayNativeCall(builder, element, "unshift", [v0, v1], I32);
+			case KArrayPop:
+				var arrId:TypedExprId = body.exprArg0At(id);
+				var element = switch body.types[body.exprTypeAt(arrId)] {
+					case TArray(valueType): valueType;
+					default: throw new InternalError("Array.pop requires an array value");
+				};
+				var resultType = gen.lowerType(element),
+					loweredArray = lowerExpr(gen, body, arrId, builder, localTypes);
+				gen.lowerArrayNativeCall(builder, element, "pop", [loweredArray], resultType);
+			default:
+				gen.lowerExpressionAt(body.decodeExpr(id), builder, localTypes);
+		};
+	}
+}

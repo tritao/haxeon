@@ -489,8 +489,8 @@ class FrontendCompilation {
 	 */
 	static function releaseTypedBodies(build:FrontendBuild):Void
 		for (fn in build.releasedBodies) {
-			fn.releasedReaches = compiler.types.TypedAst.TypedReaches.of(fn.statements);
-			fn.statements.truncate(0);
+			fn.releasedReaches = compiler.types.TypedAst.TypedReaches.ofFunction(fn);
+			compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
 		}
 
 	/** Releases metadata argument expressions held on typed declarations, in its own frame so `throughTables` keeps no local to `typed`. */
@@ -2135,8 +2135,7 @@ class FrontendCompilation {
 					if (ir != null)
 						generatedIr.push(ir);
 					var fn = functions[waveStart + i];
-					if (fn.statements.length > 0)
-						fn.statements.truncate(0);
+					compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
 				}
 				offset += waveCount;
 			}
@@ -2147,8 +2146,7 @@ class FrontendCompilation {
 				checkCancelled(token);
 				var fn = functions[pos];
 				generatedIr.push(generator.generateFunction(fn));
-				if (fn.statements.length > 0)
-					fn.statements.truncate(0);
+				compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
 			}
 		}
 		var retyped = build.retyped;
@@ -2944,7 +2942,7 @@ class FrontendCompilation {
 			if (released != null)
 				released.follow(live, create);
 			else
-				compiler.types.typing.ProgramTyper.ReachedBodies.reachesOf(fn.statements, live, create);
+				compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, live, create);
 		}
 		// What the sweep can drop: a library body nothing reaches, and a function made for one that nothing live asks for. A body the program no longer declares is not one: the prune drops it as it is no
 		// module's.

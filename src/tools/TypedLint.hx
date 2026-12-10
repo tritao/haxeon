@@ -442,7 +442,7 @@ class TypedLint {
 		var program = service.compiler.lastTypedProgram, out:Array<TypedFinding> = [];
 		for (fn in (program == null ? [] : program.functions).concat(result.checkedBodies))
 			if (linted.exists(workspace.diskPath(fn.span.file.path)))
-				integerTextIn(fn.statements, out);
+				integerTextIn(compiler.types.TypedAst.TypedAstTools.statementsOf(fn), out);
 		return out;
 	}
 

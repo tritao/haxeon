@@ -51,7 +51,8 @@ class NullSafetyInitialization {
 			return;
 		var pending:Map<String, Bool> = [for (field in unassigned) field.name => true];
 		if (constructor != null)
-			pending = new ConstructorFlow(checker, warns, warnings).assign(constructor.statements, pending);
+			pending = new ConstructorFlow(checker, warns,
+				warnings).assign(compiler.types.TypedAst.TypedAstTools.statementsOf(constructor), pending);
 		for (field in unassigned)
 			if (pending.exists(field.name))
 				report('Field "${field.name}" is not nullable thus should have an initial value or should be initialized in constructor.',

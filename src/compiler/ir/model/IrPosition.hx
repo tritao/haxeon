@@ -1,6 +1,7 @@
 package compiler.ir.model;
 
 import compiler.core.InternalError;
+import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.model.SourceProvenance.SourceLocation;
 import compiler.ir.model.SourceProvenance.SourceOrigin;
@@ -31,20 +32,23 @@ abstract IrPosition(Int) {
 	 * reason when the compiler wrote its text, or for `reason` when given. Read from the span without making an object, as a
 	 * generator interns one for each syntax node it lowers.
 	 */
-	public static function ofSpan(span:SourceSpan, ?reason:String):IrPosition {
-		var file = span.file,
-			index = file.anchorAt(span.start),
+	public static function ofSpan(span:SourceSpan, ?reason:String):IrPosition
+		return ofCoords(span.file, span.start, span.end, reason);
+
+	/** Same as `ofSpan`, without allocating a `SourceSpan`. */
+	public static function ofCoords(file:SourceFile, spanStart:Int, spanEnd:Int, ?reason:String):IrPosition {
+		var index = file.anchorAt(spanStart),
 			offset = file.anchorOffset(index),
 			line = file.anchorLine(index),
-			startLine = file.lineAt(span.start),
-			endLine = file.lineAt(span.end),
-			column = file.columnOnLine(span.start, startLine),
-			endColumn = file.columnOnLine(span.end, endLine),
-			spanReason = span.generatedReason;
+			startLine = file.lineAt(spanStart),
+			endLine = file.lineAt(spanEnd),
+			column = file.columnOnLine(spanStart, startLine),
+			endColumn = file.columnOnLine(spanEnd, endLine),
+			spanReason = file.generatedReason;
 		var why = reason != null ? reason : spanReason,
 			anchor = file.anchorId(index),
-			start = span.start - offset,
-			end = span.end - offset;
+			start = spanStart - offset,
+			end = spanEnd - offset;
 		if (anchor < 0 || start < 0 || end < start || startLine < line || column < 1 || endLine < startLine
 			|| endColumn < 1
 			|| endLine == startLine && endColumn < column)
@@ -60,12 +64,16 @@ abstract IrPosition(Int) {
 		return anchor == null ? generated(reason) : ofSpan(anchor, reason);
 
 	/** Whether this is the position of `span` as `ofSpan` makes it, a translation of source: compared without interning. */
-	public function isAt(span:SourceSpan):Bool {
-		if (field(IrPositionTable.FLAGS) != IrPositionTable.LOCATED || span.generatedReason != null
-			|| end() - start() != span.end - span.start)
+	public function isAt(span:SourceSpan):Bool
+		return isAtCoords(span.file, span.start, span.end);
+
+	/** Same as `isAt`, without allocating a `SourceSpan`. */
+	public function isAtCoords(file:SourceFile, spanStart:Int, spanEnd:Int):Bool {
+		if (field(IrPositionTable.FLAGS) != IrPositionTable.LOCATED || file.generatedReason != null
+			|| end() - start() != spanEnd - spanStart)
 			return false;
-		var file = span.file, index = file.anchorAt(span.start);
-		return anchor() == file.anchorId(index) && start() == span.start - file.anchorOffset(index);
+		var index = file.anchorAt(spanStart);
+		return anchor() == file.anchorId(index) && start() == spanStart - file.anchorOffset(index);
 	}
 
 	/**

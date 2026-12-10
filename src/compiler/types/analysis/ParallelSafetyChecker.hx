@@ -145,11 +145,12 @@ class ParallelSafetyChecker {
 						noteClosure(arguments[index]);
 		}
 		for (fn in typed.functions)
-			walkStatements(fn.statements, _ -> {}, expr -> switch expr.expression {
-				case TCall(name, arguments): checkCall(name, arguments);
-				case TMethodCall(_, functionName, arguments): checkCall(functionName, arguments);
-				default:
-			});
+			walkStatements(compiler.types.TypedAst.TypedAstTools.statementsOf(fn), _ -> {},
+				expr -> switch expr.expression {
+					case TCall(name, arguments): checkCall(name, arguments);
+					case TMethodCall(_, functionName, arguments): checkCall(functionName, arguments);
+					default:
+				});
 		return found;
 	}
 
@@ -159,7 +160,7 @@ class ParallelSafetyChecker {
 			if (isThreadSafeType(capture.type))
 				threadSafeCaptures.set(capture.field, true);
 		var indexParam:Null<TypedLocal> = fn.arguments.length > 0 ? fn.arguments[0].local : null;
-		walkStatements(fn.statements, stmt -> switch stmt {
+		walkStatements(compiler.types.TypedAst.TypedAstTools.statementsOf(fn), stmt -> switch stmt {
 			case TCapturedAssign(name, _, span):
 				report('Cannot assign captured variable "$name" inside a @:parallel closure', span);
 			case TCapturedIncrement(name, _, _, span):
@@ -242,7 +243,7 @@ class ParallelSafetyChecker {
 			return;
 		checkedStaticCallers.set(fn.name, true);
 		var callees:Array<String> = [];
-		walkStatements(fn.statements, stmt -> switch stmt {
+		walkStatements(compiler.types.TypedAst.TypedAstTools.statementsOf(fn), stmt -> switch stmt {
 			case TStaticFieldAssign(owner, field, _, span):
 				var key = owner + "." + field;
 				if (!threadSafeStatics.exists(key))
@@ -357,7 +358,7 @@ class ParallelSafetyChecker {
 				}
 			}
 		}
-		walkStatements(fn.statements, stmt -> switch stmt {
+		walkStatements(compiler.types.TypedAst.TypedAstTools.statementsOf(fn), stmt -> switch stmt {
 			case TFieldAssign(object, _, _, _), TMapAssign(object, _, _, _), TIndexAssign(object, _, _, _):
 				noteTarget(object);
 			case TForIn(_, _, iterable, _, _) if (isMapType(iterable.type)):

@@ -321,10 +321,11 @@ class SemanticIndex {
 		if (fn.owner != null)
 			functionReceivers.push({span: fn.span, type: TInstance(ownerKind, DeclarationId.of(fn.owner), [])});
 		var functionId = indexTypedSignature(fn, resolve);
-		declareLocals(fn, fn.statements);
-		indexCompletionLocals(fn.statements, fn.span, 0);
+		var fnStatements = compiler.types.TypedAst.TypedAstTools.statementsOf(fn);
+		declareLocals(fn, fnStatements);
+		indexCompletionLocals(fnStatements, fn.span, 0);
 		currentCaller = functionId;
-		indexStatements(fn, fn.statements, resolve, resolveEnumCase);
+		indexStatements(fn, fnStatements, resolve, resolveEnumCase);
 		currentCaller = null;
 		// The captures of lambdas indexed earlier that this function declares, or one it is written in.
 		var index = pendingCaptures.length;

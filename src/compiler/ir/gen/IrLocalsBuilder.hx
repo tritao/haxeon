@@ -38,6 +38,7 @@ private typedef IrDebugLocal = {
 class IrLocalsBuilder implements IrInstructionBuilder {
 	/** Expressions and statements share the lexical loop targets of this function. */
 	@:allow(compiler.ir.gen.IrGenerator)
+	@:allow(compiler.ir.gen.IrBodyLowering)
 	final loopContexts:Array<IrLoopContext> = [];
 
 	/** The function's rows, written as they are emitted (`IrSsaScratch.rows`); blocks are numbered in the order they are made. */
@@ -78,6 +79,9 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	var position:IrPosition = IrPosition.generated("cfg-builder");
 
 	var entered:Null<SourceSpan> = null;
+	var enteredFile:Null<compiler.core.Source.SourceFile> = null;
+	var enteredStart = 0;
+	var enteredEnd = 0;
 
 	/** The program's objects: a nullable scalar field they store split is read and written as its flag and payload. */
 	final objects:Null<Map<String, IrObject>>;
@@ -152,12 +156,23 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	}
 
 	/** Select the source context inherited by subsequently emitted operations. */
-	public function at(span:SourceSpan):Void
+	public function at(span:SourceSpan):Void {
 		entered = span;
+		enteredFile = null;
+	}
+
+	/** Same as `at`, without allocating a `SourceSpan`. */
+	public function atCoords(file:compiler.core.Source.SourceFile, start:Int, end:Int):Void {
+		entered = null;
+		enteredFile = file;
+		enteredStart = start;
+		enteredEnd = end;
+	}
 
 	/** Select an explicit compiler-generated context, optionally anchored in source. */
 	public function generated(reason:String, ?anchor:SourceSpan):Void {
 		entered = null;
+		enteredFile = null;
 		position = IrPosition.generatedAt(reason, anchor);
 	}
 
@@ -172,12 +187,24 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	public function enterSource(span:SourceSpan):IrPosition {
 		var previous = here();
 		entered = span;
+		enteredFile = null;
+		return previous;
+	}
+
+	/** Same as `enterSource`, without allocating a `SourceSpan`. */
+	public function enterSourceCoords(file:compiler.core.Source.SourceFile, start:Int, end:Int):IrPosition {
+		var previous = here();
+		entered = null;
+		enteredFile = file;
+		enteredStart = start;
+		enteredEnd = end;
 		return previous;
 	}
 
 	/** Restore a context returned by {@link enterSource}. */
 	public function restoreSource(previous:IrPosition):Void {
 		entered = null;
+		enteredFile = null;
 		position = previous;
 	}
 
@@ -788,6 +815,14 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 			entered = null;
 			var last = position;
 			position = last.isAt(span) ? last : IrPosition.ofSpan(span);
+		} else {
+			var file = enteredFile;
+			if (file != null) {
+				enteredFile = null;
+				var last = position;
+				position = last.isAtCoords(file, enteredStart, enteredEnd) ? last : IrPosition.ofCoords(file,
+					enteredStart, enteredEnd);
+			}
 		}
 		return position;
 	}

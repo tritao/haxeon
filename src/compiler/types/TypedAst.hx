@@ -629,6 +629,9 @@ typedef TypedFunction = {
 
 	final statements:Array<TypedStatement>;
 
+	/** Compact columnar representation of `statements`, populated at `BodyTyper` exit when AST trees are not kept. */
+	var ?body:Null<TypedBody>;
+
 	/** The locals the function keeps in a cell, with the cell's class. */
 	final cells:Map<TypedLocal, String>;
 
@@ -671,11 +674,43 @@ class TypedReaches {
 		return new TypedReaches(values, createdStart);
 	}
 
+	public static function ofFunction(fn:TypedFunction):TypedReaches {
+		var body = fn.body;
+		if (body == null)
+			return of(fn.statements);
+		var noted:Map<String, Bool> = [], created:Map<String, Bool> = [];
+		body.reaches(name -> noted.set(name, true), name -> created.set(name, true));
+		var values = [for (name in noted.keys()) name], createdStart = values.length;
+		for (name in created.keys())
+			values.push(name);
+		return new TypedReaches(values, createdStart);
+	}
+
 	public function follow(note:String->Void, create:String->Void):Void {
 		for (index in 0...createdStart)
 			note(values[index]);
 		for (index in createdStart...values.length)
 			create(values[index]);
+	}
+}
+
+/** Helpers for reading or releasing a `TypedFunction`'s body whether stored as `statements` or columnar `TypedBody`. */
+class TypedAstTools {
+	public static function statementsOf(fn:TypedFunction):Array<TypedStatement> {
+		if (fn.statements.length > 0)
+			return fn.statements;
+		var body = fn.body;
+		return body != null ? body.decode() : fn.statements;
+	}
+
+	public static function releaseBody(fn:TypedFunction):Void {
+		if (fn.statements.length > 0)
+			fn.statements.truncate(0);
+		var body = fn.body;
+		if (body != null) {
+			body.release();
+			fn.body = null;
+		}
 	}
 }
 

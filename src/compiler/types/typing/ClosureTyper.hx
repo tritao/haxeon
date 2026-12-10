@@ -399,6 +399,8 @@ class ClosureTyper {
 				+ '${outerContext.name}:$capturedIdentity';
 		if (environment != null)
 			session.closureConversion.addEnvironment(environment, captures);
+		var compactBody:Null<compiler.types.TypedBody> = !session.keepsCheckedBodies
+			&& typedBody.length > 0 ? bodyTyper.encodeBody(typedBody) : null;
 		session.closureConversion.addFunction({
 			name: lambdaName,
 			role: LambdaFunction,
@@ -409,7 +411,8 @@ class ClosureTyper {
 			isConstructor: false,
 			arguments: lambdaArguments,
 			result: inferredResult,
-			statements: typedBody,
+			statements: compactBody != null ? [] : typedBody,
+			body: compactBody,
 			cells: lambdaCells,
 			cellCaptures: copyMap(captureCells),
 			span: span

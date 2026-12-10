@@ -78,6 +78,8 @@ class BodyTyper implements BodyTyping {
 	public final genericInstantiation:GenericInstantiation;
 	final inlineConstantResolver:InlineConstantResolver;
 	final anonymousTypeRegistry:AnonymousTypeRegistry;
+	public final bodyBuilder:compiler.types.TypedBody.TypedBodyBuilder =
+		new compiler.types.TypedBody.TypedBodyBuilder();
 	final exhaustiveSwitchFn:(CompilerType, Array<TypedSwitchCase>) -> Bool;
 	var defaultArgumentCaller:Null<String>;
 	var context(get, never):TypingContext;
@@ -123,6 +125,7 @@ class BodyTyper implements BodyTyping {
 	static final EMPTY_STRING_MAP:Map<String, String> = [];
 	static final EMPTY_CELLS:Map<compiler.types.TypedAst.TypedLocal, String> = [];
 	static final EMPTY_WARNINGS:Array<compiler.core.Diagnostic> = [];
+	static final EMPTY_STATEMENTS:Array<TypedStatement> = [];
 
 	static function declarationTypeSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {
 		if (parameters.length == 0)
@@ -490,6 +493,8 @@ class BodyTyper implements BodyTyping {
 			}
 			typeArguments = resolvedArguments;
 		}
+		var compactBody:Null<compiler.types.TypedBody> = !session.keepsCheckedBodies
+			&& statements.length > 0 ? bodyBuilder.encode(statements) : null;
 		var resultFunction:TypedFunction = {
 			name: functionName,
 			role: specializedName == null ? UserFunction : GenericFunction,
@@ -508,7 +513,8 @@ class BodyTyper implements BodyTyping {
 			dispatchEntry: !isConstructor && abstractReceiver == null && arguments.length == fn.arguments.length
 				&& DefaultArguments.hasDispatchEntryForTyped(fn.arguments, arguments,
 				session.relations) ? DefaultArguments.dispatchName(functionName) : null,
-			statements: statements,
+			statements: compactBody != null ? EMPTY_STATEMENTS : statements,
+			body: compactBody,
 			cells: compiler.core.Maps.isEmpty(context.storage.cells) ? EMPTY_CELLS : context.storage.cells.copy(),
 			cellCaptures: EMPTY_STRING_MAP,
 			span: fn.span,
@@ -699,6 +705,9 @@ class BodyTyper implements BodyTyping {
 	 * Ends a body's type variables (`Monomorphs`): one nothing filled is Dynamic (or an error, for a `new Map()`), and every
 	 * one is replaced by its type in the body's statements, its lambdas and their cache entries, and its closure cells, so none leaves the typer.
 	 */
+	public function encodeBody(statements:Array<TypedStatement>):compiler.types.TypedBody
+		return bodyBuilder.encode(statements);
+
 	public function settleMonomorphs(frame:MonomorphFrame, statements:Array<TypedStatement>):Array<TypedStatement> {
 		var map = settleFrame(frame);
 		return map == null ? statements : map.statements(statements);

@@ -25,7 +25,9 @@ class TypedTypeMap {
 	public function statements(list:Array<TypedStatement>):Array<TypedStatement>
 		return [for (item in list) statement(item)];
 
-	public function typedFunction(fn:TypedFunction):TypedFunction
+	public function typedFunction(fn:TypedFunction):TypedFunction {
+		var mapped = statements(TypedAstTools.statementsOf(fn));
+		var compactBody:Null<TypedBody> = fn.body != null && mapped.length > 0 ? TypedBody.encode(mapped) : null;
 		return {name: fn.name,
 			role: switch fn.role {
 				case ProviderFunction(subject, operation): ProviderFunction(map(subject), operation);
@@ -46,11 +48,13 @@ class TypedTypeMap {
 				}],
 				result: map(fn.result),
 				dispatchEntry: fn.dispatchEntry,
-				statements: statements(fn.statements),
+				statements: compactBody != null ? [] : mapped,
+				body: compactBody,
 				cells: fn.cells,
 				cellCaptures: fn.cellCaptures,
 				span: fn.span,
 				warnings: fn.warnings};
+	}
 
 	public function capture(item:TypedCapture):TypedCapture
 		return {field: item.field,

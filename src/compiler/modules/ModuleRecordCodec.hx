@@ -201,7 +201,7 @@ class ModuleRecordWriter {
 		textMap(fn.cellCaptures);
 		span(fn.span);
 		diagnostics(fn.warnings);
-		var reaches = fn.releasedReaches ?? TypedReaches.of(fn.statements);
+		var reaches = fn.releasedReaches ?? TypedReaches.ofFunction(fn);
 		texts(reaches.values);
 		output.count(reaches.createdStart);
 	}

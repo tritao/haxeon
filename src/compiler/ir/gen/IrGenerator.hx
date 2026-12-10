@@ -167,6 +167,7 @@ private class FunctionScratch {
  * targets, do-while bodies, shared case bodies) must come from `createOpenBlock` and be sealed when its last edge is in;
  * a missed one is an internal error, a crash for users rather than a miscompile.
  */
+@:allow(compiler.ir.gen.IrBodyLowering)
 class IrGenerator {
 	/** What a loop over a map throws when its body added a key or cleared the map (ADR 0029). */
 
@@ -518,7 +519,11 @@ class IrGenerator {
 					builder.fieldSet(cell, "value", builder.load(local, localTypes.get(local)));
 					builder.store(scratch.cellLocal(local), cell);
 				}
-		lowerStatements(fn.statements, builder, localTypes, fn.span.end);
+		var body = fn.body;
+		if (body != null)
+			IrBodyLowering.lowerRoot(this, body, builder, localTypes, fn.span.end);
+		else
+			lowerStatements(fn.statements, builder, localTypes, fn.span.end);
 		if (!builder.isTerminated()) {
 			if (scratch.valueConstructor != null)
 				builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(scratch.valueConstructor)));

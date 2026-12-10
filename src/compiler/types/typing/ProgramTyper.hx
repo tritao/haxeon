@@ -3171,6 +3171,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	function prependInstanceInitializers(method:TypedFunction, className:String, fields:Array<TypedField>,
 			?receiverType:CompilerType):TypedFunction {
 		var statements = instanceInitializerStatements(fields, className, receiverType);
+		var combined = statements.concat(compiler.types.TypedAst.TypedAstTools.statementsOf(method));
+		var compactBody:Null<compiler.types.TypedBody> = !session.keepsCheckedBodies
+			&& combined.length > 0 ? bodyTyper.bodyBuilder.encode(combined) : null;
+		if (method.body != null)
+			method.body.release();
 		return {
 			name: method.name,
 			role: method.role,
@@ -3187,7 +3192,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			arguments: method.arguments,
 			result: method.result,
 			dispatchEntry: method.dispatchEntry,
-			statements: statements.concat(method.statements),
+			statements: compactBody != null ? EMPTY_STATEMENTS : combined,
+			body: compactBody,
 			cells: method.cells,
 			cellCaptures: method.cellCaptures,
 			span: method.span,
@@ -3521,6 +3527,15 @@ class ReachedBodies {
 	public static function reachesOf(statements:Array<TypedStatement>, note:String->Void, create:String->Void):Void
 		reachesOfCode(statements, null, note, create);
 
+	/** Direct column walk when `fn.body` is present, falling back to `fn.statements`. */
+	public static function reachesOfFunction(fn:TypedFunction, note:String->Void, create:String->Void):Void {
+		var body = fn.body;
+		if (body != null)
+			body.reaches(note, create);
+		else
+			reachesOfCode(fn.statements, null, note, create);
+	}
+
 	/** What a typed field initializer reaches, by the rule of `reachesOf`. */
 	public static function reachesOfInitializer(value:TypedExpression, note:String->Void, create:String->Void):Void
 		reachesOfCode(null, value, note, create);
@@ -3596,25 +3611,23 @@ class ReachedBodies {
 				};
 			}
 		}
-		function statements(list:Array<TypedStatement>):Void
-			reachesOf(list, note, create);
 		while (walked < functions.length) {
 			var fn = functions[walked++];
 			if (!unchanged(fn))
-				statements(fn.statements);
+				reachesOfFunction(fn, note, create);
 		}
 		for (made in generated)
 			for (name => fn in made)
 				if (!walkedGenerated.exists(name)) {
 					walkedGenerated.set(name, true);
 					if (!unchangedGenerated(fn))
-						statements(fn.statements);
+						reachesOfFunction(fn, note, create);
 				}
 		for (name => adapter in adapters)
 			if (!walkedGenerated.exists(name)) {
 				walkedGenerated.set(name, true);
 				for (method in adapter.methods)
-					statements(method.statements);
+					reachesOfFunction(method, note, create);
 			}
 		return result;
 	}
