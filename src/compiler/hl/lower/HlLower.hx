@@ -39,7 +39,10 @@ import compiler.hl.incremental.HlSymbolRequest;
 import compiler.hl.incremental.HlSymbolRequest.HlRemap;
 import compiler.core.AllocationMeter;
 import compiler.core.AllocationMeter.PhaseAllocation;
+import compiler.core.Parallel;
 import compiler.core.StdlibNames;
+import compiler.hl.lower.HlLowerOverlay.HlLowerMerger;
+import compiler.hl.lower.HlLowerOverlay.HlWorkerLog;
 
 typedef HlLowerMetrics = {
 	final allocationPhases:Array<PhaseAllocation>;
@@ -68,9 +71,12 @@ typedef MeasuredHlCode = {
 @:nullSafety(Strict)
 class HlLower {
 	static final EMPTY_IR_TYPES:Array<IrType> = [];
+	static inline final PARALLEL_MIN_FUNCTIONS = 64;
 
 	final code:HlCode;
 	final symbols:HlSymbolTable;
+	/** Non-null on parallel workers: intercepts `intern*` calls into a per-function overlay over read-only `symbols`. */
+	var overlay:Null<HlLowerOverlay> = null;
 	/** Every function's index by name: the layout the assembler gave, which lowering extends with the natives it lacks. */
 	final functionIndices:Map<String, Int>;
 
@@ -179,7 +185,7 @@ class HlLower {
 	var interfaceBases:Map<String, Array<String>> = [];
 
 	var enumTypeIndices:Map<String, Int> = [];
-	final cNatives:Map<String, IrCNative> = [];
+	final cNatives:Map<String, IrCNative>;
 	final cCallNatives:Array<IrNative> = [];
 	final preparedRuntimeNatives:Null<Array<IrNative>>;
 
@@ -281,62 +287,96 @@ class HlLower {
 	final developmentMetadata:Bool;
 
 	final typedInterfaces:HlTypedMethodTables;
+	final pureNativeCalls:Map<String, Bool>;
 	var metadataMs = 0.0;
 	var functionsMs = 0.0;
 	var debugMs = 0.0;
 	var finalizationMs = 0.0;
 	var allocationPhases:Array<PhaseAllocation> = [];
 
-	function new(program:IrProgram, symbols:HlSymbolTable, indices:Null<Map<String, Int>>, ?regenerated:Array<String>,
+	function new(program:Null<IrProgram>, symbols:HlSymbolTable, indices:Null<Map<String, Int>>,
+			?regenerated:Array<String>,
 			?runtimeNatives:Array<IrNative>, fieldReserve:Int = 0,
 			developmentMetadata:Bool = true, ?published:compiler.hl.incremental.HlPublishedFunctions,
 			trustCache:Bool = false,
 			?frozen:String->Bool, checkReuse:Bool = false, ?sources:compiler.core.SourceAnchor.SourceAnchors,
 			relocatable:Bool = false, liveChain:Int = 0, ?queries:compiler.hl.incremental.HlFunctionQueries,
-			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables, sectioned:Bool = false) {
-		this.liveChain = liveChain;
-		this.queries = queries;
-		this.frozen = frozen;
-		this.relocatable = relocatable;
-		this.sectioned = sectioned;
-		this.symbols = symbols;
-		symbols.classIds = program.classIds.ids;
-		arrayBounds = new HlArrayBounds(compiler.ir.analysis.IrLoopBounds.pureNativeCalls(program.natives));
-		this.checkingLinks = !trustCache && checkReuse;
-		this.published = published;
-		this.previousTables = previousTables;
-		this.checkingTrust = trustCache && checkReuse;
-		this.requestKeys = queries != null ? queries.requestKeys : new compiler.hl.incremental.HlRequestKeys();
-		this.fieldReserve = fieldReserve;
-		settings = "fieldReserve:" + fieldReserve + ",development:" + developmentMetadata;
-		this.trustCache = trustCache;
-		this.preparedRuntimeNatives = runtimeNatives;
-		this.developmentMetadata = developmentMetadata;
-		if (regenerated != null)
-			for (name in regenerated)
-				this.regenerated.set(name, true);
-		code = new HlCode();
-		if (sources != null)
-			code.sources = sources;
-		code.ints = symbols.ints;
-		code.floats = symbols.floats;
-		code.types = symbols.types;
-		functionIndices = indices == null ? [] : indices;
-		typedInterfaces = new HlTypedMethodTables(program, queries == null ? null : queries.functions);
-		view = new HlLoweringView(typedInterfaces.keys, null, relocatable ? queries : null, settings, checkingLinks);
-		// A live build keeps the code of the functions it does not regenerate without asking whether their facts still hold, so
-		// it reads none about fields, which an edit elsewhere can change.
-		if (!trustCache) {
-			var fields = compiler.ir.analysis.IrNonNullFields.of(program, queries == null ? null : queries.fieldStores,
-				queries == null ? null : queries.fieldKeys, checkingLinks,
-				queries == null ? null : queries.nonNullFields);
-			if (queries != null)
-				queries.nonNullFields = fields;
-			view.useNonNullFields(fields);
+			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables, sectioned:Bool = false,
+			?workerOf:HlLower) {
+		var isWorker = workerOf != null;
+		var prog = program;
+		if (!isWorker && prog == null)
+			throw new InternalError("HashLink lowering requires a program");
+		this.liveChain = isWorker ? 0 : liveChain;
+		this.queries = isWorker ? null : queries;
+		this.frozen = isWorker ? null : frozen;
+		this.relocatable = isWorker ? false : relocatable;
+		this.sectioned = isWorker ? false : sectioned;
+		this.symbols = workerOf != null ? workerOf.symbols : symbols;
+		var pureCalls = workerOf != null ? workerOf.pureNativeCalls
+			: compiler.ir.analysis.IrLoopBounds.pureNativeCalls((cast prog:IrProgram).natives);
+		this.pureNativeCalls = pureCalls;
+		this.arrayBounds = new HlArrayBounds(pureCalls);
+		this.checkingLinks = isWorker ? false : !trustCache && checkReuse;
+		this.published = isWorker ? null : published;
+		this.previousTables = isWorker ? null : previousTables;
+		this.checkingTrust = isWorker ? false : trustCache && checkReuse;
+		this.requestKeys = workerOf != null ? workerOf.requestKeys
+			: (queries != null ? queries.requestKeys : new compiler.hl.incremental.HlRequestKeys());
+		this.fieldReserve = workerOf != null ? workerOf.fieldReserve : fieldReserve;
+		this.settings = workerOf != null ? workerOf.settings
+			: "fieldReserve:" + fieldReserve + ",development:" + developmentMetadata;
+		this.trustCache = isWorker ? false : trustCache;
+		this.preparedRuntimeNatives = isWorker ? null : runtimeNatives;
+		this.developmentMetadata = workerOf != null ? workerOf.developmentMetadata : developmentMetadata;
+		if (workerOf != null) {
+			this.code = workerOf.code;
+			this.functionIndices = workerOf.functionIndices;
+			this.objectTypeIndices = workerOf.objectTypeIndices;
+			this.enumTypeIndices = workerOf.enumTypeIndices;
+			this.cNatives = workerOf.cNatives;
+			this.typedInterfaces = workerOf.typedInterfaces;
+			this.view = workerOf.view;
+			this.consumed = workerOf.consumed;
+			this.overlay = new HlLowerOverlay(workerOf.symbols);
+		} else {
+			var p:IrProgram = cast prog;
+			symbols.classIds = p.classIds.ids;
+			if (regenerated != null)
+				for (name in regenerated)
+					this.regenerated.set(name, true);
+			var hlCode = new HlCode();
+			if (sources != null)
+				hlCode.sources = sources;
+			hlCode.ints = symbols.ints;
+			hlCode.floats = symbols.floats;
+			hlCode.types = symbols.types;
+			this.code = hlCode;
+			this.functionIndices = indices == null ? [] : indices;
+			this.cNatives = [];
+			var tables = new HlTypedMethodTables(p, queries == null ? null : queries.functions);
+			this.typedInterfaces = tables;
+			var loweringView = new HlLoweringView(tables.keys, null, relocatable ? queries : null, this.settings,
+				!trustCache && checkReuse);
+			// A live build keeps the code of the functions it does not regenerate without asking whether their facts still hold, so
+			// it reads none about fields, which an edit elsewhere can change.
+			if (!trustCache) {
+				var fields = compiler.ir.analysis.IrNonNullFields.of(p, queries == null ? null : queries.fieldStores,
+					queries == null ? null : queries.fieldKeys, !trustCache && checkReuse,
+					queries == null ? null : queries.nonNullFields);
+				if (queries != null)
+					queries.nonNullFields = fields;
+				loweringView.useNonNullFields(fields);
+			}
+			this.view = loweringView;
 		}
 		// A method of this lowering, so taken once every field has its value.
 		allocateRegister = allocateTemporary;
 	}
+
+	static function createWorker(parent:HlLower):HlLower
+		return new HlLower(null, parent.symbols, null, null, null, 0, parent.developmentMetadata, null, false, null,
+			false, null, false, 0, null, null, false, parent);
 
 	/** Lowers `program`, the program this lowering was made for. */
 	function lowerProgram(program:IrProgram):HlCode {
@@ -676,123 +716,128 @@ class HlLower {
 		// What changed since the build that made the tables this one extends (`HlRelocations.changed`).
 		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null && live == null ? null : [],
 			retyped = false;
-		for (position in 0...program.functions.length) {
-			var fn = program.functions[position];
-			var kept = trustCache && !regenerated.exists(fn.name)
-				&& published != null ? published.entries.get(fn.name) : null;
-			if (kept != null) {
-				// A frozen function is the code of an earlier signature, or of a lambda the program dropped, kept for closures that still call it; its stale IR lowered against this build is not what it holds.
-				if (checkingTrust && (frozen == null || !frozen(fn.name)))
-					verifyKept(fn, kept.fn);
-				code.functions.push(kept.fn);
-				entries.set(fn.name, kept);
-				relocated.push(kept);
-			} else {
-				// A function whose IR is the one an earlier build lowered, and whose outside facts still hold, is kept as that build
-				// made it: its requests are asked of this build's tables, which then hold what it names (`HlCode.relocations`).
-				var slot = memos == null ? -1 : memos.lowered.slotFor(fn.symbol.functionKey()),
-					entry = memos == null ? null : memos.loweredFor(slot, fn);
-				if (entry != null && memos != null) {
-					var relocation:Int,
-						type:Int,
-						same = extendedSerial != 0 && memos.relocatedInto(slot, extendedSerial),
-						sameRelocation = same ? (memos.relocatedMoves(slot)
-							? compiler.hl.incremental.HlLink.MOVES : compiler.hl.incremental.HlLink.STAYS) : 0;
-					if (same && !checkingLinks) {
-						relocation = sameRelocation;
-						type = memos.relocatedType(slot);
-					} else {
-						relocation = compiler.hl.incremental.HlLink.relocate(entry, current, remap);
-						type = relocation == compiler.hl.incremental.HlLink.MOVES
-							? remap.get(compiler.hl.incremental.HlRequestKeys.TYPES, entry.fn.type) : entry.fn.type;
-						if (same && (relocation != sameRelocation || type != memos.relocatedType(slot)))
-							throw new InternalError('--check-reuse: ${fn.name} relocates otherwise than in the tables this build extends');
-					}
-					if (relocation != compiler.hl.incremental.HlLink.STALE) {
-						var moves = relocation == compiler.hl.incremental.HlLink.MOVES;
-						if (!same && changed != null) {
-							changed.push(position);
-							retyped = true;
+		var parallelThreads = !trustCache && !relocatable && program.functions.length >= PARALLEL_MIN_FUNCTIONS
+			? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (parallelThreads > 1)
+			lowerFunctionsParallel(program, parallelThreads, relocated);
+		else
+			for (position in 0...program.functions.length) {
+				var fn = program.functions[position];
+				var kept = trustCache && !regenerated.exists(fn.name)
+					&& published != null ? published.entries.get(fn.name) : null;
+				if (kept != null) {
+					// A frozen function is the code of an earlier signature, or of a lambda the program dropped, kept for closures that still call it; its stale IR lowered against this build is not what it holds.
+					if (checkingTrust && (frozen == null || !frozen(fn.name)))
+						verifyKept(fn, kept.fn);
+					code.functions.push(kept.fn);
+					entries.set(fn.name, kept);
+					relocated.push(kept);
+				} else {
+					// A function whose IR is the one an earlier build lowered, and whose outside facts still hold, is kept as that build
+					// made it: its requests are asked of this build's tables, which then hold what it names (`HlCode.relocations`).
+					var slot = memos == null ? -1 : memos.lowered.slotFor(fn.symbol.functionKey()),
+						entry = memos == null ? null : memos.loweredFor(slot, fn);
+					if (entry != null && memos != null) {
+						var relocation:Int,
+							type:Int,
+							same = extendedSerial != 0 && memos.relocatedInto(slot, extendedSerial),
+							sameRelocation = same ? (memos.relocatedMoves(slot)
+								? compiler.hl.incremental.HlLink.MOVES : compiler.hl.incremental.HlLink.STAYS) : 0;
+						if (same && !checkingLinks) {
+							relocation = sameRelocation;
+							type = memos.relocatedType(slot);
+						} else {
+							relocation = compiler.hl.incremental.HlLink.relocate(entry, current, remap);
+							type = relocation == compiler.hl.incremental.HlLink.MOVES
+								? remap.get(compiler.hl.incremental.HlRequestKeys.TYPES, entry.fn.type) : entry.fn.type;
+							if (same && (relocation != sameRelocation || type != memos.relocatedType(slot)))
+								throw new InternalError('--check-reuse: ${fn.name} relocates otherwise than in the tables this build extends');
 						}
-						memos.relocated(slot, serial, type, moves);
-						code.functions.push(entry.fn);
-						relocated.push(entry);
-						relocatedTypes.push(type);
-						relocatedMoves.push(moves);
-						reusedFunctions++;
-						if (moves)
-							movedFunctions++;
-						continue;
-					}
-				}
-				try {
-					if (relocatable) {
-						recordedKeys = [];
-						recordedAnswers = [];
-						requestKeys.startFunction();
-						if (memos != null)
-							memos.lowered.begin(memos.database, slot);
-						view.beginFunction();
-					}
-					var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
-					var sole = consumed;
-					if (sole != null && sole.get(own) == true) {
-						this.body = null;
-						if (source != own)
-							source.release();
-						own.release();
-					}
-					if (trustCache) {
-						var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, [], []);
-						code.functions.push(lowered);
-						entries.set(fn.name, entry);
-						relocated.push(entry);
-						if (changed != null) {
-							changed.push(position);
-							var previous = published == null ? null : published.entries.get(fn.name);
-							if (previous == null || previous.fn.type != lowered.type)
+						if (relocation != compiler.hl.incremental.HlLink.STALE) {
+							var moves = relocation == compiler.hl.incremental.HlLink.MOVES;
+							if (!same && changed != null) {
+								changed.push(position);
 								retyped = true;
+							}
+							memos.relocated(slot, serial, type, moves);
+							code.functions.push(entry.fn);
+							relocated.push(entry);
+							relocatedTypes.push(type);
+							relocatedMoves.push(moves);
+							reusedFunctions++;
+							if (moves)
+								movedFunctions++;
+							continue;
 						}
-					} else if (relocatable) {
-						// The function's requests were recorded from its start.
-						var keys = recordedKeys;
-						if (keys == null)
-							throw new InternalError("HashLink lowering: a function's requests were not recorded");
-						var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys,
-							recordedAnswers);
-						view.endFunction();
-						recordedKeys = null;
-						if (checkingLinks)
-							verifyAnswers(entry);
-						if (memos != null) {
-							memos.keepLowered(slot, entry);
+					}
+					try {
+						if (relocatable) {
+							recordedKeys = [];
+							recordedAnswers = [];
+							requestKeys.startFunction();
+							if (memos != null)
+								memos.lowered.begin(memos.database, slot);
+							view.beginFunction();
+						}
+						var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
+						var sole = consumed;
+						if (sole != null && sole.get(own) == true) {
+							this.body = null;
+							if (source != own)
+								source.release();
+							own.release();
+						}
+						if (trustCache) {
+							var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, [], []);
+							code.functions.push(lowered);
+							entries.set(fn.name, entry);
+							relocated.push(entry);
 							if (changed != null) {
 								changed.push(position);
-								if (!memos.relocatedInto(slot, extendedSerial)
-									|| memos.relocatedType(slot) != lowered.type)
+								var previous = published == null ? null : published.entries.get(fn.name);
+								if (previous == null || previous.fn.type != lowered.type)
 									retyped = true;
 							}
-							memos.relocated(slot, serial, lowered.type, false);
+						} else if (relocatable) {
+							// The function's requests were recorded from its start.
+							var keys = recordedKeys;
+							if (keys == null)
+								throw new InternalError("HashLink lowering: a function's requests were not recorded");
+							var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys,
+								recordedAnswers);
+							view.endFunction();
+							recordedKeys = null;
+							if (checkingLinks)
+								verifyAnswers(entry);
+							if (memos != null) {
+								memos.keepLowered(slot, entry);
+								if (changed != null) {
+									changed.push(position);
+									if (!memos.relocatedInto(slot, extendedSerial)
+										|| memos.relocatedType(slot) != lowered.type)
+										retyped = true;
+								}
+								memos.relocated(slot, serial, lowered.type, false);
+							}
+							relocated.push(entry);
+							relocatedTypes.push(lowered.type);
+							relocatedMoves.push(false);
+							code.functions.push(lowered);
+						} else {
+							code.functions.push(lowered);
+							if (sectioned)
+								relocated.push(new compiler.hl.incremental.HlLoweredFunction(fn.name, null, lowered,
+									EMPTY_INTS, EMPTY_INTS));
 						}
-						relocated.push(entry);
-						relocatedTypes.push(lowered.type);
-						relocatedMoves.push(false);
-						code.functions.push(lowered);
-					} else {
-						code.functions.push(lowered);
-						if (sectioned)
-							relocated.push(new compiler.hl.incremental.HlLoweredFunction(fn.name, null, lowered,
-								EMPTY_INTS, EMPTY_INTS));
+					} catch (error:InternalError) {
+						throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
+							error.span,
+							error);
+					} catch (missing:HlMissingEntity) {
+						throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${missing.message}');
 					}
-				} catch (error:InternalError) {
-					throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
-						error.span,
-						error);
-				} catch (missing:HlMissingEntity) {
-					throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${missing.message}');
 				}
 			}
-		}
 		if (skippedKept.length > 0) {
 			// Once per process, a few names: a test driver reads a child's stderr after it exits, and a line per build fills the pipe.
 			skippedKeptTotal += skippedKept.length;
@@ -878,6 +923,86 @@ class HlLower {
 		functionsMs = functionsDoneAt - metadataDoneAt;
 		debugMs = debugDoneAt - functionsDoneAt;
 		finalizationMs = finalizedAt - debugDoneAt;
+	}
+
+	/**
+	 * Two-phase parallel lowering for non-relocatable builds:
+	 * - Phase 1 (parallel): each worker lowers functions into its own `HlLowerOverlay` over the read-only base `symbols`,
+	 *   recording any newly-interned symbols in chronological order and releasing `consumed` sole IR bodies immediately.
+	 * - Phase 2 (sequential in program order): replays each function's pending symbol log against `symbols` and remaps its
+	 *   temporary local indices in-place, preserving 100% byte-for-byte identical output with single-threaded lowering.
+	 */
+	function lowerFunctionsParallel(program:IrProgram, threads:Int,
+			relocated:Array<compiler.hl.incremental.HlLoweredFunction>):Void {
+		var functions = program.functions, count = functions.length;
+		view.warmForParallel();
+		symbols.warmTypeIndex(program.objects, program.enums);
+		var baseInts = symbols.ints.length,
+			baseFloats = symbols.floats.length,
+			baseStrings = symbols.stringCount,
+			baseTypes = symbols.types.length,
+			baseGlobals = symbols.globalCount;
+		var loweredFunctions:Array<Null<HlFunction>> = [];
+		loweredFunctions.resize(count);
+		var fnLogs:Array<Null<HlWorkerLog>> = [];
+		fnLogs.resize(count);
+		var fnOpStart:Array<Int> = [for (_ in 0...count) 0];
+		var fnOpEnd:Array<Int> = [for (_ in 0...count) 0];
+		var fnIntStart:Array<Int> = [for (_ in 0...count) 0];
+		var fnFloatStart:Array<Int> = [for (_ in 0...count) 0];
+		var fnStrStart:Array<Int> = [for (_ in 0...count) 0];
+		var fnGlobalTypeStart:Array<Int> = [for (_ in 0...count) 0];
+		var sole = consumed;
+		Parallel.forEachWith(count, threads, () -> createWorker(this), (position, worker) -> {
+			var fn = functions[position];
+			var workerOverlay = worker.overlay;
+			if (workerOverlay == null)
+				throw new InternalError("Parallel lowering worker missing symbol overlay");
+			workerOverlay.beginFunction();
+			try {
+				var own = fn.encodedBody(), source = worker.loweringBody(fn), lowered = worker.lowerFunction(source);
+				var soleMap = sole;
+				if (soleMap != null && soleMap.get(own) == true) {
+					worker.body = null;
+					if (source != own)
+						source.release();
+					own.release();
+				}
+				loweredFunctions[position] = lowered;
+				if (workerOverlay.hasPending()) {
+					var log = workerOverlay.log;
+					fnLogs[position] = log;
+					fnOpStart[position] = workerOverlay.opStart;
+					fnOpEnd[position] = log.ops.length;
+					fnIntStart[position] = workerOverlay.intStart;
+					fnFloatStart[position] = workerOverlay.floatStart;
+					fnStrStart[position] = workerOverlay.strStart;
+					fnGlobalTypeStart[position] = workerOverlay.globalTypeStart;
+				}
+			} catch (error:InternalError) {
+				throw new InternalError('HashLink lowering failed for ${fn.name}${worker.failingRow()}: ${error.message}',
+					error.span, error);
+			} catch (missing:HlMissingEntity) {
+				throw new InternalError('HashLink lowering failed for ${fn.name}${worker.failingRow()}: ${missing.message}');
+			}
+		}, 32);
+		var merger = new HlLowerMerger(symbols, baseInts, baseFloats, baseStrings, baseTypes, baseGlobals);
+		for (position in 0...count) {
+			var lowered = loweredFunctions[position];
+			if (lowered == null)
+				throw new InternalError('Parallel lowering missing result for ${functions[position].name}');
+			loweredFunctions[position] = null;
+			var log = fnLogs[position];
+			if (log != null) {
+				fnLogs[position] = null;
+				merger.merge(lowered, log, fnOpStart[position], fnOpEnd[position], fnIntStart[position],
+					fnFloatStart[position], fnStrStart[position], fnGlobalTypeStart[position]);
+			}
+			code.functions.push(lowered);
+			if (sectioned)
+				relocated.push(new compiler.hl.incremental.HlLoweredFunction(functions[position].name, null, lowered,
+					EMPTY_INTS, EMPTY_INTS));
+		}
 	}
 
 	/**
@@ -3328,6 +3453,9 @@ class HlLower {
 	// Everything below that asks the symbol tables or the function layout for an index also notes the question and the answer, when
 	// the function being lowered is recorded: those requests are what lets another build give the function other indices.
 	function internInt(value:Int):Int {
+		var local = overlay;
+		if (local != null)
+			return local.internInt(value);
 		var index = symbols.internInt(value), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordConstInt(value, index, keys, recordedAnswers);
@@ -3335,6 +3463,9 @@ class HlLower {
 	}
 
 	function internFloat(value:Float):Int {
+		var local = overlay;
+		if (local != null)
+			return local.internFloat(value);
 		var index = symbols.internFloat(value), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordConstFloat(value, index, keys, recordedAnswers);
@@ -3342,6 +3473,9 @@ class HlLower {
 	}
 
 	function internString(value:String):Int {
+		var local = overlay;
+		if (local != null)
+			return local.internString(value);
 		var index = symbols.internString(value), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordConstString(value, index, keys, recordedAnswers);
@@ -3356,6 +3490,9 @@ class HlLower {
 	 * is two array reads.
 	 */
 	function internTypeId(id:Int):Int {
+		var local = overlay;
+		if (local != null)
+			return local.internTypeId(id);
 		var index = symbols.internTypeId(id), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordType(id, index, keys, recordedAnswers);
@@ -3374,7 +3511,10 @@ class HlLower {
 		return internType(IrType.Function(arguments, result));
 
 	function internReference(type:IrType):Int {
-		var id = IrTypeIds.id(type), index = symbols.internReferenceId(id), keys = recordedKeys;
+		var id = IrTypeIds.id(type), local = overlay;
+		if (local != null)
+			return local.internReferenceId(id);
+		var index = symbols.internReferenceId(id), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordRefTo(id, index, keys, recordedAnswers);
 		return index;
@@ -3382,6 +3522,9 @@ class HlLower {
 
 	/** An object type laid out like the runtime header `kind` (`HlSymbolTable.internRuntimeHeader`). */
 	function internRuntimeHeader(kind:HlRuntimeHeader):Int {
+		var local = overlay;
+		if (local != null)
+			return local.internRuntimeHeader(kind);
 		var index = symbols.internRuntimeHeader(kind);
 		if (recordedKeys != null)
 			record(RuntimeHeader(kind, index));
@@ -3396,6 +3539,9 @@ class HlLower {
 		return layout != null && layout.size < (type.match(I64) ? 8 : 4);
 
 	function internNativeStorage(type:IrType, layout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
+		var local = overlay;
+		if (local != null)
+			return local.internNarrowStorage(type, layout);
 		var index = symbols.internNarrowStorage(type, layout);
 		if (recordedKeys != null && layout != null)
 			record(NativeStorage(type, layout, index));
@@ -3403,6 +3549,9 @@ class HlLower {
 	}
 
 	function internGlobalSlot(name:String, type:IrType):Int {
+		var local = overlay;
+		if (local != null)
+			return local.internGlobal(name, type);
 		var index = symbols.internGlobal(name, type);
 		if (recordedKeys != null)
 			record(GlobalSlot(name, type, index));
@@ -3417,6 +3566,9 @@ class HlLower {
 	}
 
 	function internStringLiteral(value:String):Int {
+		var local = overlay;
+		if (local != null)
+			return local.internStringConstant(value);
 		var index = symbols.internStringConstant(value), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordStringLiteral(value, index, keys, recordedAnswers);
@@ -3424,6 +3576,9 @@ class HlLower {
 	}
 
 	function internEnumValue(enumName:String, constructor:Int):Int {
+		var local = overlay;
+		if (local != null)
+			return local.internEnumConstant(enumName, constructor);
 		var index = symbols.internEnumConstant(enumName, constructor), keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordEnumValue(enumName, constructor, index, keys, recordedAnswers);

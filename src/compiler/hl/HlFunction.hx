@@ -72,14 +72,14 @@ abstract HlDebugLocation(Int) {
 
 /** HashLink debugger binding at an encoded opcode, or -1 for an argument. */
 typedef HlDebugAssignment = {
-	final name:Int;
+	var name:Int;
 	final position:Int;
 	final scopeEnd:Int;
 }
 
 /** HashLink bytecode function after register allocation and symbol resolution. */
 class HlFunction {
-	public final type:Int;
+	public var type(default, null):Int;
 	public final functionIndex:Int;
 	public final registers:Array<Int>;
 
@@ -108,6 +108,11 @@ class HlFunction {
 			?debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>,
 			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>):HlFunction
 		return new HlFunction(type, functionIndex, registers, null, debugLocations, debugAssignments, body);
+
+	/** Updates `type` in place during Phase 2 of parallel lowering before the function is published. */
+	@:allow(compiler.hl.lower)
+	inline function setType(next:Int):Void
+		type = next;
 
 	function get_opcodes():Array<HlInstruction>
 		return body.decode();

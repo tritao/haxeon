@@ -137,6 +137,13 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	public function useNonNullFields(fields:compiler.ir.analysis.IrNonNullFields):Void
 		nonNullFields = fields;
 
+	/** Pre-populates lazy caches so concurrent read-only lowering threads never mutate this view. */
+	public function warmForParallel():Void {
+		var fields = nonNullFields;
+		if (fields != null)
+			fields.warm();
+	}
+
 	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
 	public function nonNull(name:String):compiler.core.ReadOnlyMap<String, Bool> {
 		read(NON_NULL, name);

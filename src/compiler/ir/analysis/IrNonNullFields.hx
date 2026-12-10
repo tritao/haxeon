@@ -319,12 +319,20 @@ class IrNonNullFields {
 		return table;
 	}
 
+	/** Pre-populates `known` for every object so concurrent reads of `fieldsOf` never mutate it. */
+	public function warm():Void
+		for (object in objects)
+			fieldsOf(object.name);
+
 	/** The fields known non-null on a receiver of class `type`; empty for any other type. */
 	public function fieldsOf(type:String):compiler.core.ReadOnlyMap<String, Bool> {
 		var fields = known.get(type);
 		if (fields != null)
 			return fields;
-		var index = indices.get(type), depth = 0, found:Null<Map<String, Bool>> = null;
+		var index = indices.get(type);
+		if (index == null)
+			return NONE;
+		var depth = 0, found:Null<Map<String, Bool>> = null;
 		while (index != null && index >= 0 && depth++ < 256) {
 			var object = objects[index], slot = slots[index];
 			for (field in object.fields) {

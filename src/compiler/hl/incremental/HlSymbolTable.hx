@@ -80,7 +80,7 @@ class HlSymbolTable {
 	var globalEntries = new HlGlobalEntries([], [], []);
 
 	/** How many of `globalEntries.stringConstants` this table has, the literals among its `globalCount` globals. */
-	var stringConstantCount = 0;
+	public var stringConstantCount(default, null) = 0;
 
 	var intIndices:Map<Int, Int> = [];
 	var floatIndices:Map<String, Int> = [];
@@ -537,7 +537,62 @@ class HlSymbolTable {
 		return index;
 	}
 
-	static function floatKey(value:Float):String {
+	/** Read-only lookups for parallel lowering workers; none of these mutate the table. */
+	public inline function findInt(value:Int):Null<Int>
+		return intIndices.get(value);
+
+	public inline function findFloatKey(key:String):Null<Int>
+		return floatIndices.get(key);
+
+	public inline function findString(value:String):Null<Int>
+		return stringIndex(value);
+
+	public inline function findGlobal(name:String):Null<Int>
+		return globalIndex(name);
+
+	public inline function findTypeKey(key:String):Null<Int>
+		return typeIndices.get(key);
+
+	public inline function findTypeIdCached(id:Int):Int
+		return id < typeIndex.length ? typeIndex[id] : -1;
+
+	/** Populates `typeIndex` for types already in `typeIndices` (primitives, objects, enums) so parallel workers hit it directly. */
+	public function warmTypeIndex(objects:Array<IrObject>, enums:Array<IrEnum>):Void {
+		for (id in 0...17) {
+			var known = id < typeIndex.length ? typeIndex[id] : -1;
+			if (known < 0) {
+				var found = typeIndices.get(typeKey(IrTypeIds.type(id)));
+				if (found != null) {
+					while (typeIndex.length <= id)
+						typeIndex.push(-1);
+					typeIndex[id] = found;
+				}
+			}
+		}
+		for (object in objects) {
+			var found = typeIndices.get('obj:${object.name}');
+			if (found != null) {
+				var id = IrTypeIds.id(IrType.Obj(object.name));
+				while (typeIndex.length <= id)
+					typeIndex.push(-1);
+				typeIndex[id] = found;
+			}
+		}
+		for (enumDecl in enums) {
+			var found = typeIndices.get('enum:${enumDecl.name}');
+			if (found != null) {
+				var id = IrTypeIds.id(IrType.Enum(enumDecl.name));
+				while (typeIndex.length <= id)
+					typeIndex.push(-1);
+				typeIndex[id] = found;
+			}
+		}
+	}
+
+	public static inline function runtimeHeaderKey(kind:HlRuntimeHeader):String
+		return RUNTIME_HEADER_PREFIX + Std.string(kind);
+
+	public static function floatKey(value:Float):String {
 		var bits = haxe.io.Bytes.alloc(8);
 		bits.setDouble(0, value);
 		return bits.getInt32(0) + ":" + bits.getInt32(4);
@@ -1086,24 +1141,51 @@ class HlSymbolTable {
 	 */
 	public function internNarrowStorage(type:IrType,
 			nativeLayout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
+		var code = narrowStorageCode(type, nativeLayout);
+		return code < 0 ? null : internNarrowStorageCode(code);
+	}
+
+	/** Compact code (0..6) for a narrow storage type, or -1 when `nativeLayout` needs no narrow storage type. */
+	public static function narrowStorageCode(type:IrType,
+			nativeLayout:Null<compiler.ir.model.Ir.IrScalarStorage>):Int {
 		if (nativeLayout == null)
-			return null;
+			return -1;
 		// A signed byte or short, or an unsigned 32- or 64-bit value, is flavored so reflection reads the value its bits hold.
 		return switch type {
-			case I32 if (nativeLayout.size == 1 && nativeLayout.signed): internStorageType("i8",
-				HlTypeDef.Flavored(HlType.Ui8, HlValueKind.Signed));
-			case I32 if (nativeLayout.size == 1): internStorageType("ui8", HlTypeDef.Simple(HlType.Ui8));
-			case I32 if (nativeLayout.size == 2 && nativeLayout.signed): internStorageType("i16",
-				HlTypeDef.Flavored(HlType.Ui16, HlValueKind.Signed));
-			case I32 if (nativeLayout.size == 2): internStorageType("ui16", HlTypeDef.Simple(HlType.Ui16));
-			case I32 | I64 if (nativeLayout.size == 4 && !nativeLayout.signed): internStorageType("u32",
-				HlTypeDef.Flavored(HlType.I32, HlValueKind.Unsigned));
-			case I64 if (nativeLayout.size == 4): internStorageType("i32", HlTypeDef.Simple(HlType.I32));
-			case I64 if (nativeLayout.size == 8 && !nativeLayout.signed): internStorageType("u64",
-				HlTypeDef.Flavored(HlType.I64, HlValueKind.Unsigned));
-			default: null;
+			case I32 if (nativeLayout.size == 1 && nativeLayout.signed): 0;
+			case I32 if (nativeLayout.size == 1): 1;
+			case I32 if (nativeLayout.size == 2 && nativeLayout.signed): 2;
+			case I32 if (nativeLayout.size == 2): 3;
+			case I32 | I64 if (nativeLayout.size == 4 && !nativeLayout.signed): 4;
+			case I64 if (nativeLayout.size == 4): 5;
+			case I64 if (nativeLayout.size == 8 && !nativeLayout.signed): 6;
+			default: -1;
 		};
 	}
+
+	/** The `typeIndices` key for a `narrowStorageCode` (0..6). */
+	public static function narrowStorageKeyOf(code:Int):String
+		return switch code {
+			case 0: "native-storage:i8";
+			case 1: "native-storage:ui8";
+			case 2: "native-storage:i16";
+			case 3: "native-storage:ui16";
+			case 4: "native-storage:u32";
+			case 5: "native-storage:i32";
+			default: "native-storage:u64";
+		};
+
+	/** Interns the narrow storage type for `code` (0..6, from `narrowStorageCode`). */
+	public function internNarrowStorageCode(code:Int):Int
+		return switch code {
+			case 0: internStorageType("i8", HlTypeDef.Flavored(HlType.Ui8, HlValueKind.Signed));
+			case 1: internStorageType("ui8", HlTypeDef.Simple(HlType.Ui8));
+			case 2: internStorageType("i16", HlTypeDef.Flavored(HlType.Ui16, HlValueKind.Signed));
+			case 3: internStorageType("ui16", HlTypeDef.Simple(HlType.Ui16));
+			case 4: internStorageType("u32", HlTypeDef.Flavored(HlType.I32, HlValueKind.Unsigned));
+			case 5: internStorageType("i32", HlTypeDef.Simple(HlType.I32));
+			default: internStorageType("u64", HlTypeDef.Flavored(HlType.I64, HlValueKind.Unsigned));
+		};
 
 	/**
 	 * The type of a function's result or, `registerWide`, an enum payload declared as `declared`. A result is declared at its
