@@ -1052,6 +1052,22 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
   unchanged modules on demand from `ModuleTypedDeclarations` + `ModuleOutline` so a restarted 1-file edit parses only the
   edited module and its lazily inspected dependencies.
 
+#### Slice C3 & Lazy Store Loading (format v24)
+
+- **Slice C3 as landed (store format v24, `d79236f81` — `sections encoded: 0 of 911` on restart):**
+  - `StoredHlSections` (`hl-sections`) persists `HlSectionWriter`'s encoded per-module HashLink bytecode sections in the
+    query store, reading them back with zero-copy `bytesInPlace()` views directly out of the mapped segment.
+  - Each section is validated by a 128-bit process-ID-free `HlSectionFingerprint` so unchanged modules reuse their stored
+    sections across restarts without re-encoding or depending on process-local indices.
+  - Permanently gated in `tests/integration/test-store-restart.sh` (`sections encoded: 0 of 911`); on the self-compile
+    restart, `patch` dropped 4.5× (`1,063 ms → 233 ms`).
+- **Lazy per-kind & per-table loading (`78a13467a`):**
+  - `QueryDatabase.load` defers per-kind `loadKeys`, `loadMemos`, and `finishLoad` as well as `IrFunctionTable` and
+    `HlLoweredStore` table loading until a kind or table is first accessed on demand, so a restarted build that skips
+    stages or reuses stored sections never materializes untouched kinds or tables.
+  - On the self-compile restart, `prepare` dropped 5.2× (`1,217 ms → 232 ms`) and `prepare-bytes` dropped 8.1×
+    (`647 MB → 80 MB`).
+
 ## Consequences
 
 - An idle server exit, a crash and a one-shot build all start from the last build's results instead of from sources.
