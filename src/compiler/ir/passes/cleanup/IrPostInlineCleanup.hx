@@ -20,12 +20,13 @@ import compiler.ir.reuse.IrStageMemos;
 /**
  * Fused post-inliner per-function IR optimization stage combining:
  * 1. `IrEscapeSroa` (intra-procedural escape analysis + SRoA),
- * 2. `IrBoundsCheckElimination` (sound array bounds-check elimination), and
- * 3. `IrLicm` (sound loop-invariant code motion).
+ * 2. `IrBoundsCheckElimination` (sound array bounds-check elimination),
+ * 3. `IrLicm` (sound loop-invariant code motion), and
+ * 4. `IrGvn` (sound dominator-tree global value numbering).
  *
- * Running all three under a single `IrFunctionStages.programStage` boundary means `IrStageMemos`
- * freezes and retains at most one output `IrBody` per function (instead of three), and a function
- * is thawed lazily at most once—only when the first of the three passes actually needs to mutate it.
+ * Running all four under a single `IrFunctionStages.programStage` boundary means `IrStageMemos`
+ * freezes and retains at most one output `IrBody` per function (instead of four), and a function
+ * is thawed lazily at most once—only when the first pass that actually needs to mutate it runs.
  * Subsequent passes mutate that same thawed `IrBody` in place.
  */
 @:nullSafety(Strict)
@@ -46,8 +47,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var sroaStats = envFlagEnabled("HAXEON_IR_ESCAPE_SROA_STATS");
 		var bceStats = envFlagEnabled("HAXEON_IR_BCE_STATS");
 		var licmStats = envFlagEnabled("HAXEON_IR_LICM_STATS");
+		var gvnStats = envFlagEnabled("HAXEON_IR_GVN_STATS");
 		return new IrPostInlineCleanup(objects, context.passScratch, context.stageMemos, context.stageMemos == null,
-			preserveBindings, allArrayTypes, sroaStats, bceStats, licmStats);
+			preserveBindings, allArrayTypes, sroaStats, bceStats, licmStats, gvnStats);
 	}
 
 	static inline function envFlagEnabled(name:String):Bool {
@@ -65,6 +67,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	final sroaStatsEnabled:Bool;
 	final bceStatsEnabled:Bool;
 	final licmStatsEnabled:Bool;
+	final gvnStatsEnabled:Bool;
 
 	var eliminatedObjects = 0;
 	var eliminatedEnums = 0;
@@ -82,9 +85,15 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	var hoistedFieldGet = 0;
 	var hoistedFunctions = 0;
 
+	var gvnPure = 0;
+	var gvnArraySize = 0;
+	var gvnFieldGet = 0;
+	var gvnFunctions = 0;
+
 	public function new(objects:IrObjectTable, scratch:IrPassScratch, memos:Null<IrStageMemos> = null,
 			parallelTransform:Bool = false, preserveBindings:Bool = true, allArrayTypes:Bool = true,
-			sroaStatsEnabled:Bool = false, bceStatsEnabled:Bool = false, licmStatsEnabled:Bool = false) {
+			sroaStatsEnabled:Bool = false, bceStatsEnabled:Bool = false, licmStatsEnabled:Bool = false,
+			gvnStatsEnabled:Bool = false) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
@@ -94,10 +103,11 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		this.sroaStatsEnabled = sroaStatsEnabled;
 		this.bceStatsEnabled = bceStatsEnabled;
 		this.licmStatsEnabled = licmStatsEnabled;
+		this.gvnStatsEnabled = gvnStatsEnabled;
 	}
 
 	override public function parallel():Bool
-		return parallelTransform && !sroaStatsEnabled && !bceStatsEnabled && !licmStatsEnabled;
+		return parallelTransform && !sroaStatsEnabled && !bceStatsEnabled && !licmStatsEnabled && !gvnStatsEnabled;
 
 	override public function hasSummary():Bool
 		return false;
@@ -141,7 +151,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var maySroa = IrEscapeSroa.mayHaveCandidates(fn);
 		var mayBce = IrBoundsCheckElimination.mayHaveCandidates(fn);
 		var mayLicm = fn.mayContain(IrOpcode.Jump);
-		if (!maySroa && !mayBce && !mayLicm)
+		var mayGvn = IrGvn.mayHaveCandidates(fn);
+		if (!maySroa && !mayBce && !mayLicm && !mayGvn)
 			return fn;
 
 		var currentBody = fn.encodedBody();
@@ -218,13 +229,18 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		}
 
 		// 3. Loop-invariant code motion (sees BCE's UNCHECKED_AUX marks on the same thawed body).
+		var graphReady = false;
+		var recordedFieldFacts = false;
 		if (currentBody.blockCount() > 1 && currentBody.mayContain(IrOpcode.Jump)) {
-			if (memos != null && currentBody.mayContain(IrOpcode.FieldGet))
+			if (memos != null && currentBody.mayContain(IrOpcode.FieldGet)) {
 				IrLicm.recordObjectFacts(currentBody, reader, FACT_OBJECT_IS_VALUE, FACT_METHOD_RECEIVER);
+				recordedFieldFacts = true;
+			}
 			var s:IrPassScratch = localScratch != null ? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var licm = IrLicm.worker();
 			var count = licm.analyze(currentBody, s.bodyGraph, objects);
+			graphReady = true;
 			if (count > 0) {
 				if (edited == null) {
 					var thawed = currentBody.forEditing(s.bodyBuilder);
@@ -260,6 +276,49 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			licm.releaseLargeBuffers();
 		}
 
+		// 4. Dominator-tree GVN (reuses the same thawed body and IrBodyGraph when available).
+		if (currentBody.rowLimit() >= 3) {
+			if (!recordedFieldFacts && memos != null && currentBody.mayContain(IrOpcode.FieldGet))
+				IrGvn.recordObjectFacts(currentBody, reader, FACT_OBJECT_IS_VALUE);
+			var s:IrPassScratch = localScratch != null ? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
+			localScratch = s;
+			var gvn = IrGvn.worker();
+			var count = gvn.analyze(currentBody, s.bodyGraph, objects, graphReady);
+			if (count > 0) {
+				if (edited == null) {
+					var thawed = currentBody.forEditing(s.bodyBuilder);
+					if (thawed != currentBody && currentBody.edited)
+						gvn.analyze(thawed, s.bodyGraph, objects, false);
+					var before = thawed.edits;
+					gvn.apply(thawed);
+					if (thawed.edits != before) {
+						edited = thawed;
+						currentBody = thawed;
+						mutated = true;
+						if (gvnStatsEnabled) {
+							gvnPure += gvn.lastPure;
+							gvnArraySize += gvn.lastArraySize;
+							gvnFieldGet += gvn.lastFieldGet;
+							gvnFunctions++;
+						}
+					}
+				} else {
+					var before = edited.edits;
+					gvn.apply(edited);
+					if (edited.edits != before) {
+						mutated = true;
+						if (gvnStatsEnabled) {
+							gvnPure += gvn.lastPure;
+							gvnArraySize += gvn.lastArraySize;
+							gvnFieldGet += gvn.lastFieldGet;
+							gvnFunctions++;
+						}
+					}
+				}
+			}
+			gvn.releaseLargeBuffers();
+		}
+
 		if (!mutated || edited == null)
 			return fn;
 		return IrFunction.ofOwnedBody(edited);
@@ -283,6 +342,11 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var total = hoistedPure + hoistedArraySize + hoistedFieldGet;
 			Sys.stderr()
 				.writeString('IR_LICM total=$total pure=$hoistedPure array_size=$hoistedArraySize field_get=$hoistedFieldGet functions=$hoistedFunctions\n');
+		}
+		if (gvnStatsEnabled) {
+			var total = gvnPure + gvnArraySize + gvnFieldGet;
+			Sys.stderr()
+				.writeString('IR_GVN total=$total pure=$gvnPure array_size=$gvnArraySize field_get=$gvnFieldGet functions=$gvnFunctions\n');
 		}
 		return functions;
 	}
