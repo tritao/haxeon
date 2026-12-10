@@ -364,10 +364,14 @@ class FrontendIrAssemblyPhase {
 	public static function assembleTables(build:FrontendBuild):Void {
 		var context = build.context,
 			generator = build.generator,
-			typedNew = build.typed();
+			typedNew = build.typed(),
+			keptTables = context.options.keepSession ? context.state.stageMemos.declarationTables : null,
+			checkReuse = context.options.checkReuse;
 		var irNatives = context.natives.irNatives(),
 			nativeNames:Map<String, Bool> = [for (native in irNatives) native.name => true];
-		for (native in IrProgramAssembler.nativesFrom(generator, typedNew)) {
+		var typedNatives = keptTables != null ? keptTables.nativesOf(generator, typedNew,
+			checkReuse) : IrProgramAssembler.nativesFrom(generator, typedNew);
+		for (native in typedNatives) {
 			if (nativeNames.exists(native.name))
 				throw new InternalError('Native "${native.name}" is declared more than once');
 			nativeNames.set(native.name, true);
@@ -384,7 +388,9 @@ class FrontendIrAssemblyPhase {
 				}
 		var irCNatives = context.ffi.cNatives(),
 			cNativeNames:Map<String, Bool> = [for (native in irCNatives) native.name => true];
-		for (native in IrProgramAssembler.cNativesFrom(generator, typedNew))
+		var typedCNatives = keptTables != null ? keptTables.cNativesOf(generator, typedNew,
+			checkReuse) : IrProgramAssembler.cNativesFrom(generator, typedNew);
+		for (native in typedCNatives)
 			if (!cNativeNames.exists(native.name)) {
 				cNativeNames.set(native.name, true);
 				irCNatives.push(native);
@@ -400,8 +406,10 @@ class FrontendIrAssemblyPhase {
 				name -> published.publishedObject(name),
 				(name, field) -> published.publishedField(name, field)) : [];
 		build.objects = programObjects(build);
-		build.interfaces = IrProgramAssembler.interfacesFrom(generator, typedNew);
-		build.enums = IrProgramAssembler.enumsFrom(generator, typedNew);
+		build.interfaces = keptTables != null ? keptTables.interfacesOf(generator, typedNew,
+			checkReuse) : IrProgramAssembler.interfacesFrom(generator, typedNew);
+		build.enums = keptTables != null ? keptTables.enumsOf(generator, typedNew,
+			checkReuse) : IrProgramAssembler.enumsFrom(generator, typedNew);
 		var generationWarnings:Array<compiler.core.Diagnostic> = [];
 		var state = context.state, queries = state.queries, generation = state.irGeneration;
 		var semantic = state.semanticProgram;
@@ -478,6 +486,7 @@ class FrontendIrAssemblyPhase {
 					for (entry in state.lastBuildTypeDescriptors) entry.name => entry
 				] : null,
 			descriptors:Array<compiler.types.TypeDescriptorContents>;
+		var describedReused = false;
 		if (!lazySemantic && keptDescriptors != null
 			&& keptDescriptors.describedHolds(declarations, build.cached, refsOf,
 			alsoDescribed)) {
@@ -486,6 +495,7 @@ class FrontendIrAssemblyPhase {
 					name -> compiler.types.TypeDescriptorContents.of(declarations, name),
 					refsOf, alsoDescribed));
 			descriptors = keptDescriptors.descriptors;
+			describedReused = true;
 		} else {
 			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
 				!lazySemantic
@@ -499,11 +509,18 @@ class FrontendIrAssemblyPhase {
 				keptDescriptors.keepDescribed(declarations, build.cached, refsOf,
 					alsoDescribed, descriptors);
 		}
-		state.lastBuildTypeDescriptors = [for (desc in descriptors) {
-			var stored = lazySemantic && storedDescriptors != null ? storedDescriptors.get(desc.name) : null;
-			stored != null ? stored : compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations,
-				desc);
-		}];
+		if (describedReused && keptDescriptors != null && keptDescriptors.storedDescriptors != null) {
+			state.lastBuildTypeDescriptors = keptDescriptors.storedDescriptors;
+		} else {
+			var builtStored = [for (desc in descriptors) {
+				var stored = lazySemantic && storedDescriptors != null ? storedDescriptors.get(desc.name) : null;
+				stored != null ? stored : compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations,
+					desc);
+			}];
+			state.lastBuildTypeDescriptors = builtStored;
+			if (!lazySemantic && keptDescriptors != null)
+				keptDescriptors.keepStoredDescriptors(builtStored);
+		}
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
 		var isInstance:Null<{natives:Array<compiler.ir.model.Ir.IrNative>, fn:IrFunction}>;
 		if (!lazySemantic && keptDescriptors != null
@@ -537,7 +554,8 @@ class FrontendIrAssemblyPhase {
 				keptDescriptors.keepIsInstance(nativesBeforeIsInstance, descriptors, declarations, generator.profile,
 					generator.facts, isInstance);
 		}
-		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
+		build.staticFields = keptTables != null ? keptTables.staticFieldsOf(generator, typedNew, descriptors,
+			checkReuse) : IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, descriptors, generationWarnings, refsOf,
 			(name, from, make) -> bootFunction(state, name, from, make, settledLazy),
@@ -562,7 +580,8 @@ class FrontendIrAssemblyPhase {
 						build.cached.push(generation.value(printer));
 					}
 		}
-		build.reflectable = IrProgramAssembler.reflectableObjectsFrom(typedNew, build.keptStructures);
+		build.reflectable = keptTables != null ? keptTables.reflectableOf(typedNew, build.keptStructures,
+			checkReuse) : IrProgramAssembler.reflectableObjectsFrom(typedNew, build.keptStructures);
 	}
 
 	/**

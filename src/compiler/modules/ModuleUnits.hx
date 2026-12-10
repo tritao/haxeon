@@ -96,10 +96,11 @@ class ModuleUnits {
 
 	var keyPathCount = 0;
 
-	/** How many units are generated helpers (`FunctionOriginKind.Helper`) or shared provider helpers (`ProviderOperations.sharedAcrossModules`). */
+	/** How many units are generated helpers (`FunctionOriginKind.Helper`), shared provider helpers, or key-path literal helpers. */
 	var helperCount = 0;
 
 	var sharedHelperCount = 0;
+	var keyPathHelperCount = 0;
 
 	/** Incremented whenever a unit's typed function or IR is added, replaced or removed. */
 	public var version(default, null) = 0;
@@ -172,6 +173,10 @@ class ModuleUnits {
 	public inline function anySharedHelpers():Bool
 		return sharedHelperCount > 0;
 
+	/** Whether a unit is a key path literal helper (`KeyPathTyping.LITERAL_PREFIX`). */
+	public inline function anyKeyPathHelpers():Bool
+		return keyPathHelperCount > 0;
+
 	/** The names of the units that wait for their IR, sorted. */
 	public function pendingNames():Array<String> {
 		var result:Array<String> = [];
@@ -194,6 +199,8 @@ class ModuleUnits {
 		if (previous != fn) {
 			helperCount += (isHelper(fn) ? 1 : 0) - (isHelper(previous) ? 1 : 0);
 			sharedHelperCount += (isSharedHelper(fn) ? 1 : 0) - (isSharedHelper(previous) ? 1 : 0);
+			if (previous == null && isKeyPathHelper(name))
+				keyPathHelperCount++;
 			version++;
 		}
 		unit.typed = fn;
@@ -254,6 +261,8 @@ class ModuleUnits {
 				helperCount--;
 			if (isSharedHelper(previous))
 				sharedHelperCount--;
+			if (isKeyPathHelper(name))
+				keyPathHelperCount--;
 		}
 		if (previous != null || unit.ir != null)
 			version++;
@@ -309,19 +318,20 @@ class ModuleUnits {
 		keyPathCount = 0;
 		helperCount = 0;
 		sharedHelperCount = 0;
+		keyPathHelperCount = 0;
 		version++;
 		for (name => unit in units) {
 			change(unit);
 			if (unit.empty())
 				emptied.push(name);
 			else
-				count(unit);
+				count(name, unit);
 		}
 		for (name in emptied)
 			units.remove(name);
 	}
 
-	function count(unit:ModuleUnit):Void {
+	function count(name:String, unit:ModuleUnit):Void {
 		if (unit.irPending)
 			pendingCount++;
 		if (unit.made != null)
@@ -334,8 +344,13 @@ class ModuleUnits {
 				helperCount++;
 			if (isSharedHelper(fn))
 				sharedHelperCount++;
+			if (isKeyPathHelper(name))
+				keyPathHelperCount++;
 		}
 	}
+
+	static inline function isKeyPathHelper(name:String):Bool
+		return StringTools.startsWith(name, compiler.types.typing.KeyPathTyping.LITERAL_PREFIX);
 
 	static function isHelper(fn:Null<TypedFunction>):Bool
 		return fn != null && fn.originKind == FunctionOriginKind.Helper;
@@ -355,6 +370,7 @@ class ModuleUnits {
 		result.keyPathCount = keyPathCount;
 		result.helperCount = helperCount;
 		result.sharedHelperCount = sharedHelperCount;
+		result.keyPathHelperCount = keyPathHelperCount;
 		result.version = version;
 		return result;
 	}

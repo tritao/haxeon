@@ -538,10 +538,12 @@ class IrTypeDescriptorsKept {
 	var describedDeclarations:Null<DeclarationIndex> = null;
 	var describedAlso:Array<String> = [];
 	var describedFunctions:Array<IrFunction> = [];
+	var describedPerFn:Array<Null<Array<String>>> = [];
 	var describedRoots:Map<String, Bool> = [];
 	var describedRootCount = 0;
 
 	public var descriptors(default, null):Array<TypeDescriptorContents> = [];
+	public var storedDescriptors(default, null):Null<Array<compiler.types.TypeDescriptorContents.StoredTypeDescriptor>> = null;
 
 	// `isInstance` cache.
 	var isInstanceKept = false;
@@ -581,9 +583,11 @@ class IrTypeDescriptorsKept {
 		describedDeclarations = null;
 		describedAlso = [];
 		describedFunctions = [];
+		describedPerFn = [];
 		describedRoots = [];
 		describedRootCount = 0;
 		descriptors = [];
+		storedDescriptors = null;
 		isInstanceKept = false;
 		isInstanceDescriptors = null;
 		isInstanceDeclarations = null;
@@ -816,6 +820,35 @@ class IrTypeDescriptorsKept {
 				throw new InternalError('the kept helper "${keptClassOfFunctions[index].name}" differs from the fresh one');
 	}
 
+	static function describedOf(made:IrStaticReferences):Null<Array<String>> {
+		var list:Null<Array<String>> = null;
+		for (index in 0...made.kinds.length)
+			if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
+				var name = made.names[index];
+				if (list == null)
+					list = [name];
+				else if (list.indexOf(name) < 0)
+					list.push(name);
+			}
+		return list;
+	}
+
+	static function sameDescribedSet(previous:Null<Array<String>>, made:IrStaticReferences):Bool {
+		if (previous == null) {
+			for (index in 0...made.kinds.length)
+				if (made.kinds[index] == IrStaticReferences.DESCRIBED)
+					return false;
+			return true;
+		}
+		var current = describedOf(made);
+		if (current == null || current.length != previous.length)
+			return false;
+		for (name in current)
+			if (previous.indexOf(name) < 0)
+				return false;
+		return true;
+	}
+
 	public function describedHolds(declarations:DeclarationIndex, functions:Array<IrFunction>,
 			references:IrFunction->IrStaticReferences, also:Null<Array<String>>):Bool {
 		if (!describedKept || describedDeclarations != declarations)
@@ -823,26 +856,55 @@ class IrTypeDescriptorsKept {
 		var alsoList = also ?? [];
 		if (alsoList != describedAlso && !sameStrings(alsoList, describedAlso))
 			return false;
-		if (sameFunctions(functions, describedFunctions))
-			return true;
-		// Slow path (e.g. a body edit): compare the set of `DESCRIBED` references across `functions`.
+		// Fast path: when function count matches, check only functions whose object identity changed.
+		if (functions.length == describedFunctions.length && describedPerFn.length == functions.length) {
+			var changed:Null<Array<Int>> = null;
+			var allSame = true;
+			for (index in 0...functions.length)
+				if (functions[index] != describedFunctions[index]) {
+					if (!sameDescribedSet(describedPerFn[index], references(functions[index]))) {
+						allSame = false;
+						break;
+					}
+					if (changed == null)
+						changed = [index];
+					else
+						changed.push(index);
+				}
+			if (allSame) {
+				if (changed != null)
+					for (index in changed)
+						describedFunctions[index] = functions[index];
+				return true;
+			}
+		}
+		// Slow path: compare the set of `DESCRIBED` references across `functions`.
 		var seen:Map<String, Bool> = [], count = 0;
-		for (fn in functions) {
-			var made = references(fn);
+		var perFn:Array<Null<Array<String>>> = [];
+		perFn.resize(functions.length);
+		for (fnIndex in 0...functions.length) {
+			var made = references(functions[fnIndex]);
+			var fnList:Null<Array<String>> = null;
 			for (index in 0...made.kinds.length)
 				if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
 					var name = made.names[index];
 					if (!describedRoots.exists(name))
 						return false;
+					if (fnList == null)
+						fnList = [name];
+					else if (fnList.indexOf(name) < 0)
+						fnList.push(name);
 					if (!seen.exists(name)) {
 						seen.set(name, true);
 						count++;
 					}
 				}
+			perFn[fnIndex] = fnList;
 		}
 		if (count != describedRootCount)
 			return false;
 		describedFunctions = functions.copy();
+		describedPerFn = perFn;
 		return true;
 	}
 
@@ -852,22 +914,34 @@ class IrTypeDescriptorsKept {
 		describedDeclarations = declarations;
 		describedAlso = also ?? [];
 		describedFunctions = functions.copy();
+		describedPerFn = [];
+		describedPerFn.resize(functions.length);
 		describedRoots = [];
 		describedRootCount = 0;
-		for (fn in functions) {
-			var made = references(fn);
+		for (fnIndex in 0...functions.length) {
+			var made = references(functions[fnIndex]);
+			var fnList:Null<Array<String>> = null;
 			for (index in 0...made.kinds.length)
 				if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
 					var name = made.names[index];
+					if (fnList == null)
+						fnList = [name];
+					else if (fnList.indexOf(name) < 0)
+						fnList.push(name);
 					if (!describedRoots.exists(name)) {
 						describedRoots.set(name, true);
 						describedRootCount++;
 					}
 				}
+			describedPerFn[fnIndex] = fnList;
 		}
 		descriptors = result;
+		storedDescriptors = null;
 		describedKept = true;
 	}
+
+	public function keepStoredDescriptors(stored:Array<compiler.types.TypeDescriptorContents.StoredTypeDescriptor>):Void
+		storedDescriptors = stored;
 
 	public function checkDescribed(fresh:Array<TypeDescriptorContents>):Void {
 		if (descriptors.length != fresh.length)

@@ -107,6 +107,9 @@ class IrStageMemos {
 	/** The per-program type-descriptor helpers, contents and boot initializers of the last build (`IrTypeDescriptorsKept`). */
 	public final typeDescriptors = new compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept();
 
+	/** The lowered declaration tables of the last build (`IrDeclarationTablesKept`). */
+	public final declarationTables = new compiler.ir.pipeline.IrProgramDeclarations.IrDeclarationTablesKept();
+
 	/** The functions a query store holds, which the stages' kinds write their values and inputs by (ADR 0025). */
 	public final table:compiler.ir.codec.IrFunctionTable;
 
@@ -313,6 +316,7 @@ class IrStageMemos {
 		for (walk in walks)
 			walk.clear();
 		typeDescriptors.clear();
+		declarationTables.clear();
 	}
 }
 

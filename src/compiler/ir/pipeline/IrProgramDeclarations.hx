@@ -440,3 +440,290 @@ class IrProgramDeclarations {
 		return result;
 	}
 }
+
+/**
+ * The lowered declaration tables of the last build (`FrontendIrAssemblyPhase.assembleTables`), kept in `IrStageMemos` while
+ * what each was lowered from (`ProgramFacts` and the typed declarations) holds: a warm body-only edit reuses `natives`,
+ * `cNatives`, `interfaces`, `enums`, `staticFields`, and `reflectable` instead of re-lowering and re-sorting them.
+ */
+@:nullSafety(Strict)
+class IrDeclarationTablesKept {
+	var nativesFacts:Null<ProgramFacts> = null;
+	var nativesInput:Null<Array<compiler.types.TypedAst.TypedNative>> = null;
+	var keptNatives:Array<IrNative> = [];
+	var cNativesFacts:Null<ProgramFacts> = null;
+	var cNativesInput:Null<Array<compiler.types.TypedAst.TypedNative>> = null;
+	var keptCNatives:Array<IrCNative> = [];
+
+	var interfacesFacts:Null<ProgramFacts> = null;
+	var interfacesInput:Null<Array<compiler.types.TypedAst.TypedInterface>> = null;
+	var keptInterfaces:Array<IrInterface> = [];
+
+	var enumsFacts:Null<ProgramFacts> = null;
+	var enumsInput:Null<Array<compiler.types.TypedAst.TypedEnum>> = null;
+	var keptEnums:Array<IrEnum> = [];
+
+	var staticFieldsFacts:Null<ProgramFacts> = null;
+	var staticFieldsDescriptors:Null<Array<compiler.types.TypeDescriptorContents>> = null;
+	var staticFieldsClasses:Null<Array<compiler.types.TypedAst.TypedClass>> = null;
+	var keptStaticFields:Array<IrStaticField> = [];
+
+	var reflectableClasses:Null<Array<compiler.types.TypedAst.TypedClass>> = null;
+	var reflectableAnonymous:Null<Array<compiler.types.TypedAst.TypedAnonymous>> = null;
+	var reflectableKept:Null<Array<compiler.types.TypedAst.TypedAnonymous>> = null;
+	var keptReflectable:Array<String> = [];
+
+	public function new() {}
+
+	public function clear():Void {
+		nativesFacts = null;
+		nativesInput = null;
+		keptNatives = [];
+		cNativesFacts = null;
+		cNativesInput = null;
+		keptCNatives = [];
+		interfacesFacts = null;
+		interfacesInput = null;
+		keptInterfaces = [];
+		enumsFacts = null;
+		enumsInput = null;
+		keptEnums = [];
+		staticFieldsFacts = null;
+		staticFieldsDescriptors = null;
+		staticFieldsClasses = null;
+		keptStaticFields = [];
+		reflectableClasses = null;
+		reflectableAnonymous = null;
+		reflectableKept = null;
+		keptReflectable = [];
+	}
+
+	static function sameTypedNatives(left:Null<Array<compiler.types.TypedAst.TypedNative>>,
+			right:Array<compiler.types.TypedAst.TypedNative>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	static function sameTypedInterfaces(left:Null<Array<compiler.types.TypedAst.TypedInterface>>,
+			right:Array<compiler.types.TypedAst.TypedInterface>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	static function sameTypedEnums(left:Null<Array<compiler.types.TypedAst.TypedEnum>>,
+			right:Array<compiler.types.TypedAst.TypedEnum>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	static function sameClassStaticFields(left:compiler.types.TypedAst.TypedClass,
+			right:compiler.types.TypedAst.TypedClass, generator:IrGenerator):Bool {
+		if (left == right)
+			return true;
+		if (left.name != right.name)
+			return false;
+		if (left.fields == right.fields)
+			return true;
+		var lf = left.fields, rf = right.fields, li = 0, ri = 0;
+		while (true) {
+			while (li < lf.length && (!lf[li].isStatic || lf[li].isInline))
+				li++;
+			while (ri < rf.length && (!rf[ri].isStatic || rf[ri].isInline))
+				ri++;
+			var lDone = li >= lf.length, rDone = ri >= rf.length;
+			if (lDone || rDone)
+				return lDone == rDone;
+			if (lf[li].name != rf[ri].name
+				|| !compiler.ir.model.IrTypeIdentity.same(generator.lowerType(lf[li].type),
+					generator.lowerType(rf[ri].type)))
+				return false;
+			li++;
+			ri++;
+		}
+	}
+
+	static function sameStaticFieldClasses(left:Null<Array<compiler.types.TypedAst.TypedClass>>,
+			right:Array<compiler.types.TypedAst.TypedClass>, generator:IrGenerator):Bool {
+		if (left == right)
+			return true;
+		if (left == null || left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (!sameClassStaticFields(left[index], right[index], generator))
+				return false;
+		return true;
+	}
+
+	static function sameReflectableClasses(left:Null<Array<compiler.types.TypedAst.TypedClass>>,
+			right:Array<compiler.types.TypedAst.TypedClass>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || left.length != right.length)
+			return false;
+		for (index in 0...left.length) {
+			var a = left[index], b = right[index];
+			if (a != b && (a.name != b.name || a.isNativeValue != b.isNativeValue))
+				return false;
+		}
+		return true;
+	}
+
+	static function sameAnonymousNames(left:Null<Array<compiler.types.TypedAst.TypedAnonymous>>,
+			right:Array<compiler.types.TypedAst.TypedAnonymous>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index] && left[index].name != right[index].name)
+				return false;
+		return true;
+	}
+
+	public function nativesOf(generator:IrGenerator, typed:TypedProgram, checks:Bool):Array<IrNative> {
+		if (nativesFacts == generator.facts && sameTypedNatives(nativesInput, typed.natives)) {
+			if (checks) {
+				var fresh = IrProgramDeclarations.nativesFrom(generator, typed);
+				if (fresh.length != keptNatives.length)
+					throw new InternalError("--check-reuse: kept IrNatives count differs from fresh");
+				for (index in 0...fresh.length)
+					if (!compiler.ir.model.IrDeclarationEquality.sameNative(keptNatives[index], fresh[index]))
+						throw new InternalError('--check-reuse: kept IrNative "${keptNatives[index].name}" differs from fresh');
+			}
+			nativesInput = typed.natives;
+			return keptNatives;
+		}
+		var made = IrProgramDeclarations.nativesFrom(generator, typed);
+		nativesFacts = generator.facts;
+		nativesInput = typed.natives;
+		keptNatives = made;
+		return made;
+	}
+
+	public function cNativesOf(generator:IrGenerator, typed:TypedProgram, checks:Bool):Array<IrCNative> {
+		if (cNativesFacts == generator.facts && sameTypedNatives(cNativesInput, typed.natives)) {
+			if (checks) {
+				var fresh = IrProgramDeclarations.cNativesFrom(generator, typed);
+				if (fresh.length != keptCNatives.length)
+					throw new InternalError("--check-reuse: kept IrCNatives count differs from fresh");
+				for (index in 0...fresh.length)
+					if (!compiler.ir.model.IrDeclarationEquality.sameCNative(keptCNatives[index], fresh[index]))
+						throw new InternalError('--check-reuse: kept IrCNative "${keptCNatives[index].name}" differs from fresh');
+			}
+			cNativesInput = typed.natives;
+			return keptCNatives;
+		}
+		var made = IrProgramDeclarations.cNativesFrom(generator, typed);
+		cNativesFacts = generator.facts;
+		cNativesInput = typed.natives;
+		keptCNatives = made;
+		return made;
+	}
+
+	public function interfacesOf(generator:IrGenerator, typed:TypedProgram, checks:Bool):Array<IrInterface> {
+		if (interfacesFacts == generator.facts && sameTypedInterfaces(interfacesInput, typed.interfaces)) {
+			if (checks) {
+				var fresh = IrProgramDeclarations.interfacesFrom(generator, typed);
+				if (fresh.length != keptInterfaces.length)
+					throw new InternalError("--check-reuse: kept IrInterfaces count differs from fresh");
+				for (index in 0...fresh.length)
+					if (!compiler.ir.model.IrDeclarationEquality.sameInterface(keptInterfaces[index], fresh[index]))
+						throw new InternalError('--check-reuse: kept IrInterface "${keptInterfaces[index].name}" differs from fresh');
+			}
+			interfacesInput = typed.interfaces;
+			return keptInterfaces.copy();
+		}
+		var made = IrProgramDeclarations.interfacesFrom(generator, typed);
+		interfacesFacts = generator.facts;
+		interfacesInput = typed.interfaces;
+		keptInterfaces = made;
+		return made.copy();
+	}
+
+	public function enumsOf(generator:IrGenerator, typed:TypedProgram, checks:Bool):Array<IrEnum> {
+		if (enumsFacts == generator.facts && sameTypedEnums(enumsInput, typed.enums)) {
+			if (checks) {
+				var fresh = IrProgramDeclarations.enumsFrom(generator, typed);
+				if (fresh.length != keptEnums.length)
+					throw new InternalError("--check-reuse: kept IrEnums count differs from fresh");
+				for (index in 0...fresh.length)
+					if (!compiler.ir.model.IrDeclarationEquality.sameEnum(keptEnums[index], fresh[index]))
+						throw new InternalError('--check-reuse: kept IrEnum "${keptEnums[index].name}" differs from fresh');
+			}
+			enumsInput = typed.enums;
+			return keptEnums.copy();
+		}
+		var made = IrProgramDeclarations.enumsFrom(generator, typed);
+		enumsFacts = generator.facts;
+		enumsInput = typed.enums;
+		keptEnums = made;
+		return made.copy();
+	}
+
+	public function staticFieldsOf(generator:IrGenerator, typed:TypedProgram,
+			descriptors:Array<compiler.types.TypeDescriptorContents>, checks:Bool):Array<IrStaticField> {
+		if (staticFieldsFacts == generator.facts && staticFieldsDescriptors == descriptors
+			&& sameStaticFieldClasses(staticFieldsClasses, typed.classes, generator)) {
+			if (checks) {
+				var fresh = IrProgramDeclarations.staticFieldsFrom(generator, typed, descriptors);
+				if (fresh.length != keptStaticFields.length)
+					throw new InternalError("--check-reuse: kept IrStaticFields count differs from fresh");
+				for (index in 0...fresh.length)
+					if (!compiler.ir.model.IrDeclarationEquality.sameStaticField(keptStaticFields[index], fresh[index]))
+						throw new InternalError('--check-reuse: kept IrStaticField "${keptStaticFields[index].name}" differs from fresh');
+			}
+			staticFieldsClasses = typed.classes;
+			return keptStaticFields.copy();
+		}
+		var made = IrProgramDeclarations.staticFieldsFrom(generator, typed, descriptors);
+		staticFieldsFacts = generator.facts;
+		staticFieldsDescriptors = descriptors;
+		staticFieldsClasses = typed.classes;
+		keptStaticFields = made;
+		return made.copy();
+	}
+
+	public function reflectableOf(typed:TypedProgram, kept:Array<compiler.types.TypedAst.TypedAnonymous>,
+			checks:Bool):Array<String> {
+		if (sameReflectableClasses(reflectableClasses, typed.classes)
+			&& sameAnonymousNames(reflectableAnonymous, typed.anonymousTypes)
+			&& sameAnonymousNames(reflectableKept, kept)) {
+			if (checks) {
+				var fresh = IrProgramDeclarations.reflectableObjectsFrom(typed, kept);
+				if (fresh.length != keptReflectable.length)
+					throw new InternalError("--check-reuse: kept reflectable objects count differs from fresh");
+				for (index in 0...fresh.length)
+					if (keptReflectable[index] != fresh[index])
+						throw new InternalError('--check-reuse: kept reflectable object "${keptReflectable[index]}" differs from fresh');
+			}
+			reflectableClasses = typed.classes;
+			reflectableAnonymous = typed.anonymousTypes;
+			reflectableKept = kept;
+			return keptReflectable.copy();
+		}
+		var made = IrProgramDeclarations.reflectableObjectsFrom(typed, kept);
+		reflectableClasses = typed.classes;
+		reflectableAnonymous = typed.anonymousTypes;
+		reflectableKept = kept;
+		keptReflectable = made;
+		return made.copy();
+	}
+}

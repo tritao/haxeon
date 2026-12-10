@@ -271,31 +271,19 @@ class FrontendPrunePhase {
 				modules.get(module).typeVersion++;
 		build.allocationBeforeModulePrune = AllocationMeter.sample();
 		// Which shared helpers and specializations stay: those of the program's units.
-		var reached = programUnits(build), called:Map<String, Bool> = [];
-		for (module in names) {
-			var state = modules.get(module);
-			if (state != null)
-				for (name => unit in state.units.all) {
-					var fn = unit.typed;
-					if (fn == null)
-						continue;
-					if (ModuleFunctionEdges.shared(fn) && reached.has(name))
-						called.set(name, true);
-				}
-		}
+		var reached = programUnits(build);
 		var count = ++context.state.prunes;
-		var fresh = context.options.checkReuse ? freshPrune(build, called, reached) : null;
+		var fresh = context.options.checkReuse ? freshPrune(build, reached) : null;
 		var changed = modulesChangedForPrune(build),
 			derived:Null<Map<String, Array<String>>> = null;
 		for (name in names) {
 			checkCancelled(build.token);
 			var state = modules.get(name), settled = !changed.exists(name);
-			if (state == null || settled && keepsPrune(build, state, count, called, reached))
+			if (state == null || settled && keepsPrune(build, state, count, reached))
 				continue;
 			if (derived == null)
 				derived = derivedByModule(build);
-			var verdict = pruneModule(build, name, state, owners, ownedFunctions(build, state, derived), called,
-				reached);
+			var verdict = pruneModule(build, name, state, owners, ownedFunctions(build, state, derived), reached);
 			applyPrune(build, name, state, verdict, reached, settled ? count : -1);
 		}
 		if (fresh != null)
@@ -352,7 +340,7 @@ class FrontendPrunePhase {
 	 * helper kept only for its origin makes the module prune in full), and the specialized owners they are members of are still the program's. The kept
 	 * functions get the module as their owner again, as the prune gave them, which every build's owners need.
 	 */
-	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int, called:Map<String, Bool>,
+	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int,
 			reached:ProgramUnits.ProgramUnitsMark):Bool {
 		var moduleId = build.context.state.inputs.moduleId(state.name),
 			record = build.context.state.modulePrunes.kept(moduleId);
@@ -379,7 +367,7 @@ class FrontendPrunePhase {
 				} else if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
 					&& !reached.has(name))
 					return false;
-				if (!called.exists(name) && ModuleFunctionEdges.shared(fn))
+				if (ModuleFunctionEdges.shared(fn) && !reached.has(name))
 					return false;
 			}
 			var owners = build.semanticAssembly.owners;
@@ -500,8 +488,7 @@ class FrontendPrunePhase {
 	 * `--check-reuse`: what pruning every module of the build afresh finds, over a copy of the owners and the functions each module
 	 * owns as the build's functions list them: each module's functions it keeps, and the owners after.
 	 */
-	public static function freshPrune(build:FrontendBuild, called:Map<String, Bool>,
-			reached:ProgramUnits.ProgramUnitsMark):FreshPrune {
+	public static function freshPrune(build:FrontendBuild, reached:ProgramUnits.ProgramUnitsMark):FreshPrune {
 		var owners = build.semanticAssembly.owners.copy(),
 			modules = build.context.state.modules,
 			functionNamesByModule:Map<String, Array<String>> = [];
@@ -521,7 +508,7 @@ class FrontendPrunePhase {
 			var state = modules.get(name);
 			if (state == null)
 				continue;
-			var verdict = pruneModule(build, name, state, owners, functionNamesByModule.get(name), called, reached),
+			var verdict = pruneModule(build, name, state, owners, functionNamesByModule.get(name), reached),
 				removed:Map<String, Bool> = [for (cached in verdict.removed) cached => true];
 			kept.set(name, [for (cached in state.units.typedNames()) if (!removed.exists(cached)) cached]);
 		}
@@ -560,8 +547,7 @@ class FrontendPrunePhase {
 	 * generated functions it keeps.
 	 */
 	public static function pruneModule(build:FrontendBuild, name:String, state:ModuleState, owners:Map<String, String>,
-			ownedFunctions:Null<Array<String>>, calledGeneratedHelpers:Map<String, Bool>,
-			readSpecializations:ProgramUnits.ProgramUnitsMark):ModulePrune {
+			ownedFunctions:Null<Array<String>>, readSpecializations:ProgramUnits.ProgramUnitsMark):ModulePrune {
 		var generatedByModule = build.semanticAssembly.generatedByModule,
 			invalidated = build.semanticAssembly.invalidated,
 			typedByName = build.typedByName,
@@ -576,11 +562,15 @@ class FrontendPrunePhase {
 				if (!selected.exists(functionName) || typedByName.exists(functionName))
 					valid.set(functionName, true);
 		// A helper typed again this build is the copy of the module that asked for it now: an earlier owner's copy is stale.
-		for (cached in state.units.typedNames())
-			if (calledGeneratedHelpers.exists(cached) && !(typedByName.exists(cached) && owners.get(cached) != name)) {
-				valid.set(cached, true);
-				owners.set(cached, name);
-				kept.push(cached);
+		if (state.units.anySharedHelpers())
+			for (cached => unit in state.units.all) {
+				var fn = unit.typed;
+				if (fn != null && ModuleFunctionEdges.shared(fn) && readSpecializations.has(cached)
+					&& !(typedByName.exists(cached) && owners.get(cached) != name)) {
+					valid.set(cached, true);
+					owners.set(cached, name);
+					kept.push(cached);
+				}
 			}
 		if (generatedByModule.exists(name)) {
 			var lambdaNames = generatedByModule.get(name);
@@ -733,6 +723,16 @@ class FrontendPrunePhase {
 	 */
 	static function pruneUnusedKeyPathHelpers(context:CompilationContext, names:Array<String>,
 			rollbackModules:Map<String, ModuleState>):Void {
+		var anyHelpers = false;
+		for (name in names) {
+			var state = context.state.modules.get(name);
+			if (state != null && state.units.anyKeyPathHelpers()) {
+				anyHelpers = true;
+				break;
+			}
+		}
+		if (!anyHelpers)
+			return;
 		var used:Map<String, Bool> = [];
 		for (name in names) {
 			var state = context.state.modules.get(name);
@@ -746,7 +746,7 @@ class FrontendPrunePhase {
 		}
 		for (name in names) {
 			var state = context.state.modules.get(name);
-			if (state == null)
+			if (state == null || !state.units.anyKeyPathHelpers())
 				continue;
 			var unused = [
 				for (cached => unit in state.units.all)

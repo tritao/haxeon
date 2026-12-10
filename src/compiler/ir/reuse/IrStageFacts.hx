@@ -79,6 +79,17 @@ class IrStageFacts extends QueryKindBase {
 	/** The last revision a fact was read or verified at: a sweep leaves the kind alone when no build used it since. */
 	var usedAt = 0;
 
+	/**
+	 * Incremental live/read counts for `sweep`: `liveCount` tracks facts with `spaceOf[id] >= 0`; `readCount` tracks live
+	 * facts whose `verifiedAt[id] >= readBuildRevision` when `readCountExact` holds, avoiding an O(N) sweep scan on warm builds.
+	 */
+	var liveCount = 0;
+
+	var readBuildRevision = 0;
+	var readCount = 0;
+	var readCountExact = true;
+	var maxVerifiedLoaded = 0;
+
 	/** The texts `intern` numbered: a fact whose value is a whole-program choice the stage spells out takes the text's number. */
 	final interned:Map<String, Int> = [];
 
@@ -209,6 +220,7 @@ class IrStageFacts extends QueryKindBase {
 			readerHead[made] = 0;
 		}
 		spaceFacts[space].push(made);
+		liveCount++;
 		table.set(key, made);
 		return made;
 	}
@@ -238,6 +250,12 @@ class IrStageFacts extends QueryKindBase {
 	inline function bring(database:QueryDatabase, id:Int):Void {
 		var revision = database.revision;
 		usedAt = revision;
+		var buildRev = database.buildRevision;
+		if (buildRev != readBuildRevision) {
+			readBuildRevision = buildRev;
+			readCount = 0;
+			readCountExact = buildRev > maxVerifiedLoaded;
+		}
 		if (verifiedAt[id] != revision || computedIn[id] != runs[spaceOf[id]])
 			compute(id, revision);
 	}
@@ -255,6 +273,8 @@ class IrStageFacts extends QueryKindBase {
 			values[id] = value;
 			changes[id] = revision;
 		}
+		if (readCountExact && revision >= readBuildRevision && verifiedAt[id] < readBuildRevision)
+			readCount++;
 		verifiedAt[id] = revision;
 	}
 
@@ -504,6 +524,7 @@ class IrStageFacts extends QueryKindBase {
 					readerHead.push(0);
 					versionValued.push(false);
 					spaceFacts[space].push(made);
+					liveCount++;
 					result[i] = made;
 				}
 			}
@@ -551,6 +572,10 @@ class IrStageFacts extends QueryKindBase {
 			if (id < 0)
 				continue;
 			verifiedAt[id] = verified;
+			if (verified > maxVerifiedLoaded)
+				maxVerifiedLoaded = verified;
+			if (readBuildRevision > 0 && verified >= readBuildRevision)
+				readCountExact = false;
 			changes[id] = changed;
 			values[id] = value;
 			versionValued[id] = isVersion;
@@ -593,13 +618,20 @@ class IrStageFacts extends QueryKindBase {
 		if (usedAt < since)
 			return 0;
 		// Facts are dropped once those the build did not read are many: a sweep walks every fact and every interned text.
-		var live = 0, read = 0;
-		for (id in 0...spaceOf.length)
-			if (spaceOf[id] >= 0) {
-				live++;
-				if (verifiedAt[id] >= since)
-					read++;
-			}
+		var live:Int, read:Int;
+		if (readCountExact && since == readBuildRevision) {
+			live = liveCount;
+			read = readCount;
+		} else {
+			live = 0;
+			read = 0;
+			for (id in 0...spaceOf.length)
+				if (spaceOf[id] >= 0) {
+					live++;
+					if (verifiedAt[id] >= since)
+						read++;
+				}
+		}
 		if (live - read <= read + 1024)
 			return 0;
 		var dropped = 0, kept:Map<Int, Bool> = [];
@@ -621,6 +653,7 @@ class IrStageFacts extends QueryKindBase {
 			dropped++;
 		}
 		if (dropped > 0) {
+			liveCount -= dropped;
 			for (facts in spaceFacts)
 				facts.truncate(0);
 			for (id in 0...spaceOf.length)
