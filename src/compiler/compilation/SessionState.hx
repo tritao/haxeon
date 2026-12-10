@@ -418,9 +418,6 @@ class SessionState {
 			state.structures = null;
 			state.resolutionReads = [];
 			state.releaseLoadedText();
-			state.typedSourceRevisions = [];
-			state.irSourceRevisions = [];
-			state.pendingIrFunctions = [];
 			state.unindexedBodies = [];
 			state.canonicalConstructors = [];
 			state.canonicalGeneratedFunctions = [];
