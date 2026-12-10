@@ -130,7 +130,8 @@ class IrBodyCodec {
 				var packedSize = portable.Lz4.compressInto(rawScratch, size, packedScratch, portable.Lz4.FAST);
 				if (packedSize > 0 && packedSize < size) {
 					output.int(size);
-					var view = #if haxeon haxe.io.Bytes.view(packedScratch, 0, packedSize) #else packedScratch.sub(0, packedSize) #end;
+					var view = #if haxeon haxe.io.Bytes.view(packedScratch, 0, packedSize) #else packedScratch.sub(0,
+						packedSize) #end;
 					output.bytes(view);
 				} else {
 					output.int(0);

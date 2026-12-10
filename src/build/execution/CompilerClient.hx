@@ -247,7 +247,7 @@ class CompilerClient {
 				var workerArtifact = Path.join([directory, version + ".hl"]);
 				var prebuiltWorker = compilerSource != null && !FileSystem.exists(workerArtifact)
 					? build.CompilerSources.prebuiltWorker(home, compilerSource,
-						session == null ? null : session.digests) : null;
+					session == null ? null : session.digests) : null;
 				program = buildWorkerProgram(directory, version, compilerSource, home, profilePort, session,
 					prebuiltWorker)
 					.concat(["--once"]);

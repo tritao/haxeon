@@ -4,6 +4,7 @@ import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.ir.tools.IrInterpreter;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.ProgramNames.ModuleNames;
+import compiler.semantic.StaticExtensionTable;
 
 /**
  * A session restarted from its query store keeps what typing made of each module (`StoredModules`, ADR 0025 F3 c): a restart of an
@@ -144,6 +145,45 @@ class StoredModulesRestartMain {
 		var built2 = session2.compile("Main");
 		expect(built2.moduleNames.contains("Extra"), "after adding Extra on restart, Main's outline re-resolves Extra");
 		matchesFresh(session2, built2, withExtra, "adding a module on restart");
+
+		// Outline-backed `SessionState.executableEntryPoint` and `StaticExtensionTable.build` match fresh parses without ASTs.
+		var extSources = [
+			"Ext.hx"
+				=> "class Ext { public static function bump(x:Int):Int return x + 1; } function addTwo(x:Int):Int return x + 2;",
+			"Box.hx" => "@:using(Ext) class Box { public var v:Int; public function new(v:Int) this.v = v; }",
+			"Main.hx"
+				=> "using Ext; class Main { public static function main():Int { var b = new Box(4); return b.v.bump().addTwo(); } }"
+		];
+		var extSession1 = compiler(extSources);
+		var extBuilt1 = extSession1.compile("Main");
+		expect(new IrInterpreter(extBuilt1.ir).run("Main.main") == 7, "using and @:using program runs");
+		var extStore = save(extSession1, true);
+
+		var extSession2 = loaded([extStore], true);
+		update(extSession2, extSources);
+		var extNames = ["Ext", "Box", "Main"];
+		for (name in extNames) {
+			var mod = extSession2.state.modules.get(name);
+			if (mod == null)
+				throw '$name missing on restart';
+			expect(mod.ast == null, '$name starts unparsed on restart');
+			mod.outline = extSession2.state.storedModules.restoreOutline(mod);
+			expect(mod.outline != null, '$name outline restored');
+		}
+		expect(extSession2.state.executableEntryPoint("Main") == "Main.main",
+			"executableEntryPoint reads outline without AST");
+		var outlineTable = StaticExtensionTable.build(extSession2.state.modules, extNames);
+		var astTable = StaticExtensionTable.build(extSession1.state.modules, extNames);
+		expect(outlineTable.digest(extNames) == astTable.digest(extNames),
+			"StaticExtensionTable.build from outlines matches ASTs");
+		for (name in extNames) {
+			var mod = extSession2.state.modules.get(name);
+			if (mod != null)
+				mod.outline = null;
+		}
+		var extBuilt2 = extSession2.compile("Main");
+		expect(extBuilt2.metrics.retypedFunctions == 0, "checked using restart typed nothing again");
+		expect(sameBytes(extBuilt1, extBuilt2), "checked using restart wrote identical bytes");
 	}
 
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,

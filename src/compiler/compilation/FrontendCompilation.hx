@@ -941,22 +941,22 @@ class FrontendCompilation {
 		context.moduleAnalyzer.addTypeDependencies(state);
 		build.graphDependencyMs += now() - phaseStarted;
 		state.outline = compiler.modules.ModuleOutline.of(state);
+		if (state.lastGoodRevision == state.revision && state.lastGoodAst == null) {
+			state.lastGoodTokens = state.tokens;
+			state.lastGoodAst = state.ast;
+			state.lastGoodSemanticModel = state.semanticModel;
+		}
 		return state;
 	}
 
 	/**
-	 * Lazily parses reachable modules whose graph walk used a persisted `ModuleOutline` before `SemanticAssembly.run` reads
-	 * their syntax trees (F4.1; F4.2 moves `SemanticAssembly` itself onto outlines).
+	 * Lazily parses reachable modules whose graph walk used a persisted `ModuleOutline` when `SemanticAssembly` needs their
+	 * syntax trees for canonicalization, verifying restored outlines against fresh parses under `--check-reuse`.
 	 */
-	static function ensureParsedForAssembly(build:FrontendBuild):Void {
-		var context = build.context, modules = context.state.modules;
-		var unparsed = [for (name in build.names) {
-			var state = modules.get(name);
-			if (state != null && state.ast == null)
-				state;
-		}];
+	static function ensureParsedForAssembly(build:FrontendBuild, unparsed:Array<ModuleState>):Void {
 		if (unparsed.length == 0)
 			return;
+		var context = build.context;
 		var parseThreads = context.options.parseThreads > 1
 			? context.options.parseThreads : compiler.ir.pipeline.IrFunctionStages.irThreads();
 		if (parseThreads > 1 && unparsed.length >= 8)
@@ -973,10 +973,10 @@ class FrontendCompilation {
 	}
 
 	static function assembleSemantics(build:FrontendBuild):Void {
-		ensureParsedForAssembly(build);
 		build.semanticAssembly = SemanticAssembly.run(build.context, build.entryModule, build.token,
 			build.rollbackModules,
-			build.names, build.context.lowers, build.indexSemantics);
+			build.names, build.context.lowers, build.indexSemantics,
+			unparsed -> ensureParsedForAssembly(build, unparsed));
 		build.frontendDoneAt = now();
 		build.allocationAfterSemantic = AllocationMeter.sample();
 	}

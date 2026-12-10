@@ -6,6 +6,7 @@ import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.ProgramNames.ModuleNameParts;
 import compiler.semantic.StaticExtensionTable;
+import compiler.semantic.StaticExtensionTable.StaticExtensionOutline;
 import compiler.syntax.AstFunctions;
 
 /**
@@ -21,16 +22,19 @@ class ModuleOutline {
 	public final entryPoint:String;
 	public final inferredMain:Bool;
 	public final nameParts:ModuleNameParts;
+	public final staticExtensions:StaticExtensionOutline;
 	public final offeredKey:String;
 
 	public function new(dependencies:Array<String>, resolutionReads:Array<Int>, classes:Array<String>,
-			entryPoint:String, inferredMain:Bool, nameParts:ModuleNameParts, offeredKey:String) {
+			entryPoint:String, inferredMain:Bool, nameParts:ModuleNameParts, staticExtensions:StaticExtensionOutline,
+			offeredKey:String) {
 		this.dependencies = dependencies;
 		this.resolutionReads = resolutionReads;
 		this.classes = classes;
 		this.entryPoint = entryPoint;
 		this.inferredMain = inferredMain;
 		this.nameParts = nameParts;
+		this.staticExtensions = staticExtensions;
 		this.offeredKey = offeredKey;
 	}
 
@@ -67,9 +71,10 @@ class ModuleOutline {
 					break;
 			}
 		var nameParts = new ModuleNameParts(state.name, ast, "");
-		var offeredKey = StaticExtensionTable.offeredKey(state.name, ast);
+		var staticExtensions = StaticExtensionTable.outlineOf(state.name, ast);
+		var offeredKey = staticExtensions.offeredKey();
 		return new ModuleOutline(dependencies, resolutionReads, classes, entryPoint, inferredMain, nameParts,
-			offeredKey);
+			staticExtensions, offeredKey);
 	}
 
 	/** The module's `ModuleNameParts` for a program whose entry is `entryModule`. */
@@ -80,7 +85,8 @@ class ModuleOutline {
 	public function same(other:ModuleOutline):Bool {
 		if (other == this)
 			return true;
-		if (entryPoint != other.entryPoint || inferredMain != other.inferredMain || offeredKey != other.offeredKey)
+		if (entryPoint != other.entryPoint || inferredMain != other.inferredMain || offeredKey != other.offeredKey
+			|| !staticExtensions.same(other.staticExtensions))
 			return false;
 		if (!sameStrings(dependencies, other.dependencies) || !sameStrings(classes, other.classes))
 			return false;
@@ -106,7 +112,7 @@ class ModuleOutline {
 		output.text(outline.entryPoint);
 		output.flag(outline.inferredMain);
 		outline.nameParts.write(output);
-		output.text(outline.offeredKey);
+		outline.staticExtensions.write(output);
 	}
 
 	public static function read(input:QueryStoreReader):Null<ModuleOutline> {
@@ -118,9 +124,10 @@ class ModuleOutline {
 		var entryPoint = input.text();
 		var inferredMain = input.flag();
 		var nameParts = ModuleNameParts.read(input);
-		var offeredKey = input.text();
+		var staticExtensions = StaticExtensionOutline.read(input);
+		var offeredKey = staticExtensions.offeredKey();
 		return new ModuleOutline(dependencies, resolutionReads, classes, entryPoint, inferredMain, nameParts,
-			offeredKey);
+			staticExtensions, offeredKey);
 	}
 
 	static function writeTexts(output:QueryStoreWriter, values:Array<String>):Void {

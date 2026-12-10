@@ -6,6 +6,8 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.modules.ModuleState;
+import compiler.query.QueryStore.QueryStoreReader;
+import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstMetadata;
@@ -39,6 +41,177 @@ private typedef ModuleDeclaration = {
 private typedef ResolvedOwner = {
 	final owner:StaticExtensionOwner;
 	final key:String;
+}
+
+/** A `using path;` or `@:using(path)` reference as written in a module, with its byte span in the source file. */
+typedef UsingReference = {
+	final path:String;
+	final start:Int;
+	final end:Int;
+}
+
+/** A type declaration's `@:using(...)` references in a module (`StaticExtensionOutline`). */
+typedef TypeUsingOutline = {
+	final typeName:String;
+	final isAlias:Bool;
+	final references:Array<UsingReference>;
+}
+
+/** One declaration of a module as `StaticExtensionTable.resolve` and `offeredKey` read it. */
+typedef OfferedDeclarationOutline = {
+	final name:String;
+	final canonicalName:String;
+	final isPrivate:Bool;
+	final isAlias:Bool;
+	final kind:Null<StaticExtensionOwnerKind>;
+	final staticsBody:String;
+}
+
+/**
+ * Everything `StaticExtensionTable.build`, `resolve` and `offeredKey` read of one module, persisted in `ModuleOutline` so
+ * `ProgramNames` and `StaticExtensionTable` build without parsing unchanged restored modules.
+ */
+class StaticExtensionOutline {
+	public final packageName:Null<String>;
+	public final usings:Array<UsingReference>;
+	public final typeUsings:Array<TypeUsingOutline>;
+	public final declarations:Array<OfferedDeclarationOutline>;
+	public final moduleFunctionsKey:Null<String>;
+
+	public function new(packageName:Null<String>, usings:Array<UsingReference>, typeUsings:Array<TypeUsingOutline>,
+			declarations:Array<OfferedDeclarationOutline>, moduleFunctionsKey:Null<String>) {
+		this.packageName = packageName;
+		this.usings = usings;
+		this.typeUsings = typeUsings;
+		this.declarations = declarations;
+		this.moduleFunctionsKey = moduleFunctionsKey;
+	}
+
+	/** What `StaticExtensionTable.offeredKey` produces for this module, derived without re-storing the string. */
+	public function offeredKey():String {
+		var parts:Array<String> = [];
+		for (declaration in declarations)
+			parts.push((declaration.isPrivate ? "private " : "") + (declaration.isAlias ? "typedef " : "")
+				+ Std.string(declaration.kind) + " " + declaration.name + declaration.staticsBody);
+		if (moduleFunctionsKey != null)
+			parts.push(moduleFunctionsKey);
+		return parts.join("\n");
+	}
+
+	/** `--check-reuse`: whether this outline matches `other` in every field it persists. */
+	public function same(other:StaticExtensionOutline):Bool {
+		if (other == this)
+			return true;
+		if (packageName != other.packageName || moduleFunctionsKey != other.moduleFunctionsKey)
+			return false;
+		if (!sameReferences(usings, other.usings))
+			return false;
+		if (typeUsings.length != other.typeUsings.length)
+			return false;
+		for (index in 0...typeUsings.length) {
+			var left = typeUsings[index], right = other.typeUsings[index];
+			if (left.typeName != right.typeName || left.isAlias != right.isAlias
+				|| !sameReferences(left.references, right.references))
+				return false;
+		}
+		if (declarations.length != other.declarations.length)
+			return false;
+		for (index in 0...declarations.length) {
+			var left = declarations[index], right = other.declarations[index];
+			if (left.name != right.name || left.canonicalName != right.canonicalName
+				|| left.isPrivate != right.isPrivate || left.isAlias != right.isAlias || left.kind != right.kind
+				|| left.staticsBody != right.staticsBody)
+				return false;
+		}
+		return true;
+	}
+
+	public function write(output:QueryStoreWriter):Void {
+		output.flag(packageName != null);
+		if (packageName != null)
+			output.text(packageName);
+		writeReferences(output, usings);
+		output.count(typeUsings.length);
+		for (entry in typeUsings) {
+			output.text(entry.typeName);
+			output.flag(entry.isAlias);
+			writeReferences(output, entry.references);
+		}
+		output.count(declarations.length);
+		for (declaration in declarations) {
+			output.text(declaration.name);
+			output.text(declaration.canonicalName);
+			output.flag(declaration.isPrivate);
+			output.flag(declaration.isAlias);
+			output.count(encodeKind(declaration.kind));
+			output.text(declaration.staticsBody);
+		}
+		output.flag(moduleFunctionsKey != null);
+		if (moduleFunctionsKey != null)
+			output.text(moduleFunctionsKey);
+	}
+
+	public static function read(input:QueryStoreReader):StaticExtensionOutline {
+		var packageName = input.flag() ? input.text() : null;
+		var usings = readReferences(input);
+		var typeUsings:Array<TypeUsingOutline> = [
+			for (_ in 0...input.count()) {
+				typeName: input.text(),
+				isAlias: input.flag(),
+				references: readReferences(input)
+			}
+		];
+		var declarations:Array<OfferedDeclarationOutline> = [
+			for (_ in 0...input.count()) {
+				name: input.text(),
+				canonicalName: input.text(),
+				isPrivate: input.flag(),
+				isAlias: input.flag(),
+				kind: decodeKind(input.count()),
+				staticsBody: input.text()
+			}
+		];
+		var moduleFunctionsKey = input.flag() ? input.text() : null;
+		return new StaticExtensionOutline(packageName, usings, typeUsings, declarations, moduleFunctionsKey);
+	}
+
+	static function writeReferences(output:QueryStoreWriter, refs:Array<UsingReference>):Void {
+		output.count(refs.length);
+		for (ref in refs) {
+			output.text(ref.path);
+			output.int(ref.start);
+			output.int(ref.end);
+		}
+	}
+
+	static function readReferences(input:QueryStoreReader):Array<UsingReference>
+		return [for (_ in 0...input.count()) {path: input.text(), start: input.int(), end: input.int()}];
+
+	static function sameReferences(left:Array<UsingReference>, right:Array<UsingReference>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index].path != right[index].path || left[index].start != right[index].start
+				|| left[index].end != right[index].end)
+				return false;
+		return true;
+	}
+
+	static function encodeKind(kind:Null<StaticExtensionOwnerKind>):Int
+		return switch kind {
+			case null: 0;
+			case ClassStatics: 1;
+			case TypeStatics: 2;
+			case ModuleFunctions: 3;
+		};
+
+	static function decodeKind(tag:Int):Null<StaticExtensionOwnerKind>
+		return switch tag {
+			case 1: ClassStatics;
+			case 2: TypeStatics;
+			case 3: ModuleFunctions;
+			default: null;
+		};
 }
 
 /**
@@ -123,8 +296,35 @@ class StaticExtensionTable {
 			resolved:Map<String, Bool> = [];
 		for (name in names) {
 			var state = states.get(name);
-			if (state == null || state.ast == null)
+			if (state == null)
 				continue;
+			if (state.ast == null) {
+				var outline = state.outline;
+				if (outline == null)
+					continue;
+				var ext = outline.staticExtensions;
+				if (ext.usings.length > 0) {
+					var owners:Array<ResolvedOwner> = [];
+					for (used in ext.usings)
+						owners = resolve(states, used.path, ext.packageName,
+							new SourceSpan(state.source, used.start, used.end), resolved).concat(owners);
+					modules.set(state.source.path, [for (owner in owners) owner.owner]);
+					moduleKeys.set(name, [for (owner in owners) owner.key].join(";"));
+				}
+				for (entry in ext.typeUsings) {
+					var owners:Array<ResolvedOwner> = [];
+					for (ref in entry.references)
+						owners = resolve(states, ref.path, ext.packageName,
+							new SourceSpan(state.source, ref.start, ref.end), resolved).concat(owners);
+					if (owners.length > 0) {
+						types.set(entry.typeName, [for (owner in owners) owner.owner]);
+						if (entry.isAlias)
+							aliases.push(entry.typeName);
+						typeKeys.push(entry.typeName + "=" + [for (owner in owners) owner.key].join(";"));
+					}
+				}
+				continue;
+			}
 			var ast = state.parsedAst();
 			if (ast.usings != null && ast.usings.length > 0) {
 				var owners:Array<ResolvedOwner> = [];
@@ -178,10 +378,35 @@ class StaticExtensionTable {
 			module = states.get(packageName + "." + modulePath);
 		if (module == null)
 			module = states.get(modulePath);
-		if (module == null || module.ast == null)
+		if (module == null || (module.ast == null && module.outline == null))
 			throw new CompileError(new Diagnostic(DiagnosticCode.MISSING_MODULE, 'Type not found : $path', span));
 		resolved.set(module.name, true);
-		var ast = module.parsedAst(), owners:Array<ResolvedOwner> = [];
+		var owners:Array<ResolvedOwner> = [];
+		if (module.ast == null && module.outline != null) {
+			var ext = module.outline.staticExtensions, declaredSubType = false;
+			for (declaration in ext.declarations) {
+				if (subType != null && declaration.name == subType)
+					declaredSubType = true;
+				if (subType == null ? !declaration.isPrivate : declaration.name == subType) {
+					var kind = declaration.kind;
+					if (kind != null)
+						owners.unshift({
+							owner: {name: declaration.canonicalName, kind: kind},
+							key: declaration.canonicalName + declaration.staticsBody
+						});
+				}
+			}
+			if (subType != null && owners.length == 0 && !declaredSubType)
+				throw new CompileError(new Diagnostic(DiagnosticCode.MISSING_MODULE,
+					'Module $modulePath does not define type $subType', span));
+			if (subType == null && ext.moduleFunctionsKey != null)
+				owners.push({
+					owner: {name: module.name, kind: ModuleFunctions},
+					key: ext.moduleFunctionsKey
+				});
+			return owners;
+		}
+		var ast = module.parsedAst();
 		for (declaration in declarationsOf(ast))
 			if (subType == null ? !declaration.isPrivate : declaration.name == subType) {
 				var kind = declaration.kind;
@@ -252,8 +477,45 @@ class StaticExtensionTable {
 		return paths;
 	}
 
+	/** Extracts the static-extension outline of a parsed module (`ModuleOutline.of`). */
+	public static function outlineOf(moduleName:String, ast:AstProgram):StaticExtensionOutline {
+		var usings:Array<UsingReference> = ast.usings == null ? [] : [
+			for (used in ast.usings)
+				{path: used.path, start: used.span.start, end: used.span.end}
+		];
+		var typeUsings:Array<TypeUsingOutline> = [];
+		var declarations:Array<OfferedDeclarationOutline> = [];
+		for (declaration in declarationsOf(ast)) {
+			var canonicalName = ModuleCanonicalizer.typePath(moduleName, ast.packageName, declaration.name,
+				declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public);
+			declarations.push({
+				name: declaration.name,
+				canonicalName: canonicalName,
+				isPrivate: declaration.isPrivate,
+				isAlias: declaration.isAlias,
+				kind: declaration.kind,
+				staticsBody: staticsBody(declaration.statics, ast)
+			});
+			var refs:Array<UsingReference> = [];
+			for (entry in declaration.metadata)
+				if (entry.name == "using")
+					for (argument in entry.arguments) {
+						var path = expressionPath(argument);
+						if (path != null)
+							refs.push({path: path, start: entry.span.start, end: entry.span.end});
+					}
+			if (refs.length > 0)
+				typeUsings.push({typeName: canonicalName, isAlias: declaration.isAlias, references: refs});
+		}
+		var moduleFunctionsKey = ast.functions.length > 0 ? ownerKey(moduleName, ast.functions, ast) : null;
+		return new StaticExtensionOutline(ast.packageName, usings, typeUsings, declarations, moduleFunctionsKey);
+	}
+
 	static function ownerKey(name:String, statics:Array<AstFunction>, ast:AstProgram):String
-		return name + "{" + [
+		return name + staticsBody(statics, ast);
+
+	static function staticsBody(statics:Array<AstFunction>, ast:AstProgram):String
+		return "{" + [
 			for (fn in statics)
 				(fn.visibility == AstVisibility.Unwritten ? "" : fn.visibility.modifier() + " ")
 				+ SemanticSignature.parsedFunction(fn, ast.aliases)

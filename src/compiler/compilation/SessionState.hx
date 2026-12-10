@@ -586,8 +586,10 @@ class SessionState {
 	public function executableEntryPoint(entryModule:String):String {
 		if (entryModule == compiler.modules.ModuleReachability.NO_ENTRY)
 			return "main";
-		var state:ModuleState = modules.get(entryModule),
-			ast = state.parsedAst();
+		var state:ModuleState = modules.get(entryModule);
+		if (state.ast == null && state.outline != null)
+			return state.outline.entryPoint;
+		var ast = state.parsedAst();
 		for (fn in ast.functions)
 			if (fn.name == "main")
 				return "main";
@@ -607,8 +609,10 @@ class SessionState {
 		// An analysis without an entry requires none, so has no missing entry point to report.
 		if (entryModule == compiler.modules.ModuleReachability.NO_ENTRY)
 			return null;
-		var state:ModuleState = modules.get(entryModule),
-			ast = state.parsedAst(),
+		var state:ModuleState = modules.get(entryModule);
+		if (state.ast == null && state.outline != null)
+			return new SourceSpan(state.source, 0, 0);
+		var ast = state.parsedAst(),
 			typeName = QualifiedName.last(entryModule);
 		for (classDecl in ast.classes)
 			if (classDecl.name == typeName)

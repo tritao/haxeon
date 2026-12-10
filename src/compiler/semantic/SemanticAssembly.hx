@@ -181,7 +181,8 @@ class SemanticAssembly {
 	/** `lowers`: the build lowers what it types, so what lowering calls is typed with it (`DemandedBodies`). */
 	public static function run(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
-			names:Array<String>, lowers:Bool, refreshUnchangedModules:Bool = true):SemanticAssemblyResult {
+			names:Array<String>, lowers:Bool, refreshUnchangedModules:Bool = true,
+			?ensureParsed:Array<ModuleState>->Void):SemanticAssemblyResult {
 		var startedAt = Sys.time() * 1000.0;
 		var facts = context.state.declarationFacts;
 		facts.beginBuild(context.options.checkReuse);
@@ -225,13 +226,38 @@ class SemanticAssembly {
 					reachMayDrop = true;
 		}
 		var aliasesPreparedAt = Sys.time() * 1000.0;
+		if (ensureParsed != null) {
+			var unparsed:Array<ModuleState> = [];
+			for (name in names) {
+				var state = modules.get(name);
+				if (state == null || state.ast != null)
+					continue;
+				if (state.canonicalRevision == state.revision
+					&& state.canonicalEntry == entryModule
+					&& state.canonicalAliasRevision == aliasRevision)
+					continue;
+				unparsed.push(state);
+			}
+			if (unparsed.length > 0) {
+				ensureParsed(unparsed);
+				if (context.options.checkReuse) {
+					var freshNames = new ProgramNames(programNames.moduleOrder, [
+						for (name in programNames.moduleOrder)
+							new ModuleNames(name, modules.get(name).parsedAst(), entryModule)
+					], modules);
+					var difference = programNames.difference(freshNames);
+					if (difference != null)
+						throw new InternalError('--check-reuse: outline ProgramNames differs from fresh parse in $difference');
+				}
+			}
+		}
 		for (name in names) {
 			var contributionStartedAt = Sys.time() * 1000.0;
 			if (token != null)
 				token.check();
 			if (!modules.exists(name))
 				continue;
-			var state = modules.get(name), ast = state.parsedAst();
+			var state = modules.get(name);
 			if (state.canonicalRevision == state.revision
 				&& state.canonicalEntry == entryModule
 				&& state.canonicalAliasRevision == aliasRevision) {
@@ -272,6 +298,7 @@ class SemanticAssembly {
 				contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
 				continue;
 			}
+			var ast = state.parsedAst();
 			// The facts of the module's declarations are moved by what changed since they were last made (`DeclarationPrints`), or,
 			// for a module entering the program, as declared anew.
 			var before = arriving == null || !arriving.exists(name) ? facts.printsOf(name) : null,
@@ -954,19 +981,31 @@ class SemanticAssembly {
 			var module = state.modules.get(name);
 			if (module == null)
 				continue;
-			var ast = module.parsedAst(), id = state.inputs.moduleId(name), kept = perModule.kept(id);
+			var id = state.inputs.moduleId(name), kept = perModule.kept(id);
 			order.push(name);
-			contributions.push(perModule.put(database, id,
-				kept != null && kept.madeFrom(ast, entryModule) ? kept : new ModuleNames(name, ast, entryModule)));
+			var made = if (module.ast == null && module.outline != null) {
+				var outline = module.outline;
+				kept != null && kept.madeFromOutline(outline, entryModule)
+					? kept : ModuleNames.fromOutline(name, outline, entryModule);
+			} else {
+				var ast = module.parsedAst();
+				kept != null && kept.madeFrom(ast, entryModule)
+					? kept : new ModuleNames(name, ast, entryModule);
+			};
+			contributions.push(perModule.put(database, id, made));
 		}
 		var whole = state.programNames, kept = whole.kept(0);
 		if (kept == null || !kept.madeFrom(order, contributions))
 			return whole.put(database, 0, new ProgramNames(order, contributions, state.modules));
 		if (context.options.checkReuse) {
-			var fresh = new ProgramNames(order, [
-				for (name in order)
-					new ModuleNames(name, state.modules.get(name).parsedAst(), entryModule)
-			], state.modules);
+			var fresh = new ProgramNames(order, [for (name in order) {
+				var module = state.modules.get(name);
+				if (module == null)
+					throw new InternalError('Missing module "$name" while checking program names');
+				module.ast == null && module.outline != null
+					? ModuleNames.fromOutline(name, module.outline, entryModule)
+					: new ModuleNames(name, module.parsedAst(), entryModule);
+			}], state.modules);
 			var difference = kept.difference(fresh);
 			if (difference != null)
 				throw new InternalError('--check-reuse: the kept names every module sees differ in $difference');
