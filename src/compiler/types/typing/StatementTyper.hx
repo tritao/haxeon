@@ -821,6 +821,62 @@ class StatementTyper {
 	static inline function setterStore(assigned:Null<AssignedValue>, call:TypedExpression):TypedExpression
 		return assigned == null ? call : assigned.setter(call);
 
+	public function typeColumnarAssignment(body:AstBody, id:AstStmtId, scope:Scope):TypedStmtId {
+		var name = body.strings[body.stmtArg0At(id)];
+		var exprId:AstExprId = body.stmtArg1At(id);
+		var arg2 = body.stmtArg2At(id);
+		var span = body.stmtSpanAt(id);
+		if (name == DISCARD)
+			return b().emitExpressionStmtId(bodyTyper.typeColumnarExpressionId(body, exprId, scope), span);
+		var reference = body.decodeReference(arg2 >>> 2);
+		var written = name;
+		var resolvedName = sourceTarget(name, span, reference, scope);
+		var dot = resolvedName.lastIndexOf(".");
+		if (dot < 0) {
+			var binding = bodyTyper.referenceBinding(written, span, resolvedName, scope);
+			if (binding != null)
+				return typeColumnarLocalBindingAssignment(resolvedName, body, exprId, span, scope, binding);
+		}
+		return typeAssignment(name, body.decodeExpression(exprId), span, reference, scope);
+	}
+
+	public function typeColumnarLocalBindingAssignment(name:String, body:AstBody, exprId:AstExprId, span:SourceSpan,
+			scope:Scope, binding:Null<LocalBinding>):TypedStmtId {
+		if (binding == null)
+			return typeAssignment(name, body.decodeExpression(exprId), span, null, scope, null, binding);
+		if (binding.scoped)
+			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Cannot reassign scoped binding "$name"', span);
+		if (binding.localFunction != null && binding.localFunction.isInline == true)
+			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "Cannot set inline closure", span);
+		if (binding.localFunction != null && binding.localFunction.generic != null)
+			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot access function $name for writing', span);
+		var expected = scope.declaredTypeOf(binding);
+		var builder = b();
+		var assignedId = bodyTyper.typeColumnarExpressionId(body, exprId, scope, expected);
+		var assignedType = builder.exprTypeAt(assignedId);
+		var valueId = bodyTyper.coerceId(assignedId, expected, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
+			Assignment(span));
+		var valueType = builder.exprTypeAt(valueId);
+		var statement:TypedStmtId;
+		if (scope.isCaptured(binding)) {
+			if (!scope.isCellCaptured(binding))
+				fail(DiagnosticCode.MUTABLE_CAPTURE, 'Captured variable "$name" requires mutable capture cells', span);
+			statement = builder.emitCapturedAssignId(name, valueId, span);
+		} else
+			statement = builder.emitAssignId(binding.local, valueId, span);
+		scope.markAssignedBinding(binding);
+		var mapKeyId = builder.exprMapKeySourceAt(valueId);
+		if (mapKeyId != compiler.types.TypedBody.TypedExprId.NONE)
+			scope.setMapKeySourceOf(binding, builder.decodeExpr(mapKeyId));
+		else
+			scope.setMapKeySourceOf(binding, null);
+		scope.invalidateExpressionsForBinding(binding);
+		var flowType = assignmentFlowType(assignedType, valueType);
+		scope.recordAssignmentOf(binding, flowType);
+		scope.refineBinding(binding, flowType);
+		return statement;
+	}
+
 	public function typeAssignment(name:String, expression:AstExpression, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope, ?assigned:AssignedValue, ?bound:LocalBinding):TypedStmtId {
 		// `_ = value;` evaluates the value and drops it on purpose: `_` names no variable there.
@@ -1017,6 +1073,41 @@ class StatementTyper {
 		};
 	}
 
+	public function typeColumnarIndexAssignment(body:AstBody, id:AstStmtId, scope:Scope):TypedStmtId {
+		var builder = b();
+		var arrExprId:AstExprId = body.stmtArg0At(id);
+		var offsetExprId:AstExprId = body.stmtArg1At(id);
+		var valExprId:AstExprId = body.stmtArg2At(id);
+		var span = body.stmtSpanAt(id);
+		var arrId = bodyTyper.typeColumnarExpressionId(body, arrExprId, scope);
+		var arrType = builder.exprTypeAt(arrId);
+		switch arrType {
+			case TArray(element):
+				var idxId = bodyTyper.typeColumnarExpressionId(body, offsetExprId, scope);
+				if (builder.exprTypeAt(idxId).match(TInt)) {
+					var valId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, valExprId, scope, element),
+						element, "array element", DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
+					scope.invalidateRegion(FlowRegion.ArrayEntries);
+					return builder.emitIndexAssignId(arrId, idxId, valId, span);
+				}
+			case TMap(key, mapValue):
+				DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
+				var keyId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, offsetExprId, scope), key,
+					"map key", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "k"));
+				var valId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, valExprId, scope, mapValue),
+					mapValue, "map value", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "v"));
+				var entry = FlowAnalysis.mapEntryPlaceId(builder, arrId, keyId, scope.places, true);
+				if (entry != null)
+					scope.refineExpression(entry, mapValue,
+						FlowAnalysis.entryFactsSurviveCallsId(scope, builder, arrId));
+				return builder.emitMapAssignId(arrId, keyId, valId, span);
+			default:
+		}
+		var declaredArray = builder.decodeExpr(arrId);
+		return typeIndexAssignmentOnArray(declaredArray, body.decodeExpression(arrExprId),
+			body.decodeExpression(offsetExprId), body.decodeExpression(valExprId), span, scope, null);
+	}
+
 	public function typeIndexAssignment(array:AstExpression, offset:AstExpression, expression:AstExpression,
 			span:SourceSpan, scope:Scope, ?assigned:AssignedValue):TypedStmtId {
 		var builder = b();
@@ -1145,6 +1236,55 @@ class StatementTyper {
 						span);
 			default:
 		}
+
+	public function typeColumnarFieldAssignment(body:AstBody, id:AstStmtId, scope:Scope):TypedStmtId {
+		var builder = b();
+		var objExprId:AstExprId = body.stmtArg0At(id);
+		var fieldName = body.strings[body.stmtArg1At(id)];
+		var valExprId:AstExprId = body.stmtArg2At(id);
+		var span = body.stmtSpanAt(id);
+		var objId = bodyTyper.typeColumnarReceiverId(body, objExprId, scope);
+		var objType = builder.exprTypeAt(objId);
+		switch objType {
+			case TInstance(NominalKind.Class, className, args)
+				if (args.length == 0 && builder.exprKindAt(objId) != KClassRef
+				&& PlatformAbi.field(objType, fieldName) == null
+				&& DynamicMethods.declaration(session, className.name, fieldName, false) == null
+				&& ClassProperties.instanceField(session, objType, fieldName) == null
+				&& !session.relations.isStruct(objType)):
+				var expected = bodyTyper.fieldType(objType, fieldName, span);
+				if (expected != null && !session.relations.isStruct(expected)
+					&& !TypeRepresentation.mentionsTypeParameter(expected)) {
+					var ownerDecl = session.classDecls.get(className.name);
+					var isFinal = false;
+					if (ownerDecl != null)
+						for (f in ownerDecl.fields)
+							if (!f.isStatic && f.name == fieldName) {
+								isFinal = f.isFinal;
+								break;
+							}
+					if (!isFinal && ownerDecl != null && ownerDecl.base == null) {
+						PropertyWriteRules.rejectInstanceMutation(session, objType, fieldName, span);
+						var assignedId = bodyTyper.typeColumnarExpressionId(body, valExprId, scope, expected);
+						var assignedType = builder.exprTypeAt(assignedId);
+						var valId = bodyTyper.coerceId(assignedId, expected, 'field "$fieldName"',
+							DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
+						scope.invalidateField(fieldName);
+						var objPlace = FlowAnalysis.accessPlaceId(builder, objId, scope.places, true);
+						if (objPlace != null) {
+							var fieldPlace = objPlace.field(fieldName, true);
+							scope.invalidateExpression(fieldPlace);
+							scope.refineExpression(fieldPlace, assignmentFlowType(assignedType, expected));
+						}
+						return builder.emitFieldAssignId(objId, fieldName, valId, span);
+					}
+				}
+			default:
+		}
+		var declaredObject = builder.decodeExpr(objId);
+		return typeFieldAssignmentOnReceiver(declaredObject, fieldName, body.decodeExpression(valExprId), span, scope,
+			null);
+	}
 
 	public function typeFieldAssignment(receiverExpression:AstExpression, fieldName:String, expression:AstExpression,
 			span:SourceSpan,
@@ -1320,6 +1460,66 @@ class StatementTyper {
 
 	static function sameType(left:CompilerType, right:CompilerType):Bool
 		return TypeRelations.equals(left, right);
+
+	public function typeColumnarTry(body:AstBody, id:AstStmtId, scope:Scope, result:Null<CompilerType>):TypedStmtId {
+		var builder = b(),
+			typedCatches:Array<TypedBodyCatch> = [],
+			catchScopes:Array<Scope> = [],
+			tryScope = new Scope(scope),
+			exceptionalInvalidations = tryScope.trackInvalidations(),
+			span = body.stmtSpanAt(id);
+		var tryMark = builder.markStmts();
+		bodyTyper.typeColumnarBlock(body, body.stmtArg0At(id), body.stmtArg1At(id), tryScope, result);
+		var tryCount = builder.stmtStack.length - tryMark;
+		var tryStart = builder.commitStmts(tryMark);
+		var meta = body.stmtArg2At(id);
+		if (meta >= 0) {
+			var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+			var coldData = body.cold;
+			var catchTable = coldData == null ? null : coldData.catches;
+			if (catchTable != null)
+				for (i in 0...cCount) {
+					var c = catchTable[cStart + i];
+					var cSpan = body.extraSpanAt(c.span);
+					var loweredCatchType = bodyTyper.lowerType(body.typeAt(c.type), cSpan);
+					switch loweredCatchType {
+						case TDynamic:
+							if (i != cCount - 1)
+								fail(DiagnosticCode.NATIVE_OR_CATCH, "Dynamic catch must be the final catch clause",
+									cSpan);
+						case TInt, TFloat, TBool, TString:
+						case TInstance(kind, _, arguments):
+							if (Std.string(kind) != "class" && Std.string(kind) != "interface"
+								&& Std.string(kind) != "enum")
+								fail(DiagnosticCode.NATIVE_OR_CATCH, "Unsupported catch binding type", cSpan);
+							if (arguments.length != 0)
+								fail(DiagnosticCode.NATIVE_OR_CATCH, "Unsupported generic catch binding type", cSpan);
+						default:
+							fail(DiagnosticCode.NATIVE_OR_CATCH, "Unsupported catch binding type", cSpan);
+					}
+					var catchScope = new Scope(scope);
+					catchScope.applyInvalidations(exceptionalInvalidations);
+					catchScopes.push(catchScope);
+					var caught = catchScope.define(body.strings[c.name], loweredCatchType, body.extraSpanAt(c.nameSpan));
+					bodyTyper.bindCell(caught, loweredCatchType);
+					var subject = catchSubject(loweredCatchType);
+					var cMark = builder.markStmts();
+					bodyTyper.typeColumnarBlock(body, c.stmtsStart, c.stmtsCount, catchScope, result);
+					var cCountTyped = builder.stmtStack.length - cMark;
+					var cStartTyped = builder.commitStmts(cMark);
+					typedCatches.push(builder.makeCatch(caught.local, loweredCatchType, subject, cStartTyped,
+						cCountTyped, cSpan));
+				}
+		}
+		var continuing:Array<Scope> = [];
+		if (!alwaysExitsPool(tryStart, tryCount))
+			continuing.push(tryScope);
+		for (i in 0...typedCatches.length)
+			if (!alwaysExitsPool(typedCatches[i].stmtsStart, typedCatches[i].stmtsCount))
+				continuing.push(catchScopes[i]);
+		scope.join(continuing);
+		return builder.emitTry(tryStart, tryCount, typedCatches, span);
+	}
 
 	public function typeTry(tryBranch:Array<AstStatement>, catches:Array<AstCatch>, span:SourceSpan, scope:Scope,
 			result:Null<CompilerType>):TypedStmtId {
@@ -1497,6 +1697,114 @@ class StatementTyper {
 		if (elseBranch.length == 0 && elseCanRun && alwaysExitsPool(thenStart, thenCount))
 			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
 		return builder.emitIfId(condId, thenStart, thenCount, elseStart, elseCount, span);
+	}
+
+	public function typeColumnarWhile(body:AstBody, id:AstStmtId, scope:Scope, result:Null<CompilerType>):TypedStmtId {
+		var predId:AstExprId = body.stmtArg0At(id);
+		var bodyStartSrc = body.stmtArg1At(id), bodyCountSrc = body.stmtArg2At(id);
+		var span = body.stmtSpanAt(id);
+		LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, predId, null, span);
+		var builder = b(),
+			condId = ConversionResolver.boolValueId(bodyTyper.typeColumnarExpressionId(body, predId, scope), bodyTyper,
+				Condition("while"));
+		if (!TypeRelations.equals(builder.exprTypeAt(condId), TBool))
+			fail(DiagnosticCode.BOOLEAN_CONDITION, "While condition must be Bool", span);
+		var context = session.currentContext;
+		context.loopDepth++;
+		var bodyMark = builder.markStmts();
+		bodyTyper.typeColumnarBlock(body, bodyStartSrc, bodyCountSrc,
+			FlowAnalysis.narrowedScopeId(scope, builder, condId, true, session.isPureCall), result);
+		var bodyCount = builder.stmtStack.length - bodyMark;
+		var bodyStart = builder.commitStmts(bodyMark);
+		context.loopDepth--;
+		if (!AstScan.breaksOutColumnar(body, bodyStartSrc, bodyCountSrc))
+			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
+		return builder.emitWhileId(condId, bodyStart, bodyCount, span);
+	}
+
+	public function typeColumnarDoWhile(body:AstBody, id:AstStmtId, scope:Scope,
+			result:Null<CompilerType>):TypedStmtId {
+		var predId:AstExprId = body.stmtArg0At(id);
+		var bodyStartSrc = body.stmtArg1At(id), bodyCountSrc = body.stmtArg2At(id);
+		var span = body.stmtSpanAt(id);
+		LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, predId, null, span);
+		var builder = b(), bodyScope = new Scope(scope), context = session.currentContext;
+		context.loopDepth++;
+		var bodyMark = builder.markStmts();
+		bodyTyper.typeColumnarBlock(body, bodyStartSrc, bodyCountSrc, bodyScope, result);
+		var bodyCount = builder.stmtStack.length - bodyMark;
+		var bodyStart = builder.commitStmts(bodyMark);
+		context.loopDepth--;
+		var condId = ConversionResolver.boolValueId(bodyTyper.typeColumnarExpressionId(body, predId, bodyScope),
+			bodyTyper, Condition("while"));
+		if (!TypeRelations.equals(builder.exprTypeAt(condId), TBool))
+			fail(DiagnosticCode.BOOLEAN_CONDITION, "Do-while condition must be Bool", span);
+		if (!AstScan.breaksOutColumnar(body, bodyStartSrc, bodyCountSrc)
+			&& !AstScan.continuesOutColumnar(body, bodyStartSrc, bodyCountSrc))
+			scope.join([bodyScope]);
+		if (!AstScan.breaksOutColumnar(body, bodyStartSrc, bodyCountSrc))
+			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
+		return builder.emitDoWhileId(bodyStart, bodyCount, condId, span);
+	}
+
+	public function typeColumnarForIn(body:AstBody, id:AstStmtId, scope:Scope, result:Null<CompilerType>):TypedStmtId {
+		var builder = b();
+		var iterExprId:AstExprId = body.stmtArg0At(id);
+		var meta = body.stmtArg1At(id);
+		var name = body.strings[body.poolAt(meta)];
+		var valNameId = body.poolAt(meta + 1);
+		var valueName:Null<String> = valNameId < 0 ? null : body.strings[valNameId];
+		var keySpan = body.extraSpanAt(body.poolAt(meta + 2));
+		var valSpanId = body.poolAt(meta + 3);
+		var valueSpan:Null<SourceSpan> = valSpanId < 0 ? null : body.extraSpanAt(valSpanId);
+		var bodyStartSrc = body.poolAt(meta + 4), bodyCountSrc = body.poolAt(meta + 5);
+		var span = body.stmtSpanAt(id);
+		if (valueName == null) {
+			var iterId = bodyTyper.typeColumnarExpressionId(body, iterExprId, scope);
+			var iterType = builder.exprTypeAt(iterId);
+			var hasMapKey = builder.exprMapKeySourceAt(iterId) != compiler.types.TypedBody.TypedExprId.NONE;
+			if (!hasMapKey) {
+				var binding = scope.typedBindingId(builder, iterId);
+				if (binding != null && scope.mapKeySourceOf(binding) != null)
+					hasMapKey = true;
+			}
+			switch iterType {
+				case TArray(elem) if (!hasMapKey):
+					session.nullSafety.checkIterableId(builder, iterId);
+					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, null, span);
+					var loopScope = new Scope(scope),
+						keyBinding = loopScope.define(name, elem, keySpan);
+					bodyTyper.bindCell(keyBinding, elem);
+					var context = session.currentContext;
+					context.loopDepth++;
+					var bodyMark = builder.markStmts();
+					bodyTyper.typeColumnarBlock(body, bodyStartSrc, bodyCountSrc, loopScope, result);
+					var bodyCount = builder.stmtStack.length - bodyMark;
+					var bodyStart = builder.commitStmts(bodyMark);
+					context.loopDepth--;
+					return builder.emitForInId(keyBinding.local, null, iterId, bodyStart, bodyCount, span);
+				case TIterator(elem) if (builder.exprKindAt(iterId) == KRange):
+					session.nullSafety.checkIterableId(builder, iterId);
+					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, null, span);
+					var loopScope = new Scope(scope),
+						keyBinding = loopScope.define(name, elem, keySpan);
+					bodyTyper.bindCell(keyBinding, elem);
+					var context = session.currentContext;
+					context.loopDepth++;
+					var bodyMark = builder.markStmts();
+					bodyTyper.typeColumnarBlock(body, bodyStartSrc, bodyCountSrc, loopScope, result);
+					var bodyCount = builder.stmtStack.length - bodyMark;
+					var bodyStart = builder.commitStmts(bodyMark);
+					context.loopDepth--;
+					return builder.emitForInId(keyBinding.local, null, iterId, bodyStart, bodyCount, span);
+				default:
+			}
+			return typeForInOnTyped(builder.decodeExpr(iterId), name, valueName, body.decodeExpression(iterExprId),
+				body.decodeBlock(bodyStartSrc, bodyCountSrc), span, keySpan, valueSpan, scope, result);
+		}
+		return typeForInOnTyped(builder.decodeExpr(bodyTyper.typeColumnarExpressionId(body, iterExprId, scope)), name,
+			valueName, body.decodeExpression(iterExprId), body.decodeBlock(bodyStartSrc, bodyCountSrc), span, keySpan,
+			valueSpan, scope, result);
 	}
 
 	public function typeWhile(predicate:AstExpression, body:Array<AstStatement>, span:SourceSpan, scope:Scope,
@@ -1767,6 +2075,197 @@ class StatementTyper {
 			if (!entryType.match(TDynamic) && IterationProtocol.method(declarations, entryType, field) == null)
 				throw MissingMember.field(MissingMember.haxeType(entryType), field, typedIterable.span);
 		return iteratorType == null ? iterable : MethodCall(iterable, "keyValueIterator", [], span);
+	}
+
+	static function hasSpecialPatternColumnar(body:AstBody, id:AstExprId):Bool {
+		return switch body.exprKindAt(id) {
+			case KExtractor | KObjectLiteral: true;
+			case KCapture: hasSpecialPatternColumnar(body, body.exprArg1At(id));
+			case KOr: hasSpecialPatternColumnar(body, body.exprArg0At(id))
+				|| hasSpecialPatternColumnar(body, body.exprArg1At(id));
+			case KCall:
+				var start = body.exprArg1At(id), aux = body.exprAuxAt(id);
+				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+				for (i in 0...count)
+					if (hasSpecialPatternColumnar(body, body.poolAt(start + i)))
+						return true;
+				false;
+			case KArrayLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count)
+					if (hasSpecialPatternColumnar(body, body.poolAt(start + i)))
+						return true;
+				false;
+			default: false;
+		};
+	}
+
+	public function typeColumnarSwitch(body:AstBody, id:AstStmtId, scope:Scope, result:Null<CompilerType>):TypedStmtId {
+		var meta = body.stmtArg1At(id);
+		var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+		var coldData = body.cold;
+		var caseTable = coldData == null ? null : coldData.switchCases;
+		if (caseTable != null)
+			for (i in 0...cCount) {
+				var sc = caseTable[cStart + i];
+				for (j in 0...sc.patternsCount)
+					if (hasSpecialPatternColumnar(body, body.poolAt(sc.patternsStart + j)))
+						return TypedStmtId.NONE;
+			}
+		var subjectId:AstExprId = body.stmtArg0At(id);
+		var span = body.stmtSpanAt(id);
+		var hasDefault = body.stmtArg2At(id) != 0;
+		var builder = b();
+		var typedExpression:TypedExpression;
+		if (body.exprKindAt(subjectId) == KArrayLiteral) {
+			var decodedSubject = body.decodeExpression(subjectId);
+			var tupleElements = TupleSwitch.subjectElements(decodedSubject);
+			typedExpression = tupleElements == null ? builder.decodeExpr(bodyTyper.typeColumnarExpressionId(body,
+				subjectId, scope)) : TupleSwitch.typeSubject(bodyTyper, tupleElements, span, scope);
+		} else {
+			typedExpression = builder.decodeExpr(bodyTyper.typeColumnarExpressionId(body, subjectId, scope));
+		}
+		var tupleTypes = TupleSwitch.elementTypes(typedExpression),
+			constantType = bodyTyper.switchConstantType(typedExpression.type);
+		var wholeValue = false;
+		var decodedPatterns:Array<Array<AstExpression>> = [];
+		if (caseTable != null)
+			for (i in 0...cCount) {
+				var sc = caseTable[cStart + i];
+				decodedPatterns.push(body.decodeExpressions(sc.patternsStart, sc.patternsCount));
+			}
+		if (tupleTypes == null && constantType == null && !isArraySwitchable(typedExpression.type)
+			&& !BodyTyper.isEnum(typedExpression.type)) {
+			var allPatterns:Array<AstExpression> = [];
+			for (ps in decodedPatterns)
+				for (p in ps)
+					allPatterns.push(p);
+			if (!TupleSwitch.wholeValueCases(allPatterns))
+				fail(DiagnosticCode.PATTERN_OR_DEFER, "Switch requires an Int, String, Bool, array, or enum value",
+					typedExpression.span);
+			typedExpression = TupleSwitch.wholeValue(typedExpression);
+			wholeValue = true;
+			tupleTypes = TupleSwitch.elementTypes(typedExpression);
+			for (i in 0...decodedPatterns.length)
+				decodedPatterns[i] = [for (p in decodedPatterns[i]) TupleSwitch.wholeValuePattern(p)];
+		}
+		var typedCases:Array<TypedSwitchCase> = [],
+			builtCases:Array<TypedBodySwitchCase> = [],
+			caseScopes:Array<Scope> = [],
+			seenCases:Map<String, Bool> = [],
+			caseTyper = new SwitchCaseTyper(bodyTyper);
+		if (caseTable != null)
+			for (i in 0...cCount) {
+				var sc = caseTable[cStart + i];
+				var caseScope = new Scope(scope),
+					matches = caseTyper.typePatterns(decodedPatterns[i], body.extraSpanAt(sc.span), typedExpression,
+						tupleTypes, constantType, scope, caseScope, sc.guardExpr != AstExprId.NONE, seenCases);
+				var typedGuard:Null<TypedExpression> = null;
+				if (sc.guardExpr != AstExprId.NONE) {
+					var gId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, sc.guardExpr, caseScope),
+						TBool, "switch guard", DiagnosticCode.TYPE_CONSTRAINT, Condition("if"));
+					caseScope = FlowAnalysis.narrowedScopeId(caseScope, builder, gId, true, session.isPureCall);
+					typedGuard = builder.decodeExpr(gId);
+				}
+				var cMark = builder.markStmts();
+				bodyTyper.typeColumnarBlock(body, sc.stmtsStart, sc.stmtsCount, caseScope, result);
+				var cCountTyped = builder.stmtStack.length - cMark;
+				var cStartTyped = builder.commitStmts(cMark);
+				caseScopes.push(caseScope);
+				var arms = [for (match in matches) SwitchCaseTyper.arm(match, typedGuard)];
+				typedCases.push({arms: arms, statements: []});
+				builtCases.push(builder.makeSwitchCase(arms, cStartTyped, cCountTyped));
+			}
+		if (tupleTypes != null && !hasDefault) {
+			var arms = [for (typedCase in typedCases) for (arm in typedCase.arms) arm],
+				unmatched = TupleSwitch.unmatched(session, bodyTyper, tupleTypes, arms, true);
+			if (unmatched == null)
+				unmatched = SwitchNullCoverage.tupleWitness(session, bodyTyper, tupleTypes, arms);
+			if (unmatched != null)
+				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
+					TupleSwitch.missingCases(unmatched, bodyTyper.structureSwitchColumns(span), wholeValue), span);
+			if (TupleSwitch.unmatched(session, bodyTyper, tupleTypes, arms) != null)
+				hasDefault = true;
+		}
+		if (BodyTyper.isEnum(typedExpression.type) && !hasDefault && !seenCases.exists("$catchall")) {
+			var enumName = Std.string(BodyTyper.enumName(typedExpression.type));
+			var missing:Array<String> = [],
+				coverageCases:Array<TypedSwitchCoverageCase> =
+					[for (switchCase in typedCases) for (arm in switchCase.arms)
+					{
+						constructorIndex: arm.constructorIndex,
+						subjectBinding: arm.subjectBinding,
+						isCatchAll: arm.isCatchAll,
+						guard: arm.guard,
+						predicates: arm.predicates
+					}];
+			if (session.enumDecls.exists(enumName)) {
+				var enumDecl = session.enumDecls.get(enumName);
+				for (index in 0...enumDecl.cases.length)
+					if (!seenCases.exists('enum:$enumName:$index')
+						&& !bodyTyper.enumCaseCovered(typedExpression.type, index, coverageCases))
+						missing.push(enumDecl.cases[index].name);
+			}
+			if (missing.length == 0) {
+				var nullWitness = SwitchNullCoverage.witness(session, bodyTyper, typedExpression.type,
+					[for (typedCase in typedCases) for (arm in typedCase.arms) arm]);
+				if (nullWitness != null)
+					missing.push(nullWitness);
+			}
+			if (missing.length > 0)
+				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, 'Enum switch is missing cases: ${missing.join(", ")}',
+					span);
+		}
+		if (isBoolSwitch(typedExpression.type) && !hasDefault && !seenCases.exists("$catchall")) {
+			var missing = [for (value in ["true", "false"]) if (!seenCases.exists('bool:$value')) value];
+			if (missing.length > 0)
+				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, 'Bool switch is missing cases: ${missing.join(", ")}',
+					span);
+		}
+		var unmatchedEnumAbstract:Null<TypedExpression> = null;
+		if (!hasDefault && !seenCases.exists("$catchall")) {
+			var values = bodyTyper.closedEnumAbstractValues(typedExpression.type);
+			if (values != null) {
+				var missing =
+					[for (value in values) if (value.key != "null" && !seenCases.exists(value.key)) value.name];
+				if (missing.length > 0)
+					fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
+						bodyTyper.missingEnumAbstractValues(typedExpression.type, missing), span);
+				unmatchedEnumAbstract = bodyTyper.unmatchedValue(typedExpression.type, span);
+				var nullArm = SwitchNullCoverage.nullAccessArm(typedExpression, seenCases, span);
+				if (nullArm != null) {
+					var nullMark = builder.markStmts();
+					builder.pushStmt(builder.emitThrow(SwitchNullCoverage.nullAccess(span), span));
+					var nullStart = builder.commitStmts(nullMark);
+					typedCases.push({arms: [nullArm], statements: []});
+					builtCases.push(builder.makeSwitchCase([nullArm], nullStart, 1));
+					caseScopes.push(new Scope(scope));
+				}
+			}
+		}
+		var defaultScope = new Scope(scope),
+			defMark = builder.markStmts(),
+			continuing:Array<Scope> = [];
+		bodyTyper.typeColumnarBlock(body, body.poolAt(meta + 2), body.poolAt(meta + 3), defaultScope, result);
+		var defCount = builder.stmtStack.length - defMark;
+		var defStart = builder.commitStmts(defMark);
+		if (unmatchedEnumAbstract != null) {
+			var unmMark = builder.markStmts();
+			builder.pushStmt(builder.emitThrow(unmatchedEnumAbstract, span));
+			defStart = builder.commitStmts(unmMark);
+			defCount = 1;
+			hasDefault = true;
+		}
+		for (i in 0...builtCases.length)
+			if (!alwaysExitsPool(builtCases[i].stmtsStart, builtCases[i].stmtsCount))
+				continuing.push(caseScopes[i]);
+		if (hasDefault) {
+			if (!alwaysExitsPool(defStart, defCount))
+				continuing.push(defaultScope);
+		} else if (tupleTypes == null && !bodyTyper.exhaustiveSwitch(typedExpression.type, typedCases))
+			continuing.push(scope);
+		scope.join(continuing);
+		return builder.emitSwitch(typedExpression, builtCases, defStart, defCount, hasDefault, span);
 	}
 
 	public function typeSwitch(expression:AstExpression, cases:Array<AstSwitchCase>, defaultBranch:Array<AstStatement>,

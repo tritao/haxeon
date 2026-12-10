@@ -3,6 +3,11 @@ package compiler.syntax;
 import compiler.core.Source.SourceSpan;
 import compiler.query.WideDigest;
 import compiler.syntax.Ast;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 
 /** How positions count in the digest of a canonical form (`CanonicalDigest`). */
 enum abstract PositionsCount(Int) {
@@ -49,6 +54,14 @@ class CanonicalDigest {
 
 	public function statements(statements:Array<AstStatement>, positions:PositionsCount):Void
 		with(positions, null).array(statements, astStatement);
+
+	public function body(body:AstBody, positions:PositionsCount):Void {
+		with(positions, null);
+		if (!body.isColumnar)
+			array(body.statements, astStatement);
+		else
+			columnarBlock(body, body.rootStart, body.rootCount);
+	}
 
 	/** Expressions any of which may be absent, such as the default values of a function's arguments. */
 	public function expressions(expressions:Array<Null<AstExpression>>, positions:PositionsCount):Void {
@@ -966,8 +979,12 @@ class CanonicalDigest {
 		optionalArray(node.typeConstraints, astTypeConstraint);
 		array(node.arguments, astArgument);
 		astType(node.result);
-		if (!skips("statements"))
-			array(node.body.statements, astStatement);
+		if (!skips("statements")) {
+			if (!node.body.isColumnar)
+				array(node.body.statements, astStatement);
+			else
+				columnarBlock(node.body, node.body.rootStart, node.body.rootCount);
+		}
 		span(node.span);
 	}
 
@@ -975,5 +992,658 @@ class CanonicalDigest {
 		string(node.parameter);
 		astType(node.type);
 		span(node.span);
+	}
+
+	function columnarReference(body:AstBody, code:Int):Void {
+		if (code == 0) {
+			digest.int(0);
+			return;
+		}
+		digest.int(1);
+		if (code == 1) {
+			bool(true);
+			optionalString(null);
+		} else if (code == 2) {
+			bool(false);
+			optionalString(null);
+		} else {
+			var v = code - 3;
+			bool((v & 1) != 0);
+			optionalString(body.strings[v >>> 1]);
+		}
+	}
+
+	function columnarBlock(body:AstBody, start:Int, count:Int):Void {
+		digest.int(count);
+		for (i in 0...count)
+			columnarStatement(body, body.poolAt(start + i));
+	}
+
+	function columnarExprList(body:AstBody, start:Int, count:Int):Void {
+		digest.int(count);
+		for (i in 0...count)
+			columnarExpression(body, body.poolAt(start + i));
+	}
+
+	function columnarTypeList(body:AstBody, start:Int, count:Int):Void {
+		digest.int(count);
+		for (i in 0...count)
+			astType(body.typeAt(body.poolAt(start + i)));
+	}
+
+	function columnarStatement(body:AstBody, id:AstStmtId):Void {
+		var sp = body.stmtSpanAt(id);
+		switch body.stmtKindAt(id) {
+			case SAnnotatedStatement:
+				digest.int(0);
+				scopeMetadata(AstBody.decodeScopeMetadata(body.stmtArg0At(id)));
+				columnarStatement(body, body.stmtArg1At(id));
+				span(sp);
+			case SErrorStatement:
+				digest.int(1);
+				span(sp);
+			case SUninitializedDeclaration:
+				digest.int(2);
+				string(body.strings[body.stmtArg0At(id)]);
+				astType(body.typeAt(body.stmtArg1At(id)));
+				span(sp);
+			case SVarDeclaration:
+				digest.int(3);
+				string(body.strings[body.stmtArg0At(id)]);
+				var arg2 = body.stmtArg2At(id);
+				optional(arg2 >= 0 ? null : body.typeAt(body.poolAt(~arg2)), astType);
+				columnarExpression(body, body.stmtArg1At(id));
+				span(sp);
+			case SScopedDeclaration:
+				digest.int(4);
+				string(body.strings[body.stmtArg0At(id)]);
+				var arg2 = body.stmtArg2At(id);
+				optional(arg2 >= 0 ? null : body.typeAt(body.poolAt(~arg2)), astType);
+				columnarExpression(body, body.stmtArg1At(id));
+				span(sp);
+			case SAssignment:
+				digest.int(5);
+				var arg2 = body.stmtArg2At(id);
+				string(body.strings[body.stmtArg0At(id)]);
+				columnarExpression(body, body.stmtArg1At(id));
+				span(sp);
+				optionalBool(AstBody.decodeOptBool(arg2 & 3));
+				columnarReference(body, arg2 >>> 2);
+			case STemporaryDeclaration:
+				digest.int(6);
+				temporary(body.decodeTemporaryAt(body.stmtArg0At(id)));
+				var typeId = body.stmtArg2At(id);
+				optional(typeId < 0 ? null : body.typeAt(typeId), astType);
+				columnarExpression(body, body.stmtArg1At(id));
+				span(sp);
+			case STemporaryAssignment:
+				digest.int(7);
+				temporary(body.decodeTemporaryAt(body.stmtArg0At(id)));
+				columnarExpression(body, body.stmtArg1At(id));
+				span(sp);
+			case SDeclaredAssignment:
+				digest.int(8);
+				string(body.strings[body.stmtArg0At(id)]);
+				int(body.stmtArg1At(id));
+				columnarExpression(body, body.stmtArg2At(id));
+				span(sp);
+			case SIndexAssignment:
+				digest.int(9);
+				columnarExpression(body, body.stmtArg0At(id));
+				columnarExpression(body, body.stmtArg1At(id));
+				columnarExpression(body, body.stmtArg2At(id));
+				span(sp);
+			case SFieldAssignment:
+				digest.int(10);
+				columnarExpression(body, body.stmtArg0At(id));
+				string(body.strings[body.stmtArg1At(id)]);
+				columnarExpression(body, body.stmtArg2At(id));
+				span(sp);
+			case SReturn:
+				digest.int(11);
+				columnarExpression(body, body.stmtArg0At(id));
+				span(sp);
+			case SReturnVoid:
+				digest.int(12);
+				span(sp);
+			case SThrow:
+				digest.int(13);
+				columnarExpression(body, body.stmtArg0At(id));
+				span(sp);
+			case SDefer:
+				digest.int(14);
+				columnarBlock(body, body.stmtArg0At(id), body.stmtArg1At(id));
+				span(sp);
+			case STry:
+				digest.int(15);
+				columnarBlock(body, body.stmtArg0At(id), body.stmtArg1At(id));
+				var meta = body.stmtArg2At(id);
+				if (meta < 0) {
+					digest.int(0);
+				} else {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					digest.int(cCount);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (i in 0...cCount) {
+							var c = catchTable[cStart + i];
+							string(body.strings[c.name]);
+							astType(body.typeAt(c.type));
+							columnarBlock(body, c.stmtsStart, c.stmtsCount);
+							span(body.extraSpanAt(c.span));
+						}
+				}
+				span(sp);
+			case SIf:
+				digest.int(16);
+				columnarExpression(body, body.stmtArg0At(id));
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0) {
+					columnarBlock(body, body.stmtArg1At(id), arg2);
+					digest.int(0);
+				} else {
+					var meta = body.stmtArg1At(id);
+					columnarBlock(body, body.poolAt(meta), body.poolAt(meta + 1));
+					columnarBlock(body, body.poolAt(meta + 2), body.poolAt(meta + 3));
+				}
+				span(sp);
+			case SWhile:
+				digest.int(17);
+				columnarExpression(body, body.stmtArg0At(id));
+				columnarBlock(body, body.stmtArg1At(id), body.stmtArg2At(id));
+				span(sp);
+			case SDoWhile:
+				digest.int(18);
+				columnarBlock(body, body.stmtArg1At(id), body.stmtArg2At(id));
+				columnarExpression(body, body.stmtArg0At(id));
+				span(sp);
+			case SForIn:
+				digest.int(19);
+				var meta = body.stmtArg1At(id);
+				string(body.strings[body.poolAt(meta)]);
+				var valNameId = body.poolAt(meta + 1);
+				optionalString(valNameId < 0 ? null : body.strings[valNameId]);
+				columnarExpression(body, body.stmtArg0At(id));
+				columnarBlock(body, body.poolAt(meta + 4), body.poolAt(meta + 5));
+				span(sp);
+			case SBreak:
+				digest.int(20);
+				span(sp);
+			case SContinue:
+				digest.int(21);
+				span(sp);
+			case SSwitch:
+				digest.int(22);
+				columnarExpression(body, body.stmtArg0At(id));
+				var meta = body.stmtArg1At(id);
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				digest.int(cCount);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						columnarExprList(body, sc.patternsStart, sc.patternsCount);
+						digest.bool(sc.guardExpr != AstExprId.NONE);
+						if (sc.guardExpr != AstExprId.NONE)
+							columnarExpression(body, sc.guardExpr);
+						columnarBlock(body, sc.stmtsStart, sc.stmtsCount);
+						span(body.extraSpanAt(sc.span));
+					}
+				columnarBlock(body, body.poolAt(meta + 2), body.poolAt(meta + 3));
+				bool(body.stmtArg2At(id) != 0);
+				span(sp);
+			case SIncrement:
+				digest.int(23);
+				string(body.strings[body.stmtArg0At(id)]);
+				int(body.stmtArg1At(id));
+				span(sp);
+				columnarReference(body, body.stmtArg2At(id));
+			case SExpression:
+				digest.int(24);
+				columnarExpression(body, body.stmtArg0At(id));
+				span(sp);
+		}
+	}
+
+	function columnarExpression(body:AstBody, id:AstExprId):Void {
+		var sp = body.exprSpanAt(id);
+		switch body.exprKindAt(id) {
+			case KAnnotatedExpression:
+				digest.int(0);
+				scopeMetadata(AstBody.decodeScopeMetadata(body.exprArg0At(id)));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KIntegerLiteral:
+				digest.int(1);
+				int(body.exprArg0At(id));
+				span(sp);
+			case KHexBitsLiteral:
+				digest.int(71);
+				int(body.exprArg0At(id));
+				span(sp);
+			case KInt64Literal:
+				digest.int(2);
+				int64(haxe.Int64.make(body.exprArg0At(id), body.exprArg1At(id)));
+				span(sp);
+			case KFloatLiteral:
+				digest.int(3);
+				float(body.floats[body.exprArg0At(id)]);
+				span(sp);
+			case KStringLiteral:
+				digest.int(4);
+				string(body.strings[body.exprArg0At(id)]);
+				span(sp);
+			case KBoolLiteral:
+				digest.int(5);
+				bool(body.exprArg0At(id) != 0);
+				span(sp);
+			case KNullLiteral:
+				digest.int(6);
+				span(sp);
+			case KBreakExpression:
+				digest.int(7);
+				span(sp);
+			case KContinueExpression:
+				digest.int(8);
+				span(sp);
+			case KUnreachable:
+				digest.int(9);
+				span(sp);
+			case KEmptyExpression:
+				digest.int(10);
+				span(sp);
+			case KErrorExpression:
+				digest.int(11);
+				span(sp);
+			case KVariable:
+				digest.int(12);
+				string(body.strings[body.exprArg0At(id)]);
+				span(sp);
+				columnarReference(body, body.exprArg1At(id));
+			case KTemporaryVariable:
+				digest.int(13);
+				temporary(body.decodeTemporaryAt(body.exprArg0At(id)));
+				span(sp);
+			case KDeclaredVariable:
+				digest.int(14);
+				string(body.strings[body.exprArg0At(id)]);
+				int(body.exprArg1At(id));
+				span(sp);
+			case KMember:
+				digest.int(15);
+				columnarExpression(body, body.exprArg0At(id));
+				string(body.strings[body.exprArg1At(id)]);
+				span(sp);
+			case KAdd:
+				digest.int(16);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KSub:
+				digest.int(17);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KMul:
+				digest.int(18);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KDiv:
+				digest.int(19);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KMod:
+				digest.int(20);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KBitAnd:
+				digest.int(21);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KBitXor:
+				digest.int(22);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KBitOr:
+				digest.int(23);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KShiftLeft:
+				digest.int(24);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KShiftRight:
+				digest.int(25);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KUnsignedShiftRight:
+				digest.int(26);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KNegate:
+				digest.int(27);
+				columnarExpression(body, body.exprArg0At(id));
+				span(sp);
+			case KLess:
+				digest.int(28);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KLessEqual:
+				digest.int(29);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KGreater:
+				digest.int(30);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KGreaterEqual:
+				digest.int(31);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KEqual:
+				digest.int(32);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KNotEqual:
+				digest.int(33);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KNot:
+				digest.int(34);
+				columnarExpression(body, body.exprArg0At(id));
+				span(sp);
+			case KPropagate:
+				digest.int(35);
+				columnarExpression(body, body.exprArg0At(id));
+				span(sp);
+			case KAnd:
+				digest.int(36);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KOr:
+				digest.int(37);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KConditional:
+				digest.int(38);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				columnarExpression(body, body.exprAuxAt(id));
+				span(sp);
+			case KBlockExpression:
+				digest.int(39);
+				columnarBlock(body, body.exprArg0At(id), body.exprArg1At(id));
+				columnarExpression(body, body.exprAuxAt(id));
+				span(sp);
+			case KCapture:
+				digest.int(40);
+				string(body.strings[body.exprArg0At(id)]);
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KExtractor:
+				digest.int(41);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KSpread:
+				digest.int(42);
+				columnarExpression(body, body.exprArg0At(id));
+				span(sp);
+			case KNamedArgument:
+				digest.int(43);
+				string(body.strings[body.exprArg0At(id)]);
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KDefaultArgument:
+				digest.int(44);
+				span(sp);
+			case KThrowExpression:
+				digest.int(45);
+				columnarExpression(body, body.exprArg0At(id));
+				span(sp);
+			case KCast:
+				digest.int(46);
+				columnarExpression(body, body.exprArg0At(id));
+				var typeId = body.exprArg1At(id);
+				optional(typeId < 0 ? null : body.typeAt(typeId), astType);
+				span(sp);
+			case KCheckType:
+				digest.int(47);
+				columnarExpression(body, body.exprArg0At(id));
+				astType(body.typeAt(body.exprArg1At(id)));
+				span(sp);
+			case KTextOf:
+				digest.int(48);
+				columnarExpression(body, body.exprArg0At(id));
+				span(sp);
+			case KIsType:
+				digest.int(49);
+				columnarExpression(body, body.exprArg0At(id));
+				astType(body.typeAt(body.exprArg1At(id)));
+				span(sp);
+			case KGenericCall:
+				digest.int(50);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarTypeList(body, body.exprArg1At(id), body.exprAuxAt(id));
+				span(sp);
+			case KSwitchExpression:
+				digest.int(51);
+				columnarExpression(body, body.exprArg0At(id));
+				var meta = body.exprAuxAt(id);
+				if (meta < 0) {
+					digest.int(0);
+				} else {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					digest.int(cCount);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchExprCases;
+					if (caseTable != null)
+						for (i in 0...cCount) {
+							var sc = caseTable[cStart + i];
+							columnarExprList(body, sc.patternsStart, sc.patternsCount);
+							digest.bool(sc.guardExpr != AstExprId.NONE);
+							if (sc.guardExpr != AstExprId.NONE)
+								columnarExpression(body, sc.guardExpr);
+							columnarExpression(body, sc.resultExpr);
+							span(body.extraSpanAt(sc.span));
+						}
+				}
+				var def:AstExprId = body.exprArg1At(id);
+				digest.bool(def != AstExprId.NONE);
+				if (def != AstExprId.NONE)
+					columnarExpression(body, def);
+				span(sp);
+			case KObjectLiteral:
+				digest.int(52);
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				digest.int(count);
+				for (i in 0...count) {
+					var base = start + i * 3;
+					string(body.strings[body.poolAt(base)]);
+					columnarExpression(body, body.poolAt(base + 1));
+					span(body.extraSpanAt(body.poolAt(base + 2)));
+				}
+				span(sp);
+			case KArrayLiteral:
+				digest.int(53);
+				columnarExprList(body, body.exprArg0At(id), body.exprArg1At(id));
+				span(sp);
+			case KMapLiteral:
+				digest.int(54);
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				digest.int(count);
+				for (i in 0...count) {
+					var base = start + i * 3;
+					columnarExpression(body, body.poolAt(base));
+					columnarExpression(body, body.poolAt(base + 1));
+					span(body.extraSpanAt(body.poolAt(base + 2)));
+				}
+				span(sp);
+			case KArrayComprehension:
+				digest.int(55);
+				var meta = body.exprAuxAt(id);
+				string(body.strings[body.poolAt(meta)]);
+				var valNameId = body.poolAt(meta + 1);
+				optionalString(valNameId < 0 ? null : body.strings[valNameId]);
+				columnarExpression(body, body.exprArg0At(id));
+				var cond:AstExprId = body.poolAt(meta + 2);
+				digest.bool(cond != AstExprId.NONE);
+				if (cond != AstExprId.NONE)
+					columnarExpression(body, cond);
+				columnarExpression(body, body.exprArg1At(id));
+				bool(body.poolAt(meta + 3) != 0);
+				span(sp);
+			case KMapComprehension:
+				digest.int(56);
+				var meta = body.exprAuxAt(id);
+				string(body.strings[body.poolAt(meta)]);
+				var valNameId = body.poolAt(meta + 1);
+				optionalString(valNameId < 0 ? null : body.strings[valNameId]);
+				columnarExpression(body, body.exprArg0At(id));
+				var cond:AstExprId = body.poolAt(meta + 2);
+				digest.bool(cond != AstExprId.NONE);
+				if (cond != AstExprId.NONE)
+					columnarExpression(body, cond);
+				columnarExpression(body, body.exprArg1At(id));
+				columnarExpression(body, body.poolAt(meta + 3));
+				span(sp);
+			case KRange:
+				digest.int(57);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KCall:
+				digest.int(58);
+				string(body.strings[body.exprArg0At(id)]);
+				var start = body.exprArg1At(id), aux = body.exprAuxAt(id);
+				var count:Int, refCode:Int;
+				if (aux >= 0) {
+					count = aux >>> 1;
+					refCode = aux & 1;
+				} else {
+					var meta = ~aux;
+					count = body.poolAt(meta);
+					refCode = body.poolAt(meta + 1);
+				}
+				columnarExprList(body, start, count);
+				span(sp);
+				columnarReference(body, refCode);
+			case KNativeLayoutQuery:
+				digest.int(59);
+				nativeLayoutQueryKind(AstBody.decodeNativeLayoutQueryKind(body.exprArg0At(id)));
+				astType(body.typeAt(body.exprArg1At(id)));
+				var fieldId = body.exprAuxAt(id);
+				optionalString(fieldId < 0 ? null : body.strings[fieldId]);
+				span(sp);
+			case KKeyPathLiteral:
+				digest.int(60);
+				astType(body.typeAt(body.exprArg0At(id)));
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+				digest.int(count);
+				for (i in 0...count)
+					string(body.strings[body.poolAt(start + i)]);
+				span(sp);
+			case KClosureCall:
+				digest.int(61);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExprList(body, body.exprArg1At(id), body.exprAuxAt(id));
+				span(sp);
+			case KMethodCall:
+				digest.int(62);
+				columnarExpression(body, body.exprArg0At(id));
+				string(body.strings[body.exprArg1At(id)]);
+				var meta = body.exprAuxAt(id);
+				if (meta < 0)
+					digest.int(0);
+				else
+					columnarExprList(body, body.poolAt(meta), body.poolAt(meta + 1));
+				span(sp);
+			case KNew:
+				digest.int(63);
+				string(body.strings[body.exprArg0At(id)]);
+				columnarExprList(body, body.exprArg1At(id), body.exprAuxAt(id));
+				span(sp);
+			case KNewGeneric:
+				digest.int(64);
+				string(body.strings[body.exprArg0At(id)]);
+				var meta = body.exprArg1At(id);
+				columnarTypeList(body, body.poolAt(meta), body.poolAt(meta + 1));
+				columnarExprList(body, body.poolAt(meta + 2), body.poolAt(meta + 3));
+				span(sp);
+			case KNewArray:
+				digest.int(65);
+				astType(body.typeAt(body.exprArg0At(id)));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KNewMap:
+				digest.int(66);
+				astType(body.typeAt(body.exprArg0At(id)));
+				astType(body.typeAt(body.exprArg1At(id)));
+				span(sp);
+			case KIndex:
+				digest.int(67);
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				span(sp);
+			case KPostfixIncrement:
+				digest.int(68);
+				columnarExpression(body, body.exprArg0At(id));
+				int(body.exprArg1At(id));
+				span(sp);
+			case KAssignmentValue:
+				digest.int(69);
+				columnarStatement(body, body.exprArg0At(id));
+				span(sp);
+			case KLambda:
+				digest.int(70);
+				var coldData = body.cold;
+				var lam = coldData != null && coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(id)] : null;
+				if (lam != null) {
+					digest.int(lam.arguments.length);
+					for (a in lam.arguments) {
+						string(body.strings[a.name]);
+						astType(body.typeAt(a.type));
+						span(body.extraSpanAt(a.span));
+						bool(a.optional);
+						if (!skips("defaultValue")) {
+							digest.bool(a.defaultValue != AstExprId.NONE);
+							if (a.defaultValue != AstExprId.NONE)
+								columnarExpression(body, a.defaultValue);
+						}
+						optional(a.local, temporary);
+						optionalArray(a.metadata, astMetadata);
+					}
+					columnarBlock(body, body.exprArg1At(id), body.exprAuxAt(id));
+					digest.string(body.strings[lam.identity]);
+					span(sp);
+					optionalBool(AstBody.decodeOptBool(lam.isInline));
+					optionalBool(AstBody.decodeOptBool(lam.isNamed));
+					var vg = lam.generic;
+					digest.bool(vg != null);
+					if (vg != null) {
+						strings(vg.parameters);
+						array(vg.constraints, astTypeConstraint);
+					}
+				}
+		}
 	}
 }

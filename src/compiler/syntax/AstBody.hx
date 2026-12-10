@@ -277,7 +277,9 @@ final class AstBody {
 	static final EMPTY_BYTES = new IrByteColumn();
 	static final EMPTY_INTS = new IrColumn();
 	static final EMPTY_SPANS:Array<SourceSpan> = [];
+	@:allow(compiler.syntax.AstBodyBuilder)
 	static final EMPTY_STRINGS:Array<String> = [];
+	@:allow(compiler.syntax.AstBodyBuilder)
 	static final EMPTY_FLOATS:Array<Float> = [];
 	static final EMPTY_STATEMENTS:Array<AstStatement> = [];
 
@@ -719,7 +721,7 @@ final class AstBody {
 		return out;
 	}
 
-	function decodeExpressions(start:Int, count:Int):Array<AstExpression> {
+	public function decodeExpressions(start:Int, count:Int):Array<AstExpression> {
 		if (count == 0)
 			return [];
 		var out:Array<AstExpression> = [];
@@ -757,7 +759,7 @@ final class AstBody {
 		if (code == 1)
 			return AstReference.BARE;
 		if (code == 2)
-			return new AstReference(false, null);
+			return AstReference.QUALIFIED;
 		var v = code - 3;
 		return new AstReference((v & 1) != 0, strings[v >>> 1]);
 	}
@@ -1163,6 +1165,20 @@ final class AstBody {
 	}
 }
 
+/** Saved checkpoint of an `AstBodyBuilder` for speculative parsing rewind. */
+typedef AstBodyMark = {
+	final exprCount:Int;
+	final stmtCount:Int;
+	final poolLen:Int;
+	final extraSpanLen:Int;
+	final typeLen:Int;
+	final tempLen:Int;
+	final catchLen:Int;
+	final switchCaseLen:Int;
+	final switchExprCaseLen:Int;
+	final lambdaLen:Int;
+}
+
 /**
  * Reusable scratch builder for encoding `AstStatement` / `AstExpression` trees (or emitting directly) into compact
  * columnar `AstBody` instances.
@@ -1191,6 +1207,9 @@ final class AstBodyBuilder {
 	var switchCases:Null<Array<AstBodySwitchCase>> = null;
 	var switchExprCases:Null<Array<AstBodySwitchExprCase>> = null;
 	var lambdas:Null<Array<AstBodyLambda>> = null;
+	final markStack:Array<Int> = [];
+	public final stmtStack:Array<AstStmtId> = [];
+	public final exprStack:Array<AstExprId> = [];
 
 	public function new() {}
 
@@ -1201,21 +1220,29 @@ final class AstBodyBuilder {
 		exprInts.resize(0);
 		stmtInts.resize(0);
 		intPool.resize(0);
-		exprSpans = [];
-		stmtSpans = [];
-		extraSpans = [];
-		scratchStrings = [];
+		exprSpans.truncate(0);
+		stmtSpans.truncate(0);
+		extraSpans.truncate(0);
+		if (scratchStrings.length > 0)
+			scratchStrings.truncate(0);
 		if (hasStringMap) {
-			stringMap = [];
+			stringMap.clear();
 			hasStringMap = false;
 		}
-		scratchFloats = [];
+		if (scratchFloats.length > 0)
+			scratchFloats.truncate(0);
 		types = null;
 		temporaries = null;
 		catches = null;
 		switchCases = null;
 		switchExprCases = null;
 		lambdas = null;
+		if (markStack.length > 0)
+			markStack.truncate(0);
+		if (stmtStack.length > 0)
+			stmtStack.truncate(0);
+		if (exprStack.length > 0)
+			exprStack.truncate(0);
 	}
 
 	/** Frees scratch column buffers immediately. */
@@ -1238,6 +1265,12 @@ final class AstBodyBuilder {
 		switchCases = null;
 		switchExprCases = null;
 		lambdas = null;
+		if (markStack.length > 0)
+			markStack.truncate(0);
+		if (stmtStack.length > 0)
+			stmtStack.truncate(0);
+		if (exprStack.length > 0)
+			exprStack.truncate(0);
 	}
 
 	/** Convenience one-shot encode of `statements` into a fresh `AstBody`. */
@@ -1282,10 +1315,12 @@ final class AstBodyBuilder {
 			|| switchExprCases != null || lambdas != null) ? new AstBodyCold(types, temporaries, catches, switchCases,
 			switchExprCases, lambdas) : null;
 
-		var outStrings = scratchStrings;
-		var outFloats = scratchFloats;
-		scratchStrings = [];
-		scratchFloats = [];
+		var outStrings = scratchStrings.length == 0 ? AstBody.EMPTY_STRINGS : scratchStrings;
+		var outFloats = scratchFloats.length == 0 ? AstBody.EMPTY_FLOATS : scratchFloats;
+		if (scratchStrings.length > 0)
+			scratchStrings = [];
+		if (scratchFloats.length > 0)
+			scratchFloats = [];
 		types = null;
 		temporaries = null;
 		catches = null;
@@ -1487,13 +1522,381 @@ final class AstBodyBuilder {
 	public inline function stringAt(index:Int):String
 		return scratchStrings[index];
 
+	public inline function exprSpanAt(id:AstExprId):SourceSpan
+		return exprSpans[id];
+
+	public inline function stmtKindAt(id:AstStmtId):AstStmtKind
+		return stmtKinds[id];
+
+	public inline function stmtSpanAt(id:AstStmtId):SourceSpan
+		return stmtSpans[id];
+
+	public inline function stmtArg0At(id:AstStmtId):Int
+		return stmtInts[id * AstBody.STMT_STRIDE];
+
+	public inline function stmtArg1At(id:AstStmtId):Int
+		return stmtInts[id * AstBody.STMT_STRIDE + 1];
+
+	public inline function stmtArg2At(id:AstStmtId):Int
+		return stmtInts[id * AstBody.STMT_STRIDE + 2];
+
+	public inline function extraSpanAt(index:Int):SourceSpan
+		return extraSpans[index];
+
+	public inline function setStmtKind(id:AstStmtId, kind:AstStmtKind):Void
+		stmtKinds[id] = kind;
+
+	public inline function setStmtArg0(id:AstStmtId, value:Int):Void
+		stmtInts[id * AstBody.STMT_STRIDE] = value;
+
+	public inline function setStmtArg1(id:AstStmtId, value:Int):Void
+		stmtInts[id * AstBody.STMT_STRIDE + 1] = value;
+
+	public inline function setStmtArg2(id:AstStmtId, value:Int):Void
+		stmtInts[id * AstBody.STMT_STRIDE + 2] = value;
+
+	public inline function setStmtSpan(id:AstStmtId, span:SourceSpan):Void
+		stmtSpans[id] = span;
+
+	public inline function emitTemporaryVar(local:TemporaryLocal, span:SourceSpan):AstExprId
+		return emitExprRow(KTemporaryVariable, span, internTemporary(local), 0, 0);
+
+	public inline function emitTemporaryDecl(local:TemporaryLocal, type:Null<AstType>, initializer:AstExprId,
+			span:SourceSpan):AstStmtId
+		return emitStmtRow(STemporaryDeclaration, span, internTemporary(local), initializer,
+			type == null ? -1 : internType(type));
+
+	public function emitTry(tryStart:Int, tryCount:Int, catchList:Array<AstBodyCatch>, span:SourceSpan):AstStmtId {
+		var meta = catchList.length == 0 ? -1 : pushPool2(addCatches(catchList), catchList.length);
+		return emitStmtRow(STry, span, tryStart, tryCount, meta);
+	}
+
+	public function emitSwitch(subject:AstExprId, cases:Array<AstBodySwitchCase>, defStart:Int, defCount:Int,
+			hasDefault:Bool, span:SourceSpan):AstStmtId {
+		var cStart = cases.length == 0 ? 0 : addSwitchCases(cases);
+		var meta = pushPool4(cStart, cases.length, defStart, defCount);
+		return emitStmtRow(SSwitch, span, subject, meta, hasDefault ? 1 : 0);
+	}
+
+	public function emitSwitchExpr(subject:AstExprId, cases:Array<AstBodySwitchExprCase>, defExpr:AstExprId,
+			span:SourceSpan):AstExprId {
+		var meta = cases.length == 0 ? -1 : pushPool2(addSwitchExprCases(cases), cases.length);
+		return emitExprRow(KSwitchExpression, span, subject, defExpr, meta);
+	}
+
+	public inline function emitObjectLiteral(fieldsStart:Int, fieldsCount:Int, span:SourceSpan):AstExprId
+		return emitExprRow(KObjectLiteral, span, fieldsStart, fieldsCount, 0);
+
+	public inline function emitMapLiteral(entriesStart:Int, entriesCount:Int, span:SourceSpan):AstExprId
+		return emitExprRow(KMapLiteral, span, entriesStart, entriesCount, 0);
+
+	public function emitArrayComprehension(keyName:String, valueName:Null<String>, iterable:AstExprId,
+			condition:AstExprId, value:AstExprId, flatten:Bool, span:SourceSpan, keySpan:SourceSpan,
+			valueSpan:Null<SourceSpan>):AstExprId {
+		var meta = pushPool6(internString(keyName), valueName == null ? -1 : internString(valueName), condition,
+			flatten ? 1 : 0, pushExtraSpan(keySpan), valueSpan == null ? -1 : pushExtraSpan(valueSpan));
+		return emitExprRow(KArrayComprehension, span, iterable, value, meta);
+	}
+
+	public function emitMapComprehension(keyName:String, valueName:Null<String>, iterable:AstExprId,
+			condition:AstExprId, keyExpr:AstExprId, valueExpr:AstExprId, span:SourceSpan, keySpan:SourceSpan,
+			valueSpan:Null<SourceSpan>):AstExprId {
+		var meta = pushPool6(internString(keyName), valueName == null ? -1 : internString(valueName), condition,
+			valueExpr, pushExtraSpan(keySpan), valueSpan == null ? -1 : pushExtraSpan(valueSpan));
+		return emitExprRow(KMapComprehension, span, iterable, keyExpr, meta);
+	}
+
+	public function emitLambda(arguments:Array<AstBodyArgument>, bodyStart:Int, bodyCount:Int, identity:String,
+			span:SourceSpan, ?isInline:Bool, ?isNamed:Bool, ?generic:AstLocalGenerics):AstExprId {
+		var lamId = addLambda(new AstBodyLambda(arguments, internString(identity), encodeOptBool(isInline),
+			encodeOptBool(isNamed), generic));
+		return emitExprRow(KLambda, span, lamId, bodyStart, bodyCount);
+	}
+
+	public inline function pushPool1(a:Int):Int {
+		var start = intPool.length;
+		intPool.push(a);
+		return start;
+	}
+
+	public inline function pushPool3(a:Int, b:Int, c:Int):Int {
+		var start = intPool.length;
+		intPool.push(a);
+		intPool.push(b);
+		intPool.push(c);
+		return start;
+	}
+
+	public inline function catchAt(index:Int):AstBodyCatch {
+		var list = catches;
+		if (list == null)
+			throw new InternalError('AstBodyBuilder missing catches table');
+		return list[index];
+	}
+
+	public inline function switchCaseAt(index:Int):AstBodySwitchCase {
+		var list = switchCases;
+		if (list == null)
+			throw new InternalError('AstBodyBuilder missing switchCases table');
+		return list[index];
+	}
+
+	public function pushMark():Int {
+		var m = markStack.length;
+		var t = types, tmp = temporaries, ca = catches, sc = switchCases, sec = switchExprCases, lam = lambdas;
+		markStack.push(exprKinds.length);
+		markStack.push(stmtKinds.length);
+		markStack.push(intPool.length);
+		markStack.push(extraSpans.length);
+		markStack.push(t == null ? 0 : t.length);
+		markStack.push(tmp == null ? 0 : tmp.length);
+		markStack.push(ca == null ? 0 : ca.length);
+		markStack.push(sc == null ? 0 : sc.length);
+		markStack.push(sec == null ? 0 : sec.length);
+		markStack.push(lam == null ? 0 : lam.length);
+		return m;
+	}
+
+	public inline function dropMark(m:Int):Void {
+		markStack.truncate(m);
+	}
+
+	public function rewindMark(m:Int):Void {
+		var ec = markStack[m];
+		var sc0 = markStack[m + 1];
+		exprKinds.truncate(ec);
+		exprInts.truncate(ec * AstBody.EXPR_STRIDE);
+		exprSpans.truncate(ec);
+		stmtKinds.truncate(sc0);
+		stmtInts.truncate(sc0 * AstBody.STMT_STRIDE);
+		stmtSpans.truncate(sc0);
+		intPool.truncate(markStack[m + 2]);
+		extraSpans.truncate(markStack[m + 3]);
+		var t = types;
+		if (t != null)
+			t.truncate(markStack[m + 4]);
+		var tmp = temporaries;
+		if (tmp != null)
+			tmp.truncate(markStack[m + 5]);
+		var ca = catches;
+		if (ca != null)
+			ca.truncate(markStack[m + 6]);
+		var sc = switchCases;
+		if (sc != null)
+			sc.truncate(markStack[m + 7]);
+		var sec = switchExprCases;
+		if (sec != null)
+			sec.truncate(markStack[m + 8]);
+		var lam = lambdas;
+		if (lam != null)
+			lam.truncate(markStack[m + 9]);
+		markStack.truncate(m);
+	}
+
+	public function mark():AstBodyMark {
+		var t = types, tmp = temporaries, ca = catches, sc = switchCases, sec = switchExprCases, lam = lambdas;
+		return {
+			exprCount: exprKinds.length,
+			stmtCount: stmtKinds.length,
+			poolLen: intPool.length,
+			extraSpanLen: extraSpans.length,
+			typeLen: t == null ? 0 : t.length,
+			tempLen: tmp == null ? 0 : tmp.length,
+			catchLen: ca == null ? 0 : ca.length,
+			switchCaseLen: sc == null ? 0 : sc.length,
+			switchExprCaseLen: sec == null ? 0 : sec.length,
+			lambdaLen: lam == null ? 0 : lam.length
+		};
+	}
+
+	public function rewind(m:AstBodyMark):Void {
+		exprKinds.truncate(m.exprCount);
+		exprInts.truncate(m.exprCount * AstBody.EXPR_STRIDE);
+		exprSpans.truncate(m.exprCount);
+		stmtKinds.truncate(m.stmtCount);
+		stmtInts.truncate(m.stmtCount * AstBody.STMT_STRIDE);
+		stmtSpans.truncate(m.stmtCount);
+		intPool.truncate(m.poolLen);
+		extraSpans.truncate(m.extraSpanLen);
+		var t = types;
+		if (t != null)
+			t.truncate(m.typeLen);
+		var tmp = temporaries;
+		if (tmp != null)
+			tmp.truncate(m.tempLen);
+		var ca = catches;
+		if (ca != null)
+			ca.truncate(m.catchLen);
+		var sc = switchCases;
+		if (sc != null)
+			sc.truncate(m.switchCaseLen);
+		var sec = switchExprCases;
+		if (sec != null)
+			sec.truncate(m.switchExprCaseLen);
+		var lam = lambdas;
+		if (lam != null)
+			lam.truncate(m.lambdaLen);
+	}
+
+	public function pushPoolStmts(stack:Array<AstStmtId>, markPos:Int):Int {
+		var count = stack.length - markPos;
+		if (count <= 0)
+			return 0;
+		var start = intPool.length;
+		intPool.resize(start + count);
+		for (i in 0...count)
+			intPool[start + i] = stack[markPos + i];
+		stack.truncate(markPos);
+		return start;
+	}
+
+	public function pushPoolExprs(stack:Array<AstExprId>, markPos:Int):Int {
+		var count = stack.length - markPos;
+		if (count <= 0)
+			return 0;
+		var start = intPool.length;
+		intPool.resize(start + count);
+		for (i in 0...count)
+			intPool[start + i] = stack[markPos + i];
+		stack.truncate(markPos);
+		return start;
+	}
+
+	public function pushPoolStrings(names:Array<String>):Int {
+		var count = names.length;
+		if (count == 0)
+			return 0;
+		var start = intPool.length;
+		intPool.resize(start + count);
+		for (i in 0...count)
+			intPool[start + i] = internString(names[i]);
+		return start;
+	}
+
+	public inline function emitHexBitsLiteral(bits:Int, span:SourceSpan):AstExprId
+		return emitExprRow(KHexBitsLiteral, span, bits, 0, 0);
+
+	public inline function emitInt64Literal(high:Int, low:Int, span:SourceSpan):AstExprId
+		return emitExprRow(KInt64Literal, span, high, low, 0);
+
+	public inline function emitAnnotatedExpr(meta:ScopeMetadata, inner:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KAnnotatedExpression, span, encodeScopeMetadata(meta), inner, 0);
+
+	public inline function emitUnreachable(span:SourceSpan):AstExprId
+		return emitExprRow(KUnreachable, span, 0, 0, 0);
+
+	public inline function emitEmptyExpr(span:SourceSpan):AstExprId
+		return emitExprRow(KEmptyExpression, span, 0, 0, 0);
+
+	public inline function emitErrorExpr(span:SourceSpan):AstExprId
+		return emitExprRow(KErrorExpression, span, 0, 0, 0);
+
+	public inline function emitCapture(name:String, inner:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KCapture, span, internString(name), inner, 0);
+
+	public inline function emitExtractor(expr:AstExprId, pattern:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KExtractor, span, expr, pattern, 0);
+
+	public inline function emitSpread(inner:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KSpread, span, inner, 0, 0);
+
+	public inline function emitNamedArgument(name:String, value:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KNamedArgument, span, internString(name), value, 0);
+
+	public inline function emitDefaultArgument(span:SourceSpan):AstExprId
+		return emitExprRow(KDefaultArgument, span, 0, 0, 0);
+
+	public inline function emitThrowExpr(value:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KThrowExpression, span, value, 0, 0);
+
+	public inline function emitPropagate(value:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KPropagate, span, value, 0, 0);
+
+	public inline function emitBreakExpr(span:SourceSpan):AstExprId
+		return emitExprRow(KBreakExpression, span, 0, 0, 0);
+
+	public inline function emitContinueExpr(span:SourceSpan):AstExprId
+		return emitExprRow(KContinueExpression, span, 0, 0, 0);
+
+	public inline function emitCast(value:AstExprId, target:Null<AstType>, span:SourceSpan):AstExprId
+		return emitExprRow(KCast, span, value, target == null ? -1 : internType(target), 0);
+
+	public inline function emitCheckType(value:AstExprId, type:AstType, span:SourceSpan):AstExprId
+		return emitExprRow(KCheckType, span, value, internType(type), 0);
+
+	public inline function emitIsType(value:AstExprId, type:AstType, span:SourceSpan):AstExprId
+		return emitExprRow(KIsType, span, value, internType(type), 0);
+
+	public inline function emitTextOf(value:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KTextOf, span, value, 0, 0);
+
+	public inline function emitRange(start:AstExprId, end:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KRange, span, start, end, 0);
+
+	public inline function emitNativeLayoutQuery(kind:NativeLayoutQueryKind, type:AstType, field:Null<String>,
+			span:SourceSpan):AstExprId
+		return emitExprRow(KNativeLayoutQuery, span, encodeNativeLayoutQueryKind(kind), internType(type),
+			field == null ? -1 : internString(field));
+
+	public inline function emitKeyPathLiteral(root:AstType, fields:Array<String>, span:SourceSpan):AstExprId
+		return emitExprRow(KKeyPathLiteral, span, internType(root), pushPoolStrings(fields), fields.length);
+
+	public inline function emitGenericCall(callee:AstExprId, typeArgs:Array<AstType>, span:SourceSpan):AstExprId
+		return emitExprRow(KGenericCall, span, callee, encodeTypes(typeArgs), typeArgs.length);
+
+	public function emitNewGeneric(typeName:String, typeArgs:Array<AstType>, argsStart:Int, argsCount:Int,
+			span:SourceSpan):AstExprId {
+		var typesStart = encodeTypes(typeArgs);
+		var meta = pushPool4(typesStart, typeArgs.length, argsStart, argsCount);
+		return emitExprRow(KNewGeneric, span, internString(typeName), meta, 0);
+	}
+
+	public inline function emitNewArray(element:AstType, length:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KNewArray, span, internType(element), length, 0);
+
+	public inline function emitNewMap(key:AstType, value:AstType, span:SourceSpan):AstExprId
+		return emitExprRow(KNewMap, span, internType(key), internType(value), 0);
+
+	public inline function emitPostfixIncrement(target:AstExprId, delta:Int, span:SourceSpan):AstExprId
+		return emitExprRow(KPostfixIncrement, span, target, delta, 0);
+
+	public inline function emitAssignmentValue(store:AstStmtId, span:SourceSpan):AstExprId
+		return emitExprRow(KAssignmentValue, span, store, 0, 0);
+
+	public inline function emitAnnotatedStmt(meta:ScopeMetadata, inner:AstStmtId, span:SourceSpan):AstStmtId
+		return emitStmtRow(SAnnotatedStatement, span, encodeScopeMetadata(meta), inner, 0);
+
+	public inline function emitErrorStmt(span:SourceSpan):AstStmtId
+		return emitStmtRow(SErrorStatement, span, 0, 0, 0);
+
+	public inline function emitUninitializedDecl(name:String, type:AstType, span:SourceSpan,
+			nameSpan:SourceSpan):AstStmtId
+		return emitStmtRow(SUninitializedDeclaration, span, internString(name), internType(type),
+			pushExtraSpan(nameSpan));
+
+	public inline function emitThrow(value:AstExprId, span:SourceSpan):AstStmtId
+		return emitStmtRow(SThrow, span, value, 0, 0);
+
+	public inline function emitDefer(bodyStart:Int, bodyCount:Int, span:SourceSpan):AstStmtId
+		return emitStmtRow(SDefer, span, bodyStart, bodyCount, 0);
+
+	public inline function emitDoWhile(bodyStart:Int, bodyCount:Int, cond:AstExprId, span:SourceSpan):AstStmtId
+		return emitStmtRow(SDoWhile, span, cond, bodyStart, bodyCount);
+
+	public function emitForIn(keyName:String, valueName:Null<String>, iterable:AstExprId, bodyStart:Int, bodyCount:Int,
+			span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>):AstStmtId {
+		var meta = pushPool6(internString(keyName), valueName == null ? -1 : internString(valueName),
+			pushExtraSpan(keySpan), valueSpan == null ? -1 : pushExtraSpan(valueSpan), bodyStart, bodyCount);
+		return emitStmtRow(SForIn, span, iterable, meta, 0);
+	}
+
 	public function decodeReference(code:Int):Null<AstReference> {
 		if (code == 0)
 			return null;
 		if (code == 1)
 			return AstReference.BARE;
 		if (code == 2)
-			return new AstReference(false, null);
+			return AstReference.QUALIFIED;
 		var v = code - 3;
 		return new AstReference((v & 1) != 0, scratchStrings[v >>> 1]);
 	}

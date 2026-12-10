@@ -1389,9 +1389,10 @@ class SemanticAssembly {
 		if (ast.fields != null)
 			for (field in ast.fields)
 				locals.set(field.name, true);
+		var bodyBuilder = new compiler.syntax.AstBody.AstBodyBuilder();
 		for (interfaceDecl in ast.interfaces)
 			localInterfaces.push(ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName, name,
-				entryModule, locals));
+				entryModule, locals, bodyBuilder));
 		for (alias in ast.aliases)
 			localAliases.push(ModuleCanonicalizer.canonicalAlias(alias, aliases, ast.packageName, name));
 		for (enumDecl in ast.enums) {
@@ -1409,7 +1410,7 @@ class SemanticAssembly {
 		}
 		for (abstractDecl in ast.abstracts) {
 			var canonicalAbstract = ModuleCanonicalizer.canonicalAbstract(abstractDecl, aliases, ast.packageName,
-				name, entryModule, locals);
+				name, entryModule, locals, bodyBuilder);
 			localAbstracts.push(canonicalAbstract);
 			for (method in canonicalAbstract.methods) {
 				var qualified = canonicalAbstract.name + "." + method.name;
@@ -1421,7 +1422,7 @@ class SemanticAssembly {
 		aliases.recordNamespaceUses(functionUses);
 		var canonicalFunctions = [
 			for (fn in ast.functions)
-				ModuleCanonicalizer.canonicalFunction(fn, name, entryModule, locals, null, aliases)
+				ModuleCanonicalizer.canonicalFunction(fn, name, entryModule, locals, null, aliases, bodyBuilder)
 		];
 		aliases.recordNamespaceUses(namespaceUses);
 		for (use in functionUses)
@@ -1449,7 +1450,7 @@ class SemanticAssembly {
 			var classMethods:Array<AstFunction> = [];
 			for (method in classDecl.methods) {
 				var canonical = ModuleCanonicalizer.canonicalFunction(method, name, entryModule, locals,
-					className + "." + method.name, classAliases);
+					className + "." + method.name, classAliases, bodyBuilder);
 				localFunctions.push(canonical);
 				classMethods.push(AstFunctions.withName(canonical, method.name));
 				LambdaCollector.collectBody(canonical.body, canonical.name, name, localGenerated);

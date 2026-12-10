@@ -3,6 +3,11 @@ package compiler.types.analysis;
 import compiler.semantic.DeclarationFacts;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.syntax.Ast;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 
 /**
  * What a function (or a constructor) was found to depend on, null for a direct effect, with the declaration facts its walk read
@@ -226,6 +231,34 @@ class PurityInference {
 		field stores are allowed and reported instead of making the body impure. Null when the body has any other
 		direct effect, or stores to a field some type gives a setter (a setter call can do anything).
 	 */
+	public static function localBodyStoresColumnar(inference:PurityInference, body:AstBody, start:Int, count:Int,
+			extraExprId:AstExprId, functionName:String, outerLocals:Array<String>, ?privateMaps:Array<String>,
+			?outerArrays:Array<String>, ?outerMaps:Array<String>):Null<{
+				dependencies:Array<String>,
+				fields:Array<String>,
+				indexed:Bool
+			}> {
+		var walker = new PurityWalker(inference, functionName);
+		var stores:{fields:Map<String, Bool>, indexed:Bool} = {fields: [], indexed: false};
+		walker.stores = stores;
+		walker.declare("this");
+		for (name in outerLocals)
+			walker.declareOuter(name, outerArrays != null && outerArrays.indexOf(name) >= 0,
+				outerMaps != null && outerMaps.indexOf(name) >= 0);
+		if (privateMaps != null)
+			for (name in privateMaps)
+				walker.privateMaps.set(name, true);
+		if (!walker.columnarStatements(body, start, count))
+			return null;
+		if (extraExprId != AstExprId.NONE && !walker.columnarExpressionPublic(body, extraExprId))
+			return null;
+		return {
+			dependencies: [for (key in walker.dependencies.keys()) key],
+			fields: [for (field in stores.fields.keys()) field],
+			indexed: stores.indexed
+		};
+	}
+
 	public static function localBodyStores(inference:PurityInference, body:Array<AstStatement>, functionName:String,
 			outerLocals:Array<String>,
 			?privateMaps:Array<String>, ?outerArrays:Array<String>, ?outerMaps:Array<String>):Null<{
@@ -272,7 +305,7 @@ class PurityInference {
 				return null;
 			walker.declare(argument.name, PurityWalker.isNumericType(argument.type));
 		}
-		if (!walker.statements(fn.body.statements) || stores.indexed)
+		if (!walker.body(fn.body) || stores.indexed)
 			return null;
 		return {
 			dependencies: [for (key in walker.dependencies.keys()) key],
@@ -501,7 +534,7 @@ class PurityInference {
 				}),
 					PurityWalker.isStringArrayType(argument.type), PurityWalker.isMapType(argument.type));
 		}
-		if (!walker.statements(fn.body.statements))
+		if (!walker.body(fn.body))
 			return null;
 		var result = walker.dependencies;
 		// Which methods override this one: every class's base and override methods.
@@ -590,7 +623,7 @@ class PurityInference {
 			if (field.isStatic && !field.isInline && field.initializer != null) return null;
 			if (field.initializer != null && !walker.value(field.initializer)) return null;
 		}
-		return fn == null || walker.statements(fn.body.statements) ? walker.dependencies : null;
+		return fn == null || walker.body(fn.body) ? walker.dependencies : null;
 	}
 
 	/** The known concrete class of a declared type, when it names a class this program declares -
@@ -1496,4 +1529,634 @@ private class PurityWalker {
 	function fieldIsIterable(field:String):Bool
 		return PurityWalker.isIterableType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName),
 			field));
+
+	public function body(b:AstBody):Bool
+		return !b.isColumnar ? statements(b.statements) : columnarStatements(b, b.rootStart, b.rootCount);
+
+	public function columnarStatements(b:AstBody, start:Int, count:Int):Bool {
+		scopes.push([]);
+		var ok = true;
+		for (i in 0...count)
+			if (!columnarStatement(b, b.poolAt(start + i))) {
+				ok = false;
+				break;
+			}
+		scopes.pop();
+		return ok;
+	}
+
+	function columnarStatement(b:AstBody, id:AstStmtId):Bool {
+		return switch b.stmtKindAt(id) {
+			case SAnnotatedStatement: columnarStatement(b, b.stmtArg1At(id));
+			case SErrorStatement | SScopedDeclaration: false;
+			case SUninitializedDeclaration:
+				var name = b.strings[b.stmtArg0At(id)];
+				var type = b.typeAt(b.stmtArg1At(id));
+				declare(name, isNumericType(type), classNameOfType(type), isIterableType(type), isArrayType(type),
+					(switch (type) {
+						case StringType: true;
+						default: false;
+					}), isStringArrayType(type), isMapType(type));
+				true;
+			case SVarDeclaration:
+				var name = b.strings[b.stmtArg0At(id)];
+				var initId:AstExprId = b.stmtArg1At(id);
+				var arg2 = b.stmtArg2At(id);
+				var type:Null<AstType> = arg2 >= 0 ? null : b.typeAt(b.poolAt(~arg2));
+				var pure = columnarExpression(b, initId);
+				if (type == null || (switch (type) {
+					case InferredType: true;
+					default: false;
+				}))
+					declare(name, isNumericCol(b, initId), null, isIterableInitializerCol(b, initId),
+						isArrayInitializerCol(b, initId), isStringReceiverCol(b, initId),
+						isStringArrayInitializerCol(b, initId), isMapInitializerCol(b, initId));
+				else
+					declare(name, isNumericType(type), classNameOfType(type), isIterableType(type), isArrayType(type),
+						(switch (type) {
+							case StringType: true;
+							default: false;
+						}), isStringArrayType(type), isMapType(type));
+				pure;
+			case SAssignment:
+				var name = b.strings[b.stmtArg0At(id)];
+				var valId:AstExprId = b.stmtArg1At(id);
+				if (freshReceiver != null && freshAssignment(name))
+					columnarExpression(b, valId);
+				else if (setterField(name) != null) {
+					recordFieldStore(setterField(name));
+					columnarExpression(b, valId);
+				} else if (stores != null && !isLocal(name))
+					dottedFieldStore(name) && columnarExpression(b, valId);
+				else
+					isLocal(name) && columnarExpression(b, valId);
+			case STemporaryDeclaration:
+				var local = b.decodeTemporaryAt(b.stmtArg0At(id));
+				var initId:AstExprId = b.stmtArg1At(id);
+				var pure = columnarExpression(b, initId);
+				declare(local.name, isNumericCol(b, initId), null, isIterableInitializerCol(b, initId),
+					isArrayInitializerCol(b, initId), isStringReceiverCol(b, initId),
+					isStringArrayInitializerCol(b, initId), isMapInitializerCol(b, initId));
+				pure;
+			case STemporaryAssignment:
+				var local = b.decodeTemporaryAt(b.stmtArg0At(id));
+				isLocal(local.name) && columnarExpression(b, b.stmtArg1At(id));
+			case SDeclaredAssignment:
+				isLocal(b.strings[b.stmtArg0At(id)]) && columnarExpression(b, b.stmtArg2At(id));
+			case SIncrement:
+				var name = b.strings[b.stmtArg0At(id)];
+				if (setterField(name) != null) {
+					recordFieldStore(setterField(name));
+					true;
+				} else if (stores != null && !isLocal(name))
+					dottedFieldStore(name);
+				else
+					isLocal(name);
+			case SIndexAssignment:
+				var targetId:AstExprId = b.stmtArg0At(id);
+				var keyId:AstExprId = b.stmtArg1At(id);
+				var valId:AstExprId = b.stmtArg2At(id);
+				if (b.exprKindAt(targetId) == KVariable && isOuterPrivateMap(b.strings[b.exprArg0At(targetId)]))
+					columnarExpression(b, keyId) && columnarExpression(b, valId);
+				else if (stores != null) {
+					recordIndexedStore();
+					columnarExpression(b, targetId) && columnarExpression(b, keyId) && columnarExpression(b, valId);
+				} else
+					false;
+			case SFieldAssignment:
+				var objId:AstExprId = b.stmtArg0At(id);
+				var field = b.strings[b.stmtArg1At(id)];
+				var valId:AstExprId = b.stmtArg2At(id);
+				if (b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this") {
+					if (freshReceiver != null && inference.freshField(freshReceiver, field))
+						columnarExpression(b, valId);
+					else if (setterField("this." + field) != null) {
+						recordFieldStore(field);
+						columnarExpression(b, valId);
+					} else if (stores != null && !inference.mayHaveSetter(field)) {
+						recordFieldStore(field);
+						columnarExpression(b, objId) && columnarExpression(b, valId);
+					} else
+						false;
+				} else if (stores != null && !inference.mayHaveSetter(field)) {
+					recordFieldStore(field);
+					columnarExpression(b, objId) && columnarExpression(b, valId);
+				} else
+					false;
+			case SReturn | SThrow | SExpression:
+				columnarExpression(b, b.stmtArg0At(id));
+			case SReturnVoid | SBreak | SContinue:
+				true;
+			case SDefer:
+				columnarStatements(b, b.stmtArg0At(id), b.stmtArg1At(id));
+			case STry:
+				if (!columnarStatements(b, b.stmtArg0At(id), b.stmtArg1At(id)))
+					return false;
+				var meta = b.stmtArg2At(id);
+				if (meta >= 0) {
+					var cStart = b.poolAt(meta), cCount = b.poolAt(meta + 1);
+					var coldData = b.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (i in 0...cCount) {
+							var c = catchTable[cStart + i];
+							scopes.push([]);
+							declare(b.strings[c.name]);
+							var ok = columnarStatements(b, c.stmtsStart, c.stmtsCount);
+							scopes.pop();
+							if (!ok)
+								return false;
+						}
+				}
+				true;
+			case SIf:
+				if (!columnarExpression(b, b.stmtArg0At(id)))
+					return false;
+				var arg2 = b.stmtArg2At(id);
+				if (arg2 >= 0)
+					columnarStatements(b, b.stmtArg1At(id), arg2);
+				else {
+					var meta = b.stmtArg1At(id);
+					columnarStatements(b, b.poolAt(meta), b.poolAt(meta + 1))
+						&& columnarStatements(b, b.poolAt(meta + 2), b.poolAt(meta + 3));
+				}
+			case SWhile | SDoWhile:
+				columnarExpression(b, b.stmtArg0At(id)) && columnarStatements(b, b.stmtArg1At(id), b.stmtArg2At(id));
+			case SForIn:
+				var iterId:AstExprId = b.stmtArg0At(id);
+				if (!isPureIterableCol(b, iterId) || !columnarExpression(b, iterId))
+					return false;
+				var meta = b.stmtArg1At(id);
+				var keyName = b.strings[b.poolAt(meta)];
+				var valNameId = b.poolAt(meta + 1);
+				scopes.push([]);
+				declare(keyName, true);
+				if (valNameId >= 0)
+					declare(b.strings[valNameId]);
+				var ok = columnarStatements(b, b.poolAt(meta + 4), b.poolAt(meta + 5));
+				scopes.pop();
+				ok;
+			case SSwitch:
+				if (!columnarExpression(b, b.stmtArg0At(id)))
+					return false;
+				var meta = b.stmtArg1At(id);
+				if (!columnarStatements(b, b.poolAt(meta + 2), b.poolAt(meta + 3)))
+					return false;
+				var cStart = b.poolAt(meta), cCount = b.poolAt(meta + 1);
+				var coldData = b.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						scopes.push([]);
+						bindCasePatternsCol(b, sc.patternsStart, sc.patternsCount);
+						var ok = (sc.guardExpr == AstExprId.NONE || columnarExpression(b, sc.guardExpr))
+							&& columnarStatements(b, sc.stmtsStart, sc.stmtsCount);
+						scopes.pop();
+						if (!ok)
+							return false;
+					}
+				true;
+		};
+	}
+
+	function allCol(b:AstBody, start:Int, count:Int):Bool {
+		for (i in 0...count)
+			if (!columnarExpression(b, b.poolAt(start + i)))
+				return false;
+		return true;
+	}
+
+	public function columnarExpressionPublic(b:AstBody, id:AstExprId):Bool
+		return columnarExpression(b, id);
+
+	function columnarExpression(b:AstBody, id:AstExprId):Bool {
+		return switch b.exprKindAt(id) {
+			case KAnnotatedExpression: columnarExpression(b, b.exprArg1At(id));
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
+				| KNullLiteral | KUnreachable | KEmptyExpression | KBreakExpression | KContinueExpression
+				| KNativeLayoutQuery | KKeyPathLiteral | KNewMap | KDefaultArgument:
+				true;
+			case KLambda: freshReceiver == null;
+			case KNew:
+				var key = inference.freshConstructorKey(b.strings[b.exprArg0At(id)]);
+				if (key == null || !allCol(b, b.exprArg1At(id), b.exprAuxAt(id)))
+					return false;
+				dependencies.set(key, true);
+				true;
+			case KErrorExpression | KClosureCall | KNewGeneric | KMapComprehension:
+				false;
+			case KTemporaryVariable: isLocal(b.decodeTemporaryAt(b.exprArg0At(id)).name);
+			case KDeclaredVariable: isLocal(b.strings[b.exprArg0At(id)]);
+			case KVariable:
+				var name = b.strings[b.exprArg0At(id)];
+				if (name == "this" && freshReceiver != null)
+					false;
+				else if (StringTools.startsWith(name, "this.")) {
+					var parts = name.split("."), pure = true;
+					for (index in 1...parts.length)
+						if (!readsProperty(parts[index]))
+							pure = false;
+					pure;
+				} else
+					isLocal(name) || readsProperty(name);
+			case KMember:
+				var objId:AstExprId = b.exprArg0At(id);
+				var name = b.strings[b.exprArg1At(id)];
+				if (freshReceiver != null && b.exprKindAt(objId) == KVariable
+					&& b.strings[b.exprArg0At(objId)] == "this")
+					readsProperty(name);
+				else if (name == "length" && (isStringReceiverCol(b, objId) || isArrayReceiverCol(b, objId)))
+					columnarExpression(b, objId);
+				else
+					readsProperty(name) && columnarExpression(b, objId);
+			case KTextOf:
+				var valId:AstExprId = b.exprArg0At(id);
+				if (!isNumericCol(b, valId) && !isStringReceiverCol(b, valId))
+					dependencies.set(PurityInference.TO_STRING, true);
+				columnarExpression(b, valId);
+			case KAdd:
+				var lId:AstExprId = b.exprArg0At(id), rId:AstExprId = b.exprArg1At(id);
+				if ((!isNumericCol(b, lId) || !isNumericCol(b, rId))
+					&& !(isStringReceiverCol(b, lId) && isStringReceiverCol(b, rId)))
+					dependencies.set(PurityInference.TO_STRING, true);
+				columnarExpression(b, lId) && columnarExpression(b, rId);
+			case KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
+				| KOr | KRange | KIndex | KExtractor:
+				columnarExpression(b, b.exprArg0At(id)) && columnarExpression(b, b.exprArg1At(id));
+			case KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KGenericCall
+				| KSpread:
+				columnarExpression(b, b.exprArg0At(id));
+			case KNewArray | KCapture | KNamedArgument:
+				columnarExpression(b, b.exprArg1At(id));
+			case KConditional:
+				columnarExpression(b, b.exprArg0At(id)) && columnarExpression(b, b.exprArg1At(id))
+					&& columnarExpression(b, b.exprAuxAt(id));
+			case KAssignmentValue:
+				columnarStatement(b, b.exprArg0At(id));
+			case KBlockExpression:
+				scopes.push([]);
+				var ok = true;
+				var start = b.exprArg0At(id), count = b.exprArg1At(id);
+				for (i in 0...count)
+					if (!columnarStatement(b, b.poolAt(start + i))) {
+						ok = false;
+						break;
+					}
+				if (ok)
+					ok = columnarExpression(b, b.exprAuxAt(id));
+				scopes.pop();
+				ok;
+			case KSwitchExpression:
+				if (!columnarExpression(b, b.exprArg0At(id)))
+					return false;
+				var def:AstExprId = b.exprArg1At(id);
+				if (def != AstExprId.NONE && !columnarExpression(b, def))
+					return false;
+				var meta = b.exprAuxAt(id);
+				if (meta >= 0) {
+					var cStart = b.poolAt(meta), cCount = b.poolAt(meta + 1);
+					var coldData = b.cold;
+					var caseTable = coldData == null ? null : coldData.switchExprCases;
+					if (caseTable != null)
+						for (i in 0...cCount) {
+							var sc = caseTable[cStart + i];
+							scopes.push([]);
+							bindCasePatternsCol(b, sc.patternsStart, sc.patternsCount);
+							var ok = (sc.guardExpr == AstExprId.NONE || columnarExpression(b, sc.guardExpr))
+								&& columnarExpression(b, sc.resultExpr);
+							scopes.pop();
+							if (!ok)
+								return false;
+						}
+				}
+				true;
+			case KObjectLiteral:
+				var start = b.exprArg0At(id), count = b.exprArg1At(id);
+				for (i in 0...count)
+					if (!columnarExpression(b, b.poolAt(start + i * 3 + 1)))
+						return false;
+				true;
+			case KArrayLiteral:
+				allCol(b, b.exprArg0At(id), b.exprArg1At(id));
+			case KMapLiteral:
+				var start = b.exprArg0At(id), count = b.exprArg1At(id);
+				for (i in 0...count)
+					if (!columnarExpression(b, b.poolAt(start + i * 3))
+						|| !columnarExpression(b, b.poolAt(start + i * 3 + 1)))
+						return false;
+				true;
+			case KArrayComprehension:
+				var iterId:AstExprId = b.exprArg0At(id);
+				if (!isPureIterableCol(b, iterId) || !columnarExpression(b, iterId))
+					return false;
+				var meta = b.exprAuxAt(id);
+				var keyName = b.strings[b.poolAt(meta)];
+				var valNameId = b.poolAt(meta + 1);
+				var filterId:AstExprId = b.poolAt(meta + 2);
+				scopes.push([]);
+				declare(keyName);
+				if (valNameId >= 0)
+					declare(b.strings[valNameId]);
+				var ok = (filterId == AstExprId.NONE || columnarExpression(b, filterId))
+					&& columnarExpression(b, b.exprArg1At(id));
+				scopes.pop();
+				ok;
+			case KCall:
+				var name = b.strings[b.exprArg0At(id)];
+				var start = b.exprArg1At(id), aux = b.exprAuxAt(id);
+				var count = aux >= 0 ? (aux >>> 1) : b.poolAt(~aux);
+				if (isMapReadCall(name) || isStringCall(name) || isStringArrayJoinCall(name))
+					allCol(b, start, count);
+				else if (stores != null && isArrayStorageCall(name)) {
+					storesIndexed();
+					allCol(b, start, count);
+				} else if (isPrivateMapOperation(name))
+					allCol(b, start, count);
+				else if (name == "super" && freshReceiver != null) {
+					var key = inference.freshBaseKey(freshReceiver);
+					if (key == null || !allCol(b, start, count))
+						false;
+					else {
+						dependencies.set(key, true);
+						true;
+					}
+				} else {
+					if (!allCol(b, start, count))
+						false;
+					else if (!isLocal(name) && inference.isConstructor(name))
+						true;
+					else {
+						var key = isLocal(name) ? null : inference.resolveCall(name, functionName);
+						if (key == null || !inference.isCandidate(key))
+							false;
+						else {
+							dependencies.set(key, true);
+							true;
+						}
+					}
+				}
+			case KMethodCall:
+				var objId:AstExprId = b.exprArg0At(id);
+				var name = b.strings[b.exprArg1At(id)];
+				var meta = b.exprAuxAt(id);
+				var argStart = meta < 0 ? 0 : b.poolAt(meta);
+				var argCount = meta < 0 ? 0 : b.poolAt(meta + 1);
+				if (b.exprKindAt(objId) == KVariable && isOuterPrivateMap(b.strings[b.exprArg0At(objId)])
+					&& MapEscapeAnalysis.MAP_OPERATIONS.indexOf(name) >= 0)
+					allCol(b, argStart, argCount);
+				else if (isMapReadOperation(name) && isMapReceiverCol(b, objId))
+					columnarExpression(b, objId) && allCol(b, argStart, argCount);
+				else if ((isStringOperation(name) && isStringReceiverCol(b, objId))
+					|| (name == "join" && isStringArrayReceiverCol(b, objId)))
+					columnarExpression(b, objId) && allCol(b, argStart, argCount);
+				else if (stores != null && isArrayStorageOperation(name) && isArrayReceiverCol(b, objId)) {
+					storesIndexed();
+					columnarExpression(b, objId) && allCol(b, argStart, argCount);
+				} else if (freshReceiver != null && b.exprKindAt(objId) == KVariable
+					&& b.strings[b.exprArg0At(objId)] == "this")
+					false;
+				else {
+					var key:Null<String> = switch b.exprKindAt(objId) {
+						case KVariable:
+							var vname = b.strings[b.exprArg0At(objId)];
+							if (vname == "this") inference.resolveOwnMethod(name, functionName);
+							else if (!isLocal(vname)) inference.resolveStatic(vname, name, functionName);
+							else if (classNameOfLocal(vname) != null)
+								inference.resolveInstance(classNameOfLocal(vname), name);
+							else null;
+						case KMember:
+							var innerObj:AstExprId = b.exprArg0At(objId);
+							var field = b.strings[b.exprArg1At(objId)];
+							if (b.exprKindAt(innerObj) == KVariable && b.strings[b.exprArg0At(innerObj)] == "this"
+								&& fieldClassName(field) != null && readsProperty(field))
+								inference.resolveInstance(fieldClassName(field), name);
+							else null;
+						default: null;
+					};
+					if (key != null && !inference.isCandidate(key))
+						key = null;
+					if (key == null || !allCol(b, argStart, argCount))
+						false;
+					else {
+						dependencies.set(key, true);
+						true;
+					}
+				}
+			case KPostfixIncrement:
+				var targetId:AstExprId = b.exprArg0At(id);
+				switch b.exprKindAt(targetId) {
+					case KVariable:
+						var name = b.strings[b.exprArg0At(targetId)];
+						if (setterField(name) != null) {
+							recordFieldStore(setterField(name));
+							true;
+						} else if (stores != null && !isLocal(name))
+							dottedFieldStore(name);
+						else
+							isLocal(name);
+					case KMember:
+						var field = b.strings[b.exprArg1At(targetId)];
+						if (stores != null && !inference.mayHaveSetter(field)) {
+							recordFieldStore(field);
+							columnarExpression(b, b.exprArg0At(targetId));
+						} else
+							false;
+					default: false;
+				}
+		};
+	}
+
+	function isNumericCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral: true;
+			case KVariable: isNumericLocal(b.strings[b.exprArg0At(id)]);
+			case KAdd | KSub | KMul | KDiv | KMod: isNumericCol(b, b.exprArg0At(id))
+				&& isNumericCol(b, b.exprArg1At(id));
+			case KNegate: isNumericCol(b, b.exprArg0At(id));
+			case KConditional: isNumericCol(b, b.exprArg1At(id)) && isNumericCol(b, b.exprAuxAt(id));
+			case KMember:
+				var objId:AstExprId = b.exprArg0At(id);
+				b.strings[b.exprArg1At(id)] == "length"
+					&& (isStringReceiverCol(b, objId) || isArrayReceiverCol(b, objId));
+			case KMethodCall:
+				var name = b.strings[b.exprArg1At(id)];
+				(name == "indexOf" || name == "lastIndexOf") && isStringReceiverCol(b, b.exprArg0At(id));
+			case KCall:
+				var name = b.strings[b.exprArg0At(id)];
+				var dot = singleDot(name);
+				var isStringIndex = dot > 0 && {
+					var method = name.substring(dot + 1);
+					(method == "indexOf" || method == "lastIndexOf") && isStringName(name.substring(0, dot));
+				};
+				isStringIndex
+					|| (!isLocal(name) && !inference.isConstructor(name)
+					&& inference.callReturnsNumber(name, functionName));
+			default: false;
+		};
+
+	function isMapReceiverCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KVariable:
+				var name = b.strings[b.exprArg0At(id)];
+				var fact = localFact(name);
+				fact == null ? isMapType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name))
+					&& readsProperty(name) : fact.map;
+			case KMember:
+				var objId:AstExprId = b.exprArg0At(id);
+				var name = b.strings[b.exprArg1At(id)];
+				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
+					&& isMapType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name))
+					&& readsProperty(name);
+			default: false;
+		};
+
+	function isMapInitializerCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KMapLiteral:
+				var start = b.exprArg0At(id), count = b.exprArg1At(id);
+				var primitive = count > 0;
+				for (i in 0...count)
+					switch b.exprKindAt(b.poolAt(start + i * 3)) {
+						case KStringLiteral | KIntegerLiteral | KHexBitsLiteral:
+						default: primitive = false;
+					}
+				primitive;
+			default: isMapReceiverCol(b, id);
+		};
+
+	function isStringReceiverCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KStringLiteral: true;
+			case KVariable:
+				var name = b.strings[b.exprArg0At(id)];
+				var fact = localFact(name);
+				fact == null
+					? (switch (inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name)) {
+						case StringType: true;
+						default: false;
+					}) : fact.string;
+			case KMember:
+				var objId:AstExprId = b.exprArg0At(id);
+				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
+					&& (switch (inference.ownFieldType(compiler.core.QualifiedName.parent(functionName),
+						b.strings[b.exprArg1At(id)])) {
+						case StringType: true;
+						default: false;
+					});
+			case KConditional: isStringReceiverCol(b, b.exprArg1At(id)) && isStringReceiverCol(b, b.exprAuxAt(id));
+			case KAdd: isStringReceiverCol(b, b.exprArg0At(id)) && isStringReceiverCol(b, b.exprArg1At(id));
+			case KMethodCall:
+				var name = b.strings[b.exprArg1At(id)];
+				var recvId:AstExprId = b.exprArg0At(id);
+				(stringResult(name) && isStringReceiverCol(b, recvId))
+					|| (name == "join" && isStringArrayReceiverCol(b, recvId));
+			case KCall:
+				var name = b.strings[b.exprArg0At(id)];
+				var dot = singleDot(name);
+				dot > 0 && stringResult(name.substring(dot + 1)) && isStringName(name.substring(0, dot));
+			default: false;
+		};
+
+	function isStringArrayReceiverCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KVariable:
+				var name = b.strings[b.exprArg0At(id)];
+				var fact = localFact(name);
+				fact == null ? isStringArrayType(inference.ownFieldType(ownerName, name)) : fact.stringArray;
+			case KMember:
+				var objId:AstExprId = b.exprArg0At(id);
+				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
+					&& isStringArrayType(inference.ownFieldType(ownerName, b.strings[b.exprArg1At(id)]));
+			default: false;
+		};
+
+	function isStringArrayInitializerCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KArrayLiteral:
+				var start = b.exprArg0At(id), count = b.exprArg1At(id);
+				var strings = count > 0;
+				for (i in 0...count)
+					if (!isStringReceiverCol(b, b.poolAt(start + i)))
+						strings = false;
+				strings;
+			default: isStringArrayReceiverCol(b, id);
+		};
+
+	function isArrayReceiverCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KVariable:
+				var name = b.strings[b.exprArg0At(id)];
+				var fact = localFact(name);
+				fact == null
+					? isArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name))
+					&& readsProperty(name) : fact.array;
+			case KMember:
+				var objId:AstExprId = b.exprArg0At(id);
+				var field = b.strings[b.exprArg1At(id)];
+				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
+					&& isArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), field))
+					&& readsProperty(field);
+			default: false;
+		};
+
+	function isArrayInitializerCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KArrayLiteral | KNewArray | KArrayComprehension: true;
+			case KVariable:
+				var fact = localFact(b.strings[b.exprArg0At(id)]);
+				fact != null && fact.array;
+			default: false;
+		};
+
+	function bindCasePatternsCol(b:AstBody, start:Int, count:Int):Void
+		for (i in 0...count)
+			bindPatternCol(b, b.poolAt(start + i));
+
+	function bindPatternCol(b:AstBody, id:AstExprId):Void {
+		switch b.exprKindAt(id) {
+			case KVariable:
+				declare(b.strings[b.exprArg0At(id)]);
+			case KCapture:
+				declare(b.strings[b.exprArg0At(id)]);
+				bindPatternCol(b, b.exprArg1At(id));
+			case KExtractor:
+				bindPatternCol(b, b.exprArg1At(id));
+			case KCall:
+				var start = b.exprArg1At(id), aux = b.exprAuxAt(id);
+				var count = aux >= 0 ? (aux >>> 1) : b.poolAt(~aux);
+				for (i in 0...count)
+					bindPatternCol(b, b.poolAt(start + i));
+			case KArrayLiteral:
+				var start = b.exprArg0At(id), count = b.exprArg1At(id);
+				for (i in 0...count)
+					bindPatternCol(b, b.poolAt(start + i));
+			case KObjectLiteral:
+				var start = b.exprArg0At(id), count = b.exprArg1At(id);
+				for (i in 0...count)
+					bindPatternCol(b, b.poolAt(start + i * 3 + 1));
+			case KOr:
+				bindPatternCol(b, b.exprArg0At(id));
+				bindPatternCol(b, b.exprArg1At(id));
+			default:
+		}
+	}
+
+	function isIterableInitializerCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KArrayLiteral | KMapLiteral | KNewArray | KNewMap: true;
+			default: false;
+		};
+
+	function isPureIterableCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KRange | KArrayLiteral | KMapLiteral: true;
+			case KVariable: isIterableLocal(b.strings[b.exprArg0At(id)]);
+			case KMember:
+				var objId:AstExprId = b.exprArg0At(id);
+				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
+					&& fieldIsIterable(b.strings[b.exprArg1At(id)]);
+			default: false;
+		};
 }

@@ -3,6 +3,9 @@ package compiler.types.analysis;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 
 /** A concrete iterable representation must not narrow mutable parameters or inferred local storage. */
 class MutableIterationAliases extends BindingWalker {
@@ -12,7 +15,7 @@ class MutableIterationAliases extends BindingWalker {
 	/** The parameters and locals of `fn` a concrete representation must not narrow; `resolution` is its body's. */
 	public static function ofFunction(fn:AstFunction, resolution:BodyResolution):Map<Int, Bool> {
 		var walker = new MutableIterationAliases();
-		walker.walkFunction(fn.arguments, fn.body.statements);
+		walker.walkFunctionBody(fn.arguments, fn.body);
 		var mutable = resolution.writes();
 		// An inferred local can store the parameter inside an object/array, return it
 		// from a closure, or pass that storage to another function. Keep the declared
@@ -33,6 +36,19 @@ class MutableIterationAliases extends BindingWalker {
 				dependencies.set(nameSpan.start, sources);
 			default:
 				super.statement(statement);
+		}
+	}
+
+	override function columnarStatement(body:AstBody, id:AstStmtId):Void {
+		if (body.stmtKindAt(id) == SVarDeclaration && body.stmtArg2At(id) >= 0) {
+			var nameSpan = body.extraSpanAt(body.stmtArg2At(id));
+			var sources:Map<Int, Bool> = [];
+			reads.push(sources);
+			super.columnarStatement(body, id);
+			reads.pop();
+			dependencies.set(nameSpan.start, sources);
+		} else {
+			super.columnarStatement(body, id);
 		}
 	}
 

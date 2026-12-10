@@ -2,6 +2,9 @@ package compiler.types.analysis;
 
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
 import compiler.types.analysis.BindingWalker.BindingKind;
 
 /**
@@ -21,7 +24,7 @@ class GenericEnumUsage extends BindingWalker {
 	/** Whether a type `fn` declares or writes in its body is one `mentions` accepts. */
 	public function uses(fn:AstFunction):Bool {
 		found = false;
-		walkFunction(fn.arguments, fn.body.statements);
+		walkFunctionBody(fn.arguments, fn.body);
 		return found;
 	}
 
@@ -43,5 +46,33 @@ class GenericEnumUsage extends BindingWalker {
 			default:
 		}
 		super.expression(value);
+	}
+
+	override function columnarExpression(body:AstBody, id:AstExprId):Void {
+		if (found) return;
+		switch body.exprKindAt(id) {
+			case KCast:
+				var typeId = body.exprArg1At(id);
+				if (typeId >= 0 && mentions(body.typeAt(typeId))) found = true;
+			case KCheckType | KIsType | KNativeLayoutQuery:
+				if (mentions(body.typeAt(body.exprArg1At(id)))) found = true;
+			case KGenericCall:
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+				for (i in 0...count) if (mentions(body.typeAt(body.poolAt(start + i)))) {
+					found = true;
+					break;
+				}
+			case KNewGeneric:
+				var meta = body.exprArg1At(id);
+				if (mentions(AppliedType(body.strings[body.exprArg0At(id)],
+					body.decodeTypes(body.poolAt(meta), body.poolAt(meta + 1))))) found = true;
+			case KNewArray:
+				if (mentions(body.typeAt(body.exprArg0At(id)))) found = true;
+			case KNewMap:
+				if (mentions(body.typeAt(body.exprArg0At(id))) || mentions(body.typeAt(body.exprArg1At(id))))
+					found = true;
+			default:
+		}
+		super.columnarExpression(body, id);
 	}
 }

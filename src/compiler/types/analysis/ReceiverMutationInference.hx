@@ -6,6 +6,11 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 
 /** Conservative syntactic proof that a value method cannot write its receiver. */
 class ReceiverMutationInference extends BindingWalker {
@@ -31,7 +36,7 @@ class ReceiverMutationInference extends BindingWalker {
 		if (visiting.exists(fn.name)) return true;
 		visiting.set(fn.name, true);
 		var walker = new ReceiverMutationInference(shape, visiting);
-		walker.walkFunction(fn.arguments, fn.body.statements);
+		walker.walkFunctionBody(fn.arguments, fn.body);
 		visiting.remove(fn.name);
 		return !walker.mutates;
 	}
@@ -127,6 +132,109 @@ class ReceiverMutationInference extends BindingWalker {
 		for (child in compiler.syntax.AstChildren.expressions(value))
 			if (containsReceiver(child)) return true;
 		return false;
+	}
+
+	override function columnarStatement(body:AstBody, id:AstStmtId):Void {
+		switch body.stmtKindAt(id) {
+			case SFieldAssignment | SIndexAssignment:
+				if (isReceiverPlaceColumnar(body, body.stmtArg0At(id))) mutates = true;
+			default:
+		}
+		super.columnarStatement(body, id);
+	}
+
+	override function columnarExpression(body:AstBody, id:AstExprId):Void {
+		switch body.exprKindAt(id) {
+			case KPostfixIncrement:
+				if (isReceiverPlaceColumnar(body, body.exprArg0At(id))) mutates = true;
+			case KMethodCall:
+				var targetId:AstExprId = body.exprArg0At(id);
+				var meta = body.exprAuxAt(id);
+				var argStart = meta < 0 ? 0 : body.poolAt(meta);
+				var argCount = meta < 0 ? 0 : body.poolAt(meta + 1);
+				if (body.exprKindAt(targetId) == KVariable && body.strings[body.exprArg0At(targetId)] == "this") {
+					receiverCall(body.strings[body.exprArg1At(id)]);
+					for (i in 0...argCount)
+						if (containsReceiverColumnar(body, body.poolAt(argStart + i))) mutates = true;
+				} else if (isReceiverPlaceColumnar(body, targetId) && !isFinalScalarFieldColumnar(body, targetId)) {
+					mutates = true;
+				} else {
+					for (i in 0...argCount)
+						if (containsReceiverColumnar(body, body.poolAt(argStart + i))) mutates = true;
+				}
+			case KCall:
+				var start = body.exprArg1At(id), aux = body.exprAuxAt(id);
+				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+				for (i in 0...count)
+					if (containsReceiverColumnar(body, body.poolAt(start + i))) mutates = true;
+			case KVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				if (resolve(name) == BindingWalker.NONE && shape.getters.exists(BindingWalker.rootOf(name)))
+					mutates = true;
+				else if (StringTools.startsWith(name, "this.") && shape.getters.exists(name.substr(5)))
+					mutates = true;
+			case KMember:
+				if (isReceiverPlaceColumnar(body, body.exprArg0At(id))
+					&& shape.getters.exists(body.strings[body.exprArg1At(id)])) mutates = true;
+			default:
+		}
+		super.columnarExpression(body, id);
+	}
+
+	function isFinalScalarFieldColumnar(body:AstBody, id:AstExprId):Bool
+		return switch body.exprKindAt(id) {
+			case KVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				if (name == BindingWalker.rootOf(name) && resolve(name) == BindingWalker.NONE)
+					shape.finalScalarFields.exists(name);
+				else if (StringTools.startsWith(name, "this."))
+					shape.finalScalarFields.exists(name.substr(5));
+				else false;
+			case KMember:
+				var objId:AstExprId = body.exprArg0At(id);
+				body.exprKindAt(objId) == KVariable && body.strings[body.exprArg0At(objId)] == "this"
+					&& shape.finalScalarFields.exists(body.strings[body.exprArg1At(id)]);
+			default: false;
+		};
+
+	function isReceiverPlaceColumnar(body:AstBody, id:AstExprId):Bool {
+		var cur = id;
+		while (true) {
+			switch body.exprKindAt(cur) {
+				case KVariable:
+					var name = body.strings[body.exprArg0At(cur)];
+					var root = BindingWalker.rootOf(name);
+					return root == "this" || (resolve(name) == BindingWalker.NONE && shape.fields.exists(root));
+				case KMember | KIndex:
+					cur = body.exprArg0At(cur);
+				default:
+					return false;
+			}
+		}
+	}
+
+	function containsReceiverColumnar(body:AstBody, id:AstExprId):Bool {
+		switch body.exprKindAt(id) {
+			case KVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				if (name == BindingWalker.rootOf(name) && resolve(name) == BindingWalker.NONE
+					&& shape.scalarFields.exists(name))
+					return false;
+				if (StringTools.startsWith(name, "this.") && shape.scalarFields.exists(name.substr(5)))
+					return false;
+			case KMember:
+				var objId:AstExprId = body.exprArg0At(id);
+				if (body.exprKindAt(objId) == KVariable && body.strings[body.exprArg0At(objId)] == "this"
+					&& shape.scalarFields.exists(body.strings[body.exprArg1At(id)]))
+					return false;
+			default:
+		}
+		if (isReceiverPlaceColumnar(body, id)) return true;
+		var found = false;
+		body.forEachExprChild(id, child -> {
+			if (!found && containsReceiverColumnar(body, child)) found = true;
+		}, (_, _) -> {}, false);
+		return found;
 	}
 }
 

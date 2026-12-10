@@ -5,6 +5,11 @@ import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 import compiler.types.analysis.BindingWalker.BindingKind;
 
 /** What one reference of `BodyResolution` is. */
@@ -72,6 +77,16 @@ class BodyResolution {
 	final declarationTypes:Array<Null<AstType>> = [];
 	public final declarationInitializers:Array<Null<AstExpression>> = [];
 
+	/** When resolved directly from a columnar `AstBody`, the source body and each declaration's initializer expression id. */
+	public var columnarBody(default, null):Null<AstBody> = null;
+
+	public var declarationInitializerIds(default, null):Null<Array<AstExprId>> = null;
+
+	static final DUMMY_SPAN = new SourceSpan(new compiler.core.Source.SourceFile("", ""), 0, 0);
+	static final DUMMY_EMPTY_EXPRS:Array<AstExpression> = [];
+	static final DUMMY_ARRAY_LITERAL:AstExpression = AstExpression.ArrayLiteral(DUMMY_EMPTY_EXPRS, DUMMY_SPAN);
+	static final DUMMY_OBJECT_LITERAL:AstExpression = AstExpression.ObjectLiteral([], DUMMY_SPAN);
+
 	/** Whether the body, lambdas included, declares a scoped binding (`scoped var`), which `ScopedEscapeChecker` checks. */
 	public var declaresScoped(default, null) = false;
 
@@ -106,6 +121,49 @@ class BodyResolution {
 	static inline final DEPTH_SHIFT = 5;
 
 	function new() {}
+
+	/** The resolution of a function with `arguments` and `body`, natively without decoding when `body` is columnar. */
+	public static function ofBody(arguments:Array<AstArgument>, body:AstBody, ?outer:Map<String, Int>):BodyResolution {
+		if (!body.isColumnar)
+			return of(arguments, body.statements, outer);
+		var closureInlines:Null<Map<Int, Bool>> = null;
+		while (true) {
+			var result = new BodyResolution();
+			result.columnarBody = body;
+			result.declarationInitializerIds = [];
+			var resolver = new BodyResolver(result, closureInlines);
+			resolver.recordBody(arguments, body, outer);
+			if (resolver.newClosureInlines == null) {
+				result.closureInlines = closureInlines;
+				return result;
+			}
+			if (closureInlines == null)
+				closureInlines = [];
+			for (declaration in resolver.newClosureInlines.keys())
+				closureInlines.set(declaration, true);
+		}
+	}
+
+	/**
+	 * Lightweight initializer shape for `StorageRequirements` (`mayHoldValue` / `mayBeKeyPath`), avoiding tree decoding
+	 * when resolved from a columnar `AstBody`.
+	 */
+	public function storageInitializerAt(declaration:Int):Null<AstExpression> {
+		var body = columnarBody;
+		var ids = declarationInitializerIds;
+		if (body == null || ids == null)
+			return declarationInitializers[declaration];
+		var initId = ids[declaration];
+		if (initId == AstExprId.NONE)
+			return declarationInitializers[declaration];
+		return switch body.exprKindAt(initId) {
+			case KNew: AstExpression.New(body.strings[body.exprArg0At(initId)], DUMMY_EMPTY_EXPRS,
+					body.exprSpanAt(initId));
+			case KArrayLiteral | KLambda: DUMMY_ARRAY_LITERAL;
+			case KObjectLiteral: DUMMY_OBJECT_LITERAL;
+			default: null;
+		};
+	}
 
 	/** The resolution of a function with `arguments` and `body`. */
 	public static function of(arguments:Array<AstArgument>, body:Array<AstStatement>,
@@ -209,6 +267,22 @@ class BodyResolution {
 		return declaration < 0 ? BindingWalker.NONE : declarationIdentities[declaration];
 	}
 
+	/** Called while recording (`ofBody`); returns the declaration's id. */
+	public function recordColumnarDeclaration(identity:Int, name:String, kind:BindingKind, type:Null<AstType>,
+			initializerId:AstExprId, lambdaDepth:Int):Int {
+		var parameter = declarationIdentities.length - outerCount;
+		declarationIdentities.push(identity);
+		declarationNames.push(name);
+		declarationLambdaDepths.push(lambdaDepth);
+		declarationKinds.push(kind);
+		declarationTypes.push(parameter >= 0 && parameter < parameterCount ? null : type);
+		declarationInitializers.push(null);
+		var ids = declarationInitializerIds;
+		if (ids != null)
+			ids.push(initializerId);
+		return declarationIdentities.length - 1;
+	}
+
 	/** Called while recording (`of`); returns the declaration's id. */
 	public function recordDeclaration(identity:Int, name:String, kind:BindingKind, type:Null<AstType>,
 			initializer:Null<AstExpression>, lambdaDepth:Int):Int {
@@ -219,6 +293,9 @@ class BodyResolution {
 		declarationKinds.push(kind);
 		declarationTypes.push(parameter >= 0 && parameter < parameterCount ? null : type);
 		declarationInitializers.push(initializer);
+		var ids = declarationInitializerIds;
+		if (ids != null)
+			ids.push(AstExprId.NONE);
 		return declarationIdentities.length - 1;
 	}
 
@@ -444,6 +521,163 @@ private class BodyResolver extends BindingWalker {
 		if (newClosureInlines == null)
 			newClosureInlines = [];
 		newClosureInlines.set(declaration, true);
+	}
+
+	public function recordBody(arguments:Array<AstArgument>, body:AstBody, outer:Null<Map<String, Int>>):Void {
+		if (outer != null) {
+			for (name => declaration in outer) {
+				ids.push(bindings.recordColumnarDeclaration(declaration, name, Local, null, AstExprId.NONE, -1));
+				declarationTryDepths.push(0);
+				bind(name, declaration);
+			}
+			bindings.recordOuter();
+		}
+		bindings.recordParameters(arguments.length);
+		walkFunctionBody(arguments, body);
+	}
+
+	override function declaredColumnar(body:AstBody, name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
+			initializerId:AstExprId, nameSpan:Null<SourceSpan>):Void {
+		ids.push(bindings.recordColumnarDeclaration(declaration, name, kind, type, initializerId, lambdaDepth));
+		declarationTryDepths.push(tryDepth);
+	}
+
+	override function columnarStatement(body:AstBody, id:AstStmtId):Void {
+		switch body.stmtKindAt(id) {
+			case SWhile | SDoWhile | SForIn:
+				var first = bindings.length;
+				super.columnarStatement(body, id);
+				bindings.recordLoop(body.stmtSpanAt(id).start, first);
+			case SFieldAssignment:
+				placeWriteColumnar(body, body.stmtArg0At(id), body.stmtSpanAt(id));
+				super.columnarStatement(body, id);
+			case SScopedDeclaration:
+				bindings.recordScoped();
+				super.columnarStatement(body, id);
+			case SVarDeclaration:
+				var initId:AstExprId = body.stmtArg1At(id);
+				if (body.exprKindAt(initId) == KLambda) {
+					var name = body.strings[body.stmtArg0At(id)];
+					var arg2 = body.stmtArg2At(id);
+					var nameSpan = arg2 >= 0 ? body.extraSpanAt(arg2) : body.extraSpanAt(body.poolAt(~arg2 + 1));
+					super.columnarStatement(body, id);
+					resolve(name);
+					var declId = resolvedId();
+					if (declId >= 0 && bindings.declarationIdentities[declId] == nameSpan.start)
+						bindings.recordLocalFunction(declId, body.exprSpanAt(initId).start);
+				} else {
+					super.columnarStatement(body, id);
+				}
+			default:
+				super.columnarStatement(body, id);
+		}
+	}
+
+	override function columnarExpression(body:AstBody, id:AstExprId):Void {
+		var kind = body.exprKindAt(id);
+		if (kind == KMethodCall) {
+			var methodName = body.strings[body.exprArg1At(id)];
+			var meta = body.exprAuxAt(id);
+			if (methodName == "set" && meta >= 0 && body.poolAt(meta + 1) == 2)
+				pathSetColumnar(body, body.exprArg0At(id), body.poolAt(body.poolAt(meta)), body.exprSpanAt(id));
+			placeWriteColumnar(body, body.exprArg0At(id), body.exprSpanAt(id));
+			super.columnarExpression(body, id);
+			return;
+		}
+		if (kind == KCall) {
+			var name = body.strings[body.exprArg0At(id)];
+			var aux = body.exprAuxAt(id);
+			var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+			if (count == 2 && StringTools.endsWith(name, ".set")) {
+				var span = body.exprSpanAt(id);
+				pathSetTargetExprColumnar(body, AstExpression.Variable(name.substr(0, name.length - 4), span),
+					body.poolAt(body.exprArg1At(id)), span);
+			}
+			super.columnarExpression(body, id);
+			return;
+		}
+		if (kind == KPostfixIncrement) {
+			placeWriteColumnar(body, body.exprArg0At(id), body.exprSpanAt(id));
+			super.columnarExpression(body, id);
+			return;
+		}
+		if (kind == KArrayComprehension || kind == KMapComprehension) {
+			var first = bindings.length;
+			super.columnarExpression(body, id);
+			bindings.recordLoop(body.exprSpanAt(id).start, first);
+			return;
+		}
+		if (kind == KLambda) {
+			var first = bindings.length, firstDeclaration = bindings.declarationIdentities.length;
+			super.columnarExpression(body, id);
+			bindings.recordLambda(body.exprSpanAt(id).start, first, firstDeclaration, lambdaDepth + 1);
+			return;
+		}
+		super.columnarExpression(body, id);
+	}
+
+	override function columnarReceiver(body:AstBody, targetId:AstExprId, operation:String):Void {
+		if (body.exprKindAt(targetId) == KVariable) {
+			var name = body.strings[body.exprArg0At(targetId)];
+			resolve(name);
+			add(Receiver, name, body.exprSpanAt(targetId), operation);
+		} else {
+			columnarExpression(body, targetId);
+		}
+	}
+
+	static function placeRootColumnar(body:AstBody, placeId:AstExprId):Null<String> {
+		var cur = placeId;
+		while (true) {
+			switch body.exprKindAt(cur) {
+				case KVariable:
+					return BindingWalker.rootOf(body.strings[body.exprArg0At(cur)]);
+				case KMember:
+					cur = body.exprArg0At(cur);
+				default:
+					return null;
+			}
+		}
+	}
+
+	function placeWriteColumnar(body:AstBody, placeId:AstExprId, span:SourceSpan):Void {
+		var root = placeRootColumnar(body, placeId);
+		if (root != null && resolve(root) != BindingWalker.NONE)
+			add(PlaceWrite, root, span);
+	}
+
+	function pathSetColumnar(body:AstBody, targetId:AstExprId, keyId:AstExprId, span:SourceSpan):Void {
+		var root = placeRootColumnar(body, keyId);
+		if (root == null)
+			return;
+		var targetIdResolved = -1;
+		if (body.exprKindAt(targetId) == KVariable) {
+			var name = body.strings[body.exprArg0At(targetId)];
+			if (name.indexOf(".") < 0) {
+				resolve(name);
+				targetIdResolved = resolvedId();
+			}
+		}
+		if (resolve(root) == BindingWalker.NONE)
+			return;
+		add(PathSet, root, span);
+		bindings.recordPathTarget(body.decodeExpression(targetId), targetIdResolved);
+	}
+
+	function pathSetTargetExprColumnar(body:AstBody, target:AstExpression, keyId:AstExprId, span:SourceSpan):Void {
+		var root = placeRootColumnar(body, keyId);
+		if (root == null)
+			return;
+		var targetIdResolved = switch target {
+			case Variable(name, _) if (name.indexOf(".") < 0):
+				resolve(name);
+				resolvedId();
+			default: -1;
+		};
+		if (resolve(root) == BindingWalker.NONE)
+			return;
+		add(PathSet, root, span);
+		bindings.recordPathTarget(target, targetIdResolved);
 	}
 
 	public function record(arguments:Array<AstArgument>, body:Array<AstStatement>,

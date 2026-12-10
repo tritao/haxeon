@@ -2,6 +2,15 @@ package compiler.syntax;
 
 import compiler.core.DiagnosticCode;
 import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstBodyArgument;
+import compiler.syntax.AstBody.AstBodyCatch;
+import compiler.syntax.AstBody.AstBodySwitchCase;
+import compiler.syntax.AstBody.AstBodySwitchExprCase;
+import compiler.syntax.AstBody.AstBodyBuilder;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.syntax.Ast.AstVisibility;
 import compiler.core.Diagnostic;
@@ -191,6 +200,12 @@ class Parser {
 
 	final tokens:TokenTable;
 	final embedded:Null<compiler.core.EmbeddedText>;
+	final bodyBuilder = new AstBodyBuilder();
+	final standaloneBuilder = new AstBodyBuilder();
+	var activeBuilder:AstBodyBuilder;
+	final stmtStack:Array<AstStmtId> = [];
+	final exprStack:Array<AstExprId> = [];
+	var lastSliceStart:Int = 0;
 
 	/** The byte ranges `#if` left out of the source (`ConditionalSource.inactive`), where a local may be read elsewhere. */
 	final inactive:Array<Int>;
@@ -251,6 +266,7 @@ class Parser {
 		this.tokens = tokens;
 		this.embedded = embedded;
 		this.inactive = inactive ?? [];
+		this.activeBuilder = standaloneBuilder;
 		tokenCount = this.tokens.length;
 	}
 
@@ -261,6 +277,15 @@ class Parser {
 			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals, file);
 		else
 			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals, file,
+				{ranges: inactive, end: spanOf(previous()).end}, warnings);
+	}
+
+	function checkLocalsBody(arguments:Array<AstArgument>, body:AstBody):Void {
+		var file = tokens.length == 0 ? null : tokens.file;
+		if (file == null || recovering || file.isStandardLibrarySource)
+			compiler.types.analysis.LocalBindingChecker.checkBody(arguments, body, finalLocals, file);
+		else
+			compiler.types.analysis.LocalBindingChecker.checkBody(arguments, body, finalLocals, file,
 				{ranges: inactive, end: spanOf(previous()).end}, warnings);
 	}
 
@@ -407,8 +432,8 @@ class Parser {
 					&& !(check(TokenKind.Inline) && peekKind(1) == TokenKind.Function)) {
 					hasOtherStatements = true;
 					var first = statements.length;
-					parseStatements(statements);
-					applyStatementMetadata(statements, first, metadata);
+					parseStatementsToArray(statements);
+					applyStatementMetadataTree(statements, first, metadata);
 				} else {
 					var inlineFunction = match(TokenKind.Inline);
 					functions.push(parseFunction(false, externDeclaration, metadata, inlineFunction, declared));
@@ -442,7 +467,7 @@ class Parser {
 				isStatic: false,
 				arguments: [],
 				result: InferredType,
-				body: AstBody.of(statements),
+				body: AstBody.encode(statements, bodyBuilder),
 				span: statementSpan(statements[0]).merge(statementEnd(statements))
 			});
 		}
@@ -1039,9 +1064,9 @@ class Parser {
 	}
 
 	/** Parses an expression written at `step` of the path that anchors lambdas (see `openLambda`). */
-	function parseAnchoredExpression(step:String):AstExpression {
+	function parseAnchoredExpr(step:String):AstExprId {
 		lambdaPath.push(step);
-		var expression = parseExpression();
+		var expression = parseExpr();
 		lambdaPath.pop();
 		return expression;
 	}
@@ -1074,14 +1099,14 @@ class Parser {
 
 	static final EMPTY_EXPRESSIONS:Array<AstExpression> = [];
 
-	function parseCallArguments(callee:String):Array<AstExpression> {
-		if (check(TokenKind.RightParen))
-			return EMPTY_EXPRESSIONS;
-		var arguments:Array<AstExpression> = [];
+	function parseCallArguments(callee:String):Int {
+		if (check(TokenKind.RightParen)) {
+			lastSliceStart = 0;
+			return 0;
+		}
+		var b = activeBuilder;
+		var mark = exprStack.length;
 		do {
-			// `name: value`: the argument of the parameter `name`. An identifier then a colon starts nothing else here: a
-			// type check `(value : T)` has its own parentheses and an object literal starts with a brace. `name:` alone,
-			// before a comma or the closing parenthesis, passes the variable of that name (`enabled:` is `enabled: enabled`).
 			if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Colon) {
 				var nameToken = current(), name = textOf(nameToken);
 				advance();
@@ -1089,33 +1114,39 @@ class Parser {
 				advance();
 				if (check(TokenKind.Comma) || check(TokenKind.RightParen)) {
 					var nameSpan = spanOf(nameToken);
-					arguments.push(NamedArgument(name, Variable(name, nameSpan), spanFrom(colon, nameSpan)));
+					exprStack.push(b.emitNamedArgument(name, b.emitVariable(name, nameSpan), spanFrom(colon, nameSpan)));
 					continue;
 				}
-				lambdaPath.pushArgument(callee, arguments.length);
-				var value = parseExpression();
+				lambdaPath.pushArgument(callee, exprStack.length - mark);
+				var value = parseExpr();
 				lambdaPath.pop();
-				arguments.push(NamedArgument(name, value, spanFrom(nameToken, expressionSpan(value))));
+				exprStack.push(b.emitNamedArgument(name, value, spanFrom(nameToken, b.exprSpanAt(value))));
 			} else {
-				// `...values`: an array whose elements a rest parameter receives.
 				var spreadStart = current(), spread = matchEllipsis();
-				lambdaPath.pushArgument(callee, arguments.length);
-				var argument = parseExpression();
+				lambdaPath.pushArgument(callee, exprStack.length - mark);
+				var argument = parseExpr();
 				lambdaPath.pop();
-				arguments.push(spread ? Spread(argument,
-					spanFrom(spreadStart, expressionSpan(argument))) : argument);
+				exprStack.push(spread ? b.emitSpread(argument, spanFrom(spreadStart, b.exprSpanAt(argument)))
+					: argument);
 			}
 		} while (match(TokenKind.Comma));
-		return arguments;
+		var count = exprStack.length - mark;
+		lastSliceStart = b.pushPoolExprs(exprStack, mark);
+		return count;
 	}
 
 	/** The step an assignment to `target` adds to the lambda path. */
-	static function assignedStep(target:AstExpression):String
-		return switch target {
-			case Variable(name, _): name.substring(name.lastIndexOf(".") + 1) + "=";
-			case Member(_, field, _): field + "=";
+	function assignedStep(target:AstExprId):String {
+		var b = activeBuilder;
+		return switch b.exprKindAt(target) {
+			case KVariable:
+				var name = b.stringAt(b.exprArg0At(target));
+				name.substring(name.lastIndexOf(".") + 1) + "=";
+			case KMember:
+				b.stringAt(b.exprArg1At(target)) + "=";
 			default: "[]=";
 		};
+	}
 
 	/** A rewind point: parsing that is thrown away must not consume lambda numbers. */
 	function lambdaMark():LambdaMark
@@ -1167,31 +1198,72 @@ class Parser {
 		return parsed;
 	}
 
-	/** A function's body into `statements`: a block, or one statement (`function f() return 1;`). Returns where it ends. */
-	function parseBody(statements:Array<AstStatement>):SourceSpan {
-		if (match(TokenKind.LeftBrace)) {
-			var bodyStart = position;
-			while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
-				var statementStart = position, statementLambdas = lambdaMark();
-				try
-					parseStatements(statements)
-				catch (error:CompileError) {
-					if (!recovering)
-						throw error;
-					rewindLambdas(statementLambdas);
-					recordRecoveryDiagnostic(error.diagnostic);
-					statements.push(ErrorStatement(error.diagnostic.span));
-					synchronizeStatement(bodyStart, statementStart);
+	/** A function's body directly into `bodyBuilder`: a block, or one statement (`function f() return 1;`). */
+	function parseBodyColumnar():{body:AstBody, end:SourceSpan} {
+		var prevBuilder = activeBuilder;
+		var b = bodyBuilder;
+		b.reset();
+		activeBuilder = b;
+		var mark = stmtStack.length;
+		var end:SourceSpan;
+		try {
+			if (match(TokenKind.LeftBrace)) {
+				var bodyStart = position;
+				while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
+					var statementStart = position, statementLambdas = lambdaMark(), stmtMark = stmtStack.length,
+						bMark = b.mark();
+					try
+						parseStatements()
+					catch (error:CompileError) {
+						if (!recovering)
+							throw error;
+						rewindLambdas(statementLambdas);
+						stmtStack.truncate(stmtMark);
+						b.rewind(bMark);
+						recordRecoveryDiagnostic(error.diagnostic);
+						stmtStack.push(b.emitErrorStmt(error.diagnostic.span));
+						synchronizeStatement(bodyStart, statementStart);
+					}
 				}
+				end = spanOf(consume(TokenKind.RightBrace));
+			} else if (recoveringAtEnd()) {
+				missingFunctionBody();
+				end = spanOf(current());
+			} else {
+				parseStatements();
+				end = b.stmtSpanAt(stmtStack[stmtStack.length - 1]);
 			}
-			return spanOf(consume(TokenKind.RightBrace));
+		} catch (error:haxe.Exception) {
+			stmtStack.truncate(mark);
+			activeBuilder = prevBuilder;
+			throw error;
 		}
-		if (recoveringAtEnd()) {
-			missingFunctionBody();
-			return spanOf(current());
+		var count = stmtStack.length - mark;
+		var rootStart = b.pushPoolStmts(stmtStack, mark);
+		var body = b.finish(rootStart, count);
+		activeBuilder = prevBuilder;
+		return {body: body, end: end};
+	}
+
+	function parseStatementsToArray(target:Array<AstStatement>):Void {
+		var prevBuilder = activeBuilder;
+		var b = standaloneBuilder;
+		b.reset();
+		activeBuilder = b;
+		var mark = stmtStack.length;
+		try {
+			parseStatements();
+		} catch (error:haxe.Exception) {
+			stmtStack.truncate(mark);
+			activeBuilder = prevBuilder;
+			throw error;
 		}
-		parseStatements(statements);
-		return statementSpan(statements[statements.length - 1]);
+		var count = stmtStack.length - mark;
+		var rootStart = b.pushPoolStmts(stmtStack, mark);
+		var body = b.finish(rootStart, count);
+		activeBuilder = prevBuilder;
+		for (s in body.decode())
+			target.push(s);
 	}
 
 	function parseFunctionDeclaration(start:SourceSpan, name:String, allowMissingReturn:Bool, isStatic:Bool,
@@ -1231,7 +1303,7 @@ class Parser {
 		consume(TokenKind.RightParen);
 		var result = match(TokenKind.Colon) ? parseType() : allowMissingReturn
 			&& name == "new" ? VoidType : InferredType;
-		var statements = [], end:SourceSpan;
+		var body:AstBody, end:SourceSpan;
 		if (isAbstract) {
 			// Nothing gives an abstract method's types but its declaration.
 			if (result == InferredType)
@@ -1242,13 +1314,20 @@ class Parser {
 			end = spanOf(consume(TokenKind.Semicolon));
 			// A body no instance reaches, since every concrete subclass writes its own: each stage sees an ordinary method.
 			// A string, which needs no standard-library class.
-			statements.push(AstStatement.Throw(AstExpression.StringLiteral('Abstract method "$name" was called', start),
-				start));
+			bodyBuilder.reset();
+			var msgId = bodyBuilder.emitStringLiteral('Abstract method "$name" was called', start);
+			var throwId = bodyBuilder.emitThrow(msgId, start);
+			var rootStart = bodyBuilder.pushPool1(throwId);
+			body = bodyBuilder.finish(rootStart, 1);
 		} else if (isExtern) {
 			end = spanOf(consume(TokenKind.Semicolon));
-		} else
-			end = parseBody(statements);
-		checkLocals(arguments, statements);
+			body = AstBody.emptyColumnar();
+		} else {
+			var parsed = parseBodyColumnar();
+			body = parsed.body;
+			end = parsed.end;
+		}
+		checkLocalsBody(arguments, body);
 		return {
 			name: name,
 			nameSpan: nameSpan,
@@ -1267,7 +1346,7 @@ class Parser {
 			typeConstraints: typeConstraints,
 			arguments: arguments,
 			result: result,
-			body: AstBody.of(statements),
+			body: body,
 			span: start.merge(end)
 		};
 	}
@@ -1547,6 +1626,9 @@ class Parser {
 		return initializer;
 	}
 
+	function variableEndCol(initializer:AstExprId):SourceSpan
+		return initializer == AstExprId.NONE ? spanOf(consume(TokenKind.Semicolon)) : expressionEndCol(initializer);
+
 	function variableEnd(initializer:Null<AstExpression>):SourceSpan
 		return initializer == null ? spanOf(consume(TokenKind.Semicolon)) : expressionEnd(initializer);
 
@@ -1597,7 +1679,7 @@ class Parser {
 					finalLocals.set(nameSpan.start, true);
 			}
 		} while (more);
-		applyStatementMetadata(statements, first, metadata);
+		applyStatementMetadataTree(statements, first, metadata);
 	}
 
 	function scriptVariableError(message:String):Diagnostic
@@ -1850,20 +1932,22 @@ class Parser {
 			rejectEarlyRest(arguments);
 			consume(TokenKind.RightParen);
 			var result = match(TokenKind.Colon) ? parseType() : failType("Interface methods require a return type"),
-				statements:Array<AstStatement> = [],
+				body:AstBody = AstBody.emptyColumnar(),
 				isDefault = !check(TokenKind.Semicolon),
 				end:SourceSpan;
 			// A body makes the method a default (`InterfaceDefaults`), which an implementing class may override.
 			if (isDefault) {
 				var outer = enterLambdaMember(methodName);
-				try
-					end = parseBody(statements)
-				catch (error:CompileError) {
+				try {
+					var parsed = parseBodyColumnar();
+					body = parsed.body;
+					end = parsed.end;
+				} catch (error:CompileError) {
 					leaveLambdaMember(outer);
 					throw error;
 				}
 				leaveLambdaMember(outer);
-				checkLocals(arguments, statements);
+				checkLocalsBody(arguments, body);
 				if (isDynamic)
 					throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						'Interface method "$methodName" is dynamic and cannot have a default body',
@@ -1887,7 +1971,7 @@ class Parser {
 				typeConstraints: typeConstraints,
 				arguments: arguments,
 				result: result,
-				body: AstBody.of(statements),
+				body: body,
 				isDefault: isDefault ? true : null,
 				span: methodStart.merge(end)
 			});
@@ -1916,13 +2000,14 @@ class Parser {
 			default: null;
 		};
 
-	function parseStatement():AstStatement {
+	function parseStatement():AstStmtId {
+		var b = activeBuilder;
 		if (check(TokenKind.At)) {
 			var metadata = parseMetadata(), statement = parseStatement();
 			for (entry in metadata) {
 				var scoped = scopeMetadata(entry);
 				if (scoped != null)
-					statement = AnnotatedStatement(scoped, statement, entry.span.merge(statementSpan(statement)));
+					statement = b.emitAnnotatedStmt(scoped, statement, entry.span.merge(b.stmtSpanAt(statement)));
 			}
 			return statement;
 		}
@@ -1932,11 +2017,10 @@ class Parser {
 			var nameToken = consume(TokenKind.Identifier), name = textOf(nameToken);
 			var type = match(TokenKind.Colon) ? parseType() : null;
 			consume(TokenKind.Assign);
-			var initializer = parseAnchoredExpression(name + "=");
-			return ScopedDeclaration(name, type, initializer, start.merge(expressionEnd(initializer)),
+			var initializer = parseAnchoredExpr(name + "=");
+			return b.emitScopedDeclaration(name, type, initializer, start.merge(expressionEndCol(initializer)),
 				spanOf(nameToken));
 		}
-		// A local `inline function` is replaced by its body at each call and makes no closure (`LocalInlineFunctions`).
 		var inlined = check(TokenKind.Inline) && peekKind(1) == TokenKind.Function;
 		if (inlined)
 			advance();
@@ -1946,12 +2030,12 @@ class Parser {
 				name = textOf(nameToken),
 				constraints:Array<AstTypeConstraint> = [],
 				parameters = parseTypeParameters(constraints);
-			// A local function is anchored at its name.
 			lambdaPath.push(name);
 			var identity = openLambda();
 			lambdaPaths[lambdaPaths.length - 1].pop();
 			consume(TokenKind.LeftParen);
-			var arguments:Array<AstArgument> = [];
+			var arguments:Array<AstBodyArgument> = [],
+				argTypesForSig:Array<AstArgument> = [];
 			if (!check(TokenKind.RightParen))
 				do {
 					var metadata = parseArgumentMetadata(),
@@ -1959,142 +2043,143 @@ class Parser {
 						optional = match(TokenKind.Question),
 						argument = consume(TokenKind.Identifier),
 						type = restType(rest, match(TokenKind.Colon) ? parseType() : InferredType),
-						defaultValue = match(TokenKind.Assign) ? parseExpression() : null;
-					arguments.push({
+						defaultValue:AstExprId = match(TokenKind.Assign) ? parseExpr() : AstExprId.NONE,
+						argSpan = spanBetween(argument, previous()),
+						argNameSpan = spanOf(argument),
+						esc:Null<Bool> = escapingByDefault ? true : null;
+					arguments.push(new AstBodyArgument(b.internString(textOf(argument)), b.internType(type),
+						b.pushExtraSpan(argSpan), b.pushExtraSpan(argNameSpan), optional, defaultValue, -1, null,
+						metadata, AstBodyBuilder.encodeOptBool(esc)));
+					argTypesForSig.push({
 						name: textOf(argument),
 						type: type,
-						span: spanBetween(argument, previous()),
-						nameSpan: spanOf(argument),
+						span: argSpan,
+						nameSpan: argNameSpan,
 						optional: optional,
-						defaultValue: defaultValue,
+						defaultValue: defaultValue == AstExprId.NONE ? null : EmptyExpression(argSpan),
 						metadata: metadata,
-						escapesByDefault: escapingByDefault ? true : null
+						escapesByDefault: esc
 					});
 				} while (match(TokenKind.Comma));
-			rejectEarlyRest(arguments);
+			rejectEarlyRest(argTypesForSig);
 			consume(TokenKind.RightParen);
 			var result = match(TokenKind.Colon) ? parseType() : null,
-				body = parseStatementOrBlock(),
-				end = body.length == 0 ? spanOf(previous()) : statementSpan(body[body.length - 1]),
+				bodyCount = parseStatementOrBlock(),
+				bodyStart = lastSliceStart,
+				end = statementEndCol(bodyStart, bodyCount),
 				span = start.merge(end),
-				declared = result == null ? null : localFunctionType(arguments, result);
+				declared = result == null ? null : localFunctionType(argTypesForSig, result);
 			closeLambda();
-			return VarDeclaration(name, declared, Lambda(arguments, body, identity, span, inlined, true,
-				parameters.length == 0 ? null : {parameters: parameters, constraints: constraints}), span,
-				spanOf(nameToken));
+			var lamId = b.emitLambda(arguments, bodyStart, bodyCount, identity, span, inlined, true,
+				parameters.length == 0 ? null : {parameters: parameters, constraints: constraints});
+			return b.emitVarDeclaration(name, declared, lamId, span, spanOf(nameToken));
 		}
 		if (match(TokenKind.Defer)) {
 			var start = spanOf(previous());
-			var body = parseStatementOrBlock();
-			return Defer(body, start.merge(statementEnd(body)));
+			var bodyCount = parseStatementOrBlock(), bodyStart = lastSliceStart;
+			return b.emitDefer(bodyStart, bodyCount, start.merge(statementEndCol(bodyStart, bodyCount)));
 		}
 		if (match(TokenKind.Break)) {
 			var start = spanOf(previous());
-			return Break(spanTo(start, consume(TokenKind.Semicolon)));
+			return b.emitBreak(spanTo(start, consume(TokenKind.Semicolon)));
 		}
 		if (match(TokenKind.Continue)) {
 			var start = spanOf(previous());
-			return Continue(spanTo(start, consume(TokenKind.Semicolon)));
+			return b.emitContinue(spanTo(start, consume(TokenKind.Semicolon)));
 		}
 		if (match(TokenKind.Var)) {
 			var start = spanOf(previous());
 			var nameToken = consume(TokenKind.Identifier), name = textOf(nameToken);
 			var type = match(TokenKind.Colon) ? parseType() : null;
 			consume(TokenKind.Assign);
-			var initializer = parseAnchoredExpression(name + "=");
-			var end = expressionEnd(initializer);
-			return VarDeclaration(name, type, initializer, start.merge(end), spanOf(nameToken));
+			var initializer = parseAnchoredExpr(name + "=");
+			var end = expressionEndCol(initializer);
+			return b.emitVarDeclaration(name, type, initializer, start.merge(end), spanOf(nameToken));
 		}
 		if (match(TokenKind.Return)) {
 			var start = spanOf(previous());
 			if (check(TokenKind.Semicolon))
-				return ReturnVoid(spanTo(start, consume(TokenKind.Semicolon)));
-			var expression = parseAnchoredExpression("return");
-			var end = expressionEnd(expression);
-			return Return(expression, start.merge(end));
+				return b.emitReturnVoid(spanTo(start, consume(TokenKind.Semicolon)));
+			var expression = parseAnchoredExpr("return");
+			var end = expressionEndCol(expression);
+			return b.emitReturn(expression, start.merge(end));
 		}
 		if (match(TokenKind.Throw)) {
 			var start = spanOf(previous()),
-				expression = parseExpression(),
-				end = expressionEnd(expression);
-			return Throw(expression, start.merge(end));
+				expression = parseExpr(),
+				end = expressionEndCol(expression);
+			return b.emitThrow(expression, start.merge(end));
 		}
 		if (check(TokenKind.Try) && startsTryCatch()) {
 			var start = spanOf(advance()),
-				tryBranch = parseTryBody(),
-				catches:Array<compiler.syntax.Ast.AstCatch> = [],
+				tryCount = parseTryBody(),
+				tryStart = lastSliceStart,
+				catches:Array<AstBodyCatch> = [],
 				end = spanOf(previous());
 			do {
 				var catchStart = spanOf(consume(TokenKind.Catch));
 				consume(TokenKind.LeftParen);
 				var catchToken = consume(TokenKind.Identifier), catchName = textOf(catchToken);
-				// As in Haxe, `catch (e)` with no type catches everything.
 				var catchType = match(TokenKind.Colon) ? parseType() : NamedType("Dynamic");
 				consume(TokenKind.RightParen);
-				var catchBranch = parseTryBody();
-				end = catchBranch.length == 0 ? spanOf(previous()) : statementSpan(catchBranch[catchBranch.length - 1]);
-				catches.push({
-					name: catchName,
-					nameSpan: spanOf(catchToken),
-					type: catchType,
-					statements: catchBranch,
-					span: catchStart.merge(end)
-				});
+				var catchCount = parseTryBody(), catchStartPool = lastSliceStart;
+				end = statementEndCol(catchStartPool, catchCount);
+				catches.push(new AstBodyCatch(b.internString(catchName), b.pushExtraSpan(spanOf(catchToken)),
+					b.internType(catchType), catchStartPool, catchCount, b.pushExtraSpan(catchStart.merge(end))));
 			} while (check(TokenKind.Catch));
-			return Try(tryBranch, catches, start.merge(end));
+			return b.emitTry(tryStart, tryCount, catches, start.merge(end));
 		}
 		if (match(TokenKind.Switch)) {
 			var start = spanOf(previous());
-			// A parenthesized subject is an ordinary grouped expression, which
-			// also covers a type check such as `switch (value : Kind)`.
-			var expression = parseExpression();
+			var expression = parseExpr();
 			consume(TokenKind.LeftBrace);
-			var cases = [];
+			var cases:Array<AstBodySwitchCase> = [];
 			while (match(TokenKind.Case)) {
 				var caseStart = spanOf(previous()),
-					values = parseCasePatterns();
+					valCount = parseCasePatterns(),
+					valStart = lastSliceStart;
 				var guard = parseSwitchGuard();
 				consume(TokenKind.Colon);
-				var statements = [];
+				var cMark = stmtStack.length;
 				while (!check(TokenKind.RightBrace) && !check(TokenKind.Case) && !check(TokenKind.Default)
 					&& !check(TokenKind.Eof))
-					parseStatements(statements);
-				var caseEnd = statements.length == 0
-					? expressionSpan(values[values.length - 1]) : statementSpan(statements[statements.length - 1]);
-				cases.push({
-					patterns: values,
-					guard: guard,
-					statements: statements,
-					span: caseStart.merge(caseEnd)
-				});
+					parseStatements();
+				var cCount = stmtStack.length - cMark;
+				var cStart = b.pushPoolStmts(stmtStack, cMark);
+				var caseEnd = cCount == 0 ? b.exprSpanAt(b.poolAt(valStart + valCount - 1))
+					: b.stmtSpanAt(b.poolAt(cStart + cCount - 1));
+				cases.push(new AstBodySwitchCase(valStart, valCount, guard, cStart, cCount,
+					b.pushExtraSpan(caseStart.merge(caseEnd))));
 			}
-			var defaultBranch = [], hasDefault = match(TokenKind.Default);
+			var defMark = stmtStack.length, hasDefault = match(TokenKind.Default);
 			if (hasDefault) {
 				consume(TokenKind.Colon);
 				while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof))
-					parseStatements(defaultBranch);
+					parseStatements();
 			}
+			var defCount = stmtStack.length - defMark;
+			var defStart = b.pushPoolStmts(stmtStack, defMark);
 			var end = spanOf(consume(TokenKind.RightBrace));
 			if (match(TokenKind.Semicolon))
 				end = spanOf(previous());
-			return Switch(expression, cases, defaultBranch, hasDefault, start.merge(end));
+			return b.emitSwitch(expression, cases, defStart, defCount, hasDefault, start.merge(end));
 		}
 		if (check(TokenKind.Identifier) || check(TokenKind.This)) {
 			var saved = position,
 				savedLambdas = lambdaMark(),
+				savedMark = b.pushMark(),
 				target = parseOr();
 			if (match(TokenKind.Increment) || match(TokenKind.Decrement)) {
+				b.dropMark(savedMark);
 				var delta = kindOf(previous()) == TokenKind.Increment ? 1 : -1,
 					end = spanOf(consume(TokenKind.Semicolon));
-				return switch target {
-					case Variable(name, _):
-						Increment(name, delta, expressionSpan(target).merge(end));
+				return switch b.exprKindAt(target) {
+					case KVariable:
+						b.emitIncrement(b.stringAt(b.exprArg0At(target)), delta, b.exprSpanAt(target).merge(end));
 					default: throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
-						"Increment target must be a variable",
-						expressionSpan(target)));
+						"Increment target must be a variable", b.exprSpanAt(target)));
 				};
 			}
-			// `<<=`, `>>=` and `>>>=` arrive as separate adjacent tokens, like the shifts themselves.
 			var shiftKind = shiftAssignmentKind();
 			if (shiftKind > 0) {
 				advance();
@@ -2109,101 +2194,100 @@ class Parser {
 				? 4 : match(TokenKind.PercentAssign) ? 5 : match(TokenKind.AndAssign) ? 6 : match(TokenKind.OrAssign)
 				? 7 : match(TokenKind.XorAssign) ? 8 : -1;
 			if (assignmentKind >= 0) {
-				var value = parseAnchoredExpression(assignedStep(target)), end = expressionEnd(value);
-				// Normalize compound lvalues before duplicating their read and write.
-				// The generated bindings cannot collide with source identifiers.
-				var span = expressionSpan(target).merge(end),
-					bindings:Array<AstStatement> = [];
+				b.dropMark(savedMark);
+				var value = parseAnchoredExpr(assignedStep(target)), end = expressionEndCol(value);
+				var span = b.exprSpanAt(target).merge(end);
+				var bindings:Null<Array<AstStmtId>> = null;
 				if (assignmentKind != 0) {
-					var stabilized = AssignmentTarget.stabilize(target, span, expressionSpan, temporaries);
-					target = stabilized.target;
-					bindings = stabilized.bindings;
+					bindings = [];
+					target = AssignmentTarget.stabilizeColumnar(b, target, span, temporaries, bindings);
 				}
-				var operationSpan = expressionSpan(target).merge(expressionSpan(value)),
-					assigned:AstExpression = switch assignmentKind {
+				var operationSpan = b.exprSpanAt(target).merge(b.exprSpanAt(value)),
+					assigned:AstExprId = switch assignmentKind {
 						case 0: value;
-						case 1: Add(target, value, operationSpan);
-						case 2: Sub(target, value, operationSpan);
-						case 3: Mul(target, value, operationSpan);
-						case 4: Div(target, value, operationSpan);
-						case 5: Mod(target, value, operationSpan);
-						case 6: BitAnd(target, value, operationSpan);
-						case 7: BitOr(target, value, operationSpan);
-						case 9: ShiftLeft(target, value, operationSpan);
-						case 10: ShiftRight(target, value, operationSpan);
-						case 11: UnsignedShiftRight(target, value, operationSpan);
-						default: BitXor(target, value, operationSpan);
+						case 1: b.emitBinary(KAdd, target, value, operationSpan);
+						case 2: b.emitBinary(KSub, target, value, operationSpan);
+						case 3: b.emitBinary(KMul, target, value, operationSpan);
+						case 4: b.emitBinary(KDiv, target, value, operationSpan);
+						case 5: b.emitBinary(KMod, target, value, operationSpan);
+						case 6: b.emitBinary(KBitAnd, target, value, operationSpan);
+						case 7: b.emitBinary(KBitOr, target, value, operationSpan);
+						case 9: b.emitBinary(KShiftLeft, target, value, operationSpan);
+						case 10: b.emitBinary(KShiftRight, target, value, operationSpan);
+						case 11: b.emitBinary(KUnsignedShiftRight, target, value, operationSpan);
+						default: b.emitBinary(KBitXor, target, value, operationSpan);
 					},
-						assignment = switch target {
-					case Variable(name, _): Assignment(name, assigned, expressionSpan(target).merge(end),
-						assignmentKind != 0);
-					case Index(array, offset, _): IndexAssignment(array, offset, assigned,
-						expressionSpan(target).merge(end));
-					case Member(object, field, _): FieldAssignment(object, field, assigned,
-						expressionSpan(target).merge(end));
-					default:
-						throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
-							"Assignment target must be a variable, field, or array element",
-							expressionSpan(target)));
-				};
-				if (bindings.length == 0)
+					targetSpan = b.exprSpanAt(target),
+					assignment:AstStmtId = switch b.exprKindAt(target) {
+						case KVariable: b.emitAssignment(b.stringAt(b.exprArg0At(target)), assigned,
+							targetSpan.merge(end), assignmentKind != 0);
+						case KIndex: b.emitIndexAssignment(b.exprArg0At(target), b.exprArg1At(target), assigned,
+							targetSpan.merge(end));
+						case KMember: b.emitFieldAssignment(b.exprArg0At(target), b.stringAt(b.exprArg1At(target)),
+							assigned, targetSpan.merge(end));
+						default:
+							throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
+								"Assignment target must be a variable, field, or array element", targetSpan));
+					};
+				if (bindings == null || bindings.length == 0)
 					return assignment;
 				bindings.push(assignment);
-				return Expression(BlockExpression(bindings, IntegerLiteral(0, span), span), span);
+				var bCount = bindings.length;
+				var bStart = b.pushPoolStmts(bindings, 0);
+				return b.emitExpressionStmt(b.emitBlockExpression(bStart, bCount, b.emitIntLiteral(0, span), span),
+					span);
 			}
 			position = saved;
 			rewindLambdas(savedLambdas);
+			b.rewindMark(savedMark);
 		}
-		// A bare block in statement position is a nested scope. Its value, if it
-		// ends in one, would be discarded, so it parses once, as statements, and
-		// need not end in a value (`{ var x = f(); for (...) g(x); }`). It lowers
-		// to `if (true) { ... }`: branches already open a scope and pass
-		// break, continue and return through, so no pass needs a block form.
-		// `{name: ...}` and `{"name": ...}` stay object literals.
 		if (check(TokenKind.LeftBrace)
 			&& !((peekKind(1) == TokenKind.Identifier || peekKind(1) == TokenKind.StringLiteral)
 			&& peekKind(2) == TokenKind.Colon)) {
 			var start = spanOf(current()),
-				statements = parseStatementOrBlock(),
+				sCount = parseStatementOrBlock(),
+				sStart = lastSliceStart,
 				span = spanTo(start, previous());
 			match(TokenKind.Semicolon);
-			return If(BoolLiteral(true, start), statements, [], span);
+			return b.emitIf(b.emitBoolLiteral(true, start), sStart, sCount, 0, 0, span);
 		}
 		if (match(TokenKind.If)) {
 			var start = spanOf(previous());
 			consume(TokenKind.LeftParen);
-			var condition = parseExpression();
+			var condition = parseExpr();
 			consume(TokenKind.RightParen);
-			var thenBranch = parseStatementOrBlock();
+			var thenCount = parseStatementOrBlock(), thenStart = lastSliceStart;
 			var hasElse = match(TokenKind.Else),
-				elseBranch = hasElse ? parseStatementOrBlock() : [];
-			var end = statementEnd(hasElse ? elseBranch : thenBranch);
-			return If(condition, thenBranch, elseBranch, start.merge(end));
+				elseCount = hasElse ? parseStatementOrBlock() : 0,
+				elseStart = hasElse ? lastSliceStart : 0;
+			var end = hasElse ? statementEndCol(elseStart, elseCount) : statementEndCol(thenStart, thenCount);
+			return b.emitIf(condition, thenStart, thenCount, elseStart, elseCount, start.merge(end));
 		}
 		if (check(TokenKind.While) || check(TokenKind.For))
 			return parseLoop(parseStatementOrBlock);
 		if (match(TokenKind.Do)) {
-			var start = spanOf(previous()), body = parseDoWhileBody();
+			var start = spanOf(previous()), bodyCount = parseDoWhileBody(), bodyStart = lastSliceStart;
 			consume(TokenKind.While);
 			consume(TokenKind.LeftParen);
-			var condition = parseExpression();
+			var condition = parseExpr();
 			consume(TokenKind.RightParen);
 			var end = spanOf(consume(TokenKind.Semicolon));
-			return DoWhile(body, condition, start.merge(end));
+			return b.emitDoWhile(bodyStart, bodyCount, condition, start.merge(end));
 		}
-		var expression = parseExpression(), end = expressionEnd(expression);
-		return Expression(expression, expressionSpan(expression).merge(end));
+		var expression = parseExpr(), end = expressionEndCol(expression);
+		return b.emitExpressionStmt(expression, b.exprSpanAt(expression).merge(end));
 	}
 
 	/** A `while` or `for` loop at the current token, its body parsed by `body`. */
-	function parseLoop(body:Void->Array<AstStatement>):AstStatement {
+	function parseLoop(body:Void->Int):AstStmtId {
+		var b = activeBuilder;
 		var isWhile = check(TokenKind.While), start = spanOf(advance());
 		if (isWhile) {
 			consume(TokenKind.LeftParen);
-			var condition = parseExpression();
+			var condition = parseExpr();
 			consume(TokenKind.RightParen);
-			var statements = body();
-			return While(condition, statements, start.merge(statementEnd(statements)));
+			var sCount = body(), sStart = lastSliceStart;
+			return b.emitWhile(condition, sStart, sCount, start.merge(statementEndCol(sStart, sCount)));
 		}
 		{
 			consume(TokenKind.LeftParen);
@@ -2219,64 +2303,69 @@ class Parser {
 				valueSpan = spanOf(valueToken);
 			}
 			consume(TokenKind.In);
-			var iterable = parseExpression();
+			var iterable = parseExpr();
 			consume(TokenKind.RightParen);
-			var statements = body();
-			return ForIn(name, valueName, iterable, statements, start.merge(statementEnd(statements)), spanOf(keyToken),
-				valueSpan);
+			var sCount = body(), sStart = lastSliceStart;
+			return b.emitForIn(name, valueName, iterable, sStart, sCount,
+				start.merge(statementEndCol(sStart, sCount)), spanOf(keyToken), valueSpan);
 		}
 	}
 
-	/**
-	 * A loop where a value is expected, as a function's expression body: a body that is not a block is an expression the
-	 * surrounding expression ends, as in Haxe (`apply(files -> for (path => text in edits) files.set(path, text), next)`).
-	 */
-	function parseVoidLoop():AstStatement {
+	function parseVoidLoop():AstStmtId {
+		var b = activeBuilder;
 		if (!match(TokenKind.Do))
 			return parseLoop(parseVoidBody);
-		var start = spanOf(previous()), body = parseVoidBody();
+		var start = spanOf(previous()), bodyCount = parseVoidBody(), bodyStart = lastSliceStart;
 		consume(TokenKind.While);
 		consume(TokenKind.LeftParen);
-		var condition = parseExpression();
-		return DoWhile(body, condition, start.merge(spanOf(consume(TokenKind.RightParen))));
+		var condition = parseExpr();
+		return b.emitDoWhile(bodyStart, bodyCount, condition, start.merge(spanOf(consume(TokenKind.RightParen))));
 	}
 
-	/** A body where a value is expected: a block, a loop or an `if` without `else` as one, or an expression with no terminator. */
-	function parseVoidBody():Array<AstStatement> {
+	function parseVoidBody():Int {
+		var b = activeBuilder;
 		if (check(TokenKind.LeftBrace))
 			return parseStatementOrBlock();
-		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do))
-			return [parseVoidLoop()];
-		if (check(TokenKind.If) && !ifHasElseAhead())
-			return [parseVoidIf()];
-		var value = parseExpression();
-		return [Expression(value, expressionSpan(value))];
+		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do)) {
+			lastSliceStart = b.pushPool1(parseVoidLoop());
+			return 1;
+		}
+		if (check(TokenKind.If) && !ifHasElseAhead()) {
+			lastSliceStart = b.pushPool1(parseVoidIf());
+			return 1;
+		}
+		var value = parseExpr();
+		lastSliceStart = b.pushPool1(b.emitExpressionStmt(value, b.exprSpanAt(value)));
+		return 1;
 	}
 
-	/** The body of a `try` or of one of its `catch`es. */
-	function parseTryBody():Array<AstStatement> {
+	function parseTryBody():Int {
 		if (check(TokenKind.LeftBrace))
 			return parseStatementOrBlock();
-		// Any single statement (`try return f() catch ...`, `catch (e:E) throw e catch ...`); as in Haxe, the semicolon before a
-		// following `catch` is optional.
+		var b = activeBuilder;
 		tryBodyDepth++;
+		var mark = stmtStack.length;
 		try {
-			var statements = [];
-			parseStatements(statements);
+			parseStatements();
 			tryBodyDepth--;
-			return statements;
+			var count = stmtStack.length - mark;
+			lastSliceStart = b.pushPoolStmts(stmtStack, mark);
+			return count;
 		} catch (error:CompileError) {
+			stmtStack.truncate(mark);
 			tryBodyDepth--;
 			throw error;
 		}
 	}
 
-	function parseDoWhileBody():Array<AstStatement> {
+	function parseDoWhileBody():Int {
 		if (check(TokenKind.LeftBrace))
 			return parseStatementOrBlock();
-		var expression = parseExpression();
+		var b = activeBuilder;
+		var expression = parseExpr();
 		match(TokenKind.Semicolon);
-		return [Expression(expression, expressionSpan(expression))];
+		lastSliceStart = b.pushPool1(b.emitExpressionStmt(expression, b.exprSpanAt(expression)));
+		return 1;
 	}
 
 	/** The function type a local function or a lambda with a declared result exposes: its parameters' types and flags. */
@@ -2294,64 +2383,69 @@ class Parser {
 		};
 	}
 
-	function parseAnonymousFunctionBody():Array<AstStatement> {
+	function parseAnonymousFunctionBody():Int {
+		var b = activeBuilder;
 		if (check(TokenKind.LeftBrace))
 			return parseStatementOrBlock();
-		// As for an arrow function, a loop or an `if` without an `else` is a body with no value, which Haxe types
-		// Void: `function(x) if (x > 0) f(x)`.
-		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do))
-			return [parseVoidLoop()];
-		if (check(TokenKind.If) && !ifHasElseAhead())
-			return [parseVoidIf()];
+		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do)) {
+			lastSliceStart = b.pushPool1(parseVoidLoop());
+			return 1;
+		}
+		if (check(TokenKind.If) && !ifHasElseAhead()) {
+			lastSliceStart = b.pushPool1(parseVoidIf());
+			return 1;
+		}
 		var start = spanOf(current());
 		match(TokenKind.Return);
-		var value = parseExpression();
-		// The terminator belongs to the surrounding expression statement. If
-		// this blockless closure is assigned, consuming it here makes the outer
-		// parser see the following statement where it still expects a semicolon.
-		return expressionBody(value, start.merge(expressionSpan(value)));
+		var value = parseExpr();
+		return expressionBody(value, start.merge(b.exprSpanAt(value)));
 	}
 
-	/** A function's expression body: its value returned, or the statement `_ = value;` that drops it. */
-	static function expressionBody(value:AstExpression, span:SourceSpan):Array<AstStatement>
-		return switch value {
-			case AssignmentValue(Assignment(name, expression, assignmentSpan), _) if (name == "_"):
-				[Assignment(name, expression, assignmentSpan)];
-			default: [Return(value, span)];
-		};
-
-	function parseArrowFunctionBody():Array<AstStatement> {
-		// `{name: ...}` is an object literal, as anywhere a value starts (`() -> {key: k, value: v}`); any other brace opens a block.
-		if (check(TokenKind.LeftBrace) && !startsObjectLiteralFields()) {
-			var statements = parseStatementOrBlock();
-			// As in Haxe, the value of an arrow function's block is its last expression. A callback that is expected
-			// to return nothing discards it, as it does the value of an expression body.
-			returnArrowValue(statements);
-			return statements;
+	function expressionBody(value:AstExprId, span:SourceSpan):Int {
+		var b = activeBuilder;
+		if (b.exprKindAt(value) == KAssignmentValue) {
+			var storeId:AstStmtId = b.exprArg0At(value);
+			if (b.stmtKindAt(storeId) == SAssignment && b.stringAt(b.stmtArg0At(storeId)) == "_") {
+				lastSliceStart = b.pushPool1(b.emitAssignment("_", b.stmtArg1At(storeId), b.stmtSpanAt(storeId)));
+				return 1;
+			}
 		}
-		// A loop body is the loop, which has no value, as in Haxe (where a loop is an expression of type Void): `() -> for (x in xs) f(x)`.
-		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do))
-			return [parseVoidLoop()];
-		// So is an `if` without an `else`, which Haxe types Void: `x -> if (x > 0) f(x)`.
-		if (check(TokenKind.If) && !ifHasElseAhead())
-			return [parseVoidIf()];
-		var value = parseExpression();
-		return expressionBody(value, expressionSpan(value));
+		lastSliceStart = b.pushPool1(b.emitReturn(value, span));
+		return 1;
 	}
 
-	/** Whether the `{` at the current token starts an object literal's first field, `name:` or `"name":`. */
+	function parseArrowFunctionBody():Int {
+		var b = activeBuilder;
+		if (check(TokenKind.LeftBrace) && !startsObjectLiteralFields()) {
+			var count = parseStatementOrBlock(), start = lastSliceStart;
+			returnArrowValue(start, count);
+			lastSliceStart = start;
+			return count;
+		}
+		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do)) {
+			lastSliceStart = b.pushPool1(parseVoidLoop());
+			return 1;
+		}
+		if (check(TokenKind.If) && !ifHasElseAhead()) {
+			lastSliceStart = b.pushPool1(parseVoidIf());
+			return 1;
+		}
+		var value = parseExpr();
+		return expressionBody(value, b.exprSpanAt(value));
+	}
+
 	function startsObjectLiteralFields():Bool
 		return (peekKind(1) == TokenKind.Identifier || peekKind(1) == TokenKind.StringLiteral)
 			&& peekKind(2) == TokenKind.Colon;
 
-	/** An `if` without an `else` in an expression's place, as Haxe reads it: a statement whose branch ends with the expression. */
-	function parseVoidIf():AstStatement {
+	function parseVoidIf():AstStmtId {
+		var b = activeBuilder;
 		var start = spanOf(advance());
 		consume(TokenKind.LeftParen);
-		var condition = parseExpression();
+		var condition = parseExpr();
 		consume(TokenKind.RightParen);
-		var thenBranch = parseVoidBody();
-		return If(condition, thenBranch, [], start.merge(statementEnd(thenBranch)));
+		var thenCount = parseVoidBody(), thenStart = lastSliceStart;
+		return b.emitIf(condition, thenStart, thenCount, 0, 0, start.merge(statementEndCol(thenStart, thenCount)));
 	}
 
 	/**
@@ -2407,25 +2501,38 @@ class Parser {
 	}
 
 	/** A final try statement yields its branch value; throwing branches already terminate. */
-	static function returnArrowValue(statements:Array<AstStatement>):Void {
-		if (statements.length == 0)
+	function returnArrowValue(start:Int, count:Int):Void {
+		if (count == 0)
 			return;
-		var index = statements.length - 1;
-		switch statements[index] {
-			case AnnotatedStatement(metadata, inner, span):
-				var wrapped = [inner];
-				returnArrowValue(wrapped);
-				statements[index] = AnnotatedStatement(metadata, wrapped[0], span);
-			case Expression(expression, span): statements[index] = Return(expression, span);
-			case Try(body, catches, _):
-				returnArrowValue(body);
-				for (clause in catches)
-					returnArrowValue(clause.statements);
+		var b = activeBuilder;
+		var lastId:AstStmtId = b.poolAt(start + count - 1);
+		returnArrowValueStmt(b, lastId);
+	}
+
+	static function returnArrowValueStmt(b:AstBodyBuilder, stmtId:AstStmtId):Void {
+		switch b.stmtKindAt(stmtId) {
+			case SAnnotatedStatement:
+				returnArrowValueStmt(b, b.stmtArg1At(stmtId));
+			case SExpression:
+				b.setStmtKind(stmtId, SReturn);
+			case STry:
+				var tryStart = b.stmtArg0At(stmtId), tryCount = b.stmtArg1At(stmtId);
+				if (tryCount > 0)
+					returnArrowValueStmt(b, b.poolAt(tryStart + tryCount - 1));
+				var meta = b.stmtArg2At(stmtId);
+				if (meta >= 0) {
+					var cStart = b.poolAt(meta), cCount = b.poolAt(meta + 1);
+					for (i in 0...cCount) {
+						var c = b.catchAt(cStart + i);
+						if (c.stmtsCount > 0)
+							returnArrowValueStmt(b, b.poolAt(c.stmtsStart + c.stmtsCount - 1));
+					}
+				}
 			default:
 		}
 	}
 
-	function applyStatementMetadata(target:Array<AstStatement>, first:Int, metadata:Array<Ast.AstMetadata>):Void {
+	function applyStatementMetadataTree(target:Array<AstStatement>, first:Int, metadata:Array<Ast.AstMetadata>):Void {
 		for (entry in metadata) {
 			var scoped = scopeMetadata(entry);
 			if (scoped != null)
@@ -2435,79 +2542,102 @@ class Parser {
 		}
 	}
 
-	/** The statements of one source statement (a `var` of several names makes one per name), appended to `target` once all parsed. */
-	function parseStatements(target:Array<AstStatement>):Void {
-		// Parse metadata before deciding whether this is a declaration or block, while retaining private access for typing.
+	function applyStatementMetadata(first:Int, metadata:Array<Ast.AstMetadata>):Void {
+		var b = activeBuilder;
+		for (entry in metadata) {
+			var scoped = scopeMetadata(entry);
+			if (scoped != null)
+				for (index in first...stmtStack.length) {
+					var inner = stmtStack[index];
+					stmtStack[index] = b.emitAnnotatedStmt(scoped, inner, entry.span.merge(b.stmtSpanAt(inner)));
+				}
+		}
+	}
+
+	/** The statements of one source statement (a `var` of several names makes one per name), pushed onto `stmtStack`. */
+	function parseStatements():Void {
+		var b = activeBuilder;
 		if (check(TokenKind.At)) {
-			var metadata = parseMetadata(), first = target.length;
-			parseStatements(target);
-			applyStatementMetadata(target, first, metadata);
+			var metadata = parseMetadata(), first = stmtStack.length;
+			parseStatements();
+			applyStatementMetadata(first, metadata);
 			return;
 		}
 		if (!check(TokenKind.Var) && !check(TokenKind.Final)) {
-			target.push(parseStatement());
+			stmtStack.push(parseStatement());
 			return;
 		}
 		var immutable = check(TokenKind.Final);
-		var start = spanOf(advance()), declarations = [];
+		var start = spanOf(advance()), first = stmtStack.length;
 		do {
 			var nameToken = consume(TokenKind.Identifier),
 				type = match(TokenKind.Colon) ? parseType() : null;
 			if (match(TokenKind.Assign)) {
-				var initializer = parseAnchoredExpression(textOf(nameToken) + "=");
-				var span = start.merge(expressionSpan(initializer));
-				declarations.push(VarDeclaration(textOf(nameToken), type, initializer, span, spanOf(nameToken)));
+				var initializer = parseAnchoredExpr(textOf(nameToken) + "=");
+				var span = start.merge(b.exprSpanAt(initializer));
+				stmtStack.push(b.emitVarDeclaration(textOf(nameToken), type, initializer, span, spanOf(nameToken)));
 				if (immutable)
 					finalLocals.set(spanOf(nameToken).start, true);
 			} else {
 				if (immutable) fail(current(), "Local final declarations require an initializer");
-				// Without an annotation, the typer takes the type from the first assignment, as Haxe does.
-				declarations.push(UninitializedDeclaration(textOf(nameToken), type == null ? InferredType : type,
+				stmtStack.push(b.emitUninitializedDecl(textOf(nameToken), type == null ? InferredType : type,
 					spanTo(start, previous()), spanOf(nameToken)));
 			}
 		} while (match(TokenKind.Comma));
-		var lastInitializer = switch declarations[declarations.length - 1] {
-			case VarDeclaration(_, _, initializer, _, _): initializer;
-			default: null;
-		};
-		var end = variableEnd(lastInitializer);
-		if (declarations.length > 0) {
-			var last = declarations.length - 1;
-			switch declarations[last] {
-				case VarDeclaration(name, type, initializer, _, nameSpan):
-					declarations[last] = VarDeclaration(name, type, initializer, start.merge(end), nameSpan);
-				case UninitializedDeclaration(name, type, _, nameSpan):
-					declarations[last] = UninitializedDeclaration(name, type, start.merge(end), nameSpan);
-				default:
-			}
-		}
-		for (declaration in declarations)
-			target.push(declaration);
+		var lastId = stmtStack[stmtStack.length - 1];
+		var lastInitializer:AstExprId = b.stmtKindAt(lastId) == SVarDeclaration ? b.stmtArg1At(lastId) : AstExprId.NONE;
+		var end = variableEndCol(lastInitializer);
+		if (stmtStack.length > first)
+			b.setStmtSpan(lastId, start.merge(end));
 	}
 
 	function parseExpression():AstExpression {
+		var prevBuilder = activeBuilder;
+		var b = prevBuilder == standaloneBuilder ? new AstBodyBuilder() : standaloneBuilder;
+		b.reset();
+		activeBuilder = b;
+		var savedStmtLen = stmtStack.length;
+		var savedExprLen = exprStack.length;
+		try {
+			var id = parseExpr();
+			var result = b.finish(0, 0).decodeExpression(id);
+			stmtStack.truncate(savedStmtLen);
+			exprStack.truncate(savedExprLen);
+			activeBuilder = prevBuilder;
+			return result;
+		} catch (error:Dynamic) {
+			stmtStack.truncate(savedStmtLen);
+			exprStack.truncate(savedExprLen);
+			activeBuilder = prevBuilder;
+			throw error;
+		}
+	}
+
+	function parseExpr():AstExprId {
+		var b = activeBuilder;
 		var expression = parseNullCoalesce();
 		if (match(TokenKind.Question)) {
 			var whenTrue = parseConditionalOperand();
 			consume(TokenKind.Colon);
 			var whenFalse = parseConditionalOperand();
-			expression = Conditional(expression, whenTrue, whenFalse,
-				expressionSpan(expression).merge(expressionSpan(whenFalse)));
+			expression = b.emitConditional(expression, whenTrue, whenFalse,
+				b.exprSpanAt(expression).merge(b.exprSpanAt(whenFalse)));
 		}
 		// `expression => pattern` in a case: an extractor, matching what `expression` gives for the value (`_`) against `pattern`.
 		if (patternDepth > 0 && check(TokenKind.Assign) && peekKind(1) == TokenKind.Greater) {
 			advance();
 			advance();
-			var pattern = parseExpression();
-			return Extractor(expression, pattern, expressionSpan(expression).merge(expressionSpan(pattern)));
+			var pattern = parseExpr();
+			return b.emitExtractor(expression, pattern, b.exprSpanAt(expression).merge(b.exprSpanAt(pattern)));
 		}
 		if (check(TokenKind.Assign) && peekKind(1) != TokenKind.Greater) {
 			advance();
-			var value = parseExpression(),
-				span = expressionSpan(expression).merge(expressionSpan(value));
-			expression = switch expression {
-				case Variable(name, _) if (patternDepth > 0): Capture(name, value, span);
-				default: AssignmentValue(storeTo(expression, value, span,
+			var value = parseExpr(),
+				span = b.exprSpanAt(expression).merge(b.exprSpanAt(value));
+			expression = if (patternDepth > 0 && b.exprKindAt(expression) == KVariable) {
+				b.emitCapture(b.stringAt(b.exprArg0At(expression)), value, span);
+			} else {
+				b.emitAssignmentValue(storeTo(expression, value, span,
 					"Assignment expression target must be a variable, field, or array element"), span);
 			};
 		}
@@ -2518,120 +2648,140 @@ class Parser {
 			|| assignment == TokenKind.AndAssign
 			|| assignment == TokenKind.OrAssign || assignment == TokenKind.XorAssign) {
 			advance();
-			var value = parseExpression(),
-				span = expressionSpan(expression).merge(expressionSpan(value)),
-				stable = AssignmentTarget.stabilize(expression, span, expressionSpan, temporaries),
-				target = stable.target;
+			var value = parseExpr(),
+				span = b.exprSpanAt(expression).merge(b.exprSpanAt(value)),
+				bindings:Array<AstStmtId> = [],
+				target = AssignmentTarget.stabilizeColumnar(b, expression, span, temporaries, bindings);
 			var assigned = switch assignment {
-				case PlusAssign: Add(target, value, span);
-				case MinusAssign: Sub(target, value, span);
-				case StarAssign: Mul(target, value, span);
-				case SlashAssign: Div(target, value, span);
-				case PercentAssign: Mod(target, value, span);
-				case AndAssign: BitAnd(target, value, span);
-				case OrAssign: BitOr(target, value, span);
-				case XorAssign: BitXor(target, value, span);
+				case PlusAssign: b.emitBinary(KAdd, target, value, span);
+				case MinusAssign: b.emitBinary(KSub, target, value, span);
+				case StarAssign: b.emitBinary(KMul, target, value, span);
+				case SlashAssign: b.emitBinary(KDiv, target, value, span);
+				case PercentAssign: b.emitBinary(KMod, target, value, span);
+				case AndAssign: b.emitBinary(KBitAnd, target, value, span);
+				case OrAssign: b.emitBinary(KBitOr, target, value, span);
+				case XorAssign: b.emitBinary(KBitXor, target, value, span);
 				default: value;
 			};
-			expression = assignmentValue(stable.bindings, storeTo(target, assigned, span,
+			expression = assignmentValueCol(b, bindings, storeTo(target, assigned, span,
 				"Assignment expression target must be a variable, field, or array element", true), span);
 		}
 		return expression;
 	}
 
 	/** The store of `value` to `target`, a variable, field or array element, as an assignment statement. */
-	function storeTo(target:AstExpression, value:AstExpression, span:SourceSpan, message:String,
-			compound:Bool = false):AstStatement
-		return switch target {
-			case Variable(name, _): Assignment(name, value, span, compound);
-			case Index(array, offset, _): IndexAssignment(array, offset, value, span);
-			case Member(object, field, _): FieldAssignment(object, field, value, span);
-			default: throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message,
-				expressionSpan(target)));
+	function storeTo(target:AstExprId, value:AstExprId, span:SourceSpan, message:String,
+			compound:Bool = false):AstStmtId {
+		var b = activeBuilder;
+		return switch b.exprKindAt(target) {
+			case KVariable:
+				b.emitAssignment(b.stringAt(b.exprArg0At(target)), value, span, compound);
+			case KIndex:
+				b.emitIndexAssignment(b.exprArg0At(target), b.exprArg1At(target), value, span);
+			case KMember:
+				b.emitFieldAssignment(b.exprArg0At(target), b.stringAt(b.exprArg1At(target)), value, span);
+			default:
+				throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, b.exprSpanAt(target)));
 		};
+	}
 
 	/** `store` as a value, after the bindings that make its target stable (`AssignmentTarget`). */
-	static function assignmentValue(bindings:Array<AstStatement>, store:AstStatement, span:SourceSpan):AstExpression
-		return bindings.length == 0 ? AssignmentValue(store, span) : BlockExpression(bindings,
-			AssignmentValue(store, span), span);
+	static function assignmentValueCol(b:AstBodyBuilder, bindings:Array<AstStmtId>, store:AstStmtId,
+			span:SourceSpan):AstExprId {
+		var val = b.emitAssignmentValue(store, span);
+		if (bindings.length == 0)
+			return val;
+		var start = b.reservePool(bindings.length);
+		for (i in 0...bindings.length)
+			b.setPool(start + i, bindings[i]);
+		return b.emitBlockExpression(start, bindings.length, val, span);
+	}
 
-	function parseNullCoalesce():AstExpression {
+	function parseNullCoalesce():AstExprId {
+		var b = activeBuilder;
 		var expression = parseOr();
 		if (check(TokenKind.Dot) && peekKind(1) == TokenKind.Dot && peekKind(2) == TokenKind.Dot) {
 			advance();
 			advance();
 			advance();
 			var end = parseOr();
-			expression = Range(expression, end, expressionSpan(expression).merge(expressionSpan(end)));
+			expression = b.emitRange(expression, end, b.exprSpanAt(expression).merge(b.exprSpanAt(end)));
 		}
 		if (match(TokenKind.NullCoalesce)) {
 			var fallback = parseNullCoalesce(),
-				span = expressionSpan(expression).merge(expressionSpan(fallback)),
+				exprSpan = b.exprSpanAt(expression),
+				span = exprSpan.merge(b.exprSpanAt(fallback)),
 				localName = '$' + 'null-coalesce:${span.start}',
-				local = Variable(localName, expressionSpan(expression));
-			return BlockExpression([
-				VarDeclaration(localName, null, expression, expressionSpan(expression), expressionSpan(expression))
-			],
-				Conditional(Equal(local, NullLiteral(expressionSpan(local)), expressionSpan(local)), fallback, local,
-				span), span);
+				local = b.emitVariable(localName, exprSpan),
+				decl = b.emitVarDeclaration(localName, null, expression, exprSpan, exprSpan),
+				stmtStart = b.pushPool1(decl),
+				cond = b.emitBinary(KEqual, local, b.emitNullLiteral(exprSpan), exprSpan),
+				res = b.emitConditional(cond, fallback, local, span);
+			return b.emitBlockExpression(stmtStart, 1, res, span);
 		}
 		return expression;
 	}
 
-	function parseOr():AstExpression {
+	function parseOr():AstExprId {
+		var b = activeBuilder;
 		var expression = parseAnd();
 		while (match(TokenKind.OrOr)) {
 			var right = parseAnd(),
-				span = expressionSpan(expression).merge(expressionSpan(right));
-			expression = Or(expression, right, span);
+				span = b.exprSpanAt(expression).merge(b.exprSpanAt(right));
+			expression = b.emitBinary(KOr, expression, right, span);
 		}
 		return expression;
 	}
 
-	function parseAnd():AstExpression {
+	function parseAnd():AstExprId {
+		var b = activeBuilder;
 		var expression = parseComparison();
 		while (match(TokenKind.AndAnd)) {
 			var right = parseComparison(),
-				span = expressionSpan(expression).merge(expressionSpan(right));
-			expression = And(expression, right, span);
+				span = b.exprSpanAt(expression).merge(b.exprSpanAt(right));
+			expression = b.emitBinary(KAnd, expression, right, span);
 		}
 		return expression;
 	}
 
-	function parseBitOr():AstExpression {
+	function parseBitOr():AstExprId {
+		var b = activeBuilder;
 		var expression = parseBitXor();
 		while (match(TokenKind.Pipe)) {
 			var right = parseBitXor();
-			expression = BitOr(expression, right, expressionSpan(expression).merge(expressionSpan(right)));
+			expression = b.emitBinary(KBitOr, expression, right, b.exprSpanAt(expression).merge(b.exprSpanAt(right)));
 		}
 		return expression;
 	}
 
-	function parseBitXor():AstExpression {
+	function parseBitXor():AstExprId {
+		var b = activeBuilder;
 		var expression = parseBitAnd();
 		while (match(TokenKind.Caret)) {
 			var right = parseBitAnd();
-			expression = BitXor(expression, right, expressionSpan(expression).merge(expressionSpan(right)));
+			expression = b.emitBinary(KBitXor, expression, right, b.exprSpanAt(expression).merge(b.exprSpanAt(right)));
 		}
 		return expression;
 	}
 
-	function parseBitAnd():AstExpression {
+	function parseBitAnd():AstExprId {
+		var b = activeBuilder;
 		var expression = parseShift();
 		while (match(TokenKind.Ampersand)) {
 			var right = parseShift();
-			expression = BitAnd(expression, right, expressionSpan(expression).merge(expressionSpan(right)));
+			expression = b.emitBinary(KBitAnd, expression, right, b.exprSpanAt(expression).merge(b.exprSpanAt(right)));
 		}
 		return expression;
 	}
 
-	function parseComparison():AstExpression {
+	function parseComparison():AstExprId {
+		var b = activeBuilder;
 		var expression = parseBitOr();
 		// `is` is a word only here, after a value and before a type, so it stays usable as a name.
 		if (check(TokenKind.Identifier) && textOf(current()) == "is" && isNameToken(peekKind(1))) {
 			advance();
 			var name = parseQualifiedName(), type = NamedType(widthAlias(name) ?? name);
-			return IsType(expression, type, expressionSpan(expression).merge(spanOf(previous())));
+			return b.emitIsType(expression, type, b.exprSpanAt(expression).merge(spanOf(previous())));
 		}
 		// The `<` of `<<=` (and the `>` of `>>=`, `>>>=`) starts a compound assignment, not a comparison.
 		if ((check(TokenKind.Less) || check(TokenKind.LessEqual) || check(TokenKind.Greater)
@@ -2644,20 +2794,21 @@ class Parser {
 				operation = TokenKind.GreaterEqual;
 			}
 			var right = parseBitOr();
-			var span = expressionSpan(expression).merge(expressionSpan(right));
+			var span = b.exprSpanAt(expression).merge(b.exprSpanAt(right));
 			expression = switch operation {
-				case TokenKind.Less: Less(expression, right, span);
-				case TokenKind.LessEqual: LessEqual(expression, right, span);
-				case TokenKind.Greater: Greater(expression, right, span);
-				case TokenKind.GreaterEqual: GreaterEqual(expression, right, span);
-				case TokenKind.NotEqual: NotEqual(expression, right, span);
-				default: Equal(expression, right, span);
+				case TokenKind.Less: b.emitBinary(KLess, expression, right, span);
+				case TokenKind.LessEqual: b.emitBinary(KLessEqual, expression, right, span);
+				case TokenKind.Greater: b.emitBinary(KGreater, expression, right, span);
+				case TokenKind.GreaterEqual: b.emitBinary(KGreaterEqual, expression, right, span);
+				case TokenKind.NotEqual: b.emitBinary(KNotEqual, expression, right, span);
+				default: b.emitBinary(KEqual, expression, right, span);
 			}
 		}
 		return expression;
 	}
 
-	function parseShift():AstExpression {
+	function parseShift():AstExprId {
+		var b = activeBuilder;
 		var expression = parseAdditive();
 		while ((isAdjacentPair(TokenKind.Less) || isAdjacentPair(TokenKind.Greater)) && shiftAssignmentKind() < 0) {
 			var leftShift = check(TokenKind.Less),
@@ -2667,9 +2818,10 @@ class Parser {
 			if (unsigned)
 				advance();
 			var right = parseAdditive(),
-				span = expressionSpan(expression).merge(expressionSpan(right));
-			expression = leftShift ? ShiftLeft(expression, right,
-				span) : unsigned ? UnsignedShiftRight(expression, right, span) : ShiftRight(expression, right, span);
+				span = b.exprSpanAt(expression).merge(b.exprSpanAt(right));
+			expression = leftShift ? b.emitBinary(KShiftLeft, expression, right,
+				span) : unsigned ? b.emitBinary(KUnsignedShiftRight, expression, right,
+				span) : b.emitBinary(KShiftRight, expression, right, span);
 		}
 		return expression;
 	}
@@ -2697,35 +2849,38 @@ class Parser {
 		return isAdjacentPair(kind) && peekKind(2) == kind
 			&& endOf(ahead(1)) == startOf(ahead(2));
 
-	function parseAdditive():AstExpression {
+	function parseAdditive():AstExprId {
+		var b = activeBuilder;
 		var expression = parseMultiplicative();
 		while (check(TokenKind.Plus) || check(TokenKind.Minus)) {
 			var operation = kindOf(advance());
 			var right = parseMultiplicative();
-			var span = expressionSpan(expression).merge(expressionSpan(right));
-			expression = operation == TokenKind.Plus ? Add(expression, right, span) : Sub(expression, right, span);
+			var span = b.exprSpanAt(expression).merge(b.exprSpanAt(right));
+			expression = b.emitBinary(operation == TokenKind.Plus ? KAdd : KSub, expression, right, span);
 		}
 		return expression;
 	}
 
-	function parseMultiplicative():AstExpression {
+	function parseMultiplicative():AstExprId {
+		var b = activeBuilder;
 		var expression = parseModulo();
 		while (check(TokenKind.Star) || check(TokenKind.Slash)) {
 			var operation = kindOf(advance()),
 				right = parseModulo(),
-				span = expressionSpan(expression).merge(expressionSpan(right));
-			expression = operation == TokenKind.Star ? Mul(expression, right, span) : Div(expression, right, span);
+				span = b.exprSpanAt(expression).merge(b.exprSpanAt(right));
+			expression = b.emitBinary(operation == TokenKind.Star ? KMul : KDiv, expression, right, span);
 		}
 		return expression;
 	}
 
 	/** `%` binds tighter than `*` and `/` in Haxe: `a * b % c` is `a * (b % c)`. */
-	function parseModulo():AstExpression {
+	function parseModulo():AstExprId {
+		var b = activeBuilder;
 		var expression = parsePrimary();
 		while (match(TokenKind.Percent)) {
 			var right = parsePrimary(),
-				span = expressionSpan(expression).merge(expressionSpan(right));
-			expression = Mod(expression, right, span);
+				span = b.exprSpanAt(expression).merge(b.exprSpanAt(right));
+			expression = b.emitBinary(KMod, expression, right, span);
 		}
 		return expression;
 	}
@@ -2749,21 +2904,22 @@ class Parser {
 		}
 	}
 
-	function parsePrimary():AstExpression {
+	function parsePrimary():AstExprId {
+		var b = activeBuilder;
 		if (match(TokenKind.Backslash))
-			return parseKeyPathLiteral(spanOf(previous()));
+			return parseKeyPathLiteralCol(spanOf(previous()));
 		if (recovering && isExpressionTerminator(kindOf(current()))) {
 			var span = new SourceSpan(spanOf(current()).file, startOf(current()), startOf(current()));
 			recordRecoveryDiagnostic(new compiler.core.Diagnostic(DiagnosticCode.SYNTAX_ERROR, "Expected expression",
 				span));
-			return ErrorExpression(span);
+			return b.emitErrorExpr(span);
 		}
 		if (check(TokenKind.At)) {
 			var metadata = parseMetadata(), expression = parsePrimary();
 			for (entry in metadata) {
 				var scoped = scopeMetadata(entry);
 				if (scoped != null)
-					expression = AnnotatedExpression(scoped, expression, entry.span.merge(expressionSpan(expression)));
+					expression = b.emitAnnotatedExpr(scoped, expression, entry.span.merge(b.exprSpanAt(expression)));
 			}
 			return expression;
 		}
@@ -2775,33 +2931,34 @@ class Parser {
 				return parseTryExpression(start);
 			// A prefix operator, as `!` is: `try a() + 1` adds to the value, `try read(path).mapErr(f)` converts the error first.
 			var value = parsePrimary();
-			return Propagate(value, start.merge(expressionSpan(value)));
+			return b.emitPropagate(value, start.merge(b.exprSpanAt(value)));
 		}
 		if (match(TokenKind.Throw)) {
-			var start = spanOf(previous()), value = parseExpression();
-			return ThrowExpression(value, start.merge(expressionSpan(value)));
+			var start = spanOf(previous()), value = parseExpr();
+			return b.emitThrowExpr(value, start.merge(b.exprSpanAt(value)));
 		}
 		if (match(TokenKind.Break))
-			return BreakExpression(spanOf(previous()));
+			return b.emitBreakExpr(spanOf(previous()));
 		if (match(TokenKind.Continue))
-			return ContinueExpression(spanOf(previous()));
+			return b.emitContinueExpr(spanOf(previous()));
 		if (check(TokenKind.Identifier) && textOf(current()) == "cast") {
 			var start = spanOf(advance());
 			if (check(TokenKind.LeftParen) && parenthesesHoldTypedCast()) {
 				advance();
-				var value = parseExpression();
+				var value = parseExpr();
 				consume(TokenKind.Comma);
 				var target = parseType(), end = spanOf(consume(TokenKind.RightParen));
-				return parsePostfix(Cast(value, target, start.merge(end)));
+				return parsePostfix(b.emitCast(value, target, start.merge(end)));
 			}
 			// An unsafe cast takes the whole expression to its right, as in Haxe: `cast (x) % 2` casts `(x) % 2`.
-			var value = parseExpression();
-			return Cast(value, null, start.merge(expressionSpan(value)));
+			var value = parseExpr();
+			return b.emitCast(value, null, start.merge(b.exprSpanAt(value)));
 		}
 		if (match(TokenKind.Function)) {
 			var start = spanOf(previous()), identity = openLambda();
 			consume(TokenKind.LeftParen);
-			var arguments:Array<AstArgument> = [];
+			var arguments:Array<AstBodyArgument> = [],
+				argTypesForSig:Array<AstArgument> = [];
 			if (!check(TokenKind.RightParen))
 				do {
 					var metadata = parseArgumentMetadata(),
@@ -2809,60 +2966,62 @@ class Parser {
 						optional = match(TokenKind.Question),
 						argument = consume(TokenKind.Identifier),
 						type = restType(rest, match(TokenKind.Colon) ? parseType() : InferredType),
-						defaultValue = match(TokenKind.Assign) ? parseExpression() : null;
-					arguments.push({
+						defaultValue:AstExprId = match(TokenKind.Assign) ? parseExpr() : AstExprId.NONE,
+						argSpan = spanBetween(argument, previous()),
+						argNameSpan = spanOf(argument),
+						esc:Null<Bool> = escapingByDefault ? true : null;
+					arguments.push(new AstBodyArgument(b.internString(textOf(argument)), b.internType(type),
+						b.pushExtraSpan(argSpan), b.pushExtraSpan(argNameSpan), optional, defaultValue, -1, null,
+						metadata, AstBodyBuilder.encodeOptBool(esc)));
+					argTypesForSig.push({
 						name: textOf(argument),
 						type: type,
-						span: spanBetween(argument, previous()),
-						nameSpan: spanOf(argument),
+						span: argSpan,
+						nameSpan: argNameSpan,
 						optional: optional,
-						defaultValue: defaultValue,
+						defaultValue: defaultValue == AstExprId.NONE ? null : EmptyExpression(argSpan),
 						metadata: metadata,
-						escapesByDefault: escapingByDefault ? true : null
+						escapesByDefault: esc
 					});
 				} while (match(TokenKind.Comma));
-			rejectEarlyRest(arguments);
+			rejectEarlyRest(argTypesForSig);
 			consume(TokenKind.RightParen);
 			var result = match(TokenKind.Colon) ? parseType() : null,
-				body = parseAnonymousFunctionBody(),
-				end = body.length == 0 ? spanOf(previous()) : statementSpan(body[body.length - 1]),
+				bodyCount = parseAnonymousFunctionBody(),
+				bodyStart = lastSliceStart,
+				end = statementEndCol(bodyStart, bodyCount),
 				span = start.merge(end);
 			closeLambda();
+			var lamId = b.emitLambda(arguments, bodyStart, bodyCount, identity, span);
 			if (result == null)
-				return Lambda(arguments, body, identity, span);
+				return lamId;
 			// Lambda carries no result type; bind it through a typed local like a named local function.
 			var name = "$typedLambda@" + identity;
-			return BlockExpression([
-				VarDeclaration(name, localFunctionType(arguments, result), Lambda(arguments, body, identity, span),
-					span, span)
-			], Variable(name, span), span);
+			var decl = b.emitVarDeclaration(name, localFunctionType(argTypesForSig, result), lamId, span, span);
+			return b.emitBlockExpression(b.pushPool1(decl), 1, b.emitVariable(name, span), span);
 		}
 		if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Arrow) {
 			var argument = advance(),
 				start = spanOf(argument),
 				identity = openLambda();
 			advance();
-			var arguments:Array<AstArgument> = [
-				{
-					name: textOf(argument),
-					type: InferredType,
-					span: spanOf(argument),
-					nameSpan: spanOf(argument),
-					optional: false,
-					defaultValue: null,
-					escapesByDefault: escapingByDefault ? true : null
-				}
-			],
-				body = parseArrowFunctionBody();
+			var argSpanId = b.pushExtraSpan(start),
+				esc:Null<Bool> = escapingByDefault ? true : null,
+				arguments:Array<AstBodyArgument> = [
+					new AstBodyArgument(b.internString(textOf(argument)), b.internType(InferredType), argSpanId,
+						argSpanId, false, AstExprId.NONE, -1, null, null, AstBodyBuilder.encodeOptBool(esc))
+				],
+				bodyCount = parseArrowFunctionBody(),
+				bodyStart = lastSliceStart;
 			closeLambda();
-			return Lambda(arguments, body, identity,
-				start.merge(body.length == 0 ? spanOf(previous()) : statementSpan(body[body.length - 1])));
+			return b.emitLambda(arguments, bodyStart, bodyCount, identity,
+				start.merge(statementEndCol(bodyStart, bodyCount)));
 		}
 		if (match(TokenKind.If)) {
 			var start = spanOf(previous()),
 				statementForm = position - 1 == statementIfStart;
 			consume(TokenKind.LeftParen);
-			var condition = parseExpression();
+			var condition = parseExpr();
 			consume(TokenKind.RightParen);
 			var whenTrue = parseIfValueBranch(statementForm);
 			match(TokenKind.Semicolon);
@@ -2871,24 +3030,24 @@ class Parser {
 			if (statementForm && check(TokenKind.If))
 				statementIfStart = position;
 			var whenFalse = parseIfValueBranch(statementForm);
-			return Conditional(condition, whenTrue, whenFalse, start.merge(expressionSpan(whenFalse)));
+			return b.emitConditional(condition, whenTrue, whenFalse, start.merge(b.exprSpanAt(whenFalse)));
 		}
 		if (match(TokenKind.Minus)) {
 			var start = spanOf(previous());
 			if (match(TokenKind.Integer)) {
 				var token = previous();
-				return parsePostfix(integerLiteral(token, true, spanTo(start, token)));
+				return parsePostfix(integerLiteralCol(token, true, spanTo(start, token)));
 			}
 			var value = parsePrimary();
-			return Negate(value, start.merge(expressionSpan(value)));
+			return b.emitUnary(KNegate, value, start.merge(b.exprSpanAt(value)));
 		}
 		if (match(TokenKind.Not)) {
 			var start = spanOf(previous()), value = parsePrimary();
-			return Not(value, start.merge(expressionSpan(value)));
+			return b.emitUnary(KNot, value, start.merge(b.exprSpanAt(value)));
 		}
 		if (match(TokenKind.BitNot)) {
 			var start = spanOf(previous()), value = parsePrimary();
-			return BitXor(value, IntegerLiteral(-1, start), start.merge(expressionSpan(value)));
+			return b.emitBinary(KBitXor, value, b.emitIntLiteral(-1, start), start.merge(b.exprSpanAt(value)));
 		}
 		if (match(TokenKind.Increment) || match(TokenKind.Decrement)) {
 			// Prefix `++x`/`--x` update the target and evaluate to its new value (a setter's result, as Haxe's),
@@ -2897,44 +3056,43 @@ class Parser {
 			var start = spanOf(previous()),
 				delta = kindOf(previous()) == TokenKind.Increment ? 1 : -1,
 				target = parsePrimary(),
-				span = start.merge(expressionSpan(target)),
-				stabilized = AssignmentTarget.stabilize(target, span, expressionSpan, temporaries),
-				bindings = stabilized.bindings;
-			target = stabilized.target;
-			return assignmentValue(bindings, storeTo(target, Add(target, IntegerLiteral(delta, start), span), span,
-				"Prefix increment target must be a variable, field, or array element", true), span);
+				span = start.merge(b.exprSpanAt(target)),
+				bindings:Array<AstStmtId> = [];
+			target = AssignmentTarget.stabilizeColumnar(b, target, span, temporaries, bindings);
+			return assignmentValueCol(b, bindings,
+				storeTo(target, b.emitBinary(KAdd, target, b.emitIntLiteral(delta, start), span), span,
+					"Prefix increment target must be a variable, field, or array element", true),
+				span);
 		}
 		if (match(TokenKind.Integer)) {
 			var token = previous();
-			return parsePostfix(integerLiteral(token, false, spanOf(token)));
+			return parsePostfix(integerLiteralCol(token, false, spanOf(token)));
 		}
 		if (match(TokenKind.Float))
-			return parsePostfix(FloatLiteral(Std.parseFloat(normalizeNumericLiteral(textOf(previous()))),
+			return parsePostfix(b.emitFloatLiteral(Std.parseFloat(normalizeNumericLiteral(textOf(previous()))),
 				spanOf(previous())));
 		if (match(TokenKind.StringLiteral))
-			return parsePostfix(parseStringExpression(previous()));
+			return parsePostfix(parseStringExpressionCol(previous()));
 		if (match(TokenKind.RegexLiteral)) {
 			var token = previous(),
+				tokSpan = spanOf(token),
 				delimiter = textOf(token).lastIndexOf("/"),
 				pattern = StringTools.replace(textOf(token).substring(2, delimiter), "\\/", "/"),
 				options = textOf(token).substring(delimiter + 1);
-			return parsePostfix(New(StdlibNames.EREG, [
-				StringLiteral(pattern, spanOf(token)),
-				StringLiteral(options, spanOf(token))
-			],
-				spanOf(token)));
+			var argsStart = b.pushPool2(b.emitStringLiteral(pattern, tokSpan), b.emitStringLiteral(options, tokSpan));
+			return parsePostfix(b.emitNew(StdlibNames.EREG, argsStart, 2, tokSpan));
 		}
 		if (match(TokenKind.BoolTrue))
-			return parsePostfix(BoolLiteral(true, spanOf(previous())));
+			return parsePostfix(b.emitBoolLiteral(true, spanOf(previous())));
 		if (match(TokenKind.BoolFalse))
-			return parsePostfix(BoolLiteral(false, spanOf(previous())));
+			return parsePostfix(b.emitBoolLiteral(false, spanOf(previous())));
 		if (match(TokenKind.LeftBracket)) {
-			var start = spanOf(previous()), values = [];
+			var start = spanOf(previous());
 			if (match(TokenKind.For)) {
 				consume(TokenKind.LeftParen);
 				var keyToken = consume(TokenKind.Identifier),
 					keyName = textOf(keyToken),
-					valueName = null,
+					valueName:Null<String> = null,
 					valueSpan:Null<SourceSpan> = null;
 				if (match(TokenKind.Assign)) {
 					consume(TokenKind.Greater);
@@ -2943,63 +3101,73 @@ class Parser {
 					valueSpan = spanOf(valueToken);
 				}
 				consume(TokenKind.In);
-				var iterable = parseExpression();
+				var iterable = parseExpr();
 				consume(TokenKind.RightParen);
-				var condition = null;
+				var condition:AstExprId = AstExprId.NONE;
 				if (match(TokenKind.If)) {
 					consume(TokenKind.LeftParen);
-					condition = parseExpression();
+					condition = parseExpr();
 					consume(TokenKind.RightParen);
 				}
 				var value = parseComprehensionValue();
-				if (condition != null && check(TokenKind.Else)) {
+				if (condition != AstExprId.NONE && check(TokenKind.Else)) {
 					value = parseComprehensionElse(condition, value);
-					condition = null;
+					condition = AstExprId.NONE;
 				}
 				if (match(TokenKind.Assign)) {
 					consume(TokenKind.Greater);
 					var mapValue = parseComprehensionValue(),
 						end = spanOf(consume(TokenKind.RightBracket));
-					return parsePostfix(MapComprehension(keyName, valueName, iterable, condition, value, mapValue,
+					return parsePostfix(b.emitMapComprehension(keyName, valueName, iterable, condition, value, mapValue,
 						start.merge(end), spanOf(keyToken), valueSpan));
 				}
 				var end = spanOf(consume(TokenKind.RightBracket));
-				return parsePostfix(ArrayComprehension(keyName, valueName, iterable, condition, value, false,
+				return parsePostfix(b.emitArrayComprehension(keyName, valueName, iterable, condition, value, false,
 					start.merge(end), spanOf(keyToken), valueSpan));
 			}
+			var valMark = exprStack.length;
 			if (!check(TokenKind.RightBracket)) {
-				var first = parseExpression();
+				var first = parseExpr();
 				if (match(TokenKind.Assign)) {
 					consume(TokenKind.Greater);
-					var entries = [], value = parseExpression();
-					entries.push({key: first, value: value, span: expressionSpan(first).merge(expressionSpan(value))});
+					var value = parseExpr();
+					var entryKeys:Array<AstExprId> = [first],
+						entryVals:Array<AstExprId> = [value],
+						entrySpans:Array<Int> = [b.pushExtraSpan(b.exprSpanAt(first).merge(b.exprSpanAt(value)))];
 					while (match(TokenKind.Comma)) {
 						if (check(TokenKind.RightBracket))
 							break;
-						var key = parseExpression();
+						var key = parseExpr();
 						consume(TokenKind.Assign);
 						consume(TokenKind.Greater);
-						var entryValue = parseExpression();
-						entries.push({
-							key: key,
-							value: entryValue,
-							span: expressionSpan(key).merge(expressionSpan(entryValue))
-						});
+						var entryValue = parseExpr();
+						entryKeys.push(key);
+						entryVals.push(entryValue);
+						entrySpans.push(b.pushExtraSpan(b.exprSpanAt(key).merge(b.exprSpanAt(entryValue))));
 					}
 					var end = spanOf(consume(TokenKind.RightBracket));
-					return parsePostfix(MapLiteral(entries, start.merge(end)));
+					var eCount = entryKeys.length;
+					var eStart = b.reservePool(eCount * 3);
+					for (i in 0...eCount) {
+						b.setPool(eStart + i * 3, entryKeys[i]);
+						b.setPool(eStart + i * 3 + 1, entryVals[i]);
+						b.setPool(eStart + i * 3 + 2, entrySpans[i]);
+					}
+					return parsePostfix(b.emitMapLiteral(eStart, eCount, start.merge(end)));
 				}
-				values.push(first);
+				exprStack.push(first);
 				while (match(TokenKind.Comma))
 					if (!check(TokenKind.RightBracket))
-						values.push(parseExpression());
+						exprStack.push(parseExpr());
 			}
 			var end = spanOf(consume(TokenKind.RightBracket));
-			return parsePostfix(ArrayLiteral(values, start.merge(end)));
+			var vCount = exprStack.length - valMark;
+			var vStart = b.pushPoolExprs(exprStack, valMark);
+			return parsePostfix(b.emitArrayLiteral(vStart, vCount, start.merge(end)));
 		}
 		if (check(TokenKind.Identifier) && textOf(current()) == "null") {
 			var nullToken = advance();
-			return parsePostfix(NullLiteral(spanOf(nullToken)));
+			return parsePostfix(b.emitNullLiteral(spanOf(nullToken)));
 		}
 		if (match(TokenKind.New)) {
 			var start = spanOf(previous());
@@ -3011,15 +3179,15 @@ class Parser {
 				if (typeArguments.length > 0) {
 					if (typeArguments.length != 1)
 						fail(previous(), 'List expects 1 type argument, got ${typeArguments.length}');
-					return parsePostfix(NewArray(typeArguments[0], IntegerLiteral(0, end), start.merge(end)));
+					return parsePostfix(b.emitNewArray(typeArguments[0], b.emitIntLiteral(0, end), start.merge(end)));
 				}
-				return parsePostfix(ArrayLiteral([], start.merge(end)));
+				return parsePostfix(b.emitArrayLiteral(0, 0, start.merge(end)));
 			}
 			if (check(TokenKind.Identifier) && textOf(current()) == "Array") {
 				advance();
 				if (match(TokenKind.LeftParen)) {
 					var end = spanOf(consume(TokenKind.RightParen));
-					return parsePostfix(ArrayLiteral([], start.merge(end)));
+					return parsePostfix(b.emitArrayLiteral(0, 0, start.merge(end)));
 				}
 				consume(TokenKind.Less);
 				var element = parseType();
@@ -3027,17 +3195,17 @@ class Parser {
 				consume(TokenKind.LeftParen);
 				if (check(TokenKind.RightParen)) {
 					var end = spanOf(advance());
-					return parsePostfix(NewArray(element, IntegerLiteral(0, end), start.merge(end)));
+					return parsePostfix(b.emitNewArray(element, b.emitIntLiteral(0, end), start.merge(end)));
 				}
-				var length = parseExpression();
+				var length = parseExpr();
 				var end = spanOf(consume(TokenKind.RightParen));
-				return parsePostfix(NewArray(element, length, start.merge(end)));
+				return parsePostfix(b.emitNewArray(element, length, start.merge(end)));
 			}
 			if (check(TokenKind.Identifier) && textOf(current()) == "Map") {
 				advance();
 				if (match(TokenKind.LeftParen)) {
 					var end = spanOf(consume(TokenKind.RightParen));
-					return parsePostfix(MapLiteral([], start.merge(end)));
+					return parsePostfix(b.emitMapLiteral(0, 0, start.merge(end)));
 				}
 				consume(TokenKind.Less);
 				var key = parseType();
@@ -3046,15 +3214,15 @@ class Parser {
 				consume(TokenKind.Greater);
 				consume(TokenKind.LeftParen);
 				var end = spanOf(consume(TokenKind.RightParen));
-				return parsePostfix(NewMap(key, value, start.merge(end)));
+				return parsePostfix(b.emitNewMap(key, value, start.merge(end)));
 			}
 			var typeName = parseQualifiedName();
 			var typeArguments = parseTypeArguments();
 			consume(TokenKind.LeftParen);
-			var arguments = parseCallArguments(typeName);
+			var argCount = parseCallArguments(typeName), argStart = lastSliceStart;
 			var end = spanOf(consume(TokenKind.RightParen));
-			return parsePostfix(typeArguments.length == 0 ? New(typeName, arguments,
-				start.merge(end)) : NewGeneric(typeName, typeArguments, arguments, start.merge(end)));
+			return parsePostfix(typeArguments.length == 0 ? b.emitNew(typeName, argStart, argCount,
+				start.merge(end)) : b.emitNewGeneric(typeName, typeArguments, argStart, argCount, start.merge(end)));
 		}
 		if (check(TokenKind.LeftParen)) {
 			var saved = position,
@@ -3062,17 +3230,18 @@ class Parser {
 				isLambda = parenthesizedLambdaAhead();
 			if (!isLambda) {
 				advance();
-				var grouped = parseExpression();
+				var grouped = parseExpr();
 				if (match(TokenKind.Colon)) {
 					var target = parseType(),
 						end = spanOf(consume(TokenKind.RightParen));
-					grouped = CheckType(grouped, target, start.merge(end));
+					grouped = b.emitCheckType(grouped, target, start.merge(end));
 				} else
 					consume(TokenKind.RightParen);
 				return parsePostfix(grouped);
 			}
+			var savedBody = b.pushMark();
 			advance();
-			var arguments:Array<AstArgument> = [];
+			var arguments:Array<AstBodyArgument> = [];
 			if (!check(TokenKind.RightParen)) {
 				do {
 					var optional = match(TokenKind.Question),
@@ -3080,31 +3249,28 @@ class Parser {
 						nameToken = consume(TokenKind.Identifier),
 						argumentName = textOf(nameToken);
 					var argumentType = match(TokenKind.Colon) ? parseType() : InferredType,
-						defaultValue = match(TokenKind.Assign) ? parseExpression() : null;
-					arguments.push({
-						name: argumentName,
-						type: argumentType,
-						span: spanTo(argumentStart, previous()),
-						nameSpan: spanOf(nameToken),
-						optional: optional,
-						defaultValue: defaultValue,
-						escapesByDefault: escapingByDefault ? true : null
-					});
+						defaultValue:AstExprId = match(TokenKind.Assign) ? parseExpr() : AstExprId.NONE,
+						esc:Null<Bool> = escapingByDefault ? true : null;
+					arguments.push(new AstBodyArgument(b.internString(argumentName), b.internType(argumentType),
+						b.pushExtraSpan(spanTo(argumentStart, previous())), b.pushExtraSpan(spanOf(nameToken)),
+						optional, defaultValue, -1, null, null, AstBodyBuilder.encodeOptBool(esc)));
 				} while (match(TokenKind.Comma));
 			}
 			consume(TokenKind.RightParen);
 			if (match(TokenKind.Arrow)) {
-				var identity = openLambda(), body = parseArrowFunctionBody();
+				b.dropMark(savedBody);
+				var identity = openLambda(), bodyCount = parseArrowFunctionBody(), bodyStart = lastSliceStart;
 				closeLambda();
-				return Lambda(arguments, body, identity,
-					start.merge(body.length == 0 ? spanOf(previous()) : statementSpan(body[body.length - 1])));
+				return b.emitLambda(arguments, bodyStart, bodyCount, identity,
+					start.merge(statementEndCol(bodyStart, bodyCount)));
 			}
 			position = saved;
+			b.rewindMark(savedBody);
 			advance();
-			var grouped = parseExpression();
+			var grouped = parseExpr();
 			consume(TokenKind.Colon);
 			var target = parseType(), end = spanOf(consume(TokenKind.RightParen));
-			return parsePostfix(CheckType(grouped, target, start.merge(end)));
+			return parsePostfix(b.emitCheckType(grouped, target, start.merge(end)));
 		}
 		if (match(TokenKind.This)) {
 			var start = spanOf(previous()), end = start, name = "this";
@@ -3115,15 +3281,15 @@ class Parser {
 				end = spanOf(part);
 			}
 			var referenceSpan = new SourceSpan(start.file, start.start, end.end);
-			var expression:AstExpression = Variable(name, referenceSpan);
-			return parsePostfix(expression);
+			return parsePostfix(b.emitVariable(name, referenceSpan));
 		}
 		// `{` opens an object literal when empty or starting with `name:` or `"name":`, and a block expression valued by its last expression
 		// otherwise.
 		if (check(TokenKind.LeftBrace) && peekKind(1) != TokenKind.RightBrace && !startsObjectLiteralFields())
 			return parseExpressionBranch();
 		if (match(TokenKind.LeftBrace)) {
-			var start = spanOf(previous()), fields = [];
+			var start = spanOf(previous());
+			var fieldNames:Array<Int> = [], fieldVals:Array<AstExprId> = [], fieldSpans:Array<Int> = [];
 			if (!check(TokenKind.RightBrace)) {
 				while (true) {
 					// As in Haxe, a field may be named by a string, as JSON-shaped data names fields that are keywords: `{"package": p}`.
@@ -3131,14 +3297,23 @@ class Parser {
 						fieldName = kindOf(name) == TokenKind.StringLiteral ? decodeString(textOf(name),
 							spanOf(name)) : textOf(name);
 					consume(TokenKind.Colon);
-					var value = parseAnchoredExpression("{" + fieldName + "}");
-					fields.push({name: fieldName, value: value, span: spanOf(name).merge(expressionSpan(value))});
+					var value = parseAnchoredExpr("{" + fieldName + "}");
+					fieldNames.push(b.internString(fieldName));
+					fieldVals.push(value);
+					fieldSpans.push(b.pushExtraSpan(spanOf(name).merge(b.exprSpanAt(value))));
 					if (!match(TokenKind.Comma) || check(TokenKind.RightBrace))
 						break;
 				}
 			}
 			var end = spanOf(consume(TokenKind.RightBrace));
-			return parsePostfix(ObjectLiteral(fields, start.merge(end)));
+			var fCount = fieldNames.length;
+			var fStart = b.reservePool(fCount * 3);
+			for (i in 0...fCount) {
+				b.setPool(fStart + i * 3, fieldNames[i]);
+				b.setPool(fStart + i * 3 + 1, fieldVals[i]);
+				b.setPool(fStart + i * 3 + 2, fieldSpans[i]);
+			}
+			return parsePostfix(b.emitObjectLiteral(fStart, fCount, start.merge(end)));
 		}
 		if (check(TokenKind.Identifier)
 			&& peekKind(1) == TokenKind.Less
@@ -3149,7 +3324,7 @@ class Parser {
 			return parseNativeLayoutQuery();
 		// `abstract` in an abstract's method is a value, as `this` is, so `abstract.label()` is a call on it.
 		if (check(TokenKind.Identifier) && textOf(current()) == "abstract")
-			return parsePostfix(Variable("abstract", new SourceSpan(spanOf(current()).file, startOf(advance()),
+			return parsePostfix(b.emitVariable("abstract", new SourceSpan(spanOf(current()).file, startOf(advance()),
 				endOf(previous())), AstReference.BARE));
 		if (isNameToken(kindOf(current()))) {
 			var nameToken = consumeName(), name = textOf(nameToken), end = nameToken;
@@ -3161,29 +3336,32 @@ class Parser {
 			}
 			var referenceSpan = new SourceSpan(fileOf(nameToken), startOf(nameToken), endOf(end)),
 				reference = AstReference.of(name.indexOf(".") < 0);
-			var expression:AstExpression = Variable(name, referenceSpan, reference);
+			var expression:AstExprId;
 			if (match(TokenKind.LeftParen)) {
 				if (name == "Embed.text" && embedded != null)
 					return parsePostfix(parseEmbeddedText(referenceSpan));
-				var arguments = StringTools.endsWith(name, ".match")
-					? parseMatchPattern(name) : parseCallArguments(name);
+				var argCount = StringTools.endsWith(name, ".match")
+					? parseMatchPattern(name) : parseCallArguments(name),
+					argStart = lastSliceStart;
 				var close = consume(TokenKind.RightParen);
-				expression = Call(name, arguments,
-					new SourceSpan(referenceSpan.file, referenceSpan.start, endOf(close)),
-					reference);
+				expression = b.emitCall(name, argStart, argCount,
+					new SourceSpan(referenceSpan.file, referenceSpan.start, endOf(close)), reference);
+			} else {
+				expression = b.emitVariable(name, referenceSpan, reference);
 			}
 			return parsePostfix(expression);
 		}
 		if (match(TokenKind.LeftParen)) {
-			var expression = parseExpression();
+			var expression = parseExpr();
 			consume(TokenKind.RightParen);
 			return parsePostfix(expression);
 		}
 		fail(current(), "Expected expression");
-		return null;
+		return AstExprId.NONE;
 	}
 
-	function parseNativeLayoutQuery():AstExpression {
+	function parseNativeLayoutQuery():AstExprId {
+		var b = activeBuilder;
 		var name = consume(TokenKind.Identifier), kind = switch textOf(name) {
 			case "sizeof": SizeOf;
 			case "alignof": AlignOf;
@@ -3201,7 +3379,7 @@ class Parser {
 			field = decodeString(textOf(token), spanOf(token));
 		}
 		var end = spanOf(consume(TokenKind.RightParen));
-		return parsePostfix(NativeLayoutQuery(kind, type, field, spanOf(name).merge(end)));
+		return parsePostfix(b.emitNativeLayoutQuery(kind, type, field, spanOf(name).merge(end)));
 	}
 
 	static function isExpressionTerminator(kind:TokenKind):Bool
@@ -3228,12 +3406,12 @@ class Parser {
 		return false;
 	}
 
-	function parseComprehensionValue():AstExpression {
+	function parseComprehensionValue():AstExprId {
 		if (match(TokenKind.For))
 			return parseNestedArrayComprehension(spanOf(previous()));
 		if (check(TokenKind.LeftBrace) && !(peekKind(1) == TokenKind.Identifier && peekKind(2) == TokenKind.Colon))
 			return parseExpressionBranch(true);
-		return parseExpression();
+		return parseExpr();
 	}
 
 	/**
@@ -3242,42 +3420,54 @@ class Parser {
 	 * flattened comprehension over a zero- or one-element array:
 	 * `{ S; if (c) v; }` becomes `for (y in { S; c ? [v] : []; }) y`.
 	 */
-	static function filteredComprehensionValue(statements:Array<AstStatement>, span:SourceSpan):Null<AstExpression> {
-		var yielded = yieldedValues(statements, span);
-		if (yielded == null)
-			return null;
+	static function filteredComprehensionValueCol(b:AstBodyBuilder, stmtsStart:Int, stmtsCount:Int,
+			span:SourceSpan):AstExprId {
+		var yielded = yieldedValuesCol(b, stmtsStart, stmtsCount, span);
+		if (yielded == AstExprId.NONE)
+			return AstExprId.NONE;
 		var name = "__haxeon_yield";
-		return ArrayComprehension(name, null, yielded, null, Variable(name, span), true, span, span, null);
+		return b.emitArrayComprehension(name, null, yielded, AstExprId.NONE, b.emitVariable(name, span), true, span,
+			span, null);
 	}
 
 	/** `value` as the one element a filtered comprehension's arm yields, or, for `break` or `continue`, the jump itself. */
-	static function yieldedValue(value:AstExpression, span:SourceSpan):AstExpression
-		return switch value {
-			case BreakExpression(_), ContinueExpression(_): value;
-			case _: ArrayLiteral([value], span);
+	static function yieldedValueCol(b:AstBodyBuilder, value:AstExprId, span:SourceSpan):AstExprId
+		return switch b.exprKindAt(value) {
+			case KBreakExpression, KContinueExpression: value;
+			default: b.emitArrayLiteral(b.pushPool1(value), 1, span);
 		};
 
-	/** The block's values as an array of zero or one elements, or null when a path yields nothing expressible. */
-	static function yieldedValues(statements:Array<AstStatement>, span:SourceSpan):Null<AstExpression> {
-		if (statements.length == 0)
-			return null;
-		var last = statements[statements.length - 1],
-			prefix = statements.slice(0, statements.length - 1);
-		var result:Null<AstExpression> = switch last {
-			case AstStatement.Expression(value, valueSpan): yieldedValue(value, valueSpan);
+	/** The block's values as an array of zero or one elements, or NONE when a path yields nothing expressible. */
+	static function yieldedValuesCol(b:AstBodyBuilder, stmtsStart:Int, stmtsCount:Int, span:SourceSpan):AstExprId {
+		if (stmtsCount == 0)
+			return AstExprId.NONE;
+		var last:AstStmtId = b.poolAt(stmtsStart + stmtsCount - 1);
+		var result:AstExprId = switch b.stmtKindAt(last) {
+			case SExpression:
+				yieldedValueCol(b, b.stmtArg0At(last), b.stmtSpanAt(last));
 			// A jump yields nothing: it is the branch itself.
-			case AstStatement.Break(jumpSpan): BreakExpression(jumpSpan);
-			case AstStatement.Continue(jumpSpan): ContinueExpression(jumpSpan);
-			case AstStatement.If(predicate, whenTrue, whenFalse, ifSpan): var yes = yieldedValues(whenTrue,
-				ifSpan);
-				var no = whenFalse.length == 0 ? ArrayLiteral([],
-					ifSpan) : yieldedValues(whenFalse, ifSpan);
-				yes == null || no == null ? null : Conditional(predicate, yes, no, ifSpan);
-			case _: null;
+			case SBreak:
+				b.emitBreakExpr(b.stmtSpanAt(last));
+			case SContinue:
+				b.emitContinueExpr(b.stmtSpanAt(last));
+			case SIf:
+				var ifSpan = b.stmtSpanAt(last);
+				var pred:AstExprId = b.stmtArg0At(last);
+				var arg2 = b.stmtArg2At(last);
+				var tStart = arg2 >= 0 ? b.stmtArg1At(last) : b.poolAt(b.stmtArg1At(last));
+				var tCount = arg2 >= 0 ? arg2 : b.poolAt(b.stmtArg1At(last) + 1);
+				var eStart = arg2 >= 0 ? 0 : b.poolAt(b.stmtArg1At(last) + 2);
+				var eCount = arg2 >= 0 ? 0 : b.poolAt(b.stmtArg1At(last) + 3);
+				var yes = yieldedValuesCol(b, tStart, tCount, ifSpan);
+				var no = eCount == 0 ? b.emitArrayLiteral(0, 0, ifSpan) : yieldedValuesCol(b, eStart, eCount, ifSpan);
+				yes == AstExprId.NONE || no == AstExprId.NONE ? AstExprId.NONE : b.emitConditional(pred, yes, no,
+					ifSpan);
+			default:
+				AstExprId.NONE;
 		};
-		if (result == null)
-			return null;
-		return prefix.length == 0 ? result : BlockExpression(prefix, result, span);
+		if (result == AstExprId.NONE)
+			return AstExprId.NONE;
+		return stmtsCount == 1 ? result : b.emitBlockExpression(stmtsStart, stmtsCount - 1, result, span);
 	}
 
 	/**
@@ -3286,44 +3476,50 @@ class Parser {
 	 * conditionals; when the last `if` has no `else`, no value is yielded if no condition holds, which lowers like a
 	 * comprehension body that ends in an `if` without `else` (see `filteredComprehensionValue`).
 	 */
-	function parseComprehensionElse(condition:AstExpression, value:AstExpression):AstExpression {
-		var arms = [{condition: condition, value: value}],
-			tail:Null<AstExpression> = null;
+	function parseComprehensionElse(condition:AstExprId, value:AstExprId):AstExprId {
+		var b = activeBuilder;
+		var armConds:Array<AstExprId> = [condition],
+			armVals:Array<AstExprId> = [value],
+			tail:AstExprId = AstExprId.NONE;
 		while (match(TokenKind.Else)) {
 			if (match(TokenKind.If)) {
 				consume(TokenKind.LeftParen);
-				var armCondition = parseExpression();
+				var armCondition = parseExpr();
 				consume(TokenKind.RightParen);
-				arms.push({condition: armCondition, value: parseComprehensionValue()});
+				armConds.push(armCondition);
+				armVals.push(parseComprehensionValue());
 				continue;
 			}
 			tail = parseComprehensionValue();
 			break;
 		}
-		var span = expressionSpan(condition).merge(expressionSpan(tail == null ? arms[arms.length - 1].value : tail));
-		var index = arms.length;
-		if (tail != null) {
+		var span = b.exprSpanAt(condition)
+			.merge(b.exprSpanAt(tail == AstExprId.NONE ? armVals[armVals.length - 1] : tail));
+		var index = armConds.length;
+		if (tail != AstExprId.NONE) {
 			var chained = tail;
 			while (index > 0) {
 				index--;
-				chained = Conditional(arms[index].condition, arms[index].value, chained, span);
+				chained = b.emitConditional(armConds[index], armVals[index], chained, span);
 			}
 			return chained;
 		}
-		var yielded:AstExpression = ArrayLiteral([], span);
+		var yielded = b.emitArrayLiteral(0, 0, span);
 		while (index > 0) {
 			index--;
-			yielded = Conditional(arms[index].condition, yieldedValue(arms[index].value, span), yielded, span);
+			yielded = b.emitConditional(armConds[index], yieldedValueCol(b, armVals[index], span), yielded, span);
 		}
 		var name = "__haxeon_yield";
-		return ArrayComprehension(name, null, yielded, null, Variable(name, span), true, span, span, null);
+		return b.emitArrayComprehension(name, null, yielded, AstExprId.NONE, b.emitVariable(name, span), true, span,
+			span, null);
 	}
 
-	function parseNestedArrayComprehension(start:SourceSpan):AstExpression {
+	function parseNestedArrayComprehension(start:SourceSpan):AstExprId {
+		var b = activeBuilder;
 		consume(TokenKind.LeftParen);
 		var keyToken = consume(TokenKind.Identifier),
 			keyName = textOf(keyToken),
-			valueName = null,
+			valueName:Null<String> = null,
 			valueSpan:Null<SourceSpan> = null;
 		if (match(TokenKind.Assign)) {
 			consume(TokenKind.Greater);
@@ -3332,21 +3528,21 @@ class Parser {
 			valueSpan = spanOf(valueToken);
 		}
 		consume(TokenKind.In);
-		var iterable = parseExpression();
+		var iterable = parseExpr();
 		consume(TokenKind.RightParen);
-		var condition = null;
+		var condition:AstExprId = AstExprId.NONE;
 		if (match(TokenKind.If)) {
 			consume(TokenKind.LeftParen);
-			condition = parseExpression();
+			condition = parseExpr();
 			consume(TokenKind.RightParen);
 		}
 		var value = parseComprehensionValue();
-		if (condition != null && check(TokenKind.Else)) {
+		if (condition != AstExprId.NONE && check(TokenKind.Else)) {
 			value = parseComprehensionElse(condition, value);
-			condition = null;
+			condition = AstExprId.NONE;
 		}
-		return ArrayComprehension(keyName, valueName, iterable, condition, value, true,
-			start.merge(expressionSpan(value)), spanOf(keyToken), valueSpan);
+		return b.emitArrayComprehension(keyName, valueName, iterable, condition, value, true,
+			start.merge(b.exprSpanAt(value)), spanOf(keyToken), valueSpan);
 	}
 
 	/** An operand of `c ? a : b`: a value, so `{}` is an empty object there, as in Haxe, not an empty block. */
@@ -3357,7 +3553,7 @@ class Parser {
 	 * Anywhere else only a value can stand here and `{}` is an empty object, as for `c ? {} : value`, so an arrow body
 	 * such as `item -> if (c) {} else f()` parses.
 	 */
-	function parseIfValueBranch(statementForm:Bool):AstExpression {
+	function parseIfValueBranch(statementForm:Bool):AstExprId {
 		if (statementForm && check(TokenKind.LeftBrace) && peekKind(1) == TokenKind.RightBrace) {
 			advance();
 			fail(current(), "Expression block requires a result expression");
@@ -3365,20 +3561,21 @@ class Parser {
 		return parseConditionalOperand();
 	}
 
-	function parseConditionalOperand():AstExpression
+	function parseConditionalOperand():AstExprId
 		return check(TokenKind.LeftBrace)
-			&& peekKind(1) == TokenKind.RightBrace ? parseExpression() : parseExpressionBranch();
+			&& peekKind(1) == TokenKind.RightBrace ? parseExpr() : parseExpressionBranch();
 
-	function parseExpressionBranch(comprehensionValue:Bool = false):AstExpression {
+	function parseExpressionBranch(comprehensionValue:Bool = false):AstExprId {
 		if (!check(TokenKind.LeftBrace)
 			|| ((peekKind(1) == TokenKind.Identifier || peekKind(1) == TokenKind.StringLiteral)
 			&& peekKind(2) == TokenKind.Colon))
-			return parseExpression();
+			return parseExpr();
+		var b = activeBuilder;
 		advance();
-		var start = spanOf(previous()), statements = [];
+		var start = spanOf(previous()), mark = stmtStack.length;
 		while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
 			if (atStatementOnlyStart()) {
-				parseStatements(statements);
+				parseStatements();
 				continue;
 			}
 			if (check(TokenKind.LeftBrace)
@@ -3387,134 +3584,257 @@ class Parser {
 				match(TokenKind.Semicolon);
 				if (check(TokenKind.RightBrace)) {
 					var end = spanOf(consume(TokenKind.RightBrace));
-					return BlockExpression(statements, result, start.merge(end));
+					var sCount = stmtStack.length - mark;
+					var sStart = b.pushPoolStmts(stmtStack, mark);
+					return b.emitBlockExpression(sStart, sCount, result, start.merge(end));
 				}
-				statements.push(Expression(result, expressionSpan(result)));
+				stmtStack.push(b.emitExpressionStmt(result, b.exprSpanAt(result)));
 				continue;
 			}
 			var saved = position,
 				savedLambdas = lambdaMark(),
+				savedBody = b.pushMark(),
+				savedStmtLen = stmtStack.length,
+				savedExprLen = exprStack.length,
 				candidate = tryParseExpression();
-			if (candidate != null && check(TokenKind.RightBrace)) {
+			if (candidate != AstExprId.NONE && check(TokenKind.RightBrace)) {
+				b.dropMark(savedBody);
 				var end = spanOf(consume(TokenKind.RightBrace));
-				return BlockExpression(statements, candidate, start.merge(end));
+				var sCount = stmtStack.length - mark;
+				var sStart = b.pushPoolStmts(stmtStack, mark);
+				return b.emitBlockExpression(sStart, sCount, candidate, start.merge(end));
 			}
 			position = saved;
 			rewindLambdas(savedLambdas);
-			parseStatements(statements);
+			b.rewindMark(savedBody);
+			stmtStack.truncate(savedStmtLen);
+			exprStack.truncate(savedExprLen);
+			parseStatements();
 		}
-		var trailing = trailingBlockResult(statements);
+		var sCount = stmtStack.length - mark;
+		var sStart = b.pushPoolStmts(stmtStack, mark);
+		var trailing = trailingBlockResultCol(b, sStart, sCount);
 		if (trailing != null) {
 			var end = spanOf(consume(TokenKind.RightBrace));
-			return BlockExpression(trailing.statements, trailing.result, start.merge(end));
+			return b.emitBlockExpression(trailing.start, trailing.count, trailing.result, start.merge(end));
 		}
 		if (comprehensionValue && check(TokenKind.RightBrace)) {
-			var filtered = filteredComprehensionValue(statements, spanTo(start, current()));
-			if (filtered != null) {
+			var filtered = filteredComprehensionValueCol(b, sStart, sCount, spanTo(start, current()));
+			if (filtered != AstExprId.NONE) {
 				consume(TokenKind.RightBrace);
 				return filtered;
 			}
 		}
 		// A block that always leaves, like `{ log(); throw error; }`, never yields a value.
-		if (statements.length > 0 && statementTerminates(statements[statements.length - 1])
+		if (sCount > 0 && statementTerminatesCol(b, b.poolAt(sStart + sCount - 1))
 			&& check(TokenKind.RightBrace)) {
-			var last = statementSpan(statements[statements.length - 1]),
+			var lastSpan = b.stmtSpanAt(b.poolAt(sStart + sCount - 1)),
 				end = spanOf(consume(TokenKind.RightBrace));
-			return BlockExpression(statements, Unreachable(last), start.merge(end));
+			return b.emitBlockExpression(sStart, sCount, b.emitUnreachable(lastSpan), start.merge(end));
 		}
 		if (recoveringAtEnd()) {
 			var span = spanOf(current());
 			recordRecoveryDiagnostic(new compiler.core.Diagnostic(DiagnosticCode.SYNTAX_ERROR,
 				"Expression block requires a result expression",
 				span));
-			return ErrorExpression(span);
+			return b.emitErrorExpr(span);
 		}
 		fail(current(), "Expression block requires a result expression");
-		return null;
+		return AstExprId.NONE;
 	}
 
-	static function trailingBlockResult(statements:Array<AstStatement>):Null<{
-		statements:Array<AstStatement>,
-		result:AstExpression
+	static function trailingBlockResultCol(b:AstBodyBuilder, stmtsStart:Int, stmtsCount:Int):Null<{
+		start:Int,
+		count:Int,
+		result:AstExprId
 	}> {
-		if (statements.length == 0)
+		if (stmtsCount == 0)
 			return null;
-		var last = statements[statements.length - 1],
-			prefix = statements.slice(0, statements.length - 1);
-		return switch last {
-			case AstStatement.Expression(result, _): {statements: prefix, result: result};
-			case AstStatement.If(predicate, whenTrue, whenFalse, span):
-				if (whenFalse.length == 0)
+		var last:AstStmtId = b.poolAt(stmtsStart + stmtsCount - 1);
+		return switch b.stmtKindAt(last) {
+			case SExpression:
+				{start: stmtsStart, count: stmtsCount - 1, result: b.stmtArg0At(last)};
+			case SIf:
+				var arg2 = b.stmtArg2At(last);
+				if (arg2 >= 0)
 					return null;
-				var trueResult = trailingBlockResult(whenTrue),
-					falseResult = trailingBlockResult(whenFalse);
+				var meta = b.stmtArg1At(last);
+				var tStart = b.poolAt(meta), tCount = b.poolAt(meta + 1);
+				var eStart = b.poolAt(meta + 2), eCount = b.poolAt(meta + 3);
+				if (eCount == 0)
+					return null;
+				var trueResult = trailingBlockResultCol(b, tStart, tCount),
+					falseResult = trailingBlockResultCol(b, eStart, eCount);
 				if (trueResult == null || falseResult == null)
 					return null;
 				{
-					statements:prefix,
-						result:Conditional(predicate, blockResultExpression(trueResult),
-						blockResultExpression(falseResult), span)
+					start: stmtsStart,
+					count: stmtsCount - 1,
+					result: b.emitConditional(b.stmtArg0At(last), blockResultExpressionCol(b, trueResult),
+						blockResultExpressionCol(b, falseResult), b.stmtSpanAt(last))
 				};
-			case _: null;
+			default: null;
 		};
 	}
 
-	static function blockResultExpression(block:{statements:Array<AstStatement>, result:AstExpression}):AstExpression
-		return block.statements.length == 0 ? block.result : BlockExpression(block.statements, block.result,
-			statementSpan(block.statements[0]).merge(expressionSpan(block.result)));
+	static function blockResultExpressionCol(b:AstBodyBuilder,
+			block:{start:Int, count:Int, result:AstExprId}):AstExprId
+		return block.count == 0 ? block.result : b.emitBlockExpression(block.start, block.count, block.result,
+			b.stmtSpanAt(b.poolAt(block.start)).merge(b.exprSpanAt(block.result)));
 
-	function parseSwitchExpression(start:SourceSpan):AstExpression {
+	function parseSwitchExpression(start:SourceSpan):AstExprId {
+		var b = activeBuilder;
 		// A parenthesized subject is an ordinary grouped expression; see the statement form.
-		var subject = parseExpression();
+		var subject = parseExpr();
 		consume(TokenKind.LeftBrace);
-		var cases = [];
+		var cases:Array<AstBodySwitchExprCase> = [];
 		while (match(TokenKind.Case)) {
 			var caseStart = spanOf(previous()),
-				values = parseCasePatterns();
+				valCount = parseCasePatterns(),
+				valStart = lastSliceStart;
 			var guard = parseSwitchGuard();
 			consume(TokenKind.Colon);
 			var result = parseSwitchExpressionBranch();
-			cases.push({
-				patterns: values,
-				guard: guard,
-				result: result,
-				span: caseStart.merge(expressionSpan(result))
-			});
+			cases.push(new AstBodySwitchExprCase(valStart, valCount, guard, result,
+				b.pushExtraSpan(caseStart.merge(b.exprSpanAt(result)))));
 		}
-		var fallback = null;
+		var fallback:AstExprId = AstExprId.NONE;
 		if (match(TokenKind.Default)) {
 			consume(TokenKind.Colon);
 			fallback = parseSwitchExpressionBranch();
 		}
 		var end = spanOf(consume(TokenKind.RightBrace));
-		return parsePostfix(SwitchExpression(subject, cases, fallback, start.merge(end)));
+		return parsePostfix(b.emitSwitchExpr(subject, cases, fallback, start.merge(end)));
 	}
 
 	/** The comma-separated patterns of one `case`, with `|` alternatives expanded into separate patterns. */
-	function parseCasePatterns():Array<AstExpression> {
+	function parseCasePatterns():Int {
+		var b = activeBuilder;
+		var mark = exprStack.length;
 		patternDepth++;
 		try {
-			var values = expandPatternAlternatives(parseExpression());
+			expandPatternAlternativesCol(b, parseExpr(), exprStack);
 			while (match(TokenKind.Comma))
-				appendExpressions(values, expandPatternAlternatives(parseExpression()));
+				expandPatternAlternativesCol(b, parseExpr(), exprStack);
 			patternDepth--;
-			return values;
+			var count = exprStack.length - mark;
+			lastSliceStart = b.pushPoolExprs(exprStack, mark);
+			return count;
+		} catch (error:CompileError) {
+			patternDepth--;
+			exprStack.truncate(mark);
+			throw error;
+		}
+	}
+
+	/** The argument of `value.match(pattern)`, parsed as a case pattern so it may capture. */
+	function parseMatchPattern(callee:String):Int {
+		patternDepth++;
+		try {
+			var count = parseCallArguments(callee);
+			patternDepth--;
+			return count;
 		} catch (error:CompileError) {
 			patternDepth--;
 			throw error;
 		}
 	}
 
-	/** The argument of `value.match(pattern)`, parsed as a case pattern so it may capture. */
-	function parseMatchPattern(callee:String):Array<AstExpression> {
-		patternDepth++;
-		try {
-			var arguments = parseCallArguments(callee);
-			patternDepth--;
-			return arguments;
-		} catch (error:CompileError) {
-			patternDepth--;
-			throw error;
+	static function expandPatternAlternativesCol(b:AstBodyBuilder, pattern:AstExprId, out:Array<AstExprId>):Void {
+		switch b.exprKindAt(pattern) {
+			case KBitOr:
+				expandPatternAlternativesCol(b, b.exprArg0At(pattern), out);
+				expandPatternAlternativesCol(b, b.exprArg1At(pattern), out);
+			case KArrayLiteral:
+				var pStart = b.exprArg0At(pattern), pCount = b.exprArg1At(pattern), span = b.exprSpanAt(pattern);
+				var combinations:Array<Array<AstExprId>> = [[]];
+				var anyExpanded = false;
+				for (i in 0...pCount) {
+					var elem:AstExprId = b.poolAt(pStart + i);
+					var expanded:Array<AstExprId> = [];
+					expandPatternAlternativesCol(b, elem, expanded);
+					if (expanded.length != 1 || expanded[0] != elem)
+						anyExpanded = true;
+					var next:Array<Array<AstExprId>> = [];
+					for (combination in combinations)
+						for (alternative in expanded) {
+							var copy = combination.copy();
+							copy.push(alternative);
+							next.push(copy);
+						}
+					combinations = next;
+				}
+				if (!anyExpanded) {
+					out.push(pattern);
+					return;
+				}
+				for (combination in combinations) {
+					var start = b.reservePool(combination.length);
+					for (i in 0...combination.length)
+						b.setPool(start + i, combination[i]);
+					out.push(b.emitArrayLiteral(start, combination.length, span));
+				}
+			case KCall:
+				var name = b.stringAt(b.exprArg0At(pattern)),
+					argsStart = b.exprArg1At(pattern),
+					aux = b.exprAuxAt(pattern),
+					argsCount = aux >= 0 ? (aux >> 1) : b.poolAt(~aux),
+					refCode = aux >= 0 ? (aux & 1) : b.poolAt(~aux + 1),
+					span = b.exprSpanAt(pattern);
+				var combinations:Array<Array<AstExprId>> = [[]];
+				var anyExpanded = false;
+				for (i in 0...argsCount) {
+					var arg:AstExprId = b.poolAt(argsStart + i);
+					var expanded:Array<AstExprId> = [];
+					expandPatternAlternativesCol(b, arg, expanded);
+					if (expanded.length != 1 || expanded[0] != arg)
+						anyExpanded = true;
+					var next:Array<Array<AstExprId>> = [];
+					for (combination in combinations)
+						for (alternative in expanded) {
+							var copy = combination.copy();
+							copy.push(alternative);
+							next.push(copy);
+						}
+					combinations = next;
+				}
+				if (!anyExpanded) {
+					out.push(pattern);
+					return;
+				}
+				var ref = b.decodeReference(refCode);
+				for (combination in combinations) {
+					var start = b.reservePool(combination.length);
+					for (i in 0...combination.length)
+						b.setPool(start + i, combination[i]);
+					out.push(b.emitCall(name, start, combination.length, span, ref));
+				}
+			case KCapture:
+				var name = b.stringAt(b.exprArg0At(pattern)),
+					inner:AstExprId = b.exprArg1At(pattern),
+					span = b.exprSpanAt(pattern);
+				var expanded:Array<AstExprId> = [];
+				expandPatternAlternativesCol(b, inner, expanded);
+				if (expanded.length == 1 && expanded[0] == inner) {
+					out.push(pattern);
+					return;
+				}
+				for (alternative in expanded)
+					out.push(b.emitCapture(name, alternative, span));
+			case KExtractor:
+				var expr:AstExprId = b.exprArg0At(pattern),
+					inner:AstExprId = b.exprArg1At(pattern),
+					span = b.exprSpanAt(pattern);
+				var expanded:Array<AstExprId> = [];
+				expandPatternAlternativesCol(b, inner, expanded);
+				if (expanded.length == 1 && expanded[0] == inner) {
+					out.push(pattern);
+					return;
+				}
+				for (alternative in expanded)
+					out.push(b.emitExtractor(expr, alternative, span));
+			default:
+				out.push(pattern);
 		}
 	}
 
@@ -3574,11 +3894,12 @@ class Parser {
 	 * so a `return`, `break` or `continue` in a catch leaves the enclosing function or loop, as in Haxe, and nothing is
 	 * allocated for it. The block's expected type is its result local's (`typeBlockExpression`).
 	 */
-	function parseTryExpression(start:SourceSpan):AstExpression {
+	function parseTryExpression(start:SourceSpan):AstExprId {
+		var b = activeBuilder;
 		var result = tryResultName(),
 			value = parseExpressionBranch(),
-			catches:Array<compiler.syntax.Ast.AstCatch> = [],
-			end = expressionSpan(value);
+			catches:Array<AstBodyCatch> = [],
+			end = b.exprSpanAt(value);
 		do {
 			var catchStart = spanOf(consume(TokenKind.Catch));
 			consume(TokenKind.LeftParen);
@@ -3587,89 +3908,117 @@ class Parser {
 			var type = match(TokenKind.Colon) ? parseType() : NamedType("Dynamic");
 			consume(TokenKind.RightParen);
 			var caught = parseExpressionBranch();
-			end = expressionSpan(caught);
-			catches.push({
-				name: name,
-				nameSpan: spanOf(nameToken),
-				type: type,
-				statements: [Assignment(result, caught, catchStart.merge(end))],
-				span: catchStart.merge(end)
-			});
+			end = b.exprSpanAt(caught);
+			var catchSpan = catchStart.merge(end);
+			var assignStmt = b.emitAssignment(result, caught, catchSpan);
+			catches.push(new AstBodyCatch(b.internString(name), b.pushExtraSpan(spanOf(nameToken)), b.internType(type),
+				b.pushPool1(assignStmt), 1, b.pushExtraSpan(catchSpan)));
 		} while (check(TokenKind.Catch));
 		var span = start.merge(end);
-		return parsePostfix(BlockExpression([
-			UninitializedDeclaration(result, InferredType, start, start),
-			Try([Assignment(result, value, expressionSpan(value))], catches, span)
-		], Variable(result, span), span));
+		var declStmt = b.emitUninitializedDecl(result, InferredType, start, start);
+		var tryAssign = b.emitAssignment(result, value, b.exprSpanAt(value));
+		var tryStmt = b.emitTry(b.pushPool1(tryAssign), 1, catches, span);
+		return parsePostfix(b.emitBlockExpression(b.pushPool2(declStmt, tryStmt), 2, b.emitVariable(result, span),
+			span));
 	}
 
-	function parseSwitchGuard():Null<AstExpression> {
+	function parseSwitchGuard():AstExprId {
 		if (!match(TokenKind.If))
-			return null;
+			return AstExprId.NONE;
 		if (!match(TokenKind.LeftParen))
-			return parseExpression();
-		var guard = parseExpression();
+			return parseExpr();
+		var guard = parseExpr();
 		consume(TokenKind.RightParen);
 		return guard;
 	}
 
-	function parseSwitchExpressionBranch():AstExpression {
+	function parseSwitchExpressionBranch():AstExprId {
 		if (check(TokenKind.LeftBrace) && !(peekKind(1) == TokenKind.Identifier && peekKind(2) == TokenKind.Colon))
 			return parseExpressionBranch();
-		var statements = [], start = spanOf(current());
+		var b = activeBuilder;
+		var mark = stmtStack.length, start = spanOf(current());
 		while (true) {
-			if (atSwitchBranchEnd() && statements.length == 0)
-				return EmptyExpression(spanTo(start, current()));
-			if (atSwitchBranchEnd() && statements.length > 0) {
+			if (atSwitchBranchEnd() && stmtStack.length == mark)
+				return b.emitEmptyExpr(spanTo(start, current()));
+			if (atSwitchBranchEnd() && stmtStack.length > mark) {
 				// Statements that end the branch: it never completes if the last one leaves, else its value is Void.
-				var last = statements[statements.length - 1],
-					end = statementSpan(last);
-				return BlockExpression(statements, statementTerminates(last) ? Unreachable(end) : EmptyExpression(end),
-					start.merge(end));
+				var last = stmtStack[stmtStack.length - 1],
+					end = b.stmtSpanAt(last),
+					sCount = stmtStack.length - mark,
+					sStart = b.pushPoolStmts(stmtStack, mark);
+				return b.emitBlockExpression(sStart, sCount,
+					statementTerminatesCol(b, last) ? b.emitUnreachable(end) : b.emitEmptyExpr(end), start.merge(end));
 			}
 			if (atStatementOnlyStart()) {
-				parseStatements(statements);
+				parseStatements();
 				continue;
 			}
 			if (check(TokenKind.LeftBrace)
 				&& !(peekKind(1) == TokenKind.Identifier && peekKind(2) == TokenKind.Colon)) {
 				var result = parseExpressionBranch();
 				match(TokenKind.Semicolon);
-				if (atSwitchBranchEnd())
-					return statements.length == 0 ? result : BlockExpression(statements, result,
-						start.merge(expressionSpan(result)));
-				statements.push(Expression(result, expressionSpan(result)));
+				if (atSwitchBranchEnd()) {
+					if (stmtStack.length == mark)
+						return result;
+					var sCount = stmtStack.length - mark, sStart = b.pushPoolStmts(stmtStack, mark);
+					return b.emitBlockExpression(sStart, sCount, result, start.merge(b.exprSpanAt(result)));
+				}
+				stmtStack.push(b.emitExpressionStmt(result, b.exprSpanAt(result)));
 				continue;
 			}
 			var saved = position,
 				savedLambdas = lambdaMark(),
+				savedBody = b.pushMark(),
+				savedStmtLen = stmtStack.length,
+				savedExprLen = exprStack.length,
 				result = tryParseExpression();
-			if (result != null && match(TokenKind.Semicolon)) {
-				if (atSwitchBranchEnd())
-					return statements.length == 0 ? result : BlockExpression(statements, result,
-						start.merge(expressionSpan(result)));
+			if (result != AstExprId.NONE && match(TokenKind.Semicolon)) {
+				if (atSwitchBranchEnd()) {
+					b.dropMark(savedBody);
+					if (stmtStack.length == mark)
+						return result;
+					var sCount = stmtStack.length - mark, sStart = b.pushPoolStmts(stmtStack, mark);
+					return b.emitBlockExpression(sStart, sCount, result, start.merge(b.exprSpanAt(result)));
+				}
 				position = saved;
 				rewindLambdas(savedLambdas);
-				parseStatements(statements);
+				b.rewindMark(savedBody);
+				stmtStack.truncate(savedStmtLen);
+				exprStack.truncate(savedExprLen);
+				parseStatements();
 				continue;
 			}
-			if (result != null && atSwitchBranchEnd())
-				return statements.length == 0 ? result : BlockExpression(statements, result,
-					start.merge(expressionSpan(result)));
+			if (result != AstExprId.NONE && atSwitchBranchEnd()) {
+				b.dropMark(savedBody);
+				if (stmtStack.length == mark)
+					return result;
+				var sCount = stmtStack.length - mark, sStart = b.pushPoolStmts(stmtStack, mark);
+				return b.emitBlockExpression(sStart, sCount, result, start.merge(b.exprSpanAt(result)));
+			}
 			position = saved;
 			rewindLambdas(savedLambdas);
-			parseStatements(statements);
+			b.rewindMark(savedBody);
+			stmtStack.truncate(savedStmtLen);
+			exprStack.truncate(savedExprLen);
+			parseStatements();
 		}
 	}
 
 	function atSwitchBranchEnd():Bool
 		return check(TokenKind.Case) || check(TokenKind.Default) || check(TokenKind.RightBrace) || recoveringAtEnd();
 
-	static function statementTerminates(statement:AstStatement):Bool
-		return switch statement {
-			case Return(_, _), ReturnVoid(_), Throw(_, _), Break(_), Continue(_): true;
-			case If(_, yes, no, _): yes.length > 0 && no.length > 0 && statementTerminates(yes[yes.length - 1])
-				&& statementTerminates(no[no.length - 1]);
+	static function statementTerminatesCol(b:AstBodyBuilder, statement:AstStmtId):Bool
+		return switch b.stmtKindAt(statement) {
+			case SReturn, SReturnVoid, SThrow, SBreak, SContinue: true;
+			case SIf:
+				var arg2 = b.stmtArg2At(statement);
+				if (arg2 >= 0)
+					return false;
+				var meta = b.stmtArg1At(statement);
+				var tStart = b.poolAt(meta), tCount = b.poolAt(meta + 1);
+				var eStart = b.poolAt(meta + 2), eCount = b.poolAt(meta + 3);
+				tCount > 0 && eCount > 0 && statementTerminatesCol(b, b.poolAt(tStart + tCount - 1))
+					&& statementTerminatesCol(b, b.poolAt(eStart + eCount - 1));
 			default: false;
 		};
 
@@ -3731,80 +4080,97 @@ class Parser {
 		return false;
 	}
 
-	function tryParseExpression():Null<AstExpression> {
-		var saved = position, savedLambdas = lambdaMark(), savedIfStart = statementIfStart;
+	function tryParseExpression():AstExprId {
+		var b = activeBuilder;
+		var saved = position,
+			savedLambdas = lambdaMark(),
+			savedIfStart = statementIfStart,
+			savedBody = b.pushMark(),
+			savedStmtLen = stmtStack.length,
+			savedExprLen = exprStack.length;
 		// The caller parses a statement when this fails, so an `if` that opens the expression may be a statement `if`.
 		statementIfStart = check(TokenKind.If) ? position : -1;
 		try {
-			var expression = parseExpression();
+			var expression = parseExpr();
 			statementIfStart = savedIfStart;
+			b.dropMark(savedBody);
 			return expression;
 		} catch (_:CompileError) {
 			statementIfStart = savedIfStart;
 			position = saved;
 			rewindLambdas(savedLambdas);
-			return null;
+			b.rewindMark(savedBody);
+			stmtStack.truncate(savedStmtLen);
+			exprStack.truncate(savedExprLen);
+			return AstExprId.NONE;
 		}
 	}
 
-	function parseEmbeddedText(start:SourceSpan):AstExpression {
+	function parseEmbeddedText(start:SourceSpan):AstExprId {
+		var b = activeBuilder;
 		var message = "Embed.text requires one literal path";
 		if (!match(TokenKind.StringLiteral))
 			throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, start));
-		var argument = parseStringExpression(previous());
+		var argument = parseStringExpressionCol(previous());
 		match(TokenKind.Comma);
 		if (!match(TokenKind.RightParen))
 			throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, start));
 		var span = start.merge(spanOf(previous()));
-		return switch argument {
-			case StringLiteral(path, _): StringLiteral(embedded.read(path, span), span);
-			default: throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));
-		};
+		if (b.exprKindAt(argument) == KStringLiteral)
+			return b.emitStringLiteral(embedded.read(b.stringAt(b.exprArg0At(argument)), span), span);
+		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));
 	}
 
-	function parsePostfix(expression:AstExpression):AstExpression {
+	function parsePostfix(expression:AstExprId):AstExprId {
+		var b = activeBuilder;
 		while (true) {
 			if (check(TokenKind.Dot) && peekKind(1) == TokenKind.Dot && peekKind(2) == TokenKind.Dot)
 				break;
 			if (check(TokenKind.Less)) {
-				var calleeName = switch expression {
-					case Variable(name, _), Member(_, name, _): name;
-					default: null;
-				};
+				var exprKind = b.exprKindAt(expression);
+				var calleeName:Null<String> = exprKind == KVariable ? b.stringAt(b.exprArg0At(expression))
+					: exprKind == KMember ? b.stringAt(b.exprArg1At(expression)) : null;
 				if (calleeName != null && typeArgumentsAhead()) {
 					var typeArguments = parseTypeArguments();
 					consume(TokenKind.LeftParen);
-					var arguments = parseCallArguments(calleeName);
+					var argCount = parseCallArguments(calleeName), argStart = lastSliceStart;
 					var end = spanOf(consume(TokenKind.RightParen));
 					// The call its type arguments are written for, spanned as it is without them.
-					var call = switch expression {
-						case Member(object, name, _): MethodCall(object, name, arguments,
-							expressionSpan(object).merge(end));
-						case Variable(name, start, reference): Call(name, arguments,
-							new SourceSpan(start.file, start.start, end.end), reference);
-						default: throw new InternalError("A call's type arguments follow a name");
+					var call = switch exprKind {
+						case KMember:
+							var obj:AstExprId = b.exprArg0At(expression);
+							b.emitMethodCall(obj, b.stringAt(b.exprArg1At(expression)), argStart, argCount,
+								b.exprSpanAt(obj).merge(end));
+						case KVariable:
+							var start = b.exprSpanAt(expression);
+							b.emitCall(b.stringAt(b.exprArg0At(expression)), argStart, argCount,
+								new SourceSpan(start.file, start.start, end.end),
+								b.decodeReference(b.exprArg1At(expression)));
+						default:
+							throw new InternalError("A call's type arguments follow a name");
 					};
-					expression = GenericCall(call, typeArguments, expressionSpan(call));
+					expression = b.emitGenericCall(call, typeArguments, b.exprSpanAt(call));
 					continue;
 				}
 			}
 			if (match(TokenKind.LeftParen)) {
-				var arguments = parseCallArguments(switch expression {
-					case Variable(name, _): name;
-					default: "";
-				});
+				var isVar = b.exprKindAt(expression) == KVariable;
+				var argCount = parseCallArguments(isVar ? b.stringAt(b.exprArg0At(expression)) : ""),
+					argStart = lastSliceStart;
 				var end = spanOf(consume(TokenKind.RightParen));
-				expression = switch expression {
-					case Variable(name, start, reference): Call(name, arguments,
-						new SourceSpan(start.file, start.start, end.end), reference);
-					default: ClosureCall(expression, arguments, expressionSpan(expression).merge(end));
+				expression = if (isVar) {
+					var start = b.exprSpanAt(expression);
+					b.emitCall(b.stringAt(b.exprArg0At(expression)), argStart, argCount,
+						new SourceSpan(start.file, start.start, end.end), b.decodeReference(b.exprArg1At(expression)));
+				} else {
+					b.emitClosureCall(expression, argStart, argCount, b.exprSpanAt(expression).merge(end));
 				};
 				continue;
 			}
 			if (match(TokenKind.LeftBracket)) {
-				var offset = parseExpression(),
+				var offset = parseExpr(),
 					end = spanOf(consume(TokenKind.RightBracket));
-				expression = Index(expression, offset, expressionSpan(expression).merge(end));
+				expression = b.emitIndex(expression, offset, b.exprSpanAt(expression).merge(end));
 				continue;
 			}
 			if (match(TokenKind.Dot)) {
@@ -3816,17 +4182,19 @@ class Parser {
 				}
 				var nameToken = consumeName(), name = textOf(nameToken);
 				if (match(TokenKind.LeftParen)) {
-					var arguments = name == "match" ? parseMatchPattern(name) : parseCallArguments(name);
+					var argCount = name == "match" ? parseMatchPattern(name) : parseCallArguments(name),
+						argStart = lastSliceStart;
 					var end = spanOf(consume(TokenKind.RightParen));
-					expression = MethodCall(expression, name, arguments, expressionSpan(expression).merge(end));
+					expression = b.emitMethodCall(expression, name, argStart, argCount,
+						b.exprSpanAt(expression).merge(end));
 				} else
-					expression = Member(expression, name, spanTo(expressionSpan(expression), nameToken));
+					expression = b.emitMember(expression, name, spanTo(b.exprSpanAt(expression), nameToken));
 				continue;
 			}
 			if (match(TokenKind.Increment) || match(TokenKind.Decrement)) {
 				var end = spanOf(previous()),
 					delta = kindOf(previous()) == TokenKind.Increment ? 1 : -1;
-				expression = PostfixIncrement(expression, delta, expressionSpan(expression).merge(end));
+				expression = b.emitPostfixIncrement(expression, delta, b.exprSpanAt(expression).merge(end));
 				break;
 			}
 			break;
@@ -4065,22 +4433,29 @@ class Parser {
 		return null;
 	}
 
-	function parseStatementOrBlock():Array<AstStatement> {
+	function parseStatementOrBlock():Int {
+		var b = activeBuilder;
+		var mark = stmtStack.length;
 		if (!match(TokenKind.LeftBrace)) {
 			if (check(TokenKind.Defer))
 				fail(current(), "A defer statement requires an enclosing block");
 			if (check(TokenKind.Identifier) && textOf(current()) == "scoped" && peekKind(1) == TokenKind.Var)
 				fail(current(), "A scoped binding requires an enclosing block");
-			var statements = [];
-			parseStatements(statements);
-			return statements;
+			parseStatements();
+			var count = stmtStack.length - mark;
+			lastSliceStart = b.pushPoolStmts(stmtStack, mark);
+			return count;
 		}
-		var statements = [];
 		while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof))
-			parseStatements(statements);
+			parseStatements();
 		consume(TokenKind.RightBrace);
-		return statements;
+		var count = stmtStack.length - mark;
+		lastSliceStart = b.pushPoolStmts(stmtStack, mark);
+		return count;
 	}
+
+	function statementEndCol(start:Int, count:Int):SourceSpan
+		return count == 0 ? spanOf(previous()) : activeBuilder.stmtSpanAt(activeBuilder.poolAt(start + count - 1));
 
 	function statementEnd(statements:Array<AstStatement>):SourceSpan
 		return statements.length == 0 ? spanOf(previous()) : statementSpan(statements[statements.length - 1]);
@@ -4178,17 +4553,39 @@ class Parser {
 		return advance();
 	}
 
-	function expressionEnd(expression:AstExpression):SourceSpan {
+	function expressionEndCol(expression:AstExprId):SourceSpan {
+		var b = activeBuilder;
 		if (match(TokenKind.Semicolon))
 			return spanOf(previous());
 		// As in Haxe, an expression whose last token closes a brace needs no semicolon: `var x = try f() catch (e:Dynamic) { 0; }`; nor does
 		// one whose last token ended a statement, as an arrow function with a loop body does: `var f = () -> for (x in xs) g(x);`.
+		if (isBracedExpressionCol(b, expression)
+			|| kindOf(previous()) == TokenKind.RightBrace
+			|| kindOf(previous()) == TokenKind.Semicolon
+			|| (tryBodyDepth > 0 && check(TokenKind.Catch)))
+			return b.exprSpanAt(expression);
+		// `if (c) a else b`: the `then` branch needs no semicolon before its `else`.
+		if (check(TokenKind.Else))
+			return b.exprSpanAt(expression);
+		return spanOf(consume(TokenKind.Semicolon));
+	}
+
+	static function isBracedExpressionCol(b:AstBodyBuilder, expression:AstExprId):Bool
+		return switch b.exprKindAt(expression) {
+			case KSwitchExpression, KBlockExpression: true;
+			case KConditional: isBracedExpressionCol(b, b.exprArg1At(expression))
+				|| isBracedExpressionCol(b, b.exprAuxAt(expression));
+			default: false;
+		};
+
+	function expressionEnd(expression:AstExpression):SourceSpan {
+		if (match(TokenKind.Semicolon))
+			return spanOf(previous());
 		if (isBracedExpression(expression)
 			|| kindOf(previous()) == TokenKind.RightBrace
 			|| kindOf(previous()) == TokenKind.Semicolon
 			|| (tryBodyDepth > 0 && check(TokenKind.Catch)))
 			return expressionSpan(expression);
-		// `if (c) a else b`: the `then` branch needs no semicolon before its `else`.
 		if (check(TokenKind.Else))
 			return expressionSpan(expression);
 		return spanOf(consume(TokenKind.Semicolon));
@@ -4282,7 +4679,8 @@ class Parser {
 	 * reads unsigned, and an `Int64` beyond it (ADR 0019). A hexadecimal literal of up to 64 bits is those bits, as a
 	 * `UInt64` takes them.
 	 */
-	function integerLiteral(token:TokenId, negative:Bool, span:SourceSpan):AstExpression {
+	function integerLiteralCol(token:TokenId, negative:Bool, span:SourceSpan):AstExprId {
+		var b = activeBuilder;
 		var hexadecimal = isHexIntegerToken(token),
 			limit = hexadecimal && !negative ? UINT32_MAX : negative ? INT32_MAGNITUDE_MIN : INT32_MAX,
 			magnitude = parseIntegerMagnitude(token),
@@ -4290,13 +4688,13 @@ class Parser {
 		if (Int64.compare(magnitude, ZERO) < 0) {
 			if (negative)
 				fail(token, 'Integer literal "-${textOf(token)}" is outside the supported range');
-			return Int64Literal(magnitude, span);
+			return b.emitInt64Literal(magnitude.high, magnitude.low, span);
 		}
 		if (Int64.compare(magnitude, limit) > 0)
-			return Int64Literal(signed, span);
+			return b.emitInt64Literal(signed.high, signed.low, span);
 		if (hexadecimal && !negative && Int64.compare(signed, INT32_MAX) > 0)
-			return HexBitsLiteral(Int64.toInt(Int64.sub(signed, UINT32_RANGE)), span);
-		return IntegerLiteral(Int64.toInt(signed), span);
+			return b.emitHexBitsLiteral(Int64.toInt(Int64.sub(signed, UINT32_RANGE)), span);
+		return b.emitIntLiteral(Int64.toInt(signed), span);
 	}
 
 	static final ZERO = Int64.ofInt(0);
@@ -4341,7 +4739,7 @@ class Parser {
 	static inline function normalizeNumericLiteral(value:String):String
 		return StringTools.replace(value, "_", "");
 
-	function parseKeyPathLiteral(start:SourceSpan):AstExpression {
+	function parseKeyPathLiteralCol(start:SourceSpan):AstExprId {
 		var name = parseQualifiedName(), root:AstType = NamedType(name), fields:Array<String> = [];
 		if (match(TokenKind.Less)) {
 			var arguments:Array<AstType> = [];
@@ -4351,7 +4749,7 @@ class Parser {
 			while (match(TokenKind.Dot))
 				fields.push(textOf(consume(TokenKind.Identifier)));
 		}
-		return KeyPathLiteral(root, fields, spanTo(start, previous()));
+		return activeBuilder.emitKeyPathLiteral(root, fields, spanTo(start, previous()));
 	}
 
 	public static function expressionSpan(expression:AstExpression):SourceSpan
@@ -4515,11 +4913,12 @@ class Parser {
 	static function invalidEscape(message:String, span:SourceSpan):Void
 		throw new CompileError(new Diagnostic(DiagnosticCode.LEXICAL_ERROR, 'Invalid escape sequence: $message', span));
 
-	function parseStringExpression(token:TokenId):AstExpression {
+	function parseStringExpressionCol(token:TokenId):AstExprId {
+		var b = activeBuilder;
 		var text = textOf(token);
 		if (text.charAt(0) != "'" || text.indexOf("$") < 0)
-			return StringLiteral(decodeString(text, spanOf(token)), spanOf(token));
-		var parts:Array<AstExpression> = [], literal = new StringBuf(), index = 1, end = text.length - 1;
+			return b.emitStringLiteral(decodeString(text, spanOf(token)), spanOf(token));
+		var parts:Array<AstExprId> = [], literal = new StringBuf(), index = 1, end = text.length - 1;
 		while (index < end) {
 			var character = text.charAt(index);
 			if (character == "\\") {
@@ -4547,7 +4946,7 @@ class Parser {
 				index++;
 				continue;
 			}
-			appendStringLiteral(parts, literal.toString(), spanOf(token));
+			appendStringLiteralCol(b, parts, literal.toString(), spanOf(token));
 			literal = new StringBuf();
 			var expressionStart = index + 1, expressionEnd = expressionStart;
 			if (expressionStart < end && text.charAt(expressionStart) == "{") {
@@ -4559,20 +4958,22 @@ class Parser {
 					expressionEnd++;
 				index = expressionEnd;
 			}
-			var expression = parseInterpolatedExpression(text.substring(expressionStart, expressionEnd), spanOf(token),
-				haxe.io.Bytes.ofString(text.substring(0, expressionStart)).length);
-			parts.push(TextOf(expression, expressionSpan(expression)));
+			var expression = parseInterpolatedExpressionCol(text.substring(expressionStart, expressionEnd),
+				spanOf(token), haxe.io.Bytes.ofString(text.substring(0, expressionStart)).length);
+			parts.push(b.emitTextOf(expression, b.exprSpanAt(expression)));
 		}
-		appendStringLiteral(parts, literal.toString(), spanOf(token));
+		appendStringLiteralCol(b, parts, literal.toString(), spanOf(token));
 		var result = parts[0];
 		for (partIndex in 1...parts.length)
-			result = Add(result, parts[partIndex], expressionSpan(result).merge(expressionSpan(parts[partIndex])));
+			result = b.emitBinary(KAdd, result, parts[partIndex],
+				b.exprSpanAt(result).merge(b.exprSpanAt(parts[partIndex])));
 		return result;
 	}
 
-	static function appendStringLiteral(parts:Array<AstExpression>, value:String, span:SourceSpan):Void {
+	static function appendStringLiteralCol(b:AstBodyBuilder, parts:Array<AstExprId>, value:String,
+			span:SourceSpan):Void {
 		if (value.length > 0 || parts.length == 0)
-			parts.push(StringLiteral(value, span));
+			parts.push(b.emitStringLiteral(value, span));
 	}
 
 	static function interpolationEnd(text:String, start:Int, end:Int, span:SourceSpan):Int {
@@ -4598,18 +4999,19 @@ class Parser {
 		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, "Unterminated string interpolation", span));
 	}
 
-	function parseInterpolatedExpression(source:String, outer:SourceSpan, offset:Int):AstExpression {
+	function parseInterpolatedExpressionCol(source:String, outer:SourceSpan, offset:Int):AstExprId {
 		// The expression's tokens, at their places in the outer file.
 		var interpolationFile = new compiler.core.Source.SourceFile(outer.file.path, source),
 			lexed = new Lexer(interpolationFile).tokenizeTable();
 		var parser = new Parser(lexed.moved(outer.file, outer.start + offset), embedded);
+		parser.activeBuilder = activeBuilder;
 		parser.lambdaMember = lambdaMember;
 		parser.lambdaCounts = lambdaCounts;
 		parser.temporaries = temporaries;
 		parser.lambdaUndo = lambdaUndo;
 		parser.lambdaPath = lambdaPath.copy();
 		parser.escapingByDefault = escapingByDefault;
-		var expression = parser.parseExpression();
+		var expression = parser.parseExpr();
 		parser.consume(TokenKind.Eof);
 		lambdaCounts = parser.lambdaCounts;
 		return expression;

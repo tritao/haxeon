@@ -39,7 +39,7 @@ class SyntaxResolutions {
 	public function ofFunction(fn:AstFunction):BodyResolution {
 		var body = fn.body, found = bodies.get(body);
 		if (found == null) {
-			found = BodyResolution.of(fn.arguments, body.statements);
+			found = BodyResolution.ofBody(fn.arguments, body);
 			bodies.set(body, found);
 		}
 		return found;

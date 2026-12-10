@@ -38,6 +38,8 @@ interface BodyTyping {
 			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeBlockExpressionId(statements:Array<AstStatement>, result:AstExpression, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId;
+	function typeColumnarBlockExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
+			scope:Scope, expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId;
 	function typeVariableExpressionId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
 			scope:Scope, expectedType:Null<CompilerType>, ?bound:compiler.types.analysis.Scope.LocalBinding,
 			rawGeneric:Bool = false, receiver:Bool = false):compiler.types.TypedBody.TypedExprId;
@@ -92,12 +94,20 @@ interface BodyTyping {
 
 	function typeReceiver(object:AstExpression, scope:Scope):TypedExpression;
 	function typeReceiverId(object:AstExpression, scope:Scope):compiler.types.TypedBody.TypedExprId;
+	function typeColumnarReceiverId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
+			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function typeMemberId(object:AstExpression, name:String, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId;
+	function typeColumnarMemberId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function typeMethodCallId(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope, ?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
+	function typeColumnarMethodCallId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
+			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
 	function typeCallId(name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			reference:Null<compiler.syntax.Ast.AstReference>, scope:Scope,
+			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
+	function typeColumnarCallId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
 
 	function referenceBinding(referenceName:String, referenceSpan:SourceSpan, name:String,
@@ -113,6 +123,8 @@ interface BodyTyping {
 	function typeMethodCall(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope, ?expectedType:CompilerType):TypedExpression;
 	function contextualExpressionType(expression:AstExpression, scope:Scope):Null<CompilerType>;
+	function contextualColumnarExpressionType(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
+			scope:Scope):Null<CompilerType>;
 
 	// Functions, arguments and inline constants.
 	function typeFunction(fn:AstFunction, ?owner:String, isStatic:Bool = false,

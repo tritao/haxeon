@@ -29,8 +29,7 @@ private final class CanonicalChanges {
 /** Canonicalizes module-relative syntax into compiler-wide declaration names. */
 class ModuleCanonicalizer {
 	public static function canonicalFunction(fn:AstFunction, module:String, entry:String, moduleLocals:LocalScope,
-			?explicitName:String,
-			?moduleAliases:AliasTable):AstFunction {
+			?explicitName:String, ?moduleAliases:AliasTable, ?bodyBuilder:AstBodyBuilder):AstFunction {
 		var locals = moduleLocals, aliases = moduleAliases, changes = new CanonicalChanges();
 		var name = explicitName != null ? explicitName : module == entry
 			&& fn.name == "main" ? "main" : module + "." + fn.name,
@@ -46,7 +45,8 @@ class ModuleCanonicalizer {
 				changes),
 			result = rewriteType(fn.result, functionAliases, fn.typeParameters, changes),
 			bodyScope = bindArguments(locals, fn.arguments),
-			body = canonicalizeBody(fn.body, module, entry, bodyScope, bodyScope != locals, functionAliases);
+			body = canonicalizeBody(fn.body, module, entry, bodyScope, bodyScope != locals, functionAliases,
+				bodyBuilder);
 		return AstFunctions.withSignatureBody(fn, name, typeConstraints, arguments, result, body);
 	}
 
@@ -465,8 +465,8 @@ class ModuleCanonicalizer {
 	}
 
 	public static function canonicalAbstract(decl:compiler.syntax.Ast.AstAbstract, aliases:AliasTable,
-			packageName:Null<String>, module:String, entry:String,
-			locals:LocalScope):compiler.syntax.Ast.AstAbstract
+			packageName:Null<String>, module:String, entry:String, locals:LocalScope,
+			?bodyBuilder:AstBodyBuilder):compiler.syntax.Ast.AstAbstract
 		return {
 			name: typePath(module, packageName, decl.name, decl.visibility),
 			nameSpan: decl.nameSpan,
@@ -486,7 +486,8 @@ class ModuleCanonicalizer {
 			],
 			methods: [
 				for (method in decl.methods)
-					canonicalAbstractMethod(method, decl.typeParameters, module, entry, locals, method.name, aliases)
+					canonicalAbstractMethod(method, decl.typeParameters, module, entry, locals, method.name, aliases,
+						bodyBuilder)
 			],
 			values: decl.values == null ? null : [for (value in decl.values)
 				{
@@ -523,8 +524,8 @@ class ModuleCanonicalizer {
 		};
 
 	static function canonicalAbstractMethod(method:AstFunction, ownerTypeParameters:Array<String>, module:String,
-			entry:String,
-			moduleLocals:LocalScope, name:String, moduleAliases:AliasTable):AstFunction {
+			entry:String, moduleLocals:LocalScope, name:String, moduleAliases:AliasTable,
+			?bodyBuilder:AstBodyBuilder):AstFunction {
 		var locals = moduleLocals, aliases = moduleAliases;
 		var parameters = combinedTypeParameters(ownerTypeParameters, method.typeParameters),
 			methodAliases = parameters.length == 0 ? aliases : copyAliases(aliases);
@@ -536,14 +537,15 @@ class ModuleCanonicalizer {
 			arguments = rewriteArguments(method.arguments, module, entry, locals, methodAliases, parameters, changes),
 			result = rewriteType(method.result, methodAliases, parameters, changes),
 			bodyScope = bindArguments(locals, method.arguments),
-			body = canonicalizeBody(method.body, module, entry, bodyScope, bodyScope != locals, methodAliases);
+			body = canonicalizeBody(method.body, module, entry, bodyScope, bodyScope != locals, methodAliases,
+				bodyBuilder);
 		return AstFunctions.withSignatureBody(method, name, typeConstraints, arguments, result, body);
 	}
 
 	/** `interfaceDecl` with canonical names, and with the accessors its variables and properties imply (`InterfaceFieldAccessors`). */
 	public static function canonicalInterface(interfaceDecl:compiler.syntax.Ast.AstInterface, aliases:AliasTable,
-			packageName:Null<String>, module:String, entry:String,
-			locals:LocalScope):compiler.syntax.Ast.AstInterface {
+			packageName:Null<String>, module:String, entry:String, locals:LocalScope,
+			?bodyBuilder:AstBodyBuilder):compiler.syntax.Ast.AstInterface {
 		var canonical:compiler.syntax.Ast.AstInterface = {
 			name: typePath(module, packageName, interfaceDecl.name, interfaceDecl.visibility),
 			nameSpan: interfaceDecl.nameSpan,
@@ -561,7 +563,8 @@ class ModuleCanonicalizer {
 			],
 			methods: [
 				for (method in interfaceDecl.methods)
-					canonicalInterfaceMethod(method, interfaceDecl.typeParameters, aliases, module, entry, locals)
+					canonicalInterfaceMethod(method, interfaceDecl.typeParameters, aliases, module, entry, locals,
+						bodyBuilder)
 			],
 			span: interfaceDecl.span
 		};
@@ -581,7 +584,8 @@ class ModuleCanonicalizer {
 	}
 
 	static function canonicalInterfaceMethod(method:AstFunction, ownerTypeParameters:Array<String>,
-			aliases:AliasTable, module:String, entry:String, locals:LocalScope):AstFunction {
+			aliases:AliasTable, module:String, entry:String, locals:LocalScope,
+			?bodyBuilder:AstBodyBuilder):AstFunction {
 		var parameters = combinedTypeParameters(ownerTypeParameters, method.typeParameters);
 		var changes = new CanonicalChanges(),
 			typeConstraints = rewriteConstraints(method.typeConstraints, aliases, parameters, changes),
@@ -593,7 +597,8 @@ class ModuleCanonicalizer {
 			for (parameter in parameters)
 				methodAliases.set(parameter, parameter);
 			var bodyScope = bindArguments(locals, method.arguments);
-			body = canonicalizeBody(method.body, module, entry, bodyScope, bodyScope != locals, methodAliases);
+			body = canonicalizeBody(method.body, module, entry, bodyScope, bodyScope != locals, methodAliases,
+				bodyBuilder);
 		}
 		return AstFunctions.copy(method, method.name, false, method.metadata, method.typeParameters, typeConstraints,
 			arguments,
@@ -1580,13 +1585,12 @@ class ModuleCanonicalizer {
 			var next = rewriteBlockWithScope(statements, module, entry, scope, owned, aliases, new CanonicalChanges());
 			return next == statements ? body : AstBody.of(next);
 		}
-		if (!hasColumnarBlockChanges(body, body.rootStart, body.rootCount, module, entry, scope, owned, aliases))
-			return body;
 		var active = builder != null ? builder : new AstBodyBuilder();
 		active.reset();
+		var changes = new CanonicalChanges();
 		var rootStart = rebuildColumnarBlockWithScope(body, body.rootStart, body.rootCount, module, entry, scope,
-			owned, aliases, active);
-		return active.finish(rootStart, body.rootCount);
+			owned, aliases, active, changes);
+		return changes.count == 0 ? body : active.finish(rootStart, body.rootCount);
 	}
 
 	static function storedImportPure(written:String, imported:String, aliases:Null<AliasTable>):String {
@@ -2211,10 +2215,11 @@ class ModuleCanonicalizer {
 	}
 
 	static function rebuildColumnarBlockWithScope(body:AstBody, start:Int, count:Int, module:String, entry:String,
-			scope:LocalScope, owned:Bool, aliases:Null<AliasTable>, out:AstBodyBuilder):Int {
+			scope:LocalScope, owned:Bool, aliases:Null<AliasTable>, out:AstBodyBuilder,
+			changes:CanonicalChanges):Int {
 		if (count == 0)
 			return 0;
-		var ids:Array<AstStmtId> = [];
+		var mark = out.stmtStack.length;
 		for (i in 0...count) {
 			var id:AstStmtId = body.poolAt(start + i);
 			var kind = body.stmtKindAt(id);
@@ -2231,7 +2236,7 @@ class ModuleCanonicalizer {
 				}
 				scope.set(declared, false);
 			}
-			ids.push(rebuildColumnarStmt(body, id, module, entry, scope, aliases, out));
+			out.stmtStack.push(rebuildColumnarStmt(body, id, module, entry, scope, aliases, out, changes));
 			if (declared != null && scope.get(declared) != false) {
 				if (!owned) {
 					scope = scope.child();
@@ -2240,30 +2245,24 @@ class ModuleCanonicalizer {
 				scope.set(declared, false);
 			}
 		}
-		var outStart = out.reservePool(count);
-		for (i in 0...count)
-			out.setPool(outStart + i, ids[i]);
-		return outStart;
+		return out.pushPoolStmts(out.stmtStack, mark);
 	}
 
 	static function rebuildColumnarExprList(body:AstBody, start:Int, count:Int, module:String, entry:String,
-			locals:LocalScope, aliases:Null<AliasTable>, out:AstBodyBuilder):Int {
+			locals:LocalScope, aliases:Null<AliasTable>, out:AstBodyBuilder, changes:CanonicalChanges):Int {
 		if (count == 0)
 			return 0;
-		var ids:Array<AstExprId> = [];
+		var mark = out.exprStack.length;
 		for (i in 0...count)
-			ids.push(rebuildColumnarExpr(body, body.poolAt(start + i), module, entry, locals, aliases, out));
-		var outStart = out.reservePool(count);
-		for (i in 0...count)
-			out.setPool(outStart + i, ids[i]);
-		return outStart;
+			out.exprStack.push(rebuildColumnarExpr(body, body.poolAt(start + i), module, entry, locals, aliases, out,
+				changes));
+		return out.pushPoolExprs(out.exprStack, mark);
 	}
 
 	static function rebuildColumnarTypeList(body:AstBody, start:Int, count:Int, aliases:Null<AliasTable>,
-			typeParameters:Null<Array<String>>, out:AstBodyBuilder):Int {
+			typeParameters:Null<Array<String>>, out:AstBodyBuilder, changes:CanonicalChanges):Int {
 		if (count == 0)
 			return 0;
-		var changes = new CanonicalChanges();
 		var outStart = out.reservePool(count);
 		for (i in 0...count)
 			out.setPool(outStart + i,
@@ -2272,16 +2271,16 @@ class ModuleCanonicalizer {
 	}
 
 	static function rebuildColumnarStmt(body:AstBody, id:AstStmtId, module:String, entry:String, locals:LocalScope,
-			aliases:Null<AliasTable>, out:AstBodyBuilder):AstStmtId {
+			aliases:Null<AliasTable>, out:AstBodyBuilder, changes:CanonicalChanges):AstStmtId {
 		var span = body.stmtSpanAt(id);
 		return switch body.stmtKindAt(id) {
 			case SAnnotatedStatement:
 				out.emitStmtRow(SAnnotatedStatement, span, body.stmtArg0At(id),
-					rebuildColumnarStmt(body, body.stmtArg1At(id), module, entry, locals, aliases, out), 0);
+					rebuildColumnarStmt(body, body.stmtArg1At(id), module, entry, locals, aliases, out, changes), 0);
 			case SErrorStatement:
 				out.emitStmtRow(SErrorStatement, span, 0, 0, 0);
 			case SUninitializedDeclaration:
-				var nextType = canonicalType(body.typeAt(body.stmtArg1At(id)), aliases);
+				var nextType = rewriteType(body.typeAt(body.stmtArg1At(id)), aliases, null, changes);
 				out.emitStmtRow(SUninitializedDeclaration, span, out.internString(body.strings[body.stmtArg0At(id)]),
 					out.internType(nextType), out.pushExtraSpan(body.extraSpanAt(body.stmtArg2At(id))));
 			case SVarDeclaration:
@@ -2304,11 +2303,11 @@ class ModuleCanonicalizer {
 								parameters = g.parameters;
 						}
 					}
-					nextType = canonicalType(body.typeAt(body.poolAt(meta)), aliases, parameters);
+					nextType = rewriteType(body.typeAt(body.poolAt(meta)), aliases, parameters, changes);
 					nameSpan = body.extraSpanAt(body.poolAt(meta + 1));
 				}
 				out.emitVarDeclaration(name, nextType,
-					rebuildColumnarExpr(body, initId, module, entry, locals, aliases, out), span, nameSpan);
+					rebuildColumnarExpr(body, initId, module, entry, locals, aliases, out, changes), span, nameSpan);
 			case SScopedDeclaration:
 				var name = body.strings[body.stmtArg0At(id)];
 				var arg2 = body.stmtArg2At(id);
@@ -2318,58 +2317,65 @@ class ModuleCanonicalizer {
 					nameSpan = body.extraSpanAt(arg2);
 				} else {
 					var meta = ~arg2;
-					nextType = canonicalType(body.typeAt(body.poolAt(meta)), aliases);
+					nextType = rewriteType(body.typeAt(body.poolAt(meta)), aliases, null, changes);
 					nameSpan = body.extraSpanAt(body.poolAt(meta + 1));
 				}
 				out.emitScopedDeclaration(name, nextType,
-					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out), span, nameSpan);
+					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out, changes), span,
+					nameSpan);
 			case STemporaryDeclaration:
 				var typeId = body.stmtArg2At(id);
-				var nextTypeId = typeId < 0 ? -1 : out.internType(canonicalType(body.typeAt(typeId), aliases));
+				var nextTypeId = typeId < 0 ? -1 : out.internType(rewriteType(body.typeAt(typeId), aliases, null,
+					changes));
 				out.emitStmtRow(STemporaryDeclaration, span, out.internTemporary(body.decodeTemporaryAt(body.stmtArg0At(id))),
-					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out), nextTypeId);
+					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out, changes),
+					nextTypeId);
 			case STemporaryAssignment:
 				out.emitStmtRow(STemporaryAssignment, span, out.internTemporary(body.decodeTemporaryAt(body.stmtArg0At(id))),
-					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out), 0);
+					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out, changes), 0);
 			case SDeclaredAssignment:
 				out.emitStmtRow(SDeclaredAssignment, span, out.internString(body.strings[body.stmtArg0At(id)]),
 					body.stmtArg1At(id),
-					rebuildColumnarExpr(body, body.stmtArg2At(id), module, entry, locals, aliases, out));
+					rebuildColumnarExpr(body, body.stmtArg2At(id), module, entry, locals, aliases, out, changes));
 			case SAssignment:
 				var n = body.strings[body.stmtArg0At(id)];
 				var arg2 = body.stmtArg2At(id);
 				var nextTarget = canonicalAssignmentTarget(n, module, entry, locals, aliases, span);
-				var nextExpr = rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out);
+				var nextExpr = rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out,
+					changes);
 				var origRef = body.decodeReference(arg2 >>> 2);
 				var nextRef = targetReference(n, locals, origRef);
+				if (nextTarget != n || nextRef != origRef || (arg2 & 3) != 0)
+					changes.count++;
 				out.emitAssignment(nextTarget, nextExpr, span, null, nextRef);
 			case SIndexAssignment:
 				out.emitIndexAssignment(
-					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out),
-					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out),
-					rebuildColumnarExpr(body, body.stmtArg2At(id), module, entry, locals, aliases, out), span);
+					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out, changes),
+					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out, changes),
+					rebuildColumnarExpr(body, body.stmtArg2At(id), module, entry, locals, aliases, out, changes), span);
 			case SFieldAssignment:
 				out.emitFieldAssignment(
-					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out),
+					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out, changes),
 					body.strings[body.stmtArg1At(id)],
-					rebuildColumnarExpr(body, body.stmtArg2At(id), module, entry, locals, aliases, out), span);
+					rebuildColumnarExpr(body, body.stmtArg2At(id), module, entry, locals, aliases, out, changes), span);
 			case SReturn:
-				out.emitReturn(rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out), span);
+				out.emitReturn(
+					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out, changes), span);
 			case SReturnVoid:
 				out.emitReturnVoid(span);
 			case SThrow:
 				out.emitStmtRow(SThrow, span,
-					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out), 0, 0);
+					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out, changes), 0, 0);
 			case SDefer:
 				var count = body.stmtArg1At(id);
 				out.emitStmtRow(SDefer, span,
 					rebuildColumnarBlockWithScope(body, body.stmtArg0At(id), count, module, entry, locals, false,
-						aliases, out),
+						aliases, out, changes),
 					count, 0);
 			case STry:
 				var tryCount = body.stmtArg1At(id);
 				var tryStart = rebuildColumnarBlockWithScope(body, body.stmtArg0At(id), tryCount, module, entry, locals,
-					false, aliases, out);
+					false, aliases, out, changes);
 				var meta = body.stmtArg2At(id);
 				var outMeta = -1;
 				if (meta >= 0) {
@@ -2381,10 +2387,10 @@ class ModuleCanonicalizer {
 						for (i in 0...cCount) {
 							var c = catchTable[cStart + i];
 							var cName = body.strings[c.name];
-							var nextType = canonicalType(body.typeAt(c.type), aliases);
+							var nextType = rewriteType(body.typeAt(c.type), aliases, null, changes);
 							var catchScope = locals.bindOne(cName);
 							var stmtsStart = rebuildColumnarBlockWithScope(body, c.stmtsStart, c.stmtsCount, module,
-								entry, catchScope, catchScope != locals, aliases, out);
+								entry, catchScope, catchScope != locals, aliases, out, changes);
 							built.push(new AstBodyCatch(out.internString(cName),
 								out.pushExtraSpan(body.extraSpanAt(c.nameSpan)), out.internType(nextType), stmtsStart,
 								c.stmtsCount, out.pushExtraSpan(body.extraSpanAt(c.span))));
@@ -2396,39 +2402,46 @@ class ModuleCanonicalizer {
 			case SIncrement:
 				var n = body.strings[body.stmtArg0At(id)];
 				var nextTarget = canonicalAssignmentTarget(n, module, entry, locals, aliases, span);
-				var nextRef = targetReference(n, locals, body.decodeReference(body.stmtArg2At(id)));
+				var origRef = body.decodeReference(body.stmtArg2At(id));
+				var nextRef = targetReference(n, locals, origRef);
+				if (nextTarget != n || nextRef != origRef)
+					changes.count++;
 				out.emitIncrement(nextTarget, body.stmtArg1At(id), span, nextRef);
 			case SIf:
-				var condId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+				var condId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var arg2 = body.stmtArg2At(id);
 				if (arg2 >= 0) {
 					var thenStart = rebuildColumnarBlockWithScope(body, body.stmtArg1At(id), arg2, module, entry,
-						locals, false, aliases, out);
+						locals, false, aliases, out, changes);
 					out.emitIf(condId, thenStart, arg2, 0, 0, span);
 				} else {
 					var meta = body.stmtArg1At(id);
 					var thenCount = body.poolAt(meta + 1);
 					var elseCount = body.poolAt(meta + 3);
 					var thenStart = rebuildColumnarBlockWithScope(body, body.poolAt(meta), thenCount, module, entry,
-						locals, false, aliases, out);
+						locals, false, aliases, out, changes);
 					var elseStart = rebuildColumnarBlockWithScope(body, body.poolAt(meta + 2), elseCount, module, entry,
-						locals, false, aliases, out);
+						locals, false, aliases, out, changes);
 					out.emitIf(condId, thenStart, thenCount, elseStart, elseCount, span);
 				}
 			case SWhile:
-				var condId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+				var condId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var bCount = body.stmtArg2At(id);
 				var bStart = rebuildColumnarBlockWithScope(body, body.stmtArg1At(id), bCount, module, entry, locals,
-					false, aliases, out);
+					false, aliases, out, changes);
 				out.emitWhile(condId, bStart, bCount, span);
 			case SDoWhile:
 				var bCount = body.stmtArg2At(id);
 				var bStart = rebuildColumnarBlockWithScope(body, body.stmtArg1At(id), bCount, module, entry, locals,
-					false, aliases, out);
-				var condId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+					false, aliases, out, changes);
+				var condId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				out.emitStmtRow(SDoWhile, span, condId, bStart, bCount);
 			case SForIn:
-				var iterId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+				var iterId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var meta = body.stmtArg1At(id);
 				var keyName = body.strings[body.poolAt(meta)];
 				var valId = body.poolAt(meta + 1);
@@ -2438,7 +2451,7 @@ class ModuleCanonicalizer {
 				var bCount = body.poolAt(meta + 5);
 				var loopScope = locals.bindTwo(keyName, valName);
 				var bStart = rebuildColumnarBlockWithScope(body, body.poolAt(meta + 4), bCount, module, entry, loopScope,
-					loopScope != locals, aliases, out);
+					loopScope != locals, aliases, out, changes);
 				var outMeta = out.pushPool6(out.internString(keyName), valName == null ? -1 : out.internString(valName),
 					out.pushExtraSpan(keySpan), valSpanId < 0 ? -1 : out.pushExtraSpan(body.extraSpanAt(valSpanId)),
 					bStart, bCount);
@@ -2448,7 +2461,8 @@ class ModuleCanonicalizer {
 			case SContinue:
 				out.emitContinue(span);
 			case SSwitch:
-				var subjId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+				var subjId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var meta = body.stmtArg1At(id);
 				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
 				var outCStart = 0;
@@ -2459,12 +2473,12 @@ class ModuleCanonicalizer {
 					for (i in 0...cCount) {
 						var sc = caseTable[cStart + i];
 						var patStart = rebuildColumnarExprList(body, sc.patternsStart, sc.patternsCount, module, entry,
-							locals, aliases, out);
+							locals, aliases, out, changes);
 						var inner = builderCaseLocals(out, out.poolAt(patStart), locals, aliases);
 						var guardId = sc.guardExpr == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body,
-							sc.guardExpr, module, entry, inner, aliases, out);
+							sc.guardExpr, module, entry, inner, aliases, out, changes);
 						var stmtsStart = rebuildColumnarBlockWithScope(body, sc.stmtsStart, sc.stmtsCount, module,
-							entry, inner, inner != locals, aliases, out);
+							entry, inner, inner != locals, aliases, out, changes);
 						built.push(new AstBodySwitchCase(patStart, sc.patternsCount, guardId, stmtsStart, sc.stmtsCount,
 							out.pushExtraSpan(body.extraSpanAt(sc.span))));
 					}
@@ -2472,26 +2486,26 @@ class ModuleCanonicalizer {
 				}
 				var defCount = body.poolAt(meta + 3);
 				var defStart = rebuildColumnarBlockWithScope(body, body.poolAt(meta + 2), defCount, module, entry,
-					locals, false, aliases, out);
+					locals, false, aliases, out, changes);
 				var outMeta = out.pushPool4(outCStart, cCount, defStart, defCount);
 				out.emitStmtRow(SSwitch, span, subjId, outMeta, body.stmtArg2At(id));
 			case SExpression:
 				out.emitExpressionStmt(
-					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out), span);
+					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out, changes), span);
 			default:
 				out.encodeStatement(rewriteStatement(body.decodeStatement(id), module, entry, locals, aliases,
-					new CanonicalChanges()));
+					changes));
 		};
 	}
 
 	static function rebuildColumnarExpr(body:AstBody, id:AstExprId, module:String, entry:String, locals:LocalScope,
-			aliases:Null<AliasTable>, out:AstBodyBuilder):AstExprId {
+			aliases:Null<AliasTable>, out:AstBodyBuilder, changes:CanonicalChanges):AstExprId {
 		var span = body.exprSpanAt(id);
 		var kind = body.exprKindAt(id);
 		return switch kind {
 			case KAnnotatedExpression:
 				out.emitExprRow(KAnnotatedExpression, span, body.exprArg0At(id),
-					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out), 0);
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out, changes), 0);
 			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KBoolLiteral | KNullLiteral | KUnreachable
 				| KEmptyExpression | KErrorExpression | KDefaultArgument | KBreakExpression | KContinueExpression:
 				out.emitExprRow(kind, span, body.exprArg0At(id), body.exprArg1At(id), 0);
@@ -2513,6 +2527,8 @@ class ModuleCanonicalizer {
 					name, locals, aliases);
 				var resolved = imported != null ? storedImport(name, imported, aliases,
 					span) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry, locals), aliases);
+				if (resolved != name)
+					changes.count++;
 				out.emitVariable(resolved, span,
 					resolved == name ? ref : compiler.syntax.Ast.AstReference.renamed(ref, name));
 			case KMember:
@@ -2522,41 +2538,44 @@ class ModuleCanonicalizer {
 				var builtin = qualifiedName == null || imported != null ? null : builtinStatic(
 					compiler.runtime.BuiltinMethods.staticOfPath(qualifiedName), qualifiedName, locals, aliases);
 				if (imported != null && qualifiedName != null) {
+					changes.count++;
 					out.emitVariable(storedImport(qualifiedName, imported, aliases, span), span);
 				} else if (builtin != null) {
+					changes.count++;
 					out.emitVariable(builtin, span);
 				} else if (storedPath != null && storedPath != qualifiedName) {
+					changes.count++;
 					out.emitVariable(storedPath, span);
 				} else {
 					out.emitMember(
-						rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
+						rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out, changes),
 						body.strings[body.exprArg1At(id)], span);
 				}
 			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
 				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
 				| KOr | KRange | KIndex | KExtractor:
 				out.emitBinary(kind,
-					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
-					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out), span);
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out, changes),
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out, changes), span);
 			case KNegate | KNot | KPropagate | KThrowExpression | KSpread | KTextOf:
 				out.emitUnary(kind,
-					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out), span);
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out, changes), span);
 			case KPostfixIncrement:
 				out.emitExprRow(KPostfixIncrement, span,
-					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out, changes),
 					body.exprArg1At(id), 0);
 			case KCapture | KNamedArgument:
 				out.emitExprRow(kind, span, out.internString(body.strings[body.exprArg0At(id)]),
-					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out), 0);
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out, changes), 0);
 			case KConditional:
 				out.emitConditional(
-					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
-					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out),
-					rebuildColumnarExpr(body, body.exprAuxAt(id), module, entry, locals, aliases, out), span);
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out, changes),
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out, changes),
+					rebuildColumnarExpr(body, body.exprAuxAt(id), module, entry, locals, aliases, out, changes), span);
 			case KBlockExpression:
 				var scope = locals, owned = false;
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
-				var stmtIds:Array<AstStmtId> = [];
+				var mark = out.stmtStack.length;
 				for (i in 0...count) {
 					var stmtId:AstStmtId = body.poolAt(start + i);
 					var sKind = body.stmtKindAt(stmtId);
@@ -2573,7 +2592,7 @@ class ModuleCanonicalizer {
 						}
 						scope.set(declared, false);
 					}
-					stmtIds.push(rebuildColumnarStmt(body, stmtId, module, entry, scope, aliases, out));
+					out.stmtStack.push(rebuildColumnarStmt(body, stmtId, module, entry, scope, aliases, out, changes));
 					if (declared != null && scope.get(declared) != false) {
 						if (!owned) {
 							scope = scope.child();
@@ -2582,34 +2601,32 @@ class ModuleCanonicalizer {
 						scope.set(declared, false);
 					}
 				}
-				var outStart = 0;
-				if (count > 0) {
-					outStart = out.reservePool(count);
-					for (i in 0...count)
-						out.setPool(outStart + i, stmtIds[i]);
-				}
-				var resId = rebuildColumnarExpr(body, body.exprAuxAt(id), module, entry, scope, aliases, out);
+				var outStart = count > 0 ? out.pushPoolStmts(out.stmtStack, mark) : 0;
+				var resId = rebuildColumnarExpr(body, body.exprAuxAt(id), module, entry, scope, aliases, out, changes);
 				out.emitBlockExpression(outStart, count, resId, span);
 			case KAssignmentValue:
 				out.emitExprRow(KAssignmentValue, span,
-					rebuildColumnarStmt(body, body.exprArg0At(id), module, entry, locals, aliases, out), 0, 0);
+					rebuildColumnarStmt(body, body.exprArg0At(id), module, entry, locals, aliases, out, changes), 0, 0);
 			case KCast:
 				var targetId = body.exprArg1At(id);
-				var nextTargetId = targetId < 0 ? -1 : out.internType(canonicalType(body.typeAt(targetId), aliases));
+				var nextTargetId = targetId < 0 ? -1 : out.internType(rewriteType(body.typeAt(targetId), aliases, null,
+					changes));
 				out.emitExprRow(KCast, span,
-					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out), nextTargetId,
-					0);
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out, changes),
+					nextTargetId, 0);
 			case KCheckType | KIsType:
 				out.emitExprRow(kind, span,
-					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
-					out.internType(canonicalType(body.typeAt(body.exprArg1At(id)), aliases)), 0);
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out, changes),
+					out.internType(rewriteType(body.typeAt(body.exprArg1At(id)), aliases, null, changes)), 0);
 			case KGenericCall:
-				var innerId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var innerId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var tCount = body.exprAuxAt(id);
-				var tStart = rebuildColumnarTypeList(body, body.exprArg1At(id), tCount, aliases, null, out);
+				var tStart = rebuildColumnarTypeList(body, body.exprArg1At(id), tCount, aliases, null, out, changes);
 				out.emitExprRow(KGenericCall, span, innerId, tStart, tCount);
 			case KSwitchExpression:
-				var subjId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var subjId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var meta = body.exprAuxAt(id);
 				var outMeta = -1;
 				if (meta >= 0) {
@@ -2621,11 +2638,12 @@ class ModuleCanonicalizer {
 						for (i in 0...cCount) {
 							var sc = caseTable[cStart + i];
 							var patStart = rebuildColumnarExprList(body, sc.patternsStart, sc.patternsCount, module,
-								entry, locals, aliases, out);
+								entry, locals, aliases, out, changes);
 							var inner = builderCaseLocals(out, out.poolAt(patStart), locals, aliases);
 							var guardId = sc.guardExpr == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body,
-								sc.guardExpr, module, entry, inner, aliases, out);
-							var resId = rebuildColumnarExpr(body, sc.resultExpr, module, entry, inner, aliases, out);
+								sc.guardExpr, module, entry, inner, aliases, out, changes);
+							var resId = rebuildColumnarExpr(body, sc.resultExpr, module, entry, inner, aliases, out,
+								changes);
 							built.push(new AstBodySwitchExprCase(patStart, sc.patternsCount, guardId, resId,
 								out.pushExtraSpan(body.extraSpanAt(sc.span))));
 						}
@@ -2634,7 +2652,7 @@ class ModuleCanonicalizer {
 				}
 				var def:AstExprId = body.exprArg1At(id);
 				var defId = def == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body, def, module, entry,
-					locals, aliases, out);
+					locals, aliases, out, changes);
 				out.emitExprRow(KSwitchExpression, span, subjId, defId, outMeta);
 			case KObjectLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
@@ -2643,7 +2661,7 @@ class ModuleCanonicalizer {
 					var valIds:Array<AstExprId> = [];
 					for (i in 0...count)
 						valIds.push(rebuildColumnarExpr(body, body.poolAt(start + i * 3 + 1), module, entry, locals,
-							aliases, out));
+							aliases, out, changes));
 					outStart = out.reservePool(count * 3);
 					for (i in 0...count) {
 						out.setPool(outStart + i * 3, out.internString(body.strings[body.poolAt(start + i * 3)]));
@@ -2656,7 +2674,7 @@ class ModuleCanonicalizer {
 			case KArrayLiteral:
 				var count = body.exprArg1At(id);
 				var outStart = rebuildColumnarExprList(body, body.exprArg0At(id), count, module, entry, locals, aliases,
-					out);
+					out, changes);
 				out.emitArrayLiteral(outStart, count, span);
 			case KMapLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
@@ -2666,9 +2684,9 @@ class ModuleCanonicalizer {
 					var vals:Array<AstExprId> = [];
 					for (i in 0...count) {
 						keys.push(rebuildColumnarExpr(body, body.poolAt(start + i * 3), module, entry, locals, aliases,
-							out));
+							out, changes));
 						vals.push(rebuildColumnarExpr(body, body.poolAt(start + i * 3 + 1), module, entry, locals,
-							aliases, out));
+							aliases, out, changes));
 					}
 					outStart = out.reservePool(count * 3);
 					for (i in 0...count) {
@@ -2680,7 +2698,8 @@ class ModuleCanonicalizer {
 				}
 				out.emitExprRow(KMapLiteral, span, outStart, count, 0);
 			case KArrayComprehension:
-				var iterId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var iterId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var meta = body.exprAuxAt(id);
 				var keyName = body.strings[body.poolAt(meta)];
 				var valId = body.poolAt(meta + 1);
@@ -2688,15 +2707,17 @@ class ModuleCanonicalizer {
 				var inner = locals.bindTwo(keyName, valName);
 				var cond:AstExprId = body.poolAt(meta + 2);
 				var condId = cond == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body, cond, module, entry,
-					inner, aliases, out);
-				var bodyValId = rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, inner, aliases, out);
+					inner, aliases, out, changes);
+				var bodyValId = rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, inner, aliases, out,
+					changes);
 				var valSpanId = body.poolAt(meta + 5);
 				var outMeta = out.pushPool6(out.internString(keyName), valName == null ? -1 : out.internString(valName),
 					condId, body.poolAt(meta + 3), out.pushExtraSpan(body.extraSpanAt(body.poolAt(meta + 4))),
 					valSpanId < 0 ? -1 : out.pushExtraSpan(body.extraSpanAt(valSpanId)));
 				out.emitExprRow(KArrayComprehension, span, iterId, bodyValId, outMeta);
 			case KMapComprehension:
-				var iterId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var iterId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var meta = body.exprAuxAt(id);
 				var keyName = body.strings[body.poolAt(meta)];
 				var valId = body.poolAt(meta + 1);
@@ -2704,9 +2725,11 @@ class ModuleCanonicalizer {
 				var inner = locals.bindTwo(keyName, valName);
 				var cond:AstExprId = body.poolAt(meta + 2);
 				var condId = cond == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body, cond, module, entry,
-					inner, aliases, out);
-				var keyExprId = rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, inner, aliases, out);
-				var valExprId = rebuildColumnarExpr(body, body.poolAt(meta + 3), module, entry, inner, aliases, out);
+					inner, aliases, out, changes);
+				var keyExprId = rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, inner, aliases, out,
+					changes);
+				var valExprId = rebuildColumnarExpr(body, body.poolAt(meta + 3), module, entry, inner, aliases, out,
+					changes);
 				var valSpanId = body.poolAt(meta + 5);
 				var outMeta = out.pushPool6(out.internString(keyName), valName == null ? -1 : out.internString(valName),
 					condId, valExprId, out.pushExtraSpan(body.extraSpanAt(body.poolAt(meta + 4))),
@@ -2717,10 +2740,12 @@ class ModuleCanonicalizer {
 				var start = body.exprArg1At(id), aux = body.exprAuxAt(id);
 				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
 				var refCode = aux >= 0 ? (aux & 1) : body.poolAt(~aux + 1);
-				var argsStart = rebuildColumnarExprList(body, start, count, module, entry, locals, aliases, out);
+				var argsStart = rebuildColumnarExprList(body, start, count, module, entry, locals, aliases, out,
+					changes);
 				var receiver = builtinStatic(compiler.runtime.BuiltinMethods.staticReceiverOf(name), name, locals,
 					aliases);
 				if (receiver != null) {
+					changes.count++;
 					var recvId = out.emitVariable(receiver, span);
 					out.emitMethodCall(recvId, name.substr(name.lastIndexOf(".") + 1), argsStart, count, span);
 				} else {
@@ -2731,6 +2756,8 @@ class ModuleCanonicalizer {
 					var resolved = imported != null ? storedImport(name, imported, aliases,
 						span) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry, locals),
 						aliases);
+					if (resolved != name)
+						changes.count++;
 					var origRef = body.decodeReference(refCode);
 					out.emitCall(resolved, argsStart, count, span,
 						resolved == name ? origRef : compiler.syntax.Ast.AstReference.renamed(origRef, name));
@@ -2738,7 +2765,7 @@ class ModuleCanonicalizer {
 			case KNativeLayoutQuery:
 				var fieldId = body.exprAuxAt(id);
 				out.emitExprRow(KNativeLayoutQuery, span, body.exprArg0At(id),
-					out.internType(canonicalType(body.typeAt(body.exprArg1At(id)), aliases)),
+					out.internType(rewriteType(body.typeAt(body.exprArg1At(id)), aliases, null, changes)),
 					fieldId < 0 ? -1 : out.internString(body.strings[fieldId]));
 			case KKeyPathLiteral:
 				var root = body.typeAt(body.exprArg0At(id));
@@ -2756,6 +2783,7 @@ class ModuleCanonicalizer {
 								var nextName = resolveTypeName(candidate, aliases),
 									suffix = name.substr(candidate.length);
 								if (nextName != name || suffix.length > 0) {
+									changes.count++;
 									pathRoot = NamedType(nextName);
 									pathFields = (suffix.length == 0 ? [] : suffix.substr(1).split(".")).concat(fields);
 								}
@@ -2764,7 +2792,7 @@ class ModuleCanonicalizer {
 							candidate = compiler.core.QualifiedName.parentOrEmpty(candidate);
 						}
 					default:
-						pathRoot = canonicalType(root, aliases);
+						pathRoot = rewriteType(root, aliases, null, changes);
 				}
 				var outFStart = 0;
 				if (pathFields.length > 0) {
@@ -2774,50 +2802,59 @@ class ModuleCanonicalizer {
 				}
 				out.emitExprRow(KKeyPathLiteral, span, out.internType(pathRoot), outFStart, pathFields.length);
 			case KClosureCall:
-				var calleeId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var calleeId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var count = body.exprAuxAt(id);
 				var argsStart = rebuildColumnarExprList(body, body.exprArg1At(id), count, module, entry, locals, aliases,
-					out);
+					out, changes);
 				out.emitClosureCall(calleeId, argsStart, count, span);
 			case KMethodCall:
-				var objId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var objId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out,
+					changes);
 				var meta = body.exprAuxAt(id);
 				var argsStart = 0, argsCount = 0;
 				if (meta >= 0) {
 					argsCount = body.poolAt(meta + 1);
 					argsStart = rebuildColumnarExprList(body, body.poolAt(meta), argsCount, module, entry, locals,
-						aliases, out);
+						aliases, out, changes);
 				}
 				out.emitMethodCall(objId, body.strings[body.exprArg1At(id)], argsStart, argsCount, span);
 			case KNew:
-				var typeName = resolveTypeName(body.strings[body.exprArg0At(id)], aliases);
+				var origTypeName = body.strings[body.exprArg0At(id)];
+				var typeName = resolveTypeName(origTypeName, aliases);
+				if (typeName != origTypeName)
+					changes.count++;
 				var count = body.exprAuxAt(id);
 				var argsStart = rebuildColumnarExprList(body, body.exprArg1At(id), count, module, entry, locals, aliases,
-					out);
+					out, changes);
 				out.emitNew(typeName, argsStart, count, span);
 			case KNewGeneric:
-				var typeName = resolveTypeName(body.strings[body.exprArg0At(id)], aliases);
+				var origTypeName = body.strings[body.exprArg0At(id)];
+				var typeName = resolveTypeName(origTypeName, aliases);
+				if (typeName != origTypeName)
+					changes.count++;
 				var meta = body.exprArg1At(id);
 				var tCount = body.poolAt(meta + 1);
-				var tStart = rebuildColumnarTypeList(body, body.poolAt(meta), tCount, aliases, null, out);
+				var tStart = rebuildColumnarTypeList(body, body.poolAt(meta), tCount, aliases, null, out, changes);
 				var aCount = body.poolAt(meta + 3);
 				var aStart = rebuildColumnarExprList(body, body.poolAt(meta + 2), aCount, module, entry, locals, aliases,
-					out);
+					out, changes);
 				var outMeta = out.pushPool4(tStart, tCount, aStart, aCount);
 				out.emitExprRow(KNewGeneric, span, out.internString(typeName), outMeta, 0);
 			case KNewArray:
 				out.emitExprRow(KNewArray, span,
-					out.internType(canonicalType(body.typeAt(body.exprArg0At(id)), aliases)),
-					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out), 0);
+					out.internType(rewriteType(body.typeAt(body.exprArg0At(id)), aliases, null, changes)),
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out, changes), 0);
 			case KNewMap:
-				out.emitExprRow(KNewMap, span, out.internType(canonicalType(body.typeAt(body.exprArg0At(id)), aliases)),
-					out.internType(canonicalType(body.typeAt(body.exprArg1At(id)), aliases)), 0);
+				out.emitExprRow(KNewMap, span,
+					out.internType(rewriteType(body.typeAt(body.exprArg0At(id)), aliases, null, changes)),
+					out.internType(rewriteType(body.typeAt(body.exprArg1At(id)), aliases, null, changes)), 0);
 			case KLambda:
 				var coldData = body.cold;
 				var lamTable = coldData == null ? null : coldData.lambdas;
 				if (lamTable == null)
 					return out.encodeExpression(rewriteExpression(body.decodeExpression(id), module, entry, locals,
-						aliases, new CanonicalChanges()));
+						aliases, changes));
 				var lam = lamTable[body.exprArg0At(id)];
 				var lamAliases = aliases;
 				if (lam.generic != null && lamAliases != null) {
@@ -2828,8 +2865,8 @@ class ModuleCanonicalizer {
 				var builtArgs:Array<AstBodyArgument> = [];
 				for (arg in lam.arguments) {
 					var defId = arg.defaultValue == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body,
-						arg.defaultValue, module, entry, locals, lamAliases, out);
-					var nextType = canonicalType(body.typeAt(arg.type), lamAliases);
+						arg.defaultValue, module, entry, locals, lamAliases, out, changes);
+					var nextType = rewriteType(body.typeAt(arg.type), lamAliases, null, changes);
 					builtArgs.push(new AstBodyArgument(out.internString(body.strings[arg.name]),
 						out.internType(nextType), out.pushExtraSpan(body.extraSpanAt(arg.span)),
 						arg.nameSpan < 0 ? -1 : out.pushExtraSpan(body.extraSpanAt(arg.nameSpan)), arg.optional, defId,
@@ -2839,13 +2876,13 @@ class ModuleCanonicalizer {
 				var bodyScope = bindColumnarArguments(locals, body, lam.arguments);
 				var bCount = body.exprAuxAt(id);
 				var bStart = rebuildColumnarBlockWithScope(body, body.exprArg1At(id), bCount, module, entry, bodyScope,
-					bodyScope != locals, lamAliases, out);
+					bodyScope != locals, lamAliases, out, changes);
 				var nextGeneric = lam.generic;
 				if (nextGeneric != null) {
-					var genChanges = new CanonicalChanges();
+					var markC = changes.count;
 					var nextConstraints = rewriteConstraints(nextGeneric.constraints, lamAliases,
-						nextGeneric.parameters, genChanges);
-					if (genChanges.count > 0)
+						nextGeneric.parameters, changes);
+					if (changes.count > markC)
 						nextGeneric = {
 							parameters: nextGeneric.parameters,
 							constraints: nextConstraints
@@ -2856,7 +2893,7 @@ class ModuleCanonicalizer {
 				out.emitExprRow(KLambda, span, lamId, bStart, bCount);
 			default:
 				out.encodeExpression(rewriteExpression(body.decodeExpression(id), module, entry, locals, aliases,
-					new CanonicalChanges()));
+					changes));
 		};
 	}
 }

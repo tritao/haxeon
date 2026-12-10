@@ -500,7 +500,7 @@ class DeclarationPrints {
 		var generic = fn.typeParameters != null && fn.typeParameters.length > 0;
 		printOrWalk(id, fn.span, generic,
 			compiler.syntax.AstFunctions.leavesSignatureToInference(fn) ? SIGNATURE_SOURCE : 0,
-			() -> canonical.statements(fn.body.statements, generic ? PositionsCount.Offsets : PositionsCount.Lines));
+			() -> canonical.body(fn.body, generic ? PositionsCount.Offsets : PositionsCount.Lines));
 	}
 
 	/**

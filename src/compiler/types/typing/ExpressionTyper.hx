@@ -183,6 +183,56 @@ class ExpressionTyper {
 			case KDeclaredVariable:
 				bodyTyper.typeBoundVariableId(scope.bindingOf(body.exprArg1At(id)), body.strings[body.exprArg0At(id)],
 					span, scope, expectedType);
+			case KMember:
+				bodyTyper.typeColumnarMemberId(body, id, scope);
+			case KCall:
+				bodyTyper.typeColumnarCallId(body, id, scope, expectedType);
+			case KMethodCall:
+				bodyTyper.typeColumnarMethodCallId(body, id, scope, expectedType);
+			case KIndex:
+				typeColumnarIndexId(body, id, scope);
+			case KRange:
+				typeColumnarRangeId(body, id, scope);
+			case KCast:
+				typeColumnarCastId(body, id, scope, expectedType);
+			case KConditional:
+				typeColumnarConditionalId(body, id, scope, expectedType);
+			case KArrayLiteral:
+				typeColumnarArrayLiteralId(body, id, scope, expectedType);
+			case KMapLiteral:
+				typeColumnarMapLiteralId(body, id, scope, expectedType);
+			case KBlockExpression:
+				bodyTyper.typeColumnarBlockExpressionId(body, id, scope, expectedType);
+			case KNew:
+				typeColumnarNewId(body, id, scope, expectedType);
+			case KClosureCall:
+				typeColumnarClosureCallId(body, id, scope, expectedType);
+			case KPostfixIncrement:
+				typeColumnarPostfixIncrementId(body, id, scope);
+			case KHexBitsLiteral:
+				var litExpected = expectedType;
+				switch litExpected {
+					case TNullable(element = TNativeScalar(_) | TInt64): litExpected = element;
+					default:
+				}
+				var value = body.exprArg0At(id);
+				var type = switch litExpected {
+					case TInt64: TInt64;
+					case TNativeScalar(name) if (name != "f32"): litExpected;
+					case _: TInt;
+				};
+				b.emitIntLiteral(value, type, span);
+			case KInt64Literal:
+				var litExpected = expectedType;
+				switch litExpected {
+					case TNullable(element = TNativeScalar(_) | TInt64): litExpected = element;
+					default:
+				}
+				var type = switch litExpected {
+					case TNativeScalar("u64" | "i64"): litExpected;
+					default: TInt64;
+				};
+				b.emitInt64Literal(body.exprArg0At(id), body.exprArg1At(id), type, span);
 			case KNewArray:
 				var lenId = typeColumnarExpressionId(body, body.exprArg1At(id), scope);
 				if (!b.exprTypeAt(lenId).match(TInt))
@@ -310,6 +360,368 @@ class ExpressionTyper {
 			default:
 				typeExpressionInId(body.decodeExpression(id), scope, expectedType, inferDynamicLambdaResult);
 		};
+	}
+
+	static function hasColumnarNamedOrSpreadArgs(body:AstBody, start:Int, count:Int):Bool {
+		for (i in 0...count)
+			switch body.exprKindAt(body.poolAt(start + i)) {
+				case KNamedArgument | KSpread: return true;
+				default:
+			}
+		return false;
+	}
+
+	static function containsNullLiteralColumnar(body:AstBody, id:AstExprId):Bool
+		return switch body.exprKindAt(id) {
+			case KNullLiteral: true;
+			case KConditional: containsNullLiteralColumnar(body, body.exprArg1At(id))
+				|| containsNullLiteralColumnar(body, body.exprAuxAt(id));
+			default: false;
+		};
+
+	static function isEmptyLiteralColumnar(body:AstBody, id:AstExprId):Bool
+		return switch body.exprKindAt(id) {
+			case KArrayLiteral | KMapLiteral: body.exprArg1At(id) == 0;
+			default: false;
+		};
+
+	function typeColumnarIndexId(body:AstBody, id:AstExprId, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var arrExprId:AstExprId = body.exprArg0At(id);
+		var offsetExprId:AstExprId = body.exprArg1At(id);
+		var span = body.exprSpanAt(id);
+		var arrId = typeColumnarExpressionId(body, arrExprId, scope);
+		var arrType = b.exprTypeAt(arrId);
+		switch arrType {
+			case TArray(elem):
+				var idxId = typeColumnarExpressionId(body, offsetExprId, scope);
+				if (b.exprTypeAt(idxId).match(TInt))
+					return b.emitIndexIds(arrId, idxId, elem, span);
+				return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), b.decodeExpr(idxId),
+					body.decodeExpression(arrExprId), body.decodeExpression(offsetExprId), span, scope));
+			default:
+		}
+		return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), null, body.decodeExpression(arrExprId),
+			body.decodeExpression(offsetExprId), span, scope));
+	}
+
+	function typeColumnarRangeId(body:AstBody, id:AstExprId, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var span = body.exprSpanAt(id);
+		var sId = ConversionResolver.plainValueId(typeColumnarExpressionId(body, body.exprArg0At(id), scope, TInt),
+			bodyTyper, Operand(span));
+		var eId = ConversionResolver.plainValueId(typeColumnarExpressionId(body, body.exprArg1At(id), scope, TInt),
+			bodyTyper, Operand(span));
+		if (!b.exprTypeAt(sId).match(TInt) || !b.exprTypeAt(eId).match(TInt))
+			fail(DiagnosticCode.INDEX_OR_ITERATION, "Range bounds must be Int values", span);
+		return b.emitRangeId(sId, eId, TIterator(TInt), span);
+	}
+
+	function typeColumnarCastId(body:AstBody, id:AstExprId, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var valExprId:AstExprId = body.exprArg0At(id);
+		var typeId = body.exprArg1At(id);
+		var target:Null<AstType> = typeId < 0 ? null : body.typeAt(typeId);
+		var span = body.exprSpanAt(id);
+		var targetType = target == null ? (expectedType == null ? TDynamic : expectedType) : bodyTyper.lowerType(target,
+			span);
+		var vId = typeColumnarExpressionId(body, valExprId, scope,
+			target == null || isSizedInteger(targetType) ? null : targetType);
+		if (target != null)
+			session.nullSafety.checkConversionId(b, vId, targetType, Cast(span));
+		var vt = b.exprTypeAt(vId);
+		if (vt.match(TNever))
+			return bodyTyper.coerceId(vId, targetType, "cast", DiagnosticCode.TYPE_CONSTRAINT);
+		if (vt.match(TNull)) {
+			if (session.relations.isAssignable(vt, targetType))
+				return b.encodeExpr(coerceCastNull(b.decodeExpr(vId), targetType));
+			vId = b.encodeExpr(coerceCastNull(b.decodeExpr(vId), TDynamic));
+			vt = b.exprTypeAt(vId);
+		}
+		if (TypeRepresentation.mentionsTypeParameter(vt) || TypeRepresentation.mentionsTypeParameter(targetType))
+			return b.emitParameterConversionId(vId, Cast, targetType, span, b.exprStableFlowAt(vId));
+		if (TypeRelations.isUnsignedInteger(targetType) && TypeRelations.integerKind(vt) == null
+			&& (sameType(vt, TFloat) || vt.match(TNativeScalar("f32")))) {
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.FLOAT_METHODS);
+			var coerced = bodyTyper.coerceId(vId, TFloat, "cast", DiagnosticCode.TYPE_CONSTRAINT);
+			var mark = b.markExprs();
+			b.pushExpr(coerced);
+			var argStart = b.commitExprs(mark);
+			var bits = b.emitCallIds(StdlibNames.FLOAT_TO_UNSIGNED_BITS, argStart, 1, TInt64, span);
+			return b.emitCastId(bits, targetType, span);
+		}
+		return conversionResolver.adaptFunctionId(b, vId, targetType, span);
+	}
+
+	function typeColumnarConditionalId(body:AstBody, id:AstExprId, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var predId:AstExprId = body.exprArg0At(id);
+		var trueExprId:AstExprId = body.exprArg1At(id);
+		var falseExprId:AstExprId = body.exprAuxAt(id);
+		var span = body.exprSpanAt(id);
+		var condId = ConversionResolver.boolValueId(typeColumnarExpressionId(body, predId, scope, TBool), bodyTyper,
+			Condition("if"));
+		if (!sameType(b.exprTypeAt(condId), TBool))
+			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Conditional expression requires a Bool condition", span);
+		var trueScope = FlowAnalysis.narrowedScopeId(scope, b, condId, true, session.isPureCall),
+			falseScope = FlowAnalysis.narrowedScopeId(scope, b, condId, false, session.isPureCall),
+			contextualType = expectedType;
+		if (contextualType == null) {
+			contextualType = bodyTyper.contextualColumnarExpressionType(body, trueExprId, trueScope);
+			if (contextualType == null)
+				contextualType = bodyTyper.contextualColumnarExpressionType(body, falseExprId, falseScope);
+			if (contextualType != null && !isNullable(contextualType) && !contextualType.match(TNull)
+				&& (containsNullLiteralColumnar(body, trueExprId) || containsNullLiteralColumnar(body, falseExprId)))
+				contextualType = TNullable(contextualType);
+		}
+		var earlyFalseId:TypedExprId = TypedExprId.NONE;
+		if (contextualType == null && isEmptyLiteralColumnar(body, trueExprId)) {
+			earlyFalseId = typeColumnarExpressionId(body, falseExprId, falseScope);
+			var eft = b.exprTypeAt(earlyFalseId);
+			if (!eft.match(TNull) && !eft.match(TNever))
+				contextualType = eft;
+		}
+		var trueId = typeColumnarExpressionId(body, trueExprId, trueScope, contextualType),
+			trueType = b.exprTypeAt(trueId),
+			branchExpected = expectedType == null && !trueType.match(TNull) && !trueType.match(TNever)
+				? (containsNullLiteralColumnar(body, falseExprId) ? CompilerType.TNullable(trueType) : trueType)
+				: expectedType,
+			falseId = earlyFalseId != TypedExprId.NONE ? earlyFalseId : typeColumnarExpressionId(body, falseExprId,
+				falseScope, branchExpected),
+			resultType = expectedType == null ? commonConditionalType(trueType, b.exprTypeAt(falseId)) : expectedType;
+		if (resultType == null)
+			fail(DiagnosticCode.TYPE_CONSTRAINT, "Conditional branches must have matching types", span);
+		trueId = branchResultId(trueId, resultType, "conditional branch");
+		falseId = branchResultId(falseId, resultType, "conditional branch");
+		scope.join(continuingPaths([trueScope, falseScope], [b.exprTypeAt(trueId), b.exprTypeAt(falseId)]));
+		return b.emitConditional(condId, trueId, falseId, resultType, span);
+	}
+
+	function typeColumnarArrayLiteralId(body:AstBody, id:AstExprId, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var startSrc = body.exprArg0At(id), countSrc = body.exprArg1At(id);
+		var span = body.exprSpanAt(id);
+		if (expectedType != null)
+			switch expectedType {
+				case TArray(_) if (countSrc == 0):
+					return b.emitArrayLiteralIds(0, 0, expectedType, span);
+				case TArray(elem) if (!session.monomorphs.active() || !compiler.types.Monomorphs.contains(elem)):
+					var mark = b.markExprs();
+					for (i in 0...countSrc) {
+						var vId = bodyTyper.coerceId(typeColumnarExpressionId(body, body.poolAt(startSrc + i), scope,
+							elem), elem, "array element", DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
+						b.pushExpr(vId);
+					}
+					var count = b.exprStack.length - mark;
+					var start = b.commitExprs(mark);
+					return b.emitArrayLiteralIds(start, count, expectedType, span);
+				default:
+			}
+		else if (countSrc > 0) {
+			var mark = b.markExprs();
+			var elementType:Null<CompilerType> = null;
+			for (i in 0...countSrc) {
+				var vId = typeColumnarExpressionId(body, body.poolAt(startSrc + i), scope,
+					(elementType != null && elementType.match(TNull)) ? null : elementType);
+				var vt = b.exprTypeAt(vId);
+				var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
+				if (joined == null) {
+					b.exprStack.truncate(mark);
+					fail(DiagnosticCode.TYPE_CONSTRAINT,
+						"Array elements have incompatible types; use Array<Dynamic> for a mixed-type array",
+						b.exprSpanAt(vId));
+				}
+				elementType = joined;
+				b.pushExpr(vId);
+			}
+			if (elementType != null) {
+				if (elementType.match(TNull)) {
+					var variable = session.monomorphs.create("the element type of this array of nulls", span);
+					if (variable != null)
+						elementType = TNullable(variable);
+				}
+				for (i in mark...b.exprStack.length) {
+					var rawId = b.exprStack[i];
+					b.exprStack[i] = bodyTyper.coerceId(rawId, elementType, "array element",
+						DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
+				}
+				var count = b.exprStack.length - mark;
+				var start = b.commitExprs(mark);
+				return b.emitArrayLiteralIds(start, count, TArray(elementType), span);
+			}
+		}
+		return b.encodeExpr(typeArrayLiteral(body.decodeExpressions(startSrc, countSrc), span, scope, expectedType));
+	}
+
+	function typeColumnarMapLiteralId(body:AstBody, id:AstExprId, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var startSrc = body.exprArg0At(id), countSrc = body.exprArg1At(id);
+		var span = body.exprSpanAt(id);
+		var expected = mapExpectation(expectedType),
+			keyType = expected == null ? null : expected.key,
+			valueType = expected == null ? null : expected.value;
+		var mark = b.markExprs();
+		for (i in 0...countSrc) {
+			var base = startSrc + i * 3;
+			var kId = typeColumnarExpressionId(body, body.poolAt(base), scope, keyType),
+				vId = typeColumnarExpressionId(body, body.poolAt(base + 1), scope, valueType),
+				resolvedKey:CompilerType,
+				resolvedValue:CompilerType;
+			if (keyType == null) {
+				resolvedKey = b.exprTypeAt(kId);
+				keyType = resolvedKey;
+			} else
+				resolvedKey = keyType;
+			if (valueType == null) {
+				resolvedValue = b.exprTypeAt(vId);
+				valueType = resolvedValue;
+			} else
+				resolvedValue = valueType;
+			b.pushExpr(bodyTyper.coerceId(kId, resolvedKey, "map key", DiagnosticCode.TYPE_CONSTRAINT,
+				ParameterOf("set", "k")));
+			b.pushExpr(bodyTyper.coerceId(vId, resolvedValue, "map value", DiagnosticCode.TYPE_CONSTRAINT,
+				ParameterOf("set", "v")));
+		}
+		if (keyType == null && countSrc == 0)
+			keyType = session.monomorphs.create("the key type of this empty map", span, true);
+		if (valueType == null && countSrc == 0)
+			valueType = session.monomorphs.create("the value type of this empty map", span, true);
+		if (keyType == null || valueType == null) {
+			b.commitExprs(mark);
+			fail(DiagnosticCode.TYPE_CONSTRAINT, "An empty map literal requires an expected key and value type", span);
+		}
+		DeclaredConformance.requireMapRuntime(session, keyType, valueType, span);
+		var pairsStart = countSrc == 0 ? 0 : b.commitExprs(mark);
+		return b.emitMapLiteralIds(pairsStart, countSrc, TMap(keyType, valueType), span);
+	}
+
+	function typeColumnarNewId(body:AstBody, id:AstExprId, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var typeName = body.strings[body.exprArg0At(id)];
+		var argStartSrc = body.exprArg1At(id), argCount = body.exprAuxAt(id);
+		var span = body.exprSpanAt(id);
+		var decl = session.classDecls.get(typeName);
+		if (decl != null && decl.isStruct != true && decl.isAbstract != true && decl.isExtern != true
+			&& (decl.typeParameters == null || decl.typeParameters.length == 0)
+			&& !session.declarations.abstracts.exists(typeName)
+			&& !session.interfaceDecls.exists(typeName)
+			&& !hasColumnarNamedOrSpreadArgs(body, argStartSrc, argCount)) {
+			var ctorKey = typeName + ".new";
+			var ctor = session.signatures.get(ctorKey);
+			var hasCtor = ctor != null;
+			var expectedCount = hasCtor ? ctor.arguments.length : 0;
+			if (argCount == expectedCount && (!hasCtor || (ctor.isInline != true && !hasRestArg(ctor)))) {
+				var ok = true;
+				var argTypes:Null<Array<CompilerType>> = null;
+				if (hasCtor && expectedCount > 0) {
+					argTypes = bodyTyper.argumentTypesOf(ctor, TypingContext.EMPTY_SUBSTITUTIONS);
+					if (argTypes.length != expectedCount)
+						ok = false;
+					else
+						for (t in argTypes)
+							if (t.match(TFunction(_, _, _))
+								|| (session.monomorphs.active() && compiler.types.Monomorphs.contains(t))) {
+								ok = false;
+								break;
+							}
+				}
+				if (ok) {
+					MemberAccess.method(session, typeName, "new", span);
+					var mark = b.markExprs();
+					if (argTypes != null)
+						for (i in 0...expectedCount) {
+							var expected = argTypes[i];
+							var argId = bodyTyper.coerceArgumentId(typeColumnarExpressionId(body,
+								body.poolAt(argStartSrc + i), scope, expected), expected, ctorKey, i + 1);
+							b.pushExpr(argId);
+						}
+					var argStart = b.commitExprs(mark);
+					var implicitCtor = !hasCtor
+						&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(decl);
+					var resType:CompilerType = TInstance(NominalKind.Class, DeclarationId.of(typeName), []);
+					var resId = b.emitNewIds(typeName, hasCtor || implicitCtor, argStart, expectedCount, resType, span);
+					if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
+						session.invalidateUnknownCall(scope);
+					return resId;
+				}
+			}
+		}
+		var constructed = callResolver.typeConstruction(typeName, [], body.decodeExpressions(argStartSrc, argCount),
+			span, scope, expectedType, false);
+		if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
+			session.invalidateUnknownCall(scope);
+		return b.encodeExpr(constructed);
+	}
+
+	function typeColumnarClosureCallId(body:AstBody, id:AstExprId, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var calleeExprId:AstExprId = body.exprArg0At(id);
+		var argStartSrc = body.exprArg1At(id), argCount = body.exprAuxAt(id);
+		var span = body.exprSpanAt(id);
+		var calleeKind = body.exprKindAt(calleeExprId);
+		if (!hasColumnarNamedOrSpreadArgs(body, argStartSrc, argCount)
+			&& (calleeKind == KVariable || calleeKind == KDeclaredVariable || calleeKind == KTemporaryVariable)) {
+			var calleeId = typeColumnarExpressionId(body, calleeExprId, scope);
+			var calleeType = b.exprTypeAt(calleeId);
+			switch calleeType {
+				case TFunction(paramTypes, resType, flags) if (paramTypes.length == argCount):
+					var ok = true;
+					for (i in 0...paramTypes.length) {
+						var pt = paramTypes[i];
+						if (pt.match(TFunction(_, _, _))
+							|| (flags != null && i < flags.length && flags[i] != 0)
+							|| (session.monomorphs.active() && compiler.types.Monomorphs.contains(pt))) {
+							ok = false;
+							break;
+						}
+					}
+					if (ok && (!session.monomorphs.active() || !compiler.types.Monomorphs.contains(resType))) {
+						session.nullSafety.checkCalleeId(b, calleeId);
+						var mark = b.markExprs();
+						for (i in 0...argCount) {
+							var expected = paramTypes[i];
+							var argId = bodyTyper.coerceArgumentId(typeColumnarExpressionId(body,
+								body.poolAt(argStartSrc + i), scope, expected), expected, "closure", i + 1);
+							b.pushExpr(argId);
+						}
+						var argStart = b.commitExprs(mark);
+						session.invalidateUnknownCall(scope);
+						scope.invalidateAllExpressions();
+						return b.emitClosureCallIds(calleeId, argStart, argCount, resType, span);
+					}
+				default:
+			}
+		}
+		return b.encodeExpr(callResolver.typeClosureCall(body.decodeExpression(calleeExprId),
+			body.decodeExpressions(argStartSrc, argCount), span, scope, null, true, expectedType));
+	}
+
+	function typeColumnarPostfixIncrementId(body:AstBody, id:AstExprId, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var targetId:AstExprId = body.exprArg0At(id);
+		var delta = body.exprArg1At(id);
+		var span = body.exprSpanAt(id);
+		var binding:Null<LocalBinding> = switch body.exprKindAt(targetId) {
+			case KVariable:
+				var name = body.strings[body.exprArg0At(targetId)];
+				bodyTyper.referenceBinding(name, body.exprSpanAt(targetId), name, scope);
+			case KDeclaredVariable:
+				scope.bindingOf(body.exprArg1At(targetId));
+			case KTemporaryVariable:
+				scope.bindingOfTemporary(body.decodeTemporaryAt(body.exprArg0At(targetId)));
+			default: null;
+		};
+		if (binding != null && !binding.receiver && binding.localFunction == null
+			&& (binding.declared.match(TInt) || binding.declared.match(TFloat))
+			&& scope.captureBinding(binding.source) == null) {
+			scope.invalidateExpressionsForBinding(binding);
+			return b.emitPostfixLocalId(binding.local, delta, binding.declared, span);
+		}
+		return b.encodeExpr(postfixIncrement(body.decodeExpression(targetId), delta, span, scope));
 	}
 
 	public function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,

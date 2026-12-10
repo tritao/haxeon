@@ -4,6 +4,9 @@ import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
 import compiler.types.analysis.BindingWalker.BindingKind;
 
 /**
@@ -46,11 +49,28 @@ class MapEscapeAnalysis {
 			escaped = [for (_ in 0...count) false],
 			operandDeclarations:Array<Int> = [],
 			operandPositions:Array<Int> = [];
+		var colBody = resolution.columnarBody,
+			colInits = resolution.declarationInitializerIds;
 		for (id in 0...count) {
-			var initializer = resolution.declarationInitializers[id];
-			fresh[id] = resolution.declarationKinds[id] == BindingKind.Local && initializer != null
-				&& (createsMap(initializer)
-				|| isEmptyLiteralOfMap(resolution.declarationType(id, arguments), initializer));
+			if (resolution.declarationKinds[id] != BindingKind.Local)
+				continue;
+			if (colBody != null && colInits != null) {
+				var initId = colInits[id];
+				if (initId != AstExprId.NONE)
+					fresh[id] = createsMapColumnar(colBody, initId)
+						|| isEmptyLiteralOfMapColumnar(resolution.declarationType(id, arguments), colBody, initId);
+				else {
+					var initializer = resolution.declarationInitializers[id];
+					fresh[id] = initializer != null
+						&& (createsMap(initializer)
+						|| isEmptyLiteralOfMap(resolution.declarationType(id, arguments), initializer));
+				}
+			} else {
+				var initializer = resolution.declarationInitializers[id];
+				fresh[id] = initializer != null
+					&& (createsMap(initializer)
+					|| isEmptyLiteralOfMap(resolution.declarationType(id, arguments), initializer));
+			}
 		}
 		for (index in 0...resolution.length) {
 			var declaration = resolution.declarations[index];
@@ -101,6 +121,19 @@ class MapEscapeAnalysis {
 
 	static function removesEntries(operation:String):Bool
 		return operation == "remove" || operation == "clear";
+
+	static function isEmptyLiteralOfMapColumnar(declared:Null<AstType>, body:AstBody, initId:AstExprId):Bool
+		return body.exprKindAt(initId) == KArrayLiteral && body.exprArg1At(initId) == 0 && (switch declared {
+			case MapType(_, _): true;
+			default: false;
+		});
+
+	static function createsMapColumnar(body:AstBody, initId:AstExprId):Bool
+		return switch body.exprKindAt(initId) {
+			case KNewMap | KMapLiteral: true;
+			case KNew | KNewGeneric: body.strings[body.exprArg0At(initId)] == "Map";
+			default: false;
+		};
 
 	/** `var m:Map<K, V> = [];` is an empty map, not an array. */
 	static function isEmptyLiteralOfMap(declared:Null<AstType>, initializer:AstExpression):Bool

@@ -132,7 +132,7 @@ class StorageRequirements {
 			case Variable(name, _) if (name.indexOf(".") < 0):
 				path.declaration < 0
 					|| mayBeKeyPath(resolution.declarationType(path.declaration, arguments),
-					resolution.declarationInitializers[path.declaration]);
+					resolution.storageInitializerAt(path.declaration));
 			default: mayBeKeyPath(null, path.target);
 		};
 	}
@@ -143,7 +143,7 @@ class StorageRequirements {
 		var known = values.get(declaration);
 		if (known == null) {
 			known = mayHoldValue(resolution.declarationType(declaration, arguments),
-				resolution.declarationInitializers[declaration]);
+				resolution.storageInitializerAt(declaration));
 			values.set(declaration, known);
 		}
 		return known;

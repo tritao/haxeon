@@ -1376,6 +1376,20 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		For a loop body: the fields it stores to and whether it stores to an element (array or map), when that is all
 		it does to state anyone else can see; null when it may have any other effect.
 	 */
+	public function bodyStoresColumnar(body:compiler.syntax.AstBody, start:Int, count:Int,
+			extraExprId:compiler.syntax.AstBody.AstExprId, outerLocals:Array<String>, owner:Null<String>,
+			?privateMaps:Array<String>, ?outerArrays:Array<String>, ?outerMaps:Array<String>):Null<{
+				fields:Array<String>,
+				indexed:Bool
+			}> {
+		var found = compiler.types.analysis.PurityInference.localBodyStoresColumnar(localPurityInference(), body, start,
+			count, extraExprId, owner == null ? "$local" : owner + ".$local", outerLocals, privateMaps, outerArrays,
+			outerMaps);
+		if (found == null || !dependenciesArePure(found.dependencies))
+			return null;
+		return {fields: found.fields, indexed: found.indexed};
+	}
+
 	public function bodyStores(body:Array<compiler.syntax.Ast.AstStatement>, outerLocals:Array<String>,
 			owner:Null<String>, ?privateMaps:Array<String>,
 			?outerArrays:Array<String>, ?outerMaps:Array<String>):Null<{

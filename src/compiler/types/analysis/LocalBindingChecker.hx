@@ -7,6 +7,11 @@ import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 import compiler.types.analysis.BindingWalker.BindingKind;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -90,6 +95,14 @@ class LocalBindingChecker extends BindingWalker {
 			?file:SourceFile, ?inactive:InactiveCode, ?warnings:Array<Diagnostic>):Void {
 		var checker = new LocalBindingChecker(finals, file, inactive);
 		checker.walkFunction(arguments, statements);
+		if (warnings != null)
+			checker.report(warnings);
+	}
+
+	public static function checkBody(arguments:Array<AstArgument>, body:AstBody, finals:Map<Int, Bool>,
+			?file:SourceFile, ?inactive:InactiveCode, ?warnings:Array<Diagnostic>):Void {
+		var checker = new LocalBindingChecker(finals, file, inactive);
+		checker.walkFunctionBody(arguments, body);
 		if (warnings != null)
 			checker.report(warnings);
 	}
@@ -206,6 +219,107 @@ class LocalBindingChecker extends BindingWalker {
 		}
 		super.bindPattern(pattern, span);
 	}
+
+	override function declaredColumnar(body:AstBody, name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
+			initializerId:AstExprId, nameSpan:Null<SourceSpan>):Void {
+		var isFunction = false;
+		if (initializerId != AstExprId.NONE && body.exprKindAt(initializerId) == KLambda) {
+			var coldData = body.cold;
+			var lam = coldData != null && coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(initializerId)] : null;
+			if (lam != null) {
+				if (lam.isNamed == 2) {
+					functions.set(declaration, true);
+					isFunction = true;
+				}
+				for (arg in lam.arguments)
+					exempt.set(body.extraSpanAt(arg.span).start, true);
+			}
+		}
+		var known = locals.get(declaration);
+		if (known != null) {
+			if (known.name != name)
+				throw new compiler.core
+					.InternalError('"${known.name}" and "$name" are declared with one identity, $declaration',
+					nameSpan);
+			return;
+		}
+		var source = file;
+		if (source == null)
+			return;
+		var group = kind == Pattern && patternCase != null ? patternCase + ":" + name : null;
+		order.push(declaration);
+		var at = nameSpan ?? declarationStart(source, declaration);
+		locals.set(declaration, new LocalUse(name, kind, at, isFunction, group));
+	}
+
+	override function columnarStatement(body:AstBody, id:AstStmtId):Void {
+		switch body.stmtKindAt(id) {
+			case STemporaryDeclaration:
+				var local = body.decodeTemporaryAt(body.stmtArg0At(id));
+				exempt.set(local.declaration, true);
+				super.columnarStatement(body, id);
+			case SScopedDeclaration:
+				var arg2 = body.stmtArg2At(id);
+				var nameSpan = arg2 >= 0 ? body.extraSpanAt(arg2) : body.extraSpanAt(body.poolAt(~arg2 + 1));
+				exempt.set(nameSpan.start, true);
+				super.columnarStatement(body, id);
+			case SExpression:
+				var eId:AstExprId = body.stmtArg0At(id);
+				if (body.exprKindAt(eId) == KPostfixIncrement) {
+					var targetId:AstExprId = body.exprArg0At(eId);
+					if (body.exprKindAt(targetId) == KVariable) {
+						var name = body.strings[body.exprArg0At(targetId)];
+						written(name, resolve(name), body.exprSpanAt(eId));
+						return;
+					}
+				}
+				super.columnarStatement(body, id);
+			case SAssignment:
+				var arg2 = body.stmtArg2At(id);
+				if ((arg2 & 3) == 2) {
+					var name = body.strings[body.stmtArg0At(id)];
+					var operand = compoundOperandColumnar(body, body.stmtArg1At(id));
+					if (operand != AstExprId.NONE)
+						columnarExpression(body, operand);
+					written(name, resolve(name), body.stmtSpanAt(id));
+				} else {
+					super.columnarStatement(body, id);
+				}
+			default:
+				super.columnarStatement(body, id);
+		}
+	}
+
+	override function columnarExpression(body:AstBody, id:AstExprId):Void {
+		if (body.exprKindAt(id) == KAssignmentValue) {
+			var storeId:AstStmtId = body.exprArg0At(id);
+			if (body.stmtKindAt(storeId) == SAssignment) {
+				var name = body.strings[body.stmtArg0At(storeId)];
+				used(name, resolve(name), body.exprSpanAt(id));
+			}
+		}
+		super.columnarExpression(body, id);
+	}
+
+	override function bindColumnarCasePatterns(body:AstBody, start:Int, count:Int, span:SourceSpan):Void {
+		var outer = patternCase;
+		patternCase = Std.string(span.start);
+		super.bindColumnarCasePatterns(body, start, count, span);
+		patternCase = outer;
+	}
+
+	override function bindColumnarPattern(body:AstBody, patternId:AstExprId, span:SourceSpan):Void {
+		if (body.exprKindAt(patternId) == KTemporaryVariable)
+			exempt.set(body.decodeTemporaryAt(body.exprArg0At(patternId)).declaration, true);
+		super.bindColumnarPattern(body, patternId, span);
+	}
+
+	static function compoundOperandColumnar(body:AstBody, id:AstExprId):AstExprId
+		return switch body.exprKindAt(id) {
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitOr | KBitXor | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight: body.exprArg1At(id);
+			default: AstExprId.NONE;
+		};
 
 	/** The value a compound assignment (`x op= v`, spelled `x = x op v`) combines with the local's own value. */
 	static function compoundOperand(assigned:AstExpression):Null<AstExpression>

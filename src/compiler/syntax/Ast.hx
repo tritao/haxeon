@@ -53,6 +53,9 @@ class AstReference {
 	/** A bare reference whose name is as written. */
 	public static final BARE = new AstReference(true, null);
 
+	/** A qualified reference whose name is as written. */
+	public static final QUALIFIED = new AstReference(false, null);
+
 	public final isBare:Bool;
 
 	/** The name as written, before module or import expansion; null when the node's name is it. */

@@ -5,6 +5,11 @@ import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 import compiler.syntax.AstChildren;
 
 /** Why a name is bound. Only a `Local` can be initialized with a value of its own. */
@@ -213,6 +218,22 @@ class BindingWalker implements AstChildVisitor {
 	function declared(name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
 			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {}
 
+	function declaredColumnar(body:AstBody, name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
+			initializerId:AstExprId, nameSpan:Null<SourceSpan>):Void
+		declared(name, declaration, kind, type, null, nameSpan);
+
+	function declareColumnar(body:AstBody, name:String, declaration:Int, kind:BindingKind, type:Null<AstType>,
+			initializerId:AstExprId, nameSpan:Null<SourceSpan>):Int {
+		bindingNames.push(name);
+		bindingDeclarations.push(declaration);
+		declaredColumnar(body, name, declaration, kind, type, initializerId, nameSpan);
+		return declaration;
+	}
+
+	/** Columnar counterpart of `receiver`. */
+	function columnarReceiver(body:AstBody, targetId:AstExprId, operation:String):Void
+		columnarExpression(body, targetId);
+
 	/** A bare read of a name, resolved to its declaration, or null when it is not a local. */
 	function used(name:String, declaration:Int, span:SourceSpan):Void {}
 
@@ -245,6 +266,455 @@ class BindingWalker implements AstChildVisitor {
 				expression(argument.defaultValue);
 		for (statement in body)
 			this.statement(statement);
+	}
+
+	/** Walks a function whose body is an `AstBody`, natively without decoding when columnar. */
+	function walkFunctionBody(arguments:Array<AstArgument>, body:AstBody):Void {
+		if (!body.isColumnar) {
+			walkFunction(arguments, body.statements);
+			return;
+		}
+		for (argument in arguments)
+			declareColumnar(body, argument.name, parameterIdentity(argument), Parameter, argument.type, AstExprId.NONE,
+				argument.nameSpan);
+		for (argument in arguments)
+			if (argument.defaultValue != null)
+				expression(argument.defaultValue);
+		for (i in 0...body.rootCount)
+			columnarStatement(body, body.poolAt(body.rootStart + i));
+	}
+
+	function columnarStatements(body:AstBody, start:Int, count:Int):Void {
+		var scope = enterScope();
+		for (i in 0...count)
+			columnarStatement(body, body.poolAt(start + i));
+		leaveScope(scope);
+	}
+
+	function columnarStatement(body:AstBody, id:AstStmtId):Void {
+		switch body.stmtKindAt(id) {
+			case SAnnotatedStatement:
+				columnarStatement(body, body.stmtArg1At(id));
+			case SVarDeclaration:
+				var name = body.strings[body.stmtArg0At(id)];
+				var initId:AstExprId = body.stmtArg1At(id);
+				var arg2 = body.stmtArg2At(id);
+				var declaredType:Null<AstType> = arg2 >= 0 ? null : body.typeAt(body.poolAt(~arg2));
+				var nameSpan = arg2 >= 0 ? body.extraSpanAt(arg2) : body.extraSpanAt(body.poolAt(~arg2 + 1));
+				var handled = false;
+				if (body.exprKindAt(initId) == KLambda) {
+					var coldData = body.cold;
+					var lam = coldData != null && coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(initId)] : null;
+					if (lam != null && lam.isInline == 2
+						&& (closureInlines == null || !closureInlines.exists(nameSpan.start))) {
+						var decodedInit = body.decodeExpression(initId);
+						if (LocalInlineFunctions.expands(decodedInit)) {
+							switch decodedInit {
+								case Lambda(lamArgs, lamBody, _, _, _):
+									var declaration = declareColumnar(body, name, nameSpan.start, Local, declaredType,
+										initId, nameSpan);
+									if (inlining == null)
+										inlining = new InlineCalls();
+									inlining.functions.set(declaration, {
+										arguments: lamArgs,
+										body: lamBody,
+										height: bindingNames.length,
+										lambdaDepth: lambdaDepth
+									});
+									handled = true;
+								default:
+							}
+						}
+					} else if (lam != null && lam.isNamed == 2) {
+						declareColumnar(body, name, nameSpan.start, Local, declaredType, initId, nameSpan);
+						columnarExpression(body, initId);
+						handled = true;
+					}
+				}
+				if (!handled) {
+					columnarExpression(body, initId);
+					declareColumnar(body, name, nameSpan.start, Local, declaredType, initId, nameSpan);
+				}
+			case SScopedDeclaration:
+				var name = body.strings[body.stmtArg0At(id)];
+				var initId:AstExprId = body.stmtArg1At(id);
+				var arg2 = body.stmtArg2At(id);
+				var declaredType:Null<AstType> = arg2 >= 0 ? null : body.typeAt(body.poolAt(~arg2));
+				var nameSpan = arg2 >= 0 ? body.extraSpanAt(arg2) : body.extraSpanAt(body.poolAt(~arg2 + 1));
+				columnarExpression(body, initId);
+				declareColumnar(body, name, nameSpan.start, Local, declaredType, initId, nameSpan);
+			case SUninitializedDeclaration:
+				var name = body.strings[body.stmtArg0At(id)];
+				var nameSpan = body.extraSpanAt(body.stmtArg2At(id));
+				declareColumnar(body, name, nameSpan.start, Local, body.typeAt(body.stmtArg1At(id)), AstExprId.NONE,
+					nameSpan);
+			case STemporaryDeclaration:
+				var local = body.decodeTemporaryAt(body.stmtArg0At(id));
+				var initId:AstExprId = body.stmtArg1At(id);
+				var typeId = body.stmtArg2At(id);
+				columnarExpression(body, initId);
+				declareColumnar(body, local.name, local.declaration, Local, typeId < 0 ? null : body.typeAt(typeId),
+					initId, null);
+			case STemporaryAssignment:
+				var local = body.decodeTemporaryAt(body.stmtArg0At(id));
+				columnarExpression(body, body.stmtArg1At(id));
+				written(local.name, resolve(local.name), body.stmtSpanAt(id));
+			case SDeclaredAssignment:
+				var name = body.strings[body.stmtArg0At(id)];
+				columnarExpression(body, body.stmtArg2At(id));
+				written(name, resolve(name), body.stmtSpanAt(id));
+			case SAssignment:
+				var name = body.strings[body.stmtArg0At(id)];
+				columnarExpression(body, body.stmtArg1At(id));
+				written(name, resolve(name), body.stmtSpanAt(id));
+			case SIncrement:
+				var name = body.strings[body.stmtArg0At(id)];
+				written(name, resolve(name), body.stmtSpanAt(id));
+			case SIndexAssignment:
+				columnarReceiver(body, body.stmtArg0At(id), "set");
+				columnarExpression(body, body.stmtArg1At(id));
+				columnarExpression(body, body.stmtArg2At(id));
+			case SFieldAssignment:
+				columnarExpression(body, body.stmtArg0At(id));
+				columnarExpression(body, body.stmtArg2At(id));
+			case SReturn | SThrow | SExpression:
+				columnarExpression(body, body.stmtArg0At(id));
+			case SIf:
+				columnarExpression(body, body.stmtArg0At(id));
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0) {
+					columnarStatements(body, body.stmtArg1At(id), arg2);
+				} else {
+					var meta = body.stmtArg1At(id);
+					columnarStatements(body, body.poolAt(meta), body.poolAt(meta + 1));
+					columnarStatements(body, body.poolAt(meta + 2), body.poolAt(meta + 3));
+				}
+			case SWhile:
+				columnarExpression(body, body.stmtArg0At(id));
+				columnarStatements(body, body.stmtArg1At(id), body.stmtArg2At(id));
+			case SDoWhile:
+				var scope = enterScope();
+				var start = body.stmtArg1At(id), count = body.stmtArg2At(id);
+				for (i in 0...count)
+					columnarStatement(body, body.poolAt(start + i));
+				columnarExpression(body, body.stmtArg0At(id));
+				leaveScope(scope);
+			case SForIn:
+				columnarReceiver(body, body.stmtArg0At(id), "iterator");
+				var scope = enterScope();
+				var meta = body.stmtArg1At(id);
+				var keyName = body.strings[body.poolAt(meta)];
+				var valNameId = body.poolAt(meta + 1);
+				var keySpan = body.extraSpanAt(body.poolAt(meta + 2));
+				var valSpanId = body.poolAt(meta + 3);
+				declareColumnar(body, keyName, keySpan.start, Loop, null, AstExprId.NONE, keySpan);
+				if (valNameId >= 0) {
+					var at = valuePosition(valSpanId < 0 ? null : body.extraSpanAt(valSpanId), body.stmtSpanAt(id));
+					declareColumnar(body, body.strings[valNameId], at.start, Loop, null, AstExprId.NONE, at);
+				}
+				var bStart = body.poolAt(meta + 4), bCount = body.poolAt(meta + 5);
+				for (i in 0...bCount)
+					columnarStatement(body, body.poolAt(bStart + i));
+				leaveScope(scope);
+			case STry:
+				tryDepth++;
+				columnarStatements(body, body.stmtArg0At(id), body.stmtArg1At(id));
+				tryDepth--;
+				var meta = body.stmtArg2At(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (i in 0...cCount) {
+							var c = catchTable[cStart + i];
+							var scope = enterScope();
+							var nameSpan = body.extraSpanAt(c.nameSpan);
+							declareColumnar(body, body.strings[c.name], nameSpan.start, Catch, null, AstExprId.NONE,
+								nameSpan);
+							for (j in 0...c.stmtsCount)
+								columnarStatement(body, body.poolAt(c.stmtsStart + j));
+							leaveScope(scope);
+						}
+				}
+			case SDefer:
+				columnarStatements(body, body.stmtArg0At(id), body.stmtArg1At(id));
+			case SSwitch:
+				columnarExpression(body, body.stmtArg0At(id));
+				var meta = body.stmtArg1At(id);
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						var scope = enterScope();
+						bindColumnarCasePatterns(body, sc.patternsStart, sc.patternsCount, body.extraSpanAt(sc.span));
+						if (sc.guardExpr != AstExprId.NONE)
+							columnarExpression(body, sc.guardExpr);
+						for (j in 0...sc.stmtsCount)
+							columnarStatement(body, body.poolAt(sc.stmtsStart + j));
+						leaveScope(scope);
+					}
+				columnarStatements(body, body.poolAt(meta + 2), body.poolAt(meta + 3));
+			case SErrorStatement | SReturnVoid | SBreak | SContinue:
+		}
+	}
+
+	function columnarExpression(body:AstBody, id:AstExprId):Void
+		descendColumnar(body, id);
+
+	function descendColumnar(body:AstBody, id:AstExprId):Void {
+		switch body.exprKindAt(id) {
+			case KAnnotatedExpression:
+				columnarExpression(body, body.exprArg1At(id));
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
+				| KNullLiteral | KUnreachable | KEmptyExpression | KErrorExpression | KBreakExpression
+				| KContinueExpression | KNativeLayoutQuery | KKeyPathLiteral | KNewMap | KDefaultArgument:
+			case KVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				used(name, resolve(name), body.exprSpanAt(id));
+			case KTemporaryVariable:
+				var local = body.decodeTemporaryAt(body.exprArg0At(id));
+				used(local.name, resolve(local.name), body.exprSpanAt(id));
+			case KDeclaredVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				used(name, resolve(name), body.exprSpanAt(id));
+			case KCall:
+				var name = body.strings[body.exprArg0At(id)];
+				var span = body.exprSpanAt(id);
+				var dot = name.indexOf("."), called = NONE;
+				if (dot > 0) {
+					var declaration = resolve(name);
+					memberCall(declaration == NONE ? name.substring(0, dot) : bindingNames[resolvedIndex], declaration,
+						name, dot, span);
+				} else {
+					called = resolve(name);
+					callee(name, called, span);
+				}
+				var start = body.exprArg1At(id), aux = body.exprAuxAt(id);
+				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+				for (i in 0...count)
+					columnarExpression(body, body.poolAt(start + i));
+				if (called != NONE && inlining != null && inlining.functions.exists(called)) {
+					var decodedArgs:Array<AstExpression> = [];
+					for (i in 0...count)
+						decodedArgs.push(body.decodeExpression(body.poolAt(start + i)));
+					inlineCall(called, decodedArgs);
+				}
+			case KMethodCall:
+				columnarReceiver(body, body.exprArg0At(id), body.strings[body.exprArg1At(id)]);
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var start = body.poolAt(meta), count = body.poolAt(meta + 1);
+					for (i in 0...count)
+						columnarExpression(body, body.poolAt(start + i));
+				}
+			case KExtractor:
+				extractedColumnar(body, body.exprArg0At(id), body.exprSpanAt(id));
+				columnarExpression(body, body.exprArg1At(id));
+			case KIndex:
+				columnarReceiver(body, body.exprArg0At(id), "get");
+				columnarExpression(body, body.exprArg1At(id));
+			case KPostfixIncrement:
+				var targetId:AstExprId = body.exprArg0At(id);
+				if (body.exprKindAt(targetId) == KVariable) {
+					var name = body.strings[body.exprArg0At(targetId)];
+					written(name, resolve(name), body.exprSpanAt(id));
+				}
+				columnarExpression(body, targetId);
+			case KLambda:
+				lambdaDepth++;
+				var scope = enterScope(), outerTryDepth = tryDepth;
+				tryDepth = 0;
+				var coldData = body.cold;
+				var lam = coldData != null && coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(id)] : null;
+				if (lam != null) {
+					for (arg in lam.arguments) {
+						var argSpan = body.extraSpanAt(arg.span);
+						var declId = arg.local != null ? arg.local.declaration : argSpan.start;
+						var nameSpan = arg.nameSpan < 0 ? null : body.extraSpanAt(arg.nameSpan);
+						declareColumnar(body, body.strings[arg.name], declId, Parameter, body.typeAt(arg.type),
+							AstExprId.NONE, nameSpan);
+					}
+					for (arg in lam.arguments)
+						if (arg.defaultValue != AstExprId.NONE)
+							columnarExpression(body, arg.defaultValue);
+				}
+				var bStart = body.exprArg1At(id), bCount = body.exprAuxAt(id);
+				for (i in 0...bCount)
+					columnarStatement(body, body.poolAt(bStart + i));
+				tryDepth = outerTryDepth;
+				leaveScope(scope);
+				lambdaDepth--;
+			case KBlockExpression:
+				var scope = enterScope();
+				var bStart = body.exprArg0At(id), bCount = body.exprArg1At(id);
+				for (i in 0...bCount)
+					columnarStatement(body, body.poolAt(bStart + i));
+				columnarExpression(body, body.exprAuxAt(id));
+				leaveScope(scope);
+			case KAssignmentValue:
+				columnarStatement(body, body.exprArg0At(id));
+			case KSwitchExpression:
+				columnarExpression(body, body.exprArg0At(id));
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchExprCases;
+					if (caseTable != null)
+						for (i in 0...cCount) {
+							var sc = caseTable[cStart + i];
+							var scope = enterScope();
+							bindColumnarCasePatterns(body, sc.patternsStart, sc.patternsCount, body.extraSpanAt(sc.span));
+							if (sc.guardExpr != AstExprId.NONE)
+								columnarExpression(body, sc.guardExpr);
+							columnarExpression(body, sc.resultExpr);
+							leaveScope(scope);
+						}
+				}
+				var def:AstExprId = body.exprArg1At(id);
+				if (def != AstExprId.NONE)
+					columnarExpression(body, def);
+			case KArrayComprehension:
+				columnarReceiver(body, body.exprArg0At(id), "iterator");
+				var scope = enterScope();
+				var meta = body.exprAuxAt(id);
+				var keyName = body.strings[body.poolAt(meta)];
+				var valNameId = body.poolAt(meta + 1);
+				var condId:AstExprId = body.poolAt(meta + 2);
+				var keySpan = body.extraSpanAt(body.poolAt(meta + 4));
+				var valSpanId = body.poolAt(meta + 5);
+				declareColumnar(body, keyName, keySpan.start, Comprehension, null, AstExprId.NONE, keySpan);
+				if (valNameId >= 0) {
+					var at = valuePosition(valSpanId < 0 ? null : body.extraSpanAt(valSpanId), body.exprSpanAt(id));
+					declareColumnar(body, body.strings[valNameId], at.start, Comprehension, null, AstExprId.NONE, at);
+				}
+				if (condId != AstExprId.NONE)
+					columnarExpression(body, condId);
+				columnarExpression(body, body.exprArg1At(id));
+				leaveScope(scope);
+			case KMapComprehension:
+				columnarReceiver(body, body.exprArg0At(id), "iterator");
+				var scope = enterScope();
+				var meta = body.exprAuxAt(id);
+				var keyName = body.strings[body.poolAt(meta)];
+				var valNameId = body.poolAt(meta + 1);
+				var condId:AstExprId = body.poolAt(meta + 2);
+				var keySpan = body.extraSpanAt(body.poolAt(meta + 4));
+				var valSpanId = body.poolAt(meta + 5);
+				declareColumnar(body, keyName, keySpan.start, Comprehension, null, AstExprId.NONE, keySpan);
+				if (valNameId >= 0) {
+					var at = valuePosition(valSpanId < 0 ? null : body.extraSpanAt(valSpanId), body.exprSpanAt(id));
+					declareColumnar(body, body.strings[valNameId], at.start, Comprehension, null, AstExprId.NONE, at);
+				}
+				if (condId != AstExprId.NONE)
+					columnarExpression(body, condId);
+				columnarExpression(body, body.exprArg1At(id));
+				columnarExpression(body, body.poolAt(meta + 3));
+				leaveScope(scope);
+			case KMember | KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KTextOf
+				| KGenericCall | KSpread:
+				columnarExpression(body, body.exprArg0At(id));
+			case KNewArray | KCapture | KNamedArgument:
+				columnarExpression(body, body.exprArg1At(id));
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
+				| KOr | KRange:
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+			case KConditional:
+				columnarExpression(body, body.exprArg0At(id));
+				columnarExpression(body, body.exprArg1At(id));
+				columnarExpression(body, body.exprAuxAt(id));
+			case KNew:
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+				for (i in 0...count)
+					columnarExpression(body, body.poolAt(start + i));
+			case KNewGeneric:
+				var meta = body.exprArg1At(id);
+				var start = body.poolAt(meta + 2), count = body.poolAt(meta + 3);
+				for (i in 0...count)
+					columnarExpression(body, body.poolAt(start + i));
+			case KArrayLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count)
+					columnarExpression(body, body.poolAt(start + i));
+			case KClosureCall:
+				columnarExpression(body, body.exprArg0At(id));
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+				for (i in 0...count)
+					columnarExpression(body, body.poolAt(start + i));
+			case KObjectLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count)
+					columnarExpression(body, body.poolAt(start + i * 3 + 1));
+			case KMapLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count) {
+					columnarExpression(body, body.poolAt(start + i * 3));
+					columnarExpression(body, body.poolAt(start + i * 3 + 1));
+				}
+		}
+	}
+
+	function bindColumnarCasePatterns(body:AstBody, start:Int, count:Int, span:SourceSpan):Void
+		for (index in 0...count)
+			if (index == 0)
+				bindColumnarPattern(body, body.poolAt(start), span);
+			else {
+				var scope = enterScope();
+				bindColumnarPattern(body, body.poolAt(start + index), span);
+				leaveScope(scope);
+			}
+
+	function extractedColumnar(body:AstBody, valueId:AstExprId, span:SourceSpan):Void {
+		var scope = enterScope();
+		declareColumnar(body, "_", span.start, Pattern, null, AstExprId.NONE, null);
+		columnarExpression(body, valueId);
+		leaveScope(scope);
+	}
+
+	function bindColumnarPattern(body:AstBody, patternId:AstExprId, span:SourceSpan):Void {
+		switch body.exprKindAt(patternId) {
+			case KVariable:
+				var name = body.strings[body.exprArg0At(patternId)];
+				var capture = compiler.syntax.AstPredicates.patternCaptureName(name,
+					body.decodeReference(body.exprArg1At(patternId)));
+				if (capture != null) {
+					var variableSpan = body.exprSpanAt(patternId);
+					declareColumnar(body, capture, variableSpan.start, Pattern, null, AstExprId.NONE, variableSpan);
+				}
+			case KTemporaryVariable:
+				var local = body.decodeTemporaryAt(body.exprArg0At(patternId));
+				declareColumnar(body, local.name, local.declaration, Pattern, null, AstExprId.NONE, null);
+			case KCapture:
+				var captureSpan = body.exprSpanAt(patternId);
+				declareColumnar(body, body.strings[body.exprArg0At(patternId)], captureSpan.start, Pattern, null,
+					AstExprId.NONE, captureSpan);
+				bindColumnarPattern(body, body.exprArg1At(patternId), span);
+			case KExtractor:
+				extractedColumnar(body, body.exprArg0At(patternId), body.exprSpanAt(patternId));
+				bindColumnarPattern(body, body.exprArg1At(patternId), span);
+			case KCall:
+				var start = body.exprArg1At(patternId), aux = body.exprAuxAt(patternId);
+				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+				for (i in 0...count)
+					bindColumnarPattern(body, body.poolAt(start + i), span);
+			case KArrayLiteral:
+				var start = body.exprArg0At(patternId), count = body.exprArg1At(patternId);
+				for (i in 0...count)
+					bindColumnarPattern(body, body.poolAt(start + i), span);
+			case KObjectLiteral:
+				var start = body.exprArg0At(patternId), count = body.exprArg1At(patternId);
+				for (i in 0...count)
+					bindColumnarPattern(body, body.poolAt(start + i * 3 + 1), span);
+			case KOr:
+				bindColumnarPattern(body, body.exprArg0At(patternId), span);
+				bindColumnarPattern(body, body.exprArg1At(patternId), span);
+			default:
+		}
 	}
 
 	function statements(list:Array<AstStatement>):Void {

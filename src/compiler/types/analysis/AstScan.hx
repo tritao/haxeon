@@ -357,6 +357,503 @@ class AstScan {
 	 */
 	public static function mayRemoveMapEntries(statements:Array<AstStatement>, ?visitedKey:String):Bool
 		return new RemovalSearch(visitedKey).inStatements(statements);
+
+	public static function breaksOutColumnar(body:AstBody, start:Int, count:Int):Bool
+		return jumpsOutColumnar(body, start, count, LoopJump.Break);
+
+	public static function continuesOutColumnar(body:AstBody, start:Int, count:Int):Bool
+		return jumpsOutColumnar(body, start, count, LoopJump.Continue);
+
+	static function jumpsOutColumnar(body:AstBody, start:Int, count:Int, jump:LoopJump):Bool {
+		for (i in 0...count) {
+			var id:AstStmtId = body.poolAt(start + i);
+			if (stmtJumpsOutColumnar(body, id, jump))
+				return true;
+		}
+		return exprJumpInBlockColumnar(body, start, count, jump);
+	}
+
+	static function stmtJumpsOutColumnar(body:AstBody, id:AstStmtId, jump:LoopJump):Bool {
+		return switch body.stmtKindAt(id) {
+			case SBreak: jump == LoopJump.Break;
+			case SContinue: jump == LoopJump.Continue;
+			case SAnnotatedStatement: stmtJumpsOutColumnar(body, body.stmtArg1At(id), jump);
+			case SIf:
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0)
+					jumpsOutColumnar(body, body.stmtArg1At(id), arg2, jump);
+				else {
+					var meta = body.stmtArg1At(id);
+					jumpsOutColumnar(body, body.poolAt(meta), body.poolAt(meta + 1), jump)
+						|| jumpsOutColumnar(body, body.poolAt(meta + 2), body.poolAt(meta + 3), jump);
+				}
+			case STry:
+				if (jumpsOutColumnar(body, body.stmtArg0At(id), body.stmtArg1At(id), jump))
+					return true;
+				var meta = body.stmtArg2At(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (i in 0...cCount) {
+							var c = catchTable[cStart + i];
+							if (jumpsOutColumnar(body, c.stmtsStart, c.stmtsCount, jump))
+								return true;
+						}
+				}
+				false;
+			case SSwitch:
+				var meta = body.stmtArg1At(id);
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						if (jumpsOutColumnar(body, sc.stmtsStart, sc.stmtsCount, jump))
+							return true;
+					}
+				jumpsOutColumnar(body, body.poolAt(meta + 2), body.poolAt(meta + 3), jump);
+			default: false;
+		};
+	}
+
+	static function exprJumpInBlockColumnar(body:AstBody, start:Int, count:Int, jump:LoopJump):Bool {
+		for (i in 0...count)
+			if (stmtHasExprJumpColumnar(body, body.poolAt(start + i), jump))
+				return true;
+		return false;
+	}
+
+	static function stmtHasExprJumpColumnar(body:AstBody, id:AstStmtId, jump:LoopJump):Bool {
+		return switch body.stmtKindAt(id) {
+			case SAnnotatedStatement: stmtHasExprJumpColumnar(body, body.stmtArg1At(id), jump);
+			case SVarDeclaration | SScopedDeclaration | SAssignment | STemporaryDeclaration | STemporaryAssignment:
+				exprHasJumpColumnar(body, body.stmtArg1At(id), jump);
+			case SDeclaredAssignment:
+				exprHasJumpColumnar(body, body.stmtArg2At(id), jump);
+			case SIndexAssignment:
+				exprHasJumpColumnar(body, body.stmtArg0At(id), jump)
+					|| exprHasJumpColumnar(body, body.stmtArg1At(id), jump)
+					|| exprHasJumpColumnar(body, body.stmtArg2At(id), jump);
+			case SFieldAssignment:
+				exprHasJumpColumnar(body, body.stmtArg0At(id), jump)
+					|| exprHasJumpColumnar(body, body.stmtArg2At(id), jump);
+			case SReturn | SThrow | SExpression:
+				exprHasJumpColumnar(body, body.stmtArg0At(id), jump);
+			case SDefer:
+				exprJumpInBlockColumnar(body, body.stmtArg0At(id), body.stmtArg1At(id), jump);
+			case STry:
+				if (exprJumpInBlockColumnar(body, body.stmtArg0At(id), body.stmtArg1At(id), jump))
+					return true;
+				var meta = body.stmtArg2At(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (i in 0...cCount) {
+							var c = catchTable[cStart + i];
+							if (exprJumpInBlockColumnar(body, c.stmtsStart, c.stmtsCount, jump))
+								return true;
+						}
+				}
+				false;
+			case SIf:
+				if (exprHasJumpColumnar(body, body.stmtArg0At(id), jump))
+					return true;
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0)
+					exprJumpInBlockColumnar(body, body.stmtArg1At(id), arg2, jump);
+				else {
+					var meta = body.stmtArg1At(id);
+					exprJumpInBlockColumnar(body, body.poolAt(meta), body.poolAt(meta + 1), jump)
+						|| exprJumpInBlockColumnar(body, body.poolAt(meta + 2), body.poolAt(meta + 3), jump);
+				}
+			case SWhile | SDoWhile:
+				exprHasJumpColumnar(body, body.stmtArg0At(id), jump)
+					|| exprJumpInBlockColumnar(body, body.stmtArg1At(id), body.stmtArg2At(id), jump);
+			case SForIn:
+				var meta = body.stmtArg1At(id);
+				exprHasJumpColumnar(body, body.stmtArg0At(id), jump)
+					|| exprJumpInBlockColumnar(body, body.poolAt(meta + 4), body.poolAt(meta + 5), jump);
+			case SSwitch:
+				if (exprHasJumpColumnar(body, body.stmtArg0At(id), jump))
+					return true;
+				var meta = body.stmtArg1At(id);
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						for (j in 0...sc.patternsCount)
+							if (exprHasJumpColumnar(body, body.poolAt(sc.patternsStart + j), jump))
+								return true;
+						if (sc.guardExpr != AstExprId.NONE && exprHasJumpColumnar(body, sc.guardExpr, jump))
+							return true;
+						if (exprJumpInBlockColumnar(body, sc.stmtsStart, sc.stmtsCount, jump))
+							return true;
+					}
+				exprJumpInBlockColumnar(body, body.poolAt(meta + 2), body.poolAt(meta + 3), jump);
+			default: false;
+		};
+	}
+
+	static function exprHasJumpColumnar(body:AstBody, eId:AstExprId, jump:LoopJump):Bool {
+		return switch body.exprKindAt(eId) {
+			case KBreakExpression: jump == LoopJump.Break;
+			case KContinueExpression: jump == LoopJump.Continue;
+			case KAnnotatedExpression | KNewArray | KCapture | KNamedArgument:
+				exprHasJumpColumnar(body, body.exprArg1At(eId), jump);
+			case KMember | KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KTextOf
+				| KGenericCall | KPostfixIncrement | KSpread:
+				exprHasJumpColumnar(body, body.exprArg0At(eId), jump);
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
+				| KOr | KRange | KIndex | KExtractor:
+				exprHasJumpColumnar(body, body.exprArg0At(eId), jump)
+					|| exprHasJumpColumnar(body, body.exprArg1At(eId), jump);
+			case KConditional:
+				exprHasJumpColumnar(body, body.exprArg0At(eId), jump)
+					|| exprHasJumpColumnar(body, body.exprArg1At(eId), jump)
+					|| exprHasJumpColumnar(body, body.exprAuxAt(eId), jump);
+			case KBlockExpression:
+				jumpsOutColumnar(body, body.exprArg0At(eId), body.exprArg1At(eId), jump)
+					|| exprHasJumpColumnar(body, body.exprAuxAt(eId), jump);
+			case KLambda:
+				exprJumpInBlockColumnar(body, body.exprArg1At(eId), body.exprAuxAt(eId), jump);
+			case KAssignmentValue:
+				stmtHasExprJumpColumnar(body, body.exprArg0At(eId), jump);
+			case KCall:
+				var start = body.exprArg1At(eId), aux = body.exprAuxAt(eId);
+				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+				for (i in 0...count)
+					if (exprHasJumpColumnar(body, body.poolAt(start + i), jump))
+						return true;
+				false;
+			case KClosureCall:
+				if (exprHasJumpColumnar(body, body.exprArg0At(eId), jump))
+					return true;
+				var start = body.exprArg1At(eId), count = body.exprAuxAt(eId);
+				for (i in 0...count)
+					if (exprHasJumpColumnar(body, body.poolAt(start + i), jump))
+						return true;
+				false;
+			case KMethodCall:
+				if (exprHasJumpColumnar(body, body.exprArg0At(eId), jump))
+					return true;
+				var meta = body.exprAuxAt(eId);
+				if (meta >= 0) {
+					var start = body.poolAt(meta), count = body.poolAt(meta + 1);
+					for (i in 0...count)
+						if (exprHasJumpColumnar(body, body.poolAt(start + i), jump))
+							return true;
+				}
+				false;
+			case KNew:
+				var start = body.exprArg1At(eId), count = body.exprAuxAt(eId);
+				for (i in 0...count)
+					if (exprHasJumpColumnar(body, body.poolAt(start + i), jump))
+						return true;
+				false;
+			case KNewGeneric:
+				var meta = body.exprArg1At(eId);
+				var start = body.poolAt(meta + 2), count = body.poolAt(meta + 3);
+				for (i in 0...count)
+					if (exprHasJumpColumnar(body, body.poolAt(start + i), jump))
+						return true;
+				false;
+			case KArrayLiteral:
+				var start = body.exprArg0At(eId), count = body.exprArg1At(eId);
+				for (i in 0...count)
+					if (exprHasJumpColumnar(body, body.poolAt(start + i), jump))
+						return true;
+				false;
+			case KObjectLiteral:
+				var start = body.exprArg0At(eId), count = body.exprArg1At(eId);
+				for (i in 0...count)
+					if (exprHasJumpColumnar(body, body.poolAt(start + i * 3 + 1), jump))
+						return true;
+				false;
+			case KMapLiteral:
+				var start = body.exprArg0At(eId), count = body.exprArg1At(eId);
+				for (i in 0...count)
+					if (exprHasJumpColumnar(body, body.poolAt(start + i * 3), jump)
+						|| exprHasJumpColumnar(body, body.poolAt(start + i * 3 + 1), jump))
+						return true;
+				false;
+			case KSwitchExpression:
+				if (exprHasJumpColumnar(body, body.exprArg0At(eId), jump))
+					return true;
+				var meta = body.exprAuxAt(eId);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchExprCases;
+					if (caseTable != null)
+						for (i in 0...cCount) {
+							var sc = caseTable[cStart + i];
+							for (j in 0...sc.patternsCount)
+								if (exprHasJumpColumnar(body, body.poolAt(sc.patternsStart + j), jump))
+									return true;
+							if (sc.guardExpr != AstExprId.NONE && exprHasJumpColumnar(body, sc.guardExpr, jump))
+								return true;
+							if (exprHasJumpColumnar(body, sc.resultExpr, jump))
+								return true;
+						}
+				}
+				var def:AstExprId = body.exprArg1At(eId);
+				def != AstExprId.NONE && exprHasJumpColumnar(body, def, jump);
+			case KArrayComprehension:
+				var meta = body.exprAuxAt(eId);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				exprHasJumpColumnar(body, body.exprArg0At(eId), jump)
+					|| (cond != AstExprId.NONE && exprHasJumpColumnar(body, cond, jump))
+					|| exprHasJumpColumnar(body, body.exprArg1At(eId), jump);
+			case KMapComprehension:
+				var meta = body.exprAuxAt(eId);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				exprHasJumpColumnar(body, body.exprArg0At(eId), jump)
+					|| (cond != AstExprId.NONE && exprHasJumpColumnar(body, cond, jump))
+					|| exprHasJumpColumnar(body, body.exprArg1At(eId), jump)
+					|| exprHasJumpColumnar(body, body.poolAt(meta + 3), jump);
+			default: false;
+		};
+	}
+
+	public static function mayRemoveMapEntriesColumnar(body:AstBody, start:Int, count:Int, extraExprId:AstExprId,
+			?visitedKey:String):Bool {
+		if (blockMayRemoveMapEntriesColumnar(body, start, count, visitedKey))
+			return true;
+		return extraExprId != AstExprId.NONE && exprMayRemoveMapEntriesColumnar(body, extraExprId, visitedKey);
+	}
+
+	static function blockMayRemoveMapEntriesColumnar(body:AstBody, start:Int, count:Int,
+			visitedKey:Null<String>):Bool {
+		for (i in 0...count)
+			if (stmtMayRemoveMapEntriesColumnar(body, body.poolAt(start + i), visitedKey))
+				return true;
+		return false;
+	}
+
+	static function stmtMayRemoveMapEntriesColumnar(body:AstBody, id:AstStmtId, visitedKey:Null<String>):Bool {
+		return switch body.stmtKindAt(id) {
+			case SAnnotatedStatement: stmtMayRemoveMapEntriesColumnar(body, body.stmtArg1At(id), visitedKey);
+			case SVarDeclaration | SScopedDeclaration | SAssignment | STemporaryDeclaration | STemporaryAssignment:
+				exprMayRemoveMapEntriesColumnar(body, body.stmtArg1At(id), visitedKey);
+			case SDeclaredAssignment:
+				exprMayRemoveMapEntriesColumnar(body, body.stmtArg2At(id), visitedKey);
+			case SIndexAssignment:
+				exprMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), visitedKey)
+					|| exprMayRemoveMapEntriesColumnar(body, body.stmtArg1At(id), visitedKey)
+					|| exprMayRemoveMapEntriesColumnar(body, body.stmtArg2At(id), visitedKey);
+			case SFieldAssignment:
+				exprMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), visitedKey)
+					|| exprMayRemoveMapEntriesColumnar(body, body.stmtArg2At(id), visitedKey);
+			case SReturn | SThrow | SExpression:
+				exprMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), visitedKey);
+			case SDefer:
+				blockMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), body.stmtArg1At(id), visitedKey);
+			case STry:
+				if (blockMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), body.stmtArg1At(id), visitedKey))
+					return true;
+				var meta = body.stmtArg2At(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (i in 0...cCount) {
+							var c = catchTable[cStart + i];
+							if (blockMayRemoveMapEntriesColumnar(body, c.stmtsStart, c.stmtsCount, visitedKey))
+								return true;
+						}
+				}
+				false;
+			case SIf:
+				if (exprMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), visitedKey))
+					return true;
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0)
+					blockMayRemoveMapEntriesColumnar(body, body.stmtArg1At(id), arg2, visitedKey);
+				else {
+					var meta = body.stmtArg1At(id);
+					blockMayRemoveMapEntriesColumnar(body, body.poolAt(meta), body.poolAt(meta + 1), visitedKey)
+						|| blockMayRemoveMapEntriesColumnar(body, body.poolAt(meta + 2), body.poolAt(meta + 3),
+							visitedKey);
+				}
+			case SWhile | SDoWhile:
+				exprMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), visitedKey)
+					|| blockMayRemoveMapEntriesColumnar(body, body.stmtArg1At(id), body.stmtArg2At(id), visitedKey);
+			case SForIn:
+				var meta = body.stmtArg1At(id);
+				exprMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), visitedKey)
+					|| blockMayRemoveMapEntriesColumnar(body, body.poolAt(meta + 4), body.poolAt(meta + 5), visitedKey);
+			case SSwitch:
+				if (exprMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), visitedKey))
+					return true;
+				var meta = body.stmtArg1At(id);
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						for (j in 0...sc.patternsCount)
+							if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(sc.patternsStart + j), visitedKey))
+								return true;
+						if (sc.guardExpr != AstExprId.NONE
+							&& exprMayRemoveMapEntriesColumnar(body, sc.guardExpr, visitedKey))
+							return true;
+						if (blockMayRemoveMapEntriesColumnar(body, sc.stmtsStart, sc.stmtsCount, visitedKey))
+							return true;
+					}
+				blockMayRemoveMapEntriesColumnar(body, body.poolAt(meta + 2), body.poolAt(meta + 3), visitedKey);
+			default: false;
+		};
+	}
+
+	static function exprMayRemoveMapEntriesColumnar(body:AstBody, eId:AstExprId, visitedKey:Null<String>):Bool {
+		return switch body.exprKindAt(eId) {
+			case KMethodCall:
+				var name = body.strings[body.exprArg1At(eId)];
+				if (name == "clear")
+					return true;
+				var meta = body.exprAuxAt(eId);
+				if (name == "remove"
+					&& (meta < 0 || !isOnlyKeyColumnar(body, body.poolAt(meta), body.poolAt(meta + 1), visitedKey)))
+					return true;
+				if (exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey))
+					return true;
+				if (meta >= 0) {
+					var start = body.poolAt(meta), count = body.poolAt(meta + 1);
+					for (i in 0...count)
+						if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i), visitedKey))
+							return true;
+				}
+				false;
+			case KCall:
+				var name = body.strings[body.exprArg0At(eId)];
+				var start = body.exprArg1At(eId), aux = body.exprAuxAt(eId);
+				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+				if (StringTools.endsWith(name, ".clear"))
+					return true;
+				if (StringTools.endsWith(name, ".remove") && !isOnlyKeyColumnar(body, start, count, visitedKey))
+					return true;
+				for (i in 0...count)
+					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i), visitedKey))
+						return true;
+				false;
+			case KAnnotatedExpression | KNewArray | KCapture | KNamedArgument:
+				exprMayRemoveMapEntriesColumnar(body, body.exprArg1At(eId), visitedKey);
+			case KMember | KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KTextOf
+				| KGenericCall | KPostfixIncrement | KSpread:
+				exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey);
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
+				| KOr | KRange | KIndex | KExtractor:
+				exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey)
+					|| exprMayRemoveMapEntriesColumnar(body, body.exprArg1At(eId), visitedKey);
+			case KConditional:
+				exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey)
+					|| exprMayRemoveMapEntriesColumnar(body, body.exprArg1At(eId), visitedKey)
+					|| exprMayRemoveMapEntriesColumnar(body, body.exprAuxAt(eId), visitedKey);
+			case KBlockExpression:
+				blockMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), body.exprArg1At(eId), visitedKey)
+					|| exprMayRemoveMapEntriesColumnar(body, body.exprAuxAt(eId), visitedKey);
+			case KLambda:
+				blockMayRemoveMapEntriesColumnar(body, body.exprArg1At(eId), body.exprAuxAt(eId), visitedKey);
+			case KAssignmentValue:
+				stmtMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey);
+			case KClosureCall:
+				if (exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey))
+					return true;
+				var start = body.exprArg1At(eId), count = body.exprAuxAt(eId);
+				for (i in 0...count)
+					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i), visitedKey))
+						return true;
+				false;
+			case KNew:
+				var start = body.exprArg1At(eId), count = body.exprAuxAt(eId);
+				for (i in 0...count)
+					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i), visitedKey))
+						return true;
+				false;
+			case KNewGeneric:
+				var meta = body.exprArg1At(eId);
+				var start = body.poolAt(meta + 2), count = body.poolAt(meta + 3);
+				for (i in 0...count)
+					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i), visitedKey))
+						return true;
+				false;
+			case KArrayLiteral:
+				var start = body.exprArg0At(eId), count = body.exprArg1At(eId);
+				for (i in 0...count)
+					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i), visitedKey))
+						return true;
+				false;
+			case KObjectLiteral:
+				var start = body.exprArg0At(eId), count = body.exprArg1At(eId);
+				for (i in 0...count)
+					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i * 3 + 1), visitedKey))
+						return true;
+				false;
+			case KMapLiteral:
+				var start = body.exprArg0At(eId), count = body.exprArg1At(eId);
+				for (i in 0...count)
+					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i * 3), visitedKey)
+						|| exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i * 3 + 1), visitedKey))
+						return true;
+				false;
+			case KSwitchExpression:
+				if (exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey))
+					return true;
+				var meta = body.exprAuxAt(eId);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchExprCases;
+					if (caseTable != null)
+						for (i in 0...cCount) {
+							var sc = caseTable[cStart + i];
+							for (j in 0...sc.patternsCount)
+								if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(sc.patternsStart + j),
+									visitedKey))
+									return true;
+							if (sc.guardExpr != AstExprId.NONE
+								&& exprMayRemoveMapEntriesColumnar(body, sc.guardExpr, visitedKey))
+								return true;
+							if (exprMayRemoveMapEntriesColumnar(body, sc.resultExpr, visitedKey))
+								return true;
+						}
+				}
+				var def:AstExprId = body.exprArg1At(eId);
+				def != AstExprId.NONE && exprMayRemoveMapEntriesColumnar(body, def, visitedKey);
+			case KArrayComprehension:
+				var meta = body.exprAuxAt(eId);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey)
+					|| (cond != AstExprId.NONE && exprMayRemoveMapEntriesColumnar(body, cond, visitedKey))
+					|| exprMayRemoveMapEntriesColumnar(body, body.exprArg1At(eId), visitedKey);
+			case KMapComprehension:
+				var meta = body.exprAuxAt(eId);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey)
+					|| (cond != AstExprId.NONE && exprMayRemoveMapEntriesColumnar(body, cond, visitedKey))
+					|| exprMayRemoveMapEntriesColumnar(body, body.exprArg1At(eId), visitedKey)
+					|| exprMayRemoveMapEntriesColumnar(body, body.poolAt(meta + 3), visitedKey);
+			default: false;
+		};
+	}
+
+	static inline function isOnlyKeyColumnar(body:AstBody, argStart:Int, argCount:Int, visitedKey:Null<String>):Bool {
+		if (visitedKey == null || argCount != 1)
+			return false;
+		var a0:AstExprId = body.poolAt(argStart);
+		return body.exprKindAt(a0) == KVariable && body.strings[body.exprArg0At(a0)] == visitedKey;
+	}
 }
 
 /** The loop jump `AstScan.jumpsOut` looks for. */
