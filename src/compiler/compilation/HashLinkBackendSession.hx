@@ -267,8 +267,18 @@ class HashLinkBackendSession implements BackendSession {
 			if (!context.options.keepIr) {
 				assemblyIr.functions = [];
 				assemblyIr.objects = [];
+				assemblyIr.enums = [];
+				assemblyIr.interfaces = [];
+				assemblyIr.staticFields = [];
+				assemblyIr.index = null;
+				assemblyIr.nonNullFields = null;
 				ir.functions = [];
 				ir.objects = [];
+				ir.enums = [];
+				ir.interfaces = [];
+				ir.staticFields = [];
+				ir.index = null;
+				ir.nonNullFields = null;
 			}
 		}
 		for (detail in assembly.layoutReasons)

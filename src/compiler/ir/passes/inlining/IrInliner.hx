@@ -1689,7 +1689,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 						scan = body.nextRow(scan);
 					}
 				}
-				var ordered = holderBlock >= 0 && writeBlock == holderBlock && (defBlock != holderBlock || writeBeforeDef);
+				var ordered = holderBlock >= 0 && writeBlock == holderBlock
+					&& (defBlock != holderBlock || writeBeforeDef);
 				if (!escaped && ordered && writes == 1 && stored.exists())
 					def = (stored:Int) < body.valueLimit() ? body.definingRow(stored) : -1;
 				else
@@ -1890,35 +1891,44 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (lv < maxWaves)
 				waves[lv].push(id);
 		}
-		var waveCallees = new IrWaveCopyElisionCallees(idsByKey, pristine, resolved, MaxSubclassWalk);
+		var waveCallees = new IrWaveCopyElisionCallees(idsByKey, pristine, resolved, MaxSubclassWalk),
+			workers = [for (_ in 0...threads) new IrWaveWorker(table)],
+			workerLock = new sys.thread.Mutex(),
+			waveBodies:Array<Null<IrBody>> = [],
+			waveUnchanged:Array<Bool> = [];
 		for (w in 0...maxWaves) {
 			var wave = waves[w];
 			if (wave.length == 0)
 				continue;
-			var waveCount = wave.length,
-				waveBodies:Array<Null<IrBody>> = [],
-				waveUnchanged:Array<Bool> = [];
+			var waveCount = wave.length;
 			waveBodies.resize(waveCount);
 			waveUnchanged.resize(waveCount);
+			for (pos in 0...waveCount) {
+				waveBodies[pos] = null;
+				waveUnchanged[pos] = false;
+			}
 			if (threads > 1 && waveCount >= 32) {
-				compiler.core.Parallel.forEachWith(waveCount, threads, () -> new IrWaveWorker(table), (pos, worker) -> {
-					var id = wave[pos],
-						res = finishColdOne(id, worker, resolved, prePackets, waveCallees);
-					if (res != null) {
-						waveBodies[pos] = res.body;
-						waveUnchanged[pos] = res.unchanged;
+				var nextWorker = 0;
+				compiler.core.Parallel.forEachWith(waveCount, threads, () -> {
+					workerLock.acquire();
+					var worker = workers[nextWorker++];
+					workerLock.release();
+					return worker;
+				}, (pos, worker) -> {
+					if (finishColdOne(wave[pos], worker, resolved, prePackets, waveCallees)) {
+						waveBodies[pos] = worker.lastBody;
+						waveUnchanged[pos] = worker.lastUnchanged;
+						worker.lastBody = null;
 					}
 				});
 			} else {
-				var worker = new IrWaveWorker(table);
-				for (pos in 0...waveCount) {
-					var id = wave[pos],
-						res = finishColdOne(id, worker, resolved, prePackets, waveCallees);
-					if (res != null) {
-						waveBodies[pos] = res.body;
-						waveUnchanged[pos] = res.unchanged;
+				var worker = workers[0];
+				for (pos in 0...waveCount)
+					if (finishColdOne(wave[pos], worker, resolved, prePackets, waveCallees)) {
+						waveBodies[pos] = worker.lastBody;
+						waveUnchanged[pos] = worker.lastUnchanged;
+						worker.lastBody = null;
 					}
-				}
 			}
 			for (pos in 0...waveCount) {
 				var body = waveBodies[pos];
@@ -1928,6 +1938,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					finished[id] = true;
 					sourceUnchanged[id] = waveUnchanged[pos];
 					splices[id] = spliceableForm(body) ? 1 : 2;
+					waveBodies[pos] = null;
 				}
 			}
 		}
@@ -1942,11 +1953,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			? null : resolved.uniqueImplementationReadOnly(typeName, method);
 	}
 
-	function finishColdOne(id:Int, worker:IrWaveWorker, resolved:IrMethodResolution, prePackets:Map<String, Bool>,
-			waveCallees:IrWaveCopyElisionCallees):Null<{
-				body:IrBody,
-				unchanged:Bool
-			}> {
+	function finishColdOne(id:Int, worker:IrWaveWorker, resolved:IrMethodResolution,
+			prePackets:Map<String, Bool>, waveCallees:IrWaveCopyElisionCallees):Bool {
 		var source = functions[id].encodedBody(),
 			scratch = worker.scratch,
 			canSkipInline = StringTools.startsWith(source.name, "__")
@@ -1959,7 +1967,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				while (row >= 0) {
 					var status = checkWaveCallee(id, source, row, resolved);
 					if (status < 0)
-						return null;
+						return false;
 					if (status > 0)
 						foundInline = true;
 					row = source.nextRow(row);
@@ -1978,7 +1986,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			IrLoadStoreForwarding.runBody(body, table, scratch);
 		if (strengthReduction)
 			IrStrengthReduction.runBody(body);
-		return {body: body, unchanged: body == working && body.edits == before};
+		worker.lastBody = body;
+		worker.lastUnchanged = body == working && body.edits == before;
+		return true;
 	}
 
 	/** Returns -1 if a candidate callee is not finished yet (defer), 0 if not inlinable, 1 if inlinable and ready. */
@@ -2034,7 +2044,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 							found = true;
 						case IrOpcode.ValueInit:
 							var object =
-								table.get(compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(body.output(row))));
+								table.get(compiler.ir.model.IrTypeTools
+								.valueObjectName(body.valueType(body.output(row))));
 							if (object != null && object.isValue)
 								found = true;
 						default:
@@ -2145,6 +2156,8 @@ private class IrWaveWorker {
 	public final layout:IrInlineValueLayout;
 	public final madeRows:Array<Int> = [];
 	public final calleeValues:Array<Int> = [];
+	public var lastBody:Null<IrBody> = null;
+	public var lastUnchanged = false;
 
 	public function new(table:IrObjectTable) {
 		layout = new IrInlineValueLayout(table);
