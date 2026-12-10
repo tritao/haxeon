@@ -340,6 +340,12 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function hasSummary():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (reader.read(ANY_CLOSED, "") == 0)
 			return fn;

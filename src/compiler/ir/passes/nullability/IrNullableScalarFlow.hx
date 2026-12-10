@@ -370,6 +370,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function usesParallelIndex():Bool
+		return false;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (stageMemos == null) {
 			var workerScratch = IrPassScratch.worker();

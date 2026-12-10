@@ -128,6 +128,9 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function usesParallelIndex():Bool
+		return false;
+
 	override public function summarize(fn:IrFunction):Int {
 		var counts = stageMemos == null ? IrPassScratch.worker().firstInts : useCounts;
 		return (IrClosureUses.of(fn, scratch, counts, stageMemos).events.length > 0 ? USES_CLOSURES : 0)

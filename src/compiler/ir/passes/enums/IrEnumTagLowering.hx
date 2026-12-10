@@ -408,6 +408,9 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
+	override public function hasSummary():Bool
+		return false;
+
 	override public function parallel():Bool
 		return true;
 

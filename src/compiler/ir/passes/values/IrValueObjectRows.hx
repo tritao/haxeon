@@ -30,14 +30,17 @@ class IrValueObjectRows extends IrFunctionPass {
 	final builder:IrBodyBuilder;
 	final rewrite:IrFunction->IrFunction;
 	final declarations:() -> Int;
+	final parallelTransform:Bool;
 
 	public function new(opcode:IrOpcode, objects:IrObjectTable, builder:IrBodyBuilder,
-			@:escaping rewrite:IrFunction->IrFunction, @:escaping declarations:() -> Int) {
+			@:escaping rewrite:IrFunction->IrFunction, @:escaping declarations:() -> Int,
+			parallelTransform:Bool = false) {
 		this.declarations = declarations;
 		this.opcode = opcode;
 		this.objects = objects;
 		this.builder = builder;
 		this.rewrite = rewrite;
+		this.parallelTransform = parallelTransform;
 	}
 
 	static function objectName(type:IrType):Null<String>
@@ -46,7 +49,22 @@ class IrValueObjectRows extends IrFunctionPass {
 			default: null;
 		};
 
+	override public function parallel():Bool
+		return parallelTransform;
+
 	override public function parallelSummarize():Bool
+		return true;
+
+	override public function hasPrepare():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function makesRequests():Bool
+		return false;
+
+	override public function appendsOnly():Bool
 		return true;
 
 	override public function summarize(fn:IrFunction):Int {

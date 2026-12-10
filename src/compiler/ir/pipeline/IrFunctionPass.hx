@@ -25,6 +25,29 @@ class IrFunctionPass extends IrFactSource {
 	public function parallelSummarize():Bool
 		return parallel();
 
+	/** Whether `summarize` computes per-function information (false when `summarize` always returns 0). */
+	public function hasSummary():Bool
+		return true;
+
+	/** Whether `prepare` does whole-program setup before `transform` (false when `prepare` is a no-op). */
+	public function hasPrepare():Bool
+		return true;
+
+	/** Whether `transform` reads the `IrFunctionIndex` passed to `prepare` concurrently across threads. */
+	public function usesParallelIndex():Bool
+		return true;
+
+	/** Whether `transform` may ask for helpers through `reader.request(...)`. */
+	public function makesRequests():Bool
+		return true;
+
+	/**
+	 * Whether `finish(functions)` only returns `functions` unchanged or appends new helpers at the end, without
+	 * dropping, reordering, or mutating existing elements or program object/interface/enum tables.
+	 */
+	public function appendsOnly():Bool
+		return false;
+
 	/** What the whole-program step needs of `fn`, as a number: it may depend on `fn` alone. */
 	public function summarize(fn:IrFunction):Int
 		throw unimplemented();

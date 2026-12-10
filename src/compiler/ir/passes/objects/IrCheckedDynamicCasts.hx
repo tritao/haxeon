@@ -77,6 +77,15 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function hasSummary():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
@@ -131,6 +140,8 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 
 	/** `fn`'s body with its checked casts calling their helpers, which it asks for; `fn` itself when it has none. */
 	function rewriteBody(fn:IrFunction, reader:IrFactReader):IrFunction {
+		if (!fn.mayContain(IrOpcode.SafeCast))
+			return fn;
 		var body = fn.encodedBody(), dyn = IrTypeIds.id(Dyn), found = false;
 		// Whether `row` is a cast from Dyn that is checked, reading what decides it.
 		function checked(body:IrBody, row:Int):Bool {

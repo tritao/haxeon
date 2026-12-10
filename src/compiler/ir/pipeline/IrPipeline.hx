@@ -86,7 +86,7 @@ class IrPipeline {
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects).when(hasObjects),
 		new IrAssemblyStage("entry-prune", entryPrune).when(pruning).prunes(),
 		IrFunctionStages.stage("value-interface-boxes", valueInterfaceBoxes,
-			addBoxObjects).when(hasInterfaces).checksPrune(),
+			addBoxObjects).when(hasInterfaces).fusesAcrossDone().checksPrune(),
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls).when(hasInterfaces),
 		new IrAssemblyStage("typed-interface-dispatch", typedInterfaceDispatch).when(hasInterfaces),
 		new IrAssemblyStage("class-ids", classIds).when(hasObjects),
@@ -131,8 +131,8 @@ class IrPipeline {
 		IrFunctionStages.programStage("scalar-argument-joins", valuePhiScalarizationBodies).when(hashLink),
 		IrFunctionStages.programStage("scalar-arguments", scalarArguments).when(hashLink),
 		IrFunctionStages.programStage("scalar-closures", scalarClosures).when(hashLink),
-		IrFunctionStages.programStage("value-phi-scalarization", valuePhiScalarizationBodies).when(hashLink),
 		new IrStage("scalar-replacement-objects", scalarReplacementObjects),
+		IrFunctionStages.programStage("value-phi-scalarization", valuePhiScalarizationBodies).when(hashLink),
 		IrFunctionStages.programStage("scalar-replacement", scalarReplacement),
 		IrFunctionStages.programStage("nullable-scalar-flow", nullableScalarFlow),
 		IrFunctionStages.programStage("late-enum-tag-escapes", lateEnumTagEscapes),
@@ -808,10 +808,13 @@ class IrPipeline {
 	static function scalarReplacement(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
 		var scalarObjects = context.scalarObjects,
 			hashLink = !context.isWasm(),
-			scratch = context.passScratch;
+			scratch = context.passScratch,
+			memos = context.stageMemos;
 		return new IrValueObjectRows(IrOpcode.ValueInit, scalarObjects, scratch.bodyBuilder,
-			fn -> IrScalarReplacement.rewriteBody(fn, scalarObjects, scratch, false, hashLink),
-			compiler.ir.passes.values.IrInlineValueLayout.declarationsFact(program.objects, context.stageMemos));
+			fn -> IrScalarReplacement.rewriteBody(fn, scalarObjects,
+			memos == null ? compiler.ir.model.IrPassScratch.worker() : scratch, false, hashLink),
+			compiler.ir.passes.values.IrInlineValueLayout.declarationsFact(program.objects, memos),
+			memos == null);
 	}
 
 	static function nullableScalarFlow(program:IrProgram, context:IrPipelineContext):IrFunctionPass

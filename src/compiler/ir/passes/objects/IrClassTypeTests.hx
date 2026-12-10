@@ -121,6 +121,8 @@ class IrClassTypeTests extends IrFunctionPass {
 		};
 
 	override public function summarize(fn:IrFunction):Int {
+		if (!fn.mayContain(IrOpcode.TypeValue) || !fn.mayContain(IrOpcode.Call))
+			return 0;
 		var body = fn.encodedBody();
 		for (row in body.rows())
 			if (testedType(body, row) != null)
@@ -151,6 +153,15 @@ class IrClassTypeTests extends IrFunctionPass {
 			|| name == StdlibNames.DIFFABLE;
 
 	override public function parallel():Bool
+		return true;
+
+	override public function hasPrepare():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function appendsOnly():Bool
 		return true;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {

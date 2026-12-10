@@ -207,6 +207,15 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function hasSummary():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var source = fn.encodedBody();
 		if (!changesAny(source, reader))
@@ -380,7 +389,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				builder.finish(TYPE_ID, I32, GeneratedHelper);
 			}));
 		}
-		return functions.concat(generated);
+		return generated.length == 0 ? functions : functions.concat(generated);
 	}
 
 	/** The functions the helpers must not be made again for (`prepare`). */

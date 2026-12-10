@@ -39,6 +39,12 @@ class IrConstantBranches extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function makesRequests():Bool
+		return false;
+
 	override public function summarize(fn:IrFunction):Int {
 		if (fn.result != Bool)
 			return NOT_CONSTANT;

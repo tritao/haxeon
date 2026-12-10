@@ -36,6 +36,12 @@ class IrVerifyStage extends IrFunctionPass {
 	override public function parallel():Bool
 		return answers == null;
 
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function makesRequests():Bool
+		return false;
+
 	/** What the program-level checks read of `fn` (`IrVerifier.functionFlags`): a function with none is not read by them. */
 	override public function summarize(fn:IrFunction):Int
 		return IrVerifier.functionFlags(fn);

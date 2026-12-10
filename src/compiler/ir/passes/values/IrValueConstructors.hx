@@ -79,6 +79,15 @@ class IrValueConstructors extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function makesRequests():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		if (!fn.mayContain(IrOpcode.MethodCall) && !fn.mayContain(IrOpcode.Call))
 			return 0;

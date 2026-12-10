@@ -546,6 +546,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function appendsOnly():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		var body = fn.encodedBody();
 		// The calls a function makes go to a candidate or not by the candidates; a method call's target by the classes

@@ -888,6 +888,12 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function hasSummary():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 

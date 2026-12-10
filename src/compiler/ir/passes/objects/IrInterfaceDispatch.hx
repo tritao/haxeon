@@ -776,6 +776,21 @@ class IrInterfaceCalls extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function hasSummary():Bool
+		return false;
+
+	override public function hasPrepare():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function makesRequests():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		// A value the call carries, or an enum, which the inline enum storage decided after this may keep inline.
 		function carries(type:IrType):Bool

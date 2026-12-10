@@ -17,9 +17,29 @@ class IrStage extends IrStageHooks {
 	/** When the stage runs; null runs it always. Read once per run, as the stage is reached. */
 	public var enabled(default, null):Null<(IrProgram, IrPipelineContext) -> Bool> = null;
 
+	/** Per-function pass factory and completion hook when this stage is an `IrFunctionPass` stage. */
+	public var makePass(default, null):Null<(IrProgram, IrPipelineContext) -> IrFunctionPass> = null;
+
+	public var donePass(default, null):Null<(IrProgram, IrFunctionPass) -> IrProgram> = null;
+
+	/** Whether a cold-run fused window may fuse the following stage even when `donePass` is non-null. */
+	public var allowsFusionAcrossDone(default, null) = false;
+
 	public function new(name:String, @:escaping run:(IrProgram, IrPipelineContext) -> IrProgram) {
 		super(name);
 		this.run = run;
+	}
+
+	public function withPass(@:escaping make:(IrProgram, IrPipelineContext) -> IrFunctionPass,
+			?done:(IrProgram, IrFunctionPass) -> IrProgram):IrStage {
+		makePass = make;
+		donePass = done;
+		return this;
+	}
+
+	public function fusesAcrossDone():IrStage {
+		allowsFusionAcrossDone = true;
+		return this;
 	}
 
 	public function when(@:escaping predicate:(IrProgram, IrPipelineContext) -> Bool):IrStage {
@@ -124,9 +144,29 @@ class IrAssemblyStage extends IrStageHooks {
 	/** When the stage runs; null runs it always. Read once per run, as the stage is reached. */
 	public var enabled(default, null):Null<(IrAssembly, IrPipelineContext) -> Bool> = null;
 
+	/** Per-function pass factory and completion hook when this stage is an `IrFunctionPass` stage. */
+	public var makePass(default, null):Null<(IrAssembly, IrPipelineContext) -> IrFunctionPass> = null;
+
+	public var donePass(default, null):Null<(IrAssembly, IrFunctionPass) -> Void> = null;
+
+	/** Whether a cold-run fused window may fuse the following stage even when `donePass` is non-null. */
+	public var allowsFusionAcrossDone(default, null) = false;
+
 	public function new(name:String, @:escaping run:(IrAssembly, IrPipelineContext) -> IrAssembly) {
 		super(name);
 		this.run = run;
+	}
+
+	public function withPass(@:escaping make:(IrAssembly, IrPipelineContext) -> IrFunctionPass,
+			?done:(IrAssembly, IrFunctionPass) -> Void):IrAssemblyStage {
+		makePass = make;
+		donePass = done;
+		return this;
+	}
+
+	public function fusesAcrossDone():IrAssemblyStage {
+		allowsFusionAcrossDone = true;
+		return this;
 	}
 
 	public function when(@:escaping predicate:(IrAssembly, IrPipelineContext) -> Bool):IrAssemblyStage {
@@ -178,6 +218,8 @@ class IrStageList {
 	}
 
 	public function run(program:IrProgram, context:IrPipelineContext):IrProgram {
+		if (context.stageMemos == null && context.meter == null)
+			return runColdFused(program, context);
 		for (stage in stages) {
 			var enabled = stage.enabled;
 			if (enabled == null || enabled(program, context)) {
@@ -194,6 +236,100 @@ class IrStageList {
 				IrStageHooks.reading(context, reader);
 				IrStageHooks.mark(stage.name);
 			}
+		}
+		return program;
+	}
+
+	function runColdFused(program:IrProgram, context:IrPipelineContext):IrProgram {
+		var index = 0,
+			total = stages.length,
+			pendingIndex = -1,
+			pendingPass:Null<IrFunctionPass> = null,
+			pendingSummaries:Null<Array<Int>> = null;
+		while (index < total) {
+			var stage = stages[index], enabled = stage.enabled;
+			if (enabled != null && !enabled(program, context)) {
+				index++;
+				continue;
+			}
+			var makePass = stage.makePass;
+			if (makePass == null) {
+				program = stage.run(program, context);
+				IrStageHooks.mark(stage.name);
+				index++;
+				continue;
+			}
+			var leader = (pendingIndex == index && pendingPass != null) ? pendingPass : makePass(program, context);
+			var preSummaries = pendingIndex == index ? pendingSummaries : null;
+			pendingIndex = -1;
+			pendingPass = null;
+			pendingSummaries = null;
+
+			var followers:Array<IrFunctionPass> = [],
+				followerStages:Array<IrStage> = [],
+				preSummarizeNext:Null<IrFunctionPass> = null;
+			if (leader.parallel() && leader.appendsOnly()) {
+				var nextIndex = index + 1;
+				while (nextIndex < total) {
+					var prevStage = followerStages.length == 0 ? stage : followerStages[followerStages.length - 1];
+					var prevPass = followers.length == 0 ? leader : followers[followers.length - 1];
+					if (!prevPass.appendsOnly() || (prevStage.donePass != null && !prevStage.allowsFusionAcrossDone))
+						break;
+					var candidate = stages[nextIndex], candEnabled = candidate.enabled;
+					if (candEnabled != null && !candEnabled(program, context))
+						break;
+					var candMake = candidate.makePass;
+					if (candMake == null)
+						break;
+					var candPass = candMake(program, context);
+					if (!candPass.hasPrepare() && candPass.parallel()) {
+						followers.push(candPass);
+						followerStages.push(candidate);
+						nextIndex++;
+					} else {
+						pendingIndex = nextIndex;
+						pendingPass = candPass;
+						if (candPass.hasSummary() && candPass.parallelSummarize())
+							preSummarizeNext = candPass;
+						break;
+					}
+				}
+			}
+
+			var onLeaderDone:Null<Array<IrFunction>->Void> = stage.donePass == null ? null : fns -> {
+				program.functions = fns;
+				var done = stage.donePass;
+				if (done != null)
+					program = done(program, leader);
+			};
+			var onFollowerDone:Null<Array<Null<Array<IrFunction>->Void>>> = null;
+			for (fIndex in 0...followerStages.length) {
+				var fStage = followerStages[fIndex], fPass = followers[fIndex];
+				if (fStage.donePass != null) {
+					if (onFollowerDone == null) {
+						onFollowerDone = [];
+						onFollowerDone.resize(followerStages.length);
+					}
+					onFollowerDone[fIndex] = fns -> {
+						program.functions = fns;
+						var done = fStage.donePass;
+						if (done != null)
+							program = done(program, fPass);
+					};
+				}
+			}
+
+			var result = IrFunctionStages.runColdWindow(stage.name, leader, followers, preSummarizeNext, preSummaries,
+				program.functions, onLeaderDone, onFollowerDone);
+			var lastStage = followerStages.length == 0 ? stage : followerStages[followerStages.length - 1];
+			if (lastStage.donePass == null)
+				program.functions = result.functions;
+			if (preSummarizeNext != null)
+				pendingSummaries = result.nextSummaries;
+			IrStageHooks.mark(stage.name);
+			for (fStage in followerStages)
+				IrStageHooks.mark(fStage.name);
+			index += 1 + followerStages.length;
 		}
 		return program;
 	}
@@ -227,25 +363,129 @@ class IrAssemblyStageList {
 			IrStageHooks.mark(INPUT);
 		}
 		try {
-			for (stage in stages) {
-				var enabled = stage.enabled;
-				if (enabled == null || enabled(assembly, context)) {
-					var reader = IrStageHooks.reading(context, stage.name);
-					if (context.meter != null) {
-						var meter:compiler.core.IrPassMeter = context.meter,
-							input = IrStageHooks.censusStart(assembly.functions),
-							before = meter.start();
+			if (memos == null && context.meter == null && !context.options.checkReuse) {
+				var index = 0,
+					total = stages.length,
+					pendingIndex = -1,
+					pendingPass:Null<IrFunctionPass> = null,
+					pendingSummaries:Null<Array<Int>> = null;
+				while (index < total) {
+					var stage = stages[index], enabled = stage.enabled;
+					if (enabled != null && !enabled(assembly, context)) {
+						IrStageHooks.after(stage, assembly.functions, context);
+						watches = watches || stage.prunePoint;
+						index++;
+						continue;
+					}
+					var makePass = stage.makePass;
+					if (makePass == null) {
 						assembly = stage.runSettled(assembly, context);
-						meter.stop(stage.name, before);
-						IrStageHooks.census(stage.name, input, assembly.functions, meter);
-					} else
-						assembly = stage.runSettled(assembly, context);
-					IrStageHooks.reading(context, reader);
+						IrStageHooks.mark(stage.name);
+						IrStageHooks.after(stage, assembly.functions, context);
+						watches = watches || stage.prunePoint;
+						index++;
+						continue;
+					}
+					var leader = (pendingIndex == index && pendingPass != null) ? pendingPass : makePass(assembly,
+						context);
+					var preSummaries = pendingIndex == index ? pendingSummaries : null;
+					pendingIndex = -1;
+					pendingPass = null;
+					pendingSummaries = null;
+
+					var followers:Array<IrFunctionPass> = [],
+						followerStages:Array<IrAssemblyStage> = [],
+						preSummarizeNext:Null<IrFunctionPass> = null;
+					if (leader.parallel() && leader.appendsOnly()) {
+						var nextIndex = index + 1;
+						while (nextIndex < total) {
+							var prevStage = followerStages.length == 0
+								? stage : followerStages[followerStages.length - 1];
+							var prevPass = followers.length == 0 ? leader : followers[followers.length - 1];
+							if (!prevPass.appendsOnly()
+								|| (prevStage.donePass != null && !prevStage.allowsFusionAcrossDone))
+								break;
+							var candidate = stages[nextIndex], candEnabled = candidate.enabled;
+							if (candEnabled != null && !candEnabled(assembly, context))
+								break;
+							var candMake = candidate.makePass;
+							if (candMake == null)
+								break;
+							var candPass = candMake(assembly, context);
+							if (!candPass.hasPrepare() && candPass.parallel()) {
+								followers.push(candPass);
+								followerStages.push(candidate);
+								nextIndex++;
+							} else {
+								pendingIndex = nextIndex;
+								pendingPass = candPass;
+								if (candPass.hasSummary() && candPass.parallelSummarize())
+									preSummarizeNext = candPass;
+								break;
+							}
+						}
+					}
+
+					var onLeaderDone:Null<Array<IrFunction>->Void> = stage.donePass == null ? null : fns -> {
+						assembly.functions = fns;
+						var done = stage.donePass;
+						if (done != null)
+							done(assembly, leader);
+					};
+					var onFollowerDone:Null<Array<Null<Array<IrFunction>->Void>>> = null;
+					for (fIndex in 0...followerStages.length) {
+						var fStage = followerStages[fIndex], fPass = followers[fIndex];
+						if (fStage.donePass != null) {
+							if (onFollowerDone == null) {
+								onFollowerDone = [];
+								onFollowerDone.resize(followerStages.length);
+							}
+							onFollowerDone[fIndex] = fns -> {
+								assembly.functions = fns;
+								var done = fStage.donePass;
+								if (done != null)
+									done(assembly, fPass);
+							};
+						}
+					}
+
+					var result = IrFunctionStages.runColdWindow(stage.name, leader, followers, preSummarizeNext,
+						preSummaries, assembly.functions, onLeaderDone, onFollowerDone);
+					var lastStage = followerStages.length == 0 ? stage : followerStages[followerStages.length - 1];
+					if (lastStage.donePass == null)
+						assembly.functions = result.functions;
+					if (preSummarizeNext != null)
+						pendingSummaries = result.nextSummaries;
 					IrStageHooks.mark(stage.name);
+					IrStageHooks.after(stage, assembly.functions, context);
+					watches = watches || stage.prunePoint;
+					for (fStage in followerStages) {
+						IrStageHooks.mark(fStage.name);
+						IrStageHooks.after(fStage, assembly.functions, context);
+						watches = watches || fStage.prunePoint;
+					}
+					index += 1 + followerStages.length;
 				}
-				IrStageHooks.after(stage, assembly.functions, context);
-				watches = watches || stage.prunePoint;
-			}
+			} else
+				for (stage in stages) {
+					var enabled = stage.enabled;
+					if (enabled == null || enabled(assembly, context)) {
+						var reader = IrStageHooks.reading(context, stage.name);
+						if (context.meter != null) {
+							var meter:compiler.core.IrPassMeter = context.meter,
+								input = IrStageHooks.censusStart(assembly.functions),
+								before = meter.start();
+							assembly = stage.runSettled(assembly, context);
+							meter.stop(stage.name, before);
+							IrStageHooks.census(stage.name, input, assembly.functions, meter);
+						} else
+							assembly = stage.runSettled(assembly, context);
+						IrStageHooks.reading(context, reader);
+						IrStageHooks.mark(stage.name);
+					}
+					IrStageHooks.after(stage, assembly.functions, context);
+					watches = watches || stage.prunePoint;
+				}
 		} catch (error:haxe.Exception) {
 			// A pass that throws ends the run, and the watch with it: the next compile on this thread must not inherit it.
 			if (watches)
