@@ -4,9 +4,9 @@ import haxe.Exception;
 import haxe.io.Bytes;
 
 /**
- * LZ4 blocks: a compressed HLB debug section's encoding and the profiler's data frames. Compression is HashLink's native over
- * the LZ4 the VM vendors, so the compiler writes the same bytes whichever compiler built it; decompression is plain Haxe, so
- * every reader decodes, the Haxe interpreter included.
+ * LZ4 blocks: a compressed HLB debug section's encoding, persisted query store bodies, and the profiler's data frames. On
+ * HashLink, both compression and decompression use the LZ4 library the VM vendors; on other targets (the Haxe interpreter
+ * included), decompression falls back to plain Haxe so every reader decodes.
  */
 class Lz4 {
 	/** LZ4 HC's default level: within a percent of its best ratio, at several times the speed. */
@@ -55,8 +55,25 @@ class Lz4 {
 
 	/** The `size` bytes that the block at `bytes[position, position + length)` decodes to; throws on a malformed block. */
 	public static function decompress(bytes:Bytes, position:Int, length:Int, size:Int):Bytes {
+		if (position < 0 || length < 0 || size < 0 || length > bytes.length - position)
+			throw new Exception("Invalid LZ4 block");
+		#if hl
+		var output = Bytes.alloc(size);
+		var decoded = decompressNative(bytes.getData(), position, length, output.getData(), size);
+		if (decoded < 0)
+			throw new Exception("Invalid LZ4 block");
+		if (decoded != size)
+			throw new Exception("LZ4 block does not decode to its size");
+		return output;
+		#else
+		return decompressPure(bytes, position, length, size);
+		#end
+	}
+
+	/** Pure-Haxe LZ4 block decoder used on non-HashLink targets and for cross-checking against the native decoder. */
+	public static function decompressPure(bytes:Bytes, position:Int, length:Int, size:Int):Bytes {
 		var end = position + length;
-		if (position < 0 || length < 0 || size < 0 || end > bytes.length)
+		if (position < 0 || length < 0 || size < 0 || length > bytes.length - position)
 			throw new Exception("Invalid LZ4 block");
 		var output = Bytes.alloc(size), at = position, written = 0;
 		while (true) {
@@ -113,5 +130,9 @@ class Lz4 {
 	@:hlNative("std", "bytes_lz4_compress")
 	static function compressNative(source:hl.Bytes, length:Int, target:hl.Bytes, capacity:Int, level:Int):Int
 		return 0;
+
+	@:hlNative("haxeon_runtime", "__store_lz4_decompress")
+	static function decompressNative(source:hl.Bytes, offset:Int, length:Int, target:hl.Bytes, capacity:Int):Int
+		return -1;
 	#end
 }

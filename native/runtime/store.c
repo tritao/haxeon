@@ -238,3 +238,16 @@ HL_PRIM double HL_NAME(__store_mapped_bytes)(void) {
 #endif
 }
 DEFINE_PRIM(_F64,__store_mapped_bytes,_NO_ARG);
+
+/* Provided by vendor/hashlink/include/lz4/lz4.c (linked into libhl, hl, libhl-aot, and libhaxeon-app). */
+extern int LZ4_decompress_safe(const char *src, char *dst, int compressedSize, int dstCapacity);
+
+/*
+ * Decompresses the LZ4 block at `source[offset, offset + length)` into `target[0, capacity)` (portable.Lz4.decompress).
+ * Returns the decoded byte count (>= 0) on success, or a negative value when the input is malformed or exceeds `capacity`.
+ */
+HL_PRIM int HL_NAME(__store_lz4_decompress)(vbyte *source, int offset, int length, vbyte *target, int capacity) {
+	if (source == NULL || offset < 0 || length < 0 || capacity < 0 || (target == NULL && capacity > 0)) return -1;
+	return LZ4_decompress_safe((const char *)source + offset, (char *)target, length, capacity);
+}
+DEFINE_PRIM(_I32,__store_lz4_decompress,_BYTES _I32 _I32 _BYTES _I32);
