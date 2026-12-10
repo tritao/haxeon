@@ -3,6 +3,10 @@ package compiler.query;
 import compiler.core.InternalError;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
+import compiler.query.QueryStoreFormat.BlockChecksum;
+import compiler.query.QueryStoreFormat.QueryStoreFormat;
+import compiler.query.QueryStoreIdentity.NameTableReader;
+import compiler.query.QueryStoreIdentity.NameTableWriter;
 import haxe.io.Bytes;
 
 /**
@@ -85,23 +89,23 @@ interface QueryStoreOutput {
  * the database, and is neither grown by copies nor copied again into one buffer, and a streamed one is not held at all.
  */
 class QueryStoreWriter {
-	public static inline final MAGIC = 0x53514851; // "QHQS", little-endian
-	public static inline final VERSION = 26;
+	public static inline final MAGIC = QueryStoreFormat.MAGIC;
+	public static inline final VERSION = QueryStoreFormat.VERSION;
 
 	/** The prologue's size: the magic, the version and the trailer checksum's two Ints. */
-	public static inline final PROLOGUE = 16;
+	public static inline final PROLOGUE = QueryStoreFormat.PROLOGUE;
 
 	/** Size of each body integrity block in bytes (256 KiB): a multiple of 32 for `SegmentChecksum`. */
-	public static inline final BLOCK_SHIFT = 18;
+	public static inline final BLOCK_SHIFT = QueryStoreFormat.BLOCK_SHIFT;
 
-	public static inline final BLOCK_SIZE = 1 << BLOCK_SHIFT;
+	public static inline final BLOCK_SIZE = QueryStoreFormat.BLOCK_SIZE;
 
 	/** Flags packed into each `ComputedQueryKind` memo tag word. */
-	public static inline final MEMO_NEXT_SLOT = 1;
+	public static inline final MEMO_NEXT_SLOT = QueryStoreFormat.MEMO_NEXT_SLOT;
 
-	public static inline final MEMO_SAME_REVS = 2;
-	public static inline final MEMO_HAS_READS = 4;
-	public static inline final MEMO_UNKNOWN_READS = 8;
+	public static inline final MEMO_SAME_REVS = QueryStoreFormat.MEMO_SAME_REVS;
+	public static inline final MEMO_HAS_READS = QueryStoreFormat.MEMO_HAS_READS;
+	public static inline final MEMO_UNKNOWN_READS = QueryStoreFormat.MEMO_UNKNOWN_READS;
 
 	static inline final FIRST_CHUNK = 1 << 16;
 	static inline final LARGEST_CHUNK = 1 << 22;
@@ -124,11 +128,7 @@ class QueryStoreWriter {
 	/** How many bytes the chunks before `body` hold. */
 	var flushed = 0;
 
-	final nameIds:Map<String, Int> = [];
-	final names:Array<String> = [];
-
-	/** By `QueryNames`, the name-table index + 1 of each key already written (`writeNamed`); 0 until written. */
-	final written = new haxe.ds.ObjectMap<QueryNames, Array<Int>>();
+	final nameTable = new NameTableWriter();
 
 	/** Each section's start offset in the body and its byte length once ended (`beginSection`, `endSection`), written in the trailer. */
 	final sectionStarts:Array<Int> = [];
@@ -151,9 +151,7 @@ class QueryStoreWriter {
 		blockChecksum = output != null ? new BlockChecksum() : null;
 		if (output != null) {
 			// The trailer checksum is written once known (`finishStream`).
-			var prologue = Bytes.alloc(PROLOGUE);
-			prologue.setInt32(0, MAGIC);
-			prologue.setInt32(4, VERSION);
+			var prologue = QueryStoreFormat.makePrologue();
 			output.append(prologue, 0, PROLOGUE);
 		}
 	}
@@ -268,7 +266,7 @@ class QueryStoreWriter {
 		if (digest != null)
 			digest.string(value);
 		if (body != null)
-			raw(nameId(value));
+			raw(nameTable.idOf(value));
 	}
 
 	/** Writes the name of `key` in `names`, resolving `nameOf` and the name table once per key in this segment. */
@@ -276,31 +274,8 @@ class QueryStoreWriter {
 		var digest = running;
 		if (digest != null)
 			digest.string(nameOf(key));
-		if (body == null)
-			return;
-		if (key < 0) {
-			raw(nameId(nameOf(key)));
-			return;
-		}
-		var ids = written.get(names);
-		if (ids == null) {
-			ids = [];
-			written.set(names, ids);
-		}
-		var known = key < ids.length ? ids[key] : 0;
-		if (known != 0) {
-			raw(known - 1);
-			return;
-		}
-		var id = nameId(nameOf(key));
-		if (key >= ids.length) {
-			var old = ids.length;
-			ids.resize(key + 1);
-			for (i in old...key)
-				ids[i] = 0;
-		}
-		ids[key] = id + 1;
-		raw(id);
+		if (body != null)
+			raw(nameTable.idOfNamed(names, key, nameOf));
 	}
 
 	/** Bytes a kind or table writes as they are, such as an encoding of its own: their length, then them, padded to four. */
@@ -381,9 +356,8 @@ class QueryStoreWriter {
 		var held = body;
 		if (held == null)
 			throw new InternalError("a query store segment finished from a writer that only digests");
-		return new QueryStoreSegment(header, sectionLengths, names, chunks.concat([held]),
-			chunkLengths.concat([length]),
-			flushed + length);
+		return new QueryStoreSegment(header, sectionLengths, nameTable.names, chunks.concat([held]),
+			chunkLengths.concat([length]), flushed + length);
 	}
 
 	/**
@@ -403,20 +377,11 @@ class QueryStoreWriter {
 			length = 0;
 		}
 		var blockChecksums = blockChecksum != null ? blockChecksum.finish() : [];
-		var trailer = QueryStoreSegment.trailer(header, sectionLengths, blockChecksums, names, PROLOGUE + flushed);
+		var trailer = QueryStoreFormat.encodeTrailer(header, sectionLengths, blockChecksums, nameTable.names,
+			PROLOGUE + flushed);
 		var lanes = SegmentChecksum.of(trailer, 0);
 		streamed.append(trailer, 0, trailer.length);
 		streamed.setChecksum(lanes.first, lanes.second);
-	}
-
-	function nameId(value:String):Int {
-		var id = nameIds.get(value);
-		if (id == null) {
-			id = names.length;
-			nameIds.set(value, id);
-			names.push(value);
-		}
-		return id;
 	}
 
 	/**
@@ -483,53 +448,14 @@ class QueryStoreSegment {
 			if (pieceLengths[index] > 0)
 				blocks.add(pieces[index], 0, pieceLengths[index]);
 		var blockChecksums = blocks.finish();
-		var prologue = Bytes.alloc(QueryStoreWriter.PROLOGUE),
-			tail = trailer(header, sectionLengths, blockChecksums, names, QueryStoreWriter.PROLOGUE + bodyLength);
-		prologue.setInt32(0, QueryStoreWriter.MAGIC);
-		prologue.setInt32(4, QueryStoreWriter.VERSION);
+		var tail = QueryStoreFormat.encodeTrailer(header, sectionLengths, blockChecksums, names,
+			QueryStoreFormat.PROLOGUE + bodyLength);
 		var lanes = SegmentChecksum.of(tail, 0);
-		prologue.setInt32(8, lanes.first);
-		prologue.setInt32(12, lanes.second);
-		this.prologue = prologue;
+		this.prologue = QueryStoreFormat.makePrologue(lanes.first, lanes.second);
 		this.pieces = pieces;
 		this.pieceLengths = pieceLengths;
 		this.tail = tail;
-		length = QueryStoreWriter.PROLOGUE + bodyLength + tail.length;
-	}
-
-	/**
-	 * The trailer of a segment: the header's Ints, the section lengths, the per-block body checksums, the name table (each name
-	 * its size and its UTF-8 bytes), and `trailerAt` as the final four bytes.
-	 */
-	@:allow(compiler.query)
-	static function trailer(header:Array<Int>, sectionLengths:Array<Int>, blockChecksums:Array<Int>,
-			names:Array<String>, trailerAt:Int):Bytes {
-		var encoded = [for (name in names) Bytes.ofString(name)],
-			size = 4 * (5 + header.length + sectionLengths.length + blockChecksums.length + encoded.length);
-		for (name in encoded)
-			size += name.length;
-		var result = Bytes.alloc(size), at = 0;
-		function put(value:Int):Void {
-			result.setInt32(at, value);
-			at += 4;
-		}
-		put(header.length);
-		for (value in header)
-			put(value);
-		put(sectionLengths.length);
-		for (value in sectionLengths)
-			put(value);
-		put(blockChecksums.length);
-		for (value in blockChecksums)
-			put(value);
-		put(encoded.length);
-		for (name in encoded) {
-			put(name.length);
-			result.blit(at, name, 0, name.length);
-			at += name.length;
-		}
-		put(trailerAt);
-		return result;
+		length = QueryStoreFormat.PROLOGUE + bodyLength + tail.length;
 	}
 
 	/** Writes the segment to `output`. */
@@ -556,14 +482,7 @@ class QueryStoreSegment {
 /** Reads what `QueryStoreWriter` wrote; positions are in the body. */
 class QueryStoreReader {
 	final source:Bytes;
-	/** Where each name of the name table starts, after its size; each is made a string when first read (`decoded`). */
-	final nameStarts:Array<Int>;
-
-	final decoded:Array<Null<String>>;
-
-	/** By `QueryNames`, what each name denotes once asked (`named`), plus two (it may be -1); 0 until then. */
-	final resolved = new haxe.ds.ObjectMap<QueryNames, Array<Int>>();
-
+	final nameTable:NameTableReader;
 	final sectionLengths:Array<Int>;
 	final blockChecksums:Array<Int>;
 	final blockVerified:Array<Bool>;
@@ -584,11 +503,10 @@ class QueryStoreReader {
 	function new(bytes:Bytes, nameStarts:Array<Int>, sectionLengths:Array<Int>, blockChecksums:Array<Int>,
 			header:Array<Int>, start:Int, end:Int) {
 		this.source = bytes;
-		this.nameStarts = nameStarts;
+		this.nameTable = new NameTableReader(bytes, nameStarts);
 		this.sectionLengths = sectionLengths;
 		this.blockChecksums = blockChecksums;
 		blockVerified = [for (_ in 0...(blockChecksums.length >> 1)) false];
-		decoded = [for (_ in 0...nameStarts.length) null];
 		this.header = header;
 		this.start = start;
 		this.end = end;
@@ -602,53 +520,9 @@ class QueryStoreReader {
 	 */
 	@:allow(compiler.query)
 	static function open(bytes:Bytes):Null<QueryStoreReader> {
-		if (bytes.length < 8 || bytes.getInt32(0) != QueryStoreWriter.MAGIC
-			|| bytes.getInt32(4) != QueryStoreWriter.VERSION)
-			return null;
-		if (bytes.length < QueryStoreWriter.PROLOGUE + 4)
-			throw new StoreUnreadable("a query store segment is cut short");
-		var trailerEnd = bytes.length - 4, trailerAt = bytes.getInt32(trailerEnd);
-		if (trailerAt < QueryStoreWriter.PROLOGUE || trailerAt > trailerEnd)
-			throw new StoreUnreadable("a query store segment is cut short");
-		var sum = SegmentChecksum.of(bytes, trailerAt);
-		if (bytes.getInt32(8) != sum.first || bytes.getInt32(12) != sum.second)
-			throw new StoreUnreadable("a query store segment does not match its checksum");
-		var at = trailerAt;
-		function next():Int {
-			if (at + 4 > trailerEnd)
-				throw new StoreUnreadable("a query store segment is cut short");
-			var value = bytes.getInt32(at);
-			at += 4;
-			return value;
-		}
-		var headerCount = next();
-		if (headerCount < 0)
-			throw new StoreUnreadable("a query store segment is cut short");
-		var header = [for (_ in 0...headerCount) next()];
-		var sectionCount = next();
-		if (sectionCount < 0)
-			throw new StoreUnreadable("a query store segment is cut short");
-		var sectionLengths = [for (_ in 0...sectionCount) next()];
-		var bodyLength = trailerAt - QueryStoreWriter.PROLOGUE;
-		var expectedBlocks = bodyLength == 0 ? 0 : ((bodyLength - 1) >> QueryStoreWriter.BLOCK_SHIFT) + 1;
-		var blockChecksumCount = next();
-		if (blockChecksumCount != expectedBlocks * 2)
-			throw new StoreUnreadable("a query store segment has an invalid block checksum table");
-		var blockChecksums = [for (_ in 0...blockChecksumCount) next()];
-		var count = next(), nameStarts = [];
-		if (count < 0)
-			throw new StoreUnreadable("a query store segment is cut short");
-		for (_ in 0...count) {
-			var size = next();
-			if (size < 0 || at + size > trailerEnd)
-				throw new StoreUnreadable("a query store segment is cut short");
-			nameStarts.push(at);
-			at += size;
-		}
-		if (at != trailerEnd)
-			throw new StoreUnreadable("a query store segment is cut short");
-		return new QueryStoreReader(bytes, nameStarts, sectionLengths, blockChecksums, header,
-			QueryStoreWriter.PROLOGUE, trailerAt);
+		var frame = QueryStoreFormat.openFrame(bytes);
+		return frame == null ? null : new QueryStoreReader(bytes, frame.nameStarts, frame.sectionLengths,
+			frame.blockChecksums, frame.header, QueryStoreFormat.PROLOGUE, frame.trailerAt);
 	}
 
 	inline function ensureVerified(from:Int, length:Int):Void {
@@ -657,27 +531,16 @@ class QueryStoreReader {
 	}
 
 	function verifyRange(from:Int, length:Int):Void {
-		var firstBlock = (from - start) >> QueryStoreWriter.BLOCK_SHIFT;
-		var lastBlock = (from + length - 1 - start) >> QueryStoreWriter.BLOCK_SHIFT;
+		var firstBlock = (from - start) >> QueryStoreFormat.BLOCK_SHIFT;
+		var lastBlock = (from + length - 1 - start) >> QueryStoreFormat.BLOCK_SHIFT;
 		for (block in firstBlock...lastBlock + 1)
-			if (!blockVerified[block])
-				verifyBlock(block);
-		verifiedStart = start + (lastBlock << QueryStoreWriter.BLOCK_SHIFT);
-		var blockEnd = verifiedStart + QueryStoreWriter.BLOCK_SIZE;
+			if (!blockVerified[block]) {
+				QueryStoreFormat.verifyBlock(source, blockHasher, blockChecksums, start, end, block);
+				blockVerified[block] = true;
+			}
+		verifiedStart = start + (lastBlock << QueryStoreFormat.BLOCK_SHIFT);
+		var blockEnd = verifiedStart + QueryStoreFormat.BLOCK_SIZE;
 		verifiedEnd = blockEnd < end ? blockEnd : end;
-	}
-
-	function verifyBlock(block:Int):Void {
-		var blockStart = start + (block << QueryStoreWriter.BLOCK_SHIFT);
-		var blockLength = end - blockStart;
-		if (blockLength > QueryStoreWriter.BLOCK_SIZE)
-			blockLength = QueryStoreWriter.BLOCK_SIZE;
-		blockHasher.reset();
-		blockHasher.add(source, blockStart, blockLength);
-		var lanes = blockHasher.finish();
-		if (lanes.first != blockChecksums[block * 2] || lanes.second != blockChecksums[block * 2 + 1])
-			throw new StoreUnreadable("a query store segment block does not match its checksum");
-		blockVerified[block] = true;
 	}
 
 	public inline function int():Int {
@@ -712,32 +575,11 @@ class QueryStoreReader {
 	}
 
 	public inline function text():String
-		return name(nameIndex());
+		return nameTable.name(nameIndex());
 
 	/** What the name read next denotes to `names`, asked of it once per name in this segment. */
-	public function named(names:QueryNames):Int {
-		var index = nameIndex(), ids = resolved.get(names);
-		if (ids == null) {
-			ids = [for (_ in 0...nameStarts.length) 0];
-			resolved.set(names, ids);
-		}
-		var known = ids[index];
-		if (known != 0)
-			return known - 2;
-		var id = names.resolve(name(index));
-		ids[index] = id + 2;
-		return id;
-	}
-
-	/** Name `index` of the name table, made a string the first time. */
-	function name(index:Int):String {
-		var known = decoded[index];
-		if (known != null)
-			return known;
-		var at = nameStarts[index], made = source.getString(at, source.getInt32(at - 4));
-		decoded[index] = made;
-		return made;
-	}
+	public function named(names:QueryNames):Int
+		return nameTable.resolve(names, nameIndex());
 
 	/** Bytes written by `QueryStoreWriter.bytes`, copied out of the store. */
 	public function bytes():Bytes {
@@ -770,7 +612,7 @@ class QueryStoreReader {
 
 	inline function nameIndex():Int {
 		var index = int();
-		if (index < 0 || index >= nameStarts.length)
+		if (index < 0 || index >= nameTable.count)
 			throw new InternalError("invalid name in query store");
 		return index;
 	}
@@ -910,11 +752,7 @@ class StoreUnreadable extends haxe.Exception {}
  */
 class SegmentChecksum {
 	/** Where the checksummed bytes start: after the magic, the version and the checksum. */
-	public static inline final START = 16;
-
-	static inline final P1 = 0x9E3779B1;
-	static inline final P2 = 0x85EBCA77;
-	static inline final P3 = 0xC2B2AE3D;
+	public static inline final START = QueryStoreFormat.PROLOGUE;
 
 	/** The eight lanes, as little-endian words. */
 	final lanes = Bytes.alloc(32);
@@ -931,7 +769,7 @@ class SegmentChecksum {
 	/** Resets the checksum to its initial state so the same instance can hash another block. */
 	public function reset():Void {
 		for (lane in 0...8)
-			lanes.setInt32(lane * 4, (lane + 1) * P1);
+			lanes.setInt32(lane * 4, (lane + 1) * QueryStoreFormat.CHECKSUM_P1);
 		held = 0;
 		total = 0;
 	}
@@ -944,17 +782,8 @@ class SegmentChecksum {
 	}
 
 	/** The checksum of the file at `path` as `of` gives it of the file's bytes, read in pieces; null when it cannot be read. */
-	public static function ofFile(path:String):Null<{first:Int, second:Int}> {
-		#if hl
-		var output = Bytes.alloc(8);
-		if (!portable.StoreNatives.checksumFile(path, output))
-			return null;
-		return {first: output.getInt32(0), second: output.getInt32(4)};
-		#else
-		var bytes = try sys.io.File.getBytes(path) catch (_:haxe.Exception) null;
-		return bytes == null ? null : of(bytes, 0);
-		#end
-	}
+	public static function ofFile(path:String):Null<{first:Int, second:Int}>
+		return QueryStoreFormat.checksumFile(path);
 
 	/** Adds `length` bytes of `bytes` from `from`. */
 	public function add(bytes:Bytes, from:Int, length:Int):Void {
@@ -967,12 +796,12 @@ class SegmentChecksum {
 			length -= taken;
 			if (held < 32)
 				return;
-			rounds(tail, 0, 32);
+			QueryStoreFormat.checksumRounds(lanes, tail, 0, 32);
 			held = 0;
 		}
 		var whole = length & ~31;
 		if (whole > 0)
-			rounds(bytes, from, whole);
+			QueryStoreFormat.checksumRounds(lanes, bytes, from, whole);
 		if (length > whole) {
 			tail.blit(0, bytes, from + whole, length - whole);
 			held = length - whole;
@@ -980,108 +809,5 @@ class SegmentChecksum {
 	}
 
 	/** The checksum of what was added. */
-	public function finish():{first:Int, second:Int} {
-		#if hl
-		var output = Bytes.alloc(8);
-		portable.StoreNatives.checksumEnd(lanes, tail, held, total, output);
-		return {first: output.getInt32(0), second: output.getInt32(4)};
-		#else
-		var values = [for (lane in 0...8) lanes.getInt32(lane * 4)], index = 0, lane = 0;
-		while (index + 4 <= held) {
-			values[lane] = round(values[lane], tail.getInt32(index));
-			index += 4;
-			lane++;
-		}
-		if (index < held) {
-			var word = 0, shift = 0;
-			while (index < held) {
-				word |= tail.get(index) << shift;
-				index++;
-				shift += 8;
-			}
-			values[lane] = round(values[lane], word);
-		}
-		return {first: fold(values, 0, total), second: fold(values, 4, total)};
-		#end
-	}
-
-	/** The rounds over `length` bytes of `bytes` from `from`, a multiple of 32. */
-	function rounds(bytes:Bytes, from:Int, length:Int):Void {
-		#if hl
-		portable.StoreNatives.checksumRounds(lanes, bytes, from, length);
-		#else
-		var values = [for (lane in 0...8) lanes.getInt32(lane * 4)], index = 0;
-		while (index < length) {
-			for (lane in 0...8)
-				values[lane] = round(values[lane], bytes.getInt32(from + index + lane * 4));
-			index += 32;
-		}
-		for (lane in 0...8)
-			lanes.setInt32(lane * 4, values[lane]);
-		#end
-	}
-
-	#if !hl
-	static inline function rotl(value:Int, bits:Int):Int
-		return (value << bits) | (value >>> (32 - bits));
-
-	static function round(lane:Int, word:Int):Int {
-		var mixed:haxe.Int32 = word;
-		mixed *= P2;
-		mixed += lane;
-		var rotated:haxe.Int32 = rotl(mixed, 13);
-		rotated *= P1;
-		return rotated;
-	}
-
-	static function fold(lanes:Array<Int>, at:Int, length:Int):Int {
-		var value:haxe.Int32 = rotl(lanes[at], 1) + rotl(lanes[at + 1], 7) + rotl(lanes[at + 2],
-			12) + rotl(lanes[at + 3], 18);
-		value ^= length;
-		value ^= value >>> 15;
-		value *= P2;
-		value ^= value >>> 13;
-		value *= P3;
-		value ^= value >>> 16;
-		return value;
-	}
-	#end
-}
-
-/** Computes per-block `SegmentChecksum` pairs over a stream of body bytes without seeking or buffering the body. */
-private class BlockChecksum {
-	final sum = new SegmentChecksum();
-	final checksums:Array<Int> = [];
-	var inBlock = 0;
-
-	public function new() {}
-
-	public function add(bytes:Bytes, from:Int, length:Int):Void {
-		while (length > 0) {
-			var room = QueryStoreWriter.BLOCK_SIZE - inBlock;
-			var take = length < room ? length : room;
-			sum.add(bytes, from, take);
-			from += take;
-			length -= take;
-			inBlock += take;
-			if (inBlock == QueryStoreWriter.BLOCK_SIZE) {
-				var lanes = sum.finish();
-				checksums.push(lanes.first);
-				checksums.push(lanes.second);
-				sum.reset();
-				inBlock = 0;
-			}
-		}
-	}
-
-	public function finish():Array<Int> {
-		if (inBlock > 0) {
-			var lanes = sum.finish();
-			checksums.push(lanes.first);
-			checksums.push(lanes.second);
-			sum.reset();
-			inBlock = 0;
-		}
-		return checksums;
-	}
+	public function finish():{first:Int, second:Int} return QueryStoreFormat.checksumFinish(lanes, tail, held, total);
 }

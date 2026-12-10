@@ -272,7 +272,7 @@ class QueryDatabase {
 			if (header.length != 2 || header[1] < 1 || header[1] > header[0])
 				throw new compiler.core.InternalError("invalid query store header");
 			var storedIdentity = input.text();
-			var matches = prefixMatch ? StringTools.startsWith(storedIdentity, identity) : storedIdentity == identity;
+			var matches = QueryStoreIdentity.matchesIdentity(identity, storedIdentity, prefixMatch);
 			if (header[0] <= last || !matches)
 				return false;
 			last = header[0];
