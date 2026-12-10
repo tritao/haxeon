@@ -211,6 +211,9 @@ class IrBuilder implements IrInstructionBuilder {
 	public function toVirtual(value:IrValue, type:IrType):IrValue
 		return unary(IrOpcode.ToVirtual, type, value);
 
+	public function upcast(value:IrValue, type:IrType):IrValue
+		return unary(IrOpcode.Upcast, type, value);
+
 	/** The dense class id of the object's class (`ClassId`), an I32. */
 	public function classId(object:IrValue):IrValue
 		return unary(IrOpcode.ClassId, I32, object);

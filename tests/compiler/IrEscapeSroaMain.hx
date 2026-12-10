@@ -567,13 +567,19 @@ class IrEscapeSroaMain {
 		var fDynLen = b.finish("arrDynLen", I32, Ordinary);
 		expect(runPass(fDynLen, false) == fDynLen, "array with dynamic length must be preserved");
 
-		// h. Length-mutating call (__array_push_i32).
+		// h. Length-mutating call (__array_push_i32) in a non-home branch block must be preserved.
 		b = new IrBuilder();
+		var pushCond = b.argument("cond", Bool);
 		var pushArr = b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		var pushThen = b.createBlock(), pushDone = b.createBlock();
+		b.branch(pushCond, pushThen, pushDone);
+		b.select(pushThen);
 		b.call("__array_push_i32", [pushArr, b.constInt(5)], I32);
+		b.jump(pushDone);
+		b.select(pushDone);
 		b.returnValue(b.arrayGet(pushArr, b.constInt(0), I32));
-		var fPush = b.finish("arrPush", I32, Ordinary);
-		expect(runPass(fPush, false) == fPush, "array passed to push must be preserved");
+		var fPush = b.finish("arrPushBranch", I32, Ordinary);
+		expect(runPass(fPush, false) == fPush, "array pushed in non-home block must be preserved");
 
 		// i. Multi-block array across try/catch.
 		b = new IrBuilder();
@@ -593,6 +599,262 @@ class IrEscapeSroaMain {
 		expect(runPass(fTry, false) == fTry, "multi-block array across try/catch must be preserved");
 	}
 
+	static function testNullComparisonAndCastAliases():Void {
+		// 1. Fresh NewObject / MakeEnum / __array_alloc compared against ConstNull -> folded to false.
+		var b = new IrBuilder();
+		var a = b.argument("a", I32);
+		var obj = b.newObject("Pair");
+		b.fieldSet(obj, "x", a);
+		var isNullLeft = b.equal(obj, b.constNull(Obj("Pair")));
+		var isNullRight = b.equal(b.constNull(Obj("Pair")), obj);
+		var midBlk = b.createBlock(), thenBlk = b.createBlock(), elseBlk = b.createBlock();
+		b.branch(isNullLeft, thenBlk, midBlk);
+		b.select(midBlk);
+		b.branch(isNullRight, thenBlk, elseBlk);
+		b.select(thenBlk);
+		b.returnValue(b.constInt(-1));
+		b.select(elseBlk);
+		b.returnValue(b.fieldGet(obj, "x", I32));
+		var fnObjNull = b.finish("objNullCmp", I32, Ordinary);
+
+		var outObjNull = runPass(fnObjNull, false);
+		expect(IrRows.count(outObjNull, IrOpcode.NewObject) == 0, "null-compared NewObject should be eliminated");
+		expect(IrRows.count(outObjNull, IrOpcode.Equal) == 0, "Equal(NewObject, ConstNull) should be folded");
+
+		var eb = new IrBuilder();
+		var ev = eb.makeEnum("Opt", 1, [eb.argument("x", I32), eb.constInt(2)]);
+		var enumIsNull = eb.equal(ev, eb.constNull(Enum("Opt")));
+		var et = eb.createBlock(), ef = eb.createBlock();
+		eb.branch(enumIsNull, et, ef);
+		eb.select(et);
+		eb.returnValue(eb.constInt(-1));
+		eb.select(ef);
+		eb.returnValue(eb.add(eb.enumField(ev, 1, 0, I32), eb.enumField(ev, 1, 1, I32)));
+		var fnEnumNull = eb.finish("enumNullCmp", I32, Ordinary);
+
+		var outEnumNull = runPass(fnEnumNull, false);
+		expect(IrRows.count(outEnumNull, IrOpcode.MakeEnum) == 0, "null-compared MakeEnum should be eliminated");
+		expect(IrRows.count(outEnumNull, IrOpcode.Equal) == 0, "Equal(MakeEnum, ConstNull) should be folded");
+
+		var ab = new IrBuilder();
+		var arr = ab.call("__array_alloc_i32", [ab.constInt(1)], Array(I32));
+		ab.arraySet(arr, ab.constInt(0), ab.argument("v", I32));
+		var arrIsNull = ab.equal(ab.constNull(Array(I32)), arr);
+		var at = ab.createBlock(), af = ab.createBlock();
+		ab.branch(arrIsNull, at, af);
+		ab.select(at);
+		ab.returnValue(ab.constInt(-1));
+		ab.select(af);
+		ab.returnValue(ab.arrayGet(arr, ab.constInt(0), I32));
+		var fnArrNull = ab.finish("arrNullCmp", I32, Ordinary);
+
+		var outArrNull = runPass(fnArrNull, false);
+		expect(IrRows.count(outArrNull, IrOpcode.Call) == 0, "null-compared array alloc should be eliminated");
+		expect(IrRows.count(outArrNull, IrOpcode.Equal) == 0, "Equal(Array, ConstNull) should be folded");
+
+		// 2. Transparent Upcast and same-class ExactCast on NewObject.
+		var ub = new IrBuilder();
+		var sub = ub.newObject("SubPair");
+		var asBase = ub.upcast(sub, Obj("Pair"));
+		ub.fieldSet(asBase, "x", ub.argument("x", I32));
+		var backToSub = ub.exactCast(asBase, Obj("SubPair"));
+		ub.fieldSet(backToSub, "z", ub.argument("z", I32));
+		ub.returnValue(ub.add(ub.fieldGet(asBase, "x", I32), ub.fieldGet(backToSub, "z", I32)));
+		var fnCast = ub.finish("upcastExact", I32, Ordinary);
+
+		var outCast = runPass(fnCast, false);
+		expect(IrRows.count(outCast, IrOpcode.NewObject) == 0, "upcasted NewObject should be eliminated");
+		expect(IrRows.count(outCast, IrOpcode.Upcast) == 0, "Upcast on eliminated object should be removed");
+		expect(IrRows.count(outCast, IrOpcode.ExactCast) == 0, "ExactCast on eliminated object should be removed");
+
+		var program = makeProgram([outObjNull, outEnumNull, outArrNull, outCast]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		expect(interp.run("objNullCmp", [42]) == 42, "objNullCmp result mismatch");
+		expect(interp.run("enumNullCmp", [40]) == 42, "enumNullCmp result mismatch");
+		expect(interp.run("arrNullCmp", [99]) == 99, "arrNullCmp result mismatch");
+		expect(interp.run("upcastExact", [12, 30]) == 42, "upcastExact result mismatch");
+
+		// Escaping Upcast counterexample: upcasted object returned must be preserved.
+		var eb2 = new IrBuilder();
+		var escSub = eb2.newObject("SubPair");
+		eb2.returnValue(eb2.upcast(escSub, Obj("Pair")));
+		var fnEscUpcast = eb2.finish("escUpcast", Obj("Pair"), Ordinary);
+		expect(runPass(fnEscUpcast, false) == fnEscUpcast, "returned upcasted object must be preserved");
+	}
+
+	static function testFixedCountArrayPush():Void {
+		// 1. Single-block [] + push + ArrayGet + ArraySize + push return value.
+		var b = new IrBuilder();
+		var a = b.argument("a", I32), c = b.argument("c", I32);
+		var arr = b.call("__array_alloc_i32", [b.constInt(0)], Array(I32));
+		var len1 = b.call("__array_push_i32", [arr, a], I32);
+		var len2 = b.call("__array_push_i32", [arr, c], I32);
+		var sz = b.arraySize(arr);
+		var sum = b.add(b.add(b.arrayGet(arr, b.constInt(0), I32), b.arrayGet(arr, b.constInt(1), I32)),
+			b.add(len1, b.add(len2, sz)));
+		b.returnValue(sum);
+		var fnSinglePush = b.finish("arrSinglePush", I32, Ordinary);
+
+		var outSinglePush = runPass(fnSinglePush, false);
+		expect(IrRows.count(outSinglePush, IrOpcode.Call) == 0, "single-block pushed array should be eliminated");
+		expect(IrRows.count(outSinglePush, IrOpcode.ArrayGet) == 0, "pushed ArrayGet should be eliminated");
+		expect(IrRows.count(outSinglePush, IrOpcode.ArraySize) == 0, "pushed ArraySize should be eliminated");
+
+		// 2. Multi-block: home-block pushes + dominated branch reads and writes.
+		var mb = new IrBuilder();
+		var cond = mb.argument("cond", Bool);
+		var marr = mb.call("__array_alloc_i32", [mb.constInt(0)], Array(I32));
+		mb.call("__array_push_i32", [marr, mb.constInt(10)], I32);
+		mb.call("__array_push_i32", [marr, mb.constInt(20)], I32);
+		var left = mb.createBlock(), right = mb.createBlock(), merge = mb.createBlock();
+		mb.branch(cond, left, right);
+		mb.select(left);
+		mb.arraySet(marr, mb.constInt(0), mb.constInt(30));
+		mb.jump(merge);
+		mb.select(right);
+		mb.jump(merge);
+		mb.select(merge);
+		mb.returnValue(mb.add(mb.arrayGet(marr, mb.constInt(0), I32),
+			mb.add(mb.arrayGet(marr, mb.constInt(1), I32), mb.arraySize(marr))));
+		var fnMultiPush = mb.finish("arrMultiPush", I32, Ordinary);
+
+		var outMultiPush = runPass(fnMultiPush, false);
+		expect(IrRows.count(outMultiPush, IrOpcode.Call) == 0, "multi-block home-pushed array should be eliminated");
+		expect(IrRows.count(outMultiPush, IrOpcode.ArrayGet) == 0, "multi-block ArrayGet should be eliminated");
+		expect(IrRows.count(outMultiPush, IrOpcode.ArraySet) == 0, "multi-block ArraySet should be eliminated");
+		expect(IrRows.count(outMultiPush, IrOpcode.ArraySize) == 0, "multi-block ArraySize should be eliminated");
+
+		var program = makeProgram([outSinglePush, outMultiPush]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		// 10 + 27 + 1 + 2 + 2 = 42
+		expect(interp.run("arrSinglePush", [10, 27]) == 42, "arrSinglePush result mismatch");
+		// true: 30 + 20 + 2 = 52; false: 10 + 20 + 2 = 32
+		expect(interp.run("arrMultiPush", [true]) == 52 && interp.run("arrMultiPush", [false]) == 32,
+			"arrMultiPush result mismatch");
+
+		// Counterexample: reading index 0 before pushing into empty array must be preserved!
+		var oob = new IrBuilder();
+		var oarr = oob.call("__array_alloc_i32", [oob.constInt(0)], Array(I32));
+		var bad = oob.arrayGet(oarr, oob.constInt(0), I32);
+		oob.call("__array_push_i32", [oarr, oob.constInt(5)], I32);
+		oob.returnValue(bad);
+		var fnBadOrder = oob.finish("arrPushBadOrder", I32, Ordinary);
+		expect(runPass(fnBadOrder, false) == fnBadOrder, "read before push OOB must be preserved");
+
+		// Counterexample: pushing past MAX_ARRAY_LEN (8) must be preserved!
+		var big = new IrBuilder();
+		var barr = big.call("__array_alloc_i32", [big.constInt(8)], Array(I32));
+		big.call("__array_push_i32", [barr, big.constInt(9)], I32);
+		big.returnValue(big.arraySize(barr));
+		var fnPushOver8 = big.finish("arrPushOver8", I32, Ordinary);
+		expect(runPass(fnPushOver8, false) == fnPushOver8, "push exceeding max length must be preserved");
+	}
+
+	static function testLocalObjectPhiScalarization():Void {
+		// 1. Null-check-only Phi: cond ? new Pair() : null; return p == null;
+		var b1 = new IrBuilder();
+		var c1 = b1.argument("cond", Bool);
+		var t1 = b1.createBlock(), f1 = b1.createBlock(), m1 = b1.createBlock();
+		b1.branch(c1, t1, f1);
+		b1.select(t1);
+		var o1 = b1.newObject("Pair");
+		b1.fieldSet(o1, "x", b1.constInt(7));
+		b1.jump(m1);
+		b1.select(f1);
+		var n1 = b1.constNull(Obj("Pair"));
+		b1.jump(m1);
+		b1.select(m1);
+		var p1 = b1.phi(Obj("Pair"), [{block: t1.id, value: o1}, {block: f1.id, value: n1}]);
+		b1.returnValue(b1.equal(p1, b1.constNull(Obj("Pair"))));
+		var fnNullPhi = b1.finish("nullCheckPhi", Bool, Ordinary);
+
+		var outNullPhi = runPass(fnNullPhi, false);
+		expect(IrRows.count(outNullPhi, IrOpcode.NewObject) == 0, "null-check-only Phi NewObject should be eliminated");
+
+		// 2. Two local NewObjects merged in Phi, read-only FieldGet:
+		var b2 = new IrBuilder();
+		var c2 = b2.argument("cond", Bool);
+		var t2 = b2.createBlock(), f2 = b2.createBlock(), m2 = b2.createBlock();
+		b2.branch(c2, t2, f2);
+		b2.select(t2);
+		var oa = b2.newObject("Pair");
+		b2.fieldSet(oa, "x", b2.constInt(10));
+		b2.fieldSet(oa, "y", b2.constInt(32));
+		b2.jump(m2);
+		b2.select(f2);
+		var ob = b2.newObject("Pair");
+		b2.fieldSet(ob, "x", b2.constInt(100));
+		b2.jump(m2);
+		b2.select(m2);
+		var p2 = b2.phi(Obj("Pair"), [{block: t2.id, value: oa}, {block: f2.id, value: ob}]);
+		b2.returnValue(b2.add(b2.fieldGet(p2, "x", I32), b2.fieldGet(p2, "y", I32)));
+		var fnTwoObjPhi = b2.finish("twoObjPhi", I32, Ordinary);
+
+		var outTwoObjPhi = runPass(fnTwoObjPhi, false);
+		expect(IrRows.count(outTwoObjPhi, IrOpcode.NewObject) == 0,
+			"both NewObjects in read-only Phi should be eliminated");
+		expect(IrRows.count(outTwoObjPhi, IrOpcode.FieldGet) == 0, "FieldGet on scalarized Phi should be eliminated");
+
+		// 3. Guarded nullable Phi: cond ? new Pair(42) : null; if (p != null) return p.x; else return -1;
+		var b3 = new IrBuilder();
+		var c3 = b3.argument("cond", Bool);
+		var t3 = b3.createBlock(), f3 = b3.createBlock(), m3 = b3.createBlock();
+		var useBlk = b3.createBlock(), nullBlk = b3.createBlock();
+		b3.branch(c3, t3, f3);
+		b3.select(t3);
+		var o3 = b3.newObject("Pair");
+		b3.fieldSet(o3, "x", b3.constInt(42));
+		b3.jump(m3);
+		b3.select(f3);
+		var n3 = b3.constNull(Obj("Pair"));
+		b3.jump(m3);
+		b3.select(m3);
+		var p3 = b3.phi(Obj("Pair"), [{block: t3.id, value: o3}, {block: f3.id, value: n3}]);
+		b3.branch(b3.equal(p3, b3.constNull(Obj("Pair"))), nullBlk, useBlk);
+		b3.select(useBlk);
+		b3.call(IrReceiverCheck.NAME, [p3], Void);
+		b3.returnValue(b3.fieldGet(p3, "x", I32));
+		b3.select(nullBlk);
+		b3.returnValue(b3.constInt(-1));
+		var fnGuardedPhi = b3.finish("guardedObjPhi", I32, Ordinary);
+
+		var outGuardedPhi = runPass(fnGuardedPhi, false);
+		expect(IrRows.count(outGuardedPhi, IrOpcode.NewObject) == 0,
+			"guarded nullable Phi NewObject should be eliminated");
+		expect(IrRows.count(outGuardedPhi, IrOpcode.FieldGet) == 0, "guarded Phi FieldGet should be eliminated");
+
+		var program = makeProgram([outNullPhi, outTwoObjPhi, outGuardedPhi]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		expect(interp.run("nullCheckPhi", [true]) == false && interp.run("nullCheckPhi", [false]) == true,
+			"nullCheckPhi result mismatch");
+		expect(interp.run("twoObjPhi", [true]) == 42 && interp.run("twoObjPhi", [false]) == 100,
+			"twoObjPhi result mismatch");
+		expect(interp.run("guardedObjPhi", [true]) == 42 && interp.run("guardedObjPhi", [false]) == -1,
+			"guardedObjPhi result mismatch");
+
+		// Counterexample: UNGUARDED FieldGet on Phi(NewObject, ConstNull) must be preserved!
+		var b4 = new IrBuilder();
+		var c4 = b4.argument("cond", Bool);
+		var t4 = b4.createBlock(), f4 = b4.createBlock(), m4 = b4.createBlock();
+		b4.branch(c4, t4, f4);
+		b4.select(t4);
+		var o4 = b4.newObject("Pair");
+		b4.fieldSet(o4, "x", b4.constInt(5));
+		b4.jump(m4);
+		b4.select(f4);
+		var n4 = b4.constNull(Obj("Pair"));
+		b4.jump(m4);
+		b4.select(m4);
+		var p4 = b4.phi(Obj("Pair"), [{block: t4.id, value: o4}, {block: f4.id, value: n4}]);
+		b4.returnValue(b4.fieldGet(p4, "x", I32));
+		var fnUnguarded = b4.finish("unguardedObjPhi", I32, Ordinary);
+		expect(runPass(fnUnguarded, false) == fnUnguarded,
+			"unguarded FieldGet on nullable Phi must be preserved");
+	}
+
 	static function main():Void {
 		testSingleBlockObject();
 		testInheritedFields();
@@ -601,6 +863,9 @@ class IrEscapeSroaMain {
 		testEscapingCasesPreserved();
 		testReleaseBindingPruning();
 		testFixedSizeArraySroa();
+		testNullComparisonAndCastAliases();
+		testFixedCountArrayPush();
+		testLocalObjectPhiScalarization();
 		Sys.println("PASS: IrEscapeSroa eliminates non-escaping objects/enums/arrays, prunes release bindings, and preserves all escaping cases");
 	}
 }

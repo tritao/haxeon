@@ -34,21 +34,32 @@ import compiler.ir.reuse.IrStageMemos;
  * Soundness rules:
  * - An allocation escapes if it is referenced by a debug binding (when `preserveBindings` is true, i.e. development or
  *   live-patching builds; in release builds, bindings to eliminated allocations are pruned cleanly), terminator
- *   (`Return`, `Throw`, `Rethrow`, `Branch`, `Switch`), `Phi`, call (except an unused `$receiver:check` on a non-null
- *   `NewObject` or fresh array), store into another object, array, global, closure, enum, cast, reference identity
- *   comparison (`Equal`), or any unrecognized opcode.
- * - For `NewObject`, all uses must be `FieldGet` or `FieldSet` (as receiver, never as stored value) of known fields
- *   (including inherited fields) with scalar or nullable/reference storage. In functions with exception handlers
- *   (`BeginTry`/`EndTry`/`Catch`), only single-block `NewObject` allocations are replaced; otherwise full SSA
- *   construction (iterated dominance frontier phis + dominator-tree renaming) handles multi-block regions.
- * - For `MakeEnum`, enum payloads are immutable after construction, so all non-escaping `EnumIndex` and matching
- *   `EnumField` uses are forwarded directly across any CFG without phis.
+ *   (`Return`, `Throw`, `Rethrow`, `Branch`, `Switch`), `Phi` (except a null-check-only `Phi` whose inputs are all
+ *   provably non-null fresh allocations or `ConstNull` and whose only uses are `Equal(..., ConstNull)`), call (except
+ *   an unused `$receiver:check` on a non-null `NewObject` or fresh array, or single-block fixed-count `__array_push_*`
+ *   on a fixed-size array), store into another object, array, global, closure, enum, cast (except transparent `Upcast`
+ *   and same-class `ExactCast` on `NewObject`), reference identity comparison (`Equal` against anything other than
+ *   `ConstNull`), or any unrecognized opcode.
+ * - Fresh `NewObject`, `MakeEnum`, and `__array_alloc_*` allocations are provably non-null, so `Equal(alloc, ConstNull)`
+ *   and `Equal(ConstNull, alloc)` are non-escaping and folded to `ConstBool(false)`.
+ * - For `NewObject`, all uses (including through transparent `Upcast` and same-class `ExactCast` aliases) must be
+ *   `FieldGet` or `FieldSet` (as receiver, never as stored value) of known fields (including inherited fields) with
+ *   scalar or nullable/reference storage, plus optional `$receiver:check` and `Equal(..., ConstNull)`. In functions
+ *   with exception handlers (`BeginTry`/`EndTry`/`Catch`), only single-block `NewObject` allocations are replaced;
+ *   otherwise full SSA construction (iterated dominance frontier phis + dominator-tree renaming) handles multi-block
+ *   regions.
+ * - For `MakeEnum`, enum payloads are immutable after construction, so all non-escaping `EnumIndex`, matching
+ *   `EnumField`, and `Equal(..., ConstNull)` uses are forwarded directly across any CFG without phis.
  * - For fixed-size `__array_alloc_*` with constant length `0 <= len <= 8`, all uses must be `ArraySize`, `ArrayGet`,
  *   or `ArraySet` (as receiver, never stored into itself or another container) at in-bounds constant integer indices
- *   `0 <= idx < len` (plus optional unused `$receiver:check`). Single-block and multi-block SSA (without handlers) are
- *   supported, with narrow integer and `F32` store normalization matching array element storage.
- * - Runs to a fixpoint per function so eliminating an outer aggregate unlocks nested non-escaping allocations.
+ *   `0 <= idx < len` (plus optional unused `$receiver:check` and `Equal(..., ConstNull)`). In a single block, fixed
+ *   counts of `__array_push_*` (keeping total length `<= 8`) are also tracked linearly and scalarized. Single-block
+ *   and multi-block SSA (without handlers) are supported, with narrow integer and `F32` store normalization matching
+ *   array element storage.
+ * - Runs to a fixpoint per function so eliminating an outer aggregate or null-check `Phi` unlocks nested non-escaping
+ *   allocations.
  */
+@:allow(compiler.ir.passes.scalars.IrBodyEscapeSroa)
 @:nullSafety(Strict)
 class IrEscapeSroa extends IrFunctionPass {
 	public static inline final STAGE = "escape-sroa";
@@ -305,8 +316,11 @@ class IrBodyEscapeSroa {
 	final candStates:Array<Int> = [];
 	final candSeenDef:Array<Bool> = [];
 	final candHasReceiverCheck:Array<Bool> = [];
+	final candHasCastAlias:Array<Bool> = [];
+	final candHasArrayPush:Array<Bool> = [];
 	final candEnumTags:Array<Int> = [];
 	final candArrayLens:Array<Int> = [];
+	final candFinalArrayLens:Array<Int> = [];
 	final candTypes:Array<String> = [];
 
 	/** O(1) lookup from value id -> candidate index in the current round (guarded by `candStamp`). */
@@ -315,8 +329,20 @@ class IrBodyEscapeSroa {
 	final candIndexByValue:Array<Int> = [];
 	var candStamp = 1;
 
-	/** Per-thread cache from call symbol id -> 0 (unknown), 1 (not array alloc), 2 (array alloc). */
+	/** Per-thread cache from call symbol id -> 0 (unknown), 1 (other), 2 (`__array_alloc_*`), 3 (`__array_push_*`). */
 	final callAllocCache:Array<Int> = [];
+
+	/** Scratch for local `Phi` scalarization (null-check-only and read-only object phis). */
+	final nullPhiRows:Array<Int> = [];
+
+	final nullPhiBlocks:Array<Int> = [];
+	final nullPhiValues:Array<Int> = [];
+	final nullPhiValid:Array<Bool> = [];
+	final nullPhiHasNull:Array<Bool> = [];
+	final nullPhiHasFieldGet:Array<Bool> = [];
+	final nullPhiHasCheck:Array<Bool> = [];
+	final nullPhiHasEqualNull:Array<Bool> = [];
+	final nullPhiObjType:Array<String> = [];
 
 	/** Value ids used anywhere in the body (computed lazily only if a surviving candidate has `$receiver:check`). */
 	final usedValues = new IrValueMarks();
@@ -433,6 +459,8 @@ class IrBodyEscapeSroa {
 				}
 			}
 		}
+		if (!found && candValues.length > 0 && findNullCheckPhis() > 0)
+			found = true;
 		cleanup();
 		return found;
 	}
@@ -453,51 +481,58 @@ class IrBodyEscapeSroa {
 		var maxRounds = 32;
 		for (_ in 0...maxRounds) {
 			usedValuesReady = false;
-			if (analyzeAllCandidates() == 0)
+			var survivors = analyzeAllCandidates();
+			if (candValues.length == 0)
 				break;
-			var roundEliminated = 0;
-			for (index in 0...candValues.length) {
-				var st = candStates[index];
-				if (st == STATE_ESCAPED)
-					continue;
-				var value = IrValueId.of(candValues[index]),
-					home = candBlocks[index],
-					allocation = targetBody.definingRow(value);
-				if (allocation < 0)
-					continue;
-				var kind = candKinds[index];
-				if (kind == KIND_ENUM) {
-					replaceEnum(value, home, allocation);
-					pruneBindingsFor(value);
-					lastEliminatedEnums++;
-					roundEliminated++;
-				} else if (kind == KIND_OBJECT) {
-					if (verifySurvivingObject(index, value, home, st)) {
-						if (st == STATE_SINGLE) {
-							replaceObjectSingleBlock(value, home, allocation);
-							pruneBindingsFor(value);
-							lastEliminatedObjects++;
-							roundEliminated++;
-						} else if (replaceObjectMultiBlock(value, home, allocation)) {
-							pruneBindingsFor(value);
-							lastEliminatedObjects++;
-							roundEliminated++;
+			var roundChanged = false;
+			if (survivors > 0) {
+				for (index in 0...candValues.length) {
+					var st = candStates[index];
+					if (st == STATE_ESCAPED)
+						continue;
+					var value = IrValueId.of(candValues[index]),
+						home = candBlocks[index],
+						allocation = targetBody.definingRow(value);
+					if (allocation < 0)
+						continue;
+					var kind = candKinds[index];
+					if (kind == KIND_ENUM) {
+						replaceEnum(value, home, allocation);
+						pruneBindingsFor(value, -1);
+						lastEliminatedEnums++;
+						roundChanged = true;
+					} else if (kind == KIND_OBJECT) {
+						if (verifySurvivingObject(index, value, home, st)) {
+							if (st == STATE_SINGLE) {
+								replaceObjectSingleBlock(index, value, home, allocation);
+								pruneBindingsFor(value, candHasCastAlias[index] ? index : -1);
+								lastEliminatedObjects++;
+								roundChanged = true;
+							} else if (replaceObjectMultiBlock(index, value, home, allocation)) {
+								pruneBindingsFor(value, candHasCastAlias[index] ? index : -1);
+								lastEliminatedObjects++;
+								roundChanged = true;
+							}
 						}
-					}
-				} else if (verifySurvivingArray(index, value, home, st)) {
-					if (st == STATE_SINGLE) {
-						replaceArraySingleBlock(value, home, allocation, candArrayLens[index]);
-						pruneBindingsFor(value);
-						lastEliminatedArrays++;
-						roundEliminated++;
-					} else if (replaceArrayMultiBlock(value, home, allocation, candArrayLens[index])) {
-						pruneBindingsFor(value);
-						lastEliminatedArrays++;
-						roundEliminated++;
+					} else if (verifySurvivingArray(index, value, home, st)) {
+						if (st == STATE_SINGLE) {
+							replaceArraySingleBlock(value, home, allocation, candArrayLens[index],
+								candFinalArrayLens[index]);
+							pruneBindingsFor(value, -1);
+							lastEliminatedArrays++;
+							roundChanged = true;
+						} else if (replaceArrayMultiBlock(value, home, allocation, candArrayLens[index],
+							candFinalArrayLens[index])) {
+							pruneBindingsFor(value, -1);
+							lastEliminatedArrays++;
+							roundChanged = true;
+						}
 					}
 				}
 			}
-			if (roundEliminated == 0)
+			if (!roundChanged && foldNullCheckPhis() > 0)
+				roundChanged = true;
+			if (!roundChanged)
 				break;
 			targetBody.sweepAliases();
 		}
@@ -506,14 +541,15 @@ class IrBodyEscapeSroa {
 		return lastEliminatedObjects + lastEliminatedEnums + lastEliminatedArrays;
 	}
 
-	function pruneBindingsFor(eliminated:IrValueId):Void {
+	function pruneBindingsFor(eliminated:IrValueId, castCandIdx:Int):Void {
 		if (preserveBindings)
 			return;
 		var body = requireBody();
 		var index = body.bindingCount();
 		while (index > 0) {
 			index--;
-			if (body.resolve(body.bindingValue(index)) == eliminated)
+			var resolved = body.resolve(body.bindingValue(index));
+			if (resolved == eliminated || (castCandIdx >= 0 && lookupCandidate(resolved) == castCandIdx))
 				body.removeBinding(index);
 		}
 	}
@@ -532,9 +568,21 @@ class IrBodyEscapeSroa {
 		candStates.truncate(0);
 		candSeenDef.truncate(0);
 		candHasReceiverCheck.truncate(0);
+		candHasCastAlias.truncate(0);
+		candHasArrayPush.truncate(0);
 		candEnumTags.truncate(0);
 		candArrayLens.truncate(0);
+		candFinalArrayLens.truncate(0);
 		candTypes.truncate(0);
+		nullPhiRows.truncate(0);
+		nullPhiBlocks.truncate(0);
+		nullPhiValues.truncate(0);
+		nullPhiValid.truncate(0);
+		nullPhiHasNull.truncate(0);
+		nullPhiHasFieldGet.truncate(0);
+		nullPhiHasCheck.truncate(0);
+		nullPhiHasEqualNull.truncate(0);
+		nullPhiObjType.truncate(0);
 		fields.truncate(0);
 		fieldSymbols.truncate(0);
 	}
@@ -553,8 +601,11 @@ class IrBodyEscapeSroa {
 		candStates.truncate(0);
 		candSeenDef.truncate(0);
 		candHasReceiverCheck.truncate(0);
+		candHasCastAlias.truncate(0);
+		candHasArrayPush.truncate(0);
 		candEnumTags.truncate(0);
 		candArrayLens.truncate(0);
+		candFinalArrayLens.truncate(0);
 		candTypes.truncate(0);
 		hasHandlers = false;
 		resetCandidateMap(body.valueLimit());
@@ -563,6 +614,7 @@ class IrBodyEscapeSroa {
 		var scanArrays = body.mayContain(IrOpcode.Call) && body.mayContain(IrOpcode.ConstInt)
 			&& (body.mayContain(IrOpcode.ArrayGet) || body.mayContain(IrOpcode.ArraySet)
 			|| body.mayContain(IrOpcode.ArraySize));
+		var hasObjectCand = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -581,11 +633,15 @@ class IrBodyEscapeSroa {
 									candStates.push(STATE_SINGLE);
 									candSeenDef.push(false);
 									candHasReceiverCheck.push(false);
+									candHasCastAlias.push(false);
+									candHasArrayPush.push(false);
 									candEnumTags.push(-1);
 									candArrayLens.push(-1);
+									candFinalArrayLens.push(-1);
 									candTypes.push(typeName);
 									candValueStamps[object] = candStamp;
 									candIndexByValue[object] = idx;
+									hasObjectCand = true;
 								}
 							default:
 						}
@@ -599,8 +655,11 @@ class IrBodyEscapeSroa {
 						candStates.push(STATE_SINGLE);
 						candSeenDef.push(false);
 						candHasReceiverCheck.push(false);
+						candHasCastAlias.push(false);
+						candHasArrayPush.push(false);
 						candEnumTags.push(body.auxInt(row, 1));
 						candArrayLens.push(-1);
+						candFinalArrayLens.push(-1);
 						candTypes.push("");
 						candValueStamps[enumVal] = candStamp;
 						candIndexByValue[enumVal] = idx;
@@ -619,8 +678,11 @@ class IrBodyEscapeSroa {
 									candStates.push(STATE_SINGLE);
 									candSeenDef.push(false);
 									candHasReceiverCheck.push(false);
+									candHasCastAlias.push(false);
+									candHasArrayPush.push(false);
 									candEnumTags.push(-1);
 									candArrayLens.push(len);
+									candFinalArrayLens.push(len);
 									candTypes.push("");
 									candValueStamps[arrVal] = candStamp;
 									candIndexByValue[arrVal] = idx;
@@ -636,6 +698,10 @@ class IrBodyEscapeSroa {
 		}
 		if (candValues.length == 0)
 			return 0;
+
+		// Pass 1b (only when objects and casts coexist): register transparent Upcast / same-class ExactCast aliases.
+		if (hasObjectCand && (body.mayContain(IrOpcode.Upcast) || body.mayContain(IrOpcode.ExactCast)))
+			registerCastAliases(body);
 
 		// Any value referenced by a debug binding escapes when debug bindings are preserved.
 		if (preserveBindings) {
@@ -679,11 +745,15 @@ class IrBodyEscapeSroa {
 								if (opIdx != 0)
 									candStates[idx] = STATE_ESCAPED;
 							case IrOpcode.FieldSet:
-								// Must be operand 0 (receiver) and not stored into itself.
-								if (opIdx != 0 || (count >= 2 && body.resolve(body.operand(row, 1)) == op))
+								// Must be operand 0 (receiver) and not stored into itself (even via cast alias).
+								if (opIdx != 0
+									|| (count >= 2 && lookupCandidate(body.resolve(body.operand(row, 1))) == idx))
 									candStates[idx] = STATE_ESCAPED;
 							case IrOpcode.Call if (body.aux(row) == receiverCheck && count == 1 && opIdx == 0):
 								candHasReceiverCheck[idx] = true;
+							case IrOpcode.Equal if (isNullComparison(body, row, opIdx)):
+							case IrOpcode.Upcast, IrOpcode.ExactCast if (count == 1 && opIdx == 0
+								&& body.output(row).exists() && lookupCandidate(body.output(row)) == idx):
 							default:
 								candStates[idx] = STATE_ESCAPED;
 						}
@@ -705,6 +775,7 @@ class IrBodyEscapeSroa {
 											candStates[idx] = STATE_ESCAPED;
 									}
 								}
+							case IrOpcode.Equal if (isNullComparison(body, row, opIdx)):
 							default:
 								candStates[idx] = STATE_ESCAPED;
 						}
@@ -722,15 +793,24 @@ class IrBodyEscapeSroa {
 									candStates[idx] = STATE_ESCAPED;
 							case IrOpcode.ArrayGet:
 								if (opIdx != 0 || count < 2
-									|| !inBoundsConstIndex(body, row, candArrayLens[idx]))
+									|| (candHasArrayPush[idx]
+									? constIntValue(body, body.resolve(body.operand(row, 1))) < 0
+									: !inBoundsConstIndex(body, row, candArrayLens[idx])))
 									candStates[idx] = STATE_ESCAPED;
 							case IrOpcode.ArraySet:
 								if (opIdx != 0 || count < 3
 									|| body.resolve(body.operand(row, 2)) == op
-									|| !inBoundsConstIndex(body, row, candArrayLens[idx]))
+									|| (candHasArrayPush[idx]
+									? constIntValue(body, body.resolve(body.operand(row, 1))) < 0
+									: !inBoundsConstIndex(body, row, candArrayLens[idx])))
 									candStates[idx] = STATE_ESCAPED;
 							case IrOpcode.Call if (body.aux(row) == receiverCheck && count == 1 && opIdx == 0):
 								candHasReceiverCheck[idx] = true;
+							case IrOpcode.Call if (block == candBlocks[idx] && count == 2 && opIdx == 0
+								&& isArrayPushSymbol(body.aux(row))
+								&& body.resolve(body.operand(row, 1)) != op):
+								candHasArrayPush[idx] = true;
+							case IrOpcode.Equal if (isNullComparison(body, row, opIdx)):
 							default:
 								candStates[idx] = STATE_ESCAPED;
 						}
@@ -753,28 +833,568 @@ class IrBodyEscapeSroa {
 		return survivors;
 	}
 
-	inline function isArrayAllocSymbol(symId:Int):Bool {
+	function registerCastAliases(body:IrBody):Void {
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var op = body.opcode(row);
+				if ((op == IrOpcode.Upcast || op == IrOpcode.ExactCast) && body.operandCount(row) == 1) {
+					var out = body.output(row);
+					if (out.exists() && lookupCandidate(out) < 0) {
+						var rootIdx = resolveCastChainRoot(body, row);
+						if (rootIdx >= 0) {
+							candValueStamps[out] = candStamp;
+							candIndexByValue[out] = rootIdx;
+							candHasCastAlias[rootIdx] = true;
+						}
+					}
+				}
+				row = body.nextRow(row);
+			}
+		}
+	}
+
+	function resolveCastChainRoot(body:IrBody, startRow:Int):Int {
+		var curRow = startRow, depth = 0;
+		var exactChecked = true;
+		while (depth < 16) {
+			var op = body.opcode(curRow);
+			if (op != IrOpcode.Upcast && op != IrOpcode.ExactCast)
+				return -1;
+			if (body.operandCount(curRow) != 1)
+				return -1;
+			var src = body.resolve(body.operand(curRow, 0));
+			var idx = lookupCandidate(src);
+			if (idx >= 0) {
+				if (candKinds[idx] != KIND_OBJECT)
+					return -1;
+				if (!exactChecked)
+					return -1;
+				if (op == IrOpcode.ExactCast) {
+					var outType = IrEscapeSroa.objectTypeName(body.valueType(body.output(curRow)));
+					if (outType != candTypes[idx])
+						return -1;
+				}
+				// Re-verify any ExactCast steps along the chain match `candTypes[idx]`.
+				var verifyRow = startRow;
+				while (verifyRow != curRow) {
+					if (body.opcode(verifyRow) == IrOpcode.ExactCast) {
+						var stepType = IrEscapeSroa.objectTypeName(body.valueType(body.output(verifyRow)));
+						if (stepType != candTypes[idx])
+							return -1;
+					}
+					verifyRow = body.definingRow(body.resolve(body.operand(verifyRow, 0)));
+				}
+				return idx;
+			}
+			var def = body.definingRow(src);
+			if (def < 0)
+				return -1;
+			curRow = def;
+			depth++;
+		}
+		return -1;
+	}
+
+	/**
+	 * Finds `Phi` rows whose inputs are all `ConstNull` or provably non-null candidate allocations (with at least one
+	 * candidate allocation) and whose uses are only `Equal(..., ConstNull)` (any kind) or read-only `FieldGet` /
+	 * `$receiver:check` on same-class single-block `NewObject`s (with dominating null-guard if `ConstNull` is present).
+	 */
+	function findNullCheckPhis():Int {
+		var body = requireBody();
+		nullPhiRows.truncate(0);
+		nullPhiBlocks.truncate(0);
+		nullPhiValues.truncate(0);
+		nullPhiValid.truncate(0);
+		nullPhiHasNull.truncate(0);
+		nullPhiHasFieldGet.truncate(0);
+		nullPhiHasCheck.truncate(0);
+		nullPhiHasEqualNull.truncate(0);
+		nullPhiObjType.truncate(0);
+		if (!body.mayContain(IrOpcode.Phi))
+			return 0;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
+				var out = body.output(row), count = body.operandCount(row);
+				if (out.exists() && count > 0) {
+					var allKnown = true,
+						hasCand = false,
+						hasNull = false,
+						objType:Null<String> = null,
+						sameObj = true;
+					for (i in 0...count) {
+						var inp = body.resolve(body.operand(row, i));
+						if (isNullConst(body, inp)) {
+							hasNull = true;
+							continue;
+						}
+						var c = lookupCandidate(inp);
+						if (c >= 0) {
+							hasCand = true;
+							if (candKinds[c] != KIND_OBJECT) {
+								sameObj = false;
+							} else if (objType == null) {
+								objType = candTypes[c];
+							} else if (objType != candTypes[c]) {
+								sameObj = false;
+							}
+							continue;
+						}
+						allKnown = false;
+						break;
+					}
+					if (allKnown && hasCand) {
+						nullPhiRows.push(row);
+						nullPhiBlocks.push(block);
+						nullPhiValues.push(out);
+						nullPhiValid.push(true);
+						nullPhiHasNull.push(hasNull);
+						nullPhiHasFieldGet.push(false);
+						nullPhiHasCheck.push(false);
+						nullPhiHasEqualNull.push(false);
+						nullPhiObjType.push(sameObj && objType != null ? objType : "");
+					}
+				}
+				row = body.nextRow(row);
+			}
+		}
+		if (nullPhiRows.length == 0)
+			return 0;
+		if (preserveBindings) {
+			for (index in 0...body.bindingCount()) {
+				var val = body.resolve(body.bindingValue(index));
+				for (p in 0...nullPhiValues.length)
+					if (nullPhiValues[p] == val)
+						nullPhiValid[p] = false;
+			}
+		}
+		var receiverCheck = IrReceiverCheck.symbol();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row), count = body.operandCount(row);
+				for (opIdx in 0...count) {
+					var op = body.resolve(body.operand(row, opIdx));
+					for (p in 0...nullPhiValues.length) {
+						if (!nullPhiValid[p] || nullPhiValues[p] != op)
+							continue;
+						if (opcode == IrOpcode.Equal && isNullComparison(body, row, opIdx)) {
+							nullPhiHasEqualNull[p] = true;
+						} else if (opcode == IrOpcode.FieldGet && opIdx == 0 && nullPhiObjType[p].length > 0) {
+							nullPhiHasFieldGet[p] = true;
+						} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && count == 1
+							&& opIdx == 0 && nullPhiObjType[p].length > 0) {
+							nullPhiHasCheck[p] = true;
+						} else {
+							nullPhiValid[p] = false;
+						}
+					}
+				}
+				row = body.nextRow(row);
+			}
+		}
+		var valid = 0;
+		for (p in 0...nullPhiValid.length) {
+			if (!nullPhiValid[p])
+				continue;
+			if ((nullPhiHasFieldGet[p] || nullPhiHasCheck[p]) && !verifyObjectPhi(p)) {
+				nullPhiValid[p] = false;
+				continue;
+			}
+			valid++;
+		}
+		return valid;
+	}
+
+	/**
+	 * Verifies that a read-only local `NewObject` `Phi` is 100% sound to scalarize: supported fields, unused
+	 * `$receiver:check`, single-block-only non-escaping `NewObject` inputs, and dominating non-null guard when
+	 * `ConstNull` is one of the inputs.
+	 */
+	function verifyObjectPhi(p:Int):Bool {
+		var body = requireBody(),
+			phiRow = nullPhiRows[p],
+			phiVal = IrValueId.of(nullPhiValues[p]),
+			receiverCheck = IrReceiverCheck.symbol();
+		if (!collectFields(nullPhiObjType[p]))
+			return false;
+		if (nullPhiHasCheck[p] && !usedValuesReady) {
+			markUsedValues();
+			usedValuesReady = true;
+		}
+		// Verify all non-null inputs are single-block-only outside `phiRow`.
+		var count = body.operandCount(phiRow);
+		for (i in 0...count) {
+			var inp = body.resolve(body.operand(phiRow, i));
+			if (isNullConst(body, inp))
+				continue;
+			var c = lookupCandidate(inp);
+			if (c < 0 || candKinds[c] != KIND_OBJECT)
+				return false;
+			if (!isSingleBlockExceptPhi(c, phiRow))
+				return false;
+		}
+		// Find dominating non-null guard block if `ConstNull` is an input.
+		var nonNullBlockId = -1;
+		if (nullPhiHasNull[p]) {
+			nonNullBlockId = findDominatingNonNullBlock(phiVal);
+			if (nonNullBlockId < 0)
+				return false;
+		}
+		var graph:Null<IrBodyGraph> = nonNullBlockId >= 0 ? prepareGraph() : null;
+		for (block in 0...body.blockCount()) {
+			var id = body.blockId(block), row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.FieldGet && body.resolve(body.operand(row, 0)) == phiVal) {
+					if (fieldIndex(body.aux(row)) < 0)
+						return false;
+					if (nonNullBlockId >= 0
+						&& (graph == null || !graph.contains(id) || !graph.isReachable(id)
+						|| !dominates(nonNullBlockId, id)))
+						return false;
+				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
+					&& body.resolve(body.operand(row, 0)) == phiVal) {
+					var out = body.output(row);
+					if (out.exists() && usedValues.has(out))
+						return false;
+					if (nonNullBlockId >= 0
+						&& (graph == null || !graph.contains(id) || !graph.isReachable(id)
+						|| !dominates(nonNullBlockId, id)))
+						return false;
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Returns true iff object candidate `c` (and any of its cast aliases) has all its uses in `candBlocks[c]`
+	 * (non-escaping field/check/null-cmp/cast uses after its def) except for `allowedPhiRow`.
+	 */
+	function isSingleBlockExceptPhi(c:Int, allowedPhiRow:Int):Bool {
+		var body = requireBody(), home = candBlocks[c], receiverCheck = IrReceiverCheck.symbol();
+		if (preserveBindings) {
+			for (index in 0...body.bindingCount())
+				if (lookupCandidate(body.resolve(body.bindingValue(index))) == c)
+					return false;
+		}
+		for (block in 0...body.blockCount()) {
+			var seenDef = false;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row), count = body.operandCount(row);
+				for (opIdx in 0...count) {
+					var op = body.resolve(body.operand(row, opIdx));
+					if (lookupCandidate(op) != c)
+						continue;
+					if (row == allowedPhiRow)
+						continue;
+					if (block != home || !seenDef)
+						return false;
+					switch opcode {
+						case IrOpcode.FieldGet if (opIdx == 0 && fieldIndex(body.aux(row)) >= 0):
+						case IrOpcode.FieldSet if (opIdx == 0 && fieldIndex(body.aux(row)) >= 0
+							&& !(count >= 2 && lookupCandidate(body.resolve(body.operand(row, 1))) == c)):
+						case IrOpcode.Call if (body.aux(row) == receiverCheck && count == 1 && opIdx == 0):
+							if (!usedValuesReady) {
+								markUsedValues();
+								usedValuesReady = true;
+							}
+							var out = body.output(row);
+							if (out.exists() && usedValues.has(out))
+								return false;
+						case IrOpcode.Equal if (isNullComparison(body, row, opIdx)):
+						case IrOpcode.Upcast, IrOpcode.ExactCast if (count == 1 && opIdx == 0
+							&& body.output(row).exists() && lookupCandidate(body.output(row)) == c):
+						default:
+							return false;
+					}
+				}
+				if (block == home && row == candRows[c])
+					seenDef = true;
+				row = body.nextRow(row);
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Finds a single-predecessor block ID where `phiVal` is provably non-null via a `Branch` on `Equal(phiVal, ConstNull)`
+	 * (or its negation via `BitXor(..., true)` / `Equal(..., false)`). Returns -1 if none exists.
+	 */
+	function findDominatingNonNullBlock(phiVal:IrValueId):Int {
+		var body = requireBody(), graph = prepareGraph();
+		for (block in 0...body.blockCount()) {
+			var term = body.terminatorRow(block);
+			if (term < 0 || body.opcode(term) != IrOpcode.Branch || body.operandCount(term) < 1)
+				continue;
+			var cond = body.resolve(body.operand(term, 0));
+			var cdef = body.definingRow(cond);
+			if (cdef < 0)
+				continue;
+			var target = -1;
+			var cop = body.opcode(cdef);
+			if (cop == IrOpcode.Equal && body.operandCount(cdef) == 2) {
+				var o0 = body.resolve(body.operand(cdef, 0)), o1 = body.resolve(body.operand(cdef, 1));
+				if ((o0 == phiVal && isNullConst(body, o1)) || (o1 == phiVal && isNullConst(body, o0))) {
+					// Branch(phi == null, trueTarget, falseTarget): falseTarget is non-null!
+					target = body.auxInt(term, 1);
+				} else {
+					// Check Equal(eqVal, ConstBool(false)) -> trueTarget is non-null.
+					var inner = isBoolConst(body, o0, 0) ? o1 : (isBoolConst(body, o1, 0) ? o0 : IrValueId.of(-1));
+					if (inner.exists() && isEqualToNullOf(body, inner, phiVal))
+						target = body.auxInt(term, 0);
+				}
+			} else if (cop == IrOpcode.BitXor && body.operandCount(cdef) == 2) {
+				var o0 = body.resolve(body.operand(cdef, 0)), o1 = body.resolve(body.operand(cdef, 1));
+				var inner = isBoolConst(body, o0, 1) ? o1 : (isBoolConst(body, o1, 1) ? o0 : IrValueId.of(-1));
+				if (inner.exists() && isEqualToNullOf(body, inner, phiVal))
+					target = body.auxInt(term, 0);
+			}
+			if (target >= 0 && graph.contains(target) && graph.isReachable(target)
+				&& graph.predecessorCount(target) == 1)
+				return target;
+		}
+		return -1;
+	}
+
+	static inline function isBoolConst(body:IrBody, value:IrValueId, expected:Int):Bool {
+		var def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstBool && body.aux(def) == expected;
+	}
+
+	static inline function isEqualToNullOf(body:IrBody, eqVal:IrValueId, target:IrValueId):Bool {
+		var def = body.definingRow(eqVal);
+		if (def < 0 || body.opcode(def) != IrOpcode.Equal || body.operandCount(def) != 2)
+			return false;
+		var o0 = body.resolve(body.operand(def, 0)), o1 = body.resolve(body.operand(def, 1));
+		return (o0 == target && isNullConst(body, o1)) || (o1 == target && isNullConst(body, o0));
+	}
+
+	/**
+	 * Replaces every qualifying local `Phi` with scalar `Phi`s (`Bool` `isNull` and/or read object fields), freeing
+	 * its input allocations for SRoA on the next fixpoint round.
+	 */
+	function foldNullCheckPhis():Int {
+		if (findNullCheckPhis() == 0)
+			return 0;
+		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
+		var trueVal = -1, falseVal = -1, entryAfter = -1;
+		var entryRow = body.firstRow(0);
+		while (entryRow >= 0 && body.opcode(entryRow) == IrOpcode.Phi) {
+			entryAfter = entryRow;
+			entryRow = body.nextRow(entryRow);
+		}
+		var folded = 0;
+		for (p in 0...nullPhiRows.length) {
+			if (!nullPhiValid[p])
+				continue;
+			var phiBlock = nullPhiBlocks[p],
+				phiRow = nullPhiRows[p],
+				phiVal = IrValueId.of(nullPhiValues[p]),
+				count = body.operandCount(phiRow),
+				provenance = body.position(phiRow),
+				phiName = body.valueName(phiVal);
+			if (nullPhiHasFieldGet[p]) {
+				if (!collectFields(nullPhiObjType[p]))
+					continue;
+				var fieldCount = fields.length;
+				IrPassScratch.filledBools(fieldRead, fieldCount, false);
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block);
+					while (row >= 0) {
+						if (body.opcode(row) == IrOpcode.FieldGet && body.resolve(body.operand(row, 0)) == phiVal) {
+							var f = fieldIndex(body.aux(row));
+							if (f >= 0)
+								fieldRead[f] = true;
+						}
+						row = body.nextRow(row);
+					}
+				}
+				// Compute final field values for each incoming operand of `phiRow`.
+				var inputFieldVals:Array<Int> = [];
+				inputFieldVals.resize(count * fieldCount);
+				for (i in 0...inputFieldVals.length)
+					inputFieldVals[i] = -1;
+				for (i in 0...count) {
+					var inp = body.resolve(body.operand(phiRow, i));
+					if (isNullConst(body, inp))
+						continue;
+					var c = lookupCandidate(inp), home = candBlocks[c];
+					var row = body.nextRow(candRows[c]);
+					while (row >= 0) {
+						if (body.opcode(row) == IrOpcode.FieldSet
+							&& isObjectAlias(c, body.resolve(body.operand(row, 0)))) {
+							var f = requiredField(body.aux(row));
+							if (fieldRead[f]) {
+								var val = normalizeStore(home, row, body.resolve(body.operand(row, 1)), fields[f]);
+								inputFieldVals[i * fieldCount + f] = val;
+							}
+						}
+						row = body.nextRow(row);
+					}
+				}
+				IrPassScratch.filledInts(zeros, fieldCount, -1);
+				zeroBlock = 0;
+				zeroAnchor = entryAfter;
+				var fieldPhiIds:Array<Int> = [];
+				fieldPhiIds.resize(fieldCount);
+				for (f in 0...fieldCount) {
+					fieldPhiIds[f] = -1;
+					if (!fieldRead[f])
+						continue;
+					var field = fields[f];
+					// Ensure default zero constant exists in entry block before building Phi row.
+					for (i in 0...count)
+						if (inputFieldVals[i * fieldCount + f] < 0)
+							inputFieldVals[i * fieldCount + f] = zeroFor(f, field, phiName, provenance);
+					var fPhi = body.newValue(phiName + "." + field.name,
+						body.typeId(IrTypeTools.valueType(field.type)));
+					body.beginRow();
+					for (i in 0...count)
+						body.pushOperand(IrValueId.of(inputFieldVals[i * fieldCount + f]));
+					var start = 0;
+					for (i in 0...count) {
+						var at = body.pushInt(body.auxInt(phiRow, i));
+						if (i == 0)
+							start = at;
+					}
+					var fPhiRow = body.endRow(IrOpcode.Phi, fPhi, start, provenance);
+					body.linkBefore(phiBlock, phiRow, fPhiRow);
+					fieldPhiIds[f] = fPhi;
+				}
+				entryAfter = zeroAnchor;
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block);
+					while (row >= 0) {
+						var next = body.nextRow(row);
+						if (body.opcode(row) == IrOpcode.FieldGet && body.resolve(body.operand(row, 0)) == phiVal) {
+							var f = requiredField(body.aux(row));
+							body.alias(body.output(row), IrValueId.of(fieldPhiIds[f]));
+							body.removeRow(block, row);
+						}
+						row = next;
+					}
+				}
+			}
+			if (nullPhiHasCheck[p]) {
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block);
+					while (row >= 0) {
+						var next = body.nextRow(row);
+						if (body.opcode(row) == IrOpcode.Call && body.aux(row) == receiverCheck
+							&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == phiVal)
+							body.removeRow(block, row);
+						row = next;
+					}
+				}
+			}
+			if (nullPhiHasEqualNull[p]) {
+				var needsTrue = false, needsFalse = false;
+				for (i in 0...count)
+					if (isNullConst(body, body.resolve(body.operand(phiRow, i))))
+						needsTrue = true;
+					else
+						needsFalse = true;
+				if (needsTrue && trueVal < 0) {
+					trueVal = body.newValue("$sroa.null", body.typeId(Bool));
+					body.beginRow();
+					var r = body.endRow(IrOpcode.ConstBool, IrValueId.of(trueVal), 1, provenance);
+					body.linkAfter(0, entryAfter, r);
+					entryAfter = r;
+				}
+				if (needsFalse && falseVal < 0) {
+					falseVal = body.newValue("$sroa.nonnull", body.typeId(Bool));
+					body.beginRow();
+					var r = body.endRow(IrOpcode.ConstBool, IrValueId.of(falseVal), 0, provenance);
+					body.linkAfter(0, entryAfter, r);
+					entryAfter = r;
+				}
+				var boolPhi = body.newValue(phiName + ".isNull", body.typeId(Bool));
+				body.beginRow();
+				for (i in 0...count) {
+					var inp = body.resolve(body.operand(phiRow, i));
+					body.pushOperand(IrValueId.of(isNullConst(body, inp) ? trueVal : falseVal));
+				}
+				var start = 0;
+				for (i in 0...count) {
+					var at = body.pushInt(body.auxInt(phiRow, i));
+					if (i == 0)
+						start = at;
+				}
+				var newPhiRow = body.endRow(IrOpcode.Phi, boolPhi, start, provenance);
+				body.linkBefore(phiBlock, phiRow, newPhiRow);
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block);
+					while (row >= 0) {
+						var next = body.nextRow(row);
+						if (body.opcode(row) == IrOpcode.Equal && body.operandCount(row) == 2) {
+							var o0 = body.resolve(body.operand(row, 0)), o1 = body.resolve(body.operand(row, 1));
+							if ((o0 == phiVal && isNullConst(body, o1)) || (o1 == phiVal && isNullConst(body, o0))) {
+								body.alias(body.output(row), boolPhi);
+								body.removeRow(block, row);
+							}
+						}
+						row = next;
+					}
+				}
+			}
+			body.removeRow(phiBlock, phiRow);
+			pruneBindingsFor(phiVal, -1);
+			folded++;
+		}
+		return folded;
+	}
+
+	inline function arrayCallKind(symId:Int):Int {
 		if (symId >= 0 && symId < callAllocCache.length) {
 			var cached = callAllocCache[symId];
 			if (cached != 0)
-				return cached == 2;
+				return cached;
 		}
-		return classifyArrayAllocSymbol(symId);
+		return classifyArrayCallSymbol(symId);
 	}
 
-	function classifyArrayAllocSymbol(symId:Int):Bool {
+	inline function isArrayAllocSymbol(symId:Int):Bool
+		return arrayCallKind(symId) == 2;
+
+	inline function isArrayPushSymbol(symId:Int):Bool
+		return arrayCallKind(symId) == 3;
+
+	function classifyArrayCallSymbol(symId:Int):Int {
 		if (symId < 0)
-			return false;
+			return 1;
 		if (symId >= callAllocCache.length) {
 			var from = callAllocCache.length;
 			callAllocCache.resize(symId + 1);
 			for (i in from...callAllocCache.length)
 				callAllocCache[i] = 0;
 		}
-		var yes = IrReceiverCheck.allocatesArray(IrSymbol.at(symId).name);
-		callAllocCache[symId] = yes ? 2 : 1;
-		return yes;
+		var name = IrSymbol.at(symId).name;
+		var kind = if (IrReceiverCheck.allocatesArray(name)) 2 else if (StringTools.startsWith(name,
+			"__array_push_")) 3 else 1;
+		callAllocCache[symId] = kind;
+		return kind;
 	}
+
+	static inline function isNullConst(body:IrBody, value:IrValueId):Bool {
+		var def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstNull;
+	}
+
+	static inline function isNullComparison(body:IrBody, row:Int, opIdx:Int):Bool {
+		if (body.operandCount(row) != 2)
+			return false;
+		var other = body.resolve(body.operand(row, opIdx == 0 ? 1 : 0));
+		return isNullConst(body, other);
+	}
+
+	inline function isObjectAlias(candIdx:Int, value:IrValueId):Bool
+		return lookupCandidate(value) == candIdx;
 
 	static inline function constIntValue(body:IrBody, value:IrValueId):Int {
 		var def = body.definingRow(value);
@@ -795,13 +1415,46 @@ class IrBodyEscapeSroa {
 	 */
 	function verifySurvivingArray(candIdx:Int, array:IrValueId, home:Int, mode:Int):Bool {
 		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
-		switch body.valueType(array) {
-			case Array(_):
+		var element = switch body.valueType(array) {
+			case Array(e): e;
 			default: return false;
-		}
+		};
 		if (candHasReceiverCheck[candIdx] && !usedValuesReady) {
 			markUsedValues();
 			usedValuesReady = true;
+		}
+		var finalLen = candArrayLens[candIdx];
+		if (candHasArrayPush[candIdx]) {
+			var heldTypeId = body.typeId(IrTypeTools.valueType(element));
+			var curLen = candArrayLens[candIdx];
+			var row = body.nextRow(candRows[candIdx]);
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.Call && isArrayPushSymbol(body.aux(row)) && body.operandCount(row) == 2
+					&& body.resolve(body.operand(row, 0)) == array) {
+					if (curLen >= MAX_ARRAY_LEN)
+						return false;
+					if (body.valueTypeId(body.resolve(body.operand(row, 1))) != heldTypeId)
+						return false;
+					curLen++;
+				} else if ((opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
+					&& body.resolve(body.operand(row, 0)) == array) {
+					if (!inBoundsConstIndex(body, row, curLen))
+						return false;
+				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
+					&& body.resolve(body.operand(row, 0)) == array) {
+					var out = body.output(row);
+					if (out.exists() && usedValues.has(out))
+						return false;
+				}
+				row = body.nextRow(row);
+			}
+			finalLen = curLen;
+			candFinalArrayLens[candIdx] = finalLen;
+			if (mode == STATE_SINGLE)
+				return true;
+		} else {
+			candFinalArrayLens[candIdx] = finalLen;
 		}
 		var graph:Null<IrBodyGraph> = null, homeId = body.blockId(home);
 		if (mode == STATE_MULTI) {
@@ -812,12 +1465,17 @@ class IrBodyEscapeSroa {
 		var startBlock = mode == STATE_SINGLE ? home : 0;
 		var endBlock = mode == STATE_SINGLE ? home + 1 : body.blockCount();
 		for (block in startBlock...endBlock) {
+			if (candHasArrayPush[candIdx] && block == home)
+				continue;
 			var id = body.blockId(block), blockChecked = block == home;
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var opcode = body.opcode(row);
 				if ((opcode == IrOpcode.ArraySize || opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
 					&& body.resolve(body.operand(row, 0)) == array) {
+					if (candHasArrayPush[candIdx] && (opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
+						&& !inBoundsConstIndex(body, row, finalLen))
+						return false;
 					if (!blockChecked) {
 						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
 							|| !dominates(homeId, id))
@@ -829,6 +1487,14 @@ class IrBodyEscapeSroa {
 					var out = body.output(row);
 					if (out.exists() && usedValues.has(out))
 						return false;
+					if (!blockChecked) {
+						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
+							|| !dominates(homeId, id))
+							return false;
+						blockChecked = true;
+					}
+				} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
+					&& (body.resolve(body.operand(row, 0)) == array || body.resolve(body.operand(row, 1)) == array)) {
 					if (!blockChecked) {
 						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
 							|| !dominates(homeId, id))
@@ -868,7 +1534,7 @@ class IrBodyEscapeSroa {
 			while (row >= 0) {
 				var opcode = body.opcode(row);
 				if (opcode == IrOpcode.FieldGet || opcode == IrOpcode.FieldSet) {
-					if (body.resolve(body.operand(row, 0)) == object) {
+					if (isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 						if (fieldIndex(body.aux(row)) < 0)
 							return false;
 						if (!blockChecked) {
@@ -879,10 +1545,27 @@ class IrBodyEscapeSroa {
 						}
 					}
 				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
-					&& body.resolve(body.operand(row, 0)) == object) {
+					&& isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 					var out = body.output(row);
 					if (out.exists() && usedValues.has(out))
 						return false;
+					if (!blockChecked) {
+						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
+							|| !dominates(homeId, id))
+							return false;
+						blockChecked = true;
+					}
+				} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
+					&& (isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))
+					|| isObjectAlias(candIdx, body.resolve(body.operand(row, 1))))) {
+					if (!blockChecked) {
+						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
+							|| !dominates(homeId, id))
+							return false;
+						blockChecked = true;
+					}
+				} else if ((opcode == IrOpcode.Upcast || opcode == IrOpcode.ExactCast) && body.operandCount(row) == 1
+					&& isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 					if (!blockChecked) {
 						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
 							|| !dominates(homeId, id))
@@ -971,12 +1654,12 @@ class IrBodyEscapeSroa {
 	}
 
 	/** Single-block fast path for `NewObject` SRoA: no CFG graph or phis needed. */
-	function replaceObjectSingleBlock(object:IrValueId, home:Int, allocation:Int):Void {
+	function replaceObjectSingleBlock(candIdx:Int, object:IrValueId, home:Int, allocation:Int):Void {
 		var body = requireBody(), fieldCount = fields.length, receiverCheck = IrReceiverCheck.symbol();
 		IrPassScratch.filledBools(fieldRead, fieldCount, false);
 		var scan = body.nextRow(allocation);
 		while (scan >= 0) {
-			if (body.opcode(scan) == IrOpcode.FieldGet && body.resolve(body.operand(scan, 0)) == object) {
+			if (body.opcode(scan) == IrOpcode.FieldGet && isObjectAlias(candIdx, body.resolve(body.operand(scan, 0)))) {
 				var field = fieldIndex(body.aux(scan));
 				if (field >= 0)
 					fieldRead[field] = true;
@@ -987,26 +1670,36 @@ class IrBodyEscapeSroa {
 		IrPassScratch.filledInts(zeros, fieldCount, -1);
 		zeroBlock = home;
 		zeroAnchor = body.previousRow(allocation);
-		var objectName = body.valueName(object), provenance = body.position(allocation);
+		var objectName = body.valueName(object), provenance = body.position(allocation), falseVal = -1;
 		var row = body.nextRow(allocation);
 		body.removeRow(home, allocation);
 		while (row >= 0) {
 			var next = body.nextRow(row), opcode = body.opcode(row);
-			if (opcode == IrOpcode.FieldSet && body.resolve(body.operand(row, 0)) == object) {
+			if (opcode == IrOpcode.FieldSet && isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 				var field = requiredField(body.aux(row));
 				var value = body.resolve(body.operand(row, 1));
 				if (fieldRead[field])
 					value = normalizeStore(home, row, value, fields[field]);
 				currentVal[field] = value;
 				body.removeRow(home, row);
-			} else if (opcode == IrOpcode.FieldGet && body.resolve(body.operand(row, 0)) == object) {
+			} else if (opcode == IrOpcode.FieldGet && isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 				var field = requiredField(body.aux(row));
 				var known = currentVal[field];
 				body.alias(body.output(row),
 					IrValueId.of(known >= 0 ? known : zeroFor(field, fields[field], objectName, provenance)));
 				body.removeRow(home, row);
 			} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
-				&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == object) {
+				&& body.operandCount(row) == 1 && isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
+				body.removeRow(home, row);
+			} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
+				&& (isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))
+				|| isObjectAlias(candIdx, body.resolve(body.operand(row, 1))))) {
+				if (falseVal < 0)
+					falseVal = emitFalse(objectName, provenance);
+				body.alias(body.output(row), IrValueId.of(falseVal));
+				body.removeRow(home, row);
+			} else if ((opcode == IrOpcode.Upcast || opcode == IrOpcode.ExactCast) && body.operandCount(row) == 1
+				&& isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 				body.removeRow(home, row);
 			}
 			row = next;
@@ -1014,7 +1707,7 @@ class IrBodyEscapeSroa {
 	}
 
 	/** Multi-block SSA construction for `NewObject` SRoA (dominance-frontier phis + dominator-tree renaming). */
-	function replaceObjectMultiBlock(object:IrValueId, home:Int, allocation:Int):Bool {
+	function replaceObjectMultiBlock(candIdx:Int, object:IrValueId, home:Int, allocation:Int):Bool {
 		var body = requireBody(),
 			graph = prepareGraph(),
 			homeId = body.blockId(home),
@@ -1029,7 +1722,7 @@ class IrBodyEscapeSroa {
 			while (row >= 0) {
 				var opcode = body.opcode(row);
 				if ((opcode == IrOpcode.FieldSet || opcode == IrOpcode.FieldGet)
-					&& body.resolve(body.operand(row, 0)) == object) {
+					&& isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 					var field = requiredField(body.aux(row));
 					if (opcode == IrOpcode.FieldSet) {
 						var known = false;
@@ -1098,7 +1791,7 @@ class IrBodyEscapeSroa {
 				}
 			}
 		}
-		var objectName = body.valueName(object), provenance = body.position(allocation);
+		var objectName = body.valueName(object), provenance = body.position(allocation), falseVal = -1;
 		for (index in 0...phiBlocks.length) {
 			var field = fields[phiFields[index]];
 			phiValues.push(body.newValue(objectName + "." + field.name,
@@ -1133,7 +1826,7 @@ class IrBodyEscapeSroa {
 			while (row >= 0) {
 				var next = body.nextRow(row), opcode = body.opcode(row);
 				if ((opcode == IrOpcode.FieldSet || opcode == IrOpcode.FieldGet)
-					&& body.resolve(body.operand(row, 0)) == object) {
+					&& isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 					var field = requiredField(body.aux(row));
 					if (opcode == IrOpcode.FieldSet) {
 						var value = body.resolve(body.operand(row, 1));
@@ -1147,7 +1840,17 @@ class IrBodyEscapeSroa {
 					}
 					body.removeRow(block, row);
 				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
-					&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == object) {
+					&& body.operandCount(row) == 1 && isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
+					body.removeRow(block, row);
+				} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
+					&& (isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))
+					|| isObjectAlias(candIdx, body.resolve(body.operand(row, 1))))) {
+					if (falseVal < 0)
+						falseVal = emitFalse(objectName, provenance);
+					body.alias(body.output(row), IrValueId.of(falseVal));
+					body.removeRow(block, row);
+				} else if ((opcode == IrOpcode.Upcast || opcode == IrOpcode.ExactCast) && body.operandCount(row) == 1
+					&& isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 					body.removeRow(block, row);
 				}
 				row = next;
@@ -1196,28 +1899,33 @@ class IrBodyEscapeSroa {
 		return true;
 	}
 
-	/** Single-block fast path for fixed-size `__array_alloc_*` SRoA: no CFG graph or phis needed. */
-	function replaceArraySingleBlock(array:IrValueId, home:Int, allocation:Int, len:Int):Void {
+	/** Single-block fast path for fixed-size `__array_alloc_*` SRoA (with optional fixed-count pushes). */
+	function replaceArraySingleBlock(array:IrValueId, home:Int, allocation:Int, initLen:Int, finalLen:Int):Void {
 		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
 		var element = switch body.valueType(array) {
 			case Array(e): e;
 			default: throw new InternalError("Escape SRoA expected Array type for array candidate");
 		};
-		IrPassScratch.filledBools(fieldRead, len, false);
+		IrPassScratch.filledBools(fieldRead, finalLen, false);
 		var scan = body.nextRow(allocation);
 		while (scan >= 0) {
 			if (body.opcode(scan) == IrOpcode.ArrayGet && body.resolve(body.operand(scan, 0)) == array) {
 				var slot = constIntValue(body, body.resolve(body.operand(scan, 1)));
-				if (slot >= 0 && slot < len)
+				if (slot >= 0 && slot < finalLen)
 					fieldRead[slot] = true;
 			}
 			scan = body.nextRow(scan);
 		}
-		IrPassScratch.filledInts(currentVal, len, -1);
-		IrPassScratch.filledInts(zeros, len, -1);
+		IrPassScratch.filledInts(currentVal, finalLen, -1);
+		IrPassScratch.filledInts(zeros, finalLen, -1);
 		zeroBlock = home;
 		zeroAnchor = body.previousRow(allocation);
-		var arrayName = body.valueName(array), provenance = body.position(allocation), sizeVal = -1;
+		var arrayName = body.valueName(array),
+			provenance = body.position(allocation),
+			curLen = initLen,
+			sizeVal = -1,
+			sizeValLen = -1,
+			falseVal = -1;
 		var row = body.nextRow(allocation);
 		body.removeRow(home, allocation);
 		while (row >= 0) {
@@ -1236,20 +1944,45 @@ class IrBodyEscapeSroa {
 					IrValueId.of(known >= 0 ? known : zeroForElement(slot, element, arrayName, provenance)));
 				body.removeRow(home, row);
 			} else if (opcode == IrOpcode.ArraySize && body.resolve(body.operand(row, 0)) == array) {
-				if (sizeVal < 0)
-					sizeVal = emitArrayLength(len, arrayName, provenance);
+				if (sizeVal < 0 || sizeValLen != curLen) {
+					sizeVal = emitArrayLength(curLen, arrayName, provenance);
+					sizeValLen = curLen;
+				}
 				body.alias(body.output(row), IrValueId.of(sizeVal));
+				body.removeRow(home, row);
+			} else if (opcode == IrOpcode.Call && isArrayPushSymbol(body.aux(row))
+				&& body.operandCount(row) == 2 && body.resolve(body.operand(row, 0)) == array) {
+				var slot = curLen;
+				curLen++;
+				var value = body.resolve(body.operand(row, 1));
+				if (fieldRead[slot])
+					value = normalizeStoreType(home, row, value, element, null);
+				currentVal[slot] = value;
+				var out = body.output(row);
+				if (out.exists()) {
+					if (sizeVal < 0 || sizeValLen != curLen) {
+						sizeVal = emitArrayLength(curLen, arrayName, provenance);
+						sizeValLen = curLen;
+					}
+					body.alias(out, IrValueId.of(sizeVal));
+				}
 				body.removeRow(home, row);
 			} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
 				&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == array) {
+				body.removeRow(home, row);
+			} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
+				&& (body.resolve(body.operand(row, 0)) == array || body.resolve(body.operand(row, 1)) == array)) {
+				if (falseVal < 0)
+					falseVal = emitFalse(arrayName, provenance);
+				body.alias(body.output(row), IrValueId.of(falseVal));
 				body.removeRow(home, row);
 			}
 			row = next;
 		}
 	}
 
-	/** Multi-block SSA construction for fixed-size `__array_alloc_*` SRoA (dominance-frontier phis + renaming). */
-	function replaceArrayMultiBlock(array:IrValueId, home:Int, allocation:Int, len:Int):Bool {
+	/** Multi-block SSA construction for fixed-size `__array_alloc_*` SRoA (with optional home-block pushes). */
+	function replaceArrayMultiBlock(array:IrValueId, home:Int, allocation:Int, initLen:Int, len:Int):Bool {
 		var body = requireBody(),
 			graph = prepareGraph(),
 			homeId = body.blockId(home),
@@ -1339,7 +2072,9 @@ class IrBodyEscapeSroa {
 		var arrayName = body.valueName(array),
 			provenance = body.position(allocation),
 			heldTypeId = body.typeId(IrTypeTools.valueType(element)),
-			sizeVal = -1;
+			sizeVal = -1,
+			sizeValLen = -1,
+			falseVal = -1;
 		for (index in 0...phiBlocks.length)
 			phiValues.push(body.newValue(arrayName + "." + phiFields[index], heldTypeId));
 		IrPassScratch.filledInts(zeros, len, -1);
@@ -1363,8 +2098,9 @@ class IrBodyEscapeSroa {
 			if (phis != null)
 				for (_ => phi in phis)
 					state[base + phiFields[phi]] = phiValues[phi];
-			var row = body.firstRow(block);
+			var row = body.firstRow(block), curLen = len;
 			if (id == homeId) {
+				curLen = initLen;
 				row = body.nextRow(allocation);
 				body.removeRow(block, allocation);
 			}
@@ -1385,12 +2121,37 @@ class IrBodyEscapeSroa {
 					}
 					body.removeRow(block, row);
 				} else if (opcode == IrOpcode.ArraySize && body.resolve(body.operand(row, 0)) == array) {
-					if (sizeVal < 0)
-						sizeVal = emitArrayLength(len, arrayName, provenance);
+					if (sizeVal < 0 || sizeValLen != curLen) {
+						sizeVal = emitArrayLength(curLen, arrayName, provenance);
+						sizeValLen = curLen;
+					}
 					body.alias(body.output(row), IrValueId.of(sizeVal));
+					body.removeRow(block, row);
+				} else if (id == homeId && opcode == IrOpcode.Call && isArrayPushSymbol(body.aux(row))
+					&& body.operandCount(row) == 2 && body.resolve(body.operand(row, 0)) == array) {
+					var slot = curLen;
+					curLen++;
+					var value = body.resolve(body.operand(row, 1));
+					if (fieldRead[slot])
+						value = normalizeStoreType(block, row, value, element, null);
+					state[base + slot] = value;
+					var out = body.output(row);
+					if (out.exists()) {
+						if (sizeVal < 0 || sizeValLen != curLen) {
+							sizeVal = emitArrayLength(curLen, arrayName, provenance);
+							sizeValLen = curLen;
+						}
+						body.alias(out, IrValueId.of(sizeVal));
+					}
 					body.removeRow(block, row);
 				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
 					&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == array) {
+					body.removeRow(block, row);
+				} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
+					&& (body.resolve(body.operand(row, 0)) == array || body.resolve(body.operand(row, 1)) == array)) {
+					if (falseVal < 0)
+						falseVal = emitFalse(arrayName, provenance);
+					body.alias(body.output(row), IrValueId.of(falseVal));
 					body.removeRow(block, row);
 				}
 				row = next;
@@ -1449,6 +2210,16 @@ class IrBodyEscapeSroa {
 		return value;
 	}
 
+	function emitFalse(name:String, provenance:IrPosition):Int {
+		var body = requireBody();
+		var value = body.newValue(name + ".isNull", body.typeId(Bool));
+		body.beginRow();
+		var row = body.endRow(IrOpcode.ConstBool, value, 0, provenance);
+		body.linkAfter(zeroBlock, zeroAnchor, row);
+		zeroAnchor = row;
+		return value;
+	}
+
 	function zeroForElement(slot:Int, declared:IrType, arrayName:String, provenance:IrPosition):Int {
 		var body = requireBody();
 		var known = zeros[slot];
@@ -1463,14 +2234,14 @@ class IrBodyEscapeSroa {
 		return value;
 	}
 
-	/** Replaces a non-escaping `MakeEnum` and all its `EnumIndex`/`EnumField` uses across any CFG. */
+	/** Replaces a non-escaping `MakeEnum` and all its `EnumIndex`/`EnumField`/`Equal(..., ConstNull)` uses across any CFG. */
 	function replaceEnum(enumVal:IrValueId, home:Int, allocation:Int):Void {
 		var body = requireBody(),
 			tag = body.auxInt(allocation, 1),
 			provenance = body.position(allocation);
 		enumUseBlocks.truncate(0);
 		enumUseRows.truncate(0);
-		var needsTag = false;
+		var needsTag = false, needsFalse = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -1481,24 +2252,39 @@ class IrBodyEscapeSroa {
 					enumUseRows.push(row);
 					if (opcode == IrOpcode.EnumIndex)
 						needsTag = true;
+				} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
+					&& (body.resolve(body.operand(row, 0)) == enumVal
+					|| body.resolve(body.operand(row, 1)) == enumVal)) {
+					enumUseBlocks.push(block);
+					enumUseRows.push(row);
+					needsFalse = true;
 				}
 				row = body.nextRow(row);
 			}
 		}
-		var tagValue = IrValueId.of(-1);
+		var tagValue = IrValueId.of(-1), falseValue = IrValueId.of(-1);
 		if (needsTag) {
 			tagValue = body.newValue(body.valueName(enumVal) + ".tag", body.typeId(I32));
 			body.beginRow();
 			var tagRow = body.endRow(IrOpcode.ConstInt, tagValue, tag, provenance);
 			body.linkBefore(home, allocation, tagRow);
 		}
+		if (needsFalse) {
+			falseValue = body.newValue(body.valueName(enumVal) + ".isNull", body.typeId(Bool));
+			body.beginRow();
+			var falseRow = body.endRow(IrOpcode.ConstBool, falseValue, 0, provenance);
+			body.linkBefore(home, allocation, falseRow);
+		}
 		for (index in 0...enumUseRows.length) {
 			var block = enumUseBlocks[index], row = enumUseRows[index];
-			if (body.opcode(row) == IrOpcode.EnumIndex) {
+			var opcode = body.opcode(row);
+			if (opcode == IrOpcode.EnumIndex) {
 				body.alias(body.output(row), tagValue);
-			} else {
+			} else if (opcode == IrOpcode.EnumField) {
 				var fieldIdx = body.auxInt(row, 1);
 				body.alias(body.output(row), body.resolve(body.operand(allocation, fieldIdx)));
+			} else {
+				body.alias(body.output(row), falseValue);
 			}
 			body.removeRow(block, row);
 		}
