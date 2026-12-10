@@ -1288,7 +1288,7 @@ class SemanticAssembly {
 		// program, such as an unpackaged `Path` shadowing `import nav.Path`.
 		// Unpackaged names wait until the current package's own types are in:
 		// in `package nav`, a plain `Path` is `nav.Path`, as in Haxe.
-		aliases.attach(nameIndex.dottedSourceAliases);
+		aliases.attachDotted(nameIndex.dottedSourceAliases);
 		var constructorTargets:Map<String, String> = [],
 			ambiguousConstructors:Map<String, Bool> = [];
 		for (imported in ast.imports) {
@@ -1356,8 +1356,8 @@ class SemanticAssembly {
 		if (packageTypes != null)
 			for (layer in packageTypes)
 				aliases.attach(layer);
-		aliases.attach(nameIndex.plainSourceAliases);
-		aliases.attach(nameIndex.preludeAliases);
+		aliases.attachPlain(nameIndex.plainSourceAliases);
+		aliases.attachPlain(nameIndex.preludeAliases);
 		ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, name);
 		// A type a root-package module declares beside its own is seen only where it is declared or imported.
 		for (subtype in nameIndex.rootModuleSubtypes)

@@ -13,10 +13,14 @@ class NominalInheritance {
 	public function substitutions(type:CompilerType):Map<String, CompilerType> {
 		var result:Map<String, CompilerType> = [];
 		switch type {
-			case TInstance(Class, name, arguments) if (declarations.classes.exists(name.name)):
-				bind(declarations.classes.get(name.name).typeParameters, arguments, result);
-			case TInstance(Interface, name, arguments) if (declarations.interfaces.exists(name.name)):
-				bind(declarations.interfaces.get(name.name).typeParameters, arguments, result);
+			case TInstance(Class, name, arguments):
+				var decl = declarations.classes.getById(name.symbol);
+				if (decl != null)
+					bind(decl.typeParameters, arguments, result);
+			case TInstance(Interface, name, arguments):
+				var decl = declarations.interfaces.getById(name.symbol);
+				if (decl != null)
+					bind(decl.typeParameters, arguments, result);
 			default:
 		}
 		return result;
@@ -26,8 +30,11 @@ class NominalInheritance {
 
 	public function parents(type:CompilerType):Array<CompilerType> {
 		switch type {
-			case TInstance(Class, name, arguments) if (declarations.classes.exists(name.name)):
-				var decl = declarations.classes.get(name.name), base = decl.base;
+			case TInstance(Class, name, arguments):
+				var decl = declarations.classes.getById(name.symbol);
+				if (decl == null)
+					return EMPTY_PARENTS;
+				var base = decl.base;
 				if (base == null && decl.interfaces.length == 0)
 					return EMPTY_PARENTS;
 				var result:Array<CompilerType> = [],
@@ -43,9 +50,9 @@ class NominalInheritance {
 						result.push(resolved);
 				}
 				return result;
-			case TInstance(Interface, name, arguments) if (declarations.interfaces.exists(name.name)):
-				var decl = declarations.interfaces.get(name.name);
-				if (decl.bases.length == 0)
+			case TInstance(Interface, name, arguments):
+				var decl = declarations.interfaces.getById(name.symbol);
+				if (decl == null || decl.bases.length == 0)
 					return EMPTY_PARENTS;
 				var result:Array<CompilerType> = [],
 					subs = arguments.length == 0 ? null : substitutions(type);

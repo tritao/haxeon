@@ -21,6 +21,9 @@ import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationReads;
 import compiler.semantic.DeclarationTable;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 
 /** Stable category used to identify a source declaration semantically. */
 enum abstract DeclarationKind(String) {
@@ -66,10 +69,12 @@ class DeclarationId {
 
 	public final name:String;
 	public final index:Int;
+	public final symbol:SymbolId;
 
-	function new(name:String, index:Int) {
+	function new(name:String, index:Int, symbol:SymbolId) {
 		this.name = name;
 		this.index = index;
+		this.symbol = symbol;
 	}
 
 	/** The id of `name`, made the first time the name is seen. */
@@ -77,7 +82,7 @@ class DeclarationId {
 		lock.acquire();
 		var id = byName.get(name);
 		if (id == null) {
-			id = new DeclarationId(name, count++);
+			id = new DeclarationId(name, count++, SymbolTable.intern(name));
 			byName.set(name, id);
 		}
 		lock.release();
@@ -577,17 +582,19 @@ class DeclarationIndex {
 			throw new InternalError("Missing AST program");
 		typeEntries = [];
 		aliases = new DeclarationTable<AstTypeAlias>(FactAspect.Shape, FactAspect.Shape,
-			DeclarationFacts.KIND_ALIASES);
-		enums = new DeclarationTable<AstEnum>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_ENUMS);
+			DeclarationFacts.KIND_ALIASES, null, true);
+		enums = new DeclarationTable<AstEnum>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_ENUMS, null,
+			true);
 		abstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
-			DeclarationFacts.KIND_ABSTRACTS);
+			DeclarationFacts.KIND_ABSTRACTS, null, true);
 		enumAbstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
-			DeclarationFacts.KIND_ENUM_ABSTRACTS);
+			DeclarationFacts.KIND_ENUM_ABSTRACTS, null, true);
 		enumAbstractList = [];
 		abstractEqualityOperators = [];
 		interfaces = new DeclarationTable<AstInterface>(FactAspect.Shape, FactAspect.Shape,
-			DeclarationFacts.KIND_INTERFACES);
-		classes = new DeclarationTable<AstClass>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_CLASSES);
+			DeclarationFacts.KIND_INTERFACES, null, true);
+		classes = new DeclarationTable<AstClass>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_CLASSES,
+			null, true);
 		symbols = [];
 		typeConstraints = [];
 		typeParametersByOwner = [];
@@ -1919,17 +1926,17 @@ class DeclarationIndex {
 	 * interface `owner` inherits from, so it does not depend on what was validated first.
 	 */
 	public function contractBorrowed(owner:String, name:String, index:Int):Null<String> {
-		var visited:Map<String, Bool> = [], pending = inheritance.parents(declaredInstance(owner));
+		var visited = new SymbolMap<Bool>(), pending = inheritance.parents(declaredInstance(owner));
 		while (pending.length > 0) {
 			var parent = pending.shift();
 			switch parent {
 				case TInstance(_, parentName, _):
-					if (visited.exists(parentName.name))
+					if (visited.exists(parentName.symbol))
 						continue;
-					visited.set(parentName.name, true);
-					var methods = classes.exists(parentName.name)
-						? classes.get(parentName.name).methods : interfaces.exists(parentName.name)
-						? interfaces.get(parentName.name).methods : null;
+					visited.set(parentName.symbol, true);
+					var methods = classes.existsById(parentName.symbol)
+						? classes.getById(parentName.symbol).methods : interfaces.existsById(parentName.symbol)
+						? interfaces.getById(parentName.symbol).methods : null;
 					if (methods != null)
 						for (method in methods)
 							if (method.name == name && !method.isStatic && index < method.arguments.length

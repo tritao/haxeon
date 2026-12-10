@@ -30,9 +30,19 @@ typedef ModuleNamespaceUse = {
  * `attach` must be called at the point where the names would have been copied in.
  */
 class AliasTable {
+	static inline final SMALL_LOCAL_LIMIT = 8;
+	static inline final LAYER_ANY = 0;
+	static inline final LAYER_DOTTED = 1;
+	static inline final LAYER_PLAIN = 2;
+
 	final parent:Null<AliasTable>;
-	final layers:Array<Map<String, String>> = [];
-	final local:Map<String, String> = [];
+	var layers:Null<Array<Map<String, String>>> = null;
+	var layerKinds:Null<Array<Int>> = null;
+	var localKey0:Null<String> = null;
+	var localVal0:Null<String> = null;
+	var localKeys:Null<Array<String>> = null;
+	var localValues:Null<Array<String>> = null;
+	var localMap:Null<Map<String, String>> = null;
 	var removed:Null<Map<String, Bool>> = null;
 
 	/** Where each module-level variable is stored (ModuleFields): `pack.Mod.x` => `pack.Mod$fields.x`; shared, read-only. */
@@ -47,7 +57,11 @@ class AliasTable {
 		patternConstants = constants;
 
 	public function isPatternConstant(path:String):Bool {
-		var constants = nearest(table -> table.patternConstants);
+		var constants = patternConstants, table = parent;
+		while (constants == null && table != null) {
+			constants = table.patternConstants;
+			table = table.parent;
+		}
 		return constants != null && constants.exists(path);
 	}
 
@@ -65,38 +79,170 @@ class AliasTable {
 
 	/** Adds a shared, read-only map after the layers attached so far. */
 	public function attach(layer:Map<String, String>):Void
-		layers.push(layer);
+		attachWithKind(layer, LAYER_ANY);
+
+	/** Adds a shared, read-only map whose keys all contain `.`, skipped when looking up plain names. */
+	public function attachDotted(layer:Map<String, String>):Void
+		attachWithKind(layer, LAYER_DOTTED);
+
+	/** Adds a shared, read-only map whose keys never contain `.`, skipped when looking up dotted names. */
+	public function attachPlain(layer:Map<String, String>):Void
+		attachWithKind(layer, LAYER_PLAIN);
+
+	function attachWithKind(layer:Map<String, String>, kind:Int):Void {
+		var list = layers;
+		if (list == null) {
+			layers = [layer];
+			layerKinds = [kind];
+		} else {
+			list.push(layer);
+			layerKinds.push(kind);
+		}
+	}
 
 	public function get(name:String):Null<String> {
-		var value = local.get(name);
-		if (value != null)
-			return value;
-		if (removed != null && removed.exists(name))
-			return null;
-		for (layer in layers) {
-			value = layer.get(name);
-			if (value != null)
-				return value;
+		var table:Null<AliasTable> = this;
+		var hasDot = -1;
+		while (table != null) {
+			var k0 = table.localKey0;
+			if (k0 != null) {
+				if (k0 == name)
+					return table.localVal0;
+			} else {
+				var map = table.localMap;
+				if (map != null) {
+					var value = map.get(name);
+					if (value != null)
+						return value;
+				} else {
+					var keys = table.localKeys;
+					if (keys != null) {
+						var values = table.localValues;
+						for (i in 0...keys.length)
+							if (keys[i] == name)
+								return values[i];
+					}
+				}
+			}
+			var hidden = table.removed;
+			if (hidden != null && hidden.exists(name))
+				return null;
+			var tableLayers = table.layers;
+			if (tableLayers != null) {
+				var kinds = table.layerKinds;
+				for (i in 0...tableLayers.length) {
+					var kind = kinds[i];
+					if (kind != LAYER_ANY) {
+						if (hasDot < 0)
+							hasDot = name.indexOf(".") >= 0 ? 1 : 0;
+						if ((kind == LAYER_DOTTED && hasDot == 0) || (kind == LAYER_PLAIN && hasDot == 1))
+							continue;
+					}
+					var value = tableLayers[i].get(name);
+					if (value != null)
+						return value;
+				}
+			}
+			table = table.parent;
 		}
-		return parent == null ? null : parent.get(name);
+		return null;
 	}
 
 	public function exists(name:String):Bool
 		return get(name) != null;
 
 	public function set(name:String, target:String):Void {
-		local.set(name, target);
+		var map = localMap;
+		if (map != null) {
+			map.set(name, target);
+		} else {
+			var keys = localKeys;
+			if (keys == null) {
+				var k0 = localKey0;
+				if (k0 == null || k0 == name) {
+					localKey0 = name;
+					localVal0 = target;
+				} else {
+					localKeys = [k0, name];
+					localValues = [localVal0, target];
+					localKey0 = null;
+					localVal0 = null;
+				}
+			} else {
+				var values = localValues;
+				var found = false;
+				for (i in 0...keys.length)
+					if (keys[i] == name) {
+						values[i] = target;
+						found = true;
+						break;
+					}
+				if (!found) {
+					if (keys.length < SMALL_LOCAL_LIMIT) {
+						keys.push(name);
+						values.push(target);
+					} else {
+						map = [];
+						for (i in 0...keys.length)
+							map.set(keys[i], values[i]);
+						map.set(name, target);
+						localMap = map;
+						localKeys = null;
+						localValues = null;
+					}
+				}
+			}
+		}
 		if (removed != null)
 			removed.remove(name);
 	}
 
 	/** Whether this table sets `name` itself (a module's own declaration, an import's marker), not through a layer or parent. */
-	public function setsOwn(name:String):Bool
-		return local.exists(name);
+	public function setsOwn(name:String):Bool {
+		var k0 = localKey0;
+		if (k0 != null)
+			return k0 == name;
+		var map = localMap;
+		if (map != null)
+			return map.exists(name);
+		var keys = localKeys;
+		if (keys != null)
+			for (i in 0...keys.length)
+				if (keys[i] == name)
+					return true;
+		return false;
+	}
 
 	/** Hides `name` from this table, however it would otherwise resolve. */
 	public function remove(name:String):Void {
-		local.remove(name);
+		var k0 = localKey0;
+		if (k0 != null) {
+			if (k0 == name) {
+				localKey0 = null;
+				localVal0 = null;
+			}
+		} else {
+			var map = localMap;
+			if (map != null) {
+				map.remove(name);
+			} else {
+				var keys = localKeys;
+				if (keys != null) {
+					var values = localValues;
+					for (i in 0...keys.length)
+						if (keys[i] == name) {
+							var last = keys.length - 1;
+							if (i != last) {
+								keys[i] = keys[last];
+								values[i] = values[last];
+							}
+							keys.pop();
+							values.pop();
+							break;
+						}
+				}
+			}
+		}
 		if (!exists(name))
 			return;
 		if (removed == null)
@@ -142,21 +288,13 @@ class AliasTable {
 
 	/** Records `use` where `recordNamespaceUses` asked, if anything did. */
 	public function noteNamespaceUse(use:ModuleNamespaceUse):Void {
-		var uses = nearest(table -> table.namespaceUses);
-		if (uses != null)
-			uses.push(use);
-	}
-
-	/** What `read` gives for this table or, when that is null, the nearest enclosing table it is not null for. */
-	function nearest<T>(read:AliasTable->Null<T>):Null<T> {
-		var table:Null<AliasTable> = this;
-		while (table != null) {
-			var value = read(table);
-			if (value != null)
-				return value;
+		var uses = namespaceUses, table = parent;
+		while (uses == null && table != null) {
+			uses = table.namespaceUses;
 			table = table.parent;
 		}
-		return null;
+		if (uses != null)
+			uses.push(use);
 	}
 
 	/**

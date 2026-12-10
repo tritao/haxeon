@@ -406,7 +406,7 @@ class TypeRelations {
 					found;
 				}
 			case TInstance(NominalKind.Class, name, arguments) if (isStruct(type)):
-				var declaration = declarations.classes.get(name.name);
+				var declaration = declarations.classes.getById(name.symbol);
 				var key = "struct:" + name,
 					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type);
 				if (declaration == null) null;
@@ -451,7 +451,7 @@ class TypeRelations {
 					found;
 				}
 			case TInstance(NominalKind.Enum, name, arguments):
-				var declaration = declarations.enums.get(name.name);
+				var declaration = declarations.enums.getById(name.symbol);
 				var key = "enum:" + name.name,
 					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type);
 				if (declaration == null) null;
@@ -614,7 +614,7 @@ class TypeRelations {
 						default: false;
 					}) && satisfiesConstraint(element, expected);
 				case TInstance(NominalKind.Enum, name, _):
-					var declaration = declarations.enums.get(name.name);
+					var declaration = declarations.enums.getById(name.symbol);
 					if (declaration == null)
 						return false;
 					var hasPayload = false;

@@ -10,7 +10,7 @@ class AbstractForwarding {
 	public static function classStorage(session:TypingSession, type:CompilerType, member:String):Null<CompilerType> {
 		return switch type {
 			case TAbstract(name, _, underlying):
-				var declaration = session.declarations.abstracts.get(name.name);
+				var declaration = session.declarations.abstracts.getById(name.symbol);
 				if (declaration == null || !allowed(declaration, member)) null;
 				else switch underlying {
 					case TInstance(Class, _, _): underlying;
@@ -24,7 +24,7 @@ class AbstractForwarding {
 			member:Null<String>):Null<CompilerType> {
 		return switch type {
 			case TAbstract(name, _, underlying):
-				var declaration = session.declarations.abstracts.get(name.name);
+				var declaration = session.declarations.abstracts.getById(name.symbol);
 				if (declaration == null || !allowed(declaration, member)) null;
 				else switch underlying {
 					case TArray(_): underlying;
@@ -39,7 +39,7 @@ class AbstractForwarding {
 			member:Null<String>):Null<CompilerType> {
 		return switch type {
 			case TAbstract(name, _, underlying):
-				var declaration = session.declarations.abstracts.get(name.name);
+				var declaration = session.declarations.abstracts.getById(name.symbol);
 				if (declaration == null || !allowed(declaration, member)) null;
 				else switch underlying {
 					case TMap(_, _): underlying;
@@ -56,7 +56,7 @@ class AbstractForwarding {
 	 */
 	public static function accessMethod(session:TypingSession, type:CompilerType, store:Bool):Null<String> {
 		var declaration = switch type {
-			case TAbstract(name, _, _): session.declarations.abstracts.get(name.name);
+			case TAbstract(name, _, _): session.declarations.abstracts.getById(name.symbol);
 			default: null;
 		};
 		if (declaration == null)

@@ -147,12 +147,12 @@ class IterationProtocol {
 			case TInstance(kind, owner, _) if (kind == NominalKind.Class || kind == NominalKind.Interface):
 				var methods:Array<compiler.syntax.Ast.AstFunction>;
 				if (kind == NominalKind.Class) {
-					var declaration = declarations.classes.get(owner.name);
+					var declaration = declarations.classes.getById(owner.symbol);
 					if (declaration == null)
 						return null;
 					methods = declaration.methods;
 				} else {
-					var declaration = declarations.interfaces.get(owner.name);
+					var declaration = declarations.interfaces.getById(owner.symbol);
 					if (declaration == null)
 						return null;
 					methods = declaration.methods;
@@ -168,7 +168,7 @@ class IterationProtocol {
 						};
 					}
 				if (kind == NominalKind.Class) {
-					var declaration = declarations.classes.get(owner.name);
+					var declaration = declarations.classes.getById(owner.symbol);
 					if (declaration != null)
 						for (field in declaration.fields)
 							if (field.name == name && !field.isStatic)
@@ -292,7 +292,7 @@ class IterationProtocol {
 	 */
 	public static function declaredBy(declarations:DeclarationIndex, type:CompilerType, keyValue:Bool):Null<String> {
 		var declaration = switch type {
-			case TAbstract(name, _, _): declarations.abstracts.get(name.name);
+			case TAbstract(name, _, _): declarations.abstracts.getById(name.symbol);
 			default: null;
 		}, method = keyValue ? "keyValueIterator" : "iterator";
 		if (declaration != null)

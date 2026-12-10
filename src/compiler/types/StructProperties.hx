@@ -60,7 +60,7 @@ class StructProperties {
 	public static function isTagEnum(declarations:DeclarationIndex, type:CompilerType):Bool {
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = declarations.enums.get(name.name);
+				var declaration = declarations.enums.getById(name.symbol);
 				declaration != null && !Lambda.exists(declaration.cases, constructor -> constructor.params.length != 0);
 			case TNullable(inner): isTagEnum(declarations, inner);
 			default: false;
@@ -89,11 +89,11 @@ class StructProperties {
 			case TAbstract(_, _, representation):
 				evaluateAt(declarations, representation, path, visiting);
 			case TInstance(NominalKind.Class, name, _):
-				var declaration = declarations.classes.get(name.name);
+				var declaration = declarations.classes.getById(name.symbol);
 				if (declaration == null || !isValueDeclaration(declaration)) invalid(path)
 				else evaluateDeclaration(declarations, declaration, path, visiting);
 			case TInstance(NominalKind.NativeValue, name, _):
-				var declaration = declarations.classes.get(name.name);
+				var declaration = declarations.classes.getById(name.symbol);
 				if (declaration == null) invalid(path) else evaluateDeclaration(declarations, declaration, path,
 					visiting);
 			case TNativeScalar(name):

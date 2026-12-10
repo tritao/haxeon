@@ -73,7 +73,9 @@ typedef LocalBinding = {
 private class ScopeDefinitions {
 	static inline final SCAN_LIMIT = 8;
 
-	public final valueList:Array<LocalBinding> = [];
+	/** Inline storage when this scope defines a single local (avoids allocating `valueList`). */
+	var first:Null<LocalBinding> = null;
+	var valueList:Null<Array<LocalBinding>> = null;
 
 	var byName:Null<Map<String, LocalBinding>> = null;
 
@@ -83,20 +85,47 @@ private class ScopeDefinitions {
 	public function new() {}
 
 	public function named(name:String):Null<LocalBinding> {
+		var single = first;
+		if (single != null)
+			return single.source == name ? single : null;
 		var map = byName;
 		if (map != null)
 			return map.get(name);
-		for (value in valueList)
+		var list = valueList;
+		if (list == null)
+			return null;
+		if (list.length > SCAN_LIMIT) {
+			map = [];
+			for (each in list)
+				map.set(each.source, each);
+			byName = map;
+			return map.get(name);
+		}
+		for (value in list)
 			if (value.source == name)
 				return value;
 		return null;
 	}
 
 	public function withLocal(local:TypedLocal):Null<LocalBinding> {
+		var single = first;
+		if (single != null)
+			return single.local == local ? single : null;
 		var map = byLocal;
 		if (map != null)
 			return map.get(local);
-		for (value in valueList)
+		var list = valueList;
+		if (list == null)
+			return null;
+		if (list.length > SCAN_LIMIT) {
+			map = [];
+			for (each in list)
+				if (!map.exists(each.local))
+					map.set(each.local, each);
+			byLocal = map;
+			return map.get(local);
+		}
+		for (value in list)
 			if (value.local == local)
 				return value;
 		return null;
@@ -104,23 +133,162 @@ private class ScopeDefinitions {
 
 	/** Adds `value`, whose name this scope does not define yet. */
 	public function add(value:LocalBinding):Void {
-		valueList.push(value);
-		var names = byName, locals = byLocal;
-		if (names != null && locals != null) {
-			names.set(value.source, value);
-			if (!locals.exists(value.local))
-				locals.set(value.local, value);
-		} else if (valueList.length > SCAN_LIMIT) {
-			names = [];
-			locals = [];
-			for (each in valueList) {
-				names.set(each.source, each);
-				if (!locals.exists(each.local))
-					locals.set(each.local, each);
+		var list = valueList;
+		if (list == null) {
+			var single = first;
+			if (single == null) {
+				first = value;
+				return;
 			}
-			byName = names;
-			byLocal = locals;
+			valueList = [single, value];
+			first = null;
+			return;
 		}
+		list.push(value);
+		var names = byName;
+		if (names != null)
+			names.set(value.source, value);
+		var locals = byLocal;
+		if (locals != null && !locals.exists(value.local))
+			locals.set(value.local, value);
+	}
+
+	public function findCaptured(field:String, captures:Map<TypedLocal, Bool>):Null<LocalBinding> {
+		var single = first;
+		if (single != null)
+			return single.source == field && captures.exists(single.local) ? single : null;
+		var list = valueList;
+		if (list != null)
+			for (value in list)
+				if (value.source == field && captures.exists(value.local))
+					return value;
+		return null;
+	}
+
+	public function appendTo(result:Array<LocalBinding>):Void {
+		var single = first;
+		if (single != null) {
+			result.push(single);
+			return;
+		}
+		var list = valueList;
+		if (list != null)
+			for (binding in list)
+				result.push(binding);
+	}
+}
+
+/**
+ * Locals assigned in one scope. Most scopes assign a few locals, so flat parallel arrays avoid allocating an
+ * `ObjectMap` and its iterators; a scope with more than `SCAN_LIMIT` promotes to a map.
+ */
+private class ScopeAssigned {
+	static inline final SCAN_LIMIT = 8;
+
+	var local0:Null<TypedLocal> = null;
+	var value0:Bool = false;
+	var locals:Null<Array<TypedLocal>> = null;
+	var values:Null<Array<Bool>> = null;
+	var map:Null<Map<TypedLocal, Bool>> = null;
+
+	public function new() {}
+
+	public function set(local:TypedLocal, value:Bool):Void {
+		var m = map;
+		if (m != null) {
+			m.set(local, value);
+			return;
+		}
+		var list = locals;
+		if (list == null) {
+			var first = local0;
+			if (first == null || first == local) {
+				local0 = local;
+				value0 = value;
+				return;
+			}
+			locals = [first, local];
+			values = [value0, value];
+			local0 = null;
+			return;
+		}
+		var vals = values;
+		for (i in 0...list.length)
+			if (list[i] == local) {
+				vals[i] = value;
+				return;
+			}
+		if (list.length < SCAN_LIMIT) {
+			list.push(local);
+			vals.push(value);
+		} else {
+			m = [];
+			for (i in 0...list.length)
+				m.set(list[i], vals[i]);
+			m.set(local, value);
+			map = m;
+			locals = null;
+			values = null;
+		}
+	}
+
+	/** Returns `1` if assigned true, `0` if assigned false, `-1` if absent. */
+	public function lookup(local:TypedLocal):Int {
+		var first = local0;
+		if (first != null)
+			return first == local ? (value0 ? 1 : 0) : -1;
+		var m = map;
+		if (m != null)
+			return m.exists(local) ? (m.get(local) ? 1 : 0) : -1;
+		var list = locals;
+		if (list != null) {
+			var vals = values;
+			for (i in 0...list.length)
+				if (list[i] == local)
+					return vals[i] ? 1 : 0;
+		}
+		return -1;
+	}
+
+	public function collectInto(out:Array<TypedLocal>, seen:Null<Map<TypedLocal, Bool>>):Null<Map<TypedLocal, Bool>> {
+		var first = local0;
+		if (first != null)
+			return addUnique(out, seen, first);
+		var m = map;
+		if (m != null) {
+			for (local in m.keys())
+				seen = addUnique(out, seen, local);
+			return seen;
+		}
+		var list = locals;
+		if (list != null)
+			for (local in list)
+				seen = addUnique(out, seen, local);
+		return seen;
+	}
+
+	static function addUnique(out:Array<TypedLocal>, seen:Null<Map<TypedLocal, Bool>>,
+			local:TypedLocal):Null<Map<TypedLocal, Bool>> {
+		if (seen != null) {
+			if (!seen.exists(local)) {
+				seen.set(local, true);
+				out.push(local);
+			}
+			return seen;
+		}
+		for (existing in out)
+			if (existing == local)
+				return null;
+		if (out.length < SCAN_LIMIT) {
+			out.push(local);
+			return null;
+		}
+		var promoted:Map<TypedLocal, Bool> = [];
+		for (existing in out)
+			promoted.set(existing, true);
+		promoted.set(local, true);
+		out.push(local);
+		return promoted;
 	}
 }
 
@@ -195,7 +363,7 @@ class Scope {
 	var definitions:Null<ScopeDefinitions> = null;
 
 	/** Locals assigned in this scope: its own and its parents'. */
-	var assigned:Null<Map<TypedLocal, Bool>> = null;
+	var assigned:Null<ScopeAssigned> = null;
 
 	var captured:Null<ScopeCaptures> = null;
 	var mapKeySources:Null<Map<TypedLocal, TypedExpression>> = null;
@@ -209,10 +377,10 @@ class Scope {
 		return current;
 	}
 
-	function ownAssigned():Map<TypedLocal, Bool> {
+	function ownAssigned():ScopeAssigned {
 		var current = assigned;
 		if (current == null) {
-			current = [];
+			current = new ScopeAssigned();
 			assigned = current;
 		}
 		return current;
@@ -262,10 +430,11 @@ class Scope {
 		var scope:Null<Scope> = this;
 		while (scope != null) {
 			var own = scope.captured, values = scope.definitions;
-			if (own != null && values != null)
-				for (value in values.valueList)
-					if (value.source == field && own.captures.exists(value.local))
-						return value;
+			if (own != null && values != null) {
+				var found = values.findCaptured(field, own.captures);
+				if (found != null)
+					return found;
+			}
 			scope = scope.parent;
 		}
 		return null;
@@ -276,18 +445,35 @@ class Scope {
 	 * constructor binds when a local of that name is visible, rather than being read as an enum abstract's value.
 	 */
 	public function hasVisibleLocal(name:String):Bool {
-		for (value in visibleValues())
-			if (value.source == name)
+		var scope:Null<Scope> = this;
+		while (scope != null) {
+			var own = scope.definitions;
+			if (own != null && own.named(name) != null)
 				return true;
+			scope = scope.parent;
+		}
 		return false;
 	}
 
 	/** The visible bindings, the innermost of each name, innermost first. */
 	public function visibleBindings():Array<LocalBinding> {
 		var values = visibleValues(),
-			seen:Map<String, Bool> = [],
 			result:Array<LocalBinding> = [],
 			index = values.length;
+		if (index <= 8) {
+			while (index > 0) {
+				var value = values[--index], duplicate = false;
+				for (existing in result)
+					if (existing.source == value.source) {
+						duplicate = true;
+						break;
+					}
+				if (!duplicate)
+					result.push(value);
+			}
+			return result;
+		}
+		var seen:Map<String, Bool> = [];
 		while (index > 0) {
 			var value = values[--index];
 			if (seen.exists(value.source))
@@ -487,7 +673,8 @@ class Scope {
 			assumeAllAssigned();
 			return;
 		}
-		var assignedLocals:Null<Map<TypedLocal, Bool>> = null,
+		var assignedLocals:Null<Array<TypedLocal>> = null,
+			assignedSeen:Null<Map<TypedLocal, Bool>> = null,
 			factKeys:Null<Map<FlowPlace, Bool>> = null,
 			forgotWholesale = false;
 		for (path in paths) {
@@ -496,12 +683,11 @@ class Scope {
 				if (current == null)
 					throw new InternalError('Scope.join: a path is not this scope or below it');
 				var ownAssignments = current.assigned;
-				if (ownAssignments != null)
-					for (local in ownAssignments.keys()) {
-						if (assignedLocals == null)
-							assignedLocals = [];
-						assignedLocals.set(local, true);
-					}
+				if (ownAssignments != null) {
+					if (assignedLocals == null)
+						assignedLocals = [];
+					assignedSeen = ownAssignments.collectInto(assignedLocals, assignedSeen);
+				}
 				if (!current.facts.recordsNothing()) {
 					if (factKeys == null)
 						factKeys = [];
@@ -512,7 +698,7 @@ class Scope {
 			}
 		}
 		if (assignedLocals != null)
-			for (local in assignedLocals.keys()) {
+			for (local in assignedLocals) {
 				if (isAssignedLocal(local) || resolveLocal(local) == null)
 					continue;
 				var allAssigned = true;
@@ -715,19 +901,31 @@ class Scope {
 	}
 
 	function resolveLocal(local:TypedLocal):Null<LocalBinding> {
-		var own = definitions, found = own == null ? null : own.withLocal(local);
-		if (found != null)
-			return found;
-		var outer = parent;
-		return outer == null ? null : outer.resolveLocal(local);
+		var scope:Null<Scope> = this;
+		while (scope != null) {
+			var own = scope.definitions;
+			if (own != null) {
+				var found = own.withLocal(local);
+				if (found != null)
+					return found;
+			}
+			scope = scope.parent;
+		}
+		return null;
 	}
 
 	function isAssignedLocal(local:TypedLocal):Bool {
-		var own = assigned;
-		if (own != null && own.exists(local))
-			return own.get(local);
-		var outer = parent;
-		return outer != null && outer.isAssignedLocal(local);
+		var scope:Null<Scope> = this;
+		while (scope != null) {
+			var own = scope.assigned;
+			if (own != null) {
+				var status = own.lookup(local);
+				if (status >= 0)
+					return status == 1;
+			}
+			scope = scope.parent;
+		}
+		return false;
 	}
 
 	/** `value` as this scope sees it: its flow-refined type, or the declared one. */
@@ -764,7 +962,29 @@ class Scope {
 			if (isPrivateMap(value))
 				result.privateMaps.push(value.source);
 		}
-		var seen:Map<String, Bool> = [], index = values.length;
+		var index = values.length;
+		if (index <= 8) {
+			while (index > 0) {
+				var value = values[--index], duplicate = false;
+				for (existing in result.innermost)
+					if (existing.source == value.source) {
+						duplicate = true;
+						break;
+					}
+				if (duplicate)
+					continue;
+				result.innermost.push(value);
+				switch declaredTypeOf(value) {
+					case TArray(_):
+						result.arrays.push(value.source);
+					case TMap(TString, _), TMap(TInt, _):
+						result.primitiveMaps.push(value.source);
+					default:
+				}
+			}
+			return result;
+		}
+		var seen:Map<String, Bool> = [];
 		while (index > 0) {
 			var value = values[--index];
 			if (seen.exists(value.source))
@@ -794,12 +1014,9 @@ class Scope {
 		if (outer != null)
 			outer.addVisibleValues(result);
 		if (own != null)
-			for (binding in own.valueList)
-				result.push(binding);
+			own.appendTo(result);
 	}
 
-	function allocateLocalId():Int {
-		var outer = parent;
-		return outer == null ? nextLocalId++ : outer.allocateLocalId();
-	}
+	inline function allocateLocalId():Int
+		return root.nextLocalId++;
 }

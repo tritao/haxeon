@@ -10,6 +10,10 @@ import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
+import compiler.semantic.AliasTable;
+import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.DeclarationTable;
+import compiler.types.DeclarationIndex.DeclarationId;
 
 class SymbolTableMain {
 	static function assert(condition:Bool, message:String):Void {
@@ -280,6 +284,59 @@ class SymbolTableMain {
 		assert(index.inheritanceDepthId(extraSym) == 2, "inheritanceDepthId must rebuild when program.objects grows");
 	}
 
+	static function testFrontendTables():Void {
+		// AliasTable: lazy layers/local, small-local promotion (> 8), remove, and dotted/plain layer filtering.
+		var dottedLayer:Map<String, String> = ["pack.Mod" => "pack.Mod", "pack.Sub.Type" => "pack.Type"];
+		var plainLayer:Map<String, String> = ["Type" => "pack.Type", "String" => "std.String"];
+		var root = new AliasTable();
+		root.attachDotted(dottedLayer);
+		root.attachPlain(plainLayer);
+		assert(root.get("pack.Mod") == "pack.Mod", "dotted layer must resolve dotted name");
+		assert(root.get("Type") == "pack.Type", "plain layer must resolve plain name");
+		assert(root.get("Missing") == null, "missing plain name must return null");
+		assert(root.get("missing.Dotted") == null, "missing dotted name must return null");
+
+		// Child table with <= 8 local entries (inline array path) and removal.
+		var child = root.child();
+		assert(child.get("Type") == "pack.Type", "empty child must delegate to parent");
+		child.set("T", "T");
+		child.set("K", "K");
+		assert(child.setsOwn("T") && !child.setsOwn("Type"), "setsOwn must distinguish local vs inherited");
+		assert(child.get("T") == "T" && child.get("K") == "K", "small child local entries must resolve");
+		child.set("T", "T2");
+		assert(child.get("T") == "T2", "updating small local entry must overwrite");
+		child.remove("Type");
+		assert(child.get("Type") == null && root.get("Type") == "pack.Type",
+			"removing inherited entry must hide only in child");
+		child.set("Type", "local.Type");
+		assert(child.get("Type") == "local.Type", "re-setting removed entry must unhide it");
+
+		// Promote child local storage past SMALL_LOCAL_LIMIT (8) into localMap.
+		for (i in 0...12)
+			child.set('P$i', 'Param$i');
+		for (i in 0...12)
+			assert(child.get('P$i') == 'Param$i', 'promoted AliasTable entry P$i must resolve');
+		child.remove("P5");
+		assert(child.get("P5") == null, "removing promoted local entry must succeed");
+
+		// DeclarationId.symbol and DeclarationTable SymbolMap fast path.
+		var declId = DeclarationId.of("test.pkg.Widget");
+		assert(declId.symbol == SymbolTable.intern("test.pkg.Widget"), "DeclarationId.symbol must match SymbolTable");
+		var table = new DeclarationTable<DeclarationId>(FactAspect.Shape, FactAspect.Shape, "test", null, true);
+		table.set("test.pkg.Widget", declId);
+		assert(table.existsById(declId.symbol), "DeclarationTable.existsById must find registered entry");
+		assert(table.getById(declId.symbol) == declId, "DeclarationTable.getById must return registered value");
+		assert(table.headerById(declId.symbol) == declId, "DeclarationTable.headerById must return registered value");
+		assert(table.entryById(declId.symbol) == declId, "DeclarationTable.entryById must return registered value");
+		assert(table.hasById(declId.symbol), "DeclarationTable.hasById must return true");
+		var shared = table.withReads(null);
+		assert(shared.getById(declId.symbol) == declId, "withReads must share SymbolMap entries");
+		var copied = table.copy();
+		table.remove("test.pkg.Widget");
+		assert(!table.existsById(declId.symbol), "remove must clear SymbolMap entry");
+		assert(copied.getById(declId.symbol) == declId, "copy must remain independent after remove");
+	}
+
 	static function main():Void {
 		testNoneAndBasics();
 		testOverflowChunks();
@@ -287,6 +344,7 @@ class SymbolTableMain {
 		testSymbolMap();
 		testParallelInterning();
 		testIrProgramIndexSymbolLookups();
+		testFrontendTables();
 		Sys.println("PASS: SymbolTable and SymbolMap unit + concurrency checks succeeded");
 	}
 }

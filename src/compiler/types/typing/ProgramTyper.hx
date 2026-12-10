@@ -2210,7 +2210,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			case TAbstract(_, _, representation):
 				validateFiniteValueField(representation, visiting, complete);
 			case TInstance(NominalKind.Class, name, _) if (session.relations.isValueClass(type)):
-				var nested = session.declarations.classes.get(name.name);
+				var nested = session.declarations.classes.getById(name.symbol);
 				if (nested != null)
 					validateFiniteValueLayout(nested, visiting, complete);
 			default:

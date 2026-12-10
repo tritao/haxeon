@@ -1,5 +1,8 @@
 package compiler.semantic;
 
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.semantic.DeclarationFacts.FactAspect;
 
 /**
@@ -11,6 +14,7 @@ import compiler.semantic.DeclarationFacts.FactAspect;
  */
 class DeclarationTable<T> {
 	final entries:Map<String, T>;
+	final entriesById:Null<SymbolMap<T>>;
 	final aspect:FactAspect;
 	final presence:FactAspect;
 	final kind:String;
@@ -27,11 +31,110 @@ class DeclarationTable<T> {
 	/** Optional lazy materializer invoked before whole-table map access (`readAll`, `withoutReads`, `copy`). */
 	public var onReadAll:Null<Void->Void> = null;
 
-	public function new(aspect:FactAspect, presence:FactAspect, kind:String, ?over:Map<String, T>) {
+	public function new(aspect:FactAspect, presence:FactAspect, kind:String, ?over:Map<String, T>,
+			indexBySymbol:Bool = false, ?overById:SymbolMap<T>) {
 		entries = over == null ? [] : over;
+		if (overById != null) {
+			entriesById = overById;
+		} else if (indexBySymbol) {
+			var byId = new SymbolMap<T>();
+			if (over != null)
+				for (name => value in over)
+					byId.set(SymbolTable.intern(name), value);
+			entriesById = byId;
+		} else {
+			entriesById = null;
+		}
 		this.aspect = aspect;
 		this.presence = presence;
 		this.kind = kind;
+	}
+
+	/** Fast `SymbolId`-keyed lookup matching `get(id.name())` without hashing or comparing `String`s. */
+	public function getById(id:SymbolId):T {
+		var recorder = reads;
+		if (recorder != null && recorder.recording && !recorder.unitsOnly)
+			recorder.read(aspect, id.name());
+		var byId = entriesById;
+		if (byId == null)
+			return entry(id.name());
+		var found:Null<T> = byId.get(id);
+		if (found == null) {
+			var miss = onMiss;
+			if (miss != null) {
+				miss(id.name());
+				found = byId.get(id);
+			}
+		}
+		return cast found;
+	}
+
+	/** Fast `SymbolId`-keyed presence check matching `exists(id.name())`. */
+	public function existsById(id:SymbolId):Bool {
+		var recorder = reads;
+		if (recorder != null && recorder.recording && !recorder.unitsOnly)
+			recorder.read(presence, id.name());
+		var byId = entriesById;
+		if (byId == null)
+			return has(id.name());
+		if (byId.exists(id))
+			return true;
+		var miss = onMiss;
+		if (miss != null) {
+			miss(id.name());
+			return byId.exists(id);
+		}
+		return false;
+	}
+
+	/** Fast `SymbolId`-keyed header lookup matching `header(id.name())`. */
+	public function headerById(id:SymbolId):T {
+		var recorder = reads;
+		if (recorder != null && recorder.recording && !recorder.unitsOnly)
+			recorder.read(presence, id.name());
+		var byId = entriesById;
+		if (byId == null)
+			return entry(id.name());
+		var found:Null<T> = byId.get(id);
+		if (found == null) {
+			var miss = onMiss;
+			if (miss != null) {
+				miss(id.name());
+				found = byId.get(id);
+			}
+		}
+		return cast found;
+	}
+
+	/** Fast `SymbolId`-keyed lookup reading nothing, matching `entry(id.name())`. */
+	public function entryById(id:SymbolId):T {
+		var byId = entriesById;
+		if (byId == null)
+			return entry(id.name());
+		var found:Null<T> = byId.get(id);
+		if (found == null) {
+			var miss = onMiss;
+			if (miss != null) {
+				miss(id.name());
+				found = byId.get(id);
+			}
+		}
+		return cast found;
+	}
+
+	/** Fast `SymbolId`-keyed presence check reading nothing, matching `has(id.name())`. */
+	public function hasById(id:SymbolId):Bool {
+		var byId = entriesById;
+		if (byId == null)
+			return has(id.name());
+		if (byId.exists(id))
+			return true;
+		var miss = onMiss;
+		if (miss != null) {
+			miss(id.name());
+			return byId.exists(id);
+		}
+		return false;
 	}
 
 	/** The declaration named `name`, or null: typed as a map's lookup is, which the code that reads it checks. */
@@ -130,11 +233,22 @@ class DeclarationTable<T> {
 	public inline function loadedEntries():Map<String, T>
 		return entries;
 
-	public inline function set(name:String, value:T):Void
+	public inline function set(name:String, value:T):Void {
 		entries.set(name, value);
+		var byId = entriesById;
+		if (byId != null)
+			byId.set(SymbolTable.intern(name), value);
+	}
 
-	public inline function remove(name:String):Bool
+	public inline function remove(name:String):Bool {
+		var byId = entriesById;
+		if (byId != null) {
+			var sym = SymbolTable.known(name);
+			if (!sym.isNone())
+				byId.remove(sym);
+		}
 		return entries.remove(name);
+	}
 
 	/** The declarations as a map, read as a whole: what code that searches them all reads. */
 	public function readAll():Map<String, T> {
@@ -149,7 +263,7 @@ class DeclarationTable<T> {
 
 	/** A view over the same immutable `entries` map with its own read recorder, for parallel workers. */
 	public function withReads(reads:Null<DeclarationReads>):DeclarationTable<T> {
-		var made = new DeclarationTable<T>(aspect, presence, kind, entries);
+		var made = new DeclarationTable<T>(aspect, presence, kind, entries, false, entriesById);
 		made.reads = reads;
 		made.onMiss = onMiss;
 		made.onReadAll = onReadAll;
@@ -161,7 +275,8 @@ class DeclarationTable<T> {
 		var materializeAll = onReadAll;
 		if (materializeAll != null)
 			materializeAll();
-		var made = new DeclarationTable<T>(aspect, presence, kind);
+		var byIdCopy = entriesById == null ? null : entriesById.copy();
+		var made = new DeclarationTable<T>(aspect, presence, kind, null, false, byIdCopy);
 		for (name => value in entries)
 			made.entries.set(name, value);
 		made.reads = reads;
