@@ -407,8 +407,12 @@ class LanguageService {
 	var apiBuilder:Null<ApiModelBuilder> = null;
 
 	var apiBuilderProgram:Null<compiler.semantic.SemanticProgram> = null;
+	var apiBuilderDeclarations:Null<compiler.types.DeclarationIndex> = null;
 	final structuralIndex:Map<String, StructuralIndexEntry> = [];
 	var editorDefines:Map<String, String> = [];
+
+	/** Whether the most recent `analyze` call completed via the body-only/no-op fast path without changing any declaration. */
+	public var lastAnalysisBodyOnly(default, null):Bool = false;
 
 	/**
 	 * The standard library every configuration compiles with: the SDK's, which `haxeon lsp` and `haxeon lint` name
@@ -764,6 +768,8 @@ class LanguageService {
 
 	public function analyze(entryModule:String, ?token:CancellationToken,
 			?roots:Array<String>):compiler.Compiler.AnalysisResult {
+		lastAnalysisBodyOnly = false;
+		var previousSemantic = compiler.state.semanticProgram;
 		try {
 			if (PeakProbe.on())
 				PeakProbe.mark("lsp-analyze-start", entryModule + " loaded=" + Lambda.count(compiler.modules));
@@ -793,6 +799,7 @@ class LanguageService {
 				else compiler.analyze(entryModule, token, {
 					tolerateUnresolved: analysisOnly
 				});
+			lastAnalysisBodyOnly = previousSemantic != null && compiler.state.semanticProgram == previousSemantic;
 			// The closure typed whole with it (the workspace's own modules, not package code) has its diagnostics too: a
 			// dependent queued for diagnostics after an edit is usually in it, and analysing each again cost 2-3 s apiece.
 			if (roots == null || roots.length == 0) {
@@ -1573,10 +1580,11 @@ class LanguageService {
 			token.check();
 		var state = stateFor(path),
 			result:Array<CompletionItem> = [],
+			seen:Map<String, Bool> = [],
 			ast = state == null ? null : effectiveAst(state);
 		if (state == null || ast == null)
 			return completionResult(result);
-		state = ensureBodiesIndexed(state, token);
+		state = ensureBodiesIndexed(state, token, position);
 		var prefix = identifierPrefix(state.source, position);
 		var qualifier = memberQualifier(state.source, position),
 			model = effectiveSemanticModel(state),
@@ -1584,34 +1592,32 @@ class LanguageService {
 		var workspaceIndexIncomplete = false;
 		if (qualifier != null) {
 			if (semanticContext != null && semanticContext.receiver != null)
-				addInstanceMembers(semanticContext.receiver, prefix, result);
+				addInstanceMembers(semanticContext.receiver, prefix, result, seen);
 			if (state.ast == null && state.recoveredAst != null) {
 				var recoveredReceiver = recoveredQualifierType(state.recoveredAst, qualifier, position);
 				if (recoveredReceiver != null)
-					addInstanceMembers(recoveredReceiver, prefix, result);
+					addInstanceMembers(recoveredReceiver, prefix, result, seen);
 			}
+			for (enumDecl in ast.enums)
+				if (enumDecl.name == qualifier) {
+					for (caseDecl in enumDecl.cases)
+						if (prefix.length == 0 || StringTools.startsWith(caseDecl.name, prefix))
+							addMember(caseDecl.name, "enumCase",
+								'${enumDecl.name}.${caseDecl.name}(${[for (param in caseDecl.params) (param.optional ? "?" : "") + typeName(param.type)].join(",")})',
+								prefix, result, seen);
+					// Its static methods, and its static variables, which its storage class keeps (`TypeStatics`).
+					addEnumMembers(state, ast, enumDecl, true, prefix, result, seen);
+					for (classDecl in ast.classes)
+						if (classDecl.name == TypeStatics.storageName(enumDecl.name))
+							addClassMembers(state, ast, classDecl, true, prefix, result, seen);
+				}
 			if (model != null)
 				for (symbol in compiler.semanticWorkspace.visibleSymbols(state, token)) {
 					var separator = symbol.name.lastIndexOf(".");
 					if (symbol.kind == DeclarationKind.EnumCase
 						&& separator > 0
 						&& sourceName(symbol.name.substring(0, separator)) == qualifier)
-						addMember(symbol.name.substring(separator + 1), "enumCase", symbol.name, prefix, result);
-				}
-			for (enumDecl in ast.enums)
-				if (enumDecl.name == qualifier) {
-					for (caseDecl in enumDecl.cases)
-						if (prefix.length == 0 || StringTools.startsWith(caseDecl.name, prefix))
-							result.push({
-								label: caseDecl.name,
-								kind: "enumCase",
-								detail: '${enumDecl.name}.${caseDecl.name}(${[for (param in caseDecl.params) (param.optional ? "?" : "") + typeName(param.type)].join(",")})'
-							});
-					// Its static methods, and its static variables, which its storage class keeps (`TypeStatics`).
-					addEnumMembers(state, ast, enumDecl, true, prefix, result);
-					for (classDecl in ast.classes)
-						if (classDecl.name == TypeStatics.storageName(enumDecl.name))
-							addClassMembers(state, ast, classDecl, true, prefix, result);
+						addMember(symbol.name.substring(separator + 1), "enumCase", symbol.name, prefix, result, seen);
 				}
 			if (semanticContext == null || semanticContext.receiver == null) {
 				var owner = memberQualifier(state.source, position, true);
@@ -1620,16 +1626,26 @@ class LanguageService {
 						owner = entry.path;
 						break;
 					}
-				for (candidate in compiler.modules) {
-					var declarations = effectiveAst(candidate);
+				var directModule = compiler.modules.get(owner);
+				if (directModule != null) {
+					var declarations = effectiveAst(directModule);
 					if (declarations != null)
 						for (classDecl in declarations.classes)
-							if ((candidate == state && classDecl.name == owner)
-								|| ModuleCanonicalizer.typePath(candidate.name, declarations.packageName,
-								classDecl.name, classDecl.visibility)
-								== owner)
-								addClassMembers(candidate, declarations, classDecl, true, prefix, result);
+							if ((directModule == state && classDecl.name == owner)
+								|| ModuleCanonicalizer.typePath(directModule.name, declarations.packageName,
+								classDecl.name, classDecl.visibility) == owner)
+								addClassMembers(directModule, declarations, classDecl, true, prefix, result, seen);
 				}
+				if (result.length == 0)
+					for (candidate in compiler.modules) {
+						var declarations = effectiveAst(candidate);
+						if (declarations != null)
+							for (classDecl in declarations.classes)
+								if ((candidate == state && classDecl.name == owner)
+									|| ModuleCanonicalizer.typePath(candidate.name, declarations.packageName,
+									classDecl.name, classDecl.visibility) == owner)
+									addClassMembers(candidate, declarations, classDecl, true, prefix, result, seen);
+					}
 			}
 			if (result.length > 0) {
 				sortCompletion(result);
@@ -1639,30 +1655,36 @@ class LanguageService {
 		}
 		if (semanticContext != null)
 			for (local in semanticContext.locals)
-				addMember(local.name, "variable", local.name + ":" + compilerTypeName(local.type), prefix,
-					result, semanticContext.expected != null
-					&& completionTypeCompatible(local.type, semanticContext.expected) ? 0 : 2);
+				if (prefix.length == 0 || StringTools.startsWith(local.name, prefix))
+					addMember(local.name, "variable", local.name + ":" + compilerTypeName(local.type), prefix,
+						result, seen, semanticContext.expected != null
+						&& completionTypeCompatible(local.type, semanticContext.expected) ? 0 : 2);
 		if (!isCurrent(path))
-			addRecoveredLocals(ast, position, prefix, result);
+			addRecoveredLocals(ast, position, prefix, result, seen);
 		if (semanticContext != null && semanticContext.expected != null)
 			for (symbol in compiler.semanticWorkspace.enumCases(semanticContext.expected, token)) {
-				var label = sourceName(symbol.name),
-					signature = compiler.semanticWorkspace.indexedSignature(symbol.id),
+				var label = sourceName(symbol.name);
+				if (prefix.length > 0 && !StringTools.startsWith(label, prefix))
+					continue;
+				var signature = compiler.semanticWorkspace.indexedSignature(symbol.id),
 					insertText = signature != null && signature.parameters.length > 0 ? label + "(" : label;
-				addMember(label, "enumCase", symbol.name, prefix, result, 1, insertText);
+				addMember(label, "enumCase", symbol.name, prefix, result, seen, 1, insertText);
 			}
 		if (model != null)
 			for (symbol in compiler.semanticWorkspace.visibleSymbols(state, token))
-				if (symbol.name.indexOf(".") < 0) {
+				if (symbol.name.indexOf(".") < 0
+					&& (prefix.length == 0 || StringTools.startsWith(symbol.name, prefix))) {
 					var signature = compiler.semanticWorkspace.indexedSignature(symbol.id);
-					addMember(symbol.name, completionDeclarationKind(symbol.kind), symbol.name, prefix, result, 3,
+					addMember(symbol.name, completionDeclarationKind(symbol.kind), symbol.name, prefix, result, seen, 3,
 						signature == null ? null : symbol.name + "(", Std.string(symbol.id));
 				}
 		if (qualifier == null && !allowPartialWorkspaceIndex)
 			for (candidate in compiler.semanticWorkspace.importableSymbols(state, token)) {
-				var symbol = candidate.symbol,
-					signature = compiler.semanticWorkspace.indexedSignature(symbol.id);
-				addMember(symbol.name, completionDeclarationKind(symbol.kind), symbol.name, prefix, result, 4,
+				var symbol = candidate.symbol;
+				if (prefix.length > 0 && !StringTools.startsWith(symbol.name, prefix))
+					continue;
+				var signature = compiler.semanticWorkspace.indexedSignature(symbol.id);
+				addMember(symbol.name, completionDeclarationKind(symbol.kind), symbol.name, prefix, result, seen, 4,
 					signature == null ? null : symbol.name + "(",
 					Std.string(symbol.id), candidate.importPath);
 			}
@@ -1683,13 +1705,12 @@ class LanguageService {
 					&& isImportableCompletionKind(candidate.kind)
 					&& (counts.get(candidate.name) == 1 || workspaceIndexIncomplete)
 					&& module != state.name)
-					addMember(candidate.name, candidate.kind, candidate.detail, prefix, result, 4, null,
+					addMember(candidate.name, candidate.kind, candidate.detail, prefix, result, seen, 4, null,
 						"workspace|" + candidate.identity,
 						workspaceIndexIncomplete ? null : module);
 			}
 		}
-		for (symbol in documentSymbols(path))
-			addMember(symbol.name, symbol.kind, symbol.detail, prefix, result);
+		addDocumentCompletionSymbols(state, ast, prefix, result, seen);
 		sortCompletion(result);
 		tagResults(result, state);
 		return completionResult(result, workspaceIndexIncomplete);
@@ -1814,7 +1835,7 @@ class LanguageService {
 			ast = state == null ? null : effectiveAst(state);
 		if (state == null || ast == null)
 			return null;
-		state = ensureBodiesIndexed(state);
+		state = ensureBodiesIndexed(state, null, position);
 		var model = effectiveSemanticModel(state),
 			indexedId = model == null ? null : model.index.symbolIdAt(position),
 			described = indexedId == null ? null : apiEntry(indexedId);
@@ -1854,7 +1875,8 @@ class LanguageService {
 				context = model == null ? null : model.index.completionContext(position, qualifier),
 				members:Array<CompletionItem> = [];
 			if (context != null && context.receiver != null) {
-				addInstanceMembers(context.receiver, name, members);
+				var seen:Map<String, Bool> = [];
+				addInstanceMembers(context.receiver, name, members, seen);
 				if (members.length > 0)
 					return members[0].detail;
 			}
@@ -1888,7 +1910,7 @@ class LanguageService {
 		var state = stateFor(path);
 		if (state == null)
 			return null;
-		state = ensureBodiesIndexed(state);
+		state = ensureBodiesIndexed(state, null, position);
 		var tokens = effectiveTokens(state),
 			model = effectiveSemanticModel(state);
 		if (tokens == null || model == null)
@@ -1955,8 +1977,11 @@ class LanguageService {
 		var semantic = compiler.state.semanticProgram, resolved = compiler.semanticWorkspace.indexedSymbol(id);
 		if (semantic == null || resolved == null)
 			return null;
-		if (apiBuilderProgram != semantic) {
+		if (apiBuilderProgram != semantic && apiBuilderDeclarations != semantic.declarations) {
 			apiBuilder = ApiModelBuilder.of(semantic, compiler.modules);
+			apiBuilderProgram = semantic;
+			apiBuilderDeclarations = semantic.declarations;
+		} else if (apiBuilderProgram != semantic) {
 			apiBuilderProgram = semantic;
 		}
 		var builder = apiBuilder;
@@ -2460,7 +2485,7 @@ class LanguageService {
 	}
 
 	/** Indexes any typed bodies left out of `state` during analysis, once, before a single-document query reads its index. */
-	function ensureBodiesIndexed(state:ModuleState, ?token:CancellationToken):ModuleState {
+	function ensureBodiesIndexed(state:ModuleState, ?token:CancellationToken, ?position:Int):ModuleState {
 		if (!hydratingReleasedBodies && hasReleasedUnits(state)) {
 			hydratingReleasedBodies = true;
 			try {
@@ -2479,7 +2504,7 @@ class LanguageService {
 			return state;
 		var indexed = false;
 		try {
-			indexed = indexModuleBodies(state, token);
+			indexed = position != null ? indexModuleBodiesAt(state, position, token) : indexModuleBodies(state, token);
 		} catch (error:haxe.Exception) {
 			compiler.semanticWorkspace.invalidateResolutionCache();
 			throw error;
@@ -2487,6 +2512,48 @@ class LanguageService {
 		if (indexed)
 			compiler.semanticWorkspace.invalidateResolutionCache();
 		return state;
+	}
+
+	/**
+		Indexes only the unindexed typed body (plus its lambdas) whose span contains `position`.
+		Avoids indexing 150+ untouched methods in a large file on a single-cursor hover/completion/definition.
+	**/
+	function indexModuleBodiesAt(state:ModuleState, position:Int, ?token:CancellationToken):Bool {
+		var model = state.semanticModel;
+		if (model == null || Maps.isEmpty(state.unindexedBodies))
+			return false;
+		var matched:Array<String> = [],
+			matchedOrigins:Map<String, Bool> = [];
+		for (name in state.unindexedBodies.keys()) {
+			var fn = state.units.typed(name);
+			if (fn != null && position >= fn.span.start && position <= fn.span.end) {
+				matched.push(name);
+				matchedOrigins.set(fn.name, true);
+				if (fn.origin != null)
+					matchedOrigins.set(fn.origin, true);
+			}
+		}
+		if (matched.length == 0)
+			return false;
+		// Also include any lambdas belonging to the matched enclosing function(s).
+		for (name in state.unindexedBodies.keys()) {
+			var fn = state.units.typed(name);
+			if (fn != null && fn.origin != null && matchedOrigins.exists(fn.origin) && matched.indexOf(name) < 0)
+				matched.push(name);
+		}
+		var indexed = false;
+		for (name in matched) {
+			if (token != null)
+				token.check();
+			var fn = state.units.typed(name);
+			state.unindexedBodies.remove(name);
+			if (fn != null) {
+				indexed = true;
+				model.index.indexTypedFunction(fn, compiler.semanticWorkspace.resolveSymbolId,
+					compiler.semanticWorkspace.resolveEnumCaseId);
+			}
+		}
+		return indexed;
 	}
 
 	/**
@@ -2677,7 +2744,7 @@ class LanguageService {
 		var state = stateFor(path);
 		if (state == null)
 			return null;
-		state = ensureBodiesIndexed(state);
+		state = ensureBodiesIndexed(state, null, position);
 		var model = effectiveSemanticModel(state);
 		return model == null ? null : {
 			state: state,
@@ -2704,59 +2771,95 @@ class LanguageService {
 		return kind == "type" || kind == "abstract" || kind == "class" || kind == "interface" || kind == "enum"
 			|| kind == "function";
 
-	function addInstanceMembers(type:CompilerType, prefix:String, result:Array<CompletionItem>):Void {
+	function addInstanceMembers(type:CompilerType, prefix:String, result:Array<CompletionItem>,
+			seen:Map<String, Bool>):Void {
 		switch type {
 			case TNullable(element):
-				addInstanceMembers(element, prefix, result);
+				addInstanceMembers(element, prefix, result, seen);
 			case TInstance(Class, declaration, _):
-				var name = declaration.name;
-				for (state in compiler.modules) {
+				var name = declaration.name,
+					found = false;
+				function inspectClassState(state:ModuleState):Void {
 					var ast = effectiveAst(state);
 					if (ast != null)
 						for (classDecl in ast.classes)
 							if (classDecl.name == name
 								|| ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
 								classDecl.visibility) == name) {
-								addClassMembers(state, ast, classDecl, false, prefix, result);
+								found = true;
+								addClassMembers(state, ast, classDecl, false, prefix, result, seen);
 								if (classDecl.base != null)
 									addInstanceMembers(TInstance(Class,
 										DeclarationId.of(ModuleCanonicalizer.astTypeName(classDecl.base)),
-										[]), prefix, result);
+										[]), prefix, result, seen);
 							}
 				}
+				var direct = compiler.modules.get(name);
+				if (direct != null)
+					inspectClassState(direct);
+				if (!found) {
+					var dot = name.lastIndexOf(".");
+					if (dot > 0) {
+						var parentMod = compiler.modules.get(name.substr(0, dot));
+						if (parentMod != null && parentMod != direct)
+							inspectClassState(parentMod);
+					}
+				}
+				if (!found)
+					for (state in compiler.modules)
+						inspectClassState(state);
 			case TInstance(Interface, declaration, []):
-				var name = declaration.name;
-				for (state in compiler.modules) {
+				var name = declaration.name,
+					found = false;
+				function inspectInterfaceState(state:ModuleState):Void {
 					var ast = effectiveAst(state);
 					if (ast != null)
 						for (interfaceDecl in ast.interfaces)
-							if (interfaceDecl.name == name)
+							if (interfaceDecl.name == name
+								|| ModuleCanonicalizer.typePath(state.name, ast.packageName, interfaceDecl.name,
+								interfaceDecl.visibility) == name) {
+								found = true;
 								for (method in interfaceDecl.methods)
 									addMember(method.name, "method",
 										'${method.name}(${[for (argument in method.arguments) typeName(argument.type)].join(",")}):${typeName(method.result)}',
-										prefix, result);
+										prefix, result, seen);
+							}
 				}
+				var direct = compiler.modules.get(name);
+				if (direct != null)
+					inspectInterfaceState(direct);
+				if (!found)
+					for (state in compiler.modules)
+						inspectInterfaceState(state);
 			case TInstance(Enum, declaration, _):
-				var name = declaration.name;
+				var name = declaration.name,
+					found = false;
 				// A value of an enum: its per-case constants and instance methods (docs/design/ENUM_MEMBERS.md).
-				for (state in compiler.modules) {
+				function inspectEnumState(state:ModuleState):Void {
 					var ast = effectiveAst(state);
 					if (ast != null)
 						for (enumDecl in ast.enums)
 							if (enumDecl.name == name
 								|| ModuleCanonicalizer.typePath(state.name, ast.packageName, enumDecl.name,
-								enumDecl.visibility)
-								== name)
-								addEnumMembers(state, ast, enumDecl, false, prefix, result);
+								enumDecl.visibility) == name) {
+								found = true;
+								addEnumMembers(state, ast, enumDecl, false, prefix, result, seen);
+							}
 				}
+				var direct = compiler.modules.get(name);
+				if (direct != null)
+					inspectEnumState(direct);
+				if (!found)
+					for (state in compiler.modules)
+						inspectEnumState(state);
 			case TArray(_):
-				addMember("length", "field", "length:Int", prefix, result);
-				addBuiltinMethods(StdlibNames.ARRAY_METHODS, type, prefix, result);
+				addMember("length", "field", "length:Int", prefix, result, seen);
+				addBuiltinMethods(StdlibNames.ARRAY_METHODS, type, prefix, result, seen);
 			case TMap(_, _):
-				addBuiltinMethods(StdlibNames.MAP_METHODS, type, prefix, result);
+				addBuiltinMethods(StdlibNames.MAP_METHODS, type, prefix, result, seen);
 			case TString:
-				addMember("length", "field", "length:Int", prefix, result);
-				addBuiltinMethods(StdlibNames.STRING_METHODS, type, prefix, result);
+				addMember("length", "field", "length:Int", prefix, result, seen);
+				addBuiltinMethods(StdlibNames.STRING_METHODS, type, prefix, result, seen);
 			default:
 		}
 	}
@@ -2765,7 +2868,8 @@ class LanguageService {
 	 * The methods of `receiver`, a built-in type, from the module declaring them (ADR 0020): each function, written without
 	 * the receiver it takes first, its type parameters as the receiver binds them (`push(Int):Int` on an `Array<Int>`).
 	 */
-	function addBuiltinMethods(module:String, receiver:CompilerType, prefix:String, result:Array<CompletionItem>):Void {
+	function addBuiltinMethods(module:String, receiver:CompilerType, prefix:String, result:Array<CompletionItem>,
+			seen:Map<String, Bool>):Void {
 		var state = compiler.readModule(module);
 		if (state == null)
 			return;
@@ -2775,12 +2879,13 @@ class LanguageService {
 		for (declaration in ast.classes)
 			if (sourceName(declaration.name) == sourceName(module))
 				for (method in declaration.methods)
-					if (method.isStatic && method.visibility.reachable(false) && method.arguments.length > 0) {
+					if (method.isStatic && method.visibility.reachable(false) && method.arguments.length > 0
+						&& (prefix.length == 0 || StringTools.startsWith(method.name, prefix))) {
 						var names:Map<String, String> = [];
 						bindTypeParameters(method.arguments[0].type, receiver, method.typeParameters ?? [], names);
 						addMember(method.name, "method",
 							'${method.name}(${[for (index in 1...method.arguments.length) (AstPredicates.isOptionalArgument(method.arguments[index]) ? "?" : "") + typeName(method.arguments[index].type, names)].join(",")}):${typeName(method.result, names)}',
-							prefix, result);
+							prefix, result, seen);
 					}
 	}
 
@@ -2799,32 +2904,86 @@ class LanguageService {
 		}
 
 	static function addClassMembers(state:ModuleState, ast:compiler.syntax.Ast.AstProgram,
-			declaration:compiler.syntax.Ast.AstClass, isStatic:Bool, prefix:String, result:Array<CompletionItem>):Void {
+			declaration:compiler.syntax.Ast.AstClass, isStatic:Bool, prefix:String, result:Array<CompletionItem>,
+			seen:Map<String, Bool>):Void {
 		for (field in declaration.fields)
-			if (field.isStatic == isStatic)
+			if (field.isStatic == isStatic && (prefix.length == 0 || StringTools.startsWith(field.name, prefix)))
 				addMember(field.name, "field", '${field.name}:${fieldTypeText(state, ast, declaration.name, field)}',
-					prefix, result);
+					prefix, result, seen);
 		for (method in declaration.methods)
-			if (method.isStatic == isStatic)
-				addMember(method.name, "method", methodDetail(state, ast, declaration.name, method), prefix, result);
+			if (method.isStatic == isStatic && (prefix.length == 0 || StringTools.startsWith(method.name, prefix)))
+				addMember(method.name, "method", methodDetail(state, ast, declaration.name, method), prefix, result,
+					seen);
 	}
 
 	/** An enum's static members, or a value's per-case constants and instance methods; never a constant's getter. */
 	static function addEnumMembers(state:ModuleState, ast:compiler.syntax.Ast.AstProgram,
-			declaration:compiler.syntax.Ast.AstEnum, isStatic:Bool, prefix:String, result:Array<CompletionItem>):Void {
+			declaration:compiler.syntax.Ast.AstEnum, isStatic:Bool, prefix:String, result:Array<CompletionItem>,
+			seen:Map<String, Bool>):Void {
 		if (!isStatic)
 			for (constant in declaration.constants ?? [])
-				addMember(constant.name, "field", '${constant.name}:${typeName(constant.type)}', prefix, result);
+				if (prefix.length == 0 || StringTools.startsWith(constant.name, prefix))
+					addMember(constant.name, "field", '${constant.name}:${typeName(constant.type)}', prefix, result,
+						seen);
 		for (method in declaration.methods ?? [])
-			if (method.isStatic == isStatic && !EnumConstants.isGetter(method.name))
-				addMember(method.name, "method", methodDetail(state, ast, declaration.name, method), prefix, result);
+			if (method.isStatic == isStatic && !EnumConstants.isGetter(method.name)
+				&& (prefix.length == 0 || StringTools.startsWith(method.name, prefix)))
+				addMember(method.name, "method", methodDetail(state, ast, declaration.name, method), prefix, result,
+					seen);
+	}
+
+	/** Adds matching document declarations to completion without formatting details for non-matching names. */
+	static function addDocumentCompletionSymbols(state:ModuleState, ast:compiler.syntax.Ast.AstProgram, prefix:String,
+			result:Array<CompletionItem>, seen:Map<String, Bool>):Void {
+		inline function matches(name:String):Bool
+			return prefix.length == 0 || StringTools.startsWith(name, prefix);
+		for (fn in ast.functions)
+			if (matches(fn.name))
+				addMember(fn.name, "function", '${fn.name}():${resultText(state, ast, null, fn)}', prefix, result,
+					seen);
+		for (alias in ast.aliases)
+			if (matches(alias.name))
+				addMember(alias.name, "type",
+					'typedef ${alias.name}${alias.typeParameters.length == 0 ? "" : "<" + alias.typeParameters.join(",") + ">"}=${typeName(alias.type)}',
+					prefix, result, seen);
+		for (interfaceDecl in ast.interfaces) {
+			if (matches(interfaceDecl.name))
+				addMember(interfaceDecl.name, "interface", 'interface ${interfaceDecl.name}', prefix, result, seen);
+			for (method in interfaceDecl.methods)
+				if (matches(method.name))
+					addMember(method.name, "method", '${method.name}():${typeName(method.result)}', prefix, result,
+						seen);
+		}
+		for (enumDecl in ast.enums) {
+			if (matches(enumDecl.name))
+				addMember(enumDecl.name, "enum", 'enum ${enumDecl.name}', prefix, result, seen);
+			for (caseDecl in enumDecl.cases)
+				if (matches(caseDecl.name))
+					addMember(caseDecl.name, "enumCase",
+						'${enumDecl.name}.${caseDecl.name}(${[for (param in caseDecl.params) (param.optional ? "?" : "") + typeName(param.type)].join(",")})',
+						prefix, result, seen);
+		}
+		for (classDecl in ast.classes) {
+			if (matches(classDecl.name))
+				addMember(classDecl.name, classDecl.isStruct == true ? "struct" : "class",
+					'${classDecl.isStruct == true ? "struct" : "class"} ${classDecl.name}', prefix, result, seen);
+			for (field in classDecl.fields)
+				if (matches(field.name))
+					addMember(field.name, "field", '${field.name}:${fieldTypeText(state, ast, classDecl.name, field)}',
+						prefix, result, seen);
+			for (method in classDecl.methods)
+				if (matches(method.name))
+					addMember(method.name, "method",
+						'${method.name}():${resultText(state, ast, classDecl.name, method)}',
+						prefix, result, seen);
+		}
 	}
 
 	static function addMember(label:String, kind:String, detail:String, prefix:String, result:Array<CompletionItem>,
-			?rank:Int = 3, ?insertText:String,
+			seen:Map<String, Bool>, ?rank:Int = 3, ?insertText:String,
 			?identity:String, ?importPath:String):Void {
-		if ((prefix.length == 0 || StringTools.startsWith(label, prefix))
-			&& [for (item in result) item.label].indexOf(label) < 0)
+		if ((prefix.length == 0 || StringTools.startsWith(label, prefix)) && !seen.exists(label)) {
+			seen.set(label, true);
 			result.push({
 				label: label,
 				kind: kind,
@@ -2834,6 +2993,7 @@ class LanguageService {
 				identity: identity,
 				importPath: importPath
 			});
+		}
 	}
 
 	function importEdit(state:ModuleState, importPath:String):Null<TextEdit> {
@@ -3298,33 +3458,34 @@ class LanguageService {
 			? state.recoveredSemanticModel : state.lastGoodSemanticModel;
 
 	static function addRecoveredLocals(ast:compiler.syntax.Ast.AstProgram, position:Int, prefix:String,
-			result:Array<CompletionItem>):Void {
+			result:Array<CompletionItem>, seen:Map<String, Bool>):Void {
 		for (fn in ast.functions)
-			addRecoveredFunctionLocals(fn, position, prefix, result);
+			addRecoveredFunctionLocals(fn, position, prefix, result, seen);
 		for (owner in ast.classes)
 			for (fn in owner.methods)
-				addRecoveredFunctionLocals(fn, position, prefix, result);
+				addRecoveredFunctionLocals(fn, position, prefix, result, seen);
 		for (owner in ast.interfaces)
 			for (fn in owner.methods)
-				addRecoveredFunctionLocals(fn, position, prefix, result);
+				addRecoveredFunctionLocals(fn, position, prefix, result, seen);
 		for (owner in ast.abstracts)
 			for (fn in owner.methods)
-				addRecoveredFunctionLocals(fn, position, prefix, result);
+				addRecoveredFunctionLocals(fn, position, prefix, result, seen);
 	}
 
 	static function addRecoveredFunctionLocals(fn:compiler.syntax.Ast.AstFunction, position:Int, prefix:String,
-			result:Array<CompletionItem>):Void {
+			result:Array<CompletionItem>, seen:Map<String, Bool>):Void {
 		if (position < fn.span.start || position > fn.span.end)
 			return;
 		for (argument in fn.arguments)
-			addMember(argument.name, "variable", argument.name + ":" + typeName(argument.type), prefix, result, 2);
+			addMember(argument.name, "variable", argument.name + ":" + typeName(argument.type), prefix, result, seen,
+				2);
 		for (statement in fn.body.statements)
 			switch statement {
 				case UninitializedDeclaration(name, type, span, _) if (span.start <= position):
-					addMember(name, "variable", name + ":" + typeName(type), prefix, result, 2);
+					addMember(name, "variable", name + ":" + typeName(type), prefix, result, seen, 2);
 				case VarDeclaration(name, type, _, span, _) if (span.start <= position):
 					addMember(name, "variable", name + ":" + (type == null ? "Dynamic" : typeName(type)), prefix,
-						result, 2);
+						result, seen, 2);
 				default:
 			}
 	}

@@ -96,6 +96,7 @@ class LspProtocol {
 	public final project = new ProjectWorkspace();
 
 	final publishedDiagnostics:Map<String, String> = [];
+	final publishedNonEmptyPaths:Map<String, Bool> = [];
 	final activeRequests:Map<String, CancellationToken> = [];
 	final requestMutex = new sys.thread.Mutex();
 	final diagnosticMutex = new sys.thread.Mutex();
@@ -502,20 +503,42 @@ class LspProtocol {
 			pruneUnusedConfigurations();
 		var changed = !opening || !service.hasUnchangedSource(path, document.source, document.path),
 			generation = changed ? ++analysisGeneration : analysisGeneration;
-		service.update(path, document.source, document.path);
 		var changedModule = ModulePath.fromFile(path),
-			targets = service.compiler.dependentModules(changedModule);
+			previousState = service.compiler.modules.get(changedModule),
+			hadPreviousDiagnostics = previousState != null && previousState.diagnostics.length > 0;
+		service.update(path, document.source, document.path);
+		var targets = service.compiler.dependentModules(changedModule);
 		if (targets.length == 0)
 			targets.push(changedModule);
+		else if (targets.indexOf(changedModule) < 0)
+			targets.unshift(changedModule);
 		if (deferDiagnostics) {
 			for (target in targets)
 				pendingDiagnosticTargets.set(target, true);
 			return [];
 		}
-		for (target in targets)
+		var bodyOnlyClean = false;
+		if (!opening && changed) {
+			try {
+				service.analyze(changedModule);
+				var currentState = service.compiler.modules.get(changedModule);
+				bodyOnlyClean = service.lastAnalysisBodyOnly && !hadPreviousDiagnostics
+					&& currentState != null && currentState.diagnostics.length == 0;
+			} catch (_:CompileError) {}
+		}
+		for (target in targets) {
+			if (target == changedModule && !opening && changed)
+				continue;
+			if (bodyOnlyClean) {
+				var depState = service.compiler.modules.get(target);
+				if (depState != null && depState.ast != null && depState.lastGoodRevision == depState.revision
+					&& depState.diagnostics.length == 0)
+					continue;
+			}
 			try
 				service.analyze(target)
 			catch (_:CompileError) {}
+		}
 		return generation == analysisGeneration ? diagnosticNotifications(generation) : [];
 	}
 
@@ -830,14 +853,26 @@ class LspProtocol {
 
 	function diagnosticNotifications(generation:Int, ?analysed:Map<String, compiler.modules.ModuleState>,
 			?analysedDiagnostics:Map<String, Array<Diagnostic>>):Array<String> {
-		var pending:Array<{uri:String, fingerprint:String, message:String}> = [],
-			states = analysedStates(analysed);
-		states.sort((left, right) -> Reflect.compare(left.source.path, right.source.path));
-		for (state in states) {
+		var pending:Array<{uri:String, path:String, fingerprint:String, message:String}> = [],
+			candidates:Array<compiler.modules.ModuleState> = [];
+		for (state in analysedStates(analysed)) {
 			if (generation != analysisGeneration)
 				return [];
 			if (compiler.modules.ModuleReachability.isPlaceholder(state))
 				continue;
+			var snapshotted = analysedDiagnostics == null ? null : analysedDiagnostics.get(state.name),
+				hasDiagnostics = snapshotted != null ? snapshotted.length > 0 : state.diagnostics.length > 0;
+			if (!hasDiagnostics && !publishedNonEmptyPaths.exists(state.source.path)) {
+				var diskPath = project.diskPath(state.source.path);
+				if (documents.forPath(diskPath) == null)
+					continue;
+			}
+			candidates.push(state);
+		}
+		candidates.sort((left, right) -> Reflect.compare(left.source.path, right.source.path));
+		for (state in candidates) {
+			if (generation != analysisGeneration)
+				return [];
 			var diskPath = project.diskPath(state.source.path),
 				uri = documents.uri(diskPath),
 				open = documents.forPath(diskPath),
@@ -862,14 +897,20 @@ class LspProtocol {
 				Reflect.setField(params, "version", open.version);
 			pending.push({
 				uri: uri,
+				path: state.source.path,
 				fingerprint: fingerprint,
 				message: notification("textDocument/publishDiagnostics", params)
 			});
 		}
 		if (generation != analysisGeneration)
 			return [];
-		for (publication in pending)
+		for (publication in pending) {
 			publishedDiagnostics.set(publication.uri, publication.fingerprint);
+			if (publication.fingerprint.length > 0)
+				publishedNonEmptyPaths.set(publication.path, true);
+			else
+				publishedNonEmptyPaths.remove(publication.path);
+		}
 		return [for (publication in pending) publication.message];
 	}
 

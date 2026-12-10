@@ -229,12 +229,141 @@ class LanguageServiceBuildCacheMain {
 			expect((baseResult.frontendTypedFunctions ?? 0) < coldTyped,
 				"base-cache warm LanguageService should type fewer functions than cold");
 
+			// 6. Fast single-file body-only edit accuracy, fallback, and latency on a multi-module workspace.
+			verifyFastBodyEdits(stdlib, defines);
+
 			Sys.println('LanguageServiceBuildCacheMain ok (coldTyped=$coldTyped, warmTyped=$warmTyped, restored=${warmResult.storedModulesRestored})');
 			removeTree(root);
 		} catch (error:Dynamic) {
 			removeTree(root);
 			throw error;
 		}
+	}
+
+	static function verifyFastBodyEdits(stdlib:String, defines:Array<String>):Void {
+		var fast = new LanguageService(stdlib, null, true, "off", "off");
+		var coreSource = [
+			"class Core {",
+			"\tpublic static function doubleIt(n:Int):Int {",
+			"\t\tvar result = n * 2;",
+			"\t\treturn result;",
+			"\t}",
+			"\tpublic static function keepUntouched(v:String):Int {",
+			"\t\tvar len = v.length;",
+			"\t\treturn len;",
+			"\t}",
+			"}"
+		].join("\n") + "\n";
+		fast.update("Core.hx", coreSource);
+
+		var modCount = 40;
+		var mainCalls:Array<String> = [];
+		for (i in 0...modCount) {
+			var name = 'Mod$i';
+			var prev = i == 0 ? "Core.doubleIt(x)" : 'Mod${i - 1}.step(x)';
+			var src = [
+				'class $name {',
+				'\tpublic static function step(x:Int):Int {',
+				'\t\treturn $prev + $i;',
+				'\t}',
+				'}'
+			].join("\n") + "\n";
+			fast.update('$name.hx', src);
+			if (i == modCount - 1)
+				mainCalls.push('\t\tvar last = $name.step(1);');
+		}
+		var appSource = [
+			"class App {",
+			"\tpublic static function main():Void {",
+			mainCalls.join("\n"),
+			"\t\tvar check = Core.keepUntouched(\"abc\");",
+			"\t\tSys.println(Std.string(last + check));",
+			"\t}",
+			"}"
+		].join("\n") + "\n";
+		fast.update("App.hx", appSource);
+		fast.configure("fast-edit-test", "fast-edit-scope", defines);
+
+		var initial = fast.analyze("App");
+		expect(initial.moduleNames.length >= modCount + 2,
+			"initial analysis should reach all modules, got " + initial.moduleNames.length);
+
+		// No-op analysis should hit the zero-work fast path.
+		var noop = fast.analyze("App");
+		expect(fast.lastAnalysisBodyOnly && (noop.frontendTypedFunctions ?? -1) == 0,
+			"no-op analyze should reuse warm state with 0 typed functions");
+
+		// Single-file body edit in core module (40+ dependents): must hit fast path, preserve warm SemanticProgram,
+		// and keep hover/completion/definition/references 100% accurate.
+		var coreEdit1 = StringTools.replace(coreSource, "var result = n * 2;", "var result = n * 3;");
+		fast.update("Core.hx", coreEdit1);
+		var tEdit = Sys.time();
+		var coreRes = fast.analyze("Core");
+		var coreEditMs = (Sys.time() - tEdit) * 1000.0;
+		expect(fast.lastAnalysisBodyOnly, "body-only edit in Core.hx should take the fast path");
+		expect((coreRes.frontendTypedFunctions ?? 0) == 1,
+			"body-only edit should type only the 1 changed function, got " + coreRes.frontendTypedFunctions);
+
+		// Dependent App must NOT suffer a cold retype after Core's body-only edit.
+		var appAfterCore = fast.analyze("App");
+		expect(fast.lastAnalysisBodyOnly && (appAfterCore.frontendTypedFunctions ?? -1) == 0,
+			"dependent App should stay warm after Core body-only edit, got typed="
+			+ appAfterCore.frontendTypedFunctions);
+
+		var resultPos = coreEdit1.indexOf("result =") + 2;
+		var resultHover = fast.hover("Core.hx", resultPos);
+		expect(resultHover != null && resultHover.indexOf("Int") >= 0,
+			"hover on edited local in Core.hx failed: " + resultHover);
+
+		// Untouched method in Core.hx (lazily indexed on demand) must still answer hover accurately.
+		var lenPos = coreEdit1.indexOf("len =") + 1;
+		var lenHover = fast.hover("Core.hx", lenPos);
+		expect(lenHover != null && lenHover.indexOf("Int") >= 0,
+			"hover on lazily-indexed untouched local in Core.hx failed: " + lenHover);
+
+		// Completion on edited local must include it.
+		var comp = fast.completeResult("Core.hx", resultPos, null, true);
+		expect([for (item in comp.items) item.label].indexOf("result") >= 0,
+			"completion on edited body should include local 'result'");
+
+		// Cross-module references must remain accurate after fast body edit.
+		var doubleDeclPos = coreEdit1.indexOf("doubleIt(") + 2;
+		var refs = fast.references("Core.hx", doubleDeclPos);
+		expect(refs.length == 2, "references for Core.doubleIt should find declaration + call, got " + refs.length);
+
+		// Body-only type error must report accurate diagnostics and recover cleanly when fixed.
+		var coreBroken = StringTools.replace(coreSource, "var result = n * 2;", "var result:Int = \"oops\";");
+		fast.update("Core.hx", coreBroken);
+		var threw = false;
+		try
+			fast.analyze("Core")
+		catch (_:CompileError)
+			threw = true;
+		var brokenState = fast.compiler.modules.get("Core");
+		expect(threw && brokenState != null && brokenState.diagnostics.length > 0,
+			"fast body edit with type error must report diagnostics");
+
+		var coreEdit2 = StringTools.replace(coreSource, "var result = n * 2;", "var result = n * 4;");
+		fast.update("Core.hx", coreEdit2);
+		var fixedRes = fast.analyze("Core");
+		var fixedState = fast.compiler.modules.get("Core");
+		expect(fast.lastAnalysisBodyOnly && fixedState != null && fixedState.diagnostics.length == 0
+			&& (fixedRes.frontendTypedFunctions ?? 0) == 1,
+			"fixing body-only error should hit fast path and clear diagnostics");
+
+		// Signature edit (Int -> String) MUST fall back to full analysis and report error in dependent Mod0!
+		var coreSigChange = StringTools.replace(coreEdit1, "doubleIt(n:Int):Int", "doubleIt(n:Int):String");
+		coreSigChange = StringTools.replace(coreSigChange, "return result;", "return Std.string(result);");
+		fast.update("Core.hx", coreSigChange);
+		var sigFailed = false;
+		try
+			fast.analyze("App")
+		catch (_:CompileError)
+			sigFailed = true;
+		expect(!fast.lastAnalysisBodyOnly && sigFailed,
+			"signature edit must fall back to full analysis and catch type mismatch in dependent Mod0");
+
+		Sys.println('verifyFastBodyEdits ok (coreEditMs=${Math.round(coreEditMs * 10) / 10}ms)');
 	}
 
 	static function expect(condition:Bool, message:String):Void {
