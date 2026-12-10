@@ -23,23 +23,30 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 
 /**
- * Intra-procedural escape analysis and scalar replacement of aggregates (SRoA) for heap allocations (`NewObject` and
- * `MakeEnum`). Runs after `IrInliner` so freshly allocated objects and enums whose constructors, helpers, or pattern
- * matches were inlined are promoted to SSA scalars and their heap allocations eliminated.
+ * Intra-procedural escape analysis and scalar replacement of aggregates (SRoA) for heap allocations (`NewObject`,
+ * `MakeEnum`, and fixed-size `__array_alloc_*`). Runs after `IrInliner` so freshly allocated objects, enums, and small
+ * fixed-size arrays whose constructors, helpers, or pattern matches were inlined are promoted to SSA scalars and their
+ * heap allocations eliminated.
  *
  * Escape analysis runs in O(instructions) linear time per function using value-indexed tables, avoiding body copies
  * completely when every allocation in a function escapes.
  *
  * Soundness rules:
- * - An allocation escapes if it is referenced by any debug binding, terminator (`Return`, `Throw`, `Rethrow`, `Branch`,
- *   `Switch`), `Phi`, call (except an unused `$receiver:check` on a non-null `NewObject`), store into another object,
- *   array, global, closure, enum, cast, reference identity comparison (`Equal`), or any unrecognized opcode.
+ * - An allocation escapes if it is referenced by a debug binding (when `preserveBindings` is true, i.e. development or
+ *   live-patching builds; in release builds, bindings to eliminated allocations are pruned cleanly), terminator
+ *   (`Return`, `Throw`, `Rethrow`, `Branch`, `Switch`), `Phi`, call (except an unused `$receiver:check` on a non-null
+ *   `NewObject` or fresh array), store into another object, array, global, closure, enum, cast, reference identity
+ *   comparison (`Equal`), or any unrecognized opcode.
  * - For `NewObject`, all uses must be `FieldGet` or `FieldSet` (as receiver, never as stored value) of known fields
  *   (including inherited fields) with scalar or nullable/reference storage. In functions with exception handlers
  *   (`BeginTry`/`EndTry`/`Catch`), only single-block `NewObject` allocations are replaced; otherwise full SSA
  *   construction (iterated dominance frontier phis + dominator-tree renaming) handles multi-block regions.
  * - For `MakeEnum`, enum payloads are immutable after construction, so all non-escaping `EnumIndex` and matching
  *   `EnumField` uses are forwarded directly across any CFG without phis.
+ * - For fixed-size `__array_alloc_*` with constant length `0 <= len <= 8`, all uses must be `ArraySize`, `ArrayGet`,
+ *   or `ArraySet` (as receiver, never stored into itself or another container) at in-bounds constant integer indices
+ *   `0 <= idx < len` (plus optional unused `$receiver:check`). Single-block and multi-block SSA (without handlers) are
+ *   supported, with narrow integer and `F32` store normalization matching array element storage.
  * - Runs to a fixpoint per function so eliminating an outer aggregate unlocks nested non-escaping allocations.
  */
 @:nullSafety(Strict)
@@ -67,32 +74,43 @@ class IrEscapeSroa extends IrFunctionPass {
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var stats = Sys.getEnv("HAXEON_IR_ESCAPE_SROA_STATS");
 		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
+		var preserveBindings = context.developmentMetadata || context.livePatching;
 		return new IrEscapeSroa(objects, context.passScratch, context.stageMemos, context.stageMemos == null,
-			statsEnabled);
+			statsEnabled, preserveBindings);
 	}
 
 	/**
 	 * Runs escape analysis + SRoA on `body` in place. Returns the total number of eliminated allocations
-	 * (`NewObject` + `MakeEnum`).
+	 * (`NewObject` + `MakeEnum` + fixed-size `__array_alloc_*`).
 	 */
-	public static function runBody(body:IrBody, objects:IrObjectTable, scratch:IrPassScratch):Int {
+	public static function runBody(body:IrBody, objects:IrObjectTable, scratch:IrPassScratch,
+			preserveBindings:Bool = true):Int {
 		var engine = worker();
-		return engine.runOn(body, objects);
+		return engine.runOn(body, objects, preserveBindings);
 	}
 
+	static inline function mayHaveCandidates(fn:IrFunction):Bool
+		return fn.mayContain(IrOpcode.NewObject) || fn.mayContain(IrOpcode.MakeEnum) || mayHaveArrayCandidate(fn);
+
+	static inline function mayHaveArrayCandidate(fn:IrFunction):Bool
+		return fn.mayContain(IrOpcode.Call) && fn.mayContain(IrOpcode.ConstInt)
+			&& (fn.mayContain(IrOpcode.ArrayGet) || fn.mayContain(IrOpcode.ArraySet)
+			|| fn.mayContain(IrOpcode.ArraySize));
+
 	/**
-	 * Rewrites `fn` if it contains any non-escaping `NewObject` or `MakeEnum` allocation; returns `fn` unchanged
-	 * (without copying its body) when nothing can be eliminated.
+	 * Rewrites `fn` if it contains any non-escaping `NewObject`, `MakeEnum`, or fixed-size array allocation; returns
+	 * `fn` unchanged (without copying its body) when nothing can be eliminated.
 	 */
-	public static function rewriteBody(fn:IrFunction, objects:IrObjectTable, scratch:IrPassScratch):IrFunction {
-		if (!fn.mayContain(IrOpcode.NewObject) && !fn.mayContain(IrOpcode.MakeEnum))
+	public static function rewriteBody(fn:IrFunction, objects:IrObjectTable, scratch:IrPassScratch,
+			preserveBindings:Bool = true):IrFunction {
+		if (!mayHaveCandidates(fn))
 			return fn;
 		var body = fn.encodedBody();
 		var engine = worker();
-		if (!engine.hasEliminableCandidate(body, objects))
+		if (!engine.hasEliminableCandidate(body, objects, preserveBindings))
 			return fn;
 		var edited = body.forEditing(scratch.bodyBuilder), before = edited.edits;
-		var eliminated = engine.runOn(edited, objects);
+		var eliminated = engine.runOn(edited, objects, preserveBindings);
 		if (eliminated == 0 || edited.edits == before)
 			return fn;
 		return IrFunction.ofOwnedBody(edited);
@@ -103,17 +121,20 @@ class IrEscapeSroa extends IrFunctionPass {
 	final memos:Null<IrStageMemos>;
 	final parallelTransform:Bool;
 	final statsEnabled:Bool;
+	final preserveBindings:Bool;
 	var eliminatedObjects = 0;
 	var eliminatedEnums = 0;
+	var eliminatedArrays = 0;
 	var eliminatedFunctions = 0;
 
 	public function new(objects:IrObjectTable, scratch:IrPassScratch, memos:Null<IrStageMemos> = null,
-			parallelTransform:Bool = false, statsEnabled:Bool = false) {
+			parallelTransform:Bool = false, statsEnabled:Bool = false, preserveBindings:Bool = true) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
 		this.parallelTransform = parallelTransform;
 		this.statsEnabled = statsEnabled;
+		this.preserveBindings = preserveBindings;
 	}
 
 	override public function parallel():Bool
@@ -147,22 +168,23 @@ class IrEscapeSroa extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		if (!fn.mayContain(IrOpcode.NewObject) && !fn.mayContain(IrOpcode.MakeEnum))
+		if (!mayHaveCandidates(fn))
 			return fn;
 		var body = fn.encodedBody();
-		if (memos != null && fn.mayContain(IrOpcode.NewObject))
+		if (memos != null && (fn.mayContain(IrOpcode.NewObject) || mayHaveArrayCandidate(fn)))
 			recordObjectFacts(body, reader);
 		var engine = worker();
-		if (!engine.hasEliminableCandidate(body, objects))
+		if (!engine.hasEliminableCandidate(body, objects, preserveBindings))
 			return fn;
 		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
 		var edited = body.forEditing(localScratch.bodyBuilder), before = edited.edits;
-		var eliminated = engine.runOn(edited, objects);
+		var eliminated = engine.runOn(edited, objects, preserveBindings);
 		if (eliminated == 0 || edited.edits == before)
 			return fn;
 		if (statsEnabled) {
 			eliminatedObjects += engine.lastEliminatedObjects;
 			eliminatedEnums += engine.lastEliminatedEnums;
+			eliminatedArrays += engine.lastEliminatedArrays;
 			eliminatedFunctions++;
 		}
 		return IrFunction.ofOwnedBody(edited);
@@ -173,9 +195,9 @@ class IrEscapeSroa extends IrFunctionPass {
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (statsEnabled) {
-			var total = eliminatedObjects + eliminatedEnums;
+			var total = eliminatedObjects + eliminatedEnums + eliminatedArrays;
 			Sys.stderr()
-				.writeString('IR_ESCAPE_SROA objects=$eliminatedObjects enums=$eliminatedEnums total=$total functions=$eliminatedFunctions\n');
+				.writeString('IR_ESCAPE_SROA objects=$eliminatedObjects enums=$eliminatedEnums arrays=$eliminatedArrays total=$total functions=$eliminatedFunctions\n');
 		}
 		return functions;
 	}
@@ -185,11 +207,20 @@ class IrEscapeSroa extends IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.NewObject) {
+				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.NewObject) {
 					var name = objectTypeName(body.valueType(body.output(row)));
 					if (name != null && !seen.exists(name)) {
 						seen.set(name, true);
 						reader.read(OBJECT_LAYOUT, name);
+					}
+				} else if (opcode == IrOpcode.Call && body.output(row).exists() && body.operandCount(row) >= 1
+					&& IrReceiverCheck.allocatesArray(body.symbol(row).name)) {
+					switch body.valueType(body.output(row)) {
+						case Array(Obj(name)) if (!seen.exists(name)):
+							seen.set(name, true);
+							reader.read(OBJECT_LAYOUT, name);
+						default:
 					}
 				}
 				row = body.nextRow(row);
@@ -244,6 +275,9 @@ class IrEscapeSroa extends IrFunctionPass {
 class IrBodyEscapeSroa {
 	static inline final KIND_OBJECT = 0;
 	static inline final KIND_ENUM = 1;
+	static inline final KIND_ARRAY = 2;
+
+	static inline final MAX_ARRAY_LEN = 8;
 
 	static inline final STATE_ESCAPED = -1;
 	static inline final STATE_SINGLE = 1;
@@ -251,6 +285,7 @@ class IrBodyEscapeSroa {
 
 	var body:Null<IrBody> = null;
 	var objects:Null<IrObjectTable> = null;
+	var preserveBindings = true;
 	final graph = new IrBodyGraph();
 	var graphReady = false;
 	var hasHandlers = false;
@@ -259,6 +294,7 @@ class IrBodyEscapeSroa {
 	var lastEliminatedObjects = 0;
 
 	var lastEliminatedEnums = 0;
+	var lastEliminatedArrays = 0;
 
 	/** Candidate allocations discovered in the current round. */
 	final candValues:Array<Int> = [];
@@ -270,6 +306,7 @@ class IrBodyEscapeSroa {
 	final candSeenDef:Array<Bool> = [];
 	final candHasReceiverCheck:Array<Bool> = [];
 	final candEnumTags:Array<Int> = [];
+	final candArrayLens:Array<Int> = [];
 	final candTypes:Array<String> = [];
 
 	/** O(1) lookup from value id -> candidate index in the current round (guarded by `candStamp`). */
@@ -277,6 +314,9 @@ class IrBodyEscapeSroa {
 
 	final candIndexByValue:Array<Int> = [];
 	var candStamp = 1;
+
+	/** Per-thread cache from call symbol id -> 0 (unknown), 1 (not array alloc), 2 (array alloc). */
+	final callAllocCache:Array<Int> = [];
 
 	/** Value ids used anywhere in the body (computed lazily only if a surviving candidate has `$receiver:check`). */
 	final usedValues = new IrValueMarks();
@@ -360,13 +400,14 @@ class IrBodyEscapeSroa {
 	}
 
 	/**
-	 * Read-only O(instructions) pre-check on an immutable/frozen `IrBody`: returns true if at least one `NewObject` or
-	 * `MakeEnum` candidate is provably non-escaping and eligible for SRoA, avoiding `forEditing` copies on functions
-	 * where everything escapes.
+	 * Read-only O(instructions) pre-check on an immutable/frozen `IrBody`: returns true if at least one `NewObject`,
+	 * `MakeEnum`, or fixed-size `__array_alloc_*` candidate is provably non-escaping and eligible for SRoA, avoiding
+	 * `forEditing` copies on functions where everything escapes.
 	 */
-	function hasEliminableCandidate(targetBody:IrBody, targetObjects:IrObjectTable):Bool {
+	function hasEliminableCandidate(targetBody:IrBody, targetObjects:IrObjectTable, preserveBindings:Bool = true):Bool {
 		this.body = targetBody;
 		this.objects = targetObjects;
+		this.preserveBindings = preserveBindings;
 		graphReady = false;
 		usedValuesReady = false;
 		var found = false;
@@ -375,12 +416,18 @@ class IrBodyEscapeSroa {
 				var st = candStates[index];
 				if (st == STATE_ESCAPED)
 					continue;
-				if (candKinds[index] == KIND_ENUM) {
+				var kind = candKinds[index];
+				if (kind == KIND_ENUM) {
 					found = true;
 					break;
 				}
 				var value = IrValueId.of(candValues[index]);
-				if (verifySurvivingObject(index, value, candBlocks[index], st)) {
+				if (kind == KIND_OBJECT) {
+					if (verifySurvivingObject(index, value, candBlocks[index], st)) {
+						found = true;
+						break;
+					}
+				} else if (verifySurvivingArray(index, value, candBlocks[index], st)) {
 					found = true;
 					break;
 				}
@@ -394,12 +441,14 @@ class IrBodyEscapeSroa {
 	 * Runs escape analysis + SRoA to a fixpoint on `targetBody` in place.
 	 * Returns total number of eliminated allocations.
 	 */
-	function runOn(targetBody:IrBody, targetObjects:IrObjectTable):Int {
+	function runOn(targetBody:IrBody, targetObjects:IrObjectTable, preserveBindings:Bool = true):Int {
 		this.body = targetBody;
 		this.objects = targetObjects;
+		this.preserveBindings = preserveBindings;
 		graphReady = false;
 		lastEliminatedObjects = 0;
 		lastEliminatedEnums = 0;
+		lastEliminatedArrays = 0;
 
 		var maxRounds = 32;
 		for (_ in 0...maxRounds) {
@@ -416,17 +465,34 @@ class IrBodyEscapeSroa {
 					allocation = targetBody.definingRow(value);
 				if (allocation < 0)
 					continue;
-				if (candKinds[index] == KIND_ENUM) {
+				var kind = candKinds[index];
+				if (kind == KIND_ENUM) {
 					replaceEnum(value, home, allocation);
+					pruneBindingsFor(value);
 					lastEliminatedEnums++;
 					roundEliminated++;
-				} else if (verifySurvivingObject(index, value, home, st)) {
+				} else if (kind == KIND_OBJECT) {
+					if (verifySurvivingObject(index, value, home, st)) {
+						if (st == STATE_SINGLE) {
+							replaceObjectSingleBlock(value, home, allocation);
+							pruneBindingsFor(value);
+							lastEliminatedObjects++;
+							roundEliminated++;
+						} else if (replaceObjectMultiBlock(value, home, allocation)) {
+							pruneBindingsFor(value);
+							lastEliminatedObjects++;
+							roundEliminated++;
+						}
+					}
+				} else if (verifySurvivingArray(index, value, home, st)) {
 					if (st == STATE_SINGLE) {
-						replaceObjectSingleBlock(value, home, allocation);
-						lastEliminatedObjects++;
+						replaceArraySingleBlock(value, home, allocation, candArrayLens[index]);
+						pruneBindingsFor(value);
+						lastEliminatedArrays++;
 						roundEliminated++;
-					} else if (replaceObjectMultiBlock(value, home, allocation)) {
-						lastEliminatedObjects++;
+					} else if (replaceArrayMultiBlock(value, home, allocation, candArrayLens[index])) {
+						pruneBindingsFor(value);
+						lastEliminatedArrays++;
 						roundEliminated++;
 					}
 				}
@@ -437,7 +503,19 @@ class IrBodyEscapeSroa {
 		}
 
 		cleanup();
-		return lastEliminatedObjects + lastEliminatedEnums;
+		return lastEliminatedObjects + lastEliminatedEnums + lastEliminatedArrays;
+	}
+
+	function pruneBindingsFor(eliminated:IrValueId):Void {
+		if (preserveBindings)
+			return;
+		var body = requireBody();
+		var index = body.bindingCount();
+		while (index > 0) {
+			index--;
+			if (body.resolve(body.bindingValue(index)) == eliminated)
+				body.removeBinding(index);
+		}
 	}
 
 	function cleanup():Void {
@@ -455,13 +533,15 @@ class IrBodyEscapeSroa {
 		candSeenDef.truncate(0);
 		candHasReceiverCheck.truncate(0);
 		candEnumTags.truncate(0);
+		candArrayLens.truncate(0);
 		candTypes.truncate(0);
 		fields.truncate(0);
 		fieldSymbols.truncate(0);
 	}
 
 	/**
-	 * Single linear O(instructions) escape analysis for all `NewObject` and `MakeEnum` allocations in `body`.
+	 * Single linear O(instructions) escape analysis for all `NewObject`, `MakeEnum`, and fixed-size `__array_alloc_*`
+	 * allocations in `body`.
 	 * Returns the number of candidates that survived the linear escape check (not yet verified for object fields/dom).
 	 */
 	function analyzeAllCandidates():Int {
@@ -474,11 +554,15 @@ class IrBodyEscapeSroa {
 		candSeenDef.truncate(0);
 		candHasReceiverCheck.truncate(0);
 		candEnumTags.truncate(0);
+		candArrayLens.truncate(0);
 		candTypes.truncate(0);
 		hasHandlers = false;
 		resetCandidateMap(body.valueLimit());
 
 		// Pass 1: discover all candidate allocations and handler opcodes in one linear scan.
+		var scanArrays = body.mayContain(IrOpcode.Call) && body.mayContain(IrOpcode.ConstInt)
+			&& (body.mayContain(IrOpcode.ArrayGet) || body.mayContain(IrOpcode.ArraySet)
+			|| body.mayContain(IrOpcode.ArraySize));
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -498,6 +582,7 @@ class IrBodyEscapeSroa {
 									candSeenDef.push(false);
 									candHasReceiverCheck.push(false);
 									candEnumTags.push(-1);
+									candArrayLens.push(-1);
 									candTypes.push(typeName);
 									candValueStamps[object] = candStamp;
 									candIndexByValue[object] = idx;
@@ -515,9 +600,33 @@ class IrBodyEscapeSroa {
 						candSeenDef.push(false);
 						candHasReceiverCheck.push(false);
 						candEnumTags.push(body.auxInt(row, 1));
+						candArrayLens.push(-1);
 						candTypes.push("");
 						candValueStamps[enumVal] = candStamp;
 						candIndexByValue[enumVal] = idx;
+					case IrOpcode.Call if (scanArrays && body.output(row).exists() && body.operandCount(row) >= 1
+						&& isArrayAllocSymbol(body.aux(row))):
+						var arrVal = body.output(row);
+						switch body.valueType(arrVal) {
+							case Array(element) if (supportedFieldType(element, objects)):
+								var len = constIntValue(body, body.resolve(body.operand(row, 0)));
+								if (len >= 0 && len <= MAX_ARRAY_LEN) {
+									var idx = candValues.length;
+									candValues.push(arrVal);
+									candBlocks.push(block);
+									candRows.push(row);
+									candKinds.push(KIND_ARRAY);
+									candStates.push(STATE_SINGLE);
+									candSeenDef.push(false);
+									candHasReceiverCheck.push(false);
+									candEnumTags.push(-1);
+									candArrayLens.push(len);
+									candTypes.push("");
+									candValueStamps[arrVal] = candStamp;
+									candIndexByValue[arrVal] = idx;
+								}
+							default:
+						}
 					case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:
 						hasHandlers = true;
 					default:
@@ -528,11 +637,13 @@ class IrBodyEscapeSroa {
 		if (candValues.length == 0)
 			return 0;
 
-		// Any value referenced by a debug binding escapes.
-		for (index in 0...body.bindingCount()) {
-			var idx = lookupCandidate(body.resolve(body.bindingValue(index)));
-			if (idx >= 0)
-				candStates[idx] = STATE_ESCAPED;
+		// Any value referenced by a debug binding escapes when debug bindings are preserved.
+		if (preserveBindings) {
+			for (index in 0...body.bindingCount()) {
+				var idx = lookupCandidate(body.resolve(body.bindingValue(index)));
+				if (idx >= 0)
+					candStates[idx] = STATE_ESCAPED;
+			}
 		}
 
 		// Pass 2: classify every operand use of every candidate in one linear scan.
@@ -554,7 +665,8 @@ class IrBodyEscapeSroa {
 						candStates[idx] = STATE_ESCAPED;
 						continue;
 					}
-					if (candKinds[idx] == KIND_OBJECT) {
+					var kind = candKinds[idx];
+					if (kind == KIND_OBJECT) {
 						if (block != candBlocks[idx]) {
 							if (hasHandlers) {
 								candStates[idx] = STATE_ESCAPED;
@@ -575,7 +687,7 @@ class IrBodyEscapeSroa {
 							default:
 								candStates[idx] = STATE_ESCAPED;
 						}
-					} else {
+					} else if (kind == KIND_ENUM) {
 						switch opcode {
 							case IrOpcode.EnumIndex:
 								if (count != 1 || opIdx != 0)
@@ -596,6 +708,32 @@ class IrBodyEscapeSroa {
 							default:
 								candStates[idx] = STATE_ESCAPED;
 						}
+					} else {
+						if (block != candBlocks[idx]) {
+							if (hasHandlers) {
+								candStates[idx] = STATE_ESCAPED;
+								continue;
+							}
+							candStates[idx] = STATE_MULTI;
+						}
+						switch opcode {
+							case IrOpcode.ArraySize:
+								if (count != 1 || opIdx != 0)
+									candStates[idx] = STATE_ESCAPED;
+							case IrOpcode.ArrayGet:
+								if (opIdx != 0 || count < 2
+									|| !inBoundsConstIndex(body, row, candArrayLens[idx]))
+									candStates[idx] = STATE_ESCAPED;
+							case IrOpcode.ArraySet:
+								if (opIdx != 0 || count < 3
+									|| body.resolve(body.operand(row, 2)) == op
+									|| !inBoundsConstIndex(body, row, candArrayLens[idx]))
+									candStates[idx] = STATE_ESCAPED;
+							case IrOpcode.Call if (body.aux(row) == receiverCheck && count == 1 && opIdx == 0):
+								candHasReceiverCheck[idx] = true;
+							default:
+								candStates[idx] = STATE_ESCAPED;
+						}
 					}
 				}
 				var out = body.output(row);
@@ -613,6 +751,95 @@ class IrBodyEscapeSroa {
 			if (candStates[index] != STATE_ESCAPED)
 				survivors++;
 		return survivors;
+	}
+
+	inline function isArrayAllocSymbol(symId:Int):Bool {
+		if (symId >= 0 && symId < callAllocCache.length) {
+			var cached = callAllocCache[symId];
+			if (cached != 0)
+				return cached == 2;
+		}
+		return classifyArrayAllocSymbol(symId);
+	}
+
+	function classifyArrayAllocSymbol(symId:Int):Bool {
+		if (symId < 0)
+			return false;
+		if (symId >= callAllocCache.length) {
+			var from = callAllocCache.length;
+			callAllocCache.resize(symId + 1);
+			for (i in from...callAllocCache.length)
+				callAllocCache[i] = 0;
+		}
+		var yes = IrReceiverCheck.allocatesArray(IrSymbol.at(symId).name);
+		callAllocCache[symId] = yes ? 2 : 1;
+		return yes;
+	}
+
+	static inline function constIntValue(body:IrBody, value:IrValueId):Int {
+		var def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstInt ? body.aux(def) : -1;
+	}
+
+	static inline function inBoundsConstIndex(body:IrBody, row:Int, len:Int):Bool {
+		var def = body.definingRow(body.resolve(body.operand(row, 1)));
+		if (def < 0 || body.opcode(def) != IrOpcode.ConstInt)
+			return false;
+		var elemIdx = body.aux(def);
+		return elemIdx >= 0 && elemIdx < len;
+	}
+
+	/**
+	 * Verifies array-specific invariants for a fixed-size `__array_alloc_*` candidate that survived the linear escape
+	 * pass: unused `$receiver:check` output and dominance for multi-block uses.
+	 */
+	function verifySurvivingArray(candIdx:Int, array:IrValueId, home:Int, mode:Int):Bool {
+		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
+		switch body.valueType(array) {
+			case Array(_):
+			default: return false;
+		}
+		if (candHasReceiverCheck[candIdx] && !usedValuesReady) {
+			markUsedValues();
+			usedValuesReady = true;
+		}
+		var graph:Null<IrBodyGraph> = null, homeId = body.blockId(home);
+		if (mode == STATE_MULTI) {
+			graph = prepareGraph();
+			if (!graph.contains(homeId) || !graph.isReachable(homeId))
+				return false;
+		}
+		var startBlock = mode == STATE_SINGLE ? home : 0;
+		var endBlock = mode == STATE_SINGLE ? home + 1 : body.blockCount();
+		for (block in startBlock...endBlock) {
+			var id = body.blockId(block), blockChecked = block == home;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				if ((opcode == IrOpcode.ArraySize || opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
+					&& body.resolve(body.operand(row, 0)) == array) {
+					if (!blockChecked) {
+						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
+							|| !dominates(homeId, id))
+							return false;
+						blockChecked = true;
+					}
+				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
+					&& body.resolve(body.operand(row, 0)) == array) {
+					var out = body.output(row);
+					if (out.exists() && usedValues.has(out))
+						return false;
+					if (!blockChecked) {
+						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
+							|| !dominates(homeId, id))
+							return false;
+						blockChecked = true;
+					}
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -680,8 +907,10 @@ class IrBodyEscapeSroa {
 				row = body.nextRow(row);
 			}
 		}
-		for (index in 0...body.bindingCount())
-			usedValues.add(body.resolve(body.bindingValue(index)));
+		if (preserveBindings) {
+			for (index in 0...body.bindingCount())
+				usedValues.add(body.resolve(body.bindingValue(index)));
+		}
 	}
 
 	/**
@@ -851,7 +1080,7 @@ class IrBodyEscapeSroa {
 				while (entry >= 0) {
 					var target = frontierTargets[entry];
 					entry = frontierNext[entry];
-					if (placed[target] == placedStamp || !dominates(homeId, target))
+					if (placed[target] == placedStamp || target == homeId || !dominates(homeId, target))
 						continue;
 					placed[target] = placedStamp;
 					var phis = phisAt[target];
@@ -965,6 +1194,273 @@ class IrBodyEscapeSroa {
 			phisAt[id] = null;
 		}
 		return true;
+	}
+
+	/** Single-block fast path for fixed-size `__array_alloc_*` SRoA: no CFG graph or phis needed. */
+	function replaceArraySingleBlock(array:IrValueId, home:Int, allocation:Int, len:Int):Void {
+		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
+		var element = switch body.valueType(array) {
+			case Array(e): e;
+			default: throw new InternalError("Escape SRoA expected Array type for array candidate");
+		};
+		IrPassScratch.filledBools(fieldRead, len, false);
+		var scan = body.nextRow(allocation);
+		while (scan >= 0) {
+			if (body.opcode(scan) == IrOpcode.ArrayGet && body.resolve(body.operand(scan, 0)) == array) {
+				var slot = constIntValue(body, body.resolve(body.operand(scan, 1)));
+				if (slot >= 0 && slot < len)
+					fieldRead[slot] = true;
+			}
+			scan = body.nextRow(scan);
+		}
+		IrPassScratch.filledInts(currentVal, len, -1);
+		IrPassScratch.filledInts(zeros, len, -1);
+		zeroBlock = home;
+		zeroAnchor = body.previousRow(allocation);
+		var arrayName = body.valueName(array), provenance = body.position(allocation), sizeVal = -1;
+		var row = body.nextRow(allocation);
+		body.removeRow(home, allocation);
+		while (row >= 0) {
+			var next = body.nextRow(row), opcode = body.opcode(row);
+			if (opcode == IrOpcode.ArraySet && body.resolve(body.operand(row, 0)) == array) {
+				var slot = constIntValue(body, body.resolve(body.operand(row, 1)));
+				var value = body.resolve(body.operand(row, 2));
+				if (fieldRead[slot])
+					value = normalizeStoreType(home, row, value, element, null);
+				currentVal[slot] = value;
+				body.removeRow(home, row);
+			} else if (opcode == IrOpcode.ArrayGet && body.resolve(body.operand(row, 0)) == array) {
+				var slot = constIntValue(body, body.resolve(body.operand(row, 1)));
+				var known = currentVal[slot];
+				body.alias(body.output(row),
+					IrValueId.of(known >= 0 ? known : zeroForElement(slot, element, arrayName, provenance)));
+				body.removeRow(home, row);
+			} else if (opcode == IrOpcode.ArraySize && body.resolve(body.operand(row, 0)) == array) {
+				if (sizeVal < 0)
+					sizeVal = emitArrayLength(len, arrayName, provenance);
+				body.alias(body.output(row), IrValueId.of(sizeVal));
+				body.removeRow(home, row);
+			} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
+				&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == array) {
+				body.removeRow(home, row);
+			}
+			row = next;
+		}
+	}
+
+	/** Multi-block SSA construction for fixed-size `__array_alloc_*` SRoA (dominance-frontier phis + renaming). */
+	function replaceArrayMultiBlock(array:IrValueId, home:Int, allocation:Int, len:Int):Bool {
+		var body = requireBody(),
+			graph = prepareGraph(),
+			homeId = body.blockId(home),
+			receiverCheck = IrReceiverCheck.symbol();
+		var element = switch body.valueType(array) {
+			case Array(e): e;
+			default: return false;
+		};
+		IrPassScratch.filledBools(fieldRead, len, false);
+		writerFields.truncate(0);
+		writerBlocks.truncate(0);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block), id = body.blockId(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				if ((opcode == IrOpcode.ArraySet || opcode == IrOpcode.ArrayGet)
+					&& body.resolve(body.operand(row, 0)) == array) {
+					var slot = constIntValue(body, body.resolve(body.operand(row, 1)));
+					if (opcode == IrOpcode.ArraySet) {
+						var known = false;
+						for (index in 0...writerFields.length)
+							if (writerFields[index] == slot && writerBlocks[index] == id) {
+								known = true;
+								break;
+							}
+						if (!known) {
+							writerFields.push(slot);
+							writerBlocks.push(id);
+						}
+					} else {
+						fieldRead[slot] = true;
+					}
+				}
+				row = body.nextRow(row);
+			}
+		}
+		phiBlocks.truncate(0);
+		phiFields.truncate(0);
+		phiValues.truncate(0);
+		phiInputs.truncate(0);
+		for (slot in 0...len) {
+			if (!fieldRead[slot])
+				continue;
+			var slotKey = Std.string(slot);
+			stamp++;
+			var definedStamp = stamp;
+			stamp++;
+			var placedStamp = stamp;
+			work.truncate(0);
+			work.push(homeId);
+			defined[homeId] = definedStamp;
+			for (index in 0...writerFields.length) {
+				var writer = writerBlocks[index];
+				if (writerFields[index] == slot && defined[writer] != definedStamp) {
+					defined[writer] = definedStamp;
+					work.push(writer);
+				}
+			}
+			while (work.length > 0) {
+				var current = work.pop();
+				if (current == null)
+					break;
+				if (!graph.isReachable(current))
+					continue;
+				var entry = frontierHead[current];
+				while (entry >= 0) {
+					var target = frontierTargets[entry];
+					entry = frontierNext[entry];
+					if (placed[target] == placedStamp || target == homeId || !dominates(homeId, target))
+						continue;
+					placed[target] = placedStamp;
+					var phis = phisAt[target];
+					if (phis == null) {
+						phis = [];
+						phisAt[target] = phis;
+					}
+					phis.set(slotKey, phiBlocks.length);
+					phiBlocks.push(target);
+					phiFields.push(slot);
+					if (defined[target] != definedStamp) {
+						defined[target] = definedStamp;
+						work.push(target);
+					}
+				}
+			}
+		}
+		var arrayName = body.valueName(array),
+			provenance = body.position(allocation),
+			heldTypeId = body.typeId(IrTypeTools.valueType(element)),
+			sizeVal = -1;
+		for (index in 0...phiBlocks.length)
+			phiValues.push(body.newValue(arrayName + "." + phiFields[index], heldTypeId));
+		IrPassScratch.filledInts(zeros, len, -1);
+		IrPassScratch.filledInts(state, body.blockCount() * len, -1);
+		zeroBlock = home;
+		zeroAnchor = body.previousRow(allocation);
+		work.truncate(0);
+		workParents.truncate(0);
+		work.push(homeId);
+		workParents.push(-1);
+		while (work.length > 0) {
+			var id = work.pop(), parent = workParents.pop();
+			if (id == null || parent == null)
+				break;
+			if (!graph.contains(id))
+				throw new InternalError("Escape SRoA walked to an unknown block");
+			var block = graph.indexOf(id), base = block * len;
+			for (slot in 0...len)
+				state[base + slot] = parent < 0 ? -1 : state[parent * len + slot];
+			var phis = phisAt[id];
+			if (phis != null)
+				for (_ => phi in phis)
+					state[base + phiFields[phi]] = phiValues[phi];
+			var row = body.firstRow(block);
+			if (id == homeId) {
+				row = body.nextRow(allocation);
+				body.removeRow(block, allocation);
+			}
+			while (row >= 0) {
+				var next = body.nextRow(row), opcode = body.opcode(row);
+				if ((opcode == IrOpcode.ArraySet || opcode == IrOpcode.ArrayGet)
+					&& body.resolve(body.operand(row, 0)) == array) {
+					var slot = constIntValue(body, body.resolve(body.operand(row, 1)));
+					if (opcode == IrOpcode.ArraySet) {
+						var value = body.resolve(body.operand(row, 2));
+						if (fieldRead[slot])
+							value = normalizeStoreType(block, row, value, element, null);
+						state[base + slot] = value;
+					} else {
+						var known = state[base + slot];
+						body.alias(body.output(row),
+							IrValueId.of(known >= 0 ? known : zeroForElement(slot, element, arrayName, provenance)));
+					}
+					body.removeRow(block, row);
+				} else if (opcode == IrOpcode.ArraySize && body.resolve(body.operand(row, 0)) == array) {
+					if (sizeVal < 0)
+						sizeVal = emitArrayLength(len, arrayName, provenance);
+					body.alias(body.output(row), IrValueId.of(sizeVal));
+					body.removeRow(block, row);
+				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
+					&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == array) {
+					body.removeRow(block, row);
+				}
+				row = next;
+			}
+			for (edge in 0...graph.successorCount(id)) {
+				var successor = graph.successor(id, edge), successorPhis = phisAt[successor];
+				if (successorPhis != null)
+					for (_ => phi in successorPhis) {
+						var slot = phiFields[phi], known = state[base + slot];
+						phiInputs.push(phi);
+						phiInputs.push(id);
+						phiInputs.push(known >= 0 ? known : zeroForElement(slot, element, arrayName, provenance));
+					}
+			}
+			var index = childCount[id];
+			while (index > 0) {
+				work.push(childList[childStart[id] + --index]);
+				workParents.push(block);
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var id = body.blockId(block), phis = phisAt[id];
+			if (phis == null)
+				continue;
+			var after = -1;
+			for (_ => phi in phis) {
+				body.beginRow();
+				var inputCount = Std.int(phiInputs.length / 3);
+				for (input in 0...inputCount)
+					if (phiInputs[input * 3] == phi)
+						body.pushOperand(IrValueId.of(phiInputs[input * 3 + 2]));
+				var start = 0, first = true;
+				for (input in 0...inputCount)
+					if (phiInputs[input * 3] == phi) {
+						var at = body.pushInt(phiInputs[input * 3 + 1]);
+						if (first)
+							start = at;
+						first = false;
+					}
+				var row = body.endRow(IrOpcode.Phi, IrValueId.of(phiValues[phi]), start, provenance);
+				body.linkAfter(block, after, row);
+				after = row;
+			}
+			phisAt[id] = null;
+		}
+		return true;
+	}
+
+	function emitArrayLength(len:Int, arrayName:String, provenance:IrPosition):Int {
+		var body = requireBody();
+		var value = body.newValue(arrayName + ".length", body.typeId(I32));
+		body.beginRow();
+		var row = body.endRow(IrOpcode.ConstInt, value, len, provenance);
+		body.linkAfter(zeroBlock, zeroAnchor, row);
+		zeroAnchor = row;
+		return value;
+	}
+
+	function zeroForElement(slot:Int, declared:IrType, arrayName:String, provenance:IrPosition):Int {
+		var body = requireBody();
+		var known = zeros[slot];
+		if (known >= 0)
+			return known;
+		var held = IrTypeTools.valueType(declared),
+			value = body.newValue(arrayName + "." + slot, body.typeId(held));
+		zeros[slot] = value;
+		var row = zeroRow(body, value, held, provenance);
+		body.linkAfter(zeroBlock, zeroAnchor, row);
+		zeroAnchor = row;
+		return value;
 	}
 
 	/** Replaces a non-escaping `MakeEnum` and all its `EnumIndex`/`EnumField` uses across any CFG. */
@@ -1137,10 +1633,14 @@ class IrBodyEscapeSroa {
 		};
 	}
 
-	function normalizeStore(block:Int, row:Int, value:IrValueId, field:IrObjectField):IrValueId {
+	function normalizeStore(block:Int, row:Int, value:IrValueId, field:IrObjectField):IrValueId
+		return normalizeStoreType(block, row, value, field.type, field.nativeLayout);
+
+	function normalizeStoreType(block:Int, row:Int, value:IrValueId, declared:IrType,
+			nativeLayout:Null<IrObjectFieldNativeLayout>):IrValueId {
 		var body = requireBody();
 		var provenance = body.position(row),
-			native = IrFieldStorage.scalar(field.type, field.nativeLayout),
+			native = IrFieldStorage.scalar(declared, nativeLayout),
 			width = native == null ? 0 : native.size,
 			type = body.valueType(value),
 			bits = switch type {

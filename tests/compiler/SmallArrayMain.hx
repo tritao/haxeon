@@ -260,9 +260,11 @@ function main():Int {
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main");
 		expect(GeneratedProgramRunner.exitCode(result) == 42, "sumThree/sumIter must return 42");
-		// Verify `new`, `push`, and `get` inline cleanly with zero escaping non-field uses of `SmallArray`.
+		// Verify `IrEscapeSroa` completely eliminates the non-escaping `SmallArray` allocation in `Main.sumThree`.
+		var foundSumThree = false;
 		for (fn in result.ir.functions) {
 			if (fn.name == "Main.sumThree") {
+				foundSumThree = true;
 				var body = fn.encodedBody();
 				var smallObj = -1;
 				for (block in 0...body.blockCount()) {
@@ -276,29 +278,11 @@ function main():Int {
 						row = body.nextRow(row);
 					}
 				}
-				if (smallObj >= 0) {
-					var escapingUses = 0;
-					for (block in 0...body.blockCount()) {
-						var row = body.firstRow(block);
-						while (row >= 0) {
-							var op = body.opcode(row);
-							if (op != IrOpcode.FieldGet && op != IrOpcode.FieldSet) {
-								var n = body.operandCount(row);
-								for (i in 0...n) {
-									if (body.resolve(body.operand(row, i)) == smallObj) {
-										escapingUses++;
-										break;
-									}
-								}
-							}
-							row = body.nextRow(row);
-						}
-					}
-					expect(escapingUses == 0,
-						'expected zero non-field uses of non-escaping SmallArray in sumThree, found $escapingUses');
-				}
+				expect(smallObj < 0,
+					"expected IrEscapeSroa to eliminate non-escaping SmallArray allocation in sumThree");
 			}
 		}
+		expect(foundSumThree, "expected Main.sumThree in compiled IR");
 	}
 
 	static function main():Void {

@@ -65,6 +65,36 @@ class IrEscapeSroaMain {
 		var program = new IrProgram(functions[0].name);
 		program.objects = makeObjects();
 		program.enums = makeEnums();
+		program.natives = [
+			{
+				name: "__array_alloc_i32",
+				library: "haxeon_runtime",
+				symbol: "__array_alloc_i32",
+				arguments: [I32],
+				result: Array(I32)
+			},
+			{
+				name: "__array_alloc_i8",
+				library: "haxeon_runtime",
+				symbol: "__array_alloc_i8",
+				arguments: [I32],
+				result: Array(I8)
+			},
+			{
+				name: "__array_alloc_ref",
+				library: "haxeon_runtime",
+				symbol: "__array_alloc_ref",
+				arguments: [I32],
+				result: Array(Dyn)
+			},
+			{
+				name: "__array_push_i32",
+				library: "haxeon_runtime",
+				symbol: "__array_push_i32",
+				arguments: [Array(I32), I32],
+				result: I32
+			}
+		];
 		program.functions = functions;
 		if (statics != null)
 			program.staticFields = statics;
@@ -74,8 +104,8 @@ class IrEscapeSroaMain {
 	static function table():IrObjectTable
 		return IrObjectTable.of([for (o in makeObjects()) o.name => o]);
 
-	static function runPass(fn:IrFunction):IrFunction
-		return IrEscapeSroa.rewriteBody(fn, table(), new IrPassScratch());
+	static function runPass(fn:IrFunction, preserveBindings:Bool = true):IrFunction
+		return IrEscapeSroa.rewriteBody(fn, table(), new IrPassScratch(), preserveBindings);
 
 	static function testSingleBlockObject():Void {
 		var b = new IrBuilder();
@@ -358,12 +388,219 @@ class IrEscapeSroaMain {
 		expect(runPass(fEnumCmp) == fEnumCmp, "compared MakeEnum must be preserved");
 	}
 
+	static function testReleaseBindingPruning():Void {
+		var b = new IrBuilder();
+		var arg = b.argument("arg", I32);
+		var dbgObj = b.newObject("Pair");
+		b.fieldSet(dbgObj, "x", arg);
+		var loaded = b.fieldGet(dbgObj, "x", I32);
+		b.returnValue(b.add(loaded, b.constInt(10)));
+		var anchor = compiler.core.SourceAnchor.file("test.hx");
+		var bindings:Array<IrDebugBinding> = [
+			{identity: "arg", name: "arg", value: arg, anchor: anchor, scopeStart: 0, scopeEnd: 1},
+			{identity: "dbg", name: "dbg", value: dbgObj, anchor: anchor, scopeStart: 0, scopeEnd: 1},
+			{identity: "loaded", name: "loaded", value: loaded, anchor: anchor, scopeStart: 0, scopeEnd: 1}
+		];
+		var fn = b.finish("releaseBinding", I32, Ordinary, bindings);
+
+		// Development mode (preserveBindings = true): allocation and bindings preserved.
+		var devOut = runPass(fn, true);
+		expect(devOut == fn, "dev mode must preserve debug-bound allocation");
+		expect(devOut.encodedBody().bindingCount() == 3, "dev mode must keep all bindings");
+
+		// Release mode (preserveBindings = false): allocation eliminated, dead binding pruned, other bindings intact.
+		var relOut = runPass(fn, false);
+		expect(IrRows.count(relOut, IrOpcode.NewObject) == 0, "release mode must eliminate debug-bound NewObject");
+		expect(IrRows.count(relOut, IrOpcode.FieldGet) == 0, "release mode must eliminate FieldGet");
+		expect(IrRows.count(relOut, IrOpcode.FieldSet) == 0, "release mode must eliminate FieldSet");
+		expect(relOut.encodedBody().bindingCount() == 2, "release mode must prune dead binding to eliminated object");
+
+		var program = makeProgram([relOut]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		expect(interp.run("releaseBinding", [32]) == 42, "release-mode binding-pruned SRoA result mismatch");
+	}
+
+	static function testFixedSizeArraySroa():Void {
+		// 1. Single-block fixed-size Array<Int> with ArraySize, default-zero read, receiver check, and writes.
+		var b = new IrBuilder();
+		var a = b.argument("a", I32), c = b.argument("c", I32);
+		var arr = b.call("__array_alloc_i32", [b.constInt(3)], Array(I32));
+		b.call(IrReceiverCheck.NAME, [arr], Void);
+		var def1 = b.arrayGet(arr, b.constInt(1), I32);
+		b.arraySet(arr, b.constInt(0), a);
+		b.arraySet(arr, b.constInt(2), c);
+		var len = b.arraySize(arr);
+		var sum = b.add(b.add(b.arrayGet(arr, b.constInt(0), I32), def1),
+			b.add(b.arrayGet(arr, b.constInt(2), I32), len));
+		b.returnValue(sum);
+		var fnSingle = b.finish("arrSingle", I32, Ordinary);
+
+		var outSingle = runPass(fnSingle, false);
+		expect(IrRows.count(outSingle, IrOpcode.Call) == 0, "single-block array alloc + check should be eliminated");
+		expect(IrRows.count(outSingle, IrOpcode.ArrayGet) == 0, "ArrayGet should be eliminated");
+		expect(IrRows.count(outSingle, IrOpcode.ArraySet) == 0, "ArraySet should be eliminated");
+		expect(IrRows.count(outSingle, IrOpcode.ArraySize) == 0, "ArraySize should be eliminated");
+
+		// 2. Multi-block diamond updating fixed-size Array<Int>.
+		var db = new IrBuilder();
+		var cond = db.argument("cond", Bool);
+		var darr = db.call("__array_alloc_i32", [db.constInt(2)], Array(I32));
+		db.arraySet(darr, db.constInt(0), db.constInt(1));
+		db.arraySet(darr, db.constInt(1), db.constInt(2));
+		var left = db.createBlock(), right = db.createBlock(), merge = db.createBlock();
+		db.branch(cond, left, right);
+		db.select(left);
+		db.arraySet(darr, db.constInt(0), db.constInt(40));
+		db.jump(merge);
+		db.select(right);
+		db.arraySet(darr, db.constInt(0), db.constInt(98));
+		db.jump(merge);
+		db.select(merge);
+		db.returnValue(db.add(db.arrayGet(darr, db.constInt(0), I32), db.arrayGet(darr, db.constInt(1), I32)));
+		var fnDiamond = db.finish("arrDiamond", I32, Ordinary);
+
+		var outDiamond = runPass(fnDiamond, false);
+		expect(IrRows.count(outDiamond, IrOpcode.Call) == 0, "diamond array alloc should be eliminated");
+		expect(IrRows.count(outDiamond, IrOpcode.ArrayGet) == 0, "diamond ArrayGet should be eliminated");
+		expect(IrRows.count(outDiamond, IrOpcode.ArraySet) == 0, "diamond ArraySet should be eliminated");
+		expect(IrRows.count(outDiamond, IrOpcode.Phi) == 1, "diamond array SRoA should insert 1 phi");
+
+		// 3. Narrow integer element storage (Array<I8>) normalizes stored values.
+		var nb = new IrBuilder();
+		var raw = nb.argument("raw", I32);
+		var i8arr = nb.call("__array_alloc_i8", [nb.constInt(2)], Array(I8));
+		nb.arraySet(i8arr, nb.constInt(0), raw);
+		nb.returnValue(nb.arrayGet(i8arr, nb.constInt(0), I32));
+		var fnNarrow = nb.finish("arrNarrow", I32, Ordinary);
+
+		var outNarrow = runPass(fnNarrow, false);
+		expect(IrRows.count(outNarrow, IrOpcode.Call) == 0, "narrow array alloc should be eliminated");
+		expect(IrRows.count(outNarrow, IrOpcode.ArrayGet) == 0, "narrow ArrayGet should be eliminated");
+		expect(IrRows.count(outNarrow, IrOpcode.ArraySet) == 0, "narrow ArraySet should be eliminated");
+
+		// 4. Zero-length array with only ArraySize.
+		var zb = new IrBuilder();
+		var zarr = zb.call("__array_alloc_i32", [zb.constInt(0)], Array(I32));
+		zb.returnValue(zb.arraySize(zarr));
+		var fnZero = zb.finish("arrZero", I32, Ordinary);
+
+		var outZero = runPass(fnZero, false);
+		expect(IrRows.count(outZero, IrOpcode.Call) == 0, "zero-length array alloc should be eliminated");
+		expect(IrRows.count(outZero, IrOpcode.ArraySize) == 0, "zero-length ArraySize should be eliminated");
+
+		// 5. Cascading: fixed-size Array<Pair> holding a non-escaping Pair -> both eliminated!
+		var cb = new IrBuilder();
+		var v = cb.argument("v", I32);
+		var pair = cb.newObject("Pair");
+		cb.fieldSet(pair, "x", v);
+		var objArr = cb.call("__array_alloc_ref", [cb.constInt(2)], Array(Obj("Pair")));
+		cb.arraySet(objArr, cb.constInt(0), pair);
+		var got = cb.arrayGet(objArr, cb.constInt(0), Obj("Pair"));
+		cb.returnValue(cb.fieldGet(got, "x", I32));
+		var fnCascade = cb.finish("arrCascade", I32, Ordinary);
+
+		var outCascade = runPass(fnCascade, false);
+		expect(IrRows.count(outCascade, IrOpcode.Call) == 0, "cascading array alloc should be eliminated");
+		expect(IrRows.count(outCascade, IrOpcode.NewObject) == 0,
+			"cascading NewObject inside array should be eliminated");
+
+		var program = makeProgram([outSingle, outDiamond, outNarrow, outZero, outCascade]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		expect(interp.run("arrSingle", [10, 29]) == 42, "single-block array SRoA result mismatch");
+		expect(interp.run("arrDiamond", [true]) == 42 && interp.run("arrDiamond", [false]) == 100,
+			"diamond array SRoA result mismatch");
+		expect(interp.run("arrNarrow", [200]) == -56, "narrow I8 array SRoA sign-extension mismatch");
+		expect(interp.run("arrZero", []) == 0, "zero-length array SRoA result mismatch");
+		expect(interp.run("arrCascade", [77]) == 77, "cascading array+object SRoA result mismatch");
+
+		// Preserved / unsound array cases:
+		// a. Returned array.
+		b = new IrBuilder();
+		var retArr = b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		b.returnValue(retArr);
+		var fRet = b.finish("arrEscRet", Array(I32), Ordinary);
+		expect(runPass(fRet, false) == fRet, "returned array must be preserved");
+
+		// b. Non-constant index.
+		b = new IrBuilder();
+		var dynIdx = b.argument("idx", I32);
+		var dynArr = b.call("__array_alloc_i32", [b.constInt(3)], Array(I32));
+		b.returnValue(b.arrayGet(dynArr, dynIdx, I32));
+		var fDynIdx = b.finish("arrDynIdx", I32, Ordinary);
+		expect(runPass(fDynIdx, false) == fDynIdx, "array with dynamic index must be preserved");
+
+		// c. Out-of-bounds constant index (>= len).
+		b = new IrBuilder();
+		var oobArr = b.call("__array_alloc_i32", [b.constInt(3)], Array(I32));
+		b.returnValue(b.arrayGet(oobArr, b.constInt(3), I32));
+		var fOob = b.finish("arrOob", I32, Ordinary);
+		expect(runPass(fOob, false) == fOob, "array with OOB index must be preserved");
+
+		// d. Negative constant index.
+		b = new IrBuilder();
+		var negIdxArr = b.call("__array_alloc_i32", [b.constInt(3)], Array(I32));
+		b.returnValue(b.arrayGet(negIdxArr, b.constInt(-1), I32));
+		var fNegIdx = b.finish("arrNegIdx", I32, Ordinary);
+		expect(runPass(fNegIdx, false) == fNegIdx, "array with negative index must be preserved");
+
+		// e. Length > 8.
+		b = new IrBuilder();
+		var bigArr = b.call("__array_alloc_i32", [b.constInt(9)], Array(I32));
+		b.returnValue(b.arraySize(bigArr));
+		var fBig = b.finish("arrBig", I32, Ordinary);
+		expect(runPass(fBig, false) == fBig, "array with length > 8 must be preserved");
+
+		// f. Negative length.
+		b = new IrBuilder();
+		var negLenArr = b.call("__array_alloc_i32", [b.constInt(-1)], Array(I32));
+		b.returnValue(b.arraySize(negLenArr));
+		var fNegLen = b.finish("arrNegLen", I32, Ordinary);
+		expect(runPass(fNegLen, false) == fNegLen, "array with negative length must be preserved");
+
+		// g. Dynamic length.
+		b = new IrBuilder();
+		var dynLen = b.argument("n", I32);
+		var dynLenArr = b.call("__array_alloc_i32", [dynLen], Array(I32));
+		b.returnValue(b.arraySize(dynLenArr));
+		var fDynLen = b.finish("arrDynLen", I32, Ordinary);
+		expect(runPass(fDynLen, false) == fDynLen, "array with dynamic length must be preserved");
+
+		// h. Length-mutating call (__array_push_i32).
+		b = new IrBuilder();
+		var pushArr = b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		b.call("__array_push_i32", [pushArr, b.constInt(5)], I32);
+		b.returnValue(b.arrayGet(pushArr, b.constInt(0), I32));
+		var fPush = b.finish("arrPush", I32, Ordinary);
+		expect(runPass(fPush, false) == fPush, "array passed to push must be preserved");
+
+		// i. Multi-block array across try/catch.
+		b = new IrBuilder();
+		var tryArr = b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		b.arraySet(tryArr, b.constInt(0), b.constInt(1));
+		var handler = b.createBlock(), after = b.createBlock();
+		b.beginTry(handler, after);
+		b.arraySet(tryArr, b.constInt(0), b.constInt(2));
+		b.endTry(handler);
+		b.jump(after);
+		b.select(handler);
+		b.caught();
+		b.jump(after);
+		b.select(after);
+		b.returnValue(b.arrayGet(tryArr, b.constInt(0), I32));
+		var fTry = b.finish("arrTry", I32, Ordinary);
+		expect(runPass(fTry, false) == fTry, "multi-block array across try/catch must be preserved");
+	}
+
 	static function main():Void {
 		testSingleBlockObject();
 		testInheritedFields();
 		testMultiBlockDiamondAndLoop();
 		testNonEscapingEnumAndCascade();
 		testEscapingCasesPreserved();
-		Sys.println("PASS: IrEscapeSroa eliminates non-escaping objects/enums and preserves all escaping cases");
+		testReleaseBindingPruning();
+		testFixedSizeArraySroa();
+		Sys.println("PASS: IrEscapeSroa eliminates non-escaping objects/enums/arrays, prunes release bindings, and preserves all escaping cases");
 	}
 }
