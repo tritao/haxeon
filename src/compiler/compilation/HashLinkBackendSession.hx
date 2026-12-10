@@ -262,7 +262,9 @@ class HashLinkBackendSession implements BackendSession {
 		candidateAssembler.queries = queries;
 		if (plainBuild && queries != null) {
 			candidateAssembler.loweredTables = loweredTables;
-			if (Sys.getEnv("HAXEON_IR_CENSUS") != "1")
+			// Manifest digests and full-program section metadata are only consumed on cold/restarted builds (`loweredTables == null`).
+			// Warm builds reuse `loweredTables` and `HlSectionLayout` directly, so skip manifest work and invalidate any held manifest.
+			if (loweredTables == null && Sys.getEnv("HAXEON_IR_CENSUS") != "1")
 				candidateAssembler.manifestInputs = {
 					manifest: queries.storedManifest.current(),
 					previousSections: previousSections,
@@ -362,7 +364,10 @@ class HashLinkBackendSession implements BackendSession {
 			loweredTables = candidateAssembler.loweredTables;
 			sections = written.cache;
 			queries.storedSections.record(written.cache);
-			queries.storedManifest.record(written.manifest);
+			if (written.manifest != null)
+				queries.storedManifest.record(written.manifest);
+			else
+				queries.storedManifest.invalidate();
 		}
 		candidateAssembler.wroteSections(written.cache, written.written);
 		if (context.options.checkReuse)

@@ -18,6 +18,7 @@ class StoredHlManifest extends QueryKindBase {
 	final table:IrFunctionTable;
 	var manifest:Null<HlSectionManifest> = null;
 	var dirty = false;
+	var cleared = false;
 
 	public function new(table:IrFunctionTable) {
 		super(KIND);
@@ -43,20 +44,50 @@ class StoredHlManifest extends QueryKindBase {
 		if (next != null && next != manifest) {
 			manifest = next;
 			dirty = true;
+			cleared = false;
+		}
+	}
+
+	/**
+	 * Clears any held or deferred manifest without decoding it, marking a delta tombstone so a saved store cannot serve a stale
+	 * manifest alongside newer stored sections after a warm build that skipped manifest recomputation.
+	 */
+	public function invalidate():Void {
+		var hadStored = manifest != null || pendingDatabase != null;
+		cancelPendingLoad();
+		if (hadStored) {
+			manifest = null;
+			dirty = true;
+			cleared = true;
 		}
 	}
 
 	override function changedSince(since:Int):Bool
-		return manifest != null && (since == 0 || dirty);
+		return (manifest != null && (since == 0 || dirty)) || (cleared && since != 0 && dirty);
 
 	override function save(output:QueryStoreWriter, since:Int):Void {
-		if (manifest == null || (since != 0 && !dirty)) {
+		if (since != 0 && !dirty) {
 			output.flag(false);
+			return;
+		}
+		if (manifest == null) {
+			if (cleared && since != 0) {
+				// Delta tombstone: empty format string tells `HlSectionManifest.read` to clear any earlier segment's manifest.
+				output.flag(true);
+				output.text("");
+				dirty = false;
+				cleared = false;
+				return;
+			}
+			output.flag(false);
+			dirty = false;
+			cleared = false;
 			return;
 		}
 		output.flag(true);
 		HlSectionManifest.write(manifest, table, output);
 		dirty = false;
+		cleared = false;
 	}
 
 	override function loadKeys(input:QueryStoreReader):Void {
@@ -69,5 +100,6 @@ class StoredHlManifest extends QueryKindBase {
 			return;
 		manifest = HlSectionManifest.read(table, input);
 		dirty = false;
+		cleared = false;
 	}
 }

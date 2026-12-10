@@ -884,7 +884,7 @@ class HlSectionWriter {
 							path:paths[id],
 								ownedFunctions:ownedFunctions[id],
 								nativeOrder:collected == null ? noFilePaths : collected.nativeOrder,
-								files:filesOf(ownedFunctions[id]),
+								files:laidOut ? written[id].files : filesOf(ownedFunctions[id]),
 								filePaths:filePathsOf(ownedFunctions[id]),
 								snapshotHashes:snapshots[id].length == 0
 								? noFiles : [for (s in snapshots[id]) s.sourceHash]
@@ -1032,12 +1032,28 @@ class HlSectionWriter {
 	function filePathsOf(owned:Array<Int>):Array<String> {
 		if (!hasDebug)
 			return noFilePaths;
-		var result:Array<String> = [], sources = code.sources;
+		var result:Array<String> = [], seen:Null<Map<String, Bool>> = null, last:Null<String> = null,
+			sources = code.sources;
 		for (position in owned)
 			for (anchor in code.functions[position].anchors()) {
 				var path = sources.path(anchor);
-				if (result.indexOf(path) < 0)
+				if (path == last)
+					continue;
+				last = path;
+				if (seen != null) {
+					if (!seen.exists(path)) {
+						seen.set(path, true);
+						result.push(path);
+					}
+				} else if (result.indexOf(path) < 0) {
 					result.push(path);
+					if (result.length >= 8) {
+						var set:Map<String, Bool> = [];
+						for (p in result)
+							set.set(p, true);
+						seen = set;
+					}
+				}
 			}
 		return result;
 	}
@@ -1081,12 +1097,27 @@ class HlSectionWriter {
 	function filesOf(owned:Array<Int>):Array<Int> {
 		if (!hasDebug)
 			return noFiles;
-		var files:Array<Int> = [], sources = code.sources;
+		var files:Array<Int> = [], seen:Null<Map<Int, Bool>> = null, last = 0, sources = code.sources;
 		for (position in owned)
 			for (anchor in code.functions[position].anchors()) {
 				var hash = sources.fileHash(anchor);
-				if (hash != 0 && files.indexOf(hash) < 0)
+				if (hash == 0 || hash == last)
+					continue;
+				last = hash;
+				if (seen != null) {
+					if (!seen.exists(hash)) {
+						seen.set(hash, true);
+						files.push(hash);
+					}
+				} else if (files.indexOf(hash) < 0) {
 					files.push(hash);
+					if (files.length >= 8) {
+						var set:Map<Int, Bool> = [];
+						for (h in files)
+							set.set(h, true);
+						seen = set;
+					}
+				}
 			}
 		return files;
 	}

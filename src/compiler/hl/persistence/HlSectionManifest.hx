@@ -451,9 +451,11 @@ class HlSectionManifest {
 		}
 	}
 
-	public static function read(table:IrFunctionTable, input:QueryStoreReader):HlSectionManifest {
-		var format = input.text(),
-			hasDebug = input.flag(),
+	public static function read(table:IrFunctionTable, input:QueryStoreReader):Null<HlSectionManifest> {
+		var format = input.text();
+		if (format.length == 0)
+			return null;
+		var hasDebug = input.flag(),
 			spans = input.flag(),
 			declarationsDigest = readFingerprint(input),
 			homesDigest = readFingerprint(input),
