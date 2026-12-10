@@ -102,6 +102,96 @@ class IrBodyCodec {
 			output.laidOut(codec.measure(body), fill);
 	}
 
+	/** Minimum body size in bytes to attempt per-body LZ4 compression in `writeSharedCompressed`. */
+	static inline final COMPRESS_THRESHOLD = 128;
+
+	/**
+	 * Writes every body of `bodies` to `output` with `identities`, compressing bodies of at least `COMPRESS_THRESHOLD` bytes
+	 * individually with LZ4 fast mode (reusing two scratch buffers across the batch), followed by a compact uncompressed header
+	 * table so `decodeSharedHeader` can construct `IrFunction` metadata at load time without decompressing any body.
+	 */
+	public static function writeSharedCompressed(bodies:Array<IrBody>, identities:IrIdentityWriter,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var codec = new IrBodyCodec(identities, true), fill = codec.fill;
+		#if hl
+		var rawScratch = haxe.io.Bytes.alloc(0), packedScratch = haxe.io.Bytes.alloc(0);
+		#end
+		var headers:Array<Int> = [];
+		for (body in bodies) {
+			var size = codec.measure(body);
+			#if hl
+			if (size >= COMPRESS_THRESHOLD) {
+				if (rawScratch.length < size)
+					rawScratch = haxe.io.Bytes.alloc(size + (size >> 2));
+				codec.fill(rawScratch, 0);
+				var maxPacked = portable.Lz4.maxCompressedSize(size);
+				if (packedScratch.length < maxPacked)
+					packedScratch = haxe.io.Bytes.alloc(maxPacked + (maxPacked >> 2));
+				var packedSize = portable.Lz4.compressInto(rawScratch, size, packedScratch, portable.Lz4.FAST);
+				if (packedSize > 0 && packedSize < size) {
+					output.int(size);
+					var view = #if haxeon haxe.io.Bytes.view(packedScratch, 0, packedSize) #else packedScratch.sub(0, packedSize) #end;
+					output.bytes(view);
+				} else {
+					output.int(0);
+					output.laidOut(size, (target, base) -> target.blit(base, rawScratch, 0, size));
+				}
+			} else {
+				output.int(0);
+				output.laidOut(size, fill);
+			}
+			#else
+			output.int(0);
+			output.laidOut(size, fill);
+			#end
+			headers.push(codec.meta[0]);
+			headers.push(codec.meta[1]);
+			headers.push(codec.meta[2]);
+			headers.push(codec.meta[3]);
+			headers.push(codec.kind.length);
+			for (value in codec.kind)
+				headers.push(value);
+			var argCount = body.argumentCount();
+			headers.push(argCount);
+			for (index in 0...argCount) {
+				var id = body.argument(index);
+				headers.push(id);
+				headers.push(codec.string(body.valueName(id)));
+				headers.push(codec.type(body.valueTypeId(id)));
+			}
+		}
+		output.laidOut(headers.length * 4, (target, base) -> {
+			for (index in 0...headers.length)
+				target.setInt32(base + index * 4, headers[index]);
+		});
+	}
+
+	/**
+	 * The function described by the compact header at byte offset `headerOffset` in `headers` (written by
+	 * `writeSharedCompressed`), without decoding or decompressing the body: `decode` gives the body at the first read of it.
+	 */
+	public static function decodeSharedHeader(headers:Bytes, headerOffset:Int, identities:IrIdentityReader,
+			@:escaping decode:() -> IrBody):IrFunction {
+		var name = identities.text(headers.getInt32(headerOffset));
+		var result = IrTypeIds.type(identities.type(headers.getInt32(headerOffset + 4)));
+		var inlineHint = IrBodyReader.flag(headers.getInt32(headerOffset + 8));
+		var retention:IrRetention = headers.getInt32(headerOffset + 12);
+		var kindLen = headers.getInt32(headerOffset + 16);
+		var kindInts = [for (i in 0...kindLen) headers.getInt32(headerOffset + 20 + i * 4)];
+		var argAt = headerOffset + 20 + kindLen * 4;
+		var argCount = headers.getInt32(argAt);
+		argAt += 4;
+		var arguments = [for (_ in 0...argCount) {
+			var id = headers.getInt32(argAt);
+			var argName = identities.text(headers.getInt32(argAt + 4));
+			var argType = IrTypeIds.type(identities.type(headers.getInt32(argAt + 8)));
+			argAt += 12;
+			new compiler.ir.model.Ir.IrValue(id, argName, argType);
+		}];
+		var kind = new IrKindReader(identities, kindInts).read();
+		return IrFunction.ofStored(name, arguments, result, inlineHint, retention, kind, decode);
+	}
+
 	/** The function these bytes (from `encode`) are, its body frozen. */
 	public static function decode(bytes:Bytes):IrFunction
 		return IrFunction.ofBody(decodeBody(bytes));
@@ -613,7 +703,7 @@ private class IrBodyReader {
 			new compiler.ir.model.Ir.IrValue(id, text(valueNames[id]), IrTypeIds.type(type(valueTypes[id])));
 		}];
 		return IrFunction.ofStored(text(meta[0]), arguments, IrTypeIds.type(type(meta[1])), flag(meta[2]), meta[3],
-			new IrKindReader(this, column(IrBodyCodec.KIND)).read(), decode);
+			new IrKindReader(identities, column(IrBodyCodec.KIND)).read(), decode);
 	}
 
 	public function read():IrBody {
@@ -621,7 +711,7 @@ private class IrBodyReader {
 		if (meta.length != 4)
 			throw new InternalError("Invalid IR body metadata");
 		var name = text(meta[0]), result = type(meta[1]), inlineHint = flag(meta[2]), retention:IrRetention = meta[3];
-		var kind = new IrKindReader(this, column(IrBodyCodec.KIND)).read();
+		var kind = new IrKindReader(identities, column(IrBodyCodec.KIND)).read();
 
 		// The columns are copied as they lie, then their ids made this process's in place.
 		var stored = new IrBodyColumns();
@@ -862,12 +952,12 @@ private class IrBodyReader {
 /** Reads the `KIND` section. */
 @:nullSafety(Strict)
 private class IrKindReader {
-	final reader:IrBodyReader;
+	final identities:IrIdentityReader;
 	final ints:Array<Int>;
 	var at = 0;
 
-	public function new(reader:IrBodyReader, ints:Array<Int>) {
-		this.reader = reader;
+	public function new(identities:IrIdentityReader, ints:Array<Int>) {
+		this.identities = identities;
 		this.ints = ints;
 	}
 
@@ -885,7 +975,7 @@ private class IrKindReader {
 			case 7: GeneratedHelper;
 			case 8:
 				var original = next();
-				OptionalScalar(original < 0 ? null : reader.text(original));
+				OptionalScalar(original < 0 ? null : identities.text(original));
 			case 9: NullableScalarArguments;
 			case 10: WasmClosureRestore;
 			case 11: ScalarArguments;
@@ -943,10 +1033,10 @@ private class IrKindReader {
 	}
 
 	inline function text():String
-		return reader.text(next());
+		return identities.text(next());
 
 	inline function type():IrType
-		return IrTypeIds.type(reader.type(next()));
+		return IrTypeIds.type(identities.type(next()));
 
 	inline function flag():Bool
 		return IrBodyReader.flag(next());

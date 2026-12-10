@@ -238,7 +238,7 @@ class IrFunctionTable extends QueryObjectTable {
 		output.int(pendingBodies.length);
 		output.int(next - pending.length);
 		output.int(pending.length);
-		IrBodyCodec.writeSharedAll(pendingBodies, identities, output);
+		IrBodyCodec.writeSharedCompressed(pendingBodies, identities, output);
 		output.bytes(identities.toBytes());
 		output.ints(functionBodies, 0, functionBodies.length);
 		var mapped:Array<Int> = [];
@@ -260,10 +260,40 @@ class IrFunctionTable extends QueryObjectTable {
 		var firstBody = input.int(), bodyCount = input.int(), first = input.int(), count = input.int();
 		if (firstBody != loadedBodies.length || first != loaded.length || bodyCount < 0 || count < 0)
 			throw new InternalError("the functions of a query store segment do not follow the segment before");
-		var bodies = [for (_ in 0...bodyCount) input.bytesInPlace()], identities = IrIdentityReader.of(input.bytes());
+		var uncompressedSizes:Array<Int> = [];
+		var bodies:Array<haxe.io.Bytes> = [];
+		for (_ in 0...bodyCount) {
+			var uncompressedSize = input.int();
+			if (uncompressedSize < 0)
+				throw new InternalError("invalid uncompressed IR body size in query store");
+			uncompressedSizes.push(uncompressedSize);
+			bodies.push(input.bytesInPlace());
+		}
+		var headersBytes = input.bytesInPlace();
+		var identities = IrIdentityReader.of(input.bytes());
 		reading = identities;
-		for (bytes in bodies)
-			loadedBodies.push(new IrStoredBody(this, generation, loadedBodies.length, bytes, identities));
+		var headerPos = 0, headersLength = headersBytes.length;
+		for (index in 0...bodyCount) {
+			if (headerPos + 20 > headersLength)
+				throw new InternalError("truncated IR body header in query store");
+			var kindLen = headersBytes.getInt32(headerPos + 16);
+			if (kindLen < 0 || kindLen > IrBodyCodec.MAX_COUNT)
+				throw new InternalError("invalid IR body header kind length in query store");
+			var argCountAt = headerPos + 20 + kindLen * 4;
+			if (argCountAt + 4 > headersLength)
+				throw new InternalError("truncated IR body header in query store");
+			var argCount = headersBytes.getInt32(argCountAt);
+			if (argCount < 0 || argCount > IrBodyCodec.MAX_COUNT)
+				throw new InternalError("invalid IR body header argument count in query store");
+			var nextPos = argCountAt + 4 + argCount * 12;
+			if (nextPos > headersLength)
+				throw new InternalError("truncated IR body header in query store");
+			loadedBodies.push(new IrStoredBody(this, generation, loadedBodies.length, bodies[index],
+				uncompressedSizes[index], headersBytes, headerPos, identities));
+			headerPos = nextPos;
+		}
+		if (headerPos != headersLength)
+			throw new InternalError("trailing IR body header data in query store");
 		storedBodies += bodyCount;
 		nextBody = loadedBodies.length;
 		for (_ in 0...count) {
@@ -311,27 +341,33 @@ private class IrStoredBody {
 	final generation:Int;
 	final number:Int;
 	var bytes:Null<haxe.io.Bytes>;
+	final uncompressedSize:Int;
+	var headers:Null<haxe.io.Bytes>;
+	final headerOffset:Int;
 	var identities:Null<IrIdentityReader>;
 	var decoded:Null<compiler.ir.model.IrBody> = null;
 
 	public function new(table:IrFunctionTable, generation:Int, number:Int, bytes:haxe.io.Bytes,
-			identities:IrIdentityReader) {
+			uncompressedSize:Int, headers:haxe.io.Bytes, headerOffset:Int, identities:IrIdentityReader) {
 		this.table = table;
 		this.generation = generation;
 		this.number = number;
 		this.bytes = bytes;
+		this.uncompressedSize = uncompressedSize;
+		this.headers = headers;
+		this.headerOffset = headerOffset;
 		this.identities = identities;
 	}
 
-	/** A function of this body, made from its header; reading its body decodes this one. */
+	/** A function of this body, made from its compact header without decompressing the body; reading its body decodes this one. */
 	public function loadFunction():IrFunction {
-		var bytes = this.bytes, identities = this.identities;
 		var known = decoded;
 		if (known != null)
 			return IrFunction.ofBody(known);
-		if (bytes == null || identities == null)
-			throw new InternalError('query store body $number has neither its bytes nor a decoded form');
-		return IrBodyCodec.decodeSharedFunction(bytes, identities, body);
+		var headers = this.headers, identities = this.identities;
+		if (headers == null || identities == null)
+			throw new InternalError('query store body $number has neither its header nor a decoded form');
+		return IrBodyCodec.decodeSharedHeader(headers, headerOffset, identities, body);
 	}
 
 	public function body():compiler.ir.model.IrBody {
@@ -341,9 +377,11 @@ private class IrStoredBody {
 		var bytes = this.bytes, identities = this.identities;
 		if (bytes == null || identities == null)
 			throw new InternalError('query store body $number has neither its bytes nor a decoded form');
-		var made = IrBodyCodec.decodeShared(bytes, identities);
+		var raw = uncompressedSize > 0 ? portable.Lz4.decompress(bytes, 0, bytes.length, uncompressedSize) : bytes;
+		var made = IrBodyCodec.decodeShared(raw, identities);
 		decoded = made;
 		this.bytes = null;
+		this.headers = null;
 		this.identities = null;
 		table.bodyDecoded(made, number, generation);
 		return made;
