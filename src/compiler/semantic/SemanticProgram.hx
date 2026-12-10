@@ -144,11 +144,11 @@ class SemanticProgram {
 	 */
 	public static function forLazy(initialProgram:AstProgram, onMiss:Null<String->Void>, onAll:Null<Void->Void>,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
-			tolerateUnknownTypes = false):SemanticProgram {
+			tolerateUnknownTypes = false, ?emptySpan:compiler.core.Source.SourceSpan):SemanticProgram {
 		var started = Sys.time() * 1000.0;
 		var inferred =
 			AccessorSignatures.withPropertyTypes(InterfaceDefaults.withDefaults(InterfaceFieldAccessors.withAccessors(initialProgram)));
-		var declarations = DeclarationIndex.registered(inferred, leftOut, tolerateUnknownTypes);
+		var declarations = DeclarationIndex.registered(inferred, leftOut, tolerateUnknownTypes, emptySpan);
 		declarations.bindMaterializer(onMiss, onAll);
 		var declaredAt = Sys.time() * 1000.0;
 		var lifecycle = new DeclarationLifecycle(declarations, SignatureTyped);

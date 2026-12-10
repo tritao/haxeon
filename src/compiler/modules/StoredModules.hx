@@ -243,36 +243,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/**
-	 * Whether every module in `names` was restored unchanged from the query store at the exact same build configuration
-	 * (`moduleOrder`, `entryModule`, `nativeAbiTarget`, `demandRoots`, `staticExtensions`), with no declaration fact moved and
-	 * no pending invalidated unit, so semantic assembly and typing can skip parsing and re-typing completely (ADR 0025, F5.2).
-	 */
-	public function canSettleWithoutParse(state:SessionState, names:Array<String>, entryModule:String,
-			nativeAbiTarget:String, demandRoots:String, staticExtensions:compiler.semantic.StaticExtensionTable,
-			facts:compiler.semantic.DeclarationFacts):Bool {
-		if (!restoredSessionMeta || !restorable || state.typedDeclarations == null)
-			return false;
-		if (state.semanticProgram != null)
-			return false;
-		if (facts.changedInBuild() || state.unitsPending.length > 0)
-			return false;
-		if (state.lastBuildEntryModule != entryModule || state.lastBuildNativeAbiTarget != nativeAbiTarget
-			|| state.demandRoots != demandRoots)
-			return false;
-		if (!SessionState.sameDependencies(state.lastBuildModuleOrder, names))
-			return false;
-		for (name in names) {
-			var module = state.modules.get(name);
-			if (module == null || module.lastGoodRevision != module.revision || module.outline == null
-				|| module.typedDeclarations == null)
-				return false;
-			if (module.staticExtensionKey != staticExtensions.keyOfModule(name))
-				return false;
-		}
-		return true;
-	}
-
-	/**
 	 * Whether the loaded store's `ProgramNames` alias universe and entry module match this build, so unchanged restored
 	 * modules already have current declaration prints in `DeclarationFacts` (ADR 0025, F5.3).
 	 */

@@ -489,8 +489,8 @@ class DeclarationIndex {
 	/** The declarations of `program`; `leftOut` is what `@:only` left out of the build, for the errors that name it. */
 	public static function registered(program:AstProgram,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
-			tolerateUnknownTypes = false):DeclarationIndex {
-		var index = new DeclarationIndex(program, false, null);
+			tolerateUnknownTypes = false, ?emptySpan:SourceSpan):DeclarationIndex {
+		var index = new DeclarationIndex(program, false, emptySpan);
 		if (tolerateUnknownTypes) {
 			index.tolerated = [];
 			index.toleratedIn = [];

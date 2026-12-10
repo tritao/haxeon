@@ -83,12 +83,12 @@ typedef SemanticAssemblyResult = {
 	final staleModules:Map<String, Bool>;
 
 	final invalidated:Map<String, Bool>;
-	final ?settledFromStore:Bool;
 	final ?restoredDeclarationsValid:Bool;
 
 	/**
-	 * When true, `canonicalProgram` holds only the eagerly parsed/canonicalized modules on a restarted body-only edit
-	 * (ADR 0025, F5.3c), and `materializeName` / `materializeAll` demand-load remaining restored modules on lookup misses.
+	 * When true, `canonicalProgram` holds only the eagerly parsed/canonicalized modules on a restarted build with no
+	 * declaration changes (ADR 0025, F5.2/F5.3c — including 0-file settled restarts where all modules stay lazy), and
+	 * `materializeName` / `materializeAll` demand-load remaining restored modules on lookup misses.
 	 */
 	final ?lazyRestart:Bool;
 
@@ -132,6 +132,10 @@ typedef SemanticAssemblyResult = {
 
 /** Canonicalizes reachable declarations and selects the units to type again: those that read a fact that changed. */
 class SemanticAssembly {
+	/** Whether this build is a lazy restart with no changed or selected units (the 0-file degenerate case of `lazyRestart`). */
+	public static inline function isSettledLazy(result:SemanticAssemblyResult):Bool
+		return result.lazyRestart == true && Maps.isEmpty(result.selected) && Maps.isEmpty(result.staleModules);
+
 	/** Lets the program's syntax go: what the assembly decided about it (owners, selection, invalidation) stays. */
 	/**
 	 * Releases the bodies of the functions the assembly holds (docs/adr/0038), its own generated ones among them, for a compile
@@ -293,60 +297,10 @@ class SemanticAssembly {
 		}
 		var reuseRestartEligible = !context.options.checkReuse && lowers && !refreshUnchangedModules
 			&& !context.livePatching && !context.describesRuntimeAbi() && !context.tolerateUnresolved;
-		if (reuseRestartEligible
-			&& session.storedModules.canSettleWithoutParse(session, names, entryModule, context.nativeLayoutTarget(),
-			demandRoots, staticExtensions, facts)) {
-			for (name in names) {
-				var state = modules.get(name);
-				if (state != null)
-					claimStoredModule(name, state);
-			}
-			var doneAt = Sys.time() * 1000.0;
-			return {
-				canonicalProgram: {
-					packageName: null,
-					imports: [],
-					aliases: [],
-					enums: [],
-					abstracts: [],
-					interfaces: [],
-					classes: [],
-					functions: []
-				},
-				functions: [],
-				derived: [],
-				owners: owners,
-				staticExtensions: staticExtensions,
-				generatedByModule: [],
-				defaultCopies: [],
-				defaultUnits: [],
-				interfaceModules: interfaceModules,
-				staleModules: [],
-				invalidated: [],
-				settledFromStore: true,
-				selected: [],
-				wholeReach: null,
-				checkedReach: null,
-				invalidations: [],
-				entryPoint: entryPoint,
-				entrySpan: context.state.executableEntrySpan(entryModule),
-				inferredDeclarations: programNames.inferredDeclarations,
-				facts: {
-					pure: session.purity.pure,
-					noReturn: session.purity.noReturn,
-					inference: session.purity.currentInference
-				},
-				aliasSetupMs: aliasesPreparedAt - startedAt,
-				canonicalizationMs: 0.0,
-				contributionReuseMs: doneAt - aliasesPreparedAt,
-				contributionRebuildMs: 0.0,
-				invalidationMs: 0.0,
-				allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
-			};
-		}
 		var canTryLazy = reuseRestartEligible
 			&& canReuseRestoredDeclarations && ensureParsed != null && arriving == null
-			&& demandRoots == session.demandRoots && !reachMayDrop;
+			&& demandRoots == session.demandRoots && !reachMayDrop
+			&& !facts.changedInBuild() && session.unitsPending.length == 0;
 		var lazySet:Map<String, Bool> = [];
 		if (canTryLazy) {
 			for (name in names) {
@@ -672,7 +626,7 @@ class SemanticAssembly {
 
 		// A newly matching typedef can change a structural codec even when its caller never names the typedef.
 		var previousSemantic = context.state.semanticProgram;
-		if (previousSemantic != null) {
+		if (previousSemantic != null && !previousSemantic.isLazy) {
 			var previousAliases = previousSemantic.program.aliases;
 			var sameAliases = previousAliases.length == typeAliases.length;
 			if (sameAliases)

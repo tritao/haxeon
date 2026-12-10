@@ -55,10 +55,6 @@ class FrontendTypingPhase {
 		build.allocationAfterProgramTyping = build.allocationAfterSemantic;
 		build.runtimeDependencies = [];
 		var toleratedFrom:Null<SemanticProgram> = null;
-		if (semanticAssembly.settledFromStore == true) {
-			typeSettledFromStore(build);
-			return;
-		}
 		try {
 			checkCancelled(build.token);
 			var previousSemantic = context.state.semanticProgram;
@@ -76,10 +72,19 @@ class FrontendTypingPhase {
 			} else if (lazyRestart) {
 				var onMiss = semanticAssembly.materializeName;
 				var onAll = semanticAssembly.materializeAll;
+				var fallbackSpan = semanticAssembly.entrySpan;
+				if (fallbackSpan == null)
+					for (name in names) {
+						var state = context.state.modules.get(name);
+						if (state != null) {
+							fallbackSpan = state.source.span(0, 0);
+							break;
+						}
+					}
 				semantic = SemanticProgram.forLazy(canonicalProgram,
 					onMiss == null ? null : name -> onMiss(semantic, name),
 					onAll == null ? null : () -> onAll(semantic),
-					leftOut, context.tolerateUnresolved);
+					leftOut, context.tolerateUnresolved, fallbackSpan);
 				for (name => group in context.state.lifetimeGroups)
 					if (!semantic.lifetimeGroups.exists(name))
 						semantic.lifetimeGroups.set(name, group);
@@ -119,7 +124,33 @@ class FrontendTypingPhase {
 				if (lazyRestart)
 					lazySlots = assembled.lazySlots;
 			}
-			var typedResult = try Typer.type(semantic, {
+			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
+				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);
+			var typedResult:Typer.MeasuredTypedProgram = settledLazy ? {
+				program: settledTypedProgram(build, keptTyped),
+				metrics: {
+					allocationPhases: [],
+					declarationMs: 0.0,
+					shapeConnectionMs: 0.0,
+					signatureTypingMs: 0.0,
+					setupMs: 0.0,
+					noReturnMs: 0.0,
+					metadataMs: 0.0,
+					classBodiesMs: 0.0,
+					functionBodiesMs: 0.0,
+					generatedMs: 0.0,
+					bodyTransitionMs: 0.0,
+					assemblyMs: 0.0,
+					finalizationMs: 0.0
+				},
+				runtimeDependencies: [],
+				keyPathUses: [],
+				typedUnits: [],
+				anonymousUnits: [],
+				ownerSpecializations: [],
+				inferredSignatures: [],
+				checkedBodies: []
+			} : try Typer.type(semantic, {
 				selected: selected,
 				externals: context.natives.signatures(),
 				entryPoint: semanticAssembly.entryPoint,
@@ -152,7 +183,7 @@ class FrontendTypingPhase {
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
-			if (lazyRestart && context.state.lastBuildAnonymousTypes.length > 0) {
+			if (lazyRestart && !settledLazy && context.state.lastBuildAnonymousTypes.length > 0) {
 				var existingAnon:Map<String, Bool> = [for (a in typedNew.anonymousTypes) a.name => true];
 				var addedAnon = false;
 				for (a in context.state.lastBuildAnonymousTypes)
@@ -191,7 +222,7 @@ class FrontendTypingPhase {
 			build.keyPathUses = typedResult.keyPathUses;
 			build.typedUnits = typedResult.typedUnits;
 			build.anonymousUnits = typedResult.anonymousUnits;
-			if (context.options.keepSession)
+			if (!settledLazy && context.options.keepSession)
 				context.state.programTypeUses = typeUses;
 			if (context.options.keepSession)
 				for (specialization in typedResult.ownerSpecializations)
@@ -244,7 +275,7 @@ class FrontendTypingPhase {
 		}
 		if (context.state.typedDeclarations != null
 			&& context.state.lastBuildModuleOrder.length == names.length) {
-			var settledTyped = assembleSettledTypedProgram(build);
+			var settledTyped = settledTypedProgram(build, assembleRestoredKeptDeclarations(build).declarations);
 			function checkSet(label:String, expected:Array<String>, actual:Array<String>):Void {
 				if (expected.length != actual.length) {
 					var inActual:Map<String, Bool> = [for (n in actual) n => true],
@@ -359,28 +390,14 @@ class FrontendTypingPhase {
 		};
 	}
 
-	static function assembleSettledTypedProgram(build:FrontendBuild):TypedProgram {
+	static function settledTypedProgram(build:FrontendBuild, kept:compiler.types.TypedDeclarations):TypedProgram {
 		var context = build.context,
 			names = build.names,
 			stored = context.state.typedDeclarations;
 		if (stored == null)
-			throw new InternalError("settledFromStore requires restored TypedDeclarations");
-		var classes:Array<compiler.types.TypedAst.TypedClass> = [],
-			enums:Array<compiler.types.TypedAst.TypedEnum> = [],
-			interfaces:Array<compiler.types.TypedAst.TypedInterface> = [],
-			natives:Array<compiler.types.TypedAst.TypedNative> = [];
-		for (name in names) {
-			var state = context.state.modules.get(name),
-				decls = state == null ? null : state.typedDeclarations;
-			if (decls == null)
-				continue;
-			appendModuleDeclarations(decls, classes, enums, interfaces, natives);
-		}
-		for (entry in stored.classes)
-			classes.push(entry);
-		for (entry in stored.enums)
-			enums.push(entry);
-		natives = orderNatives(natives, context.state.lastBuildNativeOrder);
+			throw new InternalError("settled restart requires restored TypedDeclarations");
+		var classes = kept.classes.concat(stored.classes),
+			enums = kept.enums.concat(stored.enums);
 		var anonymousByName:Map<String, compiler.types.TypedAst.TypedAnonymous> = [];
 		for (entry in context.state.lastBuildAnonymousTypes)
 			anonymousByName.set(entry.name, entry);
@@ -394,62 +411,21 @@ class FrontendTypingPhase {
 		}
 		var anonymousNames = [for (key in anonymousByName.keys()) key];
 		anonymousNames.sort(Reflect.compare);
-		var anonymousTypes = [for (key in anonymousNames) anonymousByName.get(key)];
 		return {
 			nativeAbiTarget: context.nativeLayoutTarget(),
 			genericOwnerAliases: stored.genericOwnerAliases,
 			nativeTypeDescriptors: [],
 			enums: enums,
-			interfaces: interfaces,
+			interfaces: kept.interfaces,
 			classes: classes,
 			functions: [],
 			closurePlan: {storage: [], environments: []},
-			anonymousTypes: anonymousTypes,
-			natives: natives,
+			anonymousTypes: [for (key in anonymousNames) anonymousByName.get(key)],
+			natives: kept.natives,
 			unboundLocals: [],
 			nonExceptionThrows: [],
 			lambdaTrailingValues: []
 		};
-	}
-
-	/**
-	 * Assembles `build.typedNew` and `build.generator` directly from persisted `ModuleTypedDeclarations` and
-	 * `StoredDeclarations` when `SemanticAssembly` determined every module is settled unchanged from the query store
-	 * (ADR 0025, F5.2): skips `SemanticProgram.analyze` and `Typer.type` with zero parsed modules.
-	 */
-	static function typeSettledFromStore(build:FrontendBuild):Void {
-		var context = build.context;
-		var typedNew = assembleSettledTypedProgram(build);
-		build.typedNew = typedNew;
-		build.nativeTypeDescriptors = [];
-		context.frontendTypedFunctions = 0;
-		var programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew);
-		build.generator = new IrGenerator(programFacts, context.targetProfile());
-		build.typerMetrics = {
-			allocationPhases: [],
-			declarationMs: 0.0,
-			shapeConnectionMs: 0.0,
-			signatureTypingMs: 0.0,
-			setupMs: 0.0,
-			noReturnMs: 0.0,
-			metadataMs: 0.0,
-			classBodiesMs: 0.0,
-			functionBodiesMs: 0.0,
-			generatedMs: 0.0,
-			bodyTransitionMs: 0.0,
-			assemblyMs: 0.0,
-			finalizationMs: 0.0
-		};
-		build.runtimeDependencies = [];
-		build.keyPathUses = [];
-		build.typedUnits = [];
-		build.anonymousUnits = [];
-		build.inferredSignatures = [];
-		build.checkedBodies = [];
-		build.allocationAfterAnalysis = AllocationMeter.sample();
-		build.analysisDoneAt = now();
-		build.allocationAfterProgramTyping = build.allocationAfterAnalysis;
-		build.typingDoneAt = build.analysisDoneAt;
 	}
 
 	/**

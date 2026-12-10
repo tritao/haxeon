@@ -58,11 +58,10 @@ class FrontendIrAssemblyPhase {
 				if (classDecl.specializationOrigin != null) classDecl.name => true
 		];
 		var semantic = state.semanticProgram;
-		if (semantic == null && build.semanticAssembly.settledFromStore != true)
+		if (semantic == null)
 			throw new InternalError("the objects are made before the program is typed");
 		// A kept object takes this build's inputs, so last build's go with it.
-		var inputs = new ObjectInputs(semantic == null ? null : semantic.declarations, typedNew.genericOwnerAliases,
-			abiTarget, prints);
+		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints);
 		build.objectInputs = inputs;
 		var declaredObjects:Array<IrObject> = [],
 			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
@@ -271,12 +270,12 @@ class FrontendIrAssemblyPhase {
 	 * last build's while it is made from the same typed fields (`SessionState.initializerInputs`), else made now.
 	 */
 	public static function bootFunction(state:SessionState, name:String, from:Array<compiler.types.TypedAst.TypedField>,
-			make:() -> IrFunction, settledFromStore:Bool = false):IrFunction {
+			make:() -> IrFunction, settledLazy:Bool = false):IrFunction {
 		var queries = state.queries,
 			generation = state.irGeneration,
 			key = IrSymbol.of(name).id,
 			slot = generation.slotFor(key);
-		var storedInit = settledFromStore;
+		var storedInit = settledLazy;
 		if (!storedInit)
 			for (field in from)
 				if (field.initializer == null && field.hasStoredInitializer == true) {
@@ -405,12 +404,12 @@ class FrontendIrAssemblyPhase {
 		build.enums = IrProgramAssembler.enumsFrom(generator, typedNew);
 		var generationWarnings:Array<compiler.core.Diagnostic> = [];
 		var state = context.state, queries = state.queries, generation = state.irGeneration;
-		var semantic = state.semanticProgram,
-			settledFromStore = build.semanticAssembly.settledFromStore == true;
-		if (semantic == null && !settledFromStore)
+		var semantic = state.semanticProgram;
+		if (semantic == null)
 			throw new compiler.core.InternalError("IR assembly runs after typing, which leaves the semantic program");
+		var settledLazy = compiler.semantic.SemanticAssembly.isSettledLazy(build.semanticAssembly);
 		function reuseOrPut(fn:IrFunction):IrFunction {
-			if (settledFromStore) {
+			if (settledLazy) {
 				var kept = generation.kept(fn.symbol.id);
 				if (kept != null)
 					return kept;
@@ -471,15 +470,15 @@ class FrontendIrAssemblyPhase {
 				keptDescriptors.keepOfValues(nativesBeforeClassOf, build.objects, typedNew, cachedBeforeClassOf,
 					build.enums, classOf);
 		}
-		var declarations = semantic == null ? null : semantic.declarations,
-			lazySemantic = semantic != null && semantic.isLazy,
+		var declarations = semantic.declarations,
+			lazySemantic = semantic.isLazy,
 			alsoDescribed = classOf == null ? null : classOf.declarations,
 			storedDescriptors:Null<Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor>> =
-				declarations == null || (lazySemantic && state.lastBuildTypeDescriptors.length > 0) ? [
+				lazySemantic && state.lastBuildTypeDescriptors.length > 0 ? [
 					for (entry in state.lastBuildTypeDescriptors) entry.name => entry
 				] : null,
 			descriptors:Array<compiler.types.TypeDescriptorContents>;
-		if (declarations != null && !lazySemantic && keptDescriptors != null
+		if (!lazySemantic && keptDescriptors != null
 			&& keptDescriptors.describedHolds(declarations, build.cached, refsOf,
 			alsoDescribed)) {
 			if (context.options.checkReuse)
@@ -489,27 +488,25 @@ class FrontendIrAssemblyPhase {
 			descriptors = keptDescriptors.descriptors;
 		} else {
 			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
-				declarations != null && !lazySemantic
+				!lazySemantic
 				? name -> compiler.types.TypeDescriptorContents.of(declarations, name) : name -> {
 					var stored = storedDescriptors == null ? null : storedDescriptors.get(name);
 					stored != null ? compiler.types.TypeDescriptorContents.ofStored(stored)
-						: declarations != null ? compiler.types.TypeDescriptorContents.of(declarations, name)
-						: compiler.types.TypeDescriptorContents.empty(name);
+						: compiler.types.TypeDescriptorContents.of(declarations, name);
 				},
 					refsOf, alsoDescribed);
-			if (declarations != null && !lazySemantic && keptDescriptors != null)
+			if (!lazySemantic && keptDescriptors != null)
 				keptDescriptors.keepDescribed(declarations, build.cached, refsOf,
 					alsoDescribed, descriptors);
 		}
-		if (declarations != null)
-			state.lastBuildTypeDescriptors = [for (desc in descriptors) {
-				var stored = lazySemantic && storedDescriptors != null ? storedDescriptors.get(desc.name) : null;
-				stored != null ? stored : compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations,
-					desc);
-			}];
+		state.lastBuildTypeDescriptors = [for (desc in descriptors) {
+			var stored = lazySemantic && storedDescriptors != null ? storedDescriptors.get(desc.name) : null;
+			stored != null ? stored : compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations,
+				desc);
+		}];
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
 		var isInstance:Null<{natives:Array<compiler.ir.model.Ir.IrNative>, fn:IrFunction}>;
-		if (declarations != null && !lazySemantic && keptDescriptors != null
+		if (!lazySemantic && keptDescriptors != null
 			&& keptDescriptors.isInstanceHolds(build.irNatives, descriptors, declarations, generator.profile,
 			generator.facts)) {
 			if (context.options.checkReuse)
@@ -524,30 +521,26 @@ class FrontendIrAssemblyPhase {
 		} else {
 			var nativesBeforeIsInstance = build.irNatives;
 			isInstance = compiler.ir.passes.objects.IrTypeDescriptors.isInstance(nativesBeforeIsInstance, descriptors,
-				declarations != null && !lazySemantic
+				!lazySemantic
 				? name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations,
-				name) : name -> {
-					var stored = storedDescriptors == null
-						? null : compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors,
-						name);
-					stored != null || declarations == null ? stored
-						: compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name);
-				},
-					generator.typeTest);
+				name) : name -> storedDescriptors != null && storedDescriptors.exists(name)
+				? compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors, name)
+				: compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name),
+				generator.typeTest);
 			if (isInstance != null) {
 				build.irNatives = isInstance.natives;
 				var keptFn = reuseOrPut(isInstance.fn);
 				build.cached.push(keptFn);
 				isInstance = {natives: isInstance.natives, fn: keptFn};
 			}
-			if (declarations != null && !lazySemantic && keptDescriptors != null)
+			if (!lazySemantic && keptDescriptors != null)
 				keptDescriptors.keepIsInstance(nativesBeforeIsInstance, descriptors, declarations, generator.profile,
 					generator.facts, isInstance);
 		}
 		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, descriptors, generationWarnings, refsOf,
-			(name, from, make) -> bootFunction(state, name, from, make, settledFromStore),
+			(name, from, make) -> bootFunction(state, name, from, make, settledLazy),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,
 			context.options.checkReuse, keptDescriptors).concat(liveInitializers);

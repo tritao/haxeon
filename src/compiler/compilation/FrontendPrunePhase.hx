@@ -254,7 +254,7 @@ class FrontendPrunePhase {
 	 * its edit reached; `--check-reuse` prunes every module afresh beside it and compares (`checkPrune`).
 	 */
 	public static function pruneCachedFunctions(build:FrontendBuild):Void {
-		if (build.semanticAssembly.settledFromStore == true) {
+		if (compiler.semantic.SemanticAssembly.isSettledLazy(build.semanticAssembly)) {
 			build.allocationBeforeModulePrune = AllocationMeter.sample();
 			build.allocationAfterModulePrune = build.allocationBeforeModulePrune;
 			build.retyped = [];
