@@ -1,0 +1,791 @@
+package compiler.compilation;
+
+import compiler.compilation.FrontendCompilation.FrontendBuild;
+import compiler.core.AllocationMeter;
+import compiler.core.CancellationToken;
+import compiler.core.InternalError;
+import compiler.core.Maps;
+import compiler.core.QualifiedName;
+import compiler.ir.gen.IrGenerator;
+import compiler.ir.model.Ir.IrObject;
+import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrSymbol;
+import compiler.modules.ModuleState;
+import compiler.semantic.LambdaName;
+import compiler.semantic.SemanticSignature;
+import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.TypedProgram;
+
+/**
+ * Function publication and IR lowering phase of the frontend: one-shot and incremental
+ * function-to-IR lowering, pending IR generation, per-unit reads/structures/digests/signatures
+ * publication, closure object ownership, helper call checks, and typed-body release.
+ */
+class FrontendLoweringPhase {
+	/**
+	 * The IR of `fn`, whose body a build let go (`releaseTypedBodies`): the IR the database holds under its name, which that build
+	 * made from the body. A helper a build takes as it is from the last build is published so, wherever it is published.
+	 */
+	static function releasedIr(generation:compiler.query.ComputedQueryKind<IrFunction>,
+			fn:compiler.types.TypedAst.TypedFunction):IrFunction {
+		var kept = generation.kept(IrSymbol.of(fn.name).id);
+		if (kept == null)
+			throw new InternalError('the released function ${fn.name} has no IR in the session');
+		return kept;
+	}
+
+	/**
+	 * Lets go of the typed bodies of the functions this build lowered (`FrontendBuild.releasedBodies`), in place, keeping what each
+	 * body reached (`TypedFunction.releasedReaches`): nothing reads a typed body once its function has IR, which a build keeps
+	 * until the function is typed again, and typing it again (an edit of its file, or a read that changed) makes a new body. A
+	 * helper a later build takes as it is (`TypingSession.keptHelper`) is published with the IR the database holds for it, not
+	 * generated again. A build that is not taken leaves the functions it typed unreachable.
+	 */
+	public static function releaseTypedBodies(build:FrontendBuild):Void
+		for (fn in build.releasedBodies) {
+			fn.releasedReaches = compiler.types.TypedAst.TypedReaches.ofFunction(fn);
+			compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
+		}
+
+	/**
+	 * One-shot lowering path (`!keepSession && !indexSemantics && !checkReuse && !reverseTypingOrder && !compiledOnce`):
+	 * lowers every typed function directly to IR in parallel waves, releasing each wave's `TypedStatement` trees immediately
+	 * once lowered, and skips incremental unit/read/digest/prune bookkeeping that no subsequent build will ever read.
+	 */
+	public static function publishFunctionsOneShot(build:FrontendBuild):Void {
+		var token = build.token,
+			typedNew = build.typed(),
+			generator = build.generator,
+			invalidated = build.semanticAssembly.invalidated,
+			functions = typedNew.functions,
+			count = functions.length,
+			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		build.touchedModules = [];
+		build.typedByName = [];
+		var generatedIr:Array<IrFunction> = [];
+		if (threads > 1 && count >= 64) {
+			var workers:Array<IrGenerator> = [for (_ in 0...threads) generator.workerClone()],
+				workersLock = new sys.thread.Mutex(),
+				waveSize = 2048,
+				offset = 0;
+			while (offset < count) {
+				var waveCount = count - offset < waveSize ? count - offset : waveSize;
+				var waveStart = offset;
+				var waveSlots:Array<Null<IrFunction>> = [];
+				waveSlots.resize(waveCount);
+				var nextWorker = 0;
+				compiler.core.Parallel.forEachWith(waveCount, threads, () -> {
+					workersLock.acquire();
+					var worker = nextWorker < workers.length ? workers[nextWorker++] : generator.workerClone();
+					workersLock.release();
+					return worker;
+				}, (index, worker) -> {
+					checkCancelled(token);
+					waveSlots[index] = worker.generateFunction(functions[waveStart + index]);
+				});
+				for (i in 0...waveCount) {
+					var ir = waveSlots[i];
+					if (ir != null)
+						generatedIr.push(ir);
+					var fn = functions[waveStart + i];
+					compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
+				}
+				offset += waveCount;
+			}
+			for (worker in workers)
+				worker.releaseScratch();
+		} else {
+			for (pos in 0...count) {
+				checkCancelled(token);
+				var fn = functions[pos];
+				generatedIr.push(generator.generateFunction(fn));
+				compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
+			}
+		}
+		var retyped = build.retyped;
+		for (fn in functions) {
+			var origin = fn.origin;
+			if (invalidated.exists(fn.name) || origin != null && invalidated.exists(origin))
+				retyped.push(fn.name);
+		}
+		generatedIr.sort((left, right) -> Reflect.compare(left.name, right.name));
+		var hasDuplicate = false;
+		for (i in 1...generatedIr.length)
+			if (generatedIr[i].name == generatedIr[i - 1].name) {
+				hasDuplicate = true;
+				break;
+			}
+		var uniqueIr = generatedIr;
+		if (hasDuplicate) {
+			uniqueIr = [];
+			for (ir in generatedIr) {
+				if (uniqueIr.length > 0 && uniqueIr[uniqueIr.length - 1].name == ir.name)
+					uniqueIr[uniqueIr.length - 1] = ir;
+				else
+					uniqueIr.push(ir);
+			}
+		}
+		build.cached = uniqueIr;
+		build.cachedNames = [for (ir in uniqueIr) ir.name];
+		build.retyped = FrontendCompilation.uniqueSorted(retyped);
+		build.regenerated = build.cachedNames.copy();
+		FrontendIrAssemblyPhase.dropUnusedKeyPathFields(typedNew, build.cached);
+		// Nothing reads typing reads, signatures, or per-unit records past lowering on a one-shot build.
+		build.reads = null;
+		build.inferredSignatures = [];
+		build.keyPathUses = [];
+		build.typedUnits = [];
+		build.anonymousUnits = [];
+		var doneSample = AllocationMeter.sample();
+		build.allocationAfterFunctions = doneSample;
+		build.allocationAfterIndexPublication = doneSample;
+		build.allocationBeforeModulePrune = doneSample;
+		build.allocationAfterModulePrune = doneSample;
+		build.allocationAfterPrune = doneSample;
+		build.irGenerationDoneAt = now();
+	}
+
+	/**
+	 * Each typed function into its module's state, with the dependencies and queries typing recorded for it, and lowered to IR
+	 * when the build lowers.
+	 */
+	public static function publishFunctions(build:FrontendBuild):Void {
+		var context = build.context,
+			token = build.token,
+			rollbackModules = build.rollbackModules,
+			typedNew = build.typed(),
+			generator = build.generator,
+			owners = build.semanticAssembly.owners,
+			generatedByModule = build.semanticAssembly.generatedByModule,
+			invalidated = build.semanticAssembly.invalidated,
+			keyPathUses = build.keyPathUses,
+			retyped = build.retyped,
+			regenerated = build.regenerated,
+			indexSemantics = build.indexSemantics,
+			lowerToIr = build.lowerToIr,
+			generation = context.state.irGeneration,
+			releasesBodies = context.options.keepSession && !indexSemantics,
+			indexedBodies = context.indexedBodyModules;
+		var touchedModules:Map<String, Bool> = [],
+			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
+			generatedFunctions:Map<String, Bool> = [],
+			closureObjects = build.closureObjects;
+		build.closureObjects = null;
+		build.touchedModules = touchedModules;
+		build.typedByName = typedByName;
+		for (fn in typedNew.functions) {
+			typedByName.set(fn.name, fn);
+			if (!owners.exists(fn.name))
+				generatedFunctions.set(fn.name, true);
+		}
+		// Reversed with the typing order (`--reverse-typing-order`): what a function lowers to must not depend on the functions
+		// lowered before it (ADR 0036).
+		var publishOrder = typedNew.functions;
+		if (context.options.reverseTypingOrder) {
+			publishOrder = publishOrder.copy();
+			publishOrder.reverse();
+		}
+		var preGenerated:Null<Array<Null<IrFunction>>> = null,
+			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		if (lowerToIr && threads > 1 && publishOrder.length >= 64) {
+			var pending:Array<Int> = [];
+			for (pos in 0...publishOrder.length) {
+				var fn = publishOrder[pos];
+				if (fn.releasedReaches != null)
+					continue;
+				var module = resolveFunctionModule(fn, owners, typedByName, null, typedNew.classes),
+					current:ModuleState = context.state.modules.get(module),
+					unit = current == null ? null : current.units.get(fn.name);
+				if (unit != null && unit.typed == fn && !unit.irPending && unit.ir != null)
+					continue;
+				pending.push(pos);
+			}
+			if (pending.length >= 64) {
+				var generatedIr:Array<Null<IrFunction>> = [];
+				generatedIr.resize(publishOrder.length);
+				compiler.core.Parallel.forEachWith(pending.length, threads, () -> generator.workerClone(),
+					(index, worker) -> {
+						checkCancelled(token);
+						var pos = pending[index];
+						generatedIr[pos] = worker.generateFunction(publishOrder[pos]);
+					});
+				preGenerated = generatedIr;
+			}
+		}
+		for (pos in 0...publishOrder.length) {
+			var fn = publishOrder[pos];
+			checkCancelled(token);
+			checkLambdaOrigin(fn);
+			var generated = generatedFunctions.exists(fn.name),
+				module = resolveFunctionModule(fn, owners, typedByName, null, typedNew.classes);
+			if (generated) {
+				var generatedNames:Map<String, Bool>;
+				if (generatedByModule.exists(module))
+					generatedNames = generatedByModule.get(module);
+				else {
+					generatedNames = [];
+					generatedByModule.set(module, generatedNames);
+				}
+				generatedNames.set(fn.name, true);
+			}
+			var current:ModuleState = context.state.modules.get(module),
+				keyPathRecord = keyPathUses.get(fn.name),
+				semanticOrigin = fn.origin,
+				semanticallyInvalidated = invalidated.exists(fn.name) || semanticOrigin != null
+					&& invalidated.exists(semanticOrigin);
+			if (semanticallyInvalidated)
+				retyped.push(fn.name);
+			// A function kept as the last build made it, already published at this module's current revision with its IR
+			// and key paths unchanged, needs no copy of the module state.
+			var unit = current == null ? null : current.units.get(fn.name);
+			if (unit != null && unit.typed == fn && unit.typedAt == current.revision
+				&& unit.keyPathUses == keyPathRecord
+				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
+				&& lowerToIr && !unit.irPending && unit.ir != null)
+				continue;
+			touchedModules.set(module, true);
+			var state = context.state.writableState(module, rollbackModules),
+				held = state.units.typed(fn.name);
+			state.units.setTyped(fn.name, fn, state.revision, keyPathRecord);
+			// A function kept as the last build made it keeps the objects it made then.
+			if (held != fn) {
+				ModuleFunctionEdges.changed(state, fn.name);
+				keepMadeObjects(state, fn.name, objectsMadeBy(fn, closureObjects));
+			}
+			var model = state.semanticModel;
+			if (indexSemantics && model != null && !defaultCopy(build, fn)) {
+				if (indexedBodies == null || indexedBodies.exists(module)) {
+					model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
+						context.state.semanticWorkspace.resolveEnumCaseId, token);
+					state.unindexedBodies.remove(fn.name);
+				} else {
+					model.index.indexTypedSignature(fn, context.state.semanticWorkspace.resolveSymbolId);
+					state.unindexedBodies.set(fn.name, true);
+				}
+			}
+			if (lowerToIr) {
+				var previous = state.units.irPending(fn.name) ? null : state.units.ir(fn.name);
+				// Typed to the very function the module holds (a helper kept as the last build made it): its IR is the one it has.
+				if (held == fn && previous != null)
+					continue;
+				var pre = preGenerated == null ? null : preGenerated[pos],
+					ir = pre != null ? pre : fn.releasedReaches == null
+						? generator.generateFunction(fn) : releasedIr(generation, fn),
+					key = ir.symbol.id,
+					kept = generation.kept(key);
+				if (releasesBodies && fn.releasedReaches == null)
+					build.releasedBodies.push(fn);
+				// A helper is owned by the module of the code that asked for it first, which another build can ask from elsewhere:
+				// the IR it had is the database's, under its name.
+				if (previous == null && generated)
+					previous = kept;
+				state.units.setIrPending(fn.name, false);
+				// What the session keeps of the IR it had is its body alone: the new IR is compared as rows, encoded, and keeps that
+				// encoding as its body, which the encode point then takes as it is.
+				if (kept != null)
+					ir.encodedBody();
+				// Typed again to the IR it already had (a helper every build types from the program's requests, an edit that changes
+				// nothing the function compiles to): the function keeps that IR, so nothing after it sees a change.
+				var made = generation.put(context.state.queries, key, ir);
+				if (state.units.ir(fn.name) != made)
+					ModuleFunctionEdges.changed(state, fn.name);
+				state.units.setIr(fn.name, made);
+				keepIrFacts(context, made);
+				if (made != previous)
+					regenerated.push(fn.name);
+			} else
+				state.units.setIrPending(fn.name, true);
+		}
+		if (context.options.checkReuse)
+			checkClosureObjectsOwned(typedNew.functions, closureObjects);
+		publishUnitReads(build);
+		publishStructures(build);
+		publishDeclarationTypeDigests(build);
+		publishInferredSignatures(build);
+		publishTypedBodies(build);
+		build.allocationAfterFunctions = AllocationMeter.sample();
+	}
+
+	/** Lowers the functions an earlier check-only build typed but did not lower, when this build lowers. */
+	public static function generatePendingIr(build:FrontendBuild):Void {
+		var context = build.context,
+			modules = context.state.modules,
+			generator = build.generator,
+			regenerated = build.regenerated;
+		if (build.lowerToIr)
+			for (name in build.names) {
+				if (!modules.exists(name))
+					continue;
+				var state = modules.get(name),
+					pending = state.units.pendingNames();
+				if (pending.length > 0)
+					state = context.state.writableState(name, build.rollbackModules);
+				for (functionName in pending) {
+					checkCancelled(build.token);
+					var fn = state.units.typed(functionName);
+					if (fn == null)
+						throw new InternalError('Pending IR function "$functionName" has no typed function');
+					var ir = generator.generateFunction(fn);
+					ir = context.state.irGeneration.put(context.state.queries, ir.symbol.id, ir);
+					state.units.setIr(functionName, ir);
+					keepIrFacts(context, ir);
+					ModuleFunctionEdges.changed(state, functionName);
+					if (state.units.typedAt(functionName) == 0)
+						throw new InternalError('Pending IR function "$functionName" has no typed source revision');
+					state.units.setIrPending(functionName, false);
+					regenerated.push(functionName);
+				}
+			}
+		build.regenerated = FrontendCompilation.uniqueSorted(regenerated);
+		build.irGenerationDoneAt = now();
+	}
+
+	/** The objects among `made` (this build's closure objects) that typing `fn` made: the environment it runs in, its locals' cells. */
+	static function objectsMadeBy(fn:compiler.types.TypedAst.TypedFunction,
+			made:Map<String, IrObject>):Null<Array<IrObject>> {
+		var environment = fn.owner == null ? null : made.get(fn.owner),
+			result = environment == null ? null : [environment];
+		for (cell in fn.cells) {
+			var object = made.get(cell);
+			if (object != null) {
+				if (result == null)
+					result = [];
+				result.push(object);
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Gives function `name` of `state`, which a build copied for writing, the objects it made, or none when null. An object made
+	 * again the same is the one the function had, so what compares objects downstream finds the same object.
+	 */
+	static function keepMadeObjects(state:ModuleState, name:String, objects:Null<Array<IrObject>>):Void {
+		var unit = state.units.get(name), previous = unit == null ? null : unit.made;
+		if (objects != null && previous != null)
+			for (index in 0...objects.length)
+				for (object in previous)
+					if (compiler.ir.model.IrDeclarationEquality.sameObject(object, objects[index]))
+						objects[index] = object;
+		state.units.setMade(name, objects);
+	}
+
+	/**
+	 * Makes the facts retention reads of a unit's IR while the IR is at hand, in a compile that keeps its session: the next build
+	 * retains from them rather than reading every body again, and the query store writes them with the unit.
+	 */
+	static inline function keepIrFacts(context:CompilationContext, ir:IrFunction):Void
+		if (context.options.keepSession)
+			ModuleFunctionEdges.UnitIrFacts.within(context.state.unitIrFacts, ir);
+
+	/** Check mode: every object this build's typing made for closures has a function that made it, which keeps it. */
+	static function checkClosureObjectsOwned(functions:Array<compiler.types.TypedAst.TypedFunction>,
+			made:Map<String, IrObject>):Void {
+		var owned:Map<String, Bool> = [];
+		for (fn in functions) {
+			var objects = objectsMadeBy(fn, made);
+			if (objects != null)
+				for (object in objects)
+					owned.set(object.name, true);
+		}
+		for (name in made.keys())
+			if (!owned.exists(name))
+				throw new InternalError('the closure object "$name" has no function that made it');
+	}
+
+	/**
+	 * Records what each unit typed in this build read, as of this build's revision, with the module whose state holds it: the next
+	 * build types it again only when one of those facts changed after that. The records are written in the build's transaction,
+	 * which taking the build commits (`DeclarationFacts.recordUnit`).
+	 */
+	static function publishUnitReads(build:FrontendBuild):Void {
+		var reads = build.reads;
+		if (reads == null)
+			return;
+		var context = build.context,
+			facts = context.state.declarationFacts,
+			owners = build.semanticAssembly.owners;
+		// A generic owner's specialization is held where its methods are.
+		var specializationMethods = [
+			for (classDecl in build.typed().classes)
+				if (classDecl.specializationOrigin != null && classDecl.methods.length > 0)
+				classDecl.name => classDecl.methods[0].name
+		];
+		for (unit => read in reads.units) {
+			var method = specializationMethods.get(unit),
+				module = unitModule(method ?? unit, owners, build.typedByName)
+					?? build.semanticAssembly.defaultUnits.get(unit);
+			// A unit no function holds (a generic body typed for its errors alone) is read by nothing; an interface's default is
+			// its module's.
+			if (module == null)
+				continue;
+			// A unit typed for its errors alone uses nothing of the program's: what it used is kept only while code asks for it.
+			var specializations:Null<Array<Int>> = null;
+			if (!reads.checkOnly.exists(unit))
+				for (fact in read)
+					if (facts.aspect(fact) == compiler.semantic.DeclarationFacts.FactAspect.Unit
+						&& compiler.semantic.GeneratedNames.isSpecialization(facts.name(fact))) {
+						if (specializations == null)
+							specializations = [];
+						specializations.push(fact);
+					}
+			var id = facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit), before = facts.unitRecord(id);
+			// A function's edges read its unit's record (`ModuleFunctionEdges.helperEdge`): the module a record moves away from (a
+			// helper another module asked for first this time) holds edges made from it, which no longer hold.
+			if (before != null && before.module != module && context.state.modules.exists(before.module))
+				ModuleFunctionEdges.changed(context.state.writableState(before.module, build.rollbackModules), unit);
+			facts.recordUnit(id,
+				new compiler.semantic.DeclarationFacts.UnitReads(facts.revision, read, module, specializations,
+				reads.standalone.exists(unit)));
+		}
+	}
+
+	/**
+	 * Keeps with each unit's module the structures it met in this build (`ModuleStructures`): a unit typed again gives its own, and
+	 * one this build only registered (a kept function's signature) adds to what it had. A module is written only when what it keeps
+	 * changes.
+	 */
+	static function publishStructures(build:FrontendBuild):Void {
+		var context = build.context, met = build.anonymousUnits;
+		// Nothing reads them past this: the modules keep what a later build lists.
+		build.anonymousUnits = [];
+		if (!context.options.keepSession)
+			return;
+		var owners = build.semanticAssembly.owners, typed = build.typedUnits;
+		function publish(unit:String, types:Null<Array<compiler.types.TypedAst.TypedAnonymous>>):Void {
+			// A generic owner's specialization keeps the structures of its members, and of what was made for them (their lambdas,
+			// their helpers), itself (`SessionState.ownerSpecializations`), and goes with them when no code asks for it any more.
+			var made = unit, fn = build.typedByName.get(unit);
+			while (true) {
+				if (compiler.semantic.GeneratedNames.inOwnerSpecialization(made))
+					return;
+				var origin = fn == null ? null : fn.origin;
+				if (origin == null)
+					break;
+				made = origin;
+				fn = build.typedByName.get(origin);
+			}
+			var module = unitModule(unit, owners, build.typedByName),
+				state = module == null ? null : context.state.modules.get(module);
+			if (module == null || state == null)
+				return;
+			var kept = state.structures == null ? null : state.structures.get(unit);
+			if (!typed.exists(unit) && kept != null && types != null)
+				types = unionByName(kept, types);
+			if (sameStructures(kept, types))
+				return;
+			ModuleStructures.set(context.state.writableState(module, build.rollbackModules), unit, types);
+		}
+		for (unit => types in met)
+			publish(unit, types);
+		for (unit in typed.keys())
+			if (!met.exists(unit))
+				publish(unit, null);
+	}
+
+	/** The structures of `left` and `right`, each ordered by name, as one list ordered by name. */
+	static function unionByName(left:Array<compiler.types.TypedAst.TypedAnonymous>,
+			right:Array<compiler.types.TypedAst.TypedAnonymous>):Array<compiler.types.TypedAst.TypedAnonymous> {
+		var result:Array<compiler.types.TypedAst.TypedAnonymous> = [], at = 0, from = 0;
+		while (at < left.length || from < right.length) {
+			var compared = at >= left.length ? 1 : from >= right.length ? -1 : Reflect.compare(left[at].name,
+				right[from].name);
+			if (compared <= 0) {
+				result.push(left[at++]);
+				if (compared == 0)
+					from++;
+			} else
+				result.push(right[from++]);
+		}
+		return result.length == left.length ? left : result;
+	}
+
+	static function sameStructures(left:Null<Array<compiler.types.TypedAst.TypedAnonymous>>,
+			right:Null<Array<compiler.types.TypedAst.TypedAnonymous>>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || right == null || left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index].name != right[index].name)
+				return false;
+		return true;
+	}
+
+	/**
+	 * The module whose state holds unit `unit`: its function's, the class's for a field initializer or an inline constant, and the
+	 * module of the code that first asked for a specialization.
+	 */
+	static function unitModule(unit:String, owners:Map<String, String>,
+			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>):Null<String> {
+		var owner = owners.get(unit);
+		if (owner != null)
+			return owner;
+		var typed = typedByName.get(unit);
+		if (typed != null)
+			return resolveFunctionModule(typed, owners, typedByName, null);
+		if (StringTools.startsWith(unit, compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX)) {
+			var field = unit.substr(compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX.length);
+			return owners.get(QualifiedName.parentOrEmpty(field) + ".new");
+		}
+		return FrontendCompilation.initializerModule(unit, owners);
+	}
+
+	/**
+	 * Each unannotated declaration typed in this build publishes the type it was typed with (`ModuleState.declarationTypeDigests`).
+	 * With `--check-reuse`, a declaration whose type differs from the one published before must have had every reader recorded
+	 * against it typed again: a reader that kept its body was typed against the old type, which a fresh build would not do.
+	 */
+	static function publishDeclarationTypeDigests(build:FrontendBuild):Void {
+		var context = build.context,
+			owners = build.semanticAssembly.owners,
+			inferred = build.semanticAssembly.inferredDeclarations,
+			changed:Array<{declaration:String, before:String, after:String}> = [];
+		function publish(module:Null<String>, declaration:String, type:CompilerType):Void {
+			if (module == null)
+				return;
+			var state = context.state.modules.get(module);
+			if (state == null)
+				return;
+			var digest = SemanticSignature.type(type),
+				before = state.declarationTypeDigests.get(declaration);
+			if (before == digest)
+				return;
+			if (before != null)
+				changed.push({declaration: declaration, before: before, after: digest});
+			context.state.writableState(module, build.rollbackModules).declarationTypeDigests.set(declaration, digest);
+		}
+		for (fn in build.typed().functions)
+			if (inferred.exists(fn.name))
+				publish(owners.get(fn.name), fn.name,
+					TFunction([for (argument in fn.arguments) argument.type], fn.result, []));
+		var previous = context.state.typedDeclarations,
+			previousClasses = previous == null ? null : previous.classes,
+			classes = build.typed().classes;
+		for (index in 0...classes.length) {
+			var classDecl = classes[index];
+			// An unchanged TypedClass kept by identity from the last committed build already has its field digests published.
+			if (previousClasses != null && index < previousClasses.length && previousClasses[index] == classDecl)
+				continue;
+			for (field in classDecl.fields) {
+				var key = classDecl.name + "." + field.name;
+				if (inferred.exists(key))
+					publish(owners.get(classDecl.name + ".new"), key, field.type);
+			}
+		}
+		if (!context.options.checkReuse || changed.length == 0)
+			return;
+		var facts = context.state.declarationFacts, reads = build.reads;
+		for (change in changed) {
+			// The unit that gives the declaration its type, which its readers read (`TypingSession.readUnit`).
+			var unit = inferredUnit(change.declaration, owners, build.typed());
+			var fact = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit);
+			if (fact < 0)
+				continue;
+			for (id in 0...facts.resultLimit) {
+				var record = facts.unitRecord(id);
+				if (record == null || build.names.indexOf(record.module) < 0 || record.reads.indexOf(fact) < 0)
+					continue;
+				var reader = facts.name(id);
+				if (reads == null || !reads.units.exists(reader))
+					throw new InternalError('--check-reuse: "${change.declaration}" changed type from ${change.before} to ${change.after}, '
+						+ 'but "$reader", which read it, kept the body typed against the old one');
+			}
+		}
+	}
+
+	/** The unit that types unannotated declaration `declaration`: its function, or its field's initializer or inline constant. */
+	static function inferredUnit(declaration:String, owners:Map<String, String>, typed:TypedProgram):String {
+		if (owners.exists(declaration)
+			&& !owners.exists(QualifiedName.parentOrEmpty(declaration) + ".new"))
+			return declaration;
+		var owner = QualifiedName.parentOrEmpty(declaration),
+			name = QualifiedName.last(declaration);
+		for (classDecl in typed.classes)
+			if (classDecl.name == owner)
+				for (field in classDecl.fields)
+					if (field.name == name)
+						return field.isInline ? compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX + declaration
+							: compiler.semantic.InitializerUnit.of(owner, name);
+		return declaration;
+	}
+
+	/** Whether `fn` is a class's copy of an interface default, or made from one (a lambda in it). */
+	static function defaultCopy(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction):Bool {
+		var copies = build.semanticAssembly.defaultCopies, origin = fn.origin;
+		return copies.exists(fn.name) || origin != null && copies.exists(origin);
+	}
+
+	/**
+	 * Keeps the signature of each unannotated function this build typed in its module, for the next build to seed. A function this
+	 * build selected but did not type (a generic one nothing read) loses its entry, which its edit may have made wrong.
+	 */
+	static function publishInferredSignatures(build:FrontendBuild):Void {
+		var context = build.context,
+			owners = build.semanticAssembly.owners,
+			selected = build.semanticAssembly.selected;
+		if (!Maps.isEmpty(selected))
+			for (name in build.names) {
+				var state = context.state.modules.get(name);
+				if (state == null || Maps.isEmpty(state.inferredSignatures))
+					continue;
+				var stale:Null<Array<String>> = null;
+				for (key in state.inferredSignatures.keys())
+					if (selected.exists(key) && !build.inferredSignatures.exists(key)) {
+						if (stale == null)
+							stale = [];
+						stale.push(key);
+					}
+				if (stale != null) {
+					var writable = context.state.writableState(name, build.rollbackModules);
+					for (key in stale)
+						writable.inferredSignatures.remove(key);
+				}
+			}
+		for (key => signature in build.inferredSignatures) {
+			var module = owners.get(key);
+			if (module != null && context.state.modules.exists(module))
+				context.state.writableState(module, build.rollbackModules).inferredSignatures.set(key, signature);
+		}
+	}
+
+	/**
+	 * Records in each module the bodies this build typed, kept or pruned, and forgets those that changed and that it did not
+	 * type: the next build selects and walks by them (`ModuleUnit.typedBody`).
+	 */
+	static function publishTypedBodies(build:FrontendBuild):Void {
+		var context = build.context, owners = build.semanticAssembly.owners, selected = build.semanticAssembly.selected;
+		function record(name:String, typed:Bool):Void {
+			var module = owners.get(name), state = module == null ? null : context.state.modules.get(module);
+			if (state == null || state.units.typedBody(name) == typed)
+				return;
+			var writable = context.state.writableState(module, build.rollbackModules);
+			writable.units.setTypedBody(name, typed);
+		}
+		for (name in selected.keys())
+			record(name, true);
+		for (name in build.semanticAssembly.invalidated.keys())
+			if (!selected.exists(name))
+				record(name, false);
+	}
+
+	/** The names of the helpers the typer generates, by what they implement (equality, hash, enum methods, flags, raw values, key paths). */
+	static final helperPrefixes = [
+		compiler.types.typing.ValueEqualityGenerator.PREFIX,
+		compiler.types.typing.EnumEqualityGenerator.EQUALS_PREFIX,
+		compiler.types.typing.EnumEqualityGenerator.REFLECTIVE_PREFIX,
+		compiler.types.typing.HashGenerator.HASH_PREFIX,
+		compiler.types.typing.CompareGenerator.COMPARE_PREFIX,
+		compiler.types.typing.EnumConformanceMethods.PREFIX,
+		compiler.types.typing.FlagsGenerator.PREFIX,
+		compiler.types.typing.RawEnumGenerator.PREFIX,
+		compiler.types.typing.KeyPathTyping.HELPER_PREFIX
+	];
+
+	/**
+	 * Check mode, at publication: every call of a generated helper in a function of the program names a function the program holds. A helper dropped with
+	 * its first requester while another function still calls it would otherwise surface as an unknown call when the IR is verified, or not at all.
+	 */
+	public static function checkHelperCalls(modules:Map<String, ModuleState>, names:Array<String>):Void {
+		var held:Map<String, Bool> = [];
+		for (name in names) {
+			var state = modules.get(name);
+			if (state != null) {
+				// An analysis (no IR) holds typed functions only; a build holds both.
+				for (cached => unit in state.units.all)
+					if (unit.typed != null || unit.ir != null)
+						held.set(cached, true);
+			}
+		}
+		for (name in names) {
+			var state = modules.get(name);
+			if (state == null)
+				continue;
+			for (cached => unit in state.units.all) {
+				var body = unit.ir;
+				if (body == null)
+					continue;
+				// An analysis retypes a function without lowering it again: until it is, the body kept is the old one, which is not the program.
+				if (state.units.irPending(cached))
+					continue;
+				var rows = body.encodedBody();
+				for (row in rows.rows()) {
+					if (rows.opcode(row) != compiler.ir.model.IrOpcode.Call)
+						continue;
+					var callee = rows.symbol(row).name;
+					if (held.exists(callee))
+						continue;
+					for (prefix in helperPrefixes)
+						if (StringTools.startsWith(callee, prefix))
+							throw new InternalError('generated helper "$callee" is called by "$cached" but the program holds no such function');
+				}
+			}
+		}
+	}
+
+	/**
+	 * A lambda is retyped, kept and owned with the function it is written in, which it records as its origin; invalidation
+	 * relies on that and would skip a lambda that did not. So the two must agree: a function named like a lambda is a
+	 * `Lambda` with an origin, and nothing else is.
+	 */
+	static function checkLambdaOrigin(fn:compiler.types.TypedAst.TypedFunction):Void {
+		var named = LambdaName.is(fn.name),
+			kind = fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Lambda;
+		if (named != kind || (kind && fn.origin == null))
+			throw new InternalError('Typed function "${fn.name}" disagrees about being a lambda: named like one: $named, origin kind lambda: $kind, origin: ${fn.origin}');
+	}
+
+	static function resolveFunctionModule(fn:compiler.types.TypedAst.TypedFunction, owners:Map<String, String>,
+			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, visiting:Null<Map<String, Bool>>,
+			?classes:Array<compiler.types.TypedAst.TypedClass>):String {
+		var existing = owners.get(fn.name);
+		if (existing != null)
+			return existing;
+		if (visiting != null && visiting.exists(fn.name))
+			throw new InternalError('Cyclic generated-function ownership involving "${fn.name}"');
+		var origin = fn.origin;
+		if (origin == null)
+			throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
+		var module:String;
+		var originOwner = owners.get(origin);
+		if (originOwner != null)
+			module = originOwner;
+		else {
+			var initOwner = FrontendCompilation.initializerModule(origin, owners),
+				originFn = initOwner == null ? typedByName.get(origin) : null;
+			// A helper kept as it is can have been made for a method of a class no source declares that the build carries without
+			// typing it (an enum's interface adapter): its module is that method's.
+			if (initOwner == null && originFn == null && classes != null)
+				originFn = carriedMethod(classes, origin);
+			if (initOwner != null)
+				module = initOwner;
+			else if (originFn != null) {
+				var active = visiting ?? new Map<String, Bool>();
+				active.set(fn.name, true);
+				module = resolveFunctionModule(originFn, owners, typedByName, active, classes);
+				active.remove(fn.name);
+			} else
+				throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
+		}
+		owners.set(fn.name, module);
+		return module;
+	}
+
+	static function carriedMethod(classes:Array<compiler.types.TypedAst.TypedClass>,
+			name:String):Null<compiler.types.TypedAst.TypedFunction> {
+		var owner = QualifiedName.parentOrEmpty(name);
+		for (classDecl in classes)
+			if (classDecl.name == owner)
+				for (method in classDecl.methods)
+					if (method.name == name)
+						return method;
+		return null;
+	}
+
+	static inline function now():Float
+		return Sys.time() * 1000.0;
+
+	static inline function checkCancelled(token:Null<CancellationToken>):Void
+		if (token != null)
+			token.check();
+}
