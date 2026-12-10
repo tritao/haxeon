@@ -19,6 +19,36 @@ class IrWalkTables {
 	final staticFields:Array<IrStaticField>;
 	final enums:Array<IrEnum>;
 
+	var heldObjects:Null<Array<IrObject>> = null;
+	var heldObjectsLen = -1;
+	var heldInterfaces:Null<Array<IrInterface>> = null;
+	var heldInterfacesLen = -1;
+	var heldNatives:Null<Array<IrNative>> = null;
+	var heldNativesLen = -1;
+	var heldCNatives:Null<Array<IrCNative>> = null;
+	var heldCNativesLen = -1;
+	var heldStaticFields:Null<Array<IrStaticField>> = null;
+	var heldStaticFieldsLen = -1;
+	var heldEnums:Null<Array<IrEnum>> = null;
+	var heldEnumsLen = -1;
+
+	@:processWide("last walk-tables snapshot; reused when all six program table arrays and lengths match")
+	static var lastOf:Null<IrWalkTables> = null;
+
+	public static function of(program:IrProgram):IrWalkTables {
+		var prev = lastOf;
+		if (prev != null && prev.heldObjects == program.objects && prev.heldObjectsLen == program.objects.length
+			&& prev.heldInterfaces == program.interfaces && prev.heldInterfacesLen == program.interfaces.length
+			&& prev.heldNatives == program.natives && prev.heldNativesLen == program.natives.length
+			&& prev.heldCNatives == program.cNatives && prev.heldCNativesLen == program.cNatives.length
+			&& prev.heldStaticFields == program.staticFields && prev.heldStaticFieldsLen == program.staticFields.length
+			&& prev.heldEnums == program.enums && prev.heldEnumsLen == program.enums.length)
+			return prev;
+		var made = new IrWalkTables(program);
+		lastOf = made;
+		return made;
+	}
+
 	public function new(program:IrProgram) {
 		objects = program.objects.copy();
 		interfaces = program.interfaces.copy();
@@ -26,6 +56,22 @@ class IrWalkTables {
 		cNatives = program.cNatives.copy();
 		staticFields = program.staticFields.copy();
 		enums = program.enums.copy();
+		recordHeld(program);
+	}
+
+	inline function recordHeld(program:IrProgram):Void {
+		heldObjects = program.objects;
+		heldObjectsLen = program.objects.length;
+		heldInterfaces = program.interfaces;
+		heldInterfacesLen = program.interfaces.length;
+		heldNatives = program.natives;
+		heldNativesLen = program.natives.length;
+		heldCNatives = program.cNatives;
+		heldCNativesLen = program.cNatives.length;
+		heldStaticFields = program.staticFields;
+		heldStaticFieldsLen = program.staticFields.length;
+		heldEnums = program.enums;
+		heldEnumsLen = program.enums.length;
 	}
 
 	/**
@@ -110,7 +156,7 @@ class IrWalkTables {
 
 	/** The digest of `program`'s tables (`digest`). */
 	public static function digestOf(program:IrProgram):haxe.io.Bytes
-		return new IrWalkTables(program).digest();
+		return of(program).digest();
 
 	/** Whether two functions of one name declare the same to a walk: provider row, retention and signature. */
 	public static function sameDeclaration(left:IrFunction, right:IrFunction):Bool
@@ -145,24 +191,49 @@ class IrWalkTables {
 	@:processWide("a pair of lists whose objects are never changed, replaced whole; a stale pair only costs a full comparison")
 	static var sameShapes:Null<{
 		kept:Array<IrObject>,
-		now:Array<IrObject>
+		now:Array<IrObject>,
+		nowRef:Array<IrObject>,
+		nowLen:Int
 	}> = null;
+
+	/** Whether two object lists have the same shape (O(1) when matching the last verified pair). */
+	public static function sameObjectList(kept:Array<IrObject>, now:Array<IrObject>):Bool {
+		if (kept.length != now.length)
+			return false;
+		var shapes = sameShapes;
+		if (shapes != null && (shapes.kept == kept || sameEntries(shapes.kept, kept))
+			&& ((shapes.nowRef == now && shapes.nowLen == now.length) || sameEntries(shapes.now, now)))
+			return true;
+		for (index in 0...kept.length)
+			if (!IrObjectTools.sameShape(now[index], kept[index]))
+				return false;
+		sameShapes = {kept: kept, now: now.copy(), nowRef: now, nowLen: now.length};
+		return true;
+	}
 
 	/** Whether `program`'s tables give a walk what these gave it. */
 	public function holds(program:IrProgram):Bool {
-		if (program.objects.length != objects.length || program.interfaces.length != interfaces.length
-			|| program.natives.length != natives.length || program.cNatives.length != cNatives.length
-			|| program.staticFields.length != staticFields.length || program.enums.length != enums.length)
+		var pObjects = program.objects,
+			pInterfaces = program.interfaces,
+			pNatives = program.natives,
+			pCNatives = program.cNatives,
+			pStaticFields = program.staticFields,
+			pEnums = program.enums;
+		if (pObjects == heldObjects && pObjects.length == heldObjectsLen
+			&& pInterfaces == heldInterfaces && pInterfaces.length == heldInterfacesLen
+			&& pNatives == heldNatives && pNatives.length == heldNativesLen
+			&& pCNatives == heldCNatives && pCNatives.length == heldCNativesLen
+			&& pStaticFields == heldStaticFields && pStaticFields.length == heldStaticFieldsLen
+			&& pEnums == heldEnums && pEnums.length == heldEnumsLen)
+			return true;
+		if (pObjects.length != objects.length || pInterfaces.length != interfaces.length
+			|| pNatives.length != natives.length || pCNatives.length != cNatives.length
+			|| pStaticFields.length != staticFields.length || pEnums.length != enums.length)
 			return false;
-		var shapes = sameShapes;
-		if (shapes == null || !sameEntries(shapes.kept, objects) || !sameEntries(shapes.now, program.objects)) {
-			for (index in 0...objects.length)
-				if (!IrObjectTools.sameShape(program.objects[index], objects[index]))
-					return false;
-			sameShapes = {kept: objects, now: program.objects.copy()};
-		}
+		if (!sameObjectList(objects, pObjects))
+			return false;
 		for (index in 0...interfaces.length) {
-			var left = program.interfaces[index], right = interfaces[index];
+			var left = pInterfaces[index], right = interfaces[index];
 			if (left == right)
 				continue;
 			if (left.name != right.name || !IrObjectTools.sameNames(left.bases, right.bases)
@@ -176,7 +247,7 @@ class IrWalkTables {
 			}
 		}
 		for (index in 0...natives.length) {
-			var left = program.natives[index], right = natives[index];
+			var left = pNatives[index], right = natives[index];
 			if (left != right
 				&& (left.name != right.name || left.symbol != right.symbol
 				|| !IrTypeIdentity.same(left.result, right.result)
@@ -185,27 +256,29 @@ class IrWalkTables {
 				return false;
 		}
 		for (index in 0...cNatives.length) {
-			var left = program.cNatives[index], right = cNatives[index];
+			var left = pCNatives[index], right = cNatives[index];
 			if (left != right
 				&& (left.name != right.name || !IrTypeIdentity.same(left.result, right.result)
 				|| !IrTypeIdentity.sameList(left.arguments, right.arguments)))
 				return false;
 		}
 		for (index in 0...staticFields.length) {
-			var left = program.staticFields[index], right = staticFields[index];
+			var left = pStaticFields[index], right = staticFields[index];
 			if (left != right && (left.name != right.name || !IrTypeIdentity.same(left.type, right.type)))
 				return false;
 		}
 		for (index in 0...enums.length) {
-			var left = program.enums[index], right = enums[index];
+			var left = pEnums[index], right = enums[index];
 			if (left == right)
 				continue;
-			if (left.name != right.name || left.cases.length != right.cases.length)
+			if (left.name != right.name || left.inlineStorage != right.inlineStorage
+				|| left.cases.length != right.cases.length)
 				return false;
 			for (item in 0...left.cases.length)
 				if (!IrTypeIdentity.sameList(left.cases[item].params, right.cases[item].params))
 					return false;
 		}
+		recordHeld(program);
 		return true;
 	}
 

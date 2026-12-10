@@ -53,10 +53,12 @@ class IrStageFacts extends QueryKindBase {
 
 	final previousRuns:Array<Int> = [];
 
-	/** By space, its facts, and whether `ids[space]` has been populated from `spaceFacts[space]`. */
+	/** By space, its facts, whether `ids[space]` is indexed, the last build it short-circuited `markReaders`, and whether any fact returned `UNKNOWN`. */
 	final spaceFacts:Array<Array<Int>> = [];
 
 	final spaceIndexed:Array<Bool> = [];
+	final spaceUnchangedBuild:Array<Int> = [];
+	final spaceHasUnknown:Array<Bool> = [];
 
 	/**
 	 * By fact, the slots of its stage's kind whose memos read it (`addReader`): a list of edges from `readerHead` (the edge plus one,
@@ -137,6 +139,8 @@ class IrStageFacts extends QueryKindBase {
 		previousRuns.push(0);
 		spaceFacts.push([]);
 		spaceIndexed.push(true);
+		spaceUnchangedBuild.push(0);
+		spaceHasUnknown.push(false);
 		readerKinds.push(null);
 		spaces.set(stage, space);
 		return space;
@@ -269,11 +273,14 @@ class IrStageFacts extends QueryKindBase {
 		var value = source.factOf(id, kinds[id], keys[id], known, values[id]);
 		computedIn[id] = runs[space];
 		versionValued[id] = source.valueNamesFunction;
+		if (value == UNKNOWN)
+			spaceHasUnknown[space] = true;
 		if (!known || value != values[id] || value == UNKNOWN) {
 			values[id] = value;
 			changes[id] = revision;
 		}
-		if (readCountExact && revision >= readBuildRevision && verifiedAt[id] < readBuildRevision)
+		if (readCountExact && revision >= readBuildRevision && verifiedAt[id] < readBuildRevision
+			&& spaceUnchangedBuild[space] != readBuildRevision)
 			readCount++;
 		verifiedAt[id] = revision;
 	}
@@ -299,6 +306,27 @@ class IrStageFacts extends QueryKindBase {
 		edgeReader.push(slot);
 		edgeNext.push(head - 1);
 		readerHead[id] = edgeReader.length;
+	}
+
+	/**
+	 * O(1) fast path for `markReaders` when the stage's whole-program facts are proven unchanged since its previous run:
+	 * keeps `readerKinds[space]` up to date and records the space as live for `sweep` without re-evaluating every fact.
+	 */
+	public function markReadersUnchanged(database:QueryDatabase, space:Int, stage:IrFactReaders):Bool {
+		ensureLoaded();
+		if (spaceHasUnknown[space])
+			return markReaders(database, space, stage);
+		readerKinds[space] = stage;
+		var revision = database.revision;
+		usedAt = revision;
+		var buildRev = database.buildRevision;
+		if (buildRev != readBuildRevision) {
+			readBuildRevision = buildRev;
+			readCount = 0;
+			readCountExact = buildRev > maxVerifiedLoaded;
+		}
+		spaceUnchangedBuild[space] = buildRev;
+		return false;
 	}
 
 	/**
@@ -578,6 +606,8 @@ class IrStageFacts extends QueryKindBase {
 				readCountExact = false;
 			changes[id] = changed;
 			values[id] = value;
+			if (value == UNKNOWN)
+				spaceHasUnknown[spaceOf[id]] = true;
 			versionValued[id] = isVersion;
 			computedIn[id] = 0;
 		}
@@ -622,15 +652,20 @@ class IrStageFacts extends QueryKindBase {
 		if (readCountExact && since == readBuildRevision) {
 			live = liveCount;
 			read = readCount;
+			for (space in 0...spaceUnchangedBuild.length)
+				if (spaceUnchangedBuild[space] >= since)
+					read += spaceFacts[space].length;
 		} else {
 			live = 0;
 			read = 0;
-			for (id in 0...spaceOf.length)
-				if (spaceOf[id] >= 0) {
+			for (id in 0...spaceOf.length) {
+				var space = spaceOf[id];
+				if (space >= 0) {
 					live++;
-					if (verifiedAt[id] >= since)
+					if (verifiedAt[id] >= since || spaceUnchangedBuild[space] >= since)
 						read++;
 				}
+			}
 		}
 		if (live - read <= read + 1024)
 			return 0;
@@ -639,7 +674,7 @@ class IrStageFacts extends QueryKindBase {
 			var space = spaceOf[id];
 			if (space < 0)
 				continue;
-			if (verifiedAt[id] >= since) {
+			if (verifiedAt[id] >= since || spaceUnchangedBuild[space] >= since) {
 				kept.set(values[id], true);
 				continue;
 			}

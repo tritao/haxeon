@@ -74,6 +74,10 @@ class IrConstantBranches extends IrFunctionPass {
 		return constant == null ? NOT_CONSTANT : constant;
 	}
 
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return !summariesChanged;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var source = fn.encodedBody(), found = false;
 		for (block in 0...source.blockCount())

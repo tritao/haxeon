@@ -200,6 +200,40 @@ class QuerySummary extends QueryKindBase {
 		return true;
 	}
 
+	/** Whether `contributor` already holds a contribution made from `from` (outside `open`/`close`). */
+	public inline function hasFrom(contributor:Int, from:Int):Bool
+		return from != 0 && contributor < givenFrom.length && givenFrom[contributor] == from
+			&& givenAt[contributor] != 0;
+
+	/**
+	 * Updates a single existing contributor in place (outside `open`/`close`) when the set of contributors is unchanged:
+	 * keeps its contribution when `from` matches, else replaces it with `keys`.
+	 */
+	public function updateExisting(database:QueryDatabase, contributor:Int, keys:Array<Int>, from:Int):Void {
+		ensureLoaded();
+		if (opened)
+			throw new InternalError("summary " + kindName + " cannot updateExisting while open");
+		if (hasFrom(contributor, from))
+			return;
+		if (contributor >= givenIn.length) {
+			var length = contributor + 1 + (contributor >> 1);
+			QueryRead.extend(givenIn, length);
+			QueryRead.extend(givenAt, length);
+			QueryRead.extend(givenFrom, length);
+			QueryRead.extend(retractedAt, length);
+			contributions.resize(length);
+		}
+		givenAt[contributor] = database.revision;
+		givenFrom[contributor] = from;
+		var old = contributions[contributor];
+		if (old == keys)
+			return;
+		if (old == null)
+			contributors++;
+		contributions[contributor] = keys;
+		replace(database.revision, old, keys);
+	}
+
 	/** The contribution `contributor` gave last, or null. */
 	public function contribution(contributor:Int):Null<Array<Int>> {
 		ensureLoaded();

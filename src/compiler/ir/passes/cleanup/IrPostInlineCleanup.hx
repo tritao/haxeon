@@ -49,7 +49,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var licmStats = envFlagEnabled("HAXEON_IR_LICM_STATS");
 		var gvnStats = envFlagEnabled("HAXEON_IR_GVN_STATS");
 		return new IrPostInlineCleanup(objects, context.passScratch, context.stageMemos, true,
-			preserveBindings, allArrayTypes, sroaStats, bceStats, licmStats, gvnStats);
+			preserveBindings, allArrayTypes, sroaStats, bceStats, licmStats, gvnStats, program);
 	}
 
 	static inline function envFlagEnabled(name:String):Bool {
@@ -68,6 +68,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	final bceStatsEnabled:Bool;
 	final licmStatsEnabled:Bool;
 	final gvnStatsEnabled:Bool;
+	final program:Null<IrProgram>;
 
 	var soleBodies:Null<haxe.ds.ObjectMap<IrBody, Bool>> = null;
 	var eliminatedObjects = 0;
@@ -94,7 +95,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	public function new(objects:IrObjectTable, scratch:IrPassScratch, memos:Null<IrStageMemos> = null,
 			parallelTransform:Bool = false, preserveBindings:Bool = true, allArrayTypes:Bool = true,
 			sroaStatsEnabled:Bool = false, bceStatsEnabled:Bool = false, licmStatsEnabled:Bool = false,
-			gvnStatsEnabled:Bool = false) {
+			gvnStatsEnabled:Bool = false, ?program:IrProgram) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
@@ -105,6 +106,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		this.bceStatsEnabled = bceStatsEnabled;
 		this.licmStatsEnabled = licmStatsEnabled;
 		this.gvnStatsEnabled = gvnStatsEnabled;
+		this.program = program;
 	}
 
 	override public function parallel():Bool
@@ -147,6 +149,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				return claimed;
 		}
 		return body.forEditing(s.bodyBuilder);
+	}
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var p = program;
+		return p != null && stage.sameObjects(p.objects);
 	}
 
 	override public function fact(kind:Int, key:String):Int {

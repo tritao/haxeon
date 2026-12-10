@@ -44,9 +44,11 @@ class IrValueScalarReplacement extends IrFunctionPass {
 	final hashLink:Bool;
 	final scratch:IrPassScratch;
 	final memos:Null<IrStageMemos>;
+	final program:IrProgram;
 
 	public function new(program:IrProgram, scalarObjects:Null<IrObjectTable>, hashLink:Bool, scratch:IrPassScratch,
 			memos:Null<IrStageMemos>) {
+		this.program = program;
 		this.objectsMap = IrProgramIndex.of(program).objectsByName();
 		this.table = scalarObjects != null ? scalarObjects : IrObjectTable.of(objectsMap);
 		this.layouts = new IrInlineValueLayout(table);
@@ -129,6 +131,10 @@ class IrValueScalarReplacement extends IrFunctionPass {
 	}
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {}
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return stage.sameTables(program);
 
 	override public function fact(kind:Int, key:String):Int
 		return switch kind {

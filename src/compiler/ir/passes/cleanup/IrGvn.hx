@@ -73,7 +73,8 @@ class IrGvn extends IrFunctionPass {
 			objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 		var stats = Sys.getEnv("HAXEON_IR_GVN_STATS");
 		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
-		return new IrGvn(objects, context.passScratch, context.stageMemos, context.stageMemos == null, statsEnabled);
+		return new IrGvn(objects, context.passScratch, context.stageMemos, context.stageMemos == null, statsEnabled,
+			program);
 	}
 
 	/** Runs GVN on `body` in place. Returns the number of eliminated instructions. */
@@ -118,6 +119,7 @@ class IrGvn extends IrFunctionPass {
 	final memos:Null<IrStageMemos>;
 	final parallelTransform:Bool;
 	final statsEnabled:Bool;
+	final program:Null<IrProgram>;
 
 	var eliminatedPure = 0;
 	var eliminatedArraySize = 0;
@@ -125,12 +127,13 @@ class IrGvn extends IrFunctionPass {
 	var eliminatedFunctions = 0;
 
 	public function new(objects:Null<IrObjectTable>, scratch:IrPassScratch, ?memos:IrStageMemos,
-			parallelTransform:Bool = false, statsEnabled:Bool = false) {
+			parallelTransform:Bool = false, statsEnabled:Bool = false, ?program:IrProgram) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
 		this.parallelTransform = parallelTransform;
 		this.statsEnabled = statsEnabled;
+		this.program = program;
 	}
 
 	override public function parallel():Bool
@@ -155,6 +158,12 @@ class IrGvn extends IrFunctionPass {
 		return 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {}
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var p = program;
+		return p != null && stage.sameObjects(p.objects);
+	}
 
 	override public function fact(kind:Int, key:String):Int {
 		var table = objects;
@@ -523,7 +532,7 @@ class IrBodyGvn {
 		localFieldVals.truncate(0);
 
 		var term = body.terminatorRow(blockIdx);
-		var branchCond = (term >= 0 && body.opcode(term) == IrOpcode.Branch) ? (body.operand(term, 0) : Int) : -1;
+		var branchCond = (term >= 0 && body.opcode(term) == IrOpcode.Branch) ? (body.operand(term, 0):Int) : -1;
 
 		var row = body.firstRow(blockIdx);
 		while (row >= 0 && row != term) {

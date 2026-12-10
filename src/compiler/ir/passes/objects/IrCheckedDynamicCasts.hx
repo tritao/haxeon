@@ -34,6 +34,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	static inline final DECLARATION = 0;
 
 	/** The objects by name (`IrProgramIndex`), which nothing here writes. */
+	final indexRef:IrProgramIndex;
 	final declarations:Map<String, IrObject>;
 	final helpers:Map<String, String> = [];
 	final generated:Array<IrFunction> = [];
@@ -52,6 +53,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	public function new(index:IrProgramIndex, checkObjects:Bool, existingFunctions:Null<Array<IrFunction>>,
 			checkValueObjects:Bool, checkFunctionCasts:Bool, stage = STAGE, ?stageMemos:IrStageMemos,
 			?builder:IrBodyBuilder) {
+		indexRef = index;
 		declarations = index.objectsByName();
 		this.existingFunctions = existingFunctions;
 		this.checkObjects = checkObjects;
@@ -105,6 +107,14 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		var declaration = declarations.get(key),
 			flags = (checkObjects ? 1 : 0) | (checkValueObjects ? 2 : 0) | (checkFunctionCasts ? 4 : 0);
 		return flags * 3 + (declaration == null ? 0 : declaration.isValue ? 2 : 1);
+	}
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var flags = (checkObjects ? 1 : 0) | (checkValueObjects ? 2 : 0) | (checkFunctionCasts ? 4 : 0);
+		var sameO = stage.sameObjects(indexRef.objects());
+		var sameF = stage.sameExtra(flags);
+		return sameO && sameF;
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction

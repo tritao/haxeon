@@ -9,6 +9,7 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStageQueries;
+import compiler.ir.reuse.IrWalkTables;
 
 /**
  * The driver of the per-function stages (`IrFunctionPass`), on the session's query database or, in a compile that keeps no
@@ -376,9 +377,18 @@ class IrFunctionStages {
 			if (!shared)
 				return source.copy();
 			var buffer = functions == memos.runOutputsA ? memos.runOutputsB : memos.runOutputsA;
-			buffer.truncate(0);
-			for (i in 0...count)
-				buffer.push(source[i]);
+			var existing = buffer.length;
+			if (existing >= count) {
+				if (existing > count)
+					buffer.truncate(count);
+				for (i in 0...count)
+					buffer[i] = source[i];
+			} else {
+				for (i in 0...existing)
+					buffer[i] = source[i];
+				for (i in existing...count)
+					buffer.push(source[i]);
+			}
 			return buffer;
 		}
 		// O(changed) fast path for unparted warm runs when only a small fraction of functions changed at existing indices
@@ -411,18 +421,31 @@ class IrFunctionStages {
 					dirty.push(index);
 				}
 			if (canFast) {
+				var summariesChanged = false;
 				if (hasSummary && prevSummaries != null)
 					for (index in dirty) {
 						var fn = functions[index], slot = prevSlots[index];
-						prevSummaries[index] = stage.madeFrom(slot, fn.version) ? stage.keptSummary(slot, fn, pass,
+						var nextSummary = stage.madeFrom(slot, fn.version) ? stage.keptSummary(slot, fn, pass,
 							false, name) : pass.summarize(fn);
+						if (nextSummary != prevSummaries[index]) {
+							prevSummaries[index] = nextSummary;
+							summariesChanged = true;
+						}
+					}
+				var signaturesChanged = false;
+				for (index in dirty)
+					if (!IrWalkTables.sameDeclaration(functions[index], prevInput[index])) {
+						signaturesChanged = true;
+						break;
 					}
 				if (hasPrepare) {
 					preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
 					pass.prepare(functions, prevSummaries ?? [], preparedNames);
 				}
 				preparedFast = true;
-				anyMarkedFast = facts.markReaders(database, space, stage.visits);
+				anyMarkedFast = pass.factsUnchanged(stage, summariesChanged, signaturesChanged)
+					? facts.markReadersUnchanged(database, space, stage.visits)
+					: facts.markReaders(database, space, stage.visits);
 				if (!anyMarkedFast && !stage.visits.hasAlwaysVisited) {
 					var reader:Null<IrFactReader> = null,
 						output:Null<Array<IrFunction>> = prevBaseline == null ? null : copyFrom(prevBaseline),
@@ -581,6 +604,8 @@ class IrFunctionStages {
 		// A held key whose memo was verified in the stage's last run and read no fact that changed since is taken without verifying
 		// it: the run brings the facts its memos read up to date first, and marks the readers of those that changed.
 		var anyMarked = preparedFast ? anyMarkedFast : facts.markReaders(database, space, stage.visits);
+		if (!preparedFast && part == null && !checks)
+			pass.factsUnchanged(stage, true, true);
 		var reader:Null<IrFactReader> = null,
 			output:Null<Array<IrFunction>> = null,
 			fastVisits = !anyMarked && !stage.visits.hasAlwaysVisited && previous != 0 && !checks,

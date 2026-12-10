@@ -79,6 +79,10 @@ class IrProgramIndex {
 	var functionsOf:Null<Array<IrFunction>> = null;
 	var functionCount = -1;
 
+	/** The program this index is over, or null for an assembly or standalone tables. */
+	public inline function irProgram():Null<IrProgram>
+		return program;
+
 	/** The index for `program`, kept on it. */
 	public static function of(program:IrProgram):IrProgramIndex {
 		var index = program.index;

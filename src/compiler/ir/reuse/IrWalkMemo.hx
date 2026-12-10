@@ -151,7 +151,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			whole = false;
 		reader = read;
 		if (known == null || !known.holds(program)) {
-			var made = new IrWalkTables(program), stored = storedTables;
+			var made = IrWalkTables.of(program), stored = storedTables;
 			tables = made;
 			storedTables = null;
 			// A memo a store gave holds for tables with the digest it was written with.
@@ -171,7 +171,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			whole = true;
 		var prev = lastFunctions;
 		if (!whole && prev != null && prev.length == count) {
-			var prevList:Array<IrFunction> = prev, prevCopied = false;
+			var prevList:Array<IrFunction> = prev;
 			for (index in 0...count) {
 				var fn = functions[index];
 				if (fn == prevList[index])
@@ -218,14 +218,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 					}
 				}
 				kept[key] = fn;
-				if (!whole) {
-					if (!prevCopied) {
-						prevList = prevList.copy();
-						lastFunctions = prevList;
-						prevCopied = true;
-					}
+				if (!whole)
 					prevList[index] = fn;
-				}
 				changedIn = revision;
 			}
 		} else {

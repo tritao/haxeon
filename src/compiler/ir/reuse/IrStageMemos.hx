@@ -160,6 +160,9 @@ class IrStageMemos {
 		declareStage(SETTLED, true, true);
 	}
 
+	/** Last build's settled input function list for skipping unchanged `inputs.put` calls in `startBuild`. */
+	var prevStartFunctions:Null<Array<IrFunction>> = null;
+
 	/**
 	 * Starts an assembly run on `functions`, its input: each is put into the session's kind of the input functions, which keeps last
 	 * build's object for one made again the same, so the stages find the object they made their memos from. `functions` is changed
@@ -171,11 +174,39 @@ class IrStageMemos {
 		columnsTaken = false;
 		releaseRunBuffers();
 		this.checks = checks;
-		for (index in 0...functions.length) {
+		var prev = prevStartFunctions, count = functions.length;
+		if (!checks && prev != null && prev.length == count) {
+			var dirty:Null<Array<Int>> = null;
+			var canPatch = true;
+			for (index in 0...count) {
+				var fn = functions[index];
+				if (fn == prev[index])
+					continue;
+				if (fn.symbol.id != prev[index].symbol.id || inputs.slotOf(fn.symbol.id) < 0) {
+					canPatch = false;
+					break;
+				}
+				if (dirty == null)
+					dirty = [];
+				dirty.push(index);
+			}
+			if (canPatch) {
+				if (dirty != null)
+					for (index in dirty) {
+						var fn = functions[index], kept = inputs.put(database, fn.symbol.id, fn);
+						if (kept != fn)
+							functions[index] = kept;
+						prev[index] = kept;
+					}
+				return;
+			}
+		}
+		for (index in 0...count) {
 			var fn = functions[index], kept = inputs.put(database, fn.symbol.id, fn);
 			if (kept != fn)
 				functions[index] = kept;
 		}
+		prevStartFunctions = checks ? null : functions.copy();
 	}
 
 	/**
@@ -317,6 +348,7 @@ class IrStageMemos {
 			walk.clear();
 		typeDescriptors.clear();
 		declarationTables.clear();
+		prevStartFunctions = null;
 	}
 }
 
@@ -631,6 +663,43 @@ class IrStageQueries {
 	public var lastRequestIndices:Null<Array<Int>> = null;
 	public var lastRunRevision:Int = 0;
 
+	var lastFactTables:Null<IrWalkTables> = null;
+	var lastFactObjects:Null<Array<compiler.ir.model.Ir.IrObject>> = null;
+	var lastFactFlag:Bool = false;
+	var hasFactFlag:Bool = false;
+	var lastFactExtra:Dynamic = null;
+
+	public function sameTables(program:compiler.ir.model.Ir.IrProgram):Bool {
+		var known = lastFactTables;
+		if (known != null && known.holds(program))
+			return true;
+		lastFactTables = IrWalkTables.of(program);
+		return false;
+	}
+
+	public function sameObjects(objects:Array<compiler.ir.model.Ir.IrObject>):Bool {
+		var known = lastFactObjects;
+		if (known != null && IrWalkTables.sameObjectList(known, objects))
+			return true;
+		lastFactObjects = objects.copy();
+		return false;
+	}
+
+	public function sameFlag(value:Bool):Bool {
+		if (hasFactFlag && lastFactFlag == value)
+			return true;
+		hasFactFlag = true;
+		lastFactFlag = value;
+		return false;
+	}
+
+	public function sameExtra(value:Dynamic):Bool {
+		if (lastFactExtra != null && lastFactExtra == value)
+			return true;
+		lastFactExtra = value;
+		return false;
+	}
+
 	/** Lets go of every memo (`IrStageMemos.clear`). */
 	public function clear():Void {
 		functions.clear();
@@ -652,6 +721,11 @@ class IrStageQueries {
 		lastSummaries = null;
 		lastRequestIndices = null;
 		lastRunRevision = 0;
+		lastFactTables = null;
+		lastFactObjects = null;
+		lastFactFlag = false;
+		hasFactFlag = false;
+		lastFactExtra = null;
 	}
 }
 
@@ -721,15 +795,32 @@ class IrContributionSummary<T> {
 			text:T->String, checks:Bool, what:String):Array<T> {
 		var summary = keys;
 		var prev = lastFunctions;
-		if (!checks && prev != null && prev.length == functions.length) {
-			var allSame = true;
-			for (index in 0...functions.length)
-				if (prev[index] != functions[index]) {
-					allSame = false;
+		var count = functions.length;
+		if (!checks && prev != null && prev.length == count) {
+			var dirty:Null<Array<Int>> = null;
+			var canPatch = true;
+			for (index in 0...count) {
+				var fn = functions[index];
+				if (fn == prev[index])
+					continue;
+				if (fn.symbol.functionKey() != prev[index].symbol.functionKey()) {
+					canPatch = false;
 					break;
 				}
-			if (allSame)
+				if (dirty == null)
+					dirty = [];
+				dirty.push(index);
+			}
+			if (canPatch) {
+				if (dirty != null)
+					for (index in dirty) {
+						var fn = functions[index], key = fn.symbol.functionKey();
+						if (!summary.hasFrom(key, fn.version))
+							summary.updateExisting(database, key, keysOf(read(fn), text), fn.version);
+						prev[index] = fn;
+					}
 				return [for (key in summary.keys(database)) items[key]];
+			}
 		}
 		summary.open(database);
 		for (fn in functions) {

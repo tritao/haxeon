@@ -63,7 +63,7 @@ class IrDevirtualization extends IrFunctionPass {
 		var stats = Sys.getEnv("HAXEON_IR_DEVIRT_STATS");
 		var statsEnabled = stats != null && stats.length > 0 && stats != "0";
 		return new IrDevirtualization(IrProgramIndex.of(program), context.passScratch, context.stageMemos,
-			true, statsEnabled);
+			true, statsEnabled, program);
 	}
 
 	/** Runs devirtualization on `program` in place (for standalone tests). */
@@ -93,6 +93,7 @@ class IrDevirtualization extends IrFunctionPass {
 	final parallelTransform:Bool;
 	final statsEnabled:Bool;
 	final receiverCheckSymbol:Int;
+	final program:Null<IrProgram>;
 
 	var functions:Null<IrFunctionIndex> = null;
 	var devirtMonomorphic = 0;
@@ -103,7 +104,7 @@ class IrDevirtualization extends IrFunctionPass {
 	var rewrittenFunctions = 0;
 
 	public function new(index:IrProgramIndex, scratch:IrPassScratch, memos:Null<IrStageMemos> = null,
-			parallelTransform:Bool = false, statsEnabled:Bool = false) {
+			parallelTransform:Bool = false, statsEnabled:Bool = false, ?program:IrProgram) {
 		this.objects = index.objectsByName();
 		this.interfaces = index.interfacesByName();
 		this.resolution = IrMethodResolution.of(index);
@@ -112,6 +113,7 @@ class IrDevirtualization extends IrFunctionPass {
 		this.parallelTransform = parallelTransform;
 		this.statsEnabled = statsEnabled;
 		this.receiverCheckSymbol = IrReceiverCheck.symbol();
+		this.program = program;
 	}
 
 	override public function parallel():Bool
@@ -143,6 +145,13 @@ class IrDevirtualization extends IrFunctionPass {
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void
 		this.functions = names;
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var p = program;
+		var sameT = p != null && stage.sameTables(p);
+		return !signaturesChanged && sameT;
+	}
 
 	override public function fact(kind:Int, key:String):Int {
 		var stageMemos = memos;

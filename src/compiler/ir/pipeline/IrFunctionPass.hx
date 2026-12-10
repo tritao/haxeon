@@ -67,6 +67,16 @@ class IrFunctionPass extends IrFactSource {
 	public function appendsOnly():Bool
 		return false;
 
+	/**
+	 * Whether every fact this pass computes is guaranteed unchanged from the previous run when `functions` has the same
+	 * keys in the same order, `summariesChanged` is whether any function's `summarize()` result changed, and
+	 * `signaturesChanged` is whether any function's declaration (role or signature) changed.
+	 * Default `false` (conservative: `IrStageFacts.markReaders` re-evaluates every fact).
+	 */
+	public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
+			signaturesChanged:Bool):Bool
+		return false;
+
 	/** What the whole-program step needs of `fn`, as a number: it may depend on `fn` alone. */
 	public function summarize(fn:IrFunction):Int
 		throw unimplemented();

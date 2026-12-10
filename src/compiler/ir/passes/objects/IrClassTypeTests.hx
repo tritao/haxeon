@@ -132,6 +132,12 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {}
 
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var p = index.irProgram();
+		return p != null && stage.sameTables(p);
+	}
+
 	/**
 	 * A class the program declares, not a value and not a built-in one; an interface it declares that is not a value capability (those
 	 * are the compiler's, which the runtime's test does not see either).
