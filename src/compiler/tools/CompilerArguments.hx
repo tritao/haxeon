@@ -36,6 +36,7 @@ class CompilerArguments {
 			baseline:Null<String> = null,
 			baselineOutput:Null<String> = null,
 			queryStore:QueryStoreMode = Off,
+			queryStoreBase:Null<String> = null,
 			entry = "compiler.tools.HaxeonCompiler",
 			entryGiven = false,
 			dumpFunction = -1,
@@ -100,6 +101,8 @@ class CompilerArguments {
 				queryStore = directory == "off" ? Off : ReadWrite(directory);
 			} else if (StringTools.startsWith(argument, "--query-store-read="))
 				queryStore = Read(value(argument, "--query-store-read="));
+			else if (StringTools.startsWith(argument, "--query-store-base="))
+				queryStoreBase = value(argument, "--query-store-base=");
 			else if (StringTools.startsWith(argument, "--root="))
 				roots.push(value(argument, "--root="));
 			else if (StringTools.startsWith(argument, "--stdlib="))
@@ -251,7 +254,7 @@ class CompilerArguments {
 			optionFlags.push(compiler.CompileOptions.KEEP_IR);
 		// A query store is the session kept on disk, and it is written from a session that read whole declarations: one kept in
 		// memory. So a store keeps the session even where the compile would let it go (a one-shot compile).
-		if (!queryStore.match(Off))
+		if (!queryStore.match(Off) || queryStoreBase != null)
 			while (optionFlags.remove(compiler.CompileOptions.NO_KEEP_SESSION)) {}
 		var options = compiler.CompileOptions.fromArguments(optionFlags);
 		return {
@@ -267,6 +270,7 @@ class CompilerArguments {
 			baseline: baseline,
 			baselineOutput: baselineOutput,
 			queryStore: queryStore,
+			queryStoreBase: queryStoreBase,
 			entry: entry,
 			dumpFunction: dumpFunction,
 			importMemory: importMemory,

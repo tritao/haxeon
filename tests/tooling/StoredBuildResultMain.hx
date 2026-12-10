@@ -45,7 +45,54 @@ class StoredBuildResultMain {
 		expect(build(root, "main.hl").answered, "the build after the edit is answered");
 		expect(!build(root, "main.hl", ["--session=fresh"]).answered,
 			"a fresh-session build is not answered from the store");
+		testLayeredBaseStore(root);
 		Sys.println("PASS: a query store answers an unchanged one-shot build, and builds again once an input or output changed");
+	}
+
+	/**
+	 * A new project seeded from a read-only `--query-store-base` (ADR 0025 / ADR 0005) restores unchanged shared/stdlib
+	 * modules from the base store, writes byte-identical output to a cold build, and saves a self-contained project store.
+	 */
+	static function testLayeredBaseStore(root:String):Void {
+		var appRoot = root + "/app";
+		FileSystem.createDirectory(appRoot);
+		File.saveContent(appRoot + "/App.hx",
+			"class App { public static function main():Int { var m = new Map<String, Int>(); m.set(\"k\", Lib.value()); return (m.get(\"k\") ?? 0) + 1; } }");
+		function runApp(output:String, extra:Array<String>):Array<String> {
+			var args = [
+				"--target=hl",
+				"--entry=App",
+				"--root=" + appRoot,
+				"--root=" + root,
+				"--root=stdlib",
+				"--verbosity=diagnostic",
+				"--output=" + appRoot + "/" + output
+			];
+			for (arg in extra)
+				args.push(arg);
+			args.push(appRoot + "/App.hx");
+			args.push(root + "/Lib.hx");
+			var request = CompilerArguments.parse(args), lines:Array<String> = [], session = new CompilerSession();
+			CompilerDriver.compileOnce(request, line -> lines.push(line), session, _ -> {});
+			session.saveOneShotQueryStore(request);
+			return lines;
+		}
+		runApp("cold.hl", ["--query-store=off"]);
+		var coldBytes = File.getBytes(appRoot + "/cold.hl");
+		var layeredLines = runApp("layered.hl", [
+			"--query-store-base=" + root + "/store",
+			"--query-store=" + appRoot + "/app-store"
+		]);
+		var joined = layeredLines.join("\n");
+		expect(joined.indexOf("stored modules restored:") >= 0 && joined.indexOf("stored modules restored: 0 of") < 0,
+			"layered build restores shared/stdlib modules from --query-store-base:\n" + joined);
+		expect(File.getBytes(appRoot + "/layered.hl").compare(coldBytes) == 0,
+			"layered build output is byte-identical to a cold build");
+		expect(Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [appRoot + "/layered.hl"]) == 3,
+			"layered build runs with expected exit code");
+		var selfContained = runApp("layered.hl", ["--query-store=" + appRoot + "/app-store"]);
+		expect([for (line in selfContained) if (StringTools.endsWith(line, "(stored result)")) line].length > 0,
+			"project store written after seeding from --query-store-base is self-contained");
 	}
 
 	/** One build in a session of its own, as a process of its own runs it, with the store in `root`. */

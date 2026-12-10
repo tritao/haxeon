@@ -1031,6 +1031,11 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
   (eliminating 18 decodes), and memoized `cNativeCalls` and `__entry` in `IrProgramAssembler.finish` via
   `IrDerivedHelpers("runtime-surface")` (eliminating the final decode). A plain restarted self-compile now parses **0 modules**
   and decodes **0 of 48,515 stored bodies**, gated permanently in `tests/integration/test-store-restart.sh`.
+- **Layered read-only base store (`--query-store-base=<dir>`, ADR 0005 bridge):** `CompilerSession` splits store identity into
+  a shared target/ABI/options/stdlib/FFI prefix (`baseIdentityOf`) and a project-specific suffix (`entry`, `roots`, `paths`).
+  When a project's own `--query-store` has no segments yet, `--query-store-base` seeds the new database via prefix-matched
+  read-only loading (`QueryDatabase.load(..., prefixMatch = true)`), restoring unchanged stdlib/shared modules without ever
+  modifying the base store and writing a self-contained project store at save time (`StoredBuildResultMain.testLayeredBaseStore`).
 - **F5.3 handoff (restarted edits without full parse):** Extend `DeclarationIndex` to answer lookups for unchanged modules
   directly from `ModuleTypedDeclarations` + `ModuleOutline` so a restarted 1-file edit parses only the edited module and any
   lazily inspected inline/typedef/abstract dependencies.

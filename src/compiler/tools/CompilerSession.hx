@@ -256,8 +256,15 @@ class CompilerSession {
 			var store = storeDirectory(request.queryStore, identity);
 			var created = resumed != null ? resumed : store != null ? storedCompiler(request, store, identity,
 				report) : new Compiler(request.stdlib);
+			var loadedFromStore = resumed == null && store != null && created.storeLoaded;
+			if (resumed == null && !loadedFromStore && request.queryStoreBase != null) {
+				var basePrefix = baseStorePrefix(request, interfaces, projections);
+				var seeded = seedFromBaseStore(request, request.queryStoreBase, basePrefix, report);
+				if (seeded != null)
+					created = seeded;
+			}
 			compiler = created;
-			queryStore = created.storeLoaded ? store : null;
+			queryStore = loadedFromStore ? store : null;
 			if (resumed == null && (request.live || request.baselineOutput != null)) {
 				created.enablePublicationTracking();
 			}
@@ -557,6 +564,10 @@ class CompilerSession {
 		}
 		if (root == null)
 			return null;
+		return storeDirectoryForRoot(root, configuration);
+	}
+
+	function storeDirectoryForRoot(root:String, configuration:String):String {
 		// The identity holds the FFI interfaces' text: it is named once per configuration, not at every build.
 		var named = storeName;
 		if (named == null || named.configuration != configuration) {
@@ -593,6 +604,41 @@ class CompilerSession {
 	}
 
 	/**
+	 * Seeds a new compiler from a read-only base query store (`--query-store-base`): scans `baseRoot` (itself or its store
+	 * subdirectories) for segments whose stored identity starts with `basePrefix` (same compiler build, target, build mode,
+	 * defines, options, stdlib, and FFI). Never modifies or discards `baseRoot`, and leaves `queryStoreTip = 0` so the
+	 * project's own `--query-store` writes a complete self-contained segment.
+	 */
+	function seedFromBaseStore(request:CompilerRequest, baseRoot:String, basePrefix:String,
+			report:String->Void):Null<Compiler> {
+		var absRoot = FileSystem.absolutePath(baseRoot);
+		if (!FileSystem.exists(absRoot) || !FileSystem.isDirectory(absRoot))
+			return null;
+		var candidates:Array<String> = [absRoot];
+		for (entry in FileSystem.readDirectory(absRoot)) {
+			var sub = Path.join([absRoot, entry]);
+			if (FileSystem.isDirectory(sub))
+				candidates.push(sub);
+		}
+		for (dir in candidates) {
+			try {
+				var read = QueryStoreFiles.read(dir);
+				if (read.segments.length == 0)
+					continue;
+				var created = new Compiler(request.stdlib, null, null,
+					new StoredQueries(basePrefix, read.segments, request.options.shiftStoreIds, true));
+				queryStoreTip = 0;
+				if (created.storeLoaded)
+					return created;
+			} catch (error:StoreUnreadable) {
+				report("base query store ignored: " + error.message);
+				queryStoreTip = 0;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * The result the query store of `request` keeps of the same build (`BuildResults`), when this session has built nothing, the
 	 * request writes only its output, and everything that build read and wrote holds; null otherwise. Read before the store is
 	 * loaded, which a build it answers never does.
@@ -614,14 +660,11 @@ class CompilerSession {
 	}
 
 	/** What a session is a session of (`configuration`): what a build of `request` reads but its sources. */
-	static function identityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
+	static function baseIdentityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
 			projections:Array<FfiProjectionSource>):String
 		return Json.stringify({
 			target: request.target,
 			buildMode: request.buildMode,
-			exports: request.exports,
-			live: request.live,
-			baselineOutput: request.baselineOutput != null,
 			importMemory: request.importMemory,
 			sharedMemory: request.sharedMemory == true,
 			memoryBase: request.memoryBase,
@@ -630,18 +673,30 @@ class CompilerSession {
 			wasmGcAllocationCount: request.wasmGcAllocationCount,
 			wasmGcStress: request.wasmGcStress,
 			wasmRuntimeNeutral: request.wasmRuntimeNeutral,
-			entry: request.entry,
 			defines: request.defines,
 			// Another set of passes is another session: caches (inlining, pipeline, lowering) hold their results.
 			options: request.options.key(),
-			roots: request.roots,
 			stdlib: request.stdlib,
-			packageRoots: request.packageRoots,
-			dependencyRoots: request.dependencyRoots,
-			paths: request.paths,
 			interfaces: interfaces,
 			projections: projections
 		});
+
+	static function identityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
+			projections:Array<FfiProjectionSource>):String
+		return baseIdentityOf(request, interfaces, projections) + "\n--project--\n" + Json.stringify({
+			exports: request.exports,
+			live: request.live,
+			baselineOutput: request.baselineOutput != null,
+			entry: request.entry,
+			roots: request.roots,
+			packageRoots: request.packageRoots,
+			dependencyRoots: request.dependencyRoots,
+			paths: request.paths
+		});
+
+	function baseStorePrefix(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
+			projections:Array<FfiProjectionSource>):String
+		return program() + "\n" + baseIdentityOf(request, interfaces, projections) + "\n--project--\n";
 
 	/** Keeps `result`, the build of `request`, for the query store to answer the same build with (`storedBuild`). */
 	public function recordBuild(request:CompilerRequest, result:compiler.Compiler.CompileResult):Void {

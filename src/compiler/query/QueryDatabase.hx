@@ -247,7 +247,7 @@ class QueryDatabase {
 	 * (`ComputedQueryKind`). Returns false, loading nothing, when a segment is not a store of this
 	 * version or of `identity`, or the segments are not in order.
 	 */
-	public function load(identity:String, segments:Array<haxe.io.Bytes>):Bool {
+	public function load(identity:String, segments:Array<haxe.io.Bytes>, prefixMatch:Bool = false):Bool {
 		if (revision != 1 || computations != 0 || lastCommit != 0)
 			throw new compiler.core.InternalError("a query store is loaded into a new database");
 		var readers = [], last = 0;
@@ -258,7 +258,9 @@ class QueryDatabase {
 			var header = input.header;
 			if (header.length != 2 || header[1] < 1 || header[1] > header[0])
 				throw new compiler.core.InternalError("invalid query store header");
-			if (header[0] <= last || input.text() != identity)
+			var storedIdentity = input.text();
+			var matches = prefixMatch ? StringTools.startsWith(storedIdentity, identity) : storedIdentity == identity;
+			if (header[0] <= last || !matches)
 				return false;
 			last = header[0];
 			readers.push(input);

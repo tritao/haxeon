@@ -833,10 +833,14 @@ class StoredQueries {
 	/** Whether the load numbers the identity tables otherwise than the writer did (`CompileOptions.shiftStoreIds`). */
 	public final shifted:Bool;
 
-	public function new(identity:String, segments:Array<Bytes>, shifted = false) {
+	/** When true, `identity` is matched as a prefix of the stored segment's identity (for `--query-store-base`). */
+	public final prefixMatch:Bool;
+
+	public function new(identity:String, segments:Array<Bytes>, shifted = false, prefixMatch = false) {
 		this.identity = identity;
 		this.segments = segments;
 		this.shifted = shifted;
+		this.prefixMatch = prefixMatch;
 	}
 }
 
