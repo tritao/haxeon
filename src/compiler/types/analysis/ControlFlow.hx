@@ -4,6 +4,9 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedSwitchCase;
+import compiler.types.TypedBody;
+import compiler.types.TypedBody.TypedExprId;
+import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.TypedChildren;
 
 /** Structural exit analysis for typed statement bodies. */
@@ -47,6 +50,192 @@ class ControlFlow {
 	public static function alwaysExits(statements:Array<TypedStatement>,
 			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool
 		return alwaysTerminates(statements, exhaustive, true, false);
+
+	/** Columnar `alwaysExits` operating directly on `TypedBody` without decoding. */
+	public static function alwaysExitsBody(body:TypedBody,
+			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool
+		return alwaysTerminatesBody(body, body.rootStart, body.rootCount, exhaustive, true, false);
+
+	/** Columnar `returnsOnEveryPath` operating directly on `TypedBody` without decoding. */
+	public static function returnsOnEveryPathBody(body:TypedBody,
+			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool
+		return alwaysTerminatesBody(body, body.rootStart, body.rootCount, exhaustive, false, true);
+
+	static function alwaysTerminatesBody(body:TypedBody, start:Int, count:Int,
+			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool, loopExit:Bool, complete:Bool,
+			countTry:Bool = true):Bool {
+		for (i in 0...count) {
+			var id:TypedStmtId = body.poolAt(start + i);
+			switch body.stmtKindAt(id) {
+				case SReturn | SReturnVoid | SThrow:
+					return true;
+				case SBreak | SContinue if (loopExit):
+					return true;
+				case SExpression:
+					var exprId:TypedExprId = body.stmtArg0At(id);
+					if (body.types[body.exprTypeAt(exprId)].match(TNever))
+						return true;
+				case SIf:
+					var condId:TypedExprId = body.stmtArg0At(id);
+					var meta = body.stmtArg1At(id);
+					var thenStart = body.poolAt(meta), thenCount = body.poolAt(meta + 1);
+					var elseStart = body.poolAt(meta + 2), elseCount = body.poolAt(meta + 3);
+					var isTrueLit = body.exprKindAt(condId) == KBoolLiteral && body.exprArg0At(condId) != 0;
+					if ((complete || loopExit) && isTrueLit) {
+						if (alwaysTerminatesBody(body, thenStart, thenCount, exhaustive, loopExit, complete, countTry))
+							return true;
+					} else if (elseCount > 0
+						&& alwaysTerminatesBody(body, thenStart, thenCount, exhaustive, loopExit, complete, countTry)
+						&& alwaysTerminatesBody(body, elseStart, elseCount, exhaustive, loopExit, complete, countTry))
+						return true;
+				case SDoWhile:
+					if (alwaysTerminatesBody(body, body.stmtArg1At(id), body.stmtArg2At(id), exhaustive, loopExit,
+						complete, countTry))
+						return true;
+				case SWhile:
+					var condId:TypedExprId = body.stmtArg0At(id);
+					if ((loopExit || complete) && body.exprKindAt(condId) == KBoolLiteral
+						&& body.exprArg0At(condId) != 0) {
+						var bStart = body.stmtArg1At(id), bCount = body.stmtArg2At(id);
+						var hasBreakExpr = false;
+						for (e in 0...body.exprCount)
+							if (body.exprKindAt(e) == KBreakExpression) {
+								hasBreakExpr = true;
+								break;
+							}
+						var infinite = hasBreakExpr ? isInfiniteLoop(body.decodeExpr(condId),
+							body.decodeStmts(bStart, bCount)) : !canBreakBodyLoop(body, bStart, bCount);
+						if (infinite)
+							return true;
+					}
+				case STry if (countTry):
+					var tryStart = body.stmtArg0At(id), tryCount = body.stmtArg1At(id);
+					var meta = body.stmtArg2At(id);
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var cold = body.cold;
+					var catchTable = cold == null ? null : cold.catches;
+					if (cCount > 0 && catchTable != null
+						&& alwaysTerminatesBody(body, tryStart, tryCount, exhaustive, loopExit, complete)) {
+						var allCatches = true;
+						for (c in 0...cCount) {
+							var caught = catchTable[cStart + c];
+							if (!alwaysTerminatesBody(body, caught.stmtsStart, caught.stmtsCount, exhaustive,
+								loopExit, complete)) {
+								allCatches = false;
+								break;
+							}
+						}
+						if (allCatches)
+							return true;
+					}
+				case SSwitch:
+					var subjId:TypedExprId = body.stmtArg0At(id);
+					var meta = body.stmtArg1At(id);
+					var hasDefault = body.stmtArg2At(id) != 0;
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var defStart = body.poolAt(meta + 2), defCount = body.poolAt(meta + 3);
+					var cold = body.cold;
+					var caseTable = cold == null ? null : cold.switchCases;
+					var armTable = cold == null ? null : cold.switchArms;
+					var allCases = true;
+					if (caseTable != null)
+						for (c in 0...cCount) {
+							var sc = caseTable[cStart + c];
+							if (!alwaysTerminatesBody(body, sc.stmtsStart, sc.stmtsCount, exhaustive, loopExit,
+								complete, countTry)) {
+								allCases = false;
+								break;
+							}
+						}
+					if (allCases) {
+						var covered = if (hasDefault) alwaysTerminatesBody(body, defStart, defCount, exhaustive,
+							loopExit, complete, countTry);
+						else {
+							var hasCatchAll = false;
+							if (complete && caseTable != null && armTable != null)
+								for (c in 0...cCount) {
+									var sc = caseTable[cStart + c];
+									for (a in 0...sc.armsCount) {
+										var arm = armTable[sc.armsStart + a];
+										if (arm.guardExpr == TypedExprId.NONE && arm.isCatchAll) {
+											hasCatchAll = true;
+											break;
+										}
+									}
+									if (hasCatchAll)
+										break;
+								}
+							if (hasCatchAll || body.exprKindAt(subjId) == KTuple)
+								true;
+							else {
+								var decodedCases:Array<TypedSwitchCase> = [];
+								if (caseTable != null)
+									for (c in 0...cCount) {
+										var sc = caseTable[cStart + c];
+										decodedCases.push({
+											arms: body.decodeSwitchArms(sc.armsStart, sc.armsCount),
+											statements: []
+										});
+									}
+								exhaustive(body.types[body.exprTypeAt(subjId)], decodedCases);
+							}
+						};
+						if (covered)
+							return true;
+					}
+				default:
+			}
+		}
+		return false;
+	}
+
+	static function canBreakBodyLoop(body:TypedBody, start:Int, count:Int):Bool {
+		for (i in 0...count) {
+			var id:TypedStmtId = body.poolAt(start + i);
+			switch body.stmtKindAt(id) {
+				case SBreak:
+					return true;
+				case SIf:
+					var meta = body.stmtArg1At(id);
+					if (canBreakBodyLoop(body, body.poolAt(meta), body.poolAt(meta + 1))
+						|| canBreakBodyLoop(body, body.poolAt(meta + 2), body.poolAt(meta + 3)))
+						return true;
+				case STry:
+					if (canBreakBodyLoop(body, body.stmtArg0At(id), body.stmtArg1At(id)))
+						return true;
+					var meta = body.stmtArg2At(id);
+					var cold = body.cold;
+					var catchTable = cold == null ? null : cold.catches;
+					if (catchTable != null) {
+						var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+						for (j in 0...cCount) {
+							var c = catchTable[cStart + j];
+							if (canBreakBodyLoop(body, c.stmtsStart, c.stmtsCount))
+								return true;
+						}
+					}
+				case SDefer:
+					if (canBreakBodyLoop(body, body.stmtArg0At(id), body.stmtArg1At(id)))
+						return true;
+				case SSwitch:
+					var meta = body.stmtArg1At(id);
+					var cold = body.cold;
+					var caseTable = cold == null ? null : cold.switchCases;
+					if (caseTable != null) {
+						var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+						for (j in 0...cCount) {
+							var sc = caseTable[cStart + j];
+							if (canBreakBodyLoop(body, sc.stmtsStart, sc.stmtsCount))
+								return true;
+						}
+					}
+					if (canBreakBodyLoop(body, body.poolAt(meta + 2), body.poolAt(meta + 3)))
+						return true;
+				default:
+			}
+		}
+		return false;
+	}
 
 	static function alwaysTerminates(statements:Array<TypedStatement>,
 			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool, loopExit:Bool,

@@ -25,9 +25,135 @@ class TypedTypeMap {
 	public function statements(list:Array<TypedStatement>):Array<TypedStatement>
 		return [for (item in list) statement(item)];
 
+	/** Subclasses that rewrite expression structure (e.g. `GenericElaboration`) override this to return true. */
+	function isStructuralMap():Bool
+		return false;
+
+	/**
+	 * Maps all types inside `body` in-place when no structural rewrite is needed (monomorph settling),
+	 * avoiding AST decode/clone/re-encode. Falls back to `decode -> statements -> encode` only for
+	 * structural subclasses or object literals whose fields gained an optional `TNullableWrap`.
+	 */
+	public function mapTypedBody(body:TypedBody):TypedBody {
+		if (isStructuralMap()) {
+			var mapped = statements(body.decode());
+			body.release();
+			return TypedBody.encode(mapped);
+		}
+		// Check if any non-dynamic KObjectLiteral requires wrapping a field value in TNullableWrap.
+		var eCount = body.exprCount;
+		for (id in 0...eCount) {
+			if (body.exprKindAt(id) == KObjectLiteral && body.exprArg1At(id) == 0) {
+				var mappedType = map(body.types[body.exprTypeAt(id)]);
+				switch mappedType {
+					case TAnonymous(_, recordFields):
+						var meta = body.exprAuxAt(id);
+						if (meta >= 0) {
+							var start = body.poolAt(meta), count = body.poolAt(meta + 1);
+							for (f in 0...count) {
+								var fieldName = body.strings[body.poolAt(start + f * 2)];
+								var valId = body.poolAt(start + f * 2 + 1);
+								var valType = map(body.types[body.exprTypeAt(valId)]);
+								for (record in recordFields)
+									if (record.name == fieldName && record.optional
+										&& !TypeRelations.equals(valType, record.type)
+										&& TypeRelations.equals(TNullable(valType), record.type)) {
+										var mapped = statements(body.decode());
+										body.release();
+										return TypedBody.encode(mapped);
+									}
+							}
+						}
+					default:
+				}
+			}
+		}
+		// In-place map of the body's type pool.
+		var types = body.types;
+		for (i in 0...types.length)
+			types[i] = map(types[i]);
+		// Update object literal record names and provisional helper call names in-place.
+		var renamed = names;
+		for (id in 0...eCount) {
+			var kind = body.exprKindAt(id);
+			if (kind == KObjectLiteral && body.exprArg1At(id) == 0) {
+				switch types[body.exprTypeAt(id)] {
+					case TAnonymous(newName, _):
+						var oldId = body.exprArg0At(id);
+						if (body.strings[oldId] != newName)
+							body.setExprArg0At(id, internBodyString(body, newName));
+					default:
+				}
+			} else if (kind == KCall && renamed != null) {
+				var oldId = body.exprArg0At(id);
+				var replacement = renamed.get(body.strings[oldId]);
+				if (replacement != null && replacement != body.strings[oldId])
+					body.setExprArg0At(id, internBodyString(body, replacement));
+			}
+		}
+		// Map cold side-tables if present.
+		var cold = body.cold;
+		if (cold != null) {
+			var layouts = cold.copyLayouts;
+			if (layouts != null)
+				for (i in 0...layouts.length)
+					layouts[i] = copyLayout(layouts[i]);
+			var extras = cold.extras;
+			if (extras != null)
+				for (i in 0...extras.length) {
+					var ex = extras[i];
+					if (ex.parameterSource != null)
+						extras[i] = new TypedBody.TypedBodyExtra(ex.stableFlowValue, ex.mapKeySource, ex.storageType,
+							ex.semanticReference, parameterSource(ex.parameterSource));
+				}
+			var arms = cold.switchArms;
+			if (arms != null)
+				for (i in 0...arms.length) {
+					var arm = arms[i];
+					var newArr:Null<Array<TypedBody.TypedBodySwitchArrayElement>> = arm.arrayPattern == null ? null : [
+						for (el in arm.arrayPattern)
+							new TypedBody.TypedBodySwitchArrayElement(el.type, el.valueExpr, el.subjectBinding,
+							el.isCatchAll, el.constructorIndex, bindings(el.bindings),
+							bodyPredicates(el.predicates))
+					];
+					arms[i] = new TypedBody.TypedBodySwitchArm(arm.valueExpr, arm.subjectBinding, newArr,
+						arm.isCatchAll, arm.guardExpr, arm.enumName, arm.constructorIndex, bindings(arm.bindings),
+						bodyPredicates(arm.predicates), arm.spanFile, arm.spanStart, arm.spanEnd);
+				}
+		}
+		return body;
+	}
+
+	static function internBodyString(body:TypedBody, value:String):Int {
+		var list = body.strings;
+		for (i in 0...list.length)
+			if (list[i] == value)
+				return i;
+		if (list.length == 0) {
+			body.strings = [value];
+			return 0;
+		}
+		var id = list.length;
+		list.push(value);
+		return id;
+	}
+
+	function bodyPredicates(list:Array<TypedBody.TypedBodySwitchPredicate>):Array<TypedBody.TypedBodySwitchPredicate>
+		return list.length == 0 ? list : [
+			for (p in list)
+				new TypedBody.TypedBodySwitchPredicate(p.valueExpr, p.arrayLength, p.type, p.fieldStorageType,
+				p.index, steps(p.path), p.nestedConstructorIndex)
+		];
+
 	public function typedFunction(fn:TypedFunction):TypedFunction {
-		var mapped = statements(TypedAstTools.statementsOf(fn));
-		var compactBody:Null<TypedBody> = fn.body != null && mapped.length > 0 ? TypedBody.encode(mapped) : null;
+		var existingBody = fn.body;
+		var compactBody:Null<TypedBody> = null;
+		var mapped:Array<TypedStatement> = [];
+		if (existingBody != null) {
+			compactBody = mapTypedBody(existingBody);
+		} else {
+			mapped = statements(fn.statements);
+		}
 		return {name: fn.name,
 			role: switch fn.role {
 				case ProviderFunction(subject, operation): ProviderFunction(map(subject), operation);

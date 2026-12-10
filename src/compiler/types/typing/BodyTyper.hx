@@ -427,59 +427,115 @@ class BodyTyper implements BodyTyping {
 		if (specializedName == null && closureParameters.length > 0)
 			ClosureEscapes.check(typedStatements, closureParameters, [], context.borrowedArguments, context.lambdaKeeps,
 				true);
-		if (inference != null) {
-			closeSignature(declaration, functionName, argumentTypes, result);
-			var map = settleFrame(monomorphs);
-			if (map != null) {
-				typedStatements = map.statements(typedStatements);
-				arguments = [for (argument in arguments) {
-					local: argument.local, type: map.type(argument.type)
-				}];
-			}
-			result = session.monomorphs.settled(result);
-			var signature = settledSignature(declaration, argumentTypes, result);
-			for (argument in signature.arguments)
-				if (argument != null)
-					session.monomorphs.recordDeclarationType(monomorphs, argument);
-			if (signature.result != null)
-				session.monomorphs.recordDeclarationType(monomorphs, signature.result);
-			inference.settle(signature);
-			for (index in 0...arguments.length)
-				if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(arguments[index].type))
+		var compactBody:Null<compiler.types.TypedBody> = null;
+		var statements:Array<TypedStatement> = EMPTY_STATEMENTS;
+		if (!session.keepsCheckedBodies && elaboration == null && typedStatements.length > 0) {
+			compactBody = bodyBuilder.encode(typedStatements);
+			typedStatements = EMPTY_STATEMENTS;
+			if (inference != null) {
+				closeSignature(declaration, functionName, argumentTypes, result);
+				var map = settleFrame(monomorphs);
+				if (map != null) {
+					compactBody = map.mapTypedBody(compactBody);
+					arguments = [for (argument in arguments) {
+						local: argument.local, type: map.type(argument.type)
+					}];
+				}
+				result = session.monomorphs.settled(result);
+				var signature = settledSignature(declaration, argumentTypes, result);
+				for (argument in signature.arguments)
+					if (argument != null)
+						session.monomorphs.recordDeclarationType(monomorphs, argument);
+				if (signature.result != null)
+					session.monomorphs.recordDeclarationType(monomorphs, signature.result);
+				inference.settle(signature);
+				for (index in 0...arguments.length)
+					if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(arguments[index].type))
+						fail(DiagnosticCode.NATIVE_OR_CATCH,
+							'Native-memory-only type "${arguments[index].type}" cannot be passed or stored as a Haxe runtime value',
+							fn.span);
+				if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(result))
 					fail(DiagnosticCode.NATIVE_OR_CATCH,
-						'Native-memory-only type "${arguments[index].type}" cannot be passed or stored as a Haxe runtime value',
+						'Native-memory-only type "$result" cannot be returned as a Haxe runtime value', fn.span);
+			} else {
+				var map = settleFrame(monomorphs);
+				if (map != null)
+					compactBody = map.mapTypedBody(compactBody);
+			}
+			if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
+				if (compiler.types.analysis.AstScan.returns(fn.body.statements))
+					fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
 						fn.span);
-			if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(result))
-				fail(DiagnosticCode.NATIVE_OR_CATCH,
-					'Native-memory-only type "$result" cannot be returned as a Haxe runtime value', fn.span);
-		}
-		var statements = inference == null ? settleMonomorphs(monomorphs, typedStatements) : typedStatements;
-		if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
-			if (compiler.types.analysis.AstScan.returns(fn.body.statements))
-				fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
-					fn.span);
-			if (!ControlFlow.alwaysExits(statements, (type, cases) -> this.exhaustiveSwitch(type, cases)))
-				fail(DiagnosticCode.FUNCTION_COMPLETION,
-					'Function ${fn.name} is declared @:noReturn but can finish without throwing', fn.span);
-		}
-		if ((switch (result) {
-			case TVoid: false;
-			default: true;
-		}) && !ControlFlow.returnsOnEveryPath(statements,
-			(type, cases) -> this.exhaustiveSwitch(type, cases)))
-			fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} does not return on every path', fn.span);
-		// Once per source function: a specialization's body is the same code at other types.
-		if (specializedName == null)
-			compiler.types.analysis.LostStructChanges.check(statements, arguments, session.relations, session.warn);
-		// Typed with its own type parameters, the body is made into the code of the representation asked for, in its context.
-		if (elaboration != null) {
-			statements = elaboration.statements(statements);
-			arguments = [for (argument in arguments) {
-				local: argument.local, type: elaboration.type(argument.type)
-			}];
-			result = elaboration.type(result);
-			if (elaborationMark != null)
-				session.closureConversion.mapTypesSince(elaborationMark, elaboration);
+				if (!ControlFlow.alwaysExitsBody(compactBody, (type, cases) -> this.exhaustiveSwitch(type, cases)))
+					fail(DiagnosticCode.FUNCTION_COMPLETION,
+						'Function ${fn.name} is declared @:noReturn but can finish without throwing', fn.span);
+			}
+			if ((switch (result) {
+				case TVoid: false;
+				default: true;
+			}) && !ControlFlow.returnsOnEveryPathBody(compactBody,
+				(type, cases) -> this.exhaustiveSwitch(type, cases)))
+				fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} does not return on every path', fn.span);
+			if (specializedName == null)
+				compiler.types.analysis.LostStructChanges.checkBody(compactBody, arguments, session.relations,
+					session.warn);
+		} else {
+			if (inference != null) {
+				closeSignature(declaration, functionName, argumentTypes, result);
+				var map = settleFrame(monomorphs);
+				if (map != null) {
+					typedStatements = map.statements(typedStatements);
+					arguments = [for (argument in arguments) {
+						local: argument.local, type: map.type(argument.type)
+					}];
+				}
+				result = session.monomorphs.settled(result);
+				var signature = settledSignature(declaration, argumentTypes, result);
+				for (argument in signature.arguments)
+					if (argument != null)
+						session.monomorphs.recordDeclarationType(monomorphs, argument);
+				if (signature.result != null)
+					session.monomorphs.recordDeclarationType(monomorphs, signature.result);
+				inference.settle(signature);
+				for (index in 0...arguments.length)
+					if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(arguments[index].type))
+						fail(DiagnosticCode.NATIVE_OR_CATCH,
+							'Native-memory-only type "${arguments[index].type}" cannot be passed or stored as a Haxe runtime value',
+							fn.span);
+				if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(result))
+					fail(DiagnosticCode.NATIVE_OR_CATCH,
+						'Native-memory-only type "$result" cannot be returned as a Haxe runtime value', fn.span);
+			}
+			statements = inference == null ? settleMonomorphs(monomorphs, typedStatements) : typedStatements;
+			if (compiler.types.analysis.NoReturnDeclarations.has(fn)) {
+				if (compiler.types.analysis.AstScan.returns(fn.body.statements))
+					fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} is declared @:noReturn but returns',
+						fn.span);
+				if (!ControlFlow.alwaysExits(statements, (type, cases) -> this.exhaustiveSwitch(type, cases)))
+					fail(DiagnosticCode.FUNCTION_COMPLETION,
+						'Function ${fn.name} is declared @:noReturn but can finish without throwing', fn.span);
+			}
+			if ((switch (result) {
+				case TVoid: false;
+				default: true;
+			}) && !ControlFlow.returnsOnEveryPath(statements,
+				(type, cases) -> this.exhaustiveSwitch(type, cases)))
+				fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} does not return on every path', fn.span);
+			// Once per source function: a specialization's body is the same code at other types.
+			if (specializedName == null)
+				compiler.types.analysis.LostStructChanges.check(statements, arguments, session.relations, session.warn);
+			// Typed with its own type parameters, the body is made into the code of the representation asked for, in its context.
+			if (elaboration != null) {
+				statements = elaboration.statements(statements);
+				arguments = [for (argument in arguments) {
+					local: argument.local, type: elaboration.type(argument.type)
+				}];
+				result = elaboration.type(result);
+				if (elaborationMark != null)
+					session.closureConversion.mapTypesSince(elaborationMark, elaboration);
+			}
+			if (!session.keepsCheckedBodies && statements.length > 0)
+				compactBody = bodyBuilder.encode(statements);
 		}
 		var typeArguments:Null<Array<CompilerType>> = ownerTypeArguments,
 			typeParameters = fn.typeParameters;
@@ -493,8 +549,6 @@ class BodyTyper implements BodyTyping {
 			}
 			typeArguments = resolvedArguments;
 		}
-		var compactBody:Null<compiler.types.TypedBody> = !session.keepsCheckedBodies
-			&& statements.length > 0 ? bodyBuilder.encode(statements) : null;
 		var resultFunction:TypedFunction = {
 			name: functionName,
 			role: specializedName == null ? UserFunction : GenericFunction,

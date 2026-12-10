@@ -31,6 +31,9 @@ class GenericElaboration extends TypedTypeMap {
 		super(type -> substitute(type, owners, substitutions));
 	}
 
+	override function isStructuralMap():Bool
+		return true;
+
 	override public function expression(item:TypedExpression):TypedExpression
 		return switch item.expression {
 			case TParameterConversion(value, conversionKind): conversion(item, expression(value), conversionKind);

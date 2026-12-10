@@ -422,6 +422,12 @@ final class TypedBody {
 	public inline function exprArg0At(id:TypedExprId):Int
 		return ints[id * EXPR_STRIDE + 4];
 
+	public inline function setExprArg0At(id:TypedExprId, value:Int):Void
+		ints[id * EXPR_STRIDE + 4] = value;
+
+	public inline function stmtCount():Int
+		return bytes.length - exprCount;
+
 	public inline function exprArg1At(id:TypedExprId):Int
 		return ints[id * EXPR_STRIDE + 5];
 
