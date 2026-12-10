@@ -202,7 +202,9 @@ class CompilerProvider {
 			// standard library it ships.
 			if (compilerSourcePath != null) {
 				contentInputs.push("compiler-sources:" + compilerDigest.value());
-				inputs.push(build.CompilerSources.builder(compilerSourcePath));
+				// When `haxeon-aot` or shipped bytecode is current, the self-hosted bootstrap builder is not used.
+				if (AotCompiler.programOf(compilerDigest) == null)
+					inputs.push(build.CompilerSources.builder(compilerSourcePath));
 			} else
 				inputs.push(stdlib);
 			environment = new Map();

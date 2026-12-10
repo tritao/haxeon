@@ -1,13 +1,16 @@
 package build.execution;
 
+import build.execution.ExecutionAction.ActionFlags;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.tools.CompilerServerProtocol;
 import haxe.Json;
 import haxe.SysTools;
+import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
+import sys.io.FileSeek;
 import sys.net.Host;
 import sys.net.Socket;
 
@@ -21,28 +24,34 @@ private typedef Connection = {
  * build root share one per-user session directory, so the resident limits bound the whole machine.
  */
 class CompilerClient {
+	static inline final BINARY_SAMPLE_BYTES = 65536;
+
 	/**
 	 * The compiler build that names a worker program. A watch memoizes its choice to keep the same compiler across edits.
 	 * Replacing a prebuilt program or changing the sources it was built from selects a new worker.
 	 */
 	public static function workerVersion(command:String, compilerSource:Null<String>, home:String, buildRoot:String,
 			profilePort:Null<String>,
-			?session:build.BuildSession, ?program:build.AotCompiler.CompilerProgram):String {
+			?session:build.BuildSession, ?program:build.AotCompiler.CompilerProgram, ?sourceDigest:String):String {
 		// A request states its passes and checks (`CompileOptions`), so one worker serves every combination of them.
 		var roots = compilerRoots(compilerSource),
 			programFiles = program == null ? [build.HashLinkPath.executable(home)] : program.command,
-			inputs = (program == null ? roots : []).concat(programFiles),
-			dependencies:Array<Null<String>> = program == null ? [] : [program.sourceDigest];
-		// A checkout's stamp check already walked the stdlib. A release's stamp is checked against its manifest.
-		if (program == null || compilerSource == null)
+			hasDigest = program != null || sourceDigest != null,
+			inputs = (hasDigest ? [] : roots).concat(program == null ? programFiles : []),
+			contentInputs = program == null ? [] : [for (path in programFiles) 'program:${binaryIdentity(path)}'],
+			dependencies:Array<Null<String>> = program != null ? [program.sourceDigest]
+				: (sourceDigest != null ? [sourceDigest] : []);
+		// A checkout's stamp check or caller's `sourceDigest` already walked the stdlib. A release's stamp is checked against its manifest.
+		if (!hasDigest || compilerSource == null)
 			inputs.push(build.HaxeonSdk.stdlib(home));
 		// What builds the worker's bytecode from the sources (`build.CompilerSources.builder`) is part of its identity.
 		if (program == null && compilerSource != null)
 			inputs.push(build.CompilerSources.builder(compilerSource));
-		var identity = new ExecutionAction(new ActionId("compiler-session-v11"
+		var identity = ExecutionAction.create(new ActionId("compiler-session-v11"
 			+ (profilePort == null ? "" : ":profile:" + profilePort)
 			+ (program != null && program.native ? ":aot" : "")), [], inputs, [], "",
-			ExecutionAction.ActionKind.Process(command, roots, home, new Map()));
+			ExecutionAction.ActionKind.Process(command, roots, home, new Map()),
+			new ActionFlags().content(contentInputs));
 		if (session == null)
 			return ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), dependencies);
 		var memoKey = Json.stringify([
@@ -60,6 +69,36 @@ class CompilerClient {
 			Sys.println('haxeon: compiler worker version $version (kept for this watch session)');
 			return version;
 		});
+	}
+
+	/**
+	 * Identifies a prebuilt compiler binary (`haxeon-aot`) for the local worker session key without hashing tens of megabytes on
+	 * an empty digest store: small binaries are hashed in full, while large ones combine their stat signature with the SHA-256
+	 * of their first and last 64 KiB (headers, build-id, and trailer).
+	 */
+	static function binaryIdentity(path:String):String {
+		if (!FileSystem.exists(path))
+			return "missing:" + path;
+		if (FileSystem.isDirectory(path))
+			return "directory:" + path;
+		var stat = FileSystem.stat(path);
+		if (stat.size <= BINARY_SAMPLE_BYTES * 2)
+			return "full:" + path + ":" + portable.ContentDigest.makeHex(File.getBytes(path));
+		var input = File.read(path, true);
+		try {
+			var sample = Bytes.alloc(BINARY_SAMPLE_BYTES * 2);
+			input.readFullBytes(sample, 0, BINARY_SAMPLE_BYTES);
+			input.seek(-BINARY_SAMPLE_BYTES, FileSeek.SeekEnd);
+			input.readFullBytes(sample, BINARY_SAMPLE_BYTES, BINARY_SAMPLE_BYTES);
+			input.close();
+			return "sampled:" + path + ":" + stat.dev + ":" + stat.ino + ":" + stat.size + ":"
+				+ stat.mtime.getTime() + ":" + stat.ctime.getTime() + ":" + portable.ContentDigest.makeHex(sample);
+		} catch (error:Dynamic) {
+			try
+				input.close()
+			catch (_:Dynamic) {}
+			throw error;
+		}
 	}
 
 	/**
@@ -99,7 +138,7 @@ class CompilerClient {
 				// Changes to the compiler, runtime sources, or launch environment select a new worker.
 				// Only bytecode is shared between projects. A worker's patch baseline belongs to one output.
 				var version = workerVersion(command, compilerSource, home, buildRoot, profilePort, session,
-					prebuilt),
+					prebuilt, prebuilt == null && compilerSource != null ? sources.value() : null),
 					key = version + "-"
 						+ TextDigest.sha256(Json.stringify([projectRoot, buildRoot, output, target])).substr(0, 16);
 				statePath = Path.join([directory, key + ".json"]);
@@ -244,7 +283,8 @@ class CompilerClient {
 			if (prebuilt != null)
 				program = prebuilt.command.concat(["serve", "--once"]);
 			else {
-				var version = workerVersion(command, compilerSource, home, buildRoot, profilePort, session, null);
+				var version = workerVersion(command, compilerSource, home, buildRoot, profilePort, session, null,
+					compilerSource != null ? sources.value() : null);
 				var workerArtifact = Path.join([directory, version + ".hl"]);
 				var prebuiltWorker = compilerSource != null && !FileSystem.exists(workerArtifact)
 					? build.CompilerSources.prebuiltWorker(home, compilerSource,

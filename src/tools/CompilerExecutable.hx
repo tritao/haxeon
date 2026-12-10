@@ -57,9 +57,14 @@ class CompilerExecutable {
 	 */
 	static function cli(arguments:Array<String>):Void {
 		var home = build.HaxeonSdk.current();
-		if (home != null && AotCompiler.current(home) == null)
-			Sys.exit(Sys.command(HashLinkPath.executable(home),
-				[Path.join([HashLinkPath.directory(home), CLI_BYTECODE])].concat(arguments)));
+		if (home != null) {
+			var sources = new build.AotCompiler.SourcesDigest(home, null, null),
+				digest = sources.matching(AotCompiler.executable(home), AotCompiler.stamp(home));
+			if (digest == null)
+				Sys.exit(Sys.command(HashLinkPath.executable(home),
+					[Path.join([HashLinkPath.directory(home), CLI_BYTECODE])].concat(arguments)));
+			AotCompiler.rememberVerified(home, sources.compilerSource, digest);
+		}
 		HaxeonCli.run(arguments);
 	}
 }

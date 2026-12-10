@@ -90,13 +90,7 @@ class DigestStore {
 			marginSeconds:Float):Null<DigestEntry> {
 		lock();
 		try {
-			var entry = loaded().get(key);
-			if (entry == null || entry.signature != signature
-				|| !settled(modified, changed, entry.hashedAt, marginSeconds)) {
-				unlock();
-				return null;
-			}
-			used.set(key, true);
+			var entry = findLocked(loaded(), key, signature, modified, changed, marginSeconds);
 			unlock();
 			return entry;
 		} catch (error:Dynamic) {
@@ -113,14 +107,51 @@ class DigestStore {
 			return;
 		lock();
 		try {
-			loaded().set(key, {signature: signature, digest: digest, hashedAt: hashedAt});
-			used.set(key, true);
-			dirty = true;
+			recordLocked(loaded(), key, signature, modified, changed, digest, hashedAt, marginSeconds);
 		} catch (error:Dynamic) {
 			unlock();
 			throw error;
 		}
 		unlock();
+	}
+
+	/** Acquires the store's lock for a batch of lookups or records; must be paired with `unlockBatch`. */
+	@:allow(build.execution.ContentDigestCache)
+	function lockBatch():Map<String, DigestEntry> {
+		lock();
+		try {
+			return loaded();
+		} catch (error:Dynamic) {
+			unlock();
+			throw error;
+		}
+	}
+
+	/** Releases the lock acquired by `lockBatch`. */
+	@:allow(build.execution.ContentDigestCache)
+	inline function unlockBatch():Void
+		unlock();
+
+	@:allow(build.execution.ContentDigestCache)
+	function findLocked(current:Map<String, DigestEntry>, key:String, signature:String, modified:Float, changed:Float,
+			marginSeconds:Float):Null<DigestEntry> {
+		var entry = current.get(key);
+		if (entry == null || entry.signature != signature
+			|| !settled(modified, changed, entry.hashedAt, marginSeconds))
+			return null;
+		used.set(key, true);
+		return entry;
+	}
+
+	@:allow(build.execution.ContentDigestCache)
+	function recordLocked(current:Map<String, DigestEntry>, key:String, signature:String, modified:Float,
+			changed:Float, digest:String, hashedAt:Float, marginSeconds:Float):Void {
+		hashedAt = Math.ffloor(hashedAt * 1000.0) / 1000.0;
+		if (!settled(modified, changed, hashedAt, marginSeconds) || key.indexOf("\n") >= 0)
+			return;
+		current.set(key, {signature: signature, digest: digest, hashedAt: hashedAt});
+		used.set(key, true);
+		dirty = true;
 	}
 
 	/** The entries a save keeps: those this process used, then the newest of those younger than `oldest`, up to `MAX_ENTRIES`. */
@@ -191,23 +222,36 @@ class DigestStore {
 		var text = try File.getContent(path) catch (_:Dynamic) null;
 		if (text == null || !StringTools.startsWith(text, HEADER + "\n"))
 			return result;
-		// One line at a time: the file holds tens of thousands, too many for one split on the interpreter's stack.
-		var start = 0;
-		while (start < text.length) {
+		// One line at a time, scanning tabs in place: the file holds tens of thousands of entries.
+		var start = HEADER.length + 1, length = text.length;
+		while (start < length) {
 			var end = text.indexOf("\n", start);
 			if (end < 0)
-				end = text.length;
-			var line = text.substring(start, end);
+				end = length;
+			var tab1 = text.indexOf("\t", start);
+			if (tab1 < 0 || tab1 >= end) {
+				start = end + 1;
+				continue;
+			}
+			var tab2 = text.indexOf("\t", tab1 + 1);
+			if (tab2 < 0 || tab2 >= end) {
+				start = end + 1;
+				continue;
+			}
+			var tab3 = text.indexOf("\t", tab2 + 1);
+			if (tab3 < 0 || tab3 >= end) {
+				start = end + 1;
+				continue;
+			}
+			var milliseconds = Std.parseFloat(text.substring(tab1 + 1, tab2));
+			if (!Math.isNaN(milliseconds))
+				// The path is last, so one with a tab in it is kept intact.
+				result.set(text.substring(tab3 + 1, end), {
+					digest: text.substring(start, tab1),
+					hashedAt: milliseconds / 1000.0,
+					signature: text.substring(tab2 + 1, tab3)
+				});
 			start = end + 1;
-			var fields = line.split("\t");
-			if (fields.length < 4)
-				continue;
-			var milliseconds = Std.parseFloat(fields[1]);
-			if (Math.isNaN(milliseconds))
-				continue;
-			// The path is last, so one with a tab in it is joined back.
-			result.set(fields.length == 4 ? fields[3] : fields.slice(3).join("\t"),
-				{digest: fields[0], hashedAt: milliseconds / 1000.0, signature: fields[2]});
 		}
 		return result;
 	}

@@ -41,6 +41,30 @@ class AotCompiler {
 	public static var announceStale = false;
 
 	static var staleAnnounced = false;
+	static var verifiedHome:Null<String> = null;
+	static var verifiedSources:Null<String> = null;
+	static var verifiedDigest:Null<String> = null;
+
+	/**
+	 * Remembers a sources digest just verified at process startup (by `tools.CompilerExecutable`), so the build's first
+	 * `SourcesDigest` consumes it instead of walking the compiler and standard library trees a second time.
+	 */
+	public static function rememberVerified(home:String, compilerSource:Null<String>, digest:String):Void {
+		verifiedHome = home;
+		verifiedSources = compilerSource;
+		verifiedDigest = digest;
+	}
+
+	@:allow(build.SourcesDigest)
+	static function consumeVerified(home:String, compilerSource:Null<String>):Null<String> {
+		var digest = verifiedDigest;
+		if (digest == null || verifiedHome != home || verifiedSources != compilerSource)
+			return null;
+		verifiedHome = null;
+		verifiedSources = null;
+		verifiedDigest = null;
+		return digest;
+	}
 
 	/** Where the executable is, whether or not it exists. */
 	public static function executable(home:String):String
@@ -198,8 +222,12 @@ class SourcesDigest {
 		if (!taken) {
 			taken = true;
 			var sources = compilerSource;
-			digest = sources == null ? HaxeonSdk.field(home,
-				HaxeonSdk.COMPILER_SOURCES) : AotCompiler.sourcesDigest(home, sources, digests);
+			if (sources == null)
+				digest = HaxeonSdk.field(home, HaxeonSdk.COMPILER_SOURCES);
+			else {
+				var verified = AotCompiler.consumeVerified(home, sources);
+				digest = verified != null ? verified : AotCompiler.sourcesDigest(home, sources, digests);
+			}
 		}
 		return digest;
 	}

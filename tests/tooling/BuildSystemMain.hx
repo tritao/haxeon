@@ -845,6 +845,39 @@ class BuildSystemMain {
 		var corrupt = new ContentDigestCache(false, new DigestStore(storePath));
 		expect(corrupt.file(source) == Sha256.make(File.getBytes(source)).toHex() && corrupt.hashes == 1,
 			"an unreadable store is an empty one");
+		// Parallel resolveAll produces identical digests in input order, deduplicates repeats, and persists settled entries.
+		var batchDir = Path.join([root, "batch"]),
+			batchPaths:Array<String> = [],
+			expected:Array<String> = [],
+			batchStorePath = Path.join([root, "store", "batch-digests"]);
+		FileSystem.createDirectory(batchDir);
+		for (i in 0...40) {
+			var file = Path.join([batchDir, 'file-$i.txt']),
+				content = 'entry-$i-' + StringTools.lpad("", "x", i * 17);
+			File.saveContent(file, content);
+			batchPaths.push(file);
+			expected.push(Sha256.make(haxe.io.Bytes.ofString(content)).toHex());
+		}
+		batchPaths.push(batchPaths[0]);
+		expected.push(expected[0]);
+		var batchCache = new ContentDigestCache(false, new DigestStore(batchStorePath));
+		batchCache.clock = () -> now;
+		var resolved = batchCache.resolveAll(batchPaths, 4);
+		expect(resolved.length == expected.length && batchCache.hashes == 40,
+			"resolveAll hashes each unique file once");
+		var allMatch = true;
+		for (i in 0...expected.length)
+			if (resolved[i] != expected[i])
+				allMatch = false;
+		expect(allMatch, "parallel resolveAll preserves exact digests and order");
+		batchCache.save();
+		var reloaded = new ContentDigestCache(false, new DigestStore(batchStorePath));
+		var warmResolved = reloaded.resolveAll(batchPaths, 4);
+		var warmMatch = reloaded.hashes == 0 && warmResolved.length == expected.length;
+		for (i in 0...expected.length)
+			if (warmResolved[i] != expected[i])
+				warmMatch = false;
+		expect(warmMatch, "reloaded DigestStore serves every batch entry without re-hashing");
 		FileTree.remove(root);
 	}
 
@@ -968,6 +1001,16 @@ class BuildSystemMain {
 		File.saveContent(executable, "replacement compiler binary");
 		expect(prebuiltVersion() != newLibrary,
 			"a replacement binary selects a new worker even with the same source stamp");
+		// Large (>128 KiB) prebuilt binaries use sampled head+tail identity and still detect replacement.
+		var largeA = haxe.io.Bytes.alloc(160 * 1024), largeB = haxe.io.Bytes.alloc(160 * 1024);
+		largeA.set(0, 1);
+		largeB.set(0, 1);
+		largeB.set(largeB.length - 1, 2);
+		File.saveBytes(executable, largeA);
+		var largeVersionA = prebuiltVersion();
+		File.saveBytes(executable, largeB);
+		expect(prebuiltVersion() != largeVersionA,
+			"a large replacement binary with changed tail selects a new worker");
 		FileTree.remove(root);
 	}
 

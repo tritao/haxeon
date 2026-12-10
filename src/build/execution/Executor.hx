@@ -527,9 +527,15 @@ class Executor implements ExecutionBackend {
 	function executeAction(action:ExecutionAction, dependencyFingerprints:Array<Null<String>>,
 			?preparedFingerprint:String,
 			freshnessChecked:Bool = false, ?outsideSlot:(Void -> Int) -> Int):ActionResult {
-		var fingerprint = preparedFingerprint == null ? fingerprintFor(action,
-			dependencyFingerprints) : preparedFingerprint;
-		if (!freshnessChecked && isUpToDate(action, fingerprint, dependencyFingerprints))
+		// A cold compiler action whose outputs are missing cannot be up to date, and its post-compile fingerprint replaces the
+		// pre-compile one, so skip hashing inputs twice before compilation.
+		var skipPreFingerprint = preparedFingerprint == null && !freshnessChecked && isCompiler(action)
+			&& isCacheable(action) && !ArtifactCache.isShareable(action)
+			&& (ActionFingerprint.load(environment.buildRoot, action) == null
+			|| !ActionFingerprint.outputsExist(action));
+		var fingerprint = skipPreFingerprint ? null : (preparedFingerprint == null ? fingerprintFor(action,
+			dependencyFingerprints) : preparedFingerprint);
+		if (!skipPreFingerprint && !freshnessChecked && isUpToDate(action, fingerprint, dependencyFingerprints))
 			return new ActionResult(action.id, 0, true, false, fingerprint);
 		try {
 			ensureOutputDirectories(action);

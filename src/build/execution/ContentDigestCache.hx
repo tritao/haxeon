@@ -26,7 +26,18 @@ private typedef PendingHash = {
 	final modified:Float;
 	final changed:Float;
 	final hashedAt:Float;
+	final size:Int;
 	final indices:Array<Int>;
+}
+
+private typedef StattedPath = {
+	final index:Int;
+	final path:String;
+	final key:String;
+	final signature:String;
+	final modified:Float;
+	final changed:Float;
+	final size:Int;
 }
 
 /**
@@ -103,14 +114,14 @@ class ContentDigestCache {
 			// long-lived process may change; absolute paths, the common case, skip that syscall.
 			stat = FileSystem.stat(path),
 			key = Path.isAbsolute(path) ? path : FileSystem.fullPath(path),
-			signature = stat.dev + ":" + stat.ino + ":" + stat.size + ":" + stat.mtime.getTime() + ":"
-				+ stat.ctime.getTime(),
 			modified = stat.mtime.getTime(),
-			changed = stat.ctime.getTime();
+			changed = stat.ctime.getTime(),
+			signature = stat.dev + ":" + stat.ino + ":" + stat.size + ":" + modified + ":" + changed;
 		acquire();
 		try {
 			var entry = entries.get(key);
-			if (entry != null && entry.signature == signature && (!persistent || settled(stat, entry.hashedAt)))
+			if (entry != null && entry.signature == signature
+				&& (!persistent || settledTimes(modified, changed, entry.hashedAt)))
 				return release(entry.digest);
 			var stored = store.find(key, signature, modified, changed, racyMarginSeconds);
 			if (stored != null) {
@@ -141,69 +152,103 @@ class ContentDigestCache {
 	 * Any path that cannot be stat'd or read is left `null` for the caller's `file()` call to report.
 	 */
 	public function resolveAll(paths:Array<String>, threads:Int = 8):Array<Null<String>> {
-		var resolved:Array<Null<String>> = [for (_ in 0...paths.length)(null:Null<String>)],
-			misses:Array<PendingHash> = [],
-			missByKey:Map<String, PendingHash> = [];
+		var resolved:Array<Null<String>> = [for (_ in 0...paths.length)(null:Null<String>)];
+		if (paths.length == 0)
+			return resolved;
+		// Capture the timestamp once before stat'ing: strictly earlier than every read, saving one syscall per file.
+		var hashedAt = clock(), statted:Array<StattedPath> = [];
 		for (index in 0...paths.length) {
 			var path = paths[index];
 			try {
-				var hashedAt = clock(),
-					stat = FileSystem.stat(path),
+				var stat = FileSystem.stat(path),
 					key = Path.isAbsolute(path) ? path : FileSystem.fullPath(path),
-					signature = stat.dev + ":" + stat.ino + ":" + stat.size + ":" + stat.mtime.getTime() + ":"
-						+ stat.ctime.getTime(),
 					modified = stat.mtime.getTime(),
 					changed = stat.ctime.getTime(),
-					hit:Null<String> = null;
-				acquire();
-				try {
-					var entry = entries.get(key);
-					if (entry != null && entry.signature == signature && (!persistent || settled(stat, entry.hashedAt)))
-						hit = entry.digest;
-					else {
-						var stored = store.find(key, signature, modified, changed, racyMarginSeconds);
-						if (stored != null) {
-							entries.set(key, stored);
-							hit = stored.digest;
-						}
-					}
-				} catch (error:Dynamic) {
-					unlock();
-					throw error;
-				}
-				unlock();
-				if (hit != null)
-					resolved[index] = hit;
-				else {
-					var existing = missByKey.get(key);
-					if (existing != null)
-						existing.indices.push(index);
-					else {
-						var pending:PendingHash = {
-							path: path,
-							key: key,
-							signature: signature,
-							modified: modified,
-							changed: changed,
-							hashedAt: hashedAt,
-							indices: [index]
-						};
-						missByKey.set(key, pending);
-						misses.push(pending);
-					}
-				}
+					signature = stat.dev + ":" + stat.ino + ":" + stat.size + ":" + modified + ":" + changed;
+				statted.push({
+					index: index,
+					path: path,
+					key: key,
+					signature: signature,
+					modified: modified,
+					changed: changed,
+					size: stat.size
+				});
 			} catch (_:Dynamic) {}
 		}
+		if (statted.length == 0)
+			return resolved;
+		var misses:Array<PendingHash> = [],
+			missByKey:Map<String, PendingHash> = [],
+			totalMissBytes = 0.0;
+		acquire();
+		var storeEntries:Null<Map<String, DigestEntry>> = null;
+		try {
+			storeEntries = store.lockBatch();
+			for (item in statted) {
+				var entry = entries.get(item.key), hit:Null<String> = null;
+				if (entry != null && entry.signature == item.signature
+					&& (!persistent || settledTimes(item.modified, item.changed, entry.hashedAt)))
+					hit = entry.digest;
+				else {
+					var stored = store.findLocked(storeEntries, item.key, item.signature, item.modified, item.changed,
+						racyMarginSeconds);
+					if (stored != null) {
+						entries.set(item.key, stored);
+						hit = stored.digest;
+					}
+				}
+				if (hit != null)
+					resolved[item.index] = hit;
+				else {
+					var existing = missByKey.get(item.key);
+					if (existing != null)
+						existing.indices.push(item.index);
+					else {
+						var pending:PendingHash = {
+							path: item.path,
+							key: item.key,
+							signature: item.signature,
+							modified: item.modified,
+							changed: item.changed,
+							hashedAt: hashedAt,
+							size: item.size,
+							indices: [item.index]
+						};
+						missByKey.set(item.key, pending);
+						misses.push(pending);
+						totalMissBytes += item.size;
+					}
+				}
+			}
+		} catch (error:Dynamic) {
+			if (storeEntries != null)
+				store.unlockBatch();
+			unlock();
+			throw error;
+		}
+		store.unlockBatch();
+		unlock();
 		if (misses.length == 0)
 			return resolved;
+		var missDigests:Array<Null<String>> = [for (_ in 0...misses.length)(null:Null<String>)];
+		var hashedInParallel = false;
 		#if (target.threaded && !eval)
-		// A few misses are not worth spawning helper threads for.
-		var count = Std.int(misses.length / 16);
+		// Parallelize when there are many files or enough bytes to outweigh thread startup.
+		var byCount = Std.int(misses.length / 16),
+			byBytes = totalMissBytes >= 512.0 * 1024.0 ? Std.int((totalMissBytes + 256.0 * 1024.0 - 1.0)
+				/ (256.0 * 1024.0)) : 0,
+			count = byCount > byBytes ? byCount : byBytes;
+		if (count > misses.length)
+			count = misses.length;
 		if (count > threads)
 			count = threads;
 		if (count >= 2) {
 			var granted = reservePrefetchSlots(count);
 			if (granted >= 2) {
+				// Schedule the largest files first (LPT) so one large binary does not straggle at the end of the wave.
+				var order = [for (i in 0...misses.length) i];
+				order.sort((left, right) -> misses[right].size - misses[left].size);
 				var next = 0, claim = new Mutex(), finished = new sys.thread.Lock(), spawned = 0;
 				for (_ in 0...granted) {
 					try {
@@ -211,12 +256,13 @@ class ContentDigestCache {
 							try {
 								while (true) {
 									claim.acquire();
-									var item = next++;
+									var slot = next++;
 									claim.release();
-									if (item >= misses.length)
+									if (slot >= order.length)
 										break;
+									var item = order[slot];
 									try
-										hashMiss(misses[item], resolved)
+										missDigests[item] = ContentDigest.makeHex(File.getBytes(misses[item].path))
 									catch (_:Dynamic) {}
 								}
 							} catch (_:Dynamic) {}
@@ -233,34 +279,44 @@ class ContentDigestCache {
 					for (_ in 0...spawned)
 						finished.wait();
 					releasePrefetchSlots(spawned);
-					return resolved;
+					hashedInParallel = true;
 				}
 			} else if (granted > 0)
 				releasePrefetchSlots(granted);
 		}
 		#end
-		for (miss in misses)
-			try
-				hashMiss(miss, resolved)
-			catch (_:Dynamic) {}
-		return resolved;
-	}
-
-	function hashMiss(miss:PendingHash, resolved:Array<Null<String>>):Void {
-		var digest = ContentDigest.makeHex(File.getBytes(miss.path));
+		if (!hashedInParallel) {
+			for (i in 0...misses.length)
+				try
+					missDigests[i] = ContentDigest.makeHex(File.getBytes(misses[i].path))
+				catch (_:Dynamic) {}
+		}
+		// Record every hashed miss in original deterministic order under a single lock acquisition.
 		acquire();
+		var recordEntries:Null<Map<String, DigestEntry>> = null;
 		try {
-			hashes++;
-			entries.set(miss.key, {signature: miss.signature, digest: digest, hashedAt: miss.hashedAt});
-			store.record(miss.key, miss.signature, miss.modified, miss.changed, digest, miss.hashedAt,
-				racyMarginSeconds);
-			for (index in miss.indices)
-				resolved[index] = digest;
+			recordEntries = store.lockBatch();
+			for (i in 0...misses.length) {
+				var digest = missDigests[i];
+				if (digest == null)
+					continue;
+				var miss = misses[i];
+				hashes++;
+				entries.set(miss.key, {signature: miss.signature, digest: digest, hashedAt: miss.hashedAt});
+				store.recordLocked(recordEntries, miss.key, miss.signature, miss.modified, miss.changed, digest,
+					miss.hashedAt, racyMarginSeconds);
+				for (index in miss.indices)
+					resolved[index] = digest;
+			}
 		} catch (error:Dynamic) {
+			if (recordEntries != null)
+				store.unlockBatch();
 			unlock();
 			throw error;
 		}
+		store.unlockBatch();
 		unlock();
+		return resolved;
 	}
 
 	/**
@@ -286,9 +342,9 @@ class ContentDigestCache {
 	}
 
 	/** Neither timestamp is within the margin of the hash, so a later same-size edit could not have hidden behind it. */
-	function settled(stat:sys.FileStat, hashedAt:Float):Bool {
+	inline function settledTimes(modified:Float, changed:Float, hashedAt:Float):Bool {
 		var limit = (hashedAt - racyMarginSeconds) * 1000.0;
-		return stat.mtime.getTime() <= limit && stat.ctime.getTime() <= limit;
+		return modified <= limit && changed <= limit;
 	}
 
 	inline function release(digest:String):String {
