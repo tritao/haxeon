@@ -44,6 +44,7 @@ interface DeclarationTypes {
  */
 class DeclaredTypes implements DeclarationTypes {
 	final declarations:DeclarationIndex;
+	final parent:Null<DeclaredTypes>;
 
 	/**
 	 * Annotations resolved with no substitutions, by declaration: the typer reads a member's declared type at every use. Such a
@@ -70,8 +71,14 @@ class DeclaredTypes implements DeclarationTypes {
 
 	var readsOf:Null<compiler.semantic.DeclarationFacts> = null;
 
-	public function new(declarations:DeclarationIndex)
+	public function new(declarations:DeclarationIndex, ?parent:DeclaredTypes) {
 		this.declarations = declarations;
+		this.parent = parent;
+	}
+
+	/** A worker-local cache that falls back read-only to this table's already-resolved annotations. */
+	public function workerClone(declarations:DeclarationIndex):DeclaredTypes
+		return new DeclaredTypes(declarations, this);
 
 	/**
 	 * Forgets what was resolved for `fn` and its arguments, which a program made from this index's replaced
@@ -153,6 +160,8 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return declarations.resolve(declarations.declaredFieldType(owner, field), field.span, substitutions);
 		var cached = fieldTypes.get(field);
+		if (cached == null && parent != null)
+			cached = parent.fieldTypes.get(field);
 		if (cached != null && replayed(fieldReads.get(field)))
 			return cached;
 		var type = resolveRecorded(() -> declarations.resolve(declarations.declaredFieldType(owner, field), field.span,
@@ -173,6 +182,8 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return declarations.resolve(fn.result, fn.span, substitutions);
 		var cached = resultTypes.get(fn);
+		if (cached == null && parent != null)
+			cached = parent.resultTypes.get(fn);
 		if (cached != null && replayed(resultReads.get(fn)))
 			return cached;
 		var type = resolveRecorded(() -> declarations.resolve(fn.result, fn.span, null));
@@ -191,6 +202,8 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return declarations.resolve(parameter.type, parameter.span, substitutions);
 		var cached = enumParameterTypes.get(parameter);
+		if (cached == null && parent != null)
+			cached = parent.enumParameterTypes.get(parameter);
 		if (cached != null && replayed(enumParameterReads.get(parameter)))
 			return cached;
 		var type = resolveRecorded(() -> declarations.resolve(parameter.type, parameter.span, null));
@@ -214,6 +227,8 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return optional(argument, declarations.resolve(argument.type, argument.span, substitutions));
 		var cached = argumentTypesByArgument.get(argument);
+		if (cached == null && parent != null)
+			cached = parent.argumentTypesByArgument.get(argument);
 		if (cached != null && replayed(argumentReads.get(argument)))
 			return cached;
 		var type = resolveRecorded(() -> optional(argument, declarations.resolve(argument.type, argument.span, null)));

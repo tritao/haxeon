@@ -24,6 +24,24 @@ class InlineConstantState {
 
 	public function new() {}
 
+	/** Seeds this worker state with already-resolved constants from `parent`. */
+	public function seedFrom(parent:InlineConstantState):Void {
+		for (key => value in parent.inlineConstants)
+			inlineConstants.set(key, value);
+		for (key => value in parent.enumAbstractConstants)
+			enumAbstractConstants.set(key, value);
+	}
+
+	/** Merges newly resolved constants into `target`. */
+	public function mergeInto(target:InlineConstantState):Void {
+		for (key => value in inlineConstants)
+			if (!target.inlineConstants.exists(key))
+				target.inlineConstants.set(key, value);
+		for (key => value in enumAbstractConstants)
+			if (!target.enumAbstractConstants.exists(key))
+				target.enumAbstractConstants.set(key, value);
+	}
+
 	/** Forgets the enum abstract values, which the next program may define differently. */
 	public function clearEnumAbstractValues():Void {
 		enumAbstractConstants.clear();

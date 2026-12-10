@@ -115,9 +115,60 @@ class TypeRepresentation {
 	var conversions:Null<ConversionResolver> = null;
 	final ownerRequests:Map<String, GenericOwnerRepresentation> = [];
 	final ownerAliases:Map<String, String> = [];
+	var addedOwners:Null<Array<GenericOwnerRepresentation>> = null;
+	var addedOwnerAliases:Null<Array<{key:String, name:String}>> = null;
 
 	public function new(session:TypingSession)
 		this.session = session;
+
+	/** Seeds this worker representation with caches and already-known owners from `parent`, enabling per-class delta tracking. */
+	public function seedFrom(parent:TypeRepresentation):Void {
+		for (k => v in parent.enumBodyUses)
+			enumBodyUses.set(k, v);
+		for (k => v in parent.signatureUses)
+			signatureUses.set(k, v);
+		for (k => v in parent.ownerEnumUses)
+			ownerEnumUses.set(k, v);
+		for (k => v in parent.ownerRequests)
+			ownerRequests.set(k, v);
+		for (k => v in parent.ownerAliases)
+			ownerAliases.set(k, v);
+		addedOwners = [];
+		addedOwnerAliases = [];
+	}
+
+	/** Drains generic owner requests and aliases added since the last drain. */
+	public function drainOwnerDelta():Null<{
+		owners:Array<GenericOwnerRepresentation>,
+		aliases:Array<{key:String, name:String}>
+	}> {
+		var owners = addedOwners, aliases = addedOwnerAliases;
+		if ((owners == null || owners.length == 0) && (aliases == null || aliases.length == 0))
+			return null;
+		var takenOwners = owners == null ? [] : owners.copy();
+		var takenAliases = aliases == null ? [] : aliases.copy();
+		if (owners != null)
+			owners.truncate(0);
+		if (aliases != null)
+			aliases.truncate(0);
+		return {owners: takenOwners, aliases: takenAliases};
+	}
+
+	/** Merges a drained worker delta into this representation in declaration order, replaying `requestShape`. */
+	public function mergeOwnerDelta(delta:Null<{
+		owners:Array<GenericOwnerRepresentation>,
+		aliases:Array<{key:String, name:String}>
+	}>):Void {
+		if (delta == null)
+			return;
+		for (alias in delta.aliases)
+			ownerAliases.set(alias.key, alias.name);
+		for (owner in delta.owners) {
+			if (!ownerRequests.exists(owner.name))
+				ownerRequests.set(owner.name, owner);
+			requestShape(owner);
+		}
+	}
 
 	/** Adapts function values with `resolver`, the conversions of the body typer this representation's session belongs to. */
 	public function useConversions(resolver:ConversionResolver):Void
@@ -346,7 +397,10 @@ class TypeRepresentation {
 		var specialization = session.genericSpecializations.request(compiler.semantic.GeneratedNames.ownerOrigin(name),
 			representations, policies),
 			existing = ownerRequests.get(specialization.name);
-		ownerAliases.set(SemanticSignature.type(type), specialization.name);
+		var aliasKey = SemanticSignature.type(type);
+		ownerAliases.set(aliasKey, specialization.name);
+		if (addedOwnerAliases != null)
+			addedOwnerAliases.push({key: aliasKey, name: specialization.name});
 		if (existing != null) {
 			session.output.requestOwner(existing);
 			requestShape(existing);
@@ -360,6 +414,8 @@ class TypeRepresentation {
 			policies: policies
 		};
 		ownerRequests.set(result.name, result);
+		if (addedOwners != null)
+			addedOwners.push(result);
 		session.output.requestOwner(result);
 		requestShape(result);
 		return result;
@@ -526,7 +582,12 @@ class TypeRepresentation {
 			className == StdlibNames.OBJECT_MAP ? key : session.specializedMapKey(key),
 			value
 		]));
-		if (owner != null) ownerAliases.set(SemanticSignature.type(TMap(key, value)), owner.name);
+		if (owner != null) {
+			var mapKey = SemanticSignature.type(TMap(key, value));
+			ownerAliases.set(mapKey, owner.name);
+			if (addedOwnerAliases != null)
+				addedOwnerAliases.push({key: mapKey, name: owner.name});
+		}
 	}
 
 	public function containsTypeParameter(type:CompilerType,

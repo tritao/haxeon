@@ -88,6 +88,13 @@ class DeclarationTable<T> {
 		return entries;
 	}
 
+	/** A view over the same immutable `entries` map with its own read recorder, for parallel workers. */
+	public function withReads(reads:Null<DeclarationReads>):DeclarationTable<T> {
+		var made = new DeclarationTable<T>(aspect, presence, kind, entries);
+		made.reads = reads;
+		return made;
+	}
+
 	/** A table with the same declarations, which can be changed without changing this one. */
 	public function copy():DeclarationTable<T> {
 		var made = new DeclarationTable<T>(aspect, presence, kind);

@@ -463,7 +463,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			moduleFunctions = typeModuleFunctions(program.functions, selected, functionUnits);
 		}
 		if (keptTyped == null)
-			typedClasses = typeClassBodies(program.classes, typedClasses, selected, classUnits);
+			typedClasses = typeClassBodies(program, typedClasses, selected, classUnits);
 		var classBodiesDoneAt = Sys.time() * 1000.0;
 		var allocationAfterClassBodies = AllocationMeter.sample();
 		if (!reverseTypingOrder) {
@@ -2346,30 +2346,139 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		return [for (fn in typed) if (fn != null) fn];
 	}
 
-	function typeClassBodies(declarations:Array<AstClass>, classes:Array<TypedClass>, selected:Null<Map<String, Bool>>,
-			units:Array<TypingOutput>):Array<TypedClass> {
-		var byName:Map<String, AstClass> = [for (declaration in declarations) declaration.name => declaration],
-			methods:Array<Null<Array<TypedFunction>>> = [for (_ in classes) null],
-			outputs:Array<Array<TypingOutput>> = [for (_ in classes)[]];
-		for (index in typingOrder(classes.length)) {
-			var declaration = byName.get(classes[index].name);
-			if (declaration != null) {
-				if (selected != null && !hasSelectedMethod(declaration, selected)) {
-					NullSafetyInitialization.check(session, declaration, classes[index].fields, null, false);
-					continue;
-				}
-				methods[index] = typeClassMethods(declaration, classes[index].fields, selected, false,
-					session.representation.erasedNominalSubstitutions(declaration.name), null, outputs[index],
-					classes[index].methods);
-				if (declaration.isExtern != true
-					&& externTyper.nativeLibrary(declaration.name, declaration.metadata) == null)
-					for (method in declaration.methods) {
-						var key = declaration.name + "." + method.name;
-						if (BodyTyper.isGeneric(method) && !DynamicMethods.isDynamic(session, method, declaration.name)
-							&& method.isExtern != true
-							&& (selected == null || selected.exists(key)))
-							checkGeneric(key, method, declaration.name, declaration.typeParameters);
+	function preForceInferredDeclarations(program:compiler.syntax.Ast.AstProgram,
+			selected:Null<Map<String, Bool>>):Void {
+		var types = requiredTypes();
+		for (classDecl in program.classes) {
+			if (classDecl.isExtern == true || classDecl.typeParameters.length > 0)
+				continue;
+			for (field in classDecl.fields)
+				if (field.isInline && field.type == null && field.initializer != null)
+					types.fieldType(classDecl.name, field);
+			for (method in classDecl.methods)
+				if (method.isExtern != true && !BodyTyper.isGeneric(method) && types.isInferred(method)) {
+					var key = classDecl.name + "." + method.name;
+					if ((selected == null || selected.exists(key)) && hasOwnSlot(classDecl, method))
+						types.functionUnit(method);
+					else {
+						types.resultType(method);
+						types.argumentTypes(method);
 					}
+				}
+		}
+		for (fn in program.functions)
+			if (fn.isExtern != true && !BodyTyper.isGeneric(fn) && types.isInferred(fn)) {
+				if (selected == null || selected.exists(fn.name))
+					types.functionUnit(fn);
+				else {
+					types.resultType(fn);
+					types.argumentTypes(fn);
+				}
+			}
+		for (abstractDecl in program.abstracts)
+			for (method in abstractDecl.methods)
+				if (method.isExtern != true && types.isInferred(method)) {
+					var key = abstractDecl.name + "." + method.name;
+					if ((selected == null || selected.exists(key)) && abstractDecl.isExtern != true && method.isStatic
+						&& method.name != "new" && !BodyTyper.isGeneric(method))
+						types.functionUnit(method);
+					else {
+						types.resultType(method);
+						types.argumentTypes(method);
+					}
+				}
+	}
+
+	function createClassBodyWorker():ProgramTyper {
+		var workerSession = session.workerClone(),
+			workerBodyTyper = BodyTyper.fromSession(workerSession);
+		workerSession.bindWorkerTypes(requiredTypes(), workerBodyTyper.defaultValueType);
+		var workerTyper = new ProgramTyper(workerBodyTyper, false, null, session.recordsLambdaTrailingValues);
+		workerTyper.requiredTypes().bindTyping(workerTyper);
+		return workerTyper;
+	}
+
+	function typeSingleClassBody(declaration:AstClass, typedClass:TypedClass, selected:Null<Map<String, Bool>>,
+			classOutputs:Array<TypingOutput>):Null<Array<TypedFunction>> {
+		if (selected != null && !hasSelectedMethod(declaration, selected)) {
+			NullSafetyInitialization.check(session, declaration, typedClass.fields, null, false);
+			return null;
+		}
+		var typedMethods = typeClassMethods(declaration, typedClass.fields, selected, false,
+			session.representation.erasedNominalSubstitutions(declaration.name), null, classOutputs,
+			typedClass.methods);
+		if (declaration.isExtern != true
+			&& externTyper.nativeLibrary(declaration.name, declaration.metadata) == null)
+			for (method in declaration.methods) {
+				var key = declaration.name + "." + method.name;
+				if (BodyTyper.isGeneric(method) && !DynamicMethods.isDynamic(session, method, declaration.name)
+					&& method.isExtern != true && (selected == null || selected.exists(key)))
+					checkGeneric(key, method, declaration.name, declaration.typeParameters);
+			}
+		return typedMethods;
+	}
+
+	function typeClassBodies(program:compiler.syntax.Ast.AstProgram, classes:Array<TypedClass>,
+			selected:Null<Map<String, Bool>>, units:Array<TypingOutput>):Array<TypedClass> {
+		var declarations = program.classes,
+			byName:Map<String, AstClass> = [for (declaration in declarations) declaration.name => declaration],
+			methods:Array<Null<Array<TypedFunction>>> = [for (_ in classes) null],
+			outputs:Array<Array<TypingOutput>> = [for (_ in classes)[]],
+			threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
+			canParallel = threads > 1 && !reverseTypingOrder && !session.keepsCheckedBodies
+				&& session.declarations.tolerated == null
+				&& (session.declarations.reads == null || session.declarations.reads.unitsOnly)
+				&& classes.length >= 16;
+		if (canParallel) {
+			preForceInferredDeclarations(program, selected);
+			session.prewarmForParallel();
+			var classDeclarations:Array<Null<AstClass>> = [for (typed in classes) byName.get(typed.name)],
+				deltas:Array<Null<TypingSession.ClassBodyDelta>> = [for (_ in classes) null],
+				workers:Array<ProgramTyper> = [],
+				workersLock = new sys.thread.Mutex();
+			compiler.core.Parallel.forEachWith(classes.length, threads, () -> {
+				var worker = createClassBodyWorker();
+				workersLock.acquire();
+				workers.push(worker);
+				workersLock.release();
+				return worker;
+			}, (index, worker) -> {
+				var declaration = classDeclarations[index];
+				if (declaration != null) {
+					var classOutputs:Array<TypingOutput> = [];
+					methods[index] = worker.typeSingleClassBody(declaration, classes[index], selected, classOutputs);
+					outputs[index] = classOutputs;
+					deltas[index] = worker.session.drainClassDelta();
+				}
+			}, 4);
+			for (index in 0...classes.length) {
+				var delta = deltas[index];
+				if (delta != null)
+					session.mergeClassDelta(delta);
+			}
+			for (worker in workers)
+				session.mergeWorkerEndState(worker.session);
+		} else {
+			for (index in typingOrder(classes.length)) {
+				var declaration = byName.get(classes[index].name);
+				if (declaration != null) {
+					if (selected != null && !hasSelectedMethod(declaration, selected)) {
+						NullSafetyInitialization.check(session, declaration, classes[index].fields, null, false);
+						continue;
+					}
+					methods[index] = typeClassMethods(declaration, classes[index].fields, selected, false,
+						session.representation.erasedNominalSubstitutions(declaration.name), null, outputs[index],
+						classes[index].methods);
+					if (declaration.isExtern != true
+						&& externTyper.nativeLibrary(declaration.name, declaration.metadata) == null)
+						for (method in declaration.methods) {
+							var key = declaration.name + "." + method.name;
+							if (BodyTyper.isGeneric(method) && !DynamicMethods.isDynamic(session, method,
+								declaration.name) && method.isExtern != true
+								&& (selected == null || selected.exists(key)))
+								checkGeneric(key, method, declaration.name, declaration.typeParameters);
+						}
+				}
 			}
 		}
 		for (classUnits in outputs)

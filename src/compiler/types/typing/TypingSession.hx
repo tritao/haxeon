@@ -22,6 +22,25 @@ import compiler.semantic.DeclarationPrints;
 import compiler.semantic.DeclarationTable;
 import compiler.core.StdlibNames;
 
+/** Per-class side-effect delta captured by a parallel worker and merged in exact declaration order. */
+typedef ClassBodyDelta = {
+	final anonymousTypes:Null<Array<{name:String, fields:Array<compiler.types.Type.AnonymousField>}>>;
+	final sharedOutputs:Null<Array<{name:String, output:TypingOutput}>>;
+	final typedUnits:Null<Array<String>>;
+	final ownerDelta:Null<{
+		owners:Array<compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation>,
+		aliases:Array<{key:String, name:String}>
+	}>;
+	final keyPathDelta:Null<{
+		definitions:Array<{name:String, definition:KeyPathTyping.KeyPathDefinition}>,
+		parameters:Array<{specialization:String, constants:Map<String, String>}>
+	}>;
+	final recoveredErrors:Null<Array<Diagnostic>>;
+	final nullSafetyFindings:Null<Array<Diagnostic>>;
+	final unitReads:Null<Array<{unit:String, targets:Array<String>, checkOnly:Bool}>>;
+	final programUnits:Null<Array<String>>;
+}
+
 /** Where typing stood before a body: see `TypingSession.checkpoint`. */
 typedef TypingCheckpoint = {
 	final contexts:Int;
@@ -337,10 +356,12 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			recorder.read(FactAspect.Body, origin);
 			// A function is typed against the types its own signature names, whatever their kind: their members are its reads too.
 			// Its callers read only the typedefs and abstracts the signature expands (`DeclarationFacts.setDependencies`).
-			var facts = recorder.facts, named = facts.dependenciesOf(facts.id(FactAspect.Signature, origin));
-			if (named != null)
-				for (shape in named)
-					recorder.read(FactAspect.Members, facts.name(shape));
+			if (!recorder.unitsOnly) {
+				var facts = recorder.facts, named = facts.dependenciesOf(facts.id(FactAspect.Signature, origin));
+				if (named != null)
+					for (shape in named)
+						recorder.read(FactAspect.Members, facts.name(shape));
+			}
 			// A constructor starts with its class's instance field initializers, each typed as a unit of its own.
 			if (StringTools.endsWith(origin, CONSTRUCTOR_SUFFIX)) {
 				var owner = origin.substr(0, origin.length - CONSTRUCTOR_SUFFIX.length),
@@ -411,6 +432,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		}
 		var unit = new TypingOutput(true, bodyContexts.length, checkOnly);
 		sharedOutputs.set(name, unit);
+		if (addedSharedOutputs != null)
+			addedSharedOutputs.push({name: name, output: unit});
 		outputs.push(output);
 		output = unit;
 		var recording = beginSharedReads(name);
@@ -716,21 +739,31 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	public final anonymousTypes:Map<String, Array<compiler.types.Type.AnonymousField>> = [];
+	var addedAnonymousTypes:Null<Array<{name:String, fields:Array<compiler.types.Type.AnonymousField>}>> = null;
+	var addedSharedOutputs:Null<Array<{name:String, output:TypingOutput}>> = null;
+	var addedTypedUnits:Null<Array<String>> = null;
+
+	/** Records a newly registered anonymous type on a parallel worker for declaration-order merging. */
+	public inline function noteAddedAnonymousType(name:String,
+			fields:Array<compiler.types.Type.AnonymousField>):Void
+		if (addedAnonymousTypes != null)
+			addedAnonymousTypes.push({name: name, fields: fields});
+
 	public final genericSpecializations:GenericSpecializationRegistry;
 	public final nativeAbiTarget:String;
-	public final nativeLayoutsByName:Map<String, TypedNativeLayout> = [];
+	public final nativeLayoutsByName:Map<String, TypedNativeLayout>;
 	public final emittedGenericBodies:Map<String, Bool> = [];
-	public final noReturnFunctions:Map<String, Bool> = [];
+	public final noReturnFunctions:Map<String, Bool>;
 	public final runtimeDependencyTracker = new RuntimeDependencyTracker();
 
-	public final flagsMasks:Map<String, haxe.Int64> = [];
+	public final flagsMasks:Map<String, haxe.Int64>;
 
-	public final cNativeFunctions:Map<String, Bool> = [];
+	public final cNativeFunctions:Map<String, Bool>;
 
 	/** Inline constants and enum abstract values resolved so far. */
 	public final constants = new InlineConstantState();
 
-	public final keyPaths = new KeyPathState();
+	public final keyPaths:KeyPathState;
 
 	public final helperNames = new HelperNames();
 
@@ -765,16 +798,204 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return DEFAULT_ARGUMENT_PREFIX + caller + DEFAULT_ARGUMENT_SEPARATOR + declaration;
 
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
-			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String) {
+			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String,
+			?workerSource:TypingSession) {
 		output = programOutput;
+		if (workerSource != null) {
+			this.externals = workerSource.externals;
+			this.genericSpecializations = workerSource.genericSpecializations.copy();
+			this.nativeAbiTarget = workerSource.nativeAbiTarget;
+			this.nativeLayoutsByName = workerSource.nativeLayoutsByName;
+			this.noReturnFunctions = workerSource.noReturnFunctions;
+			this.flagsMasks = workerSource.flagsMasks;
+			this.cNativeFunctions = workerSource.cNativeFunctions;
+			this.keyPaths = workerSource.keyPaths.workerCopy();
+			this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+			this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
+			this.representation = new TypeRepresentation(this);
+			this.representation.seedFrom(workerSource.representation);
+			this.enumRepresentations = new EnumRuntimeRepresentations(this);
+			this.nullSafety = new NullSafety(this);
+			this.nullSafety.rules = workerSource.nullSafety.rules;
+			var workerReads = workerSource.declarations.reads == null ? null : new compiler.semantic
+				.DeclarationReads(new compiler.semantic.DeclarationFacts(new compiler.query.QueryDatabase()),
+				true);
+			this.declarations = workerSource.declarations.workerClone(workerReads);
+			this.relations = new TypeRelations(this.declarations);
+			this.signatures = workerSource.signatures.withReads(workerReads);
+			this.methodInfo = workerSource.methodInfo;
+			this.signaturesByOwner = workerSource.signaturesByOwner;
+			this.methodsByOwner = workerSource.methodsByOwner;
+			this.staticExtensions = workerSource.staticExtensions;
+			this.classDecls = this.declarations.classes;
+			this.interfaceDecls = this.declarations.interfaces;
+			this.enumDecls = this.declarations.enums;
+			this.enumAbstractDecls = this.declarations.enumAbstracts;
+			this.enumsByFile = workerSource.enumsByFile;
+			this.enumAbstractsByFile = workerSource.enumAbstractsByFile;
+			this.helperSpans = workerSource.helperSpans;
+			this.inferredPureFunctions = workerSource.inferredPureFunctions;
+			this.localPurity = compiler.types.analysis.PurityInference.create(signatures.withoutReads(),
+				classDecls.withoutReads(), enumDecls.withoutReads(), this, workerSource.localPurity);
+			this.recordsLambdaTrailingValues = workerSource.recordsLambdaTrailingValues;
+			this.keptHelpers = workerSource.keptHelpers;
+			this.declaresFunction = workerSource.declaresFunction;
+			this.constants.seedFrom(workerSource.constants);
+			for (k => v in workerSource.anonymousTypes)
+				this.anonymousTypes.set(k, v);
+			for (k => v in workerSource.emittedGenericBodies)
+				this.emittedGenericBodies.set(k, v);
+			for (k => v in workerSource.sharedOutputs)
+				this.sharedOutputs.set(k, v);
+			for (k => v in workerSource.mergedUnits)
+				this.mergedUnits.set(k, v);
+			this.addedAnonymousTypes = [];
+			this.addedSharedOutputs = [];
+			this.addedTypedUnits = [];
+			return;
+		}
 		this.externals = externals == null ? [] : externals;
 		this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
 		this.nativeAbiTarget = nativeAbiTarget == null ? "portable-abi64" : nativeAbiTarget;
+		this.nativeLayoutsByName = [];
+		this.noReturnFunctions = [];
+		this.flagsMasks = [];
+		this.cNativeFunctions = [];
+		this.keyPaths = new KeyPathState();
 		anonymousTypeRegistry = new AnonymousTypeRegistry(this);
 		this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
 		this.representation = new TypeRepresentation(this);
 		this.enumRepresentations = new EnumRuntimeRepresentations(this);
 		this.nullSafety = new NullSafety(this);
+	}
+
+	/** Pre-warms every lazy read-only cache so parallel workers can share the underlying tables safely. */
+	public function prewarmForParallel():Void {
+		enumsInFile("");
+		enumAbstractsInFile("");
+		localPurityInference();
+		declarations.prewarmForParallel();
+	}
+
+	/** Creates a lightweight worker-local session sharing all immutable tables from this session. */
+	public function workerClone():TypingSession
+		return new TypingSession(null, null, null, this);
+
+	/** Binds the worker's `DeclarationTypeTable` overlay after its `BodyTyper` is constructed. */
+	public function bindWorkerTypes(parentTypes:DeclarationTypeTable,
+			@:escaping defaultValueType:compiler.syntax.Ast.AstExpression->Null<CompilerType>):Void {
+		types = parentTypes.workerClone(this, declarations.declaredTypes, defaultValueType);
+		declarations.bindTypes(types);
+	}
+
+	/** Drains every order-sensitive side effect recorded on this worker since the last class. */
+	public function drainClassDelta():ClassBodyDelta {
+		var anon = addedAnonymousTypes != null && addedAnonymousTypes.length > 0 ? addedAnonymousTypes.copy() : null;
+		if (addedAnonymousTypes != null)
+			addedAnonymousTypes.truncate(0);
+		var shared = addedSharedOutputs != null && addedSharedOutputs.length > 0 ? addedSharedOutputs.copy() : null;
+		if (addedSharedOutputs != null)
+			addedSharedOutputs.truncate(0);
+		var typed = addedTypedUnits != null && addedTypedUnits.length > 0 ? addedTypedUnits.copy() : null;
+		if (addedTypedUnits != null)
+			addedTypedUnits.truncate(0);
+		var ownerDelta = representation.drainOwnerDelta();
+		var keyPathDelta = keyPaths.drainDelta();
+		var errors = recoveredErrors.length > 0 ? recoveredErrors.copy() : null;
+		if (errors != null)
+			recoveredErrors.truncate(0);
+		var findings = nullSafety.findings.length > 0 ? nullSafety.findings.copy() : null;
+		if (findings != null)
+			nullSafety.findings.truncate(0);
+		var unitReads:Null<Array<{unit:String, targets:Array<String>, checkOnly:Bool}>> = null;
+		var progUnits:Null<Array<String>> = null;
+		var recorder = reads();
+		if (recorder != null) {
+			var facts = recorder.facts;
+			for (unit => ids in recorder.units) {
+				if (unitReads == null)
+					unitReads = [];
+				unitReads.push({
+					unit: unit,
+					targets: [for (id in ids) facts.name(id)],
+					checkOnly: recorder.checkOnly.exists(unit)
+				});
+			}
+			recorder.units.clear();
+			recorder.checkOnly.clear();
+			for (unit in recorder.programUnits.keys()) {
+				if (progUnits == null)
+					progUnits = [];
+				progUnits.push(unit);
+			}
+			recorder.programUnits.clear();
+		}
+		return {
+			anonymousTypes: anon,
+			sharedOutputs: shared,
+			typedUnits: typed,
+			ownerDelta: ownerDelta,
+			keyPathDelta: keyPathDelta,
+			recoveredErrors: errors,
+			nullSafetyFindings: findings,
+			unitReads: unitReads,
+			programUnits: progUnits
+		};
+	}
+
+	/** Merges a drained per-class delta into this main session in exact declaration order. */
+	public function mergeClassDelta(delta:ClassBodyDelta):Void {
+		if (delta.anonymousTypes != null)
+			for (entry in delta.anonymousTypes)
+				if (!anonymousTypes.exists(entry.name))
+					anonymousTypes.set(entry.name, entry.fields);
+		if (delta.sharedOutputs != null)
+			for (entry in delta.sharedOutputs)
+				if (!sharedOutputs.exists(entry.name))
+					sharedOutputs.set(entry.name, entry.output);
+		if (delta.typedUnits != null)
+			for (name in delta.typedUnits)
+				programOutput.records.typedUnits.set(name, true);
+		representation.mergeOwnerDelta(delta.ownerDelta);
+		keyPaths.mergeDelta(delta.keyPathDelta);
+		if (delta.recoveredErrors != null)
+			for (diagnostic in delta.recoveredErrors)
+				recordRecovered(diagnostic);
+		if (delta.nullSafetyFindings != null)
+			for (finding in delta.nullSafetyFindings)
+				nullSafety.findings.push(finding);
+		var recorder = reads();
+		if (recorder != null) {
+			if (delta.unitReads != null) {
+				var facts = recorder.facts;
+				for (entry in delta.unitReads) {
+					if (!entry.checkOnly)
+						recorder.checkOnly.remove(entry.unit);
+					else if (!recorder.units.exists(entry.unit))
+						recorder.checkOnly.set(entry.unit, true);
+					var ids = [for (target in entry.targets) facts.id(FactAspect.Unit, target)];
+					var known = recorder.units.get(entry.unit);
+					if (known == null)
+						recorder.units.set(entry.unit, ids);
+					else
+						for (id in ids)
+							known.push(id);
+				}
+			}
+			if (delta.programUnits != null)
+				for (unit in delta.programUnits)
+					recorder.programUnits.set(unit, true);
+		}
+	}
+
+	/** Merges order-insensitive worker-level caches and registries into this main session after parallel typing. */
+	public function mergeWorkerEndState(worker:TypingSession):Void {
+		genericSpecializations.mergeFrom(worker.genericSpecializations);
+		for (name in worker.emittedGenericBodies.keys())
+			emittedGenericBodies.set(name, true);
+		worker.constants.mergeInto(constants);
+		worker.runtimeDependencyTracker.mergeInto(runtimeDependencyTracker);
+		worker.programOutput.counters.mergeInto(programOutput.counters);
 	}
 
 	/** The null-safety checker of the bodies this session types. */
@@ -1370,6 +1591,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		// A unit's outermost body: a top-level one, or a declaration's unit typed on demand inside another body.
 		if (unit && (bodyContexts.length == 1 || !output.shared && bodyContexts.length == output.baseDepth)) {
 			programOutput.records.typedUnits.set(name, true);
+			if (addedTypedUnits != null)
+				addedTypedUnits.push(name);
 			if (sharedReadDepths.length == 0 || sharedReadDepths[sharedReadDepths.length - 1] != bodyContexts.length)
 				body.recordsReads = beginReads(name, output.checkOnly);
 		}

@@ -155,8 +155,10 @@ class ProgramTypeUses {
 
 	/** Gives the program structure `name`, unless it has it. */
 	public static function addStructure(session:TypingSession, name:String, fields:Array<AnonymousField>):Void
-		if (!session.anonymousTypes.exists(name))
+		if (!session.anonymousTypes.exists(name)) {
 			session.anonymousTypes.set(name, fields);
+			session.noteAddedAnonymousType(name, fields);
+		}
 
 	/** Asks for each of the enum specializations. */
 	public function registerEnums(session:TypingSession):Void {

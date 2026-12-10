@@ -41,6 +41,7 @@ enum abstract DeclarationKind(String) {
  * Indexes are dense and given in the order names are first seen, so they may index tables but never decide the order of anything
  * a compile writes. `name` is the text, read where text is the interface: codecs, digests, persisted keys and diagnostics.
  */
+@:threadSafe
 @:nullSafety(Strict)
 class DeclarationId {
 	@:processWide("interned names: a name always denotes the same id, and the table only grows")
@@ -162,24 +163,19 @@ private class ResolvedTypeEntry {
 /** Shared owner of source declarations and parsed-type resolution. */
 class DeclarationIndex {
 	/** All named types (aliases, abstracts, interfaces, enums, classes) in one map, so type resolution probes once. */
-	final typeEntries:Map<String, ResolvedTypeEntry> = [];
-	public final aliases = new DeclarationTable<AstTypeAlias>(FactAspect.Shape, FactAspect.Shape,
-		DeclarationFacts.KIND_ALIASES);
+	final typeEntries:Map<String, ResolvedTypeEntry>;
+	public final aliases:DeclarationTable<AstTypeAlias>;
 	/** Every enum: `get` reads its constructors (`FactAspect.Members`), `exists` its shape; one constructor is read alone (`Case`). */
-	public final enums = new DeclarationTable<AstEnum>(FactAspect.Members, FactAspect.Shape,
-		DeclarationFacts.KIND_ENUMS);
+	public final enums:DeclarationTable<AstEnum>;
 
 	/** Every abstract, enum abstracts included. */
-	public final abstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
-		DeclarationFacts.KIND_ABSTRACTS);
+	public final abstracts:DeclarationTable<compiler.syntax.Ast.AstAbstract>;
 
 	/** The abstracts that are enum abstracts (they declare values), for the lookups of values. */
-	public final enumAbstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape,
-		FactAspect.Shape,
-		DeclarationFacts.KIND_ENUM_ABSTRACTS);
+	public final enumAbstracts:DeclarationTable<compiler.syntax.Ast.AstAbstract>;
 
 	/** The same enum abstracts in declaration order, for the lookups that go through all of them (a map is walked through an iterator whose calls are dynamic). */
-	final enumAbstractList:Array<compiler.syntax.Ast.AstAbstract> = [];
+	final enumAbstractList:Array<compiler.syntax.Ast.AstAbstract>;
 
 	final aliasList:Array<AstTypeAlias>;
 	var wireAliases:Null<Map<String, Array<AstTypeAlias>>> = null;
@@ -248,7 +244,7 @@ class DeclarationIndex {
 	}
 
 	// This index belongs to one semantic declaration snapshot; rebuilding the index drops the cache.
-	final abstractEqualityOperators:Map<String, Bool> = [];
+	final abstractEqualityOperators:Map<String, Bool>;
 
 	/** Whether this abstract declares its own equality operator. */
 	public function declaresEqualityOperator(name:String):Bool {
@@ -316,21 +312,19 @@ class DeclarationIndex {
 		return names;
 	}
 
-	public final interfaces = new DeclarationTable<AstInterface>(FactAspect.Shape, FactAspect.Shape,
-		DeclarationFacts.KIND_INTERFACES);
+	public final interfaces:DeclarationTable<AstInterface>;
 
 	/** Every class: `get` reads its members, `exists` its shape. */
-	public final classes = new DeclarationTable<AstClass>(FactAspect.Members, FactAspect.Shape,
-		DeclarationFacts.KIND_CLASSES);
-	public final symbols:Map<String, DeclarationSymbol> = [];
+	public final classes:DeclarationTable<AstClass>;
+	public final symbols:Map<String, DeclarationSymbol>;
 
-	final typeConstraints:Map<String, Array<AstTypeConstraint>> = [];
-	final typeParametersByOwner:Map<String, Map<String, CompilerType>> = [];
+	final typeConstraints:Map<String, Array<AstTypeConstraint>>;
+	final typeParametersByOwner:Map<String, Map<String, CompilerType>>;
 
 	public final inheritance:NominalInheritance;
 	public final conversions:AbstractConversionGraph;
 
-	final aliasSpans:Map<String, SourceSpan> = [];
+	final aliasSpans:Map<String, SourceSpan>;
 
 	/**
 	 * Typedefs of an anonymous structure that lie on a cycle of typedef references, found from the declarations alone so
@@ -342,7 +336,7 @@ class DeclarationIndex {
 	public final fallbackSpan:SourceSpan;
 
 	/** The types written `internal`, with where each is declared: a reference to one is checked (`requireVisible`). */
-	final internalTypes:Map<String, SourceSpan> = [];
+	final internalTypes:Map<String, SourceSpan>;
 
 	/** The packages the sources belong to, which decide where an `internal` declaration may be named; bound per compile. */
 	public var sourcePackages(default, null):compiler.SourcePackages = new compiler.SourcePackages([]);
@@ -443,7 +437,87 @@ class DeclarationIndex {
 	public static function forModule(program:AstProgram, source:SourceFile):DeclarationIndex
 		return new DeclarationIndex(program, false, source.span(0, 0));
 
-	function new(program:AstProgram, validate:Bool, emptySpan:Null<SourceSpan>) {
+	/**
+	 * Pre-warms every lazy read-only cache on this index so parallel workers can share the underlying tables without races.
+	 */
+	public function prewarmForParallel():Void {
+		if (wireAliases == null)
+			wireAliases = indexWireAliases(aliasList);
+		for (name => entry in typeEntries) {
+			entry.id(name);
+			switch entry.kind {
+				case InterfaceType(decl) if (decl.typeParameters.length == 0):
+					entry.bareNominal(name, NominalKind.Interface);
+				case EnumType(decl) if (decl.typeParameters.length == 0):
+					entry.bareNominal(name, NominalKind.Enum);
+				case ClassType(decl) if (decl.typeParameters.length == 0):
+					entry.bareNominal(name, NominalKind.Class);
+				default:
+			}
+		}
+		for (name in abstracts.withoutReads().keys())
+			declaresEqualityOperator(name);
+	}
+
+	/**
+	 * A lightweight worker-local clone sharing all immutable declaration tables and pre-warmed caches, with fresh per-worker
+	 * read recording, alias recursion state, and `DeclaredTypes` cache overlay.
+	 */
+	public function workerClone(workerReads:Null<DeclarationReads>):DeclarationIndex
+		return new DeclarationIndex(null, false, null, this, workerReads);
+
+	function new(program:Null<AstProgram>, validate:Bool, emptySpan:Null<SourceSpan>, ?source:DeclarationIndex,
+			?workerReads:DeclarationReads) {
+		if (source != null) {
+			typeEntries = source.typeEntries;
+			aliases = source.aliases.withReads(workerReads);
+			enums = source.enums.withReads(workerReads);
+			abstracts = source.abstracts.withReads(workerReads);
+			enumAbstracts = source.enumAbstracts.withReads(workerReads);
+			enumAbstractList = source.enumAbstractList;
+			aliasList = source.aliasList;
+			wireAliases = source.wireAliases;
+			reads = workerReads;
+			abstractEqualityOperators = source.abstractEqualityOperators;
+			interfaces = source.interfaces.withReads(workerReads);
+			classes = source.classes.withReads(workerReads);
+			symbols = source.symbols;
+			typeConstraints = source.typeConstraints;
+			typeParametersByOwner = source.typeParametersByOwner;
+			aliasSpans = source.aliasSpans;
+			recursiveAliases = source.recursiveAliases;
+			fallbackSpan = source.fallbackSpan;
+			internalTypes = source.internalTypes;
+			sourcePackages = source.sourcePackages;
+			leftOut = source.leftOut;
+			declaredTypes = source.declaredTypes.workerClone(this);
+			types = declaredTypes;
+			inheritance = new NominalInheritance(this);
+			conversions = new AbstractConversionGraph(this, false);
+			resolvedAliases = source.resolvedAliases.copy();
+			return;
+		}
+		if (program == null)
+			throw new InternalError("Missing AST program");
+		typeEntries = [];
+		aliases = new DeclarationTable<AstTypeAlias>(FactAspect.Shape, FactAspect.Shape,
+			DeclarationFacts.KIND_ALIASES);
+		enums = new DeclarationTable<AstEnum>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_ENUMS);
+		abstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
+			DeclarationFacts.KIND_ABSTRACTS);
+		enumAbstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
+			DeclarationFacts.KIND_ENUM_ABSTRACTS);
+		enumAbstractList = [];
+		abstractEqualityOperators = [];
+		interfaces = new DeclarationTable<AstInterface>(FactAspect.Shape, FactAspect.Shape,
+			DeclarationFacts.KIND_INTERFACES);
+		classes = new DeclarationTable<AstClass>(FactAspect.Members, FactAspect.Shape, DeclarationFacts.KIND_CLASSES);
+		symbols = [];
+		typeConstraints = [];
+		typeParametersByOwner = [];
+		aliasSpans = [];
+		internalTypes = [];
+		resolvedAliases = [];
 		declaredTypes = new DeclaredTypes(this);
 		types = declaredTypes;
 		fallbackSpan = firstSpan(program, emptySpan);
@@ -1082,7 +1156,7 @@ class DeclarationIndex {
 	 * cache. And resolution failures throw before anything is stored, so a cached value is always a complete,
 	 * error-free result. Results are shared between mentions, which is safe because the types are immutable.
 	 */
-	final resolvedAliases:Map<String, CompilerType> = [];
+	final resolvedAliases:Map<String, CompilerType>;
 
 	/** Typedefs of anonymous structures whose fields are being resolved, by alias name and type arguments. */
 	final openStructures:Map<String, OpenStructure> = [];

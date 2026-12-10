@@ -93,8 +93,10 @@ class BodyTyper implements BodyTyping {
 		session.leaveBody(body);
 
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
-			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String) {
-		this.session = new TypingSession(externals, specializations, nativeAbiTarget);
+			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String,
+			?existingSession:TypingSession) {
+		this.session = existingSession != null ? existingSession : new TypingSession(externals, specializations,
+			nativeAbiTarget);
 		// A `@:to` function is called as the abstract's other instance methods are, in the body being typed.
 		this.conversionResolver = new ConversionResolver(session,
 			(receiver, method, span) -> callResolver.typeAbstractAccessorCall(receiver, method, [], span,
@@ -113,6 +115,10 @@ class BodyTyper implements BodyTyping {
 			anonymousTypeRegistry, this);
 		this.statementTyper = new StatementTyper(session, this, closureTyper);
 	}
+
+	/** Creates a worker-local `BodyTyper` bound to an already-cloned worker `TypingSession`. */
+	public static function fromSession(session:TypingSession):BodyTyper
+		return new BodyTyper(null, null, null, session);
 
 	static final EMPTY_STRING_MAP:Map<String, String> = [];
 	static final EMPTY_CELLS:Map<compiler.types.TypedAst.TypedLocal, String> = [];

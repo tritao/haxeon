@@ -154,15 +154,17 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 */
 	final keys:DeclarationKeys;
 	final session:Null<TypingSession>;
-	final typing:Null<DeclarationTyping>;
+	var typing:Null<DeclarationTyping>;
 	final program:compiler.syntax.Ast.AstProgram;
 	final classes:compiler.semantic.DeclarationTable<AstClass>;
 
-	/** The unannotated fields typed, being typed, failed or known, by key. */
-	final fields:Map<String, FieldState> = [];
+	final fields:Map<String, FieldState>;
 
 	/** The unannotated functions typed, being typed, failed or known, by key. */
-	final functions:Map<String, FunctionState> = [];
+	final functions:Map<String, FunctionState>;
+
+	/** Whether this table belongs to a parallel worker (all unannotated declarations are pre-forced; owner shapes are replayed on main). */
+	final isWorker:Bool;
 
 	/** The keys of the declarations whose initializers or bodies are being typed, outermost first. */
 	final forcing:Array<String> = [];
@@ -181,6 +183,9 @@ class DeclarationTypeTable implements DeclarationTypes {
 
 	/** The unannotated functions being typed, by key, for the span of a cycle diagnostic. */
 	final forcedFunctions:Map<String, AstFunction> = [];
+
+	/** Read-only parent function signatures consulted first on a worker clone. */
+	final parentFunctions:Null<Map<String, FunctionState>>;
 
 	/** The shapes of the owner specializations requested in this build, by name (`requestOwnerShape`). */
 	final ownerShapes:Map<String, compiler.types.TypedAst.TypedClass> = [];
@@ -207,17 +212,44 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 */
 	public function new(declared:DeclaredTypes, semantic:SemanticProgram,
 			defaultValueType:Null<AstExpression->Null<CompilerType>>, ?session:TypingSession,
-			?typing:DeclarationTyping, ?moduleKeys:Array<ModuleDeclarationKeys>, check:Bool = false) {
+			?typing:DeclarationTyping, ?moduleKeys:Array<ModuleDeclarationKeys>, check:Bool = false,
+			?workerParent:DeclarationTypeTable) {
 		this.declared = declared;
 		this.defaultValueType = defaultValueType;
 		this.session = session;
 		this.typing = typing;
+		this.isWorker = workerParent != null;
+		if (workerParent != null) {
+			this.program = workerParent.program;
+			this.classes = session == null ? workerParent.classes : session.declarations.classes;
+			this.fields = workerParent.fields;
+			this.functions = [];
+			this.parentFunctions = workerParent.functions;
+			this.keys = workerParent.keys.workerClone();
+			return;
+		}
 		this.program = semantic.program;
 		this.classes = semantic.declarations.classes;
+		this.fields = [];
+		this.functions = [];
+		this.parentFunctions = null;
 		keys = new DeclarationKeys(semantic, moduleKeys == null ? [] : moduleKeys);
 		if (check)
 			keys.check(semantic);
 	}
+
+	/**
+	 * A worker-local view of this table for parallel body typing. Requires all unannotated fields and functions to have been
+	 * pre-forced so `fields` and `functions` are strictly read-only during worker execution.
+	 */
+	public function workerClone(workerSession:TypingSession, workerDeclared:DeclaredTypes,
+			@:escaping workerDefaultValueType:Null<AstExpression->Null<CompilerType>>):DeclarationTypeTable
+		return new DeclarationTypeTable(workerDeclared, null, workerDefaultValueType, workerSession, null, null, false,
+			this);
+
+	/** Binds `typing` to a worker-cloned table so specialized generic functions can force their own signatures locally. */
+	public function bindTyping(typing:DeclarationTyping):Void
+		this.typing = typing;
 
 	/**
 	 * Makes the shape of owner specialization `request` once, when it is first requested in this build, and keeps it (ADR 0036): a
@@ -225,6 +257,8 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * changed; one being made is not asked for again by the owners it names (a field of its own type).
 	 */
 	public function requestOwnerShape(request:GenericOwnerRepresentation):Void {
+		if (isWorker)
+			return;
 		var typing = this.typing;
 		if (typing == null || ownerShapes.exists(request.name) || shaping.exists(request.name))
 			return;
@@ -566,8 +600,11 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * The signature the body of the unannotated function `fn` gives it, typing the body now if nothing has read it yet; null when the
 	 * body failed or is in a cycle. Read from its own body, it is the provisional signature, whose type variables the body fixes.
 	 */
-	function functionSignature(fn:AstFunction, key:String):Null<InferredSignature>
-		return switch functions.get(key) {
+	function functionSignature(fn:AstFunction, key:String):Null<InferredSignature> {
+		var state = functions.get(key);
+		if (state == null && parentFunctions != null)
+			state = parentFunctions.get(key);
+		return switch state {
 			case Typed(unit): unit.signature;
 			case Known(signature):
 				if (checkingSeeds && seeded.exists(key))
@@ -588,6 +625,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 					forceFunction(fn, key);
 				functionSignature(fn, key);
 		};
+	}
 
 	/**
 	 * `--check-reuse`: types the body of the seeded function `key` again, for its signature alone, and fails when the signature
@@ -624,7 +662,10 @@ class DeclarationTypeTable implements DeclarationTypes {
 			throw new InternalError('Function "${fn.name}" leaves nothing of its signature to its body');
 		if (!functions.exists(key))
 			forceFunction(fn, key);
-		return switch functions.get(key) {
+		var state = functions.get(key);
+		if (state == null && parentFunctions != null)
+			state = parentFunctions.get(key);
+		return switch state {
 			case Typed(unit): unit;
 			case Failed: null;
 			case state: throw new InternalError('Function "$key" reaches its slot as $state');

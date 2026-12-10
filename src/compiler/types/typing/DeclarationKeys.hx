@@ -180,7 +180,9 @@ class ModuleDeclarationKeys {
  * a function given its new body), found by a walk of the program's declarations that skips every one a module holds.
  */
 class DeclarationKeys {
-	final modules = new ObjectMap<SourceFile, ModuleDeclarationKeys>();
+	final modules:ObjectMap<SourceFile, ModuleDeclarationKeys>;
+	final parentOwn:Null<ObjectMap<AstFunction, DeclarationKey>>;
+	final parentLookedUp:Null<ObjectMap<AstFunction, DeclarationKey>>;
 
 	/**
 	 * The keys of the functions no module's keys hold: those the semantic program made or kept from an earlier canonicalization, and
@@ -196,14 +198,31 @@ class DeclarationKeys {
 
 	final none = new DeclarationKey(null, null);
 
-	public function new(semantic:SemanticProgram, moduleKeys:Array<ModuleDeclarationKeys>) {
+	public function new(semantic:SemanticProgram, moduleKeys:Array<ModuleDeclarationKeys>, ?parent:DeclarationKeys) {
 		this.semantic = semantic;
+		if (parent != null) {
+			modules = parent.modules;
+			parentOwn = parent.own;
+			parentLookedUp = parent.lookedUp;
+			ownMade = true;
+			return;
+		}
+		modules = new ObjectMap<SourceFile, ModuleDeclarationKeys>();
+		parentOwn = null;
+		parentLookedUp = null;
 		for (module in moduleKeys) {
 			var file = module.file;
 			if (file != null)
 				modules.set(file, module);
 		}
 		makeOwn();
+	}
+
+	/** A worker-local view sharing the immutable module keys and reading parent caches read-only. */
+	public function workerClone():DeclarationKeys {
+		if (!ownMade)
+			makeOwn();
+		return new DeclarationKeys(semantic, [], this);
 	}
 
 	/** Makes the keys no module's keys hold (`own`). */
@@ -283,6 +302,16 @@ class DeclarationKeys {
 		known = own.get(fn);
 		if (known != null)
 			return known;
+		if (parentLookedUp != null) {
+			known = parentLookedUp.get(fn);
+			if (known != null)
+				return known;
+		}
+		if (parentOwn != null) {
+			known = parentOwn.get(fn);
+			if (known != null)
+				return known;
+		}
 		var module = modules.get(fn.span.file.origin), found = module == null ? null : module.find(fn);
 		known = found == null ? none : found;
 		lookedUp.set(fn, known);

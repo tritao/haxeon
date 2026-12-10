@@ -145,7 +145,7 @@ class KeyPathTyping {
 			case TInstance(NominalKind.Class, owner, _) if (session.signatures.exists(owner + ".new")): owner + ".new";
 			default: session.currentContext.functionName;
 		};
-		session.keyPaths.definitions.set(name, {
+		session.keyPaths.setDefinition(name, {
 			name: name,
 			root: root,
 			value: value,

@@ -29,6 +29,12 @@ class GenericSpecializationRegistry {
 		return result;
 	}
 
+	/** Merges all entries from `other` into this registry (entries are deterministic by key). */
+	public function mergeFrom(other:GenericSpecializationRegistry):Void
+		for (key => name in other.names)
+			if (!names.exists(key))
+				names.set(key, name);
+
 	public function exportState():Bytes {
 		var keys = [for (key in names.keys()) key];
 		keys.sort(Reflect.compare);

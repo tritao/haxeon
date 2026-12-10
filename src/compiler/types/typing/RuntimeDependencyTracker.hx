@@ -19,6 +19,12 @@ class RuntimeDependencyTracker {
 		targets.names.set(target, true);
 	}
 
+	public function mergeInto(target:RuntimeDependencyTracker):Void {
+		for (functionName => targets in dependencies)
+			for (name in targets.names.keys())
+				target.record(functionName, name);
+	}
+
 	public function ordered():Array<{
 		var functionName:String;
 		var target:String;

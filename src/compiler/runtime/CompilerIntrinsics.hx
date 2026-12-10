@@ -12,15 +12,11 @@ class CompilerIntrinsics {
 		Whether intrinsic `name` only reads its operands or allocates fresh values, as its definition says (`pureNative`).
 		Calls that can reach user code (`__std_string` and `__dynamic_equal` may run `toString` or comparisons) are not.
 	**/
-	public static function isPure(name:String):Bool {
-		var names = pureNames;
-		if (names == null)
-			pureNames = names = [for (definition in definitions()) if (definition.pure) definition.native.name => true];
-		return name == compiler.ir.names.IrReferenceIdentity.NAME || names.exists(name);
-	}
+	public static function isPure(name:String):Bool
+		return name == compiler.ir.names.IrReferenceIdentity.NAME || pureNames.exists(name);
 
-	@:processWide("a cache of the intrinsic definitions, which never change")
-	static var pureNames:Null<Map<String, Bool>> = null;
+	static final pureNames:Map<String, Bool> =
+		[for (definition in definitions()) if (definition.pure) definition.native.name => true];
 
 	/** Immutable native definitions shared by compiler snapshots and services. */
 	public static function configuration():Array<NativeFunction>
