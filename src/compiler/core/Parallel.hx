@@ -55,4 +55,61 @@ class Parallel {
 		if (thrown != null)
 			throw thrown;
 	}
+
+	/**
+	 * Like `forEach`, but creates one per-worker state via `makeState()` (dropped when the worker finishes, never pinned in TLS)
+	 * and claims work in chunks of `chunk` indices to reduce lock contention.
+	 */
+	public static function forEachWith<S>(count:Int, threads:Int, @:escaping makeState:() -> S,
+			@:escaping work:(Int, S) -> Void, chunk = 32):Void {
+		if (count <= 0)
+			return;
+		if (chunk < 1)
+			chunk = 1;
+		if (threads > count)
+			threads = count;
+		if (threads <= 1) {
+			var state = makeState();
+			for (index in 0...count)
+				work(index, state);
+			return;
+		}
+		var next = 0, failure:Null<haxe.Exception> = null, mutex = new Mutex(), finished = new Lock();
+		function take():Int {
+			mutex.acquire();
+			var start = failure == null && next < count ? next : -1;
+			if (start >= 0)
+				next = start + chunk < count ? start + chunk : count;
+			mutex.release();
+			return start;
+		}
+		function run():Void {
+			var state = makeState();
+			var start = take();
+			while (start >= 0) {
+				var end = start + chunk < count ? start + chunk : count;
+				try {
+					for (index in start...end)
+						work(index, state);
+				} catch (error:haxe.Exception) {
+					mutex.acquire();
+					if (failure == null)
+						failure = error;
+					mutex.release();
+				}
+				start = take();
+			}
+		}
+		for (_ in 1...threads)
+			Thread.create(() -> {
+				run();
+				finished.release();
+			});
+		run();
+		for (_ in 1...threads)
+			finished.wait();
+		var thrown = failure;
+		if (thrown != null)
+			throw thrown;
+	}
 }

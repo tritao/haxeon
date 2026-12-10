@@ -57,7 +57,7 @@ class IrFunctionStages {
 	 */
 	static inline final PARALLEL_MIN_FUNCTIONS = 64;
 
-	static function irThreads():Int {
+	public static function irThreads():Int {
 		var configured = Sys.getEnv("HAXEON_IR_THREADS");
 		if (configured != null && configured.length > 0) {
 			var parsed = Std.parseInt(configured);

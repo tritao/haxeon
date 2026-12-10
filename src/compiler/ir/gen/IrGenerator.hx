@@ -183,9 +183,9 @@ class IrGenerator {
 	 * The program's objects by name, and those with a selected native layout (flat records copied as RawPtr aggregates); see
 	 * `withObjects`. A function's field accesses read its classes' layouts from them (`IrLocalsBuilder.fieldGet`).
 	 */
-	final inlineValueObjects:Map<String, IrObject> = [];
+	var inlineValueObjects:Map<String, IrObject> = [];
 
-	final flatValueObjects:Map<String, IrObject> = [];
+	var flatValueObjects:Map<String, IrObject> = [];
 
 	/**
 	 * `facts.genericOwnerAlias` by type, "" for none: generation asks per map operation and per type it lowers. The generator's own,
@@ -195,6 +195,14 @@ class IrGenerator {
 
 	/** The state of the function being generated; a fresh one per function (see `generateBody`). */
 	var scratch = new FunctionScratch(false);
+
+	/** A worker-local clone sharing read-only `facts`, `profile`, and object maps with fresh per-worker scratch. */
+	public function workerClone():IrGenerator {
+		var clone = new IrGenerator(facts, profile);
+		clone.inlineValueObjects = inlineValueObjects;
+		clone.flatValueObjects = flatValueObjects;
+		return clone;
+	}
 
 	/** Releases ephemeral lowering scratch once all functions have been generated; `facts` and `profile` stay intact. */
 	public function releaseScratch():Void {

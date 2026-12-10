@@ -1716,7 +1716,35 @@ class FrontendCompilation {
 			publishOrder = publishOrder.copy();
 			publishOrder.reverse();
 		}
-		for (fn in publishOrder) {
+		var preGenerated:Null<Array<Null<IrFunction>>> = null,
+			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		if (lowerToIr && threads > 1 && publishOrder.length >= 64) {
+			var pending:Array<Int> = [];
+			for (pos in 0...publishOrder.length) {
+				var fn = publishOrder[pos];
+				if (fn.releasedReaches != null)
+					continue;
+				var module = resolveFunctionModule(fn, owners, typedByName, null, typedNew.classes),
+					current:ModuleState = context.state.modules.get(module),
+					unit = current == null ? null : current.units.get(fn.name);
+				if (unit != null && unit.typed == fn && !unit.irPending && unit.ir != null)
+					continue;
+				pending.push(pos);
+			}
+			if (pending.length >= 64) {
+				var generatedIr:Array<Null<IrFunction>> = [];
+				generatedIr.resize(publishOrder.length);
+				compiler.core.Parallel.forEachWith(pending.length, threads, () -> generator.workerClone(),
+					(index, worker) -> {
+						checkCancelled(token);
+						var pos = pending[index];
+						generatedIr[pos] = worker.generateFunction(publishOrder[pos]);
+					});
+				preGenerated = generatedIr;
+			}
+		}
+		for (pos in 0...publishOrder.length) {
+			var fn = publishOrder[pos];
 			checkCancelled(token);
 			checkLambdaOrigin(fn);
 			var generated = generatedFunctions.exists(fn.name),
@@ -1771,7 +1799,9 @@ class FrontendCompilation {
 				// Typed to the very function the module holds (a helper kept as the last build made it): its IR is the one it has.
 				if (held == fn && previous != null)
 					continue;
-				var ir = fn.releasedReaches == null ? generator.generateFunction(fn) : releasedIr(generation, fn),
+				var pre = preGenerated == null ? null : preGenerated[pos],
+					ir = pre != null ? pre : fn.releasedReaches == null
+						? generator.generateFunction(fn) : releasedIr(generation, fn),
 					key = ir.symbol.id,
 					kept = generation.kept(key);
 				if (releasesBodies && fn.releasedReaches == null)
