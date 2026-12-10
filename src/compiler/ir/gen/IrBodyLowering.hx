@@ -68,7 +68,7 @@ private typedef BodyFlatProjection = {
  * Every statement and expression kind lowers directly from `TypedBody`'s flat integer/byte columns
  * with zero AST reconstruction.
  */
-@:allow(compiler.ir.gen.IrGenerator)
+@:allow(compiler.ir.gen)
 class IrBodyLowering {
 	public static function lowerRoot(gen:IrGenerator, body:TypedBody, builder:IrLocalsBuilder,
 			localTypes:IrLocalTypes, scopeEnd:Int):Void {
@@ -215,29 +215,29 @@ class IrBodyLowering {
 						&& gen.isNullableValueType(innerType)):
 						var local = body.locals[body.exprArg0At(inner)];
 						{
-							ownerKind: 2,
-							ownerExpr: TypedExprId.NONE,
-							ownerLocal: local,
-							ownerIrType: null,
-							ownerCellClass: gen.scratch.cells.get(local) ?? "",
-							ownerCaptureName: null,
-							field: "value",
-							path: [],
-							checkedDepth: -1
+							ownerKind:2,
+								ownerExpr:TypedExprId.NONE,
+								ownerLocal:local,
+								ownerIrType:null,
+								ownerCellClass:gen.scratch.cells.get(local) ?? "",
+								ownerCaptureName:null,
+								field:"value",
+								path:[],
+								checkedDepth:-1
 						};
 					case KCaptured if (gen.scratch.cellCaptures.exists(body.strings[body.exprArg0At(inner)])
 						&& gen.isNullableValueType(innerType)):
 						var name = body.strings[body.exprArg0At(inner)];
 						{
-							ownerKind: 3,
-							ownerExpr: TypedExprId.NONE,
-							ownerLocal: null,
-							ownerIrType: null,
-							ownerCellClass: gen.captureCell(name),
-							ownerCaptureName: name,
-							field: "value",
-							path: [],
-							checkedDepth: -1
+							ownerKind:3,
+								ownerExpr:TypedExprId.NONE,
+								ownerLocal:null,
+								ownerIrType:null,
+								ownerCellClass:gen.captureCell(name),
+								ownerCaptureName:name,
+								field:"value",
+								path:[],
+								checkedDepth:-1
 						};
 					case KField if (gen.isNullableValueType(innerType)):
 						var ownerId:TypedExprId = body.exprArg0At(inner);
@@ -287,7 +287,10 @@ class IrBodyLowering {
 	}
 
 	static function prepareBodyOptionalFieldPlace(gen:IrGenerator, body:TypedBody, place:BodyOptionalFieldPlace,
-			builder:IrLocalsBuilder, localTypes:IrLocalTypes):{local:TypedLocal, type:IrType} {
+			builder:IrLocalsBuilder, localTypes:IrLocalTypes):{
+				local:TypedLocal,
+				type:IrType
+			} {
 		var ownerVal:IrValue = switch place.ownerKind {
 			case 0: lowerExpr(gen, body, place.ownerExpr, builder, localTypes);
 			case 1:
@@ -406,7 +409,7 @@ class IrBodyLowering {
 				case TNullable(inner): inner;
 				default: place.elementType;
 			},
-			rootLocal = new TypedLocal('$' + 'array-place-binding:${gen.scratch.arrayValuePlaceSerial++}');
+				rootLocal = new TypedLocal('$' + 'array-place-binding:${gen.scratch.arrayValuePlaceSerial++}');
 		var previous = builder.beginGenerated(IrGenerator.ArrayValuePlaceReason);
 		var root = gen.elementGet(builder, arrVal, idxVal, rootType);
 		builder.restoreSource(previous);
@@ -448,7 +451,10 @@ class IrBodyLowering {
 	}
 
 	static function nullableFieldComparedWithNullInBody(gen:IrGenerator, body:TypedBody, a:TypedExprId,
-			b:TypedExprId):Null<{owner:TypedExprId, field:String}> {
+			b:TypedExprId):Null<{
+				owner:TypedExprId,
+				field:String
+			}> {
 		var candidate:TypedExprId = isNullExpr(body, a) ? b : isNullExpr(body, b) ? a : TypedExprId.NONE;
 		if (candidate == TypedExprId.NONE || !gen.isNullableValueType(body.types[body.exprTypeAt(candidate)]))
 			return null;
@@ -984,10 +990,10 @@ class IrBodyLowering {
 						case TNullable(inner): inner;
 						default: arrayPlace.elementType;
 					},
-					rootClass = switch valueType {
-						case TInstance(NominalKind.Class, className, _): className;
-						default: throw new InternalError("Array value place requires a struct element");
-					},
+						rootClass = switch valueType {
+					case TInstance(NominalKind.Class, className, _): className;
+					default: throw new InternalError("Array value place requires a struct element");
+				},
 					rootObjectType = Obj(rootClass.name);
 				localTypes.set(arrayLocal, arrVal.type);
 				localTypes.set(indexLocal, idxVal.type);
@@ -1025,7 +1031,7 @@ class IrBodyLowering {
 					gen.elementSet(builder, builder.load(arrayLocal, arrVal.type),
 						builder.load(indexLocal, idxVal.type),
 						gen.sameIrType(rootType, rootObjectType) ? builder.load(rootObjectLocal,
-							rootObjectType) : builder.toDyn(builder.load(rootObjectLocal, rootObjectType), rootType));
+						rootObjectType) : builder.toDyn(builder.load(rootObjectLocal, rootObjectType), rootType));
 				}
 			} else if (projection == null && optionalPlace == null && copy != null && targetOwner != null
 				&& gen.sameIrType(gen.lowerType(valType), gen.lowerType(body.types[body.exprTypeAt(copy.value)]))) {
@@ -2699,12 +2705,14 @@ class IrBodyLowering {
 						var place = optionalFieldPlaceInBody(gen, body, nullableField.owner), present:IrValue;
 						if (place == null) {
 							var owner = lowerExpr(gen, body, nullableField.owner, builder, localTypes);
-							present = builder.fieldGet(owner, IrInlineValueLayout.slotName(nullableField.field, [], true),
+							present = builder.fieldGet(owner,
+								IrInlineValueLayout.slotName(nullableField.field, [], true),
 								Bool);
 						} else {
 							var owner = prepareBodyOptionalFieldPlace(gen, body, place, builder, localTypes);
 							present = builder.fieldGet(builder.load(owner.local, owner.type),
-								IrInlineValueLayout.slotName(place.field, place.path.concat([nullableField.field]), true),
+								IrInlineValueLayout.slotName(place.field, place.path.concat([nullableField.field]),
+								true),
 								Bool);
 						}
 						builder.equal(present, builder.constBool(false));
@@ -3649,14 +3657,15 @@ class IrBodyLowering {
 					case TNullable(element): element;
 					default: valType;
 				}, targetType))
-				return gen.wrapNarrow(lowerCastValue(gen, body, id, valId, valType, TInt, true, builder, localTypes),
+					return gen.wrapNarrow(lowerCastValue(gen, body, id, valId, valType, TInt, true, builder,
+					localTypes),
 					targetType, builder);
 			if ((switch targetType {
 				case TNativeScalar(name): gen.cLongBits(name) == 32;
 				default: false;
 			}) && !TypeRelations.equals(valType, targetType))
 				return gen.wrapNarrow(lowerCastValue(gen, body, id, valId, valType, TInt64, true, builder, localTypes),
-					targetType, builder);
+				targetType, builder);
 			if ((switch targetType {
 				case TNullable(TNativeScalar(name)): gen.cLongBits(name) == 32;
 				default: false;
@@ -3687,14 +3696,14 @@ class IrBodyLowering {
 					case TNullable(element): element;
 					default: valType;
 				}, targetType))
-				return gen.wrapNarrow(lowerCastFromSource(gen, body, id, source, valType, TInt, false, builder,
+					return gen.wrapNarrow(lowerCastFromSource(gen, body, id, source, valType, TInt, false, builder,
 					localTypes), targetType, builder);
 			if ((switch targetType {
 				case TNativeScalar(name): gen.cLongBits(name) == 32;
 				default: false;
 			}) && !TypeRelations.equals(valType, targetType))
 				return gen.wrapNarrow(lowerCastFromSource(gen, body, id, source, valType, TInt64, false, builder,
-					localTypes), targetType, builder);
+				localTypes), targetType, builder);
 			if ((switch targetType {
 				case TNullable(TNativeScalar(name)): gen.cLongBits(name) == 32;
 				default: false;
@@ -3881,17 +3890,17 @@ class IrBodyLowering {
 				case TIterator(_): true;
 				default: false;
 			},
-			keyType = walkKey != null ? walkKey : switch iterType {
-				case TArray(element): element;
-				case TIterator(element): element;
-				case TRange: TInt;
-				default: throw new InternalError("Array comprehension requires an array or iterator iterable");
-			},
+				keyType = walkKey != null ? walkKey : switch iterType {
+			case TArray(element): element;
+			case TIterator(element): element;
+			case TRange: TInt;
+			default: throw new InternalError("Array comprehension requires an array or iterator iterable");
+		},
 			inputType:IrType = iterator ? gen.lowerType(iterType) : Array(gen.lowerArrayElement(keyType)),
 			resultElement = switch exprType {
-				case TArray(element): element;
-				default: throw new InternalError("Array comprehension requires an array result");
-			},
+			case TArray(element): element;
+			default: throw new InternalError("Array comprehension requires an array result");
+		},
 			resultType:IrType = Array(gen.lowerArrayElement(resultElement));
 		localTypes.set(inputLocal, inputType);
 		localTypes.set(resultLocal, resultType);
@@ -3932,10 +3941,10 @@ class IrBodyLowering {
 			|| (condId != TypedExprId.NONE && containsLoopJumpInBody(body, condId));
 		var capacity = !iterator && condId == TypedExprId.NONE && !flattened && !jumps
 			? (isRange ? builder.load(rangeLengthLocal, I32)
-				: (walkKey != null && walkVal != null)
-					? gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
-						[builder.load(walkNames.map, mapIrType)], I32)
-					: builder.arraySize(builder.load(inputLocal, inputType)))
+			: (walkKey != null && walkVal != null)
+			? gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
+			[builder.load(walkNames.map, mapIrType)], I32)
+			: builder.arraySize(builder.load(inputLocal, inputType)))
 			: builder.constInt(0);
 		builder.store(resultLocal, gen.lowerArrayAllocation(builder, resultElement, capacity));
 		builder.store(indexLocal, builder.constInt(0));
@@ -4035,12 +4044,12 @@ class IrBodyLowering {
 				case TIterator(_): true;
 				default: false;
 			},
-			itemType = walkKey != null ? walkKey : switch iterType {
-				case TArray(element): element;
-				case TIterator(element): element;
-				case TRange: TInt;
-				default: throw new InternalError("Map comprehension requires an array or iterator iterable");
-			},
+				itemType = walkKey != null ? walkKey : switch iterType {
+			case TArray(element): element;
+			case TIterator(element): element;
+			case TRange: TInt;
+			default: throw new InternalError("Map comprehension requires an array or iterator iterable");
+		},
 			inputType:IrType = iterator ? gen.lowerType(iterType) : Array(gen.lowerArrayElement(itemType)),
 			resultKey:CompilerType = null,
 			resultVal:CompilerType = null;
@@ -4070,7 +4079,7 @@ class IrBodyLowering {
 		var loop = (containsLoopJumpInBody(body, keyExprId) || containsLoopJumpInBody(body, valExprId)
 			|| (condId != TypedExprId.NONE && containsLoopJumpInBody(body, condId)))
 			? gen.comprehensionLoop(new TypedLocal('$' + 'map-comprehension-break:$spanStart'), afterBlock, builder,
-				localTypes) : null;
+			localTypes) : null;
 		builder.jump(conditionBlock);
 		builder.select(conditionBlock);
 		if (walkKey != null && walkVal != null)

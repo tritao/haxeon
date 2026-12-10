@@ -37,8 +37,7 @@ private typedef IrDebugLocal = {
  */
 class IrLocalsBuilder implements IrInstructionBuilder {
 	/** Expressions and statements share the lexical loop targets of this function. */
-	@:allow(compiler.ir.gen.IrGenerator)
-	@:allow(compiler.ir.gen.IrBodyLowering)
+	@:allow(compiler.ir.gen)
 	final loopContexts:Array<IrLoopContext> = [];
 
 	/** The function's rows, written as they are emitted (`IrSsaScratch.rows`); blocks are numbered in the order they are made. */
