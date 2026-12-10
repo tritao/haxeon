@@ -993,6 +993,39 @@ Next if further cold store-mode reduction is needed: checkpointing `IrPipeline.t
 target-stage kinds and ~4,500 intermediate bodies while keeping `IrPipeline.assembly` walk/summary versions intact), and
 optional per-body LZ4 block compression (`portable.Lz4`, §6) to shrink disk footprint while keeping lazy per-body decoding.
 
+#### Slice F5: Per-module source `TypedDeclarations` (F5.1 landed, F5.2 handoff)
+
+F4.1 and F4.2 moved module graph resolution, `ProgramNames`, `StaticExtensionTable`, and `SessionState.executableEntryPoint`
+onto persisted `ModuleOutline`s so unchanged modules stay unparsed through `resolveGraph`. The remaining consumers that still
+require parsing and canonicalizing every module on restart are in `SemanticAssembly.run` and `FrontendCompilation.typeProgram`.
+
+**F5.1 as landed:**
+
+- `ModuleTypedDeclarations` (`src/compiler/types/TypedDeclarations.hx`) extracts per-module source-declared headers (`classes`
+  with field types, native layouts, and declaration-level method signatures without expression bodies; `enums` with case
+  parameter types; `interfaces` with bases and method signatures; and `natives`) from committed `TypedDeclarations` using
+  `ModuleOutline`. Generated classes and specializations stay in the session-wide `StoredDeclarations` record.
+- `StoredModules` persists each module's `ModuleTypedDeclarations` at the tail of its module record (`writeModule` /
+  `readModule`) so `restoreOutline` stays unchanged, restores it onto `ModuleState.typedDeclarations`, and verifies it under
+  `--check-reuse` in `FrontendCompilation.typeProgram` when no unit is invalidated.
+- Synthesized instance-initializer constructors appended only when a class body is typed are normalized out of the class header
+  (they live in `ModuleUnits`), keeping the module record digest identical across cold and restarted no-op builds.
+
+**F5.2 handoff (to reach `modules parsed: 0` on restart):**
+
+1. **`ProgramPurity` persistence:** `ProgramPurity.update` currently runs `solveAnew` over `ModuleState.canonical*` ASTs on
+   restart because `solvedAt < 0`. Persist per-module purity/no-return answers (and dependency entries) so unchanged restored
+   modules skip `PurityInference` without ASTs.
+2. **`DemandedBodies` and derived declarations:** For settled restored modules (`lastGoodRevision == revision` and no
+   invalidated unit), supply `owners`, `interfaceModules`, derived units (`ImplicitConstructors`, `InterfaceFieldAccessors`,
+   `InterfaceDefaults`), and `DemandedBodies` roots/members from `ModuleOutline` + `ModuleTypedDeclarations` + `ModuleUnits`
+   (replaying persisted `bodyReferences` on whole walks).
+3. **Skip canonicalization and declaration re-typing for unchanged restored modules:** Once (1) and (2) no longer read
+   `canonicalProgram` for settled restored modules, `SemanticAssembly.run` can skip `ensureParsed` and canonicalization for
+   unchanged restored modules, and `FrontendCompilation.typeProgram` can assemble `keptTyped` from restored
+   `ModuleTypedDeclarations` + `StoredDeclarations` (falling back to lazy per-module parse/canonicalization only for modules
+   edited or queried by an edited module's body typing).
+
 ## Consequences
 
 - An idle server exit, a crash and a one-shot build all start from the last build's results instead of from sources.

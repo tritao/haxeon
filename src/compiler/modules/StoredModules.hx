@@ -16,10 +16,20 @@ import compiler.query.WideDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.ScannedDependencies.StoredReferences;
 import compiler.types.DeclarationTypes.InferredSignature;
+import compiler.types.TypedAst.NativeConvention;
 import compiler.types.TypedAst.TypedAnonymous;
 import compiler.types.TypedAst.TypedClass;
+import compiler.types.TypedAst.TypedEnum;
+import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedAst.TypedInterface;
+import compiler.types.TypedAst.TypedInterfaceMethod;
+import compiler.types.TypedAst.TypedLocal;
+import compiler.types.TypedAst.TypedNative;
+import compiler.types.TypedAst.TypedNativeFieldLayout;
+import compiler.types.TypedAst.TypedNativeLayout;
 import compiler.types.TypedDeclarations;
+import compiler.types.TypedDeclarations.ModuleTypedDeclarations;
 
 /**
  * What typing made of each module, kept in the query store (ADR 0025, F3 c): the module's units (`ModuleUnits`) as released
@@ -90,7 +100,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			if (stored == null || stored.state == module)
 				continue;
 			var files = held();
-			if (digestOf(output -> writeModule(new ModuleRecordWriter(output, path -> files.get(path)), module, facts))
+			if (digestOf(output -> writeModule(output, path -> files.get(path), module, facts, declarations))
 				.same(stored.digest))
 				stored.state = module;
 		}
@@ -179,7 +189,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				continue;
 			output.text(name);
 			output.flag(true);
-			var digest = writeRecord(output, () -> writeModule(new ModuleRecordWriter(output, held), state, facts));
+			var digest = writeRecord(output, () -> writeModule(output, held, state, facts, declarations));
 			written.set(name, new WrittenRecord(state, digest));
 		}
 		for (name in removed) {
@@ -302,7 +312,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				continue;
 			var stored:Null<RestoredModule> = null;
 			try {
-				stored = readModule(new ModuleRecordReader(input, fileOf));
+				stored = readModule(input, fileOf);
 			} catch (_:StaleRecord) {}
 			if (stored == null || !complete(stored, state, facts))
 				continue;
@@ -344,6 +354,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		module.lastGoodRevision = module.revision;
 		if (module.outline == null)
 			module.outline = stored.outline;
+		module.typedDeclarations = stored.declarations;
 		module.staticExtensionKey = stored.staticExtensionKey;
 		module.inferredSignatures = stored.inferredSignatures;
 		module.declarationTypeDigests = stored.declarationTypeDigests;
@@ -353,13 +364,133 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		module.functionEdges = null;
 	}
 
+	/** `--check-reuse`: whether two `ModuleTypedDeclarations` encode identically under `files`. */
+	/** Structural equality on persisted source-declaration headers (independent of `Array<AnonymousField>` object sharing). */
+	public static function sameModuleDeclarations(left:ModuleTypedDeclarations, right:ModuleTypedDeclarations):Bool {
+		if (left.classes.length != right.classes.length || left.enums.length != right.enums.length
+			|| left.interfaces.length != right.interfaces.length || left.natives.length != right.natives.length)
+			return false;
+		for (i in 0...left.classes.length)
+			if (!sameSourceClass(left.classes[i], right.classes[i]))
+				return false;
+		for (i in 0...left.enums.length)
+			if (!sameSourceEnum(left.enums[i], right.enums[i]))
+				return false;
+		for (i in 0...left.interfaces.length)
+			if (!sameSourceInterface(left.interfaces[i], right.interfaces[i]))
+				return false;
+		for (i in 0...left.natives.length)
+			if (!sameSourceNative(left.natives[i], right.natives[i]))
+				return false;
+		return true;
+	}
+
+	static function sameTexts(left:Null<Array<String>>, right:Null<Array<String>>):Bool {
+		if (left == null || right == null)
+			return left == null && right == null;
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i] != right[i])
+				return false;
+		return true;
+	}
+
+	static function sameTypes(left:Array<compiler.types.Type.CompilerType>,
+			right:Array<compiler.types.Type.CompilerType>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (!compiler.types.TypeRelations.equals(left[i], right[i]))
+				return false;
+		return true;
+	}
+
+	static function sameSpan(left:compiler.core.Source.SourceSpan, right:compiler.core.Source.SourceSpan):Bool
+		return left.start == right.start && left.end == right.end && left.file.path == right.file.path;
+
+	static function sameSourceClass(left:TypedClass, right:TypedClass):Bool {
+		if (left.name != right.name || !sameTexts(left.genericParameters, right.genericParameters)
+			|| left.isValue != right.isValue || left.isFlat != right.isFlat || left.isPortable != right.isPortable
+			|| left.isNativeValue != right.isNativeValue || left.base != right.base
+			|| !sameTexts(left.interfaces, right.interfaces) || left.fields.length != right.fields.length
+			|| left.nativeLayouts.length != right.nativeLayouts.length || !sameSpan(left.span, right.span))
+			return false;
+		for (i in 0...left.fields.length) {
+			var lf = left.fields[i], rf = right.fields[i];
+			if (lf.name != rf.name || !compiler.types.TypeRelations.equals(lf.type, rf.type)
+				|| lf.isDynamicMethod != rf.isDynamicMethod || lf.readAccess != rf.readAccess
+				|| lf.writeAccess != rf.writeAccess || lf.isStatic != rf.isStatic || lf.isInline != rf.isInline
+				|| lf.isFinal != rf.isFinal || !sameSpan(lf.span, rf.span))
+				return false;
+		}
+		var lm = [for (m in left.methods) if (!isSynthesizedFieldConstructor(left, m)) m],
+			rm = [for (m in right.methods) if (!isSynthesizedFieldConstructor(right, m)) m];
+		if (lm.length != rm.length)
+			return false;
+		for (i in 0...lm.length) {
+			var a = lm[i], b = rm[i];
+			if (a.name != b.name || a.owner != b.owner || a.isStatic != b.isStatic || a.isConstructor != b.isConstructor
+				|| a.dispatchEntry != b.dispatchEntry || a.arguments.length != b.arguments.length
+				|| !compiler.types.TypeRelations.equals(a.result, b.result) || !sameSpan(a.span, b.span))
+				return false;
+			for (ai in 0...a.arguments.length) {
+				var la = a.arguments[ai], ra = b.arguments[ai];
+				if ((la.local.sourceName ?? la.local.text) != (ra.local.sourceName ?? ra.local.text)
+					|| !compiler.types.TypeRelations.equals(la.type, ra.type))
+					return false;
+			}
+		}
+		return true;
+	}
+
+	static function sameSourceEnum(left:TypedEnum, right:TypedEnum):Bool {
+		if (left.name != right.name || (left.isRecursive ?? false) != (right.isRecursive ?? false)
+			|| (left.equatable ?? false) != (right.equatable ?? false)
+			|| (left.hashable ?? false) != (right.hashable ?? false) || left.cases.length != right.cases.length
+			|| !sameSpan(left.span, right.span))
+			return false;
+		for (i in 0...left.cases.length) {
+			var lc = left.cases[i], rc = right.cases[i];
+			if (lc.name != rc.name || !sameTypes(lc.params, rc.params) || !sameSpan(lc.span, rc.span))
+				return false;
+		}
+		return true;
+	}
+
+	static function sameSourceInterface(left:TypedInterface, right:TypedInterface):Bool {
+		if (left.name != right.name || !sameTexts(left.bases, right.bases)
+			|| left.methods.length != right.methods.length)
+			return false;
+		for (i in 0...left.methods.length) {
+			var lm = left.methods[i], rm = right.methods[i];
+			if (lm.name != rm.name || !sameTypes(lm.arguments, rm.arguments)
+				|| !compiler.types.TypeRelations.equals(lm.result, rm.result))
+				return false;
+		}
+		return true;
+	}
+
+	static function sameSourceNative(left:TypedNative, right:TypedNative):Bool
+		return left.name == right.name && left.library == right.library && left.symbol == right.symbol
+			&& sameTypes(left.arguments, right.arguments)
+			&& compiler.types.TypeRelations.equals(left.result, right.result) && switch [
+				left.convention,
+				right.convention
+			] {
+				case [HashLinkNative, HashLinkNative]: true;
+				case [CNative(ls, lb), CNative(rs, rb)]: ls == rs && lb == rb;
+				default: false;
+			};
+
 	/**
 	 * The units written are those with IR (a unit without, typed by a build that did not lower it, is typed again), and the bodies
 	 * typed and dropped since (`ModuleUnit.typedBody` alone).
 	 */
-	static function writeModule(writer:ModuleRecordWriter, state:ModuleState,
-			facts:Null<compiler.semantic.DeclarationFacts>):Void {
-		var output = writer.output;
+	static function writeModule(output:QueryStoreWriter, @:escaping held:String->Null<SourceFile>, state:ModuleState,
+			facts:Null<compiler.semantic.DeclarationFacts>,
+			declarations:Null<TypedDeclarations>):Void {
+		var writer = new ModuleRecordWriter(output, held);
 		output.scalar(state.source.contentHash());
 		output.scalar(state.source.secondContentHash());
 		output.count(state.source.bytes.length);
@@ -456,10 +587,16 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				}
 			}
 		}
+		var moduleDeclarations = ModuleTypedDeclarations.forModule(state.name, state.outline, declarations)
+			?? state.typedDeclarations;
+		// Separate writer so anonymous-type back-references do not depend on whether `units` were restored or freshly typed.
+		writeModuleDeclarations(new ModuleRecordWriter(output, held), moduleDeclarations);
 	}
 
-	static function readModule(reader:ModuleRecordReader):RestoredModule {
-		var input = reader.input, outline = ModuleOutline.read(input), staticExtensionKey = input.text();
+	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>):RestoredModule {
+		var reader = new ModuleRecordReader(input, fileOf),
+			outline = ModuleOutline.read(input),
+			staticExtensionKey = input.text();
 		var units:Array<RestoredUnit> = [];
 		for (_ in 0...input.count()) {
 			var name = input.text(), typedBody = input.flag();
@@ -520,9 +657,352 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			}]];
 			structures = new ModuleStructures(structureUnits, types);
 		}
-		return new RestoredModule(outline, staticExtensionKey, units, inferredSignatures, declarationTypeDigests,
-			typingWarnings, bodyReferences, structures);
+		var moduleDeclarations = readModuleDeclarations(new ModuleRecordReader(input, fileOf));
+		return new RestoredModule(outline, moduleDeclarations, staticExtensionKey, units, inferredSignatures,
+			declarationTypeDigests, typingWarnings, bodyReferences, structures);
 	}
+
+	static function writeModuleDeclarations(writer:ModuleRecordWriter,
+			declarations:Null<ModuleTypedDeclarations>):Void {
+		var output = writer.output;
+		output.flag(declarations != null);
+		if (declarations == null)
+			return;
+		output.count(declarations.classes.length);
+		for (entry in declarations.classes)
+			writeSourceClass(writer, entry);
+		output.count(declarations.enums.length);
+		for (entry in declarations.enums)
+			writeSourceEnum(writer, entry);
+		output.count(declarations.interfaces.length);
+		for (entry in declarations.interfaces)
+			writeSourceInterface(writer, entry);
+		output.count(declarations.natives.length);
+		for (entry in declarations.natives)
+			writeSourceNative(writer, entry);
+	}
+
+	static function readModuleDeclarations(reader:ModuleRecordReader):Null<ModuleTypedDeclarations> {
+		var input = reader.input;
+		if (!input.flag())
+			return null;
+		var classes = [for (_ in 0...input.count()) readSourceClass(reader)];
+		var enums = [for (_ in 0...input.count()) readSourceEnum(reader)];
+		var interfaces = [for (_ in 0...input.count()) readSourceInterface(reader)];
+		var natives = [for (_ in 0...input.count()) readSourceNative(reader)];
+		return new ModuleTypedDeclarations(classes, enums, interfaces, natives);
+	}
+
+	static function isSynthesizedFieldConstructor(entry:TypedClass, method:TypedFunction):Bool
+		return method.isConstructor && method.arguments.length == 0 && method.span.start == entry.span.start
+			&& method.span.end == entry.span.end && method.span.file.origin == entry.span.file.origin;
+
+	static function writeSourceClass(writer:ModuleRecordWriter, entry:TypedClass):Void {
+		var output = writer.output;
+		output.text(entry.name);
+		var parameters = entry.genericParameters;
+		output.flag(parameters != null);
+		if (parameters != null)
+			writer.texts(parameters);
+		output.flag(entry.isValue);
+		output.flag(entry.isFlat);
+		output.flag(entry.isPortable);
+		output.flag(entry.isNativeValue);
+		output.count(entry.nativeLayouts.length);
+		for (layout in entry.nativeLayouts) {
+			output.text(layout.target);
+			output.count(layout.size);
+			output.count(layout.alignment);
+			output.count(layout.fields.length);
+			for (field in layout.fields) {
+				output.text(field.name);
+				output.count(field.offset);
+				output.count(field.size);
+				output.count(field.alignment);
+			}
+		}
+		writer.optionalText(entry.base);
+		writer.texts(entry.interfaces);
+		output.count(entry.fields.length);
+		for (field in entry.fields) {
+			output.text(field.name);
+			writer.types.type(field.type);
+			writeOptionalFlag(output, field.isDynamicMethod);
+			writeAccess(output, field.readAccess);
+			writeAccess(output, field.writeAccess);
+			output.flag(field.isStatic);
+			output.flag(field.isInline);
+			output.flag(field.isFinal);
+			writer.span(field.span);
+			var fieldWarnings = field.warnings;
+			writer.diagnostics(fieldWarnings == null || fieldWarnings.length == 0 ? null : fieldWarnings);
+		}
+		var methods = [
+			for (method in entry.methods)
+				if (!isSynthesizedFieldConstructor(entry, method)) method
+		];
+		output.count(methods.length);
+		for (method in methods)
+			writeMethodSignature(writer, method);
+		writer.span(entry.span);
+	}
+
+	static function readSourceClass(reader:ModuleRecordReader):TypedClass {
+		var input = reader.input;
+		var name = input.text(),
+			parameters = input.flag() ? reader.texts() : null,
+			isValue = input.flag(),
+			isFlat = input.flag(),
+			isPortable = input.flag(),
+			isNativeValue = input.flag();
+		var nativeLayouts:Array<TypedNativeLayout> = [for (_ in 0...input.count()) {
+			var target = input.text(), size = input.count(), alignment = input.count();
+			var layoutFields:Array<TypedNativeFieldLayout> = [for (_ in 0...input.count()) {
+				var fieldName = input.text(), offset = input.count(), fieldSize = input.count();
+				{
+					name:fieldName,
+						offset:offset,
+						size:fieldSize,
+						alignment:input.count()
+				};
+			}];
+			{
+				target:target,
+					size:size,
+					alignment:alignment,
+					fields:layoutFields
+			};
+		}];
+		var base = reader.optionalText(), interfaces = reader.texts();
+		var fields:Array<TypedField> = [for (_ in 0...input.count()) {
+			var fieldName = input.text(),
+				type = reader.types.type(),
+				isDynamicMethod = readOptionalFlag(input),
+				readMode = readAccess(input),
+				writeMode = readAccess(input),
+				isStatic = input.flag(),
+				isInline = input.flag(),
+				isFinal = input.flag(),
+				at = reader.span(),
+				warnings = reader.diagnostics();
+			{
+				name:fieldName,
+					metadata:[],
+					type:type,
+					initializer:null,
+					inlineValue:null,
+					isDynamicMethod:isDynamicMethod,
+					readAccess:readMode,
+					writeAccess:writeMode,
+					isStatic:isStatic,
+					isInline:isInline,
+					isFinal:isFinal,
+					span:at,
+					warnings:warnings
+			};
+		}];
+		var methods = [for (_ in 0...input.count()) readMethodSignature(reader)];
+		return {
+			name: name,
+			genericParameters: parameters,
+			isValue: isValue,
+			isFlat: isFlat,
+			isPortable: isPortable,
+			isNativeValue: isNativeValue,
+			nativeLayouts: nativeLayouts,
+			base: base,
+			interfaces: interfaces,
+			fields: fields,
+			methods: methods,
+			span: reader.span()
+		};
+	}
+
+	static function writeMethodSignature(writer:ModuleRecordWriter, fn:TypedFunction):Void {
+		var output = writer.output;
+		output.text(fn.name);
+		writer.optionalText(fn.owner);
+		output.flag(fn.isStatic);
+		output.flag(fn.isConstructor);
+		output.count(fn.arguments.length);
+		for (argument in fn.arguments) {
+			output.text(argument.local.sourceName ?? argument.local.text);
+			writer.types.type(argument.type);
+		}
+		writer.types.type(fn.result);
+		writer.optionalText(fn.dispatchEntry);
+		writer.span(fn.span);
+	}
+
+	static function readMethodSignature(reader:ModuleRecordReader):TypedFunction {
+		var input = reader.input;
+		var name = input.text(),
+			owner = reader.optionalText(),
+			isStatic = input.flag(),
+			isConstructor = input.flag();
+		var arguments:Array<compiler.types.TypedAst.TypedArgument> = [for (_ in 0...input.count()) {
+			var text = input.text();
+			{
+				local:new TypedLocal(text), type:reader.types.type()
+			};
+		}];
+		var result = reader.types.type(), dispatchEntry = reader.optionalText(), at = reader.span();
+		return {
+			name: name,
+			role: UserFunction,
+			owner: owner,
+			isStatic: isStatic,
+			isConstructor: isConstructor,
+			arguments: arguments,
+			result: result,
+			dispatchEntry: dispatchEntry,
+			statements: [],
+			cells: [],
+			cellCaptures: [],
+			span: at
+		};
+	}
+
+	static function writeSourceEnum(writer:ModuleRecordWriter, entry:TypedEnum):Void {
+		var output = writer.output;
+		output.text(entry.name);
+		output.flag(entry.isRecursive ?? false);
+		output.flag(entry.equatable ?? false);
+		output.flag(entry.hashable ?? false);
+		output.count(entry.cases.length);
+		for (caseDecl in entry.cases) {
+			output.text(caseDecl.name);
+			writer.types.types(caseDecl.params);
+			writer.span(caseDecl.span);
+		}
+		writer.span(entry.span);
+	}
+
+	static function readSourceEnum(reader:ModuleRecordReader):TypedEnum {
+		var input = reader.input;
+		var name = input.text(),
+			isRecursive = input.flag(),
+			equatable = input.flag(),
+			hashable = input.flag();
+		var cases:Array<compiler.types.TypedAst.TypedEnumCase> = [for (_ in 0...input.count()) {
+			var caseName = input.text(), params = reader.types.types();
+			{
+				name:caseName,
+					metadata:[],
+					params:params,
+					span:reader.span()
+			};
+		}];
+		return {
+			name: name,
+			isRecursive: isRecursive,
+			equatable: equatable,
+			hashable: hashable,
+			metadata: [],
+			cases: cases,
+			span: reader.span()
+		};
+	}
+
+	static function writeSourceInterface(writer:ModuleRecordWriter, entry:TypedInterface):Void {
+		var output = writer.output;
+		output.text(entry.name);
+		writer.texts(entry.bases);
+		output.count(entry.methods.length);
+		for (method in entry.methods) {
+			output.text(method.name);
+			writer.types.types(method.arguments);
+			writer.types.type(method.result);
+		}
+	}
+
+	static function readSourceInterface(reader:ModuleRecordReader):TypedInterface {
+		var input = reader.input;
+		var name = input.text(), bases = reader.texts();
+		var methods:Array<TypedInterfaceMethod> = [for (_ in 0...input.count()) {
+			var methodName = input.text(), arguments = reader.types.types();
+			{
+				name:methodName,
+					arguments:arguments,
+					result:reader.types.type()
+			};
+		}];
+		return {
+			name: name,
+			bases: bases,
+			methods: methods
+		};
+	}
+
+	static function writeSourceNative(writer:ModuleRecordWriter, entry:TypedNative):Void {
+		var output = writer.output;
+		output.text(entry.name);
+		output.text(entry.library);
+		output.text(entry.symbol);
+		writer.types.types(entry.arguments);
+		writer.types.type(entry.result);
+		switch entry.convention {
+			case HashLinkNative:
+				output.flag(false);
+			case CNative(signature, blocking):
+				output.flag(true);
+				output.text(signature);
+				output.flag(blocking);
+		}
+	}
+
+	static function readSourceNative(reader:ModuleRecordReader):TypedNative {
+		var input = reader.input;
+		var name = input.text(),
+			library = input.text(),
+			symbol = input.text(),
+			arguments = reader.types.types(),
+			result = reader.types.type();
+		var convention = input.flag() ? {
+			var signature = input.text();
+			NativeConvention.CNative(signature, input.flag());
+		} : NativeConvention.HashLinkNative;
+		return {
+			name: name,
+			library: library,
+			symbol: symbol,
+			arguments: arguments,
+			result: result,
+			convention: convention
+		};
+	}
+
+	static function writeOptionalFlag(output:QueryStoreWriter, value:Null<Bool>):Void
+		output.scalar(value == null ? 2 : value ? 1 : 0);
+
+	static function readOptionalFlag(input:QueryStoreReader):Null<Bool>
+		return switch input.scalar() {
+			case 0: false;
+			case 1: true;
+			case _: null;
+		};
+
+	static function writeAccess(output:QueryStoreWriter, value:Null<compiler.syntax.Ast.AstFieldAccess>):Void
+		output.scalar(value == null ? -1 : switch value {
+			case DefaultAccess: 0;
+			case NullAccess: 1;
+			case NeverAccess: 2;
+			case GetAccess: 3;
+			case SetAccess: 4;
+			case DynamicAccess: 5;
+		});
+
+	static function readAccess(input:QueryStoreReader):Null<compiler.syntax.Ast.AstFieldAccess>
+		return switch input.scalar() {
+			case -1: null;
+			case 0: DefaultAccess;
+			case 1: NullAccess;
+			case 2: NeverAccess;
+			case 3: GetAccess;
+			case 4: SetAccess;
+			case 5: DynamicAccess;
+			case _: throw new compiler.core.InternalError("invalid field access in a module declaration record");
+		};
 
 	/**
 	 * The declarations retention takes from the last build (`FrontendCompilation.retainedFromPrevious`): the classes and enums no
@@ -721,6 +1201,7 @@ private class RestoredUnit {
 
 private class RestoredModule {
 	public final outline:Null<ModuleOutline>;
+	public final declarations:Null<ModuleTypedDeclarations>;
 	public final staticExtensionKey:String;
 	public final units:Array<RestoredUnit>;
 	public final inferredSignatures:Map<String, InferredSignature>;
@@ -729,11 +1210,13 @@ private class RestoredModule {
 	public final bodyReferences:Map<String, StoredReferences>;
 	public final structures:Null<ModuleStructures>;
 
-	public function new(outline:Null<ModuleOutline>, staticExtensionKey:String, units:Array<RestoredUnit>,
+	public function new(outline:Null<ModuleOutline>, declarations:Null<ModuleTypedDeclarations>,
+			staticExtensionKey:String, units:Array<RestoredUnit>,
 			inferredSignatures:Map<String, InferredSignature>,
 			declarationTypeDigests:Map<String, String>, typingWarnings:Map<String, Array<Diagnostic>>,
 			bodyReferences:Map<String, StoredReferences>, structures:Null<ModuleStructures>) {
 		this.outline = outline;
+		this.declarations = declarations;
 		this.staticExtensionKey = staticExtensionKey;
 		this.units = units;
 		this.inferredSignatures = inferredSignatures;

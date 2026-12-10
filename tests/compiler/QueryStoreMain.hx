@@ -277,18 +277,18 @@ class QueryStoreMain {
 		var badTrailer = segment.sub(0, segment.length);
 		badTrailer.set(badTrailer.length - 8, badTrailer.get(badTrailer.length - 8) ^ 0x40);
 		var caughtTrailer = false;
-		try
-			@:privateAccess QueryStoreReader.open(badTrailer)
-		catch (_:StoreUnreadable)
+		try {
+			@:privateAccess QueryStoreReader.open(badTrailer);
+		} catch (_:StoreUnreadable)
 			caughtTrailer = true;
 		expect(caughtTrailer, "corrupted trailer fails at open");
 
 		var badPrologue = segment.sub(0, segment.length);
 		badPrologue.set(10, badPrologue.get(10) ^ 0x40);
 		var caughtPrologue = false;
-		try
-			@:privateAccess QueryStoreReader.open(badPrologue)
-		catch (_:StoreUnreadable)
+		try {
+			@:privateAccess QueryStoreReader.open(badPrologue);
+		} catch (_:StoreUnreadable)
 			caughtPrologue = true;
 		expect(caughtPrologue, "corrupted prologue checksum fails at open");
 

@@ -39,6 +39,7 @@ class StoredModulesRestartMain {
 			restartsAsBuilt(program, sys.io.File.getContent("tests/programs/" + program));
 		editsAfterRestart();
 		outlinesMatchParsesAndTrackNewModules();
+		sourceDeclarationsPersistAndMatchTyping();
 		Sys.println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
@@ -184,6 +185,76 @@ class StoredModulesRestartMain {
 		var extBuilt2 = extSession2.compile("Main");
 		expect(extBuilt2.metrics.retypedFunctions == 0, "checked using restart typed nothing again");
 		expect(sameBytes(extBuilt1, extBuilt2), "checked using restart wrote identical bytes");
+	}
+
+	/**
+	 * Per-module source `ModuleTypedDeclarations` (ADR 0025, F5.1) persist classes, enums and interfaces across restarts,
+	 * match fresh typing under `--check-reuse` and shifted ids, leave `module-units` unchanged on a no-op restart, and
+	 * update cleanly when declarations change across segments.
+	 */
+	static function sourceDeclarationsPersistAndMatchTyping():Void {
+		var model = "interface Named { public function label():String; } "
+			+ "interface Described extends Named { public function weight():Int; } "
+			+ "enum Shape { Circle(r:Int); Rect(w:Int, h:Int); } "
+			+ "class Counter { public var n:Int = 1; } "
+			+ "class Item implements Described { public var count:Int = 1; public function new() {} "
+			+ "public function label():String return \"item\"; "
+			+ "public function weight():Int return count * 2; }";
+		var mainSource =
+			"import Model; function main():Int { var item = new Item(); var c = new Counter(); var shape = Circle(3); "
+			+ "var area = switch shape { case Circle(r): r * r; case Rect(w, h): w * h; }; return item.weight() + c.n + area; }";
+		var sources = ["Model.hx" => model, "Main.hx" => mainSource];
+		var first = compiler(sources);
+		var built = first.compile("Main");
+		expect(run(built) == 12, "source declarations first build runs");
+		var whole = save(first, true);
+
+		var restarted = loaded([whole], true);
+		update(restarted, sources);
+		var rebuilt = restarted.compile("Main");
+		expect(rebuilt.metrics.retypedFunctions == 0, "source declarations restart typed nothing again");
+		expect(sameBytes(built, rebuilt), "source declarations restart wrote identical bytes");
+		var modelState = restarted.state.modules.get("Model");
+		if (modelState == null)
+			throw "Model missing on restart";
+		var decls = modelState.typedDeclarations;
+		if (decls == null)
+			throw "Model typedDeclarations not restored";
+		expect(decls.classes.length == 2 && decls.classes[0].name == "Counter" && decls.classes[1].name == "Item",
+			"Model restored Counter and Item class headers");
+		expect(decls.classes[1].fields.length == 1 && decls.classes[1].fields[0].name == "count",
+			"Item restored count field header");
+		expect(decls.classes[1].interfaces.contains("Described"), "Item restored Described interface");
+		expect(decls.enums.length == 1 && decls.enums[0].name == "Shape" && decls.enums[0].cases.length == 2,
+			"Model restored Shape enum header");
+		expect(decls.interfaces.length == 2, "Model restored Named and Described interface headers");
+		restarted.state.storedModules.capture(restarted.state);
+		expect(!restarted.state.queries.changedKinds().contains("module-units"),
+			"source declarations restart left module-units unchanged");
+
+		// Edit a declaration after restart, save an incremental segment, and restart from two segments under `--check-reuse`.
+		var editedModel = StringTools.replace(model, "public function new() {}",
+			"public var bonus:Int; public function new() { bonus = 4; }");
+		var editedMain = StringTools.replace(mainSource, "item.weight() + c.n + area",
+			"item.weight() + item.bonus + c.n + area");
+		var editedSources = ["Model.hx" => editedModel, "Main.hx" => editedMain];
+		var editing = loaded([whole]);
+		update(editing, editedSources);
+		var edited = editing.compile("Main");
+		expect(run(edited) == 16, "edited declaration build runs");
+		matchesFresh(editing, edited, editedSources, "edited declaration after restart");
+		var segment = save(editing, false);
+
+		var twice = loaded([whole, segment], true);
+		update(twice, editedSources);
+		var rebuiltEdited = twice.compile("Main");
+		expect(rebuiltEdited.metrics.retypedFunctions == 0, "two-segment declaration restart typed nothing again");
+		var updatedModel = twice.state.modules.get("Model");
+		expect(updatedModel != null && updatedModel.typedDeclarations != null
+			&& updatedModel.typedDeclarations.classes.length == 2
+			&& updatedModel.typedDeclarations.classes[1].fields.length == 2,
+			"two-segment restart restored updated Item fields");
+		matchesFresh(twice, rebuiltEdited, editedSources, "two-segment declaration restart");
 	}
 
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,

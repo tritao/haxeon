@@ -57,6 +57,9 @@ class ModuleState {
 	/** The module's persisted syntactic outline (`ModuleOutline`), kept past syntax release for `StoredModules`. */
 	public var outline:Null<ModuleOutline> = null;
 
+	/** The module's persisted source declaration headers (`ModuleTypedDeclarations`), restored by `StoredModules`. */
+	public var typedDeclarations:Null<compiler.types.TypedDeclarations.ModuleTypedDeclarations> = null;
+
 	/**
 	 * What resolving `dependencies` read of the set of modules besides the modules it found: the names it looked for and did not
 	 * find, and the packages it listed, as `pack.*` (`ModuleAnalyzer.resolveSourceDependencies`), each by its key
@@ -232,6 +235,7 @@ class ModuleState {
 		semanticModel = null;
 		diagnostics = [];
 		outline = null;
+		typedDeclarations = null;
 		dirty = true;
 	}
 
@@ -256,6 +260,7 @@ class ModuleState {
 		result.lastGoodRevision = lastGoodRevision;
 		result.dependencies = dependencies.copy();
 		result.outline = outline;
+		result.typedDeclarations = typedDeclarations;
 		result.resolutionReads = resolutionReads;
 		result.conditionalDefines = conditionalDefines.copy();
 		result.embeddedInputs = embeddedInputs.copy();

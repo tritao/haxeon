@@ -1061,6 +1061,21 @@ class FrontendCompilation {
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
 			build.typedNew = typedNew;
+			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated)) {
+				var freshDeclarations = compiler.types.TypedDeclarations.of(typedNew);
+				for (name in names) {
+					var state = context.state.modules.get(name);
+					if (state == null)
+						continue;
+					var restored = state.typedDeclarations;
+					if (restored == null)
+						continue;
+					var fresh = compiler.types.TypedDeclarations.ModuleTypedDeclarations.forModule(name, state.outline,
+						freshDeclarations);
+					if (fresh == null || !compiler.modules.StoredModules.sameModuleDeclarations(restored, fresh))
+						throw new InternalError('--check-reuse: restored ModuleTypedDeclarations for $name differs from fresh typing');
+				}
+			}
 			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 			context.frontendTypedFunctions = typedNew.functions.length;
 			var previousDeclarations = context.state.typedDeclarations,
