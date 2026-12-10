@@ -159,8 +159,12 @@ class IrValueScalarReplacement extends IrFunctionPass {
 				while (row >= 0 && !foundPhi) {
 					if (currentBody.opcode(row) == IrOpcode.Phi) {
 						var name = objectName(currentBody.valueType(currentBody.output(row)));
-						if (name != null && reader.read(FACT_VALUE_OBJECT, name) == 1)
-							foundPhi = true;
+						if (name != null) {
+							reader.read(FACT_VALUE_OBJECT, name);
+							var object = table.get(name);
+							if (object != null && object.isValue)
+								foundPhi = true;
+						}
 					}
 					row = currentBody.nextRow(row);
 				}
@@ -190,8 +194,12 @@ class IrValueScalarReplacement extends IrFunctionPass {
 				while (row >= 0 && !foundInit) {
 					if (currentBody.opcode(row) == IrOpcode.ValueInit) {
 						var name = objectName(currentBody.valueType(currentBody.output(row)));
-						if (name != null && reader.read(FACT_VALUE_OBJECT, name) == 1)
-							foundInit = true;
+						if (name != null) {
+							reader.read(FACT_VALUE_OBJECT, name);
+							var object = table.get(name);
+							if (object != null && object.isValue)
+								foundInit = true;
+						}
 					}
 					row = currentBody.nextRow(row);
 				}
