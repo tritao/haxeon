@@ -76,15 +76,19 @@ class HlcUnitCache {
 	}
 
 	/** Computes the 128-bit process-independent fingerprint for lowering `fn` (`body`) in `slot`. */
-	public function fingerprint(fn:IrFunction, body:IrBody, slot:Int):BackendUnitFingerprint {
-		digest.reset();
-		digest.digest(envFirst, envSecond, envThird, envFourth);
-		digest.string(fn.name);
-		digest.string(module.cNames[slot]);
-		digestSignature(module.slotTypes[slot], digest);
+	public function fingerprint(fn:IrFunction, body:IrBody, slot:Int):BackendUnitFingerprint
+		return fingerprintWith(fn, body, slot, digest);
+
+	/** Parallel-safe variant of `fingerprint` using a caller-owned `WideDigest` and read-only module tables. */
+	public function fingerprintWith(fn:IrFunction, body:IrBody, slot:Int, d:WideDigest):BackendUnitFingerprint {
+		d.reset();
+		d.digest(envFirst, envSecond, envThird, envFourth);
+		d.string(fn.name);
+		d.string(module.cNames[slot]);
+		digestSignature(module.slotTypes[slot], d);
 		var interfaceKey = module.view.typedInterfaceKey(body.name);
-		digest.string(interfaceKey == null ? "" : interfaceKey);
-		digest.bytes(IrBodyCodec.encode(fn));
+		d.string(interfaceKey == null ? "" : interfaceKey);
+		d.bytes(IrBodyCodec.encode(fn));
 		var sources = module.code.sources, seenAnchors:Map<Int, Bool> = [];
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -94,34 +98,34 @@ class HlcUnitCache {
 					var anchor = pos.anchor();
 					if (!seenAnchors.exists(anchor)) {
 						seenAnchors.set(anchor, true);
-						digest.string(sources.path(anchor));
+						d.string(sources.path(anchor));
 					}
 				}
 				switch body.opcode(row) {
 					case IrOpcode.ConstString:
-						digestGlobal(module.symbols.internStringConstant(body.string(row)), digest);
+						digestGlobal(module.lookupStringConstant(body.string(row)), d);
 					case IrOpcode.MakeEnum:
 						if (HlLoweringDecisions.isEnumConstant(body, row))
-							digestGlobal(module.symbols.internEnumConstant(body.symbol(row).name,
-								body.auxInt(row, 1)), digest);
+							digestGlobal(module.lookupEnumConstant(body.symbol(row).name,
+								body.auxInt(row, 1)), d);
 					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
-						digestGlobal(module.symbols.requireGlobalIndex(body.symbol(row).name), digest);
+						digestGlobal(module.symbols.requireGlobalIndex(body.symbol(row).name), d);
 					case IrOpcode.TypeDescriptor:
 						digestGlobal(module.symbols
 							.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row)
-							.name)), digest);
+							.name)), d);
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 						var targetName = body.symbol(row).name;
 						var targetSlot = module.slots.get(targetName);
 						if (targetSlot != null)
-							digestSlotRef(targetSlot, digest);
+							digestSlotRef(targetSlot, d);
 					default:
 				}
 				row = body.nextRow(row);
 			}
 		}
-		digest.finish();
-		return StoredBackendUnits.fingerprintOf(digest);
+		d.finish();
+		return StoredBackendUnits.fingerprintOf(d);
 	}
 
 	/** Encodes a lowered function's C text, `readsValueArrays` flag, settled-name `HlcUsage`, and `#line` source paths. */

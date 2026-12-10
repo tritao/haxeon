@@ -244,13 +244,32 @@ class WasmEncoder {
 		return body.getBytes();
 	}
 
+	static inline final PARALLEL_MIN_FUNCTIONS = 32;
+
 	static function encodeCode(module:WasmModule):Bytes {
 		var body = new BytesOutput();
-		writeU32(body, module.functions.length);
-		for (fn in module.functions) {
-			var bytes = encodeFunctionBody(fn);
-			writeU32(body, bytes.length);
-			body.writeBytes(bytes, 0, bytes.length);
+		var functions = module.functions;
+		var count = functions.length;
+		writeU32(body, count);
+		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads <= 1) {
+			for (fn in functions) {
+				var bytes = encodeFunctionBody(fn);
+				writeU32(body, bytes.length);
+				body.writeBytes(bytes, 0, bytes.length);
+			}
+		} else {
+			var encoded:Array<Null<Bytes>> = [for (_ in 0...count) null];
+			compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
+				encoded[index] = encodeFunctionBody(functions[index]);
+			}, 16);
+			for (index in 0...count) {
+				var bytes = encoded[index];
+				if (bytes == null)
+					throw new InternalError('Missing encoded Wasm function body at index $index');
+				writeU32(body, bytes.length);
+				body.writeBytes(bytes, 0, bytes.length);
+			}
 		}
 		return body.getBytes();
 	}

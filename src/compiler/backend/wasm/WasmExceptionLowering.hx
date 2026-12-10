@@ -13,6 +13,8 @@ import compiler.core.InternalError;
  * runs after a `block` the clause targets.
  */
 class WasmExceptionLowering {
+	static inline final PARALLEL_MIN_FUNCTIONS = 32;
+
 	public static function lower(module:WasmModule):Void {
 		var tagType = module.exceptionTagType;
 		if (tagType == null)
@@ -21,13 +23,31 @@ class WasmExceptionLowering {
 		if (tagParameters.length != 1)
 			throw new InternalError("Wasm try_table lowering currently requires one exception payload value");
 		var payloadType = tagParameters[0];
-		for (index in 0...module.functions.length) {
-			var functionIndex = module.imports.length + index,
-				fn = module.functions[index];
+		var count = module.functions.length;
+		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads <= 1) {
+			for (index in 0...count) {
+				var functionIndex = module.imports.length + index,
+					fn = module.functions[index];
+				if (fn.encodedBody != null)
+					continue;
+				module.setFunction(functionIndex,
+					new WasmFunction(fn.name, fn.type, fn.locals, lowerSequence(fn.body, payloadType)));
+			}
+			return;
+		}
+		var functions = module.functions;
+		var results:Array<Null<WasmFunction>> = [for (_ in 0...count) null];
+		compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
+			var fn = functions[index];
 			if (fn.encodedBody != null)
-				continue;
-			module.setFunction(functionIndex,
-				new WasmFunction(fn.name, fn.type, fn.locals, lowerSequence(fn.body, payloadType)));
+				return;
+			results[index] = new WasmFunction(fn.name, fn.type, fn.locals, lowerSequence(fn.body, payloadType));
+		}, 16);
+		for (index in 0...count) {
+			var updated = results[index];
+			if (updated != null)
+				module.setFunction(module.imports.length + index, updated);
 		}
 	}
 

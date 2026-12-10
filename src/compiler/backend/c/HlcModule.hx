@@ -15,12 +15,22 @@ typedef HlcFile = {
 	final content:String;
 }
 
+private typedef HlcModuleGroupResult = {
+	final files:Array<{file:HlcFile, usage:HlcUsage}>;
+	final sourcePaths:Array<String>;
+	final readsValueArrays:Bool;
+	final units:Array<{name:String, unit:compiler.query.StoredBackendUnits.StoredBackendUnit}>;
+	final reusedCount:Int;
+	final loweredCount:Int;
+}
+
 /**
  * The C sources of one HashLink assembly (docs/design/AOT_BACKEND.md): `hlc.h` with what every file shares, one file per
  * Haxe source of the functions, each with the declarations it uses, and `image.c` (`HlcImage`) with the module image the
  * runtime builds its types from, the slot table and the layout checks. `code`, `symbols` and `slots` are the assembly's;
  * `program` is the program it lowered.
  */
+@:allow(compiler.backend.c.HlcFunctionLower)
 @:allow(compiler.backend.c.HlcImage)
 @:allow(compiler.backend.c.HlcUnitCache)
 class HlcModule {
@@ -65,6 +75,16 @@ class HlcModule {
 
 	/** The object types allocated inline. */
 	final allocationTypes:Map<Int, Bool> = [];
+
+	/** Read-only snapshots populated during `collect()` so parallel lowering never mutates `symbols`. */
+	final collectedTypes:Map<Int, Int> = [];
+	final collectedRuntimeHeaders:Map<compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader, Int> = [];
+	final collectedStringConstants:Map<String, Int> = [];
+	final collectedEnumConstants:Map<String, Int> = [];
+
+	/** Pre-populated non-null field maps per class so parallel lowering only reads them. */
+	final nonNullFieldsByClass:Map<String, compiler.core.ReadOnlyMap<String, Bool>> = [];
+	final emptyNonNullFields:compiler.core.ReadOnlyMap<String, Bool> = new Map<String, Bool>();
 
 	/**
 	 * Whether the functions are being collected (`HlcFunctionLower.collect`): their lowering interns what it uses and is
@@ -119,8 +139,10 @@ class HlcModule {
 	final nonNullFields:compiler.ir.analysis.IrNonNullFields;
 
 	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
-	public function nonNullFieldsOf(name:String):compiler.core.ReadOnlyMap<String, Bool>
-		return nonNullFields.fieldsOf(name);
+	public function nonNullFieldsOf(name:String):compiler.core.ReadOnlyMap<String, Bool> {
+		var fields = nonNullFieldsByClass.get(name);
+		return fields != null ? fields : emptyNonNullFields;
+	}
 
 	public function new(code:HlCode, symbols:HlSymbolTable, program:IrProgram, slots:Map<String, Int>,
 			inlineAllocation:Bool) {
@@ -130,14 +152,16 @@ class HlcModule {
 		this.program = program;
 		this.slots = slots;
 		types = new HlcTypes(code);
-		i32 = symbols.internType(IrType.I32);
-		f64 = symbols.internType(IrType.F64);
-		bool = symbols.internType(IrType.Bool);
-		dyn = symbols.internType(IrType.Dyn);
-		typeRef = symbols.internType(IrType.TypeRef);
+		i32 = typeIndex(IrType.I32);
+		f64 = typeIndex(IrType.F64);
+		bool = typeIndex(IrType.Bool);
+		dyn = typeIndex(IrType.Dyn);
+		typeRef = typeIndex(IrType.TypeRef);
 		for (object in program.objects)
 			objects.set(object.name, object);
 		nonNullFields = compiler.ir.analysis.IrNonNullFields.of(program);
+		for (object in program.objects)
+			nonNullFieldsByClass.set(object.name, nonNullFields.fieldsOf(object.name));
 		view = new compiler.hl.lower.HlLoweringView(new compiler.hl.lower.HlTypedMethodTables(program).keys,
 			objects);
 		for (native in program.cNatives)
@@ -256,17 +280,20 @@ class HlcModule {
 	 * native of the VM or the runtime by its C symbol, so its C types never meet `hl.h`'s, another through the pointer the
 	 * runtime resolved.
 	 */
-	public function functionPointer(slot:Int):String {
+	public function functionPointer(slot:Int):String
+		return functionPointerInto(slot, usage);
+
+	/** Parallel-safe variant of `functionPointer` that records usage into `target` without mutating `this`. */
+	public function functionPointerInto(slot:Int, target:Null<HlcUsage>):String {
 		if (collecting)
 			return "";
-		var text = usage;
 		if (native[slot]) {
-			if (text != null)
-				text.natives.set(slot, true);
+			if (target != null)
+				target.natives.set(slot, true);
 			return nativeNames[slot];
 		}
-		if (text != null)
-			text.functions.set(slot, true);
+		if (target != null)
+			target.functions.set(slot, true);
 		return cNames[slot];
 	}
 
@@ -277,17 +304,51 @@ class HlcModule {
 	}
 
 	/** The HashLink type of `type`, interned while the functions are collected and only looked up after. */
-	public function typeIndex(type:IrType):Int
-		return collected(symbols.internType(type), 'type $type');
+	public function typeIndex(type:IrType):Int {
+		var index = collected(symbols.internType(type), 'type $type');
+		if (collecting)
+			collectedTypes.set(compiler.ir.model.IrTypeIds.id(type), index);
+		return index;
+	}
+
+	/** Parallel-safe read-only lookup of a type collected before `settleNames()`. */
+	public function lookupTypeIndex(type:IrType):Int {
+		var index = collectedTypes.get(compiler.ir.model.IrTypeIds.id(type));
+		if (index == null || index >= typeLimit)
+			throw new InternalError('C backend: HashLink type $type was not collected before lowering');
+		return index;
+	}
 
 	/** The runtime header type `kind` (`HlSymbolTable.internRuntimeHeader`), as `typeIndex`. */
-	public function runtimeHeader(kind:compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader):Int
-		return collected(symbols.internRuntimeHeader(kind), 'runtime header $kind');
+	public function runtimeHeader(kind:compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader):Int {
+		var index = collected(symbols.internRuntimeHeader(kind), 'runtime header $kind');
+		if (collecting)
+			collectedRuntimeHeaders.set(kind, index);
+		return index;
+	}
+
+	/** Parallel-safe read-only lookup of a runtime header collected before `settleNames()`. */
+	public function lookupRuntimeHeader(kind:compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader):Int {
+		var index = collectedRuntimeHeaders.get(kind);
+		if (index == null || index >= typeLimit)
+			throw new InternalError('C backend: HashLink runtime header $kind was not collected before lowering');
+		return index;
+	}
 
 	/** The global holding String literal `value`, interned while the functions are collected and only looked up after. */
 	public function stringConstant(value:String):Int {
 		var global = symbols.internStringConstant(value);
 		if (global >= globalLimit)
+			throw new InternalError('C backend: the String literal global of "$value" was not collected before lowering');
+		if (collecting)
+			collectedStringConstants.set(value, global);
+		return global;
+	}
+
+	/** Parallel-safe read-only lookup of a String literal global collected before `settleNames()`. */
+	public function lookupStringConstant(value:String):Int {
+		var global = collectedStringConstants.get(value);
+		if (global == null || global >= globalLimit)
 			throw new InternalError('C backend: the String literal global of "$value" was not collected before lowering');
 		return global;
 	}
@@ -296,6 +357,16 @@ class HlcModule {
 	public function enumConstant(name:String, constructor:Int):Int {
 		var global = symbols.internEnumConstant(name, constructor);
 		if (global >= globalLimit)
+			throw new InternalError('C backend: the global of $name constructor $constructor was not collected before lowering');
+		if (collecting)
+			collectedEnumConstants.set(name + ":" + constructor, global);
+		return global;
+	}
+
+	/** Parallel-safe read-only lookup of an enum constant global collected before `settleNames()`. */
+	public function lookupEnumConstant(name:String, constructor:Int):Int {
+		var global = collectedEnumConstants.get(name + ":" + constructor);
+		if (global == null || global >= globalLimit)
 			throw new InternalError('C backend: the global of $name constructor $constructor was not collected before lowering');
 		return global;
 	}
@@ -307,20 +378,28 @@ class HlcModule {
 	}
 
 	/** The descriptor of type `type` (`hl_type*`), a pointer the entry point sets before anything runs (`HlcImage`). */
-	public function typeDescriptor(type:Int):String {
+	public function typeDescriptor(type:Int):String
+		return typeDescriptorInto(type, usage);
+
+	/** Parallel-safe variant of `typeDescriptor` recording usage in `target`. */
+	public function typeDescriptorInto(type:Int, target:Null<HlcUsage>):String {
 		if (collecting)
 			return "";
-		if (usage != null)
-			usage.types.set(type, true);
+		if (target != null)
+			target.types.set(type, true);
 		return typeNames[type];
 	}
 
 	/** The address of global `global`'s value (`void*`), a pointer the entry point sets before anything runs (`HlcImage`). */
-	public function globalPointer(global:Int):String {
+	public function globalPointer(global:Int):String
+		return globalPointerInto(global, usage);
+
+	/** Parallel-safe variant of `globalPointer` recording usage in `target`. */
+	public function globalPointerInto(global:Int, target:Null<HlcUsage>):String {
 		if (collecting)
 			return "";
-		if (usage != null)
-			usage.globals.set(global, true);
+		if (target != null)
+			target.globals.set(global, true);
 		return globalNames[global];
 	}
 
@@ -334,10 +413,15 @@ class HlcModule {
 			allocationTypes.set(type, true);
 			return "";
 		}
+		return allocationInto(type, usage);
+	}
+
+	/** Parallel-safe read-only variant of `allocation` recording usage in `target`. */
+	public function allocationInto(type:Int, target:Null<HlcUsage>):String {
 		if (!allocationTypes.exists(type))
 			throw new InternalError('C backend: the inline allocation of ${types.typeName(type)} was not collected before lowering');
-		if (usage != null)
-			usage.allocations.set(type, true);
+		if (target != null)
+			target.allocations.set(type, true);
 		return allocationNames[type];
 	}
 
@@ -351,6 +435,7 @@ class HlcModule {
 		code.globals = symbols.globalTable();
 		if (code.types.length != typeLimit || code.globals.length != globalLimit)
 			throw new InternalError("C backend: the module's tables are not the symbol table's");
+		types.populateFieldCache();
 		globalOffsets = types.globalOffsets();
 		var names = new HlcStableNames(code, symbols.namedGlobals());
 		types.structNames = [for (name in names.types) "hlc_obj_" + name];
@@ -363,13 +448,17 @@ class HlcModule {
 	}
 
 	/** The C declarator of the function in slot `slot`, its parameters named `names` (or left unnamed). */
-	public function prototype(slot:Int, ?names:Array<String>):String {
+	public function prototype(slot:Int, ?names:Array<String>):String
+		return prototypeInto(slot, names, usage);
+
+	/** Parallel-safe variant of `prototype` recording struct usage in `target`. */
+	public function prototypeInto(slot:Int, ?names:Array<String>, ?target:HlcUsage):String {
 		var signature = types.signature(slotTypes[slot]);
 		var parameters = [
 			for (index in 0...signature.arguments.length)
-				types.cType(signature.arguments[index]) + (names == null ? "" : " " + names[index])
+				types.cTypeInto(signature.arguments[index], target) + (names == null ? "" : " " + names[index])
 		];
-		return '${types.cType(signature.result)} ${cNames[slot]}(${parameters.length == 0 ? "void" : parameters.join(", ")})';
+		return '${types.cTypeInto(signature.result, target)} ${cNames[slot]}(${parameters.length == 0 ? "void" : parameters.join(", ")})';
 	}
 
 	/** The object named `name`, or null. */
@@ -459,114 +548,288 @@ class HlcModule {
 		// A module's functions are split into files of about FILE_SIZE characters, which compile in parallel: a C compiler's
 		// time grows with a file's functions, and the largest modules would otherwise be the whole build's time.
 		var parts:Map<String, Int> = [];
-		for (index in 0...functions.length) {
-			var fn = functions[index], body = bodies[index], slot = slotOf(fn.name), module = fileNames[index];
-			var part = parts.exists(module) ? parts.get(module) : 1;
-			var file = part == 1 ? module : haxe.io.Path.withoutExtension(module) + '.part$part.c';
-			var buffer = files.get(file);
-			if (buffer != null && buffer.length >= FILE_SIZE) {
-				parts.set(module, ++part);
-				file = haxe.io.Path.withoutExtension(module) + '.part$part.c';
-				buffer = null;
+		var parallelFiles:Null<Array<HlcFile>> = null;
+		var parallelThreads = functions.length >= PARALLEL_MIN_FUNCTIONS
+			? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (parallelThreads > 1) {
+			var functionSlots = [for (fn in functions) slotOf(fn.name)];
+			var groupIndicesByModule:Map<String, Array<Int>> = [];
+			var groups:Array<{module:String, indices:Array<Int>}> = [];
+			for (index in 0...functions.length) {
+				var moduleName = fileNames[index];
+				var list = groupIndicesByModule.get(moduleName);
+				if (list == null) {
+					list = [];
+					groupIndicesByModule.set(moduleName, list);
+					groups.push({module: moduleName, indices: list});
+				}
+				list.push(index);
 			}
-			var fileUsage = usages.get(file);
-			if (buffer == null || fileUsage == null) {
-				buffer = new StringBuf();
-				fileUsage = new HlcUsage();
-				files.set(file, buffer);
-				usages.set(file, fileUsage);
-				fileOrder.push(file);
-			}
-			// A file declares its own functions too: the prototype puts each in the generated code's section (`HLC_FUNCTION`).
-			fileUsage.functions.set(slot, true);
-			if (cacheHelper != null && unitCache != null) {
-				var fp = cacheHelper.fingerprint(fn, body, slot),
-					cached = unitCache.lookup(HlcUnitCache.FORMAT, fn.name, fp),
-					reused = false;
-				if (cached != null) {
-					var decoded = HlcUnitCache.decode(cached.bytes);
-					var replayedUsage = new HlcUsage();
-					if (cacheHelper.replayUsage(decoded, replayedUsage)) {
-						if (checkReuse) {
-							var freshBuf = new StringBuf(),
-								freshUsage = new HlcUsage(),
-								freshPaths:Map<String, Bool> = [],
-								prevReads = readsValueArrays;
-							readsValueArrays = false;
-							activeSourcePaths = freshPaths;
-							use(freshUsage);
-							lowering.lower(body, slot, freshBuf);
-							activeSourcePaths = null;
-							var freshReads = readsValueArrays;
-							readsValueArrays = prevReads;
-							var freshText = freshBuf.toString();
-							if (freshText != decoded.cText || freshReads != decoded.readsValueArrays
-								|| !HlcUnitCache.sameUsage(freshUsage, replayedUsage)
-								|| !HlcUnitCache.samePaths(freshPaths, decoded.sourcePaths))
-								throw new InternalError('--check-reuse: cached HLC unit for ${fn.name} differs from fresh lowering');
+			// Largest modules first so workers finish evenly with chunk = 1.
+			groups.sort((a, b) -> b.indices.length - a.indices.length);
+			var cachedEntries = unitCache != null ? unitCache.entriesFor(HlcUnitCache.FORMAT) : null;
+			var groupResults:Array<Null<HlcModuleGroupResult>> = [for (_ in 0...groups.length) null];
+			var hasCache = cacheHelper != null && cachedEntries != null;
+			var moduleRef = this;
+			compiler.core.Parallel.forEachWith(groups.length, parallelThreads, () -> {
+				lower: new HlcFunctionLower(moduleRef),
+				digest: hasCache ? new compiler.query.WideDigest() : null
+			}, (groupIndex, worker) -> {
+				var group = groups[groupIndex];
+				var moduleName = group.module;
+				var part = 1;
+				var currentFile = moduleName;
+				var buffer = new StringBuf();
+				var fileUsage = new HlcUsage();
+				var partEntries:Array<{path:String, text:StringBuf, usage:HlcUsage}> = [
+					{path: currentFile, text: buffer, usage: fileUsage}
+				];
+				var modulePaths:Map<String, Bool> = [];
+				var moduleReadsValueArrays = false;
+				var moduleUnits:Array<{name:String, unit:compiler.query.StoredBackendUnits.StoredBackendUnit}> = [];
+				var reusedCount = 0;
+				var loweredCount = 0;
+				for (index in group.indices) {
+					var fn = functions[index], body = bodies[index], slot = functionSlots[index];
+					if (buffer.length >= FILE_SIZE) {
+						part++;
+						currentFile = haxe.io.Path.withoutExtension(moduleName) + '.part$part.c';
+						buffer = new StringBuf();
+						fileUsage = new HlcUsage();
+						partEntries.push({path: currentFile, text: buffer, usage: fileUsage});
+					}
+					fileUsage.functions.set(slot, true);
+					if (cacheHelper != null && cachedEntries != null && worker.digest != null) {
+						var fp = cacheHelper.fingerprintWith(fn, body, slot, worker.digest);
+						var entry = cachedEntries.get(fn.name);
+						var cached = entry != null && entry.fingerprint.first == fp.first
+							&& entry.fingerprint.second == fp.second && entry.fingerprint.third == fp.third
+							&& entry.fingerprint.fourth == fp.fourth ? entry : null;
+						var reused = false;
+						if (cached != null) {
+							var decoded = HlcUnitCache.decode(cached.bytes);
+							var replayedUsage = new HlcUsage();
+							if (cacheHelper.replayUsage(decoded, replayedUsage)) {
+								if (checkReuse) {
+									var freshBuf = new StringBuf(),
+										freshUsage = new HlcUsage(),
+										freshPaths:Map<String, Bool> = [];
+									worker.lower.lowerInto(body, slot, freshBuf, freshUsage, freshPaths);
+									var freshReads = worker.lower.readsValueArrays;
+									var freshText = freshBuf.toString();
+									if (freshText != decoded.cText || freshReads != decoded.readsValueArrays
+										|| !HlcUnitCache.sameUsage(freshUsage, replayedUsage)
+										|| !HlcUnitCache.samePaths(freshPaths, decoded.sourcePaths))
+										throw new InternalError('--check-reuse: cached HLC unit for ${fn.name} differs from fresh lowering');
+								}
+								buffer.add(decoded.cText);
+								HlcUnitCache.mergeUsage(replayedUsage, fileUsage);
+								for (path in decoded.sourcePaths)
+									modulePaths.set(path, true);
+								if (decoded.readsValueArrays)
+									moduleReadsValueArrays = true;
+								moduleUnits.push({name: fn.name, unit: cached});
+								reusedCount++;
+								reused = true;
+							}
 						}
-						buffer.add(decoded.cText);
-						HlcUnitCache.mergeUsage(replayedUsage, fileUsage);
-						for (path in decoded.sourcePaths)
-							linePath(path);
-						if (decoded.readsValueArrays)
-							readsValueArrays = true;
-						nextUnits.set(fn.name, cached);
-						reusedFunctions++;
-						reused = true;
+						if (!reused) {
+							var fnBuf = new StringBuf(),
+								fnUsage = new HlcUsage(),
+								fnPaths:Map<String, Bool> = [];
+							try
+								worker.lower.lowerInto(body, slot, fnBuf, fnUsage, fnPaths)
+							catch (error:HlcFunctionLower.HlcUnsupported)
+								throw error
+							catch (error:InternalError)
+								throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
+							var fnReads = worker.lower.readsValueArrays;
+							if (fnReads)
+								moduleReadsValueArrays = true;
+							var cText = fnBuf.toString();
+							buffer.add(cText);
+							HlcUnitCache.mergeUsage(fnUsage, fileUsage);
+							for (path in fnPaths.keys())
+								modulePaths.set(path, true);
+							moduleUnits.push({
+								name: fn.name,
+								unit: compiler.query.StoredBackendUnits.makeUnit(fn.name, fp,
+									cacheHelper.encode(cText, fnReads, fnUsage, fnPaths))
+							});
+							loweredCount++;
+						}
+					} else {
+						try
+							worker.lower.lowerInto(body, slot, buffer, fileUsage, modulePaths)
+						catch (error:HlcFunctionLower.HlcUnsupported)
+							throw error
+						catch (error:InternalError)
+							throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
+						if (worker.lower.readsValueArrays)
+							moduleReadsValueArrays = true;
+						loweredCount++;
 					}
 				}
-				if (!reused) {
-					var fnBuf = new StringBuf(),
-						fnUsage = new HlcUsage(),
-						fnPaths:Map<String, Bool> = [],
-						prevReads = readsValueArrays;
-					readsValueArrays = false;
-					activeSourcePaths = fnPaths;
-					use(fnUsage);
-					try
-						lowering.lower(body, slot, fnBuf)
-					catch (error:HlcFunctionLower.HlcUnsupported) {
-						activeSourcePaths = null;
-						throw error;
-					} catch (error:InternalError) {
-						activeSourcePaths = null;
-						throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
+				var emittedFiles:Array<{file:HlcFile, usage:HlcUsage}> = [];
+				for (partEntry in partEntries)
+					emittedFiles.push({
+						file: {
+							path: partEntry.path,
+							content: moduleRef.withDeclarationsInto(partEntry.text.toString(), partEntry.usage)
+						},
+						usage: partEntry.usage
+					});
+				var sortedPaths = [for (path in modulePaths.keys()) path];
+				sortedPaths.sort(Reflect.compare);
+				groupResults[groupIndex] = {
+					files: emittedFiles,
+					sourcePaths: sortedPaths,
+					readsValueArrays: moduleReadsValueArrays,
+					units: moduleUnits,
+					reusedCount: reusedCount,
+					loweredCount: loweredCount
+				};
+			}, 1);
+			parallelFiles = [];
+			for (groupIndex in 0...groups.length) {
+				var res = groupResults[groupIndex];
+				if (res == null)
+					throw new InternalError('C backend: missing parallel lowering result for ${groups[groupIndex].module}');
+				for (slotIndex in groups[groupIndex].indices)
+					defined.set(functionSlots[slotIndex], true);
+				for (entry in res.files) {
+					parallelFiles.push(entry.file);
+					for (index in entry.usage.types.keys())
+						used.types.set(index, true);
+					for (index in entry.usage.globals.keys())
+						used.globals.set(index, true);
+					for (index in entry.usage.natives.keys())
+						used.natives.set(index, true);
+				}
+				for (path in res.sourcePaths)
+					linePath(path);
+				if (res.readsValueArrays)
+					readsValueArrays = true;
+				for (u in res.units)
+					nextUnits.set(u.name, u.unit);
+				reusedFunctions += res.reusedCount;
+				loweredFunctions += res.loweredCount;
+			}
+			parallelFiles.sort((a, b) -> Reflect.compare(a.path, b.path));
+		} else
+			for (index in 0...functions.length) {
+				var fn = functions[index], body = bodies[index], slot = slotOf(fn.name), module = fileNames[index];
+				var part = parts.exists(module) ? parts.get(module) : 1;
+				var file = part == 1 ? module : haxe.io.Path.withoutExtension(module) + '.part$part.c';
+				var buffer = files.get(file);
+				if (buffer != null && buffer.length >= FILE_SIZE) {
+					parts.set(module, ++part);
+					file = haxe.io.Path.withoutExtension(module) + '.part$part.c';
+					buffer = null;
+				}
+				var fileUsage = usages.get(file);
+				if (buffer == null || fileUsage == null) {
+					buffer = new StringBuf();
+					fileUsage = new HlcUsage();
+					files.set(file, buffer);
+					usages.set(file, fileUsage);
+					fileOrder.push(file);
+				}
+				// A file declares its own functions too: the prototype puts each in the generated code's section (`HLC_FUNCTION`).
+				fileUsage.functions.set(slot, true);
+				if (cacheHelper != null && unitCache != null) {
+					var fp = cacheHelper.fingerprint(fn, body, slot),
+						cached = unitCache.lookup(HlcUnitCache.FORMAT, fn.name, fp),
+						reused = false;
+					if (cached != null) {
+						var decoded = HlcUnitCache.decode(cached.bytes);
+						var replayedUsage = new HlcUsage();
+						if (cacheHelper.replayUsage(decoded, replayedUsage)) {
+							if (checkReuse) {
+								var freshBuf = new StringBuf(),
+									freshUsage = new HlcUsage(),
+									freshPaths:Map<String, Bool> = [],
+									prevReads = readsValueArrays;
+								readsValueArrays = false;
+								activeSourcePaths = freshPaths;
+								use(freshUsage);
+								lowering.lower(body, slot, freshBuf);
+								activeSourcePaths = null;
+								var freshReads = readsValueArrays;
+								readsValueArrays = prevReads;
+								var freshText = freshBuf.toString();
+								if (freshText != decoded.cText || freshReads != decoded.readsValueArrays
+									|| !HlcUnitCache.sameUsage(freshUsage, replayedUsage)
+									|| !HlcUnitCache.samePaths(freshPaths, decoded.sourcePaths))
+									throw new InternalError('--check-reuse: cached HLC unit for ${fn.name} differs from fresh lowering');
+							}
+							buffer.add(decoded.cText);
+							HlcUnitCache.mergeUsage(replayedUsage, fileUsage);
+							for (path in decoded.sourcePaths)
+								linePath(path);
+							if (decoded.readsValueArrays)
+								readsValueArrays = true;
+							nextUnits.set(fn.name, cached);
+							reusedFunctions++;
+							reused = true;
+						}
 					}
-					activeSourcePaths = null;
-					var fnReads = readsValueArrays;
-					readsValueArrays = prevReads || fnReads;
-					var cText = fnBuf.toString();
-					buffer.add(cText);
-					HlcUnitCache.mergeUsage(fnUsage, fileUsage);
-					nextUnits.set(fn.name, compiler.query.StoredBackendUnits.makeUnit(fn.name, fp,
-						cacheHelper.encode(cText, fnReads, fnUsage, fnPaths)));
+					if (!reused) {
+						var fnBuf = new StringBuf(),
+							fnUsage = new HlcUsage(),
+							fnPaths:Map<String, Bool> = [],
+							prevReads = readsValueArrays;
+						readsValueArrays = false;
+						activeSourcePaths = fnPaths;
+						use(fnUsage);
+						try
+							lowering.lower(body, slot, fnBuf)
+						catch (error:HlcFunctionLower.HlcUnsupported) {
+							activeSourcePaths = null;
+							throw error;
+						} catch (error:InternalError) {
+							activeSourcePaths = null;
+							throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
+						}
+						activeSourcePaths = null;
+						var fnReads = readsValueArrays;
+						readsValueArrays = prevReads || fnReads;
+						var cText = fnBuf.toString();
+						buffer.add(cText);
+						HlcUnitCache.mergeUsage(fnUsage, fileUsage);
+						nextUnits.set(fn.name, compiler.query.StoredBackendUnits.makeUnit(fn.name, fp,
+							cacheHelper.encode(cText, fnReads, fnUsage, fnPaths)));
+						loweredFunctions++;
+					}
+				} else {
+					use(fileUsage);
+					try
+						lowering.lower(body, slot, buffer)
+					catch (error:HlcFunctionLower.HlcUnsupported)
+						throw error
+					catch (error:InternalError)
+						throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
 					loweredFunctions++;
 				}
-			} else {
-				use(fileUsage);
-				try
-					lowering.lower(body, slot, buffer)
-				catch (error:HlcFunctionLower.HlcUnsupported)
-					throw error
-				catch (error:InternalError)
-					throw new InternalError('C backend, lowering ${body.name}: ${error.message}');
-				loweredFunctions++;
+				defined.set(slot, true);
 			}
-			defined.set(slot, true);
-		}
 		if (unitCache != null)
 			unitCache.recordUnits(HlcUnitCache.FORMAT, nextUnits);
 		for (slot in 0...slotTypes.length)
 			if (slotTypes[slot] >= 0 && !native[slot] && !defined.exists(slot))
 				throw new InternalError('C backend: slot $slot (${slotName(slot)}) has no IR function');
 		var result:Array<HlcFile> = [{path: "hlc.h", content: header()}];
-		fileOrder.sort(Reflect.compare);
-		for (file in fileOrder) {
-			var text = files.get(file), names = usages.get(file);
-			if (text == null || names == null)
-				throw new InternalError('C backend: no text for $file');
-			result.push({path: file, content: withDeclarations(text.toString(), names)});
+		if (parallelFiles != null) {
+			for (file in parallelFiles)
+				result.push(file);
+		} else {
+			fileOrder.sort(Reflect.compare);
+			for (file in fileOrder) {
+				var text = files.get(file), names = usages.get(file);
+				if (text == null || names == null)
+					throw new InternalError('C backend: no text for $file');
+				result.push({path: file, content: withDeclarations(text.toString(), names)});
+			}
 		}
 		var imageUsage = new HlcUsage();
 		use(imageUsage);
@@ -577,6 +840,7 @@ class HlcModule {
 
 	static final INCLUDE = '#include "hlc.h"\n\n';
 	static inline final FILE_SIZE = 600000;
+	static inline final PARALLEL_MIN_FUNCTIONS = 32;
 
 	/** Each function's file: the Haxe source most of its rows come from, so functions group by module. */
 	function sourceFiles(bodies:Array<compiler.ir.model.IrBody>):Array<String> {
@@ -655,10 +919,14 @@ class HlcModule {
 	 * there have no prefix), else the native is the pointer the runtime resolved for its slot, which the entry point copies to
 	 * `hlc_np_` before anything runs (`HlcImage`).
 	 */
-	function nativeDeclaration(slot:Int, buffer:StringBuf):Void {
+	function nativeDeclaration(slot:Int, buffer:StringBuf):Void
+		nativeDeclarationInto(slot, buffer, usage);
+
+	/** Parallel-safe variant of `nativeDeclaration` recording struct usage in `target`. */
+	function nativeDeclarationInto(slot:Int, buffer:StringBuf, target:Null<HlcUsage>):Void {
 		var signature = types.signature(slotTypes[slot]);
-		var result = types.cType(signature.result),
-			arguments = [for (type in signature.arguments) types.cType(type)].join(",");
+		var result = types.cTypeInto(signature.result, target),
+			arguments = [for (type in signature.arguments) types.cTypeInto(type, target)].join(",");
 		if (arguments == "")
 			arguments = "void";
 		var name = nativeNames[slot], pointer = nativePointers[slot];
@@ -680,17 +948,28 @@ class HlcModule {
 	 * program's. The declarations record the structs they name in turn.
 	 */
 	function withDeclarations(text:String, names:HlcUsage, include = true):String {
-		use(names);
+		var content = withDeclarationsInto(text, names, include, false);
+		for (index in names.types.keys())
+			used.types.set(index, true);
+		for (index in names.globals.keys())
+			used.globals.set(index, true);
+		for (index in names.natives.keys())
+			used.natives.set(index, true);
+		return content;
+	}
+
+	/** Parallel-safe variant of `withDeclarations` that does not mutate `this.usage`, `types.usage`, or `this.used`. */
+	function withDeclarationsInto(text:String, names:HlcUsage, include = true, readOnlyFields = true):String {
 		var calls = new StringBuf();
 		var natives = sorted(names.natives, slot -> nativeNames[slot]),
 			functions = sorted(names.functions, slot -> cNames[slot]);
 		for (slot in natives)
-			nativeDeclaration(slot, calls);
+			nativeDeclarationInto(slot, calls, names);
 		for (slot in functions)
-			calls.add('HLC_FUNCTION ${prototype(slot)}; /* ${slotName(slot)} */\n');
+			calls.add('HLC_FUNCTION ${prototypeInto(slot, null, names)}; /* ${slotName(slot)} */\n');
 		var structNames:Array<String> = types.structNames, definitions = new StringBuf();
-		types.structDefinitions(sorted(names.structs, index -> structNames[index]), definitions);
-		use(null);
+		types.structDefinitionsInto(sorted(names.structs, index -> structNames[index]), definitions, names,
+			readOnlyFields);
 		var buffer = new StringBuf();
 		if (include)
 			buffer.add(INCLUDE);
@@ -707,12 +986,6 @@ class HlcModule {
 		buffer.add(calls.toString());
 		buffer.add("\n");
 		buffer.add(text);
-		for (index in names.types.keys())
-			used.types.set(index, true);
-		for (index in names.globals.keys())
-			used.globals.set(index, true);
-		for (index in names.natives.keys())
-			used.natives.set(index, true);
 		return buffer.toString();
 	}
 

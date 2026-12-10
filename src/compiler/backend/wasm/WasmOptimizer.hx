@@ -83,16 +83,70 @@ class WasmOptimizer {
 		return {body: optimize(coalesced.body), locals: coalesced.locals};
 	}
 
+	/** Minimum defined functions before optimizing/compacting in parallel. */
+	static inline final PARALLEL_MIN_FUNCTIONS = 32;
+
 	/** Optimizes every non-pre-encoded function body in `module` (including runtime and adapter helpers). */
-	public static function optimizeModule(module:WasmModule):Void {
-		for (index in 0...module.functions.length) {
-			var fn = module.functions[index];
+	public static function optimizeModule(module:WasmModule):Void
+		compactAndOptimizeModule(module, null);
+
+	/**
+	 * Runs local compaction (`compactLocals`) on every function index marked in `compactIndices` and target-level
+	 * `optimize` on every non-pre-encoded function body in `module`, parallelized across worker threads.
+	 */
+	public static function compactAndOptimizeModule(module:WasmModule, ?compactIndices:Map<Int, Bool>):Void {
+		var count = module.functions.length;
+		if (count == 0)
+			return;
+		module.ensureFlattened();
+		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		var importCount = module.imports.length;
+		var functionTypes = [for (i in 0...module.functionCount()) module.functionType(i)];
+		var structFieldCounts = [for (i in 0...module.knownTypeCount()) module.knownStructFieldCount(i)];
+		var needsCompact = [for (i in 0...count) compactIndices != null && compactIndices.exists(importCount + i)];
+		if (threads <= 1) {
+			for (index in 0...count) {
+				var fn = module.functions[index];
+				if (fn.encodedBody != null || fn.body.length == 0)
+					continue;
+				if (needsCompact[index]) {
+					var body = optimize(fn.body);
+					var compacted = compactLocals(body, fn.locals, fn.type.parameters.length,
+						idx -> functionTypes[idx], idx -> structFieldCounts[idx]);
+					var finalBody = optimize(compacted.body);
+					module.setFunction(importCount + index,
+						new WasmFunction(fn.name, fn.type, compacted.locals, finalBody));
+				} else {
+					var optimized = optimize(fn.body);
+					if (optimized != fn.body)
+						module.setFunction(importCount + index,
+							new WasmFunction(fn.name, fn.type, fn.locals, optimized));
+				}
+			}
+			return;
+		}
+		var functions = module.functions;
+		var results:Array<Null<WasmFunction>> = [for (_ in 0...count) null];
+		compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
+			var fn = functions[index];
 			if (fn.encodedBody != null || fn.body.length == 0)
-				continue;
-			var optimized = optimize(fn.body);
-			if (optimized != fn.body)
-				module.setFunction(module.imports.length + index,
-					new WasmFunction(fn.name, fn.type, fn.locals, optimized));
+				return;
+			if (needsCompact[index]) {
+				var body = optimize(fn.body);
+				var compacted = compactLocals(body, fn.locals, fn.type.parameters.length,
+					idx -> functionTypes[idx], idx -> structFieldCounts[idx]);
+				var finalBody = optimize(compacted.body);
+				results[index] = new WasmFunction(fn.name, fn.type, compacted.locals, finalBody);
+			} else {
+				var optimized = optimize(fn.body);
+				if (optimized != fn.body)
+					results[index] = new WasmFunction(fn.name, fn.type, fn.locals, optimized);
+			}
+		}, 16);
+		for (index in 0...count) {
+			var updated = results[index];
+			if (updated != null)
+				module.setFunction(importCount + index, updated);
 		}
 	}
 

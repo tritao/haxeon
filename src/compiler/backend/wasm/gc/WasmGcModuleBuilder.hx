@@ -351,6 +351,7 @@ class WasmGcModuleBuilder {
 				plan.objectRootTypeIndex,
 				plan.staticDataTypeIndex
 			], gcContext.closureProbeQueryTargets);
+		var deferredCompaction:Map<Int, Bool> = [];
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.name) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				continue;
@@ -376,7 +377,8 @@ class WasmGcModuleBuilder {
 						WasmFunctionLower.lower(module, body, gcContext.functions, fnType, null,
 						-1, 0, 0, 0, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
-						staticData.addresses));
+						staticData.addresses, false, false, null, null, true));
+					deferredCompaction.set(functionIndex, true);
 					unitCache.noteLowered(body, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals,
 						beforeData);
 				} else {
@@ -384,7 +386,8 @@ class WasmGcModuleBuilder {
 						WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex),
 						null, -1, 0, 0, 0, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
-						staticData.addresses));
+						staticData.addresses, false, false, null, null, true));
+					deferredCompaction.set(functionIndex, true);
 				}
 			} catch (error:Dynamic) {
 				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
@@ -418,7 +421,7 @@ class WasmGcModuleBuilder {
 				throw new InternalError('Wasm GC export "$exported" is not a reachable function');
 			module.exports.push({name: exported, functionIndex: exportIndex});
 		}
-		compiler.backend.wasm.WasmOptimizer.optimizeModule(module);
+		compiler.backend.wasm.WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
 		// The legacy form stays available for engines without try_table, such as WAMR's interpreter.
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);

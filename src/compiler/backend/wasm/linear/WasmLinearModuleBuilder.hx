@@ -94,6 +94,7 @@ class WasmLinearModuleBuilder {
 	var fieldLowering:compiler.backend.wasm.WasmFlattenValueFields;
 	var unitStore:Null<compiler.query.StoredBackendUnits>;
 	var unitCache:Null<compiler.backend.wasm.WasmUnitCache>;
+	final deferredCompaction:Map<Int, Bool> = [];
 
 	public function new(program:IrProgram, logicalProgram:IrProgram, enumDeclarations:Array<IrEnum>,
 			options:BackendOptions, patchChanged:Null<Array<String>>,
@@ -250,7 +251,7 @@ class WasmLinearModuleBuilder {
 		var gcRootMetadata = lowerFunctions();
 		publishMetadata(gcRootMetadata);
 		finalizeExports();
-		compiler.backend.wasm.WasmOptimizer.optimizeModule(module);
+		compiler.backend.wasm.WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);
 		if (runtimeNeutral)
@@ -625,7 +626,8 @@ class WasmLinearModuleBuilder {
 					rootTop, rootFrameTop, rootLimit,
 					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
 					representation, staticDataAddresses,
-					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
+					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue, true));
+				deferredCompaction.set(functionIndex, true);
 				cache.noteLowered(fn, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals, beforeData);
 			} else {
 				module.setFunction(functionIndex,
@@ -634,7 +636,8 @@ class WasmLinearModuleBuilder {
 					rootTop, rootFrameTop, rootLimit,
 					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
 					representation, staticDataAddresses,
-					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
+					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue, true));
+				deferredCompaction.set(functionIndex, true);
 			}
 		});
 		WasmLinearGc.wrapRuntimeFunctions(linear, linear.builtAfterDeclaration);

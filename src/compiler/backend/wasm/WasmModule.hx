@@ -162,6 +162,34 @@ class WasmModule {
 		return index;
 	}
 
+	/** Flattens any newly appended type groups so read-only `known*` accessors are safe from parallel workers. */
+	public function ensureFlattened():Void
+		flatten();
+
+	public function knownTypeCount():Int
+		return flatTypes.length;
+
+	public function knownTypeAt(index:Int):WasmSubtype {
+		if (index < 0 || index >= flatTypes.length)
+			throw new InternalError('Unknown Wasm type index $index');
+		return flatTypes[index];
+	}
+
+	public function knownFunctionTypeAt(typeIndex:Int):WasmFunctionType {
+		return switch knownTypeAt(typeIndex).composite {
+			case Func(type): type;
+			default: throw new InternalError('Wasm type index $typeIndex does not identify a function type');
+		};
+	}
+
+	/** Read-only number of fields of struct type `typeIndex` after `ensureFlattened()`, or -1 when not a struct. */
+	public function knownStructFieldCount(typeIndex:Int):Int {
+		return switch knownTypeAt(typeIndex).composite {
+			case Struct(fields): fields.length;
+			default: -1;
+		};
+	}
+
 	public function typeCount():Int {
 		flatten();
 		return flatTypes.length;

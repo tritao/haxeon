@@ -1,6 +1,7 @@
 package compiler.backend.c;
 
 import compiler.backend.c.HlcTypes.HlcField;
+import compiler.backend.c.HlcTypes.HlcUsage;
 import compiler.core.InternalError;
 import compiler.hl.HlType;
 import compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
@@ -41,6 +42,12 @@ class HlcFunctionLower {
 
 	/** Where the C text goes; null while the function is collected (`collect`), which writes nothing. */
 	var out:Null<StringBuf>;
+
+	/** Per-lowering usage sink, `#line` source paths, and value-array read flag for parallel-safe lowering. */
+	var usage:Null<HlcUsage> = null;
+	var sourcePaths:Null<Map<String, Bool>> = null;
+	public var readsValueArrays(default, null) = false;
+	var parallelReadOnly = false;
 	var valueTypes:Array<Int> = [];
 	var nullValues:Array<Bool> = [];
 	var nonNull:IrValueMarks;
@@ -83,6 +90,71 @@ class HlcFunctionLower {
 
 	/** Writes the C definition of the function in slot `slot`, whose body is `source`, to `output`; `collect` passes none. */
 	public function lower(source:IrBody, slot:Int, output:Null<StringBuf>):Void {
+		usage = output == null ? null : module.usage;
+		sourcePaths = null;
+		parallelReadOnly = false;
+		readsValueArrays = false;
+		lowerBody(source, slot, output);
+		if (readsValueArrays)
+			module.readsValueArrays = true;
+	}
+
+	/**
+	 * Parallel-safe lowering into caller-owned `output`, `targetUsage`, and `targetPaths` without mutating `module` or `types`.
+	 * Callers must have run `collect` and `settleNames` first.
+	 */
+	public function lowerInto(source:IrBody, slot:Int, output:StringBuf, targetUsage:HlcUsage,
+			targetPaths:Map<String, Bool>):Void {
+		usage = targetUsage;
+		sourcePaths = targetPaths;
+		parallelReadOnly = true;
+		readsValueArrays = false;
+		lowerBody(source, slot, output);
+	}
+
+	inline function cTypeOf(index:Int):String
+		return types.cTypeInto(index, usage);
+
+	inline function structNameOf(index:Int):String
+		return types.structNameInto(index, usage);
+
+	inline function fieldsOf(index:Int):Array<HlcField>
+		return parallelReadOnly ? types.knownFields(index) : types.fields(index);
+
+	inline function functionPointerOf(slot:Int):String
+		return module.functionPointerInto(slot, usage);
+
+	inline function typeDescriptorOf(type:Int):String
+		return module.typeDescriptorInto(type, usage);
+
+	inline function globalPointerOf(global:Int):String
+		return module.globalPointerInto(global, usage);
+
+	inline function allocationOf(type:Int):String
+		return parallelReadOnly ? module.allocationInto(type, usage) : module.allocation(type);
+
+	inline function typeIndexOf(type:IrType):Int
+		return parallelReadOnly ? module.lookupTypeIndex(type) : module.typeIndex(type);
+
+	inline function runtimeHeaderOf(kind:HlRuntimeHeader):Int
+		return parallelReadOnly ? module.lookupRuntimeHeader(kind) : module.runtimeHeader(kind);
+
+	inline function stringConstantOf(value:String):Int
+		return parallelReadOnly ? module.lookupStringConstant(value) : module.stringConstant(value);
+
+	inline function enumConstantOf(name:String, constructor:Int):Int
+		return parallelReadOnly ? module.lookupEnumConstant(name, constructor) : module.enumConstant(name, constructor);
+
+	function linePathOf(path:String):String {
+		if (parallelReadOnly) {
+			if (sourcePaths != null)
+				sourcePaths.set(path, true);
+			return HlcModule.quote(path);
+		}
+		return module.linePath(path);
+	}
+
+	function lowerBody(source:IrBody, slot:Int, output:Null<StringBuf>):Void {
 		body = source;
 		out = output;
 		temporaries = 0;
@@ -119,7 +191,7 @@ class HlcFunctionLower {
 		}
 		scalarLocalTypes.truncate(0);
 		scalarLocals.reset(body, module.view, type -> {
-			scalarLocalTypes.push(module.typeIndex(type));
+			scalarLocalTypes.push(typeIndexOf(type));
 			return scalarLocalTypes.length - 1;
 		});
 		hasTry = false;
@@ -153,7 +225,7 @@ class HlcFunctionLower {
 		lastLine = -1;
 		// The definition repeats the declaration's section and inlining (`HLC_FUNCTION`): MSVC's `code_seg` applies where a
 		// function is defined.
-		write('HLC_FUNCTION ${module.prototype(slot, [for (argument in arguments) v(argument)])} {\n');
+		write('HLC_FUNCTION ${module.prototypeInto(slot, [for (argument in arguments) v(argument)], usage)} {\n');
 		var isArgument:Map<Int, Bool> = [];
 		for (index in 0...arguments.length)
 			isArgument.set(arguments[index], true);
@@ -171,11 +243,11 @@ class HlcFunctionLower {
 				return;
 			declared.set(value, true);
 			var qualifier = hasTry && phis.exists(value) && catchUsed.exists(value) ? " volatile" : "";
-			write('\t${types.cType(typeOf(value))}$qualifier v$value;\n');
+			write('\t${cTypeOf(typeOf(value))}$qualifier v$value;\n');
 		});
 		for (local in 0...scalarLocalTypes.length)
 			if (!types.isVoid(scalarLocalTypes[local]))
-				write('\t${types.cType(scalarLocalTypes[local])}${catchScalarLocals.exists(local) ? " volatile" : ""} s$local;\n');
+				write('\t${cTypeOf(scalarLocalTypes[local])}${catchScalarLocals.exists(local) ? " volatile" : ""} s$local;\n');
 		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.Call
@@ -186,7 +258,7 @@ class HlcFunctionLower {
 			}
 		});
 		for (array in viewedArrays.keys()) {
-			module.readsValueArrays = true;
+			readsValueArrays = true;
 			write('\tvbyte *${catchUsed.exists(array) ? " volatile" : ""} va$array = NULL; int vs$array = 0;\n');
 		}
 		var traps:Map<Int, Bool> = [];
@@ -229,15 +301,15 @@ class HlcFunctionLower {
 			signature:{arguments:Array<Int>, result:Int}):Void {
 		var slotNative = module.requireSlot(compiler.hl.lower.HlTypedMethodTables.SLOT_NATIVE),
 			entryNative = module.requireSlot(compiler.hl.lower.HlTypedMethodTables.ENTRY_NATIVE),
-			keyType = module.typeIndex(IrType.Abstract(key)),
+			keyType = typeIndexOf(IrType.Abstract(key)),
 			slotType = module.slotResult(slotNative);
 		var receiver = '(vdynamic*)${v(arguments[0])}';
-		write('\t{ static ${types.cType(slotType)} slot; if( !slot ) slot = ${callExpression(slotNative, [typeAddress(keyType)], [module.typeRef])};\n');
+		write('\t{ static ${cTypeOf(slotType)} slot; if( !slot ) slot = ${callExpression(slotNative, [typeAddress(keyType)], [module.typeRef])};\n');
 		write('\tvclosure *entry = ${callExpression(entryNative, [receiver, "slot"], [module.dyn, slotType])};\n');
 		var parameters = ["vdynamic*"]
-			.concat([for (index in 1...signature.arguments.length) types.cType(signature.arguments[index])]),
+			.concat([for (index in 1...signature.arguments.length) cTypeOf(signature.arguments[index])]),
 			values = [receiver].concat([for (index in 1...arguments.length) v(arguments[index])]);
-		var call = '((${types.cType(signature.result)} (*)(${parameters.join(",")}))entry->fun)(${values.join(",")})';
+		var call = '((${cTypeOf(signature.result)} (*)(${parameters.join(",")}))entry->fun)(${values.join(",")})';
 		write(types.isVoid(signature.result)
 			? '\tif( entry ) { $call; return; } }\n' : '\tif( entry ) return $call; }\n');
 	}
@@ -379,7 +451,7 @@ class HlcFunctionLower {
 			return;
 		lastLine = line;
 		lastPath = path;
-		directive = '#line $line ${module.linePath(path)}\n';
+		directive = '#line $line ${linePathOf(path)}\n';
 		write(directive);
 		linesSinceDirective = 0;
 	}
@@ -423,7 +495,7 @@ class HlcFunctionLower {
 	function typeOf(value:IrValueId):Int {
 		var known = valueTypes[value];
 		if (known < 0) {
-			known = module.typeIndex(body.valueType(value));
+			known = typeIndexOf(body.valueType(value));
 			valueTypes[value] = known;
 		}
 		return known;
@@ -434,7 +506,7 @@ class HlcFunctionLower {
 
 	/** `expression`, of type `from`, as a C value of type `to`. */
 	function convert(expression:String, from:Int, to:Int):String {
-		var fromType = types.cType(from), toType = types.cType(to);
+		var fromType = cTypeOf(from), toType = cTypeOf(to);
 		return fromType == toType ? expression : '(($toType)$expression)';
 	}
 
@@ -480,22 +552,22 @@ class HlcFunctionLower {
 	function typeValue(type:IrType):String {
 		var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
 		if (sizedNative != null)
-			return '(hl_type*)${module.functionPointer(module.requireSlot(sizedNative))}()';
+			return '(hl_type*)${functionPointerOf(module.requireSlot(sizedNative))}()';
 		var nested = HlLoweringDecisions.nestedArrayElement(type);
 		if (nested != null)
-			return '(hl_type*)${module.functionPointer(module.requireSlot(HlLoweringDecisions.ARRAY_TYPE_OF))}(${typeValue(nested)})';
+			return '(hl_type*)${functionPointerOf(module.requireSlot(HlLoweringDecisions.ARRAY_TYPE_OF))}(${typeValue(nested)})';
 		return typeAddress(switch type {
 			// An interface's own type, which type tests name; its values are objects (`HlSymbolTable.interfaceType`).
 			case Virtual(name): module.symbols.interfaceType(name);
-			default: module.typeIndex(type);
+			default: typeIndexOf(type);
 		});
 	}
 
 	function typeAddress(type:Int):String
-		return module.typeDescriptor(type);
+		return typeDescriptorOf(type);
 
 	function globalAddress(global:Int):String
-		return '((${types.cType(module.code.globals[global])}*)${module.globalPointer(global)})';
+		return '((${cTypeOf(module.code.globals[global])}*)${globalPointerOf(global)})';
 
 	function lowerRow(row:Int, traps:Map<Int, Bool>):Void {
 		var opcode = body.opcode(row), output = body.output(row);
@@ -513,7 +585,7 @@ class HlcFunctionLower {
 					module.f64);
 			case IrOpcode.PointerOffset:
 				// `__hl_bytes_offset`, which `HlLower` folds into the access when it can.
-				line('${v(output)} = (${types.cType(typeOf(output))})((char*)${v(body.operand(row, 0))} + ${v(body.operand(row, 1))});');
+				line('${v(output)} = (${cTypeOf(typeOf(output))})((char*)${v(body.operand(row, 0))} + ${v(body.operand(row, 1))});');
 			case IrOpcode.MemoryLoad:
 				loadMemory(output, '(char*)${v(body.operand(row, 0))}', body.aux(row));
 			case IrOpcode.SpanGet:
@@ -539,7 +611,7 @@ class HlcFunctionLower {
 				else
 					line('${v(output)} = NULL;');
 			case IrOpcode.ConstString:
-				var global = module.stringConstant(body.string(row));
+				var global = stringConstantOf(body.string(row));
 				assign(row, '*${globalAddress(global)}', module.code.globals[global]);
 			case IrOpcode.TypeValue:
 				assign(row, typeValue(body.typeOperand(row)), module.typeRef);
@@ -553,7 +625,7 @@ class HlcFunctionLower {
 					line('${v(output)} = hl_make_dyn(&${v(value)},${typeAddress(from)});');
 			case IrOpcode.IntToFloat, IrOpcode.FloatToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt,
 				IrOpcode.Int64ToFloat, IrOpcode.Upcast, IrOpcode.ExactCast:
-				line('${v(output)} = (${types.cType(typeOf(output))})${v(body.operand(row, 0))};');
+				line('${v(output)} = (${cTypeOf(typeOf(output))})${v(body.operand(row, 0))};');
 			// C leaves a float out of an Int's range undefined; `float_to_int` gives what the JIT's conversion gives.
 			case IrOpcode.FloatToInt:
 				line('${v(output)} = float_to_int(${v(body.operand(row, 0))});');
@@ -587,12 +659,12 @@ class HlcFunctionLower {
 					throw unsupported('a C function whose values need a conversion as a function value');
 				var slot = module.requireSlot(body.symbol(row).name), id = temporaries++;
 				line('static vclosure cl$id;');
-				line('if( !cl$id.t ) { cl$id.fun = ${module.functionPointer(slot)}; cl$id.t = ${typeAddress(module.slotType(slot))}; }');
+				line('if( !cl$id.t ) { cl$id.fun = ${functionPointerOf(slot)}; cl$id.t = ${typeAddress(module.slotType(slot))}; }');
 				assign(row, '&cl$id', module.dyn);
 			case IrOpcode.InstanceClosure:
 				var slot = module.requireSlot(body.symbol(row).name), receiver = body.operand(row, 0);
 				assign(row,
-					'hl_alloc_closure_ptr(${typeAddress(module.slotType(slot))},${module.functionPointer(slot)},(void*)${v(receiver)})',
+					'hl_alloc_closure_ptr(${typeAddress(module.slotType(slot))},${functionPointerOf(slot)},(void*)${v(receiver)})',
 					module.dyn);
 			case IrOpcode.CallClosure:
 				lowerClosureCall(row);
@@ -617,7 +689,7 @@ class HlcFunctionLower {
 				var type = typeOf(output);
 				switch types.kind(type) {
 					case Obj if (module.inlineAllocation): assign(row,
-						'hlc_new(&${module.allocation(type)},${typeAddress(type)})', module.dyn);
+						'hlc_new(&${allocationOf(type)},${typeAddress(type)})', module.dyn);
 					case Obj | Struct: assign(row, 'hl_alloc_obj(${typeAddress(type)})', module.dyn);
 					case DynObj: assign(row, 'hl_alloc_dynobj()', module.dyn);
 					default: throw unsupported('allocation of ${types.typeName(type)}');
@@ -631,27 +703,27 @@ class HlcFunctionLower {
 			case IrOpcode.FieldGet:
 				var object = body.operand(row, 0), name = body.symbol(row).name;
 				var field = fieldOf(object, name),
-					place = '((${types.structName(objectType(object))}*)${v(object)})->f${field.index}';
+					place = '((${structNameOf(objectType(object))}*)${v(object)})->f${field.index}';
 				// An inline record is read as a pointer into its owner, as the JIT reads an HPACKED field.
 				if (types.kind(field.type) == HlType.Packed)
-					line('${v(body.output(row))} = (${types.cType(typeOf(body.output(row)))})&$place;');
+					line('${v(body.output(row))} = (${cTypeOf(typeOf(body.output(row)))})&$place;');
 				else {
 					var storage = integerStorage(body.valueType(object), name, field.type);
 					if (storage != null && types.kind(typeOf(body.output(row))) == HlType.I64)
 						// A 32-bit field read into an Int64 widens by its own signedness, not the field's C type's. A byte or
 						// short field's C type is signed or not as its value is, so a plain read widens it.
-						line('${v(body.output(row))} = (${types.cType(typeOf(body.output(row)))})(${storageType(storage)})$place;');
+						line('${v(body.output(row))} = (${cTypeOf(typeOf(body.output(row)))})(${storageType(storage)})$place;');
 					else
 						assign(row, place, field.type);
 				}
 			case IrOpcode.FieldSet:
 				var object = body.operand(row, 0), name = body.symbol(row).name;
 				var field = fieldOf(object, name),
-					slot = '((${types.structName(objectType(object))}*)${v(object)})->f${field.index}';
+					slot = '((${structNameOf(objectType(object))}*)${v(object)})->f${field.index}';
 				if (types.kind(field.type) == HlType.Packed)
 					line('hl_gc_copy_packed(&$slot,${v(body.operand(row, 1))},sizeof($slot),NULL);');
 				else if (integerStorage(body.valueType(object), name, field.type) != null)
-					line('$slot = (${types.cType(field.type)})${v(body.operand(row, 1))};');
+					line('$slot = (${cTypeOf(field.type)})${v(body.operand(row, 1))};');
 				else
 					store(slot, operandAs(row, 1, field.type), field.type);
 			case IrOpcode.ArrayGet:
@@ -662,9 +734,9 @@ class HlcFunctionLower {
 				arrayBounds.prove(array, index);
 				var storage = integerStorageCType(body.valueType(array));
 				if (storage == null)
-					assign(row, 'hl_aptr(${v(array)},${types.cType(typeOf(output))})[${v(index)}]', typeOf(output));
+					assign(row, 'hl_aptr(${v(array)},${cTypeOf(typeOf(output))})[${v(index)}]', typeOf(output));
 				else
-					assign(row, '(${types.cType(typeOf(output))})hl_aptr(${v(array)},$storage)[${v(index)}]',
+					assign(row, '(${cTypeOf(typeOf(output))})hl_aptr(${v(array)},$storage)[${v(index)}]',
 						typeOf(output));
 			case IrOpcode.ArraySet:
 				var array = body.operand(row, 0), index = body.operand(row, 1), value = body.operand(row, 2);
@@ -675,7 +747,7 @@ class HlcFunctionLower {
 				arrayBounds.prove(array, index);
 				var storage = integerStorageCType(body.valueType(array));
 				if (storage == null)
-					store('hl_aptr(${v(array)},${types.cType(typeOf(value))})[${v(index)}]', v(value), typeOf(value));
+					store('hl_aptr(${v(array)},${cTypeOf(typeOf(value))})[${v(index)}]', v(value), typeOf(value));
 				else
 					line('hl_aptr(${v(array)},$storage)[${v(index)}] = ($storage)${v(value)};');
 			case IrOpcode.ArraySize:
@@ -710,7 +782,7 @@ class HlcFunctionLower {
 			case IrOpcode.EnumField:
 				var value = body.operand(row, 0), constructor = body.auxInt(row, 0), field = body.auxInt(row, 1);
 				assign(row,
-					'*(${types.cType(typeOf(output))}*)((char*)${v(value)} + ${enumOffset(typeOf(value), constructor, field)})',
+					'*(${cTypeOf(typeOf(output))}*)((char*)${v(value)} + ${enumOffset(typeOf(value), constructor, field)})',
 					typeOf(output));
 			case IrOpcode.BeginTry:
 				var catchBlock = body.auxInt(row, 0), handler = catchValue(catchBlock);
@@ -806,14 +878,14 @@ class HlcFunctionLower {
 
 	function fieldOf(object:IrValueId, name:String):HlcField {
 		var type = objectType(object);
-		for (field in types.fields(type))
+		for (field in fieldsOf(type))
 			if (field.name == name)
 				return field;
 		throw new InternalError('Object ${types.typeName(type)} has no field $name in ${body.name}');
 	}
 
 	function enumOffset(type:Int, constructor:Int, field:Int):String
-		return '${module.typeDescriptor(type)}->tenum->constructs[$constructor].offsets[$field]';
+		return '${typeDescriptorOf(type)}->tenum->constructs[$constructor].offsets[$field]';
 
 	static function isDynamicKind(kind:HlType):Bool
 		return switch kind {
@@ -839,12 +911,12 @@ class HlcFunctionLower {
 	}
 
 	function dynamicCast(expression:String, from:Int, to:Int):String {
-		var target = types.cType(to);
+		var target = cTypeOf(to);
 		// `Null<T>` to `T` reads the box or takes 0, inline, as the JIT does (`emit_dyn_cast`). Every caller passes a local.
 		if (types.kind(from) == Null && types.kind(types.parameter(from)) == types.kind(to))
 			return '($expression ? *($target*)&$expression->v : 0)';
 		// The runtime reads the value through a pointer: a named copy gives it one.
-		var source = '(${types.cType(from)}[]){$expression}';
+		var source = '(${cTypeOf(from)}[]){$expression}';
 		return switch types.kind(to) {
 			case F64: 'hl_dyn_castd($source,${typeAddress(from)})';
 			case F32: 'hl_dyn_castf($source,${typeAddress(from)})';
@@ -908,8 +980,8 @@ class HlcFunctionLower {
 		var expression = switch opcode {
 			case IrOpcode.UnsignedLess: '$left < $right';
 			case IrOpcode.UnsignedLessEqual: '$left <= $right';
-			case IrOpcode.UnsignedDiv: '($right == 0) ? 0 : (${types.cType(typeOf(output))})($left / $right)';
-			default: '($right == 0) ? 0 : (${types.cType(typeOf(output))})($left % $right)';
+			case IrOpcode.UnsignedDiv: '($right == 0) ? 0 : (${cTypeOf(typeOf(output))})($left / $right)';
+			default: '($right == 0) ? 0 : (${cTypeOf(typeOf(output))})($left % $right)';
 		};
 		line('${v(output)} = $expression;');
 	}
@@ -939,7 +1011,7 @@ class HlcFunctionLower {
 				var compare = types.methodFunction(leftType, "__compare");
 				if (compare >= 0 && module.isCompare(compare)) {
 					var call =
-						'${module.functionPointer(compare)}(${convert(a, leftType, module.slotArgument(compare, 0))},(vdynamic*)$b)';
+						'${functionPointerOf(compare)}(${convert(a, leftType, module.slotArgument(compare, 0))},(vdynamic*)$b)';
 					return opcode == IrOpcode.Equal
 						? '((void*)$a == (void*)$b || ($a && $b && $call == 0))' : '($a && $b && $call $operation 0)';
 				}
@@ -971,7 +1043,7 @@ class HlcFunctionLower {
 			throw new InternalError('Call of ${module.slotName(slot)} with ${arguments.length} arguments for ${parameters.length} in ${body.name}');
 		var converted = [for (index in 0...arguments.length) convert(arguments[index], argumentTypes[index],
 			parameters[index])];
-		return '${module.functionPointer(slot)}(${converted.join(",")})';
+		return '${functionPointerOf(slot)}(${converted.join(",")})';
 	}
 
 	function callSlot(row:Int, slot:Int, arguments:Array<String>, argumentTypes:Array<Int>):Void
@@ -1000,15 +1072,15 @@ class HlcFunctionLower {
 				var object = v(body.operand(row, 0));
 				line('${v(output)} = ($object ? ((vdynamic*)$object)->t : &hlt_void) == ${v(body.operand(row, 1))};');
 			case WordBits, LaneReference:
-				line('${v(output)} = (${types.cType(typeOf(output))})${v(body.operand(row, 0))};');
+				line('${v(output)} = (${cTypeOf(typeOf(output))})${v(body.operand(row, 0))};');
 			case ResultArea:
 				line('${v(output)} = (vbyte*)ra$output;');
 			case AreaStore:
 				var stored = typeOf(body.operand(row, 2));
-				line('*(${types.cType(stored)}*)(${v(body.operand(row, 0))} + ${v(body.operand(row, 1))}) = '
+				line('*(${cTypeOf(stored)}*)(${v(body.operand(row, 0))} + ${v(body.operand(row, 1))}) = '
 					+ '${v(body.operand(row, 2))};');
 			case AreaLoad:
-				line('${v(output)} = *(${types.cType(typeOf(output))}*)(${v(body.operand(row, 0))} + '
+				line('${v(output)} = *(${cTypeOf(typeOf(output))}*)(${v(body.operand(row, 0))} + '
 					+ '${v(body.operand(row, 1))});');
 			case ArrayPush:
 				lowerArrayPush(row, base);
@@ -1086,7 +1158,7 @@ class HlcFunctionLower {
 	function lowerArrayPush(row:Int, base:String):Void {
 		var native = module.requireSlot(base), slow = callOf(row, native), out = target(row);
 		var receiver = v(body.operand(row, 0)), id = temporaries++;
-		var element = module.slotArgument(native, 1), cType = types.cType(element);
+		var element = module.slotArgument(native, 1), cType = cTypeOf(element);
 		// The array was checked before the row (`HlLoweringDecisions.receiverOf`).
 		line('{ varray *a$id = (varray*)$receiver; if( HLC_LIKELY(a$id->size < a$id->capacity) ) { int n$id = a$id->size;');
 		// A sized integer's array keeps the element at its own width, as `ArraySet` writes it.
@@ -1102,12 +1174,12 @@ class HlcFunctionLower {
 	function lowerBytesAccess(row:Int, base:String, get:Bool):Void {
 		var native = module.requireSlot(base), slow = callOf(row, native), out = target(row);
 		var receiver = v(body.operand(row, 0)), id = temporaries++;
-		var header = module.runtimeHeader(BytesHeader),
-			headerStruct = types.structName(header),
+		var header = runtimeHeaderOf(BytesHeader),
+			headerStruct = structNameOf(header),
 			data = "",
 			length = "";
 		if (this.out != null)
-			for (field in types.fields(header))
+			for (field in fieldsOf(header))
 				if (field.name == "data")
 					data = 'f${field.index}';
 				else if (field.name == "length")
@@ -1133,12 +1205,12 @@ class HlcFunctionLower {
 			default:
 				return false;
 		}
-		var header = module.runtimeHeader(BytesHeader),
-			headerStruct = types.structName(header),
+		var header = runtimeHeaderOf(BytesHeader),
+			headerStruct = structNameOf(header),
 			data = "",
 			length = "";
 		if (this.out != null)
-			for (field in types.fields(header))
+			for (field in fieldsOf(header))
 				if (field.name == "data")
 					data = 'f${field.index}';
 				else if (field.name == "length")
@@ -1418,7 +1490,7 @@ class HlcFunctionLower {
 			var len = v(body.operand(row, 1));
 			line('{ varray *a$id = (varray*)$receiver; int nl$id = $len; if( HLC_LIKELY(a$id && (unsigned)nl$id <= (unsigned)a$id->capacity) ) { int ol$id = a$id->size; if( nl$id != ol$id ) { int lo$id = nl$id < ol$id ? nl$id : ol$id, hi$id = nl$id > ol$id ? nl$id : ol$id; memset(hl_aptr(a$id,$storage) + lo$id, 0, (size_t)(hi$id - lo$id) * sizeof($storage)); } a$id->size = nl$id; } else $slow; }');
 		} else {
-			var resultType = types.cType(module.slotResult(native));
+			var resultType = cTypeOf(module.slotResult(native));
 			var assignPop = out == "" ? "" : '${out}($resultType)hl_aptr(a$id,$storage)[n$id]; ';
 			line('{ varray *a$id = (varray*)$receiver; if( HLC_LIKELY(a$id && a$id->size > 0) ) { int n$id = --a$id->size; ${assignPop}hl_aptr(a$id,$storage)[n$id] = 0; } else ${out}$slow; }');
 		}
@@ -1453,7 +1525,7 @@ class HlcFunctionLower {
 		if (arguments.length != parameters.length)
 			throw new InternalError('Call of ${invocation.invoker} with ${arguments.length} arguments for ${parameters.length} in ${body.name}');
 		var call =
-			'${module.functionPointer(slot)}(${[for (index in 0...arguments.length) '(${types.cType(parameters[index])})${arguments[index]}'].join(",")})';
+			'${functionPointerOf(slot)}(${[for (index in 0...arguments.length) '(${cTypeOf(parameters[index])})${arguments[index]}'].join(",")})';
 		var output = body.output(row), result = module.slotResult(slot);
 		if (invocation.isVoid || !output.exists() || types.isVoid(typeOf(output)))
 			line('$call;');
@@ -1461,7 +1533,7 @@ class HlcFunctionLower {
 			assign(row, call, result);
 		else {
 			var id = temporaries++;
-			line('{ ${types.cType(result)} r$id = $call; ${v(output)} = ${dynamicCast('r$id', result, typeOf(output))}; }');
+			line('{ ${cTypeOf(result)} r$id = $call; ${v(output)} = ${dynamicCast('r$id', result, typeOf(output))}; }');
 		}
 	}
 
@@ -1483,8 +1555,8 @@ class HlcFunctionLower {
 			});
 		}
 		var blocking = native.blocking
-			? module.functionPointer(module.requireSlot(HlLoweringDecisions.BLOCKING_NATIVE)) : null,
-			call = '${module.functionPointer(slot)}(${arguments.join(",")})',
+			? functionPointerOf(module.requireSlot(HlLoweringDecisions.BLOCKING_NATIVE)) : null,
+			call = '${functionPointerOf(slot)}(${arguments.join(",")})',
 			output = body.output(row);
 		if (blocking != null)
 			line('$blocking(true);');
@@ -1521,7 +1593,7 @@ class HlcFunctionLower {
 		line('if( !${v(closure)} ) hl_null_access();');
 		if (types.kind(typeOf(closure)) == HlType.Dyn) {
 			var slot = module.requireSlot("__reflect_is_function");
-			var error = module.stringConstant(HlLoweringDecisions.CALL_ERROR);
+			var error = stringConstantOf(HlLoweringDecisions.CALL_ERROR);
 			line('if( !${callExpression(slot, [v(closure)], [typeOf(closure)])} ) hl_throw((vdynamic*)*${globalAddress(error)});');
 			var id = temporaries++;
 			line('{ vdynamic *args$id[] = {${[for (value in arguments) '(vdynamic*)${v(value)}'].concat(["NULL"]).join(",")}};');
@@ -1529,13 +1601,13 @@ class HlcFunctionLower {
 			if (!output.exists() || types.isVoid(typeOf(output)))
 				line('$call; }');
 			else if (isDynamic(typeOf(output)))
-				line('${v(output)} = (${types.cType(typeOf(output))})$call; }');
+				line('${v(output)} = (${cTypeOf(typeOf(output))})$call; }');
 			else
 				line('vdynamic *r$id = $call; ${v(output)} = ${dynamicCast('r$id', module.dyn, typeOf(output))}; }');
 			return;
 		}
-		var signature = types.signature(typeOf(closure)), result = types.cType(signature.result);
-		var parameters = [for (type in signature.arguments) types.cType(type)];
+		var signature = types.signature(typeOf(closure)), result = cTypeOf(signature.result);
+		var parameters = [for (type in signature.arguments) cTypeOf(type)];
 		var values = [for (index in 0...arguments.length) convert(v(arguments[index]), typeOf(arguments[index]),
 			signature.arguments[index])];
 		var c = v(closure);
@@ -1568,7 +1640,7 @@ class HlcFunctionLower {
 				var values = [for (index in 0...arguments.length) convert(v(arguments[index]), typeOf(arguments[index]),
 					parameters[index])];
 				var pointer =
-					'((${types.cType(result)} (*)(${[for (p in parameters) types.cType(p)].join(",")}))${v(object)}->t->vobj_proto[$slot])';
+					'((${cTypeOf(result)} (*)(${[for (p in parameters) cTypeOf(p)].join(",")}))${v(object)}->t->vobj_proto[$slot])';
 				assign(row, '$pointer(${values.join(",")})', result);
 			default:
 				throw unsupported('a method call on ${types.typeName(type)}');
@@ -1583,15 +1655,15 @@ class HlcFunctionLower {
 		}
 		var arguments = operandsFrom(row, 0);
 		if (HlLoweringDecisions.isEnumConstant(body, row)) {
-			var global = module.enumConstant(body.symbol(row).name, constructor);
+			var global = enumConstantOf(body.symbol(row).name, constructor);
 			line('${v(output)} = (venum*)*${globalAddress(global)};');
-			line('if( !${v(output)} ) { ${v(output)} = hl_alloc_enum(${typeAddress(type)},$constructor); *${globalAddress(global)} = (${types.cType(module.code.globals[global])})${v(output)}; }');
+			line('if( !${v(output)} ) { ${v(output)} = hl_alloc_enum(${typeAddress(type)},$constructor); *${globalAddress(global)} = (${cTypeOf(module.code.globals[global])})${v(output)}; }');
 			return;
 		}
 		line('${v(output)} = hl_alloc_enum(${typeAddress(type)},$constructor);');
 		for (index in 0...arguments.length) {
 			var value = arguments[index];
-			line('*(${types.cType(typeOf(value))}*)((char*)${v(output)} + ${enumOffset(type, constructor, index)}) = ${valueOrNull(value)};');
+			line('*(${cTypeOf(typeOf(value))}*)((char*)${v(output)} + ${enumOffset(type, constructor, index)}) = ${valueOrNull(value)};');
 		}
 	}
 
@@ -1599,7 +1671,7 @@ class HlcFunctionLower {
 		var id = body.blockId(block);
 		switch body.opcode(row) {
 			case IrOpcode.Unreachable:
-				line('${module.functionPointer(module.requireSlot("__unreachable"))}();');
+				line('${functionPointerOf(module.requireSlot("__unreachable"))}();');
 				line("HL_UNREACHABLE;");
 			case IrOpcode.Return:
 				var value = body.operand(row, 0);
@@ -1649,7 +1721,7 @@ class HlcFunctionLower {
 							values.push(nullValues[value]
 								&& types.isPointer(typeOf(output)) ? "NULL" : convert(v(value),
 								typeOf(value), typeOf(output)));
-							cTypes.push(types.cType(typeOf(output)));
+							cTypes.push(cTypeOf(typeOf(output)));
 						}
 						break;
 					}

@@ -168,17 +168,38 @@ class WasmUnitCache {
 		});
 	}
 
+	static inline final PARALLEL_MIN_FUNCTIONS = 32;
+
 	/**
 	 * Finalizes all cacheable lowered functions after post-lowering passes (`WasmExceptionLowering`, `WasmFuelMetering`, GC
 	 * allocation instrumentation) have run, validates `--check-reuse` matches, and records the updated units in `store`.
 	 */
 	public function finalize(module:WasmModule):Void {
-		for (entry in pending) {
-			var fn = module.functionAt(entry.functionIndex);
-			var bytes = WasmEncoder.encodeFunctionBody(fn);
-			if (entry.previous != null && entry.previous.bytes.compare(bytes) != 0)
-				throw new InternalError('--check-reuse: cached Wasm unit for ${entry.name} differs from fresh lowering');
-			nextUnits.set(entry.name, StoredBackendUnits.makeUnit(entry.name, entry.fingerprint, bytes));
+		var count = pending.length;
+		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads <= 1) {
+			for (entry in pending) {
+				var fn = module.functionAt(entry.functionIndex);
+				var bytes = WasmEncoder.encodeFunctionBody(fn);
+				if (entry.previous != null && entry.previous.bytes.compare(bytes) != 0)
+					throw new InternalError('--check-reuse: cached Wasm unit for ${entry.name} differs from fresh lowering');
+				nextUnits.set(entry.name, StoredBackendUnits.makeUnit(entry.name, entry.fingerprint, bytes));
+			}
+		} else {
+			var pendingEntries = pending;
+			var fns = [for (entry in pendingEntries) module.functionAt(entry.functionIndex)];
+			var encoded:Array<Null<haxe.io.Bytes>> = [for (_ in 0...count) null];
+			compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
+				encoded[index] = WasmEncoder.encodeFunctionBody(fns[index]);
+			}, 16);
+			for (index in 0...count) {
+				var entry = pendingEntries[index], bytes = encoded[index];
+				if (bytes == null)
+					throw new InternalError('Missing encoded Wasm unit for ${entry.name}');
+				if (entry.previous != null && entry.previous.bytes.compare(bytes) != 0)
+					throw new InternalError('--check-reuse: cached Wasm unit for ${entry.name} differs from fresh lowering');
+				nextUnits.set(entry.name, StoredBackendUnits.makeUnit(entry.name, entry.fingerprint, bytes));
+			}
 		}
 		store.recordUnits(format, nextUnits);
 	}

@@ -27,20 +27,37 @@ class WasmValidator {
 	/** Control kind of a block that starts in unreachable code. */
 	static inline var DEAD_FRAME = 5;
 
+	static inline final PARALLEL_MIN_FUNCTIONS = 32;
+
 	public static function validate(module:WasmModule):Void {
+		module.ensureFlattened();
 		validateTypes(module);
 		if (module.exceptionTagType != null) {
 			var tagType = module.exceptionTagType;
-			if (tagType < 0 || tagType >= module.typeCount())
+			if (tagType < 0 || tagType >= module.knownTypeCount())
 				throw new InternalError('Wasm exception tag references invalid function type $tagType');
-			var signature = module.functionTypeAt(tagType);
+			var signature = module.knownFunctionTypeAt(tagType);
 			if (signature.results.length != 0)
 				throw new InternalError("Wasm exception tag function type must not have results");
 		}
 		var functionTypes = [for (index in 0...module.functionCount()) module.functionType(index)];
-		for (fn in module.functions)
-			if (fn.encodedBody == null)
-				validateFunction(fn, functionTypes, module.globals, module, module.tableMin, module.exceptionTagType);
+		var functions = module.functions,
+			globals = module.globals,
+			tableMin = module.tableMin,
+			exceptionTagType = module.exceptionTagType;
+		var threads = functions.length >= PARALLEL_MIN_FUNCTIONS
+			? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads <= 1) {
+			for (fn in functions)
+				if (fn.encodedBody == null)
+					validateFunction(fn, functionTypes, globals, module, tableMin, exceptionTagType);
+		} else {
+			compiler.core.Parallel.forEachWith(functions.length, threads, () -> 0, (index, _) -> {
+				var fn = functions[index];
+				if (fn.encodedBody == null)
+					validateFunction(fn, functionTypes, globals, module, tableMin, exceptionTagType);
+			}, 16);
+		}
 		for (entry in module.exports)
 			if (entry.functionIndex < 0 || entry.functionIndex >= module.functionCount())
 				throw new InternalError('Wasm export "${entry.name}" references function ${entry.functionIndex}');
@@ -55,9 +72,9 @@ class WasmValidator {
 	}
 
 	static function validateTypes(module:WasmModule):Void {
-		var typeCount = module.typeCount();
+		var typeCount = module.knownTypeCount();
 		for (index in 0...typeCount) {
-			var subtype = module.typeAt(index),
+			var subtype = module.knownTypeAt(index),
 				typeLimit = typeGroupEnd(module, index);
 			if (subtype.supertypes.length > 1)
 				throw new InternalError('Wasm type $index declares more than one supertype');
@@ -66,9 +83,9 @@ class WasmValidator {
 					throw new InternalError('Wasm type $index references invalid supertype $supertype');
 				else if (supertype >= index)
 					throw new InternalError('Wasm type $index must reference an earlier supertype');
-				else if (module.typeAt(supertype).finalType)
+				else if (module.knownTypeAt(supertype).finalType)
 					throw new InternalError('Wasm type $index extends final type $supertype');
-				else if (!isCompositeSubtype(subtype.composite, module.typeAt(supertype).composite, module))
+				else if (!isCompositeSubtype(subtype.composite, module.knownTypeAt(supertype).composite, module))
 					throw new InternalError('Wasm type $index is not a valid subtype of $supertype');
 			switch subtype.composite {
 				case Func(type):
@@ -138,25 +155,25 @@ class WasmValidator {
 		var labels:Array<{isIf:Bool, result:Null<WasmValueType>}> = [],
 			localCount = fn.type.parameters.length + fn.locals.length;
 		for (result in fn.type.results)
-			validateValueType(result, module, module.typeCount());
+			validateValueType(result, module, module.knownTypeCount());
 		for (local in fn.locals)
-			validateValueType(local.type, module, module.typeCount());
+			validateValueType(local.type, module, module.knownTypeCount());
 		for (instruction in fn.body) {
 			switch instruction {
 				case Block(result), Loop(result), Try(result):
 					if (result != null)
-						validateValueType(result, module, module.typeCount());
+						validateValueType(result, module, module.knownTypeCount());
 					labels.push({isIf: false, result: result});
 				case TryTable(result, catches):
 					if (result != null)
-						validateValueType(result, module, module.typeCount());
+						validateValueType(result, module, module.knownTypeCount());
 					for (clause in catches)
 						switch clause {
 							case Tag(tag, label):
 								if (tagType == null || tag != 0)
 									throw new InternalError('Wasm function ${fn.name} references an invalid exception tag $tag');
 								validateDepth(fn, label, labels.length);
-								var parameters = module.functionTypeAt(tagType).parameters,
+								var parameters = module.knownFunctionTypeAt(tagType).parameters,
 									target = labels[labels.length - label - 1];
 								if (parameters.length != (target.result == null ? 0 : 1)
 									|| (target.result != null
@@ -171,7 +188,7 @@ class WasmValidator {
 					labels.push({isIf: false, result: result});
 				case If(result):
 					if (result != null)
-						validateValueType(result, module, module.typeCount());
+						validateValueType(result, module, module.knownTypeCount());
 					labels.push({isIf: true, result: result});
 				case Else:
 					if (labels.length == 0 || !labels[labels.length - 1].isIf)
@@ -199,16 +216,16 @@ class WasmValidator {
 				case CallIndirect(typeIndex):
 					if (tableMin == null)
 						throw new InternalError('Wasm function ${fn.name} uses call_indirect without a table');
-					if (typeIndex < 0 || typeIndex >= module.typeCount())
+					if (typeIndex < 0 || typeIndex >= module.knownTypeCount())
 						throw new InternalError('Wasm function ${fn.name} references invalid indirect type $typeIndex');
-					module.functionTypeAt(typeIndex);
+					module.knownFunctionTypeAt(typeIndex);
 				case GlobalGet(index), GlobalSet(index):
 					if (index < 0 || index >= globals.length)
 						throw new InternalError('Wasm function ${fn.name} references invalid global $index');
 				case RefNull(heapType):
-					validateHeapType(heapType, module, module.typeCount());
+					validateHeapType(heapType, module, module.knownTypeCount());
 				case RefTest(type), RefCast(type):
-					validateHeapType(type.heap, module, module.typeCount());
+					validateHeapType(type.heap, module, module.knownTypeCount());
 				case StructNew(typeIndex), StructNewDefault(typeIndex), StructGet(typeIndex, _),
 					StructGetSigned(typeIndex, _),
 					StructGetUnsigned(typeIndex, _), StructSet(typeIndex, _):
@@ -241,7 +258,7 @@ class WasmValidator {
 			locals.push(local.type);
 		var stack:Array<WasmValueType> = [],
 			controls:Array<WasmControl> = [],
-			tagParameters = tagType == null ? [] : module.functionTypeAt(tagType).parameters,
+			tagParameters = tagType == null ? [] : module.knownFunctionTypeAt(tagType).parameters,
 			reachable = true;
 		for (instruction in fn.body) {
 			// Code after unreachable, br, return or throw has a polymorphic operand stack, so only its block
@@ -296,7 +313,7 @@ class WasmValidator {
 							case Tag(_, label):
 								if (tagType == null)
 									throw new InternalError('Wasm function ${fn.name} has a catch without an exception tag');
-								validateLabelTypes(controls, label, module.functionTypeAt(tagType).parameters, fn,
+								validateLabelTypes(controls, label, module.knownFunctionTypeAt(tagType).parameters, fn,
 									module);
 							case CatchAll(label):
 								validateLabelTypes(controls, label, [], fn, module);
@@ -366,7 +383,7 @@ class WasmValidator {
 					for (result in type.results)
 						stack.push(result);
 				case CallIndirect(typeIndex):
-					var type = module.functionTypeAt(typeIndex);
+					var type = module.knownFunctionTypeAt(typeIndex);
 					pop(stack, I32, fn);
 					for (index in 0...type.parameters.length)
 						pop(stack, type.parameters[type.parameters.length - index - 1], fn, module);
@@ -714,9 +731,9 @@ class WasmValidator {
 	}
 
 	static function structType(module:WasmModule, typeIndex:Int):Array<WasmFieldType> {
-		if (typeIndex < 0 || typeIndex >= module.typeCount())
+		if (typeIndex < 0 || typeIndex >= module.knownTypeCount())
 			throw new InternalError('Wasm instruction references invalid struct type $typeIndex');
-		return switch module.typeAt(typeIndex).composite {
+		return switch module.knownTypeAt(typeIndex).composite {
 			case Struct(fields): fields;
 			default: throw new InternalError('Wasm type $typeIndex is not a struct type');
 		};
@@ -730,9 +747,9 @@ class WasmValidator {
 	}
 
 	static function arrayType(module:WasmModule, typeIndex:Int):WasmFieldType {
-		if (typeIndex < 0 || typeIndex >= module.typeCount())
+		if (typeIndex < 0 || typeIndex >= module.knownTypeCount())
 			throw new InternalError('Wasm instruction references invalid array type $typeIndex');
-		return switch module.typeAt(typeIndex).composite {
+		return switch module.knownTypeAt(typeIndex).composite {
 			case Array(field): field;
 			default: throw new InternalError('Wasm type $typeIndex is not an array type');
 		};
@@ -856,12 +873,12 @@ class WasmValidator {
 		if (WasmTypeEquality.heapTypes(actual, expected))
 			return true;
 		return switch actual {
-			case Type(index) if (index >= 0 && index < module.typeCount()):
+			case Type(index) if (index >= 0 && index < module.knownTypeCount()):
 				switch expected {
-					case Type(superIndex) if (superIndex >= 0 && superIndex < module.typeCount()):
+					case Type(superIndex) if (superIndex >= 0 && superIndex < module.knownTypeCount()):
 						isTypeSubtype(index, superIndex, module, []);
 					case Any, Eq, I31, Struct, Array, Func, Extern, None, NoExtern, NoFunc, Exn, NoExn:
-						var root:WasmHeapType = switch module.typeAt(index).composite {
+						var root:WasmHeapType = switch module.knownTypeAt(index).composite {
 							case WasmCompositeType.Func(_): WasmHeapType.Func;
 							case WasmCompositeType.Struct(_): WasmHeapType.Struct;
 							case WasmCompositeType.Array(_): WasmHeapType.Array;
@@ -925,7 +942,7 @@ class WasmValidator {
 		if (seen.indexOf(actual) >= 0)
 			return false;
 		seen.push(actual);
-		for (supertype in module.typeAt(actual).supertypes)
+		for (supertype in module.knownTypeAt(actual).supertypes)
 			if (isTypeSubtype(supertype, expected, module, seen))
 				return true;
 		return false;
