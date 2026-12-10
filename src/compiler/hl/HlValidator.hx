@@ -136,32 +136,12 @@ class HlValidator {
 		var count = positions != null ? positions.length : code.functions.length;
 		var threads = count >= 64 ? validatorThreads() : 1;
 		if (threads > 1) {
-			var poolLock = new sys.thread.Mutex();
-			var pool:Array<{
-				remap:Null<compiler.hl.incremental.HlSymbolRequest.HlRemap>,
-				labels:HlLabelTable
-			}> = [];
-			compiler.core.Parallel.forEach(count, threads, index -> {
-				poolLock.acquire();
-				var state = pool.pop();
-				poolLock.release();
-				if (state == null)
-					state = {
-						remap: relocations == null ? null : new compiler.hl.incremental.HlSymbolRequest.HlRemap(),
-						labels: new HlLabelTable()
-					};
+			compiler.core.Parallel.forEachWith(count, threads, () -> {
+				remap: relocations == null ? null : new compiler.hl.incremental.HlSymbolRequest.HlRemap(),
+				labels: new HlLabelTable()
+			}, (index, state) -> {
 				var position = positions != null ? positions[index] : index;
-				try {
-					validateFunction(code, position, cache, functionIndices, state.remap, state.labels);
-				} catch (error:haxe.Exception) {
-					poolLock.acquire();
-					pool.push(state);
-					poolLock.release();
-					throw error;
-				}
-				poolLock.acquire();
-				pool.push(state);
-				poolLock.release();
+				validateFunction(code, position, cache, functionIndices, state.remap, state.labels);
 			});
 		} else {
 			var remap = relocations == null ? null : new compiler.hl.incremental.HlSymbolRequest.HlRemap(),

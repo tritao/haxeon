@@ -7,7 +7,9 @@ import std.text.unicode.Tables;
 	The Unicode properties std.text and std.regex read, from `Tables`: each table is decoded the first time it is read, and
 	a program carries only the tables its calls reach. Code points are Unicode scalars, 0 to 0x10FFFF.
 **/
+@:threadSafe
 internal class Unicode {
+	static final lock = new std.thread.Mutex();
 	static var categoryTable:Null<RunTable> = null;
 	static var scriptTable:Null<RunTable> = null;
 	static var scriptNameList:Null<Array<String>> = null;
@@ -65,21 +67,64 @@ internal class Unicode {
 		return (graphemeTable ?? (graphemeTable = new RunTable(Tables.decode(Tables.graphemeBreaks())))).valueOf(code);
 
 	/** Whether `code` is Cased. */
-	public static function isCased(code:Int):Bool
-		return (casedSet ?? (casedSet = new RangeSet(Tables.decode(Tables.cased())))).contains(code);
+	public static function isCased(code:Int):Bool {
+		var set = casedSet;
+		if (set == null) {
+			lock.acquire();
+			set = casedSet;
+			if (set == null) {
+				set = new RangeSet(Tables.decode(Tables.cased()));
+				casedSet = set;
+			}
+			lock.release();
+		}
+		return set.contains(code);
+	}
 
 	/** Whether `code` is Case_Ignorable. */
-	public static function isCaseIgnorable(code:Int):Bool
-		return (caseIgnorableSet
-			?? (caseIgnorableSet = new RangeSet(Tables.decode(Tables.caseIgnorable())))).contains(code);
+	public static function isCaseIgnorable(code:Int):Bool {
+		var set = caseIgnorableSet;
+		if (set == null) {
+			lock.acquire();
+			set = caseIgnorableSet;
+			if (set == null) {
+				set = new RangeSet(Tables.decode(Tables.caseIgnorable()));
+				caseIgnorableSet = set;
+			}
+			lock.release();
+		}
+		return set.contains(code);
+	}
 
 	/** `code`'s simple lowercase mapping, or `code`. */
-	public static function lower(code:Int):Int
-		return (lowerTable ?? (lowerTable = new MappingTable(Tables.decode(Tables.lowercaseMappings())))).map(code);
+	public static function lower(code:Int):Int {
+		var table = lowerTable;
+		if (table == null) {
+			lock.acquire();
+			table = lowerTable;
+			if (table == null) {
+				table = new MappingTable(Tables.decode(Tables.lowercaseMappings()));
+				lowerTable = table;
+			}
+			lock.release();
+		}
+		return table.map(code);
+	}
 
 	/** `code`'s simple uppercase mapping, or `code`. */
-	public static function upper(code:Int):Int
-		return (upperTable ?? (upperTable = new MappingTable(Tables.decode(Tables.uppercaseMappings())))).map(code);
+	public static function upper(code:Int):Int {
+		var table = upperTable;
+		if (table == null) {
+			lock.acquire();
+			table = upperTable;
+			if (table == null) {
+				table = new MappingTable(Tables.decode(Tables.uppercaseMappings()));
+				upperTable = table;
+			}
+			lock.release();
+		}
+		return table.map(code);
+	}
 
 	/** `code`'s simple case fold, or `code`. */
 	public static function fold(code:Int):Int
@@ -89,16 +134,21 @@ internal class Unicode {
 	public static function special(code:Int, lowercase:Bool):Null<Array<Int>> {
 		var table = specialTable;
 		if (table == null) {
-			table = [];
-			var numbers = Tables.decode(Tables.specialCasing()), at = 0;
-			while (at < numbers.length) {
-				var code = numbers[at], lowerCount = numbers[at + 1];
-				var lower = numbers.slice(at + 2, at + 2 + lowerCount), upperCount = numbers[at + 2 + lowerCount];
-				var upper = numbers.slice(at + 3 + lowerCount, at + 3 + lowerCount + upperCount);
-				table.set(code, {lower: lower, upper: upper});
-				at += 3 + lowerCount + upperCount;
+			lock.acquire();
+			table = specialTable;
+			if (table == null) {
+				table = [];
+				var numbers = Tables.decode(Tables.specialCasing()), at = 0;
+				while (at < numbers.length) {
+					var code = numbers[at], lowerCount = numbers[at + 1];
+					var lower = numbers.slice(at + 2, at + 2 + lowerCount), upperCount = numbers[at + 2 + lowerCount];
+					var upper = numbers.slice(at + 3 + lowerCount, at + 3 + lowerCount + upperCount);
+					table.set(code, {lower: lower, upper: upper});
+					at += 3 + lowerCount + upperCount;
+				}
+				specialTable = table;
 			}
-			specialTable = table;
+			lock.release();
 		}
 		var entry = table.get(code);
 		return entry == null ? null : lowercase ? entry.lower : entry.upper;

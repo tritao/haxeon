@@ -10,6 +10,7 @@ import sys.thread.Mutex;
  * `IrBody` holds its types as these ids, so two of its types compare as two integers, and a cache by id stays valid across
  * compiles. The table only grows.
  */
+@:threadSafe
 @:nullSafety(Strict)
 class IrTypeIds {
 	/** The types without parts have the first ids, in `simpleId`'s order, so most lookups take neither the lock nor a hash. */

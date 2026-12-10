@@ -16,7 +16,6 @@ import compiler.semantic.DeclarationOwners.DeclarationLineage;
 import haxe.io.Bytes;
 import portable.io.ByteSink;
 import portable.io.SegmentedBytes;
-import sys.thread.Mutex;
 
 /** An HLB 9 module (`HlSectionWriter.write`) and the function indices the loader gives it. */
 typedef HlSectionOutput = {
@@ -754,29 +753,15 @@ class HlSectionWriter {
 						weightB = ownedFunctions[b].length + ownedTypes[b].length;
 					return weightA != weightB ? weightB - weightA : a - b;
 				});
-				var pool:Array<SectionEncoder> = [], poolLock = new Mutex();
-				function borrow():SectionEncoder {
-					poolLock.acquire();
-					var encoder = pool.pop();
-					poolLock.release();
-					return encoder != null ? encoder : new SectionEncoder(this);
-				}
-				function release(encoder:SectionEncoder):Void {
-					poolLock.acquire();
-					pool.push(encoder);
-					poolLock.release();
-				}
-				Parallel.forEach(pending.length, threads, index -> {
-					var id = pending[index], encoder = borrow();
-					try {
-						results[id] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes,
-							snapshots[id], checkReuse, memoize, laidOut);
-					} catch (error:haxe.Exception) {
-						release(encoder);
-						throw error;
-					}
-					release(encoder);
-				});
+				var pendingResults:Array<Null<EncodedSectionResult>> = [];
+				pendingResults.resize(pending.length);
+				Parallel.forEachWith(pending.length, threads, () -> new SectionEncoder(this), (index, encoder) -> {
+					var id = pending[index];
+					pendingResults[index] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes,
+						snapshots[id], checkReuse, memoize, laidOut);
+				}, 1);
+				for (index in 0...pending.length)
+					results[pending[index]] = pendingResults[index];
 			}
 		}
 		for (id in 0...paths.length) {

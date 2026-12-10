@@ -108,7 +108,7 @@ class Parallel {
 	}
 
 	/** `work` is marked escaping because the threads that run it hold it; they all end before this returns. */
-	public static function forEach(count:Int, threads:Int, @:escaping work:Int->Void):Void {
+	public static function forEach(count:Int, threads:Int, @:parallel @:escaping work:Int->Void):Void {
 		if (count <= 0)
 			return;
 		if (threads > count)
@@ -150,7 +150,7 @@ class Parallel {
 	 * and claims work in chunks of `chunk` indices to reduce lock contention.
 	 */
 	public static function forEachWith<S>(count:Int, threads:Int, @:escaping makeState:() -> S,
-			@:escaping work:(Int, S) -> Void, chunk = 32):Void {
+			@:parallel @:escaping work:(Int, S) -> Void, chunk = 32):Void {
 		if (count <= 0)
 			return;
 		if (chunk < 1)
