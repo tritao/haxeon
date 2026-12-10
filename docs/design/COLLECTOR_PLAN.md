@@ -862,6 +862,36 @@ per-collection stats; off by default on the default VM):
     eliminate the two extra serial heap walks (`evac_ms`) and bring `signature_edit_instructions` and wall time back in
     line with the default VM.
 
+#### Progress (2026-12-10, Slice 2: in-place forwarding, bump evacuation, and parallel Pass 1 & Pass 3)
+
+Eliminated the `gc_fwd_table` hash table and parallelized evacuation pin-discovery and pointer-fixup across the existing
+`gc_mark_threads` pool (`vendor/hashlink/src/allocator.c`, `gc.c`, `gc_move.c`):
+
+- **O(1) in-place forwarding (`gc_evac_lookup_fwd`)**: stores `new_ptr` directly in word 0 of the dead old block when
+  clearing its mark bit in `ph->bmp`, removing the temporary `gc_fwd_table` hash table completely (zero hash lookups,
+  zero `calloc` RSS spike); Pass 4 clears word 0 of moved `MEM_KIND_DYNAMIC` blocks (and poisons in `HL_GC_MOVE_STRESS`).
+- **64-bit bitmap word skipping (`__builtin_ctzll`)**: replaced scalar bit loops across Pass 0, Pass 1d, Pass 2, and
+  Pass 3 with 64-bit word skips.
+- **Fast bump-pointer evacuation allocator (`gc_allocator_alloc_evac`)**: allocates evacuated line-page blocks directly
+  from per-`(owner_class, kind)` bump cursors (returning `dest_p` and `dest_bid` directly, bypassing `freelist_take`),
+  skipping `hl_gc_move_record_relocation` when `ph->id_hash_state == NULL`, with default `HL_GC_EVAC_BUDGET_PCT=20`.
+- **Parallel Pass 1d & Pass 3 (`gc_run_parallel`)**: reuses the warm `hl.gc.mark.0..3` worker pool to batch-claim pages
+  across 4 threads for pin discovery and pointer fixup.
+- **Verification**: `test-gc-move-prereqs.sh`, `test-gc-move-stress.sh`, and `test-gc-lines.sh` (with
+  `HL_GC_LINES_VERIFY=1`) all PASS; 1,138-source self-compile is 100% byte-identical.
+- **1,138-source self-compile (Slice 1 -> Slice 2)**:
+  - `evac_ms`: `6,477.9 ms -> 1,627.3 ms` (**-74.9%**, **4.0× faster**).
+  - `mark_ms`: `1,076.3 ms -> 1,056.3 ms` (`-22.9%` vs `EVAC=0` `1,370.5 ms`).
+  - Wall time: `33.20 s -> 27.87 s` (`-5.33 s`); Peak RSS: `1,646.5 MB -> 1,585.0 MB` (`-61.5 MB`).
+  - Mapped heap: GC #4 `725.2 MB` (`-587.9 MB` vs default `1,313.1 MB`), End `628.6 MB` (`-694.6 MB` vs default).
+- **Compile-Server Gate (`perf-guard.py --only=incremental --no-cache`, Slice 1 -> Slice 2)**:
+  - `signature_edit_instructions`: `31.15G -> 22.78G` (**-26.9%**, within `+0.8%` of `EVAC=0` `22.60G`).
+  - `signature_edit` GC pause: `1,650.0 ms -> 756.0 ms` (**-54.2%**); `signature_edit` wall `6.38 s -> 5.55 s`.
+  - `cold` wall: `26.63 s -> 20.87 s` (faster than `EVAC=0` `21.76 s` and default `25.37 s`).
+  - `body_edit_instructions`: `0.902G` (`-0.9%` vs default `0.911G`).
+  - Peak RSS: `1,592 MB` (no-op) / `1,636 MB` (body edit) / `1,921 MB` (sig edit) — **`-215 to -229 MB`** below
+    `EVAC=0`, with `server_live_bytes = 746.5 MB` and `0 B` growth.
+
 Estimate: 3–4 weeks. Risk: high; a wrong pin rule is memory corruption.
 
 ### Phase 5b: LXR without concurrency
