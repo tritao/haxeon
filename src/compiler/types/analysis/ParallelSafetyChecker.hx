@@ -177,6 +177,11 @@ class ParallelSafetyChecker {
 				if (cap != null && !threadSafeCaptures.exists(cap) && !isDirectIndexParam(indexExpr, indexParam))
 					report('Cannot write captured array "$cap" at a non-index offset inside a @:parallel closure',
 						span);
+			case TForIn(_, _, iterable, _, span) if (isMapType(iterable.type)):
+				var cap = capturedRoot(iterable, indexParam);
+				if (cap != null && !threadSafeCaptures.exists(cap))
+					report('Cannot iterate captured map "$cap" inside a @:parallel closure (map iteration mutates its walk list)',
+						span);
 			default:
 		}, expr -> switch expr.expression {
 			case TPostfixCaptured(name, _):
@@ -355,6 +360,8 @@ class ParallelSafetyChecker {
 		walkStatements(fn.statements, stmt -> switch stmt {
 			case TFieldAssign(object, _, _, _), TMapAssign(object, _, _, _), TIndexAssign(object, _, _, _):
 				noteTarget(object);
+			case TForIn(_, _, iterable, _, _) if (isMapType(iterable.type)):
+				noteTarget(iterable);
 			default:
 		}, expr -> switch expr.expression {
 			case TPostfixField(object, _, _), TPostfixIndex(object, _, _), TArrayPush(object, _),
@@ -391,6 +398,16 @@ class ParallelSafetyChecker {
 			case TLocal(local): local;
 			case TField(object, _), TIndex(object, _): localRoot(object);
 			default: null;
+		};
+
+	static function isMapType(type:CompilerType):Bool
+		return switch type {
+			case TNullable(inner): isMapType(inner);
+			case TMap(_, _): true;
+			case TInstance(NominalKind.Class, name, _):
+				name.name == "haxe.ds.StringMap" || name.name == "haxe.ds.IntMap"
+					|| name.name == "haxe.ds.ObjectMap" || name.name == "haxe.ds.EnumValueMap";
+			default: false;
 		};
 
 	function isThreadSafeType(type:CompilerType):Bool

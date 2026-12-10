@@ -98,15 +98,22 @@ class SourceAnchor {
 @:threadSafe
 @:nullSafety(Strict)
 class SourceAnchors {
+	static inline final CHUNK_BITS = 12;
+	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
+	static inline final CHUNK_MASK = CHUNK_SIZE - 1;
+
 	final files:Map<String, SourceFile>;
 	final history:Null<SourceAnchorHistory>;
 	final lock = new Mutex();
 
-	/** By anchor id, what is known of it: its offset, its line and its file's hash; -1 offsets for an anchor not looked up yet. */
-	final offsets:Array<Int> = [];
+	/**
+	 * By anchor id, in fixed-size chunks that never move once allocated (as `SourceAnchor.chunks`): hot reads of `offset`,
+	 * `line` and `hash` need no lock once `offsetChunks` publishes a non-negative offset.
+	 */
+	final offsetChunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 14) null];
 
-	final lines:Array<Int> = [];
-	final hashes:Array<Int> = [];
+	final lineChunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 14) null];
+	final hashChunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 14) null];
 
 	/** Whether this holds no sources at all, as for a program made without a build's: every anchor is at its file's start. */
 	final sourceless:Bool;
@@ -129,31 +136,28 @@ class SourceAnchors {
 		return SourceAnchor.at(anchor).path;
 
 	/** The byte offset in its file that an anchor's positions count from. */
-	public function offset(anchor:Int):Int {
-		lock.acquire();
-		var value = anchor < offsets.length && offsets[anchor] >= 0 ? offsets[anchor] : populateLocked(anchor);
-		lock.release();
-		return value;
+	public inline function offset(anchor:Int):Int {
+		var chunk = offsetChunks[anchor >> CHUNK_BITS],
+			known = chunk == null ? -1 : chunk[anchor & CHUNK_MASK];
+		return known >= 0 ? known : find(anchor);
 	}
 
 	/** The line an anchor's lines count from. */
-	public function line(anchor:Int):Int {
-		lock.acquire();
-		if (anchor >= offsets.length || offsets[anchor] < 0)
-			populateLocked(anchor);
-		var value = lines[anchor];
-		lock.release();
-		return value;
+	public inline function line(anchor:Int):Int {
+		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK, oChunk = offsetChunks[ci];
+		if (oChunk == null || oChunk[slot] < 0)
+			find(anchor);
+		var lChunk = lineChunks[ci];
+		return lChunk == null ? 1 : lChunk[slot];
 	}
 
 	/** The content hash of an anchor's file, or 0 when the build has no snapshot of it. */
-	public function hash(anchor:Int):Int {
-		lock.acquire();
-		if (anchor >= offsets.length || offsets[anchor] < 0)
-			populateLocked(anchor);
-		var value = hashes[anchor];
-		lock.release();
-		return value;
+	public inline function hash(anchor:Int):Int {
+		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK, oChunk = offsetChunks[ci];
+		if (oChunk == null || oChunk[slot] < 0)
+			find(anchor);
+		var hChunk = hashChunks[ci];
+		return hChunk == null ? 0 : hChunk[slot];
 	}
 
 	/** The content hash of the build's text of an anchor's file, wherever the anchor is placed; 0 when the build has none. */
@@ -162,7 +166,15 @@ class SourceAnchors {
 		return file == null ? 0 : file.contentHash();
 	}
 
-	function populateLocked(anchor:Int):Int {
+	function find(anchor:Int):Int {
+		var ci = anchor >> CHUNK_BITS, slot = anchor & CHUNK_MASK;
+		lock.acquire();
+		var oChunk = offsetChunks[ci];
+		if (oChunk != null && oChunk[slot] >= 0) {
+			var cached = oChunk[slot];
+			lock.release();
+			return cached;
+		}
 		var entry = SourceAnchor.at(anchor), file = files.get(entry.path), offset = 0, line = 1, hash = 0;
 		var index = file == null ? SourceFile.NO_ANCHOR : file.anchorIndex(anchor), known = history;
 		if (file != null && index != SourceFile.NO_ANCHOR) {
@@ -179,14 +191,24 @@ class SourceAnchors {
 			lock.release();
 			throw new InternalError('Source anchor "${entry.key}" is not a declaration of ${entry.path}');
 		}
-		while (offsets.length <= anchor) {
-			offsets.push(-1);
-			lines.push(0);
-			hashes.push(0);
+		var lChunk = lineChunks[ci], hChunk = hashChunks[ci];
+		var o:Array<Int>, l:Array<Int>, h:Array<Int>;
+		if (oChunk == null || lChunk == null || hChunk == null) {
+			o = [for (_ in 0...CHUNK_SIZE) -1];
+			l = [for (_ in 0...CHUNK_SIZE) 0];
+			h = [for (_ in 0...CHUNK_SIZE) 0];
+			lineChunks[ci] = l;
+			hashChunks[ci] = h;
+			offsetChunks[ci] = o;
+		} else {
+			o = oChunk;
+			l = lChunk;
+			h = hChunk;
 		}
-		lines[anchor] = line;
-		hashes[anchor] = hash;
-		offsets[anchor] = offset;
+		l[slot] = line;
+		h[slot] = hash;
+		o[slot] = offset;
+		lock.release();
 		return offset;
 	}
 }

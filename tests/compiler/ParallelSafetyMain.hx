@@ -180,6 +180,20 @@ class ParallelSafetyMain {
 			}
 		');
 
+		expectFail("captured map iteration (ADR 0029 walk list)", "iterate captured map", PRELUDE
+			+ '
+			class App {
+				public static function main():Int {
+					var table:Map<String, Int> = ["a" => 1];
+					Pool.forEach(4, i -> {
+						for (k => v in table)
+							if (v == i) break;
+					});
+					return 0;
+				}
+			}
+		');
+
 		Sys.println("PASS: ParallelSafetyChecker enforces ADR 0039 capture and static-state rules");
 	}
 
