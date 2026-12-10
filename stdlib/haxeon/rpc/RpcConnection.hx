@@ -210,33 +210,13 @@ class RpcConnection {
 	function finish(state:RpcRequestState, bytes:Bytes, failure:Null<RpcError>):Bool {
 		if (!open || !state.isActive() || active.get(state.id) != state)
 			return false;
-		var encoded:Null<Bytes> = null;
-		var oversized = failure == null && bytes != null && bytes.length > maxMessageBytes;
-		if (!oversized) {
-			try {
-				encoded = RpcProtocol.encode(failure == null ? Response(state.id, bytes) : Failed(state.id,
-					RpcProtocol.errorToWire(failure)),
-					maxMessageBytes);
-			} catch (_:RpcMessageTooLarge) {
-				oversized = true;
-			}
-		}
-		if (oversized) {
-			var fallback = RpcError.Remote("response_too_large", "RPC response exceeds configured limit",
-				failure == null ? true : failure.mayHaveRun());
-			try {
-				encoded = RpcProtocol.encode(Failed(state.id, RpcProtocol.errorToWire(fallback)), maxMessageBytes);
-			} catch (_:RpcMessageTooLarge) {
-				active.remove(state.id);
-				activeCount--;
-				state.finish(false);
-				return false;
-			}
-		}
+		var encoded = RpcProtocol.encode(failure == null ? Response(state.id, bytes) : Failed(state.id,
+			RpcProtocol.errorToWire(failure)),
+			maxMessageBytes);
 		active.remove(state.id);
 		activeCount--;
 		state.finish(false);
-		return encoded != null && enqueueBytes(encoded);
+		return enqueueBytes(encoded);
 	}
 
 	function enqueue(message:RpcEnvelope):Bool {
@@ -436,8 +416,23 @@ class RpcConnection {
 				activeCount++;
 				try
 					handler(bytes, state)
-				catch (_:Dynamic) {
-					finish(state, Bytes.alloc(0), HandlerFailed);
+				catch (_:RpcMessageTooLarge) {
+					try
+						finish(state, Bytes.alloc(0), RpcError.Remote("response_too_large",
+							"RPC response exceeds configured limit", true))
+					catch (_:RpcMessageTooLarge) {
+						active.remove(id);
+						activeCount--;
+						state.finish(false);
+					}
+				} catch (_:Dynamic) {
+					try
+						finish(state, Bytes.alloc(0), HandlerFailed)
+					catch (_:RpcMessageTooLarge) {
+						active.remove(id);
+						activeCount--;
+						state.finish(false);
+					}
 				}
 			case Notification(method, bytes):
 				var handler = notifications.get(method);

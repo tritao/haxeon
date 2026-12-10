@@ -172,8 +172,6 @@ class EmbeddedUiHost implements Disposable {
 			return Math.POSITIVE_INFINITY;
 		var wake = Math.POSITIVE_INFINITY;
 		if (runtime.surfaceReady) {
-			if (frameRequested)
-				return 0.0;
 			var application = runtime.app();
 			if (application != null) {
 				var appContext = application.context();
