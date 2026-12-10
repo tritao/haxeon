@@ -64,36 +64,29 @@ class FrontendLoweringPhase {
 		build.typedByName = [];
 		var generatedIr:Array<IrFunction> = [];
 		if (threads > 1 && count >= 64) {
-			var workers:Array<IrGenerator> = [for (_ in 0...threads) generator.workerClone()],
-				workersLock = new sys.thread.Mutex(),
-				waveSize = 2048,
-				offset = 0;
-			while (offset < count) {
-				var waveCount = count - offset < waveSize ? count - offset : waveSize;
-				var waveStart = offset;
-				var waveSlots:Array<Null<IrFunction>> = [];
-				waveSlots.resize(waveCount);
-				var nextWorker = 0;
-				compiler.core.Parallel.forEachWith(waveCount, threads, () -> {
-					workersLock.acquire();
-					var worker = nextWorker < workers.length ? workers[nextWorker++] : generator.workerClone();
-					workersLock.release();
-					return worker;
-				}, (index, worker) -> {
-					checkCancelled(token);
-					waveSlots[index] = worker.generateFunction(functions[waveStart + index]);
-				});
-				for (i in 0...waveCount) {
-					var ir = waveSlots[i];
-					if (ir != null)
-						generatedIr.push(ir);
-					var fn = functions[waveStart + i];
-					compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
-				}
-				offset += waveCount;
-			}
+			var slots:Array<Null<IrFunction>> = [];
+			slots.resize(count);
+			var workers:Array<IrGenerator> = [],
+				workersLock = new sys.thread.Mutex();
+			compiler.core.Parallel.forEachWith(count, threads, () -> {
+				var worker = generator.workerClone();
+				workersLock.acquire();
+				workers.push(worker);
+				workersLock.release();
+				return worker;
+			}, (index, worker) -> {
+				checkCancelled(token);
+				var fn = functions[index];
+				slots[index] = worker.generateFunction(fn);
+				compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
+			}, 16);
 			for (worker in workers)
 				worker.releaseScratch();
+			for (i in 0...count) {
+				var ir = slots[i];
+				if (ir != null)
+					generatedIr.push(ir);
+			}
 		} else {
 			for (pos in 0...count) {
 				checkCancelled(token);
@@ -208,7 +201,7 @@ class FrontendLoweringPhase {
 						checkCancelled(token);
 						var pos = pending[index];
 						generatedIr[pos] = worker.generateFunction(publishOrder[pos]);
-					});
+					}, 16);
 				preGenerated = generatedIr;
 			}
 		}
@@ -308,29 +301,55 @@ class FrontendLoweringPhase {
 			modules = context.state.modules,
 			generator = build.generator,
 			regenerated = build.regenerated;
-		if (build.lowerToIr)
+		if (build.lowerToIr) {
+			var pendingEntries:Array<{module:String, functionName:String,
+				fn:compiler.types.TypedAst.TypedFunction}> = [];
 			for (name in build.names) {
 				if (!modules.exists(name))
 					continue;
 				var state = modules.get(name),
 					pending = state.units.pendingNames();
-				if (pending.length > 0)
-					state = context.state.writableState(name, build.rollbackModules);
 				for (functionName in pending) {
-					checkCancelled(build.token);
 					var fn = state.units.typed(functionName);
 					if (fn == null)
 						throw new InternalError('Pending IR function "$functionName" has no typed function');
-					var ir = generator.generateFunction(fn);
-					ir = context.state.irGeneration.put(context.state.queries, ir.symbol.id, ir);
-					state.units.setIr(functionName, ir);
-					keepIrFacts(context, ir);
-					if (state.units.typedAt(functionName) == 0)
-						throw new InternalError('Pending IR function "$functionName" has no typed source revision');
-					state.units.setIrPending(functionName, false);
-					regenerated.push(functionName);
+					pendingEntries.push({module: name, functionName: functionName, fn: fn});
 				}
 			}
+			var preGenerated:Null<Array<Null<IrFunction>>> = null,
+				threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+			if (threads > 1 && pendingEntries.length >= 64) {
+				var generatedIr:Array<Null<IrFunction>> = [];
+				generatedIr.resize(pendingEntries.length);
+				compiler.core.Parallel.forEachWith(pendingEntries.length, threads, () -> generator.workerClone(),
+					(index, worker) -> {
+						checkCancelled(build.token);
+						generatedIr[index] = worker.generateFunction(pendingEntries[index].fn);
+					}, 16);
+				preGenerated = generatedIr;
+			}
+			var currentModule:Null<String> = null,
+				currentState:Null<ModuleState> = null;
+			for (index in 0...pendingEntries.length) {
+				checkCancelled(build.token);
+				var entry = pendingEntries[index];
+				var state = currentState;
+				if (entry.module != currentModule || state == null) {
+					currentModule = entry.module;
+					state = context.state.writableState(currentModule, build.rollbackModules);
+					currentState = state;
+				}
+				var pre = preGenerated == null ? null : preGenerated[index];
+				var ir = pre != null ? pre : generator.generateFunction(entry.fn);
+				ir = context.state.irGeneration.put(context.state.queries, ir.symbol.id, ir);
+				state.units.setIr(entry.functionName, ir);
+				keepIrFacts(context, ir);
+				if (state.units.typedAt(entry.functionName) == 0)
+					throw new InternalError('Pending IR function "${entry.functionName}" has no typed source revision');
+				state.units.setIrPending(entry.functionName, false);
+				regenerated.push(entry.functionName);
+			}
+		}
 		build.regenerated = FrontendCompilation.uniqueSorted(regenerated);
 		build.irGenerationDoneAt = now();
 	}

@@ -260,14 +260,14 @@ class IrIteratorReplacement {
 	function link(block:Int, before:Int, opcode:IrOpcode, output:Null<IrValue>, aux:Int, position:IrPosition,
 			?operands:Array<IrValue>, outputId = -1):Void {
 		if (output != null) {
-			body.declareValue(IrValueId.of(output.id), output.name, IrTypeIds.id(output.type));
+			body.declareValue(IrValueId.of(output.id), output.name, variables.typeId(output.type));
 			outputId = output.id;
 		}
 		body.beginRow();
 		if (operands != null)
 			for (operand in operands) {
 				if (operand.id >= 0)
-					body.declareValue(IrValueId.of(operand.id), operand.name, IrTypeIds.id(operand.type));
+					body.declareValue(IrValueId.of(operand.id), operand.name, variables.typeId(operand.type));
 				body.pushOperand(IrValueId.of(operand.id));
 			}
 		body.linkBefore(block, before, body.endRow(opcode, IrValueId.of(outputId), aux, position));

@@ -6,7 +6,7 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
 import compiler.types.TypedAst.TypedLocal;
 
@@ -78,6 +78,10 @@ class IrSsaVariables {
 		this.incomplete = scratch.incomplete;
 		scratch.reset();
 	}
+
+	/** Interned IR type id via this worker's `IrBodyBuilder` cache, avoiding `IrTypeIds.lock` on hits. */
+	public inline function typeId(type:IrType):Int
+		return scratch.rows.typeId(type);
 
 	/** The variable of `local`, numbered the first time it is seen. */
 	public function variable(local:TypedLocal, type:IrType):Int {
@@ -534,10 +538,11 @@ class IrSsaVariables {
 			while (end < placed.length && placed[end].block == block)
 				end++;
 			// Anchored where the block's first row is, its terminator when it has nothing else.
-			var position = first >= 0 ? body.position(first).asGenerated("ssa-phi") : IrPosition.generated("ssa-phi");
+			var position = first >= 0 ? body.position(first).asGeneratedSymbol(scratch.ssaPhiReasonSymbol)
+				: scratch.ssaPhiPosition;
 			for (at in index...end) {
 				var phi = placed[at], output = phi.output;
-				body.declareValue(IrValueId.of(output.id), output.name, IrTypeIds.id(output.type));
+				body.declareValue(IrValueId.of(output.id), output.name, scratch.rows.typeId(output.type));
 				body.beginRow();
 				var aux = -1, blocks = phi.inputBlocks, values = phi.inputValues;
 				for (i in 0...blocks.length) {
@@ -652,6 +657,13 @@ class IrSsaScratch {
 	public final rows = new IrBodyBuilder();
 
 	public final layout = new IrBodyBuilder();
+
+	/** Cached default and phi positions so each function does not acquire global interning locks for fixed reasons. */
+	public final defaultPosition:IrPosition = IrPosition.generated("cfg-builder");
+
+	public final ssaPhiReasonSymbol:Int = IrSymbol.of("ssa-phi").id;
+
+	public final ssaPhiPosition:IrPosition = IrPosition.generated("ssa-phi");
 
 	public function new() {}
 

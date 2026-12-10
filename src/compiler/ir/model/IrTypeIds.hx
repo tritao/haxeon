@@ -82,7 +82,7 @@ class IrTypeIds {
 	static function unknown(id:Int):InternalError
 		return new InternalError('No IR type has id $id');
 
-	static inline function simpleId(type:IrType):Int
+	public static inline function simpleId(type:IrType):Int
 		return switch type {
 			case Void: 0;
 			case I32: 1;

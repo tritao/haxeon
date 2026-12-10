@@ -76,6 +76,34 @@ class IrBodyBuilder {
 	/** By value id of the body being renumbered, its new id or -1 (`renumbered`). */
 	final renumbering:Array<Int> = [];
 
+	/** Per-builder caches of immutable process-wide interning tables (`IrTypeIds`, `IrSymbol`) to avoid global lock contention in parallel passes. */
+	final localTypeIds = new IrTypeMap<Int>();
+
+	final localSymbolIds:Map<String, Int> = [];
+
+	public inline function typeId(type:IrType):Int {
+		var simple = IrTypeIds.simpleId(type);
+		return simple >= 0 ? simple : cachedTypeId(type);
+	}
+
+	function cachedTypeId(type:IrType):Int {
+		var known = localTypeIds.get(type);
+		if (known != null)
+			return known;
+		var interned = IrTypeIds.id(type);
+		localTypeIds.set(type, interned);
+		return interned;
+	}
+
+	public function symbolId(name:String):Int {
+		var known = localSymbolIds.get(name);
+		if (known != null)
+			return known;
+		var interned = IrSymbol.of(name).id;
+		localSymbolIds.set(name, interned);
+		return interned;
+	}
+
 	@:processWide("per-thread IrBodyBuilder scratch for parallel IR stages")
 	static final threadBuilder = new sys.thread.Tls<IrBodyBuilder>();
 
@@ -489,7 +517,7 @@ class IrBodyBuilder {
 			return id;
 		var typeId = valueTypes[id];
 		if (typeId < 0) {
-			valueTypes[id] = IrTypeIds.id(value.type);
+			valueTypes[id] = this.typeId(value.type);
 			valueNames[id] = value.name;
 		} else if (!IrTypeIdentity.same(known == null ? IrTypeIds.type(typeId) : known.type, value.type))
 			// A body has one type per value: a second one is a bug the body would otherwise hide.
@@ -593,7 +621,7 @@ class IrBodyBuilder {
 
 	public function finish(name:String, kind:IrFunctionKind, result:IrType, inlineHint:Bool,
 			retention:IrRetention):IrBody
-		return new IrBody(this, name, kind, IrTypeIds.id(result), inlineHint, retention);
+		return new IrBody(this, name, kind, typeId(result), inlineHint, retention);
 
 	/**
 	 * A body over this builder's own columns, not a copy, for an owner that edits it and copies what it keeps before the builder
@@ -602,10 +630,10 @@ class IrBodyBuilder {
 	 */
 	public function draft(name:String, kind:IrFunctionKind, result:IrType, inlineHint:Bool,
 			retention:IrRetention):IrBody
-		return new IrBody(this, name, kind, IrTypeIds.id(result), inlineHint, retention, null, true);
+		return new IrBody(this, name, kind, typeId(result), inlineHint, retention, null, true);
 
-	static inline function symbol(name:String):Int
-		return IrSymbol.of(name).id;
+	inline function symbol(name:String):Int
+		return symbolId(name);
 
 	function operands2(a:IrValue, b:IrValue):Void {
 		operand(a);
@@ -742,7 +770,7 @@ class IrBodyBuilder {
 			case EnumDynamicBox(type), EnumDynamicView(type), EnumTagBox(type), EnumTagUnbox(type), InlineEnumBox(type),
 				InlineEnumUnbox(type): type;
 		};
-		row(opcode, value(output), IrTypeIds.id(type), where);
+		row(opcode, value(output), typeId(type), where);
 	}
 
 	public function jump(target:Int, where:IrPosition):Void

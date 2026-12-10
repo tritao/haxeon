@@ -93,18 +93,26 @@ abstract IrPosition(Int) {
 
 	/** A position the compiler made for `reason`, at no source location. */
 	public static function generated(reason:String):IrPosition
+		return generatedSymbol(IrSymbol.of(reason).id);
+
+	/** Same as `generated`, taking a pre-interned `IrSymbol` id to avoid acquiring `IrSymbol.lock`. */
+	public static function generatedSymbol(reasonSymbolId:Int):IrPosition
 		return new IrPosition(IrPositionTable.intern(0, 0, 0, 0, 0, 0, 0,
-			IrPositionTable.GENERATED | IrSymbol.of(reason).id << IrPositionTable.REASON_SHIFT));
+			IrPositionTable.GENERATED | reasonSymbolId << IrPositionTable.REASON_SHIFT));
 
 	/** This position's location, as a row the compiler generated for `reason`. */
-	public function asGenerated(reason:String):IrPosition {
+	public function asGenerated(reason:String):IrPosition
+		return asGeneratedSymbol(IrSymbol.of(reason).id);
+
+	/** Same as `asGenerated`, taking a pre-interned `IrSymbol` id to avoid acquiring `IrSymbol.lock`. */
+	public function asGeneratedSymbol(reasonSymbolId:Int):IrPosition {
 		var flags = IrPositionTable.field(this,
 			IrPositionTable.FLAGS) & (IrPositionTable.LOCATED | IrPositionTable.GENERATED_TEXT);
 		return new IrPosition(IrPositionTable.intern(field(IrPositionTable.ANCHOR), field(IrPositionTable.START),
 			field(IrPositionTable.END), field(IrPositionTable.LINE), field(IrPositionTable.COLUMN),
 			field(IrPositionTable.END_LINE),
 			field(IrPositionTable.END_COLUMN),
-			flags | IrPositionTable.GENERATED | IrSymbol.of(reason).id << IrPositionTable.REASON_SHIFT));
+			flags | IrPositionTable.GENERATED | reasonSymbolId << IrPositionTable.REASON_SHIFT));
 	}
 
 	inline function field(index:Int):Int
@@ -183,11 +191,13 @@ private class IrPositionTable {
 	static inline final GENERATED = 4;
 	static inline final REASON_SHIFT = 3;
 
-	static inline final CHUNK_BITS = 12;
+	static inline final CHUNK_BITS = 10;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
+	static inline final SHARD_BITS = 6;
+	static inline final SHARD_COUNT = 1 << SHARD_BITS;
 
-	@:processWide("guards interning, which the compile and census threads may both do")
-	static final lock = new Mutex();
+	@:processWide("guards allocating new position chunks across shards")
+	static final chunkLock = new Mutex();
 
 	/**
 	 * The fields of the interned positions, `FIELDS` per id, in chunks: the outer array is made at its full length and a chunk
@@ -195,14 +205,13 @@ private class IrPositionTable {
 	 * reader only after `intern` stored it.
 	 */
 	@:processWide("interned positions, by id: the chunks only fill")
-	static final chunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 14) null];
+	static final chunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 16) null];
 
-	@:processWide("how many positions are interned, written under the lock")
-	static var count = 0;
+	@:processWide("next chunk index to allocate, written under chunkLock")
+	static var nextChunk = 0;
 
-	/** Open addressing by the hash of the fields: an id, or -1 for an empty slot; its length a power of two. */
-	@:processWide("the interning hash, read and replaced under the lock")
-	static var slots:Array<Int> = emptySlots(1 << 12);
+	@:processWide("sharded interning hash tables so parallel IR generation does not contend on one global lock")
+	static final shards:Array<IrPositionShard> = [for (_ in 0...SHARD_COUNT) new IrPositionShard(emptySlots(64))];
 
 	static function emptySlots(size:Int):Array<Int> {
 		var made:Array<Int> = [];
@@ -230,8 +239,9 @@ private class IrPositionTable {
 		hash = hash * 31 + endColumn;
 		hash = hash * 31 + flags;
 		hash ^= hash >>> 16;
-		lock.acquire();
-		var mask = slots.length - 1, slot = hash & mask;
+		var shard = shards[hash & (SHARD_COUNT - 1)];
+		shard.lock.acquire();
+		var slots = shard.slots, mask = slots.length - 1, slot = (hash >>> SHARD_BITS) & mask;
 		while (true) {
 			var id = slots[slot];
 			if (id < 0)
@@ -244,24 +254,32 @@ private class IrPositionTable {
 					&& chunk[at + COLUMN] == column && chunk[at + END_LINE] == endLine
 					&& chunk[at + END_COLUMN] == endColumn
 					&& chunk[at + FLAGS] == flags) {
-					lock.release();
+					shard.lock.release();
 					return id;
 				}
 			}
 			slot = (slot + 1) & mask;
 		}
-		var id = count, chunk = chunks[id >> CHUNK_BITS];
-		if (chunk == null) {
-			if (id >> CHUNK_BITS >= chunks.length) {
-				lock.release();
+		var chunk = shard.chunk;
+		if (chunk == null || shard.chunkNext == CHUNK_SIZE) {
+			chunkLock.acquire();
+			var chunkIndex = nextChunk;
+			if (chunkIndex >= chunks.length) {
+				chunkLock.release();
+				shard.lock.release();
 				throw new InternalError('More than ${chunks.length * CHUNK_SIZE} IR positions');
 			}
 			var made:Array<Int> = [];
 			made.resize(CHUNK_SIZE * FIELDS);
-			chunks[id >> CHUNK_BITS] = made;
+			chunks[chunkIndex] = made;
+			nextChunk = chunkIndex + 1;
+			chunkLock.release();
+			shard.chunk = made;
+			shard.chunkBase = chunkIndex << CHUNK_BITS;
+			shard.chunkNext = 0;
 			chunk = made;
 		}
-		var at = (id & (CHUNK_SIZE - 1)) * FIELDS;
+		var localIndex = shard.chunkNext++, id = shard.chunkBase + localIndex, at = localIndex * FIELDS;
 		chunk[at + ANCHOR] = anchor;
 		chunk[at + START] = start;
 		chunk[at + END] = end;
@@ -271,17 +289,20 @@ private class IrPositionTable {
 		chunk[at + END_COLUMN] = endColumn;
 		chunk[at + FLAGS] = flags;
 		slots[slot] = id;
-		count = id + 1;
-		if (count * 2 > slots.length)
-			grow();
-		lock.release();
+		shard.count++;
+		if (shard.count * 2 > slots.length)
+			grow(shard);
+		shard.lock.release();
 		return id;
 	}
 
-	/** Doubles the hash, under the lock. */
-	static function grow():Void {
-		var larger = emptySlots(slots.length * 2), mask = larger.length - 1;
-		for (id in 0...count) {
+	/** Doubles `shard`'s hash table, under `shard.lock`. */
+	static function grow(shard:IrPositionShard):Void {
+		var old = shard.slots, larger = emptySlots(old.length * 2), mask = larger.length - 1;
+		for (i in 0...old.length) {
+			var id = old[i];
+			if (id < 0)
+				continue;
 			var chunk = chunks[id >> CHUNK_BITS];
 			if (chunk == null)
 				continue;
@@ -289,11 +310,24 @@ private class IrPositionTable {
 			for (index in 1...FIELDS)
 				hash = hash * 31 + chunk[at + index];
 			hash ^= hash >>> 16;
-			var slot = hash & mask;
+			var slot = (hash >>> SHARD_BITS) & mask;
 			while (larger[slot] >= 0)
 				slot = (slot + 1) & mask;
 			larger[slot] = id;
 		}
-		slots = larger;
+		shard.slots = larger;
 	}
+}
+
+@:nullSafety(Strict)
+private class IrPositionShard {
+	public final lock = new Mutex();
+	public var slots:Array<Int>;
+	public var count = 0;
+	public var chunk:Null<Array<Int>> = null;
+	public var chunkBase = 0;
+	public var chunkNext = 0;
+
+	public function new(initialSlots:Array<Int>)
+		slots = initialSlots;
 }

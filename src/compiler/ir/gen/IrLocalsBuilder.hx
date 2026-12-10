@@ -14,8 +14,6 @@ import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.model.IrInstructionBuilder;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.types.TypedAst.TypedLocal;
@@ -75,7 +73,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	 * The position of what is emitted next (`here`) once `entered` is interned: a syntax node entered records its span, and its
 	 * position is interned when a row is emitted under it, so a node that emits none costs nothing.
 	 */
-	var position:IrPosition = IrPosition.generated("cfg-builder");
+	var position:IrPosition;
 
 	var entered:Null<SourceSpan> = null;
 	var enteredFile:Null<compiler.core.Source.SourceFile> = null;
@@ -88,6 +86,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	public function new(scratch:IrSsaScratch, ?localTypes:IrLocalTypes, ?objects:Map<String, IrObject>) {
 		this.scratch = scratch;
 		this.objects = objects;
+		this.position = scratch.defaultPosition;
 		variables = new IrSsaVariables(scratch, localTypes);
 		rows = scratch.rows;
 		rows.reset();
@@ -396,7 +395,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function typeValue(type:IrType):IrValue {
 		var out = temporary(TypeRef);
-		writable().plain(IrOpcode.TypeValue, out, IrTypeIds.id(type), here());
+		writable().plain(IrOpcode.TypeValue, out, rows.typeId(type), here());
 		return out;
 	}
 
@@ -481,19 +480,19 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function globalGet(name:String, type:IrType):IrValue {
 		var out = temporary(type);
-		writable().plain(IrOpcode.GlobalGet, out, IrSymbol.of(name).id, here());
+		writable().plain(IrOpcode.GlobalGet, out, rows.symbolId(name), here());
 		return out;
 	}
 
 	/** The runtime descriptor of `declaration` (`TypeDescriptor`). */
 	public function typeDescriptor(declaration:String):IrValue {
 		var out = temporary(Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR));
-		writable().plain(IrOpcode.TypeDescriptor, out, IrSymbol.of(declaration).id, here());
+		writable().plain(IrOpcode.TypeDescriptor, out, rows.symbolId(declaration), here());
 		return out;
 	}
 
 	public function globalSet(name:String, value:IrValue):Void
-		writable().store(IrOpcode.GlobalSet, [value], IrSymbol.of(name).id, here());
+		writable().store(IrOpcode.GlobalSet, [value], rows.symbolId(name), here());
 
 	public function constInt(value:Int, type:IrType = I32):IrValue {
 		var out = temporary(type);
@@ -632,7 +631,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	/** As `IrBuilder.call`: a call's value is held in its result's compute type. */
 	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(compiler.ir.model.IrTypeTools.valueType(result));
-		writable().call(IrOpcode.Call, out, null, withoutUnits(args), IrSymbol.of(name).id, here());
+		writable().call(IrOpcode.Call, out, null, withoutUnits(args), rows.symbolId(name), here());
 		return out;
 	}
 
@@ -646,7 +645,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function cNativeCall(name:String, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
-		writable().call(IrOpcode.CNativeCall, out, null, args, IrSymbol.of(name).id, here());
+		writable().call(IrOpcode.CNativeCall, out, null, args, rows.symbolId(name), here());
 		return out;
 	}
 
@@ -658,7 +657,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function staticClosure(name:String, type:IrType):IrValue {
 		var out = temporary(type);
-		writable().plain(IrOpcode.StaticClosure, out, IrSymbol.of(name).id, here());
+		writable().plain(IrOpcode.StaticClosure, out, rows.symbolId(name), here());
 		return out;
 	}
 
@@ -689,7 +688,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function instanceClosure(name:String, receiver:IrValue, type:IrType):IrValue {
 		var out = temporary(type);
-		writable().unaryAux(IrOpcode.InstanceClosure, out, receiver, IrSymbol.of(name).id, here());
+		writable().unaryAux(IrOpcode.InstanceClosure, out, receiver, rows.symbolId(name), here());
 		return out;
 	}
 
@@ -701,7 +700,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	public function newObject(typeName:String):IrValue {
 		var out = temporary(Obj(typeName));
-		writable().plain(IrOpcode.NewObject, out, IrSymbol.of(typeName).id, here());
+		writable().plain(IrOpcode.NewObject, out, rows.symbolId(typeName), here());
 		return out;
 	}
 
@@ -710,14 +709,14 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		if (scalar != null)
 			return IrNullableScalarFlow.readSplit(this, object, fieldName, scalar);
 		var out = temporary(type);
-		writable().unaryAux(IrOpcode.FieldGet, out, object, IrSymbol.of(fieldName).id, here());
+		writable().unaryAux(IrOpcode.FieldGet, out, object, rows.symbolId(fieldName), here());
 		return out;
 	}
 
 	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void {
 		var scalar = splitScalar(object, fieldName, value.type);
 		if (scalar == null)
-			writable().store(IrOpcode.FieldSet, [object, value], IrSymbol.of(fieldName).id, here());
+			writable().store(IrOpcode.FieldSet, [object, value], rows.symbolId(fieldName), here());
 		else
 			IrNullableScalarFlow.writeSplit(this, object, fieldName, scalar, value);
 	}
