@@ -921,6 +921,35 @@ Closed the Peak RSS (`VmHWM`) gap on both the one-shot self-compile and the comp
   - `body_edit_instructions`: `0.906G` (`-0.45%` vs default); `body edit 6` wall `1.15 s` (vs `1.26 s` default); `cold`
     wall `23.32 s` (vs `25.37 s` default); `server_live_bytes = 746.6 MB`.
 
+#### Progress (2026-12-10, Phase 5b: parallel Pass 0 & Pass 2 evacuation + `evac_free_pool` page reuse)
+
+Profiled the one-shot self-compile wall-time delta (`default` `20.00 s` / `19.66 s` user / `1.85 s` sys / `463k` minor
+faults vs `lines EVAC=0` `23.25 s` / `23.04 s` user / `2.02 s` sys / `496k` minor faults vs `lines EVAC=1` `25.41 s` /
+`26.47 s` user / `3.02 s` sys / `761k` minor faults) and optimized evacuation (`vendor/hashlink/src/allocator.c`,
+`gc_move.c`):
+
+- **Parallel Pass 0 (`gc_evac_pass0_worker`) & Parallel Pass 2 (`gc_evac_pass2_worker`)**: parallelized candidate
+  live-byte counting and object evacuation copy across `hl.gc.mark.0..3` with lock-free per-worker bump cursors
+  (`gc_evac_cursors[tid][oc][kind]`) and thread-local cleanup buffers (taking `gc_move_lock` only once per ~1,000
+  objects when opening a new 64 KB destination page).
+  - Cut Pass 0 (`p0`) from `243 ms -> 105.6 ms` (**-56.5%**, 2.3× faster) and Pass 2 (`p2`) from `745 ms -> 224.1 ms`
+    (**-70.0%**, 3.3× faster); all 4 parallel passes (`p0+p1+p2+p3`) moving 4.74M objects across 5 GCs total only
+    **`1,014 ms`** (`1.01 s`).
+- **`evac_free_pool` reuse + `madvise` retention**: harvests already-empty resident line pages before Pass 2 and reuses
+  them directly as Pass 2 destination pages (zero `mmap`/`munmap`, zero minor faults; cut minor faults by `-67.2k`),
+  retaining up to 64 MB via `madvise(MADV_DONTNEED)` in Pass 4 and unmapping excess pages.
+- **Verification**: `test-gc-move-prereqs.sh`, `test-gc-move-stress.sh`, and `test-gc-lines.sh` (`HL_GC_LINES_VERIFY=1`)
+  all PASS; 1,138-source self-compile is 100% byte-identical (`Peak RSS 1,360.0 MB` vs `1,382.2 MB` default, `-22.2 MB`).
+- **Compile-Server Gate (`perf-guard.py --only=incremental --no-cache`)**:
+  - `signature_edit` GC pause: `854.0 ms -> 694.1 ms` (**-18.7%** vs Slice 3, **-58.0%** vs Slice 1).
+  - `signature_edit_instructions`: `23.12G -> 22.47G` (**even lower than `EVAC=0`'s `22.60G`**).
+  - Steady-state Peak RSS: **`1,271 MB`** (`no-op`, `-183 MB` vs default `1,454 MB`) / **`1,277 MB`** (`body edit 3`,
+    `-204 MB` vs default `1,481 MB`); `server_live_bytes = 746.5 MB` (`0 B` growth); `body_edit_instructions = 0.905G`
+    (`-0.58%` vs default); `cold` wall `22.98 s` (`-2.39 s` vs default); `body edit 6` wall `1.19 s` (vs `1.26 s`).
+- **Remaining one-shot wall-time gap (`25.37 s` vs `20.00 s` default)**: decomposed cleanly into `lines EVAC=0` baseline
+  `+3.25 s` (8 B granule mutator extent writes + `mark_bmp` L3 spill) plus `+2.12 s` from evacuation (`1.01 s` parallel
+  `p0–p3` + `0.77 s` `p4` synchronous `munmap` of ~28k 64 KB pages + kernel minor faults on re-allocation).
+
 Estimate: 3–4 weeks. Risk: high; a wrong pin rule is memory corruption.
 
 ### Phase 5b: LXR without concurrency
