@@ -24,7 +24,7 @@ import compiler.ir.model.IrPassScratch.IrValueMarks;
 @:allow(compiler.ir.passes.cleanup.IrBodyCopyElision)
 @:nullSafety(Strict)
 class IrCopyElision {
-	static inline var MaxDepth = 12;
+	public static inline final MaxDepth = 12;
 
 	/** Runtime helpers that read their operands and store nothing that a value class could alias. */
 	static final PureNatives = [

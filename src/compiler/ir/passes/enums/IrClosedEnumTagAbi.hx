@@ -275,47 +275,113 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			}
 		// The closures and map stores the reach follows are the records', so it reads no function itself.
 		var reach = new IrEnumEscapeReach(program, _ -> false);
-		for (fn in functions) {
-			var record = memo != null ? memo.summary(fn) : IrTagEscapeRecord.of(fn, builder);
-			for (id in record.kindTypes)
-				escape(IrTypeIds.type(id));
-			if (fn.retention == Expose || fn.name == program.entryPoint) {
-				if (memo != null)
-					memo.signature(fn);
-				for (a in fn.arguments)
-					escape(a.type);
-				escape(fn.result);
+		if (memo == null) {
+			var dynParams:Map<String, Array<Bool>> = [];
+			for (fn in functions) {
+				var mask:Null<Array<Bool>> = null;
+				for (index in 0...fn.arguments.length)
+					switch fn.arguments[index].type {
+						case Dyn:
+							if (mask == null)
+								mask = [for (_ in 0...fn.arguments.length) false];
+							mask[index] = true;
+						default:
+					}
+				if (mask != null)
+					dynParams.set(fn.name, mask);
 			}
-			for (id in record.escaped)
-				escapeId(id);
-			var callees = record.callees, arguments = record.arguments;
-			for (index in 0...callees.length) {
-				var name = callees[index], position = arguments[index * 2], type = arguments[index * 2 + 1];
-				if (rooted.length > type && rooted[type])
-					continue;
-				if (natives.exists(name))
-					escapeId(type);
-				else {
-					var target = names.get(name);
-					if (target != null && memo != null)
-						memo.signature(target);
-					if (target != null && position < target.arguments.length && switch target.arguments[position].type {
-						case Dyn: true;
-						default: false;
-					})
-						escapeId(type);
+			var count = functions.length,
+				threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1,
+				workers:Array<IrClosedTagWorker> = [for (_ in 0...threads) new IrClosedTagWorker()];
+			if (threads > 1) {
+				var lock = new sys.thread.Mutex(), nextWorker = 0;
+				compiler.core.Parallel.forEachWith(count, threads, () -> {
+					lock.acquire();
+					var worker = workers[nextWorker++];
+					lock.release();
+					return worker;
+				}, (index, worker) -> IrTagEscapeRecord.scanDirect(functions[index].encodedBody(), natives, dynParams,
+					worker));
+			} else {
+				var worker = workers[0];
+				for (fn in functions)
+					IrTagEscapeRecord.scanDirect(fn.encodedBody(), natives, dynParams, worker);
+			}
+			for (fn in functions) {
+				switch fn.kind {
+					case ClosureAdapter(source, target):
+						escape(source);
+						escape(target);
+					case ClosureCast(target), ClosureVarargs(target):
+						escape(target);
+					case EnumTagAdapter(type, _):
+						escape(type);
+					default:
+				}
+				if (fn.retention == Expose || fn.name == program.entryPoint) {
+					for (a in fn.arguments)
+						escape(a.type);
+					escape(fn.result);
 				}
 			}
-			var closures = record.closures, index = 0;
-			while (index < closures.length) {
-				reach.closureEnvironment(closures[index], closures[index + 1]);
-				index += 2;
+			for (worker in workers) {
+				for (id in worker.escaped)
+					escapeId(id);
+				var closures = worker.closures, index = 0;
+				while (index < closures.length) {
+					reach.closureEnvironment(closures[index], closures[index + 1]);
+					index += 2;
+				}
+				var stores = worker.mapStores;
+				index = 0;
+				while (index < stores.length) {
+					reach.mapContent(stores[index], stores[index + 1], stores[index + 2]);
+					index += 3;
+				}
 			}
-			var stores = record.mapStores;
-			index = 0;
-			while (index < stores.length) {
-				reach.mapContent(stores[index], stores[index + 1], stores[index + 2]);
-				index += 3;
+		} else {
+			for (fn in functions) {
+				var record = memo.summary(fn);
+				for (id in record.kindTypes)
+					escape(IrTypeIds.type(id));
+				if (fn.retention == Expose || fn.name == program.entryPoint) {
+					memo.signature(fn);
+					for (a in fn.arguments)
+						escape(a.type);
+					escape(fn.result);
+				}
+				for (id in record.escaped)
+					escapeId(id);
+				var callees = record.callees, arguments = record.arguments;
+				for (index in 0...callees.length) {
+					var name = callees[index], position = arguments[index * 2], type = arguments[index * 2 + 1];
+					if (rooted.length > type && rooted[type])
+						continue;
+					if (natives.exists(name))
+						escapeId(type);
+					else {
+						var target = names.get(name);
+						if (target != null)
+							memo.signature(target);
+						if (target != null && position < target.arguments.length
+							&& switch target.arguments[position].type {
+								case Dyn: true;
+								default: false;
+							})
+								escapeId(type);
+					}
+				}
+				var closures = record.closures, index = 0;
+				while (index < closures.length) {
+					reach.closureEnvironment(closures[index], closures[index + 1]);
+					index += 2;
+				}
+				var stores = record.mapStores;
+				index = 0;
+				while (index < stores.length) {
+					reach.mapContent(stores[index], stores[index + 1], stores[index + 2]);
+					index += 3;
+				}
 			}
 		}
 		if (IrObjectReflection.usedByProgram(program)) {
@@ -640,6 +706,68 @@ class IrTagEscapeRecord {
 		if (leads(IrTypeIds.type(id)) && escaped.indexOf(id) < 0)
 			escaped.push(id);
 
+	/** Direct zero-record scan for one-shot builds: checks `natives` and `dynParams` inline without storing call tables. */
+	public static function scanDirect(body:IrBody, natives:Map<String, IrNative>, dynParams:Map<String, Array<Bool>>,
+			worker:IrClosedTagWorker):Void {
+		inline function escapeType(id:Int):Void {
+			if ((id >= worker.seen.length || !worker.seen[id]) && leads(IrTypeIds.type(id))) {
+				while (worker.seen.length <= id)
+					worker.seen.push(false);
+				worker.seen[id] = true;
+				worker.escaped.push(id);
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.EnumDynamicBox | IrOpcode.EnumDynamicView | IrOpcode.EnumTagBox
+						| IrOpcode.EnumTagUnbox
+						| IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox | IrOpcode.TypeValue:
+						escapeType(body.aux(row));
+					case IrOpcode.ToDyn | IrOpcode.ToVirtual | IrOpcode.EnumIndex | IrOpcode.Throw | IrOpcode.Rethrow:
+						escapeType(body.valueTypeId(body.operand(row, 0)));
+					case IrOpcode.SafeCast:
+						escapeType(body.valueTypeId(body.output(row)));
+						escapeType(body.valueTypeId(body.operand(row, 0)));
+					case IrOpcode.Call:
+						var name = body.symbol(row).name, count = body.operandCount(row);
+						if (natives.exists(name)) {
+							for (index in 0...count)
+								escapeType(body.valueTypeId(body.operand(row, index)));
+						} else {
+							var mask = dynParams.get(name);
+							if (mask != null) {
+								var limit = count < mask.length ? count : mask.length;
+								for (index in 0...limit)
+									if (mask[index])
+										escapeType(body.valueTypeId(body.operand(row, index)));
+							}
+						}
+						if (count >= 3 && IrEnumEscapeReach.mapSetter(name)) {
+							worker.mapStores.push(body.valueTypeId(body.operand(row, 0)));
+							worker.mapStores.push(body.valueTypeId(body.operand(row, 1)));
+							worker.mapStores.push(body.valueTypeId(body.operand(row, count - 1)));
+						}
+					case IrOpcode.CNativeCall:
+						for (index in 0...body.operandCount(row))
+							escapeType(body.valueTypeId(body.operand(row, index)));
+					case IrOpcode.CallClosure:
+						switch body.valueType(body.operand(row, 0)) {
+							case Dyn: for (index in 1...body.operandCount(row))
+								escapeType(body.valueTypeId(body.operand(row, index)));
+							default:
+						}
+					case IrOpcode.InstanceClosure:
+						worker.closures.push(body.valueTypeId(body.output(row)));
+						worker.closures.push(body.valueTypeId(body.operand(row, 0)));
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
+	}
+
 	static function read(body:IrBody):IrTagEscapeRecord {
 		var record = new IrTagEscapeRecord();
 		for (block in 0...body.blockCount()) {
@@ -692,4 +820,15 @@ class IrTagEscapeRecord {
 		return record.escaped.length + record.callees.length + record.closures.length + record.mapStores.length == 0
 			? NONE : record;
 	}
+}
+
+/** Per-worker scratch for parallel one-shot scanning in `IrClosedEnumTagAbi.choose`. */
+@:nullSafety(Strict)
+private class IrClosedTagWorker {
+	public final escaped:Array<Int> = [];
+	public final seen:Array<Bool> = [];
+	public final closures:Array<Int> = [];
+	public final mapStores:Array<Int> = [];
+
+	public function new() {}
 }

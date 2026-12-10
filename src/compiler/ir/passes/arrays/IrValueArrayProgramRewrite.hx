@@ -25,7 +25,7 @@ import compiler.ir.verify.IrVerifier.IrValueArrayLanes;
 /** What a function's body says about value arrays: the element keys its types name, and whether it has dynamic views. */
 private typedef ValueArraySummary = {
 	final source:IrFunction;
-	final elements:Map<String, Bool>;
+	final elements:Null<Map<String, Bool>>;
 	final dynamicViews:Bool;
 }
 
@@ -103,11 +103,18 @@ private class ValueArrayFunctionIndex {
 	}
 
 	function computeSummaryReadOnly(fn:IrFunction):ValueArraySummary {
-		var body = bodyOf(fn), elements:Map<String, Bool> = [], dynamicViews = false;
+		var body = bodyOf(fn), elements:Null<Map<String, Bool>> = null, dynamicViews = false;
 		var arrayDyn = body.typeId(Array(Dyn)), dyn = body.typeId(Dyn);
-		inline function visit(id:Int):Void
-			for (name in readKeysOf(id))
-				elements.set(name, true);
+		inline function visit(id:Int):Void {
+			var keys = readKeysOf(id);
+			if (keys.length > 0) {
+				var map = elements;
+				if (map == null)
+					elements = map = [];
+				for (name in keys)
+					map.set(name, true);
+			}
+		}
 		for (index in 0...body.argumentCount())
 			visit(body.valueTypeId(body.argument(index)));
 		visit(body.result);
@@ -165,11 +172,18 @@ private class ValueArrayFunctionIndex {
 	}
 
 	function computeSummary(fn:IrFunction):ValueArraySummary {
-		var body = bodyOf(fn), elements:Map<String, Bool> = [], dynamicViews = false;
+		var body = bodyOf(fn), elements:Null<Map<String, Bool>> = null, dynamicViews = false;
 		var arrayDyn = body.typeId(Array(Dyn)), dyn = body.typeId(Dyn);
-		inline function visit(id:Int):Void
-			for (name in keysOf(id))
-				elements.set(name, true);
+		inline function visit(id:Int):Void {
+			var keys = keysOf(id);
+			if (keys.length > 0) {
+				var map = elements;
+				if (map == null)
+					elements = map = [];
+				for (name in keys)
+					map.set(name, true);
+			}
+		}
 		for (index in 0...body.argumentCount())
 			visit(body.valueTypeId(body.argument(index)));
 		visit(body.result);
@@ -201,7 +215,10 @@ private class ValueArrayFunctionIndex {
 
 	public function has(fn:IrFunction, element:IrType):Bool {
 		var name = key(element);
-		return name != null && summary(fn).elements.exists(name);
+		if (name == null)
+			return false;
+		var elements = summary(fn).elements;
+		return elements != null && elements.exists(name);
 	}
 
 	public function needsDynamic(fn:IrFunction):Bool
@@ -215,8 +232,8 @@ private class ValueArrayFunctionIndex {
 		var result:Array<Int> = [];
 		for (index in 0...functions.length) {
 			var fn = functions[index], entry = summaries.get(fn.name);
-			if (entry != null && entry.source == fn && entry.dynamicViews && Maps.isEmpty(entry.elements)
-				&& dynamicDone.get(fn.name) != fn)
+			if (entry != null && entry.source == fn && entry.dynamicViews
+				&& (entry.elements == null || Maps.isEmpty(entry.elements)) && dynamicDone.get(fn.name) != fn)
 				result.push(index);
 		}
 		return result;
@@ -342,20 +359,19 @@ class IrValueArrayProgramRewrite {
 						out:Array<Null<IrFunction>> = [];
 					out.resize(dynIndices.length);
 					if (threads > 1)
-						compiler.core.Parallel.forEachWith(dynIndices.length, threads, () -> 0, (pos, _) -> {
-							var fn = fns[dynIndices[pos]],
-								source = fn.encodedBody(),
-								workerBuilder = compiler.ir.model.IrBodyBuilder.worker(),
-								body = source.frozen ? source.thaw(workerBuilder)
-									: IrBodyBuilder.copy(source, workerBuilder);
-							if (rewriteDynamicViews(body))
-								out[pos] = IrFunction.ofOwnedBody(body);
-						});
+						compiler.core.Parallel.forEachWith(dynIndices.length, threads,
+							() -> compiler.ir.model.IrBodyBuilder.worker(), (pos, workerBuilder) -> {
+								var fn = fns[dynIndices[pos]],
+									source = fn.encodedBody(),
+									body = source.forEditing(workerBuilder);
+								if (rewriteDynamicViews(body))
+									out[pos] = IrFunction.ofOwnedBody(body);
+							});
 					else
 						for (pos in 0...dynIndices.length) {
 							var fn = fns[dynIndices[pos]],
 								source = fn.encodedBody(),
-								body = source.frozen ? source.thaw(builder) : IrBodyBuilder.copy(source, builder);
+								body = source.forEditing(builder);
 							if (rewriteDynamicViews(body))
 								out[pos] = IrFunction.ofOwnedBody(body);
 						}

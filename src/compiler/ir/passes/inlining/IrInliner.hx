@@ -491,9 +491,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/**
 	 * Whether the functions' inlining edits their source bodies in place: in a compile that keeps no session, when no source has a
-	 * value copy, so copy elision, which reads callees' source bodies, never runs; else each is edited on a copy.
+	 * value copy, so copy elision, which reads callees' source bodies, never runs; else only functions in `needsPristine` (value
+	 * object callees and their transitive callees up to `IrCopyElision.MaxDepth + 1`) are edited on a copy.
 	 */
 	var ownsSources = false;
+
+	/** By function id, whether copy elision may read its pristine source body (non-null only when `!memoizes && !ownsSources`). */
+	var needsPristine:Null<Array<Bool>> = null;
 
 	/** By callee value id, its value here, for one splice. */
 	final calleeValues:Array<Int> = [];
@@ -712,6 +716,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				}
 			}
 			ownsSources = !memoizes && !copies;
+			if (!memoizes && !ownsSources)
+				markPristineCallees();
 			components = strongComponents();
 			return;
 		}
@@ -1095,12 +1101,79 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return memoizes ? fn.freezeBody(passScratch.bodyBuilder) : body;
 	}
 
-	/** The body function `id`'s inlining edits: its source's, when the inliner owns it (`ownsSources`), else a copy of it. */
+	inline function ownsSource(id:Int):Bool {
+		var needed = needsPristine;
+		return !memoizes && (ownsSources || (needed != null && !needed[id]));
+	}
+
+	/**
+	 * Marks every function whose pristine source body `IrCopyElision` may read in a one-shot build: functions taking a value-object
+	 * parameter and every callee reachable from them within `IrCopyElision.MaxDepth + 1` hops. All other functions are owned and
+	 * edited in place without copying their `IrBody` columns.
+	 */
+	function markPristineCallees():Void {
+		var count = functions.length;
+		var needed:Array<Bool> = [];
+		IrPassScratch.filledBools(needed, count, false);
+		var queue:Array<Int> = [], depths:Array<Int> = [];
+		for (id in 0...count) {
+			var takesValue = false;
+			for (argument in functions[id].arguments)
+				switch argument.type {
+					case Obj(name):
+						var object = table.get(name);
+						if (object != null && object.isValue) {
+							takesValue = true;
+							break;
+						}
+					default:
+				}
+			if (takesValue) {
+				needed[id] = true;
+				queue.push(id);
+				depths.push(0);
+			}
+		}
+		if (queue.length > 0) {
+			var resolved = methodResolution();
+			for (object in program.objects)
+				resolved.subtreeOf(object.name);
+			var head = 0;
+			while (head < queue.length) {
+				var id = queue[head], depth = depths[head++];
+				if (depth > IrCopyElision.MaxDepth)
+					continue;
+				var record = edges[id];
+				for (site in record.sites) {
+					var target = if (site >= 0) functionId(site) else {
+						var method = -site - 1,
+							callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
+						callee == null ? -1 : idOfName(callee);
+					};
+					if (target >= 0 && !needed[target]) {
+						needed[target] = true;
+						queue.push(target);
+						depths.push(depth + 1);
+					}
+				}
+			}
+		}
+		needsPristine = needed;
+		for (id in 0...count)
+			if (needed[id]) {
+				var body = sourceBody(functions[id]);
+				if (!body.frozen && !body.edited)
+					body.freeze(false);
+				pristine[id] = body;
+			}
+	}
+
+	/** The body function `id`'s inlining edits: its source's, when the inliner owns it (`ownsSource`), else a copy of it. */
 	function workingBody(id:Int):IrBody {
 		var source = sourceBody(functions[id]);
 		if (memoizes)
 			return source.thaw(passScratch.bodyBuilder);
-		return ownsSources ? source.forEditing(passScratch.bodyBuilder) : source.thaw(passScratch.bodyBuilder);
+		return ownsSource(id) ? source.forEditing(passScratch.bodyBuilder) : source.thaw(passScratch.bodyBuilder);
 	}
 
 	/** The source body of the function named `name` (null for none), as copy elision reads its callees. */
@@ -1110,7 +1183,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			return null;
 		if (memoizes)
 			return sourceBody(functions[id]);
-		if (ownsSources)
+		if (ownsSource(id))
 			throw new InternalError('Copy elision read the source body of $name, which the inliner edits in place');
 		var known = pristine[id];
 		if (known == null) {
@@ -1851,10 +1924,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (object in program.objects)
 			resolved.subtreeOf(object.name);
 		var prePackets = packetNames();
-		if (!ownsSources)
-			for (id in 0...count)
-				if (pristine[id] == null)
-					pristine[id] = sourceBody(functions[id]);
 		var maxWaves = 8;
 		var levels:Array<Int> = [for (_ in 0...count) -1];
 		var inProgress:Array<Bool> = [for (_ in 0...count) false];
@@ -1976,7 +2045,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				}
 			}
 		}
-		var working = ownsSources ? source.forEditing(scratch.bodyBuilder) : source.thaw(scratch.bodyBuilder),
+		var working = ownsSource(id) ? source.forEditing(scratch.bodyBuilder) : source.thaw(scratch.bodyBuilder),
 			body = working,
 			before = body.edits;
 		if (allowInline) {
@@ -2188,7 +2257,12 @@ private class IrWaveCopyElisionCallees implements IrCopyElisionCallees {
 		if (key < 0 || key >= idsByKey.length)
 			return null;
 		var id = idsByKey[key];
-		return id < 0 ? null : pristine[id];
+		if (id < 0)
+			return null;
+		var known = pristine[id];
+		if (known == null)
+			throw new InternalError('Copy elision read the source body of $name, which the inliner edits in place');
+		return known;
 	}
 
 	public function resolveMethod(receiver:IrType, method:String):Null<String> {

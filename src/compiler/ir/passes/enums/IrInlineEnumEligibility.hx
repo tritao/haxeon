@@ -224,10 +224,10 @@ class IrInlineEnumEligibility {
 			for (constructor in declaration.cases)
 				for (parameter in constructor.params)
 					depend(named(enumNodes, declaration.name), parameter);
-		var functions = [for (fn in program.functions) fn.name => fn];
+		var programIndex = IrProgramIndex.of(program);
 		for (object in program.objects)
 			for (method in object.methods) {
-				var fn = functions.get(method.functionName.name);
+				var fn = programIndex.func(method.functionName.name);
 				if (fn == null)
 					continue;
 				if (memo != null)
@@ -279,8 +279,9 @@ class IrInlineEnumEligibility {
 				escape(argument, "C native signature");
 			escape(native.result, "C native signature");
 		}
+		var seenEvents:Map<Int, Bool> = [];
 		for (index in 0...program.functions.length)
-			replay(program.functions[index], uses[index], program.entryPoint, memo);
+			replay(program.functions[index], uses[index], program.entryPoint, memo, seenEvents);
 		// One walk for every reason: an enum is blocked for the first reason, in order, whose roots reach it.
 		var rooted = [for (reason in escapeOrder) if (escapeRoots.get(reason) != null) reason],
 			reachedEach = escapeReach().collectEach(ESCAPES, [for (reason in rooted) escapeRoots.get(reason) ?? []],
@@ -314,7 +315,8 @@ class IrInlineEnumEligibility {
 
 	/** What one function's rows let escape or keep in value form (its record, `IrInlineEnumUses`), and its verified callable descriptors. */
 	function replay(fn:IrFunction, uses:IrInlineEnumUses, entryPoint:String,
-			memo:Null<compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision>>):Void {
+			memo:Null<compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision>>,
+			seenEvents:Map<Int, Bool>):Void {
 		if (fn.retention == Expose || fn.name == entryPoint) {
 			if (memo != null)
 				memo.signature(fn);
@@ -325,8 +327,18 @@ class IrInlineEnumEligibility {
 		var events = uses.events, index = 0;
 		while (index < events.length) {
 			var kind = events[index],
-				type = IrTypeIds.type(events[index + 1]),
-				reason = IrInlineEnumUses.REASONS[events[index + 2]];
+				typeId = events[index + 1],
+				reasonIndex = events[index + 2];
+			if (kind != IrInlineEnumUses.CAST && typeId < 1 << 24) {
+				var key = (kind << 28) | (reasonIndex << 24) | typeId;
+				if (seenEvents.exists(key)) {
+					index += 3;
+					continue;
+				}
+				seenEvents.set(key, true);
+			}
+			var type = IrTypeIds.type(typeId),
+				reason = IrInlineEnumUses.REASONS[reasonIndex];
 			switch kind {
 				case IrInlineEnumUses.ESCAPE:
 					escape(type, reason);
@@ -702,18 +714,27 @@ class IrInlineEnumUses {
 		"unlowered enum comparison", ""
 	];
 
-	public final events:Array<Int> = [];
-	public final descriptors:Array<Int> = [];
+	@:processWide("shared empty list, never mutated")
+	static final EMPTY_INTS:Array<Int> = [];
+
+	@:processWide("shared empty summary, never mutated")
+	public static final EMPTY = new IrInlineEnumUses(EMPTY_INTS, EMPTY_INTS, EMPTY_INTS, EMPTY_INTS);
+
+	public final events:Array<Int>;
+	public final descriptors:Array<Int>;
 
 	/** Pairs of a closure's type and its receiver's. */
-	public final closures:Array<Int> = [];
+	public final closures:Array<Int>;
 
 	/** Triples of a map's type, the key's and the value's. */
-	public final mapStores:Array<Int> = [];
+	public final mapStores:Array<Int>;
 
-	final kept:Map<Int, Bool> = [];
-
-	function new() {}
+	function new(events:Array<Int>, descriptors:Array<Int>, closures:Array<Int>, mapStores:Array<Int>) {
+		this.events = events;
+		this.descriptors = descriptors;
+		this.closures = closures;
+		this.mapStores = mapStores;
+	}
 
 	public static function same(left:IrInlineEnumUses, right:IrInlineEnumUses):Bool
 		return left == right
@@ -749,7 +770,8 @@ class IrInlineEnumUses {
 
 	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
 			input:compiler.query.QueryStore.QueryStoreReader):IrInlineEnumUses {
-		var uses = new IrInlineEnumUses(), events = uses.events, count = input.count();
+		var count = input.count();
+		var events = count == 0 ? EMPTY_INTS : [];
 		while (events.length < count) {
 			var kind = input.int();
 			events.push(kind);
@@ -758,19 +780,21 @@ class IrInlineEnumUses {
 			if (kind == CAST)
 				events.push(IrTypeIds.id(table.typeAt(input.int())));
 		}
-		var descriptors = uses.descriptors;
 		count = input.count();
+		var descriptors = count == 0 ? EMPTY_INTS : [];
 		while (descriptors.length < count) {
 			descriptors.push(input.int());
 			descriptors.push(IrTypeIds.id(table.typeAt(input.int())));
 			for (_ in 2...DESCRIPTOR)
 				descriptors.push(input.int());
 		}
-		for (id in compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input))
-			uses.closures.push(id);
-		for (id in compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input))
-			uses.mapStores.push(id);
-		return uses;
+		var rawClosures = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
+			closures = rawClosures.length == 0 ? EMPTY_INTS : rawClosures;
+		var rawMapStores = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input),
+			mapStores = rawMapStores.length == 0 ? EMPTY_INTS : rawMapStores;
+		if (events == EMPTY_INTS && descriptors == EMPTY_INTS && closures == EMPTY_INTS && mapStores == EMPTY_INTS)
+			return EMPTY;
+		return new IrInlineEnumUses(events, descriptors, closures, mapStores);
 	}
 
 	/** Gives `reach` the closures and map stores of the function. */
@@ -785,19 +809,6 @@ class IrInlineEnumUses {
 			reach.mapContent(mapStores[index], mapStores[index + 1], mapStores[index + 2]);
 			index += 3;
 		}
-	}
-
-	/** Records a use of `kind` for the type of id `type`, once: a use repeated changes nothing the eligibility decides. */
-	function use(kind:Int, type:Int, reason:Int):Void {
-		var key = (kind << 28) | (reason << 24) | type;
-		if (type < 1 << 24) {
-			if (kept.exists(key))
-				return;
-			kept.set(key, true);
-		}
-		events.push(kind);
-		events.push(type);
-		events.push(reason);
 	}
 
 	/** Whether `row`, a cast, casts a method another module's object answers by name (`IrInterfaceDispatch.isForeignMethod`). */
@@ -817,33 +828,39 @@ class IrInlineEnumUses {
 		};
 
 	public static function read(body:IrBody):IrInlineEnumUses {
-		var uses = new IrInlineEnumUses();
-		var descriptors:Null<Map<Int, Int>> = null, nulls:Map<Int, Bool> = [];
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				switch body.opcode(row) {
-					case IrOpcode.TypeValue:
-						if (descriptors == null)
-							descriptors = [];
-						var out:Int = body.output(row);
-						descriptors.set(out, uses.descriptors.length);
-						for (entry in [out, body.aux(row), 0, 0, 0, 0, 0])
-							uses.descriptors.push(entry);
-					case IrOpcode.ConstNull:
-						nulls.set(body.output(row), true);
-					case IrOpcode.InstanceClosure:
-						uses.closures.push(body.valueTypeId(body.output(row)));
-						uses.closures.push(body.valueTypeId(body.operand(row, 0)));
-					case IrOpcode.Call if (body.operandCount(row) >= 3
-						&& IrEnumEscapeReach.mapSetter(body.symbol(row).name)):
-						var count = body.operandCount(row);
-						uses.mapStores.push(body.valueTypeId(body.operand(row, 0)));
-						uses.mapStores.push(body.valueTypeId(body.operand(row, 1)));
-						uses.mapStores.push(body.valueTypeId(body.operand(row, count - 1)));
-					default:
+		var events:Null<Array<Int>> = null,
+			descriptors:Null<Array<Int>> = null,
+			closures:Null<Array<Int>> = null,
+			mapStores:Null<Array<Int>> = null,
+			descriptorMap:Null<Map<Int, Int>> = null,
+			kept:Null<Map<Int, Bool>> = null,
+			firstKey = -1;
+		inline function addUse(kind:Int, type:Int, reason:Int):Void {
+			var skip = false;
+			if (type < 1 << 24) {
+				var key = (kind << 28) | (reason << 24) | type;
+				if (firstKey == -1)
+					firstKey = key;
+				else if (key == firstKey)
+					skip = true;
+				else {
+					if (kept == null) {
+						kept = [];
+						kept.set(firstKey, true);
+					}
+					if (kept.exists(key))
+						skip = true;
+					else
+						kept.set(key, true);
 				}
-				row = body.nextRow(row);
+			}
+			if (!skip) {
+				var list = events;
+				if (list == null)
+					events = list = [];
+				list.push(kind);
+				list.push(type);
+				list.push(reason);
 			}
 		}
 		for (block in 0...body.blockCount()) {
@@ -851,78 +868,128 @@ class IrInlineEnumUses {
 			while (row >= 0) {
 				var opcode = body.opcode(row);
 				if (opcode.isTerminator()) {
-					switch opcode {
-						case IrOpcode.Throw, IrOpcode.Rethrow:
-							uses.use(ESCAPE, body.valueTypeId(body.operand(row, 0)), 0);
-						case IrOpcode.Return, IrOpcode.Branch, IrOpcode.Switch
-							if (descriptors != null && descriptors.exists(body.operand(row, 0))):
-							uses.descriptors[(descriptors.get(body.operand(row, 0)) ?? 0) + 6] = 1;
-						default:
-					}
+					if (opcode == IrOpcode.Throw || opcode == IrOpcode.Rethrow)
+						addUse(ESCAPE, body.valueTypeId(body.operand(row, 0)), 0);
 					row = body.nextRow(row);
 					continue;
 				}
-				if (descriptors != null)
-					for (inputIndex in 0...body.operandCount(row)) {
-						var input:Int = body.operand(row, inputIndex), at = descriptors.get(input);
-						if (at == null)
-							continue;
-						// Closure tests, type tests, array allocations, then other uses (a phi's among them).
-						var callTarget = opcode == IrOpcode.Call && body.operandCount(row) == 2
-							&& body.operand(row, 1) == input ? body.symbol(row).name : null;
-						// An exact class test (`IrExactTypeFacts.TEST`, an interface call's dispatch arm) is a type test too.
-						var slot = opcode == IrOpcode.Phi ? 5 : callTarget == "__closure_is_of_type" ? 2 : callTarget
-							== "__std_is_exact_type" || callTarget == compiler.ir.analysis.IrExactTypeFacts.TEST
-							|| callTarget == "__std_is_of_type" ? 3 : callTarget == "__array_alloc_typed_ref" ? 4 : 5;
-						uses.descriptors[at + slot]++;
-					}
 				switch opcode {
+					case IrOpcode.TypeValue:
+						if (descriptorMap == null) {
+							descriptorMap = [];
+							descriptors = [];
+						}
+						var out:Int = body.output(row), d = descriptors;
+						if (d != null) {
+							descriptorMap.set(out, d.length);
+							d.push(out);
+							d.push(body.aux(row));
+							d.push(0);
+							d.push(0);
+							d.push(0);
+							d.push(0);
+							d.push(0);
+						}
 					case IrOpcode.Call:
-						var name = body.symbol(row).name;
+						var name = body.symbol(row).name, count = body.operandCount(row);
+						if (count >= 3 && IrEnumEscapeReach.mapSetter(name)) {
+							var stores = mapStores;
+							if (stores == null)
+								mapStores = stores = [];
+							stores.push(body.valueTypeId(body.operand(row, 0)));
+							stores.push(body.valueTypeId(body.operand(row, 1)));
+							stores.push(body.valueTypeId(body.operand(row, count - 1)));
+						}
 						if (StringTools.startsWith(name, "__map_") && StringTools.contains(name, "_ref_")) {
-							var count = body.operandCount(row);
 							switch name.substr(name.lastIndexOf("_ref_") + 5) {
 								case "set" if (count >= 3):
-									uses.use(ESCAPE_MAP, body.valueTypeId(body.operand(row, count - 1)), 1);
+									addUse(ESCAPE_MAP, body.valueTypeId(body.operand(row, count - 1)), 1);
 								case "get" | "values" | "handles":
-									uses.use(ESCAPE_MAP, body.valueTypeId(body.output(row)), 1);
+									addUse(ESCAPE_MAP, body.valueTypeId(body.output(row)), 1);
 								default:
 							}
 						}
 					case IrOpcode.ToDyn:
-						uses.use(DYNAMIC, body.valueTypeId(body.operand(row, 0)), 2);
+						addUse(DYNAMIC, body.valueTypeId(body.operand(row, 0)), 2);
 					case IrOpcode.SafeCast if (!foreignMethodCast(body, row)):
-						uses.events.push(CAST);
-						uses.events.push(body.valueTypeId(body.operand(row, 0)));
-						uses.events.push(3);
-						uses.events.push(body.valueTypeId(body.output(row)));
+						var list = events;
+						if (list == null)
+							events = list = [];
+						list.push(CAST);
+						list.push(body.valueTypeId(body.operand(row, 0)));
+						list.push(3);
+						list.push(body.valueTypeId(body.output(row)));
 					case IrOpcode.MethodCall:
 						// An enum has no method table. A value a class or interface call carries goes by value: typed interface
 						// dispatch, or a class's dispatch entry where its subclasses differ (`IrInterfaceDispatch`).
-						uses.use(VALUE, body.valueTypeId(body.operand(row, 0)), 4);
+						addUse(VALUE, body.valueTypeId(body.operand(row, 0)), 4);
 					case IrOpcode.InstanceClosure:
+						var cls = closures;
+						if (cls == null)
+							closures = cls = [];
+						var outType = body.valueTypeId(body.output(row)),
+							recvType = body.valueTypeId(body.operand(row, 0));
+						cls.push(outType);
+						cls.push(recvType);
 						switch body.valueType(body.operand(row, 0)) {
 							case Virtual(_):
 							case Obj(name) if (StringTools.startsWith(name,
 								compiler.semantic.LambdaName.ENVIRONMENT_PREFIX)):
 							default:
-								uses.use(VALUE, body.valueTypeId(body.operand(row, 0)), 5);
-								uses.use(CALLABLE_VALUE, body.valueTypeId(body.output(row)), 6);
+								addUse(VALUE, recvType, 5);
+								addUse(CALLABLE_VALUE, outType, 6);
 						}
 					case IrOpcode.Equal:
 						var left = body.operand(row, 0), right = body.operand(row, 1);
-						if (!nulls.exists(left) && !nulls.exists(right)) {
-							uses.use(VALUE, body.valueTypeId(left), 7);
-							uses.use(VALUE, body.valueTypeId(right), 7);
+						var leftRow = body.definingRow(left), rightRow = body.definingRow(right);
+						if ((leftRow < 0 || body.opcode(leftRow) != IrOpcode.ConstNull)
+							&& (rightRow < 0 || body.opcode(rightRow) != IrOpcode.ConstNull)) {
+							addUse(VALUE, body.valueTypeId(left), 7);
+							addUse(VALUE, body.valueTypeId(right), 7);
 						}
 					default:
 				}
 				var out = body.output(row);
 				if (out.exists() && container(body.valueType(out)))
-					uses.use(CONTAINER, body.valueTypeId(out), 8);
+					addUse(CONTAINER, body.valueTypeId(out), 8);
 				row = body.nextRow(row);
 			}
 		}
-		return uses;
+		if (descriptorMap != null && descriptors != null)
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					var opcode = body.opcode(row);
+					if (opcode.isTerminator()) {
+						switch opcode {
+							case IrOpcode.Return, IrOpcode.Branch, IrOpcode.Switch:
+								var at = descriptorMap.get(body.operand(row, 0));
+								if (at != null)
+									descriptors[at + 6] = 1;
+							default:
+						}
+					} else
+						for (inputIndex in 0...body.operandCount(row)) {
+							var input:Int = body.operand(row, inputIndex), at = descriptorMap.get(input);
+							if (at == null)
+								continue;
+							// Closure tests, type tests, array allocations, then other uses (a phi's among them).
+							var callTarget = opcode == IrOpcode.Call && body.operandCount(row) == 2
+								&& body.operand(row, 1) == input ? body.symbol(row).name : null;
+							// An exact class test (`IrExactTypeFacts.TEST`, an interface call's dispatch arm) is a type test too.
+							var slot = opcode == IrOpcode.Phi ? 5 : callTarget == "__closure_is_of_type"
+								? 2 : callTarget
+								== "__std_is_exact_type" || callTarget == compiler.ir.analysis.IrExactTypeFacts.TEST
+								|| callTarget == "__std_is_of_type" ? 3 : callTarget == "__array_alloc_typed_ref"
+								? 4 : 5;
+							descriptors[at + slot]++;
+						}
+					row = body.nextRow(row);
+				}
+			}
+		if (events == null && descriptors == null && closures == null && mapStores == null)
+			return EMPTY;
+		return new IrInlineEnumUses(events ?? EMPTY_INTS, descriptors ?? EMPTY_INTS, closures ?? EMPTY_INTS,
+			mapStores ?? EMPTY_INTS);
 	}
 }
