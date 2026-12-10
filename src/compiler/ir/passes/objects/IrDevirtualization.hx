@@ -276,6 +276,8 @@ class IrDevirtualization extends IrFunctionPass {
 			}
 		}
 
+		if (needsNonNullAnalysis)
+			localScratch.nonNull.releaseLargeBuffers();
 		if (edited.edits == before)
 			return fn;
 		if (statsEnabled)

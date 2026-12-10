@@ -51,6 +51,7 @@ class IrReceiverCheckElision {
 				row = next;
 			}
 		}
+		scratch.nonNull.releaseLargeBuffers();
 		return changed;
 	}
 }

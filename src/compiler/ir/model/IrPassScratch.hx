@@ -123,25 +123,57 @@ class IrValueMarks {
 /** The per-value and per-block rows of `IrNonNullFacts`, kept between functions. */
 @:nullSafety(Strict)
 class IrNonNullScratch {
-	public final positions:Array<Int> = [];
-	public final nulls:Array<Bool> = [];
-	public final testValue:Array<Int> = [];
-	public final testOnTrue:Array<Bool> = [];
-	public final before:Array<Int> = [];
-	public final after:Array<Int> = [];
-	public final incoming:Array<Int> = [];
-	public final outgoing:Array<Int> = [];
-	public final fresh:Array<Int> = [];
-	public final fromFields:Array<Bool> = [];
+	static inline final RELEASE_LIMIT = 1024;
+
+	public var positions:Array<Int> = [];
+	public var nulls:Array<Bool> = [];
+	public var testValue:Array<Int> = [];
+	public var testOnTrue:Array<Bool> = [];
+	public var before:Array<Int> = [];
+	public var after:Array<Int> = [];
+	public var incoming:Array<Int> = [];
+	public var outgoing:Array<Int> = [];
+	public var fresh:Array<Int> = [];
+	public var fromFields:Array<Bool> = [];
 
 	/** The facts of the last analysis (`IrNonNullFacts.has`). */
-	public final provenStart:Array<Int> = [];
+	public var provenStart:Array<Int> = [];
 
-	public final provenLength:Array<Int> = [];
-	public final provenWords:Array<Int> = [];
+	public var provenLength:Array<Int> = [];
+	public var provenWords:Array<Int> = [];
 
 	/** The rows of a body whose receiver the last analysis of a body proved non-null (`IrNonNullFacts.analyzeBody`). */
 	public final provenRows = new IrValueMarks();
 
 	public function new() {}
+
+	/** Releases oversized backing arrays after analyzing an unusually large function so TLS scratch stays bounded. */
+	public function releaseLargeBuffers():Void {
+		if (positions.length > RELEASE_LIMIT)
+			positions = [];
+		if (nulls.length > RELEASE_LIMIT)
+			nulls = [];
+		if (testValue.length > RELEASE_LIMIT)
+			testValue = [];
+		if (testOnTrue.length > RELEASE_LIMIT)
+			testOnTrue = [];
+		if (before.length > RELEASE_LIMIT)
+			before = [];
+		if (after.length > RELEASE_LIMIT)
+			after = [];
+		if (incoming.length > RELEASE_LIMIT)
+			incoming = [];
+		if (outgoing.length > RELEASE_LIMIT)
+			outgoing = [];
+		if (fresh.length > RELEASE_LIMIT)
+			fresh = [];
+		if (fromFields.length > RELEASE_LIMIT)
+			fromFields = [];
+		if (provenStart.length > RELEASE_LIMIT)
+			provenStart = [];
+		if (provenLength.length > RELEASE_LIMIT)
+			provenLength = [];
+		if (provenWords.length > RELEASE_LIMIT)
+			provenWords = [];
+	}
 }
