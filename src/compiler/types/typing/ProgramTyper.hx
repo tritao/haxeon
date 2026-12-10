@@ -2434,12 +2434,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			session.prewarmForParallel();
 			var classDeclarations:Array<Null<AstClass>> = [for (typed in classes) byName.get(typed.name)],
 				deltas:Array<Null<TypingSession.ClassBodyDelta>> = [for (_ in classes) null],
-				workers:Array<ProgramTyper> = [],
+				workers:Array<ProgramTyper> = [for (_ in 0...threads) createClassBodyWorker()],
+				nextWorker = 0,
 				workersLock = new sys.thread.Mutex();
 			compiler.core.Parallel.forEachWith(classes.length, threads, () -> {
-				var worker = createClassBodyWorker();
 				workersLock.acquire();
-				workers.push(worker);
+				var worker = nextWorker < workers.length ? workers[nextWorker++] : createClassBodyWorker();
 				workersLock.release();
 				return worker;
 			}, (index, worker) -> {
