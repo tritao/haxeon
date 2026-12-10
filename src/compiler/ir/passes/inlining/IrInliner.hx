@@ -1751,7 +1751,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				holderDef = (holder:Int) < body.valueLimit() ? body.definingRow(holder) : -1;
 			if (holderDef >= 0 && body.opcode(holderDef) == IrOpcode.NewObject) {
 				var field = body.aux(def), stored = IrValueId.of(-1), writes = 0, escaped = false;
-				var holderBlock = -1, writeBlock = -1, defBlock = -1, writeBeforeDef = false;
+				var holderBlock = -1, writeBlock = -1, defBlock = -1;
+				var holderBeforeWrite = false, writeBeforeDef = false, tryAfterHolder = false;
+				var deadClosures:Null<Array<Int>> = null;
 				for (i in 0...body.bindingCount())
 					if (body.resolve(body.bindingValue(i)) == holder) {
 						escaped = true;
@@ -1760,16 +1762,24 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				for (block in 0...body.blockCount()) {
 					if (escaped)
 						break;
-					var scan = body.firstRow(block), seenWriteInBlock = false;
+					var scan = body.firstRow(block),
+						seenHolderInBlock = false,
+						seenWriteInBlock = false,
+						seenTryAfterHolder = false;
 					while (scan >= 0) {
-						if (scan == holderDef)
+						var op = body.opcode(scan);
+						if (scan == holderDef) {
 							holderBlock = block;
+							seenHolderInBlock = true;
+						}
 						if (scan == def) {
 							defBlock = block;
 							if (seenWriteInBlock)
 								writeBeforeDef = true;
 						}
-						var op = body.opcode(scan), count = body.operandCount(scan);
+						if (seenHolderInBlock && !seenWriteInBlock && op == IrOpcode.BeginTry)
+							seenTryAfterHolder = true;
+						var count = body.operandCount(scan);
 						for (index in 0...count) {
 							if (body.resolve(body.operand(scan, index)) != holder)
 								continue;
@@ -1777,15 +1787,30 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 								continue;
 							if (op == IrOpcode.FieldSet && index == 0) {
 								if (body.aux(scan) == field) {
+									if (++writes > 1) {
+										escaped = true;
+										break;
+									}
 									stored = body.resolve(body.operand(scan, 1));
-									writes++;
 									writeBlock = block;
 									seenWriteInBlock = true;
+									holderBeforeWrite = seenHolderInBlock;
+									tryAfterHolder = seenTryAfterHolder;
 								}
 								continue;
 							}
-							if (op == IrOpcode.InstanceClosure && index == 0 && !valueUsed(body, body.output(scan)))
+							if (op == IrOpcode.InstanceClosure && index == 0) {
+								var out = body.output(scan);
+								if (out.exists()) {
+									var list = deadClosures;
+									if (list == null) {
+										list = [];
+										deadClosures = list;
+									}
+									list.push((body.resolve(out):Int));
+								}
 								continue;
+							}
 							escaped = true;
 							break;
 						}
@@ -1794,8 +1819,36 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 						scan = body.nextRow(scan);
 					}
 				}
-				var ordered = holderBlock >= 0 && writeBlock == holderBlock
-					&& (defBlock != holderBlock || writeBeforeDef);
+				// `BeginTry` ends its block and SSA requires `holderDef` to dominate every use (`def`), so when the single
+				// write runs in `holderBlock` after `holderDef` (with no intervening `BeginTry`) it must precede `def` in
+				// every other block, and `writeBeforeDef` ensures it precedes `def` when `defBlock == holderBlock`.
+				var ordered = holderBlock >= 0 && defBlock >= 0 && writeBlock == holderBlock && holderBeforeWrite
+					&& !tryAfterHolder && (defBlock != holderBlock || writeBeforeDef);
+				var dc = deadClosures;
+				if (!escaped && ordered && writes == 1 && stored.exists() && dc != null) {
+					for (i in 0...body.bindingCount()) {
+						if (dc.indexOf((body.resolve(body.bindingValue(i)):Int)) >= 0) {
+							escaped = true;
+							break;
+						}
+					}
+					for (block in 0...body.blockCount()) {
+						if (escaped)
+							break;
+						var scan = body.firstRow(block);
+						while (scan >= 0) {
+							for (index in 0...body.operandCount(scan)) {
+								if (dc.indexOf((body.resolve(body.operand(scan, index)):Int)) >= 0) {
+									escaped = true;
+									break;
+								}
+							}
+							if (escaped)
+								break;
+							scan = body.nextRow(scan);
+						}
+					}
+				}
 				if (!escaped && ordered && writes == 1 && stored.exists())
 					def = (stored:Int) < body.valueLimit() ? body.definingRow(stored) : -1;
 				else
@@ -1808,26 +1861,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			case IrOpcode.StaticClosure, IrOpcode.InstanceClosure: def;
 			default: -1;
 		};
-	}
-
-	/** Whether any live row operand or binding in `body` resolves to `value`. */
-	static function valueUsed(body:IrBody, value:IrValueId):Bool {
-		if (!value.exists())
-			return false;
-		var target = body.resolve(value);
-		for (i in 0...body.bindingCount())
-			if (body.resolve(body.bindingValue(i)) == target)
-				return true;
-		for (block in 0...body.blockCount()) {
-			var scan = body.firstRow(block);
-			while (scan >= 0) {
-				for (index in 0...body.operandCount(scan))
-					if (body.resolve(body.operand(scan, index)) == target)
-						return true;
-				scan = body.nextRow(scan);
-			}
-		}
-		return false;
 	}
 
 	/** Rewrites `CallClosure` at `row` of `block` whose target is `StaticClosure` or `InstanceClosure` at `def` into a direct `Call`. */
@@ -2066,11 +2099,18 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			for (block in 0...source.blockCount()) {
 				var row = source.firstRow(block);
 				while (row >= 0) {
-					var status = checkWaveCallee(id, source, row, resolved);
-					if (status < 0)
-						return false;
-					if (status > 0)
-						foundInline = true;
+					var op = source.opcode(row);
+					if (op == IrOpcode.StaticClosure || op == IrOpcode.InstanceClosure) {
+						var target = functionId(source.aux(row));
+						if (target >= 0 && components[id] != components[target] && isCandidate(target) && !finished[target])
+							return false;
+					} else {
+						var status = checkWaveCallee(id, source, row, resolved);
+						if (status < 0)
+							return false;
+						if (status > 0)
+							foundInline = true;
+					}
 					row = source.nextRow(row);
 				}
 			}
@@ -2117,7 +2157,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (id < 0 || components[callerId] == components[id])
 			return -1;
 		var original = functions[id], count = body.operandCount(row);
-		if (!edgesOf(id).inlinable || original.name == entryPoint || original.arguments.length != count)
+		if (!isCandidate(id) || original.arguments.length != count)
 			return -1;
 		for (index in 0...count)
 			if (!bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))

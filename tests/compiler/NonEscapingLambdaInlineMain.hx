@@ -131,6 +131,83 @@ class NonEscapingLambdaInlineMain {
 			return release();
 		}
 
+		class IntCallbackHolder {
+			public var fn:Void->Int;
+			public function new() {}
+		}
+
+		inline function runConditionalWrite(cond:Bool):Int {
+			var h = new IntCallbackHolder();
+			if (cond)
+				h.fn = function() return 7;
+			var f = h.fn;
+			return f != null ? f() : 11;
+		}
+
+		function conditionalHolderWrite(cond:Bool):Int
+			return runConditionalWrite(cond);
+
+		inline function runPhiEscape(cond:Bool):Int {
+			var h = new IntCallbackHolder();
+			var other = new IntCallbackHolder();
+			h.fn = function() return 1;
+			other.fn = function() return 9;
+			var alias = cond ? h : other;
+			alias.fn = function() return 2;
+			return h.fn();
+		}
+
+		function phiEscapedHolder(cond:Bool):Int
+			return runPhiEscape(cond);
+
+		function mutateHolderInArray(arr:Array<IntCallbackHolder>):Void {
+			var i = 0;
+			while (i < arr.length) {
+				arr[i].fn = function() return 23;
+				i++;
+			}
+		}
+
+		inline function runArrayEscape():Int {
+			var h = new IntCallbackHolder();
+			h.fn = function() return 5;
+			var arr = [h];
+			mutateHolderInArray(arr);
+			return h.fn();
+		}
+
+		function arrayEscapedHolder():Int
+			return runArrayEscape();
+
+		function mutateHolderDirect(h:IntCallbackHolder, n:Int):Void {
+			var i = 0;
+			while (i < n) {
+				h.fn = function() return 29;
+				i++;
+			}
+		}
+
+		inline function runCallEscape(n:Int):Int {
+			var h = new IntCallbackHolder();
+			h.fn = function() return 3;
+			mutateHolderDirect(h, n);
+			return h.fn();
+		}
+
+		function callEscapedHolder(n:Int):Int
+			return runCallEscape(n);
+
+		inline function runCrossBlockRead(cond:Bool, extra:Int):Int {
+			var h = new IntCallbackHolder();
+			h.fn = function() return extra + 13;
+			if (cond)
+				return h.fn();
+			return extra + 1;
+		}
+
+		function crossBlockHolderRead(cond:Bool, extra:Int):Int
+			return runCrossBlockRead(cond, extra);
+
 		function main():Int {
 			var box = new Box(new Counter(10));
 			var guard = new Guard(new Counter(10));
@@ -142,7 +219,19 @@ class NonEscapingLambdaInlineMain {
 			var e = guardedThrow(guard, -1); // -100, releases=2, depth=0
 			var f = guardedThrow(guard, 2); // 12, releases=3, depth=0
 			var m = capturedMutableClosure(); // 42
-			return a + b + c + d + g + (e == -100 ? 1 : 0) + f + box.accesses + guard.lock.releases * 10 + guard.lock.depth + m;
+			var c0 = conditionalHolderWrite(false); // 11
+			var c1 = conditionalHolderWrite(true); // 7
+			var p0 = phiEscapedHolder(false); // 1
+			var p1 = phiEscapedHolder(true); // 2
+			var ar = arrayEscapedHolder(); // 23
+			var ce0 = callEscapedHolder(0); // 3
+			var ce1 = callEscapedHolder(1); // 29
+			var xb0 = crossBlockHolderRead(false, 4); // 5
+			var xb1 = crossBlockHolderRead(true, 4); // 17
+			if (m != 42 || c0 != 11 || c1 != 7 || p0 != 1 || p1 != 2 || ar != 23 || ce0 != 3 || ce1 != 29 || xb0 != 5 || xb1 != 17)
+				return -1;
+			return a + b + c + d + g + (e == -100 ? 1 : 0) + f + box.accesses + guard.lock.releases * 10 + guard.lock.depth
+				+ m + c0 + c1 + p0 + p1 + ar + ce0 + ce1 + xb0 + xb1;
 		}
 		';
 
@@ -197,12 +286,25 @@ class NonEscapingLambdaInlineMain {
 					if (stats.closures != 0 || stats.callClosures != 0 || stats.newObjects != 0)
 						throw 'Expected 0 closure/env allocations in $fnName, got $stats';
 				}
+				var crossBlockStats = countAllocations(findFunction(program, "Main.crossBlockHolderRead"));
+				if (crossBlockStats.callClosures != 0)
+					throw 'Expected Main.crossBlockHolderRead to devirtualize cross-block holder closure, got $crossBlockStats';
+				for (fnName in [
+					"Main.conditionalHolderWrite",
+					"Main.phiEscapedHolder",
+					"Main.arrayEscapedHolder",
+					"Main.callEscapedHolder"
+				]) {
+					var stats = countAllocations(findFunction(program, fnName));
+					if (stats.callClosures == 0)
+						throw 'Expected $fnName not to devirtualize escaping/conditional holder closure, got $stats';
+				}
 			}
 
-			// 30 + 15 + 37 + 14 + 14 + 1 + 12 + 1 + 30 + 0 + 42 = 196
+			// 30 + 15 + 37 + 14 + 14 + 1 + 12 + 1 + 30 + 0 + 42 + 11 + 7 + 1 + 2 + 23 + 3 + 29 + 5 + 17 = 294
 			var got = new IrInterpreter(program).run("main");
-			if (got != 196)
-				throw 'Expected 196 from IrInterpreter (inlining=$inlining), got $got';
+			if (got != 294)
+				throw 'Expected 294 from IrInterpreter (inlining=$inlining), got $got';
 
 			HlValidator.validate(HlLower.lower(program));
 
@@ -210,7 +312,7 @@ class NonEscapingLambdaInlineMain {
 			session.update("Main.hx", StringTools.replace(source, "sumWithCapture(5, 3)", "sumWithCapture(5, 4)"));
 			var warmed = session.compile("Main").ir;
 			IrVerifier.verify(warmed);
-			if (new IrInterpreter(warmed).run("main") != 206)
+			if (new IrInterpreter(warmed).run("main") != 304)
 				throw 'Warm edit produced wrong result (inlining=$inlining)';
 		}
 		Sys.println("PASS: non-escaping lambda inlining and closure/environment elision");
