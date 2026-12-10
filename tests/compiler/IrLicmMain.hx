@@ -1,0 +1,745 @@
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.model.Ir;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrObjectTable;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrProgramIndex;
+import compiler.ir.passes.loops.IrLicm;
+import compiler.ir.tools.IrInterpreter;
+import compiler.ir.verify.IrVerifier;
+
+class IrLicmMain {
+	static function expect(condition:Bool, message:String):Void {
+		if (!condition)
+			throw message;
+	}
+
+	static function boxObject():IrObject {
+		return {
+			name: "Box",
+			base: null,
+			interfaces: [],
+			isValue: false,
+			fields: [
+				{name: "x", type: I32, nativeLayout: null},
+				{name: "y", type: I32, nativeLayout: null}
+			],
+			methods: []
+		};
+	}
+
+	static function makeProgram(functions:Array<IrFunction>):IrProgram {
+		var program = new IrProgram(functions[0].name);
+		program.objects = [boxObject()];
+		program.natives = [
+			{
+				name: "__array_alloc_i32",
+				library: "haxeon_runtime",
+				symbol: "__array_alloc_i32",
+				arguments: [I32],
+				result: Array(I32)
+			},
+			{
+				name: "__array_push_i32",
+				library: "haxeon_runtime",
+				symbol: "__array_push_i32",
+				arguments: [Array(I32), I32],
+				result: I32
+			},
+			{
+				name: "__array_pop_i32",
+				library: "haxeon_runtime",
+				symbol: "__array_pop_i32",
+				arguments: [Array(I32)],
+				result: I32
+			}
+		];
+		program.functions = functions;
+		return program;
+	}
+
+	static function objectTable():IrObjectTable {
+		var prog = new IrProgram("main");
+		prog.objects = [boxObject()];
+		return IrObjectTable.ofIndex(IrProgramIndex.of(prog));
+	}
+
+	static function countOpcodeInBlock(body:IrBody, blockId:Int, op:IrOpcode):Int {
+		var count = 0;
+		for (block in 0...body.blockCount()) {
+			if (body.blockId(block) != blockId)
+				continue;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == op)
+					count++;
+				row = body.nextRow(row);
+			}
+		}
+		return count;
+	}
+
+	static function runPass(fn:IrFunction):IrFunction
+		return IrLicm.rewriteBody(fn, new IrPassScratch(), objectTable());
+
+	static function verifyAndRun(fn:IrFunction, extraFunctions:Array<IrFunction>, driver:IrFunction,
+			expectedResult:Int, label:String):Void {
+		var prog = makeProgram([driver, fn].concat(extraFunctions));
+		IrVerifier.verify(prog);
+		var interp = new IrInterpreter(prog);
+		var got:Dynamic = interp.run("main", []);
+		expect(got == expectedResult, '$label: expected $expectedResult, got $got');
+	}
+
+	static function makeArrayDriver(targetName:String, extraInts:Array<Int>):IrFunction {
+		var b = new IrBuilder();
+		var arr = b.call("__array_alloc_i32", [b.constInt(4)], Array(I32));
+		b.arraySet(arr, b.constInt(0), b.constInt(10));
+		b.arraySet(arr, b.constInt(1), b.constInt(20));
+		b.arraySet(arr, b.constInt(2), b.constInt(30));
+		b.arraySet(arr, b.constInt(3), b.constInt(40));
+		var args = [arr];
+		for (v in extraInts)
+			args.push(b.constInt(v));
+		b.returnValue(b.call(targetName, args, I32));
+		return b.finish("main", I32, Ordinary);
+	}
+
+	static function makeHelperOpaque():IrFunction {
+		var b = new IrBuilder();
+		var _box = b.argument("box", Obj("Box"));
+		b.returnValue(b.constInt(0));
+		return b.finish("opaque_box", I32, Ordinary);
+	}
+
+	// ---- Positive tests (MUST hoist) ----
+
+	static function testHoistPureArithmetic():Void {
+		var b = new IrBuilder();
+		var n = b.argument("n", I32);
+		var a = b.argument("a", I32);
+		var c = b.argument("c", I32);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var prod = b.mul(a, c);
+		var inv = b.add(prod, b.constInt(5));
+		var nextSum = b.add(sum, inv);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var raw = b.finish("hoist_pure", I32, Ordinary);
+		raw.freeze(new IrBodyBuilder());
+		var before = IrBodyCodec.encode(raw);
+		var fn = runPass(raw);
+		expect(before.compare(IrBodyCodec.encode(raw)) == 0, "frozen input function must not be mutated");
+
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Mul) == 1, "Mul should be hoisted to preheader");
+		expect(countOpcodeInBlock(body, bodyBlock.id, IrOpcode.Mul) == 0, "Mul should be removed from loop body");
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Add) == 1, "invariant Add should be hoisted to preheader");
+
+		var driver = new IrBuilder();
+		driver.returnValue(driver.call("hoist_pure", [driver.constInt(4), driver.constInt(3), driver.constInt(7)],
+			I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 4 * (3 * 7 + 5), "hoist_pure");
+	}
+
+	static function testHoistArraySizeAndCascade():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		// ArraySize in header + cascading Sub(len, 1)
+		var len = b.arraySize(arr);
+		var one = b.constInt(1);
+		var limit = b.sub(len, one);
+		b.branch(b.less(i, limit), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var elem = b.arrayGet(arr, i, I32);
+		var nextSum = b.add(sum, elem);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("hoist_arr_size", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.ArraySize) == 1,
+			"ArraySize should be hoisted to preheader");
+		expect(countOpcodeInBlock(body, header.id, IrOpcode.ArraySize) == 0,
+			"ArraySize should be removed from header");
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Sub) == 1,
+			"cascading Sub(len, 1) should be hoisted to preheader");
+		expect(countOpcodeInBlock(body, header.id, IrOpcode.Sub) == 0,
+			"cascading Sub(len, 1) should be removed from header");
+
+		verifyAndRun(fn, [], makeArrayDriver("hoist_arr_size", []), 60, "hoist_arr_size");
+	}
+
+	static function testHoistFieldGetNonMutating():Void {
+		var b = new IrBuilder();
+		var box = b.argument("box", Obj("Box"));
+		var n = b.argument("n", I32);
+		var preheader = b.createBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+		var bail = b.createBlock();
+
+		// Guard box != null so box is provably non-null at preheader
+		var isNull = b.equal(box, b.constNull(Obj("Box")));
+		b.branch(isNull, bail, preheader);
+
+		b.select(bail);
+		b.returnValue(b.constInt(-1));
+
+		b.select(preheader);
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: preheader.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: preheader.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var vx = b.fieldGet(box, "x", I32);
+		// Writing a DIFFERENT field `y` must NOT block hoisting `box.x`
+		b.fieldSet(box, "y", i);
+		var nextSum = b.add(sum, vx);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("hoist_field_get", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, preheader.id, IrOpcode.FieldGet) == 1,
+			"FieldGet(box, x) should be hoisted to preheader");
+		expect(countOpcodeInBlock(body, bodyBlock.id, IrOpcode.FieldGet) == 0,
+			"FieldGet(box, x) should be removed from loop body");
+
+		var driver = new IrBuilder();
+		var obj = driver.newObject("Box");
+		driver.fieldSet(obj, "x", driver.constInt(11));
+		driver.fieldSet(obj, "y", driver.constInt(0));
+		driver.returnValue(driver.call("hoist_field_get", [obj, driver.constInt(5)], I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 55, "hoist_field_get");
+	}
+
+	static function testHoistNestedLoops():Void {
+		var b = new IrBuilder();
+		var n = b.argument("n", I32);
+		var a = b.argument("a", I32);
+		var c = b.argument("c", I32);
+		var outerPre = b.currentBlock();
+		var outerHeader = b.createBlock();
+		var innerPre = b.createBlock();
+		var innerHeader = b.createBlock();
+		var innerBody = b.createBlock();
+		var innerExit = b.createBlock();
+		var outerExit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(outerHeader);
+
+		b.select(outerHeader);
+		var iInputs:Array<IrPhiInput> = [{block: outerPre.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: outerPre.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), innerPre, outerExit);
+
+		b.select(innerPre);
+		b.jump(innerHeader);
+
+		b.select(innerHeader);
+		var jInputs:Array<IrPhiInput> = [{block: innerPre.id, value: zero}];
+		var accInputs:Array<IrPhiInput> = [{block: innerPre.id, value: sum}];
+		var j = b.phi(I32, jInputs);
+		var acc = b.phi(I32, accInputs);
+		b.branch(b.less(j, n), innerBody, innerExit);
+
+		b.select(innerBody);
+		var inv = b.mul(a, c);
+		var nextAcc = b.add(acc, inv);
+		var nextJ = b.add(j, one);
+		b.jump(innerHeader);
+
+		jInputs.push({block: innerBody.id, value: nextJ});
+		accInputs.push({block: innerBody.id, value: nextAcc});
+
+		b.select(innerExit);
+		var nextI = b.add(i, one);
+		b.jump(outerHeader);
+
+		iInputs.push({block: innerExit.id, value: nextI});
+		sumInputs.push({block: innerExit.id, value: acc});
+
+		b.select(outerExit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("hoist_nested", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, outerPre.id, IrOpcode.Mul) == 1,
+			"nested invariant Mul should hoist all the way to outer preheader");
+		expect(countOpcodeInBlock(body, innerBody.id, IrOpcode.Mul) == 0,
+			"nested invariant Mul should be removed from inner body");
+
+		var driver = new IrBuilder();
+		driver.returnValue(driver.call("hoist_nested", [driver.constInt(3), driver.constInt(2), driver.constInt(5)],
+			I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 90, "hoist_nested");
+	}
+
+	// ---- Negative tests (MUST NOT hoist) ----
+
+	static function testNoHoistDivModByZero():Void {
+		var b = new IrBuilder();
+		var n = b.argument("n", I32);
+		var a = b.argument("a", I32);
+		var d = b.argument("d", I32);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var q = b.div(a, d);
+		var r = b.mod(a, d);
+		var nextSum = b.add(sum, b.add(q, r));
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("no_hoist_div", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Div) == 0, "Div must NOT be hoisted");
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Mod) == 0, "Mod must NOT be hoisted");
+
+		// Calling with n=0, d=0 MUST return 0 without trapping!
+		var driver = new IrBuilder();
+		driver.returnValue(driver.call("no_hoist_div", [driver.constInt(0), driver.constInt(10), driver.constInt(0)],
+			I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 0, "no_hoist_div");
+	}
+
+	static function testNoHoistFieldGetWhenWritten():Void {
+		var b = new IrBuilder();
+		var box = b.argument("box", Obj("Box"));
+		var n = b.argument("n", I32);
+		var preheader = b.createBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+		var bail = b.createBlock();
+
+		b.branch(b.equal(box, b.constNull(Obj("Box"))), bail, preheader);
+
+		b.select(bail);
+		b.returnValue(b.constInt(-1));
+
+		b.select(preheader);
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: preheader.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: preheader.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var vx = b.fieldGet(box, "x", I32);
+		b.fieldSet(box, "x", b.add(vx, one));
+		var nextSum = b.add(sum, vx);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("no_hoist_field_written", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, preheader.id, IrOpcode.FieldGet) == 0,
+			"FieldGet must NOT be hoisted when loop writes that field");
+
+		var driver = new IrBuilder();
+		var obj = driver.newObject("Box");
+		driver.fieldSet(obj, "x", driver.constInt(1));
+		driver.returnValue(driver.call("no_hoist_field_written", [obj, driver.constInt(4)], I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 1 + 2 + 3 + 4, "no_hoist_field_written");
+	}
+
+	static function testNoHoistFieldGetWithCall():Void {
+		var b = new IrBuilder();
+		var box = b.argument("box", Obj("Box"));
+		var n = b.argument("n", I32);
+		var preheader = b.createBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+		var bail = b.createBlock();
+
+		b.branch(b.equal(box, b.constNull(Obj("Box"))), bail, preheader);
+
+		b.select(bail);
+		b.returnValue(b.constInt(-1));
+
+		b.select(preheader);
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: preheader.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: preheader.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var vx = b.fieldGet(box, "x", I32);
+		b.call("opaque_box", [box], I32);
+		var nextSum = b.add(sum, vx);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("no_hoist_field_call", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, preheader.id, IrOpcode.FieldGet) == 0,
+			"FieldGet must NOT be hoisted when loop contains a call");
+
+		var driver = new IrBuilder();
+		var obj = driver.newObject("Box");
+		driver.fieldSet(obj, "x", driver.constInt(7));
+		driver.returnValue(driver.call("no_hoist_field_call", [obj, driver.constInt(3)], I32));
+		verifyAndRun(fn, [makeHelperOpaque()], driver.finish("main", I32, Ordinary), 21, "no_hoist_field_call");
+	}
+
+	static function testNoHoistArraySizeWhenResized():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		var len = b.arraySize(arr);
+		b.branch(b.less(i, len), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var elem = b.call("__array_pop_i32", [arr], I32);
+		var nextSum = b.add(sum, elem);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("no_hoist_arr_pop", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.ArraySize) == 0,
+			"ArraySize must NOT be hoisted when loop calls __array_pop");
+		expect(countOpcodeInBlock(body, header.id, IrOpcode.ArraySize) == 1,
+			"ArraySize must remain in header");
+
+		// Pops 40 (i=0, len=4 -> len=3), pops 30 (i=1, len=3 -> len=2), then i=2 < 2 is false -> sum=70
+		verifyAndRun(fn, [], makeArrayDriver("no_hoist_arr_pop", []), 70, "no_hoist_arr_pop");
+	}
+
+	static function testNoHoistArraySizeWithUncheckedArraySet():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var len = b.arraySize(arr);
+		b.branch(b.less(i, len), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		// Unchecked ArraySet can grow `arr` (e.g. writing at index 4 on a length-4 array)
+		b.arraySet(arr, i, b.constInt(99));
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+
+		b.select(exit);
+		b.returnValue(i);
+
+		var fn = runPass(b.finish("no_hoist_arr_set", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.ArraySize) == 0,
+			"ArraySize must NOT be hoisted when loop has unchecked ArraySet");
+		verifyAndRun(fn, [], makeArrayDriver("no_hoist_arr_set", []), 4, "no_hoist_arr_set");
+	}
+
+	static function testNoHoistConditionalFieldGetOnNullable():Void {
+		var b = new IrBuilder();
+		var box = b.argument("box", Obj("Box"));
+		var n = b.argument("n", I32);
+		var cond = b.argument("cond", Bool);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var thenBlock = b.createBlock();
+		var latch = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		b.branch(cond, thenBlock, latch);
+
+		b.select(thenBlock);
+		var vx = b.fieldGet(box, "x", I32);
+		var added = b.add(sum, vx);
+		b.jump(latch);
+
+		b.select(latch);
+		var mergedSum = b.phi(I32, [{block: bodyBlock.id, value: sum}, {block: thenBlock.id, value: added}]);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: latch.id, value: nextI});
+		sumInputs.push({block: latch.id, value: mergedSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("no_hoist_cond_null", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.FieldGet) == 0,
+			"conditional FieldGet on possibly-null receiver must NOT be hoisted");
+
+		// Calling with box=null and cond=false MUST return 0 without crashing!
+		var driver = new IrBuilder();
+		driver.returnValue(driver.call("no_hoist_cond_null",
+			[driver.constNull(Obj("Box")), driver.constInt(3), driver.constBool(false)], I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 0, "no_hoist_cond_null");
+	}
+
+	static function testNoHoistWithTryCatch():Void {
+		var b = new IrBuilder();
+		var n = b.argument("n", I32);
+		var a = b.argument("a", I32);
+		var c = b.argument("c", I32);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var handler = b.createBlock();
+		var afterTry = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.beginTry(handler, afterTry, false);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, afterTry);
+
+		b.select(bodyBlock);
+		var inv = b.mul(a, c);
+		var nextSum = b.add(sum, inv);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(handler);
+		b.caught(Dyn);
+		b.returnValue(b.constInt(-1));
+
+		b.select(afterTry);
+		b.endTry(handler, false);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("no_hoist_try", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Mul) == 0,
+			"functions with try/catch must be skipped completely");
+		expect(countOpcodeInBlock(body, bodyBlock.id, IrOpcode.Mul) == 1,
+			"Mul must remain inside try loop");
+
+		var driver = new IrBuilder();
+		driver.returnValue(driver.call("no_hoist_try", [driver.constInt(3), driver.constInt(4), driver.constInt(5)],
+			I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 60, "no_hoist_try");
+	}
+
+	static function testNoHoistWithoutStrictJumpPreheader():Void {
+		var b = new IrBuilder();
+		var n = b.argument("n", I32);
+		var a = b.argument("a", I32);
+		var c = b.argument("c", I32);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		// Entry branches directly to header or exit (not an unconditional Jump preheader)
+		b.branch(b.less(zero, n), header, exit);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var inv = b.mul(a, c);
+		var nextSum = b.add(sum, inv);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		var res = b.phi(I32, [{block: entry.id, value: zero}, {block: header.id, value: sum}]);
+		b.returnValue(res);
+
+		var fn = runPass(b.finish("no_hoist_branch_pre", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Mul) == 0,
+			"must NOT hoist into a Branch predecessor");
+		expect(countOpcodeInBlock(body, bodyBlock.id, IrOpcode.Mul) == 1,
+			"Mul must remain in loop body");
+
+		var driver = new IrBuilder();
+		driver.returnValue(driver.call("no_hoist_branch_pre",
+			[driver.constInt(3), driver.constInt(4), driver.constInt(5)], I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 60, "no_hoist_branch_pre");
+	}
+
+	public static function main():Void {
+		testHoistPureArithmetic();
+		testHoistArraySizeAndCascade();
+		testHoistFieldGetNonMutating();
+		testHoistNestedLoops();
+		testNoHoistDivModByZero();
+		testNoHoistFieldGetWhenWritten();
+		testNoHoistFieldGetWithCall();
+		testNoHoistArraySizeWhenResized();
+		testNoHoistArraySizeWithUncheckedArraySet();
+		testNoHoistConditionalFieldGetOnNullable();
+		testNoHoistWithTryCatch();
+		testNoHoistWithoutStrictJumpPreheader();
+		Sys.println("OK");
+	}
+}

@@ -143,6 +143,8 @@ class IrPipeline {
 			compiler.ir.passes.scalars.IrEscapeSroa.stage),
 		IrFunctionStages.programStage(compiler.ir.passes.arrays.IrBoundsCheckElimination.STAGE,
 			compiler.ir.passes.arrays.IrBoundsCheckElimination.stage),
+		IrFunctionStages.programStage(compiler.ir.passes.loops.IrLicm.STAGE,
+			compiler.ir.passes.loops.IrLicm.stage),
 		IrFunctionStages.programStage(compiler.ir.verify.IrVerifyStage.IrVerifyAnswers.SPACE,
 			verifier).when(verifiesHere),
 		new IrStage("verifier-check", verifierCheck).when(checksVerification)
