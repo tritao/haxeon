@@ -19,6 +19,11 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 import compiler.syntax.AstChildren;
 import compiler.syntax.AstPredicates;
 import compiler.types.FunctionTypes;
@@ -464,7 +469,10 @@ class BodyTyper implements BodyTyping {
 			usedBuilder = b;
 			try {
 				var mark = b.markStmts();
-				typeStatementsDirect(fn.body.statements, scope, result);
+				if (fn.body.isColumnar)
+					typeColumnarBlock(fn.body, fn.body.rootStart, fn.body.rootCount, scope, result);
+				else
+					typeStatementsDirect(fn.body.statements, scope, result);
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
 				if (session.keepsCheckedBodies || elaboration != null) {
@@ -1114,6 +1122,115 @@ class BodyTyper implements BodyTyping {
 		} catch (error:haxe.Exception) {
 			abortBuilder();
 			throw error;
+		}
+	}
+
+	public function typeColumnarBlock(body:AstBody, start:Int, count:Int, scope:Scope,
+			result:Null<CompilerType>):Void {
+		if (count == 0)
+			return;
+		var b = activeBuilder,
+			baseMark = b.markStmts(),
+			failed:Null<Array<Diagnostic>> = null,
+			mark = session.checkpoint(),
+			pastReturningTry = false,
+			exhaustive = exhaustiveSwitchFn;
+		for (i in 0...count) {
+			var stmtId:AstStmtId = body.poolAt(start + i);
+			var typedBefore = b.stmtStack.length;
+			var typedCount = typedBefore - baseMark;
+			if (!pastReturningTry && typedCount > 0
+				&& ControlFlow.alwaysReturnsBuilderStack(b, baseMark, typedCount, exhaustive)) {
+				if (isNoReturnPlaceholderColumnar(b, baseMark, typedCount, body, stmtId))
+					continue;
+				if (ControlFlow.alwaysReturnsOutsideTryBuilderStack(b, baseMark, typedCount, exhaustive)) {
+					var unreachable = new Diagnostic(DiagnosticCode.UNREACHABLE_STATEMENT, "Unreachable statement",
+						body.stmtSpanAt(stmtId));
+					throw failed == null ? new CompileError(unreachable) : new CompileError(failed[0],
+						failed.slice(1).concat([unreachable]));
+				}
+				pastReturningTry = true;
+				session.warn(new Diagnostic(DiagnosticCode.UNREACHABLE_AFTER_TRY,
+					"Unreachable statement: every branch of the try before it returns or throws",
+					body.stmtSpanAt(stmtId), Warning));
+			}
+			try
+				typeColumnarStatement(body, stmtId, scope, result)
+			catch (error:CompileError) {
+				var statement = body.decodeStatement(stmtId);
+				var cycle = (error is DeclarationTypeTable.DeclarationCycle);
+				if (cycle || !continuesAfterFailure(statement))
+					throw failed == null || cycle ? error : new CompileError(failed[0],
+						failed.slice(1).concat(error.diagnostics));
+				session.rewind(mark);
+				b.truncateStmts(typedBefore);
+				declareFailedLocal(statement, scope);
+				if (failed == null)
+					failed = [];
+				for (diagnostic in error.diagnostics)
+					failed.push(diagnostic);
+			}
+		}
+		if (failed != null)
+			throw new CompileError(failed[0], failed.slice(1));
+	}
+
+	static function isNoReturnPlaceholderColumnar(b:compiler.types.TypedBody.TypedBodyBuilder, baseMark:Int, count:Int,
+			body:AstBody, stmtId:AstStmtId):Bool {
+		if (count <= 0)
+			return false;
+		var lastId = b.stmtStack[baseMark + count - 1];
+		var previousIsNoReturn = switch b.stmtKindAt(lastId) {
+			case SExpression: b.exprTypeAt(b.stmtArg0At(lastId)).match(TNever);
+			default: false;
+		};
+		return previousIsNoReturn && switch body.stmtKindAt(stmtId) {
+			case SReturn: body.exprKindAt(body.stmtArg0At(stmtId)) == KNullLiteral;
+			case SReturnVoid: true;
+			default: false;
+		};
+	}
+
+	function typeColumnarStatement(body:AstBody, stmtId:AstStmtId, scope:Scope, result:Null<CompilerType>):Void {
+		var kind = body.stmtKindAt(stmtId);
+		if (kind != STemporaryAssignment && kind != SDeclaredAssignment) {
+			if (statementTyper.typeColumnarSimpleStatement(body, stmtId, scope, result))
+				return;
+		}
+		switch kind {
+			case SAnnotatedStatement:
+				var meta = AstBody.decodeScopeMetadata(body.stmtArg0At(stmtId));
+				var innerId:AstStmtId = body.stmtArg1At(stmtId);
+				if (meta == NullableOnly && body.stmtKindAt(innerId) == SIf) {
+					var condId:AstExprId = body.stmtArg0At(innerId);
+					if (body.exprKindAt(condId) == KEqual && body.exprKindAt(body.exprArg1At(condId)) == KNullLiteral
+						&& !StructurePatterns.keepsNullBranch(
+							activeBuilder.exprTypeAt(typeColumnarExpressionId(body, body.exprArg0At(condId), scope)))) {
+						var arg2 = body.stmtArg2At(innerId);
+						if (arg2 < 0) {
+							var metaIdx = body.stmtArg1At(innerId);
+							typeColumnarBlock(body, body.poolAt(metaIdx + 2), body.poolAt(metaIdx + 3), scope, result);
+						}
+						return;
+					}
+				}
+				session.currentContext.scopeMetadata(meta, 1);
+				try {
+					typeColumnarStatement(body, innerId, scope, result);
+				} catch (error:haxe.Exception) {
+					session.currentContext.scopeMetadata(meta, -1);
+					throw error;
+				}
+				session.currentContext.scopeMetadata(meta, -1);
+			case SIncrement:
+				activeBuilder.pushStmt(statementTyper.typeIncrement(body.strings[body.stmtArg0At(stmtId)],
+					body.stmtArg1At(stmtId), body.stmtSpanAt(stmtId), body.decodeReference(body.stmtArg2At(stmtId)),
+					scope));
+			case SIf:
+				activeBuilder.pushStmt(statementTyper.typeColumnarIf(body, stmtId, scope, result));
+			default:
+				var decoded = body.decodeStatement(stmtId);
+				typeStatementRange([decoded], 0, 1, scope, result);
 		}
 	}
 
@@ -2083,6 +2200,10 @@ class BodyTyper implements BodyTyping {
 	public function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
 		return expressionTyper.typeExpressionId(expression, scope, expectedType, inferDynamicLambdaResult);
+
+	public function typeColumnarExpressionId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
+		return expressionTyper.typeColumnarExpressionId(body, id, scope, expectedType, inferDynamicLambdaResult);
 
 	/** Dotted assignment syntax carries the statement span; each receiver still needs its own source range. */
 	@:allow(compiler.types.typing.CallResolver)

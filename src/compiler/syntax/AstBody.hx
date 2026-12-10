@@ -735,7 +735,7 @@ final class AstBody {
 		return c.types[index];
 	}
 
-	function decodeTypes(start:Int, count:Int):Array<AstType> {
+	public function decodeTypes(start:Int, count:Int):Array<AstType> {
 		if (count == 0)
 			return [];
 		var out:Array<AstType> = [];
@@ -744,14 +744,14 @@ final class AstBody {
 		return out;
 	}
 
-	function decodeTemporaryAt(index:Int):TemporaryLocal {
+	public function decodeTemporaryAt(index:Int):TemporaryLocal {
 		var c = cold;
 		if (c == null || c.temporaries == null)
 			throw new InternalError('AstBody missing temporaries table for index $index');
 		return c.temporaries[index];
 	}
 
-	function decodeReference(code:Int):Null<AstReference> {
+	public function decodeReference(code:Int):Null<AstReference> {
 		if (code == 0)
 			return null;
 		if (code == 1)
@@ -762,10 +762,10 @@ final class AstBody {
 		return new AstReference((v & 1) != 0, strings[v >>> 1]);
 	}
 
-	static inline function decodeOptBool(code:Int):Null<Bool>
+	public static inline function decodeOptBool(code:Int):Null<Bool>
 		return code == 0 ? null : code == 2;
 
-	static function decodeScopeMetadata(code:Int):ScopeMetadata
+	public static function decodeScopeMetadata(code:Int):ScopeMetadata
 		return switch code {
 			case 0: PrivateAccess;
 			case 1: NullSafetyOff;
@@ -773,7 +773,7 @@ final class AstBody {
 			default: throw new InternalError('Unknown ScopeMetadata code $code');
 		};
 
-	static function decodeNativeLayoutQueryKind(code:Int):NativeLayoutQueryKind
+	public static function decodeNativeLayoutQueryKind(code:Int):NativeLayoutQueryKind
 		return switch code {
 			case 0: SizeOf;
 			case 1: AlignOf;
@@ -1356,13 +1356,13 @@ final class AstBodyBuilder {
 		return len;
 	}
 
-	inline function pushExtraSpan(span:SourceSpan):Int {
+	public inline function pushExtraSpan(span:SourceSpan):Int {
 		var id = extraSpans.length;
 		extraSpans.push(span);
 		return id;
 	}
 
-	function encodeReference(ref:Null<AstReference>):Int {
+	public function encodeReference(ref:Null<AstReference>):Int {
 		if (ref == null)
 			return 0;
 		var written = ref.written;
@@ -1371,17 +1371,17 @@ final class AstBodyBuilder {
 		return 3 + (internString(written) << 1) + (ref.isBare ? 1 : 0);
 	}
 
-	static inline function encodeOptBool(value:Null<Bool>):Int
+	public static inline function encodeOptBool(value:Null<Bool>):Int
 		return value == null ? 0 : value ? 2 : 1;
 
-	static function encodeScopeMetadata(meta:ScopeMetadata):Int
+	public static function encodeScopeMetadata(meta:ScopeMetadata):Int
 		return switch meta {
 			case PrivateAccess: 0;
 			case NullSafetyOff: 1;
 			case NullableOnly: 2;
 		};
 
-	static function encodeNativeLayoutQueryKind(kind:NativeLayoutQueryKind):Int
+	public static function encodeNativeLayoutQueryKind(kind:NativeLayoutQueryKind):Int
 		return switch kind {
 			case SizeOf: 0;
 			case AlignOf: 1;
@@ -1389,27 +1389,27 @@ final class AstBodyBuilder {
 			case TypeInfo: 3;
 		};
 
-	inline function pushPool2(a:Int, b:Int):Int {
+	public inline function pushPool2(a:Int, b:Int):Int {
 		var start = intPool.length;
 		intPool.push(a);
 		intPool.push(b);
 		return start;
 	}
 
-	inline function pushPool4(a:Int, b:Int, c:Int, d:Int):Int {
+	public inline function pushPool4(a:Int, b:Int, c:Int, d:Int):Int {
 		var start = intPool.length;
 		intPool.push4(a, b, c, d);
 		return start;
 	}
 
-	inline function pushPool6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Int {
+	public inline function pushPool6(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Int {
 		var start = intPool.length;
 		intPool.push5(a, b, c, d, e);
 		intPool.push(f);
 		return start;
 	}
 
-	inline function emitExprRow(kind:AstExprKind, span:SourceSpan, arg0:Int, arg1:Int, aux:Int):AstExprId {
+	public inline function emitExprRow(kind:AstExprKind, span:SourceSpan, arg0:Int, arg1:Int, aux:Int):AstExprId {
 		var id = exprKinds.length;
 		exprKinds.push(kind);
 		exprSpans.push(span);
@@ -1419,7 +1419,7 @@ final class AstBodyBuilder {
 		return id;
 	}
 
-	inline function emitStmtRow(kind:AstStmtKind, span:SourceSpan, arg0:Int, arg1:Int, arg2:Int):AstStmtId {
+	public inline function emitStmtRow(kind:AstStmtKind, span:SourceSpan, arg0:Int, arg1:Int, arg2:Int):AstStmtId {
 		var id = stmtKinds.length;
 		stmtKinds.push(kind);
 		stmtSpans.push(span);
@@ -1427,6 +1427,75 @@ final class AstBodyBuilder {
 		stmtInts.push(arg1);
 		stmtInts.push(arg2);
 		return id;
+	}
+
+	public function addCatches(items:Array<AstBodyCatch>):Int {
+		var table = catches;
+		if (table == null)
+			catches = table = [];
+		var start = table.length;
+		for (item in items)
+			table.push(item);
+		return start;
+	}
+
+	public function addSwitchCases(items:Array<AstBodySwitchCase>):Int {
+		var table = switchCases;
+		if (table == null)
+			switchCases = table = [];
+		var start = table.length;
+		for (item in items)
+			table.push(item);
+		return start;
+	}
+
+	public function addSwitchExprCases(items:Array<AstBodySwitchExprCase>):Int {
+		var table = switchExprCases;
+		if (table == null)
+			switchExprCases = table = [];
+		var start = table.length;
+		for (item in items)
+			table.push(item);
+		return start;
+	}
+
+	public function addLambda(item:AstBodyLambda):Int {
+		var table = lambdas;
+		if (table == null)
+			lambdas = table = [];
+		var id = table.length;
+		table.push(item);
+		return id;
+	}
+
+	// Inline read accessors for inspecting already-emitted builder rows (e.g. canonicalized switch patterns).
+	public inline function exprKindAt(id:AstExprId):AstExprKind
+		return exprKinds[id];
+
+	public inline function exprArg0At(id:AstExprId):Int
+		return exprInts[id * AstBody.EXPR_STRIDE];
+
+	public inline function exprArg1At(id:AstExprId):Int
+		return exprInts[id * AstBody.EXPR_STRIDE + 1];
+
+	public inline function exprAuxAt(id:AstExprId):Int
+		return exprInts[id * AstBody.EXPR_STRIDE + 2];
+
+	public inline function poolAt(offset:Int):Int
+		return intPool[offset];
+
+	public inline function stringAt(index:Int):String
+		return scratchStrings[index];
+
+	public function decodeReference(code:Int):Null<AstReference> {
+		if (code == 0)
+			return null;
+		if (code == 1)
+			return AstReference.BARE;
+		if (code == 2)
+			return new AstReference(false, null);
+		var v = code - 3;
+		return new AstReference((v & 1) != 0, scratchStrings[v >>> 1]);
 	}
 
 	/** Allocates a contiguous slice of `count` slots in `intPool` and returns its start offset. */
@@ -1589,7 +1658,7 @@ final class AstBodyBuilder {
 		return start;
 	}
 
-	function encodeTypes(list:Array<AstType>):Int {
+	public function encodeTypes(list:Array<AstType>):Int {
 		var count = list.length;
 		if (count == 0)
 			return 0;

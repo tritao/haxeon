@@ -6,6 +6,16 @@ import compiler.syntax.AstFunctions;
 import compiler.syntax.AstPredicates;
 import compiler.syntax.Ast;
 import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstBodyArgument;
+import compiler.syntax.AstBody.AstBodyCatch;
+import compiler.syntax.AstBody.AstBodyLambda;
+import compiler.syntax.AstBody.AstBodySwitchCase;
+import compiler.syntax.AstBody.AstBodySwitchExprCase;
+import compiler.syntax.AstBody.AstBodyBuilder;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
@@ -36,9 +46,8 @@ class ModuleCanonicalizer {
 				changes),
 			result = rewriteType(fn.result, functionAliases, fn.typeParameters, changes),
 			bodyScope = bindArguments(locals, fn.arguments),
-			statements = rewriteBlockWithScope(fn.body.statements, module, entry, bodyScope, bodyScope != locals,
-				functionAliases, changes);
-		return AstFunctions.withSignature(fn, name, typeConstraints, arguments, result, statements);
+			body = canonicalizeBody(fn.body, module, entry, bodyScope, bodyScope != locals, functionAliases);
+		return AstFunctions.withSignatureBody(fn, name, typeConstraints, arguments, result, body);
 	}
 
 	/**
@@ -527,9 +536,8 @@ class ModuleCanonicalizer {
 			arguments = rewriteArguments(method.arguments, module, entry, locals, methodAliases, parameters, changes),
 			result = rewriteType(method.result, methodAliases, parameters, changes),
 			bodyScope = bindArguments(locals, method.arguments),
-			statements = rewriteBlockWithScope(method.body.statements, module, entry, bodyScope, bodyScope != locals,
-				methodAliases, changes);
-		return AstFunctions.withSignature(method, name, typeConstraints, arguments, result, statements);
+			body = canonicalizeBody(method.body, module, entry, bodyScope, bodyScope != locals, methodAliases);
+		return AstFunctions.withSignatureBody(method, name, typeConstraints, arguments, result, body);
 	}
 
 	/** `interfaceDecl` with canonical names, and with the accessors its variables and properties imply (`InterfaceFieldAccessors`). */
@@ -579,18 +587,17 @@ class ModuleCanonicalizer {
 			typeConstraints = rewriteConstraints(method.typeConstraints, aliases, parameters, changes),
 			arguments = rewriteArguments(method.arguments, module, entry, locals, aliases, parameters, changes);
 		// A default's body (`InterfaceDefaults`) is canonicalized as a method's is, with the type parameters in scope.
-		var statements:Array<AstStatement> = [];
+		var body:AstBody = AstBody.emptyColumnar();
 		if (method.isDefault == true) {
 			var methodAliases = parameters.length == 0 ? aliases : copyAliases(aliases);
 			for (parameter in parameters)
 				methodAliases.set(parameter, parameter);
 			var bodyScope = bindArguments(locals, method.arguments);
-			statements = rewriteBlockWithScope(method.body.statements, module, entry, bodyScope, bodyScope != locals,
-				methodAliases, changes);
+			body = canonicalizeBody(method.body, module, entry, bodyScope, bodyScope != locals, methodAliases);
 		}
 		return AstFunctions.copy(method, method.name, false, method.metadata, method.typeParameters, typeConstraints,
 			arguments,
-			canonicalType(method.result, aliases, parameters), AstBody.of(statements), method.span);
+			canonicalType(method.result, aliases, parameters), body, method.span);
 	}
 
 	public static function canonicalConstraints(constraints:Null<Array<AstTypeConstraint>>,
@@ -1556,4 +1563,1300 @@ class ModuleCanonicalizer {
 				nextFields == null ? type : AnonymousType(nextFields);
 			default: type;
 		};
+
+	// --- Native columnar AstBody COW canonicalizer ---
+
+	/**
+	 * Canonicalizes `body` in place when columnar: performs a zero-allocation read pass first and returns `body`
+	 * unchanged when nothing needs rewriting; only rebuilds a fresh columnar `AstBody` when at least one reference or
+	 * type changes.
+	 */
+	public static function canonicalizeBody(body:AstBody, module:String, entry:String, scope:LocalScope, owned:Bool,
+			aliases:Null<AliasTable>, ?builder:AstBodyBuilder):AstBody {
+		if (body.isEmpty())
+			return body;
+		if (!body.isColumnar) {
+			var statements = body.statements;
+			var next = rewriteBlockWithScope(statements, module, entry, scope, owned, aliases, new CanonicalChanges());
+			return next == statements ? body : AstBody.of(next);
+		}
+		if (!hasColumnarBlockChanges(body, body.rootStart, body.rootCount, module, entry, scope, owned, aliases))
+			return body;
+		var active = builder != null ? builder : new AstBodyBuilder();
+		active.reset();
+		var rootStart = rebuildColumnarBlockWithScope(body, body.rootStart, body.rootCount, module, entry, scope,
+			owned, aliases, active);
+		return active.finish(rootStart, body.rootCount);
+	}
+
+	static function storedImportPure(written:String, imported:String, aliases:Null<AliasTable>):String {
+		var member = importedMember(written, imported);
+		if (aliases != null && member != null && aliases.isTypeStatic(member.qualified))
+			return imported;
+		return stored(imported, aliases);
+	}
+
+	static function canonicalAssignmentTargetPure(name:String, module:String, entry:String, locals:LocalScope,
+			aliases:Null<AliasTable>):String {
+		if (name.indexOf(".") < 0)
+			return locals.get(name) == true ? stored(module + "." + name, aliases) : name;
+		var imported = importedReference(name, locals, aliases);
+		return imported == null ? stored(moduleMemberPath(name, module, entry, locals),
+			aliases) : storedImportPure(name, imported, aliases);
+	}
+
+	static function hasTypeChanges(type:compiler.syntax.Ast.AstType, aliases:Null<AliasTable>,
+			typeParameters:Null<Array<String>>):Bool {
+		if (aliases == null)
+			return false;
+		return switch type {
+			case NativeAbstractType(declaration, _):
+				resolveTypeName(declaration, aliases) != declaration;
+			case NamedType(name):
+				!(typeParameters != null && typeParameters.indexOf(name) >= 0) && resolveTypeName(name, aliases) != name;
+			case AppliedType(name, arguments):
+				if (resolveTypeName(name, aliases) != name)
+					return true;
+				for (arg in arguments)
+					if (hasTypeChanges(arg, aliases, typeParameters))
+						return true;
+				false;
+			case ArrayType(element) | NullableType(element):
+				hasTypeChanges(element, aliases, typeParameters);
+			case MapType(key, value):
+				hasTypeChanges(key, aliases, typeParameters) || hasTypeChanges(value, aliases, typeParameters);
+			case FunctionType(arguments, result, _):
+				for (arg in arguments)
+					if (hasTypeChanges(arg, aliases, typeParameters))
+						return true;
+				hasTypeChanges(result, aliases, typeParameters);
+			case AnonymousType(fields):
+				for (field in fields)
+					if (hasTypeChanges(field.type, aliases, typeParameters))
+						return true;
+				false;
+			default: false;
+		};
+	}
+
+	static function hasConstraintsChanges(constraints:Null<Array<AstTypeConstraint>>, aliases:Null<AliasTable>,
+			typeParameters:Null<Array<String>>):Bool {
+		if (constraints == null || aliases == null)
+			return false;
+		for (c in constraints)
+			if (hasTypeChanges(c.type, aliases, typeParameters))
+				return true;
+		return false;
+	}
+
+	static function bindColumnarArguments(locals:LocalScope, body:AstBody,
+			arguments:Array<AstBodyArgument>):LocalScope {
+		if (arguments.length == 0)
+			return locals;
+		var scope = locals, owned = false;
+		for (argument in arguments) {
+			var name = body.strings[argument.name];
+			if (scope.get(name) != false) {
+				if (!owned) {
+					scope = scope.child();
+					owned = true;
+				}
+				scope.set(name, false);
+			}
+		}
+		return scope;
+	}
+
+	static function columnarExpressionPath(body:AstBody, id:AstExprId):Null<String> {
+		return switch body.exprKindAt(id) {
+			case KVariable: body.strings[body.exprArg0At(id)];
+			case KMember:
+				var prefix = columnarExpressionPath(body, body.exprArg0At(id));
+				prefix == null ? null : prefix + "." + body.strings[body.exprArg1At(id)];
+			default: null;
+		};
+	}
+
+	static function columnarCaseLocals(body:AstBody, patternId:AstExprId, locals:LocalScope,
+			aliases:Null<AliasTable>):LocalScope {
+		var names:Null<Array<Null<String>>> = null;
+		function collect(id:AstExprId):Void {
+			switch body.exprKindAt(id) {
+				case KVariable:
+					var name = body.strings[body.exprArg0At(id)];
+					var capture = AstPredicates.patternCaptureName(name, body.decodeReference(body.exprArg1At(id)));
+					if (capture != null && (aliases == null || !aliases.isPatternConstant(name))) {
+						if (names == null)
+							names = [];
+						names.push(capture);
+					}
+				case KCapture:
+					if (names == null)
+						names = [];
+					names.push(body.strings[body.exprArg0At(id)]);
+					collect(body.exprArg1At(id));
+				case KExtractor:
+					collect(body.exprArg1At(id));
+				case KCall:
+					var start = body.exprArg1At(id), aux = body.exprAuxAt(id);
+					var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+					for (i in 0...count)
+						collect(body.poolAt(start + i));
+				case KArrayLiteral:
+					var start = body.exprArg0At(id), count = body.exprArg1At(id);
+					for (i in 0...count)
+						collect(body.poolAt(start + i));
+				case KObjectLiteral:
+					var start = body.exprArg0At(id), count = body.exprArg1At(id);
+					for (i in 0...count)
+						collect(body.poolAt(start + i * 3 + 1));
+				default:
+			}
+		}
+		collect(patternId);
+		return names == null ? locals : bindNames(locals, names);
+	}
+
+	static function builderCaseLocals(builder:AstBodyBuilder, patternId:AstExprId, locals:LocalScope,
+			aliases:Null<AliasTable>):LocalScope {
+		var names:Null<Array<Null<String>>> = null;
+		function collect(id:AstExprId):Void {
+			switch builder.exprKindAt(id) {
+				case KVariable:
+					var name = builder.stringAt(builder.exprArg0At(id));
+					var capture = AstPredicates.patternCaptureName(name,
+						builder.decodeReference(builder.exprArg1At(id)));
+					if (capture != null && (aliases == null || !aliases.isPatternConstant(name))) {
+						if (names == null)
+							names = [];
+						names.push(capture);
+					}
+				case KCapture:
+					if (names == null)
+						names = [];
+					names.push(builder.stringAt(builder.exprArg0At(id)));
+					collect(builder.exprArg1At(id));
+				case KExtractor:
+					collect(builder.exprArg1At(id));
+				case KCall:
+					var start = builder.exprArg1At(id), aux = builder.exprAuxAt(id);
+					var count = aux >= 0 ? (aux >>> 1) : builder.poolAt(~aux);
+					for (i in 0...count)
+						collect(builder.poolAt(start + i));
+				case KArrayLiteral:
+					var start = builder.exprArg0At(id), count = builder.exprArg1At(id);
+					for (i in 0...count)
+						collect(builder.poolAt(start + i));
+				case KObjectLiteral:
+					var start = builder.exprArg0At(id), count = builder.exprArg1At(id);
+					for (i in 0...count)
+						collect(builder.poolAt(start + i * 3 + 1));
+				default:
+			}
+		}
+		collect(patternId);
+		return names == null ? locals : bindNames(locals, names);
+	}
+
+	static function hasColumnarBlockChanges(body:AstBody, start:Int, count:Int, module:String, entry:String,
+			scope:LocalScope, owned:Bool, aliases:Null<AliasTable>):Bool {
+		for (i in 0...count) {
+			var id:AstStmtId = body.poolAt(start + i);
+			var kind = body.stmtKindAt(id);
+			var declared:Null<String> = switch kind {
+				case SVarDeclaration | SScopedDeclaration | SUninitializedDeclaration:
+					body.strings[body.stmtArg0At(id)];
+				default: null;
+			};
+			var recursive = kind == SVarDeclaration && body.exprKindAt(body.stmtArg1At(id)) == KLambda;
+			if (declared != null && recursive && scope.get(declared) != false) {
+				if (!owned) {
+					scope = scope.child();
+					owned = true;
+				}
+				scope.set(declared, false);
+			}
+			if (hasColumnarStmtChanges(body, id, module, entry, scope, aliases))
+				return true;
+			if (declared != null && scope.get(declared) != false) {
+				if (!owned) {
+					scope = scope.child();
+					owned = true;
+				}
+				scope.set(declared, false);
+			}
+		}
+		return false;
+	}
+
+	static function hasColumnarStmtChanges(body:AstBody, id:AstStmtId, module:String, entry:String, locals:LocalScope,
+			aliases:Null<AliasTable>):Bool {
+		return switch body.stmtKindAt(id) {
+			case SAnnotatedStatement:
+				hasColumnarStmtChanges(body, body.stmtArg1At(id), module, entry, locals, aliases);
+			case SErrorStatement | SReturnVoid | SBreak | SContinue:
+				false;
+			case SUninitializedDeclaration:
+				hasTypeChanges(body.typeAt(body.stmtArg1At(id)), aliases, null);
+			case SVarDeclaration:
+				var initId:AstExprId = body.stmtArg1At(id);
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 < 0) {
+					var parameters:Null<Array<String>> = null;
+					if (body.exprKindAt(initId) == KLambda) {
+						var coldData = body.cold;
+						var lamTable = coldData == null ? null : coldData.lambdas;
+						if (lamTable != null) {
+							var g = lamTable[body.exprArg0At(initId)].generic;
+							if (g != null)
+								parameters = g.parameters;
+						}
+					}
+					if (hasTypeChanges(body.typeAt(body.poolAt(~arg2)), aliases, parameters))
+						return true;
+				}
+				hasColumnarExprChanges(body, initId, module, entry, locals, aliases);
+			case SScopedDeclaration:
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 < 0 && hasTypeChanges(body.typeAt(body.poolAt(~arg2)), aliases, null))
+					return true;
+				hasColumnarExprChanges(body, body.stmtArg1At(id), module, entry, locals, aliases);
+			case STemporaryDeclaration:
+				var typeId = body.stmtArg2At(id);
+				if (typeId >= 0 && hasTypeChanges(body.typeAt(typeId), aliases, null))
+					return true;
+				hasColumnarExprChanges(body, body.stmtArg1At(id), module, entry, locals, aliases);
+			case STemporaryAssignment:
+				hasColumnarExprChanges(body, body.stmtArg1At(id), module, entry, locals, aliases);
+			case SDeclaredAssignment:
+				hasColumnarExprChanges(body, body.stmtArg2At(id), module, entry, locals, aliases);
+			case SAssignment:
+				var arg2 = body.stmtArg2At(id);
+				if ((arg2 & 3) != 0)
+					return true;
+				var n = body.strings[body.stmtArg0At(id)];
+				if (n.indexOf(".") < 0 && locals.get(n) == true)
+					return true;
+				if (canonicalAssignmentTargetPure(n, module, entry, locals, aliases) != n)
+					return true;
+				hasColumnarExprChanges(body, body.stmtArg1At(id), module, entry, locals, aliases);
+			case SIncrement:
+				var n = body.strings[body.stmtArg0At(id)];
+				if (n.indexOf(".") < 0 && locals.get(n) == true)
+					return true;
+				canonicalAssignmentTargetPure(n, module, entry, locals, aliases) != n;
+			case SIndexAssignment:
+				hasColumnarExprChanges(body, body.stmtArg0At(id), module, entry, locals, aliases)
+					|| hasColumnarExprChanges(body, body.stmtArg1At(id), module, entry, locals, aliases)
+					|| hasColumnarExprChanges(body, body.stmtArg2At(id), module, entry, locals, aliases);
+			case SFieldAssignment:
+				hasColumnarExprChanges(body, body.stmtArg0At(id), module, entry, locals, aliases)
+					|| hasColumnarExprChanges(body, body.stmtArg2At(id), module, entry, locals, aliases);
+			case SReturn | SThrow | SExpression:
+				hasColumnarExprChanges(body, body.stmtArg0At(id), module, entry, locals, aliases);
+			case SDefer:
+				hasColumnarBlockChanges(body, body.stmtArg0At(id), body.stmtArg1At(id), module, entry, locals, false,
+					aliases);
+			case STry:
+				if (hasColumnarBlockChanges(body, body.stmtArg0At(id), body.stmtArg1At(id), module, entry, locals,
+					false, aliases))
+					return true;
+				var meta = body.stmtArg2At(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null)
+						for (i in 0...cCount) {
+							var c = catchTable[cStart + i];
+							if (hasTypeChanges(body.typeAt(c.type), aliases, null))
+								return true;
+							var catchScope = locals.bindOne(body.strings[c.name]);
+							if (hasColumnarBlockChanges(body, c.stmtsStart, c.stmtsCount, module, entry, catchScope,
+								catchScope != locals, aliases))
+								return true;
+						}
+				}
+				false;
+			case SIf:
+				if (hasColumnarExprChanges(body, body.stmtArg0At(id), module, entry, locals, aliases))
+					return true;
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0) {
+					hasColumnarBlockChanges(body, body.stmtArg1At(id), arg2, module, entry, locals, false, aliases);
+				} else {
+					var meta = body.stmtArg1At(id);
+					hasColumnarBlockChanges(body, body.poolAt(meta), body.poolAt(meta + 1), module, entry, locals,
+						false, aliases)
+						|| hasColumnarBlockChanges(body, body.poolAt(meta + 2), body.poolAt(meta + 3), module, entry,
+							locals, false, aliases);
+				}
+			case SWhile:
+				hasColumnarExprChanges(body, body.stmtArg0At(id), module, entry, locals, aliases)
+					|| hasColumnarBlockChanges(body, body.stmtArg1At(id), body.stmtArg2At(id), module, entry, locals,
+						false, aliases);
+			case SDoWhile:
+				hasColumnarBlockChanges(body, body.stmtArg1At(id), body.stmtArg2At(id), module, entry, locals, false,
+					aliases)
+					|| hasColumnarExprChanges(body, body.stmtArg0At(id), module, entry, locals, aliases);
+			case SForIn:
+				if (hasColumnarExprChanges(body, body.stmtArg0At(id), module, entry, locals, aliases))
+					return true;
+				var meta = body.stmtArg1At(id);
+				var keyName = body.strings[body.poolAt(meta)];
+				var valId = body.poolAt(meta + 1);
+				var valName = valId < 0 ? null : body.strings[valId];
+				var loopScope = locals.bindTwo(keyName, valName);
+				hasColumnarBlockChanges(body, body.poolAt(meta + 4), body.poolAt(meta + 5), module, entry, loopScope,
+					loopScope != locals, aliases);
+			case SSwitch:
+				if (hasColumnarExprChanges(body, body.stmtArg0At(id), module, entry, locals, aliases))
+					return true;
+				var meta = body.stmtArg1At(id);
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null)
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						for (j in 0...sc.patternsCount)
+							if (hasColumnarExprChanges(body, body.poolAt(sc.patternsStart + j), module, entry, locals,
+								aliases))
+								return true;
+						var inner = columnarCaseLocals(body, body.poolAt(sc.patternsStart), locals, aliases);
+						if (sc.guardExpr != AstExprId.NONE
+							&& hasColumnarExprChanges(body, sc.guardExpr, module, entry, inner, aliases))
+							return true;
+						if (hasColumnarBlockChanges(body, sc.stmtsStart, sc.stmtsCount, module, entry, inner,
+							inner != locals, aliases))
+							return true;
+					}
+				hasColumnarBlockChanges(body, body.poolAt(meta + 2), body.poolAt(meta + 3), module, entry, locals,
+					false, aliases);
+			default: false;
+		};
+	}
+
+	static function hasColumnarExprChanges(body:AstBody, id:AstExprId, module:String, entry:String, locals:LocalScope,
+			aliases:Null<AliasTable>):Bool {
+		return switch body.exprKindAt(id) {
+			case KAnnotatedExpression:
+				hasColumnarExprChanges(body, body.exprArg1At(id), module, entry, locals, aliases);
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
+				| KNullLiteral | KUnreachable | KEmptyExpression | KErrorExpression | KTemporaryVariable
+				| KDeclaredVariable | KDefaultArgument | KBreakExpression | KContinueExpression:
+				false;
+			case KVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				var imported = importedReference(name, locals, aliases);
+				var builtin = imported != null ? null : builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(name),
+					name, locals, aliases);
+				var resolved = imported != null ? storedImportPure(name, imported, aliases) : builtin != null ? builtin
+					: stored(moduleMemberPath(name, module, entry, locals), aliases);
+				resolved != name;
+			case KMember:
+				var qualifiedName = columnarExpressionPath(body, id);
+				if (qualifiedName != null) {
+					var imported = importedReference(qualifiedName, locals, aliases);
+					if (imported != null)
+						return true;
+					var builtin = builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(qualifiedName),
+						qualifiedName, locals, aliases);
+					if (builtin != null)
+						return true;
+					var storedPath = stored(qualifiedName, aliases);
+					if (storedPath != qualifiedName)
+						return true;
+				}
+				hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases);
+			case KNegate | KNot | KPropagate | KThrowExpression | KSpread | KTextOf | KPostfixIncrement:
+				hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases);
+			case KCapture | KNamedArgument:
+				hasColumnarExprChanges(body, body.exprArg1At(id), module, entry, locals, aliases);
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
+				| KOr | KExtractor | KRange | KIndex:
+				hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases)
+					|| hasColumnarExprChanges(body, body.exprArg1At(id), module, entry, locals, aliases);
+			case KConditional:
+				hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases)
+					|| hasColumnarExprChanges(body, body.exprArg1At(id), module, entry, locals, aliases)
+					|| hasColumnarExprChanges(body, body.exprAuxAt(id), module, entry, locals, aliases);
+			case KBlockExpression:
+				var scope = locals, owned = false;
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count) {
+					var stmtId:AstStmtId = body.poolAt(start + i);
+					var kind = body.stmtKindAt(stmtId);
+					var declared:Null<String> = switch kind {
+						case SVarDeclaration | SScopedDeclaration | SUninitializedDeclaration:
+							body.strings[body.stmtArg0At(stmtId)];
+						default: null;
+					};
+					var recursive = kind == SVarDeclaration && body.exprKindAt(body.stmtArg1At(stmtId)) == KLambda;
+					if (declared != null && recursive && scope.get(declared) != false) {
+						if (!owned) {
+							scope = scope.child();
+							owned = true;
+						}
+						scope.set(declared, false);
+					}
+					if (hasColumnarStmtChanges(body, stmtId, module, entry, scope, aliases))
+						return true;
+					if (declared != null && scope.get(declared) != false) {
+						if (!owned) {
+							scope = scope.child();
+							owned = true;
+						}
+						scope.set(declared, false);
+					}
+				}
+				hasColumnarExprChanges(body, body.exprAuxAt(id), module, entry, scope, aliases);
+			case KAssignmentValue:
+				hasColumnarStmtChanges(body, body.exprArg0At(id), module, entry, locals, aliases);
+			case KCast:
+				var targetId = body.exprArg1At(id);
+				if (targetId >= 0 && hasTypeChanges(body.typeAt(targetId), aliases, null))
+					return true;
+				hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases);
+			case KCheckType | KIsType:
+				hasTypeChanges(body.typeAt(body.exprArg1At(id)), aliases, null)
+					|| hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases);
+			case KGenericCall:
+				var tStart = body.exprArg1At(id), tCount = body.exprAuxAt(id);
+				for (i in 0...tCount)
+					if (hasTypeChanges(body.typeAt(body.poolAt(tStart + i)), aliases, null))
+						return true;
+				hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases);
+			case KSwitchExpression:
+				if (hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases))
+					return true;
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchExprCases;
+					if (caseTable != null)
+						for (i in 0...cCount) {
+							var sc = caseTable[cStart + i];
+							for (j in 0...sc.patternsCount)
+								if (hasColumnarExprChanges(body, body.poolAt(sc.patternsStart + j), module, entry,
+									locals, aliases))
+									return true;
+							var inner = columnarCaseLocals(body, body.poolAt(sc.patternsStart), locals, aliases);
+							if (sc.guardExpr != AstExprId.NONE
+								&& hasColumnarExprChanges(body, sc.guardExpr, module, entry, inner, aliases))
+								return true;
+							if (hasColumnarExprChanges(body, sc.resultExpr, module, entry, inner, aliases))
+								return true;
+						}
+				}
+				var def:AstExprId = body.exprArg1At(id);
+				def != AstExprId.NONE && hasColumnarExprChanges(body, def, module, entry, locals, aliases);
+			case KObjectLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count)
+					if (hasColumnarExprChanges(body, body.poolAt(start + i * 3 + 1), module, entry, locals, aliases))
+						return true;
+				false;
+			case KArrayLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count)
+					if (hasColumnarExprChanges(body, body.poolAt(start + i), module, entry, locals, aliases))
+						return true;
+				false;
+			case KMapLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				for (i in 0...count)
+					if (hasColumnarExprChanges(body, body.poolAt(start + i * 3), module, entry, locals, aliases)
+						|| hasColumnarExprChanges(body, body.poolAt(start + i * 3 + 1), module, entry, locals, aliases))
+						return true;
+				false;
+			case KArrayComprehension:
+				if (hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases))
+					return true;
+				var meta = body.exprAuxAt(id);
+				var keyName = body.strings[body.poolAt(meta)];
+				var valId = body.poolAt(meta + 1);
+				var inner = locals.bindTwo(keyName, valId < 0 ? null : body.strings[valId]);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				if (cond != AstExprId.NONE && hasColumnarExprChanges(body, cond, module, entry, inner, aliases))
+					return true;
+				hasColumnarExprChanges(body, body.exprArg1At(id), module, entry, inner, aliases);
+			case KMapComprehension:
+				if (hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases))
+					return true;
+				var meta = body.exprAuxAt(id);
+				var keyName = body.strings[body.poolAt(meta)];
+				var valId = body.poolAt(meta + 1);
+				var inner = locals.bindTwo(keyName, valId < 0 ? null : body.strings[valId]);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				if (cond != AstExprId.NONE && hasColumnarExprChanges(body, cond, module, entry, inner, aliases))
+					return true;
+				hasColumnarExprChanges(body, body.exprArg1At(id), module, entry, inner, aliases)
+					|| hasColumnarExprChanges(body, body.poolAt(meta + 3), module, entry, inner, aliases);
+			case KCall:
+				var name = body.strings[body.exprArg0At(id)];
+				if (builtinStatic(compiler.runtime.BuiltinMethods.staticReceiverOf(name), name, locals, aliases) != null)
+					return true;
+				var local = locals.get(compiler.core.QualifiedName.first(name)) == false;
+				var imported = local ? null : resolveOptionalExpressionAlias(name, aliases);
+				var builtin = imported != null ? null : builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(name),
+					name, locals, aliases);
+				var resolved = imported != null ? storedImportPure(name, imported, aliases) : builtin != null ? builtin
+					: stored(moduleMemberPath(name, module, entry, locals), aliases);
+				if (resolved != name)
+					return true;
+				var start = body.exprArg1At(id), aux = body.exprAuxAt(id);
+				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+				for (i in 0...count)
+					if (hasColumnarExprChanges(body, body.poolAt(start + i), module, entry, locals, aliases))
+						return true;
+				false;
+			case KNativeLayoutQuery:
+				hasTypeChanges(body.typeAt(body.exprArg1At(id)), aliases, null);
+			case KKeyPathLiteral:
+				var root = body.typeAt(body.exprArg0At(id));
+				switch root {
+					case NamedType(name):
+						var candidate = name;
+						while (candidate.length > 0) {
+							if (aliases != null && aliases.exists(candidate)
+								&& !aliases.exists(EXPRESSION_ONLY_PREFIX + candidate)) {
+								var nextName = resolveTypeName(candidate, aliases),
+									suffix = name.substr(candidate.length);
+								return nextName != name || suffix.length > 0;
+							}
+							candidate = compiler.core.QualifiedName.parentOrEmpty(candidate);
+						}
+						false;
+					default:
+						hasTypeChanges(root, aliases, null);
+				}
+			case KClosureCall:
+				if (hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases))
+					return true;
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+				for (i in 0...count)
+					if (hasColumnarExprChanges(body, body.poolAt(start + i), module, entry, locals, aliases))
+						return true;
+				false;
+			case KMethodCall:
+				if (hasColumnarExprChanges(body, body.exprArg0At(id), module, entry, locals, aliases))
+					return true;
+				var meta = body.exprAuxAt(id);
+				if (meta >= 0) {
+					var start = body.poolAt(meta), count = body.poolAt(meta + 1);
+					for (i in 0...count)
+						if (hasColumnarExprChanges(body, body.poolAt(start + i), module, entry, locals, aliases))
+							return true;
+				}
+				false;
+			case KNew:
+				var typeName = body.strings[body.exprArg0At(id)];
+				if (resolveTypeName(typeName, aliases) != typeName)
+					return true;
+				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
+				for (i in 0...count)
+					if (hasColumnarExprChanges(body, body.poolAt(start + i), module, entry, locals, aliases))
+						return true;
+				false;
+			case KNewGeneric:
+				var typeName = body.strings[body.exprArg0At(id)];
+				if (resolveTypeName(typeName, aliases) != typeName)
+					return true;
+				var meta = body.exprArg1At(id);
+				var tStart = body.poolAt(meta), tCount = body.poolAt(meta + 1);
+				for (i in 0...tCount)
+					if (hasTypeChanges(body.typeAt(body.poolAt(tStart + i)), aliases, null))
+						return true;
+				var aStart = body.poolAt(meta + 2), aCount = body.poolAt(meta + 3);
+				for (i in 0...aCount)
+					if (hasColumnarExprChanges(body, body.poolAt(aStart + i), module, entry, locals, aliases))
+						return true;
+				false;
+			case KNewArray:
+				hasTypeChanges(body.typeAt(body.exprArg0At(id)), aliases, null)
+					|| hasColumnarExprChanges(body, body.exprArg1At(id), module, entry, locals, aliases);
+			case KNewMap:
+				hasTypeChanges(body.typeAt(body.exprArg0At(id)), aliases, null)
+					|| hasTypeChanges(body.typeAt(body.exprArg1At(id)), aliases, null);
+			case KLambda:
+				var coldData = body.cold;
+				var lamTable = coldData == null ? null : coldData.lambdas;
+				if (lamTable == null)
+					return false;
+				var lam = lamTable[body.exprArg0At(id)];
+				var lamAliases = aliases;
+				if (lam.generic != null && lamAliases != null) {
+					lamAliases = copyAliases(lamAliases);
+					for (parameter in lam.generic.parameters)
+						lamAliases.set(parameter, parameter);
+				}
+				for (arg in lam.arguments) {
+					if (hasTypeChanges(body.typeAt(arg.type), lamAliases, null))
+						return true;
+					if (arg.defaultValue != AstExprId.NONE
+						&& hasColumnarExprChanges(body, arg.defaultValue, module, entry, locals, lamAliases))
+						return true;
+				}
+				var bodyScope = bindColumnarArguments(locals, body, lam.arguments);
+				if (hasColumnarBlockChanges(body, body.exprArg1At(id), body.exprAuxAt(id), module, entry, bodyScope,
+					bodyScope != locals, lamAliases))
+					return true;
+				lam.generic != null && hasConstraintsChanges(lam.generic.constraints, lamAliases,
+					lam.generic.parameters);
+			default: false;
+		};
+	}
+
+	static function rebuildColumnarBlockWithScope(body:AstBody, start:Int, count:Int, module:String, entry:String,
+			scope:LocalScope, owned:Bool, aliases:Null<AliasTable>, out:AstBodyBuilder):Int {
+		if (count == 0)
+			return 0;
+		var ids:Array<AstStmtId> = [];
+		for (i in 0...count) {
+			var id:AstStmtId = body.poolAt(start + i);
+			var kind = body.stmtKindAt(id);
+			var declared:Null<String> = switch kind {
+				case SVarDeclaration | SScopedDeclaration | SUninitializedDeclaration:
+					body.strings[body.stmtArg0At(id)];
+				default: null;
+			};
+			var recursive = kind == SVarDeclaration && body.exprKindAt(body.stmtArg1At(id)) == KLambda;
+			if (declared != null && recursive && scope.get(declared) != false) {
+				if (!owned) {
+					scope = scope.child();
+					owned = true;
+				}
+				scope.set(declared, false);
+			}
+			ids.push(rebuildColumnarStmt(body, id, module, entry, scope, aliases, out));
+			if (declared != null && scope.get(declared) != false) {
+				if (!owned) {
+					scope = scope.child();
+					owned = true;
+				}
+				scope.set(declared, false);
+			}
+		}
+		var outStart = out.reservePool(count);
+		for (i in 0...count)
+			out.setPool(outStart + i, ids[i]);
+		return outStart;
+	}
+
+	static function rebuildColumnarExprList(body:AstBody, start:Int, count:Int, module:String, entry:String,
+			locals:LocalScope, aliases:Null<AliasTable>, out:AstBodyBuilder):Int {
+		if (count == 0)
+			return 0;
+		var ids:Array<AstExprId> = [];
+		for (i in 0...count)
+			ids.push(rebuildColumnarExpr(body, body.poolAt(start + i), module, entry, locals, aliases, out));
+		var outStart = out.reservePool(count);
+		for (i in 0...count)
+			out.setPool(outStart + i, ids[i]);
+		return outStart;
+	}
+
+	static function rebuildColumnarTypeList(body:AstBody, start:Int, count:Int, aliases:Null<AliasTable>,
+			typeParameters:Null<Array<String>>, out:AstBodyBuilder):Int {
+		if (count == 0)
+			return 0;
+		var changes = new CanonicalChanges();
+		var outStart = out.reservePool(count);
+		for (i in 0...count)
+			out.setPool(outStart + i,
+				out.internType(rewriteType(body.typeAt(body.poolAt(start + i)), aliases, typeParameters, changes)));
+		return outStart;
+	}
+
+	static function rebuildColumnarStmt(body:AstBody, id:AstStmtId, module:String, entry:String, locals:LocalScope,
+			aliases:Null<AliasTable>, out:AstBodyBuilder):AstStmtId {
+		var span = body.stmtSpanAt(id);
+		return switch body.stmtKindAt(id) {
+			case SAnnotatedStatement:
+				out.emitStmtRow(SAnnotatedStatement, span, body.stmtArg0At(id),
+					rebuildColumnarStmt(body, body.stmtArg1At(id), module, entry, locals, aliases, out), 0);
+			case SErrorStatement:
+				out.emitStmtRow(SErrorStatement, span, 0, 0, 0);
+			case SUninitializedDeclaration:
+				var nextType = canonicalType(body.typeAt(body.stmtArg1At(id)), aliases);
+				out.emitStmtRow(SUninitializedDeclaration, span, out.internString(body.strings[body.stmtArg0At(id)]),
+					out.internType(nextType), out.pushExtraSpan(body.extraSpanAt(body.stmtArg2At(id))));
+			case SVarDeclaration:
+				var name = body.strings[body.stmtArg0At(id)];
+				var initId:AstExprId = body.stmtArg1At(id);
+				var arg2 = body.stmtArg2At(id);
+				var nextType:Null<compiler.syntax.Ast.AstType> = null;
+				var nameSpan:SourceSpan;
+				if (arg2 >= 0) {
+					nameSpan = body.extraSpanAt(arg2);
+				} else {
+					var meta = ~arg2;
+					var parameters:Null<Array<String>> = null;
+					if (body.exprKindAt(initId) == KLambda) {
+						var coldData = body.cold;
+						var lamTable = coldData == null ? null : coldData.lambdas;
+						if (lamTable != null) {
+							var g = lamTable[body.exprArg0At(initId)].generic;
+							if (g != null)
+								parameters = g.parameters;
+						}
+					}
+					nextType = canonicalType(body.typeAt(body.poolAt(meta)), aliases, parameters);
+					nameSpan = body.extraSpanAt(body.poolAt(meta + 1));
+				}
+				out.emitVarDeclaration(name, nextType,
+					rebuildColumnarExpr(body, initId, module, entry, locals, aliases, out), span, nameSpan);
+			case SScopedDeclaration:
+				var name = body.strings[body.stmtArg0At(id)];
+				var arg2 = body.stmtArg2At(id);
+				var nextType:Null<compiler.syntax.Ast.AstType> = null;
+				var nameSpan:SourceSpan;
+				if (arg2 >= 0) {
+					nameSpan = body.extraSpanAt(arg2);
+				} else {
+					var meta = ~arg2;
+					nextType = canonicalType(body.typeAt(body.poolAt(meta)), aliases);
+					nameSpan = body.extraSpanAt(body.poolAt(meta + 1));
+				}
+				out.emitScopedDeclaration(name, nextType,
+					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out), span, nameSpan);
+			case STemporaryDeclaration:
+				var typeId = body.stmtArg2At(id);
+				var nextTypeId = typeId < 0 ? -1 : out.internType(canonicalType(body.typeAt(typeId), aliases));
+				out.emitStmtRow(STemporaryDeclaration, span, out.internTemporary(body.decodeTemporaryAt(body.stmtArg0At(id))),
+					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out), nextTypeId);
+			case STemporaryAssignment:
+				out.emitStmtRow(STemporaryAssignment, span, out.internTemporary(body.decodeTemporaryAt(body.stmtArg0At(id))),
+					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out), 0);
+			case SDeclaredAssignment:
+				out.emitStmtRow(SDeclaredAssignment, span, out.internString(body.strings[body.stmtArg0At(id)]),
+					body.stmtArg1At(id),
+					rebuildColumnarExpr(body, body.stmtArg2At(id), module, entry, locals, aliases, out));
+			case SAssignment:
+				var n = body.strings[body.stmtArg0At(id)];
+				var arg2 = body.stmtArg2At(id);
+				var nextTarget = canonicalAssignmentTarget(n, module, entry, locals, aliases, span);
+				var nextExpr = rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out);
+				var origRef = body.decodeReference(arg2 >>> 2);
+				var nextRef = targetReference(n, locals, origRef);
+				out.emitAssignment(nextTarget, nextExpr, span, null, nextRef);
+			case SIndexAssignment:
+				out.emitIndexAssignment(
+					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out),
+					rebuildColumnarExpr(body, body.stmtArg1At(id), module, entry, locals, aliases, out),
+					rebuildColumnarExpr(body, body.stmtArg2At(id), module, entry, locals, aliases, out), span);
+			case SFieldAssignment:
+				out.emitFieldAssignment(
+					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out),
+					body.strings[body.stmtArg1At(id)],
+					rebuildColumnarExpr(body, body.stmtArg2At(id), module, entry, locals, aliases, out), span);
+			case SReturn:
+				out.emitReturn(rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out), span);
+			case SReturnVoid:
+				out.emitReturnVoid(span);
+			case SThrow:
+				out.emitStmtRow(SThrow, span,
+					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out), 0, 0);
+			case SDefer:
+				var count = body.stmtArg1At(id);
+				out.emitStmtRow(SDefer, span,
+					rebuildColumnarBlockWithScope(body, body.stmtArg0At(id), count, module, entry, locals, false,
+						aliases, out),
+					count, 0);
+			case STry:
+				var tryCount = body.stmtArg1At(id);
+				var tryStart = rebuildColumnarBlockWithScope(body, body.stmtArg0At(id), tryCount, module, entry, locals,
+					false, aliases, out);
+				var meta = body.stmtArg2At(id);
+				var outMeta = -1;
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var catchTable = coldData == null ? null : coldData.catches;
+					if (catchTable != null && cCount > 0) {
+						var built:Array<AstBodyCatch> = [];
+						for (i in 0...cCount) {
+							var c = catchTable[cStart + i];
+							var cName = body.strings[c.name];
+							var nextType = canonicalType(body.typeAt(c.type), aliases);
+							var catchScope = locals.bindOne(cName);
+							var stmtsStart = rebuildColumnarBlockWithScope(body, c.stmtsStart, c.stmtsCount, module,
+								entry, catchScope, catchScope != locals, aliases, out);
+							built.push(new AstBodyCatch(out.internString(cName),
+								out.pushExtraSpan(body.extraSpanAt(c.nameSpan)), out.internType(nextType), stmtsStart,
+								c.stmtsCount, out.pushExtraSpan(body.extraSpanAt(c.span))));
+						}
+						outMeta = out.pushPool2(out.addCatches(built), built.length);
+					}
+				}
+				out.emitStmtRow(STry, span, tryStart, tryCount, outMeta);
+			case SIncrement:
+				var n = body.strings[body.stmtArg0At(id)];
+				var nextTarget = canonicalAssignmentTarget(n, module, entry, locals, aliases, span);
+				var nextRef = targetReference(n, locals, body.decodeReference(body.stmtArg2At(id)));
+				out.emitIncrement(nextTarget, body.stmtArg1At(id), span, nextRef);
+			case SIf:
+				var condId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0) {
+					var thenStart = rebuildColumnarBlockWithScope(body, body.stmtArg1At(id), arg2, module, entry,
+						locals, false, aliases, out);
+					out.emitIf(condId, thenStart, arg2, 0, 0, span);
+				} else {
+					var meta = body.stmtArg1At(id);
+					var thenCount = body.poolAt(meta + 1);
+					var elseCount = body.poolAt(meta + 3);
+					var thenStart = rebuildColumnarBlockWithScope(body, body.poolAt(meta), thenCount, module, entry,
+						locals, false, aliases, out);
+					var elseStart = rebuildColumnarBlockWithScope(body, body.poolAt(meta + 2), elseCount, module, entry,
+						locals, false, aliases, out);
+					out.emitIf(condId, thenStart, thenCount, elseStart, elseCount, span);
+				}
+			case SWhile:
+				var condId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+				var bCount = body.stmtArg2At(id);
+				var bStart = rebuildColumnarBlockWithScope(body, body.stmtArg1At(id), bCount, module, entry, locals,
+					false, aliases, out);
+				out.emitWhile(condId, bStart, bCount, span);
+			case SDoWhile:
+				var bCount = body.stmtArg2At(id);
+				var bStart = rebuildColumnarBlockWithScope(body, body.stmtArg1At(id), bCount, module, entry, locals,
+					false, aliases, out);
+				var condId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+				out.emitStmtRow(SDoWhile, span, condId, bStart, bCount);
+			case SForIn:
+				var iterId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+				var meta = body.stmtArg1At(id);
+				var keyName = body.strings[body.poolAt(meta)];
+				var valId = body.poolAt(meta + 1);
+				var valName = valId < 0 ? null : body.strings[valId];
+				var keySpan = body.extraSpanAt(body.poolAt(meta + 2));
+				var valSpanId = body.poolAt(meta + 3);
+				var bCount = body.poolAt(meta + 5);
+				var loopScope = locals.bindTwo(keyName, valName);
+				var bStart = rebuildColumnarBlockWithScope(body, body.poolAt(meta + 4), bCount, module, entry, loopScope,
+					loopScope != locals, aliases, out);
+				var outMeta = out.pushPool6(out.internString(keyName), valName == null ? -1 : out.internString(valName),
+					out.pushExtraSpan(keySpan), valSpanId < 0 ? -1 : out.pushExtraSpan(body.extraSpanAt(valSpanId)),
+					bStart, bCount);
+				out.emitStmtRow(SForIn, span, iterId, outMeta, 0);
+			case SBreak:
+				out.emitBreak(span);
+			case SContinue:
+				out.emitContinue(span);
+			case SSwitch:
+				var subjId = rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out);
+				var meta = body.stmtArg1At(id);
+				var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+				var outCStart = 0;
+				var coldData = body.cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				if (caseTable != null && cCount > 0) {
+					var built:Array<AstBodySwitchCase> = [];
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						var patStart = rebuildColumnarExprList(body, sc.patternsStart, sc.patternsCount, module, entry,
+							locals, aliases, out);
+						var inner = builderCaseLocals(out, out.poolAt(patStart), locals, aliases);
+						var guardId = sc.guardExpr == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body,
+							sc.guardExpr, module, entry, inner, aliases, out);
+						var stmtsStart = rebuildColumnarBlockWithScope(body, sc.stmtsStart, sc.stmtsCount, module,
+							entry, inner, inner != locals, aliases, out);
+						built.push(new AstBodySwitchCase(patStart, sc.patternsCount, guardId, stmtsStart, sc.stmtsCount,
+							out.pushExtraSpan(body.extraSpanAt(sc.span))));
+					}
+					outCStart = out.addSwitchCases(built);
+				}
+				var defCount = body.poolAt(meta + 3);
+				var defStart = rebuildColumnarBlockWithScope(body, body.poolAt(meta + 2), defCount, module, entry,
+					locals, false, aliases, out);
+				var outMeta = out.pushPool4(outCStart, cCount, defStart, defCount);
+				out.emitStmtRow(SSwitch, span, subjId, outMeta, body.stmtArg2At(id));
+			case SExpression:
+				out.emitExpressionStmt(
+					rebuildColumnarExpr(body, body.stmtArg0At(id), module, entry, locals, aliases, out), span);
+			default:
+				out.encodeStatement(rewriteStatement(body.decodeStatement(id), module, entry, locals, aliases,
+					new CanonicalChanges()));
+		};
+	}
+
+	static function rebuildColumnarExpr(body:AstBody, id:AstExprId, module:String, entry:String, locals:LocalScope,
+			aliases:Null<AliasTable>, out:AstBodyBuilder):AstExprId {
+		var span = body.exprSpanAt(id);
+		var kind = body.exprKindAt(id);
+		return switch kind {
+			case KAnnotatedExpression:
+				out.emitExprRow(KAnnotatedExpression, span, body.exprArg0At(id),
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out), 0);
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KBoolLiteral | KNullLiteral | KUnreachable
+				| KEmptyExpression | KErrorExpression | KDefaultArgument | KBreakExpression | KContinueExpression:
+				out.emitExprRow(kind, span, body.exprArg0At(id), body.exprArg1At(id), 0);
+			case KFloatLiteral:
+				out.emitFloatLiteral(body.floats[body.exprArg0At(id)], span);
+			case KStringLiteral:
+				out.emitStringLiteral(body.strings[body.exprArg0At(id)], span);
+			case KTemporaryVariable:
+				out.emitExprRow(KTemporaryVariable, span,
+					out.internTemporary(body.decodeTemporaryAt(body.exprArg0At(id))), 0, 0);
+			case KDeclaredVariable:
+				out.emitExprRow(KDeclaredVariable, span, out.internString(body.strings[body.exprArg0At(id)]),
+					body.exprArg1At(id), 0);
+			case KVariable:
+				var name = body.strings[body.exprArg0At(id)];
+				var ref = body.decodeReference(body.exprArg1At(id));
+				var imported = importedReference(name, locals, aliases);
+				var builtin = imported != null ? null : builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(name),
+					name, locals, aliases);
+				var resolved = imported != null ? storedImport(name, imported, aliases,
+					span) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry, locals), aliases);
+				out.emitVariable(resolved, span,
+					resolved == name ? ref : compiler.syntax.Ast.AstReference.renamed(ref, name));
+			case KMember:
+				var qualifiedName = columnarExpressionPath(body, id);
+				var imported = qualifiedName == null ? null : importedReference(qualifiedName, locals, aliases);
+				var storedPath = qualifiedName == null || imported != null ? null : stored(qualifiedName, aliases);
+				var builtin = qualifiedName == null || imported != null ? null : builtinStatic(
+					compiler.runtime.BuiltinMethods.staticOfPath(qualifiedName), qualifiedName, locals, aliases);
+				if (imported != null && qualifiedName != null) {
+					out.emitVariable(storedImport(qualifiedName, imported, aliases, span), span);
+				} else if (builtin != null) {
+					out.emitVariable(builtin, span);
+				} else if (storedPath != null && storedPath != qualifiedName) {
+					out.emitVariable(storedPath, span);
+				} else {
+					out.emitMember(
+						rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
+						body.strings[body.exprArg1At(id)], span);
+				}
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
+				| KOr | KRange | KIndex | KExtractor:
+				out.emitBinary(kind,
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out), span);
+			case KNegate | KNot | KPropagate | KThrowExpression | KSpread | KTextOf:
+				out.emitUnary(kind,
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out), span);
+			case KPostfixIncrement:
+				out.emitExprRow(KPostfixIncrement, span,
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
+					body.exprArg1At(id), 0);
+			case KCapture | KNamedArgument:
+				out.emitExprRow(kind, span, out.internString(body.strings[body.exprArg0At(id)]),
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out), 0);
+			case KConditional:
+				out.emitConditional(
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out),
+					rebuildColumnarExpr(body, body.exprAuxAt(id), module, entry, locals, aliases, out), span);
+			case KBlockExpression:
+				var scope = locals, owned = false;
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				var stmtIds:Array<AstStmtId> = [];
+				for (i in 0...count) {
+					var stmtId:AstStmtId = body.poolAt(start + i);
+					var sKind = body.stmtKindAt(stmtId);
+					var declared:Null<String> = switch sKind {
+						case SVarDeclaration | SScopedDeclaration | SUninitializedDeclaration:
+							body.strings[body.stmtArg0At(stmtId)];
+						default: null;
+					};
+					var recursive = sKind == SVarDeclaration && body.exprKindAt(body.stmtArg1At(stmtId)) == KLambda;
+					if (declared != null && recursive && scope.get(declared) != false) {
+						if (!owned) {
+							scope = scope.child();
+							owned = true;
+						}
+						scope.set(declared, false);
+					}
+					stmtIds.push(rebuildColumnarStmt(body, stmtId, module, entry, scope, aliases, out));
+					if (declared != null && scope.get(declared) != false) {
+						if (!owned) {
+							scope = scope.child();
+							owned = true;
+						}
+						scope.set(declared, false);
+					}
+				}
+				var outStart = 0;
+				if (count > 0) {
+					outStart = out.reservePool(count);
+					for (i in 0...count)
+						out.setPool(outStart + i, stmtIds[i]);
+				}
+				var resId = rebuildColumnarExpr(body, body.exprAuxAt(id), module, entry, scope, aliases, out);
+				out.emitBlockExpression(outStart, count, resId, span);
+			case KAssignmentValue:
+				out.emitExprRow(KAssignmentValue, span,
+					rebuildColumnarStmt(body, body.exprArg0At(id), module, entry, locals, aliases, out), 0, 0);
+			case KCast:
+				var targetId = body.exprArg1At(id);
+				var nextTargetId = targetId < 0 ? -1 : out.internType(canonicalType(body.typeAt(targetId), aliases));
+				out.emitExprRow(KCast, span,
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out), nextTargetId,
+					0);
+			case KCheckType | KIsType:
+				out.emitExprRow(kind, span,
+					rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out),
+					out.internType(canonicalType(body.typeAt(body.exprArg1At(id)), aliases)), 0);
+			case KGenericCall:
+				var innerId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var tCount = body.exprAuxAt(id);
+				var tStart = rebuildColumnarTypeList(body, body.exprArg1At(id), tCount, aliases, null, out);
+				out.emitExprRow(KGenericCall, span, innerId, tStart, tCount);
+			case KSwitchExpression:
+				var subjId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var meta = body.exprAuxAt(id);
+				var outMeta = -1;
+				if (meta >= 0) {
+					var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+					var coldData = body.cold;
+					var caseTable = coldData == null ? null : coldData.switchExprCases;
+					if (caseTable != null && cCount > 0) {
+						var built:Array<AstBodySwitchExprCase> = [];
+						for (i in 0...cCount) {
+							var sc = caseTable[cStart + i];
+							var patStart = rebuildColumnarExprList(body, sc.patternsStart, sc.patternsCount, module,
+								entry, locals, aliases, out);
+							var inner = builderCaseLocals(out, out.poolAt(patStart), locals, aliases);
+							var guardId = sc.guardExpr == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body,
+								sc.guardExpr, module, entry, inner, aliases, out);
+							var resId = rebuildColumnarExpr(body, sc.resultExpr, module, entry, inner, aliases, out);
+							built.push(new AstBodySwitchExprCase(patStart, sc.patternsCount, guardId, resId,
+								out.pushExtraSpan(body.extraSpanAt(sc.span))));
+						}
+						outMeta = out.pushPool2(out.addSwitchExprCases(built), built.length);
+					}
+				}
+				var def:AstExprId = body.exprArg1At(id);
+				var defId = def == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body, def, module, entry,
+					locals, aliases, out);
+				out.emitExprRow(KSwitchExpression, span, subjId, defId, outMeta);
+			case KObjectLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				var outStart = 0;
+				if (count > 0) {
+					var valIds:Array<AstExprId> = [];
+					for (i in 0...count)
+						valIds.push(rebuildColumnarExpr(body, body.poolAt(start + i * 3 + 1), module, entry, locals,
+							aliases, out));
+					outStart = out.reservePool(count * 3);
+					for (i in 0...count) {
+						out.setPool(outStart + i * 3, out.internString(body.strings[body.poolAt(start + i * 3)]));
+						out.setPool(outStart + i * 3 + 1, valIds[i]);
+						out.setPool(outStart + i * 3 + 2,
+							out.pushExtraSpan(body.extraSpanAt(body.poolAt(start + i * 3 + 2))));
+					}
+				}
+				out.emitExprRow(KObjectLiteral, span, outStart, count, 0);
+			case KArrayLiteral:
+				var count = body.exprArg1At(id);
+				var outStart = rebuildColumnarExprList(body, body.exprArg0At(id), count, module, entry, locals, aliases,
+					out);
+				out.emitArrayLiteral(outStart, count, span);
+			case KMapLiteral:
+				var start = body.exprArg0At(id), count = body.exprArg1At(id);
+				var outStart = 0;
+				if (count > 0) {
+					var keys:Array<AstExprId> = [];
+					var vals:Array<AstExprId> = [];
+					for (i in 0...count) {
+						keys.push(rebuildColumnarExpr(body, body.poolAt(start + i * 3), module, entry, locals, aliases,
+							out));
+						vals.push(rebuildColumnarExpr(body, body.poolAt(start + i * 3 + 1), module, entry, locals,
+							aliases, out));
+					}
+					outStart = out.reservePool(count * 3);
+					for (i in 0...count) {
+						out.setPool(outStart + i * 3, keys[i]);
+						out.setPool(outStart + i * 3 + 1, vals[i]);
+						out.setPool(outStart + i * 3 + 2,
+							out.pushExtraSpan(body.extraSpanAt(body.poolAt(start + i * 3 + 2))));
+					}
+				}
+				out.emitExprRow(KMapLiteral, span, outStart, count, 0);
+			case KArrayComprehension:
+				var iterId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var meta = body.exprAuxAt(id);
+				var keyName = body.strings[body.poolAt(meta)];
+				var valId = body.poolAt(meta + 1);
+				var valName = valId < 0 ? null : body.strings[valId];
+				var inner = locals.bindTwo(keyName, valName);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				var condId = cond == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body, cond, module, entry,
+					inner, aliases, out);
+				var bodyValId = rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, inner, aliases, out);
+				var valSpanId = body.poolAt(meta + 5);
+				var outMeta = out.pushPool6(out.internString(keyName), valName == null ? -1 : out.internString(valName),
+					condId, body.poolAt(meta + 3), out.pushExtraSpan(body.extraSpanAt(body.poolAt(meta + 4))),
+					valSpanId < 0 ? -1 : out.pushExtraSpan(body.extraSpanAt(valSpanId)));
+				out.emitExprRow(KArrayComprehension, span, iterId, bodyValId, outMeta);
+			case KMapComprehension:
+				var iterId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var meta = body.exprAuxAt(id);
+				var keyName = body.strings[body.poolAt(meta)];
+				var valId = body.poolAt(meta + 1);
+				var valName = valId < 0 ? null : body.strings[valId];
+				var inner = locals.bindTwo(keyName, valName);
+				var cond:AstExprId = body.poolAt(meta + 2);
+				var condId = cond == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body, cond, module, entry,
+					inner, aliases, out);
+				var keyExprId = rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, inner, aliases, out);
+				var valExprId = rebuildColumnarExpr(body, body.poolAt(meta + 3), module, entry, inner, aliases, out);
+				var valSpanId = body.poolAt(meta + 5);
+				var outMeta = out.pushPool6(out.internString(keyName), valName == null ? -1 : out.internString(valName),
+					condId, valExprId, out.pushExtraSpan(body.extraSpanAt(body.poolAt(meta + 4))),
+					valSpanId < 0 ? -1 : out.pushExtraSpan(body.extraSpanAt(valSpanId)));
+				out.emitExprRow(KMapComprehension, span, iterId, keyExprId, outMeta);
+			case KCall:
+				var name = body.strings[body.exprArg0At(id)];
+				var start = body.exprArg1At(id), aux = body.exprAuxAt(id);
+				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
+				var refCode = aux >= 0 ? (aux & 1) : body.poolAt(~aux + 1);
+				var argsStart = rebuildColumnarExprList(body, start, count, module, entry, locals, aliases, out);
+				var receiver = builtinStatic(compiler.runtime.BuiltinMethods.staticReceiverOf(name), name, locals,
+					aliases);
+				if (receiver != null) {
+					var recvId = out.emitVariable(receiver, span);
+					out.emitMethodCall(recvId, name.substr(name.lastIndexOf(".") + 1), argsStart, count, span);
+				} else {
+					var local = locals.get(compiler.core.QualifiedName.first(name)) == false;
+					var imported = local ? null : resolveOptionalExpressionAlias(name, aliases);
+					var builtin = imported != null ? null : builtinStatic(
+						compiler.runtime.BuiltinMethods.staticOfPath(name), name, locals, aliases);
+					var resolved = imported != null ? storedImport(name, imported, aliases,
+						span) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry, locals),
+						aliases);
+					var origRef = body.decodeReference(refCode);
+					out.emitCall(resolved, argsStart, count, span,
+						resolved == name ? origRef : compiler.syntax.Ast.AstReference.renamed(origRef, name));
+				}
+			case KNativeLayoutQuery:
+				var fieldId = body.exprAuxAt(id);
+				out.emitExprRow(KNativeLayoutQuery, span, body.exprArg0At(id),
+					out.internType(canonicalType(body.typeAt(body.exprArg1At(id)), aliases)),
+					fieldId < 0 ? -1 : out.internString(body.strings[fieldId]));
+			case KKeyPathLiteral:
+				var root = body.typeAt(body.exprArg0At(id));
+				var fStart = body.exprArg1At(id), fCount = body.exprAuxAt(id);
+				var fields:Array<String> = [];
+				for (i in 0...fCount)
+					fields.push(body.strings[body.poolAt(fStart + i)]);
+				var pathRoot = root, pathFields = fields;
+				switch root {
+					case NamedType(name):
+						var candidate = name;
+						while (candidate.length > 0) {
+							if (aliases != null && aliases.exists(candidate)
+								&& !aliases.exists(EXPRESSION_ONLY_PREFIX + candidate)) {
+								var nextName = resolveTypeName(candidate, aliases),
+									suffix = name.substr(candidate.length);
+								if (nextName != name || suffix.length > 0) {
+									pathRoot = NamedType(nextName);
+									pathFields = (suffix.length == 0 ? [] : suffix.substr(1).split(".")).concat(fields);
+								}
+								break;
+							}
+							candidate = compiler.core.QualifiedName.parentOrEmpty(candidate);
+						}
+					default:
+						pathRoot = canonicalType(root, aliases);
+				}
+				var outFStart = 0;
+				if (pathFields.length > 0) {
+					outFStart = out.reservePool(pathFields.length);
+					for (i in 0...pathFields.length)
+						out.setPool(outFStart + i, out.internString(pathFields[i]));
+				}
+				out.emitExprRow(KKeyPathLiteral, span, out.internType(pathRoot), outFStart, pathFields.length);
+			case KClosureCall:
+				var calleeId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var count = body.exprAuxAt(id);
+				var argsStart = rebuildColumnarExprList(body, body.exprArg1At(id), count, module, entry, locals, aliases,
+					out);
+				out.emitClosureCall(calleeId, argsStart, count, span);
+			case KMethodCall:
+				var objId = rebuildColumnarExpr(body, body.exprArg0At(id), module, entry, locals, aliases, out);
+				var meta = body.exprAuxAt(id);
+				var argsStart = 0, argsCount = 0;
+				if (meta >= 0) {
+					argsCount = body.poolAt(meta + 1);
+					argsStart = rebuildColumnarExprList(body, body.poolAt(meta), argsCount, module, entry, locals,
+						aliases, out);
+				}
+				out.emitMethodCall(objId, body.strings[body.exprArg1At(id)], argsStart, argsCount, span);
+			case KNew:
+				var typeName = resolveTypeName(body.strings[body.exprArg0At(id)], aliases);
+				var count = body.exprAuxAt(id);
+				var argsStart = rebuildColumnarExprList(body, body.exprArg1At(id), count, module, entry, locals, aliases,
+					out);
+				out.emitNew(typeName, argsStart, count, span);
+			case KNewGeneric:
+				var typeName = resolveTypeName(body.strings[body.exprArg0At(id)], aliases);
+				var meta = body.exprArg1At(id);
+				var tCount = body.poolAt(meta + 1);
+				var tStart = rebuildColumnarTypeList(body, body.poolAt(meta), tCount, aliases, null, out);
+				var aCount = body.poolAt(meta + 3);
+				var aStart = rebuildColumnarExprList(body, body.poolAt(meta + 2), aCount, module, entry, locals, aliases,
+					out);
+				var outMeta = out.pushPool4(tStart, tCount, aStart, aCount);
+				out.emitExprRow(KNewGeneric, span, out.internString(typeName), outMeta, 0);
+			case KNewArray:
+				out.emitExprRow(KNewArray, span,
+					out.internType(canonicalType(body.typeAt(body.exprArg0At(id)), aliases)),
+					rebuildColumnarExpr(body, body.exprArg1At(id), module, entry, locals, aliases, out), 0);
+			case KNewMap:
+				out.emitExprRow(KNewMap, span, out.internType(canonicalType(body.typeAt(body.exprArg0At(id)), aliases)),
+					out.internType(canonicalType(body.typeAt(body.exprArg1At(id)), aliases)), 0);
+			case KLambda:
+				var coldData = body.cold;
+				var lamTable = coldData == null ? null : coldData.lambdas;
+				if (lamTable == null)
+					return out.encodeExpression(rewriteExpression(body.decodeExpression(id), module, entry, locals,
+						aliases, new CanonicalChanges()));
+				var lam = lamTable[body.exprArg0At(id)];
+				var lamAliases = aliases;
+				if (lam.generic != null && lamAliases != null) {
+					lamAliases = copyAliases(lamAliases);
+					for (parameter in lam.generic.parameters)
+						lamAliases.set(parameter, parameter);
+				}
+				var builtArgs:Array<AstBodyArgument> = [];
+				for (arg in lam.arguments) {
+					var defId = arg.defaultValue == AstExprId.NONE ? AstExprId.NONE : rebuildColumnarExpr(body,
+						arg.defaultValue, module, entry, locals, lamAliases, out);
+					var nextType = canonicalType(body.typeAt(arg.type), lamAliases);
+					builtArgs.push(new AstBodyArgument(out.internString(body.strings[arg.name]),
+						out.internType(nextType), out.pushExtraSpan(body.extraSpanAt(arg.span)),
+						arg.nameSpan < 0 ? -1 : out.pushExtraSpan(body.extraSpanAt(arg.nameSpan)), arg.optional, defId,
+						arg.defaultValueSpan < 0 ? -1 : out.pushExtraSpan(body.extraSpanAt(arg.defaultValueSpan)),
+						arg.local, arg.metadata, arg.escapesByDefault));
+				}
+				var bodyScope = bindColumnarArguments(locals, body, lam.arguments);
+				var bCount = body.exprAuxAt(id);
+				var bStart = rebuildColumnarBlockWithScope(body, body.exprArg1At(id), bCount, module, entry, bodyScope,
+					bodyScope != locals, lamAliases, out);
+				var nextGeneric = lam.generic;
+				if (nextGeneric != null) {
+					var genChanges = new CanonicalChanges();
+					var nextConstraints = rewriteConstraints(nextGeneric.constraints, lamAliases,
+						nextGeneric.parameters, genChanges);
+					if (genChanges.count > 0)
+						nextGeneric = {
+							parameters: nextGeneric.parameters,
+							constraints: nextConstraints
+						};
+				}
+				var lamId = out.addLambda(new AstBodyLambda(builtArgs, out.internString(body.strings[lam.identity]),
+					lam.isInline, lam.isNamed, nextGeneric));
+				out.emitExprRow(KLambda, span, lamId, bStart, bCount);
+			default:
+				out.encodeExpression(rewriteExpression(body.decodeExpression(id), module, entry, locals, aliases,
+					new CanonicalChanges()));
+		};
+	}
 }

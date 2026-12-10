@@ -162,6 +162,13 @@ class AstFunctions {
 		return copy(fn, name, fn.isStatic, fn.metadata, fn.typeParameters, typeConstraints, arguments, result,
 			AstBody.of(statements), fn.span);
 
+	/** `fn` with a different signature and `AstBody` under `name`, preserving columnar bodies without decoding. */
+	public static inline function withSignatureBody(fn:AstFunction, name:String,
+			typeConstraints:Null<Array<AstTypeConstraint>>, arguments:Array<AstArgument>,
+			result:AstType, body:AstBody):AstFunction
+		return copy(fn, name, fn.isStatic, fn.metadata, fn.typeParameters, typeConstraints, arguments, result,
+			body, fn.span);
+
 	public static inline function withName(fn:AstFunction, name:String):AstFunction
 		return copy(fn, name, fn.isStatic, fn.metadata, fn.typeParameters, fn.typeConstraints, fn.arguments, fn.result,
 			fn.body, fn.span);

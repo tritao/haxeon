@@ -32,6 +32,9 @@ import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.TemporaryLocal;
+import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
 import compiler.types.analysis.AstScan;
 import compiler.types.analysis.FlowAnalysis;
 import compiler.types.analysis.Scope;
@@ -89,6 +92,224 @@ class ExpressionTyper {
 		var result = typeExpressionIn(expression, scope, expectedType, inferDynamicLambdaResult);
 		context.flowScope = outer;
 		return result;
+	}
+
+	public function typeColumnarExpressionId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExprId {
+		if (!session.hasBody() || session.currentContext.nullSafetyMode != Loose)
+			return typeColumnarExpressionInId(body, id, scope, expectedType, inferDynamicLambdaResult);
+		var context = session.currentContext, outer = context.flowScope;
+		context.flowScope = scope;
+		var result = typeColumnarExpressionInId(body, id, scope, expectedType, inferDynamicLambdaResult);
+		context.flowScope = outer;
+		return result;
+	}
+
+	function typeColumnarExpressionInId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		if (expectedType != null && session.monomorphs.active())
+			expectedType = compiler.types.Monomorphs.expectation(expectedType);
+		var span = body.exprSpanAt(id);
+		return switch body.exprKindAt(id) {
+			case KAnnotatedExpression:
+				var meta = AstBody.decodeScopeMetadata(body.exprArg0At(id));
+				var innerId:AstExprId = body.exprArg1At(id);
+				if (meta == NullableOnly && body.exprKindAt(innerId) == KConditional) {
+					var condId:AstExprId = body.exprArg0At(innerId);
+					if (body.exprKindAt(condId) == KEqual && body.exprKindAt(body.exprArg1At(condId)) == KNullLiteral
+						&& !StructurePatterns.keepsNullBranch(
+							b.exprTypeAt(typeColumnarExpressionId(body, body.exprArg0At(condId), scope))))
+						return typeColumnarExpressionId(body, body.exprAuxAt(innerId), scope, expectedType,
+							inferDynamicLambdaResult);
+				}
+				session.currentContext.scopeMetadata(meta, 1);
+				var value:TypedExprId;
+				try
+					value = typeColumnarExpressionId(body, innerId, scope, expectedType, inferDynamicLambdaResult)
+				catch (error:haxe.Exception) {
+					session.currentContext.scopeMetadata(meta, -1);
+					throw error;
+				}
+				session.currentContext.scopeMetadata(meta, -1);
+				value;
+			case KIntegerLiteral:
+				var litExpected = expectedType;
+				switch litExpected {
+					case TNullable(element = TNativeScalar(_) | TInt64): litExpected = element;
+					default:
+				}
+				var value = body.exprArg0At(id);
+				if (litExpected != null && litExpected.match(TNativeScalar("f32")))
+					b.emitFloatLiteral(value, litExpected, span);
+				else {
+					var type = switch litExpected {
+						case TInt64: TInt64;
+						case TNativeScalar(name) if (name != "f32"): litExpected;
+						case _: TInt;
+					};
+					requireFits(value, type, span);
+					b.emitIntLiteral(value, type, span);
+				}
+			case KFloatLiteral:
+				var litExpected = expectedType;
+				switch litExpected {
+					case TNullable(element = TNativeScalar(_) | TInt64): litExpected = element;
+					default:
+				}
+				var type = switch litExpected {
+					case TNativeScalar("f32"): litExpected;
+					case _: TFloat;
+				};
+				b.emitFloatLiteral(body.floats[body.exprArg0At(id)], type, span);
+			case KStringLiteral:
+				b.emitStringLiteral(body.strings[body.exprArg0At(id)], TString, span);
+			case KBoolLiteral:
+				b.emitBoolLiteral(body.exprArg0At(id) != 0, TBool, span);
+			case KNullLiteral:
+				b.emitNullLiteral(TNull, span);
+			case KUnreachable:
+				b.emitUnreachable(TNever, span);
+			case KEmptyExpression:
+				b.emitVoidLiteral(TVoid, span);
+			case KErrorExpression:
+				b.emitNullLiteral(TDynamic, span);
+			case KVariable:
+				bodyTyper.typeVariableExpressionId(body.strings[body.exprArg0At(id)], span,
+					body.decodeReference(body.exprArg1At(id)), scope, expectedType);
+			case KTemporaryVariable:
+				var local = body.decodeTemporaryAt(body.exprArg0At(id));
+				bodyTyper.typeBoundVariableId(scope.bindingOfTemporary(local), local.name, span, scope, expectedType);
+			case KDeclaredVariable:
+				bodyTyper.typeBoundVariableId(scope.bindingOf(body.exprArg1At(id)), body.strings[body.exprArg0At(id)],
+					span, scope, expectedType);
+			case KNewArray:
+				var lenId = typeColumnarExpressionId(body, body.exprArg1At(id), scope);
+				if (!b.exprTypeAt(lenId).match(TInt))
+					fail(DiagnosticCode.INDEX_OR_ITERATION, "Array length must be Int", b.exprSpanAt(lenId));
+				var loweredElement = bodyTyper.lowerType(body.typeAt(body.exprArg0At(id)), span);
+				if (!(b.exprKindAt(lenId) == KIntLiteral && b.exprArg0At(lenId) == 0))
+					callResolver.checkNewArrayElements(loweredElement, span);
+				b.emitNewArrayId(loweredElement, lenId, TArray(loweredElement), span);
+			case KNewMap:
+				var loweredKey = bodyTyper.lowerType(body.typeAt(body.exprArg0At(id)), span),
+					loweredValue = bodyTyper.lowerType(body.typeAt(body.exprArg1At(id)), span);
+				DeclaredConformance.requireMapRuntime(session, loweredKey, loweredValue, span);
+				b.emitNewMapId(loweredKey, loweredValue, TMap(loweredKey, loweredValue), span);
+			case KCheckType:
+				var targetType = bodyTyper.lowerType(body.typeAt(body.exprArg1At(id)), span);
+				var vId = typeColumnarExpressionId(body, body.exprArg0At(id), scope, targetType);
+				bodyTyper.coerceId(vId, targetType, "type check", DiagnosticCode.TYPE_CONSTRAINT, Cast(span));
+			case KThrowExpression:
+				b.emitThrowExprId(ThrownValue.ofId(session, bodyTyper, b,
+					typeColumnarExpressionId(body, body.exprArg0At(id), scope), span), span);
+			case KBreakExpression:
+				if (session.currentContext.loopDepth == 0)
+					fail(DiagnosticCode.LOOP_CONTROL, "break is only valid inside a loop", span);
+				b.emitBreakExprId(span);
+			case KContinueExpression:
+				if (session.currentContext.loopDepth == 0)
+					fail(DiagnosticCode.LOOP_CONTROL, "continue is only valid inside a loop", span);
+				b.emitContinueExprId(span);
+			case KNot:
+				var vId = typeColumnarExpressionId(body, body.exprArg0At(id), scope);
+				if (b.exprTypeAt(vId).match(TBool))
+					b.emitUnary(KNot, vId, TBool, span);
+				else
+					b.encodeExpr(logicalNotTyped(b.decodeExpr(vId), span, scope));
+			case KNegate if (expectedType == null || !isSizedInteger(expectedType)):
+				var expected = (switch (expectedType) {
+					case TInt64, TNativeScalar("f32"): expectedType;
+					default: null;
+				});
+				var vId = typeColumnarExpressionId(body, body.exprArg0At(id), scope, expected);
+				var vt = b.exprTypeAt(vId);
+				if (vt.match(TInt) || vt.match(TFloat))
+					b.emitUnary(KNegate, vId, vt, span);
+				else
+					b.encodeExpr(negateTyped(b.decodeExpr(vId), span, scope));
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual
+				if (body.exprKindAt(body.exprArg0At(id)) != KHexBitsLiteral
+					&& body.exprKindAt(body.exprArg1At(id)) != KHexBitsLiteral):
+				var leftId:AstExprId = body.exprArg0At(id);
+				var rightId:AstExprId = body.exprArg1At(id);
+				switch body.exprKindAt(id) {
+					case KAdd:
+						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, KAdd, span, expectedType);
+					case KSub:
+						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, KSub, span, expectedType);
+					case KMul:
+						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, KMul, span, expectedType);
+					case KDiv:
+						finishFastDivId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, span);
+					case KMod:
+						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, KMod, span, expectedType);
+					case KBitAnd:
+						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, 0, KBitAnd, span);
+					case KBitXor:
+						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, 1, KBitXor, span);
+					case KBitOr:
+						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, 2, KBitOr, span);
+					case KShiftLeft:
+						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, 3, KShiftLeft, span);
+					case KShiftRight:
+						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, 4, KShiftRight, span);
+					case KUnsignedShiftRight:
+						finishFastBitwiseId(typeColumnarExpressionId(body, leftId, scope),
+							typeColumnarExpressionId(body, rightId, scope), scope, 5, KUnsignedShiftRight, span);
+					case KLess:
+						var lId = typeColumnarExpressionId(body, leftId, scope);
+						finishFastOrderId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)), scope,
+							0, KLess, false, span);
+					case KLessEqual:
+						var lId = typeColumnarExpressionId(body, leftId, scope);
+						finishFastOrderId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)), scope,
+							1, KLessEqual, false, span);
+					case KGreater:
+						var lId = typeColumnarExpressionId(body, leftId, scope);
+						finishFastOrderId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)), scope,
+							0, KLess, true, span);
+					case KGreaterEqual:
+						var lId = typeColumnarExpressionId(body, leftId, scope);
+						finishFastOrderId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)), scope,
+							1, KLessEqual, true, span);
+					case KEqual:
+						var lId = typeColumnarExpressionId(body, leftId, scope);
+						finishFastEqualityId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)),
+							scope, false, span);
+					case KNotEqual:
+						var lId = typeColumnarExpressionId(body, leftId, scope);
+						finishFastEqualityId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)),
+							scope, true, span);
+					default:
+						typeExpressionInId(body.decodeExpression(id), scope, expectedType, inferDynamicLambdaResult);
+				}
+			case KAnd | KOr:
+				var isAnd = body.exprKindAt(id) == KAnd;
+				var lId = ConversionResolver.boolValueId(typeColumnarExpressionId(body, body.exprArg0At(id), scope),
+					bodyTyper, Operand(span));
+				if (!sameType(b.exprTypeAt(lId), TBool))
+					fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical operators require Bool operands", span);
+				var rightScope = FlowAnalysis.narrowedScopeId(scope, b, lId, isAnd, session.isPureCall);
+				var rId = ConversionResolver.boolValueId(
+					typeColumnarExpressionId(body, body.exprArg1At(id), rightScope), bodyTyper, Operand(span));
+				if (!sameType(b.exprTypeAt(rId), TBool))
+					fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical operators require Bool operands", span);
+				b.emitBinary(isAnd ? KAnd : KOr, lId, rId, TBool, span);
+			default:
+				typeExpressionInId(body.decodeExpression(id), scope, expectedType, inferDynamicLambdaResult);
+		};
 	}
 
 	public function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
@@ -269,9 +490,13 @@ class ExpressionTyper {
 
 	function fastBinaryId(left:AstExpression, right:AstExpression, scope:Scope, kind:TypedExprKind, span:SourceSpan,
 			expected:Null<CompilerType>):TypedExprId {
+		return finishFastBinaryId(typeExpressionId(left, scope), typeExpressionId(right, scope), scope, kind, span,
+			expected);
+	}
+
+	function finishFastBinaryId(lId:TypedExprId, rId:TypedExprId, scope:Scope, kind:TypedExprKind, span:SourceSpan,
+			expected:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		var lId = typeExpressionId(left, scope);
-		var rId = typeExpressionId(right, scope);
 		var lt = b.exprTypeAt(lId), rt = b.exprTypeAt(rId);
 		if (lt.match(TInt) && rt.match(TInt))
 			return b.emitBinary(kind, lId, rId, TInt, span);
@@ -290,9 +515,11 @@ class ExpressionTyper {
 	}
 
 	function fastDivId(left:AstExpression, right:AstExpression, scope:Scope, span:SourceSpan):TypedExprId {
+		return finishFastDivId(typeExpressionId(left, scope), typeExpressionId(right, scope), scope, span);
+	}
+
+	function finishFastDivId(lId:TypedExprId, rId:TypedExprId, scope:Scope, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		var lId = typeExpressionId(left, scope);
-		var rId = typeExpressionId(right, scope);
 		var lt = b.exprTypeAt(lId), rt = b.exprTypeAt(rId);
 		if (lt.match(TFloat) && rt.match(TFloat))
 			return b.emitBinary(KDiv, lId, rId, TFloat, span);
@@ -370,9 +597,13 @@ class ExpressionTyper {
 
 	function fastBitwiseId(left:AstExpression, right:AstExpression, scope:Scope, operation:Int, kind:TypedExprKind,
 			span:SourceSpan):TypedExprId {
+		return finishFastBitwiseId(typeExpressionId(left, scope), typeExpressionId(right, scope), scope, operation,
+			kind, span);
+	}
+
+	function finishFastBitwiseId(lId:TypedExprId, rId:TypedExprId, scope:Scope, operation:Int, kind:TypedExprKind,
+			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		var lId = typeExpressionId(left, scope);
-		var rId = typeExpressionId(right, scope);
 		if (b.exprTypeAt(lId).match(TInt) && b.exprTypeAt(rId).match(TInt))
 			return b.emitBinary(kind, lId, rId, TInt, span);
 		return b.encodeExpr(bitwiseTyped(b.decodeExpr(lId), b.decodeExpr(rId), scope, operation, span));
@@ -382,9 +613,14 @@ class ExpressionTyper {
 			reversed:Bool, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var lId = typeExpressionId(left, scope);
-		var lt = b.exprTypeAt(lId);
-		var rId = typeExpressionId(right, scope, lt);
-		var rt = b.exprTypeAt(rId);
+		var rId = typeExpressionId(right, scope, b.exprTypeAt(lId));
+		return finishFastOrderId(lId, rId, scope, operation, kind, reversed, span);
+	}
+
+	function finishFastOrderId(lId:TypedExprId, rId:TypedExprId, scope:Scope, operation:Int, kind:TypedExprKind,
+			reversed:Bool, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lt = b.exprTypeAt(lId), rt = b.exprTypeAt(rId);
 		if ((lt.match(TInt) && rt.match(TInt)) || (lt.match(TFloat) && rt.match(TFloat)))
 			return reversed ? b.emitBinary(kind, rId, lId, TBool, span) : b.emitBinary(kind, lId, rId, TBool, span);
 		return b.encodeExpr(comparisonTyped(b.decodeExpr(lId), b.decodeExpr(rId), scope, operation, span,
@@ -395,9 +631,14 @@ class ExpressionTyper {
 			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var lId = typeExpressionId(left, scope);
-		var lt = b.exprTypeAt(lId);
-		var rId = typeExpressionId(right, scope, lt);
-		var rt = b.exprTypeAt(rId);
+		var rId = typeExpressionId(right, scope, b.exprTypeAt(lId));
+		return finishFastEqualityId(lId, rId, scope, negated, span);
+	}
+
+	function finishFastEqualityId(lId:TypedExprId, rId:TypedExprId, scope:Scope, negated:Bool,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lt = b.exprTypeAt(lId), rt = b.exprTypeAt(rId);
 		var simple = (lt.match(TInt) && rt.match(TInt)) || (lt.match(TFloat) && rt.match(TFloat))
 			|| (lt.match(TBool) && rt.match(TBool)) || (lt.match(TString) && rt.match(TString));
 		if (!simple && sameType(lt, rt))

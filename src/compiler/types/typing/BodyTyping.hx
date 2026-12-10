@@ -34,6 +34,8 @@ interface BodyTyping {
 			inferDynamicLambdaResult:Bool = false):TypedExpression;
 	function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
+	function typeColumnarExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
+			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeBlockExpressionId(statements:Array<AstStatement>, result:AstExpression, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId;
 	function typeVariableExpressionId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
@@ -65,6 +67,8 @@ interface BodyTyping {
 	function typeStatements(statements:Array<AstStatement>, scope:Scope,
 			result:Null<CompilerType>):Array<TypedStatement>;
 	function typeStatementsDirect(statements:Array<AstStatement>, scope:Scope, result:Null<CompilerType>):Void;
+	function typeColumnarBlock(body:compiler.syntax.AstBody, start:Int, count:Int, scope:Scope,
+			result:Null<CompilerType>):Void;
 	var activeBuilder(get, never):compiler.types.TypedBody.TypedBodyBuilder;
 	function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder;
 	function finishBuilder(rootStart:Int, rootCount:Int):compiler.types.TypedBody;

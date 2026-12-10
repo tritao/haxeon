@@ -1,8 +1,11 @@
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import compiler.semantic.AliasTable;
 import compiler.semantic.DependencyScanner;
 import compiler.semantic.LambdaCollector;
+import compiler.semantic.LocalScope;
+import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.ScannedDependencies;
 import compiler.syntax.Ast;
 import compiler.syntax.AstBody;
@@ -684,6 +687,8 @@ class AstBodyRoundTripMain {
 		assertStmtsEq(directExpected, directBody.decode(), "direct-emit");
 		directBody.release();
 
+		assertCanonicalizerParity(stmts, body, "synthetic", builder);
+
 		// Verify release() drops storage and throws on subsequent read.
 		body.release();
 		assert(body.exprCount == 0 && body.stmtCount() == 0 && body.rootCount == 0, "release() did not reset AstBody");
@@ -748,6 +753,45 @@ class AstBodyRoundTripMain {
 			'$label: ExternTyper.isStubBody mismatch');
 	}
 
+	static function assertCanonicalizerParity(original:Array<AstStatement>, encoded:AstBody, label:String,
+			builder:AstBodyBuilder):Void {
+		// 1. No-op canonicalization (empty locals, no aliases): verify COW zero-alloc identity when tree is unchanged.
+		var emptyLocals = LocalScope.ofNames([]);
+		var treeNoop = ModuleCanonicalizer.canonicalBlock(original, "pkg.Mod", "Main", emptyLocals, null);
+		var colNoop = ModuleCanonicalizer.canonicalizeBody(encoded, "pkg.Mod", "Main", emptyLocals, false, null,
+			builder);
+		assert(colNoop.isColumnar, '$label: canonicalizeBody(noop) must remain columnar');
+		assertStmtsEq(treeNoop, colNoop.decode(), '$label: canonicalizeBody(noop) parity');
+		if (treeNoop == original)
+			assert(colNoop == encoded, '$label: COW identity violated on unchanged body');
+		if (colNoop != encoded)
+			colNoop.release();
+
+		// 2. Non-trivial aliases + module locals: verify 100% structural parity with tree canonicalization.
+		var locals = LocalScope.ofNames([]);
+		locals.set("helper", true);
+		locals.set("modVar", true);
+		locals.set("x", false);
+		var aliases = new AliasTable();
+		aliases.set("Foo", "pack.Foo");
+		aliases.set("Bar", "pack.Bar");
+		aliases.set("SourceSpan", "compiler.core.Source.SourceSpan");
+		aliases.set("InternalError", "compiler.core.InternalError");
+		aliases.set("AstBody", "compiler.syntax.AstBody");
+		aliases.set("AstStatement", "compiler.syntax.Ast.AstStatement");
+		aliases.set("AstExpression", "compiler.syntax.Ast.AstExpression");
+		ModuleCanonicalizer.addExpressionAlias(aliases, "SomeCtor", "pack.MyEnum.SomeCtor");
+		var treeCanon = ModuleCanonicalizer.canonicalBlock(original, "pkg.Mod", "Main", locals, aliases);
+		var colCanon = ModuleCanonicalizer.canonicalizeBody(encoded, "pkg.Mod", "Main", locals, false, aliases,
+			builder);
+		assert(colCanon.isColumnar, '$label: canonicalizeBody(aliases) must remain columnar');
+		assertStmtsEq(treeCanon, colCanon.decode(), '$label: canonicalizeBody(aliases) parity');
+		if (treeCanon == original)
+			assert(colCanon == encoded, '$label: COW identity violated on unchanged body with aliases');
+		if (colCanon != encoded)
+			colCanon.release();
+	}
+
 	static function collectBodies(program:AstProgram, out:Array<{name:String, body:AstBody}>):Void {
 		for (fn in program.functions)
 			out.push({name: fn.name, body: fn.body});
@@ -798,6 +842,7 @@ class AstBodyRoundTripMain {
 				assert(walkedExprs == encoded.exprCount,
 					'$path:${entry.name}: walkedExprs ($walkedExprs) != exprCount (${encoded.exprCount})');
 				assertScannerParity(entry.body, encoded, '$path:${entry.name}');
+				assertCanonicalizerParity(original, encoded, '$path:${entry.name}', builder);
 
 				totalBodies++;
 				totalStmts += encoded.stmtCount();

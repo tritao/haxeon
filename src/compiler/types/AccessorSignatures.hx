@@ -100,7 +100,7 @@ class AccessorSignatures {
 		if (!changed && !resultInferred)
 			return method;
 		var result = resultInferred ? propertyType : method.result;
-		return AstFunctions.withSignature(method, method.name, method.typeConstraints, arguments, result,
-			method.body.statements);
+		return AstFunctions.withSignatureBody(method, method.name, method.typeConstraints, arguments, result,
+			method.body);
 	}
 }

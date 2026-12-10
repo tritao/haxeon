@@ -4,6 +4,10 @@ import compiler.core.DiagnosticCode;
 import compiler.semantic.LambdaName;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.AstBody;
+import compiler.syntax.AstBody.AstExprId;
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstBody.AstStmtId;
+import compiler.syntax.AstBody.AstStmtKind;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstLocalGenerics;
 import compiler.syntax.Ast.AstVisibility;
@@ -340,6 +344,199 @@ class StatementTyper {
 	 */
 	function registerDeclaredType(type:CompilerType):Void
 		new AnonymousTypeRegistry(session).register(type);
+
+	function typeColumnarLocalDeclaration(name:String, declared:Null<AstType>, body:AstBody, initId:AstExprId,
+			span:SourceSpan, declaration:Int, scope:Scope):Void {
+		var context = session.currentContext;
+		var declaredType:Null<CompilerType> = declared == null ? null : session.declarations.resolve(declared, span,
+			context.typeSubstitutions);
+		if (declaredType != null)
+			registerDeclaredType(declaredType);
+		var builder = b();
+		var valueId = bodyTyper.typeColumnarExpressionId(body, initId, scope, declaredType);
+		var valueType = builder.exprTypeAt(valueId);
+		if (declaredType == null && TypeRelations.equals(valueType, TNull)) {
+			var variable = session.monomorphs.create('the type of local "$name"', span);
+			if (variable != null)
+				declaredType = TNullable(variable);
+		}
+		if (declaredType != null) {
+			valueId = bodyTyper.coerceId(valueId, declaredType, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
+				Assignment(span));
+			valueType = builder.exprTypeAt(valueId);
+		} else {
+			valueId = ValueCopy.bindId(session, builder, valueId, valueType);
+			valueType = builder.exprTypeAt(valueId);
+		}
+		if (declared == null)
+			compiler.types.Monomorphs.nameLocal(declaredType != null ? declaredType : valueType, name, span);
+		if (TypeRelations.equals(valueType, TNull))
+			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Null requires an explicit nullable type for local "$name"',
+				span);
+		var localFunction:Null<LocalFunction> = null;
+		if (declared == null && builder.exprKindAt(valueId) == KFunctionRef)
+			localFunction = aliasedFunction(declaration, builder.decodeExpr(valueId), [], 0, scope);
+		var binding = scope.defineAs(declaration, name, valueType, true, null, false, localFunction);
+		if (valueType.match(TKeyPath(_, _, _)) && !context.assignedDeclarations.exists(binding.declaration)) {
+			var pathConstant = KeyPathTyping.known(session, builder.decodeExpr(valueId));
+			if (pathConstant != null) {
+				binding.keyPathConstant = pathConstant.name;
+				return;
+			}
+		}
+		var mapKeyId = builder.exprMapKeySourceAt(valueId);
+		if (mapKeyId != compiler.types.TypedBody.TypedExprId.NONE)
+			scope.setMapKeySourceOf(binding, builder.decodeExpr(mapKeyId));
+		else
+			scope.setMapKeySourceOf(binding, null);
+		var constructor = switch builder.exprKindAt(valueId) {
+			case KEnumLiteral: builder.exprArg1At(valueId);
+			case KEnumConstruct if (builder.exprAuxAt(valueId) < 0): builder.exprArg1At(valueId);
+			default: -1;
+		};
+		if (constructor >= 0 && !context.assignedDeclarations.exists(binding.declaration))
+			binding.knownConstructor = constructor;
+		bodyTyper.bindCell(binding, valueType);
+		builder.pushStmt(builder.emitVarId(binding.local, valueId, span));
+	}
+
+	/**
+	 * Types hot simple statements directly from columnar `AstBody` without decoding `AstStatement`.
+	 * Returns `false` for statements that need the full tree dispatcher or control-flow helpers.
+	 */
+	public function typeColumnarSimpleStatement(body:AstBody, id:AstStmtId, scope:Scope,
+			result:Null<CompilerType>):Bool {
+		var context = session.currentContext;
+		var span = body.stmtSpanAt(id);
+		return switch body.stmtKindAt(id) {
+			case SErrorStatement:
+				true;
+			case SUninitializedDeclaration:
+				var name = body.strings[body.stmtArg0At(id)];
+				var declared = body.typeAt(body.stmtArg1At(id));
+				var nameSpan = body.extraSpanAt(body.stmtArg2At(id));
+				var declaredType = (switch (declared) {
+					case InferredType: true;
+					default: false;
+				}) ? uninitializedType(name, span) : session.declarations.resolve(declared, span,
+					context.typeSubstitutions);
+				registerDeclaredType(declaredType);
+				var binding = scope.define(name, declaredType, nameSpan, false);
+				bodyTyper.bindCell(binding, declaredType);
+				var builder = b();
+				builder.pushStmt(builder.emitDeclare(binding.local, declaredType, span));
+				true;
+			case SVarDeclaration:
+				var initId:AstExprId = body.stmtArg1At(id);
+				var initKind = body.exprKindAt(initId);
+				if (initKind == KLambda || initKind == KBlockExpression)
+					return false;
+				var name = body.strings[body.stmtArg0At(id)];
+				var arg2 = body.stmtArg2At(id);
+				var declared:Null<AstType> = null;
+				var nameSpan:SourceSpan;
+				if (arg2 >= 0) {
+					nameSpan = body.extraSpanAt(arg2);
+				} else {
+					var meta = ~arg2;
+					declared = body.typeAt(body.poolAt(meta));
+					nameSpan = body.extraSpanAt(body.poolAt(meta + 1));
+				}
+				typeColumnarLocalDeclaration(name, declared, body, initId, span, nameSpan.start, scope);
+				true;
+			case STemporaryDeclaration:
+				var initId:AstExprId = body.stmtArg1At(id);
+				var initKind = body.exprKindAt(initId);
+				if (initKind == KLambda || initKind == KBlockExpression)
+					return false;
+				var local = body.decodeTemporaryAt(body.stmtArg0At(id));
+				var typeId = body.stmtArg2At(id);
+				var declared:Null<AstType> = typeId < 0 ? null : body.typeAt(typeId);
+				typeColumnarLocalDeclaration(local.name, declared, body, initId, span, local.declaration, scope);
+				true;
+			case SReturn:
+				var builder = b();
+				var expected = result == null ? context.inferredResult : result;
+				var valueId = bodyTyper.typeColumnarExpressionId(body, body.stmtArg0At(id), scope,
+					expected == null ? null : compiler.types.Monomorphs.expectation(expected));
+				var valueType = builder.exprTypeAt(valueId);
+				if (expected != null && compiler.types.Monomorphs.isUnbound(expected)
+					&& TypeRelations.equals(valueType, TNull)) {
+					var element = session.monomorphs.create("the type of the null it returns", span);
+					if (element != null)
+						compiler.types.Monomorphs.close(expected, TNullable(element));
+				}
+				if (builder.exprKindAt(valueId) == KThrowExpression) {
+					builder.pushStmt(builder.emitThrowId(builder.exprArg0At(valueId), span));
+				} else if (expected == null && (switch (valueType) {
+					case TNever: true;
+					default: false;
+				})) {
+					builder.pushStmt(builder.emitExpressionStmtId(valueId, span));
+				} else if (expected != null && (switch (expected) {
+					case TVoid: true;
+					default: false;
+				}) && context.contextualVoidLambda) {
+					rejectDroppedMustUseType(valueType, span);
+					builder.pushStmt(builder.emitExpressionStmtId(valueId, span));
+					builder.pushStmt(builder.emitReturnVoid(span));
+				} else {
+					if (expected == null)
+						context.inferredResult = valueType;
+					else
+						valueId = bodyTyper.coerceId(valueId, expected, "return", DiagnosticCode.TYPE_CONSTRAINT,
+							Return(span));
+					builder.pushStmt(builder.emitReturnId(valueId, span));
+				}
+				true;
+			case SReturnVoid:
+				var expected = result == null ? context.inferredResult : result;
+				if (expected != null && compiler.types.Monomorphs.isUnbound(expected))
+					compiler.types.Monomorphs.close(expected, TVoid);
+				if (expected == null)
+					context.inferredResult = TVoid;
+				else if ((switch (compiler.types.Monomorphs.follow(expected)) {
+					case TVoid: false;
+					default: true;
+				}))
+					fail(DiagnosticCode.TYPE_CONSTRAINT, "Return type mismatch", span);
+				var builder = b();
+				builder.pushStmt(builder.emitReturnVoid(span));
+				true;
+			case SThrow:
+				var builder = b();
+				var valueId = bodyTyper.typeColumnarExpressionId(body, body.stmtArg0At(id), scope);
+				if (TypeRelations.equals(builder.exprTypeAt(valueId), TVoid))
+					fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, "Cannot throw a Void value", span);
+				builder.pushStmt(builder.emitThrowId(ThrownValue.ofId(session, bodyTyper, builder, valueId, span),
+					span));
+				true;
+			case SBreak:
+				if (context.loopDepth == 0)
+					fail(DiagnosticCode.LOOP_CONTROL, "break is only valid inside a loop", span);
+				var builder = b();
+				builder.pushStmt(builder.emitBreak(span));
+				true;
+			case SContinue:
+				if (context.loopDepth == 0)
+					fail(DiagnosticCode.LOOP_CONTROL, "continue is only valid inside a loop", span);
+				var builder = b();
+				builder.pushStmt(builder.emitContinue(span));
+				true;
+			case SExpression:
+				var builder = b();
+				var valueId = bodyTyper.typeColumnarExpressionId(body, body.stmtArg0At(id), scope, (switch (result) {
+					case TVoid: true;
+					default: false;
+				})
+					|| context.contextualVoidLambda ? TVoid : null);
+				rejectDroppedMustUseType(builder.exprTypeAt(valueId), span);
+				builder.pushStmt(builder.emitExpressionStmtId(valueId, span));
+				true;
+			default:
+				false;
+		};
+	}
 
 	public function typeSimpleStatement(statement:AstStatement, scope:Scope, result:Null<CompilerType>,
 			statements:Array<AstStatement>,
@@ -1188,6 +1385,68 @@ class StatementTyper {
 		if (session.declarations.inheritance.project(type, StdlibNames.EXCEPTION) != null)
 			return Caught;
 		return session.declarations.classes.exists(StdlibNames.EXCEPTION) ? Unwrapped : Thrown;
+	}
+
+	public function typeColumnarIf(body:AstBody, id:AstStmtId, scope:Scope, result:Null<CompilerType>):TypedStmtId {
+		var span = body.stmtSpanAt(id);
+		var builder = b(),
+			condId = ConversionResolver.boolValueId(bodyTyper.typeColumnarExpressionId(body, body.stmtArg0At(id), scope),
+				bodyTyper, Condition("if"));
+		if (!TypeRelations.equals(builder.exprTypeAt(condId), TBool))
+			fail(DiagnosticCode.BOOLEAN_CONDITION, "If condition must be Bool", span);
+		var thenStart:Int, thenCount:Int, elseStartSrc:Int, elseCountSrc:Int;
+		var arg2 = body.stmtArg2At(id);
+		if (arg2 >= 0) {
+			thenStart = body.stmtArg1At(id);
+			thenCount = arg2;
+			elseStartSrc = 0;
+			elseCountSrc = 0;
+		} else {
+			var meta = body.stmtArg1At(id);
+			thenStart = body.poolAt(meta);
+			thenCount = body.poolAt(meta + 1);
+			elseStartSrc = body.poolAt(meta + 2);
+			elseCountSrc = body.poolAt(meta + 3);
+		}
+		var thenScope = FlowAnalysis.narrowedScopeId(scope, builder, condId, true, session.isPureCall),
+			elseScope = FlowAnalysis.narrowedScopeId(scope, builder, condId, false, session.isPureCall),
+			mark = session.checkpoint(),
+			thenMark = builder.markStmts(),
+			thenFailure:Null<CompileError> = null;
+		try
+			bodyTyper.typeColumnarBlock(body, thenStart, thenCount, thenScope, result)
+		catch (error:CompileError) {
+			if (error is DeclarationTypeTable.DeclarationCycle)
+				throw error;
+			session.rewind(mark);
+			builder.truncateStmts(thenMark);
+			thenFailure = error;
+		}
+		var thenTypedCount = builder.stmtStack.length - thenMark;
+		var thenTypedStart = builder.commitStmts(thenMark);
+		var elseMark = builder.markStmts();
+		try
+			bodyTyper.typeColumnarBlock(body, elseStartSrc, elseCountSrc, elseScope, result)
+		catch (error:CompileError) {
+			builder.truncateStmts(elseMark);
+			if (thenFailure == null || (error is DeclarationTypeTable.DeclarationCycle))
+				throw error;
+			throw new CompileError(thenFailure.diagnostic, thenFailure.diagnostics.slice(1).concat(error.diagnostics));
+		}
+		var elseTypedCount = builder.stmtStack.length - elseMark;
+		var elseTypedStart = builder.commitStmts(elseMark);
+		if (thenFailure != null)
+			throw thenFailure;
+		var elseCanRun = !(builder.exprKindAt(condId) == KBoolLiteral && builder.exprArg0At(condId) != 0);
+		var continuing:Array<Scope> = [];
+		if (!alwaysExitsPool(thenTypedStart, thenTypedCount))
+			continuing.push(thenScope);
+		if (elseCanRun && (elseCountSrc == 0 || !alwaysExitsPool(elseTypedStart, elseTypedCount)))
+			continuing.push(elseScope);
+		scope.join(continuing);
+		if (elseCountSrc == 0 && elseCanRun && alwaysExitsPool(thenTypedStart, thenTypedCount))
+			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
+		return builder.emitIfId(condId, thenTypedStart, thenTypedCount, elseTypedStart, elseTypedCount, span);
 	}
 
 	public function typeIf(predicate:AstExpression, thenBranch:Array<AstStatement>, elseBranch:Array<AstStatement>,
