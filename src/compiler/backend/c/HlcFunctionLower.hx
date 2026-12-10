@@ -1077,7 +1077,7 @@ class HlcFunctionLower {
 	function lowerDirectBytesCall(row:Int, name:String):Bool {
 		switch name {
 			case "__bytes_length", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float", "__bytes_get_double",
-				"__bytes_try_set_i32", "__bytes_try_set_float", "__bytes_try_set_double":
+				"__bytes_try_set_i32", "__bytes_try_set_float", "__bytes_try_set_double", "__bytes_try_blit":
 			default:
 				return false;
 		}
@@ -1117,6 +1117,9 @@ class HlcFunctionLower {
 			case "__bytes_try_set_double":
 				var val = v(body.operand(row, 2));
 				line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( b$id && $index >= 0 && $index <= b$id->$length - 8 ) { double bv$id = $val; memcpy(((vbyte*)b$id->$data) + $index, &bv$id, 8); ${out}true; } else ${out}$slow; }');
+			case "__bytes_try_blit":
+				var src = v(body.operand(row, 2)), srcPos = v(body.operand(row, 3)), len = v(body.operand(row, 4));
+				line('{ $headerStruct *b$id = ($headerStruct*)$receiver, *s$id = ($headerStruct*)$src; if( b$id && s$id && $len >= 0 && $index >= 0 && $index <= b$id->$length - $len && $srcPos >= 0 && $srcPos <= s$id->$length - $len ) { if( $len > 0 ) memmove(((vbyte*)b$id->$data) + $index, ((vbyte*)s$id->$data) + $srcPos, (size_t)$len); ${out}true; } else ${out}$slow; }');
 			default:
 				return false;
 		}
