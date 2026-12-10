@@ -9,6 +9,7 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedBody;
 import compiler.types.TypedChildren;
 
 /**
@@ -50,9 +51,11 @@ class NullSafetyInitialization {
 		if (unassigned.length == 0 || (!constructorTyped && hasConstructor(classDecl)))
 			return;
 		var pending:Map<String, Bool> = [for (field in unassigned) field.name => true];
-		if (constructor != null)
-			pending = new ConstructorFlow(checker, warns,
-				warnings).assign(compiler.types.TypedAst.TypedAstTools.statementsOf(constructor), pending);
+		if (constructor != null) {
+			var flow = new ConstructorFlow(checker, warns, warnings);
+			pending = constructor.body != null ? flow.assignBody(constructor.body,
+				pending) : flow.assign(constructor.statements, pending);
+		}
 		for (field in unassigned)
 			if (pending.exists(field.name))
 				report('Field "${field.name}" is not nullable thus should have an initial value or should be initialized in constructor.',
@@ -108,6 +111,109 @@ private class ConstructorFlow {
 
 	function report(message:String, span:SourceSpan):Void
 		checker.reportFor(warns, message, span, warnings);
+
+	/** The fields of `pending` still unassigned after `body`. */
+	public function assignBody(body:TypedBody, pending:Map<String, Bool>):Map<String, Bool>
+		return assignBodyRange(body, body.rootStart, body.rootCount, pending);
+
+	function assignBodyRange(body:TypedBody, start:Int, count:Int, pending:Map<String, Bool>):Map<String, Bool> {
+		for (i in 0...count)
+			pending = assignBodyStatement(body, body.poolAt(start + i), pending);
+		return pending;
+	}
+
+	function assignBodyStatement(body:TypedBody, stmtId:TypedStmtId, pending:Map<String, Bool>):Map<String, Bool> {
+		switch body.stmtKindAt(stmtId) {
+			case SFieldAssign if (isThisId(body, body.stmtArg0At(stmtId))):
+				pending.remove(body.strings[body.stmtArg1At(stmtId)]);
+				useBodyExpr(body, body.stmtArg2At(stmtId), pending);
+			case SDoWhile:
+				useBodyExpr(body, body.stmtArg0At(stmtId), pending);
+				pending = assignBodyRange(body, body.stmtArg1At(stmtId), body.stmtArg2At(stmtId), pending);
+			case SIf:
+				var meta = body.stmtArg1At(stmtId);
+				var elseCount = body.poolAt(meta + 3);
+				if (elseCount > 0) {
+					var afterThen = assignBodyRange(body, body.poolAt(meta), body.poolAt(meta + 1), pending.copy());
+					var afterElse = assignBodyRange(body, body.poolAt(meta + 2), elseCount, pending.copy());
+					pending = afterThen;
+					for (name in afterElse.keys())
+						pending.set(name, true);
+				} else {
+					useBodyStatement(body, stmtId, pending);
+				}
+			case SExpression if (body.exprKindAt(body.stmtArg0At(stmtId)) == KBlockExpression):
+				var exprId:TypedExprId = body.stmtArg0At(stmtId);
+				pending = assignBodyRange(body, body.exprArg0At(exprId), body.exprArg1At(exprId), pending);
+				useBodyExpr(body, body.exprAuxAt(exprId), pending);
+			case SVar if (isThisId(body, body.stmtArg1At(stmtId))):
+				aliases.set(body.locals[body.stmtArg0At(stmtId)].text, true);
+			default:
+				useBodyStatement(body, stmtId, pending);
+		}
+		return pending;
+	}
+
+	function useBodyStatement(body:TypedBody, stmtId:TypedStmtId, pending:Map<String, Bool>):Void {
+		if (Maps.isEmpty(pending))
+			return;
+		switch body.stmtKindAt(stmtId) {
+			case SFieldAssign if (isThisId(body, body.stmtArg0At(stmtId))):
+				var name = body.strings[body.stmtArg1At(stmtId)];
+				if (pending.exists(name))
+					report('Cannot use field $name until initialization.', body.decodeStmtSpan(stmtId));
+				useBodyExpr(body, body.stmtArg2At(stmtId), pending);
+			default:
+				body.forEachStmtChild(stmtId, exprId -> useBodyExpr(body, exprId, pending),
+					(s, c) -> useBodyRange(body, s, c, pending));
+		}
+	}
+
+	function useBodyRange(body:TypedBody, start:Int, count:Int, pending:Map<String, Bool>):Void
+		for (i in 0...count)
+			useBodyStatement(body, body.poolAt(start + i), pending);
+
+	function useBodyExpr(body:TypedBody, exprId:TypedExprId, pending:Map<String, Bool>):Void {
+		if (Maps.isEmpty(pending))
+			return;
+		switch body.exprKindAt(exprId) {
+			case KField if (isThisId(body, body.exprArg0At(exprId))):
+				var name = body.strings[body.exprArg1At(exprId)];
+				if (pending.exists(name))
+					report('Cannot use field $name until initialization.', body.decodeExprSpan(exprId));
+			case KMethodRef if (body.exprAuxAt(exprId) == 2):
+			// Binding the implementation stores a closure without running its body.
+			case KMethodRef if (isThisId(body, body.exprArg0At(exprId))):
+				var method = body.strings[body.exprArg1At(exprId)];
+				report('Cannot use method ${memberName(method)} until all instance fields are initialized.',
+					body.decodeExprSpan(exprId));
+			case KMethodCall if (isThisId(body, body.exprArg0At(exprId))):
+				var method = body.strings[body.exprArg1At(exprId)];
+				report('Cannot call method ${memberName(method)} until all instance fields are initialized.',
+					body.decodeExprSpan(exprId));
+				var meta = body.exprAuxAt(exprId);
+				if (meta >= 0) {
+					var aStart = body.poolAt(meta), aCount = body.poolAt(meta + 1);
+					for (i in 0...aCount)
+						useBodyExpr(body, body.poolAt(aStart + i), pending);
+				}
+			case KLocal if (isThisId(body, exprId)):
+				report('Cannot use "this" until all instance fields are initialized.', body.decodeExprSpan(exprId));
+			default:
+				body.forEachExprChild(exprId, childId -> useBodyExpr(body, childId, pending),
+					(s, c) -> useBodyRange(body, s, c, pending));
+		}
+	}
+
+	function isThisId(body:TypedBody, exprId:TypedExprId):Bool
+		return switch body.exprKindAt(exprId) {
+			case KLocal:
+				var text = body.locals[body.exprArg0At(exprId)].text;
+				text == "this" || StringTools.endsWith(text, ":this") || aliases.exists(text);
+			case KCast:
+				isThisId(body, body.exprArg0At(exprId));
+			default: false;
+		};
 
 	/** The fields of `pending` still unassigned after `statements`. */
 	public function assign(statements:Array<TypedStatement>, pending:Map<String, Bool>):Map<String, Bool> {

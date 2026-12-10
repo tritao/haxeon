@@ -3170,6 +3170,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	function prependInstanceInitializers(method:TypedFunction, className:String, fields:Array<TypedField>,
 			?receiverType:CompilerType):TypedFunction {
+		if (fields.length == 0)
+			return method;
 		var statements = instanceInitializerStatements(fields, className, receiverType);
 		var combined = statements.concat(compiler.types.TypedAst.TypedAstTools.statementsOf(method));
 		var compactBody:Null<compiler.types.TypedBody> = !session.keepsCheckedBodies

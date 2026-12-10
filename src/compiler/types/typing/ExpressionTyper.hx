@@ -380,6 +380,17 @@ class ExpressionTyper {
 				case TInstance(NominalKind.Class, name, []):
 					var decl = session.classDecls.get(name.name);
 					simple = decl == null || decl.isStruct != true;
+				case TInstance(NominalKind.Enum, name, []):
+					var decl = session.enumDecls.get(name.name);
+					if (decl != null) {
+						var hasPayload = false;
+						for (c in decl.cases)
+							if (c.params.length > 0) {
+								hasPayload = true;
+								break;
+							}
+						simple = !hasPayload;
+					}
 				case TInstance(NominalKind.Interface, _, []) | TArray(_) | TDynamic:
 					simple = true;
 				default:

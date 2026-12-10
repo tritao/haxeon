@@ -628,7 +628,7 @@ class StatementTyper {
 			reference:Null<AstReference>, scope:Scope, ?assigned:AssignedValue, ?bound:LocalBinding):TypedStmtId {
 		// `_ = value;` evaluates the value and drops it on purpose: `_` names no variable there.
 		if (name == DISCARD && bound == null)
-			return b().emitExpressionStmt(bodyTyper.typeExpression(expression, scope), span);
+			return b().emitExpressionStmtId(bodyTyper.typeExpressionId(expression, scope), span);
 		var written = name;
 		name = sourceTarget(name, span, reference, scope);
 		var dot = name.lastIndexOf(".");
@@ -835,6 +835,17 @@ class StatementTyper {
 						scope.invalidateRegion(FlowRegion.ArrayEntries);
 						return builder.emitIndexAssignId(arrId, idxId, valId, span);
 					}
+				case TMap(key, mapValue):
+					DeclaredConformance.requireMapRuntime(session, key, mapValue, span);
+					var keyId = bodyTyper.coerceId(bodyTyper.typeExpressionId(offset, scope), key, "map key",
+						DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "k"));
+					var valId = bodyTyper.coerceId(bodyTyper.typeExpressionId(expression, scope, mapValue), mapValue,
+						"map value", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "v"));
+					var entry = FlowAnalysis.mapEntryPlaceId(builder, arrId, keyId, scope.places, true);
+					if (entry != null)
+						scope.refineExpression(entry, mapValue,
+							FlowAnalysis.entryFactsSurviveCallsId(scope, builder, arrId));
+					return builder.emitMapAssignId(arrId, keyId, valId, span);
 				default:
 			}
 			// Fallback using already-typed array expression to avoid double-typing.
@@ -1450,7 +1461,7 @@ class StatementTyper {
 			builder.pushStmt(builder.emitWhile(hasNext, loopStart, loopCount, span));
 			var ifCount = builder.stmtStack.length - ifMark;
 			var ifStart = builder.commitStmts(ifMark);
-			return builder.emitIf(new TypedExpression(TBoolLiteral(true), TBool, span), ifStart, ifCount, 0, 0, span);
+			return builder.emitIfId(builder.emitBoolLiteral(true, TBool, span), ifStart, ifCount, 0, 0, span);
 		}
 		if (walk != null)
 			return builder.emitForIn(walk.bindsKey ? keyBinding.local : null,

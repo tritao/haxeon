@@ -441,9 +441,37 @@ class TypedLint {
 	function integerText(result:AnalysisResult):Array<TypedFinding> {
 		var program = service.compiler.lastTypedProgram, out:Array<TypedFinding> = [];
 		for (fn in (program == null ? [] : program.functions).concat(result.checkedBodies))
-			if (linted.exists(workspace.diskPath(fn.span.file.path)))
-				integerTextIn(compiler.types.TypedAst.TypedAstTools.statementsOf(fn), out);
+			if (linted.exists(workspace.diskPath(fn.span.file.path))) {
+				var body = fn.body;
+				if (body != null)
+					integerTextInBody(body, out);
+				else
+					integerTextIn(fn.statements, out);
+			}
 		return out;
+	}
+
+	static function integerTextInBody(body:compiler.types.TypedBody, out:Array<TypedFinding>):Void {
+		body.walk(_ -> {}, id -> {
+			var what = switch body.exprKindAt(id) {
+				case KStringLength: "length";
+				case KStringCharCodeAt: "charCodeAt";
+				case KStringCharAt: "charAt";
+				case KStringSubstring: "substr/substring";
+				case KStringIndexOf: "indexOf";
+				case KCall:
+					var name = body.strings[body.exprArg0At(id)];
+					if (name == "__string_index_of_from") "indexOf"; else if (name == "__string_last_index_of"
+						|| name == "__string_last_index_of_from") "lastIndexOf"; else if (name.indexOf("StringBuf.addSub") >= 0)
+						"StringBuf.addSub"; else null;
+				default: null;
+			};
+			if (what != null)
+				out.push({
+					span: body.decodeExprSpan(id),
+					message: '$what reads a String by integer position or size: use TextIndex, a view or a search'
+				});
+		});
 	}
 
 	static function integerTextIn(items:Array<TypedStatement>, out:Array<TypedFinding>):Void

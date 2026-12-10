@@ -757,6 +757,235 @@ final class TypedBody {
 		}
 	}
 
+	/**
+	 * Visits the direct child expressions and statement ranges of statement `id`, matching
+	 * `TypedChildren.ofStatement` child-for-child with zero tree allocation.
+	 */
+	public function forEachStmtChild(id:TypedStmtId, onExpr:TypedExprId->Void, onStmts:Int->Int->Void):Void {
+		switch stmtKindAt(id) {
+			case SDeclare | SReturnVoid | SBreak | SContinue | SIncrement | SCapturedIncrement:
+			case SVar | SAssign | SCapturedAssign:
+				onExpr(stmtArg1At(id));
+			case SStaticFieldAssign:
+				onExpr(stmtArg2At(id));
+			case SReturn | SThrow | SExpression:
+				onExpr(stmtArg0At(id));
+			case SFieldAssign:
+				onExpr(stmtArg0At(id));
+				onExpr(stmtArg2At(id));
+			case SIndexAssign | SMapAssign:
+				onExpr(stmtArg0At(id));
+				onExpr(stmtArg1At(id));
+				onExpr(stmtArg2At(id));
+			case SDefer:
+				onStmts(stmtArg0At(id), stmtArg1At(id));
+			case STry:
+				onStmts(stmtArg0At(id), stmtArg1At(id));
+				var meta = stmtArg2At(id);
+				var cStart = poolAt(meta), cCount = poolAt(meta + 1);
+				var coldData = cold;
+				var catchTable = coldData == null ? null : coldData.catches;
+				if (catchTable != null)
+					for (i in 0...cCount) {
+						var c = catchTable[cStart + i];
+						onStmts(c.stmtsStart, c.stmtsCount);
+					}
+			case SIf:
+				onExpr(stmtArg0At(id));
+				var meta = stmtArg1At(id);
+				onStmts(poolAt(meta), poolAt(meta + 1));
+				onStmts(poolAt(meta + 2), poolAt(meta + 3));
+			case SWhile:
+				onExpr(stmtArg0At(id));
+				onStmts(stmtArg1At(id), stmtArg2At(id));
+			case SDoWhile:
+				onStmts(stmtArg1At(id), stmtArg2At(id));
+				onExpr(stmtArg0At(id));
+			case SForIn:
+				onExpr(stmtArg0At(id));
+				var meta = stmtArg1At(id);
+				onStmts(poolAt(meta + 2), poolAt(meta + 3));
+			case SSwitch:
+				onExpr(stmtArg0At(id));
+				var meta = stmtArg1At(id);
+				var cStart = poolAt(meta), cCount = poolAt(meta + 1);
+				var coldData = cold;
+				var caseTable = coldData == null ? null : coldData.switchCases;
+				var armTable = coldData == null ? null : coldData.switchArms;
+				if (caseTable != null)
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						if (armTable != null)
+							for (j in 0...sc.armsCount) {
+								var guard = armTable[sc.armsStart + j].guardExpr;
+								if (guard != TypedExprId.NONE)
+									onExpr(guard);
+							}
+						onStmts(sc.stmtsStart, sc.stmtsCount);
+					}
+				onStmts(poolAt(meta + 2), poolAt(meta + 3));
+			default:
+		}
+	}
+
+	/**
+	 * Visits the direct child expressions and statement ranges of expression `id`, matching
+	 * `TypedChildren.ofExpression` child-for-child with zero tree allocation.
+	 */
+	public function forEachExprChild(id:TypedExprId, onExpr:TypedExprId->Void, onStmts:Int->Int->Void,
+			walkLambdaCaptures:Bool = true):Void {
+		switch exprKindAt(id) {
+			case KIntLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KRuntimeDataAddress | KBoolLiteral
+				| KEnumLiteral | KNullLiteral | KUnreachable | KBreakExpression | KContinueExpression | KVoidLiteral
+				| KLocal | KCaptured | KClassRef | KStaticField | KFunctionRef | KPostfixLocal | KPostfixCaptured
+				| KPostfixStaticField | KNewMap:
+			case KLambda:
+				if (walkLambdaCaptures) {
+					var meta = exprAuxAt(id);
+					var coldData = cold;
+					var capTable = coldData == null ? null : coldData.captures;
+					if (meta >= 0 && capTable != null) {
+						var cStart = poolAt(meta), cCount = poolAt(meta + 1);
+						for (i in 0...cCount) {
+							var cap = capTable[cStart + i];
+							if (cap.sourceKind == TypedBodyCapture.SRC_EXPRESSION)
+								onExpr(cap.sourceArg0);
+						}
+					}
+				}
+			case KEnumIndex | KEnumField | KNullableWrap | KCopy | KIntToFloat | KIntToInt64 | KFloatToInt | KToDynamic
+				| KTypeTest | KMethodRef | KNegate | KNot | KThrowExpression | KNoReturn | KCast | KParameterConversion
+				| KAbiCast | KToInterface | KField | KPostfixField | KArrayLength | KStringLength | KStringFromCharCode
+				| KArrayPop | KEnumDynamicBox | KEnumDynamicView:
+				onExpr(exprArg0At(id));
+			case KNewArray:
+				onExpr(exprArg1At(id));
+			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
+				| KUnsignedShiftRight | KLess | KLessEqual | KEqual | KAnd | KOr | KRange | KIndex | KPostfixIndex
+				| KMapGet | KStringIndexOf | KStringCharAt | KStringCharCodeAt | KArrayPush | KArrayUnshift
+				| KArraySort:
+				onExpr(exprArg0At(id));
+				onExpr(exprArg1At(id));
+			case KConditional:
+				onExpr(exprArg0At(id));
+				onExpr(exprArg1At(id));
+				onExpr(exprAuxAt(id));
+			case KBlockExpression:
+				onStmts(exprArg0At(id), exprArg1At(id));
+				onExpr(exprAuxAt(id));
+			case KArrayLiteral | KTuple:
+				var start = exprArg0At(id), count = exprArg1At(id);
+				for (i in 0...count)
+					onExpr(poolAt(start + i));
+			case KParameterOperation | KCall | KCNativeCall | KSuperCall:
+				var start = exprArg1At(id), count = exprAuxAt(id);
+				for (i in 0...count)
+					onExpr(poolAt(start + i));
+			case KEnumConstruct | KNew:
+				var meta = exprAuxAt(id);
+				if (meta >= 0) {
+					var start = poolAt(meta), count = poolAt(meta + 1);
+					for (i in 0...count)
+						onExpr(poolAt(start + i));
+				}
+			case KSwitchExpression:
+				onExpr(exprArg0At(id));
+				var meta = exprAuxAt(id);
+				var coldData = cold;
+				var caseTable = coldData == null ? null : coldData.switchExprCases;
+				var armTable = coldData == null ? null : coldData.switchArms;
+				if (meta >= 0 && caseTable != null) {
+					var cStart = poolAt(meta), cCount = poolAt(meta + 1);
+					for (i in 0...cCount) {
+						var sc = caseTable[cStart + i];
+						if (armTable != null)
+							for (j in 0...sc.armsCount) {
+								var guard = armTable[sc.armsStart + j].guardExpr;
+								if (guard != TypedExprId.NONE)
+									onExpr(guard);
+							}
+						onExpr(sc.resultExpr);
+					}
+				}
+				var def = exprArg1At(id);
+				if (def != TypedExprId.NONE)
+					onExpr(def);
+			case KObjectLiteral:
+				var meta = exprAuxAt(id);
+				if (meta >= 0) {
+					var start = poolAt(meta), count = poolAt(meta + 1);
+					for (i in 0...count)
+						onExpr(poolAt(start + i * 2 + 1));
+				}
+			case KMapLiteral:
+				var start = exprArg0At(id), count = exprArg1At(id);
+				for (i in 0...count) {
+					onExpr(poolAt(start + i * 2));
+					onExpr(poolAt(start + i * 2 + 1));
+				}
+			case KArrayComprehension:
+				onExpr(exprArg0At(id));
+				var meta = exprAuxAt(id);
+				var cond = poolAt(meta + 2);
+				if (cond != TypedExprId.NONE)
+					onExpr(cond);
+				onExpr(exprArg1At(id));
+			case KMapComprehension:
+				onExpr(exprArg0At(id));
+				var meta = exprAuxAt(id);
+				var cond = poolAt(meta + 2);
+				if (cond != TypedExprId.NONE)
+					onExpr(cond);
+				onExpr(exprArg1At(id));
+				onExpr(poolAt(meta + 3));
+			case KCollectionCall | KMethodCall:
+				onExpr(exprArg0At(id));
+				var meta = exprAuxAt(id);
+				if (meta >= 0) {
+					var start = poolAt(meta), count = poolAt(meta + 1);
+					for (i in 0...count)
+						onExpr(poolAt(start + i));
+				}
+			case KClosureCall:
+				onExpr(exprArg0At(id));
+				var start = exprArg1At(id), count = exprAuxAt(id);
+				for (i in 0...count)
+					onExpr(poolAt(start + i));
+			case KStringSubstring:
+				onExpr(exprArg0At(id));
+				onExpr(exprArg1At(id));
+				var end = exprAuxAt(id);
+				if (end != TypedExprId.NONE)
+					onExpr(end);
+			default:
+		}
+	}
+
+	/**
+	 * Pre-order walk of every reachable statement and expression in this body starting from its root statements,
+	 * with zero tree materialization.
+	 */
+	public function walk(onStmt:TypedStmtId->Void, onExpr:TypedExprId->Void, walkLambdaCaptures:Bool = true):Void {
+		walkStmts(rootStart, rootCount, onStmt, onExpr, walkLambdaCaptures);
+	}
+
+	function walkStmts(start:Int, count:Int, onStmt:TypedStmtId->Void, onExpr:TypedExprId->Void,
+			walkLambdaCaptures:Bool):Void {
+		for (i in 0...count) {
+			var id:TypedStmtId = poolAt(start + i);
+			onStmt(id);
+			forEachStmtChild(id, e -> walkExpr(e, onStmt, onExpr, walkLambdaCaptures),
+				(s, c) -> walkStmts(s, c, onStmt, onExpr, walkLambdaCaptures));
+		}
+	}
+
+	function walkExpr(id:TypedExprId, onStmt:TypedStmtId->Void, onExpr:TypedExprId->Void,
+			walkLambdaCaptures:Bool):Void {
+		onExpr(id);
+		forEachExprChild(id, e -> walkExpr(e, onStmt, onExpr, walkLambdaCaptures),
+			(s, c) -> walkStmts(s, c, onStmt, onExpr, walkLambdaCaptures), walkLambdaCaptures);
+	}
+
 	/** Losslessly reconstructs the full `Array<TypedStatement>` tree from this columnar body. */
 	public function decode():Array<TypedStatement> {
 		return decodeStmts(rootStart, rootCount);
@@ -2213,7 +2442,7 @@ final class TypedBodyBuilder {
 			span:SourceSpan):TypedStmtId
 		return emitStmt(SMapAssign, span, encodeExpr(map), encodeExpr(key), encodeExpr(value));
 
-	public function emitReturn(expr:TypedExpression, span:SourceSpan):TypedStmtId
+	function emitReturn(expr:TypedExpression, span:SourceSpan):TypedStmtId
 		return emitStmt(SReturn, span, encodeExpr(expr), 0, 0);
 
 	public function emitReturnVoid(span:SourceSpan):TypedStmtId
@@ -2241,7 +2470,7 @@ final class TypedBodyBuilder {
 		return emitStmt(STry, span, tryStart, tryCount, meta);
 	}
 
-	public function emitIf(cond:TypedExpression, thenStart:Int, thenCount:Int, elseStart:Int, elseCount:Int,
+	function emitIf(cond:TypedExpression, thenStart:Int, thenCount:Int, elseStart:Int, elseCount:Int,
 			span:SourceSpan):TypedStmtId {
 		var condId = encodeExpr(cond);
 		var meta = pushPool4(thenStart, thenCount, elseStart, elseCount);
@@ -2253,7 +2482,7 @@ final class TypedBodyBuilder {
 		return emitStmt(SWhile, span, condId, bodyStart, bodyCount);
 	}
 
-	public function emitDoWhile(bodyStart:Int, bodyCount:Int, cond:TypedExpression, span:SourceSpan):TypedStmtId {
+	function emitDoWhile(bodyStart:Int, bodyCount:Int, cond:TypedExpression, span:SourceSpan):TypedStmtId {
 		var condId = encodeExpr(cond);
 		return emitStmt(SDoWhile, span, condId, bodyStart, bodyCount);
 	}

@@ -2237,6 +2237,30 @@ class BodyTyper implements BodyTyping {
 				}
 			}
 		}
+		if (binding == null && bound == null && expectedType == null) {
+			var staticName = session.staticReference(resolvedName);
+			if (staticName.indexOf(".") >= 0 && !session.signatures.exists(staticName)
+				&& !session.externals.exists(staticName)) {
+				var abstractName = session.enumAbstractName(staticName);
+				if (abstractName != null) {
+					if (receiver)
+						return b.emitClassRef(abstractName,
+							TypeValues.classType(TInstance(NominalKind.Class, DeclarationId.of(abstractName), [])),
+							prefixSpan);
+				} else if (session.classDecls.exists(staticName)
+					&& (receiver || RuntimeTypes.coreType(staticName) == null)) {
+					return b.emitClassRef(staticName,
+						TypeValues.classType(TInstance(NominalKind.Class, DeclarationId.of(staticName), [])),
+						prefixSpan);
+				} else if (session.enumDecls.exists(staticName)) {
+					return b.emitClassRef(staticName,
+						TAbstract(DeclarationId.of(StdlibNames.ENUM),
+							[TInstance(NominalKind.Enum, DeclarationId.of(staticName), [])],
+							TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), [])),
+						prefixSpan);
+				}
+			}
+		}
 		return b.encodeExpr(typeVariableExpression(name, span, reference, scope, expectedType, bound, rawGeneric,
 			receiver));
 	}
@@ -2880,6 +2904,17 @@ class BodyTyper implements BodyTyping {
 		}
 		if (b.exprKindAt(objId) == KClassRef) {
 			var className = b.stringAt(b.exprArg0At(objId));
+			if (session.enumDecls.exists(className)) {
+				var enumDecl = session.enumDecls.required(className);
+				if (enumDecl.typeParameters == null || enumDecl.typeParameters.length == 0) {
+					for (cIdx in 0...enumDecl.cases.length) {
+						var c = enumDecl.cases[cIdx];
+						if (c.name == name && c.params.length == 0)
+							return b.emitEnumLiteral(className, cIdx,
+								TInstance(NominalKind.Enum, DeclarationId.of(className), []), span);
+					}
+				}
+			}
 			if (!session.enumAbstractDecls.exists(className) && !session.enumDecls.exists(className)
 				&& DynamicMethods.declaration(session, className, name, true) == null) {
 				var staticField = findStaticFieldNullable(className, name);
