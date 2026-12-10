@@ -140,6 +140,46 @@ class ParallelSafetyMain {
 			}
 		');
 
+		expectFail("captured object mutating method", 'mutating method', PRELUDE
+			+ '
+			class UnsafeCounter {
+				public var value = 0;
+				public function new() {}
+				public function bump():Void value++;
+			}
+
+			class App {
+				public static function main():Int {
+					var counter = new UnsafeCounter();
+					Pool.forEach(4, i -> {
+						counter.bump();
+					});
+					return counter.value;
+				}
+			}
+		');
+
+		expectFail("captured map passed to mutating helper", 'mutating parameter', PRELUDE
+			+ '
+			class App {
+				static function put(target:Map<String, Int>, v:Int):Void {
+					target.set("k", v);
+				}
+
+				static function forward(target:Map<String, Int>, v:Int):Void {
+					put(target, v);
+				}
+
+				public static function main():Int {
+					var cache:Map<String, Int> = [];
+					Pool.forEach(4, i -> {
+						forward(cache, i);
+					});
+					return 0;
+				}
+			}
+		');
+
 		Sys.println("PASS: ParallelSafetyChecker enforces ADR 0039 capture and static-state rules");
 	}
 

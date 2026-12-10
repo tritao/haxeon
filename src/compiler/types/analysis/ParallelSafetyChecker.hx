@@ -34,6 +34,8 @@ class ParallelSafetyChecker {
 	final mutableFinalStatics:Map<String, Bool>;
 	final functionsByName:Map<String, TypedFunction>;
 	final checkedStaticCallers:Map<String, Bool> = [];
+	final paramMutations:Map<String, Int> = [];
+	final visitingParamMutations:Map<String, Bool> = [];
 	final diagnostics:Array<Diagnostic> = [];
 
 	function new(parallelParams:Map<String, Array<Int>>, threadSafeClasses:Map<String, Bool>,
@@ -196,11 +198,36 @@ class ParallelSafetyChecker {
 				if (cap != null && !threadSafeCaptures.exists(cap))
 					report('Cannot call mutating "$operation" on captured "$cap" inside a @:parallel closure',
 						expr.span);
-			case TMethodCall(object, functionName, _) if (isMutatingMethod(functionName)):
-				var cap = capturedRoot(object);
-				if (cap != null && !threadSafeCaptures.exists(cap))
-					report('Cannot call mutating "$functionName" on captured "$cap" inside a @:parallel closure',
-						expr.span);
+			case TMethodCall(object, functionName, arguments):
+				var resolved = resolveMethodCallee(object, functionName),
+					cap = capturedRoot(object);
+				if (cap != null && !threadSafeCaptures.exists(cap)) {
+					if (isMutatingMethod(resolved))
+						report('Cannot call mutating "$resolved" on captured "$cap" inside a @:parallel closure',
+							expr.span);
+					else if ((mutatedParamMask(resolved, true) & 1) != 0)
+						report('Cannot call mutating method "$resolved" on captured "$cap" inside a @:parallel closure',
+							expr.span);
+				}
+				var mask = mutatedParamMask(resolved, true);
+				if (mask != 0)
+					for (index in 0...arguments.length)
+						if (index < 29 && (mask & (1 << (index + 1))) != 0) {
+							var argCap = capturedRoot(arguments[index], indexParam);
+							if (argCap != null && !threadSafeCaptures.exists(argCap))
+								report('Cannot pass captured "$argCap" to mutating parameter of "$resolved" inside a @:parallel closure',
+									arguments[index].span);
+						}
+			case TCall(functionName, arguments):
+				var mask = mutatedParamMask(functionName, false);
+				if (mask != 0)
+					for (index in 0...arguments.length)
+						if (index < 30 && (mask & (1 << index)) != 0) {
+							var argCap = capturedRoot(arguments[index], indexParam);
+							if (argCap != null && !threadSafeCaptures.exists(argCap))
+								report('Cannot pass captured "$argCap" to mutating parameter of "$functionName" inside a @:parallel closure',
+									arguments[index].span);
+						}
 			default:
 		});
 	}
@@ -259,11 +286,12 @@ class ParallelSafetyChecker {
 					report('Cannot call mutating "$operation" on static final "$stat" from @:parallel closure ($entryName)',
 						expr.span);
 			case TMethodCall(object, functionName, _):
-				var stat = mutableFinalStaticRoot(object);
-				if (stat != null && isMutatingMethod(functionName))
-					report('Cannot call mutating "$functionName" on static final "$stat" from @:parallel closure ($entryName)',
+				var resolved = resolveMethodCallee(object, functionName),
+					stat = mutableFinalStaticRoot(object);
+				if (stat != null && isMutatingMethod(resolved))
+					report('Cannot call mutating "$resolved" on static final "$stat" from @:parallel closure ($entryName)',
 						expr.span);
-				callees.push(functionName);
+				callees.push(resolved);
 			case TCall(name, _):
 				callees.push(name);
 			case TLambda(name, _, _):
@@ -276,6 +304,94 @@ class ParallelSafetyChecker {
 				checkStaticGraph(target, entryName);
 		}
 	}
+
+	static function resolveMethodCallee(receiver:TypedExpression, functionName:String):String {
+		if (functionName.indexOf(".") >= 0)
+			return functionName;
+		return switch unwrap(receiver).type {
+			case TNullable(TInstance(NominalKind.Class, name, _)), TInstance(NominalKind.Class, name, _):
+				name.name + "." + functionName;
+			default: functionName;
+		};
+	}
+
+	/**
+	 * Bitmask of parameters mutated by `fnName`. When `hasReceiver` is true (instance method), bit 0 is implicit `this`
+	 * and bit `1 + i` is explicit argument `i`; otherwise bit `i` is explicit argument `i`.
+	 */
+	function mutatedParamMask(fnName:String, hasReceiver:Bool):Int {
+		var cached = paramMutations.get(fnName);
+		if (cached != null)
+			return cached;
+		if (visitingParamMutations.exists(fnName))
+			return 0;
+		var fn = functionsByName.get(fnName);
+		if (fn == null)
+			return 0;
+		if (!hasReceiver && fn.arguments.length == 0)
+			return 0;
+		visitingParamMutations.set(fnName, true);
+		var paramBits = new haxe.ds.ObjectMap<TypedLocal, Int>();
+		var shift = hasReceiver ? 1 : 0;
+		var maxArgs = hasReceiver ? 29 : 30;
+		var limit = fn.arguments.length < maxArgs ? fn.arguments.length : maxArgs;
+		for (index in 0...limit)
+			if (!isThreadSafeType(fn.arguments[index].type))
+				paramBits.set(fn.arguments[index].local, 1 << (index + shift));
+		var ownerSafe = fn.owner != null && threadSafeClasses.exists(fn.owner);
+		var mask = 0;
+		inline function noteTarget(expr:TypedExpression):Void {
+			var local = localRoot(expr);
+			if (local != null) {
+				if (hasReceiver && !ownerSafe && local.text == "this")
+					mask |= 1;
+				else {
+					var bit = paramBits.get(local);
+					if (bit != null)
+						mask |= bit;
+				}
+			}
+		}
+		walkStatements(fn.statements, stmt -> switch stmt {
+			case TFieldAssign(object, _, _, _), TMapAssign(object, _, _, _), TIndexAssign(object, _, _, _):
+				noteTarget(object);
+			default:
+		}, expr -> switch expr.expression {
+			case TPostfixField(object, _, _), TPostfixIndex(object, _, _), TArrayPush(object, _),
+				TArrayUnshift(object, _), TArrayPop(object), TArraySort(object, _):
+				noteTarget(object);
+			case TCollectionCall(receiver, operation, _) if (isMutatingCollectionOp(operation)):
+				noteTarget(receiver);
+			case TMethodCall(receiver, calleeName, arguments):
+				var resolved = resolveMethodCallee(receiver, calleeName);
+				if (isMutatingMethod(resolved))
+					noteTarget(receiver);
+				var calleeMask = mutatedParamMask(resolved, true);
+				if ((calleeMask & 1) != 0)
+					noteTarget(receiver);
+				if (calleeMask != 0)
+					for (index in 0...arguments.length)
+						if (index < 29 && (calleeMask & (1 << (index + 1))) != 0)
+							noteTarget(arguments[index]);
+			case TCall(calleeName, arguments):
+				var calleeMask = mutatedParamMask(calleeName, false);
+				if (calleeMask != 0)
+					for (index in 0...arguments.length)
+						if (index < 30 && (calleeMask & (1 << index)) != 0)
+							noteTarget(arguments[index]);
+			default:
+		});
+		visitingParamMutations.remove(fnName);
+		paramMutations.set(fnName, mask);
+		return mask;
+	}
+
+	static function localRoot(expr:TypedExpression):Null<TypedLocal>
+		return switch unwrap(expr).expression {
+			case TLocal(local): local;
+			case TField(object, _), TIndex(object, _): localRoot(object);
+			default: null;
+		};
 
 	function isThreadSafeType(type:CompilerType):Bool
 		return switch type {
@@ -293,10 +409,11 @@ class ParallelSafetyChecker {
 		};
 	}
 
-	static function capturedRoot(expr:TypedExpression):Null<String>
+	static function capturedRoot(expr:TypedExpression, ?indexParam:Null<TypedLocal>):Null<String>
 		return switch unwrap(expr).expression {
 			case TCaptured(name): name;
-			case TField(object, _), TIndex(object, _): capturedRoot(object);
+			case TField(object, _): capturedRoot(object, indexParam);
+			case TIndex(object, idx): isDirectIndexParam(idx, indexParam) ? null : capturedRoot(object, indexParam);
 			default: null;
 		};
 
