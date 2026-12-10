@@ -321,6 +321,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							resultOverride));
 					}
 			}
+		var addedNatives = partialKept && typedNatives.length > keptNativeCount
+			? typedNatives.slice(keptNativeCount) : [];
 		if (partialKept && nativeOrder != null && nativeOrder.length > 0 && typedNatives.length > keptNativeCount) {
 			var byName:Map<String, TypedNative> = [for (n in typedNatives) n.name => n];
 			var ordered:Array<TypedNative> = [];
@@ -481,6 +483,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					merged.push(item);
 			return merged;
 		}
+		var unkeptInterfaces:Array<TypedInterface> = [];
 		var typedEnums:Array<TypedEnum> = keptTyped == null ? [for (enumDecl in program.enums) typeEnumDecl(enumDecl)]
 			: !partialKept ? [
 				for (declaration in keptTyped.enums)
@@ -517,7 +520,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (isUnkept(interfaceDecl.span)) {
 					var at = lazySlots != null ? (lazySlots.interfaceBefore.get(interfaceDecl.span.file.origin.path)
 						?? keptInterfaces.length) : keptInterfaces.length;
-					addedInterfaces.push({at: at, item: typeInterfaceDecl(interfaceDecl)});
+					var typedIface = typeInterfaceDecl(interfaceDecl);
+					unkeptInterfaces.push(typedIface);
+					addedInterfaces.push({at: at, item: typedIface});
 				}
 			spliceLazy(keptInterfaces, addedInterfaces);
 		} : {var keptInterfaces = [for (declaration in keptTyped.interfaces) declaration.name => declaration];
@@ -540,9 +545,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// gained or changed declarations still has every owner its unchanged callers refer to. With reused metadata the
 		// generated classes are already among the cached ones.
 		var carriedSpecializations:Null<Map<String, TypedClass>> = lazyPartial ? [] : null;
+		var carriedEnumSpecializations:Null<Map<String, Bool>> = lazyPartial ? [] : null;
 		var carryClasses = keptTyped == null || partialKept;
 		if (retained != null) {
-			var carried = takeFromPrevious(retained, carryClasses, carriedSpecializations);
+			var carried = takeFromPrevious(retained, carryClasses, carriedSpecializations, carriedEnumSpecializations,
+				typedEnums);
 			if (carryClasses)
 				typedClasses = typedClasses.concat(carried);
 		}
@@ -652,7 +659,26 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var allocationAfterFunctionBodies = AllocationMeter.sample();
 		// Field and signature types can request owners without a construction expression. A
 		// generated owner's fields and methods can request further owners, so drain to a fixed point.
-		assembler.registerProgramTypes(typedFunctions, typedClasses, typedInterfaces, typedEnums, typedNatives);
+		// On a lazy body-only restart (ADR 0025, F5.3c), unchanged kept declarations already have their
+		// structures, enum specializations, and generic owners carried from the store: registering them
+		// again would lazily materialize every type argument module across the entire program.
+		if (lazyPartial) {
+			var unkeptTypedClasses = [
+				for (classDecl in typedClasses)
+					if (classDecl.specializationOrigin == null
+					&& (isUnkept(classDecl.span) || refreshing.exists(classDecl.name)
+					|| (selected != null && owners.exists(classDecl.name))))
+					classDecl
+			];
+			var unkeptTypedEnums = [
+				for (enumDecl in typedEnums)
+					if (enumDecl.specializationOrigin == null && isUnkept(enumDecl.span))
+					enumDecl
+			];
+			assembler.registerProgramTypes(typedFunctions, unkeptTypedClasses, unkeptInterfaces,
+				unkeptTypedEnums, addedNatives);
+		} else
+			assembler.registerProgramTypes(typedFunctions, typedClasses, typedInterfaces, typedEnums, typedNatives);
 		var ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization> = [],
 			previousAliases = retained == null ? null : retained.declarations.genericOwnerAliases,
 			ownerIndex = 0,
@@ -663,6 +689,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		function drainRuntimeTypes():Void
 			while (true) {
 				while (enumIndex < session.enumRepresentations.count()) {
+					var enumName = carriedEnumSpecializations == null ? null
+						: EnumRuntimeType.name(session.programOutput.enumType(enumIndex));
+					if (enumName != null && carriedEnumSpecializations.exists(enumName)) {
+						enumIndex++;
+						continue;
+					}
 					var declaration = session.enumRepresentations.declaration(enumIndex++);
 					typedEnums.push(declaration);
 					assembler.registerEnum(declaration);
@@ -1027,12 +1059,22 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		does not collect fields for paths nothing uses any more.
 	**/
 	function takeFromPrevious(retained:RetainedFromPrevious, carryClasses:Bool,
-			?carriedSpecializations:Map<String, TypedClass>):Array<TypedClass> {
+			?carriedSpecializations:Map<String, TypedClass>,
+			?carriedEnumSpecializations:Map<String, Bool>,
+			?typedEnums:Array<TypedEnum>):Array<TypedClass> {
 		var previous = retained.declarations,
 			carried:Array<TypedClass> = [],
 			keptSpecializations = retained.specializations;
-		session.enumRepresentations.restore(previous.enums,
-			carriedSpecializations != null ? [for (e in previous.enums) e.name => true] : retained.enums);
+		if (carriedEnumSpecializations != null && typedEnums != null) {
+			// On a lazy body-only restart (ADR 0025, F5.3c), no declaration changed: carry all restored
+			// enum specializations directly without materializing their origin or type-argument modules.
+			for (entry in previous.enums)
+				if (entry.specializationOrigin != null) {
+					carriedEnumSpecializations.set(entry.name, true);
+					typedEnums.push(entry);
+				}
+		} else
+			session.enumRepresentations.restore(previous.enums, retained.enums);
 		session.representation.restoreGenericOwnerAliases(previous.genericOwnerAliases,
 			carriedSpecializations != null ? [for (c in previous.classes) c.name => true] : retained.classes);
 		for (cached in previous.classes) {

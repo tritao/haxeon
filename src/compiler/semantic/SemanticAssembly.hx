@@ -264,39 +264,42 @@ class SemanticAssembly {
 		var aliasesPreparedAt = Sys.time() * 1000.0;
 		var entryPoint = context.state.executableEntryPoint(entryModule);
 		var demandRoots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
-		if (!context.options.checkReuse && lowers && !refreshUnchangedModules && !context.livePatching
-			&& !context.describesRuntimeAbi() && !context.tolerateUnresolved
+		function claimStoredModule(name:String, state:ModuleState):Void {
+			for (unitName in state.units.all.keys())
+				owners.set(unitName, name);
+			var outline = state.outline;
+			if (outline != null) {
+				for (className in outline.classes) {
+					session.declarationOwners.claim(className, name);
+					if (!owners.exists(className + ".new"))
+						owners.set(className + ".new", name);
+				}
+				for (alias in outline.nameParts.aliases)
+					session.declarationOwners.claim(alias.declarationName, name);
+				for (priv in outline.nameParts.privateTypes)
+					session.declarationOwners.claim(priv, name);
+			}
+			var moduleDecls = state.typedDeclarations;
+			if (moduleDecls != null) {
+				for (cls in moduleDecls.classes)
+					session.declarationOwners.claim(cls.name, name);
+				for (en in moduleDecls.enums)
+					session.declarationOwners.claim(en.name, name);
+				for (iface in moduleDecls.interfaces) {
+					session.declarationOwners.claim(iface.name, name);
+					interfaceModules.set(iface.name, name);
+				}
+			}
+		}
+		var reuseRestartEligible = !context.options.checkReuse && lowers && !refreshUnchangedModules
+			&& !context.livePatching && !context.describesRuntimeAbi() && !context.tolerateUnresolved;
+		if (reuseRestartEligible
 			&& session.storedModules.canSettleWithoutParse(session, names, entryModule, context.nativeLayoutTarget(),
 			demandRoots, staticExtensions, facts)) {
 			for (name in names) {
 				var state = modules.get(name);
-				if (state == null)
-					continue;
-				for (unitName in state.units.all.keys())
-					owners.set(unitName, name);
-				var outline = state.outline;
-				if (outline != null) {
-					for (className in outline.classes) {
-						session.declarationOwners.claim(className, name);
-						if (!owners.exists(className + ".new"))
-							owners.set(className + ".new", name);
-					}
-					for (alias in outline.nameParts.aliases)
-						session.declarationOwners.claim(alias.declarationName, name);
-					for (priv in outline.nameParts.privateTypes)
-						session.declarationOwners.claim(priv, name);
-				}
-				var moduleDecls = state.typedDeclarations;
-				if (moduleDecls != null) {
-					for (cls in moduleDecls.classes)
-						session.declarationOwners.claim(cls.name, name);
-					for (en in moduleDecls.enums)
-						session.declarationOwners.claim(en.name, name);
-					for (iface in moduleDecls.interfaces) {
-						session.declarationOwners.claim(iface.name, name);
-						interfaceModules.set(iface.name, name);
-					}
-				}
+				if (state != null)
+					claimStoredModule(name, state);
 			}
 			var doneAt = Sys.time() * 1000.0;
 			return {
@@ -341,8 +344,7 @@ class SemanticAssembly {
 				allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
 			};
 		}
-		var canTryLazy = !context.options.checkReuse && lowers && !refreshUnchangedModules
-			&& !context.livePatching && !context.describesRuntimeAbi() && !context.tolerateUnresolved
+		var canTryLazy = reuseRestartEligible
 			&& canReuseRestoredDeclarations && ensureParsed != null && arriving == null
 			&& demandRoots == session.demandRoots && !reachMayDrop;
 		var lazySet:Map<String, Bool> = [];
@@ -622,31 +624,7 @@ class SemanticAssembly {
 					continue;
 				var state = modules.get(name);
 				if (stayLazy && lazySet.exists(name)) {
-					for (unitName in state.units.all.keys())
-						owners.set(unitName, name);
-					var outline = state.outline;
-					if (outline != null) {
-						for (className in outline.classes) {
-							session.declarationOwners.claim(className, name);
-							if (!owners.exists(className + ".new"))
-								owners.set(className + ".new", name);
-						}
-						for (alias in outline.nameParts.aliases)
-							session.declarationOwners.claim(alias.declarationName, name);
-						for (priv in outline.nameParts.privateTypes)
-							session.declarationOwners.claim(priv, name);
-					}
-					var moduleDecls = state.typedDeclarations;
-					if (moduleDecls != null) {
-						for (cls in moduleDecls.classes)
-							session.declarationOwners.claim(cls.name, name);
-						for (en in moduleDecls.enums)
-							session.declarationOwners.claim(en.name, name);
-						for (iface in moduleDecls.interfaces) {
-							session.declarationOwners.claim(iface.name, name);
-							interfaceModules.set(iface.name, name);
-						}
-					}
+					claimStoredModule(name, state);
 					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
 					continue;
 				}

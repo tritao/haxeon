@@ -270,7 +270,13 @@ class LazyDeclarationTableMain {
 			+ "}\n";
 		var sources:Map<String, String> = [
 			"Used.hx" => usedSource,
-			"Unrelated1.hx" => "class Unrelated1 { public static function v():Int return 10; }",
+			"UnrelatedPayload.hx"
+				=> "class UnrelatedPayload { public var x:Int; public function new(x:Int) { this.x = x; } }",
+			"UnrelatedGeneric.hx"
+				=> "class UnrelatedGeneric<T> { public var item:T; public function new(item:T) { this.item = item; } public function get():T return item; }",
+			"UnrelatedEnum.hx" => "enum UnrelatedEnum<T> { Empty; Full(v:T); }",
+			"Unrelated1.hx"
+				=> "class Unrelated1 { public static function v():Int { var b = new UnrelatedGeneric<UnrelatedPayload>(new UnrelatedPayload(10)); var e:UnrelatedEnum<UnrelatedPayload> = UnrelatedEnum.Full(b.get()); return switch e { case Empty: 0; case Full(p): p.x; }; } }",
 			"Unrelated2.hx" => "class Unrelated2 { public static function v():Int return 20; }",
 			"Unrelated3.hx" => "class Unrelated3 { public static function v():Int return 30; }",
 			"Unrelated4.hx" => "class Unrelated4 { public static function v():Int return 40; }",
@@ -314,9 +320,19 @@ class LazyDeclarationTableMain {
 			'restarted 1-file body edit should return 161, got ${new IrInterpreter(rebuilt.ir).run("main")}');
 		expect(rebuilt.metrics.retypedFunctions == 1,
 			'restarted 1-file body edit should retype 1 function, got ${rebuilt.metrics.retypedFunctions}');
-		expect(rebuilt.metrics.modulesParsed < built.moduleNames.length,
-			'restarted 1-file body edit should parse strictly fewer than ${built.moduleNames.length} modules, got ${rebuilt.metrics.modulesParsed}');
-		for (name in ["Main", "Unrelated1", "Unrelated2", "Unrelated3", "Unrelated4", "Unrelated5"]) {
+		expect(rebuilt.metrics.modulesParsed == 1,
+			'restarted 1-file body edit should parse only the edited module (1), got ${rebuilt.metrics.modulesParsed}');
+		for (name in [
+			"Main",
+			"UnrelatedPayload",
+			"UnrelatedGeneric",
+			"UnrelatedEnum",
+			"Unrelated1",
+			"Unrelated2",
+			"Unrelated3",
+			"Unrelated4",
+			"Unrelated5"
+		]) {
 			var state = restarted.state.modules.get(name);
 			expect(state != null && state.ast == null,
 				'unreferenced module $name should remain unparsed on restarted 1-file body edit');

@@ -74,11 +74,28 @@ if ! grep -q 'reused: stored result' "$work/restart.log" || ! cmp -s "$work/cold
 	echo "FAIL: the same build after the restart was not answered by the stored result, or changed the output" >&2
 	exit 1
 fi
-# Without the reuse checks a settled restart parses 0 modules and decodes 0 stored bodies (ADR 0025 decision 9, C1/F5.2).
+# Without the reuse checks a settled restart parses 0 modules and decodes 0 stored bodies (ADR 0025 decision 9, C1/F5.2),
+# and a restarted 1-file body edit lazily parses only the edited module and its direct callees (ADR 0025, F5.3c).
 still_decoding=()
+mkdir -p "$work/overlay/tools"
+cp "$haxeon_root/src/tools/CompilerExecutable.hx" "$work/overlay/tools/CompilerExecutable.hx"
+awk -v repl="$work/overlay/tools/CompilerExecutable.hx" '$0 == "src/tools/CompilerExecutable.hx" { print repl; next } { print }' \
+	"$work/sources.txt" > "$work/plain-sources.txt"
+plain_roots=("$work/overlay" "${roots[@]}")
+build_plain() {
+	local run=$1
+	shift
+	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
+		--entry=tools.CompilerExecutable "${plain_roots[@]/#/--root=}" "--sources-file=$work/plain-sources.txt" \
+		--verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
+		tail -n 40 "$work/$run.log" >&2
+		echo "FAIL: the $run build of the compiler's own sources failed" >&2
+		exit 1
+	fi
+}
 store=$work/plain-store
-build plain-cold
-build plain-restart
+build_plain plain-cold "--query-store=$store"
+build_plain plain-restart "--query-store=$store"
 if ! cmp -s "$work/plain-cold.hl" "$work/plain-restart.hl"; then
 	echo "FAIL: the restarted build without the reuse checks wrote other bytes than its cold build" >&2
 	exit 1
@@ -106,4 +123,29 @@ for entry in ${readers//,/}; do
 		exit 1
 	fi
 done
-echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; without the reuse checks it parsed $plain_parsed modules, encoded $plain_sections sections, and decoded $plain stored bodies${readers:+ ($readers)} ($((SECONDS - started)) s)"
+# Restarted 1-file body edit regression gate (ADR 0025, F5.3c): must stay lazy, retype 1 function, and match cold output.
+awk '{ if (!done && sub(/var arguments = Sys\.args\(\);/, "var arguments = Sys.args(); var _restartEditCheck = arguments.length;")) done = 1; print }' \
+	"$work/overlay/tools/CompilerExecutable.hx" > "$work/overlay/tools/CompilerExecutable.hx.tmp"
+mv "$work/overlay/tools/CompilerExecutable.hx.tmp" "$work/overlay/tools/CompilerExecutable.hx"
+build_plain plain-edit-restart "--query-store=$store"
+build_plain plain-edit-cold
+edit_retyped=$(grep -o 'retyped functions: [0-9]*' "$work/plain-edit-restart.log" | grep -o '[0-9]*$' || true)
+edit_parsed=$(grep -o 'modules parsed: [0-9]*' "$work/plain-edit-restart.log" | grep -o '[0-9]*$' || true)
+if [[ -z $edit_retyped || -z $edit_parsed ]]; then
+	echo "FAIL: the restarted 1-file body edit did not report retyped functions and modules parsed" >&2
+	exit 1
+fi
+if [[ $edit_retyped != 1 ]]; then
+	echo "FAIL: the restarted 1-file body edit retyped $edit_retyped functions, where it retypes 1" >&2
+	exit 1
+fi
+edit_parse_ceiling=25
+if (( edit_parsed > edit_parse_ceiling )); then
+	echo "FAIL: the restarted 1-file body edit parsed $edit_parsed modules (ceiling $edit_parse_ceiling; ADR 0025, F5.3c)" >&2
+	exit 1
+fi
+if ! cmp -s "$work/plain-edit-cold.hl" "$work/plain-edit-restart.hl"; then
+	echo "FAIL: the restarted 1-file body edit wrote other bytes than a cold build of the edited file" >&2
+	exit 1
+fi
+echo "PASS: a restart from the query store moves no fact, types no function, makes nothing in the IR stages and writes the cold build's bytes, and the same build again is answered by the store; without the reuse checks it parsed $plain_parsed modules, encoded $plain_sections sections, and decoded $plain stored bodies${readers:+ ($readers)}; a restarted 1-file body edit retyped $edit_retyped function, parsed $edit_parsed modules, and matched cold output ($((SECONDS - started)) s)"
