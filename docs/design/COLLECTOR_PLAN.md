@@ -824,6 +824,44 @@ for native code. That work is the UI library's, in ROADMAP.md section F.
 Gate: compiler worker pages after a full collection ≤ 1.2× live bytes (~1.75–1.9× today); the move-everything debug
 mode stays green; `server_live_bytes` unchanged.
 
+#### Progress (2026-12-10, Slice 1: opportunistic evacuation on Immix line pages)
+
+Implemented Phase 5a opportunistic evacuation in `vendor/hashlink/src/gc_move.c` (with `evac_cand` on `gc_pheader` in
+`gc.c`), enabled by default under `HL_GC_LINES=ON` (`HL_GC_EVAC=0` disables for A/B testing; `HL_GC_EVAC=2` logs
+per-collection stats; off by default on the default VM):
+
+- **Candidate selection (`gc_evac_select_candidates`)**: scans `GC_LINES_PART` pages (`MEM_KIND_DYNAMIC` and
+  `MEM_KIND_NOPTR`) using 64-bit bitmap skips (`__builtin_ctzll`) to compute exact live bytes per page, buckets sparse
+  pages (`<= 45%` full by default, `HL_GC_EVAC_MAX_PCT`) into a 16-bucket sparsity histogram, triggers when overall
+  line-heap occupancy is below `78%` (`HL_GC_EVAC_HEAP_PCT`), and selects sparsest pages first up to a `35%` live-byte
+  copy budget (`HL_GC_EVAC_BUDGET_PCT`).
+- **Unified forwarding/fixup engine (`gc_evacuate`)**: shares Pass 1 (pin discovery), Pass 2 (evacuation into isolated
+  fresh destination pages via `gc_allocator_evac_begin`/`end`, preserving identity hashes and young card old-marks), and
+  Pass 3 (exact root + precise heap pointer + `t_map.nexts` fixup) with `HL_GC_MOVE_STRESS=1`, using a single-byte
+  `tp->evac_cand` fast filter so Pass 1 and Pass 3 skip non-candidate pointers without touching the hash tables.
+- **Verification**: `test-gc-move-prereqs.sh`, `test-gc-move-stress.sh`, and `test-gc-lines.sh` (with
+  `HL_GC_LINES_VERIFY=1`) all PASS on `HL_GC_LINES=ON`.
+- **1,138-source self-compile (byte-identical `.hl` across all 3)**:
+  - Default VM: Peak mapped `1,323.2 MB`, GC #4 mapped `1,313.1 MB` (`4.26×` live), End mapped `1,323.2 MB`, `mark_ms`
+    `676.1 ms`, wall `21.39 s`, Peak RSS `1,426.2 MB`.
+  - `HL_GC_LINES=ON` (`HL_GC_EVAC=0`): Peak mapped `1,345.1 MB`, GC #4 mapped `1,325.3 MB` (`4.33×` live), End mapped
+    `1,345.1 MB`, `mark_ms` `1,370.5 ms`, wall `26.17 s`, Peak RSS `1,618.4 MB`.
+  - `HL_GC_LINES=ON` Phase 5a (`HL_GC_EVAC=2`): Peak mapped **`1,206.9 MB`** (`-116.3 MB` vs default), GC #4 mapped
+    **`695.5 MB`** (`2.27×` live, **`-617.6 MB`** vs default), End mapped **`620.7 MB`** (**`-702.5 MB`** vs default),
+    `mark_ms` **`1,076.3 ms`** (`-21.5%` vs `EVAC=0`), `evac_ms` `6,477.9 ms` (serial 3-pass), wall `33.20 s`, Peak RSS
+    `1,646.5 MB`.
+- **Compile-Server Gate (`perf-guard.py --only=incremental --no-cache`)**:
+  - Default VM: `server_live_bytes` `752.7 MB` (`0 B` growth), Peak RSS `1,454 MB` (no-op) / `1,481 MB` (body edit) /
+    `1,703 MB` (sig edit), `body_edit` `0.911G` insns (`0.34 s`), `sig_edit` `21.49G` insns (`261.7 ms` GC).
+  - `HL_GC_LINES=ON` (`HL_GC_EVAC=0`): `server_live_bytes` `752.8 MB` (`+6.6 MB` growth), Peak RSS `1,807 MB` / `1,840 MB`
+    / `2,150 MB`, `body_edit` `0.907G` insns (`0.40 s`), `sig_edit` `22.60G` insns (`484.2 ms` GC).
+  - `HL_GC_LINES=ON` Phase 5a (`HL_GC_EVAC=1`): `server_live_bytes` **`746.5 MB`** (`0 B` growth), Peak RSS
+    **`1,618 MB`** (`-189 MB` vs `EVAC=0`) / **`1,661 MB`** (`-179 MB`) / **`1,952 MB`** (`-198 MB`), `body_edit`
+    **`0.902G`** insns (`-0.9%` vs default, `0.34–0.37 s`), `sig_edit` `31.15G` insns (`1,650.0 ms` GC).
+  - **Next optimization (Slice 2)**: fold candidate evacuation & forwarding into the single parallel mark pass to
+    eliminate the two extra serial heap walks (`evac_ms`) and bring `signature_edit_instructions` and wall time back in
+    line with the default VM.
+
 Estimate: 3–4 weeks. Risk: high; a wrong pin rule is memory corruption.
 
 ### Phase 5b: LXR without concurrency
