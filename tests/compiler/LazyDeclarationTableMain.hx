@@ -1,6 +1,10 @@
+import compiler.Compiler;
+import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
+import compiler.ir.tools.IrInterpreter;
 import compiler.query.QueryDatabase;
+import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.DeclarationFacts;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationReads;
@@ -28,6 +32,7 @@ class LazyDeclarationTableMain {
 		testDeclarationTable();
 		testDeclarationIndex();
 		testLazySemanticProgramTyping();
+		testEndToEndLazyRestartBodyEdit();
 		Sys.println("PASS: demand-loaded DeclarationTable, DeclarationIndex, and SemanticProgram");
 	}
 
@@ -251,6 +256,88 @@ class LazyDeclarationTableMain {
 		var typedAll = Typer.type(semanticAll, {selected: ["main" => true]}).program;
 		expect(typedAll.functions.length >= 1, "Typer with onAll should type main cleanly");
 		expect(allCalls > 0, "whole-table scans in Typer should invoke onAll when bound");
+	}
+
+	static function testEndToEndLazyRestartBodyEdit():Void {
+		var identity = "lazy restart f53c test";
+		var usedSource = "enum Kind { Small(n:Int); Large(n:Int); }\n"
+			+ "class Used {\n"
+			+ "  public static function helper(x:Int):Int return x * 2;\n"
+			+ "  public static function compute(x:Int):Int {\n"
+			+ "    var k = Kind.Small(x);\n"
+			+ "    return switch k { case Small(n): helper(n) + 1; case Large(n): n; };\n"
+			+ "  }\n"
+			+ "}\n";
+		var sources:Map<String, String> = [
+			"Used.hx" => usedSource,
+			"Unrelated1.hx" => "class Unrelated1 { public static function v():Int return 10; }",
+			"Unrelated2.hx" => "class Unrelated2 { public static function v():Int return 20; }",
+			"Unrelated3.hx" => "class Unrelated3 { public static function v():Int return 30; }",
+			"Unrelated4.hx" => "class Unrelated4 { public static function v():Int return 40; }",
+			"Unrelated5.hx" => "class Unrelated5 { public static function v():Int return 50; }",
+			"Main.hx"
+				=> "function main():Int return Used.compute(3) + Unrelated1.v() + Unrelated2.v() + Unrelated3.v() + Unrelated4.v() + Unrelated5.v();"
+		];
+		function buildFresh(files:Map<String, String>):compiler.Compiler.CompileResult {
+			var c = new Compiler("stdlib");
+			c.livePatching = false;
+			for (path => text in files)
+				c.update(path, text);
+			return c.compile("Main", null, false);
+		}
+		function sameBytes(a:compiler.Compiler.CompileResult, b:compiler.Compiler.CompileResult):Bool
+			return BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(a.artifact))
+				.equals(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(b.artifact)));
+
+		var first = new Compiler("stdlib");
+		first.livePatching = false;
+		for (path => text in sources)
+			first.update(path, text);
+		var built = first.compile("Main", null, false);
+		expect(new IrInterpreter(built.ir).run("main") == 157,
+			'initial build should return 157, got ${new IrInterpreter(built.ir).run("main")}');
+		first.state.storedModules.capture(first.state);
+		var storeBytes = first.state.queries.save(identity, true).bytes();
+
+		// Restart and edit only Used.compute's body (no signature change).
+		var editedUsed = StringTools.replace(usedSource, "helper(n) + 1", "helper(n) + 5");
+		var editedSources = [for (k => v in sources) k => v];
+		editedSources.set("Used.hx", editedUsed);
+
+		var restarted = new Compiler("stdlib", null, null, new StoredQueries(identity, [storeBytes], true));
+		restarted.livePatching = false;
+		expect(restarted.storeLoaded, "restarted compiler should load query store");
+		for (path => text in editedSources)
+			restarted.update(path, text);
+		var rebuilt = restarted.compile("Main", null, false);
+		expect(new IrInterpreter(rebuilt.ir).run("main") == 161,
+			'restarted 1-file body edit should return 161, got ${new IrInterpreter(rebuilt.ir).run("main")}');
+		expect(rebuilt.metrics.retypedFunctions == 1,
+			'restarted 1-file body edit should retype 1 function, got ${rebuilt.metrics.retypedFunctions}');
+		expect(rebuilt.metrics.modulesParsed < built.moduleNames.length,
+			'restarted 1-file body edit should parse strictly fewer than ${built.moduleNames.length} modules, got ${rebuilt.metrics.modulesParsed}');
+		for (name in ["Main", "Unrelated1", "Unrelated2", "Unrelated3", "Unrelated4", "Unrelated5"]) {
+			var state = restarted.state.modules.get(name);
+			expect(state != null && state.ast == null,
+				'unreferenced module $name should remain unparsed on restarted 1-file body edit');
+		}
+		var expected = buildFresh(editedSources);
+		expect(sameBytes(expected, rebuilt),
+			"restarted 1-file body edit must produce byte-identical output to a fresh cold build");
+
+		// Restart and change a signature in Used.hx: must fall back cleanly to eager and match cold output.
+		var sigSources = [for (k => v in sources) k => v];
+		sigSources.set("Used.hx", StringTools.replace(usedSource, "compute(x:Int):Int", "compute(x:Int, y:Int = 2):Int")
+			.split("helper(n) + 1").join("helper(n) + y"));
+		var sigRestart = new Compiler("stdlib", null, null, new StoredQueries(identity, [storeBytes], true));
+		sigRestart.livePatching = false;
+		for (path => text in sigSources)
+			sigRestart.update(path, text);
+		var sigRebuilt = sigRestart.compile("Main", null, false);
+		expect(new IrInterpreter(sigRebuilt.ir).run("main") == 158,
+			'signature edit after restart should return 158, got ${new IrInterpreter(sigRebuilt.ir).run("main")}');
+		expect(sameBytes(buildFresh(sigSources), sigRebuilt),
+			"signature edit after restart must produce byte-identical output to a fresh cold build");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

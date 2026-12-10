@@ -2484,7 +2484,8 @@ class BodyTyper implements BodyTyping {
 					};
 					var expectedAbstract = expectedAbstractName == null
 						? null : session.enumAbstractDecls.get(expectedAbstractName);
-					if (expectedAbstract == null && expectedAbstractName != null)
+					if (expectedAbstract == null && expectedAbstractName != null
+						&& !session.declarations.abstracts.has(expectedAbstractName))
 						for (candidateName => candidate in session.enumAbstractDecls.readAll())
 							if (lastPathSegment(candidateName) == lastPathSegment(expectedAbstractName)) {
 								expectedAbstract = candidate;
@@ -3756,7 +3757,8 @@ class BodyTyper implements BodyTyping {
 			return b.encodeExpr(rawPointerCall);
 		if (name == "super") {
 			var owner = context.lexicalOwner;
-			var baseAst = (owner != null && session.classDecls.exists(owner)) ? session.classDecls.required(owner).base : null;
+			var baseAst = (owner != null && session.classDecls.exists(owner))
+				? session.classDecls.required(owner).base : null;
 			if (baseAst != null && !hasNamedOrSpread(arguments)) {
 				var baseInstance = session.declarations.resolve(baseAst, span, context.typeSubstitutions);
 				if (!session.declarations.isToleratedSupertype(baseAst, baseInstance)) {

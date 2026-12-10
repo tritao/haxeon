@@ -400,6 +400,11 @@ class FrontendPrunePhase {
 			derived:Map<String, Array<String>>):Array<String> {
 		var owners = build.semanticAssembly.owners,
 			name = state.name;
+		if (state.canonicalRevision != state.revision)
+			return [
+				for (unitName => unit in state.units.all)
+					if (unit.typed != null && owners.get(unitName) == name) unitName
+			];
 		var owned = [for (fn in state.canonicalAllFunctions) if (owners.get(fn.name) == name) fn.name];
 		var made = derived.get(name);
 		if (made != null)

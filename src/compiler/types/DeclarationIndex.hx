@@ -221,6 +221,16 @@ class DeclarationIndex {
 		classes.onReadAll = onAll;
 	}
 
+	/** Whether this index has lazy materialization callbacks bound (ADR 0025, F5.3c). */
+	public inline function isLazy():Bool
+		return onMissingType != null || onMaterializeAll != null;
+
+	/** Propagates this index's lazy materializer callbacks onto an external `DeclarationTable` (such as `TypingSession.signatures`). */
+	public function bindTableMaterializer<T>(table:DeclarationTable<T>):Void {
+		table.onMiss = onMissingType;
+		table.onReadAll = onMaterializeAll;
+	}
+
 	inline function typeEntry(name:String):Null<ResolvedTypeEntry> {
 		var entry = typeEntries.get(name);
 		if (entry == null) {
@@ -498,8 +508,10 @@ class DeclarationIndex {
 	 */
 	public function prewarmForParallel():Void {
 		var materializeAll = onMaterializeAll;
-		if (materializeAll != null)
+		if (materializeAll != null) {
 			materializeAll();
+			bindMaterializer(null, null);
+		}
 		if (wireAliases == null)
 			wireAliases = indexWireAliases(aliasList);
 		for (name => entry in typeEntries) {

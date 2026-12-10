@@ -292,7 +292,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			nativeAbiTarget:String, universeDigest:String):Bool {
 		if (!sameRestoredUniverse(state, entryModule, universeDigest) || state.typedDeclarations == null)
 			return false;
-		if (state.semanticProgram != null || state.lastBuildNativeAbiTarget != nativeAbiTarget)
+		if (state.semanticProgram != null && !state.semanticProgram.isLazy
+			|| state.lastBuildNativeAbiTarget != nativeAbiTarget)
 			return false;
 		var previousOrder = state.lastBuildModuleOrder;
 		if (previousOrder.length != names.length)

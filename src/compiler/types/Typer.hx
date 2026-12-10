@@ -45,6 +45,9 @@ typedef TypingRequest = {
 	/** Previous build's native declaration order, used to preserve order when `unkeptSources` merges fresh and kept natives. */
 	final ?nativeOrder:Array<String>;
 
+	/** Insertion indices in `keptTyped` for unkept modules when typing a lazily materialized `SemanticProgram` (ADR 0025, F5.3c). */
+	final ?lazySlots:compiler.types.typing.ProgramTyper.LazyDeclarationSlots;
+
 	/** What whole-program inference says of the functions (which are pure, which never return), read instead of inferred. */
 	final ?facts:ProgramFacts;
 
@@ -82,5 +85,5 @@ class Typer {
 			request.lambdaTrailingValues == true).typeProgramMeasured(semantic, request.selected,
 			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,
 			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true,
-			request.unkeptSources, request.nativeOrder);
+			request.unkeptSources, request.nativeOrder, request.lazySlots);
 }

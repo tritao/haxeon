@@ -206,6 +206,10 @@ class FlagsGenerator {
 				result = wrap(binary(TBitAnd(bits, flag)));
 			case "fromRaw":
 				var mask = session.flagsMasks.get(request.owner);
+				if (mask == null) {
+					validate(session, typer, declaration);
+					mask = session.flagsMasks.get(request.owner);
+				}
 				if (mask == null)
 					throw new InternalError("Flags mask was not validated");
 				statements.push(TIf(not(equal(binary(TBitAnd(bits, integer(complement(mask)))), small(0))),

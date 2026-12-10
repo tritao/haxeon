@@ -125,7 +125,15 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var recorder = reads();
 		if (recorder != null)
 			recorder.read(FactAspect.Signature, name);
-		return methodInfo.get(name);
+		var found = methodInfo.get(name);
+		if (found == null) {
+			var miss = signatures.onMiss;
+			if (miss != null) {
+				miss(name);
+				found = methodInfo.get(name);
+			}
+		}
+		return found;
 	}
 
 	/**
@@ -871,10 +879,11 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Pre-warms every lazy read-only cache so parallel workers can share the underlying tables safely. */
 	public function prewarmForParallel():Void {
+		declarations.prewarmForParallel();
+		declarations.bindTableMaterializer(signatures);
 		enumsInFile("");
 		enumAbstractsInFile("");
 		localPurityInference();
-		declarations.prewarmForParallel();
 	}
 
 	/** Creates a lightweight worker-local session sharing all immutable tables from this session. */
@@ -1021,6 +1030,23 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			case TNullable(element): helperSpan(element, fallback);
 			case TInstance(_, name, _), TAbstract(name, _, _):
 				var span = helperSpans.get(name.name);
+				if (span == null && declarations != null && declarations.isLazy()) {
+					var cls = classDecls.entry(name.name);
+					if (cls != null)
+						span = cls.span;
+					else {
+						var en = enumDecls.entry(name.name);
+						if (en != null)
+							span = en.span;
+						else {
+							var abs = declarations.abstracts.entry(name.name);
+							if (abs != null)
+								span = abs.span;
+						}
+					}
+					if (span != null)
+						helperSpans.set(name.name, span);
+				}
 				if (span == null)
 					builtinHelperSpan;
 				else {
@@ -1058,6 +1084,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		relations = semantic.relations;
 		signatures = new DeclarationTable(FactAspect.Signature, FactAspect.Signature, DeclarationPrints.KIND_FUNCTIONS,
 			semantic.signatures);
+		declarations.bindTableMaterializer(signatures);
 		methodInfo = semantic.methodInfo;
 		signaturesByOwner = semantic.signaturesByOwner;
 		methodsByOwner = semantic.methodsByOwner;
@@ -1075,6 +1102,20 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		until the next `bindSemantic`.
 	**/
 	public function enumsInFile(path:String):Array<{name:String, declaration:compiler.syntax.Ast.AstEnum}> {
+		if (declarations != null && declarations.isLazy()) {
+			var found:Null<Array<{name:String, declaration:compiler.syntax.Ast.AstEnum}>> = null;
+			for (name => declaration in enumDecls.loadedEntries())
+				if (declaration.span.file.path == path) {
+					if (found == null)
+						found = [];
+					found.push({name: name, declaration: declaration});
+				}
+			var recorder = reads();
+			if (recorder != null && found != null)
+				for (entry in found)
+					recorder.read(FactAspect.Members, entry.name);
+			return found == null ? noEnums : found;
+		}
 		var index = enumsByFile;
 		if (index == null) {
 			index = [];
@@ -1103,6 +1144,20 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * against them, its own abstract's and the imported ones (which name resolution qualifies), as in Haxe.
 	 */
 	public function enumAbstractsInFile(path:String):haxe.ds.ReadOnlyArray<compiler.syntax.Ast.AstAbstract> {
+		if (declarations != null && declarations.isLazy()) {
+			var found:Null<Array<compiler.syntax.Ast.AstAbstract>> = null;
+			for (declaration in enumAbstractDecls.loadedEntries())
+				if (declaration.span.file.path == path) {
+					if (found == null)
+						found = [];
+					found.push(declaration);
+				}
+			var recorder = reads();
+			if (recorder != null && found != null)
+				for (declaration in found)
+					recorder.read(FactAspect.Members, declaration.name);
+			return found == null ? [] : found;
+		}
 		var index = enumAbstractsByFile;
 		if (index == null) {
 			index = [];
@@ -1284,8 +1339,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Annotated functions and read-only compiler intrinsics; the inference seeds from these. */
 	public function isAnnotatedPure(name:String):Bool
-		return compiler.types.analysis.PurityAnnotations.isDeclaredPure(name, signatures.withoutReads(),
-			classDecls.withoutReads());
+		return StringTools.startsWith(name, FlagsGenerator.PREFIX)
+			|| StringTools.startsWith(name, RawEnumGenerator.PREFIX)
+			|| compiler.runtime.CompilerIntrinsics.isPure(name) || DiffIntrinsics.isConstant(name)
+			|| hasPureAnnotation(name);
 
 	/** Static and module functions inferred pure by `PurityInference`. */
 	public var inferredPureFunctions:Map<String, Bool> = [];
@@ -1385,14 +1442,21 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	public function isTypeName(name:String):Bool
-		return compiler.types.analysis.PurityAnnotations.isTypeName(name, classDecls.withoutReads(),
-			interfaceDecls.withoutReads(), enumDecls.withoutReads(),
-			declarations.abstracts.withoutReads())
-			|| enumAbstractName(name) != null;
+		return classDecls.has(name) || interfaceDecls.has(name) || enumDecls.has(name)
+			|| declarations.abstracts.has(name) || enumAbstractName(name) != null;
 
-	public function hasPureAnnotation(name:String):Bool
-		return compiler.types.analysis.PurityAnnotations.hasPureAnnotation(name, signatures.withoutReads(),
-			classDecls.withoutReads());
+	public function hasPureAnnotation(name:String):Bool {
+		var fn = signatures.entry(name);
+		if (fn == null)
+			return false;
+		if (compiler.types.analysis.PurityAnnotations.hasPureMetadata(fn.metadata))
+			return true;
+		var dot = name.lastIndexOf(".");
+		if (dot < 0 || !fn.isStatic)
+			return false;
+		var owner = classDecls.entry(name.substr(0, dot));
+		return owner != null && compiler.types.analysis.PurityAnnotations.hasPureMetadata(owner.metadata);
+	}
 
 	/** Whether a call to `name` was typed as never returning; recorded the same way as `isPureCall`. */
 	public function isNoReturnCall(name:String):Bool {

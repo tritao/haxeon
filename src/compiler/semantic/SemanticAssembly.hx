@@ -85,6 +85,15 @@ typedef SemanticAssemblyResult = {
 	final invalidated:Map<String, Bool>;
 	final ?settledFromStore:Bool;
 	final ?restoredDeclarationsValid:Bool;
+
+	/**
+	 * When true, `canonicalProgram` holds only the eagerly parsed/canonicalized modules on a restarted body-only edit
+	 * (ADR 0025, F5.3c), and `materializeName` / `materializeAll` demand-load remaining restored modules on lookup misses.
+	 */
+	final ?lazyRestart:Bool;
+
+	final ?materializeName:(SemanticProgram, String) -> Void;
+	final ?materializeAll:SemanticProgram->Void;
 	final selected:Map<String, Bool>;
 
 	/**
@@ -332,9 +341,32 @@ class SemanticAssembly {
 				allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
 			};
 		}
+		var canTryLazy = !context.options.checkReuse && lowers && !refreshUnchangedModules
+			&& !context.livePatching && !context.describesRuntimeAbi() && !context.tolerateUnresolved
+			&& canReuseRestoredDeclarations && ensureParsed != null && arriving == null
+			&& demandRoots == session.demandRoots && !reachMayDrop;
+		var lazySet:Map<String, Bool> = [];
+		if (canTryLazy) {
+			for (name in names) {
+				var state = modules.get(name);
+				if (state == null || state.ast != null)
+					continue;
+				if (state.canonicalRevision == state.revision
+					&& state.canonicalEntry == entryModule
+					&& state.canonicalAliasRevision == aliasRevision)
+					continue;
+				if (state.lastGoodRevision == state.revision && state.outline != null
+					&& state.typedDeclarations != null
+					&& state.staticExtensionKey == staticExtensions.keyOfModule(name))
+					lazySet.set(name, true);
+			}
+		}
+		var lazyActive = !Maps.isEmpty(lazySet);
 		if (ensureParsed != null) {
 			var unparsed:Array<ModuleState> = [];
 			for (name in names) {
+				if (lazySet.exists(name))
+					continue;
 				var state = modules.get(name);
 				if (state == null || state.ast != null)
 					continue;
@@ -357,26 +389,8 @@ class SemanticAssembly {
 				}
 			}
 		}
-		var jobs:Array<CanonicalModuleJob> = [],
-			jobIndexForName:Array<Int> = [],
-			nameIndex:Null<ProgramNameIndex> = null;
-		jobIndexForName.resize(names.length);
-		var rebuildPrepStartedAt = Sys.time() * 1000.0;
-		for (i in 0...names.length) {
-			var name = names[i];
-			if (token != null)
-				token.check();
-			if (!modules.exists(name)) {
-				jobIndexForName[i] = -1;
-				continue;
-			}
-			var state = modules.get(name);
-			if (state.canonicalRevision == state.revision
-				&& state.canonicalEntry == entryModule
-				&& state.canonicalAliasRevision == aliasRevision) {
-				jobIndexForName[i] = -1;
-				continue;
-			}
+		var nameIndex:Null<ProgramNameIndex> = null;
+		function makeCanonicalJob(name:String, state:ModuleState):CanonicalModuleJob {
 			if (nameIndex == null)
 				nameIndex = programNames.index();
 			var ast = state.parsedAst();
@@ -394,39 +408,248 @@ class SemanticAssembly {
 						ambiguous.push({name: shadowName, marker: marker});
 				}
 			}
-			jobIndexForName[i] = jobs.length;
-			jobs.push({
+			return {
 				name: name,
 				ast: ast,
 				importedTypes: importedTypes,
 				packageTypes: packageTypes,
 				ambiguous: ambiguous
-			});
+			};
 		}
-		var results:Array<Null<CanonicalModuleResult>> = [];
-		if (jobs.length > 0) {
-			results.resize(jobs.length);
+		function runCanonicalJobs(batch:Array<CanonicalModuleJob>):Array<Null<CanonicalModuleResult>> {
+			var batchResults:Array<Null<CanonicalModuleResult>> = [];
+			if (batch.length == 0)
+				return batchResults;
+			batchResults.resize(batch.length);
 			var resolvedIndex:ProgramNameIndex = nameIndex;
-			var threads = jobs.length >= 16 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+			var threads = batch.length >= 16 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 			if (threads > 1)
-				compiler.core.Parallel.forEachWith(jobs.length, threads, () -> 0,
-					(index, _) -> results[index] = canonicalizeModule(jobs[index], entryModule, programNames,
+				compiler.core.Parallel.forEachWith(batch.length, threads, () -> 0,
+					(index, _) -> batchResults[index] = canonicalizeModule(batch[index], entryModule, programNames,
 					resolvedIndex),
 					8);
 			else
-				for (index in 0...jobs.length)
-					results[index] = canonicalizeModule(jobs[index], entryModule, programNames, resolvedIndex);
-			contributionRebuildMs += Sys.time() * 1000.0 - rebuildPrepStartedAt;
+				for (index in 0...batch.length)
+					batchResults[index] = canonicalizeModule(batch[index], entryModule, programNames, resolvedIndex);
+			return batchResults;
 		}
+		var missingBeforePrints = false;
+		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModuleResult):Void {
+			var before = arriving == null || !arriving.exists(name) ? facts.printsOf(name) : null,
+				sameScope = state.canonicalScope == built.scope && state.canonicalAliasRevision == aliasRevision;
+			if (before == null)
+				missingBeforePrints = true;
+			var generated = built.generated;
+			state = context.state.writableState(name, rollbackModules);
+			state.canonicalFunctionNamespaceUses = built.functionNamespaceUses;
+			state.canonicalFunctions = built.canonicalFunctions;
+			state.canonicalRevision = state.revision;
+			state.canonicalEntry = entryModule;
+			state.canonicalAliasRevision = aliasRevision;
+			state.canonicalAliases = built.aliases;
+			state.canonicalEnums = built.enums;
+			state.canonicalAbstracts = built.abstracts;
+			state.canonicalInterfaces = built.interfaces;
+			state.canonicalClasses = built.classes;
+			state.canonicalConstructors = built.constructors;
+			state.canonicalAllFunctions = built.functions;
+			state.canonicalNamespaceUses = built.namespaceUses;
+			state.canonicalProgramFunctions = built.programFunctions;
+			state.canonicalGeneratedFunctions = generated == null
+				? [] : [for (functionName in generated.keys()) functionName];
+			if (context.options.keepSession
+				&& (context.options.checkReuse || !sameRestoredUniverse || before == null
+				|| state.lastGoodRevision != state.revision)) {
+				var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
+					state.source);
+				facts.setPrints(name, update.prints);
+				if (update.changed && before != null)
+					reachMayDrop = true;
+			}
+			state.canonicalScope = built.scope;
+		}
+		var jobs:Array<CanonicalModuleJob> = [],
+			jobIndexForName:Array<Int> = [];
+		jobIndexForName.resize(names.length);
+		var rebuildPrepStartedAt = Sys.time() * 1000.0;
 		for (i in 0...names.length) {
 			var name = names[i];
-			var contributionStartedAt = Sys.time() * 1000.0;
 			if (token != null)
 				token.check();
-			if (!modules.exists(name))
+			if (lazySet.exists(name) || !modules.exists(name)) {
+				jobIndexForName[i] = -1;
 				continue;
-			var state = modules.get(name), jobIndex = jobIndexForName[i];
-			if (jobIndex < 0) {
+			}
+			var state = modules.get(name);
+			if (state.canonicalRevision == state.revision
+				&& state.canonicalEntry == entryModule
+				&& state.canonicalAliasRevision == aliasRevision) {
+				jobIndexForName[i] = -1;
+				continue;
+			}
+			jobIndexForName[i] = jobs.length;
+			jobs.push(makeCanonicalJob(name, state));
+		}
+		var results = runCanonicalJobs(jobs);
+		if (jobs.length > 0)
+			contributionRebuildMs += Sys.time() * 1000.0 - rebuildPrepStartedAt;
+		// Commit eager canonical modules first so DeclarationPrints updates are visible before deciding whether to stay lazy.
+		for (i in 0...names.length) {
+			var name = names[i];
+			if (token != null)
+				token.check();
+			if (lazySet.exists(name) || !modules.exists(name))
+				continue;
+			var jobIndex = jobIndexForName[i];
+			if (jobIndex >= 0)
+				commitCanonicalModule(name, modules.get(name), results[jobIndex]);
+		}
+		// Decide whether we can stay lazy: no declaration fact changed, no reach drop, and all eager modules have
+		// restored prints and unchanged static extensions.
+		var stayLazy = lazyActive && !missingBeforePrints && facts.declarationsChangedAt < facts.revision
+			&& !reachMayDrop;
+		if (stayLazy)
+			for (name in names)
+				if (!lazySet.exists(name)) {
+					var state = modules.get(name);
+					if (state != null && state.staticExtensionKey != ""
+						&& state.staticExtensionKey != staticExtensions.keyOfModule(name)) {
+						stayLazy = false;
+						break;
+					}
+				}
+		// Materialize any lazy module whose class/interface is inherited by an eager class so derived methods are exact.
+		if (stayLazy) {
+			var depQueue:Array<String> = [];
+			function enqueueType(type:Null<AstType>):Void
+				switch type {
+					case NamedType(target) | AppliedType(target, _):
+						var targetMod = programNames.declarationModule(target);
+						if (targetMod != null && lazySet.exists(targetMod))
+							depQueue.push(targetMod);
+					default:
+				}
+			for (name in names) {
+				if (lazySet.exists(name))
+					continue;
+				var state = modules.get(name);
+				if (state == null)
+					continue;
+				for (cls in state.canonicalClasses) {
+					enqueueType(cls.base);
+					for (iface in cls.interfaces)
+						enqueueType(iface);
+				}
+			}
+			while (depQueue.length > 0) {
+				var depMod = depQueue.pop();
+				if (depMod == null || !lazySet.exists(depMod))
+					continue;
+				lazySet.remove(depMod);
+				var depState = modules.get(depMod);
+				if (depState == null)
+					continue;
+				if (depState.ast == null && ensureParsed != null) {
+					ensureParsed([depState]);
+					depState = modules.get(depMod);
+				}
+				var depBuilt = canonicalizeModule(makeCanonicalJob(depMod, depState), entryModule, programNames,
+					nameIndex);
+				commitCanonicalModule(depMod, depState, depBuilt);
+				for (cls in depBuilt.classes) {
+					enqueueType(cls.base);
+					for (iface in cls.interfaces)
+						enqueueType(iface);
+				}
+				for (iface in depBuilt.interfaces)
+					for (base in iface.bases)
+						enqueueType(base);
+			}
+			if (Maps.isEmpty(lazySet))
+				stayLazy = false;
+		}
+		// If we cannot stay lazy, eagerly parse and canonicalize all remaining lazy modules and proceed on the eager path.
+		function materializeAllEager():Void {
+			if (Maps.isEmpty(lazySet))
+				return;
+			var remainingNames = [for (name in names) if (lazySet.exists(name)) name];
+			lazySet.clear();
+			if (ensureParsed != null) {
+				var unparsedRemaining:Array<ModuleState> = [];
+				for (name in remainingNames) {
+					var state = modules.get(name);
+					if (state != null && state.ast == null)
+						unparsedRemaining.push(state);
+				}
+				if (unparsedRemaining.length > 0)
+					ensureParsed(unparsedRemaining);
+			}
+			var fallbackStartedAt = Sys.time() * 1000.0;
+			var extraJobs:Array<CanonicalModuleJob> = [];
+			for (name in remainingNames) {
+				var state = modules.get(name);
+				if (state != null)
+					extraJobs.push(makeCanonicalJob(name, state));
+			}
+			var extraResults = runCanonicalJobs(extraJobs);
+			for (idx in 0...extraJobs.length) {
+				var name = extraJobs[idx].name;
+				commitCanonicalModule(name, modules.get(name), extraResults[idx]);
+			}
+			contributionRebuildMs += Sys.time() * 1000.0 - fallbackStartedAt;
+		}
+		if (lazyActive && !stayLazy) {
+			materializeAllEager();
+			lazyActive = false;
+		}
+		function collectContributions():Void {
+			functions = [];
+			programFunctions = [];
+			typeAliases = [];
+			enums = [];
+			abstracts = [];
+			interfaces = [];
+			classes = [];
+			owners = [];
+			interfaceModules = [];
+			generatedByModule = [];
+			for (i in 0...names.length) {
+				var name = names[i];
+				var contributionStartedAt = Sys.time() * 1000.0;
+				if (token != null)
+					token.check();
+				if (!modules.exists(name))
+					continue;
+				var state = modules.get(name);
+				if (stayLazy && lazySet.exists(name)) {
+					for (unitName in state.units.all.keys())
+						owners.set(unitName, name);
+					var outline = state.outline;
+					if (outline != null) {
+						for (className in outline.classes) {
+							session.declarationOwners.claim(className, name);
+							if (!owners.exists(className + ".new"))
+								owners.set(className + ".new", name);
+						}
+						for (alias in outline.nameParts.aliases)
+							session.declarationOwners.claim(alias.declarationName, name);
+						for (priv in outline.nameParts.privateTypes)
+							session.declarationOwners.claim(priv, name);
+					}
+					var moduleDecls = state.typedDeclarations;
+					if (moduleDecls != null) {
+						for (cls in moduleDecls.classes)
+							session.declarationOwners.claim(cls.name, name);
+						for (en in moduleDecls.enums)
+							session.declarationOwners.claim(en.name, name);
+						for (iface in moduleDecls.interfaces) {
+							session.declarationOwners.claim(iface.name, name);
+							interfaceModules.set(iface.name, name);
+						}
+					}
+					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
+					continue;
+				}
 				for (value in state.canonicalAliases)
 					typeAliases.push(value);
 				for (value in state.canonicalEnums)
@@ -445,7 +668,7 @@ class SemanticAssembly {
 							hasNew = true;
 							break;
 						}
-					if (!hasNew)
+					if (!hasNew || jobIndexForName[i] >= 0)
 						owners.set(value.name + ".new", name);
 				}
 				for (fn in state.canonicalAllFunctions) {
@@ -457,73 +680,17 @@ class SemanticAssembly {
 				if (state.canonicalGeneratedFunctions.length > 0)
 					generatedByModule.set(name,
 						[for (functionName in state.canonicalGeneratedFunctions) functionName => true]);
-				if (arriving != null && arriving.exists(name))
-					facts.setPrints(name,
-						DeclarationPrints.update(facts, null, canonicalContribution(state), false,
-						state.source).prints);
-				contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
-				continue;
+				if (jobIndexForName[i] < 0) {
+					if (arriving != null && arriving.exists(name))
+						facts.setPrints(name,
+							DeclarationPrints.update(facts, null, canonicalContribution(state), false,
+							state.source).prints);
+					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
+				} else
+					contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
 			}
-			var built:CanonicalModuleResult = results[jobIndex];
-			// The facts of the module's declarations are moved by what changed since they were last made (`DeclarationPrints`), or,
-			// for a module entering the program, as declared anew.
-			var before = arriving == null || !arriving.exists(name) ? facts.printsOf(name) : null,
-				sameScope = state.canonicalScope == built.scope && state.canonicalAliasRevision == aliasRevision;
-			for (value in built.interfaces) {
-				interfaces.push(value);
-				interfaceModules.set(value.name, name);
-			}
-			for (value in built.aliases)
-				typeAliases.push(value);
-			for (value in built.enums)
-				enums.push(value);
-			for (value in built.abstracts)
-				abstracts.push(value);
-			for (fn in built.functions) {
-				functions.push(fn);
-				owners.set(fn.name, name);
-			}
-			for (fn in built.programFunctions)
-				programFunctions.push(fn);
-			for (value in built.classes) {
-				classes.push(value);
-				owners.set(value.name + ".new", name);
-			}
-			var generated = built.generated;
-			if (generated != null)
-				generatedByModule.set(name, generated);
-			state = context.state.writableState(name, rollbackModules);
-			state.canonicalFunctionNamespaceUses = built.functionNamespaceUses;
-			state.canonicalFunctions = built.canonicalFunctions;
-			state.canonicalRevision = state.revision;
-			state.canonicalEntry = entryModule;
-			state.canonicalAliasRevision = aliasRevision;
-			state.canonicalAliases = built.aliases;
-			state.canonicalEnums = built.enums;
-			state.canonicalAbstracts = built.abstracts;
-			state.canonicalInterfaces = built.interfaces;
-			state.canonicalClasses = built.classes;
-			state.canonicalConstructors = built.constructors;
-			state.canonicalAllFunctions = built.functions;
-			state.canonicalNamespaceUses = built.namespaceUses;
-			state.canonicalProgramFunctions = built.programFunctions;
-			state.canonicalGeneratedFunctions = generated == null
-				? [] : [for (functionName in generated.keys()) functionName];
-			// Prints are what a next build compares with: a compile that keeps no session has none.
-			// An unchanged module restored from the store in the same alias universe and entry module already holds current
-			// declaration prints in `facts` (ADR 0025, F5.3).
-			if (context.options.keepSession
-				&& (context.options.checkReuse || !sameRestoredUniverse || before == null
-				|| state.lastGoodRevision != state.revision)) {
-				var update = DeclarationPrints.update(facts, before, canonicalContribution(state), sameScope,
-					state.source);
-				facts.setPrints(name, update.prints);
-				if (update.changed && before != null)
-					reachMayDrop = true;
-			}
-			state.canonicalScope = built.scope;
-			contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
 		}
+		collectContributions();
 
 		// A newly matching typedef can change a structural codec even when its caller never names the typedef.
 		var previousSemantic = context.state.semanticProgram;
@@ -619,10 +786,13 @@ class SemanticAssembly {
 
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
+		// On a lazy body-only restart, restored purity and no-return answers are kept without parsing unchanged modules (ADR 0025, F5.3c).
 		var purity = context.state.purity;
-		purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
-		if (context.options.checkReuse)
-			checkPurity(purity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
+		if (!stayLazy) {
+			purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
+			if (context.options.checkReuse)
+				checkPurity(purity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
+		}
 
 		var invalid:Map<String, Bool> = [],
 			recordInvalidations = context.options.keepSession || context.options.checkReuse
@@ -842,6 +1012,58 @@ class SemanticAssembly {
 				invalidModules, true,
 				walk.scanned.copy()).reached;
 		if (reachMayDrop) {
+			if (stayLazy) {
+				// The edited body dropped a reference, so whole-program reachability + sweep needs all modules.
+				materializeAllEager();
+				stayLazy = false;
+				collectContributions();
+				for (module => lambdaNames in generatedByModule)
+					for (lambdaName in lambdaNames.keys())
+						owners.set(lambdaName, module);
+				derived = [];
+				derivedClasses = [];
+				derivedStart = functions.length;
+				for (constructor in ImplicitConstructors.add(classes)) {
+					var qualified = constructor.owner + ".new";
+					derivedClasses.set(constructor.owner, constructor.declaration);
+					functions.push(AstFunctions.withName(constructor.method, qualified));
+					derived.push(qualified);
+				}
+				for (accessor in InterfaceFieldAccessors.add(classes, interfaces)) {
+					var qualified = accessor.owner + "." + accessor.method.name;
+					derivedClasses.set(accessor.owner, accessor.declaration);
+					functions.push(AstFunctions.withName(accessor.method, qualified));
+					owners.set(qualified, owners.get(accessor.owner + ".new"));
+					derived.push(qualified);
+				}
+				defaultCopies = [];
+				for (copy in InterfaceDefaults.add(classes, interfaces)) {
+					var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
+					if (source != null)
+						defaultCopies.set(qualified, source.owner + "." + copy.method.name);
+					derivedClasses.set(copy.owner, copy.declaration);
+					functions.push(AstFunctions.withName(copy.method, qualified));
+					owners.set(qualified, owners.get(copy.owner + ".new"));
+					derived.push(qualified);
+				}
+				defaultUnits = [];
+				for (declaration in interfaces)
+					for (method in declaration.methods)
+						if (method.isDefault == true)
+							defaultUnits.set(declaration.name + "." + method.name,
+								interfaceModules.get(declaration.name));
+				purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
+				canonicalProgram = {
+					packageName: null,
+					imports: [],
+					aliases: typeAliases,
+					enums: enums,
+					abstracts: abstracts,
+					interfaces: interfaces,
+					classes: classes,
+					functions: programFunctions
+				};
+			}
 			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
 				programNames,
 				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
@@ -886,6 +1108,187 @@ class SemanticAssembly {
 				|| refreshUnchangedModules && invalidModules.exists(module))
 				selected.set(unit, true);
 		}
+		var materializeNameFn:Null<(SemanticProgram, String) -> Void> = null;
+		var materializeAllFn:Null<SemanticProgram->Void> = null;
+		if (stayLazy) {
+			function resolveLazyModule(target:String):Null<String> {
+				var mod = owners.get(target);
+				if (mod != null && lazySet.exists(mod))
+					return mod;
+				mod = programNames.declarationModule(target);
+				if (mod != null && lazySet.exists(mod))
+					return mod;
+				var other = programNames.otherNameTargets.get(target);
+				if (other != null) {
+					mod = programNames.declarationModule(other);
+					if (mod != null && lazySet.exists(mod))
+						return mod;
+				}
+				if (lazySet.exists(target))
+					return target;
+				var dot = target.lastIndexOf(".");
+				while (dot > 0) {
+					var parent = target.substr(0, dot);
+					mod = programNames.declarationModule(parent);
+					if (mod != null && lazySet.exists(mod))
+						return mod;
+					other = programNames.otherNameTargets.get(parent);
+					if (other != null) {
+						mod = programNames.declarationModule(other);
+						if (mod != null && lazySet.exists(mod))
+							return mod;
+					}
+					if (lazySet.exists(parent))
+						return parent;
+					dot = parent.lastIndexOf(".");
+				}
+				return null;
+			}
+			function materializeLazyModule(semantic:SemanticProgram, moduleName:String):Void {
+				if (!lazySet.exists(moduleName))
+					return;
+				lazySet.remove(moduleName);
+				var state = modules.get(moduleName);
+				if (state == null)
+					return;
+				if (state.ast == null && ensureParsed != null) {
+					ensureParsed([state]);
+					state = modules.get(moduleName);
+				}
+				if (state == null)
+					return;
+				var built = canonicalizeModule(makeCanonicalJob(moduleName, state), entryModule, programNames,
+					nameIndex);
+				commitCanonicalModule(moduleName, state, built);
+				for (iface in built.interfaces)
+					interfaceModules.set(iface.name, moduleName);
+				for (fn in built.functions)
+					owners.set(fn.name, moduleName);
+				for (cls in built.classes)
+					owners.set(cls.name + ".new", moduleName);
+				if (built.generated != null) {
+					generatedByModule.set(moduleName, built.generated);
+					for (lambdaName in built.generated.keys())
+						owners.set(lambdaName, moduleName);
+				}
+				// Materialize bases/interfaces of any class in this module that needs derived methods.
+				var modClasses = built.classes.copy();
+				var needsDerived = false;
+				var extraClasses:Array<AstClass> = [],
+					extraInterfaces:Array<compiler.syntax.Ast.AstInterface> = [];
+				var seenExtraClasses:Map<String, Bool> = [for (c in modClasses) c.name => true];
+				var seenExtraInterfaces:Map<String, Bool> = [for (i in built.interfaces) i.name => true];
+				function ensureBaseChain(type:Null<AstType>):Void
+					switch type {
+						case NamedType(baseName) | AppliedType(baseName, _):
+							if (seenExtraClasses.exists(baseName))
+								return;
+							var baseMod = resolveLazyModule(baseName);
+							if (baseMod != null)
+								materializeLazyModule(semantic, baseMod);
+							var baseDecl = semantic.declarations.classes.entry(baseName);
+							if (baseDecl != null) {
+								seenExtraClasses.set(baseName, true);
+								extraClasses.push(baseDecl);
+								ensureBaseChain(baseDecl.base);
+							}
+						default:
+					}
+				function ensureIfaceChain(type:Null<AstType>):Void
+					switch type {
+						case NamedType(ifaceName) | AppliedType(ifaceName, _):
+							if (seenExtraInterfaces.exists(ifaceName))
+								return;
+							var ifaceMod = resolveLazyModule(ifaceName);
+							if (ifaceMod != null)
+								materializeLazyModule(semantic, ifaceMod);
+							var ifaceDecl = semantic.declarations.interfaces.entry(ifaceName);
+							if (ifaceDecl != null) {
+								seenExtraInterfaces.set(ifaceName, true);
+								extraInterfaces.push(ifaceDecl);
+								for (b in ifaceDecl.bases)
+									ensureIfaceChain(b);
+							}
+						default:
+					}
+				for (cls in modClasses) {
+					var hasNew = false;
+					for (m in cls.methods)
+						if (m.name == "new") {
+							hasNew = true;
+							break;
+						}
+					if (!hasNew && (cls.base != null || cls.isStruct == true)) {
+						needsDerived = true;
+						ensureBaseChain(cls.base);
+					}
+					if (cls.interfaces.length > 0) {
+						needsDerived = true;
+						for (iface in cls.interfaces)
+							ensureIfaceChain(iface);
+					}
+				}
+				if (needsDerived) {
+					var combinedClasses = modClasses.concat(extraClasses);
+					var combinedInterfaces = built.interfaces.concat(extraInterfaces);
+					var ownNames:Map<String, Bool> = [for (c in modClasses) c.name => true];
+					for (constructor in ImplicitConstructors.add(combinedClasses))
+						if (ownNames.exists(constructor.owner)) {
+							var qualified = constructor.owner + ".new";
+							owners.set(qualified, moduleName);
+							derived.push(qualified);
+						}
+					for (accessor in InterfaceFieldAccessors.add(combinedClasses, combinedInterfaces))
+						if (ownNames.exists(accessor.owner)) {
+							var qualified = accessor.owner + "." + accessor.method.name;
+							owners.set(qualified, moduleName);
+							derived.push(qualified);
+						}
+					for (copy in InterfaceDefaults.add(combinedClasses, combinedInterfaces))
+						if (ownNames.exists(copy.owner)) {
+							var qualified = copy.owner + "." + copy.method.name,
+								source = copy.method.interfaceDefault;
+							if (source != null)
+								defaultCopies.set(qualified, source.owner + "." + copy.method.name);
+							owners.set(qualified, moduleName);
+							derived.push(qualified);
+						}
+					modClasses = combinedClasses.slice(0, modClasses.length);
+				}
+				semantic.registerModule({
+					packageName: null,
+					imports: [],
+					aliases: built.aliases,
+					enums: built.enums,
+					abstracts: built.abstracts,
+					interfaces: built.interfaces,
+					classes: modClasses,
+					functions: built.programFunctions
+				});
+			}
+			materializeNameFn = (semantic:SemanticProgram, target:String) -> {
+				var mod = resolveLazyModule(target);
+				if (mod != null)
+					materializeLazyModule(semantic, mod);
+			};
+			materializeAllFn = (semantic:SemanticProgram) -> {
+				var remaining = [for (mod in lazySet.keys()) mod];
+				if (remaining.length == 0)
+					return;
+				if (ensureParsed != null) {
+					var batch:Array<ModuleState> = [];
+					for (mod in remaining) {
+						var s = modules.get(mod);
+						if (s != null && s.ast == null)
+							batch.push(s);
+					}
+					if (batch.length > 0)
+						ensureParsed(batch);
+				}
+				for (mod in remaining)
+					materializeLazyModule(semantic, mod);
+			};
+		}
 		var invalidatedAt = Sys.time() * 1000.0;
 		return {
 			canonicalProgram: canonicalProgram,
@@ -901,6 +1304,9 @@ class SemanticAssembly {
 			invalidated: invalidated,
 			restoredDeclarationsValid: canReuseRestoredDeclarations && facts.declarationsChangedAt < facts.revision
 				&& !reachMayDrop,
+			lazyRestart: stayLazy,
+			materializeName: materializeNameFn,
+			materializeAll: materializeAllFn,
 			selected: selected,
 			wholeReach: wholeReach,
 			checkedReach: checkedReach,

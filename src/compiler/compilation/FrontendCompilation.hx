@@ -695,14 +695,26 @@ class FrontendCompilation {
 			checkCancelled(build.token);
 			var previousSemantic = context.state.semanticProgram;
 			var canReuseSemantic = previousSemantic != null
+				&& !previousSemantic.isLazy
 				&& (previousSemantic.tolerated != null) == context.tolerateUnresolved
 				&& context.state.declarationFacts.declarationsChangedAt <= context.state.semanticProgramAt
 				&& sameDeclarations(previousSemantic.program, canonicalProgram);
-			var semantic:SemanticProgram, leftOut = leftOutDeclarations(context, names);
+			var semantic:SemanticProgram = null, leftOut = leftOutDeclarations(context, names);
+			var lazyRestart = semanticAssembly.lazyRestart == true && !canReuseSemantic && !context.tolerateUnresolved;
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null) {
 				semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
 				carryTolerated(context, semantic, selected);
+			} else if (lazyRestart) {
+				var onMiss = semanticAssembly.materializeName;
+				var onAll = semanticAssembly.materializeAll;
+				semantic = SemanticProgram.forLazy(canonicalProgram,
+					onMiss == null ? null : name -> onMiss(semantic, name),
+					onAll == null ? null : () -> onAll(semantic),
+					leftOut, context.tolerateUnresolved);
+				for (name => group in context.state.lifetimeGroups)
+					if (!semantic.lifetimeGroups.exists(name))
+						semantic.lifetimeGroups.set(name, group);
 			} else {
 				semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved);
 				// The new index records again what the declarations name that there is not; the bodies that had a name there is
@@ -728,6 +740,7 @@ class FrontendCompilation {
 				? context.state.typedDeclarations : null;
 			var unkeptSources:Null<Map<String, Bool>> = null;
 			var nativeOrder:Null<Array<String>> = null;
+			var lazySlots:Null<compiler.types.typing.ProgramTyper.LazyDeclarationSlots> = null;
 			if (keptTyped == null && !context.tolerateUnresolved
 				&& semanticAssembly.restoredDeclarationsValid == true && context.state.typedDeclarations != null
 				&& !(context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))) {
@@ -735,6 +748,8 @@ class FrontendCompilation {
 				keptTyped = assembled.declarations;
 				unkeptSources = assembled.unkeptSources;
 				nativeOrder = context.state.lastBuildNativeOrder;
+				if (lazyRestart)
+					lazySlots = assembled.lazySlots;
 			}
 			var typedResult = try Typer.type(semantic, {
 				selected: selected,
@@ -747,6 +762,7 @@ class FrontendCompilation {
 				keptTyped: keptTyped,
 				unkeptSources: unkeptSources,
 				nativeOrder: nativeOrder,
+				lazySlots: lazySlots,
 				facts: semanticAssembly.facts,
 				retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
 					semanticAssembly.owners, build.lowerToIr),
@@ -768,6 +784,18 @@ class FrontendCompilation {
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
+			if (lazyRestart && context.state.lastBuildAnonymousTypes.length > 0) {
+				var existingAnon:Map<String, Bool> = [for (a in typedNew.anonymousTypes) a.name => true];
+				var addedAnon = false;
+				for (a in context.state.lastBuildAnonymousTypes)
+					if (!existingAnon.exists(a.name)) {
+						typedNew.anonymousTypes.push(a);
+						existingAnon.set(a.name, true);
+						addedAnon = true;
+					}
+				if (addedAnon)
+					typedNew.anonymousTypes.sort((left, right) -> Reflect.compare(left.name, right.name));
+			}
 			build.typedNew = typedNew;
 			context.state.lastBuildAnonymousTypes = typedNew.anonymousTypes;
 			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated)) {
@@ -882,7 +910,8 @@ class FrontendCompilation {
 
 	static function assembleRestoredKeptDeclarations(build:FrontendBuild):{
 		declarations:compiler.types.TypedDeclarations,
-		unkeptSources:Map<String, Bool>
+		unkeptSources:Map<String, Bool>,
+		lazySlots:compiler.types.typing.ProgramTyper.LazyDeclarationSlots
 	} {
 		var context = build.context,
 			names = build.names,
@@ -891,7 +920,10 @@ class FrontendCompilation {
 			enums:Array<compiler.types.TypedAst.TypedEnum> = [],
 			interfaces:Array<compiler.types.TypedAst.TypedInterface> = [],
 			natives:Array<compiler.types.TypedAst.TypedNative> = [],
-			unkeptSources:Map<String, Bool> = [];
+			unkeptSources:Map<String, Bool> = [],
+			classBefore:Map<String, Int> = [],
+			enumBefore:Map<String, Int> = [],
+			interfaceBefore:Map<String, Int> = [];
 		for (name in names) {
 			var state = context.state.modules.get(name);
 			if (state == null)
@@ -899,6 +931,9 @@ class FrontendCompilation {
 			var decls = state.lastGoodRevision == state.revision ? state.typedDeclarations : null;
 			if (decls == null) {
 				unkeptSources.set(state.source.path, true);
+				classBefore.set(state.source.path, classes.length);
+				enumBefore.set(state.source.path, enums.length);
+				interfaceBefore.set(state.source.path, interfaces.length);
 				continue;
 			}
 			for (entry in decls.classes)
@@ -928,7 +963,12 @@ class FrontendCompilation {
 		return {
 			declarations: new compiler.types.TypedDeclarations(classes, enums, interfaces, natives,
 				stored == null ? [] : stored.genericOwnerAliases),
-			unkeptSources: unkeptSources
+			unkeptSources: unkeptSources,
+			lazySlots: {
+				classBefore: classBefore,
+				enumBefore: enumBefore,
+				interfaceBefore: interfaceBefore
+			}
 		};
 	}
 

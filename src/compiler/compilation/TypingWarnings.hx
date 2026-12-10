@@ -92,6 +92,10 @@ class TypingWarnings {
 				declared:Null<Map<String, Bool>> = null,
 				pruned = false;
 			for (key => warnings in stored) {
+				if (state.ast == null && state.lastGoodRevision == state.revision) {
+					next.set(key, warnings);
+					continue;
+				}
 				if (declared == null)
 					declared = declarations(state, entryModule);
 				var copied = defaultCopies.get(key);

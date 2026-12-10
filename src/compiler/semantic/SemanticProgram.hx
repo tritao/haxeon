@@ -81,6 +81,9 @@ class SemanticProgram {
 
 	public var toleratedIn(default, null):Null<Array<Null<String>>> = null;
 
+	/** Whether this semantic program was constructed lazily for demand-loaded materialization (ADR 0025, F5.3c). */
+	public var isLazy(default, null):Bool = false;
+
 	public static function analyze(program:AstProgram,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
 			tolerateUnknownTypes = false):SemanticProgram {
@@ -154,6 +157,7 @@ class SemanticProgram {
 			shapeConnectionMs: 0.0,
 			signatureTypingMs: 0.0
 		});
+		result.isLazy = true;
 		declarations.bindTolerated(null, null);
 		declarations.tolerateUnresolvedReadOnly = (result.tolerated != null);
 		return result;
@@ -166,6 +170,10 @@ class SemanticProgram {
 	public function registerModule(moduleProgram:AstProgram):Void {
 		var inferred = AccessorSignatures.withPropertyTypes(moduleProgram);
 		declarations.registerProgram(inferred);
+		for (fn in inferred.functions)
+			program.functions.push(fn);
+		for (abs in inferred.abstracts)
+			program.abstracts.push(abs);
 		var addedSignatures:Map<String, AstFunction> = [],
 			addedMethods:Map<String, SemanticMethodInfo> = [];
 		fillSignatures(inferred.interfaces, inferred.classes, inferred.abstracts, inferred.functions, addedSignatures,

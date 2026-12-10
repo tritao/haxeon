@@ -472,13 +472,14 @@ class FrontendIrAssemblyPhase {
 					build.enums, classOf);
 		}
 		var declarations = semantic == null ? null : semantic.declarations,
+			lazySemantic = semantic != null && semantic.isLazy,
 			alsoDescribed = classOf == null ? null : classOf.declarations,
 			storedDescriptors:Null<Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor>> =
-				declarations == null ? [
+				declarations == null || (lazySemantic && state.lastBuildTypeDescriptors.length > 0) ? [
 					for (entry in state.lastBuildTypeDescriptors) entry.name => entry
 				] : null,
 			descriptors:Array<compiler.types.TypeDescriptorContents>;
-		if (declarations != null && keptDescriptors != null
+		if (declarations != null && !lazySemantic && keptDescriptors != null
 			&& keptDescriptors.describedHolds(declarations, build.cached, refsOf,
 			alsoDescribed)) {
 			if (context.options.checkReuse)
@@ -488,24 +489,27 @@ class FrontendIrAssemblyPhase {
 			descriptors = keptDescriptors.descriptors;
 		} else {
 			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
-				declarations != null ? name -> compiler.types.TypeDescriptorContents.of(declarations, name) : name -> {
+				declarations != null && !lazySemantic
+				? name -> compiler.types.TypeDescriptorContents.of(declarations, name) : name -> {
 					var stored = storedDescriptors == null ? null : storedDescriptors.get(name);
-					stored == null ? compiler.types.TypeDescriptorContents.empty(name)
-						: compiler.types.TypeDescriptorContents.ofStored(stored);
+					stored != null ? compiler.types.TypeDescriptorContents.ofStored(stored)
+						: declarations != null ? compiler.types.TypeDescriptorContents.of(declarations, name)
+						: compiler.types.TypeDescriptorContents.empty(name);
 				},
 					refsOf, alsoDescribed);
-			if (declarations != null && keptDescriptors != null)
+			if (declarations != null && !lazySemantic && keptDescriptors != null)
 				keptDescriptors.keepDescribed(declarations, build.cached, refsOf,
 					alsoDescribed, descriptors);
 		}
 		if (declarations != null)
-			state.lastBuildTypeDescriptors = [
-				for (desc in descriptors)
-					compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations, desc)
-			];
+			state.lastBuildTypeDescriptors = [for (desc in descriptors) {
+				var stored = lazySemantic && storedDescriptors != null ? storedDescriptors.get(desc.name) : null;
+				stored != null ? stored : compiler.ir.passes.objects.IrTypeDescriptors.storedDescriptorOf(declarations,
+					desc);
+			}];
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
 		var isInstance:Null<{natives:Array<compiler.ir.model.Ir.IrNative>, fn:IrFunction}>;
-		if (declarations != null && keptDescriptors != null
+		if (declarations != null && !lazySemantic && keptDescriptors != null
 			&& keptDescriptors.isInstanceHolds(build.irNatives, descriptors, declarations, generator.profile,
 			generator.facts)) {
 			if (context.options.checkReuse)
@@ -520,18 +524,23 @@ class FrontendIrAssemblyPhase {
 		} else {
 			var nativesBeforeIsInstance = build.irNatives;
 			isInstance = compiler.ir.passes.objects.IrTypeDescriptors.isInstance(nativesBeforeIsInstance, descriptors,
-				declarations != null ? name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations,
-				name) : name -> storedDescriptors == null
-				? null : compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors,
-				name),
-				generator.typeTest);
+				declarations != null && !lazySemantic
+				? name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations,
+				name) : name -> {
+					var stored = storedDescriptors == null
+						? null : compiler.ir.passes.objects.IrTypeDescriptors.runtimeTypeFromStored(storedDescriptors,
+						name);
+					stored != null || declarations == null ? stored
+						: compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name);
+				},
+					generator.typeTest);
 			if (isInstance != null) {
 				build.irNatives = isInstance.natives;
 				var keptFn = reuseOrPut(isInstance.fn);
 				build.cached.push(keptFn);
 				isInstance = {natives: isInstance.natives, fn: keptFn};
 			}
-			if (declarations != null && keptDescriptors != null)
+			if (declarations != null && !lazySemantic && keptDescriptors != null)
 				keptDescriptors.keepIsInstance(nativesBeforeIsInstance, descriptors, declarations, generator.profile,
 					generator.facts, isInstance);
 		}

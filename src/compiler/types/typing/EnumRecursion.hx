@@ -94,7 +94,7 @@ class EnumRecursion {
 	/** The node of `key` ("enum:" or "value:" and a declaration's name), or null when no enum or value class has the name. */
 	function makeNode(key:String):Null<PayloadDependencyNode> {
 		if (StringTools.startsWith(key, "enum:")) {
-			var declaration = session.enumDecls.withoutReads().get(key.substr("enum:".length));
+			var declaration = session.enumDecls.entry(key.substr("enum:".length));
 			if (declaration == null) return null;
 			var arguments = [for (parameter in declaration.typeParameters)
 				TTypeParameter(DeclarationId.of(declaration.name), parameter)];
@@ -103,7 +103,7 @@ class EnumRecursion {
 				[for (constructor in declaration.cases) for (parameter in constructor.params)
 				session.representation.enumParameterType(declaration.typeParameters, parameter, instance)]);
 		}
-		var declaration = session.classDecls.withoutReads().get(key.substr("value:".length));
+		var declaration = session.classDecls.entry(key.substr("value:".length));
 		if (declaration == null) return null;
 		var arguments = [for (parameter in declaration.typeParameters)
 			TTypeParameter(DeclarationId.of(declaration.name), parameter)];

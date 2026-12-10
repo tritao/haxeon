@@ -83,6 +83,13 @@ class MemberAccess {
 		// A lookup of one member reads that member: its signature, which says whether it is there.
 		session.readMember(FactAspect.Signature, owner, name);
 		var members = table.get(owner);
+		if (members == null) {
+			var miss = session.signatures.onMiss;
+			if (miss != null) {
+				miss(owner);
+				members = table.get(owner);
+			}
+		}
 		return members == null ? null : members.get(name);
 	}
 

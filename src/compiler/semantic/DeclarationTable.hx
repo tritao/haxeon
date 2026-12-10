@@ -116,8 +116,7 @@ class DeclarationTable<T> {
 		return false;
 	}
 
-	/**
-	 * The declarations as a map, whose lookups read nothing: for an analysis whose answers are facts of their own (purity, never
+	/** The declarations as a map, whose lookups read nothing: for an analysis whose answers are facts of their own (purity, never
 	 * returns), and for the program's set-up.
 	 */
 	public function withoutReads():Map<String, T> {
@@ -126,6 +125,10 @@ class DeclarationTable<T> {
 			materializeAll();
 		return entries;
 	}
+
+	/** The declarations already materialized in this table, without triggering `onReadAll` or recording reads. */
+	public inline function loadedEntries():Map<String, T>
+		return entries;
 
 	public inline function set(name:String, value:T):Void
 		entries.set(name, value);
