@@ -628,7 +628,7 @@ class ModuleCanonicalizer {
 			methods: [
 				for (method in decl.methods)
 					canonicalAbstractMethod(method, decl.typeParameters, module, entry, locals, method.name, aliases,
-						bodyBuilder)
+					bodyBuilder)
 			],
 			values: decl.values == null ? null : [for (value in decl.values)
 				{
@@ -705,7 +705,7 @@ class ModuleCanonicalizer {
 			methods: [
 				for (method in interfaceDecl.methods)
 					canonicalInterfaceMethod(method, interfaceDecl.typeParameters, aliases, module, entry, locals,
-						bodyBuilder)
+					bodyBuilder)
 			],
 			span: interfaceDecl.span
 		};
@@ -1990,12 +1990,17 @@ class ModuleCanonicalizer {
 				| KDeclaredVariable | KDefaultArgument | KBreakExpression | KContinueExpression:
 			case KVariable:
 				var name = body.strings[body.exprArg0At(id)];
-				var imported = importedReference(name, locals, aliases);
-				var builtin = imported != null ? null : builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(name),
-					name, locals, aliases);
-				var span = body.exprSpanAt(id);
+				if (name.indexOf(".") < 0 && locals.get(name) == false)
+					return;
+				var first = compiler.core.QualifiedName.first(name);
+				var localState = locals.get(first);
+				var hasLocal = localState != null;
+				var imported = hasLocal ? null : resolveOptionalExpressionAlias(name, aliases);
+				var builtin = imported != null || hasLocal ? null : compiler.runtime.BuiltinMethods.staticOfPath(name);
 				var resolved = imported != null ? storedImport(name, imported, aliases,
-					span) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry, locals), aliases);
+					body.exprSpanAt(id)) : builtin != null ? builtin : stored(localState == true
+					? (module == entry && name == "main" ? "main" : module + "." + name) : name,
+					aliases);
 				if (resolved != name) {
 					p.ensureColumns();
 					var base = id * AstBody.EXPR_STRIDE;
@@ -2008,8 +2013,9 @@ class ModuleCanonicalizer {
 				if (qualifiedName != null) {
 					var imported = importedReference(qualifiedName, locals, aliases);
 					var storedPath = imported != null ? null : stored(qualifiedName, aliases);
-					var builtin = imported != null ? null : builtinStatic(
-						compiler.runtime.BuiltinMethods.staticOfPath(qualifiedName), qualifiedName, locals, aliases);
+					var builtin = imported != null
+						? null : builtinStatic(compiler.runtime.BuiltinMethods.staticOfPath(qualifiedName),
+						qualifiedName, locals, aliases);
 					var resolved:Null<String> = null;
 					if (imported != null)
 						resolved = storedImport(qualifiedName, imported, aliases, body.exprSpanAt(id));
@@ -2155,17 +2161,26 @@ class ModuleCanonicalizer {
 					patchColumnarExpr(p, body.poolAt(start + i), module, entry, locals, aliases, changes);
 				if (p.needsRebuild)
 					return;
-				if (builtinStatic(compiler.runtime.BuiltinMethods.staticReceiverOf(name), name, locals, aliases) != null) {
-					p.needsRebuild = true;
-					return;
+				var first = compiler.core.QualifiedName.first(name);
+				var localState = locals.get(first);
+				var resolved:String;
+				if (localState == false) {
+					resolved = stored(name, aliases);
+				} else {
+					var hasLocal = localState != null;
+					var imported = resolveOptionalExpressionAlias(name, aliases);
+					if (!hasLocal && imported == null
+						&& compiler.runtime.BuiltinMethods.staticReceiverOf(name) != null) {
+						p.needsRebuild = true;
+						return;
+					}
+					var builtin = imported != null
+						|| hasLocal ? null : compiler.runtime.BuiltinMethods.staticOfPath(name);
+					resolved = imported != null ? storedImport(name, imported, aliases,
+						body.exprSpanAt(id)) : builtin != null ? builtin : stored(localState == true
+						? (module == entry && name == "main" ? "main" : module + "." + name) : name,
+						aliases);
 				}
-				var local = locals.get(compiler.core.QualifiedName.first(name)) == false;
-				var imported = local ? null : resolveOptionalExpressionAlias(name, aliases);
-				var builtin = imported != null ? null : builtinStatic(
-					compiler.runtime.BuiltinMethods.staticOfPath(name), name, locals, aliases);
-				var resolved = imported != null ? storedImport(name, imported, aliases,
-					body.exprSpanAt(id)) : builtin != null ? builtin : stored(moduleMemberPath(name, module, entry,
-					locals), aliases);
 				if (resolved != name) {
 					var outInts = p.ensureInts();
 					var base = id * AstBody.EXPR_STRIDE;
@@ -2301,17 +2316,14 @@ class ModuleCanonicalizer {
 
 	static function columnarExpressionPath(body:AstBody, id:AstExprId, locals:LocalScope):Null<String> {
 		var cur = id;
-		var depth = 0;
-		while (body.exprKindAt(cur) == KMember) {
+		while (body.exprKindAt(cur) == KMember)
 			cur = body.exprArg0At(cur);
-			depth++;
-		}
 		if (body.exprKindAt(cur) != KVariable)
 			return null;
 		var root = body.strings[body.exprArg0At(cur)];
 		if (root == "this" || root == "super")
 			return null;
-		if (depth == 1 && !isUpperCase(root.charCodeAt(0)) && locals.exists(root))
+		if (!isUpperCase(root.charCodeAt(0)) && locals.exists(root))
 			return null;
 		return buildColumnarExpressionPath(body, id);
 	}
@@ -2319,7 +2331,8 @@ class ModuleCanonicalizer {
 	static function buildColumnarExpressionPath(body:AstBody, id:AstExprId):String {
 		return switch body.exprKindAt(id) {
 			case KVariable: body.strings[body.exprArg0At(id)];
-			case KMember: buildColumnarExpressionPath(body, body.exprArg0At(id)) + "." + body.strings[body.exprArg1At(id)];
+			case KMember: buildColumnarExpressionPath(body,
+				body.exprArg0At(id)) + "." + body.strings[body.exprArg1At(id)];
 			default: "";
 		};
 	}

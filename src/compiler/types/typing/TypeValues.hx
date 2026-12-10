@@ -3,6 +3,7 @@ package compiler.types.typing;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
+import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -16,13 +17,12 @@ import compiler.types.TypedAst.TypedExpression;
 class TypeValues {
 	/** The class `name` written as an expression. */
 	public static function classReference(name:String, span:SourceSpan):TypedExpression
-		return new TypedExpression(TClassRef(name), classType(TInstance(NominalKind.Class, DeclarationId.of(name), [])),
-			span);
+		return new TypedExpression(TClassRef(name), CompilerTypes.classValue(DeclarationId.of(name)), span);
 
 	/** The interface `name` written as an expression: a `Class<T>`, as in Haxe. */
 	public static function interfaceReference(name:String, span:SourceSpan):TypedExpression
 		return new TypedExpression(TClassRef(name),
-			classType(TInstance(NominalKind.Interface, DeclarationId.of(name), [])), span);
+			classType(CompilerTypes.bareInstance(NominalKind.Interface, DeclarationId.of(name))), span);
 
 	/** `String` written as an expression: `Class<String>`. */
 	public static function stringReference(span:SourceSpan):TypedExpression
@@ -30,10 +30,7 @@ class TypeValues {
 
 	/** The enum `name` written as an expression: `Enum<Name>`. */
 	public static function enumReference(name:String, span:SourceSpan):TypedExpression
-		return new TypedExpression(TClassRef(name),
-			TAbstract(DeclarationId.of(StdlibNames.ENUM), [TInstance(NominalKind.Enum, DeclarationId.of(name), [])],
-			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), [])),
-			span);
+		return new TypedExpression(TClassRef(name), CompilerTypes.enumValue(DeclarationId.of(name)), span);
 
 	/** `name`'s runtime descriptor, named where a value goes, typed `type`. */
 	public static function reference(name:String, type:CompilerType, span:SourceSpan):TypedExpression
@@ -54,12 +51,15 @@ class TypeValues {
 	/** `TypeValue<type>`: an abstract over the runtime's type descriptor, whatever the type. */
 	public static function typeValueType(type:CompilerType):CompilerType
 		return TAbstract(DeclarationId.of(StdlibNames.TYPE_VALUE), [type],
-			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), []));
+			CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR)));
 
 	/** `Class<instance>`: an abstract over the runtime's type descriptor, whatever the class. */
 	public static function classType(instance:CompilerType):CompilerType
-		return TAbstract(DeclarationId.of(StdlibNames.CLASS), [instance],
-			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), []));
+		return switch instance {
+			case TInstance(NominalKind.Class, decl, args) if (args.length == 0): CompilerTypes.classValue(decl);
+			default: TAbstract(DeclarationId.of(StdlibNames.CLASS), [instance],
+				CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR)));
+		};
 
 	/**
 	 * The owner of `receiver`'s members: the class it names when it is a class named as a receiver (its statics'), else the

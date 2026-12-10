@@ -1114,7 +1114,8 @@ class Parser {
 				advance();
 				if (check(TokenKind.Comma) || check(TokenKind.RightParen)) {
 					var nameSpan = spanOf(nameToken);
-					exprStack.push(b.emitNamedArgument(name, b.emitVariable(name, nameSpan), spanFrom(colon, nameSpan)));
+					exprStack.push(b.emitNamedArgument(name, b.emitVariable(name, nameSpan),
+						spanFrom(colon, nameSpan)));
 					continue;
 				}
 				lambdaPath.pushArgument(callee, exprStack.length - mark);
@@ -1209,20 +1210,26 @@ class Parser {
 		try {
 			if (match(TokenKind.LeftBrace)) {
 				var bodyStart = position;
-				while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
-					var statementStart = position, statementLambdas = lambdaMark(), stmtMark = stmtStack.length,
-						bMark = b.mark();
-					try
-						parseStatements()
-					catch (error:CompileError) {
-						if (!recovering)
-							throw error;
-						rewindLambdas(statementLambdas);
-						stmtStack.truncate(stmtMark);
-						b.rewind(bMark);
-						recordRecoveryDiagnostic(error.diagnostic);
-						stmtStack.push(b.emitErrorStmt(error.diagnostic.span));
-						synchronizeStatement(bodyStart, statementStart);
+				if (!recovering) {
+					while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof))
+						parseStatements();
+				} else {
+					while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
+						var statementStart = position,
+							statementLambdas = lambdaMark(),
+							stmtMark = stmtStack.length,
+							bMark = b.pushMark();
+						try {
+							parseStatements();
+							b.dropMark(bMark);
+						} catch (error:CompileError) {
+							rewindLambdas(statementLambdas);
+							stmtStack.truncate(stmtMark);
+							b.rewindMark(bMark);
+							recordRecoveryDiagnostic(error.diagnostic);
+							stmtStack.push(b.emitErrorStmt(error.diagnostic.span));
+							synchronizeStatement(bodyStart, statementStart);
+						}
 					}
 				}
 				end = spanOf(consume(TokenKind.RightBrace));
@@ -1264,6 +1271,7 @@ class Parser {
 		activeBuilder = prevBuilder;
 		for (s in body.decode())
 			target.push(s);
+		body.release();
 	}
 
 	function parseFunctionDeclaration(start:SourceSpan, name:String, allowMissingReturn:Bool, isStatic:Bool,
@@ -2169,9 +2177,17 @@ class Parser {
 				savedLambdas = lambdaMark(),
 				savedMark = b.pushMark(),
 				target = parseOr();
-			if (match(TokenKind.Increment) || match(TokenKind.Decrement)) {
+			var nextKind = kindOf(current());
+			if (nextKind == TokenKind.Semicolon) {
+				advance();
 				b.dropMark(savedMark);
-				var delta = kindOf(previous()) == TokenKind.Increment ? 1 : -1,
+				var end = spanOf(previous());
+				return b.emitExpressionStmt(target, b.exprSpanAt(target).merge(end));
+			}
+			if (nextKind == TokenKind.Increment || nextKind == TokenKind.Decrement) {
+				advance();
+				b.dropMark(savedMark);
+				var delta = nextKind == TokenKind.Increment ? 1 : -1,
 					end = spanOf(consume(TokenKind.Semicolon));
 				return switch b.exprKindAt(target) {
 					case KVariable:
@@ -2180,19 +2196,47 @@ class Parser {
 						"Increment target must be a variable", b.exprSpanAt(target)));
 				};
 			}
-			var shiftKind = shiftAssignmentKind();
-			if (shiftKind > 0) {
-				advance();
-				advance();
-				if (shiftKind == 10 || shiftKind == 11)
+			var assignmentKind = switch nextKind {
+				case Assign:
 					advance();
-				if (shiftKind == 11)
+					0;
+				case PlusAssign:
 					advance();
-			}
-			var assignmentKind = shiftKind > 0 ? shiftKind : match(TokenKind.Assign) ? 0 : match(TokenKind.PlusAssign)
-				? 1 : match(TokenKind.MinusAssign) ? 2 : match(TokenKind.StarAssign) ? 3 : match(TokenKind.SlashAssign)
-				? 4 : match(TokenKind.PercentAssign) ? 5 : match(TokenKind.AndAssign) ? 6 : match(TokenKind.OrAssign)
-				? 7 : match(TokenKind.XorAssign) ? 8 : -1;
+					1;
+				case MinusAssign:
+					advance();
+					2;
+				case StarAssign:
+					advance();
+					3;
+				case SlashAssign:
+					advance();
+					4;
+				case PercentAssign:
+					advance();
+					5;
+				case AndAssign:
+					advance();
+					6;
+				case OrAssign:
+					advance();
+					7;
+				case XorAssign:
+					advance();
+					8;
+				case TokenKind.Less | TokenKind.Greater:
+					var shiftKind = shiftAssignmentKind();
+					if (shiftKind > 0) {
+						advance();
+						advance();
+						if (shiftKind == 10 || shiftKind == 11)
+							advance();
+						if (shiftKind == 11)
+							advance();
+					}
+					shiftKind;
+				default: -1;
+			};
 			if (assignmentKind >= 0) {
 				b.dropMark(savedMark);
 				var value = parseAnchoredExpr(assignedStep(target)), end = expressionEndCol(value);
@@ -2217,18 +2261,18 @@ class Parser {
 						case 11: b.emitBinary(KUnsignedShiftRight, target, value, operationSpan);
 						default: b.emitBinary(KBitXor, target, value, operationSpan);
 					},
-					targetSpan = b.exprSpanAt(target),
-					assignment:AstStmtId = switch b.exprKindAt(target) {
-						case KVariable: b.emitAssignment(b.stringAt(b.exprArg0At(target)), assigned,
-							targetSpan.merge(end), assignmentKind != 0);
-						case KIndex: b.emitIndexAssignment(b.exprArg0At(target), b.exprArg1At(target), assigned,
-							targetSpan.merge(end));
-						case KMember: b.emitFieldAssignment(b.exprArg0At(target), b.stringAt(b.exprArg1At(target)),
-							assigned, targetSpan.merge(end));
-						default:
-							throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
-								"Assignment target must be a variable, field, or array element", targetSpan));
-					};
+						targetSpan = b.exprSpanAt(target),
+						assignment:AstStmtId = switch b.exprKindAt(target) {
+					case KVariable: b.emitAssignment(b.stringAt(b.exprArg0At(target)), assigned,
+						targetSpan.merge(end), assignmentKind != 0);
+					case KIndex: b.emitIndexAssignment(b.exprArg0At(target), b.exprArg1At(target), assigned,
+						targetSpan.merge(end));
+					case KMember: b.emitFieldAssignment(b.exprArg0At(target), b.stringAt(b.exprArg1At(target)),
+						assigned, targetSpan.merge(end));
+					default:
+						throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
+							"Assignment target must be a variable, field, or array element", targetSpan));
+				};
 				if (bindings == null || bindings.length == 0)
 					return assignment;
 				bindings.push(assignment);
@@ -2600,7 +2644,9 @@ class Parser {
 		var savedExprLen = exprStack.length;
 		try {
 			var id = parseExpr();
-			var result = b.finish(0, 0).decodeExpression(id);
+			var tmpBody = b.finish(0, 0);
+			var result = tmpBody.decodeExpression(id);
+			tmpBody.release();
 			stmtStack.truncate(savedStmtLen);
 			exprStack.truncate(savedExprLen);
 			activeBuilder = prevBuilder;
@@ -3061,7 +3107,7 @@ class Parser {
 			target = AssignmentTarget.stabilizeColumnar(b, target, span, temporaries, bindings);
 			return assignmentValueCol(b, bindings,
 				storeTo(target, b.emitBinary(KAdd, target, b.emitIntLiteral(delta, start), span), span,
-					"Prefix increment target must be a variable, field, or array element", true),
+				"Prefix increment target must be a variable, field, or array element", true),
 				span);
 		}
 		if (match(TokenKind.Integer)) {
@@ -3592,6 +3638,7 @@ class Parser {
 				continue;
 			}
 			var saved = position,
+				startKind = kindOf(current()),
 				savedLambdas = lambdaMark(),
 				savedBody = b.pushMark(),
 				savedStmtLen = stmtStack.length,
@@ -3603,6 +3650,13 @@ class Parser {
 				var sCount = stmtStack.length - mark;
 				var sStart = b.pushPoolStmts(stmtStack, mark);
 				return b.emitBlockExpression(sStart, sCount, candidate, start.merge(end));
+			}
+			if (candidate != AstExprId.NONE && (startKind == TokenKind.Identifier || startKind == TokenKind.This)
+				&& b.exprKindAt(candidate) != KAssignmentValue && b.exprKindAt(candidate) != KPostfixIncrement
+				&& match(TokenKind.Semicolon)) {
+				b.dropMark(savedBody);
+				stmtStack.push(b.emitExpressionStmt(candidate, b.exprSpanAt(candidate).merge(spanOf(previous()))));
+				continue;
 			}
 			position = saved;
 			rewindLambdas(savedLambdas);
@@ -3668,9 +3722,9 @@ class Parser {
 				if (trueResult == null || falseResult == null)
 					return null;
 				{
-					start: stmtsStart,
-					count: stmtsCount - 1,
-					result: b.emitConditional(b.stmtArg0At(last), blockResultExpressionCol(b, trueResult),
+					start:stmtsStart,
+						count:stmtsCount - 1,
+						result:b.emitConditional(b.stmtArg0At(last), blockResultExpressionCol(b, trueResult),
 						blockResultExpressionCol(b, falseResult), b.stmtSpanAt(last))
 				};
 			default: null;
@@ -3967,6 +4021,7 @@ class Parser {
 				continue;
 			}
 			var saved = position,
+				startKind = kindOf(current()),
 				savedLambdas = lambdaMark(),
 				savedBody = b.pushMark(),
 				savedStmtLen = stmtStack.length,
@@ -3979,6 +4034,12 @@ class Parser {
 						return result;
 					var sCount = stmtStack.length - mark, sStart = b.pushPoolStmts(stmtStack, mark);
 					return b.emitBlockExpression(sStart, sCount, result, start.merge(b.exprSpanAt(result)));
+				}
+				if ((startKind == TokenKind.Identifier || startKind == TokenKind.This)
+					&& b.exprKindAt(result) != KAssignmentValue && b.exprKindAt(result) != KPostfixIncrement) {
+					b.dropMark(savedBody);
+					stmtStack.push(b.emitExpressionStmt(result, b.exprSpanAt(result).merge(spanOf(previous()))));
+					continue;
 				}
 				position = saved;
 				rewindLambdas(savedLambdas);

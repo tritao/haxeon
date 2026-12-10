@@ -17,20 +17,21 @@ class IterationProtocol {
 		var fields:Array<AnonymousField> = name == "Iterator" ? [
 			{
 				name: "hasNext",
-				type: TFunction([], TBool, []),
+				type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, TBool, CompilerTypes.EMPTY_FLAGS),
 				optional: false,
 				isFinal: true
 			},
 			{
 				name: "next",
-				type: TFunction([], element, []),
+				type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, element, CompilerTypes.EMPTY_FLAGS),
 				optional: false,
 				isFinal: true
 			}
 		] : [
 			{
 				name: "iterator",
-				type: TFunction([], contract("Iterator", element), []),
+				type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, contract("Iterator", element),
+					CompilerTypes.EMPTY_FLAGS),
 				optional: false,
 				isFinal: true
 			}
@@ -127,21 +128,41 @@ class IterationProtocol {
 		switch type {
 			case TArray(element):
 				if (name == "iterator")
-					return {type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, CompilerTypes.iterator(element),
-						CompilerTypes.EMPTY_FLAGS), owner: null};
+					return {
+						type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, CompilerTypes.iterator(element),
+							CompilerTypes.EMPTY_FLAGS),
+						owner: null
+					};
 				if (name == "keyValueIterator")
-					return {type: TFunction([], keyValueContract("KeyValueIterator", TInt, element), []), owner: null};
+					return {
+						type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES,
+							keyValueContract("KeyValueIterator", TInt, element), CompilerTypes.EMPTY_FLAGS),
+						owner: null
+					};
 			case TMap(key, element):
 				if (name == "iterator")
-					return {type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, CompilerTypes.iterator(element),
-						CompilerTypes.EMPTY_FLAGS), owner: null};
+					return {
+						type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, CompilerTypes.iterator(element),
+							CompilerTypes.EMPTY_FLAGS),
+						owner: null
+					};
 				if (name == "keyValueIterator")
-					return {type: TFunction([], keyValueContract("KeyValueIterator", key, element), []), owner: null};
+					return {
+						type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES,
+							keyValueContract("KeyValueIterator", key, element), CompilerTypes.EMPTY_FLAGS),
+						owner: null
+					};
 			case TIterator(element):
 				if (name == "hasNext")
-					return {type: TFunction([], TBool, []), owner: null};
+					return {
+						type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, TBool, CompilerTypes.EMPTY_FLAGS),
+						owner: null
+					};
 				if (name == "next")
-					return {type: TFunction([], element, []), owner: null};
+					return {
+						type: CompilerTypes.fn(CompilerTypes.EMPTY_TYPES, element, CompilerTypes.EMPTY_FLAGS),
+						owner: null
+					};
 			case TAnonymous(_, fields):
 				for (field in fields)
 					if (field.name == name && !field.optional)

@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.types.typing.NullSafety.NullSafetyUse;
@@ -111,15 +112,16 @@ class ExpressionTyper {
 		if (expectedType != null && session.monomorphs.active())
 			expectedType = compiler.types.Monomorphs.expectation(expectedType);
 		var span = body.exprSpanAt(id);
-		return switch body.exprKindAt(id) {
+		var kind = body.exprKindAt(id);
+		return switch kind {
 			case KAnnotatedExpression:
 				var meta = AstBody.decodeScopeMetadata(body.exprArg0At(id));
 				var innerId:AstExprId = body.exprArg1At(id);
 				if (meta == NullableOnly && body.exprKindAt(innerId) == KConditional) {
 					var condId:AstExprId = body.exprArg0At(innerId);
 					if (body.exprKindAt(condId) == KEqual && body.exprKindAt(body.exprArg1At(condId)) == KNullLiteral
-						&& !StructurePatterns.keepsNullBranch(
-							b.exprTypeAt(typeColumnarExpressionId(body, body.exprArg0At(condId), scope))))
+						&& !StructurePatterns.keepsNullBranch(b.exprTypeAt(typeColumnarExpressionId(body,
+						body.exprArg0At(condId), scope))))
 						return typeColumnarExpressionId(body, body.exprAuxAt(innerId), scope, expectedType,
 							inferDynamicLambdaResult);
 				}
@@ -240,12 +242,12 @@ class ExpressionTyper {
 				var loweredElement = bodyTyper.lowerType(body.typeAt(body.exprArg0At(id)), span);
 				if (!(b.exprKindAt(lenId) == KIntLiteral && b.exprArg0At(lenId) == 0))
 					callResolver.checkNewArrayElements(loweredElement, span);
-				b.emitNewArrayId(loweredElement, lenId, TArray(loweredElement), span);
+				b.emitNewArrayId(loweredElement, lenId, CompilerTypes.array(loweredElement), span);
 			case KNewMap:
 				var loweredKey = bodyTyper.lowerType(body.typeAt(body.exprArg0At(id)), span),
 					loweredValue = bodyTyper.lowerType(body.typeAt(body.exprArg1At(id)), span);
 				DeclaredConformance.requireMapRuntime(session, loweredKey, loweredValue, span);
-				b.emitNewMapId(loweredKey, loweredValue, TMap(loweredKey, loweredValue), span);
+				b.emitNewMapId(loweredKey, loweredValue, CompilerTypes.map(loweredKey, loweredValue), span);
 			case KCheckType:
 				var targetType = bodyTyper.lowerType(body.typeAt(body.exprArg1At(id)), span);
 				var vId = typeColumnarExpressionId(body, body.exprArg0At(id), scope, targetType);
@@ -279,12 +281,12 @@ class ExpressionTyper {
 				else
 					b.encodeExpr(negateTyped(b.decodeExpr(vId), span, scope));
 			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
-				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual
-				if (body.exprKindAt(body.exprArg0At(id)) != KHexBitsLiteral
-					&& body.exprKindAt(body.exprArg1At(id)) != KHexBitsLiteral):
+				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual:
 				var leftId:AstExprId = body.exprArg0At(id);
 				var rightId:AstExprId = body.exprArg1At(id);
-				switch body.exprKindAt(id) {
+				if (body.exprKindAt(leftId) == KHexBitsLiteral || body.exprKindAt(rightId) == KHexBitsLiteral)
+					typeExpressionInId(body.decodeExpression(id), scope, expectedType, inferDynamicLambdaResult);
+				else switch kind {
 					case KAdd:
 						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
 							typeColumnarExpressionId(body, rightId, scope), scope, KAdd, span, expectedType);
@@ -354,14 +356,14 @@ class ExpressionTyper {
 			case KObjectLiteral:
 				typeColumnarObjectLiteralId(body, id, scope, expectedType);
 			case KAnd | KOr:
-				var isAnd = body.exprKindAt(id) == KAnd;
+				var isAnd = kind == KAnd;
 				var lId = ConversionResolver.boolValueId(typeColumnarExpressionId(body, body.exprArg0At(id), scope),
 					bodyTyper, Operand(span));
 				if (!sameType(b.exprTypeAt(lId), TBool))
 					fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical operators require Bool operands", span);
 				var rightScope = FlowAnalysis.narrowedScopeId(scope, b, lId, isAnd, session.isPureCall);
-				var rId = ConversionResolver.boolValueId(
-					typeColumnarExpressionId(body, body.exprArg1At(id), rightScope), bodyTyper, Operand(span));
+				var rId = ConversionResolver.boolValueId(typeColumnarExpressionId(body, body.exprArg1At(id),
+					rightScope), bodyTyper, Operand(span));
 				if (!sameType(b.exprTypeAt(rId), TBool))
 					fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical operators require Bool operands", span);
 				b.emitBinary(isAnd ? KAnd : KOr, lId, rId, TBool, span);
@@ -407,6 +409,15 @@ class ExpressionTyper {
 					return b.emitIndexIds(arrId, idxId, elem, span);
 				return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), b.decodeExpr(idxId),
 					body.decodeExpression(arrExprId), body.decodeExpression(offsetExprId), span, scope));
+			case TMap(key, value):
+				DeclaredConformance.requireMapRuntime(session, key, value, span);
+				var idxId = typeColumnarExpressionId(body, offsetExprId, scope);
+				var typedKeyId = bodyTyper.coerceId(idxId, key, "map key", DiagnosticCode.ASSIGNMENT_OR_BINDING,
+					ParameterOf("get", "k"));
+				var entry = FlowAnalysis.mapEntryPlaceId(b, arrId, typedKeyId, scope.places, false);
+				var refined = entry == null ? null : scope.resolveExpression(entry);
+				var resType = refined != null ? refined : CompilerTypes.nullable(value);
+				return b.emitMapGetIds(arrId, typedKeyId, resType, span);
 			default:
 		}
 		return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), null, body.decodeExpression(arrExprId),
@@ -422,7 +433,7 @@ class ExpressionTyper {
 			bodyTyper, Operand(span));
 		if (!b.exprTypeAt(sId).match(TInt) || !b.exprTypeAt(eId).match(TInt))
 			fail(DiagnosticCode.INDEX_OR_ITERATION, "Range bounds must be Int values", span);
-		return b.emitRangeId(sId, eId, TIterator(TInt), span);
+		return b.emitRangeId(sId, eId, CompilerTypes.ITERATOR_INT, span);
 	}
 
 	function typeColumnarCastId(body:AstBody, id:AstExprId, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
@@ -481,7 +492,7 @@ class ExpressionTyper {
 				contextualType = bodyTyper.contextualColumnarExpressionType(body, falseExprId, falseScope);
 			if (contextualType != null && !isNullable(contextualType) && !contextualType.match(TNull)
 				&& (containsNullLiteralColumnar(body, trueExprId) || containsNullLiteralColumnar(body, falseExprId)))
-				contextualType = TNullable(contextualType);
+				contextualType = CompilerTypes.nullable(contextualType);
 		}
 		var earlyFalseId:TypedExprId = TypedExprId.NONE;
 		if (contextualType == null && isEmptyLiteralColumnar(body, trueExprId)) {
@@ -493,7 +504,7 @@ class ExpressionTyper {
 		var trueId = typeColumnarExpressionId(body, trueExprId, trueScope, contextualType),
 			trueType = b.exprTypeAt(trueId),
 			branchExpected = expectedType == null && !trueType.match(TNull) && !trueType.match(TNever)
-				? (containsNullLiteralColumnar(body, falseExprId) ? CompilerType.TNullable(trueType) : trueType)
+				? (containsNullLiteralColumnar(body, falseExprId) ? CompilerTypes.nullable(trueType) : trueType)
 				: expectedType,
 			falseId = earlyFalseId != TypedExprId.NONE ? earlyFalseId : typeColumnarExpressionId(body, falseExprId,
 				falseScope, branchExpected),
@@ -527,39 +538,39 @@ class ExpressionTyper {
 					return b.emitArrayLiteralIds(start, count, expectedType, span);
 				default:
 			}
-		else if (countSrc > 0) {
-			var mark = b.markExprs();
-			var elementType:Null<CompilerType> = null;
-			for (i in 0...countSrc) {
-				var vId = typeColumnarExpressionId(body, body.poolAt(startSrc + i), scope,
-					(elementType != null && elementType.match(TNull)) ? null : elementType);
-				var vt = b.exprTypeAt(vId);
-				var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
-				if (joined == null) {
-					b.exprStack.truncate(mark);
-					fail(DiagnosticCode.TYPE_CONSTRAINT,
-						"Array elements have incompatible types; use Array<Dynamic> for a mixed-type array",
-						b.exprSpanAt(vId));
+				else if (countSrc > 0) {
+				var mark = b.markExprs();
+				var elementType:Null<CompilerType> = null;
+				for (i in 0...countSrc) {
+					var vId = typeColumnarExpressionId(body, body.poolAt(startSrc + i), scope,
+						(elementType != null && elementType.match(TNull)) ? null : elementType);
+					var vt = b.exprTypeAt(vId);
+					var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
+					if (joined == null) {
+						b.exprStack.truncate(mark);
+						fail(DiagnosticCode.TYPE_CONSTRAINT,
+							"Array elements have incompatible types; use Array<Dynamic> for a mixed-type array",
+							b.exprSpanAt(vId));
+					}
+					elementType = joined;
+					b.pushExpr(vId);
 				}
-				elementType = joined;
-				b.pushExpr(vId);
+				if (elementType != null) {
+					if (elementType.match(TNull)) {
+						var variable = session.monomorphs.create("the element type of this array of nulls", span);
+						if (variable != null)
+							elementType = TNullable(variable);
+					}
+					for (i in mark...b.exprStack.length) {
+						var rawId = b.exprStack[i];
+						b.exprStack[i] = bodyTyper.coerceId(rawId, elementType, "array element",
+							DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
+					}
+					var count = b.exprStack.length - mark;
+					var start = b.commitExprs(mark);
+					return b.emitArrayLiteralIds(start, count, CompilerTypes.array(elementType), span);
+				}
 			}
-			if (elementType != null) {
-				if (elementType.match(TNull)) {
-					var variable = session.monomorphs.create("the element type of this array of nulls", span);
-					if (variable != null)
-						elementType = TNullable(variable);
-				}
-				for (i in mark...b.exprStack.length) {
-					var rawId = b.exprStack[i];
-					b.exprStack[i] = bodyTyper.coerceId(rawId, elementType, "array element",
-						DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
-				}
-				var count = b.exprStack.length - mark;
-				var start = b.commitExprs(mark);
-				return b.emitArrayLiteralIds(start, count, TArray(elementType), span);
-			}
-		}
 		return b.encodeExpr(typeArrayLiteral(body.decodeExpressions(startSrc, countSrc), span, scope, expectedType));
 	}
 
@@ -675,7 +686,7 @@ class ExpressionTyper {
 		}
 		DeclaredConformance.requireMapRuntime(session, keyType, valueType, span);
 		var pairsStart = countSrc == 0 ? 0 : b.commitExprs(mark);
-		return b.emitMapLiteralIds(pairsStart, countSrc, TMap(keyType, valueType), span);
+		return b.emitMapLiteralIds(pairsStart, countSrc, CompilerTypes.map(keyType, valueType), span);
 	}
 
 	function typeColumnarNewId(body:AstBody, id:AstExprId, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
@@ -721,7 +732,8 @@ class ExpressionTyper {
 					var argStart = b.commitExprs(mark);
 					var implicitCtor = !hasCtor
 						&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(decl);
-					var resType:CompilerType = TInstance(NominalKind.Class, DeclarationId.of(typeName), []);
+					var resType:CompilerType = CompilerTypes.bareInstance(NominalKind.Class,
+						DeclarationId.of(typeName));
 					var resId = b.emitNewIds(typeName, hasCtor || implicitCtor, argStart, expectedCount, resType, span);
 					if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 						session.invalidateUnknownCall(scope);
@@ -862,12 +874,12 @@ class ExpressionTyper {
 				var loweredElement = bodyTyper.lowerType(element, span);
 				if (!(b.exprKindAt(lenId) == KIntLiteral && b.exprArg0At(lenId) == 0))
 					callResolver.checkNewArrayElements(loweredElement, span);
-				b.emitNewArrayId(loweredElement, lenId, TArray(loweredElement), span);
+				b.emitNewArrayId(loweredElement, lenId, CompilerTypes.array(loweredElement), span);
 			case NewMap(key, value, span):
 				var loweredKey = bodyTyper.lowerType(key, span),
 					loweredValue = bodyTyper.lowerType(value, span);
 				DeclaredConformance.requireMapRuntime(session, loweredKey, loweredValue, span);
-				b.emitNewMapId(loweredKey, loweredValue, TMap(loweredKey, loweredValue), span);
+				b.emitNewMapId(loweredKey, loweredValue, CompilerTypes.map(loweredKey, loweredValue), span);
 			case Cast(value, target, span):
 				typeCastId(value, target, span, scope, expectedType);
 			case CheckType(value, type, span):
@@ -1050,7 +1062,7 @@ class ExpressionTyper {
 				contextualType = bodyTyper.contextualExpressionType(whenFalse, falseScope);
 			if (contextualType != null && !isNullable(contextualType) && !contextualType.match(TNull)
 				&& (containsNullLiteral(whenTrue) || containsNullLiteral(whenFalse)))
-				contextualType = TNullable(contextualType);
+				contextualType = CompilerTypes.nullable(contextualType);
 		}
 		var earlyFalseId:TypedExprId = TypedExprId.NONE;
 		if (contextualType == null && isEmptyLiteral(whenTrue)) {
@@ -1062,7 +1074,7 @@ class ExpressionTyper {
 		var trueId = typeExpressionId(whenTrue, trueScope, contextualType),
 			trueType = b.exprTypeAt(trueId),
 			branchExpected = expectedType == null && !trueType.match(TNull) && !trueType.match(TNever)
-				? (containsNullLiteral(whenFalse) ? CompilerType.TNullable(trueType) : trueType) : expectedType,
+				? (containsNullLiteral(whenFalse) ? CompilerTypes.nullable(trueType) : trueType) : expectedType,
 			falseId = earlyFalseId != TypedExprId.NONE ? earlyFalseId : typeExpressionId(whenFalse, falseScope,
 				branchExpected),
 			resultType = expectedType == null ? commonConditionalType(trueType, b.exprTypeAt(falseId)) : expectedType;
@@ -1234,7 +1246,7 @@ class ExpressionTyper {
 		var eId = ConversionResolver.plainValueId(typeExpressionId(rangeEnd, scope, TInt), bodyTyper, Operand(span));
 		if (!b.exprTypeAt(sId).match(TInt) || !b.exprTypeAt(eId).match(TInt))
 			fail(DiagnosticCode.INDEX_OR_ITERATION, "Range bounds must be Int values", span);
-		return b.emitRangeId(sId, eId, TIterator(TInt), span);
+		return b.emitRangeId(sId, eId, CompilerTypes.ITERATOR_INT, span);
 	}
 
 	function typeNewId(typeName:String, arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
@@ -1278,7 +1290,8 @@ class ExpressionTyper {
 					var argStart = b.commitExprs(mark);
 					var implicitCtor = !hasCtor
 						&& compiler.semantic.ImplicitConstructors.hasInstanceInitializers(decl);
-					var resType:CompilerType = TInstance(NominalKind.Class, DeclarationId.of(typeName), []);
+					var resType:CompilerType = CompilerTypes.bareInstance(NominalKind.Class,
+						DeclarationId.of(typeName));
 					var id = b.emitNewIds(typeName, hasCtor || implicitCtor, argStart, expectedCount, resType, span);
 					if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 						session.invalidateUnknownCall(scope);
@@ -1394,7 +1407,7 @@ class ExpressionTyper {
 		}
 		DeclaredConformance.requireMapRuntime(session, keyType, valueType, span);
 		var pairsStart = entries.length == 0 ? 0 : b.commitExprs(mark);
-		return b.emitMapLiteralIds(pairsStart, entries.length, TMap(keyType, valueType), span);
+		return b.emitMapLiteralIds(pairsStart, entries.length, CompilerTypes.map(keyType, valueType), span);
 	}
 
 	function typeArrayLiteralId(values:Array<AstExpression>, span:SourceSpan, scope:Scope,
@@ -1416,38 +1429,39 @@ class ExpressionTyper {
 					return b.emitArrayLiteralIds(start, count, expectedType, span);
 				default:
 			}
-		else if (values.length > 0) {
-			var mark = b.markExprs();
-			var elementType:Null<CompilerType> = null;
-			for (v in values) {
-				var vId = typeExpressionId(v, scope, (elementType != null && elementType.match(TNull)) ? null : elementType);
-				var vt = b.exprTypeAt(vId);
-				var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
-				if (joined == null) {
-					b.exprStack.truncate(mark);
-					fail(DiagnosticCode.TYPE_CONSTRAINT,
-						"Array elements have incompatible types; use Array<Dynamic> for a mixed-type array",
-						b.exprSpanAt(vId));
+				else if (values.length > 0) {
+				var mark = b.markExprs();
+				var elementType:Null<CompilerType> = null;
+				for (v in values) {
+					var vId = typeExpressionId(v, scope,
+						(elementType != null && elementType.match(TNull)) ? null : elementType);
+					var vt = b.exprTypeAt(vId);
+					var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
+					if (joined == null) {
+						b.exprStack.truncate(mark);
+						fail(DiagnosticCode.TYPE_CONSTRAINT,
+							"Array elements have incompatible types; use Array<Dynamic> for a mixed-type array",
+							b.exprSpanAt(vId));
+					}
+					elementType = joined;
+					b.pushExpr(vId);
 				}
-				elementType = joined;
-				b.pushExpr(vId);
+				if (elementType != null) {
+					if (elementType.match(TNull)) {
+						var variable = session.monomorphs.create("the element type of this array of nulls", span);
+						if (variable != null)
+							elementType = TNullable(variable);
+					}
+					for (i in mark...b.exprStack.length) {
+						var rawId = b.exprStack[i];
+						b.exprStack[i] = bodyTyper.coerceId(rawId, elementType, "array element",
+							DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
+					}
+					var count = b.exprStack.length - mark;
+					var start = b.commitExprs(mark);
+					return b.emitArrayLiteralIds(start, count, CompilerTypes.array(elementType), span);
+				}
 			}
-			if (elementType != null) {
-				if (elementType.match(TNull)) {
-					var variable = session.monomorphs.create("the element type of this array of nulls", span);
-					if (variable != null)
-						elementType = TNullable(variable);
-				}
-				for (i in mark...b.exprStack.length) {
-					var rawId = b.exprStack[i];
-					b.exprStack[i] = bodyTyper.coerceId(rawId, elementType, "array element",
-						DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
-				}
-				var count = b.exprStack.length - mark;
-				var start = b.commitExprs(mark);
-				return b.emitArrayLiteralIds(start, count, TArray(elementType), span);
-			}
-		}
 		return b.encodeExpr(typeArrayLiteral(values, span, scope, expectedType));
 	}
 
@@ -2740,7 +2754,7 @@ class ExpressionTyper {
 		var expectedMap = mapExpectation(expectedType);
 		if (values.length == 0 && expectedMap != null) {
 			DeclaredConformance.requireMapRuntime(session, expectedMap.key, expectedMap.value, span);
-			return new TypedExpression(TMapLiteral([]), TMap(expectedMap.key, expectedMap.value), span);
+			return new TypedExpression(TMapLiteral([]), CompilerTypes.map(expectedMap.key, expectedMap.value), span);
 		}
 		// In a Dynamic context the literal is an Array<Dynamic>, its elements typed as Dynamic, as Haxe types it: on HashLink
 		// `var a:Dynamic = [1, 2]` holds Dynamic elements, so `a[4] = 5` leaves nulls and `a[0] = "x"` stores a String.
@@ -2786,7 +2800,7 @@ class ExpressionTyper {
 			for (value in typedValues)
 				bodyTyper.coerce(value, elementType, "array element", DiagnosticCode.TYPE_CONSTRAINT, ArrayItem)
 		];
-		return new TypedExpression(TArrayLiteral(typedValues), TArray(elementType), span);
+		return new TypedExpression(TArrayLiteral(typedValues), CompilerTypes.array(elementType), span);
 	}
 
 	public function typeMapLiteral(entries:Array<AstMapEntry>, span:SourceSpan, scope:Scope,
@@ -2826,7 +2840,7 @@ class ExpressionTyper {
 		if (keyType == null || valueType == null)
 			fail(DiagnosticCode.TYPE_CONSTRAINT, "An empty map literal requires an expected key and value type", span);
 		DeclaredConformance.requireMapRuntime(session, keyType, valueType, span);
-		return new TypedExpression(TMapLiteral(typedEntries), TMap(keyType, valueType), span);
+		return new TypedExpression(TMapLiteral(typedEntries), CompilerTypes.map(keyType, valueType), span);
 	}
 
 	/** `0...held.length`, the indices of the array a comprehension over `index => element` holds. */
@@ -3031,7 +3045,7 @@ class ExpressionTyper {
 			valueExpectation = expectedElement != null && (switch value {
 				case ArrayComprehension(_, _, _, _, _, true, _, _, _): true;
 				case _: false;
-			}) ? TArray(expectedElement) : expectedElement,
+			}) ? CompilerTypes.array(expectedElement) : expectedElement,
 				typedValue = bodyTyper.typeExpression(value, valueScope, valueExpectation),
 				flattenedElement = switch typedValue.expression {
 			case TArrayComprehension(_, _, _, _, _, true): bodyTyper.arrayElementType(typedValue.type, span);
@@ -3054,7 +3068,7 @@ class ExpressionTyper {
 			typedValue = bodyTyper.coerce(typedValue, elementType, "array comprehension value",
 				DiagnosticCode.TYPE_CONSTRAINT, ArrayItem);
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
-			var resultType = TArray(elementType),
+			var resultType = CompilerTypes.array(elementType),
 				resultName = new TypedLocal("$comprehension-result:" + span.start);
 			var result = new TypedExpression(TLocal(resultName), resultType, span);
 			var append:TypedStatement = TExpression(new TypedExpression(TCollectionCall(result, "push", [typedValue]),
@@ -3074,7 +3088,7 @@ class ExpressionTyper {
 		return new TypedExpression(walk == null ? TArrayComprehension(keyBinding.local, null, typedIterable,
 			typedCondition, typedValue, flattened) : TArrayComprehension(walk.bindsKey ? keyBinding.local : null,
 			walk.bindsKey ? valueLocal : keyBinding.local, walk.map, typedCondition, typedValue, flattened),
-			TArray(elementType), span, false, map);
+			CompilerTypes.array(elementType), span, false, map);
 	}
 
 	public function typeMapComprehension(keyName:String, valueName:Null<String>, iterable:AstExpression,
@@ -3195,7 +3209,7 @@ class ExpressionTyper {
 			ParameterOf("set", "v"));
 		DeclaredConformance.requireMapRuntime(session, resultKey, resultValue, span);
 		if (IterationProtocol.structuralIterator(typedIterable.type)) {
-			var resultType = TMap(resultKey, resultValue),
+			var resultType = CompilerTypes.map(resultKey, resultValue),
 				resultName = new TypedLocal("$comprehension-result:" + span.start);
 			var result = new TypedExpression(TLocal(resultName), resultType, span);
 			return structuralComprehension(typedIterable, keyBinding.local, typedCondition,
@@ -3207,7 +3221,7 @@ class ExpressionTyper {
 			typedCondition,
 			typedKey, typedValue) : TMapComprehension(walk.bindsKey ? keyBinding.local : null,
 			walk.bindsKey ? valueLocal : keyBinding.local, walk.map, typedCondition, typedKey, typedValue),
-			TMap(resultKey, resultValue), span);
+			CompilerTypes.map(resultKey, resultValue), span);
 	}
 
 	function structuralComprehension(iterable:TypedExpression, item:TypedLocal, condition:Null<TypedExpression>,
@@ -3309,14 +3323,15 @@ class ExpressionTyper {
 		var loweredElement = bodyTyper.lowerType(element, span);
 		if (!typedLength.expression.match(TIntLiteral(0)))
 			callResolver.checkNewArrayElements(loweredElement, span);
-		return new TypedExpression(TNewArray(loweredElement, typedLength), TArray(loweredElement), span);
+		return new TypedExpression(TNewArray(loweredElement, typedLength), CompilerTypes.array(loweredElement), span);
 	}
 
 	public function typeNewMap(key:AstType, value:AstType, span:SourceSpan):TypedExpression {
 		var loweredKey = bodyTyper.lowerType(key, span),
 			loweredValue = bodyTyper.lowerType(value, span);
 		DeclaredConformance.requireMapRuntime(session, loweredKey, loweredValue, span);
-		return new TypedExpression(TNewMap(loweredKey, loweredValue), TMap(loweredKey, loweredValue), span);
+		return new TypedExpression(TNewMap(loweredKey, loweredValue), CompilerTypes.map(loweredKey, loweredValue),
+			span);
 	}
 
 	public function typeSwitchExpression(expression:AstExpression, cases:Array<AstSwitchExpressionCase>,
@@ -3578,7 +3593,7 @@ class ExpressionTyper {
 					default: true;
 				})
 					&& (containsNullLiteral(whenTrue) || containsNullLiteral(whenFalse)))
-					contextualType = TNullable(contextualType);
+					contextualType = CompilerTypes.nullable(contextualType);
 		}
 		// An empty literal takes its type from the other branch, whichever side it is on.
 		var earlyFalse:Null<TypedExpression> = null;
@@ -3600,7 +3615,7 @@ class ExpressionTyper {
 			}) && (switch (typedTrue.type) {
 			case TNever: false;
 			default: true;
-		}) ? (containsNullLiteral(whenFalse) ? CompilerType.TNullable(typedTrue.type) : typedTrue.type) : expectedType,
+		}) ? (containsNullLiteral(whenFalse) ? CompilerTypes.nullable(typedTrue.type) : typedTrue.type) : expectedType,
 			typedFalse = earlyFalse != null ? earlyFalse : bodyTyper.typeExpression(whenFalse, falseScope,
 			branchExpected),
 			resultType = expectedType == null ? commonConditionalType(typedTrue.type, typedFalse.type) : expectedType;
@@ -3621,7 +3636,7 @@ class ExpressionTyper {
 			return null;
 		return switch type {
 			case TNull | TNever: null;
-			default: branchesHoldNull && !isNullable(type) ? TNullable(type) : type;
+			default: branchesHoldNull && !isNullable(type) ? CompilerTypes.nullable(type) : type;
 		};
 	}
 
@@ -4151,9 +4166,9 @@ class ExpressionTyper {
 				return (switch (right) {
 					case TVoid: true;
 					default: false;
-				}) ? null : (isNullable(right) ? right : TNullable(right));
+				}) ? null : (isNullable(right) ? right : CompilerTypes.nullable(right));
 			case TNullable(inner) if (sameType(inner, right)):
-				return TNullable(inner);
+				return left;
 			default:
 		}
 		switch right {
@@ -4161,9 +4176,9 @@ class ExpressionTyper {
 				return (switch (left) {
 					case TVoid: true;
 					default: false;
-				}) ? null : (isNullable(left) ? left : TNullable(left));
+				}) ? null : (isNullable(left) ? left : CompilerTypes.nullable(left));
 			case TNullable(inner) if (sameType(left, inner)):
-				return TNullable(inner);
+				return right;
 			default:
 		}
 		// The first branch's type wins when the second fits it, as Haxe's `unify_min` keeps it: of two function types that

@@ -1258,7 +1258,8 @@ class TypeRepresentation {
 
 	/** Each of `parameters` of `owner` as itself. */
 	static function ownParameters(owner:String, parameters:Array<String>):Map<String, CompilerType>
-		return [for (parameter in parameters) parameter => CompilerTypes.typeParameter(DeclarationId.of(owner), parameter)];
+		return [for (parameter in parameters) parameter => CompilerTypes.typeParameter(DeclarationId.of(owner),
+			parameter)];
 
 	/** The class that declares the instance field `name` of `receiver`: its class, or the nearest base that has it. */
 	function fieldOwner(receiver:CompilerType, name:String):Null<String> {
@@ -1361,8 +1362,8 @@ class TypeRepresentation {
 		};
 		if (AstPredicates.isNullableArgument(argument) && !alreadyNullable) {
 			result = {
-				semantic: TNullable(result.semantic),
-				physical: TNullable(result.physical)
+				semantic: CompilerTypes.nullable(result.semantic),
+				physical: CompilerTypes.nullable(result.physical)
 			};
 		}
 		return result;

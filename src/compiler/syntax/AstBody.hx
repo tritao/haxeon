@@ -474,14 +474,9 @@ final class AstBody {
 	 * descending through `SAnnotatedStatement` (matching `AstChildren.visitStatement`).
 	 */
 	public function forEachStmtChild(id:AstStmtId, onExpr:AstExprId->Void, onStmts:Int->Int->Void):Void {
-		forEachStmtChildInternal(id, onExpr, onStmts, inner -> forEachStmtChild(inner, onExpr, onStmts));
-	}
-
-	function forEachStmtChildInternal(id:AstStmtId, onExpr:AstExprId->Void, onStmts:Int->Int->Void,
-			onStmt:AstStmtId->Void):Void {
+		while (stmtKindAt(id) == SAnnotatedStatement)
+			id = stmtArg1At(id);
 		switch stmtKindAt(id) {
-			case SAnnotatedStatement:
-				onStmt(stmtArg1At(id));
 			case SErrorStatement | SUninitializedDeclaration | SReturnVoid | SBreak | SContinue | SIncrement:
 			case SVarDeclaration | SScopedDeclaration | SAssignment | STemporaryDeclaration | STemporaryAssignment:
 				onExpr(stmtArg1At(id));
@@ -551,17 +546,39 @@ final class AstBody {
 		}
 	}
 
+	function forEachStmtChildInternal(id:AstStmtId, onExpr:AstExprId->Void, onStmts:Int->Int->Void,
+			onStmt:AstStmtId->Void):Void {
+		if (stmtKindAt(id) == SAnnotatedStatement) {
+			onStmt(stmtArg1At(id));
+			return;
+		}
+		forEachStmtChild(id, onExpr, onStmts);
+	}
+
 	/**
 	 * Visits the direct child expressions and statement ranges of expression `id` with zero tree allocation.
 	 * Matches `AstChildren.visit` child-for-child when `walkLambdas == false`.
 	 */
 	public function forEachExprChild(id:AstExprId, onExpr:AstExprId->Void, onStmts:Int->Int->Void,
 			walkLambdas:Bool = false):Void {
-		forEachExprChildInternal(id, onExpr, onStmts, walkLambdas, inner -> forEachStmtChild(inner, onExpr, onStmts));
+		if (exprKindAt(id) == KAssignmentValue) {
+			forEachStmtChild(exprArg0At(id), onExpr, onStmts);
+			return;
+		}
+		forEachExprChildNonAssign(id, onExpr, onStmts, walkLambdas);
 	}
 
 	function forEachExprChildInternal(id:AstExprId, onExpr:AstExprId->Void, onStmts:Int->Int->Void,
 			walkLambdas:Bool, onStmt:AstStmtId->Void):Void {
+		if (exprKindAt(id) == KAssignmentValue) {
+			onStmt(exprArg0At(id));
+			return;
+		}
+		forEachExprChildNonAssign(id, onExpr, onStmts, walkLambdas);
+	}
+
+	function forEachExprChildNonAssign(id:AstExprId, onExpr:AstExprId->Void, onStmts:Int->Int->Void,
+			walkLambdas:Bool):Void {
 		switch exprKindAt(id) {
 			case KAnnotatedExpression:
 				onExpr(exprArg1At(id));
@@ -662,8 +679,6 @@ final class AstBody {
 				var start = poolAt(meta + 2), count = poolAt(meta + 3);
 				for (i in 0...count)
 					onExpr(poolAt(start + i));
-			case KAssignmentValue:
-				onStmt(exprArg0At(id));
 			case KLambda:
 				if (walkLambdas) {
 					var coldData = cold;
@@ -754,13 +769,11 @@ final class AstBody {
 		return c.temporaries[index];
 	}
 
-	public function decodeReference(code:Int):Null<AstReference> {
-		if (code == 0)
-			return null;
-		if (code == 1)
-			return AstReference.BARE;
-		if (code == 2)
-			return AstReference.QUALIFIED;
+	public inline function decodeReference(code:Int):Null<AstReference>
+		return code == 0 ? null : (code == 1 ? AstReference.BARE : (code == 2 ? AstReference.QUALIFIED
+			: decodeRenamedReference(code)));
+
+	function decodeRenamedReference(code:Int):AstReference {
 		var v = code - 3;
 		return new AstReference((v & 1) != 0, strings[v >>> 1]);
 	}
@@ -1216,11 +1229,11 @@ final class AstBodyBuilder {
 
 	/** Resets scratch buffers for building another `AstBody` while keeping allocated column capacity. */
 	public function reset():Void {
-		exprKinds.resize(0);
-		stmtKinds.resize(0);
-		exprInts.resize(0);
-		stmtInts.resize(0);
-		intPool.resize(0);
+		exprKinds.truncate(0);
+		stmtKinds.truncate(0);
+		exprInts.truncate(0);
+		stmtInts.truncate(0);
+		intPool.truncate(0);
 		exprSpans.truncate(0);
 		stmtSpans.truncate(0);
 		extraSpans.truncate(0);
@@ -1351,7 +1364,7 @@ final class AstBodyBuilder {
 				return i;
 		var id = len;
 		scratchStrings.push(value);
-		if (len >= 24) {
+		if (len >= 8) {
 			for (i in 0...scratchStrings.length)
 				stringMap.set(scratchStrings[i], i);
 			hasStringMap = true;
@@ -1744,9 +1757,14 @@ final class AstBodyBuilder {
 		if (count <= 0)
 			return 0;
 		var start = intPool.length;
-		intPool.resize(start + count);
+		if (count == 1) {
+			intPool.push(stack[markPos]);
+			stack.truncate(markPos);
+			return start;
+		}
+		intPool.reserve(start + count);
 		for (i in 0...count)
-			intPool[start + i] = stack[markPos + i];
+			intPool.push(stack[markPos + i]);
 		stack.truncate(markPos);
 		return start;
 	}
@@ -1756,9 +1774,14 @@ final class AstBodyBuilder {
 		if (count <= 0)
 			return 0;
 		var start = intPool.length;
-		intPool.resize(start + count);
+		if (count == 1) {
+			intPool.push(stack[markPos]);
+			stack.truncate(markPos);
+			return start;
+		}
+		intPool.reserve(start + count);
 		for (i in 0...count)
-			intPool[start + i] = stack[markPos + i];
+			intPool.push(stack[markPos + i]);
 		stack.truncate(markPos);
 		return start;
 	}

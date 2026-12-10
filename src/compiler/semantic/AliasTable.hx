@@ -302,6 +302,8 @@ class AliasTable {
 	 * (`pack.Mod$fields.x`, `pack.Mod$fields.x.push`); `path` itself otherwise.
 	 */
 	public function moduleFieldPath(path:String):String {
+		if (path.indexOf(".") < 0)
+			return path;
 		var storage = moduleFieldStorage, table = parent;
 		while (storage == null && table != null) {
 			storage = table.moduleFieldStorage;

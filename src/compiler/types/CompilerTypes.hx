@@ -1,5 +1,6 @@
 package compiler.types;
 
+import compiler.core.StdlibNames;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -45,6 +46,14 @@ class CompilerTypes {
 	public static final ARRAY_BYTES:CompilerType = TArray(TBytes);
 	public static final ARRAY_HL_BYTES:CompilerType = TArray(THlBytes);
 	public static final ARRAY_DYNAMIC:CompilerType = TArray(TDynamic);
+
+	// Zero-lock singletons for the hottest nested array/nullable ground types.
+	public static final NULLABLE_ARRAY_INT:CompilerType = TNullable(ARRAY_INT);
+	public static final NULLABLE_ARRAY_STRING:CompilerType = TNullable(ARRAY_STRING);
+	public static final NULLABLE_ARRAY_DYNAMIC:CompilerType = TNullable(ARRAY_DYNAMIC);
+	public static final ARRAY_NULLABLE_INT:CompilerType = TArray(NULLABLE_INT);
+	public static final ARRAY_NULLABLE_STRING:CompilerType = TArray(NULLABLE_STRING);
+	public static final ARRAY_NULLABLE_DYNAMIC:CompilerType = TArray(NULLABLE_DYNAMIC);
 
 	// Zero-lock singletons for the hottest iterator ground types.
 	public static final ITERATOR_INT:CompilerType = TIterator(TInt);
@@ -106,6 +115,12 @@ class CompilerTypes {
 
 	@:processWide("canonical TTypeParameter(owner, name) lists indexed by owner.index")
 	static final typeParamChunks:Array<Null<Array<Null<Array<CompilerType>>>>> = [for (_ in 0...OUTER_CHUNKS) null];
+
+	@:processWide("canonical Class<bareInstance(Class, decl)> indexed by decl.index")
+	static final classValueChunks:Array<Null<Array<Null<CompilerType>>>> = [for (_ in 0...OUTER_CHUNKS) null];
+
+	@:processWide("canonical Enum<bareInstance(Enum, decl)> indexed by decl.index")
+	static final enumValueChunks:Array<Null<Array<Null<CompilerType>>>> = [for (_ in 0...OUTER_CHUNKS) null];
 
 	/** Dense 0..3 ordinal for `kind`. */
 	public static inline function nominalOrdinal(kind:NominalKind):Int
@@ -283,6 +298,9 @@ class CompilerTypes {
 			case THlBytes: NULLABLE_HL_BYTES;
 			case TDynamic: NULLABLE_DYNAMIC;
 			case TInstance(kind, decl, args) if (args.length == 0): nullableBareInstance(kind, decl);
+			case TArray(TInt): NULLABLE_ARRAY_INT;
+			case TArray(TString): NULLABLE_ARRAY_STRING;
+			case TArray(TDynamic): NULLABLE_ARRAY_DYNAMIC;
 			default: TNullable(element);
 		};
 
@@ -297,6 +315,9 @@ class CompilerTypes {
 			case TBytes: ARRAY_BYTES;
 			case THlBytes: ARRAY_HL_BYTES;
 			case TDynamic: ARRAY_DYNAMIC;
+			case TNullable(TInt): ARRAY_NULLABLE_INT;
+			case TNullable(TString): ARRAY_NULLABLE_STRING;
+			case TNullable(TDynamic): ARRAY_NULLABLE_DYNAMIC;
 			case TInstance(kind, decl, args) if (args.length == 0): arrayBareInstance(kind, decl);
 			default: TArray(element);
 		};
@@ -396,6 +417,94 @@ class CompilerTypes {
 		chunk[slot] = next;
 		lock.release();
 		return created;
+	}
+
+	/** Canonical `Class<bareInstance(Class, declaration)>` type value. */
+	public static function classValue(declaration:DeclarationId):CompilerType {
+		var key = declaration.index;
+		var chunkIndex = key >> CHUNK_BITS;
+		if (chunkIndex >= classValueChunks.length)
+			return TAbstract(DeclarationId.of(StdlibNames.CLASS), [bareInstance(NominalKind.Class, declaration)],
+				bareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR)));
+		var chunk = classValueChunks[chunkIndex];
+		var slot = key & CHUNK_MASK;
+		if (chunk != null) {
+			var existing = chunk[slot];
+			if (existing != null)
+				return existing;
+		}
+		return internClassValue(declaration, chunkIndex, slot);
+	}
+
+	static function internClassValue(declaration:DeclarationId, chunkIndex:Int, slot:Int):CompilerType {
+		var inner = bareInstance(NominalKind.Class, declaration);
+		var descr = bareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR));
+		var classDecl = DeclarationId.of(StdlibNames.CLASS);
+		lock.acquire();
+		var chunk = classValueChunks[chunkIndex];
+		if (chunk == null) {
+			var fresh:Array<Null<CompilerType>> = [];
+			fresh.resize(CHUNK_SIZE);
+			var created = TAbstract(classDecl, [inner], descr);
+			fresh[slot] = created;
+			classValueChunks[chunkIndex] = fresh;
+			lock.release();
+			return created;
+		}
+		var existing = chunk[slot];
+		var result:CompilerType;
+		if (existing == null) {
+			result = TAbstract(classDecl, [inner], descr);
+			chunk[slot] = result;
+		} else {
+			result = existing;
+		}
+		lock.release();
+		return result;
+	}
+
+	/** Canonical `Enum<bareInstance(Enum, declaration)>` type value. */
+	public static function enumValue(declaration:DeclarationId):CompilerType {
+		var key = declaration.index;
+		var chunkIndex = key >> CHUNK_BITS;
+		if (chunkIndex >= enumValueChunks.length)
+			return TAbstract(DeclarationId.of(StdlibNames.ENUM), [bareInstance(NominalKind.Enum, declaration)],
+				bareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR)));
+		var chunk = enumValueChunks[chunkIndex];
+		var slot = key & CHUNK_MASK;
+		if (chunk != null) {
+			var existing = chunk[slot];
+			if (existing != null)
+				return existing;
+		}
+		return internEnumValue(declaration, chunkIndex, slot);
+	}
+
+	static function internEnumValue(declaration:DeclarationId, chunkIndex:Int, slot:Int):CompilerType {
+		var inner = bareInstance(NominalKind.Enum, declaration);
+		var descr = bareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR));
+		var enumDecl = DeclarationId.of(StdlibNames.ENUM);
+		lock.acquire();
+		var chunk = enumValueChunks[chunkIndex];
+		if (chunk == null) {
+			var fresh:Array<Null<CompilerType>> = [];
+			fresh.resize(CHUNK_SIZE);
+			var created = TAbstract(enumDecl, [inner], descr);
+			fresh[slot] = created;
+			enumValueChunks[chunkIndex] = fresh;
+			lock.release();
+			return created;
+		}
+		var existing = chunk[slot];
+		var result:CompilerType;
+		if (existing == null) {
+			result = TAbstract(enumDecl, [inner], descr);
+			chunk[slot] = result;
+		} else {
+			result = existing;
+		}
+		lock.release();
+		return result;
 	}
 
 	/** Canonical `TFunction`: shares `EMPTY_TYPES`, `EMPTY_FLAGS`, and `() -> Void`. */

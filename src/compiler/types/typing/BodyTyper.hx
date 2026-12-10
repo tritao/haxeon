@@ -9,6 +9,7 @@ import compiler.semantic.LambdaName.DeclaredLambda;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.TypeStatics;
 import compiler.syntax.Ast.AstArgument;
+import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.TypeRelations;
 import compiler.types.typing.MonomorphFrames.MonomorphFrame;
@@ -169,7 +170,7 @@ class BodyTyper implements BodyTyping {
 			return TypingContext.EMPTY_SUBSTITUTIONS;
 		var result:Map<String, CompilerType> = [];
 		for (parameter in parameters)
-			result.set(parameter, TTypeParameter(DeclarationId.of(owner), parameter));
+			result.set(parameter, CompilerTypes.typeParameter(DeclarationId.of(owner), parameter));
 		return result;
 	}
 
@@ -181,10 +182,11 @@ class BodyTyper implements BodyTyping {
 			fn:AstFunction):Map<String, CompilerType> {
 		// A map of its own: `declarationTypeSubstitutions` shares one empty map between all owners without parameters.
 		var substitutions:Map<String, CompilerType> = [
-			for (parameter in ownerParameters) parameter => TTypeParameter(DeclarationId.of(owner), parameter)
+			for (parameter in ownerParameters) parameter => CompilerTypes.typeParameter(DeclarationId.of(owner),
+				parameter)
 		];
 		for (parameter in functionTypeParameters(fn))
-			substitutions.set(parameter, TTypeParameter(DeclarationId.of(key), parameter));
+			substitutions.set(parameter, CompilerTypes.typeParameter(DeclarationId.of(key), parameter));
 		return substitutions;
 	}
 
@@ -784,8 +786,9 @@ class BodyTyper implements BodyTyping {
 			// A generic owner's shared body takes its receiver as the erased class, as its method slot does.
 			var declaration = session.classDecls.get(requiredString(body.owner));
 			callArguments.push(new TypedExpression(TLocal(TypedLocal.RECEIVER),
-				declaration != null && declaration.typeParameters.length > 0 ? TInstance(NominalKind.Class,
-				DeclarationId.of(receiverOwner), []) : session.representation.receiverType(requiredString(body.owner),
+				declaration != null
+				&& declaration.typeParameters.length > 0 ? CompilerTypes.bareInstance(NominalKind.Class,
+				DeclarationId.of(receiverOwner)) : session.representation.receiverType(requiredString(body.owner),
 				context.typeSubstitutions), span));
 		}
 		for (index in 0...fn.arguments.length) {
@@ -798,7 +801,7 @@ class BodyTyper implements BodyTyping {
 				callArguments.push(new TypedExpression(TLocal(local), parameter.type, argument.span));
 				continue;
 			}
-			var boxedType = CompilerType.TNullable(parameter.type),
+			var boxedType = CompilerTypes.nullable(parameter.type),
 				boxed = new TypedExpression(TLocal(local), boxedType, argument.span),
 				absent = new TypedExpression(TEqual(boxed,
 					new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, argument.span)),
@@ -1204,8 +1207,8 @@ class BodyTyper implements BodyTyping {
 				if (meta == NullableOnly && body.stmtKindAt(innerId) == SIf) {
 					var condId:AstExprId = body.stmtArg0At(innerId);
 					if (body.exprKindAt(condId) == KEqual && body.exprKindAt(body.exprArg1At(condId)) == KNullLiteral
-						&& !StructurePatterns.keepsNullBranch(
-							activeBuilder.exprTypeAt(typeColumnarExpressionId(body, body.exprArg0At(condId), scope)))) {
+						&& !StructurePatterns.keepsNullBranch(activeBuilder.exprTypeAt(typeColumnarExpressionId(body,
+						body.exprArg0At(condId), scope)))) {
 						var arg2 = body.stmtArg2At(innerId);
 						if (arg2 < 0) {
 							var metaIdx = body.stmtArg1At(innerId);
@@ -1237,8 +1240,8 @@ class BodyTyper implements BodyTyping {
 				activeBuilder.pushStmt(statementTyper.typeColumnarLocalBindingAssignment(local.name, body,
 					body.stmtArg1At(stmtId), body.stmtSpanAt(stmtId), scope, scope.bindingOfTemporary(local)));
 			case SDeclaredAssignment:
-				activeBuilder.pushStmt(statementTyper.typeColumnarLocalBindingAssignment(
-					body.strings[body.stmtArg0At(stmtId)], body, body.stmtArg2At(stmtId), body.stmtSpanAt(stmtId),
+				activeBuilder.pushStmt(statementTyper.typeColumnarLocalBindingAssignment(body.strings[body.stmtArg0At(stmtId)],
+					body, body.stmtArg2At(stmtId), body.stmtSpanAt(stmtId),
 					scope, scope.bindingOf(body.stmtArg1At(stmtId))));
 			case SIf:
 				activeBuilder.pushStmt(statementTyper.typeColumnarIf(body, stmtId, scope, result));
@@ -1551,13 +1554,13 @@ class BodyTyper implements BodyTyping {
 					if (candidate == null || element == null || !sameType(candidate, element))
 						homogeneous = false;
 				}
-				homogeneous && element != null ? TArray(element) : null;
+				homogeneous && element != null ? CompilerTypes.array(element) : null;
 			case Range(_, _, _): TRange;
 			case New(typeName, _, span):
 				if (session.declarations.abstracts.exists(typeName)) session.declarations.resolve(NamedType(typeName),
 					span);
-				else session.classDecls.exists(typeName) ? TInstance(NominalKind.Class, DeclarationId.of(typeName),
-					[]) : null;
+				else session.classDecls.exists(typeName) ? CompilerTypes.bareInstance(NominalKind.Class,
+					DeclarationId.of(typeName)) : null;
 			default: null;
 		};
 
@@ -1606,7 +1609,7 @@ class BodyTyper implements BodyTyping {
 						if (candidate == null || element == null || !sameType(candidate, element))
 							homogeneous = false;
 					}
-					homogeneous && element != null ? TArray(element) : null;
+					homogeneous && element != null ? CompilerTypes.array(element) : null;
 				}
 			case KRange: TRange;
 			case KNew:
@@ -1614,8 +1617,8 @@ class BodyTyper implements BodyTyping {
 				if (session.declarations.abstracts.exists(typeName))
 					session.declarations.resolve(NamedType(typeName), body.exprSpanAt(cur));
 				else
-					session.classDecls.exists(typeName) ? TInstance(NominalKind.Class, DeclarationId.of(typeName),
-						[]) : null;
+					session.classDecls.exists(typeName) ? CompilerTypes.bareInstance(NominalKind.Class,
+						DeclarationId.of(typeName)) : null;
 			default: null;
 		};
 	}
@@ -1777,8 +1780,8 @@ class BodyTyper implements BodyTyping {
 				var info = patternConstructor(name, span, reference, expected, scope);
 				if (info == null || info.params.length != 0)
 					return null;
-				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum,
-					DeclarationId.of(info.enumName), []);
+				var instanceType = enumInstance(expected) ?? CompilerTypes.bareInstance(NominalKind.Enum,
+					DeclarationId.of(info.enumName));
 				{
 					value:new TypedExpression(TEnumLiteral(info.enumName, info.index), instanceType, span, false, null,
 						null, info.aliasName),
@@ -1791,8 +1794,8 @@ class BodyTyper implements BodyTyping {
 				var info = patternConstructor(name, span, reference, expected, scope);
 				if (info == null)
 					return null;
-				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum,
-					DeclarationId.of(info.enumName), []),
+				var instanceType = enumInstance(expected) ?? CompilerTypes.bareInstance(NominalKind.Enum,
+					DeclarationId.of(info.enumName)),
 					bindings:Array<TypedSwitchBinding> = [],
 					predicates:Array<TypedSwitchPredicate> = [],
 					payload = constructorPayload(info, name, written, instanceType, span);
@@ -1901,7 +1904,8 @@ class BodyTyper implements BodyTyping {
 				}
 				require(null, -1, info.index);
 				var payload = constructorPayload(info, name, written,
-					enumInstance(type) ?? TInstance(NominalKind.Enum, DeclarationId.of(info.enumName), []), span);
+					enumInstance(type) ?? CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(info.enumName)),
+					span);
 				for (field in 0...payload.length)
 					part(payload[field].pattern, payload[field].type, payload[field].abstractName,
 						EnumField(type, info.index, field, payload[field].storageType));
@@ -2149,7 +2153,7 @@ class BodyTyper implements BodyTyping {
 		}
 		var info = name.indexOf(".") >= 0 ? enumCaseInfo(name) : fileEnumCaseInfo(name, span);
 		if (info != null && info.enumName != expectedEnum) {
-			var found:CompilerType = TInstance(NominalKind.Enum, DeclarationId.of(info.enumName), []),
+			var found:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(info.enumName)),
 				foundName = compiler.semantic.SemanticSignature.display(found),
 				expectedName = compiler.semantic.SemanticSignature.display(expected),
 				constructorName = lastPathSegment(name);
@@ -2462,19 +2466,14 @@ class BodyTyper implements BodyTyping {
 				var abstractName = session.enumAbstractName(staticName);
 				if (abstractName != null) {
 					if (receiver)
-						return b.emitClassRef(abstractName,
-							TypeValues.classType(TInstance(NominalKind.Class, DeclarationId.of(abstractName), [])),
+						return b.emitClassRef(abstractName, CompilerTypes.classValue(DeclarationId.of(abstractName)),
 							prefixSpan);
 				} else if (session.classDecls.exists(staticName)
 					&& (receiver || RuntimeTypes.coreType(staticName) == null)) {
-					return b.emitClassRef(staticName,
-						TypeValues.classType(TInstance(NominalKind.Class, DeclarationId.of(staticName), [])),
+					return b.emitClassRef(staticName, CompilerTypes.classValue(DeclarationId.of(staticName)),
 						prefixSpan);
 				} else if (session.enumDecls.exists(staticName)) {
-					return b.emitClassRef(staticName,
-						TAbstract(DeclarationId.of(StdlibNames.ENUM),
-						[TInstance(NominalKind.Enum, DeclarationId.of(staticName), [])],
-						TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), [])),
+					return b.emitClassRef(staticName, CompilerTypes.enumValue(DeclarationId.of(staticName)),
 						prefixSpan);
 				}
 			}
@@ -2628,8 +2627,8 @@ class BodyTyper implements BodyTyping {
 				&& sameType(expectedFunction.arguments[0], TString)
 				&& sameType(expectedFunction.arguments[1], TString)
 				&& sameType(expectedFunction.result, TInt))
-				new TypedExpression(TFunctionRef("__string_compare_full"), TFunction([TString, TString], TInt, []),
-					span);
+				new TypedExpression(TFunctionRef("__string_compare_full"),
+					CompilerTypes.fn([TString, TString], TInt, CompilerTypes.EMPTY_FLAGS), span);
 			else if ((fn = session.signatures.get(functionName)) != null) {
 				var methodInfo = session.methodInfoOf(functionName);
 				if (fn.isExtern == true && CallResolver.expandsEachCall(functionName))
@@ -2658,7 +2657,8 @@ class BodyTyper implements BodyTyping {
 			}
 				else if (session.externals.exists(name)) {
 				var external = session.externals.get(name);
-				new TypedExpression(TFunctionRef(name), TFunction(external.arguments, external.result, []), span);
+				new TypedExpression(TFunctionRef(name),
+					CompilerTypes.fn(external.arguments, external.result, CompilerTypes.EMPTY_FLAGS), span);
 			} else if ((abstractName = session.enumAbstractName(name)) != null) {
 				if (!receiver)
 					RuntimeTypes.rejectAbstract(abstractName, span);
@@ -2930,17 +2930,14 @@ class BodyTyper implements BodyTyping {
 									case InferredType:
 										expectedParameters[index];
 									case NullableType(InferredType):
-										switch expectedParameters[index] {
-											case TNullable(_): expectedParameters[index];
-											default: TNullable(expectedParameters[index]);
-										}
+										CompilerTypes.nullable(expectedParameters[index]);
 									default:
 										session.declarations.resolve(parameters[index], span,
 											context.typeSubstitutions);
 								}];
 							var result = session.declarations.resolve(resultType, span, context.typeSubstitutions);
 							var value = typeExpression(literal, scope,
-								TFunction(resolved, result, FunctionTypes.canonical(flags)));
+								CompilerTypes.fn(resolved, result, FunctionTypes.canonical(flags)));
 							// An unbound generic result uses Dynamic as an inference hint.
 							return (switch (expectedResult) {
 								case TDynamic: true;
@@ -3226,7 +3223,7 @@ class BodyTyper implements BodyTyping {
 						var c = enumDecl.cases[cIdx];
 						if (c.name == name && c.params.length == 0)
 							return b.emitEnumLiteral(className, cIdx,
-								TInstance(NominalKind.Enum, DeclarationId.of(className), []), span);
+								CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(className)), span);
 					}
 				}
 			}
@@ -3658,7 +3655,7 @@ class BodyTyper implements BodyTyping {
 					return new TypedExpression(TMethodRef(typedObject, DefaultArguments.dispatchName(methodKey)),
 						dispatchFunctionType(method, arguments, result), span);
 				return new TypedExpression(TMethodRef(typedObject, methodKey),
-					TFunction(arguments, result, FunctionTypes.ofArguments(method.arguments)), span);
+					CompilerTypes.fn(arguments, result, FunctionTypes.ofArguments(method.arguments)), span);
 			}
 		}
 		if (nominalOwner != null)
@@ -3851,8 +3848,7 @@ class BodyTyper implements BodyTyping {
 						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
 							false);
 						var refined = entry == null ? null : scope.resolveExpression(entry);
-						var resType = refined != null ? refined : (valType.match(TNullable(_)) ? valType
-							: TNullable(valType));
+						var resType = refined != null ? refined : CompilerTypes.nullable(valType);
 						return b.emitMapGetIds(objId, keyId, resType, span);
 					case "set" if (argCount == 2):
 						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
@@ -3934,8 +3930,8 @@ class BodyTyper implements BodyTyping {
 									b.pushExpr(argId);
 								}
 								var argStart = b.commitExprs(mark);
-								var enumType:CompilerType = TInstance(NominalKind.Enum, DeclarationId.of(className),
-									[]);
+								var enumType:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum,
+									DeclarationId.of(className));
 								return b.emitEnumConstructIds(className, cIdx, argStart, argCount, enumType, span);
 							}
 							break;
@@ -4033,8 +4029,7 @@ class BodyTyper implements BodyTyping {
 						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
 							false);
 						var refined = entry == null ? null : scope.resolveExpression(entry);
-						var resType = refined != null ? refined : (valType.match(TNullable(_)) ? valType
-							: TNullable(valType));
+						var resType = refined != null ? refined : CompilerTypes.nullable(valType);
 						return b.emitMapGetIds(objId, keyId, resType, span);
 					case "set" if (arguments.length == 2):
 						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
@@ -4112,8 +4107,8 @@ class BodyTyper implements BodyTyping {
 									b.pushExpr(argId);
 								}
 								var argStart = b.commitExprs(mark);
-								var enumType:CompilerType = TInstance(NominalKind.Enum, DeclarationId.of(className),
-									[]);
+								var enumType:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum,
+									DeclarationId.of(className));
 								return b.emitEnumConstructIds(className, cIdx, argStart, arguments.length, enumType,
 									span);
 							}
@@ -4315,22 +4310,16 @@ class BodyTyper implements BodyTyping {
 										b.pushExpr(argId);
 									}
 									var argStart = b.commitExprs(mark);
-									var enumType:CompilerType = TInstance(NominalKind.Enum, DeclarationId.of(prefix),
-										[]);
+									var enumType:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum,
+										DeclarationId.of(prefix));
 									return b.emitEnumConstructIds(prefix, cIdx, argStart, argCount, enumType, span);
 								}
 								break;
 							}
 						}
 					}
-				} else if (name.indexOf(".") == dot && memberName != "match") {
-					if (prefix == "this" && !StringTools.endsWith(context.name, ".new") && scope.receiverType() != null) {
-						var recvId = b.emitLocal(TypedLocal.RECEIVER, scope.receiverType(), span);
-						var fast = tryColumnarMethodCallOnId(recvId, memberName, body, argStartSrc, argCount, plainArgs,
-							span, scope, expectedType);
-						if (fast != compiler.types.TypedBody.TypedExprId.NONE)
-							return fast;
-					} else if (prefix == "this" && scope.receiverType() != null) {
+				} else if (memberName != "match") {
+					if (prefix == "this" && scope.receiverType() != null) {
 						var recvId = b.emitLocal(TypedLocal.RECEIVER, scope.receiverType(), span);
 						var fast = tryColumnarMethodCallOnId(recvId, memberName, body, argStartSrc, argCount, plainArgs,
 							span, scope, expectedType);
@@ -4473,6 +4462,8 @@ class BodyTyper implements BodyTyping {
 		var seg0 = path.substring(0, firstDot);
 		var curId = compiler.types.TypedBody.TypedExprId.NONE;
 		if (seg0 == "this") {
+			if (context.memberInitializer)
+				return compiler.types.TypedBody.TypedExprId.NONE;
 			var recvType = scope.receiverType();
 			if (recvType == null)
 				return compiler.types.TypedBody.TypedExprId.NONE;
@@ -4690,7 +4681,7 @@ class BodyTyper implements BodyTyping {
 
 	/** The type of a value of `fn`, whose arguments have `types`: the signature of its dispatch entry (`DefaultArguments`). */
 	function dispatchFunctionType(fn:AstFunction, types:Array<CompilerType>, result:CompilerType):CompilerType
-		return TFunction([
+		return CompilerTypes.fn([
 			for (index in 0...fn.arguments.length)
 				DefaultArguments.dispatchType(fn.arguments[index], types[index], session.relations)
 		], result, FunctionTypes.ofArguments(fn.arguments));
@@ -4809,7 +4800,7 @@ class BodyTyper implements BodyTyping {
 				if (args.length > 0 && ((session.monomorphs.active() && compiler.types.Monomorphs.contains(type))
 					|| TypeRepresentation.mentionsTypeParameter(type)))
 					return false;
-				var decl = session.classDecls.get(name.name);
+				var decl = session.classDecls.getById(name.symbol);
 				decl == null || decl.isStruct != true;
 			case TInstance(NominalKind.Interface, _, args):
 				args.length == 0 || !((session.monomorphs.active() && compiler.types.Monomorphs.contains(type))
@@ -5102,8 +5093,8 @@ class BodyTyper implements BodyTyping {
 				fail(DiagnosticCode.TYPE_CONSTRAINT,
 					'Cannot infer the type arguments of "$written.${enumCase.name}" used as a function; give it an expected function type or call it',
 					span);
-			var instance = TInstance(NominalKind.Enum, DeclarationId.of(enumName), []);
-			expected = TFunction([
+			var instance = CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(enumName));
+			expected = CompilerTypes.fn([
 				for (parameter in enumCase.params)
 					enumParameterType(declaration.typeParameters, parameter, instance)
 			], instance, FunctionTypes.ofArguments(arguments));
@@ -5402,7 +5393,7 @@ class BodyTyper implements BodyTyping {
 		if (!session.classDecls.exists(StdlibNames.UNMATCHED_VALUE))
 			return message;
 		return new TypedExpression(TNew(StdlibNames.UNMATCHED_VALUE, [message], true),
-			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.UNMATCHED_VALUE), []), span);
+			CompilerTypes.bareInstance(NominalKind.Class, DeclarationId.of(StdlibNames.UNMATCHED_VALUE)), span);
 	}
 
 	/** What a switch over `type` that leaves out `missing` reports: a raw-value enum's are cases, as any enum's. */

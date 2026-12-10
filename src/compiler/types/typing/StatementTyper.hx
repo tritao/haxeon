@@ -3,14 +3,15 @@ package compiler.types.typing;
 import compiler.core.DiagnosticCode;
 import compiler.semantic.LambdaName;
 import compiler.syntax.Ast.AstArgument;
+import compiler.syntax.Ast.AstFunction;
+import compiler.syntax.Ast.AstLocalGenerics;
+import compiler.syntax.Ast.AstVisibility;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
-import compiler.syntax.Ast.AstFunction;
-import compiler.syntax.Ast.AstLocalGenerics;
-import compiler.syntax.Ast.AstVisibility;
+import compiler.types.CompilerTypes;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.NominalInheritance;
 import compiler.types.analysis.BindingWalker;
@@ -184,7 +185,7 @@ class StatementTyper {
 		var result = session.monomorphs.create('the result of local function "$name"', span);
 		if (result == null)
 			return null;
-		return TFunction(parameters, result, compiler.types.FunctionTypes.ofArguments(arguments));
+		return CompilerTypes.fn(parameters, result, compiler.types.FunctionTypes.ofArguments(arguments));
 	}
 
 	function declareGenericFunction(name:String, declared:Null<AstType>,
@@ -206,7 +207,7 @@ class StatementTyper {
 				},
 				local = new LocalGenericFunction(session, signature,
 				LambdaName.of(context.name, identity));
-		var binding = scope.defineAs(declaration, name, TArray(TDynamic), true, null, false, {
+		var binding = scope.defineAs(declaration, name, CompilerTypes.ARRAY_DYNAMIC, true, null, false, {
 			arguments: arguments, body: body, outerLocals: scope.visibleLocalNames(), declaredIn: scope, generic: local
 		});
 		var closure = closureTyper.typeLambda(arguments, body, identity, lambdaSpan, scope, local.semantic, false,
@@ -1500,7 +1501,8 @@ class StatementTyper {
 					var catchScope = new Scope(scope);
 					catchScope.applyInvalidations(exceptionalInvalidations);
 					catchScopes.push(catchScope);
-					var caught = catchScope.define(body.strings[c.name], loweredCatchType, body.extraSpanAt(c.nameSpan));
+					var caught = catchScope.define(body.strings[c.name], loweredCatchType,
+						body.extraSpanAt(c.nameSpan));
 					bodyTyper.bindCell(caught, loweredCatchType);
 					var subject = catchSubject(loweredCatchType);
 					var cMark = builder.markStmts();
@@ -1590,7 +1592,8 @@ class StatementTyper {
 	public function typeColumnarIf(body:AstBody, id:AstStmtId, scope:Scope, result:Null<CompilerType>):TypedStmtId {
 		var span = body.stmtSpanAt(id);
 		var builder = b(),
-			condId = ConversionResolver.boolValueId(bodyTyper.typeColumnarExpressionId(body, body.stmtArg0At(id), scope),
+			condId = ConversionResolver.boolValueId(bodyTyper.typeColumnarExpressionId(body, body.stmtArg0At(id),
+				scope),
 				bodyTyper, Condition("if"));
 		if (!TypeRelations.equals(builder.exprTypeAt(condId), TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "If condition must be Bool", span);
@@ -1771,7 +1774,8 @@ class StatementTyper {
 			switch iterType {
 				case TArray(elem) if (!hasMapKey):
 					session.nullSafety.checkIterableId(builder, iterId);
-					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, null, span);
+					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, null,
+						span);
 					var loopScope = new Scope(scope),
 						keyBinding = loopScope.define(name, elem, keySpan);
 					bodyTyper.bindCell(keyBinding, elem);
@@ -1785,7 +1789,8 @@ class StatementTyper {
 					return builder.emitForInId(keyBinding.local, null, iterId, bodyStart, bodyCount, span);
 				case TIterator(elem) if (builder.exprKindAt(iterId) == KRange):
 					session.nullSafety.checkIterableId(builder, iterId);
-					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, null, span);
+					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, null,
+						span);
 					var loopScope = new Scope(scope),
 						keyBinding = loopScope.define(name, elem, keySpan);
 					bodyTyper.bindCell(keyBinding, elem);

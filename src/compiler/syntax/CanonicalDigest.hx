@@ -123,8 +123,19 @@ class CanonicalDigest {
 		optionalString(reference.written);
 	}
 
-	function span(span:SourceSpan):Void {
-		optionalString(span.generatedReason);
+	inline function span(span:SourceSpan):Void {
+		var reason = span.generatedReason;
+		if (reason == null)
+			digest.bool(false);
+		else {
+			digest.bool(true);
+			digest.string(reason);
+		}
+		if (positions != Ignored)
+			spanPositions(span);
+	}
+
+	function spanPositions(span:SourceSpan):Void {
 		switch positions {
 			case Ignored:
 			case Lines:
@@ -153,6 +164,12 @@ class CanonicalDigest {
 		digest.int(values.length);
 		for (value in values)
 			each(value);
+	}
+
+	inline function optionalAstType(value:Null<AstType>):Void {
+		digest.bool(value != null);
+		if (value != null)
+			astType(value);
 	}
 
 	function optional<T>(value:Null<T>, each:T->Void):Void {
@@ -1051,14 +1068,14 @@ class CanonicalDigest {
 				digest.int(3);
 				string(body.strings[body.stmtArg0At(id)]);
 				var arg2 = body.stmtArg2At(id);
-				optional(arg2 >= 0 ? null : body.typeAt(body.poolAt(~arg2)), astType);
+				optionalAstType(arg2 >= 0 ? null : body.typeAt(body.poolAt(~arg2)));
 				columnarExpression(body, body.stmtArg1At(id));
 				span(sp);
 			case SScopedDeclaration:
 				digest.int(4);
 				string(body.strings[body.stmtArg0At(id)]);
 				var arg2 = body.stmtArg2At(id);
-				optional(arg2 >= 0 ? null : body.typeAt(body.poolAt(~arg2)), astType);
+				optionalAstType(arg2 >= 0 ? null : body.typeAt(body.poolAt(~arg2)));
 				columnarExpression(body, body.stmtArg1At(id));
 				span(sp);
 			case SAssignment:
@@ -1073,7 +1090,7 @@ class CanonicalDigest {
 				digest.int(6);
 				temporary(body.decodeTemporaryAt(body.stmtArg0At(id)));
 				var typeId = body.stmtArg2At(id);
-				optional(typeId < 0 ? null : body.typeAt(typeId), astType);
+				optionalAstType(typeId < 0 ? null : body.typeAt(typeId));
 				columnarExpression(body, body.stmtArg1At(id));
 				span(sp);
 			case STemporaryAssignment:
@@ -1424,7 +1441,7 @@ class CanonicalDigest {
 				digest.int(46);
 				columnarExpression(body, body.exprArg0At(id));
 				var typeId = body.exprArg1At(id);
-				optional(typeId < 0 ? null : body.typeAt(typeId), astType);
+				optionalAstType(typeId < 0 ? null : body.typeAt(typeId));
 				span(sp);
 			case KCheckType:
 				digest.int(47);

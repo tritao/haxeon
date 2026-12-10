@@ -176,12 +176,16 @@ class CompilerTypeInternMain {
 		var nullResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
 		var arrResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
 		var tpResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
+		var classValResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
+		var enumValResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
 
 		Parallel.forEach(taskCount, 8, function(taskIndex:Int):Void {
 			var localsBare:Array<CompilerType> = [];
 			var localsNull:Array<CompilerType> = [];
 			var localsArr:Array<CompilerType> = [];
 			var localsTp:Array<CompilerType> = [];
+			var localsClassVal:Array<CompilerType> = [];
+			var localsEnumVal:Array<CompilerType> = [];
 			for (i in 0...sharedCount) {
 				var decl = sharedDecls[(i + taskIndex * 5) % sharedCount];
 				var kind = (i & 1) == 0 ? NominalKind.Class : NominalKind.Enum;
@@ -190,11 +194,15 @@ class CompilerTypeInternMain {
 				localsNull.push(CompilerTypes.nullable(bare));
 				localsArr.push(CompilerTypes.array(bare));
 				localsTp.push(CompilerTypes.typeParameter(decl, (i & 1) == 0 ? "T" : "V"));
+				localsClassVal.push(CompilerTypes.classValue(decl));
+				localsEnumVal.push(CompilerTypes.enumValue(decl));
 			}
 			bareResults[taskIndex] = localsBare;
 			nullResults[taskIndex] = localsNull;
 			arrResults[taskIndex] = localsArr;
 			tpResults[taskIndex] = localsTp;
+			classValResults[taskIndex] = localsClassVal;
+			enumValResults[taskIndex] = localsEnumVal;
 		});
 
 		for (taskIndex in 0...taskCount) {
@@ -209,8 +217,16 @@ class CompilerTypeInternMain {
 					"parallel array mismatch");
 				assert(TypeRelations.equals(tpResults[taskIndex][i],
 					CompilerTypes.typeParameter(decl, (i & 1) == 0 ? "T" : "V")), "parallel typeParameter mismatch");
+				assert(TypeRelations.equals(classValResults[taskIndex][i], CompilerTypes.classValue(decl)),
+					"parallel classValue mismatch");
+				assert(TypeRelations.equals(enumValResults[taskIndex][i], CompilerTypes.enumValue(decl)),
+					"parallel enumValue mismatch");
 			}
 		}
+		assert(TypeRelations.equals(CompilerTypes.nullable(CompilerTypes.ARRAY_STRING),
+			CompilerTypes.NULLABLE_ARRAY_STRING), "nullable(Array<String>) singleton");
+		assert(TypeRelations.equals(CompilerTypes.array(CompilerTypes.NULLABLE_STRING),
+			CompilerTypes.ARRAY_NULLABLE_STRING), "array(Null<String>) singleton");
 		Parallel.releaseWorkers();
 	}
 
