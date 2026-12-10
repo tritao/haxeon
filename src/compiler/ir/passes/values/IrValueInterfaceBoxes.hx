@@ -204,11 +204,14 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		}
 	}
 
+	override public function parallel():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var source = fn.encodedBody();
 		if (!changesAny(source, reader))
 			return fn;
-		var body = source.forEditing(derived.builder);
+		var body = source.forEditing(compiler.ir.model.IrBodyBuilder.worker());
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

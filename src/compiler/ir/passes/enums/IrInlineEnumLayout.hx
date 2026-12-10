@@ -121,8 +121,8 @@ class IrInlineEnumLayout {
 
 	/** Recursive and disproportionately large enum payloads remain boxed. */
 	public function shape(name:String):Null<IrInlineEnumShape> {
-		if (eligible != null && !eligible.exists(name)) return reject(name);
 		if (rejected.exists(name)) return null;
+		if (eligible != null && !eligible.exists(name)) return reject(name);
 		var existing = results.get(name);
 		if (existing != null) return existing;
 		var declaration = declarations.get(name);

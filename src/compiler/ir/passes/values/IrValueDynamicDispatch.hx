@@ -142,10 +142,13 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int
 		return requested.length > 0 ? 1 : 0;
 
+	override public function parallel():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary != CALLS_EQUAL || reader.read(REGISTERED, "") == 0)
 			return fn;
-		var body = fn.encodedBody().forEditing(builder);
+		var body = fn.encodedBody().forEditing(IrBodyBuilder.worker());
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

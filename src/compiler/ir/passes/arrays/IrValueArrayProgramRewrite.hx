@@ -76,11 +76,58 @@ private class ValueArrayFunctionIndex {
 			default: null;
 		};
 
-	/** The element keys of the arrays and iterators type `id` names, at any depth. */
-	function keysOf(id:Int):Array<String> {
+	/** Pre-populates summaries for `functions` in parallel on cold builds so per-element rewrites only look them up. */
+	public function prepopulate(functions:Array<IrFunction>):Void {
+		var count = functions.length,
+			threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads <= 1)
+			return;
+		var total = IrTypeIds.given();
+		typeKeys.resize(total);
+		for (id in 0...total)
+			typeKeys[id] = computeKeysOf(id);
+		var computed:Array<Null<ValueArraySummary>> = [];
+		computed.resize(count);
+		compiler.core.Parallel.forEachWith(count, threads, () -> 0,
+			(index, _) -> computed[index] = computeSummaryReadOnly(functions[index]));
+		for (index in 0...count) {
+			var entry = computed[index];
+			if (entry != null)
+				summaries.set(functions[index].name, entry);
+		}
+	}
+
+	function readKeysOf(id:Int):Array<String> {
 		var known = id < typeKeys.length ? typeKeys[id] : null;
-		if (known != null)
-			return known;
+		return known != null ? known : computeKeysOf(id);
+	}
+
+	function computeSummaryReadOnly(fn:IrFunction):ValueArraySummary {
+		var body = bodyOf(fn), elements:Map<String, Bool> = [], dynamicViews = false;
+		var arrayDyn = body.typeId(Array(Dyn)), dyn = body.typeId(Dyn);
+		inline function visit(id:Int):Void
+			for (name in readKeysOf(id))
+				elements.set(name, true);
+		for (index in 0...body.argumentCount())
+			visit(body.valueTypeId(body.argument(index)));
+		visit(body.result);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var output = body.output(row);
+				if (output.exists())
+					visit(body.valueTypeId(output));
+				if (IrValueArrayProgramRewrite.dynamicViewKind(body, row, arrayDyn, dyn) != 0)
+					dynamicViews = true;
+				if (body.opcode(row) == IrOpcode.TypeValue)
+					visit(body.aux(row));
+				row = body.nextRow(row);
+			}
+		}
+		return {source: fn, elements: elements, dynamicViews: dynamicViews};
+	}
+
+	function computeKeysOf(id:Int):Array<String> {
 		var found:Null<Array<String>> = null;
 		function visit(type:IrType):Void
 			switch type {
@@ -102,17 +149,22 @@ private class ValueArrayFunctionIndex {
 				default:
 			}
 		visit(IrTypeIds.type(id));
-		var result = found == null ? none : found;
+		return found == null ? none : found;
+	}
+
+	/** The element keys of the arrays and iterators type `id` names, at any depth. */
+	function keysOf(id:Int):Array<String> {
+		var known = id < typeKeys.length ? typeKeys[id] : null;
+		if (known != null)
+			return known;
+		var result = computeKeysOf(id);
 		while (typeKeys.length <= id)
 			typeKeys.push(null);
 		typeKeys[id] = result;
 		return result;
 	}
 
-	function summary(fn:IrFunction):ValueArraySummary {
-		var known = summaries.get(fn.name);
-		if (known != null && known.source == fn)
-			return known;
+	function computeSummary(fn:IrFunction):ValueArraySummary {
 		var body = bodyOf(fn), elements:Map<String, Bool> = [], dynamicViews = false;
 		var arrayDyn = body.typeId(Array(Dyn)), dyn = body.typeId(Dyn);
 		inline function visit(id:Int):Void
@@ -135,7 +187,14 @@ private class ValueArrayFunctionIndex {
 				row = body.nextRow(row);
 			}
 		}
-		known = {source: fn, elements: elements, dynamicViews: dynamicViews};
+		return {source: fn, elements: elements, dynamicViews: dynamicViews};
+	}
+
+	function summary(fn:IrFunction):ValueArraySummary {
+		var known = summaries.get(fn.name);
+		if (known != null && known.source == fn)
+			return known;
+		known = computeSummary(fn);
 		summaries.set(fn.name, known);
 		return known;
 	}
@@ -150,6 +209,26 @@ private class ValueArrayFunctionIndex {
 
 	public function finish(fn:IrFunction):Void
 		dynamicDone.set(fn.name, fn);
+
+	/** Functions that only need dynamic-view rewriting (no concrete value-array element), for parallel cold hoisting. */
+	public function dynamicOnlyIndices(functions:Array<IrFunction>):Array<Int> {
+		var result:Array<Int> = [];
+		for (index in 0...functions.length) {
+			var fn = functions[index], entry = summaries.get(fn.name);
+			if (entry != null && entry.source == fn && entry.dynamicViews && Maps.isEmpty(entry.elements)
+				&& dynamicDone.get(fn.name) != fn)
+				result.push(index);
+		}
+		return result;
+	}
+
+	/** Records `rewritten` after a hoisted dynamic-view rewrite so per-element passes skip it cleanly. */
+	public function recordDynamicDone(rewritten:IrFunction):Void {
+		var prev = summaries.get(rewritten.name);
+		if (prev != null)
+			summaries.set(rewritten.name, {source: rewritten, elements: prev.elements, dynamicViews: false});
+		dynamicDone.set(rewritten.name, rewritten);
+	}
 }
 
 /**
@@ -254,6 +333,47 @@ class IrValueArrayProgramRewrite {
 				declarations:Null<String> = null,
 				cachedObjectCount = -1,
 				cachedObjectTable:Null<IrObjectTable> = null;
+			if (stageMemos == null) {
+				index.prepopulate(program.functions);
+				var dynIndices = index.dynamicOnlyIndices(program.functions),
+					threads = dynIndices.length >= 32 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+				if (dynIndices.length > 0) {
+					var fns = program.functions,
+						out:Array<Null<IrFunction>> = [];
+					out.resize(dynIndices.length);
+					if (threads > 1)
+						compiler.core.Parallel.forEachWith(dynIndices.length, threads, () -> 0, (pos, _) -> {
+							var fn = fns[dynIndices[pos]],
+								source = fn.encodedBody(),
+								workerBuilder = compiler.ir.model.IrBodyBuilder.worker(),
+								body = source.frozen ? source.thaw(workerBuilder)
+									: IrBodyBuilder.copy(source, workerBuilder);
+							if (rewriteDynamicViews(body))
+								out[pos] = IrFunction.ofOwnedBody(body);
+						});
+					else
+						for (pos in 0...dynIndices.length) {
+							var fn = fns[dynIndices[pos]],
+								source = fn.encodedBody(),
+								body = source.frozen ? source.thaw(builder) : IrBodyBuilder.copy(source, builder);
+							if (rewriteDynamicViews(body))
+								out[pos] = IrFunction.ofOwnedBody(body);
+						}
+					var copied:Null<Array<IrFunction>> = null;
+					for (pos in 0...dynIndices.length) {
+						var idx = dynIndices[pos], updated = out[pos];
+						if (updated != null) {
+							if (copied == null)
+								copied = fns.copy();
+							copied[idx] = updated;
+							index.recordDynamicDone(updated);
+						} else
+							index.recordDynamicDone(fns[idx]);
+					}
+					if (copied != null)
+						program.functions = copied;
+				}
+			}
 			// What every element's rewrite reads of the value objects, printed once.
 			function valueDeclarations():String {
 				var known = declarations;
@@ -282,15 +402,36 @@ class IrValueArrayProgramRewrite {
 	static function arrayTypes(functions:Array<IrFunction>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Array<Int> {
 		if (stageMemos == null) {
+			var count = functions.length,
+				threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 			var visited:Array<Bool> = [], found:Array<Int> = [];
-			for (fn in functions)
-				for (id in readArrayTypes(fn.encodedBody()))
-					if (id >= visited.length || !visited[id]) {
-						while (visited.length <= id)
-							visited.push(false);
-						visited[id] = true;
-						found.push(id);
-					}
+			if (threads > 1) {
+				var perFunction:Array<Null<haxe.ds.ReadOnlyArray<Int>>> = [];
+				perFunction.resize(count);
+				compiler.core.Parallel.forEachWith(count, threads, () -> 0,
+					(index, _) -> perFunction[index] = readArrayTypes(functions[index].encodedBody()));
+				for (index in 0...count) {
+					var ids = perFunction[index];
+					if (ids == null)
+						continue;
+					for (id in ids)
+						if (id >= visited.length || !visited[id]) {
+							while (visited.length <= id)
+								visited.push(false);
+							visited[id] = true;
+							found.push(id);
+						}
+				}
+			} else {
+				for (fn in functions)
+					for (id in readArrayTypes(fn.encodedBody()))
+						if (id >= visited.length || !visited[id]) {
+							while (visited.length <= id)
+								visited.push(false);
+							visited[id] = true;
+							found.push(id);
+						}
+			}
 			return found;
 		}
 		var summary = ARRAY_TYPES.of(stageMemos);

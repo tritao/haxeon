@@ -142,13 +142,13 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * names those methods; `owners` gives each function's module (`Class.new` a class's).
 	 */
 	public function update(modules:Map<String, ModuleState>, names:Array<String>, derived:Map<String, AstClass>,
-			derivedMethods:Array<String>, owners:Map<String, String>):Void {
+			derivedMethods:Array<String>, owners:Map<String, String>, keepSession:Bool = true):Void {
 		var changes = solvedAt < 0 || !unique ? null : facts.changesSince(solvedAt);
 		solvedAt = facts.changeCount;
 		if (readers.full)
 			rebuildReaders();
 		if (changes == null) {
-			solveAnew(modules, names, derived, owners);
+			solveAnew(modules, names, derived, owners, keepSession);
 			return;
 		}
 		var changed:Map<Int, Bool> = [for (id in changes) id => true];
@@ -338,7 +338,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	/** Infers every answer anew, and moves each one a typed body read that it changes. */
 	function solveAnew(modules:Map<String, ModuleState>, names:Array<String>, derived:Map<String, AstClass>,
-			owners:Map<String, String>):Void {
+			owners:Map<String, String>, keepSession:Bool = true):Void {
 		var previousPure = pure,
 			previousNoReturn = noReturn,
 			wasAnnotated = annotatedIn(signatures, classes),
@@ -389,13 +389,74 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			for (fn in state.canonicalProgramFunctions)
 				claim(fn.name, fn);
 		inference = newInference();
-		for (key => fn in signatures) {
-			walkFunction(key, owners, null, false);
-			if (NoReturnDeclarations.has(fn))
-				noReturn.set(key, true);
+		if (!keepSession) {
+			var currentInference = inference,
+				sigKeys:Array<String> = [],
+				sigFns:Array<AstFunction> = [];
+			for (key => fn in signatures) {
+				sigKeys.push(key);
+				sigFns.push(fn);
+			}
+			var count = sigKeys.length,
+				rolesOut:Array<Int> = [],
+				depsOut:Array<Null<Map<String, Bool>>> = [],
+				noRetOut:Array<Bool> = [];
+			rolesOut.resize(count);
+			depsOut.resize(count);
+			noRetOut.resize(count);
+			var threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+			if (threads > 1)
+				compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
+					var key = sigKeys[index],
+						fn = sigFns[index],
+						role = currentInference.roleOf(key, fn, abstracts);
+					rolesOut[index] = role;
+					depsOut[index] = role != 0 ? currentInference.dependenciesOf(fn, key) : null;
+					noRetOut[index] = NoReturnDeclarations.has(fn);
+				});
+			else
+				for (index in 0...count) {
+					var key = sigKeys[index],
+						fn = sigFns[index],
+						role = currentInference.roleOf(key, fn, abstracts);
+					rolesOut[index] = role;
+					depsOut[index] = role != 0 ? currentInference.dependenciesOf(fn, key) : null;
+					noRetOut[index] = NoReturnDeclarations.has(fn);
+				}
+			for (index in 0...count) {
+				var key = sigKeys[index];
+				if (noRetOut[index])
+					noReturn.set(key, true);
+				var role = rolesOut[index];
+				if (role != 0) {
+					var id = nodeOf(key);
+					roles[id] = role;
+					entries[id] = new compiler.types.analysis.PurityInference.PurityDependencyEntry(0, [],
+						depsOut[index]);
+					attach(id);
+				}
+			}
+			for (name => declaration in classes) {
+				var fn = signatures.get(name + ".new");
+				var role = currentInference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
+					? 0 : FRESH;
+				if (role != 0) {
+					var id = nodeOf(PurityInference.constructorFact(name));
+					roles[id] = role;
+					entries[id] = new compiler.types.analysis.PurityInference.PurityDependencyEntry(0, [],
+						currentInference.constructionDependencies(name, declaration, fn));
+					attach(id);
+				}
+			}
+		} else {
+			for (key => fn in signatures) {
+				walkFunction(key, owners, null, false);
+				if (NoReturnDeclarations.has(fn))
+					noReturn.set(key, true);
+			}
+			for (name in classes.keys())
+				walkConstruction(name, owners, null, false);
 		}
-		for (name in classes.keys())
-			walkConstruction(name, owners, null, false);
 		updateSets(null);
 		receivers(null, null);
 		publish(settle(null), null);

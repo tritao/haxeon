@@ -132,4 +132,26 @@ class IrMethodResolution {
 		}
 		return result;
 	}
+
+	/** Thread-safe read-only subtree size: reads `subtree` if cached, otherwise counts without mutating any map. */
+	public function subtreeSizeReadOnly(typeName:String):Int {
+		var cached = subtree.get(typeName);
+		if (cached != null)
+			return cached.length;
+		var count = 0, pending = [typeName], visited:Map<String, Bool> = [];
+		while (pending.length > 0) {
+			var name = pending.pop();
+			if (name == null)
+				break;
+			if (visited.exists(name))
+				continue;
+			visited.set(name, true);
+			count++;
+			var direct = children.get(name);
+			if (direct != null)
+				for (child in direct)
+					pending.push(child);
+		}
+		return count;
+	}
 }

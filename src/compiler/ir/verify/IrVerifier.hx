@@ -1984,6 +1984,7 @@ class IrValueArrayLanes {
 
 	/** By type id: 1 when a lane array, 0 when not, unset when not yet seen. */
 	final lanes:Array<Int> = [];
+	var frozen = false;
 
 	public function new(program:IrProgram) {
 		valueObjects = [for (object in program.objects) if (object.isValue) object.name => true];
@@ -2031,16 +2032,31 @@ class IrValueArrayLanes {
 		}
 	}
 
+	/** Pre-populates `lanes` up to `IrTypeIds.given()` so parallel cold workers only read it. */
+	public function prepareParallel():Void {
+		var total = compiler.ir.model.IrTypeIds.given();
+		lanes.resize(total);
+		for (id in 0...total)
+			lanes[id] = isLaneArrayType(compiler.ir.model.IrTypeIds.type(id)) ? 1 : 0;
+		frozen = true;
+	}
+
+	function isLaneArrayType(type:IrType):Bool
+		return switch type {
+			case Array(Obj(name)) | Array(Nullable(Obj(name))): valueObjects.exists(name);
+			case Array(Enum(name)) | Array(Nullable(Enum(name))): valueEnums.exists(name);
+			case Array(EnumTag(_)): true;
+			default: false;
+		};
+
 	function laneArray(body:IrBody, value:IrValueId):Bool {
 		var id = body.valueTypeId(value),
 			known = id < lanes.length ? lanes[id] : -1;
 		if (known < 0) {
-			known = switch body.valueType(value) {
-				case Array(Obj(name)) | Array(Nullable(Obj(name))): valueObjects.exists(name) ? 1 : 0;
-				case Array(Enum(name)) | Array(Nullable(Enum(name))): valueEnums.exists(name) ? 1 : 0;
-				case Array(EnumTag(_)): 1;
-				default: 0;
-			};
+			var result = isLaneArrayType(body.valueType(value));
+			if (frozen)
+				return result;
+			known = result ? 1 : 0;
 			while (lanes.length <= id)
 				lanes.push(-1);
 			lanes[id] = known;

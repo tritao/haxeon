@@ -506,6 +506,9 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 		return object != null && object.isValue ? 1 : 0;
 	}
 
+	override public function parallel():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		function isValue(type:IrType):Bool
 			return switch type {
@@ -517,7 +520,7 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 		var source = fn.encodedBody();
 		if (!IrTypedDispatch.rewriteBodyValueCalls(source, isValue, isContract, false))
 			return fn;
-		var body = source.forEditing(builder);
+		var body = source.forEditing(IrBodyBuilder.worker());
 		IrTypedDispatch.rewriteBodyValueCalls(body, isValue, isContract, true);
 		return IrFunction.ofOwnedBody(body);
 	}

@@ -256,11 +256,17 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 		this.facts = memos == null ? null : memos.stageFacts;
 	}
 
+	override public function parallel():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
-			names:compiler.ir.pipeline.IrFunctionIndex):Void {}
+			names:compiler.ir.pipeline.IrFunctionIndex):Void {
+		if (memos == null && lanes != null)
+			lanes.prepareParallel();
+	}
 
 	override public function fact(kind:Int, key:String):Int {
 		var checked = lanes, interned = facts;
@@ -270,7 +276,7 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		var body = fn.encodedBody(), lowered = fn;
 		if (IrArrayFactory.requests(body, name)) {
-			var edited = body.forEditing(builder);
+			var edited = body.forEditing(memos == null ? compiler.ir.model.IrBodyBuilder.worker() : builder);
 			if (IrArrayFactory.emit(edited, name))
 				reader.request(TYPED, Void);
 			lowered = IrFunction.ofOwnedBody(edited);

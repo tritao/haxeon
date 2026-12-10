@@ -76,6 +76,9 @@ class IrValueConstructors extends IrFunctionPass {
 		this.stageMemos = stageMemos;
 	}
 
+	override public function parallel():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		if (!fn.mayContain(IrOpcode.MethodCall) && !fn.mayContain(IrOpcode.Call))
 			return 0;
@@ -171,22 +174,28 @@ class IrValueConstructors extends IrFunctionPass {
 		if (summary != CALLS_CONSTRUCTOR)
 			return fn;
 		var source = fn.encodedBody();
-		for (block in 0...source.blockCount()) {
-			var row = source.firstRow(block);
-			while (row >= 0) {
-				if (source.opcode(row) == IrOpcode.Call) {
-					var name = source.symbol(row).name;
-					if (name != source.name && StringTools.endsWith(name, SUFFIX))
-						reader.read(CONSTRUCTOR, name);
-				} else if (source.opcode(row) == IrOpcode.MethodCall) {
-					var name = methodName(source, row);
-					if (name != null && name != source.name)
-						reader.read(CONSTRUCTOR, name);
+		if (stageMemos != null)
+			for (block in 0...source.blockCount()) {
+				var row = source.firstRow(block);
+				while (row >= 0) {
+					if (source.opcode(row) == IrOpcode.Call) {
+						var name = source.symbol(row).name;
+						if (name != source.name && StringTools.endsWith(name, SUFFIX))
+							reader.read(CONSTRUCTOR, name);
+					} else if (source.opcode(row) == IrOpcode.MethodCall) {
+						var name = methodName(source, row);
+						if (name != null && name != source.name)
+							reader.read(CONSTRUCTOR, name);
+					}
+					row = source.nextRow(row);
 				}
-				row = source.nextRow(row);
 			}
-		}
-		var body = expand(expandStraightLine(expandAccessors(source, false), prepared, false), branches);
+		var bodyBuilder = stageMemos == null ? compiler.ir.model.IrBodyBuilder.worker() : scratch.bodyBuilder,
+			valuesScratch = stageMemos == null ? [] : calleeValues,
+			expansion = stageMemos == null ? null : scratch.callExpansion;
+		var body = expand(expandStraightLine(expandAccessors(source, false, bodyBuilder, valuesScratch), prepared,
+			false, bodyBuilder, valuesScratch),
+			branches, bodyBuilder, expansion);
 		return body == source ? fn : IrFunction.ofOwnedBody(body);
 	}
 
@@ -312,7 +321,8 @@ class IrValueConstructors extends IrFunctionPass {
 	 * `body` with each accessor call replaced by the accessor's rows, the receiver its `this`: on a copy when `copy` or when a
 	 * cache holds `body`, else on `body` itself; `body` when there is none.
 	 */
-	function expandAccessors(body:IrBody, copy:Bool):IrBody {
+	function expandAccessors(body:IrBody, copy:Bool, ?bodyBuilder:compiler.ir.model.IrBodyBuilder,
+			?valuesScratch:Array<Int>):IrBody {
 		var found = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -326,13 +336,15 @@ class IrValueConstructors extends IrFunctionPass {
 		}
 		if (!found)
 			return body;
-		var edited = copy ? body.thaw(scratch.bodyBuilder) : body.forEditing(scratch.bodyBuilder);
+		var b = bodyBuilder ?? scratch.bodyBuilder,
+			v = valuesScratch ?? calleeValues;
+		var edited = copy ? body.thaw(b) : body.forEditing(b);
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
 			while (row >= 0) {
 				var following = edited.nextRow(row), callee = accessorCall(edited, row);
 				if (callee != null)
-					copyAccessor(edited, block, row, callee);
+					copyAccessor(edited, block, row, callee, v);
 				row = following;
 			}
 		}
@@ -344,8 +356,8 @@ class IrValueConstructors extends IrFunctionPass {
 	 * Replaces the method call at `row` of block `block` (an index) by the rows of `callee`, an accessor: its arguments are the
 	 * call's operands, and the call's output is what it returns, a value one of its rows defines or one of its arguments.
 	 */
-	function copyAccessor(body:IrBody, block:Int, row:Int, callee:IrBody):Void {
-		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1), out = body.output(row);
+	function copyAccessor(body:IrBody, block:Int, row:Int, callee:IrBody, valuesScratch:Array<Int>):Void {
+		var values = IrPassScratch.filledInts(valuesScratch, callee.valueLimit(), -1), out = body.output(row);
 		for (index in 0...callee.argumentCount())
 			values[callee.argument(index)] = body.resolve(body.operand(row, index));
 		var terminator = callee.terminatorRow(0),
@@ -383,7 +395,8 @@ class IrValueConstructors extends IrFunctionPass {
 	 * `body` with each call of a branching constructor of `constructors` expanded, the continuation after each visited next: on
 	 * `body` itself when no cache holds it, else on a copy; `body` when there is none.
 	 */
-	function expand(body:IrBody, constructors:Map<String, IrBody>):IrBody {
+	function expand(body:IrBody, constructors:Map<String, IrBody>, ?bodyBuilder:compiler.ir.model.IrBodyBuilder,
+			?expansion:compiler.ir.passes.inlining.IrBodyCallExpansion):IrBody {
 		var found = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -397,7 +410,9 @@ class IrValueConstructors extends IrFunctionPass {
 		}
 		if (!found)
 			return body;
-		var edited = body.forEditing(scratch.bodyBuilder), nextBlock = 0;
+		var edited = body.forEditing(bodyBuilder ?? scratch.bodyBuilder),
+			nextBlock = 0,
+			expander = expansion ?? new compiler.ir.passes.inlining.IrBodyCallExpansion();
 		for (block in 0...edited.blockCount())
 			if (edited.blockId(block) >= nextBlock)
 				nextBlock = edited.blockId(block) + 1;
@@ -417,7 +432,7 @@ class IrValueConstructors extends IrFunctionPass {
 				index++;
 				continue;
 			}
-			nextBlock = scratch.callExpansion.expand(edited, index, call, callee, nextBlock, false);
+			nextBlock = expander.expand(edited, index, call, callee, nextBlock, false);
 			changes++;
 			// Visit the continuation, not the cloned callee: recursive constructors
 			// stay calls, while every independent call site can be expanded.
@@ -430,7 +445,8 @@ class IrValueConstructors extends IrFunctionPass {
 	 * `body` with each call of a straight-line constructor of `constructors` replaced by the constructor's rows: on a copy when
 	 * `copy` or when a cache holds `body`, else on `body` itself; `body` when there is none.
 	 */
-	function expandStraightLine(body:IrBody, constructors:Map<String, IrBody>, copy:Bool):IrBody {
+	function expandStraightLine(body:IrBody, constructors:Map<String, IrBody>, copy:Bool,
+			?bodyBuilder:compiler.ir.model.IrBodyBuilder, ?valuesScratch:Array<Int>):IrBody {
 		var found = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -445,7 +461,9 @@ class IrValueConstructors extends IrFunctionPass {
 		}
 		if (!found)
 			return body;
-		var edited = copy ? body.thaw(scratch.bodyBuilder) : body.forEditing(scratch.bodyBuilder);
+		var b = bodyBuilder ?? scratch.bodyBuilder,
+			v = valuesScratch ?? calleeValues;
+		var edited = copy ? body.thaw(b) : body.forEditing(b);
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
 			while (row >= 0) {
@@ -453,7 +471,7 @@ class IrValueConstructors extends IrFunctionPass {
 				if (callee != null) {
 					var returned = straightLineResult(callee, edited.operandCount(row));
 					if (returned >= 0)
-						copyStraightLine(edited, block, row, callee, returned);
+						copyStraightLine(edited, block, row, callee, returned, v);
 				}
 				row = following;
 			}
@@ -465,8 +483,9 @@ class IrValueConstructors extends IrFunctionPass {
 	 * Replaces the call at `row` of block `block` (an index) by the rows of the straight-line `callee`: its arguments are the call's
 	 * operands, the value it returns (`returned`) is the call's output, and its other values new ones.
 	 */
-	function copyStraightLine(body:IrBody, block:Int, row:Int, callee:IrBody, returned:Int):Void {
-		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1), out = body.output(row);
+	function copyStraightLine(body:IrBody, block:Int, row:Int, callee:IrBody, returned:Int,
+			valuesScratch:Array<Int>):Void {
+		var values = IrPassScratch.filledInts(valuesScratch, callee.valueLimit(), -1), out = body.output(row);
 		for (index in 0...callee.argumentCount())
 			values[callee.argument(index)] = body.operand(row, index);
 		var terminator = callee.terminatorRow(0), source = callee.firstRow(0);

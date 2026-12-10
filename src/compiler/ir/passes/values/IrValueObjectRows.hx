@@ -46,6 +46,9 @@ class IrValueObjectRows extends IrFunctionPass {
 			default: null;
 		};
 
+	override public function parallelSummarize():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		if (!fn.mayContain(opcode))
 			return 0;

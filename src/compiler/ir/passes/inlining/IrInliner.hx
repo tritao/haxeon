@@ -689,12 +689,27 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	function computeComponents(program:IrProgram):Void {
 		var memos = this.memos;
 		if (memos == null) {
-			var copies = false;
-			for (fn in functions) {
-				var record = IrCallEdges.read(sourceBody(fn));
-				if (record.copies)
-					copies = true;
-				edges.push(record);
+			var copies = false,
+				count = functions.length,
+				threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+			if (threads > 1) {
+				var read:Array<Null<IrCallEdges>> = [];
+				read.resize(count);
+				compiler.core.Parallel.forEachWith(count, threads, () -> 0,
+					(index, _) -> read[index] = IrCallEdges.read(functions[index].encodedBody()));
+				for (record in read)
+					if (record != null) {
+						if (record.copies)
+							copies = true;
+						edges.push(record);
+					}
+			} else {
+				for (fn in functions) {
+					var record = IrCallEdges.read(sourceBody(fn));
+					if (record.copies)
+						copies = true;
+					edges.push(record);
+				}
 			}
 			ownsSources = !memoizes && !copies;
 			components = strongComponents();
@@ -909,10 +924,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			instrumented:Null<Map<String, {source:IrFunction, scope:String, result:IrFunction}>> = instrument == null
 				? null : [];
 		// Every function is inlined before any is cleaned up: a caller inlines a callee's form before its cleanup, which edits it.
+		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		if (!inliner.memoizes && unique && inputFunctions.length >= 64)
+			inliner.finishColdWaves(threads);
 		for (id in 0...inliner.functions.length)
 			inliner.finish(id);
-		var preCleaned:Null<Array<Null<IrFunction>>> = null,
-			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		var preCleaned:Null<Array<Null<IrFunction>>> = null;
 		if (unique && threads > 1 && inputFunctions.length >= 64) {
 			var pendingIds:Array<Int> = [],
 				pendingBodies:Array<IrBody> = [];
@@ -1602,11 +1619,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			index++;
 		}
 		body.sweepAliases();
-		var removedInstanceClosure = removeDeadClosures(body);
+		var removedInstanceClosure = removeDeadClosures(body, passScratch);
 		if (expanded)
 			body = IrValuePhiScalarization.runBody(body, objects, table, phiLayout(), packetNames(), passScratch);
 		IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields, removedInstanceClosure);
-		while (removedInstanceClosure && removeDeadClosures(body))
+		while (removedInstanceClosure && removeDeadClosures(body, passScratch))
 			IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields, true);
 		IrCopyElision.runBody(body, this, passScratch);
 		return body;
@@ -1673,8 +1690,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * them cannot drop a null check), freeing captured closure environments for scalar replacement. Returns whether any
 	 * `InstanceClosure` was removed.
 	 */
-	function removeDeadClosures(body:IrBody):Bool {
-		var used = passScratch.marked, removedInstanceClosure = false;
+	static function removeDeadClosures(body:IrBody, scratch:IrPassScratch):Bool {
+		var used = scratch.marked, removedInstanceClosure = false;
 		used.clear();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -1767,6 +1784,355 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			default: false;
 		};
 
+	/**
+	 * Cold-build wave-parallel inlining: groups functions by their depth in the acyclic candidate-callee DAG across SCCs so
+	 * every function in wave `w` only inlines callees already finished in waves `< w`. Both single-threaded and multi-threaded
+	 * runs execute the exact same wave order, keeping `.hl` output byte-identical across thread counts.
+	 */
+	function finishColdWaves(threads:Int):Void {
+		var count = functions.length;
+		var resolved = methodResolution();
+		for (object in program.objects)
+			resolved.subtreeOf(object.name);
+		var prePackets = packetNames();
+		if (!ownsSources)
+			for (id in 0...count)
+				if (pristine[id] == null)
+					pristine[id] = sourceBody(functions[id]);
+		var maxWaves = 8;
+		var levels:Array<Int> = [for (_ in 0...count) -1];
+		var inProgress:Array<Bool> = [for (_ in 0...count) false];
+		function levelOf(id:Int):Int {
+			var known = levels[id];
+			if (known >= 0)
+				return known;
+			if (inProgress[id])
+				return maxWaves;
+			inProgress[id] = true;
+			var maxChild = -1, record = edges[id], myComp = components[id];
+			for (site in record.sites) {
+				var target = if (site >= 0) functionId(site) else {
+					var method = -site - 1,
+						callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
+					callee == null ? -1 : idOfName(callee);
+				};
+				if (target >= 0 && components[target] != myComp && isCandidate(target)) {
+					var childLevel = levelOf(target);
+					if (childLevel > maxChild)
+						maxChild = childLevel;
+					if (maxChild + 1 >= maxWaves)
+						break;
+				}
+			}
+			inProgress[id] = false;
+			var result = maxChild + 1;
+			if (result > maxWaves)
+				result = maxWaves;
+			levels[id] = result;
+			return result;
+		}
+		var waves:Array<Array<Int>> = [for (_ in 0...maxWaves)[]];
+		for (id in 0...count) {
+			var lv = levelOf(id);
+			if (lv < maxWaves)
+				waves[lv].push(id);
+		}
+		var waveCallees = new IrWaveCopyElisionCallees(idsByKey, pristine, resolved, MaxSubclassWalk);
+		for (w in 0...maxWaves) {
+			var wave = waves[w];
+			if (wave.length == 0)
+				continue;
+			var waveCount = wave.length,
+				waveBodies:Array<Null<IrBody>> = [],
+				waveUnchanged:Array<Bool> = [];
+			waveBodies.resize(waveCount);
+			waveUnchanged.resize(waveCount);
+			if (threads > 1 && waveCount >= 32) {
+				compiler.core.Parallel.forEachWith(waveCount, threads, () -> new IrWaveWorker(table), (pos, worker) -> {
+					var id = wave[pos],
+						res = finishColdOne(id, worker, resolved, prePackets, waveCallees);
+					if (res != null) {
+						waveBodies[pos] = res.body;
+						waveUnchanged[pos] = res.unchanged;
+					}
+				});
+			} else {
+				var worker = new IrWaveWorker(table);
+				for (pos in 0...waveCount) {
+					var id = wave[pos],
+						res = finishColdOne(id, worker, resolved, prePackets, waveCallees);
+					if (res != null) {
+						waveBodies[pos] = res.body;
+						waveUnchanged[pos] = res.unchanged;
+					}
+				}
+			}
+			for (pos in 0...waveCount) {
+				var body = waveBodies[pos];
+				if (body != null) {
+					var id = wave[pos];
+					done[id] = body;
+					finished[id] = true;
+					sourceUnchanged[id] = waveUnchanged[pos];
+					splices[id] = spliceableForm(body) ? 1 : 2;
+				}
+			}
+		}
+	}
+
+	function resolveMethodReadOnly(resolved:IrMethodResolution, receiver:IrType, method:String):Null<String> {
+		var typeName = switch receiver {
+			case Obj(name): name;
+			default: return null;
+		};
+		return resolved.subtreeSizeReadOnly(typeName) > MaxSubclassWalk
+			? null : resolved.uniqueImplementationReadOnly(typeName, method);
+	}
+
+	function finishColdOne(id:Int, worker:IrWaveWorker, resolved:IrMethodResolution, prePackets:Map<String, Bool>,
+			waveCallees:IrWaveCopyElisionCallees):Null<{
+				body:IrBody,
+				unchanged:Bool
+			}> {
+		var source = functions[id].encodedBody(),
+			scratch = worker.scratch,
+			canSkipInline = StringTools.startsWith(source.name, "__")
+				|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(source.name);
+		// Pre-scan original rows before mutating `source`: if any inlinable callee is not yet finished, defer to sequential pass.
+		var foundInline = false;
+		if (allowInline && !canSkipInline) {
+			for (block in 0...source.blockCount()) {
+				var row = source.firstRow(block);
+				while (row >= 0) {
+					var status = checkWaveCallee(id, source, row, resolved);
+					if (status < 0)
+						return null;
+					if (status > 0)
+						foundInline = true;
+					row = source.nextRow(row);
+				}
+			}
+		}
+		var working = ownsSources ? source.forEditing(scratch.bodyBuilder) : source.thaw(scratch.bodyBuilder),
+			body = working,
+			before = body.edits;
+		if (allowInline) {
+			if (!canSkipInline)
+				body = inlineCallsWave(id, body, foundInline, worker, resolved, prePackets, waveCallees);
+		} else if (profile.packedValueFields)
+			IrScalarReplacement.runBody(body, table, scratch, false, true);
+		if (loadStoreForwarding)
+			IrLoadStoreForwarding.runBody(body, table, scratch);
+		if (strengthReduction)
+			IrStrengthReduction.runBody(body);
+		return {body: body, unchanged: body == working && body.edits == before};
+	}
+
+	/** Returns -1 if a candidate callee is not finished yet (defer), 0 if not inlinable, 1 if inlinable and ready. */
+	function checkWaveCallee(callerId:Int, body:IrBody, row:Int, resolved:IrMethodResolution):Int {
+		var id = waveCalleeId(callerId, body, row, resolved);
+		if (id < 0)
+			return 0;
+		if (!finished[id])
+			return -1;
+		return splices[id] == 1 && done[id] != null ? 1 : 0;
+	}
+
+	function waveCalleeId(callerId:Int, body:IrBody, row:Int, resolved:IrMethodResolution):Int {
+		var id = -1;
+		switch body.opcode(row) {
+			case IrOpcode.Call:
+				id = functionId(body.aux(row));
+			case IrOpcode.MethodCall:
+				var target = resolveMethodReadOnly(resolved, body.valueType(body.operand(row, 0)),
+					IrSymbol.at(body.aux(row) >> 1).name);
+				if (target != null)
+					id = idOfName(target);
+			default:
+		}
+		if (id < 0 || components[callerId] == components[id])
+			return -1;
+		var original = functions[id], count = body.operandCount(row);
+		if (!edges[id].inlinable || original.name == entryPoint || original.arguments.length != count)
+			return -1;
+		for (index in 0...count)
+			if (!bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))
+				return -1;
+		return id;
+	}
+
+	function calleeOfWave(callerId:Int, body:IrBody, row:Int, resolved:IrMethodResolution):Null<IrBody> {
+		var id = waveCalleeId(callerId, body, row, resolved);
+		if (id < 0 || !finished[id] || splices[id] != 1)
+			return null;
+		return done[id];
+	}
+
+	function inlineCallsWave(callerId:Int, body:IrBody, foundInline:Bool, worker:IrWaveWorker,
+			resolved:IrMethodResolution, prePackets:Map<String, Bool>,
+			waveCallees:IrWaveCopyElisionCallees):IrBody {
+		var found = foundInline;
+		if (!found)
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0 && !found) {
+					switch body.opcode(row) {
+						case IrOpcode.CallClosure if (closureTarget(body, row) >= 0):
+							found = true;
+						case IrOpcode.ValueInit:
+							var object =
+								table.get(compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(body.output(row))));
+							if (object != null && object.isValue)
+								found = true;
+						default:
+					}
+					row = body.nextRow(row);
+				}
+				if (found)
+					break;
+			}
+		if (!found && !IrCopyElision.hasCopiesBody(body))
+			return body;
+		var nextBlock = 0, expanded = false, scratch = worker.scratch;
+		for (block in 0...body.blockCount())
+			if (body.blockId(block) >= nextBlock)
+				nextBlock = body.blockId(block) + 1;
+		var ownRows = body.rowLimit(), index = 0, inlines = 0, instructions = body.instructionCount();
+		while (index < body.blockCount()) {
+			var call = -1, callee:Null<IrBody> = null;
+			if (inlines < MaxInlinesPerFunction && instructions < MaxFunctionInstructions) {
+				var row = body.firstRow(index);
+				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.CallClosure) {
+						var def = closureTarget(body, row);
+						if (def >= 0) {
+							row = devirtualizeClosureCall(body, index, row, def);
+							callee = calleeOfWave(callerId, body, row, resolved);
+							if (callee != null) {
+								call = row;
+								break;
+							}
+							row = body.nextRow(row);
+							continue;
+						}
+					}
+					callee = row < ownRows ? calleeOfWave(callerId, body, row, resolved) : null;
+					if (callee != null) {
+						call = row;
+						break;
+					}
+					row = body.nextRow(row);
+				}
+			}
+			if (callee == null) {
+				index++;
+				continue;
+			}
+			inlines++;
+			instructions += callee.instructionCount();
+			if (isStraightLine(callee)) {
+				spliceCallWith(body, index, call, callee, worker.madeRows, worker.calleeValues, scratch.callExpansion);
+				continue;
+			}
+			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
+				needsReceiverCheck(body, call));
+			expanded = true;
+			index++;
+		}
+		body.sweepAliases();
+		var removedInstanceClosure = removeDeadClosures(body, scratch);
+		if (expanded)
+			body = IrValuePhiScalarization.runBody(body, objects, table, worker.layout, prePackets, scratch);
+		IrScalarReplacement.runBody(body, table, scratch, false, profile.packedValueFields, removedInstanceClosure);
+		while (removedInstanceClosure && removeDeadClosures(body, scratch))
+			IrScalarReplacement.runBody(body, table, scratch, false, profile.packedValueFields, true);
+		IrCopyElision.runBody(body, waveCallees, scratch);
+		return body;
+	}
+
+	function spliceCallWith(body:IrBody, block:Int, call:Int, callee:IrBody, rows:Array<Int>,
+			valuesScratch:Array<Int>, callExpansion:IrBodyCallExpansion):Void {
+		var where = body.position(call), output = body.output(call);
+		rows.truncate(0);
+		var values = IrPassScratch.filledInts(valuesScratch, callee.valueLimit(), -1);
+		if (needsReceiverCheck(body, call)) {
+			var checked = body.newValue("$receiver-check", voidType);
+			body.beginRow();
+			body.pushOperand(body.resolve(body.operand(call, 0)));
+			rows.push(body.endRow(IrOpcode.Call, checked, receiverCheckSymbol, where));
+		}
+		callExpansion.bindArgumentValues(body, call, callee, values, rows, where, true);
+		var terminator = callee.terminatorRow(0), row = callee.firstRow(0);
+		while (row >= 0 && row != terminator) {
+			IrBodyCallExpansion.defineCalleeValue(body, callee, row, values);
+			row = callee.nextRow(row);
+		}
+		row = callee.firstRow(0);
+		while (row >= 0 && row != terminator) {
+			rows.push(body.copyRow(callee, row, values));
+			row = callee.nextRow(row);
+		}
+		if (terminator < 0 || callee.opcode(terminator) != IrOpcode.Return)
+			throw new InternalError("A straight-line callee must return");
+		var returned = IrBodyCallExpansion.calleeValue(values, callee.operand(terminator, 0));
+		if (body.valueTypeId(output) == voidType) {
+			body.beginRow();
+			rows.push(body.endRow(IrOpcode.ConstVoid, output, 0, where));
+		} else
+			body.alias(output, returned);
+		for (made in rows)
+			body.linkBefore(block, call, made);
+		body.removeRow(block, call);
+	}
+}
+
+@:nullSafety(Strict)
+private class IrWaveWorker {
+	public final scratch = new IrPassScratch();
+	public final layout:IrInlineValueLayout;
+	public final madeRows:Array<Int> = [];
+	public final calleeValues:Array<Int> = [];
+
+	public function new(table:IrObjectTable) {
+		layout = new IrInlineValueLayout(table);
+	}
+}
+
+@:nullSafety(Strict)
+private class IrWaveCopyElisionCallees implements IrCopyElisionCallees {
+	final idsByKey:Array<Int>;
+	final pristine:Array<Null<IrBody>>;
+	final resolved:IrMethodResolution;
+	final maxWalk:Int;
+
+	public function new(idsByKey:Array<Int>, pristine:Array<Null<IrBody>>, resolved:IrMethodResolution, maxWalk:Int) {
+		this.idsByKey = idsByKey;
+		this.pristine = pristine;
+		this.resolved = resolved;
+		this.maxWalk = maxWalk;
+	}
+
+	public function bodyOf(name:String):Null<IrBody> {
+		var symbol = IrSymbol.known(name);
+		if (symbol == null)
+			return null;
+		var key = symbol.givenFunctionKey();
+		if (key < 0 || key >= idsByKey.length)
+			return null;
+		var id = idsByKey[key];
+		return id < 0 ? null : pristine[id];
+	}
+
+	public function resolveMethod(receiver:IrType, method:String):Null<String> {
+		var typeName = switch receiver {
+			case Obj(name): name;
+			default: return null;
+		};
+		return resolved.subtreeSizeReadOnly(typeName) > maxWalk
+			? null : resolved.uniqueImplementationReadOnly(typeName, method);
+	}
+
+	public function consult(name:String):Void {}
 }
 
 /**

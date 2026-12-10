@@ -19,6 +19,31 @@ import compiler.semantic.Invalidation.InvalidationKind;
 import compiler.semantic.Invalidation.InvalidationReason;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.ProgramNames.ModuleNames;
+import compiler.semantic.ProgramNames.ProgramNameIndex;
+
+private typedef CanonicalModuleJob = {
+	final name:String;
+	final ast:AstProgram;
+	final importedTypes:Map<String, String>;
+	final packageTypes:Null<Array<Map<String, String>>>;
+	final ambiguous:Null<Array<{name:String, marker:String}>>;
+}
+
+private typedef CanonicalModuleResult = {
+	final scope:String;
+	final aliases:Array<compiler.syntax.Ast.AstTypeAlias>;
+	final enums:Array<compiler.syntax.Ast.AstEnum>;
+	final abstracts:Array<compiler.syntax.Ast.AstAbstract>;
+	final interfaces:Array<compiler.syntax.Ast.AstInterface>;
+	final classes:Array<AstClass>;
+	final functions:Array<AstFunction>;
+	final programFunctions:Array<AstFunction>;
+	final canonicalFunctions:Array<AstFunction>;
+	final functionNamespaceUses:Array<AliasTable.ModuleNamespaceUse>;
+	final namespaceUses:Array<AliasTable.ModuleNamespaceUse>;
+	final constructors:Array<String>;
+	final generated:Null<Map<String, Bool>>;
+}
 
 typedef SemanticAssemblyResult = {
 	/** The program's syntax, which typing consumes: a compile that keeps no session lets it go once typed (`releaseSyntax`). */
@@ -204,10 +229,6 @@ class SemanticAssembly {
 		// The names every module sees, kept while the modules give the same (`ProgramNames`).
 		var previousNames = context.state.programNames.kept(0),
 			programNames = programNames(context, names, entryModule),
-			sourceTypeAliases = programNames.sourceTypeAliases,
-			aliasesByModule = programNames.aliasesByModule,
-			enumCasesByType = programNames.enumCasesByType,
-			patternConstants = programNames.patternConstants,
 			staticExtensions = programNames.staticExtensions,
 			session = context.state;
 		if (session.aliasUniverse != programNames.universe) {
@@ -251,16 +272,76 @@ class SemanticAssembly {
 				}
 			}
 		}
-		for (name in names) {
+		var jobs:Array<CanonicalModuleJob> = [],
+			jobIndexForName:Array<Int> = [],
+			nameIndex:Null<ProgramNameIndex> = null;
+		jobIndexForName.resize(names.length);
+		var rebuildPrepStartedAt = Sys.time() * 1000.0;
+		for (i in 0...names.length) {
+			var name = names[i];
+			if (token != null)
+				token.check();
+			if (!modules.exists(name)) {
+				jobIndexForName[i] = -1;
+				continue;
+			}
+			var state = modules.get(name);
+			if (state.canonicalRevision == state.revision
+				&& state.canonicalEntry == entryModule
+				&& state.canonicalAliasRevision == aliasRevision) {
+				jobIndexForName[i] = -1;
+				continue;
+			}
+			if (nameIndex == null)
+				nameIndex = programNames.index();
+			var ast = state.parsedAst();
+			var importedTypes = followOtherNames(context.moduleAnalyzer.importAliases(ast.imports),
+				programNames.otherNameTargets);
+			var visiblePackage = ast.packageName,
+				packageTypes:Null<Array<Map<String, String>>> = null,
+				ambiguous:Null<Array<{name:String, marker:String}>> = null;
+			if (visiblePackage != null) {
+				packageTypes = nameIndex.visibleTypes(visiblePackage);
+				var shadowed = ImportShadowing.ambiguousNames(ast, importedTypes, packageTypes);
+				if (!Maps.isEmpty(shadowed)) {
+					ambiguous = [];
+					for (shadowName => marker in shadowed)
+						ambiguous.push({name: shadowName, marker: marker});
+				}
+			}
+			jobIndexForName[i] = jobs.length;
+			jobs.push({
+				name: name,
+				ast: ast,
+				importedTypes: importedTypes,
+				packageTypes: packageTypes,
+				ambiguous: ambiguous
+			});
+		}
+		var results:Array<Null<CanonicalModuleResult>> = [];
+		if (jobs.length > 0) {
+			results.resize(jobs.length);
+			var resolvedIndex:ProgramNameIndex = nameIndex;
+			var threads = jobs.length >= 16 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+			if (threads > 1)
+				compiler.core.Parallel.forEachWith(jobs.length, threads, () -> 0,
+					(index, _) -> results[index] = canonicalizeModule(jobs[index], entryModule, programNames,
+					resolvedIndex),
+					8);
+			else
+				for (index in 0...jobs.length)
+					results[index] = canonicalizeModule(jobs[index], entryModule, programNames, resolvedIndex);
+			contributionRebuildMs += Sys.time() * 1000.0 - rebuildPrepStartedAt;
+		}
+		for (i in 0...names.length) {
+			var name = names[i];
 			var contributionStartedAt = Sys.time() * 1000.0;
 			if (token != null)
 				token.check();
 			if (!modules.exists(name))
 				continue;
-			var state = modules.get(name);
-			if (state.canonicalRevision == state.revision
-				&& state.canonicalEntry == entryModule
-				&& state.canonicalAliasRevision == aliasRevision) {
+			var state = modules.get(name), jobIndex = jobIndexForName[i];
+			if (jobIndex < 0) {
 				for (value in state.canonicalAliases)
 					typeAliases.push(value);
 				for (value in state.canonicalEnums)
@@ -298,283 +379,49 @@ class SemanticAssembly {
 				contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
 				continue;
 			}
-			var ast = state.parsedAst();
+			var built:CanonicalModuleResult = results[jobIndex];
 			// The facts of the module's declarations are moved by what changed since they were last made (`DeclarationPrints`), or,
 			// for a module entering the program, as declared anew.
 			var before = arriving == null || !arriving.exists(name) ? facts.printsOf(name) : null,
-				scope = scopeKey(ast),
-				sameScope = state.canonicalScope == scope && state.canonicalAliasRevision == aliasRevision;
-			var importedTypes = followOtherNames(context.moduleAnalyzer.importAliases(ast.imports),
-				programNames.otherNameTargets),
-				locals = LocalScope.ofNames([]),
-				aliases = AliasTable.of(importedTypes);
-			aliases.useModuleFieldStorage(programNames.moduleFieldStorage, programNames.moduleTypeStatics,
-				programNames.moduleMembers);
-			aliases.usePatternConstants(patternConstants);
-			var namespaceUses:Array<AliasTable.ModuleNamespaceUse> = [];
-			aliases.recordNamespaceUses(namespaceUses);
-			// An explicit import outranks a same-named type elsewhere in the
-			// program, such as an unpackaged `Path` shadowing `import nav.Path`.
-			// Unpackaged names wait until the current package's own types are in:
-			// in `package nav`, a plain `Path` is `nav.Path`, as in Haxe.
-			aliases.attach(programNames.index().dottedSourceAliases);
-			var constructorTargets:Map<String, String> = [],
-				ambiguousConstructors:Map<String, Bool> = [];
-			for (imported in ast.imports) {
-				var importPath = imported.path;
-				var importedTypes:Array<String> = [],
-					importConstructors:Map<String, String> = [],
-					ambiguousImportConstructors:Map<String, Bool> = [];
-				if (ModuleAnalyzer.isWildcardImport(importPath)) {
-					// `import pack.Type.*` imports the type's statics: an enum's constructors and an enum abstract's values are among
-					// them, as in Haxe. A package's wildcard imports its types without their constructors.
-					var wildcardType = sourceTypeAliases.get(ModuleAnalyzer.importModulePath(importPath));
-					if (wildcardType != null)
-						importedTypes.push(wildcardType);
-				} else {
-					var importedType = sourceTypeAliases.get(importPath);
-					if (importedType != null)
-						importedTypes.push(importedType);
-					// Importing a module imports every type declared in it, and with
-					// each enum its constructors, as in Haxe.
-					if (aliasesByModule.exists(importPath)
-						&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-						for (entry in aliasesByModule.get(importPath))
-							if (importedTypes.indexOf(entry.declarationName) < 0)
-								importedTypes.push(entry.declarationName);
-				}
-				for (type in importedTypes)
-					if (enumCasesByType.exists(type))
-						for (caseName in enumCasesByType.get(type))
-							if (!importConstructors.exists(caseName))
-								importConstructors.set(caseName, type + "." + caseName);
-							// The same enum reached through its module and through
-							// its own import is not a clash.
-							else if (importConstructors.get(caseName) != type + "." + caseName)
-								ambiguousImportConstructors.set(caseName, true);
-				// A later explicit import supplies the default constructor, as in Haxe.
-				// Collisions within a single module import remain ambiguous.
-				for (caseName => target in importConstructors) {
-					constructorTargets.set(caseName, target);
-					if (ambiguousImportConstructors.exists(caseName))
-						ambiguousConstructors.set(caseName, true);
-					else
-						ambiguousConstructors.remove(caseName);
-				}
+				sameScope = state.canonicalScope == built.scope && state.canonicalAliasRevision == aliasRevision;
+			for (value in built.interfaces) {
+				interfaces.push(value);
+				interfaceModules.set(value.name, name);
 			}
-			for (imported in ast.imports) {
-				var importPath = imported.path;
-				var importedModule = ModuleAnalyzer.importModulePath(importPath);
-				if (aliasesByModule.exists(importedModule)
-					&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
-					for (entry in aliasesByModule.get(importedModule)) {
-						var qualifiedSourceName = entry.sourceName;
-						if (StringTools.startsWith(qualifiedSourceName, importedModule + ".")) {
-							var nestedStart = importedModule.length + 1,
-								nestedName = qualifiedSourceName.substring(nestedStart, qualifiedSourceName.length);
-							if (nestedName.indexOf(".") < 0 && !aliases.exists(nestedName))
-								aliases.set(nestedName, entry.declarationName);
-						}
-					}
+			for (value in built.aliases)
+				typeAliases.push(value);
+			for (value in built.enums)
+				enums.push(value);
+			for (value in built.abstracts)
+				abstracts.push(value);
+			for (fn in built.functions) {
+				functions.push(fn);
+				owners.set(fn.name, name);
 			}
-			var visiblePackage = ast.packageName;
-			if (visiblePackage != null) {
-				var packageTypes = programNames.index().visibleTypes(visiblePackage);
-				// A name an import would silently take from this package resolves to a marker the typer reports where it is used.
-				for (name => marker in ImportShadowing.ambiguousNames(ast, importedTypes, packageTypes))
-					aliases.set(name, marker);
-				for (layer in packageTypes)
-					aliases.attach(layer);
+			for (fn in built.programFunctions)
+				programFunctions.push(fn);
+			for (value in built.classes) {
+				classes.push(value);
+				owners.set(value.name + ".new", name);
 			}
-			aliases.attach(programNames.index().plainSourceAliases);
-			aliases.attach(programNames.index().preludeAliases);
-			ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, name);
-			// A type a root-package module declares beside its own is seen only where it is declared or imported.
-			for (subtype in programNames.index().rootModuleSubtypes)
-				if (!aliases.exists(subtype))
-					aliases.set(subtype, NameMarker.unimported(subtype));
-			// Enum constructors imported through their enum type are expression aliases, so a type of the same name keeps it in
-			// type positions such as `new Tabs()`. In an expression an imported constructor comes before a type of the package or
-			// the program, as in Haxe (`Lambda(3)` with `import pack.Shape` is Shape's constructor, not the class `Lambda`); a
-			// type the module declares or imports by name keeps the name; a root module's type it neither declares nor imports
-			// (a marker) does not.
-			for (caseName => target in constructorTargets)
-				if (!ambiguousConstructors.exists(caseName) && !importedTypes.exists(caseName)
-					&& (!aliases.setsOwn(caseName) || NameMarker.isMarker(aliases.get(caseName))))
-					ModuleCanonicalizer.addExpressionAlias(aliases, caseName, target);
-			var aliasStart = typeAliases.length,
-				enumStart = enums.length,
-				abstractStart = abstracts.length,
-				interfaceStart = interfaces.length,
-				classStart = classes.length,
-				functionStart = functions.length,
-				programFunctionStart = programFunctions.length,
-				constructors:Array<String> = [];
-			// The module's functions and variables are named before any of its declarations is, so an abstract's or enum's
-			// methods reach them as a class's do. Module-level variables (static fields of the module's class, see
-			// ModuleFields) are named as the functions are.
-			for (fn in ast.functions)
-				locals.set(fn.name, true);
-			if (ast.fields != null)
-				for (field in ast.fields)
-					locals.set(field.name, true);
-			for (interfaceDecl in ast.interfaces) {
-				var canonical = ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName, name,
-					entryModule, locals);
-				interfaces.push(canonical);
-				interfaceModules.set(canonical.name, name);
-			}
-			for (alias in ast.aliases)
-				typeAliases.push(ModuleCanonicalizer.canonicalAlias(alias, aliases, ast.packageName, name));
-			for (enumDecl in ast.enums) {
-				var canonicalEnum = ModuleCanonicalizer.canonicalEnum(enumDecl, aliases, ast.packageName, name,
-					entryModule, locals);
-				enums.push(canonicalEnum);
-				// Its methods are typed, tracked and invalidated as an abstract's are: each is checked once
-				// (`ProgramTyper.checkEnumMethods`), and its code is typed per enum instance a call asks for.
-				if (canonicalEnum.methods != null)
-					for (method in canonicalEnum.methods) {
-						var qualified = canonicalEnum.name + "." + method.name;
-						functions.push(AstFunctions.withName(method, qualified));
-						owners.set(qualified, name);
-						LambdaCollector.collect(method.body.statements, qualified, name, generatedByModule);
-					}
-			}
-			for (abstractDecl in ast.abstracts) {
-				var canonicalAbstract = ModuleCanonicalizer.canonicalAbstract(abstractDecl, aliases, ast.packageName,
-					name, entryModule, locals);
-				abstracts.push(canonicalAbstract);
-				for (method in canonicalAbstract.methods) {
-					var qualified = canonicalAbstract.name + "." + method.name;
-					functions.push(AstFunctions.withName(method, qualified));
-					owners.set(qualified, name);
-					LambdaCollector.collect(method.body.statements, qualified, name, generatedByModule);
-				}
-			}
-			var canonicalFunctions:Array<AstFunction>;
-			if (state.canonicalRevision == state.revision && state.canonicalEntry == entryModule
-				&& state.canonicalAliasRevision == aliasRevision) {
-				canonicalFunctions = state.canonicalFunctions;
-				for (use in state.canonicalFunctionNamespaceUses)
-					namespaceUses.push(use);
-			} else {
-				state = context.state.writableState(name, rollbackModules);
-				var functionUses:Array<AliasTable.ModuleNamespaceUse> = [];
-				aliases.recordNamespaceUses(functionUses);
-				canonicalFunctions = [
-					for (fn in ast.functions)
-						ModuleCanonicalizer.canonicalFunction(fn, name, entryModule, locals, null, aliases)
-				];
-				aliases.recordNamespaceUses(namespaceUses);
-				for (use in functionUses)
-					namespaceUses.push(use);
-				state.canonicalFunctionNamespaceUses = functionUses;
-				state.canonicalFunctions = canonicalFunctions;
-				state.canonicalRevision = state.revision;
-				state.canonicalEntry = entryModule;
-				state.canonicalAliasRevision = aliasRevision;
-			}
-			for (canonical in canonicalFunctions) {
-				functions.push(canonical);
-				programFunctions.push(canonical);
-				owners.set(canonical.name, name);
-				LambdaCollector.collect(canonical.body.statements, canonical.name, name, generatedByModule);
-			}
-			for (classDecl in ast.classes) {
-				var className = ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
-					classDecl.visibility),
-					classAliases = aliases.child();
-				for (field in classDecl.fields)
-					if (constructorTargets.exists(field.name)
-						&& classAliases.get(field.name) == constructorTargets.get(field.name))
-						classAliases.remove(field.name);
-				for (parameter in classDecl.typeParameters)
-					classAliases.set(parameter, parameter);
-				var parsedBase = classDecl.base,
-					canonicalBase:Null<compiler.syntax.Ast.AstType> = null;
-				if (parsedBase != null)
-					canonicalBase = ModuleCanonicalizer.canonicalType(parsedBase, classAliases,
-						classDecl.typeParameters);
-				var classMethods:Array<AstFunction> = [];
-				for (method in classDecl.methods) {
-					var canonical = ModuleCanonicalizer.canonicalFunction(method, name, entryModule, locals,
-						className + "." + method.name, classAliases);
-					functions.push(canonical);
-					classMethods.push(AstFunctions.withName(canonical, method.name));
-					owners.set(canonical.name, name);
-					LambdaCollector.collect(canonical.body.statements, canonical.name, name, generatedByModule);
-				}
-				var canonicalFields:Array<compiler.syntax.Ast.AstField> = [];
-				for (field in classDecl.fields) {
-					var initializer = ModuleCanonicalizer.canonicalOptionalExpression(field.initializer, name,
-						entryModule, locals, classAliases);
-					if (initializer != null)
-						LambdaCollector.collectExpression(initializer, InitializerUnit.of(className, field.name), name,
-							generatedByModule);
-					canonicalFields.push({
-						name: field.name,
-						nameSpan: field.nameSpan,
-						visibility: field.visibility,
-						metadata: ModuleCanonicalizer.canonicalMetadata(field.metadata, name, entryModule, locals,
-							classAliases),
-						// An unannotated field's type is its initializer's, typed on demand (`DeclarationTypeTable`).
-						type: field.type == null ? null : ModuleCanonicalizer.canonicalType(field.type, classAliases,
-							classDecl.typeParameters),
-						initializer: initializer,
-						readAccess: field.readAccess,
-						writeAccess: field.writeAccess,
-						isStatic: field.isStatic,
-						isInline: field.isInline,
-						isFinal: field.isFinal,
-						span: field.span,
-						declarationSpan: field.declarationSpan
-					});
-				}
-				classes.push({
-					name: className,
-					nameSpan: null,
-					isStruct: classDecl.isStruct,
-					isExtern: classDecl.isExtern,
-					isAbstract: classDecl.isAbstract,
-					isFinal: classDecl.isFinal,
-					typeParameters: classDecl.typeParameters,
-					typeConstraints: ModuleCanonicalizer.canonicalConstraints(classDecl.typeConstraints, classAliases,
-						classDecl.typeParameters),
-					visibility: classDecl.visibility,
-					metadata: ModuleCanonicalizer.canonicalMetadata(classDecl.metadata, name, entryModule, locals,
-						classAliases),
-					base: canonicalBase,
-					interfaces: [
-						for (interfaceType in classDecl.interfaces)
-							ModuleCanonicalizer.canonicalType(interfaceType, classAliases, classDecl.typeParameters)
-					],
-					fields: canonicalFields,
-					methods: classMethods,
-					span: classDecl.span
-				});
-				owners.set(className + ".new", name);
-				// A class has a constructor function when it declares one or initializes an instance field.
-				var constructed = false;
-				for (method in classDecl.methods)
-					if (method.name == "new")
-						constructed = true;
-				for (field in classDecl.fields)
-					if (!field.isStatic && field.initializer != null)
-						constructed = true;
-				if (constructed)
-					constructors.push(className + ".new");
-			}
+			var generated = built.generated;
+			if (generated != null)
+				generatedByModule.set(name, generated);
 			state = context.state.writableState(name, rollbackModules);
-			state.canonicalAliases = typeAliases.slice(aliasStart);
-			state.canonicalEnums = enums.slice(enumStart);
-			state.canonicalAbstracts = abstracts.slice(abstractStart);
-			state.canonicalInterfaces = interfaces.slice(interfaceStart);
-			state.canonicalClasses = classes.slice(classStart);
-			state.canonicalConstructors = constructors;
-			state.canonicalAllFunctions = functions.slice(functionStart);
-			state.canonicalNamespaceUses = namespaceUses;
-			state.canonicalProgramFunctions = programFunctions.slice(programFunctionStart);
-			var generated = generatedByModule.get(name);
+			state.canonicalFunctionNamespaceUses = built.functionNamespaceUses;
+			state.canonicalFunctions = built.canonicalFunctions;
+			state.canonicalRevision = state.revision;
+			state.canonicalEntry = entryModule;
+			state.canonicalAliasRevision = aliasRevision;
+			state.canonicalAliases = built.aliases;
+			state.canonicalEnums = built.enums;
+			state.canonicalAbstracts = built.abstracts;
+			state.canonicalInterfaces = built.interfaces;
+			state.canonicalClasses = built.classes;
+			state.canonicalConstructors = built.constructors;
+			state.canonicalAllFunctions = built.functions;
+			state.canonicalNamespaceUses = built.namespaceUses;
+			state.canonicalProgramFunctions = built.programFunctions;
 			state.canonicalGeneratedFunctions = generated == null
 				? [] : [for (functionName in generated.keys()) functionName];
 			// Prints are what a next build compares with: a compile that keeps no session has none.
@@ -585,7 +432,7 @@ class SemanticAssembly {
 				if (update.changed && before != null)
 					reachMayDrop = true;
 			}
-			state.canonicalScope = scope;
+			state.canonicalScope = built.scope;
 			contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
 		}
 
@@ -684,7 +531,7 @@ class SemanticAssembly {
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
 		var purity = context.state.purity;
-		purity.update(modules, names, derivedClasses, derived, owners);
+		purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
 		if (context.options.checkReuse)
 			checkPurity(purity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
 
@@ -963,6 +810,269 @@ class SemanticAssembly {
 			contributionRebuildMs: contributionRebuildMs,
 			invalidationMs: invalidatedAt - canonicalizedAt,
 			allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
+		};
+	}
+
+	/** Canonicalizes one module into worker-local arrays; reads only immutable `programNames` and `nameIndex` tables. */
+	static function canonicalizeModule(job:CanonicalModuleJob, entryModule:String, programNames:ProgramNames,
+			nameIndex:ProgramNameIndex):CanonicalModuleResult {
+		var name = job.name,
+			ast = job.ast,
+			importedTypes = job.importedTypes,
+			sourceTypeAliases = programNames.sourceTypeAliases,
+			aliasesByModule = programNames.aliasesByModule,
+			enumCasesByType = programNames.enumCasesByType;
+		var scope = scopeKey(ast),
+			locals = LocalScope.ofNames([]),
+			aliases = AliasTable.of(importedTypes);
+		aliases.useModuleFieldStorage(programNames.moduleFieldStorage, programNames.moduleTypeStatics,
+			programNames.moduleMembers);
+		aliases.usePatternConstants(programNames.patternConstants);
+		var namespaceUses:Array<AliasTable.ModuleNamespaceUse> = [];
+		aliases.recordNamespaceUses(namespaceUses);
+		// An explicit import outranks a same-named type elsewhere in the
+		// program, such as an unpackaged `Path` shadowing `import nav.Path`.
+		// Unpackaged names wait until the current package's own types are in:
+		// in `package nav`, a plain `Path` is `nav.Path`, as in Haxe.
+		aliases.attach(nameIndex.dottedSourceAliases);
+		var constructorTargets:Map<String, String> = [],
+			ambiguousConstructors:Map<String, Bool> = [];
+		for (imported in ast.imports) {
+			var importPath = imported.path;
+			var importedList:Array<String> = [],
+				importConstructors:Map<String, String> = [],
+				ambiguousImportConstructors:Map<String, Bool> = [];
+			if (ModuleAnalyzer.isWildcardImport(importPath)) {
+				// `import pack.Type.*` imports the type's statics: an enum's constructors and an enum abstract's values are among
+				// them, as in Haxe. A package's wildcard imports its types without their constructors.
+				var wildcardType = sourceTypeAliases.get(ModuleAnalyzer.importModulePath(importPath));
+				if (wildcardType != null)
+					importedList.push(wildcardType);
+			} else {
+				var importedType = sourceTypeAliases.get(importPath);
+				if (importedType != null)
+					importedList.push(importedType);
+				// Importing a module imports every type declared in it, and with
+				// each enum its constructors, as in Haxe.
+				if (aliasesByModule.exists(importPath)
+					&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
+					for (entry in aliasesByModule.get(importPath))
+						if (importedList.indexOf(entry.declarationName) < 0)
+							importedList.push(entry.declarationName);
+			}
+			for (type in importedList)
+				if (enumCasesByType.exists(type))
+					for (caseName in enumCasesByType.get(type))
+						if (!importConstructors.exists(caseName))
+							importConstructors.set(caseName, type + "." + caseName);
+						// The same enum reached through its module and through
+						// its own import is not a clash.
+						else if (importConstructors.get(caseName) != type + "." + caseName)
+							ambiguousImportConstructors.set(caseName, true);
+			// A later explicit import supplies the default constructor, as in Haxe.
+			// Collisions within a single module import remain ambiguous.
+			for (caseName => target in importConstructors) {
+				constructorTargets.set(caseName, target);
+				if (ambiguousImportConstructors.exists(caseName))
+					ambiguousConstructors.set(caseName, true);
+				else
+					ambiguousConstructors.remove(caseName);
+			}
+		}
+		for (imported in ast.imports) {
+			var importPath = imported.path;
+			var importedModule = ModuleAnalyzer.importModulePath(importPath);
+			if (aliasesByModule.exists(importedModule)
+				&& (imported.alias == null || imported.alias == QualifiedName.last(importPath)))
+				for (entry in aliasesByModule.get(importedModule)) {
+					var qualifiedSourceName = entry.sourceName;
+					if (StringTools.startsWith(qualifiedSourceName, importedModule + ".")) {
+						var nestedStart = importedModule.length + 1,
+							nestedName = qualifiedSourceName.substring(nestedStart, qualifiedSourceName.length);
+						if (nestedName.indexOf(".") < 0 && !aliases.exists(nestedName))
+							aliases.set(nestedName, entry.declarationName);
+					}
+				}
+		}
+		var ambiguous = job.ambiguous;
+		if (ambiguous != null)
+			for (entry in ambiguous)
+				aliases.set(entry.name, entry.marker);
+		var packageTypes = job.packageTypes;
+		if (packageTypes != null)
+			for (layer in packageTypes)
+				aliases.attach(layer);
+		aliases.attach(nameIndex.plainSourceAliases);
+		aliases.attach(nameIndex.preludeAliases);
+		ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, name);
+		// A type a root-package module declares beside its own is seen only where it is declared or imported.
+		for (subtype in nameIndex.rootModuleSubtypes)
+			if (!aliases.exists(subtype))
+				aliases.set(subtype, NameMarker.unimported(subtype));
+		// Enum constructors imported through their enum type are expression aliases, so a type of the same name keeps it in
+		// type positions such as `new Tabs()`. In an expression an imported constructor comes before a type of the package or
+		// the program, as in Haxe (`Lambda(3)` with `import pack.Shape` is Shape's constructor, not the class `Lambda`); a
+		// type the module declares or imports by name keeps the name; a root module's type it neither declares nor imports
+		// (a marker) does not.
+		for (caseName => target in constructorTargets)
+			if (!ambiguousConstructors.exists(caseName) && !importedTypes.exists(caseName)
+				&& (!aliases.setsOwn(caseName) || NameMarker.isMarker(aliases.get(caseName))))
+				ModuleCanonicalizer.addExpressionAlias(aliases, caseName, target);
+		var localAliases:Array<compiler.syntax.Ast.AstTypeAlias> = [],
+			localEnums:Array<compiler.syntax.Ast.AstEnum> = [],
+			localAbstracts:Array<compiler.syntax.Ast.AstAbstract> = [],
+			localInterfaces:Array<compiler.syntax.Ast.AstInterface> = [],
+			localClasses:Array<AstClass> = [],
+			localFunctions:Array<AstFunction> = [],
+			localProgramFunctions:Array<AstFunction> = [],
+			constructors:Array<String> = [],
+			localGenerated:Map<String, Map<String, Bool>> = [];
+		// The module's functions and variables are named before any of its declarations is, so an abstract's or enum's
+		// methods reach them as a class's do. Module-level variables (static fields of the module's class, see
+		// ModuleFields) are named as the functions are.
+		for (fn in ast.functions)
+			locals.set(fn.name, true);
+		if (ast.fields != null)
+			for (field in ast.fields)
+				locals.set(field.name, true);
+		for (interfaceDecl in ast.interfaces)
+			localInterfaces.push(ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName, name,
+				entryModule, locals));
+		for (alias in ast.aliases)
+			localAliases.push(ModuleCanonicalizer.canonicalAlias(alias, aliases, ast.packageName, name));
+		for (enumDecl in ast.enums) {
+			var canonicalEnum = ModuleCanonicalizer.canonicalEnum(enumDecl, aliases, ast.packageName, name,
+				entryModule, locals);
+			localEnums.push(canonicalEnum);
+			// Its methods are typed, tracked and invalidated as an abstract's are: each is checked once
+			// (`ProgramTyper.checkEnumMethods`), and its code is typed per enum instance a call asks for.
+			if (canonicalEnum.methods != null)
+				for (method in canonicalEnum.methods) {
+					var qualified = canonicalEnum.name + "." + method.name;
+					localFunctions.push(AstFunctions.withName(method, qualified));
+					LambdaCollector.collect(method.body.statements, qualified, name, localGenerated);
+				}
+		}
+		for (abstractDecl in ast.abstracts) {
+			var canonicalAbstract = ModuleCanonicalizer.canonicalAbstract(abstractDecl, aliases, ast.packageName,
+				name, entryModule, locals);
+			localAbstracts.push(canonicalAbstract);
+			for (method in canonicalAbstract.methods) {
+				var qualified = canonicalAbstract.name + "." + method.name;
+				localFunctions.push(AstFunctions.withName(method, qualified));
+				LambdaCollector.collect(method.body.statements, qualified, name, localGenerated);
+			}
+		}
+		var functionUses:Array<AliasTable.ModuleNamespaceUse> = [];
+		aliases.recordNamespaceUses(functionUses);
+		var canonicalFunctions = [
+			for (fn in ast.functions)
+				ModuleCanonicalizer.canonicalFunction(fn, name, entryModule, locals, null, aliases)
+		];
+		aliases.recordNamespaceUses(namespaceUses);
+		for (use in functionUses)
+			namespaceUses.push(use);
+		for (canonical in canonicalFunctions) {
+			localFunctions.push(canonical);
+			localProgramFunctions.push(canonical);
+			LambdaCollector.collect(canonical.body.statements, canonical.name, name, localGenerated);
+		}
+		for (classDecl in ast.classes) {
+			var className = ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
+				classDecl.visibility),
+				classAliases = aliases.child();
+			for (field in classDecl.fields)
+				if (constructorTargets.exists(field.name)
+					&& classAliases.get(field.name) == constructorTargets.get(field.name))
+					classAliases.remove(field.name);
+			for (parameter in classDecl.typeParameters)
+				classAliases.set(parameter, parameter);
+			var parsedBase = classDecl.base,
+				canonicalBase:Null<compiler.syntax.Ast.AstType> = null;
+			if (parsedBase != null)
+				canonicalBase = ModuleCanonicalizer.canonicalType(parsedBase, classAliases,
+					classDecl.typeParameters);
+			var classMethods:Array<AstFunction> = [];
+			for (method in classDecl.methods) {
+				var canonical = ModuleCanonicalizer.canonicalFunction(method, name, entryModule, locals,
+					className + "." + method.name, classAliases);
+				localFunctions.push(canonical);
+				classMethods.push(AstFunctions.withName(canonical, method.name));
+				LambdaCollector.collect(canonical.body.statements, canonical.name, name, localGenerated);
+			}
+			var canonicalFields:Array<compiler.syntax.Ast.AstField> = [];
+			for (field in classDecl.fields) {
+				var initializer = ModuleCanonicalizer.canonicalOptionalExpression(field.initializer, name,
+					entryModule, locals, classAliases);
+				if (initializer != null)
+					LambdaCollector.collectExpression(initializer, InitializerUnit.of(className, field.name), name,
+						localGenerated);
+				canonicalFields.push({
+					name: field.name,
+					nameSpan: field.nameSpan,
+					visibility: field.visibility,
+					metadata: ModuleCanonicalizer.canonicalMetadata(field.metadata, name, entryModule, locals,
+						classAliases),
+					// An unannotated field's type is its initializer's, typed on demand (`DeclarationTypeTable`).
+					type: field.type == null ? null : ModuleCanonicalizer.canonicalType(field.type, classAliases,
+						classDecl.typeParameters),
+					initializer: initializer,
+					readAccess: field.readAccess,
+					writeAccess: field.writeAccess,
+					isStatic: field.isStatic,
+					isInline: field.isInline,
+					isFinal: field.isFinal,
+					span: field.span,
+					declarationSpan: field.declarationSpan
+				});
+			}
+			localClasses.push({
+				name: className,
+				nameSpan: null,
+				isStruct: classDecl.isStruct,
+				isExtern: classDecl.isExtern,
+				isAbstract: classDecl.isAbstract,
+				isFinal: classDecl.isFinal,
+				typeParameters: classDecl.typeParameters,
+				typeConstraints: ModuleCanonicalizer.canonicalConstraints(classDecl.typeConstraints, classAliases,
+					classDecl.typeParameters),
+				visibility: classDecl.visibility,
+				metadata: ModuleCanonicalizer.canonicalMetadata(classDecl.metadata, name, entryModule, locals,
+					classAliases),
+				base: canonicalBase,
+				interfaces: [
+					for (interfaceType in classDecl.interfaces)
+						ModuleCanonicalizer.canonicalType(interfaceType, classAliases, classDecl.typeParameters)
+				],
+				fields: canonicalFields,
+				methods: classMethods,
+				span: classDecl.span
+			});
+			// A class has a constructor function when it declares one or initializes an instance field.
+			var constructed = false;
+			for (method in classDecl.methods)
+				if (method.name == "new")
+					constructed = true;
+			for (field in classDecl.fields)
+				if (!field.isStatic && field.initializer != null)
+					constructed = true;
+			if (constructed)
+				constructors.push(className + ".new");
+		}
+		return {
+			scope: scope,
+			aliases: localAliases,
+			enums: localEnums,
+			abstracts: localAbstracts,
+			interfaces: localInterfaces,
+			classes: localClasses,
+			functions: localFunctions,
+			programFunctions: localProgramFunctions,
+			canonicalFunctions: canonicalFunctions,
+			functionNamespaceUses: functionUses,
+			namespaceUses: namespaceUses,
+			constructors: constructors,
+			generated: localGenerated.get(name)
 		};
 	}
 

@@ -37,8 +37,9 @@ import compiler.ir.reuse.IrStageMemos;
 @:nullSafety(Strict)
 class IrInlineEnumLowering {
 	final planner:IrInlineEnumLayout;
+	final selectedShapes:Map<String, compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape>;
 	final eligibility:IrInlineEnumEligibility;
-	final helper:(name:String, enumName:String, constructor:Int, field:Int) -> String;
+	final helper:(name:String, enumName:String, constructor:Int, field:Int, reader:Null<IrFactReader>) -> String;
 
 	/** Makes the helper `name` (`run`'s `helper`), for its rows to take the place of a call of it (`spliced`). */
 	final make:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction;
@@ -50,7 +51,6 @@ class IrInlineEnumLowering {
 	final contracts:Map<String, Bool>;
 	final mapped:IrType->IrType;
 	final containsMapped:IrType->Bool;
-	final nulls:Map<Int, Bool> = [];
 
 	/** By type id: 1 when the type contains a selected enum, 0 when not, -1 not known yet. */
 	final mentions:Array<Int> = [];
@@ -58,12 +58,19 @@ class IrInlineEnumLowering {
 	/** By type id: the id of the type with its selected enums as their value packets, or -1 not known yet. */
 	final mappedIds:Array<Int> = [];
 
-	function new(planner:IrInlineEnumLayout, eligibility:IrInlineEnumEligibility,
-			@:escaping helper:(name:String, enumName:String, constructor:Int, field:Int) -> String,
+	/** True during parallel cold runs once `mentions`, `mappedIds` and `straight` are frozen for read-only worker access. */
+	var frozenCaches = false;
+
+	function new(planner:IrInlineEnumLayout,
+			selectedShapes:Map<String, compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape>,
+			eligibility:IrInlineEnumEligibility,
+			@:escaping helper:(name:String, enumName:String, constructor:Int, field:Int,
+		reader:Null<IrFactReader>) -> String,
 			@:escaping make:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction,
 			values:Map<String, Bool>,
 			contracts:Map<String, Bool>, @:escaping mapped:IrType->IrType, @:escaping containsMapped:IrType->Bool) {
 		this.planner = planner;
+		this.selectedShapes = selectedShapes;
 		this.eligibility = eligibility;
 		this.helper = helper;
 		this.make = make;
@@ -93,20 +100,25 @@ class IrInlineEnumLowering {
 				throw new InternalError('Missing selected inline enum storage "$name"');
 			return shape;
 		}
-		var selectedStorage:Map<String, String> = [];
+		var selectedStorage:Map<String, String> = [],
+			selectedShapes:Map<String, compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape> = [];
 		for (entry in program.enums)
-			if (eligibility.allowed.exists(entry.name))
-				selectedStorage.set(entry.name, storage(entry.name).valueObject.name);
+			if (eligibility.allowed.exists(entry.name)) {
+				var shape = storage(entry.name);
+				selectedStorage.set(entry.name, shape.valueObject.name);
+				selectedShapes.set(entry.name, shape);
+			} else
+				planner.shape(entry.name);
 		function containsMapped(type:IrType):Bool
 			return switch type {
-				case Enum(name): planner.shape(name) != null;
+				case Enum(name): selectedShapes.exists(name);
 				case Array(inner), Iterator(inner), Nullable(inner): containsMapped(inner);
 				case Function(arguments, result): Lambda.exists(arguments, containsMapped) || containsMapped(result);
 				default: false;
 			};
 		function willMap(type:IrType):Bool
 			return switch type {
-				case Enum(name): planner.shape(name) != null;
+				case Enum(name): selectedShapes.exists(name);
 				case Array(_), Iterator(_): false;
 				case Function(arguments, result):
 					if (willMap(result))
@@ -126,7 +138,7 @@ class IrInlineEnumLowering {
 		function mapped(type:IrType):IrType
 			return switch type {
 				case Enum(name):
-					var shape = planner.shape(name);
+					var shape = selectedShapes.get(name);
 					shape == null ? type : Obj(shape.valueObject.name);
 				case Array(_), Iterator(_): type;
 				case Function(arguments, result):
@@ -277,15 +289,16 @@ class IrInlineEnumLowering {
 				ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, name)));
 		}
 		var pass:Null<IrInlineEnumLoweringPass> = null;
-		var lowering = new IrInlineEnumLowering(planner, eligibility, (name, enumName, constructor, field) -> {
-			var current = pass;
-			if (current != null)
-				current.ask(name, enumName, constructor, field);
-			return name;
-		},
-			helper,
-			[for (object in result.objects) if (object.isValue) object.name => true],
-			[for (entry in result.interfaces) entry.name => true], mapped, containsMapped);
+		var lowering = new IrInlineEnumLowering(planner, selectedShapes, eligibility,
+			(name, enumName, constructor, field, reader) -> {
+				var current = pass;
+				if (current != null)
+					current.ask(name, enumName, constructor, field, reader);
+				return name;
+			},
+				helper,
+				[for (object in result.objects) if (object.isValue) object.name => true],
+				[for (entry in result.interfaces) entry.name => true], mapped, containsMapped);
 		// What the lowering of a function and the helpers read of the program besides the enums a function names: the selected
 		// enums' declarations and storage, the value objects and the interfaces.
 		function layout():String {
@@ -345,24 +358,53 @@ class IrInlineEnumLowering {
 	static function globalLeaf(name:String, field:String):String
 		return "$inline-enum-global:" + name.length + ":" + name + ":" + field;
 
+	/** Pre-populates type and straight-helper caches so parallel cold workers only read them. */
+	public function prepareParallel():Void {
+		var total = IrTypeIds.given();
+		mentions.resize(total);
+		mappedIds.resize(total);
+		for (id in 0...total) {
+			var has = containsMapped(IrTypeIds.type(id));
+			mentions[id] = has ? 1 : 0;
+			mappedIds[id] = has ? IrTypeIds.id(mapped(IrTypeIds.type(id))) : id;
+		}
+		for (enumName => shape in selectedShapes) {
+			straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + 'null:$enumName', enumName, -2, -1);
+			straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + 'index:$enumName', enumName, -1, -2);
+			straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + "is-null:" + enumName, enumName, -1, -3);
+			for (constructor in 0...shape.cases.length) {
+				straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + 'construct:$enumName:$constructor', enumName,
+					constructor, -1);
+				for (field in 0...shape.cases[constructor].parameters.length)
+					straightBody(IrInlineEnumCaseAccess.HELPER_PREFIX + 'field:$enumName:$constructor:$field', enumName,
+						constructor, field);
+			}
+		}
+		frozenCaches = true;
+	}
+
 	/** `fn` (whose body is `body`) lowered: itself when no position of it mentions a selected enum. */
-	public function lower(fn:IrFunction, body:IrBody, builder:Null<IrBodyBuilder>):IrFunction {
+	public function lower(fn:IrFunction, body:IrBody, builder:Null<IrBodyBuilder>,
+			?reader:IrFactReader):IrFunction {
 		if (!mentionsSelected(body))
 			return fn;
 		var edited = body.forEditing(builder);
-		rewrite(edited);
+		rewrite(edited, reader);
 		return IrFunction.ofOwnedBody(edited);
 	}
 
 	function mentionsId(id:Int):Bool {
+		if (id < mentions.length && mentions[id] >= 0)
+			return mentions[id] == 1;
+		if (frozenCaches)
+			return containsMapped(IrTypeIds.type(id));
 		if (id >= mentions.length) {
 			var from = mentions.length;
 			mentions.resize(id + 1);
 			for (index in from...id + 1)
 				mentions[index] = -1;
 		}
-		if (mentions[id] < 0)
-			mentions[id] = containsMapped(IrTypeIds.type(id)) ? 1 : 0;
+		mentions[id] = containsMapped(IrTypeIds.type(id)) ? 1 : 0;
 		return mentions[id] == 1;
 	}
 
@@ -370,14 +412,17 @@ class IrInlineEnumLowering {
 		return mentionsId(body.valueTypeId(value));
 
 	function mappedId(id:Int):Int {
+		if (id < mappedIds.length && mappedIds[id] >= 0)
+			return mappedIds[id];
+		if (frozenCaches)
+			return mentionsId(id) ? IrTypeIds.id(mapped(IrTypeIds.type(id))) : id;
 		if (id >= mappedIds.length) {
 			var from = mappedIds.length;
 			mappedIds.resize(id + 1);
 			for (index in from...id + 1)
 				mappedIds[index] = -1;
 		}
-		if (mappedIds[id] < 0)
-			mappedIds[id] = mentionsId(id) ? IrTypeIds.id(mapped(IrTypeIds.type(id))) : id;
+		mappedIds[id] = mentionsId(id) ? IrTypeIds.id(mapped(IrTypeIds.type(id))) : id;
 		return mappedIds[id];
 	}
 
@@ -409,7 +454,7 @@ class IrInlineEnumLowering {
 	}
 
 	function storage(name:String):compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape {
-		var shape = planner.shape(name);
+		var shape = selectedShapes.get(name);
 		if (shape == null)
 			throw new InternalError('Missing selected inline enum storage "$name"');
 		return shape;
@@ -438,7 +483,8 @@ class IrInlineEnumLowering {
 				row = body.nextRow(row);
 			}
 		}
-		straight.set(name, found);
+		if (!frozenCaches)
+			straight.set(name, found);
 		return found;
 	}
 
@@ -454,20 +500,20 @@ class IrInlineEnumLowering {
 	}
 
 	public function isSelected(name:String):Bool
-		return planner.shape(name) != null;
+		return selectedShapes.exists(name);
 
 	inline function selected(type:IrType):Null<String>
 		return switch type {
-			case Enum(name) if (planner.shape(name) != null): name;
+			case Enum(name) if (selectedShapes.exists(name)): name;
 			default: null;
 		};
 
 	/**
 	 * Lowers `body` in place. The rows are read with their types as they were, which change last.
 	 */
-	function rewrite(body:IrBody):Void {
+	function rewrite(body:IrBody, reader:Null<IrFactReader>):Void {
 		var limit = body.valueLimit(), name = body.name;
-		nulls.clear();
+		var nulls:Map<Int, Bool> = [];
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -491,7 +537,7 @@ class IrInlineEnumLowering {
 		function useHelper(block:Int, row:Int, helperName:String, enumName:String, constructor:Int, field:Int):Void {
 			var source = straightBody(helperName, enumName, constructor, field);
 			if (source == null) {
-				body.setOperation(row, IrOpcode.Call, symbol(helper(helperName, enumName, constructor, field)));
+				body.setOperation(row, IrOpcode.Call, symbol(helper(helperName, enumName, constructor, field, reader)));
 				return;
 			}
 			var where = body.position(row), values = [for (_ in 0...source.valueLimit()) -1];
@@ -631,7 +677,7 @@ class IrInlineEnumLowering {
 						}
 					case IrOpcode.MakeEnum:
 						var enumName = body.symbol(row).name, constructor = body.auxInt(row, 1);
-						if (planner.shape(enumName) != null)
+						if (selectedShapes.exists(enumName))
 							useHelper(block, row,
 								IrInlineEnumCaseAccess.HELPER_PREFIX + 'construct:$enumName:$constructor',
 								enumName, constructor, -1);
@@ -772,9 +818,6 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	final layout:() -> String;
 	final helper:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction;
 
-	/** The rewrite running, whose reader the lowering's helper requests go through. */
-	var current:Null<IrFactReader> = null;
-
 	/** By name, the helpers asked for: the enum, the constructor and the field. */
 	final wanted:Map<String, {enumName:String, constructor:Int, field:Int}> = [];
 	final natives:Array<String> = WORD_NATIVE_NAMES;
@@ -810,8 +853,8 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 	}
 
 	/** The lowering asks for the helper `name` (`IrInlineEnumLowering.helper`); `constructor` and `field` are at least -3. */
-	public function ask(name:String, enumName:String, constructor:Int, field:Int):Void {
-		var kind = (constructor + 3) | (field + 3) << CONSTRUCTOR_BITS, reader = current;
+	public function ask(name:String, enumName:String, constructor:Int, field:Int, reader:Null<IrFactReader>):Void {
+		var kind = (constructor + 3) | (field + 3) << CONSTRUCTOR_BITS;
 		if (reader == null)
 			throw new InternalError('The inline enum helper $name is asked for outside a rewrite');
 		reader.request(kind, Enum(enumName), name);
@@ -842,10 +885,16 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 			});
 	}
 
+	override public function parallel():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
-	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {}
+	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
+		if (stageMemos == null)
+			lowering.prepareParallel();
+	}
 
 	override public function fact(kind:Int, key:String):Int {
 		if (kind == SELECTED)
@@ -887,21 +936,21 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var body = fn.encodedBody();
-		readEnums(body.result, reader);
-		for (value in 0...body.valueLimit())
-			readEnums(body.valueTypeId(IrValueId.of(value)), reader);
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.TypeValue)
-					readEnums(body.aux(row), reader);
-				row = body.nextRow(row);
+		if (stageMemos != null) {
+			readEnums(body.result, reader);
+			for (value in 0...body.valueLimit())
+				readEnums(body.valueTypeId(IrValueId.of(value)), reader);
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.TypeValue)
+						readEnums(body.aux(row), reader);
+					row = body.nextRow(row);
+				}
 			}
 		}
-		current = reader;
-		var result = lowering.lower(fn, body, builder);
-		current = null;
-		if (result != fn) {
+		var result = lowering.lower(fn, body, stageMemos == null ? IrBodyBuilder.worker() : builder, reader);
+		if (result != fn && stageMemos != null) {
 			reader.read(LAYOUT, "");
 			reader.read(CALLABLE, fn.name);
 		}

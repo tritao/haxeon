@@ -181,10 +181,22 @@ class IrInlineEnumEligibility {
 	function decide(program:IrProgram, reflectableObjects:Null<Array<String>>, builder:Null<IrBodyBuilder>,
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision>>):Void {
 		// The reach follows the closures and map stores the records name.
-		var uses = [
-			for (fn in program.functions)
-				memo != null ? memo.summary(fn) : IrInlineEnumUses.read(fn.encodedBody())
-		];
+		var fns = program.functions, count = fns.length, uses:Array<IrInlineEnumUses> = [];
+		if (memo != null)
+			uses = [for (fn in fns) memo.summary(fn)];
+		else {
+			var threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+			if (threads > 1) {
+				var collected:Array<Null<IrInlineEnumUses>> = [];
+				collected.resize(count);
+				compiler.core.Parallel.forEachWith(count, threads, () -> 0,
+					(index, _) -> collected[index] = IrInlineEnumUses.read(fns[index].encodedBody()));
+				for (item in collected)
+					if (item != null)
+						uses.push(item);
+			} else
+				uses = [for (fn in fns) IrInlineEnumUses.read(fn.encodedBody())];
+		}
 		for (record in uses)
 			record.follow(escapeReach());
 		for (index in 0...names.length) {
