@@ -125,16 +125,16 @@ class IrEnumTagLowering {
 	static inline final ADAPTED_ENUM = 0;
 
 	/** The box adapter of the tag-stored enum `name`, which every tag that is boxed has. */
-	public static function boxAdapter(reads:IrTagEscapeReader, name:String):String {
-		var box = reads.boxName(name);
+	public static function boxAdapter(reads:IrTagEscapeReader, name:String, ?reader:IrFactReader):String {
+		var box = reads.boxName(name, reader);
 		if (box == null)
 			throw new InternalError('Enum tag "$name" has no box adapter');
 		return box;
 	}
 
 	/** The unbox adapter of the tag-stored enum `name`. */
-	public static function unboxAdapter(reads:IrTagEscapeReader, name:String):String {
-		var unbox = reads.unboxName(name);
+	public static function unboxAdapter(reads:IrTagEscapeReader, name:String, ?reader:IrFactReader):String {
+		var unbox = reads.unboxName(name, reader);
 		if (unbox == null)
 			throw new InternalError('Enum tag "$name" has no unbox adapter');
 		return unbox;
@@ -188,6 +188,7 @@ class IrTagEscapeReader extends IrFunctionPass {
 	/** The tables: the adapters' names by enum (`IrEnumTagStorage.adapterNames`), the adapters among `functions`, the signatures. */
 	function prepareEscapes(adapterNames:Map<String, {box:String, unbox:String}>, functions:Array<IrFunction>,
 			lookups:IrTagEscapeSignatures):Void {
+		providers.prepare();
 		for (name => pair in adapterNames) {
 			boxNames.set(name, pair.box);
 			unboxNames.set(name, pair.unbox);
@@ -285,84 +286,88 @@ class IrTagEscapeReader extends IrFunctionPass {
 	}
 
 	/** Whether the program has tag adapters. */
-	public function hasTags():Bool {
-		var current = reader;
-		if (current != null)
-			current.read(TAGS, "");
+	public function hasTags(?current:IrFactReader):Bool {
+		var active = current != null ? current : reader;
+		if (active != null)
+			active.read(TAGS, "");
 		return tags;
 	}
 
 	/** The provider an inline-enum request resolves to (`IrInlineEnumProviders.provider`). */
-	public function provider(box:Bool, type:IrType, count:Int, argument:Null<IrType>, output:IrType):String {
-		var current = reader;
-		if (current != null)
-			current.read(PROVIDER, providerKey(box, type, count, argument, output));
+	public function provider(box:Bool, type:IrType, count:Int, argument:Null<IrType>, output:IrType,
+			?current:IrFactReader):String {
+		var active = current != null ? current : reader;
+		if (active != null)
+			active.read(PROVIDER, providerKey(box, type, count, argument, output));
 		return providers.provider(box, type, count, argument, output);
 	}
 
-	public function signature(name:String):Null<Array<IrType>> {
-		var current = reader, tables = lookups;
-		if (current != null)
-			current.read(SIGNATURE, name);
+	public function signature(name:String, ?current:IrFactReader):Null<Array<IrType>> {
+		var active = current != null ? current : reader, tables = lookups;
+		if (active != null)
+			active.read(SIGNATURE, name);
 		return tables == null ? null : tables.signature(name);
 	}
 
-	public function methodArguments(type:IrType, method:String):Null<Array<IrType>> {
-		var current = reader, tables = lookups, key = typeKey(type);
+	public function methodArguments(type:IrType, method:String, ?current:IrFactReader):Null<Array<IrType>> {
+		var active = current != null ? current : reader, tables = lookups, key = typeKey(type);
 		if (key == null)
 			return null;
-		if (current != null)
-			current.read(METHOD, key + "\u0001" + method);
+		if (active != null)
+			active.read(METHOD, key + "\u0001" + method);
 		return tables == null ? null : tables.methodArguments(type, method);
 	}
 
-	public function fieldType(type:IrType, field:String):Null<IrType> {
-		var current = reader, tables = lookups, key = switch type {
+	public function fieldType(type:IrType, field:String, ?current:IrFactReader):Null<IrType> {
+		var active = current != null ? current : reader, tables = lookups, key = switch type {
 			case Obj(_): typeKey(type);
 			default: null;
 		};
 		if (key == null)
 			return null;
-		if (current != null)
-			current.read(FIELD, key + "\u0001" + field);
+		if (active != null)
+			active.read(FIELD, key + "\u0001" + field);
 		return tables == null ? null : tables.fieldType(type, field);
 	}
 
-	public function global(name:String):Null<IrType> {
-		var current = reader, tables = lookups;
-		if (current != null)
-			current.read(GLOBAL, name);
+	public function global(name:String, ?current:IrFactReader):Null<IrType> {
+		var active = current != null ? current : reader, tables = lookups;
+		if (active != null)
+			active.read(GLOBAL, name);
 		return tables == null ? null : tables.global(name);
 	}
 
-	public function adapterOf(name:String):Null<String> {
-		var current = reader;
-		if (current != null)
-			current.read(ADAPTER, name);
+	public function adapterOf(name:String, ?current:IrFactReader):Null<String> {
+		var active = current != null ? current : reader;
+		if (active != null)
+			active.read(ADAPTER, name);
 		return adapterEnums.get(name);
 	}
 
-	public function boxName(enumName:String):Null<String> {
-		var current = reader;
-		if (current != null)
-			current.read(ADAPTER_NAMES, enumName);
+	public function boxName(enumName:String, ?current:IrFactReader):Null<String> {
+		var active = current != null ? current : reader;
+		if (active != null)
+			active.read(ADAPTER_NAMES, enumName);
 		return boxNames.get(enumName);
 	}
 
-	public function unboxName(enumName:String):Null<String> {
-		var current = reader;
-		if (current != null)
-			current.read(ADAPTER_NAMES, enumName);
+	public function unboxName(enumName:String, ?current:IrFactReader):Null<String> {
+		var active = current != null ? current : reader;
+		if (active != null)
+			active.read(ADAPTER_NAMES, enumName);
 		return unboxNames.get(enumName);
 	}
 
-	public function require(enumName:String):Void {
-		var current = reader;
-		if (current == null)
+	public function require(enumName:String, ?current:IrFactReader, ?seen:Map<String, Bool>):Void {
+		var active = current != null ? current : reader;
+		if (active == null)
 			required.set(enumName, true);
-		else if (!asked.exists(enumName)) {
-			asked.set(enumName, true);
-			current.request(ADAPTERS, EnumTag(enumName));
+		else {
+			var askedSet = seen != null ? seen : asked;
+			if (!askedSet.exists(enumName)) {
+				askedSet.set(enumName, true);
+				active.request(ADAPTERS, EnumTag(enumName));
+			}
 		}
 	}
 
@@ -373,8 +378,8 @@ class IrTagEscapeReader extends IrFunctionPass {
 		}
 
 	/** `fn` with its requests and escapes rewritten (`IrBodyTagEscapes`): `fn` itself when it has none, else its edited body. */
-	function rewriteEscapes(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
-		var walk = new IrBodyTagEscapes(this), body = fn.encodedBody();
+	function rewriteEscapes(fn:IrFunction, builder:IrBodyBuilder, ?current:IrFactReader):IrFunction {
+		var walk = new IrBodyTagEscapes(this, current), body = fn.encodedBody();
 		if (!walk.rewrite(body, false))
 			return fn;
 		var edited = body.forEditing(builder);
@@ -403,17 +408,18 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
+	override public function parallel():Bool
+		return true;
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		existing = names;
-		prepareEscapes(IrEnumTagStorage.adapterNames(program), functions, new IrTagEscapeSignatures(program, names));
+		var tables = new IrTagEscapeSignatures(program, names);
+		tables.enableConcurrent();
+		prepareEscapes(IrEnumTagStorage.adapterNames(program), functions, tables);
 	}
 
-	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		begin(reader);
-		var result = rewriteEscapes(fn, builder);
-		end();
-		return result;
-	}
+	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction
+		return rewriteEscapes(fn, IrBodyBuilder.worker(), reader);
 
 	/**
 	 * Rewrites the requests and escapes of `selected` among the program's functions (all of them when null), outside any stage,
@@ -463,11 +469,23 @@ class IrTagEscapeSignatures {
 	final interfaceMethods:Map<String, Map<String, Null<Array<IrType>>>> = [];
 	final objectMethods:Map<String, Map<String, Null<Array<IrType>>>> = [];
 	final methodNames:Map<String, Map<String, String>> = [];
+	var concurrent = false;
 
 	public function new(program:IrProgram, functions:IrFunctionIndex, ?argumentsOf:String->Null<Array<IrType>>) {
 		this.functions = functions;
 		this.argumentsOf = argumentsOf;
 		declarations = IrProgramIndex.of(program);
+	}
+
+	/** Disables lazy cache writes and materializes program index tables so lookups are safe from concurrent parallel workers. */
+	public function enableConcurrent():Void {
+		concurrent = true;
+		functions.materialize();
+		declarations.object("");
+		declarations.interfaceOf("");
+		declarations.staticField("");
+		declarations.native("");
+		declarations.cNative("");
 	}
 
 	/** The argument types of the function or native `name`, or null when there is none. */
@@ -483,7 +501,7 @@ class IrTagEscapeSignatures {
 		var resolve = argumentsOf;
 		if (resolve != null) {
 			var given = resolve(name);
-			if (given != null)
+			if (given != null && !concurrent)
 				signatures.set(name, given);
 			return given;
 		}
@@ -491,7 +509,8 @@ class IrTagEscapeSignatures {
 		if (fn == null)
 			return null;
 		var arguments = [for (argument in fn.arguments) argument.type];
-		signatures.set(name, arguments);
+		if (!concurrent)
+			signatures.set(name, arguments);
 		return arguments;
 	}
 
@@ -520,7 +539,21 @@ class IrTagEscapeSignatures {
 				name;
 			default:
 				return null;
-		}, cache = fieldIndex(name);
+		};
+		if (concurrent) {
+			var owner:Null<String> = name;
+			while (owner != null) {
+				var object = declarations.object(owner);
+				if (object == null)
+					return null;
+				for (entry in object.fields)
+					if (entry.name == field)
+						return IrTypeTools.valueType(entry.type);
+				owner = object.base;
+			}
+			return null;
+		}
+		var cache = fieldIndex(name);
 		if (cache == null)
 			return null;
 		if (cache.exists(field))
@@ -545,6 +578,17 @@ class IrTagEscapeSignatures {
 		var declaration = declarations.interfaceOf(name);
 		if (declaration == null)
 			return null;
+		if (concurrent) {
+			for (entry in declaration.methods)
+				if (entry.name == method)
+					return entry.arguments;
+			for (base in declaration.bases) {
+				var inherited = interfaceArguments(base, method);
+				if (inherited != null)
+					return inherited;
+			}
+			return null;
+		}
 		var cache = interfaceMethods.get(name);
 		if (cache == null) {
 			cache = [for (entry in declaration.methods) entry.name => entry.arguments];
@@ -584,7 +628,23 @@ class IrTagEscapeSignatures {
 				name;
 			default:
 				return null;
-		}, cache = objectMethods.get(name);
+		};
+		if (concurrent) {
+			var owner:Null<String> = name;
+			while (owner != null) {
+				var object = declarations.object(owner);
+				if (object == null)
+					return null;
+				for (entry in object.methods)
+					if (entry.name == method) {
+						var arguments = signature(entry.functionName.name);
+						return arguments == null ? null : arguments.slice(1);
+					}
+				owner = object.base;
+			}
+			return null;
+		}
+		var cache = objectMethods.get(name);
 		if (cache == null) {
 			cache = [];
 			objectMethods.set(name, cache);
@@ -618,6 +678,8 @@ class IrTagEscapeSignatures {
 @:nullSafety(Strict)
 class IrBodyTagEscapes {
 	final reads:IrTagEscapeReader;
+	final reader:Null<IrFactReader>;
+	final asked:Map<String, Bool> = [];
 
 	/** Whether the program has tag adapters: -1 until a row with a tag asks, so a body without tags does not read it. */
 	var tags = -1;
@@ -626,8 +688,9 @@ class IrBodyTagEscapes {
 	var edit = false;
 	var changed = false;
 
-	public function new(reads:IrTagEscapeReader) {
+	public function new(reads:IrTagEscapeReader, ?reader:IrFactReader) {
 		this.reads = reads;
+		this.reader = reader;
 	}
 
 	inline function requireBody():IrBody {
@@ -714,10 +777,10 @@ class IrBodyTagEscapes {
 	function adaptOne(block:Int, row:Int, index:Int, value:IrValueId, name:String):Void {
 		var body = requireBody();
 		var boxed = body.newValue("$enum-tag:implicit-box", body.typeId(Dyn));
-		reads.require(name);
+		reads.require(name, reader, asked);
 		body.beginRow();
 		body.pushOperand(value);
-		var made = body.endRow(IrOpcode.Call, boxed, IrSymbol.of(IrEnumTagLowering.boxAdapter(reads, name)).id,
+		var made = body.endRow(IrOpcode.Call, boxed, IrSymbol.of(IrEnumTagLowering.boxAdapter(reads, name, reader)).id,
 			body.position(row));
 		body.linkBefore(block, row, made);
 		body.setOperand(row, index, boxed);
@@ -725,7 +788,7 @@ class IrBodyTagEscapes {
 
 	function hasTags():Bool {
 		if (tags < 0)
-			tags = reads.hasTags() ? 1 : 0;
+			tags = reads.hasTags(reader) ? 1 : 0;
 		return tags == 1;
 	}
 
@@ -746,49 +809,50 @@ class IrBodyTagEscapes {
 			case IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
 				var count = body.operandCount(row);
 				call(row, reads.provider(body.opcode(row) == IrOpcode.InlineEnumBox, body.typeOperand(row), count,
-					count == 1 ? body.valueType(body.operand(row, 0)) : null, body.valueType(body.output(row))));
+					count == 1 ? body.valueType(body.operand(row, 0)) : null, body.valueType(body.output(row)),
+					reader));
 			case _ if (!involvesTag(row) || !hasTags()):
 			case IrOpcode.ToDyn:
 				var name = tagName(body.valueType(body.operand(row, 0)));
 				if (name != null) {
-					reads.require(name);
-					call(row, IrEnumTagLowering.boxAdapter(reads, name));
+					reads.require(name, reader, asked);
+					call(row, IrEnumTagLowering.boxAdapter(reads, name, reader));
 				}
 			case IrOpcode.SafeCast:
 				var name = tagName(body.valueType(body.output(row)));
 				if (name != null) {
-					reads.require(name);
-					call(row, IrEnumTagLowering.unboxAdapter(reads, name));
+					reads.require(name, reader, asked);
+					call(row, IrEnumTagLowering.unboxAdapter(reads, name, reader));
 				}
 			case IrOpcode.EnumTagBox:
 				var name = tagName(body.typeOperand(row));
 				if (name != null) {
-					if (reads.boxName(name) == null
+					if (reads.boxName(name, reader) == null
 						|| body.operandCount(row) != 1
 						|| !IrVerifier.sameType(body.valueType(body.operand(row, 0)), EnumTag(name))
 						|| !IrVerifier.sameType(body.valueType(body.output(row)), Dyn))
 						throw new InternalError("Invalid enum tag box signature");
-					reads.require(name);
-					call(row, IrEnumTagLowering.boxAdapter(reads, name));
+					reads.require(name, reader, asked);
+					call(row, IrEnumTagLowering.boxAdapter(reads, name, reader));
 				}
 			case IrOpcode.EnumTagUnbox:
 				var name = tagName(body.typeOperand(row));
 				if (name != null) {
-					if (reads.unboxName(name) == null
+					if (reads.unboxName(name, reader) == null
 						|| body.operandCount(row) != 1
 						|| !IrVerifier.sameType(body.valueType(body.operand(row, 0)), Dyn)
 						|| !IrVerifier.sameType(body.valueType(body.output(row)), EnumTag(name)))
 						throw new InternalError("Invalid enum tag unbox signature");
-					reads.require(name);
-					call(row, IrEnumTagLowering.unboxAdapter(reads, name));
+					reads.require(name, reader, asked);
+					call(row, IrEnumTagLowering.unboxAdapter(reads, name, reader));
 				}
 			case IrOpcode.Call:
 				var tagArgument = hasTag(row, 0), output = body.output(row);
 				if (!tagArgument && (!output.exists() || !isTag(output)))
 					return;
-				var name = body.symbol(row).name, adapter = reads.adapterOf(name);
+				var name = body.symbol(row).name, adapter = reads.adapterOf(name, reader);
 				if (adapter != null) {
-					reads.require(adapter);
+					reads.require(adapter, reader, asked);
 					return;
 				}
 				if (!tagArgument)
@@ -798,19 +862,20 @@ class IrBodyTagEscapes {
 					case Array(EnumTag(_)): IrArrayRuntimeNatives.isStorage(name);
 					default: false;
 				});
-				var expected = lane ? null : reads.signature(name);
+				var expected = lane ? null : reads.signature(name, reader);
 				if (needsArguments(row, 0, expected))
 					adapt(block, row, 0, expected);
 			case IrOpcode.CNativeCall:
 				if (!hasTag(row, 0))
 					return;
-				var name = body.symbol(row).name, expected = reads.signature(name);
+				var name = body.symbol(row).name, expected = reads.signature(name, reader);
 				if (needsArguments(row, 0, expected))
 					adapt(block, row, 0, expected);
 			case IrOpcode.MethodCall:
 				if (!hasTag(row, 1))
 					return;
-				var expected = reads.methodArguments(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+				var expected = reads.methodArguments(body.valueType(body.operand(row, 0)), body.symbol(row).name,
+					reader);
 				if (needsArguments(row, 1, expected))
 					adapt(block, row, 1, expected);
 			case IrOpcode.CallClosure:
@@ -825,11 +890,11 @@ class IrBodyTagEscapes {
 			case IrOpcode.FieldSet:
 				var value = body.operand(row, 1), name = tagName(body.valueType(value));
 				if (name != null
-					&& isDyn(reads.fieldType(body.valueType(body.operand(row, 0)), body.symbol(row).name)))
+					&& isDyn(reads.fieldType(body.valueType(body.operand(row, 0)), body.symbol(row).name, reader)))
 					boxOperand(block, row, 1, value, name);
 			case IrOpcode.GlobalSet:
 				var value = body.operand(row, 0), name = tagName(body.valueType(value));
-				if (name != null && isDyn(reads.global(body.symbol(row).name)))
+				if (name != null && isDyn(reads.global(body.symbol(row).name, reader)))
 					boxOperand(block, row, 0, value, name);
 			case IrOpcode.ArraySet:
 				var value = body.operand(row, 2), name = tagName(body.valueType(value));
@@ -910,21 +975,21 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		this.builder = builder;
 	}
 
-	function eligible(name:String):Bool {
-		var current = reader;
-		return current != null ? current.read(ELIGIBLE, name) == 1 : names.exists(name);
+	function eligible(name:String, ?current:IrFactReader):Bool {
+		var active = current != null ? current : reader;
+		return active != null ? active.read(ELIGIBLE, name) == 1 : names.exists(name);
 	}
 
-	function changes(type:IrType):Bool
+	function changes(type:IrType, ?current:IrFactReader):Bool
 		return switch type {
 			case Enum(name):
-				eligible(name);
+				eligible(name, current);
 			case Array(inner), Iterator(inner), Nullable(inner):
-				changes(inner);
+				changes(inner, current);
 			case Function(arguments, result):
-				var changed = changes(result);
+				var changed = changes(result, current);
 				for (argument in arguments)
-					if (changes(argument)) {
+					if (changes(argument, current)) {
 						changed = true;
 						break;
 					}
@@ -933,20 +998,20 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				false;
 		};
 
-	function mapped(type:IrType):IrType
+	function mapped(type:IrType, ?current:IrFactReader):IrType
 		return switch type {
-			case Enum(name) if (eligible(name)):
+			case Enum(name) if (eligible(name, current)):
 				EnumTag(name);
-			case Nullable(Enum(name)) if (eligible(name)):
+			case Nullable(Enum(name)) if (eligible(name, current)):
 				EnumTag(name);
-			case Array(inner) if (changes(inner)):
-				Array(mapped(inner));
-			case Iterator(inner) if (changes(inner)):
-				Iterator(mapped(inner));
-			case Nullable(inner) if (changes(inner)):
-				Nullable(mapped(inner));
-			case Function(arguments, result) if (changes(type)):
-				Function([for (argument in arguments) mapped(argument)], mapped(result));
+			case Array(inner) if (changes(inner, current)):
+				Array(mapped(inner, current));
+			case Iterator(inner) if (changes(inner, current)):
+				Iterator(mapped(inner, current));
+			case Nullable(inner) if (changes(inner, current)):
+				Nullable(mapped(inner, current));
+			case Function(arguments, result) if (changes(type, current)):
+				Function([for (argument in arguments) mapped(argument, current)], mapped(result, current));
 			default:
 				type;
 		};
@@ -969,9 +1034,17 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	 * Whether the type of id `id` changes, worked out once per type; while a function is rewritten the reader reads whether each enum
 	 * the type names is eligible, every one, as any of them could make it change.
 	 */
-	function changesId(id:Int):Bool {
-		var current = reader;
-		if (current != null) {
+	function changesId(id:Int, ?current:IrFactReader):Bool {
+		if (stageMemos == null) {
+			if (id < changing.length) {
+				var known = changing[id];
+				if (known >= 0)
+					return known == 1;
+			}
+			return changes(IrTypeIds.type(id));
+		}
+		var active = current != null ? current : reader;
+		if (active != null) {
 			var named = id < enumNames.length ? enumNames[id] : null;
 			if (named == null) {
 				named = [];
@@ -981,13 +1054,11 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				enumNames[id] = named;
 			}
 			for (name in named)
-				current.read(ELIGIBLE, name);
+				active.read(ELIGIBLE, name);
 		}
 		var known = id < changing.length ? changing[id] : -1;
 		if (known < 0) {
-			reader = null;
 			known = changes(IrTypeIds.type(id)) ? 1 : 0;
-			reader = current;
 			while (changing.length <= id)
 				changing.push(-1);
 			changing[id] = known;
@@ -996,39 +1067,35 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	}
 
 	/** The id of the type of id `id` as the rewrite carries it; what it depends on was read by `changesId`. */
-	function mappedId(id:Int):Int {
-		if (!changesId(id))
+	function mappedId(id:Int, ?current:IrFactReader):Int {
+		if (!changesId(id, current))
 			return id;
-		var current = reader;
-		reader = null;
-		var result = IrTypeIds.id(mapped(IrTypeIds.type(id)));
-		reader = current;
-		return result;
+		return IrTypeIds.id(mapped(IrTypeIds.type(id)));
 	}
 
-	function isTagEquality(name:String):Bool {
-		var current = reader;
-		return current != null ? current.read(TAG_EQUALITY, name) == 1 : tagEqualities.exists(name);
+	function isTagEquality(name:String, ?current:IrFactReader):Bool {
+		var active = current != null ? current : reader;
+		return active != null ? active.read(TAG_EQUALITY, name) == 1 : tagEqualities.exists(name);
 	}
 
-	function wrapperOf(name:String):Null<String> {
-		var current = reader;
-		if (current != null)
-			current.read(WRAPPER, name);
+	function wrapperOf(name:String, ?current:IrFactReader):Null<String> {
+		var active = current != null ? current : reader;
+		if (active != null)
+			active.read(WRAPPER, name);
 		return nativeWrappers.get(name);
 	}
 
-	function wrapperName(name:String):String {
-		var wrapper = wrapperOf(name);
+	function wrapperName(name:String, ?current:IrFactReader):String {
+		var wrapper = wrapperOf(name, current);
 		if (wrapper == null)
 			throw new InternalError('Native "$name" has no enum tag wrapper');
 		return wrapper;
 	}
 
-	function unboxOf(name:String):Null<IrType> {
-		var current = reader;
-		if (current != null)
-			current.read(UNBOX, name);
+	function unboxOf(name:String, ?current:IrFactReader):Null<IrType> {
+		var active = current != null ? current : reader;
+		if (active != null)
+			active.read(UNBOX, name);
 		return dynamicUnboxes.get(name);
 	}
 
@@ -1181,8 +1248,15 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		// Only a function with an adapter's name or kind bears on the adapters' names; the wrappers have neither.
 		view.functions =
 			[for (position in 0...functions.length) if (summaries[position] & ADAPTER_NAMED != 0) functions[position]];
-		prepareEscapes(IrEnumTagStorage.adapterNames(view), functions,
-			new IrTagEscapeSignatures(program, index, argumentsOf));
+		var tables = new IrTagEscapeSignatures(program, index, argumentsOf);
+		if (stageMemos == null) {
+			tables.enableConcurrent();
+			var total = IrTypeIds.given();
+			changing.resize(total);
+			for (id in 0...total)
+				changing[id] = changes(IrTypeIds.type(id)) ? 1 : 0;
+		}
+		prepareEscapes(IrEnumTagStorage.adapterNames(view), functions, tables);
 	}
 
 
@@ -1234,18 +1308,19 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			default: super.fact(kind, key);
 		};
 
+	override public function parallel():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (Maps.isEmpty(names)) {
 			reader.read(ANY_ELIGIBLE, "");
 			return fn;
 		}
-		begin(reader);
-		var body = lower(fn), result = fn;
+		var body = lower(fn, reader), result = fn;
 		if (body != null) {
-			new IrBodyTagEscapes(this).rewrite(body, true);
+			new IrBodyTagEscapes(this, reader).rewrite(body, true);
 			result = IrFunction.ofOwnedBody(body);
 		}
-		end();
 		return result;
 	}
 
@@ -1299,34 +1374,34 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	 * Whether the rewrite changes `body`: an argument, binding, output or the result whose type changes, or a call or type value it
 	 * redirects. Valid SSA uses have the type of their definition, so the outputs and arguments cover every value an operand can be.
 	 */
-	function functionChanges(body:IrBody):Bool {
-		if (changesId(body.result))
+	function functionChanges(body:IrBody, ?current:IrFactReader):Bool {
+		if (changesId(body.result, current))
 			return true;
 		for (index in 0...body.argumentCount())
-			if (changesId(body.valueTypeId(body.argument(index))))
+			if (changesId(body.valueTypeId(body.argument(index)), current))
 				return true;
 		for (index in 0...body.bindingCount())
-			if (changesId(body.valueTypeId(body.bindingValue(index))))
+			if (changesId(body.valueTypeId(body.bindingValue(index)), current))
 				return true;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var output = body.output(row);
-				if (output.exists() && changesId(body.valueTypeId(output)))
+				if (output.exists() && changesId(body.valueTypeId(output), current))
 					return true;
 				switch body.opcode(row) {
 					case IrOpcode.Call:
 						var name = body.symbol(row).name;
-						if (isTagEquality(name) || wrapperOf(name) != null)
+						if (isTagEquality(name, current) || wrapperOf(name, current) != null)
 							return true;
 					case IrOpcode.CNativeCall:
-						if (wrapperOf(body.symbol(row).name) != null)
+						if (wrapperOf(body.symbol(row).name, current) != null)
 							return true;
 					case IrOpcode.TypeValue:
 						switch body.typeOperand(row) {
 							case Enum(_):
 							default:
-								if (changesId(body.aux(row)))
+								if (changesId(body.aux(row), current))
 									return true;
 						}
 					default:
@@ -1343,11 +1418,11 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	 * change: a tag equality call becomes an `Equal` of the tags, an `Equal` of two tags' indices compares the tags (and an index
 	 * nothing else reads goes), a native with a wrapper is called through it, a Dynamic unbox to a tag becomes `EnumTagUnbox`.
 	 */
-	function lower(fn:IrFunction):Null<IrBody> {
+	function lower(fn:IrFunction, ?current:IrFactReader):Null<IrBody> {
 		var source = fn.encodedBody();
-		if (!functionChanges(source))
+		if (!functionChanges(source, current))
 			return null;
-		var body = source.forEditing(builder);
+		var body = source.forEditing(IrBodyBuilder.worker());
 		// The tag each index of a tag is read from, by the index's value id.
 		var indexTags:Map<Int, IrValueId> = [];
 		for (block in 0...body.blockCount()) {
@@ -1355,7 +1430,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			while (row >= 0) {
 				if (body.opcode(row) == IrOpcode.EnumIndex) {
 					var tag = body.operand(row, 0);
-					switch mapped(body.valueType(tag)) {
+					switch mapped(body.valueType(tag), current) {
 						case EnumTag(_): indexTags.set(body.output(row), tag);
 						default:
 					}
@@ -1370,14 +1445,14 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				switch body.opcode(row) {
 					case IrOpcode.Call:
 						var name = body.symbol(row).name;
-						if (isTagEquality(name))
+						if (isTagEquality(name, current))
 							body.setOperation(row, IrOpcode.Equal, 0);
-						else if (wrapperOf(name) != null)
-							body.setOperation(row, IrOpcode.Call, IrSymbol.of(wrapperName(name)).id);
+						else if (wrapperOf(name, current) != null)
+							body.setOperation(row, IrOpcode.Call, IrSymbol.of(wrapperName(name, current)).id);
 						else {
-							var unboxed = unboxOf(name), output = body.output(row);
+							var unboxed = unboxOf(name, current), output = body.output(row);
 							if (unboxed != null)
-								switch mapped(body.valueType(output)) {
+								switch mapped(body.valueType(output), current) {
 									case EnumTag(enumName):
 										if (!IrVerifier.sameType(unboxed, body.valueType(output)))
 											throw new InternalError("Malformed enum unbox signature");
@@ -1387,15 +1462,16 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 						}
 					case IrOpcode.CNativeCall:
 						var name = body.symbol(row).name;
-						if (wrapperOf(name) != null)
-							body.setOperation(row, IrOpcode.Call, IrSymbol.of(wrapperName(name)).id);
+						if (wrapperOf(name, current) != null)
+							body.setOperation(row, IrOpcode.Call, IrSymbol.of(wrapperName(name, current)).id);
 					case IrOpcode.Equal:
 						var left = body.operand(row, 0),
 							right = body.operand(row, 1),
 							leftTag = indexTags.get(left),
 							rightTag = indexTags.get(right);
 						if (leftTag != null && rightTag != null
-							&& IrVerifier.sameType(mapped(body.valueType(leftTag)), mapped(body.valueType(rightTag)))) {
+							&& IrVerifier.sameType(mapped(body.valueType(leftTag), current),
+							mapped(body.valueType(rightTag), current))) {
 							body.setOperand(row, 0, leftTag);
 							body.setOperand(row, 1, rightTag);
 							replacedIndices.set(left, true);
@@ -1406,7 +1482,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 						switch body.typeOperand(row) {
 							case Enum(_):
 							default:
-								var id = body.aux(row), lowered = mappedId(id);
+								var id = body.aux(row), lowered = mappedId(id, current);
 								if (lowered != id)
 									body.setAux(row, lowered);
 						}
@@ -1421,11 +1497,11 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			var id = IrValueId.of(value);
 			if (!body.hasValue(id))
 				continue;
-			var type = body.valueTypeId(id), lowered = mappedId(type);
+			var type = body.valueTypeId(id), lowered = mappedId(type, current);
 			if (lowered != type)
 				body.setValueType(id, lowered);
 		}
-		var result = mappedId(body.result);
+		var result = mappedId(body.result, current);
 		if (result != body.result)
 			body.setResult(result);
 		return body;

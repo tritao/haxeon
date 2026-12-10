@@ -17,6 +17,16 @@ class IrInlineEnumProviders {
 	public function new(program:IrProgram)
 		this.program = program;
 
+	/** Eagerly populates lookup tables so `provider` is safe to call concurrently from parallel passes. */
+	public function prepare():Void {
+		if (declarations == null)
+			declarations = [for (entry in program.enums) entry.name => entry];
+		if (rows == null)
+			rows = IrProviders.rows(program.functions);
+		if (functions == null)
+			functions = [for (fn in program.functions) fn.name => fn];
+	}
+
 	/**
 	 * The name of the function that serves an inline-enum box (`box`) or unbox of `type`, for a request with `count` arguments,
 	 * the first of type `argument` (null when there is not one), and output `output`.

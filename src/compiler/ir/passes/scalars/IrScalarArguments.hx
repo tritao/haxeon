@@ -3,6 +3,7 @@ package compiler.ir.passes.scalars;
 import compiler.core.Maps;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -542,6 +543,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		].join(";");
 	}
 
+	override public function parallel():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		var body = fn.encodedBody();
 		// The calls a function makes go to a candidate or not by the candidates; a method call's target by the classes
@@ -808,7 +812,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	function forwarder(source:IrBody):Null<IrFunction> {
 		if (isValue(IrTypeIds.type(source.result)))
 			return null;
-		var builder = scratch.bodyBuilder, count = source.argumentCount(), first = source.firstRow(0);
+		var builder = IrBodyBuilder.worker(), count = source.argumentCount(), first = source.firstRow(0);
 		builder.reset();
 		var where = first >= 0 ? source.position(first) : IrPosition.generated("scalar-argument");
 		for (index in 0...count) {
@@ -837,7 +841,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var plans = planCalls(body);
 		if (plans.length == 0)
 			return fn;
-		var edited = body.forEditing(scratch.bodyBuilder);
+		var edited = body.forEditing(IrBodyBuilder.worker());
 		if (edited != body)
 			plans = planCalls(edited);
 		applyCalls(edited, plans);
@@ -1522,7 +1526,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			return null;
 		if (root.isValue)
 			return resolution.find(name, method);
-		return resolution.uniqueImplementation(name, method);
+		return resolution.uniqueImplementationReadOnly(name, method);
 	}
 }
 

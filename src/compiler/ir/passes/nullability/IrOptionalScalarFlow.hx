@@ -176,6 +176,9 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			default: null;
 		};
 
+	override public function parallelSummarize():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int {
 		var summary = nullableObject(fn.result) != null ? NULLABLE_OBJECTS : 0;
 		for (arg in fn.arguments)

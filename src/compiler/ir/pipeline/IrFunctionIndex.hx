@@ -31,6 +31,10 @@ class IrFunctionIndex {
 		this.column = column == null ? new IrFunctionColumn() : column;
 	}
 
+	/** Populates the lookup column eagerly so concurrent reads from parallel passes never race on lazy initialization. */
+	public function materialize():Void
+		current();
+
 	/** The column as this view sees it: written again when another view filled it since, so a view never reads another's list. */
 	inline function current():IrFunctionColumn {
 		if (fill == 0 || column.fill != fill)

@@ -87,6 +87,28 @@ class IrMethodResolution {
 		return target;
 	}
 
+	/**
+	 * Thread-safe read-only variant of `uniqueImplementation`: reads `uniform` if already cached, otherwise computes
+	 * recursively without mutating any map. Safe to call concurrently from parallel IR passes.
+	 */
+	public function uniqueImplementationReadOnly(typeName:String, method:String):Null<String> {
+		var direct = children.get(typeName);
+		if (direct == null || direct.length == 0)
+			return find(typeName, method);
+		var memo = uniform.get(typeName);
+		if (memo != null) {
+			var known = memo.get(method);
+			if (known != null)
+				return known == NONE ? null : known;
+		}
+		var target = find(typeName, method);
+		if (target != null)
+			for (child in direct)
+				if (uniqueImplementationReadOnly(child, method) != target)
+					return null;
+		return target;
+	}
+
 	/** `typeName` and every class that extends it, so a caller that records what it looked at can record them all. */
 	public function subtreeOf(typeName:String):Array<String> {
 		var result = subtree.get(typeName);

@@ -166,7 +166,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		var root = table.get(name);
 		if (root == null)
 			return null;
-		return root.isValue ? resolution.find(name, method) : resolution.uniqueImplementation(name, method);
+		return root.isValue ? resolution.find(name, method) : resolution.uniqueImplementationReadOnly(name, method);
 	}
 
 	/**
@@ -206,6 +206,10 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		originals = functions;
 		this.names = names;
+		if (objects == null)
+			objects = [for (object in program.objects) object.name => object];
+		if (methods == null)
+			methods = IrMethodResolution.ofProgram(program);
 		var known = stageMemos,
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrNullableCandidateRead, NullableScalarChoice>> = null,
 			kept:Null<NullableScalarChoice> = null;
@@ -363,7 +367,16 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			+ shapes.get(key));
 	}
 
+	override public function parallel():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
+		if (stageMemos == null) {
+			var workerScratch = IrPassScratch.worker();
+			var workerFlow = new IrBodyNullableScalars(workerScratch, candidates, shapes, helpers, this);
+			workerFlow.reader = reader;
+			return rewritten(workerFlow, fn, workerScratch.bodyBuilder, false);
+		}
 		var flow = analysis();
 		flow.reader = reader;
 		var result = rewritten(flow, fn, scratch.bodyBuilder, false);

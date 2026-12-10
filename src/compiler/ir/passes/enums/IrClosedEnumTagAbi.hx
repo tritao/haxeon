@@ -125,8 +125,15 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		}
 
 	/** Whether the type of id `id` changes; while a function is rewritten, the reader reads the facts of the tags it names. */
-	function changesId(id:Int):Bool {
-		var current = reader;
+	function changesId(id:Int, ?current:IrFactReader):Bool {
+		if (stageMemos == null) {
+			if (id < changing.length) {
+				var known = changing[id];
+				if (known >= 0)
+					return known == 1;
+			}
+			return changes(IrTypeIds.type(id));
+		}
 		if (current != null) {
 			var names = id < tagNames.length ? tagNames[id] : null;
 			if (names == null) {
@@ -149,10 +156,8 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		return known == 1;
 	}
 
-	function isClosed(name:String):Bool {
-		var current = reader;
+	function isClosed(name:String, ?current:IrFactReader):Bool
 		return current != null ? current.read(CLOSED, name) == 1 : closed.exists(name);
-	}
 
 	function physical(type:IrType):IrType
 		return switch type {
@@ -165,22 +170,22 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			default: type;
 		};
 
-	function functionChanges(body:IrBody):Bool {
-		if (changesId(body.result))
+	function functionChanges(body:IrBody, ?current:IrFactReader):Bool {
+		if (changesId(body.result, current))
 			return true;
 		for (index in 0...body.argumentCount())
-			if (changesId(body.valueTypeId(body.argument(index))))
+			if (changesId(body.valueTypeId(body.argument(index)), current))
 				return true;
 		for (index in 0...body.bindingCount())
-			if (changesId(body.valueTypeId(body.bindingValue(index))))
+			if (changesId(body.valueTypeId(body.bindingValue(index)), current))
 				return true;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var output = body.output(row);
-				if (output.exists() && changesId(body.valueTypeId(output)))
+				if (output.exists() && changesId(body.valueTypeId(output), current))
 					return true;
-				if (body.opcode(row) == IrOpcode.TypeValue && changesId(body.aux(row)))
+				if (body.opcode(row) == IrOpcode.TypeValue && changesId(body.aux(row), current))
 					return true;
 				row = body.nextRow(row);
 			}
@@ -199,6 +204,12 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		var known = stageMemos;
 		if (known == null) {
 			closed = choose(functions, names, null);
+			if (!Maps.isEmpty(closed)) {
+				var total = IrTypeIds.given();
+				changing.resize(total);
+				for (id in 0...total)
+					changing[id] = changes(IrTypeIds.type(id)) ? 1 : 0;
+			}
 			return;
 		}
 		var given = [
@@ -326,13 +337,13 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int
 		return (kind == ANY_CLOSED ? !Maps.isEmpty(closed) : closed.exists(key)) ? 1 : 0;
 
+	override public function parallel():Bool
+		return true;
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (reader.read(ANY_CLOSED, "") == 0)
 			return fn;
-		this.reader = reader;
-		var result = projectFunction(fn, fn.encodedBody());
-		this.reader = null;
-		return result;
+		return projectFunction(fn, fn.encodedBody(), reader);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void
@@ -447,13 +458,13 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		return functions;
 	}
 
-	function projectFunction(fn:IrFunction, source:IrBody):IrFunction {
-		if (!functionChanges(source))
+	function projectFunction(fn:IrFunction, source:IrBody, ?current:IrFactReader):IrFunction {
+		if (!functionChanges(source, current))
 			return fn;
-		var body = source.forEditing(builder);
+		var body = source.forEditing(IrBodyBuilder.worker());
 		for (value in 0...body.valueLimit()) {
 			var id = IrValueId.of(value), type = body.valueTypeId(id);
-			if (type >= 0 && changesId(type))
+			if (type >= 0 && changesId(type, current))
 				body.setValueType(id, body.typeId(physical(IrTypeIds.type(type))));
 		}
 		var i32 = body.typeId(I32);
@@ -461,11 +472,11 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case IrOpcode.MakeEnum if (body.operandCount(row) == 0 && isClosed(body.symbol(row).name)):
+					case IrOpcode.MakeEnum if (body.operandCount(row) == 0 && isClosed(body.symbol(row).name, current)):
 						body.setOperation(row, IrOpcode.ConstInt, body.auxInt(row, 1) + 1);
 					case IrOpcode.ConstNull if (body.valueTypeId(body.output(row)) == i32):
 						body.setOperation(row, IrOpcode.ConstInt, 0);
-					case IrOpcode.TypeValue if (changesId(body.aux(row))):
+					case IrOpcode.TypeValue if (changesId(body.aux(row), current)):
 						body.setAux(row, body.typeId(physical(body.typeOperand(row))));
 					default:
 				}

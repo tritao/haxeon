@@ -128,12 +128,13 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return haxe.crypto.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(type));
 
 	/** The content name of a helper of `prefix` for `type`, whose key is `id`. */
-	function helperName(prefix:String, type:IrType, ?id:String):String {
+	function helperName(prefix:String, type:IrType, ?id:String, cache = true):String {
 		var typeKey = id == null ? key(type) : id, known = encodings.get(typeKey);
 		if (known == null) {
 			var session = stageMemos,
 				made = session == null ? encoded(type) : session.typeEncoding(type, encoded);
-			encodings.set(typeKey, made);
+			if (cache)
+				encodings.set(typeKey, made);
 			return prefix + made;
 		}
 		return prefix + known;
@@ -395,8 +396,11 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** The unbox helper of `type`: the registered one, else its content name. */
 	function unboxNameOf(type:IrType):String {
 		var id = key(type), name = unboxNames.get(id);
-		return name != null ? name : helperName(UNBOX_PREFIX, type, id);
+		return name != null ? name : helperName(UNBOX_PREFIX, type, id, stageMemos != null);
 	}
+
+	override public function parallel():Bool
+		return true;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary & REWRITES == 0 || reader.read(UNREACHED, fn.name) == 1)
@@ -412,7 +416,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		}
 		if (!found)
 			return fn;
-		var body = source.forEditing(builder);
+		var body = source.forEditing(IrBodyBuilder.worker());
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -576,7 +580,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return name;
 	}
 	function typeTestName(type:IrType, exact:Bool):String
-		return helperName("$enum-dynamic-test:" + (exact ? "exact:" : "instance:"), type);
+		return helperName("$enum-dynamic-test:" + (exact ? "exact:" : "instance:"), type, null, stageMemos != null);
 
 	static function unbox(name:String, type:IrType):IrFunction {
 		var builder = new IrBuilder(),

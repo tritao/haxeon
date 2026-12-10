@@ -34,6 +34,10 @@ class IrTypeIds {
 	@:processWide("how many types are interned, written under the lock")
 	static var count = SIMPLE_COUNT;
 
+	/** How many type ids have been interned so far. */
+	public static inline function given():Int
+		return count;
+
 	/** The id of `type`, given the first time a type equal to it is seen. */
 	public static function id(type:IrType):Int {
 		var simple = simpleId(type);

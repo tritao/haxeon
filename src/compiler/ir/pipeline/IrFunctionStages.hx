@@ -76,22 +76,25 @@ class IrFunctionStages {
 		facts.run(null, partName(name, part), pass);
 		var threads = count >= PARALLEL_MIN_FUNCTIONS ? irThreads() : 1;
 		if (threads > 1 && pass.parallelSummarize())
-			compiler.core.Parallel.forEach(count, threads,
-				index -> summaries[index] = pass.summarize(functions[index]));
+			compiler.core.Parallel.forEachWith(count, threads, () -> 0,
+				(index, _) -> summaries[index] = pass.summarize(functions[index]));
 		else
 			for (index in 0...count)
 				summaries[index] = pass.summarize(functions[index]);
-		pass.prepare(functions, summaries, new IrFunctionIndex(name, functions));
+		var names = new IrFunctionIndex(name, functions);
+		pass.prepare(functions, summaries, names);
 		if (threads > 1 && pass.parallel()) {
+			names.materialize();
 			var outputs = functions.copy();
 			var requests:Array<Null<Array<IrFunctionPass.IrStageRequest>>> = [];
 			requests.resize(count);
-			compiler.core.Parallel.forEach(count, threads, index -> {
-				var fn = functions[index], reader = new IrFactReader(pass, null, null);
-				reader.begin(true);
-				outputs[index] = pass.transform(fn, summaries[index], reader);
-				requests[index] = reader.requests();
-			});
+			compiler.core.Parallel.forEachWith(count, threads, () -> new IrFactReader(pass, null, null),
+				(index, reader) -> {
+					var fn = functions[index];
+					reader.begin(true);
+					outputs[index] = pass.transform(fn, summaries[index], reader);
+					requests[index] = reader.requests();
+				});
 			var changed = false;
 			for (index in 0...count) {
 				if (outputs[index] != functions[index])

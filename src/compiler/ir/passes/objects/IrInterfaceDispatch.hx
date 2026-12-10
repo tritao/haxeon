@@ -770,8 +770,11 @@ class IrInterfaceCalls extends IrFunctionPass {
 			method = key.substr(separator + 1),
 			object = objects.get(owner);
 		return object != null && !object.isValue && resolution.find(owner, method) != null
-			&& resolution.uniqueImplementation(owner, method) == null ? 1 : 0;
+			&& resolution.uniqueImplementationReadOnly(owner, method) == null ? 1 : 0;
 	}
+
+	override public function parallel():Bool
+		return true;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		// A value the call carries, or an enum, which the inline enum storage decided after this may keep inline.
@@ -794,7 +797,7 @@ class IrInterfaceCalls extends IrFunctionPass {
 		var source = fn.encodedBody();
 		if (!IrInterfaceDispatch.rewriteBody(source, false, dispatched))
 			return fn;
-		var body = source.forEditing(builder);
+		var body = source.forEditing(IrBodyBuilder.worker());
 		IrInterfaceDispatch.rewriteBody(body, true, dispatched);
 		return IrFunction.ofOwnedBody(body);
 	}

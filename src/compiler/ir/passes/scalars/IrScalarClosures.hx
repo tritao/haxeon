@@ -2,6 +2,7 @@ package compiler.ir.passes.scalars;
 
 import compiler.core.Maps;
 import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
@@ -124,9 +125,14 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/** What the choice reads of a function: what it does with closures (`USES`), and its signature when it is not only reachable (`EXPOSED`). */
-	override public function summarize(fn:IrFunction):Int
-		return (IrClosureUses.of(fn, scratch, useCounts, stageMemos).events.length > 0 ? USES_CLOSURES : 0)
+	override public function parallel():Bool
+		return true;
+
+	override public function summarize(fn:IrFunction):Int {
+		var counts = stageMemos == null ? IrPassScratch.worker().firstInts : useCounts;
+		return (IrClosureUses.of(fn, scratch, counts, stageMemos).events.length > 0 ? USES_CLOSURES : 0)
 			| (fn.retention != Reachable ? EXPOSED : 0);
+	}
 
 	/** The candidate closure types: what each function does with closures (by its summary), decided against the program. */
 	override public function prepare(inputs:Array<IrFunction>, summaries:Array<Int>,
@@ -262,15 +268,17 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		var body = bodyOf(fn);
-		readTypeFacts(body.result, reader);
-		for (value in 0...body.valueLimit())
-			readTypeFacts(body.valueTypeId(IrValueId.of(value)), reader);
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.TypeValue)
-					readTypeFacts(body.aux(row), reader);
-				row = body.nextRow(row);
+		if (stageMemos != null) {
+			readTypeFacts(body.result, reader);
+			for (value in 0...body.valueLimit())
+				readTypeFacts(body.valueTypeId(IrValueId.of(value)), reader);
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.TypeValue)
+						readTypeFacts(body.aux(row), reader);
+					row = body.nextRow(row);
+				}
 			}
 		}
 		return !Maps.isEmpty(candidates) ? rewriteFunction(fn, body, reader) : fn;
@@ -512,13 +520,16 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	function rewriteFunction(fn:IrFunction, source:IrBody, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		if (!needsRewrite(source))
 			return fn;
-		var body = source.forEditing(scratch.bodyBuilder), limit = body.valueLimit();
-		typeValues.clear();
+		var body = source.forEditing(IrBodyBuilder.worker()), limit = body.valueLimit();
+		var localTypeValues:Null<Map<Int, IrType>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.TypeValue)
-					typeValues.set(body.output(row), body.typeOperand(row));
+				if (body.opcode(row) == IrOpcode.TypeValue) {
+					if (localTypeValues == null)
+						localTypeValues = [];
+					localTypeValues.set(body.output(row), body.typeOperand(row));
+				}
 				row = body.nextRow(row);
 			}
 		}
@@ -530,7 +541,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				switch body.opcode(row) {
 					case IrOpcode.Call if (body.operandCount(row) == 2
 						&& body.symbol(row).name == "__closure_is_of_type"):
-						var tested = typeValues.get(body.operand(row, 1));
+						var tested = localTypeValues == null ? null : localTypeValues.get(body.operand(row, 1));
 						if (tested != null && needsBoundaryAdapter(tested)) {
 							reader.request(SIGNATURE_CHECK, tested);
 							body.beginRow();
@@ -680,11 +691,12 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/** The digest the adapters of the closure type whose key is `signature` are named by. */
-	function suffixOf(signature:String):String {
+	function suffixOf(signature:String, cache = true):String {
 		var known = suffixes.get(signature);
 		if (known == null) {
 			known = compiler.core.TextDigest.sha256(signature).substr(0, 32);
-			suffixes.set(signature, known);
+			if (cache)
+				suffixes.set(signature, known);
 		}
 		return known;
 	}
@@ -707,18 +719,18 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		};
 
 	function signatureCheckName(type:IrType):String
-		return "$scalar-closure:signature-check:" + suffixOf(key(callableOf(type)));
+		return "$scalar-closure:signature-check:" + suffixOf(key(callableOf(type)), stageMemos != null);
 
 	function erasureName(type:IrType):String
 		return switch type {
-			case Nullable(_): "$scalar-closure:erase-nullable:" + suffixOf(key(type));
-			default: "$scalar-closure:erase:" + suffixOf(key(type));
+			case Nullable(_): "$scalar-closure:erase-nullable:" + suffixOf(key(type), stageMemos != null);
+			default: "$scalar-closure:erase:" + suffixOf(key(type), stageMemos != null);
 		};
 
 	function restorationName(type:IrType):String
 		return switch type {
-			case Nullable(_): "$scalar-closure:restore-nullable:" + suffixOf(key(type));
-			default: "$scalar-closure:restore:" + suffixOf(key(type));
+			case Nullable(_): "$scalar-closure:restore-nullable:" + suffixOf(key(type), stageMemos != null);
+			default: "$scalar-closure:restore:" + suffixOf(key(type), stageMemos != null);
 		};
 
 	static function logicalOf(type:IrType, what:String):{arguments:Array<IrType>, result:IrType} {
