@@ -188,6 +188,21 @@ class IrTypeCodec {
 		return code == ":".code || code == ")".code || code == ",".code || code == ">".code;
 
 	public static function writeString(output:BytesOutput, value:String):Void {
+		var len = value.length;
+		var ascii = true;
+		for (i in 0...len)
+			if (StringTools.fastCodeAt(value, i) >= 0x80) {
+				ascii = false;
+				break;
+			}
+		if (ascii) {
+			if (len > MAX_STRING_BYTES)
+				throw new InternalError("IR state string is too long");
+			output.writeInt32(len);
+			for (i in 0...len)
+				output.writeByte(StringTools.fastCodeAt(value, i));
+			return;
+		}
 		var bytes = haxe.io.Bytes.ofString(value);
 		if (bytes.length > MAX_STRING_BYTES)
 			throw new InternalError("IR state string is too long");

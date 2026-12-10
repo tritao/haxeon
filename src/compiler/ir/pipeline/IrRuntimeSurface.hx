@@ -25,6 +25,31 @@ import compiler.runtime.RuntimeType;
  */
 class IrRuntimeSurface {
 	/**
+	 * Whole-program runtime surface summary (flags, string fast paths, map helpers, and C-native-calling functions),
+	 * memoized across builds by `IrRuntimeNeeds` so unchanged functions are not decoded from the query store.
+	 */
+	@:processWide("a step's declaration, only ever read")
+	public static final NEEDS_STEP = compiler.ir.reuse.IrStageMemos.IrStepKey.withValues("runtime-surface-needs",
+		IrRuntimeNeeds.same, IrProgramAssembler.RUNTIME_NEEDS,
+		new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrRuntimeSurfaceSummary>((summary, _, output) -> {
+			output.int(summary.flags);
+			output.count(summary.fastPaths.length);
+			for (name in summary.fastPaths)
+				output.text(name);
+			output.count(summary.maps.length);
+			for (name in summary.maps)
+				output.text(name);
+			output.count(summary.cNativeFunctions.length);
+			for (name in summary.cNativeFunctions)
+				output.text(name);
+		}, (_, input) -> {
+		var flags = input.int(),
+			fastPaths = [for (_ in 0...input.count()) input.text()],
+			maps = [for (_ in 0...input.count()) input.text()],
+			cNativeFunctions = [for (_ in 0...input.count()) input.text()];
+		new IrRuntimeSurfaceSummary(flags, fastPaths, maps, cNativeFunctions);
+	}));
+	/**
 	 * The runtime surface of an assembled program: the runtime natives its calls need, the C native calls, the concrete enums, the
 	 * entry function that runs the static initializers and main, and the program itself (the `runtime-surface` stage of
 	 * `IrPipeline.assembly`).
@@ -76,10 +101,8 @@ class IrRuntimeSurface {
 		// The natives a call is read against, by generation: a function's needs are read again only when they change.
 		var bindings = [for (name => symbol in runtimeSymbols) name + "=" + symbol];
 		bindings.sort(Reflect.compare);
-		var nativesGeneration = stageMemos == null
-			? -1 : stageMemos.runtimeNatives([for (native in program.cNatives) native.name]
-			.concat(bindings)
-			.join("\n"));
+		var givenNatives = [for (native in program.cNatives) native.name].concat(bindings);
+		var nativesGeneration = stageMemos == null ? -1 : stageMemos.runtimeNatives(givenNatives.join("\n"));
 		// What a function needs of the runtime surface.
 		var needFlags = 0;
 		inline function take(needs:IrRuntimeNeeds):Void {
@@ -91,61 +114,100 @@ class IrRuntimeSurface {
 				for (name in needs.maps)
 					mapRuntimeNames.set(name, true);
 		}
-		// What a function needs: its own and its calls', read as this program's natives; the flags of all of them.
-		function takeFunction(fn:IrFunction):Int {
-			if (stageMemos == null || fn.version == 0) {
-				var body = fn.encodedBody(), flags = 0;
-				for (block in 0...body.blockCount()) {
-					var row = body.firstRow(block);
-					while (row >= 0) {
-						switch body.opcode(row) {
-							case IrOpcode.Call:
-								var needs = callOf(body.symbol(row).name);
-								flags |= needs.flags;
-								take(needs);
-							case IrOpcode.IteratorNext if (IrTypeTools.isDynamic(body.valueType(body.output(row)))):
-								flags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
-							case IrOpcode.Unreachable:
-								flags |= IrRuntimeNeeds.UNREACHABLE;
-							default:
-						}
-						row = body.nextRow(row);
-					}
-				}
-				needFlags |= flags;
-				return flags;
-			}
-			var whole = IrRuntimeNeeds.of(fn, stageMemos).resolve(nativesGeneration, callOf);
-			take(whole);
-			return whole.flags;
-		}
 		var cNativeHelpers:Null<compiler.ir.pipeline.IrDerivedHelpers> = null;
-		for (index in 0...allFunctions.length) {
-			var fn = allFunctions[index], flags = takeFunction(fn);
-			if (flags & IrRuntimeNeeds.C_NATIVES != 0 && program.cNatives.length > 0) {
-				// The function stops being the one the assembly holds, whose array may be a cache's.
-				if (allFunctions == assembly.functions)
-					allFunctions = allFunctions.copy();
-				if (stageMemos == null)
-					allFunctions[index] = cNativeCalls(fn.encodedBody(), cNativeNames, builder);
-				else {
-					if (cNativeHelpers == null) {
-						cNativeHelpers = new compiler.ir.pipeline.IrDerivedHelpers("runtime-surface", stageMemos);
-						cNativeHelpers.print = (_, name) -> cNativeNames.exists(name) ? "c-native" : "";
-					}
-					var calls = IrRuntimeNeeds.of(fn, stageMemos).calls;
-					allFunctions[index] = cNativeHelpers.make(fn.name, reader -> {
-						for (callee in calls)
-							reader.read(0, callee);
-						return cNativeCalls(fn.encodedBody(), cNativeNames, builder);
-					}, fn.version);
+		function rewriteCNativeAt(index:Int):Void {
+			var fn = allFunctions[index];
+			if (allFunctions == assembly.functions)
+				allFunctions = allFunctions.copy();
+			if (stageMemos == null)
+				allFunctions[index] = cNativeCalls(fn.encodedBody(), cNativeNames, builder);
+			else {
+				if (cNativeHelpers == null) {
+					cNativeHelpers = new compiler.ir.pipeline.IrDerivedHelpers("runtime-surface", stageMemos);
+					cNativeHelpers.print = (_, name) -> cNativeNames.exists(name) ? "c-native" : "";
 				}
+				var calls = IrRuntimeNeeds.of(fn, stageMemos).calls;
+				allFunctions[index] = cNativeHelpers.make(fn.name, reader -> {
+					for (callee in calls)
+						reader.read(0, callee);
+					return cNativeCalls(fn.encodedBody(), cNativeNames, builder);
+				}, fn.version);
 			}
 		}
-		// A live layout's natives come before every function slot, so its runtime surface is what the declared program needs: a
-		// function a later edit reaches then calls only natives the running module has. What C natives a body calls is its own.
-		for (fn in context.unreachedBodies)
-			takeFunction(fn);
+		if (stageMemos != null && context.unreachedBodies.length == 0) {
+			var walk = NEEDS_STEP.of(stageMemos),
+				walkProgram = new IrProgram("__entry");
+			walkProgram.cNatives = program.cNatives;
+			var summary = walk.kept(stageMemos.database, walkProgram, allFunctions, givenNatives, [],
+				fn -> IrRuntimeNeeds.of(fn, stageMemos));
+			if (summary == null) {
+				walk.begin(stageMemos.database);
+				var cNativeSet:Array<String> = [];
+				for (index in 0...allFunctions.length) {
+					var fn = allFunctions[index],
+						whole = walk.summary(fn).resolve(nativesGeneration, callOf);
+					take(whole);
+					if (whole.flags & IrRuntimeNeeds.C_NATIVES != 0 && program.cNatives.length > 0)
+						cNativeSet.push(fn.name);
+				}
+				var fastPaths = [for (name in stringFastPathNames.keys()) name];
+				fastPaths.sort(Reflect.compare);
+				var maps = [for (name in mapRuntimeNames.keys()) name];
+				maps.sort(Reflect.compare);
+				summary = new IrRuntimeSurfaceSummary(needFlags, fastPaths, maps, cNativeSet);
+				walk.end(stageMemos.database, summary);
+			} else {
+				needFlags = summary.flags;
+				for (name in summary.fastPaths)
+					stringFastPathNames.set(name, true);
+				for (name in summary.maps)
+					mapRuntimeNames.set(name, true);
+			}
+			if (summary.cNativeFunctions.length > 0 && program.cNatives.length > 0) {
+				var cSet:Map<String, Bool> = [for (name in summary.cNativeFunctions) name => true];
+				for (index in 0...allFunctions.length)
+					if (cSet.exists(allFunctions[index].name))
+						rewriteCNativeAt(index);
+			}
+		} else {
+			// What a function needs: its own and its calls', read as this program's natives; the flags of all of them.
+			function takeFunction(fn:IrFunction):Int {
+				if (stageMemos == null || fn.version == 0) {
+					var body = fn.encodedBody(), flags = 0;
+					for (block in 0...body.blockCount()) {
+						var row = body.firstRow(block);
+						while (row >= 0) {
+							switch body.opcode(row) {
+								case IrOpcode.Call:
+									var needs = callOf(body.symbol(row).name);
+									flags |= needs.flags;
+									take(needs);
+								case IrOpcode.IteratorNext if (IrTypeTools.isDynamic(body.valueType(body.output(row)))):
+									flags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
+								case IrOpcode.Unreachable:
+									flags |= IrRuntimeNeeds.UNREACHABLE;
+								default:
+							}
+							row = body.nextRow(row);
+						}
+					}
+					needFlags |= flags;
+					return flags;
+				}
+				var whole = IrRuntimeNeeds.of(fn, stageMemos).resolve(nativesGeneration, callOf);
+				take(whole);
+				return whole.flags;
+			}
+			for (index in 0...allFunctions.length) {
+				var fn = allFunctions[index], flags = takeFunction(fn);
+				if (flags & IrRuntimeNeeds.C_NATIVES != 0 && program.cNatives.length > 0)
+					rewriteCNativeAt(index);
+			}
+			// A live layout's natives come before every function slot, so its runtime surface is what the declared program needs: a
+			// function a later edit reaches then calls only natives the running module has. What C natives a body calls is its own.
+			for (fn in context.unreachedBodies)
+				takeFunction(fn);
+		}
 		program.interfaces = interfaces == null ? [] : interfaces;
 		compiler.ir.model.IrProgramIndex.of(program).adopt(assembly.index);
 		program.enums = IrEnumRuntimeSpecializations.materialize(enums == null ? [] : enums, allFunctions,
@@ -884,5 +946,20 @@ class IrRuntimeNeeds {
 		}
 		needs.flags = flags;
 		return needs;
+	}
+}
+
+/** Memoized whole-program runtime surface summary (`IrRuntimeSurface.NEEDS_STEP`). */
+class IrRuntimeSurfaceSummary {
+	public final flags:Int;
+	public final fastPaths:Array<String>;
+	public final maps:Array<String>;
+	public final cNativeFunctions:Array<String>;
+
+	public function new(flags:Int, fastPaths:Array<String>, maps:Array<String>, cNativeFunctions:Array<String>) {
+		this.flags = flags;
+		this.fastPaths = fastPaths;
+		this.maps = maps;
+		this.cNativeFunctions = cNativeFunctions;
 	}
 }

@@ -117,6 +117,24 @@ class IrInlineCallee {
 			&& (types == null ? parameters == null : parameters != null && IrTypeIds.sameList(types, parameters));
 	}
 
+	/**
+	 * Whether this matches `fn` with `component` and candidacy `candidate`, without allocating a parameter-type array or
+	 * decoding `IrCallEdges` for unchanged functions (`IrInliner.putCallees`).
+	 */
+	public function holdsFunction(component:Int, candidate:Bool, fn:IrFunction):Bool {
+		if (this.component != component)
+			return false;
+		var types = this.parameters;
+		if (!candidate)
+			return types == null;
+		if (types == null || types.length != fn.arguments.length)
+			return false;
+		for (index in 0...types.length)
+			if (types[index] != IrTypeIds.id(fn.arguments[index].type))
+				return false;
+		return true;
+	}
+
 	/** Writes `callee` to a store, its types as `table` writes them. */
 	public static function write(table:compiler.ir.codec.IrFunctionTable, callee:IrInlineCallee,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
@@ -672,16 +690,18 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		kind.reserve(count, IrSymbol.functionKeysGiven());
 		calleeSlots.resize(count);
 		for (id in 0...count) {
-			var key = functions[id].symbol.functionKey(),
+			var fn = functions[id],
+				key = fn.symbol.functionKey(),
 				component = components[id],
-				types = isCandidate(id) ? parameterTypes(id) : null,
+				candidate = isCandidate(id),
 				slot = kind.slotFor(key);
 			calleeSlots[id] = slot;
-			// What callers read of an unchanged callee is held, not put again.
-			if (kind.verifiedIn(slot) != 0 && kind.value(slot).holds(component, types)) {
+			// What callers read of an unchanged callee is held without decoding its call edges or allocating parameter types.
+			if (kind.verifiedIn(slot) != 0 && kind.value(slot).holdsFunction(component, candidate, fn)) {
 				kind.hold(database, slot);
 				continue;
 			}
+			var types = candidate ? parameterTypes(id) : null;
 			kind.put(database, key, new IrInlineCallee(component, types));
 		}
 	}

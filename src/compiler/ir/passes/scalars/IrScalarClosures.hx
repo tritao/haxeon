@@ -32,6 +32,16 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		IrClosureUses.same, IrClosureUses.write,
 		IrClosureUses.readStored);
 
+	/** The candidate closure types chosen over the program, memoized across builds by `USES`. */
+	@:processWide("a step's declaration, only ever read")
+	public static final CHOICE = compiler.ir.reuse.IrStageMemos.IrStepKey.withValues("scalar-closure-choice",
+		IrClosureUses.same, USES,
+		new compiler.ir.reuse.IrStageMemos.IrResultCodec<Array<IrType>>((types, table, output) -> {
+			output.count(types.length);
+			for (type in types)
+				output.int(table.typeIndex(type));
+		}, (table, input) -> [for (_ in 0...input.count()) table.typeAt(input.int())]));
+
 	static inline final STAGE = "scalar-closures";
 
 	/** The stages the adapters' interface boxes and checked casts are derived in. */
@@ -140,6 +150,29 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** The candidate closure types: what each function does with closures (by its summary), decided against the program. */
 	override public function prepare(inputs:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {
+		var memos = stageMemos;
+		if (memos != null) {
+			var walk = CHOICE.of(memos),
+				chosen = walk.kept(memos.database, program, inputs, [program.entryPoint], [],
+					fn -> IrClosureUses.of(fn, scratch, useCounts, memos));
+			if (chosen != null) {
+				for (type in chosen)
+					candidates.set(key(type), type);
+				return;
+			}
+			walk.begin(memos.database);
+			computeCandidates(inputs, summaries, names, walk);
+			var list = [for (type in candidates) type];
+			list.sort((a, b) -> Reflect.compare(key(a), key(b)));
+			walk.end(memos.database, list);
+			return;
+		}
+		computeCandidates(inputs, summaries, names, null);
+	}
+
+	function computeCandidates(inputs:Array<IrFunction>, summaries:Array<Int>,
+			names:compiler.ir.pipeline.IrFunctionIndex,
+			walk:Null<compiler.ir.reuse.IrWalkMemo<IrClosureUses, Array<IrType>>>):Void {
 		for (native in program.natives) {
 			for (type in native.arguments)
 				excludeNested(type);
@@ -151,15 +184,25 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			excludeNested(native.result);
 		}
 		var entry = names.get(program.entryPoint);
-		if (entry != null)
+		if (entry != null) {
+			if (walk != null)
+				walk.signature(entry);
 			excludeSignature(entry);
+		}
 		for (position in 0...inputs.length) {
 			var fn = inputs[position], summary = summaries[position];
-			if (summary & EXPOSED != 0)
+			if (summary & EXPOSED != 0) {
+				if (walk != null)
+					walk.signature(fn);
 				excludeSignature(fn);
-			if (summary & USES_CLOSURES == 0)
+			}
+			if (walk == null && summary & USES_CLOSURES == 0)
 				continue;
-			var uses = IrClosureUses.of(fn, scratch, useCounts, stageMemos), events = uses.events, index = 0;
+			var uses = walk != null ? walk.summary(fn) : IrClosureUses.of(fn, scratch, useCounts, stageMemos),
+				events = uses.events,
+				index = 0;
+			if (events.length == 0)
+				continue;
 			while (index < events.length) {
 				var type = IrTypeIds.type(events[index + 1]);
 				switch events[index] {

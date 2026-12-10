@@ -33,8 +33,14 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	/** The keys of the functions in their order, and by key the function settled last and its summary (none for a walk without). */
 	var order:Array<Int> = [];
 
+	/** The last settled function list in `order`, when all keys are distinct, for O(1) per-index identity skipping. */
+	var lastFunctions:Null<Array<IrFunction>> = null;
+
 	var functions:Array<Null<IrFunction>> = [];
 	var summaries:Array<Null<S>> = [];
+
+	/** Highest revision written into `changes`; when `<= verified`, `kept` skips scanning `reads`. */
+	var maxChangedRevision = 0;
 
 	/** Whether two summaries of a function say the same to the walk. */
 	final same:(S, S) -> Bool;
@@ -160,50 +166,123 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			changedIn = revision;
 			whole = true;
 		}
-		var order = this.order, kept = this.functions;
-		if (functions.length != order.length)
+		var order = this.order, kept = this.functions, count = functions.length;
+		if (count != order.length)
 			whole = true;
-		for (index in 0...functions.length) {
-			var fn = functions[index], key = fn.symbol.functionKey();
-			if (!whole && order[index] != key)
-				whole = true;
-			if (key >= kept.length) {
-				// As long as the names numbered, with a little room: half again would leave a third of each column empty.
-				var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
-				kept.resize(length);
-				QueryRead.extend(readMarks, length);
-				QueryRead.extend(changes, 2 * length + 1);
-			}
-			if (read != null && key >= summaries.length)
-				summaries.resize(kept.length);
-			var last = kept[key];
-			if (last == fn)
-				continue;
-			if (last == null || !IrWalkTables.sameRole(fn, last))
-				whole = true;
-			else if (!IrWalkTables.sameSignature(fn, last))
-				changes[2 * key + 2] = revision;
-			// The summary is found before the function is kept: this walk's own, of the function it held, is not `fn`'s. A function
-			// whose summary no walk read gets one only when a walk reads it (`summary`): nothing read the one it had.
-			if (read != null) {
-				var before = summaries[key];
-				if (before == null && lookupSummary != null && last != null)
-					before = lookupSummary(last);
-				if (before == null)
-					changes[2 * key + 1] = revision;
-				else {
-					var now = read(fn);
-					summaries[key] = now;
-					if (!same(before, now))
-						changes[2 * key + 1] = revision;
+		var prev = lastFunctions;
+		if (!whole && prev != null && prev.length == count) {
+			var prevList:Array<IrFunction> = prev, prevCopied = false;
+			for (index in 0...count) {
+				var fn = functions[index];
+				if (fn == prevList[index])
+					continue;
+				var key = fn.symbol.functionKey();
+				if (!whole && order[index] != key)
+					whole = true;
+				if (key >= kept.length) {
+					var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+					if (key >= length)
+						length = key + 1;
+					kept.resize(length);
+					QueryRead.extend(readMarks, length);
+					QueryRead.extend(changes, 2 * length + 1);
 				}
+				if (read != null && key >= summaries.length)
+					summaries.resize(kept.length);
+				var last = kept[key];
+				if (last == fn)
+					continue;
+				if (last == null || !IrWalkTables.sameRole(fn, last))
+					whole = true;
+				else if (!IrWalkTables.sameSignature(fn, last)) {
+					changes[2 * key + 2] = revision;
+					if (revision > maxChangedRevision)
+						maxChangedRevision = revision;
+				}
+				if (read != null) {
+					var before = summaries[key];
+					if (before == null && lookupSummary != null && last != null)
+						before = lookupSummary(last);
+					if (before == null) {
+						changes[2 * key + 1] = revision;
+						if (revision > maxChangedRevision)
+							maxChangedRevision = revision;
+					} else {
+						var now = read(fn);
+						summaries[key] = now;
+						if (!same(before, now)) {
+							changes[2 * key + 1] = revision;
+							if (revision > maxChangedRevision)
+								maxChangedRevision = revision;
+						}
+					}
+				}
+				kept[key] = fn;
+				if (!whole) {
+					if (!prevCopied) {
+						prevList = prevList.copy();
+						lastFunctions = prevList;
+						prevCopied = true;
+					}
+					prevList[index] = fn;
+				}
+				changedIn = revision;
 			}
-			kept[key] = fn;
-			changedIn = revision;
+		} else {
+			for (index in 0...count) {
+				var fn = functions[index], key = fn.symbol.functionKey();
+				if (!whole && order[index] != key)
+					whole = true;
+				if (key >= kept.length) {
+					// As long as the names numbered, with a little room: half again would leave a third of each column empty.
+					var named = compiler.ir.model.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+					if (key >= length)
+						length = key + 1;
+					kept.resize(length);
+					QueryRead.extend(readMarks, length);
+					QueryRead.extend(changes, 2 * length + 1);
+				}
+				if (read != null && key >= summaries.length)
+					summaries.resize(kept.length);
+				var last = kept[key];
+				if (last == fn)
+					continue;
+				if (last == null || !IrWalkTables.sameRole(fn, last))
+					whole = true;
+				else if (!IrWalkTables.sameSignature(fn, last)) {
+					changes[2 * key + 2] = revision;
+					if (revision > maxChangedRevision)
+						maxChangedRevision = revision;
+				}
+				// The summary is found before the function is kept: this walk's own, of the function it held, is not `fn`'s. A function
+				// whose summary no walk read gets one only when a walk reads it (`summary`): nothing read the one it had.
+				if (read != null) {
+					var before = summaries[key];
+					if (before == null && lookupSummary != null && last != null)
+						before = lookupSummary(last);
+					if (before == null) {
+						changes[2 * key + 1] = revision;
+						if (revision > maxChangedRevision)
+							maxChangedRevision = revision;
+					} else {
+						var now = read(fn);
+						summaries[key] = now;
+						if (!same(before, now)) {
+							changes[2 * key + 1] = revision;
+							if (revision > maxChangedRevision)
+								maxChangedRevision = revision;
+						}
+					}
+				}
+				kept[key] = fn;
+				changedIn = revision;
+			}
 		}
 		if (!whole)
 			return;
 		changes[0] = revision;
+		if (revision > maxChangedRevision)
+			maxChangedRevision = revision;
 		var now = [for (fn in functions) fn.symbol.functionKey()];
 		// A function the program lost, in the old order and not in the new one, is let go.
 		if (order.length > 0) {
@@ -223,6 +302,13 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				}
 		}
 		this.order = now;
+		var distinct = true;
+		for (index in 0...count)
+			if (kept[now[index]] != functions[index]) {
+				distinct = false;
+				break;
+			}
+		lastFunctions = distinct ? functions.copy() : null;
 	}
 
 	/**
@@ -235,9 +321,10 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		var known = result;
 		if (known == null)
 			return null;
-		for (key in reads)
-			if (changes[key] > verified)
-				return null;
+		if (maxChangedRevision > verified)
+			for (key in reads)
+				if (changes[key] > verified)
+					return null;
 		verified = database.revision;
 		reader = null;
 		return known;
@@ -402,13 +489,20 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			summaries.resize(length);
 		QueryRead.extend(readMarks, length);
 		QueryRead.extend(changes, 2 * length + 1);
+		var distinct = true;
+		var loadedList:Array<IrFunction> = [];
 		for (index in 0...count) {
-			var key = keys[index];
+			var key = keys[index], fn:IrFunction = cast loaded[index];
 			order.push(key);
-			functions[key] = cast loaded[index];
+			if (functions[key] != null)
+				distinct = false;
+			functions[key] = fn;
+			loadedList.push(fn);
 			if (readSummary != null)
 				summaries[key] = loadedSummaries[index];
 		}
+		lastFunctions = distinct ? loadedList : null;
+		maxChangedRevision = 0;
 		for (place in readPlaces)
 			reads.push(place == 0 ? 0 : 2 * order[(place - 1) >> 1] + ((place - 1) & 1) + 1);
 		storedTables = digest;
@@ -427,8 +521,10 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		given = [];
 		givenTypes = [];
 		order = [];
+		lastFunctions = null;
 		functions = [];
 		summaries = [];
+		maxChangedRevision = 0;
 		readMarks = [];
 		result = null;
 		reader = null;

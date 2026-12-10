@@ -41,9 +41,26 @@ class IrWalkTables {
 			digested = last.digest;
 			return last.digest;
 		}
-		var made = portable.ContentDigest.make(compiler.ir.codec.CanonicalIrCodec.encodeWalkTables(natives,
-			cNatives,
-			objects, interfaces, enums, staticFields));
+		var combined = haxe.io.Bytes.alloc(192);
+		combined.blit(0,
+			nativesSection.digest(natives, n -> n.name, compiler.ir.codec.CanonicalIrCodec.writeNativeEntry),
+			0, 32);
+		combined.blit(32,
+			cNativesSection.digest(cNatives, n -> n.name, compiler.ir.codec.CanonicalIrCodec.writeCNativeEntry), 0, 32);
+		combined.blit(64,
+			objectsSection.digest(objects, o -> o.name, compiler.ir.codec.CanonicalIrCodec.writeObjectEntry), 0, 32);
+		combined.blit(96,
+			interfacesSection.digest(interfaces, i -> i.name, compiler.ir.codec.CanonicalIrCodec.writeInterfaceEntry),
+			0,
+			32);
+		combined.blit(128, enumsSection.digest(enums, e -> e.name, compiler.ir.codec.CanonicalIrCodec.writeEnumEntry),
+			0,
+			32);
+		combined.blit(160,
+			staticFieldsSection.digest(staticFields, f -> f.name,
+			compiler.ir.codec.CanonicalIrCodec.writeStaticFieldEntry),
+			0, 32);
+		var made = portable.ContentDigest.make(combined);
 		digested = made;
 		lastDigested = {tables: this, digest: made};
 		return made;
@@ -58,6 +75,24 @@ class IrWalkTables {
 		tables:IrWalkTables,
 		digest:haxe.io.Bytes
 	}> = null;
+
+	@:processWide("per-section encoded byte cache over immutable walk table entries")
+	static final nativesSection = new WalkSectionCache<IrNative>();
+
+	@:processWide("per-section encoded byte cache over immutable walk table entries")
+	static final cNativesSection = new WalkSectionCache<IrCNative>();
+
+	@:processWide("per-section encoded byte cache over immutable walk table entries")
+	static final objectsSection = new WalkSectionCache<IrObject>();
+
+	@:processWide("per-section encoded byte cache over immutable walk table entries")
+	static final interfacesSection = new WalkSectionCache<IrInterface>();
+
+	@:processWide("per-section encoded byte cache over immutable walk table entries")
+	static final enumsSection = new WalkSectionCache<IrEnum>();
+
+	@:processWide("per-section encoded byte cache over immutable walk table entries")
+	static final staticFieldsSection = new WalkSectionCache<IrStaticField>();
 
 	function sameIdentity(other:IrWalkTables):Bool
 		return sameList(objects, other.objects) && sameList(interfaces, other.interfaces)
@@ -75,8 +110,7 @@ class IrWalkTables {
 
 	/** The digest of `program`'s tables (`digest`). */
 	public static function digestOf(program:IrProgram):haxe.io.Bytes
-		return portable.ContentDigest.make(compiler.ir.codec.CanonicalIrCodec.encodeWalkTables(program.natives,
-			program.cNatives, program.objects, program.interfaces, program.enums, program.staticFields));
+		return new IrWalkTables(program).digest();
 
 	/** Whether two functions of one name declare the same to a walk: provider row, retention and signature. */
 	public static function sameDeclaration(left:IrFunction, right:IrFunction):Bool
@@ -187,4 +221,76 @@ class IrWalkTables {
 
 	static function sameOptionalNames(left:Null<Array<String>>, right:Null<Array<String>>):Bool
 		return left == null || right == null ? left == right : IrObjectTools.sameNames(left, right);
+}
+
+/**
+ * Incrementally digests a walk-table section (`IrObject`, `IrInterface`, `IrEnum`, `IrNative`, `IrCNative`, `IrStaticField`)
+ * as a 2-level Merkle digest of its canonical per-entry encodings, reusing the 32-byte entry digest of every entry whose
+ * immutable reference is unchanged from the last digested list.
+ */
+@:nullSafety(Strict)
+private class WalkSectionCache<T> {
+	var items:Array<T> = [];
+	var entryDigests:Null<haxe.io.Bytes> = null;
+	var cachedDigest:Null<haxe.io.Bytes> = null;
+	var byName:Null<Map<String, Int>> = null;
+
+	public function new() {}
+
+	public function digest(nextItems:Array<T>, nameOf:T->String,
+			writeEntry:(haxe.io.BytesOutput, T) -> Void):haxe.io.Bytes {
+		var prevDigests = entryDigests, prevDigest = cachedDigest, prevItems = items, count = nextItems.length;
+		if (prevDigests != null && prevDigest != null && prevItems.length == count) {
+			var allSame = true;
+			for (i in 0...count)
+				if (prevItems[i] != nextItems[i]) {
+					allSame = false;
+					break;
+				}
+			if (allSame)
+				return prevDigest;
+		}
+		var nextDigests = haxe.io.Bytes.alloc(4 + count * 32);
+		nextDigests.setInt32(0, count);
+		var prevCount = prevItems.length;
+		var i = 0;
+		while (i < count) {
+			if (prevDigests != null && i < prevCount && nextItems[i] == prevItems[i]) {
+				var j = i + 1;
+				while (j < count && j < prevCount && nextItems[j] == prevItems[j])
+					j++;
+				nextDigests.blit(4 + i * 32, prevDigests, 4 + i * 32, (j - i) * 32);
+				i = j;
+				continue;
+			}
+			var item = nextItems[i];
+			if (prevDigests != null && prevCount > 0) {
+				var indexMap = byName;
+				if (indexMap == null) {
+					indexMap = [];
+					for (p in 0...prevCount)
+						indexMap.set(nameOf(prevItems[p]), p);
+					byName = indexMap;
+				}
+				var found = indexMap.get(nameOf(item));
+				if (found != null && prevItems[found] == item) {
+					nextDigests.blit(4 + i * 32, prevDigests, 4 + found * 32, 32);
+					i++;
+					continue;
+				}
+			}
+			var output = new haxe.io.BytesOutput();
+			output.bigEndian = false;
+			writeEntry(output, item);
+			var entryDigest = portable.ContentDigest.make(output.getBytes());
+			nextDigests.blit(4 + i * 32, entryDigest, 0, 32);
+			i++;
+		}
+		var sectionDigest = portable.ContentDigest.make(nextDigests);
+		items = nextItems.copy();
+		entryDigests = nextDigests;
+		cachedDigest = sectionDigest;
+		byName = null;
+		return sectionDigest;
+	}
 }

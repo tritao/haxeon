@@ -128,6 +128,7 @@ class IrEscapeSroa extends IrFunctionPass {
 	}
 
 	final objects:IrObjectTable;
+	final layoutSignatures:Map<String, String> = [];
 	final scratch:IrPassScratch;
 	final memos:Null<IrStageMemos>;
 	final parallelTransform:Bool;
@@ -175,7 +176,7 @@ class IrEscapeSroa extends IrFunctionPass {
 		var stageMemos = memos;
 		if (stageMemos == null)
 			return 0;
-		return stageMemos.stageFacts.intern(objectLayoutSignature(key, objects));
+		return stageMemos.stageFacts.intern(objectLayoutSignatureCached(key, objects, layoutSignatures, 0));
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
@@ -237,6 +238,57 @@ class IrEscapeSroa extends IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
+	}
+
+	static function objectLayoutSignatureCached(name:String, objects:IrObjectTable, cache:Map<String, String>,
+			depth:Int):String {
+		if (depth >= 64)
+			return "";
+		var cached = cache.get(name);
+		if (cached != null)
+			return cached;
+		var current = objects.get(name);
+		if (current == null)
+			return "";
+		var buf = new StringBuf();
+		buf.add(current.name);
+		buf.add(current.isValue ? ":V" : ":R");
+		for (field in current.fields) {
+			buf.add(";");
+			buf.add(field.name);
+			buf.add("=");
+			buf.add(TypeKey.of(field.type).toString());
+			var native = IrFieldStorage.scalar(field.type, field.nativeLayout);
+			if (native != null) {
+				buf.add(":");
+				buf.add(native.size);
+				buf.add(native.signed ? "s" : "u");
+			}
+			var held = IrTypeTools.valueType(field.type);
+			switch held {
+				case Obj(nestedName):
+					var nested = objects.get(nestedName);
+					buf.add(nested == null || nested.isValue ? ":val" : ":ref");
+				default:
+			}
+		}
+		var baseName = current.base;
+		if (baseName != null) {
+			var base = objects.get(baseName);
+			if (base == null) {
+				buf.add(";missing:");
+				buf.add(baseName);
+			} else if (depth + 1 < 64) {
+				var baseSig = objectLayoutSignatureCached(baseName, objects, cache, depth + 1);
+				if (baseSig.length > 0) {
+					buf.add(";");
+					buf.add(baseSig);
+				}
+			}
+		}
+		var result = buf.toString();
+		cache.set(name, result);
+		return result;
 	}
 
 	static function objectLayoutSignature(name:String, objects:IrObjectTable):String {

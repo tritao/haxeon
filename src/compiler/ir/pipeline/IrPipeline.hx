@@ -201,7 +201,9 @@ class IrPipeline {
 			IrInliner.COMPONENTS,
 			IrNullableScalarFlow.CHOICE,
 			compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE,
-			IrScalarArguments.CHOICE
+			IrScalarArguments.CHOICE,
+			IrScalarClosures.CHOICE,
+			IrRuntimeSurface.NEEDS_STEP
 		], [
 			ENUM_MENTIONS,
 			IrProgramAssembler.RUNTIME_MENTIONS,

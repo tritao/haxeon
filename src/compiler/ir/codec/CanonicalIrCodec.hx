@@ -142,20 +142,23 @@ class CanonicalIrCodec {
 		}
 	}
 
+	public static function writeNativeEntry(output:BytesOutput, native:IrNative):Void {
+		IrTypeCodec.writeString(output, native.name);
+		IrTypeCodec.writeString(output, native.library);
+		IrTypeCodec.writeString(output, native.symbol);
+		writeTypes(output, native.arguments);
+		IrTypeCodec.writeType(output, native.result, 0);
+		var generatedFunctionDependencies = native.generatedFunctionDependencies;
+		writeCount(output, generatedFunctionDependencies == null ? 0 : generatedFunctionDependencies.length);
+		if (generatedFunctionDependencies != null)
+			for (functionName in generatedFunctionDependencies)
+				IrTypeCodec.writeString(output, functionName);
+	}
+
 	static function writeNatives(output:BytesOutput, natives:Array<IrNative>):Void {
 		writeCount(output, natives.length);
-		for (native in natives) {
-			IrTypeCodec.writeString(output, native.name);
-			IrTypeCodec.writeString(output, native.library);
-			IrTypeCodec.writeString(output, native.symbol);
-			writeTypes(output, native.arguments);
-			IrTypeCodec.writeType(output, native.result, 0);
-			var generatedFunctionDependencies = native.generatedFunctionDependencies;
-			writeCount(output, generatedFunctionDependencies == null ? 0 : generatedFunctionDependencies.length);
-			if (generatedFunctionDependencies != null)
-				for (functionName in generatedFunctionDependencies)
-					IrTypeCodec.writeString(output, functionName);
-		}
+		for (native in natives)
+			writeNativeEntry(output, native);
 	}
 
 	static function readNatives(input:BytesInput, limit:Int):Array<IrNative> {
@@ -182,67 +185,70 @@ class CanonicalIrCodec {
 		return result;
 	}
 
+	public static function writeCNativeEntry(output:BytesOutput, native:IrCNative):Void {
+		IrTypeCodec.writeString(output, native.name);
+		IrTypeCodec.writeString(output, native.library);
+		IrTypeCodec.writeString(output, native.symbol);
+		IrTypeCodec.writeString(output, native.signature);
+		IrTypeCodec.writeString(output, native.pointerOwnership);
+		writeNullableString(output, native.pointerRelease);
+		writeNullableString(output, native.pointerLength);
+		output.writeByte(native.pointerNullable ? 1 : 0);
+		output.writeByte(native.blocking ? 1 : 0);
+		if (native.pointerSize != null)
+			writeCount(output, native.pointerSize);
+		else
+			writeCount(output, 0);
+		writeFixedLayout(output, native.fixedResult);
+		writeTypes(output, native.arguments);
+		writeCount(output, native.argumentModes.length);
+		for (mode in native.argumentModes)
+			switch mode {
+				case Value:
+					output.writeByte(0);
+				case BytesInput(lengthArgument):
+					output.writeByte(1);
+					writeCount(output, lengthArgument);
+				case BytesOutput(lengthArgument):
+					output.writeByte(2);
+					writeCount(output, lengthArgument);
+				case Output:
+					output.writeByte(3);
+				case InputOutput:
+					output.writeByte(4);
+				case BytesInputOutput(lengthArgument):
+					output.writeByte(5);
+					writeCount(output, lengthArgument);
+				case BytesSize:
+					output.writeByte(6);
+				case FixedOutput(size, alignment, pointerFree):
+					output.writeByte(7);
+					output.writeInt32(size);
+					output.writeInt32(alignment);
+					output.writeByte(pointerFree ? 1 : 0);
+				case FixedInputOutput(size, alignment, pointerFree):
+					output.writeByte(8);
+					output.writeInt32(size);
+					output.writeInt32(alignment);
+					output.writeByte(pointerFree ? 1 : 0);
+				case FixedInput(size, alignment, pointerFree):
+					output.writeByte(9);
+					output.writeInt32(size);
+					output.writeInt32(alignment);
+					output.writeByte(pointerFree ? 1 : 0);
+				case FixedValue(size, alignment, pointerFree):
+					output.writeByte(10);
+					output.writeInt32(size);
+					output.writeInt32(alignment);
+					output.writeByte(pointerFree ? 1 : 0);
+			}
+		IrTypeCodec.writeType(output, native.result, 0);
+	}
+
 	static function writeCNatives(output:BytesOutput, natives:Array<IrCNative>):Void {
 		writeCount(output, natives.length);
-		for (native in natives) {
-			IrTypeCodec.writeString(output, native.name);
-			IrTypeCodec.writeString(output, native.library);
-			IrTypeCodec.writeString(output, native.symbol);
-			IrTypeCodec.writeString(output, native.signature);
-			IrTypeCodec.writeString(output, native.pointerOwnership);
-			writeNullableString(output, native.pointerRelease);
-			writeNullableString(output, native.pointerLength);
-			output.writeByte(native.pointerNullable ? 1 : 0);
-			output.writeByte(native.blocking ? 1 : 0);
-			if (native.pointerSize != null)
-				writeCount(output, native.pointerSize);
-			else
-				writeCount(output, 0);
-			writeFixedLayout(output, native.fixedResult);
-			writeTypes(output, native.arguments);
-			writeCount(output, native.argumentModes.length);
-			for (mode in native.argumentModes)
-				switch mode {
-					case Value:
-						output.writeByte(0);
-					case BytesInput(lengthArgument):
-						output.writeByte(1);
-						writeCount(output, lengthArgument);
-					case BytesOutput(lengthArgument):
-						output.writeByte(2);
-						writeCount(output, lengthArgument);
-					case Output:
-						output.writeByte(3);
-					case InputOutput:
-						output.writeByte(4);
-					case BytesInputOutput(lengthArgument):
-						output.writeByte(5);
-						writeCount(output, lengthArgument);
-					case BytesSize:
-						output.writeByte(6);
-					case FixedOutput(size, alignment, pointerFree):
-						output.writeByte(7);
-						output.writeInt32(size);
-						output.writeInt32(alignment);
-						output.writeByte(pointerFree ? 1 : 0);
-					case FixedInputOutput(size, alignment, pointerFree):
-						output.writeByte(8);
-						output.writeInt32(size);
-						output.writeInt32(alignment);
-						output.writeByte(pointerFree ? 1 : 0);
-					case FixedInput(size, alignment, pointerFree):
-						output.writeByte(9);
-						output.writeInt32(size);
-						output.writeInt32(alignment);
-						output.writeByte(pointerFree ? 1 : 0);
-					case FixedValue(size, alignment, pointerFree):
-						output.writeByte(10);
-						output.writeInt32(size);
-						output.writeInt32(alignment);
-						output.writeByte(pointerFree ? 1 : 0);
-				}
-			IrTypeCodec.writeType(output, native.result, 0);
-		}
+		for (native in natives)
+			writeCNativeEntry(output, native);
 	}
 
 	static function readCNatives(input:BytesInput, limit:Int):Array<IrCNative> {
@@ -301,40 +307,43 @@ class CanonicalIrCodec {
 		return result;
 	}
 
-	static function writeObjects(output:BytesOutput, objects:Array<IrObject>):Void {
-		writeCount(output, objects.length);
-		for (object in objects) {
-			IrTypeCodec.writeString(output, object.name);
-			output.writeByte(object.isValue ? 1 : 0);
-			writeNullableString(output, object.base);
-			writeStrings(output, object.interfaces);
-			var objectLayout = object.nativeLayout;
-			output.writeByte(objectLayout == null ? 0 : 1);
-			if (objectLayout != null) {
-				IrTypeCodec.writeString(output, objectLayout.target);
-				output.writeInt32(objectLayout.size);
-				output.writeInt32(objectLayout.alignment);
-			}
-			writeCount(output, object.fields.length);
-			for (field in object.fields) {
-				IrTypeCodec.writeString(output, field.name);
-				IrTypeCodec.writeType(output, field.type, 0);
-				var fieldLayout = field.nativeLayout;
-				output.writeByte(fieldLayout == null ? 0 : 1);
-				if (fieldLayout != null) {
-					output.writeInt32(fieldLayout.offset);
-					output.writeInt32(fieldLayout.size);
-					output.writeInt32(fieldLayout.alignment);
-					output.writeByte(fieldLayout.signed ? 1 : 0);
-					output.writeByte(fieldLayout.inlineRecord ? 1 : 0);
-				}
-			}
-			writeCount(output, object.methods.length);
-			for (method in object.methods) {
-				IrTypeCodec.writeString(output, method.name);
-				IrTypeCodec.writeString(output, method.functionName.name);
+	public static function writeObjectEntry(output:BytesOutput, object:IrObject):Void {
+		IrTypeCodec.writeString(output, object.name);
+		output.writeByte(object.isValue ? 1 : 0);
+		writeNullableString(output, object.base);
+		writeStrings(output, object.interfaces);
+		var objectLayout = object.nativeLayout;
+		output.writeByte(objectLayout == null ? 0 : 1);
+		if (objectLayout != null) {
+			IrTypeCodec.writeString(output, objectLayout.target);
+			output.writeInt32(objectLayout.size);
+			output.writeInt32(objectLayout.alignment);
+		}
+		writeCount(output, object.fields.length);
+		for (field in object.fields) {
+			IrTypeCodec.writeString(output, field.name);
+			IrTypeCodec.writeType(output, field.type, 0);
+			var fieldLayout = field.nativeLayout;
+			output.writeByte(fieldLayout == null ? 0 : 1);
+			if (fieldLayout != null) {
+				output.writeInt32(fieldLayout.offset);
+				output.writeInt32(fieldLayout.size);
+				output.writeInt32(fieldLayout.alignment);
+				output.writeByte(fieldLayout.signed ? 1 : 0);
+				output.writeByte(fieldLayout.inlineRecord ? 1 : 0);
 			}
 		}
+		writeCount(output, object.methods.length);
+		for (method in object.methods) {
+			IrTypeCodec.writeString(output, method.name);
+			IrTypeCodec.writeString(output, method.functionName.name);
+		}
+	}
+
+	static function writeObjects(output:BytesOutput, objects:Array<IrObject>):Void {
+		writeCount(output, objects.length);
+		for (object in objects)
+			writeObjectEntry(output, object);
 	}
 
 	static function readObjects(input:BytesInput, limit:Int):Array<IrObject> {
@@ -385,18 +394,21 @@ class CanonicalIrCodec {
 		return result;
 	}
 
+	public static function writeInterfaceEntry(output:BytesOutput, interfaceDecl:IrInterface):Void {
+		IrTypeCodec.writeString(output, interfaceDecl.name);
+		writeStrings(output, interfaceDecl.bases);
+		writeCount(output, interfaceDecl.methods.length);
+		for (method in interfaceDecl.methods) {
+			IrTypeCodec.writeString(output, method.name);
+			writeTypes(output, method.arguments);
+			IrTypeCodec.writeType(output, method.result, 0);
+		}
+	}
+
 	static function writeInterfaces(output:BytesOutput, interfaces:Array<IrInterface>):Void {
 		writeCount(output, interfaces.length);
-		for (interfaceDecl in interfaces) {
-			IrTypeCodec.writeString(output, interfaceDecl.name);
-			writeStrings(output, interfaceDecl.bases);
-			writeCount(output, interfaceDecl.methods.length);
-			for (method in interfaceDecl.methods) {
-				IrTypeCodec.writeString(output, method.name);
-				writeTypes(output, method.arguments);
-				IrTypeCodec.writeType(output, method.result, 0);
-			}
-		}
+		for (interfaceDecl in interfaces)
+			writeInterfaceEntry(output, interfaceDecl);
 	}
 
 	static function readInterfaces(input:BytesInput, limit:Int):Array<IrInterface> {
@@ -416,20 +428,23 @@ class CanonicalIrCodec {
 		return result;
 	}
 
+	public static function writeEnumEntry(output:BytesOutput, enumDecl:IrEnum):Void {
+		IrTypeCodec.writeString(output, enumDecl.name);
+		output.writeByte(enumDecl.isRecursive == true ? 1 : 0);
+		output.writeByte(enumDecl.inlineStorage == null ? 0 : 1);
+		if (enumDecl.inlineStorage != null)
+			IrTypeCodec.writeString(output, enumDecl.inlineStorage);
+		writeCount(output, enumDecl.cases.length);
+		for (constructor in enumDecl.cases) {
+			IrTypeCodec.writeString(output, constructor.name);
+			writeTypes(output, constructor.params);
+		}
+	}
+
 	static function writeEnums(output:BytesOutput, enums:Array<IrEnum>):Void {
 		writeCount(output, enums.length);
-		for (enumDecl in enums) {
-			IrTypeCodec.writeString(output, enumDecl.name);
-			output.writeByte(enumDecl.isRecursive == true ? 1 : 0);
-			output.writeByte(enumDecl.inlineStorage == null ? 0 : 1);
-			if (enumDecl.inlineStorage != null)
-				IrTypeCodec.writeString(output, enumDecl.inlineStorage);
-			writeCount(output, enumDecl.cases.length);
-			for (constructor in enumDecl.cases) {
-				IrTypeCodec.writeString(output, constructor.name);
-				writeTypes(output, constructor.params);
-			}
-		}
+		for (enumDecl in enums)
+			writeEnumEntry(output, enumDecl);
 	}
 
 	static function readEnums(input:BytesInput, limit:Int):Array<IrEnum> {
@@ -456,12 +471,15 @@ class CanonicalIrCodec {
 		return result;
 	}
 
+	public static function writeStaticFieldEntry(output:BytesOutput, field:IrStaticField):Void {
+		IrTypeCodec.writeString(output, field.name);
+		IrTypeCodec.writeType(output, field.type, 0);
+	}
+
 	static function writeStaticFields(output:BytesOutput, fields:Array<IrStaticField>):Void {
 		writeCount(output, fields.length);
-		for (field in fields) {
-			IrTypeCodec.writeString(output, field.name);
-			IrTypeCodec.writeType(output, field.type, 0);
-		}
+		for (field in fields)
+			writeStaticFieldEntry(output, field);
 	}
 
 	static function readStaticFields(input:BytesInput, limit:Int):Array<IrStaticField> {
@@ -586,7 +604,7 @@ class CanonicalIrCodec {
 		};
 	}
 
-	static function writeCount(output:BytesOutput, count:Int):Void {
+	public static function writeCount(output:BytesOutput, count:Int):Void {
 		if (count < 0 || count > MAX_ITEMS)
 			throw new InternalError("Canonical IR collection is too large");
 		output.writeInt32(count);

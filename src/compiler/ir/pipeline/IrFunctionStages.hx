@@ -367,6 +367,161 @@ class IrFunctionStages {
 			summaries:Array<Int> = shared ? memos.runSummaries : [];
 		memos.columnsTaken = true;
 		var facts = memos.stageFacts, space = facts.run(database, partName(name, part), pass);
+		var hasSummary = pass.hasSummary(),
+			hasPrepare = pass.hasPrepare(),
+			previous = facts.previousRun(space),
+			run = facts.runOf(space),
+			since = IrFunction.versionsGiven();
+		function copyFrom(source:Array<IrFunction>):Array<IrFunction> {
+			if (!shared)
+				return source.copy();
+			var buffer = functions == memos.runOutputsA ? memos.runOutputsB : memos.runOutputsA;
+			buffer.truncate(0);
+			for (i in 0...count)
+				buffer.push(source[i]);
+			return buffer;
+		}
+		// O(changed) fast path for unparted warm runs when only a small fraction of functions changed at existing indices
+		// and no stage fact moved.
+		var prevInput = stage.lastInput,
+			prevSlots = stage.lastSlots,
+			prevSummaries = stage.lastSummaries,
+			prevBaseline = stage.lastBaseline,
+			prevReqIndices = stage.lastRequestIndices,
+			preparedFast = false,
+			anyMarkedFast = false;
+		if (!checks && part == null && count > 0 && prevInput != null && prevSlots != null && prevInput.length == count
+			&& stage.lastRunRevision == previous && previous != 0
+			&& (!hasSummary || (prevSummaries != null && prevSummaries.length == count))) {
+			var dirty:Array<Int> = [], maxDirty = count >> 3;
+			if (maxDirty < 16)
+				maxDirty = 16;
+			var canFast = true;
+			for (index in 0...count)
+				if (functions[index] != prevInput[index]) {
+					if (dirty.length >= maxDirty) {
+						canFast = false;
+						break;
+					}
+					if (functions[index].symbol.functionKey() != prevInput[index].symbol.functionKey()) {
+						canFast = false;
+						break;
+					}
+					dirty.push(index);
+				}
+			if (canFast) {
+				if (hasSummary && prevSummaries != null)
+					for (index in dirty) {
+						var fn = functions[index], slot = prevSlots[index];
+						prevSummaries[index] = stage.madeFrom(slot, fn.version) ? stage.keptSummary(slot, fn, pass,
+							false, name) : pass.summarize(fn);
+					}
+				if (hasPrepare) {
+					var names = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
+					pass.prepare(functions, prevSummaries ?? [], names);
+				}
+				preparedFast = true;
+				anyMarkedFast = facts.markReaders(database, space, stage.visits);
+				if (!anyMarkedFast && !stage.visits.hasAlwaysVisited) {
+					var reader:Null<IrFactReader> = null,
+						output:Null<Array<IrFunction>> = prevBaseline == null ? null : copyFrom(prevBaseline),
+						hasRequests = stage.hasRequests;
+					inline function processDirty(index:Int):Bool {
+						var fn = functions[index], slot = prevSlots[index];
+						var made = stage.madeFrom(slot, fn.version);
+						var outFn:IrFunction;
+						var askedNow:Null<Array<IrFunctionPass.IrStageRequest>>;
+						if (made && kind.current(database, slot)) {
+							outFn = kind.value(slot);
+							if (hasRequests)
+								stage.replay(slot, pass);
+							askedNow = stage.asked(slot);
+						} else {
+							if (reader == null)
+								reader = new IrFactReader(pass, facts, database);
+							kind.begin(database, slot);
+							reader.begin(false);
+							var summary = hasSummary && prevSummaries != null ? prevSummaries[index] : 0;
+							var rewritten = pass.transform(fn, summary, reader);
+							memos.rewrote();
+							if (rewritten != fn)
+								rewritten.freeze(builder);
+							outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot,
+								rewritten);
+							askedNow = reader.requests();
+							stage.made(slot, fn.version, summary, askedNow);
+							stage.visits.readersOf(slot, facts);
+							hasRequests = stage.hasRequests;
+						}
+						prevInput[index] = fn;
+						if (outFn != fn) {
+							if (output == null)
+								output = copyFrom(functions);
+							output[index] = outFn;
+						} else if (output != null)
+							output[index] = outFn;
+						if (prevBaseline != null)
+							prevBaseline[index] = outFn;
+						return askedNow != null && askedNow.length > 0;
+					}
+					if (!hasRequests && dirty.length == 0) {
+						// Nothing changed and no requests to replay.
+					} else if (prevReqIndices != null && prevReqIndices.length > 0) {
+						var nextReq:Array<Int> = [],
+							rPos = 0,
+							dPos = 0,
+							rLen = prevReqIndices.length,
+							dLen = dirty.length;
+						while (rPos < rLen || dPos < dLen) {
+							var rIdx = rPos < rLen ? prevReqIndices[rPos] : count,
+								dIdx = dPos < dLen ? dirty[dPos] : count;
+							if (rIdx < dIdx) {
+								stage.replay(prevSlots[rIdx], pass);
+								nextReq.push(rIdx);
+								rPos++;
+							} else {
+								if (rIdx == dIdx)
+									rPos++;
+								if (processDirty(dIdx))
+									nextReq.push(dIdx);
+								dPos++;
+							}
+						}
+						stage.lastRequestIndices = nextReq;
+					} else {
+						var nextReq:Null<Array<Int>> = null;
+						for (dIdx in dirty)
+							if (processDirty(dIdx)) {
+								if (nextReq == null)
+									nextReq = [];
+								nextReq.push(dIdx);
+							}
+						if (nextReq != null)
+							stage.lastRequestIndices = nextReq;
+					}
+					if (prevBaseline == null && output != null)
+						stage.lastBaseline = output.copy();
+					stage.lastRunRevision = database.revision;
+					if (shared)
+						memos.columnsTaken = false;
+					var baseline = output ?? functions,
+						result = pass.finish(baseline);
+					if (IrFunction.versionsGiven() > since) {
+						var added:Null<IrStageQueries> = null;
+						for (index in 0...result.length) {
+							var fn = result[index];
+							if ((index >= count || baseline[index] != fn) && fn.version > since
+								&& !stage.keeps(partKeys, fn)) {
+								if (added == null)
+									added = memos.sharedStage(ADDED, true);
+								result[index] = added.settle(database, partName(name, part), fn, builder);
+							}
+						}
+					}
+					return result;
+				}
+			}
+		}
 		slots.resize(count);
 		summaries.resize(count);
 		kind.reserve(count, partKeys == null ? IrSymbol.functionKeysGiven() : 0);
@@ -382,30 +537,24 @@ class IrFunctionStages {
 				summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
 			} else {
 				slots[index] = ~slot;
-				summaries[index] = pass.summarize(fn);
+				summaries[index] = hasSummary || checks ? pass.summarize(fn) : 0;
 			}
 		}
-		var names = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
-		pass.prepare(functions, summaries, names);
+		if (!preparedFast) {
+			if (hasPrepare) {
+				var names = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
+				pass.prepare(functions, summaries, names);
+			}
+		}
 		// A held key whose memo was verified in the stage's last run and read no fact that changed since is taken without verifying
 		// it: the run brings the facts its memos read up to date first, and marks the readers of those that changed.
-		var anyMarked = facts.markReaders(database, space, stage.visits);
+		var anyMarked = preparedFast ? anyMarkedFast : facts.markReaders(database, space, stage.visits);
 		var reader:Null<IrFactReader> = null,
 			output:Null<Array<IrFunction>> = null,
-			since = IrFunction.versionsGiven(),
-			previous = facts.previousRun(space),
-			run = facts.runOf(space),
 			fastVisits = !anyMarked && !stage.visits.hasAlwaysVisited && previous != 0 && !checks,
 			hasRequests = stage.hasRequests;
-		function copyOutput():Array<IrFunction> {
-			if (!shared)
-				return functions.copy();
-			var buffer = functions == memos.runOutputsA ? memos.runOutputsB : memos.runOutputsA;
-			buffer.truncate(0);
-			for (i in 0...count)
-				buffer.push(functions[i]);
-			return buffer;
-		}
+		function copyOutput():Array<IrFunction>
+			return copyFrom(functions);
 		for (index in 0...count) {
 			var slot = slots[index], same = slot >= 0;
 			if (fastVisits) {
@@ -468,6 +617,32 @@ class IrFunctionStages {
 				output[index] = outFn;
 			stage.made(slot, fn.version, summaries[index], reader.requests());
 			stage.visits.readersOf(slot, facts);
+		}
+		if (part == null && !checks) {
+			var cachedSlots:Array<Int> = [];
+			cachedSlots.resize(count);
+			var reqIndices:Null<Array<Int>> = stage.hasRequests ? [] : null;
+			for (index in 0...count) {
+				var s = slots[index];
+				if (s < 0)
+					s = ~s;
+				cachedSlots[index] = s;
+				if (reqIndices != null && stage.asked(s) != null)
+					reqIndices.push(index);
+			}
+			stage.lastInput = functions.copy();
+			stage.lastBaseline = output == null ? null : output.copy();
+			stage.lastSlots = cachedSlots;
+			stage.lastSummaries = hasSummary ? summaries.slice(0, count) : null;
+			stage.lastRequestIndices = reqIndices;
+			stage.lastRunRevision = database.revision;
+		} else if (part == null) {
+			stage.lastInput = null;
+			stage.lastBaseline = null;
+			stage.lastSlots = null;
+			stage.lastSummaries = null;
+			stage.lastRequestIndices = null;
+			stage.lastRunRevision = 0;
 		}
 		if (shared)
 			memos.columnsTaken = false;
