@@ -155,6 +155,7 @@ class PurityWarmEditMain {
 				label: "the member is back",
 				change: files -> files.set("Cycle.hx", cycleSource)
 			}]);
+		memo(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build after an edit that changes purity equals a fresh one");
@@ -202,6 +203,50 @@ class PurityWarmEditMain {
 				failures.push('${step.label}: ${Std.string(error)}');
 			}
 		}
+	}
+
+	static final memoHelperSource =
+		"class Helper {
+		public static function probe(b:Box):Int return b.w * 2;
+		public static function other(b:Box):Int return b.w * 4;
+	}";
+
+	static final memoMainSource =
+		"class Main {
+		static function read(b:Box):Int return Helper.probe(b) * 3;
+
+		static function main():Int return read(new Box()) * Helper.other(new Box());
+	}";
+
+	/**
+	 * A body edit walks the edited function again and no other: the rest of its module, made again, keeps what each was found to
+	 * depend on (the facts their walks read are the same). Where the edit moves the function's answer, its caller in another module
+	 * moves with it, both ways; an edit that moves nothing moves no answer.
+	 */
+	static function memo(failures:Array<String>):Void {
+		var files = ["Box.hx" => boxSource, "Helper.hx" => memoHelperSource, "Main.hx" => memoMainSource],
+			compiler = newCompiler(files, true);
+		function step(label:String, helper:String, pure:Bool):Void {
+			try {
+				compiler.update("Helper.hx", helper);
+				compiler.compile("Main");
+				var purity = compiler.state.purity;
+				if (purity.walkedNodes != 1)
+					throw 'walks ${purity.walkedNodes} functions again, not the edited one alone';
+				for (name in ["Helper.probe", "Main.read"])
+					if (purity.pure.exists(name) != pure)
+						throw '$name is ${pure ? "impure" : "pure"}';
+				if (!purity.pure.exists("Helper.other"))
+					throw "Helper.other, which the edit does not reach, is impure";
+			} catch (error:Dynamic) {
+				failures.push('memo, $label: ${Std.string(error)}');
+			}
+		}
+		compiler.compile("Main");
+		step("a body edit that keeps the answer", StringTools.replace(memoHelperSource, "b.w * 2", "b.w * 5"), true);
+		step("a body edit that makes the callee impure",
+			StringTools.replace(memoHelperSource, "return b.w * 2;", "{ b.v = null; return 0; }"), false);
+		step("the callee is pure again", memoHelperSource, true);
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {

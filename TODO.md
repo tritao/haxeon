@@ -564,10 +564,13 @@ typer's drain order) and 5 (live pruning).
   metadata tables are interned afresh and compared with the kept ones
   (`HlLinkRecord.fits`). A change to a String constant's literal also asks
   every String constant again.
-- **The body edit outside IR assembly:** whole-program purity inference (the
-  recorded reads give the exact "declarations unchanged" signal a
-  per-function memo needs), IR generation, the ABI description, generated
-  helpers and the encode.
+- **The body edit outside IR assembly:** IR generation, the ABI description,
+  generated helpers and the encode. Purity inference is per function already:
+  each node keeps the facts its walk read, so a body edit walks the edited
+  function alone and settles the fixpoint only where its dependencies moved
+  (`PurityWarmEditMain` counts it). Its store now takes only the modules
+  whose nodes changed, not every module's nodes rebuilt and sorted each build
+  (body edit -3.5% of its instructions, generated body edit per unit -6%).
 - **After a live patch, the server writes the whole module and its build id
   before replying,** which delays the next edit; write them after the reply.
 - **The small project's VM build and check allocate about 4% more** than

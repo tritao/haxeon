@@ -63,21 +63,57 @@ class StoredPurity extends compiler.query.QueryKind.QueryKindBase {
 	 */
 	public function recordModules(currentByModule:Map<String, Array<StoredPurityNode>>, revision:Int):Void {
 		ensureLoaded();
+		for (module => nodes in currentByModule)
+			recordModule(module, nodes, revision);
+		var gone = [for (module in byModule.keys()) if (!currentByModule.exists(module)) module];
+		for (module in gone)
+			removeModule(module);
+	}
+
+	/**
+	 * Updates the purity nodes of the modules `changedByModule` names, and of those only, at `revision`; a module given no nodes
+	 * is retracted, as `recordModules` retracts one it is not given.
+	 */
+	public function recordChangedModules(changedByModule:Map<String, Array<StoredPurityNode>>, revision:Int):Void {
+		ensureLoaded();
+		for (module => nodes in changedByModule)
+			if (nodes.length == 0)
+				removeModule(module);
+			else
+				recordModule(module, nodes, revision);
+	}
+
+	/** `--check-reuse`: the first module whose nodes differ from those `currentByModule` gives it, or null when none does. */
+	public function differentModule(currentByModule:Map<String, Array<StoredPurityNode>>):Null<String> {
+		ensureLoaded();
 		for (module => nodes in currentByModule) {
 			nodes.sort((left, right) -> Reflect.compare(left.name, right.name));
 			var existing = byModule.get(module);
-			if (existing != null && sameModuleNodes(existing, nodes))
-				continue;
-			byModule.set(module, nodes);
-			moduleChangedAt.set(module, revision);
-			removedModules.remove(module);
+			if (existing == null || !sameModuleNodes(existing, nodes))
+				return module;
 		}
-		var gone = [for (module in byModule.keys()) if (!currentByModule.exists(module)) module];
-		for (module in gone) {
-			byModule.remove(module);
-			moduleChangedAt.remove(module);
-			removedModules.set(module, true);
-		}
+		for (module in byModule.keys())
+			if (!currentByModule.exists(module))
+				return module;
+		return null;
+	}
+
+	function recordModule(module:String, nodes:Array<StoredPurityNode>, revision:Int):Void {
+		nodes.sort((left, right) -> Reflect.compare(left.name, right.name));
+		var existing = byModule.get(module);
+		if (existing != null && sameModuleNodes(existing, nodes))
+			return;
+		byModule.set(module, nodes);
+		moduleChangedAt.set(module, revision);
+		removedModules.remove(module);
+	}
+
+	function removeModule(module:String):Void {
+		if (!byModule.exists(module))
+			return;
+		byModule.remove(module);
+		moduleChangedAt.remove(module);
+		removedModules.set(module, true);
 	}
 
 	override function changedSince(since:Int):Bool {
