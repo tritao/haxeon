@@ -69,7 +69,7 @@ class SymbolTable {
 	static inline final CHUNK_BITS = 12;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
 	static inline final CHUNK_MASK = CHUNK_SIZE - 1;
-	static inline final SHARD_BITS = 5;
+	static inline final SHARD_BITS = 4;
 	static inline final SHARD_COUNT = 1 << SHARD_BITS;
 
 	@:processWide("guards assigning new dense symbol ids and growing chunks across shards")
