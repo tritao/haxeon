@@ -61,7 +61,18 @@ class IrArgEscapeSummary {
 	 * values it reads in place of such a parameter (`IrFreshArgumentClones`) means the same as the function wherever nothing else
 	 * can change the object while the call runs.
 	 */
-	public static function readOnlyArgMask(body:IrBody):Int {
+	public static function readOnlyArgMask(body:IrBody):Int
+		return onlyReadArgMask(body, false);
+
+	/**
+	 * `readOnlyArgMask`'s parameters and those whose other uses pass them on: operands of direct calls (`passesOn`). Such a
+	 * parameter is read only when every callee it is passed to only reads it in turn, which the caller of this checks callee by
+	 * callee (`IrFreshArgumentClones`, which follows the calls a bounded number of steps, so a cycle of calls is never read-only).
+	 */
+	public static function readOrPassArgMask(body:IrBody):Int
+		return onlyReadArgMask(body, true);
+
+	static function onlyReadArgMask(body:IrBody, passing:Bool):Int {
 		var count = body.argumentCount() < MAX_ARGUMENTS ? body.argumentCount() : MAX_ARGUMENTS, candidates = 0;
 		for (index in 0...count)
 			switch body.valueType(body.argument(index)) {
@@ -77,7 +88,8 @@ class IrArgEscapeSummary {
 				var opcode = body.opcode(row), count = body.operandCount(row);
 				for (index in 0...count) {
 					var root = rootOf(body, body.operand(row, index));
-					if (body.definingRow(root) >= 0 || readsOnly(body, row, opcode, index, count, receiverCheck))
+					if (body.definingRow(root) >= 0 || readsOnly(body, row, opcode, index, count, receiverCheck)
+						|| passing && passesOn(body, row, opcode, receiverCheck))
 						continue;
 					var parameter = parameterIndex(body, root);
 					if (parameter >= 0 && parameter < MAX_ARGUMENTS)
@@ -88,6 +100,13 @@ class IrArgEscapeSummary {
 		}
 		return candidates & ~written;
 	}
+
+	/**
+	 * Whether `row` (of `opcode`) passes its operands on to a function it names: a direct call, whose callee a caller can look up and
+	 * copy, unlike a method, closure or native call. Its operands are read only when the callee only reads them.
+	 */
+	public static inline function passesOn(body:IrBody, row:Int, opcode:IrOpcode, receiverCheck:Int):Bool
+		return opcode == IrOpcode.Call && body.aux(row) != receiverCheck;
 
 	/** Whether operand `index` of `row` (of `opcode`, with `count` operands) only reads the value it reads (`readOnlyArgMask`). */
 	public static function readsOnly(body:IrBody, row:Int, opcode:IrOpcode, index:Int, count:Int,

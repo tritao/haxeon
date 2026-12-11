@@ -11,6 +11,7 @@ import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.passes.scalars.IrFreshArgumentClones;
+import compiler.ir.passes.scalars.IrFreshArgumentClones.IrParameterReads;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrStageMemos;
@@ -20,10 +21,13 @@ import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 
 /**
- * The parameters a function only reads (`IrArgEscapeSummary.readOnlyArgMask`), and the calls that pass such a parameter a fresh
- * allocation that stays local otherwise, redirected to a clone of the callee that takes what it reads (`IrFreshArgumentClones`), so
- * escape SRoA removes the allocation; a call whose allocation escapes anyway, or whose callee writes or passes it on, goes to no
- * clone. In a session the caller's rewrite holds while the callee reads the same, and follows the callee when it does not.
+ * The parameters a function only reads (`IrArgEscapeSummary.readOnlyArgMask`), or passes on as well (`readOrPassArgMask`), and the
+ * calls that pass such a parameter a fresh allocation that stays local otherwise, redirected to a clone of the callee that takes
+ * what it reads (`IrFreshArgumentClones`), so escape SRoA removes the allocation. A callee that passes the parameter on to functions
+ * that only read it in turn, through a few calls, reads what they read, and its clone calls their clones. A call whose allocation
+ * escapes anyway, or whose callee writes it, stores it, passes it to a closure, a cycle of calls or a chain too long, goes to no
+ * clone. In a session the caller's rewrite holds while the callee reads the same, and follows the callee, or a function it passes
+ * the parameter on to, when it does not.
  */
 class FreshArgumentClonesMain {
 	static final declarations = "class Point { public var x:Int; public var y:Int; "
@@ -54,13 +58,30 @@ class FreshArgumentClonesMain {
 		+ "s = (s ^ (p.x << 3)) + (s ^ (q.y << 5)) - (p.x >> 1) + p.x * q.y - (s >> 2) + (q.y ^ i) * 7; "
 		+ "s = s ^ (s >> 7) ^ (p.x * 13) ^ (q.y * 17) + (q.y | 3) * 5 - (p.x & 255); } return p == q ? s : -s; } ";
 
+	/**
+	 * The loop `score` runs, over `read`, a value read of a parameter, and `extra`, an integer expression run once per iteration:
+	 * a body over the inliner's allocation budget, so a call of it stays a call.
+	 */
+	static function mix(read:String, extra:String):String
+		return "var s = 0; for (i in 0...k) { s = s * 31 + " + extra + " + " + read + " * i; "
+			+ "s = (s ^ (" + read + " << 3)) + (s ^ (" + read + " << 5)) - (" + read + " >> 1); "
+			+ "s = s + " + read + " * 3 - (s >> 2) + (" + read + " ^ i) * 7 - (" + read + " & 255) + (" + read
+			+ " | 3) * 5; "
+			+ "s = s ^ (s >> 7) ^ (" + read + " * 13) ^ (" + read + " * 17); } ";
+
 	static function main():Void {
 		classifiesParameters();
-		for (profile in [TargetProfile.hashLink, TargetProfile.portable, TargetProfile.wasm])
+		for (profile in [TargetProfile.hashLink, TargetProfile.portable, TargetProfile.wasm]) {
 			redirectsCallsOfFreshAllocations(profile);
+			followsCallsThatPassTheParameterOn(profile);
+		}
 		keepsWhatEscapes();
+		keepsCyclesAndLongChains();
 		followsTheCalleeInASession(true);
 		followsTheCalleeInASession(false);
+		followsAPassedOnCalleeInASession(true);
+		followsAPassedOnCalleeInASession(false);
+		storesWhatBodiesRead();
 		Sys.println("PASS: calls that pass a fresh local allocation to a function that only reads it go to a clone that takes what "
 			+ "it reads, and escape SRoA removes the allocation");
 	}
@@ -78,6 +99,12 @@ class FreshArgumentClonesMain {
 		expectMask(program, "reads", 3, "two parameters only read");
 		expectMask(program, "writes", 0, "a parameter written through");
 		expectMask(program, "passes", 0, "a parameter passed to a call");
+		expectPassMask(program, "passes", 1, "a parameter passed to a direct call");
+		expectPassMask(program, "reads", 3, "two parameters only read");
+		expectPassMask(program, "writes", 0, "a parameter written through");
+		// A reference comparison is a call of its helper, which compares them: the shape of a caller never takes them
+		// (`comparedThrough` in `keepsWhatEscapes`).
+		expectPassMask(program, "comparesBoth", 3, "parameters passed to the reference comparison");
 		expectMask(program, "comparesNull", 1, "a parameter compared with null");
 		expectMask(program, "comparesBoth", 0, "parameters compared with each other");
 		expectMask(program, "payload", 1, "an enum whose tag and payload are read");
@@ -130,11 +157,20 @@ class FreshArgumentClonesMain {
 			+ "function stored(k:Int):Int { var p = new Point(k, 1); Store.kept = p; return score(p, k); } "
 			+ "function returned(k:Int):Point { var p = new Point(k, 1); score(p, k); return p; } "
 			+ "function written(k:Int):Int return writes(new Point(k, 1), k); "
-			+ "function passedOn(k:Int):Int return passes(new Point(k, 1), k); "
 			+ "function compared(k:Int):Int { var p = new Point(k, 1); return same(p, p, k); } "
 			+ "function existing(p:Point, k:Int):Int return score(p, k); "
-			+ "function main():Int return stored(1) + returned(2).x + written(3) + passedOn(4) + compared(5) "
-			+ "+ existing(new Point(1, 2), 6);";
+			+ "function keeps(p:Point, k:Int):Int { Store.kept = p; " + mix("p.x", "k") + "return s; } "
+			+ "function relayWrites(p:Point, k:Int):Int { " + mix("p.x", "writes(p, i)") + "return s; } "
+			+ "function relayStores(p:Point, k:Int):Int { " + mix("p.y", "keeps(p, i)") + "return s; } "
+			+ "function relayClosure(p:Point, k:Int, f:(Point, Int) -> Int):Int { " + mix("p.x",
+			"f(p, i)") + "return s; } "
+			+ "function relaySame(p:Point, k:Int):Int { " + mix("p.x", "same(p, p, i)") + "return s; } "
+			+ "function writtenThrough(k:Int):Int return relayWrites(new Point(k, 1), k); "
+			+ "function storedThrough(k:Int):Int return relayStores(new Point(k, 2), k); "
+			+ "function closureThrough(k:Int):Int return relayClosure(new Point(k, 3), k, score); "
+			+ "function comparedThrough(k:Int):Int return relaySame(new Point(k, 4), k); "
+			+ "function main():Int return stored(1) + returned(2).x + written(3) + compared(5) "
+			+ "+ existing(new Point(1, 2), 6) + writtenThrough(7) + storedThrough(8) + closureThrough(9) + comparedThrough(10);";
 		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
 		var program = Frontend.compile(source);
 		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
@@ -144,7 +180,14 @@ class FreshArgumentClonesMain {
 			["stored", "score", "an allocation stored into a static"],
 			["returned", "score", "a returned allocation"],
 			["written", "writes", "a callee that writes the object"],
-			["passedOn", "passes", "a callee that passes the object to another call"],
+			["writtenThrough", "relayWrites", "a callee that passes the object to one that writes it"],
+			["storedThrough", "relayStores", "a callee that passes the object to one that stores it"],
+			["closureThrough", "relayClosure", "a callee that passes the object to a closure"],
+			[
+				"comparedThrough",
+				"relaySame",
+				"a callee that passes the object to one that compares it with another reference"
+			],
 			["compared", "same", "a callee that compares the object with another reference"],
 			["existing", "score", "a parameter, not a fresh allocation"]
 		]) {
@@ -153,6 +196,131 @@ class FreshArgumentClonesMain {
 			expect(clonesCalled(fn) == 0, '${caller[0]} calls no clone of ${caller[1]}: ${caller[2]}');
 		}
 		expect(new IrInterpreter(program).run("main") == expected, "the calls kept keep the result");
+	}
+
+	/** Helpers that read their first parameter and pass it on to helpers that only read it, one or two calls deep. */
+	static final relays = "function relay(p:Point, k:Int):Int { " + mix("p.x", "score(p, i)") + "return s; } "
+		+ "function relayTwice(p:Point, k:Int):Int { " + mix("p.y", "relay(p, i)") + "return s; } "
+		+ "function relayShape(s:Shape, k:Int):Int { var r = switch s { case Circle(radius): radius; default: 1; }; "
+		+ "var t = 0; for (i in 0...k) t = t * 31 + weigh(s, i) + r * i - (t >> 3) + (r ^ i) * 7 - (t & 255) + (r | 3) * 5 "
+		+ "+ (t ^ (r << 3)) - (r >> 1) + (t ^ (i * 13)) + r * r * 17; return t; } "
+		+ "function relayOnly(s:Shape, k:Int):Int { var t = 0; for (i in 0...k) t = t * 31 + weigh(s, i) * i - (t >> 3) "
+		+ "+ (t ^ i) * 7 - (t & 255) + (i | 3) * 5 + (t ^ (i << 3)) - (i >> 1) + (t ^ (i * 13)) + i * i * 17; return t; } "
+		+ "function both(p:Point, q:Point, k:Int):Int { " + mix("p.x", "q.y") + "return s; } "
+		+ "function twice(p:Point, k:Int):Int { " + mix("p.y", "both(p, p, i)") + "return s; } "
+		+ "function guarded(p:Null<Point>, k:Int):Int { if (p == null) return -1; " + mix("p.y", "score(p, i)")
+		+ "return s; } ";
+
+	/**
+	 * A fresh allocation passed to a callee that reads it and passes it on to helpers that only read it: the call goes to a clone
+	 * that takes what the callee and the helpers read, which calls the helpers' clones, and escape SRoA removes the allocation.
+	 */
+	static function followsCallsThatPassTheParameterOn(profile:TargetProfile):Void {
+		var source = declarations + readers + relays
+			+ "function freshRelay(k:Int):Int return relay(new Point(k, k + 1), k); "
+			+ "function freshRelayTwice(k:Int):Int return relayTwice(new Point(k + 2, k), k); "
+			+ "function freshPasses(k:Int):Int return passes(new Point3(k, k + 5, k + 6), k); "
+			+ "function freshRelayShape(k:Int):Int return relayShape(Rect(k, k + 3), k) + relayShape(Circle(k), k + 1); "
+			+ "function freshRelayOnly(k:Int):Int return relayOnly(Circle(k + 4), k); "
+			+ "function freshTwice(k:Int):Int return twice(new Point(k, k * 2), k); "
+			+ "function freshGuarded(k:Int):Int return guarded(new Point(k, 3), k); "
+			+ "function main():Int return freshRelay(3) + freshRelayTwice(4) + freshPasses(5) + freshRelayShape(6) "
+			+ "+ freshRelayOnly(7) + freshTwice(8) + freshGuarded(9) + guarded(null, 2) + relay(new Point(1, 2), 3);";
+		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
+		var program = Frontend.compile(source);
+		IrInliner.run(program, new IrInlineCache(), profile);
+		IrVerifier.verify(program);
+		var redirected = [
+			["freshRelay", "relay"],
+			["freshRelayTwice", "relayTwice"],
+			["freshPasses", "passes"],
+			["freshRelayShape", "relayShape"],
+			["freshRelayOnly", "relayOnly"],
+			["freshTwice", "twice"],
+			["freshGuarded", "guarded"]
+		];
+		for (caller in redirected)
+			expect(calls(programFunction(program, Frontend.functionName(caller[0])), Frontend.functionName(caller[1]))
+				> 0, '${caller[0]} still calls ${caller[1]} after the inliner (over its allocation budget)');
+		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
+		IrVerifier.verify(program);
+		runEscapeSroa(program);
+		IrVerifier.verify(program);
+		for (caller in redirected) {
+			var fn = programFunction(program, Frontend.functionName(caller[0]));
+			expect(calls(fn, Frontend.functionName(caller[1])) == 0,
+				'${caller[0]} no longer calls ${caller[1]} ($profile)');
+			expect(clonesCalled(fn) > 0, '${caller[0]} calls a clone of ${caller[1]} ($profile)');
+			expect(allocations(fn) == 0,
+				'${caller[0]} allocates nothing once escape SRoA ran, got ${allocations(fn)} ($profile)');
+		}
+		// Each clone calls the clones of the helpers its callee passes the parameter on to, never the helpers themselves.
+		for (pair in [
+			["relay", "score"],
+			["relayTwice", "relay"],
+			["passes", "score"],
+			["relayShape", "weigh"],
+			["relayOnly", "weigh"],
+			["twice", "both"],
+			["guarded", "score"]
+		]) {
+			var clone = onlyCloneOf(program, Frontend.functionName(pair[0]));
+			expect(calls(clone, Frontend.functionName(pair[1])) == 0 && clonesCalled(clone) > 0,
+				'the clone of ${pair[0]} calls a clone of ${pair[1]} ($profile)');
+		}
+		// `relay` reads x and passes the point to `score`, which reads x and y: its clone takes both, and k.
+		var relayClone = cloneArguments(program, Frontend.functionName("relay"));
+		expect(relayClone == 3, 'the clone of relay takes x, y and k, took $relayClone');
+		// `twice` passes its point for both parameters of `both`, which reads x of one and y of the other.
+		var bothClone = cloneArguments(program, Frontend.functionName("both"));
+		expect(bothClone == 3, 'the clone of both takes x, y and k, took $bothClone');
+		expect(clonesOf(program, Frontend.functionName("relayShape")) == 1,
+			"one clone of relayShape serves both constructors");
+		expect(new IrInterpreter(program).run("main") == expected, 'the clones keep the result ($profile)');
+	}
+
+	/**
+	 * A callee that passes the parameter around a cycle of calls, to itself or through another function, or down a chain of more
+	 * calls than a clone follows, does not only read it: the call keeps the allocation. A chain one call shorter is taken apart.
+	 */
+	static function keepsCyclesAndLongChains():Void {
+		var chain = new StringBuf();
+		// chain1 -> chain2 -> chain3 -> chain4 -> chain5 -> score: five calls from chain1, four from chain2.
+		for (link in 1...6)
+			chain.add('function chain$link(p:Point, k:Int):Int { '
+				+ mix(link % 2 == 0 ? "p.x" : "p.y",
+				link == 5 ? "score(p, i)" : 'chain${link + 1}(p, i)') + "return s; } ");
+		var source = declarations + readers + chain.toString()
+			+ "function walk(p:Point, k:Int):Int { if (k <= 0) return p.x; " + mix("p.x",
+			"walk(p, i - 1)") + "return s; } "
+			+ "function ping(p:Point, k:Int):Int { if (k <= 0) return p.y; " + mix("p.y",
+			"pong(p, k - 1)") + "return s; } "
+			+ "function pong(p:Point, k:Int):Int { if (k <= 0) return p.x; " + mix("p.x",
+			"ping(p, k - 1)") + "return s; } "
+			+ "function freshWalk(k:Int):Int return walk(new Point(k, 1), k); "
+			+ "function freshPing(k:Int):Int return ping(new Point(k, 2), k); "
+			+ "function freshPong(k:Int):Int return pong(new Point(k, 3), k); "
+			+ "function freshChain1(k:Int):Int return chain1(new Point(k, 4), k); "
+			+ "function freshChain2(k:Int):Int return chain2(new Point(k, 5), k); "
+			+ "function main():Int return freshWalk(2) + freshPing(3) + freshPong(3) + freshChain1(2) + freshChain2(2);";
+		var expected = new IrInterpreter(Frontend.compile(source)).run("main");
+		var program = Frontend.compile(source);
+		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
+		IrVerifier.verify(program);
+		for (caller in [
+			["freshWalk", "a callee that passes the object to itself"],
+			["freshPing", "a callee that passes the object around a cycle of two functions"],
+			["freshPong", "the other function of that cycle"],
+			["freshChain1", "a chain of five calls"]
+		])
+			expect(clonesCalled(programFunction(program, Frontend.functionName(caller[0]))) == 0,
+				'${caller[0]} calls no clone: ${caller[1]}');
+		expect(clonesCalled(programFunction(program, Frontend.functionName("freshChain2"))) == 1,
+			"freshChain2 calls a clone: a chain of four calls");
+		for (link in 2...6)
+			expect(clonesOf(program, Frontend.functionName('chain$link')) == 1, 'a clone of chain$link');
+		expect(new IrInterpreter(program).run("main") == expected, "cycles and chains keep the result");
 	}
 
 	static final database = new QueryDatabase();
@@ -230,6 +398,104 @@ class FreshArgumentClonesMain {
 		expect(clonesCalled(programFunction(edited, caller)) == 1, "a callee that reads the same keeps its clone");
 	}
 
+	/**
+	 * A caller whose callee passes the object on to a function that changes what it reads: the callee's body stays as it was, but
+	 * its clone passes the inner clone other values, so the clone is made again, and the result follows the inner function.
+	 */
+	static function followsAPassedOnCalleeInASession(checks:Bool):Void {
+		var inner = "function measure(p:Point, k:Int):Int { var s = 0; for (i in 0...k) { "
+			+ "s = s * 31 + p.FIELD * i + k; s = (s ^ (p.FIELD << 3)) + (s ^ (p.FIELD << 5)) - (p.FIELD >> 1); "
+			+ "s = s + p.FIELD * 3 - (s >> 2) + (p.FIELD ^ i) * 7 - (p.FIELD & 255) + (p.FIELD | 3) * 5; "
+			+ "s = s ^ (s >> 7) ^ (p.FIELD * 13) ^ (p.FIELD * 17); WRITE } return s; } ";
+		var outer = "function relay(p:Point, k:Int):Int { " + mix("p.x", "measure(p, i) + p.y") + "return s; } ";
+		function source(field:String, write:String):String
+			return declarations + StringTools.replace(StringTools.replace(inner, "FIELD", field), "WRITE",
+				write) + outer
+				+ "function fresh(k:Int):Int return relay(new Point(k, k + 7), k); "
+				+ "function main():Int return fresh(3);";
+		function rebuild(field:String, write:String):IrProgram {
+			var program = Frontend.compile(source(field, write));
+			IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+			FreshArgumentClonesMain.build(program, checks);
+			var expected = new IrInterpreter(Frontend.compile(source(field, write))).run("main");
+			expect(new IrInterpreter(program).run("main") == expected,
+				'the build keeps the result (the inner function reads $field, writes "$write")');
+			return program;
+		}
+		var caller = Frontend.functionName("fresh"),
+			callee = Frontend.functionName("relay"),
+			innermost = Frontend.functionName("measure");
+		var first = rebuild("y", "");
+		expect(clonesCalled(programFunction(first, caller)) == 1, "the session's first build redirects the call");
+		expect(clonesCalled(onlyCloneOf(first, callee)) == 1, "the callee's clone calls the inner function's clone");
+		var computed = memos.rewrites;
+		rebuild("y", "");
+		expect(memos.rewrites == 0,
+			'a build that changed nothing rewrites nothing, rewrote ${memos.rewrites} of $computed');
+		// The inner function reads x instead of y: the callee reads both either way, but its clone passes the inner clone x now.
+		var widened = rebuild("x", "");
+		var clone = cloneArguments(widened, innermost);
+		expect(clone == 2, 'an inner function that reads only x and k takes two arguments in its clone, took $clone');
+		var written = rebuild("y", "p.y = s;");
+		var fn = programFunction(written, caller);
+		expect(clonesCalled(fn) == 0 && calls(fn, callee) == 1,
+			"an inner function that writes the object keeps the call");
+		var again = rebuild("y", "");
+		expect(clonesCalled(programFunction(again, caller)) == 1,
+			"an inner function that reads again gets the call back");
+		// The inner body changes but reads the same: the clones follow the body.
+		var edited = rebuild("y", "s = s + k;");
+		expect(clonesCalled(programFunction(edited, caller)) == 1,
+			"an inner function that reads the same keeps the clones");
+	}
+
+	/**
+	 * What a session keeps of each body (`IrFreshArgumentClones.READS`) reads back from a query store as it was written: an object's
+	 * fields by name, an enum's constructors and payload fields, their types through the store's identities, and the calls a body
+	 * passes a parameter on to.
+	 */
+	static function storesWhatBodiesRead():Void {
+		var program = Frontend.compile(declarations + readers + relays
+			+ "function fresh(k:Int):Int return relay(new Point(k, 1), k) + relayShape(Rect(k, 2), k) + twice(new Point(k, 3), k); "
+			+ "function main():Int return fresh(3);");
+		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+		build(program, false);
+		var kept = IrFreshArgumentClones.READS.of(memos), records:Array<IrParameterReads> = [];
+		for (fn in program.functions) {
+			var reads = kept.of(fn);
+			if (reads != null && reads.arity >= 0)
+				records.push(reads);
+		}
+		var enums = 0, passing = 0;
+		for (reads in records) {
+			if (reads.callees.length > 0)
+				passing++;
+			var entry = 0;
+			while (entry < reads.parameters.length) {
+				switch compiler.ir.model.IrTypeIds.type(reads.parameters[entry + 1]) {
+					case Enum(_): enums++;
+					default:
+				}
+				entry += IrParameterReads.STRIDE;
+			}
+		}
+		expect(enums > 0 && passing > 0,
+			'the session keeps what bodies read of enums ($enums) and the calls they pass on to ($passing)');
+		var table = new compiler.ir.codec.IrFunctionTable(),
+			output = @:privateAccess new compiler.query.QueryStore.QueryStoreWriter();
+		for (reads in records)
+			IrParameterReads.write(reads, table, output);
+		var input =
+			@:privateAccess compiler.query.QueryStore.QueryStoreReader.open(@:privateAccess output.finish([]).bytes());
+		if (input == null)
+			throw "a store of what bodies read does not open";
+		@:privateAccess table.reading =
+			compiler.ir.codec.IrIdentities.IrIdentityReader.of(@:privateAccess table.identities().toBytes());
+		for (reads in records)
+			expect(IrParameterReads.same(IrParameterReads.read(table, input), reads),
+				"what a body reads reads back from a store as it was written");
+	}
+
 	static function pass(program:IrProgram):IrFreshArgumentClones
 		return new IrFreshArgumentClones(program.objects, objectsOf(program), new IrPassScratch());
 
@@ -240,6 +506,12 @@ class FreshArgumentClonesMain {
 		var actual = IrArgEscapeSummary.readOnlyArgMask(programFunction(program,
 			Frontend.functionName(name)).encodedBody());
 		expect(actual == mask, '$name: $what: expected mask $mask, got $actual');
+	}
+
+	static function expectPassMask(program:IrProgram, name:String, mask:Int, what:String):Void {
+		var actual = IrArgEscapeSummary.readOrPassArgMask(programFunction(program,
+			Frontend.functionName(name)).encodedBody());
+		expect(actual == mask, '$name: $what: expected pass mask $mask, got $actual');
 	}
 
 	static function runEscapeSroa(program:IrProgram):Int {
@@ -267,6 +539,20 @@ class FreshArgumentClonesMain {
 			if (IrFreshArgumentClones.originalName(fn.name) == name)
 				count++;
 		return count;
+	}
+
+	/** The one clone of `name`. */
+	static function onlyCloneOf(program:IrProgram, name:String):IrFunction {
+		var found:Null<IrFunction> = null;
+		for (fn in program.functions)
+			if (IrFreshArgumentClones.originalName(fn.name) == name) {
+				if (found != null)
+					throw 'More than one clone of $name';
+				found = fn;
+			}
+		if (found == null)
+			throw 'No clone of $name';
+		return found;
 	}
 
 	/** How many arguments the one clone of `name` takes. */

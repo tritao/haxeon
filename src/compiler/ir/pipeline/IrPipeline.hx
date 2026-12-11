@@ -177,6 +177,7 @@ class IrPipeline {
 			IrInliner.CALL_EDGES,
 			IrScalarArguments.CLOSURE_NAMES,
 			IrScalarClosures.USES,
+			compiler.ir.passes.scalars.IrFreshArgumentClones.READS,
 			IrProgramAssembler.RUNTIME_NEEDS,
 			IrEntryPrune.INITIALIZER_SUMMARY
 		], [
