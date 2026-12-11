@@ -48,6 +48,7 @@ class StoredModulesRestartMain {
 		structureFlipWithStrippedStaticInitAfterRestart();
 		unkeptFlatStructEmbeddingKeptFlatStructAfterRestart();
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
+		checkedRestartKeepsOpenedStructures();
 		Sys.println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
@@ -511,6 +512,28 @@ class StoredModulesRestartMain {
 		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB2.artifact)).flatten());
 		matchesFresh(restartB, builtB2, ["Edited.hx" => dirBV2, "Main.hx" => mainB],
 			"manifest Direction B warm build");
+	}
+
+	/**
+	 * A checked restart of a program that opens a structure shape (ADR 0040) settles on the openings its restored units recorded,
+	 * which are those typing finds (`FrontendTypingPhase.verifyRestoredDeclarations`).
+	 */
+	static function checkedRestartKeepsOpenedStructures():Void {
+		var text = "typedef Pair = {x:Int, y:Int};\n"
+			+ "class Holder<T> { public var value:T; public function new(value:T) this.value = value; }\n"
+			+ "function main():Int { var holder = new Holder<Pair>({x: 20, y: 22}); var view:Holder<Dynamic> = holder; "
+			+ "view.value = {x: 1, y: 2}; return holder.value.x + holder.value.y; }";
+		var first = new Compiler("stdlib");
+		first.livePatching = false;
+		first.update("Main.hx", text);
+		var built = first.compile("Main");
+		var restarted = loaded([save(first, true)], true);
+		restarted.livePatching = false;
+		restarted.update("Main.hx", text);
+		var rebuilt = restarted.compile("Main");
+		expect(rebuilt.metrics.retypedFunctions == 0,
+			"the checked restart of an opened structure typed functions again");
+		expect(sameBytes(built, rebuilt), "the checked restart of an opened structure wrote other bytes");
 	}
 
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,
