@@ -6275,7 +6275,11 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 */
 		device: nk_graphics_device;
 		/**
-		 * Reserved for compatibility with the original frame-target descriptor; set to zero.
+		 * Backend-private compatibility slots. `reserved[0]` carries a monotonic
+		 * non-zero context generation on backends whose graphics context can be
+		 * recreated independently of the surface handle (for example Android EGL
+		 * after EGL_CONTEXT_LOST); zero when unused. `reserved[1..2]` are reserved
+		 * and set to zero.
 		 */
 		reserved: array<u32, 3>;
 		/**
