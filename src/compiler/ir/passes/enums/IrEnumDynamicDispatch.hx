@@ -728,17 +728,15 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 							derivedKind.hold(db, slot);
 					}
 					session.stageFacts.markStageLive(db, STAGE + ":helpers");
-					var out = template.copy();
 					if (dirty != null)
 						for (idx in dirty) {
 							var fn = functions[idx];
 							prevIn[idx] = fn;
 							var pos = outIndexOfIn[idx];
 							if (pos >= 0)
-								out[pos] = fn;
+								template[pos] = fn;
 						}
-					cache.finishTemplate = out;
-					return out;
+					return template.copy();
 				}
 			}
 		}
@@ -798,7 +796,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				}
 			}
 			cache.finishBaselineIn = baselineIn;
-			cache.finishTemplate = rewritten;
+			// The stages after this one may edit the array they are given in place (`IrEntryPrune` stubs into it).
+			cache.finishTemplate = rewritten.copy();
 			cache.finishOutIndexOfIn = outIndexOfIn;
 			cache.finishUnboxNames = unboxKeyNames;
 			cache.finishTestNames = testKeyNames;
