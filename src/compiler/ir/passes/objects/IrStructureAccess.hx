@@ -251,53 +251,172 @@ class IrStructureAccess extends IrFunctionPass {
 	}
 
 	/**
-	 * Makes each access of `body` whose object is exactly a record (`exactRecord`) and that `folds` holds for a `FieldGet` or
-	 * `FieldSet` on the record, then drops the conversions to the structure no row or binding reads any more, so a record
-	 * that reaches nothing else is one `IrEscapeSroa` replaces by its fields. How many accesses it folded.
+	 * Whether `structure` is exactly a record of `shape` made in `body`: one record (`exactRecord`), or a `Phi` of a web of phis
+	 * that read only each other and such records, which a structure literal made in each branch of a join leaves.
+	 */
+	public static function isExact(body:IrBody, structure:IrValueId, shape:String):Bool
+		return exactRecord(body, structure, shape).exists() || exactWeb(body, structure, shape) != null;
+
+	/**
+	 * The phis of the web `structure` heads, the first being its own, when every phi of the web is read by the others or only
+	 * merges exact records of `shape` (`exactRecord`) and phis of the web; else null.
+	 */
+	static function exactWeb(body:IrBody, structure:IrValueId, shape:String):Null<Array<Int>> {
+		var head = body.definingRow(body.resolve(structure));
+		if (head < 0 || body.opcode(head) != IrOpcode.Phi)
+			return null;
+		var web = [head], at = 0;
+		while (at < web.length) {
+			var phi = web[at++], count = body.operandCount(phi);
+			if (count == 0)
+				return null;
+			for (index in 0...count) {
+				var input = body.resolve(body.operand(phi, index)), def = body.definingRow(input);
+				if (def >= 0 && body.opcode(def) == IrOpcode.Phi) {
+					if (web.indexOf(def) < 0)
+						web.push(def);
+				} else if (!exactRecord(body, input, shape).exists()) {
+					return null;
+				}
+			}
+		}
+		return web;
+	}
+
+	/**
+	 * The record `structure` is exactly (`isExact`), which for a phi web is a phi of the records next to each phi of the web, made
+	 * the first time one is asked for (`records`, by structure phi value); else a value that does not exist.
+	 */
+	static function recordOf(body:IrBody, structure:IrValueId, shape:String, records:Map<Int, Int>):IrValueId {
+		var direct = exactRecord(body, structure, shape);
+		if (direct.exists())
+			return direct;
+		var resolved:Int = body.resolve(structure), known = records.get(resolved);
+		if (known != null)
+			return IrValueId.of(known);
+		var web = exactWeb(body, structure, shape);
+		if (web == null)
+			return IrValueId.of(-1);
+		// Every phi of the web gets its record phi first, so that one reading another names it.
+		var type = body.typeId(Obj(shape));
+		for (phi in web) {
+			var out = body.output(phi);
+			if (!records.exists(out))
+				records.set(out, body.newValue(body.valueName(out) + ".record", type));
+		}
+		for (phi in web) {
+			var out = body.output(phi), record:Int = records.get(out) ?? -1;
+			if (body.definingRow(IrValueId.of(record)) >= 0)
+				continue;
+			var count = body.operandCount(phi);
+			body.beginRow();
+			for (index in 0...count) {
+				var input = body.resolve(body.operand(phi, index)), merged = records.get(input);
+				body.pushOperand(merged != null ? IrValueId.of(merged) : exactRecord(body, input, shape));
+			}
+			var start = 0;
+			for (index in 0...count) {
+				var at = body.pushInt(body.auxInt(phi, index));
+				if (index == 0)
+					start = at;
+			}
+			body.linkBefore(blockOf(body, phi), phi,
+				body.endRow(IrOpcode.Phi, IrValueId.of(record), start, body.position(phi)));
+		}
+		return IrValueId.of(records.get(resolved) ?? -1);
+	}
+
+	/** The index of the block holding `row`, a phi, which leads its block. */
+	static function blockOf(body:IrBody, row:Int):Int {
+		for (block in 0...body.blockCount()) {
+			var at = body.firstRow(block);
+			while (at >= 0 && body.opcode(at) == IrOpcode.Phi) {
+				if (at == row)
+					return block;
+				at = body.nextRow(at);
+			}
+		}
+		throw new compiler.core.InternalError('IR row $row is no phi of a block');
+	}
+
+	/**
+	 * Makes each access of `body` whose object is exactly a record (`isExact`) and that `folds` holds for a `FieldGet` or
+	 * `FieldSet` on the record (`recordOf`), then drops the conversions to the structure and the structure phis no row or binding
+	 * reads any more, so a record that reaches nothing else is one `IrEscapeSroa` replaces by its fields. How many accesses it
+	 * folded.
 	 */
 	public static function foldExactAccesses(body:IrBody, folds:(IrBody, Int) -> Bool):Int {
-		var folded = 0, conversions:Null<Map<Int, Bool>> = null;
+		var folded = 0, structures:Null<Map<Int, Bool>> = null, records:Null<Map<Int, Int>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				if (IrStructureDemotion.isAccess(body.opcode(row))) {
-					var structure = body.resolve(body.operand(row, 0)),
-						exact = exactRecord(body, structure, IrStructureDemotion.shape(body, row));
-					if (exact.exists() && folds(body, row)) {
+					var structure = body.resolve(body.operand(row, 0)), shape = IrStructureDemotion.shape(body, row);
+					if (isExact(body, structure, shape) && folds(body, row)) {
+						if (records == null)
+							records = [];
 						var write = body.opcode(row) == IrOpcode.StructureSet;
-						body.setOperand(row, 0, exact);
+						body.setOperand(row, 0, recordOf(body, structure, shape, records));
 						body.setOperation(row, write ? IrOpcode.FieldSet : IrOpcode.FieldGet, body.auxInt(row, 0));
 						folded++;
-						if (conversions == null)
-							conversions = [];
-						conversions.set(structure, false);
+						if (structures == null)
+							structures = [];
+						structures.set(structure, true);
 					}
 				}
 				row = body.nextRow(row);
 			}
 		}
-		if (conversions != null)
-			dropUnread(body, conversions);
+		if (structures != null)
+			dropUnread(body, structures);
 		return folded;
 	}
 
-	/** Removes the conversions whose structure value (the keys of `unread`) no row or binding of `body` reads. */
-	static function dropUnread(body:IrBody, unread:Map<Int, Bool>):Void {
-		inline function read(value:IrValueId):Void {
+	/**
+	 * Removes the conversions to a structure and the structure phis that the folded `structures` (their values) are or read, when
+	 * no row or binding of `body` reads them any more but each other.
+	 */
+	static function dropUnread(body:IrBody, structures:Map<Int, Bool>):Void {
+		// Whether each candidate is read (true) or not yet known to be (false): the folded structures and, through phis, what they merge.
+		var unread:Map<Int, Bool> = [], pending = [for (structure in structures.keys()) structure];
+		while (pending.length > 0) {
+			var value:Int = pending.pop() ?? -1, def = body.definingRow(IrValueId.of(value));
+			if (unread.exists(value) || def < 0)
+				continue;
+			var opcode = body.opcode(def);
+			if (opcode == IrOpcode.ToVirtual) {
+				unread.set(value, false);
+			} else if (opcode == IrOpcode.Phi) {
+				unread.set(value, false);
+				for (index in 0...body.operandCount(def))
+					pending.push(body.resolve(body.operand(def, index)));
+			}
+		}
+		// A read by a row that is a candidate itself counts once that row is read: phis of a loop read each other.
+		var reads:Map<Int, Array<Int>> = [];
+		inline function read(value:IrValueId, by:Int):Void {
 			var resolved:Int = body.resolve(value);
-			if (unread.exists(resolved))
-				unread.set(resolved, true);
+			if (unread.get(resolved) == false) {
+				if (by >= 0 && unread.get(by) == false) {
+					var readers = reads.get(by);
+					if (readers == null)
+						reads.set(by, readers = []);
+					readers.push(resolved);
+				} else {
+					markRead(unread, reads, resolved);
+				}
+			}
 		}
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				for (index in 0...body.operandCount(row))
-					read(body.operand(row, index));
+					read(body.operand(row, index), body.output(row));
 				row = body.nextRow(row);
 			}
 		}
 		for (index in 0...body.bindingCount())
-			read(body.bindingValue(index));
+			read(body.bindingValue(index), -1);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -306,6 +425,21 @@ class IrStructureAccess extends IrFunctionPass {
 					body.removeRow(block, row);
 				row = next;
 			}
+		}
+	}
+
+	/** Marks `value` read, and what it reads that is still a candidate (`dropUnread`). */
+	static function markRead(unread:Map<Int, Bool>, reads:Map<Int, Array<Int>>, value:Int):Void {
+		var pending = [value];
+		while (pending.length > 0) {
+			var at:Int = pending.pop() ?? -1;
+			if (unread.get(at) != false)
+				continue;
+			unread.set(at, true);
+			var readers = reads.get(at);
+			if (readers != null)
+				for (other in readers)
+					pending.push(other);
 		}
 	}
 
@@ -323,7 +457,7 @@ class IrStructureAccess extends IrFunctionPass {
 				if (IrStructureDemotion.isAccess(source.opcode(row))) {
 					var shape = IrStructureDemotion.shape(source, row),
 						field = fieldName(source, row);
-					if (exactRecord(source, source.operand(row, 0), shape).exists()
+					if (isExact(source, source.operand(row, 0), shape)
 						&& IrStructureDemotion.isPlain(storage(shape, field))) {
 						hasFoldable = true;
 					} else {

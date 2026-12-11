@@ -388,7 +388,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 	/**
 	 * Whether the structure access at `row` of `body` folds to a field access when its object is exactly a record
-	 * (`IrStructureAccess.exactRecord`): when the record stores the field as one slot of the access's own type
+	 * (`IrStructureAccess.isExact`): when the record stores the field as one slot of the access's own type
 	 * (`structureFieldCode`). The storage is read as the stage's fact, which a parallel worker only records, and computed here.
 	 */
 	function foldsStructureAccess(body:IrBody, row:Int, reader:IrFactReader):Bool {
@@ -405,8 +405,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				if (IrStructureDemotion.isAccess(body.opcode(row))
-					&& IrStructureAccess.exactRecord(body, body.operand(row, 0),
-					IrStructureDemotion.shape(body, row)).exists()
+					&& IrStructureAccess.isExact(body, body.operand(row, 0), IrStructureDemotion.shape(body, row))
 					&& foldsStructureAccess(body, row, reader))
 					return true;
 				row = body.nextRow(row);

@@ -16,7 +16,7 @@ import compiler.ir.verify.IrVerifier;
  * the post-inline cleanup reads and writes such a field in place (`IrStructureAccess.foldExactAccesses`), when the record
  * stores it as one slot of the access's type, and drops the conversion to the structure, so SRoA replaces the record by its
  * fields. A field stored otherwise, an object that is not exactly a record made here, and a structure that escapes keep what
- * they need.
+ * they need. A structure merged by phis whose inputs are all such literals of one shape folds as well, on a phi of the records.
  */
 @:access(compiler.ir.model.IrBuilder)
 class PostInlineStructureFoldMain {
@@ -25,6 +25,9 @@ class PostInlineStructureFoldMain {
 		keepsOtherStorage();
 		keepsInexactObjects();
 		keepsEscapingStructures();
+		foldsPhiWebs();
+		foldsLoopPhiWebs();
+		keepsInexactPhiWebs();
 		Sys.println("PASS: the post-inline cleanup folds exact-receiver structure accesses to plain fields, and SRoA replaces the record");
 	}
 
@@ -111,6 +114,116 @@ class PostInlineStructureFoldMain {
 		expect(IrRows.count(out, IrOpcode.ToVirtual) == 1, "the conversion of an escaping literal stays");
 		expect(IrRows.count(out, IrOpcode.NewObject) == 1, "an escaping record stays");
 		IrVerifier.verify(programOf([out]));
+	}
+
+	/**
+	 * A literal made in each branch and merged by a phi (`var p = cond ? {x: a} : {x: c}; p.x + p.y`): the reads fold onto a
+	 * phi of the records, the structure phi and the conversions go, and SRoA replaces both records by their fields.
+	 */
+	static function foldsPhiWebs():Void {
+		var b = new IrBuilder(),
+			condition = b.argument("condition", Bool),
+			a = b.argument("a", I32),
+			c = b.argument("c", I32),
+			left = b.createBlock(),
+			right = b.createBlock(),
+			merge = b.createBlock();
+		b.branch(condition, left, right);
+		b.select(left);
+		var first = literal(b, a, c);
+		b.jump(merge);
+		b.select(right);
+		var second = literal(b, c, b.constInt(100));
+		b.jump(merge);
+		b.select(merge);
+		var point = b.phi(Structure("Point"), [{block: left.id, value: first}, {block: right.id, value: second}]);
+		b.returnValue(b.add(get(b, point, "x", I32), get(b, point, "y", I32)));
+		var out = cleanup(b.finish("joined", I32, Ordinary));
+		for (opcode in [
+			IrOpcode.StructureGet,
+			IrOpcode.StructureSet,
+			IrOpcode.ToVirtual,
+			IrOpcode.NewObject,
+			IrOpcode.FieldGet,
+			IrOpcode.FieldSet
+		])
+			expect(IrRows.count(out, opcode) == 0, 'literals merged by a phi keep no ${opcode.name()} row');
+		var program = programOf([out]);
+		IrVerifier.verify(program);
+		var interpreter = new IrInterpreter(program);
+		expect(interpreter.run("joined", [true, 20, 22]) == 42, "the left literal's fields are read after the join");
+		expect(interpreter.run("joined", [false, 20, 22]) == 122, "the right literal's fields are read after the join");
+	}
+
+	/**
+	 * A loop header's phi merging a literal made before the loop with one made in its body: a web of phis that read each other.
+	 * The accesses fold onto record phis, and the program computes the same.
+	 */
+	static function foldsLoopPhiWebs():Void {
+		var b = new IrBuilder(),
+			n = b.argument("n", I32),
+			entry = b.currentBlock(),
+			header = b.createBlock(),
+			body = b.createBlock(),
+			exit = b.createBlock();
+		var start = literal(b, b.constInt(0), b.constInt(1));
+		var counts:Array<IrPhiInput> = [{block: entry.id, value: b.constInt(0)}],
+			points:Array<IrPhiInput> = [{block: entry.id, value: start}];
+		b.jump(header);
+		b.select(header);
+		var counted = b.phi(I32, counts), current = b.phi(Structure("Point"), points);
+		b.branch(b.less(counted, n), body, exit);
+		b.select(body);
+		var step = b.add(counted, b.constInt(1));
+		var next = literal(b, b.add(get(b, current, "x", I32), get(b, current, "y", I32)), step);
+		counts.push({block: body.id, value: step});
+		points.push({block: body.id, value: next});
+		b.jump(header);
+		b.select(exit);
+		b.returnValue(get(b, current, "x", I32));
+		var out = cleanup(b.finish("loop", I32, Ordinary));
+		expect(IrRows.count(out, IrOpcode.StructureGet) == 0, "accesses to a loop's literal phi web fold");
+		var program = programOf([out]);
+		IrVerifier.verify(program);
+		// (x, y): (0, 1), then (x + y, i + 1) five times: (1, 1), (2, 2), (4, 3), (7, 4), (11, 5).
+		var result:Int = new IrInterpreter(program).run("loop", [5]);
+		expect(result == 11, 'the folded loop computes the same (got $result)');
+	}
+
+	/** A phi that merges a literal with a structure argument is no record made here: its accesses stay, on the structure. */
+	static function keepsInexactPhiWebs():Void {
+		var b = new IrBuilder(),
+			condition = b.argument("condition", Bool),
+			other = b.argument("other", Structure("Point")),
+			left = b.createBlock(),
+			right = b.createBlock(),
+			merge = b.createBlock();
+		b.branch(condition, left, right);
+		b.select(left);
+		var made = literal(b, b.constInt(1), b.constInt(2));
+		b.jump(merge);
+		b.select(right);
+		b.jump(merge);
+		b.select(merge);
+		var point = b.phi(Structure("Point"), [{block: left.id, value: made}, {block: right.id, value: other}]);
+		set(b, point, "y", b.constInt(3));
+		b.returnValue(get(b, point, "x", I32));
+		var out = cleanup(b.finish("mixed", I32, Ordinary));
+		expect(IrRows.count(out, IrOpcode.StructureGet) == 1,
+			"a read of a phi merging an argument stays a structure access");
+		expect(IrRows.count(out, IrOpcode.StructureSet) == 1,
+			"a write to a phi merging an argument stays a structure access");
+		expect(IrRows.count(out, IrOpcode.ToVirtual) == 1, "the literal's conversion stays");
+		expect(IrRows.count(out, IrOpcode.NewObject) == 1, "the literal's record stays");
+		IrVerifier.verify(programOf([out]));
+	}
+
+	/** A literal of `Point`: its record made, its fields written, then converted to the structure, as IR generation makes it. */
+	static function literal(b:IrBuilder, x:IrValue, y:IrValue):IrValue {
+		var record = b.newObject("Point");
+		b.fieldSet(record, "x", x);
+		b.fieldSet(record, "y", y);
+		return structureOf(b, record);
 	}
 
 	static function cleanup(fn:IrFunction):IrFunction {
