@@ -1275,6 +1275,16 @@ class WarmEditCatalogueMain {
 				edit: ["Lib.hx" => "typedef Rec = {name:String, size:Size}; "
 					+ "class Lib { public static function total():Int { var xs:Array<Rec> = [{name: \"a\", size: Small}]; "
 					+ "return Pick.first(xs).name.length; } }"]
+			},
+			{
+				kind: "add a field to a typedef a generic function's signature reaches through another",
+				files: [
+					"Inner.hx" => "typedef Inner = {a:Int}",
+					"Outer.hx" => "typedef Outer = {inner:Inner, n:Int}",
+					"Main.hx"
+						=> "class Main { static function pick<T>(items:Array<Outer>, fallback:T):T return items.length > 0 ? fallback : fallback; static function main():Int return pick([{inner: {a: 1}, n: 2}], 3); }"
+				],
+				edit: ["Inner.hx" => "typedef Inner = {a:Int, ?b:Int}"]
 			}
 		];
 	}
