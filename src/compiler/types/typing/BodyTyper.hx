@@ -4155,8 +4155,12 @@ class BodyTyper implements BodyTyping {
 			if (dot > 0) {
 				var prefix = name.substring(0, dot);
 				var memberName = name.substring(dot + 1);
-				var enumId = tryFastEnumConstructId(prefix, memberName, name, body, argStartSrc, null, argCount, span,
-					scope);
+				// Import expansion may have qualified a bare constructor with another enum than the one expected here, whose
+				// constructor of that name wins (`typeNamedCall`); only a constructor of the expected enum, or one where no enum
+				// is expected, is built directly.
+				var expectedEnum = enumName(expectedType);
+				var enumId = expectedEnum == null || expectedEnum == prefix ? tryFastEnumConstructId(prefix, memberName,
+					name, body, argStartSrc, null, argCount, span, scope) : compiler.types.TypedBody.TypedExprId.NONE;
 				if (enumId != compiler.types.TypedBody.TypedExprId.NONE)
 					return enumId;
 				if (!session.enumDecls.exists(prefix) && memberName != "match") {
