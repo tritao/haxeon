@@ -205,19 +205,17 @@ SSA from.
 
 Design debt and levers left once the peak work lands:
 
-- **Finish moving the IR stages onto bodies.** The decision is a full
-  migration to bodies edited in place ([IR_CORE_COLUMNS.md](docs/design/IR_CORE_COLUMNS.md)),
-  and several passes run on bodies already; the stages before the encode
-  point still work on objects.
 - **Ownership by lifetime instead of one-shot switches.** Several "when no
   session is kept, release X" points exist; build data should live in a build
   scope and session data in a session scope, so a one-shot compile just drops
   the build scope and the two modes cannot drift.
 - **Finish integer identities** (ADR 0003 M3,
-  [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): binding and
-  symbol ids everywhere rather than one string key at a time.
-- **Parallel compilation** (ADR 0005): typing per class and lowering per
-  function are natural units; the largest wall-time lever left.
+  [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): hot IR passes,
+  `IrSymbol` unification (`SymbolTable`), and `IrBuilder` symbol caching are
+  done; migrate remaining cold string-keyed maps and binding ids.
+- **Cached compilation units** (ADR 0005): class-body typing, memoized IR
+  passes, HL lowering/relocation, and `DigestStore` are parallelized; persistent
+  compilation-unit caching remains.
 - **Language-service latency.** The perf guard benchmarks compile-server
   edits (`scripts/perf-guard.py`, incremental part); language-service
   rebuilds (latency, memory) are not benchmarked.
@@ -515,11 +513,12 @@ typer's drain order) and 5 (live pruning).
   their baseline (`vm_build_allocated_bytes`, `vm_check_allocated_bytes`);
   their instructions are at it. Not yet investigated.
 
-The 2026-11-18 profile of a self-compile (Haxeon-built release compiler,
-29 s on one thread) is flat: compiler code 48%, string-keyed maps 18.5%,
-allocation and GC 17.6%, string operations 7%, int-keyed maps 5%, dynamic
-casts 3.6%. No caller of hashing or allocation is above 0.5%, so the
-allocation work planned in `BindingWalker` and `CallResolver` is dropped
+Historical reference — the 2026-11-18 single-thread self-compile profile
+(29 s; now ~9.0 s on multi-core after parallel typing/IR/HL lowering and
+`SymbolId`/`IrSymbol` work) was flat: compiler code 48%, string-keyed maps
+18.5%, allocation and GC 17.6%, string operations 7%, int-keyed maps 5%,
+dynamic casts 3.6%. No caller of hashing or allocation was above 0.5%, so the
+allocation work planned in `BindingWalker` and `CallResolver` was dropped
 (about 0.3%). By phase: IR passes 39% (inliner 12%), typing 17%, HashLink
 lowering 17%, IR generation and SSA 11%, parsing 5.5%.
 
@@ -585,7 +584,8 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   (`IrBodyCallExpansion`) keep their storage across functions. What a function
   still allocates is mostly its output; left: a record per debug local and
   phis past the builder's pool of 128.
-- **Parallel and cached compilation** are ADR 0005 (compilation units).
+- **Cached compilation units** are ADR 0005 (parallel typing, IR passes, and
+  HL lowering/relocation are landed).
 
 Waiting on the user:
 
