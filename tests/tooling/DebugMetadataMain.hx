@@ -150,14 +150,19 @@ class DebugMetadataMain {
 	static function testSourceSnapshots():Void {
 		var text = "// café 😀\nfunction main():Int {\n  return 42;\n}",
 			source = new SourceFile("snapshot.hx", text),
+			unused = new SourceFile("unused.hx", "function unused():Int return 0;"),
 			compiler = new compiler.Compiler("stdlib");
 		compiler.update(source.path, source.text);
-		compiler.update("unused.hx", "function unused():Int return 0;");
+		compiler.update(unused.path, unused.text);
 		var result = compiler.compile("snapshot"),
 			snapshots = result.artifact.hashLink().module.sourceSnapshots;
-		if (snapshots.length != 1 || snapshots[0].sourceHash != source.contentHash()
-			|| snapshots[0].content.toString() != text)
+		// A program also reaches standard library code (its static initializers, the runtime's locks), whose sources are kept too.
+		var own = [for (snapshot in snapshots) if (snapshot.sourceHash == source.contentHash()) snapshot];
+		if (own.length != 1 || own[0].content.toString() != text)
 			throw "Compiler did not retain the reachable source snapshot";
+		for (snapshot in snapshots)
+			if (snapshot.sourceHash == unused.contentHash())
+				throw "Compiler retained the snapshot of a source no function reaches";
 		var sections = [
 			for (section in result.artifact.hashLink().module.debugSections)
 				if (section.kind == HlWriter.SOURCE_SNAPSHOTS) section
@@ -257,7 +262,8 @@ class DebugMetadataMain {
 		return result;
 	}
 
-	static function assertAssignmentsSorted(assignments:Array<compiler.backend.hl.HlFunction.HlDebugAssignment>):Void {
+	static function assertAssignmentsSorted(assignments:haxe.ds
+		.ReadOnlyArray<compiler.backend.hl.HlFunction.HlDebugAssignment>):Void {
 		var previous = -1;
 		for (assignment in assignments)
 			if (assignment.position >= 0) {
