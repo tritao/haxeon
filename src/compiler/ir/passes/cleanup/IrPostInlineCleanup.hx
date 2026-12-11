@@ -186,7 +186,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 		// 1. Escape analysis + SRoA.
 		if (maySroa) {
-			if (memos != null && (fn.mayContain(IrOpcode.NewObject) || IrEscapeSroa.mayHaveArrayCandidate(fn)))
+			if (memos != null && IrEscapeSroa.readsObjectLayouts(fn))
 				IrEscapeSroa.recordObjectFacts(currentBody, reader, FACT_OBJECT_LAYOUT);
 			var sroa = IrEscapeSroa.worker();
 			if (sroa.hasEliminableCandidate(currentBody, objects, preserveBindings)) {

@@ -46,7 +46,15 @@ class IrEscapeSroaMain {
 			methods: [],
 			fields: [{name: "inner", type: Obj("Pair")}, {name: "next", type: Obj("Holder")}]
 		};
-		return [pair, subPair, holder];
+		var vec:IrObject = {
+			name: "Vec",
+			base: null,
+			isValue: true,
+			interfaces: [],
+			methods: [],
+			fields: [{name: "x", type: I32}]
+		};
+		return [pair, subPair, holder, vec];
 	}
 
 	static function makeEnums():Array<IrEnum> {
@@ -58,7 +66,11 @@ class IrEscapeSroaMain {
 			name: "BoxOpt",
 			cases: [{name: "Empty", params: []}, {name: "Wrap", params: [Obj("Pair")]}]
 		};
-		return [opt, boxOpt];
+		var vecOpt:IrEnum = {
+			name: "VecOpt",
+			cases: [{name: "NoVec", params: []}, {name: "SomeVec", params: [Obj("Vec")]}]
+		};
+		return [opt, boxOpt, vecOpt];
 	}
 
 	static function makeProgram(functions:Array<IrFunction>, ?statics:Array<IrStaticField>):IrProgram {
@@ -855,6 +867,268 @@ class IrEscapeSroaMain {
 			"unguarded FieldGet on nullable Phi must be preserved");
 	}
 
+	/** `cond ? Some(a, c) : None`, merged in a phi and matched: the web's two `MakeEnum`s become scalar phis. */
+	static function enumDiamond(name:String, read:(IrBuilder, IrValue) -> IrValue, result:IrType = I32):IrFunction {
+		var b = new IrBuilder();
+		var cond = b.argument("cond", Bool), a = b.argument("a", I32), c = b.argument("c", I32);
+		var some = b.createBlock(), none = b.createBlock(), merge = b.createBlock();
+		b.branch(cond, some, none);
+		b.select(some);
+		var made = b.makeEnum("Opt", 1, [a, c]);
+		b.jump(merge);
+		b.select(none);
+		var empty = b.makeEnum("Opt", 0, []);
+		b.jump(merge);
+		b.select(merge);
+		var merged = b.phi(Enum("Opt"), [{block: some.id, value: made}, {block: none.id, value: empty}]);
+		b.returnValue(read(b, merged));
+		return b.finish(name, result, Ordinary);
+	}
+
+	/** `switch e { case Some(x, y): x + y; case None: -1 }`, with each payload read only under its constructor. */
+	static function matchOpt(b:IrBuilder, e:IrValue):IrValue {
+		var someBlock = b.createBlock(), noneBlock = b.createBlock();
+		b.switchOn(b.enumIndex(e), [noneBlock, someBlock], noneBlock);
+		b.select(someBlock);
+		b.returnValue(b.add(b.enumField(e, 1, 0, I32), b.enumField(e, 1, 1, I32)));
+		b.select(noneBlock);
+		return b.constInt(-1);
+	}
+
+	static function testEnumPhiWebs():Void {
+		// 1. Diamond web read through a switch.
+		var outDiamond = runPass(enumDiamond("enumWebDiamond", matchOpt), false);
+		expect(IrRows.count(outDiamond, IrOpcode.MakeEnum) == 0, "enum phi web MakeEnums should be eliminated");
+		expect(IrRows.count(outDiamond, IrOpcode.EnumIndex) == 0, "web EnumIndex should become a scalar phi");
+		expect(IrRows.count(outDiamond, IrOpcode.EnumField) == 0, "web EnumField should become scalar phis");
+
+		// 2. Chained phis (phi of a phi) plus a null comparison, which is always false on a web.
+		var cb = new IrBuilder();
+		var c1 = cb.argument("first", Bool), c2 = cb.argument("second", Bool), v = cb.argument("v", I32);
+		var inner = cb.createBlock(),
+			innerA = cb.createBlock(),
+			innerB = cb.createBlock(),
+			innerMerge = cb.createBlock(),
+			outerB = cb.createBlock(),
+			merge = cb.createBlock();
+		cb.branch(c1, inner, outerB);
+		cb.select(inner);
+		cb.branch(c2, innerA, innerB);
+		cb.select(innerA);
+		var ea = cb.makeEnum("Opt", 1, [v, cb.constInt(1)]);
+		cb.jump(innerMerge);
+		cb.select(innerB);
+		var eb = cb.makeEnum("Opt", 1, [cb.constInt(100), v]);
+		cb.jump(innerMerge);
+		cb.select(innerMerge);
+		var innerPhi = cb.phi(Enum("Opt"), [{block: innerA.id, value: ea}, {block: innerB.id, value: eb}]);
+		cb.jump(merge);
+		cb.select(outerB);
+		var ec = cb.makeEnum("Opt", 0, []);
+		cb.jump(merge);
+		cb.select(merge);
+		var outerPhi = cb.phi(Enum("Opt"), [{block: innerMerge.id, value: innerPhi}, {block: outerB.id, value: ec}]);
+		var isNull = cb.equal(outerPhi, cb.constNull(Enum("Opt")));
+		var nullBlock = cb.createBlock(), readBlock = cb.createBlock();
+		cb.branch(isNull, nullBlock, readBlock);
+		cb.select(nullBlock);
+		cb.returnValue(cb.constInt(-1000));
+		cb.select(readBlock);
+		cb.returnValue(matchOpt(cb, outerPhi));
+		var outChain = runPass(cb.finish("enumWebChain", I32, Ordinary), false);
+		expect(IrRows.count(outChain, IrOpcode.MakeEnum) == 0, "chained enum phi web should be eliminated");
+
+		// 3. Loop-carried web: `var s = None; for (i in 0...n) if (i == k) s = Some(i, i * 2); match s`.
+		var lb = new IrBuilder();
+		var n = lb.argument("n", I32), k = lb.argument("k", I32);
+		var start = lb.makeEnum("Opt", 0, []), zero = lb.constInt(0);
+		var entry = lb.currentBlock(),
+			header = lb.createBlock(),
+			loopBody = lb.createBlock(),
+			hit = lb.createBlock(),
+			latch = lb.createBlock(),
+			exit = lb.createBlock();
+		lb.jump(header);
+		lb.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}],
+			sInputs:Array<IrPhiInput> = [{block: entry.id, value: start}];
+		var i = lb.phi(I32, iInputs), s = lb.phi(Enum("Opt"), sInputs);
+		lb.branch(lb.less(i, n), loopBody, exit);
+		lb.select(loopBody);
+		lb.branch(lb.equal(i, k), hit, latch);
+		lb.select(hit);
+		var found = lb.makeEnum("Opt", 1, [i, lb.add(i, i)]);
+		lb.jump(latch);
+		lb.select(latch);
+		var carried = lb.phi(Enum("Opt"), [{block: loopBody.id, value: s}, {block: hit.id, value: found}]);
+		var nextI = lb.add(i, lb.constInt(1));
+		iInputs.push({block: latch.id, value: nextI});
+		sInputs.push({block: latch.id, value: carried});
+		lb.jump(header);
+		lb.select(exit);
+		lb.returnValue(matchOpt(lb, s));
+		var outLoop = runPass(lb.finish("enumWebLoop", I32, Ordinary), false);
+		expect(IrRows.count(outLoop, IrOpcode.MakeEnum) == 0, "loop-carried enum phi web should be eliminated");
+
+		// 4. An object payload: the `Empty` input feeds the slot `Wrap.0` a null, read only under `Wrap`.
+		var ob = new IrBuilder();
+		var pick = ob.argument("pick", Bool), x = ob.argument("x", I32);
+		var pair = ob.newObject("Pair");
+		ob.fieldSet(pair, "x", x);
+		var wrapBlock = ob.createBlock(), emptyBlock = ob.createBlock(), joined = ob.createBlock();
+		ob.branch(pick, wrapBlock, emptyBlock);
+		ob.select(wrapBlock);
+		var wrapped = ob.makeEnum("BoxOpt", 1, [pair]);
+		ob.jump(joined);
+		ob.select(emptyBlock);
+		var emptied = ob.makeEnum("BoxOpt", 0, []);
+		ob.jump(joined);
+		ob.select(joined);
+		var box = ob.phi(Enum("BoxOpt"),
+			[{block: wrapBlock.id, value: wrapped}, {block: emptyBlock.id, value: emptied}]);
+		var hasPair = ob.createBlock(), noPair = ob.createBlock();
+		ob.switchOn(ob.enumIndex(box), [noPair, hasPair], noPair);
+		ob.select(hasPair);
+		ob.returnValue(ob.fieldGet(ob.enumField(box, 1, 0, Obj("Pair")), "x", I32));
+		ob.select(noPair);
+		ob.returnValue(ob.constInt(-1));
+		var outObject = runPass(ob.finish("enumWebObject", I32, Ordinary), false);
+		expect(IrRows.count(outObject, IrOpcode.MakeEnum) == 0, "enum web with an object payload should be eliminated");
+
+		var program = makeProgram([outDiamond, outChain, outLoop, outObject]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		expect(interp.run("enumWebDiamond", [true, 20, 22]) == 42
+			&& interp.run("enumWebDiamond", [false, 20, 22]) == -1,
+			"enum web diamond result mismatch");
+		expect(interp.run("enumWebChain", [true, true, 7]) == 8 && interp.run("enumWebChain", [true, false, 7]) == 107
+			&& interp.run("enumWebChain", [false, true, 7]) == -1,
+			"enum web chain result mismatch");
+		expect(interp.run("enumWebLoop", [10, 4]) == 12 && interp.run("enumWebLoop", [3, 5]) == -1,
+			"enum web loop result mismatch");
+		expect(interp.run("enumWebObject", [true, 42]) == 42 && interp.run("enumWebObject", [false, 42]) == -1,
+			"enum web object payload result mismatch");
+	}
+
+	static function testEnumPhiWebsPreserved():Void {
+		// 1. A phi that also merges an argument is open: its allocation stays.
+		var b = new IrBuilder();
+		var cond = b.argument("cond", Bool), given = b.argument("given", Enum("Opt"));
+		var l = b.createBlock(), r = b.createBlock(), m = b.createBlock();
+		b.branch(cond, l, r);
+		b.select(l);
+		var made = b.makeEnum("Opt", 1, [b.constInt(1), b.constInt(2)]);
+		b.jump(m);
+		b.select(r);
+		b.jump(m);
+		b.select(m);
+		var merged = b.phi(Enum("Opt"), [{block: l.id, value: made}, {block: r.id, value: given}]);
+		b.returnValue(matchOpt(b, merged));
+		var fOpen = b.finish("enumWebOpen", I32, Ordinary);
+		expect(runPass(fOpen, false) == fOpen, "enum phi merging an argument must be preserved");
+
+		// 2. A null input: reading the tag of null throws, so the web is left whole.
+		b = new IrBuilder();
+		cond = b.argument("cond", Bool);
+		l = b.createBlock();
+		r = b.createBlock();
+		m = b.createBlock();
+		b.branch(cond, l, r);
+		b.select(l);
+		made = b.makeEnum("Opt", 1, [b.constInt(1), b.constInt(2)]);
+		b.jump(m);
+		b.select(r);
+		var none = b.constNull(Enum("Opt"));
+		b.jump(m);
+		b.select(m);
+		merged = b.phi(Enum("Opt"), [{block: l.id, value: made}, {block: r.id, value: none}]);
+		b.returnValue(matchOpt(b, merged));
+		var outNull = runPass(b.finish("enumWebNull", I32, Ordinary), false);
+		expect(IrRows.count(outNull, IrOpcode.MakeEnum) == 1, "enum web with a null input must be preserved");
+
+		// 3. A web phi that escapes (returned) keeps every allocation of its web.
+		var fReturned = enumDiamond("enumWebReturned", (b, e) -> e, Enum("Opt"));
+		var outReturned = runPass(fReturned, false);
+		expect(IrRows.count(outReturned, IrOpcode.MakeEnum) == 2, "returned enum phi web must be preserved");
+
+		// 4. A web input that also escapes on its own (stored in an array) keeps the whole web.
+		b = new IrBuilder();
+		cond = b.argument("cond", Bool);
+		var sink = b.argument("sink", Array(Enum("Opt")));
+		l = b.createBlock();
+		r = b.createBlock();
+		m = b.createBlock();
+		b.branch(cond, l, r);
+		b.select(l);
+		made = b.makeEnum("Opt", 1, [b.constInt(1), b.constInt(2)]);
+		b.arraySet(sink, b.constInt(0), made);
+		b.jump(m);
+		b.select(r);
+		var other = b.makeEnum("Opt", 0, []);
+		b.jump(m);
+		b.select(m);
+		merged = b.phi(Enum("Opt"), [{block: l.id, value: made}, {block: r.id, value: other}]);
+		b.returnValue(matchOpt(b, merged));
+		var outStored = runPass(b.finish("enumWebStored", I32, Ordinary), false);
+		expect(IrRows.count(outStored, IrOpcode.MakeEnum) == 2, "enum web with an escaping input must be preserved");
+		expect(IrRows.count(outStored, IrOpcode.EnumField) == 2, "enum web with an escaping input keeps its reads");
+
+		// 5. Passing the web value to a call escapes it.
+		var fCall = enumDiamond("enumWebCall", (b, e) -> b.call("consume", [e], I32));
+		expect(runPass(fCall, false) == fCall, "enum phi web passed to a call must be preserved");
+
+		// 6. Development mode keeps a web whose phi a debug binding names; release mode prunes the binding.
+		var db = new IrBuilder();
+		cond = db.argument("cond", Bool);
+		l = db.createBlock();
+		r = db.createBlock();
+		m = db.createBlock();
+		db.branch(cond, l, r);
+		db.select(l);
+		made = db.makeEnum("Opt", 1, [db.constInt(20), db.constInt(22)]);
+		db.jump(m);
+		db.select(r);
+		other = db.makeEnum("Opt", 0, []);
+		db.jump(m);
+		db.select(m);
+		merged = db.phi(Enum("Opt"), [{block: l.id, value: made}, {block: r.id, value: other}]);
+		db.returnValue(matchOpt(db, merged));
+		var anchor = compiler.core.SourceAnchor.file("test.hx");
+		var fBound = db.finish("enumWebBound", I32, Ordinary,
+			[{identity: "e", name: "e", value: merged, anchor: anchor, scopeStart: 0, scopeEnd: 1}]);
+		expect(runPass(fBound, true) == fBound, "dev mode must keep a debug-bound enum phi web");
+		var outBound = runPass(fBound, false);
+		expect(IrRows.count(outBound, IrOpcode.MakeEnum) == 0, "release mode must eliminate a debug-bound enum web");
+		expect(outBound.encodedBody().bindingCount() == 0, "release mode must prune the folded phi's binding");
+
+		// 7. A value-struct payload has no constant zero for the other constructor's input: the web is left whole.
+		var vb = new IrBuilder();
+		cond = vb.argument("cond", Bool);
+		var vec = vb.argument("vec", Obj("Vec"));
+		l = vb.createBlock();
+		r = vb.createBlock();
+		m = vb.createBlock();
+		vb.branch(cond, l, r);
+		vb.select(l);
+		var someVec = vb.makeEnum("VecOpt", 1, [vec]);
+		vb.jump(m);
+		vb.select(r);
+		var noVec = vb.makeEnum("VecOpt", 0, []);
+		vb.jump(m);
+		vb.select(m);
+		var vecMerged = vb.phi(Enum("VecOpt"), [{block: l.id, value: someVec}, {block: r.id, value: noVec}]);
+		vb.returnValue(vb.enumField(vecMerged, 1, 0, Obj("Vec")));
+		var fVec = vb.finish("enumWebValueStruct", Obj("Vec"), Ordinary);
+		expect(runPass(fVec, false) == fVec, "enum web with a value-struct payload must be preserved");
+
+		var program = makeProgram([outNull, outReturned, outStored, outBound]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		expect(interp.run("enumWebNull", [true]) == 3, "enum web with a null input result mismatch");
+		expect(interp.run("enumWebBound", [true]) == 42 && interp.run("enumWebBound", [false]) == -1,
+			"release-mode enum web result mismatch");
+	}
+
 	static function main():Void {
 		testSingleBlockObject();
 		testInheritedFields();
@@ -866,6 +1140,8 @@ class IrEscapeSroaMain {
 		testNullComparisonAndCastAliases();
 		testFixedCountArrayPush();
 		testLocalObjectPhiScalarization();
+		testEnumPhiWebs();
+		testEnumPhiWebsPreserved();
 		Sys.println("PASS: IrEscapeSroa eliminates non-escaping objects/enums/arrays, prunes release bindings, and preserves all escaping cases");
 	}
 }
