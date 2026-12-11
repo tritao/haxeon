@@ -112,7 +112,7 @@ class ProgramTypeEnv {
 	public var sharedPurityTables(default, null):Null<PurityInference> = null;
 
 	/** Gives the inference the program's purity was found with, whose tables `createLocalPurity` takes (`ProgramFacts.inference`). */
-	var programInference:Null<() -> PurityInference> = null;
+	var programInference:Null<() -> Null<PurityInference>> = null;
 
 	/** `--check-reuse`: the tables taken from `programInference` are compared with tables made from this session's declarations. */
 	var checkPurityTables = false;
@@ -390,7 +390,7 @@ class ProgramTypeEnv {
 	 * Takes the pure functions as already inferred, over the program this environment describes, and the tables of the inference
 	 * that found them (`ProgramFacts.inference`); `check` (`--check-reuse`) compares those with tables made from the declarations.
 	 */
-	public function usePureFunctions(known:Map<String, Bool>, @:escaping inference:() -> PurityInference,
+	public function usePureFunctions(known:Map<String, Bool>, @:escaping inference:Null<() -> Null<PurityInference>>,
 			check:Bool):Void {
 		sharedPurityTables = null;
 		programInference = inference;
