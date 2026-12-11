@@ -1,12 +1,12 @@
 package compiler.backend.wasm.gc;
 
-import compiler.backend.wasm.EnumStringDescriptors;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 

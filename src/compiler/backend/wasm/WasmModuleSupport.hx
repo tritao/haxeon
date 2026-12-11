@@ -18,6 +18,9 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModule.WasmDataSegment;
+import compiler.backend.wasm.runtime.WasmCAbi;
+import compiler.backend.wasm.runtime.WasmCryptoRuntime;
+import compiler.backend.wasm.runtime.WasmScalarAbi;
 
 typedef WasmClosureTypes = {
 	final staticType:Int;

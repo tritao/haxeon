@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
-import compiler.backend.wasm.WasmScalarAbi;
+import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.IrFunction;

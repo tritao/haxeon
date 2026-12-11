@@ -78,7 +78,7 @@ class TestMain {
 		for (compilerSource in [
 			"src/compiler/ffi/hxi/HxiHaxeEmitter.hx",
 			"src/compiler/ir/gen/IrGenerator.hx",
-			"src/compiler/backend/wasm/WasmFunctionLower.hx",
+			"src/compiler/backend/wasm/lower/WasmFunctionLower.hx",
 			"src/compiler/backend/wasm/WasmRepresentation.hx",
 			"src/compiler/types/typing/BodyTyper.hx",
 			"src/compiler/types/typing/TypeRepresentation.hx"

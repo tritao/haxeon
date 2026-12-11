@@ -21,9 +21,10 @@ import compiler.backend.wasm.WasmModule.WasmGlobal;
 import compiler.backend.wasm.WasmModule.WasmExport;
 import compiler.backend.wasm.WasmModule.WasmDataSegment;
 import compiler.backend.wasm.WasmModule.WasmCustomSection;
+import compiler.backend.wasm.incremental.WasmUnitCache;
 
 /** Encodes the small Wasm module model into standard WebAssembly binary format. */
-@:allow(compiler.backend.wasm.WasmUnitCache)
+@:allow(compiler.backend.wasm.incremental.WasmUnitCache)
 class WasmEncoder {
 	/** Export name of the module's exception tag. */
 	public static inline final EXCEPTION_TAG_EXPORT = "__haxeon_exception";

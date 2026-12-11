@@ -7,18 +7,18 @@ import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContract;
 import compiler.backend.MemoryContract.MemoryContractCodec;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
-import compiler.backend.wasm.WasmFunctionLower;
+import compiler.backend.wasm.lower.WasmFunctionLower;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmOpportunityCensus;
 import compiler.backend.wasm.gc.WasmGcRoots;
 import compiler.backend.wasm.WasmLayout;
-import compiler.backend.wasm.EnumStringDescriptors;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmPatch;
-import compiler.backend.wasm.WasmRuntimeLinker;
-import compiler.backend.wasm.WasmRuntimeNeutralProfile;
-import compiler.backend.wasm.WasmFuelMetering;
+import compiler.backend.wasm.incremental.WasmPatch;
+import compiler.backend.wasm.lower.WasmFuelMetering;
+import compiler.backend.wasm.runtime.WasmRuntimeLinker;
+import compiler.backend.wasm.runtime.WasmRuntimeNeutralProfile;
 import compiler.backend.wasm.linear.WasmLinearRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
 import compiler.backend.wasm.WasmTarget.WasmTargetConfig;
@@ -33,8 +33,18 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.verify.IrVerifier;
-import compiler.backend.wasm.WasmFlattenValueFields;
+import compiler.backend.wasm.lower.WasmFlattenValueFields;
 import compiler.backend.wasm.WasmValueLayout;
+import compiler.backend.wasm.incremental.WasmUnitCache;
+import compiler.backend.wasm.lower.WasmExceptionLowering;
+import compiler.backend.wasm.lower.WasmOptimizer;
+import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
+import compiler.backend.wasm.runtime.WasmCryptoRuntime;
+import compiler.backend.wasm.runtime.WasmDynamicCalls;
+import compiler.backend.wasm.runtime.WasmReflectionTable;
+import compiler.backend.wasm.runtime.WasmScalarAbi;
+import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
+import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
 
 /** Owns construction and lowering of a complete Linear32 Wasm module. */
 class WasmLinearModuleBuilder {
@@ -90,10 +100,10 @@ class WasmLinearModuleBuilder {
 	/** The runtime-neutral export a host reads after a trap; fuel does not meter it. */
 	var pendingExport = -1;
 	var closureAdapters:WasmLinearClosureAdapters;
-	var scalarAbi:compiler.backend.wasm.WasmScalarAbi;
-	var fieldLowering:compiler.backend.wasm.WasmFlattenValueFields;
+	var scalarAbi:WasmScalarAbi;
+	var fieldLowering:WasmFlattenValueFields;
 	var unitStore:Null<compiler.query.StoredBackendUnits>;
-	var unitCache:Null<compiler.backend.wasm.WasmUnitCache>;
+	var unitCache:Null<WasmUnitCache>;
 	final deferredCompaction:Map<Int, Bool> = [];
 
 	public function new(program:IrProgram, logicalProgram:IrProgram, enumDeclarations:Array<IrEnum>,
@@ -123,9 +133,9 @@ class WasmLinearModuleBuilder {
 		logical.keepFacts(program);
 		var boundaryExports = WasmModuleSupport.exportedFunctions(logical,
 			options.exports == null ? [] : options.exports),
-			boundaryPlan = new compiler.backend.wasm.WasmScalarAbi(logical, boundaryExports, true),
+			boundaryPlan = new WasmScalarAbi(logical, boundaryExports, true),
 			exportAdapters:Map<String, String> = [];
-		logical = compiler.backend.wasm.WasmScalarClosureEscapes.rewrite(logical, boundaryPlan.scalarClosures,
+		logical = WasmScalarClosureEscapes.rewrite(logical, boundaryPlan.scalarClosures,
 			boundaryExports, exportAdapters);
 		// Keep the inline-value Dynamic-boundary invariant while verifying the
 		// explicit closure adapters generated for this target.
@@ -187,7 +197,7 @@ class WasmLinearModuleBuilder {
 			for (name in boundaryExports)
 				exportAdapters.exists(name) ? exportAdapters.get(name) : name
 		],
-			abi = new compiler.backend.wasm.WasmScalarAbi(logical, exports, false,
+			abi = new WasmScalarAbi(logical, exports, false,
 				true),
 			scalar = abi.rewrite(),
 			fields = new WasmFlattenValueFields(scalar, name -> {
@@ -236,8 +246,8 @@ class WasmLinearModuleBuilder {
 		buildRuntime();
 		finishDeclarations();
 		if (unitStore != null) {
-			unitCache = new compiler.backend.wasm.WasmUnitCache(unitStore,
-				compiler.backend.wasm.WasmUnitCache.LINEAR_FORMAT, options, program, module, functions, globals,
+			unitCache = new WasmUnitCache(unitStore,
+				WasmUnitCache.LINEAR_FORMAT, options, program, module, functions, globals,
 				strings, methods, tableSlots, staticDataAddresses, closureTypes, [
 					allocator,
 					rootTop,
@@ -253,7 +263,7 @@ class WasmLinearModuleBuilder {
 		var gcRootMetadata = lowerFunctions();
 		publishMetadata(gcRootMetadata);
 		finalizeExports();
-		compiler.backend.wasm.WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
+		WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);
 		if (runtimeNeutral)
@@ -332,7 +342,7 @@ class WasmLinearModuleBuilder {
 		}
 		usedCNatives = WasmModuleSupport.reachableCNatives(program, reachable);
 		usedNatives = IrReachability.natives(program, reachable);
-		compiler.backend.wasm.WasmValueLaneRuntime.attach(program, reachable, usedNatives);
+		WasmValueLaneRuntime.attach(program, reachable, usedNatives);
 		stringifiableEnums = usedNatives.exists("__std_string") ? WasmModuleSupport.stringifiableEnums(program,
 			reachable) : [];
 		var enumStringDescriptors = new EnumStringDescriptors(program, stringifiableEnums, enumDeclarations);
@@ -502,7 +512,7 @@ class WasmLinearModuleBuilder {
 			linear.fuelChargeFunction = fuelChargeFunction;
 		}
 		linkRuntime();
-		compiler.backend.wasm.WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary,
+		WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary,
 			runtimeNeutral ? requiredFuelFunction() : null);
 		WasmLinearGc.build(linear);
 		allocator = WasmLinearAllocator.build(linear);
@@ -643,7 +653,7 @@ class WasmLinearModuleBuilder {
 			}
 		});
 		WasmLinearGc.wrapRuntimeFunctions(linear, linear.runtimePositions);
-		compiler.backend.wasm.WasmTypedInterfaceTables.lower(module, functions, tableSlots);
+		WasmTypedInterfaceTables.lower(module, functions, tableSlots);
 		return metadata;
 	}
 

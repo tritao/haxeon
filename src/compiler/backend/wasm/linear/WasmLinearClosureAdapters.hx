@@ -3,11 +3,11 @@ import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeTools;
 
-import compiler.backend.wasm.WasmDynamicCalls;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.model.Ir.IrProgram;

@@ -1,12 +1,12 @@
 package compiler.backend.wasm.linear;
 
-import compiler.backend.wasm.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.lower.WasmFunctionBuilder;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.passes.values.IrValueLaneRuntime;

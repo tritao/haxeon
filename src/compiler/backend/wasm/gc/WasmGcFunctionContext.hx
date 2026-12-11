@@ -18,7 +18,7 @@ class WasmGcFunctionContext {
 	public final functionStringConstants:Map<Int, String> = [];
 	public final functionTypeConstants:Map<Int, IrType> = [];
 	public final scalarResults:Map<Int, Array<Int>> = [];
-	public final scalarLocals:compiler.backend.wasm.WasmScalarLocals;
+	public final scalarLocals:compiler.backend.wasm.lower.WasmScalarLocals;
 
 	public function new(gc:WasmGcContext, body:Null<IrBody>, exceptionTag:Null<Int>,
 			@:escaping allocateLocal:WasmValueType->Int) {
@@ -26,7 +26,7 @@ class WasmGcFunctionContext {
 		this.body = body;
 		this.exceptionTag = exceptionTag;
 		this.allocateLocal = allocateLocal;
-		scalarLocals = new compiler.backend.wasm.WasmScalarLocals(gc.plan.inlineValueFields ? body : null,
+		scalarLocals = new compiler.backend.wasm.lower.WasmScalarLocals(gc.plan.inlineValueFields ? body : null,
 			gc.plan.values.isValue, gc.plan.physicalFields, gc.plan.valueType, allocateLocal);
 
 		if (body != null)

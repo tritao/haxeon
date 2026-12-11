@@ -4,9 +4,9 @@ import compiler.core.Maps;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
-import compiler.backend.wasm.WasmScalarClosureEscapes;
+import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
 import compiler.backend.wasm.WasmValueLayout;
-import compiler.backend.wasm.WasmFlattenValueFields;
+import compiler.backend.wasm.lower.WasmFlattenValueFields;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContractCodec;
 import compiler.ir.model.IrBody;
@@ -23,11 +23,11 @@ import compiler.ir.verify.IrVerifier;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
-import compiler.backend.wasm.EnumStringDescriptors;
-import compiler.backend.wasm.WasmFunctionLower;
+import compiler.backend.wasm.lower.WasmFunctionLower;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmOpportunityCensus;
-import compiler.backend.wasm.WasmExceptionLowering;
+import compiler.backend.wasm.lower.WasmExceptionLowering;
 import compiler.backend.wasm.gc.WasmGcMaps;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
 import compiler.backend.wasm.gc.WasmGcContext;
@@ -35,18 +35,25 @@ import compiler.backend.wasm.gc.WasmGcFunctionContext;
 import compiler.backend.wasm.gc.WasmGcInterop;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
-import compiler.backend.wasm.WasmFmod;
+import compiler.backend.wasm.runtime.WasmFmod;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmPatch;
+import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.backend.wasm.gc.WasmGcRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
-import compiler.backend.wasm.WasmCAbi;
+import compiler.backend.wasm.runtime.WasmCAbi;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmModule.WasmDataSegment;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.runtime.RuntimeType;
+import compiler.backend.wasm.incremental.WasmUnitCache;
+import compiler.backend.wasm.lower.WasmOptimizer;
+import compiler.backend.wasm.runtime.WasmCryptoRuntime;
+import compiler.backend.wasm.runtime.WasmReflectionTable;
+import compiler.backend.wasm.runtime.WasmScalarAbi;
+import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
+import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
 
 /** Owns construction and lowering of a complete Wasm GC module. */
 class WasmGcModuleBuilder {
@@ -152,7 +159,7 @@ class WasmGcModuleBuilder {
 					}
 			}
 
-		compiler.backend.wasm.WasmValueLaneRuntime.attach(program, reachable, usedNatives);
+		WasmValueLaneRuntime.attach(program, reachable, usedNatives);
 
 		var stringifiableEnums:Map<String, Bool> = usedNatives.exists("__std_string")
 			? WasmModuleSupport.stringifiableEnums(program, reachable) : [];
@@ -215,7 +222,7 @@ class WasmGcModuleBuilder {
 				if (reflection != null)
 					functions.set(native.name, reflection);
 			}
-		compiler.backend.wasm.WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary);
+		WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary);
 		// Reserved once every import exists and before the runtime helpers are lowered, so they all call it; its body
 		// needs every class's toString index and is defined later.
 		if (usedNatives.exists("__std_string"))
@@ -344,8 +351,8 @@ class WasmGcModuleBuilder {
 						methods:object.methods
 				}]);
 		var scalarScratch = new compiler.ir.model.IrPassScratch();
-		var unitCache = unitStore == null ? null : new compiler.backend.wasm.WasmUnitCache(unitStore,
-			compiler.backend.wasm.WasmUnitCache.GC_FORMAT, options, program, module, gcContext.functions,
+		var unitCache = unitStore == null ? null : new WasmUnitCache(unitStore,
+			WasmUnitCache.GC_FORMAT, options, program, module, gcContext.functions,
 			gcContext.globals, [], gcContext.methods, tableSlots, staticData.addresses, closureTypes, [
 				exceptionTag == null ? -1 : exceptionTag,
 				plan.objectRootTypeIndex,
@@ -393,7 +400,7 @@ class WasmGcModuleBuilder {
 				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
 			}
 		}
-		compiler.backend.wasm.WasmTypedInterfaceTables.lower(module, functions, tableSlots, plan.objectRootTypeIndex);
+		WasmTypedInterfaceTables.lower(module, functions, tableSlots, plan.objectRootTypeIndex);
 		// Only a patch replaces table entries from outside; a release module keeps its table to itself.
 		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
 		if (options.developmentMetadata != false) {
@@ -421,7 +428,7 @@ class WasmGcModuleBuilder {
 				throw new InternalError('Wasm GC export "$exported" is not a reachable function');
 			module.exports.push({name: exported, functionIndex: exportIndex});
 		}
-		compiler.backend.wasm.WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
+		WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
 		// The legacy form stays available for engines without try_table, such as WAMR's interpreter.
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);
@@ -954,7 +961,7 @@ class WasmGcModuleBuilder {
 			return true;
 		if (name == "__value_iterator_new" || name == "__value_iterator_array" || name == "__value_iterator_advance")
 			return true;
-		if (WasmGcValueArrays.supports(name) || compiler.backend.wasm.WasmFunctionLower.isInt64Native(name))
+		if (WasmGcValueArrays.supports(name) || WasmFunctionLower.isInt64Native(name))
 			return true;
 		if (WasmModuleSupport.mapNativeParts(name) != null || RuntimeType.walkOperation(name) != null
 			|| IrArrayNatives.parse(name) != null
@@ -1217,7 +1224,7 @@ class WasmGcModuleBuilder {
 	static function addGcCNativeImports(module:WasmModule, functions:Map<String, Int>, program:IrProgram,
 			used:Map<String, Bool>):Void {
 		for (native in program.cNatives) {
-			if (!used.exists(native.name) || native.library == compiler.backend.wasm.WasmCryptoRuntime.LIBRARY)
+			if (!used.exists(native.name) || native.library == WasmCryptoRuntime.LIBRARY)
 				continue;
 			var parameters:Array<WasmValueType> = [];
 			if (isGcPointerRelease(program, native))

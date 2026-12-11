@@ -8,7 +8,7 @@ import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.WasmRuntimeFailure;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
@@ -42,7 +42,7 @@ class WasmGcValueArrays {
 		var fail = failures(gc, WasmModuleSupport.hasExceptions(program)), dynamicStore = false, dynamicInsert = false;
 		WasmGcLaneStorage.register(module, functions, plan, program, fail);
 		for (native in program.natives) if (used.exists(native.name)
-			&& compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
+			&& compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)) {
 			if (native.name == "__array_set_any") dynamicStore = true;
 			// A push inserts at the end: a store stays inside the array.
 			if (native.name == "__array_push_any" || native.name == "__array_insert_any"
@@ -68,7 +68,7 @@ class WasmGcValueArrays {
 			break;
 		}
 		for (native in program.natives) if (used.exists(native.name) && supports(native.symbol)) {
-			if (compiler.backend.wasm.WasmValueLaneRuntime.bind(functions, native)) continue;
+			if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.bind(functions, native)) continue;
 			if (plan.valueArrayWrapperTypeIndex < 0) throw new InternalError("Missing Wasm GC value-array type plan");
 			var fn = switch native.symbol {
 				case "__value_array_alloc": allocate(plan, native, fail);

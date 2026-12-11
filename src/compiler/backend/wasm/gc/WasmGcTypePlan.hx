@@ -24,9 +24,13 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmRefType;
 import compiler.backend.wasm.WasmTypes.WasmStorageType;
 import compiler.backend.wasm.WasmTypes.WasmSubtype;
-import compiler.backend.wasm.WasmNumberBoxes;
+import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.backend.wasm.WasmTypes.WasmTypeGroup;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.runtime.WasmReflectionTable;
+import compiler.backend.wasm.runtime.WasmScalarAbi.WasmScalarSignature;
+import compiler.backend.wasm.runtime.WasmScalarAbi.WasmScalarVirtual;
+import compiler.backend.wasm.runtime.WasmScalarAbi;
 
 typedef WasmGcArrayTypePlan = {
 	final wrapperTypeIndex:Int;
@@ -47,9 +51,9 @@ typedef WasmGcMapTypePlan = {
 class WasmGcTypePlan {
 	public final program:IrProgram;
 	public final runtimeTypeIds:compiler.backend.wasm.WasmTypeIdPlan;
-	public final scalarSignatures:Map<String, WasmScalarAbi.WasmScalarSignature>;
+	public final scalarSignatures:Map<String, WasmScalarSignature>;
 	public final scalarClosures:Map<String, Bool>;
-	public final scalarVirtuals:Map<String, WasmScalarAbi.WasmScalarVirtual>;
+	public final scalarVirtuals:Map<String, WasmScalarVirtual>;
 	/** Recursive scalar leaves for value locals, signatures and inline holder fields. */
 	public final values:WasmValueLayout;
 	public final typeGroups:Array<WasmTypeGroup>;
@@ -146,8 +150,8 @@ class WasmGcTypePlan {
 	final plannedFunctionTypes:Map<String, WasmFunctionType> = [];
 
 	public function new(program:IrProgram, inlineValueFields = false,
-			?scalarSignatures:Map<String, WasmScalarAbi.WasmScalarSignature>,
-			?scalarClosures:Map<String, Bool>, ?scalarVirtuals:Map<String, WasmScalarAbi.WasmScalarVirtual>) {
+			?scalarSignatures:Map<String, WasmScalarSignature>,
+			?scalarClosures:Map<String, Bool>, ?scalarVirtuals:Map<String, WasmScalarVirtual>) {
 		this.program = program;
 		this.runtimeTypeIds = compiler.backend.wasm.WasmTypeIdPlan.forProgram(program);
 		this.scalarSignatures = scalarSignatures == null ? [] : scalarSignatures;
@@ -345,13 +349,13 @@ class WasmGcTypePlan {
 		}) ? [] : scalarValueTypes(result)};
 	}
 
-	public function scalarSignatureType(signature:WasmScalarAbi.WasmScalarSignature):WasmFunctionType {
+	public function scalarSignatureType(signature:WasmScalarSignature):WasmFunctionType {
 		var parameters:Array<WasmValueType> = [];
 		for (argument in signature.arguments) for (part in scalarValueTypes(argument)) parameters.push(part);
 		return {parameters: parameters, results: scalarResultTypes(signature)};
 	}
 
-	public function scalarResultTypes(signature:WasmScalarAbi.WasmScalarSignature):Array<WasmValueType> {
+	public function scalarResultTypes(signature:WasmScalarSignature):Array<WasmValueType> {
 		var result:Array<WasmValueType> = [];
 		if (signature.mutatesReceiver) for (part in scalarValueTypes(signature.arguments[0])) result.push(part);
 		if ((switch (signature.result) {

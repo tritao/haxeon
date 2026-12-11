@@ -216,7 +216,7 @@ class SessionState {
 	public var storedWasmUnits(default, null):compiler.query.StoredBackendUnits;
 
 	/** Persisted build-level Wasm manifest (`wasm-manifest`), loaded lazily only when the Wasm backend runs. */
-	public var storedWasmManifest(default, null):compiler.backend.wasm.StoredWasmManifest;
+	public var storedWasmManifest(default, null):compiler.backend.wasm.incremental.StoredWasmManifest;
 
 	/** What the builds are made from, as the database's inputs (`BuildInputs`). */
 	public var inputs(default, null):BuildInputs;
@@ -562,7 +562,7 @@ class SessionState {
 			storedHlcUnits = queries.register(new compiler.query.StoredBackendUnits("hlc-units", true));
 			storedHlcManifest = queries.register(new compiler.backend.c.StoredHlcManifest(functions));
 			storedWasmUnits = queries.register(new compiler.query.StoredBackendUnits("wasm-units", true));
-			storedWasmManifest = queries.register(new compiler.backend.wasm.StoredWasmManifest(functions));
+			storedWasmManifest = queries.register(new compiler.backend.wasm.incremental.StoredWasmManifest(functions));
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;

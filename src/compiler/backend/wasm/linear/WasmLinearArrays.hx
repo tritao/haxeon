@@ -3,13 +3,13 @@ package compiler.backend.wasm.linear;
 import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
-import compiler.backend.wasm.WasmRuntimeFailure;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
-import compiler.backend.wasm.WasmFunctionBuilder.WasmLocalRef;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 
 class WasmLinearArrays {
 	/** The Wasm value an element of storage type `element` is held in. */

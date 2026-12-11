@@ -7,6 +7,7 @@ import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 
 typedef WasmFunctionRepresentationContext = {
 	final allocateLocal:WasmValueType->Int;

@@ -3,10 +3,10 @@ package compiler.backend.wasm.linear;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrType;
-import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.WasmRuntimeFailure;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 
@@ -29,7 +29,7 @@ class WasmLinearValueArrays {
 			break;
 		}
 		for (native in context.program.natives) if (used.exists(native.name) && supports(native.symbol)) {
-			if (compiler.backend.wasm.WasmValueLaneRuntime.bind(context.functions, native)) continue;
+			if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.bind(context.functions, native)) continue;
 			var fn = native.symbol == "__value_array_retype" ? retype(context.module, native, retypeAllocator,
 				failure) : build(context.module, native, failure, context.allocatorFunction);
 			if (native.symbol != "__value_array_alloc" && native.symbol != "__value_array_retype") {

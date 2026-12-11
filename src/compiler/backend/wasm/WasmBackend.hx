@@ -10,17 +10,18 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.backend.wasm.IrNullableErasure;
+import compiler.backend.wasm.lower.IrNullableErasure;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.pipeline.IrStage;
 import compiler.ir.pipeline.IrStage.IrStageList;
 import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-import compiler.backend.wasm.WasmPatch.WasmPatchArtifact;
-import compiler.backend.wasm.WasmPatch.WasmPatchState;
-import compiler.backend.wasm.WasmPatch;
+import compiler.backend.wasm.incremental.WasmPatch.WasmPatchArtifact;
+import compiler.backend.wasm.incremental.WasmPatch.WasmPatchState;
+import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.backend.wasm.gc.WasmGcModuleBuilder;
 import compiler.backend.wasm.linear.WasmLinearModuleBuilder;
+import compiler.backend.wasm.runtime.WasmDynamicCalls;
 
 /** First self-hosted Wasm backend: scalar lowering with explicit CFG fallback. */
 class WasmBackend implements Backend {

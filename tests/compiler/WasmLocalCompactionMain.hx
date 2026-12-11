@@ -2,10 +2,10 @@ import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmOptimizer;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.lower.WasmOptimizer;
 
 /**
  * Local compaction preserves live values, keeps trapping computations, and keeps a value on the stack only across

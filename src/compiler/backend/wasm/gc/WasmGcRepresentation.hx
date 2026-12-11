@@ -1,6 +1,6 @@
 package compiler.backend.wasm.gc;
 
-import compiler.backend.wasm.WasmNumberBoxes;
+import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrBody;
@@ -16,9 +16,9 @@ import compiler.ir.model.IrFunction;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.WasmRuntimeFailure;
-import compiler.backend.wasm.EnumStringDescriptors;
-import compiler.backend.wasm.WasmDynamicCalls;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
+import compiler.backend.wasm.runtime.WasmDynamicCalls;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmRepresentation.WasmAggregateRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmCallRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmFunctionRepresentationContext;
@@ -30,6 +30,11 @@ import compiler.backend.wasm.gc.WasmGcContext;
 import compiler.backend.wasm.gc.WasmGcFunctionContext;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
 import compiler.core.StdlibNames;
+import compiler.backend.wasm.lower.WasmScalarLocals.WasmScalarLocal;
+import compiler.backend.wasm.lower.WasmScalarLocals;
+import compiler.backend.wasm.runtime.WasmScalarAbi;
+import compiler.backend.wasm.runtime.WasmUtf16Strings.Utf8String;
+import compiler.backend.wasm.runtime.WasmUtf16Strings;
 
 /** Native Wasm GC representation: engine references and declared struct/array fields. */
 class WasmGcRepresentation implements WasmValueRepresentation implements WasmAggregateRepresentation implements WasmCallRepresentation implements WasmModelRepresentation {
@@ -548,7 +553,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		};
 	}
 
-	static function scalarFieldLocal(candidate:compiler.backend.wasm.WasmScalarLocals.WasmScalarLocal,
+	static function scalarFieldLocal(candidate:WasmScalarLocal,
 			name:String):Int {
 		var local = candidate.fields.get(name);
 		if (local == null)
@@ -3741,7 +3746,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				default: true;
 			}))
 				throw new InternalError("Invalid Wasm GC string length signature");
-			return compiler.backend.wasm.WasmUtf16Strings.length(utf8String(argumentLocals[0]),
+			return WasmUtf16Strings.length(utf8String(argumentLocals[0]),
 				() -> allocateLocal(I32),
 				outputLocal);
 		}
@@ -6061,13 +6066,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default: true;
 		}))
 			throw new InternalError("Invalid Wasm GC string charCodeAt signature");
-		return compiler.backend.wasm.WasmUtf16Strings.charCodeAt(utf8String(argumentLocals[0]),
+		return WasmUtf16Strings.charCodeAt(utf8String(argumentLocals[0]),
 			() -> allocateLocal(I32),
 			argumentLocals[1], destination);
 	}
 
 	/** The string in local `source` for WasmUtf16Strings, with the count of UTF-16 units its last field holds. */
-	function utf8String(source:Int):compiler.backend.wasm.WasmUtf16Strings.Utf8String
+	function utf8String(source:Int):Utf8String
 		return {
 			byteLength: stringByteLength(source),
 			byteAt: index -> stringByteAt(source, index),
@@ -6080,7 +6085,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	 */
 	function countUnits(target:Int, ?asciiSource:Int):Array<WasmInstruction> {
 		var units = allocateLocal(I32),
-			body = compiler.backend.wasm.WasmUtf16Strings.count(stringByteLength(target),
+			body = WasmUtf16Strings.count(stringByteLength(target),
 				index -> stringByteAt(target, index), () -> allocateLocal(I32), units);
 		if (asciiSource != null)
 			body = [
@@ -6177,7 +6182,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			valueLength = allocateLocal(I32),
 			start = allocateLocal(I32),
 			end = allocateLocal(I32),
-			body:Array<WasmInstruction> = compiler.backend.wasm.WasmUtf16Strings.length(utf8String(valueLocal),
+			body:Array<WasmInstruction> = WasmUtf16Strings.length(utf8String(valueLocal),
 				() -> allocateLocal(I32), valueLength)
 				.concat([
 					I32Const(0),
@@ -6480,7 +6485,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32Eqz,
 			I32And,
 			If(null)
-		].concat(compiler.backend.wasm.WasmUtf16Strings.indexOf(utf8String(value), utf8String(needle),
+		].concat(WasmUtf16Strings.indexOf(utf8String(value), utf8String(needle),
 			() -> allocateLocal(I32), start, reverse, destination))
 			.concat([End]);
 	}
@@ -6488,7 +6493,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function stringSubstring(valueLocal:Int, startArgument:Int, endArgument:Int,
 			destination:Int):Array<WasmInstruction> {
 		var storage = allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)}));
-		return compiler.backend.wasm.WasmUtf16Strings.substring(utf8String(valueLocal), () -> allocateLocal(I32),
+		return WasmUtf16Strings.substring(utf8String(valueLocal), () -> allocateLocal(I32),
 			startArgument, endArgument, size -> [
 				LocalGet(size),
 				ArrayNewDefault(plan.byteArrayTypeIndex),

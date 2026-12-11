@@ -1,9 +1,9 @@
 package compiler.backend.wasm.gc;
 
-import compiler.backend.wasm.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.lower.WasmFunctionBuilder;
 
 /** Scalar storage ranges: whole words in the middle, byte accesses only at unaligned ends. */
 class WasmGcScalarRange {

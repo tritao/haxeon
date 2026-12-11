@@ -4,7 +4,7 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;

@@ -1,12 +1,12 @@
 import compiler.CompileOptions;
 import compiler.backend.Backend.BackendTarget;
-import compiler.backend.wasm.EnumStringDescriptors;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes;
 import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrPosition;
 

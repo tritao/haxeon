@@ -1,9 +1,9 @@
 package compiler.backend.wasm.linear;
 
-import compiler.backend.wasm.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmReflectionTable;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.lower.WasmFunctionBuilder;
+import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.ir.model.Ir.IrNative;
 
 /**
