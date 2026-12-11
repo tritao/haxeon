@@ -434,15 +434,8 @@ internal class LayoutTransaction {
 		record.ref.compositeRevision = node.compositeRevision;
 	}
 
-	/**
-	 * Writes `value`, whose UTF-8 takes `length` bytes, as UTF-8 at `at`. ASCII is copied unit by unit, which reads each
-	 * in place on every target; other text goes code point by code point.
-	 */
+	/** Writes `value`, whose UTF-8 takes `length` bytes, as UTF-8 at `at`. */
 	static function writeText(value:String, length:Int, at:RawPtr<UInt8>):Void {
-		if (length == value.length) {
-			for (index in 0...length) at.byteOffset(index).store(cast value.charCodeAt(index));
-			return;
-		}
 		var written = 0;
 		for (code in value.codePoints()) {
 			var width = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;

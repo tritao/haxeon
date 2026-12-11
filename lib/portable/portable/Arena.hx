@@ -7,9 +7,16 @@ package portable;
  */
 typedef Arena = std.memory.Arena;
 
+/** Saved position of a `portable.Arena`, passed to `restore`. */
 typedef ArenaMark = std.memory.Arena.ArenaMark;
+
+/** Byte view allocated from a `portable.Arena`. */
 typedef ArenaBytes = std.memory.Arena.ArenaBytes;
+
+/** 32-bit integer view allocated from a `portable.Arena`. */
 typedef ArenaInts = std.memory.Arena.ArenaInts;
+
+/** 64-bit float view allocated from a `portable.Arena`. */
 typedef ArenaFloats = std.memory.Arena.ArenaFloats;
 #else
 import haxe.io.Bytes;
