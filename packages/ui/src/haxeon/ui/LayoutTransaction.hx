@@ -172,8 +172,11 @@ internal class LayoutTransaction {
 	var encodeStamp:Int = 0;
 	var nodeCount:Int = 0;
 	final removedIds:Array<Int> = [];
-	/** The nodes whose IDs the patch removes, which NativeKit no longer has once it is committed. */
-	final removedNodes:Array<LayoutNode> = [];
+	/**
+	 * The submitted nodes whose records NativeKit no longer holds once the patch is committed: those whose IDs it removes,
+	 * and those whose IDs another node admitted in their place now has.
+	 */
+	final unsubmitted:Array<LayoutNode> = [];
 	/** The parents whose child lists the payload carries. */
 	final changedParents:Array<LayoutNode> = [];
 	/** Of those, the ones in the tree before, whose removal records and replaced nodes name what left. */
@@ -186,15 +189,17 @@ internal class LayoutTransaction {
 	var solver:Null<haxeon.ui.layout.LayoutSolver> = null;
 
 	/**
-	 * The submitted tree, as the last commit left it: its nodes by ID, which NativeKit keys them by, its root and its
-	 * node count. A node built again in the place of a submitted one replaces it here when the patch carrying it
-	 * commits.
+	 * The submitted tree, as the last commit left it: its nodes are those carrying `generation`
+	 * (`LayoutNode.submittedGeneration`), and here are its root and its node count. A full commit starts a new
+	 * generation, so nodes of a tree submitted before are not taken for submitted after. Generations are unique across
+	 * transactions, so a transaction never takes another's nodes for its own.
 	 */
-	final submittedById:Map<Int, LayoutNode> = new Map();
+	static var generations:Int = 0;
+	var generation:Int = ++generations;
 	var submittedRoot:Int = 0;
 	var submittedRootNode:Null<LayoutNode> = null;
 	var submittedCount:Int = 0;
-	/** The replacements this patch met, which take their predecessors' places in `submittedById` on commit. */
+	/** The replacements this patch met, which take their predecessors' places as submitted on commit. */
 	final replacements:Array<LayoutNode> = [];
 	/** Whether the last encode was a full one, and its root. */
 	var encodedFull:Bool = false;
@@ -214,11 +219,17 @@ internal class LayoutTransaction {
 
 	/** Acknowledge only a successful native submit; encoding or a failed submit does not advance the base. */
 	public function commit():Void {
-		if (encodedFull) submittedById.clear();
-		for (id in removedIds) submittedById.remove(id);
-		for (index in 0...nodeCount) submittedById.set(nodes[index].id, nodes[index]);
-		for (node in replacements) submittedById.set(node.id, node);
-		removedNodes.truncate(0);
+		if (encodedFull) generation = ++generations;
+		else {
+			for (node in unsubmitted) node.submittedGeneration = 0;
+			for (node in replacements) {
+				var previous = node.replaced;
+				if (previous != null && previous.submittedGeneration == generation) previous.submittedGeneration = 0;
+			}
+		}
+		for (index in 0...nodeCount) nodes[index].submittedGeneration = generation;
+		for (node in replacements) node.submittedGeneration = generation;
+		unsubmitted.truncate(0);
 		replacements.truncate(0);
 		var root = encodedRoot;
 		submittedRootNode = root;
@@ -226,9 +237,19 @@ internal class LayoutTransaction {
 		submittedCount = treeCount;
 	}
 
-	/** Whether NativeKit has a node of `node`'s ID, as sent by this transaction's commits. */
+	/**
+	 * The node whose record NativeKit holds for `node`'s ID, as this transaction's commits sent it, when that is `node`
+	 * or the node it replaced; else null. Another object of a submitted node's ID, built without adopting it, is not
+	 * taken for it: it is admitted as new, and found to have taken the submitted node's place when that node leaves.
+	 */
+	function submittedOf(node:LayoutNode):Null<LayoutNode> {
+		if (node.submittedGeneration == generation) return node;
+		var previous = node.replaced;
+		return previous != null && previous.submittedGeneration == generation ? previous : null;
+	}
+
 	inline function known(node:LayoutNode):Bool
-		return submittedById.exists(node.id);
+		return submittedOf(node) != null;
 
 	public function new() {}
 
@@ -293,7 +314,7 @@ internal class LayoutTransaction {
 		textUsed = 0;
 		treeIndex.clear();
 		removedIds.truncate(0);
-		removedNodes.truncate(0);
+		unsubmitted.truncate(0);
 		replacements.truncate(0);
 		changedParents.truncate(0);
 		keptParents.truncate(0);
@@ -454,21 +475,19 @@ internal class LayoutTransaction {
 			if (removed != null) for (child in removed) leave(child);
 			leaveReplaced(parent.replaced);
 		}
+		// Another root leaves; so does a root of the same ID that a root admitted in its place took the place of.
 		var previousRoot = submittedRootNode;
-		if (rootChanged && previousRoot != null) leave(previousRoot);
+		if (previousRoot != null) leave(previousRoot);
 		treeCount = submittedCount + addedCount - removedIds.length;
 	}
 
 	/**
-	 * Writes what `node`'s marks show, a node NativeKit has one of its ID of, and descends to its marked children and to
-	 * the replacements below. Built in the place of a submitted node that nothing adopted (one that left the tree in an
-	 * earlier pass of this frame and came back), it adopts it here.
+	 * Writes what `node`'s marks show, a node submitted or one replacing a submitted node, and descends to its marked
+	 * children and to the replacements below.
 	 */
 	function descend(node:LayoutNode):Void {
 		// It is in the tree: a parent it left (a tooltip lifted into an overlay) must not also remove it.
 		meet(node);
-		var submitted = submittedById.get(node.id);
-		if (submitted != null && submitted != node) node.adoptSubmitted(submitted);
 		if (node.replaced != null) {
 			node.settleReplacement();
 			replacements.push(node);
@@ -496,10 +515,14 @@ internal class LayoutTransaction {
 		node.encodeStamp = encodeStamp;
 	}
 
-	/** Appends `node`, which NativeKit does not have, with its subtree, descending to nodes it has moved into it. */
+	/**
+	 * Appends `node`, which is not submitted, with its subtree, descending to submitted nodes it has moved into it. Its
+	 * ID counts as added until a submitted node of it is found to have left (`leave`); `addedIds` keeps where its record
+	 * is.
+	 */
 	function admit(node:LayoutNode):Void {
 		if (addedIds.get(node.id) >= 0) return;
-		addedIds.set(node.id, 0);
+		addedIds.set(node.id, nodeCount);
 		addedCount++;
 		appendChanged(node);
 		if (node.children.length > 0) {
@@ -514,17 +537,33 @@ internal class LayoutTransaction {
 	}
 
 	/**
-	 * Removes `node`, a node that was in the tree, unless it still is or another node of its ID took its place (which
-	 * accounts for its children itself); and looks the same way at the nodes that were below it.
+	 * Removes `node`, a node that was in the tree, unless it still is or another node of its ID took its place, and looks
+	 * the same way at the nodes that were below it. A replacement accounts for the children of the node it replaced
+	 * itself. A node admitted in its place, as new, does not: it updates the record of the ID instead of adding one and
+	 * sends its child list, and the submitted node's children it does not have leave.
 	 */
 	function leave(node:LayoutNode):Void {
 		if (node.encodeStamp == encodeStamp || node.encodeStamp == -encodeStamp) return;
 		node.encodeStamp = -encodeStamp;
-		if (treeIndex.get(node.id) >= 0) return;
-		if (known(node) && removedSet.get(node.id) < 0) {
-			removedSet.set(node.id, 0);
-			removedIds.push(node.id);
-			removedNodes.push(node);
+		var submitted = submittedOf(node);
+		var id = node.id;
+		if (treeIndex.get(id) >= 0) {
+			var added = addedIds.get(id);
+			if (added < 0) return;
+			if (submitted != null && removedSet.get(id) < 0) {
+				removedSet.set(id, 0);
+				unsubmitted.push(submitted);
+				addedCount--;
+				var standIn = nodes[added];
+				if (parentIds.get(id) < 0) {
+					parentIds.set(id, 0);
+					changedParents.push(standIn);
+				}
+			}
+		} else if (submitted != null && removedSet.get(id) < 0) {
+			removedSet.set(id, 0);
+			removedIds.push(id);
+			unsubmitted.push(submitted);
 		}
 		for (child in node.children) leave(child);
 		var removed = node.removedChildren;

@@ -108,6 +108,14 @@ class LayoutNode {
 	/** Set by LayoutTransaction to the encode that last visited this node, so duplicates are found without a lookup table. */
 	@:allow(haxeon.ui.LayoutTransaction)
 	var encodeStamp:Int;
+	/**
+	 * The generation of the transaction whose commits NativeKit holds this node's record from, or 0. A transaction's
+	 * nodes are those carrying its current generation, one per ID: the record of an ID NativeKit has belongs to that one
+	 * object and no other, so the transaction keeps no table of them. A node is published by one session at a time,
+	 * as its layout box is laid out by one solver.
+	 */
+	@:allow(haxeon.ui.LayoutTransaction)
+	var submittedGeneration:Int = 0;
 	/** The layout state its session's solver keeps for it (ADR 0011, section 6). */
 	@:allow(haxeon.ui.layout.LayoutSolver)
 	var layoutBox:Null<haxeon.ui.layout.LayoutSolver.LayoutBox> = null;
@@ -194,17 +202,6 @@ class LayoutNode {
 			layoutBox = box;
 			previous.layoutBox = null;
 		}
-	}
-
-	/**
-	 * Takes the place of `submitted`, the node of this ID NativeKit has: when this node replaces another that was never
-	 * sent (built and replaced again before a publish), the link moves to the one that was, which is what the marks and
-	 * the removals compare against.
-	 */
-	@:allow(haxeon.ui.LayoutTransaction)
-	function adoptSubmitted(submitted:LayoutNode):Void {
-		if (replaced == null) adopt(submitted);
-		else if (replaced != submitted && submitted.id == id) replaced = submitted;
 	}
 
 	/**
