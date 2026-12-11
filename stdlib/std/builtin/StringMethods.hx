@@ -1,5 +1,6 @@
 package std.builtin;
 
+import runtime.memory.Span;
 import std.text.Storage;
 import std.text.TextIndex;
 import std.text.TextIterators.CodePointIterator;
@@ -238,6 +239,14 @@ class StringMethods {
 	/** `text.byteLength()`: how many bytes `text` takes as UTF-8. */
 	public static function byteLength(text:String):Int
 		return Storage.byteLength(text);
+
+	/**
+		`text.writeUtf8(into, offset)`: writes the UTF-8 of `text` into `into` from `offset` (its start when omitted) and
+		returns how many bytes it took, `text.byteLength()`, without allocating: for filling a buffer native code reads.
+		When the bytes do not fit it raises an out-of-bounds error, and what it wrote before is unspecified.
+	**/
+	public static inline function writeUtf8(text:String, @:scoped into:Span<UInt8>, offset:Int = 0):Int
+		return Storage.writeUtf8(text, into, offset);
 
 	/** `text.codePointCount()`: how many code points `text` holds. */
 	public static function codePointCount(text:String):Int {

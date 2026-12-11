@@ -64,6 +64,8 @@ that confusion enters.
    - **`text.codePoints()`:** Unicode scalars as `Int`.
    - **`text.indices()`:** the `TextIndex` of each code point.
    - **`text.utf8Bytes()`:** the UTF-8 bytes. The bytes are not copied after step 4.
+   - **`text.writeUtf8(into, ?offset)`:** the UTF-8 bytes written into a `Span<UInt8>` (a buffer native code reads),
+     answering how many; it allocates nothing on any target.
    - **`text.utf16Units()`:** UTF-16 units, only for the edges that need them (LSP, Windows).
    - **`text.graphemes()`:** user-perceived characters as substrings. This comes with the Unicode tables (step 2).
 

@@ -16,8 +16,8 @@ import std.RuntimeErrorKind;
 	block `owner` starts.
 
 	Every target has spans: HashLink reads an element with `vspan`, both Wasm backends with the same unsigned check and a
-	load from linear memory. `at`, `slice` and `toArray` are `SpanMethods`. `NativeSpan` is a span whose reads also check
-	that native code has not closed its memory.
+	load from linear memory. `at`, `set`, `slice` and `toArray` are `SpanMethods`. `NativeSpan` is a span whose reads also
+	check that native code has not closed its memory.
 
 	A parameter marked `@:scoped` borrows its span only for the call: the function may read, slice and copy it and pass it
 	to another `@:scoped` parameter, but the compiler rejects every use that could keep it past the call (E1036). A
@@ -52,10 +52,11 @@ class Span<T> {
 }
 
 /**
-	The span methods that need the element's layout: `span.at(index)`, `span.slice(start, count)` and `span.toArray()`. A
-	generic class's own methods are typed with `T` erased, which has no layout, so they are static extensions of every span
-	(`@:using`), specialised for the element type at each call as a generic function is. Each borrows its span only for the
-	call (`@:scoped`), so a scoped span has them too; the slice of a scoped span is scoped as long as it.
+	The span methods that need the element's layout: `span.at(index)`, `span.set(index, value)`, `span.slice(start, count)`
+	and `span.toArray()`. A generic class's own methods are typed with `T` erased, which has no layout, so they are static
+	extensions of every span (`@:using`), specialised for the element type at each call as a generic function is. Each
+	borrows its span only for the call (`@:scoped`), so a scoped span has them too; the slice of a scoped span is scoped as
+	long as it.
  */
 class SpanMethods {
 	/**
@@ -64,9 +65,18 @@ class SpanMethods {
 	 */
 	public static function at<T>(@:scoped span:Span<T>, index:Int):RawPtr<T> {
 		if (index < 0 || index >= span.length)
-			throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
-				'Span index $index is out of bounds for length ${span.length}');
+			outOfBounds(index, span.length);
 		return span.base.offset(index);
+	}
+
+	/**
+		Stores `value` as element `index` of `span`, checked as `get` checks it: the write `get` reads back. Each call
+		expands in place into the check and one store, by the element type at the call.
+	 */
+	public static inline function set<T>(@:scoped span:Span<T>, index:Int, value:T):Void {
+		if (index < 0 || index >= span.length)
+			outOfBounds(index, span.length);
+		span.base.offset(index).store(value);
 	}
 
 	/**
@@ -80,6 +90,11 @@ class SpanMethods {
 				'Span range $start+$count is out of bounds for length $length');
 		return new Span<T>(count == 0 ? span.base : span.base.offset(start), count, span.owner);
 	}
+
+	/** Raises the out-of-bounds error of `index`, out of line so that each inlined `set` stays small. */
+	@:noReturn static function outOfBounds(index:Int, length:Int):Void
+		throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
+			'Span index $index is out of bounds for length $length');
 
 	/** Copies the elements of `span` into a new array. */
 	public static function toArray<T>(@:scoped span:Span<T>):Array<T>

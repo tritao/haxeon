@@ -98,8 +98,8 @@ internal struct LayoutSceneNode {
 /**
  * A layout session's scene store: native memory the session owns (`nkui_layout_session_scene`), which a transaction
  * writes its records, words and text into in place, and native code reads there when the scene is committed. Nothing
- * is encoded on the way or parsed on arrival. Each region is a span as long as its capacity, so every write through
- * `at` is checked against it. The spans are valid until the store grows, which only `reserve` asks for; it finds them
+ * is encoded on the way or parsed on arrival. Each region is a span as long as its capacity, so every write into one
+ * is checked against it. The spans are valid until the store grows, which only `reserve` asks for; it finds them
  * again after.
  */
 internal class LayoutSceneStore {
@@ -147,13 +147,6 @@ internal class LayoutSceneStore {
 		nodes = new Span(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity, RawPtr.nullPtr());
 		words = new Span(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity, RawPtr.nullPtr());
 		text = new Span(base.byteOffset(at.textOffset).castTo(), at.textCapacity, RawPtr.nullPtr());
-	}
-
-	/** Where `length` bytes of text from `offset` start, checked to lie in the text region. */
-	public function textAt(offset:Int, length:Int):RawPtr<UInt8> {
-		if (offset < 0 || length < 0 || offset > text.length - length)
-			throw "Layout text does not fit the scene store";
-		return text.base.byteOffset(offset);
 	}
 
 	static function inside(offset:Int, count:Int, size:Int, bytes:Int):Bool
@@ -261,16 +254,16 @@ internal class LayoutTransaction {
 			for (parent in changedParents) childWords += 2 + parent.children.length;
 			store.reserve(nodeCount, removedIds.length + childWords, textUsed);
 			var words = store.words, cursor = 0;
-			for (id in removedIds) words.at(cursor++).store(id);
+			for (id in removedIds) words.set(cursor++, id);
 			if (rootChanged) {
-				words.at(cursor++).store(0);
-				words.at(cursor++).store(1);
-				words.at(cursor++).store(root.id);
+				words.set(cursor++, 0);
+				words.set(cursor++, 1);
+				words.set(cursor++, root.id);
 			}
 			for (parent in changedParents) {
-				words.at(cursor++).store(parent.id);
-				words.at(cursor++).store(parent.children.length);
-				for (child in parent.children) words.at(cursor++).store(child.id);
+				words.set(cursor++, parent.id);
+				words.set(cursor++, parent.children.length);
+				for (child in parent.children) words.set(cursor++, child.id);
 			}
 		}
 		var header = store.header;
@@ -422,25 +415,6 @@ internal class LayoutTransaction {
 		record.ref.contentRevision = node.contentRevision;
 		record.ref.geometryRevision = node.geometryRevision;
 		record.ref.compositeRevision = node.compositeRevision;
-	}
-
-	/** Writes `value`, whose UTF-8 takes `length` bytes, as UTF-8 at `text`. */
-	static function writeText(value:String, length:Int, text:RawPtr<UInt8>):Void {
-		var written = 0;
-		for (code in value.codePoints()) {
-			var width = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-			if (width > length - written) throw "Layout text is longer than its UTF-8 length";
-			var out = text.byteOffset(written);
-			if (width == 1) out.store(cast code);
-			else {
-				var lead = width == 2 ? 0xC0 : width == 3 ? 0xE0 : 0xF0;
-				out.store(cast(lead | (code >> (6 * (width - 1)))));
-				for (byte in 1...width)
-					out.byteOffset(byte).store(cast(0x80 | ((code >> (6 * (width - 1 - byte))) & 0x3F)));
-			}
-			written += width;
-		}
-		if (written != length) throw "Layout text is shorter than its UTF-8 length";
 	}
 
 	/** Appends `node`'s whole subtree, in tree order, as a full transaction carries it. */
@@ -600,7 +574,8 @@ internal class LayoutTransaction {
 		var value = shown != null ? shown : node.text == null ? "" : node.text;
 		var length = value.byteLength();
 		into.reserve(nodeCount, 0, textUsed + length);
-		writeText(value, length, into.textAt(textUsed, length));
+		if (value.writeUtf8(into.text, textUsed) != length)
+			throw "Layout text does not match its UTF-8 length";
 		writeRecord(into.nodes.at(index), node, parent, textUsed, length, layout);
 		textUsed += length;
 	}
