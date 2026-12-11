@@ -1,7 +1,7 @@
 import compiler.Frontend;
-import compiler.hl.HlFunction.HlInstruction;
-import compiler.hl.HlValidator;
-import compiler.hl.lower.HlLower;
+import compiler.backend.hl.HlFunction.HlInstruction;
+import compiler.backend.hl.HlValidator;
+import compiler.backend.hl.lower.HlLower;
 
 /**
  * Every instruction that can run while a trap is active lies between the trap and its handler, as the HashLink JIT assumes
@@ -71,7 +71,8 @@ class HlTrapRegionMain {
 					edited.push(location);
 				locations = edited;
 			}
-			code.functions[fnIndex] = new compiler.hl.HlFunction(fn.type, fn.functionIndex, fn.registers, opcodes,
+			code.functions[fnIndex] = new compiler.backend.hl.HlFunction(fn.type, fn.functionIndex, fn.registers,
+				opcodes,
 				locations, fn.debugAssignments);
 			tampered = true;
 			break;

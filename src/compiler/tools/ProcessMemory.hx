@@ -1,12 +1,14 @@
 package compiler.tools;
 
+import compiler.core.Parallel;
 import portable.Collector;
 
 /**
  * The garbage collector's policy for a compiler process, chosen by what the process is.
  *
  * A one-shot compile is short and keeps a large live heap until it exits, so the runtime's default trigger re-marks that heap
- * many times; it collects only after every gigabyte allocated instead, trading peak memory for far fewer collections.
+ * many times. It collects at its phase boundaries (`PhaseCollections`) and within a phase only after a fixed trigger: the
+ * peak follows that trigger, while below it the collections within the long phases multiply.
  *
  * A compile server keeps its session live across requests, so its memory is that session plus what a request allocates. It
  * collects once after each compile's response, off the edit's path, and during a request only once it has allocated a fixed
@@ -16,13 +18,16 @@ import portable.Collector;
  * A language server shares the compile server's bounded live ratio while keeping a tighter evacuation copy budget per pause
  * for interactive responsiveness.
  *
+ * Concurrent marking stays off in every profile: `HAXEON_GC_CONCURRENT_MARK=1` turns it on, the full collections then
+ * pausing twice and briefly while worker threads mark, for a write barrier while they do.
+ *
  * `HAXEON_GC_PROFILE` (`throughput`, `server`, `interactive`, `low-memory`) and `HAXEON_GC_MIN_TRIGGER_MB`,
- * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`, and
- * `HAXEON_GC_EVAC_SPARSITY` override the default policy at startup.
+ * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`,
+ * `HAXEON_GC_EVAC_SPARSITY` and `HAXEON_GC_CONCURRENT_MARK` override the default policy at startup.
  */
 class ProcessMemory {
 	static inline final MEGABYTE = 1024.0 * 1024.0;
-	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 1024.0 * MEGABYTE;
+	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 384.0 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 	static inline final LOW_MEMORY_MIN_TRIGGER_BYTES = 32.0 * MEGABYTE;
 
@@ -50,9 +55,11 @@ class ProcessMemory {
 
 	/**
 	 * Collects between a server's requests, once a compile's response is out, so the next request starts from a fresh
-	 * trigger: fully, or only what the request allocated when young collections are on and no full collection is due.
+	 * trigger: fully, or only what the request allocated when young collections are on and no full collection is due. The
+	 * worker pool is stopped first: its parked threads' stack frames still hold the request's last pieces of work.
 	 */
 	public static function betweenRequests():Void {
+		Parallel.releaseWorkers();
 		Collector.collect();
 		Collector.trim();
 	}
@@ -111,6 +118,10 @@ class ProcessMemory {
 		var evacSparsity = parseFloatEnv("HAXEON_GC_EVAC_SPARSITY");
 		if (evacSparsity != null && evacSparsity >= 0.0)
 			Collector.setEvacuationSparsity(evacSparsity);
+		var concurrentMark = parseBoolEnv("HAXEON_GC_CONCURRENT_MARK");
+		if (concurrentMark != null && Collector.setConcurrentMark(concurrentMark) != concurrentMark)
+			Sys.stderr()
+				.writeString("haxeon: HAXEON_GC_CONCURRENT_MARK=1 is ignored: this runtime keeps concurrent marking off (see HL_GC_CONCURRENT_MARK)\n");
 	}
 
 	static function parseFloatEnv(name:String):Null<Float> {

@@ -1,6 +1,6 @@
 package compiler.backend.wasm.gc;
 
-import compiler.backend.wasm.EnumStringDescriptors;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.InternalError;
 
 /** Passive data for the shared GC enum formatter; offsets in metadata are array indices. */

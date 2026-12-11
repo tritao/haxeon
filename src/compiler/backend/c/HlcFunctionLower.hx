@@ -2,12 +2,12 @@ package compiler.backend.c;
 
 import compiler.backend.c.HlcTypes.HlcField;
 import compiler.backend.c.HlcTypes.HlcUsage;
+import compiler.backend.hl.HlType;
+import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
+import compiler.backend.hl.lower.HlLoweringDecisions;
+import compiler.backend.hl.lower.HlLoweringDecisions.CValueCode;
+import compiler.backend.hl.lower.HlLoweringDecisions.DirectCNative;
 import compiler.core.InternalError;
-import compiler.hl.HlType;
-import compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
-import compiler.hl.lower.HlLoweringDecisions;
-import compiler.hl.lower.HlLoweringDecisions.CValueCode;
-import compiler.hl.lower.HlLoweringDecisions.DirectCNative;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrType;
@@ -34,7 +34,7 @@ class HlcFunctionLower {
 	final nonNullScratch = new IrNonNullScratch();
 
 	/** Value places that never escape, kept as one C local per field as `HlLower` keeps them in registers. */
-	final scalarLocals = new compiler.hl.lower.HlScalarValueLocals();
+	final scalarLocals = new compiler.backend.hl.lower.HlScalarValueLocals();
 
 	/** The C type of each scalar local, by its number. */
 	final scalarLocalTypes:Array<Int> = [];
@@ -66,7 +66,7 @@ class HlcFunctionLower {
 	final uses:Array<Int> = [];
 
 	/** The array bounds proved and validated in the block being lowered, and the loops' proofs of the function. */
-	final arrayBounds:compiler.hl.lower.HlArrayBounds;
+	final arrayBounds:compiler.backend.hl.lower.HlArrayBounds;
 
 	/** The block being lowered, by id. */
 	var currentBlock = -1;
@@ -77,7 +77,7 @@ class HlcFunctionLower {
 	public function new(module:HlcModule) {
 		this.module = module;
 		this.types = module.types;
-		arrayBounds = new compiler.hl.lower.HlArrayBounds(module.pureCalls);
+		arrayBounds = new compiler.backend.hl.lower.HlArrayBounds(module.pureCalls);
 	}
 
 	/**
@@ -290,8 +290,8 @@ class HlcFunctionLower {
 
 	/** The runtime call `name` is, or is the shared helper of (`IrSharedRuntimeCalls`). */
 	static function fastPathBase(name:String):String {
-		var suffix = name.indexOf(compiler.hl.IrSharedRuntimeCalls.SUFFIX);
-		return suffix > 0 && compiler.hl.IrSharedRuntimeCalls.isHelper(name) ? name.substr(0, suffix) : name;
+		var suffix = name.indexOf(compiler.backend.hl.IrSharedRuntimeCalls.SUFFIX);
+		return suffix > 0 && compiler.backend.hl.IrSharedRuntimeCalls.isHelper(name) ? name.substr(0, suffix) : name;
 	}
 
 	/**
@@ -300,8 +300,8 @@ class HlcFunctionLower {
 	 */
 	function typedInterfacePrologue(key:String, arguments:Array<IrValueId>,
 			signature:{arguments:Array<Int>, result:Int}):Void {
-		var slotNative = module.requireSlot(compiler.hl.lower.HlTypedMethodTables.SLOT_NATIVE),
-			entryNative = module.requireSlot(compiler.hl.lower.HlTypedMethodTables.ENTRY_NATIVE),
+		var slotNative = module.requireSlot(compiler.backend.hl.lower.HlTypedMethodTables.SLOT_NATIVE),
+			entryNative = module.requireSlot(compiler.backend.hl.lower.HlTypedMethodTables.ENTRY_NATIVE),
 			keyType = typeIndexOf(IrType.Abstract(key)),
 			slotType = module.slotResult(slotNative);
 		var receiver = '(vdynamic*)${v(arguments[0])}';
@@ -764,7 +764,7 @@ class HlcFunctionLower {
 				callSlot(row, module.requireSlot("__iterator_has_next"), [v(body.operand(row, 0))],
 					[typeOf(body.operand(row, 0))]);
 			case IrOpcode.IteratorNext:
-				var next = compiler.hl.lower.HlLoweringDecisions.iteratorNextNative(body.valueType(output)),
+				var next = compiler.backend.hl.lower.HlLoweringDecisions.iteratorNextNative(body.valueType(output)),
 					slot = module.requireSlot(next.name),
 					call = callExpression(slot, [v(body.operand(row, 0))],
 						[typeOf(body.operand(row, 0))]);
@@ -1180,7 +1180,7 @@ class HlcFunctionLower {
 	 * an index in range (or proved by its loop) of an element present, the slot is loaded from the scalar lane; anything
 	 * else calls the native, which raises its errors.
 	 */
-	function lowerValueArrayRead(row:Int, slot:compiler.hl.lower.HlLoweringDecisions.InlineValueSlot):Void {
+	function lowerValueArrayRead(row:Int, slot:compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot):Void {
 		var array = body.operand(row, 0), index = body.operand(row, 1), i = v(index), va = 'va$array';
 		var conditions = [va];
 		if (!inRange(array, index))

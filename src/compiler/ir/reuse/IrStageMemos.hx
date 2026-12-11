@@ -1596,6 +1596,7 @@ typedef IrEnumDynamicDispatchCache = {
 	final encodings:Map<String, String>;
 	final made:Array<IrFunction>;
 	var finishBaselineIn:Null<Array<IrFunction>>;
+	/** What `finish` returned last build, its own copy: never the array the stages after it were given. */
 	var finishTemplate:Null<Array<IrFunction>>;
 	var finishOutIndexOfIn:Null<Array<Int>>;
 	var finishUnboxNames:Null<Array<String>>;

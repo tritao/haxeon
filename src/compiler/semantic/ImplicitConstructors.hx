@@ -2,7 +2,6 @@ package compiler.semantic;
 
 import compiler.core.Maps;
 import compiler.syntax.Ast.AstArgument;
-import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstField;
@@ -10,6 +9,7 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstVisibility;
+import compiler.syntax.AstBody;
 import compiler.syntax.AstPredicates;
 
 /** The constructor a class exposes: its argument list, and the type parameters those arguments are written in. */
@@ -204,6 +204,22 @@ class ImplicitConstructors {
 			default: [];
 		};
 
+	/**
+	 * Where the constructor a class without one of its own stands (forwarding, memberwise, or the one typing supplies): the
+	 * class's header, from its start to its name. `ModuleAnalyzer.declareAnchors` anchors it as that constructor (`Class.new`), so
+	 * the constructor's positions move with the class when the file is edited above it, and an edit inside the class's body
+	 * leaves them as they are.
+	 */
+	public static function constructorSpan(declaration:AstClass):compiler.core.Source.SourceSpan {
+		var span = declaration.span, name = declaration.nameSpan;
+		return name == null || name.file != span.file || name.end < span.start ? span
+			: new compiler.core.Source.SourceSpan(span.file, span.start, name.end);
+	}
+
+	/** Whether `declaration` declares a constructor of its own, so none is made for it. */
+	public static function hasOwnConstructor(declaration:AstClass):Bool
+		return constructorOf(declaration) != null;
+
 	static function constructorOf(declaration:AstClass):Null<AstFunction> {
 		for (method in declaration.methods)
 			if (method.name == "new" && !method.isStatic)
@@ -280,7 +296,7 @@ class ImplicitConstructors {
 			arguments: arguments,
 			result: VoidType,
 			body: new AstBody(statements),
-			span: declaration.span
+			span: constructorSpan(declaration)
 		};
 		return {
 			method: method,
@@ -342,7 +358,7 @@ class ImplicitConstructors {
 
 	/** `new(arguments) { super(arguments); }`, with the base's type parameters replaced by what this class extends it with. */
 	static function forwardingConstructor(declaration:AstClass, base:ProvidedConstructor):AstFunction {
-		var span = declaration.span, substitutions:Map<String, AstType> = [];
+		var span = constructorSpan(declaration), substitutions:Map<String, AstType> = [];
 		switch declaration.base {
 			case AppliedType(_, typeArguments):
 				for (index in 0...base.typeParameters.length)
@@ -350,7 +366,7 @@ class ImplicitConstructors {
 						substitutions.set(base.typeParameters[index], typeArguments[index]);
 			default:
 		}
-		// Its parameters share the class's span, so they are temporaries, told apart by their own identities.
+		// Its parameters share the constructor's span, so they are temporaries, told apart by their own identities.
 		var arguments:Array<AstArgument> = [],
 			forwarded:Array<AstExpression> = [],
 			temporaries = new compiler.syntax.Ast.TemporaryNumbers(compiler.syntax.Ast.TemporaryNumbers.SYNTAX);

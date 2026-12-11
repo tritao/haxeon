@@ -21,6 +21,7 @@ Look up Haxeon language features, commands, libraries and target behavior.
 ## Libraries
 
 - [Bytes](BYTES.md) explains how to read and write bytes in place and build them with `std.bytes`.
+- [Arenas](ARENAS.md) explains how to allocate scratch bytes, integers and floats without the collector and give them back at once with `std.memory.Arena`.
 - [Files and directories](FILES.md) explains how to read, write and remove files with `std.fs`.
 - [Command-line arguments](ARGUMENTS.md) explains how a program reads its flags, options and arguments with `std.process.ArgumentParser`.
 - [Native call runtime](C_HEADER_FFI.md#native-call-runtime) explains how to open a shared library and call its C functions with `std.ffi`.

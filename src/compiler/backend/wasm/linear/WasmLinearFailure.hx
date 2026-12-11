@@ -1,9 +1,9 @@
 package compiler.backend.wasm.linear;
 
-import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
-import compiler.backend.wasm.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.core.StdlibNames;
 
 /**

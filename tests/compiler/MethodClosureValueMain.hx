@@ -8,7 +8,7 @@ class MethodClosureValueMain {
 	static function checkMismatchedOverride(program:compiler.ir.model.Ir.IrProgram):Void {
 		var key = Std.string(compiler.ir.model.Ir.IrType.Function([compiler.ir.model.Ir.IrType.Obj("CallbackRecord")],
 			compiler.ir.model.Ir.IrType.I32));
-		var before = new compiler.backend.wasm.WasmScalarAbi(program, [], true);
+		var before = new compiler.backend.wasm.runtime.WasmScalarAbi(program, [], true);
 		if (!before.scalarClosures.exists(key))
 			throw "Typed callback argument was not scalar";
 		var altered = new compiler.ir.model.Ir.IrProgram(program.entryPoint);
@@ -32,7 +32,7 @@ class MethodClosureValueMain {
 		}];
 		if (!changed)
 			throw "Missing override fixture";
-		if (new compiler.backend.wasm.WasmScalarAbi(altered, [], true).scalarClosures.exists(key))
+		if (new compiler.backend.wasm.runtime.WasmScalarAbi(altered, [], true).scalarClosures.exists(key))
 			throw "An incompatible override admitted a scalar callback";
 	}
 

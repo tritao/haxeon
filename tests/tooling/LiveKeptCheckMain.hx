@@ -1,9 +1,9 @@
 import compiler.Frontend;
-import compiler.hl.HlFunction;
-import compiler.hl.incremental.HlLoweredFunction;
-import compiler.hl.incremental.HlPublishedFunctions;
-import compiler.hl.incremental.HlSymbolTable;
-import compiler.hl.lower.HlLower;
+import compiler.backend.hl.HlFunction;
+import compiler.backend.hl.incremental.HlLoweredFunction;
+import compiler.backend.hl.incremental.HlPublishedFunctions;
+import compiler.backend.hl.incremental.HlSymbolTable;
+import compiler.backend.hl.lower.HlLower;
 
 /**
  * A compile that checks its reuse lowers every function a live build keeps again and compares it with the kept one. This shows the check can
@@ -51,7 +51,7 @@ class LiveKeptCheckMain {
 		var left:Array<HlInstruction> = [Jump(0), Label(0), CallN(0, 3, [1, 2]), LoadBool(0, true)];
 		var right:Array<HlInstruction> = [Jump(1), Label(1), CallN(0, 3, [1, 2]), LoadBool(0, true)];
 		var functionOf = (ops:Array<HlInstruction>) -> new HlFunction(0, 0, [], ops);
-		var compare = (ops:Array<HlInstruction>) -> compiler.hl.HlFunctionEquality
+		var compare = (ops:Array<HlInstruction>) -> compiler.backend.hl.HlFunctionEquality
 			.difference(functionOf(left), functionOf(ops));
 		if (compare(right) != null)
 			throw "Equivalent labels and copied register arrays must compare equal";
@@ -69,7 +69,7 @@ class LiveKeptCheckMain {
 		right[3] = LoadInt(0, 1);
 		if (compare(right) == null)
 			throw "Different constructors must compare unequal";
-		if (compiler.hl.HlFunctionEquality.difference(functionOf([Label(0), Label(3)]),
+		if (compiler.backend.hl.HlFunctionEquality.difference(functionOf([Label(0), Label(3)]),
 			functionOf([
 				Label(4),
 				Label(4)

@@ -7,19 +7,19 @@ import compiler.ir.model.IrTypeTools;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
-import compiler.backend.wasm.WasmFmod;
+import compiler.backend.wasm.runtime.WasmFmod;
 import compiler.backend.wasm.WasmLayout;
-import compiler.backend.wasm.WasmNumberBoxes;
-import compiler.backend.wasm.WasmRuntimeFailure;
+import compiler.backend.wasm.runtime.WasmNumberBoxes;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
-import compiler.backend.wasm.WasmFunctionBuilder.WasmLocalRef;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.EnumStringDescriptors;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.StdlibNames;
 
 class WasmLinearRuntime {
@@ -141,7 +141,7 @@ class WasmLinearRuntime {
 			case "__string_length":
 				var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]});
 				var result = builder.local("length", I32);
-				builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.length(utf8String(0),
+				builder.emitAll(compiler.backend.wasm.runtime.WasmUtf16Strings.length(utf8String(0),
 					() -> builder.local("utf16-" + builder.locals.length, I32), result));
 				builder.localGet(result);
 				builder.return_();
@@ -1998,7 +1998,7 @@ class WasmLinearRuntime {
 	static function addStringCharCodeAt(module:WasmModule, name:String):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]});
 		var result = builder.local("code", I32);
-		builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.charCodeAt(utf8String(0),
+		builder.emitAll(compiler.backend.wasm.runtime.WasmUtf16Strings.charCodeAt(utf8String(0),
 			() -> builder.local("utf16-" + builder.locals.length, I32), 1, result));
 		builder.localGet(result);
 		builder.return_();
@@ -2071,7 +2071,7 @@ class WasmLinearRuntime {
 	}
 
 	/** The string in local `source` for WasmUtf16Strings, with the count of UTF-16 units its header holds. */
-	static function utf8String(source:Int):compiler.backend.wasm.WasmUtf16Strings.Utf8String
+	static function utf8String(source:Int):compiler.backend.wasm.runtime.WasmUtf16Strings.Utf8String
 		return {
 			byteLength: [LocalGet(source), I32Load(WasmLayout.STRING_LENGTH_OFFSET)],
 			byteAt: index -> stringByteAt(source, index),
@@ -2084,7 +2084,7 @@ class WasmLinearRuntime {
 	 */
 	static function countUnits(target:Int, allocate:Void->Int, ?asciiSource:Int):Array<WasmInstruction> {
 		var units = allocate(),
-			body = compiler.backend.wasm.WasmUtf16Strings.count([
+			body = compiler.backend.wasm.runtime.WasmUtf16Strings.count([
 				LocalGet(target),
 				I32Load(WasmLayout.STRING_LENGTH_OFFSET)
 			],
@@ -2349,7 +2349,7 @@ class WasmLinearRuntime {
 			Return,
 			End
 		]);
-		b.emitAll(compiler.backend.wasm.WasmUtf16Strings.indexOf(utf8String(0), utf8String(1),
+		b.emitAll(compiler.backend.wasm.runtime.WasmUtf16Strings.indexOf(utf8String(0), utf8String(1),
 			() -> b.local("search-" + b.locals.length, I32), 2, reverse, result));
 		b.emitAll([LocalGet(result), Return]);
 		return module.addFunction(b.finish());
@@ -2358,7 +2358,7 @@ class WasmLinearRuntime {
 	static function addStringSubstring(module:WasmModule, name:String, allocator:Int):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: [I32]});
 		var result = builder.local("result", I32);
-		builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.substring(utf8String(0),
+		builder.emitAll(compiler.backend.wasm.runtime.WasmUtf16Strings.substring(utf8String(0),
 			() -> builder.local("utf16-" + builder.locals.length, I32), 1, 2, size -> [
 				LocalGet(size),
 				I32Const(WasmLayout.STRING_DATA_OFFSET),
@@ -2691,7 +2691,7 @@ class WasmLinearRuntime {
 		var size = builder.local("size", I32),
 			start = builder.local("start", I32),
 			end = builder.local("end", I32);
-		builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.length(utf8String(0),
+		builder.emitAll(compiler.backend.wasm.runtime.WasmUtf16Strings.length(utf8String(0),
 			() -> builder.local("utf16-" + builder.locals.length, I32), size));
 		builder.emitAll([
 			I32Const(0),

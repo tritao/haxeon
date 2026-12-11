@@ -127,14 +127,14 @@ class WireCodecGenerator {
 	/** Generate wrappers and value codecs requested while typing source bodies. */
 	public static function generate(session:TypingSession, classes:Array<TypedClass>,
 			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
-		var requested = session.programOutput.requests.wireCodecs;
+		var requested = session.programOutput.requests.byKind().wireCodecs;
 		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(false).generateRequested(session,
 			classes, enums, requested, generated);
 	}
 
 	public static function generateJson(session:TypingSession, classes:Array<TypedClass>,
 			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
-		var requested = session.programOutput.requests.jsonCodecs;
+		var requested = session.programOutput.requests.byKind().jsonCodecs;
 		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(true).generateRequested(session,
 			classes, enums, requested, generated);
 	}

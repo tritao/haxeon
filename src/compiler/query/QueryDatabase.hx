@@ -411,8 +411,11 @@ class QueryDatabase {
 	}
 
 	function bindSegmentTables(seg:LoadedSegment, count:Int):Void {
-		for (tableIdx in 0...count)
-			tables[tableIdx].restoreSegmentState(seg.tableStates[tableIdx]);
+		for (tableIdx in 0...count) {
+			var state = tableIdx < seg.tableStates.length ? seg.tableStates[tableIdx] : null;
+			if (state != null)
+				state.restore();
+		}
 	}
 
 	function saveSegmentKeys(kind:QueryKindBase, segIdx:Int):Void {
@@ -715,7 +718,7 @@ private class LoadedSegment {
 	public final keysLoaded:Array<Bool>;
 	public var nextTableAt:Int;
 	public var tablesLoaded:Int = 0;
-	public final tableStates:Array<Dynamic> = [];
+	public final tableStates:Array<Null<compiler.query.QueryStore.QueryTableState>> = [];
 
 	public function new(index:Int, input:compiler.query.QueryStore.QueryStoreReader,
 			bySaved:Array<Null<QueryKindBase>>, load:compiler.query.QueryStore.QueryStoreLoad,

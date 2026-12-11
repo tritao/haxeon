@@ -88,7 +88,7 @@ class CaptureAnalysisMain {
 		var outer = plan.bind(1, outerLocal, CompilerType.TInt),
 			inner = plan.bind(2, innerLocal, CompilerType.TInt);
 		expect(outer != inner, "shadowed bindings must receive distinct cells");
-		expect(plan.kinds.get(outerLocal) == MutableCapture,
+		expect(plan.cellKind(outerLocal) == MutableCapture,
 			"mutable capture storage must take precedence over exception storage");
 
 		Sys.println("PASS: capture and exception-edge storage analysis");

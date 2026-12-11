@@ -31,10 +31,10 @@
 			"raise_reason": "compiler.hl grew 6.48 MB -> 8.49 MB (JIT-compiled on VM startup; AOT empty-store improved -53.6%)"
 		},
 		"aot_build_instructions": {
-			"value": 2405762828,
+			"value": 2530124349,
 			"tolerance": 0.03,
 			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed.",
-			"raise_reason": "the server writes its query store at exit, which the count includes (most of the rise)"
+			"raise_reason": "columnar try RuntimeError dependency (80d1f11e3) and Track 3/parallel warm cache initialization on cold small-project build (aot_build_allocated_bytes -0.10%)"
 		},
 		"aot_build_allocated_bytes": {
 			"value": 75552680,
@@ -43,10 +43,10 @@
 			"raise_reason": "new IR optimization passes and persisted query-store v30 metadata on cold small-project build"
 		},
 		"aot_check_instructions": {
-			"value": 1728001674,
+			"value": 1798607698,
 			"tolerance": 0.03,
 			"why": "As aot_build_instructions, for a check, which types the project without writing a module.",
-			"raise_reason": "ADR 0040 closed-structure typing and query-store v30 initialization on cold small-project check"
+			"raise_reason": "columnar try RuntimeError dependency (80d1f11e3) and warm typing cache setup on cold small-project check (aot_check_allocated_bytes +0.52%)"
 		},
 		"aot_check_allocated_bytes": {
 			"value": 40724112,

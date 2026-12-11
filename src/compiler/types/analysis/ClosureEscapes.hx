@@ -198,35 +198,10 @@ class ClosureEscapes {
 	 * as a function that calls itself is.
 	 */
 	static function localFunctions(statements:Array<TypedStatement>):Tracked<Array<TypedExpression>> {
-		var locals = new Tracked<Array<TypedExpression>>();
-		declaredIn(statements, locals);
-		return locals;
+		var finder = new LocalFunctionFinder();
+		finder.statements(statements);
+		return finder.locals;
 	}
-
-	static function declaredIn(items:Array<TypedStatement>, locals:Tracked<Array<TypedExpression>>):Void
-		for (item in items)
-			switch item {
-				case TVar(local, value, _),
-					TAssign(local, value, _) if (core(value).expression.match(TLambda(_, _, _))):
-					declareLambda(TrackedLocal(local), value, locals);
-				case TCapturedAssign(name, value, _) if (core(value).expression.match(TLambda(_, _, _))):
-					declareLambda(TrackedCapture(name), value, locals);
-				default:
-					TypedChildren.ofStatement(item, value -> declaredWithin(value, locals),
-						nested -> declaredIn(nested, locals));
-			}
-
-	static function declareLambda(name:TrackedValue, value:TypedExpression,
-			locals:Tracked<Array<TypedExpression>>):Void {
-		var lambdas = locals.get(name);
-		if (lambdas == null)
-			locals.set(name, lambdas = []);
-		lambdas.push(core(value));
-	}
-
-	static function declaredWithin(value:TypedExpression, locals:Tracked<Array<TypedExpression>>):Void
-		TypedChildren.ofExpression(value.expression, inner -> declaredWithin(inner, locals),
-			nested -> declaredIn(nested, locals));
 
 	/**
 	 * Fails (`E1034`) at the first use of each of `parameters` that keeps it, all of them in one error, and returns which of `captured` (a lambda's
@@ -423,4 +398,42 @@ class ClosureEscapes {
 					keep(source, "is captured by a closure where it " + inner.how, inner.span);
 			}
 		}
+}
+
+/**
+ * Finds the local functions a body declares, with the lambdas bound to each (`ClosureEscapes.localFunctions`). Its visits are
+ * bound once, so walking a body makes no closure per node.
+ */
+private class LocalFunctionFinder {
+	public final locals = new Tracked<Array<TypedExpression>>();
+
+	final visitExpression:TypedExpression->Void;
+	final visitStatements:Array<TypedStatement>->Void;
+
+	public function new() {
+		visitExpression = expression;
+		visitStatements = statements;
+	}
+
+	public function statements(items:Array<TypedStatement>):Void
+		for (item in items)
+			switch item {
+				case TVar(local, value, _),
+					TAssign(local, value, _) if (ClosureEscapes.core(value).expression.match(TLambda(_, _, _))):
+					declareLambda(TrackedLocal(local), value);
+				case TCapturedAssign(name, value, _) if (ClosureEscapes.core(value).expression.match(TLambda(_, _, _))):
+					declareLambda(TrackedCapture(name), value);
+				default:
+					TypedChildren.ofStatement(item, visitExpression, visitStatements);
+			}
+
+	function expression(value:TypedExpression):Void
+		TypedChildren.ofExpression(value.expression, visitExpression, visitStatements);
+
+	function declareLambda(name:TrackedValue, value:TypedExpression):Void {
+		var lambdas = locals.get(name);
+		if (lambdas == null)
+			locals.set(name, lambdas = []);
+		lambdas.push(ClosureEscapes.core(value));
+	}
 }

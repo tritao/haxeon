@@ -75,7 +75,7 @@ imports nothing else from the compiler.
 
 The other compiler packages depend in one direction: `core` <- `syntax` <- the front end (`types`, `semantic`, `modules`, `runtime`
 and `ffi`, which import each other) <- `ir` <- `abi` <- the backends <- `compilation` and the root `Compiler` <- `service` and
-`tools`. The backends are `compiler.hl`, the one home of HashLink (lowering in `compiler.hl.lower`, then the bytecode model, writer,
+`tools`. The backends are `compiler.backend.hl`, the one home of HashLink (lowering in `compiler.backend.hl.lower`, then the bytecode model, writer,
 incremental assembly, patches and persistence), and `compiler.backend.wasm`; both implement `compiler.backend.Backend` and neither
 imports the other. A name the IR and a backend both use, such as `IrProgramAssembler.LIVE_INITIALIZER` or
 `IrReceiverCheck.CHECK_FIELD`, is declared in `ir` and read by the backend. Which value places can live in registers is

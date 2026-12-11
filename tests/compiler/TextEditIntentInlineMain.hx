@@ -2,8 +2,8 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.backend.hl.HlWriter;
 import compiler.backend.wasm.WasmBackend;
-import compiler.hl.HlWriter;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -60,7 +60,7 @@ class TextEditIntentInlineMain {
 			entry.returnValue(entry.constVoid());
 			program.functions.push(entry.finish("entry", Void, Ordinary));
 			program.entryPoint = "entry";
-			sys.io.File.saveBytes(module, new compiler.hl.HlBackend().compile(program, {
+			sys.io.File.saveBytes(module, new compiler.backend.hl.HlBackend().compile(program, {
 				target: HashLink,
 				debugNames: true,
 				sources: driver.sourceAnchors()

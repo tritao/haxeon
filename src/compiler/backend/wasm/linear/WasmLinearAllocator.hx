@@ -1,7 +1,7 @@
 package compiler.backend.wasm.linear;
 
-import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 
 /**
  * `__haxeon_alloc(size)`, which generated code calls for every heap block. Allocation is the linked C runtime's

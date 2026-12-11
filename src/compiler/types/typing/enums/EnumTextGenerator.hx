@@ -57,14 +57,14 @@ class EnumTextGenerator {
 		var generated:Map<String, TypedFunction> = [];
 		while (true) {
 			var pending = [
-				for (name in session.programOutput.requests.enumTexts.keys())
+				for (name in session.programOutput.requests.byKind().enumTexts.keys())
 					if (!generated.exists(name)) name
 			];
 			if (pending.length == 0)
 				break;
 			pending.sort(Reflect.compare);
 			for (name in pending) {
-				var request = session.programOutput.requests.enumTexts.get(name);
+				var request = session.programOutput.requests.byKind().enumTexts.get(name);
 				if (request == null)
 					throw new InternalError('Missing enum text request "$name"');
 				var kept = session.keptHelper(name, request.origin, session.helperSpan(request.type, request.span));

@@ -4,8 +4,8 @@ import compiler.backend.wasm.gc.WasmGcTypePlan;
 import compiler.backend.wasm.WasmRepresentation.WasmInteropRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
-import compiler.backend.wasm.WasmCAbi;
-import compiler.backend.wasm.WasmRuntimeFailure;
+import compiler.backend.wasm.runtime.WasmCAbi;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -918,7 +918,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 				End
 			];
 		var units = allocateLocal(I32);
-		return body.concat(compiler.backend.wasm.WasmUtf16Strings.count([LocalGet(length)],
+		return body.concat(compiler.backend.wasm.runtime.WasmUtf16Strings.count([LocalGet(length)],
 			index -> [LocalGet(storage), LocalGet(index), ArrayGetUnsigned(plan.byteArrayTypeIndex)],
 			() -> allocateLocal(I32), units))
 			.concat([

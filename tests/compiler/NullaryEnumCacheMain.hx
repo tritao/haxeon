@@ -78,7 +78,7 @@ class NullaryEnumCacheMain {
 		}
 		compiler.ir.verify.IrVerifier.verify(program);
 		var bytes = target == "hl"
-			? new compiler.hl.HlBackend().compile(program, {
+			? new compiler.backend.hl.HlBackend().compile(program, {
 				target: HashLink,
 				debugNames: true,
 				sources: session.sourceAnchors()

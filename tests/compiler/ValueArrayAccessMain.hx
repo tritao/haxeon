@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
-import compiler.hl.HlWriter;
-import compiler.hl.lower.HlLower;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.lower.HlLower;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;

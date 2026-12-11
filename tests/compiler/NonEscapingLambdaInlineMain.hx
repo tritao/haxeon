@@ -1,7 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.hl.HlValidator;
-import compiler.hl.lower.HlLower;
+import compiler.backend.hl.HlValidator;
+import compiler.backend.hl.lower.HlLower;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrOpcode;

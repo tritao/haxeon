@@ -1,8 +1,8 @@
 package compiler.backend.c;
 
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.TextDigest;
-import compiler.hl.HlCode;
-import compiler.hl.HlType.HlValueKind;
 
 /**
  * The C names of a module's types, globals and natives, derived from what each one is rather than from its table position

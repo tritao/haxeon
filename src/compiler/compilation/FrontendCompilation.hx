@@ -150,8 +150,12 @@ class FrontendBuild {
 	}>;
 	public var keyPathUses:Map<String, Map<String, Bool>>;
 	public var openedStructures:Map<String, Map<String, Bool>>;
-	public var flippedStructures:Null<Map<String, Bool>> = null;
-	public var allStructuresOpenFlipped = false;
+
+	/**
+	 * Whether a structure's openness flipped since this state's last build (`StructureOpenness`): what was made over the flipped
+	 * facts is found and made again.
+	 */
+	public var structuresFlipped = false;
 	public var typedUnits:Map<String, Bool>;
 
 	/** The structures each unit met in this build's typing, which its module keeps (`publishStructures`). */
@@ -437,8 +441,6 @@ class ObjectInputs {
 	final genericOwnerAliases:Map<String, String>;
 	public final abiTarget:String;
 	public final printsStructures:Bool;
-	final allStructuresOpen:Bool;
-	final openStructures:Map<String, Bool>;
 
 	/** The inputs last compared with these (`holds`), and whether they are the same. */
 	var compared:Null<ObjectInputs> = null;
@@ -446,13 +448,11 @@ class ObjectInputs {
 	var comparedHolds = false;
 
 	public function new(declarations:Null<compiler.types.DeclarationIndex>, genericOwnerAliases:Map<String, String>,
-			abiTarget:String, printsStructures:Bool, allStructuresOpen:Bool, openStructures:Map<String, Bool>) {
+			abiTarget:String, printsStructures:Bool) {
 		this.declarations = declarations;
 		this.genericOwnerAliases = genericOwnerAliases;
 		this.abiTarget = abiTarget;
 		this.printsStructures = printsStructures;
-		this.allStructuresOpen = allStructuresOpen;
-		this.openStructures = openStructures;
 	}
 
 	/**
@@ -471,21 +471,8 @@ class ObjectInputs {
 
 	public function same(other:ObjectInputs):Bool {
 		if (declarations == null || other.declarations == null || other.declarations != declarations
-			|| other.abiTarget != abiTarget || other.printsStructures != printsStructures
-			|| other.allStructuresOpen != allStructuresOpen)
+			|| other.abiTarget != abiTarget || other.printsStructures != printsStructures)
 			return false;
-		if (other.openStructures != openStructures) {
-			var openCount = 0;
-			for (shape in openStructures.keys()) {
-				if (!other.openStructures.exists(shape))
-					return false;
-				openCount++;
-			}
-			for (_ in other.openStructures.keys())
-				openCount--;
-			if (openCount != 0)
-				return false;
-		}
 		var count = 0;
 		for (type => alias in genericOwnerAliases) {
 			if (other.genericOwnerAliases.get(type) != alias)
@@ -678,8 +665,7 @@ class FrontendCompilation {
 			build.touchedModules = [];
 			build.keyPathUses = [];
 			build.openedStructures = [];
-			build.flippedStructures = null;
-			build.allStructuresOpenFlipped = false;
+			build.structuresFlipped = false;
 			build.runtimeDependencies = [];
 			build.releasedBodies.truncate(0);
 			build.cachedNames = [];

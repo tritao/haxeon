@@ -162,6 +162,12 @@ enum ParameterOperation {
 
 	/** `sizeof`, `alignof`, `offsetof` or `typeInfo` of a type: its layout or descriptor. */
 	LayoutQuery(kind:compiler.syntax.Ast.NativeLayoutQueryKind, type:CompilerType, field:Null<String>);
+
+	/**
+	 * `Bytes.sizeOf`, `alignOf`, `getStruct` or `setStruct`, by name, of the flat struct `type`, whose layout gives the size,
+	 * alignment and each field's place (`BytesStructCalls`).
+	 */
+	BytesStruct(name:String, type:CompilerType);
 }
 
 /** Which conversion a `TParameterConversion` stands for; the elaboration pass makes it for the substituted types. */

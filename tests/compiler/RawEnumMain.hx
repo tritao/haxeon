@@ -180,7 +180,7 @@ class RawEnumMain {
 			p.functions.push(b.finish("rawEntry", Void, Ordinary));
 			p.entryPoint = "rawEntry";
 		}
-		var bytes = target == "hl" ? new compiler.hl.HlBackend().compile(p,
+		var bytes = target == "hl" ? new compiler.backend.hl.HlBackend().compile(p,
 			{target: HashLink, debugNames: true, sources: c.sourceAnchors()})
 			.bytes : new compiler.backend.wasm.WasmBackend().compile(p, {
 				target: target == "wasm32" ? Wasm32 : WasmGc,

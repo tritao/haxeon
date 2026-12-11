@@ -16,7 +16,7 @@ import compiler.documentation.ApiJsonWriter;
 import compiler.documentation.ApiModelBuilder;
 import compiler.documentation.DocumentationCoverage;
 import compiler.ffi.clang.CHeaderEmitter;
-import compiler.hl.HlWriter;
+import compiler.backend.hl.HlWriter;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.modules.ModuleReachability;
@@ -615,7 +615,7 @@ class CompilerDriver {
 				== index) {
 				// A sectioned build's function is shown with this module's indices.
 				var fn = relocations == null ? module.functions[position] : relocations.materialize(position,
-					new compiler.hl.incremental.HlSymbolRequest.HlRemap());
+					new compiler.backend.hl.incremental.HlSymbolRequest.HlRemap());
 				report('function ${fn.functionIndex} type=${fn.type} registers=${[for (register in fn.registers) Std.string(register)].join(",")}');
 				for (instructionIndex in 0...fn.opcodes.length)
 					report('$instructionIndex\t${Std.string(fn.opcodes[instructionIndex])}');

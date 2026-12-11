@@ -862,6 +862,8 @@ interface-view-allocations	42
 nested-array-views	42
 builtin-statics	42
 std-text-parse-allocations	42
+std-memory-arena	42
+std-memory-arena-structs	42
 generic-null-comparison	42
 hex-literal-contexts	42
 jit-tracked-phi-renaming	42
@@ -870,3 +872,4 @@ generic-extern-natives	42
 observable-interface-variable	42
 structure-enum-tag-dynamic-set	42
 structure-generic-dynamic-open	42
+structure-generic-null-cast	42

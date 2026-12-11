@@ -7,6 +7,8 @@ import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.MonomorphCell;
 import compiler.types.TypeRelations;
+import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.analysis.ClosureConversion.ClosureConversionMark;
 
 /**
@@ -56,10 +58,8 @@ typedef KnownTypeUse = {type:CompilerType, use:CompilerType->Void};
 
 /** The type variables one function body made, and what it added that may mention them. */
 class MonomorphFrame {
-	public final cells:Array<MonomorphCell> = [];
-
-	/** The object literals the body wrote without an expected structure, open until the frame is settled. */
-	public final literals:Array<OpenStructure> = [];
+	/** What the body added, made with its first entry: most bodies make no type variable. */
+	var contents:Null<MonomorphFrameContents> = null;
 
 	/**
 	 * The unannotated declaration whose type the body gives (`"Main.make"`), and whether it is a field: a literal of the frame that
@@ -72,6 +72,29 @@ class MonomorphFrame {
 	/** Where the closure conversion stood when the body began: what comes after is the body's lambdas and cells. */
 	public final conversionMark:ClosureConversionMark;
 
+	public function new(conversionMark:ClosureConversionMark)
+		this.conversionMark = conversionMark;
+
+	/** What the body added so far, or null for nothing. */
+	public function added():Null<MonomorphFrameContents>
+		return contents;
+
+	/** What the body added, to add to. */
+	public function adding():MonomorphFrameContents {
+		var made = contents;
+		if (made == null)
+			contents = made = new MonomorphFrameContents();
+		return made;
+	}
+}
+
+/** What one function body's frame holds (`MonomorphFrame`). */
+class MonomorphFrameContents {
+	public final cells:Array<MonomorphCell> = [];
+
+	/** The object literals the body wrote without an expected structure, open until the frame is settled. */
+	public final literals:Array<OpenStructure> = [];
+
 	/** The lambda cache entries the body made, which hold its lambdas' types. */
 	public final lambdaKeys:Array<String> = [];
 
@@ -81,8 +104,22 @@ class MonomorphFrame {
 	/** What typing asked of a type with an empty type variable (`MonomorphFrames.afterKnown`), done once the frame fills it. */
 	public final uses:Array<KnownTypeUse> = [];
 
-	public function new(conversionMark:ClosureConversionMark)
-		this.conversionMark = conversionMark;
+	/** The values written before what they are made of was known (`MonomorphFrames.settledValue`), made last when it settles. */
+	public final settledValues:Array<Void->Void> = [];
+
+	public function new() {}
+}
+
+/**
+ * What settling a frame decided for code typed in it before it settled (`MonomorphFrames.settleUses`): the settled names of the
+ * helpers named provisionally (`knownName`), and the values of the provisional locals written for values (`knownValue`,
+ * `settledValue`). `TypedTypeMap` writes them into every body typed in the frame.
+ */
+class FrameSettlement {
+	public final names:Map<String, String> = [];
+	public final values:Map<String, TypedExpression> = [];
+
+	public function new() {}
 }
 
 /**
@@ -114,10 +151,18 @@ class MonomorphFrames {
 	/** The prefix of a provisional helper name (`knownName`), which never leaves the typer. */
 	static final OPEN_NAME_PREFIX = "$open-name:";
 
+	/** The prefix of the provisional local standing for a value (`knownValue`, `settledValue`), which never leaves the typer. */
+	static final OPEN_VALUE_PREFIX = "$open-value:";
+
 	var provisionalNames = 0;
 
-	/** Where the uses being settled write the names they settle (`settleUses`). */
-	var settlingNames:Map<String, String> = [];
+	var provisionalValues = 0;
+
+	/**
+	 * Where the frame being settled writes the names and values it settles (`settleUses`). Settling one frame can type and settle
+	 * another (a local generic function's variant), so each settlement restores the one around it.
+	 */
+	var settling = new FrameSettlement();
 
 	public function new(@:escaping register:CompilerType->Void)
 		this.register = register;
@@ -147,11 +192,14 @@ class MonomorphFrames {
 		if (depth >= frames.length)
 			return;
 		for (index in depth...frames.length) {
-			for (cell in frames[index].cells)
+			var added = frames[index].added();
+			if (added == null)
+				continue;
+			for (cell in added.cells)
 				if (compiler.types.Monomorphs.isUnbound(TMonomorph(cell)))
 					compiler.types.Monomorphs.unify(TMonomorph(cell), TDynamic);
 			// What the failed typing wrote is dropped: its structures are closed, and not registered.
-			for (structure in frames[index].literals)
+			for (structure in added.literals)
 				closeStructure(structure, [], false);
 		}
 		frames.splice(depth, frames.length - depth);
@@ -174,7 +222,7 @@ class MonomorphFrames {
 		if (frame == null)
 			return null;
 		var cell = new MonomorphCell(origin, span, mustBeFixed);
-		frame.cells.push(cell);
+		frame.adding().cells.push(cell);
 		return TMonomorph(cell);
 	}
 
@@ -188,10 +236,13 @@ class MonomorphFrames {
 			|| cell.span.start < span.start
 			|| cell.span.end > span.end)
 			return false;
-		for (frame in frames)
-			for (other in frame.cells)
-				if (other != cell && other.bound != null && compiler.types.Monomorphs.mentions(cell, other.bound))
-					return false;
+		for (frame in frames) {
+			var added = frame.added();
+			if (added != null)
+				for (other in added.cells)
+					if (other != cell && other.bound != null && compiler.types.Monomorphs.mentions(cell, other.bound))
+						return false;
+		}
 		return true;
 	}
 
@@ -204,9 +255,11 @@ class MonomorphFrames {
 	 * the body around it (a callback's result, `CallArguments.openResult`).
 	 */
 	public function active():Bool {
-		for (frame in frames)
-			if (frame.cells.length > 0)
+		for (frame in frames) {
+			var added = frame.added();
+			if (added != null && added.cells.length > 0)
 				return true;
+		}
 		return false;
 	}
 
@@ -218,7 +271,7 @@ class MonomorphFrames {
 		if (frames.length == 0 || !compiler.types.Monomorphs.containsUnbound(type) && !mentionsOpen(type))
 			check();
 		else
-			frames[frames.length - 1].deferred.push(check);
+			frames[frames.length - 1].adding().deferred.push(check);
 	}
 
 	/**
@@ -230,7 +283,7 @@ class MonomorphFrames {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			use(type);
 		else
-			frames[frames.length - 1].uses.push({type: type, use: use});
+			frames[frames.length - 1].adding().uses.push({type: type, use: use});
 	}
 
 	/**
@@ -241,26 +294,69 @@ class MonomorphFrames {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			return name(type);
 		var provisional = OPEN_NAME_PREFIX + provisionalNames++;
-		afterKnown(type, known -> settlingNames.set(provisional, name(known)));
+		afterKnown(type, known -> settling.names.set(provisional, name(known)));
 		return provisional;
 	}
 
 	/**
-	 * Runs the uses (`afterKnown`) of `frame`, which is being settled and has ended, and returns the names they settled
-	 * (`knownName`), or null when it has none. A use whose type still mentions an empty type variable, of a body around this one,
-	 * moves to that body's frame.
+	 * The value `value` makes for `type`, whose code depends on what `type` ends as: made now when `type` mentions no empty type
+	 * variable, otherwise a provisional local of type `type`, which settling the frame that fills them replaces with `value` of the
+	 * filled type in every body typed in that frame (`settleUses`, `TypedTypeMap`). A typed body is encoded as it is typed, so code
+	 * that depends on a later statement cannot be added to it in place.
 	 */
-	public function settleUses(frame:MonomorphFrame):Null<Map<String, String>> {
-		if (frame.uses.length == 0)
+	public function knownValue(type:CompilerType, span:SourceSpan,
+			@:escaping value:CompilerType->TypedExpression):TypedExpression {
+		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
+			return value(type);
+		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
+		afterKnown(type, known -> settling.values.set(local.text, value(known)));
+		return new TypedExpression(TLocal(local), type, span);
+	}
+
+	/**
+	 * The value `value` makes, of type `type`, once the innermost body's frame is settled, after what its uses and checks do: for
+	 * code that they can still add to (the variants of a local generic function, which a later use can ask for). It is a provisional
+	 * local until then, replaced as `knownValue`'s is; where no body is being typed it is made now.
+	 */
+	public function settledValue(type:CompilerType, span:SourceSpan,
+			@:escaping value:Void->TypedExpression):TypedExpression {
+		if (frames.length == 0)
+			return value();
+		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
+		frames[frames.length - 1].adding().settledValues.push(() -> settling.values.set(local.text, value()));
+		return new TypedExpression(TLocal(local), type, span);
+	}
+
+	/**
+	 * Does what typing left for when `frame`, which is being settled and has ended, fills its type variables: its uses
+	 * (`afterKnown`), then its checks (`whenKnown`), then its settled values (`settledValue`), which see what those added. Returns
+	 * the names and values they settled (`knownName`, `knownValue`), or null when it has none. A use whose type still mentions an
+	 * empty type variable, of a body around this one, moves to that body's frame.
+	 */
+	public function settleUses(frame:MonomorphFrame):Null<FrameSettlement> {
+		var added = frame.added();
+		if (added == null)
 			return null;
-		var outer = frames.length == 0 ? null : frames[frames.length - 1], names:Map<String, String> = [];
-		settlingNames = names;
-		for (pending in frame.uses)
-			if (outer != null && Monomorphs.containsUnbound(pending.type))
-				outer.uses.push(pending);
-			else
-				pending.use(settled(pending.type));
-		return names;
+		var outer = frames.length == 0 ? null : frames[frames.length - 1],
+			settlement = new FrameSettlement(),
+			around = settling;
+		settling = settlement;
+		try {
+			for (pending in added.uses)
+				if (outer != null && Monomorphs.containsUnbound(pending.type))
+					outer.adding().uses.push(pending);
+				else
+					pending.use(settled(pending.type));
+			for (check in added.deferred)
+				check();
+			for (make in added.settledValues)
+				make();
+		} catch (error:haxe.Exception) {
+			settling = around;
+			throw error;
+		}
+		settling = around;
+		return settlement;
 	}
 
 	/**
@@ -273,7 +369,7 @@ class MonomorphFrames {
 			return null;
 		var structure = new OpenStructure(Monomorphs.OPEN_STRUCTURE_PREFIX + structureCount++, fields, span, frame);
 		structures.set(structure.name, structure);
-		frame.literals.push(structure);
+		frame.adding().literals.push(structure);
 		openCount++;
 		return TAnonymous(structure.name, fields);
 	}
@@ -554,17 +650,19 @@ class MonomorphFrames {
 	 * frame gives its declaration remember it, for the diagnostic of a use elsewhere that would add a field (`literalOrigin`).
 	 */
 	public function closeFrame(frame:MonomorphFrame):Void {
-		for (structure in frame.literals)
-			closeStructure(structure, [], true);
+		var added = frame.added();
+		if (added != null)
+			for (structure in added.literals)
+				closeStructure(structure, [], true);
 	}
 
 	/** Records that the literal structures `type` reaches were closed with the unit of `frame`'s unannotated declaration. */
 	public function recordDeclarationType(frame:MonomorphFrame, type:CompilerType):Void {
-		var declaration = frame.declaration;
-		if (declaration == null || frame.literals.length == 0)
+		var declaration = frame.declaration, added = frame.added();
+		if (declaration == null || added == null || added.literals.length == 0)
 			return;
 		var origin = {declaration: declaration, isField: frame.declarationIsField};
-		for (structure in frame.literals)
+		for (structure in added.literals)
 			if (structure.closed != null && reaches(type, closedFields(structure), []))
 				literalOrigins.set(closedFields(structure), origin);
 	}
@@ -613,5 +711,5 @@ class MonomorphFrames {
 	/** Notes a lambda cache entry the innermost body made, so its types are settled with the body's. */
 	public function recordLambda(key:String):Void
 		if (frames.length > 0)
-			frames[frames.length - 1].lambdaKeys.push(key);
+			frames[frames.length - 1].adding().lambdaKeys.push(key);
 }

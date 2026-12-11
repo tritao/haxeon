@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.abi.PatchPlanner.PatchDecision;
-import compiler.hl.HlFunction;
+import compiler.backend.hl.HlFunction;
 import std.code.LoadedModule;
 import std.code.Patch;
 
@@ -56,7 +56,7 @@ class LiveCallerPatchMain {
 		first.update("Main.hx", source(0));
 		second.update("Main.hx", source(1));
 		var before = first.compile("Main").ir, after = second.compile("Main").ir;
-		var assembler = new compiler.hl.incremental.HlModuleAssembler();
+		var assembler = new compiler.backend.hl.incremental.HlModuleAssembler();
 		assembler.fieldReserve = 0;
 		assembler.livePatching = true;
 		assembler.sources = first.sourceAnchors();

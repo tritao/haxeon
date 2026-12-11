@@ -1,0 +1,122 @@
+import compiler.CompileOptions;
+import compiler.Compiler;
+
+/**
+ * Which structure shapes a program opens (ADR 0040): a generic type parameter opens the shapes it is instantiated with only when
+ * the program converts a value that may be foreign into it. A `cast null` into a type parameter, a generic that only moves its
+ * values, and a native that takes and returns its type parameter open nothing; `Dynamic` converted or cast into the parameter
+ * opens the instantiated shape.
+ */
+class StructureOpeningsMain {
+	static final pair = "typedef Pair = {x:Int, y:Int};\n";
+
+	static function main():Void {
+		closed("a cast of null into a generic class's parameter", [
+			"class Holder<T> {",
+			"	public var value:T;",
+			"	public function new() value = cast null;",
+			"}",
+			"function main():Int {",
+			"	var holder = new Holder<Pair>();",
+			"	holder.value = {x: 20, y: 22};",
+			"	return holder.value.x + holder.value.y;",
+			"}"
+		]);
+		closed("a cast of null passed from a generic body to a generic function", [
+			"function remember<T>(values:Array<T>, value:T):Int {",
+			"	values.push(value);",
+			"	return values.length - 1;",
+			"}",
+			"function reserve<T>(values:Array<T>):Int return remember(values, cast null);",
+			"function main():Int {",
+			"	var values:Array<Pair> = [];",
+			"	var at = reserve(values);",
+			"	values[at] = {x: 20, y: 22};",
+			"	return values[at].x + values[at].y;",
+			"}"
+		]);
+		closed("a thread-local structure", [
+			"function main():Int {",
+			"	var local = new std.thread.ThreadLocal<Pair>();",
+			"	local.value = {x: 20, y: 22};",
+			"	var held = local.value ?? {x: 0, y: 0};",
+			"	return held.x + held.y;",
+			"}"
+		]);
+		closed("generics that only move their values", [
+			"function identity<T>(value:T):T return value;",
+			"function outer<T>(value:T):T return identity(value);",
+			"function apply<T, R>(value:T, f:T->R):R return f(value);",
+			"class Store<T> {",
+			"	final items:Map<String, T> = [];",
+			"	final list:Array<T> = [];",
+			"	public function new() {}",
+			"	public function put(key:String, value:T):Void {",
+			"		items.set(key, value);",
+			"		list.push(outer(value));",
+			"	}",
+			"	public function get(key:String):Null<T> return items.get(key);",
+			"	public function first():T return cast list[0];",
+			"}",
+			"function main():Int {",
+			"	var store = new Store<Pair>();",
+			"	store.put(\"a\", {x: 20, y: 22});",
+			"	var p = apply(store.first(), (v:Pair) -> v);",
+			"	var q = store.get(\"a\") ?? p;",
+			"	return p.x + q.y;",
+			"}"
+		]);
+		opens("Dynamic converted into a generic function's parameter", [
+			"function fromDynamic<T>(d:Dynamic):T return d;",
+			"function main():Int {",
+			"	var d:Dynamic = {x: 20, y: 22};",
+			"	var p:Pair = fromDynamic(d);",
+			"	return p.x + p.y;",
+			"}"
+		]);
+		opens("Dynamic cast into a generic class's parameter beside a cast of null", [
+			"class Holder<T> {",
+			"	public var value:T;",
+			"	public function new() value = cast null;",
+			"	public function take(d:Dynamic):Void value = cast d;",
+			"}",
+			"function main():Int {",
+			"	var holder = new Holder<Pair>();",
+			"	var d:Dynamic = {x: 20, y: 22};",
+			"	holder.take(d);",
+			"	return holder.value.x + holder.value.y;",
+			"}"
+		]);
+		Sys.println("PASS: generic type parameters open structure shapes only for values that may be foreign");
+	}
+
+	static function closed(name:String, lines:Array<String>):Void {
+		var count = openedShapes(lines);
+		if (count != 0)
+			throw '$name: expected no open structure shape, got $count';
+	}
+
+	static function opens(name:String, lines:Array<String>):Void {
+		var count = openedShapes(lines);
+		if (count != 1)
+			throw '$name: expected Pair to be open, got $count open shapes';
+	}
+
+	static function openedShapes(lines:Array<String>):Int {
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		compiler.options = new CompileOptions({});
+		compiler.addSourceRoot("stdlib");
+		compiler.update("Main.hx", pair + lines.join("\n") + "\n");
+		compiler.compile("Main");
+		var facts = compiler.state.lastProgramFacts;
+		if (facts == null)
+			throw "the build kept no program facts";
+		if (facts.allStructuresOpen)
+			throw "a build that is not live opened every structure";
+		var count = 0;
+		for (_ in facts.openStructures.keys())
+			count++;
+		return count;
+	}
+}

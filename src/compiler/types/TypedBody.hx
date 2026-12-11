@@ -1493,7 +1493,6 @@ final class TypedBodyBuilder {
 	var switchArms:Null<Array<TypedBodySwitchArm>> = null;
 	var copyLayouts:Null<Array<ValueCopyLayout>> = null;
 	var paramOps:Null<Array<ParameterOperation>> = null;
-	var deferredStmts:Null<Array<{stmtId:TypedStmtId, stmt:TypedStatement}>> = null;
 
 	public function new() {}
 
@@ -1701,7 +1700,6 @@ final class TypedBodyBuilder {
 	}
 
 	public function decodeBuilderStmts(start:Int, count:Int):Array<TypedStatement> {
-		flushDeferredStmts();
 		var out:Array<TypedStatement> = [];
 		for (i in 0...count)
 			out.push(decodeBuilderStmt(intPool[start + i]));
@@ -2108,35 +2106,7 @@ final class TypedBodyBuilder {
 		return finishDirect(rootStart, rootCount);
 	}
 
-	public function emitDeferredStmt(stmt:TypedStatement, span:SourceSpan):TypedStmtId {
-		var id = emitStmt(SDeclare, span, 0, 0, 0);
-		var list = deferredStmts;
-		if (list == null)
-			deferredStmts = list = [];
-		list.push({stmtId: id, stmt: stmt});
-		return id;
-	}
-
-	function flushDeferredStmts():Void {
-		var list = deferredStmts;
-		if (list == null)
-			return;
-		deferredStmts = null;
-		for (entry in list) {
-			var realId = encodeStmt(entry.stmt);
-			var dst:Int = entry.stmtId;
-			var src:Int = realId;
-			stmtKind[dst] = stmtKind[src];
-			stmtSpanFiles[dst] = stmtSpanFiles[src];
-			var dstBase = dst * TypedBody.STMT_STRIDE;
-			var srcBase = src * TypedBody.STMT_STRIDE;
-			for (k in 0...TypedBody.STMT_STRIDE)
-				stmtInts[dstBase + k] = stmtInts[srcBase + k];
-		}
-	}
-
 	public function finishDirect(rootStart:Int, rootCount:Int):TypedBody {
-		flushDeferredStmts();
 		var eCount = exprKind.length;
 		var sCount = stmtKind.length;
 		var packedBytes = new IrByteColumn();
@@ -2207,7 +2177,6 @@ final class TypedBodyBuilder {
 		switchArms = null;
 		copyLayouts = null;
 		paramOps = null;
-		deferredStmts = null;
 		borrowedSource = null;
 	}
 
@@ -2245,7 +2214,6 @@ final class TypedBodyBuilder {
 		switchArms = null;
 		copyLayouts = null;
 		paramOps = null;
-		deferredStmts = null;
 		borrowedSource = null;
 	}
 

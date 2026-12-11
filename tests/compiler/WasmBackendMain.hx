@@ -2,15 +2,16 @@ import compiler.Compiler;
 import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.hl.HlBackend;
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.lower.HlLower;
 import compiler.backend.wasm.WasmBackend;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.WasmPatch;
-import compiler.backend.wasm.WasmRuntimeAbi;
-import compiler.backend.wasm.WasmStructurer;
 import compiler.backend.wasm.WasmTarget;
 import compiler.backend.wasm.WasmTarget.WasmReferenceModel;
 import compiler.backend.wasm.WasmTypes.WasmCatchClause;
@@ -24,11 +25,13 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmValidator;
 import compiler.backend.wasm.gc.WasmGcRoots;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
+import compiler.backend.wasm.incremental.WasmPatch;
+import compiler.backend.wasm.lower.WasmFlattenValueFields;
+import compiler.backend.wasm.lower.WasmScalarLocals;
+import compiler.backend.wasm.lower.WasmStructurer;
+import compiler.backend.wasm.runtime.WasmRuntimeAbi;
+import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.core.InternalError;
-import compiler.hl.HlBackend;
-import compiler.hl.HlCode;
-import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.lower.HlLower;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.codec.CanonicalIrCodec;
@@ -98,9 +101,9 @@ class WasmBackendMain {
 			+ "try { if (v != null) v.x++; callback(); } catch (_:Dynamic) {} return v; } "
 			+ "function main():Int { var value:Null<V> = new V(41, 'managed'); "
 			+ "var callback = function() {}; var result = change(value, callback); return result == null ? 0 : result.x; }");
-		var optionalAbi = new compiler.backend.wasm.WasmScalarAbi(optionalProgram),
+		var optionalAbi = new WasmScalarAbi(optionalProgram),
 			optionalAbiProgram = optionalAbi.rewrite(),
-			optionalLowered = new compiler.backend.wasm.WasmFlattenValueFields(optionalAbiProgram,
+			optionalLowered = new WasmFlattenValueFields(optionalAbiProgram,
 				name -> {
 					var signature = optionalAbi.signatures.get(name);
 					return signature != null && signature.throwsReceiver;
@@ -112,7 +115,7 @@ class WasmBackendMain {
 			if (fn.name.indexOf('$' + 'wasm:scalar-function:') == 0
 				&& fn.name.indexOf('$' + 'optional-scalar:' + Frontend.functionName('change')) >= 0) {
 				optionalCloneFound = true;
-				var locals = new compiler.backend.wasm.WasmScalarLocals(fn.encodedBody(), optionalPlan.values.isValue,
+				var locals = new WasmScalarLocals(fn.encodedBody(), optionalPlan.values.isValue,
 					optionalPlan.physicalFields, optionalPlan.valueType,
 					_ -> 0);
 				for (row in IrRows.of(fn, IrOpcode.ValueInit)) {
@@ -130,9 +133,9 @@ class WasmBackendMain {
 			+ "public function new(x:Int, label:String) { this.x = x; this.label = label; } } "
 			+ "function same(a:Null<V>, b:V):Bool return a == b; "
 			+ "function main():Int { var a:Null<V> = new V(42, 'managed'); var b = new V(42, 'managed'); return same(a, b) ? 42 : 0; }");
-		var equalityAbi = new compiler.backend.wasm.WasmScalarAbi(equalityProgram),
+		var equalityAbi = new WasmScalarAbi(equalityProgram),
 			equalityRewritten = equalityAbi.rewrite(),
-			equalityLowered = new compiler.backend.wasm.WasmFlattenValueFields(equalityRewritten,
+			equalityLowered = new WasmFlattenValueFields(equalityRewritten,
 				name -> {
 					var signature = equalityAbi.signatures.get(name);
 					return signature != null && signature.throwsReceiver;
@@ -145,7 +148,7 @@ class WasmBackendMain {
 				&& fn.name.indexOf('$' + 'optional-scalar:') >= 0
 				&& fn.name.indexOf('$' + 'value' + '$' + 'equality:') >= 0) {
 				equalityClone = true;
-				var locals = new compiler.backend.wasm.WasmScalarLocals(fn.encodedBody(), equalityPlan.values.isValue,
+				var locals = new WasmScalarLocals(fn.encodedBody(), equalityPlan.values.isValue,
 					equalityPlan.physicalFields, equalityPlan.valueType,
 					_ -> 0);
 				for (row in IrRows.of(fn, IrOpcode.ValueInit)) {
@@ -182,8 +185,8 @@ class WasmBackendMain {
 			+ "class H { public var p:P; } function work(h:H):Int { var q = h.p; q.x += 1; return q.x; } "
 			+ "function read(h:H):Int return h.p.x; "
 			+ "function main():Int return 42;"),
-			copyAbi = new compiler.backend.wasm.WasmScalarAbi(copyProgram),
-			flatCopies = new compiler.backend.wasm.WasmFlattenValueFields(copyAbi.rewrite()).rewrite();
+			copyAbi = new WasmScalarAbi(copyProgram),
+			flatCopies = new WasmFlattenValueFields(copyAbi.rewrite()).rewrite();
 		if (flatCopies == null)
 			throw "A field-only value copy should have a flat Wasm GC layout";
 		var copyLayout = new compiler.backend.wasm.WasmValueLayout(flatCopies),

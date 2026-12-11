@@ -11,71 +11,91 @@ private typedef StorageCandidate = {
 
 /** Resolves declaration-site storage requests, by declaration identity (`BindingWalker`), to the typed locals they bind. */
 class BindingStoragePlan {
-	final candidates:Map<Int, StorageCandidate> = [];
+	// Each table is made with its first entry: most functions need no cell.
+	var candidates:Null<Map<Int, StorageCandidate>> = null;
 
-	public final cells:Map<TypedLocal, String> = [];
-	public final types:Map<TypedLocal, CompilerType> = [];
-	public final kinds:Map<TypedLocal, CellStorageKind> = [];
+	/** The cells bound so far. */
+	var bound:Null<BoundCells> = null;
 
 	/** Declarations a closure can write, distinct from cells needed only for parent writes or exception edges. */
-	final closureWrites:Map<Int, Bool> = [];
+	var closureWrites:Null<Map<Int, Bool>> = null;
 
 	/** How many `closureWrites` holds: most functions have none, and an impure call asks after every visible local. */
 	var closureWriteCount = 0;
 
 	/** Cells named so far under each prefix. */
-	final prefixCounts:Map<String, Int> = [];
+	var prefixCounts:Null<Map<String, Int>> = null;
 
 	public function new() {}
 
-	public function addClosureWrite(declaration:Int):Void
-		if (!closureWrites.exists(declaration)) {
-			closureWrites.set(declaration, true);
+	public function addClosureWrite(declaration:Int):Void {
+		var writes = closureWrites;
+		if (writes == null)
+			closureWrites = writes = [];
+		if (!writes.exists(declaration)) {
+			writes.set(declaration, true);
 			closureWriteCount++;
 		}
+	}
 
-	public function removeClosureWrite(declaration:Int):Void
-		if (closureWrites.remove(declaration))
+	public function removeClosureWrite(declaration:Int):Void {
+		var writes = closureWrites;
+		if (writes != null && writes.remove(declaration))
 			closureWriteCount--;
+	}
 
-	public function isClosureWrite(declaration:Int):Bool
-		return closureWriteCount > 0 && closureWrites.exists(declaration);
+	public function isClosureWrite(declaration:Int):Bool {
+		var writes = closureWrites;
+		return closureWriteCount > 0 && writes != null && writes.exists(declaration);
+	}
 
 	public function hasClosureWrites():Bool
 		return closureWriteCount > 0;
 
 	public function request(declaration:Int, cellPrefix:String, kind:CellStorageKind):Void {
-		var current = candidates.get(declaration);
+		var requested = candidates;
+		if (requested == null)
+			candidates = requested = [];
+		var current = requested.get(declaration);
 		if (current == null || current.kind == ExceptionEdge && kind == MutableCapture)
-			candidates.set(declaration, {cellPrefix: cellPrefix, kind: kind});
+			requested.set(declaration, {cellPrefix: cellPrefix, kind: kind});
 	}
 
 	public function candidateKind(declaration:Int):Null<CellStorageKind> {
-		var candidate = candidates.get(declaration);
+		var requested = candidates, candidate = requested == null ? null : requested.get(declaration);
 		return candidate == null ? null : candidate.kind;
 	}
 
 	public function bind(declaration:Int, local:TypedLocal, type:CompilerType):Null<String> {
-		var candidate = candidates.get(declaration);
+		var requested = candidates, candidate = requested == null ? null : requested.get(declaration);
 		if (candidate == null)
 			return null;
-		if (!cells.exists(local)) {
-			cells.set(local, cellName(candidate.cellPrefix));
-			types.set(local, type);
-			kinds.set(local, candidate.kind);
+		var cells = boundCells();
+		if (!cells.cells.exists(local)) {
+			cells.cells.set(local, cellName(candidate.cellPrefix));
+			cells.types.set(local, type);
+			cells.kinds.set(local, candidate.kind);
 		}
-		return cells.get(local);
+		return cells.cells.get(local);
 	}
 
 	public function requestBinding(local:TypedLocal, cellPrefix:String, kind:CellStorageKind,
 			type:CompilerType):String {
-		if (!cells.exists(local)) {
-			cells.set(local, cellName(cellPrefix));
-			types.set(local, type);
-			kinds.set(local, kind);
-		} else if (kinds.get(local) == ExceptionEdge && kind == MutableCapture)
-			kinds.set(local, kind);
-		return cells.get(local);
+		var cells = boundCells();
+		if (!cells.cells.exists(local)) {
+			cells.cells.set(local, cellName(cellPrefix));
+			cells.types.set(local, type);
+			cells.kinds.set(local, kind);
+		} else if (cells.kinds.get(local) == ExceptionEdge && kind == MutableCapture)
+			cells.kinds.set(local, kind);
+		return cells.cells.get(local);
+	}
+
+	function boundCells():BoundCells {
+		var cells = bound;
+		if (cells == null)
+			bound = cells = new BoundCells();
+		return cells;
 	}
 
 	/**
@@ -84,11 +104,54 @@ class BindingStoragePlan {
 	 * the layout of every closure environment holding it, and turn a patchable edit into a reload.
 	 */
 	function cellName(prefix:String):String {
-		var ordinal:Int = prefixCounts.exists(prefix) ? prefixCounts.get(prefix) : 0;
-		prefixCounts.set(prefix, ordinal + 1);
+		var counts = prefixCounts;
+		if (counts == null)
+			prefixCounts = counts = [];
+		var ordinal:Int = counts.exists(prefix) ? counts.get(prefix) : 0;
+		counts.set(prefix, ordinal + 1);
 		return prefix + "#" + ordinal;
 	}
 
-	public function cell(local:TypedLocal):Null<String>
-		return cells.get(local);
+	/** The cell class `local` is stored in, or null. */
+	public function cell(local:TypedLocal):Null<String> {
+		var cells = bound;
+		return cells == null ? null : cells.cells.get(local);
+	}
+
+	/** The storage kind of the cell `local` is kept in, or null when it has none. */
+	public function cellKind(local:TypedLocal):Null<CellStorageKind> {
+		var cells = bound;
+		return cells == null ? null : cells.kinds.get(local);
+	}
+
+	/** Whether any local was bound to a cell. */
+	public function hasCells():Bool
+		return bound != null;
+
+	/** The cell class of each local bound to one: a copy. */
+	public function cellsCopy():Map<TypedLocal, String> {
+		var cells = bound;
+		return cells == null ? [] : cells.cells.copy();
+	}
+
+	/** Calls `each` with the class, value type and storage kind of each cell bound, in the order they were bound. */
+	public function forEachCell(each:(cellClass:String, type:CompilerType, kind:CellStorageKind) -> Void):Void {
+		var cells = bound;
+		if (cells == null)
+			return;
+		for (local => cellClass in cells.cells) {
+			var type = cells.types.get(local), kind = cells.kinds.get(local);
+			if (type != null && kind != null)
+				each(cellClass, type, kind);
+		}
+	}
+}
+
+/** The cells a `BindingStoragePlan` bound locals to, with each cell's value type and storage kind. */
+private class BoundCells {
+	public final cells:Map<TypedLocal, String> = [];
+	public final types:Map<TypedLocal, CompilerType> = [];
+	public final kinds:Map<TypedLocal, CellStorageKind> = [];
+
+	public function new() {}
 }

@@ -75,7 +75,7 @@ class InlineRequestModelMain {
 		// Late Wasm varargs adapters must request enum conversions before escape resolution too.
 		for (valueType in [Obj(shape.valueObject.name), EnumTag("Tag")]) {
 			var signature:IrType = Function([valueType], valueType);
-			var adapter = compiler.backend.wasm.WasmDynamicCalls.varargsAdapter("varargs-test", signature,
+			var adapter = compiler.backend.wasm.runtime.WasmDynamicCalls.varargsAdapter("varargs-test", signature,
 				program.enums);
 			var boxes = IrRows.intrinsicRows(adapter, InlineEnumBox(Enum("Payload"))).length
 				+ IrRows.intrinsicRows(adapter, EnumTagBox(EnumTag("Tag"))).length,
@@ -158,7 +158,7 @@ class InlineRequestModelMain {
 			boxProvider,
 			unboxProvider
 		];
-		var wasmResult = compiler.backend.wasm.WasmScalarClosureEscapes.rewrite(wasmProgram, [], [], []);
+		var wasmResult = compiler.backend.wasm.lower.WasmScalarClosureEscapes.rewrite(wasmProgram, [], [], []);
 		var wasmBoxes = 0, wasmUnboxes = 0;
 		for (fn in wasmResult.functions) {
 			wasmBoxes += IrRows.count(fn, compiler.ir.model.IrOpcode.Call,

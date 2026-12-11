@@ -405,13 +405,12 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		loadedMemosAt = input.tell();
 	}
 
-	override function captureKeyState():Dynamic
-		return {slots: loadedSlotOf, memosAt: loadedMemosAt};
+	override function captureKeyState():compiler.query.QueryKind.QueryKeyState
+		return new compiler.query.QueryKind.QueryKeyState(loadedSlotOf, loadedMemosAt, [], 0);
 
-	override function restoreKeyState(state:Dynamic):Void {
-		var saved:{slots:Array<Int>, memosAt:Int} = state;
-		loadedSlotOf = saved.slots;
-		loadedMemosAt = saved.memosAt;
+	override function restoreKeyState(state:compiler.query.QueryKind.QueryKeyState):Void {
+		loadedSlotOf = state.keys;
+		loadedMemosAt = state.memosAt;
 	}
 
 	override function loadedRead(saved:Int):Int
@@ -853,12 +852,20 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * cutoff), else `value`, changed now. Such a key holds until its stage puts it again, which it does in every build before
 	 * anything reads it. A key read in this revision changes in a revision of its own, so what read the old value does not hold over
 	 * the new one. A stage puts the same object again most of the time, which is found without calling `same`.
+	 *
+	 * Given `reads` (`QueryRead`s), the value was made again from those as well as from what the stage was given, which become the
+	 * memo's reads, so it does not hold once one of them changes (`current`): what the IR generator read of the structure facts
+	 * (`compiler.compilation.StructureOpenness`). Without, a memo put again the same keeps the reads it had.
 	 */
-	public function put(database:QueryDatabase, key:Int, value:V):V {
+	public function put(database:QueryDatabase, key:Int, value:V, ?reads:Array<Int>):V {
 		var slot = slotFor(key), revision = database.revision, verified = verifiedAt[slot];
 		usedAt = revision;
 		if (verified != 0 && keeps(slot, value, true)) {
 			verifiedAt[slot] = revision;
+			if (reads != null) {
+				computedAt[slot] = revision;
+				keepReads(slot, reads, 0);
+			}
 			return keptValue(slot, value);
 		}
 		if (verified == revision)
@@ -866,6 +873,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		else if (verified == 0)
 			grown = true;
 		forgetReads(slot);
+		if (reads != null)
+			keepReads(slot, reads, 0);
 		values[slot] = value;
 		clearLazy(slot);
 		verifiedAt[slot] = revision;

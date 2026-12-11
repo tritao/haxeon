@@ -3,9 +3,9 @@ package compiler.compilation;
 import compiler.abi.PatchPlanner.AbiChange;
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.core.AllocationMeter.PhaseAllocation;
 import compiler.core.CancellationToken;
-import compiler.hl.incremental.HlModuleAssembler;
 import compiler.ir.model.Ir.IrProgram;
 
 /** What a backend made of one build's IR. */

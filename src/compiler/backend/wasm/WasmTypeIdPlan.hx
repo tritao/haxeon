@@ -1,5 +1,6 @@
 package compiler.backend.wasm;
 
+import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrOpcode;
@@ -13,7 +14,7 @@ import compiler.ir.model.IrTypeTools;
  * (docs/design/INTERFACE_VALUES.md); every other type has its stable hash (`IrTypeIdentity.id`), or the next free id when that
  * collides. `hashOf` gives each id's stable hash back.
  */
-@:allow(compiler.backend.wasm.WasmUnitCache)
+@:allow(compiler.backend.wasm.incremental.WasmUnitCache)
 class WasmTypeIdPlan {
 	/** The type id of the class whose class id is 0: ids from here on are class ids, so 0 stays the id of no type. */
 	public static inline final CLASS_BASE = 1;

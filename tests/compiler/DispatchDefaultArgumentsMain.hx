@@ -42,7 +42,7 @@ class DispatchDefaultArgumentsMain {
 		var path = temp + "/dispatch-defaults-" + target + "-" + inlining + "-" + Std.random(0x7fffffff)
 			+ (target == "hl" ? ".hl" : ".wasm");
 		var bytes = target == "hl"
-			? new compiler.hl.HlBackend().compile(program, {
+			? new compiler.backend.hl.HlBackend().compile(program, {
 				target: HashLink,
 				debugNames: true,
 				sources: made.sourceAnchors()

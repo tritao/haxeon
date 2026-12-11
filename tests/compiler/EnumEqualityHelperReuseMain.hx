@@ -2,8 +2,8 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.backend.hl.HlBackend;
 import compiler.backend.wasm.WasmBackend;
-import compiler.hl.HlBackend;
 import compiler.ir.tools.IrInterpreter;
 
 /** A cached value equality helper can keep an enum helper after its owner changes. */

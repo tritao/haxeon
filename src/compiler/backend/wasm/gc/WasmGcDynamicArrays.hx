@@ -1,6 +1,6 @@
 package compiler.backend.wasm.gc;
 
-import compiler.backend.wasm.WasmRuntimeFailure;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.ir.model.Ir.IrNative;
@@ -75,7 +75,7 @@ class WasmGcDynamicArrays {
 		function shared(name:String, arguments:Array<IrType>, build:WasmGcDynamicArrays->Int,
 				result:IrType = Bytes):Void
 			addShared(module, plan, program, representation, functions, name, arguments, build, result);
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)) {
 			var needsRead = false;
 			for (native in operations)
 				if (native.name == "__array_pop_any" || native.name == "__array_shift_any"
@@ -308,7 +308,7 @@ class WasmGcDynamicArrays {
 			case Void: true;
 			default: false;
 		}) ? -1 : allocateLocal(plan.valueType(native.result));
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)
 			&& native.name != "__array_alloc_typed_ref"
 			&& native.name != "__array_check_cast") {
 			push(WasmGcValueArrays.resolveForward(plan, 0));
@@ -873,7 +873,7 @@ class WasmGcDynamicArrays {
 
 	function get(array:Int, index:Int, result:Int):Void {
 		checkIndex(array, index);
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)) {
 			var wrapper = plan.valueArrayWrapperTypeIndex,
 				closure = allocateLocal(Ref({nullable: true, heap: Type(plan.closureTypeIndex)})),
 				signature = module.typeIndex(plan.wasmFunctionType([Array(Dyn), I32], Dyn));
@@ -914,7 +914,7 @@ class WasmGcDynamicArrays {
 
 	/** Write through the storage element type, converting first; an index outside the array raises (ADR 0031). */
 	function set(array:Int, index:Int, valueLocal:Int):Void {
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)) {
 			var wrapper = plan.valueArrayWrapperTypeIndex,
 				closure = allocateLocal(Ref({nullable: true, heap: Type(plan.closureTypeIndex)})),
 				accepts = module.typeIndex(plan.wasmFunctionType([Dyn], Bool));
@@ -964,7 +964,7 @@ class WasmGcDynamicArrays {
 
 	/** push, unshift and insert: encode for the storage, then run the concrete operation. */
 	function valueOperation(operation:String, array:Int, extra:Array<Int>, valueLocal:Int, result:Int):Void {
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)) {
 			var wrapper = plan.valueArrayWrapperTypeIndex,
 				closure = allocateLocal(Ref({nullable: true, heap: Type(plan.closureTypeIndex)})),
 				position = allocateLocal(I32),
@@ -1029,7 +1029,7 @@ class WasmGcDynamicArrays {
 		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([I32Const(0), I32LeS, If(null)]));
 		raiseText(emptyMessage, empty);
 		body.push(End);
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)) {
 			var position = allocateLocal(I32),
 				saved = allocateLocal(plan.valueType(Dyn));
 			push([
@@ -1076,7 +1076,7 @@ class WasmGcDynamicArrays {
 	}
 
 	function removeAt(array:Int, index:Int):Void {
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions))
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions))
 			push([
 				LocalGet(array),
 				RefTest({nullable: false, heap: Type(plan.valueArrayWrapperTypeIndex)}),
@@ -1095,7 +1095,7 @@ class WasmGcDynamicArrays {
 
 	/** Mixed storage concatenates into dynamic storage; equal storage keeps its element type. */
 	function concat(left:Int, right:Int, result:Int):Void {
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)) {
 			var wrapper = plan.valueArrayWrapperTypeIndex,
 				total = allocateLocal(I32),
 				offset = allocateLocal(I32),
@@ -1215,7 +1215,7 @@ class WasmGcDynamicArrays {
 
 	/** copy, slice, splice and reverse operate on storage without converting elements. */
 	function storageOperation(operation:String, array:Int, extra:Array<Int>, resultType:IrType, result:Int):Void {
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions)) {
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)) {
 			push([
 				LocalGet(array),
 				RefTest({nullable: false, heap: Type(plan.valueArrayWrapperTypeIndex)}),
@@ -1245,7 +1245,7 @@ class WasmGcDynamicArrays {
 		push([LocalGet(length), I32Const(0), I32LtS, If(null)]);
 		raiseText("Array.resize length must be non-negative", NegativeResize);
 		body.push(End);
-		if (compiler.backend.wasm.WasmValueLaneRuntime.isLinked(functions))
+		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions))
 			push([
 				LocalGet(array),
 				RefTest({nullable: false, heap: Type(plan.valueArrayWrapperTypeIndex)}),

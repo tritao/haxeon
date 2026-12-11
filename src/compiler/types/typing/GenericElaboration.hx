@@ -40,6 +40,7 @@ class GenericElaboration extends TypedTypeMap {
 			case TParameterOperation(operation, arguments):
 				typer.elaborateOperation(switch operation {
 					case LayoutQuery(kind, queried, field): LayoutQuery(kind, type(queried), field);
+					case BytesStruct(name, queried): BytesStruct(name, type(queried));
 					default: operation;
 				}, [for (argument in arguments) expression(argument)], item.span);
 			default: super.expression(item);
@@ -67,8 +68,8 @@ class GenericElaboration extends TypedTypeMap {
 	public static function substitute(type:CompilerType, owners:Array<String>,
 			substitutions:Map<String, CompilerType>):CompilerType {
 		switch type {
-			case TInt | TInt64 | TBool | TFloat | TString | TBytes | THlBytes | TDynamic | TNativeAbstract(_) |
-				TNativeScalar(_) | TNever | TRange | TVoid | TNull:
+			case TInt | TInt64 | TBool | TFloat | TString | TBytes | THlBytes | TDynamic | TNativeAbstract(_)
+				| TNativeScalar(_) | TNever | TRange | TVoid | TNull:
 				return type;
 			case TInstance(_, _, arguments) if (arguments.length == 0):
 				return type;
@@ -90,7 +91,8 @@ private class ParameterSubstitution {
 	final substitutions:Map<String, CompilerType>;
 
 	/** The structures being rebuilt, by their fields, with what they are rebuilt as and whether their own fields reached them. */
-	var structures:Null<Array<{from:Array<compiler.types.Type.AnonymousField>, to:CompilerType, reentered:Bool}>> = null;
+	var structures:Null<Array<{from:Array<compiler.types.Type.AnonymousField>, to:CompilerType,
+		reentered:Bool}>> = null;
 
 	public function new(owners:Array<String>, substitutions:Map<String, CompilerType>) {
 		this.owners = owners;
@@ -131,8 +133,8 @@ private class ParameterSubstitution {
 			case TFunction(arguments, result, flags):
 				var nextArgs = eachOrNull(arguments);
 				var nextResult = withinOrNull(result);
-				nextArgs == null && nextResult == null ? null : CompilerTypes.fn(
-					nextArgs == null ? arguments : nextArgs, nextResult == null ? result : nextResult, flags);
+				nextArgs == null && nextResult == null ? null : CompilerTypes.fn(nextArgs == null
+					? arguments : nextArgs, nextResult == null ? result : nextResult, flags);
 			case TInstance(kind, name, arguments):
 				if (arguments.length == 0)
 					null;

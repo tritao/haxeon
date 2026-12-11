@@ -1,8 +1,8 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.hl.HlValidator;
-import compiler.hl.HlWriter;
-import compiler.hl.lower.HlLower;
+import compiler.backend.hl.HlValidator;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.lower.HlLower;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.passes.arrays.IrArrayFactory;

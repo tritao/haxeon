@@ -105,7 +105,7 @@ class StatementTyper {
 		if (!hasOptional)
 			return null;
 		// A local can only be written in its scope, which the body's assigned declarations already cover.
-		if (session.currentContext.assignedDeclarations.exists(declaration))
+		if (session.currentContext.assignsDeclaration(declaration))
 			return null;
 		return {
 			arguments: signature.arguments,
@@ -168,7 +168,7 @@ class StatementTyper {
 	function refersToItself(declaration:Int):Bool {
 		var context = session.currentContext;
 		return context.storage.candidateKind(declaration) == MutableCapture
-			&& !context.assignedDeclarations.exists(declaration);
+			&& !context.assignsDeclaration(declaration);
 	}
 
 	/**
@@ -220,13 +220,13 @@ class StatementTyper {
 		var closure = closureTyper.typeLambda(arguments, body, identity, lambdaSpan, scope, local.semantic, false,
 			context, local);
 		var declarationScope = scope.captureSnapshot();
-		var initStmts = local.initialize(binding.local, closure,
+		var initStmts = local.initialize(session, binding.local, closure,
 			(substitutions, type, key) -> session.withLexicalContext(context,
 			() -> closureTyper.typeLambda(arguments, body, LambdaName.specialization(identity, key), lambdaSpan,
 			declarationScope, type, false, context, null, substitutions)));
 		var builder = b();
 		for (s in initStmts)
-			builder.pushStmt(builder.emitDeferredStmt(s, span));
+			builder.pushStmt(builder.encodeStmt(s));
 	}
 
 	/**
@@ -258,7 +258,7 @@ class StatementTyper {
 		switch lambda {
 			case Lambda(arguments, body, _, _):
 				// Its writes, in its own body or after it, are in the body's assigned declarations.
-				if (!context.assignedDeclarations.exists(declaration))
+				if (!context.assignsDeclaration(declaration))
 					localFunction = {
 						arguments: arguments,
 						body: body,
@@ -322,7 +322,7 @@ class StatementTyper {
 		var binding = predeclared != null ? predeclared : scope.defineAs(declaration, name, valueType, true, null,
 			false,
 			localFunction);
-		if (valueType.match(TKeyPath(_, _, _)) && !context.assignedDeclarations.exists(binding.declaration)) {
+		if (valueType.match(TKeyPath(_, _, _)) && !context.assignsDeclaration(binding.declaration)) {
 			var pathConstant = KeyPathTyping.known(session, builder.decodeExpr(valueId));
 			if (pathConstant != null) {
 				binding.keyPathConstant = pathConstant.name;
@@ -340,7 +340,7 @@ class StatementTyper {
 			case KEnumConstruct if (builder.exprAuxAt(valueId) < 0): builder.exprArg1At(valueId);
 			default: -1;
 		};
-		if (constructor >= 0 && !context.assignedDeclarations.exists(binding.declaration))
+		if (constructor >= 0 && !context.assignsDeclaration(binding.declaration))
 			binding.knownConstructor = constructor;
 		bodyTyper.bindCell(binding, valueType);
 		builder.pushStmt(builder.emitVarId(binding.local, valueId, span));
@@ -385,7 +385,7 @@ class StatementTyper {
 		if (declared == null && builder.exprKindAt(valueId) == KFunctionRef)
 			localFunction = aliasedFunction(declaration, builder.decodeExpr(valueId), [], 0, scope);
 		var binding = scope.defineAs(declaration, name, valueType, true, null, false, localFunction);
-		if (valueType.match(TKeyPath(_, _, _)) && !context.assignedDeclarations.exists(binding.declaration)) {
+		if (valueType.match(TKeyPath(_, _, _)) && !context.assignsDeclaration(binding.declaration)) {
 			var pathConstant = KeyPathTyping.known(session, builder.decodeExpr(valueId));
 			if (pathConstant != null) {
 				binding.keyPathConstant = pathConstant.name;
@@ -402,7 +402,7 @@ class StatementTyper {
 			case KEnumConstruct if (builder.exprAuxAt(valueId) < 0): builder.exprArg1At(valueId);
 			default: -1;
 		};
-		if (constructor >= 0 && !context.assignedDeclarations.exists(binding.declaration))
+		if (constructor >= 0 && !context.assignsDeclaration(binding.declaration))
 			binding.knownConstructor = constructor;
 		bodyTyper.bindCell(binding, valueType);
 		builder.pushStmt(builder.emitVarId(binding.local, valueId, span));

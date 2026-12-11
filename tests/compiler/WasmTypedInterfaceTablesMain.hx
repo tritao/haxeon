@@ -3,8 +3,8 @@ import compiler.backend.wasm.WasmModule;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypeIdPlan;
-import compiler.backend.wasm.WasmTypedInterfaceTables;
 import compiler.backend.wasm.WasmTypes;
+import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.passes.objects.IrTypedDispatch;
 

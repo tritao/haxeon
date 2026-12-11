@@ -10,8 +10,8 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.WasmFunctionBuilder.WasmFunctionBuilder;
-import compiler.backend.wasm.WasmFunctionBuilder.WasmLocalRef;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
+import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
 
 class WasmLinearGc {
 	/** Defines the collector, whose index the builder reserves so the linked C allocator can call it. */

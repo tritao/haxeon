@@ -72,23 +72,8 @@ class IrScalarValuePlaces {
 		if (!object.isValue)
 			return false;
 		for (field in object.fields) {
-			// Native storage is scalar-safe only when the register has the same representation as the field.
-			// Narrow integer fields still need truncation and sign extension on every store/load.
-			if (field.nativeLayout != null && field.nativeLayout.inlineRecord)
+			if (!keepsRepresentation(field))
 				return false;
-			var native = IrFieldStorage.scalar(field.type, field.nativeLayout);
-			if (native != null) {
-				var exact = switch IrTypeTools.valueType(field.type) {
-					case I32: native.size == 4;
-					case I64: native.size == 8;
-					case F32: native.size == 4;
-					case F64: native.size == 8;
-					case Bool: native.size == 1;
-					default: false;
-				};
-				if (!exact)
-					return false;
-			}
 			switch IrTypeTools.valueType(field.type) {
 				case Obj(name), Nullable(Obj(name)):
 					var object = lookup(name);
@@ -98,5 +83,25 @@ class IrScalarValuePlaces {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Whether `field` has the same representation in a register as in its storage. A narrow integer field does not: every
+	 * store truncates and every load extends it, so across exception handlers it stays in its storage.
+	 */
+	public static function keepsRepresentation(field:IrObjectField):Bool {
+		if (field.nativeLayout != null && field.nativeLayout.inlineRecord)
+			return false;
+		var native = IrFieldStorage.scalar(field.type, field.nativeLayout);
+		if (native == null)
+			return true;
+		return switch IrTypeTools.valueType(field.type) {
+			case I32: native.size == 4;
+			case I64: native.size == 8;
+			case F32: native.size == 4;
+			case F64: native.size == 8;
+			case Bool: native.size == 1;
+			default: false;
+		};
 	}
 }

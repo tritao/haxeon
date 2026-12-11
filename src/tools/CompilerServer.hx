@@ -3,6 +3,7 @@ package tools;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
+import compiler.core.Parallel;
 import compiler.core.PeakProbe;
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
@@ -236,6 +237,9 @@ class CompilerServer {
 				}
 				// Only after a compile: a collection after pings would land on the next edit's path.
 				if (compiled) {
+					// The pool's workers outlive the build parked, with its last pieces of work in their stack frames, which a
+					// collection scans conservatively: stopped, they keep none of it into the next edit.
+					Parallel.releaseWorkers();
 					// What the session keeps from one edit to the next: the build's result and its response are gone.
 					PeakProbe.mark("request-done");
 					// Beside the census, which does not see them: the store's segments, mapped outside the collector's heap.

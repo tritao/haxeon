@@ -11,22 +11,23 @@ import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrObjectField;
 import compiler.ir.model.IrFunction;
-import compiler.backend.wasm.WasmScalarAbi;
-import compiler.backend.wasm.WasmScalarLocals;
+import compiler.backend.wasm.lower.WasmScalarLocals;
+import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.ir.model.Ir.IrCNative;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmLayout.WasmFieldLayout;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.backend.wasm.WasmCAbi;
+import compiler.backend.wasm.runtime.WasmCAbi;
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.WasmRuntimeFailure;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmRepresentation.WasmAggregateRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmInteropRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmRepresentation.WasmValueRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmModelRepresentation;
+import compiler.backend.wasm.runtime.WasmScalarAbi.WasmScalarSignature;
 
 /** Linear32 representation: managed references remain i32 pointers into the custom heap. */
 class WasmLinearRepresentation implements WasmValueRepresentation implements WasmAggregateRepresentation implements WasmInteropRepresentation implements WasmModelRepresentation {
@@ -474,10 +475,10 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			argumentLocals:Array<Int>):WasmLoweringResult
 		return UseDefault;
 
-	public function scalarSignature(name:String):Null<compiler.backend.wasm.WasmScalarAbi.WasmScalarSignature>
+	public function scalarSignature(name:String):Null<WasmScalarSignature>
 		return scalarAbi == null ? null : scalarAbi.signatures.get(name);
 
-	public function scalarReturnTypes(signature:compiler.backend.wasm.WasmScalarAbi.WasmScalarSignature):Array<IrType> {
+	public function scalarReturnTypes(signature:WasmScalarSignature):Array<IrType> {
 		var abi = scalarAbi;
 		if (abi == null)
 			throw new InternalError("Missing scalar ABI");

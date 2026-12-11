@@ -119,7 +119,7 @@ rename.
 | `std.reactive` | signals, derived values, effects | `haxeon.reactive` |
 | `std.wire`, `std.rpc` | wire formats, RPC | `haxeon.wire`, `haxeon.rpc` |
 | `std.profile` | profiling spans and counters | `haxeon.Profile*` |
-| `std.memory` | the collector: what it allocated, its census and its controls | `hl.Gc` |
+| `std.memory` | the collector: what it allocated, its census and its controls; scratch arenas | `hl.Gc` |
 | `std.wasm` | what a Wasm guest exchanges with its host | `haxeon.wasm` |
 
 What a target lacks, it lacks by module: importing `std.process` for Wasm is a diagnostic that names the target, as an

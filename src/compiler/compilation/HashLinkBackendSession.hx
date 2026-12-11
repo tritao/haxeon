@@ -9,19 +9,19 @@ import compiler.abi.PatchPlanner.AbiChange;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.abi.RuntimeAbi;
 import compiler.core.InternalError;
-import compiler.hl.incremental.HlModuleAssembler;
-import compiler.hl.incremental.HlRelocations.HlLoweredTables;
-import compiler.hl.incremental.HlPlainBuild;
+import compiler.backend.hl.incremental.HlModuleAssembler;
+import compiler.backend.hl.incremental.HlRelocations.HlLoweredTables;
+import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.core.CancellationToken;
 import haxe.io.Bytes;
-import compiler.hl.HlCode;
-import compiler.hl.HlWriter;
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlWriter;
 import compiler.backend.Backend.BackendTarget;
 import compiler.compilation.BackendArtifact;
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
-import compiler.hl.persistence.HlRuntimeIdentity;
+import compiler.backend.hl.persistence.HlRuntimeIdentity;
 
 /**
  * The HashLink backend of a compilation session. It owns what the next HashLink build starts from: the assembler of the last
@@ -38,13 +38,13 @@ class HashLinkBackendSession implements BackendSession {
 	public var loweredTables:Null<HlLoweredTables> = null;
 
 	/** The module sections the last plain build wrote (`HlSectionWriter`). */
-	public var sections:Null<compiler.hl.HlSectionWriter.HlSectionCache> = null;
+	public var sections:Null<compiler.backend.hl.HlSectionWriter.HlSectionCache> = null;
 
 	/** The function indices of the last build, by name, as linked: a build whose indices read the same gives these again. */
 	var functionIndices:Null<Map<String, Int>> = null;
 
 	/** The sections `functionIndices` were linked as: a write from them that links the same gives them again. */
-	var linkedSections:Null<compiler.hl.HlSectionWriter.HlSectionCache> = null;
+	var linkedSections:Null<compiler.backend.hl.HlSectionWriter.HlSectionCache> = null;
 
 	/** The files the last module's debug locations are placed in (`HlCode.sources`): the module stays right while their texts do. */
 	var placedFiles:Map<String, Bool> = [];
@@ -357,7 +357,8 @@ class HashLinkBackendSession implements BackendSession {
 		// Every HashLink build is written as module sections, which the loader links and numbers itself: a function's index is its
 		// index there. A plain build keeps its sections in the lowered cache, a live one with the published functions; a compile that
 		// keeps no session memoizes none for a next build.
-		var written = compiler.hl.HlSectionWriter.write(assembly.module, modules, declarations, portable.Lz4.FAST,
+		var written = compiler.backend.hl.HlSectionWriter.write(assembly.module, modules, declarations,
+			portable.Lz4.FAST,
 			context.options.checkReuse, previousSections, context.livePatching || context.options.keepSession,
 			context.livePatching, manifestPlan, assembly.manifestDigests);
 		if (plainBuild && queries != null) {
@@ -373,7 +374,8 @@ class HashLinkBackendSession implements BackendSession {
 		if (context.options.checkReuse)
 			checkBuildId(written.bytes, written.buildId);
 		if (freshModule != null) {
-			var afresh = compiler.hl.HlSectionWriter.write(freshModule, modules, declarations, portable.Lz4.FAST,
+			var afresh = compiler.backend.hl.HlSectionWriter.write(freshModule, modules, declarations,
+				portable.Lz4.FAST,
 				false,
 				null, false);
 			if (!afresh.bytes.equals(written.bytes)) {
@@ -389,7 +391,7 @@ class HashLinkBackendSession implements BackendSession {
 							if (fname != null && StringTools.startsWith(fname, ws.path)) {
 								var wf = assembly.module.functions[fi],
 									af = freshModule.functions[fi],
-									d = compiler.hl.HlFunctionEquality.difference(wf, af, false);
+									d = compiler.backend.hl.HlFunctionEquality.difference(wf, af, false);
 								if (d != null) {
 									fnDiff = ', fn $fname ($d)';
 									break;
@@ -429,7 +431,7 @@ class HashLinkBackendSession implements BackendSession {
 		// `sections`, and `queries.lowered`, so keeping `candidateAssembler` would only retain dead symbol/function tables.
 		var keptAssembler = plainBuild ? new HlModuleAssembler() : candidateAssembler;
 		assembler = keptAssembler;
-		compiler.hl.HlOpportunityCensus.report(assembly.module, assembly.functionIndices, sections);
+		compiler.backend.hl.HlOpportunityCensus.report(assembly.module, assembly.functionIndices, sections);
 		return {
 			artifact: HashLinkBuild({
 				module: assembly.module,
@@ -494,16 +496,17 @@ class HashLinkBackendSession implements BackendSession {
 	 * changed, the paths the build no longer has, and the renames, guards and migrations, each keyed by the section of its name.
 	 */
 	static function sectionPatch(context:CompilationContext,
-			assembly:compiler.hl.incremental.HlModuleAssembler.HlAssemblyResult,
-			acknowledged:Map<String, String>, written:Array<compiler.hl.HlSectionWriter.HlWrittenSection>,
+			assembly:compiler.backend.hl.incremental.HlModuleAssembler.HlAssemblyResult,
+			acknowledged:Map<String, String>, written:Array<compiler.backend.hl.HlSectionWriter.HlWrittenSection>,
 			declarations:compiler.semantic.DeclarationOwners, modules:Map<String, Int>):Bytes {
-		inline function key(name:String):compiler.hl.patch.HlSectionPatch.HlSectionKey
-			return {module: compiler.hl.HlSectionWriter.homeOf(name, declarations, modules), member: name};
+		inline function key(name:String):compiler.backend.hl.patch.HlSectionPatch.HlSectionKey
+			return {module: compiler.backend.hl.HlSectionWriter.homeOf(name, declarations, modules), member: name};
 		var present:Map<String, Bool> = [for (section in written) section.path => true],
 			removed = [for (path in acknowledged.keys()) if (!present.exists(path)) path],
 			layout = assembly.objectLayout;
 		removed.sort(Reflect.compare);
-		return compiler.hl.patch.HlSectionPatch.encode(context.moduleId, assembly.baseRevision, assembly.revision,
+		return compiler.backend.hl.patch.HlSectionPatch.encode(context.moduleId, assembly.baseRevision,
+			assembly.revision,
 			{replaced: [for (section in written) if (acknowledged.get(section.path) != section.digest) {
 				path: section.path,
 				bytes: section.bytes
@@ -511,8 +514,9 @@ class HashLinkBackendSession implements BackendSession {
 			removed: removed,
 			renames: [for (rename in assembly.renames) {
 		// A class value is in the section of its class.
-		module: key(StringTools.startsWith(rename.from, compiler.hl.incremental.HlSymbolTable.CLASS_VALUE)
-			? rename.from.substr(compiler.hl.incremental.HlSymbolTable.CLASS_VALUE.length) : rename.from).module,
+		module: key(StringTools.startsWith(rename.from, compiler.backend.hl.incremental.HlSymbolTable.CLASS_VALUE)
+			? rename.from.substr(compiler.backend.hl.incremental.HlSymbolTable.CLASS_VALUE.length)
+			: rename.from).module,
 			from: rename.from,
 			to: rename.to}],
 			guards: [for (guard in assembly.guards) {
@@ -546,7 +550,7 @@ class HashLinkBackendSession implements BackendSession {
 	 * (`HlLower.verifyKept`).
 	 */
 	static function checkFirstReach(base:HlModuleAssembler, candidate:HlModuleAssembler,
-			written:Array<compiler.hl.HlSectionWriter.HlWrittenSection>,
+			written:Array<compiler.backend.hl.HlSectionWriter.HlWrittenSection>,
 			declarations:compiler.semantic.DeclarationOwners,
 			modules:Map<String, Int>):Void {
 		var acknowledged = base.sectionDigests,
@@ -556,13 +560,13 @@ class HashLinkBackendSession implements BackendSession {
 			];
 		for (name in candidate.cache.slots)
 			if (!base.cache.userSlots.exists(name)
-				&& !replaced.exists(compiler.hl.HlSectionWriter.homeOf(name, declarations, modules)))
+				&& !replaced.exists(compiler.backend.hl.HlSectionWriter.homeOf(name, declarations, modules)))
 				throw new InternalError('--check-reuse: $name, which the running module has no code for, is in no section the patch replaces');
 	}
 
 	/** Records the files `code`'s debug locations are placed in (`placedFiles`). */
 	function notePlacedFiles(code:HlCode,
-			?plan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan):Void {
+			?plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan):Void {
 		var files:Map<String, Bool> = [], sources = code.sources;
 		if (plan != null) {
 			for (id in 0...plan.manifest.sections.length)
@@ -581,7 +585,7 @@ class HashLinkBackendSession implements BackendSession {
 	}
 
 	static function attachSourceSnapshots(context:CompilationContext, code:HlCode,
-			?plan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan):Void {
+			?plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan):Void {
 		if (plan != null && plan.dirtyCount == 0)
 			return;
 		var referenced:Map<Int, Bool> = [], sources = code.sources;
@@ -628,7 +632,7 @@ class HashLinkBackendSession implements BackendSession {
 		code.sourceSnapshots.sort((left, right) -> left.sourceHash < right.sourceHash ? -1 : left.sourceHash
 			> right.sourceHash ? 1 : 0);
 		if (code.sourceSnapshots.length > 0)
-			code.debugSections.push(compiler.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
+			code.debugSections.push(compiler.backend.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
 				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), portable.Lz4.FAST));
 	}
 
@@ -637,7 +641,7 @@ class HashLinkBackendSession implements BackendSession {
 	 * stored manifest recorded for it.
 	 */
 	static function cleanSectionSnapshotsChanged(code:HlCode,
-			plan:compiler.hl.persistence.HlSectionManifest.HlManifestPlan, modules:Map<String, Int>,
+			plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan, modules:Map<String, Int>,
 			declarations:compiler.semantic.DeclarationOwners):Bool {
 		var byHash:Map<Int, String> = [];
 		for (module => hash in modules)
@@ -649,8 +653,8 @@ class HashLinkBackendSession implements BackendSession {
 		var actual:Array<Array<Int>> = [for (_ in 0...manifest.sections.length)[]];
 		for (snapshot in code.sourceSnapshots) {
 			var mod = byHash.get(snapshot.sourceHash),
-				path = mod == null ? compiler.hl.HlSectionWriter.SHARED_SECTION
-					: compiler.hl.HlSectionWriter.homeOf(mod, declarations, modules),
+				path = mod == null ? compiler.backend.hl.HlSectionWriter.SHARED_SECTION
+					: compiler.backend.hl.HlSectionWriter.homeOf(mod, declarations, modules),
 				id = sectionIds.get(path);
 			if (id == null)
 				return true;

@@ -1,12 +1,12 @@
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.backend.c.HlcBuildManifest;
+import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.HlModuleReader;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.lower.HlLower;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
-import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.HlModuleReader;
-import compiler.hl.HlWriter;
-import compiler.hl.lower.HlLower;
 import compiler.semantic.GeneratedNames;
 import compiler.semantic.LifetimeGroups;
 

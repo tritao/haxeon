@@ -87,6 +87,20 @@ class Collector {
 		#end
 	}
 
+	/**
+	 * Turns concurrent marking on or off (`std.memory.Collector.setConcurrentMark`); returns whether it is on. Off HashLink
+	 * it is never on.
+	 */
+	public static function setConcurrentMark(enabled:Bool):Bool {
+		#if haxeon
+		return std.memory.Collector.setConcurrentMark(enabled);
+		#elseif hl
+		return Natives.setConcurrentMark(enabled);
+		#else
+		return false;
+		#end
+	}
+
 	/** Bytes allocated since the process started. */
 	public static function allocatedBytes():Float {
 		#if haxeon
@@ -198,6 +212,7 @@ class Collector {
 	@:hlNative("std", "gc_set_evacuation") static function setEvacuation(enabled:Bool):Void;
 	@:hlNative("std", "gc_set_evacuation_budget") static function setEvacuationBudget(fraction:Float):Void;
 	@:hlNative("std", "gc_set_evacuation_sparsity") static function setEvacuationSparsity(fraction:Float):Void;
+	@:hlNative("std", "gc_set_concurrent_mark") static function setConcurrentMark(enabled:Bool):Bool;
 	@:hlNative("std", "gc_collections") static function collections():Float;
 	@:hlNative("std", "gc_mark_micros") static function markMicros():Float;
 	@:hlNative("std", "gc_census_start") static function censusStart(stackEveryBytes:Int):Void;

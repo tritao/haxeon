@@ -1,9 +1,9 @@
-import compiler.hl.HlCode;
-import compiler.hl.HlFunction;
-import compiler.hl.HlFunction.HlDebugLocation;
-import compiler.hl.HlFunction.HlInstruction;
-import compiler.hl.HlType;
-import compiler.hl.HlWriter;
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlFunction;
+import compiler.backend.hl.HlFunction.HlDebugLocation;
+import compiler.backend.hl.HlFunction.HlInstruction;
+import compiler.backend.hl.HlType;
+import compiler.backend.hl.HlWriter;
 import sys.io.File;
 
 /** Exercise line runs, file changes, forward deltas and absolute line records. */

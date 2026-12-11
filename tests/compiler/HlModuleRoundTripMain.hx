@@ -1,9 +1,9 @@
 import compiler.Frontend;
-import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.HlModuleReader;
-import compiler.hl.HlOpcodeSchema;
-import compiler.hl.HlWriter;
-import compiler.hl.lower.HlLower;
+import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.HlModuleReader;
+import compiler.backend.hl.HlOpcodeSchema;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.lower.HlLower;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;

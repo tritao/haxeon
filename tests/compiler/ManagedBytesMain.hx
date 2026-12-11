@@ -1,5 +1,5 @@
+import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.ffi.clang.CHeaderEmitter;
-import compiler.hl.incremental.HlSymbolTable;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;

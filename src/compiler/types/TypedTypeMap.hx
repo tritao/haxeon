@@ -14,9 +14,15 @@ class TypedTypeMap {
 	/** The helper calls named provisionally while their type had an empty type variable, by their settled names. */
 	final names:Null<Map<String, String>>;
 
-	public function new(@:escaping map:CompilerType->CompilerType, ?names:Map<String, String>) {
+	/** The values written as provisional locals before what they are made of was known, by the local's name. */
+	final values:Null<Map<String, TypedExpression>>;
+
+	/** `settlement` is what settling a frame decided for code typed before it settled (`MonomorphFrames.settleUses`). */
+	public function new(@:escaping map:CompilerType->CompilerType,
+			?settlement:compiler.types.typing.MonomorphFrames.FrameSettlement) {
 		this.map = map;
-		this.names = names;
+		names = settlement == null || compiler.core.Maps.isEmpty(settlement.names) ? null : settlement.names;
+		values = settlement == null || compiler.core.Maps.isEmpty(settlement.values) ? null : settlement.values;
 	}
 
 	public function type(value:CompilerType):CompilerType
@@ -35,7 +41,7 @@ class TypedTypeMap {
 	 * structural subclasses or object literals whose fields gained an optional `TNullableWrap`.
 	 */
 	public function mapTypedBody(body:TypedBody):TypedBody {
-		if (isStructuralMap()) {
+		if (isStructuralMap() || writesValues(body)) {
 			var mapped = statements(body.decode());
 			body.release();
 			return TypedBody.encode(mapped);
@@ -122,6 +128,17 @@ class TypedTypeMap {
 				}
 		}
 		return body;
+	}
+
+	/** Whether `body` reads a provisional local whose value this map writes. */
+	function writesValues(body:TypedBody):Bool {
+		var written = values;
+		if (written == null)
+			return false;
+		for (id in 0...body.exprCount)
+			if (body.exprKindAt(id) == KLocal && written.exists(body.locals[body.exprArg0At(id)].text))
+				return true;
+		return false;
 	}
 
 	static function internBodyString(body:TypedBody, value:String):Int {
@@ -237,6 +254,15 @@ class TypedTypeMap {
 		};
 
 	public function expression(item:TypedExpression):TypedExpression {
+		var written = values;
+		if (written != null)
+			switch item.expression {
+				case TLocal(local):
+					var value = written.get(local.text);
+					if (value != null)
+						return expression(value);
+				default:
+			}
 		var type = map(item.type), expression = switch [item.expression, type] {
 			// An object literal's record is its structure's, named when the structure closes (`MonomorphFrames`).
 			case [TObjectLiteral(_, fields, false), TAnonymous(name, recordFields)]: TObjectLiteral(name,

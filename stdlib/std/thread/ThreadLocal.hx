@@ -29,7 +29,7 @@ class ThreadLocal<T> {
 internal extern function nativeTlsAlloc(gcValue:Bool):hl.Abstract<"hl_tls">;
 
 @:hlNative("std", "tls_get")
-internal extern function nativeTlsGet(tls:hl.Abstract<"hl_tls">):Dynamic;
+internal extern function nativeTlsGet<T>(tls:hl.Abstract<"hl_tls">):Null<T>;
 
 @:hlNative("std", "tls_set")
-internal extern function nativeTlsSet(tls:hl.Abstract<"hl_tls">, value:Dynamic):Void;
+internal extern function nativeTlsSet<T>(tls:hl.Abstract<"hl_tls">, value:Null<T>):Void;

@@ -743,9 +743,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		recordNullSafetyFindings();
 		if (recoveredErrors.length == 0)
 			return;
-		var table = types, checked = takeCheckedBodies();
-		throw new TypingFailure(recoveredErrors.copy(), typed, programOutput.records.unboundLocals.copy(),
-			programOutput.records.nonExceptionThrows.copy(), programOutput.records.lambdaTrailingValues.copy(),
+		var table = types, checked = takeCheckedBodies(), lint = programOutput.records.lintFacts();
+		throw new TypingFailure(recoveredErrors.copy(), typed, lint.unboundLocals.copy(),
+			lint.nonExceptionThrows.copy(),
+			lint.lambdaTrailingValues.copy(),
 			table == null ? [] : table.knownFieldTypes(),
 			table == null ? [] : table.typedSignatures(), checked);
 	}

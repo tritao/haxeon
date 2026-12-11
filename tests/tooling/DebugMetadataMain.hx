@@ -1,11 +1,11 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
+import compiler.backend.hl.HlBytecodeInput;
+import compiler.backend.hl.HlFunction.HlInstruction;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.lower.HlLower;
 import compiler.core.Source.SourceFile;
-import compiler.hl.HlBytecodeInput;
-import compiler.hl.HlFunction.HlInstruction;
-import compiler.hl.HlWriter;
-import compiler.hl.lower.HlLower;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.IrFunction;
 import haxe.io.Bytes;
@@ -89,15 +89,15 @@ class DebugMetadataMain {
 
 		var bytes = HlWriter.encode(code).flatten(),
 			suffix = encodedAssignmentSuffix(fn);
-		if (bytes.get(3) != compiler.hl.HlCode.VERSION
+		if (bytes.get(3) != compiler.backend.hl.HlCode.VERSION
 			|| code.debugSections.length != 1
 			|| code.debugSections[0].kind != HlWriter.OPCODE_SOURCE_SPANS
 			|| code.debugSections[0].payload.length == 0)
 			throw "The lowering did not attach its opcode source spans";
 		var identities = [
-			for (section in compiler.hl.HlModuleReader.read(bytes).sections)
+			for (section in compiler.backend.hl.HlModuleReader.read(bytes).sections)
 				if (section.kind == HlWriter.FUNCTION_IDENTITIES)
-				compiler.hl.HlModuleReader.functionIdentities(section.payload)
+				compiler.backend.hl.HlModuleReader.functionIdentities(section.payload)
 		];
 		if (identities.length != 1 || identities[0].length != code.functions.length)
 			throw "A dense module does not name its functions";
@@ -150,14 +150,19 @@ class DebugMetadataMain {
 	static function testSourceSnapshots():Void {
 		var text = "// café 😀\nfunction main():Int {\n  return 42;\n}",
 			source = new SourceFile("snapshot.hx", text),
+			unused = new SourceFile("unused.hx", "function unused():Int return 0;"),
 			compiler = new compiler.Compiler("stdlib");
 		compiler.update(source.path, source.text);
-		compiler.update("unused.hx", "function unused():Int return 0;");
+		compiler.update(unused.path, unused.text);
 		var result = compiler.compile("snapshot"),
 			snapshots = result.artifact.hashLink().module.sourceSnapshots;
-		if (snapshots.length != 1 || snapshots[0].sourceHash != source.contentHash()
-			|| snapshots[0].content.toString() != text)
+		// A program also reaches standard library code (its static initializers, the runtime's locks), whose sources are kept too.
+		var own = [for (snapshot in snapshots) if (snapshot.sourceHash == source.contentHash()) snapshot];
+		if (own.length != 1 || own[0].content.toString() != text)
 			throw "Compiler did not retain the reachable source snapshot";
+		for (snapshot in snapshots)
+			if (snapshot.sourceHash == unused.contentHash())
+				throw "Compiler retained the snapshot of a source no function reaches";
 		var sections = [
 			for (section in result.artifact.hashLink().module.debugSections)
 				if (section.kind == HlWriter.SOURCE_SNAPSHOTS) section
@@ -257,7 +262,8 @@ class DebugMetadataMain {
 		return result;
 	}
 
-	static function assertAssignmentsSorted(assignments:Array<compiler.hl.HlFunction.HlDebugAssignment>):Void {
+	static function assertAssignmentsSorted(assignments:haxe.ds
+		.ReadOnlyArray<compiler.backend.hl.HlFunction.HlDebugAssignment>):Void {
 		var previous = -1;
 		for (assignment in assignments)
 			if (assignment.position >= 0) {
@@ -285,7 +291,7 @@ class DebugMetadataMain {
 	}
 
 	/** `fn`'s debug assignments as HlWriter writes them: each position is where its instruction lands (HlWriter.layout). */
-	static function encodedAssignmentSuffix(fn:compiler.hl.HlFunction):Bytes {
+	static function encodedAssignmentSuffix(fn:compiler.backend.hl.HlFunction):Bytes {
 		var output = new BytesOutput(), positions = HlWriter.layout(fn.opcodes);
 		output.write(HlWriter.encodeIndex(fn.debugAssignments.length));
 		for (assignment in fn.debugAssignments) {

@@ -1,8 +1,8 @@
 package compiler.backend.c;
 
-import compiler.hl.HlCode;
-import compiler.hl.HlFunction;
-import compiler.hl.HlWriter;
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlFunction;
+import compiler.backend.hl.HlWriter;
 
 /**
  * `image.c` of a C build (docs/design/AOT_BACKEND.md): the module image the runtime builds its types, globals, natives and
@@ -144,7 +144,7 @@ class HlcImage {
 		stubbed.functions = [for (fn in code.functions) {
 			var signature = types.signature(fn.type);
 			new HlFunction(fn.type, fn.functionIndex, signature.arguments.concat([signature.result]),
-				[compiler.hl.HlFunction.HlInstruction.Return(signature.arguments.length)]);
+				[compiler.backend.hl.HlFunction.HlInstruction.Return(signature.arguments.length)]);
 		}];
 		var bytes = HlWriter.encode(stubbed).flatten();
 		var buffer = new StringBuf();

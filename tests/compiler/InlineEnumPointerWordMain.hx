@@ -177,7 +177,7 @@ class InlineEnumPointerWordMain {
 		p.functions.push(entry.finish("entry", Void, Ordinary));
 		p.entryPoint = target == HashLink ? "entry" : "main";
 		compiler.ir.verify.IrVerifier.verify(p);
-		var bytes = target == HashLink ? new compiler.hl.HlBackend().compile(p, {
+		var bytes = target == HashLink ? new compiler.backend.hl.HlBackend().compile(p, {
 			target: target,
 			debugNames: true
 		})

@@ -2,7 +2,7 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
-import compiler.hl.HlType;
+import compiler.backend.hl.HlType;
 import std.code.LoadedModule;
 import std.code.Patch;
 

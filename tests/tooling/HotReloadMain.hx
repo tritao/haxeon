@@ -2,19 +2,19 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.abi.PatchPlanner.PatchDecision;
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.HlFunction;
+import compiler.backend.hl.HlFunction.HlInstruction;
+import compiler.backend.hl.HlType;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.incremental.HlModuleAssembler;
+import compiler.backend.hl.patch.HlSectionPatch;
+import compiler.backend.hl.persistence.HlAssemblerStateCodec;
+import compiler.backend.hl.persistence.HlFunctionCacheStateCodec;
+import compiler.backend.hl.persistence.HlSymbolStateCodec;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.core.Diagnostic.CompileError;
-import compiler.hl.HlCode;
-import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.HlFunction;
-import compiler.hl.HlFunction.HlInstruction;
-import compiler.hl.HlType;
-import compiler.hl.HlWriter;
-import compiler.hl.incremental.HlModuleAssembler;
-import compiler.hl.patch.HlSectionPatch;
-import compiler.hl.persistence.HlAssemblerStateCodec;
-import compiler.hl.persistence.HlFunctionCacheStateCodec;
-import compiler.hl.persistence.HlSymbolStateCodec;
 import compiler.ir.codec.IrBodyCodec;
 import std.code.LoadedModule;
 import std.code.Patch;
@@ -486,7 +486,7 @@ class HotReloadMain {
 		code.functions = [new HlFunction(2, 0, [1], [LoadNull(0), Throw(0)])];
 		code.entryPoint = 0;
 		// The identity names the initializer `__init`.
-		var identity = compiler.hl.persistence.HlRuntimeIdentity.encode(moduleId, 1, true);
+		var identity = compiler.backend.hl.persistence.HlRuntimeIdentity.encode(moduleId, 1, true);
 		code.functionNames = ["other"];
 		if (!LoadedModule.load(HlWriter.encode(code).flatten(), identity).match(Err(BadFormat(_))))
 			throw "runtime identity accepted an initializer the module does not have";
@@ -768,7 +768,7 @@ class HotReloadMain {
 		probeCompiler("mutated restored assembler");
 	}
 
-	static function encodedFunctions(module:compiler.hl.HlCode):String
+	static function encodedFunctions(module:compiler.backend.hl.HlCode):String
 		return [for (fn in module.functions) HlWriter.encodeFunction(fn).toHex()].join(",");
 
 	static function probeCompiler(after:String):Void {

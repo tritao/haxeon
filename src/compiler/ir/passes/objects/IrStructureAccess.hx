@@ -9,6 +9,7 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrTypeIdentity;
@@ -57,11 +58,20 @@ class IrStructureAccess extends IrFunctionPass {
 
 	static final REWRITES = [IrOpcode.StructureGet, IrOpcode.StructureSet];
 
+	/** The objects as the stage was given them, which its facts are computed from (`factsUnchanged`). */
 	final objectList:Array<IrObject>;
+
 	var objectMap:Null<Map<String, IrObject>> = null;
+	var objectTable:Null<IrObjectTable> = null;
 	final stageMemos:Null<IrStageMemos>;
 	final builder:IrBodyBuilder;
 	final demotion:IrStructureDemotion;
+
+	/** This run, as the per-thread demotions of a parallel memoized run name it (`IrStructureWorker`). */
+	final run:{} = {};
+
+	@:processWide("per-thread structure demotion of parallel memoized runs, made again for each run")
+	static final workers = new sys.thread.Tls<IrStructureWorker>();
 
 	/** Whether every access is demoted (the Wasm backend's run), not only those to fields stored otherwise. */
 	final demotesAll:Bool;
@@ -90,6 +100,16 @@ class IrStructureAccess extends IrFunctionPass {
 			objectMap = known = [for (object in objectList) object.name => object];
 		return known;
 	}
+
+	function irObjectTable():IrObjectTable {
+		var known = objectTable;
+		if (known == null)
+			objectTable = known = IrObjectTable.of(objectsTable());
+		return known;
+	}
+
+	override public function prepareParallel():Void
+		irObjectTable();
 
 	/** Whether the last `finish` made a helper, which fails through `IrRuntimeFailure`. */
 	public function madeHelpers():Bool
@@ -131,36 +151,56 @@ class IrStructureAccess extends IrFunctionPass {
 		return PREFIX + (write ? "set:" : "get:") + IrTypeIdentity.text(type);
 
 	/**
-	 * Whether the shape's record declares the field the access at `row` of `body` reaches as one slot of its own type: not split into
-	 * a flag and a payload, at no integer width or signedness of its own, and holding no value object, which a record stores inline.
-	 * Only such a field is read or written in place as the access's value is.
+	 * Whether the shape's record declares the field `name` as one slot of its own type (`plainFieldType`). Only such a field is
+	 * read or written in place as the access's value is.
 	 */
-	function declaredPlain(shape:String, name:String):Bool {
-		var table = objectsTable(), current:Null<String> = shape;
+	inline function declaredPlain(shape:String, name:String):Bool
+		return plainFieldType(irObjectTable(), shape, name) != null;
+
+	/**
+	 * The type the record of `shape` (or a base of it) declares the field `name` as, when it stores the field as one slot of that
+	 * type: not split into a flag and a payload, at no integer width or signedness of its own, and holding no value object, which a
+	 * record stores inline. Null for any other field, and for one the record does not declare.
+	 */
+	public static function plainFieldType(objects:IrObjectTable, shape:String, name:String):Null<IrType> {
+		var current:Null<String> = shape;
 		while (current != null) {
-			var object = table.get(current);
+			var object = objects.get(current);
 			if (object == null)
-				return false;
+				return null;
 			for (field in object.fields)
 				if (field.name == name)
 					return IrFieldStorage.scalar(field.type, field.nativeLayout) == null
-						&& IrFieldStorage.nullable(field.type) == null && !holdsValue(field.type);
+						&& IrFieldStorage.nullable(field.type) == null
+						&& !holdsValue(objects, field.type) ? field.type : null;
 			current = object.base;
 		}
-		return false;
+		return null;
 	}
 
-	function holdsValue(type:IrType):Bool
+	static function holdsValue(objects:IrObjectTable, type:IrType):Bool
 		return switch type {
 			case Obj(name):
-				var object = objectsTable().get(name);
+				var object = objects.get(name);
 				object != null && object.isValue;
-			case Nullable(inner), Array(inner): holdsValue(inner);
+			case Nullable(inner), Array(inner): holdsValue(objects, inner);
 			default: false;
 		};
 
 	override public function rewrites():Null<Array<IrOpcode>>
 		return REWRITES;
+
+	/**
+	 * A rewrite reads the program only through its facts, which are computed from the objects alone, and keeps its per-run state in
+	 * the worker's demotion and scratch (`demotionFor`); the helpers it asks for are replayed on the main thread.
+	 */
+	override public function parallelMemoized():Bool
+		return true;
+
+	/** The facts are how the records store their fields: unchanged when the objects are. */
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return stage.sameObjects(objectList);
 
 	override public function hasSummary():Bool
 		return false;
@@ -173,10 +213,6 @@ class IrStructureAccess extends IrFunctionPass {
 
 	override public function appendsOnly():Bool
 		return true;
-
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
-			summariesChanged:Bool, signaturesChanged:Bool):Bool
-		return stage.sameObjects(objectList);
 
 	/** A rewrite needs nothing of the program's functions. */
 	override public function summarize(fn:IrFunction):Int
@@ -193,24 +229,218 @@ class IrStructureAccess extends IrFunctionPass {
 	}
 
 	/**
-	 * When `receiver` is a local upcast of a freshly constructed record of `shape`, gives that exact non-null record value so a
-	 * plain structure access can fold directly into `FieldGet`/`FieldSet`.
+	 * The record `structure` is exactly, when a row of `body` converts a record of `shape` it makes (`NewObject`, `ValueInit`) to the
+	 * structure (`ToVirtual`, as IR generation makes a literal's value); else a value that does not exist. An access to a field
+	 * the record stores as one slot of the access's type reads or writes it in place on that record.
 	 */
-	static function exactRecord(body:IrBody, receiver:IrValueId, shape:String):IrValueId {
-		var def = body.definingRow(receiver);
-		if (def < 0 || body.opcode(def) != IrOpcode.Upcast)
+	public static function exactRecord(body:IrBody, structure:IrValueId, shape:String):IrValueId {
+		var def = body.definingRow(body.resolve(structure));
+		if (def < 0 || body.opcode(def) != IrOpcode.ToVirtual)
 			return IrValueId.of(-1);
-		var inner = body.operand(def, 0);
-		switch body.valueType(inner) {
+		var record = body.resolve(body.operand(def, 0));
+		switch body.valueType(record) {
 			case Obj(name) if (name == shape):
 			default:
 				return IrValueId.of(-1);
 		}
-		var innerDef = body.definingRow(inner);
-		if (innerDef < 0)
+		var made = body.definingRow(record);
+		if (made < 0)
 			return IrValueId.of(-1);
-		var innerOp = body.opcode(innerDef);
-		return innerOp == IrOpcode.NewObject || innerOp == IrOpcode.ValueInit ? inner : IrValueId.of(-1);
+		var opcode = body.opcode(made);
+		return opcode == IrOpcode.NewObject || opcode == IrOpcode.ValueInit ? record : IrValueId.of(-1);
+	}
+
+	/**
+	 * Whether `structure` is exactly a record of `shape` made in `body`: one record (`exactRecord`), or a `Phi` of a web of phis
+	 * that read only each other and such records, which a structure literal made in each branch of a join leaves.
+	 */
+	public static function isExact(body:IrBody, structure:IrValueId, shape:String):Bool
+		return exactRecord(body, structure, shape).exists() || exactWeb(body, structure, shape) != null;
+
+	/**
+	 * The phis of the web `structure` heads, the first being its own, when every phi of the web is read by the others or only
+	 * merges exact records of `shape` (`exactRecord`) and phis of the web; else null.
+	 */
+	static function exactWeb(body:IrBody, structure:IrValueId, shape:String):Null<Array<Int>> {
+		var head = body.definingRow(body.resolve(structure));
+		if (head < 0 || body.opcode(head) != IrOpcode.Phi)
+			return null;
+		var web = [head], at = 0;
+		while (at < web.length) {
+			var phi = web[at++], count = body.operandCount(phi);
+			if (count == 0)
+				return null;
+			for (index in 0...count) {
+				var input = body.resolve(body.operand(phi, index)), def = body.definingRow(input);
+				if (def >= 0 && body.opcode(def) == IrOpcode.Phi) {
+					if (web.indexOf(def) < 0)
+						web.push(def);
+				} else if (!exactRecord(body, input, shape).exists()) {
+					return null;
+				}
+			}
+		}
+		return web;
+	}
+
+	/**
+	 * The record `structure` is exactly (`isExact`), which for a phi web is a phi of the records next to each phi of the web, made
+	 * the first time one is asked for (`records`, by structure phi value); else a value that does not exist.
+	 */
+	static function recordOf(body:IrBody, structure:IrValueId, shape:String, records:Map<Int, Int>):IrValueId {
+		var direct = exactRecord(body, structure, shape);
+		if (direct.exists())
+			return direct;
+		var resolved:Int = body.resolve(structure), known = records.get(resolved);
+		if (known != null)
+			return IrValueId.of(known);
+		var web = exactWeb(body, structure, shape);
+		if (web == null)
+			return IrValueId.of(-1);
+		// Every phi of the web gets its record phi first, so that one reading another names it.
+		var type = body.typeId(Obj(shape));
+		for (phi in web) {
+			var out = body.output(phi);
+			if (!records.exists(out))
+				records.set(out, body.newValue(body.valueName(out) + ".record", type));
+		}
+		for (phi in web) {
+			var out = body.output(phi), record:Int = records.get(out) ?? -1;
+			if (body.definingRow(IrValueId.of(record)) >= 0)
+				continue;
+			var count = body.operandCount(phi);
+			body.beginRow();
+			for (index in 0...count) {
+				var input = body.resolve(body.operand(phi, index)), merged = records.get(input);
+				body.pushOperand(merged != null ? IrValueId.of(merged) : exactRecord(body, input, shape));
+			}
+			var start = 0;
+			for (index in 0...count) {
+				var at = body.pushInt(body.auxInt(phi, index));
+				if (index == 0)
+					start = at;
+			}
+			body.linkBefore(blockOf(body, phi), phi,
+				body.endRow(IrOpcode.Phi, IrValueId.of(record), start, body.position(phi)));
+		}
+		return IrValueId.of(records.get(resolved) ?? -1);
+	}
+
+	/** The index of the block holding `row`, a phi, which leads its block. */
+	static function blockOf(body:IrBody, row:Int):Int {
+		for (block in 0...body.blockCount()) {
+			var at = body.firstRow(block);
+			while (at >= 0 && body.opcode(at) == IrOpcode.Phi) {
+				if (at == row)
+					return block;
+				at = body.nextRow(at);
+			}
+		}
+		throw new compiler.core.InternalError('IR row $row is no phi of a block');
+	}
+
+	/**
+	 * Makes each access of `body` whose object is exactly a record (`isExact`) and that `folds` holds for a `FieldGet` or
+	 * `FieldSet` on the record (`recordOf`), then drops the conversions to the structure and the structure phis no row or binding
+	 * reads any more, so a record that reaches nothing else is one `IrEscapeSroa` replaces by its fields. How many accesses it
+	 * folded.
+	 */
+	public static function foldExactAccesses(body:IrBody, folds:(IrBody, Int) -> Bool):Int {
+		var folded = 0, structures:Null<Map<Int, Bool>> = null, records:Null<Map<Int, Int>> = null;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (IrStructureDemotion.isAccess(body.opcode(row))) {
+					var structure = body.resolve(body.operand(row, 0)), shape = IrStructureDemotion.shape(body, row);
+					if (isExact(body, structure, shape) && folds(body, row)) {
+						if (records == null)
+							records = [];
+						var write = body.opcode(row) == IrOpcode.StructureSet;
+						body.setOperand(row, 0, recordOf(body, structure, shape, records));
+						body.setOperation(row, write ? IrOpcode.FieldSet : IrOpcode.FieldGet, body.auxInt(row, 0));
+						folded++;
+						if (structures == null)
+							structures = [];
+						structures.set(structure, true);
+					}
+				}
+				row = body.nextRow(row);
+			}
+		}
+		if (structures != null)
+			dropUnread(body, structures);
+		return folded;
+	}
+
+	/**
+	 * Removes the conversions to a structure and the structure phis that the folded `structures` (their values) are or read, when
+	 * no row or binding of `body` reads them any more but each other.
+	 */
+	static function dropUnread(body:IrBody, structures:Map<Int, Bool>):Void {
+		// Whether each candidate is read (true) or not yet known to be (false): the folded structures and, through phis, what they merge.
+		var unread:Map<Int, Bool> = [], pending = [for (structure in structures.keys()) structure];
+		while (pending.length > 0) {
+			var value:Int = pending.pop() ?? -1, def = body.definingRow(IrValueId.of(value));
+			if (unread.exists(value) || def < 0)
+				continue;
+			var opcode = body.opcode(def);
+			if (opcode == IrOpcode.ToVirtual) {
+				unread.set(value, false);
+			} else if (opcode == IrOpcode.Phi) {
+				unread.set(value, false);
+				for (index in 0...body.operandCount(def))
+					pending.push(body.resolve(body.operand(def, index)));
+			}
+		}
+		// A read by a row that is a candidate itself counts once that row is read: phis of a loop read each other.
+		var reads:Map<Int, Array<Int>> = [];
+		inline function read(value:IrValueId, by:Int):Void {
+			var resolved:Int = body.resolve(value);
+			if (unread.get(resolved) == false) {
+				if (by >= 0 && unread.get(by) == false) {
+					var readers = reads.get(by);
+					if (readers == null)
+						reads.set(by, readers = []);
+					readers.push(resolved);
+				} else {
+					markRead(unread, reads, resolved);
+				}
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				for (index in 0...body.operandCount(row))
+					read(body.operand(row, index), body.output(row));
+				row = body.nextRow(row);
+			}
+		}
+		for (index in 0...body.bindingCount())
+			read(body.bindingValue(index), -1);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row), output = body.output(row);
+				if (output.exists() && unread.get(output) == false)
+					body.removeRow(block, row);
+				row = next;
+			}
+		}
+	}
+
+	/** Marks `value` read, and what it reads that is still a candidate (`dropUnread`). */
+	static function markRead(unread:Map<Int, Bool>, reads:Map<Int, Array<Int>>, value:Int):Void {
+		var pending = [value];
+		while (pending.length > 0) {
+			var at:Int = pending.pop() ?? -1;
+			if (unread.get(at) != false)
+				continue;
+			unread.set(at, true);
+			var readers = reads.get(at);
+			if (readers != null)
+				for (other in readers)
+					pending.push(other);
+		}
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
@@ -227,7 +457,7 @@ class IrStructureAccess extends IrFunctionPass {
 				if (IrStructureDemotion.isAccess(source.opcode(row))) {
 					var shape = IrStructureDemotion.shape(source, row),
 						field = fieldName(source, row);
-					if (exactRecord(source, source.operand(row, 0), shape).exists()
+					if (isExact(source, source.operand(row, 0), shape)
 						&& IrStructureDemotion.isPlain(storage(shape, field))) {
 						hasFoldable = true;
 					} else {
@@ -246,31 +476,32 @@ class IrStructureAccess extends IrFunctionPass {
 				row = source.nextRow(row);
 			}
 		}
+		function plain(body:IrBody, row:Int):Bool
+			return IrStructureDemotion.isPlain(storage(IrStructureDemotion.shape(body, row), fieldName(body, row)));
+		var demotion = demotionFor(reader);
 		if (hasFoldable) {
-			var edited = source.forEditing(builder);
-			for (block in 0...edited.blockCount()) {
-				var row = edited.firstRow(block);
-				while (row >= 0) {
-					if (IrStructureDemotion.isAccess(edited.opcode(row))) {
-						var shape = IrStructureDemotion.shape(edited, row),
-							field = fieldName(edited, row),
-							exact = exactRecord(edited, edited.operand(row, 0), shape);
-						if (exact.exists() && IrStructureDemotion.isPlain(storage(shape, field))) {
-							var write = edited.opcode(row) == IrOpcode.StructureSet;
-							edited.setOperand(row, 0, exact);
-							edited.setOperation(row, write ? IrOpcode.FieldSet : IrOpcode.FieldGet,
-								edited.auxInt(row, 0));
-						}
-					}
-					row = edited.nextRow(row);
-				}
-			}
+			var edited = source.forEditing(demotion == this.demotion ? builder : demotion.scratch.bodyBuilder);
+			foldExactAccesses(edited, plain);
 			fn = IrFunction.ofOwnedBody(edited);
 		}
 		function demotes(body:IrBody, row:Int):Bool
-			return demotesAll
-				|| !IrStructureDemotion.isPlain(storage(IrStructureDemotion.shape(body, row), fieldName(body, row)));
+			return demotesAll || !plain(body, row);
 		return demotion.demote(fn, demotes, storage);
+	}
+
+	/**
+	 * The demotion a rewrite uses: the stage's own on the main thread, and on a worker of a parallel memoized run the worker's,
+	 * with its own templates and scratch, made again when the thread last served another run.
+	 */
+	function demotionFor(reader:IrFactReader):IrStructureDemotion {
+		if (!reader.isRecording())
+			return demotion;
+		var worker = workers.value;
+		if (worker == null || worker.run != run) {
+			worker = new IrStructureWorker(run, new IrStructureDemotion(IrPassScratch.worker()));
+			workers.value = worker;
+		}
+		return worker.demotion;
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void
@@ -326,5 +557,16 @@ class IrStructureAccess extends IrFunctionPass {
 		return b.finish(name, write ? Void : type,
 			Provider(TypeKey.of(type),
 			ProviderOperations.detailed(ProviderOperation.StructureAccess, write ? "set" : "get")));
+	}
+}
+
+/** The demotion a worker thread uses for the parallel memoized run `run` of `IrStructureAccess`. */
+private class IrStructureWorker {
+	public final run:{};
+	public final demotion:IrStructureDemotion;
+
+	public function new(run:{}, demotion:IrStructureDemotion) {
+		this.run = run;
+		this.demotion = demotion;
 	}
 }

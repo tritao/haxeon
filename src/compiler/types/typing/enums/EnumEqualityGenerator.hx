@@ -86,14 +86,14 @@ class EnumEqualityGenerator {
 		var generated:Map<String, TypedFunction> = [];
 		while (true) {
 			var pending = [
-				for (name in session.programOutput.requests.enumEqualities.keys())
+				for (name in session.programOutput.requests.byKind().enumEqualities.keys())
 					if (!generated.exists(name)) name
 			];
 			if (pending.length == 0)
 				break;
 			pending.sort(Reflect.compare);
 			for (name in pending) {
-				var request = session.programOutput.requests.enumEqualities.get(name);
+				var request = session.programOutput.requests.byKind().enumEqualities.get(name);
 				if (request == null)
 					throw new InternalError('Missing enum equality request "$name"');
 				// One that calls the enum's own `equals` makes that method too, which a kept helper would not.

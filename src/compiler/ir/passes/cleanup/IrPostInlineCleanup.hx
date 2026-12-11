@@ -8,8 +8,11 @@ import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrProgramIndex;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.loops.IrLicm;
+import compiler.ir.passes.objects.IrStructureAccess;
+import compiler.ir.passes.objects.IrStructureDemotion;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -19,6 +22,7 @@ import compiler.ir.reuse.IrStageMemos;
 
 /**
  * Fused post-inliner per-function IR optimization stage combining:
+ * 0. exact-receiver structure accesses folded to field accesses (`IrStructureAccess.foldExactAccesses`),
  * 1. `IrEscapeSroa` (intra-procedural escape analysis + SRoA),
  * 2. `IrBoundsCheckElimination` (sound array bounds-check elimination),
  * 3. `IrLicm` (sound loop-invariant code motion), and
@@ -36,6 +40,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	static inline final FACT_OBJECT_LAYOUT = 0;
 	static inline final FACT_OBJECT_IS_VALUE = 1;
 	static inline final FACT_METHOD_RECEIVER = 2;
+
+	/** How a shape's record stores a field, keyed `shape\u0001field` (`structureFieldCode`). */
+	static inline final FACT_STRUCTURE_FIELD = 3;
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
@@ -166,6 +173,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				IrLicm.evalObjectIsValue(objects, key);
 			case FACT_METHOD_RECEIVER:
 				IrLicm.evalMethodReceiver(objects, key);
+			case FACT_STRUCTURE_FIELD:
+				var split = key.indexOf("\u0001");
+				structureFieldCode(key.substr(0, split), key.substr(split + 1));
 			default:
 				0;
 		};
@@ -176,7 +186,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var mayBce = IrBoundsCheckElimination.mayHaveCandidates(fn);
 		var mayLicm = fn.mayContain(IrOpcode.Jump);
 		var mayGvn = IrGvn.mayHaveCandidates(fn);
-		if (!maySroa && !mayBce && !mayLicm && !mayGvn)
+		var mayFold = fn.mayContain(IrOpcode.StructureGet) || fn.mayContain(IrOpcode.StructureSet);
+		if (!maySroa && !mayBce && !mayLicm && !mayGvn && !mayFold)
 			return fn;
 
 		var currentBody = fn.encodedBody();
@@ -184,15 +195,29 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var mutated = false;
 		var localScratch:Null<IrPassScratch> = null;
 
+		// 0. Structure accesses on a record made here, which inlining a helper taking a structure exposes, read or write the field
+		// in place, so SRoA below sees the record's fields accessed directly.
+		if (mayFold && hasFoldableStructureAccess(currentBody, reader)) {
+			var s = parallel() ? IrPassScratch.worker() : scratch;
+			localScratch = s;
+			var thawed = acquireEditable(currentBody, s);
+			IrStructureAccess.foldExactAccesses(thawed, (body, row) -> foldsStructureAccess(body, row, reader));
+			edited = thawed;
+			currentBody = thawed;
+			mutated = true;
+			maySroa = true;
+		}
+
 		// 1. Escape analysis + SRoA.
 		if (maySroa) {
-			if (memos != null && (fn.mayContain(IrOpcode.NewObject) || IrEscapeSroa.mayHaveArrayCandidate(fn)))
+			if (memos != null && IrEscapeSroa.readsObjectLayouts(fn))
 				IrEscapeSroa.recordObjectFacts(currentBody, reader, FACT_OBJECT_LAYOUT);
 			var sroa = IrEscapeSroa.worker();
 			if (sroa.hasEliminableCandidate(currentBody, objects, preserveBindings)) {
-				var s = parallel() ? IrPassScratch.worker() : scratch;
+				var s:IrPassScratch = localScratch != null
+					? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
 				localScratch = s;
-				var thawed = acquireEditable(currentBody, s);
+				var thawed = edited != null ? edited : acquireEditable(currentBody, s);
 				var before = thawed.edits;
 				var eliminated = sroa.runOn(thawed, objects, preserveBindings);
 				if (eliminated > 0 && thawed.edits != before) {
@@ -359,6 +384,43 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		if (memos == null)
 			edited.freeze(false);
 		return IrFunction.ofOwnedBody(edited);
+	}
+
+	/**
+	 * Whether the structure access at `row` of `body` folds to a field access when its object is exactly a record
+	 * (`IrStructureAccess.isExact`): when the record stores the field as one slot of the access's own type
+	 * (`structureFieldCode`). The storage is read as the stage's fact, which a parallel worker only records, and computed here.
+	 */
+	function foldsStructureAccess(body:IrBody, row:Int, reader:IrFactReader):Bool {
+		var shape = IrStructureDemotion.shape(body, row), field = IrStructureAccess.fieldName(body, row);
+		reader.read(FACT_STRUCTURE_FIELD, shape + "\u0001" + field);
+		var type = body.opcode(row) == IrOpcode.StructureSet
+			? body.valueTypeId(body.operand(row, 1)) : body.valueTypeId(body.output(row));
+		return structureFieldCode(shape, field) == type + 1;
+	}
+
+	/** Whether an access of `body` folds (`foldsStructureAccess`) on a record a row of `body` makes. */
+	function hasFoldableStructureAccess(body:IrBody, reader:IrFactReader):Bool {
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (IrStructureDemotion.isAccess(body.opcode(row))
+					&& IrStructureAccess.isExact(body, body.operand(row, 0), IrStructureDemotion.shape(body, row))
+					&& foldsStructureAccess(body, row, reader))
+					return true;
+				row = body.nextRow(row);
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * How the record of `shape` stores `field`: one more than the id of the type it declares the field as when it stores it as one
+	 * slot of that type (`IrStructureAccess.plainFieldType`), else 0. An access folds only when its own type is that one.
+	 */
+	function structureFieldCode(shape:String, field:String):Int {
+		var type = IrStructureAccess.plainFieldType(objects, shape, field);
+		return type == null ? 0 : IrTypeIds.id(type) + 1;
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void

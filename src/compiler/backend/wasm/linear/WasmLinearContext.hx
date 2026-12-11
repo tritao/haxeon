@@ -1,9 +1,9 @@
 package compiler.backend.wasm.linear;
 
 import compiler.backend.Backend.BackendOptions;
-import compiler.backend.wasm.EnumStringDescriptors;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrProgram;

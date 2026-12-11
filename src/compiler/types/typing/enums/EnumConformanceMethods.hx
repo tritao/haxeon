@@ -80,11 +80,12 @@ class EnumConformanceMethods {
 		var generated:Map<String, TypedFunction> = [];
 		while (true) {
 			var pending =
-				[for (key in session.programOutput.requests.enumMethods.keys()) if (!generated.exists(key)) key];
+				[for (key in session.programOutput.requests.byKind().enumMethods.keys()) if (!generated.exists(key))
+				key];
 			if (pending.length == 0) break;
 			pending.sort(Reflect.compare);
 			for (key in pending) {
-				var requested = session.programOutput.requests.enumMethods.get(key);
+				var requested = session.programOutput.requests.byKind().enumMethods.get(key);
 				if (requested == null) throw new InternalError('Missing enum method request "$key"');
 				generated.set(key, session.typeHelper(key, () -> {
 					var implementation = method(session, requested.type, requested.method);

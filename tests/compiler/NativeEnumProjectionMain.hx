@@ -65,7 +65,7 @@ class NativeEnumProjectionMain {
 		var temp = Sys.getEnv("TMPDIR");
 		if (temp == null) temp = "out";
 		var path = temp + "/native-enum-callback-" + Std.random(0x7fffffff) + ".hl";
-		sys.io.File.saveBytes(path, new compiler.hl.HlBackend().compile(program, {
+		sys.io.File.saveBytes(path, new compiler.backend.hl.HlBackend().compile(program, {
 			target: HashLink,
 			debugNames: true,
 			sources: compiler.sourceAnchors()
@@ -158,7 +158,7 @@ class NativeEnumProjectionMain {
 		}
 		compiler.ir.verify.IrVerifier.verify(program);
 		var bytes = target == "hl"
-			? new compiler.hl.HlBackend().compile(program, {
+			? new compiler.backend.hl.HlBackend().compile(program, {
 				target: HashLink,
 				debugNames: true,
 				sources: session.sourceAnchors()

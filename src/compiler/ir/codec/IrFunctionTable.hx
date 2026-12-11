@@ -420,14 +420,8 @@ class IrFunctionTable extends QueryObjectTable {
 		writing = null;
 	}
 
-	override function captureSegmentState():Dynamic
-		return {identities: reading, versions: loadedVersions};
-
-	override function restoreSegmentState(state:Dynamic):Void {
-		var saved:{identities:Null<IrIdentityReader>, versions:Array<Int>} = state;
-		reading = saved.identities;
-		loadedVersions = saved.versions;
-	}
+	override function captureSegmentState():Null<compiler.query.QueryStore.QueryTableState>
+		return new IrFunctionTableState(this, reading, loadedVersions);
 
 	function finishLoad():Void {
 		loaded = [];
@@ -443,6 +437,26 @@ typedef IrFunctionSegment = {
 	final loaded:Array<Null<IrFunction>>;
 	final loadedBodyIds:Array<Int>;
 	final loadedBodies:Array<Null<IrStoredBody>>;
+}
+
+/** The identities and versions loading one segment left in a function table, which a later segment's load overwrites. */
+@:nullSafety(Strict)
+@:access(compiler.ir.codec.IrFunctionTable)
+private class IrFunctionTableState implements compiler.query.QueryStore.QueryTableState {
+	final table:IrFunctionTable;
+	final identities:Null<IrIdentityReader>;
+	final versions:Array<Int>;
+
+	public function new(table:IrFunctionTable, identities:Null<IrIdentityReader>, versions:Array<Int>) {
+		this.table = table;
+		this.identities = identities;
+		this.versions = versions;
+	}
+
+	public function restore():Void {
+		table.reading = identities;
+		table.loadedVersions = versions;
+	}
 }
 
 /**

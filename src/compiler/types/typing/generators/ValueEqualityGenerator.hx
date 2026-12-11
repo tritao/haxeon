@@ -72,24 +72,24 @@ class ValueEqualityGenerator {
 		// Discover the full helper graph from source requests before typing any generated helper. This gives nested
 		// helpers the origin of a real caller, so they are emitted into that caller's module and remain traceable when
 		// incremental compilation prunes the generated module graph.
-		var roots = [for (name in session.programOutput.requests.valueEqualities.keys()) name];
+		var roots = [for (name in session.programOutput.requests.byKind().valueEqualities.keys()) name];
 		roots.sort(Reflect.compare);
 		var seen:Map<String, Bool> = [];
 		for (name in roots) {
-			var root = session.programOutput.requests.valueEqualities.get(name);
+			var root = session.programOutput.requests.byKind().valueEqualities.get(name);
 			if (root != null)
 				collect(session, root.type, root, session.programOutput.requests, seen);
 		}
 		while (true) {
 			var pending = [
-				for (name in session.programOutput.requests.valueEqualities.keys())
+				for (name in session.programOutput.requests.byKind().valueEqualities.keys())
 					if (!generated.exists(name)) name
 			];
 			if (pending.length == 0)
 				break;
 			pending.sort(Reflect.compare);
 			for (name in pending) {
-				var requested = session.programOutput.requests.valueEqualities.get(name);
+				var requested = session.programOutput.requests.byKind().valueEqualities.get(name);
 				if (requested == null)
 					throw new InternalError('Missing value equality request "$name"');
 				var kept = session.keptHelper(name, requested.origin,

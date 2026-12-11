@@ -371,7 +371,7 @@ class CompilerSessionMain {
 			throw message;
 	}
 
-	static function functionByName(result:CompileResult, name:String):compiler.hl.HlFunction {
+	static function functionByName(result:CompileResult, name:String):compiler.backend.hl.HlFunction {
 		var module = result.artifact.hashLink().module, position = module.functionNames.indexOf(name);
 		if (position < 0)
 			throw 'Missing lowered function "$name"';

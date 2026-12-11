@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.hl.HlCode;
-import compiler.hl.HlFunction.HlInstruction;
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlFunction.HlInstruction;
 
 /**
  * A field never null once constructed (`IrNonNullFields`) lets a reader drop the null check of the value it reads from it. An edit

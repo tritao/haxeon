@@ -105,6 +105,19 @@ extern class Collector {
 	@:only(hl) @:hlNative("std",
 		"gc_set_evacuation_sparsity") public static function setEvacuationSparsity(fraction:Float):Void;
 
+	/**
+	 * Whether full collections mark concurrently: worker threads mark the heap while the program runs, which pauses only
+	 * twice per collection and briefly, for a write barrier on pointer stores while a mark is under way.
+	 */
+	@:only(hl) @:hlNative("std", "gc_get_concurrent_mark") public static function concurrentMark():Bool;
+
+	/**
+	 * Turns concurrent marking on or off, and returns whether it is on. Turning it on collects once with the world
+	 * stopped; turning it off drops a mark under way. It stays off in a build without threads and alongside young
+	 * collections, evacuation or the collector's checking modes.
+	 */
+	@:only(hl) @:hlNative("std", "gc_set_concurrent_mark") public static function setConcurrentMark(enabled:Bool):Bool;
+
 	/** Seconds spent marking, in total. */
 	@:only(hl) @:hlNative("haxeon_runtime",
 		"__collector_marking_seconds") public static function markingSeconds():Float;

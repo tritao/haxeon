@@ -1,0 +1,313 @@
+import std.bytes.Bytes;
+import std.memory.Arena;
+
+/** Whether `action` throws an `Exception`. */
+function throws(action:() -> Void):Bool {
+	try {
+		action();
+	} catch (_:Exception) {
+		return true;
+	}
+	return false;
+}
+
+/** Two narrow fields: 4 bytes, 2-aligned. */
+struct Pair16 {
+	public var wide:Int16;
+	public var narrow:UInt8;
+
+	public function new(wide:Int16, narrow:UInt8) {
+		this.wide = wide;
+		this.narrow = narrow;
+	}
+}
+
+/** A byte, then an Int padded to 4. */
+struct Padded {
+	public var tag:UInt8;
+	public var value:Int;
+
+	public function new(tag:UInt8, value:Int) {
+		this.tag = tag;
+		this.value = value;
+	}
+}
+
+abstract Meters(Float) {
+	public inline function new(value:Float)
+		this = value;
+
+	public inline function value():Float
+		return this;
+}
+
+/** Every kind of flat field, padding between them, and a nested struct. */
+struct Mixed {
+	public var flag:Bool;
+	public var tiny:Int8;
+	public var big:Int64;
+	public var single:Float32;
+	public var double:Float;
+	public var inner:Pair16;
+	public var count:Int;
+	public var word:UInt16;
+	public var bits:UInt32;
+	public var huge:UInt64;
+	public var distance:Meters;
+
+	public function new(flag:Bool, tiny:Int8, big:Int64, single:Float32, double:Float, inner:Pair16, count:Int,
+			word:UInt16, bits:UInt32, huge:UInt64, distance:Meters) {
+		this.flag = flag;
+		this.tiny = tiny;
+		this.big = big;
+		this.single = single;
+		this.double = double;
+		this.inner = inner;
+		this.count = count;
+		this.word = word;
+		this.bits = bits;
+		this.huge = huge;
+		this.distance = distance;
+	}
+}
+
+/** No fields: its layout still takes a byte, as `sizeof` says. */
+struct Empty {
+	public function new() {}
+}
+
+/** A particle of a simulation, as a hot loop keeps them in an arena. */
+struct Particle {
+	public var x:Float32;
+	public var y:Float32;
+	public var alive:Bool;
+
+	public function new(x:Float32, y:Float32, alive:Bool) {
+		this.x = x;
+		this.y = y;
+		this.alive = alive;
+	}
+}
+
+function sample():Mixed
+	return new Mixed(true, -128, -1234567890123, 1.5, -2.25, new Pair16(-32768, 255), 0x7FFFFFFF, 65535, 0xFFFFFFFF,
+		0x8000000000000001, new Meters(12.5));
+
+function sameMixed(a:Mixed, b:Mixed):Bool
+	return a.flag == b.flag && a.tiny == b.tiny && a.big == b.big && a.single == b.single && a.double == b.double
+		&& a.inner.wide == b.inner.wide && a.inner.narrow == b.inner.narrow && a.count == b.count && a.word == b.word
+		&& a.bits == b.bits && a.huge == b.huge && a.distance.value() == b.distance.value();
+
+/** Sizes and alignments are the struct layout's: each field at a multiple of its size, the whole at the widest's. */
+function layouts():Int {
+	if (Bytes.sizeOf<Pair16>() != 4 || Bytes.alignOf<Pair16>() != 2)
+		return 1;
+	if (Bytes.sizeOf<Padded>() != 8 || Bytes.alignOf<Padded>() != 4)
+		return 2;
+	// flag 0, tiny 1, big 8, single 16, double 24, inner 32, count 36, word 40, bits 44, huge 48, distance 56.
+	if (Bytes.sizeOf<Mixed>() != 64 || Bytes.alignOf<Mixed>() != 8)
+		return 3;
+	if (Bytes.sizeOf<Empty>() != 1 || Bytes.alignOf<Empty>() != 1)
+		return 4;
+	if (Bytes.sizeOf<Particle>() != 12 || Bytes.alignOf<Particle>() != 4)
+		return 5;
+	if (Bytes.sizeOf<Bool>() != 1 || Bytes.sizeOf<UInt16>() != 2 || Bytes.sizeOf<Int>() != 4
+		|| Bytes.sizeOf<Float32>() != 4 || Bytes.sizeOf<Int64>() != 8 || Bytes.alignOf<Float>() != 8
+		|| Bytes.sizeOf<Meters>() != 8)
+		return 6;
+	// The same layout `sizeof` and `offsetof` give.
+	if (sizeof<Mixed>() != Bytes.sizeOf<Mixed>() || alignof<Mixed>() != Bytes.alignOf<Mixed>()
+		|| offsetof<Mixed>("huge") != 48)
+		return 7;
+	return 0;
+}
+
+/** A struct written and read back at any position, little-endian at each field's offset, padding untouched. */
+function roundTrips():Int {
+	var bytes = Bytes.alloc(80);
+	bytes.fill(0, 80, 0xEE);
+	bytes.setStruct(3, sample());
+	if (!sameMixed(bytes.getStruct<Mixed>(3), sample()))
+		return 11;
+	// Inferred from the expected type, and written with the type explicitly.
+	var expected:Mixed = bytes.getStruct(3);
+	bytes.setStruct<Mixed>(13, expected);
+	if (!sameMixed(bytes.getStruct<Mixed>(13), sample()))
+		return 12;
+	var padded = Bytes.alloc(8);
+	padded.fill(0, 8, 0x55);
+	padded.setStruct(0, new Padded(0xAB, 0x01020304));
+	if (padded.get(0) != 0xAB || padded.get(1) != 0x55 || padded.get(3) != 0x55 || padded.get(4) != 4
+		|| padded.get(5) != 3 || padded.get(6) != 2 || padded.get(7) != 1)
+		return 13;
+	// The value read is a copy: changing it leaves the bytes as they were.
+	var copy = padded.getStruct<Padded>(0);
+	copy.value = 9;
+	if (copy.value != 9 || padded.getStruct<Padded>(0).value != 0x01020304)
+		return 14;
+	// Each field's bytes are the Bytes methods' at its offset (the last write, at 13, is over the first).
+	var at = 13;
+	if (bytes.get(at) != 1 || bytes.get(at + 1) != 0x80 || bytes.getInt64(at + 8) != -1234567890123
+		|| bytes.getFloat(at + 16) != 1.5 || bytes.getDouble(at + 24) != -2.25 || bytes.getUInt16(at + 32) != 0x8000
+		|| bytes.get(at + 34) != 255 || bytes.getInt32(at + 36) != 0x7FFFFFFF || bytes.getUInt16(at + 40) != 65535
+		|| bytes.getInt32(at + 44) != -1 || bytes.getDouble(at + 56) != 12.5)
+		return 15;
+	// A narrow field reads back with its sign, a Bool as any non-zero byte.
+	bytes.set(at, 7);
+	bytes.set(at + 1, 0xFF);
+	var changed = bytes.getStruct<Mixed>(at);
+	if (!changed.flag || changed.tiny != -1)
+		return 16;
+	bytes.setStruct(0, new Empty());
+	bytes.getStruct<Empty>(79);
+	bytes.setStruct<UInt16>(0, 40000);
+	bytes.setStruct<Bool>(2, true);
+	if (bytes.getStruct<UInt16>(0) != 40000 || bytes.getStruct<Int16>(0) != 40000 - 65536 || !bytes.getStruct<Bool>(2))
+		return 17;
+	return 0;
+}
+
+/** The whole range is checked once, before any field: a struct partly outside the bytes is neither read nor written. */
+function bounds():Int {
+	var bytes = Bytes.alloc(70);
+	bytes.fill(0, 70, 0x11);
+	var size = Bytes.sizeOf<Mixed>();
+	if (!throws(() -> bytes.getStruct<Mixed>(-1)) || !throws(() -> bytes.getStruct<Mixed>(70 - size + 1))
+		|| !throws(() -> bytes.getStruct<Mixed>(0x7FFFFFFF)) || !throws(() -> bytes.setStruct(-1, sample()))
+		|| !throws(() -> bytes.setStruct(70 - size + 1, sample())) || !throws(() -> bytes.getStruct<Empty>(70)))
+		return 21;
+	for (index in 0...70)
+		if (bytes.get(index) != 0x11)
+			return 22;
+	bytes.setStruct(70 - size, sample());
+	if (!sameMixed(bytes.getStruct<Mixed>(70 - size), sample()))
+		return 23;
+	return 0;
+}
+
+/** Slices of an arena: aligned placement, reads, writes, sub-slices, clearing and bounds. */
+function slices():Int {
+	var arena = new Arena(4096);
+	arena.allocBytes(3, 1);
+	var mixed = arena.alloc<Mixed>(2);
+	// 3 bytes, padding to 8, two 64-byte values.
+	if (mixed.length != 2 || arena.usedBytes() != 8 + 128)
+		return 31;
+	mixed.set(1, sample());
+	if (!sameMixed(mixed.get(1), sample()) || mixed.get(0).count != 0 || mixed.get(0).flag)
+		return 32;
+	var particles = arena.alloc<Particle>(10);
+	for (index in 0...particles.length)
+		particles.set(index, new Particle(cast(index, Float32), cast(-index, Float32), index % 2 == 0));
+	// A slice of a slice is the same memory.
+	var middle = particles.slice(4, 3);
+	if (middle.length != 3 || middle.get(0).x != 4 || middle.get(2).y != -6 || middle.get(1).alive)
+		return 33;
+	middle.set(1, new Particle(50, 60, true));
+	if (particles.get(5).x != 50 || !particles.get(5).alive)
+		return 34;
+	if (!throws(() -> particles.get(10)) || !throws(() -> particles.get(-1)) || !throws(() -> middle.get(3))
+		|| !throws(() -> middle.set(-1, new Particle(0, 0, false))) || !throws(() -> particles.slice(8, 3))
+		|| !throws(() -> particles.slice(-1, 1)) || !throws(() -> particles.slice(0, -1)))
+		return 35;
+	middle.clear();
+	if (particles.get(5).x != 0 || particles.get(5).alive || particles.get(3).x != 3 || particles.get(7).x != 7)
+		return 36;
+	// The other views' memory is untouched by the slices' writes.
+	if (!sameMixed(mixed.get(1), sample()))
+		return 37;
+	var empty = particles.slice(10, 0);
+	if (empty.length != 0 || !throws(() -> empty.get(0)))
+		return 38;
+	var flags = arena.alloc<Bool>(5);
+	var floats = arena.alloc<Float32>(3);
+	var quarter:Float32 = 0.25;
+	flags.set(4, true);
+	floats.set(2, quarter);
+	if (!flags.get(4) || flags.get(3) || floats.get(2) != 0.25)
+		return 39;
+	var nothing = arena.alloc<Empty>(4);
+	nothing.set(3, new Empty());
+	if (nothing.length != 4 || !throws(() -> arena.alloc<Particle>(-1))
+		|| !throws(() -> arena.alloc<Mixed>(0x7FFFFFFF >> 5)))
+		return 40;
+	return 0;
+}
+
+/** `save`/`restore` and `reset` give the values' memory back, and the next slice reuses it. */
+function scopes():Int {
+	var arena = new Arena(1024);
+	var outer = arena.alloc<Pair16>(4);
+	outer.set(0, new Pair16(-7, 7));
+	var mark = arena.save();
+	var inner = arena.alloc<Padded>(8);
+	inner.set(0, new Padded(1, 1000));
+	arena.restore(mark);
+	var again = arena.alloc<Padded>(8);
+	// The same memory again, holding what the ended scope wrote.
+	if (again.get(0).value != 1000 || outer.get(0).wide != -7)
+		return 41;
+	arena.reset();
+	var reused = arena.alloc<Pair16>(4);
+	if (reused.get(0).wide != -7 || reused.get(0).narrow != 7 || arena.usedBytes() != 16)
+		return 43;
+	return 0;
+}
+
+/** Copies every value of `from` into `to`, in generic code: the slices' methods are made for `T`. */
+function copyAll<T>(from:ArenaSlice<T>, to:ArenaSlice<T>):Void
+	for (index in 0...from.length)
+		to.set(index, from.get(index));
+
+/** A slice passed through generic code reads and writes as it does in concrete code. */
+function generic():Int {
+	var arena = new Arena(1024);
+	var from = arena.alloc<Mixed>(3), to = arena.alloc<Mixed>(3);
+	from.set(2, sample());
+	copyAll(from, to);
+	if (!sameMixed(to.get(2), sample()) || to.get(0).count != 0)
+		return 51;
+	return 0;
+}
+
+/** One frame of a loop: particles allocated, moved and summed, as a game keeps its scratch state. */
+function frame(arena:Arena, round:Int):Float {
+	var particles = arena.alloc<Particle>(64);
+	for (index in 0...particles.length)
+		particles.set(index, new Particle(cast(index, Float32), cast(round, Float32), index % 3 != 0));
+	var total = 0.0;
+	for (index in 0...particles.length) {
+		var particle = particles.get(index);
+		if (particle.alive)
+			total += particle.x + particle.y;
+	}
+	arena.reset();
+	return total;
+}
+
+/** A loop of struct slices allocates nothing from the collector once the arena has its chunks. */
+function steadyState():Int {
+	var arena = new Arena(4096);
+	var total = frame(arena, 0);
+	#if !wasm
+	var before = std.memory.Collector.allocations();
+	#end
+	for (round in 1...2000)
+		total += frame(arena, round & 255);
+	#if !wasm
+	if (std.memory.Collector.allocations() - before != 0)
+		return 61;
+	#end
+	if (total <= 0)
+		return 62;
+	return 0;
+}
+
+function main():Int {
+	for (check in [layouts, roundTrips, bounds, slices, scopes, generic, steadyState]) {
+		var failure = check();
+		if (failure != 0)
+			return failure;
+	}
+	return 42;
+}

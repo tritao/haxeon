@@ -1129,11 +1129,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		return fresh && (uses == 1 || safeMethod != null && uses > 1);
 	}
 
-	/** Repeated calls are safe only when every receiver use is the same proven snapshot-only method. */
+	/**
+	 * Repeated calls are safe only when every receiver use is the same proven snapshot-only method. The candidate is read by
+	 * its signature: its body may be another worker's to rewrite while this stage runs in parallel.
+	 */
 	function freshForCandidate(body:IrBody, receiver:IrValueId, name:String):Bool {
-		var found = candidates.get(name), candidate = found == null ? null : found.encodedBody();
-		var safe = candidate != null && candidate.argumentCount() > 0
-			&& candidate.valueName(candidate.argument(0)) == "this" ? name : null;
+		var candidate = candidates.get(name);
+		var safe = candidate != null && candidate.arguments.length > 0
+			&& candidate.arguments[0].name == "this" ? name : null;
 		return freshReceiver(body, receiver, safe);
 	}
 
@@ -1443,14 +1446,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				body.pushOperand(arguments[0]);
 				emit(IrOpcode.Call, checked, IrReceiverCheck.symbol());
 			}
-			var found = plan.pinned ? pinnedCandidates.get(plan.name) : candidates.get(plan.name),
-				target = found == null ? null : found.encodedBody(),
+			// The target's signature, not its body, which may be another worker's to rewrite while this stage runs in parallel.
+			var target = plan.pinned ? pinnedCandidates.get(plan.name) : candidates.get(plan.name),
 				expanded:Array<IrValueId> = [];
 			if (target == null)
 				throw new InternalError('Missing scalar call target "${plan.name}"');
 			for (index in 0...arguments.length) {
 				var arg = arguments[index];
-				if (plan.pinned && index == 0 || !isValue(argumentType(target, index))) {
+				if (plan.pinned && index == 0 || !isValue(target.arguments[index].type)) {
 					expanded.push(arg);
 					continue;
 				}
@@ -1469,7 +1472,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					expanded.push(current);
 				}
 			}
-			var targetResult = IrTypeIds.type(target.result),
+			var targetResult = target.result,
 				returnSlots = isValue(targetResult) ? slots(targetResult) : [],
 				area = IrValueId.of(-1);
 			if (returnSlots.length > 1) {

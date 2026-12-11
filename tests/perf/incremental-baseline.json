@@ -2,10 +2,10 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 3501569456,
+			"value": 3591948848,
 			"tolerance": 0.02,
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "parallel memoized IR/HL stages, new IR optimization passes, and ADR 0040 closed-structure lowering on cold server build"
+			"raise_reason": "warm incremental caches (Track 3) and parallel warm typing/inlining (f0453f617, 5a915d4ae) that cut body_edit_instructions -52.9% and aot_signature_edit_wall -17%"
 		},
 		"first_noop_allocated_bytes": {
 			"value": 28745728,
@@ -39,10 +39,9 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 95845368,
+			"value": 70851856,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "first warm edit populates warm SemanticAssembly/HlPlainBuild caches (body_edit_instructions improved -17.8%, subsequent edits 67 MB)"
+			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -61,15 +60,15 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"body_edit_stage_rewrites": {
-			"value": 26,
+			"value": 22,
 			"tolerance_abs": 0,
 			"why": "The edited function and its lambda through each per-function stage, and the entry: a helper a stage makes again each build shows up here as a step of a dozen or more."
 		},
 		"signature_edit_allocated_bytes": {
-			"value": 1054339920,
+			"value": 1123180984,
 			"tolerance": 0.03,
 			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth.",
-			"raise_reason": "parallel memoized IR/HL stages and new IR optimization passes on signature edit sweep"
+			"raise_reason": "parallel warm class-bodies typing (f0453f617), parallel memoized IrInliner (5a915d4ae), and single-slab IrBody block growth on signature edit sweep (aot_signature_edit_wall improved 4.18s -> 3.48s)"
 		},
 		"signature_edit_retyped_functions": {
 			"value": 1856,
@@ -84,12 +83,12 @@
 			"raise_reason": "frozen inputs moved to 7bbb01be1f47: std.math.Constants is deleted: constants moved onto the number types (ADR 0007 section 26)"
 		},
 		"signature_edit_stage_rewrites": {
-			"value": 33559,
+			"value": 32598,
 			"tolerance": 0.02,
 			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped."
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 69442880,
+			"value": 47218432,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},
@@ -99,14 +98,15 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"late_body_edit_stage_rewrites": {
-			"value": 26,
+			"value": 22,
 			"tolerance_abs": 0,
 			"why": "As body_edit_stage_rewrites, after the signature edit."
 		},
 		"server_live_bytes": {
-			"value": 792000000,
+			"value": 823027302,
 			"tolerance": 0.03,
-			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte."
+			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte.",
+			"raise_reason": "warm incremental frontend/IR stage caches (Track 3) that cut body_edit_instructions -52.9% and body_edit_allocated_bytes -26.1% (-32% late body edit)"
 		},
 		"server_live_growth_bytes": {
 			"value": 0,
@@ -119,7 +119,7 @@
 			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},
 		"body_edit_instructions": {
-			"value": 794157365,
+			"value": 373868702,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
 		},
@@ -134,23 +134,23 @@
 			"why": "Milliseconds of those collections (the runtime's mark time, gc_mark_micros), the mean of the three: the collector's work, which main-thread instructions leave out as the collector marks on threads of its own. Wall time on a shared machine varies by a third between runs, so the slack catches a collection that costs half again more, not drift."
 		},
 		"signature_edit_instructions": {
-			"value": 23123855270,
+			"value": 24581196988,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of the signature edit, measured as body_edit_instructions is.",
-			"raise_reason": "new IR optimization passes (devirt, BCE, LICM, GVN, dead-pure-values) and ADR 0040 on signature edit sweep"
+			"raise_reason": "parallel warm class-bodies typing read-recording (f0453f617) and parallel memoized IrInliner (5a915d4ae) on signature edit sweep (aot_signature_edit_wall improved 4.18s -> 3.48s)"
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 222576460,
+			"value": 119193909,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions)."
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 715499456,
+			"value": 329379585,
 			"tolerance": 0.03,
 			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope."
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 547692,
+			"value": 233540,
 			"tolerance": 0.03,
 			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
 		}

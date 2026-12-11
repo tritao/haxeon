@@ -9,7 +9,7 @@ import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.backend.wasm.WasmModule.WasmFunction;
-import compiler.backend.wasm.WasmDynamicCalls;
+import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;

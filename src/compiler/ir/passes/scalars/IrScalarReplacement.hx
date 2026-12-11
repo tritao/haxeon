@@ -26,8 +26,10 @@ import compiler.ir.passes.scalars.IrNestedScalarReplacement.IrNestedScalarReplac
  * HashLink's `New` would have given it.
  *
  * An object is left alone when any use is not a field read or a write to one of its own fields (stored, passed to
- * a call, returned, used in a phi, compared). In a function with exception
- * handling only objects that live in a single block are replaced, because handler edges would need phis of their own.
+ * a call, returned, used in a phi, compared). In a function with exception handling other blocks may only read the object,
+ * from blocks its own block dominates, because handler edges would need phis of their own; and an object with a field stored
+ * narrower than its register (`IrScalarValuePlaces.keepsRepresentation`) is replaced only when it lives in a single block,
+ * as across handlers that field keeps its stored form.
  */
 @:allow(compiler.ir.passes.scalars.IrBodyScalarReplacement)
 @:allow(compiler.ir.passes.scalars.IrNestedScalarReplacement)
@@ -397,7 +399,8 @@ class IrBodyScalarReplacement {
 			}
 			if (descriptor == null || !knownFields(object, descriptor))
 				continue;
-			if (!usesAreFieldAccesses(object, home, allocation, hasHandlers))
+			if (!usesAreFieldAccesses(object, home, allocation, hasHandlers,
+				hasHandlers && !keepsRepresentation(descriptor)))
 				continue;
 			if (replace(object, typeName, home, allocation, descriptor, forcePhis))
 				changed = true;
@@ -438,8 +441,19 @@ class IrBodyScalarReplacement {
 		return true;
 	}
 
-	/** `IrScalarReplacement.usesAreFieldAccesses`: rows up to the allocation in its block count as before it. */
-	function usesAreFieldAccesses(object:IrValueId, home:Int, allocation:Int, singleBlock:Bool):Bool {
+	/** Whether every field of `descriptor` has the same representation in a register as in its storage. */
+	static function keepsRepresentation(descriptor:IrObject):Bool {
+		for (field in descriptor.fields)
+			if (!IrScalarValuePlaces.keepsRepresentation(field))
+				return false;
+		return true;
+	}
+
+	/**
+	 * `IrScalarReplacement.usesAreFieldAccesses`: rows up to the allocation in its block count as before it. With `handlers`,
+	 * other blocks may only read the object, from blocks its block dominates; with `homeOnly`, no other block may use it.
+	 */
+	function usesAreFieldAccesses(object:IrValueId, home:Int, allocation:Int, handlers:Bool, homeOnly:Bool):Bool {
 		var body = requireBody(), homeId = body.blockId(home), crossBlockRead = false, homeWriteAfterTry = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), after = false, seenTry = false;
@@ -463,11 +477,11 @@ class IrBodyScalarReplacement {
 						if (block == home) {
 							if (!after)
 								return false;
-							if (singleBlock && seenTry && opcode == IrOpcode.FieldSet)
+							if (handlers && seenTry && opcode == IrOpcode.FieldSet)
 								homeWriteAfterTry = true;
-						} else if (!graph.contains(body.blockId(block)))
+						} else if (homeOnly || !graph.contains(body.blockId(block)))
 							return false;
-						else if (singleBlock) {
+						else if (handlers) {
 							if (opcode != IrOpcode.FieldGet || !dominates(homeId, body.blockId(block)))
 								return false;
 							crossBlockRead = true;

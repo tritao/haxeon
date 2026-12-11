@@ -162,8 +162,9 @@ class FrontendLoweringPhase {
 			indexedBodies = context.indexedBodyModules;
 		var touchedModules:Map<String, Bool> = [],
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
-			flippedTypeCache:Null<Map<Int, Bool>> = build.allStructuresOpenFlipped || build.flippedStructures != null
-				? [] : null,
+			queries = context.state.queries,
+			openness = context.state.structureOpenness,
+			structuresFlipped = build.structuresFlipped,
 			closureObjects = build.closureObjects,
 			modules = context.state.modules,
 			typedUnits = build.typedUnits,
@@ -182,6 +183,7 @@ class FrontendLoweringPhase {
 		}
 		var preGenerated:Null<Array<Null<IrFunction>>> = null,
 			generatedFlags:Array<Bool> = [],
+			preReads:Null<Array<Null<Map<String, Bool>>>> = null,
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 		generatedFlags.resize(publishOrder.length);
 		for (pos in 0...publishOrder.length)
@@ -200,8 +202,9 @@ class FrontendLoweringPhase {
 				pending.push(pos);
 			}
 			if (pending.length >= 512) {
-				var generatedIr:Array<Null<IrFunction>> = [];
+				var generatedIr:Array<Null<IrFunction>> = [], generatedReads:Array<Null<Map<String, Bool>>> = [];
 				generatedIr.resize(publishOrder.length);
+				generatedReads.resize(publishOrder.length);
 				var workers:Array<IrGenerator> = [],
 					workersLock = new sys.thread.Mutex();
 				compiler.core.Parallel.forEachWith(pending.length, threads, () -> {
@@ -214,10 +217,12 @@ class FrontendLoweringPhase {
 					checkCancelled(token);
 					var pos = pending[index];
 					generatedIr[pos] = worker.generateFunction(publishOrder[pos]);
+					generatedReads[pos] = worker.takeStructureReads();
 				}, 16);
 				for (worker in workers)
 					worker.releaseScratch();
 				preGenerated = generatedIr;
+				preReads = generatedReads;
 			}
 		}
 		for (pos in 0...publishOrder.length) {
@@ -241,7 +246,7 @@ class FrontendLoweringPhase {
 				unit = current == null ? null : current.units.get(fn.name),
 				semanticOrigin = fn.origin;
 			if (unit != null && unit.typed == fn && unit.typedAt == current.revision && lowerToIr && !unit.irPending
-				&& unit.ir != null && flippedTypeCache == null && !typedUnits.exists(fn.name)
+				&& unit.ir != null && !structuresFlipped && !typedUnits.exists(fn.name)
 				&& (semanticOrigin == null || !typedUnits.exists(semanticOrigin))
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& (!hasInvalidated || (!invalidated.exists(fn.name)
@@ -251,8 +256,10 @@ class FrontendLoweringPhase {
 				|| (semanticOrigin != null && typedUnits.exists(semanticOrigin)),
 				keyPathRecord = wasTyped ? keyPathUses.get(fn.name) : (unit == null ? null : unit.keyPathUses),
 				openedRecord = wasTyped ? openedStructures.get(fn.name) : (unit == null ? null : unit.openedStructures),
-				structureChanged = FrontendTypingPhase.structureFlipped(current, fn.name, unit, fn,
-					build.flippedStructures, build.allStructuresOpenFlipped, flippedTypeCache),
+				// IR made over the openness of a shape that flipped since (ADR 0040) is made again, though its function is the same.
+				heldIr = unit == null || unit.irPending ? null : unit.ir,
+				structureChanged = structuresFlipped && heldIr != null
+					&& openness.staleIr(queries, generation, heldIr.symbol.id, heldIr),
 				semanticallyInvalidated = hasInvalidated && (invalidated.exists(fn.name)
 					|| semanticOrigin != null && invalidated.exists(semanticOrigin));
 			if (semanticallyInvalidated)
@@ -288,9 +295,20 @@ class FrontendLoweringPhase {
 				if (held == fn && previous != null && !structureChanged)
 					continue;
 				var pre = preGenerated == null ? null : preGenerated[pos],
-					ir = pre != null ? pre : fn.releasedReaches == null
-						? generator.generateFunction(fn) : releasedIr(generation, fn),
-					key = ir.symbol.id,
+					reads:Null<Array<Int>> = null,
+					ir:IrFunction;
+				if (pre != null) {
+					ir = pre;
+					reads = openness.readsOf(queries, preReads[pos], generator.facts);
+				} else if (fn.releasedReaches == null) {
+					generator.takeStructureReads();
+					ir = generator.generateFunction(fn);
+					reads = openness.readsOf(queries, generator.takeStructureReads(), generator.facts);
+				} else {
+					// Kept as the database holds it, with what it read.
+					ir = releasedIr(generation, fn);
+				}
+				var key = ir.symbol.id,
 					kept = generation.kept(key);
 				if (releasesBodies && fn.releasedReaches == null)
 					build.releasedBodies.push(fn);
@@ -305,7 +323,7 @@ class FrontendLoweringPhase {
 					ir.encodedBody();
 				// Typed again to the IR it already had (a helper every build types from the program's requests, an edit that changes
 				// nothing the function compiles to): the function keeps that IR, so nothing after it sees a change.
-				var made = generation.put(context.state.queries, key, ir);
+				var made = generation.put(queries, key, ir, reads);
 				state.units.setIr(fn.name, made);
 				keepIrFacts(context, made);
 				if (made != previous)
@@ -377,10 +395,12 @@ class FrontendLoweringPhase {
 				}
 			}
 			var preGenerated:Null<Array<Null<IrFunction>>> = null,
+				preReads:Null<Array<Null<Map<String, Bool>>>> = null,
 				threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 			if (threads > 1 && pendingEntries.length >= 512) {
-				var generatedIr:Array<Null<IrFunction>> = [];
+				var generatedIr:Array<Null<IrFunction>> = [], generatedReads:Array<Null<Map<String, Bool>>> = [];
 				generatedIr.resize(pendingEntries.length);
+				generatedReads.resize(pendingEntries.length);
 				var workers:Array<IrGenerator> = [],
 					workersLock = new sys.thread.Mutex();
 				compiler.core.Parallel.forEachWith(pendingEntries.length, threads, () -> {
@@ -392,10 +412,12 @@ class FrontendLoweringPhase {
 				}, (index, worker) -> {
 					checkCancelled(build.token);
 					generatedIr[index] = worker.generateFunction(pendingEntries[index].fn);
+					generatedReads[index] = worker.takeStructureReads();
 				}, 16);
 				for (worker in workers)
 					worker.releaseScratch();
 				preGenerated = generatedIr;
+				preReads = generatedReads;
 			}
 			var currentModule:Null<String> = null,
 				currentState:Null<ModuleState> = null;
@@ -408,9 +430,20 @@ class FrontendLoweringPhase {
 					state = context.state.writableState(currentModule, build.rollbackModules);
 					currentState = state;
 				}
-				var pre = preGenerated == null ? null : preGenerated[index];
-				var ir = pre != null ? pre : generator.generateFunction(entry.fn);
-				ir = context.state.irGeneration.put(context.state.queries, ir.symbol.id, ir);
+				var pre = preGenerated == null ? null : preGenerated[index],
+					shapes:Null<Map<String, Bool>>,
+					ir:IrFunction;
+				if (pre != null) {
+					ir = pre;
+					shapes = preReads[index];
+				} else {
+					generator.takeStructureReads();
+					ir = generator.generateFunction(entry.fn);
+					shapes = generator.takeStructureReads();
+				}
+				var queries = context.state.queries;
+				ir = context.state.irGeneration.put(queries, ir.symbol.id, ir,
+					context.state.structureOpenness.readsOf(queries, shapes, generator.facts));
 				state.units.setIr(entry.functionName, ir);
 				keepIrFacts(context, ir);
 				if (state.units.typedAt(entry.functionName) == 0)

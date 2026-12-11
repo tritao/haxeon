@@ -83,7 +83,7 @@ class Parallel {
 		poolLock.release();
 	}
 
-	/** Stops all parked pool workers so their stacks and TLS scratch are reclaimed before phase memory boundaries. */
+	/** Stops all parked pool workers so their stacks and TLS scratch are reclaimed at memory boundaries: a phase's end, a request's. */
 	public static function releaseWorkers():Void {
 		poolLock.acquire();
 		if (poolBusy || pool.length == 0) {

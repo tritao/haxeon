@@ -19,7 +19,7 @@ import compiler.ir.passes.nullability.IrNullableScalarFlow;
  */
 @:nullSafety(Strict)
 class IrStructureDemotion {
-	final scratch:IrPassScratch;
+	public final scratch:IrPassScratch;
 
 	/** The expansion of each access, by shape, field, kind and the field's storage: made once per build. */
 	final templates:Map<String, IrBody> = [];

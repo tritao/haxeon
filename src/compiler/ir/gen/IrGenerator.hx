@@ -164,11 +164,40 @@ class IrGenerator {
 	/** Lazily created encoder for synthesized functions that only carry `TypedStatement` trees (`fn.body == null`). */
 	var bodyEncoder:Null<TypedBodyBuilder> = null;
 
+	/**
+	 * The structure shapes whose openness lowering asked (`facts.isOpenStructure`) since `takeStructureReads`, or null when the
+	 * generator records none: what is made from them reads their facts (`compiler.compilation.StructureOpenness`).
+	 */
+	var structureReads:Null<Map<String, Bool>> = null;
+
+	/** Records the shapes whose openness lowering asks from here on, for a session that keeps what it makes. */
+	public function recordStructureReads():Void
+		if (structureReads == null)
+			structureReads = [];
+
+	/** The shapes whose openness lowering asked since the last call, null for none; recording goes on from none. */
+	public function takeStructureReads():Null<Map<String, Bool>> {
+		var reads = structureReads;
+		if (reads == null || !reads.keys().hasNext())
+			return null;
+		structureReads = [];
+		return reads;
+	}
+
+	inline function isOpenStructure(name:String):Bool {
+		var reads = structureReads;
+		if (reads != null)
+			reads.set(name, true);
+		return facts.isOpenStructure(name);
+	}
+
 	/** A worker-local clone sharing read-only `facts`, `profile`, and object maps with fresh per-worker scratch. */
 	public function workerClone():IrGenerator {
 		var clone = new IrGenerator(facts, profile);
 		clone.inlineValueObjects = inlineValueObjects;
 		clone.flatValueObjects = flatValueObjects;
+		if (structureReads != null)
+			clone.structureReads = [];
 		return clone;
 	}
 
@@ -208,6 +237,8 @@ class IrGenerator {
 	 */
 	public function withObjects(objects:Array<IrObject>):IrGenerator {
 		var result = new IrGenerator(facts, profile, objects);
+		if (structureReads != null)
+			result.structureReads = [];
 		return result;
 	}
 
@@ -224,6 +255,8 @@ class IrGenerator {
 	/** The same generator with `objects` known besides its own: those a build makes once it has pruned (`publishKeptStructures`). */
 	public function withObjectsAdded(objects:Array<IrObject>):IrGenerator {
 		var result = new IrGenerator(facts, profile);
+		if (structureReads != null)
+			result.structureReads = [];
 		for (name => object in inlineValueObjects)
 			result.inlineValueObjects.set(name, object);
 		for (name => object in flatValueObjects)
@@ -787,7 +820,7 @@ class IrGenerator {
 				lowerResult(result));
 			// A value-type record or a closed structure (ADR 0040) is its record object type; an open or live structure is Structure(name).
 			case TAnonymous(name, _): facts.valueClasses.exists(name)
-				|| !facts.isOpenStructure(name) ? Obj(name) : Structure(name);
+				|| !isOpenStructure(name) ? Obj(name) : Structure(name);
 		};
 
 	/**

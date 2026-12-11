@@ -1436,10 +1436,12 @@ class IrVerifier {
 				var constructorDecl = enumDecl.cases[constructor], count = body.operandCount(row);
 				if (constructorDecl.params.length != count)
 					throw new InternalError('Invalid IR enum constructor "$typeName"');
-				for (index in 0...count)
-					if (!sameType(body.valueType(body.operand(row, index)),
-						IrTypeTools.valueType(constructorDecl.params[index])))
-						throw new InternalError('Wrong IR enum payload type for "$typeName"');
+				for (index in 0...count) {
+					var given = body.valueType(body.operand(row, index)),
+						expected = IrTypeTools.valueType(constructorDecl.params[index]);
+					if (!sameType(given, expected))
+						throw new InternalError('Wrong IR enum payload type for "$typeName.${constructorDecl.name}" at argument $index: got $given, expected $expected');
+				}
 			case IrOpcode.EnumIndex:
 				expect(body, out, I32);
 				switch body.valueType(body.operand(row, 0)) {
@@ -2054,8 +2056,11 @@ class IrValueArrayLanes {
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, found = false;
 						if (ordinaryRef(name) || ordinaryRefNatives.exists(name)) {
+							// A typed allocation is a native producer's array of the element its descriptor names, which
+							// `__value_array_retype` migrates in place: typed as the lane array before it, like the native's result.
 							if (body.output(row).exists() && laneArray(body, body.output(row))
-								&& (StringTools.startsWith(name, "__array_alloc_")
+								&& ((StringTools.startsWith(name, "__array_alloc_")
+								&& name != "__array_alloc_typed_ref")
 								|| StringTools.startsWith(name, "__array_concat_")
 								|| StringTools.startsWith(name, "__array_splice_")))
 								found = true;

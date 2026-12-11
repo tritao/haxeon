@@ -1,9 +1,9 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.HlType;
+import compiler.backend.hl.persistence.HlTypeDefStateCodec;
 import compiler.core.Diagnostic.CompileError;
-import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.HlType;
-import compiler.hl.persistence.HlTypeDefStateCodec;
 import sys.io.File;
 
 class ValueStructMain {

@@ -1,6 +1,6 @@
 import compiler.backend.wasm.WasmBackend;
-import compiler.backend.wasm.WasmPatch;
 import compiler.backend.wasm.WasmTypeIdPlan;
+import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBuilder;

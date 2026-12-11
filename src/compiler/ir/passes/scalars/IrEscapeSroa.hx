@@ -49,7 +49,10 @@ import compiler.ir.reuse.IrStageMemos;
  *   otherwise full SSA construction (iterated dominance frontier phis + dominator-tree renaming) handles multi-block
  *   regions.
  * - For `MakeEnum`, enum payloads are immutable after construction, so all non-escaping `EnumIndex`, matching
- *   `EnumField`, and `Equal(..., ConstNull)` uses are forwarded directly across any CFG without phis.
+ *   `EnumField`, and `Equal(..., ConstNull)` uses are forwarded directly across any CFG without phis. A `MakeEnum`
+ *   that flows into `Phi`s is replaced once its whole phi web is: connected phis (loops included) whose inputs are all
+ *   such allocations or each other and whose uses only read the tag or payload or compare with `ConstNull` split into
+ *   scalar tag and payload phis (`findEnumPhiWebs`).
  * - For fixed-size `__array_alloc_*` with constant length `0 <= len <= 8`, all uses must be `ArraySize`, `ArrayGet`,
  *   or `ArraySet` (as receiver, never stored into itself or another container) at in-bounds constant integer indices
  *   `0 <= idx < len` (plus optional unused `$receiver:check` and `Equal(..., ConstNull)`). In a single block, fixed
@@ -64,6 +67,9 @@ import compiler.ir.reuse.IrStageMemos;
 @:nullSafety(Strict)
 class IrEscapeSroa extends IrFunctionPass {
 	public static inline final STAGE = "escape-sroa";
+
+	/** The longest fixed-size array (`__array_alloc_*` of a constant length) taken apart. */
+	public static inline final MAX_ARRAY_LEN = 8;
 
 	static inline final OBJECT_LAYOUT = 0;
 
@@ -103,6 +109,16 @@ class IrEscapeSroa extends IrFunctionPass {
 
 	static inline function mayHaveCandidates(fn:IrFunction):Bool
 		return fn.mayContain(IrOpcode.NewObject) || fn.mayContain(IrOpcode.MakeEnum) || mayHaveArrayCandidate(fn);
+
+	/**
+	 * Whether the rewrite of `fn` may read the object table (`recordObjectFacts`): object layouts, array element objects,
+	 * and the object payloads of enum phi webs.
+	 */
+	static inline function readsObjectLayouts(fn:IrFunction):Bool
+		return fn.mayContain(IrOpcode.NewObject) || mayHaveArrayCandidate(fn) || mayHaveEnumWeb(fn);
+
+	static inline function mayHaveEnumWeb(fn:IrFunction):Bool
+		return fn.mayContain(IrOpcode.MakeEnum) && fn.mayContain(IrOpcode.Phi) && fn.mayContain(IrOpcode.EnumField);
 
 	static inline function mayHaveArrayCandidate(fn:IrFunction):Bool
 		return fn.mayContain(IrOpcode.Call) && fn.mayContain(IrOpcode.ConstInt)
@@ -184,7 +200,7 @@ class IrEscapeSroa extends IrFunctionPass {
 		if (!mayHaveCandidates(fn))
 			return fn;
 		var body = fn.encodedBody();
-		if (memos != null && (fn.mayContain(IrOpcode.NewObject) || mayHaveArrayCandidate(fn)))
+		if (memos != null && readsObjectLayouts(fn))
 			recordObjectFacts(body, reader);
 		var engine = worker();
 		if (!engine.hasEliminableCandidate(body, objects, preserveBindings))
@@ -217,6 +233,7 @@ class IrEscapeSroa extends IrFunctionPass {
 
 	static function recordObjectFacts(body:IrBody, reader:IrFactReader, factKind:Int = OBJECT_LAYOUT):Void {
 		var seen:Map<String, Bool> = [];
+		var enumWebs = body.mayContain(IrOpcode.MakeEnum) && body.mayContain(IrOpcode.Phi);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -231,6 +248,14 @@ class IrEscapeSroa extends IrFunctionPass {
 					&& IrReceiverCheck.allocatesArray(body.symbol(row).name)) {
 					switch body.valueType(body.output(row)) {
 						case Array(Obj(name)) if (!seen.exists(name)):
+							seen.set(name, true);
+							reader.read(factKind, name);
+						default:
+					}
+				} else if (opcode == IrOpcode.EnumField && enumWebs) {
+					// An enum web's payload slot of an object type needs its zero value (`supportedFieldType`).
+					switch body.valueType(body.output(row)) {
+						case Obj(name) if (!seen.exists(name)):
 							seen.set(name, true);
 							reader.read(factKind, name);
 						default:
@@ -342,8 +367,6 @@ class IrBodyEscapeSroa {
 	static inline final KIND_ENUM = 1;
 	static inline final KIND_ARRAY = 2;
 
-	static inline final MAX_ARRAY_LEN = 8;
-
 	static inline final STATE_ESCAPED = -1;
 	static inline final STATE_SINGLE = 1;
 	static inline final STATE_MULTI = 2;
@@ -444,6 +467,56 @@ class IrBodyEscapeSroa {
 
 	final enumUseRows:Array<Int> = [];
 
+	/** Per-candidate: an enum whose only uses besides direct reads are `Phi` inputs (`findEnumPhiWebs`). */
+	final candPhiBound:Array<Bool> = [];
+
+	/** Enum phi webs (`findEnumPhiWebs`): the body's `Phi` rows, a union-find over them, and per-web facts by root. */
+	final webPhiRows:Array<Int> = [];
+
+	final webPhiBlocks:Array<Int> = [];
+	final webPhiValues:Array<Int> = [];
+	final webParent:Array<Int> = [];
+	final webInvalid:Array<Bool> = [];
+	final webOpen:Array<Bool> = [];
+	final webHasCand:Array<Bool> = [];
+	final webNeedsTag:Array<Bool> = [];
+	final webNeedsFalse:Array<Bool> = [];
+
+	/** Value id -> index in `webPhiRows` (guarded by `webValueStamps == candStamp`). */
+	final webValueStamps:Array<Int> = [];
+
+	final webPhiOfValue:Array<Int> = [];
+
+	/** Candidate index -> first web phi it flows into, or -1. */
+	final candWebPhi:Array<Int> = [];
+
+	/** Payload slots read through web phis: (root, constructor, field) with the type it is read as. */
+	final slotRoots:Array<Int> = [];
+
+	final slotTags:Array<Int> = [];
+	final slotFields:Array<Int> = [];
+	final slotTypeIds:Array<Int> = [];
+	final slotTypes:Array<IrType> = [];
+
+	/** Scalar phi values of the web being folded: `webSlotValues[member * slotsPerPhi + slot]`. */
+	final webSlotValues:Array<Int> = [];
+
+	final webMembers:Array<Int> = [];
+
+	/** Web phi -> its index in `webMembers` while its web is folded. */
+	final webMemberOf:Array<Int> = [];
+
+	final webSlots:Array<Int> = [];
+	final webInputs:Array<Int> = [];
+
+	/** Entry-block constants shared by the webs folded in one round: tags, zero values by type id, and `false`. */
+	final webTagKeys:Array<Int> = [];
+
+	final webTagValues:Array<Int> = [];
+	final webZeroTypeIds:Array<Int> = [];
+	final webZeroValues:Array<Int> = [];
+	var webFalse = -1;
+
 	public function new() {}
 
 	inline function requireBody():IrBody {
@@ -453,7 +526,7 @@ class IrBodyEscapeSroa {
 		return current;
 	}
 
-	inline function requireObjects():IrObjectTable {
+	function requireObjects():IrObjectTable {
 		var current = objects;
 		if (current == null)
 			throw new InternalError("Escape SRoA has no object table");
@@ -498,6 +571,8 @@ class IrBodyEscapeSroa {
 					continue;
 				var kind = candKinds[index];
 				if (kind == KIND_ENUM) {
+					if (candPhiBound[index])
+						continue;
 					found = true;
 					break;
 				}
@@ -513,7 +588,7 @@ class IrBodyEscapeSroa {
 				}
 			}
 		}
-		if (!found && candValues.length > 0 && findNullCheckPhis() > 0)
+		if (!found && candValues.length > 0 && (findNullCheckPhis() > 0 || findEnumPhiWebs() > 0))
 			found = true;
 		cleanup();
 		return found;
@@ -551,6 +626,8 @@ class IrBodyEscapeSroa {
 						continue;
 					var kind = candKinds[index];
 					if (kind == KIND_ENUM) {
+						if (candPhiBound[index])
+							continue;
 						replaceEnum(value, home, allocation);
 						pruneBindingsFor(value, -1);
 						lastEliminatedEnums++;
@@ -585,6 +662,8 @@ class IrBodyEscapeSroa {
 				}
 			}
 			if (!roundChanged && foldNullCheckPhis() > 0)
+				roundChanged = true;
+			if (!roundChanged && foldEnumPhiWebs() > 0)
 				roundChanged = true;
 			if (!roundChanged)
 				break;
@@ -630,6 +709,11 @@ class IrBodyEscapeSroa {
 		candArrayLens.truncate(0);
 		candFinalArrayLens.truncate(0);
 		candTypes.truncate(0);
+		candPhiBound.truncate(0);
+		candWebPhi.truncate(0);
+		webPhiRows.truncate(0);
+		webPhiBlocks.truncate(0);
+		webPhiValues.truncate(0);
 		nullPhiRows.truncate(0);
 		nullPhiBlocks.truncate(0);
 		nullPhiValues.truncate(0);
@@ -663,6 +747,7 @@ class IrBodyEscapeSroa {
 		candArrayLens.truncate(0);
 		candFinalArrayLens.truncate(0);
 		candTypes.truncate(0);
+		candPhiBound.truncate(0);
 		hasHandlers = false;
 		resetCandidateMap(body.valueLimit());
 
@@ -695,6 +780,7 @@ class IrBodyEscapeSroa {
 									candArrayLens.push(-1);
 									candFinalArrayLens.push(-1);
 									candTypes.push(typeName);
+									candPhiBound.push(false);
 									candValueStamps[object] = candStamp;
 									candIndexByValue[object] = idx;
 									hasObjectCand = true;
@@ -717,6 +803,7 @@ class IrBodyEscapeSroa {
 						candArrayLens.push(-1);
 						candFinalArrayLens.push(-1);
 						candTypes.push("");
+						candPhiBound.push(false);
 						candValueStamps[enumVal] = candStamp;
 						candIndexByValue[enumVal] = idx;
 					case IrOpcode.Call if (scanArrays && body.output(row).exists() && body.operandCount(row) >= 1
@@ -725,7 +812,7 @@ class IrBodyEscapeSroa {
 						switch body.valueType(arrVal) {
 							case Array(element) if (supportedFieldType(element, objects)):
 								var len = constIntValue(body, body.resolve(body.operand(row, 0)));
-								if (len >= 0 && len <= MAX_ARRAY_LEN) {
+								if (len >= 0 && len <= IrEscapeSroa.MAX_ARRAY_LEN) {
 									var idx = candValues.length;
 									candValues.push(arrVal);
 									candBlocks.push(block);
@@ -740,6 +827,7 @@ class IrBodyEscapeSroa {
 									candArrayLens.push(len);
 									candFinalArrayLens.push(len);
 									candTypes.push("");
+									candPhiBound.push(false);
 									candValueStamps[arrVal] = candStamp;
 									candIndexByValue[arrVal] = idx;
 								}
@@ -779,6 +867,12 @@ class IrBodyEscapeSroa {
 					var idx = lookupCandidate(op);
 					if (idx < 0 || candStates[idx] == STATE_ESCAPED)
 						continue;
+					// A `Phi` reads its inputs at the ends of its predecessors, so a loop header's phi may name an enum
+					// defined later in its own block: `findEnumPhiWebs` decides whether the phi can be scalarized.
+					if (opcode == IrOpcode.Phi && candKinds[idx] == KIND_ENUM) {
+						candPhiBound[idx] = true;
+						continue;
+					}
 					if (block == candBlocks[idx] && !candSeenDef[idx]) {
 						candStates[idx] = STATE_ESCAPED;
 						continue;
@@ -884,7 +978,7 @@ class IrBodyEscapeSroa {
 
 		var survivors = 0;
 		for (index in 0...candStates.length)
-			if (candStates[index] != STATE_ESCAPED)
+			if (candStates[index] != STATE_ESCAPED && !candPhiBound[index])
 				survivors++;
 		return survivors;
 	}
@@ -1406,6 +1500,407 @@ class IrBodyEscapeSroa {
 		return folded;
 	}
 
+	inline function webPhiOf(value:IrValueId):Int
+		return (value:Int) < webValueStamps.length && webValueStamps[value] == candStamp ? webPhiOfValue[value] : -1;
+
+	function webRoot(phi:Int):Int {
+		var root = phi;
+		while (webParent[root] != root)
+			root = webParent[root];
+		while (webParent[phi] != root) {
+			var next = webParent[phi];
+			webParent[phi] = root;
+			phi = next;
+		}
+		return root;
+	}
+
+	inline function webUnion(a:Int, b:Int):Void {
+		var rootA = webRoot(a), rootB = webRoot(b);
+		if (rootA != rootB)
+			webParent[rootB] = rootA;
+	}
+
+	inline function invalidateWeb(phi:Int):Void
+		webInvalid[webRoot(phi)] = true;
+
+	/**
+	 * Finds enum phi webs: connected `Phi`s (linked through each other and through shared inputs) whose every input is
+	 * a non-escaping `MakeEnum` candidate or another phi of the web, and whose every use reads the enum (`EnumIndex`,
+	 * `EnumField`), compares it with `ConstNull`, or is another phi of the web. Enum payloads are immutable, so each phi
+	 * splits into one scalar phi per slot read (the tag and every `(constructor, field)` pair), fed by the constructor's
+	 * operands. Returns the number of webs that hold at least one allocation.
+	 *
+	 * Soundness:
+	 * - Every input is a fresh `MakeEnum` or a web phi, so no web value is null (`Equal(phi, ConstNull)` is false) and none
+	 *   is shared with code outside the web; a `ConstNull` or any other input leaves the whole web as it is, since reading
+	 *   the tag of null throws.
+	 * - `EnumField(phi, constructor, field)` reads its payload only where the enum has that constructor (generated code
+	 *   guards it with the enum's index); a phi input of another constructor supplies that slot's zero value, which no such
+	 *   guarded read observes.
+	 * - A slot's operands dominate their `MakeEnum`, which dominates the end of the predecessor it flows from, so the
+	 *   scalar phi's inputs are available on every edge, exceptional edges included; zero and tag constants go in the
+	 *   entry block.
+	 * - With `preserveBindings`, a web whose phi a debug binding names is left whole.
+	 */
+	function findEnumPhiWebs():Int {
+		var body = requireBody();
+		webPhiRows.truncate(0);
+		webPhiBlocks.truncate(0);
+		webPhiValues.truncate(0);
+		if (!body.mayContain(IrOpcode.Phi))
+			return 0;
+		var bound = false;
+		for (index in 0...candValues.length)
+			if (candPhiBound[index] && candStates[index] != STATE_ESCAPED)
+				bound = true;
+		if (!bound)
+			return 0;
+		var valueLimit = body.valueLimit();
+		if (webValueStamps.length < valueLimit) {
+			var from = webValueStamps.length;
+			webValueStamps.resize(valueLimit);
+			webPhiOfValue.resize(valueLimit);
+			for (index in from...valueLimit)
+				webValueStamps[index] = 0;
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
+				var out = body.output(row);
+				if (out.exists() && body.operandCount(row) > 0 && isEnumType(body.valueType(out))) {
+					webValueStamps[out] = candStamp;
+					webPhiOfValue[out] = webPhiRows.length;
+					webPhiRows.push(row);
+					webPhiBlocks.push(block);
+					webPhiValues.push(out);
+				}
+				row = body.nextRow(row);
+			}
+		}
+		var phiCount = webPhiRows.length;
+		if (phiCount == 0)
+			return 0;
+		webParent.resize(phiCount);
+		for (phi in 0...phiCount)
+			webParent[phi] = phi;
+		IrPassScratch.filledBools(webInvalid, phiCount, false);
+		IrPassScratch.filledBools(webHasCand, phiCount, false);
+		IrPassScratch.filledBools(webNeedsTag, phiCount, false);
+		IrPassScratch.filledBools(webNeedsFalse, phiCount, false);
+		IrPassScratch.filledInts(candWebPhi, candValues.length, -1);
+		var open = IrPassScratch.filledBools(webOpen, phiCount, false);
+		// Link each phi to the phis and candidates it reads; any other input opens it.
+		for (phi in 0...phiCount) {
+			var row = webPhiRows[phi], typeId = body.valueTypeId(IrValueId.of(webPhiValues[phi]));
+			for (index in 0...body.operandCount(row)) {
+				var input = body.resolve(body.operand(row, index));
+				var other = webPhiOf(input);
+				if (other >= 0) {
+					webUnion(phi, other);
+					continue;
+				}
+				var cand = lookupCandidate(input);
+				if (cand >= 0 && candKinds[cand] == KIND_ENUM && candStates[cand] != STATE_ESCAPED
+					&& candValues[cand] == input && body.valueTypeId(input) == typeId) {
+					webHasCand[phi] = true;
+					if (candWebPhi[cand] < 0)
+						candWebPhi[cand] = phi;
+					else
+						webUnion(phi, candWebPhi[cand]);
+					continue;
+				}
+				open[phi] = true;
+			}
+		}
+		for (phi in 0...phiCount) {
+			var root = webRoot(phi);
+			if (open[phi])
+				webInvalid[root] = true;
+			if (webHasCand[phi])
+				webHasCand[root] = true;
+		}
+		// A phi-bound candidate that no web phi links (it flows into a phi of another type) keeps its allocation.
+		for (cand in 0...candValues.length)
+			if (candPhiBound[cand] && candWebPhi[cand] < 0)
+				candStates[cand] = STATE_ESCAPED;
+		if (preserveBindings) {
+			for (index in 0...body.bindingCount()) {
+				var phi = webPhiOf(body.resolve(body.bindingValue(index)));
+				if (phi >= 0)
+					invalidateWeb(phi);
+			}
+		}
+		slotRoots.truncate(0);
+		slotTags.truncate(0);
+		slotFields.truncate(0);
+		slotTypeIds.truncate(0);
+		slotTypes.truncate(0);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row), count = body.operandCount(row);
+				for (opIdx in 0...count) {
+					var phi = webPhiOf(body.resolve(body.operand(row, opIdx)));
+					if (phi < 0)
+						continue;
+					var root = webRoot(phi);
+					if (webInvalid[root])
+						continue;
+					switch opcode {
+						case IrOpcode.Phi if (webPhiOf(body.output(row)) >= 0):
+						// A web phi reading another is linked into its web (`webUnion` above).
+						case IrOpcode.EnumIndex if (count == 1):
+							webNeedsTag[root] = true;
+						case IrOpcode.EnumField if (count == 1):
+							if (!addPayloadSlot(root, body.auxInt(row, 0), body.auxInt(row, 1), body.output(row)))
+								webInvalid[root] = true;
+						case IrOpcode.Equal if (isNullComparison(body, row, opIdx)):
+							webNeedsFalse[root] = true;
+						default:
+							webInvalid[root] = true;
+					}
+				}
+				row = body.nextRow(row);
+			}
+		}
+		// Every constructor that feeds a slot must carry the field it is read as.
+		for (cand in 0...candValues.length) {
+			var phi = candWebPhi[cand];
+			if (phi < 0)
+				continue;
+			var root = webRoot(phi);
+			if (webInvalid[root])
+				continue;
+			var allocation = candRows[cand], tag = candEnumTags[cand];
+			for (slot in 0...slotRoots.length) {
+				if (slotRoots[slot] != root || slotTags[slot] != tag)
+					continue;
+				var field = slotFields[slot];
+				if (field < 0 || field >= body.operandCount(allocation)
+					|| body.valueTypeId(body.resolve(body.operand(allocation, field))) != slotTypeIds[slot]) {
+					webInvalid[root] = true;
+					break;
+				}
+			}
+		}
+		var webs = 0;
+		for (phi in 0...phiCount) {
+			if (webRoot(phi) != phi || !webHasCand[phi])
+				continue;
+			if (webInvalid[phi]) {
+				for (cand in 0...candValues.length)
+					if (candWebPhi[cand] >= 0 && webRoot(candWebPhi[cand]) == phi)
+						candStates[cand] = STATE_ESCAPED;
+				continue;
+			}
+			webs++;
+		}
+		return webs;
+	}
+
+	static inline function isEnumType(type:IrType):Bool
+		return switch type {
+			case Enum(_), EnumTag(_): true;
+			default: false;
+		};
+
+	/**
+	 * Records the payload slot `(tag, field)` read through web `root`; false when two reads disagree on its type or the
+	 * type has no constant zero value (`supportedFieldType`) for the inputs of other constructors.
+	 */
+	function addPayloadSlot(root:Int, tag:Int, field:Int, reading:IrValueId):Bool {
+		var body = requireBody(), typeId = body.valueTypeId(reading);
+		for (slot in 0...slotRoots.length)
+			if (slotRoots[slot] == root && slotTags[slot] == tag && slotFields[slot] == field)
+				return slotTypeIds[slot] == typeId;
+		var type = body.valueType(reading);
+		if (!supportedFieldType(type, requireObjects()))
+			return false;
+		slotRoots.push(root);
+		slotTags.push(tag);
+		slotFields.push(field);
+		slotTypeIds.push(typeId);
+		slotTypes.push(type);
+		return true;
+	}
+
+	/**
+	 * Replaces every web `findEnumPhiWebs` accepts with scalar phis (tag and payload slots) and rewrites its reads,
+	 * leaving its `MakeEnum` inputs to the next fixpoint round.
+	 */
+	function foldEnumPhiWebs():Int {
+		if (findEnumPhiWebs() == 0)
+			return 0;
+		var body = requireBody(), entryAfter = -1;
+		var entryRow = body.firstRow(0);
+		while (entryRow >= 0 && body.opcode(entryRow) == IrOpcode.Phi) {
+			entryAfter = entryRow;
+			entryRow = body.nextRow(entryRow);
+		}
+		zeroBlock = 0;
+		zeroAnchor = entryAfter;
+		webTagKeys.truncate(0);
+		webTagValues.truncate(0);
+		webZeroTypeIds.truncate(0);
+		webZeroValues.truncate(0);
+		webFalse = -1;
+		IrPassScratch.filledInts(webMemberOf, webPhiRows.length, -1);
+		var folded = 0;
+		for (root in 0...webPhiRows.length) {
+			if (webRoot(root) != root || !webHasCand[root] || webInvalid[root])
+				continue;
+			foldEnumPhiWeb(root);
+			folded++;
+		}
+		return folded;
+	}
+
+	function foldEnumPhiWeb(root:Int):Void {
+		var body = requireBody();
+		webMembers.truncate(0);
+		for (phi in 0...webPhiRows.length)
+			if (webRoot(phi) == root) {
+				webMemberOf[phi] = webMembers.length;
+				webMembers.push(phi);
+			}
+		webSlots.truncate(0);
+		for (slot in 0...slotRoots.length)
+			if (slotRoots[slot] == root)
+				webSlots.push(slot);
+		var needsTag = webNeedsTag[root],
+			tagSlots = needsTag ? 1 : 0,
+			slotsPerPhi = tagSlots + webSlots.length,
+			provenance = body.position(webPhiRows[root]);
+		// Allocate every scalar phi value first: web phis may read each other around loops.
+		webSlotValues.resize(webMembers.length * slotsPerPhi);
+		for (member in 0...webMembers.length) {
+			var phiVal = IrValueId.of(webPhiValues[webMembers[member]]), name = body.valueName(phiVal);
+			if (needsTag)
+				webSlotValues[member * slotsPerPhi] = body.newValue(name + ".tag", body.typeId(I32));
+			for (index in 0...webSlots.length) {
+				var slot = webSlots[index];
+				webSlotValues[member * slotsPerPhi + tagSlots + index] = body.newValue(name + "." + slotTags[slot] + "."
+					+ slotFields[slot], slotTypeIds[slot]);
+			}
+		}
+		for (member in 0...webMembers.length) {
+			var phi = webMembers[member], phiRow = webPhiRows[phi], count = body.operandCount(phiRow);
+			for (slotIndex in 0...slotsPerPhi) {
+				// Constants are rows of their own, so the inputs are settled before the phi row is begun.
+				webInputs.truncate(0);
+				for (input in 0...count) {
+					var value = body.resolve(body.operand(phiRow, input)), other = webPhiOf(value);
+					if (other >= 0) {
+						webInputs.push(webSlotValues[webMemberOf[other] * slotsPerPhi + slotIndex]);
+						continue;
+					}
+					var cand = lookupCandidate(value), tag = candEnumTags[cand];
+					if (slotIndex < tagSlots) {
+						webInputs.push(webTag(tag, provenance));
+						continue;
+					}
+					var slot = webSlots[slotIndex - tagSlots];
+					webInputs.push(slotTags[slot] == tag ? body.resolve(body.operand(candRows[cand],
+						slotFields[slot])) : webZero(slotTypeIds[slot], slotTypes[slot], provenance));
+				}
+				body.beginRow();
+				for (value in webInputs)
+					body.pushOperand(IrValueId.of(value));
+				var start = 0;
+				for (input in 0...count) {
+					var at = body.pushInt(body.auxInt(phiRow, input));
+					if (input == 0)
+						start = at;
+				}
+				var scalar = IrValueId.of(webSlotValues[member * slotsPerPhi + slotIndex]);
+				body.linkBefore(webPhiBlocks[phi], phiRow, body.endRow(IrOpcode.Phi, scalar, start, provenance));
+			}
+		}
+		var falseVal = webNeedsFalse[root] ? webFalseValue(provenance) : IrValueId.of(-1);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row), opcode = body.opcode(row);
+				if (opcode == IrOpcode.EnumIndex || opcode == IrOpcode.EnumField || opcode == IrOpcode.Equal) {
+					var replacement = IrValueId.of(-1);
+					for (opIdx in 0...body.operandCount(row)) {
+						var phi = webPhiOf(body.resolve(body.operand(row, opIdx)));
+						if (phi < 0 || webRoot(phi) != root)
+							continue;
+						var member = webMemberOf[phi];
+						replacement = if (opcode == IrOpcode.EnumIndex) {
+							IrValueId.of(webSlotValues[member * slotsPerPhi]);
+						} else if (opcode == IrOpcode.EnumField) {
+							IrValueId.of(webSlotValues[member * slotsPerPhi + tagSlots
+								+ webSlotIndex(body.auxInt(row, 0), body.auxInt(row, 1))]);
+						} else {
+							falseVal;
+						}
+						break;
+					}
+					if (replacement.exists()) {
+						body.alias(body.output(row), replacement);
+						body.removeRow(block, row);
+					}
+				}
+				row = next;
+			}
+		}
+		for (phi in webMembers) {
+			body.removeRow(webPhiBlocks[phi], webPhiRows[phi]);
+			pruneBindingsFor(IrValueId.of(webPhiValues[phi]), -1);
+		}
+	}
+
+	function webSlotIndex(tag:Int, field:Int):Int {
+		for (index in 0...webSlots.length) {
+			var slot = webSlots[index];
+			if (slotTags[slot] == tag && slotFields[slot] == field)
+				return index;
+		}
+		throw new InternalError('Escape SRoA read payload $tag.$field, which its enum web does not carry');
+	}
+
+	function webTag(tag:Int, provenance:IrPosition):IrValueId {
+		for (index in 0...webTagKeys.length)
+			if (webTagKeys[index] == tag)
+				return IrValueId.of(webTagValues[index]);
+		var body = requireBody(), value = body.newValue("$sroa.tag", body.typeId(I32));
+		body.beginRow();
+		linkEntryConstant(body.endRow(IrOpcode.ConstInt, value, tag, provenance));
+		webTagKeys.push(tag);
+		webTagValues.push(value);
+		return value;
+	}
+
+	function webZero(typeId:Int, type:IrType, provenance:IrPosition):IrValueId {
+		for (index in 0...webZeroTypeIds.length)
+			if (webZeroTypeIds[index] == typeId)
+				return IrValueId.of(webZeroValues[index]);
+		var body = requireBody(), value = body.newValue("$sroa.zero", typeId);
+		linkEntryConstant(zeroRow(body, value, IrTypeTools.valueType(type), provenance));
+		webZeroTypeIds.push(typeId);
+		webZeroValues.push(value);
+		return value;
+	}
+
+	function webFalseValue(provenance:IrPosition):IrValueId {
+		if (webFalse >= 0)
+			return IrValueId.of(webFalse);
+		var body = requireBody(), value = body.newValue("$sroa.nonnull", body.typeId(Bool));
+		body.beginRow();
+		linkEntryConstant(body.endRow(IrOpcode.ConstBool, value, 0, provenance));
+		webFalse = value;
+		return value;
+	}
+
+	/** Links a constant row after the entry block's phis and the constants placed there before it. */
+	function linkEntryConstant(row:Int):Void {
+		requireBody().linkAfter(zeroBlock, zeroAnchor, row);
+		zeroAnchor = row;
+	}
+
 	inline function arrayCallKind(symId:Int):Int {
 		var cached = symId >= 0 && symId < callAllocCache.length ? callAllocCache[symId] : 0;
 		return cached != 0 ? cached : classifyArrayCallSymbol(symId);
@@ -1484,7 +1979,7 @@ class IrBodyEscapeSroa {
 				var opcode = body.opcode(row);
 				if (opcode == IrOpcode.Call && isArrayPushSymbol(body.aux(row)) && body.operandCount(row) == 2
 					&& body.resolve(body.operand(row, 0)) == array) {
-					if (curLen >= MAX_ARRAY_LEN)
+					if (curLen >= IrEscapeSroa.MAX_ARRAY_LEN)
 						return false;
 					if (body.valueTypeId(body.resolve(body.operand(row, 1))) != heldTypeId)
 						return false;

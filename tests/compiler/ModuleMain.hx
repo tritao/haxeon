@@ -1,12 +1,12 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.lower.HlLower;
+import compiler.backend.hl.patch.HlSectionPatch;
 import compiler.compilation.CompilerPublication.ReconnectDecision;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
-import compiler.hl.HlWriter;
-import compiler.hl.lower.HlLower;
-import compiler.hl.patch.HlSectionPatch;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.modules.ModuleState;
 import compiler.semantic.DeclarationFacts.FactAspect;
@@ -420,7 +420,7 @@ class ModuleMain {
 		Sys.println("PASS: function fingerprints selectively retyped and regenerated cached artifacts");
 	}
 
-	static function functionNamed(module:compiler.hl.HlCode, name:String):compiler.hl.HlFunction {
+	static function functionNamed(module:compiler.backend.hl.HlCode, name:String):compiler.backend.hl.HlFunction {
 		var position = module.functionNames.indexOf(name);
 		if (position < 0)
 			throw 'Missing function $name';

@@ -3,28 +3,28 @@ import compiler.Compiler;
 import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.BackendTargets;
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.HlFunction;
+import compiler.backend.hl.HlFunction.HlInstruction;
+import compiler.backend.hl.HlOpcode;
+import compiler.backend.hl.HlType;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.incremental.HlFunctionCache;
+import compiler.backend.hl.incremental.HlModuleAssembler;
+import compiler.backend.hl.incremental.HlSymbolTable;
+import compiler.backend.hl.lower.HlLower;
+import compiler.backend.hl.patch.HlSectionPatch;
+import compiler.backend.hl.persistence.HlAssemblerStateCodec;
+import compiler.backend.hl.persistence.HlFunctionCacheStateCodec;
+import compiler.backend.hl.persistence.HlSymbolStateCodec;
+import compiler.backend.hl.persistence.HlTypeDefStateCodec;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.documentation.Documentation.DocumentationTools;
 import compiler.ffi.clang.CHeaderEmitter;
-import compiler.hl.HlCode;
-import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.HlFunction;
-import compiler.hl.HlFunction.HlInstruction;
-import compiler.hl.HlOpcode;
-import compiler.hl.HlType;
-import compiler.hl.HlWriter;
-import compiler.hl.incremental.HlFunctionCache;
-import compiler.hl.incremental.HlModuleAssembler;
-import compiler.hl.incremental.HlSymbolTable;
-import compiler.hl.lower.HlLower;
-import compiler.hl.patch.HlSectionPatch;
-import compiler.hl.persistence.HlAssemblerStateCodec;
-import compiler.hl.persistence.HlFunctionCacheStateCodec;
-import compiler.hl.persistence.HlSymbolStateCodec;
-import compiler.hl.persistence.HlTypeDefStateCodec;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;
@@ -78,7 +78,7 @@ class TestMain {
 		for (compilerSource in [
 			"src/compiler/ffi/hxi/HxiHaxeEmitter.hx",
 			"src/compiler/ir/gen/IrGenerator.hx",
-			"src/compiler/backend/wasm/WasmFunctionLower.hx",
+			"src/compiler/backend/wasm/lower/WasmFunctionLower.hx",
 			"src/compiler/backend/wasm/WasmRepresentation.hx",
 			"src/compiler/types/typing/BodyTyper.hx",
 			"src/compiler/types/typing/TypeRepresentation.hx"
@@ -2733,7 +2733,7 @@ class TestMain {
 		objectCode.strings = ["Box", "value"];
 		objectCode.types = [
 			Simple(HlType.Void), Simple(HlType.I32),
-			compiler.hl.HlCode.HlTypeDef.Object(0, -1, 0, [{
+			compiler.backend.hl.HlCode.HlTypeDef.Object(0, -1, 0, [{
 				name: 1,
 				type: 1
 			}], [], [], -1, []), Function([], 1)

@@ -9,8 +9,8 @@ class EnumImportOrderMain {
 
 	static function compiler():Compiler {
 		var result = new Compiler("stdlib");
-		result.update("a/First.hx", "package a; enum First { Item; }");
-		result.update("b/Second.hx", "package b; enum Second { Item; }");
+		result.update("a/First.hx", "package a; enum First { Item; Count(value:Int); }");
+		result.update("b/Second.hx", "package b; enum Second { Item; Count(value:Int); }");
 		return result;
 	}
 
@@ -30,6 +30,11 @@ class EnumImportOrderMain {
 		run(result,
 			'import a.First; import b.Second; function main():Int { var value:a.First = Item; return value == a.First.Item ? 5 : 0; }',
 			5);
+		// So it does for a constructor with arguments, which import expansion qualifies with the imported enum, both where a
+		// local is declared and where it is assigned.
+		run(result,
+			'import a.First; import b.Second; function main():Int { var value:a.First = Count(4); var other = a.First.Item; other = Count(2); return switch [value, other] { case [Count(a), Count(b)]: a + b; default: 0; }; }',
+			6);
 		result.update("Main.hx",
 			'import a.First; import b.Second; function accept(value:a.First):Int return 0; function main():Int { var value = Item; return accept(value); }');
 		try
@@ -37,7 +42,7 @@ class EnumImportOrderMain {
 		catch (error:CompileError) {
 			if (error.diagnostic.code != "E1009")
 				throw error;
-			Sys.println("PASS: enum import order, expected type priority, nominal rejection, runtime, and incremental edits");
+			Sys.println("PASS: enum import order, expected type priority (with and without arguments), nominal rejection, runtime, and incremental edits");
 			return;
 		}
 		throw "incompatible imported enum accepted";

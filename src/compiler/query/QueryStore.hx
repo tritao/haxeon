@@ -835,14 +835,19 @@ abstract class QueryObjectTable {
 	@:allow(compiler.query)
 	abstract function finishLoad():Void;
 
-	/** Captures any per-segment load state that a later segment's `load` would overwrite, for deferred multi-segment loads. */
+	/**
+	 * Captures any per-segment load state that a later segment's `load` would overwrite, for deferred multi-segment loads; null
+	 * when the table keeps none.
+	 */
 	@:allow(compiler.query)
-	function captureSegmentState():Dynamic
+	function captureSegmentState():Null<QueryTableState>
 		return null;
+}
 
-	/** Restores per-segment load state captured by `captureSegmentState` before a kind reads that segment's memos. */
-	@:allow(compiler.query)
-	function restoreSegmentState(state:Dynamic):Void {}
+/** What loading one segment left in an object table (`QueryObjectTable.captureSegmentState`), which a later segment's load overwrites. */
+interface QueryTableState {
+	/** Makes the table's load state the segment's again, before a kind reads that segment's memos. */
+	function restore():Void;
 }
 
 /**

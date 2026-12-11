@@ -1,12 +1,12 @@
 import compiler.CompileOptions;
 import compiler.backend.Backend.BackendTarget;
-import compiler.backend.wasm.EnumStringDescriptors;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes;
 import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrPosition;
 
@@ -420,7 +420,7 @@ class WasmStringFinalizationMain {
 			+ 'return Std.string(number)=="17" && Std.string(tone)=="Light" && Std.string(payload)=="Shade(7)" && Std.string(label)=="label" '
 			+ '&& Std.string(true)=="true" && Std.string(null)=="null" ? 42 : 1; }');
 		var program = session.compile("Main").ir;
-		var binary = target == "hl" ? new compiler.hl.HlBackend().compile(program, {
+		var binary = target == "hl" ? new compiler.backend.hl.HlBackend().compile(program, {
 			target: HashLink,
 			debugNames: true,
 			sources: session.sourceAnchors()

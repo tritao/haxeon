@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.Maps;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.ClosureConversion;
@@ -48,21 +49,21 @@ class TypingOutput {
 	/** The numbering of the names the unit's bodies generate, and the lambdas typed in them. */
 	public final counters = new BodyCounters();
 
-	final owners:Array<GenericOwnerRepresentation> = [];
-	final ownerNames:Map<String, Bool> = [];
-	final enums:Array<CompilerType> = [];
-	final enumKeys:Array<String> = [];
-	final enumNames:Map<String, Bool> = [];
-	final uses:Array<UnitUse> = [];
+	// The lists below are made with their first entry: most units add to none of them.
+
+	/** The generic owners and enum specializations the unit needs. */
+	var discovered:Null<UnitDiscoveries> = null;
+
+	var uses:Null<Array<UnitUse>> = null;
 
 	/**
 	 * The structures a shared unit's code met, which become the program's when the output is merged into it: a shared unit no
 	 * code uses (an abstract member typed for its errors) is not in the program, and neither are its types.
 	 */
-	final pendingStructures:Array<ProgramTypeUses> = [];
+	var pendingStructures:Null<Array<ProgramTypeUses>> = null;
 
 	/** Anonymous types a shared unit's bodies use before any of their own body contexts is open: its user's. */
-	final userAnonymousUses:Map<String, Array<AnonymousField>> = [];
+	var userAnonymousUses:Null<Map<String, Array<AnonymousField>>> = null;
 
 	public function new(shared:Bool, baseDepth:Int, checkOnly:Bool = false) {
 		this.shared = shared;
@@ -72,78 +73,102 @@ class TypingOutput {
 
 	/** Whether typing recorded nothing in this output, so it can be reused as scratch and omitted from per-method caches. */
 	public function isEmpty():Bool {
-		var mark = closureConversion.mark();
+		var found = discovered, unitUses = uses, pending = pendingStructures, userUses = userAnonymousUses;
 		return requests.count() == 0
-			&& mark.functions == 0
-			&& mark.storage == 0
-			&& mark.environments == 0
-			&& owners.length == 0
-			&& enums.length == 0
-			&& uses.length == 0
-			&& pendingStructures.length == 0
+			&& closureConversion.isEmpty()
+			&& (found == null || found.owners.length == 0 && found.enums.length == 0)
+			&& (unitUses == null || unitUses.length == 0)
+			&& (pending == null || pending.length == 0)
 			&& records.isEmpty()
 			&& counters.isEmpty()
-			&& !userAnonymousUses.iterator().hasNext();
+			&& (userUses == null || Maps.isEmpty(userUses));
+	}
+
+	function discoveries():UnitDiscoveries {
+		var made = discovered;
+		if (made == null)
+			discovered = made = new UnitDiscoveries();
+		return made;
 	}
 
 	/** Adds a generic owner to be typed, unless it was requested before. */
 	public function requestOwner(owner:GenericOwnerRepresentation):Void {
-		if (ownerNames.exists(owner.name))
+		var made = discoveries();
+		if (made.ownerNames.exists(owner.name))
 			return;
-		ownerNames.set(owner.name, true);
-		owners.push(owner);
+		made.ownerNames.set(owner.name, true);
+		made.owners.push(owner);
 	}
 
-	public function ownerCount():Int
-		return owners.length;
+	public function ownerCount():Int {
+		var made = discovered;
+		return made == null ? 0 : made.owners.length;
+	}
 
 	public function owner(index:Int):GenericOwnerRepresentation
-		return owners[index];
+		return discoveries().owners[index];
 
 	/** Adds an enum specialization to be declared, unless it was discovered before. */
 	public function discoverEnum(name:String, type:CompilerType):Void {
-		if (enumNames.exists(name))
+		var made = discoveries();
+		if (made.enumNames.exists(name))
 			return;
-		enumNames.set(name, true);
-		enumKeys.push(name);
-		enums.push(type);
+		made.enumNames.set(name, true);
+		made.enumKeys.push(name);
+		made.enums.push(type);
 	}
 
-	public function enumCount():Int
-		return enums.length;
+	public function enumCount():Int {
+		var made = discovered;
+		return made == null ? 0 : made.enums.length;
+	}
 
 	public function enumType(index:Int):CompilerType
-		return enums[index];
+		return discoveries().enums[index];
 
 	/** Holds `uses` until this shared unit's output is merged into the program's (`takePendingStructures`). */
-	public function deferStructures(uses:ProgramTypeUses):Void
-		pendingStructures.push(uses);
+	public function deferStructures(uses:ProgramTypeUses):Void {
+		var pending = pendingStructures;
+		if (pending == null)
+			pendingStructures = pending = [];
+		pending.push(uses);
+	}
 
 	/** The anonymous types merged shared units met, for the program to register; the list starts over. */
 	public function takePendingStructures():Array<ProgramTypeUses> {
-		var types = pendingStructures.copy();
-		pendingStructures.truncate(0);
+		var pending = pendingStructures;
+		if (pending == null)
+			return [];
+		var types = pending.copy();
+		pending.truncate(0);
 		return types;
 	}
 
 	/** Attributes an anonymous type to `unit`; null for the user of this shared unit. */
 	public function recordAnonymousUse(unit:Null<String>, name:String, fields:Array<AnonymousField>):Void {
-		if (unit == null)
-			userAnonymousUses.set(name, fields);
-		else
+		if (unit == null) {
+			var userUses = userAnonymousUses;
+			if (userUses == null)
+				userAnonymousUses = userUses = [];
+			userUses.set(name, fields);
+		} else
 			records.recordAnonymousUse(unit, name, fields);
 	}
 
 	/** Records that the unit used the shared unit `name` here. */
-	public function recordUse(name:String, anonymousOwner:Null<String>):Void
-		uses.push({
+	public function recordUse(name:String, anonymousOwner:Null<String>):Void {
+		var made = uses;
+		if (made == null)
+			uses = made = [];
+		made.push({
 			name: name,
 			requests: requests.count(),
 			conversion: closureConversion.mark(),
-			owners: owners.length,
-			enums: enums.length,
+			owners: ownerCount(),
+			enums: enumCount(),
 			anonymousOwner: anonymousOwner
 		});
+	}
 
 	/**
 	 * Adds this output to `program`, with the outputs of the shared units it used first (among those not merged yet, in
@@ -152,32 +177,38 @@ class TypingOutput {
 	public function mergeInto(program:TypingOutput, sharedOutputs:Map<String, TypingOutput>, merged:Map<String, Bool>,
 			user:Null<String>):Void {
 		var requestsFrom = 0,
-			conversionFrom:ClosureConversionMark = {functions: 0, storage: 0, environments: 0},
+			conversionFrom = ClosureConversion.START,
 			ownersFrom = 0,
-			enumsFrom = 0;
-		for (use in uses) {
-			appendRange(program, requestsFrom, use.requests, conversionFrom, use.conversion, ownersFrom, use.owners,
-				enumsFrom, use.enums);
-			requestsFrom = use.requests;
-			conversionFrom = use.conversion;
-			ownersFrom = use.owners;
-			enumsFrom = use.enums;
-			// A shared unit this session did not type (one a kept unit used, `TypingSession.keepOwnerSpecialization`) is merged
-			// where its first user typed now uses it, if one does.
-			var output = merged.exists(use.name) ? null : sharedOutputs.get(use.name);
-			if (output == null)
-				continue;
-			merged.set(use.name, true);
-			output.mergeInto(program, sharedOutputs, merged, use.anonymousOwner == null ? user : use.anonymousOwner);
-		}
+			enumsFrom = 0,
+			unitUses = uses;
+		if (unitUses != null)
+			for (use in unitUses) {
+				appendRange(program, requestsFrom, use.requests, conversionFrom, use.conversion, ownersFrom, use.owners,
+					enumsFrom, use.enums);
+				requestsFrom = use.requests;
+				conversionFrom = use.conversion;
+				ownersFrom = use.owners;
+				enumsFrom = use.enums;
+				// A shared unit this session did not type (one a kept unit used, `TypingSession.keepOwnerSpecialization`) is merged
+				// where its first user typed now uses it, if one does.
+				var output = merged.exists(use.name) ? null : sharedOutputs.get(use.name);
+				if (output == null)
+					continue;
+				merged.set(use.name, true);
+				output.mergeInto(program, sharedOutputs, merged,
+					use.anonymousOwner == null ? user : use.anonymousOwner);
+			}
 		appendRange(program, requestsFrom, requests.count(), conversionFrom, closureConversion.mark(), ownersFrom,
-			owners.length, enumsFrom, enums.length);
+			ownerCount(), enumsFrom, enumCount());
 		records.mergeInto(program.records);
 		counters.mergeInto(program.counters);
-		for (uses in pendingStructures)
-			program.pendingStructures.push(uses);
-		if (user != null)
-			for (name => fields in userAnonymousUses)
+		var pending = pendingStructures;
+		if (pending != null)
+			for (uses in pending)
+				program.deferStructures(uses);
+		var userUses = userAnonymousUses;
+		if (user != null && userUses != null)
+			for (name => fields in userUses)
 				program.records.recordAnonymousUse(user, name, fields);
 	}
 
@@ -185,9 +216,24 @@ class TypingOutput {
 			conversionTo:ClosureConversionMark, ownersFrom:Int, ownersTo:Int, enumsFrom:Int, enumsTo:Int):Void {
 		requests.appendTo(program.requests, requestsFrom, requestsTo);
 		closureConversion.appendTo(program.closureConversion, conversionFrom, conversionTo);
+		var made = discovered;
+		if (made == null)
+			return;
 		for (index in ownersFrom...ownersTo)
-			program.requestOwner(owners[index]);
+			program.requestOwner(made.owners[index]);
 		for (index in enumsFrom...enumsTo)
-			program.discoverEnum(enumKeys[index], enums[index]);
+			program.discoverEnum(made.enumKeys[index], made.enums[index]);
 	}
+}
+
+/** The generic owners and enum specializations a unit's code needs, each once by name, in the order they were found. */
+@:lifetime(typed)
+private class UnitDiscoveries {
+	public final owners:Array<GenericOwnerRepresentation> = [];
+	public final ownerNames:Map<String, Bool> = [];
+	public final enums:Array<CompilerType> = [];
+	public final enumKeys:Array<String> = [];
+	public final enumNames:Map<String, Bool> = [];
+
+	public function new() {}
 }

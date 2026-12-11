@@ -68,10 +68,30 @@ function main():Int {
 	var mapped = apply((s:String) -> s.length, "abc");
 	var echoed = apply((n:Int) -> n, 42);
 	var field = record({value: 42}).value;
+	// Values whose type a later statement fixes, read in lambdas typed before it, whose bodies are encoded as typed.
+	var lambdaTotal = 0;
+	var run = () -> {
+		var lambdaSaved = identity;
+		var lambdaResult:Int = lambdaSaved(40);
+		lambdaTotal += lambdaResult;
+	};
+	run();
+	var holder = [];
+	var keep = () -> {
+		var kept = identity;
+		holder.push(kept);
+	};
+	keep();
+	holder.push((x:Int) -> x + 1);
+	function inGeneric<U>(value:U):Int {
+		var inner = identity;
+		return inner(1);
+	}
 	return enumValue == 42 && unwrap(savedBox, 0) == 42 && unwrap(emptyBox, 42) == 42 && enumText == "enum"
 		&& empty == null && firstInt == 42
 		&& firstText == "array" && mapped == 3 && echoed == 42 && field == 42
 		&& number == 42 && text == "first" && calls == 2 && label(new Item()) == "item"
 		&& repeat(42, 2) == 42 && repeat("recursive", 2) == "recursive"
-		&& savedResult == 42 && useInt(identity) == 42 ? 42 : 1;
+		&& savedResult == 42 && useInt(identity) == 42 && lambdaTotal == 40 && holder[0](1) == 1
+		&& inGeneric("text") + inGeneric(3) == 2 ? 42 : 1;
 }
