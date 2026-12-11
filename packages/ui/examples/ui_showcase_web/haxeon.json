@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "entry": "ShowcaseWeb",
+  "sourceRoots": [
+    "../ui_showcase"
+  ],
+  "scopeSourceRoots": false,
+  "package": {
+    "name": "haxeon-ui-showcase-web"
+  },
+  "app": {
+    "name": "NativeKit UI Explorer",
+    "id": "dev.haxeon.ui.showcase",
+    "version": "1.0.0",
+    "platforms": [
+      "web"
+    ]
+  },
+  "dependencies": {
+    "haxeon-ui": {
+      "path": "../.."
+    }
+  },
+  "native": {
+    "cmake": {
+      "source": "native",
+      "target": "nkui_showcase_web"
+    }
+  },
+  "ffi": {
+    "interfaces": [
+      "../ui_showcase/bindings/nativekit-ui-showcase.hxi"
+    ],
+    "projections": [
+      "../ui_showcase/bindings/nativekit-ui-showcase.hxmap"
+    ]
+  },
+  "outputDir": "build"
+}

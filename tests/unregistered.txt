@@ -15,7 +15,6 @@ tests/tooling/UtestUpstreamProbeMain.hx              prints the upstream utest b
 
 # Not run: needs a NativeKit checkout or build (NATIVEKIT_ROOT, NATIVEKIT_BUILD, or a prepared UI Web CMake build directory).
 tests/integration/test-nativekit-cxx-profile.sh      not run: needs NATIVEKIT_ROOT (skips without it)
-tests/integration/test-ui-web-compiler-dependency.py not run: needs --build-dir of a prepared, self-hosted UI Web build
 
 # Not run: a client of a live profiled HashLink target, given its PORT (and token); no script starts the target.
 tests/hxml/hldi-auth-test.hxml                       not run: HLDI client, needs a target's PORT and TOKEN

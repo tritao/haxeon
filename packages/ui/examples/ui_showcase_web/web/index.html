@@ -225,17 +225,6 @@
         "NativeKit Haxeon browser benchmark failed (" + result + ")");
     }
 
-    function readNativeError() {
-      const pointer = Module["_nk_last_error"]();
-      if (!pointer || !hostMemory)
-        return "unknown NativeKit error";
-      const heap = new Uint8Array(hostMemory.buffer);
-      let end = pointer;
-      while (heap[end])
-        end++;
-      return new TextDecoder().decode(heap.subarray(pointer, end));
-    }
-
     function readHostString(exportName) {
       const value = Module[exportName];
       if (typeof value !== "function" || !hostMemory)
@@ -281,7 +270,7 @@
     }
 
     function guestDiagnostic(stage) {
-      const nativeError = readNativeError();
+      const nativeError = readHostString("_nk_last_error");
       const gpuError = readHostString("_nkgpu_last_error");
       return {
         code: stage,
@@ -289,7 +278,7 @@
         message: readHostString("_nkui_showcase_diagnostic_message"),
         breadcrumbs: readHostString("_nkui_showcase_diagnostic_breadcrumbs"),
         stack: readHostString("_nkui_showcase_diagnostic_stack"),
-        native_error: nativeError === "unknown NativeKit error" ? "" : nativeError,
+        native_error: nativeError,
         gpu_error: gpuError,
         frame: frameCount,
         viewport: {
@@ -468,7 +457,7 @@
 
     function startGuest() {
       const fetchStarted = performance.now();
-      fetch("nativekit_ui_haxeon_guest.wasm")
+      fetch("main.wasm")
         .then(response => response.arrayBuffer())
         .then(bytes => {
           benchmarkGuestFetchMs = performance.now() - fetchStarted;

@@ -6,6 +6,7 @@
     "documentation": "required",
     "friends": [
       "haxeon-ui-showcase",
+      "haxeon-ui-showcase-web",
       "ui-tests"
     ]
   },

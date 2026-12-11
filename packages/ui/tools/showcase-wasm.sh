@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Recompiles the showcase web app's program (examples/ui_showcase_web, which tools/build-web.sh builds with
+# `haxeon build --target wasm32` or wasm-gc) with what `haxeon build` has no option for: allocator statistics, Wasm GC
+# allocation counts, the other exception encoding, a timed or profiled compiler. By default it writes over the bundle's
+# main.wasm, against the memory contract of the bundle's host.
 set -euo pipefail
 
 module_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -8,13 +12,16 @@ repo_dir=${NATIVEKIT_DIR:-"$haxeon_dir/vendor/nativekit"}
 editor_dir=${HAXEON_EDITOR_DIR:-"$haxeon_dir/packages/editor"}
 compiler_module=${NATIVEKIT_HAXEON_COMPILER_MODULE:-"$haxeon_dir/bootstrap/compiler.hl"}
 haxe_bin=${NATIVEKIT_HAXE_BIN:-"$haxeon_dir/.tools/haxe/haxe"}
-build_dir=${NATIVEKIT_WASM_BUILD_DIR:-"$repo_dir/build-wasm"}
 wasm_target=${NATIVEKIT_HAXEON_TARGET:-wasm32}
-wasm_target_file=${wasm_target//-/_}
+app_dir="$module_dir/examples/ui_showcase_web"
+build_dir=${NATIVEKIT_WASM_BUILD_DIR:-"$app_dir/build/web/$wasm_target"}
 entry=${NATIVEKIT_UI_WASM_ENTRY:-ShowcaseWeb}
-artifact=${NATIVEKIT_UI_WASM_ARTIFACT:-"$build_dir/nativekit_ui_showcase_${wasm_target_file}.wasm"}
-memory_contract=${NATIVEKIT_HAXEON_MEMORY_CONTRACT:-"$build_dir/host/haxeon_memory_contract.json"}
-exception_mode=${NATIVEKIT_HAXEON_EXCEPTION_MODE:-try-table}
+artifact=${NATIVEKIT_UI_WASM_ARTIFACT:-"$build_dir/main.wasm"}
+memory_contract=${NATIVEKIT_HAXEON_MEMORY_CONTRACT:-"$app_dir/build/web/$wasm_target/host/haxeon_memory_contract.json"}
+# As `haxeon build` compiles a web app: wasm-gc with the legacy exception encoding, wasm32 with try_table.
+default_exception_mode=try-table
+[[ $wasm_target != wasm-gc ]] || default_exception_mode=legacy
+exception_mode=${NATIVEKIT_HAXEON_EXCEPTION_MODE:-$default_exception_mode}
 # development keeps what live editing patches through (haxeon.patch, gc.roots); a published build is release.
 build_mode=${NATIVEKIT_HAXEON_BUILD_MODE:-development}
 
@@ -61,7 +68,7 @@ if [[ -n ${NATIVEKIT_HAXEON_DIAGNOSTICS_PORT:-} && ${NATIVEKIT_HAXEON_SELF_HOSTE
 fi
 
 if [[ ! -f "$memory_contract" ]]; then
-    echo "showcase-wasm: memory contract not found at $memory_contract" >&2
+    echo "showcase-wasm: memory contract not found at $memory_contract; build the web app first (tools/build-web.sh)" >&2
     exit 1
 fi
 
@@ -153,21 +160,12 @@ compiler_args=(
 	"$haxeon_dir/packages/platform/src/haxeon/platform/WebView.hx"
 )
 
-wasm_exports=${NATIVEKIT_UI_WASM_EXPORTS:-ShowcaseWeb.configure,ShowcaseWeb.caretOffset,ShowcaseWeb.caretAffinity,ShowcaseWeb.caretDirection,haxeon.platform.BrowserHost.tick,haxeon.platform.BrowserHost.step,haxeon.platform.BrowserHost.stop}
-IFS=',' read -r -a wasm_export_list <<< "$wasm_exports"
-for symbol in "${wasm_export_list[@]}"; do
+# The app's exports (its web/exports.txt) and the one `haxeon build` adds for every web app.
+compiler_args+=(--export=haxeon.platform.BrowserHost.tick)
+while read -r symbol; do
 	[[ -n $symbol ]] && compiler_args+=("--export=$symbol")
-done
+done < "$app_dir/web/exports.txt"
 
-# A reusable application can add its source root/files while retaining the
-# NativeKit/UI bindings and imported-memory contract configured above.
-if [[ -n ${NATIVEKIT_UI_WASM_APP_ROOT:-} ]]; then
-	compiler_args+=("--root=$NATIVEKIT_UI_WASM_APP_ROOT")
-fi
-if [[ -n ${NATIVEKIT_UI_WASM_APP_SOURCES:-} ]]; then
-	IFS=':' read -r -a wasm_app_sources <<< "$NATIVEKIT_UI_WASM_APP_SOURCES"
-	compiler_args+=("${wasm_app_sources[@]}")
-fi
 
 # Current browsers run the standardized try_table encoding; the legacy try/catch
 # form is kept for runtimes without it.

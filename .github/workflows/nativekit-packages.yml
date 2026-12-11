@@ -82,8 +82,6 @@ jobs:
       - name: Set up Emscripten
         run: ./vendor/nativekit/tools/setup-web.sh
       - name: Build the Web UI showcase
-        env:
-          NKUI_HAXEON_SUBSET_FONTS: 'ON'
         run: ./packages/ui/tools/build-web.sh
       - name: Run the Web UI visual suite
         id: web-visual
