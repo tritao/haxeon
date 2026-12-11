@@ -102,6 +102,7 @@ class TestCatalog {
 		"IrVerifyStageMain",
 		"InlinerMain",
 		"ArgEscapeInliningMain",
+		"FreshArgumentClonesMain",
 		"IrEscapeSroaMain",
 		"InlinerSourceIdentityMain",
 		"IrStateEqualityMain",

@@ -55,6 +55,53 @@ class IrArgEscapeSummary {
 	}
 
 	/**
+	 * The bits of `body`'s parameters that can hold an object or an enum and that it only reads: every use is the receiver of a
+	 * field read, a tag or payload read, a receiver check, a comparison with null, or a transparent cast whose result is only read
+	 * in turn. These are `noEscapeArgMask`'s parameters less arrays and those written through: a copy of the function that takes the
+	 * values it reads in place of such a parameter (`IrFreshArgumentClones`) means the same as the function wherever nothing else
+	 * can change the object while the call runs.
+	 */
+	public static function readOnlyArgMask(body:IrBody):Int {
+		var count = body.argumentCount() < MAX_ARGUMENTS ? body.argumentCount() : MAX_ARGUMENTS, candidates = 0;
+		for (index in 0...count)
+			switch body.valueType(body.argument(index)) {
+				case Obj(_), Enum(_): candidates |= 1 << index;
+				default:
+			}
+		if (candidates == 0)
+			return 0;
+		var written = 0, receiverCheck = IrReceiverCheck.symbol();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row), count = body.operandCount(row);
+				for (index in 0...count) {
+					var root = rootOf(body, body.operand(row, index));
+					if (body.definingRow(root) >= 0 || readsOnly(body, row, opcode, index, count, receiverCheck))
+						continue;
+					var parameter = parameterIndex(body, root);
+					if (parameter >= 0 && parameter < MAX_ARGUMENTS)
+						written |= 1 << parameter;
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return candidates & ~written;
+	}
+
+	/** Whether operand `index` of `row` (of `opcode`, with `count` operands) only reads the value it reads (`readOnlyArgMask`). */
+	public static function readsOnly(body:IrBody, row:Int, opcode:IrOpcode, index:Int, count:Int,
+			receiverCheck:Int):Bool {
+		return switch opcode {
+			case IrOpcode.FieldGet: index == 0;
+			case IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.Upcast, IrOpcode.ExactCast: count == 1;
+			case IrOpcode.Equal: count == 2 && isNull(body, body.operand(row, 1 - index));
+			case IrOpcode.Call if (body.aux(row) == receiverCheck): count == 1;
+			default: false;
+		}
+	}
+
+	/**
 	 * Whether `allocation`, defined in `body`, stays local to it but for the call at `call`: where the inliner splices a function
 	 * that keeps the allocation local (`IrInliner`), escape SRoA can then take it apart.
 	 */
@@ -84,7 +131,7 @@ class IrArgEscapeSummary {
 		}
 
 	/** The value `value` is, seen through transparent casts (`Upcast`, `ExactCast`), whose uses are its own. */
-	static function rootOf(body:IrBody, value:IrValueId):IrValueId {
+	public static function rootOf(body:IrBody, value:IrValueId):IrValueId {
 		var current = body.resolve(value);
 		while (true) {
 			var def = body.definingRow(current);
@@ -108,7 +155,8 @@ class IrArgEscapeSummary {
 	}
 
 	/** Whether operand `index` of `row` (of `opcode`, with `count` operands) lets the value it reads escape. */
-	static function escapes(body:IrBody, row:Int, opcode:IrOpcode, index:Int, count:Int, receiverCheck:Int):Bool {
+	public static function escapes(body:IrBody, row:Int, opcode:IrOpcode, index:Int, count:Int,
+			receiverCheck:Int):Bool {
 		return switch opcode {
 			case IrOpcode.FieldGet, IrOpcode.FieldSet: index != 0;
 			case IrOpcode.ArrayGet, IrOpcode.ArraySet: index != 0 || count < 2 || constantIndex(body, row) < 0;
