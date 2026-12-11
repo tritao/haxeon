@@ -106,6 +106,18 @@ class ExpressionTyper {
 		return result;
 	}
 
+	/** `name` read as a value, as `typeColumnarExpressionId` types a variable written in the body. */
+	public function typeVariableId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
+			scope:Scope):TypedExprId {
+		if (!session.hasBody() || session.currentContext.nullSafetyMode != Loose)
+			return bodyTyper.typeVariableExpressionId(name, span, reference, scope, null);
+		var context = session.currentContext, outer = context.flowScope;
+		context.flowScope = scope;
+		var result = bodyTyper.typeVariableExpressionId(name, span, reference, scope, null);
+		context.flowScope = outer;
+		return result;
+	}
+
 	function typeColumnarExpressionInId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExprId {
 		var b = bodyTyper.activeBuilder;

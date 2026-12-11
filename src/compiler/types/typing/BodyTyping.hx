@@ -38,6 +38,8 @@ interface BodyTyping {
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeArgument(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExpression;
+	function typeVariable(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
+			scope:Scope):TypedExpression;
 	function typeColumnarExpression(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):TypedExpression;
 	function typeColumnarExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,

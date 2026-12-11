@@ -664,6 +664,12 @@ class CallResolver {
 			session.representation.semanticType(signature.result, span, substitutions));
 	}
 
+	/** `this` as the receiver of a call written without one. */
+	function typeThis(span:SourceSpan, scope:Scope):TypedExpression {
+		session.immediateLambda = null;
+		return bodyTyper.typeVariable("this", span, null, scope);
+	}
+
 	/** The text `print(value)` or `println(value)` writes: `value` converted as interpolation converts it, with a newline for println. */
 	function printedText(name:String, arguments:AstExprList, scope:Scope, span:SourceSpan):TypedExpression {
 		var text = StringConversion.convert(session, bodyTyper.typeArgument(arguments, 0, scope, TDynamic), bodyTyper,
@@ -702,7 +708,7 @@ class CallResolver {
 			for (candidate in abstractDeclaration.methods)
 				if (candidate.name == name && !candidate.isStatic && candidate.name != "new")
 					return abstracts.typeAbstractMethodCall(session.representation
-						.boundaryCast(callArguments.typeExpressionValue(Variable("this", span), scope),
+						.boundaryCast(typeThis(span, scope),
 						scope.receiverType()), name, arguments, span,
 						scope);
 		// So is an enum's own instance method, where `this` is the value; its static method needs no receiver.
@@ -710,7 +716,7 @@ class CallResolver {
 		if (enumMethod != null && enumMethod.isStatic)
 			return enums.typeEnumStaticCall(owner, enumMethod, arguments, span, scope, expectedType);
 		if (enumMethod != null && scope.receiverType() != null)
-			return typeMethodCall(callArguments.typeExpressionValue(Variable("this", span), scope), name, arguments,
+			return typeMethodCall(typeThis(span, scope), name, arguments,
 				span, scope,
 				expectedType);
 		var methodInfo = scope.receiverType() == null
@@ -735,7 +741,7 @@ class CallResolver {
 				if (scope.receiverType() == null)
 					fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Instance method "$methodKey" requires an object',
 						span);
-				receiver = callArguments.typeExpressionValue(Variable("this", span), scope);
+				receiver = typeThis(span, scope);
 			}
 			// As through an explicit `this`: the owner's parameters are the receiver's.
 			var preset:Map<String, CompilerType> = receiver == null
@@ -762,7 +768,7 @@ class CallResolver {
 		}
 		if (scope.receiverType() == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Instance method "$methodKey" requires an object', span);
-		var receiver = callArguments.typeExpressionValue(Variable("this", span), scope),
+		var receiver = typeThis(span, scope),
 			methodOwnerType = projectNominal(receiver.type, methodInfo.owner),
 			substitutions = session.representation.nominalSubstitutions(methodOwnerType),
 			semanticArguments = callArguments.typeDeclaredCallArguments(arguments, method, scope, methodKey, span,
@@ -1127,7 +1133,7 @@ class CallResolver {
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot call super.$name since it\'s a dynamic method', span);
 		if (BodyTyper.functionTypeParameters(method).length > 0)
 			fail(DiagnosticCode.RUNTIME_SUPPORT, 'super.$name() cannot call a generic method yet', span);
-		var receiver = callArguments.typeExpressionValue(Variable("this", span), scope),
+		var receiver = typeThis(span, scope),
 			methodOwnerType = projectNominal(receiver.type, methodInfo.owner),
 			physicalOwner = session.representation.representedOwner(methodOwnerType),
 			substitutions = session.representation.nominalSubstitutions(methodOwnerType),

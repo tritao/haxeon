@@ -2246,6 +2246,23 @@ class BodyTyper implements BodyTyping {
 		}
 	}
 
+	/** `name` read as a value, as the dispatcher reads a variable written in the body. */
+	public function typeVariable(name:String, span:SourceSpan, reference:Null<AstReference>,
+			scope:Scope):TypedExpression {
+		if (builderDepth > 0)
+			return expressionTyper.typedValue(activeBuilder.decodeExpr(expressionTyper.typeVariableId(name, span,
+				reference, scope)));
+		pushBuilder();
+		try {
+			var typed = typeVariable(name, span, reference, scope);
+			abortBuilder();
+			return typed;
+		} catch (error:haxe.Exception) {
+			abortBuilder();
+			throw error;
+		}
+	}
+
 	public function typeColumnarExpressionId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
 		return expressionTyper.typeColumnarExpressionId(body, id, scope, expectedType, inferDynamicLambdaResult);
@@ -4557,11 +4574,10 @@ class BodyTyper implements BodyTyping {
 
 	public function resolveReceiver(name:String, span:SourceSpan, reference:Null<AstReference>,
 			scope:Scope):Null<TypedExpression> {
-		if (localAt(Variable(name, span, reference), scope) != null)
-			return typeExpression(Variable(name, span, reference), scope);
 		var thisType = scope.receiverType();
-		if (thisType != null && findFieldType(thisType, name) != null)
-			return typeExpression(Variable(name, span, reference), scope);
+		if (referenceBinding(name, span, name, scope) != null
+			|| thisType != null && findFieldType(thisType, name) != null)
+			return typeVariable(name, span, reference, scope);
 		var owner = context.lexicalOwner,
 			staticField:Null<{owner:String, type:CompilerType}> = null;
 		if (owner != null)
@@ -4650,7 +4666,7 @@ class BodyTyper implements BodyTyping {
 	 * reads as the underlying value), so its properties are found.
 	 */
 	public function implicitReceiver(span:SourceSpan, scope:Scope):TypedExpression {
-		var receiver = typeExpression(Variable("this", span), scope), thisType = scope.receiverType();
+		var receiver = typeVariable("this", span, null, scope), thisType = scope.receiverType();
 		return switch thisType {
 			case TAbstract(_, _, _): session.representation.boundaryCast(receiver, thisType);
 			default: receiver;
