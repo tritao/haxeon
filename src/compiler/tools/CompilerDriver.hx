@@ -29,12 +29,19 @@ import sys.io.File;
 
 /** Executes one compiler request and writes its deterministic artifacts. */
 class CompilerDriver {
+	/**
+	 * Compiles `request` and writes its artifacts. `published` runs once a live publication (patch, description, stamp) is
+	 * on disk. A live edit that patches leaves the full module, its function map, build id, descriptors and `.live.full`
+	 * marker to write after that; given `finishLater`, the driver leaves those writes in it for the caller to run when it
+	 * likes (the compile server, after it answers the requester), else it writes them before returning.
+	 */
 	public static function compile(request:CompilerRequest, @:escaping ?progress:String->Void, ?session:CompilerSession,
 			?cancellation:CancellationToken,
-			?published:() -> Void, ?diagnostics:String->Void):CompileResult {
+			?published:() -> Void, ?diagnostics:String->Void, ?finishLater:FullModuleWrite):CompileResult {
 		if (cancellation != null)
 			cancellation.check();
-		return compileWithStoreFallback(request, progress, session, false, cancellation, published, diagnostics);
+		return compileWithStoreFallback(request, progress, session, false, cancellation, published, diagnostics,
+			finishLater);
 	}
 
 	/**
@@ -48,7 +55,7 @@ class CompilerDriver {
 		var startedAt = Sys.time() * 1000.0, stored = session.storedBuild(request);
 		if (stored == null) {
 			session.recordBuild(request,
-				compileWithStoreFallback(request, progress, session, true, null, null, diagnostics));
+				compileWithStoreFallback(request, progress, session, true, null, null, diagnostics, null));
 			return;
 		}
 		var printer = new DiagnosticPrinter(request, session.sourcePlaces);
@@ -64,17 +71,18 @@ class CompilerDriver {
 
 	static function compileWithStoreFallback(request:CompilerRequest, @:escaping progress:Null<String->Void>,
 			session:Null<CompilerSession>, releaseSyntax:Bool, cancellation:Null<CancellationToken>,
-			published:Null<() -> Void>, diagnostics:Null<String->Void>):CompileResult {
+			published:Null<() -> Void>, diagnostics:Null<String->Void>,
+			finishLater:Null<FullModuleWrite>):CompileResult {
 		var run = prepare(request, progress, session);
 		run.compiler.releaseSyntaxAfterTyping = releaseSyntax;
 		try {
-			return compilePrepared(run, cancellation, published, diagnostics);
+			return compilePrepared(run, cancellation, published, diagnostics, finishLater);
 		} catch (error:compiler.query.QueryStore.StoreUnreadable) {
 			if (!run.compilerSession.discardUnreadableStore(run.report, error.message))
 				throw error;
 			run = prepare(request, progress, run.compilerSession);
 			run.compiler.releaseSyntaxAfterTyping = releaseSyntax;
-			return compilePrepared(run, cancellation, published, diagnostics);
+			return compilePrepared(run, cancellation, published, diagnostics, finishLater);
 		}
 	}
 
@@ -101,7 +109,7 @@ class CompilerDriver {
 	}
 
 	static function compilePrepared(run:DriverRun, cancellation:Null<CancellationToken>, published:Null<() -> Void>,
-			diagnostics:Null<String->Void>):CompileResult {
+			diagnostics:Null<String->Void>, finishLater:Null<FullModuleWrite>):CompileResult {
 		var request = run.request,
 			report = run.report,
 			verbosity = request.verbosity,
@@ -244,13 +252,8 @@ class CompilerDriver {
 				if (!result.unchanged && status.hasPendingRevision && status.pendingRevision == result.revision)
 					compiler.acknowledgePublication(result.revision);
 			};
-			if (publishes && deferFullModule) {
+			if (publishes && deferFullModule)
 				publishPatch();
-				writeModule(result, request.output, session);
-				if (session != null)
-					session.recordWrittenOutput(publishedPath, request.output,
-						BackendArtifacts.hashLink(result.artifact).buildId);
-			}
 			if (isWasm) {
 				File.saveBytes(request.output, outputBytes);
 				File.saveContent(request.output + ".functions", wasmFunctionMap(result.ir));
@@ -259,7 +262,7 @@ class CompilerDriver {
 				if (status.hasPendingRevision && status.pendingRevision == result.revision)
 					compiler.acknowledgePublication(result.revision);
 			}
-			if (!isWasm && !intactOutput)
+			if (!isWasm && !intactOutput && !deferFullModule)
 				File.saveBytes(request.output + ".functions", Bytes.ofString(session == null
 					? functionMap(outputIndices) : session.functionMap.of(outputIndices, functionMap)));
 			if (publishes) {
@@ -271,10 +274,6 @@ class CompilerDriver {
 			var baselineOutput = request.baselineOutput;
 			if (baselineOutput != null)
 				compilerSession.writeBaseline(baselineOutput);
-			if (!intactOutput)
-				File.saveContent(request.output + ".build-id", isWasm
-					? portable.ContentDigest.makeHex(outputBytes)
-					: BackendArtifacts.hashLink(result.artifact).buildId);
 			if (request.irOutput != null)
 				File.saveBytes(request.irOutput, CanonicalIrCodec.encode(result.ir));
 			if (request.inputsOutput != null)
@@ -283,21 +282,38 @@ class CompilerDriver {
 					compilerSession.sourcePlaces));
 			if (request.ffiHeader != null && request.ffiLibrary != null)
 				File.saveContent(request.ffiHeader, CHeaderEmitter.emit(result.ir.natives, request.ffiLibrary));
-			if (!intactOutput)
-				compilerSession.descriptors.write(request.output,
-					request.publishedOutput == null ? request.output : request.publishedOutput,
-					result.nativeTypeDescriptors);
-			// Every file a reload reads now belongs to the published revision; the marker is the host's licence to load them.
-			if (!isWasm)
-				File.saveContent(request.output + ".live.full",
-					Base64.encode(BackendArtifacts.hashLink(result.artifact).runtimeIdentity.sub(4, 16)) + ":"
-					+ result.revision);
-			// The history this revision was assembled from is recorded beside it once the session is idle, so a session that
-			// starts after this one patches the module it published. An edit against a baseline is resumed from that baseline.
-			if (!isWasm && request.live && request.baseline == null && session != null)
-				session.recordLivePublication(request.publishedOutput == null
-					? request.output : request.publishedOutput,
-					File.getContent(request.output + ".live.full"));
+			// The module and what vouches for it. After a patch the host already runs, nothing waits on them but a reload, which
+			// waits for the marker, and the next request, which the server serves after these writes.
+			function writeFullModule():Void {
+				if (deferFullModule) {
+					var build = BackendArtifacts.hashLink(result.artifact);
+					writeModule(result, request.output, session);
+					if (session != null)
+						session.recordWrittenOutput(publishedPath, request.output, build.buildId);
+					File.saveBytes(request.output + ".functions", Bytes.ofString(session == null
+						? functionMap(outputIndices) : session.functionMap.of(outputIndices, functionMap)));
+				}
+				if (!intactOutput) {
+					File.saveContent(request.output + ".build-id", isWasm
+						? portable.ContentDigest.makeHex(outputBytes)
+						: BackendArtifacts.hashLink(result.artifact).buildId);
+					compilerSession.descriptors.write(request.output, publishedPath, result.nativeTypeDescriptors);
+				}
+				// Every file a reload reads now belongs to the published revision; the marker is the host's licence to load them.
+				if (!isWasm)
+					File.saveContent(request.output + ".live.full",
+						Base64.encode(BackendArtifacts.hashLink(result.artifact).runtimeIdentity.sub(4, 16)) + ":"
+						+ result.revision);
+				// The history this revision was assembled from is recorded beside it once the session is idle, so a session that
+				// starts after this one patches the module it published. An edit against a baseline is resumed from that
+				// baseline.
+				if (!isWasm && request.live && request.baseline == null && session != null)
+					session.recordLivePublication(publishedPath, File.getContent(request.output + ".live.full"));
+			}
+			if (deferFullModule && finishLater != null)
+				finishLater.write = writeFullModule;
+			else
+				writeFullModule();
 			var artifactsWrittenAt = Sys.time() * 1000.0;
 			var allocationAfterWrite = AllocationMeter.sample();
 			if (verbosity.atLeast(Verbosity.Detailed))
@@ -650,4 +666,12 @@ private typedef DriverRun = {
 	final compilerSession:CompilerSession;
 	final compiler:compiler.Compiler;
 	final preparedAt:Float;
+}
+
+/** The full module's writes a live patch leaves to its caller (`CompilerDriver.compile`'s `finishLater`). */
+class FullModuleWrite {
+	/** The writes the compile left; null until it leaves them, and when it wrote everything itself. */
+	public var write:Null<() -> Void> = null;
+
+	public function new() {}
 }

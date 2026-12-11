@@ -1,5 +1,6 @@
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
+import compiler.tools.CompilerDriver.FullModuleWrite;
 import compiler.tools.CompilerSession;
 import sys.FileSystem;
 import sys.io.File;
@@ -7,7 +8,9 @@ import sys.io.File;
 /**
  * A live edit that patches publishes the patch and its stamp before the full module is written, and the `.live.full`
  * marker tells a reloading host when the module and `.hli` belong to the published description: absent from the moment
- * a publication starts until every file a reload reads has been written, then equal to the stamp.
+ * a publication starts until every file a reload reads has been written, then equal to the stamp. A caller that takes the
+ * full module's writes (`finishLater`, as the compile server does to answer first) gets the compile back with the patch
+ * published and the module, build id and marker still unwritten.
  */
 class LivePatchFirstMain {
 	static function main():Void {
@@ -33,7 +36,8 @@ class LivePatchFirstMain {
 			patch:Bool,
 			moduleStale:Bool
 		}> = [];
-		function build(value:Int):Dynamic {
+		var deferred = new FullModuleWrite();
+		function build(value:Int, later:Bool = false):Dynamic {
 			write(value);
 			var before = FileSystem.exists(output) ? FileSystem.stat(output).mtime.getTime() : -1.0;
 			snapshots = [];
@@ -49,7 +53,7 @@ class LivePatchFirstMain {
 				stamp: FileSystem.exists(output + ".live.stamp"),
 				patch: FileSystem.exists(output + ".hlp"),
 				moduleStale: FileSystem.stat(output).mtime.getTime() == before
-			}));
+			}), null, later ? deferred : null);
 			return haxe.Json.parse(File.getContent(output + ".live.json"));
 		}
 		var first = build(1);
@@ -70,10 +74,26 @@ class LivePatchFirstMain {
 			"marker and stamp must agree after the build");
 		expect(File.getBytes(output + ".hli").length > 0
 			&& File.getContent(output + ".build-id").length > 0, "side files must follow the module");
+		var buildId = File.getContent(output + ".build-id"), moduleBytes = File.getBytes(output);
+		var third = build(3, true);
+		expect(third.patchAvailable == true && third.requiresReload == false, "a second body edit must patch");
+		var finish = deferred.write;
+		expect(finish != null, "a patch must hand its full module's writes to the taker");
+		expect(File.getContent(output + ".live.stamp") == third.moduleIdentity + ":" + Std.string(third.revision),
+			"the stamp must be published when the compile returns");
+		expect(!FileSystem.exists(output + ".live.full"), "the marker must stay absent until the module is written");
+		expect(File.getBytes(output).compare(moduleBytes) == 0 && File.getContent(output + ".build-id") == buildId,
+			"the module and its build id must be unwritten when the compile returns");
+		if (finish != null)
+			finish();
+		expect(File.getBytes(output).compare(moduleBytes) != 0 && File.getContent(output + ".build-id") != buildId,
+			"the deferred writes must write the module and its build id");
+		expect(File.getContent(output + ".live.full") == File.getContent(output + ".live.stamp"),
+			"the deferred writes must end with the marker at the stamp");
 		for (path in FileSystem.readDirectory(root))
 			FileSystem.deleteFile(root + "/" + path);
 		FileSystem.deleteDirectory(root);
-		Sys.println("PASS: a live patch is published before the full module and the marker vouches for the module");
+		Sys.println("PASS: a live patch is published before the full module, which a caller may write after it answers");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

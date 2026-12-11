@@ -568,8 +568,6 @@ typer's drain order) and 5 (live pruning).
   recorded reads give the exact "declarations unchanged" signal a
   per-function memo needs), IR generation, the ABI description, generated
   helpers and the encode.
-- **After a live patch, the server writes the whole module and its build id
-  before replying,** which delays the next edit; write them after the reply.
 - **The small project's VM build and check allocate about 4% more** than
   their baseline (`vm_build_allocated_bytes`, `vm_check_allocated_bytes`);
   their instructions are at it. Not yet investigated.
