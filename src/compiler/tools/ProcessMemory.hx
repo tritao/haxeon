@@ -19,7 +19,9 @@ import portable.Collector;
  * for interactive responsiveness.
  *
  * Concurrent marking stays off in every profile: `HAXEON_GC_CONCURRENT_MARK=1` turns it on, the full collections then
- * pausing twice and briefly while worker threads mark, for a write barrier while they do.
+ * pausing twice and briefly while worker threads mark, for a write barrier while they do. The server and interactive
+ * profiles are to turn it on once the macOS and Windows runtimes pass the suites Linux does; the throughput profile keeps
+ * marking with the world stopped, which costs a one-shot compile fewer instructions (docs/design/COLLECTOR_PLAN.md).
  *
  * `HAXEON_GC_PROFILE` (`throughput`, `server`, `interactive`, `low-memory`) and `HAXEON_GC_MIN_TRIGGER_MB`,
  * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`,
