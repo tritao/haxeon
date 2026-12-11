@@ -41,7 +41,7 @@ abstract IrPosition(Int) {
 			offset = file.anchorOffset(index),
 			line = file.anchorLine(index),
 			startLine = file.lineAt(spanStart),
-			endLine = file.lineAt(spanEnd),
+			endLine = file.lineAtFrom(spanEnd, startLine),
 			column = file.columnOnLine(spanStart, startLine),
 			endColumn = file.columnOnLine(spanEnd, endLine),
 			spanReason = file.generatedReason;

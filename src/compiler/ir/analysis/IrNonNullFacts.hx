@@ -8,7 +8,6 @@ import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrReceiverCheck;
 
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrPassScratch.IrNonNullScratch;
@@ -145,10 +144,12 @@ class IrNonNullFacts {
 				var count = body.operandCount(row);
 				if (count == 0)
 					return IrValueId.of(-1);
-				var symId = body.aux(row);
-				if (count == 1 && (symId == IrReceiverCheck.symbol() || symId == IrReceiverCheck.stringLengthSymbol()))
-					return body.operand(row, 0);
-				IrReceiverCheck.readsArray(body.symbol(row).name) ? body.operand(row, 0) : IrValueId.of(-1);
+				var flags = body.symbol(row).flags;
+				if ((flags & IrSymbol.FLAG_READS_ARRAY) != 0
+					|| count == 1 && (flags & (IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_STRING_LENGTH)) != 0)
+					body.operand(row, 0);
+				else
+					IrValueId.of(-1);
 			case IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.MethodCall, IrOpcode.InstanceClosure, IrOpcode.ArrayGet,
 				IrOpcode.ArraySet, IrOpcode.SpanGet, IrOpcode.ArraySize, IrOpcode.IteratorNew, IrOpcode.IteratorHasNext,
 				IrOpcode.IteratorNext,
@@ -191,15 +192,6 @@ private class NonNullBodyFlow {
 		outgoing = scratch.outgoing;
 	}
 
-	@:processWide("the symbol of IrExactTypeFacts.TEST, interned once: a name always denotes the same symbol")
-	static var exactTestId = -1;
-
-	static inline function exactTestSymbol():Int {
-		if (exactTestId < 0)
-			exactTestId = IrSymbol.of(IrExactTypeFacts.TEST).id;
-		return exactTestId;
-	}
-
 	public function run():Void {
 		var valueCount = body.valueLimit(), blockCount = 0;
 		for (block in 0...body.blockCount())
@@ -216,8 +208,7 @@ private class NonNullBodyFlow {
 			fresh = scratch.fresh,
 			hasTry = false,
 			hasConstNull = false,
-			hasEqual = false,
-			exactTest = exactTestSymbol();
+			hasEqual = false;
 		fresh.truncate(0);
 		if (receiver)
 			fresh.push(body.argument(0));
@@ -239,10 +230,11 @@ private class NonNullBodyFlow {
 						IrOpcode.ConstString:
 						fresh.push(out);
 					case IrOpcode.Call:
-						if (body.aux(row) == exactTest && body.operandCount(row) == 2) {
+						var flags = body.symbol(row).flags;
+						if ((flags & IrSymbol.FLAG_EXACT_TYPE_TEST) != 0 && body.operandCount(row) == 2) {
 							testValue[out] = body.operand(row, 0);
 							testOnTrue[out] = true;
-						} else if (out.exists() && IrReceiverCheck.allocatesArray(body.symbol(row).name)) {
+						} else if (out.exists() && (flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0) {
 							fromFields[out] = true;
 							fresh.push(out);
 						}

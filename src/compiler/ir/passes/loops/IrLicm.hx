@@ -671,7 +671,7 @@ class IrBodyLicm {
 				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
 					IrOpcode.ConstString:
 					return true;
-				case IrOpcode.Call if (IrReceiverCheck.allocatesArray(body.symbol(def).name)):
+				case IrOpcode.Call if (body.symbol(def).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)):
 					return true;
 				case IrOpcode.Upcast, IrOpcode.ExactCast:
 					current = body.operand(def, 0);

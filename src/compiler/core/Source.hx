@@ -304,6 +304,15 @@ class SourceFile {
 		return low;
 	}
 
+	/**
+	 * One-based line containing `offset`, checking `hintLine` first (one array read instead of a binary search for
+	 * single-line spans).
+	 */
+	public inline function lineAtFrom(offset:Int, hintLine:Int):Int
+		return offset >= 0 && offset <= bytes.length && hintLine > 0 && hintLine <= lineStarts.length
+			&& offset >= lineStarts[hintLine - 1]
+			&& (hintLine == lineStarts.length || offset < lineStarts[hintLine]) ? hintLine : lineAt(offset);
+
 	/** One-based column containing an offset. */
 	public function columnAt(offset:Int):Int {
 		var line = lineAt(offset);
@@ -522,13 +531,13 @@ private class SourceFileTable {
 	}
 
 	static function overflowFile(raw:haxe.Int64):SourceFile
-		return at(overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF : haxe.Int64)), 0));
+		return at(overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF:haxe.Int64)), 0));
 
 	static function overflowStart(raw:haxe.Int64):Int
-		return overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF : haxe.Int64)), 1);
+		return overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF:haxe.Int64)), 1);
 
 	static function overflowEnd(raw:haxe.Int64):Int
-		return overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF : haxe.Int64)), 2);
+		return overflowField(haxe.Int64.toInt(raw & (0x7FFFFFFF:haxe.Int64)), 2);
 }
 
 /**
@@ -562,7 +571,7 @@ abstract SourceSpan(haxe.Int64) {
 
 	static inline function pack(fileId:Int, start:Int, end:Int):haxe.Int64 {
 		return if (((start | end) & INV_OFFSET_MASK) == 0 && (fileId & INV_FILE_MASK) == 0) {
-			((fileId : haxe.Int64) << FILE_SHIFT) | ((start : haxe.Int64) << OFFSET_BITS) | (end : haxe.Int64);
+			((fileId:haxe.Int64) << FILE_SHIFT) | ((start:haxe.Int64) << OFFSET_BITS) | (end:haxe.Int64);
 		} else {
 			packOverflow(fileId, start, end);
 		}
@@ -574,15 +583,18 @@ abstract SourceSpan(haxe.Int64) {
 	}
 
 	inline function get_file():SourceFile {
-		return this >= (0 : haxe.Int64) ? SourceFileTable.at(haxe.Int64.toInt(this >>> FILE_SHIFT)) : SourceFileTable.overflowFile(this);
+		return this >= (0:haxe.Int64)
+			? SourceFileTable.at(haxe.Int64.toInt(this >>> FILE_SHIFT)) : SourceFileTable.overflowFile(this);
 	}
 
 	inline function get_start():Int {
-		return this >= (0 : haxe.Int64) ? haxe.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK : haxe.Int64)) : SourceFileTable.overflowStart(this);
+		return this >= (0:haxe.Int64)
+			? haxe.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK:haxe.Int64)) : SourceFileTable.overflowStart(this);
 	}
 
 	inline function get_end():Int {
-		return this >= (0 : haxe.Int64) ? haxe.Int64.toInt(this & (OFFSET_MASK : haxe.Int64)) : SourceFileTable.overflowEnd(this);
+		return this >= (0:haxe.Int64)
+			? haxe.Int64.toInt(this & (OFFSET_MASK:haxe.Int64)) : SourceFileTable.overflowEnd(this);
 	}
 
 	inline function get_generatedReason():Null<String>
@@ -598,16 +610,16 @@ abstract SourceSpan(haxe.Int64) {
 	/** The range covering both spans, in this one's file; it stays generated only when both were, for the same reason. */
 	public inline function merge(other:SourceSpan):SourceSpan {
 		var otherRaw:haxe.Int64 = cast other;
-		return if (this >= (0 : haxe.Int64) && otherRaw >= (0 : haxe.Int64)
+		return if (this >= (0:haxe.Int64) && otherRaw >= (0:haxe.Int64)
 			&& (this >>> FILE_SHIFT) == (otherRaw >>> FILE_SHIFT)) {
-			var s1 = haxe.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK : haxe.Int64)),
-				s2 = haxe.Int64.toInt((otherRaw >>> OFFSET_BITS) & (OFFSET_MASK : haxe.Int64)),
-				e1 = haxe.Int64.toInt(this & (OFFSET_MASK : haxe.Int64)),
-				e2 = haxe.Int64.toInt(otherRaw & (OFFSET_MASK : haxe.Int64));
-			fromRaw((this & ((FILE_MASK : haxe.Int64) << FILE_SHIFT))
-				| (((s1 < s2 ? s1 : s2) : haxe.Int64) << OFFSET_BITS)
-				| ((e1 > e2 ? e1 : e2) : haxe.Int64));
-		} else {
+				var s1 = haxe.Int64.toInt((this >>> OFFSET_BITS) & (OFFSET_MASK:haxe.Int64)),
+					s2 = haxe.Int64.toInt((otherRaw >>> OFFSET_BITS) & (OFFSET_MASK:haxe.Int64)),
+					e1 = haxe.Int64.toInt(this & (OFFSET_MASK:haxe.Int64)),
+					e2 = haxe.Int64.toInt(otherRaw & (OFFSET_MASK:haxe.Int64));
+				fromRaw((this & ((FILE_MASK:haxe.Int64) << FILE_SHIFT))
+					| (((s1 < s2 ? s1 : s2):haxe.Int64) << OFFSET_BITS)
+					| ((e1 > e2 ? e1 : e2):haxe.Int64));
+			} else {
 			mergeSlow(other);
 		}
 	}

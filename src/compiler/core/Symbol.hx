@@ -69,12 +69,14 @@ class SymbolTable {
 	static inline final CHUNK_BITS = 12;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
 	static inline final CHUNK_MASK = CHUNK_SIZE - 1;
+	static inline final SHARD_BITS = 5;
+	static inline final SHARD_COUNT = 1 << SHARD_BITS;
 
-	@:processWide("guards symbol interning across parallel compiler workers")
-	static final lock = new Mutex();
+	@:processWide("guards assigning new dense symbol ids and growing chunks across shards")
+	static final allocLock = new Mutex();
 
-	@:processWide("interned strings by text, guarded by lock; table only grows")
-	static final byName:Map<String, Int> = ["" => 0];
+	@:processWide("sharded interning maps so parallel workers do not contend on one global map/lock")
+	static final shards:Array<SymbolShard> = [for (_ in 0...SHARD_COUNT) new SymbolShard()];
 
 	@:processWide("first 4096 interned symbol names for single-load lock-free lookup; slot 0 is NONE (empty string)")
 	static final fastNames:Array<Null<String>> = [for (i in 0...FAST_SIZE) i == 0 ? "" : null];
@@ -82,19 +84,33 @@ class SymbolTable {
 	@:processWide("interned symbol names beyond FAST_SIZE by id: chunks never move once allocated")
 	static final chunks:Array<Null<Array<Null<String>>>> = [for (_ in 0...1 << 11) null];
 
-	@:processWide("number of interned symbols including NONE (0), written under lock")
+	@:processWide("number of interned symbols including NONE (0), written under allocLock")
 	static var symbolCount = 1;
+
+	static inline function shardOf(name:String):SymbolShard {
+		var len = name.length;
+		var h = len;
+		if (len > 0) {
+			h = h * 31 + StringTools.fastCodeAt(name, 0);
+			h = h * 31 + StringTools.fastCodeAt(name, len - 1);
+			h = h * 31 + StringTools.fastCodeAt(name, len >>> 1);
+		}
+		h ^= h >>> 8;
+		return shards[h & (SHARD_COUNT - 1)];
+	}
 
 	/** Interns `name` and returns its process-wide `SymbolId`. Returns `SymbolId.NONE` for `""`. */
 	public static function intern(name:String):SymbolId {
 		if (name.length == 0)
 			return SymbolId.NONE;
-		lock.acquire();
-		var existing = byName.get(name);
+		var shard = shardOf(name);
+		shard.lock.acquire();
+		var existing = shard.byName.get(name);
 		if (existing != null) {
-			lock.release();
+			shard.lock.release();
 			return SymbolId.fromInt(existing);
 		}
+		allocLock.acquire();
 		var id = symbolCount;
 		if (id < FAST_SIZE) {
 			fastNames[id] = name;
@@ -103,7 +119,8 @@ class SymbolTable {
 			var chunk = chunks[ci];
 			if (chunk == null) {
 				if (ci >= chunks.length) {
-					lock.release();
+					allocLock.release();
+					shard.lock.release();
 					throw new InternalError('More than ${FAST_SIZE + chunks.length * CHUNK_SIZE} interned symbols');
 				}
 				chunk = [];
@@ -112,9 +129,10 @@ class SymbolTable {
 			}
 			chunk[overflowId & CHUNK_MASK] = name;
 		}
-		byName.set(name, id);
 		symbolCount = id + 1;
-		lock.release();
+		allocLock.release();
+		shard.byName.set(name, id);
+		shard.lock.release();
 		return SymbolId.fromInt(id);
 	}
 
@@ -125,9 +143,10 @@ class SymbolTable {
 	public static function known(name:String):SymbolId {
 		if (name.length == 0)
 			return SymbolId.NONE;
-		lock.acquire();
-		var existing = byName.get(name);
-		lock.release();
+		var shard = shardOf(name);
+		shard.lock.acquire();
+		var existing = shard.byName.get(name);
+		shard.lock.release();
 		return existing != null ? SymbolId.fromInt(existing) : SymbolId.NONE;
 	}
 
@@ -140,9 +159,9 @@ class SymbolTable {
 
 	/** Number of interned symbols currently in the table, including `SymbolId.NONE` (`0`). */
 	public static function count():Int {
-		lock.acquire();
+		allocLock.acquire();
 		var current = symbolCount;
-		lock.release();
+		allocLock.release();
 		return current;
 	}
 
@@ -158,6 +177,14 @@ class SymbolTable {
 
 	static function missingSymbol(raw:Int):String
 		throw new InternalError('No interned symbol $raw');
+}
+
+@:nullSafety(Strict)
+private class SymbolShard {
+	public final lock = new Mutex();
+	public final byName:Map<String, Int> = [];
+
+	public function new() {}
 }
 
 /**
