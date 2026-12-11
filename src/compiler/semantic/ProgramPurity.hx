@@ -95,6 +95,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	var groups:Map<String, Int> = [];
 	var groupNames:Array<String> = [];
 
+	/**
+	 * The groups whose nodes changed since `stored` last took them (`syncStored`), so that a body edit stores its own module's
+	 * nodes only; every group when `storedStale`, as after the nodes were made anew.
+	 */
+	var unsynced:Map<Int, Bool> = [];
+
+	var storedStale = true;
+
 	/** True when `pure` / `noReturn` were restored from the query store and have not yet been solved anew. */
 	var restoredAnswers = false;
 
@@ -191,6 +199,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		readers = new compiler.query.ReadFilter();
 		groups = [];
 		groupNames = [];
+		unsynced = [];
+		storedStale = true;
 	}
 
 	/**
@@ -783,31 +793,62 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	function installRestoredNode(name:String, role:Int, entry:PurityDependencyEntry, module:Null<String>):Void {
 		var id = nodeOf(name), group = groupOf(module);
 		readers.add(group, id, entry.reads, false);
-		nodeGroups[id] = group;
+		moveNode(id, group);
 		roles[id] = role;
 		entries[id] = entry;
 		attach(id);
 	}
 
-	/** Persists the current per-module purity nodes into `StoredPurity` when the session is kept. */
+	/**
+	 * Gives `stored` the nodes of each module whose nodes changed since it last took them (of every module when `storedStale`), when
+	 * the session is kept.
+	 */
 	function syncStored(keepSession:Bool):Void {
 		if (!keepSession || !unique || stored == null)
 			return;
 		var byModule:Map<String, Array<StoredPurity.StoredPurityNode>> = [];
-		for (id in 0...names.length) {
-			var role = roles[id], entry = entries[id];
-			if (role == 0 || role & SET != 0 || entry == null)
-				continue;
-			var group = nodeGroups[id];
-			var module = group >= 0 && group < groupNames.length ? groupNames[group] : "";
-			var list = byModule.get(module);
-			if (list == null) {
-				list = [];
-				byModule.set(module, list);
+		if (storedStale) {
+			for (id in 0...names.length)
+				storeInto(byModule, id, nodeGroups[id]);
+			stored.recordModules(byModule, facts.revision);
+		} else {
+			if (!unsynced.iterator().hasNext())
+				return;
+			for (group in unsynced.keys()) {
+				byModule.set(groupNames[group], []);
+				// A node listed twice (it left the group and came back) is stored once.
+				var listed:Map<Int, Bool> = [];
+				for (id in readers.membersOf(group))
+					if (!listed.exists(id)) {
+						listed.set(id, true);
+						storeInto(byModule, id, group);
+					}
 			}
-			list.push(new StoredPurity.StoredPurityNode(names[id], role, entry));
+			stored.recordChangedModules(byModule, facts.revision);
 		}
-		stored.recordModules(byModule, facts.revision);
+		unsynced = [];
+		storedStale = false;
+	}
+
+	/** Puts node `id` in the list of its module in `byModule` when it is stored and in group `group`. */
+	function storeInto(byModule:Map<String, Array<StoredPurity.StoredPurityNode>>, id:Int, group:Int):Void {
+		var role = roles[id], entry = entries[id];
+		if (role == 0 || role & SET != 0 || entry == null || group < 0 || nodeGroups[id] != group)
+			return;
+		var module = groupNames[group], list = byModule.get(module);
+		if (list == null)
+			byModule.set(module, list = []);
+		list.push(new StoredPurity.StoredPurityNode(names[id], role, entry));
+	}
+
+	/** Puts node `id` in group `group` (-1 for none), noting both its groups as changed for `stored`. */
+	function moveNode(id:Int, group:Int):Void {
+		var was = nodeGroups[id];
+		if (was >= 0)
+			unsynced.set(was, true);
+		if (group >= 0)
+			unsynced.set(group, true);
+		nodeGroups[id] = group;
 	}
 
 	/** Walks function `key` again where what it is taken for or what its walk read changed, or always (`force`). */
@@ -851,6 +892,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				detach(id);
 				roles[id] = 0;
 				entries[id] = null;
+				// Out of its group, so that walking it again lists it there again.
+				moveNode(id, -1);
 				if (nodesChanged != null)
 					nodesChanged.set(name, true);
 			}
@@ -864,7 +907,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		walkedNodes++;
 		var found = inference.record(facts, own, compute), group = groupOf(module);
 		readers.add(group, id, found.reads, nodeGroups[id] == group);
-		nodeGroups[id] = group;
+		moveNode(id, group);
 		var same = roles[id] == role && entry != null && sameDependencies(entry.dependencies, found.dependencies);
 		if (!same)
 			detach(id);
@@ -1124,6 +1167,15 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		for (id in 0...names.length)
 			if (roles[id] != 0 && roles[id] & SET == 0 && !found.exists(names[id]))
 				fail('has a node for ${names[id]}, which inference anew does not walk');
+		// What the store took module by module is what it would take of every module at once.
+		if (stored != null && unique && !storedStale && !unsynced.iterator().hasNext()) {
+			var every:Map<String, Array<StoredPurity.StoredPurityNode>> = [];
+			for (id in 0...names.length)
+				storeInto(every, id, nodeGroups[id]);
+			var module = stored.differentModule(every);
+			if (module != null)
+				fail('stores other nodes for module $module than it has');
+		}
 	}
 
 	static function sameDependencies(left:Null<Map<String, Bool>>, right:Null<Map<String, Bool>>):Bool {
