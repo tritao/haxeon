@@ -313,7 +313,7 @@ class HaxeonCli {
 			throw new UsageError(FileSystem.exists(manifestPath)
 				? '$manifestPath is already TOML' : 'Project file not found: $manifestPath');
 		if (!FileSystem.exists(manifestPath))
-			throw new InternalError('Project file not found: $manifestPath');
+			throw new UsageError('Project file not found: $manifestPath');
 		var tomlPath = Path.join([Path.directory(manifestPath), PackageManifest.TOML_NAME]);
 		if (FileSystem.exists(tomlPath))
 			throw new UsageError('${Path.directory(manifestPath)} has both ${PackageManifest.TOML_NAME} and ${PackageManifest.JSON_NAME}; keep one');
@@ -391,7 +391,7 @@ class HaxeonCli {
 		var options = parseAddOptions(arguments),
 			manifestPath = projectManifest(options.projectPath);
 		if (!FileSystem.exists(manifestPath))
-			throw new InternalError('Project file not found: $manifestPath');
+			throw new UsageError('Project file not found: $manifestPath');
 		var name = options.name == null ? inferPackageName(options.git) : options.name;
 		if (name == null || name.length == 0)
 			throw new UsageError('Git dependencies require a package name (pass it as the final argument or with --name)');
@@ -954,7 +954,7 @@ class HaxeonCli {
 		if (command == Test && program == null)
 			projectConfigPath = testProject(projectConfigPath);
 		if (program == null && !FileSystem.exists(projectConfigPath))
-			throw new InternalError('Project file not found: $projectConfigPath (run "haxeon create . --template console" to create one)');
+			throw new UsageError('Project file not found: $projectConfigPath (run "haxeon create . --template console" to create one)');
 		var requestedTarget:Null<Target> = options.target == null ? null : parseTarget(options.target);
 		// A checkout whose compiler built ahead of time is stale says so once, unless the build prints no progress.
 		AotCompiler.announceStale = !options.quiet && !options.plan && options.verbosity.atLeast(Verbosity.Minimal);
@@ -1475,7 +1475,7 @@ class HaxeonCli {
 		if (Path.withoutDirectory(Path.directory(manifestPath)) == "tests")
 			return manifestPath;
 		if (!FileSystem.exists(manifestPath))
-			throw new InternalError('Project file not found: $manifestPath (run "haxeon create . --template console" to create one)');
+			throw new UsageError('Project file not found: $manifestPath (run "haxeon create . --template console" to create one)');
 		throw new InternalError('No tests for $manifestPath: a project keeps them in a project of their own, ${Path.join([testsDirectory, PackageManifest.TOML_NAME])}');
 	}
 
@@ -1517,7 +1517,7 @@ class HaxeonCli {
 			manifestPath = projectManifest(options.projectPath),
 			directories:Array<String> = [];
 		if (!FileSystem.exists(manifestPath))
-			throw new InternalError('Project file not found: $manifestPath');
+			throw new UsageError('Project file not found: $manifestPath');
 		var testsDirectory = Path.join([Path.directory(manifestPath), "tests"]),
 			tests = FileSystem.isDirectory(testsDirectory) ? PackageManifest.find(testsDirectory) : null;
 		directories = buildDirectories(manifestPath);

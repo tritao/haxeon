@@ -230,13 +230,18 @@ class ProgramTypeUses {
 		if (structures != null)
 			for (structure in structures)
 				addStructure(session, structure.name, structure.fields);
-		if (waiting != null)
+		if (waiting != null) {
+			var expectedOutput = session.output;
 			for (type in waiting)
 				session.monomorphs.whenKnown(type, () -> {
+					if (session.output != expectedOutput || expectedOutput.closed)
+						throw new compiler.core
+							.InternalError("Deferred structure registration ran after its typing unit ended");
 					var settled = structuresOf(session, session.monomorphs.settled(type));
 					if (settled != null)
 						settled.registerStructures(session);
 				});
+		}
 	}
 
 	/** Gives the program structure `name`, unless it has it. */
@@ -252,13 +257,18 @@ class ProgramTypeUses {
 		if (names != null && types != null)
 			for (index in 0...names.length)
 				session.output.discoverEnum(names[index], types[index]);
-		if (waiting != null)
+		if (waiting != null) {
+			var expectedOutput = session.output;
 			for (type in waiting)
 				session.monomorphs.whenKnown(type, () -> {
+					if (session.output != expectedOutput || expectedOutput.closed)
+						throw new compiler.core
+							.InternalError("Deferred enum registration ran after its typing unit ended");
 					var settled = enumsOf(session, session.monomorphs.settled(type));
 					if (settled != null)
 						settled.registerEnums(session);
 				});
+		}
 	}
 
 	/** `type` with a type variable already filled replaced by its type, so a structure is registered under its final name. */

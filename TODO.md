@@ -125,19 +125,6 @@ regular recursive generic enums are in the next section.
   `CallResolver.typeConstruction` should fail with E1008 when neither the
   class nor a base class gives it one, and the implicit-constructor path it
   falls into then goes.
-- **An anonymous type is recorded twice.** `AnonymousTypeRegistry` walks a
-  type once to attribute its structures to the unit being typed
-  (`TypingSession.recordAnonymousUse`) and once to add them to the unit's
-  output (`TypingOutput.discoverAnonymous`): two records of one fact, the
-  kind of drift that made warm builds differ from fresh ones. Record once in
-  the unit's output and derive the unit attribution at merge.
-- **A deferred structure record assumes its unit is still being typed.** A
-  structure whose fields are not known yet is recorded when they are
-  (`Monomorphs.whenKnown` in `AnonymousTypeRegistry.recordUses`), into the
-  output of the unit being typed then. That is the unit that met it as long
-  as no check outlives its unit, which holds but is not checked; fail with an
-  internal error when a deferred record runs after its unit's output was
-  merged or dropped.
 - **Reachability on the query engine: one liveness result per function.**
   When pruning moves onto the engine (`docs/design/QUERY_ENGINE.md`,
   whole-program steps), whether a function is live should be its own query
@@ -204,13 +191,6 @@ regular recursive generic enums are in the next section.
   move needs its Wasm path without threads. `std.reactive.ReactiveRuntime`'s
   Wasm owner check exists for `sys.thread`'s stand-in threads; it moves with
   `std.reactive`.
-- **`haxeon lint` reports usage errors as `InternalError`.** `UsageError`
-  (exit 2) exists since `43ece64c9`, but `LintCommand` still throws
-  `InternalError` for a missing `--only` or `--manifest` value and an unknown
-  rule, as does `HaxeonCli` for a missing project file.
-- **`haxe.io.Error.Blocked` became `InternalError("Blocked")`.** `24db87fe1`
-  changed `ProcessOutputCapture.read`. Blocked is a control-flow signal, not a
-  failure: throw the enum value again.
 - **Lint rules cannot type many stdlib modules.** `tools.TypedLint` types
   each file through the language service, which fails on many stdlib modules
   with "Duplicate type name". Run the typed rules (`unbound-local`,

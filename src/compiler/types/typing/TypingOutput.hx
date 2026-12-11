@@ -65,6 +65,9 @@ class TypingOutput {
 	/** Anonymous types a shared unit's bodies use before any of their own body contexts is open: its user's. */
 	var userAnonymousUses:Null<Map<String, Array<AnonymousField>>> = null;
 
+	/** Whether this unit's output has already been merged into the program output. */
+	public var closed(default, null):Bool = false;
+
 	public function new(shared:Bool, baseDepth:Int, checkOnly:Bool = false) {
 		this.shared = shared;
 		this.baseDepth = baseDepth;
@@ -210,6 +213,7 @@ class TypingOutput {
 		if (user != null && userUses != null)
 			for (name => fields in userUses)
 				program.records.recordAnonymousUse(user, name, fields);
+		closed = true;
 	}
 
 	function appendRange(program:TypingOutput, requestsFrom:Int, requestsTo:Int, conversionFrom:ClosureConversionMark,
