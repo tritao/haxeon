@@ -616,9 +616,6 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   staged in `docs/design/INTEGER_IDENTITIES.md`.
   Strings now cache their map hash (fork 36197c5), which cut 4%; it is a
   complement, not the fix.
-- **SSA value names.** Every SSA temporary carries a `"v<id>"` String
-  (`IrSsaVariables` makes each once). A temporary needs no name; drop
-  the field for temporaries with ADR 0003 M3's structured identities.
 - **IR type ids.** Types get ids, not interned values (payload enum values
   have no identity in Haxeon). Done: one process-wide `IrTypeIds`, lowering
   and reachability edges by the body's ids, server caches

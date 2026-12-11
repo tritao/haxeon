@@ -66,7 +66,10 @@ enum IrType {
 @:nullSafety(Strict)
 class IrValue {
 	public final id:Int;
+
+	/** The source local or parameter behind the value, or `""` for a temporary; text and diagnostics show `%id` instead. */
 	public final name:String;
+
 	public final type:IrType;
 
 	public function new(id, name, type) {

@@ -418,5 +418,5 @@ class IrBuilder implements IrInstructionBuilder {
 	}
 
 	function temporary(type:IrType):IrValue
-		return new IrValue(nextValue++, 'v$nextValue', type);
+		return new IrValue(nextValue++, "", type);
 }
