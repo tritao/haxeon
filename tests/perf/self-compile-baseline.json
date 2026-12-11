@@ -3,7 +3,7 @@
 	"input_revision": "810a13ef9a3b776ea360395a462b6f13bb7bc4d3",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 2474381288,
+			"value": 2393635672,
 			"tolerance": 0.02,
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
