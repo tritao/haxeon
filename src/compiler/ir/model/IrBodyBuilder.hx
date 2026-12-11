@@ -289,7 +289,11 @@ class IrBodyBuilder {
 		}
 		for (index in 0...source.bindingCount())
 			builder.copyBinding(source, index, source.bindingValue(index));
-		return builder.finishFrom(source);
+		// The copy keeps every value and binding as it was, so its names are `source`'s: it shares them rather than copy them.
+		var names = source.draftOf == null && source.valueNames.length == builder.valueNames.length ? source : null;
+		return new IrBody(builder, source.name, source.kind, source.result, source.inlineHint, source.retention, null,
+			null,
+			null, names);
 	}
 
 	/**
