@@ -800,14 +800,23 @@ class HlSectionWriter {
 				pending.push(id);
 			}
 		}
+		// The encoders' scratch is dropped once every section is written: a parked worker's stack may still name its encoder.
+		var encoders:Array<SectionEncoder> = [], encodersLock = new sys.thread.Mutex();
+		function newEncoder():SectionEncoder {
+			var made = new SectionEncoder(this);
+			encodersLock.acquire();
+			encoders.push(made);
+			encodersLock.release();
+			return made;
+		}
 		if (pending.length == 1) {
-			var id = pending[0], encoder = new SectionEncoder(this);
-			results[id] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes, snapshots[id],
+			var id = pending[0];
+			results[id] = newEncoder().encodeSection(id, keptBySection[id], heldBySection[id], sameHomes, snapshots[id],
 				checkReuse, memoize, laidOut);
 		} else if (pending.length > 1) {
 			var threads = sectionThreads();
 			if (threads <= 1) {
-				var encoder = new SectionEncoder(this);
+				var encoder = newEncoder();
 				for (id in pending)
 					results[id] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes,
 						snapshots[id], checkReuse, memoize, laidOut);
@@ -823,7 +832,7 @@ class HlSectionWriter {
 				});
 				var pendingResults:Array<Null<EncodedSectionResult>> = [];
 				pendingResults.resize(pending.length);
-				Parallel.forEachWith(pending.length, threads, () -> new SectionEncoder(this), (index, encoder) -> {
+				Parallel.forEachWith(pending.length, threads, newEncoder, (index, encoder) -> {
 					var id = pending[index];
 					pendingResults[index] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes,
 						snapshots[id], checkReuse, memoize, laidOut);
@@ -832,6 +841,8 @@ class HlSectionWriter {
 					results[pending[index]] = pendingResults[index];
 			}
 		}
+		for (made in encoders)
+			made.releaseScratch();
 		for (id in 0...paths.length) {
 			var result = results[id];
 			if (result == null)
@@ -1186,12 +1197,23 @@ private class SectionEncoder {
 	@:processWide("shared empty reads for one-shot non-memoized section encoding, never mutated")
 	static final EMPTY_READS = new HlSectionReads();
 
+	/** The scratch of an encoder that has encoded nothing compressed, or has released it: empty, so never written. */
+	static final NO_SCRATCH = Bytes.alloc(0);
+
 	final writer:HlSectionWriter;
 	final code:HlCode;
 	final relocations:HlRelocations;
 	final bodyWriter = new HlWriter();
 	final headsWriter = new HlWriter();
 	final sectionWriter = new HlWriter();
+
+	/**
+	 * A compressed section's payload and its LZ4 block while it is encoded (`sectionBytes`), grown to the largest section this
+	 * encoder writes; the encoder, and with it these, lasts one `HlSectionWriter.encode`.
+	 */
+	var payloadScratch:Bytes = NO_SCRATCH;
+
+	var blockScratch:Bytes = NO_SCRATCH;
 
 	/** Where this build's tables hold what the function being collected names. */
 	final remap = new HlRemap();
@@ -2046,23 +2068,41 @@ private class SectionEncoder {
 		writeDebugSections(w, snapshots);
 		if (path == "")
 			throw new InternalError("A module section without a path");
-		var payload = out.flattenAndReset();
-		if (writer.compression == null)
-			return payload;
-		var block = Lz4.compress(payload, writer.compression);
-		var sec = sectionWriter;
-		sec.writeUnsignedIndex(HlSectionWriter.SECTION_CODE);
-		sec.writeUnsignedIndex(HlSectionWriter.SECTION_CODE_VERSION);
-		if (block == null) {
-			sec.writeUnsignedIndex(0);
-			sec.writeShared(payload);
-		} else {
-			sec.writeUnsignedIndex(HlSectionWriter.SECTION_LZ4);
-			sec.writeUnsignedIndex(payload.length);
-			sec.writeShared(block);
-		}
-		return sec.output.flattenAndReset();
+		var compression = writer.compression;
+		if (compression == null)
+			return out.flattenAndReset();
+		// The payload and its block are this worker's scratch; the section is the one buffer that outlives the encoding.
+		var size = out.length;
+		payloadScratch = grownScratch(payloadScratch, size);
+		out.moveTo(payloadScratch, 0);
+		blockScratch = grownScratch(blockScratch, Lz4.maxCompressedSize(size));
+		var packed = Lz4.compressInto(payloadScratch, size, blockScratch, compression), header = sectionWriter;
+		header.writeUnsignedIndex(HlSectionWriter.SECTION_CODE);
+		header.writeUnsignedIndex(HlSectionWriter.SECTION_CODE_VERSION);
+		// Without the LZ4 natives (the Haxe interpreter) nothing is packed, and the payload is stored as it is.
+		if (packed > 0) {
+			header.writeUnsignedIndex(HlSectionWriter.SECTION_LZ4);
+			header.writeUnsignedIndex(size);
+		} else
+			header.writeUnsignedIndex(0);
+		var headerLength = header.output.length,
+			body = packed > 0 ? blockScratch : payloadScratch,
+			bodyLength = packed > 0 ? packed : size,
+			encoded = Bytes.alloc(headerLength + bodyLength);
+		header.output.moveTo(encoded, 0);
+		encoded.blit(headerLength, body, 0, bodyLength);
+		return encoded;
 	}
+
+	/** Drops the scratch `sectionBytes` grew. */
+	public function releaseScratch():Void {
+		payloadScratch = NO_SCRATCH;
+		blockScratch = NO_SCRATCH;
+	}
+
+	/** `scratch`, or a buffer a quarter larger than `length` when it is shorter: a run of growing sections reallocates rarely. */
+	static function grownScratch(scratch:Bytes, length:Int):Bytes
+		return scratch.length >= length ? scratch : Bytes.alloc(length + (length >> 2));
 
 	/** The section's opcode source spans, by its function index, and the snapshots it carries. */
 	function writeDebugSections(w:HlWriter, snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):Void {
