@@ -10,8 +10,6 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -1254,9 +1252,9 @@ class IrBodyBoundsCheckElimination {
 					default: false;
 				}
 			case IrOpcode.Call:
-				var name = body.symbol(row).name;
-				name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME
-					|| isPureScalarMathCall(body, row, name) || readsValueArray(name);
+				var sym = body.symbol(row);
+				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
+					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name);
 			default:
 				false;
 		};

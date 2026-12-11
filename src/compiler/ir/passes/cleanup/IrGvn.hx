@@ -12,7 +12,6 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -884,9 +883,9 @@ class IrBodyGvn {
 			case IrOpcode.FieldSet:
 				plainObject(body.valueType(body.operand(row, 0)));
 			case IrOpcode.Call:
-				var name = body.symbol(row).name;
-				name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME
-					|| isPureScalarMathCall(body, row, name) || readsValueArray(name);
+				var sym = body.symbol(row);
+				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
+					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name);
 			default:
 				false;
 		};
@@ -910,9 +909,9 @@ class IrBodyGvn {
 				IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				false;
 			case IrOpcode.Call:
-				var name = body.symbol(row).name;
-				!(name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME
-					|| isPureScalarMathCall(body, row, name) || readsValueArray(name));
+				var sym = body.symbol(row);
+				!(sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
+					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name));
 			default:
 				true;
 		};
