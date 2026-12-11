@@ -656,7 +656,8 @@ class ExpressionTyper {
 			!hasColumnarNamedOrSpreadArgs(body, argStartSrc, argCount), span, scope);
 		if (fast != TypedExprId.NONE)
 			return fast;
-		var constructed = callResolver.typeConstruction(typeName, [], body.decodeExpressions(argStartSrc, argCount),
+		var constructed = callResolver.constructions.typeConstruction(typeName, [],
+			body.decodeExpressions(argStartSrc, argCount),
 			span, scope, expectedType, false);
 		if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 			session.invalidateUnknownCall(scope);
@@ -704,7 +705,7 @@ class ExpressionTyper {
 					var argStart = b.commitExprs(mark);
 					var resType:CompilerType = CompilerTypes.bareInstance(NominalKind.Class,
 						DeclarationId.of(typeName));
-					var resId = b.emitNewIds(typeName, CallResolver.hasRuntimeConstructor(hasCtor, decl), argStart,
+					var resId = b.emitNewIds(typeName, ConstructionCalls.hasRuntimeConstructor(hasCtor, decl), argStart,
 						expectedCount, resType, span);
 					if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 						session.invalidateUnknownCall(scope);
@@ -728,7 +729,8 @@ class ExpressionTyper {
 			if (fast != TypedExprId.NONE)
 				return fast;
 		}
-		return bodyTyper.activeBuilder.encodeExpr(callResolver.typeClosureCall(body.decodeExpression(calleeExprId),
+		return bodyTyper.activeBuilder
+			.encodeExpr(callResolver.functionValues.typeClosureCall(body.decodeExpression(calleeExprId),
 			body.decodeExpressions(argStartSrc, argCount), span, scope, null, true, expectedType));
 	}
 
@@ -938,7 +940,7 @@ class ExpressionTyper {
 	}
 
 	function logicalNotTyped(typed:TypedExpression, span:SourceSpan, scope:Scope):TypedExpression {
-		var overloaded = callResolver.typeAbstractOperator("!", [typed], span, scope);
+		var overloaded = callResolver.abstracts.typeAbstractOperator("!", [typed], span, scope);
 		if (overloaded != null)
 			return overloaded;
 		typed = ConversionResolver.boolValue(typed, bodyTyper, Operand(span));
@@ -994,7 +996,7 @@ class ExpressionTyper {
 			fail(DiagnosticCode.INDEX_OR_ITERATION, "Array length must be Int", b.exprSpanAt(lenId));
 		var loweredElement = bodyTyper.lowerType(element, span);
 		if (!(b.exprKindAt(lenId) == KIntLiteral && b.exprArg0At(lenId) == 0))
-			callResolver.checkNewArrayElements(loweredElement, span);
+			callResolver.builtinMethods.checkNewArrayElements(loweredElement, span);
 		return b.emitNewArrayId(loweredElement, lenId, CompilerTypes.array(loweredElement), span);
 	}
 
@@ -1181,7 +1183,8 @@ class ExpressionTyper {
 			if (fast != TypedExprId.NONE)
 				return fast;
 		}
-		return bodyTyper.activeBuilder.encodeExpr(callResolver.typeClosureCall(callee, arguments, span, scope, null,
+		return bodyTyper.activeBuilder.encodeExpr(callResolver.functionValues.typeClosureCall(callee, arguments, span,
+			scope, null,
 			true, expectedType));
 	}
 
@@ -1195,7 +1198,8 @@ class ExpressionTyper {
 			scope);
 		if (fast != TypedExprId.NONE)
 			return fast;
-		var constructed = callResolver.typeConstruction(typeName, [], arguments, span, scope, expectedType, false);
+		var constructed = callResolver.constructions.typeConstruction(typeName, [], arguments, span, scope,
+			expectedType, false);
 		if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 			session.invalidateUnknownCall(scope);
 		return bodyTyper.activeBuilder.encodeExpr(constructed);
@@ -1398,7 +1402,8 @@ class ExpressionTyper {
 				null;
 			case Cast(value, target, span): typeCast(value, target, span, scope, expectedType);
 			case CheckType(value, type, span): typeCheckType(value, type, span, scope);
-			case IsType(value, NamedType(name), span): callResolver.typeTypeTest(value, name, false, span, scope);
+			case IsType(value, NamedType(name), span): callResolver.builtinFunctions.typeTypeTest(value, name, false,
+				span, scope);
 			case IsType(_, _, _): throw new InternalError("`is` is parsed with a type name");
 			// Dynamic is the expected type, as for a value of any type, so mixed branches such as `cond ? "a" : 1` still join.
 			case TextOf(value, _): StringConversion.convert(session, bodyTyper.typeExpression(value, scope, TDynamic),
@@ -1424,13 +1429,15 @@ class ExpressionTyper {
 			case NativeLayoutQuery(kind, type, field, span): typeNativeLayoutQuery(kind, type, field, span, scope);
 			case KeyPathLiteral(root, fields, span): KeyPathTyping.literal(session, root, fields, span);
 			case NewGeneric(typeName, typeArguments, arguments, span):
-				var constructed = callResolver.typeConstruction(typeName, typeArguments, arguments, span, scope,
+				var constructed = callResolver.constructions.typeConstruction(typeName, typeArguments, arguments, span,
+					scope,
 					expectedType, true);
 				if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 					session.invalidateUnknownCall(scope);
 				constructed;
 			case New(typeName, arguments, span):
-				var constructed = callResolver.typeConstruction(typeName, [], arguments, span, scope, expectedType,
+				var constructed = callResolver.constructions.typeConstruction(typeName, [], arguments, span, scope,
+					expectedType,
 					false);
 				if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 					session.invalidateUnknownCall(scope);
@@ -1439,22 +1446,24 @@ class ExpressionTyper {
 			case NewMap(key, value, span): typeNewMap(key, value, span);
 			case Index(array, offset, span): typeIndex(array, offset, span, scope);
 			case Call(name, arguments, span, reference):
-				var rawPointerCall = callResolver.typeRawPointerNullCall(name, arguments, span, expectedType);
+				var rawPointerCall = callResolver.rawMemory.typeRawPointerNullCall(name, arguments, span, expectedType);
 				if (rawPointerCall != null)
 					return rawPointerCall;
 				if (name == "super")
 					return callResolver.typeSuperCall(arguments, span, scope);
-				var runtimeDataCall = callResolver.typeRuntimeDataCall(name, arguments, span, scope);
+				var runtimeDataCall = callResolver.builtinFunctions.typeRuntimeDataCall(name, arguments, span, scope);
 				if (runtimeDataCall != null)
 					return runtimeDataCall;
-				var builtinCall = callResolver.typeBuiltinCall(name, arguments, span, scope, expectedType);
+				var builtinCall = callResolver.builtinFunctions.typeBuiltinCall(name, arguments, span, scope,
+					expectedType);
 				if (builtinCall != null)
 					return builtinCall;
 				callResolver.typeNamedCall(name, arguments, span, reference, scope, expectedType);
-			case ClosureCall(callee, arguments, span): callResolver.typeClosureCall(callee, arguments, span, scope,
+			case ClosureCall(callee, arguments, span): callResolver.functionValues.typeClosureCall(callee, arguments,
+				span, scope,
 				null, true, expectedType);
 			case GenericCall(written, typeArguments, span):
-				callResolver.typeGenericCall(written, typeArguments, span, scope, expectedType);
+				callResolver.callArguments.typeGenericCall(written, typeArguments, span, scope, expectedType);
 			case MethodCall(object, name, arguments, span):
 				var call = bodyTyper.typeMethodCall(object, name, arguments, span, scope, expectedType);
 				if (!isPureCallExpression(call))
@@ -2750,9 +2759,9 @@ class ExpressionTyper {
 			&& IterationProtocol.structuralIterator(typedIterable.type)
 			&& IterationProtocol.method(session.declarations, typedIterable.type, "iterator") != null)
 			typedIterable = BodyTyper.unwrapNullable(IterationProtocol.call(session, typedIterable, "iterator"));
-		typedIterable = CallResolver.iterationParameterSource(typedIterable, scope);
+		typedIterable = BuiltinMethodCalls.iterationParameterSource(typedIterable, scope);
 		var originalIterable = typedIterable,
-			walk = CallResolver.mapLoopSource(typedIterable, valueName),
+			walk = BuiltinMethodCalls.mapLoopSource(typedIterable, valueName),
 			loopScope = new Scope(scope),
 			keyType:Null<CompilerType> = null,
 			bodyExpressions = predicate == null ? [value] : [predicate, value];
@@ -2815,7 +2824,7 @@ class ExpressionTyper {
 					valueBinding = loopScope.define(valueName, mapValue, BindingWalker.valuePosition(valueSpan, span));
 				default:
 			}
-		var map = valueName == null ? CallResolver.mapKeyIteratorSource(originalIterable) : null;
+		var map = valueName == null ? BuiltinMethodCalls.mapKeyIteratorSource(originalIterable) : null;
 		if (map == null)
 			map = valueName == null ? FlowAnalysis.mapKeySource(originalIterable, scope) : null;
 		if (valueName == null
@@ -2924,9 +2933,9 @@ class ExpressionTyper {
 			&& IterationProtocol.structuralIterator(typedIterable.type)
 			&& IterationProtocol.method(session.declarations, typedIterable.type, "iterator") != null)
 			typedIterable = BodyTyper.unwrapNullable(IterationProtocol.call(session, typedIterable, "iterator"));
-		typedIterable = CallResolver.iterationParameterSource(typedIterable, scope);
+		typedIterable = BuiltinMethodCalls.iterationParameterSource(typedIterable, scope);
 		var originalIterable = typedIterable,
-			walk = CallResolver.mapLoopSource(typedIterable, valueName),
+			walk = BuiltinMethodCalls.mapLoopSource(typedIterable, valueName),
 			loopScope = new Scope(scope),
 			itemType:Null<CompilerType> = null;
 		LoopFlow.enterExpressions(session, scope, predicate == null ? [key, value] : [predicate, key, value], span,
@@ -3097,7 +3106,7 @@ class ExpressionTyper {
 					entry = FlowAnalysis.mapEntryPlace(typedArray, typedKey, scope.places, false),
 					refined = entry == null ? null : scope.resolveExpression(entry);
 				new TypedExpression(TMapGet(typedArray, typedKey),
-					refined == null ? CallResolver.nullableMapValue(value) : refined, span);
+					refined == null ? BuiltinMethodCalls.nullableMapValue(value) : refined, span);
 			default: typedIndex = plain(typedIndex, Index(span));
 				if ((switch typedIndex.type {
 					// A Dynamic index (an untyped `cast`) unifies with Int, as in Haxe.
@@ -3128,7 +3137,7 @@ class ExpressionTyper {
 			fail(DiagnosticCode.INDEX_OR_ITERATION, "Array length must be Int", typedLength.span);
 		var loweredElement = bodyTyper.lowerType(element, span);
 		if (!typedLength.expression.match(TIntLiteral(0)))
-			callResolver.checkNewArrayElements(loweredElement, span);
+			callResolver.builtinMethods.checkNewArrayElements(loweredElement, span);
 		return new TypedExpression(TNewArray(loweredElement, typedLength), CompilerTypes.array(loweredElement), span);
 	}
 
@@ -3592,7 +3601,7 @@ class ExpressionTyper {
 	}
 
 	function negateTyped(typedValue:TypedExpression, span:SourceSpan, scope:Scope):TypedExpression {
-		var overloaded = callResolver.typeAbstractOperator("u-", [typedValue], span, scope);
+		var overloaded = callResolver.abstracts.typeAbstractOperator("u-", [typedValue], span, scope);
 		if (overloaded != null)
 			return overloaded;
 		typedValue = plain(typedValue, UnaryOperand(span));
@@ -4135,7 +4144,7 @@ class ExpressionTyper {
 			left = fixed.left;
 			right = fixed.right;
 		}
-		var overloaded = callResolver.typeAbstractOperator(add ? "+" : "-", [left, right], span, scope);
+		var overloaded = callResolver.abstracts.typeAbstractOperator(add ? "+" : "-", [left, right], span, scope);
 		if (overloaded != null)
 			return overloaded;
 		if (expected != null && isNumeric(expected)) {
@@ -4204,7 +4213,8 @@ class ExpressionTyper {
 			left = fixed.left;
 			right = fixed.right;
 		}
-		var overloaded = callResolver.typeAbstractOperator(operation == 2 ? "*" : "/", [left, right], span, scope);
+		var overloaded = callResolver.abstracts.typeAbstractOperator(operation == 2 ? "*" : "/", [left, right], span,
+			scope);
 		if (overloaded != null)
 			return overloaded;
 		left = plain(left, Operand(span));
@@ -4230,7 +4240,7 @@ class ExpressionTyper {
 			left = fixed.left;
 			right = fixed.right;
 		}
-		var overloaded = callResolver.typeAbstractOperator("%", [left, right], span, scope);
+		var overloaded = callResolver.abstracts.typeAbstractOperator("%", [left, right], span, scope);
 		if (overloaded != null)
 			return overloaded;
 		left = plain(left, Operand(span));
@@ -4264,7 +4274,10 @@ class ExpressionTyper {
 			left = fixed.left;
 			right = fixed.right;
 		}
-		var overloaded = callResolver.typeAbstractOperator(["&", "^", "|", "<<", ">>", ">>>"][operation], [left, right],
+		var overloaded = callResolver.abstracts.typeAbstractOperator(["&", "^", "|", "<<", ">>", ">>>"][operation], [
+			left,
+			right
+		],
 			span, scope);
 		if (overloaded != null)
 			return overloaded;
@@ -4347,7 +4360,7 @@ class ExpressionTyper {
 		}
 		if (symbol == null)
 			symbol = operation == 0 ? "<" : operation == 1 ? "<=" : "==";
-		var overloaded = callResolver.typeAbstractOperator(symbol, [left, right], span, scope);
+		var overloaded = callResolver.abstracts.typeAbstractOperator(symbol, [left, right], span, scope);
 		if (overloaded != null)
 			return overloaded;
 		return compareTyped(left, right, operation, span, reversed, scope);
@@ -4387,7 +4400,7 @@ class ExpressionTyper {
 
 	/** Compare already-typed fields with the same operator resolution as a source-level `==`. */
 	public function compareKnownValues(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
-		var overloaded = callResolver.typeAbstractOperator("==", [left, right], span, new Scope());
+		var overloaded = callResolver.abstracts.typeAbstractOperator("==", [left, right], span, new Scope());
 		return overloaded == null ? compareTyped(left, right, 2, span, false) : overloaded;
 	}
 
@@ -4411,7 +4424,8 @@ class ExpressionTyper {
 					return comparison;
 				var type = left.type;
 				if (!DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
-					fail(DiagnosticCode.CONFORMANCE, 'Enum "${id.name}" does not conform to Equatable', comparison.span);
+					fail(DiagnosticCode.CONFORMANCE, 'Enum "${id.name}" does not conform to Equatable',
+						comparison.span);
 				var helper = EnumEqualityGenerator.requestName(session, type, session.currentContext.name,
 					comparison.span);
 				return new TypedExpression(TCall(helper, [left, right]), TBool, comparison.span);
@@ -4476,7 +4490,7 @@ class ExpressionTyper {
 			case TEnumLiteral(_, index): index;
 			case TEnumConstruct(_, index, arguments) if (arguments.length == 0): index;
 			case TLocal(local) if (scope != null): scope.knownConstructor(local);
-			case TStaticField(owner, field): callResolver.staticFinalConstructor(owner, field);
+			case TStaticField(owner, field): callResolver.enums.staticFinalConstructor(owner, field);
 			default: -1;
 		};
 
@@ -4759,7 +4773,7 @@ class ExpressionTyper {
 			left = fixed.left;
 			right = fixed.right;
 		}
-		var overloaded = callResolver.typeAbstractOperator("!=", [left, right], span, scope);
+		var overloaded = callResolver.abstracts.typeAbstractOperator("!=", [left, right], span, scope);
 		if (overloaded != null)
 			return overloaded;
 		return new TypedExpression(TNot(compareTyped(left, right, 2, span, false, scope)), TBool, span);

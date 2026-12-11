@@ -123,7 +123,7 @@ syntax the typer builds while typing and types by name. Inventory (self-compile 
 | `__haxeon_array*` | `ExpressionTyper.typeIndex`, `StatementTyper` (an element's array evaluated once) | about 100 | yes |
 | source locals of a `scoped var` | its cleanup, at generated positions | about 70 | yes (`Disposable`) |
 | source locals of `for (k => v in a)` | key-value iteration and comprehensions | about 45 | yes (array or map) |
-| `$downcast` | `CallResolver.typeExpressionValue`, `ExpressionTyper.typeCast` | 42 | yes |
+| `$downcast` | `CallArguments.typeExpressionValue`, `ExpressionTyper.typeCast` | 42 | yes |
 | `$compound:receiver` | `AssignmentTarget` (a compound assignment's receiver) | 18 | to check |
 | local function default arguments | the lambda's prologue | 12 | argument types |
 | `__haxeon_bound*`, `__haxeon_argument*`, `__haxeon_match`, pattern temporaries | `CallResolver`, `ExtractorPatterns`, `StructurePatterns` | a few | yes |

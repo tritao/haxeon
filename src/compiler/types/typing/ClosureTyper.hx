@@ -300,7 +300,7 @@ class ClosureTyper {
 		session.immediateLambda = null;
 		context.scope = typedBodyScope;
 		context.receiver = typedBodyScope.receiverType();
-		// A result that is an empty type variable (a callback's `T`, `CallResolver.openResult`) is the body's, as an unannotated
+		// A result that is an empty type variable (a callback's `T`, `CallArguments.openResult`) is the body's, as an unannotated
 		// lambda's is: a statement body makes it Void, as in Haxe.
 		var openResult:Null<CompilerType> = null;
 		if (expectedFunction != null && !inferContextualResult

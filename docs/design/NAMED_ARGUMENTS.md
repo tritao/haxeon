@@ -106,7 +106,7 @@ expression typing belongs to a call with no parameter names, which is the functi
 
 The memberwise initializer is added with the other synthesized constructors (`ImplicitConstructors`), so named-argument
 binding, typing and incremental invalidation see an ordinary constructor; its signature depends on the struct's members.
-`with` is resolved where a missing member would fall back to static extensions (`CallResolver.typeStructWith`).
+`with` is resolved where a missing member would fall back to static extensions (`ConstructionCalls.typeStructWith`).
 
 ## Checks
 

@@ -117,7 +117,7 @@ class StatementTyper {
 
 	/**
 	 * A local inline function (`LocalInlineFunctions`): a local with no value whose calls the typer replaces by its body
-	 * (`CallResolver.typeInlineCall`); as in Haxe, it cannot be assigned (`typeAssignment`).
+	 * (`FunctionValueCalls.typeInlineCall`); as in Haxe, it cannot be assigned (`typeAssignment`).
 	 */
 	function declareInlineFunction(name:String, declared:Null<AstType>,
 			arguments:Array<AstArgument>,
@@ -1960,9 +1960,9 @@ class StatementTyper {
 						typedIterable, body, span, scope, result);
 				default:
 			}
-		typedIterable = CallResolver.iterationParameterSource(typedIterable, scope);
+		typedIterable = BuiltinMethodCalls.iterationParameterSource(typedIterable, scope);
 		var originalIterable = typedIterable,
-			walk = CallResolver.mapLoopSource(typedIterable, valueName);
+			walk = BuiltinMethodCalls.mapLoopSource(typedIterable, valueName);
 		LoopFlow.enter(session, scope, body, [name, valueName], span);
 		var element:CompilerType = if (walk != null) switch walk.map.type {
 			case TMap(key, value):
@@ -1987,7 +1987,7 @@ class StatementTyper {
 		bodyTyper.bindCell(keyBinding, element);
 		// The body may remove an entry and read it again, so what is known of the entries holds only when it removes none.
 		if (valueName == null && !AstScan.mayRemoveMapEntries(body, name)) {
-			var map = CallResolver.mapKeyIteratorSource(originalIterable);
+			var map = BuiltinMethodCalls.mapKeyIteratorSource(originalIterable);
 			if (map == null)
 				map = FlowAnalysis.mapKeySource(originalIterable, scope);
 			if (map != null) {

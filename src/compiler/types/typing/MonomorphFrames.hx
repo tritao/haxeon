@@ -201,7 +201,7 @@ class MonomorphFrames {
 
 	/**
 	 * Whether a body being typed has made a type variable: only then can a type met mention one. A lambda's body can meet one of
-	 * the body around it (a callback's result, `CallResolver.openResult`).
+	 * the body around it (a callback's result, `CallArguments.openResult`).
 	 */
 	public function active():Bool {
 		for (frame in frames)

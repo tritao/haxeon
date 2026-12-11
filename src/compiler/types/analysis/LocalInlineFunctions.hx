@@ -17,7 +17,7 @@ typedef InlineBody = {
 /**
  * A local `inline function`, as in Haxe, is no value: each call is replaced by its body, which runs where the call is, and no
  * closure is made. `BindingWalker` resolves the body at each call, with the names it had where it was declared, and the typer
- * types it there (`CallResolver.typeInlineCall`).
+ * types it there (`FunctionValueCalls.typeInlineCall`).
  *
  * The body becomes an expression the way Haxe's inliner makes it one: a final `return` gives the result, and an `if` whose
  * branch returns takes the statements after it as its other branch. A function this cannot rewrite (a `return` in a loop or a

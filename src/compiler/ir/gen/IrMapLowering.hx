@@ -55,7 +55,7 @@ class IrMapLowering {
 			keyType:CompilerType, valueType:CompilerType,
 			?resultType:CompilerType):IrValue {
 		if (isSpecializedMap(gen, keyType, valueType)) {
-			var nullable = gen.lowerType(compiler.types.typing.CallResolver.nullableMapValue(valueType)),
+			var nullable = gen.lowerType(compiler.types.typing.BuiltinMethodCalls.nullableMapValue(valueType)),
 				result = lowerSpecializedMapCall(gen, builder, map, "get", [lowerMapKey(gen, builder, key, keyType)],
 					keyType,
 					valueType, nullable),

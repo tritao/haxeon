@@ -208,7 +208,7 @@ output stays byte-identical. They go to the service lane.
   reaches it.
 - **Item 3, first helpers.** `Equality.equals`, `Equality.sameForChange` and `Hashing.keyEquals` on a type parameter's
   value, and `Array.indexOf`, `contains` and `remove` on an array of one, are `TParameterOperation`s the pass resolves
-  (`CallResolver.equalityCall`, `CallResolver.arraySearch`).
+  (`BuiltinFunctionCalls.equalityCall`, `BuiltinMethodCalls.arraySearch`).
 - **`Null<T>` is a `T`**, as Haxe unifies them (`TypeRelations`). Own-parameter typing rejected `return values.shift()`
   in a method returning `T`, which the erased typing and Haxe accept.
 - Without the option, programs, the self-compile and the UI showcase on HashLink, Wasm32 and Wasm GC are byte-identical

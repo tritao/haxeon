@@ -28,7 +28,7 @@ class StdlibNamesMain {
 		// The functions on an enum value the typer writes out are declared, and the tools every enum value takes are exactly
 		// `EnumValueTools`' functions.
 		var routed =
-			[for (name in compiler.types.typing.CallResolver.ENUM_VALUE_FUNCTIONS.keys()) if (!declared(name)) name];
+			[for (name in compiler.types.typing.EnumCalls.ENUM_VALUE_FUNCTIONS.keys()) if (!declared(name)) name];
 		if (routed.length > 0)
 			fail('CallResolver routes ${routed.join(", ")}, which the standard library does not declare');
 		var tools = publicFunctions(classSource(compiler.core.StdlibNames.ENUM_VALUE_TOOLS)),
@@ -60,7 +60,7 @@ class StdlibNamesMain {
 				externs.push(externFunction.matched(1));
 				rest = externFunction.matchedRight();
 			}
-			var implemented = compiler.types.typing.CallResolver.builtinIntrinsics(entry.module);
+			var implemented = compiler.types.typing.BuiltinMethodCalls.builtinIntrinsics(entry.module);
 			externs = [for (name in externs) if (statics.indexOf(name) < 0) name];
 			externs.sort(Reflect.compare);
 			implemented.sort(Reflect.compare);

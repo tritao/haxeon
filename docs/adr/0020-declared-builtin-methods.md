@@ -32,7 +32,7 @@ The methods the compiler implements are declared in `std.builtin` beside those w
 `extern` says the compiler implements the function, as for `std.Comparison.compare`. The declaration is the method's
 signature, documentation and parameter names. It is the only place they are written.
 
-Which methods the compiler implements is its registry of builders, one per method (`CallResolver.ARRAY_INTRINSICS`, `STRING_INTRINSICS`):
+Which methods the compiler implements is its registry of builders, one per method (`BuiltinMethodCalls.ARRAY_INTRINSICS`, `STRING_INTRINSICS`):
 the keys are the methods, the value builds the operation and states its effects on what typing knows (an operation that
 moves elements forgets the entries typing knew). The two sides are checked against each other: the typer rejects a
 built-in method declared `extern` that no builder implements, and a compiler test rejects a builder whose method the
@@ -49,12 +49,12 @@ generic class's are its methods': the arguments convert to them (`floats.push(4)
 type arguments are not required to be known at the call (`GenericInstantiation.instantiateExpanded`). An optional
 parameter is nullable, as any function's is (`text.indexOf("o", start)` with `start:Null<Int>`): where the operation has
 a form without it, an argument null only at run time chooses that form then, the receiver and the arguments evaluated
-once, in order (`CallResolver.withOptional`).
+once, in order (`BuiltinMethodCalls.withOptional`).
 
 ### 3. A method read as a value is the declaration bound to its receiver
 
 `values.push`, not called, is a function of the declaration's remaining parameters. It evaluates the receiver once and
-calls the method, as a static extension read as a value does (`CallResolver.boundStaticExtension`). It needs no
+calls the method, as a static extension read as a value does (`FunctionValueCalls.boundStaticExtension`). It needs no
 expected type: `var add = values.push;` has the type `Int->Int`.
 
 ### 4. Tools read the declarations

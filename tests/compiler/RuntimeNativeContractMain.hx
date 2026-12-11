@@ -57,7 +57,7 @@ class RuntimeNativeContractMain {
 				fail('${declaration.where} declares ${declaration.symbol}, which native/runtime has no DEFINE_PRIM for');
 
 		// Replaced before the backends: reflection helpers by IrObjectReflection, the data address by the typer
-		// (CallResolver.typeRuntimeDataCall).
+		// (BuiltinFunctionCalls.typeRuntimeDataCall).
 		var replaced:Map<String, Bool> =
 			[for (symbol in compiler.ir.passes.objects.IrObjectReflection.helperSymbols()) symbol => true];
 		replaced.set("__runtime_data_address", true);

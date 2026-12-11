@@ -202,7 +202,7 @@ name each reference by holder field and allocation site) and that the two output
 to revive the pilot. The data rules above stay in the typer.
 
 What `strict` still names, largest first: normalized abstract constructors aliased in the declaration type table (a
-fresh normalized copy per call, `CallResolver.typeAbstractConstruction`, which another track is changing); typed
+fresh normalized copy per call, `ConstructionCalls.typeAbstractConstruction`, which another track is changing); typed
 expressions and their kinds held by tables of inline constant values; the anonymous types that `DeclarationIndex`
 resolves for the session's declaration types; typing contexts left in a context stack; flow-fact tables. Each is a
 table of the session holding values made inside a unit, for the same kind of change as above.

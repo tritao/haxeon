@@ -2351,7 +2351,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			requiredTypes().resultType(fn);
 			return;
 		}
-		// A constructor is checked as each construction types it (`CallResolver.typeAbstractConstruction`).
+		// A constructor is checked as each construction types it (`ConstructionCalls.typeAbstractConstruction`).
 		var isConstructor = fn.name == "new",
 			body = isConstructor ? AbstractConstructorNormalizer.normalize(fn, abstractDecl.underlying) : fn;
 		function reword(error:CompileError):CompileError
@@ -3455,7 +3455,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/**
-	 * Whether `method` is an intrinsic the standard library declares (`CallResolver.expandsEachCall`): an `extern` without a
+	 * Whether `method` is an intrinsic the standard library declares (`BuiltinMethodCalls.expandsEachCall`): an `extern` without a
 	 * body or a native binding. The compiler expands a call by the function's qualified name, so no other declaration can be
 	 * one. A built-in type's method declared `extern` must be one the compiler implements: it has no other implementation.
 	 */
@@ -3463,7 +3463,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var name = classDecl.name + "." + method.name;
 		if (AstFunctions.hasMetadata(method, "hlNative") || AstFunctions.hasMetadata(method, "cNative"))
 			return false;
-		if (!CallResolver.expandsEachCall(name)) {
+		if (!BuiltinMethodCalls.expandsEachCall(name)) {
 			if (BuiltinMethods.declares(classDecl.name))
 				BodyTyper.fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 					'Built-in method "$name" is declared extern, but the compiler does not implement it', method.span);
@@ -3477,7 +3477,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	/**
 	 * `@:overload(function(arguments) {})` gives a built-in method another parameter list, which a call takes when its argument
-	 * count fits (`CallResolver.declaredBuiltinCall`): it shares the method's type parameters and result, so its arguments are
+	 * count fits (`BuiltinMethodCalls.declaredBuiltinCall`): it shares the method's type parameters and result, so its arguments are
 	 * written with their types and its body is empty. Only a built-in method the compiler implements has one, as only its
 	 * calls choose between forms (ADR 0030).
 	 */
@@ -3489,7 +3489,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (entry.name == "overload") {
 				if (owner == null
 					|| method.isExtern != true
-					|| !CallResolver.implementsBuiltinMethod(owner.name + "." + method.name))
+					|| !BuiltinMethodCalls.implementsBuiltinMethod(owner.name + "." + method.name))
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'@:overload is only for a built-in method the compiler implements', entry.span);
 				var form = entry.arguments.length == 1 ? switch entry.arguments[0] {

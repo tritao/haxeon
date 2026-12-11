@@ -45,7 +45,7 @@ none of the rest. It would also make a call's type depend on how its value is us
   receiver fixes: `[1, 2].fold<String>(f, "")` writes only `Lambda.fold`'s `B`. The call gives all of the callee's own
   type parameters or none of them. Each is checked against its constraints as an inferred one is. A result that does
   not fit the expected type is the same mismatch as with inferred arguments. The typer keeps the written arguments by
-  the call's span while the call is typed (`CallResolver.typeGenericCall`), and each path that resolves a generic callee
+  the call's span while the call is typed (`CallArguments.typeGenericCall`), and each path that resolves a generic callee
   binds them (`bindTypeArguments`), so a call whose arguments no path took is the error below.
 - **Intrinsics.** `MessagePack.decode`, `JsonWire.decode`, their `encode` and `RpcMethod.wire` declare their type
   parameters, so their lowering reads the written argument when one is given, and the value or the expected type

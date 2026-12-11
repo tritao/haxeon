@@ -1117,7 +1117,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	/** The null-safety checker of the bodies this session types. */
 	public final nullSafety:NullSafety;
 
-	/** The span of the lambda being typed as a call's argument, which runs during the call (`CallResolver.typeCallArgument`). */
+	/** The span of the lambda being typed as a call's argument, which runs during the call (`CallArguments.typeCallArgument`). */
 	public var immediateLambda:Null<SourceSpan> = null;
 
 	/** Whether a body is being typed. */

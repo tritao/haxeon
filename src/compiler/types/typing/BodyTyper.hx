@@ -35,7 +35,7 @@ import compiler.types.Type.AnonymousField;
 import compiler.runtime.PlatformAbi;
 import compiler.semantic.GenericSpecializationRegistry;
 import compiler.types.typing.InlineConstantState.ResolvedInlineConstant;
-import compiler.types.typing.CallResolver.EnumConstructorInfo;
+import compiler.types.typing.EnumCalls.EnumConstructorInfo;
 import compiler.types.analysis.BindingWalker;
 import compiler.types.analysis.ClosureEscapes;
 import compiler.types.analysis.ClosureEscapes.CheckedParameter;
@@ -139,9 +139,9 @@ class BodyTyper implements BodyTyping {
 			nativeAbiTarget);
 		// A `@:to` function is called as the abstract's other instance methods are, in the body being typed.
 		this.conversionResolver = new ConversionResolver(session,
-			(receiver, method, span) -> callResolver.typeAbstractAccessorCall(receiver, method, [], span,
+			(receiver, method, span) -> callResolver.abstracts.typeAbstractAccessorCall(receiver, method, [], span,
 			context.scope ?? new Scope()),
-			(receiver, method) -> callResolver.typeCollectionProtocolMethod(receiver, method,
+			(receiver, method) -> callResolver.builtinMethods.typeCollectionProtocolMethod(receiver, method,
 			context.scope ?? new Scope()));
 		session.representation.useConversions(conversionResolver);
 		this.inlineConstantResolver = new InlineConstantResolver(session, this);
@@ -676,14 +676,15 @@ class BodyTyper implements BodyTyping {
 			arguments:Array<TypedExpression>,
 			span:SourceSpan):TypedExpression
 		return switch operation {
-			case Equality(name): callResolver.equalityCall(name, arguments[0], arguments[1], span);
-			case ArraySearch(name): callResolver.arraySearch(name, arguments[0], arguments[1], span, true);
-			case Hash: callResolver.hashCall(arguments[0], span);
-			case Compare: callResolver.compareCall(arguments[0], arguments[1], span);
+			case Equality(name): callResolver.builtinFunctions.equalityCall(name, arguments[0], arguments[1], span);
+			case ArraySearch(name): callResolver.builtinMethods.arraySearch(name, arguments[0], arguments[1], span,
+				true);
+			case Hash: callResolver.builtinFunctions.hashCall(arguments[0], span);
+			case Compare: callResolver.builtinFunctions.compareCall(arguments[0], arguments[1], span);
 			case ToString: StringConversion.convertValue(session, arguments[0], this);
-			case RawPointer(name): callResolver.rawPointerOperation(name, arguments, span);
-			case SpanElement: callResolver.spanElementOperation(arguments, span);
-			case EnumReflection(name): callResolver.enumValueOperation(name, arguments[0], arguments.slice(1),
+			case RawPointer(name): callResolver.rawMemory.rawPointerOperation(name, arguments, span);
+			case SpanElement: callResolver.rawMemory.spanElementOperation(arguments, span);
+			case EnumReflection(name): callResolver.enums.enumValueOperation(name, arguments[0], arguments.slice(1),
 				new Scope(), span);
 			case LayoutQuery(kind, type, field): expressionTyper.layoutQuery(kind, type, field, span);
 			case NullComparison: expressionTyper.nullComparison(arguments[0], arguments[1], span);
@@ -2582,7 +2583,8 @@ class BodyTyper implements BodyTyping {
 					default:
 				}
 			var generic = called == null ? null : called.generic;
-			generic == null || rawGeneric ? value : callResolver.instantiateLocalValue(generic, value, expectedType);
+			generic == null
+				|| rawGeneric ? value : callResolver.functionValues.instantiateLocalValue(generic, value, expectedType);
 		} else {
 			name = session.staticReference(name);
 			var owner = context.lexicalOwner;
@@ -2627,7 +2629,7 @@ class BodyTyper implements BodyTyping {
 					CompilerTypes.fn([TString, TString], TInt, CompilerTypes.EMPTY_FLAGS), span);
 			else if ((fn = session.signatures.get(functionName)) != null) {
 				var methodInfo = session.methodInfoOf(functionName);
-				if (fn.isExtern == true && CallResolver.expandsEachCall(functionName))
+				if (fn.isExtern == true && BuiltinMethodCalls.expandsEachCall(functionName))
 					fail(DiagnosticCode.VALUE_CONVERSION,
 						'"$functionName" is expanded by the compiler at each call and has no function value; call it in a lambda',
 						span);
@@ -3257,8 +3259,8 @@ class BodyTyper implements BodyTyping {
 		try
 			return typedMemberWithFlow(receiver, name, span, scope)
 		catch (error:CompileError) {
-			var bound = callResolver.boundBuiltinMethod(receiver, name, span, scope)
-				?? callResolver.boundStaticExtension(receiver, name, span, scope);
+			var bound = callResolver.functionValues.boundBuiltinMethod(receiver, name, span, scope)
+				?? callResolver.functionValues.boundStaticExtension(receiver, name, span, scope);
 			if (bound == null)
 				throw error;
 			return bound;
@@ -3380,11 +3382,12 @@ class BodyTyper implements BodyTyping {
 		// class declares one, and the class value's `name` (`Class<T>`) only when it does not.
 		var property = ownStatic(object, name) ? null : AbstractProperties.find(session, object.type, name);
 		if (property != null)
-			return callResolver.typeAbstractAccessorCall(object, AbstractProperties.accessor(session, property, true,
+			return callResolver.abstracts.typeAbstractAccessorCall(object,
+				AbstractProperties.accessor(session, property, true,
 				span), [], span, scope);
 		// A raw-value enum's or a Flags value's code is a property the compiler synthesizes.
 		if (name == "rawValue") {
-			var raw = callResolver.synthesizedRawValue(object, span);
+			var raw = callResolver.abstracts.synthesizedRawValue(object, span);
 			if (raw != null)
 				return raw;
 		}
@@ -3727,8 +3730,8 @@ class BodyTyper implements BodyTyping {
 			scope:Scope,
 			?expectedType:CompilerType):TypedExpression {
 		var declared = typeReceiver(object, scope), receiver = methodReceiver(declared);
-		if (callResolver.isEnumMatch(receiver, name, arguments))
-			return callResolver.typeEnumMatch(object, arguments[0], span, scope);
+		if (callResolver.enums.isEnumMatch(receiver, name, arguments))
+			return callResolver.enums.typeEnumMatch(object, arguments[0], span, scope);
 		// A static extension may take the receiver as written, null included (`CallResolver.typeStaticExtensionCall`).
 		return callResolver.typeMethodCall(receiver, name, arguments, span, scope, expectedType, true, true,
 			declared == receiver ? null : declared);
@@ -3817,8 +3820,8 @@ class BodyTyper implements BodyTyping {
 			return fast;
 		var arguments = body.decodeExpressions(argStartSrc, argCount);
 		var declared = b.decodeExpr(objId), receiver = methodReceiver(declared);
-		if (callResolver.isEnumMatch(receiver, name, arguments))
-			return b.encodeExpr(callResolver.typeEnumMatch(body.decodeExpression(objExprId), arguments[0], span,
+		if (callResolver.enums.isEnumMatch(receiver, name, arguments))
+			return b.encodeExpr(callResolver.enums.typeEnumMatch(body.decodeExpression(objExprId), arguments[0], span,
 				scope));
 		var call = callResolver.typeMethodCall(receiver, name, arguments, span, scope, expectedType, true, true,
 			declared == receiver ? null : declared);
@@ -3915,7 +3918,7 @@ class BodyTyper implements BodyTyping {
 					&& (method.typeParameters == null || method.typeParameters.length == 0)
 					&& method.arguments.length == argCount
 					&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol, name,
-						true) == null
+					true) == null
 					&& !hasRestParam(method)) {
 					var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 					var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
@@ -3939,7 +3942,7 @@ class BodyTyper implements BodyTyping {
 						&& (method.typeParameters == null || method.typeParameters.length == 0)
 						&& method.arguments.length == argCount
 						&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol, name,
-							false) == null
+						false) == null
 						&& !hasRestParam(method)) {
 						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
@@ -3964,8 +3967,8 @@ class BodyTyper implements BodyTyping {
 		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 			return fast;
 		var declared = b.decodeExpr(objId), receiver = methodReceiver(declared);
-		if (callResolver.isEnumMatch(receiver, name, arguments))
-			return b.encodeExpr(callResolver.typeEnumMatch(object, arguments[0], span, scope));
+		if (callResolver.enums.isEnumMatch(receiver, name, arguments))
+			return b.encodeExpr(callResolver.enums.typeEnumMatch(object, arguments[0], span, scope));
 		var call = callResolver.typeMethodCall(receiver, name, arguments, span, scope, expectedType, true, true,
 			declared == receiver ? null : declared);
 		if (!expressionTyper.isPureCallExpression(call))
@@ -4009,7 +4012,7 @@ class BodyTyper implements BodyTyping {
 						&& (method.typeParameters == null || method.typeParameters.length == 0)
 						&& method.arguments.length == argCount && !hasRestParam(method)
 						&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol, name,
-							methodInfo.isStatic) == null) {
+						methodInfo.isStatic) == null) {
 						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
@@ -4285,7 +4288,7 @@ class BodyTyper implements BodyTyping {
 			if (direct != compiler.types.TypedBody.TypedExprId.NONE)
 				return direct;
 		}
-		var rawPointerCall = callResolver.typeRawPointerNullCall(name, arguments, span, expectedType);
+		var rawPointerCall = callResolver.rawMemory.typeRawPointerNullCall(name, arguments, span, expectedType);
 		if (rawPointerCall != null)
 			return b.encodeExpr(rawPointerCall);
 		if (name == "super") {
@@ -4294,10 +4297,10 @@ class BodyTyper implements BodyTyping {
 				return superId;
 			return b.encodeExpr(callResolver.typeSuperCall(arguments, span, scope));
 		}
-		var runtimeDataCall = callResolver.typeRuntimeDataCall(name, arguments, span, scope);
+		var runtimeDataCall = callResolver.builtinFunctions.typeRuntimeDataCall(name, arguments, span, scope);
 		if (runtimeDataCall != null)
 			return b.encodeExpr(runtimeDataCall);
-		var builtinCall = callResolver.typeBuiltinCall(name, arguments, span, scope, expectedType);
+		var builtinCall = callResolver.builtinFunctions.typeBuiltinCall(name, arguments, span, scope, expectedType);
 		if (builtinCall != null)
 			return b.encodeExpr(builtinCall);
 		return b.encodeExpr(callResolver.typeNamedCall(name, arguments, span, reference, scope, expectedType));
@@ -4534,7 +4537,7 @@ class BodyTyper implements BodyTyping {
 	}
 
 	function enumCaseInfo(name:String):Null<EnumConstructorInfo>
-		return callResolver.enumCaseInfo(name);
+		return callResolver.enums.enumCaseInfo(name);
 
 	function enumParameterType(typeParameters:Array<String>, parameter:compiler.syntax.Ast.AstEnumParameter,
 			instance:Null<CompilerType>):CompilerType {
@@ -4844,7 +4847,7 @@ class BodyTyper implements BodyTyping {
 				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
 		if (assigned != null)
 			value = assigned.bind(value, value.type);
-		var call = callResolver.typeAbstractAccessorCall(object, setter, [value], span, scope);
+		var call = callResolver.abstracts.typeAbstractAccessorCall(object, setter, [value], span, scope);
 		return assigned == null ? call : assigned.setter(call);
 	}
 
@@ -5083,13 +5086,13 @@ class BodyTyper implements BodyTyping {
 		if (enumDecl == null)
 			return false;
 		var coverageCases:Array<TypedSwitchCoverageCase> = [for (switchCase in cases) for (arm in switchCase.arms)
-				{
-					constructorIndex: arm.constructorIndex,
-					subjectBinding: arm.subjectBinding,
-					isCatchAll: arm.isCatchAll,
-					guard: arm.guard,
-					predicates: arm.predicates
-				}];
+			{
+				constructorIndex: arm.constructorIndex,
+				subjectBinding: arm.subjectBinding,
+				isCatchAll: arm.isCatchAll,
+				guard: arm.guard,
+				predicates: arm.predicates
+			}];
 		for (index in 0...enumDecl.cases.length)
 			if (!enumCaseCovered(type, index, coverageCases))
 				return false;
@@ -5139,7 +5142,7 @@ class BodyTyper implements BodyTyping {
 				span);
 		if (method == null)
 			return null;
-		var call = callResolver.typeAbstractMethodCall(receiver, method, arguments, span, scope);
+		var call = callResolver.abstracts.typeAbstractMethodCall(receiver, method, arguments, span, scope);
 		if (call == null)
 			throw new InternalError('@:arrayAccess method $method was not resolved');
 		return call;
