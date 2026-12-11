@@ -49,6 +49,7 @@ class StoredModulesRestartMain {
 		unkeptFlatStructEmbeddingKeptFlatStructAfterRestart();
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
 		checkedRestartKeepsOpenedStructures();
+		bodyEditAfterRestartKeepsStaticExtensions();
 		Sys.println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
@@ -534,6 +535,25 @@ class StoredModulesRestartMain {
 		expect(rebuilt.metrics.retypedFunctions == 0,
 			"the checked restart of an opened structure typed functions again");
 		expect(sameBytes(built, rebuilt), "the checked restart of an opened structure wrote other bytes");
+	}
+
+	/**
+	 * A body edit after a restart types the edited function alone in a module that uses static extensions: the module, parsed
+	 * again, keeps the static extension key its stored units were typed under (`StoredModules.restore`).
+	 */
+	static function bodyEditAfterRestartKeepsStaticExtensions():Void {
+		var ext = "class Ext { public static function twice(x:Int):Int return x * 2; }";
+		var main = "using Ext;\nfunction other():Int return 3.twice();\nfunction main():Int return other() + 1;";
+		var first = compiler(["Ext.hx" => ext, "Main.hx" => main]);
+		first.compile("Main");
+		var restarted = loaded([save(first, true)]);
+		var edited = ["Ext.hx" => ext, "Main.hx" => StringTools.replace(main, "other() + 1", "other() + 2")];
+		update(restarted, edited);
+		var result = restarted.compile("Main");
+		expect(run(result) == 8, "the body edit after a restart in a module using static extensions runs");
+		expect(result.metrics.retypedFunctions == 1,
+			'the body edit after a restart in a module using static extensions typed ${result.metrics.retypedFunctions} functions, where it types 1');
+		matchesFresh(restarted, result, edited, "the body edit after a restart in a module using static extensions");
 	}
 
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,
