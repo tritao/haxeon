@@ -650,6 +650,8 @@ class IrInlineEnumLowering {
 			var fn = functions[index], prev = prevFunctions[index];
 			if (fn == prev)
 				continue;
+			if (dirty.length >= 64)
+				return null;
 			if (fn.symbol.functionKey() != prev.symbol.functionKey()
 				|| !IrWalkTables.sameDeclaration(fn, prev)
 				|| sensitiveTypedNames.exists(fn.name))

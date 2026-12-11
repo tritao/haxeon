@@ -856,7 +856,7 @@ class IrFunctionStages {
 				stage.visits.readersOf(slot, facts);
 			}
 		}
-		if (!checks) {
+		if (part == null && !checks) {
 			var cachedSlots:Array<Int> = [];
 			cachedSlots.resize(count);
 			var reqIndices:Null<Array<Int>> = stage.hasRequests ? [] : null;

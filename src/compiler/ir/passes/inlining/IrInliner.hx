@@ -371,6 +371,7 @@ class IrInlineQueries {
 
 	// Incremental O(changed) fast-path state (maintained only when `keepSession && !checkReuse && instrument == null`).
 	public var fastReady = false;
+	public var reverseDepsReady = false;
 	public var fastInput:Array<IrFunction> = [];
 	public var fastOutput:Array<IrFunction> = [];
 	public var fastIdsByKey:Array<Int> = [];
@@ -386,9 +387,6 @@ class IrInlineQueries {
 	public var callersOfForm:Array<Null<Array<Int>>> = [];
 	public var callersOfCallee:Array<Null<Array<Int>>> = [];
 	public var callersOfSource:Array<Null<Array<Int>>> = [];
-	public var outFormDeps:Array<Null<Array<Int>>> = [];
-	public var outCalleeDeps:Array<Null<Array<Int>>> = [];
-	public var outSourceDeps:Array<Null<Array<Int>>> = [];
 	public var outImpure:Array<Bool> = [];
 	public var callersOfImpure:Array<Int> = [];
 
@@ -406,6 +404,7 @@ class IrInlineQueries {
 
 	public function clearFast():Void {
 		fastReady = false;
+		reverseDepsReady = false;
 		fastInput = [];
 		fastOutput = [];
 		fastIdsByKey = [];
@@ -419,14 +418,11 @@ class IrInlineQueries {
 		callersOfForm = [];
 		callersOfCallee = [];
 		callersOfSource = [];
-		outFormDeps = [];
-		outCalleeDeps = [];
-		outSourceDeps = [];
 		outImpure = [];
 		callersOfImpure = [];
 	}
 
-	static function addReverseEdge(table:Array<Null<Array<Int>>>, targetSlot:Int, callerId:Int):Void {
+	static function addReverseEdge(table:Array<Null<Array<Int>>>, targetSlot:Int, callerId:Int, ordered:Bool):Void {
 		if (targetSlot >= table.length)
 			table.resize(targetSlot + 1 + (targetSlot >> 1));
 		var list = table[targetSlot];
@@ -434,7 +430,10 @@ class IrInlineQueries {
 			table[targetSlot] = [callerId];
 			return;
 		}
-		if (list.indexOf(callerId) < 0)
+		var len = list.length;
+		if (len > 0 && list[len - 1] == callerId)
+			return;
+		if (ordered || list.indexOf(callerId) < 0)
 			list.push(callerId);
 	}
 
@@ -450,12 +449,6 @@ class IrInlineQueries {
 		callersOfForm = [];
 		callersOfCallee = [];
 		callersOfSource = [];
-		outFormDeps = [];
-		outFormDeps.resize(count);
-		outCalleeDeps = [];
-		outCalleeDeps.resize(count);
-		outSourceDeps = [];
-		outSourceDeps.resize(count);
 		outImpure = [];
 		outImpure.resize(count);
 		callersOfImpure = [];
@@ -468,75 +461,50 @@ class IrInlineQueries {
 		if (cCap > 0)
 			callersOfCallee.resize(cCap);
 		for (callerId in 0...count)
-			setCallerDeps(callerId, fastSlots[callerId], facts, sourceKind, impureKind);
+			addCallerDeps(callerId, fastSlots[callerId], facts, sourceKind, impureKind, true);
 	}
 
-	public function updateCallerDeps(callerId:Int, slot:Int, facts:Null<IrStageFacts>, sourceKind:Int,
+	public function removeCallerDeps(callerId:Int, slot:Int, facts:Null<IrStageFacts>, sourceKind:Int,
 			impureKind:Int):Void {
-		var oldForms = outFormDeps[callerId];
-		if (oldForms != null)
-			for (fSlot in oldForms)
-				removeReverseEdge(callersOfForm, fSlot, callerId);
-		var oldCallees = outCalleeDeps[callerId];
-		if (oldCallees != null)
-			for (cSlot in oldCallees)
-				removeReverseEdge(callersOfCallee, cSlot, callerId);
-		var oldSources = outSourceDeps[callerId];
-		if (oldSources != null)
-			for (sId in oldSources)
-				removeReverseEdge(callersOfSource, sId, callerId);
+		var formIdx = forms.index, calleeIdx = callees.index, factsIdx = facts == null ? -1 : facts.index;
+		var n = forms.readsMade(slot);
+		for (pos in 0...n) {
+			var read = forms.readMade(slot, pos), of = QueryRead.kind(read), target = QueryRead.key(read);
+			if (of == formIdx)
+				removeReverseEdge(callersOfForm, target, callerId);
+			else if (of == calleeIdx)
+				removeReverseEdge(callersOfCallee, target, callerId);
+			else if (facts != null && of == factsIdx && facts.kindOf(target) == sourceKind)
+				removeReverseEdge(callersOfSource, target, callerId);
+		}
 		if (outImpure[callerId]) {
 			outImpure[callerId] = false;
 			callersOfImpure.remove(callerId);
 		}
-		outFormDeps[callerId] = null;
-		outCalleeDeps[callerId] = null;
-		outSourceDeps[callerId] = null;
-		setCallerDeps(callerId, slot, facts, sourceKind, impureKind);
 	}
 
-	function setCallerDeps(callerId:Int, slot:Int, facts:Null<IrStageFacts>, sourceKind:Int, impureKind:Int):Void {
+	public function addCallerDeps(callerId:Int, slot:Int, facts:Null<IrStageFacts>, sourceKind:Int, impureKind:Int,
+			ordered:Bool):Void {
 		var formIdx = forms.index, calleeIdx = callees.index, factsIdx = facts == null ? -1 : facts.index;
 		var n = forms.readsMade(slot);
 		if (n == 0)
 			return;
-		var formList:Null<Array<Int>> = null;
-		var calleeList:Null<Array<Int>> = null;
-		var sourceList:Null<Array<Int>> = null;
 		for (pos in 0...n) {
 			var read = forms.readMade(slot, pos), of = QueryRead.kind(read), target = QueryRead.key(read);
-			if (of == formIdx) {
-				addReverseEdge(callersOfForm, target, callerId);
-				if (formList == null)
-					formList = [target];
-				else
-					formList.push(target);
-			} else if (of == calleeIdx) {
-				addReverseEdge(callersOfCallee, target, callerId);
-				if (calleeList == null)
-					calleeList = [target];
-				else
-					calleeList.push(target);
-			} else if (facts != null && of == factsIdx) {
+			if (of == formIdx)
+				addReverseEdge(callersOfForm, target, callerId, ordered);
+			else if (of == calleeIdx)
+				addReverseEdge(callersOfCallee, target, callerId, ordered);
+			else if (facts != null && of == factsIdx) {
 				var k = facts.kindOf(target);
-				if (k == sourceKind) {
-					addReverseEdge(callersOfSource, target, callerId);
-					if (sourceList == null)
-						sourceList = [target];
-					else
-						sourceList.push(target);
-				} else if (k == impureKind && !outImpure[callerId]) {
+				if (k == sourceKind)
+					addReverseEdge(callersOfSource, target, callerId, ordered);
+				else if (k == impureKind && !outImpure[callerId]) {
 					outImpure[callerId] = true;
 					callersOfImpure.push(callerId);
 				}
 			}
 		}
-		if (formList != null)
-			outFormDeps[callerId] = formList;
-		if (calleeList != null)
-			outCalleeDeps[callerId] = calleeList;
-		if (sourceList != null)
-			outSourceDeps[callerId] = sourceList;
 	}
 }
 
@@ -1257,7 +1225,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				if (inliner.memoizes) {
 					var editedBodies:Array<Null<IrBody>> = [];
 					editedBodies.resize(pendingIds.length);
-					compiler.core.Parallel.forEachWith(pendingIds.length, threads, () -> new IrPassScratch(),
+					compiler.core.Parallel.forEachWith(pendingIds.length, threads, () -> IrPassScratch.worker(),
 						(pos, scratch) -> {
 							var index = pendingIds[pos];
 							editedBodies[pos] = inliner.cleanUpUnfrozen(inputFunctions[index], pendingBodies[pos],
@@ -1269,7 +1237,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 							inliner.passScratch.bodyBuilder));
 					}
 				} else {
-					compiler.core.Parallel.forEachWith(pendingIds.length, threads, () -> new IrPassScratch(),
+					compiler.core.Parallel.forEachWith(pendingIds.length, threads, () -> IrPassScratch.worker(),
 						(pos, scratch) -> {
 							var index = pendingIds[pos];
 							results[index] = inliner.cleanUpWith(inputFunctions[index], pendingBodies[pos], null,
@@ -1349,7 +1317,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				inlinerQueries.fastEnums = program.enums.copy();
 				inlinerQueries.fastSettings = inliner.settings;
 				inlinerQueries.fastRollbacks = inlinerMemos.database.rollbacks;
-				inlinerQueries.buildReverseDeps(inputFunctions.length, inliner.facts, SOURCE, IMPURE);
+				inlinerQueries.reverseDepsReady = false;
+				inlinerQueries.callersOfForm = [];
+				inlinerQueries.callersOfCallee = [];
+				inlinerQueries.callersOfSource = [];
+				inlinerQueries.outImpure = [];
+				inlinerQueries.callersOfImpure = [];
 				inlinerQueries.fastReady = true;
 			} else {
 				inlinerQueries.clearFast();
@@ -1401,6 +1374,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 		var db = stageMemos.database;
 		var facts = stageMemos.stageFacts;
+		if (!queries.reverseDepsReady) {
+			queries.buildReverseDeps(count, facts, SOURCE, IMPURE);
+			queries.reverseDepsReady = true;
+		}
 		if (dirty.length == 0 && queries.callersOfImpure.length == 0) {
 			program.functions = queries.fastOutput.copy();
 			facts.markStageLive(db, STAGE);
@@ -1491,6 +1468,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (seeds.length == 1) {
 			var d = seeds[0], slot = slots[d], beforeRev = forms.valueChangedRevision(slot);
 			addPotential(d);
+			queries.removeCallerDeps(d, slot, facts, SOURCE, IMPURE);
 			inliner.finish(d);
 			if (forms.valueChangedRevision(slot) != beforeRev && slot < callersOfForm.length) {
 				var direct = callersOfForm[slot];
@@ -1507,6 +1485,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 								for (caller in nextList)
 									addPotential(caller);
 						}
+					}
+					for (idx in bfsStart...potentialIds.length) {
+						var cid = potentialIds[idx];
+						queries.removeCallerDeps(cid, slots[cid], facts, SOURCE, IMPURE);
 					}
 					for (idx in bfsStart...potentialIds.length)
 						inliner.finish(potentialIds[idx]);
@@ -1525,6 +1507,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 							addPotential(caller);
 				}
 			}
+			for (id in potentialIds)
+				queries.removeCallerDeps(id, slots[id], facts, SOURCE, IMPURE);
 			for (id in potentialIds)
 				inliner.finish(id);
 		}
@@ -1563,7 +1547,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			published[key] = result;
 			prevInput[id] = fn;
 			queries.fastOutput[id] = result;
-			queries.updateCallerDeps(id, slots[id], facts, SOURCE, IMPURE);
+			queries.addCallerDeps(id, slots[id], facts, SOURCE, IMPURE, false);
 		}
 		if (callees.hasGrown())
 			for (cSlot in calleeSlots)
@@ -2697,7 +2681,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	function finishColdOne(id:Int, worker:IrWaveWorker, resolved:IrMethodResolution,
 			prePackets:Map<String, Bool>, waveCallees:IrWaveCopyElisionCallees):Bool {
 		var source = functions[id].encodedBody(),
-			scratch = worker.scratch,
+			scratch = IrPassScratch.worker(),
 			canSkipInline = StringTools.startsWith(source.name, "__")
 				|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(source.name);
 		// Pre-scan original rows before mutating `source`: if any inlinable callee is not yet finished, defer to sequential pass.
@@ -2807,7 +2791,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 		if (!found && !IrCopyElision.hasCopiesBody(body))
 			return body;
-		var nextBlock = 0, expanded = false, scratch = worker.scratch;
+		var nextBlock = 0, expanded = false, scratch = IrPassScratch.worker();
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
@@ -3034,7 +3018,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	function finishMemoOne(id:Int, worker:IrMemoWaveWorker, resolved:IrMethodResolution,
 			prePackets:Map<String, Bool>):Null<IrMemoWaveResult> {
 		var source = functions[id].body,
-			scratch = worker.scratch,
+			scratch = IrPassScratch.worker(),
 			canSkipInline = StringTools.startsWith(source.name, "__")
 				|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntryOrAbi(source.name);
 		// Pre-scan original rows before mutating: if any candidate callee is not yet finished (or not decoded), defer.
@@ -3076,15 +3060,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var cleanedBody:Null<IrBody> = null;
 		if (!unchanged) {
 			if (looksInlinable(id) && fits(body)) {
-				formBody = body.edited ? compiler.ir.model.IrBodyBuilder.compact(body, scratch.bodyBuilder) : body;
+				formBody = (body.edited ? compiler.ir.model.IrBodyBuilder.compact(body,
+					scratch.bodyBuilder) : body.thaw(scratch.bodyBuilder)).freeze(false, scratch.bodyBuilder);
 				var beforeClean = body.edits;
 				cleanUpPasses(body, scratch);
 				if (body.edits != beforeClean)
-					cleanedBody = body.edited ? compiler.ir.model.IrBodyBuilder.compact(body,
-						scratch.bodyBuilder) : body;
+					cleanedBody = body.freeze(true, scratch.bodyBuilder);
 			} else {
 				cleanUpPasses(body, scratch);
-				cleanedBody = body.edited ? compiler.ir.model.IrBodyBuilder.compact(body, scratch.bodyBuilder) : body;
+				cleanedBody = body.freeze(true, scratch.bodyBuilder);
 			}
 		}
 		return worker.finishFunction(formBody, cleanedBody, unchanged);
@@ -3126,7 +3110,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 		if (!found && !IrCopyElision.hasCopiesBody(body))
 			return body;
-		var nextBlock = 0, expanded = false, scratch = worker.scratch;
+		var nextBlock = 0, expanded = false, scratch = IrPassScratch.worker();
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
@@ -3295,10 +3279,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var formBody = res.formBody;
 		var result:Null<IrBody> = if (res.unchanged)
 			source;
-		else if (formBody != null)
-			formBody.freeze(true, passScratch.bodyBuilder);
 		else
-			null;
+			formBody;
 		var form = result == null ? IrInlinedForm.NONE : IrInlinedForm.of(result);
 		queries.end(memos.database, slot, original.version, form, false);
 		done[id] = result;
@@ -3308,7 +3290,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (!res.unchanged) {
 			var cleaned = res.cleanedBody;
 			if (cleaned != null)
-				cleanedForms[id] = IrFunction.ofBody(cleaned.freeze(true, passScratch.bodyBuilder));
+				cleanedForms[id] = IrFunction.ofBody(cleaned);
 			else if (result != null)
 				cleanedForms[id] = IrFunction.ofBody(result);
 			else
@@ -3348,7 +3330,6 @@ private class IrMemoWaveResult {
 
 @:nullSafety(Strict)
 private class IrMemoWaveWorker {
-	public final scratch = new IrPassScratch();
 	public final table:IrObjectTable;
 	public final layout:IrInlineValueLayout;
 	public final madeRows:Array<Int> = [];
@@ -3505,7 +3486,6 @@ private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
 
 @:nullSafety(Strict)
 private class IrWaveWorker {
-	public final scratch = new IrPassScratch();
 	public final layout:IrInlineValueLayout;
 	public final madeRows:Array<Int> = [];
 	public final calleeValues:Array<Int> = [];

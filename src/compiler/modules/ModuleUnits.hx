@@ -204,23 +204,27 @@ class ModuleUnits {
 		return [for (name => unit in units) if (unit.typed != null) name];
 
 	/** Adds opened structure shapes of every unit not in `skip` into `target`. */
-	public function collectOpenedStructures(skip:Map<String, Bool>,
+	public function collectOpenedStructures(typedUnits:Map<String, Bool>, skip:Map<String, Bool>,
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, target:Map<String, Bool>):Void {
 		if (openedStructuresCount == 0)
 			return;
 		for (name => unit in units) {
-			if (skip.exists(name))
+			var opened = unit.openedStructures;
+			if (opened == null)
 				continue;
-			var typed = unit.typed;
-			if (typed != null && typed.origin != null && skip.exists(typed.origin))
-				continue;
-			var current = typedByName.get(name);
+			var typed = unit.typed,
+				current = typedByName.get(name);
 			if (current != null && current != typed)
 				continue;
-			var opened = unit.openedStructures;
-			if (opened != null)
-				for (shape in opened.keys())
-					target.set(shape, true);
+			if (current != null && typedUnits.exists(name))
+				continue;
+			if (current == null
+				&& (skip.exists(name)
+				|| typed != null && typed.origin != null && typed.originKind != FunctionOriginKind.Specialization
+				&& skip.exists(typed.origin)))
+				continue;
+			for (shape in opened.keys())
+				target.set(shape, true);
 		}
 	}
 

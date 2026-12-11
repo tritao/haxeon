@@ -373,6 +373,10 @@ class IrValueArrayProgramRewrite {
 			for (i in 0...program.functions.length) {
 				var fn = program.functions[i], prev = cache.functionsIn[i];
 				if (fn != prev) {
+					if (dirty != null && dirty.length >= 64) {
+						ok = false;
+						break;
+					}
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
 						|| cache.sensitiveNames.exists(fn.name)
 						|| !IrWalkTables.sameDeclaration(fn, prev)

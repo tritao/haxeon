@@ -315,6 +315,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			for (i in 0...functions.length) {
 				var fn = functions[i], prev = cached.functionsIn[i];
 				if (fn != prev) {
+					if (dirty != null && dirty.length >= 64) {
+						ok = false;
+						break;
+					}
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
 						|| cached.sensitiveNames.exists(fn.name)
 						|| (switch fn.kind {

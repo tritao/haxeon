@@ -35,13 +35,15 @@ private typedef ParallelRawClosure = {
 /** Per-function cache for `@:parallel` closure discovery across warm body edits. */
 class ParallelSafetyCache {
 	public var params:Null<Map<String, Array<Int>>> = null;
-	public final entries:Map<String, {source:TypedFunction, closures:Array<ParallelRawClosure>}> = [];
+	public final checkedSources:Map<String, TypedFunction> = [];
+	public final closuresByFn:Map<String, Array<ParallelRawClosure>> = [];
 
 	public function new() {}
 
 	public function clear():Void {
 		params = null;
-		entries.clear();
+		checkedSources.clear();
+		closuresByFn.clear();
 	}
 }
 
@@ -80,8 +82,6 @@ class ParallelSafetyChecker {
 	}
 
 	@:processWide("empty raw closure list shared by functions that pass no @:parallel closures")
-	static final NO_RAW_CLOSURES:Array<ParallelRawClosure> = [];
-
 	/** Computes and caches `@:parallel` declaration metadata on `semantic` (or builds it once for uncached AST checks). */
 	public static function metadataOf(ast:AstProgram):ParallelMetadata {
 		var parallelParams:Map<String, Array<Int>> = [];
@@ -242,15 +242,15 @@ class ParallelSafetyChecker {
 					if (index < arguments.length)
 						noteClosure(arguments[index]);
 		}
-		var cacheMap = cache == null ? null : cache.entries;
+		var checkedSources = cache == null ? null : cache.checkedSources,
+			closuresByFn = cache == null ? null : cache.closuresByFn;
 		for (fn in typed.functions) {
-			if (cacheMap != null) {
-				var known = cacheMap.get(fn.name);
-				if (known != null && known.source == fn) {
-					for (item in known.closures)
+			if (checkedSources != null && closuresByFn != null && checkedSources.get(fn.name) == fn) {
+				var knownClosures = closuresByFn.get(fn.name);
+				if (knownClosures != null)
+					for (item in knownClosures)
 						collected.push(item);
-					continue;
-				}
+				continue;
 			}
 			perFn = null;
 			var body = fn.body;
@@ -294,11 +294,16 @@ class ParallelSafetyChecker {
 					default:
 				});
 			}
-			var foundForFn = perFn == null ? NO_RAW_CLOSURES : perFn;
-			if (cacheMap != null)
-				cacheMap.set(fn.name, {source: fn, closures: foundForFn});
-			for (item in foundForFn)
-				collected.push(item);
+			if (checkedSources != null && closuresByFn != null) {
+				checkedSources.set(fn.name, fn);
+				if (perFn != null)
+					closuresByFn.set(fn.name, perFn);
+				else
+					closuresByFn.remove(fn.name);
+			}
+			if (perFn != null)
+				for (item in perFn)
+					collected.push(item);
 		}
 		return collected;
 	}

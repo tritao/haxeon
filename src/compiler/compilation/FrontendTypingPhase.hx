@@ -638,7 +638,7 @@ class FrontendTypingPhase {
 		for (name in names) {
 			var modState = context.state.modules.get(name);
 			if (modState != null && modState.units.anyOpenedStructures())
-				modState.units.collectOpenedStructures(skip, typedByName, raw);
+				modState.units.collectOpenedStructures(typedUnits, skip, typedByName, raw);
 		}
 		var openedParams:Null<Map<String, Bool>> = null,
 			paramPrefix = compiler.types.typing.ConversionResolver.TYPE_PARAM_PREFIX,
