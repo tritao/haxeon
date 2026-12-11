@@ -36,8 +36,9 @@ peak while the collection schedule stays the same:
 - dropping the canonical AST and the import cache with the syntax (they were held to the end): peak 1.82 GB, unchanged;
 - dropping the typed program right after the IR tables are assembled, so collection 2 frees it: peak 1.82 GB, unchanged.
 
-Collecting more often would lower the peak but is ruled out: one-shot compiles collect after every gigabyte on purpose
-(`ProcessMemory`). What lowers the peak without more collections is allocation the collector never sees: temporaries of a
+Collecting more often would lower the peak, at the cost of re-marking the live data each time: one-shot compiles collect
+at their phase boundaries and otherwise only after a fixed allocation (`ProcessMemory`). What lowers the peak without more
+collections is allocation the collector never sees: temporaries of a
 unit of work placed in pages of their own and recycled in bulk when the unit ends.
 
 ## Decision

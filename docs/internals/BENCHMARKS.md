@@ -93,9 +93,9 @@ names the dependency that is invalidating too much.
 
 ### What sets the compiler's peak memory
 
-A one-shot compile collects after every gigabyte allocated (`ProcessMemory`), so just before a collection the heap holds
-what the last collection kept plus a gigabyte since. The peak is that, at the collection where it is largest, plus pages the
-phases after it could not reuse. `scripts/peak-timeline.py` shows which collection it is and what the heap holds there:
+A one-shot compile collects at its phase boundaries and within a phase after every 384 MB allocated (`ProcessMemory`), so
+just before a collection the heap holds what the last collection kept plus what was allocated since. The peak is that, at the
+collection where it is largest, plus pages the phases after it could not reuse. `scripts/peak-timeline.py` shows which collection it is and what the heap holds there:
 
 ```sh
 H=out/sdk/bin/hl

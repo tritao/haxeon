@@ -6,7 +6,8 @@ import portable.Collector;
  * The garbage collector's policy for a compiler process, chosen by what the process is.
  *
  * A one-shot compile is short and keeps a large live heap until it exits, so the runtime's default trigger re-marks that heap
- * many times; it collects only after every gigabyte allocated instead, trading peak memory for far fewer collections.
+ * many times. It collects at its phase boundaries (`PhaseCollections`) and within a phase only after a fixed trigger: the
+ * peak follows that trigger, while below it the collections within the long phases multiply.
  *
  * A compile server keeps its session live across requests, so its memory is that session plus what a request allocates. It
  * collects once after each compile's response, off the edit's path, and during a request only once it has allocated a fixed
@@ -22,7 +23,7 @@ import portable.Collector;
  */
 class ProcessMemory {
 	static inline final MEGABYTE = 1024.0 * 1024.0;
-	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 1024.0 * MEGABYTE;
+	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 384.0 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 	static inline final LOW_MEMORY_MIN_TRIGGER_BYTES = 32.0 * MEGABYTE;
 

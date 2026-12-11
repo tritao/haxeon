@@ -8,10 +8,10 @@
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
 		"collections": {
-			"value": 5,
+			"value": 6,
 			"tolerance_abs": 1,
 			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary.",
-			"raise_reason": "A compile that keeps no session collects at every phase boundary, typing's end included: peak RSS falls about a quarter for the two collections added"
+			"raise_reason": "A one-shot compile collects within a phase after 384 MB allocated rather than 1 GB (ProcessMemory): one collection more for about a third less peak RSS"
 		},
 		"live_bytes_tables": {
 			"value": 131701146,
@@ -30,7 +30,7 @@
 			"raise_reason": "incremental HL section/manifest metadata and ADR 0040 closed-structure tables retained through backend (+3.1%)"
 		},
 		"peak_rss_bytes": {
-			"value": 1205526528,
+			"value": 818151424,
 			"tolerance": 0.08,
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly."
 		},
