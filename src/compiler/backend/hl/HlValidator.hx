@@ -163,15 +163,8 @@ class HlValidator {
 			throw new InternalError('Entry point ${code.entryPoint} is not a function');
 	}
 
-	static function validatorThreads():Int {
-		var configured = Sys.getEnv("HAXEON_IR_THREADS");
-		if (configured != null && configured.length > 0) {
-			var parsed = Std.parseInt(configured);
-			if (parsed != null && parsed >= 1)
-				return parsed;
-		}
-		return 4;
-	}
+	static function validatorThreads():Int
+		return compiler.core.Parallel.configuredThreads("HAXEON_IR_THREADS");
 
 	/**
 	 * Validates the code of the function at `position`, unless `cache` marked it validated. `labels` and `arena` are the

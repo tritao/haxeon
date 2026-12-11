@@ -368,7 +368,9 @@ def performance_cores():
 def measure(hl, compiler, tree, log_path):
     """Runs one compile of the frozen input at `tree`, from there as the CLI's compile without a server does; returns its
     metrics."""
-    env = dict(os.environ, HL_GC_MARK_SERIAL="1")
+    env = dict(os.environ, HL_GC_MARK_SERIAL="1",
+               HAXEON_IR_THREADS=os.environ.get("HAXEON_IR_THREADS", "4"),
+               HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"))
     skip = perf_unavailable()
     command, prefix = [hl, compiler] + frozen_request(tree), ""
     if skip is None:
@@ -414,7 +416,10 @@ BOUNDARIES = ["tables", "ir", "backend"]
 
 def measure_live(hl, compiler, tree, log_path):
     """Runs the compile again with a heap census at each phase boundary; returns the live bytes there."""
-    env = dict(os.environ, HL_GC_MARK_SERIAL="1", HAXEON_PEAK_CENSUS=",".join(f"{name}-end" for name in BOUNDARIES))
+    env = dict(os.environ, HL_GC_MARK_SERIAL="1",
+               HAXEON_IR_THREADS=os.environ.get("HAXEON_IR_THREADS", "4"),
+               HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"),
+               HAXEON_PEAK_CENSUS=",".join(f"{name}-end" for name in BOUNDARIES))
     with open(log_path, "w") as log:
         status = subprocess.run([hl, compiler] + frozen_request(tree), cwd=tree, env=env, stdout=log,
                                 stderr=subprocess.STDOUT).returncode
@@ -486,7 +491,9 @@ class CompileServer:
         arguments = arguments + [f"--query-store={store}"]
         self.tree, self.arguments, self.log_path, self.reports = tree, arguments, log_path, reports
         state = os.path.join(tree, "server.json")
-        env = dict(os.environ, HAXEON_COMPILER_IDLE_SECONDS="900")
+        env = dict(os.environ, HAXEON_COMPILER_IDLE_SECONDS="900",
+                   HAXEON_IR_THREADS=os.environ.get("HAXEON_IR_THREADS", "4"),
+                   HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"))
         if serial_mark:
             env["HL_GC_MARK_SERIAL"] = "1"
         if reports:
@@ -1036,6 +1043,8 @@ def measure_small_project_mode(out, mode, expected_server):
     fresh_project(project)
     haxeon = os.path.join(ROOT, "scripts", "haxeon")
     env = dict(os.environ, HAXEON_COMPILER_SESSION_DIR=session, HAXEON_DIGEST_STORE=store, HL_GC_MARK_SERIAL="1",
+               HAXEON_IR_THREADS=os.environ.get("HAXEON_IR_THREADS", "4"),
+               HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"),
                HAXEON_COMPILER_IDLE_SECONDS="1",
                PERF_GUARD_LOG=os.path.join(work, "command.log"), PERF_GUARD_WALL=os.path.join(work, "wall"),
                PERF_GUARD_SERVER=os.path.join(work, "server"), PERF_GUARD_PATH=os.environ.get("PATH", ""))

@@ -825,24 +825,8 @@ class HaxeonCli {
 	 * Logical processors of this machine, or null when they cannot be found out: NUMBER_OF_PROCESSORS on Windows (and wherever
 	 * it is set), otherwise `nproc`, or `sysctl` on macOS. Only called when `--jobs` is not given, as it may start a process.
 	 */
-	static function logicalProcessors():Null<Int> {
-		var windows = Std.parseInt(StringTools.trim(Std.string(Sys.getEnv("NUMBER_OF_PROCESSORS"))));
-		if (windows != null && windows > 0)
-			return windows;
-		if (Sys.systemName() == "Windows")
-			return null;
-		try {
-			var process = new sys.io.Process(Sys.systemName() == "Mac" ? "sysctl" : "nproc",
-				Sys.systemName() == "Mac" ? ["-n", "hw.logicalcpu"] : []),
-				output = StringTools.trim(process.stdout.readAll().toString()),
-				status = process.exitCode();
-			process.close();
-			var count = Std.parseInt(output);
-			if (status == 0 && count != null && count > 0)
-				return count;
-		} catch (_:Dynamic) {}
-		return null;
-	}
+	static function logicalProcessors():Null<Int>
+		return compiler.core.Parallel.logicalProcessors();
 
 	/** `haxeon ffi import|audit ...`: the C and C++ header importer and the cross-target C ABI auditor. */
 	static function ffi(arguments:Array<String>):Int {

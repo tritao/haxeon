@@ -57,6 +57,99 @@ class Parallel {
 	@:processWide("prevents nested parallel calls from deadlocking on the shared pool")
 	static var poolBusy = false;
 
+	@:processWide("caches the detected default thread count once per process")
+	static var cachedDefaultThreads = 0;
+
+	static inline final FALLBACK_THREADS = 4;
+	static inline final MAX_DEFAULT_THREADS = 8;
+	static inline final MAX_CONFIGURED_THREADS = 256;
+
+	/**
+	 * Default worker count for parallel compiler phases: scales with logical processors while avoiding oversubscription
+	 * on small VMs and HashLink GC/allocator contention past 8 threads (`1..4 -> cores`, `5..15 -> clamp(cores / 2, 4, 8)`,
+	 * `16+ -> 8`, unknown -> 4). Cached once per process.
+	 */
+	public static function defaultThreads():Int {
+		poolLock.acquire();
+		var cached = cachedDefaultThreads;
+		poolLock.release();
+		if (cached > 0)
+			return cached;
+		var computed = computeDefaultThreads(logicalProcessors());
+		poolLock.acquire();
+		if (cachedDefaultThreads <= 0)
+			cachedDefaultThreads = computed;
+		cached = cachedDefaultThreads;
+		poolLock.release();
+		return cached;
+	}
+
+	/** Worker count for a phase: parses `envVar` if set to a positive integer (clamped to `1..256`), otherwise `defaultThreads()`. */
+	public static function configuredThreads(envVar:String):Int {
+		var parsed = parsePositiveInt(Sys.getEnv(envVar));
+		if (parsed != null)
+			return parsed > MAX_CONFIGURED_THREADS ? MAX_CONFIGURED_THREADS : parsed;
+		return defaultThreads();
+	}
+
+	/** Maps a detected logical processor count (or `null` when unavailable) to the default worker thread count. */
+	public static function computeDefaultThreads(cores:Null<Int>):Int {
+		if (cores == null || cores <= 0)
+			return FALLBACK_THREADS;
+		if (cores <= FALLBACK_THREADS)
+			return cores;
+		var half = Std.int(cores / 2);
+		if (half < FALLBACK_THREADS)
+			return FALLBACK_THREADS;
+		return half > MAX_DEFAULT_THREADS ? MAX_DEFAULT_THREADS : half;
+	}
+
+	/**
+	 * Logical processors of this machine, or `null` when unavailable: reads `NUMBER_OF_PROCESSORS` on Windows (and
+	 * anywhere it is set), otherwise runs `sysctl -n hw.logicalcpu` on macOS or `nproc` on Linux.
+	 */
+	public static function logicalProcessors():Null<Int> {
+		var envCount = parsePositiveInt(Sys.getEnv("NUMBER_OF_PROCESSORS"));
+		if (envCount != null)
+			return envCount;
+		if (Sys.systemName() == "Windows")
+			return null;
+		var process:Null<sys.io.Process> = null;
+		try {
+			process = new sys.io.Process(Sys.systemName() == "Mac" ? "sysctl" : "nproc",
+				Sys.systemName() == "Mac" ? ["-n", "hw.logicalcpu"] : []);
+			var output = process.stdout.readAll().toString(),
+				status = process.exitCode();
+			process.close();
+			process = null;
+			if (status == 0)
+				return parsePositiveInt(output);
+		} catch (_:Dynamic) {
+			if (process != null)
+				try
+					process.close()
+				catch (_:Dynamic) {}
+		}
+		return null;
+	}
+
+	/** Parses a strictly decimal positive integer (rejecting trailing junk or overflow), or `null`. */
+	static function parsePositiveInt(raw:Null<String>):Null<Int> {
+		if (raw == null)
+			return null;
+		var text = StringTools.trim(raw);
+		if (text.length == 0 || text.length > 9)
+			return null;
+		var value = 0;
+		for (i in 0...text.length) {
+			var code = StringTools.fastCodeAt(text, i);
+			if (code < "0".code || code > "9".code)
+				return null;
+			value = value * 10 + (code - "0".code);
+		}
+		return value > 0 ? value : null;
+	}
+
 	static function dispatch(workerCount:Int, @:escaping run:() -> Void):Void {
 		poolLock.acquire();
 		if (poolBusy) {
