@@ -620,10 +620,10 @@ Waiting on the user:
 - **A lint rule for shared mutable statics,** generalizing the compiler's
   `CompilerStaticsMain` check.
 
-## Web app native packages
+## UI showcase as a web app
 
-Add Emscripten support to web app runners. Use `emcmake` and the generated
-`haxeon.cmake` to build the dependency graph into a native host module. Bundle
-that module and connect its exports, memory contract and callback table through
-`haxeon-host.js` for both Wasm targets. Migrate the UI package's per-app web build
-example once the runner can build it.
+Web apps build their native packages into their own host (docs/design/PROJECT_BUILDS.md, Web runner), and the showcase's
+host is made by the same `haxeon_add_web_host`. The showcase itself is not an app yet: its page (`web_shell.html`), guest
+(`showcase-wasm.sh`) and assets build through `packages/ui/tools/build-web.sh`. Give it `[app]` with a `web/` runner (its
+diagnostics C as the runner's host sources, its fonts in the page) and move the web tests, benchmark and site build onto
+`haxeon build --target wasm32`.

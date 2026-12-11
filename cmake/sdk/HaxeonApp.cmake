@@ -39,7 +39,10 @@ function(haxeon_add_native_packages)
   set(HAXEON_NATIVE_TARGETS ${_targets} PARENT_SCOPE)
 endfunction()
 
-if(ANDROID)
+if(EMSCRIPTEN)
+  include("${CMAKE_CURRENT_LIST_DIR}/HaxeonWebHost.cmake")
+endif()
+if(ANDROID OR EMSCRIPTEN)
   return()
 endif()
 

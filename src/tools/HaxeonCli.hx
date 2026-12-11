@@ -1288,6 +1288,8 @@ class HaxeonCli {
 				targetName,
 				"main.wasm"
 			]) : resolvePath(options.output, project.root);
+			if (webHost != null && app != null && !options.plan)
+				AppRunner.prepareWebHost(project, app, home, webHost, output, options.quiet);
 			if (options.quiet)
 				BuildOutput.capture();
 			var started = announceBuild(options, project, targetName, options.buildMode);
@@ -1314,7 +1316,7 @@ class HaxeonCli {
 			}
 			releaseQuietOutput(options, buildStatus != 0);
 			if (buildStatus == 0 && app != null && !options.plan && !options.compilerOnly)
-				output = AppRunner.bundleWeb(project, app, home, targetInfo, output, webHost);
+				output = AppRunner.bundleWeb(project, app, home, targetInfo, output, webHost, options.quiet);
 			reportBuilt(options, output, buildStatus, started);
 			if (buildStatus != 0 || command != Test)
 				return buildStatus;

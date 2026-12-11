@@ -59,8 +59,8 @@ function main() {
 	])
 		if (manifest.indexOf(text) < 0)
 			Script.fail('FAIL: the app manifest lacks $text:\n$manifest');
-	// Both web targets use the same page and the SDK loader.
-	var webSdk = Path.join([root, "out", "sdk", "platforms", "web", "ui"]);
+	// Both web targets use the same page, the SDK loader and the SDK's prebuilt native host, which has the UI's packages.
+	var webSdk = Path.join([root, "out", "sdk", "platforms", "web", "host"]);
 	for (target in FileSystem.exists(webSdk) ? ["wasm32", "wasm-gc"] : []) {
 		log = Path.join([work, target + ".log"]);
 		expectStatus(haxeon(["build", "--target", target], app, log), 0, log, 'building the $target web bundle');
@@ -70,8 +70,8 @@ function main() {
 			"haxeon-host.js",
 			"haxeon-build.js",
 			"main.wasm",
-			"ui/nativekit_ui_haxeon.wasm",
-			"ui/assets/IBMPlexSansArabic-Regular.ttf"
+			"host/host.js",
+			"host/host.wasm"
 		])
 			if (!FileSystem.exists(Path.join([bundle, file])))
 				Script.fail('FAIL: the web bundle lacks $file');

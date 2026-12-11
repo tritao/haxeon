@@ -41,7 +41,7 @@ if [[ ! -f "$artifact_dir/nativekit_ui_haxeon.html" ]]; then
     echo "Haxeon web artifact is missing. Run tools/build-web.sh first." >&2
     exit 1
 fi
-host_wasm_artifact="$artifact_dir/nativekit_ui_haxeon.wasm"
+host_wasm_artifact="$artifact_dir/host/host.wasm"
 guest_wasm_artifact="$artifact_dir/nativekit_ui_haxeon_guest.wasm"
 if [[ ! -f "$host_wasm_artifact" || ! -f "$guest_wasm_artifact" ]]; then
     echo "Haxeon WebAssembly artifact is missing. Run tools/build-web.sh first." >&2

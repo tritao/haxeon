@@ -250,17 +250,22 @@ var HaxeonWasmHost = (() => {
     return {instance, exports, unavailable: [...unavailable].sort()};
   }
 
+  /**
+   * The memory contract the Emscripten host keeps with the guest (cmake/sdk/HaxeonWebHost.cmake), read from its
+   * haxeon_memory_contract_* exports and checked: the host's heap below the guest's memory, which runs to the end of
+   * `hostMemory`, and the host's allocator inside its part.
+   */
   function emscriptenContract(Module, hostMemory) {
     const contract = {
-      version: Module["_nkui_haxeon_memory_contract_version"](),
-      pageSize: Module["_nkui_haxeon_memory_contract_page_size"](),
-      hostBase: Module["_nkui_haxeon_memory_contract_host_base"](),
-      hostLimit: Module["_nkui_haxeon_memory_contract_host_limit"](),
-      guestBase: Module["_nkui_haxeon_memory_contract_guest_base"](),
-      guestLimit: Module["_nkui_haxeon_memory_contract_guest_limit"](),
-      memorySize: Module["_nkui_haxeon_memory_contract_memory_size"]()
+      version: Module["_haxeon_memory_contract_version"](),
+      pageSize: Module["_haxeon_memory_contract_page_size"](),
+      hostBase: Module["_haxeon_memory_contract_host_base"](),
+      hostLimit: Module["_haxeon_memory_contract_host_limit"](),
+      guestBase: Module["_haxeon_memory_contract_guest_base"](),
+      guestLimit: Module["_haxeon_memory_contract_guest_limit"](),
+      memorySize: Module["_haxeon_memory_contract_memory_size"]()
     };
-    const status = Module["_nkui_haxeon_memory_contract_status"]();
+    const status = Module["_haxeon_memory_contract_status"]();
     if (contract.version !== 1)
       throw new Error("unsupported memory contract version " + contract.version);
     if (status !== 0)
@@ -328,7 +333,6 @@ var HaxeonWasmHost = (() => {
     requestAnimationFrame(advance);
   }
 
-  /** Loads the SDK's WebGL2 host and starts a managed app on its canvas. */
   /**
    * The page's launch arguments, from its query: `?name=value` is `--name=value`, and `?name` is `--name`, so a page
    * passes the switches a desktop launch takes on its command line.
@@ -337,6 +341,11 @@ var HaxeonWasmHost = (() => {
     return [...new URLSearchParams(search)].map(([name, value]) => value === "" ? `--${name}` : `--${name}=${value}`);
   }
 
+  /**
+   * Loads the page's native host (`host/host.js` and `host/host.wasm` beside the page: the SDK's prebuilt host or the one the
+   * app's web runner builds) and starts a managed app on `canvas`: the guest `module` instantiated against the host's memory,
+   * contract and exports, its main run, then its platform loop (runApp, which takes `callbacks`).
+   */
   async function mountApp(module, canvas, callbacks) {
     try {
       return await loadAndRun(module, canvas, callbacks);
@@ -347,13 +356,13 @@ var HaxeonWasmHost = (() => {
   }
 
   async function loadAndRun(module, canvas, callbacks) {
-    const hostUrl = new URL("./ui/nativekit_ui_haxeon.js", document.baseURI);
+    const hostUrl = new URL("./host/host.js", document.baseURI);
     let memory;
     const emscripten = await new Promise((resolve, reject) => {
       window.Module = {
         canvas,
         instantiateWasm(imports, receiveInstance) {
-          instantiateEmscripten(new URL("nativekit_ui_haxeon.wasm", hostUrl), imports)
+          instantiateEmscripten(new URL("host.wasm", hostUrl), imports)
             .then(result => {
               memory = result.memory;
               receiveInstance(result.instance);
@@ -365,7 +374,7 @@ var HaxeonWasmHost = (() => {
       };
       const script = document.createElement("script");
       script.src = hostUrl;
-      script.onerror = () => reject(new Error("Could not load the WebGL2 UI host"));
+      script.onerror = () => reject(new Error(`Could not load the app's native host (${hostUrl})`));
       document.head.append(script);
     });
     const contract = emscriptenContract(emscripten, memory);

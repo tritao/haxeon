@@ -390,10 +390,12 @@ add_custom_target(haxeon-sdk ALL
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c"
     "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c" "${HAXEON_SDK_DIR}/src"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonConfig.cmake"
-    "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonApp.cmake" "${_sdk_generated}/HaxeonConfigVersion.cmake" "${HAXEON_SDK_DIR}/cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonApp.cmake" "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonWebHost.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/sdk/haxeon_web_host.c" "${_sdk_generated}/HaxeonConfigVersion.cmake" "${HAXEON_SDK_DIR}/cmake"
   DEPENDS hlvm hlvm_aot haxeon_app ${_sdk_native_scripts} "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c"
     "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c" "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonConfig.cmake"
-    "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonApp.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonApp.cmake" "${CMAKE_SOURCE_DIR}/cmake/sdk/HaxeonWebHost.cmake"
+    "${CMAKE_SOURCE_DIR}/cmake/sdk/haxeon_web_host.c"
   COMMENT "Staging the Haxeon SDK in ${HAXEON_SDK_DIR}"
   VERBATIM
 )

@@ -13,7 +13,7 @@ wasm_target=${NATIVEKIT_HAXEON_TARGET:-wasm32}
 wasm_target_file=${wasm_target//-/_}
 entry=${NATIVEKIT_UI_WASM_ENTRY:-ShowcaseWeb}
 artifact=${NATIVEKIT_UI_WASM_ARTIFACT:-"$build_dir/nativekit_ui_showcase_${wasm_target_file}.wasm"}
-memory_contract=${NATIVEKIT_HAXEON_MEMORY_CONTRACT:-"$build_dir/nativekit_haxeon_memory_contract.json"}
+memory_contract=${NATIVEKIT_HAXEON_MEMORY_CONTRACT:-"$build_dir/host/haxeon_memory_contract.json"}
 exception_mode=${NATIVEKIT_HAXEON_EXCEPTION_MODE:-try-table}
 # development keeps what live editing patches through (haxeon.patch, gc.roots); a published build is release.
 build_mode=${NATIVEKIT_HAXEON_BUILD_MODE:-development}

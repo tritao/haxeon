@@ -573,7 +573,7 @@
       canvas,
       noInitialRun: false,
       instantiateWasm(imports, receiveInstance) {
-        HaxeonWasmHost.instantiateEmscripten("nativekit_ui_haxeon.wasm", imports, bytes => {
+        HaxeonWasmHost.instantiateEmscripten("host/host.wasm", imports, bytes => {
           benchmarkHostBytes = bytes.byteLength;
         }).then(({instance, memory}) => {
           hostMemory = memory;
@@ -599,6 +599,6 @@
       printErr(text) { console.error(text); }
     };
   </script>
-  <script src="nativekit_ui_haxeon.js"></script>
+  <script src="host/host.js"></script>
 </body>
 </html>
