@@ -1,0 +1,713 @@
+#pragma once
+
+// Private to the UI renderer's translation units: the implementation class and its state, the vertex
+// layouts its pipelines are built for, and the command emission every draw goes through. Emission,
+// stream reservation and draw_mesh stay inline here because every draw calls them.
+
+#include "ui_renderer.h"
+#include "compositor/render_plan.h"
+#include "render/frame_resources.h"
+#include "render/render_cost.h"
+#include "render/retained_geometry.h"
+
+#include "adapter_internal.h"
+#include "nativekit_gpu.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <span>
+#include <string>
+#include <type_traits>
+#include <unordered_map>
+#include <vector>
+
+namespace nkui {
+
+class UiRendererImpl final : public UiRenderer {
+  public:
+    explicit UiRendererImpl(nk_surface surface);
+    UiRendererImpl(nk_surface surface, const nk_surface_frame_target *frame_target,
+                   const UiStreamBufferConfig &streams = {});
+    ~UiRendererImpl() override;
+    bool initialize() override;
+    bool valid() const override;
+    bool lost() const override;
+    nkgpu_renderer gpuRenderer() const override;
+    bool beginFrame(bool record, const nk_surface_frame_target *frame_target) override;
+    bool encodePassCommands() override;
+    bool prepareCommands(const RenderPlan &, const FrameResources &, int, int) override;
+    bool preparedPass(std::size_t) const override;
+    bool drawPreparedPass(std::size_t, const PreparedCommandDraw &) override;
+    std::array<uint64_t, 3> geometryCacheStats() const override;
+    bool beginWindowPass(int width, int height, bool clear) override;
+    bool beginTargetPass(ResourceId target, int width, int height, bool load_existing) override;
+    bool beginEffectPass(ResourceId target, uint64_t cache_key, int width, int height,
+                         bool &cache_hit) override;
+    bool beginRasterPass(ResourceId target, uint64_t cache_key, int width, int height,
+                         bool &cache_hit) override;
+    bool beginSurfacePass(ResourceId target, const SurfaceDescriptor &description,
+                          bool load_existing) override;
+    bool drawSurfaceMesh(const SurfaceMeshView &mesh) override;
+    bool surfaceHasContent(ResourceId target) const override;
+    bool surfaceIsCurrent(ResourceId target, uint32_t generation,
+                          const SurfaceDescriptor &description) const override;
+    void markSurfaceCurrent(ResourceId target, uint32_t generation,
+                            const SurfaceDescriptor &description,
+                            std::weak_ptr<const void> owner) override;
+    bool setScissor(bool enabled, float x, float y, float width, float height) override;
+    bool drawPath(const PreparedPathData &path, uint32_t operation_index, float opacity) override;
+    bool drawPath(const PreparedPathData &path, uint32_t operation_index, const float transform[6],
+                  float opacity) override;
+    bool drawImage(const PreparedTexture &image, float x, float y, float width, float height,
+                   const float transform[6], float opacity) override;
+    bool drawBoxShadow(float x, float y, float width, float height, const float transform[6],
+                       float opacity, const BoxShadowDescriptor &shadow) override;
+    bool drawRectBorder(float x, float y, float width, float height, const float transform[6],
+                        float opacity, const RectBorderDescriptor &border) override;
+    bool uploadAtlases(TextEngine &engine, bool include_clean) override;
+    bool drawGlyphs(const PreparedGlyphs &glyphs, float opacity) override;
+    bool drawGlyphs(const PreparedGlyphs &glyphs, const float transform[6], float origin_x,
+                    float origin_y, float opacity) override;
+    bool compositeImage(ResourceId target, float x, float y, float width, float height,
+                        const float transform[6], float opacity,
+                        const std::array<float, 2> &source_uv_extent) override;
+    bool compositeImage(nk_graphics_image image, float x, float y, float width, float height,
+                        const float transform[6], float opacity,
+                        const std::array<float, 2> &source_uv_extent) override;
+    bool applyEffect(ResourceId source, const EffectDescriptor &effect) override;
+    bool applyEffectRegion(ResourceId source, const EffectDescriptor &effect, float x, float y,
+                           float width, float height) override;
+    bool applyCustomEffect(ResourceId source, const CustomEffectDescriptor &effect) override;
+    bool applyCustomEffectRegion(ResourceId source, const CustomEffectDescriptor &effect, float x,
+                                 float y, float width, float height) override;
+    bool registerCustomEffect(const CustomEffectRegistration &registration) override;
+    bool applyMask(ResourceId source, const MaskDescriptor &mask,
+                   const PreparedTexture *image) override;
+    bool endPass() override;
+    bool endFrame() override;
+    void abortFrame() override;
+    bool resourceLimited() const override;
+    UiRendererStats stats() const override;
+    const char *lastError() const override;
+
+    struct State;
+
+  private:
+    State *state_ = nullptr;
+};
+
+struct UiRendererImpl::State {
+    struct AtlasImage {
+        nkgpu_image image{};
+        int width = 0;
+        int height = 0;
+        AtlasTextureFormat format = AtlasTextureFormat::R8Mask;
+        uint8_t bytes_per_pixel = 0;
+        uint32_t generation = 0;
+        std::weak_ptr<const void> owner;
+        std::vector<uint8_t> pixels;
+    };
+
+    struct Target {
+        nkgpu_image color{};
+        nk_graphics_image image{};
+        int width = 0;
+        int height = 0;
+    };
+
+    struct TargetPoolKey {
+        int width = 0;
+        int height = 0;
+
+        bool operator==(const TargetPoolKey &other) const {
+            return width == other.width && height == other.height;
+        }
+    };
+
+    struct TargetPoolKeyHash {
+        size_t operator()(const TargetPoolKey &key) const {
+            const auto width = static_cast<size_t>(static_cast<uint32_t>(key.width));
+            const auto height = static_cast<size_t>(static_cast<uint32_t>(key.height));
+            return (width * size_t{0x9E3779B1u}) ^ (height + (width << 6) + (width >> 2));
+        }
+    };
+
+    /* A depth-stencil image of one extent, shared by every target of that extent. */
+    struct DepthScratch {
+        nkgpu_image image{};
+        uint64_t last_used_frame = 0;
+    };
+
+    struct EffectCacheEntry {
+        Target target;
+        uint64_t last_used_frame = 0;
+    };
+
+    struct TargetAlias {
+        bool raster = false;
+        uint64_t key = 0;
+    };
+
+    struct SurfaceState {
+        uint32_t generation = 0;
+        int width = 0;
+        int height = 0;
+        SurfacePixelFormat format = SurfacePixelFormat::Rgba8;
+        SurfaceAlphaMode alpha = SurfaceAlphaMode::Premultiplied;
+        SurfaceFilter filter = SurfaceFilter::Nearest;
+        SurfaceColorSpace color_space = SurfaceColorSpace::Linear;
+        /* The surface resource's lifetime, when its producer was bound with one. */
+        std::weak_ptr<const void> owner;
+        bool owned = false;
+    };
+
+    struct PaintImage {
+        nkgpu_image image{};
+        nkgpu_sampler sampler{};
+        uint32_t generation = 0;
+        uint64_t last_used_frame = 0;
+        uint64_t bytes = 0;
+        PreparedTextureType type = PreparedTextureType::Rgba;
+        PreparedImageFlags flags = PreparedImageFlags::None;
+    };
+
+    struct CustomEffect {
+        uint32_t registration_id = 0;
+        uint32_t parameter_components = 0;
+        uint32_t pass_count = 1;
+        uint32_t sampling_inputs = 1;
+        std::array<float, 4> ink_overflow{};
+        nkgpu_shader shader{};
+        nkgpu_pipeline pipeline{};
+    };
+
+    std::unique_ptr<RetainedGeometry> geometry;
+    /*
+     * A kept mesh as a batch draws it (ADR 0010, sections 6 and 7): its bindings, its interned uniforms, where its
+     * vertices and indices are, its scissor and the shift it is drawn with. `generic`, when not negative, names instead
+     * a command of its run that is drawn directly.
+     */
+    struct DrawMesh {
+        nkgpu_pipeline pipeline{};
+        nkgpu_sampler sampler{};
+        nkgpu_image image{};
+        std::size_t vertex_page = 0, index_page = 0;
+        uint32_t vertex_offset = 0, index_offset = 0, stride = 0, count = 0;
+        const uint32_t *indices = nullptr;
+        uint32_t vertex_block = 0, fragment_block = 0;
+        bool placed = false;
+        std::array<int32_t, 5> scissor{};
+        std::array<float, 2> shift{};
+        /* Which version of which kept mesh it is: the entry's serial and the mesh's place in it. */
+        uint64_t identity = 0;
+        int32_t generic = -1;
+    };
+    /*
+     * What a run draws, kept with the run's item (ADR 0010, section 7): a run's commands never change, so what it
+     * draws holds while the pass's size, the part of its anchor's offset within a pixel and the atlas images do. Its
+     * meshes are held, so none is evicted under it.
+     */
+    struct KeptRun {
+        bool valid = false;
+        std::array<float, 2> within{};
+        /* Per command, its kept mesh entry (null for one drawn directly) and the entry's version. */
+        std::vector<RetainedGeometry::Entry *> entries;
+        std::vector<uint64_t> serials;
+        /* What it draws in order, shifted beyond its anchor's whole pixels. */
+        std::vector<DrawMesh> meshes;
+    };
+    /* An item of a prepared pass: its run, or none for the pass's own commands, and what the run draws. */
+    struct ItemRecord {
+        std::shared_ptr<const RenderRun> run;
+        KeptRun kept;
+    };
+    /* Meshes drawn as one: from the one mesh's own indices, from indices kept in a page, or from indices streamed. */
+    struct Batch {
+        DrawMesh head;
+        uint32_t count = 0;
+        std::vector<uint32_t> streamed;
+    };
+    /* A step of a prepared pass: a batch, or a command drawn directly. */
+    struct Step {
+        uint32_t batch = UINT32_MAX;
+        const RenderCommand *command = nullptr;
+        std::array<float, 2> offset{};
+        uint32_t command_index = 0;
+    };
+    struct PreparedPass {
+        bool prepared = false;
+        std::vector<Step> steps;
+        std::vector<Batch> batches;
+        /* Its items as last prepared: the revision the plan gave them, with what they were made for. */
+        uint64_t revision = 0;
+        int width = 0, height = 0;
+        uint64_t atlas_epoch = 0;
+        std::vector<ItemRecord> records;
+    };
+    std::vector<PreparedPass> prepared_passes;
+    /*
+     * The batches of more than one mesh drawn in recent frames, by a hash of the meshes they join: one drawn the frame
+     * before is given indices kept in a page, so drawing it again uploads nothing.
+     */
+    struct KeptBatch {
+        std::vector<uint64_t> meshes;
+        RetainedGeometry::Range range{};
+        bool stored = false;
+        uint64_t used = 0;
+    };
+    std::unordered_map<uint64_t, KeptBatch> kept_batches;
+    /* Scratch kept across frames for gathering batches. */
+    struct BatchLink {
+        uint64_t identity;
+        uint32_t base, count;
+        const uint32_t *indices;
+    };
+    std::vector<BatchLink> batch_links;
+    std::vector<uint64_t> batch_identities;
+    std::vector<uint32_t> batch_indices;
+    std::vector<DrawMesh> draw_scratch;
+    std::vector<ItemRecord> next_records;
+    std::vector<DrawMesh> batch_members;
+    std::vector<uint8_t> placed_uniforms;
+    std::vector<GeometryMesh> *preparing = nullptr;
+    int prepare_width = 0, prepare_height = 0;
+    AtlasTextureKey prepare_atlas{};
+
+    nkgpu_renderer renderer{};
+    nkgpu_shader solid_shader{};
+    nkgpu_shader path_shader{};
+    nkgpu_shader alpha_glyph_shader{};
+    nkgpu_shader sdf_glyph_shader{};
+    nkgpu_shader color_glyph_shader{};
+    nkgpu_shader composite_shader{};
+    nkgpu_shader effect_shader{};
+    nkgpu_shader blur_shader{};
+    nkgpu_shader drop_shadow_shader{};
+    nkgpu_shader box_shadow_shader{};
+    nkgpu_shader mask_shader{};
+    nkgpu_shader surface_mesh_shader{};
+    nkgpu_pipeline solid_pipeline{};
+    nkgpu_pipeline fill_stencil_pipeline{};
+    nkgpu_pipeline fill_stencil_even_odd_pipeline{};
+    nkgpu_pipeline fill_cover_pipeline{};
+    nkgpu_pipeline path_pipeline{};
+    nkgpu_pipeline path_cover_pipeline{};
+    nkgpu_pipeline path_fringe_pipeline{};
+    nkgpu_pipeline alpha_glyph_pipeline{};
+    nkgpu_pipeline sdf_glyph_pipeline{};
+    nkgpu_pipeline color_glyph_pipeline{};
+    nkgpu_pipeline composite_pipeline{};
+    nkgpu_pipeline effect_pipeline{};
+    nkgpu_pipeline blur_pipeline{};
+    nkgpu_pipeline drop_shadow_pipeline{};
+    nkgpu_pipeline box_shadow_pipeline{};
+    nkgpu_pipeline mask_pipeline{};
+    nkgpu_pipeline surface_mesh_pipeline{};
+    nkgpu_sampler sampler{};
+    nkgpu_sampler glyph_sampler{};
+    nkgpu_sampler surface_sampler{};
+    nkgpu_sampler white_sampler{};
+    nkgpu_image white_image{};
+    nkgpu_buffer solid_vertices{};
+    nkgpu_buffer glyph_vertices{};
+    nkgpu_buffer composite_vertices{};
+    nkgpu_buffer surface_mesh_vertices{};
+    nkgpu_buffer indices{};
+    struct StreamPool {
+        nkgpu_buffer_usage usage = NKGPU_BUFFER_VERTEX;
+        uint32_t page_bytes = 0;
+        size_t cursor = 0;
+        /** Free bytes of the cursor page, once queried this frame; appends only advance it. */
+        uint64_t cursor_remaining = 0;
+        bool cursor_known = false;
+        std::vector<nkgpu_buffer> pages;
+    };
+    std::array<StreamPool, 5> streams;
+    UiStreamBufferConfig stream_config{};
+    uint64_t stream_bytes = 0;
+    bool resource_limited = false;
+    std::unordered_map<AtlasTextureKey, AtlasImage, AtlasTextureKeyHash> atlases;
+    /* Moves whenever an atlas image comes or goes, so what was looked up in `atlases` before is known to be stale. */
+    uint64_t atlas_epoch = 1;
+    std::unordered_map<uint32_t, Target> targets;
+    /*
+     * Depth and stencil contents never outlive a pass (begin_target_pass clears and discards them), so targets keep only
+     * their color image and borrow depth by extent.
+     */
+    std::unordered_map<TargetPoolKey, DepthScratch, TargetPoolKeyHash> depth_scratch;
+    std::unordered_map<TargetPoolKey, std::vector<Target>, TargetPoolKeyHash> transient_target_pool;
+    uint64_t transient_target_pool_hits = 0;
+    uint64_t transient_target_pool_misses = 0;
+    std::unordered_map<uint64_t, EffectCacheEntry> effect_cache;
+    std::unordered_map<uint64_t, EffectCacheEntry> raster_cache;
+    std::unordered_map<uint32_t, TargetAlias> target_aliases;
+    uint64_t effect_cache_hits = 0;
+    uint64_t effect_cache_misses = 0;
+    uint64_t raster_cache_hits = 0;
+    uint64_t raster_cache_misses = 0;
+    uint64_t frame_serial = 0;
+    std::unordered_map<uint32_t, SurfaceState> surfaces;
+    std::unordered_map<const PreparedPathData *, std::unordered_map<PreparedImageToken, PaintImage>>
+        paint_images;
+    std::unordered_map<uint32_t, PaintImage> images;
+    std::unordered_map<uint32_t, CustomEffect> custom_effects;
+    std::unordered_map<const TextEngine *, TextEngineStats> text_stats;
+    UiRendererStats stats{};
+    std::string error;
+    nk_surface surface = 0;
+    nk_graphics_api graphics_api = 0;
+    nk_graphics_device device_identity{};
+    int width = 0;
+    int height = 0;
+    bool initialized = false;
+    bool in_frame = false;
+    bool in_pass = false;
+    /* The scissor last emitted in this pass, so an equal one is not emitted again between batches. */
+    bool scissor_known = false;
+    std::array<int32_t, 5> scissor{};
+    /* Sealed-submission recording for the frame in progress. */
+    nkgpu_batch batch{};
+    bool recording = false;
+    bool encoding_pass = false;
+    std::vector<uint8_t> record_commands;
+    nk_surface_frame_target frame_target{};
+    bool has_frame_target = false;
+};
+
+namespace ui_renderer_detail {
+
+struct TextureVertex {
+    float x;
+    float y;
+    float u;
+    float v;
+};
+
+struct SolidVertex {
+    float x;
+    float y;
+};
+
+struct PathVertex {
+    float x;
+    float y;
+    float u;
+    float v;
+};
+
+inline bool fail(UiRendererImpl::State &state, const char *message) {
+    state.error = message;
+    return false;
+}
+
+inline bool gpu_result(UiRendererImpl::State &state, nkgpu_result result) {
+    if (result == NKGPU_OK)
+        return true;
+    state.error = nkgpu_last_error();
+    if (state.error.empty())
+        state.error = "NativeKit GPU operation failed";
+    return false;
+}
+
+/*
+ * Command emission. A recorded frame collects packed command records in place
+ * of applying them, and nkgpu_batch_append_command() validates and retains
+ * every record when the pass closes. Nothing here touches GPU state, which is
+ * what lets a frame be recorded while resources are still created eagerly.
+ */
+// Grows the stream once per record and returns its bytes for the caller to fill.
+inline uint8_t *append_bytes(std::vector<uint8_t> &bytes, std::size_t size) {
+    const std::size_t offset = bytes.size();
+    bytes.resize(offset + size);
+    return bytes.data() + offset;
+}
+
+inline uint8_t *write_u32(uint8_t *out, uint32_t value) {
+    std::memcpy(out, &value, sizeof(value));
+    return out + sizeof(value);
+}
+
+inline void append_record(std::vector<uint8_t> &bytes, uint32_t opcode,
+                   std::initializer_list<uint32_t> payload) {
+    const auto size = static_cast<uint32_t>(8 + payload.size() * sizeof(uint32_t));
+    uint8_t *out = write_u32(write_u32(append_bytes(bytes, size), opcode), size);
+    for (const uint32_t word : payload)
+        out = write_u32(out, word);
+}
+
+inline std::vector<uint8_t> &command_bytes(UiRendererImpl::State &state) { return state.record_commands; }
+
+inline bool emit_pipeline(UiRendererImpl::State &state, nkgpu_pipeline pipeline) {
+    if (state.recording || state.encoding_pass) {
+        append_record(command_bytes(state), NKGPU_COMMAND_APPLY_PIPELINE, {pipeline.id});
+        return true;
+    }
+    return gpu_result(state, nkgpu_apply_pipeline(state.renderer, pipeline));
+}
+
+inline bool emit_vertex_buffer(UiRendererImpl::State &state, uint32_t slot, nkgpu_buffer buffer,
+                        uint32_t offset) {
+    if (state.recording || state.encoding_pass) {
+        append_record(command_bytes(state), NKGPU_COMMAND_APPLY_VERTEX_BUFFER,
+                      {slot, buffer.id, offset});
+        return true;
+    }
+    return gpu_result(state, nkgpu_apply_vertex_buffer(state.renderer, slot, buffer, offset));
+}
+
+inline bool emit_index_buffer(UiRendererImpl::State &state, nkgpu_buffer buffer, uint32_t offset) {
+    if (state.recording || state.encoding_pass) {
+        append_record(command_bytes(state), NKGPU_COMMAND_APPLY_INDEX_BUFFER, {buffer.id, offset});
+        return true;
+    }
+    return gpu_result(state, nkgpu_apply_index_buffer(state.renderer, buffer, offset));
+}
+
+inline bool emit_image(UiRendererImpl::State &state, uint32_t slot, nkgpu_image image) {
+    if (state.recording || state.encoding_pass) {
+        append_record(command_bytes(state), NKGPU_COMMAND_APPLY_IMAGE, {slot, image.id});
+        return true;
+    }
+    return gpu_result(state, nkgpu_apply_image(state.renderer, slot, image));
+}
+
+inline bool emit_graphics_image(UiRendererImpl::State &state, uint32_t slot, nk_graphics_image image) {
+    if (state.recording || state.encoding_pass) {
+        append_record(command_bytes(state), NKGPU_COMMAND_APPLY_GRAPHICS_IMAGE, {slot, image.id});
+        return true;
+    }
+    return gpu_result(state, nkgpu_apply_graphics_image(state.renderer, slot, image));
+}
+
+inline bool emit_sampler(UiRendererImpl::State &state, uint32_t slot, nkgpu_sampler sampler) {
+    if (state.recording || state.encoding_pass) {
+        append_record(command_bytes(state), NKGPU_COMMAND_APPLY_SAMPLER, {slot, sampler.id});
+        return true;
+    }
+    return gpu_result(state, nkgpu_apply_sampler(state.renderer, slot, sampler));
+}
+
+inline bool emit_uniforms(UiRendererImpl::State &state, uint32_t slot, const uint8_t *data,
+                   uint32_t size) {
+    if (state.recording || state.encoding_pass) {
+        uint8_t *out = append_bytes(command_bytes(state), 8 + 8 + size);
+        out = write_u32(out, NKGPU_COMMAND_APPLY_UNIFORMS);
+        out = write_u32(out, 8 + 8 + size);
+        out = write_u32(write_u32(out, slot), size);
+        if (size) std::memcpy(out, data, size);
+        return true;
+    }
+    return gpu_result(state, nkgpu_apply_uniform_data(state.renderer, slot, data, size));
+}
+
+inline bool emit_scissor(UiRendererImpl::State &state, uint32_t enabled, int32_t x, int32_t y,
+                  int32_t width, int32_t height) {
+    const std::array<int32_t, 5> scissor{static_cast<int32_t>(enabled), x, y, width, height};
+    if (state.scissor_known && state.scissor == scissor) return true;
+    state.scissor_known = true;
+    state.scissor = scissor;
+    if (state.recording || state.encoding_pass) {
+        append_record(command_bytes(state), NKGPU_COMMAND_APPLY_SCISSOR,
+                      {enabled, static_cast<uint32_t>(x), static_cast<uint32_t>(y),
+                       static_cast<uint32_t>(width), static_cast<uint32_t>(height)});
+        return true;
+    }
+    return gpu_result(state, nkgpu_apply_scissor(state.renderer, enabled, x, y, width, height));
+}
+
+inline bool emit_draw(UiRendererImpl::State &state, uint32_t base, uint32_t count, uint32_t instances) {
+    if (render_cost_enabled()) ++render_cost_draw_count();
+    if (state.recording || state.encoding_pass) {
+        append_record(command_bytes(state), NKGPU_COMMAND_DRAW, {base, count, instances});
+        return true;
+    }
+    return gpu_result(state, nkgpu_draw(state.renderer, base, count, instances));
+}
+
+inline bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t bytes,
+                    nkgpu_buffer &selected);
+
+inline bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t bytes,
+                    nkgpu_buffer &selected) {
+    for (auto &pool : state.streams) {
+        if (pool.pages.empty() || pool.pages.front().id != base.id)
+            continue;
+        const uint64_t aligned = (uint64_t{bytes} + 3) & ~uint64_t{3};
+        // Sokol rewinds a stream page lazily on its first append of a frame and then advances it
+        // by each 4-byte-aligned append. Only this renderer appends to its pages, so one query
+        // per page and frame is enough; later reservations subtract their aligned size.
+        while (pool.cursor < pool.pages.size()) {
+            if (!pool.cursor_known) {
+                nkgpu_stream_buffer_info info{};
+                if (!gpu_result(state, nkgpu_buffer_get_stream_info(
+                        state.renderer, pool.pages[pool.cursor], &info)))
+                    return false;
+                pool.cursor_remaining = info.remaining;
+                pool.cursor_known = true;
+            }
+            if (aligned <= pool.cursor_remaining) {
+                selected = pool.pages[pool.cursor];
+                pool.cursor_remaining -= aligned;
+                return true;
+            }
+            ++pool.cursor;
+            pool.cursor_known = false;
+        }
+        const uint64_t capacity = std::max<uint64_t>(pool.page_bytes, aligned);
+        if (capacity > uint64_t{INT32_MAX} ||
+            capacity > state.stream_config.memory_budget_bytes - state.stream_bytes -
+                (state.geometry ? state.geometry->size_bytes() : 0)) {
+            state.resource_limited = true;
+            return fail(state, "UI stream buffer memory budget exceeded");
+        }
+        nkgpu_buffer page{};
+        const auto result = nkgpu_buffer_create_stream(state.renderer,
+            static_cast<uint32_t>(capacity), pool.usage, &page);
+        if (result == NKGPU_ERROR_OUT_OF_MEMORY)
+            state.resource_limited = true;
+        if (!gpu_result(state, result))
+            return false;
+        pool.pages.push_back(page);
+        pool.cursor_remaining = capacity - aligned;
+        pool.cursor_known = true;
+        state.stream_bytes += capacity;
+        ++state.stats.gpu_resources;
+        selected = page;
+        return true;
+    }
+    return fail(state, "unknown UI stream buffer");
+}
+
+inline constexpr std::array<uint32_t, 6> kQuadIndices{0, 1, 2, 0, 2, 3};
+
+/** Streams one mesh; `vertices` is any contiguous range, so fixed quads stay on the stack. */
+template <class Vertices>
+bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
+               const Vertices &vertices, std::span<const uint32_t> indices,
+               const void *fragment_uniforms, size_t fragment_uniform_size, nkgpu_image image = {},
+               nkgpu_sampler sampler = {}, nkgpu_buffer vertex_buffer = {},
+               nk_graphics_image external_image = {}, const void *vertex_uniforms = nullptr,
+               size_t vertex_uniform_size = 0, nkgpu_image second_image = {},
+               nkgpu_sampler second_sampler = {}, nk_graphics_image second_external_image = {}) {
+    using Vertex = std::remove_cvref_t<decltype(*std::data(vertices))>;
+    if (std::empty(vertices) || indices.empty())
+        return true;
+    if ((!state.in_pass && !state.preparing) || indices.size() > UINT32_MAX || std::size(vertices) > UINT32_MAX)
+        return fail(state, "invalid UI mesh or pass state");
+    if (state.preparing) {
+        GeometryMesh mesh;
+        mesh.pipeline = pipeline; mesh.sampler = sampler; mesh.image = image;
+        mesh.atlas = state.prepare_atlas; mesh.stride = sizeof(Vertex);
+        const auto *data = reinterpret_cast<const uint8_t *>(std::data(vertices));
+        mesh.vertices.assign(data, data + std::size(vertices) * sizeof(Vertex));
+        mesh.indices.assign(indices.begin(), indices.end());
+        if (fragment_uniform_size) {
+            const auto *data = static_cast<const uint8_t *>(fragment_uniforms);
+            mesh.fragment_uniforms.assign(data, data + fragment_uniform_size);
+        }
+        const std::array<float, 4> viewport{static_cast<float>(state.prepare_width),
+                                          static_cast<float>(state.prepare_height), 0, 0};
+        const auto *uniforms = static_cast<const uint8_t *>(vertex_uniforms ? vertex_uniforms : viewport.data());
+        const auto size = vertex_uniforms ? vertex_uniform_size : sizeof(viewport);
+        mesh.vertex_uniforms.assign(uniforms, uniforms + size);
+        mesh.placed = !vertex_uniforms;
+        state.preparing->push_back(std::move(mesh));
+        return true;
+    }
+    auto *cost = render_cost_mesh_probe();
+    double cost_started = cost ? render_cost_time() : 0;
+    const auto mark = [&](std::size_t phase) {
+        if (!cost) return;
+        const auto now = render_cost_time();
+        cost->add(phase, now - cost_started);
+        cost_started = now;
+    };
+    uint32_t vertex_offset = 0;
+    uint32_t index_offset = 0;
+    const size_t vertex_bytes = std::size(vertices) * sizeof(Vertex);
+    const size_t index_bytes = indices.size() * sizeof(uint32_t);
+    nkgpu_buffer vertices_page{}, indices_page{};
+    if (vertex_bytes > UINT32_MAX || index_bytes > UINT32_MAX)
+        return fail(state, "UI mesh exceeds the GPU address range");
+    // Reserve both uploads before changing either cursor. Recorded commands retain
+    // the selected handles, so rolling to a new page never invalidates prior draws.
+    if (!reserve_stream(state, vertex_buffer.id ? vertex_buffer : state.solid_vertices,
+                        static_cast<uint32_t>(vertex_bytes), vertices_page) ||
+        !reserve_stream(state, state.indices, static_cast<uint32_t>(index_bytes), indices_page))
+        return false;
+    mark(0);
+    if (!gpu_result(state, nkgpu_buffer_append(state.renderer, vertices_page,
+                        reinterpret_cast<const uint8_t *>(std::data(vertices)),
+                        static_cast<uint32_t>(vertex_bytes), &vertex_offset)) ||
+        !gpu_result(state, nkgpu_buffer_append(state.renderer, indices_page,
+                        reinterpret_cast<const uint8_t *>(indices.data()),
+                        static_cast<uint32_t>(index_bytes), &index_offset)))
+        return false;
+    mark(1);
+    if (!emit_pipeline(state, pipeline) ||
+        !emit_vertex_buffer(state, 0, vertices_page, vertex_offset) ||
+        !emit_index_buffer(state, indices_page, index_offset))
+        return false;
+    if (!state.encoding_pass) ++state.stats.pipeline_changes;
+    if ((image.id && !emit_image(state, 0, image)) ||
+        (!image.id && external_image.id && !emit_graphics_image(state, 0, external_image)) ||
+        (sampler.id && !emit_sampler(state, 0, sampler)) ||
+        (second_image.id && !emit_image(state, 1, second_image)) ||
+        (!second_image.id && second_external_image.id &&
+         !emit_graphics_image(state, 1, second_external_image)) ||
+        (second_sampler.id && !emit_sampler(state, 1, second_sampler)))
+        return false;
+    if (!state.encoding_pass) ++state.stats.binding_changes;
+    mark(2);
+    const std::array<float, 4> viewport = {static_cast<float>(state.width),
+                                           static_cast<float>(state.height), 0.0f, 0.0f};
+    const void *vertex_data = vertex_uniforms ? vertex_uniforms : viewport.data();
+    const size_t vertex_size = vertex_uniforms ? vertex_uniform_size : sizeof(viewport);
+    if (!emit_uniforms(state, 0, reinterpret_cast<const uint8_t *>(vertex_data),
+                       static_cast<uint32_t>(vertex_size)))
+        return false;
+    if (fragment_uniforms &&
+        !emit_uniforms(state, 1, static_cast<const uint8_t *>(fragment_uniforms),
+                       static_cast<uint32_t>(fragment_uniform_size)))
+        return false;
+    mark(3);
+    if (!emit_draw(state, 0, static_cast<uint32_t>(indices.size()), 1))
+        return false;
+    mark(4);
+    ++state.stats.draws;
+    state.stats.transient_bytes += vertex_bytes + index_bytes;
+    return true;
+}
+
+// Shared between the renderer's units; each is defined in the unit named above it.
+
+// ui_renderer_passes.cpp
+size_t pooled_transient_target_count(const UiRendererImpl::State &state);
+uint64_t pooled_transient_target_bytes(const UiRendererImpl::State &state);
+void trim_surfaces(UiRendererImpl::State &state);
+void recycle_transient_targets(UiRendererImpl::State &state);
+uint64_t cached_effect_bytes(const UiRendererImpl::State &state);
+uint64_t cached_raster_bytes(const UiRendererImpl::State &state);
+void destroy_cached_effect(UiRendererImpl::State &state,
+                           UiRendererImpl::State::EffectCacheEntry &entry);
+UiRendererImpl::State::Target *resolve_target(UiRendererImpl::State &state, ResourceId id);
+void trim_depth_scratch(UiRendererImpl::State &state);
+uint64_t cache_resources(const UiRendererImpl::State &state);
+
+// ui_renderer_draw.cpp
+bool scissor_rect(bool enabled, float x, float y, float width, float height, std::array<int32_t, 5> &out);
+bool upload_texture(UiRendererImpl::State &state, const PreparedTexture &source,
+                    UiRendererImpl::State::PaintImage &image);
+void trim_image_cache(UiRendererImpl::State &state);
+
+// ui_renderer_glyphs.cpp
+void trim_atlas_cache(UiRendererImpl::State &state);
+
+} // namespace ui_renderer_detail
+
+} // namespace nkui
