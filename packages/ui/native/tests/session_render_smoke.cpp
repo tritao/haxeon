@@ -41,25 +41,9 @@
 
 namespace {
 
-void write_u32(std::vector<uint8_t> &bytes, std::size_t offset, uint32_t value) {
-    std::memcpy(bytes.data() + offset, &value, sizeof(value));
-}
+using fixture::Scene;
 
-void write_i32(std::vector<uint8_t> &bytes, std::size_t offset, int32_t value) {
-    std::memcpy(bytes.data() + offset, &value, sizeof(value));
-}
-
-void write_float(std::vector<uint8_t> &bytes, std::size_t offset, float value) {
-    std::memcpy(bytes.data() + offset, &value, sizeof(value));
-}
-
-void write_color(std::vector<uint8_t> &bytes, std::size_t offset, float red, float green,
-                 float blue, float alpha) {
-    write_float(bytes, offset, red);
-    write_float(bytes, offset + 4, green);
-    write_float(bytes, offset + 8, blue);
-    write_float(bytes, offset + 12, alpha);
-}
+void color(nkui_color &out, float red, float green, float blue, float alpha) { out = {red, green, blue, alpha}; }
 
 template <class T> void append_bytes(std::vector<uint8_t> &bytes, const T &value) {
     const std::size_t offset = bytes.size();
@@ -67,69 +51,37 @@ template <class T> void append_bytes(std::vector<uint8_t> &bytes, const T &value
     std::memcpy(bytes.data() + offset, &value, sizeof(value));
 }
 
-std::vector<uint8_t> transaction(float width, float height) {
-    constexpr uint32_t node_count = 3;
-    constexpr std::size_t string_offset =
-        NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * node_count;
-    const char text[] = "Press";
-    std::vector<uint8_t> bytes(string_offset + sizeof(text) - 1);
-    write_u32(bytes, 0, NKUI_LAYOUT_TRANSACTION_VERSION);
-    write_u32(bytes, 4, node_count);
-    write_u32(bytes, 8, NKUI_LAYOUT_NODE_RECORD_BYTES);
-    write_u32(bytes, 12, static_cast<uint32_t>(string_offset));
+/* A visible record with revisions and an identity transform. */
+nkui_layout_scene_node retained_record(uint32_t id, int32_t parent, nkui_layout_visual_kind kind) {
+    nkui_layout_scene_node record{};
+    record.id = id;
+    record.parent = parent;
+    record.visual_kind = kind;
+    record.flags = NKUI_LAYOUT_NODE_VISIBLE;
+    record.content_revision = record.geometry_revision = record.composite_revision = 1;
+    record.transform.a = 1.0f;
+    record.transform.d = 1.0f;
+    record.font_size = 16.0f;
+    return record;
+}
 
-    for (uint32_t index = 0; index < node_count; ++index) {
-        const auto revision_offset = NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + static_cast<std::size_t>(index) * NKUI_LAYOUT_NODE_RECORD_BYTES;
-        write_u32(bytes, revision_offset + NKUI_LAYOUT_NODE_CONTENT_REVISION_OFFSET, 1);
-        write_u32(bytes, revision_offset + NKUI_LAYOUT_NODE_GEOMETRY_REVISION_OFFSET, 1);
-        write_u32(bytes, revision_offset + NKUI_LAYOUT_NODE_COMPOSITE_REVISION_OFFSET, 1);
-        const std::size_t offset = NKUI_LAYOUT_TRANSACTION_HEADER_BYTES +
-                                   static_cast<std::size_t>(index) * NKUI_LAYOUT_NODE_RECORD_BYTES;
-        write_float(bytes, offset + NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET, 1.0f);
-        write_float(bytes, offset + NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET, 1.0f);
-        write_u32(bytes, offset + NKUI_LAYOUT_NODE_FLAGS_OFFSET, NKUI_LAYOUT_NODE_VISIBLE);
-    }
-
-    const auto record = [&](uint32_t index) {
-        return NKUI_LAYOUT_TRANSACTION_HEADER_BYTES +
-               static_cast<std::size_t>(index) * NKUI_LAYOUT_NODE_RECORD_BYTES;
-    };
-
-    // Root box painted with a solid background.
-    write_u32(bytes, record(0) + NKUI_LAYOUT_NODE_ID_OFFSET, 1);
-    write_i32(bytes, record(0) + NKUI_LAYOUT_NODE_PARENT_OFFSET, -1);
-    write_u32(bytes, record(0) + NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, NKUI_LAYOUT_VISUAL_BOX);
-    fixture::place(bytes.data() + record(0), 0.0f, 0.0f, width, height);
-    write_color(bytes, record(0) + NKUI_LAYOUT_NODE_BACKGROUND_OFFSET, 0.1f, 0.1f, 0.1f, 1.0f);
-    write_float(bytes, record(0) + NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, 16.0f);
-    write_u32(bytes, record(0) + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET,
-              static_cast<uint32_t>(string_offset));
-
-    // Button child with an offset box and background.
-    write_u32(bytes, record(1) + NKUI_LAYOUT_NODE_ID_OFFSET, 2);
-    write_i32(bytes, record(1) + NKUI_LAYOUT_NODE_PARENT_OFFSET, 0);
-    write_u32(bytes, record(1) + NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, NKUI_LAYOUT_VISUAL_BOX);
-    fixture::place(bytes.data() + record(1), 0.0f, 0.0f, 160.0f, 64.0f);
-    write_float(bytes, record(1) + NKUI_LAYOUT_NODE_TRANSFORM_TX_OFFSET, 12.0f);
-    write_float(bytes, record(1) + NKUI_LAYOUT_NODE_TRANSFORM_TY_OFFSET, 20.0f);
-    write_color(bytes, record(1) + NKUI_LAYOUT_NODE_BACKGROUND_OFFSET, 0.2f, 0.5f, 0.9f, 1.0f);
-    write_float(bytes, record(1) + NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, 16.0f);
-    write_u32(bytes, record(1) + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET,
-              static_cast<uint32_t>(string_offset));
-
-    // Text child.
-    write_u32(bytes, record(2) + NKUI_LAYOUT_NODE_ID_OFFSET, 3);
-    write_i32(bytes, record(2) + NKUI_LAYOUT_NODE_PARENT_OFFSET, 1);
-    write_u32(bytes, record(2) + NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, NKUI_LAYOUT_VISUAL_TEXT);
-    fixture::place(bytes.data() + record(2), 0.0f, 0.0f, 54.0f, 23.0f, 54.0f, 18.0f);
-    write_u32(bytes, record(2) + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET,
-              static_cast<uint32_t>(string_offset));
-    write_u32(bytes, record(2) + NKUI_LAYOUT_NODE_TEXT_LENGTH_OFFSET, sizeof(text) - 1);
-    write_color(bytes, record(2) + NKUI_LAYOUT_NODE_TEXT_COLOR_OFFSET, 1.0f, 1.0f, 1.0f, 1.0f);
-    write_float(bytes, record(2) + NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, 18.0f);
-
-    std::memcpy(bytes.data() + string_offset, text, sizeof(text) - 1);
-    return bytes;
+Scene transaction(float width, float height) {
+    Scene scene;
+    // Root box painted with a solid background; a button child with an offset box and background; a text child.
+    scene.nodes = {retained_record(1, -1, NKUI_LAYOUT_VISUAL_BOX), retained_record(2, 0, NKUI_LAYOUT_VISUAL_BOX),
+                   retained_record(3, 1, NKUI_LAYOUT_VISUAL_TEXT)};
+    auto &root = scene.nodes[0], &button = scene.nodes[1], &label = scene.nodes[2];
+    fixture::place(root, 0.0f, 0.0f, width, height);
+    color(root.background, 0.1f, 0.1f, 0.1f, 1.0f);
+    fixture::place(button, 0.0f, 0.0f, 160.0f, 64.0f);
+    button.transform.tx = 12.0f;
+    button.transform.ty = 20.0f;
+    color(button.background, 0.2f, 0.5f, 0.9f, 1.0f);
+    fixture::place(label, 0.0f, 0.0f, 54.0f, 23.0f, 54.0f, 18.0f);
+    color(label.text_color, 1.0f, 1.0f, 1.0f, 1.0f);
+    label.font_size = 18.0f;
+    fixture::set_text(scene, 2, "Press");
+    return scene;
 }
 
 
@@ -145,63 +97,47 @@ struct TestNode {
     bool floating = false;
 };
 
-/* Writes `node` as a record at `record`, its text at `text_offset` of the packet. */
-void write_node(uint8_t *record, const TestNode &node, uint32_t text_offset) {
-    std::vector<uint8_t> bytes(NKUI_LAYOUT_NODE_RECORD_BYTES);
-    write_u32(bytes, NKUI_LAYOUT_NODE_CONTENT_REVISION_OFFSET, 1);
-    write_u32(bytes, NKUI_LAYOUT_NODE_GEOMETRY_REVISION_OFFSET, 1);
-    write_u32(bytes, NKUI_LAYOUT_NODE_COMPOSITE_REVISION_OFFSET, 1);
-    write_float(bytes, NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET, 1.0f);
-    write_float(bytes, NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET, 1.0f);
-    write_float(bytes, NKUI_LAYOUT_NODE_TRANSFORM_TX_OFFSET, node.tx);
-    write_float(bytes, NKUI_LAYOUT_NODE_TRANSFORM_TY_OFFSET, node.ty);
-    write_u32(bytes, NKUI_LAYOUT_NODE_FLAGS_OFFSET,
-              NKUI_LAYOUT_NODE_VISIBLE | (node.floating ? NKUI_LAYOUT_NODE_FLOATING : 0u));
-    write_u32(bytes, NKUI_LAYOUT_NODE_ID_OFFSET, node.id);
-    write_i32(bytes, NKUI_LAYOUT_NODE_PARENT_OFFSET, node.parent);
-    write_i32(bytes, NKUI_LAYOUT_NODE_Z_INDEX_OFFSET, node.z_index);
-    write_float(bytes, NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, 18.0f);
-    write_u32(bytes, NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, text_offset);
+/* `node`'s record, its text at `text_offset`. */
+nkui_layout_scene_node node_record(const TestNode &node, uint32_t text_offset) {
+    auto record = retained_record(node.id, node.parent, node.text.empty() ? NKUI_LAYOUT_VISUAL_BOX
+                                                                          : NKUI_LAYOUT_VISUAL_TEXT);
+    record.transform.tx = node.tx;
+    record.transform.ty = node.ty;
+    record.flags = NKUI_LAYOUT_NODE_VISIBLE | (node.floating ? NKUI_LAYOUT_NODE_FLOATING : 0u);
+    record.z_index = node.z_index;
+    record.font_size = 18.0f;
+    record.text_offset = text_offset;
     if (node.text.empty()) {
-        write_u32(bytes, NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, NKUI_LAYOUT_VISUAL_BOX);
-        fixture::place(bytes.data(), node.x, node.y, node.width, node.height);
-        if (node.background)
-            write_color(bytes, NKUI_LAYOUT_NODE_BACKGROUND_OFFSET, 0.1f, 0.1f, 0.1f, 1.0f);
+        fixture::place(record, node.x, node.y, node.width, node.height);
+        if (node.background) color(record.background, 0.1f, 0.1f, 0.1f, 1.0f);
     } else {
-        write_u32(bytes, NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, NKUI_LAYOUT_VISUAL_TEXT);
-        fixture::place(bytes.data(), node.x, node.y, node.width, node.height, node.width, 18.0f);
-        write_u32(bytes, NKUI_LAYOUT_NODE_TEXT_LENGTH_OFFSET, static_cast<uint32_t>(node.text.size()));
-        write_color(bytes, NKUI_LAYOUT_NODE_TEXT_COLOR_OFFSET, 1.0f, 1.0f, 1.0f, 1.0f);
+        fixture::place(record, node.x, node.y, node.width, node.height, node.width, 18.0f);
+        record.text_length = static_cast<uint32_t>(node.text.size());
+        color(record.text_color, 1.0f, 1.0f, 1.0f, 1.0f);
     }
-    std::memcpy(record, bytes.data(), bytes.size());
+    return record;
 }
 
-/* A full transaction of `nodes`, in tree order, with where each paints published. */
-std::vector<uint8_t> full_transaction(const std::vector<TestNode> &nodes) {
-    const std::size_t strings = NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * nodes.size();
-    std::vector<uint8_t> bytes(strings);
-    write_u32(bytes, 0, NKUI_LAYOUT_TRANSACTION_VERSION);
-    write_u32(bytes, 4, static_cast<uint32_t>(nodes.size()));
-    write_u32(bytes, 8, NKUI_LAYOUT_NODE_RECORD_BYTES);
-    write_u32(bytes, 12, static_cast<uint32_t>(strings));
-    for (std::size_t index = 0; index < nodes.size(); ++index) {
-        const auto at = static_cast<uint32_t>(bytes.size());
-        bytes.insert(bytes.end(), nodes[index].text.begin(), nodes[index].text.end());
-        write_node(bytes.data() + NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * index,
-                   nodes[index], at);
+/* A full scene of `nodes`, in tree order, with where each paints published. */
+Scene full_transaction(const std::vector<TestNode> &nodes) {
+    Scene scene;
+    for (const auto &node : nodes) {
+        scene.nodes.push_back(node_record(node, static_cast<uint32_t>(scene.text.size())));
+        scene.text += node.text;
     }
-    fixture::publish_paint(bytes.data());
-    return bytes;
+    fixture::publish_paint(scene);
+    return scene;
 }
 
 /*
- * A patch setting the records of `nodes` at `changed`, as published in the full transaction of `nodes`, and the child
- * lists of the parents in `lists`.
+ * A patch setting the records of `nodes` at `changed`, as published in the full scene of `nodes`, and the child lists
+ * of the parents in `lists`.
  */
-std::vector<uint8_t> patch(const std::vector<TestNode> &nodes, const std::vector<std::size_t> &changed,
-                           const std::vector<uint32_t> &lists = {}) {
+Scene patch(const std::vector<TestNode> &nodes, const std::vector<std::size_t> &changed,
+            const std::vector<uint32_t> &lists = {}) {
     const auto full = full_transaction(nodes);
-    std::vector<uint32_t> words;
+    Scene scene;
+    scene.kind = NKUI_LAYOUT_SCENE_PATCH;
     for (const uint32_t parent : lists) {
         std::vector<uint32_t> children;
         int32_t parent_index = -1;
@@ -209,31 +145,17 @@ std::vector<uint8_t> patch(const std::vector<TestNode> &nodes, const std::vector
             if (nodes[index].id == parent) parent_index = static_cast<int32_t>(index);
         for (const auto &node : nodes)
             if (node.parent == parent_index) children.push_back(node.id);
-        words.push_back(parent);
-        words.push_back(static_cast<uint32_t>(children.size()));
-        words.insert(words.end(), children.begin(), children.end());
+        scene.children.push_back(parent);
+        scene.children.push_back(static_cast<uint32_t>(children.size()));
+        scene.children.insert(scene.children.end(), children.begin(), children.end());
     }
-    const std::size_t records = NKUI_LAYOUT_PATCH_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * changed.size();
-    const std::size_t strings = records + words.size() * sizeof(uint32_t);
-    std::vector<uint8_t> bytes(strings);
-    write_u32(bytes, 0, NKUI_LAYOUT_PATCH_VERSION);
-    write_u32(bytes, 4, static_cast<uint32_t>(changed.size()));
-    write_u32(bytes, 8, NKUI_LAYOUT_NODE_RECORD_BYTES);
-    write_u32(bytes, 12, static_cast<uint32_t>(strings));
-    write_u32(bytes, 16, 0);
-    write_u32(bytes, 20, static_cast<uint32_t>(words.size()));
-    write_u32(bytes, 24, static_cast<uint32_t>(nodes.size()));
-    for (std::size_t slot = 0; slot < changed.size(); ++slot) {
-        const std::size_t index = changed[slot];
-        uint8_t *record = bytes.data() + NKUI_LAYOUT_PATCH_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * slot;
-        std::memcpy(record, full.data() + NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * index,
-                    NKUI_LAYOUT_NODE_RECORD_BYTES);
-        uint32_t text_offset = static_cast<uint32_t>(bytes.size());
-        std::memcpy(record + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, &text_offset, sizeof(text_offset));
-        bytes.insert(bytes.end(), nodes[index].text.begin(), nodes[index].text.end());
+    scene.final_count = static_cast<uint32_t>(nodes.size());
+    for (const std::size_t index : changed) {
+        scene.nodes.push_back(full.nodes[index]);
+        scene.nodes.back().text_offset = static_cast<uint32_t>(scene.text.size());
+        scene.text += nodes[index].text;
     }
-    std::memcpy(bytes.data() + records, words.data(), words.size() * sizeof(uint32_t));
-    return bytes;
+    return scene;
 }
 
 /*
@@ -256,9 +178,8 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
             nkui_layout_session_set_font_collection(session, fonts) != NKUI_OK)
             return 81;
         int result = 0;
-        for (const auto &bytes : steps) {
-            if (nkui_layout_session_submit(session, bytes.data(), static_cast<uint32_t>(bytes.size()), &frame) !=
-                NKUI_OK) {
+        for (const auto &scene : steps) {
+            if (fixture::commit(session, scene, &frame) != NKUI_OK) {
                 result = 82;
                 break;
             }
@@ -283,7 +204,7 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
         {4, 0, 0, 0, 120, 40, 10.0f, 80.0f},
         {5, 3, 0, 0, 54, 23, 0, 0, 0, "Kept"},
     };
-    std::vector<std::vector<uint8_t>> steps{full_transaction(anchors), patch(anchors, {})};
+    std::vector<Scene> steps{full_transaction(anchors), patch(anchors, {})};
     for (const float ty : {20.25f, 21.25f, 21.25f}) {
         anchors[1].ty = ty;
         steps.push_back(patch(anchors, {1}));
@@ -319,19 +240,18 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
             {2, 0, 0, 0, 120, 40, 10.0f, 20.0f},
             {3, 1, 0, 0, 54, 23, 0, 0, 0, "Kept"},
         };
-        std::vector<std::vector<uint8_t>> frames{full_transaction(stepped), patch(stepped, {})};
+        std::vector<Scene> frames{full_transaction(stepped), patch(stepped, {})};
         for (const float ty : {21.0f, 22.0f}) {
             stepped[1].ty = ty;
             frames.push_back(patch(stepped, {1}));
         }
         int result = 0;
-        for (const auto &bytes : frames) {
+        for (const auto &scene : frames) {
             nk_surface_frame frame = NK_INVALID_HANDLE;
             nk_surface_frame_target target{};
             target.struct_size = sizeof(target);
             nk_surface_frame_step step{};
-            if (nkui_layout_session_submit(session, bytes.data(), static_cast<uint32_t>(bytes.size()), &frame_input) !=
-                    NKUI_OK ||
+            if (fixture::commit(session, scene, &frame_input) != NKUI_OK ||
                 nk_surface_acquire_frame(surface, &frame, &target) != NK_OK ||
                 nkui_frame_step_layout(renderer, session, frame, &frame_info, 0, &step) != NKUI_OK ||
                 nk_surface_frame_submit(frame, &step, 1) != NK_OK) {
@@ -407,8 +327,7 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         transaction(framebuffer_width / pixel_scale, framebuffer_height / pixel_scale);
     nkui_layout_frame_input frame{sizeof(frame), framebuffer_width / pixel_scale,
                                   framebuffer_height / pixel_scale, 1.0f / 60.0f};
-    const nkui_result submit_result = fixture::submit_published(
-        session, bytes.data(), static_cast<uint32_t>(bytes.size()), &frame);
+    const nkui_result submit_result = fixture::submit_published(session, bytes, &frame);
     if (submit_result != NKUI_OK) {
         std::fprintf(stderr, "session submit returned %d\n", static_cast<int>(submit_result));
         result = 11;
@@ -469,11 +388,9 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
      * subtree. It must not force the subtree to be rasterized again. */
     if (!result) {
         auto moved = bytes;
-        const std::size_t root_record = NKUI_LAYOUT_TRANSACTION_HEADER_BYTES;
-        write_float(moved, root_record + NKUI_LAYOUT_NODE_TRANSFORM_TX_OFFSET, 32.0f);
-        write_float(moved, root_record + NKUI_LAYOUT_NODE_TRANSFORM_TY_OFFSET, 16.0f);
-        if (fixture::submit_published(session, moved.data(), static_cast<uint32_t>(moved.size()),
-                                       &frame) != NKUI_OK ||
+        moved.nodes[0].transform.tx = 32.0f;
+        moved.nodes[0].transform.ty = 16.0f;
+        if (fixture::submit_published(session, moved, &frame) != NKUI_OK ||
             nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) !=
                 NKUI_OK ||
             nkui_renderer_get_stats(renderer, &root_cache_moved) != NKUI_OK ||
@@ -485,8 +402,7 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
     }
 
     if (!result &&
-        fixture::submit_published(session, bytes.data(), static_cast<uint32_t>(bytes.size()),
-                                   &frame) != NKUI_OK)
+        fixture::submit_published(session, bytes, &frame) != NKUI_OK)
         result = 19;
 
     if (!result &&
@@ -539,12 +455,9 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
      * content reaches the node's bounds.
      */
     if (!result) {
-        constexpr std::size_t second_record =
-            NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES;
         auto custom_tree =
             transaction(framebuffer_width / pixel_scale, framebuffer_height / pixel_scale);
-        write_u32(custom_tree, second_record + NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET,
-                  NKUI_LAYOUT_VISUAL_CUSTOM);
+        custom_tree.nodes[1].visual_kind = NKUI_LAYOUT_VISUAL_CUSTOM;
 
         const nkui_path_element rectangle[] = {
             {NKUI_PATH_MOVE_TO, {0.0f, 0.0f}},
@@ -583,9 +496,7 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             if (nkui_display_list_submit(custom_list, custom_commands.data(),
                                          static_cast<uint32_t>(custom_commands.size())) !=
                     NKUI_OK ||
-                fixture::submit_published(session, custom_tree.data(),
-                                           static_cast<uint32_t>(custom_tree.size()),
-                                           &frame) != NKUI_OK ||
+                fixture::submit_published(session, custom_tree, &frame) != NKUI_OK ||
                 nkui_layout_session_set_custom_paint(session, 2, custom_list) != NKUI_OK ||
                 nkui_layout_session_set_cache_policy(session, 2, NKUI_LAYOUT_CACHE_RASTER) !=
                     NKUI_OK)
@@ -750,13 +661,11 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         }
         if (!result) {
             // custom_tree's node index 2 is the "Press" label rendered white
-            // (transaction()'s own NKUI_LAYOUT_NODE_TEXT_COLOR_OFFSET). It is
+            // (transaction()'s own text_color). It is
             // still a normal child of the reused custom node and would
             // overlap the sampled region, so hide it for this sub-test.
             auto text_tree = custom_tree;
-            constexpr std::size_t third_record =
-                NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + 2 * NKUI_LAYOUT_NODE_RECORD_BYTES;
-            write_u32(text_tree, third_record + NKUI_LAYOUT_NODE_FLAGS_OFFSET, 0);
+            text_tree.nodes[2].flags = 0;
             std::vector<uint8_t> text_commands;
             append_bytes(text_commands,
                         nkui_transform_command{{NKUI_COMMAND_SET_TRANSFORM, NKUI_COMMAND_VERSION,
@@ -768,9 +677,7 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
                                                text_layout, 0.0f, 0.0f, 0.0f, 0.0f});
             if (nkui_display_list_submit(text_list, text_commands.data(),
                                          static_cast<uint32_t>(text_commands.size())) != NKUI_OK ||
-                fixture::submit_published(session, text_tree.data(),
-                                           static_cast<uint32_t>(text_tree.size()),
-                                           &frame) != NKUI_OK ||
+                fixture::submit_published(session, text_tree, &frame) != NKUI_OK ||
                 nkui_layout_session_set_custom_paint(session, 2, text_list) != NKUI_OK ||
                 nkui_layout_session_set_cache_policy(session, 2, NKUI_LAYOUT_CACHE_RASTER) !=
                     NKUI_OK)
@@ -1182,17 +1089,17 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         for (float zoom : {1.0f, 1.1f, 1.2f, 1.25f, 1.4f, 1.5f, 1.75f, 2.0f, 2.25f, 0.9f, 1.0f}) {
             if (result) break;
             auto tree = transaction(framebuffer_width / zoom, framebuffer_height / zoom);
-            const size_t node = NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES;
-            write_u32(tree, node + NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, NKUI_LAYOUT_VISUAL_CUSTOM);
-            fixture::place(tree.data() + node, 0.0f, 0.0f, 50.4f, 32.6f);
-            write_float(tree, node + NKUI_LAYOUT_NODE_TRANSFORM_TX_OFFSET, 8.2f);
-            write_float(tree, node + NKUI_LAYOUT_NODE_TRANSFORM_TY_OFFSET, 8.3f);
-            write_u32(tree, node + NKUI_LAYOUT_NODE_RECORD_BYTES + NKUI_LAYOUT_NODE_FLAGS_OFFSET, 0);
+            auto &node = tree.nodes[1];
+            node.visual_kind = NKUI_LAYOUT_VISUAL_CUSTOM;
+            fixture::place(node, 0.0f, 0.0f, 50.4f, 32.6f);
+            node.transform.tx = 8.2f;
+            node.transform.ty = 8.3f;
+            tree.nodes[2].flags = 0;
             const nkui_layout_frame_input input{sizeof(input), framebuffer_width / zoom,
                                                 framebuffer_height / zoom, 0};
             const nkui_frame_info info{sizeof(info), framebuffer_width / zoom, framebuffer_height / zoom,
                                        framebuffer_width, framebuffer_height, zoom};
-            const auto submitted = fixture::submit_published(session, tree.data(), tree.size(), &input);
+            const auto submitted = fixture::submit_published(session, tree, &input);
             const auto painted = nkui_layout_session_set_custom_paint(session, 2, border_list);
             const auto composited = nkui_layout_session_set_custom_paint_composite(session, 2, composite_list);
             const auto rendered = nkui_layout_session_render_frame(renderer, session, surface, &info, 0);
@@ -1273,13 +1180,9 @@ static int run_composite_test(nk_window window, nk_surface surface, int width, i
                                        framebuffer_width, framebuffer_height, scale};
             auto tree = transaction(layout.width, layout.height);
             // The composite test needs only boxes and can run without loading fonts.
-            tree.resize(NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + 2 * NKUI_LAYOUT_NODE_RECORD_BYTES);
-            write_u32(tree, 4, 2);
-            write_u32(tree, 12, tree.size());
-            for (uint32_t node = 0; node < 2; ++node)
-                write_u32(tree, NKUI_LAYOUT_TRANSACTION_HEADER_BYTES +
-                    node * NKUI_LAYOUT_NODE_RECORD_BYTES + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, tree.size());
-            if (fixture::submit_published(session, tree.data(), tree.size(), &layout) != NKUI_OK ||
+            tree.nodes.resize(2);
+            tree.text.clear();
+            if (fixture::submit_published(session, tree, &layout) != NKUI_OK ||
                 nkui_frame_step_layout(ui, session, frame, &info, 1, &steps[1]) != NKUI_OK)
                 return 113;
             if (fail_ui_step) {

@@ -6,7 +6,6 @@ import haxeon.ui.style.EffectChain;
 import haxeon.ui.style.StyleBuilder;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleValue;
-import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
 
 function main():Int {
 	// Discrete properties carry no interpolation function; continuous properties retain it.
@@ -67,13 +66,12 @@ function main():Int {
 	// The computed style is already resolved: it goes through the node's setter, not the constructor's LayoutStyle.
 	var node = new LayoutNode(1, LayoutVisualKind.Box);
 	node.style = style;
-	var bytes = LayoutTransaction.encode(node);
-	var record = NativeKitUIConstants.NKUI_LAYOUT_TRANSACTION_HEADER_BYTES;
+	LayoutTransaction.check(node);
 	// Absolute positioning is the node record's flag 1 << 1.
-	if ((bytes.getInt32(record + NativeKitUIConstants.NKUI_LAYOUT_NODE_FLAGS_OFFSET) & 2) == 0) return 5;
+	if ((LayoutTransaction.inputFlags(node) & 2) == 0) return 5;
 	var invalid = new LayoutStyle();
 	invalid.width = LayoutAxis.fixed(-1);
 	var rejected = false;
-	try LayoutTransaction.encode(new LayoutNode(2, LayoutVisualKind.Box, invalid)) catch (_:Dynamic) rejected = true;
+	try LayoutTransaction.check(new LayoutNode(2, LayoutVisualKind.Box, invalid)) catch (_:Dynamic) rejected = true;
 	return rejected ? 42 : 6;
 }

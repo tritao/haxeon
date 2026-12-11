@@ -93,12 +93,14 @@ commands at the node's marker so custom drawing shares the same transforms, clip
 order as boxes, text, and images. `ScrollController` owns scroll offsets and input; layout only
 clips.
 
-The C layout bridge uses a versioned transaction with fixed node records of
-`NKUI_LAYOUT_NODE_RECORD_BYTES` bytes and a 16 MiB transaction bound. Node
-capacity grows with submitted data rather than imposing a small framework node
-limit. Resolved geometry is returned as one dynamically sized snapshot. The
-bridge validates record sizes, transaction bounds, text ranges, IDs, and
-geometry before replacing the submitted snapshot. Each record is a scene record:
+The C layout bridge is a scene store the session owns: a header, fixed
+`nkui_layout_scene_node` records, a word array for a patch's removed IDs and
+child lists, and the records' UTF-8 text. Haxe reserves room with
+`nkui_layout_session_reserve_scene`, writes the records in place through the
+store's span, and commits them with `nkui_layout_session_commit`; nothing is
+encoded or copied between them. Capacity grows with the tree up to a 64 MiB
+bound. The session validates the header, counts, text ranges, IDs, and geometry
+before replacing its tree. Each record is a scene record:
 how the node paints and where the solver placed it; no layout input reaches
 NativeKit. Text is measured for layout with `nkui_layout_session_measure_text`,
 on the session's fonts.

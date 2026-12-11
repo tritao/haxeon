@@ -355,7 +355,7 @@
     }
 
     function hostApiCategory(name) {
-      if (name === "nkui_layout_session_submit") return "layout_submission";
+      if (name === "nkui_layout_session_commit") return "layout_submission";
       if (name.startsWith("nkui_text_layout_") || name.startsWith("nkui_font_collection_")) return "text_layout_and_shaping";
       if (name.startsWith("nkui_renderer_") || name === "nkui_layout_session_render_frame") return "native_rendering";
       if (name.startsWith("nkui_display_list_")) return "display_list";

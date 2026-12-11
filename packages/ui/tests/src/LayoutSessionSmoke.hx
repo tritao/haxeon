@@ -30,7 +30,7 @@ import haxeon.ui.TextLayout.TextPosition;
 class LayoutSessionSmoke {
 	static function rejectsTransaction(node:LayoutNode):Bool {
 		try {
-			LayoutTransaction.encode(node);
+			LayoutTransaction.check(node);
 			return false;
 		} catch (_:Dynamic) {
 			return true;
@@ -257,7 +257,7 @@ class LayoutSessionSmoke {
 
 	/**
 	 * Random edits through the nodes' own operations, frame after frame, each frame submitted retained under every
-	 * verification: the native tree against a full encode, the retained solve against a full one, and the kept hit-test
+	 * verification: the native tree against the full tree, the retained solve against a full one, and the kept hit-test
 	 * bounds against rebuilt ones. A missed mark or removal shows as a difference.
 	 */
 	static function fuzzMarks(fonts:FontCollection, seed:Int, rounds:Int):Void {

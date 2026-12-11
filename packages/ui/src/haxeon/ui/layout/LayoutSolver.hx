@@ -1,8 +1,8 @@
 package haxeon.ui.layout;
 
 import nativekit.ffi.NativeKitUI;
-import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
-import haxe.io.Bytes;
+import haxeon.ui.LayoutTransaction.LayoutSceneNode;
+import runtime.memory.RawPtr;
 import haxeon.platform.PlatformClock;
 import haxeon.ui.IntIndex;
 import haxeon.ui.LayoutAnchor;
@@ -814,44 +814,51 @@ internal class LayoutSolver {
 	}
 
 	/**
-	 * Writes the geometry of the node with ID `id` into its record at `record` of `output`, as the last solve placed it,
-	 * with where it paints (ADR 0010, section 7): its paint rank and key, its anchor and its transform relative to it,
-	 * the clip it inherits. Returns the node flags it decides, hidden and drawn. A node the last solve did not see gets
-	 * zero geometry and paints nowhere.
+	 * Writes the geometry of the node with ID `id` into its scene record at `record`, as the last solve placed it, with
+	 * where it paints (ADR 0010, section 7): its paint rank and key, its anchor and its transform relative to it, the clip
+	 * it inherits. Returns the node flags it decides, hidden and drawn. A node the last solve did not see gets zero
+	 * geometry and paints nowhere.
 	 */
-	public function writePlacement(id:Int, output:Bytes, record:Int):Int {
+	public function writePlacement(id:Int, record:RawPtr<LayoutSceneNode>):Int {
 		var box = laidOutBox(id);
-		inline function float(offset:Int, value:Float):Void output.setFloat(record + offset, value);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_X_OFFSET, box == null ? 0.0 : box.x);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_Y_OFFSET, box == null ? 0.0 : box.y);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_WIDTH_OFFSET, box == null ? 0.0 : box.outWidth);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_HEIGHT_OFFSET, box == null ? 0.0 : box.outHeight);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_X_OFFSET, box == null ? 0.0 : box.outTextX);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_Y_OFFSET, box == null ? 0.0 : box.outTextY);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_WIDTH_OFFSET, box == null ? 0.0 : box.textWidth);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_BASELINE_OFFSET, box != null && box.ownBaseline ? box.y
-			+ box.outBaseline : Float.NaN);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_X_OFFSET, box == null ? 0.0 : box.scrollX);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_Y_OFFSET, box == null ? 0.0 : box.scrollY);
-		inline function int(offset:Int, value:Int):Void output.setInt32(record + offset, value);
 		if (box == null) {
-			int(NativeKitUIConstants.NKUI_LAYOUT_NODE_PAINT_RANK_OFFSET, 0);
-			int(NativeKitUIConstants.NKUI_LAYOUT_NODE_PAINT_KEY_OFFSET, 0);
-			int(NativeKitUIConstants.NKUI_LAYOUT_NODE_ANCHOR_OFFSET, 0);
-			int(NativeKitUIConstants.NKUI_LAYOUT_NODE_CLIP_SOURCE_OFFSET, 0);
-			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_B_OFFSET, 0.0);
-			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_C_OFFSET, 0.0);
-			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_TX_OFFSET, 0.0);
-			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_TY_OFFSET, 0.0);
-			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_A_OFFSET, 1.0);
-			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_D_OFFSET, 1.0);
+			record.ref.x = 0.0;
+			record.ref.y = 0.0;
+			record.ref.width = 0.0;
+			record.ref.height = 0.0;
+			record.ref.textX = 0.0;
+			record.ref.textY = 0.0;
+			record.ref.textWidth = 0.0;
+			record.ref.baseline = cast Float.NaN;
+			record.ref.scrollX = 0.0;
+			record.ref.scrollY = 0.0;
+			record.ref.paintRank = 0;
+			record.ref.paintKey = 0;
+			record.ref.anchor = 0;
+			record.ref.clipSource = 0;
+			record.ref.placed.a = 1.0;
+			record.ref.placed.b = 0.0;
+			record.ref.placed.c = 0.0;
+			record.ref.placed.d = 1.0;
+			record.ref.placed.tx = 0.0;
+			record.ref.placed.ty = 0.0;
 			return 0;
 		}
+		record.ref.x = cast box.x;
+		record.ref.y = cast box.y;
+		record.ref.width = cast box.outWidth;
+		record.ref.height = cast box.outHeight;
+		record.ref.textX = cast box.outTextX;
+		record.ref.textY = cast box.outTextY;
+		record.ref.textWidth = cast box.textWidth;
+		record.ref.baseline = cast(box.ownBaseline ? box.y + box.outBaseline : Float.NaN);
+		record.ref.scrollX = cast box.scrollX;
+		record.ref.scrollY = cast box.scrollY;
 		ensureWorld(box);
 		var anchor = anchorOf(box);
-		int(NativeKitUIConstants.NKUI_LAYOUT_NODE_PAINT_RANK_OFFSET, box.layerRank);
-		int(NativeKitUIConstants.NKUI_LAYOUT_NODE_PAINT_KEY_OFFSET, box.paintKey);
-		int(NativeKitUIConstants.NKUI_LAYOUT_NODE_ANCHOR_OFFSET, anchor == null ? 0 : anchor.node.id);
+		record.ref.paintRank = box.layerRank;
+		record.ref.paintKey = box.paintKey;
+		record.ref.anchor = anchor == null ? 0 : anchor.node.id;
 		var a = box.wa, b = box.wb, c = box.wc, d = box.wd, tx = box.wtx, ty = box.wty;
 		if (anchor != null) {
 			// Relative to the anchor: its world transform undone, then the box's.
@@ -869,15 +876,15 @@ internal class LayoutSolver {
 			tx = ntx;
 			ty = nty;
 		}
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_A_OFFSET, a);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_B_OFFSET, b);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_C_OFFSET, c);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_D_OFFSET, d);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_TX_OFFSET, tx);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_TY_OFFSET, ty);
+		record.ref.placed.a = cast a;
+		record.ref.placed.b = cast b;
+		record.ref.placed.c = cast c;
+		record.ref.placed.d = cast d;
+		record.ref.placed.tx = cast tx;
+		record.ref.placed.ty = cast ty;
 		// Where its clip comes from, not the clip: what it refers to moves or resizes without this record changing.
 		var source = clipSourceOf(box);
-		int(NativeKitUIConstants.NKUI_LAYOUT_NODE_CLIP_SOURCE_OFFSET, source == null ? 0 : source.node.id);
+		record.ref.clipSource = source == null ? 0 : source.node.id;
 		return (box.hidden ? NativeKitUI.NkuiLayoutNodeFlags.Hidden.rawValue : 0)
 			| (box.visible ? NativeKitUI.NkuiLayoutNodeFlags.Drawn.rawValue : 0)
 			| (clippedToSource ? NativeKitUI.NkuiLayoutNodeFlags.ClippedToSource.rawValue : 0);

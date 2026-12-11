@@ -9,120 +9,15 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 	const NKUI_EFFECT_PROGRAM_MAX_OPS = 8;
 	const NKUI_GRADIENT_MAX_STOPS = 8;
 	const NKUI_LAYER_COMMAND_VERSION = 2;
-	const NKUI_LAYOUT_API_VERSION = 30;
-	const NKUI_LAYOUT_MAX_TRANSACTION_BYTES = 16777216;
+	const NKUI_LAYOUT_API_VERSION = 31;
 	/**
-	 * Its anchor: the nearest ancestor whose own transform moves its subtree as a whole (a scroll container's
-	 * content, or a node with a transform), by node ID, 0 for the window.
+	 * The most a scene store may take, header and regions together.
 	 */
-	const NKUI_LAYOUT_NODE_ANCHOR_OFFSET = 204;
-	const NKUI_LAYOUT_NODE_BACKGROUND_OFFSET = 60;
-	const NKUI_LAYOUT_NODE_BASELINE_OFFSET = 48;
-	const NKUI_LAYOUT_NODE_CLIP_FLAGS_OFFSET = 16;
+	const NKUI_LAYOUT_SCENE_MAX_BYTES = 67108864;
 	/**
-	 * Its clip source, by node ID, 0 for the window: the node whose clip it inherits, the nearest above it that clips
-	 * its children, or the parent a floating node is clipped to. Its clip is the source's own, narrowed by the source's
-	 * bounds on the axes the source clips (both with NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE); a node that moves or resizes
-	 * so changes the clips of what refers to it without their records changing.
+	 * The layout of the scene store: its header, nkui_layout_scene_node and the regions after them.
 	 */
-	const NKUI_LAYOUT_NODE_CLIP_SOURCE_OFFSET = 232;
-	/**
-	 * Opacity/effects revision.
-	 */
-	const NKUI_LAYOUT_NODE_COMPOSITE_REVISION_OFFSET = 192;
-	/**
-	 * Paint/text revision consumed by retained render caches.
-	 */
-	const NKUI_LAYOUT_NODE_CONTENT_REVISION_OFFSET = 184;
-	const NKUI_LAYOUT_NODE_FLAGS_OFFSET = 12;
-	const NKUI_LAYOUT_NODE_FONT_FAMILY_OFFSET = 116;
-	const NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET = 120;
-	/**
-	 * Bounds/transform/clip revision.
-	 */
-	const NKUI_LAYOUT_NODE_GEOMETRY_REVISION_OFFSET = 188;
-	const NKUI_LAYOUT_NODE_HEIGHT_OFFSET = 32;
-	const NKUI_LAYOUT_NODE_ID_OFFSET = 0;
-	const NKUI_LAYOUT_NODE_LETTER_SPACING_OFFSET = 124;
-	const NKUI_LAYOUT_NODE_LINE_HEIGHT_OFFSET = 128;
-	/**
-	 * Where it paints (ADR 0010, section 7): its stacking context's rank, then its order within the context, a key
-	 * only compared, with gaps so a node coming or going leaves the others theirs. Lower paints first.
-	 */
-	const NKUI_LAYOUT_NODE_PAINT_KEY_OFFSET = 200;
-	/**
-	 * Where it paints (ADR 0010, section 7): its stacking context's rank, then its order within the context, a key
-	 * only compared, with gaps so a node coming or going leaves the others theirs. Lower paints first.
-	 */
-	const NKUI_LAYOUT_NODE_PAINT_RANK_OFFSET = 196;
-	const NKUI_LAYOUT_NODE_PARENT_OFFSET = 4;
-	/**
-	 * Its transform from layout space to its anchor's: its world transform is the anchor's after this one.
-	 */
-	const NKUI_LAYOUT_NODE_PLACED_A_OFFSET = 208;
-	/**
-	 * Its transform from layout space to its anchor's: its world transform is the anchor's after this one.
-	 */
-	const NKUI_LAYOUT_NODE_PLACED_B_OFFSET = 212;
-	/**
-	 * Its transform from layout space to its anchor's: its world transform is the anchor's after this one.
-	 */
-	const NKUI_LAYOUT_NODE_PLACED_C_OFFSET = 216;
-	/**
-	 * Its transform from layout space to its anchor's: its world transform is the anchor's after this one.
-	 */
-	const NKUI_LAYOUT_NODE_PLACED_D_OFFSET = 220;
-	/**
-	 * Its transform from layout space to its anchor's: its world transform is the anchor's after this one.
-	 */
-	const NKUI_LAYOUT_NODE_PLACED_TX_OFFSET = 224;
-	/**
-	 * Its transform from layout space to its anchor's: its world transform is the anchor's after this one.
-	 */
-	const NKUI_LAYOUT_NODE_PLACED_TY_OFFSET = 228;
-	const NKUI_LAYOUT_NODE_RADIUS_BOTTOM_LEFT_OFFSET = 84;
-	const NKUI_LAYOUT_NODE_RADIUS_BOTTOM_RIGHT_OFFSET = 88;
-	const NKUI_LAYOUT_NODE_RADIUS_TOP_LEFT_OFFSET = 76;
-	const NKUI_LAYOUT_NODE_RADIUS_TOP_RIGHT_OFFSET = 80;
-	const NKUI_LAYOUT_NODE_RECORD_BYTES = 236;
-	const NKUI_LAYOUT_NODE_SCROLL_X_OFFSET = 52;
-	const NKUI_LAYOUT_NODE_SCROLL_Y_OFFSET = 56;
-	const NKUI_LAYOUT_NODE_TAB_WIDTH_OFFSET = 144;
-	const NKUI_LAYOUT_NODE_TEXT_ALIGNMENT_OFFSET = 136;
-	const NKUI_LAYOUT_NODE_TEXT_COLOR_OFFSET = 100;
-	const NKUI_LAYOUT_NODE_TEXT_DIRECTION_OFFSET = 140;
-	const NKUI_LAYOUT_NODE_TEXT_LENGTH_OFFSET = 96;
-	const NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET = 92;
-	const NKUI_LAYOUT_NODE_TEXT_WIDTH_OFFSET = 44;
-	const NKUI_LAYOUT_NODE_TEXT_WRAP_OFFSET = 132;
-	const NKUI_LAYOUT_NODE_TEXT_X_OFFSET = 36;
-	const NKUI_LAYOUT_NODE_TEXT_Y_OFFSET = 40;
-	const NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET = 148;
-	const NKUI_LAYOUT_NODE_TRANSFORM_B_OFFSET = 152;
-	const NKUI_LAYOUT_NODE_TRANSFORM_C_OFFSET = 156;
-	const NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET = 160;
-	/**
-	 * The transform's origin as fractions of the node's bounds; the default is its center.
-	 */
-	const NKUI_LAYOUT_NODE_TRANSFORM_ORIGIN_X_OFFSET = 172;
-	/**
-	 * The transform's origin as fractions of the node's bounds; the default is its center.
-	 */
-	const NKUI_LAYOUT_NODE_TRANSFORM_ORIGIN_Y_OFFSET = 176;
-	const NKUI_LAYOUT_NODE_TRANSFORM_TX_OFFSET = 164;
-	const NKUI_LAYOUT_NODE_TRANSFORM_TY_OFFSET = 168;
-	const NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET = 8;
-	const NKUI_LAYOUT_NODE_WIDTH_OFFSET = 28;
-	const NKUI_LAYOUT_NODE_X_OFFSET = 20;
-	const NKUI_LAYOUT_NODE_Y_OFFSET = 24;
-	/**
-	 * Paint order of a floating node among its siblings' layers.
-	 */
-	const NKUI_LAYOUT_NODE_Z_INDEX_OFFSET = 180;
-	const NKUI_LAYOUT_PATCH_HEADER_BYTES = 32;
-	const NKUI_LAYOUT_PATCH_VERSION = 25;
-	const NKUI_LAYOUT_TRANSACTION_HEADER_BYTES = 16;
-	const NKUI_LAYOUT_TRANSACTION_VERSION = 24;
+	const NKUI_LAYOUT_SCENE_VERSION = 1;
 	/**
 	 * 16-bit opcode identifying one display-list command record.
 	 */
@@ -289,14 +184,14 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		NKUI_LAYOUT_CACHE_RASTER = 2;
 	}
 	/**
-	 * Bit flags stored in each node's clip-flags field.
+	 * Bit flags stored in each record's `clip_flags`.
 	 */
 	flags nkui_layout_clip_flags : u32 {
 		NKUI_LAYOUT_CLIP_HORIZONTAL = 1;
 		NKUI_LAYOUT_CLIP_VERTICAL = 2;
 	}
 	/**
-	 * Node flags stored at NKUI_LAYOUT_NODE_FLAGS_OFFSET.
+	 * Bit flags stored in each record's `flags`.
 	 */
 	flags nkui_layout_node_flags : u32 {
 		NKUI_LAYOUT_NODE_VISIBLE = 1;
@@ -325,7 +220,20 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE = 128;
 	}
 	/**
-	 * Visual content kinds encoded in the transaction.
+	 * What a scene store's contents are, as its writer sets them before a commit or a verification.
+	 */
+	enum nkui_layout_scene_kind : u32 {
+		/**
+		 * Every node of the tree, in tree order, each record's parent the index of its parent's record (-1 for the root).
+		 */
+		NKUI_LAYOUT_SCENE_FULL = 1;
+		/**
+		 * What changed since the last commit: updated and added records, removed IDs and changed child lists.
+		 */
+		NKUI_LAYOUT_SCENE_PATCH = 2;
+	}
+	/**
+	 * Visual content kinds of a record.
 	 */
 	enum nkui_layout_visual_kind : u32 {
 		NKUI_LAYOUT_VISUAL_BOX = 1;
@@ -650,6 +558,18 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 	 */
 	extern fn nkui_layout_session_clear_custom_paints(session: nkui_layout_session) -> nkui_result;
 	/**
+	 * Applies the scene in the session's store, as its header describes it: a full scene replaces the tree, a patch
+	 * changes it. A patch carries the full records of the nodes it updates or adds (their parent fields ignored), the IDs
+	 * it removes, and the child list of each parent whose children changed; it requires an earlier successful commit and
+	 * is applied whole or not at all. Native copies what it keeps before returning, so the store may be written again.
+	 * Each node transform is applied about its normalized resolved-box origin; clipped nodes must have an axis-aligned
+	 * cumulative transform.
+	 */
+	extern fn nkui_layout_session_commit(
+		session: nkui_layout_session,
+		frame: ptr<const<nkui_layout_frame_input>>
+	) -> nkui_result;
+	/**
 	 * Creates a private layout session.
 	 */
 	extern fn nkui_layout_session_create(out_session: ptr<nkui_layout_session> @out) -> nkui_result;
@@ -684,6 +604,29 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		frame_info: ptr<const<nkui_frame_info>>,
 		load_existing: nk_bool
 	) -> nkui_result;
+	/**
+	 * Makes the session's scene store hold at least `nodes` records, `words` words and `text_bytes` bytes of text, keeping
+	 * what it holds. It may move: every address taken from nkui_layout_session_scene before is invalid after.
+	 */
+	extern fn nkui_layout_session_reserve_scene(
+		session: nkui_layout_session,
+		nodes: u32,
+		words: u32,
+		text_bytes: u32
+	) -> nkui_result;
+	/**
+	 * The session's scene store: an nkui_layout_scene_header, then its records, words and text at the offsets the header
+	 * gives. The memory belongs to the session; it stays valid until the next nkui_layout_session_reserve_scene or the
+	 * session's destruction. The caller writes the scene into it in place, with nothing encoded or copied on the way, and
+	 * native code reads it there. Null for an invalid session.
+	 */
+	extern fn nkui_layout_session_scene(
+		session: nkui_layout_session
+	) -> ptr<u32> @span("nkui_layout_session_scene_words");
+	/**
+	 * The size of the session's scene store in 32-bit words; zero for an invalid session.
+	 */
+	extern fn nkui_layout_session_scene_words(session: nkui_layout_session) -> usize;
 	/**
 	 * Selects whether a render-node subtree is rendered normally or cached as a raster.
 	 */
@@ -733,39 +676,10 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		fonts: nkui_resource
 	) -> nkui_result;
 	/**
-	 * Submits one flat, Haxe-owned render/layout tree transaction.
-	 *
-	 * The transaction is little-endian and consists of a fixed header, node
-	 * records of NKUI_LAYOUT_NODE_RECORD_BYTES bytes, and a UTF-8 string table.
-	 * Node text offsets are absolute byte offsets from the beginning of the
-	 * transaction. The native side copies all values before returning, so the
-	 * input buffer may be reused. The transaction is bounded by
-	 * NKUI_LAYOUT_MAX_TRANSACTION_BYTES; node capacity grows with submitted data.
-	 * A PATCH_VERSION packet has a 32-byte header: version, updated-node count,
-	 * record size, string offset, removed-ID count, child-list word count, final
-	 * node count, and reserved zero. Updated records retain the full record format;
-	 * their parent field is ignored. After the records come removed uint32 IDs,
-	 * then child-list blocks (parent ID, child count, ordered child IDs), then UTF-8.
-	 * Parent zero's sole child is the root. Only changed parents need a block.
-	 * Patches require a prior successful full submit and are applied atomically.
-	 * Each node transform is applied about its normalized resolved-box origin;
-	 * clipped nodes must have an axis-aligned cumulative transform. The default
-	 * origin is the center of the resolved box.
+	 * Checks every retained native node and its order against the full scene in the session's store, without changing
+	 * the session.
 	 */
-	extern fn nkui_layout_session_submit(
-		session: nkui_layout_session,
-		transaction: ptr<const<u8>> @in_array("transaction_bytes"),
-		transaction_bytes: u32,
-		frame: ptr<const<nkui_layout_frame_input>>
-	) -> nkui_result;
-	/**
-	 * Checks every retained native node and its order against a full transaction without changing the session.
-	 */
-	extern fn nkui_layout_session_verify_tree(
-		session: nkui_layout_session,
-		transaction: ptr<const<u8>> @in_array("transaction_bytes"),
-		transaction_bytes: u32
-	) -> nkui_result;
+	extern fn nkui_layout_session_verify(session: nkui_layout_session) -> nkui_result;
 	/**
 	 * Creates a Canvas surface that draws a coloured, indexed triangle mesh with a depth test.
 	 * `positions` holds x, y, z for each vertex, `colors` one straight 0xRRGGBBAA color for each,
@@ -1495,6 +1409,178 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		width: f32;
 		height: f32;
 		delta_seconds: f32;
+	}
+	/**
+	 * The start of a session's scene store. Native writes the capacities and offsets when it makes or grows the store;
+	 * the writer fills the rest before each nkui_layout_session_commit or nkui_layout_session_verify. Offsets are in bytes
+	 * from the start of the store, and each region holds its capacity.
+	 */
+	struct nkui_layout_scene_header {
+		/**
+		 * NKUI_LAYOUT_SCENE_VERSION.
+		 */
+		version: u32;
+		/**
+		 * nkui_layout_scene_node records at `nodes_offset`.
+		 */
+		node_capacity: u32;
+		nodes_offset: u32;
+		/**
+		 * uint32_t words at `words_offset`: a patch's removed IDs, then its child lists.
+		 */
+		word_capacity: u32;
+		words_offset: u32;
+		/**
+		 * Bytes of UTF-8 text at `text_offset`.
+		 */
+		text_capacity: u32;
+		text_offset: u32;
+		/**
+		 * An nkui_layout_scene_kind.
+		 */
+		kind: u32;
+		/**
+		 * The records written, from the first.
+		 */
+		node_count: u32;
+		/**
+		 * A patch's removed IDs: the first words.
+		 */
+		removed_count: u32;
+		/**
+		 * A patch's child lists, after the removed IDs: for each changed parent its ID, its child count and its children's IDs in order. Parent zero's one child is the root.
+		 */
+		child_words: u32;
+		/**
+		 * The number of nodes in the tree a patch leaves.
+		 */
+		final_count: u32;
+		/**
+		 * The bytes of text written, from the start of the text region.
+		 */
+		text_bytes: u32;
+		reserved0: u32;
+		reserved1: u32;
+		reserved2: u32;
+	}
+	/**
+	 * One node as the framework laid it out and paints it (ADR 0009), written by the framework straight into the session's
+	 * scene store. Its bounds are in layout coordinates, before its transform; its text goes at the text offsets from its
+	 * bounds, wrapped at the text width; its baseline is in layout coordinates, NaN when it has none; a scroll container's
+	 * content moves left and up by its scroll offsets, ahead of its own transform. Every field is four bytes, so the record
+	 * has the same layout on every target.
+	 */
+	struct nkui_layout_scene_node {
+		id: u32;
+		/**
+		 * In a full scene, the index of its parent's record, -1 for the root; ignored in a patch.
+		 */
+		parent: i32;
+		/**
+		 * An nkui_layout_visual_kind.
+		 */
+		visual_kind: u32;
+		/**
+		 * nkui_layout_node_flags.
+		 */
+		flags: u32;
+		/**
+		 * nkui_layout_clip_flags.
+		 */
+		clip_flags: u32;
+		x: f32;
+		y: f32;
+		width: f32;
+		height: f32;
+		text_x: f32;
+		text_y: f32;
+		text_width: f32;
+		baseline: f32;
+		scroll_x: f32;
+		scroll_y: f32;
+		background: nkui_color;
+		radius_top_left: f32;
+		radius_top_right: f32;
+		radius_bottom_left: f32;
+		radius_bottom_right: f32;
+		/**
+		 * Its UTF-8 text: `text_length` bytes at `text_offset` in the store's text region.
+		 */
+		text_offset: u32;
+		text_length: u32;
+		text_color: nkui_color;
+		/**
+		 * An nkui_font_family.
+		 */
+		font_family: u32;
+		font_size: f32;
+		letter_spacing: f32;
+		line_height: f32;
+		/**
+		 * An nkui_text_wrap, nkui_text_alignment and nkui_text_direction.
+		 */
+		text_wrap: u32;
+		text_alignment: u32;
+		text_direction: u32;
+		tab_width: u32;
+		/**
+		 * Its own transform, applied about its origin.
+		 */
+		transform: nkui_layout_scene_transform;
+		/**
+		 * The transform's origin as fractions of the node's bounds; the default is its center.
+		 */
+		transform_origin_x: f32;
+		transform_origin_y: f32;
+		/**
+		 * Paint order of a floating node among its siblings' layers.
+		 */
+		z_index: i32;
+		/**
+		 * Paint/text revision consumed by retained render caches.
+		 */
+		content_revision: u32;
+		/**
+		 * Bounds/transform/clip revision.
+		 */
+		geometry_revision: u32;
+		/**
+		 * Opacity/effects revision.
+		 */
+		composite_revision: u32;
+		/**
+		 * Where it paints (ADR 0010, section 7): its stacking context's rank, then its order within the context, a key
+		 * only compared, with gaps so a node coming or going leaves the others theirs. Lower paints first.
+		 */
+		paint_rank: i32;
+		paint_key: u32;
+		/**
+		 * Its anchor: the nearest ancestor whose own transform moves its subtree as a whole (a scroll container's
+		 * content, or a node with a transform), by node ID, 0 for the window.
+		 */
+		anchor: u32;
+		/**
+		 * Its transform from layout space to its anchor's: its world transform is the anchor's after this one.
+		 */
+		placed: nkui_layout_scene_transform;
+		/**
+		 * Its clip source, by node ID, 0 for the window: the node whose clip it inherits, the nearest above it that clips
+		 * its children, or the parent a floating node is clipped to. Its clip is the source's own, narrowed by the source's
+		 * bounds on the axes the source clips (both with NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE); a node that moves or resizes
+		 * so changes the clips of what refers to it without their records changing.
+		 */
+		clip_source: u32;
+	}
+	/**
+	 * A 2D affine transform: x' = a x + c y + tx, y' = b x + d y + ty.
+	 */
+	struct nkui_layout_scene_transform {
+		a: f32;
+		b: f32;
+		c: f32;
+		d: f32;
+		tx: f32;
+		ty: f32;
 	}
 	/**
 	 * The size text takes, measured with a layout session's fonts.

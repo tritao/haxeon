@@ -1,13 +1,164 @@
 package haxeon.ui;
 
-import haxe.io.Bytes;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import nativekit.ffi.NativeKitUI;
 import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
 import nativekit.ffi.NativeKitUI.NkuiLayoutClipFlags;
+import nativekit.ffi.NativeKitUI.NkuiLayoutNodeFlags;
+import nativekit.ffi.NativeKitUI.UiLayoutSceneKind;
+import runtime.memory.RawPtr;
+
+/** `nkui_layout_scene_header`: the start of a layout session's scene store. */
+internal struct LayoutSceneHeader {
+	public var version:Int;
+	public var nodeCapacity:Int;
+	public var nodesOffset:Int;
+	public var wordCapacity:Int;
+	public var wordsOffset:Int;
+	public var textCapacity:Int;
+	public var textOffset:Int;
+	public var kind:Int;
+	public var nodeCount:Int;
+	public var removedCount:Int;
+	public var childWords:Int;
+	public var finalCount:Int;
+	public var textBytes:Int;
+	public var reserved0:Int;
+	public var reserved1:Int;
+	public var reserved2:Int;
+}
+
+/** `nkui_color`, as a scene record holds it. */
+internal struct LayoutSceneColor {
+	public var red:Float32;
+	public var green:Float32;
+	public var blue:Float32;
+	public var alpha:Float32;
+}
+
+/** `nkui_layout_scene_transform`. */
+internal struct LayoutSceneTransform {
+	public var a:Float32;
+	public var b:Float32;
+	public var c:Float32;
+	public var d:Float32;
+	public var tx:Float32;
+	public var ty:Float32;
+}
+
+/** `nkui_layout_scene_node`: one node's record in the scene store, which `nativekit_ui_layout.h` documents field by field. */
+internal struct LayoutSceneNode {
+	public var id:Int;
+	public var parent:Int;
+	public var visualKind:Int;
+	public var flags:Int;
+	public var clipFlags:Int;
+	public var x:Float32;
+	public var y:Float32;
+	public var width:Float32;
+	public var height:Float32;
+	public var textX:Float32;
+	public var textY:Float32;
+	public var textWidth:Float32;
+	public var baseline:Float32;
+	public var scrollX:Float32;
+	public var scrollY:Float32;
+	public var background:LayoutSceneColor;
+	public var radiusTopLeft:Float32;
+	public var radiusTopRight:Float32;
+	public var radiusBottomLeft:Float32;
+	public var radiusBottomRight:Float32;
+	public var textOffset:Int;
+	public var textLength:Int;
+	public var textColor:LayoutSceneColor;
+	public var fontFamily:Int;
+	public var fontSize:Float32;
+	public var letterSpacing:Float32;
+	public var lineHeight:Float32;
+	public var textWrap:Int;
+	public var textAlignment:Int;
+	public var textDirection:Int;
+	public var tabWidth:Int;
+	public var transform:LayoutSceneTransform;
+	public var transformOriginX:Float32;
+	public var transformOriginY:Float32;
+	public var zIndex:Int;
+	public var contentRevision:Int;
+	public var geometryRevision:Int;
+	public var compositeRevision:Int;
+	public var paintRank:Int;
+	public var paintKey:Int;
+	public var anchor:Int;
+	public var placed:LayoutSceneTransform;
+	public var clipSource:Int;
+}
 
 /**
- * Encodes a retained Haxe node tree into the native layout payload: the whole tree, or a patch of what changed since
+ * A layout session's scene store: native memory the session owns (`nkui_layout_session_scene`), which a transaction
+ * writes its records, words and text into in place, and native code reads there when the scene is committed. Nothing
+ * is encoded on the way or parsed on arrival. The addresses are valid until the store grows, which only `reserve` asks
+ * for; it finds them again after.
+ */
+internal class LayoutSceneStore {
+	final session:nkui_layout_session;
+	public var header(default, null):RawPtr<LayoutSceneHeader>;
+	public var nodes(default, null):RawPtr<LayoutSceneNode>;
+	public var words(default, null):RawPtr<Int>;
+	public var text(default, null):RawPtr<UInt8>;
+	public var nodeCapacity(default, null):Int = 0;
+	public var wordCapacity(default, null):Int = 0;
+	public var textCapacity(default, null):Int = 0;
+
+	public function new(session:nkui_layout_session) {
+		// The records are written field by field from these declarations, so they must be the C ones.
+		if (sizeof<LayoutSceneHeader>() != nkui_layout_scene_header.byteSize()
+			|| sizeof<LayoutSceneNode>() != nkui_layout_scene_node.byteSize()
+			|| offsetof<LayoutSceneNode>("transform") != 148 || offsetof<LayoutSceneNode>("clipSource") != 232)
+			throw "The scene store's records do not match nativekit_ui_layout.h";
+		this.session = session;
+		header = RawPtr.nullPtr();
+		nodes = RawPtr.nullPtr();
+		words = RawPtr.nullPtr();
+		text = RawPtr.nullPtr();
+		locate();
+	}
+
+	/** Makes the store hold at least `nodes` records, `words` words and `textBytes` bytes of text, keeping its contents. */
+	public function reserve(nodes:Int, words:Int, textBytes:Int):Void {
+		if (nodes <= nodeCapacity && words <= wordCapacity && textBytes <= textCapacity) return;
+		UiResult.check(NativeKitUI.nkui_layout_session_reserve_scene(session, nodes, words, textBytes),
+			"layoutSession.reserveScene");
+		locate();
+	}
+
+	/** Takes the store's address and regions from native, checking that the regions lie inside it. */
+	function locate():Void {
+		var span = NativeKitUI.nkui_layout_session_scene(session);
+		var bytes = span.length() * 4;
+		if (bytes < sizeof<LayoutSceneHeader>()) throw "The layout session has no scene store";
+		var base = span.data();
+		header = base.castTo();
+		var at = header.ref;
+		if (at.version != NativeKitUIConstants.NKUI_LAYOUT_SCENE_VERSION
+			|| !inside(at.nodesOffset, at.nodeCapacity, sizeof<LayoutSceneNode>(), bytes)
+			|| !inside(at.wordsOffset, at.wordCapacity, 4, bytes) || !inside(at.textOffset, at.textCapacity, 1, bytes))
+			throw "The layout session's scene store is not one this framework writes";
+		nodes = base.byteOffset(at.nodesOffset).castTo();
+		words = base.byteOffset(at.wordsOffset).castTo();
+		text = base.byteOffset(at.textOffset).castTo();
+		nodeCapacity = at.nodeCapacity;
+		wordCapacity = at.wordCapacity;
+		textCapacity = at.textCapacity;
+	}
+
+	static function inside(offset:Int, count:Int, size:Int, bytes:Int):Bool
+		return offset >= sizeof<LayoutSceneHeader>() && count >= 0 && offset <= bytes
+			&& count <= Std.int((bytes - offset) / size);
+}
+
+/**
+ * Writes a retained Haxe node tree into a layout session's scene store: the whole tree, or a patch of what changed since
  * the last commit. A patch costs what changed (ADR 0011, section 6): it descends the nodes' marks, writing the records
  * of the nodes marked changed and of new subtrees and the child lists of the parents marked so, and finds the nodes
  * that left through those parents' removal records and the nodes they replaced.
@@ -15,12 +166,13 @@ import nativekit.ffi.NativeKitUI.NkuiLayoutClipFlags;
 internal class LayoutTransaction {
 	var nodes:Array<LayoutNode> = [];
 	var parents:Array<Int> = [];
-	var stringBytes:Array<Bytes> = [];
+	/** Each record's text, as layout shows it, and its UTF-8 length. */
+	var texts:Array<String> = [];
+	final textLengths:Array<Int> = [];
 	/** Identifies the current encode; a node stamped with it has already been appended, so it is duplicated or cyclic. */
 	static var encodeCounter:Int = 0;
 	var encodeStamp:Int = 0;
 	var nodeCount:Int = 0;
-	static final EmptyText:Bytes = Bytes.alloc(0);
 	final removedIds:Array<Int> = [];
 	/** The nodes whose IDs the patch removes, which NativeKit no longer has once it is committed. */
 	final removedNodes:Array<LayoutNode> = [];
@@ -32,7 +184,7 @@ internal class LayoutTransaction {
 	var patch:Bool = false;
 	var rootChanged:Bool = false;
 	var captureContentVersions:Bool = true;
-	/** The solver whose output `encodeInto` is encoding. */
+	/** The solver whose output `writeInto` is writing. */
 	var solver:Null<haxeon.ui.layout.LayoutSolver> = null;
 
 	/**
@@ -80,25 +232,77 @@ internal class LayoutTransaction {
 	inline function known(node:LayoutNode):Bool
 		return submittedById.exists(node.id);
 
-	var output:Null<Bytes>;
-	var outputLength:Int = 0;
-
 	public function new() {}
 
-	/** The nodes of the last encoded tree that carry intrinsic content. */
+	/** The nodes of the last written tree that carry intrinsic content. */
 	public function nodesWithIntrinsicContent():Array<LayoutNode>
 		return intrinsicNodes;
 
-	public static function encode(root:LayoutNode):Bytes
-		return new LayoutTransaction().encodeInto(root);
+	/** Throws for what writing `root`'s whole tree would reject, without a session to write it into. */
+	public static function check(root:LayoutNode):Void {
+		var transaction = new LayoutTransaction();
+		transaction.collect(root, false, false, null);
+		for (index in 0...transaction.nodeCount) validate(transaction.nodes[index]);
+	}
 
 	/**
-	 * Encodes `root`'s tree into reusable storage and returns the backing bytes: with `retain`, what the nodes' marks show
-	 * changed since the last commit, given `layout` (the solver that laid the tree out); whole without either, or when
-	 * nothing was committed. Positions come from `layout` (zero without one).
+	 * Writes `root`'s tree into `store`, as `layout` (the solver that laid it out) placed it: with `retain`, what the
+	 * nodes' marks show changed since the last commit; whole without it, or when nothing was committed.
 	 */
-	public function encodeInto(root:LayoutNode, retain:Bool = false, captureContentVersions:Bool = true,
-			?layout:haxeon.ui.layout.LayoutSolver):Bytes {
+	public function writeInto(store:LayoutSceneStore, root:LayoutNode, layout:haxeon.ui.layout.LayoutSolver,
+			retain:Bool = false, captureContentVersions:Bool = true):Void {
+		collect(root, retain, captureContentVersions, layout);
+		var childWords = rootChanged ? 3 : 0;
+		for (parent in changedParents) childWords += 2 + parent.children.length;
+		var textBytes = 0;
+		textLengths.resize(nodeCount);
+		for (index in 0...nodeCount) {
+			var length = texts[index].byteLength();
+			textLengths[index] = length;
+			textBytes += length;
+		}
+		store.reserve(nodeCount, removedIds.length + childWords, textBytes);
+
+		var words = store.words, cursor = 0;
+		if (patch) {
+			for (id in removedIds) words.offset(cursor++).store(id);
+			if (rootChanged) {
+				words.offset(cursor++).store(0);
+				words.offset(cursor++).store(1);
+				words.offset(cursor++).store(root.id);
+			}
+			for (parent in changedParents) {
+				words.offset(cursor++).store(parent.id);
+				words.offset(cursor++).store(parent.children.length);
+				for (child in parent.children) words.offset(cursor++).store(child.id);
+			}
+		}
+		var records = store.nodes, text = store.text, textUsed = 0;
+		for (index in 0...nodeCount) {
+			var node = nodes[index], value = texts[index];
+			validate(node);
+			var length = textLengths[index];
+			if (textUsed + length > textBytes) throw "Layout text changed while it was written";
+			writeText(value, length, text.byteOffset(textUsed));
+			writeRecord(records.offset(index), node, parents[index], textUsed, length, layout);
+			textUsed += length;
+		}
+		var header = store.header;
+		header.ref.kind = patch ? UiLayoutSceneKind.Patch.rawValue
+			: UiLayoutSceneKind.Full.rawValue;
+		header.ref.nodeCount = nodeCount;
+		header.ref.removedCount = patch ? removedIds.length : 0;
+		header.ref.childWords = patch ? childWords : 0;
+		header.ref.finalCount = patch ? treeCount : 0;
+		header.ref.textBytes = textUsed;
+		header.ref.reserved0 = 0;
+		header.ref.reserved1 = 0;
+		header.ref.reserved2 = 0;
+	}
+
+	/** Collects what `writeInto` writes: the records' nodes, parents and texts, and a patch's removals and child lists. */
+	function collect(root:LayoutNode, retain:Bool, captureContentVersions:Bool,
+			layout:Null<haxeon.ui.layout.LayoutSolver>):Void {
 		if (root == null)
 			throw "Layout transaction requires a root node";
 
@@ -123,176 +327,137 @@ internal class LayoutTransaction {
 		solver = null;
 		nodes.truncate(nodeCount);
 		parents.truncate(nodeCount);
-		var childWords = rootChanged ? 3 : 0;
-		for (parent in changedParents) childWords += 2 + parent.children.length;
-
-		var stringByteCount = 0;
-		for (index in 0...nodeCount)
-			stringByteCount += this.stringBytes[index].length;
-		var headerBytes:Int = patch ? NativeKitUIConstants.NKUI_LAYOUT_PATCH_HEADER_BYTES
-			: NativeKitUIConstants.NKUI_LAYOUT_TRANSACTION_HEADER_BYTES;
-		var recordBytes:Int = NativeKitUIConstants.NKUI_LAYOUT_NODE_RECORD_BYTES;
-		var stringOffset = headerBytes + nodeCount * recordBytes + (patch ? (removedIds.length + childWords) * 4 : 0);
-		ensureOutput(stringOffset + stringByteCount);
-		var output = this.output;
-		if (output == null)
-			throw "Layout transaction storage was not allocated";
-		outputLength = stringOffset + stringByteCount;
-		output.setInt32(0, patch
-			? NativeKitUIConstants.NKUI_LAYOUT_PATCH_VERSION : NativeKitUIConstants.NKUI_LAYOUT_TRANSACTION_VERSION);
-		output.setInt32(4, nodeCount);
-		output.setInt32(8, recordBytes);
-		output.setInt32(12, stringOffset);
-		if (patch) {
-			output.setInt32(16, removedIds.length);
-			output.setInt32(20, childWords);
-			output.setInt32(24, treeCount);
-			output.setInt32(28, 0);
-			var cursor = headerBytes + nodeCount * recordBytes;
-			for (id in removedIds) {
-				output.setInt32(cursor, id);
-				cursor += 4;
-			}
-			if (rootChanged) {
-				output.setInt32(cursor, 0);
-				output.setInt32(cursor + 4, 1);
-				output.setInt32(cursor + 8, root.id);
-				cursor += 12;
-			}
-			for (parent in changedParents) {
-				output.setInt32(cursor, parent.id);
-				output.setInt32(cursor + 4, parent.children.length);
-				cursor += 8;
-				for (child in parent.children) {
-					output.setInt32(cursor, child.id);
-					cursor += 4;
-				}
-			}
-		}
-
-		var textOffset = stringOffset;
-		for (index in 0...nodeCount) {
-			var node = nodes[index];
-			var style = node.style;
-			var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
-			var record = headerBytes + index * recordBytes;
-			var measureVersion = node.measureVersion;
-			var lineHeight:Float = nodeParagraphStyle.lineHeight == null ? 0.0 : nodeParagraphStyle.lineHeight;
-			if (node.id <= 0 || node.id == 0x80000000)
-				throw "Layout node ID is out of range";
-			if (measureVersion < 0 || node.contentRevision < 0 || node.geometryRevision < 0
-				|| node.compositeRevision < 0)
-				throw "Layout revisions must be non-negative";
-			if (!finitePositive(nodeTextStyle.fontSize) || !finite(nodeTextStyle.letterSpacing) || !finite(lineHeight)
-				|| lineHeight < 0.0)
-				throw "Layout text style values are invalid";
-			if (!finite(style.transformOriginX) || style.transformOriginX < 0.0 || style.transformOriginX > 1.0
-				|| !finite(style.transformOriginY) || style.transformOriginY < 0.0 || style.transformOriginY > 1.0)
-				throw "Layout transform origin must be normalized";
-			if (!validAxis(style.width) || !validAxis(style.height) || !finite(style.aspectRatio)
-				|| style.aspectRatio < 0.0)
-				throw "Layout sizing values are invalid: node=" + node.id + ", width=" + axisDescription(style.width)
-					+ ", height=" + axisDescription(style.height) + ", aspect=" + style.aspectRatio;
-			var determinant = style.transform.a * style.transform.d - style.transform.b * style.transform.c;
-			var positioning = style.positioning;
-			if (!validSpacing(style.padding.left) || !validSpacing(style.padding.right)
-				|| !validSpacing(style.padding.top) || !validSpacing(style.padding.bottom)
-				|| !validSpacing(style.childGap) || !validSpacing(style.rowGap) || !validSpacing(style.columnGap)
-				|| !finite(style.positionX) || !finite(style.positionY) || style.zIndex < -32768
-				|| style.zIndex > 32767)
-				throw "Layout alignment or positioning is invalid";
-			if (node.anchor != null && positioning != LayoutPositioning.Absolute)
-				throw "A layout anchor requires absolute positioning";
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_ID_OFFSET, node.id);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_PARENT_OFFSET, parents[index]);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET,
-				node.visualKind.rawValue);
-			var placedFlags = layout == null ? 0 : layout.writePlacement(node.id, output, record);
-			writeColor(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_BACKGROUND_OFFSET, style.background);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_RADIUS_TOP_LEFT_OFFSET,
-				style.radiusTopLeft);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_RADIUS_TOP_RIGHT_OFFSET,
-				style.radiusTopRight);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_RADIUS_BOTTOM_LEFT_OFFSET,
-				style.radiusBottomLeft);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_RADIUS_BOTTOM_RIGHT_OFFSET,
-				style.radiusBottomRight);
-			var clip = (style.clipHorizontal ? NkuiLayoutClipFlags.Horizontal : NkuiLayoutClipFlags.empty())
-				| (style.clipVertical ? NkuiLayoutClipFlags.Vertical : NkuiLayoutClipFlags.empty());
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_CLIP_FLAGS_OFFSET, clip.rawValue);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, textOffset);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_LENGTH_OFFSET,
-				this.stringBytes[index].length);
-			writeColor(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_COLOR_OFFSET, node.textColor);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_FONT_FAMILY_OFFSET,
-				nodeTextStyle.font.rawValue);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, nodeTextStyle.fontSize);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_LETTER_SPACING_OFFSET,
-				nodeTextStyle.letterSpacing);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_LINE_HEIGHT_OFFSET, lineHeight);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_WRAP_OFFSET,
-				nodeParagraphStyle.wrap.rawValue);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_ALIGNMENT_OFFSET,
-				nodeParagraphStyle.alignment.rawValue);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_DIRECTION_OFFSET,
-				nodeParagraphStyle.direction.rawValue);
-			if (nodeParagraphStyle.tabWidth < 0) throw "Tab width cannot be negative";
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TAB_WIDTH_OFFSET,
-				nodeParagraphStyle.tabWidth);
-			var transform = style.transform;
-			if (!finite(transform.a) || !finite(transform.b) || !finite(transform.c) || !finite(transform.d)
-				|| !finite(transform.tx) || !finite(transform.ty)
-				|| (determinant > -0.000001 && determinant < 0.000001))
-				throw "Layout transform must be finite and invertible";
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET, transform.a);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TRANSFORM_B_OFFSET, transform.b);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TRANSFORM_C_OFFSET, transform.c);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET, transform.d);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TRANSFORM_TX_OFFSET, transform.tx);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TRANSFORM_TY_OFFSET, transform.ty);
-			if (style.overlay && positioning != LayoutPositioning.Absolute)
-				throw "Layout overlays require absolute positioning";
-			var nodeFlags = style.visible ? 1 : 0;
-			if (style.overlay) nodeFlags |= 1 << 3;
-			nodeFlags |= placedFlags;
-			if (node.scroll != null) nodeFlags |= 1 << 5;
-			if (positioning == LayoutPositioning.Absolute) {
-				nodeFlags |= 1 << 1;
-				if (style.clipToParent) nodeFlags |= 1 << 2;
-			}
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_FLAGS_OFFSET, nodeFlags);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TRANSFORM_ORIGIN_X_OFFSET,
-				style.transformOriginX);
-			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_TRANSFORM_ORIGIN_Y_OFFSET,
-				style.transformOriginY);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_CONTENT_REVISION_OFFSET,
-				node.contentRevision);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_GEOMETRY_REVISION_OFFSET,
-				node.geometryRevision);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_COMPOSITE_REVISION_OFFSET,
-				node.compositeRevision);
-			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_Z_INDEX_OFFSET, style.zIndex);
-			if (textOffset < 0 || textOffset + this.stringBytes[index].length > output.length)
-				throw 'Layout string table write is out of range: ${textOffset} + ${this.stringBytes[index].length} > ${output.length}';
-			for (byteIndex in 0...this.stringBytes[index].length)
-				output.set(textOffset + byteIndex, this.stringBytes[index].get(byteIndex));
-			textOffset += this.stringBytes[index].length;
-		}
-		return output;
+		texts.truncate(nodeCount);
 	}
 
-	public function byteLength():Int
-		return outputLength;
+	/** Throws when `node` holds a value its record cannot carry. */
+	static function validate(node:LayoutNode):Void {
+		var style = node.style;
+		var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
+		var lineHeight:Float = nodeParagraphStyle.lineHeight == null ? 0.0 : nodeParagraphStyle.lineHeight;
+		if (node.id <= 0 || node.id == 0x80000000)
+			throw "Layout node ID is out of range";
+		if (node.measureVersion < 0 || node.contentRevision < 0 || node.geometryRevision < 0
+			|| node.compositeRevision < 0)
+			throw "Layout revisions must be non-negative";
+		if (!finitePositive(nodeTextStyle.fontSize) || !finite(nodeTextStyle.letterSpacing) || !finite(lineHeight)
+			|| lineHeight < 0.0)
+			throw "Layout text style values are invalid";
+		if (!finite(style.transformOriginX) || style.transformOriginX < 0.0 || style.transformOriginX > 1.0
+			|| !finite(style.transformOriginY) || style.transformOriginY < 0.0 || style.transformOriginY > 1.0)
+			throw "Layout transform origin must be normalized";
+		if (!validAxis(style.width) || !validAxis(style.height) || !finite(style.aspectRatio)
+			|| style.aspectRatio < 0.0)
+			throw "Layout sizing values are invalid: node=" + node.id + ", width=" + axisDescription(style.width)
+				+ ", height=" + axisDescription(style.height) + ", aspect=" + style.aspectRatio;
+		var positioning = style.positioning;
+		if (!validSpacing(style.padding.left) || !validSpacing(style.padding.right)
+			|| !validSpacing(style.padding.top) || !validSpacing(style.padding.bottom)
+			|| !validSpacing(style.childGap) || !validSpacing(style.rowGap) || !validSpacing(style.columnGap)
+			|| !finite(style.positionX) || !finite(style.positionY) || style.zIndex < -32768
+			|| style.zIndex > 32767)
+			throw "Layout alignment or positioning is invalid";
+		if (node.anchor != null && positioning != LayoutPositioning.Absolute)
+			throw "A layout anchor requires absolute positioning";
+		if (nodeParagraphStyle.tabWidth < 0) throw "Tab width cannot be negative";
+		var transform = style.transform;
+		var determinant = transform.a * transform.d - transform.b * transform.c;
+		if (!finite(transform.a) || !finite(transform.b) || !finite(transform.c) || !finite(transform.d)
+			|| !finite(transform.tx) || !finite(transform.ty) || (determinant > -0.000001 && determinant < 0.000001))
+			throw "Layout transform must be finite and invertible";
+		if (style.overlay && positioning != LayoutPositioning.Absolute)
+			throw "Layout overlays require absolute positioning";
+	}
 
-	function ensureOutput(required:Int):Void {
-		if (required < 0)
-			throw "Layout transaction size overflow";
-		if (output != null && output.length >= required)
+	/** The record flags `node`'s own inputs set; its placement adds the rest. */
+	public static function inputFlags(node:LayoutNode):Int {
+		var style = node.style;
+		var flags = style.visible ? NkuiLayoutNodeFlags.Visible.rawValue : 0;
+		if (style.overlay) flags |= NkuiLayoutNodeFlags.Overlay.rawValue;
+		if (node.scroll != null) flags |= NkuiLayoutNodeFlags.Scrolls.rawValue;
+		if (style.positioning == LayoutPositioning.Absolute) {
+			flags |= NkuiLayoutNodeFlags.Floating.rawValue;
+			if (style.clipToParent) flags |= NkuiLayoutNodeFlags.ClipToParent.rawValue;
+		}
+		return flags;
+	}
+
+	/** Writes `node`'s record, its text already at `textOffset` in the store's text. */
+	static function writeRecord(record:RawPtr<LayoutSceneNode>, node:LayoutNode, parent:Int, textOffset:Int,
+			textLength:Int, layout:haxeon.ui.layout.LayoutSolver):Void {
+		var style = node.style;
+		var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
+		record.ref.id = node.id;
+		record.ref.parent = parent;
+		record.ref.visualKind = node.visualKind.rawValue;
+		record.ref.flags = inputFlags(node) | layout.writePlacement(node.id, record);
+		var clip = (style.clipHorizontal ? NkuiLayoutClipFlags.Horizontal : NkuiLayoutClipFlags.empty())
+			| (style.clipVertical ? NkuiLayoutClipFlags.Vertical : NkuiLayoutClipFlags.empty());
+		record.ref.clipFlags = clip.rawValue;
+		var background = style.background;
+		record.ref.background.red = cast background.red;
+		record.ref.background.green = cast background.green;
+		record.ref.background.blue = cast background.blue;
+		record.ref.background.alpha = cast background.alpha;
+		record.ref.radiusTopLeft = cast style.radiusTopLeft;
+		record.ref.radiusTopRight = cast style.radiusTopRight;
+		record.ref.radiusBottomLeft = cast style.radiusBottomLeft;
+		record.ref.radiusBottomRight = cast style.radiusBottomRight;
+		record.ref.textOffset = textOffset;
+		record.ref.textLength = textLength;
+		var textColor = node.textColor;
+		record.ref.textColor.red = cast textColor.red;
+		record.ref.textColor.green = cast textColor.green;
+		record.ref.textColor.blue = cast textColor.blue;
+		record.ref.textColor.alpha = cast textColor.alpha;
+		record.ref.fontFamily = nodeTextStyle.font.rawValue;
+		record.ref.fontSize = cast nodeTextStyle.fontSize;
+		record.ref.letterSpacing = cast nodeTextStyle.letterSpacing;
+		var lineHeight:Float = nodeParagraphStyle.lineHeight == null ? 0.0 : nodeParagraphStyle.lineHeight;
+		record.ref.lineHeight = cast lineHeight;
+		record.ref.textWrap = nodeParagraphStyle.wrap.rawValue;
+		record.ref.textAlignment = nodeParagraphStyle.alignment.rawValue;
+		record.ref.textDirection = nodeParagraphStyle.direction.rawValue;
+		record.ref.tabWidth = nodeParagraphStyle.tabWidth;
+		var transform = style.transform;
+		record.ref.transform.a = cast transform.a;
+		record.ref.transform.b = cast transform.b;
+		record.ref.transform.c = cast transform.c;
+		record.ref.transform.d = cast transform.d;
+		record.ref.transform.tx = cast transform.tx;
+		record.ref.transform.ty = cast transform.ty;
+		record.ref.transformOriginX = cast style.transformOriginX;
+		record.ref.transformOriginY = cast style.transformOriginY;
+		record.ref.zIndex = style.zIndex;
+		record.ref.contentRevision = node.contentRevision;
+		record.ref.geometryRevision = node.geometryRevision;
+		record.ref.compositeRevision = node.compositeRevision;
+	}
+
+	/**
+	 * Writes `value`, whose UTF-8 takes `length` bytes, as UTF-8 at `at`. ASCII is copied unit by unit, which reads each
+	 * in place on every target; other text goes code point by code point.
+	 */
+	static function writeText(value:String, length:Int, at:RawPtr<UInt8>):Void {
+		if (length == value.length) {
+			for (index in 0...length) at.byteOffset(index).store(cast value.charCodeAt(index));
 			return;
-		var capacity = output == null || output.length == 0 ? required : output.length * 2;
-		if (capacity < required)
-			capacity = required;
-		output = Bytes.alloc(capacity);
+		}
+		var written = 0;
+		for (code in value.codePoints()) {
+			var width = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+			if (width > length - written) throw "Layout text is longer than its UTF-8 length";
+			var out = at.byteOffset(written);
+			if (width == 1) out.store(cast code);
+			else {
+				var lead = width == 2 ? 0xC0 : width == 3 ? 0xE0 : 0xF0;
+				out.store(cast(lead | (code >> (6 * (width - 1)))));
+				for (byte in 1...width)
+					out.byteOffset(byte).store(cast(0x80 | ((code >> (6 * (width - 1 - byte))) & 0x3F)));
+			}
+			written += width;
+		}
+		if (written != length) throw "Layout text is shorter than its UTF-8 length";
 	}
 
 	/** Appends `node`'s whole subtree, in tree order, as a full transaction carries it. */
@@ -444,17 +609,16 @@ internal class LayoutTransaction {
 		var layout = solver;
 		var shown = layout == null ? null : layout.shownText(node.id);
 		var value = shown != null ? shown : node.text == null ? "" : node.text;
-		var text = value.isEmpty() ? EmptyText : Bytes.ofString(value);
 		var index = nodeCount++;
 		if (index == nodes.length) {
 			nodes.push(node);
 			parents.push(parent);
+			texts.push(value);
 		} else {
 			nodes[index] = node;
 			parents[index] = parent;
+			texts[index] = value;
 		}
-		if (index == stringBytes.length) stringBytes.push(text);
-		else stringBytes[index] = text;
 	}
 
 	static function finite(value:Float):Bool {
@@ -485,26 +649,5 @@ internal class LayoutTransaction {
 		if (axis.sizing != LayoutSizing.Grow && axis.growWeight != 1.0)
 			return false;
 		return axis.max == 0.0 || axis.max >= axis.min;
-	}
-
-	static function writeColor(output:Bytes, record:Int, offset:Int, color:Color):Void {
-		writeFloat(output, record, offset, color.red);
-		writeFloat(output, record, offset + 4, color.green);
-		writeFloat(output, record, offset + 8, color.blue);
-		writeFloat(output, record, offset + 12, color.alpha);
-	}
-
-	static function writeInt(output:Bytes, record:Int, offset:Int, value:Int):Void {
-		if (record + offset < 0 || record + offset + 4 > output.length)
-			throw 'Layout integer write is out of range: ${record + offset} > ${output.length}';
-		else
-			output.setInt32(record + offset, value);
-	}
-
-	static function writeFloat(output:Bytes, record:Int, offset:Int, value:Float):Void {
-		if (record + offset < 0 || record + offset + 4 > output.length)
-			throw 'Layout float write is out of range: ${record + offset} > ${output.length}';
-		else
-			output.setFloat(record + offset, value);
 	}
 }

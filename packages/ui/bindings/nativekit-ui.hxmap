@@ -21,6 +21,7 @@
     "nkui_image_filter": "UiImageFilter",
     "nkui_layout_visual_kind": "UiLayoutVisualKind",
     "nkui_layout_cache_policy": "UiLayoutCachePolicy",
+    "nkui_layout_scene_kind": "UiLayoutSceneKind",
     "nkui_mask_kind": "UiMaskKind",
     "nkui_effect_kind": "UiEffectKind"
   },

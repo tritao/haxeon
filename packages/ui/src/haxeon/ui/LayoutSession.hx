@@ -1,12 +1,12 @@
 package haxeon.ui;
 
-import haxe.io.Bytes;
 import haxeon.platform.PlatformClock;
 import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrame;
 import haxeon.platform.SurfaceFrameStep;
 import haxeon.ui.LayoutContent;
 import haxeon.ui.LayoutNode;
+import haxeon.ui.LayoutTransaction.LayoutSceneStore;
 import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.core.UiFrameMetrics;
 import nativekit.ffi.NativeKit;
@@ -16,7 +16,6 @@ import std.io.Stdio;
 
 /** Batched bridge from a Haxe-owned render tree to NativeKit layout/rendering. */
 class LayoutSession implements Disposable {
-	static final EmptyBytes:Bytes = Bytes.alloc(0);
 	/**
 	 * Lays each submitted tree out and keeps its boxes; native builds the scene from its geometry (ADR 0009). It, the
 	 * transactions and the reference solver keep what they kept for the submitted tree, so `forgetTree` replaces all four.
@@ -24,9 +23,11 @@ class LayoutSession implements Disposable {
 	var solver:haxeon.ui.layout.LayoutSolver = new haxeon.ui.layout.LayoutSolver();
 	var value:nkui_layout_session;
 	var disposed:Bool;
+	/** The native memory each publish writes the tree's records into, and verification the full tree's; mapped on first use. */
+	var store:Null<LayoutSceneStore> = null;
 	var transaction:LayoutTransaction = new LayoutTransaction();
 	var referenceTransaction:LayoutTransaction = new LayoutTransaction();
-	/** Compare the retained native tree with a full encode after every submit while retention verification is enabled. */
+	/** Compare the retained native tree with the full tree after every submit while retention verification is enabled. */
 	public var verifyTransactions:Bool = false;
 
 	/** Compare each retained solve with a full one of the same tree, throwing where they differ. */
@@ -141,12 +142,10 @@ class LayoutSession implements Disposable {
 	internal function publish(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
 		var encodeStarted = measureCost ? PlatformClock.now() : 0.0;
-		var transactionBytes:Bytes = transaction.encodeInto(root, retain, true, solver);
+		transaction.writeInto(sceneStore(), root, solver, retain, true);
 		collectRenderableContents();
 		var encodeFinished = measureCost ? PlatformClock.now() : 0.0;
-		UiResult.check(NativeKitUI.nkui_layout_session_submit_slice(value, transactionBytes, 0,
-			transaction.byteLength(),
-			frame.nativeValue()), "layoutSession.submit");
+		UiResult.check(NativeKitUI.nkui_layout_session_commit(value, frame.nativeValue()), "layoutSession.submit");
 		if (verifyTransactions) verifyTree(root);
 		transaction.commit();
 		root.clearMarks();
@@ -181,9 +180,8 @@ class LayoutSession implements Disposable {
 	/** Compare a retained native tree against its complete Haxe input, without replacing the native tree. */
 	public function verifyTree(root:LayoutNode):Void {
 		ensureLive();
-		var reference = referenceTransaction.encodeInto(root, false, false, solver);
-		UiResult.check(NativeKitUI.nkui_layout_session_verify_tree_slice(value, reference, 0,
-			referenceTransaction.byteLength()), "layoutSession.verifyIncrementalTree");
+		referenceTransaction.writeInto(sceneStore(), root, solver, false, false);
+		UiResult.check(NativeKitUI.nkui_layout_session_verify(value), "layoutSession.verifyIncrementalTree");
 	}
 
 	/** The IDs of the nodes from the root down to the topmost one under (`x`, `y`) that takes the pointer, as last laid out. */
@@ -317,12 +315,20 @@ class LayoutSession implements Disposable {
 			return;
 		var status = NativeKitUI.nkui_layout_session_destroy(value);
 		disposed = true;
+		// Destroying the session freed the store's memory.
+		store = null;
 		UiResult.check(status, "layoutSession.dispose");
 	}
 
 	/** Whether it was disposed. */
 	public function isDisposed():Bool
 		return disposed;
+
+	function sceneStore():LayoutSceneStore {
+		var current = store;
+		if (current == null) store = current = new LayoutSceneStore(value);
+		return current;
+	}
 
 	function ensureLive():Void {
 		if (disposed)

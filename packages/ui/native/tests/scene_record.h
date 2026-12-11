@@ -10,22 +10,91 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <string>
 #include <vector>
 
 /*
- * The framework lays its trees out and sends each node's geometry in its record (ADR 0009); the native tests place their
- * fixture nodes themselves with this.
+ * The framework lays its trees out and writes each node's record into its session's scene store (ADR 0009); the native
+ * tests build their scenes as values with this, place their fixture nodes themselves, and write them into the store.
  */
 namespace fixture {
 
+/** A scene as a test builds it: what the framework writes into a session's store, held as values. */
+struct Scene {
+    nkui_layout_scene_kind kind = NKUI_LAYOUT_SCENE_FULL;
+    std::vector<nkui_layout_scene_node> nodes;
+    /** A patch's removed IDs, and its child lists: for each parent its ID, its child count and its children's IDs. */
+    std::vector<uint32_t> removed;
+    std::vector<uint32_t> children;
+    /** The number of nodes in the tree a patch leaves. */
+    uint32_t final_count = 0;
+    /** The records' UTF-8 text, at their offsets. */
+    std::string text;
+    /** The header's version, which a test may set wrong. */
+    uint32_t version = NKUI_LAYOUT_SCENE_VERSION;
+};
+
+/** Gives record `index` of `scene` the text `value`, appended to the scene's text. */
+inline void set_text(Scene &scene, std::size_t index, const std::string &value) {
+    scene.nodes[index].text_offset = static_cast<uint32_t>(scene.text.size());
+    scene.nodes[index].text_length = static_cast<uint32_t>(value.size());
+    scene.text += value;
+}
+
+/** Writes `scene` into `session`'s scene store, as the framework writes its own in place. */
+inline nkui_result write(nkui_layout_session session, const Scene &scene) {
+    const auto words = scene.removed.size() + scene.children.size();
+    const nkui_result reserved = nkui_layout_session_reserve_scene(session, static_cast<uint32_t>(scene.nodes.size()),
+                                                                   static_cast<uint32_t>(words),
+                                                                   static_cast<uint32_t>(scene.text.size()));
+    if (reserved != NKUI_OK) return reserved;
+    auto *bytes = reinterpret_cast<uint8_t *>(nkui_layout_session_scene(session));
+    auto *header = reinterpret_cast<nkui_layout_scene_header *>(bytes);
+    if (!scene.nodes.empty())
+        std::memcpy(bytes + header->nodes_offset, scene.nodes.data(), scene.nodes.size() * sizeof(scene.nodes[0]));
+    auto *out = reinterpret_cast<uint32_t *>(bytes + header->words_offset);
+    std::copy(scene.removed.begin(), scene.removed.end(), out);
+    std::copy(scene.children.begin(), scene.children.end(), out + scene.removed.size());
+    if (!scene.text.empty()) std::memcpy(bytes + header->text_offset, scene.text.data(), scene.text.size());
+    header->version = scene.version;
+    header->kind = scene.kind;
+    header->node_count = static_cast<uint32_t>(scene.nodes.size());
+    header->removed_count = static_cast<uint32_t>(scene.removed.size());
+    header->child_words = static_cast<uint32_t>(scene.children.size());
+    header->final_count = scene.final_count;
+    header->text_bytes = static_cast<uint32_t>(scene.text.size());
+    header->reserved0 = header->reserved1 = header->reserved2 = 0;
+    return NKUI_OK;
+}
+
+/** Writes `scene` into `session`'s store and commits it. */
+inline nkui_result commit(nkui_layout_session session, const Scene &scene, const nkui_layout_frame_input *frame) {
+    const nkui_result written = write(session, scene);
+    return written == NKUI_OK ? nkui_layout_session_commit(session, frame) : written;
+}
+
+/** Writes the full `scene` into `session`'s store and checks the session's retained tree against it. */
+inline nkui_result verify(nkui_layout_session session, const Scene &scene) {
+    const nkui_result written = write(session, scene);
+    return written == NKUI_OK ? nkui_layout_session_verify(session) : written;
+}
+
 /**
- * Writes a node's geometry into the record at `record`: its bounds in layout coordinates, its text's width (its text starts
- * at its top-left corner), and its baseline in layout coordinates, NaN for none.
+ * Writes a node's geometry into `record`: its bounds in layout coordinates, its text's width (its text starts at its
+ * top-left corner), and its baseline in layout coordinates, NaN for none.
  */
-inline void place(uint8_t *record, float x, float y, float width, float height, float text_width = 0.0f,
-                  float baseline = std::nanf("")) {
-    const float values[] = {x, y, width, height, 0.0f, 0.0f, text_width, baseline, 0.0f, 0.0f};
-    std::memcpy(record + NKUI_LAYOUT_NODE_X_OFFSET, values, sizeof(values));
+inline void place(nkui_layout_scene_node &record, float x, float y, float width, float height,
+                  float text_width = 0.0f, float baseline = std::nanf("")) {
+    record.x = x;
+    record.y = y;
+    record.width = width;
+    record.height = height;
+    record.text_x = 0.0f;
+    record.text_y = 0.0f;
+    record.text_width = text_width;
+    record.baseline = baseline;
+    record.scroll_x = 0.0f;
+    record.scroll_y = 0.0f;
 }
 
 namespace detail {
@@ -42,16 +111,6 @@ inline Transform inverse(const Transform &t) {
     const float determinant = t[0] * t[3] - t[1] * t[2];
     const float a = t[3] / determinant, b = -t[1] / determinant, c = -t[2] / determinant, d = t[0] / determinant;
     return {a, b, c, d, -(a * t[4] + c * t[5]), -(b * t[4] + d * t[5])};
-}
-
-template <class T> T read(const uint8_t *record, std::size_t offset) {
-    T value{};
-    std::memcpy(&value, record + offset, sizeof(value));
-    return value;
-}
-
-template <class T> void write(uint8_t *record, std::size_t offset, T value) {
-    std::memcpy(record + offset, &value, sizeof(value));
 }
 
 } // namespace detail
@@ -182,78 +241,57 @@ inline std::vector<PaintResult> paint(const std::vector<PaintSource> &nodes) {
     return out;
 }
 
-/**
- * Writes where each node of the full transaction `bytes` paints, by `paint`. Call it once the records are otherwise
- * complete; patches made from the transaction carry what it wrote.
- */
-inline void publish_paint(uint8_t *bytes) {
-    using namespace detail;
-    const uint32_t count = read<uint32_t>(bytes, 4);
-    const uint32_t stride = read<uint32_t>(bytes, 8);
-    const auto record = [&](uint32_t index) { return bytes + NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + index * stride; };
-    std::vector<PaintSource> nodes(count);
-    for (uint32_t index = 0; index < count; ++index) {
-        const uint8_t *at = record(index);
+/** Writes where each node of the full `scene` paints, by `paint`. Call it once the records are otherwise complete. */
+inline void publish_paint(Scene &scene) {
+    std::vector<PaintSource> nodes(scene.nodes.size());
+    for (std::size_t index = 0; index < scene.nodes.size(); ++index) {
+        const auto &at = scene.nodes[index];
         auto &node = nodes[index];
-        const uint32_t flags = read<uint32_t>(at, NKUI_LAYOUT_NODE_FLAGS_OFFSET);
-        node.id = read<uint32_t>(at, NKUI_LAYOUT_NODE_ID_OFFSET);
-        node.parent = read<int32_t>(at, NKUI_LAYOUT_NODE_PARENT_OFFSET);
-        node.x = read<float>(at, NKUI_LAYOUT_NODE_X_OFFSET);
-        node.y = read<float>(at, NKUI_LAYOUT_NODE_Y_OFFSET);
-        node.width = read<float>(at, NKUI_LAYOUT_NODE_WIDTH_OFFSET);
-        node.height = read<float>(at, NKUI_LAYOUT_NODE_HEIGHT_OFFSET);
-        node.transform = {read<float>(at, NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET),
-                          read<float>(at, NKUI_LAYOUT_NODE_TRANSFORM_B_OFFSET),
-                          read<float>(at, NKUI_LAYOUT_NODE_TRANSFORM_C_OFFSET),
-                          read<float>(at, NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET),
-                          read<float>(at, NKUI_LAYOUT_NODE_TRANSFORM_TX_OFFSET),
-                          read<float>(at, NKUI_LAYOUT_NODE_TRANSFORM_TY_OFFSET)};
-        node.origin_x = read<float>(at, NKUI_LAYOUT_NODE_TRANSFORM_ORIGIN_X_OFFSET);
-        node.origin_y = read<float>(at, NKUI_LAYOUT_NODE_TRANSFORM_ORIGIN_Y_OFFSET);
-        node.scroll_x = read<float>(at, NKUI_LAYOUT_NODE_SCROLL_X_OFFSET);
-        node.scroll_y = read<float>(at, NKUI_LAYOUT_NODE_SCROLL_Y_OFFSET);
-        node.visible = flags & NKUI_LAYOUT_NODE_VISIBLE;
-        node.hidden = flags & NKUI_LAYOUT_NODE_HIDDEN;
-        node.floating = flags & NKUI_LAYOUT_NODE_FLOATING;
-        node.overlay = flags & NKUI_LAYOUT_NODE_OVERLAY;
-        node.clip_to_parent = flags & NKUI_LAYOUT_NODE_CLIP_TO_PARENT;
-        node.scrolls = flags & NKUI_LAYOUT_NODE_SCROLLS;
-        node.clips = read<uint32_t>(at, NKUI_LAYOUT_NODE_CLIP_FLAGS_OFFSET) != 0;
-        node.z_index = read<int32_t>(at, NKUI_LAYOUT_NODE_Z_INDEX_OFFSET);
+        node.id = at.id;
+        node.parent = at.parent;
+        node.x = at.x;
+        node.y = at.y;
+        node.width = at.width;
+        node.height = at.height;
+        node.transform = {at.transform.a, at.transform.b, at.transform.c,
+                          at.transform.d, at.transform.tx, at.transform.ty};
+        node.origin_x = at.transform_origin_x;
+        node.origin_y = at.transform_origin_y;
+        node.scroll_x = at.scroll_x;
+        node.scroll_y = at.scroll_y;
+        node.visible = at.flags & NKUI_LAYOUT_NODE_VISIBLE;
+        node.hidden = at.flags & NKUI_LAYOUT_NODE_HIDDEN;
+        node.floating = at.flags & NKUI_LAYOUT_NODE_FLOATING;
+        node.overlay = at.flags & NKUI_LAYOUT_NODE_OVERLAY;
+        node.clip_to_parent = at.flags & NKUI_LAYOUT_NODE_CLIP_TO_PARENT;
+        node.scrolls = at.flags & NKUI_LAYOUT_NODE_SCROLLS;
+        node.clips = at.clip_flags != 0;
+        node.z_index = at.z_index;
     }
     const auto results = paint(nodes);
-    for (uint32_t index = 0; index < count; ++index) {
-        uint8_t *at = record(index);
+    for (std::size_t index = 0; index < scene.nodes.size(); ++index) {
+        auto &at = scene.nodes[index];
         const auto &result = results[index];
-        write<int32_t>(at, NKUI_LAYOUT_NODE_PAINT_RANK_OFFSET, result.rank);
-        write<uint32_t>(at, NKUI_LAYOUT_NODE_PAINT_KEY_OFFSET, result.key);
-        write<uint32_t>(at, NKUI_LAYOUT_NODE_ANCHOR_OFFSET, result.anchor);
-        write<uint32_t>(at, NKUI_LAYOUT_NODE_CLIP_SOURCE_OFFSET, result.clip_source);
-        const std::size_t offsets[] = {NKUI_LAYOUT_NODE_PLACED_A_OFFSET, NKUI_LAYOUT_NODE_PLACED_B_OFFSET,
-                                       NKUI_LAYOUT_NODE_PLACED_C_OFFSET, NKUI_LAYOUT_NODE_PLACED_D_OFFSET,
-                                       NKUI_LAYOUT_NODE_PLACED_TX_OFFSET, NKUI_LAYOUT_NODE_PLACED_TY_OFFSET};
-        for (std::size_t field = 0; field < 6; ++field) write<float>(at, offsets[field], result.placed[field]);
-        uint32_t flags = read<uint32_t>(at, NKUI_LAYOUT_NODE_FLAGS_OFFSET) &
-                         ~(NKUI_LAYOUT_NODE_DRAWN | NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE);
+        at.paint_rank = result.rank;
+        at.paint_key = result.key;
+        at.anchor = result.anchor;
+        at.clip_source = result.clip_source;
+        at.placed = {result.placed[0], result.placed[1], result.placed[2],
+                     result.placed[3], result.placed[4], result.placed[5]};
+        uint32_t flags = at.flags & ~(NKUI_LAYOUT_NODE_DRAWN | NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE);
         if (result.drawn) flags |= NKUI_LAYOUT_NODE_DRAWN;
         if (result.clipped_to_source) flags |= NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE;
-        write<uint32_t>(at, NKUI_LAYOUT_NODE_FLAGS_OFFSET, flags);
+        at.flags = flags;
     }
 }
 
-/**
- * Submits `bytes` as the framework would: a full transaction with what `publish_paint` writes of where each node
- * paints; anything else as it is.
- */
-inline nkui_result submit_published(nkui_layout_session session, const uint8_t *bytes, uint32_t size,
+/** Commits `scene` as the framework would: a full scene with what `publish_paint` writes of where each node paints. */
+inline nkui_result submit_published(nkui_layout_session session, const Scene &scene,
                                     const nkui_layout_frame_input *frame) {
-    uint32_t version = 0;
-    if (size < NKUI_LAYOUT_TRANSACTION_HEADER_BYTES) return nkui_layout_session_submit(session, bytes, size, frame);
-    std::memcpy(&version, bytes, sizeof(version));
-    if (version != NKUI_LAYOUT_TRANSACTION_VERSION) return nkui_layout_session_submit(session, bytes, size, frame);
-    std::vector<uint8_t> published(bytes, bytes + size);
-    publish_paint(published.data());
-    return nkui_layout_session_submit(session, published.data(), size, frame);
+    if (scene.kind != NKUI_LAYOUT_SCENE_FULL) return commit(session, scene, frame);
+    Scene published = scene;
+    publish_paint(published);
+    return commit(session, published, frame);
 }
 
 } // namespace fixture

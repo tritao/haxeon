@@ -785,46 +785,41 @@ struct WebShowcase {
                 nkgpu_frame_step_batch(gpu, batch, &steps[0]) != NKGPU_OK)
                 return false;
 
+            // A C host writes its tree straight into the session's scene store, laid out itself: each record
+            // carries the node's bounds.
             constexpr uint32_t count = 2;
-            constexpr uint32_t size =
-                NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + count * NKUI_LAYOUT_NODE_RECORD_BYTES;
-            std::array<uint8_t, size> tree{};
-            const auto write = [&](uint32_t offset, auto value) {
-                std::memcpy(tree.data() + offset, &value, sizeof(value));
-            };
-            write(0, uint32_t{NKUI_LAYOUT_TRANSACTION_VERSION});
-            write(4, count);
-            write(8, uint32_t{NKUI_LAYOUT_NODE_RECORD_BYTES});
-            write(12, size);
+            if (nkui_layout_session_reserve_scene(session, count, 0, 0) != NKUI_OK) return false;
+            auto *store = reinterpret_cast<uint8_t *>(nkui_layout_session_scene(session));
+            auto *header = reinterpret_cast<nkui_layout_scene_header *>(store);
+            auto *nodes = reinterpret_cast<nkui_layout_scene_node *>(store + header->nodes_offset);
             for (uint32_t index = 0; index < count; ++index) {
-                const uint32_t node =
-                    NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + index * NKUI_LAYOUT_NODE_RECORD_BYTES;
                 const float extent = index == 0 ? 64.0f : 128.0f;
-                write(node + NKUI_LAYOUT_NODE_ID_OFFSET, index + 1);
-                write(node + NKUI_LAYOUT_NODE_PARENT_OFFSET, int32_t(index) - 1);
-                write(node + NKUI_LAYOUT_NODE_FLAGS_OFFSET, uint32_t{NKUI_LAYOUT_NODE_VISIBLE});
-                write(node + NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, uint32_t{NKUI_LAYOUT_VISUAL_BOX});
-                // A C host lays its tree out itself: each record carries the node's bounds.
-                write(node + NKUI_LAYOUT_NODE_WIDTH_OFFSET, extent);
-                write(node + NKUI_LAYOUT_NODE_HEIGHT_OFFSET, extent);
-                write(node + NKUI_LAYOUT_NODE_BASELINE_OFFSET, NAN);
-                write(node + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, size);
-                write(node + NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, 16.0f);
-                write(node + NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET, 1.0f);
-                write(node + NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET, 1.0f);
+                nkui_layout_scene_node &node = nodes[index];
+                node = nkui_layout_scene_node{};
+                node.id = index + 1;
+                node.parent = int32_t(index) - 1;
+                node.flags = NKUI_LAYOUT_NODE_VISIBLE;
+                node.visual_kind = NKUI_LAYOUT_VISUAL_BOX;
+                node.width = extent;
+                node.height = extent;
+                node.baseline = NAN;
+                node.font_size = 16.0f;
+                node.transform.a = 1.0f;
+                node.transform.d = 1.0f;
             }
-            constexpr uint32_t root = NKUI_LAYOUT_TRANSACTION_HEADER_BYTES;
-            constexpr uint32_t child = root + NKUI_LAYOUT_NODE_RECORD_BYTES;
-            write(root + NKUI_LAYOUT_NODE_CLIP_FLAGS_OFFSET,
-                  uint32_t{NKUI_LAYOUT_CLIP_HORIZONTAL | NKUI_LAYOUT_CLIP_VERTICAL});
-            write(child + NKUI_LAYOUT_NODE_RADIUS_TOP_LEFT_OFFSET, 20.0f);
-            write(child + NKUI_LAYOUT_NODE_BACKGROUND_OFFSET, 1.0f);
-            write(child + NKUI_LAYOUT_NODE_BACKGROUND_OFFSET + 3 * sizeof(float), 1.0f);
+            nodes[0].clip_flags = NKUI_LAYOUT_CLIP_HORIZONTAL | NKUI_LAYOUT_CLIP_VERTICAL;
+            nodes[1].radius_top_left = 20.0f;
+            nodes[1].background.red = 1.0f;
+            nodes[1].background.alpha = 1.0f;
+            header->kind = NKUI_LAYOUT_SCENE_FULL;
+            header->node_count = count;
+            header->removed_count = header->child_words = header->final_count = header->text_bytes = 0;
+            header->reserved0 = header->reserved1 = header->reserved2 = 0;
             const nkui_layout_frame_input layout{sizeof(layout), float(target.width),
                                                   float(target.height), 0.0f};
             const nkui_frame_info info{sizeof(info), layout.width, layout.height,
                                        target.width, target.height, 1.0f};
-            const auto submitted = nkui_layout_session_submit(session, tree.data(), tree.size(), &layout);
+            const auto submitted = nkui_layout_session_commit(session, &layout);
             if (submitted != NKUI_OK) {
                 EM_ASM({ console.error("Shared frame layout submission", $0); }, submitted);
                 return false;

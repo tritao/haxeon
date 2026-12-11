@@ -328,29 +328,18 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
                                             static_cast<uint32_t>(commands.size())) == NKUI_OK,
                    "cached text custom paint"))
             return false;
-        std::vector<uint8_t> transaction(NKUI_LAYOUT_TRANSACTION_HEADER_BYTES +
-                                         NKUI_LAYOUT_NODE_RECORD_BYTES);
-        const auto write = [&](size_t offset, const auto &value) {
-            std::memcpy(transaction.data() + offset, &value, sizeof(value));
-        };
-        write(0, uint32_t{NKUI_LAYOUT_TRANSACTION_VERSION});
-        write(4, uint32_t{1});
-        write(8, uint32_t{NKUI_LAYOUT_NODE_RECORD_BYTES});
-        write(12, static_cast<uint32_t>(transaction.size()));
-        const size_t node = NKUI_LAYOUT_TRANSACTION_HEADER_BYTES;
-        write(node + NKUI_LAYOUT_NODE_ID_OFFSET, uint32_t{1});
-        write(node + NKUI_LAYOUT_NODE_PARENT_OFFSET, int32_t{-1});
-        write(node + NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, uint32_t{NKUI_LAYOUT_VISUAL_CUSTOM});
-        write(node + NKUI_LAYOUT_NODE_FLAGS_OFFSET, uint32_t{NKUI_LAYOUT_NODE_VISIBLE});
-        write(node + NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET, 1.0f);
-        write(node + NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET, 1.0f);
-        write(node + NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, 18.0f);
-        write(node + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, static_cast<uint32_t>(transaction.size()));
-        fixture::place(transaction.data() + node, 0.0f, 0.0f, 240.0f, 160.0f);
+        fixture::Scene transaction;
+        auto &node = transaction.nodes.emplace_back();
+        node.id = 1;
+        node.parent = -1;
+        node.visual_kind = NKUI_LAYOUT_VISUAL_CUSTOM;
+        node.flags = NKUI_LAYOUT_NODE_VISIBLE;
+        node.transform.a = 1.0f;
+        node.transform.d = 1.0f;
+        node.font_size = 18.0f;
+        fixture::place(node, 0.0f, 0.0f, 240.0f, 160.0f);
         const nkui_layout_frame_input layout_frame{sizeof(layout_frame), 256.0f, 192.0f, 0.0f};
-        if (!check(fixture::submit_published(session, transaction.data(),
-                                              static_cast<uint32_t>(transaction.size()),
-                                              &layout_frame) == NKUI_OK &&
+        if (!check(fixture::submit_published(session, transaction, &layout_frame) == NKUI_OK &&
                        nkui_layout_session_set_custom_paint(session, 1, list) == NKUI_OK,
                    "cached text layout submission"))
             return false;
@@ -522,30 +511,19 @@ bool check_plan_reuse(nk_window window, nk_surface surface) {
             return nkui_display_list_submit(list, commands.data(),
                                             static_cast<uint32_t>(commands.size())) == NKUI_OK;
         };
-        std::vector<uint8_t> transaction(NKUI_LAYOUT_TRANSACTION_HEADER_BYTES +
-                                         NKUI_LAYOUT_NODE_RECORD_BYTES);
-        const auto write = [&](size_t offset, const auto &value) {
-            std::memcpy(transaction.data() + offset, &value, sizeof(value));
-        };
-        write(0, uint32_t{NKUI_LAYOUT_TRANSACTION_VERSION});
-        write(4, uint32_t{1});
-        write(8, uint32_t{NKUI_LAYOUT_NODE_RECORD_BYTES});
-        write(12, static_cast<uint32_t>(transaction.size()));
-        const size_t node = NKUI_LAYOUT_TRANSACTION_HEADER_BYTES;
-        write(node + NKUI_LAYOUT_NODE_ID_OFFSET, uint32_t{1});
-        write(node + NKUI_LAYOUT_NODE_PARENT_OFFSET, int32_t{-1});
-        write(node + NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, uint32_t{NKUI_LAYOUT_VISUAL_CUSTOM});
-        write(node + NKUI_LAYOUT_NODE_FLAGS_OFFSET, uint32_t{NKUI_LAYOUT_NODE_VISIBLE});
-        write(node + NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET, 1.0f);
-        write(node + NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET, 1.0f);
-        write(node + NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, 18.0f);
-        write(node + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, static_cast<uint32_t>(transaction.size()));
-        fixture::place(transaction.data() + node, 0.0f, 0.0f, 240.0f, 160.0f);
+        fixture::Scene transaction;
+        auto &node = transaction.nodes.emplace_back();
+        node.id = 1;
+        node.parent = -1;
+        node.visual_kind = NKUI_LAYOUT_VISUAL_CUSTOM;
+        node.flags = NKUI_LAYOUT_NODE_VISIBLE;
+        node.transform.a = 1.0f;
+        node.transform.d = 1.0f;
+        node.font_size = 18.0f;
+        fixture::place(node, 0.0f, 0.0f, 240.0f, 160.0f);
         const nkui_layout_frame_input layout_frame{sizeof(layout_frame), 256.0f, 192.0f, 0.0f};
         const auto submit_layout = [&]() {
-            return fixture::submit_published(session, transaction.data(),
-                                              static_cast<uint32_t>(transaction.size()),
-                                              &layout_frame) == NKUI_OK;
+            return fixture::submit_published(session, transaction, &layout_frame) == NKUI_OK;
         };
         if (!check(set_commands(0.0f) && submit_layout() &&
                        nkui_layout_session_set_custom_paint(session, 1, list) == NKUI_OK,
