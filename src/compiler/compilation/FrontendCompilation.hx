@@ -199,11 +199,11 @@ class FrontendBuild {
 	/** What this build's objects are made under (`publishObjects`), or null in a build that makes none. */
 	public var objectInputs:Null<ObjectInputs> = null;
 
-	/** Non-null when `publishObjects` hit `SessionState.publishedObjectsCache`. */
-	public var reusedPublishedObjects:Null<FrontendIrAssemblyPhase.PublishedObjectsCache> = null;
-
-	/** Non-null when `publishKeptStructures` hit `SessionState.keptStructuresCache`. */
-	public var reusedKeptStructures:Null<FrontendIrAssemblyPhase.KeptStructuresCache> = null;
+	/**
+	 * The program's objects in order as this build holds them in the session's database (`ObjectPublication.program`), which keeps
+	 * what the assembly derives from them later in the build; null in a build that keeps no session.
+	 */
+	public var programObjects:Null<FrontendIrAssemblyPhase.ProgramObjects> = null;
 
 	/** The objects this build's typing made for closures, by name, which `publishFunctions` keeps with the functions that made them. */
 	public var closureObjects:Map<String, IrObject>;
@@ -434,7 +434,9 @@ class KeptObject {
  * What a class's or structure's object reads of the program besides its declaration: the declarations its types resolve
  * against (abstracts' representations, bases' dynamic methods, fields' classes, the facts of value, generic and observable
  * classes), which the typer keeps the same object while no declaration changes (`SemanticProgram.replaceBodies`); the generic
- * owners its types lower to, which demand typing may ask for or drop with a body; and the target's layout and printers.
+ * owners its types lower to, which demand typing may ask for or drop with a body; and the target's layout and printers. A fact of
+ * the session's database (`ObjectPublication.inputs`), which keeps last build's instance while it is the `same`: what was made
+ * under these inputs holds while its inputs are this very object.
  */
 class ObjectInputs {
 	final declarations:Null<compiler.types.DeclarationIndex>;
@@ -442,31 +444,12 @@ class ObjectInputs {
 	public final abiTarget:String;
 	public final printsStructures:Bool;
 
-	/** The inputs last compared with these (`holds`), and whether they are the same. */
-	var compared:Null<ObjectInputs> = null;
-
-	var comparedHolds = false;
-
 	public function new(declarations:Null<compiler.types.DeclarationIndex>, genericOwnerAliases:Map<String, String>,
 			abiTarget:String, printsStructures:Bool) {
 		this.declarations = declarations;
 		this.genericOwnerAliases = genericOwnerAliases;
 		this.abiTarget = abiTarget;
 		this.printsStructures = printsStructures;
-	}
-
-	/**
-	 * Whether an object made under `made` holds under these inputs. The kept objects' inputs are compared once per instance (all but
-	 * always last build's, one instance).
-	 */
-	public function holds(made:ObjectInputs):Bool {
-		if (made == this)
-			return true;
-		if (made != compared) {
-			compared = made;
-			comparedHolds = made.same(this);
-		}
-		return comparedHolds;
 	}
 
 	public function same(other:ObjectInputs):Bool {
@@ -673,6 +656,7 @@ class FrontendCompilation {
 				context.options.checkReuse || Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null);
 			// What the objects were made from holds the typed program.
 			context.state.irObjects.clear();
+			context.state.objectPublication.clear();
 			for (state in context.state.modules) {
 				state.units.releaseTyped();
 				if (!context.livePatching) {
