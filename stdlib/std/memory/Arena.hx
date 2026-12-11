@@ -1,0 +1,458 @@
+package std.memory;
+
+import std.bytes.Bytes;
+
+/**
+ * A bump allocator for scratch memory: bytes, integers and floats handed out as views (`ArenaBytes`, `ArenaInts`,
+ * `ArenaFloats`) that are structs, so an allocation moves a position and makes no object. Its memory is a few chunks of
+ * `Bytes`, which hold no pointers: the collector never scans them, and allocating from an arena never brings a
+ * collection nearer. The first chunk has `initialCapacity` bytes; each later one is twice the last, up to 4 MiB, or as
+ * large as an allocation that needs more.
+ *
+ * Memory is given back in bulk: `restore` to a `save`d mark ends a nested scope, `reset` ends everything, and both keep
+ * the chunks for the allocations that follow, so a loop that allocates and resets the same amount each time allocates
+ * no chunk after its first round. `trim` also gives back every chunk but the first, and `dispose` all of them.
+ *
+ * Nothing checks that a view is used only in its scope: after a `restore` or `reset` that ends it, the view reads and
+ * writes whatever was allocated over it since, and after `dispose` it keeps its chunk alive until it goes. It never
+ * reaches memory outside its chunk. Reused memory is not cleared; a chunk's own is zero when it is made. Every
+ * target has the same arena. It belongs to one thread.
+ *
+ * Using a disposed arena throws, as do an allocation of a negative size and an alignment that is not a power of two up
+ * to 4096.
+ */
+class Arena implements Disposable {
+	/** The largest chunk that `initialCapacity` doubles to. */
+	static inline final GROWN_CHUNK = 4194304;
+
+	/** The largest alignment an allocation may ask for. */
+	static inline final MAX_ALIGNMENT = 4096;
+
+	/** The most bytes the arena holds in all its chunks, and so the most one allocation takes. */
+	static inline final MAX_BYTES = 0x7FFFF000;
+
+	/** Every chunk, in the order allocations use them. */
+	final chunks:Array<Bytes> = [];
+
+	/** For each chunk the allocations reached since the last `reset`, the bytes used in the chunks before it. */
+	final usedBefore:Array<Int> = [];
+
+	/**
+	 * For each chunk, the stamp of the last time allocations entered it. A chunk is on the allocations' path when its
+	 * stamp is not older than the first chunk's, which `reset` stamps; `restore` stamps the chunks it leaves older.
+	 */
+	final entries:Array<Int> = [];
+
+	/** The capacity the first chunk gets, again after `trim`. */
+	final initialCapacity:Int;
+
+	/** The index of the chunk allocations come from. */
+	var current = 0;
+
+	/** `chunks[current]`, or null once disposed. */
+	var chunk:Bytes;
+
+	/** Where in `chunk` the next allocation may start. */
+	var position = 0;
+
+	/** `chunk`'s length; -1 once disposed, which no allocation fits. */
+	var limit = -1;
+
+	/** The capacity of the next chunk made at the standard size. */
+	var nextCapacity:Int;
+
+	/** The bytes in all chunks. */
+	var capacity = 0;
+
+	/** The last stamp given out, counting every entry into a chunk; it may wrap, so stamps compare by difference. */
+	var stamps = 0;
+
+	/**
+	 * An arena whose first chunk, made now, has `initialCapacity` bytes (64 KiB unless given). Throws for a capacity
+	 * that is not positive, or not below 2 GiB.
+	 */
+	public function new(initialCapacity:Int = 65536) {
+		if (initialCapacity <= 0 || initialCapacity > MAX_BYTES)
+			throw new Exception('an arena must start with 1 to $MAX_BYTES bytes, not $initialCapacity');
+		this.initialCapacity = initialCapacity;
+		nextCapacity = initialCapacity;
+		addChunk(0);
+		enterFirst();
+	}
+
+	/**
+	 * `byteLength` bytes, starting at a multiple of `align` (a power of two up to 4096, 8 unless given) within their
+	 * chunk. They are zero the first time a chunk hands them out, and hold what was last written there when reused.
+	 */
+	public function allocBytes(byteLength:Int, align:Int = 8):ArenaBytes {
+		var at = place(byteLength, align);
+		return new ArenaBytes(chunk, at, byteLength);
+	}
+
+	/** `count` 32-bit integers, 4-aligned; zero or reused, as `allocBytes`'s bytes. */
+	public function allocInts(count:Int):ArenaInts {
+		if (count < 0 || count > MAX_BYTES >> 2)
+			invalidCount(count);
+		var at = place(count << 2, 4);
+		return new ArenaInts(chunk, at, count);
+	}
+
+	/** `count` 64-bit floats, 8-aligned; zero or reused, as `allocBytes`'s bytes. */
+	public function allocFloats(count:Int):ArenaFloats {
+		if (count < 0 || count > MAX_BYTES >> 3)
+			invalidCount(count);
+		var at = place(count << 3, 8);
+		return new ArenaFloats(chunk, at, count);
+	}
+
+	/** The arena's position now, for `restore` to give back everything allocated after it. */
+	public function save():ArenaMark {
+		checkOpen();
+		return new ArenaMark(this, current, entries[current], position);
+	}
+
+	/**
+	 * Gives back everything allocated since `mark` was saved, keeping the chunks. Scopes nest: restoring an outer mark
+	 * ends the inner ones too. Throws for a mark of another arena, one saved before the last `reset` or `trim`, or one
+	 * in a scope an earlier `restore` already ended.
+	 */
+	public function restore(mark:ArenaMark):Void {
+		checkOpen();
+		var index = mark.chunk;
+		if (mark.arena != this || index < 0 || index > current || entries[index] != mark.stamp
+			|| mark.stamp - entries[0] < 0 || mark.position < 0
+			|| mark.position > (index == current ? position : chunks[index].length))
+			throw new Exception("the mark is not an open scope of this arena");
+		// The chunks after the mark's leave the path: a mark saved in one of them was in a scope that has ended.
+		for (later in index + 1...current + 1)
+			entries[later] = entries[0] - 1;
+		current = index;
+		chunk = chunks[index];
+		limit = chunk.length;
+		position = mark.position;
+	}
+
+	/** Gives back everything allocated, keeping every chunk for what is allocated next. */
+	public function reset():Void {
+		checkOpen();
+		enterFirst();
+	}
+
+	/**
+	 * Gives back everything allocated, and every chunk but the first; later chunks grow from the first's size again.
+	 */
+	public function trim():Void {
+		checkOpen();
+		chunks.truncate(1);
+		usedBefore.truncate(1);
+		entries.truncate(1);
+		capacity = chunks[0].length;
+		nextCapacity = grown(initialCapacity);
+		enterFirst();
+	}
+
+	/**
+	 * Gives back every chunk: the collector frees each once no view of it is left. The arena may not be used
+	 * afterwards, but disposing of it again does nothing.
+	 */
+	public function dispose():Void {
+		if (chunk == null)
+			return;
+		chunks.truncate(0);
+		usedBefore.truncate(0);
+		entries.truncate(0);
+		chunk = null;
+		current = 0;
+		position = 0;
+		limit = -1;
+		capacity = 0;
+	}
+
+	/** Whether `dispose` was called. */
+	public function isDisposed():Bool
+		return chunk == null;
+
+	/** The bytes allocated since the last `reset`, alignment padding included, less what `restore` gave back. */
+	public function usedBytes():Int {
+		checkOpen();
+		return usedBefore[current] + position;
+	}
+
+	/** The bytes the arena's chunks hold, used or not. */
+	public function capacityBytes():Int {
+		checkOpen();
+		return capacity;
+	}
+
+	/** Where `byteLength` bytes aligned to `align` start in `chunk`, after moving the position past them. */
+	inline function place(byteLength:Int, align:Int):Int {
+		// Positions stay below MAX_BYTES, so with a valid alignment the rounding cannot overflow.
+		var at = (position + align - 1) & -align;
+		if (byteLength >= 0 && align > 0 && align <= MAX_ALIGNMENT && (align & (align - 1)) == 0
+			&& at <= limit - byteLength) {
+			position = at + byteLength;
+			return at;
+		}
+		return placeInNextChunk(byteLength, align);
+	}
+
+	/**
+	 * `place` when the current chunk has no room, or the arguments are wrong: the next chunk with room, made if none
+	 * has.
+	 */
+	function placeInNextChunk(byteLength:Int, align:Int):Int {
+		checkOpen();
+		if (byteLength < 0 || byteLength > MAX_BYTES)
+			throw new Exception('an arena allocation must be from 0 to $MAX_BYTES bytes, not $byteLength');
+		if (align <= 0 || align > MAX_ALIGNMENT || (align & (align - 1)) != 0)
+			throw new Exception('an arena alignment must be a power of two up to $MAX_ALIGNMENT, not $align');
+		// Nothing fits after the aligned position, and nothing needs to: an empty view at the end of the chunk.
+		if (byteLength == 0)
+			return limit;
+		// A chunk too small for this allocation is passed over until the scope that skipped it ends.
+		var index = current + 1;
+		while (index < chunks.length && chunks[index].length < byteLength)
+			index++;
+		if (index == chunks.length)
+			addChunk(byteLength);
+		usedBefore[index] = usedBefore[current] + position;
+		entries[index] = ++stamps;
+		current = index;
+		chunk = chunks[index];
+		limit = chunk.length;
+		// A chunk starts at an offset every alignment divides.
+		position = byteLength;
+		return 0;
+	}
+
+	/**
+	 * Adds a chunk with room for `byteLength` bytes: the next standard size, or exactly `byteLength` when that is more.
+	 */
+	function addChunk(byteLength:Int):Void {
+		var size = nextCapacity;
+		if (byteLength > size)
+			size = byteLength;
+		else
+			nextCapacity = grown(nextCapacity);
+		if (size > MAX_BYTES - capacity)
+			throw new Exception('an arena holds at most $MAX_BYTES bytes, and $size more would pass it');
+		chunks.push(Bytes.alloc(size));
+		usedBefore.push(0);
+		entries.push(0);
+		capacity += size;
+	}
+
+	/** Allocations start over in the first chunk, whose new stamp takes every other chunk off the path. */
+	function enterFirst():Void {
+		current = 0;
+		chunk = chunks[0];
+		limit = chunk.length;
+		position = 0;
+		entries[0] = ++stamps;
+	}
+
+	function checkOpen():Void {
+		if (chunk == null)
+			throw new Exception("the arena is disposed");
+	}
+
+	static function grown(size:Int):Int
+		return size >= GROWN_CHUNK ? size : (size > GROWN_CHUNK >> 1 ? GROWN_CHUNK : size << 1);
+
+	static function invalidCount(count:Int):Void
+		throw new Exception('an arena allocation of $count elements is negative or too large');
+}
+
+/** A position in an `Arena`, which `restore` returns to. */
+struct ArenaMark {
+	/** The arena it was saved in. */
+	internal final arena:Arena;
+
+	/** The chunk allocations came from. */
+	internal final chunk:Int;
+
+	/** That chunk's stamp then. */
+	internal final stamp:Int;
+
+	/** The position in that chunk. */
+	internal final position:Int;
+
+	internal function new(arena:Arena, chunk:Int, stamp:Int, position:Int) {
+		this.arena = arena;
+		this.chunk = chunk;
+		this.stamp = stamp;
+		this.position = position;
+	}
+}
+
+/**
+ * `length` bytes an `Arena` allocated, read and written in place as `Bytes` are: positions count from the view's start,
+ * numbers are little-endian, and a position or range outside the view throws. Copying a view copies where it points,
+ * never the bytes.
+ */
+struct ArenaBytes {
+	/** The chunk the bytes lie in. */
+	final chunk:Bytes;
+
+	/** Where in `chunk` the view starts. */
+	final offset:Int;
+
+	/** The number of bytes. */
+	public final length:Int;
+
+	internal function new(chunk:Bytes, offset:Int, length:Int) {
+		this.chunk = chunk;
+		this.offset = offset;
+		this.length = length;
+	}
+
+	/** The byte at `position`. */
+	public inline function get(position:Int):Int {
+		if (position < 0 || position >= length)
+			outsideView();
+		return chunk.get(offset + position);
+	}
+
+	/** Sets the byte at `position` to `value`'s low 8 bits. */
+	public inline function set(position:Int, value:Int):Void {
+		if (position < 0 || position >= length)
+			outsideView();
+		chunk.set(offset + position, value);
+	}
+
+	/** The 32-bit integer at `position`. */
+	public inline function getInt32(position:Int):Int {
+		if (position < 0 || position > length - 4)
+			outsideView();
+		return chunk.getInt32(offset + position);
+	}
+
+	/** Sets the 32-bit integer at `position`. */
+	public inline function setInt32(position:Int, value:Int):Void {
+		if (position < 0 || position > length - 4)
+			outsideView();
+		chunk.setInt32(offset + position, value);
+	}
+
+	/** The 64-bit float at `position`. */
+	public inline function getDouble(position:Int):Float {
+		if (position < 0 || position > length - 8)
+			outsideView();
+		return chunk.getDouble(offset + position);
+	}
+
+	/** Sets the 64-bit float at `position`. */
+	public inline function setDouble(position:Int, value:Float):Void {
+		if (position < 0 || position > length - 8)
+			outsideView();
+		chunk.setDouble(offset + position, value);
+	}
+
+	/** Sets every byte to `value`'s low 8 bits. */
+	public inline function fill(value:Int):Void
+		chunk.fill(offset, length, value);
+
+	/** Copies `count` bytes of `source` from `sourcePosition` to `position`. */
+	public inline function blit(position:Int, source:Bytes, sourcePosition:Int, count:Int):Void {
+		if (position < 0 || count < 0 || count > length - position)
+			outsideView();
+		chunk.blit(offset + position, source, sourcePosition, count);
+	}
+
+	/** The `count` bytes from `position`, as a view of the same memory. */
+	public inline function view(position:Int, count:Int):ArenaBytes {
+		if (position < 0 || count < 0 || count > length - position)
+			outsideView();
+		return new ArenaBytes(chunk, offset + position, count);
+	}
+
+	/** A copy of the bytes, which the arena does not own. */
+	public inline function toBytes():Bytes
+		return chunk.sub(offset, length);
+}
+
+/**
+ * `length` 32-bit integers an `Arena` allocated, read and written in place as an array's are; an index outside them
+ * throws. Copying a view copies where it points, never the integers.
+ */
+struct ArenaInts {
+	/** The chunk the integers lie in. */
+	final chunk:Bytes;
+
+	/** Where in `chunk` the first one starts. */
+	final offset:Int;
+
+	/** The number of integers. */
+	public final length:Int;
+
+	internal function new(chunk:Bytes, offset:Int, length:Int) {
+		this.chunk = chunk;
+		this.offset = offset;
+		this.length = length;
+	}
+
+	/** The integer at `index`. */
+	public inline function get(index:Int):Int {
+		if (index < 0 || index >= length)
+			outsideView();
+		return chunk.getInt32(offset + (index << 2));
+	}
+
+	/** Sets the integer at `index`. */
+	public inline function set(index:Int, value:Int):Void {
+		if (index < 0 || index >= length)
+			outsideView();
+		chunk.setInt32(offset + (index << 2), value);
+	}
+
+	/** Sets every integer to `value`. */
+	public inline function fill(value:Int):Void {
+		for (index in 0...length)
+			chunk.setInt32(offset + (index << 2), value);
+	}
+}
+
+/**
+ * `length` 64-bit floats an `Arena` allocated, read and written in place as an array's are; an index outside them
+ * throws. Copying a view copies where it points, never the floats.
+ */
+struct ArenaFloats {
+	/** The chunk the floats lie in. */
+	final chunk:Bytes;
+
+	/** Where in `chunk` the first one starts. */
+	final offset:Int;
+
+	/** The number of floats. */
+	public final length:Int;
+
+	internal function new(chunk:Bytes, offset:Int, length:Int) {
+		this.chunk = chunk;
+		this.offset = offset;
+		this.length = length;
+	}
+
+	/** The float at `index`. */
+	public inline function get(index:Int):Float {
+		if (index < 0 || index >= length)
+			outsideView();
+		return chunk.getDouble(offset + (index << 3));
+	}
+
+	/** Sets the float at `index`. */
+	public inline function set(index:Int, value:Float):Void {
+		if (index < 0 || index >= length)
+			outsideView();
+		chunk.setDouble(offset + (index << 3), value);
+	}
+
+	/** Sets every float to `value`. */
+	public inline function fill(value:Float):Void {
+		for (index in 0...length)
+			chunk.setDouble(offset + (index << 3), value);
+	}
+}
+
+/** What a view's accessors throw for a position, index or range outside the view, a misuse. */
+function outsideView():Void
+	throw new Exception("the position or range is outside the arena view");

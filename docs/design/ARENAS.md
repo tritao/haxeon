@@ -2,7 +2,8 @@
 
 Status: removed. The typing pilot, which typed each class in an arena of its own behind `--typing-arenas`, did not pay
 and stopped; the checked-arena runtime and the compiler's `Arena` were then removed (COLLECTOR_PLAN decision 9). This
-note records the design and its measurements; `runtime.memory.NativeArena` remains.
+note records the design and its measurements; `runtime.memory.NativeArena` remains, and programs have
+`std.memory.Arena` ([reference](../reference/ARENAS.md)), a checked bump allocator over chunks of pointer-free bytes.
 
 This is region-based memory management with a checked release. We call a region an **arena** at every layer: the fork's
 API (`hl_gc_arena_*`, std primitives `gc_arena_*`), its diagnostics (`HL_GC_ARENA_*`), and the compiler's `Arena`.
