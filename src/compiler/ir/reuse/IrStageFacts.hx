@@ -620,13 +620,12 @@ class IrStageFacts extends QueryKindBase {
 		loadedMemosAt = input.tell();
 	}
 
-	override function captureKeyState():Dynamic
-		return {ids: loadedIds, memosAt: loadedMemosAt};
+	override function captureKeyState():compiler.query.QueryKind.QueryKeyState
+		return new compiler.query.QueryKind.QueryKeyState(loadedIds, loadedMemosAt, [], 0);
 
-	override function restoreKeyState(state:Dynamic):Void {
-		var saved:{ids:Array<Int>, memosAt:Int} = state;
-		loadedIds = saved.ids;
-		loadedMemosAt = saved.memosAt;
+	override function restoreKeyState(state:compiler.query.QueryKind.QueryKeyState):Void {
+		loadedIds = state.keys;
+		loadedMemosAt = state.memosAt;
 	}
 
 	override function loadedRead(saved:Int):Int

@@ -405,13 +405,12 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		loadedMemosAt = input.tell();
 	}
 
-	override function captureKeyState():Dynamic
-		return {slots: loadedSlotOf, memosAt: loadedMemosAt};
+	override function captureKeyState():compiler.query.QueryKind.QueryKeyState
+		return new compiler.query.QueryKind.QueryKeyState(loadedSlotOf, loadedMemosAt, [], 0);
 
-	override function restoreKeyState(state:Dynamic):Void {
-		var saved:{slots:Array<Int>, memosAt:Int} = state;
-		loadedSlotOf = saved.slots;
-		loadedMemosAt = saved.memosAt;
+	override function restoreKeyState(state:compiler.query.QueryKind.QueryKeyState):Void {
+		loadedSlotOf = state.keys;
+		loadedMemosAt = state.memosAt;
 	}
 
 	override function loadedRead(saved:Int):Int

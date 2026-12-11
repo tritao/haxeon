@@ -388,20 +388,14 @@ class QuerySummary extends QueryKindBase {
 		loadedMemosAt = input.tell();
 	}
 
-	override function captureKeyState():Dynamic
-		return {
-			keys: loadedKeys,
-			changes: loadedChanges,
-			whole: loadedWhole,
-			memosAt: loadedMemosAt
-		};
+	override function captureKeyState():compiler.query.QueryKind.QueryKeyState
+		return new compiler.query.QueryKind.QueryKeyState(loadedKeys, loadedMemosAt, loadedChanges, loadedWhole);
 
-	override function restoreKeyState(state:Dynamic):Void {
-		var saved:{keys:Array<Int>, changes:Array<Int>, whole:Int, memosAt:Int} = state;
-		loadedKeys = saved.keys;
-		loadedChanges = saved.changes;
-		loadedWhole = saved.whole;
-		loadedMemosAt = saved.memosAt;
+	override function restoreKeyState(state:compiler.query.QueryKind.QueryKeyState):Void {
+		loadedKeys = state.keys;
+		loadedChanges = state.changes;
+		loadedWhole = state.whole;
+		loadedMemosAt = state.memosAt;
 	}
 
 	override function loadedRead(saved:Int):Int {

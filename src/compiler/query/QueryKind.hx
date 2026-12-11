@@ -148,7 +148,7 @@ class QueryKindBase {
 	var activeKeySegment = -1;
 
 	@:allow(compiler.query)
-	var savedSegmentKeys:Null<Array<Dynamic>> = null;
+	var savedSegmentKeys:Null<Array<Null<QueryKeyState>>> = null;
 
 	/** Whether this kind supports deferred loading from a query store (`QueryDatabase.load`). */
 	@:allow(compiler.query)
@@ -186,13 +186,13 @@ class QueryKindBase {
 
 	/** Captures key state read by `loadKeys` for multi-segment deferred loads. */
 	@:allow(compiler.query)
-	function captureKeyState():Dynamic
-		return loadedMemosAt;
+	function captureKeyState():QueryKeyState
+		return new QueryKeyState([], loadedMemosAt, [], 0);
 
 	/** Restores key state captured by `captureKeyState` for multi-segment deferred loads. */
 	@:allow(compiler.query)
-	function restoreKeyState(state:Dynamic):Void
-		loadedMemosAt = state;
+	function restoreKeyState(state:QueryKeyState):Void
+		loadedMemosAt = state.memosAt;
 
 	/**
 	 * Writes the kind to a store's segment: every key it holds a memo for, which a load reads before any kind's memos (`loadKeys`),
@@ -259,6 +259,31 @@ class QueryKindBase {
 }
 
 /** One query's result, with what its computation read and when it last changed. */
+/**
+ * What reading one segment's keys left in a kind (`QueryKindBase.captureKeyState`), for a multi-segment deferred load: a later
+ * segment's keys overwrite it, so it is restored before that segment's memos are read.
+ */
+final class QueryKeyState {
+	/** By key as the segment saved it, what the kind reads it as here: its key, slot or fact id. */
+	public final keys:Array<Int>;
+
+	/** A summary's: by saved key, the revision its contribution changed at. */
+	public final changes:Array<Int>;
+
+	/** A summary's: the revision its whole value changed at. */
+	public final whole:Int;
+
+	/** Where the segment's memos start. */
+	public final memosAt:Int;
+
+	public function new(keys:Array<Int>, memosAt:Int, changes:Array<Int>, whole:Int) {
+		this.keys = keys;
+		this.memosAt = memosAt;
+		this.changes = changes;
+		this.whole = whole;
+	}
+}
+
 class Memo<V> {
 	public var value:V;
 	public var first:Int;
@@ -436,13 +461,12 @@ class QueryKind<V> extends QueryKindBase {
 		}
 	}
 
-	override function captureKeyState():Dynamic
-		return {keys: loadedKeys, memosAt: loadedMemosAt};
+	override function captureKeyState():QueryKeyState
+		return new QueryKeyState(loadedKeys, loadedMemosAt, [], 0);
 
-	override function restoreKeyState(state:Dynamic):Void {
-		var saved:{keys:Array<Int>, memosAt:Int} = state;
-		loadedKeys = saved.keys;
-		loadedMemosAt = saved.memosAt;
+	override function restoreKeyState(state:QueryKeyState):Void {
+		loadedKeys = state.keys;
+		loadedMemosAt = state.memosAt;
 	}
 
 	override function endSegment():Void
