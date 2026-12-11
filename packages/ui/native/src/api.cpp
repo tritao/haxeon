@@ -4797,7 +4797,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                 layout->row_placement = placement;
                 layout->row_placement_known = true;
                 auto &raster_candidates = layout->row_raster_candidates;
-                if (row_count > 96) raster_candidates.clear();
+                if (row_count <= 1 || row_count > 96) raster_candidates.clear();
                 else for (auto &[publication, seen] : raster_candidates) seen = false;
                 // Single-line paragraphs use the same row cache, so a very long
                 // unwrapped line publishes only the window the clip shows.
@@ -4819,7 +4819,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                             break;
                         }
                         bool stable_content = false;
-                        if (row_count <= 96) {
+                        if (row_count > 1 && row_count <= 96) {
                             const auto [candidate, inserted] =
                                 raster_candidates.try_emplace(row->publication_key, true);
                             stable_content = !inserted;
@@ -4845,7 +4845,10 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                             sealable = false;
                         if (!valid)
                             break;
-                        if (stable_placement && stable_content && row_count <= 96 && command.transform[1] == 0.0f &&
+                        // Single-line custom-paint text (e.g. per-row terminal canvases with CachePolicy.None) draws
+                        // directly from the glyph atlas in the main pass; promoting each line to a full-framebuffer
+                        // Raster pass thrashes the 128-target cache and breaks incremental pass reuse (passes.size() == 1).
+                        if (stable_placement && stable_content && row_count > 1 && row_count <= 96 && command.transform[1] == 0.0f &&
                             command.transform[2] == 0.0f && command.transform[0] > 0.0f &&
                             command.transform[3] > 0.0f && !row->vertices.empty()) {
                             float min_y = INFINITY, max_y = -INFINITY;
