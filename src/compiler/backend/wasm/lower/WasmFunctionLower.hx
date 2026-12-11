@@ -188,8 +188,7 @@ class WasmFunctionLower {
 			?runtimeNeutral:Bool = false,
 			?hasHaxeExceptions:Bool = false,
 			?pendingExceptionFlag:Null<Int>,
-			?pendingExceptionValue:Null<Int>,
-			?skipCompaction:Bool = false):WasmFunction {
+			?pendingExceptionValue:Null<Int>):WasmFunction {
 		var context = new WasmFunctionLowerContext(module,
 			fn,
 			program,
@@ -212,8 +211,7 @@ class WasmFunctionLower {
 			globals,
 			strings,
 			methods,
-			closureTypes,
-			skipCompaction == true);
+			closureTypes);
 	}
 
 	function lowerFunction(functions:Map<String, Int>,
@@ -226,8 +224,7 @@ class WasmFunctionLower {
 			globals:Map<String, Int>,
 			strings:Map<String, Int>,
 			methods:Map<String, String>,
-			closureTypes:Map<String, WasmClosureTypes>,
-			skipCompaction:Bool):WasmFunction {
+			closureTypes:Map<String, WasmClosureTypes>):WasmFunction {
 		var fn = context.irFunction,
 			graph = new IrBodyGraph().reset(ir, true),
 			placement = context.placement,
@@ -319,13 +316,6 @@ class WasmFunctionLower {
 		var wrapped = context.representation.model.scalarExceptionWrapper(ir, body, valueLocals, context.exceptionTag,
 			cleanup);
 		if (wrapped != null) body = wrapped;
-		if (!skipCompaction) {
-			body = WasmOptimizer.optimize(body);
-			var compacted = WasmOptimizer.compactLocals(body, locals, type.parameters.length,
-				context.module.functionType, context.module.structFieldCount);
-			body = compacted.body;
-			locals = compacted.locals;
-		}
 		return new WasmFunction(fn.name, type, locals, body);
 	}
 

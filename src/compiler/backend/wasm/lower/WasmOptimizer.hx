@@ -9,6 +9,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmTypeEquality;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
+import portable.Arena;
 
 /** Small target-level cleanup passes over a lowered function body, safe before an external Wasm optimizer. */
 class WasmOptimizer {
@@ -33,12 +34,14 @@ class WasmOptimizer {
 	 * - a write never read becomes a `drop`, so a computation that can trap still runs, and a constant or a read
 	 *   followed by a `drop` goes away.
 	 *
-	 * The locals left then share slots where their values are never live at once (`WasmLocalCoalescing`).
+	 * The locals left then share slots where their values are never live at once (`WasmLocalCoalescing`), whose scratch
+	 * goes in `arena`.
 	 *
 	 * On wasm32 a reference live across a safepoint is also read by its root snapshot, so it is never read once and
 	 * stays in its local, where the collector finds it.
 	 */
 	public static function compactLocals(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int,
+			arena:Arena,
 			functionType:Int->WasmFunctionType, ?structFieldCount:Int->Int):{
 				body:Array<WasmInstruction>,
 				locals:Array<WasmLocal>
@@ -79,12 +82,15 @@ class WasmOptimizer {
 				case LocalTee(index): LocalTee(translated(index));
 				default: instruction;
 			}];
-		var coalesced = WasmLocalCoalescing.run(compacted, retained, parameters);
+		var coalesced = WasmLocalCoalescing.run(compacted, retained, parameters, arena);
 		return {body: optimize(coalesced.body), locals: coalesced.locals};
 	}
 
 	/** Minimum defined functions before optimizing/compacting in parallel. */
 	static inline final PARALLEL_MIN_FUNCTIONS = 32;
+
+	/** The scratch a compaction arena keeps for the next function; one that used more gives the rest back. */
+	static inline final KEPT_SCRATCH_BYTES = 262144;
 
 	/** Optimizes every non-pre-encoded function body in `module` (including runtime and adapter helpers). */
 	public static function optimizeModule(module:WasmModule):Void
@@ -105,13 +111,15 @@ class WasmOptimizer {
 		var structFieldCounts = [for (i in 0...module.knownTypeCount()) module.knownStructFieldCount(i)];
 		var needsCompact = [for (i in 0...count) compactIndices != null && compactIndices.exists(importCount + i)];
 		if (threads <= 1) {
+			var arena = new Arena();
 			for (index in 0...count) {
 				var fn = module.functions[index];
 				if (fn.encodedBody != null || fn.body.length == 0)
 					continue;
 				if (needsCompact[index]) {
 					var body = optimize(fn.body);
-					var compacted = compactLocals(body, fn.locals, fn.type.parameters.length,
+					recycle(arena);
+					var compacted = compactLocals(body, fn.locals, fn.type.parameters.length, arena,
 						idx -> functionTypes[idx], idx -> structFieldCounts[idx]);
 					var finalBody = optimize(compacted.body);
 					module.setFunction(importCount + index,
@@ -127,13 +135,14 @@ class WasmOptimizer {
 		}
 		var functions = module.functions;
 		var results:Array<Null<WasmFunction>> = [for (_ in 0...count) null];
-		compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
+		compiler.core.Parallel.forEachWith(count, threads, () -> new Arena(), (index, arena) -> {
 			var fn = functions[index];
 			if (fn.encodedBody != null || fn.body.length == 0)
 				return;
 			if (needsCompact[index]) {
 				var body = optimize(fn.body);
-				var compacted = compactLocals(body, fn.locals, fn.type.parameters.length,
+				recycle(arena);
+				var compacted = compactLocals(body, fn.locals, fn.type.parameters.length, arena,
 					idx -> functionTypes[idx], idx -> structFieldCounts[idx]);
 				var finalBody = optimize(compacted.body);
 				results[index] = new WasmFunction(fn.name, fn.type, compacted.locals, finalBody);
@@ -148,6 +157,14 @@ class WasmOptimizer {
 			if (updated != null)
 				module.setFunction(importCount + index, updated);
 		}
+	}
+
+	/** Gives back what the last function allocated in `arena`, and the chunks past its first when that was much. */
+	static function recycle(arena:Arena):Void {
+		if (arena.usedBytes() > KEPT_SCRATCH_BYTES)
+			arena.trim();
+		else
+			arena.reset();
 	}
 
 	/** One round of `compactLocals`' rewrites, or null when none applies. */

@@ -3,6 +3,7 @@ package compiler.backend.wasm.lower;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmModule;
+import portable.Arena;
 
 /**
  * Shares one local slot among locals of one type whose values are never live at the same time, as binaryen's
@@ -14,24 +15,28 @@ import compiler.backend.wasm.WasmModule;
  * interfere when one is written while the other is live, which also covers a local read before any write: it holds
  * its zero from the function's entry, so it is live there and no other local's write may come before its read. A
  * parameter keeps its slot. A body with a `try_table` is left alone; lowering emits the older `try` form.
+ *
+ * The liveness sets, the interference matrix and the control-flow tables are scratch of one function, allocated in the
+ * caller's arena, which the caller resets between functions.
  */
 class WasmLocalCoalescing {
 	/** A function with more locals than this keeps them: the interference matrix grows with their square. */
 	static inline final MAX_LOCALS = 4096;
 
-	public static function run(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int):{
+	public static function run(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int, arena:Arena):{
 		body:Array<WasmInstruction>,
 		locals:Array<WasmLocal>
 	} {
 		var count = locals.length;
 		if (count < 2 || count > MAX_LOCALS)
 			return {body: body, locals: locals};
-		var flow = ControlFlow.of(body);
+		var flow = ControlFlow.of(body, arena);
 		if (flow == null)
 			return {body: body, locals: locals};
-		var words = (count + 31) >> 5,
-			interference = interferenceOf(body, flow, parameters, count, words),
-			slotOf:Array<Int> = [],
+		var words = (count + 31) >> 5, interference = arena.allocInts(count * words);
+		interference.fill(0);
+		interferenceOf(body, flow, parameters, words, interference, arena);
+		var slotOf:Array<Int> = [],
 			slotTypes:Array<String> = [],
 			slotMembers:Array<Array<Int>> = [],
 			merged:Array<WasmLocal> = [];
@@ -133,17 +138,33 @@ class WasmLocalCoalescing {
 		return {body: result, locals: merged};
 	}
 
-	static inline function interferes(matrix:Array<Int>, words:Int, left:Int, right:Int):Bool
-		return matrix[left * words + (right >> 5)] & (1 << (right & 31)) != 0;
+	static inline function interferes(matrix:ArenaInts, words:Int, left:Int, right:Int):Bool
+		return matrix.get(left * words + (right >> 5)) & (1 << (right & 31)) != 0;
 
-	/** Per local, a row of bits: the locals written while it is live, or live while it is written. */
-	static function interferenceOf(body:Array<WasmInstruction>, flow:ControlFlow, parameters:Int, count:Int,
-			words:Int):Array<Int> {
+	/** Sets the bits of `mask` in the word at `index` of `bits`. */
+	static inline function setBits(bits:ArenaInts, index:Int, mask:Int):Void
+		bits.set(index, bits.get(index) | mask);
+
+	/** Clears the bits of `mask` in the word at `index` of `bits`. */
+	static inline function clearBits(bits:ArenaInts, index:Int, mask:Int):Void
+		bits.set(index, bits.get(index) & ~mask);
+
+	/**
+	 * Fills `matrix`, zero, with one row of bits per local: the locals written while it is live, or live while it is
+	 * written.
+	 */
+	static function interferenceOf(body:Array<WasmInstruction>, flow:ControlFlow, parameters:Int, words:Int,
+			matrix:ArenaInts, arena:Arena):Void {
 		var blocks = flow.starts.length,
-			liveIn = [for (_ in 0...blocks * words) 0],
-			liveOut = [for (_ in 0...blocks * words) 0],
-			uses = [for (_ in 0...blocks * words) 0],
-			defs = [for (_ in 0...blocks * words) 0];
+			liveIn = arena.allocInts(blocks * words),
+			liveOut = arena.allocInts(blocks * words),
+			uses = arena.allocInts(blocks * words),
+			defs = arena.allocInts(blocks * words),
+			live = arena.allocInts(words);
+		liveIn.fill(0);
+		liveOut.fill(0);
+		uses.fill(0);
+		defs.fill(0);
 		inline function local(index:Int):Int
 			return index - parameters;
 		for (block in 0...blocks) {
@@ -151,12 +172,12 @@ class WasmLocalCoalescing {
 			while (position >= flow.starts[block]) {
 				switch body[position] {
 					case LocalGet(index) if (index >= parameters):
-						var bit = local(index), word = block * words + (bit >> 5);
-						uses[word] |= 1 << (bit & 31);
+						var bit = local(index);
+						setBits(uses, block * words + (bit >> 5), 1 << (bit & 31));
 					case LocalSet(index) | LocalTee(index) if (index >= parameters):
 						var bit = local(index), word = block * words + (bit >> 5);
-						defs[word] |= 1 << (bit & 31);
-						uses[word] &= ~(1 << (bit & 31));
+						setBits(defs, word, 1 << (bit & 31));
+						clearBits(uses, word, 1 << (bit & 31));
 					default:
 				}
 				position--;
@@ -171,37 +192,36 @@ class WasmLocalCoalescing {
 				for (successor in flow.successors[block]) {
 					var other = successor * words;
 					for (word in 0...words)
-						liveOut[base + word] |= liveIn[other + word];
+						setBits(liveOut, base + word, liveIn.get(other + word));
 				}
 				for (word in 0...words) {
-					var live = uses[base + word] | (liveOut[base + word] & ~defs[base + word]);
-					if (live != liveIn[base + word]) {
-						liveIn[base + word] = live;
+					var bits = uses.get(base + word) | (liveOut.get(base + word) & ~defs.get(base + word));
+					if (bits != liveIn.get(base + word)) {
+						liveIn.set(base + word, bits);
 						changed = true;
 					}
 				}
 				block--;
 			}
 		}
-		var matrix = [for (_ in 0...count * words) 0], live = [for (_ in 0...words) 0];
 		for (block in 0...blocks) {
 			for (word in 0...words)
-				live[word] = liveOut[block * words + word];
+				live.set(word, liveOut.get(block * words + word));
 			var position = flow.ends[block];
 			while (position >= flow.starts[block]) {
 				switch body[position] {
 					case LocalGet(index) if (index >= parameters):
 						var bit = local(index);
-						live[bit >> 5] |= 1 << (bit & 31);
+						setBits(live, bit >> 5, 1 << (bit & 31));
 					case LocalSet(index) | LocalTee(index) if (index >= parameters):
 						var written = local(index);
-						live[written >> 5] &= ~(1 << (written & 31));
+						clearBits(live, written >> 5, 1 << (written & 31));
 						for (word in 0...words) {
-							var bits = live[word];
+							var bits = live.get(word);
 							while (bits != 0) {
 								var low = bits & -bits, other = (word << 5) + trailingZeros(low);
-								matrix[written * words + word] |= low;
-								matrix[other * words + (written >> 5)] |= 1 << (written & 31);
+								setBits(matrix, written * words + word, low);
+								setBits(matrix, other * words + (written >> 5), 1 << (written & 31));
 								bits &= bits - 1;
 							}
 						}
@@ -210,7 +230,6 @@ class WasmLocalCoalescing {
 				position--;
 			}
 		}
-		return matrix;
 	}
 
 	static function trailingZeros(bit:Int):Int {
@@ -235,13 +254,18 @@ private class ControlFlow {
 
 	function new() {}
 
-	/** The body's blocks, or null when it holds a `try_table`, which coalescing leaves alone. */
-	public static function of(body:Array<WasmInstruction>):Null<ControlFlow> {
+	/**
+	 * The body's blocks, or null when it holds a `try_table`, which coalescing leaves alone. Its per-position tables are
+	 * scratch in `arena`.
+	 */
+	public static function of(body:Array<WasmInstruction>, arena:Arena):Null<ControlFlow> {
 		var length = body.length,
-			endOf = [for (_ in 0...length) -1],
-			elseOf = [for (_ in 0...length) -1],
+			endOf = arena.allocInts(length),
+			elseOf = arena.allocInts(length),
 			catchesOf:Map<Int, Array<Int>> = [],
 			openers:Array<Int> = [];
+		endOf.fill(-1);
+		elseOf.fill(-1);
 		for (position in 0...length)
 			switch body[position] {
 				case TryTable(_, _):
@@ -249,7 +273,7 @@ private class ControlFlow {
 				case Block(_) | Loop(_) | If(_) | Try(_):
 					openers.push(position);
 				case Else:
-					elseOf[openers[openers.length - 1]] = position;
+					elseOf.set(openers[openers.length - 1], position);
 				case Catch(_):
 					var opener = openers[openers.length - 1], catches = catchesOf.get(opener);
 					if (catches == null)
@@ -258,18 +282,19 @@ private class ControlFlow {
 				case End:
 					var opener = openers.pop();
 					if (opener != null)
-						endOf[opener] = position;
+						endOf.set(opener, position);
 				default:
 			}
-		var flow = new ControlFlow(), blockAt = [for (_ in 0...length) -1];
+		var flow = new ControlFlow(), blockAt = arena.allocInts(length);
 		// Pass one marks where blocks end; pass two links them, once every position has its block.
-		var frames:Array<Frame> = [], ending = [for (_ in 0...length) false];
+		var frames:Array<Frame> = [], ending = arena.allocInts(length);
+		ending.fill(0);
 		for (position in 0...length) {
 			var instruction = body[position];
 			if (isControl(instruction)) {
-				ending[position] = true;
+				ending.set(position, 1);
 				if (position > 0)
-					ending[position - 1] = true;
+					ending.set(position - 1, 1);
 			}
 			switch instruction {
 				case Block(_) | Loop(_) | If(_):
@@ -281,14 +306,14 @@ private class ControlFlow {
 				case End:
 					frames.pop();
 				case Call(_) | CallIndirect(_) if (insideTryBody(body, frames)):
-					ending[position] = true;
+					ending.set(position, 1);
 				default:
 			}
 		}
 		var start = 0;
 		for (position in 0...length) {
-			blockAt[position] = flow.starts.length;
-			if (ending[position] || position == length - 1) {
+			blockAt.set(position, flow.starts.length);
+			if (ending.get(position) != 0 || position == length - 1) {
 				flow.starts.push(start);
 				flow.ends.push(position);
 				start = position + 1;
@@ -297,65 +322,72 @@ private class ControlFlow {
 		frames = [];
 		for (block in 0...flow.starts.length) {
 			var last = flow.ends[block], instruction = body[last], next:Array<Int> = [];
-			inline function to(position:Int)
-				if (position >= 0 && position < length && next.indexOf(blockAt[position]) < 0)
-					next.push(blockAt[position]);
-			function label(depth:Int):Int {
-				if (depth >= frames.length)
-					return -1;
-				var opener = frames[frames.length - 1 - depth].opener;
-				return body[opener].match(Loop(_)) ? opener : endOf[opener];
-			}
-			function handlers():Void {
-				var frame = frames.length - 1;
-				while (frame >= 0) {
-					var entry = frames[frame];
-					if (body[entry.opener].match(Try(_)) && !entry.inHandler) {
-						var catches = catchesOf.get(entry.opener);
-						if (catches != null)
-							for (position in catches)
-								to(position + 1);
-					}
-					frame--;
-				}
-			}
 			// Every control instruction ends its block, so `frames` holds what is open at `last` when blocks go in order.
 			switch instruction {
 				case Block(_) | Loop(_) | If(_) | Try(_):
 					frames.push({opener: last, inHandler: false});
-					to(last + 1);
+					to(next, blockAt, last + 1);
 					if (instruction.match(If(_)))
-						to(elseOf[last] >= 0 ? elseOf[last] + 1 : endOf[last]);
+						to(next, blockAt, elseOf.get(last) >= 0 ? elseOf.get(last) + 1 : endOf.get(last));
 				case Else:
-					to(endOf[frames[frames.length - 1].opener]);
+					to(next, blockAt, endOf.get(frames[frames.length - 1].opener));
 				case Catch(_):
 					var frame = frames[frames.length - 1];
 					frame.inHandler = true;
-					to(endOf[frame.opener]);
+					to(next, blockAt, endOf.get(frame.opener));
 				case End:
 					frames.pop();
-					to(last + 1);
+					to(next, blockAt, last + 1);
 				case Br(depth):
-					to(label(depth));
+					to(next, blockAt, label(body, frames, endOf, depth));
 				case BrIf(depth):
-					to(last + 1);
-					to(label(depth));
+					to(next, blockAt, last + 1);
+					to(next, blockAt, label(body, frames, endOf, depth));
 				case BrTable(targets, defaultDepth):
 					for (depth in targets)
-						to(label(depth));
-					to(label(defaultDepth));
+						to(next, blockAt, label(body, frames, endOf, depth));
+					to(next, blockAt, label(body, frames, endOf, defaultDepth));
 				case Return | Unreachable:
 				case Throw(_):
-					handlers();
+					handlers(body, frames, catchesOf, next, blockAt);
 				case Call(_) | CallIndirect(_):
-					to(last + 1);
-					handlers();
+					to(next, blockAt, last + 1);
+					handlers(body, frames, catchesOf, next, blockAt);
 				default:
-					to(last + 1);
+					to(next, blockAt, last + 1);
 			}
 			flow.successors.push(next);
 		}
 		return flow;
+	}
+
+	/** Adds the block at `position` to `next`, unless it is past the body or already there. */
+	static function to(next:Array<Int>, blockAt:ArenaInts, position:Int):Void
+		if (position >= 0 && position < blockAt.length && next.indexOf(blockAt.get(position)) < 0)
+			next.push(blockAt.get(position));
+
+	/** Where a branch `depth` labels out from the innermost open frame continues: a loop's head or a block's end. */
+	static function label(body:Array<WasmInstruction>, frames:Array<Frame>, endOf:ArenaInts, depth:Int):Int {
+		if (depth >= frames.length)
+			return -1;
+		var opener = frames[frames.length - 1 - depth].opener;
+		return body[opener].match(Loop(_)) ? opener : endOf.get(opener);
+	}
+
+	/** Adds the handlers of every try whose body is open, innermost first, to `next`. */
+	static function handlers(body:Array<WasmInstruction>, frames:Array<Frame>, catchesOf:Map<Int, Array<Int>>,
+			next:Array<Int>, blockAt:ArenaInts):Void {
+		var frame = frames.length - 1;
+		while (frame >= 0) {
+			var entry = frames[frame];
+			if (body[entry.opener].match(Try(_)) && !entry.inHandler) {
+				var catches = catchesOf.get(entry.opener);
+				if (catches != null)
+					for (position in catches)
+						to(next, blockAt, position + 1);
+			}
+			frame--;
+		}
 	}
 
 	static function insideTryBody(body:Array<WasmInstruction>, frames:Array<Frame>):Bool {

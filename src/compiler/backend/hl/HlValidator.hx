@@ -4,6 +4,7 @@ import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.InternalError;
+import portable.Arena;
 
 /**
  * What of a module is new since one already validated whose tables it extends, with its functions in the same places
@@ -140,20 +141,22 @@ class HlValidator {
 		if (threads > 1) {
 			compiler.core.Parallel.forEachWith(count, threads, () -> {
 				remap: relocations == null ? null : new compiler.backend.hl.incremental.HlSymbolRequest.HlRemap(),
-				labels: new HlLabelTable()
+				labels: new HlLabelTable(),
+				arena: new Arena()
 			}, (index, state) -> {
 				var position = positions != null ? positions[index] : index;
-				validateFunction(code, position, cache, functionIndices, state.remap, state.labels);
+				validateFunction(code, position, cache, functionIndices, state.remap, state.labels, state.arena);
 			});
 		} else {
 			var remap = relocations == null ? null : new compiler.backend.hl.incremental.HlSymbolRequest.HlRemap(),
-				labels = new HlLabelTable();
+				labels = new HlLabelTable(),
+				arena = new Arena();
 			if (positions != null) {
 				for (position in positions)
-					validateFunction(code, position, cache, functionIndices, remap, labels);
+					validateFunction(code, position, cache, functionIndices, remap, labels, arena);
 			} else {
 				for (position in 0...code.functions.length)
-					validateFunction(code, position, cache, functionIndices, remap, labels);
+					validateFunction(code, position, cache, functionIndices, remap, labels, arena);
 			}
 		}
 		if (!isFunctionIndex(functionIndices, code.entryPoint))
@@ -170,10 +173,13 @@ class HlValidator {
 		return 4;
 	}
 
-	/** Validates the code of the function at `position`, unless `cache` marked it validated. */
+	/**
+	 * Validates the code of the function at `position`, unless `cache` marked it validated. `labels` and `arena` are the
+	 * calling thread's scratch, reused from function to function.
+	 */
 	static function validateFunction(code:HlCode, position:Int, cache:Null<HlValidationMarks>,
 			functionIndices:Array<Bool>, remap:Null<compiler.backend.hl.incremental.HlSymbolRequest.HlRemap>,
-			labels:HlLabelTable):Void {
+			labels:HlLabelTable, arena:Arena):Void {
 		var kept = code.functions[position], relocations = code.relocations;
 		if (cache != null && kept.validated)
 			return;
@@ -185,7 +191,7 @@ class HlValidator {
 				throw new InternalError('Invalid debug location in function ${fn.functionIndex}');
 		for (registerType in fn.registers)
 			requireType(code, registerType, 'register in function', fn.functionIndex);
-		validateInstructions(code, fn, functionIndices, labels);
+		validateInstructions(code, fn, functionIndices, labels, arena);
 		if (cache != null)
 			kept.validated = true;
 	}
@@ -255,7 +261,7 @@ class HlValidator {
 		return index >= 0 && index < indices.length && indices[index];
 
 	static function validateInstructions(code:HlCode, fn:HlFunction, functionIndices:Array<Bool>,
-			labels:HlLabelTable):Void {
+			labels:HlLabelTable, arena:Arena):Void {
 		labels.fill(fn);
 		var body = fn.body;
 		for (position in 0...body.length) {
@@ -406,7 +412,7 @@ class HlValidator {
 					throw new InternalError('Unknown HlOp $op in function ${fn.functionIndex}');
 			}
 		}
-		validateTrapRegions(fn, labels);
+		validateTrapRegions(fn, labels, arena);
 	}
 
 	/**
@@ -416,57 +422,75 @@ class HlValidator {
 	 * closes it (inner traps counted; an inner handler runs with the outer trap still active). The fork's loader checks the
 	 * same (`hl_validate_trap_regions` in vendor/hashlink/src/code.c).
 	 */
-	static function validateTrapRegions(fn:HlFunction, labels:HlLabelTable):Void {
+	static function validateTrapRegions(fn:HlFunction, labels:HlLabelTable, arena:Arena):Void {
 		var body = fn.body;
 		for (position in 0...body.length)
 			if (body.opcode(position) == HlOp.Trap) {
-				var target = body.argB(position);
-				function label(target:Int):Int {
-					var at = labels.get(target);
-					if (at < 0)
-						throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
-					return at;
-				}
-				var handler = label(target);
+				var target = body.argB(position), handler = labelPosition(fn, labels, target);
 				if (handler <= position)
 					throw new InternalError('Trap handler $target is not after its trap in function ${fn.functionIndex}');
-				var depthAt:Map<Int, Int> = [], work:Array<Int> = [], depths:Array<Int> = [];
-				function reach(at:Int, depth:Int):Void {
-					if (at <= position || at >= handler)
-						throw new InternalError('Instruction $at runs inside the trap at $position but is not between it and its handler $target '
-							+ 'in function ${fn.functionIndex}');
-					if (!depthAt.exists(at)) {
-						depthAt.set(at, depth);
-						work.push(at);
-						depths.push(depth);
-					}
-				}
-				reach(position + 1, 0);
-				while (true) {
-					var at = work.pop() ?? break, depth = depths.pop() ?? break;
+				// Only the instructions between the trap and its handler may be reached: one slot each for the trap depth it
+				// was reached at (-1 until then), and for its turn on the work stack, which holds each one once.
+				arena.reset();
+				var span = handler - position - 1, depthAt = arena.allocInts(span), work = arena.allocInts(span);
+				depthAt.fill(-1);
+				var top = reach(fn, position, handler, depthAt, work, 0, position + 1, 0);
+				while (top > 0) {
+					var at = work.get(--top), depth = depthAt.get(at - position - 1);
 					switch body.opcode(at) {
 						case HlOp.Return | HlOp.Throw | HlOp.Rethrow:
 						case HlOp.Jump:
-							reach(label(body.argA(at)), depth);
+							top = reach(fn, position, handler, depthAt, work, top,
+								labelPosition(fn, labels, body.argA(at)),
+								depth);
 						case HlOp.Trap:
-							reach(label(body.argB(at)), depth);
-							reach(at + 1, depth + 1);
+							top = reach(fn, position, handler, depthAt, work, top,
+								labelPosition(fn, labels, body.argB(at)),
+								depth);
+							top = reach(fn, position, handler, depthAt, work, top, at + 1, depth + 1);
 						case HlOp.EndTrap:
 							if (depth > 0)
-								reach(at + 1, depth - 1);
+								top = reach(fn, position, handler, depthAt, work, top, at + 1, depth - 1);
 						case HlOp.Switch:
 							var start = body.poolStart(at), count = body.poolCount(at);
 							for (offset in 0...count)
-								reach(label(body.pool[start + offset]), depth);
-							reach(at + 1, depth);
+								top = reach(fn, position, handler, depthAt, work, top,
+									labelPosition(fn, labels, body.pool[start + offset]), depth);
+							top = reach(fn, position, handler, depthAt, work, top, at + 1, depth);
 						default:
 							var next = HlWriter.jumpTargetAt(body, at);
 							if (next >= 0)
-								reach(label(next), depth);
-							reach(at + 1, depth);
+								top = reach(fn, position, handler, depthAt, work, top, labelPosition(fn, labels, next),
+									depth);
+							top = reach(fn, position, handler, depthAt, work, top, at + 1, depth);
 					}
 				}
 			}
+	}
+
+	/** The position of label `target` in `fn`, which must have it. */
+	static function labelPosition(fn:HlFunction, labels:HlLabelTable, target:Int):Int {
+		var at = labels.get(target);
+		if (at < 0)
+			throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
+		return at;
+	}
+
+	/**
+	 * Notes that the walk from the trap at `trap`, whose handler is at `handler`, reaches `at` with `depth` inner traps open,
+	 * and pushes it on `work` above its `top` the first time; returns the new top. Throws when `at` is not between the two.
+	 */
+	static function reach(fn:HlFunction, trap:Int, handler:Int, depthAt:ArenaInts, work:ArenaInts, top:Int, at:Int,
+			depth:Int):Int {
+		if (at <= trap || at >= handler)
+			throw new InternalError('Instruction $at runs inside the trap at $trap but is not between it and its handler at $handler '
+				+ 'in function ${fn.functionIndex}');
+		var slot = at - trap - 1;
+		if (depthAt.get(slot) >= 0)
+			return top;
+		depthAt.set(slot, depth);
+		work.set(top, at);
+		return top + 1;
 	}
 
 	public static function collectLabels(fn:HlFunction):Map<Int, Int> {

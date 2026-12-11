@@ -638,7 +638,7 @@ class WasmLinearModuleBuilder {
 					rootTop, rootFrameTop, rootLimit,
 					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
 					representation, staticDataAddresses,
-					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue, true));
+					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
 				deferredCompaction.set(functionIndex, true);
 				cache.noteLowered(fn, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals, beforeData);
 			} else {
@@ -648,7 +648,7 @@ class WasmLinearModuleBuilder {
 					rootTop, rootFrameTop, rootLimit,
 					globals, strings, methods, closureTypes, tableSlots, exceptionTag, rootPoints, program,
 					representation, staticDataAddresses,
-					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue, true));
+					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
 				deferredCompaction.set(functionIndex, true);
 			}
 		});

@@ -384,7 +384,7 @@ class WasmGcModuleBuilder {
 						WasmFunctionLower.lower(module, body, gcContext.functions, fnType, null,
 						-1, 0, 0, 0, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
-						staticData.addresses, false, false, null, null, true));
+						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
 					unitCache.noteLowered(body, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals,
 						beforeData);
@@ -393,7 +393,7 @@ class WasmGcModuleBuilder {
 						WasmFunctionLower.lower(module, body, gcContext.functions, module.functionType(functionIndex),
 						null, -1, 0, 0, 0, gcContext.globals, [],
 						gcContext.methods, closureTypes, tableSlots, exceptionTag, [], program, representation,
-						staticData.addresses, false, false, null, null, true));
+						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
 				}
 			} catch (error:Dynamic) {
