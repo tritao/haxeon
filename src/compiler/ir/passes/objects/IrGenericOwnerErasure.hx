@@ -102,6 +102,20 @@ class IrGenericOwnerErasure {
 		return request.kind + " " + request.name + " " + IrTypeIdentity.listText(request.arguments) + ":"
 			+ IrTypeIdentity.text(request.result);
 
+	/** Whether two functions ask for the same erased operations, type tests, and method references. */
+	public static function sameFunctionRequests(left:IrFunction, right:IrFunction):Bool {
+		var a = readRequests(left), b = readRequests(right);
+		if (a.length != b.length)
+			return false;
+		for (i in 0...a.length) {
+			var x = a[i], y = b[i];
+			if (x.kind != y.kind || x.name != y.name || !IrVerifier.sameType(x.result, y.result)
+				|| !sameTypes(x.arguments, y.arguments))
+				return false;
+		}
+		return true;
+	}
+
 	static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<IrErasureRequest> {
 		var found:Null<Array<IrErasureRequest>> = null;
 		function add(kind:Int, name:String, arguments:Array<IrType>, result:IrType):Void {

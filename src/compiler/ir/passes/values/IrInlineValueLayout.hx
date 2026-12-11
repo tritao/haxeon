@@ -55,8 +55,19 @@ class IrInlineValueLayout {
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>, extra = ""):() -> Int {
 				if (stageMemos == null)
 					return () -> 0;
-				var facts = stageMemos.stageFacts;
-				return () -> facts.intern(valueDeclarations(objects) + extra);
+				var knownMemos:compiler.ir.reuse.IrStageMemos = stageMemos;
+				var facts = knownMemos.stageFacts;
+				return () -> {
+					if (extra == "") {
+						var cached = knownMemos.valueDeclarationsCache;
+						if (cached != null && cached.objects == objects)
+							return cached.factId;
+						var factId = facts.intern(valueDeclarations(objects));
+						knownMemos.valueDeclarationsCache = {objects: objects, factId: factId};
+						return factId;
+					}
+					return facts.intern(valueDeclarations(objects) + extra);
+				};
 			}
 
 	public function slots(type:IrType):Array<IrInlineValueSlot> {

@@ -211,6 +211,27 @@ class IrWalkTables {
 		return true;
 	}
 
+	/** Whether two interface lists have identical entries (names, bases, and signatures). */
+	public static function sameInterfaceList(left:Array<IrInterface>, right:Array<IrInterface>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length) {
+			var a = left[index], b = right[index];
+			if (a == b)
+				continue;
+			if (a.name != b.name || !IrObjectTools.sameNames(a.bases, b.bases)
+				|| a.methods.length != b.methods.length)
+				return false;
+			for (method in 0...a.methods.length) {
+				var am = a.methods[method], bm = b.methods[method];
+				if (am.name != bm.name || !IrTypeIdentity.same(am.result, bm.result)
+					|| !IrTypeIdentity.sameList(am.arguments, bm.arguments))
+					return false;
+			}
+		}
+		return true;
+	}
+
 	/** Whether `program`'s tables give a walk what these gave it. */
 	public function holds(program:IrProgram):Bool {
 		var pObjects = program.objects,

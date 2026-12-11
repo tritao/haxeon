@@ -31,33 +31,147 @@ class IrValueConstructorJoins extends IrValueConstructors {
 	static inline final HAS_OBJECT_PHI = 2;
 
 	final scalarizeJoins:Bool;
-	final objectsMap:Map<String, IrObject>;
-	final table:IrObjectTable;
-	final layouts:IrInlineValueLayout;
-	final packets:Map<String, Bool>;
+	var objectsMap:Map<String, IrObject>;
+	var table:IrObjectTable;
+	var layouts:IrInlineValueLayout;
+	var packets:Map<String, Bool>;
 	final phiDeclarations:() -> Int;
+	var cachedPhiFact = 0;
+	var hasCachedPhiFact = false;
+	var cacheHit:Null<IrValueConstructorJoinsCache> = null;
+	var candidateKeys:Null<Map<String, Bool>> = null;
 
 	public function new(program:IrProgram, scratch:IrPassScratch, memos:Null<IrStageMemos>, scalarizeJoins:Bool) {
 		super(program, scratch, memos);
 		this.scalarizeJoins = scalarizeJoins;
-		this.objectsMap = IrProgramIndex.of(program).objectsByName();
-		this.table = IrObjectTable.of(objectsMap);
-		this.layouts = new IrInlineValueLayout(table);
-		var packetMap:Map<String, Bool> = [];
-		for (declaration in program.enums) {
-			var storage = declaration.inlineStorage;
-			if (storage != null)
-				packetMap.set(storage, true);
-		}
-		this.packets = packetMap;
-		if (memos == null) {
-			this.phiDeclarations = () -> 0;
+		var cache = memos != null && !memos.checks ? memos.valueConstructorJoinsCache : null;
+		if (cache != null && memos != null
+			&& cache.rollbacks == memos.database.rollbacks
+			&& cache.scalarizeJoins == scalarizeJoins
+			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects)
+			&& compiler.ir.model.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)) {
+			cacheHit = cache;
+			this.objectsMap = cache.objectsMap;
+			this.table = cache.table;
+			this.layouts = cache.layouts;
+			this.packets = cache.packets;
+			this.cachedPhiFact = cache.phiFact;
+			this.hasCachedPhiFact = true;
+			this.phiDeclarations = () -> cachedPhiFact;
 		} else {
-			var facts = memos.stageFacts;
-			this.phiDeclarations = () -> facts.intern(IrInlineValueLayout.valueDeclarations(program.objects)
-				+ "\npackets "
-				+ [for (declaration in program.enums) declaration.inlineStorage].join(","));
+			this.objectsMap = IrProgramIndex.of(program).objectsByName();
+			this.table = IrObjectTable.of(objectsMap);
+			this.layouts = new IrInlineValueLayout(table);
+			var packetMap:Map<String, Bool> = [];
+			for (declaration in program.enums) {
+				var storage = declaration.inlineStorage;
+				if (storage != null)
+					packetMap.set(storage, true);
+			}
+			this.packets = packetMap;
+			if (memos == null) {
+				this.phiDeclarations = () -> 0;
+			} else {
+				var facts = memos.stageFacts;
+				this.phiDeclarations = () -> {
+					if (!hasCachedPhiFact) {
+						cachedPhiFact = facts.intern(IrInlineValueLayout.valueDeclarations(program.objects)
+							+ "\npackets "
+							+ [for (declaration in program.enums) declaration.inlineStorage].join(","));
+						hasCachedPhiFact = true;
+					}
+					return cachedPhiFact;
+				};
+			}
 		}
+	}
+
+	inline function isCandidateConstructorOrAccessor(fn:IrFunction):Bool {
+		if (mayBeAccessor(fn))
+			return true;
+		return switch fn.result {
+			case Obj(name):
+				var obj = objectsMap.get(name);
+				obj != null && obj.isValue && fn.name == name + ".new";
+			default: false;
+		};
+	}
+
+	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
+			names:compiler.ir.pipeline.IrFunctionIndex):Void {
+		var cache = cacheHit, memos = stageMemos;
+		if (cache != null && cache.functionsIn.length == functions.length) {
+			var ok = true, dirty:Null<Array<Int>> = null;
+			for (i in 0...functions.length) {
+				var fn = functions[i], prev = cache.functionsIn[i];
+				if (fn != prev) {
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()
+						|| cache.candidateKeys.exists(fn.name)
+						|| isCandidateConstructorOrAccessor(fn)
+						|| isCandidateConstructorOrAccessor(prev)) {
+						ok = false;
+						break;
+					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(i);
+				}
+			}
+			if (ok) {
+				if (dirty != null)
+					for (idx in dirty)
+						cache.functionsIn[idx] = functions[idx];
+				valueObjects = cache.valueObjects;
+				prepared = cache.prepared;
+				branches = cache.branches;
+				accessors = cache.accessors;
+				forms = cache.forms;
+				candidateKeys = cache.candidateKeys;
+				return;
+			}
+		}
+		cacheHit = null;
+		super.prepare(functions, summaries, names);
+		if (memos != null && !memos.checks) {
+			var keys:Map<String, Bool> = [];
+			for (fn in functions)
+				if (isCandidateConstructorOrAccessor(fn))
+					keys.set(fn.name, true);
+			for (name => _ in accessors)
+				keys.set(name, true);
+			for (name => _ in prepared)
+				keys.set(name, true);
+			for (name => _ in branches)
+				keys.set(name, true);
+			candidateKeys = keys;
+			var factVal = hasCachedPhiFact ? cachedPhiFact : phiDeclarations();
+			memos.valueConstructorJoinsCache = {
+				rollbacks: memos.database.rollbacks,
+				scalarizeJoins: scalarizeJoins,
+				objectsIn: program.objects.copy(),
+				enumsIn: program.enums.copy(),
+				functionsIn: functions.copy(),
+				candidateKeys: keys,
+				objectsMap: objectsMap,
+				table: table,
+				layouts: layouts,
+				packets: packets,
+				valueObjects: valueObjects,
+				prepared: prepared,
+				branches: branches,
+				accessors: accessors,
+				forms: forms,
+				phiFact: factVal
+			};
+		}
+	}
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var known = stageMemos == null ? null : stageMemos.valueConstructorJoinsCache;
+		var token:Dynamic = cacheHit != null ? cacheHit : (known != null ? known : this);
+		var sameExtra = stage.sameExtra(token);
+		return cacheHit != null && sameExtra;
 	}
 
 	static inline function objectName(type:IrType):Null<String>

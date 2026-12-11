@@ -46,10 +46,10 @@ class IrValueConstructors extends IrFunctionPass {
 	final calleeValues:Array<Int> = [];
 
 	var prepared:Map<String, IrBody> = [];
-	final branches:Map<String, IrBody> = [];
+	var branches:Map<String, IrBody> = [];
 
 	/** By name (`Type.method`), the struct methods a call of is replaced by their rows. */
-	final accessors:Map<String, IrBody> = [];
+	var accessors:Map<String, IrBody> = [];
 
 	/** By name, the struct objects of the program, for resolving a method call on one. */
 	var valueObjects:Map<String, IrObject> = [];
@@ -58,7 +58,7 @@ class IrValueConstructors extends IrFunctionPass {
 	 * By constructor or accessor, the fact of its form (`CONSTRUCTOR`): the function it was made from, or null when its form is not
 	 * that function's body.
 	 */
-	final forms:Map<String, Null<IrFunction>> = [];
+	var forms:Map<String, Null<IrFunction>> = [];
 
 	/**
 	 * Expands `program`'s value constructor calls, on bodies, without a memo. A function that changes becomes its edited body,

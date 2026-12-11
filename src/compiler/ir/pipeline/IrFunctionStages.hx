@@ -90,6 +90,7 @@ class IrFunctionStages {
 		if (threads > 1 && pass.parallel()) {
 			if (pass.usesParallelIndex())
 				names.materialize();
+			pass.prepareParallel();
 			var outputs = functions.copy();
 			var makesRequests = pass.makesRequests();
 			var requests:Null<Array<Null<Array<IrFunctionPass.IrStageRequest>>>> = makesRequests ? [] : null;
@@ -185,6 +186,7 @@ class IrFunctionStages {
 			if (threads > 1 && leader.parallel()) {
 				if (leader.usesParallelIndex())
 					names.materialize();
+				leader.prepareParallel();
 				var outputs = functions.copy();
 				var makesRequests = leader.makesRequests();
 				var requests:Null<Array<Null<Array<IrFunctionPass.IrStageRequest>>>> = makesRequests ? [] : null;
@@ -252,6 +254,9 @@ class IrFunctionStages {
 		if (threads > 1 && leader.parallel()) {
 			if (leader.usesParallelIndex())
 				names.materialize();
+			leader.prepareParallel();
+			for (follower in followers)
+				follower.prepareParallel();
 			compiler.core.Parallel.forEachWith(count, threads, () -> new ColdWindowReaders(leader, followers),
 				(index, readers) -> {
 					var fn = functions[index];
@@ -374,6 +379,7 @@ class IrFunctionStages {
 			summaries:Array<Int> = shared ? memos.runSummaries : [];
 		memos.columnsTaken = true;
 		var facts = memos.stageFacts, space = facts.run(database, partName(name, part), pass);
+		var stageRev = database.revision;
 		var hasSummary = pass.hasSummary(),
 			hasPrepare = pass.hasPrepare(),
 			previous = facts.previousRun(space),
@@ -397,18 +403,20 @@ class IrFunctionStages {
 			}
 			return buffer;
 		}
-		// O(changed) fast path for unparted warm runs when only a small fraction of functions changed at existing indices
-		// and no stage fact moved.
-		var prevInput = stage.lastInput,
-			prevSlots = stage.lastSlots,
-			prevSummaries = stage.lastSummaries,
-			prevBaseline = stage.lastBaseline,
-			prevReqIndices = stage.lastRequestIndices,
+		// O(changed) fast path for warm runs (both unparted and per-part) when only a small fraction of functions changed at
+		// existing indices and no stage fact moved.
+		var runState = stage.runState(part),
+			prevInput = runState.lastInput,
+			prevSlots = runState.lastSlots,
+			prevSummaries = runState.lastSummaries,
+			prevBaseline = runState.lastBaseline,
+			prevReqIndices = runState.lastRequestIndices,
 			preparedFast = false,
 			preparedNames:Null<IrFunctionIndex> = null,
 			anyMarkedFast = false;
-		if (!checks && part == null && count > 0 && prevInput != null && prevSlots != null && prevInput.length == count
-			&& stage.lastRunRevision == previous && previous != 0
+		if (!checks && count > 0 && prevInput != null && prevSlots != null && prevInput.length == count
+			&& runState.lastRunRevision == previous && previous != 0
+			&& runState.lastRollbacks == database.rollbacks
 			&& (!hasSummary || (prevSummaries != null && prevSummaries.length == count))) {
 			var dirty:Array<Int> = [], maxDirty = count >> 3;
 			if (maxDirty < 16)
@@ -531,7 +539,7 @@ class IrFunctionStages {
 								dPos++;
 							}
 						}
-						stage.lastRequestIndices = nextReq;
+						runState.lastRequestIndices = nextReq;
 					} else {
 						var nextReq:Null<Array<Int>> = null;
 						for (dIdx in dirty)
@@ -541,15 +549,15 @@ class IrFunctionStages {
 								nextReq.push(dIdx);
 							}
 						if (nextReq != null)
-							stage.lastRequestIndices = nextReq;
+							runState.lastRequestIndices = nextReq;
 					}
 					if (prevBaseline == null && output != null)
-						stage.lastBaseline = output.copy();
-					stage.lastRunRevision = database.revision;
+						runState.lastBaseline = output.copy();
+					runState.lastRunRevision = stageRev;
+					runState.lastRollbacks = database.rollbacks;
 					if (shared)
 						memos.columnsTaken = false;
-					var baseline = output ?? functions,
-						result = pass.finish(baseline);
+					var baseline = output ?? functions, result = pass.finish(baseline);
 					if (IrFunction.versionsGiven() > since) {
 						var added:Null<IrStageQueries> = null;
 						for (index in 0...result.length) {
@@ -635,7 +643,7 @@ class IrFunctionStages {
 		// A held key whose memo was verified in the stage's last run and read no fact that changed since is taken without verifying
 		// it: the run brings the facts its memos read up to date first, and marks the readers of those that changed.
 		var anyMarked = preparedFast ? anyMarkedFast : facts.markReaders(database, space, stage.visits);
-		if (!preparedFast && part == null && !checks)
+		if (!preparedFast && !checks)
 			pass.factsUnchanged(stage, true, true);
 		var reader:Null<IrFactReader> = null,
 			output:Null<Array<IrFunction>> = null,
@@ -848,7 +856,7 @@ class IrFunctionStages {
 				stage.visits.readersOf(slot, facts);
 			}
 		}
-		if (part == null && !checks) {
+		if (!checks) {
 			var cachedSlots:Array<Int> = [];
 			cachedSlots.resize(count);
 			var reqIndices:Null<Array<Int>> = stage.hasRequests ? [] : null;
@@ -864,24 +872,18 @@ class IrFunctionStages {
 				if (reqIndices != null && stage.asked(s) != null)
 					reqIndices.push(index);
 			}
-			stage.lastInput = functions.copy();
-			stage.lastBaseline = output == null ? null : output.copy();
-			stage.lastSlots = cachedSlots;
-			stage.lastSummaries = hasSummary ? summaries.slice(0, count) : null;
-			stage.lastRequestIndices = reqIndices;
-			stage.lastRunRevision = database.revision;
-		} else if (part == null) {
-			stage.lastInput = null;
-			stage.lastBaseline = null;
-			stage.lastSlots = null;
-			stage.lastSummaries = null;
-			stage.lastRequestIndices = null;
-			stage.lastRunRevision = 0;
-		}
+			runState.lastInput = functions.copy();
+			runState.lastBaseline = output == null ? null : output.copy();
+			runState.lastSlots = cachedSlots;
+			runState.lastSummaries = hasSummary ? summaries.slice(0, count) : null;
+			runState.lastRequestIndices = reqIndices;
+			runState.lastRunRevision = stageRev;
+			runState.lastRollbacks = database.rollbacks;
+		} else
+			runState.reset();
 		if (shared)
 			memos.columnsTaken = false;
-		var baseline = output ?? functions,
-			result = pass.finish(baseline);
+		var baseline = output ?? functions, result = pass.finish(baseline);
 		// What `finish` added (the helpers the rewrites asked for) is last build's when made the same. What the rewrites made is told
 		// apart by identity, not by place: `finish` may drop functions, which moves the rest.
 		if (IrFunction.versionsGiven() > since) {

@@ -4,12 +4,14 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrProviders;
+import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.verify.IrVerifier;
 
 /** The provider an inline-enum request resolves to, checked against the enum's declared storage and the provider's signature. */
 @:nullSafety(Strict)
 class IrInlineEnumProviders {
 	final program:IrProgram;
+	var index:Null<IrFunctionIndex> = null;
 	var rows:Null<Map<String, String>> = null;
 	var functions:Null<Map<String, IrFunction>> = null;
 	var declarations:Null<Map<String, IrEnum>> = null;
@@ -17,13 +19,23 @@ class IrInlineEnumProviders {
 	public function new(program:IrProgram)
 		this.program = program;
 
-	/** Eagerly populates lookup tables so `provider` is safe to call concurrently from parallel passes. */
-	public function prepare():Void {
+	/**
+	 * Captures `index` for by-name provider lookup and, when `concurrent` is true, eagerly populates lookup tables
+	 * so `provider` is safe to call concurrently from parallel passes.
+	 */
+	public function prepare(?concurrent:Bool = true, ?index:IrFunctionIndex):Void {
+		if (index != null)
+			this.index = index;
+		if (!concurrent)
+			return;
 		if (declarations == null)
 			declarations = [for (entry in program.enums) entry.name => entry];
 		if (rows == null)
 			rows = IrProviders.rows(program.functions);
-		if (functions == null)
+		var knownIndex = this.index;
+		if (knownIndex != null)
+			knownIndex.materialize();
+		else if (functions == null)
 			functions = [for (fn in program.functions) fn.name => fn];
 	}
 
@@ -66,11 +78,12 @@ class IrInlineEnumProviders {
 		if (name == null)
 			throw new InternalError('Missing inline enum provider for ${request.subject} / ${request.operation}');
 		var byName = functions;
-		if (byName == null) {
+		var byIndex = index;
+		var provider = if (byName != null) byName.get(name) else if (byIndex != null) byIndex.find(name) else {
 			byName = [for (fn in program.functions) fn.name => fn];
 			functions = byName;
-		}
-		var provider = byName.get(name);
+			byName.get(name);
+		};
 		if (provider == null
 			|| provider.arguments.length != 1
 			|| !IrVerifier.sameType(argument, provider.arguments[0].type)

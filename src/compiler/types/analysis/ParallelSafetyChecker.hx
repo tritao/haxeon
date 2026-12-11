@@ -18,6 +18,33 @@ import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody;
 
+/** Cached declaration-level `@:parallel` metadata derived solely from AST signatures and annotations. */
+typedef ParallelMetadata = {
+	final parallelParams:Map<String, Array<Int>>;
+	final threadSafeClasses:SymbolMap<Bool>;
+	final threadSafeStatics:Map<String, Bool>;
+	final mutableStatics:Map<String, Bool>;
+	final mutableFinalStatics:Map<String, Bool>;
+}
+
+private typedef ParallelRawClosure = {
+	final closureName:String;
+	final captures:Array<compiler.types.TypedAst.TypedCapture>;
+}
+
+/** Per-function cache for `@:parallel` closure discovery across warm body edits. */
+class ParallelSafetyCache {
+	public var params:Null<Map<String, Array<Int>>> = null;
+	public final entries:Map<String, {source:TypedFunction, closures:Array<ParallelRawClosure>}> = [];
+
+	public function new() {}
+
+	public function clear():Void {
+		params = null;
+		entries.clear();
+	}
+}
+
 /**
  * Compile-time concurrency safety checker for `@:parallel` closures (ADR 0039).
  *
@@ -52,8 +79,11 @@ class ParallelSafetyChecker {
 		this.functionsByName = functionsByName;
 	}
 
-	/** Checks every `@:parallel` closure in `typed` against ADR 0039's capture and static-state rules. */
-	public static function check(ast:AstProgram, typed:TypedProgram):Void {
+	@:processWide("empty raw closure list shared by functions that pass no @:parallel closures")
+	static final NO_RAW_CLOSURES:Array<ParallelRawClosure> = [];
+
+	/** Computes and caches `@:parallel` declaration metadata on `semantic` (or builds it once for uncached AST checks). */
+	public static function metadataOf(ast:AstProgram):ParallelMetadata {
 		var parallelParams:Map<String, Array<Int>> = [];
 		for (fn in ast.functions) {
 			var indices = parallelArgumentIndices(fn.arguments);
@@ -66,39 +96,83 @@ class ParallelSafetyChecker {
 				if (indices != null)
 					parallelParams.set(classDecl.name + "." + method.name, indices);
 			}
-		if (Maps.isEmpty(parallelParams))
-			return;
 		var threadSafeClasses = new SymbolMap<Bool>();
 		var threadSafeStatics:Map<String, Bool> = [],
 			mutableStatics:Map<String, Bool> = [],
 			mutableFinalStatics:Map<String, Bool> = [];
-		for (classDecl in ast.classes) {
-			var classSafe = AstPredicates.marksThreadSafe(classDecl.metadata);
-			if (classSafe)
-				threadSafeClasses.set(SymbolTable.intern(classDecl.name), true);
-			for (field in classDecl.fields)
-				if (field.isStatic) {
-					var key = classDecl.name + "." + field.name;
-					if (classSafe || AstPredicates.marksThreadSafe(field.metadata))
-						threadSafeStatics.set(key, true);
-					else if (field.isFinal)
-						mutableFinalStatics.set(key, true);
-					else
-						mutableStatics.set(key, true);
-				}
+		if (!Maps.isEmpty(parallelParams)) {
+			for (classDecl in ast.classes) {
+				var classSafe = AstPredicates.marksThreadSafe(classDecl.metadata);
+				if (classSafe)
+					threadSafeClasses.set(SymbolTable.intern(classDecl.name), true);
+				for (field in classDecl.fields)
+					if (field.isStatic) {
+						var key = classDecl.name + "." + field.name;
+						if (classSafe || AstPredicates.marksThreadSafe(field.metadata))
+							threadSafeStatics.set(key, true);
+						else if (field.isFinal)
+							mutableFinalStatics.set(key, true);
+						else
+							mutableStatics.set(key, true);
+					}
+			}
 		}
+		return {
+			parallelParams: parallelParams,
+			threadSafeClasses: threadSafeClasses,
+			threadSafeStatics: threadSafeStatics,
+			mutableStatics: mutableStatics,
+			mutableFinalStatics: mutableFinalStatics
+		};
+	}
+
+	/** Checks every `@:parallel` closure in `typed` against ADR 0039's capture and static-state rules. */
+	public static function check(ast:AstProgram, typed:TypedProgram, ?meta:ParallelMetadata,
+			?cache:ParallelSafetyCache):Void {
+		var resolvedMeta = meta != null ? meta : metadataOf(ast);
+		var parallelParams = resolvedMeta.parallelParams;
+		if (Maps.isEmpty(parallelParams))
+			return;
+		var threadSafeClasses = resolvedMeta.threadSafeClasses,
+			threadSafeStatics = resolvedMeta.threadSafeStatics,
+			mutableStatics = resolvedMeta.mutableStatics,
+			mutableFinalStatics = resolvedMeta.mutableFinalStatics;
+		if (cache != null && cache.params != parallelParams) {
+			cache.clear();
+			cache.params = parallelParams;
+		}
+		var rawFound = findParallelRawClosures(typed, parallelParams, cache);
+		if (rawFound.length == 0)
+			return;
 		var functionsByName:Map<String, TypedFunction> = [];
 		for (fn in typed.functions)
 			functionsByName.set(fn.name, fn);
 		var checker = new ParallelSafetyChecker(parallelParams, threadSafeClasses, threadSafeStatics, mutableStatics,
 			mutableFinalStatics, functionsByName);
-		var entryClosures = checker.findParallelClosures(typed);
-		for (entry in entryClosures) {
-			checker.checkCaptures(entry.fn, entry.captures);
-			checker.checkStaticGraph(entry.fn, entry.fn.name);
+		var seen:Map<String, Bool> = [];
+		for (raw in rawFound) {
+			if (seen.exists(raw.closureName))
+				continue;
+			var fn = functionsByName.get(raw.closureName);
+			if (fn != null) {
+				seen.set(raw.closureName, true);
+				checker.checkCaptures(fn, raw.captures);
+				checker.checkStaticGraph(fn, fn.name);
+			}
 		}
 		if (checker.diagnostics.length > 0)
 			throw new CompileError(checker.diagnostics[0], checker.diagnostics.slice(1));
+	}
+
+	/** Checks every `@:parallel` closure using metadata cached on `semantic`. */
+	public static function checkSemantic(semantic:compiler.semantic.SemanticProgram, typed:TypedProgram,
+			?cache:ParallelSafetyCache):Void {
+		var meta = semantic.parallelSafetyMetadata;
+		if (meta == null) {
+			meta = metadataOf(semantic.program);
+			semantic.parallelSafetyMetadata = meta;
+		}
+		check(semantic.program, typed, meta, cache);
 	}
 
 	static function parallelArgumentIndices(arguments:Array<compiler.syntax.Ast.AstArgument>):Null<Array<Int>> {
@@ -110,6 +184,123 @@ class ParallelSafetyChecker {
 				indices.push(index);
 			}
 		return indices;
+	}
+
+	static function findParallelRawClosures(typed:TypedProgram, parallelParams:Map<String, Array<Int>>,
+			cache:Null<ParallelSafetyCache>):Array<ParallelRawClosure> {
+		var collected:Array<ParallelRawClosure> = [];
+		var perFn:Null<Array<ParallelRawClosure>> = null;
+		function recordRaw(name:String, captures:Array<compiler.types.TypedAst.TypedCapture>):Void {
+			var list = perFn;
+			if (list == null) {
+				list = [];
+				perFn = list;
+			}
+			list.push({closureName: name, captures: captures});
+		}
+		function noteClosure(expr:TypedExpression):Void {
+			switch unwrap(expr).expression {
+				case TLambda(name, _, captures):
+					recordRaw(name, captures);
+				case TFunctionRef(name):
+					recordRaw(name, []);
+				default:
+			}
+		}
+		function noteClosureId(body:TypedBody, exprId:TypedExprId):Void {
+			var inner = unwrapId(body, exprId);
+			switch body.exprKindAt(inner) {
+				case KLambda:
+					var name = body.strings[body.exprArg0At(inner)];
+					var captures:Array<compiler.types.TypedAst.TypedCapture> = [];
+					var meta = body.exprAuxAt(inner);
+					var cold = body.cold;
+					var capTable = cold == null ? null : cold.captures;
+					if (meta >= 0 && capTable != null) {
+						var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
+						for (ci in 0...cCount) {
+							var cap = capTable[cStart + ci];
+							captures.push({
+								field: body.strings[cap.field],
+								local: body.locals[cap.local],
+								type: body.types[cap.type],
+								storageType: body.types[cap.storageType],
+								source: CaptureReceiver
+							});
+						}
+					}
+					recordRaw(name, captures);
+				case KFunctionRef:
+					recordRaw(body.strings[body.exprArg0At(inner)], []);
+				default:
+			}
+		}
+		function checkCall(callee:String, arguments:Array<TypedExpression>):Void {
+			var indices = parallelParams.get(callee);
+			if (indices != null)
+				for (index in indices)
+					if (index < arguments.length)
+						noteClosure(arguments[index]);
+		}
+		var cacheMap = cache == null ? null : cache.entries;
+		for (fn in typed.functions) {
+			if (cacheMap != null) {
+				var known = cacheMap.get(fn.name);
+				if (known != null && known.source == fn) {
+					for (item in known.closures)
+						collected.push(item);
+					continue;
+				}
+			}
+			perFn = null;
+			var body = fn.body;
+			if (body != null) {
+				var strings = body.strings;
+				var maybeCallsParallel = false;
+				for (s in strings)
+					if (parallelParams.exists(s)) {
+						maybeCallsParallel = true;
+						break;
+					}
+				if (maybeCallsParallel) {
+					for (i in 0...body.exprCount) {
+						var kind = body.exprKindAt(i);
+						if (kind == KCall) {
+							var indices = parallelParams.get(strings[body.exprArg0At(i)]);
+							if (indices != null) {
+								var start = body.exprArg1At(i), count = body.exprAuxAt(i);
+								for (index in indices)
+									if (index < count)
+										noteClosureId(body, body.poolAt(start + index));
+							}
+						} else if (kind == KMethodCall) {
+							var indices = parallelParams.get(strings[body.exprArg1At(i)]);
+							if (indices != null) {
+								var meta = body.exprAuxAt(i);
+								if (meta >= 0) {
+									var start = body.poolAt(meta), count = body.poolAt(meta + 1);
+									for (index in indices)
+										if (index < count)
+											noteClosureId(body, body.poolAt(start + index));
+								}
+							}
+						}
+					}
+				}
+			} else {
+				walkStatements(fn.statements, _ -> {}, expr -> switch expr.expression {
+					case TCall(name, arguments): checkCall(name, arguments);
+					case TMethodCall(_, functionName, arguments): checkCall(functionName, arguments);
+					default:
+				});
+			}
+			var foundForFn = perFn == null ? NO_RAW_CLOSURES : perFn;
+			if (cacheMap != null)
+				cacheMap.set(fn.name, {source: fn, closures: foundForFn});
+			for (item in foundForFn)
+				collected.push(item);
+		}
+		return collected;
 	}
 
 	function findParallelClosures(typed:TypedProgram):Array<{

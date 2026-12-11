@@ -75,6 +75,7 @@ class RetentionCache {
 	public final membersByOwner:Map<String, Map<String, Array<RetentionEntry>>> = [];
 	public final membersByEnum:Map<String, Map<String, Array<RetentionEntry>>> = [];
 	public final membersBySpecialization:Map<String, Map<String, Array<RetentionEntry>>> = [];
+	public final helperCallsByModule:Map<String, ModuleFunctionEdges.ModuleHelperCalls> = [];
 
 	public function new(declarations:compiler.types.TypedDeclarations, declarationsChangedAt:Int,
 			moduleOrder:Array<String>, inBuild:Map<String, Bool>,
@@ -164,7 +165,9 @@ class FrontendTypingPhase {
 			// that keeps no session records only the units it uses, as nothing invalidates by the rest.
 			var reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
 				!context.options.keepSession && !context.options.checkReuse),
-				typeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [];
+				typeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [],
+				nextRegistrationSummary:Null<compiler.types.typing.TypedProgramAssembler.KeptRegistrationSummary> =
+					null;
 			build.reads = reads;
 			semantic.declarations.bindReads(reads);
 			semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
@@ -229,7 +232,8 @@ class FrontendTypingPhase {
 				facts: semanticAssembly.facts,
 				retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
 					semanticAssembly.owners, build.lowerToIr),
-				kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses),
+				kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses,
+					summary -> nextRegistrationSummary = summary),
 				reverseTypingOrder: context.options.reverseTypingOrder,
 				nullSafety: context.options.nullSafety,
 				lambdaTrailingValues: context.options.lambdaTrailingValues,
@@ -336,6 +340,7 @@ class FrontendTypingPhase {
 				reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
 					!context.options.keepSession && !context.options.checkReuse);
 				typeUses = [];
+				nextRegistrationSummary = null;
 				build.reads = reads;
 				semantic.declarations.bindReads(reads);
 				semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
@@ -356,7 +361,8 @@ class FrontendTypingPhase {
 					facts: semanticAssembly.facts,
 					retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
 						semanticAssembly.owners, build.lowerToIr),
-					kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses),
+					kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses,
+						summary -> nextRegistrationSummary = summary),
 					reverseTypingOrder: context.options.reverseTypingOrder,
 					nullSafety: context.options.nullSafety,
 					lambdaTrailingValues: context.options.lambdaTrailingValues,
@@ -387,8 +393,20 @@ class FrontendTypingPhase {
 			build.openedStructures = typedResult.openedStructures;
 			build.typedUnits = typedResult.typedUnits;
 			build.anonymousUnits = typedResult.anonymousUnits;
-			if (!settledLazy && context.options.keepSession)
-				context.state.programTypeUses = typeUses;
+			if (!settledLazy && context.options.keepSession) {
+				if (nextRegistrationSummary != null) {
+					context.state.registrationSummary = nextRegistrationSummary;
+					context.state.programTypeUses = typeUses;
+				} else if (!canReuseSemantic || context.state.registrationSummary == null) {
+					context.state.registrationSummary = null;
+					context.state.programTypeUses = typeUses;
+				} else if (!Maps.isEmpty(typeUses)) {
+					var merged = context.state.programTypeUses.copy();
+					for (k => v in typeUses)
+						merged.set(k, v);
+					context.state.programTypeUses = merged;
+				}
+			}
 			if (context.options.keepSession)
 				for (specialization in typedResult.ownerSpecializations)
 					context.state.ownerSpecializations.put(context.state.queries,
@@ -1285,7 +1303,9 @@ class FrontendTypingPhase {
 	 * the typer gives the functions it does not type again.
 	 */
 	static function keptDeclarations(context:CompilationContext, names:Array<String>, owners:Map<String, String>,
-			typeUses:Map<String, compiler.types.typing.ProgramTypeUses>):compiler.types.typing.ProgramTyper
+			typeUses:Map<String, compiler.types.typing.ProgramTypeUses>,
+			?keepRegistrationSummary:compiler.types.typing.TypedProgramAssembler
+		.KeptRegistrationSummary->Void):compiler.types.typing.ProgramTyper
 		.KeptDeclarations {
 		var state = context.state, kind = state.declarationKeys, moduleKeys = [];
 		for (name in names) {
@@ -1307,6 +1327,11 @@ class FrontendTypingPhase {
 			return module == null ? null : module.inferredSignatures.get(key);
 		}
 		var previous = state.programTypeUses, keepsSession = context.options.keepSession;
+		var parallelCache = keepsSession ? {
+			if (state.parallelSafetyCache == null)
+				state.parallelSafetyCache = new compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache();
+			state.parallelSafetyCache;
+		} : null;
 		return {moduleKeys: moduleKeys,
 			signature: signature,
 			check: context.options.checkReuse,
@@ -1316,7 +1341,10 @@ class FrontendTypingPhase {
 				var owner = owners.get(name), module = owner == null ? null : modules.get(owner);
 				module == null ? null : module.units.typed(name);
 			},
-				declares: name -> owners.exists(name)};
+				declares: name -> owners.exists(name),
+				parallelCache: parallelCache,
+				registrationSummary: keepsSession && !context.options.checkReuse ? state.registrationSummary : null,
+				keepRegistrationSummary: keepsSession && !context.options.checkReuse ? keepRegistrationSummary : null};
 	}
 
 	/** Indexes the bodies this build checked alone (`FrontendBuild.checkedBodies`) in their modules. */
@@ -1791,6 +1819,7 @@ class FrontendTypingPhase {
 		var needRebuild = cache == null
 			|| cache.declarationsChangedAt != facts.declarationsChangedAt
 			|| !SessionState.sameDependencies(cache.moduleOrder, modules);
+		var refreshedHelperMods:Null<Map<String, Bool>> = null;
 		if (!needRebuild && cache != null && cache.declarations != previous) {
 			var knownCount = 0, nextSpecialized:Array<compiler.types.TypedAst.TypedClass> = [];
 			for (entry in previous.classes)
@@ -1944,6 +1973,10 @@ class FrontendTypingPhase {
 					}
 				}
 				removeModSummary(activeCache, module);
+				activeCache.helperCallsByModule.remove(module);
+				if (refreshedHelperMods == null)
+					refreshedHelperMods = [];
+				refreshedHelperMods.set(module, true);
 				var state = session.modules.get(module);
 				if (state != null)
 					indexModule(activeCache, module, state, candidateIds, hasKnown);
@@ -1991,7 +2024,8 @@ class FrontendTypingPhase {
 						throw new InternalError('generated type "$name" is not named as one');
 
 		var anySelected = !Maps.isEmpty(selected),
-			calledAgain = helpersMadeAgain(session, modules, selected, invalidated, owners),
+			calledAgain = helpersMadeAgain(session, modules, selected, invalidated, owners, activeCache,
+				excludedModules, anySelected, refreshedHelperMods, context.options.checkReuse),
 			pending:Array<RetentionEntry> = [],
 			reachedUnits:Map<String, Bool> = [];
 
@@ -2138,7 +2172,9 @@ class FrontendTypingPhase {
 	 * the modules of the functions typed again are read.
 	 */
 	static function helpersMadeAgain(session:SessionState, modules:Array<String>, selected:Map<String, Bool>,
-			invalidated:Map<String, Bool>, owners:Map<String, String>):Map<String, Bool> {
+			invalidated:Map<String, Bool>, owners:Map<String, String>, ?cache:RetentionCache,
+			?excludedModules:Map<String, Bool>, anySelected:Bool = false,
+			?refreshedHelperMods:Map<String, Bool>, checkReuse:Bool = false):Map<String, Bool> {
 		var result:Map<String, Bool> = [], holders:Map<String, Bool> = [];
 		for (name in selected.keys()) {
 			var module = owners.get(name) ?? FrontendCompilation.initializerModule(name, owners);
@@ -2167,12 +2203,43 @@ class FrontendTypingPhase {
 			}
 		}
 		if (!Maps.isEmpty(result)) {
-			var called = ModuleFunctionEdges.stillCalled(session.modules, modules.copy(),
-				(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated, session.declarationFacts,
-				session.unitIrFacts);
-			for (name in called.keys())
-				if (result.exists(name))
-					result.set(name, true);
+			var needsStillCalled = checkReuse || cache == null || excludedModules == null;
+			if (!needsStillCalled && cache != null && excludedModules != null) {
+				for (mod in excludedModules.keys()) {
+					var summary = cache.summaries.get(mod), state = session.modules.get(mod);
+					if (summary == null || state == null)
+						continue;
+					for (entry in summary.rootEntries)
+						if (!(anySelected && typedAgainIn(state, selected, entry.name)) && result.exists(entry.name)) {
+							needsStillCalled = true;
+							break;
+						}
+					if (needsStillCalled)
+						break;
+				}
+			}
+			if (needsStillCalled) {
+				var called = cache != null ? ModuleFunctionEdges.stillCalledCached(session.modules, modules.copy(),
+					(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated,
+					session.declarationFacts, session.unitIrFacts, cache.helperCallsByModule,
+					refreshedHelperMods) : ModuleFunctionEdges.stillCalled(session.modules, modules.copy(),
+					(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated,
+					session.declarationFacts, session.unitIrFacts);
+				if (checkReuse && cache != null) {
+					var fresh = ModuleFunctionEdges.stillCalled(session.modules, modules.copy(),
+						(holder, name) -> typedAgainIn(holder, selected, name), owners, invalidated,
+						session.declarationFacts, session.unitIrFacts);
+					for (key in called.keys())
+						if (!fresh.exists(key))
+							throw new InternalError('--check-reuse: cached stillCalled kept "$key" which fresh does not');
+					for (key in fresh.keys())
+						if (!called.exists(key))
+							throw new InternalError('--check-reuse: cached stillCalled missed "$key" which fresh keeps');
+				}
+				for (name in called.keys())
+					if (result.exists(name))
+						result.set(name, true);
+			}
 		}
 		return result;
 	}

@@ -17,6 +17,41 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.types.TypedAst.TypedProgram;
 
+typedef PublishedObjectsCache = {
+	final inputs:ObjectInputs;
+	final classes:Array<compiler.types.TypedAst.TypedClass>;
+	final anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous>;
+	final specializedOwners:Map<String, Bool>;
+	final declaredObjects:Array<IrObject>;
+	final typedObjects:Array<IrObject>;
+	final closureObjects:Map<String, IrObject>;
+	final canonicalObjects:Map<String, IrObject>;
+	final objectSlots:Array<Int>;
+	final printerSlots:Array<Int>;
+}
+
+typedef KeptStructuresCache = {
+	final names:Array<String>;
+	final structures:Array<Null<ModuleStructures>>;
+	final classes:Array<Null<Array<compiler.syntax.Ast.AstClass>>>;
+	final anonymousNames:Array<String>;
+	final inputs:ObjectInputs;
+	final kept:Array<compiler.types.TypedAst.TypedAnonymous>;
+	final objects:Array<IrObject>;
+	final objectSlots:Array<Int>;
+	final printerSlots:Array<Int>;
+}
+
+typedef ProgramObjectsCache = {
+	final published:PublishedObjectsCache;
+	final kept:KeptStructuresCache;
+	final sorted:Array<IrObject>;
+	var canonicalList:Null<Array<IrObject>>;
+	var printers:Null<Array<IrFunction>>;
+	var printsStructures:Bool;
+	var printerRollbacks:Int;
+}
+
 /**
  * IR assembly phase of the frontend: publishing objects and kept structures, collecting cached IR,
  * assembling declaration tables and boot initializers, running the target IR pipeline, and
@@ -38,6 +73,31 @@ class FrontendIrAssemblyPhase {
 		build.allocationAfterObjects = AllocationMeter.sample();
 	}
 
+	static function sameAnonymousList(left:Array<compiler.types.TypedAst.TypedAnonymous>,
+			right:Array<compiler.types.TypedAst.TypedAnonymous>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i].name != right[i].name || left[i].fields != right[i].fields)
+				return false;
+		return true;
+	}
+
+	static function sameClosureMap(left:Map<String, IrObject>, rightList:Array<IrObject>):Bool {
+		var count = 0;
+		for (obj in rightList) {
+			var prev = left.get(obj.name);
+			if (prev == null || !compiler.ir.model.IrDeclarationEquality.sameObject(prev, obj))
+				return false;
+			count++;
+		}
+		for (_ in left.keys())
+			count--;
+		return count == 0;
+	}
+
 	/**
 	 * The objects of the typed program: those of its classes and structures, each made again only when what it is made from changed
 	 * (`KeptObject`) and otherwise the one the session keeps, with each structure's printer; and those its typing made for closures.
@@ -53,10 +113,6 @@ class FrontendIrAssemblyPhase {
 			abiTarget = typedNew.nativeAbiTarget;
 		build.retyped = [];
 		build.regenerated = [];
-		build.currentSpecializedOwners = [
-			for (classDecl in typedNew.classes)
-				if (classDecl.specializationOrigin != null) classDecl.name => true
-		];
 		var semantic = state.semanticProgram;
 		if (semantic == null)
 			throw new InternalError("the objects are made before the program is typed");
@@ -64,8 +120,77 @@ class FrontendIrAssemblyPhase {
 		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints,
 			generator.facts.allStructuresOpen, generator.facts.openStructures);
 		build.objectInputs = inputs;
+		var flipped = build.allStructuresOpenFlipped || build.flippedStructures != null;
+		var cached = context.options.keepSession && !context.options.checkReuse
+			&& !flipped ? state.publishedObjectsCache : null;
+		if (cached != null && cached.inputs.holds(inputs)
+			&& cached.classes.length == typedNew.classes.length
+			&& sameAnonymousList(cached.anonymousTypes, typedNew.anonymousTypes)) {
+			var nextClosureList = IrProgramAssembler.closureObjectsFrom(generator, typedNew.closurePlan);
+			if (sameClosureMap(cached.closureObjects, nextClosureList)) {
+				var dirtyClasses:Array<Int> = [];
+				for (i in 0...typedNew.classes.length)
+					if (typedNew.classes[i] != cached.classes[i]) {
+						dirtyClasses.push(i);
+						if (dirtyClasses.length > 8)
+							break;
+					}
+				if (dirtyClasses.length <= 8) {
+					var objectsMatch = true;
+					if (dirtyClasses.length > 0) {
+						var classesByName = IrProgramAssembler.classesByName(typedNew);
+						var byName:Null<Map<String, IrObject>> = null;
+						for (idx in dirtyClasses) {
+							var classDecl = typedNew.classes[idx], prevClass = cached.classes[idx];
+							if (classDecl.name != prevClass.name || classDecl.isNativeValue != prevClass.isNativeValue
+								|| classDecl.specializationOrigin != prevClass.specializationOrigin) {
+								objectsMatch = false;
+								break;
+							}
+							if (!classDecl.isNativeValue) {
+								var madeObj = IrProgramAssembler.classObject(generator, classDecl, classesByName,
+									abiTarget);
+								if (byName == null)
+									byName = [for (o in cached.declaredObjects) o.name => o];
+								var prevObj = byName.get(classDecl.name);
+								if (prevObj == null
+									|| !compiler.ir.model.IrDeclarationEquality.sameObject(prevObj, madeObj)) {
+									objectsMatch = false;
+									break;
+								}
+							}
+						}
+					}
+					if (objectsMatch) {
+						var queries = state.queries;
+						for (slot in cached.objectSlots)
+							if (slot >= 0)
+								kept.hold(queries, slot);
+						if (prints) {
+							var gen = state.irGeneration;
+							for (slot in cached.printerSlots)
+								if (slot >= 0)
+									gen.hold(queries, slot);
+						}
+						build.currentSpecializedOwners = cached.specializedOwners;
+						build.reusedPublishedObjects = cached;
+						build.declaredObjects = cached.declaredObjects.copy();
+						build.closureObjects = cached.closureObjects;
+						build.canonicalObjects = cached.canonicalObjects;
+						build.generator = generator.withObjects(cached.typedObjects);
+						build.allocationAfterObjects = AllocationMeter.sample();
+						return;
+					}
+				}
+			}
+		}
+		build.currentSpecializedOwners = [
+			for (classDecl in typedNew.classes)
+				if (classDecl.specializationOrigin != null) classDecl.name => true
+		];
 		var declaredObjects:Array<IrObject> = [],
-			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
+			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null,
+			objectSlots:Array<Int> = [];
 		for (classDecl in typedNew.classes)
 			if (!classDecl.isNativeValue) {
 				var key = IrSymbol.of(classDecl.name).id, entry = kept.kept(key);
@@ -78,10 +203,14 @@ class FrontendIrAssemblyPhase {
 						IrProgramAssembler.classObject(generator, classDecl, classesByName, abiTarget), classDecl,
 						inputs);
 				}
+				objectSlots.push(kept.slotOf(key));
 				declaredObjects.push(entry.object);
 			}
-		for (anonymous in typedNew.anonymousTypes)
-			declaredObjects.push(structureObject(state, generator, anonymous, inputs));
+		for (anonymous in typedNew.anonymousTypes) {
+			var obj = structureObject(state, generator, anonymous, inputs);
+			objectSlots.push(kept.slotOf(IrSymbol.of(anonymous.name).id));
+			declaredObjects.push(obj);
+		}
 		// A closure's objects are kept with the function that made them (`keepMadeObjects`).
 		var closureObjects:Map<String, IrObject> = [], typedObjects = declaredObjects.copy();
 		for (object in IrProgramAssembler.closureObjectsFrom(generator, typedNew.closurePlan)) {
@@ -98,9 +227,14 @@ class FrontendIrAssemblyPhase {
 			}
 		build.declaredObjects = declaredObjects;
 		build.closureObjects = closureObjects;
-		if (prints)
-			for (anonymous in typedNew.anonymousTypes)
-				structurePrinter(build, generator, anonymous);
+		var printerSlots:Array<Int> = [];
+		if (prints) {
+			var gen = state.irGeneration;
+			for (anonymous in typedNew.anonymousTypes) {
+				var fn = structurePrinter(build, generator, anonymous);
+				printerSlots.push(gen.slotOf(fn.symbol.id));
+			}
+		}
 		var canonicalAbi = compiler.ir.passes.enums.IrInlineEnumLayout.CANONICAL_ABI,
 			canonicalObjects:Map<String, IrObject> = [];
 		if (abiTarget == canonicalAbi) {
@@ -114,26 +248,44 @@ class FrontendIrAssemblyPhase {
 					&& IrProgramAssembler.matchesCanonicalLayout(classDecl, abiTarget))
 					classDecl.name => true
 			];
+			var hasDifferingCanonical = false;
 			for (object in declaredObjects)
-				if (object.isValue && object.nativeLayout != null && sameLayout.exists(object.name))
-					canonicalObjects.set(object.name, {
-						name: object.name,
-						isValue: object.isValue,
-						base: object.base,
-						interfaces: object.interfaces,
-						fields: object.fields,
-						methods: object.methods,
-						nativeLayout: {
-							target: canonicalAbi,
-							size: object.nativeLayout.size,
-							alignment: object.nativeLayout.alignment
-						}
-					});
-			for (object in IrProgramAssembler.objectsFrom(generator, typedNew, canonicalAbi, true))
-				canonicalObjects.set(object.name, object);
+				if (object.isValue && object.nativeLayout != null)
+					if (sameLayout.exists(object.name))
+						canonicalObjects.set(object.name, {
+							name: object.name,
+							isValue: object.isValue,
+							base: object.base,
+							interfaces: object.interfaces,
+							fields: object.fields,
+							methods: object.methods,
+							nativeLayout: {
+								target: canonicalAbi,
+								size: object.nativeLayout.size,
+								alignment: object.nativeLayout.alignment
+							}
+						});
+					else
+						hasDifferingCanonical = true;
+			if (hasDifferingCanonical)
+				for (object in IrProgramAssembler.objectsFrom(generator, typedNew, canonicalAbi, true))
+					canonicalObjects.set(object.name, object);
 		}
 		build.canonicalObjects = canonicalObjects;
 		build.generator = generator.withObjects(typedObjects);
+		if (context.options.keepSession && !context.options.checkReuse)
+			state.publishedObjectsCache = {
+				inputs: inputs,
+				classes: typedNew.classes.copy(),
+				anonymousTypes: typedNew.anonymousTypes,
+				specializedOwners: build.currentSpecializedOwners,
+				declaredObjects: declaredObjects.copy(),
+				typedObjects: typedObjects,
+				closureObjects: closureObjects,
+				canonicalObjects: canonicalObjects,
+				objectSlots: objectSlots,
+				printerSlots: printerSlots
+			};
 		build.allocationAfterObjects = AllocationMeter.sample();
 	}
 
@@ -187,30 +339,133 @@ class FrontendIrAssemblyPhase {
 		var state = build.context.state,
 			typedNew = build.typed(),
 			owners = build.semanticAssembly.owners,
-			listed:Map<String, Bool> = [for (anonymous in typedNew.anonymousTypes) anonymous.name => true],
-			kept:Array<compiler.types.TypedAst.TypedAnonymous> = [];
-		for (module in build.names) {
-			var moduleState = state.modules.get(module);
-			if (moduleState != null && moduleState.structures != null)
-				for (structure in ModuleStructures.listed(moduleState, owners))
-					if (!listed.exists(structure.name)) {
-						listed.set(structure.name, true);
-						kept.push(structure);
+			checkReuse = build.context.options.checkReuse,
+			flipped = build.allStructuresOpenFlipped || build.flippedStructures != null,
+			cached = !checkReuse && !flipped ? state.keptStructuresCache : null;
+		if (cached != null && cached.inputs.holds(inputs) && cached.names.length == build.names.length
+			&& cached.anonymousNames.length == typedNew.anonymousTypes.length) {
+			var ok = true;
+			for (i in 0...typedNew.anonymousTypes.length)
+				if (cached.anonymousNames[i] != typedNew.anonymousTypes[i].name) {
+					ok = false;
+					break;
+				}
+			if (ok)
+				for (i in 0...build.names.length) {
+					var name = build.names[i];
+					if (name != cached.names[i]) {
+						ok = false;
+						break;
 					}
+					var moduleState = state.modules.get(name);
+					var ms = moduleState == null ? null : moduleState.structures;
+					if (ms != cached.structures[i]
+						|| (ms != null && moduleState != null && moduleState.canonicalClasses != cached.classes[i])) {
+						ok = false;
+						break;
+					}
+				}
+			if (ok) {
+				build.reusedKeptStructures = cached;
+				if (cached.kept.length == 0)
+					return;
+				var queries = state.queries;
+				for (slot in cached.objectSlots)
+					if (slot >= 0)
+						state.irObjects.hold(queries, slot);
+				if (inputs.printsStructures)
+					for (slot in cached.printerSlots)
+						if (slot >= 0)
+							state.irGeneration.hold(queries, slot);
+				build.keptStructures = cached.kept;
+				for (object in cached.objects)
+					build.declaredObjects.push(object);
+				build.generator = build.generator.withObjectsAdded(cached.objects);
+				return;
+			}
 		}
-		if (kept.length == 0)
+		var modules = state.modules,
+			cachedStructures:Array<Null<ModuleStructures>> = [],
+			cachedClasses:Array<Null<Array<compiler.syntax.Ast.AstClass>>> = [],
+			anyStructures = false;
+		for (module in build.names) {
+			var moduleState = modules.get(module);
+			var ms = moduleState == null ? null : moduleState.structures;
+			cachedStructures.push(ms);
+			cachedClasses.push(ms != null && moduleState != null ? moduleState.canonicalClasses : null);
+			if (ms != null)
+				anyStructures = true;
+		}
+		var anonNames = [for (anonymous in typedNew.anonymousTypes) anonymous.name];
+		if (!anyStructures) {
+			if (!checkReuse)
+				state.keptStructuresCache = {
+					names: build.names.copy(),
+					structures: cachedStructures,
+					classes: cachedClasses,
+					anonymousNames: anonNames,
+					inputs: inputs,
+					kept: [],
+					objects: [],
+					objectSlots: [],
+					printerSlots: []
+				};
 			return;
+		}
+		var listed:Map<String, Bool> = [for (name in anonNames) name => true],
+			kept:Array<compiler.types.TypedAst.TypedAnonymous> = [];
+		for (i in 0...build.names.length)
+			if (cachedStructures[i] != null) {
+				var moduleState = modules.get(build.names[i]);
+				if (moduleState != null)
+					for (structure in ModuleStructures.listed(moduleState, owners))
+						if (!listed.exists(structure.name)) {
+							listed.set(structure.name, true);
+							kept.push(structure);
+						}
+			}
+		if (kept.length == 0) {
+			if (!checkReuse)
+				state.keptStructuresCache = {
+					names: build.names.copy(),
+					structures: cachedStructures,
+					classes: cachedClasses,
+					anonymousNames: anonNames,
+					inputs: inputs,
+					kept: [],
+					objects: [],
+					objectSlots: [],
+					printerSlots: []
+				};
+			return;
+		}
 		kept.sort((left, right) -> Reflect.compare(left.name, right.name));
 		build.keptStructures = kept;
 		// Objects and printers are made by a generator that has no objects yet, as `publishObjects` makes them.
 		var generator = build.generator.withObjects([]),
-			objects = [for (structure in kept) structureObject(state, generator, structure, inputs)];
+			objects = [for (structure in kept) structureObject(state, generator, structure, inputs)],
+			objectSlots = [for (structure in kept) state.irObjects.slotOf(IrSymbol.of(structure.name).id)],
+			printerSlots:Array<Int> = [];
 		for (object in objects)
 			build.declaredObjects.push(object);
 		if (inputs.printsStructures)
-			for (structure in kept)
-				structurePrinter(build, generator, structure);
+			for (structure in kept) {
+				var fn = structurePrinter(build, generator, structure);
+				printerSlots.push(state.irGeneration.slotOf(fn.symbol.id));
+			}
 		build.generator = build.generator.withObjectsAdded(objects);
+		if (!checkReuse)
+			state.keptStructuresCache = {
+				names: build.names.copy(),
+				structures: cachedStructures,
+				classes: cachedClasses,
+				anonymousNames: anonNames,
+				inputs: inputs,
+				kept: kept,
+				objects: objects,
+				objectSlots: objectSlots,
+				printerSlots: printerSlots
+			};
 	}
 
 	/** Whether `object` has the fields of structure `anonymous` in its order. */
@@ -442,11 +697,13 @@ class FrontendIrAssemblyPhase {
 			}
 			return cached;
 		}
-		build.irNatives = compiler.ir.passes.objects.IrTypeDescriptors.withoutUncalled(build.irNatives, build.cached,
-			refsOf);
-		build.cached = compiler.ir.passes.objects.IrTypeDescriptors.withoutUnreadParameters(build.irNatives,
-			build.cached);
 		var keptDescriptors = context.options.keepSession ? state.stageMemos.typeDescriptors : null;
+		build.irNatives = keptDescriptors != null ? keptDescriptors.withoutUncalled(build.irNatives, build.cached,
+			refsOf, checkReuse) : compiler.ir.passes.objects.IrTypeDescriptors.withoutUncalled(build.irNatives,
+			build.cached, refsOf);
+		build.cached = keptDescriptors != null ? keptDescriptors.withoutUnreadParameters(build.irNatives, build.cached,
+			checkReuse) : compiler.ir.passes.objects.IrTypeDescriptors.withoutUnreadParameters(build.irNatives,
+			build.cached);
 		// `Type.getClass`'s and `Type.getEnum`'s natives, when the program calls them: kept while their inputs hold.
 		var classOf:Null<compiler.ir.passes.objects.IrTypeDescriptors.ClassOf>;
 		if (keptDescriptors != null
@@ -567,24 +824,44 @@ class FrontendIrAssemblyPhase {
 			(name, from, make) -> bootFunction(build, name, from, make, settledLazy),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,
-			context.options.checkReuse, keptDescriptors).concat(liveInitializers);
+			context.options.checkReuse, keptDescriptors,
+			build.allStructuresOpenFlipped || build.flippedStructures != null).concat(liveInitializers);
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
 			initializers[index] = reuseOrPut(initializers[index]);
 		build.initializers = initializers;
 		TypingWarnings.publishGeneration(context, build.names, generationWarnings, build.rollbackModules);
 		// The printers made with the objects (`structurePrinter`), for every structure the program has.
-		if (printsStructures(context)) {
-			// Every object whose `__string` structureObject pointed at a generated printer.
-			for (object in build.objects)
-				for (method in object.methods)
-					if (method.name == "__string"
-						&& method.functionName.name == IrProgramAssembler.anonymousStringName(object.name)) {
-						var printer = generation.slotOf(method.functionName.id);
+		var printsAnon = printsStructures(context);
+		if (printsAnon) {
+			var objCache = !checkReuse && build.reusedPublishedObjects != null && build.reusedKeptStructures != null
+				? state.programObjectsCache : null;
+			if (objCache != null && objCache.published == build.reusedPublishedObjects
+				&& objCache.kept == build.reusedKeptStructures && objCache.printers != null
+				&& objCache.printsStructures && objCache.printerRollbacks == queries.rollbacks) {
+				for (fn in objCache.printers)
+					build.cached.push(fn);
+			} else {
+				var collectedPrinters:Array<IrFunction> = [];
+				// Every object whose `__string` structureObject pointed at a generated printer.
+				for (object in build.objects)
+					if (object.methods.length == 1 && object.methods[0].name == "__string"
+						&& compiler.semantic.SemanticSignature.isAnonymousName(object.name)
+						&& object.methods[0].functionName.name == IrProgramAssembler.anonymousStringName(object.name)) {
+						var printer = generation.slotOf(object.methods[0].functionName.id);
 						if (!generation.current(queries, printer))
 							throw new InternalError('Anonymous structure "${object.name}" has no generated __string');
-						build.cached.push(generation.value(printer));
+						var fn = generation.value(printer);
+						build.cached.push(fn);
+						collectedPrinters.push(fn);
 					}
+				if (objCache != null && objCache.published == build.reusedPublishedObjects
+					&& objCache.kept == build.reusedKeptStructures) {
+					objCache.printers = collectedPrinters;
+					objCache.printsStructures = true;
+					objCache.printerRollbacks = queries.rollbacks;
+				}
+			}
 		}
 		build.reflectable = keptTables != null ? keptTables.reflectableOf(typedNew, build.keptStructures,
 			checkReuse) : IrProgramAssembler.reflectableObjectsFrom(typedNew, build.keptStructures);
@@ -605,8 +882,8 @@ class FrontendIrAssemblyPhase {
 			entryPoint = build.semanticAssembly.entryPoint;
 		// A plain build whose pipeline inputs equal the last build's gets that build's final IR: no pass runs. With `--check-reuse`
 		// the passes run anyway and the result is compared with the reused one.
-		// A build that keeps no session has no next build to give its final IR to, so it records no inputs to match.
-		var inputs = context.options.keepSession ? inputsOf(build) : null,
+		// A live build never matches a `PipelineSnapshot` and skips `checkFrontendReuse`, so it needs no `PipelineInputs`.
+		var inputs = context.options.keepSession && !context.livePatching ? inputsOf(build) : null,
 			previousPipeline = context.state.pipelineSnapshot,
 			reuseMiss:Null<String>;
 		if (context.livePatching)
@@ -651,20 +928,32 @@ class FrontendIrAssemblyPhase {
 				cached = [];
 				context.state.releaseGeneratedIr();
 			}
-			ir = IrProgramAssembler.assemble(generator, assembleInput, irNatives, objects, build.interfaces,
-				build.enums, build.staticFields,
-				build.initializers, entryPoint, irCNatives, build.reflectable,
-				context.state.inlineCache, context.valueArrayTarget(),
-				context.exportedFunctions(), context.livePatching ? Live : Plain,
-				[for (object in objects) {
+			var canonicalList:Array<IrObject>;
+			var objCache = !checkingReuse && build.reusedPublishedObjects != null && build.reusedKeptStructures != null
+				? context.state.programObjectsCache : null;
+			if (objCache != null && objCache.published == build.reusedPublishedObjects
+				&& objCache.kept == build.reusedKeptStructures && objCache.canonicalList != null) {
+				canonicalList = objCache.canonicalList;
+			} else {
+				canonicalList = [for (object in objects) {
 					if (object.isValue && object.nativeLayout != null) {
 						var canonical = canonicalObjects.get(object.name);
 						if (canonical == null)
 							throw new InternalError('Missing canonical layout for "${object.name}"');
 						canonical;
 					} else object;
-				}], context.options, meter, context.options.keepSession ? context.state.stageMemos : null,
-					context.state.classIds);
+				}];
+				if (objCache != null && objCache.published == build.reusedPublishedObjects
+					&& objCache.kept == build.reusedKeptStructures)
+					objCache.canonicalList = canonicalList;
+			}
+			ir = IrProgramAssembler.assemble(generator, assembleInput, irNatives, objects, build.interfaces,
+				build.enums, build.staticFields,
+				build.initializers, entryPoint, irCNatives, build.reflectable,
+				context.state.inlineCache, context.valueArrayTarget(),
+				context.exportedFunctions(), context.livePatching ? Live : Plain,
+				canonicalList, context.options, meter, context.options.keepSession ? context.state.stageMemos : null,
+				context.state.classIds);
 			assembleInput = [];
 			if (retention.releasePipelineTablesAfterAssemble) {
 				build.objects = [];
@@ -766,12 +1055,18 @@ class FrontendIrAssemblyPhase {
 	 */
 	public static function selectChangedFunctions(build:FrontendBuild):Void {
 		var inlinerChanged = build.inlinerChanged;
-		var changedIr:Map<String, Bool> = [for (name in inlinerChanged) name => true],
+		var changedIr:Null<Map<String, Bool>> = null,
 			retypedNow:Map<String, Bool> = [for (name in build.retyped) name => true],
 			present:Null<Map<String, Bool>> = null;
 		var regenerated:Array<String> = [];
 		for (name in build.regenerated) {
-			if (changedIr.exists(name) || retypedNow.exists(name))
+			if (retypedNow.exists(name)) {
+				regenerated.push(name);
+				continue;
+			}
+			if (changedIr == null)
+				changedIr = [for (changedName in inlinerChanged) changedName => true];
+			if (changedIr.exists(name))
 				regenerated.push(name);
 			else {
 				if (present == null)
@@ -851,6 +1146,17 @@ class FrontendIrAssemblyPhase {
 			throw new InternalError('--check-reuse: the live program differs from the one a fresh build of the same tree makes ($difference)');
 	}
 
+	static function sameObjectRefs(left:Array<IrObject>, right:Array<IrObject>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i] != right[i])
+				return false;
+		return true;
+	}
+
 	/** Everything the IR pipeline reads for this build (see `PipelineInputs`). */
 	static function pipelineInputs(context:CompilationContext, generator:IrGenerator,
 			instrumentScope:Null<compiler.ir.tools.IrInstrumentation.IrInstrumentationScope>,
@@ -861,8 +1167,6 @@ class FrontendIrAssemblyPhase {
 			interfaces:Array<compiler.ir.model.Ir.IrInterface>, enums:Array<compiler.ir.model.Ir.IrEnum>,
 			staticFields:Array<compiler.ir.model.Ir.IrStaticField>,
 			entryPoint:Null<String>, reflectable:Null<Array<String>>):PipelineInputs {
-		var objectNames:Null<Map<String, Bool>> = reflectable == null
-			|| reflectable.length == 0 ? null : [for (object in objects) object.name => true];
 		// Copies: the passes add to the arrays they are given, and the root compares a next build's tables with these.
 		var tables = new IrProgram(entryPoint == null ? "" : entryPoint);
 		tables.natives = natives.copy();
@@ -871,23 +1175,80 @@ class FrontendIrAssemblyPhase {
 		tables.interfaces = interfaces.copy();
 		tables.enums = enums.copy();
 		tables.staticFields = staticFields.copy();
-		var environment = [
-			"defines:" + context.definesKey(),
-			"target:" + Std.string(context.valueArrayTarget()),
-			"wasm:" + context.isWasmTarget(),
-			"live:" + context.livePatching,
-			"development:" + context.developmentMetadata,
-			"options:" + context.options.key(),
-			"instrument:" + (instrumentScope == null ? "-" : Std.string(instrumentScope)),
-			"exports:" + context.exportedFunctions().join(","),
+		var state = context.state, cache = context.options.keepSession ? state.pipelineInputsCache : null;
+		var nextReflCache:Null<SessionState.PipelineReflectableCache> = cache == null ? null : cache.reflectable;
+		var rPart:String;
+		if (reflectable == null)
+			rPart = "-";
+		else if (reflectable.length == 0)
+			rPart = "";
+		else if (nextReflCache != null && sameObjectRefs(nextReflCache.objects, objects)
+			&& compiler.ir.model.IrDeclarationEquality.sameStringArrays(nextReflCache.reflectable, reflectable))
+			rPart = nextReflCache.part;
+		else {
+			var objectNames:Map<String, Bool> = [for (object in objects) object.name => true];
 			// Reflection ignores a name that has no object (a typed program can list an empty anonymous type no function uses), and no
 			// pass gives such a name an object later.
-			"reflectable:"
-				+ (reflectable == null ? "-" : objectNames == null ? ""
-				: [for (name in reflectable) if (objectNames.exists(name)) name].join(";")),
-			"entry:" + entryPoint,
-			"profile:" + generator.profile.key()
-		].join("\n");
+			rPart = [for (name in reflectable) if (objectNames.exists(name)) name].join(";");
+			if (context.options.keepSession)
+				nextReflCache = {
+					objects: objects.copy(),
+					reflectable: reflectable.copy(),
+					part: rPart
+				};
+		}
+		var defines = context.rawDefines(),
+			valueTarget = context.valueArrayTarget(),
+			wasm = context.isWasmTarget(),
+			live = context.livePatching,
+			development = context.developmentMetadata,
+			options = context.options,
+			instrument = instrumentScope == null ? "-" : Std.string(instrumentScope),
+			exported = context.rawExportedFunctions(),
+			profile = generator.profile;
+		var nextStaticCache:Null<SessionState.PipelineStaticEnvCache> = cache == null ? null : cache.staticEnv;
+		var prefix:String, profileLine:String;
+		if (nextStaticCache != null && nextStaticCache.defines == defines && nextStaticCache.valueTarget == valueTarget
+			&& nextStaticCache.wasm == wasm && nextStaticCache.live == live
+			&& nextStaticCache.development == development && nextStaticCache.options == options
+			&& nextStaticCache.instrument == instrument && nextStaticCache.exported == exported
+			&& nextStaticCache.profile == profile) {
+			prefix = nextStaticCache.prefix;
+			profileLine = nextStaticCache.profileLine;
+		} else {
+			prefix = [
+				"defines:" + context.definesKey(),
+				"target:" + Std.string(valueTarget),
+				"wasm:" + wasm,
+				"live:" + live,
+				"development:" + development,
+				"options:" + options.key(),
+				"instrument:" + instrument,
+				"exports:" + exported.join(",")
+			].join("\n");
+			profileLine = "profile:" + profile.key();
+			if (context.options.keepSession)
+				nextStaticCache = {
+					defines: defines,
+					valueTarget: valueTarget,
+					wasm: wasm,
+					live: live,
+					development: development,
+					options: options,
+					instrument: instrument,
+					exported: exported,
+					profile: profile,
+					prefix: prefix,
+					profileLine: profileLine
+				};
+		}
+		if (context.options.keepSession
+			&& (cache == null || cache.reflectable != nextReflCache || cache.staticEnv != nextStaticCache))
+			state.pipelineInputsCache = {
+				reflectable: nextReflCache,
+				staticEnv: nextStaticCache
+			};
+		var environment = prefix + "\nreflectable:" + rPart + "\nentry:" + entryPoint + "\n" + profileLine;
 		return {
 			functions: functions,
 			initializers: initializers,
@@ -959,12 +1320,38 @@ class FrontendIrAssemblyPhase {
 	 * made, kept with it in its module while it is held (`ModuleUnit.made`), and gone with it.
 	 */
 	static function programObjects(build:FrontendBuild):Array<IrObject> {
-		var byName:Map<String, IrObject> = [for (object in build.declaredObjects) object.name => object],
-			modules = build.context.state.modules;
+		var declared = build.declaredObjects,
+			modules = build.context.state.modules,
+			closureObjects = build.closureObjects,
+			checkReuse = build.context.options.checkReuse,
+			state = build.context.state,
+			order = build.context.options.keepSession ? state.programObjectOrder : null,
+			reusedPublished = build.reusedPublishedObjects,
+			reusedKept = build.reusedKeptStructures;
 		build.declaredObjects = null;
-		var closureObjects = build.closureObjects;
+		build.closureObjects = null;
+		if (!checkReuse && reusedPublished != null && reusedKept != null) {
+			var objCache = state.programObjectsCache;
+			if (objCache != null && objCache.published == reusedPublished && objCache.kept == reusedKept)
+				return objCache.sorted.copy();
+		}
+		var fast:Null<Array<IrObject>> = order != null ? order.arranged(declared, closureObjects, build.names,
+			modules) : null;
+		if (fast != null && !checkReuse) {
+			if (reusedPublished != null && reusedKept != null)
+				state.programObjectsCache = {
+					published: reusedPublished,
+					kept: reusedKept,
+					sorted: fast.copy(),
+					canonicalList: null,
+					printers: null,
+					printsStructures: false,
+					printerRollbacks: -1
+				};
+			return fast;
+		}
+		var byName:Map<String, IrObject> = [for (object in declared) object.name => object];
 		if (closureObjects != null) {
-			build.closureObjects = null;
 			for (object in closureObjects)
 				byName.set(object.name, object);
 		} else {
@@ -981,7 +1368,17 @@ class FrontendIrAssemblyPhase {
 		}
 		var names = [for (name in byName.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) byName.get(name)];
+		var result = [for (name in names) byName.get(name)];
+		if (fast != null && checkReuse) {
+			if (fast.length != result.length)
+				throw new InternalError("--check-reuse: the kept program objects order differs in count");
+			for (i in 0...result.length)
+				if (fast[i] != result[i])
+					throw new InternalError('--check-reuse: the kept program object "${fast[i].name}" differs at $i');
+		}
+		if (order != null && !checkReuse)
+			order.keep(names);
+		return result;
 	}
 
 	/** The literal defaults of the optional parameters of a function declared as `signature` (`IrProgram.parameterDefaults`). */

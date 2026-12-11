@@ -284,6 +284,14 @@ class IrInitializationCalls {
 			invoked.set(key, found);
 		return found;
 	}
+
+	/** Returns the set of function names whose call summaries were inspected during reachability. */
+	public function consulted():Map<String, Bool>
+		return [for (name in summaries.keys()) name => true];
+
+	/** Returns whether any call resolution fell back to scanning methods across all functions. */
+	public function usedByMethod():Bool
+		return methods != null;
 }
 
 /**

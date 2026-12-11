@@ -1,5 +1,6 @@
 package compiler.ir.passes.enums;
 
+import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIds;
@@ -88,6 +89,21 @@ class IrEnumRuntimeSpecializations {
 			staticFields:Array<IrStaticField>, natives:Array<IrNative>, interfaces:Array<IrInterface>,
 			cNatives:Array<IrCNative>, mentions:compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>,
 			?stageMemos:compiler.ir.reuse.IrStageMemos):Array<IrEnum> {
+		var asked = mentionsOf(functions, mentions, stageMemos);
+		var memos = stageMemos,
+			cacheKey = mentions.name(),
+			cached = memos != null && !memos.checks ? memos.enumRuntimeSpecCaches.get(cacheKey) : null;
+		if (cached != null
+			&& memos != null
+			&& cached.rollbacks == memos.database.rollbacks
+			&& sameEnumArray(cached.enumsIn, enums)
+			&& sameStrings(cached.mentions, asked)
+			&& IrDeclarationEquality.sameObjects(cached.objectsIn, objects)
+			&& IrDeclarationEquality.sameStaticFields(cached.staticsIn, staticFields)
+			&& IrDeclarationEquality.sameNatives(cached.nativesIn, natives)
+			&& IrDeclarationEquality.sameInterfaces(cached.interfacesIn, interfaces)
+			&& IrDeclarationEquality.sameCNatives(cached.cNativesIn, cNatives))
+			return cached.result;
 		var declarations:Map<String, IrEnum> = [for (item in enums) item.name => item],
 			required:Map<String, Bool> = [],
 			pending:Array<String> = [];
@@ -105,7 +121,7 @@ class IrEnumRuntimeSpecializations {
 				visit(result);
 			default:
 		}
-		for (name in mentionsOf(functions, mentions, stageMemos))
+		for (name in asked)
 			require(name);
 		for (declaration in enums) if (EnumRuntimeType.declaration(declaration.name) == declaration.name)
 			for (constructor in declaration.cases) for (parameter in constructor.params) visit(parameter);
@@ -129,7 +145,57 @@ class IrEnumRuntimeSpecializations {
 			if (declaration == null) throw new InternalError('Missing concrete enum declaration "$name"');
 			for (constructor in declaration.cases) for (parameter in constructor.params) visit(parameter);
 		}
-		return [for (declaration in enums) if (EnumRuntimeType.declaration(declaration.name) == declaration.name
+		var result = [for (declaration in enums) if (EnumRuntimeType.declaration(declaration.name) == declaration.name
 			|| required.exists(declaration.name)) declaration];
+		if (cached != null && sameEnumArray(cached.result, result))
+			result = cached.result;
+		if (stageMemos != null && !stageMemos.checks)
+			stageMemos.enumRuntimeSpecCaches.set(cacheKey, {
+				rollbacks: stageMemos.database.rollbacks,
+				enumsIn: enums.copy(),
+				mentions: asked,
+				objectsIn: objects.copy(),
+				staticsIn: staticFields.copy(),
+				nativesIn: natives.copy(),
+				interfacesIn: interfaces.copy(),
+				cNativesIn: cNatives.copy(),
+				result: result
+			});
+		return result;
+	}
+
+	/** Returns whether `left` and `right` mention the exact same specialized enum names. */
+	public static function sameFunctionMentions(left:IrFunction, right:IrFunction):Bool {
+		var marks:Array<Int> = [];
+		var leftMentions = readMentions(left, marks, 1),
+			rightMentions = readMentions(right, marks, 2);
+		if (leftMentions.length != rightMentions.length)
+			return false;
+		for (index in 0...leftMentions.length)
+			if (leftMentions[index] != rightMentions[index])
+				return false;
+		return true;
+	}
+
+	static function sameEnumArray(left:Array<IrEnum>, right:Array<IrEnum>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	static function sameStrings(left:Array<String>, right:Array<String>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
 	}
 }

@@ -68,6 +68,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	final stageMemos:Null<IrStageMemos>;
 	var closed:Map<String, Bool> = [];
 	var keptChoice = false;
+	var closedSource:Null<Map<String, Bool>> = null;
 
 	/** By type id: 1 when the type changes, 0 when not, -1 when not yet known. */
 	final changing:Array<Int> = [];
@@ -131,7 +132,8 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 
 	/** Whether the type of id `id` changes; while a function is rewritten, the reader reads the facts of the tags it names. */
 	function changesId(id:Int, ?current:IrFactReader):Bool {
-		if (stageMemos == null) {
+		var memos = stageMemos;
+		if (memos == null) {
 			if (id < changing.length) {
 				var known = changing[id];
 				if (known >= 0)
@@ -139,8 +141,9 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			}
 			return changes(IrTypeIds.type(id));
 		}
+		var tNames = memos.closedTagNames;
 		if (current != null && current.isRecording()) {
-			var names = id < tagNames.length ? tagNames[id] : null;
+			var names = id < tNames.length ? tNames[id] : null;
 			if (names != null) {
 				for (name in names)
 					current.read(CLOSED, name);
@@ -150,31 +153,55 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 				for (name in local)
 					current.read(CLOSED, name);
 			}
-			if (id < changing.length) {
-				var known = changing[id];
+			var cArr = closedSource != null
+				&& memos.closedChangingFor == closedSource ? memos.closedChanging : changing;
+			if (id < cArr.length) {
+				var known = cArr[id];
 				if (known >= 0)
 					return known == 1;
 			}
 			return changes(IrTypeIds.type(id));
 		}
 		if (current != null) {
-			var names = id < tagNames.length ? tagNames[id] : null;
+			var names = id < tNames.length ? tNames[id] : null;
 			if (names == null) {
 				names = [];
 				addTags(IrTypeIds.type(id), names);
-				while (tagNames.length <= id)
-					tagNames.push(null);
-				tagNames[id] = names;
+				if (id >= tNames.length) {
+					var from = tNames.length, target = IrTypeIds.given();
+					if (target <= id)
+						target = id + 1 + (id >> 1);
+					tNames.resize(target);
+					for (i in from...target)
+						tNames[i] = null;
+				}
+				tNames[id] = names;
 			}
 			for (name in names)
 				current.read(CLOSED, name);
 		}
-		var known = id < changing.length ? changing[id] : -1;
+		var cArr:Array<Int>;
+		if (closedSource != null) {
+			if (memos.closedChangingFor != closedSource) {
+				memos.closedChangingFor = closedSource;
+				memos.closedChanging.truncate(0);
+			}
+			cArr = memos.closedChanging;
+		} else {
+			cArr = changing;
+		}
+		var known = id < cArr.length ? cArr[id] : -1;
 		if (known < 0) {
 			known = changes(IrTypeIds.type(id)) ? 1 : 0;
-			while (changing.length <= id)
-				changing.push(-1);
-			changing[id] = known;
+			if (id >= cArr.length) {
+				var from = cArr.length, target = IrTypeIds.given();
+				if (target <= id)
+					target = id + 1 + (id >> 1);
+				cArr.resize(target);
+				for (i in from...target)
+					cArr[i] = -1;
+			}
+			cArr[id] = known;
 		}
 		return known == 1;
 	}
@@ -222,6 +249,13 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var known = closedSource;
+		var sameC = stage.sameExtra(known);
+		return known != null && sameC;
+	}
+
 	/**
 	 * Chooses the closed tags: the payload-free enums that nothing lets escape. In a session the choice is the session's step
 	 * `CHOICE`, kept while the program's tables and declarations and what each function lets escape are the same.
@@ -238,10 +272,23 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			}
 			return;
 		}
+		var reflectables = reflectableObjects, reflectableJoined:String;
+		if (reflectables == null || reflectables.length == 0)
+			reflectableJoined = "";
+		else if (!known.checks && known.lastClosedReflectable != null
+			&& compiler.ir.model.IrDeclarationEquality.sameStringArrays(known.lastClosedReflectable, reflectables))
+			reflectableJoined = known.lastClosedReflectableJoined;
+		else {
+			reflectableJoined = reflectables.join(",");
+			if (!known.checks) {
+				known.lastClosedReflectable = reflectables.copy();
+				known.lastClosedReflectableJoined = reflectableJoined;
+			}
+		}
 		var given = [
 			program.entryPoint,
 			IrObjectReflection.usedByProgram(program) ? "reflection" : "",
-			(reflectableObjects ?? []).join(",")
+			reflectableJoined
 		],
 			memo = CHOICE.of(known),
 			records = ESCAPES.of(known),
@@ -249,14 +296,17 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 				fn -> records.made(fn, fn -> IrTagEscapeRecord.of(fn, builder)));
 		if (kept != null) {
 			keptChoice = true;
-			closed = kept.copy();
+			closed = kept;
+			closedSource = kept;
 			if (known.checks && !sameNames(choose(functions, names, null), closed))
 				throw new InternalError('--check-reuse: the closed enum tag ABI reused a choice that differs from choosing now');
 			return;
 		}
 		memo.begin(known.database);
 		closed = choose(functions, names, memo);
-		memo.end(known.database, closed.copy());
+		var saved = closed.copy();
+		memo.end(known.database, saved);
+		closedSource = saved;
 	}
 
 	static function sameNames(left:Map<String, Bool>, right:Map<String, Bool>):Bool {
@@ -469,10 +519,6 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		}
 	}
 
-	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
-			summariesChanged:Bool, signaturesChanged:Bool):Bool
-		return keptChoice;
-
 	override public function hasSummary():Bool
 		return false;
 
@@ -494,6 +540,36 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			projected = program;
 			return functions;
 		}
+		var memos = stageMemos,
+			cache = memos != null && !memos.checks ? memos.closedEnumTagTableCache : null;
+		if (cache != null && memos != null
+			&& cache.rollbacks == memos.database.rollbacks
+			&& sameClosedList(cache.closed, closed)
+			&& compiler.ir.model.IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
+			&& compiler.ir.model.IrDeclarationEquality.sameInterfaces(cache.interfacesIn, program.interfaces)
+			&& compiler.ir.model.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)
+			&& compiler.ir.model.IrDeclarationEquality.sameStaticFields(cache.staticsIn, program.staticFields)
+			&& compiler.ir.model.IrDeclarationEquality.sameNatives(cache.nativesIn, program.natives)
+			&& compiler.ir.model.IrDeclarationEquality.sameCNatives(cache.cNativesIn, program.cNatives)) {
+			var result = new IrProgram(program.entryPoint);
+			result.natives = cache.nativesOut.copy();
+			result.cNatives = cache.cNativesOut.copy();
+			result.functions = functions;
+			result.objects = cache.objectsOut;
+			result.interfaces = cache.interfacesOut;
+			result.enums = cache.enumsOut;
+			result.staticFields = cache.staticsOut;
+			result.keepFacts(program);
+			compiler.ir.model.IrProgramIndex.of(result).adopt(cache.outputIndex);
+			projected = result;
+			return functions;
+		}
+		var objectsInCopy = memos != null && !memos.checks ? program.objects.copy() : null,
+			interfacesInCopy = memos != null && !memos.checks ? program.interfaces.copy() : null,
+			enumsInCopy = memos != null && !memos.checks ? program.enums.copy() : null,
+			staticsInCopy = memos != null && !memos.checks ? program.staticFields.copy() : null,
+			nativesInCopy = memos != null && !memos.checks ? program.natives.copy() : null,
+			cNativesInCopy = memos != null && !memos.checks ? program.cNatives.copy() : null;
 		var result = new IrProgram(program.entryPoint);
 		result.natives = [for (native in program.natives) {
 			var changed = changes(native.result);
@@ -594,8 +670,45 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			};
 		}];
 		result.keepFacts(program);
+		if (memos != null && !memos.checks && objectsInCopy != null && interfacesInCopy != null && enumsInCopy != null
+			&& staticsInCopy != null && nativesInCopy != null && cNativesInCopy != null) {
+			var closedList = [for (name in closed.keys()) name];
+			closedList.sort(Reflect.compare);
+			var outIndex = compiler.ir.model.IrProgramIndex.of(result);
+			outIndex.objectsByName();
+			outIndex.interfacesByName();
+			memos.closedEnumTagTableCache = {
+				rollbacks: memos.database.rollbacks,
+				closed: closedList,
+				objectsIn: objectsInCopy,
+				interfacesIn: interfacesInCopy,
+				enumsIn: enumsInCopy,
+				staticsIn: staticsInCopy,
+				nativesIn: nativesInCopy,
+				cNativesIn: cNativesInCopy,
+				objectsOut: result.objects,
+				interfacesOut: result.interfaces,
+				enumsOut: result.enums,
+				staticsOut: result.staticFields,
+				nativesOut: result.natives.copy(),
+				cNativesOut: result.cNatives.copy(),
+				outputIndex: outIndex
+			};
+		}
 		projected = result;
 		return functions;
+	}
+
+	static function sameClosedList(left:Array<String>, right:Map<String, Bool>):Bool {
+		var count = 0;
+		for (_ in right.keys())
+			count++;
+		if (count != left.length)
+			return false;
+		for (name in left)
+			if (!right.exists(name))
+				return false;
+		return true;
 	}
 
 	function projectFunction(fn:IrFunction, source:IrBody, ?current:IrFactReader):IrFunction {

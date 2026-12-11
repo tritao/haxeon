@@ -23,6 +23,39 @@ class TypingWarnings {
 			typed:TypedProgram,
 			rollbackModules:Map<String, ModuleState>, defaultCopies:Map<String, String>,
 			defaultUnits:Map<String, String>):Void {
+		var anyStored = false;
+		for (name in names) {
+			var state = context.state.modules.get(name);
+			if (state != null && (!Maps.isEmpty(state.typingWarnings) || state.diagnostics.length > 0
+				|| state.parseWarnings.length > 0 || state.generationWarnings.length > 0)) {
+				anyStored = true;
+				break;
+			}
+		}
+		var anyFunctionWarnings = false;
+		for (fn in typed.functions)
+			if (fn.warnings != null && fn.warnings.length > 0) {
+				anyFunctionWarnings = true;
+				break;
+			}
+		var prevDecl = context.state.typedDeclarations,
+			prevClasses = prevDecl == null ? null : prevDecl.classes,
+			sameClassLen = prevClasses != null && prevClasses.length == typed.classes.length;
+		var anyFieldWarnings = false;
+		for (index in 0...typed.classes.length) {
+			var classDecl = typed.classes[index];
+			if (!anyStored && sameClassLen && prevClasses != null && prevClasses[index] == classDecl)
+				continue;
+			for (field in classDecl.fields)
+				if (field.initializer != null && field.warnings != null && field.warnings.length > 0) {
+					anyFieldWarnings = true;
+					break;
+				}
+			if (anyFieldWarnings)
+				break;
+		}
+		if (!anyStored && !anyFunctionWarnings && !anyFieldWarnings)
+			return;
 		var moduleByPath:Map<String, String> = [];
 		for (name in names) {
 			var state = context.state.modules.get(name);

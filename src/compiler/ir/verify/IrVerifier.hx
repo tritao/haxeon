@@ -307,6 +307,7 @@ class IrVerifier {
 		var functions = program.functions,
 			flagsOf = flags != null ? flags : [for (fn in functions) functionFlags(fn)],
 			functionsByName = names != null ? names : new compiler.ir.pipeline.IrFunctionIndex("verifier", functions),
+			functionRef:{index:compiler.ir.pipeline.IrFunctionIndex} = {index: functionsByName},
 			index = IrProgramIndex.of(program);
 		// The column holds the last function of each name, so a function it does not hold shares its name with a later one.
 		for (fn in functions)
@@ -355,7 +356,7 @@ class IrVerifier {
 			var known = made.get(name);
 			if (known != null)
 				return known;
-			var fn = functionsByName.find(name);
+			var fn = functionRef.index.find(name);
 			if (fn == null)
 				return null;
 			var read = signatureOf(fn);
@@ -543,7 +544,7 @@ class IrVerifier {
 		var objectsById = index.objectsById(),
 			interfacesById = index.interfacesById(),
 			enumsById = index.enumsById();
-		return new IrVerifyProgram(checkBodies, inlineEnums, functionsByName,
+		return new IrVerifyProgram(checkBodies, inlineEnums, functionRef,
 			new IrVerifyTable<IrSignature>(IrVerifyProgram.SIGNATURES, signature, (key:String) -> false),
 			new IrVerifyTable<IrObject>(IrVerifyProgram.OBJECTS, (key:String) -> objects.get(key),
 			(key:String) -> objects.exists(key), (id:SymbolId) -> objectsById.get(id)),
@@ -557,7 +558,7 @@ class IrVerifier {
 			}, (key:String) -> globals.exists(key)),
 				new IrVerifyTable<Bool>(IrVerifyProgram.SCALAR_FUNCTIONS,
 				(key:String) -> StringTools.startsWith(key, IrScalarArguments.PREFIX)
-				&& functionsByName.find(key) != null ? true : null,
+				&& functionRef.index.find(key) != null ? true : null,
 				(key:String) -> false),
 				new IrVerifyTable<Bool>(IrVerifyProgram.CARRIER_SLOTS, (key:String) -> carrierSlots.get(key),
 				(key:String) -> carrierSlots.exists(key)),
@@ -2148,7 +2149,8 @@ class IrVerifyProgram {
 	public final inlineEnums:Null<IrInlineEnumChecks>;
 
 	/** The program's functions by name, whose signatures `signatures` reads. */
-	final functions:compiler.ir.pipeline.IrFunctionIndex;
+	final functionRef:{var index:compiler.ir.pipeline.IrFunctionIndex;
+	};
 
 	final signatures:IrVerifyTable<IrSignature>;
 	final objects:IrVerifyTable<IrObject>;
@@ -2169,15 +2171,16 @@ class IrVerifyProgram {
 	final materializeSignatures:() -> Void;
 
 	public function new(checkBodies:Bool, inlineEnums:Null<IrInlineEnumChecks>,
-			functions:compiler.ir.pipeline.IrFunctionIndex,
-			signatures:IrVerifyTable<IrSignature>,
-			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
-			globals:IrVerifyTable<IrType>, scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>,
-			physicalValues:IrVerifyTable<Bool>, closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>,
-			@:escaping materializeSignatures:() -> Void) {
+		functionRef:{var index:compiler.ir.pipeline.IrFunctionIndex;
+	},
+		signatures:IrVerifyTable<IrSignature>,
+		objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
+		globals:IrVerifyTable<IrType>, scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>,
+		physicalValues:IrVerifyTable<Bool>, closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>,
+		@:escaping materializeSignatures:() -> Void) {
 		this.checkBodies = checkBodies;
 		this.inlineEnums = inlineEnums;
-		this.functions = functions;
+		this.functionRef = functionRef;
 		this.signatures = signatures;
 		this.objects = objects;
 		this.interfaces = interfaces;
@@ -2198,7 +2201,7 @@ class IrVerifyProgram {
 	/** Prepares tables and per-thread reader dispatch for parallel memoized verification. */
 	public function prepareParallel():Void {
 		materializeSignatures();
-		functions.materialize();
+		functionRef.index.materialize();
 		signatures.useTlsReader = true;
 		objects.useTlsReader = true;
 		interfaces.useTlsReader = true;
@@ -2211,8 +2214,24 @@ class IrVerifyProgram {
 		classIds.useTlsReader = true;
 	}
 
+	/** Rebinds the live function index and resets transient reader state for cached reuse across pure body edits. */
+	public function rebind(names:compiler.ir.pipeline.IrFunctionIndex):Void {
+		functionRef.index = names;
+		readThrough(null);
+		signatures.useTlsReader = false;
+		objects.useTlsReader = false;
+		interfaces.useTlsReader = false;
+		enums.useTlsReader = false;
+		globals.useTlsReader = false;
+		scalarFunctions.useTlsReader = false;
+		carrierSlots.useTlsReader = false;
+		physicalValues.useTlsReader = false;
+		closureCasts.useTlsReader = false;
+		classIds.useTlsReader = false;
+	}
+
 	/** Records the tables' reads in `reader` from here on (`IrVerifyTable.get`). */
-	public function readThrough(reader:compiler.ir.reuse.IrFactReader):Void {
+	public function readThrough(reader:Null<compiler.ir.reuse.IrFactReader>):Void {
 		signatures.reader = reader;
 		objects.reader = reader;
 		interfaces.reader = reader;
@@ -2230,7 +2249,7 @@ class IrVerifyProgram {
 	 * null for a native or no declaration.
 	 */
 	public function functionAt(key:Int):Null<IrFunction>
-		return functions.at(key);
+		return functionRef.index.at(key);
 
 	/** What a read of `key` gets in each table, as the fact's answer (`IrVerifyAnswers.settle`). */
 	public function signature(key:String):Null<IrSignature>

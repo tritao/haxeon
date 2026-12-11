@@ -19,20 +19,35 @@ class ProgramUnitsMark {
 	/** The build's modules before modules holding its shared helpers joined it, sorted, and those that joined. */
 	public final built:Array<String>;
 
+	public final builtSet:Map<String, Bool>;
 	public final joined:Array<String>;
 	public final specializedOwners:Array<String>;
+	public final specializedOwnerSet:Map<String, Bool>;
 
 	/** What the program's set-up asked for (`DeclarationReads.programUnits`). */
 	public final setUp:Array<String>;
 
 	public function new(facts:compiler.semantic.DeclarationFacts, words:Array<Int>, built:Array<String>,
-			joined:Array<String>, specializedOwners:Array<String>, setUp:Array<String>) {
+			builtSet:Map<String, Bool>, joined:Array<String>, specializedOwners:Array<String>,
+			specializedOwnerSet:Map<String, Bool>, setUp:Array<String>) {
 		this.facts = facts;
 		this.words = words;
 		this.built = built;
+		this.builtSet = builtSet;
 		this.joined = joined;
 		this.specializedOwners = specializedOwners;
+		this.specializedOwnerSet = specializedOwnerSet;
 		this.setUp = setUp;
+	}
+
+	/** Whether `names` holds the exact same module list as `built` (valid when `joined.length == 0`). */
+	public function sameBuilt(names:Array<String>):Bool {
+		if (joined.length != 0 || built.length != names.length)
+			return false;
+		for (index in 0...names.length)
+			if (built[index] != names[index])
+				return false;
+		return true;
 	}
 
 	/** Whether unit `name` is the program's. */
@@ -111,7 +126,11 @@ class ProgramUnits {
 	final build:ProgramUnitsBuild;
 	final modules:Map<String, ModuleState>;
 	final facts:compiler.semantic.DeclarationFacts;
-	final inBuild:Map<String, Bool>;
+	final baseBuiltSet:Map<String, Bool>;
+	final inBuildExtra:Map<String, Bool> = [];
+
+	inline function hasModule(name:String):Bool
+		return baseBuiltSet.exists(name) || inBuildExtra.exists(name);
 
 	/** The last build's mark this one extends, or null when it marks afresh. */
 	final last:Null<ProgramUnitsMark>;
@@ -129,43 +148,48 @@ class ProgramUnits {
 	/** What was made for each function of a module, by origin: a specialization is not, as it stays only while asked for. */
 	final madeIn:Map<String, Map<String, Array<String>>> = [];
 
-	function new(build:ProgramUnitsBuild, last:Null<ProgramUnitsMark>) {
+	function new(build:ProgramUnitsBuild, last:Null<ProgramUnitsMark>, builtMap:Map<String, Bool>) {
 		this.build = build;
 		modules = build.session.modules;
 		facts = build.session.declarationFacts;
-		inBuild = [for (name in build.names) name => true];
+		baseBuiltSet = builtMap;
 		this.last = last;
 		joined = last == null ? [] : last.joined.copy();
 		for (module in joined)
-			inBuild.set(module, true);
+			if (!baseBuiltSet.exists(module))
+				inBuildExtra.set(module, true);
 	}
 
 	/** The program's units; joins `build.names` the modules holding its shared helpers, and keeps the mark with the session. */
 	public static function of(build:ProgramUnitsBuild):ProgramUnitsMark {
 		var session = build.session, last = session.programUnits;
-		var kept = last == null || lost(build, last) ? null : extended(build, last);
+		var builtMap:Map<String, Bool> = last != null && last.sameBuilt(build.names)
+			? last.builtSet : [for (name in build.names) name => true];
+		var kept = last == null ? null : lost(build, last, builtMap) ? null : extended(build, last, builtMap);
 		var mark = kept;
 		if (mark == null || build.checkReuse) {
-			var fresh = afresh(build);
+			var fresh = afresh(build, builtMap);
 			if (kept != null)
 				compare(build, kept, fresh);
 			mark = fresh;
 		}
-		for (module in mark.joined)
-			if (build.names.indexOf(module) < 0)
-				build.names.push(module);
-		build.names.sort(Reflect.compare);
+		if (mark.joined.length > 0) {
+			for (module in mark.joined)
+				if (build.names.indexOf(module) < 0)
+					build.names.push(module);
+			build.names.sort(Reflect.compare);
+		}
 		session.programUnits = mark;
 		return mark;
 	}
 
-	static function afresh(build:ProgramUnitsBuild):ProgramUnitsMark {
-		var marker = new ProgramUnits(build, null);
+	static function afresh(build:ProgramUnitsBuild, builtMap:Map<String, Bool>):ProgramUnitsMark {
+		var marker = new ProgramUnits(build, null, builtMap);
 		marker.markRoots();
 		var facts = marker.facts, modules = marker.modules;
 		for (id in 0...facts.resultLimit) {
 			var record = facts.unitRecord(id);
-			if (record != null && marker.inBuild.exists(record.module))
+			if (record != null && marker.hasModule(record.module))
 				marker.markIfRoot(facts.name(id), modules.get(record.module));
 		}
 		marker.run();
@@ -176,22 +200,28 @@ class ProgramUnits {
 	 * The last mark with what this build adds, once `lost` found the build cannot have taken a unit out of it. The new roots are
 	 * what the build typed and recorded, and the specialized owners and set-up units the last build did not have.
 	 */
-	static function extended(build:ProgramUnitsBuild, last:ProgramUnitsMark):ProgramUnitsMark {
-		var marker = new ProgramUnits(build, last);
+	static function extended(build:ProgramUnitsBuild, last:ProgramUnitsMark,
+			builtMap:Map<String, Bool>):ProgramUnitsMark {
+		var marker = new ProgramUnits(build, last, builtMap);
 		marker.markRoots();
 		var facts = marker.facts;
 		// A record written in this build that gained a `Unit` read is followed though the last mark has its unit.
 		facts.forEachOpenWrite((id, before) -> {
 			var record = facts.unitRecord(id);
-			if (record == null || !marker.inBuild.exists(record.module))
+			if (record == null || !marker.hasModule(record.module))
 				return;
 			if (!last.hasId(id))
 				marker.markIfRoot(facts.name(id), marker.modules.get(record.module));
 			else if (gainedUnitRead(facts, cast before, record))
 				marker.live(facts.name(id), marker.modules.get(record.module), true);
 		});
-		var owners = build.currentSpecializedOwners;
-		if ([for (owner in owners.keys()) if (last.specializedOwners.indexOf(owner) < 0) owner].length > 0)
+		var owners = build.currentSpecializedOwners, hasNewOwner = false;
+		for (owner in owners.keys())
+			if (!last.specializedOwnerSet.exists(owner)) {
+				hasNewOwner = true;
+				break;
+			}
+		if (hasNewOwner)
 			for (module in build.names) {
 				var state = marker.modules.get(module);
 				if (state != null)
@@ -212,13 +242,13 @@ class ProgramUnits {
 	 * owner is gone, a set-up unit that is no root by itself is no longer asked for, a unit of the mark is stale or lost its record, a record lost a `Unit` read, or a function
 	 * typed again no longer made something of the mark it made before. A unit without a fact counts when something was made for it.
 	 */
-	static function lost(build:ProgramUnitsBuild, last:ProgramUnitsMark):Bool {
+	static function lost(build:ProgramUnitsBuild, last:ProgramUnitsMark, built:Map<String, Bool>):Bool {
 		if (build.reachMayDrop)
 			return true;
-		var built:Map<String, Bool> = [for (name in build.names) name => true];
-		for (module in last.built)
-			if (!built.exists(module))
-				return true;
+		if (built != last.builtSet)
+			for (module in last.built)
+				if (!built.exists(module))
+					return true;
 		for (owner in last.specializedOwners)
 			if (!build.currentSpecializedOwners.exists(owner))
 				return true;
@@ -333,13 +363,47 @@ class ProgramUnits {
 			+ (differences.length > 1 ? ' (and ${differences.length - 1} more)' : ''));
 	}
 
+	static function sameOwnerSet(left:Map<String, Bool>, right:Map<String, Bool>):Bool {
+		var count = 0;
+		for (k in left.keys()) {
+			if (!right.exists(k))
+				return false;
+			count++;
+		}
+		for (_ in right.keys())
+			count--;
+		return count == 0;
+	}
+
+	static function sameSetUp(left:Array<String>, right:Null<Map<String, Bool>>):Bool {
+		if (right == null)
+			return left.length == 0;
+		var count = 0;
+		for (_ in right.keys())
+			count++;
+		if (count != left.length)
+			return false;
+		for (k in left)
+			if (!right.exists(k))
+				return false;
+		return true;
+	}
+
 	function made():ProgramUnitsMark {
+		var prev = last;
+		if (prev != null && added.length == 0 && joined.length == prev.joined.length && baseBuiltSet == prev.builtSet
+			&& sameOwnerSet(prev.specializedOwnerSet, build.currentSpecializedOwners)
+			&& sameSetUp(prev.setUp, build.setUp))
+			return prev;
 		joined.sort(Reflect.compare);
 		var setUp = build.setUp;
-		return new ProgramUnitsMark(facts, ProgramUnitsMark.wordsOf(last, added),
-			[for (name in build.names) if (joined.indexOf(name) < 0) name], joined,
-			[for (owner in build.currentSpecializedOwners.keys()) owner],
-			setUp == null ? [] : [for (name in setUp.keys()) name]);
+		var nextBuilt = joined.length == 0
+			? build.names.copy() : [for (name in build.names) if (joined.indexOf(name) < 0) name];
+		var nextBuiltSet = joined.length == 0 ? baseBuiltSet : [for (name in nextBuilt) name => true];
+		var ownerList = [for (owner in build.currentSpecializedOwners.keys()) owner];
+		var ownerSet = [for (owner in ownerList) owner => true];
+		return new ProgramUnitsMark(facts, ProgramUnitsMark.wordsOf(last, added), nextBuilt, nextBuiltSet, joined,
+			ownerList, ownerSet, setUp == null ? [] : [for (name in setUp.keys()) name]);
 	}
 	/**
 	 * The roots every build has: what it typed, what the set-up asks for, and the specialized owners the program has. A unit typed
@@ -413,8 +477,8 @@ class ProgramUnits {
 			var fn = holder.units.typed(name);
 			if (fn == null)
 				continue;
-			if (!inBuild.exists(holder.name) && ModuleFunctionEdges.shared(fn)) {
-				inBuild.set(holder.name, true);
+			if (!hasModule(holder.name) && ModuleFunctionEdges.shared(fn)) {
+				inBuildExtra.set(holder.name, true);
 				joined.push(holder.name);
 			}
 			var made = madeFor(holder).get(name), typedAgain = build.typedByName.exists(name);

@@ -123,21 +123,30 @@ class WireCodecGenerator {
 
 	/** Generate wrappers and value codecs requested while typing source bodies. */
 	public static function generate(session:TypingSession, classes:Array<TypedClass>,
-			enums:Array<TypedEnum>):Array<TypedFunction> {
+			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var requested = session.programOutput.requests.wireCodecs;
 		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(false).generateRequested(session,
-			classes, enums, requested);
+			classes, enums, requested, generated);
 	}
 
 	public static function generateJson(session:TypingSession, classes:Array<TypedClass>,
-			enums:Array<TypedEnum>):Array<TypedFunction> {
+			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var requested = session.programOutput.requests.jsonCodecs;
 		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(true).generateRequested(session,
-			classes, enums, requested);
+			classes, enums, requested, generated);
 	}
 
 	function generateRequested(session:TypingSession, classes:Array<TypedClass>, enums:Array<TypedEnum>,
-			requested:Map<String, WireCodecRequest>):Array<TypedFunction> {
+			requested:Map<String, WireCodecRequest>,
+			?generated:Map<String, TypedFunction>):Array<TypedFunction> {
+		inline function addIfAbsent(name:String, make:() -> TypedFunction, result:Array<TypedFunction>):Void {
+			if (generated != null && generated.exists(name))
+				return;
+			var fn = make();
+			if (generated != null)
+				generated.set(name, fn);
+			result.push(fn);
+		}
 		var classesByName:Map<String, TypedClass> = [];
 		for (classDecl in classes)
 			classesByName.set(classDecl.name, classDecl);
@@ -191,11 +200,13 @@ class WireCodecGenerator {
 					enumComparatorTypes.set(typeKey(mapKey), mapKey);
 				default:
 			}
-			result.push(valueEncoder(session, type, classesByName, enumsByName, request));
-			result.push(valueDecoder(session, type, classesByName, enumsByName, request));
+			addIfAbsent(valueEncodeName(type), () -> valueEncoder(session, type, classesByName, enumsByName, request),
+				result);
+			addIfAbsent(valueDecodeName(type), () -> valueDecoder(session, type, classesByName, enumsByName, request),
+				result);
 			if (root != null) {
-				result.push(encoder(type, request));
-				result.push(decoder(type, request));
+				addIfAbsent(rootEncodeName(type), () -> encoder(type, request), result);
+				addIfAbsent(rootDecodeName(type), () -> decoder(type, request), result);
 			}
 		}
 		// The comparators are shared by every codec, so nothing in which codecs a run happened to request may reach them.
@@ -205,9 +216,9 @@ class WireCodecGenerator {
 			span: canonicalSpan(session, TInt, classesByName, enumsByName)
 		};
 		if (needsIntComparator)
-			result.push(intComparator(shared));
+			addIfAbsent(intCompareName(), () -> intComparator(shared), result);
 		if (needsStringComparator)
-			result.push(stringComparator(shared));
+			addIfAbsent(stringCompareName(), () -> stringComparator(shared), result);
 		var enumComparatorKeys = [for (key in enumComparatorTypes.keys()) key];
 		enumComparatorKeys.sort(Reflect.compare);
 		for (key in enumComparatorKeys) {
@@ -216,7 +227,9 @@ class WireCodecGenerator {
 					case TInstance(NominalKind.Enum, name, _): name;
 					default: throw new InternalError("Enum comparator requires an enum map key");
 				};
-			result.push(enumComparator(enumType, requiredEnum(enumsByName, enumName.name, shared.span), shared));
+			addIfAbsent(enumComparatorName(enumType),
+				() -> enumComparator(enumType, requiredEnum(enumsByName, enumName.name, shared.span), shared),
+				result);
 		}
 		return result;
 	}

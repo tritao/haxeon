@@ -92,10 +92,21 @@ class StaticInitializationOrder {
 				order:Array<TypedClass>,
 				loops:Array<TypedClass>
 			} {
+		var result = ofWalk(classes, initializers, program, references);
+		return {order: result.order, loops: result.loops};
+	}
+
+	/** Same as `of`, also returning the map of all member/init names consulted by the walk. */
+	public static function ofWalk(classes:Array<TypedClass>, initializers:Map<String, IrFunction>,
+			program:IrFunctionIndex, ?references:IrFunction->IrStaticReferences):{
+				order:Array<TypedClass>,
+				loops:Array<TypedClass>,
+				walked:Map<String, Bool>
+			} {
 		var walk = new StaticInitializationOrder(classes, initializers, program, references ?? IrStaticReferences.of);
 		for (classDecl in classes)
 			walk.place(classDecl.name);
-		return {order: walk.order, loops: walk.loops};
+		return {order: walk.order, loops: walk.loops, walked: walk.walked};
 	}
 
 	/** What each function references (`IrStaticReferences`): a session keeps it while the function is the same. */
@@ -315,7 +326,148 @@ class StaticInitializationKept {
 
 	var kept = false;
 
+	// Full result cache for `IrProgramInitializers.staticInitializersFrom`.
+	var orderedCacheValid = false;
+	var rawClassesIn:Array<TypedClass> = [];
+	var rawClassOrder:Null<Array<String>> = null;
+	var orderedPlaces:Array<Int> = [];
+
+	var fullKept = false;
+	var fullOrdered:Array<TypedClass> = [];
+	var fullFunctions:Array<IrFunction> = [];
+	var fullWalked:Map<String, Bool> = [];
+	var fullDescriptors:Array<compiler.types.TypeDescriptorContents> = [];
+	var fullLoops:Array<Int> = [];
+	var fullResult:Array<IrFunction> = [];
+
 	public function new() {}
+
+	static function sameStringList(left:Null<Array<String>>, right:Null<Array<String>>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || right == null || left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i] != right[i])
+				return false;
+		return true;
+	}
+
+	public function orderedClassesOf(classes:Array<TypedClass>, classOrder:Null<Array<String>>,
+			build:() -> Array<TypedClass>):Array<TypedClass> {
+		if (classOrder == null)
+			return classes;
+		if (orderedCacheValid && rawClassesIn.length == classes.length
+			&& sameStringList(rawClassOrder, classOrder)) {
+			var sameNames = true;
+			for (i in 0...classes.length)
+				if (classes[i] != rawClassesIn[i] && classes[i].name != rawClassesIn[i].name) {
+					sameNames = false;
+					break;
+				}
+			if (sameNames)
+				return [for (place in orderedPlaces) classes[place]];
+		}
+		var ordered = build();
+		var posByName:Map<String, Int> = [];
+		for (i in 0...classes.length)
+			posByName.set(classes[i].name, i);
+		rawClassesIn = classes.copy();
+		rawClassOrder = classOrder.copy();
+		orderedPlaces = [for (c in ordered) posByName.get(c.name) ?? -1];
+		orderedCacheValid = !orderedPlaces.contains(-1);
+		return ordered;
+	}
+
+	static function sameInitializedFields(left:TypedClass, right:TypedClass):Bool {
+		for (i in 0...left.fields.length) {
+			var a = left.fields[i], b = right.fields[i];
+			var aInit = a.isStatic && (a.isDynamicMethod == true || !a.isInline)
+				&& (a.initializer != null || a.hasStoredInitializer == true);
+			var bInit = b.isStatic && (b.isDynamicMethod == true || !b.isInline)
+				&& (b.initializer != null || b.hasStoredInitializer == true);
+			if (aInit != bInit)
+				return false;
+			if (aInit && a != b)
+				return false;
+		}
+		return true;
+	}
+
+	static function sameWalkReferences(left:IrStaticReferences, right:IrStaticReferences):Bool {
+		var lKinds = left.kinds, rKinds = right.kinds;
+		var lLen = lKinds.length, rLen = rKinds.length;
+		var li = 0, ri = 0;
+		while (true) {
+			while (li < lLen && lKinds[li] == IrStaticReferences.DESCRIBED)
+				li++;
+			while (ri < rLen && rKinds[ri] == IrStaticReferences.DESCRIBED)
+				ri++;
+			if (li >= lLen || ri >= rLen)
+				return li >= lLen && ri >= rLen;
+			if (lKinds[li] != rKinds[ri] || left.names[li] != right.names[ri])
+				return false;
+			li++;
+			ri++;
+		}
+	}
+
+	public function fullHolds(ordered:Array<TypedClass>, functions:Array<IrFunction>,
+			descriptors:Array<compiler.types.TypeDescriptorContents>,
+			references:IrFunction->IrStaticReferences, flipped:Bool):Bool {
+		if (!fullKept || flipped)
+			return false;
+		if (!((descriptors.length == 0 && fullDescriptors.length == 0) || descriptors == fullDescriptors))
+			return false;
+		if (ordered.length != fullOrdered.length || functions.length != fullFunctions.length)
+			return false;
+		for (i in 0...ordered.length)
+			if (ordered[i] != fullOrdered[i]
+				&& (!sameForOrder(ordered[i], fullOrdered[i]) || !sameInitializedFields(ordered[i], fullOrdered[i])))
+				return false;
+		for (i in 0...functions.length) {
+			var fn = functions[i], prev = fullFunctions[i];
+			if (fn != prev) {
+				if (fn.name != prev.name)
+					return false;
+				if (fullWalked.exists(fn.name) && !sameWalkReferences(references(fn), references(prev)))
+					return false;
+			}
+		}
+		return true;
+	}
+
+	public function reuseFull(ordered:Array<TypedClass>, warnings:Null<Array<Diagnostic>>):Array<IrFunction> {
+		if (warnings != null)
+			for (idx in fullLoops)
+				warnings.push(StaticInitializationOrder.loopWarning(ordered[idx]));
+		return fullResult.copy();
+	}
+
+	public function keepFull(ordered:Array<TypedClass>, functions:Array<IrFunction>, walked:Map<String, Bool>,
+			descriptors:Array<compiler.types.TypeDescriptorContents>, loops:Array<TypedClass>,
+			result:Array<IrFunction>):Void {
+		var places:Map<String, Int> = [];
+		for (i in 0...ordered.length)
+			places.set(ordered[i].name, i);
+		fullOrdered = ordered.copy();
+		fullFunctions = functions.copy();
+		fullWalked = walked;
+		fullDescriptors = descriptors;
+		fullLoops = [for (c in loops) places.get(c.name) ?? -1];
+		fullResult = result.copy();
+		fullKept = !fullLoops.contains(-1);
+	}
+
+	public function checkFull(fresh:Array<IrFunction>):Void {
+		if (fullResult.length != fresh.length)
+			throw new compiler.core
+				.InternalError("--check-reuse: the kept static initializers count differs from fresh");
+		for (i in 0...fresh.length)
+			if (!compiler.ir.codec.IrFunctionStateEquality.same(fullResult[i], fresh[i]))
+				throw new compiler.core
+					.InternalError('--check-reuse: the kept static initializer "${fullResult[i].name}" differs from fresh');
+	}
 
 	/** Whether the order kept was worked out from these inputs. */
 	public function holds(classes:Array<TypedClass>, initializers:Map<String, IrFunction>,

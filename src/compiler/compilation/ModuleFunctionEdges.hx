@@ -37,6 +37,13 @@ typedef RetentionEntry = {
 	final mentions:Null<FrontendCompilation.TypeMentions>;
 }
 
+/** Precomputed shared-helper edges of one `ModuleState` (`ModuleFunctionEdges.stillCalledCached`). */
+typedef ModuleHelperCalls = {
+	final state:ModuleState;
+	final sharedHelpers:Array<{name:String, origin:Null<String>, uses:Null<Array<String>>}>;
+	final callerUses:Array<{caller:String, uses:Array<String>}>;
+}
+
 /**
  * What the publication's whole-program questions read of a module's functions: the shared provider helpers
  * (`Provides.ProviderOperations.sharedAcrossModules`) and their callers (`stillCalled`), the generated helpers (`madeHelpers`),
@@ -195,6 +202,108 @@ class ModuleFunctionEdges {
 			if (generatedTypeName(name))
 				return true;
 		return false;
+	}
+
+	/** Computes the shared helpers and non-empty shared-helper callers of `state` once for cached `stillCalled` walks. */
+	public static function collectModuleHelperCalls(state:ModuleState, facts:compiler.semantic.DeclarationFacts,
+			irFacts:IrFunctionValues<UnitIrFacts>):ModuleHelperCalls {
+		var sharedHelpers:Array<{name:String, origin:Null<String>, uses:Null<Array<String>>}> = [],
+			callerUses:Array<{caller:String, uses:Array<String>}> = [];
+		var hasShared = state.units.anySharedHelpers();
+		for (name => unit in state.units.all) {
+			var typed = unit.typed, ir = unit.ir;
+			if (typed == null && ir == null)
+				continue;
+			var uses = helperUses(name, unit, facts, irFacts);
+			if (hasShared && typed != null && shared(typed))
+				sharedHelpers.push({name: name, origin: typed.origin, uses: uses});
+			if (uses != null)
+				callerUses.push({caller: name, uses: uses});
+		}
+		return {state: state, sharedHelpers: sharedHelpers, callerUses: callerUses};
+	}
+
+	/** Cached equivalent of `stillCalled`, reusing `cache` for every module whose `ModuleState` has not changed. */
+	public static function stillCalledCached(modules:Map<String, ModuleState>, names:Array<String>,
+			typedAgain:(ModuleState, String) -> Bool, owners:Map<String, String>,
+			invalidated:Map<String, Bool>, facts:compiler.semantic.DeclarationFacts,
+			irFacts:IrFunctionValues<UnitIrFacts>, cache:Map<String, ModuleHelperCalls>,
+			?forceRefresh:Map<String, Bool>):Map<String, Bool> {
+		inline function entryFor(name:String, state:ModuleState):ModuleHelperCalls {
+			var known = cache.get(name);
+			if (known == null || known.state != state || (forceRefresh != null && forceRefresh.exists(name))) {
+				known = collectModuleHelperCalls(state, facts, irFacts);
+				cache.set(name, known);
+			}
+			return known;
+		}
+		var reachable = [for (name in names) name => true];
+		var holders:Map<String, ModuleState> = [],
+			holderEntries:Map<String, {name:String, origin:Null<String>, uses:Null<Array<String>>}> = [],
+			kept:Map<String, Bool> = [],
+			pending:Array<String> = [];
+		for (name => state in modules) {
+			if (!state.units.anySharedHelpers())
+				continue;
+			var inProgram = reachable.exists(name),
+				helpers = entryFor(name, state).sharedHelpers;
+			for (entry in helpers) {
+				var helper = entry.name;
+				if (!holders.exists(helper) || inProgram) {
+					holders.set(helper, state);
+					holderEntries.set(helper, entry);
+				}
+				if (!inProgram)
+					continue;
+				var origin = entry.origin;
+				if (typedAgain(state, helper) || origin != null && owners.exists(origin)
+					&& !invalidated.exists(origin)) {
+					kept.set(helper, true);
+					pending.push(helper);
+				}
+			}
+		}
+		var result:Map<String, Bool> = [];
+		function call(callee:String, holder:ModuleState):Void {
+			result.set(callee, true);
+			if (!reachable.exists(holder.name)) {
+				reachable.set(holder.name, true);
+				names.push(holder.name);
+			}
+			if (!kept.exists(callee)) {
+				kept.set(callee, true);
+				pending.push(callee);
+			}
+		}
+		for (name in names.copy()) {
+			var state = modules.get(name);
+			if (state == null)
+				continue;
+			for (item in entryFor(name, state).callerUses) {
+				var caller = item.caller;
+				if (!owners.exists(caller) || typedAgain(state, caller))
+					continue;
+				for (callee in item.uses) {
+					var holder = holders.get(callee);
+					if (holder != null && !invalidated.exists(callee))
+						call(callee, holder);
+				}
+			}
+		}
+		while (true) {
+			var helper = pending.pop();
+			if (helper == null)
+				break;
+			var entry = holderEntries.get(helper), called = entry == null ? null : entry.uses;
+			if (called != null)
+				for (callee in called) {
+					var calleeHolder = holders.get(callee);
+					if (calleeHolder != null)
+						call(callee, calleeHolder);
+				}
+		}
+		names.sort(Reflect.compare);
+		return result;
 	}
 
 	/**

@@ -57,7 +57,8 @@ class IrStructureAccess extends IrFunctionPass {
 
 	static final REWRITES = [IrOpcode.StructureGet, IrOpcode.StructureSet];
 
-	final objects:Map<String, IrObject>;
+	final objectList:Array<IrObject>;
+	var objectMap:Null<Map<String, IrObject>> = null;
 	final stageMemos:Null<IrStageMemos>;
 	final builder:IrBodyBuilder;
 	final demotion:IrStructureDemotion;
@@ -77,10 +78,17 @@ class IrStructureAccess extends IrFunctionPass {
 	public function new(objects:Array<IrObject>, scratch:IrPassScratch, stageMemos:Null<IrStageMemos>,
 			demotesAll:Bool) {
 		this.demotesAll = demotesAll;
-		this.objects = [for (object in objects) object.name => object];
+		this.objectList = objects;
 		this.stageMemos = stageMemos;
 		this.builder = scratch.bodyBuilder;
 		this.demotion = new IrStructureDemotion(scratch);
+	}
+
+	function objectsTable():Map<String, IrObject> {
+		var known = objectMap;
+		if (known == null)
+			objectMap = known = [for (object in objectList) object.name => object];
+		return known;
 	}
 
 	/** Whether the last `finish` made a helper, which fails through `IrRuntimeFailure`. */
@@ -128,9 +136,9 @@ class IrStructureAccess extends IrFunctionPass {
 	 * Only such a field is read or written in place as the access's value is.
 	 */
 	function declaredPlain(shape:String, name:String):Bool {
-		var current:Null<String> = shape;
+		var table = objectsTable(), current:Null<String> = shape;
 		while (current != null) {
-			var object = objects.get(current);
+			var object = table.get(current);
 			if (object == null)
 				return false;
 			for (field in object.fields)
@@ -145,7 +153,7 @@ class IrStructureAccess extends IrFunctionPass {
 	function holdsValue(type:IrType):Bool
 		return switch type {
 			case Obj(name):
-				var object = objects.get(name);
+				var object = objectsTable().get(name);
 				object != null && object.isValue;
 			case Nullable(inner), Array(inner): holdsValue(inner);
 			default: false;
@@ -166,6 +174,10 @@ class IrStructureAccess extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return stage.sameObjects(objectList);
+
 	/** A rewrite needs nothing of the program's functions. */
 	override public function summarize(fn:IrFunction):Int
 		return 0;
@@ -177,7 +189,7 @@ class IrStructureAccess extends IrFunctionPass {
 	override public function fact(kind:Int, key:String):Int {
 		var split = key.indexOf("\u0001"), shape = key.substr(0, split), field = key.substr(split + 1);
 		return IrStructureDemotion.storageCode(declaredPlain(shape, field),
-			IrNullableScalarFlow.splitScalar(objects, shape, field));
+			IrNullableScalarFlow.splitScalar(objectsTable(), shape, field));
 	}
 
 	/**
@@ -265,6 +277,10 @@ class IrStructureAccess extends IrFunctionPass {
 		helpers.set(helperKey(kind == WRITE, IrTypeIds.id(type)), true);
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+		if (!helpers.keys().hasNext()) {
+			madeAny = false;
+			return functions;
+		}
 		var result = functions.copy(), made:Array<{name:String, write:Bool, type:IrType}> = [];
 		// The backend's run gets a program the readers stage made the helpers of, unless it was given IR no pipeline ran on.
 		var present:Null<Map<String, Bool>> = demotesAll

@@ -188,12 +188,13 @@ class IrTypedDispatch {
 			"typed dispatch requests");
 	}
 
-	static function requestText(request:IrTypedDispatchRequest):String
+	/** Textual identity of a dispatcher request (`name argTypes:resultType`). */
+	public static function requestText(request:IrTypedDispatchRequest):String
 		return request.name + " " + IrTypeIdentity.listText(request.arguments) + ":"
 			+ IrTypeIdentity.text(request.result);
 
 	/** Reads the dispatcher requests of `fn` (`requests`). A function read past the encode point is its body; one before it, its objects. */
-	static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<IrTypedDispatchRequest> {
+	public static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<IrTypedDispatchRequest> {
 		var found:Null<Array<IrTypedDispatchRequest>> = null;
 		function request(name:String, arguments:Array<IrType>, result:IrType):Void {
 			var list = found;
@@ -234,9 +235,9 @@ class IrTypedDispatch {
 	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, site:IrTypedDispatchSite,
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder,
 			?createdClasses:Map<String, Bool>, ?interfaceBoxes:Map<String, Bool>):Void {
-		// In a session each dispatcher and entry is last build's while what it is made of prints the same.
-		var helpers = new compiler.ir.pipeline.IrDerivedHelpers(site.name, stageMemos, builder);
-		var objects = declarations.objects();
+		var collected = IrTypedDispatch.requests(functions, stageMemos, site);
+		if (collected.length == 0)
+			return;
 		var requests:Map<String, {arguments:Array<IrType>, result:IrType}> = [];
 		function request(name:String, signature:{arguments:Array<IrType>, result:IrType}):Void {
 			var previous = requests.get(name);
@@ -248,8 +249,54 @@ class IrTypedDispatch {
 				throw new InternalError('Conflicting typed dispatch "$name"');
 			requests.set(name, signature);
 		}
-		for (found in IrTypedDispatch.requests(functions, stageMemos, site))
+		for (found in collected)
 			request(found.name, {arguments: found.arguments, result: found.result});
+		var sorted:Array<{name:String, signature:{arguments:Array<IrType>, result:IrType}}> = [
+			for (name => signature in requests) {
+				name: name, signature: signature
+			}
+		];
+		sorted.sort((a, b) -> Reflect.compare(a.name, b.name));
+		var objects = declarations.objects(), interfaces = declarations.interfaces();
+		var cache = stageMemos != null && !stageMemos.checks ? stageMemos.typedDispatchCaches.get(site.name) : null;
+		if (cache != null && stageMemos != null
+			&& cache.rollbacks == stageMemos.database.rollbacks
+			&& functions.length == cache.functionsIn.length
+			&& sameRequestEntries(cache.requests, sorted)
+			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cache.createdClasses, createdClasses)
+			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cache.interfaceBoxes, interfaceBoxes)
+			&& compiler.ir.model.IrDeclarationEquality.sameObjects(cache.objects, objects)
+			&& compiler.ir.model.IrDeclarationEquality.sameInterfaces(cache.interfaces, interfaces)) {
+			var ok = true;
+			for (i in 0...functions.length) {
+				var fn = functions[i], prev = cache.functionsIn[i];
+				if (fn != prev && (fn.symbol.functionKey() != prev.symbol.functionKey()
+					|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
+					|| cache.sensitiveNames.exists(fn.name))) {
+					ok = false;
+					break;
+				}
+			}
+			if (ok) {
+				var db = stageMemos.database;
+				if (cache.derivedSlots.length > 0) {
+					var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
+					for (slot in cache.derivedSlots)
+						derivedKind.hold(db, slot);
+				}
+				stageMemos.stageFacts.markStageLive(db, site.name + ":helpers");
+				for (placement in cache.placements) {
+					if (placement.index < functions.length)
+						functions[placement.index] = placement.fn;
+					else
+						functions.push(placement.fn);
+				}
+				return;
+			}
+		}
+		var cacheInput = stageMemos != null && !stageMemos.checks ? functions.copy() : null;
+		// In a session each dispatcher and entry is last build's while what it is made of prints the same.
+		var helpers = new compiler.ir.pipeline.IrDerivedHelpers(site.name, stageMemos, builder);
 		var byName = declarations.objectsByName(),
 			byInterface = declarations.interfacesByName(),
 			byFunction = new IrFunctionIndex("typed-interface-dispatch", functions,
@@ -259,18 +306,23 @@ class IrTypedDispatch {
 		positions.resize(IrSymbol.functionKeysGiven());
 		for (index in 0...functions.length)
 			place(positions, functions[index].symbol.functionKey(), index);
-		function extendsInterface(actual:String, expected:String, visited:Map<String, Bool>):Bool {
+		var visitedInterfaces:Map<String, Int> = [];
+		var visitStamp = 0;
+		function extendsInterface(actual:String, expected:String, stamp:Int):Bool {
 			if (actual == expected) return true;
-			if (visited.exists(actual)) return false;
-			visited.set(actual, true);
+			if (visitedInterfaces.get(actual) == stamp) return false;
+			visitedInterfaces.set(actual, stamp);
 			var entry = byInterface.get(actual);
-			if (entry != null) for (base in entry.bases) if (extendsInterface(base, expected, visited)) return true;
+			if (entry != null) for (base in entry.bases) if (extendsInterface(base, expected, stamp)) return true;
 			return false;
 		}
 		function implementsInterface(object:IrObject, name:String):Bool {
 			var current:Null<IrObject> = object;
 			while (current != null) {
-				for (implemented in current.interfaces) if (extendsInterface(implemented, name, [])) return true;
+				for (implemented in current.interfaces) {
+					visitStamp++;
+					if (extendsInterface(implemented, name, visitStamp)) return true;
+				}
 				current = current.base == null ? null : byName.get(current.base);
 			}
 			return false;
@@ -298,20 +350,29 @@ class IrTypedDispatch {
 		function carriersCompatible(a:IrType, b:IrType):Bool
 			return IrVerifier.sameType(IrTypeTools.valueType(a), IrTypeTools.valueType(b))
 				|| (isManagedReference(a) && isManagedReference(b));
-		var sorted = [for (name => signature in requests) {
-			name: name, signature: signature
-		}];
-		sorted.sort((a, b) -> Reflect.compare(a.name, b.name));
 		// What each dispatcher is made of, by its name: what its helpers read (`DISPATCH`).
 		var plans:Map<String, String> = [];
 		helpers.print = (_, key) -> plans.get(key) ?? "";
+		var placements:Null<Array<compiler.ir.reuse.IrStageMemos.IrTypedDispatchPlacement>> = cacheInput != null
+			? [] : null;
+		var sensitiveNames:Null<Map<String, Bool>> = cacheInput != null ? [] : null;
 		function add(made:IrFunction):Void {
+			var sensitive = sensitiveNames;
+			if (sensitive != null)
+				sensitive.set(made.name, true);
 			var key = made.symbol.functionKey(), index = positionOf(positions, key);
+			var placementList = placements;
 			if (index < 0) {
-				place(positions, key, functions.length);
+				var targetIndex = functions.length;
+				place(positions, key, targetIndex);
 				functions.push(made);
-			} else
+				if (placementList != null)
+					placementList.push({index: targetIndex, fn: made});
+			} else {
 				functions[index] = made;
+				if (placementList != null)
+					placementList.push({index: index, fn: made});
+			}
 		}
 		for (entry in sorted) {
 			var name = entry.name, signature = entry.signature, parts = nameParts(name);
@@ -358,6 +419,12 @@ class IrTypedDispatch {
 						implementation: member.implementation,
 						field: member.field
 					});
+			}
+			if (sensitiveNames != null) {
+				sensitiveNames.set(name, true);
+				for (target in targets)
+					if (target.implementation != null)
+						sensitiveNames.set(target.implementation.name, true);
 			}
 			plans.set(name, planText(signature, targets, byName));
 			for (target in targets) {
@@ -430,13 +497,60 @@ class IrTypedDispatch {
 				builder.finish(name, signature.result, Provider(TypeKey.of(receiverType),
 					ProviderOperations.detailed(ProviderOperation.DynamicDispatch, name)));
 			});
-			if (existing == null) functions.push(generated);
-			else {
+			if (existing == null) {
+				var targetIndex = functions.length;
+				functions.push(generated);
+				if (placements != null)
+					placements.push({index: targetIndex, fn: generated});
+			} else {
 				var index = positionOf(positions, IrSymbol.of(name).functionKey());
 				if (index < 0) throw new InternalError('Missing typed dispatcher index "$name"');
 				functions[index] = generated;
+				if (placements != null)
+					placements.push({index: index, fn: generated});
 			}
 		}
+		if (cacheInput != null && stageMemos != null && !stageMemos.checks && placements != null
+			&& sensitiveNames != null) {
+			var derivedQueries = stageMemos.sharedStage("ir-derived", true),
+				derivedKind = derivedQueries.functions,
+				derivedSlots:Array<Int> = [];
+			for (placement in placements) {
+				var slot = derivedKind.slotOf(derivedQueries.sharedKey(site.name,
+					placement.fn.symbol.functionKey()));
+				if (slot >= 0)
+					derivedSlots.push(slot);
+			}
+			stageMemos.typedDispatchCaches.set(site.name, {
+				rollbacks: stageMemos.database.rollbacks,
+				requests: [for (item in sorted) {
+					name: item.name,
+					arguments: item.signature.arguments,
+					result: item.signature.result
+				}],
+				objects: objects.copy(),
+				interfaces: interfaces.copy(),
+				createdClasses: createdClasses == null ? null : createdClasses.copy(),
+				interfaceBoxes: interfaceBoxes == null ? null : interfaceBoxes.copy(),
+				functionsIn: cacheInput,
+				sensitiveNames: sensitiveNames,
+				placements: placements,
+				derivedSlots: derivedSlots
+			});
+		}
+	}
+
+	static function sameRequestEntries(cached:Array<IrTypedDispatchRequest>,
+			current:Array<{name:String, signature:{arguments:Array<IrType>, result:IrType}}>):Bool {
+		if (cached.length != current.length)
+			return false;
+		for (index in 0...cached.length) {
+			var a = cached[index], b = current[index];
+			if (a.name != b.name || !IrVerifier.sameType(a.result, b.signature.result)
+				|| !compiler.ir.model.IrDeclarationEquality.sameTypes(a.arguments, b.signature.arguments))
+				return false;
+		}
+		return true;
 	}
 
 	/** The fact of a dispatcher's name: the text of what it and its entries are made of (`planText`). */
@@ -511,6 +625,7 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 	final builder:Null<IrBodyBuilder>;
 
 	public function new(declarations:IrProgramIndex, ?builder:IrBodyBuilder) {
+		this.declarations = declarations;
 		objects = declarations.objectsByName();
 		contracts = declarations.interfacesByName();
 		this.builder = builder;
@@ -548,6 +663,15 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 
 	override public function appendsOnly():Bool
 		return true;
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var objSame = stage.sameObjects(declarations.objects());
+		var intSame = stage.sameInterfaces(declarations.interfaces());
+		return objSame && intSame;
+	}
+
+	final declarations:IrProgramIndex;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		function isValue(type:IrType):Bool

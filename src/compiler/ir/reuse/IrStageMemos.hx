@@ -333,6 +333,101 @@ class IrStageMemos {
 		return known;
 	}
 
+	/** Cached output of `IrEnumRuntimeSpecializations.materialize`, keyed by mention site. */
+	public final enumRuntimeSpecCaches:Map<String, IrEnumRuntimeSpecCache> = [];
+
+	/** Cached prepared and finished state of `IrValueDynamicDispatch`. */
+	public var valueDynamicDispatchCache:Null<IrValueDynamicDispatchCache> = null;
+
+	/** Cached prepared state of `IrOverrideBridges`. */
+	public var overrideBridgesCache:Null<IrOverrideBridgesCache> = null;
+
+	/** Cached reachable set and derived check helpers of `IrStaticNullChecks`. */
+	public var staticNullChecksCache:Null<IrStaticNullChecksCache> = null;
+
+	/** Cached runtime surface program outputs of `IrRuntimeSurface.finish`. */
+	public var runtimeSurfaceCache:Null<IrRuntimeSurfaceCache> = null;
+
+	/** Cached whole-stage output of `IrValueArrayProgramRewrite.rewriteAll`. */
+	public var valueArrayRewriteCache:Null<IrValueArrayRewriteCache> = null;
+
+	/** Cached constructor/accessor expansion tables for `IrValueConstructorJoins`. */
+	public var valueConstructorJoinsCache:Null<IrValueConstructorJoinsCache> = null;
+
+	/** Cached callee snapshot sensitivity state of `IrOptionalScalarFlow`. */
+	public var optionalScalarFlowCache:Null<IrOptionalScalarFlowCache> = null;
+
+	/** Cached specializations and helpers of `IrNullableScalarFlow.finish`. */
+	public var nullableScalarFlowFinishCache:Null<IrNullableScalarFlowFinishCache> = null;
+
+	/** Cached adapter lookup tables of `IrTagEscapesPass` / `IrPreInlineFinalize` by stage key. */
+	public final enumTagEscapesCaches:Map<String, IrTagEscapesCache> = [];
+
+	/** Cached prepared state and lowered declarations of `IrEnumTagLoweringPass`. */
+	public var enumTagLoweringCache:Null<IrEnumTagLoweringCache> = null;
+
+	/** Cached whole-stage output of `IrInterfaceDispatch.generate`. */
+	public var interfaceDispatchCache:Null<IrInterfaceDispatchCache> = null;
+
+	/** Cached whole-stage output of `IrGenericOwnerErasure.generate` + `IrMethodReferences.generate`. */
+	public var genericOwnerErasureCache:Null<IrGenericOwnerErasureCache> = null;
+
+	/** Cached output of `IrEntryPrune.run`. */
+	public var entryPruneCache:Null<IrEntryPruneCache> = null;
+
+	/** Cached unreached set of `IrPipeline.dispatchWalk`. */
+	public var dispatchWalkCache:Null<IrDispatchWalkCache> = null;
+
+	/** Cached per-site typed dispatchers (`IrTypedDispatch.generate`). */
+	public final typedDispatchCaches:Map<String, IrTypedDispatchCache> = [];
+
+	/** Cached whole-stage output of `IrInlineEnumLowering.run`. */
+	public var inlineEnumLoweringCache:Null<IrInlineEnumLoweringCache> = null;
+
+	/** Cached filtered program view of `IrPipeline.enumDynamicDispatchInput`. */
+	public var enumDynamicDispatchInputCache:Null<IrEnumDynamicDispatchInputCache> = null;
+
+	/** Cached prepared and finished state of `IrEnumDynamicDispatch`. */
+	public var enumDynamicDispatchCache:Null<IrEnumDynamicDispatchCache> = null;
+
+	/** Cached extended reflectable object names (`IrPipeline.reflectableObjects`). */
+	public var reflectableCache:Null<IrReflectableCache> = null;
+
+	/** Cached output of `IrObjectReflection.generate`. */
+	public var objectReflectionCache:Null<IrObjectReflectionCache> = null;
+
+	/** Cached `IrObjectTable` for `IrPipeline.scalarReplacementObjects`. */
+	public var scalarObjectsCache:Null<IrScalarObjectsCache> = null;
+
+	/** Cached `IrClassIdState` for `IrPipeline.classIds`. */
+	public var classIdsCache:Null<IrClassIdsCache> = null;
+
+	/** Cached split-field helper functions for `IrNullableScalarFlow.fieldHelpers`. */
+	public var fieldHelpersCache:Null<IrFieldHelpersCache> = null;
+
+	/** Cached `IrInlineValueLayout.valueDeclarations` fact id keyed by objects array identity. */
+	public var valueDeclarationsCache:Null<IrValueDeclarationsCache> = null;
+
+	/** Cached lowered tables of `IrClosedEnumTagAbi`. */
+	public var closedEnumTagTableCache:Null<IrClosedEnumTagTableCache> = null;
+
+	/** Cached mapped tables of `IrScalarClosures`. */
+	public var scalarClosuresTableCache:Null<IrScalarClosuresTableCache> = null;
+
+	/** Cached joined reflectable object names for `IrClosedEnumTagAbi.prepare`. */
+	public var lastClosedReflectable:Null<Array<String>> = null;
+
+	public var lastClosedReflectableJoined = "";
+
+	/** Shared type-id -> enum tag names cache for `IrClosedEnumTagAbi.changesId`. */
+	public final closedTagNames:Array<Null<Array<String>>> = [];
+
+	/** `closed` map identity that `closedChanging` was computed against. */
+	public var closedChangingFor:Null<Map<String, Bool>> = null;
+
+	/** Shared type-id -> changing bit (-1 unknown, 0 no, 1 yes) cache for `IrClosedEnumTagAbi.changesId`. */
+	public final closedChanging:Array<Int> = [];
+
 	/** Lets go of every memo, for a compile that keeps no session: their values would keep the functions alive. */
 	public function clear():Void {
 		for (stage in queries)
@@ -349,6 +444,38 @@ class IrStageMemos {
 		typeDescriptors.clear();
 		declarationTables.clear();
 		prevStartFunctions = null;
+		enumRuntimeSpecCaches.clear();
+		valueDynamicDispatchCache = null;
+		overrideBridgesCache = null;
+		staticNullChecksCache = null;
+		runtimeSurfaceCache = null;
+		valueArrayRewriteCache = null;
+		valueConstructorJoinsCache = null;
+		optionalScalarFlowCache = null;
+		nullableScalarFlowFinishCache = null;
+		enumTagEscapesCaches.clear();
+		enumTagLoweringCache = null;
+		interfaceDispatchCache = null;
+		genericOwnerErasureCache = null;
+		entryPruneCache = null;
+		dispatchWalkCache = null;
+		typedDispatchCaches.clear();
+		inlineEnumLoweringCache = null;
+		enumDynamicDispatchInputCache = null;
+		enumDynamicDispatchCache = null;
+		reflectableCache = null;
+		objectReflectionCache = null;
+		scalarObjectsCache = null;
+		classIdsCache = null;
+		fieldHelpersCache = null;
+		valueDeclarationsCache = null;
+		closedEnumTagTableCache = null;
+		scalarClosuresTableCache = null;
+		lastClosedReflectable = null;
+		lastClosedReflectableJoined = "";
+		closedTagNames.truncate(0);
+		closedChangingFor = null;
+		closedChanging.truncate(0);
 	}
 }
 
@@ -655,19 +782,29 @@ class IrStageQueries {
 	 * Cached unparted run state for `O(changed)` incremental propagation (`IrFunctionStages.run`): when the next run receives
 	 * the same function count and keys with only a few changed indices and no fact changes, only those indices are visited.
 	 */
-	public var lastInput:Null<Array<IrFunction>> = null;
+	public final unpartedRun = new IrStageRunState();
 
-	public var lastBaseline:Null<Array<IrFunction>> = null;
-	public var lastSlots:Null<Array<Int>> = null;
-	public var lastSummaries:Null<Array<Int>> = null;
-	public var lastRequestIndices:Null<Array<Int>> = null;
-	public var lastRunRevision:Int = 0;
+	final partRuns:Map<String, IrStageRunState> = [];
+
+	/** Returns the cached `O(changed)` run state for `part` (null for unparted runs). */
+	public function runState(part:Null<String>):IrStageRunState {
+		if (part == null)
+			return unpartedRun;
+		var known = partRuns.get(part);
+		if (known == null) {
+			known = new IrStageRunState();
+			partRuns.set(part, known);
+		}
+		return known;
+	}
 
 	var lastFactTables:Null<IrWalkTables> = null;
 	var lastFactObjects:Null<Array<compiler.ir.model.Ir.IrObject>> = null;
+	var lastFactInterfaces:Null<Array<compiler.ir.model.Ir.IrInterface>> = null;
 	var lastFactFlag:Bool = false;
 	var hasFactFlag:Bool = false;
 	var lastFactExtra:Null<Dynamic> = null;
+	var lastLayoutPrint:Null<String> = null;
 
 	public function sameTables(program:compiler.ir.model.Ir.IrProgram):Bool {
 		var known = lastFactTables;
@@ -682,6 +819,14 @@ class IrStageQueries {
 		if (known != null && IrWalkTables.sameObjectList(known, objects))
 			return true;
 		lastFactObjects = objects.copy();
+		return false;
+	}
+
+	public function sameInterfaces(interfaces:Array<compiler.ir.model.Ir.IrInterface>):Bool {
+		var known = lastFactInterfaces;
+		if (known != null && IrWalkTables.sameInterfaceList(known, interfaces))
+			return true;
+		lastFactInterfaces = interfaces.copy();
 		return false;
 	}
 
@@ -700,6 +845,39 @@ class IrStageQueries {
 		return false;
 	}
 
+	/** Returns whether `layoutText` matches the previously observed layout print for this stage. */
+	public function sameLayoutPrint(layoutText:String):Bool {
+		if (lastLayoutPrint == layoutText)
+			return true;
+		lastLayoutPrint = layoutText;
+		return false;
+	}
+
+	public function samePartFact(part:String, value:Int):Bool {
+		var state = runState(part);
+		if (state.hasPartFact && state.lastPartFact == value)
+			return true;
+		state.hasPartFact = true;
+		state.lastPartFact = value;
+		return false;
+	}
+
+	public function samePartFunctions(part:String, functions:Array<IrFunction>):Bool {
+		var state = runState(part), known = state.lastPartFunctions;
+		if (known != null && known.length == functions.length) {
+			var allSame = true;
+			for (i in 0...known.length)
+				if (known[i] != functions[i]) {
+					allSame = false;
+					break;
+				}
+			if (allSame)
+				return true;
+		}
+		state.lastPartFunctions = functions.copy();
+		return false;
+	}
+
 	/** Lets go of every memo (`IrStageMemos.clear`). */
 	public function clear():Void {
 		functions.clear();
@@ -715,17 +893,47 @@ class IrStageQueries {
 		lastPartName = null;
 		lastPartKeys = null;
 		functionsByKey.truncate(0);
+		unpartedRun.reset();
+		partRuns.clear();
+		lastFactTables = null;
+		lastFactObjects = null;
+		lastFactInterfaces = null;
+		lastFactFlag = false;
+		hasFactFlag = false;
+		lastFactExtra = null;
+		lastLayoutPrint = null;
+	}
+}
+
+/**
+ * Per-run cache (`unpartedRun` or one entry per `part`) for `IrFunctionStages.run` `O(changed)` incremental propagation.
+ */
+@:nullSafety(Strict)
+class IrStageRunState {
+	public var lastInput:Null<Array<IrFunction>> = null;
+	public var lastBaseline:Null<Array<IrFunction>> = null;
+	public var lastSlots:Null<Array<Int>> = null;
+	public var lastSummaries:Null<Array<Int>> = null;
+	public var lastRequestIndices:Null<Array<Int>> = null;
+	public var lastRunRevision:Int = 0;
+	public var lastRollbacks:Int = 0;
+	public var hasPartFact:Bool = false;
+	public var lastPartFact:Int = 0;
+	public var lastPartFunctions:Null<Array<IrFunction>> = null;
+
+	public function new() {}
+
+	public function reset():Void {
 		lastInput = null;
 		lastBaseline = null;
 		lastSlots = null;
 		lastSummaries = null;
 		lastRequestIndices = null;
 		lastRunRevision = 0;
-		lastFactTables = null;
-		lastFactObjects = null;
-		lastFactFlag = false;
-		hasFactFlag = false;
-		lastFactExtra = null;
+		lastRollbacks = 0;
+		hasPartFact = false;
+		lastPartFact = 0;
+		lastPartFunctions = null;
 	}
 }
 
@@ -1178,6 +1386,426 @@ class IrContributionKey<T> implements IrContributionDeclaration implements IrCon
 		var values:IrFunctionValues<T> = cast raw;
 		return values.of;
 	}
+}
+
+typedef IrEnumRuntimeSpecCache = {
+	final rollbacks:Int;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final mentions:Array<String>;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
+	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
+	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
+	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
+	final result:Array<compiler.ir.model.Ir.IrEnum>;
+}
+
+typedef IrTagEscapesCache = {
+	final rollbacks:Int;
+	final eligibleNames:Array<String>;
+	final functionsIn:Array<IrFunction>;
+	final boxNames:Map<String, String>;
+	final unboxNames:Map<String, String>;
+	final adapterEnums:Map<String, String>;
+	final tags:Bool;
+}
+
+typedef IrEnumTagLoweringCache = {
+	final rollbacks:Int;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
+	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
+	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
+	final functionsIn:Array<IrFunction>;
+	final summariesIn:Array<Int>;
+	final names:Map<String, Bool>;
+	final dynamicUnboxes:Map<String, compiler.ir.model.Ir.IrType>;
+	final tagEqualities:Map<String, Bool>;
+	final equalityIndices:Array<Int>;
+	final nativeWrappers:Map<String, String>;
+	final generated:Array<IrFunction>;
+	final generatedByName:Map<String, IrFunction>;
+	final rewrittenGenerated:Array<IrFunction>;
+	final wrapperRequired:Array<String>;
+	final objectsOut:Array<compiler.ir.model.Ir.IrObject>;
+	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
+	final interfacesOut:Array<compiler.ir.model.Ir.IrInterface>;
+	final enumsOut:Array<compiler.ir.model.Ir.IrEnum>;
+	final boxNames:Map<String, String>;
+	final unboxNames:Map<String, String>;
+	final adapterEnums:Map<String, String>;
+	final tags:Bool;
+	final changing:Array<Int>;
+	var finishKeptEqualities:Null<Map<String, Bool>>;
+	var finishEqualityNames:Null<Map<String, Bool>>;
+	var finishRequiredNames:Null<Array<String>>;
+	var finishBaselineIn:Null<Array<IrFunction>>;
+	var finishResultOut:Null<Array<IrFunction>>;
+	var finishOutIndexOfIn:Null<Array<Int>>;
+	var finishAdapterSlots:Null<Array<Int>>;
+	var finishHasNative:Bool;
+	var finishNativesOut:Null<Array<compiler.ir.model.Ir.IrNative>>;
+}
+
+typedef IrInterfaceDispatchCache = {
+	final rollbacks:Int;
+	final asked:Array<String>;
+	final objects:Array<compiler.ir.model.Ir.IrObject>;
+	final interfaces:Array<compiler.ir.model.Ir.IrInterface>;
+	final classIds:Map<String, Int>;
+	final ofProgram:Bool;
+	final foreignObjects:Bool;
+	final spliced:Bool;
+	final functionsIn:Array<IrFunction>;
+	final madeEntries:Array<IrFunction>;
+	final positions:Array<Int>;
+	final planSlots:Array<Int>;
+	final derivedSlots:Array<Int>;
+}
+
+typedef IrGenericOwnerErasureCache = {
+	final rollbacks:Int;
+	final facts:compiler.ir.pipeline.ProgramFacts;
+	final objects:Array<compiler.ir.model.Ir.IrObject>;
+	final functionsIn:Array<IrFunction>;
+	final generated:Array<IrFunction>;
+	final derivedSlots:Array<Int>;
+}
+
+typedef IrEntryPruneCache = {
+	final rollbacks:Int;
+	final declaredMethods:Bool;
+	final walked:compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
+	final roots:Array<String>;
+	final initializers:Array<String>;
+	final initializerSet:Map<String, Bool>;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final functionsIn:Array<IrFunction>;
+	final keptOutIndex:Array<Int>;
+	final functionsOut:Array<IrFunction>;
+	final objectsOut:Array<compiler.ir.model.Ir.IrObject>;
+	var objectsOutIndex:Null<compiler.ir.model.IrProgramIndex>;
+	final stubSlots:Array<Int>;
+	final initDerivedSlots:Array<Int>;
+	final result:compiler.ir.analysis.IrEntryPrune.IrPruneResult;
+}
+
+typedef IrDispatchWalkCache = {
+	final walked:compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
+	final functions:Array<IrFunction>;
+	final unreached:Map<String, Bool>;
+}
+
+typedef IrTypedDispatchPlacement = {
+	final index:Int;
+	final fn:IrFunction;
+}
+
+typedef IrTypedDispatchCache = {
+	final rollbacks:Int;
+	final requests:Array<compiler.ir.passes.objects.IrTypedDispatch.IrTypedDispatchRequest>;
+	final objects:Array<compiler.ir.model.Ir.IrObject>;
+	final interfaces:Array<compiler.ir.model.Ir.IrInterface>;
+	final createdClasses:Null<Map<String, Bool>>;
+	final interfaceBoxes:Null<Map<String, Bool>>;
+	final functionsIn:Array<IrFunction>;
+	final sensitiveNames:Map<String, Bool>;
+	final placements:Array<IrTypedDispatchPlacement>;
+	final derivedSlots:Array<Int>;
+}
+
+typedef IrInlineEnumLoweringCache = {
+	final rollbacks:Int;
+	final entryPoint:String;
+	final target:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+	final hasScratch:Bool;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
+	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
+	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
+	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
+	final canonicalObjects:Array<compiler.ir.model.Ir.IrObject>;
+	final reflectableObjects:Null<Array<String>>;
+	final usedReflection:Bool;
+	final createdClasses:Null<Map<String, Bool>>;
+	final interfaceBoxes:Null<Map<String, Bool>>;
+	final functionsIn:Array<IrFunction>;
+	final allowedNames:Map<String, Bool>;
+	final sensitiveTypedNames:Map<String, Bool>;
+	final calledWordNatives:Map<String, Bool>;
+	final enumsOut:Array<compiler.ir.model.Ir.IrEnum>;
+	final objectsOut:Array<compiler.ir.model.Ir.IrObject>;
+	final interfacesOut:Array<compiler.ir.model.Ir.IrInterface>;
+	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
+	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;
+	final functionsOut:Array<IrFunction>;
+	final derivedSlots:Array<Int>;
+	final hasTypedDispatchAtLowering:Bool;
+	final outputIndex:compiler.ir.model.IrProgramIndex;
+}
+
+typedef IrEnumDynamicDispatchInputCache = {
+	final rollbacks:Int;
+	final walked:Null<compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult>;
+	final pruneFromEntry:Bool;
+	final entryPoint:Null<String>;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
+	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
+	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
+	final reachedNatives:Null<Map<String, Bool>>;
+	final functionsIn:Array<IrFunction>;
+	final reachedPosOfIndex:Array<Int>;
+	var functionsOut:Array<IrFunction>;
+	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;
+	final cNativesOut:Array<compiler.ir.model.Ir.IrCNative>;
+}
+
+typedef IrEnumDynamicDispatchCache = {
+	final rollbacks:Int;
+	final unreached:Null<Map<String, Bool>>;
+	final hasReflection:Bool;
+	final usedReflection:Bool;
+	final reflectable:Null<Array<String>>;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
+	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
+	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
+	final reachedNatives:Null<Map<String, Bool>>;
+	final functionsIn:Array<IrFunction>;
+	final summariesIn:Array<Int>;
+	final sensitiveNames:Map<String, Bool>;
+	final requests:Map<String, compiler.ir.model.Ir.IrType>;
+	final requestedIds:Array<String>;
+	final equalities:Map<String, String>;
+	final reflectiveEqualities:Map<String, String>;
+	final boxNames:Map<String, String>;
+	final viewNames:Map<String, String>;
+	final unboxNames:Map<String, String>;
+	final taken:Map<String, Bool>;
+	final needsEqual:Bool;
+	final needsReflect:Bool;
+	final dropped:Map<String, Bool>;
+	final encodings:Map<String, String>;
+	final made:Array<IrFunction>;
+	var finishBaselineIn:Null<Array<IrFunction>>;
+	var finishTemplate:Null<Array<IrFunction>>;
+	var finishOutIndexOfIn:Null<Array<Int>>;
+	var finishUnboxNames:Null<Array<String>>;
+	var finishTestNames:Null<Array<String>>;
+	var finishDerivedSlots:Null<Array<Int>>;
+	var finishNamedKeys:Null<Array<Int>>;
+}
+
+typedef IrReflectableCache = {
+	final rollbacks:Int;
+	final reflectableIn:Array<String>;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final result:Array<String>;
+}
+
+typedef IrObjectReflectionCache = {
+	final rollbacks:Int;
+	final facts:compiler.ir.pipeline.ProgramFacts;
+	final observableBitsPrint:String;
+	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final reflectableIn:Array<String>;
+	final tableDispatch:Bool;
+	final reachedIn:Null<Map<String, Bool>>;
+	final functionsIn:Array<IrFunction>;
+	final sensitiveMethodNames:Map<String, Bool>;
+	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;
+	final generated:Array<IrFunction>;
+	final derivedSlots:Array<Int>;
+}
+
+typedef IrScalarObjectsCache = {
+	final objects:Array<compiler.ir.model.Ir.IrObject>;
+	final table:compiler.ir.model.IrObjectTable;
+}
+
+typedef IrClassIdsCache = {
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final retainsObjects:Bool;
+	final walk:Null<compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult>;
+	final interfaceBoxes:Map<String, Bool>;
+	final state:compiler.ir.model.Ir.IrClassIdState;
+}
+
+typedef IrFieldHelpersCache = {
+	final rollbacks:Int;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final helpers:Array<IrFunction>;
+	final helperSlots:Array<Int>;
+}
+
+typedef IrValueDeclarationsCache = {
+	final objects:Array<compiler.ir.model.Ir.IrObject>;
+	final factId:Int;
+}
+
+typedef IrClosedEnumTagTableCache = {
+	final rollbacks:Int;
+	final closed:Array<String>;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
+	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
+	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
+	final objectsOut:Array<compiler.ir.model.Ir.IrObject>;
+	final interfacesOut:Array<compiler.ir.model.Ir.IrInterface>;
+	final enumsOut:Array<compiler.ir.model.Ir.IrEnum>;
+	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
+	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;
+	final cNativesOut:Array<compiler.ir.model.Ir.IrCNative>;
+	final outputIndex:compiler.ir.model.IrProgramIndex;
+}
+
+typedef IrScalarClosuresTableCache = {
+	final rollbacks:Int;
+	final candidateKeys:Array<String>;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
+	final generatedObjectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final objectsOut:Array<compiler.ir.model.Ir.IrObject>;
+	final interfacesOut:Array<compiler.ir.model.Ir.IrInterface>;
+	final enumsOut:Array<compiler.ir.model.Ir.IrEnum>;
+	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
+	final outputIndex:compiler.ir.model.IrProgramIndex;
+}
+
+typedef IrValueDynamicDispatchCache = {
+	final rollbacks:Int;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final unreached:Null<Map<String, Bool>>;
+	final createdClasses:Null<Map<String, Bool>>;
+	final functionsIn:Array<IrFunction>;
+	final summariesIn:Array<Int>;
+	final requests:Map<String, compiler.ir.model.Ir.IrType>;
+	final requested:Array<{suffix:String, type:compiler.ir.model.Ir.IrType}>;
+	final needsEqual:Bool;
+	var hasEqualOut:Bool;
+	var generatedEqual:Null<IrFunction>;
+	var derivedSlot:Int;
+}
+
+typedef IrOverrideBridgesCache = {
+	final rollbacks:Int;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final functionsIn:Array<IrFunction>;
+	final methodNames:Map<String, Bool>;
+	final byName:Map<String, compiler.ir.model.Ir.IrObject>;
+	final bridges:Array<IrFunction>;
+	final objectsOut:Array<compiler.ir.model.Ir.IrObject>;
+	final rewrittenByName:Map<String, compiler.ir.model.Ir.IrObject>;
+}
+
+typedef IrStaticNullChecksCache = {
+	final rollbacks:Int;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final functionsIn:Array<IrFunction>;
+	final summariesIn:Array<Int>;
+	final consulted:Map<String, Bool>;
+	final usedByMethodFallback:Bool;
+	final reached:Map<String, Bool>;
+	var finishHelperKeys:Null<Array<String>>;
+	var finishMadeHelpers:Null<Array<IrFunction>>;
+	var finishDerivedSlots:Null<Array<Int>>;
+}
+
+typedef IrRuntimeSurfaceCache = {
+	final rollbacks:Int;
+	final entryPoint:Null<String>;
+	final hasInit:Bool;
+	final unreachedBodiesEmpty:Bool;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
+	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
+	final cNativesIn:Array<compiler.ir.model.Ir.IrCNative>;
+	final functionsIn:Array<IrFunction>;
+	final sensitiveEntryNames:Map<String, Bool>;
+	final cNativeCallerNames:Map<String, Bool>;
+	final cNativeDerivedSlots:Array<Int>;
+	final entryDerivedSlot:Int;
+	final enumsOut:Array<compiler.ir.model.Ir.IrEnum>;
+	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;
+	final functionsOut:Array<IrFunction>;
+}
+
+typedef IrValueArrayRewriteCache = {
+	final rollbacks:Int;
+	final pointerBits:Int;
+	final target:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
+	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
+	final nativesIn:Array<compiler.ir.model.Ir.IrNative>;
+	final functionsIn:Array<IrFunction>;
+	final sensitiveNames:Map<String, Bool>;
+	final trackedValues:Map<String, Bool>;
+	final trackedInlineEnums:Map<String, Bool>;
+	final hasTypedRuntime:Bool;
+	final lanes:compiler.ir.verify.IrVerifier.IrValueArrayLanes;
+	final functionsOut:Array<IrFunction>;
+	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;
+	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
+	final derivedSlots:Array<Int>;
+	final namedHelperSlots:Array<Int>;
+	final addedSlots:Array<Int>;
+	final stageSpaceNames:Array<String>;
+}
+
+typedef IrValueConstructorJoinsCache = {
+	final rollbacks:Int;
+	final scalarizeJoins:Bool;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
+	final functionsIn:Array<IrFunction>;
+	final candidateKeys:Map<String, Bool>;
+	final objectsMap:Map<String, compiler.ir.model.Ir.IrObject>;
+	final table:compiler.ir.model.IrObjectTable;
+	final layouts:compiler.ir.passes.values.IrInlineValueLayout;
+	final packets:Map<String, Bool>;
+	final valueObjects:Map<String, compiler.ir.model.Ir.IrObject>;
+	final prepared:Map<String, compiler.ir.model.IrBody>;
+	final branches:Map<String, compiler.ir.model.IrBody>;
+	final accessors:Map<String, compiler.ir.model.IrBody>;
+	final forms:Map<String, Null<IrFunction>>;
+	final phiFact:Int;
+}
+
+typedef IrOptionalScalarFlowCache = {
+	final rollbacks:Int;
+	final declarationsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final functionsIn:Array<IrFunction>;
+	final candidates:Map<String, Bool>;
+}
+
+typedef IrNullableScalarFlowFinishCache = {
+	final rollbacks:Int;
+	final results:compiler.ir.passes.nullability.IrNullableScalarFlow.NullableScalarResults;
+	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
+	final candidateNames:Array<String>;
+	final candidateVersions:Array<Int>;
+	final candidateShapes:Array<Int>;
+	final helperNames:Array<String>;
+	final helperTypes:Array<compiler.ir.model.Ir.IrType>;
+	final appended:Array<IrFunction>;
+	final derivedSlots:Array<Int>;
 }
 
 interface IrSummaryDeclaration {

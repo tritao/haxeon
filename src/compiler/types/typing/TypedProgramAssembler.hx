@@ -12,6 +12,18 @@ import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedNative;
 import compiler.types.TypedAst.TypedProgram;
 
+/** Cached non-empty registration indices so pure body edits skip re-walking thousands of empty kept declarations. */
+typedef KeptRegistrationSummary = {
+	final classes:Array<TypedClass>;
+	final interfaces:Array<TypedInterface>;
+	final enums:Array<TypedEnum>;
+	final natives:Array<TypedNative>;
+	final activeClassIndices:Array<Int>;
+	final activeInterfaceIndices:Array<Int>;
+	final activeEnumIndices:Array<Int>;
+	final reflectedClassIndices:Array<Int>;
+}
+
 /** Registers final anonymous types and assembles the typed program value. */
 class TypedProgramAssembler {
 	final session:TypingSession;
@@ -34,11 +46,56 @@ class TypedProgramAssembler {
 	/** `--check-reuse`: kept uses are made again and compared. */
 	var checkUses = false;
 
+	/** Settled `ProgramTypeUses` recorded this build per class name (`registerClass`), used to fast-skip reflection scans. */
+	final usesByClass:Map<String, ProgramTypeUses> = [];
+
+	/** Settled `ProgramTypeUses` recorded this build for `typedNatives`. */
+	var cachedNativesUses:Null<ProgramTypeUses> = null;
+
+	public var activeClassIndices:Null<Array<Int>> = null;
+	public var activeInterfaceIndices:Null<Array<Int>> = null;
+	public var activeEnumIndices:Null<Array<Int>> = null;
+	var trackingActive = false;
+
+	public function beginRegistrationTracking():Void {
+		trackingActive = true;
+		activeClassIndices = [];
+		activeInterfaceIndices = [];
+		activeEnumIndices = [];
+	}
+
+	public function endRegistrationTracking():Void
+		trackingActive = false;
+
 	public function bindKeptUses(kept:Null<String->Null<ProgramTypeUses>>, keep:Null<(String, ProgramTypeUses) -> Void>,
 			check:Bool):Void {
 		keptUses = kept;
 		keepUses = keep;
 		checkUses = check;
+		usesByClass.clear();
+		cachedNativesUses = null;
+	}
+
+	/** Settled uses of `className` matching `fields` if available and settled; null when unknown or open. */
+	public function settledClassUses(className:String, ?fields:Any):Null<ProgramTypeUses> {
+		if (checkUses)
+			return null;
+		var uses = usesByClass.get(className);
+		if (uses != null)
+			return uses;
+		var find = keptUses;
+		if (find != null && fields != null) {
+			var prev = find(className);
+			if (prev != null && prev.settled && prev.source == fields)
+				return prev;
+		}
+		return null;
+	}
+
+	/** Settled uses of `typedNatives` matching `natives` by identity; null when unknown or open. */
+	public function settledNativesUses(natives:Array<TypedNative>):Null<ProgramTypeUses> {
+		var uses = checkUses ? null : cachedNativesUses;
+		return uses != null && uses.source == natives && uses.settled ? uses : null;
 	}
 
 	/**
@@ -98,13 +155,14 @@ class TypedProgramAssembler {
 			uses.register(session, fn.name);
 	}
 
-	public function registerClass(classDecl:TypedClass, ?fallbackOrigin:String):Void {
+	public function registerClass(classDecl:TypedClass, ?fallbackOrigin:String, index:Int = -1):Void {
 		// A struct can reach Dynamic through reflection or a shape-erased generic
 		// owner, without any source-level conversion naming its concrete type.
 		// Register its declared conformance with its runtime type, independently
 		// of which escape the source happened to use. Unused helpers are pruned.
 		var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : fallbackOrigin;
-		if (classDecl.isValue && !classDecl.isNativeValue && origin != null) {
+		var isEquatableValue = classDecl.isValue && !classDecl.isNativeValue && origin != null;
+		if (isEquatableValue) {
 			// A generic struct's own declaration is of its own type parameters. All its instantiations share one
 			// erased layout, whose fields of a type parameter hold Dynamic values, and that is the runtime type a
 			// Dynamic comparison meets: so its equality is asked for at that erased instantiation, every type
@@ -123,12 +181,18 @@ class TypedProgramAssembler {
 				made = ProgramTypeUses.add(session, made, field.type);
 			uses = keptOrMade(classDecl.name, classDecl.fields, kept, made, true);
 		}
-		if (uses != null)
+		if (trackingActive && index >= 0 && (isEquatableValue || (uses != null && !uses.isEmpty())))
+			activeClassIndices.push(index);
+		if (uses != null) {
 			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX
 				+ (classDecl.specializationOrigin == null ? classDecl.name : classDecl.specializationOrigin));
+			if (uses.settled && uses.source == classDecl.fields)
+				usesByClass.set(classDecl.name, uses);
+		} else
+			usesByClass.set(classDecl.name, ProgramTypeUses.empty().madeOf(classDecl.fields));
 	}
 
-	public function registerEnum(enumDecl:TypedEnum):Void {
+	public function registerEnum(enumDecl:TypedEnum, index:Int = -1):Void {
 		var kept = kept(enumDecl.name, enumDecl.cases), uses = kept;
 		if (uses == null || checkUses) {
 			var made:Null<ProgramTypeUses> = null;
@@ -137,34 +201,30 @@ class TypedProgramAssembler {
 					made = ProgramTypeUses.add(session, made, parameter);
 			uses = keptOrMade(enumDecl.name, enumDecl.cases, kept, made, true);
 		}
+		if (trackingActive && index >= 0 && uses != null && !uses.isEmpty())
+			activeEnumIndices.push(index);
 		if (uses != null)
 			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + enumDecl.name);
 	}
 
-	public function registerProgramTypes(functions:Array<TypedFunction>, classes:Array<TypedClass>,
-			interfaces:Array<TypedInterface>, enums:Array<TypedEnum>,
-			natives:Array<TypedNative>):Void {
-		for (fn in functions)
-			registerFunction(fn);
-		var fallbackOrigin = functions.length > 0 ? functions[0].name : null;
-		for (classDecl in classes)
-			registerClass(classDecl, fallbackOrigin);
-		for (interfaceDecl in interfaces) {
-			var kept = kept(interfaceDecl.name, interfaceDecl.methods), uses = kept;
-			if (uses == null || checkUses) {
-				var made:Null<ProgramTypeUses> = null;
-				for (method in interfaceDecl.methods) {
-					for (argument in method.arguments)
-						made = ProgramTypeUses.add(session, made, argument);
-					made = ProgramTypeUses.add(session, made, method.result);
-				}
-				uses = keptOrMade(interfaceDecl.name, interfaceDecl.methods, kept, made, true);
+	public function registerInterface(interfaceDecl:TypedInterface, index:Int = -1):Void {
+		var kept = kept(interfaceDecl.name, interfaceDecl.methods), uses = kept;
+		if (uses == null || checkUses) {
+			var made:Null<ProgramTypeUses> = null;
+			for (method in interfaceDecl.methods) {
+				for (argument in method.arguments)
+					made = ProgramTypeUses.add(session, made, argument);
+				made = ProgramTypeUses.add(session, made, method.result);
 			}
-			if (uses != null)
-				uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + interfaceDecl.name);
+			uses = keptOrMade(interfaceDecl.name, interfaceDecl.methods, kept, made, true);
 		}
-		for (enumDecl in enums)
-			registerEnum(enumDecl);
+		if (trackingActive && index >= 0 && uses != null && !uses.isEmpty())
+			activeInterfaceIndices.push(index);
+		if (uses != null)
+			uses.register(session, RuntimeDependencyTracker.TYPE_ORIGIN_PREFIX + interfaceDecl.name);
+	}
+
+	public function registerNatives(natives:Array<TypedNative>):Void {
 		if (natives.length > 0) {
 			var kept = kept(NATIVES, natives), uses = kept;
 			if (uses == null || checkUses) {
@@ -176,9 +236,28 @@ class TypedProgramAssembler {
 				}
 				uses = keptOrMade(NATIVES, natives, kept, made, true);
 			}
-			if (uses != null)
+			if (uses != null) {
 				uses.register(session, null);
+				if (uses.settled && uses.source == natives)
+					cachedNativesUses = uses;
+			} else
+				cachedNativesUses = ProgramTypeUses.empty().madeOf(natives);
 		}
+	}
+
+	public function registerProgramTypes(functions:Array<TypedFunction>, classes:Array<TypedClass>,
+			interfaces:Array<TypedInterface>, enums:Array<TypedEnum>,
+			natives:Array<TypedNative>):Void {
+		for (fn in functions)
+			registerFunction(fn);
+		var fallbackOrigin = functions.length > 0 ? functions[0].name : null;
+		for (i in 0...classes.length)
+			registerClass(classes[i], fallbackOrigin, i);
+		for (i in 0...interfaces.length)
+			registerInterface(interfaces[i], i);
+		for (i in 0...enums.length)
+			registerEnum(enums[i], i);
+		registerNatives(natives);
 	}
 
 	/** The uses an earlier build made of `source`, kept again for this build. */
@@ -205,10 +284,17 @@ class TypedProgramAssembler {
 					.InternalError('--check-reuse: the program type uses kept for "$name" are not those its types give');
 			return kept;
 		}
+		var result = made;
 		var keep = keepUses;
-		if (made != null && keep != null && keeps && made.settled)
-			keep(name, made.madeOf(source));
-		return made;
+		if (keep != null && keeps) {
+			if (made == null) {
+				result = ProgramTypeUses.empty().madeOf(source);
+				keep(name, result);
+			} else if (made.settled)
+				keep(name, made.madeOf(source));
+		} else if (result == null && keeps)
+			result = ProgramTypeUses.empty().madeOf(source);
+		return result;
 	}
 
 	public function assemble(enums:Array<TypedEnum>, interfaces:Array<TypedInterface>, classes:Array<TypedClass>,

@@ -67,10 +67,11 @@ class ValueEqualityGenerator {
 		// incremental compilation prunes the generated module graph.
 		var roots = [for (name in session.programOutput.requests.valueEqualities.keys()) name];
 		roots.sort(Reflect.compare);
+		var seen:Map<String, Bool> = [];
 		for (name in roots) {
 			var root = session.programOutput.requests.valueEqualities.get(name);
 			if (root != null)
-				collect(session, root.type, root, session.programOutput.requests, new Map());
+				collect(session, root.type, root, session.programOutput.requests, seen);
 		}
 		while (true) {
 			var pending = [

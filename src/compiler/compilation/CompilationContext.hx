@@ -225,6 +225,14 @@ class CompilationContext {
 	public function exportedFunctions():Array<String>
 		return owner.exportedFunctions.copy();
 
+	@:allow(compiler.compilation)
+	inline function rawDefines():Map<String, String>
+		return defines;
+
+	@:allow(compiler.compilation)
+	inline function rawExportedFunctions():Array<String>
+		return owner.exportedFunctions;
+
 
 	/**
 	 * The functions an instrumented build probes, or null for an ordinary build. `haxeon-instrument=1` turns

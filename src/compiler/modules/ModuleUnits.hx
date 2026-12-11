@@ -189,11 +189,12 @@ class ModuleUnits {
 
 	/** The names of the units that wait for their IR, sorted. */
 	public function pendingNames():Array<String> {
+		if (pendingCount == 0)
+			return [];
 		var result:Array<String> = [];
-		if (pendingCount > 0)
-			for (name => unit in units)
-				if (unit.irPending)
-					result.push(name);
+		for (name => unit in units)
+			if (unit.irPending)
+				result.push(name);
 		result.sort(Reflect.compare);
 		return result;
 	}

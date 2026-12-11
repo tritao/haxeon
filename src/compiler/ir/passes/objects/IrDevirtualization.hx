@@ -86,9 +86,10 @@ class IrDevirtualization extends IrFunctionPass {
 			|| (fn.mayContain(IrOpcode.Call) && (fn.mayContain(IrOpcode.ToVirtual) || fn.mayContain(IrOpcode.Upcast)
 			|| fn.mayContain(IrOpcode.NewObject) || fn.mayContain(IrOpcode.ExactCast)));
 
-	final objects:Map<String, IrObject>;
-	final interfaces:Map<String, IrInterface>;
-	final resolution:IrMethodResolution;
+	final programIndex:IrProgramIndex;
+	var objectsCache:Null<Map<String, IrObject>> = null;
+	var interfacesCache:Null<Map<String, IrInterface>> = null;
+	var resolutionCache:Null<IrMethodResolution> = null;
 	final scratch:IrPassScratch;
 	final memos:Null<IrStageMemos>;
 	final parallelTransform:Bool;
@@ -106,15 +107,40 @@ class IrDevirtualization extends IrFunctionPass {
 
 	public function new(index:IrProgramIndex, scratch:IrPassScratch, memos:Null<IrStageMemos> = null,
 			parallelTransform:Bool = false, statsEnabled:Bool = false, ?program:IrProgram) {
-		this.objects = index.objectsByName();
-		this.interfaces = index.interfacesByName();
-		this.resolution = IrMethodResolution.of(index);
+		this.programIndex = index;
 		this.scratch = scratch;
 		this.memos = memos;
 		this.parallelTransform = parallelTransform;
 		this.statsEnabled = statsEnabled;
 		this.receiverCheckSymbol = IrReceiverCheck.symbol();
 		this.program = program;
+	}
+
+	inline function objectsMap():Map<String, IrObject> {
+		var known = objectsCache;
+		if (known == null)
+			objectsCache = known = programIndex.objectsByName();
+		return known;
+	}
+
+	inline function interfacesMap():Map<String, IrInterface> {
+		var known = interfacesCache;
+		if (known == null)
+			interfacesCache = known = programIndex.interfacesByName();
+		return known;
+	}
+
+	inline function resolutionTable():IrMethodResolution {
+		var known = resolutionCache;
+		if (known == null)
+			resolutionCache = known = IrMethodResolution.of(programIndex);
+		return known;
+	}
+
+	override public function prepareParallel():Void {
+		objectsMap();
+		interfacesMap();
+		resolutionTable();
 	}
 
 	override public function parallel():Bool
@@ -163,7 +189,7 @@ class IrDevirtualization extends IrFunctionPass {
 			return 0;
 		var owner = key.substr(0, separator), name = key.substr(separator + 1);
 		if (kind == METHOD_RECEIVER) {
-			var object = objects.get(owner);
+			var object = objectsMap().get(owner);
 			if (object == null || object.isValue)
 				return 0;
 			if (name == owner + ".new")
@@ -173,11 +199,12 @@ class IrDevirtualization extends IrFunctionPass {
 					return 1;
 			return 0;
 		}
-		var object = objects.get(owner);
+		var object = objectsMap().get(owner);
 		if (object == null || object.isValue)
 			return stageMemos.stageFacts.intern("");
-		var targetName = kind == EXACT_TARGET ? resolution.find(owner,
-			name) : resolution.uniqueImplementationReadOnly(owner,
+		var methodRes = resolutionTable();
+		var targetName = kind == EXACT_TARGET ? methodRes.find(owner,
+			name) : methodRes.uniqueImplementationReadOnly(owner,
 			name);
 		return stageMemos.stageFacts.intern(targetFactText(targetName));
 	}
@@ -275,7 +302,7 @@ class IrDevirtualization extends IrFunctionPass {
 			if (receiverClass != null) {
 				if (recordFacts)
 					reader.read(factBase + METHOD_RECEIVER, receiverClass + "\u0001" + edited.name);
-				isMethodRecv = IrNonNullFacts.isMethodReceiver(edited, objects.get(receiverClass));
+				isMethodRecv = IrNonNullFacts.isMethodReceiver(edited, objectsMap().get(receiverClass));
 			}
 			proven = IrNonNullFacts.analyzeBody(edited, localScratch.bodyGraph.reset(edited), localScratch.nonNull,
 				isMethodRecv);
@@ -392,28 +419,30 @@ class IrDevirtualization extends IrFunctionPass {
 		};
 		if (owner == null)
 			return false;
+		var methodRes = resolutionTable();
+		var objMap = objectsMap();
 		var ownerSymId = body.valueSymbolId(cur);
-		var ownerObject = !ownerSymId.isNone() ? resolution.objectById(ownerSymId) : objects.get(owner);
+		var ownerObject = !ownerSymId.isNone() ? methodRes.objectById(ownerSymId) : objMap.get(owner);
 		if (ownerObject == null || ownerObject.isValue)
 			return false;
 
 		var targetName:Null<String>;
 		var isExact = false;
 		if (exactClass != null) {
-			var exactObject = !exactSymId.isNone() ? resolution.objectById(exactSymId) : objects.get(exactClass);
+			var exactObject = !exactSymId.isNone() ? methodRes.objectById(exactSymId) : objMap.get(exactClass);
 			if (exactObject == null || exactObject.isValue)
 				return false;
 			if (reader != null)
 				reader.read(factBase + EXACT_TARGET, exactClass + "\u0001" + methodName);
-			targetName = !exactSymId.isNone() ? resolution.findById(exactSymId, methodName)
-				: resolution.find(exactClass, methodName);
+			targetName = !exactSymId.isNone() ? methodRes.findById(exactSymId, methodName)
+				: methodRes.find(exactClass, methodName);
 			isExact = true;
 		} else {
 			if (reader != null)
 				reader.read(factBase + UNIQUE_TARGET, owner + "\u0001" + methodName);
 			targetName = !isDispatchEntry && !ownerSymId.isNone()
-				? resolution.uniqueImplementationReadOnlyById(ownerSymId, body.symbol(row))
-				: resolution.uniqueImplementationReadOnly(owner, methodName);
+				? methodRes.uniqueImplementationReadOnlyById(ownerSymId, body.symbol(row))
+				: methodRes.uniqueImplementationReadOnly(owner, methodName);
 		}
 		if (targetName == null)
 			return false;
@@ -451,10 +480,11 @@ class IrDevirtualization extends IrFunctionPass {
 			case [Obj(actualName), Obj(expectedName)]:
 				var cur:Null<String> = actualName;
 				var depth = 0;
+				var objMap = objectsMap();
 				while (cur != null && depth++ < 64) {
 					if (cur == expectedName)
 						return true;
-					var obj = objects.get(cur);
+					var obj = objMap.get(cur);
 					cur = obj == null ? null : obj.base;
 				}
 				false;
@@ -477,7 +507,7 @@ class IrDevirtualization extends IrFunctionPass {
 			return true;
 		if (depth > 32)
 			return false;
-		var decl = interfaces.get(actual);
+		var decl = interfacesMap().get(actual);
 		if (decl == null)
 			return false;
 		for (base in decl.bases)

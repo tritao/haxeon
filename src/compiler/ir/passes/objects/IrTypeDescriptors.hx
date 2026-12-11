@@ -65,7 +65,7 @@ class IrTypeDescriptors {
 	public static function generatedSymbols():Array<String>
 		return GENERATED_SYMBOLS;
 
-	static inline function isGeneratedSymbol(symbol:String):Bool
+	public static inline function isGeneratedSymbol(symbol:String):Bool
 		return symbol == CLASS_OF || symbol == ENUM_OF || symbol == ENUM_INDEX || symbol == ENUM_PARAMETERS
 			|| symbol == IS_INSTANCE;
 
@@ -213,7 +213,12 @@ class IrTypeDescriptors {
 	 * module's functions are read. `references` gives a function's references, kept by the session where it has them.
 	 */
 	public static function withoutUncalled(natives:Array<IrNative>, functions:Array<IrFunction>,
-			?references:IrFunction->IrStaticReferences):Array<IrNative> {
+			?references:IrFunction->IrStaticReferences):Array<IrNative>
+		return references == null ? withoutUncalledWith(natives, functions, IrStaticReferences.of)
+			: withoutUncalledWith(natives, functions, references);
+
+	public static function withoutUncalledWith(natives:Array<IrNative>, functions:Array<IrFunction>,
+			references:IrFunction->IrStaticReferences):Array<IrNative> {
 		var owners:Array<String> = [], called:Map<String, Bool> = [];
 		for (native in natives)
 			if (isGeneratedSymbol(native.symbol)) {
@@ -223,11 +228,10 @@ class IrTypeDescriptors {
 			}
 		if (owners.length == 0)
 			return natives;
-		var referencesOf = references ?? IrStaticReferences.of;
 		for (fn in functions)
 			for (owner in owners)
 				if (StringTools.startsWith(fn.name, owner)) {
-					var made = referencesOf(fn);
+					var made = references(fn);
 					for (index in 0...made.kinds.length)
 						if (made.kinds[index] == IrStaticReferences.CALLED)
 							called.set(made.names[index], true);
@@ -258,11 +262,7 @@ class IrTypeDescriptors {
 			return functions;
 		var filtered:Null<Array<IrFunction>> = null;
 		for (index in 0...functions.length) {
-			var fn = functions[index],
-				drop = switch fn.provides {
-					case Serves(_, operation) if (IrProviders.base(operation) == ReflectParameters): true;
-					default: false;
-				};
+			var fn = functions[index], drop = isUnreadParameter(fn);
 			if (drop) {
 				if (filtered == null)
 					filtered = functions.slice(0, index);
@@ -271,6 +271,22 @@ class IrTypeDescriptors {
 		}
 		return filtered == null ? functions : filtered;
 	}
+
+	public static inline function isUnreadParameter(fn:IrFunction):Bool
+		return switch fn.provides {
+			case Serves(_, operation) if (IrProviders.base(operation) == ReflectParameters): true;
+			default: false;
+		};
+
+	public static function hasGeneratedNatives(natives:Array<IrNative>):Bool {
+		for (native in natives)
+			if (isGeneratedSymbol(native.symbol))
+				return true;
+		return false;
+	}
+
+	public static function hasEnumParametersNative(natives:Array<IrNative>):Bool
+		return nativeOf(natives, ENUM_PARAMETERS) != null;
 
 	static function nativeOf(natives:Array<IrNative>, symbol:String):Null<IrNative> {
 		for (native in natives)
@@ -543,7 +559,8 @@ class IrTypeDescriptorsKept {
 	var describedRootCount = 0;
 
 	public var descriptors(default, null):Array<TypeDescriptorContents> = [];
-	public var storedDescriptors(default, null):Null<Array<compiler.types.TypeDescriptorContents.StoredTypeDescriptor>> = null;
+	public var storedDescriptors(default,
+		null):Null<Array<compiler.types.TypeDescriptorContents.StoredTypeDescriptor>> = null;
 
 	// `isInstance` cache.
 	var isInstanceKept = false;
@@ -563,6 +580,20 @@ class IrTypeDescriptorsKept {
 	var initializersKept = false;
 	var initializersDescriptors:Null<Array<TypeDescriptorContents>> = null;
 	var keptInitializers:Array<IrFunction> = [];
+
+	// `withoutUncalled` cache.
+	var uncalledKept = false;
+	var uncalledOwners:Array<String> = [];
+	var uncalledNativesIn:Array<IrNative> = [];
+	var uncalledFunctionsIn:Array<IrFunction> = [];
+	var uncalledNativesOut:Array<IrNative> = [];
+
+	// `withoutUnreadParameters` cache.
+	var unreadKept = false;
+	var unreadHadDrops = false;
+	var unreadFunctionsIn:Array<IrFunction> = [];
+	var unreadOutIndex:Array<Int> = [];
+	var unreadOut:Array<IrFunction> = [];
 
 	public function new() {}
 
@@ -600,6 +631,146 @@ class IrTypeDescriptorsKept {
 		initializersKept = false;
 		initializersDescriptors = null;
 		keptInitializers = [];
+		uncalledKept = false;
+		uncalledOwners = [];
+		uncalledNativesIn = [];
+		uncalledFunctionsIn = [];
+		uncalledNativesOut = [];
+		unreadKept = false;
+		unreadHadDrops = false;
+		unreadFunctionsIn = [];
+		unreadOutIndex = [];
+		unreadOut = [];
+	}
+
+	static function startsWithAny(name:String, prefixes:Array<String>):Bool {
+		for (prefix in prefixes)
+			if (StringTools.startsWith(name, prefix))
+				return true;
+		return false;
+	}
+
+	static function sameNativeSignatures(left:Array<IrNative>, right:Array<IrNative>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i].name != right[i].name || left[i].symbol != right[i].symbol)
+				return false;
+		return true;
+	}
+
+	public function withoutUncalled(natives:Array<IrNative>, functions:Array<IrFunction>,
+			references:IrFunction->IrStaticReferences, checks:Bool):Array<IrNative> {
+		if (!IrTypeDescriptors.hasGeneratedNatives(natives))
+			return natives;
+		if (uncalledKept && uncalledFunctionsIn.length == functions.length
+			&& sameNativeSignatures(uncalledNativesIn, natives)) {
+			var hit = true;
+			for (i in 0...functions.length)
+				if (functions[i] != uncalledFunctionsIn[i]
+					&& (startsWithAny(functions[i].name, uncalledOwners)
+					|| startsWithAny(uncalledFunctionsIn[i].name, uncalledOwners))) {
+					hit = false;
+					break;
+				}
+			if (hit) {
+				if (checks) {
+					var fresh = IrTypeDescriptors.withoutUncalledWith(natives, functions, references);
+					if (!sameNativeSignatures(fresh, uncalledNativesOut))
+						throw new InternalError("--check-reuse: the kept uncalled native filter differs from fresh");
+					return fresh;
+				}
+				return uncalledNativesOut.copy();
+			}
+		}
+		var out = IrTypeDescriptors.withoutUncalledWith(natives, functions, references);
+		if (!checks) {
+			var owners:Array<String> = [];
+			for (native in natives)
+				if (IrTypeDescriptors.isGeneratedSymbol(native.symbol)) {
+					var owner = native.name.substr(0, native.name.lastIndexOf(".") + 1);
+					if (owners.indexOf(owner) < 0)
+						owners.push(owner);
+				}
+			uncalledOwners = owners;
+			uncalledNativesIn = natives;
+			uncalledFunctionsIn = functions.copy();
+			uncalledNativesOut = out.copy();
+			uncalledKept = true;
+		}
+		return out;
+	}
+
+	public function withoutUnreadParameters(natives:Array<IrNative>, functions:Array<IrFunction>,
+			checks:Bool):Array<IrFunction> {
+		if (IrTypeDescriptors.hasEnumParametersNative(natives))
+			return functions;
+		if (unreadKept && unreadFunctionsIn.length == functions.length) {
+			var dirty:Null<Array<Int>> = null;
+			var hit = true;
+			for (i in 0...functions.length)
+				if (functions[i] != unreadFunctionsIn[i]) {
+					var drop = IrTypeDescriptors.isUnreadParameter(functions[i]);
+					if (drop != (unreadOutIndex[i] < 0)) {
+						hit = false;
+						break;
+					}
+					if (!drop) {
+						if (dirty == null)
+							dirty = [i];
+						else
+							dirty.push(i);
+					}
+				}
+			if (hit) {
+				var reused:Array<IrFunction>;
+				if (!unreadHadDrops)
+					reused = functions;
+				else if (dirty == null)
+					reused = unreadOut.copy();
+				else {
+					reused = unreadOut.copy();
+					for (i in dirty)
+						reused[unreadOutIndex[i]] = functions[i];
+				}
+				if (checks) {
+					var fresh = IrTypeDescriptors.withoutUnreadParameters(natives, functions);
+					if (!sameFunctions(fresh, reused))
+						throw new InternalError("--check-reuse: the kept unread parameter filter differs from fresh");
+					return fresh;
+				}
+				return reused;
+			}
+		}
+		var out = IrTypeDescriptors.withoutUnreadParameters(natives, functions);
+		if (!checks) {
+			var hadDrops = out != functions;
+			var map:Array<Int> = [];
+			if (hadDrops) {
+				map.resize(functions.length);
+				var outPos = 0;
+				for (i in 0...functions.length) {
+					if (outPos < out.length && functions[i] == out[outPos]) {
+						map[i] = outPos;
+						outPos++;
+					} else {
+						map[i] = -1;
+					}
+				}
+			} else {
+				map.resize(functions.length);
+				for (i in 0...functions.length)
+					map[i] = i;
+			}
+			unreadHadDrops = hadDrops;
+			unreadFunctionsIn = functions.copy();
+			unreadOutIndex = map;
+			unreadOut = hadDrops ? out.copy() : [];
+			unreadKept = true;
+		}
+		return out;
 	}
 
 	static function findNative(natives:Array<IrNative>, symbol:String):Null<IrNative> {
@@ -716,8 +887,10 @@ class IrTypeDescriptorsKept {
 			}
 			var fnIndex = 0;
 			for (fn in programFunctions)
-				switch [fn.provides, fn.arguments.length == 1 ? fn.arguments[0].type : null] {
-					case [Serves(_, operation), Enum(_)] if (IrProviders.base(operation) == ReflectParameters):
+				switch fn.provides {
+					case Serves(_, operation) if (fn.arguments.length == 1
+						&& fn.arguments[0].type.match(Enum(_))
+						&& IrProviders.base(operation) == ReflectParameters):
 						if (fnIndex >= reflectParamFns.length || reflectParamFns[fnIndex] != fn)
 							return false;
 						fnIndex++;
@@ -795,8 +968,10 @@ class IrTypeDescriptorsKept {
 				enumLayoutHasParams.push(hasParams);
 			}
 			for (fn in programFunctions)
-				switch [fn.provides, fn.arguments.length == 1 ? fn.arguments[0].type : null] {
-					case [Serves(_, operation), Enum(_)] if (IrProviders.base(operation) == ReflectParameters):
+				switch fn.provides {
+					case Serves(_, operation) if (fn.arguments.length == 1
+						&& fn.arguments[0].type.match(Enum(_))
+						&& IrProviders.base(operation) == ReflectParameters):
 						reflectParamFns.push(fn);
 					default:
 				}

@@ -72,9 +72,9 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	static final NO_KEYS:Array<String> = [];
 
 	final program:IrProgram;
-	final objects:Map<String, IrObject>;
-	final inlineEnums:Map<String, String> = [];
-	final layouts:IrInlineValueLayout;
+	var objectsCache:Null<Map<String, IrObject>> = null;
+	var inlineEnumsCache:Null<Map<String, String>> = null;
+	var layoutsCache:Null<IrInlineValueLayout> = null;
 	final candidates:Map<String, IrType> = [];
 	var keptChoice = false;
 	final excluded:Map<String, Bool> = [];
@@ -125,11 +125,49 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		this.program = program;
 		this.stageMemos = stageMemos;
 		this.scratch = scratch;
-		objects = IrProgramIndex.of(program).objectsByName();
-		for (declaration in program.enums)
-			if (declaration.inlineStorage != null)
-				inlineEnums.set(declaration.inlineStorage, declaration.name);
-		layouts = new IrInlineValueLayout(IrObjectTable.of(objects));
+	}
+
+	inline function objectsMap():Map<String, IrObject> {
+		var known = objectsCache;
+		if (known == null)
+			objectsCache = known = IrProgramIndex.of(program).objectsByName();
+		return known;
+	}
+
+	inline function inlineEnumMap():Map<String, String> {
+		var known = inlineEnumsCache;
+		if (known == null) {
+			known = [];
+			for (declaration in program.enums)
+				if (declaration.inlineStorage != null)
+					known.set(declaration.inlineStorage, declaration.name);
+			inlineEnumsCache = known;
+		}
+		return known;
+	}
+
+	inline function layoutsTable():IrInlineValueLayout {
+		var known = layoutsCache;
+		if (known == null)
+			layoutsCache = known = new IrInlineValueLayout(IrObjectTable.of(objectsMap()));
+		return known;
+	}
+
+	override public function prepareParallel():Void {
+		if (!Maps.isEmpty(candidates)) {
+			objectsMap();
+			inlineEnumMap();
+			layoutsTable();
+		}
+		var total = IrTypeIds.given();
+		if (functionKeys.length < total)
+			functionKeys.resize(total);
+		for (id in 0...total)
+			if (functionKeys[id] == null) {
+				var found:Array<String> = [];
+				addFunctionKeys(IrTypeIds.type(id), found);
+				functionKeys[id] = found.length == 0 ? NO_KEYS : found;
+			}
 	}
 
 	/** `fn`'s body, encoded when it has none; in a compile that keeps no session its objects go. */
@@ -151,22 +189,10 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	override public function readsFactValues():Bool
 		return false;
 
-	override public function prepareParallel():Void {
-		var total = IrTypeIds.given();
-		if (functionKeys.length < total)
-			functionKeys.resize(total);
-		for (id in 0...total)
-			if (functionKeys[id] == null) {
-				var found:Array<String> = [];
-				addFunctionKeys(IrTypeIds.type(id), found);
-				functionKeys[id] = found.length == 0 ? NO_KEYS : found;
-			}
-	}
-
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var sameTables = stage.sameTables(program);
-		return keptChoice && sameTables;
+		return keptChoice && sameTables && !summariesChanged && !signaturesChanged;
 	}
 
 	override public function usesParallelIndex():Bool
@@ -260,7 +286,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	override public function fact(kind:Int, key:String):Int {
 		if (kind == INLINE_ENUM) {
-			var name = inlineEnums.get(key);
+			var name = inlineEnumMap().get(key);
 			return name == null ? 0 : intern(name);
 		}
 		var type = candidates.get(key);
@@ -448,52 +474,105 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		// Rewriting an adapter can ask for more.
 		while (generatedIndex < erasedCalls.length)
 			generated.push(erasedCall(erasedCalls[generatedIndex++]));
-		var mappedObjects:Array<IrObject> = [for (object in program.objects)
-			{
-				name: object.name,
-				isValue: object.isValue,
-				nativeLayout: object.nativeLayout,
-				base: object.base,
-				interfaces: object.interfaces,
-				fields: [for (field in object.fields)
-					{
-						name: field.name,
-						type: mapType(field.type),
-						nativeLayout: field.nativeLayout
-					}],
-				methods: object.methods
-			}];
-		for (object in generatedObjects)
-			mappedObjects.push(object);
-		program.objects = mappedObjects;
-		program.interfaces = [for (interfaceDecl in program.interfaces)
-			{
-				name: interfaceDecl.name,
-				bases: interfaceDecl.bases,
-				methods: [for (method in interfaceDecl.methods)
-					{
-						name: method.name,
-						arguments: [for (argument in method.arguments) mapType(argument)],
-						result: mapType(method.result)
-					}]
-			}];
-		program.enums = [for (entry in program.enums)
-			{
-				name: entry.name,
-				isRecursive: entry.isRecursive,
-				inlineStorage: entry.inlineStorage,
-				cases: [for (item in entry.cases)
-					{
-						name: item.name, params: [for (type in item.params) mapType(type)]
-					}]
-			}];
-		program.staticFields = [for (field in program.staticFields)
-			{
-				name: field.name, type: mapType(IrTypeTools.valueType(field.type))
-			}];
+		var memos = stageMemos,
+			cache = memos != null && !memos.checks ? memos.scalarClosuresTableCache : null;
+		var reusedTables = cache != null
+			&& memos != null
+			&& cache.rollbacks == memos.database.rollbacks
+			&& sameCandidateSet(cache.candidateKeys, candidates)
+			&& compiler.ir.model.IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
+			&& compiler.ir.model.IrDeclarationEquality.sameInterfaces(cache.interfacesIn, program.interfaces)
+			&& compiler.ir.model.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)
+			&& compiler.ir.model.IrDeclarationEquality.sameStaticFields(cache.staticsIn, program.staticFields)
+			&& compiler.ir.model.IrDeclarationEquality.sameObjects(cache.generatedObjectsIn, generatedObjects);
+		if (reusedTables && cache != null) {
+			program.objects = cache.objectsOut;
+			program.interfaces = cache.interfacesOut;
+			program.enums = cache.enumsOut;
+			program.staticFields = cache.staticsOut;
+			IrProgramIndex.of(program).adopt(cache.outputIndex);
+		} else {
+			var objectsInCopy = memos != null && !memos.checks ? program.objects.copy() : null,
+				interfacesInCopy = memos != null && !memos.checks ? program.interfaces.copy() : null,
+				enumsInCopy = memos != null && !memos.checks ? program.enums.copy() : null,
+				staticsInCopy = memos != null && !memos.checks ? program.staticFields.copy() : null,
+				generatedInCopy = memos != null && !memos.checks ? generatedObjects.copy() : null;
+			var mappedObjects:Array<IrObject> = [for (object in program.objects)
+				{
+					name: object.name,
+					isValue: object.isValue,
+					nativeLayout: object.nativeLayout,
+					base: object.base,
+					interfaces: object.interfaces,
+					fields: [for (field in object.fields)
+						{
+							name: field.name,
+							type: mapType(field.type),
+							nativeLayout: field.nativeLayout
+						}],
+					methods: object.methods
+				}];
+			for (object in generatedObjects)
+				mappedObjects.push(object);
+			program.objects = mappedObjects;
+			program.interfaces = [for (interfaceDecl in program.interfaces)
+				{
+					name: interfaceDecl.name,
+					bases: interfaceDecl.bases,
+					methods: [for (method in interfaceDecl.methods)
+						{
+							name: method.name,
+							arguments: [for (argument in method.arguments) mapType(argument)],
+							result: mapType(method.result)
+						}]
+				}];
+			program.enums = [for (entry in program.enums)
+				{
+					name: entry.name,
+					isRecursive: entry.isRecursive,
+					inlineStorage: entry.inlineStorage,
+					cases: [for (item in entry.cases)
+						{
+							name: item.name, params: [for (type in item.params) mapType(type)]
+						}]
+				}];
+			program.staticFields = [for (field in program.staticFields)
+				{
+					name: field.name, type: mapType(IrTypeTools.valueType(field.type))
+				}];
+			if (memos != null && !memos.checks && objectsInCopy != null && interfacesInCopy != null
+				&& enumsInCopy != null && staticsInCopy != null && generatedInCopy != null) {
+				var candidateKeys = [for (k in candidates.keys()) k];
+				candidateKeys.sort(Reflect.compare);
+				var outIndex = IrProgramIndex.of(program);
+				outIndex.objectsByName();
+				outIndex.interfacesByName();
+				memos.scalarClosuresTableCache = {
+					rollbacks: memos.database.rollbacks,
+					candidateKeys: candidateKeys,
+					objectsIn: objectsInCopy,
+					interfacesIn: interfacesInCopy,
+					enumsIn: enumsInCopy,
+					staticsIn: staticsInCopy,
+					generatedObjectsIn: generatedInCopy,
+					objectsOut: program.objects,
+					interfacesOut: program.interfaces,
+					enumsOut: program.enums,
+					staticsOut: program.staticFields,
+					outputIndex: outIndex
+				};
+			}
+		}
 		// The adapters' interface boxes and checked casts are derived from each adapter's version, so a kept adapter keeps them.
 		generated = IrValueInterfaceBoxes.rewriteDerived(BOX_STAGE, generated.concat(generatedMakers),
-			IrProgramIndex.of(program), rewritten, stageMemos, scratch.bodyBuilder, program.createdClasses);
+			IrProgramIndex.of(program), rewritten, stageMemos, scratch.bodyBuilder, program.createdClasses, made -> {
+				if (made.length > 0) {
+					var next = program.objects.copy();
+					for (box in made)
+						next.push(box);
+					program.objects = next;
+				}
+			});
 		generated = IrCheckedDynamicCasts.rewriteBodies(CAST_STAGE, generated, IrProgramIndex.of(program), false,
 			rewritten,
 			false,
@@ -519,6 +598,18 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		return result;
 	}
 
+	static function sameCandidateSet(left:Array<String>, right:Map<String, IrType>):Bool {
+		var count = 0;
+		for (_ in right.keys())
+			count++;
+		if (count != left.length)
+			return false;
+		for (name in left)
+			if (!right.exists(name))
+				return false;
+		return true;
+	}
+
 	/** An ordinary function can still need a boundary bridge for scalar callback arguments/results. */
 	function needsBoundaryAdapter(type:IrType):Bool
 		return switch type {
@@ -530,7 +621,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	function inlineEnum(type:IrType, reader:compiler.ir.reuse.IrFactReader):Null<String>
 		return switch type {
-			case Obj(name): reader.read(INLINE_ENUM, name) == 0 ? null : inlineEnums.get(name);
+			case Obj(name): reader.read(INLINE_ENUM, name) == 0 ? null : inlineEnumMap().get(name);
 			default: null;
 		};
 
@@ -1183,19 +1274,19 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	function isValue(type:IrType):Bool
 		return switch type {
 			case Obj(name):
-				var object = objects.get(name);
+				var object = objectsMap().get(name);
 				object != null && object.isValue;
 			default: false;
 		};
 
 	function slots(type:IrType):Array<IrInlineValueSlot>
-		return layouts.slots(type);
+		return layoutsTable().slots(type);
 
 	function fieldOf(type:IrType, name:String):IrObjectField {
 		var objectName = switch type {
 			case Obj(value): value;
 			default: throw new InternalError("Invalid scalar closure field owner");
-		}, object = objects.get(objectName);
+		}, object = objectsMap().get(objectName);
 		if (object != null)
 			for (field in object.fields)
 				if (field.name == name)

@@ -138,9 +138,19 @@ class IrEnumEscapeReach {
 			};
 		});
 
+	static final EMPTY_INTS:Array<Int> = [];
+	static final EMPTY_STORES:Array<Array<Int>> = [EMPTY_INTS, EMPTY_INTS];
+
+	/** Whether two functions produce identical closure and map-store contributions without recording memo reads. */
+	public static function sameFunctionStores(left:IrFunction, right:IrFunction):Bool
+		return left == right || sameStores(storesOf(left), storesOf(right));
+
 	/** What `fn` gives the reach. */
 	static function storesOf(fn:IrFunction):Array<Array<Int>> {
-		var closures:Array<Int> = [], maps:Array<Int> = [], body = fn.encodedBody();
+		var body = fn.encodedBody();
+		if (!body.mayContain(IrOpcode.InstanceClosure) && !body.mayContain(IrOpcode.Call))
+			return EMPTY_STORES;
+		var closures:Array<Int> = [], maps:Array<Int> = [];
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

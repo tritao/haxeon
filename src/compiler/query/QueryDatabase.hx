@@ -47,6 +47,9 @@ class QueryDatabase {
 	/** The last commit (`commit`), which a state taken from a build keeps to return to (`rollBack`). */
 	public var lastCommit(default, null) = 0;
 
+	/** Number of rollbacks performed on this database. */
+	public var rollbacks(default, null) = 0;
+
 	/** The oldest commit `rollBack` can return to (`keepRollbackTo`). */
 	var rollbackFloor = 0;
 
@@ -165,6 +168,7 @@ class QueryDatabase {
 		}
 		if (!undone)
 			return;
+		rollbacks++;
 		revision++;
 		for (kind in kinds)
 			kind.forgetComputedAfter(since);

@@ -19,6 +19,13 @@ import compiler.types.TypedAst.TypedAnonymous;
  * The walk makes the uses when it first meets something to register, so types that reach nothing (most of them) give null and
  * cost no allocation.
  */
+typedef ReflectedEnumUse = {
+	final type:CompilerType;
+	final span:compiler.core.Source.SourceSpan;
+	final bareEnumId:Int;
+	final reflectiveName:String;
+}
+
 class ProgramTypeUses {
 	/** The typed object a declaration's uses were made of: a function, the natives, or a class's fields. */
 	public var source(default, null):Any = null;
@@ -37,6 +44,23 @@ class ProgramTypeUses {
 
 	var waitingEnums:Null<Array<CompilerType>> = null;
 
+	/** Whether these types reach any `Enum` nominal (used to skip full field reflection walks when none is present). */
+	public var hasReflectedEnums(default, null) = false;
+
+	/**
+	 * Cached deduplicated enum reflections discovered while walking `classDecl.fields` or `typedNatives`, populated
+	 * lazily on first reflection walk while `settled` holds.
+	 */
+	public var cachedReflected(default, null):Null<Array<ReflectedEnumUse>> = null;
+
+	/** True once `cachedReflected` has been populated for this uses record. */
+	public var cachedReflectedReady(default, null) = false;
+
+	public function setCachedReflected(entries:Null<Array<ReflectedEnumUse>>):Void {
+		cachedReflected = entries;
+		cachedReflectedReady = true;
+	}
+
 	/**
 	 * Whether these are a function of the types alone, which a later build may keep: none of the types holds a type variable or an
 	 * open structure, which typing settles later.
@@ -51,9 +75,23 @@ class ProgramTypeUses {
 	 */
 	public static function add(session:TypingSession, uses:Null<ProgramTypeUses>,
 			type:CompilerType):Null<ProgramTypeUses> {
-		// Most declared types are bare, and every kept declaration without uses has its types walked again each build.
-		if (bare(type))
-			return uses;
+		// Most declared types are bare non-enums, and every kept declaration without uses has its types walked again each build.
+		switch type {
+			case TInstance(NominalKind.Enum, _, arguments):
+				var into = uses ?? new ProgramTypeUses();
+				uses = into;
+				into.hasReflectedEnums = true;
+				if (arguments.length == 0)
+					return uses;
+			default:
+				if (bare(type))
+					return uses;
+				if ((uses == null || !uses.hasReflectedEnums) && mentionsEnum(type, null)) {
+					var into = uses ?? new ProgramTypeUses();
+					uses = into;
+					into.hasReflectedEnums = true;
+				}
+		}
 		if (Monomorphs.contains(type) || session.monomorphs.mentionsOpen(type)) {
 			var into = uses ?? new ProgramTypeUses();
 			uses = into;
@@ -64,6 +102,44 @@ class ProgramTypeUses {
 		// Owners are explored once per type.
 		return addOwners(session, uses, type, null);
 	}
+
+	static function mentionsEnum(type:CompilerType, seen:Null<Array<Array<AnonymousField>>>):Bool
+		return switch type {
+			case TInstance(NominalKind.Enum, _, _): true;
+			case TInstance(_, _, arguments):
+				for (argument in arguments)
+					if (mentionsEnum(argument, seen))
+						return true;
+				false;
+			case TAbstract(_, arguments, representation):
+				for (argument in arguments)
+					if (mentionsEnum(argument, seen))
+						return true;
+				mentionsEnum(representation, seen);
+			case TNullable(element), TArray(element), TIterator(element):
+				mentionsEnum(element, seen);
+			case TMap(key, value):
+				mentionsEnum(key, seen) || mentionsEnum(value, seen);
+			case TFunction(arguments, result, _):
+				for (argument in arguments)
+					if (mentionsEnum(argument, seen))
+						return true;
+				mentionsEnum(result, seen);
+			case TAnonymous(_, fields):
+				var visited = seen == null ? [] : seen;
+				if (visited.indexOf(fields) >= 0)
+					return false;
+				visited.push(fields);
+				var found = false;
+				for (field in fields)
+					if (mentionsEnum(field.type, visited)) {
+						found = true;
+						break;
+					}
+				visited.pop();
+				found;
+			default: false;
+		};
 
 	/** Whether `type` holds nothing a registry takes: no structure, type argument, container or function, nor a type variable. */
 	static function bare(type:CompilerType):Bool
@@ -98,15 +174,22 @@ class ProgramTypeUses {
 		return this;
 	}
 
+	/** Whether these uses name no structure, enum, owner or deferred type variable. */
+	public inline function isEmpty():Bool
+		return structures == null && enumNames == null && owners == null && waitingStructures == null
+			&& waitingEnums == null;
+
 	/** `--check-reuse`: whether `other`, made afresh of the same source, names what these do, in the same order. */
 	public static function same(left:Null<ProgramTypeUses>, right:Null<ProgramTypeUses>):Bool {
-		if (left == null || right == null)
-			return left == right;
-		return sameNames([for (structure in left.structures ?? []) structure.name],
-			[for (structure in right.structures ?? []) structure.name])
-			&& sameNames(left.enumNames ?? [], right.enumNames ?? [])
-			&& sameNames([for (type in left.owners ?? []) compiler.semantic.SemanticSignature.type(type)],
-			[for (type in right.owners ?? []) compiler.semantic.SemanticSignature.type(type)]);
+		var leftEmpty = left == null || left.isEmpty(), rightEmpty = right == null || right.isEmpty();
+		if (leftEmpty || rightEmpty)
+			return leftEmpty == rightEmpty;
+		var knownLeft:ProgramTypeUses = cast left, knownRight:ProgramTypeUses = cast right;
+		return sameNames([for (structure in knownLeft.structures ?? []) structure.name],
+			[for (structure in knownRight.structures ?? []) structure.name])
+			&& sameNames(knownLeft.enumNames ?? [], knownRight.enumNames ?? [])
+			&& sameNames([for (type in knownLeft.owners ?? []) compiler.semantic.SemanticSignature.type(type)],
+			[for (type in knownRight.owners ?? []) compiler.semantic.SemanticSignature.type(type)]);
 	}
 
 	static function sameNames(left:Array<String>, right:Array<String>):Bool {
@@ -120,6 +203,8 @@ class ProgramTypeUses {
 
 	/** Registers all of the uses with `session`; `origin` is what a map's owner is recorded as a runtime dependency of. */
 	public function register(session:TypingSession, origin:Null<String>):Void {
+		if (isEmpty())
+			return;
 		registerStructures(session);
 		registerEnums(session);
 		var owners = this.owners;

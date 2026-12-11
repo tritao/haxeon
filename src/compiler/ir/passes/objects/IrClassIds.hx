@@ -115,9 +115,10 @@ class IrClassIds {
 				classes++;
 				if (parents.get(object.name) != (object.base ?? ""))
 					return false;
-				if (numbered(object.name) != state.ids.exists(object.name))
+				var hasId = state.ids.exists(object.name);
+				if (numbered(object.name) != hasId)
 					return false;
-				if (state.ids.exists(object.name))
+				if (hasId)
 					kept++;
 			}
 		return classes == Lambda.count(parents) && kept == state.next;

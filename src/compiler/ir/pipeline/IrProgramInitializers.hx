@@ -35,7 +35,14 @@ class IrProgramInitializers {
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
 			checks:Bool = false,
-			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept):Array<IrFunction> {
+			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept,
+			flipped:Bool = false):Array<IrFunction> {
+		var ordered = kept != null ? kept.orderedClassesOf(typed.classes, classOrder,
+			() -> orderedClasses(typed.classes, classOrder)) : orderedClasses(typed.classes, classOrder);
+		var refFn = references ?? StaticInitializationOrder.IrStaticReferences.of;
+		var canFullReuse = kept != null && kept.fullHolds(ordered, program, descriptors, refFn, flipped);
+		if (canFullReuse && kept != null && !checks)
+			return kept.reuseFull(ordered, warnings);
 		function made(key:String, from:Array<compiler.types.TypedAst.TypedField>, make:() -> IrFunction):IrFunction
 			return generated == null ? make() : generated(key, from, make);
 		function assign(classDecl:compiler.types.TypedAst.TypedClass,
@@ -53,15 +60,16 @@ class IrProgramInitializers {
 					probes.set(global, made(probe, [field],
 						() -> initializerFunction(generator, probe, [assign(classDecl, field)], field.span)));
 				}
-		var ordered = orderedClasses(typed.classes, classOrder),
-			classes:Array<compiler.types.TypedAst.TypedClass> = [],
+		var classes:Array<compiler.types.TypedAst.TypedClass> = [],
 			loops:Array<compiler.types.TypedAst.TypedClass> = [],
-			inits:Array<IrFunction> = [];
+			inits:Array<IrFunction> = [],
+			walked:Map<String, Bool> = [];
 		function work():Void {
 			var defined = new IrFunctionIndex("static-initialization", program, column),
-				initialization = StaticInitializationOrder.of(ordered, probes, defined, references);
+				initialization = StaticInitializationOrder.ofWalk(ordered, probes, defined, references);
 			classes = initialization.order;
 			loops = initialization.loops;
+			walked = initialization.walked;
 			inits = [];
 			for (classDecl in classes) {
 				var init = defined.get(StaticInitializationOrder.initFunction(classDecl.name));
@@ -110,8 +118,13 @@ class IrProgramInitializers {
 				checks) : compiler.ir.passes.objects.IrTypeDescriptors.initializers(descriptors);
 			functions = descriptorInits.concat(functions);
 		}
-		if (statements.length == 0 && inits.length == 0 && functions.length == 0)
+		if (statements.length == 0 && inits.length == 0 && functions.length == 0) {
+			if (canFullReuse && checks && kept != null)
+				kept.checkFull([]);
+			else if (!checks && !flipped && kept != null)
+				kept.keepFull(ordered, program, walked, descriptors, loops, []);
 			return [];
+		}
 		var bindingCount = functions.length;
 		for (offset in 0...Std.int((statements.length + 7) / 8)) {
 			var start = offset * 8, name = "__init$part" + offset;
@@ -127,6 +140,10 @@ class IrProgramInitializers {
 			bindings.call(name, [], Void);
 		bindings.returnValue(bindings.constVoid());
 		functions.unshift(bindings.finish("__init", Void, Ordinary));
+		if (canFullReuse && checks && kept != null)
+			kept.checkFull(functions);
+		else if (!checks && !flipped && kept != null)
+			kept.keepFull(ordered, program, walked, descriptors, loops, functions);
 		return functions;
 	}
 

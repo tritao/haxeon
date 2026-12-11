@@ -252,19 +252,104 @@ class IrInterfaceDispatch {
 	 * an entry with few classes is spliced into its call sites (`SPLICED_TARGETS`); a live build keeps every entry one function, which a
 	 * patch replaces without touching its callers.
 	 */
+	static function sameInterfaceListExact(left:Array<IrInterface>, right:Array<IrInterface>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i] != right[i] && !compiler.ir.model.IrDeclarationEquality.sameInterface(left[i], right[i]))
+				return false;
+		return true;
+	}
+
+	static function sameStringList(left:haxe.ds.ReadOnlyArray<String>, right:haxe.ds.ReadOnlyArray<String>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i] != right[i])
+				return false;
+		return true;
+	}
+
 	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex,
 			classIdState:IrClassIdState,
 			foreignObjects:Bool, spliced:Bool, ?stageMemos:compiler.ir.reuse.IrStageMemos,
 			?builder:IrBodyBuilder):Void {
 		var classIds = classIdState.ids, idsProveClasses = classIdState.ofProgram;
-		var asked = requests(functions, stageMemos);
-		if (asked.length == 0)
+		var memos = stageMemos;
+		var cache = memos != null && !memos.checks ? memos.interfaceDispatchCache : null;
+		if (cache != null && memos != null
+			&& cache.rollbacks == memos.database.rollbacks
+			&& cache.ofProgram == idsProveClasses
+			&& cache.classIds == classIds
+			&& cache.foreignObjects == foreignObjects
+			&& cache.spliced == spliced
+			&& cache.functionsIn.length == functions.length
+			&& sameInterfaceListExact(cache.interfaces, declarations.interfaces())
+			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objects, declarations.objects())) {
+			var ok = true;
+			for (i in 0...functions.length) {
+				var fn = functions[i], prev = cache.functionsIn[i];
+				if (fn != prev) {
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()
+						|| isEntry(fn.name)
+						|| isEntry(prev.name)
+						|| !compiler.ir.reuse.IrWalkTables.sameSignature(fn, prev)
+						|| !sameStringList(readRequests(fn), readRequests(prev))) {
+						ok = false;
+						break;
+					}
+				}
+			}
+			if (ok) {
+				if (cache.asked.length == 0)
+					return;
+				var plansKind = PLANS.of(memos);
+				var derivedKind = memos.sharedStage("ir-derived", true).functions;
+				var db = memos.database;
+				for (slot in cache.planSlots)
+					plansKind.hold(db, slot);
+				for (slot in cache.derivedSlots)
+					derivedKind.hold(db, slot);
+				memos.stageFacts.markStageLive(db, "interface-dispatch:helpers");
+				var madeEntries = cache.madeEntries, entryPositions = cache.positions;
+				for (i in 0...madeEntries.length) {
+					var pos = entryPositions[i];
+					if (pos < 0)
+						functions.push(madeEntries[i]);
+					else
+						functions[pos] = madeEntries[i];
+				}
+				return;
+			}
+		}
+		var asked = requests(functions, memos);
+		if (asked.length == 0) {
+			if (memos != null && !memos.checks)
+				memos.interfaceDispatchCache = {
+					rollbacks: memos.database.rollbacks,
+					asked: asked,
+					objects: declarations.objects().copy(),
+					interfaces: declarations.interfaces().copy(),
+					classIds: classIds,
+					ofProgram: idsProveClasses,
+					foreignObjects: foreignObjects,
+					spliced: spliced,
+					functionsIn: functions.copy(),
+					madeEntries: [],
+					positions: [],
+					planSlots: [],
+					derivedSlots: []
+				};
 			return;
-		var helpers = new compiler.ir.pipeline.IrDerivedHelpers("interface-dispatch", stageMemos, builder),
+		}
+		var cacheInput = memos != null && !memos.checks ? functions.copy() : null;
+		var helpers = new compiler.ir.pipeline.IrDerivedHelpers("interface-dispatch", memos, builder),
 			byName = declarations.objectsByName(),
 			byInterface = declarations.interfacesByName(),
 			byFunction = new IrFunctionIndex("interface-dispatch", functions,
-				stageMemos == null ? null : stageMemos.functions),
+				memos == null ? null : memos.functions),
 			positions:Null<Map<String, Int>> = null;
 		for (index in 0...functions.length)
 			if (isEntry(functions[index].name)) {
@@ -272,13 +357,18 @@ class IrInterfaceDispatch {
 					positions = [];
 				positions.set(functions[index].name, index);
 			}
-		var kept = stageMemos == null ? null : PLANS.of(stageMemos),
-			database = stageMemos == null ? null : stageMemos.database,
+		var kept = memos == null ? null : PLANS.of(memos),
+			database = memos == null ? null : memos.database,
+			derivedQueries = memos == null ? null : memos.sharedStage("ir-derived", true),
 			currentPlanText = "";
+		var cacheEntries:Null<Array<IrFunction>> = cacheInput != null ? [] : null;
+		var cachePositions:Null<Array<Int>> = cacheInput != null ? [] : null;
+		var cachePlanSlots:Null<Array<Int>> = cacheInput != null ? [] : null;
+		var cacheDerivedSlots:Null<Array<Int>> = cacheInput != null ? [] : null;
 		helpers.print = (_, _) -> currentPlanText;
 		for (name in asked) {
 			// Last build's plan, while what it is made of holds (`IrInterfaceDispatchPlan.holds`): a body edit plans nothing again.
-			var key = IrSymbol.of(name).functionKey(), plan = kept == null ? null : kept.kept(key);
+			var symbolKey = IrSymbol.of(name).functionKey(), plan = kept == null ? null : kept.kept(symbolKey);
 			if (plan == null || !plan.holds(byInterface, declarations, byName, byFunction, classIds)) {
 				var parsed = parse(name),
 					signature = contractOf(parsed.owner, parsed.method, parsed.isClass, declarations, byInterface,
@@ -296,8 +386,11 @@ class IrInterfaceDispatch {
 					[for (object in named) kindOf(byName, object)], planText(known, targets, named, byName));
 			}
 			// A plan no build asks for goes with the kind's sweep.
-			if (kept != null && database != null)
-				plan = kept.put(database, key, plan);
+			if (kept != null && database != null) {
+				plan = kept.put(database, symbolKey, plan);
+				if (cachePlanSlots != null)
+					cachePlanSlots.push(kept.slotFor(symbolKey));
+			}
 			var current:IrInterfaceDispatchPlan = plan;
 			currentPlanText = foreignObjects ? "foreign " + current.text : current.text;
 			var made = helpers.make(name, reader -> {
@@ -305,12 +398,36 @@ class IrInterfaceDispatch {
 				return entryOf(name, current.owner, current.method, current.isClass, current.signature, current.targets,
 					byName, foreignObjects, spliced, idsProveClasses);
 			});
+			if (derivedQueries != null && cacheDerivedSlots != null)
+				cacheDerivedSlots.push(derivedQueries.functions.slotFor(derivedQueries.sharedKey("interface-dispatch",
+					symbolKey)));
 			var position = positions == null ? null : positions.get(name);
+			if (cacheEntries != null && cachePositions != null) {
+				cacheEntries.push(made);
+				cachePositions.push(position == null ? -1 : position);
+			}
 			if (position == null)
 				functions.push(made);
 			else
 				functions[position] = made;
 		}
+		if (memos != null && cacheInput != null && cacheEntries != null && cachePositions != null
+			&& cachePlanSlots != null && cacheDerivedSlots != null)
+			memos.interfaceDispatchCache = {
+				rollbacks: memos.database.rollbacks,
+				asked: asked,
+				objects: declarations.objects().copy(),
+				interfaces: declarations.interfaces().copy(),
+				classIds: classIds,
+				ofProgram: idsProveClasses,
+				foreignObjects: foreignObjects,
+				spliced: spliced,
+				functionsIn: cacheInput,
+				madeEntries: cacheEntries,
+				positions: cachePositions,
+				planSlots: cachePlanSlots,
+				derivedSlots: cacheDerivedSlots
+			};
 	}
 
 	/** Whether `object` is undeclared (0), a value (1) or a reference (2) in `byName`: what a plan reads of each object it names. */
@@ -882,6 +999,7 @@ class IrInterfaceCalls extends IrFunctionPass {
 	final resolution:compiler.ir.analysis.IrMethodResolution;
 
 	public function new(declarations:IrProgramIndex, ?builder:IrBodyBuilder) {
+		this.declarations = declarations;
 		this.builder = builder;
 		objects = declarations.objectsByName();
 		resolution = compiler.ir.analysis.IrMethodResolution.of(declarations);
@@ -925,6 +1043,15 @@ class IrInterfaceCalls extends IrFunctionPass {
 
 	override public function appendsOnly():Bool
 		return true;
+
+	override public function rewrites():Null<Array<IrOpcode>>
+		return [IrOpcode.MethodCall];
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return stage.sameObjects(declarations.objects());
+
+	final declarations:IrProgramIndex;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		// A value the call carries, or an enum, which the inline enum storage decided after this may keep inline.

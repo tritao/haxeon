@@ -21,11 +21,18 @@ import compiler.ir.model.TypeKey;
  */
 @:nullSafety(Strict)
 class IrNullableScalarFields {
+	final objectList:Array<IrObject>;
 	final objects:Map<String, IrObject>;
 	final helpers:Map<String, IrFunction> = [];
 
-	public function new(declarations:IrProgramIndex)
+	public function new(declarations:IrProgramIndex) {
+		objectList = declarations.objects();
 		objects = declarations.objectsByName();
+	}
+
+	/** All program object declarations seen by this pass. */
+	public function objectsList():Array<IrObject>
+		return objectList;
 
 	/**
 	 * `functions` with their stores normalized, read as their bodies: a function that changes becomes its edited body, owned by
@@ -209,6 +216,19 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		return 0;
 	}
+
+	override public function hasPrepare():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return stage.sameObjects(fields.objectsList());
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {}

@@ -6,6 +6,7 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
@@ -19,6 +20,7 @@ import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.pipeline.IrProgramAssembler;
+import compiler.ir.reuse.IrWalkTables;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.verify.IrVerifier.IrValueArrayLanes;
 
@@ -288,11 +290,159 @@ class IrValueArrayProgramRewrite {
 			default: false;
 		};
 
+	static function isSensitiveArrayType(type:IrType, values:Map<String, Bool>, inlineEnums:Map<String, Bool>):Bool
+		return switch type {
+			case Array(element), Iterator(element):
+				(switch element {
+					case EnumTag(_): true;
+					case Enum(name): inlineEnums.exists(name);
+					case Obj(name), Nullable(Obj(name)): values.exists(name);
+					default: false;
+				}) || isSensitiveArrayType(element, values, inlineEnums);
+			case Nullable(inner):
+				isSensitiveArrayType(inner, values, inlineEnums);
+			case Function(arguments, result):
+				Lambda.exists(arguments, arg -> isSensitiveArrayType(arg, values, inlineEnums))
+					|| isSensitiveArrayType(result, values, inlineEnums);
+			default: false;
+		};
+
+	static function hasAnyTrackedArrayOrFactoryOrDynamic(fn:IrFunction, values:Map<String, Bool>,
+			inlineEnums:Map<String, Bool>, includeFactory:Bool = true):Bool {
+		var body = fn.encodedBody(),
+			arrayDyn = IrTypeIds.id(Array(Dyn)),
+			dyn = IrTypeIds.id(Dyn);
+		if (isSensitiveArrayType(IrTypeIds.type(body.result), values, inlineEnums))
+			return true;
+		for (index in 0...body.argumentCount())
+			if (isSensitiveArrayType(IrTypeIds.type(body.valueTypeId(body.argument(index))), values, inlineEnums))
+				return true;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var output = body.output(row);
+				if (output.exists()
+					&& isSensitiveArrayType(IrTypeIds.type(body.valueTypeId(output)), values, inlineEnums))
+					return true;
+				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.TypeValue
+					&& isSensitiveArrayType(IrTypeIds.type(body.aux(row)), values, inlineEnums))
+					return true;
+				if (opcode == IrOpcode.Call) {
+					var name = body.symbol(row).name;
+					if ((includeFactory && name == IrArrayFactory.NAME)
+						|| StringTools.startsWith(name, IrArrayFactory.EMPTY_PREFIX)
+						|| StringTools.startsWith(name, IrValueArrayElements.PREFIX))
+						return true;
+				}
+				if (dynamicViewKind(body, row, arrayDyn, dyn) != 0)
+					return true;
+				row = body.nextRow(row);
+			}
+		}
+		return false;
+	}
+
+	static function hasNativeNamed(natives:Array<IrNative>, name:String):Bool {
+		for (native in natives)
+			if (native.name == name)
+				return true;
+		return false;
+	}
+
 	public static function rewriteAll(program:IrProgram, pointerBits:Int, target:IrValueLaneTarget,
 			?scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
 		if (scratch == null)
 			scratch = new IrPassScratch();
 		var builder = scratch.bodyBuilder;
+		var canCache = stageMemos != null && !stageMemos.checks;
+		var cache = canCache && stageMemos != null ? stageMemos.valueArrayRewriteCache : null;
+		if (cache != null && stageMemos != null
+			&& cache.rollbacks == stageMemos.database.rollbacks
+			&& cache.pointerBits == pointerBits
+			&& cache.target == target
+			&& cache.functionsIn.length == program.functions.length
+			&& IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
+			&& IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)
+			&& IrDeclarationEquality.sameInterfaces(cache.interfacesIn, program.interfaces)
+			&& IrDeclarationEquality.sameStaticFields(cache.staticsIn, program.staticFields)
+			&& IrDeclarationEquality.sameNatives(cache.nativesIn, program.natives)) {
+			var ok = true,
+				dirty:Null<Array<{idx:Int, fnIn:IrFunction, fnOut:IrFunction}>> = null,
+				factoryId = IrSymbol.of(IrArrayFactory.NAME).id;
+			for (i in 0...program.functions.length) {
+				var fn = program.functions[i], prev = cache.functionsIn[i];
+				if (fn != prev) {
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()
+						|| cache.sensitiveNames.exists(fn.name)
+						|| !IrWalkTables.sameDeclaration(fn, prev)
+						|| hasAnyTrackedArrayOrFactoryOrDynamic(prev, cache.trackedValues, cache.trackedInlineEnums,
+						false)
+						|| hasAnyTrackedArrayOrFactoryOrDynamic(fn, cache.trackedValues, cache.trackedInlineEnums,
+						false)) {
+						ok = false;
+						break;
+					}
+					var lowered = fn, body = fn.encodedBody();
+					if (IrArrayFactory.requests(body, factoryId)) {
+						var edited = body.forEditing(builder);
+						if (IrArrayFactory.emit(edited, factoryId) && !cache.hasTypedRuntime) {
+							ok = false;
+							break;
+						}
+						lowered = IrFunction.ofOwnedBody(edited);
+					}
+					try {
+						cache.lanes.check(lowered);
+					} catch (_:InternalError) {
+						ok = false;
+						break;
+					}
+					if (lowered != fn)
+						lowered.freeze(builder);
+					if (dirty == null)
+						dirty = [];
+					dirty.push({idx: i, fnIn: fn, fnOut: lowered});
+				}
+			}
+			if (ok) {
+				var out = cache.functionsOut.copy();
+				if (dirty != null)
+					for (entry in dirty) {
+						cache.functionsIn[entry.idx] = entry.fnIn;
+						out[entry.idx] = entry.fnOut;
+						cache.functionsOut[entry.idx] = entry.fnOut;
+					}
+				var db = stageMemos.database;
+				if (cache.derivedSlots.length > 0) {
+					var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
+					for (slot in cache.derivedSlots)
+						derivedKind.hold(db, slot);
+				}
+				if (cache.addedSlots.length > 0) {
+					var addedKind = stageMemos.sharedStage("ir-added", true).functions;
+					for (slot in cache.addedSlots)
+						addedKind.hold(db, slot);
+				}
+				for (slot in cache.namedHelperSlots)
+					stageMemos.namedHelpers.holdSlot(slot);
+				for (spaceName in cache.stageSpaceNames)
+					stageMemos.stageFacts.markStageLive(db, spaceName);
+				program.functions = out;
+				program.natives = cache.nativesOut.copy();
+				program.staticFields = cache.staticsOut.copy();
+				return;
+			}
+		}
+		var cacheObjects = canCache ? program.objects.copy() : null,
+			cacheEnums = canCache ? program.enums.copy() : null,
+			cacheInterfaces = canCache ? program.interfaces.copy() : null,
+			cacheStatics = canCache ? program.staticFields.copy() : null,
+			cacheNatives = canCache ? program.natives.copy() : null,
+			cacheFunctionsIn = canCache ? program.functions.copy() : null,
+			cacheOriginNames:Null<Array<String>> = canCache ? [] : null,
+			cacheDerivedSlots:Null<Array<Int>> = canCache ? [] : null,
+			cacheSpaceNames:Null<Array<String>> = canCache ? [] : null;
 		var values:Map<String, Bool> = [for (object in program.objects) if (object.isValue) object.name => true],
 			inlineEnums:Map<String, Bool> =
 				[for (entry in program.enums) if (entry.inlineStorage != null) entry.name => true],
@@ -413,11 +563,66 @@ class IrValueArrayProgramRewrite {
 					cachedObjectTable = IrObjectTable.of(IrProgramIndex.of(program).objectsByName());
 				}
 				rewriteIndexed(program, entry.element, pointerBits, target, index, shared.nextSlotNamespace++, scratch,
-					stageMemos, valueDeclarations, shared, cachedObjectTable);
+					stageMemos, valueDeclarations, shared, cachedObjectTable, cacheOriginNames, cacheDerivedSlots,
+					cacheSpaceNames);
 			}
 			ensureDynamicNatives(program, shared.nativeNames);
 		}
-		IrArrayFactory.lower(program, scratch, stageMemos, new IrValueArrayLanes(program));
+		var lanes = new IrValueArrayLanes(program);
+		var afterElements = canCache && stageMemos != null ? program.functions.copy() : null;
+		var beforeFactoryCount = program.functions.length;
+		IrArrayFactory.lower(program, scratch, stageMemos, lanes);
+		if (canCache && stageMemos != null && cacheObjects != null && cacheEnums != null && cacheInterfaces != null
+			&& cacheStatics != null && cacheNatives != null && cacheFunctionsIn != null && afterElements != null
+			&& cacheDerivedSlots != null && cacheSpaceNames != null) {
+			var sensitiveNames:Map<String, Bool> = [];
+			for (i in 0...cacheFunctionsIn.length)
+				if (afterElements[i] != cacheFunctionsIn[i])
+					sensitiveNames.set(cacheFunctionsIn[i].name, true);
+			if (cacheOriginNames != null)
+				for (name in cacheOriginNames)
+					sensitiveNames.set(name, true);
+			cacheSpaceNames.push(IrArrayFactory.IrArrayFactoryPass.STAGE);
+			var hasTypedRuntime = hasNativeNamed(program.natives, "__array_alloc_typed_ref")
+				&& hasNativeNamed(program.natives, "__array_check_cast");
+			var namedHelperSlots:Array<Int> = [],
+				addedSlots:Array<Int> = [],
+				addedQueries = stageMemos.sharedStage("ir-added", true);
+			for (i in beforeFactoryCount...program.functions.length) {
+				var h = program.functions[i];
+				var nSlot = stageMemos.namedHelpers.slotOf(h.name);
+				if (nSlot >= 0)
+					namedHelperSlots.push(nSlot);
+				var aSlot =
+					addedQueries.functions.slotOf(addedQueries.sharedKey(IrArrayFactory.IrArrayFactoryPass.STAGE,
+					h.symbol.functionKey()));
+				if (aSlot >= 0)
+					addedSlots.push(aSlot);
+			}
+			stageMemos.valueArrayRewriteCache = {
+				rollbacks: stageMemos.database.rollbacks,
+				pointerBits: pointerBits,
+				target: target,
+				objectsIn: cacheObjects,
+				enumsIn: cacheEnums,
+				interfacesIn: cacheInterfaces,
+				staticsIn: cacheStatics,
+				nativesIn: cacheNatives,
+				functionsIn: cacheFunctionsIn,
+				sensitiveNames: sensitiveNames,
+				trackedValues: values,
+				trackedInlineEnums: inlineEnums,
+				hasTypedRuntime: hasTypedRuntime,
+				lanes: lanes,
+				functionsOut: program.functions.copy(),
+				nativesOut: program.natives.copy(),
+				staticsOut: program.staticFields.copy(),
+				derivedSlots: cacheDerivedSlots,
+				namedHelperSlots: namedHelperSlots,
+				addedSlots: addedSlots,
+				stageSpaceNames: cacheSpaceNames
+			};
+		}
 	}
 
 	static final EMPTY_ARRAY_TYPES:haxe.ds.ReadOnlyArray<Int> = [];
@@ -443,7 +648,7 @@ class IrValueArrayProgramRewrite {
 				perFunction.resize(count);
 				compiler.core.Parallel.forEachWith(count, threads, () -> new Array<Int>(),
 					(index, scratchIds) -> perFunction[index] = readArrayTypesFast(functions[index].encodedBody(),
-						isArray, scratchIds));
+					isArray, scratchIds));
 				for (index in 0...count) {
 					var ids = perFunction[index];
 					if (ids == null)
@@ -569,7 +774,9 @@ class IrValueArrayProgramRewrite {
 	static function rewriteIndexed(program:IrProgram, element:IrType, pointerBits:Int, target:IrValueLaneTarget,
 			index:ValueArrayFunctionIndex, slotNamespace:Int, scratch:IrPassScratch,
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?valueDeclarations:() -> String,
-			?sharedState:ValueArrayProgramState, ?cachedObjects:IrObjectTable):Void {
+			?sharedState:ValueArrayProgramState, ?cachedObjects:IrObjectTable,
+			?cacheOriginNames:Array<String>, ?cacheDerivedSlots:Array<Int>,
+			?cacheSpaceNames:Array<String>):Void {
 		var shared = sharedState ?? ValueArrayProgramState.of(program),
 			beforeObjects = program.objects.length;
 		switch element {
@@ -674,15 +881,16 @@ class IrValueArrayProgramRewrite {
 			}
 			return factValue;
 		}
-		var pass = new ValueArrayElementPass(fn -> index.has(fn, element) || index.needsDynamic(fn), rewriteOne,
+		var pass = new ValueArrayElementPass(part, fn -> index.has(fn, element) || index.needsDynamic(fn), rewriteOne,
 			requests, currentFact),
 			output = compiler.ir.pipeline.IrFunctionStages.run(STAGE, pass, program.functions, stageMemos, builder,
 				part);
-		for (position in 0...output.length)
-			if (output[position] != program.functions[position]) {
-				rewritten = output;
-				break;
-			}
+		if (output != program.functions)
+			for (position in 0...output.length)
+				if (output[position] != program.functions[position]) {
+					rewritten = output;
+					break;
+				}
 		var nullableScalars = false;
 		for (slot in factory.layout.lanes.slots)
 			if (slot.nullablePayload)
@@ -694,6 +902,15 @@ class IrValueArrayProgramRewrite {
 			program.functions = rewritten;
 		// Each helper is built lazily inside `derived` so a warm build reuses last build's helper unread, replaying any
 		// transitive helper requests recorded on its memo (`IrValueArrayRequests`).
+		function recordDerived(fn:IrFunction):Void {
+			var memos = stageMemos, slots = cacheDerivedSlots;
+			if (memos == null || slots == null)
+				return;
+			var dq = memos.sharedStage("ir-derived", true);
+			var slot = dq.functions.slotOf(dq.sharedKey(STAGE + ":" + part, fn.symbol.functionKey()));
+			if (slot >= 0)
+				slots.push(slot);
+		}
 		function deriveHelper(name:String, origin:Null<Int>, build:() -> IrFunction):Void {
 			var fn = compiler.ir.pipeline.IrFunctionStages.derived(STAGE, name, pass,
 				origin ?? compiler.ir.pipeline.IrFunctionStages.FROM_NAME, stageMemos, builder, reader -> {
@@ -711,15 +928,24 @@ class IrValueArrayProgramRewrite {
 									r.read(ValueArrayElementPass.ELEMENT, "");
 									adapter;
 								}, part);
+						recordDerived(program.functions[i]);
 						shared.noteFunction(program.functions[i]);
 					}
 					IrVerifier.verifyResolvedEnumOperations([made]);
 					made;
 				}, part);
+			recordDerived(fn);
 			generated.push(fn);
 			shared.noteFunction(fn);
 		}
 		methods.emit(preRewriteFunctions, deriveHelper, stageMemos == null ? null : stageMemos.functions);
+		if (cacheOriginNames != null)
+			for (name in methods.originNames)
+				cacheOriginNames.push(name);
+		if (cacheSpaceNames != null) {
+			cacheSpaceNames.push(STAGE + ":" + part);
+			cacheSpaceNames.push(IrValueArrayScalarLowering.STAGE + ":" + part);
+		}
 		factory.emit((name, build) -> deriveHelper(name, null, build));
 		elements.emit((name, build) -> deriveHelper(name, null, build));
 		if (optional != null)
@@ -949,19 +1175,37 @@ class IrValueArrayProgramRewrite {
 private class ValueArrayElementPass extends compiler.ir.pipeline.IrFunctionPass {
 	public static inline final ELEMENT = 0;
 
+	final part:String;
 	final gate:IrFunction->Bool;
 	final rewrite:IrFunction->IrFunction;
 	final requests:IrValueArrayRequests;
 	final element:() -> Int;
 
-	public function new(@:escaping gate:IrFunction->Bool, @:escaping rewrite:IrFunction->IrFunction,
+	public function new(part:String, @:escaping gate:IrFunction->Bool, @:escaping rewrite:IrFunction->IrFunction,
 			requests:IrValueArrayRequests,
 			@:escaping element:() -> Int) {
+		this.part = part;
 		this.gate = gate;
 		this.rewrite = rewrite;
 		this.requests = requests;
 		this.element = element;
 	}
+
+	override public function hasSummary():Bool
+		return false;
+
+	override public function hasPrepare():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return stage.samePartFact(part, element());
 
 	override public function summarize(fn:IrFunction):Int
 		return 0;

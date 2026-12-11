@@ -172,6 +172,8 @@ class ProgramTyperReuse {
 					keptSpecializationMethods.set(method.name, true);
 				continue;
 			}
+			if (!carryClasses && cached.specializationOrigin == null)
+				continue;
 			if (!retained.classes.exists(cached.name))
 				continue;
 			if (cached.specializationOrigin != null) {

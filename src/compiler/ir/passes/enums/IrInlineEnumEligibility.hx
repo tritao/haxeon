@@ -103,6 +103,8 @@ class IrInlineEnumEligibility {
 	public final reasons:Map<String, String> = [];
 	/** Type descriptors that describe a verified callable boundary for a selected enum. */
 	public final callableDescriptors:Map<String, Map<Int, Bool>> = [];
+	/** Whether this decision was restored unchanged from `STEP` rather than recomputed. */
+	public var keptFromMemo(default, null) = false;
 
 	final objects:Map<String, IrObject>;
 	final contracts:Map<String, IrInterface>;
@@ -151,6 +153,7 @@ class IrInlineEnumEligibility {
 			kept = memo.kept(stageMemos.database, program, program.functions, givenOf(program, reflectableObjects), [],
 				fn -> uses.made(fn, fn -> IrInlineEnumUses.read(fn.encodedBody())));
 		if (kept != null) {
+			keptFromMemo = true;
 			take(kept);
 			if (stageMemos.checks
 				&& !sameDecision(new IrInlineEnumEligibility(program, planner, reflectableObjects, builder).decision(),

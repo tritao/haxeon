@@ -62,6 +62,9 @@ class IrValueArrayPlaceMethods {
 	/** By the name of each place method `generate` made, the version of the function it specialized (`IrFunction.version`). */
 	public final originVersions:Map<String, Int> = [];
 
+	/** Original function names specialized into place methods during `emit`. */
+	public final originNames:Array<String> = [];
+
 	final requested:Map<String, Bool> = [];
 	final valueWrites:Map<String, ArrayPlaceAccessor> = [];
 	final scalarReads:Map<String, ArrayPlaceAccessor> = [];
@@ -144,6 +147,7 @@ class IrValueArrayPlaceMethods {
 					throw new InternalError('Missing array place method "$originalName"');
 				var source:IrFunction = original;
 				originVersions.set(entry.name, source.version);
+				originNames.push(source.name);
 				add(entry.name, source.version, () -> specialize(Provider(TypeKey.of(element),
 					ProviderOperations.detailed(ProviderOperation.ValueArrayMethod, entry.name)), entry.name, source,
 					entry.path));

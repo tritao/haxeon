@@ -72,6 +72,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	static inline final OBJECT_TYPE_ID = 5;
 
 	final objects:Array<IrObject>;
+	final interfacesList:Array<IrInterface>;
 	final existingFunctions:Null<Array<IrFunction>>;
 	/** The declarations' maps (`IrProgramIndex`), which nothing here writes. */
 	final objectMap:Map<String, IrObject>;
@@ -108,6 +109,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			?createdClasses:Map<String, Bool>) {
 		this.createdClasses = createdClasses;
 		objects = declarations.objects();
+		interfacesList = declarations.interfaces();
 		this.existingFunctions = existingFunctions;
 		objectMap = declarations.objectsByName();
 		interfaceMap = declarations.interfacesByName();
@@ -147,7 +149,8 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	 */
 	public static function rewriteDerived(stage:String, functions:Array<IrFunction>, declarations:IrProgramIndex,
 			existing:Array<IrFunction>, stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
-			builder:compiler.ir.model.IrBodyBuilder, createdClasses:Null<Map<String, Bool>>):Array<IrFunction> {
+			builder:compiler.ir.model.IrBodyBuilder, createdClasses:Null<Map<String, Bool>>,
+			?onBoxObjects:Array<IrObject>->Void):Array<IrFunction> {
 		var objects = declarations.objects();
 		var pass = new IrValueInterfaceBoxes(declarations, existing,
 			new IrDerivedHelpers(stage, stageMemos, builder), createdClasses);
@@ -160,8 +163,13 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				builder, reader -> pass.transform(fn, 0, reader))
 		];
 		var result = pass.finish(rewritten);
-		for (box in pass.made)
-			objects.push(box);
+		if (pass.made.length > 0) {
+			if (onBoxObjects != null)
+				onBoxObjects(pass.made);
+			else
+				for (box in pass.made)
+					objects.push(box);
+		}
 		return result;
 	}
 
@@ -218,6 +226,13 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 
 	override public function appendsOnly():Bool
 		return true;
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var sameO = stage.sameObjects(objects);
+		var sameI = stage.sameInterfaces(interfacesList);
+		return sameO && sameI;
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var source = fn.encodedBody();

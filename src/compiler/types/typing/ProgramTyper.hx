@@ -88,6 +88,14 @@ typedef KeptDeclarations = {
 
 	/** Whether the program declares the function `name` (a body or an extern), which the build's own tables answer. */
 	final declares:String->Bool;
+
+	/** Optional session cache for `@:parallel` closure scanning across unchanged `TypedFunction` values. */
+	final ?parallelCache:compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache;
+
+	/** Cached non-empty registration indices across pure body edits (`TypedProgramAssembler.KeptRegistrationSummary`). */
+	final ?registrationSummary:TypedProgramAssembler.KeptRegistrationSummary;
+
+	final ?keepRegistrationSummary:TypedProgramAssembler.KeptRegistrationSummary->Void;
 }
 
 /** Coordinates the program-level typing phases and their lifecycle transitions. */
@@ -375,7 +383,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 		var setupDoneAt = Sys.time() * 1000.0;
 		var allocationAfterSetup = AllocationMeter.sample();
-		if (!lazyKept)
+		if (!lazyKept && (keptTyped == null || partialKept || (kept != null && kept.check)))
 			bodyTyper.checkNoReturnOverrides();
 		var noReturnDoneAt = Sys.time() * 1000.0;
 		var allocationAfterNoReturn = AllocationMeter.sample();
@@ -541,8 +549,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				typedClasses = layoutNativeClasses(typedClasses);
 			else
 				ProgramTyperReuse.bindCachedNativeLayouts(session, typedClasses);
-		} else
-			ProgramTyperReuse.bindCachedNativeLayouts(session, typedClasses);
+		}
 		var metadataDoneAt = Sys.time() * 1000.0;
 		var allocationAfterMetadata = AllocationMeter.sample();
 		// Each body is a unit typed into its own output; the outputs are merged in declaration order once all are typed.
@@ -575,10 +582,18 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		mergedUnits.truncate(0);
 		for (fn in moduleFunctions)
 			typedFunctions.push(fn);
-		for (classDecl in typedClasses)
-			for (method in classDecl.methods)
-				if (selected == null || selected.exists(method.name))
+		if (selected == null) {
+			for (classDecl in typedClasses)
+				for (method in classDecl.methods)
 					typedFunctions.push(method);
+		} else {
+			var methodOwners = !Maps.isEmpty(owners) ? owners : ProgramTyperReuse.selectedOwners(selected);
+			for (classDecl in typedClasses)
+				if (methodOwners.exists(classDecl.name))
+					for (method in classDecl.methods)
+						if (selected.exists(method.name))
+							typedFunctions.push(method);
+		}
 		for (fn in abstractFunctions)
 			typedFunctions.push(fn);
 		// What the bodies ask for is generated next: not from a program some of whose bodies failed. The ones that typed go with
@@ -597,6 +612,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// On a lazy body-only restart (ADR 0025, F5.3c), unchanged kept declarations already have their
 		// structures, enum specializations, and generic owners carried from the store: registering them
 		// again would lazily materialize every type argument module across the entire program.
+		var usedSummary = false;
+		var summaryReflectedIndices:Null<Array<Int>> = null;
+		var dirtySummaryClasses:Null<Array<Int>> = null;
+		var summaryBaseCount = 0;
+		var fallbackOrigin = typedFunctions.length > 0 ? typedFunctions[0].name : null;
+		var canTrackSummary = !lazyPartial && kept != null && !kept.check && kept.keepRegistrationSummary != null;
+		var trackBaseClassCount = typedClasses.length;
+		var trackBaseEnums = typedEnums.copy();
 		if (lazyPartial) {
 			var unkeptTypedClasses = [
 				for (classDecl in typedClasses)
@@ -612,8 +635,65 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			];
 			assembler.registerProgramTypes(typedFunctions, unkeptTypedClasses, unkeptInterfaces,
 				unkeptTypedEnums, addedNatives);
-		} else
-			assembler.registerProgramTypes(typedFunctions, typedClasses, typedInterfaces, typedEnums, typedNatives);
+		} else {
+			var summary = kept == null || kept.check ? null : kept.registrationSummary;
+			if (summary != null && keptTyped != null && !partialKept
+				&& summary.classes.length == typedClasses.length
+				&& summary.interfaces == typedInterfaces
+				&& summary.natives == typedNatives
+				&& summary.enums.length == typedEnums.length) {
+				var enumOk = true;
+				for (i in 0...typedEnums.length)
+					if (summary.enums[i] != typedEnums[i]) {
+						enumOk = false;
+						break;
+					}
+				var dirty:Array<Int> = [];
+				if (enumOk)
+					for (i in 0...typedClasses.length)
+						if (typedClasses[i] != summary.classes[i]) {
+							dirty.push(i);
+							if (dirty.length > 64) {
+								enumOk = false;
+								break;
+							}
+						}
+				if (enumOk) {
+					usedSummary = true;
+					summaryReflectedIndices = summary.reflectedClassIndices;
+					dirtySummaryClasses = dirty;
+					summaryBaseCount = typedClasses.length;
+					for (fn in typedFunctions)
+						assembler.registerFunction(fn);
+					var aIdx = 0, dIdx = 0;
+					var active = summary.activeClassIndices;
+					while (aIdx < active.length || dIdx < dirty.length) {
+						var idx:Int;
+						if (dIdx >= dirty.length || (aIdx < active.length && active[aIdx] < dirty[dIdx])) {
+							idx = active[aIdx++];
+						} else if (aIdx >= active.length || dirty[dIdx] < active[aIdx]) {
+							idx = dirty[dIdx++];
+						} else {
+							idx = active[aIdx++];
+							dIdx++;
+						}
+						assembler.registerClass(typedClasses[idx], fallbackOrigin, idx);
+					}
+					for (idx in summary.activeInterfaceIndices)
+						assembler.registerInterface(typedInterfaces[idx], idx);
+					for (idx in summary.activeEnumIndices)
+						assembler.registerEnum(typedEnums[idx], idx);
+					assembler.registerNatives(typedNatives);
+				}
+			}
+			if (!usedSummary) {
+				if (canTrackSummary)
+					assembler.beginRegistrationTracking();
+				assembler.registerProgramTypes(typedFunctions, typedClasses, typedInterfaces, typedEnums, typedNatives);
+				if (canTrackSummary)
+					assembler.endRegistrationTracking();
+			}
+		}
 		var ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization> = [],
 			previousAliases = retained == null ? null : retained.declarations.genericOwnerAliases,
 			ownerIndex = 0,
@@ -686,35 +766,137 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 		drainRuntimeTypes();
 		// Reflection can expose a field as Dynamic without a source-level enum conversion.
-		// Keep the concrete enum operations available for those raw runtime descriptors.
-		var reflectedClassIndex = lazyPartial ? typedClasses.length : 0,
-			reflectedEnums = new SymbolMap<Bool>();
+		var reflectedClassIndex = lazyPartial ? typedClasses.length : usedSummary ? summaryBaseCount : 0,
+			reflectedEnums = new SymbolMap<Bool>(),
+			trackedReflectedIndices:Null<Array<Int>> = !usedSummary && canTrackSummary ? [] : null;
+		function replayReflected(entries:Array<ProgramTypeUses.ReflectedEnumUse>, origin:String):Void
+			for (entry in entries) {
+				if (entry.bareEnumId >= 0) {
+					var symbol = compiler.core.Symbol.SymbolId.fromInt(entry.bareEnumId);
+					if (reflectedEnums.exists(symbol))
+						continue;
+					reflectedEnums.set(symbol, true);
+				}
+				EnumEqualityGenerator.requestReflective(session, entry.type, origin, entry.span);
+				if (DeclaredConformance.hasId(session, entry.type, DeclarationId.EQUATABLE))
+					EnumEqualityGenerator.request(session, entry.type, origin, entry.span);
+			}
+		function dedupeReflected(collected:Array<ProgramTypeUses.ReflectedEnumUse>):Array<ProgramTypeUses.ReflectedEnumUse> {
+			if (collected.length <= 1)
+				return collected;
+			var seen:Map<String, Bool> = [], unique:Array<ProgramTypeUses.ReflectedEnumUse> = [];
+			for (entry in collected)
+				if (!seen.exists(entry.reflectiveName)) {
+					seen.set(entry.reflectiveName, true);
+					unique.push(entry);
+				}
+			return unique;
+		}
 		function requestFieldReflection(classDecl:TypedClass):Void {
 			var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : typedFunctions.length > 0
 				? typedFunctions[0].name : null;
-			if (origin != null)
+			if (origin == null)
+				return;
+			var uses = assembler.settledClassUses(classDecl.name, classDecl.fields);
+			if (uses != null) {
+				if (!uses.hasReflectedEnums)
+					return;
+				var cached = uses.cachedReflected;
+				if (uses.cachedReflectedReady) {
+					if (cached != null)
+						replayReflected(cached, origin);
+					return;
+				}
+				var collected:Array<ProgramTypeUses.ReflectedEnumUse> = [];
 				for (field in classDecl.fields)
 					EnumDynamicBox.requestReflectedTypes(session, field.type, origin, field.span, null,
-						reflectedEnums);
+						reflectedEnums, collected);
+				uses.setCachedReflected(dedupeReflected(collected));
+				return;
+			}
+			for (field in classDecl.fields)
+				EnumDynamicBox.requestReflectedTypes(session, field.type, origin, field.span, null,
+					reflectedEnums);
 		}
-		if (lazyPartial)
+		if (lazyPartial) {
 			for (classDecl in typedClasses)
 				if (classDecl.specializationOrigin == null && isUnkept(classDecl.span))
 					requestFieldReflection(classDecl);
+		} else if (usedSummary && summaryReflectedIndices != null) {
+			var rIdx = 0, dIdx = 0, dirty = dirtySummaryClasses ?? [];
+			while (rIdx < summaryReflectedIndices.length || dIdx < dirty.length) {
+				var idx:Int;
+				if (dIdx >= dirty.length
+					|| (rIdx < summaryReflectedIndices.length && summaryReflectedIndices[rIdx] < dirty[dIdx])) {
+					idx = summaryReflectedIndices[rIdx++];
+				} else if (rIdx >= summaryReflectedIndices.length || dirty[dIdx] < summaryReflectedIndices[rIdx]) {
+					idx = dirty[dIdx++];
+				} else {
+					idx = summaryReflectedIndices[rIdx++];
+					dIdx++;
+				}
+				requestFieldReflection(typedClasses[idx]);
+			}
+		} else if (trackedReflectedIndices != null) {
+			while (reflectedClassIndex < trackBaseClassCount) {
+				var idx = reflectedClassIndex++;
+				var classDecl = typedClasses[idx];
+				var uses = assembler.settledClassUses(classDecl.name, classDecl.fields);
+				if (uses == null || uses.hasReflectedEnums)
+					trackedReflectedIndices.push(idx);
+				requestFieldReflection(classDecl);
+			}
+			var keepSummary = kept == null ? null : kept.keepRegistrationSummary;
+			if (keepSummary != null && assembler.activeClassIndices != null && assembler.activeInterfaceIndices != null
+				&& assembler.activeEnumIndices != null)
+				keepSummary({
+					classes: typedClasses.slice(0, trackBaseClassCount),
+					interfaces: typedInterfaces,
+					enums: trackBaseEnums,
+					natives: typedNatives,
+					activeClassIndices: assembler.activeClassIndices,
+					activeInterfaceIndices: assembler.activeInterfaceIndices,
+					activeEnumIndices: assembler.activeEnumIndices,
+					reflectedClassIndices: trackedReflectedIndices
+				});
+		}
 		function reflectNewClasses():Void {
 			while (reflectedClassIndex < typedClasses.length)
 				requestFieldReflection(typedClasses[reflectedClassIndex++]);
 		}
+		// Keep the concrete enum operations available for those raw runtime descriptors.
 		// Native signatures can expose a typed enum (including a container element) as Dynamic.
-		if (typedFunctions.length > 0 && !lazyPartial)
-			for (native in typedNatives) {
-				var owner = typedFunctions[0];
-				for (argument in native.arguments)
-					EnumDynamicBox.requestReflectedTypes(session, argument, owner.name, owner.span, null,
+		if (typedFunctions.length > 0 && !lazyPartial) {
+			var owner = typedFunctions[0];
+			var nativesUses = assembler.settledNativesUses(typedNatives);
+			if (nativesUses != null) {
+				if (nativesUses.hasReflectedEnums) {
+					var cached = nativesUses.cachedReflected;
+					if (nativesUses.cachedReflectedReady) {
+						if (cached != null)
+							replayReflected(cached, owner.name);
+					} else {
+						var collected:Array<ProgramTypeUses.ReflectedEnumUse> = [];
+						for (native in typedNatives) {
+							for (argument in native.arguments)
+								EnumDynamicBox.requestReflectedTypes(session, argument, owner.name, owner.span, null,
+									reflectedEnums, collected);
+							EnumDynamicBox.requestReflectedTypes(session, native.result, owner.name, owner.span, null,
+								reflectedEnums, collected);
+						}
+						nativesUses.setCachedReflected(dedupeReflected(collected));
+					}
+				}
+			} else {
+				for (native in typedNatives) {
+					for (argument in native.arguments)
+						EnumDynamicBox.requestReflectedTypes(session, argument, owner.name, owner.span, null,
+							reflectedEnums);
+					EnumDynamicBox.requestReflectedTypes(session, native.result, owner.name, owner.span, null,
 						reflectedEnums);
-				EnumDynamicBox.requestReflectedTypes(session, native.result, owner.name, owner.span, null,
-					reflectedEnums);
+				}
 			}
+		}
 		// Generated bodies can request owners, closures, paths and further helpers. Complete
 		// them together; a helper is not finished merely because its own request map is stable.
 		var equalities:Map<String, TypedFunction> = [],
@@ -753,11 +935,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				assembler.registerFunction(method);
 			for (method in RawEnumGenerator.generate(session, bodyTyper, rawMethods))
 				assembler.registerFunction(method);
-			for (codec in WireCodecGenerator.generate(session, typedClasses, typedEnums)
-				.concat(WireCodecGenerator.generateJson(session, typedClasses, typedEnums))) {
-				codecs.set(codec.name, codec);
+			for (codec in WireCodecGenerator.generate(session, typedClasses, typedEnums, codecs))
 				assembler.registerFunction(codec);
-			}
+			for (codec in WireCodecGenerator.generateJson(session, typedClasses, typedEnums, codecs))
+				assembler.registerFunction(codec);
 			for (adapter in EnumInterfaceAdapter.generate(session)) {
 				enumAdapters.set(adapter.name, adapter);
 				requestFieldReflection(adapter);
@@ -833,7 +1014,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var bodyTransitionDoneAt = Sys.time() * 1000.0;
 		var result:TypedProgram = assembler.assemble(typedEnums, typedInterfaces, typedClasses, typedFunctions,
 			typedNatives, nativeTypeDescriptors);
-		compiler.types.analysis.ParallelSafetyChecker.check(semantic.program, result);
+		compiler.types.analysis.ParallelSafetyChecker.checkSemantic(semantic, result,
+			kept == null ? null : kept.parallelCache);
 		var assemblyDoneAt = Sys.time() * 1000.0;
 		var allocationAfterAssembly = AllocationMeter.sample();
 		semantic.lifecycle.advanceAll(Finalized);
@@ -2250,12 +2432,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// Only an extern with a body is a candidate, so a member's key is made for those alone.
 		function boundNative(fn:AstFunction):Bool
 			return fn.isExtern == true && !fn.body.isEmpty() && AstFunctions.hasMetadata(fn, "hlNative");
+		var selectedOwners = selected == null ? null : ProgramTyperReuse.selectedOwners(selected);
 		function selectedKey(key:String):Bool
 			return selected == null || selected.exists(key);
 		for (fn in program.functions)
 			if (boundNative(fn) && selectedKey(fn.name))
 				checkBody(fn.name, () -> bodyTyper.typeFunction(AstFunctions.withBody(fn)));
-		for (classDecl in program.classes)
+		for (classDecl in program.classes) {
+			if (selectedOwners != null && !selectedOwners.exists(classDecl.name))
+				continue;
 			for (method in classDecl.methods) {
 				if (!method.isStatic || !boundNative(method))
 					continue;
@@ -2263,7 +2448,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (selectedKey(key))
 					checkBody(key, () -> bodyTyper.typeFunction(AstFunctions.withBody(method), classDecl.name, true));
 			}
-		for (abstractDecl in program.abstracts)
+		}
+		for (abstractDecl in program.abstracts) {
+			if (selectedOwners != null && !selectedOwners.exists(abstractDecl.name))
+				continue;
 			for (method in abstractDecl.methods) {
 				if (!boundNative(method))
 					continue;
@@ -2273,6 +2461,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						abstractDecl.name, true) : typeAbstractBodyUnspecialized(abstractDecl,
 						AstFunctions.withBody(method), key));
 			}
+		}
 	}
 
 	/**
@@ -2280,10 +2469,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * enum instance a call asks for (`EnumConformanceMethods`), so without this a method nothing calls was never typed, and
 	 * an error some instances hide (a `T` used as a `String`, fine in an `Opt<String>`) was never reported (ADR 0032).
 	 */
-	function checkEnumMethods(enums:Array<compiler.syntax.Ast.AstEnum>, selected:Null<Map<String, Bool>>):Void
+	function checkEnumMethods(enums:Array<compiler.syntax.Ast.AstEnum>, selected:Null<Map<String, Bool>>):Void {
+		var selectedOwners = selected == null ? null : ProgramTyperReuse.selectedOwners(selected);
 		for (index in typingOrder(enums.length)) {
 			var declaration = enums[index], owner = DeclarationId.of(declaration.name);
-			if (declaration.methods == null)
+			if (declaration.methods == null || (selectedOwners != null && !selectedOwners.exists(declaration.name)))
 				continue;
 			var self = TInstance(NominalKind.Enum, owner, [
 				for (parameter in declaration.typeParameters) TTypeParameter(owner, parameter)
@@ -2296,6 +2486,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						method.isStatic ? null : self));
 			}
 		}
+	}
 
 	/**
 	 * Types an unannotated function's body for its signature alone, in a unit the table drops: it is not the function's code, so it
@@ -2350,8 +2541,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			units:Array<TypingOutput>):Array<TypedFunction> {
 		var methods:Array<{owner:String, signature:AstFunction}> = [],
 			unspecialized:Array<{owner:compiler.syntax.Ast.AstAbstract, signature:AstFunction, name:String}> = [],
-			generic:Array<{owner:String, signature:AstFunction, name:String}> = [];
-		for (abstractDecl in abstracts)
+			generic:Array<{owner:String, signature:AstFunction, name:String}> = [],
+			selectedOwners = selected == null ? null : ProgramTyperReuse.selectedOwners(selected);
+		for (abstractDecl in abstracts) {
+			if (selectedOwners != null && !selectedOwners.exists(abstractDecl.name))
+				continue;
 			for (method in abstractDecl.methods) {
 				var name = abstractDecl.name + "." + method.name;
 				if (abstractDecl.isExtern == true || method.isExtern == true
@@ -2365,6 +2559,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				else
 					unspecialized.push({owner: abstractDecl, signature: signature, name: name});
 			}
+		}
 		var typed:Array<Null<TypedFunction>> = [for (_ in methods) null],
 			outputs:Array<Null<TypingOutput>> = [for (_ in methods) null];
 		for (index in typingOrder(methods.length)) {

@@ -24,6 +24,8 @@ class IrEnumTagStorage {
 	/** Assign opaque linkage while preserving adapters declared before new enum specializations appeared. */
 	public static function adapterNames(program:IrProgram):Map<String, {box:String, unbox:String}> {
 		var names = [for (entry in program.enums) if (eligible(entry)) entry.name];
+		if (names.length == 0)
+			return [];
 		names.sort(Reflect.compare);
 		var occupied:Map<String, Bool> = [],
 			boxes:Map<String, String> = [],

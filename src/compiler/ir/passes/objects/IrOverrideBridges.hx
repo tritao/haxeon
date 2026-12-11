@@ -11,6 +11,8 @@ import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.model.IrFunction;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
+import compiler.ir.reuse.IrStageMemos;
+import compiler.ir.reuse.IrWalkTables;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.TypeKey;
@@ -54,10 +56,12 @@ class IrOverrideBridges extends IrFunctionPass {
 	final declarations:IrProgramIndex;
 
 	final builder:Null<IrBodyBuilder>;
+	final stageMemos:Null<IrStageMemos>;
 
-	public function new(declarations:IrProgramIndex, ?builder:IrBodyBuilder) {
+	public function new(declarations:IrProgramIndex, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos) {
 		this.declarations = declarations;
 		this.builder = builder;
+		this.stageMemos = stageMemos;
 		objects = declarations.objects();
 	}
 
@@ -75,10 +79,63 @@ class IrOverrideBridges extends IrFunctionPass {
 		return root;
 	}
 
+	override public function hasSummary():Bool
+		return false;
+
+	override public function makesRequests():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
+	override public function rewrites():Null<Array<IrOpcode>>
+		return [IrOpcode.MethodCall];
+
+	override public function factsUnchanged(stage:IrStageMemos.IrStageQueries, summariesChanged:Bool,
+			signaturesChanged:Bool):Bool {
+		var sameEmpty = stage.sameFlag(bridges.length == 0);
+		return bridges.length == 0 && sameEmpty;
+	}
+
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
+		var memos = stageMemos,
+			cache = memos != null && !memos.checks ? memos.overrideBridgesCache : null;
+		if (cache != null && memos != null
+			&& cache.rollbacks == memos.database.rollbacks
+			&& cache.functionsIn.length == functions.length
+			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)) {
+			var ok = true, dirty:Null<Array<Int>> = null;
+			for (i in 0...functions.length) {
+				var fn = functions[i], prev = cache.functionsIn[i];
+				if (fn != prev) {
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()
+						|| (cache.methodNames.exists(fn.name) && !IrWalkTables.sameSignature(fn, prev))) {
+						ok = false;
+						break;
+					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(i);
+				}
+			}
+			if (ok) {
+				if (dirty != null)
+					for (idx in dirty)
+						cache.functionsIn[idx] = functions[idx];
+				index = names;
+				byName = cache.byName;
+				bridges = cache.bridges;
+				if (bridges.length > 0) {
+					rewrittenByName = cache.rewrittenByName;
+					objects = cache.objectsOut;
+				}
+				return;
+			}
+		}
+		var inputObjects = memos != null && !memos.checks ? objects.copy() : null;
 		byName = declarations.objectsByName();
 		var functionIndex = names, bridged:Map<String, Bool> = [];
 		index = functionIndex;
@@ -87,7 +144,8 @@ class IrOverrideBridges extends IrFunctionPass {
 			if (base == null || object.methods.length == 0) object;
 			else {
 				var changed = false, methods = [for (entry in object.methods) {
-					var implementation = functionIndex.get(entry.functionName.name),
+					var implName = entry.functionName.name;
+					var implementation = functionIndex.get(implName),
 						root = signatureOf(byName.get(base), entry.name);
 					if (implementation == null || root == null) entry;
 					else if (sameSignature(implementation, root)) entry;
@@ -106,10 +164,26 @@ class IrOverrideBridges extends IrFunctionPass {
 				changed ? IrObjectTools.withMethods(object, methods) : object;
 			}
 		}];
-		if (bridges.length == 0)
-			return;
-		rewrittenByName = [for (object in rewritten) object.name => object];
-		objects = rewritten;
+		if (bridges.length > 0) {
+			rewrittenByName = [for (object in rewritten) object.name => object];
+			objects = rewritten;
+		}
+		if (memos != null && !memos.checks && inputObjects != null) {
+			var methodNames:Map<String, Bool> = [];
+			for (object in inputObjects)
+				for (entry in object.methods)
+					methodNames.set(entry.functionName.name, true);
+			memos.overrideBridgesCache = {
+				rollbacks: memos.database.rollbacks,
+				objectsIn: inputObjects,
+				functionsIn: functions.copy(),
+				methodNames: methodNames,
+				byName: byName,
+				bridges: bridges,
+				objectsOut: objects,
+				rewrittenByName: rewrittenByName
+			};
+		}
 	}
 
 	override public function fact(kind:Int, key:String):Int

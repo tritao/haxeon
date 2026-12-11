@@ -195,6 +195,12 @@ class FrontendBuild {
 	/** What this build's objects are made under (`publishObjects`), or null in a build that makes none. */
 	public var objectInputs:Null<ObjectInputs> = null;
 
+	/** Non-null when `publishObjects` hit `SessionState.publishedObjectsCache`. */
+	public var reusedPublishedObjects:Null<FrontendIrAssemblyPhase.PublishedObjectsCache> = null;
+
+	/** Non-null when `publishKeptStructures` hit `SessionState.keptStructuresCache`. */
+	public var reusedKeptStructures:Null<FrontendIrAssemblyPhase.KeptStructuresCache> = null;
+
 	/** The objects this build's typing made for closures, by name, which `publishFunctions` keeps with the functions that made them. */
 	public var closureObjects:Map<String, IrObject>;
 
@@ -318,6 +324,85 @@ class AssemblyOrder {
 			}
 			places[id] = index + 1;
 		}
+	}
+}
+
+/**
+ * The sorted order of object names from the last `FrontendIrAssemblyPhase.programObjects` run: when a warm build has the
+ * same object name set (which all body edits do), objects are placed directly by slot in O(N) without rebuilding maps or sorting.
+ */
+class ProgramObjectOrder {
+	public var count(default, null) = 0;
+
+	final slots:Map<String, Int> = [];
+	final seenRound:Array<Int> = [];
+	var round = 0;
+
+	public function new() {}
+
+	public function arranged(declared:Array<IrObject>, closureObjects:Null<Map<String, IrObject>>,
+			names:Array<String>, modules:Map<String, compiler.modules.ModuleState>):Null<Array<IrObject>> {
+		if (count == 0)
+			return null;
+		var mark = ++round, distinct = 0;
+		var out:Array<Null<IrObject>> = [];
+		out.resize(count);
+		for (object in declared) {
+			var slot = slots.get(object.name);
+			if (slot == null)
+				return null;
+			if (seenRound[slot] != mark) {
+				seenRound[slot] = mark;
+				distinct++;
+			}
+			out[slot] = object;
+		}
+		if (closureObjects != null) {
+			for (object in closureObjects) {
+				var slot = slots.get(object.name);
+				if (slot == null)
+					return null;
+				if (seenRound[slot] != mark) {
+					seenRound[slot] = mark;
+					distinct++;
+				}
+				out[slot] = object;
+			}
+		} else {
+			for (name in names) {
+				var state = modules.get(name);
+				if (state != null && state.units.anyMade())
+					for (_ => unit in state.units.all) {
+						var made = unit.made;
+						if (made != null)
+							for (object in made) {
+								var slot = slots.get(object.name);
+								if (slot == null)
+									return null;
+								if (seenRound[slot] != mark) {
+									seenRound[slot] = mark;
+									distinct++;
+								}
+								out[slot] = object;
+							}
+					}
+			}
+		}
+		if (distinct != count)
+			return null;
+		return cast out;
+	}
+
+	public function keep(sortedNames:Array<String>):Void {
+		slots.clear();
+		count = sortedNames.length;
+		if (seenRound.length < count)
+			seenRound.resize(count);
+		for (i in 0...count)
+			seenRound[i] = 0;
+		round = 0;
+		for (index in 0...count)
+			slots.set(sortedNames[index], index);
 	}
 }
 

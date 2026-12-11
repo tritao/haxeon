@@ -7,6 +7,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
@@ -18,6 +19,8 @@ import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
+import compiler.ir.reuse.IrStageMemos;
+import compiler.ir.reuse.IrWalkTables;
 import compiler.ir.verify.IrVerifier;
 
 /**
@@ -50,7 +53,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	var requested:Array<{suffix:String, type:IrType}> = [];
 	var needsEqual = false;
 	var names:Null<IrFunctionIndex> = null;
-	var objectsByName:Map<String, IrObject> = [];
+	var objectsByName:Null<Map<String, IrObject>> = null;
 
 	static function isValueEquality(fn:IrFunction):Bool
 		return switch fn.provides {
@@ -62,14 +65,18 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	final declarations:IrProgramIndex;
 
 	final builder:Null<IrBodyBuilder>;
-	final helpers:IrDerivedHelpers;
+	final helpers:Null<IrDerivedHelpers>;
+	final stageMemos:Null<IrStageMemos>;
+	var cacheHit:Null<IrValueDynamicDispatchCache> = null;
+	var pendingCache:Null<IrValueDynamicDispatchCache> = null;
 
-	/** In a session `helpers` derives the dispatcher (`IrDerivedHelpers`); without, it is made. */
+	/** In a session `stageMemos` derives the dispatcher (`IrDerivedHelpers`) lazily; without, it is made. */
 	public function new(declarations:IrProgramIndex, ?unreached:Map<String, Bool>, ?createdClasses:Map<String, Bool>,
-			?builder:IrBodyBuilder, ?helpers:IrDerivedHelpers) {
+			?builder:IrBodyBuilder, ?helpers:IrDerivedHelpers, ?stageMemos:IrStageMemos) {
 		this.declarations = declarations;
 		this.builder = builder;
-		this.helpers = helpers ?? new IrDerivedHelpers(STAGE);
+		this.helpers = helpers;
+		this.stageMemos = stageMemos;
 		objects = declarations.objects();
 		this.unreached = unreached;
 		this.createdClasses = createdClasses;
@@ -94,9 +101,42 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		return body.opcode(row) == IrOpcode.Call && body.symbol(row).name == "__dynamic_equal";
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
-		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		this.names = names;
-		objectsByName = declarations.objectsByName();
+		var memos = stageMemos,
+			cache = memos != null && !memos.checks ? memos.valueDynamicDispatchCache : null;
+		if (cache != null && memos != null
+			&& cache.rollbacks == memos.database.rollbacks
+			&& cache.functionsIn.length == functions.length
+			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)
+			&& IrDeclarationEquality.sameNameSet(cache.unreached, unreached)
+			&& IrDeclarationEquality.sameNameSet(cache.createdClasses, createdClasses)) {
+			var ok = true, dirty:Null<Array<Int>> = null;
+			for (i in 0...functions.length) {
+				var fn = functions[i], prev = cache.functionsIn[i];
+				if (fn != prev) {
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()
+						|| summaries[i] != cache.summariesIn[i]
+						|| !IrWalkTables.sameDeclaration(fn, prev)) {
+						ok = false;
+						break;
+					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(i);
+				}
+			}
+			if (ok) {
+				if (dirty != null)
+					for (idx in dirty)
+						cache.functionsIn[idx] = functions[idx];
+				requests = cache.requests;
+				requested = cache.requested;
+				needsEqual = cache.needsEqual;
+				cacheHit = cache;
+				return;
+			}
+		}
+		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		var registeredValues:Map<String, Bool> = [];
 		function valueType(type:IrType):Null<IrType> return switch type {
 			case Nullable(inner): valueType(inner);
@@ -137,6 +177,23 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 			suffix: suffix, type: type
 		}];
 		requested.sort((a, b) -> Reflect.compare(a.suffix, b.suffix));
+		if (memos != null && !memos.checks) {
+			pendingCache = {
+				rollbacks: memos.database.rollbacks,
+				objectsIn: objects.copy(),
+				unreached: unreached,
+				createdClasses: createdClasses,
+				functionsIn: functions.copy(),
+				summariesIn: summaries.copy(),
+				requests: requests,
+				requested: requested,
+				needsEqual: needsEqual,
+				hasEqualOut: false,
+				generatedEqual: null,
+				derivedSlot: -1
+			};
+			memos.valueDynamicDispatchCache = pendingCache;
+		}
 	}
 
 	override public function fact(kind:Int, key:String):Int
@@ -147,6 +204,19 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 
 	override public function parallelMemoized():Bool
 		return true;
+
+	override public function parallelSummarize():Bool
+		return true;
+
+	override public function makesRequests():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
+	override public function factsUnchanged(stage:IrStageMemos.IrStageQueries, summariesChanged:Bool,
+			signaturesChanged:Bool):Bool
+		return stage.sameFlag(requested.length > 0);
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary != CALLS_EQUAL || reader.read(REGISTERED, "") == 0)
@@ -166,34 +236,69 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+		var memos = stageMemos, cached = cacheHit;
+		if (cached != null && cached.hasEqualOut && memos != null) {
+			var equalFn = cached.generatedEqual;
+			if (equalFn == null)
+				return functions;
+			if (cached.derivedSlot >= 0)
+				memos.sharedStage("ir-derived", true).functions.hold(memos.database, cached.derivedSlot);
+			memos.stageFacts.markStageLive(memos.database, STAGE + ":helpers");
+			var result = functions.copy();
+			result.push(equalFn);
+			return result;
+		}
 		var known = names;
 		if (needsEqual && requested.length > 0 && known != null) {
 			final index:IrFunctionIndex = known;
-			helpers.print = (_, _) -> [for (request in requested) {
+			var helperSet = helpers ?? new IrDerivedHelpers(STAGE, memos, builder);
+			helperSet.print = (_, _) -> [for (request in requested) {
 				var equality = EQUALITY_PREFIX + request.suffix;
 				'${request.suffix} ${IrTypeIdentity.text(request.type)} ${index.exists(equality)} ${declaredEquatable(request.type)}';
 			}].join("\n");
 			// The array may be the one the stage was given.
 			var result = functions.copy();
-			result.push(helpers.make(EQUAL, reader -> {
+			var equalFn = helperSet.make(EQUAL, reader -> {
 				reader.read(DISPATCH, "");
 				dispatcher(requested, index, declaredEquatable);
-			}));
+			});
+			result.push(equalFn);
+			var pending = pendingCache;
+			if (pending != null && memos != null && !memos.checks) {
+				var derivedQueries = memos.sharedStage("ir-derived", true);
+				pending.derivedSlot = derivedQueries.functions.slotOf(derivedQueries.sharedKey(STAGE,
+					equalFn.symbol.functionKey()));
+				pending.generatedEqual = equalFn;
+				pending.hasEqualOut = true;
+			}
 			return result;
 		}
+		var pending = pendingCache;
+		if (pending != null)
+			pending.hasEqualOut = true;
 		return functions;
+	}
+
+	function objectsMap():Map<String, IrObject> {
+		var known = objectsByName;
+		if (known == null) {
+			known = declarations.objectsByName();
+			objectsByName = known;
+		}
+		return known;
 	}
 
 	/** A struct that declares Equatable has an equality provider; one that does not must still throw at run time when compared. */
 	function declaredEquatable(type:IrType):Bool {
+		var map = objectsMap();
 		var current = switch type {
-			case Obj(name): objectsByName.get(name);
+			case Obj(name): map.get(name);
 			default: null;
 		};
 		while (current != null) {
 			if (current.interfaces.indexOf(StdlibNames.EQUATABLE) >= 0)
 				return true;
-			current = current.base == null ? null : objectsByName.get(current.base);
+			current = current.base == null ? null : map.get(current.base);
 		}
 		return false;
 	}

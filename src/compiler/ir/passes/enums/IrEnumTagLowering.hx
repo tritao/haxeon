@@ -5,6 +5,7 @@ import compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
@@ -69,6 +70,20 @@ class IrEnumTagLowering {
 		return false;
 	}
 
+	static final EXACT_TYPE_NATIVE:IrNative = {
+		name: "__std_is_exact_type",
+		library: "haxeon_runtime",
+		symbol: "__std_is_exact_type",
+		arguments: [Dyn, TypeRef],
+		result: Bool
+	};
+
+	/** Ensures `__std_is_exact_type` is present on `program.natives` when at least one tag adapter is needed. */
+	public static function ensureExactTypeNative(program:IrProgram):Void {
+		if (!Lambda.exists(program.natives, native -> native.name == "__std_is_exact_type"))
+			program.natives.push(EXACT_TYPE_NATIVE);
+	}
+
 	/**
 	 * Adds the adapters the `required` tags need that `existing` lacks; with `helpers`, a stage's (`IrDerivedHelpers`), each is last
 	 * build's when the enum it adapts has the same cases, so the stages after this one take it as they took it then.
@@ -76,16 +91,12 @@ class IrEnumTagLowering {
 	public static function addAdapters(program:IrProgram, required:Map<String, Bool>, existing:IrFunctionIndex,
 			boxNames:Map<String, String>, unboxNames:Map<String, String>,
 			?helpers:compiler.ir.pipeline.IrDerivedHelpers):Void {
+		if (Maps.isEmpty(required))
+			return;
 		var names = [for (name in required.keys()) name];
 		names.sort(Reflect.compare);
-		if (names.length > 0 && !Lambda.exists(program.natives, native -> native.name == "__std_is_exact_type"))
-			program.natives.push({
-				name: "__std_is_exact_type",
-				library: "haxeon_runtime",
-				symbol: "__std_is_exact_type",
-				arguments: [Dyn, TypeRef],
-				result: Bool
-			});
+		if (names.length > 0)
+			ensureExactTypeNative(program);
 		var declarations = [for (entry in program.enums) entry.name => entry];
 		if (helpers != null)
 			helpers.print = (_, key) -> {
@@ -169,12 +180,15 @@ class IrTagEscapeReader extends IrFunctionPass {
 	static inline final ADAPTERS = 0;
 
 	final providers:IrInlineEnumProviders;
-	final adapterEnums:Map<String, String> = [];
-	final boxNames:Map<String, String> = [];
-	final unboxNames:Map<String, String> = [];
+	final readerMemos:Null<compiler.ir.reuse.IrStageMemos>;
+	final readerStageKey:String;
+	var adapterEnums:Map<String, String> = [];
+	var boxNames:Map<String, String> = [];
+	var unboxNames:Map<String, String> = [];
 	final required:Map<String, Bool> = [];
 	var tags = false;
 	var lookups:Null<IrTagEscapeSignatures> = null;
+	var escapeIndex:Null<IrFunctionIndex> = null;
 
 	/** The reader of the function being rewritten; null in the whole-program steps, which read the tables directly. */
 	var reader:Null<IrFactReader> = null;
@@ -182,13 +196,27 @@ class IrTagEscapeReader extends IrFunctionPass {
 	/** The enums whose adapters the function being rewritten asked for, so it asks once. */
 	var asked:Map<String, Bool> = [];
 
-	function new(program:IrProgram)
+	function new(program:IrProgram, ?memos:compiler.ir.reuse.IrStageMemos, stageKey:String = "tag-escapes") {
 		providers = new IrInlineEnumProviders(program);
+		this.readerMemos = memos;
+		this.readerStageKey = stageKey;
+	}
+
+	override public function usesParallelIndex():Bool
+		return true;
+
+	override public function prepareParallel():Void {
+		var tables = lookups;
+		if (tables != null)
+			tables.enableConcurrent();
+		providers.prepare(true, escapeIndex);
+	}
 
 	/** The tables: the adapters' names by enum (`IrEnumTagStorage.adapterNames`), the adapters among `functions`, the signatures. */
 	function prepareEscapes(adapterNames:Map<String, {box:String, unbox:String}>, functions:Array<IrFunction>,
-			lookups:IrTagEscapeSignatures):Void {
-		providers.prepare();
+			lookups:IrTagEscapeSignatures, ?names:IrFunctionIndex, concurrent:Bool = false):Void {
+		escapeIndex = names;
+		providers.prepare(concurrent, names);
 		for (name => pair in adapterNames) {
 			boxNames.set(name, pair.box);
 			unboxNames.set(name, pair.unbox);
@@ -200,6 +228,18 @@ class IrTagEscapeReader extends IrFunctionPass {
 					adapterEnums.set(fn.name, name);
 				default:
 			}
+		this.lookups = lookups;
+	}
+
+	function setPreparedEscapes(boxNames:Map<String, String>, unboxNames:Map<String, String>,
+			adapterEnums:Map<String, String>, tags:Bool, lookups:IrTagEscapeSignatures,
+			?names:IrFunctionIndex):Void {
+		escapeIndex = names;
+		providers.prepare(false, names);
+		this.boxNames = boxNames;
+		this.unboxNames = unboxNames;
+		this.adapterEnums = adapterEnums;
+		this.tags = tags;
 		this.lookups = lookups;
 	}
 
@@ -413,8 +453,9 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	final builder:IrBodyBuilder;
 	var existing:Null<IrFunctionIndex> = null;
 
-	public function new(program:IrProgram, builder:IrBodyBuilder) {
-		super(program);
+	public function new(program:IrProgram, builder:IrBodyBuilder, ?memos:compiler.ir.reuse.IrStageMemos,
+			stageKey:String = "tag-escapes") {
+		super(program, memos, stageKey);
 		this.program = program;
 		this.builder = builder;
 	}
@@ -431,12 +472,57 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	override public function parallelMemoized():Bool
 		return true;
 
+	static function sameStringArray(left:Array<String>, right:Array<String>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		existing = names;
 		var tables = new IrTagEscapeSignatures(program, names);
-		tables.enableConcurrent();
-		prepareEscapes(IrEnumTagStorage.adapterNames(program), functions, tables);
+		var memos = readerMemos;
+		if (memos != null && !memos.checks) {
+			var eligibleNames = [for (entry in program.enums) if (IrEnumTagStorage.eligible(entry)) entry.name];
+			var cache = memos.enumTagEscapesCaches.get(readerStageKey);
+			if (cache != null && cache.rollbacks == memos.database.rollbacks
+				&& cache.functionsIn.length == functions.length
+				&& sameStringArray(cache.eligibleNames, eligibleNames)) {
+				var ok = true;
+				for (i in 0...functions.length)
+					if (functions[i] != cache.functionsIn[i]
+						&& (IrEnumTagStorage.adapterNamed(cache.functionsIn[i])
+						|| IrEnumTagStorage.adapterNamed(functions[i]))) {
+						ok = false;
+						break;
+					}
+				if (ok) {
+					setPreparedEscapes(cache.boxNames, cache.unboxNames, cache.adapterEnums, cache.tags, tables,
+						names);
+					return;
+				}
+			}
+			prepareEscapes(IrEnumTagStorage.adapterNames(program), functions, tables, names, false);
+			memos.enumTagEscapesCaches.set(readerStageKey, {
+				rollbacks: memos.database.rollbacks,
+				eligibleNames: eligibleNames,
+				functionsIn: functions.copy(),
+				boxNames: boxNames,
+				unboxNames: unboxNames,
+				adapterEnums: adapterEnums,
+				tags: tags
+			});
+			return;
+		}
+		prepareEscapes(IrEnumTagStorage.adapterNames(program), functions, tables, names, false);
 	}
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return stage.sameTables(program) && !signaturesChanged;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction
 		return rewriteEscapes(fn, IrBodyBuilder.worker(), reader);
@@ -467,7 +553,7 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		program.functions = functions;
 		var names = existing;
-		if (tags && names != null)
+		if (tags && names != null && !Maps.isEmpty(required))
 			IrEnumTagLowering.addAdapters(program, required, names, boxNames, unboxNames);
 		return program.functions;
 	}
@@ -979,27 +1065,43 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	/** A function with an adapter's name or kind, which the adapters' naming reads (`IrEnumTagStorage.adapterNames`). */
 	static inline final ADAPTER_NAMED = 4;
 
+	/** A Dynamic unbox helper (`EnumDynamicUnbox`). */
+	static inline final DYNAMIC_UNBOX = 8;
+
 	final program:IrProgram;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
 	final builder:IrBodyBuilder;
 	var names:Map<String, Bool> = [];
-	final dynamicUnboxes:Map<String, IrType> = [];
-	final tagEqualities:Map<String, Bool> = [];
-	final nativeWrappers:Map<String, String> = [];
-	final generated:Array<IrFunction> = [];
+	var dynamicUnboxes:Map<String, IrType> = [];
+	var tagEqualities:Map<String, Bool> = [];
+	var equalityIndices:Array<Int> = [];
+	var nativeWrappers:Map<String, String> = [];
+	var generated:Array<IrFunction> = [];
 	var input:Null<IrFunctionIndex> = null;
 	var generatedByName:Map<String, IrFunction> = [];
+	var cachedRewrittenGenerated:Null<Array<IrFunction>> = null;
+	var cachedWrapperRequired:Null<Array<String>> = null;
+	var prepareCacheEntry:Null<compiler.ir.reuse.IrStageMemos.IrEnumTagLoweringCache> = null;
+	var prepareSummaries:Array<Int> = [];
+	var prepareFunctions:Array<IrFunction> = [];
+	var prepareObjectsIn:Array<IrObject> = [];
+	var prepareStaticsIn:Array<IrStaticField> = [];
+	var prepareInterfacesIn:Array<IrInterface> = [];
+	var prepareEnumsIn:Array<IrEnum> = [];
+	var prepareNativesIn:Array<IrNative> = [];
+	var prepareCNativesIn:Array<IrCNative> = [];
+	var preparedFromCache = false;
 
 	@:processWide("an empty array, only ever read")
 	static final NO_ENUMS:Array<String> = [];
 
 	/** By type id, whether the type changes (1 or 0), -1 until asked; and the enums the type names, which a rewrite reads. */
-	final changing:Array<Int> = [];
+	var changing:Array<Int> = [];
 
 	final enumNames:Array<Null<Array<String>>> = [];
 
 	public function new(program:IrProgram, stageMemos:Null<compiler.ir.reuse.IrStageMemos>, builder:IrBodyBuilder) {
-		super(program);
+		super(program, stageMemos, STAGE);
 		this.program = program;
 		this.stageMemos = stageMemos;
 		this.builder = builder;
@@ -1153,6 +1255,11 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 	override public function summarize(fn:IrFunction):Int {
 		var summary = IrEnumTagStorage.adapterNamed(fn) ? ADAPTER_NAMED : 0;
+		switch fn.kind {
+			case EnumDynamicUnbox(_):
+				summary |= DYNAMIC_UNBOX;
+			default:
+		}
 		switch fn.provides {
 			case Serves(_, operation) if (fn.arguments.length == 2):
 				var base = IrProviders.base(operation);
@@ -1164,26 +1271,101 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		return summary;
 	}
 
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return preparedFromCache && !summariesChanged && !signaturesChanged;
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, index:IrFunctionIndex):Void {
 		input = index;
-		for (fn in functions)
-			switch fn.kind {
-				case EnumDynamicUnbox(type):
-					dynamicUnboxes.set(fn.name, type);
-				default:
+		preparedFromCache = false;
+		prepareCacheEntry = null;
+		var memos = stageMemos,
+			cached = memos != null && !memos.checks ? memos.enumTagLoweringCache : null;
+		if (cached != null && memos != null
+			&& cached.rollbacks == memos.database.rollbacks
+			&& functions.length == cached.functionsIn.length
+			&& summaries.length == cached.summariesIn.length
+			&& IrDeclarationEquality.sameEnums(cached.enumsIn, program.enums)
+			&& IrDeclarationEquality.sameStaticFields(cached.staticsIn, program.staticFields)
+			&& IrDeclarationEquality.sameInterfaces(cached.interfacesIn, program.interfaces)
+			&& IrDeclarationEquality.sameNatives(cached.nativesIn, program.natives)
+			&& IrDeclarationEquality.sameCNatives(cached.cNativesIn, program.cNatives)
+			&& IrDeclarationEquality.sameObjects(cached.objectsIn, program.objects)) {
+			var ok = true, dirty:Null<Array<Int>> = null;
+			for (i in 0...functions.length) {
+				var fn = functions[i], prev = cached.functionsIn[i];
+				if (fn != prev) {
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()
+						|| summaries[i] != cached.summariesIn[i]
+						|| (summaries[i] & (EQUALITY | ADAPTER_NAMED | DYNAMIC_UNBOX)) != 0
+						|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)) {
+						ok = false;
+						break;
+					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(i);
+				}
 			}
+			if (ok) {
+				if (dirty != null)
+					for (idx in dirty)
+						cached.functionsIn[idx] = functions[idx];
+				preparedFromCache = true;
+				prepareCacheEntry = cached;
+				names = cached.names;
+				dynamicUnboxes = cached.dynamicUnboxes;
+				tagEqualities = cached.tagEqualities;
+				equalityIndices = cached.equalityIndices;
+				nativeWrappers = cached.nativeWrappers;
+				generated = cached.generated;
+				generatedByName = cached.generatedByName;
+				cachedRewrittenGenerated = cached.rewrittenGenerated;
+				cachedWrapperRequired = cached.wrapperRequired;
+				program.objects = cached.objectsOut;
+				program.staticFields = cached.staticsOut;
+				program.interfaces = cached.interfacesOut;
+				program.enums = cached.enumsOut;
+				changing = cached.changing.copy();
+				setPreparedEscapes(cached.boxNames, cached.unboxNames, cached.adapterEnums, cached.tags,
+					new IrTagEscapeSignatures(program, index, argumentsOf), index);
+				return;
+			}
+		}
+		if (memos != null && !memos.checks) {
+			prepareObjectsIn = program.objects.copy();
+			prepareStaticsIn = program.staticFields.copy();
+			prepareInterfacesIn = program.interfaces.copy();
+			prepareEnumsIn = program.enums.copy();
+			prepareNativesIn = program.natives.copy();
+			prepareCNativesIn = program.cNatives.copy();
+			prepareFunctions = functions;
+			prepareSummaries = summaries;
+		}
+		for (position in 0...functions.length) {
+			var hasSummaries = summaries.length == functions.length;
+			if (!hasSummaries || (summaries[position] & DYNAMIC_UNBOX) != 0)
+				switch functions[position].kind {
+					case EnumDynamicUnbox(type):
+						dynamicUnboxes.set(functions[position].name, type);
+					default:
+				}
+		}
 		names = [for (entry in program.enums) if (IrEnumTagStorage.eligible(entry)) entry.name => true];
 		if (Maps.isEmpty(names))
 			return;
 		// Payload-free enums cannot override equality. Their synthesized calls are
 		// scalar comparisons even with source inlining disabled.
+		equalityIndices = [];
 		for (position in 0...functions.length)
 			if (summaries[position] & EQUALITY != 0) {
 				var fn = functions[position];
 				switch mapped(fn.arguments[0].type) {
 					case EnumTag(name):
-						if (IrVerifier.sameType(mapped(fn.arguments[1].type), EnumTag(name)))
+						if (IrVerifier.sameType(mapped(fn.arguments[1].type), EnumTag(name))) {
 							tagEqualities.set(fn.name, true);
+							equalityIndices.push(position);
+						}
 					default:
 				}
 			}
@@ -1308,7 +1490,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			for (id in 0...total)
 				changing[id] = changes(IrTypeIds.type(id)) ? 1 : 0;
 		}
-		prepareEscapes(IrEnumTagStorage.adapterNames(view), functions, tables);
+		prepareEscapes(IrEnumTagStorage.adapterNames(view), functions, tables, index, stageMemos == null);
 	}
 
 
@@ -1370,9 +1552,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		return false;
 
 	override public function prepareParallel():Void {
-		var tables = lookups;
-		if (tables != null)
-			tables.enableConcurrent();
+		super.prepareParallel();
 		if (Maps.isEmpty(names))
 			return;
 		var total = IrTypeIds.given();
@@ -1415,46 +1595,217 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
 		if (Maps.isEmpty(names))
 			return functions;
-		// A tag equality nothing calls goes: its callers compare tags. The wrappers are made each build, so what they call is
-		// a root, as are the entry, the methods and what natives depend on.
-		var equalities:Map<String, IrFunction> = [], roots:Array<String> = [], scratch = IrWalkSummary.scratch();
-		for (fn in functions)
-			if (tagEqualities.exists(fn.name))
-				equalities.set(fn.name, fn);
-		function root(name:String):Void
-			if (equalities.exists(name))
-				roots.push(name);
-		root(program.entryPoint);
-		for (fn in generated) {
-			if (fn.retention != Reachable)
-				root(fn.name);
-			var summary = IrWalkSummary.of(fn, scratch);
-			for (name in summary.calls)
-				root(name);
-			for (name in summary.staticClosures)
-				root(name);
-			for (name in summary.instanceClosures)
-				root(name);
+		var rewrittenWrappers = cachedRewrittenGenerated;
+		var wrapperReq = cachedWrapperRequired;
+		if (rewrittenWrappers == null || wrapperReq == null) {
+			var reqBefore = [for (name in required.keys()) name => true];
+			rewrittenWrappers = [for (wrapper in generated) {
+				var out = rewriteEscapes(wrapper, builder);
+				if (stageMemos != null)
+					out.freeze(builder);
+				out;
+			}];
+			wrapperReq = [for (name in required.keys()) if (!reqBefore.exists(name)) name];
+		} else {
+			for (name in wrapperReq)
+				required.set(name, true);
 		}
-		for (object in program.objects)
-			for (method in object.methods)
-				root(method.functionName.name);
-		for (native in program.natives)
-			if (native.generatedFunctionDependencies != null)
-				for (name in native.generatedFunctionDependencies)
+		var memos = stageMemos,
+			cache = prepareCacheEntry,
+			reqNames = tags && !Maps.isEmpty(required) ? [for (name in required.keys()) name] : [];
+		if (reqNames.length > 1)
+			reqNames.sort(Reflect.compare);
+		if (preparedFromCache && cache != null && memos != null && !memos.checks) {
+			var prevIn = cache.finishBaselineIn,
+				prevOut = cache.finishResultOut,
+				outIndexOfIn = cache.finishOutIndexOfIn,
+				eqNames = cache.finishEqualityNames;
+			if (prevIn != null && prevOut != null && outIndexOfIn != null
+				&& prevIn.length == functions.length
+				&& IrDeclarationEquality.sameStringArrays(reqNames, cache.finishRequiredNames)) {
+				var ok = true, dirty:Null<Array<Int>> = null;
+				for (i in 0...functions.length) {
+					var fn = functions[i], prev = prevIn[i];
+					if (fn != prev) {
+						if (fn.symbol.functionKey() != prev.symbol.functionKey()
+							|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
+							|| (eqNames != null && (eqNames.exists(fn.name)
+							|| !compiler.ir.analysis.IrTypeAwareWalk.sameTargetReferences(fn, prev, eqNames)))) {
+							ok = false;
+							break;
+						}
+						if (dirty == null)
+							dirty = [];
+						dirty.push(i);
+					}
+				}
+				if (ok) {
+					var db = memos.database;
+					var adapterSlots = cache.finishAdapterSlots;
+					if (adapterSlots != null && adapterSlots.length > 0) {
+						var derivedKind = memos.sharedStage("ir-derived", true).functions;
+						for (slot in adapterSlots)
+							derivedKind.hold(db, slot);
+					}
+					if (tags && reqNames.length > 0) {
+						memos.stageFacts.markStageLive(db, STAGE + ":helpers");
+						IrEnumTagLowering.ensureExactTypeNative(program);
+					}
+					var out = prevOut.copy();
+					if (dirty != null)
+						for (idx in dirty) {
+							var fn = functions[idx];
+							prevIn[idx] = fn;
+							var outPos = outIndexOfIn[idx];
+							if (outPos >= 0)
+								out[outPos] = fn;
+						}
+					cache.finishResultOut = out;
+					program.functions = out;
+					return out;
+				}
+			}
+		}
+		var kept:Null<Map<String, Bool>> = null,
+			equalityNames:Null<Map<String, Bool>> = null,
+			result = functions;
+		if (!Maps.isEmpty(tagEqualities)) {
+			// A tag equality nothing calls goes: its callers compare tags. The wrappers are made each build, so what they call is
+			// a root, as are the entry, the methods and what natives depend on.
+			var equalities:Map<String, IrFunction> = [],
+				eqNames:Map<String, Bool> = [],
+				roots:Array<String> = [],
+				scratch = IrWalkSummary.scratch();
+			for (pos in equalityIndices) {
+				var fn = functions[pos];
+				if (tagEqualities.exists(fn.name)) {
+					equalities.set(fn.name, fn);
+					eqNames.set(fn.name, true);
+				}
+			}
+			equalityNames = eqNames;
+			function root(name:String):Void
+				if (equalities.exists(name))
+					roots.push(name);
+			root(program.entryPoint);
+			for (fn in generated) {
+				if (fn.retention != Reachable)
+					root(fn.name);
+				var summary = IrWalkSummary.of(fn, scratch);
+				for (name in summary.calls)
 					root(name);
-		var kept = compiler.ir.analysis.IrTypeAwareWalk.referenced(CALLED_EQUALITIES, program, functions, equalities,
-			roots,
-			false, stageMemos);
-		var result = [for (fn in functions) if (!equalities.exists(fn.name) || kept.exists(fn.name)) fn];
+				for (name in summary.staticClosures)
+					root(name);
+				for (name in summary.instanceClosures)
+					root(name);
+			}
+			for (object in program.objects)
+				for (method in object.methods)
+					root(method.functionName.name);
+			for (native in program.natives)
+				if (native.generatedFunctionDependencies != null)
+					for (name in native.generatedFunctionDependencies)
+						root(name);
+			var keptMap = compiler.ir.analysis.IrTypeAwareWalk.referenced(CALLED_EQUALITIES, program, functions,
+				equalities, roots, false, memos);
+			kept = keptMap;
+			var dropped = false;
+			for (name in equalities.keys())
+				if (!keptMap.exists(name)) {
+					dropped = true;
+					break;
+				}
+			if (dropped)
+				result = [for (fn in functions) if (!equalities.exists(fn.name) || keptMap.exists(fn.name)) fn];
+		}
+		var canCache = memos != null && !memos.checks && (preparedFromCache || prepareFunctions.length > 0),
+			baselineIn = canCache ? functions.copy() : null,
+			outIndexOfIn:Null<Array<Int>> = null;
+		if (canCache) {
+			outIndexOfIn = [];
+			outIndexOfIn.resize(functions.length);
+			var eqNames = equalityNames, keptMap = kept, pos = 0;
+			for (i in 0...functions.length) {
+				var fn = functions[i];
+				if (eqNames != null && eqNames.exists(fn.name) && keptMap != null && !keptMap.exists(fn.name))
+					outIndexOfIn[i] = -1;
+				else
+					outIndexOfIn[i] = pos++;
+			}
+		}
 		// The wrappers are made each build: their escapes are finished here, as a rewritten function's are in its transform.
-		program.functions = result.concat([for (wrapper in generated) rewriteEscapes(wrapper, builder)]);
+		program.functions = rewrittenWrappers.length == 0 ? result : result.concat(rewrittenWrappers);
+		var adaptersStart = program.functions.length;
 		// The adapters are looked up in the stage's input: the rewrite renames nothing, the equalities it drops and the wrappers
 		// are no adapters, and what `addAdapters` adds it indexes.
-		if (tags)
+		if (tags && !Maps.isEmpty(required))
 			IrEnumTagLowering.addAdapters(program, required,
 				input ?? new IrFunctionIndex(STAGE, program.functions), boxNames, unboxNames,
-				stageMemos == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, stageMemos, builder));
+				memos == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, memos, builder));
+		if (canCache && memos != null) {
+			var adapterSlots:Array<Int> = [];
+			if (program.functions.length > adaptersStart) {
+				var derivedQueries = memos.sharedStage("ir-derived", true),
+					derivedKind = derivedQueries.functions;
+				for (i in adaptersStart...program.functions.length) {
+					var slot = derivedKind.slotOf(derivedQueries.sharedKey(STAGE,
+						program.functions[i].symbol.functionKey()));
+					if (slot >= 0)
+						adapterSlots.push(slot);
+				}
+			}
+			var entry = cache;
+			if (!preparedFromCache) {
+				entry = {
+					rollbacks: memos.database.rollbacks,
+					objectsIn: prepareObjectsIn,
+					staticsIn: prepareStaticsIn,
+					interfacesIn: prepareInterfacesIn,
+					enumsIn: prepareEnumsIn,
+					nativesIn: prepareNativesIn,
+					cNativesIn: prepareCNativesIn,
+					functionsIn: prepareFunctions.copy(),
+					summariesIn: prepareSummaries.copy(),
+					names: names,
+					dynamicUnboxes: dynamicUnboxes,
+					tagEqualities: tagEqualities,
+					equalityIndices: equalityIndices,
+					nativeWrappers: nativeWrappers,
+					generated: generated,
+					generatedByName: generatedByName,
+					rewrittenGenerated: rewrittenWrappers,
+					wrapperRequired: wrapperReq,
+					objectsOut: program.objects,
+					staticsOut: program.staticFields,
+					interfacesOut: program.interfaces,
+					enumsOut: program.enums,
+					boxNames: boxNames,
+					unboxNames: unboxNames,
+					adapterEnums: adapterEnums,
+					tags: tags,
+					changing: changing.copy(),
+					finishKeptEqualities: kept,
+					finishEqualityNames: equalityNames,
+					finishRequiredNames: reqNames,
+					finishBaselineIn: baselineIn,
+					finishResultOut: program.functions,
+					finishOutIndexOfIn: outIndexOfIn,
+					finishAdapterSlots: adapterSlots,
+					finishHasNative: tags && reqNames.length > 0,
+					finishNativesOut: null
+				};
+				memos.enumTagLoweringCache = entry;
+			} else if (entry != null) {
+				entry.finishKeptEqualities = kept;
+				entry.finishEqualityNames = equalityNames;
+				entry.finishRequiredNames = reqNames;
+				entry.finishBaselineIn = baselineIn;
+				entry.finishResultOut = program.functions;
+				entry.finishOutIndexOfIn = outIndexOfIn;
+				entry.finishAdapterSlots = adapterSlots;
+				entry.finishHasNative = tags && reqNames.length > 0;
+			}
+		}
 		return program.functions;
 	}
 

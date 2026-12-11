@@ -17,6 +17,7 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
+import compiler.ir.reuse.IrWalkTables;
 
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
@@ -57,6 +58,8 @@ class IrStaticNullChecks extends IrFunctionPass {
 	final helpers:Map<String, {name:String, valueType:Null<IrType>}> = [];
 
 	var reached:Map<String, Bool> = [];
+	var cacheHit:Null<IrStaticNullChecksCache> = null;
+	var pendingCache:Null<IrStaticNullChecksCache> = null;
 
 	/** A run over functions with the objects `declarations` indexes; in a session with `stageMemos`. */
 	public function new(declarations:Null<IrProgramIndex>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos) {
@@ -100,15 +103,90 @@ class IrStaticNullChecks extends IrFunctionPass {
 		return flags;
 	}
 
+	override public function appendsOnly():Bool
+		return true;
+
+	override public function factsUnchanged(stage:IrStageMemos.IrStageQueries, summariesChanged:Bool,
+			signaturesChanged:Bool):Bool {
+		var index = declarations;
+		var sameO = stage.sameObjects(index == null ? [] : index.objects());
+		var token:Dynamic = cacheHit != null ? cacheHit : (pendingCache != null ? pendingCache : this);
+		var sameExtra = stage.sameExtra(token);
+		return cacheHit != null && sameO && sameExtra;
+	}
+
 	/** The functions initialization may call, from what the functions that store something give (`STORES`). */
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
+		var memos = stageMemos,
+			cache = memos != null && !memos.checks ? memos.staticNullChecksCache : null,
+			index = declarations,
+			objects = index == null ? [] : index.objects();
+		if (cache != null && memos != null
+			&& cache.rollbacks == memos.database.rollbacks
+			&& cache.functionsIn.length == functions.length
+			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)) {
+			var ok = true, dirty:Null<Array<Int>> = null;
+			for (i in 0...functions.length) {
+				var fn = functions[i], prev = cache.functionsIn[i];
+				if (fn != prev) {
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()) {
+						ok = false;
+						break;
+					}
+					if ((summaries[i] & STORES != 0 || cache.summariesIn[i] & STORES != 0)
+						&& !IrInitCalls.same(IrInitCalls.stores(fn, builder, null),
+						IrInitCalls.stores(prev, builder, null))) {
+						ok = false;
+						break;
+					}
+					if (cache.consulted.exists(fn.name)) {
+						if (!IrInitCalls.same(IrInitCalls.calls(fn, builder, null),
+							IrInitCalls.calls(prev, builder, null))) {
+							ok = false;
+							break;
+						}
+					} else if (cache.usedByMethodFallback) {
+						ok = false;
+						break;
+					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(i);
+				}
+			}
+			if (ok) {
+				if (dirty != null)
+					for (idx in dirty) {
+						cache.functionsIn[idx] = functions[idx];
+						cache.summariesIn[idx] = summaries[idx];
+					}
+				reached = cache.reached;
+				cacheHit = cache;
+				return;
+			}
+		}
 		var stores:Array<Null<IrInitCalls>> = [
 			for (index in 0...functions.length)
-				summaries[index] & STORES != 0 ? IrInitCalls.stores(functions[index], builder, stageMemos) : null
+				summaries[index] & STORES != 0 ? IrInitCalls.stores(functions[index], builder, memos) : null
 		];
-		var calls = new IrInitializationCalls(functions, stores, fn -> IrInitCalls.calls(fn, builder, stageMemos),
+		var calls = new IrInitializationCalls(functions, stores, fn -> IrInitCalls.calls(fn, builder, memos),
 			names.get, declarations);
 		reached = calls.reachable("__init", names.exists);
+		if (memos != null && !memos.checks) {
+			pendingCache = {
+				rollbacks: memos.database.rollbacks,
+				objectsIn: objects.copy(),
+				functionsIn: functions.copy(),
+				summariesIn: summaries.copy(),
+				consulted: calls.consulted(),
+				usedByMethodFallback: calls.usedByMethod(),
+				reached: reached,
+				finishHelperKeys: null,
+				finishMadeHelpers: null,
+				finishDerivedSlots: null
+			};
+			memos.staticNullChecksCache = pendingCache;
+		}
 	}
 
 	override public function fact(kind:Int, key:String):Int
@@ -171,19 +249,76 @@ class IrStaticNullChecks extends IrFunctionPass {
 	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		var result = functions.copy(), names = [for (name in helpers.keys()) name];
+		var memos = stageMemos, cached = cacheHit;
+		if (cached != null && memos != null) {
+			var helperKeys = cached.finishHelperKeys,
+				madeHelpers = cached.finishMadeHelpers,
+				derivedSlots = cached.finishDerivedSlots;
+			if (helperKeys != null && madeHelpers != null && derivedSlots != null
+				&& sameHelperKeys(helpers, helperKeys)) {
+				if (derivedSlots.length > 0) {
+					var derivedKind = memos.sharedStage("ir-derived", true).functions, db = memos.database;
+					for (slot in derivedSlots)
+						derivedKind.hold(db, slot);
+				}
+				var result = functions.copy();
+				for (h in madeHelpers)
+					result.push(h);
+				return result;
+			}
+		}
+		var names = [for (name in helpers.keys()) name];
 		names.sort(Reflect.compare);
+		if (names.length == 0) {
+			var target = cached != null ? cached : pendingCache;
+			if (target != null && memos != null && !memos.checks) {
+				target.finishHelperKeys = [];
+				target.finishMadeHelpers = [];
+				target.finishDerivedSlots = [];
+			}
+			return functions;
+		}
+		var result = functions.copy(), made:Array<IrFunction> = [];
 		for (helperName in names) {
 			var helper = helpers.get(helperName);
-			if (helper != null)
-				result.push(IrFunctionStages.derived(STAGE, helperName, this, IrFunctionStages.FROM_NAME, stageMemos,
+			if (helper != null) {
+				var fn = IrFunctionStages.derived(STAGE, helperName, this, IrFunctionStages.FROM_NAME, memos,
 					builder, _ -> {
 						var made = check(helperName, helper.name, helper.valueType);
 						made.encodedBody();
 						made;
-					}));
+					});
+				result.push(fn);
+				made.push(fn);
+			}
+		}
+		var target = cached != null ? cached : pendingCache;
+		if (target != null && memos != null && !memos.checks) {
+			var derivedQueries = memos.sharedStage("ir-derived", true),
+				derivedKind = derivedQueries.functions,
+				slots:Array<Int> = [];
+			for (fn in made) {
+				var slot = derivedKind.slotOf(derivedQueries.sharedKey(STAGE, fn.symbol.functionKey()));
+				if (slot >= 0)
+					slots.push(slot);
+			}
+			target.finishHelperKeys = names;
+			target.finishMadeHelpers = made;
+			target.finishDerivedSlots = slots;
 		}
 		return result;
+	}
+
+	static function sameHelperKeys<T>(map:Map<String, T>, expected:Array<String>):Bool {
+		var count = 0;
+		for (_ in map.keys())
+			count++;
+		if (count != expected.length)
+			return false;
+		for (key in expected)
+			if (!map.exists(key))
+				return false;
+		return true;
 	}
 
 	/** The name of the check of the static `name`, for a receiver of `valueType` (a value object) or any other (null). */

@@ -76,6 +76,14 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	/** Whether a key gained a memo since the last sweep: a kind that gained none holds no more memos than the sweep left. */
 	var grown = false;
 
+	/** Whether this kind has gained a new slot since the last sweep. */
+	public inline function hasGrown():Bool
+		return grown;
+
+	/** The last revision at which the value in `slot` changed (without triggering verification). */
+	public inline function valueChangedRevision(slot:Int):Int
+		return slot >= 0 && slot < changes.length ? changes[slot] : 0;
+
 	/**
 	 * A kind whose values `compute` makes, reading other queries only through the database, or, without it, that a stage computes
 	 * in its own run. A cycle is an error.

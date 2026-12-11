@@ -94,6 +94,9 @@ class SemanticProgram {
 	/** Whether this semantic program was constructed lazily for demand-loaded materialization (ADR 0025, F5.3c). */
 	public var isLazy(default, null):Bool = false;
 
+	/** Cached `@:parallel` parameter and thread-safe declaration metadata across declaration-preserving body edits. */
+	public var parallelSafetyMetadata:Null<compiler.types.analysis.ParallelSafetyChecker.ParallelMetadata> = null;
+
 	public static function analyze(program:AstProgram,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
 			tolerateUnknownTypes = false):SemanticProgram {
@@ -374,6 +377,7 @@ class SemanticProgram {
 		next.classSources = nextClassSources;
 		next.positions = positions;
 		next.replacedEnums = replacedEnums;
+		next.parallelSafetyMetadata = parallelSafetyMetadata;
 		next.tolerated = tolerated == null ? null : tolerated.copy();
 		next.toleratedIn = toleratedIn == null ? null : toleratedIn.copy();
 		declarations.tolerateUnresolvedReadOnly = (next.tolerated != null);

@@ -22,19 +22,33 @@ class KeyPathRuntime {
 	public static inline final CACHE_SEPARATOR = ".$keypaths$";
 
 	final session:TypingSession;
+	final classes:Array<TypedClass>;
 	final emitted:Map<String, Bool> = [];
 	final caches:Map<String, TypedClass> = [];
+	var cachesPopulated = false;
 	public final newClasses:Array<TypedClass> = [];
 
 	public function new(session:TypingSession, classes:Array<TypedClass>) {
 		this.session = session;
+		this.classes = classes;
+	}
+
+	function ensureCaches():Void {
+		if (cachesPopulated)
+			return;
+		cachesPopulated = true;
 		for (declaration in classes)
 			if (declaration.name.indexOf(CACHE_SEPARATOR) >= 0) caches.set(declaration.name, declaration);
 	}
 
 	public function drain():Array<TypedFunction> {
-		var pending = [for (name in session.keyPaths.definitions.keys()) if (!emitted.exists(name)) name],
-			result:Array<TypedFunction> = [];
+		if (compiler.core.Maps.isEmpty(session.keyPaths.definitions))
+			return [];
+		var pending = [for (name in session.keyPaths.definitions.keys()) if (!emitted.exists(name)) name];
+		if (pending.length == 0)
+			return [];
+		ensureCaches();
+		var result:Array<TypedFunction> = [];
 		pending.sort(Reflect.compare);
 		for (name in pending) {
 			emitted.set(name, true);

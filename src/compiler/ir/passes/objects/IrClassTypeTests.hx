@@ -134,8 +134,9 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
-		var p = index.irProgram();
-		return p != null && stage.sameTables(p);
+		var sameObjects = stage.sameObjects(index.objects());
+		var sameInterfaces = stage.sameInterfaces(index.interfaces());
+		return sameObjects && sameInterfaces;
 	}
 
 	/**

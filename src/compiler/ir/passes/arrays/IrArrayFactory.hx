@@ -266,6 +266,23 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	override public function readsFactValues():Bool
 		return false;
 
+	override public function hasSummary():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var checked = lanes;
+		var sameFlag = stage.sameFlag(checked != null);
+		var sameLayout = checked == null ? true : stage.sameLayoutPrint(checked.key());
+		return sameFlag && sameLayout;
+	}
+
 	override public function prepareParallel():Void
 		if (lanes != null)
 			lanes.prepareParallel();

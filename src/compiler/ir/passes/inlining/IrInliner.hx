@@ -369,6 +369,29 @@ class IrInlineQueries {
 	/** Reusable per-run scratch arrays for `IrInliner` (object-holding arrays are truncated at run end). */
 	public final scratch = new IrInlinerScratch();
 
+	// Incremental O(changed) fast-path state (maintained only when `keepSession && !checkReuse && instrument == null`).
+	public var fastReady = false;
+	public var fastInput:Array<IrFunction> = [];
+	public var fastOutput:Array<IrFunction> = [];
+	public var fastIdsByKey:Array<Int> = [];
+	public var fastSlots:Array<Int> = [];
+	public var fastCalleeSlots:Array<Int> = [];
+	public var fastComponents:Array<Int> = [];
+	public var fastEdges:Array<Null<IrCallEdges>> = [];
+	public var fastObjects:Array<IrObject> = [];
+	public var fastEnums:Array<IrEnum> = [];
+	public var fastSettings = "";
+	public var fastRollbacks = 0;
+
+	public var callersOfForm:Array<Null<Array<Int>>> = [];
+	public var callersOfCallee:Array<Null<Array<Int>>> = [];
+	public var callersOfSource:Array<Null<Array<Int>>> = [];
+	public var outFormDeps:Array<Null<Array<Int>>> = [];
+	public var outCalleeDeps:Array<Null<Array<Int>>> = [];
+	public var outSourceDeps:Array<Null<Array<Int>>> = [];
+	public var outImpure:Array<Bool> = [];
+	public var callersOfImpure:Array<Int> = [];
+
 	/** Lets go of every memo (`IrStageMemos.clear`). */
 	public function clear():Void {
 		forms.clear();
@@ -377,6 +400,143 @@ class IrInlineQueries {
 		cleaned = [];
 		objectFacts.clear();
 		scratch.release();
+		scratch.releaseFast();
+		clearFast();
+	}
+
+	public function clearFast():Void {
+		fastReady = false;
+		fastInput = [];
+		fastOutput = [];
+		fastIdsByKey = [];
+		fastSlots = [];
+		fastCalleeSlots = [];
+		fastComponents = [];
+		fastEdges = [];
+		fastObjects = [];
+		fastEnums = [];
+		fastSettings = "";
+		callersOfForm = [];
+		callersOfCallee = [];
+		callersOfSource = [];
+		outFormDeps = [];
+		outCalleeDeps = [];
+		outSourceDeps = [];
+		outImpure = [];
+		callersOfImpure = [];
+	}
+
+	static function addReverseEdge(table:Array<Null<Array<Int>>>, targetSlot:Int, callerId:Int):Void {
+		if (targetSlot >= table.length)
+			table.resize(targetSlot + 1 + (targetSlot >> 1));
+		var list = table[targetSlot];
+		if (list == null) {
+			table[targetSlot] = [callerId];
+			return;
+		}
+		if (list.indexOf(callerId) < 0)
+			list.push(callerId);
+	}
+
+	static function removeReverseEdge(table:Array<Null<Array<Int>>>, targetSlot:Int, callerId:Int):Void {
+		if (targetSlot < 0 || targetSlot >= table.length)
+			return;
+		var list = table[targetSlot];
+		if (list != null)
+			list.remove(callerId);
+	}
+
+	public function buildReverseDeps(count:Int, facts:Null<IrStageFacts>, sourceKind:Int, impureKind:Int):Void {
+		callersOfForm = [];
+		callersOfCallee = [];
+		callersOfSource = [];
+		outFormDeps = [];
+		outFormDeps.resize(count);
+		outCalleeDeps = [];
+		outCalleeDeps.resize(count);
+		outSourceDeps = [];
+		outSourceDeps.resize(count);
+		outImpure = [];
+		outImpure.resize(count);
+		callersOfImpure = [];
+		for (i in 0...count)
+			outImpure[i] = false;
+		var fCap = forms.capacity();
+		if (fCap > 0)
+			callersOfForm.resize(fCap);
+		var cCap = callees.capacity();
+		if (cCap > 0)
+			callersOfCallee.resize(cCap);
+		for (callerId in 0...count)
+			setCallerDeps(callerId, fastSlots[callerId], facts, sourceKind, impureKind);
+	}
+
+	public function updateCallerDeps(callerId:Int, slot:Int, facts:Null<IrStageFacts>, sourceKind:Int,
+			impureKind:Int):Void {
+		var oldForms = outFormDeps[callerId];
+		if (oldForms != null)
+			for (fSlot in oldForms)
+				removeReverseEdge(callersOfForm, fSlot, callerId);
+		var oldCallees = outCalleeDeps[callerId];
+		if (oldCallees != null)
+			for (cSlot in oldCallees)
+				removeReverseEdge(callersOfCallee, cSlot, callerId);
+		var oldSources = outSourceDeps[callerId];
+		if (oldSources != null)
+			for (sId in oldSources)
+				removeReverseEdge(callersOfSource, sId, callerId);
+		if (outImpure[callerId]) {
+			outImpure[callerId] = false;
+			callersOfImpure.remove(callerId);
+		}
+		outFormDeps[callerId] = null;
+		outCalleeDeps[callerId] = null;
+		outSourceDeps[callerId] = null;
+		setCallerDeps(callerId, slot, facts, sourceKind, impureKind);
+	}
+
+	function setCallerDeps(callerId:Int, slot:Int, facts:Null<IrStageFacts>, sourceKind:Int, impureKind:Int):Void {
+		var formIdx = forms.index, calleeIdx = callees.index, factsIdx = facts == null ? -1 : facts.index;
+		var n = forms.readsMade(slot);
+		if (n == 0)
+			return;
+		var formList:Null<Array<Int>> = null;
+		var calleeList:Null<Array<Int>> = null;
+		var sourceList:Null<Array<Int>> = null;
+		for (pos in 0...n) {
+			var read = forms.readMade(slot, pos), of = QueryRead.kind(read), target = QueryRead.key(read);
+			if (of == formIdx) {
+				addReverseEdge(callersOfForm, target, callerId);
+				if (formList == null)
+					formList = [target];
+				else
+					formList.push(target);
+			} else if (of == calleeIdx) {
+				addReverseEdge(callersOfCallee, target, callerId);
+				if (calleeList == null)
+					calleeList = [target];
+				else
+					calleeList.push(target);
+			} else if (facts != null && of == factsIdx) {
+				var k = facts.kindOf(target);
+				if (k == sourceKind) {
+					addReverseEdge(callersOfSource, target, callerId);
+					if (sourceList == null)
+						sourceList = [target];
+					else
+						sourceList.push(target);
+				} else if (k == impureKind && !outImpure[callerId]) {
+					outImpure[callerId] = true;
+					callersOfImpure.push(callerId);
+				}
+			}
+		}
+		if (formList != null)
+			outFormDeps[callerId] = formList;
+		if (calleeList != null)
+			outCalleeDeps[callerId] = calleeList;
+		if (sourceList != null)
+			outSourceDeps[callerId] = sourceList;
 	}
 }
 
@@ -386,6 +546,7 @@ private class IrInlinerScratch {
 	public final idsByKey:Array<Int> = [];
 	public final functions:Array<IrFunction> = [];
 	public final done:Array<Null<IrBody>> = [];
+	public final heldForms:Array<Null<IrInlinedForm>> = [];
 	public final finished:Array<Bool> = [];
 	public final splices:Array<Int> = [];
 	public final slots:Array<Int> = [];
@@ -394,6 +555,7 @@ private class IrInlinerScratch {
 	public final cleanedForms:Array<Null<IrFunction>> = [];
 	public final edges:Array<Null<IrCallEdges>> = [];
 	public final visiting:Array<Bool> = [];
+	public final potential:Array<Bool> = [];
 
 	public function new() {}
 
@@ -401,8 +563,49 @@ private class IrInlinerScratch {
 	public function release():Void {
 		functions.truncate(0);
 		done.truncate(0);
+		heldForms.truncate(0);
 		cleanedForms.truncate(0);
 		edges.truncate(0);
+	}
+
+	public function releaseFast():Void {
+		idsByKey.truncate(0);
+		finished.truncate(0);
+		splices.truncate(0);
+		slots.truncate(0);
+		calleeSlots.truncate(0);
+		sourceUnchanged.truncate(0);
+		visiting.truncate(0);
+		potential.truncate(0);
+	}
+
+	public function ensureFastCapacity(count:Int):Void {
+		if (done.length < count) {
+			var start = done.length;
+			done.resize(count);
+			heldForms.resize(count);
+			cleanedForms.resize(count);
+			for (i in start...count) {
+				done[i] = null;
+				heldForms[i] = null;
+				cleanedForms[i] = null;
+			}
+		}
+		if (finished.length < count) {
+			var start = finished.length;
+			finished.resize(count);
+			splices.resize(count);
+			sourceUnchanged.resize(count);
+			visiting.resize(count);
+			potential.resize(count);
+			for (i in start...count) {
+				finished[i] = false;
+				splices[i] = 0;
+				sourceUnchanged[i] = false;
+				visiting[i] = false;
+				potential[i] = false;
+			}
+		}
 	}
 }
 
@@ -473,7 +676,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	final done:Array<Null<IrBody>>;
 
 	/** By function id, the form its memo held, whose body `finishedForm` decodes into `done` when first read. */
-	final heldForms:Array<Null<IrInlinedForm>> = [];
+	final heldForms:Array<Null<IrInlinedForm>>;
+
+	var fastMode = false;
+	var potential:Null<Array<Bool>> = null;
+	var touchedIds:Null<Array<Int>> = null;
 
 	/** By function id, whether it was inlined or its memo held in this compile. */
 	final finished:Array<Bool>;
@@ -600,7 +807,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	final strengthReduction:Bool;
 
 	function new(program:IrProgram, cache:IrInlineCache, profile:TargetProfile, options:compiler.CompileOptions,
-			stageMemos:Null<IrStageMemos>, ?passScratch:IrPassScratch) {
+			stageMemos:Null<IrStageMemos>, ?passScratch:IrPassScratch, fastMode:Bool = false) {
 		this.allowInline = options.inlining;
 		this.loadStoreForwarding = options.loadStoreForwarding;
 		this.strengthReduction = options.strengthReduction;
@@ -610,19 +817,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		this.memos = memos;
 		var queries = memos == null ? null : memos.inliner();
 		this.queries = queries;
+		this.fastMode = fastMode;
 		var runScratch = queries != null ? queries.scratch : new IrInlinerScratch();
-		runScratch.release();
-		this.idsByKey = runScratch.idsByKey;
-		this.functions = runScratch.functions;
-		this.done = runScratch.done;
-		this.finished = runScratch.finished;
-		this.splices = runScratch.splices;
-		this.slots = runScratch.slots;
-		this.calleeSlots = runScratch.calleeSlots;
-		this.sourceUnchanged = runScratch.sourceUnchanged;
-		this.cleanedForms = runScratch.cleanedForms;
-		this.edges = runScratch.edges;
-		this.visiting = runScratch.visiting;
 		this.passScratch = passScratch != null ? passScratch : new IrPassScratch();
 		facts = memos == null ? null : memos.stageFacts;
 		this.profile = profile;
@@ -632,58 +828,128 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		this.cache = cache;
 		voidType = IrTypeIds.id(Void);
 		receiverCheckSymbol = IrReceiverCheck.symbol();
-		for (fn in program.functions)
-			fn.symbol.functionKey();
-		IrPassScratch.filledInts(idsByKey, IrSymbol.functionKeysGiven(), -1);
-		for (fn in program.functions) {
-			var key = fn.symbol.functionKey(), known = idsByKey[key];
-			if (known >= 0) {
-				functions[known] = fn;
-				continue;
+		if (fastMode && queries != null && memos != null) {
+			var count = program.functions.length;
+			runScratch.ensureFastCapacity(count);
+			var localIdsByKey = queries.fastIdsByKey;
+			var keysGiven = IrSymbol.functionKeysGiven();
+			if (localIdsByKey.length < keysGiven) {
+				var start = localIdsByKey.length;
+				localIdsByKey.resize(keysGiven);
+				for (i in start...keysGiven)
+					localIdsByKey[i] = -1;
 			}
-			idsByKey[key] = functions.length;
-			functions.push(fn);
+			var localObjects = programIndex.objectsByName();
+			var localSubclasses = programIndex.subclasses();
+			this.idsByKey = localIdsByKey;
+			this.functions = program.functions;
+			this.done = runScratch.done;
+			this.heldForms = runScratch.heldForms;
+			this.finished = runScratch.finished;
+			this.splices = runScratch.splices;
+			this.slots = queries.fastSlots;
+			this.calleeSlots = queries.fastCalleeSlots;
+			this.sourceUnchanged = runScratch.sourceUnchanged;
+			this.cleanedForms = runScratch.cleanedForms;
+			this.edges = queries.fastEdges;
+			this.visiting = runScratch.visiting;
+			this.potential = runScratch.potential;
+			this.components = queries.fastComponents;
+			this.settings = queries.fastSettings;
+			this.objects = localObjects;
+			this.subclasses = localSubclasses;
+			this.table = new IrObjectTable(localObjects, localSubclasses);
+			this.storedCallEdges = CALL_EDGES.of(memos);
+			var knownFacts = facts;
+			if (knownFacts != null)
+				knownFacts.run(memos.database, STAGE, this);
+		} else {
+			runScratch.release();
+			var localIdsByKey = runScratch.idsByKey;
+			var localFunctions = runScratch.functions;
+			var localDone = runScratch.done;
+			var localHeldForms = runScratch.heldForms;
+			var localFinished = runScratch.finished;
+			var localSplices = runScratch.splices;
+			var localSlots = runScratch.slots;
+			var localCalleeSlots = runScratch.calleeSlots;
+			var localSourceUnchanged = runScratch.sourceUnchanged;
+			var localCleanedForms = runScratch.cleanedForms;
+			var localEdges = runScratch.edges;
+			var localVisiting = runScratch.visiting;
+			for (fn in program.functions)
+				fn.symbol.functionKey();
+			IrPassScratch.filledInts(localIdsByKey, IrSymbol.functionKeysGiven(), -1);
+			for (fn in program.functions) {
+				var key = fn.symbol.functionKey(), known = localIdsByKey[key];
+				if (known >= 0) {
+					localFunctions[known] = fn;
+					continue;
+				}
+				localIdsByKey[key] = localFunctions.length;
+				localFunctions.push(fn);
+			}
+			var count = localFunctions.length;
+			localDone.resize(count);
+			for (i in 0...count)
+				localDone[i] = null;
+			localHeldForms.resize(count);
+			for (i in 0...count)
+				localHeldForms[i] = null;
+			IrPassScratch.filledBools(localFinished, count, false);
+			IrPassScratch.filledInts(localSplices, count, 0);
+			if (!memoizes)
+				pristine.resize(count);
+			localCleanedForms.resize(count);
+			for (i in 0...count)
+				localCleanedForms[i] = null;
+			IrPassScratch.filledBools(localSourceUnchanged, count, false);
+			IrPassScratch.filledBools(localVisiting, count, false);
+			if (queries != null) {
+				var kind = queries.forms;
+				kind.reserve(count, IrSymbol.functionKeysGiven());
+				localSlots.resize(count);
+				for (id in 0...count)
+					localSlots[id] = kind.slotFor(localFunctions[id].symbol.functionKey());
+			}
+			var localObjects = programIndex.objectsByName();
+			var localSubclasses = programIndex.subclasses();
+			this.idsByKey = localIdsByKey;
+			this.functions = localFunctions;
+			this.done = localDone;
+			this.heldForms = localHeldForms;
+			this.finished = localFinished;
+			this.splices = localSplices;
+			this.slots = localSlots;
+			this.calleeSlots = localCalleeSlots;
+			this.sourceUnchanged = localSourceUnchanged;
+			this.cleanedForms = localCleanedForms;
+			this.edges = localEdges;
+			this.visiting = localVisiting;
+			// What every function's inlining depends on whatever it looks at. Each object's own description is not here: a memo records
+			// the objects it consulted (`OBJECT`), so a change to one object does not invalidate the rest.
+			this.settings = settingsText(entryPoint, profile, allowInline, loadStoreForwarding, strengthReduction);
+			this.objects = localObjects;
+			this.subclasses = localSubclasses;
+			this.table = new IrObjectTable(localObjects, localSubclasses);
+			computeComponents(program);
+			var known = facts;
+			if (memos != null && known != null && queries != null) {
+				known.run(memos.database, STAGE, this);
+				putCallees(memos.database, queries.callees);
+			}
 		}
-		var count = functions.length;
-		done.resize(count);
-		for (i in 0...count)
-			done[i] = null;
-		heldForms.resize(count);
-		IrPassScratch.filledBools(finished, count, false);
-		IrPassScratch.filledInts(splices, count, 0);
-		if (!memoizes)
-			pristine.resize(count);
-		cleanedForms.resize(count);
-		for (i in 0...count)
-			cleanedForms[i] = null;
-		IrPassScratch.filledBools(sourceUnchanged, count, false);
-		IrPassScratch.filledBools(visiting, count, false);
-		if (queries != null) {
-			var kind = queries.forms;
-			kind.reserve(count, IrSymbol.functionKeysGiven());
-			slots.resize(count);
-			for (id in 0...count)
-				slots[id] = kind.slotFor(functions[id].symbol.functionKey());
-		}
-		// What every function's inlining depends on whatever it looks at. Each object's own description is not here: a memo records
-		// the objects it consulted (`OBJECT`), so a change to one object does not invalidate the rest.
-		settings = [
+	}
+
+	static function settingsText(entryPoint:String, profile:TargetProfile, allowInline:Bool,
+			loadStoreForwarding:Bool, strengthReduction:Bool):String
+		return [
 			entryPoint,
 			"profile=" + profile.key(),
 			"inline=" + allowInline,
 			"loadstore=" + loadStoreForwarding,
 			"strength=" + strengthReduction
 		].join(";");
-		objects = programIndex.objectsByName();
-		subclasses = programIndex.subclasses();
-		table = new IrObjectTable(objects, subclasses);
-		computeComponents(program);
-		var known = facts;
-		if (memos != null && known != null && queries != null) {
-			known.run(memos.database, STAGE, this);
-			putCallees(memos.database, queries.callees);
-		}
-	}
 
 	/** Puts what a caller reads of each function before its form (`IrInlineQueries.callees`), as this compile has it. */
 	function putCallees(database:QueryDatabase, kind:ComputedQueryKind<IrInlineCallee>):Void {
@@ -949,6 +1215,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			?instrument:IrInstrumentationScope, ?stageMemos:IrStageMemos,
 			?passScratch:IrPassScratch):Array<String> {
 		var settings = options == null ? new compiler.CompileOptions() : options;
+		if (stageMemos != null && settings.keepSession && !settings.checkReuse && instrument == null) {
+			var fastResult = runFast(program, cache, profile, settings, stageMemos, passScratch);
+			if (fastResult != null)
+				return fastResult;
+		}
 		var inliner = new IrInliner(program, cache, profile, settings, stageMemos, passScratch),
 			inputFunctions = program.functions,
 			unique = inliner.functions.length == inputFunctions.length,
@@ -1063,11 +1334,260 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 		if (output != null)
 			program.functions = output;
-		if (inliner.queries != null)
-			inliner.queries.scratch.release();
+		var inlinerQueries = inliner.queries;
+		var inlinerMemos = inliner.memos;
+		if (inlinerQueries != null) {
+			if (inlinerMemos != null && !inliner.checkingMemo && instrument == null && unique) {
+				inlinerQueries.fastInput = inputFunctions.copy();
+				inlinerQueries.fastOutput = (output == null ? inputFunctions : output).copy();
+				inlinerQueries.fastIdsByKey = inliner.idsByKey.copy();
+				inlinerQueries.fastSlots = inliner.slots.copy();
+				inlinerQueries.fastCalleeSlots = inliner.calleeSlots.copy();
+				inlinerQueries.fastComponents = inliner.components.copy();
+				inlinerQueries.fastEdges = inliner.edges.copy();
+				inlinerQueries.fastObjects = program.objects.copy();
+				inlinerQueries.fastEnums = program.enums.copy();
+				inlinerQueries.fastSettings = inliner.settings;
+				inlinerQueries.fastRollbacks = inlinerMemos.database.rollbacks;
+				inlinerQueries.buildReverseDeps(inputFunctions.length, inliner.facts, SOURCE, IMPURE);
+				inlinerQueries.fastReady = true;
+			} else {
+				inlinerQueries.clearFast();
+			}
+			inlinerQueries.scratch.release();
+			inlinerQueries.scratch.releaseFast();
+		}
 		IrOpportunityCensus.report(program, inliner.allowInline);
 		cache.published = published;
 		cache.instrumented = instrumented;
+		return changed;
+	}
+
+	static function sameEnumArray(left:Array<IrEnum>, right:Array<IrEnum>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i] != right[i] && !compiler.ir.model.IrDeclarationEquality.sameEnum(left[i], right[i]))
+				return false;
+		return true;
+	}
+
+	static function runFast(program:IrProgram, cache:IrInlineCache, profile:TargetProfile,
+			options:compiler.CompileOptions, stageMemos:IrStageMemos,
+			passScratch:Null<IrPassScratch>):Null<Array<String>> {
+		var queries = stageMemos.inliner(), inputFunctions = program.functions, count = inputFunctions.length;
+		if (!queries.fastReady || count == 0 || queries.fastInput.length != count
+			|| queries.fastRollbacks != stageMemos.database.rollbacks || queries.forms.hasGrown()
+			|| queries.callees.hasGrown())
+			return null;
+		var wantSettings = settingsText(program.entryPoint, profile, options.inlining, options.loadStoreForwarding,
+			options.strengthReduction);
+		if (queries.fastSettings != wantSettings
+			|| !sameEnumArray(queries.fastEnums, program.enums)
+			|| !compiler.ir.reuse.IrWalkTables.sameObjectList(queries.fastObjects, program.objects))
+			return null;
+		var maxDirty = count >> 4;
+		if (maxDirty < 16)
+			maxDirty = 16;
+		var dirty:Array<Int> = [], prevInput = queries.fastInput;
+		for (i in 0...count)
+			if (inputFunctions[i] != prevInput[i]) {
+				if (dirty.length >= maxDirty
+					|| inputFunctions[i].symbol.functionKey() != prevInput[i].symbol.functionKey())
+					return null;
+				dirty.push(i);
+			}
+		var db = stageMemos.database;
+		var facts = stageMemos.stageFacts;
+		if (dirty.length == 0 && queries.callersOfImpure.length == 0) {
+			program.functions = queries.fastOutput.copy();
+			facts.markStageLive(db, STAGE);
+			var keysGiven = IrSymbol.functionKeysGiven();
+			if (cache.published.length < keysGiven) {
+				var nextPub = cache.published.copy();
+				nextPub.resize(keysGiven);
+				cache.published = nextPub;
+			}
+			IrOpportunityCensus.report(program, options.inlining);
+			return [];
+		}
+		var nextDirtyEdges:Array<IrCallEdges> = [];
+		var stored = CALL_EDGES.of(stageMemos);
+		var fastEdges = queries.fastEdges;
+		for (d in dirty) {
+			var nextFn = inputFunctions[d];
+			var nextBody = nextFn.encodedBody();
+			nextFn.freezeBody(passScratch != null ? passScratch.bodyBuilder : null);
+			var nextEdge = IrCallEdges.read(nextBody);
+			var prevEdge = fastEdges[d];
+			if (prevEdge == null) {
+				prevEdge = stored.made(prevInput[d], fn -> IrCallEdges.read(fn.encodedBody()));
+				fastEdges[d] = prevEdge;
+			}
+			if (!IrCallEdges.sameCalls(prevEdge, nextEdge))
+				return null;
+			nextDirtyEdges.push(nextEdge);
+		}
+		for (k in 0...dirty.length)
+			fastEdges[dirty[k]] = nextDirtyEdges[k];
+
+		var inliner = new IrInliner(program, cache, profile, options, stageMemos, passScratch, true);
+		var touchedIds:Array<Int> = [];
+		inliner.touchedIds = touchedIds;
+		var potential = inliner.potential;
+		if (potential == null)
+			return null;
+		var potentialIds:Array<Int> = [];
+		inline function addPotential(id:Int):Void {
+			if (!potential[id]) {
+				potential[id] = true;
+				potentialIds.push(id);
+			}
+		}
+
+		var callees = queries.callees,
+			forms = queries.forms,
+			components = queries.fastComponents,
+			calleeSlots = queries.fastCalleeSlots,
+			slots = queries.fastSlots,
+			callersOfCallee = queries.callersOfCallee,
+			callersOfSource = queries.callersOfSource,
+			callersOfForm = queries.callersOfForm,
+			space = inliner.space;
+		var seeds:Array<Int> = [];
+		for (d in dirty) {
+			seeds.push(d);
+			var fn = inputFunctions[d],
+				key = fn.symbol.functionKey(),
+				component = components[d],
+				candidate = inliner.isCandidate(d),
+				cSlot = calleeSlots[d];
+			var calleeChanged = false;
+			if (callees.verifiedIn(cSlot) != 0 && callees.value(cSlot).holdsFunction(component, candidate, fn)) {
+				callees.hold(db, cSlot);
+			} else {
+				calleeChanged = true;
+				callees.put(db, key, new IrInlineCallee(component, candidate ? inliner.parameterTypes(d) : null));
+			}
+			if (calleeChanged && cSlot < callersOfCallee.length) {
+				var list = callersOfCallee[cSlot];
+				if (list != null)
+					for (caller in list)
+						seeds.push(caller);
+			}
+			var srcId = facts.idIfKnown(space, SOURCE, fn.name);
+			if (srcId >= 0 && srcId < callersOfSource.length) {
+				var list = callersOfSource[srcId];
+				if (list != null)
+					for (caller in list)
+						seeds.push(caller);
+			}
+		}
+		for (impId in queries.callersOfImpure)
+			seeds.push(impId);
+
+		if (seeds.length == 1) {
+			var d = seeds[0], slot = slots[d], beforeRev = forms.valueChangedRevision(slot);
+			addPotential(d);
+			inliner.finish(d);
+			if (forms.valueChangedRevision(slot) != beforeRev && slot < callersOfForm.length) {
+				var direct = callersOfForm[slot];
+				if (direct != null) {
+					var bfsStart = potentialIds.length;
+					for (caller in direct)
+						addPotential(caller);
+					var head = bfsStart;
+					while (head < potentialIds.length) {
+						var u = potentialIds[head++], uSlot = slots[u];
+						if (uSlot < callersOfForm.length) {
+							var nextList = callersOfForm[uSlot];
+							if (nextList != null)
+								for (caller in nextList)
+									addPotential(caller);
+						}
+					}
+					for (idx in bfsStart...potentialIds.length)
+						inliner.finish(potentialIds[idx]);
+				}
+			}
+		} else {
+			for (s in seeds)
+				addPotential(s);
+			var head = 0;
+			while (head < potentialIds.length) {
+				var u = potentialIds[head++], uSlot = slots[u];
+				if (uSlot < callersOfForm.length) {
+					var nextList = callersOfForm[uSlot];
+					if (nextList != null)
+						for (caller in nextList)
+							addPotential(caller);
+				}
+			}
+			for (id in potentialIds)
+				inliner.finish(id);
+		}
+
+		var prevPublished = cache.published,
+			keysGiven = IrSymbol.functionKeysGiven(),
+			published = prevPublished.copy();
+		if (published.length < keysGiven)
+			published.resize(keysGiven);
+		var output = queries.fastOutput.copy(),
+			changed:Array<String> = [];
+		for (id in potentialIds) {
+			var fn = inputFunctions[id],
+				key = fn.symbol.functionKey(),
+				early = inliner.cleanedForms[id],
+				inlined = early == null ? inliner.finishedForm(id) : null,
+				result:IrFunction;
+			if (early != null)
+				result = early;
+			else if (inlined != null)
+				result = inliner.cleanUp(fn, inlined);
+			else
+				throw new InternalError('The inline memo of ${fn.name} keeps neither its inlined form nor its cleaned one');
+			var cleaned = result;
+			var previous = key < prevPublished.length ? prevPublished[key] : null;
+			if (previous != null && previous != result) {
+				if (IrFunctionStateEquality.same(previous, result)) {
+					result = previous;
+					cleaned = previous;
+				} else
+					changed.push(fn.name);
+			} else if (previous == null)
+				changed.push(fn.name);
+			inliner.keepCleaned(id, cleaned);
+			output[id] = result;
+			published[key] = result;
+			prevInput[id] = fn;
+			queries.fastOutput[id] = result;
+			queries.updateCallerDeps(id, slots[id], facts, SOURCE, IMPURE);
+		}
+		if (callees.hasGrown())
+			for (cSlot in calleeSlots)
+				callees.hold(db, cSlot);
+		if (forms.hasGrown())
+			for (fSlot in slots)
+				forms.hold(db, fSlot);
+		facts.markSpaceLive(db, space);
+
+		for (id in touchedIds) {
+			inliner.done[id] = null;
+			inliner.heldForms[id] = null;
+			inliner.finished[id] = false;
+			inliner.splices[id] = 0;
+			inliner.cleanedForms[id] = null;
+			inliner.sourceUnchanged[id] = false;
+			inliner.visiting[id] = false;
+		}
+		for (id in potentialIds)
+			potential[id] = false;
+		program.functions = output;
+		IrOpportunityCensus.report(program, options.inlining);
+		cache.published = published;
+		cache.instrumented = null;
 		return changed;
 	}
 
@@ -1383,7 +1903,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	function take(queries:IrInlineQueries, id:Int):Void {
 		var slot = slots[id], kept = queries.forms.value(slot);
 		heldForms[id] = kept;
-		finished[id] = true;
+		if (!finished[id]) {
+			finished[id] = true;
+			var touched = touchedIds;
+			if (touched != null)
+				touched.push(id);
+		}
 		splices[id] = kept.splices ? 1 : 2;
 		cleanedForms[id] = queries.cleanedOf(slot);
 	}
@@ -1414,6 +1939,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (finished[id])
 			return;
 		var queries = this.queries, memos = this.memos, original = functions[id], name = original.name;
+		if (fastMode && potential != null && !potential[id]) {
+			if (queries != null)
+				take(queries, id);
+			return;
+		}
 		var held = queries != null && holds(queries, id);
 		if (queries != null && held && !checkingMemo) {
 			take(queries, id);
@@ -1506,7 +2036,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			queries.end(memos.database, slot, original.version, form, isImpure);
 		}
 		done[id] = result;
-		finished[id] = true;
+		if (!finished[id]) {
+			finished[id] = true;
+			var touched = touchedIds;
+			if (touched != null)
+				touched.push(id);
+		}
 		splices[id] = form.splices ? 1 : 2;
 		sourceUnchanged[id] = result != null && result == sourceBody(original);
 		// A form no caller splices is cleaned up now, in place: the memo keeps no copy of it.
@@ -2174,7 +2709,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					var op = source.opcode(row);
 					if (op == IrOpcode.StaticClosure || op == IrOpcode.InstanceClosure) {
 						var target = functionId(source.aux(row));
-						if (target >= 0 && components[id] != components[target] && isCandidate(target) && !finished[target])
+						if (target >= 0 && components[id] != components[target] && isCandidate(target)
+							&& !finished[target])
 							return false;
 					} else {
 						var status = checkWaveCallee(id, source, row, resolved);
@@ -2420,7 +2956,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			levels[id] = result;
 			return result;
 		}
-		var waves:Array<Array<Int>> = [for (_ in 0...maxWaves) []];
+		var waves:Array<Array<Int>> = [for (_ in 0...maxWaves)[]];
 		for (id in 0...count) {
 			var lv = levelOf(id);
 			if (lv < maxWaves)

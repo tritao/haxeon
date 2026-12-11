@@ -23,6 +23,7 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
+import compiler.ir.reuse.IrWalkTables;
 
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
@@ -146,6 +147,8 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	/** By candidate, the version of the function its specialization is made from. */
 	final inputs:Map<String, Int> = [];
 
+	var choiceKept = false;
+
 	public function new(program:IrProgram, scratch:IrPassScratch, stageMemos:Null<IrStageMemos>, checks:Bool,
 			results:NullableScalarResults) {
 		this.program = program;
@@ -217,8 +220,6 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		originals = functions;
 		this.names = names;
-		if (methods == null)
-			methods = IrMethodResolution.ofProgram(program);
 		var known = stageMemos,
 			memo:Null<compiler.ir.reuse.IrWalkMemo<IrNullableCandidateRead, NullableScalarChoice>> = null,
 			kept:Null<NullableScalarChoice> = null;
@@ -231,6 +232,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		var made = new IrBodyNullableScalars(scratch, candidates, shapes, helpers, this);
 		flow = made;
 		if (kept != null) {
+			choiceKept = true;
 			for (index in 0...functions.length) {
 				if (summaries[index] & MAY_BE_CANDIDATE == 0)
 					continue;
@@ -363,6 +365,12 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		return true;
 	}
 
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var sameT = stage.sameTables(program);
+		return sameT && !signaturesChanged && choiceKept;
+	}
+
 	override public function fact(kind:Int, key:String):Int {
 		if (kind == RESOLVE) {
 			var known = stageMemos, split = key.indexOf("\u0001");
@@ -414,14 +422,65 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		};
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		var result = functions, builder = scratch.bodyBuilder;
+		var memos = stageMemos,
+			cache = choiceKept && memos != null && !checks ? memos.nullableScalarFlowFinishCache : null,
+			input = this.names;
+		if (cache != null && memos != null
+			&& cache.rollbacks == memos.database.rollbacks
+			&& cache.results == results
+			&& cache.candidateNames.length == orderedCandidates.length
+			&& IrWalkTables.sameObjectList(cache.objectsIn, program.objects)) {
+			var ok = true;
+			for (i in 0...orderedCandidates.length) {
+				var fn = orderedCandidates[i],
+					name = cache.candidateNames[i];
+				if (fn.name != name
+					|| (inputs.get(fn.name) ?? 0) != cache.candidateVersions[i]
+					|| (shapes.get(fn.name) ?? 0) != cache.candidateShapes[i]) {
+					ok = false;
+					break;
+				}
+			}
+			var emittedNames:Array<String> = [];
+			if (ok) {
+				for (name in helpers.keys())
+					if (input == null || !input.exists(name))
+						emittedNames.push(name);
+				if (emittedNames.length != cache.helperNames.length)
+					ok = false;
+				else {
+					for (i in 0...cache.helperNames.length) {
+						var helperName = cache.helperNames[i], t = helpers.get(helperName);
+						if (t == null || (input != null && input.exists(helperName))
+							|| !IrTypeIdentity.same(t, cache.helperTypes[i])) {
+							ok = false;
+							break;
+						}
+					}
+				}
+			}
+			if (ok) {
+				if (cache.derivedSlots.length > 0) {
+					var derivedKind = memos.sharedStage("ir-derived", true).functions, db = memos.database;
+					for (slot in cache.derivedSlots)
+						derivedKind.hold(db, slot);
+				}
+				if (cache.appended.length == 0)
+					return functions;
+				var result = functions.copy();
+				for (fn in cache.appended)
+					result.push(fn);
+				return result;
+			}
+		}
+		var result = functions, builder = scratch.bodyBuilder, start = functions.length;
 		if (orderedCandidates.length > 0) {
 			var flow = analysis();
 			result = functions.copy();
 			for (fn in orderedCandidates) {
 				var inputVersion = inputs.get(fn.name) ?? 0;
 				result.push(IrFunctionStages.derived(STAGE,
-					specializationOf(fn.name, shapes.get(fn.name) ?? 0), this, inputVersion, stageMemos,
+					specializationOf(fn.name, shapes.get(fn.name) ?? 0), this, inputVersion, memos,
 					builder, reader -> {
 						flow.reader = reader;
 						var made = rewritten(flow, fn, builder, true);
@@ -432,18 +491,40 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		}
 		// Listed only now: a specialization above requests the require and equality helpers its body calls. A split field's
 		// make and payload helpers are assembled with the program (`fieldHelpers`) when a field needs them.
-		var input = this.names,
-			names = [for (name in helpers.keys()) if (input == null || !input.exists(name)) name];
-		if (names.length == 0)
-			return result;
-		if (result == functions)
-			result = functions.copy();
-		names.sort(Reflect.compare);
-		for (name in names) {
-			var type = helpers.get(name);
-			if (type != null)
-				result.push(IrFunctionStages.derived(STAGE, name, this, IrFunctionStages.FROM_NAME, stageMemos, builder,
-					_ -> helper(name, type)));
+		var names = [for (name in helpers.keys()) if (input == null || !input.exists(name)) name];
+		if (names.length > 0) {
+			if (result == functions)
+				result = functions.copy();
+			names.sort(Reflect.compare);
+			for (name in names) {
+				var type = helpers.get(name);
+				if (type != null)
+					result.push(IrFunctionStages.derived(STAGE, name, this, IrFunctionStages.FROM_NAME, memos, builder,
+						_ -> helper(name, type)));
+			}
+		}
+		if (choiceKept && memos != null && !checks) {
+			var appended = result.slice(start),
+				derivedQueries = memos.sharedStage("ir-derived", true),
+				derivedKind = derivedQueries.functions,
+				derivedSlots:Array<Int> = [];
+			for (fn in appended) {
+				var slot = derivedKind.slotOf(derivedQueries.sharedKey(STAGE, fn.symbol.functionKey()));
+				if (slot >= 0)
+					derivedSlots.push(slot);
+			}
+			memos.nullableScalarFlowFinishCache = {
+				rollbacks: memos.database.rollbacks,
+				results: results,
+				objectsIn: program.objects.copy(),
+				candidateNames: [for (fn in orderedCandidates) fn.name],
+				candidateVersions: [for (fn in orderedCandidates) inputs.get(fn.name) ?? 0],
+				candidateShapes: [for (fn in orderedCandidates) shapes.get(fn.name) ?? 0],
+				helperNames: names,
+				helperTypes: [for (name in names) helpers.get(name) ?? Void],
+				appended: appended,
+				derivedSlots: derivedSlots
+			};
 		}
 		return result;
 	}
@@ -624,24 +705,56 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	 * ones last build made (`IrNamedHelpers`).
 	 */
 	public static function fieldHelpers(objects:Array<IrObject>, ?memos:IrStageMemos):Array<IrFunction> {
-		var scalars:Map<String, IrType> = [];
+		var cache = memos != null && !memos.checks ? memos.fieldHelpersCache : null;
+		if (cache != null && memos != null && cache.rollbacks == memos.database.rollbacks
+			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, objects)) {
+			for (slot in cache.helperSlots)
+				memos.namedHelpers.holdSlot(slot);
+			return cache.helpers;
+		}
+		var scalars:Null<Map<String, IrType>> = null;
 		for (object in objects) {
+			var hasSlot = false;
+			for (field in object.fields)
+				if (IrInlineValueLayout.fieldOfSlot(field.name) != "") {
+					hasSlot = true;
+					break;
+				}
+			if (!hasSlot)
+				continue;
 			var split:Map<String, IrType> = [];
 			declaredFields(object.fields, split);
-			for (scalar in split)
+			for (scalar in split) {
+				if (scalars == null)
+					scalars = [];
 				scalars.set(IrTypeIdentity.text(scalar), scalar);
+			}
 		}
-		var names = [for (name in scalars.keys()) name];
-		names.sort(Reflect.compare);
 		var helpers:Array<IrFunction> = [];
-		for (name in names) {
-			var scalar = scalars.get(name);
-			if (scalar != null)
-				for (make in [true, false])
-					helpers.push(memos == null ? fieldHelper(make,
-						scalar) : memos.namedHelpers.take(fieldHelperName(make, scalar),
-						() -> fieldHelper(make, scalar)));
+		var helperSlots:Array<Int> = [];
+		if (scalars != null) {
+			var names = [for (name in scalars.keys()) name];
+			names.sort(Reflect.compare);
+			for (name in names) {
+				var scalar = scalars.get(name);
+				if (scalar != null)
+					for (make in [true, false]) {
+						var fn = memos == null ? fieldHelper(make,
+							scalar) : memos.namedHelpers.take(fieldHelperName(make, scalar),
+							() -> fieldHelper(make, scalar));
+						helpers.push(fn);
+						if (memos != null)
+							helperSlots.push(memos.namedHelpers.slotOf(fn.name));
+					}
+			}
 		}
+		if (memos != null && !memos.checks)
+			memos.fieldHelpersCache = {
+				rollbacks: memos.database.rollbacks,
+				objectsIn: objects.copy(),
+				helpers: helpers,
+				helperSlots: helperSlots
+			};
 		return helpers;
 	}
 

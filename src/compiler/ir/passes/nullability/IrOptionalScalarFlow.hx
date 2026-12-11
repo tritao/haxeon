@@ -29,6 +29,7 @@ import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
+import compiler.ir.reuse.IrWalkTables;
 
 private typedef OptionalAlias = {
 	final root:Int;
@@ -94,9 +95,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	static inline final NULLABLE_OBJECTS = 1;
 	static inline final CALLS_HELPERS = 2;
 
+	final index:IrProgramIndex;
 	final declarations:Array<IrObject>;
-	final objects:Map<String, IrObject>;
-	final layouts:IrInlineValueLayout;
+	var objects:Null<Map<String, IrObject>> = null;
+	var layouts:Null<IrInlineValueLayout> = null;
 	final wrappers:Map<String, IrObject> = [];
 	var candidates:Map<String, IrFunction> = [];
 
@@ -105,7 +107,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	/** The receiver checks asked for, by name, with the class each checks. */
 	final receiverChecks:Map<String, String> = [];
-	final resolution:IrMethodResolution;
+	var resolution:Null<IrMethodResolution> = null;
+	public var updatedDeclarations:Null<Array<IrObject>> = null;
 	final helpers = new IrOptionalHelpers();
 
 	// What the pass reads the functions' bodies with.
@@ -147,19 +150,43 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** What the rewrite or helper being made reads through (`record`); null in the whole-program step. */
 	var reading:Null<IrFactReader> = null;
 
+	/** Whether `CHOICE` was reused from cache on this run, and callee snapshot cache state. */
+	var choiceKept = false;
+	var cacheHit:Null<IrOptionalScalarFlowCache> = null;
+	var pendingCache:Null<IrOptionalScalarFlowCache> = null;
+
 	/** The wrappers and receiver checks the rewrite being made asked for, so each is asked for once. */
 	var askedNow:Map<String, Bool> = [];
 
 	/** With `stageMemos`, the session's memo derives the scalar forms and helpers (`IrFunctionStages.derived`). */
 	public function new(index:IrProgramIndex, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos,
 			?program:IrProgram) {
+		this.index = index;
 		declarations = index.objects();
 		this.builder = builder;
 		this.stageMemos = stageMemos;
 		this.program = program;
-		objects = index.objectsByName();
-		resolution = IrMethodResolution.of(index);
-		layouts = new IrInlineValueLayout(IrObjectTable.of(objects));
+	}
+
+	inline function objectsMap():Map<String, IrObject> {
+		var known = objects;
+		if (known == null)
+			objects = known = index.objectsByName();
+		return known;
+	}
+
+	inline function resolutionTable():IrMethodResolution {
+		var known = resolution;
+		if (known == null)
+			resolution = known = IrMethodResolution.of(index);
+		return known;
+	}
+
+	inline function layoutsTable():IrInlineValueLayout {
+		var known = layouts;
+		if (known == null)
+			layouts = known = new IrInlineValueLayout(IrObjectTable.of(objectsMap()));
+		return known;
 	}
 
 	/**
@@ -178,6 +205,17 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	override public function parallelSummarize():Bool
 		return true;
+
+	override public function appendsOnly():Bool
+		return true;
+
+	override public function factsUnchanged(stage:IrStageMemos.IrStageQueries, summariesChanged:Bool,
+			signaturesChanged:Bool):Bool {
+		var sameO = stage.sameObjects(declarations);
+		var token:Dynamic = cacheHit != null ? cacheHit : (pendingCache != null ? pendingCache : this);
+		var sameExtra = stage.sameExtra(token);
+		return cacheHit != null && sameO && !signaturesChanged && sameExtra;
+	}
 
 	override public function summarize(fn:IrFunction):Int {
 		var summary = nullableObject(fn.result) != null ? NULLABLE_OBJECTS : 0;
@@ -212,6 +250,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			memo = step;
 		}
 		if (kept != null) {
+			choiceKept = true;
 			for (index in 0...functions.length) {
 				var fn = functions[index];
 				if (summaries[index] & NULLABLE_OBJECTS != 0 && kept.exists(fn.name))
@@ -237,6 +276,48 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		if (known != null)
 			for (name => fn in candidates)
 				versions.set(name, fn.version);
+		if (known != null && !known.checks) {
+			var cache = known.optionalScalarFlowCache;
+			if (choiceKept && cache != null
+				&& cache.rollbacks == known.database.rollbacks
+				&& cache.functionsIn.length == functions.length
+				&& IrWalkTables.sameObjectList(cache.declarationsIn, declarations)
+				&& sameCandidateNames(cache.candidates, candidates)) {
+				var ok = true, dirty:Null<Array<Int>> = null;
+				for (i in 0...functions.length) {
+					var fn = functions[i], prev = cache.functionsIn[i];
+					if (fn != prev) {
+						if (fn.symbol.functionKey() != prev.symbol.functionKey()
+							|| !IrWalkTables.sameDeclaration(fn, prev)
+							|| snapshotOnlyReceiver(fn, false) != snapshotOnlyReceiver(prev, false)
+							|| snapshotOnlyReceiver(fn, true) != snapshotOnlyReceiver(prev, true)) {
+							ok = false;
+							break;
+						}
+						if (dirty == null)
+							dirty = [];
+						dirty.push(i);
+					}
+				}
+				if (ok) {
+					if (dirty != null)
+						for (idx in dirty)
+							cache.functionsIn[idx] = functions[idx];
+					cacheHit = cache;
+					return;
+				}
+			}
+			var savedCandidates:Map<String, Bool> = [];
+			for (name in candidates.keys())
+				savedCandidates.set(name, true);
+			pendingCache = {
+				rollbacks: known.database.rollbacks,
+				declarationsIn: declarations.copy(),
+				functionsIn: functions.copy(),
+				candidates: savedCandidates
+			};
+			known.optionalScalarFlowCache = pendingCache;
+		}
 	}
 
 	function mayBeCandidate(fn:IrFunction):Bool {
@@ -287,7 +368,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		}
 	}
 
-	static function sameCandidateNames(left:Map<String, IrFunction>, right:Map<String, IrFunction>):Bool {
+	static function sameCandidateNames<A, B>(left:Map<String, A>, right:Map<String, B>):Bool {
 		for (name in left.keys())
 			if (!right.exists(name))
 				return false;
@@ -311,10 +392,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					case LAYOUT: [for (slot in slots(key)) slotText(slot)].join("\n");
 					case METHOD:
 						var parts = key.split("\n");
-						resolution.find(parts[0], parts[1]) ?? "";
+						resolutionTable().find(parts[0], parts[1]) ?? "";
 					case UNIQUE:
 						var parts = key.split("\n");
-						resolution.uniqueImplementation(parts[0], parts[1]) ?? "";
+						resolutionTable().uniqueImplementation(parts[0], parts[1]) ?? "";
 					case _: calleeText(key);
 				});
 		};
@@ -404,10 +485,15 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			name: name, declared: declared
 		}];
 		wrapped.sort((a, b) -> Reflect.compare(a.name, b.name));
-		for (entry in wrapped)
-			declarations.push(entry.declared);
+		var targetDeclarations = declarations;
+		if (wrapped.length > 0) {
+			targetDeclarations = program != null && stageMemos != null ? declarations.copy() : declarations;
+			for (entry in wrapped)
+				targetDeclarations.push(entry.declared);
+			updatedDeclarations = targetDeclarations;
+		}
 		var combined = made.length == 0 ? rewritten : rewritten.concat(made);
-		return helpers.append(combined, declarations,
+		return helpers.append(combined, targetDeclarations,
 			(name, value, make) -> derive(name, IrFunctionStages.FROM_NAME, () -> {
 				// A helper reads its value's slots and the declarations of the values it holds.
 				record(LAYOUT, value);
@@ -421,7 +507,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	function heldValues(name:String):Array<String> {
 		var found = [name], index = 0;
 		while (index < found.length) {
-			var object = objects.get(found[index++]);
+			var object = objectsMap().get(found[index++]);
 			if (object != null)
 				for (field in object.fields)
 					switch IrTypeTools.valueType(field.type) {
@@ -435,7 +521,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	/** The text of what a rewrite reads of class `name` (`OBJECT`): whether it is a value, its base and its fields. */
 	function objectText(name:String):String {
-		var object = objects.get(name);
+		var object = objectsMap().get(name);
 		if (object == null)
 			return "";
 		var parts = ['${object.isValue} ${object.base}'];
@@ -478,7 +564,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** The declaration of class `name`, read as a fact. */
 	function declaration(name:String):Null<IrObject> {
 		record(OBJECT, name);
-		return objects.get(name);
+		return objectsMap().get(name);
 	}
 
 	/** The function `name` a place is passed to, read as a fact. */
@@ -490,7 +576,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** Whether `name` is a value class. */
 	function isValueName(name:String):Bool {
 		record(VALUE, name);
-		var object = objects.get(name);
+		var object = objectsMap().get(name);
 		return object != null && object.isValue;
 	}
 
@@ -530,7 +616,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	function slots(name:String):Array<IrInlineValueSlot> {
 		record(LAYOUT, name);
-		return layouts.slots(Nullable(Obj(name)));
+		return layoutsTable().slots(Nullable(Obj(name)));
 	}
 
 	public static function wrapperName(name:String):String
@@ -620,7 +706,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		if (typeName == null)
 			return null;
 		record(METHOD, typeName + "\n" + name);
-		return resolution.find(typeName, name);
+		return resolutionTable().find(typeName, name);
 	}
 
 	/** Resolve class dispatch only when every possible subclass has the same implementation. */
@@ -635,7 +721,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		if (root == null || root.isValue)
 			return null;
 		record(UNIQUE, typeName + "\n" + name);
-		return resolution.uniqueImplementation(typeName, name);
+		return resolutionTable().uniqueImplementation(typeName, name);
 	}
 
 	function hasCandidateMethod(exact:Map<Int, String>, receiver:IrValueId, receiverType:IrType, name:String):Bool {

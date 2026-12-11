@@ -186,6 +186,48 @@ class IrTypeAwareWalk {
 	}
 
 	/**
+	 * Whether `left` and `right` reference the exact same subset of `targets` via calls, static closures or
+	 * instance closures (matching `IrWalkSummary.fillBody`).
+	 */
+	public static function sameTargetReferences(left:IrFunction, right:IrFunction,
+			targets:Map<String, Bool>):Bool {
+		if (left == right || Maps.isEmpty(targets))
+			return true;
+		var leftRefs:Null<Map<String, Bool>> = null,
+			rightRefs:Null<Map<String, Bool>> = null;
+		inline function collect(fn:IrFunction, out:Null<Map<String, Bool>>):Null<Map<String, Bool>> {
+			var body = fn.encodedBody();
+			if (body.mayContain(IrOpcode.Call) || body.mayContain(IrOpcode.StaticClosure)
+				|| body.mayContain(IrOpcode.InstanceClosure)) {
+				for (block in 0...body.blockCount()) {
+					var terminator = body.terminatorRow(block), row = body.firstRow(block);
+					while (row >= 0 && row != terminator) {
+						switch body.opcode(row) {
+							case IrOpcode.Call | IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
+								var target = body.symbol(row).name;
+								if (targets.exists(target)) {
+									if (out == null)
+										out = [];
+									out.set(target, true);
+								}
+							default:
+						}
+						row = body.nextRow(row);
+					}
+				}
+			}
+			return out;
+		}
+		leftRefs = collect(left, leftRefs);
+		rightRefs = collect(right, rightRefs);
+		if (leftRefs == null && rightRefs == null)
+			return true;
+		if (leftRefs == null || rightRefs == null)
+			return false;
+		return sameNames(leftRefs, rightRefs);
+	}
+
+	/**
 	 * `run` with the default dynamic sites and no providers required, as the session's walk `name` (`IrWalkMemo`): last build's
 	 * result while the program gives the walk what it gave it last build, else walked again. With `--check-reuse` a kept result is
 	 * walked again and compared. The result is the caller's to change.

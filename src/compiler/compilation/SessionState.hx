@@ -35,6 +35,34 @@ typedef ReachabilityCache = {
 	final classes:Map<String, Array<String>>;
 }
 
+/** Cached `reflectable:...` input segment for `FrontendIrAssemblyPhase.pipelineInputs`. */
+typedef PipelineReflectableCache = {
+	final objects:Array<compiler.ir.model.Ir.IrObject>;
+	final reflectable:Array<String>;
+	final part:String;
+}
+
+/** Cached static environment segments for `FrontendIrAssemblyPhase.pipelineInputs`. */
+typedef PipelineStaticEnvCache = {
+	final defines:Map<String, String>;
+	final valueTarget:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+	final wasm:Bool;
+	final live:Bool;
+	final development:Bool;
+	final options:compiler.CompileOptions;
+	final instrument:String;
+	final exported:Array<String>;
+	final profile:compiler.ir.pipeline.TargetProfile;
+	final prefix:String;
+	final profileLine:String;
+}
+
+/** Cached derived string pieces of `FrontendIrAssemblyPhase.pipelineInputs`. */
+typedef PipelineInputsCache = {
+	final reflectable:Null<PipelineReflectableCache>;
+	final staticEnv:Null<PipelineStaticEnvCache>;
+}
+
 /**
  * Everything a build owns: the modules and what was derived from them, the types, the caches that define "the previous build" and
  * the backend. A build works on a copy (`copyForCandidate`), which the compiler takes on success; the state it was copied from is
@@ -51,6 +79,9 @@ class SessionState {
 	/** The order of the functions the last assembly started from; every copy shares it, as it is a function of their names. */
 	public final assemblyOrder:FrontendCompilation.AssemblyOrder;
 
+	/** The sorted object name order from the last assembly; shared across copies as an accelerator. */
+	public final programObjectOrder:FrontendCompilation.ProgramObjectOrder;
+
 	/** Last successfully assembled typed program; failed edits never replace it. Only its observers read it, not the next build. */
 	public var lastTypedProgram:Null<TypedProgram> = null;
 
@@ -64,6 +95,21 @@ class SessionState {
 	public var typedDeclarations:Null<compiler.types.TypedDeclarations> = null;
 
 	public var semanticProgram:Null<SemanticProgram> = null;
+
+	/** Cached non-empty registration indices for `TypedProgramAssembler` / `ProgramTyper` across pure body edits. */
+	public var registrationSummary:Null<compiler.types.typing.TypedProgramAssembler.KeptRegistrationSummary> = null;
+
+	/** Cached whole-program IR object publication output for `FrontendIrAssemblyPhase.publishObjects`. */
+	public var publishedObjectsCache:Null<FrontendIrAssemblyPhase.PublishedObjectsCache> = null;
+
+	/** Cached kept-structures objects/printers for `FrontendIrAssemblyPhase.publishKeptStructures`. */
+	public var keptStructuresCache:Null<FrontendIrAssemblyPhase.KeptStructuresCache> = null;
+
+	/** Cached sorted program objects and anonymous-structure printers when published objects and kept structures both hit. */
+	public var programObjectsCache:Null<FrontendIrAssemblyPhase.ProgramObjectsCache> = null;
+
+	/** Cached derived string segments for `FrontendIrAssemblyPhase.pipelineInputs`. */
+	public var pipelineInputsCache:Null<PipelineInputsCache> = null;
 
 	/**
 	 * The last committed non-lazy build's assembled declarations, owners and derived methods (`SemanticAssembly`): reused on
@@ -277,6 +323,9 @@ class SessionState {
 	 */
 	public var programTypeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [];
 
+	/** Cached `@:parallel` closure scan results per immutable `TypedFunction` identity. */
+	public var parallelSafetyCache:Null<compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache> = null;
+
 	/** The program's units as the last build's prune found them (`ProgramUnits`), which the next build extends; null before one. */
 	public var programUnits:Null<ProgramUnits.ProgramUnitsMark> = null;
 
@@ -327,6 +376,13 @@ class SessionState {
 		stageMemos.clear();
 		pipelineSnapshot = null;
 		programTypeUses = [];
+		registrationSummary = null;
+		publishedObjectsCache = null;
+		keptStructuresCache = null;
+		programObjectsCache = null;
+		pipelineInputsCache = null;
+		if (parallelSafetyCache != null)
+			parallelSafetyCache.clear();
 		programUnits = null;
 		reachabilityCache = [];
 	}
@@ -534,6 +590,8 @@ class SessionState {
 			unitIrFacts = sharing.unitIrFacts;
 		}
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
+		programObjectOrder = sharing == null
+			? new FrontendCompilation.ProgramObjectOrder() : sharing.programObjectOrder;
 		hlFunctions = sharing == null ? new compiler.hl.incremental.HlFunctionQueries(queries,
 			stageMemos.stageFacts, stageMemos.functions, stageMemos.table) : sharing.hlFunctions;
 		this.types = types;
@@ -583,6 +641,12 @@ class SessionState {
 		result.inlineCache = inlineCache.copy();
 		result.pipelineSnapshot = pipelineSnapshot;
 		result.programTypeUses = programTypeUses;
+		result.registrationSummary = registrationSummary;
+		result.publishedObjectsCache = publishedObjectsCache;
+		result.keptStructuresCache = keptStructuresCache;
+		result.programObjectsCache = programObjectsCache;
+		result.pipelineInputsCache = pipelineInputsCache;
+		result.parallelSafetyCache = parallelSafetyCache;
 		result.programUnits = programUnits;
 		result.reachabilityCache = reachabilityCache.copy();
 		result.moduleSetChanges = moduleSetChanges.copy();

@@ -162,18 +162,17 @@ class FrontendLoweringPhase {
 			indexedBodies = context.indexedBodyModules;
 		var touchedModules:Map<String, Bool> = [],
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
-			generatedFunctions:Map<String, Bool> = [],
 			flippedTypeCache:Null<Map<Int, Bool>> = build.allStructuresOpenFlipped || build.flippedStructures != null
 				? [] : null,
-			closureObjects = build.closureObjects;
+			closureObjects = build.closureObjects,
+			modules = context.state.modules,
+			typedUnits = build.typedUnits,
+			hasInvalidated = !Maps.isEmpty(invalidated);
 		build.closureObjects = null;
 		build.touchedModules = touchedModules;
 		build.typedByName = typedByName;
-		for (fn in typedNew.functions) {
+		for (fn in typedNew.functions)
 			typedByName.set(fn.name, fn);
-			if (!owners.exists(fn.name))
-				generatedFunctions.set(fn.name, true);
-		}
 		// Reversed with the typing order (`--reverse-typing-order`): what a function lowers to must not depend on the functions
 		// lowered before it (ADR 0036).
 		var publishOrder = typedNew.functions;
@@ -182,7 +181,11 @@ class FrontendLoweringPhase {
 			publishOrder.reverse();
 		}
 		var preGenerated:Null<Array<Null<IrFunction>>> = null,
+			generatedFlags:Array<Bool> = [],
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
+		generatedFlags.resize(publishOrder.length);
+		for (pos in 0...publishOrder.length)
+			generatedFlags[pos] = !owners.exists(publishOrder[pos].name);
 		if (lowerToIr && threads > 1 && publishOrder.length >= 512) {
 			var pending:Array<Int> = [];
 			for (pos in 0...publishOrder.length) {
@@ -190,7 +193,7 @@ class FrontendLoweringPhase {
 				if (fn.releasedReaches != null)
 					continue;
 				var module = resolveFunctionModule(fn, owners, typedByName, null, typedNew.classes),
-					current:ModuleState = context.state.modules.get(module),
+					current:ModuleState = modules.get(module),
 					unit = current == null ? null : current.units.get(fn.name);
 				if (unit != null && unit.typed == fn && !unit.irPending && unit.ir != null)
 					continue;
@@ -221,8 +224,9 @@ class FrontendLoweringPhase {
 			var fn = publishOrder[pos];
 			checkCancelled(token);
 			checkLambdaOrigin(fn);
-			var generated = generatedFunctions.exists(fn.name),
-				module = resolveFunctionModule(fn, owners, typedByName, null, typedNew.classes);
+			var owner = owners.get(fn.name),
+				generated = generatedFlags[pos],
+				module = owner != null ? owner : resolveFunctionModule(fn, owners, typedByName, null, typedNew.classes);
 			if (generated) {
 				var generatedNames:Map<String, Bool>;
 				if (generatedByModule.exists(module))
@@ -233,17 +237,24 @@ class FrontendLoweringPhase {
 				}
 				generatedNames.set(fn.name, true);
 			}
-			var current:ModuleState = context.state.modules.get(module),
+			var current:ModuleState = modules.get(module),
 				unit = current == null ? null : current.units.get(fn.name),
-				semanticOrigin = fn.origin,
-				wasTyped = unit == null || unit.typed != fn || build.typedUnits.exists(fn.name)
-					|| (semanticOrigin != null && build.typedUnits.exists(semanticOrigin)),
+				semanticOrigin = fn.origin;
+			if (unit != null && unit.typed == fn && unit.typedAt == current.revision && lowerToIr && !unit.irPending
+				&& unit.ir != null && flippedTypeCache == null && !typedUnits.exists(fn.name)
+				&& (semanticOrigin == null || !typedUnits.exists(semanticOrigin))
+				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
+				&& (!hasInvalidated || (!invalidated.exists(fn.name)
+				&& (semanticOrigin == null || !invalidated.exists(semanticOrigin)))))
+				continue;
+			var wasTyped = unit == null || unit.typed != fn || typedUnits.exists(fn.name)
+				|| (semanticOrigin != null && typedUnits.exists(semanticOrigin)),
 				keyPathRecord = wasTyped ? keyPathUses.get(fn.name) : (unit == null ? null : unit.keyPathUses),
 				openedRecord = wasTyped ? openedStructures.get(fn.name) : (unit == null ? null : unit.openedStructures),
 				structureChanged = FrontendTypingPhase.structureFlipped(current, fn.name, unit, fn,
 					build.flippedStructures, build.allStructuresOpenFlipped, flippedTypeCache),
-				semanticallyInvalidated = invalidated.exists(fn.name) || semanticOrigin != null
-					&& invalidated.exists(semanticOrigin);
+				semanticallyInvalidated = hasInvalidated && (invalidated.exists(fn.name)
+					|| semanticOrigin != null && invalidated.exists(semanticOrigin));
 			if (semanticallyInvalidated)
 				retyped.push(fn.name);
 			// A function kept as the last build made it, already published at this module's current revision with its IR
@@ -354,10 +365,10 @@ class FrontendLoweringPhase {
 			var pendingEntries:Array<{module:String, functionName:String,
 				fn:compiler.types.TypedAst.TypedFunction}> = [];
 			for (name in build.names) {
-				if (!modules.exists(name))
+				var state = modules.get(name);
+				if (state == null || !state.units.anyPending())
 					continue;
-				var state = modules.get(name),
-					pending = state.units.pendingNames();
+				var pending = state.units.pendingNames();
 				for (functionName in pending) {
 					var fn = state.units.typed(functionName);
 					if (fn == null)
@@ -477,16 +488,22 @@ class FrontendLoweringPhase {
 		var context = build.context,
 			facts = context.state.declarationFacts,
 			owners = build.semanticAssembly.owners;
-		// A generic owner's specialization is held where its methods are.
-		var specializationMethods = [
-			for (classDecl in build.typed().classes)
-				if (classDecl.specializationOrigin != null && classDecl.methods.length > 0)
-				classDecl.name => classDecl.methods[0].name
-		];
+		var specializationMethods:Null<Map<String, String>> = null;
 		for (unit => read in reads.units) {
-			var method = specializationMethods.get(unit),
-				module = unitModule(method ?? unit, owners, build.typedByName)
-					?? build.semanticAssembly.defaultUnits.get(unit);
+			var module = unitModule(unit, owners, build.typedByName)
+				?? build.semanticAssembly.defaultUnits.get(unit);
+			if (module == null && compiler.semantic.GeneratedNames.isOwnerSpecialization(unit)) {
+				if (specializationMethods == null)
+					specializationMethods = [
+						for (classDecl in build.typed().classes)
+							if (classDecl.specializationOrigin != null && classDecl.methods.length > 0)
+							classDecl.name => classDecl.methods[0].name
+					];
+				var method = specializationMethods.get(unit);
+				if (method != null)
+					module = unitModule(method, owners, build.typedByName)
+						?? build.semanticAssembly.defaultUnits.get(method);
+			}
 			// A unit no function holds (a generic body typed for its errors alone) is read by nothing; an interface's default is
 			// its module's.
 			if (module == null)
@@ -623,13 +640,16 @@ class FrontendLoweringPhase {
 				changed.push({declaration: declaration, before: before, after: digest});
 			context.state.writableState(module, build.rollbackModules).declarationTypeDigests.set(declaration, digest);
 		}
-		for (fn in build.typed().functions)
-			if (inferred.exists(fn.name))
+		var typedNew = build.typed(),
+			previous = context.state.typedDeclarations,
+			previousClasses = previous == null ? null : previous.classes,
+			classes = typedNew.classes;
+		for (fn in typedNew.functions)
+			if (inferred.exists(fn.name) && fn == build.typedByName.get(fn.name))
 				publish(owners.get(fn.name), fn.name,
 					TFunction([for (argument in fn.arguments) argument.type], fn.result, []));
-		var previous = context.state.typedDeclarations,
-			previousClasses = previous == null ? null : previous.classes,
-			classes = build.typed().classes;
+		if (changed.length > 1)
+			changed.sort((left, right) -> Reflect.compare(left.declaration, right.declaration));
 		for (index in 0...classes.length) {
 			var classDecl = classes[index];
 			// An unchanged TypedClass kept by identity from the last committed build already has its field digests published.
@@ -693,23 +713,15 @@ class FrontendLoweringPhase {
 			owners = build.semanticAssembly.owners,
 			selected = build.semanticAssembly.selected;
 		if (!Maps.isEmpty(selected))
-			for (name in build.names) {
-				var state = context.state.modules.get(name);
-				if (state == null || Maps.isEmpty(state.inferredSignatures))
-					continue;
-				var stale:Null<Array<String>> = null;
-				for (key in state.inferredSignatures.keys())
-					if (selected.exists(key) && !build.inferredSignatures.exists(key)) {
-						if (stale == null)
-							stale = [];
-						stale.push(key);
-					}
-				if (stale != null) {
-					var writable = context.state.writableState(name, build.rollbackModules);
-					for (key in stale)
-						writable.inferredSignatures.remove(key);
+			for (key in selected.keys())
+				if (!build.inferredSignatures.exists(key)) {
+					var module = owners.get(key);
+					if (module == null)
+						continue;
+					var state = context.state.modules.get(module);
+					if (state != null && state.inferredSignatures.exists(key))
+						context.state.writableState(module, build.rollbackModules).inferredSignatures.remove(key);
 				}
-			}
 		for (key => signature in build.inferredSignatures) {
 			var module = owners.get(key);
 			if (module != null && context.state.modules.exists(module))

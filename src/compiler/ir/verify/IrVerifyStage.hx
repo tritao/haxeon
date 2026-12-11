@@ -24,13 +24,16 @@ class IrVerifyStage extends IrFunctionPass {
 	/** The session's answers, or null in a compile that keeps none: its facts are never compared. */
 	final answers:Null<IrVerifyAnswers>;
 
+	final checkReuse:Bool;
+
 	var checked:Null<IrVerifyProgram> = null;
 	var reading = false;
 
-	public function new(program:IrProgram, answers:Null<IrVerifyAnswers>, checkBodies:Bool) {
+	public function new(program:IrProgram, answers:Null<IrVerifyAnswers>, checkBodies:Bool, checkReuse:Bool = false) {
 		this.program = program;
 		this.answers = answers;
 		this.checkBodies = checkBodies;
+		this.checkReuse = checkReuse;
 	}
 
 	override public function parallel():Bool
@@ -59,8 +62,21 @@ class IrVerifyStage extends IrFunctionPass {
 		return IrVerifier.functionFlags(fn);
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
-			names:compiler.ir.pipeline.IrFunctionIndex):Void
-		checked = IrVerifier.prepare(program, checkBodies, summaries, names, answers == null);
+			names:compiler.ir.pipeline.IrFunctionIndex):Void {
+		var keptAnswers = answers;
+		if (!checkReuse && keptAnswers != null) {
+			var reused = keptAnswers.reusedPrepare(program, functions, names, checkBodies);
+			if (reused != null) {
+				checked = reused;
+				reading = false;
+				return;
+			}
+		}
+		var result = IrVerifier.prepare(program, checkBodies, summaries, names, answers == null);
+		checked = result;
+		if (!checkReuse && keptAnswers != null)
+			keptAnswers.keepPrepare(program, functions, checkBodies, result);
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var program = prepared();
@@ -170,9 +186,80 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 
 	final facts:compiler.ir.reuse.IrStageFacts;
 
+	/** Cached whole-program verification tables across pure body edits. */
+	var prepareCache:Null<{
+		final rollbacks:Int;
+		final entryPoint:String;
+		final checkBodies:Bool;
+		final classIds:IrClassIdState;
+		final objectsIn:Array<IrObject>;
+		final interfacesIn:Array<IrInterface>;
+		final enumsIn:Array<IrEnum>;
+		final staticsIn:Array<IrStaticField>;
+		final nativesIn:Array<IrNative>;
+		final cNativesIn:Array<IrCNative>;
+		final functionsIn:Array<IrFunction>;
+		final verified:IrVerifyProgram;
+	}> = null;
+
 	public function new(facts:compiler.ir.reuse.IrStageFacts) {
 		this.facts = facts;
 		facts.printWith(SPACE, this);
+	}
+
+	/** Returns a cached `IrVerifyProgram` when only function bodies with identical signatures and kinds changed. */
+	public function reusedPrepare(program:IrProgram, functions:Array<IrFunction>,
+			names:compiler.ir.pipeline.IrFunctionIndex, checkBodies:Bool):Null<IrVerifyProgram> {
+		var cache = prepareCache;
+		if (cache == null
+			|| cache.entryPoint != program.entryPoint
+			|| cache.checkBodies != checkBodies
+			|| cache.classIds != program.classIds
+			|| cache.functionsIn.length != functions.length
+			|| !IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
+			|| !IrDeclarationEquality.sameInterfaces(cache.interfacesIn, program.interfaces)
+			|| !IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)
+			|| !IrDeclarationEquality.sameStaticFields(cache.staticsIn, program.staticFields)
+			|| !IrDeclarationEquality.sameNatives(cache.nativesIn, program.natives)
+			|| !IrDeclarationEquality.sameCNatives(cache.cNativesIn, program.cNatives))
+			return null;
+		var dirty:Null<Array<Int>> = null;
+		for (i in 0...functions.length) {
+			var fn = functions[i], prev = cache.functionsIn[i];
+			if (fn != prev) {
+				if (fn.symbol.functionKey() != prev.symbol.functionKey()
+					|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
+					|| !compiler.ir.codec.IrFunctionStateEquality.sameKind(fn.kind, prev.kind))
+					return null;
+				if (dirty == null)
+					dirty = [];
+				dirty.push(i);
+			}
+		}
+		if (dirty != null)
+			for (idx in dirty)
+				cache.functionsIn[idx] = functions[idx];
+		cache.verified.rebind(names);
+		return cache.verified;
+	}
+
+	/** Stores a successfully verified `IrVerifyProgram` for future body-only edits. */
+	public function keepPrepare(program:IrProgram, functions:Array<IrFunction>, checkBodies:Bool,
+			verified:IrVerifyProgram):Void {
+		prepareCache = {
+			rollbacks: 0,
+			entryPoint: program.entryPoint,
+			checkBodies: checkBodies,
+			classIds: program.classIds,
+			objectsIn: program.objects.copy(),
+			interfacesIn: program.interfaces.copy(),
+			enumsIn: program.enums.copy(),
+			staticsIn: program.staticFields.copy(),
+			nativesIn: program.natives.copy(),
+			cNativesIn: program.cNatives.copy(),
+			functionsIn: functions.copy(),
+			verified: verified
+		};
 	}
 
 	/** The number of `name`, which signature fact `id` reads, or -1 while no function was keyed by it. */
@@ -295,6 +382,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		answered.truncate(0);
 		functions.truncate(0);
 		keys.truncate(0);
+		prepareCache = null;
 	}
 
 	static function signaturePrint(signature:IrVerifier.IrSignature):String {

@@ -20,45 +20,76 @@ class EnumDynamicBox {
 	public static function requestReflectedTypes(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan,
 			?seen:Array<Array<compiler.types.Type.AnonymousField>>,
-			?seenEnums:SymbolMap<Bool>):Void {
+			?seenEnums:SymbolMap<Bool>,
+			?collected:Array<ProgramTypeUses.ReflectedEnumUse>):Void {
 		switch type {
 			case TInstance(NominalKind.Enum, id, arguments):
 				if (arguments.length == 0) {
-					if (seenEnums != null) {
-						if (seenEnums.exists(id.symbol))
-							return;
-						seenEnums.set(id.symbol, true);
+					if (collected == null) {
+						if (seenEnums != null) {
+							if (seenEnums.exists(id.symbol))
+								return;
+							seenEnums.set(id.symbol, true);
+						}
+					} else {
+						var helperType = session.helperType(type),
+							reflectiveName = session.helperNames.named(EnumEqualityGenerator.REFLECTIVE_PREFIX,
+								helperType);
+						collected.push({
+							type: type,
+							span: span,
+							bareEnumId: id.symbol.toInt(),
+							reflectiveName: reflectiveName
+						});
+						if (seenEnums != null) {
+							if (seenEnums.exists(id.symbol))
+								return;
+							seenEnums.set(id.symbol, true);
+						}
 					}
 					EnumEqualityGenerator.requestReflective(session, type, origin, span);
 					if (DeclaredConformance.hasId(session, type, DeclarationId.EQUATABLE))
 						EnumEqualityGenerator.request(session, type, origin, span);
 				} else {
 					if (!session.representation.containsTypeParameter(type, [])) {
+						if (collected != null) {
+							var helperType = session.helperType(type);
+							collected.push({
+								type: type,
+								span: span,
+								bareEnumId: -1,
+								reflectiveName: session.helperNames.named(EnumEqualityGenerator.REFLECTIVE_PREFIX,
+									helperType)
+							});
+						}
 						EnumEqualityGenerator.requestReflective(session, type, origin, span);
 						if (DeclaredConformance.hasId(session, type, DeclarationId.EQUATABLE))
 							EnumEqualityGenerator.request(session,
 								type, origin, span);
 					}
 					for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen,
-						seenEnums);
+						seenEnums, collected);
 				}
 			case TInstance(_, _, arguments): for (argument in arguments) requestReflectedTypes(session, argument,
-				origin, span, seen, seenEnums);
+				origin, span, seen, seenEnums, collected);
 			case TAbstract(_, arguments, representation):
-				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen, seenEnums);
-				requestReflectedTypes(session, representation, origin, span, seen, seenEnums);
+				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen, seenEnums,
+					collected);
+				requestReflectedTypes(session, representation, origin, span, seen, seenEnums, collected);
 			case TNullable(element), TArray(element),
-				TIterator(element): requestReflectedTypes(session, element, origin, span, seen, seenEnums);
-			case TMap(key, value): requestReflectedTypes(session, key, origin, span, seen, seenEnums);
-				requestReflectedTypes(session, value, origin, span, seen, seenEnums);
+				TIterator(element): requestReflectedTypes(session, element, origin, span, seen, seenEnums, collected);
+			case TMap(key, value): requestReflectedTypes(session, key, origin, span, seen, seenEnums, collected);
+				requestReflectedTypes(session, value, origin, span, seen, seenEnums, collected);
 			case TFunction(arguments, result, _):
-				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen, seenEnums);
-				requestReflectedTypes(session, result, origin, span, seen, seenEnums);
+				for (argument in arguments) requestReflectedTypes(session, argument, origin, span, seen, seenEnums,
+					collected);
+				requestReflectedTypes(session, result, origin, span, seen, seenEnums, collected);
 			case TAnonymous(_, fields):
 				var visited = seen == null ? [] : seen;
 				if (visited.indexOf(fields) < 0) {
 					visited.push(fields);
-					for (field in fields) requestReflectedTypes(session, field.type, origin, span, visited, seenEnums);
+					for (field in fields) requestReflectedTypes(session, field.type, origin, span, visited, seenEnums,
+						collected);
 					visited.pop();
 				}
 			default:

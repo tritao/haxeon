@@ -375,6 +375,7 @@ class FrontendPrunePhase {
 				owners.set(name, state.name);
 		}
 		record.prunedIn = count;
+		build.context.state.modulePrunes.put(build.context.state.queries, moduleId, record);
 		return true;
 	}
 

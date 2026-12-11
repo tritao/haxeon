@@ -43,6 +43,15 @@ class IrNamedHelpers {
 		return kind.put(database, key, kept);
 	}
 
+	/** Returns the kind's slot for `name`, or `-1` when none is held. */
+	public function slotOf(name:String):Int
+		return kind.slotOf(IrSymbol.of(name).functionKey());
+
+	/** Marks the memo at `slot` live for the current build without re-entering its generator. */
+	public function holdSlot(slot:Int):Void
+		if (slot >= 0)
+			kind.hold(database, slot);
+
 	public function clear():Void
 		kind.clear();
 }

@@ -166,6 +166,23 @@ class IrStageFacts extends QueryKindBase {
 		return space;
 	}
 
+	/** The kind of fact `id`. */
+	public inline function kindOf(id:Int):Int
+		return kinds[id];
+
+	/** The id of the fact `key` of `kind` in `space`, or `-1` if no such fact has been registered yet. */
+	public function idIfKnown(space:Int, kind:Int, key:String):Int {
+		ensureLoaded();
+		if (space < 0 || space >= spaceFacts.length)
+			return -1;
+		if (!spaceIndexed[space])
+			ensureSpaceIndexed(space);
+		var byKind = ids[space];
+		if (kind < 0 || kind >= byKind.length)
+			return -1;
+		return byKind[kind].get(key) ?? -1;
+	}
+
 	/** The id of the fact `key` of `kind` in `space`, made the first time it is named. */
 	public function id(space:Int, kind:Int, key:String):Int {
 		ensureLoaded();
@@ -295,6 +312,37 @@ class IrStageFacts extends QueryKindBase {
 	public inline function runOf(space:Int):Int {
 		ensureLoaded();
 		return runs[space];
+	}
+
+	/** Marks facts in stage `stage` live for `sweep` by stage name, when that space exists. */
+	public function markStageLive(database:QueryDatabase, stage:String):Void {
+		ensureLoaded();
+		var space = spaces.get(stage);
+		if (space != null)
+			markSpaceLive(database, space);
+	}
+
+	/** Marks facts in `space` live for `sweep` in this build when a fast path proves its facts held without re-reading. */
+	public function markSpaceLive(database:QueryDatabase, space:Int):Void {
+		ensureLoaded();
+		if (space < 0 || space >= spaceFacts.length)
+			return;
+		var revision = database.revision;
+		usedAt = revision;
+		var buildRev = database.buildRevision;
+		if (buildRev != readBuildRevision) {
+			readBuildRevision = buildRev;
+			readCount = 0;
+			readCountExact = buildRev > maxVerifiedLoaded;
+		}
+		if (!spaceHasUnknown[space]) {
+			spaceUnchangedBuild[space] = buildRev;
+		} else {
+			readCountExact = false;
+			for (id in spaceFacts[space])
+				if (values[id] != UNKNOWN)
+					verifiedAt[id] = revision;
+		}
 	}
 
 	/** Records that the memo in `slot` of the kind of the stage whose space has fact `id` read it (`markReaders`). */

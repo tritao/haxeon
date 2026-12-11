@@ -1,6 +1,7 @@
 package compiler.ir.passes.nullability;
 
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
@@ -75,28 +76,35 @@ class IrOptionalValueFlow {
 	public static function appendHelpers(functions:Array<IrFunction>, objects:Array<IrObject>, needed:Map<String, Bool>,
 			boxes:Map<String, Bool>, unboxes:Map<String, Bool>,
 			?derive:(name:String, value:String, make:() -> IrFunction) -> IrFunction):Array<IrFunction> {
+		if (Maps.isEmpty(needed) && Maps.isEmpty(boxes) && Maps.isEmpty(unboxes))
+			return functions;
 		var made = derive ?? (_, _, make) -> make();
 		var declarations:Map<String, IrObject> = [for (object in objects) object.name => object];
-		var names = [for (name in needed.keys()) name];
-		names.sort(Reflect.compare);
 		var result = functions.copy();
-		for (name in names)
-			result.push(made(copyName(name), name, () -> {
-				var builder = new IrBuilder(),
-					type:IrType = Nullable(Obj(name)),
-					value = builder.argument("value", type);
-				builder.returnValue(copyOptional(builder, value, name, declarations));
-				builder.finish(copyName(name), type, Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalCopy));
-			}));
-		var shapes = new IrInlineValueLayout(IrObjectTable.of(declarations));
-		var allBoxes = [for (name in boxes.keys()) name];
-		allBoxes.sort(Reflect.compare);
-		for (name in allBoxes)
-			result.push(made(boxName(name), name, () -> boxHelper(name, declarations, shapes)));
-		var allUnboxes = [for (name in unboxes.keys()) name];
-		allUnboxes.sort(Reflect.compare);
-		for (name in allUnboxes)
-			result.push(made(unboxName(name), name, () -> unboxHelper(name, declarations, shapes)));
+		if (!Maps.isEmpty(needed)) {
+			var names = [for (name in needed.keys()) name];
+			names.sort(Reflect.compare);
+			for (name in names)
+				result.push(made(copyName(name), name, () -> {
+					var builder = new IrBuilder(),
+						type:IrType = Nullable(Obj(name)),
+						value = builder.argument("value", type);
+					builder.returnValue(copyOptional(builder, value, name, declarations));
+					builder.finish(copyName(name), type,
+						Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalCopy));
+				}));
+		}
+		if (!Maps.isEmpty(boxes) || !Maps.isEmpty(unboxes)) {
+			var shapes = new IrInlineValueLayout(IrObjectTable.of(declarations));
+			var allBoxes = [for (name in boxes.keys()) name];
+			allBoxes.sort(Reflect.compare);
+			for (name in allBoxes)
+				result.push(made(boxName(name), name, () -> boxHelper(name, declarations, shapes)));
+			var allUnboxes = [for (name in unboxes.keys()) name];
+			allUnboxes.sort(Reflect.compare);
+			for (name in allUnboxes)
+				result.push(made(unboxName(name), name, () -> unboxHelper(name, declarations, shapes)));
+		}
 		return result;
 	}
 

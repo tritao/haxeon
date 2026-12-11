@@ -106,19 +106,21 @@ class IrProgramDeclarations {
 	public static function enumsFrom(generator:IrGenerator, typed:TypedProgram):Array<IrEnum> {
 		// A payload of type `Void` has no storage (`ProgramFacts.enumVoidPayloads`); a sized one keeps its width, as a result
 		// does, and is constructed from and read as its compute type (`IrTypeTools.valueType`).
-		var result:Array<IrEnum> = [for (enumDecl in typed.enums)
-			{
-				name: enumDecl.name,
-				isRecursive: enumDecl.isRecursive,
-				cases: [for (caseDecl in enumDecl.cases)
-					{
-						name: caseDecl.name,
-						params: [for (param in caseDecl.params) if (!param.match(TVoid)) generator.lowerResult(param)]
-					}]
-			}];
+		var result:Array<IrEnum> = [for (enumDecl in typed.enums) lowerEnum(generator, enumDecl)];
 		result.sort((left, right) -> Reflect.compare(left.name, right.name));
 		return result;
 	}
+
+	public static function lowerEnum(generator:IrGenerator, enumDecl:compiler.types.TypedAst.TypedEnum):IrEnum
+		return {
+			name: enumDecl.name,
+			isRecursive: enumDecl.isRecursive,
+			cases: [for (caseDecl in enumDecl.cases)
+				{
+					name: caseDecl.name,
+					params: [for (param in caseDecl.params) if (!param.match(TVoid)) generator.lowerResult(param)]
+				}]
+		};
 
 	public static function interfacesFrom(generator:IrGenerator, typed:TypedProgram):Array<IrInterface> {
 		return [for (interfaceDecl in typed.interfaces)
@@ -462,6 +464,7 @@ class IrDeclarationTablesKept {
 	var enumsFacts:Null<ProgramFacts> = null;
 	var enumsInput:Null<Array<compiler.types.TypedAst.TypedEnum>> = null;
 	var keptEnums:Array<IrEnum> = [];
+	var keptEnumsByName:Map<String, IrEnum> = [];
 
 	var staticFieldsFacts:Null<ProgramFacts> = null;
 	var staticFieldsDescriptors:Null<Array<compiler.types.TypeDescriptorContents>> = null;
@@ -488,6 +491,7 @@ class IrDeclarationTablesKept {
 		enumsFacts = null;
 		enumsInput = null;
 		keptEnums = [];
+		keptEnumsByName = [];
 		staticFieldsFacts = null;
 		staticFieldsDescriptors = null;
 		staticFieldsClasses = null;
@@ -522,15 +526,27 @@ class IrDeclarationTablesKept {
 		return true;
 	}
 
-	static function sameTypedEnums(left:Null<Array<compiler.types.TypedAst.TypedEnum>>,
-			right:Array<compiler.types.TypedAst.TypedEnum>):Bool {
+	static function sameTypedEnumsOrMatches(left:Null<Array<compiler.types.TypedAst.TypedEnum>>,
+			right:Array<compiler.types.TypedAst.TypedEnum>, generator:IrGenerator,
+			keptByName:Map<String, IrEnum>):Bool {
 		if (left == right)
 			return true;
 		if (left == null || left.length != right.length)
 			return false;
+		var dirty = 0;
 		for (index in 0...left.length)
-			if (left[index] != right[index])
-				return false;
+			if (left[index] != right[index]) {
+				dirty++;
+				if (dirty > 32)
+					return false;
+				var decl = right[index];
+				if (decl.name != left[index].name)
+					return false;
+				var prev = keptByName.get(decl.name),
+					lowered = IrProgramDeclarations.lowerEnum(generator, decl);
+				if (prev == null || !compiler.ir.model.IrDeclarationEquality.sameEnum(prev, lowered))
+					return false;
+			}
 		return true;
 	}
 
@@ -553,7 +569,7 @@ class IrDeclarationTablesKept {
 				return lDone == rDone;
 			if (lf[li].name != rf[ri].name
 				|| !compiler.ir.model.IrTypeIdentity.same(generator.lowerType(lf[li].type),
-					generator.lowerType(rf[ri].type)))
+				generator.lowerType(rf[ri].type)))
 				return false;
 			li++;
 			ri++;
@@ -659,7 +675,8 @@ class IrDeclarationTablesKept {
 	}
 
 	public function enumsOf(generator:IrGenerator, typed:TypedProgram, checks:Bool):Array<IrEnum> {
-		if (enumsFacts == generator.facts && sameTypedEnums(enumsInput, typed.enums)) {
+		if (enumsFacts == generator.facts
+			&& sameTypedEnumsOrMatches(enumsInput, typed.enums, generator, keptEnumsByName)) {
 			if (checks) {
 				var fresh = IrProgramDeclarations.enumsFrom(generator, typed);
 				if (fresh.length != keptEnums.length)
@@ -675,6 +692,7 @@ class IrDeclarationTablesKept {
 		enumsFacts = generator.facts;
 		enumsInput = typed.enums;
 		keptEnums = made;
+		keptEnumsByName = [for (entry in made) entry.name => entry];
 		return made.copy();
 	}
 

@@ -47,7 +47,7 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 
 	public function new(program:IrProgram, scratch:IrPassScratch, memos:Null<IrStageMemos>,
 			devirt:Null<IrDevirtualization>) {
-		super(program, scratch.bodyBuilder);
+		super(program, scratch.bodyBuilder, memos, STAGE);
 		this.scratch = scratch;
 		this.memos = memos;
 		this.devirt = devirt;
@@ -86,6 +86,13 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		var d = devirt;
 		if (d != null)
 			d.prepare(functions, summaries, names);
+	}
+
+	override public function prepareParallel():Void {
+		super.prepareParallel();
+		var d = devirt;
+		if (d != null)
+			d.prepareParallel();
 	}
 
 	override public function fact(kind:Int, key:String):Int {

@@ -12,12 +12,14 @@ import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
+import compiler.ir.reuse.IrWalkTables;
 import compiler.runtime.RuntimeType;
 
 /**
@@ -69,6 +71,76 @@ class IrRuntimeSurface {
 			staticInitializers = context.staticInitializers,
 			removedByPrune = context.pruned,
 			reachedNativesAfterPrune = assembly.reachedNatives;
+		var hasInit = staticInitializers != null && Lambda.exists(staticInitializers, fn -> fn.name == "__init");
+		var stageMemos = context.stageMemos,
+			cache = stageMemos != null && !stageMemos.checks && context.unreachedBodies.length == 0
+				? stageMemos.runtimeSurfaceCache : null;
+		if (cache != null && stageMemos != null
+			&& cache.rollbacks == stageMemos.database.rollbacks
+			&& cache.entryPoint == entryPoint
+			&& cache.hasInit == hasInit
+			&& cache.unreachedBodiesEmpty
+			&& cache.functionsIn.length == allFunctions.length
+			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects ?? [])
+			&& IrDeclarationEquality.sameInterfaces(cache.interfacesIn, interfaces ?? [])
+			&& IrDeclarationEquality.sameEnums(cache.enumsIn, enums ?? [])
+			&& IrDeclarationEquality.sameStaticFields(cache.staticsIn, staticFields ?? [])
+			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives ?? [])
+			&& IrDeclarationEquality.sameCNatives(cache.cNativesIn, cNatives ?? [])) {
+			var ok = true, dirty:Null<Array<Int>> = null;
+			for (i in 0...allFunctions.length) {
+				var fn = allFunctions[i], prev = cache.functionsIn[i];
+				if (fn != prev) {
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()
+						|| (cache.sensitiveEntryNames.exists(fn.name) && !IrWalkTables.sameSignature(fn, prev))
+						|| cache.cNativeCallerNames.exists(fn.name)
+						|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, null), IrRuntimeNeeds.of(prev, null))
+						|| !IrEnumRuntimeSpecializations.sameFunctionMentions(fn, prev)) {
+						ok = false;
+						break;
+					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(i);
+				}
+			}
+			if (ok) {
+				var outProgram = new IrProgram("__entry");
+				outProgram.prunedFunctions = removedByPrune;
+				outProgram.stubbedFunctions = context.stubbed;
+				outProgram.uninitializedGlobals = context.uninitialized;
+				outProgram.reachedNatives = reachedNativesAfterPrune;
+				outProgram.createdClasses = assembly.dispatchWalk == null ? null : assembly.dispatchWalk.createdClasses;
+				outProgram.objects = objects == null ? [] : objects;
+				var classIds = context.classIds;
+				if (classIds != null)
+					outProgram.classIds = classIds;
+				outProgram.cNatives = cNatives == null ? [] : cNatives;
+				outProgram.interfaces = interfaces == null ? [] : interfaces;
+				outProgram.staticFields = staticFields == null ? [] : staticFields;
+				outProgram.enums = cache.enumsOut.copy();
+				outProgram.natives = cache.nativesOut.copy();
+				var outFns = cache.functionsOut.copy();
+				if (dirty != null)
+					for (idx in dirty) {
+						cache.functionsIn[idx] = allFunctions[idx];
+						outFns[idx] = allFunctions[idx];
+					}
+				outProgram.functions = outFns;
+				var derivedKind = stageMemos.sharedStage("ir-derived", true).functions,
+					db = stageMemos.database;
+				if (cache.entryDerivedSlot >= 0)
+					derivedKind.hold(db, cache.entryDerivedSlot);
+				for (slot in cache.cNativeDerivedSlots)
+					derivedKind.hold(db, slot);
+				stageMemos.stageFacts.markStageLive(db, "runtime-surface:helpers");
+				compiler.ir.model.IrProgramIndex.of(outProgram).adopt(assembly.index);
+				return outProgram;
+			}
+		}
+		var functionsInputCopy = stageMemos != null && !stageMemos.checks && context.unreachedBodies.length == 0
+			? allFunctions.copy() : null;
+		var cNativeCallerNames:Map<String, Bool> = [], cNativeRewritten:Array<IrFunction> = [];
 		var program = new IrProgram("__entry");
 		var stringFastPathNames:Map<String, Bool> = [],
 			mapRuntimeNames:Map<String, Bool> = [];
@@ -89,7 +161,7 @@ class IrRuntimeSurface {
 				if (native.symbol != native.name)
 				native.name => native.symbol
 		];
-		var builder = context.passScratch.bodyBuilder, stageMemos = context.stageMemos;
+		var builder = context.passScratch.bodyBuilder;
 		// What a call of each name needs in this program, worked out once.
 		var callNeeds:Map<String, IrRuntimeNeeds> = [];
 		function callOf(declared:String):IrRuntimeNeeds {
@@ -121,6 +193,7 @@ class IrRuntimeSurface {
 			var fn = allFunctions[index];
 			if (allFunctions == assembly.functions)
 				allFunctions = allFunctions.copy();
+			cNativeCallerNames.set(fn.name, true);
 			if (stageMemos == null)
 				allFunctions[index] = cNativeCalls(fn.encodedBody(), cNativeNames, builder);
 			else {
@@ -129,11 +202,13 @@ class IrRuntimeSurface {
 					cNativeHelpers.print = (_, name) -> cNativeNames.exists(name) ? "c-native" : "";
 				}
 				var calls = IrRuntimeNeeds.of(fn, stageMemos).calls;
-				allFunctions[index] = cNativeHelpers.make(fn.name, reader -> {
+				var rewritten = cNativeHelpers.make(fn.name, reader -> {
 					for (callee in calls)
 						reader.read(0, callee);
 					return cNativeCalls(fn.encodedBody(), cNativeNames, builder);
 				}, fn.version);
+				allFunctions[index] = rewritten;
+				cNativeRewritten.push(rewritten);
 			}
 		}
 		if (stageMemos != null && context.unreachedBodies.length == 0) {
@@ -240,7 +315,46 @@ class IrRuntimeSurface {
 				program.natives.push(native);
 		for (fn in allFunctions)
 			program.functions.push(fn);
-		program.functions.push(synthesizeEntry(allFunctions, entryPoint, staticInitializers, stageMemos));
+		var entryFn = synthesizeEntry(allFunctions, entryPoint, staticInitializers, stageMemos);
+		program.functions.push(entryFn);
+		if (functionsInputCopy != null && stageMemos != null && !stageMemos.checks
+			&& context.unreachedBodies.length == 0) {
+			var sensitiveEntryNames:Map<String, Bool> = [
+				(entryPoint == null ? "main" : entryPoint) => true,
+				"Main.main" => true,
+				StdlibNames.RUNTIME_ERROR_INSTALL => true
+			];
+			var derivedQueries = stageMemos.sharedStage("ir-derived", true),
+				derivedKind = derivedQueries.functions,
+				cNativeDerivedSlots:Array<Int> = [];
+			for (fn in cNativeRewritten) {
+				var slot = derivedKind.slotOf(derivedQueries.sharedKey("runtime-surface", fn.symbol.functionKey()));
+				if (slot >= 0)
+					cNativeDerivedSlots.push(slot);
+			}
+			var entryDerivedSlot = derivedKind.slotOf(derivedQueries.sharedKey("runtime-surface",
+				entryFn.symbol.functionKey()));
+			stageMemos.runtimeSurfaceCache = {
+				rollbacks: stageMemos.database.rollbacks,
+				entryPoint: entryPoint,
+				hasInit: hasInit,
+				unreachedBodiesEmpty: true,
+				objectsIn: (objects ?? []).copy(),
+				interfacesIn: (interfaces ?? []).copy(),
+				enumsIn: (enums ?? []).copy(),
+				staticsIn: (staticFields ?? []).copy(),
+				nativesIn: (natives ?? []).copy(),
+				cNativesIn: (cNatives ?? []).copy(),
+				functionsIn: functionsInputCopy,
+				sensitiveEntryNames: sensitiveEntryNames,
+				cNativeCallerNames: cNativeCallerNames,
+				cNativeDerivedSlots: cNativeDerivedSlots,
+				entryDerivedSlot: entryDerivedSlot,
+				enumsOut: program.enums.copy(),
+				nativesOut: program.natives.copy(),
+				functionsOut: program.functions.copy()
+			};
+		}
 		return program;
 	}
 

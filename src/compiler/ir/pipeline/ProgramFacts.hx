@@ -36,11 +36,51 @@ class ProgramFacts {
 	public var genericClasses:Map<String, Bool> = [];
 	public var genericClassIds:SymbolMap<Bool> = new SymbolMap();
 	public var genericOwnerOrigins:Map<String, String> = [];
+	public var observableFieldBits:Map<String, Map<String, Int>> = [];
+	var cachedObservableBitsInput:Null<String> = null;
 	public var equatableTypes:Map<String, Bool> = [];
 	public var equatableTypeIds:SymbolMap<Bool> = new SymbolMap();
 	public var observableClasses:Map<String, Bool> = [];
 	public var observableStateOwners:Map<String, String> = [];
-	public var observableFieldBits:Map<String, Map<String, Int>> = [];
+	public static function sameGenericOwnerOrigins(left:ProgramFacts, right:ProgramFacts):Bool
+		return left == right || sameTexts(left.genericOwnerOrigins, right.genericOwnerOrigins);
+
+	/** Whether two `ProgramFacts` instances declare the exact same observable class field bitmaps. */
+	public static function sameObservableFieldBits(left:ProgramFacts, right:ProgramFacts):Bool {
+		if (left == right)
+			return true;
+		var leftMap = left.observableFieldBits, rightMap = right.observableFieldBits;
+		var leftCount = 0;
+		for (owner => fields in leftMap) {
+			leftCount++;
+			var other = rightMap.get(owner);
+			if (other == null)
+				return false;
+			var fieldCount = 0;
+			for (field => bit in fields) {
+				fieldCount++;
+				if (other.get(field) != bit)
+					return false;
+			}
+			for (_ in other.keys())
+				fieldCount--;
+			if (fieldCount != 0)
+				return false;
+		}
+		for (_ in rightMap.keys())
+			leftCount--;
+		return leftCount == 0;
+	}
+
+	/** Cached sorted observable field bit owners string for `IrPipeline.pruneDependencies`. */
+	public function observableBitsInput(prefix:String):String {
+		var known = cachedObservableBitsInput;
+		if (known != null)
+			return known;
+		var observable = [for (name in observableFieldBits.keys()) name];
+		observable.sort(Reflect.compare);
+		return cachedObservableBitsInput = prefix + observable.join(" ");
+	}
 	public var observableFieldBitsById:SymbolMap<Map<String, Int>> = new SymbolMap();
 
 	/** The classes added. The facts keep no declaration: a declaration holds its methods' typed bodies, which die with typing. */

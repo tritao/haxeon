@@ -159,10 +159,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		};
 
 	final program:IrProgram;
-	final objects:Map<String, IrObject>;
-	final table:IrObjectTable;
-	final layouts:IrInlineValueLayout;
-	final resolution:IrMethodResolution;
+	var objectsCache:Null<Map<String, IrObject>> = null;
+	var tableCache:Null<IrObjectTable> = null;
+	var layoutsCache:Null<IrInlineValueLayout> = null;
+	var resolutionCache:Null<IrMethodResolution> = null;
 	final scratch:IrPassScratch;
 	final argumentsOnly:Bool;
 	/** The stage's input by name, given in `prepare`. */
@@ -188,6 +188,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	var anyCandidate = false;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
 	final declarations:() -> Int;
+	var choiceKept = false;
 
 	/** The version each candidate's clone is made from: its input's (`IrFunction.version`) as the stage starts. */
 	final inputs:Map<String, Int> = [];
@@ -219,11 +220,44 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		this.stageMemos = stageMemos;
 		this.argumentsOnly = argumentsOnly;
 		this.scratch = scratch;
-		objects = IrProgramIndex.of(program).objectsByName();
-		table = IrObjectTable.of(objects);
-		layouts = new IrInlineValueLayout(table);
-		resolution = IrMethodResolution.ofProgram(program);
 		declarations = IrInlineValueLayout.declarationsFact(program.objects, stageMemos);
+	}
+
+	inline function objectsMap():Map<String, IrObject> {
+		var known = objectsCache;
+		if (known == null)
+			objectsCache = known = IrProgramIndex.of(program).objectsByName();
+		return known;
+	}
+
+	inline function objectTable():IrObjectTable {
+		var known = tableCache;
+		if (known == null)
+			tableCache = known = IrObjectTable.of(objectsMap());
+		return known;
+	}
+
+	inline function layoutsTable():IrInlineValueLayout {
+		var known = layoutsCache;
+		if (known == null)
+			layoutsCache = known = new IrInlineValueLayout(objectTable());
+		return known;
+	}
+
+	inline function resolutionTable():IrMethodResolution {
+		var known = resolutionCache;
+		if (known == null)
+			resolutionCache = known = IrMethodResolution.ofProgram(program);
+		return known;
+	}
+
+	override public function prepareParallel():Void {
+		if (!anyCandidate)
+			return;
+		objectsMap();
+		objectTable();
+		layoutsTable();
+		resolutionTable();
 	}
 
 	/**
@@ -246,6 +280,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			kept = memo.kept(known.database, program, functions, [argumentsOnly ? "arguments only" : ""], [],
 				choiceRead);
 		if (kept != null) {
+			choiceKept = true;
 			for (name in kept.candidates) {
 				var fn = candidateNamed(name);
 				candidates.set(name, fn);
@@ -504,6 +539,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		return false;
 	}
 
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var sameT = stage.sameTables(program);
+		return sameT && !signaturesChanged && choiceKept;
+	}
+
 	override public function fact(kind:Int, key:String):Int {
 		switch kind {
 			case CANDIDATES:
@@ -706,8 +747,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		rewriteCalls(specialized);
 		// Scalar call rewriting can introduce value constructions into a join. Split those joins before
 		// judging whether the specialized callee can keep its value arguments and result in registers.
-		specialized = IrValuePhiScalarization.runBody(specialized, objects, table, layouts, null, scratch);
-		IrScalarReplacement.runBody(specialized, table, scratch, true, true);
+		specialized = IrValuePhiScalarization.runBody(specialized, objectsMap(), objectTable(), layoutsTable(), null,
+			scratch);
+		IrScalarReplacement.runBody(specialized, objectTable(), scratch, true, true);
 		return specialized;
 	}
 
@@ -718,7 +760,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * type it keeps boxed costs the clone no more than the original.
 	 */
 	function keepsValue(body:IrBody, specialized:IrBody, first:Int):Bool {
-		var places = new IrScalarValuePlaces(specialized, name -> objects.get(name)),
+		var places = new IrScalarValuePlaces(specialized, name -> objectsMap().get(name)),
 			resultType = IrTypeIds.type(body.result),
 			valueResult = isValue(resultType);
 		for (block in 0...specialized.blockCount()) {
@@ -876,7 +918,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		};
 
 	inline function isValue(type:IrType):Bool
-		return isValueIn(type, objects);
+		return isValueIn(type, objectsMap());
 
 	function hasScalarLayout(type:IrType):Bool {
 		for (slot in slots(type))
@@ -886,7 +928,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	inline function slots(type:IrType):Array<IrInlineValueSlot>
-		return layouts.slots(type);
+		return layoutsTable().slots(type);
 
 	inline function argumentType(body:IrBody, index:Int):IrType
 		return body.valueType(body.argument(index));
@@ -1520,7 +1562,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			case Obj(value): value;
 			default: throw new InternalError("Invalid scalar field owner");
 		};
-		var object = objects.get(objectName);
+		var object = objectsMap().get(objectName);
 		if (object != null)
 			for (field in object.fields)
 				if (field.name == name)
@@ -1533,12 +1575,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			case Obj(value): value;
 			default: return null;
 		};
-		var root = objects.get(name);
+		var root = objectsMap().get(name);
 		if (root == null)
 			return null;
+		var methodRes = resolutionTable();
 		if (root.isValue)
-			return resolution.find(name, method);
-		return resolution.uniqueImplementationReadOnly(name, method);
+			return methodRes.find(name, method);
+		return methodRes.uniqueImplementationReadOnly(name, method);
 	}
 }
 

@@ -92,18 +92,18 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	final reflectableObjects:Null<Array<String>>;
 	final unreached:Null<Map<String, Bool>>;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
-	final requests:Map<String, IrType> = [];
-	final equalities:Map<String, String> = [];
-	final reflectiveEqualities:Map<String, String> = [];
+	var requests:Map<String, IrType> = [];
+	var equalities:Map<String, String> = [];
+	var reflectiveEqualities:Map<String, String> = [];
 	/** The program's functions by name, and the helper names the stage took besides: the names a helper may not take. */
 	var functionNames:Null<IrFunctionIndex> = null;
 
-	final taken:Map<String, Bool> = [];
+	var taken:Map<String, Bool> = [];
 	/** The requests in the order of their keys. */
 	var requested:Array<EnumDynamicRequest> = [];
-	final boxNames:Map<String, String> = [];
-	final viewNames:Map<String, String> = [];
-	final unboxNames:Map<String, String> = [];
+	var boxNames:Map<String, String> = [];
+	var viewNames:Map<String, String> = [];
+	var unboxNames:Map<String, String> = [];
 	final unboxes:Map<String, IrType> = [];
 	final typeTests:Map<String, {type:IrType, exact:Bool}> = [];
 	var needsEqual = false;
@@ -116,10 +116,17 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	 * What the helpers of each enum type are named by (`helperName`), by the type's key: worked out from the type alone, so a
 	 * session keeps it across builds (`IrStageMemos.typeEncodings`).
 	 */
-	final encodings:Map<String, String> = [];
+	var encodings:Map<String, String> = [];
+
+	/** All claimed box/view/unbox helper names, for O(1) membership checks in `occupiedBy`. */
+	final claimedHelpers:Map<String, Bool> = [];
+	/** The unbox/box/view request state when `prepare` reused `enumDynamicDispatchCache`. */
+	var preparedFromCache = false;
+	var prepareCacheEntry:Null<compiler.ir.reuse.IrStageMemos.IrEnumDynamicDispatchCache> = null;
+	var reflectiveHelperSet:Map<String, Bool> = [];
 
 	/** The box and view helpers, in the order of `requested`. */
-	final made:Array<IrFunction> = [];
+	var made:Array<IrFunction> = [];
 
 	/** The box helper of `type`: what an `EnumDynamicBox` of it calls, unless a function of the program has the name. */
 	public static function boxName(type:IrType):String
@@ -267,17 +274,120 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return id;
 	}
 
+	static inline final PREPARE_BITS = BOXES | CALLS_EQUAL | CALLS_REFLECT;
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return preparedFromCache;
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, index:IrFunctionIndex):Void {
-		var boxes:Map<String, Bool> = [], views:Map<String, Bool> = [];
 		functionNames = index;
+		preparedFromCache = false;
+		prepareCacheEntry = null;
+		var memos = stageMemos,
+			program = reflectionProgram,
+			usedReflection = program != null && IrObjectReflection.usedByProgram(program),
+			cached = memos != null && !memos.checks ? memos.enumDynamicDispatchCache : null;
+		if (cached != null && memos != null
+			&& cached.rollbacks == memos.database.rollbacks
+			&& cached.hasReflection == (program != null)
+			&& (!cached.hasReflection || cached.usedReflection == usedReflection)
+			&& cached.functionsIn.length == functions.length
+			&& summaries.length == functions.length
+			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cached.unreached, unreached)
+			&& (!usedReflection || compiler.ir.model.IrDeclarationEquality.sameStringArrays(cached.reflectable,
+			reflectableObjects))
+			&& (program == null
+			|| (compiler.ir.model.IrDeclarationEquality.sameObjects(cached.objectsIn, program.objects)
+			&& compiler.ir.model.IrDeclarationEquality.sameInterfaces(cached.interfacesIn, program.interfaces)
+			&& compiler.ir.model.IrDeclarationEquality.sameEnums(cached.enumsIn, program.enums)
+			&& compiler.ir.model.IrDeclarationEquality.sameStaticFields(cached.staticsIn, program.staticFields)
+			&& compiler.ir.model.IrDeclarationEquality.sameNatives(cached.nativesIn, program.natives)
+			&& compiler.ir.model.IrDeclarationEquality.sameCNatives(cached.cNativesIn, program.cNatives)
+			&& compiler.ir.model.IrDeclarationEquality.sameNameSet(cached.reachedNatives,
+			program.reachedNatives)))) {
+			var helperTargets:Map<String, Bool> = [];
+			for (name in cached.reflectiveEqualities)
+				helperTargets.set(name, true);
+			var hasReflectiveTargets = !compiler.core.Maps.isEmpty(helperTargets),
+				ok = true,
+				dirty:Null<Array<Int>> = null;
+			for (i in 0...functions.length) {
+				var fn = functions[i], prev = cached.functionsIn[i];
+				if (fn != prev) {
+					if (fn.symbol.functionKey() != prev.symbol.functionKey()
+						|| cached.sensitiveNames.exists(fn.name)
+						|| (switch fn.kind {
+							case EnumEquality(_): true;
+							default: false;
+						})
+							|| (summaries[i] & PREPARE_BITS) != (cached.summariesIn[i] & PREPARE_BITS)
+							|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
+							|| ((summaries[i] & BOXES != 0) && reached(fn)
+							&& !compiler.ir.model.IrTypeIds.sameList(boxesOf(fn), boxesOf(prev)))
+							|| (program != null && reached(fn) && !IrEnumEscapeReach.sameFunctionStores(fn, prev))
+							|| (hasReflectiveTargets
+							&& !compiler.ir.analysis.IrTypeAwareWalk.sameTargetReferences(fn, prev, helperTargets))) {
+						ok = false;
+						break;
+					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(i);
+				}
+			}
+			if (ok) {
+				if (dirty != null)
+					for (idx in dirty) {
+						cached.functionsIn[idx] = functions[idx];
+						cached.summariesIn[idx] = summaries[idx];
+					}
+				requests = cached.requests;
+				var restoredRequested:Array<EnumDynamicRequest> = [];
+				for (id in cached.requestedIds) {
+					var t = requests.get(id);
+					if (t != null)
+						restoredRequested.push({id: id, type: t});
+				}
+				requested = restoredRequested;
+				equalities = cached.equalities;
+				reflectiveEqualities = cached.reflectiveEqualities;
+				reflectiveHelperSet = helperTargets;
+				boxNames = cached.boxNames.copy();
+				viewNames = cached.viewNames.copy();
+				unboxNames = cached.unboxNames.copy();
+				for (name in boxNames)
+					claimedHelpers.set(name, true);
+				for (name in viewNames)
+					claimedHelpers.set(name, true);
+				for (name in unboxNames)
+					claimedHelpers.set(name, true);
+				taken = cached.taken.copy();
+				needsEqual = cached.needsEqual;
+				needsReflect = cached.needsReflect;
+				dropped = cached.dropped;
+				encodings = cached.encodings.copy();
+				made = cached.made;
+				for (helper in made)
+					memos.namedHelpers.holdSlot(memos.namedHelpers.slotOf(helper.name));
+				preparedFromCache = true;
+				prepareCacheEntry = cached;
+				return;
+			}
+		}
+		var boxes:Map<String, Bool> = [],
+			views:Map<String, Bool> = [],
+			sensitiveNames:Map<String, Bool> = [];
 		for (position in 0...functions.length) {
 			var fn = functions[position], flags = summaries[position];
 			switch fn.kind {
-				case EnumEquality(reflective) if (fn.arguments.length == 2 && isEnum(fn.arguments[0].type)):
-					(reflective ? reflectiveEqualities : equalities).set(key(fn.arguments[0].type), fn.name);
+				case EnumEquality(reflective):
+					sensitiveNames.set(fn.name, true);
+					if (fn.arguments.length == 2 && isEnum(fn.arguments[0].type))
+						(reflective ? reflectiveEqualities : equalities).set(key(fn.arguments[0].type), fn.name);
 				default:
 			}
-			if (flags & (BOXES | CALLS_EQUAL | CALLS_REFLECT) == 0 || !reached(fn))
+			if (flags & PREPARE_BITS == 0 || !reached(fn))
 				continue;
 			if (flags & CALLS_EQUAL != 0)
 				needsEqual = true;
@@ -296,10 +406,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		}
 		// Only observable enum descriptors need reflective dispatch. Preserve the upstream
 		// reachability decision while identifying equality helpers by their declared role.
-		var program = reflectionProgram;
 		if (program != null) {
 			var roots:Array<IrType> = [];
-			if (IrObjectReflection.usedByProgram(program)) {
+			if (usedReflection) {
 				var reflectable = reflectableObjects;
 				if (reflectable != null) for (name in reflectable) roots.push(Obj(name));
 				for (object in program.objects)
@@ -344,10 +453,14 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			var id = request.id,
 				type = request.type,
 				box = claim(helperName(BOX_PREFIX, type, id)),
-				view = claim(helperName(VIEW_PREFIX, type, id));
+				view = claim(helperName(VIEW_PREFIX, type, id)),
+				unboxName = claim(helperName(UNBOX_PREFIX, type, id));
 			boxNames.set(id, box);
 			viewNames.set(id, view);
-			unboxNames.set(id, claim(helperName(UNBOX_PREFIX, type, id)));
+			unboxNames.set(id, unboxName);
+			claimedHelpers.set(box, true);
+			claimedHelpers.set(view, true);
+			claimedHelpers.set(unboxName, true);
 			{
 				request:request, box:box, view:view
 			};
@@ -370,6 +483,48 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					builder.finish(name, Array(Dyn), GeneratedHelper);
 				}));
 			}
+		}
+		if (memos != null && !memos.checks && summaries.length == functions.length) {
+			var entry:compiler.ir.reuse.IrStageMemos.IrEnumDynamicDispatchCache = {
+				rollbacks: memos.database.rollbacks,
+				unreached: unreached == null ? null : unreached.copy(),
+				hasReflection: program != null,
+				usedReflection: usedReflection,
+				reflectable: reflectableObjects == null ? null : reflectableObjects.copy(),
+				objectsIn: program == null ? [] : program.objects.copy(),
+				interfacesIn: program == null ? [] : program.interfaces.copy(),
+				enumsIn: program == null ? [] : program.enums.copy(),
+				staticsIn: program == null ? [] : program.staticFields.copy(),
+				nativesIn: program == null ? [] : program.natives.copy(),
+				cNativesIn: program == null ? [] : program.cNatives.copy(),
+				reachedNatives: program == null
+					|| program.reachedNatives == null ? null : program.reachedNatives.copy(),
+				functionsIn: functions.copy(),
+				summariesIn: summaries.copy(),
+				sensitiveNames: sensitiveNames,
+				requests: requests,
+				requestedIds: [for (r in requested) r.id],
+				equalities: equalities,
+				reflectiveEqualities: reflectiveEqualities,
+				boxNames: boxNames.copy(),
+				viewNames: viewNames.copy(),
+				unboxNames: unboxNames.copy(),
+				taken: taken.copy(),
+				needsEqual: needsEqual,
+				needsReflect: needsReflect,
+				dropped: dropped,
+				encodings: encodings.copy(),
+				made: made.copy(),
+				finishBaselineIn: null,
+				finishTemplate: null,
+				finishOutIndexOfIn: null,
+				finishUnboxNames: null,
+				finishTestNames: null,
+				finishDerivedSlots: null,
+				finishNamedKeys: null
+			};
+			memos.enumDynamicDispatchCache = entry;
+			prepareCacheEntry = entry;
 		}
 	}
 
@@ -395,10 +550,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 
 	/** Whether a function of the program, not the helper itself, has the helper's content name `name`. */
 	function occupiedBy(name:String):Bool {
-		for (names in [boxNames, viewNames, unboxNames])
-			for (given in names)
-				if (given == name)
-					return false;
+		if (claimedHelpers.exists(name))
+			return false;
 		return occupied(name);
 	}
 
@@ -513,6 +666,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					throw new InternalError('A function of the program has the name of the enum unbox helper "$helper"');
 				taken.set(helper, true);
 				unboxNames.set(id, helper);
+				claimedHelpers.set(helper, true);
 			}
 			unboxes.set(helper, type);
 		} else {
@@ -522,25 +676,94 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		var rewritten = [for (fn in functions) if (!dropped.exists(fn.name)) fn];
-		for (helper in made)
-			rewritten.push(helper);
 		var usedUnboxes = [for (name => type in unboxes) {
 			name: name, type: type
 		}];
 		usedUnboxes.sort((a, b) -> Reflect.compare(a.name, b.name));
-		var session = stageMemos;
-		for (used in usedUnboxes)
-			rewritten.push(namedHelper(used.name, () -> unbox(used.name, used.type)));
 		var tests = [for (name => test in typeTests) {
 			name: name, test: test
 		}];
 		tests.sort((a, b) -> Reflect.compare(a.name, b.name));
+		var session = stageMemos,
+			cache = prepareCacheEntry,
+			unboxKeyNames = [for (u in usedUnboxes) u.name],
+			testKeyNames = [for (t in tests) t.name];
+		if (preparedFromCache && cache != null && session != null && !session.checks) {
+			var prevIn = cache.finishBaselineIn,
+				template = cache.finishTemplate,
+				outIndexOfIn = cache.finishOutIndexOfIn;
+			if (prevIn != null && template != null && outIndexOfIn != null
+				&& prevIn.length == functions.length
+				&& compiler.ir.model.IrDeclarationEquality.sameStringArrays(unboxKeyNames, cache.finishUnboxNames)
+				&& compiler.ir.model.IrDeclarationEquality.sameStringArrays(testKeyNames, cache.finishTestNames)) {
+				var ok = true, dirty:Null<Array<Int>> = null;
+				for (i in 0...functions.length) {
+					var fn = functions[i], prev = prevIn[i];
+					if (fn != prev) {
+						if (fn.symbol.functionKey() != prev.symbol.functionKey()) {
+							ok = false;
+							break;
+						}
+						if (dirty == null)
+							dirty = [];
+						dirty.push(i);
+					}
+				}
+				if (ok) {
+					var db = session.database;
+					var namedSlots = cache.finishNamedKeys;
+					if (namedSlots != null)
+						for (slot in namedSlots)
+							session.namedHelpers.holdSlot(slot);
+					var derivedSlots = cache.finishDerivedSlots;
+					if (derivedSlots != null && derivedSlots.length > 0) {
+						var derivedKind = session.sharedStage("ir-derived", true).functions;
+						for (slot in derivedSlots)
+							derivedKind.hold(db, slot);
+					}
+					session.stageFacts.markStageLive(db, STAGE + ":helpers");
+					var out = template.copy();
+					if (dirty != null)
+						for (idx in dirty) {
+							var fn = functions[idx];
+							prevIn[idx] = fn;
+							var pos = outIndexOfIn[idx];
+							if (pos >= 0)
+								out[pos] = fn;
+						}
+					cache.finishTemplate = out;
+					return out;
+				}
+			}
+		}
+		var canCacheFinish = cache != null && session != null && !session.checks,
+			baselineIn = canCacheFinish ? functions.copy() : null,
+			outIndexOfIn = canCacheFinish ? [] : null;
+		var rewritten:Array<IrFunction> = [];
+		if (outIndexOfIn != null)
+			outIndexOfIn.resize(functions.length);
+		var hasDropped = !compiler.core.Maps.isEmpty(dropped);
+		for (i in 0...functions.length) {
+			var fn = functions[i];
+			if (hasDropped && dropped.exists(fn.name)) {
+				if (outIndexOfIn != null)
+					outIndexOfIn[i] = -1;
+			} else {
+				if (outIndexOfIn != null)
+					outIndexOfIn[i] = rewritten.length;
+				rewritten.push(fn);
+			}
+		}
+		for (helper in made)
+			rewritten.push(helper);
+		for (used in usedUnboxes)
+			rewritten.push(namedHelper(used.name, () -> unbox(used.name, used.type)));
 		// The type tests and the dispatchers are made of the requested types: in a session, last build's while those print the same.
 		var inputs:Map<String, String> = [],
 			derived = session == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, session, builder);
 		if (derived != null)
 			derived.print = (_, name) -> inputs.get(name) ?? "";
+		var derivedStart = rewritten.length;
 		for (entry in tests) {
 			var candidates = testCandidates(entry.test.type, requested);
 			rewritten.push(derivedHelper(derived, inputs, entry.name, [for (type in candidates) key(type)].join("\n"),
@@ -552,6 +775,30 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		if (needsReflect)
 			rewritten.push(derivedHelper(derived, inputs, REFLECT, dispatcherInput(requested, reflectiveEqualities),
 				() -> dispatcher(REFLECT, requested, reflectiveEqualities)));
+		if (canCacheFinish && cache != null && session != null) {
+			var namedSlots:Array<Int> = [];
+			for (helper in made)
+				namedSlots.push(session.namedHelpers.slotOf(helper.name));
+			for (used in usedUnboxes)
+				namedSlots.push(session.namedHelpers.slotOf(used.name));
+			var derivedSlots:Array<Int> = [];
+			if (rewritten.length > derivedStart) {
+				var derivedQueries = session.sharedStage("ir-derived", true),
+					derivedKind = derivedQueries.functions;
+				for (i in derivedStart...rewritten.length) {
+					var slot = derivedKind.slotOf(derivedQueries.sharedKey(STAGE, rewritten[i].symbol.functionKey()));
+					if (slot >= 0)
+						derivedSlots.push(slot);
+				}
+			}
+			cache.finishBaselineIn = baselineIn;
+			cache.finishTemplate = rewritten;
+			cache.finishOutIndexOfIn = outIndexOfIn;
+			cache.finishUnboxNames = unboxKeyNames;
+			cache.finishTestNames = testKeyNames;
+			cache.finishDerivedSlots = derivedSlots;
+			cache.finishNamedKeys = namedSlots;
+		}
 		return rewritten;
 	}
 

@@ -107,6 +107,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	final layouts:IrInlineValueLayout;
 	final declarations:() -> Int;
 	final plans:Map<String, EnumPayloadPlan> = [];
+	var factSignature = "0";
 	var hasStdStringNative = false;
 	var needsStdStringWrapper = false;
 
@@ -224,7 +225,12 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		return {cases: casePlans, signature: sigParts.join(";")};
 	}
 
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return stage.sameLayoutPrint(factSignature);
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
+		factSignature = "0";
 		var candidatePlans:Map<String, EnumPayloadPlan> = [];
 		for (entry in program.enums) {
 			var plan = buildPlan(entry);
@@ -256,12 +262,20 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			if (plan != null)
 				plans.set(name, plan);
 		}
-		if (!Maps.isEmpty(plans))
+		if (!Maps.isEmpty(plans)) {
 			for (native in program.natives)
 				if (native.name == "__std_string") {
 					hasStdStringNative = true;
 					break;
 				}
+			var keys = [for (name in plans.keys()) name];
+			keys.sort(Reflect.compare);
+			var parts = [for (key in keys) {
+				var plan = plans.get(key);
+				key + "=" + (plan == null ? "" : plan.signature);
+			}];
+			factSignature = "1:" + (hasStdStringNative ? "1" : "0") + ":" + declarations() + ":" + parts.join("\n");
+		}
 	}
 
 	function choiceInputs():Array<String>

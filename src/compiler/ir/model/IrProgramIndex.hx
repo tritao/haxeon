@@ -183,9 +183,10 @@ class IrProgramIndex {
 		if (from == null || from == this)
 			return this;
 		var objs = objects(), ifaces = interfaces();
-		if (from.objectTable.matches(objs) && from.interfaceTable.matches(ifaces)) {
+		if (from.objectTable.matches(objs)
+			&& (from.interfaceTable.matches(ifaces) || from.interfaceTable.sameElements(ifaces))) {
 			objectTable.copyFrom(from.objectTable);
-			interfaceTable.copyFrom(from.interfaceTable);
+			interfaceTable.copyRebound(from.interfaceTable, ifaces);
 			objectsSource = objs;
 			objectsCount = objs.length;
 			interfacesSource = ifaces;
@@ -706,8 +707,28 @@ private class IrNameTable<T> {
 	public inline function matches(list:Array<T>):Bool
 		return source != null && list == source && list.length == count;
 
+	public function sameElements(list:Array<T>):Bool {
+		var known = source;
+		if (known == null || known.length != count || list.length != count)
+			return false;
+		if (known == list)
+			return true;
+		for (i in 0...count)
+			if (known[i] != list[i])
+				return false;
+		return true;
+	}
+
 	public function copyFrom(other:IrNameTable<T>):Void {
 		source = other.source;
+		count = other.count;
+		byName = other.byName;
+		byId = other.byId;
+		unique = other.unique;
+	}
+
+	public function copyRebound(other:IrNameTable<T>, list:Array<T>):Void {
+		source = list;
 		count = other.count;
 		byName = other.byName;
 		byId = other.byId;

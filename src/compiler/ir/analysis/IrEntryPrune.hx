@@ -39,6 +39,9 @@ typedef IrPruneResult = {
 
 	/** The statics whose initializer stores the prune removed, since nothing reached reads them (`IrEntryPrune.run`). */
 	final uninitialized:Map<String, Bool>;
+
+	/** Removed or stubbed function bodies in program order before pruning (populated when `declaredMethods` holds). */
+	final ?unreachedBodies:Array<IrFunction>;
 }
 
 /**
@@ -119,6 +122,62 @@ class IrEntryPrune {
 		// keeps are the provider rows a dynamic site reaches over the created types (the equality helper of a struct that only `__dynamic_equal`
 		// uses), which nothing calls by name until a later pass writes the call.
 		var walked = walk(program, roots, PRUNE_WALK, classDependencies, stageMemos);
+		var cache = stageMemos != null && !stageMemos.checks ? stageMemos.entryPruneCache : null;
+		if (cache != null && stageMemos != null
+			&& cache.rollbacks == stageMemos.database.rollbacks
+			&& cache.declaredMethods == declaredMethods
+			&& cache.walked == walked
+			&& IrObjectTools.sameNames(cache.roots, roots)
+			&& IrObjectTools.sameNames(cache.initializers, initializers)
+			&& cache.functionsIn.length == program.functions.length
+			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects)) {
+			var fns = program.functions, prevFns = cache.functionsIn, dirtyKept:Null<Array<Int>> = null, ok = true;
+			for (i in 0...fns.length) {
+				var fn = fns[i], prev = prevFns[i];
+				if (fn == prev)
+					continue;
+				if (fn.name != prev.name || cache.initializerSet.exists(fn.name)
+					|| cache.result.stubbed.exists(fn.name)) {
+					ok = false;
+					break;
+				}
+				if (cache.keptOutIndex[i] >= 0) {
+					if (dirtyKept == null)
+						dirtyKept = [];
+					dirtyKept.push(i);
+				} else if (declaredMethods || !cache.result.removed.exists(fn.name)) {
+					ok = false;
+					break;
+				}
+			}
+			if (ok) {
+				var db = stageMemos.database;
+				if (cache.stubSlots.length > 0) {
+					var stubsKind = STUBS.of(stageMemos);
+					for (slot in cache.stubSlots)
+						stubsKind.hold(db, slot);
+				}
+				if (cache.initDerivedSlots.length > 0) {
+					var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
+					for (slot in cache.initDerivedSlots)
+						derivedKind.hold(db, slot);
+				}
+				if (initializers.length > 0)
+					stageMemos.stageFacts.markStageLive(db, STAGE + ":helpers");
+				var out = cache.functionsOut.copy();
+				if (dirtyKept != null)
+					for (i in dirtyKept)
+						out[cache.keptOutIndex[i]] = fns[i];
+				program.functions = out;
+				program.objects = cache.objectsOut;
+				if (cache.objectsOutIndex != null)
+					compiler.ir.model.IrProgramIndex.of(program).adopt(cache.objectsOutIndex);
+				return cache.result;
+			}
+		}
+		var cacheInputFns = stageMemos != null && !stageMemos.checks ? program.functions.copy() : null;
+		var cacheInputObjs = stageMemos != null && !stageMemos.checks ? program.objects.copy() : null;
+		var beforeBodies = declaredMethods ? (cacheInputFns ?? program.functions.copy()) : null;
 		var reachable = walked.reached;
 		// A method named by a reachable call on a class that cannot have an instance keeps its class-table entry and loses its body: the
 		// verifier resolves the call against the table, but nothing can receive it, so the body is a stub that throws (the way an interface
@@ -129,11 +188,18 @@ class IrEntryPrune {
 				for (method in object.methods)
 					declared.set(method.functionName.name, true);
 		var stubbed:Map<String, Bool> = [],
-			hasStubs = false;
+			hasStubs = false,
+			stubSlots:Array<Int> = [];
+		var stubsKind = stageMemos != null && !stageMemos.checks ? STUBS.of(stageMemos) : null;
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index];
 			if ((walked.declarationOnly.exists(fn.name) || declared.exists(fn.name)) && !reachable.exists(fn.name)) {
 				program.functions[index] = declarationStub(fn, stageMemos);
+				if (stubsKind != null) {
+					var s = stubsKind.slotOf(compiler.ir.model.IrSymbol.of(fn.name).functionKey());
+					if (s >= 0)
+						stubSlots.push(s);
+				}
 				stubbed.set(fn.name, true);
 				hasStubs = true;
 			}
@@ -152,10 +218,13 @@ class IrEntryPrune {
 				if (removed.exists(method.functionName.name))
 					removedMethods.set(object.name + "\u0001" + method.name, true);
 		IrReachability.prune(program, reachable, hasStubs ? stubbed : null);
-		var uninitialized:Map<String, Bool> = [];
+		var uninitialized:Map<String, Bool> = [],
+			initDerivedNames:Array<String> = [],
+			named:Map<String, Bool> = [];
 		if (initializers.length > 0) {
-			var named:Map<String, Bool> = [for (name in initializers) name => true],
-				scratch:Null<IrPassScratch> = null,
+			for (name in initializers)
+				named.set(name, true);
+			var scratch:Null<IrPassScratch> = null,
 				trims = stageMemos == null ? null : new compiler.ir.pipeline.IrDerivedHelpers(STAGE, stageMemos),
 				readGlobals = walked.readGlobals,
 				emptied:Map<String, Bool> = [];
@@ -170,6 +239,8 @@ class IrEntryPrune {
 					scratch = new IrPassScratch();
 				var trimmed = withoutUnreadStores(fn, readGlobals, scratch, uninitialized, trims, stageMemos);
 				if (trimmed != null) {
+					if (trims != null)
+						initDerivedNames.push(fn.name);
 					program.functions[index] = trimmed;
 					if (initializerSummary(trimmed, scratch, stageMemos).empty)
 						emptied.set(trimmed.name, true);
@@ -181,8 +252,11 @@ class IrEntryPrune {
 					var fn = program.functions[index];
 					if (named.exists(fn.name) && !emptied.exists(fn.name)) {
 						var trimmed = withoutCalls(fn, emptied, scratch, trims, stageMemos);
-						if (trimmed != null)
+						if (trimmed != null) {
+							if (trims != null)
+								initDerivedNames.push(fn.name + "$calls");
 							program.functions[index] = trimmed;
+						}
 					}
 				}
 				program.functions = [for (fn in program.functions) if (!emptied.exists(fn.name)) fn];
@@ -190,13 +264,64 @@ class IrEntryPrune {
 					removed.set(name, true);
 			}
 		}
-		return {
+		var unreachedBodies = beforeBodies == null ? null : [
+			for (fn in beforeBodies)
+				if (removed.exists(fn.name) || stubbed.exists(fn.name)) fn
+		];
+		var result:IrPruneResult = {
 			removed: removed,
 			removedMethods: removedMethods,
 			calledNatives: walked.calledNatives,
 			stubbed: stubbed,
-			uninitialized: uninitialized
+			uninitialized: uninitialized,
+			unreachedBodies: unreachedBodies
 		};
+		if (cacheInputFns != null && cacheInputObjs != null && stageMemos != null && !stageMemos.checks) {
+			var keptOutIndex:Array<Int> = [], outFns = program.functions, outLen = outFns.length, outPos = 0;
+			keptOutIndex.resize(cacheInputFns.length);
+			for (i in 0...cacheInputFns.length) {
+				var inFn = cacheInputFns[i];
+				if (outPos < outLen && outFns[outPos] == inFn)
+					keptOutIndex[i] = outPos++;
+				else {
+					if (outPos < outLen && outFns[outPos].name == inFn.name)
+						outPos++;
+					keptOutIndex[i] = -1;
+				}
+			}
+			var initDerivedSlots:Array<Int> = [];
+			if (initDerivedNames.length > 0) {
+				var derivedQueries = stageMemos.sharedStage("ir-derived", true),
+					derivedKind = derivedQueries.functions;
+				for (name in initDerivedNames) {
+					var slot = derivedKind.slotOf(derivedQueries.sharedKey(STAGE,
+						compiler.ir.model.IrSymbol.of(name).functionKey()));
+					if (slot >= 0)
+						initDerivedSlots.push(slot);
+				}
+			}
+			var objectsOutIndex = compiler.ir.model.IrProgramIndex.of(program);
+			objectsOutIndex.objectsByName();
+			objectsOutIndex.interfacesByName();
+			stageMemos.entryPruneCache = {
+				rollbacks: stageMemos.database.rollbacks,
+				declaredMethods: declaredMethods,
+				walked: walked,
+				roots: roots.copy(),
+				initializers: initializers.copy(),
+				initializerSet: named,
+				objectsIn: cacheInputObjs,
+				functionsIn: cacheInputFns,
+				keptOutIndex: keptOutIndex,
+				functionsOut: outFns.copy(),
+				objectsOut: program.objects,
+				objectsOutIndex: objectsOutIndex,
+				stubSlots: stubSlots,
+				initDerivedSlots: initDerivedSlots,
+				result: result
+			};
+		}
+		return result;
 	}
 
 	/**

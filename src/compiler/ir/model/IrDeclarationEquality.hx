@@ -103,6 +103,104 @@ class IrDeclarationEquality {
 		return true;
 	}
 
+	/** Whether two object tables have identical entries in order. */
+	public static function sameObjects(a:Array<IrObject>, b:Array<IrObject>):Bool {
+		if (a == b)
+			return true;
+		if (a.length != b.length)
+			return false;
+		for (index in 0...a.length)
+			if (!sameObject(a[index], b[index]))
+				return false;
+		return true;
+	}
+
+	/** Whether two interface tables have identical entries in order. */
+	public static function sameInterfaces(a:Array<IrInterface>, b:Array<IrInterface>):Bool {
+		if (a == b)
+			return true;
+		if (a.length != b.length)
+			return false;
+		for (index in 0...a.length)
+			if (!sameInterface(a[index], b[index]))
+				return false;
+		return true;
+	}
+
+	/** Whether two enum tables have identical entries in order. */
+	public static function sameEnums(a:Array<IrEnum>, b:Array<IrEnum>):Bool {
+		if (a == b)
+			return true;
+		if (a.length != b.length)
+			return false;
+		for (index in 0...a.length)
+			if (!sameEnum(a[index], b[index]))
+				return false;
+		return true;
+	}
+
+	/** Whether two native tables have identical entries in order. */
+	public static function sameNatives(a:Array<IrNative>, b:Array<IrNative>):Bool {
+		if (a == b)
+			return true;
+		if (a.length != b.length)
+			return false;
+		for (index in 0...a.length)
+			if (!sameNative(a[index], b[index]))
+				return false;
+		return true;
+	}
+
+	/** Whether two C native tables have identical entries in order. */
+	public static function sameCNatives(a:Array<IrCNative>, b:Array<IrCNative>):Bool {
+		if (a == b)
+			return true;
+		if (a.length != b.length)
+			return false;
+		for (index in 0...a.length)
+			if (!sameCNative(a[index], b[index]))
+				return false;
+		return true;
+	}
+
+	/** Whether two static field tables have identical entries in order. */
+	public static function sameStaticFields(a:Array<IrStaticField>, b:Array<IrStaticField>):Bool {
+		if (a == b)
+			return true;
+		if (a.length != b.length)
+			return false;
+		for (index in 0...a.length)
+			if (!sameStaticField(a[index], b[index]))
+				return false;
+		return true;
+	}
+
+	/** Whether two string arrays contain the exact same strings in order. */
+	public static function sameStringArrays(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
+		if (a == b)
+			return true;
+		if (a == null || b == null)
+			return false;
+		return sameNames(a, b);
+	}
+
+	/** Whether two boolean name sets contain the exact same mappings. */
+	public static function sameNameSet(a:Null<Map<String, Bool>>, b:Null<Map<String, Bool>>):Bool {
+		if (a == b)
+			return true;
+		if (a == null || b == null)
+			return false;
+		var count = 0;
+		for (key => value in a) {
+			if (b.get(key) != value)
+				return false;
+			count++;
+		}
+		for (_ in b.keys())
+			count--;
+		return count == 0;
+	}
+
 	static function sameNames(a:Array<String>, b:Array<String>):Bool {
 		if (a.length != b.length)
 			return false;
