@@ -1039,6 +1039,46 @@ Only if the stop-the-world backup trace on a multi-gigabyte server heap is too l
 needs the snapshot barrier (already present from 5b), a mark state safe against running mutators, and thread-safe
 frees.
 
+#### Progress (2026-12-11): opt-in concurrent marking (`HL_GC_CONCURRENT_MARK=1`)
+
+Implemented in the fork (`src/gc_concurrent.c`), off by default; the default collector's code paths are unchanged.
+
+- **Cycle**: a short initial pause marks the roots and stacks into a second bitmap per page (`cm_bmp`) and turns the
+  barrier on; worker threads (`HL_GC_CONCURRENT_THREADS`, 2 by default) mark while the program runs; a short remark
+  rescans the roots and stacks, drains the rest on the collector's thread, marks what was allocated during the mark,
+  and swaps `cm_bmp` in as the page marks, after which the allocator sweeps lazily as after a stop-the-world mark.
+- **Barrier**: snapshot-at-the-beginning. The JIT loads a pointer slot's old value before its store and shades it
+  while a mark runs (a flag test otherwise); `gc_write.h`'s helpers shade the slots they overwrite, so natives and the
+  AOT backend (`hl_gc_store_ref`, `hl_gc_copy_packed`) are covered without changes of their own.
+- **Allocation during a mark** is black: the runs handed out are logged and marked at the remark, so the inline and
+  buffered allocation paths are unchanged. Between marks every run is born marked in the page bits, which is how the
+  workers tell a block allocated at the snapshot (followed) from one allocated during the mark or free (not read).
+- **Nothing is freed during a mark** (`hl_gc_free_block` defers, the empty-page sweep waits), so the workers never read
+  a reused block or a freed page. `hl_gc_major` runs a whole concurrent mark that its caller waits for, blocked
+  (`HL_GC_CONCURRENT_EXPLICIT=0`: stop-the-world instead); `hl_gc_trim` and the census/owner collections abandon a
+  mark under way. Young collections, cards, `HL_GC_MEASURE`, `HL_GC_STRESS`, `HL_GC_FREE_VERIFY`, evacuation and line
+  pages keep it off.
+- **Verifier**: `HL_GC_CONCURRENT_VERIFY=1` marks from scratch at each remark and reports `GC-CM-MISS` for a block it
+  reaches that the concurrent mark did not (`=2`: fatal); `HL_GC_CONCURRENT_TEST_DROP=1` drops the barrier to show
+  the verifier and the program catch it. `HL_GC_CONCURRENT_LOG` writes a line per cycle and per remark.
+- **Test**: `tests/integration/test-gc-concurrent-mark.sh` (fixture `gc-concurrent-mark`: four threads moving 16,016
+  nodes between fields, enum payloads, closures, anonymous objects, shifted arrays, maps and a shared queue) under the
+  verifier on 1/2/4 workers, 1/4 stop-the-world mark threads, explicit collections stopping the world, and AOT; the
+  `gc-native-threads` natives under the verifier; a dropped barrier caught; and the longest pause compared with the
+  default's.
+
+Measured on the shared 16-core machine (load 13-17):
+
+| Run | Default | `HL_GC_CONCURRENT_MARK=1` |
+| --- | --- | --- |
+| Self-compile, pauses | 5, max 143-201 ms, total 482-660 ms | 10, max 1.95-2.43 ms, total 5.9-6.3 ms |
+| Self-compile, wall / CPU | 13.97-15.49 s / 31.5-34.8 s | 14.28-15.34 s / 31.7-35.2 s |
+| Self-compile, peak RSS | 1,283-1,286 MB | 1,328-1,369 MB |
+| Stress fixture, pauses | 91, max 27-38 ms, total 439-785 ms | 132-158, max 1.1-2.0 ms, total 49-59 ms |
+
+The self-compile output is byte-identical in both modes, and under the verifier. Each explicit `collectFully()` now
+blocks its caller for a whole concurrent mark (81-239 ms in the self-compile) while the other threads run on.
+
 ## Out of scope
 
 - Wasm GC (the engine owns the heap) and Linear32's own collector (`WasmLinearGc.hx`, `native/wasm/heap.c`). Linear32
