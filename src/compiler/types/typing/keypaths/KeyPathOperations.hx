@@ -3,7 +3,7 @@ package compiler.types.typing.keypaths;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
-import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.AstExprList;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedExpression;
@@ -22,12 +22,12 @@ import compiler.types.typing.ValuePlaceRules;
 /** Path operations preserve typed field access instead of crossing Dynamic. */
 class KeyPathOperations {
 	public static function call(session:TypingSession, receiver:TypedExpression, name:String,
-			arguments:Array<AstExpression>, span:SourceSpan,
+			arguments:AstExprList, span:SourceSpan,
 			scope:Scope, bodyTyper:BodyTyping):Null<TypedExpression> {
 		return switch receiver.type {
 			case TKeyPath(root, value, writable) if (name == "then"):
 				if (arguments.length != 1) fail(DiagnosticCode.CALL_FORM, "KeyPath.then expects 1 argument", span);
-				var next = bodyTyper.typeExpression(arguments[0], scope);
+				var next = bodyTyper.typeArgument(arguments, 0, scope);
 				switch next.type {
 					case TKeyPath(nextRoot, result, nextWritable):
 						if (!TypeRelations.equals(value, nextRoot)) fail(DiagnosticCode.VALUE_CONVERSION,
@@ -60,7 +60,7 @@ class KeyPathOperations {
 					throw new compiler.core.Diagnostic
 						.CompileError(new compiler.core.Diagnostic(DiagnosticCode.CALL_FORM,
 						'KeyPath.get expects 1 argument, got ${arguments.length}', span));
-				var target = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, root), root,
+				var target = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, root), root,
 					"key path root"),
 					definition = KeyPathTyping.known(session, receiver);
 				if (definition != null) {
@@ -88,7 +88,7 @@ class KeyPathOperations {
 					fail(StringTools.startsWith(message, "Cannot mutate a struct inside Observable")
 						? DiagnosticCode.VALUE_PLACE : DiagnosticCode.VALUE_CONVERSION, message, span);
 				}
-				var target = bodyTyper.typeExpression(arguments[0], scope, root);
+				var target = bodyTyper.typeArgument(arguments, 0, scope, root);
 				if (!session.relations.isAssignable(target.type, root)) fail(DiagnosticCode.VALUE_CONVERSION,
 					"Type mismatch for key path root",
 					target.span);
@@ -106,7 +106,7 @@ class KeyPathOperations {
 					});
 					ValuePlaceRules.requireWritable(session, target, span);
 					var last = definition.fields[definition.fields.length - 1],
-						assigned = bodyTyper.coerce(bodyTyper.typeExpression(arguments[1], scope, value), value,
+						assigned = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, value), value,
 							"key path value"),
 						physical = session.representation.resolveField(target.type, last.field.name, span).physical;
 					new TypedExpression(TBlockExpression([TFieldAssign(target, last.field.name,
@@ -121,7 +121,7 @@ class KeyPathOperations {
 						place = valueRoot ? capturePlace(session, target, span, statements)
 							: hold(session, target, "root", span, statements),
 						assigned = hold(session,
-							bodyTyper.coerce(bodyTyper.typeExpression(arguments[1], scope, value), value,
+							bodyTyper.coerce(bodyTyper.typeArgument(arguments, 1, scope, value), value,
 							"key path value"), "value", span, statements),
 						rootValue = valueRoot ? hold(session,
 							ValueCopy.bind(session, place, root), "root", span, statements) : place;

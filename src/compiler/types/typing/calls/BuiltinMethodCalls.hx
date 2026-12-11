@@ -1,5 +1,7 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstExprList;
 import compiler.core.DiagnosticCode;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -8,7 +10,6 @@ import compiler.core.Source.SourceSpan;
 import compiler.runtime.BuiltinMethods;
 import compiler.runtime.RuntimeType;
 import compiler.syntax.ArgumentFlags;
-import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.AstPredicates;
@@ -56,9 +57,9 @@ class BuiltinMethodCalls {
 	public function typeCollectionProtocolMethod(receiver:TypedExpression, name:String, scope:Scope):TypedExpression
 		return switch receiver.type {
 			case TArray(_):
-				typeArrayMethod(receiver, name, [], receiver.span, scope);
+				typeArrayMethod(receiver, name, AstExprList.empty(), receiver.span, scope);
 			case TMap(_, _):
-				typeMapMethod(receiver, name, [], receiver.span, scope);
+				typeMapMethod(receiver, name, AstExprList.empty(), receiver.span, scope);
 			default: throw new InternalError("Expected a collection receiver");
 		};
 
@@ -175,7 +176,7 @@ class BuiltinMethodCalls {
 	 * its declaration in `std.builtin.ArrayMethods` and then builds its operation; any other is that module's Haxe function
 	 * (ADR 0020).
 	 */
-	public function typeArrayMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeArrayMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope):TypedExpression {
 		var element = arrayElement(receiver);
 		// An element still to be fixed (`var list = []`) is checked once the push that fixes it has been typed.
@@ -198,7 +199,7 @@ class BuiltinMethodCalls {
 	 * `receiver.name(arguments)` on a String: as `typeArrayMethod`, by `STRING_INTRINSICS` and the String methods' modules
 	 * (`std.builtin.StringMethods`, `std.builtin.StringSpanMethods`); null when `receiver` is no String.
 	 */
-	public function typeStringMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeStringMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope):Null<TypedExpression> {
 		if (!TypeRelations.equals(receiver.type, TString))
 			return null;
@@ -252,13 +253,13 @@ class BuiltinMethodCalls {
 		]), CompilerTypes.array(element), call.span)),
 		"iterator" => (methods, call, element) -> methods.iterator(call.receiver, element, call.span),
 		"sort" => (methods, call, element) -> {
-			methods.calls.functionValues.invalidateClosureWrites(call.written[0], null, call.scope);
+			methods.calls.functionValues.invalidateClosureWrites(call.written.syntax(0), null, call.scope);
 			call.scope.invalidateAllExpressions();
 			methods.movingEntries(call, new TypedExpression(TArraySort(call.receiver, call.arguments[0]), TVoid,
 				call.span));
 		},
 			"exists" => (methods, call, element) -> {
-		methods.calls.functionValues.invalidateClosureWrites(call.written[0], null, call.scope);
+		methods.calls.functionValues.invalidateClosureWrites(call.written.syntax(0), null, call.scope);
 		call.scope.invalidateAllExpressions();
 		methods.arrayExists(call.receiver, element, call.arguments[0], call.span);
 	},
@@ -506,7 +507,7 @@ class BuiltinMethodCalls {
 		return substring({
 			receiver: text,
 			arguments: [start, optionalEnd],
-			written: [],
+			written: AstExprList.empty(),
 			span: span,
 			scope: scope
 		});
@@ -531,7 +532,7 @@ class BuiltinMethodCalls {
 			default: throw new InternalError("Not an array");
 		};
 
-	function typeArrayLibraryMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	function typeArrayLibraryMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope):TypedExpression {
 		var library = typeBuiltinMethod(StdlibNames.ARRAY_METHODS, "Array", receiver, name, arguments, span, scope);
 		if (library != null)
@@ -546,11 +547,11 @@ class BuiltinMethodCalls {
 	 * is fixed by them (`[].push(1)`).
 	 */
 	public function declaredBuiltinCall(library:String, kind:String, name:String, receiver:TypedExpression,
-			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):BuiltinCall {
+			arguments:AstExprList, span:SourceSpan, scope:Scope):BuiltinCall {
 		var declared = session.signatures.get(library + "." + name);
 		if (declared == null)
 			throw new InternalError('Module "$library", which declares $kind.$name, is not in the program');
-		var given = [for (argument in arguments) if (!argument.match(NamedArgument(_, _, _))) argument].length,
+		var given = [for (index in 0...arguments.length) if (arguments.kind(index) != KNamedArgument) index].length,
 			named = arguments.length - given,
 			method:Null<AstFunction> = null,
 			counts:Array<String> = [];
@@ -656,7 +657,7 @@ class BuiltinMethodCalls {
 	 * `fold`, whose arguments differ) then fails to type, and the error names the extension it can call instead.
 	 */
 	public function typeBuiltinMethod(library:String, kind:String, receiver:TypedExpression, name:String,
-			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):Null<TypedExpression> {
+			arguments:AstExprList, span:SourceSpan, scope:Scope):Null<TypedExpression> {
 		if (!BuiltinMethods.provides(library, name))
 			return null;
 		var extension = calls.staticExtensions.find(receiver.type, name, span);
@@ -673,7 +674,7 @@ class BuiltinMethodCalls {
 
 	/** `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib module `library` declares it. */
 	function typeLibraryMethod(library:String, kind:String, receiver:TypedExpression, name:String,
-			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):Null<TypedExpression> {
+			arguments:AstExprList, span:SourceSpan, scope:Scope):Null<TypedExpression> {
 		var methodKey = library + "." + name,
 			method = session.signatures.get(methodKey);
 		if (method == null)
@@ -752,7 +753,7 @@ class BuiltinMethodCalls {
 			default: null;
 		};
 
-	public function typeIteratorMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeIteratorMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope):TypedExpression {
 		if (name != "hasNext" && name != "next") {
 			var library = typeBuiltinMethod(StdlibNames.ITERATOR_METHODS, "Iterator", receiver, name, arguments, span,
@@ -778,7 +779,7 @@ class BuiltinMethodCalls {
 	/**
 	 * `receiver.name(arguments)` on a map: as `typeArrayMethod`, by `MAP_INTRINSICS` and `std.builtin.MapMethods`.
 	 */
-	public function typeMapMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeMapMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope):TypedExpression {
 		var entry = switch receiver.type {
 			case TMap(key, value): {key: key, value: value};
@@ -890,7 +891,7 @@ typedef BuiltinCall = {
 	final arguments:Array<TypedExpression>;
 
 	/** The arguments as written, for the effects a closure argument has. */
-	final written:Array<AstExpression>;
+	final written:AstExprList;
 
 	final span:SourceSpan;
 	final scope:Scope;

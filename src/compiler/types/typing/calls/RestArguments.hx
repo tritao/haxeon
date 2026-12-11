@@ -1,5 +1,7 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstExprList;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -26,8 +28,8 @@ class RestArguments {
 	 * The arguments of a call to a function with `parameters`, after `leading` arguments typed already: those a rest parameter
 	 * receives packed into one, or its spread array as it is. Unchanged when the last parameter is not a rest parameter.
 	 */
-	public static function pack(parameters:Array<AstArgument>, arguments:Array<AstExpression>, leading:Int,
-			span:SourceSpan):Array<AstExpression> {
+	public static function pack(parameters:Array<AstArgument>, arguments:AstExprList, leading:Int,
+			span:SourceSpan):AstExprList {
 		if (parameters.length == 0 || !isRest(parameters[parameters.length - 1].type)) {
 			rejectSpread(arguments);
 			return arguments;
@@ -43,34 +45,30 @@ class RestArguments {
 		};
 
 	/** The arguments with those from `restIndex` on packed for the rest parameter there, or its spread array as it is. */
-	public static function packAt(restIndex:Int, arguments:Array<AstExpression>, span:SourceSpan):Array<AstExpression> {
+	public static function packAt(restIndex:Int, arguments:AstExprList, span:SourceSpan):AstExprList {
 		if (restIndex < 0 || arguments.length < restIndex) {
 			rejectSpread(arguments);
 			return arguments;
 		}
-		var fixed = arguments.slice(0, restIndex), rest = arguments.slice(restIndex);
-		rejectSpread(fixed);
+		var written = arguments.toSyntax(), fixed = written.slice(0, restIndex), rest = written.slice(restIndex);
+		rejectSpread(arguments.slice(0, restIndex));
 		if (rest.length == 1)
 			switch rest[0] {
 				case Spread(array, _):
 					fixed.push(array);
-					return fixed;
+					return AstExprList.ofSyntax(fixed);
 				default:
 			}
-		rejectSpread(rest);
-		var restSpan = rest.length == 0 ? span : compiler.syntax.Parser.expressionSpan(rest[0])
-			.merge(compiler.syntax.Parser.expressionSpan(rest[rest.length - 1]));
+		rejectSpread(arguments.slice(restIndex));
+		var restSpan = rest.length == 0 ? span : arguments.span(restIndex).merge(arguments.span(arguments.length - 1));
 		fixed.push(ArrayLiteral(rest, restSpan));
-		return fixed;
+		return AstExprList.ofSyntax(fixed);
 	}
 
 	/** A spread passes a rest argument only, alone and last. */
-	public static function rejectSpread(arguments:Array<AstExpression>):Void
-		for (argument in arguments)
-			switch argument {
-				case Spread(_, span):
-					throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
-						"A spread `...values` passes a rest argument, as a call's last argument", span));
-				default:
-			}
+	public static function rejectSpread(arguments:AstExprList):Void
+		for (index in 0...arguments.length)
+			if (arguments.kind(index) == KSpread)
+				throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
+					"A spread `...values` passes a rest argument, as a call's last argument", arguments.span(index)));
 }

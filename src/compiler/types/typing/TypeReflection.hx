@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.syntax.AstExprList;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -24,7 +25,7 @@ class TypeReflection {
 		};
 
 	/** The call of the `Type` function `name`; `typeExpression` types an expression it is written out as. */
-	public static function type(session:TypingSession, name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	public static function type(session:TypingSession, name:String, arguments:AstExprList, span:SourceSpan,
 			typeExpression:AstExpression->TypedExpression):TypedExpression {
 		var expected = switch name {
 			case "Type.createInstance": 2;
@@ -36,17 +37,17 @@ class TypeReflection {
 				span);
 		switch name {
 			case "Type.createInstance":
-				var className = namedClass(session, arguments[0]);
+				var className = namedClass(session, arguments.syntax(0));
 				if (className == null)
 					unsupported(name, "a class named where it is called", span);
-				return switch arguments[1] {
+				return switch arguments.syntax(1) {
 					case ArrayLiteral(values, _): typeExpression(New(className, values, span));
 					default:
 						unsupported(name, "its arguments written as an array literal", span);
 						null;
 				};
 			case "Type.createEmptyInstance":
-				var className = namedClass(session, arguments[0]);
+				var className = namedClass(session, arguments.syntax(0));
 				if (className == null)
 					unsupported(name, "a class named where it is called", span);
 				var declaration = session.classDecls.get(className);

@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstExprList;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.core.Diagnostic;
@@ -88,7 +89,7 @@ class CallResolver {
 	 * the type has no member `name`, as in Haxe. `declaredReceiver` is the receiver as written when its type is nullable
 	 * (`receiver` is then its value): an extension whose first argument accepts null is passed it, null included.
 	 */
-	public function typeMethodCall(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeMethodCall(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, platformFirst:Bool = true, contextualGenericArguments:Bool = true,
 			?declaredReceiver:TypedExpression):TypedExpression {
@@ -135,7 +136,7 @@ class CallResolver {
 	 * when its first argument accepts null.
 	 */
 	function typeStaticExtensionCall(declared:TypedExpression, receiver:TypedExpression, name:String,
-			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+			arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):Null<TypedExpression> {
 		var extension = staticExtensions.find(declared.type, name, span);
 		if (extension == null && declared != receiver)
@@ -188,7 +189,7 @@ class CallResolver {
 	/** A call of a method the platform implements (`PlatformAbi.method`), loading the stdlib module it is written in. */
 	function typePlatformMethodCall(receiver:TypedExpression,
 			method:{arguments:Array<CompilerType>, result:CompilerType, nativeName:String},
-			arguments:Array<AstExpression>,
+			arguments:AstExprList,
 			span:SourceSpan, scope:Scope, name:String):TypedExpression {
 		var module = PlatformAbi.sourceModule(method.nativeName);
 		if (module != null)
@@ -230,7 +231,7 @@ class CallResolver {
 		], new TypedExpression(TVoidLiteral, CompilerType.TVoid, span)), method.result, span);
 	}
 
-	function typeMemberCall(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	function typeMemberCall(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, platformFirst:Bool, contextualGenericArguments:Bool):TypedExpression {
 		var synthesized = TypeParameterMembers.synthesizedMember(session, receiver, name);
@@ -363,7 +364,7 @@ class CallResolver {
 	 * arguments as Dynamic values, and what it returns is Dynamic. It may run any code, so nothing known about the
 	 * captured variables or fields survives it, as for a call through a function value of unknown body.
 	 */
-	function resolveDynamicMethodCall(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	function resolveDynamicMethodCall(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope):TypedExpression {
 		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_ACCESS);
 		var callee = new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_FIELD, [
@@ -371,15 +372,15 @@ class CallResolver {
 			new TypedExpression(TStringLiteral(name), TString, span)
 		]), TDynamic, span),
 			typedArguments = [
-				for (argument in arguments)
-					bodyTyper.coerce(bodyTyper.typeExpression(argument, scope, TDynamic), TDynamic,
+				for (index in 0...arguments.length)
+					bodyTyper.coerce(bodyTyper.typeArgument(arguments, index, scope, TDynamic), TDynamic,
 					'argument to dynamic method "$name"')
 			];
 		session.invalidateUnknownCall(scope);
 		return new TypedExpression(TClosureCall(callee, typedArguments), TDynamic, span);
 	}
 
-	public function resolveInstanceMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function resolveInstanceMethod(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, contextualGenericArguments:Bool = true):TypedExpression {
 		if (TypeRelations.equals(receiver.type, TDynamic)) {
@@ -401,7 +402,7 @@ class CallResolver {
 			if (name == "equals") {
 				if (arguments.length != 1)
 					fail(DiagnosticCode.CALL_FORM, 'Method "equals" expects 1 argument, got ${arguments.length}', span);
-				var other = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, receiver.type),
+				var other = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, receiver.type),
 					receiver.type,
 					"enum equality operand");
 				session.invalidateUnknownCall(scope);
@@ -528,7 +529,7 @@ class CallResolver {
 	}
 
 	/** The call of the intrinsic instance method `member` on `receiver`, expanded. */
-	function typeIntrinsicMember(member:String, receiver:TypedExpression, arguments:Array<AstExpression>,
+	function typeIntrinsicMember(member:String, receiver:TypedExpression, arguments:AstExprList,
 			span:SourceSpan, scope:Scope):TypedExpression {
 		if (member == StdlibNames.SPAN_GET)
 			return rawMemory.typeSpanGet(receiver, arguments, span, scope);
@@ -542,7 +543,7 @@ class CallResolver {
 		throw new InternalError('Intrinsic method "$member" has no expansion');
 	}
 
-	public function resolveFunctionCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	public function resolveFunctionCall(name:String, arguments:AstExprList, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		name = session.staticReference(name);
 		// A static method of a class or abstract by its qualified name (`C.m()`, or `m()` inside C); module functions have no info.
@@ -623,7 +624,7 @@ class CallResolver {
 		// The prelude's print and println take any value, converted as interpolation converts it (`'$value'`), and println ends
 		// the line, which a host that prints by line needs to show it at once.
 		var printed = (name == "print" || name == "println") && !hasSignature;
-		var typed = traced ? [traceLine(arguments, scope, span)] : printed ? [printedText(name, arguments[0], scope,
+		var typed = traced ? [traceLine(arguments, scope, span)] : printed ? [printedText(name, arguments, scope,
 			span)] : signature != null ? callArguments.typeDeclaredCallArguments(arguments, signature, scope, name,
 			span) : callArguments.typeCallArguments(arguments, expectedArguments, scope, name, span);
 		session.invalidateCallEffects(name, scope);
@@ -664,8 +665,8 @@ class CallResolver {
 	}
 
 	/** The text `print(value)` or `println(value)` writes: `value` converted as interpolation converts it, with a newline for println. */
-	function printedText(name:String, value:AstExpression, scope:Scope, span:SourceSpan):TypedExpression {
-		var text = StringConversion.convert(session, bodyTyper.typeExpression(value, scope, TDynamic), bodyTyper,
+	function printedText(name:String, arguments:AstExprList, scope:Scope, span:SourceSpan):TypedExpression {
+		var text = StringConversion.convert(session, bodyTyper.typeArgument(arguments, 0, scope, TDynamic), bodyTyper,
 			scope);
 		return name == "println"
 			? new TypedExpression(TAdd(text, new TypedExpression(TStringLiteral("\n"), TString, span)), TString, span)
@@ -673,7 +674,7 @@ class CallResolver {
 	}
 
 	/** The line `trace(v, p1, ...)` prints: its location, then each value converted as Std.string converts it, joined by ", ". */
-	function traceLine(arguments:Array<AstExpression>, scope:Scope, span:SourceSpan):TypedExpression {
+	function traceLine(arguments:AstExprList, scope:Scope, span:SourceSpan):TypedExpression {
 		function text(value:String):TypedExpression
 			return new TypedExpression(TStringLiteral(value), TString, span);
 		function join(left:TypedExpression, right:TypedExpression):TypedExpression
@@ -683,12 +684,12 @@ class CallResolver {
 			if (index > 0)
 				line = join(line, text(","));
 			line = join(line, StringConversion.convert(session,
-				bodyTyper.typeExpression(arguments[index], scope, TDynamic), bodyTyper, scope));
+				bodyTyper.typeArgument(arguments, index, scope, TDynamic), bodyTyper, scope));
 		}
 		return join(line, text("\n"));
 	}
 
-	public function resolveImplicitMethodCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	public function resolveImplicitMethodCall(name:String, arguments:AstExprList, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope,
 			expectedType:Null<CompilerType>):Null<TypedExpression> {
 		var owner = session.currentContext.lexicalOwner;
@@ -775,7 +776,7 @@ class CallResolver {
 			methodInfo.owner, method), methodKey, scope);
 	}
 
-	public function typeNamedCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	public function typeNamedCall(name:String, arguments:AstExprList, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		// The name is split at its last dot once: the qualifier and the member are what every lookup below asks for.
 		var lastDot = name.lastIndexOf("."),
@@ -804,7 +805,7 @@ class CallResolver {
 				if (arguments.length != 1)
 					fail(DiagnosticCode.CALL_FORM, "fromRaw expects one argument", span);
 				var raw = bodyTyper.lowerType(declaration.underlying, declaration.span),
-					argument = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, raw), raw,
+					argument = bodyTyper.coerce(bodyTyper.typeArgument(arguments, 0, scope, raw), raw,
 						"fromRaw argument");
 				return new TypedExpression(TCall(RawEnumGenerator.request(session, qualifierAbstract, "fromRaw", span),
 					[argument]),
@@ -915,7 +916,7 @@ class CallResolver {
 			return enums.typeEnumConstructor(name, arguments, expectedType, enumCase, span, scope);
 		if (receiver != null && methodName != null) {
 			if (enums.isEnumMatch(receiver, methodName, arguments))
-				return enums.typeEnumMatch(Variable(qualifier, span, reference), arguments[0], span, scope);
+				return enums.typeEnumMatch(Variable(qualifier, span, reference), arguments.syntax(0), span, scope);
 			return typeMethodCall(receiver, methodName, arguments, span, scope, expectedType, false, false,
 				declaredReceiver == receiver ? null : declaredReceiver);
 		}
@@ -927,9 +928,9 @@ class CallResolver {
 			if (constructor == null && prefix.indexOf(".") < 0)
 				constructor = enums.uniqueEnumCaseInfo(prefix, 0, span);
 			if (constructor != null && constructor.params.length == 0) {
-				var value = enums.typeEnumConstructor(prefix, [], null, constructor, span, scope);
+				var value = enums.typeEnumConstructor(prefix, AstExprList.empty(), null, constructor, span, scope);
 				if (enums.isEnumMatch(value, methodName, arguments))
-					return enums.typeEnumMatch(Variable(prefix, span, reference), arguments[0], span, scope);
+					return enums.typeEnumMatch(Variable(prefix, span, reference), arguments.syntax(0), span, scope);
 				return typeMethodCall(value, methodName, arguments, span, scope, expectedType, false, false);
 			}
 			var abstractValue = bodyTyper.enumAbstractValueReference(prefix,
@@ -981,7 +982,7 @@ class CallResolver {
 	 * `Enum<Owner>`), as Haxe applies `using haxe.EnumTools` to `Color.getName()`; null when none applies. An abstract's name
 	 * stands only for its statics, so it takes none.
 	 */
-	function typeNameExtensionCall(owner:String, name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	function typeNameExtensionCall(owner:String, name:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope, expectedType:Null<CompilerType>):Null<TypedExpression> {
 		if (session.declarations.abstractDeclaration(owner) != null)
 			return null;
@@ -1042,7 +1043,7 @@ class CallResolver {
 		return session.enumAbstractName(name);
 	}
 
-	public function typeSuperCall(arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):TypedExpression {
+	public function typeSuperCall(arguments:AstExprList, span:SourceSpan, scope:Scope):TypedExpression {
 		var owner = session.currentContext.lexicalOwner,
 			baseType:Null<AstType> = null;
 		if (owner != null && session.classDecls.exists(owner))
@@ -1051,8 +1052,8 @@ class CallResolver {
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "super() requires a base-class constructor", span);
 		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
 		if (session.declarations.isToleratedSupertype(baseType, baseInstance)) {
-			for (argument in arguments)
-				bodyTyper.typeExpression(argument, scope, TDynamic);
+			for (index in 0...arguments.length)
+				bodyTyper.typeArgument(arguments, index, scope, TDynamic);
 			return new TypedExpression(TNullLiteral, TVoid, span);
 		}
 		var resolvedBase = switch baseInstance {
@@ -1084,7 +1085,7 @@ class CallResolver {
 	}
 
 	/** `super.name(...)` calls the base-class body directly, bypassing virtual dispatch. */
-	function typeSuperMethodCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	function typeSuperMethodCall(name:String, arguments:AstExprList, span:SourceSpan,
 			scope:Scope):TypedExpression {
 		var owner = session.currentContext.lexicalOwner,
 			baseType:Null<AstType> = null;
@@ -1096,8 +1097,8 @@ class CallResolver {
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires an instance method', span);
 		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions);
 		if (session.declarations.isToleratedSupertype(baseType, baseInstance)) {
-			for (argument in arguments)
-				bodyTyper.typeExpression(argument, scope, TDynamic);
+			for (index in 0...arguments.length)
+				bodyTyper.typeArgument(arguments, index, scope, TDynamic);
 			return new TypedExpression(TNullLiteral, TDynamic, span);
 		}
 		var baseName = switch baseInstance {
@@ -1106,8 +1107,8 @@ class CallResolver {
 		};
 		var methodInfo = baseName == null ? null : findMethod(baseName, name);
 		if (methodInfo == null && hasToleratedSupertypeAncestor(baseInstance)) {
-			for (argument in arguments)
-				bodyTyper.typeExpression(argument, scope, TDynamic);
+			for (index in 0...arguments.length)
+				bodyTyper.typeArgument(arguments, index, scope, TDynamic);
 			return new TypedExpression(TNullLiteral, TDynamic, span);
 		}
 		if (methodInfo == null || methodInfo.isStatic)

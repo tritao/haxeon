@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstExprList;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.core.Diagnostic;
@@ -7,7 +8,6 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstAbstract;
-import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
@@ -171,7 +171,7 @@ class AbstractCalls {
 		return null;
 	}
 
-	public function typeAbstractMethodCall(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeAbstractMethodCall(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
 		var abstractId:DeclarationId, typeArguments:Array<CompilerType>;

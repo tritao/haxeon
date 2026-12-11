@@ -1,5 +1,6 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstExprList;
 import compiler.semantic.LambdaName.DeclaredLambda;
 import compiler.semantic.LambdaName;
 import compiler.core.DiagnosticCode;
@@ -156,7 +157,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			span);
 	}
 
-	public function typeFunctionFieldCall(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function typeFunctionFieldCall(receiver:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
 		var callableFieldType = bodyTyper.findFieldType(receiver.type, name);
@@ -174,7 +175,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		};
 	}
 
-	public function typeImplicitFunctionFieldCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	public function typeImplicitFunctionFieldCall(name:String, arguments:AstExprList, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope):Null<TypedExpression> {
 		var thisType = scope.receiverType(),
 			callableFieldType = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
@@ -201,7 +202,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		};
 	}
 
-	public function typeClosureCall(callee:AstExpression, arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+	public function typeClosureCall(callee:AstExpression, arguments:AstExprList, span:SourceSpan, scope:Scope,
 			callableName:Null<String> = null,
 			invalidateAllExpressions:Bool = true, ?expectedType:CompilerType):TypedExpression {
 		// A `try` expression is an immediately called lambda; where its value is discarded, its branches may differ in type.
@@ -227,8 +228,8 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			default: false;
 		})) {
 			var typedArguments = [
-				for (argument in arguments)
-					bodyTyper.coerce(bodyTyper.typeExpression(argument, scope, TDynamic), TDynamic,
+				for (index in 0...arguments.length)
+					bodyTyper.coerce(bodyTyper.typeArgument(arguments, index, scope, TDynamic), TDynamic,
 					"argument to dynamic function")
 			];
 			session.invalidateUnknownCall(scope);
@@ -278,7 +279,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 	}
 
 	public function typeLocalGenericCall(local:LocalGenericFunction, callee:TypedExpression,
-			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope,
+			arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expected:Null<CompilerType>):TypedExpression {
 		var name = local.signature.name, preset = local.enclosing.copy(), declaration = local.signature.span;
 		if (local.signature.isInline == true && span.file.origin == declaration.file.origin
@@ -317,7 +318,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 
 	/** A call of the local inline function `local`: its body, where the call is (`LocalInlineFunctions.call`). */
 	public function typeInlineCall(name:String, local:compiler.types.analysis.Scope.LocalFunction,
-			arguments:Array<AstExpression>,
+			arguments:AstExprList,
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		var declared = local.span;
 		if (declared != null && declared.file.origin == span.file.origin && span.start >= declared.start
@@ -328,7 +329,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 				'Function value "$name" expects ${local.arguments.length} arguments, got ${arguments.length}',
 				span);
 		return bodyTyper.typeExpression(compiler.types.analysis.LocalInlineFunctions.call(local.arguments, local.body,
-			local.result, arguments, span), scope, expectedType);
+			local.result, arguments.toSyntax(), span), scope, expectedType);
 	}
 
 	public function invalidateClosureWrites(callee:AstExpression, callableName:Null<String>, scope:Scope):Void {
@@ -371,7 +372,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			this, [known]);
 	}
 
-	public function callDynamicMethod(callee:TypedExpression, name:String, arguments:Array<AstExpression>,
+	public function callDynamicMethod(callee:TypedExpression, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope, ?method:AstFunction, ?expectedType:CompilerType,
 			?ownerSubstitutions:Map<String, CompilerType>):TypedExpression {
 		if (method != null && BodyTyper.functionTypeParameters(method).length > 0) {

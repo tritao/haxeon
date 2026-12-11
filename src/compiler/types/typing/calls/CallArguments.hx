@@ -1,5 +1,7 @@
 package compiler.types.typing.calls;
 
+import compiler.syntax.AstBody.AstExprKind;
+import compiler.syntax.AstExprList;
 import compiler.core.DiagnosticCode;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -128,33 +130,35 @@ class CallArguments {
 		return output;
 	}
 
-	public function typeCallArguments(arguments:Array<AstExpression>, expected:Array<CompilerType>, scope:Scope,
+	public function typeCallArguments(arguments:AstExprList, expected:Array<CompilerType>, scope:Scope,
 			name:String, span:SourceSpan):Array<TypedExpression> {
 		if (arguments.length != expected.length)
 			fail(DiagnosticCode.CALL_FORM, '"$name" expects ${expected.length} arguments, got ${arguments.length}',
 				span);
 		return [
 			for (i in 0...arguments.length)
-				bodyTyper.coerceArgument(bodyTyper.typeExpression(arguments[i], scope, expected[i]), expected[i], name,
+				bodyTyper.coerceArgument(bodyTyper.typeArgument(arguments, i, scope, expected[i]), expected[i], name,
 				i + 1)
 		];
 	}
 
 	public function typeExpressionValue(expression:AstExpression, scope:Scope,
-			?expectedType:CompilerType):TypedExpression
-		return typeCallArgument(expression, scope, expectedType);
-
-	/**
-	 * An argument of a call to a declared function or a builtin method. A lambda written as one is taken to run during the call, as
-	 * Haxe's null safety takes a callback the callee does not store (`TypingContext.nullSafetyClosure`).
-	 */
-	function typeCallArgument(argument:AstExpression, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression {
-		session.immediateLambda = switch argument {
+			?expectedType:CompilerType):TypedExpression {
+		session.immediateLambda = switch expression {
 			case Lambda(_, _, _, span, _): span;
 			default: null;
 		};
-		return bodyTyper.typeExpression(argument, scope, expectedType, inferDynamicLambdaResult);
+		return bodyTyper.typeExpression(expression, scope, expectedType);
+	}
+
+	/**
+	 * Argument `index` of a call to a declared function or a builtin method. A lambda written as one is taken to run during the
+	 * call, as Haxe's null safety takes a callback the callee does not store (`TypingContext.nullSafetyClosure`).
+	 */
+	public function typeCallArgument(arguments:AstExprList, index:Int, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExpression {
+		session.immediateLambda = arguments.kind(index) == KLambda ? arguments.span(index) : null;
+		return bodyTyper.typeArgument(arguments, index, scope, expectedType, inferDynamicLambdaResult);
 	}
 
 	/**
@@ -162,7 +166,7 @@ class CallArguments {
 		(`virtualCall`) reaches the method's dispatch entry: it passes `Null<T>` for an argument with a value default, and
 		null for an omitted argument the method that runs fills itself (`DefaultArguments`).
 	**/
-	public function typeDeclaredCallArguments(arguments:Array<AstExpression>, callee:AstFunction,
+	public function typeDeclaredCallArguments(arguments:AstExprList, callee:AstFunction,
 			scope:Scope, name:String, span:SourceSpan,
 			?substitutions:Map<String, CompilerType>, virtualCall:Bool = false,
 			?leading:TypedExpression):Array<TypedExpression> {
@@ -173,7 +177,7 @@ class CallArguments {
 		var parameters = callee.arguments,
 			declared = bodyTyper.argumentTypesOf(callee, substitutions),
 			required = parameters.length;
-		arguments = VoidArguments.fill(arguments, offset == 0 ? declared : declared.slice(offset),
+		arguments = VoidArguments.fillWritten(arguments, offset == 0 ? declared : declared.slice(offset),
 			EmptyExpression(span));
 		while (required > offset && AstPredicates.isOptionalArgument(parameters[required - 1]))
 			required--;
@@ -191,13 +195,13 @@ class CallArguments {
 		if (leading != null)
 			typed.push(bodyTyper.coerceArgument(leading, types[0], name, 1));
 		for (i in 0...arguments.length) {
-			if (NamedArguments.isDefault(arguments[i])) {
+			if (NamedArguments.isDefault(arguments, i)) {
 				typed.push(typeOmittedCallArgument(parameters, declared, types, scope, name, span, virtualCall,
 					i + offset));
 				continue;
 			}
 			var supplied = types[i + offset],
-				value = typeCallArgument(arguments[i], scope, supplied);
+				value = typeCallArgument(arguments, i, scope, supplied);
 			typed.push(bodyTyper.coerceArgument(value, supplied, name, i + 1 + offset));
 		}
 		for (i in arguments.length + offset...parameters.length)
@@ -235,7 +239,7 @@ class CallArguments {
 		can decide (`S` in `map<T, S>(values:Array<T>, f:T->S)`) is inferred from
 		the lambda body.
 	**/
-	public function typeGenericCallArguments(fn:AstFunction, arguments:Array<AstExpression>, scope:Scope,
+	public function typeGenericCallArguments(fn:AstFunction, arguments:AstExprList, scope:Scope,
 			span:SourceSpan, ?leading:Array<TypedExpression>,
 			?presetSubstitutions:Map<String, CompilerType>, written = false, ?callName:String):{
 				arguments:Array<TypedExpression>,
@@ -250,7 +254,7 @@ class CallArguments {
 		generic function, or a generic enum's constructor (`EnumCalls.typeEnumConstructor`).
 	**/
 	public function typeGenericArguments(parameters:Array<String>, declaredArguments:Array<AstArgument>,
-			arguments:Array<AstExpression>, scope:Scope, span:SourceSpan, ?leading:Array<TypedExpression>,
+			arguments:AstExprList, scope:Scope, span:SourceSpan, ?leading:Array<TypedExpression>,
 			?presetSubstitutions:Map<String, CompilerType>, ?fn:AstFunction, written = false, ?callName:String):{
 				arguments:Array<TypedExpression>,
 				substitutions:Map<String, CompilerType>
@@ -292,12 +296,12 @@ class CallArguments {
 				typed.push(leading[index]);
 			}
 		for (index in 0...arguments.length) {
-			if (NamedArguments.isDefault(arguments[index])) {
+			if (NamedArguments.isDefault(arguments, index)) {
 				skipped.push(index);
 				typed.push(null);
 				continue;
 			}
-			if (isLambdaLiteral(arguments[index])) {
+			if (isLambdaLiteral(arguments, index)) {
 				lambdas.push(index);
 				typed.push(null);
 				continue;
@@ -306,7 +310,7 @@ class CallArguments {
 				expected:Null<CompilerType> = null;
 			if (allTypeParametersBound(parameters, substitutions))
 				expected = genericInstantiation.expectedArgumentType(fn, offset + index, declared, substitutions);
-			var argument = typeCallArgument(arguments[index], scope, expected, expected != null);
+			var argument = typeCallArgument(arguments, index, scope, expected, expected != null);
 			// Written type arguments are the call's: its arguments convert to them rather than refine them.
 			if (!written)
 				genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared, argument.type,
@@ -321,11 +325,10 @@ class CallArguments {
 				var declared = declaredArguments[offset + index],
 					opened:Map<String, CompilerType> = [],
 					expected = lambdaExpectation(declared.type, declared.span,
-						compiler.syntax.Parser.expressionSpan(arguments[index]), parameters, substitutions, opened,
-						fallbacks);
-				if (expected == null && !lambdaParametersAnnotated(arguments[index]))
+						arguments.span(index), parameters, substitutions, opened, fallbacks);
+				if (expected == null && !lambdaParametersAnnotated(arguments.syntax(index)))
 					continue;
-				var argument = typeCallArgument(arguments[index], scope, expected, expected != null);
+				var argument = typeCallArgument(arguments, index, scope, expected, expected != null);
 				if (!written)
 					genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared, argument.type,
 						parameters, substitutions, argument.span);
@@ -342,7 +345,7 @@ class CallArguments {
 				// No callback supplies the missing parameter context. Preserve the
 				// ordinary inference diagnostic rather than assuming Dynamic.
 				var index = lambdas[0];
-				bodyTyper.typeExpression(arguments[index], scope);
+				bodyTyper.typeArgument(arguments, index, scope);
 				fail(DiagnosticCode.TYPE_CONSTRAINT, "Cannot infer generic callback context", span);
 			}
 		}
@@ -386,9 +389,12 @@ class CallArguments {
 				false;
 		};
 
-	static function isLambdaLiteral(expression:AstExpression):Bool
-		return switch LambdaSyntax.literal(expression) {
-			case Lambda(_, _, _, _): true;
+	/** Whether argument `index` is a lambda as written, which `LambdaSyntax.literal` looks for through its wrappings. */
+	static function isLambdaLiteral(arguments:AstExprList, index:Int):Bool
+		return switch arguments.kind(index) {
+			case KLambda: true;
+			case KAnnotatedExpression | KBlockExpression: LambdaSyntax.literal(arguments.syntax(index))
+				.match(Lambda(_, _, _, _));
 			default: false;
 		};
 
@@ -522,7 +528,7 @@ class CallArguments {
 	 * replaces it with its own default. A local function whose declared type takes the value itself (`function add(extra:Int
 	 * = 2):Int`) is called with its default.
 	 */
-	public function functionValueArguments(arguments:Array<AstExpression>, parameters:Array<CompilerType>,
+	public function functionValueArguments(arguments:AstExprList, parameters:Array<CompilerType>,
 			flags:Array<Int>,
 			localParameters:Null<Array<AstArgument>>, scope:Scope, span:SourceSpan, callee:String,
 			coercionName:String):Array<TypedExpression> {
@@ -541,7 +547,7 @@ class CallArguments {
 				span);
 		var typed = [
 			for (index in 0...arguments.length)
-				bodyTyper.typeExpression(arguments[index], scope, parameters[index])
+				bodyTyper.typeArgument(arguments, index, scope, parameters[index])
 		];
 		for (index in arguments.length...parameters.length) {
 			var parameter = localParameters == null ? null : localParameters[index];

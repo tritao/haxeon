@@ -1,6 +1,7 @@
 package compiler.types.typing;
 
 import compiler.types.CompilerTypes;
+import compiler.syntax.AstExprList;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.types.typing.NullSafety.NullSafetyUse;
@@ -649,8 +650,7 @@ class ExpressionTyper {
 		if (fast != TypedExprId.NONE)
 			return fast;
 		var constructed = callResolver.constructions.typeConstruction(typeName, [],
-			body.decodeExpressions(argStartSrc, argCount),
-			span, scope, expectedType, false);
+			new AstExprList(body, argStartSrc, argCount), span, scope, expectedType, false);
 		if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 			session.invalidateUnknownCall(scope);
 		return bodyTyper.activeBuilder.encodeExpr(constructed);
@@ -722,7 +722,7 @@ class ExpressionTyper {
 		}
 		return bodyTyper.activeBuilder
 			.encodeExpr(callResolver.functionValues.typeClosureCall(body.decodeExpression(calleeExprId),
-			body.decodeExpressions(argStartSrc, argCount), span, scope, null, true, expectedType));
+			new AstExprList(body, argStartSrc, argCount), span, scope, null, true, expectedType));
 	}
 
 	function tryFastClosureCallId(calleeId:TypedExprId, body:AstBody, argStartSrc:Int, argCount:Int, span:SourceSpan,
@@ -1084,7 +1084,8 @@ class ExpressionTyper {
 			case NativeLayoutQuery(kind, type, field, span): typeNativeLayoutQuery(kind, type, field, span, scope);
 			case KeyPathLiteral(root, fields, span): KeyPathTyping.literal(session, root, fields, span);
 			case NewGeneric(typeName, typeArguments, arguments, span):
-				var constructed = callResolver.constructions.typeConstruction(typeName, typeArguments, arguments, span,
+				var constructed = callResolver.constructions.typeConstruction(typeName, typeArguments,
+					AstExprList.ofSyntax(arguments), span,
 					scope, expectedType, true);
 				if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 					session.invalidateUnknownCall(scope);
