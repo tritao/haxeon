@@ -29,6 +29,7 @@ class IrBuilder implements IrInstructionBuilder {
 	var nextValue:Int = 0;
 
 	/** Where the rows of a builder come from, interned on first use. */
+	@:processWide("an id in the process-wide position table, which only fills: every thread interns the same one")
 	static var builderPosition = -1;
 
 	static function position():IrPosition {
@@ -167,7 +168,7 @@ class IrBuilder implements IrInstructionBuilder {
 	 * A call of `name`, declared to return `result`. A call's value, as a method's and a closure's, is held in the result's
 	 * compute type: a sized result names its width only where it is declared (ADR 0024 step 6).
 	 */
-	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
+	public function call(name:String, args:haxe.ds.ReadOnlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(IrTypeTools.valueType(result));
 		writable().call(IrOpcode.Call, out, null, args, IrSymbol.of(name).id, position());
 		return out;
@@ -180,7 +181,7 @@ class IrBuilder implements IrInstructionBuilder {
 	}
 
 	/** A call of method `name` on `receiver`; a `terminal` one dispatches to no override. */
-	public function methodCall(receiver:IrValue, name:String, args:Array<IrValue>, result:IrType,
+	public function methodCall(receiver:IrValue, name:String, args:haxe.ds.ReadOnlyArray<IrValue>, result:IrType,
 			terminal = false):IrValue {
 		receiver = recordOf(receiver);
 		var out = temporary(IrTypeTools.valueType(result));
@@ -188,7 +189,7 @@ class IrBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
-	public function cNativeCall(name:String, args:Array<IrValue>, result:IrType):IrValue {
+	public function cNativeCall(name:String, args:haxe.ds.ReadOnlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
 		writable().call(IrOpcode.CNativeCall, out, null, args, IrSymbol.of(name).id, position());
 		return out;
@@ -197,7 +198,7 @@ class IrBuilder implements IrInstructionBuilder {
 	public function staticClosure(name:String, type:IrType):IrValue
 		return plain(IrOpcode.StaticClosure, type, IrSymbol.of(name).id);
 
-	public function callClosure(closure:IrValue, args:Array<IrValue>, result:IrType):IrValue {
+	public function callClosure(closure:IrValue, args:haxe.ds.ReadOnlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(IrTypeTools.valueType(result));
 		writable().call(IrOpcode.CallClosure, out, closure, args, 0, position());
 		return out;
@@ -303,7 +304,7 @@ class IrBuilder implements IrInstructionBuilder {
 			IrSymbol.of(declaration).id);
 
 	/** Case `constructor` of enum `name`, of `arguments`. */
-	public function makeEnum(name:String, constructor:Int, arguments:Array<IrValue>):IrValue {
+	public function makeEnum(name:String, constructor:Int, arguments:haxe.ds.ReadOnlyArray<IrValue>):IrValue {
 		var out = temporary(Enum(name));
 		writable().makeEnum(out, name, constructor, arguments, position());
 		return out;

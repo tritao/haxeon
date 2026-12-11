@@ -2,6 +2,7 @@ package compiler.types;
 
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst;
+import haxe.ds.ReadOnlyArray;
 
 /**
  * A copy of typed code with every type in it passed through `map`: the types of expressions, declarations, captures, switch
@@ -155,7 +156,7 @@ class TypedTypeMap {
 		return id;
 	}
 
-	function bodyPredicates(list:Array<TypedBody.TypedBodySwitchPredicate>):Array<TypedBody.TypedBodySwitchPredicate>
+	function bodyPredicates(list:ReadOnlyArray<TypedBody.TypedBodySwitchPredicate>):ReadOnlyArray<TypedBody.TypedBodySwitchPredicate>
 		return list.length == 0 ? list : [
 			for (p in list)
 				new TypedBody.TypedBodySwitchPredicate(p.valueExpr, p.arrayLength, p.type, p.fieldStorageType,

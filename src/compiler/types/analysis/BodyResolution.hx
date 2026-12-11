@@ -84,6 +84,7 @@ class BodyResolution {
 	public var declarationInitializerIds(default, null):Null<Array<AstExprId>> = null;
 
 	static final DUMMY_SPAN = new SourceSpan(new compiler.core.Source.SourceFile("", ""), 0, 0);
+	@:processWide("the arguments of the stand-in `new` that `storageInitializerAt` gives, which callers only match on")
 	static final DUMMY_EMPTY_EXPRS:Array<AstExpression> = [];
 	static final DUMMY_ARRAY_LITERAL:AstExpression = AstExpression.ArrayLiteral(DUMMY_EMPTY_EXPRS, DUMMY_SPAN);
 	static final DUMMY_OBJECT_LITERAL:AstExpression = AstExpression.ObjectLiteral([], DUMMY_SPAN);

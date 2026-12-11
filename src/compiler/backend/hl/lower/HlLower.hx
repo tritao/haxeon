@@ -79,6 +79,7 @@ typedef MeasuredHlCode = {
 /** Lowers verified SSA IR into indexed HashLink types, registers, and opcodes. */
 @:nullSafety(Strict)
 class HlLower {
+	@:processWide("the arguments of every function type without any: IR types are values, never changed")
 	static final EMPTY_IR_TYPES:Array<IrType> = [];
 	static inline final PARALLEL_MIN_FUNCTIONS = 64;
 	static inline final PARALLEL_RELOCATABLE_MIN_FUNCTIONS = 512;
@@ -152,7 +153,7 @@ class HlLower {
 	/** Whether this lowering builds a sectioned module (`lowerStableMeasured`), which needs identity `HlRelocations`. */
 	final sectioned:Bool;
 
-	static final EMPTY_INTS:Array<Int> = [];
+	static final EMPTY_INTS:haxe.ds.ReadOnlyArray<Int> = [];
 
 	/**
 	 * The run of live builds this one belongs to (`HlRelocations.chain`): a live build's functions keep their slots and indices,

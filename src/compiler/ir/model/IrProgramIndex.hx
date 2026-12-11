@@ -623,19 +623,21 @@ class IrProgramIndex {
 			// Each class is added under every interface its name implements: through its bases, and the interfaces those extend.
 			var closures:Map<String, Array<String>> = [],
 				unique = objectTable.unique,
-				implementedByName:Null<Map<String, Array<String>>> = unique ? null : [];
+				implementedByName:Null<Map<String, haxe.ds.ReadOnlyArray<String>>> = unique ? null : [];
 			for (object in objects()) {
-				var implemented:Null<Array<String>> = implementedByName == null
+				var implemented:Null<haxe.ds.ReadOnlyArray<String>> = implementedByName == null
 					? null : implementedByName.get(object.name);
 				if (implemented == null) {
-					var seen:Null<Map<String, Bool>> = null, current:Null<String> = object.name;
+					var found:Null<Array<String>> = null,
+						seen:Null<Map<String, Bool>> = null,
+						current:Null<String> = object.name;
 					while (current != null) {
 						var declared = objectMap.get(current);
 						if (declared == null)
 							break;
 						if (declared.interfaces.length > 0) {
-							if (implemented == null) {
-								implemented = [];
+							if (found == null) {
+								found = [];
 								seen = [];
 							}
 							var seenMap = seen;
@@ -644,13 +646,14 @@ class IrProgramIndex {
 									for (name in interfaceClosure(direct, closures))
 										if (!seenMap.exists(name)) {
 											seenMap.set(name, true);
-											implemented.push(name);
+											found.push(name);
 										}
 						}
 						current = declared.base;
 					}
+					implemented = found;
 					if (implementedByName != null)
-						implementedByName.set(object.name, implemented ?? EMPTY_NAMES);
+						implementedByName.set(object.name, found ?? EMPTY_NAMES);
 				}
 				if (implemented != null && implemented.length > 0)
 					for (name in implemented) {
@@ -695,7 +698,7 @@ class IrProgramIndex {
 		}
 		return result;
 	}
-	static final EMPTY_NAMES:Array<String> = [];
+	static final EMPTY_NAMES:haxe.ds.ReadOnlyArray<String> = [];
 }
 
 /** One table of a program by name and/or interned `SymbolId`, the first entry of each name, made again when the program holds another array or it grew. */

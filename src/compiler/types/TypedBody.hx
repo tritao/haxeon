@@ -7,6 +7,7 @@ import compiler.ir.model.IrByteColumn;
 import compiler.ir.model.IrColumn;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst;
+import haxe.ds.ReadOnlyArray;
 
 /** Index into a `TypedBody`'s expression rows, or `NONE` (-1). */
 enum abstract TypedExprId(Int) from Int to Int {
@@ -279,10 +280,10 @@ final class TypedBodySwitchArrayElement {
 	public final isCatchAll:Bool;
 	public final constructorIndex:Int;
 	public final bindings:Array<TypedSwitchBinding>;
-	public final predicates:Array<TypedBodySwitchPredicate>;
+	public final predicates:ReadOnlyArray<TypedBodySwitchPredicate>;
 
 	public function new(type:Int, valueExpr:TypedExprId, subjectBinding:Int, isCatchAll:Bool, constructorIndex:Int,
-			bindings:Array<TypedSwitchBinding>, predicates:Array<TypedBodySwitchPredicate>) {
+			bindings:Array<TypedSwitchBinding>, predicates:ReadOnlyArray<TypedBodySwitchPredicate>) {
 		this.type = type;
 		this.valueExpr = valueExpr;
 		this.subjectBinding = subjectBinding;
@@ -304,7 +305,7 @@ final class TypedBodySwitchArm {
 	public final enumName:Int;
 	public final constructorIndex:Int;
 	public final bindings:Array<TypedSwitchBinding>;
-	public final predicates:Array<TypedBodySwitchPredicate>;
+	public final predicates:ReadOnlyArray<TypedBodySwitchPredicate>;
 	public final spanFile:Int;
 	public final spanStart:Int;
 	public final spanEnd:Int;
@@ -312,7 +313,7 @@ final class TypedBodySwitchArm {
 	public function new(valueExpr:TypedExprId, subjectBinding:Int,
 			arrayPattern:Null<Array<TypedBodySwitchArrayElement>>, isCatchAll:Bool, guardExpr:TypedExprId,
 			enumName:Int, constructorIndex:Int, bindings:Array<TypedSwitchBinding>,
-			predicates:Array<TypedBodySwitchPredicate>, spanFile:Int, spanStart:Int, spanEnd:Int) {
+			predicates:ReadOnlyArray<TypedBodySwitchPredicate>, spanFile:Int, spanStart:Int, spanEnd:Int) {
 		this.valueExpr = valueExpr;
 		this.subjectBinding = subjectBinding;
 		this.arrayPattern = arrayPattern;
@@ -1139,7 +1140,7 @@ final class TypedBody {
 		return out;
 	}
 
-	public function decodeSwitchPredicates(list:Array<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
+	public function decodeSwitchPredicates(list:ReadOnlyArray<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
 		if (list.length == 0)
 			return [];
 		var out:Array<TypedSwitchPredicate> = [];
@@ -1449,12 +1450,17 @@ final class TypedBody {
  * without reallocating scratch buffers between functions.
  */
 final class TypedBodyBuilder {
+	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_FLOATS:Array<Float> = [];
+	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_STRINGS:Array<String> = [];
+	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_LOCALS:Array<TypedLocal> = [];
+	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_TYPES:Array<CompilerType> = [];
+	@:processWide("the pool of bodies without entries: an empty pool is replaced, never written (`TypedTypeMap`)")
 	static final EMPTY_FILES:Array<SourceFile> = [];
-	static final EMPTY_PREDICATES:Array<TypedBodySwitchPredicate> = [];
+	static final EMPTY_PREDICATES:ReadOnlyArray<TypedBodySwitchPredicate> = [];
 
 	final exprKind = new IrByteColumn();
 	final exprInts = new IrColumn();
@@ -1814,7 +1820,7 @@ final class TypedBodyBuilder {
 		return out;
 	}
 
-	function decodeBuilderSwitchPredicates(list:Array<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
+	function decodeBuilderSwitchPredicates(list:ReadOnlyArray<TypedBodySwitchPredicate>):Array<TypedSwitchPredicate> {
 		var out:Array<TypedSwitchPredicate> = [];
 		for (p in list)
 			out.push({
@@ -2912,7 +2918,7 @@ final class TypedBodyBuilder {
 		return start;
 	}
 
-	function encodeSwitchPredicates(list:Array<TypedSwitchPredicate>):Array<TypedBodySwitchPredicate> {
+	function encodeSwitchPredicates(list:Array<TypedSwitchPredicate>):ReadOnlyArray<TypedBodySwitchPredicate> {
 		if (list.length == 0)
 			return EMPTY_PREDICATES;
 		var out:Array<TypedBodySwitchPredicate> = [];

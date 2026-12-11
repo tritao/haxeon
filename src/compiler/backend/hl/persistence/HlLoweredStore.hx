@@ -158,7 +158,7 @@ class HlLoweredStore extends QueryObjectTable {
 			buf.setInt32(pos, value);
 			pos += 4;
 		}
-		inline function putInts(values:Array<Int>):Void {
+		inline function putInts(values:haxe.ds.ReadOnlyArray<Int>):Void {
 			putInt(values.length);
 			for (value in values)
 				putInt(value);
@@ -275,7 +275,7 @@ class HlLoweredStore extends QueryObjectTable {
 			buf.setInt32(pos, value);
 			pos += 4;
 		}
-		inline function putInts(values:Array<Int>):Void {
+		inline function putInts(values:haxe.ds.ReadOnlyArray<Int>):Void {
 			putInt(values.length);
 			for (value in values)
 				putInt(value);

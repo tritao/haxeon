@@ -49,8 +49,8 @@ typedef CleanupRegion = {
 
 /** What generating one function keeps while it goes: the open cleanup regions, the optional places its locals name, and the counters that keep its temporaries apart. */
 private class FunctionScratch {
-	static final EMPTY_STRINGS:Map<String, String> = [];
-	static final EMPTY_CELLS:Map<TypedLocal, String> = [];
+	static final EMPTY_STRINGS:compiler.core.ReadOnlyMap<String, String> = new Map();
+	static final EMPTY_CELLS:compiler.core.ReadOnlyMap<TypedLocal, String> = new Map();
 
 	public var cleanupRegions:Array<CleanupRegion> = [];
 	public var loweringScopedDisposal = false;
@@ -64,9 +64,9 @@ private class FunctionScratch {
 	public var valueConstructor:Null<String>;
 
 	/** The function's locals kept in a cell, and its captures that are cells, with the cell's class (`TypedFunction`). */
-	public var cells:Map<TypedLocal, String> = EMPTY_CELLS;
+	public var cells:compiler.core.ReadOnlyMap<TypedLocal, String> = EMPTY_CELLS;
 
-	public var cellCaptures:Map<String, String> = EMPTY_STRINGS;
+	public var cellCaptures:compiler.core.ReadOnlyMap<String, String> = EMPTY_STRINGS;
 
 	/** The locals derived from another local (its cell, a tuple subject's elements), one object per local and spelling. */
 	final derivedLocals = new haxe.ds.ObjectMap<TypedLocal, Map<String, TypedLocal>>();
@@ -473,7 +473,7 @@ class IrGenerator {
 		}
 	}
 
-	static final EMPTY_VALUES:Array<IrValue> = [];
+	static final EMPTY_VALUES:haxe.ds.ReadOnlyArray<IrValue> = [];
 
 	/**
 	 * Values whose HashLink representation does not begin with an `hl_type *`
@@ -1077,7 +1077,7 @@ class IrGenerator {
 			spanFile, spanStart, spanEnd, builder, localTypes);
 
 	inline function lowerEnumPredicates(body:TypedBody, subjectLocal:TypedLocal, subjectType:IrType,
-			constructorIndex:Int, predicates:Array<TypedBodySwitchPredicate>, firstBlock:IrBlockId,
+			constructorIndex:Int, predicates:haxe.ds.ReadOnlyArray<TypedBodySwitchPredicate>, firstBlock:IrBlockId,
 			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void
 		IrSwitchLowering.lowerEnumPredicates(this, body, subjectLocal, subjectType, constructorIndex, predicates,
 			firstBlock, matchBlock, nextBlock, builder, localTypes);

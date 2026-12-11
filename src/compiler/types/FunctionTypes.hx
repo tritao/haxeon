@@ -63,6 +63,7 @@ class FunctionTypes {
 		return cleared == null ? flags : canonical(cleared);
 	}
 
+	@:processWide("the flags of every function type without any: a type's flags are copied before they change")
 	static final EMPTY_FLAGS:Array<Int> = [];
 
 	/** The flags of a function declared with `arguments`. */

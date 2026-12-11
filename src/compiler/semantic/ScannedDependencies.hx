@@ -47,16 +47,16 @@ class BodyReferences {
  */
 @:allow(compiler.modules.StoredModules)
 class StoredReferences {
-	static final EMPTY_VALUES:Array<String> = [];
+	static final EMPTY_VALUES:haxe.ds.ReadOnlyArray<String> = [];
 	public static final EMPTY = new StoredReferences(EMPTY_VALUES, 0, 0);
 
 	/** The names, then the types, then the methods, each part in its map's order. */
-	final values:Array<String>;
+	final values:haxe.ds.ReadOnlyArray<String>;
 
 	final typesStart:Int;
 	final methodsStart:Int;
 
-	function new(values:Array<String>, typesStart:Int, methodsStart:Int) {
+	function new(values:haxe.ds.ReadOnlyArray<String>, typesStart:Int, methodsStart:Int) {
 		this.values = values;
 		this.typesStart = typesStart;
 		this.methodsStart = methodsStart;

@@ -10,7 +10,7 @@ interface IrInstructionBuilder {
 	function constBool(value:Bool):IrValue;
 	function constNull(type:IrType):IrValue;
 	function equal(a:IrValue, b:IrValue):IrValue;
-	function call(name:String, args:Array<IrValue>, result:IrType):IrValue;
+	function call(name:String, args:haxe.ds.ReadOnlyArray<IrValue>, result:IrType):IrValue;
 	function typeValue(type:IrType):IrValue;
 	function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue;
 	function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void;

@@ -89,8 +89,11 @@ class IrSwitchLowering {
 					var expected = IrBodyLowering.lowerExpr(gen, body, valueId, builder, localTypes),
 						matches = if (IrBodyLowering.isNullExpr(body, valueId)) builder.equal(elementValue,
 							builder.constNull(elementType));
-					else if (isStringPatternType(gen, body.types[body.exprTypeAt(valueId)])) builder.call(
-						"__string_equal", [elementValue, expected], Bool);
+					else if (isStringPatternType(gen, body.types[body.exprTypeAt(valueId)]))
+						builder.call("__string_equal", [
+							elementValue,
+							expected
+						], Bool);
 					else builder.equal(elementValue, expected);
 					builder.branch(matches, successBlock, nextBlock);
 				}
@@ -145,7 +148,7 @@ class IrSwitchLowering {
 	}
 
 	static function lowerEnumPredicates(gen:IrGenerator, body:TypedBody, subjectLocal:TypedLocal, subjectType:IrType,
-			constructorIndex:Int, predicates:Array<TypedBodySwitchPredicate>, firstBlock:IrBlockId,
+			constructorIndex:Int, predicates:haxe.ds.ReadOnlyArray<TypedBodySwitchPredicate>, firstBlock:IrBlockId,
 			matchBlock:IrBlockId, nextBlock:IrBlockId, builder:IrLocalsBuilder, localTypes:IrLocalTypes):Void {
 		var checkBlock = firstBlock;
 		for (index in 0...predicates.length) {

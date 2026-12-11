@@ -1,6 +1,7 @@
 package compiler.backend.hl.incremental;
 
 import compiler.ir.model.IrFunction;
+import haxe.ds.ReadOnlyArray;
 
 /**
  * A lowered function with the requests lowering made to the symbol tables and the function layout (`HlSymbolRequest`, numbered by
@@ -18,10 +19,10 @@ class HlLoweredFunction {
 	public final fn:HlFunction;
 
 	/** The distinct requests lowering made, by number (`HlRequestKeys`), in the order it first made them. */
-	public final keys:Array<Int>;
+	public final keys:ReadOnlyArray<Int>;
 
 	/** The answer each of `keys` got, which is the index `fn` uses for it. */
-	public final answers:Array<Int>;
+	public final answers:ReadOnlyArray<Int>;
 
 	/**
 	 * What the code names, as pairs of a table (`HlSectionWriter`'s use kinds) and an index of `fn`, in the order a section's
@@ -29,7 +30,8 @@ class HlLoweredFunction {
 	 */
 	public var uses:Null<Array<Int>> = null;
 
-	public function new(name:String, source:Null<IrFunction>, fn:HlFunction, keys:Array<Int>, answers:Array<Int>) {
+	public function new(name:String, source:Null<IrFunction>, fn:HlFunction, keys:ReadOnlyArray<Int>,
+			answers:ReadOnlyArray<Int>) {
 		this.name = name;
 		this.source = source;
 		this.fn = fn;

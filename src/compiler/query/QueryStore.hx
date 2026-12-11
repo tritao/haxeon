@@ -240,7 +240,7 @@ class QueryStoreWriter {
 		int(value);
 
 	/** `count` Ints of `values` from `from`. */
-	public function ints(values:Array<Int>, from:Int, count:Int):Void {
+	public function ints(values:haxe.ds.ReadOnlyArray<Int>, from:Int, count:Int):Void {
 		var digest = running;
 		if (digest != null)
 			for (index in from...from + count)

@@ -27,6 +27,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition;
 import compiler.types.typing.enums.EnumRuntimeRepresentations;
 import compiler.types.typing.keypaths.KeyPathState;
+import haxe.ds.ReadOnlyArray;
 
 /** Per-class side-effect delta captured by a parallel worker and merged in exact declaration order. */
 typedef ClassBodyDelta = {
@@ -1167,7 +1168,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * The enum abstracts declared in the file at `path`. A bare value name with no expected type resolves
 	 * against them, its own abstract's and the imported ones (which name resolution qualifies), as in Haxe.
 	 */
-	public inline function enumAbstractsInFile(path:String):haxe.ds.ReadOnlyArray<compiler.syntax.Ast.AstAbstract>
+	public inline function enumAbstractsInFile(path:String):ReadOnlyArray<compiler.syntax.Ast.AstAbstract>
 		return env.enumAbstractsInFile(path, enumAbstractDecls, declarations != null && declarations.isLazy(),
 			reads());
 
@@ -1258,10 +1259,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		};
 	}
 
-	static final EMPTY_BINDINGS:Array<compiler.types.analysis.Scope.LocalBinding> = [];
+	static final EMPTY_BINDINGS:ReadOnlyArray<compiler.types.analysis.Scope.LocalBinding> = [];
 
 	/** The visible locals a closure can write, so a call can change: the innermost of each name. */
-	public function closureWritableBindings(scope:Scope):Array<compiler.types.analysis.Scope.LocalBinding> {
+	public function closureWritableBindings(scope:Scope):ReadOnlyArray<compiler.types.analysis.Scope.LocalBinding> {
 		var storage = currentContext.storage;
 		if (!storage.hasClosureWrites())
 			return EMPTY_BINDINGS;

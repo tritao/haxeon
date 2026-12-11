@@ -23,6 +23,7 @@ import compiler.syntax.AstBody;
  * overrides, so a copy allocates only the new function.
  */
 class AstFunctions {
+	@:processWide("the arguments of released metadata: nothing reads or writes a declaration's expressions after release")
 	static final EMPTY_EXPRESSIONS:Array<AstExpression> = [];
 
 	/** Releases the bodies of every function `program` declares (docs/adr/0038), for their owner once nothing reads them. */

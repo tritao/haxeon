@@ -761,6 +761,7 @@ class DeclarationIndex {
 	}
 
 	/** Shared empty substitution map; never mutated. */
+	@:processWide("the substitutions of every type without parameters: a resolution that binds more copies them first")
 	public static final NO_SUBSTITUTIONS:Map<String, CompilerType> = new Map();
 
 	/** No substitutions: resolution only reads them. */
@@ -2037,7 +2038,7 @@ class DeclarationIndex {
 	 * interface `owner` inherits from, so it does not depend on what was validated first.
 	 */
 	public function contractBorrowed(owner:String, name:String, index:Int):Null<String> {
-		var visited = new SymbolMap<Bool>(), pending = inheritance.parents(declaredInstance(owner));
+		var visited = new SymbolMap<Bool>(), pending = inheritance.parents(declaredInstance(owner)).copy();
 		while (pending.length > 0) {
 			var parent = pending.shift();
 			switch parent {

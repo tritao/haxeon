@@ -138,8 +138,11 @@ class IrEnumEscapeReach {
 			};
 		});
 
-	static final EMPTY_INTS:Array<Int> = [];
-	static final EMPTY_STORES:Array<Array<Int>> = [EMPTY_INTS, EMPTY_INTS];
+	@:processWide("the stores of a function without closures or calls: a function's stores are only ever read")
+	static final EMPTY_STORES:Array<Array<Int>> = [
+		[],
+		[]
+	];
 
 	/** Whether two functions produce identical closure and map-store contributions without recording memo reads. */
 	public static function sameFunctionStores(left:IrFunction, right:IrFunction):Bool
