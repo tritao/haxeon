@@ -649,5 +649,3 @@ Waiting on the user:
 - **`hl-stat` for users:** it answers "why is my module big or slow to load"
   for anyone shipping a HashLink app, so it may belong in the user CLI (like
   `haxeon heap`) rather than `haxeon dev`.
-- **A lint rule for shared mutable statics,** generalizing the compiler's
-  `CompilerStaticsMain` check.

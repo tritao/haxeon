@@ -89,7 +89,43 @@ arrow by hand.
 `// @lint:off RULE`, which may say why after a colon: a test whose subject is the
 `function` form keeps it that way.
 
-These four rules read syntax only and run by default. The rule `unbound-local` needs
+These five rules read syntax only and run by default.
+
+The opt-in rule `shared-mutable-static` reads syntax too, but runs only when
+`--only shared-mutable-static` names it: it is for code a process runs job after
+job, or on several threads at once, such as a server or a compiler, where whatever a
+static holds outlives the job that put it there.
+
+```bash
+haxeon lint --only shared-mutable-static src
+```
+
+```text
+src/Cache.hx:4: static var hits can keep state from one job for the next: move it into an object the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")
+```
+
+It names each static that can change: a `static var` (or a module-level `var`)
+with storage, and a `static final` (or module-level `final`) that starts as an
+empty collection (`[]`) or a new container (`new Map()`, `new StringBuf()`, a
+`Mutex`). An `inline` constant, a `final` holding a constant table or another
+object, a property without storage (`(get, never)`), and a `final` declared
+read-only (`ReadOnlyArray`, `ReadOnlyMap`), which its owners share and cannot
+write into, are not named. A static that is shared by design says why in its
+metadata, and is then not named either:
+
+```haxe
+@:processWide("interned names, which never change once added")
+static final names = new Map<String, Int>();
+@:threadScoped("set and cleared by each job on its own thread")
+static var current:Null<Job>;
+```
+
+The reason must not be empty. The rule has no `--fix`: move each static it names
+into an object the job owns, or give it a reason. The compiler's own sources are
+held to it (`CompilerStaticsMain`), since a compile server runs one compile after
+another in one process.
+
+The rule `unbound-local` needs
 types, so it is opt-in and runs only when `--only unbound-local` names it:
 
 ```bash

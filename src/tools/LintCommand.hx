@@ -10,6 +10,7 @@ import compiler.service.FunctionLambdas;
 import compiler.service.ImportOrder;
 import compiler.service.RedundantArgumentNames;
 import compiler.service.ResizeToEmpty;
+import compiler.service.SharedMutableStatics;
 import compiler.service.SourceEdits;
 import compiler.service.UnusedImports;
 import compiler.service.UnusedImports.ImportTarget;
@@ -31,7 +32,9 @@ import sys.io.File;
  * whose syntax cannot show an arrow means the same to the typed tool, which converts those whose types show it does. Argument
  * names and `resize(0)` are read from the formatter's tokens (`FormatTokenTools.code`), which lex every branch of a conditional,
  * so a file with `#if` is checked too; unused imports are not judged in such a file (see `run`). A file turns a
- * syntax rule off for itself with `// @lint:off RULE` (`rulesOff`). The opt-in rules
+ * syntax rule off for itself with `// @lint:off RULE` (`rulesOff`). The opt-in syntax rule `shared-mutable-static` (see
+ * SharedMutableStatics) runs only when `--only` names it, since only code a process runs job after job must keep its statics
+ * from holding state; it has no fix. The opt-in rules
  * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`, `unreachable` and `missing-import` (TypedLint) need the
  * compiler's analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the
  * compiler; of those only `missing-import` has a fix.
@@ -56,8 +59,8 @@ class LintCommand {
 
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
-		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, unbound-local, module-namespace, "
-		+ "throw-non-exception, integer-text, unreachable, missing-import";
+		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, shared-mutable-static, "
+		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import";
 
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
@@ -86,7 +89,7 @@ class LintCommand {
 					throw new InternalError('Option "--only" requires a rule: $RULES');
 				switch arguments[index++] {
 					case rule = "unused-imports" | "import-order" | "redundant-argument-name" | "function-lambda"
-						| "resize-to-empty":
+						| "resize-to-empty" | "shared-mutable-static":
 						only = rule;
 					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "integer-text"
 						| "unreachable" | "missing-import":
@@ -110,13 +113,17 @@ class LintCommand {
 			checkOrder = only == null || only == "import-order",
 			checkArguments = only == null || only == "redundant-argument-name",
 			checkLambdas = only == null || only == "function-lambda",
-			checkResize = only == null || only == "resize-to-empty";
+			checkResize = only == null || only == "resize-to-empty",
+			checkStatics = only == "shared-mutable-static";
 		if (pinWire != null) {
 			if (!fix || paths.length != 1 || only != null || manifests.length != 0)
 				throw new InternalError("Usage: haxeon lint --fix --pin-wire TYPE FILE");
 			pinWireIds(SourceFiles.requireFile(paths[0]), pinWire);
 			return 0;
 		}
+		if (fix && checkStatics)
+			throw new InternalError('Rule "shared-mutable-static" has no fix: move each static it names into an object '
+				+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")');
 		if (typedRule != null) {
 			if (fix && typedRule != "missing-import")
 				throw new InternalError(switch typedRule {
@@ -151,17 +158,20 @@ class LintCommand {
 				&& tokens != null ? UnusedImports.find(compiler.syntax.TokenTable.ofTokens(tokens), resolve) : [];
 			var unordered = orderTokens != null && !off.exists("import-order") ? ImportOrder.find(source, orderTokens,
 				resolve).filter(block -> block.sorted != null) : [];
-			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize)
+			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkStatics)
 				? (try FormatTokenTools.code(path, source) catch (_:Dynamic) null) : null;
 			var redundant = checkArguments && !off.exists("redundant-argument-name")
 				&& code != null ? RedundantArgumentNames.find(code) : [];
 			var lambdas = checkLambdas && !off.exists("function-lambda")
 				? (try FunctionLambdas.find(path, source) catch (_:Dynamic)[]) : [];
 			var emptied = checkResize && !off.exists("resize-to-empty") && code != null ? ResizeToEmpty.find(code) : [];
+			var statics = checkStatics && !off.exists("shared-mutable-static")
+				&& code != null ? SharedMutableStatics.find(code) : [];
 			if (unused.length == 0 && unordered.length == 0 && redundant.length == 0 && lambdas.length == 0
-				&& emptied.length == 0)
+				&& emptied.length == 0 && statics.length == 0)
 				continue;
-			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length;
+			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
+				+ statics.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -170,6 +180,10 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(item.start)}: argument "${item.name}: ${item.name}" is "${item.name}:"');
 			for (call in emptied)
 				Sys.println('$path:${file.lineAt(call.start)}: "resize(0)" empties the array; it is written "truncate(0)"');
+			for (shared in statics)
+				Sys.println('$path:${file.lineAt(shared.start)}: static ${shared.kind} ${shared.name} can keep state from one job '
+					+ 'for the next: move it into an object the job owns, or say why it may be shared with '
+					+ '@:processWide("reason") or @:threadScoped("reason")');
 			for (lambda in lambdas)
 				Sys.println('$path:${file.lineAt(lambda.start)}: lambda "function(...)" is written "(...) -> ..."'
 					+ (lambda.proven ? ""
