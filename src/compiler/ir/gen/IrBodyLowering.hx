@@ -3651,7 +3651,9 @@ class IrBodyLowering {
 				builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 				builder.jump(conditionBlock);
 				builder.select(afterBlock);
-				builder.load(resultLocal, resultType);
+				// A range the typer gives as an Iterator<Int> (a value, not a loop's head) iterates the array it fills.
+				var range = builder.load(resultLocal, resultType);
+				exprType.match(TIterator(_)) ? builder.iteratorNew(range) : range;
 			case KPostfixField:
 				lowerPostfixFieldInBody(gen, body, a0, body.strings[a1], ints[base + 4], exprType, builder, localTypes);
 			case KArraySort:
@@ -3964,7 +3966,10 @@ class IrBodyLowering {
 		var flattened = body.exprKindAt(valId) == KArrayComprehension && body.poolAt(body.exprAuxAt(valId) + 3) != 0;
 		var jumps = containsLoopJumpInBody(body, valId)
 			|| (condId != TypedExprId.NONE && containsLoopJumpInBody(body, condId));
-		var capacity = !iterator && condId == TypedExprId.NONE && !flattened && !jumps
+		// Without a condition, a nested `for` or a jump, the result has one element per input, preallocated and set by index;
+		// an iterator's length is not known up front, so its elements are pushed.
+		var preallocated = !iterator && condId == TypedExprId.NONE && !flattened && !jumps;
+		var capacity = preallocated
 			? (isRange ? builder.load(rangeLengthLocal, I32)
 			: (walkKey != null && walkVal != null)
 			? gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
@@ -4007,13 +4012,13 @@ class IrBodyLowering {
 			if (flattened)
 				appendFlattenedComprehensionInBody(gen, body, valId, resultLocal, resultType, resultElement, builder,
 					localTypes);
-			else if (jumps) {
+			else if (preallocated) {
+				var loweredValue = lowerExpr(gen, body, valId, builder, localTypes);
+				builder.arraySet(builder.load(resultLocal, resultType), builder.load(indexLocal, I32), loweredValue);
+			} else {
 				var loweredValue = lowerExpr(gen, body, valId, builder, localTypes);
 				gen.lowerArrayNativeCall(builder, resultElement, "push",
 					[builder.load(resultLocal, resultType), loweredValue], I32);
-			} else {
-				var loweredValue = lowerExpr(gen, body, valId, builder, localTypes);
-				builder.arraySet(builder.load(resultLocal, resultType), builder.load(indexLocal, I32), loweredValue);
 			}
 		} else {
 			var includeBlock = builder.createBlock(),
