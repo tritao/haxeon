@@ -352,6 +352,46 @@ bool run(nk_surface surface, bool recorded, bool encoded = false) {
     return true;
 }
 }
+/*
+ * On GL an offscreen pass is cleared by a draw, not by its clear action: Mesa's Intel driver makes that action a fast
+ * clear, and a target fast-cleared while the frame before, which drew and composited it, was still on the GPU kept that
+ * frame's pixels in a few 8x4 blocks. The race shows only on that GPU; this keeps the clear a draw, and checks that it
+ * clears what the frame before left in a target kept across frames.
+ */
+bool offscreen_clear_draws(nk_surface surface, bool recorded, bool encoded = false) {
+    auto renderer = nkui::create_ui_renderer(surface);
+    if (!check(renderer && renderer->initialize(), "initialize offscreen clear", renderer.get())) return false;
+    const auto begin = [&] {
+        return renderer->beginFrame(recorded) && (!encoded || renderer->encodePassCommands());
+    };
+    auto red = texture(1, {255, 0, 0, 255});
+    auto blue = texture(2, {0, 0, 255, 255});
+    auto white = texture(3, {255, 255, 255, 255});
+    const auto layer = nkui::make_resource_id(nkui::ResourceKind::RenderTarget, 1, 0x0100);
+    if (!check(begin() && renderer->beginWindowPass(64, 64, true) && renderer->endPass() &&
+               renderer->beginTargetPass(layer, 64, 64, false) &&
+               renderer->drawImage(red, 0, 0, 64, 64, identity) && renderer->endPass() &&
+               renderer->beginWindowPass(64, 64, true) &&
+               renderer->compositeImage(layer, 0, 0, 64, 64, identity, 1, {1, 1}) && renderer->endFrame(),
+               "offscreen clear: first frame", renderer.get())) return false;
+    if (!check(begin() && renderer->beginWindowPass(64, 64, true) && renderer->endPass(),
+               "offscreen clear: second frame", renderer.get())) return false;
+    const auto before = renderer->stats().draws;
+    if (!check(renderer->beginTargetPass(layer, 64, 64, false) && renderer->stats().draws == before + 1,
+               "offscreen clear is not a draw", renderer.get())) return false;
+    // A loaded pass keeps its pixels and draws nothing to begin.
+    if (!check(renderer->drawImage(blue, 32, 0, 32, 64, identity) && renderer->endPass() &&
+               renderer->beginTargetPass(layer, 64, 64, true) && renderer->stats().draws == before + 2 &&
+               renderer->endPass() && renderer->beginWindowPass(64, 64, true) &&
+               renderer->drawImage(white, 0, 0, 64, 64, identity) &&
+               renderer->compositeImage(layer, 0, 0, 64, 64, identity, 1, {1, 1}) && renderer->endFrame(),
+               "offscreen clear: loaded pass", renderer.get())) return false;
+    std::array<uint8_t, 4> left{}, right{};
+    glReadPixels(16, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, left.data());
+    glReadPixels(48, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, right.data());
+    return check(left[0] > 240 && left[1] > 240 && left[2] > 240 && right[0] < 10 && right[2] > 240,
+                 "offscreen clear kept the frame before's pixels", renderer.get());
+}
 int main() {
     if (!retained_geometry_storage() || !command_state_boundaries()) return 1;
     nk_init_options init{}; init.struct_size = sizeof(init); init.api_version = NK_API_VERSION;
@@ -374,7 +414,9 @@ int main() {
                 return;
             }
             test.success = run(surface, false) && run(surface, true) && run(surface, false, true) &&
-                           raster_reuse(surface, false) && raster_reuse(surface, true) && raster_reuse(surface, false, true);
+                           raster_reuse(surface, false) && raster_reuse(surface, true) && raster_reuse(surface, false, true) &&
+                           offscreen_clear_draws(surface, false) && offscreen_clear_draws(surface, true) &&
+                           offscreen_clear_draws(surface, false, true);
             test.complete = true;
         }, &test) == NK_OK;
     if (success) success = nk_surface_request_frame(surface) == NK_OK;
@@ -390,6 +432,6 @@ int main() {
     if (surface) nk_surface_destroy(surface);
     if (window) nk_window_destroy(window);
     nk_shutdown();
-    if (success) std::puts("PASS: stream pages, raster recycling, pixels, budgets and allocation recovery");
+    if (success) std::puts("PASS: stream pages, raster recycling, offscreen clears, pixels, budgets and allocation recovery");
     return success ? 0 : 1;
 }

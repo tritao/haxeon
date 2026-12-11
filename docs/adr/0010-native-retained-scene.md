@@ -302,11 +302,24 @@ every pair:
 The hanging labels keep most of their order by design: each row's background must follow the label above it, which
 reaches into it. Software GL's frames are noisy beside the rasteriser's threads; the medians still split cleanly.
 
-The real GPU's frames are not quite deterministic before this change: in about one run in fifteen the composited
-layer's box shadows differ at a few corners (at most 13 levels), with the same pixels on every such run, and the
-plan the renderer made is the same in good runs and bad. It goes with a kept geometry page being uploaded in a frame
-whose offscreen pass draws from it, so it lies below the renderer; keeping batches for a few frames removed the
-uploads that made it frequent here (60 of 60 runs identical, against 57 of 60 before). It is left for the GPU adapter.
+The real GPU's frames were not quite deterministic: in about one run in fifteen the composited layer's box shadows
+differed at a few corners (at most 13 levels), with the same pixels on every such run, and the plan the renderer made
+was the same in good runs and bad. Kept batches given back after one frame instead of eight, which upload a kept page
+every frame, made it frequent (59 runs in 100 differ). The page was not the cause: uploading each page into a fresh
+buffer changed nothing. The cause was the layer's clear. Every differing pixel equals what the frame gives when the
+layer is not cleared (the frame before's pixels drawn over again), in 8x4-pixel blocks aligned to the layer, the
+granularity of the Intel GPU's compression blocks. Mesa's Intel driver (iris, Mesa 25.2 on Arrow Lake) makes a pass's
+clear action a fast clear of those blocks, and when the layer is fast-cleared while the frame before, which drew and
+composited it, is still on the GPU, some blocks miss the clear. Anything that lets the GPU finish first hides it
+(`glFinish` or a 3 ms sleep before the frame, `INTEL_DEBUG=sync`), and so does turning the fast clear off
+(`INTEL_DEBUG=nofc` or `noccs`); the kept page uploads only made the CPU reach the next frame sooner. Every call is legal
+GL, so the race is in the driver. The renderer avoids it: on GL an offscreen pass that starts cleared loads its target
+and clears it with one unblended draw of transparent black over the whole target, which the driver orders as ordinary
+rendering. Metal and D3D11 keep the clear action. It costs that draw (and its pipeline, bindings and uniforms, 160
+bytes) for each cleared offscreen pass: one a frame on the benchmark, about 7 µs on the real GPU, so the table's rows
+are now 46 and 107 draws. With it, 100 of 100 runs are identical with kept batches kept eight frames and with them given
+back after one, against 41 of 100 for the latter before; the frames are the same as the good runs' before.
+`nativekit_ui_stream_buffers` checks that the clear is a draw and that it clears what the frame before left.
 
 ### 7. One tree, in Haxe; native renders kept per-node runs (proposed, for review)
 
