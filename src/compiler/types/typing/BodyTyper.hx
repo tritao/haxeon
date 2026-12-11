@@ -1258,14 +1258,8 @@ class BodyTyper implements BodyTyping {
 				activeBuilder.pushStmt(statementTyper.typeColumnarFieldAssignment(body, stmtId, scope));
 			case SIndexAssignment:
 				activeBuilder.pushStmt(statementTyper.typeColumnarIndexAssignment(body, stmtId, scope));
-			case STemporaryAssignment:
-				var local = body.decodeTemporaryAt(body.stmtArg0At(stmtId));
-				activeBuilder.pushStmt(statementTyper.typeColumnarLocalBindingAssignment(local.name, body,
-					body.stmtArg1At(stmtId), body.stmtSpanAt(stmtId), scope, scope.bindingOfTemporary(local)));
-			case SDeclaredAssignment:
-				activeBuilder.pushStmt(statementTyper.typeColumnarLocalBindingAssignment(body.strings[body.stmtArg0At(stmtId)],
-					body, body.stmtArg2At(stmtId), body.stmtSpanAt(stmtId),
-					scope, scope.bindingOf(body.stmtArg1At(stmtId))));
+			case STemporaryAssignment | SDeclaredAssignment:
+				activeBuilder.pushStmt(statementTyper.typeGeneratedAssignment(body, stmtId, scope));
 			case SIf:
 				activeBuilder.pushStmt(statementTyper.typeColumnarIf(body, stmtId, scope, result));
 			case SWhile:
@@ -2199,19 +2193,26 @@ class BodyTyper implements BodyTyping {
 	 * one expression dispatcher (`ExpressionTyper.typeColumnarExpressionId`).
 	 */
 	public function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId {
-		var body = AstBody.encode([Expression(expression, compiler.syntax.Parser.expressionSpan(expression))]);
-		return expressionTyper.typeColumnarExpressionId(body, body.stmtArg0At(body.rootStmtId(0)), scope, expectedType,
+			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
+		return typeWrittenId(compiler.syntax.AstExprRef.ofSyntax(expression), scope, expectedType,
 			inferDynamicLambdaResult);
-	}
 
 	/** `typeExpressionId` as a value of its own (`typeColumnarExpression`). */
 	public function typeExpression(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression {
-		var body = AstBody.encode([Expression(expression, compiler.syntax.Parser.expressionSpan(expression))]);
-		return typeColumnarExpression(body, body.stmtArg0At(body.rootStmtId(0)), scope, expectedType,
+			inferDynamicLambdaResult:Bool = false):TypedExpression
+		return typeWritten(compiler.syntax.AstExprRef.ofSyntax(expression), scope, expectedType,
 			inferDynamicLambdaResult);
-	}
+
+	/** `value`, an expression as written, typed from its columns. */
+	public function typeWrittenId(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
+		return expressionTyper.typeColumnarExpressionId(value.body, value.id, scope, expectedType,
+			inferDynamicLambdaResult);
+
+	/** `typeWrittenId` as a value of its own (`typeColumnarExpression`). */
+	public function typeWritten(value:compiler.syntax.AstExprRef, scope:Scope, ?expectedType:CompilerType,
+			inferDynamicLambdaResult:Bool = false):TypedExpression
+		return typeColumnarExpression(value.body, value.id, scope, expectedType, inferDynamicLambdaResult);
 
 	/** Expression `index` of `expressions` (`AstExprList`), typed from its columns. */
 	public function typeArgumentId(expressions:compiler.syntax.AstExprList, index:Int, scope:Scope,
@@ -4627,14 +4628,14 @@ class BodyTyper implements BodyTyping {
 	 * A write of `expression` to the property `name` of `object`, a property that is only its accessors: a call to its setter, an
 	 * abstract's (`AbstractProperties`) or an interface's (`InterfaceProperties`). Null when `object` has no such property.
 	 */
-	public function accessorPropertyWrite(object:TypedExpression, name:String, expression:AstExpression,
+	public function accessorPropertyWrite(object:TypedExpression, name:String, valueExpr:compiler.syntax.AstExprRef,
 			span:SourceSpan,
 			scope:Scope, ?assigned:AssignedValue):Null<TypedExpression> {
 		var interfaceProperty = InterfaceProperties.find(session, object.type, name);
 		if (interfaceProperty != null) {
 			var setter = InterfaceProperties.accessor(session, interfaceProperty, false, span),
 				type = InterfaceProperties.typeOf(session, object.type, interfaceProperty),
-				value = coerce(typeExpression(expression, scope, type), type, 'field "$name"',
+				value = coerce(typeWritten(valueExpr, scope, type), type, 'field "$name"',
 					DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					Assignment(span));
 			if (assigned != null)
@@ -4650,7 +4651,7 @@ class BodyTyper implements BodyTyping {
 			return null;
 		var setter = AbstractProperties.accessor(session, property, false, span),
 			type = AbstractProperties.typeOf(session, object.type, property),
-			value = coerce(typeExpression(expression, scope, type), type, 'field "$name"',
+			value = coerce(typeWritten(valueExpr, scope, type), type, 'field "$name"',
 				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
 		if (assigned != null)
 			value = assigned.bind(value, value.type);
@@ -4658,8 +4659,8 @@ class BodyTyper implements BodyTyping {
 		return assigned == null ? call : assigned.setter(call);
 	}
 
-	public function typeAssignmentValue(assignment:AstStatement, span:SourceSpan, scope:Scope):TypedExpression
-		return statementTyper.typeAssignmentValue(assignment, span, scope);
+	public function typeAssignmentValue(body:AstBody, id:AstStmtId, span:SourceSpan, scope:Scope):TypedExpression
+		return statementTyper.typeAssignmentValue(body, id, span, scope);
 
 	/**
 	 * The receiver of a member named without one: `this`, as the abstract's own type in an abstract's method (where `this` itself
@@ -4939,9 +4940,9 @@ class BodyTyper implements BodyTyping {
 	 * `receiver[index]` read, or with `store` `receiver[index] = value` stored, through the method its abstract declares
 	 * `@:arrayAccess` (`arguments` are the index and, for a store, the value); null when it declares none.
 	 */
-	public function abstractIndexCall(receiver:TypedExpression, store:Bool, arguments:Array<AstExpression>,
-			span:SourceSpan,
-			scope:Scope):Null<TypedExpression> {
+	public function abstractIndexCall(receiver:TypedExpression, index:compiler.syntax.AstExprRef,
+			stored:Null<compiler.syntax.AstExprRef>, span:SourceSpan, scope:Scope):Null<TypedExpression> {
+		var store = stored != null;
 		var method = AbstractForwarding.accessMethod(session, receiver.type, store);
 		if (method == null && store && AbstractForwarding.accessMethod(session, receiver.type, false) != null)
 			fail(DiagnosticCode.ARRAY_REQUIRED,
@@ -4950,7 +4951,8 @@ class BodyTyper implements BodyTyping {
 		if (method == null)
 			return null;
 		var call = callResolver.abstracts.typeAbstractMethodCall(receiver, method,
-			compiler.syntax.AstExprList.ofSyntax(arguments), span, scope);
+			compiler.syntax.AstExprList.ofSyntax(stored == null ? [index.syntax()] : [index.syntax(), stored.syntax()]),
+			span, scope);
 		if (call == null)
 			throw new InternalError('@:arrayAccess method $method was not resolved');
 		return call;

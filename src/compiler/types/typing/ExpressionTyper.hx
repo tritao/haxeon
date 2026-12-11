@@ -302,6 +302,8 @@ class ExpressionTyper {
 				b.encodeExpr(typedValue(closureTyper.typeLambda(body.decodeLambdaArguments(id), body,
 					body.exprArg1At(id), body.exprAuxAt(id), body.strings[body.lambdaAt(id).identity], span, scope,
 					expectedType, inferDynamicLambdaResult, session.currentContext)));
+			case KAssignmentValue:
+				b.encodeExpr(typedValue(bodyTyper.typeAssignmentValue(body, body.exprArg0At(id), span, scope)));
 			case KAnd | KOr:
 				var isAnd = kind == KAnd;
 				var lId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg0At(id), scope), span);
@@ -354,7 +356,7 @@ class ExpressionTyper {
 						refined, span);
 				}
 				return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), b.decodeExpr(idxId),
-					body.decodeExpression(arrExprId), body.decodeExpression(offsetExprId), span, scope));
+					new compiler.syntax.AstExprRef(body, offsetExprId), span, scope));
 			case TMap(key, value):
 				DeclaredConformance.requireMapRuntime(session, key, value, span);
 				var idxId = typeColumnarExpressionId(body, offsetExprId, scope);
@@ -366,8 +368,8 @@ class ExpressionTyper {
 				return b.emitMapGetIds(arrId, typedKeyId, resType, span);
 			default:
 		}
-		return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), null, body.decodeExpression(arrExprId),
-			body.decodeExpression(offsetExprId), span, scope));
+		return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), null, new compiler.syntax.AstExprRef(body,
+			offsetExprId), span, scope));
 	}
 
 	function typeColumnarRangeId(body:AstBody, id:AstExprId, scope:Scope):TypedExprId {
@@ -1083,7 +1085,6 @@ class ExpressionTyper {
 			case IsType(value, NamedType(name), span): callResolver.builtinFunctions.typeTypeTest(value, name, false,
 				span, scope);
 			case IsType(_, _, _): throw new InternalError("`is` is parsed with a type name");
-			case AssignmentValue(store, span): bodyTyper.typeAssignmentValue(store, span, scope);
 			case SwitchExpression(subject, cases, defaultExpression, span): typeSwitchExpression(subject, cases,
 				defaultExpression, span, scope, expectedType);
 			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, keySpan,
@@ -2600,20 +2601,15 @@ class ExpressionTyper {
 		], result), result.type, span);
 	}
 
-	public function typeIndex(array:AstExpression, offset:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
-		var declaredArray = bodyTyper.typeExpression(array, scope);
-		return typeIndexOnTyped(declaredArray, null, array, offset, span, scope);
-	}
-
-	function typeIndexOnTyped(declaredArray:TypedExpression, pretypedIndex:Null<TypedExpression>, array:AstExpression,
-			offset:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
+	function typeIndexOnTyped(declaredArray:TypedExpression, pretypedIndex:Null<TypedExpression>,
+			offset:compiler.syntax.AstExprRef, span:SourceSpan, scope:Scope):TypedExpression {
 		var typedArray = BodyTyper.unwrapNullable(declaredArray);
 		session.nullSafety.checkArrayAccess(declaredArray, span);
-		var accessed = pretypedIndex == null ? bodyTyper.abstractIndexCall(typedArray, false, [offset], span, scope)
+		var accessed = pretypedIndex == null ? bodyTyper.abstractIndexCall(typedArray, offset, null, span, scope)
 			: null;
 		if (accessed != null)
 			return accessed;
-		var typedIndex = pretypedIndex != null ? pretypedIndex : bodyTyper.typeExpression(offset, scope);
+		var typedIndex = pretypedIndex != null ? pretypedIndex : bodyTyper.typeWritten(offset, scope);
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedArray.type, null);
 		if (forwardedArray != null)
 			typedArray = session.representation.boundaryCast(typedArray, forwardedArray);
