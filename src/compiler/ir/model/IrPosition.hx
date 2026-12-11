@@ -191,9 +191,9 @@ private class IrPositionTable {
 	static inline final GENERATED = 4;
 	static inline final REASON_SHIFT = 3;
 
-	static inline final CHUNK_BITS = 10;
+	static inline final CHUNK_BITS = 9;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
-	static inline final SHARD_BITS = 6;
+	static inline final SHARD_BITS = 3;
 	static inline final SHARD_COUNT = 1 << SHARD_BITS;
 
 	@:processWide("guards allocating new position chunks across shards")
@@ -205,13 +205,13 @@ private class IrPositionTable {
 	 * reader only after `intern` stored it.
 	 */
 	@:processWide("interned positions, by id: the chunks only fill")
-	static final chunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 16) null];
+	static final chunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 14) null];
 
 	@:processWide("next chunk index to allocate, written under chunkLock")
 	static var nextChunk = 0;
 
 	@:processWide("sharded interning hash tables so parallel IR generation does not contend on one global lock")
-	static final shards:Array<IrPositionShard> = [for (_ in 0...SHARD_COUNT) new IrPositionShard(emptySlots(64))];
+	static final shards:Array<IrPositionShard> = [for (_ in 0...SHARD_COUNT) new IrPositionShard(emptySlots(32))];
 
 	static function emptySlots(size:Int):Array<Int> {
 		var made:Array<Int> = [];
@@ -290,7 +290,7 @@ private class IrPositionTable {
 		chunk[at + FLAGS] = flags;
 		slots[slot] = id;
 		shard.count++;
-		if (shard.count * 2 > slots.length)
+		if (shard.count * 5 > slots.length * 4)
 			grow(shard);
 		shard.lock.release();
 		return id;

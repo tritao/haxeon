@@ -827,20 +827,36 @@ class IrRuntimeNeeds {
 		var known = resolved;
 		if (known != null && natives >= 0 && resolvedFor == natives)
 			return known;
-		var whole = new IrRuntimeNeeds();
-		whole.flags = flags;
-		for (name in fastPaths)
-			once(whole.fastPaths, name);
-		for (name in maps)
-			once(whole.maps, name);
+		var wholeFlags = flags;
+		var extraFastPaths:Null<Array<String>> = null;
+		var extraMaps:Null<Array<String>> = null;
 		for (declared in calls) {
 			var needs = call(declared);
-			whole.flags |= needs.flags;
+			wholeFlags |= needs.flags;
 			for (name in needs.fastPaths)
-				once(whole.fastPaths, name);
+				if (!fastPaths.contains(name)) {
+					if (extraFastPaths == null)
+						extraFastPaths = fastPaths.copy();
+					once(extraFastPaths, name);
+				}
 			for (name in needs.maps)
-				once(whole.maps, name);
+				if (!maps.contains(name)) {
+					if (extraMaps == null)
+						extraMaps = maps.copy();
+					once(extraMaps, name);
+				}
 		}
+		if (wholeFlags == flags && extraFastPaths == null && extraMaps == null) {
+			resolved = this;
+			resolvedFor = natives;
+			return this;
+		}
+		var whole = new IrRuntimeNeeds();
+		whole.flags = wholeFlags;
+		for (name in (extraFastPaths ?? fastPaths))
+			once(whole.fastPaths, name);
+		for (name in (extraMaps ?? maps))
+			once(whole.maps, name);
 		resolved = whole;
 		resolvedFor = natives;
 		return whole;
