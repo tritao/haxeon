@@ -8,12 +8,14 @@ import compiler.types.Type.CompilerType;
  *
  * A flag is a set of bits. `OPTIONAL` marks an argument a call may omit. `ESCAPING` marks a function-typed argument the
  * function may keep past the call (`@:escaping`, ADR 0015); without it, the function only calls that argument or passes it
- * to another argument that does not escape either.
+ * to another argument that does not escape either. `SCOPED` marks a span argument the function only borrows for the call
+ * (`@:scoped`, ADR 0029 decision 8): a caller may pass a span whose memory lives only as long as the call.
  */
 class FunctionTypes {
 	public static inline final NONE = 0;
 	public static inline final OPTIONAL = 1;
 	public static inline final ESCAPING = 2;
+	public static inline final SCOPED = 4;
 
 	/**
 	 * Whether a function type has an argument of type `Void`, which takes none (`VoidArguments`): `T->U` at `T` = `Void` is the
@@ -76,7 +78,8 @@ class FunctionTypes {
 	/** The flag of one declared argument. */
 	public static function ofArgument(argument:compiler.syntax.Ast.AstArgument):Int
 		return (compiler.syntax.AstPredicates.isOptionalArgument(argument) ? OPTIONAL : NONE)
-			| (compiler.syntax.AstPredicates.isEscapingArgument(argument) ? ESCAPING : NONE);
+			| (compiler.syntax.AstPredicates.isEscapingArgument(argument) ? ESCAPING : NONE)
+			| (compiler.syntax.AstPredicates.isScopedArgument(argument) ? SCOPED : NONE);
 
 	/** The flag of argument `index`. */
 	public static inline function flag(flags:Array<Int>, index:Int):Int
@@ -89,6 +92,10 @@ class FunctionTypes {
 	/** Whether argument `index` is declared `@:escaping`. */
 	public static function isEscaping(flags:Array<Int>, index:Int):Bool
 		return (flag(flags, index) & ESCAPING) != 0;
+
+	/** Whether argument `index` is declared `@:scoped`: a span the function borrows only for the call. */
+	public static function isScoped(flags:Array<Int>, index:Int):Bool
+		return (flag(flags, index) & SCOPED) != 0;
 
 	/** The flags in their shortest form, without trailing `NONE` flags, so equal flags have equal arrays. */
 	public static function canonical(flags:Array<Int>):Array<Int> {
@@ -111,7 +118,7 @@ class FunctionTypes {
 	/**
 	 * Whether a value of a function type with flags `actual` can stand for one with `expected`. A required argument cannot stand
 	 * for one a call may omit (Haxe's `Cant_force_optional`), and a function that keeps an argument cannot stand for one whose
-	 * callers may pass a closure that does not outlive the call.
+	 * callers may pass a closure that does not outlive the call, or a span that lives only as long as the call (`SCOPED`).
 	 */
 	public static function accepts(actual:Array<Int>, expected:Array<Int>):Bool {
 		var length = actual.length > expected.length ? actual.length : expected.length;
@@ -119,6 +126,8 @@ class FunctionTypes {
 			if (isOptional(expected, index) && !isOptional(actual, index))
 				return false;
 			if (isEscaping(actual, index) && !isEscaping(expected, index))
+				return false;
+			if (isScoped(expected, index) && !isScoped(actual, index))
 				return false;
 		}
 		return true;

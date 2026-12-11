@@ -295,6 +295,7 @@ class TestCatalog {
 		"ClosureEffectsMain",
 		"EscapingClosuresMain",
 		"EscapingByDefaultMain",
+		"ScopedSpansMain",
 		"TypingWarningsMain",
 		"CheckBuildParityMain",
 		"LostStructChangeMain",

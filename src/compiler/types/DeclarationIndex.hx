@@ -1918,6 +1918,10 @@ class DeclarationIndex {
 						if (kept != null)
 							fail('Method "$member" may keep its argument "$kept" (@:escaping), which inherited "$ancestor" does not let it keep',
 								method.span);
+						var unscoped = unscopedBeyond(method, original);
+						if (unscoped != null)
+							fail('Method "$member" may keep its argument "$unscoped", which inherited "$ancestor" borrows only for the call (@:scoped)',
+								method.span);
 						if (method.visibility == AstVisibility.Private && original.visibility.reachable(false))
 							fail('Method "$member" cannot reduce the public visibility of inherited "$ancestor"',
 								method.span);
@@ -2008,6 +2012,19 @@ class DeclarationIndex {
 		for (index in 0...Std.int(Math.min(method.arguments.length, contract.arguments.length)))
 			if (compiler.syntax.AstPredicates.isMarkedEscaping(method.arguments[index])
 				&& !compiler.syntax.AstPredicates.isEscapingArgument(contract.arguments[index]))
+				return method.arguments[index].name;
+		return null;
+	}
+
+	/**
+	 * The first argument `contract`, the method `method` overrides or implements, borrows only for the call (`@:scoped`, ADR
+	 * 0029) where `method` does not; null when there is none. A caller of `contract` may lend a span that lives only as long as
+	 * the call, so whatever runs for it must not keep it. An override may add the mark, as it then keeps less.
+	 */
+	public static function unscopedBeyond(method:AstFunction, contract:AstFunction):Null<String> {
+		for (index in 0...Std.int(Math.min(method.arguments.length, contract.arguments.length)))
+			if (compiler.syntax.AstPredicates.isScopedArgument(contract.arguments[index])
+				&& !compiler.syntax.AstPredicates.isScopedArgument(method.arguments[index]))
 				return method.arguments[index].name;
 		return null;
 	}

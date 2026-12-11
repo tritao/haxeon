@@ -690,4 +690,5 @@ call-type-arguments
 interface-inherited-generic-method
 span-get
 span-methods
+scoped-spans
 interface-view-allocations

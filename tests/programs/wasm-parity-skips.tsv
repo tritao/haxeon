@@ -13,6 +13,7 @@ sys-runtime	skip	Sys natives are not implemented on Wasm
 native-memory	skip	The native memory runtime is not implemented on Wasm
 span-get	native-only	Reads blocks of HashLink's collector (std alloc_bytes, hl.Gc); span-methods covers spans on both Wasm targets
 span-methods	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
+scoped-spans	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
 native-memory-flat-struct	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
 jit-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
 gc-controls	native-only	The collector's controls are HashLink's; Wasm GC has no Collector, wasm32 only collects and counts collections

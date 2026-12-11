@@ -3422,13 +3422,21 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 	}
 
-	/** Fails when `implementation` keeps an argument (`@:escaping`) that `interfaceName`'s `method` does not let it keep. */
+	/**
+	 * Fails when `implementation` keeps an argument (`@:escaping`) that `interfaceName`'s `method` does not let it keep, or
+	 * does not borrow one that `method` borrows only for the call (`@:scoped`).
+	 */
 	static function failKeptBeyond(owner:String, implementation:AstFunction, interfaceName:String,
 			method:AstFunction):Void {
 		var kept = DeclarationIndex.keptBeyond(implementation, method);
 		if (kept != null)
 			BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
 				'Method "$owner.${method.name}" may keep its argument "$kept" (@:escaping), which interface "$interfaceName" does not let it keep',
+				implementation.span);
+		var unscoped = DeclarationIndex.unscopedBeyond(implementation, method);
+		if (unscoped != null)
+			BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
+				'Method "$owner.${method.name}" may keep its argument "$unscoped", which interface "$interfaceName" borrows only for the call (@:scoped)',
 				implementation.span);
 	}
 

@@ -92,6 +92,25 @@ class AstPredicates {
 	/** The metadata that marks an escaping argument, without its `@:`. */
 	public static inline final ESCAPING_METADATA = "escaping";
 
+	/**
+	 * Whether `argument` is written `@:scoped`: a span the function borrows only for the call (ADR 0029 decision 8), which it
+	 * may read, slice and pass to another `@:scoped` parameter but not keep.
+	 */
+	public static function isScopedArgument(argument:AstArgument):Bool
+		return marksScoped(argument.metadata);
+
+	/** Whether the metadata written before an argument, in a declaration or a function type, holds `@:scoped`. */
+	public static function marksScoped(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool {
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == SCOPED_METADATA)
+					return true;
+		return false;
+	}
+
+	/** The metadata that marks a scoped span argument, without its `@:`. */
+	public static inline final SCOPED_METADATA = "scoped";
+
 	/** The metadata that marks a closure parameter invoked concurrently across worker threads (ADR 0039). */
 	public static inline final PARALLEL_METADATA = "parallel";
 

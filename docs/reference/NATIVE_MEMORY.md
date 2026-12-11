@@ -82,6 +82,44 @@ an array read does. `get` is expanded by the compiler at each call; `at`,
 read the element's layout where its type is known, so a generic class's own
 methods, whose type parameters are erased, cannot call them on a `Span<T>`.
 
+## Scoped spans
+
+A parameter marked `@:scoped` borrows its span only for the call. The caller may lend a span whose memory lives only as long as the
+call, and the compiler proves the function does not keep it:
+
+```haxe
+function sum(@:scoped span:Span<Int32>):Int {
+    var total = 0;
+    for (index in 0...span.length)
+        total += span.get(index);
+    return total;
+}
+
+function tail(@:scoped span:Span<Int32>):Int {
+    var rest = span.slice(1, span.length - 1); // scoped too
+    return sum(rest) + rest.toArray().length;
+}
+```
+
+Inside the function the span can be read (`get`, `length`, `at`, `toArray`),
+sliced, bound to locals, compared, passed to another `@:scoped` parameter, and
+captured by a lambda that is itself only borrowed, such as one passed to
+`filter`. A local given a scoped span, and the span a call returns when it is
+given a scoped span (`slice`), are scoped as long as it. Every use that could
+keep it past the call is error `E1036`: returning or throwing it, storing it in
+a field, static, array, map or object, assigning it to a variable of an
+enclosing function, converting it to `Dynamic` or an interface, calling a method
+on it, passing it to a parameter that is not `@:scoped`, or capturing it in a
+lambda that may outlive the call. Only a `Span`, a subclass of one or a nullable
+one can be marked.
+
+The mark is part of the function's type. A callback type can borrow its span,
+`(@:scoped span:Span<T>) -> R`, and a lambda written for it borrows the span it
+is given. A function that may keep its span does not convert to such a type,
+and an override or interface implementation may add the mark but not drop it.
+The `RawPtr` behind a span (`base`, `at`) is not tracked, as no raw pointer is:
+a span built from it is its builder's to vouch for.
+
 ## Native spans
 
 `runtime.memory.NativeSpan<T>` is a borrowed, read-only view of `length()`
@@ -99,6 +137,7 @@ span.slice(start, count)
 span.ownedBy(owner)     // the same view, readable only while owner is open
 span.toArray()          // a managed copy
 span.asSpan()           // the plain Span<T>, without the owner check
+span.borrow(s -> ...)   // the plain Span<T>, scoped to the callback
 ```
 
 An owner is a `NativeSpanOwner` whose `isClosed()` reports when the memory
@@ -106,7 +145,10 @@ may no longer be read; reads through a span with a closed owner throw. Reads
 out of bounds raise `RuntimeError(IndexOutOfBounds)`, as a `Span`'s do.
 `asSpan()` gives code that takes a `Span<T>` the same memory without a copy;
 its reads do not check the owner, so, as `data()`, it is valid only while the
-native span is open. FFI
+native span is open. `borrow(body)` checks the owner once and calls `body`
+with the plain span as a [scoped span](#scoped-spans), so its reads check only
+their bounds and the compiler rejects keeping it past the callback; the owner
+must not close while `body` runs. FFI
 functions produce spans from `@span` pointer results and accept them through
 `_span` companions (see [Arrays](C_HEADER_FFI.md#arrays)). Native scalar element types such
 as `UInt16` can be viewed and passed on, but not yet read with `get`, since
@@ -180,7 +222,7 @@ every lookup instead.
 ## Deliberate exclusions
 
 The first foundation does not add general-purpose allocation, ownership or
-borrow checking, pinning, GC write barriers, atomics, TLS, executable memory,
+borrow checking beyond scoped span parameters, pinning, GC write barriers, atomics, TLS, executable memory,
 `unsafe {}` syntax, fixed arrays, automatic `p.ref.field` access, aggregate
 by-value calling conventions, or changes to the HashLink fork. The first
 acceptance point is a Haxe-declared, GC-free C record whose layout agrees with

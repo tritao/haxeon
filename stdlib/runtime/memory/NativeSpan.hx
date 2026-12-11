@@ -57,7 +57,13 @@ class NativeSpanView<T> extends Span<T> {
 	with `@span("count_symbol")` return spans, and functions with `@in_array`
 	parameters have a `_span` companion that passes spans to native code
 	without copying.
+
+	`borrow` (`NativeSpanMethods`) checks the owner once and lends the
+	elements to a callback as a `@:scoped` `Span`, whose reads check only their
+	bounds: the compiler proves the span is not kept past the callback (ADR 0029
+	decision 8).
 **/
+@:using(runtime.memory.NativeSpan.NativeSpanMethods)
 abstract NativeSpan<T>(NativeSpanView<T>) {
 	/** Borrows `length` values at `data`, readable while `owner` (when given) is open. */
 	public inline function new(data:RawPtr<T>, length:Int, ?owner:NativeSpanOwner)
@@ -110,4 +116,22 @@ abstract NativeSpan<T>(NativeSpanView<T>) {
 	**/
 	public inline function asSpan():Span<T>
 		return this;
+}
+
+/**
+	The native span methods that take a callback: a static extension of every native span (`@:using`), whose callback is
+	typed from the call as a generic function's is.
+**/
+class NativeSpanMethods {
+	/**
+		Calls `body` with the elements of `span` as a `Span`, after checking once that its owner is open, and returns what
+		`body` returns. The span is `@:scoped`: `body` may read, slice and copy it and pass it to other `@:scoped`
+		parameters, but the compiler rejects keeping it past the call, so its reads check only their bounds. The owner
+		must not close while `body` runs.
+	**/
+	public static inline function borrow<T, R>(span:NativeSpan<T>, body:(@:scoped span:Span<T>) -> R):R {
+		if (!span.isOpen())
+			throw "Native span's owner is closed";
+		return body(span.asSpan());
+	}
 }
