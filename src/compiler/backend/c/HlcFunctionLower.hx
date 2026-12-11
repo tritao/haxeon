@@ -859,18 +859,18 @@ class HlcFunctionLower {
 				field = candidate;
 		if (field == null)
 			throw new InternalError('Record ${types.typeName(record)} has no field $name in ${body.name}');
-		var place = '((${types.structName(record)}*)${v(object)})->f${field.index}',
+		var place = '((${structNameOf(record)}*)${v(object)})->f${field.index}',
 			storage = integerStorage(recordType, name, field.type),
 			slot = module.requireSlot(IrStructureAccess.helper(body, row)),
 			global = module.stringConstant(name);
 		line('if( ${v(object)} && ((hl_type**)${v(object)})[0] == ${typeAddress(record)} ) {');
 		if (write) {
 			if (storage != null)
-				line('$place = (${types.cType(field.type)})${v(body.operand(row, 1))};');
+				line('$place = (${cTypeOf(field.type)})${v(body.operand(row, 1))};');
 			else
 				store(place, operandAs(row, 1, field.type), field.type);
 		} else if (storage != null && types.kind(typeOf(body.output(row))) == HlType.I64)
-			line('${v(body.output(row))} = (${types.cType(typeOf(body.output(row)))})(${storageType(storage)})$place;');
+			line('${v(body.output(row))} = (${cTypeOf(typeOf(body.output(row)))})(${storageType(storage)})$place;');
 		else
 			assign(row, place, field.type);
 		line('} else {');

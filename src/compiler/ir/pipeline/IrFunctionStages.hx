@@ -424,6 +424,10 @@ class IrFunctionStages {
 						canFast = false;
 						break;
 					}
+					if (opcodes != null && (prevSlots[index] == SKIPPED) == rewritten(functions[index], opcodes)) {
+						canFast = false;
+						break;
+					}
 					dirty.push(index);
 				}
 			if (canFast) {
@@ -431,6 +435,8 @@ class IrFunctionStages {
 				if (hasSummary && prevSummaries != null)
 					for (index in dirty) {
 						var fn = functions[index], slot = prevSlots[index];
+						if (slot == SKIPPED)
+							continue;
 						var nextSummary = stage.madeFrom(slot, fn.version) ? stage.keptSummary(slot, fn, pass,
 							false, name) : pass.summarize(fn);
 						if (nextSummary != prevSummaries[index]) {
@@ -458,6 +464,14 @@ class IrFunctionStages {
 						hasRequests = stage.hasRequests;
 					inline function processDirty(index:Int):Bool {
 						var fn = functions[index], slot = prevSlots[index];
+						if (slot == SKIPPED) {
+							prevInput[index] = fn;
+							if (output != null)
+								output[index] = fn;
+							if (prevBaseline != null)
+								prevBaseline[index] = fn;
+							return false;
+						}
 						var made = stage.madeFrom(slot, fn.version);
 						var outFn:IrFunction;
 						var askedNow:Null<Array<IrFunctionPass.IrStageRequest>>;
@@ -840,6 +854,10 @@ class IrFunctionStages {
 			var reqIndices:Null<Array<Int>> = stage.hasRequests ? [] : null;
 			for (index in 0...count) {
 				var s = slots[index];
+				if (s == SKIPPED) {
+					cachedSlots[index] = SKIPPED;
+					continue;
+				}
 				if (s < 0)
 					s = ~s;
 				cachedSlots[index] = s;
