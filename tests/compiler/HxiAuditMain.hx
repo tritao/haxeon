@@ -1,6 +1,6 @@
-import compiler.ffi.HxiAbi;
-import compiler.ffi.HxiAudit;
-import compiler.ffi.HxiParser;
+import compiler.ffi.hxi.HxiAbi;
+import compiler.ffi.hxi.HxiAudit;
+import compiler.ffi.hxi.HxiParser;
 
 class HxiAuditMain {
 	static function main():Void {

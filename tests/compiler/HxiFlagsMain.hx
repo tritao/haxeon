@@ -1,8 +1,8 @@
 import compiler.Compiler;
-import compiler.ffi.HxiModel.HxiDeclaration;
-import compiler.ffi.HxiParser;
-import compiler.ffi.HxiProjection;
-import compiler.ffi.HxiValidator;
+import compiler.ffi.hxi.HxiModel.HxiDeclaration;
+import compiler.ffi.hxi.HxiParser;
+import compiler.ffi.hxi.HxiProjection;
+import compiler.ffi.hxi.HxiValidator;
 import compiler.ir.model.Ir.IrCNative;
 import haxe.Int64;
 

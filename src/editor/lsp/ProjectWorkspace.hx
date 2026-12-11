@@ -766,7 +766,7 @@ class ProjectWorkspace {
 		interfacePaths.sort(Reflect.compare);
 		projectionPaths.sort(Reflect.compare);
 		var ffi = new compiler.ffi.FfiRegistry
-			.FfiConfiguration(compiler.ffi.HxiInterfaceOrder.dependenciesFirst([for (path in interfacePaths)
+			.FfiConfiguration(compiler.ffi.hxi.HxiInterfaceOrder.dependenciesFirst([for (path in interfacePaths)
 			{
 				path: path,
 				text: interfaces.get(path)

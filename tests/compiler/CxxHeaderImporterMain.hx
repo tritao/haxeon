@@ -1,20 +1,20 @@
-import compiler.ffi.ClangInvocation;
-import compiler.ffi.CxxHeaderImporter;
-import compiler.ffi.CxxHeaderImporter.CxxImportResult;
-import compiler.ffi.CxxModel.CxxMethod;
-import compiler.ffi.CxxModel.CxxType;
-import compiler.ffi.CxxProjection;
-import compiler.ffi.CxxSubsetValidator;
-import compiler.ffi.CxxThunkGenerator;
-import compiler.ffi.CxxTypeTools;
-import compiler.ffi.HxiAbi.HxiAbi;
-import compiler.ffi.HxiAbi.HxiAbiValue;
-import compiler.ffi.HxiModel.HxiDeclaration;
-import compiler.ffi.HxiModel.HxiInterface;
-import compiler.ffi.HxiParser;
-import compiler.ffi.HxiValidator;
-import compiler.ffi.HxiWriter;
 import compiler.ffi.NativeCallPlan.NativeDispatch;
+import compiler.ffi.clang.ClangInvocation;
+import compiler.ffi.cxx.CxxHeaderImporter;
+import compiler.ffi.cxx.CxxHeaderImporter.CxxImportResult;
+import compiler.ffi.cxx.CxxModel.CxxMethod;
+import compiler.ffi.cxx.CxxModel.CxxType;
+import compiler.ffi.cxx.CxxProjection;
+import compiler.ffi.cxx.CxxSubsetValidator;
+import compiler.ffi.cxx.CxxThunkGenerator;
+import compiler.ffi.cxx.CxxTypeTools;
+import compiler.ffi.hxi.HxiAbi.HxiAbi;
+import compiler.ffi.hxi.HxiAbi.HxiAbiValue;
+import compiler.ffi.hxi.HxiModel.HxiDeclaration;
+import compiler.ffi.hxi.HxiModel.HxiInterface;
+import compiler.ffi.hxi.HxiParser;
+import compiler.ffi.hxi.HxiValidator;
+import compiler.ffi.hxi.HxiWriter;
 import haxe.Json;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -117,7 +117,7 @@ class CxxHeaderImporterMain {
 			"C++ object pointer results should default to borrowed ownership");
 		var parsed:HxiInterface = HxiParser.parse("cxx_import_fixture.hxi", generated),
 			functions = HxiAbi.forInterface(parsed).functions(),
-			resetAbi:Null<compiler.ffi.HxiNativeSignature.HxiFunctionAbi> = null;
+			resetAbi:Null<compiler.ffi.hxi.HxiNativeSignature.HxiFunctionAbi> = null;
 		HxiValidator.validate(parsed, []);
 		for (functionAbi in functions)
 			if (functionAbi.name == "__cxx_nkui__DisplayList__reset")
@@ -239,7 +239,7 @@ class CxxHeaderImporterMain {
 			["tests/ffi"], "clang++", "cxx_trivial", null, null,
 			null, "c++20", null, null, true),
 			trivialText = HxiWriter.write(trivial.hxi, "// test"),
-			trivialSource = compiler.ffi.HxiProjection.source(trivial.hxi);
+			trivialSource = compiler.ffi.hxi.HxiProjection.source(trivial.hxi);
 		expect(trivialText.indexOf("struct __cxx_Point") >= 0
 			&& trivialText.indexOf("extern fn __cxx_make_point() -> __cxx_Point") >= 0
 			&& trivialSource.indexOf("var x(get, set):Int") >= 0

@@ -356,7 +356,7 @@ class IrProgramDeclarations {
 	static function isSignedField(type:CompilerType, target:String):Bool
 		return switch type {
 			case TInt | TInt64: true;
-			case TNativeScalar("c_wchar"): compiler.ffi.HxiAbi.forTarget(target).wcharBits != 16;
+			case TNativeScalar("c_wchar"): compiler.ffi.hxi.HxiAbi.forTarget(target).wcharBits != 16;
 			case TNativeScalar(name):
 				name == "i8"
 					|| name == "i16"
@@ -395,7 +395,7 @@ class IrProgramDeclarations {
 			case TNativeScalar("u16" | "c_ushort"): U16;
 			case TNativeScalar("u32"): U32;
 			case TNativeScalar("u64"): U64;
-			case TNativeScalar("c_wchar"): compiler.ffi.HxiAbi.forTarget(target).wcharBits == 16 ? U16 : null;
+			case TNativeScalar("c_wchar"): compiler.ffi.hxi.HxiAbi.forTarget(target).wcharBits == 16 ? U16 : null;
 			default: null;
 		};
 

@@ -15,7 +15,7 @@ import compiler.core.PeakProbe;
 import compiler.documentation.ApiJsonWriter;
 import compiler.documentation.ApiModelBuilder;
 import compiler.documentation.DocumentationCoverage;
-import compiler.ffi.CHeaderEmitter;
+import compiler.ffi.clang.CHeaderEmitter;
 import compiler.hl.HlWriter;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.model.Ir.IrProgram;

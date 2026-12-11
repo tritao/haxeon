@@ -1,4 +1,4 @@
-import compiler.ffi.CHeaderEmitter;
+import compiler.ffi.clang.CHeaderEmitter;
 import compiler.hl.incremental.HlSymbolTable;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;

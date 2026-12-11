@@ -1,13 +1,13 @@
 package compiler.ffi;
 
-import compiler.ffi.HxiAbi.HxiAbi;
-import compiler.ffi.HxiAbi.HxiAbiValue;
-import compiler.ffi.HxiModel.HxiInterface;
-import compiler.ffi.HxiModel.HxiType;
-import compiler.ffi.HxiNativeSignature.HxiFunctionAbi;
-import compiler.ffi.HxiProjectionProfile.HxiProjectionProfile;
-import compiler.ffi.HxiProjectionProfile.HxiResultErrorProjection;
-import compiler.ffi.HxiSemantics.HxiSemanticParameterKind;
+import compiler.ffi.hxi.HxiAbi.HxiAbi;
+import compiler.ffi.hxi.HxiAbi.HxiAbiValue;
+import compiler.ffi.hxi.HxiModel.HxiInterface;
+import compiler.ffi.hxi.HxiModel.HxiType;
+import compiler.ffi.hxi.HxiNativeSignature.HxiFunctionAbi;
+import compiler.ffi.hxi.HxiProjectionProfile.HxiProjectionProfile;
+import compiler.ffi.hxi.HxiProjectionProfile.HxiResultErrorProjection;
+import compiler.ffi.hxi.HxiSemantics.HxiSemanticParameterKind;
 
 typedef ProjectedEnumValue = {
 	final nativeName:String;
@@ -104,7 +104,7 @@ typedef ProjectedFunction = {
 class HaxeProjectionModel {
 	public final source:HxiInterface;
 	public final omitted:Null<Map<String, Bool>>;
-	public final visibleDeclarations:Null<Map<String, compiler.ffi.HxiModel.HxiDeclaration>>;
+	public final visibleDeclarations:Null<Map<String, compiler.ffi.hxi.HxiModel.HxiDeclaration>>;
 	public final abi:HxiAbi;
 	public final profile:HxiProjectionProfile;
 	public final enums:Array<ProjectedEnum>;
@@ -114,7 +114,7 @@ class HaxeProjectionModel {
 	public final functions:Array<ProjectedFunction>;
 
 	public function new(source:HxiInterface, omitted:Null<Map<String, Bool>>,
-			visibleDeclarations:Null<Map<String, compiler.ffi.HxiModel.HxiDeclaration>>,
+			visibleDeclarations:Null<Map<String, compiler.ffi.hxi.HxiModel.HxiDeclaration>>,
 			abi:HxiAbi, profile:HxiProjectionProfile, enums:Array<ProjectedEnum>, structures:Array<ProjectedStruct>,
 			handles:Array<ProjectedHandle>,
 			callbacks:Array<ProjectedCallback>, functions:Array<ProjectedFunction>) {

@@ -1,8 +1,8 @@
 import compiler.core.InternalError;
-import compiler.ffi.HxiAudit;
-import compiler.ffi.HxiModel.HxiInterface;
-import compiler.ffi.HxiParser;
-import compiler.ffi.HxiValidator;
+import compiler.ffi.hxi.HxiAudit;
+import compiler.ffi.hxi.HxiModel.HxiInterface;
+import compiler.ffi.hxi.HxiParser;
+import compiler.ffi.hxi.HxiValidator;
 import haxe.Json;
 import sys.FileSystem;
 import sys.io.File;

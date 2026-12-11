@@ -1,7 +1,7 @@
 import compiler.core.InternalError;
-import compiler.ffi.HxiModel.HxiInterface;
-import compiler.ffi.HxiParser;
-import compiler.ffi.HxiValidator;
+import compiler.ffi.hxi.HxiModel.HxiInterface;
+import compiler.ffi.hxi.HxiParser;
+import compiler.ffi.hxi.HxiValidator;
 import sys.io.File;
 
 /**

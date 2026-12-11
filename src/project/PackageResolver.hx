@@ -282,12 +282,12 @@ class PackageResolver {
 	static function projectionsFor(packageName:String, projections:Array<String>, interfaces:Array<String>,
 			declared:Array<String>, imported:Array<String>):Array<String> {
 		inline function names(paths:Array<String>):Array<String>
-			return [for (path in paths) compiler.ffi.HxiParser.interfaceOf(path, File.getContent(path))];
+			return [for (path in paths) compiler.ffi.hxi.HxiParser.interfaceOf(path, File.getContent(path))];
 		var present = names(interfaces).concat(imported),
 			known = names(declared).concat(imported),
 			result:Array<String> = [];
 		for (path in projections) {
-			var projected = compiler.ffi.HxiProjectionProfile.interfaceOf(path, File.getContent(path));
+			var projected = compiler.ffi.hxi.HxiProjectionProfile.interfaceOf(path, File.getContent(path));
 			if (known.indexOf(projected) < 0)
 				throw new UsageError('Package "$packageName" lists the projection $path of interface "$projected", '
 					+ 'which none of its FFI interfaces declares');

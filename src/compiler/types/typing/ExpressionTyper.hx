@@ -8,7 +8,7 @@ import compiler.core.InternalError;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceSpan;
-import compiler.ffi.HxiAbi;
+import compiler.ffi.hxi.HxiAbi;
 import compiler.ffi.NativeLayout;
 import compiler.semantic.SemanticSignature;
 import compiler.types.NativeTypeDescriptor;
@@ -2396,7 +2396,7 @@ class ExpressionTyper {
 			var record = session.nativeLayoutsByName.get(recordName);
 			return record == null ? null : {size: record.size, alignment: record.alignment};
 		}
-		var nativeType:compiler.ffi.HxiModel.HxiType;
+		var nativeType:compiler.ffi.hxi.HxiModel.HxiType;
 		try {
 			nativeType = NativeLayout.fieldType(type);
 		} catch (_:Dynamic) {

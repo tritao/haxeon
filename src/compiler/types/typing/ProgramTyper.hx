@@ -11,7 +11,7 @@ import compiler.core.UnresolvedNameKind;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
-import compiler.ffi.HxiAbi.HxiTypeLayout;
+import compiler.ffi.hxi.HxiAbi.HxiTypeLayout;
 import compiler.ffi.NativeLayout;
 import compiler.semantic.DeclarationLifecycle.DeclarationStage;
 import compiler.semantic.InitializerUnit;

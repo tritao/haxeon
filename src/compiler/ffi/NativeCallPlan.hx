@@ -1,8 +1,8 @@
 package compiler.ffi;
 
-import compiler.ffi.HxiAbi.HxiAbiValue;
-import compiler.ffi.HxiModel.HxiResultPolicy;
-import compiler.ffi.HxiSemantics.HxiSemanticFunction;
+import compiler.ffi.hxi.HxiAbi.HxiAbiValue;
+import compiler.ffi.hxi.HxiModel.HxiResultPolicy;
+import compiler.ffi.hxi.HxiSemantics.HxiSemanticFunction;
 
 /** How a native call obtains its callee or performs a language-specific ABI operation. */
 enum NativeDispatch {

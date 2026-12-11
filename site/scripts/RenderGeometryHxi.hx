@@ -1,5 +1,5 @@
-import compiler.ffi.HxiParser;
-import compiler.ffi.HxiWriter;
+import compiler.ffi.hxi.HxiParser;
+import compiler.ffi.hxi.HxiWriter;
 import sys.io.File;
 
 class RenderGeometryHxi {

@@ -1,11 +1,11 @@
-import compiler.ffi.CHeaderImporter;
-import compiler.ffi.HxiModel.HxiInterface;
-import compiler.ffi.HxiParser;
-import compiler.ffi.HxiProjection;
-import compiler.ffi.HxiWriter;
+import compiler.ffi.clang.CHeaderImporter;
+import compiler.ffi.hxi.HxiModel.HxiInterface;
+import compiler.ffi.hxi.HxiParser;
+import compiler.ffi.hxi.HxiProjection;
+import compiler.ffi.hxi.HxiWriter;
 import sys.FileSystem;
 
-@:access(compiler.ffi.CHeaderImporter)
+@:access(compiler.ffi.clang.CHeaderImporter)
 class CHeaderImporterMain {
 	static function main():Void {
 		var windowsLayout = CHeaderImporter.parseLayouts("*** Dumping AST Record Layout\r\n"

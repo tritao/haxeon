@@ -2,8 +2,15 @@ package compiler.ffi;
 
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
-import compiler.ffi.HxiModel.HxiDeclaration;
-import compiler.ffi.HxiModel.HxiInterface;
+import compiler.ffi.hxi.HxiAbi;
+import compiler.ffi.hxi.HxiInterfaceOrder;
+import compiler.ffi.hxi.HxiModel.HxiDeclaration;
+import compiler.ffi.hxi.HxiModel.HxiInterface;
+import compiler.ffi.hxi.HxiParser;
+import compiler.ffi.hxi.HxiProjectedModule;
+import compiler.ffi.hxi.HxiProjection;
+import compiler.ffi.hxi.HxiProjectionProfile;
+import compiler.ffi.hxi.HxiValidator;
 import compiler.ir.model.Ir.IrCNative;
 
 typedef FfiInterfaceSource = {

@@ -22,7 +22,7 @@ typedef ImportBlock = {
 
 /**
  * Keeps import statements in order: within each run of consecutive import lines, sorted by path (ASCII, so `compiler.core.Diagnostic` comes
- * before `compiler.ffi.HxiAbi`). A run ends at anything that is not an import line: a blank line, a comment, a conditional-compilation
+ * before `compiler.ffi.hxi.HxiAbi`). A run ends at anything that is not an import line: a blank line, a comment, a conditional-compilation
  * line, a `using`, or an import that shares its line with other code. Those boundaries stay where they are, so grouping and `#if`
  * blocks are preserved.
  *

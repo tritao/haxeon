@@ -1,7 +1,7 @@
 import compiler.Compiler;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.FfiRegistry.FfiInterfaceSource;
-import compiler.ffi.HxiInterfaceOrder;
+import compiler.ffi.hxi.HxiInterfaceOrder;
 
 /** FFI interfaces are registered dependencies first, whatever order their files sort in. */
 class HxiInterfaceOrderMain {

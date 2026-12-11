@@ -1,12 +1,12 @@
-import compiler.ffi.HxiAbi;
-import compiler.ffi.HxiAbi.HxiAbiValue;
-import compiler.ffi.HxiAbi.HxiIntegerSign;
-import compiler.ffi.HxiParser;
-import compiler.ffi.HxiProjection;
-import compiler.ffi.HxiProjectionProfile;
-import compiler.ffi.HxiSemantics.HxiSemanticParameterKind;
-import compiler.ffi.HxiSemantics.HxiSemanticResultKind;
-import compiler.ffi.HxiValidator;
+import compiler.ffi.hxi.HxiAbi;
+import compiler.ffi.hxi.HxiAbi.HxiAbiValue;
+import compiler.ffi.hxi.HxiAbi.HxiIntegerSign;
+import compiler.ffi.hxi.HxiParser;
+import compiler.ffi.hxi.HxiProjection;
+import compiler.ffi.hxi.HxiProjectionProfile;
+import compiler.ffi.hxi.HxiSemantics.HxiSemanticParameterKind;
+import compiler.ffi.hxi.HxiSemantics.HxiSemanticResultKind;
+import compiler.ffi.hxi.HxiValidator;
 import compiler.ir.model.Ir.IrCNativeArgumentMode;
 import compiler.ir.model.Ir.IrType;
 
@@ -16,10 +16,11 @@ class HxiAbiMain {
 			windows = parse("x86_64-pc-windows-msvc");
 		verifyValueRecordTargets();
 		verifyScalarAlignment();
-		expectInteger(linux.classify(compiler.ffi.HxiModel.HxiType.Primitive("c_long")), 64, Signed);
-		expectInteger(windows.classify(compiler.ffi.HxiModel.HxiType.Primitive("c_long")), 32, Signed);
-		expectInteger(linux.classify(compiler.ffi.HxiModel.HxiType.Primitive("c_char")), 8, PlainChar);
-		switch linux.classify(compiler.ffi.HxiModel.HxiType.Nullable(compiler.ffi.HxiModel.HxiType.Primitive("utf8"))) {
+		expectInteger(linux.classify(compiler.ffi.hxi.HxiModel.HxiType.Primitive("c_long")), 64, Signed);
+		expectInteger(windows.classify(compiler.ffi.hxi.HxiModel.HxiType.Primitive("c_long")), 32, Signed);
+		expectInteger(linux.classify(compiler.ffi.hxi.HxiModel.HxiType.Primitive("c_char")), 8, PlainChar);
+		switch linux.classify(compiler.ffi.hxi.HxiModel.HxiType
+			.Nullable(compiler.ffi.hxi.HxiModel.HxiType.Primitive("utf8"))) {
 			case Utf8Value(true):
 			case _:
 				throw "nullable UTF-8 ABI did not retain its contract";
@@ -220,7 +221,7 @@ class HxiAbiMain {
 		]) {
 			var abi = HxiAbi.forTarget(entry.target);
 			for (primitive in ["f64", "i64"]) {
-				var layout = abi.layout(compiler.ffi.HxiModel.HxiType.Primitive(primitive));
+				var layout = abi.layout(compiler.ffi.hxi.HxiModel.HxiType.Primitive(primitive));
 				expect(layout != null && layout.size == 8 && layout.align == entry.align,
 					'${entry.target}: $primitive should align to ${entry.align}');
 			}
@@ -283,7 +284,7 @@ class HxiAbiMain {
 		return HxiAbi.forInterface(linuxModel(target));
 	}
 
-	static function linuxModel(target:String):compiler.ffi.HxiModel.HxiInterface {
+	static function linuxModel(target:String):compiler.ffi.hxi.HxiModel.HxiInterface {
 		var source = 'interface sample @target("$target") @library("sample") {'
 			+ ' opaque context; type result = c_int;'
 			+ ' extern fn open(value: ptr<context>) -> result @symbol("open_v1");'

@@ -8,7 +8,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.documentation.Documentation.DocumentationTools;
-import compiler.ffi.CHeaderEmitter;
+import compiler.ffi.clang.CHeaderEmitter;
 import compiler.hl.HlCode;
 import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.HlFunction;
@@ -76,7 +76,7 @@ class TestMain {
 		new Parser(new Lexer(new SourceFile("nested-interpolation.hx",
 			"function nested():String return 'value ${true ? 'nested' : 'other'}';")).tokenize()).parseProgram();
 		for (compilerSource in [
-			"src/compiler/ffi/HxiHaxeEmitter.hx",
+			"src/compiler/ffi/hxi/HxiHaxeEmitter.hx",
 			"src/compiler/ir/gen/IrGenerator.hx",
 			"src/compiler/backend/wasm/WasmFunctionLower.hx",
 			"src/compiler/backend/wasm/WasmRepresentation.hx",

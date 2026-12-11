@@ -9,11 +9,11 @@ import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue.*;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue;
 import compiler.types.Type.NominalKind;
 import compiler.types.Type.CompilerType;
-import compiler.ffi.HxiAbi;
-import compiler.ffi.HxiModel.HxiDeclaration;
-import compiler.ffi.HxiModel.HxiType;
-import compiler.ffi.HxiParser;
-import compiler.ffi.HxiValidator;
+import compiler.ffi.hxi.HxiAbi;
+import compiler.ffi.hxi.HxiModel.HxiDeclaration;
+import compiler.ffi.hxi.HxiModel.HxiType;
+import compiler.ffi.hxi.HxiParser;
+import compiler.ffi.hxi.HxiValidator;
 
 class NativeLayoutMain {
 	static function main():Void {

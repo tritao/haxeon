@@ -900,12 +900,12 @@ class IrGenerator {
 			return 0;
 		var abi = nativeAbi;
 		if (abi == null)
-			nativeAbi = abi = compiler.ffi.HxiAbi.forTarget(facts.nativeAbiTarget);
+			nativeAbi = abi = compiler.ffi.hxi.HxiAbi.forTarget(facts.nativeAbiTarget);
 		return name == "c_size" ? abi.pointerBits : abi.longBits;
 	}
 
 	/** The program's native ABI, made the first time a C long asks for it. */
-	var nativeAbi:Null<compiler.ffi.HxiAbi> = null;
+	var nativeAbi:Null<compiler.ffi.hxi.HxiAbi> = null;
 
 	function incrementOne(type:CompilerType, builder:IrLocalsBuilder):IrValue
 		return switch type {

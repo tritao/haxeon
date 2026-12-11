@@ -2,11 +2,12 @@ package compiler.ffi;
 
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
-import compiler.ffi.HxiAbi.HxiTypeLayout;
-import compiler.ffi.HxiModel.HxiType;
+import compiler.ffi.hxi.HxiAbi.HxiTypeLayout;
+import compiler.ffi.hxi.HxiModel.HxiType;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedNativeLayout;
+import compiler.ffi.hxi.HxiAbi;
 
 /** C record layout of source-declared native values, by the same HxiAbi rules that lay out HXI structs. */
 class NativeLayout {

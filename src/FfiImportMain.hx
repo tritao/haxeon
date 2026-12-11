@@ -1,9 +1,9 @@
 import compiler.core.InternalError;
-import compiler.ffi.CHeaderImporter;
-import compiler.ffi.CxxHeaderImporter;
-import compiler.ffi.CxxProjection;
-import compiler.ffi.CxxThunkGenerator;
-import compiler.ffi.HxiWriter;
+import compiler.ffi.clang.CHeaderImporter;
+import compiler.ffi.cxx.CxxHeaderImporter;
+import compiler.ffi.cxx.CxxProjection;
+import compiler.ffi.cxx.CxxThunkGenerator;
+import compiler.ffi.hxi.HxiWriter;
 import haxe.io.Path;
 import project.FfiManifest.FfiImportManifest;
 import project.FfiManifest.ResolvedFfiImport;
