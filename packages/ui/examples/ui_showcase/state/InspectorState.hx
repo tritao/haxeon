@@ -8,4 +8,6 @@ class InspectorState implements Observable {
 	public var tab:String = "preview";
 	public var selectedNodeId:Int = 0;
 	public var hoveredNodeId:Int = 0;
+
+	public function new() {}
 }

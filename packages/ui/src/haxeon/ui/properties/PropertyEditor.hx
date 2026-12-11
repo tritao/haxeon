@@ -560,6 +560,8 @@ private class PropertyEditorOptions {
 	public var cachedLabelStyle:Null<LayoutStyle>;
 	public var cachedLabelWidth:Float = 0.0;
 	public var cachedLabelStacked:Bool = false;
+
+	public function new() {}
 }
 
 /**
