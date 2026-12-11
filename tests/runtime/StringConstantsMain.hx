@@ -30,7 +30,7 @@ class StringConstantsMain {
 		var liveResult = live.compile("Main");
 		// A live module also keeps the runtime helpers a fixed build prunes, with their messages: each literal the program's own
 		// code holds is one constant in both.
-		function texts(module:compiler.hl.HlCode):Array<String>
+		function texts(module:compiler.backend.hl.HlCode):Array<String>
 			return [for (constant in module.constants) module.strings[constant.fields[0]]];
 		var liveTexts = texts(liveResult.artifact.hashLink().module);
 		for (text in texts(fixedResult.artifact.hashLink().module))

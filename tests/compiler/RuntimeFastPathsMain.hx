@@ -1,5 +1,5 @@
 import compiler.Compiler;
-import compiler.hl.HlFunction.HlInstruction;
+import compiler.backend.hl.HlFunction.HlInstruction;
 
 /** Growth, byte bounds (a read or a write outside throws), byte truncation and GC barriers remain correct with inline runtime operations. */
 class RuntimeFastPathsMain {

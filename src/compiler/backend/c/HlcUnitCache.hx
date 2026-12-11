@@ -1,8 +1,8 @@
 package compiler.backend.c;
 
 import compiler.backend.c.HlcTypes.HlcUsage;
-import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.lower.HlLoweringDecisions;
+import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.IrBody;

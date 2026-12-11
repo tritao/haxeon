@@ -2,9 +2,9 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.lower.HlLower;
 import compiler.backend.wasm.WasmBackend;
-import compiler.hl.HlWriter;
-import compiler.hl.lower.HlLower;
 import std.code.LoadedModule;
 import sys.io.File;
 

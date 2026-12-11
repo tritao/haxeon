@@ -1,11 +1,11 @@
 package tools.dev;
 
-import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.HlModuleReader;
-import compiler.hl.HlModuleReader.HlModule;
-import compiler.hl.HlModuleReader.HlModuleFunction;
-import compiler.hl.HlOpcodeSchema;
-import compiler.hl.HlWriter;
+import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.HlModuleReader;
+import compiler.backend.hl.HlModuleReader.HlModule;
+import compiler.backend.hl.HlModuleReader.HlModuleFunction;
+import compiler.backend.hl.HlOpcodeSchema;
+import compiler.backend.hl.HlWriter;
 import sys.io.File;
 
 /**
@@ -37,11 +37,11 @@ class HlStatCommand {
 		}
 		var link = option("--link");
 		if (link != null) {
-			if (!compiler.hl.HlStaticLink.isSectioned(bytes)) {
+			if (!compiler.backend.hl.HlStaticLink.isSectioned(bytes)) {
 				Sys.stderr().writeString('hl-stat: $path is not a module of sections (HLB 9)\n');
 				return 1;
 			}
-			File.saveBytes(link, compiler.hl.HlStaticLink.link(bytes));
+			File.saveBytes(link, compiler.backend.hl.HlStaticLink.link(bytes));
 			return 0;
 		}
 		var module = HlModuleReader.read(bytes), names = functionNames(module);

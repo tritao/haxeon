@@ -57,7 +57,7 @@ class FunctionValueLanesMain {
 				program.entryPoint = "run";
 				var path = "out/function-value-lanes.hl";
 				sys.io.File.saveBytes(path,
-					compiler.hl.HlWriter.encode(compiler.hl.lower.HlLower.lower(program)).flatten());
+					compiler.backend.hl.HlWriter.encode(compiler.backend.hl.lower.HlLower.lower(program)).flatten());
 				var process = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]),
 					error = process.stderr.readAll().toString(),
 					status = process.exitCode();

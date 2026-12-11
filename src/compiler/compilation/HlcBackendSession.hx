@@ -10,7 +10,7 @@ import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.compilation.BackendSession.BackendTimings;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
-import compiler.hl.incremental.HlPlainBuild;
+import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.ir.model.Ir.IrProgram;
 
 /**

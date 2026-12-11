@@ -1,9 +1,9 @@
 import compiler.Frontend;
-import compiler.hl.HlCode.HlDebugSection;
-import compiler.hl.HlValidationMarks;
-import compiler.hl.HlValidator;
-import compiler.hl.HlWriter;
-import compiler.hl.lower.HlLower;
+import compiler.backend.hl.HlCode.HlDebugSection;
+import compiler.backend.hl.HlValidationMarks;
+import compiler.backend.hl.HlValidator;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.lower.HlLower;
 
 /** The validator marks the functions it checked when it keeps marks, and checks a snapshot section against its model. */
 class HlValidationMarksMain {

@@ -1,7 +1,7 @@
 package compiler.compilation;
 
+import compiler.backend.hl.HlCode;
 import compiler.core.InternalError;
-import compiler.hl.HlCode;
 import haxe.io.Bytes;
 
 /** What a HashLink build emits: the module and what binds it to a running one. */

@@ -1,0 +1,58 @@
+package compiler.backend.hl;
+
+import compiler.ir.tools.IrOpportunityCensus;
+
+/** The HashLink part of the `IrOpportunityCensus`: what lowering emitted. */
+class HlOpportunityCensus {
+	/**
+	 * Report the actual lowered HashLink operations, after register allocation, and the sizes of the module's parts: of `sections`
+	 * when the build writes module sections, else of `code` as HlWriter writes it.
+	 */
+	public static function report(code:HlCode, indices:Map<String, Int>, ?sections:portable.io.SegmentedBytes):Void {
+		if (Sys.getEnv("HAXEON_IR_CENSUS") != "1")
+			return;
+		if (sections == null)
+			HlWriter.reportSize(code);
+		else
+			reportSectionSizes(sections.flatten());
+		var names:Map<Int, String> = [];
+		for (name => index in indices)
+			names.set(index, name);
+		// A sectioned build's functions keep the indices of the builds that lowered them: their indices here are the layout's.
+		var relocations = code.relocations,
+			order = [for (position in 0...code.functions.length) position],
+			indexOf = (position:Int) -> relocations == null
+				? code.functions[position].functionIndex : relocations.functionIndices[position];
+		order.sort((a, b) -> indexOf(a) - indexOf(b));
+		for (position in order) {
+			var fn = code.functions[position], index = indexOf(position), histogram:Map<String, Int> = [];
+			for (op in fn.opcodes)
+				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(Std.string(op)));
+			var name = names.get(index);
+			Sys.stderr()
+				.writeString("EMITTED_CENSUS {\"target\":\"hl\",\"name\":"
+				+ haxe.Json.stringify(name == null ? "#" + index : name)
+				+ ",\"index\":"
+				+ index
+				+ ",\"instructions\":"
+				+ fn.opcodes.length
+				+ ",\"bytes\":"
+				+ HlWriter.encodeFunction(fn).length
+				+ ",\"histogram\":"
+				+ IrOpportunityCensus.encodeHistogram(IrOpportunityCensus.sortedHistogram(histogram))
+				+ "}\n");
+		}
+	}
+
+	/** The parts of a module of sections, summed over its sections (`HlStaticLink.linkWithParts`); the header counts the magic. */
+	static function reportSectionSizes(bytes:haxe.io.Bytes):Void {
+		var parts = HlStaticLink.linkWithParts(bytes).parts;
+		var fields = [
+			for (index in 0...parts.length)
+				haxe.Json.stringify(parts[index].name) + ":" + (parts[index].bytes + (index == 0 ? 4 : 0))
+		];
+		Sys.stderr()
+			.writeString('SIZE_CENSUS {"target":"hl",' + fields.join(",")
+			+ ',"sections":[],"topTypes":[],"topStrings":[],"topStringUses":[],"topFunctionDebug":[]}\n');
+	}
+}

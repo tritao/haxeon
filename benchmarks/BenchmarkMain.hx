@@ -1,6 +1,6 @@
 import compiler.Compiler;
 import compiler.Compiler.CompileMetrics;
-import compiler.hl.HlWriter;
+import compiler.backend.hl.HlWriter;
 import haxe.Json;
 import haxe.io.Bytes;
 import std.code.LoadedModule;

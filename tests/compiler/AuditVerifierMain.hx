@@ -371,7 +371,7 @@ class AuditVerifierMain {
 			criticalFunction = critical.finish("main", I32, Ordinary);
 		criticalProgram.functions.push(criticalFunction);
 		var before = compiler.ir.codec.IrBodyCodec.encode(criticalFunction);
-		compiler.hl.lower.HlLower.lower(criticalProgram);
+		compiler.backend.hl.lower.HlLower.lower(criticalProgram);
 		if (before.compare(compiler.ir.codec.IrBodyCodec.encode(criticalFunction)) != 0)
 			throw "Phi edge splitting mutated cached SSA";
 		IrVerifier.verify(criticalProgram);

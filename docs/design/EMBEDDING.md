@@ -317,7 +317,7 @@ backends it does not use. The estimate below comes from the object files of the 
 | `compiler/types` | 2.23 MB |
 | wasm-gc backend + shared Wasm | 1.62 + 0.90 MB |
 | wasm32 backend | 1.41 MB |
-| HashLink backend (`compiler/hl`) | 0.56 MB |
+| HashLink backend (`compiler/backend/hl`) | 0.56 MB |
 | semantic, syntax, ffi, abi, compilation, core, modules, runtime | ~1.7 MB |
 | CLI, build, project, editor, LSP service, formatter, profiler, `compiler/tools`, C backend | ~1.6 MB |
 | **Total object text** (the executable: 18.6 MB text, 24.8 MB file) | 15.9 MB |

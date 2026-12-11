@@ -58,7 +58,8 @@ class UnreachableTerminatorMain {
 		hashLink.functions.push(wrapper.finish("run", Void, Ordinary));
 		hashLink.entryPoint = "run";
 		var path = "out/unreachable-terminator.hl";
-		sys.io.File.saveBytes(path, compiler.hl.HlWriter.encode(compiler.hl.lower.HlLower.lower(hashLink)).flatten());
+		sys.io.File.saveBytes(path,
+			compiler.backend.hl.HlWriter.encode(compiler.backend.hl.lower.HlLower.lower(hashLink)).flatten());
 		var process = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]),
 			output = process.stdout.readAll().toString() + process.stderr.readAll().toString(),
 			status = process.exitCode();

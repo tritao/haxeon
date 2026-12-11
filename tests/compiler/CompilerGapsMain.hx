@@ -1,9 +1,9 @@
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.backend.hl.HlWriter;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import compiler.hl.HlWriter;
 import sys.io.File;
 
 /** Dynamic boundaries and collection callbacks, exercised on every runtime and with a reused compiler. */

@@ -1,6 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.hl.HlCode;
+import compiler.backend.hl.HlCode;
 
 /**
  * A function an edit adds takes the slot after every slot the running module has, and never moves a native: code the edit

@@ -2,9 +2,9 @@ package compiler.backend.c;
 
 import compiler.backend.c.HlcTypes.HlcUsage;
 import compiler.core.InternalError;
-import compiler.hl.HlCode;
-import compiler.hl.HlType;
-import compiler.hl.incremental.HlSymbolTable;
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlType;
+import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
@@ -57,7 +57,7 @@ class HlcModule {
 	final objects:Map<String, IrObject> = [];
 
 	/** The program's objects and typed interface entries as `HlLower`'s analyses read them. */
-	public final view:compiler.hl.lower.HlLoweringView;
+	public final view:compiler.backend.hl.lower.HlLoweringView;
 
 	/** The program's natives whose calls resize no array (`IrLoopBounds.pureNativeCalls`). */
 	public final pureCalls:Map<String, Bool>;
@@ -78,7 +78,7 @@ class HlcModule {
 
 	/** Read-only snapshots populated during `collect()` so parallel lowering never mutates `symbols`. */
 	final collectedTypes:Map<Int, Int> = [];
-	final collectedRuntimeHeaders:Map<compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader, Int> = [];
+	final collectedRuntimeHeaders:Map<compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader, Int> = [];
 	final collectedStringConstants:Map<String, Int> = [];
 	final collectedEnumConstants:Map<String, Int> = [];
 
@@ -162,7 +162,8 @@ class HlcModule {
 		nonNullFields = compiler.ir.analysis.IrNonNullFields.of(program);
 		for (object in program.objects)
 			nonNullFieldsByClass.set(object.name, nonNullFields.fieldsOf(object.name));
-		view = new compiler.hl.lower.HlLoweringView(new compiler.hl.lower.HlTypedMethodTables(program).keys,
+		view = new compiler.backend.hl.lower
+			.HlLoweringView(new compiler.backend.hl.lower.HlTypedMethodTables(program).keys,
 			objects);
 		for (native in program.cNatives)
 			cNatives.set(native.name, native);
@@ -320,7 +321,7 @@ class HlcModule {
 	}
 
 	/** The runtime header type `kind` (`HlSymbolTable.internRuntimeHeader`), as `typeIndex`. */
-	public function runtimeHeader(kind:compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader):Int {
+	public function runtimeHeader(kind:compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader):Int {
 		var index = collected(symbols.internRuntimeHeader(kind), 'runtime header $kind');
 		if (collecting)
 			collectedRuntimeHeaders.set(kind, index);
@@ -328,7 +329,7 @@ class HlcModule {
 	}
 
 	/** Parallel-safe read-only lookup of a runtime header collected before `settleNames()`. */
-	public function lookupRuntimeHeader(kind:compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader):Int {
+	public function lookupRuntimeHeader(kind:compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader):Int {
 		var index = collectedRuntimeHeaders.get(kind);
 		if (index == null || index >= typeLimit)
 			throw new InternalError('C backend: HashLink runtime header $kind was not collected before lowering');
@@ -1003,8 +1004,10 @@ class HlcModule {
 	 * itself, or a forwarding header's data; null for anything else), and its stride in bytes.
 	 */
 	function valueArrayHelper(buffer:StringBuf):Void {
-		var header = functionPointer(requireSlot(compiler.hl.lower.HlLoweringDecisions.VALUE_ARRAY_HEADER_TYPE)),
-			forward = functionPointer(requireSlot(compiler.hl.lower.HlLoweringDecisions.VALUE_ARRAY_FORWARD_TYPE));
+		var header =
+			functionPointer(requireSlot(compiler.backend.hl.lower.HlLoweringDecisions.VALUE_ARRAY_HEADER_TYPE)),
+			forward =
+				functionPointer(requireSlot(compiler.backend.hl.lower.HlLoweringDecisions.VALUE_ARRAY_FORWARD_TYPE));
 		buffer.add("static hl_type *hlc_value_array_header_t, *hlc_value_array_forward_t;\n");
 		buffer.add("static inline vbyte *hlc_value_array_view( void *header, int *stride ) {\n");
 		buffer.add("\thl_type *t = header ? ((vdynamic*)header)->t : &hlt_void;\n\tvbyte *a;\n");
@@ -1012,8 +1015,8 @@ class HlcModule {
 		buffer.add("\tif( t == hlc_value_array_header_t ) a = (vbyte*)header;\n\telse {\n");
 		buffer.add('\t\tif( !hlc_value_array_forward_t ) hlc_value_array_forward_t = (hl_type*)$forward();\n');
 		buffer.add('\t\tif( t != hlc_value_array_forward_t ) return NULL;\n');
-		buffer.add('\t\ta = *(vbyte**)((vbyte*)header + ${compiler.hl.lower.HlLoweringDecisions.ARRAY_DATA_OFFSET});\n\t}\n');
-		buffer.add('\tif( a ) *stride = (int)(*(unsigned int*)(a + ${compiler.hl.lower.HlLoweringDecisions.VALUE_ARRAY_STRIDE_OFFSET}) >> 3);\n');
+		buffer.add('\t\ta = *(vbyte**)((vbyte*)header + ${compiler.backend.hl.lower.HlLoweringDecisions.ARRAY_DATA_OFFSET});\n\t}\n');
+		buffer.add('\tif( a ) *stride = (int)(*(unsigned int*)(a + ${compiler.backend.hl.lower.HlLoweringDecisions.VALUE_ARRAY_STRIDE_OFFSET}) >> 3);\n');
 		buffer.add("\treturn a;\n}\n\n");
 	}
 }

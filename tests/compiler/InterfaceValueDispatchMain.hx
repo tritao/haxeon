@@ -128,20 +128,20 @@ class InterfaceValueDispatchMain {
 			compiler.ir.passes.objects.IrInterfaceDispatch.METHOD_NATIVE
 		];
 		IrVerifier.verify(p);
-		var tables = new compiler.hl.lower.HlTypedMethodTables(p), entries = tables.entries.get("Owner");
+		var tables = new compiler.backend.hl.lower.HlTypedMethodTables(p), entries = tables.entries.get("Owner");
 		if (entries == null || entries.length != 2) throw "Missing per-class typed entries";
-		var lowered = compiler.hl.lower.HlLower.lower(p), privateEntries = 0;
+		var lowered = compiler.backend.hl.lower.HlLower.lower(p), privateEntries = 0;
 		for (type in lowered.types) switch type {
 			case Object(_, _, _, _, methods, _, _, _): for (method in methods) if (method.prototype
-				== compiler.hl.HlCode.TYPED_METHOD_PROTOTYPE) privateEntries++;
+				== compiler.backend.hl.HlCode.TYPED_METHOD_PROTOTYPE) privateEntries++;
 			default:
 		}
 		if (privateEntries != 2) throw "HashLink typed entries were emitted as source methods";
-		compiler.hl.HlValidator.validate(lowered);
-		var stored = compiler.hl.persistence.HlTypeDefStateCodec.encode(lowered.types);
-		var restored = compiler.hl.persistence.HlTypeDefStateCodec.decode(stored, lowered.strings.length,
+		compiler.backend.hl.HlValidator.validate(lowered);
+		var stored = compiler.backend.hl.persistence.HlTypeDefStateCodec.encode(lowered.types);
+		var restored = compiler.backend.hl.persistence.HlTypeDefStateCodec.decode(stored, lowered.strings.length,
 			lowered.globals.length);
-		if (compiler.hl.persistence.HlTypeDefStateCodec.encode(restored).compare(stored) != 0)
+		if (compiler.backend.hl.persistence.HlTypeDefStateCodec.encode(restored).compare(stored) != 0)
 			throw "Private typed entries did not survive persistence";
 		var bad = rewritten.copy();
 		for (i in 0...bad.length) if (IrTypedDispatch.isAdapterEntry(bad[i].name)) {
@@ -154,7 +154,7 @@ class InterfaceValueDispatchMain {
 		invalid.objects = p.objects;
 		invalid.interfaces = p.interfaces;
 		var badRejected = false;
-		try new compiler.hl.lower.HlTypedMethodTables(invalid) catch (error:Dynamic) badRejected =
+		try new compiler.backend.hl.lower.HlTypedMethodTables(invalid) catch (error:Dynamic) badRejected =
 			Std.string(error).indexOf("Invalid private typed method entry") >= 0;
 		if (!badRejected) throw "Unchecked typed method ABI was accepted";
 		// Candidate discovery must be fresh even when an existing dispatcher has the same signature.

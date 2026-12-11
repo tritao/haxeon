@@ -1,9 +1,9 @@
 package compiler.backend.c;
 
+import compiler.backend.hl.HlCode;
+import compiler.backend.hl.HlType;
+import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.InternalError;
-import compiler.hl.HlCode;
-import compiler.hl.HlType;
-import compiler.hl.HlType.HlValueKind;
 
 /** A field of an object type as C sees it: flattened from the base down, so `index` is HashLink's field index. */
 typedef HlcField = {

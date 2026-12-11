@@ -132,7 +132,7 @@ class SourceEnumTagMain {
 			program.entryPoint = "cacheEntry";
 		}
 		compiler.ir.verify.IrVerifier.verify(program);
-		var bytes = target == "hl" ? new compiler.hl.HlBackend().compile(program, {
+		var bytes = target == "hl" ? new compiler.backend.hl.HlBackend().compile(program, {
 			target: HashLink,
 			debugNames: true,
 			sources: session.sourceAnchors()

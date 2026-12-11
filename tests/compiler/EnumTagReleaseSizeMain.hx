@@ -72,7 +72,7 @@ class EnumTagReleaseSizeMain {
 
 	static function encode(program:IrProgram, target:String,
 			sources:compiler.core.SourceAnchor.SourceAnchors):haxe.io.Bytes
-		return target == "hl" ? new compiler.hl.HlBackend().compile(program, {
+		return target == "hl" ? new compiler.backend.hl.HlBackend().compile(program, {
 			target: HashLink,
 			sources: sources,
 			developmentMetadata: false,

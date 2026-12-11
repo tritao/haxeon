@@ -1,5 +1,5 @@
-import compiler.hl.HlOpcode;
-import compiler.hl.HlOpcodeSchema;
+import compiler.backend.hl.HlOpcode;
+import compiler.backend.hl.HlOpcodeSchema;
 import sys.io.File;
 
 /**

@@ -274,7 +274,7 @@ class SessionState {
 	 * What the HashLink backend's steps over the final IR work out from each function (`HlFunctionQueries`), in the session's
 	 * database; every copy shares it, as `stageMemos`.
 	 */
-	public var hlFunctions(default, null):compiler.hl.incremental.HlFunctionQueries;
+	public var hlFunctions(default, null):compiler.backend.hl.incremental.HlFunctionQueries;
 
 	/**
 	 * What each function of `irGeneration` references for the static initialization order, by the same key: it holds while the
@@ -592,7 +592,7 @@ class SessionState {
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
 		programObjectOrder = sharing == null
 			? new FrontendCompilation.ProgramObjectOrder() : sharing.programObjectOrder;
-		hlFunctions = sharing == null ? new compiler.hl.incremental.HlFunctionQueries(queries,
+		hlFunctions = sharing == null ? new compiler.backend.hl.incremental.HlFunctionQueries(queries,
 			stageMemos.stageFacts, stageMemos.functions, stageMemos.table) : sharing.hlFunctions;
 		this.types = types;
 		this.genericSpecializations = genericSpecializations;

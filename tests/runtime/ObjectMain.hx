@@ -1,5 +1,5 @@
-import compiler.hl.HlWriter;
-import compiler.hl.lower.HlLower;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.lower.HlLower;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBuilder;

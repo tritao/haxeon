@@ -17,10 +17,10 @@ A binding is an `.hxi` interface. `src/compiler/ffi/` validates it (`HxiValidato
 projection a program imports (`HxiHaxeEmitter.hx`). Each `extern fn` becomes an `IrCNative` with a library, a symbol and
 a signature string. What a backend then does with a call differs:
 
-- **HashLink (the VM).** `lowerCNativeCall` in `src/compiler/hl/lower/HlLower.hx` (line 2033) loads the library, symbol
+- **HashLink (the VM).** `lowerCNativeCall` in `src/compiler/backend/hl/lower/HlLower.hx` (line 2033) loads the library, symbol
   and signature as three strings, boxes every argument with `ToDyn`, and calls a runtime native named by shape and
   argument count: `__c_native_invoke_N`, or the pointer, bytes, aggregate and UTF-8 families (`discoverCDispatchNatives`,
-  line 336; `cNativeInvocation` in `src/compiler/hl/lower/HlLoweringDecisions.hx`, line 315). The result comes back as a
+  line 336; `cNativeInvocation` in `src/compiler/backend/hl/lower/HlLoweringDecisions.hx`, line 315). The result comes back as a
   boxed `Dynamic` and is cast.
 - **HL/C.** `lowerCNativeCall` in `src/compiler/backend/c/HlcFunctionLower.hx` (line 996) emits the same call in C: `USTR`
   string literals, `hl_make_dyn` for each argument, the same invoker.

@@ -1,17 +1,17 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.hl.HlCode.HlTypeDef;
-import compiler.hl.HlWriter;
-import compiler.hl.incremental.HlSymbolTable;
-import compiler.hl.persistence.HlSymbolStateCodec;
-import compiler.hl.persistence.HlTypeDefStateCodec;
+import compiler.backend.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.HlWriter;
+import compiler.backend.hl.incremental.HlSymbolTable;
+import compiler.backend.hl.persistence.HlSymbolStateCodec;
+import compiler.backend.hl.persistence.HlTypeDefStateCodec;
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrType;
 import std.code.LoadedModule;
 import std.code.Patch;
 
 /** Scalar enum metadata survives symbol persistence and live body patches. */
-@:access(compiler.hl.HlWriter)
+@:access(compiler.backend.hl.HlWriter)
 class EnumTagPatchMain {
 	static function source(version:Int):String
 		return 'enum Mode { Off; On; }\n'

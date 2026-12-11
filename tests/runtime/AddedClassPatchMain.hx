@@ -1,6 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.hl.HlCode.HlTypeDef;
+import compiler.backend.hl.HlCode.HlTypeDef;
 import std.code.LoadedModule;
 import std.code.Patch;
 

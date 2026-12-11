@@ -139,7 +139,7 @@ Then turn the capture into a trace:
 
 ## Bytecode size
 
-`haxeon dev hl-stat MODULE` reads a HashLink module (with `compiler.hl.HlModuleReader`, which follows the VM's loader and
+`haxeon dev hl-stat MODULE` reads a HashLink module (with `compiler.backend.hl.HlModuleReader`, which follows the VM's loader and
 reads stock Haxe's modules too) and reports what it is made of: the bytes of each part (strings, types, globals and natives,
 function instructions, debug lines, debug sections), function, instruction and register counts, and on request the most
 frequent opcodes (`--ops`), the largest functions (`--top N`), one function's instructions (`--dump NAME`), the opcodes

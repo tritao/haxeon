@@ -14,7 +14,7 @@ import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.FfiRegistry.FfiInterfaceSource;
 import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.hxi.HxiInterfaceOrder;
-import compiler.hl.HlWriter;
+import compiler.backend.hl.HlWriter;
 import compiler.modules.CodeIdentityTable;
 import compiler.query.QueryStore.SegmentChecksum;
 import compiler.query.QueryStore.StoreUnreadable;
