@@ -30,6 +30,13 @@ typedef HlManifestSection = {
 
 	/** Source hashes of snapshots carried by this section (empty unless `spans` is enabled). */
 	final snapshotHashes:Array<Int>;
+
+	/**
+	 * Sorted names of lazy `$shared` globals (`HlLoweringDecisions.lazySharedGlobalType`) imported by this section, or
+	 * exported by `$shared` itself. Re-interned for clean skipped sections on warm `HlSectionManifest` builds so a
+	 * dirty `$shared` never drops a global still imported by a clean section.
+	 */
+	final sharedGlobals:Array<String>;
 }
 
 /** Structural digests and function sources computed during plain lowering, used to build or update `HlSectionManifest`. */
@@ -444,6 +451,9 @@ class HlSectionManifest {
 			output.count(section.snapshotHashes.length);
 			for (hash in section.snapshotHashes)
 				output.scalar(hash);
+			output.count(section.sharedGlobals.length);
+			for (globalName in section.sharedGlobals)
+				output.text(globalName);
 		}
 		var modNames = [for (name in manifest.moduleHashes.keys()) name];
 		modNames.sort(Reflect.compare);
@@ -485,14 +495,17 @@ class HlSectionManifest {
 					pathCount = input.count(),
 					filePaths:Array<String> = [for (_ in 0...pathCount) input.text()],
 					snapCount = input.count(),
-					snapshotHashes:Array<Int> = [for (_ in 0...snapCount) input.scalar()];
+					snapshotHashes:Array<Int> = [for (_ in 0...snapCount) input.scalar()],
+					sharedGlobalCount = input.count(),
+					sharedGlobals:Array<String> = [for (_ in 0...sharedGlobalCount) input.text()];
 			sections.push({
 				path: path,
 				ownedFunctions: ownedFunctions,
 				nativeOrder: nativeOrder,
 				files: files,
 				filePaths: filePaths,
-				snapshotHashes: snapshotHashes
+				snapshotHashes: snapshotHashes,
+				sharedGlobals: sharedGlobals
 			});
 		}
 		var modCount = input.count(), moduleHashes:Map<String, Int> = [];

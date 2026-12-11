@@ -87,12 +87,24 @@ class DemandedBodies {
 
 	final mentionSets:Array<Map<String, Bool>> = [];
 
+	final lowers:Bool;
+	final anyPendingIr:Bool;
+
 	function new(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>,
 			modules:Map<String, ModuleState>, names:ProgramNames, invalid:Map<String, Bool>,
-			invalidModules:Map<String, Bool>, whole:Bool, scanned:Map<String, StoredReferences>,
+			invalidModules:Map<String, Bool>, whole:Bool, lowers:Bool, scanned:Map<String, StoredReferences>,
 			retainScanned:Bool) {
 		this.whole = whole;
+		this.lowers = lowers;
+		var pendingIr = false;
+		if (lowers)
+			for (state in modules)
+				if (state.units.anyPending()) {
+					pendingIr = true;
+					break;
+				}
+		this.anyPendingIr = pendingIr;
 		this.retainScanned = retainScanned;
 		this.scanned = scanned;
 		this.program = program;
@@ -108,11 +120,15 @@ class DemandedBodies {
 
 	function settled(name:String):Bool {
 		var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-		return state != null && state.units.typedBody(name) && !invalid.exists(name);
+		if (state == null || invalid.exists(name))
+			return false;
+		if (lowers && state.units.irPending(name) && !state.units.hasTyped(name))
+			return false;
+		return state.units.typedBody(name);
 	}
 
 	function settledModule(name:String):Bool {
-		if (whole)
+		if (whole || anyPendingIr)
 			return false;
 		var state = modules.get(name);
 		return state != null && state.lastGoodRevision == state.revision && !invalidModules.exists(name);
@@ -183,7 +199,7 @@ class DemandedBodies {
 			retainScanned = true, settledWarm = false, ?keptClasses:Array<String>,
 			?derivedNamesByModule:Map<String, Array<String>>):DemandedWalk {
 		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, invalid, invalidModules,
-			whole,
+			whole, lowers,
 			scanned ?? [], retainScanned);
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed, settledWarm,
 			keptClasses, derivedNamesByModule);
@@ -203,7 +219,7 @@ class DemandedBodies {
 				var isRootModule = !state.packageCode || rootModules.exists(module);
 				for (fn in state.canonicalAllFunctions) {
 					var name = fn.name;
-					if (state.units.typedBody(name) && !invalid.exists(name))
+					if (settled(name))
 						continue;
 					if (isRootModule || kept(fn.metadata))
 						reach(name);
@@ -211,7 +227,7 @@ class DemandedBodies {
 				var ownedDerived = derivedNamesByModule == null ? null : derivedNamesByModule.get(module);
 				if (ownedDerived != null)
 					for (name in ownedDerived) {
-						if (state.units.typedBody(name) && !invalid.exists(name))
+						if (settled(name))
 							continue;
 						if (isRootModule)
 							reach(name);
@@ -225,7 +241,7 @@ class DemandedBodies {
 		} else {
 			for (fn in functionList) {
 				var name = fn.name, module = owners.get(name), state = module == null ? null : modules.get(module);
-				if (!whole && state != null && state.units.typedBody(name) && !invalid.exists(name))
+				if (!whole && settled(name))
 					continue;
 				if (state == null || !state.packageCode || rootModules.exists(module) || kept(fn.metadata))
 					reach(name);

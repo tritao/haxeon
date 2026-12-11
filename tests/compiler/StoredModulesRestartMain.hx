@@ -41,6 +41,10 @@ class StoredModulesRestartMain {
 		outlinesMatchParsesAndTrackNewModules();
 		sourceDeclarationsPersistAndMatchTyping();
 		bodyOnlyEditAfterRestartReusesUnchangedDeclarations();
+		checkThenBuildAfterRestart();
+		mixedStaticInitializerChunkEditAfterRestart();
+		structureFlipWithStrippedStaticInitAfterRestart();
+		manifestDirtySharedPreservesAndAddsLazyGlobals();
 		Sys.println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
@@ -310,6 +314,152 @@ class StoredModulesRestartMain {
 		var checkedResult = checked.compile("Main");
 		expect(run(checkedResult) == 20, "checked restarted body-only edit runs");
 		matchesFresh(checked, checkedResult, editedSources, "checked restarted body-only edit");
+	}
+
+	/**
+	 * A store written by `analyze` (`haxeon check --no-output`) records `irPending` units and stripped static initializers
+	 * with empty `irGeneration`. Reloading that store for a lowering `compile` must neither crash on stripped static
+	 * initializers (`Null access .expression`), nor drop demanded bodies, nor fail when `typeReachedBodies` promotes an
+	 * inferred function whose signature is already `Known(...)`.
+	 */
+	static function checkThenBuildAfterRestart():Void {
+		var libSource = "class Lib { public var x:Int; public function new(x) { this.x = x; } }";
+		var mainSource = "class Config { public static var BASE:Int = Std.int(Math.floor(40.5)); } "
+			+ "function main():Int { var l = new Lib(2); return Config.BASE + l.x; }";
+		var first = new Compiler("stdlib");
+		first.update("Lib.hx", libSource);
+		first.update("Main.hx", mainSource);
+		first.analyze("Main");
+		var whole = save(first, true);
+
+		var rebuilt = loaded([whole], false);
+		rebuilt.update("Lib.hx", libSource);
+		rebuilt.update("Main.hx", mainSource);
+		var result = rebuilt.compile("Main");
+		expect(run(result) == 2, "check -> restart -> build runs with inferred constructor");
+		matchesFresh(rebuilt, result, ["Lib.hx" => libSource, "Main.hx" => mainSource], "check -> restart -> build");
+		// A second restart after lowering must settle cleanly with zero retyped functions (`irPending` cleared).
+		var wholeAfterBuild = save(rebuilt, true);
+		var settled = loaded([wholeAfterBuild], false);
+		settled.update("Lib.hx", libSource);
+		settled.update("Main.hx", mainSource);
+		var settledResult = settled.compile("Main");
+		expect(settledResult.metrics.retypedFunctions == 0,
+			'check -> build -> build retyped ${settledResult.metrics.retypedFunctions} functions');
+
+		var editedMain = "class Config { public static var BASE:Int = Std.int(Math.floor(40.5)); } "
+			+ "function main():Int { var l = new Lib(8); return Config.BASE + l.x; }";
+		var rebuiltEdited = loaded([whole], false);
+		rebuiltEdited.update("Lib.hx", libSource);
+		rebuiltEdited.update("Main.hx", editedMain);
+		var editedResult = rebuiltEdited.compile("Main");
+		expect(run(editedResult) == 8, "check -> restart -> edit -> build runs with inferred constructor");
+		matchesFresh(rebuiltEdited, editedResult, ["Lib.hx" => libSource, "Main.hx" => editedMain],
+			"check -> restart -> edit -> build");
+	}
+
+	/**
+	 * When an edited module shares an `__init$partN` chunk with an unchanged restored class that has a stripped static
+	 * initializer, restarting and editing the static initializer must regenerate the chunk with the new value (neither
+	 * returning stale IR nor crashing with `Null access .expression`).
+	 */
+	static function mixedStaticInitializerChunkEditAfterRestart():Void {
+		var aSource = "class A { public static var A1:Int = Std.int(Math.floor(10.5)); }";
+		var editedV1 = "class Edited { public static var VAL:Int = Std.int(Math.floor(1.5)); }";
+		var editedV2 = "class Edited { public static var VAL:Int = Std.int(Math.floor(9.5)); }";
+		var mainSource = "function main():Int return A.A1 + Edited.VAL;";
+		var sourcesV1 = ["A.hx" => aSource, "Edited.hx" => editedV1, "Main.hx" => mainSource];
+		var sourcesV2 = ["A.hx" => aSource, "Edited.hx" => editedV2, "Main.hx" => mainSource];
+
+		var first = compiler(sourcesV1);
+		var built1 = first.compile("Main");
+		var whole = save(first, true);
+
+		var restarted = loaded([whole], false);
+		update(restarted, sourcesV2);
+		var built2 = restarted.compile("Main");
+		expect(!sameBytes(built1, built2), "mixed static-init chunk edit after restart must not return stale bytes");
+		matchesFresh(restarted, built2, sourcesV2, "mixed static-init chunk edit after restart");
+
+		// Removing a static initializer from an edited module sharing a chunk must also regenerate the chunk cleanly.
+		var editedRemoved = "class Edited { public static function val():Int return 7; }";
+		var mainRemoved = "function main():Int return A.A1 + Edited.val();";
+		var sourcesRemoved = ["A.hx" => aSource, "Edited.hx" => editedRemoved, "Main.hx" => mainRemoved];
+		var restartedRemoved = loaded([whole], false);
+		update(restartedRemoved, sourcesRemoved);
+		var builtRemoved = restartedRemoved.compile("Main");
+		matchesFresh(restartedRemoved, builtRemoved, sourcesRemoved, "removed static initializer after restart");
+	}
+
+	/**
+	 * On a lazy restart, a body-only edit can flip an anonymous structure's openness (ADR 0040) after typing a kept
+	 * module whose static initializer was restored stripped (`hasStoredInitializer: true, initializer: null`). The
+	 * fallback retype must materialize the full canonical program and evict stripped static initializers so boot IR
+	 * regenerates cleanly with the open structure layout.
+	 */
+	static function structureFlipWithStrippedStaticInitAfterRestart():Void {
+		var cfgSource = "class Cfg { public static var P:{x:Int} = {x: 10}; }";
+		var mainV1 = "function main():Int return Cfg.P.x;";
+		var mainV2 = "function main():Int { var d:Dynamic = Cfg.P; return Reflect.field(d, \"x\"); }";
+		var sourcesV1 = ["Cfg.hx" => cfgSource, "Main.hx" => mainV1];
+		var sourcesV2 = ["Cfg.hx" => cfgSource, "Main.hx" => mainV2];
+
+		var first = compiler(sourcesV1);
+		first.compile("Main");
+		var whole = save(first, true);
+
+		var restarted = loaded([whole], false);
+		update(restarted, sourcesV2);
+		var built2 = restarted.compile("Main");
+		matchesFresh(restarted, built2, sourcesV2, "structure flip with stripped static init after lazy restart");
+	}
+
+	/**
+	 * `HlSectionManifest` warm builds with lazy `$shared` globals (`__array_type_of:*`):
+	 *   - Direction A: when `$shared` is dirty and a clean section (`CleanNested`) is skipped, re-encoding `$shared`
+	 *     must preserve every lazy `$shared` global imported by clean sections.
+	 *   - Direction B: when a dirty section introduces a brand-new lazy `$shared` global while `$shared` was clean,
+	 *     `$shared` must be marked dirty and re-encoded to export the new global.
+	 */
+	static function manifestDirtySharedPreservesAndAddsLazyGlobals():Void {
+		// Direction A: clean CleanNested imports `$shared.__array_type_of:F64` and 3D `Array(I32)`, dirty Edited dirties `$shared`.
+		var cleanNested = "class CleanNested { public static function make(n:Int):Array<Array<Float>> { "
+			+ "var outer:Array<Array<Float>> = []; for (i in 0...n) outer.push([i * 1.0, i * 2.0]); return outer; } "
+			+ "public static function cube():Array<Array<Array<Int>>> { "
+			+ "var c:Array<Array<Array<Int>>> = []; c.push([[1]]); return c; } }";
+		var editedV1 = "class Edited { public static var VAL:Int = Std.int(Math.floor(1.5)); "
+			+ "public static function run():Int return VAL + CleanNested.make(2).length + CleanNested.cube().length; }";
+		var editedV2 = "class Edited { public static var VAL:Int = Std.int(Math.floor(2.5)); "
+			+ "public static function run():Int return VAL + CleanNested.make(2).length + CleanNested.cube().length; }";
+		var mainA = "function main():Int return Edited.run();";
+		var firstA = compiler(["CleanNested.hx" => cleanNested, "Edited.hx" => editedV1, "Main.hx" => mainA]);
+		var builtA1 = firstA.compile("Main");
+		compiler.backend.hl.HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA1.artifact)).flatten());
+		var wholeA = save(firstA, true);
+
+		var restartA = loaded([wholeA], false);
+		update(restartA, ["CleanNested.hx" => cleanNested, "Edited.hx" => editedV2, "Main.hx" => mainA]);
+		var builtA2 = restartA.compile("Main");
+		compiler.backend.hl.HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA2.artifact)).flatten());
+		matchesFresh(restartA, builtA2, ["CleanNested.hx" => cleanNested, "Edited.hx" => editedV2, "Main.hx" => mainA],
+			"manifest Direction A warm build");
+
+		// Direction B: dirty Edited adds brand-new `Array<Array<haxe.io.Bytes>>` while `$shared` was initially clean.
+		var dirBV1 = "class Edited { public static function run(n:Int):Int { var a:Array<Int> = [n]; return a.length; } }";
+		var dirBV2 = "class Edited { public static function run(n:Int):Int { "
+			+ "var b:Array<Array<haxe.io.Bytes>> = []; b.push([haxe.io.Bytes.alloc(n)]); return b.length; } }";
+		var mainB = "function main():Int return Edited.run(1);";
+		var firstB = compiler(["Edited.hx" => dirBV1, "Main.hx" => mainB]);
+		var builtB1 = firstB.compile("Main");
+		compiler.backend.hl.HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB1.artifact)).flatten());
+		var wholeB = save(firstB, true);
+
+		var restartB = loaded([wholeB], false);
+		update(restartB, ["Edited.hx" => dirBV2, "Main.hx" => mainB]);
+		var builtB2 = restartB.compile("Main");
+		compiler.backend.hl.HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB2.artifact)).flatten());
+		matchesFresh(restartB, builtB2, ["Edited.hx" => dirBV2, "Main.hx" => mainB],
+			"manifest Direction B warm build");
 	}
 
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,

@@ -184,7 +184,8 @@ class HlSectionWriter {
 	 */
 	public static function declaringModule(name:String, declarations:DeclarationOwners,
 			modules:Map<String, Int>):Null<String> {
-		if (StringTools.startsWith(name, STRUCTURE_PRINTER))
+		if (StringTools.startsWith(name, STRUCTURE_PRINTER)
+			|| compiler.backend.hl.lower.HlLoweringDecisions.lazySharedGlobalType(name) != null)
 			return null;
 		var end = 0;
 		while (end < name.length && !endsDeclaration(name.charCodeAt(end)))
@@ -903,7 +904,8 @@ class HlSectionWriter {
 							files: filesOf(ownedFunctions[id]),
 							filePaths: filePathsOf(ownedFunctions[id]),
 							snapshotHashes: snapshots[id].length == 0
-								? noFiles : [for (s in snapshots[id]) s.sourceHash]
+								? noFiles : [for (s in snapshots[id]) s.sourceHash],
+							sharedGlobals: collected == null ? noFilePaths : collected.sharedGlobals
 						};
 					}
 				nextManifest = new compiler.backend.hl.persistence.HlSectionManifest(format(), hasDebug, spans,
@@ -921,7 +923,8 @@ class HlSectionWriter {
 								files:laidOut ? written[id].files : filesOf(ownedFunctions[id]),
 								filePaths:filePathsOf(ownedFunctions[id]),
 								snapshotHashes:snapshots[id].length == 0
-								? noFiles : [for (s in snapshots[id]) s.sourceHash]
+								? noFiles : [for (s in snapshots[id]) s.sourceHash],
+								sharedGlobals:collected == null ? noFilePaths : collected.sharedGlobals
 						};
 					}];
 				nextManifest = new compiler.backend.hl.persistence.HlSectionManifest(format(), hasDebug, spans,
@@ -1359,6 +1362,26 @@ private class SectionEncoder {
 				? keptCollected.imports : tables.functionImports.copy(),
 			nativeOrder = sameNativeOrder && keptCollected != null ? keptCollected.nativeOrder
 				: tables.nativeOrder.copy();
+		var sharedId = writer.sectionIds.get(HlSectionWriter.SHARED_SECTION);
+		var lazyShared:Array<String> = [];
+		if (sharedId != null && id == sharedId) {
+			for (global in ownedGlobals) {
+				var key = writer.globalKey(global);
+				if (compiler.backend.hl.lower.HlLoweringDecisions.lazySharedGlobalType(key) != null)
+					lazyShared.push(key);
+			}
+		} else if (sharedId != null) {
+			for (global in tables.globalImports)
+				if (writer.globalHomes[global] == sharedId) {
+					var key = writer.globalKey(global);
+					if (compiler.backend.hl.lower.HlLoweringDecisions.lazySharedGlobalType(key) != null)
+						lazyShared.push(key);
+				}
+		}
+		if (lazyShared.length > 1)
+			lazyShared.sort(Reflect.compare);
+		var sharedGlobals = keptCollected != null && HlSectionWriter.sameStrings(lazyShared, keptCollected.sharedGlobals)
+			? keptCollected.sharedGlobals : (lazyShared.length == 0 ? writer.noFilePaths : lazyShared);
 		var entry = HlSectionEntry.of(own, named, fingerprint, {
 			chain: relocations.chain,
 			ownedTypes: ownedTypes,
@@ -1368,7 +1391,8 @@ private class SectionEncoder {
 			imports: imports,
 			importTypes: [for (functionIndex in tables.functionImports)
 				writer.functionType(writer.functionPositions[functionIndex])],
-			nativeOrder: nativeOrder
+			nativeOrder: nativeOrder,
+			sharedGlobals: sharedGlobals
 		}, laidOut ? writer.filesOf(owned) : writer.noFiles, bytes, same ? kept : null);
 		return {
 			entry: entry,
@@ -2685,6 +2709,7 @@ private typedef HlCollected = {
 	final imports:Array<Int>;
 	final importTypes:Array<Int>;
 	final nativeOrder:Array<String>;
+	final sharedGlobals:Array<String>;
 }
 
 /**

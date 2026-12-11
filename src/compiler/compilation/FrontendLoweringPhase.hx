@@ -389,8 +389,18 @@ class FrontendLoweringPhase {
 				var pending = state.units.pendingNames();
 				for (functionName in pending) {
 					var fn = state.units.typed(functionName);
-					if (fn == null)
-						throw new InternalError('Pending IR function "$functionName" has no typed function');
+					if (fn == null) {
+						// An in-memory pending unit (`typedAt != 0`) must always have its typed function.
+						if (state.units.typedAt(functionName) != 0)
+							throw new InternalError('Pending IR function "$functionName" has no typed function');
+						// A check-only unit restored from `.haxeon/queries` (`irPending == true, typed == null`) that
+						// was not demanded by this lowering build is cleared so subsequent builds can settle/stay lazy
+						// while still typing the unit if later demanded.
+						var writable = context.state.writableState(name, build.rollbackModules);
+						writable.units.setIrPending(functionName, false);
+						writable.units.setTypedBody(functionName, false);
+						continue;
+					}
 					pendingEntries.push({module: name, functionName: functionName, fn: fn});
 				}
 			}

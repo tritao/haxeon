@@ -717,6 +717,7 @@ class CompilerSession {
 			options: request.options.key(),
 			exports: request.exports,
 			live: request.live,
+			noOutput: request.noOutput,
 			baselineOutput: request.baselineOutput != null,
 			entry: request.entry,
 			roots: request.roots,
