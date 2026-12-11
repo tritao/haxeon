@@ -65,11 +65,9 @@ import haxeon.ui.widgets.text.TextField;
 		buttonStyle().overriddenBy(style),
 		action,
 		key,
-		enabled,
-		null,
-		selected,
-		null,
-		leadingIcon);
+		enabled:,
+		selected:,
+		leadingIcon:);
 
 	public static function buttonStyle():LayoutStyle {
 		var style = new LayoutStyle();

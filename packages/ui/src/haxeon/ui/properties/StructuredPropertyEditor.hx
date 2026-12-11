@@ -242,30 +242,20 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 							children.push(new KeyedView("field:" + field.name,
 								tree(fieldPath, fieldValue, field.structure)));
 							if (field.optional) {
-								var remove = new Button("Remove " + field.name, null,
-									() -> stageEdit(copy -> without(copy, path, field.name)), "remove:" + field.name,
-									enabled, null, null, null, null, null, null, null, null, null, null,
-									label + " Remove");
+								var remove = new Button("Remove " + field.name,
+									onClick: () -> stageEdit(copy -> without(copy, path, field.name)),
+									key: "remove:" + field.name,
+									enabled:,
+									accessibilityLabel: label + " Remove");
 
 								children.push(new KeyedView("remove:" + field.name, remove));
 							}
 						} else {
 							var add = new Button("Add " + field.name,
-								null,
-								() -> send(fieldPath, field.initialValue()),
-								"add:" + field.name,
-								enabled,
-								null,
-								null,
-								null,
-								null,
-								null,
-								null,
-								null,
-								null,
-								null,
-								null,
-								label + " Add");
+								onClick: () -> send(fieldPath, field.initialValue()),
+								key: "add:" + field.name,
+								enabled:,
+								accessibilityLabel: label + " Add");
 
 							children.push(new KeyedView("add:" + field.name, add));
 						}
@@ -333,18 +323,10 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 							buttonStyle,
 							() -> editList(path, edit),
 							"item:" + childPath.join(":") + ":" + suffix,
-							enabled && available,
-							null,
-							null,
-							null,
-							icon,
-							null,
-							null,
-							null,
-							null,
-							null,
-							14,
-							descriptor.label + " item " + childPath.join(".") + " " + label);
+							enabled: enabled && available,
+							leadingIcon: icon,
+							iconSize: 14,
+							accessibilityLabel: descriptor.label + " item " + childPath.join(".") + " " + label);
 
 						(simple ? row : actions).push(new KeyedView(suffix, button));
 					}
@@ -365,14 +347,14 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				}
 			}
 			if (!vector) {
-				var add = new Button("Add " + itemLabel.toLowerCase(), null, () -> editList(path, copy -> {
+				var add = new Button("Add " + itemLabel.toLowerCase(), onClick: () -> editList(path, copy -> {
 					// Duplicate the last item; typed empty lists start from presentation metadata.
 					copy.push(copy.length == 0 ? initial(itemStructure) : copy[copy.length - 1]);
-				}), "add:" + path.join(":"),
-					enabled && (maximumLength == null || items.length < maximumLength), null, null, null, null, null,
-					null,
-					null, null, null, null,
-					descriptor.label + (path.length == 0 ? "" : " item " + path.join(".")) + " Add item");
+				}),
+					key: "add:" + path.join(":"),
+					enabled: enabled && (maximumLength == null || items.length < maximumLength),
+					accessibilityLabel: descriptor.label + (path.length == 0 ? "" : " item " + path.join("."))
+					+ " Add item");
 				children.push(new KeyedView("add", add));
 			}
 			return new Column("list:" + path.join(":"), children, style());
@@ -381,30 +363,18 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		if (!vector) {
 			if (local.dirty) children.push(new KeyedView("unsaved", new Text("Unsaved changes")));
 			var applyButton = new Button("Apply",
-				null,
-				commit,
-				"apply",
-				enabled && local.dirty,
-				null,
-				null,
-				null,
-				null,
-				null,
-				null,
-				null,
-				null,
-				null,
-				null,
-				"Apply " + descriptor.label);
-			var revert = new Button("Revert", null, () -> {
+				onClick: commit,
+				key: "apply",
+				enabled: enabled && local.dirty,
+				accessibilityLabel: "Apply " + descriptor.label);
+			var revert = new Button("Revert", onClick: () -> {
 				local = new StructuredPropertyDrafts(base, committed);
 				if (retainDrafts) retainedDrafts.set(descriptor.id, local);
 				draftState.update(local);
 				draftRevision.update(draftRevision.value + 1);
 				if (onDraftChanged != null) onDraftChanged();
-			}, "revert", enabled && local.dirty, null,
-				null, null, null, null, null, null, null, null, null,
-				record ? "Revert record draft" : "Revert list draft");
+			}, key: "revert", enabled: enabled && local.dirty,
+				accessibilityLabel: record ? "Revert record draft" : "Revert list draft");
 			children.push(new KeyedView("draft-actions",
 				new Row("draft-actions", [
 					new KeyedView("apply", applyButton),
@@ -414,10 +384,10 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		children.push(new KeyedView("items", tree(new Array<String>(), root, descriptor.structure)));
 		var choose = chooseItems;
 		if (!vector && choose != null) {
-			var browse = new Button("Choose files…", null, () -> choose(paths -> {
+			var browse = new Button("Choose files…", onClick: () -> choose(paths -> {
 				if (paths.length == 0) return;
 				editList([], copy -> for (path in paths) copy.push(JsonValue.Text(path)));
-			}), "choose-files", enabled);
+			}), key: "choose-files", enabled:);
 			children.push(new KeyedView("choose-files", browse));
 		}
 		return new Column(key, children, style());

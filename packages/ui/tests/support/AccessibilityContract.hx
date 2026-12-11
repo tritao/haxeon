@@ -303,7 +303,7 @@ class AccessibilityContract {
 			|| nativeCell.get_row_index() != 1 || nativeCell.get_column_index() != 2 || nativeCell.get_row_span() != 1
 			|| nativeCell.get_column_span() != 1 || nativeRow.get_hierarchy_level() != 1) return 14;
 
-		var disabled = new Button("Disabled", null, null, null, false);
+		var disabled = new Button("Disabled", enabled: false);
 		var disabledRoot = context.submit(disabled, frame);
 		var disabledSnapshot = AccessibilityBridge.project(disabledRoot, null);
 		if (disabledSnapshot.length != 1 || !disabledSnapshot[0].states.contains(AccessibilityState.Disabled)

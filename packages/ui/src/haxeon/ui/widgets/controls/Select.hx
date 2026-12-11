@@ -169,21 +169,13 @@ class Select<T> implements View {
 				triggerStyle,
 				toggleOpen,
 				"trigger",
-				enabled && firstEnabled >= 0,
-				null,
-				null,
-				["select-trigger"],
-				null,
+				enabled: enabled && firstEnabled >= 0,
+				classes: ["select-trigger"],
 				// In the button's foreground, which keeps contrast with its state's background, as a combo box's toggle.
-				isOpen ? IconName.ChevronUp : IconName.ChevronDown,
-				null,
-				null,
-				null,
-				true,
-				16.0,
-				null,
-				null,
-				triggerSemantics
+				trailingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown,
+				ellipsizeLabel: true,
+				iconSize: 16.0,
+				semantics: triggerSemantics
 			);
 			var triggerModifier = new RootModifier();
 			triggerModifier.on(UiEventKind.KeyDown, event -> {

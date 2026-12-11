@@ -69,7 +69,7 @@ class CommandButton implements View {
 		var invocation = invocationContext;
 		var command = commands.get(commandId);
 		if (command == null) {
-			var missing = new Button("Missing command: " + commandId, style, null, key, false);
+			var missing = new Button("Missing command: " + commandId, style, key:, enabled: false);
 			return missing.build(context);
 		}
 		var flags = invocation == null ? context.commandFlags(commands,
@@ -80,8 +80,8 @@ class CommandButton implements View {
 			var actualContext = invocation == null ? context.commandContext : invocation;
 			var result = commands.executeContext(commandId, actualContext);
 			if (onResult != null) onResult(result);
-		}, key, (flags & 1) != 0, variant, (flags & 2) != 0,
-			["command-button"].concat(classes), leadingIcon, null, null, null, null, null, null, accessibleName);
+		}, key, enabled: (flags & 1) != 0, variant:, selected: (flags & 2) != 0,
+			classes: ["command-button"].concat(classes), leadingIcon:, accessibilityLabel: accessibleName);
 		return button.build(context);
 	}
 }

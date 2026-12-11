@@ -95,8 +95,8 @@ class ActivationTests {
 		exercise(fonts, new Button("Button", style(), () -> calls++), "Button", () -> calls);
 		calls = 0;
 		var eventButton = new Button("Event button",
-			style(), null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-			event -> {
+			style(),
+			onClickEvent: event -> {
 				if (event.kind == UiEventKind.Click) check(event.button == 0
 					&& event.modifiers.contains(UiModifier.Control),
 					"Click event metadata changed");
@@ -135,7 +135,7 @@ class ActivationTests {
 			"",
 			() -> calls);
 		calls = 0;
-		var disabled = new Button("Disabled", style(), () -> calls++, null, false);
+		var disabled = new Button("Disabled", style(), () -> calls++, enabled: false);
 		exercise(fonts, disabled, "Disabled", () -> calls, true);
 		fonts.dispose();
 		runtime.dispose();

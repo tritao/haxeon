@@ -217,14 +217,13 @@ class Tabs implements View {
 			var tabName = item.label + (item.badgeCount > 0 ? ", " + item.badgeCount : "");
 			var tabSemantics = new Semantics(AccessibilityRole.Tab, tabName);
 			tabSemantics.actions = AccessibilityAction.Select;
-			var button = new Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle, null,
-				tabKey,
-				item.enabled, ButtonVariant.Navigation, tabKey == active, ["tab-header"], item.icon, null,
-				item.iconView,
-				item.badgeCount > 0 ? new CountBadge(item.badgeCount) : null, null, null, 14.0, tabName,
-				event -> {
+			var button = new Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle,
+				key: tabKey, enabled: item.enabled, variant: ButtonVariant.Navigation, selected: tabKey == active,
+				classes: ["tab-header"], leadingIcon: item.icon, leadingView: item.iconView,
+				trailingView: item.badgeCount > 0 ? new CountBadge(item.badgeCount) : null, iconSize: 14.0,
+				accessibilityLabel: tabName, onClickEvent: event -> {
 					if (event.kind == UiEventKind.Activate || event.button == 0) select(tabKey);
-				}, tabSemantics);
+				}, semantics: tabSemantics);
 			// What the strip adds to each tab button goes through its modifier: the button owns its root.
 			var tabIndex = buttonNodes.length;
 			var buttonModifier = new RootModifier();
@@ -360,8 +359,15 @@ class Tabs implements View {
 		closeStyle.height = LayoutAxis.fixed(24);
 		closeStyle.padding = new Insets(4, 4, 4, 4);
 		var close = new Button("",
-			closeStyle, null, "tab-close:" + tabKey, item.enabled, ButtonVariant.Navigation, null, ["tab-close"],
-			haxeon.ui.icons.IconName.Close, null, null, null, null, null, 14, "Close " + item.label, event -> {
+			closeStyle,
+			key: "tab-close:" + tabKey,
+			enabled: item.enabled,
+			variant: ButtonVariant.Navigation,
+			classes: ["tab-close"],
+			leadingIcon: haxeon.ui.icons.IconName.Close,
+			iconSize: 14,
+			accessibilityLabel: "Close " + item.label,
+			onClickEvent: event -> {
 				event.stopPropagation();
 				if (event.kind == UiEventKind.Activate || event.button == 0) closeTab(latest(), tabKey);
 			});

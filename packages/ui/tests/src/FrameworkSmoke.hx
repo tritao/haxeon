@@ -1662,14 +1662,8 @@ class FrameworkSmoke {
 		var narrowButtonRoot = context.submit(defaultButton, new LayoutFrame(256.0, 192.0));
 		if (narrowButtonRoot.children[0].layout.paragraphStyle.wrap != TextWrap.None) return 102;
 		var labeledIconButton = new Button("Search",
-			null,
-			null,
-			"labeled-icon-smoke",
-			null,
-			null,
-			null,
-			null,
-			IconName.Search);
+			key: "labeled-icon-smoke",
+			leadingIcon: IconName.Search);
 		var labeledIconRoot = context.submit(labeledIconButton, new LayoutFrame(256.0, 192.0));
 		var labeledIconSemantics:Semantics = cast labeledIconRoot.semantics;
 		if (labeledIconRoot.children.length != 2
@@ -1890,9 +1884,9 @@ class FrameworkSmoke {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.fixed(256.0);
 			style.height = LayoutAxis.fixed(192.0);
-			var button = new Button("Increment", null, () -> {
+			var button = new Button("Increment", onClick: () -> {
 				clicks++;
-			}, null, buttonEnabled);
+			}, enabled: buttonEnabled);
 			return new Column("main",
 				[
 					new KeyedView("increment", new ModifiedView(button, buttonProbe)),
@@ -3945,9 +3939,9 @@ class FrameworkSmoke {
 			|| siblingParagraph.wrap != TextWrap.Word
 			|| siblingParagraph.tabWidth != 3) throw "A text field changed its sibling's inherited paragraph style";
 		var themedClicks = 0;
-		var themedButton = new Button("Themed", null, () -> {
+		var themedButton = new Button("Themed", onClick: () -> {
 			themedClicks++;
-		}, "theme-key", null, ButtonVariant.Primary);
+		}, key: "theme-key", variant: ButtonVariant.Primary);
 		var themedFrame = new LayoutFrame(256.0, 192.0);
 		var themedRoot = context.submit(themedButton, themedFrame);
 		if (!frameMetricsValid(context, false)) return 236;
@@ -3979,9 +3973,9 @@ class FrameworkSmoke {
 			|| !themedSnapshot[0].pressed || themedSnapshot[1].pressed) return 83;
 		context.pointerUp(themedX, themedY, 0);
 		if (themedClicks != 1 || context.inspect()[0].pressed) return 84;
-		themedButton = new Button("Themed", null, () -> {
+		themedButton = new Button("Themed", onClick: () -> {
 			themedClicks++;
-		}, "theme-key", false, ButtonVariant.Primary);
+		}, key: "theme-key", enabled: false, variant: ButtonVariant.Primary);
 		themedRoot = context.submit(themedButton, themedFrame);
 		if (themedRoot.layout.style.background.red != 0.2) return 85;
 		var inspected = context.inspect();
@@ -4020,7 +4014,7 @@ class FrameworkSmoke {
 		navigationTokens.surfaceHover = Color.rgba(0.31, 0.32, 0.33, 1.0);
 		context.setTheme(new Theme(navigationTokens));
 		context.pointerLeave();
-		var navigationButton = new Button("Navigation", null, null, null, null, ButtonVariant.Navigation);
+		var navigationButton = new Button("Navigation", variant: ButtonVariant.Navigation);
 		var navigationRoot = context.submit(navigationButton, themedFrame);
 		if (navigationRoot.styleClasses.indexOf("navigation") < 0 || navigationRoot.layout.style.background.red
 			!= 0.11) throw "FrameworkSmoke: navigation button initial background";
@@ -4028,8 +4022,7 @@ class FrameworkSmoke {
 		context.pointerMove(navigationGeometry.x + 2.0, navigationGeometry.y + 2.0);
 		navigationRoot = context.submit(navigationButton, themedFrame);
 		if (navigationRoot.layout.style.background.red != 0.31) return 241;
-		var navigationReplacement = new Button("Navigation replacement", null, null, null, null,
-			ButtonVariant.Navigation);
+		var navigationReplacement = new Button("Navigation replacement", variant: ButtonVariant.Navigation);
 		var replacementRoot = context.submit(navigationReplacement, themedFrame);
 		if (replacementRoot.layout.style.background.red
 			!= 0.31)

@@ -64,7 +64,7 @@ class Button implements View {
 	final activation:Null<UiEvent->Void>;
 	/** Called when the button is activated by a click, a tap, or the keyboard. */
 	public final onClick:Null<Handler<Void->Void>>;
-	/** Optional event-aware activation, useful for positioning a menu by its trigger. */
+	/** Event-aware activation, useful for positioning a menu by its trigger; when set, it runs instead of `onClick`. */
 	public final onClickEvent:Null<Handler<UiEvent->Void>>;
 	/** Selector snapshots are immutable inside the resolver; hover commonly alternates between the same states. */
 	var firstTarget:Null<StyleTarget> = null;
@@ -72,8 +72,11 @@ class Button implements View {
 	var identity:Null<StyleIdentity> = null;
 
 	/**
-	 * A button showing `label`. Every other argument is optional: `variant` picks the theme's treatment (Secondary by
-	 * default), and `semantics` replaces the accessible description the button derives from its label and state.
+	 * A button showing `label` that calls `onClick` when activated, keyed by `key` (the label when null). Every other
+	 * input is optional and given by name, so a call names only what it changes:
+	 * `new Button("Save", onClick: save, key: "save", enabled: dirty, variant: ButtonVariant.Primary)`. `variant` picks
+	 * the theme's treatment (Secondary by default), and `semantics` replaces the accessible description the button
+	 * derives from its label and state.
 	 */
 	public function new(label:String,
 			?style:LayoutStyle,

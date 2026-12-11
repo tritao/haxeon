@@ -296,17 +296,10 @@ private class PropertyInspectorSectionHeader implements View {
 			style,
 			onToggle,
 			key,
-			null,
-			ButtonVariant.Secondary,
-			null,
-			["inspector-section-header"],
-			section.expanded ? IconName.ChevronDown : IconName.ChevronRight,
-			null,
-			null,
-			null,
-			null,
-			null,
-			14.0);
+			variant: ButtonVariant.Secondary,
+			classes: ["inspector-section-header"],
+			leadingIcon: section.expanded ? IconName.ChevronDown : IconName.ChevronRight,
+			iconSize: 14.0);
 		return button.build(context);
 	}
 }
