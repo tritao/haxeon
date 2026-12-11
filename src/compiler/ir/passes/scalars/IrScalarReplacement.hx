@@ -391,19 +391,19 @@ class IrBodyScalarReplacement {
 			var allocation = body.definingRow(object);
 			if (allocation < 0)
 				continue;
-			var descriptor = objects.get(typeName);
-			if (descriptor != null && IrScalarReplacement.hasValueField(descriptor, objects)) {
-				if (nested.tryReplace(this, object, typeName, home, allocation, hasHandlers, forcePhis, true))
-					changed = true;
-				continue;
-			}
-			if (descriptor == null || !knownFields(object, descriptor))
-				continue;
-			if (!usesAreFieldAccesses(object, home, allocation, hasHandlers,
+			var descriptor = objects.get(typeName), replaced = false;
+			if (descriptor != null && IrScalarReplacement.hasValueField(descriptor, objects))
+				replaced = nested.tryReplace(this, object, typeName, home, allocation, hasHandlers, forcePhis, true);
+			else if (descriptor != null && knownFields(object, descriptor)
+				&& usesAreFieldAccesses(object, home, allocation, hasHandlers,
 				hasHandlers && !keepsRepresentation(descriptor)))
-				continue;
-			if (replace(object, typeName, home, allocation, descriptor, forcePhis))
+				replaced = replace(object, typeName, home, allocation, descriptor, forcePhis);
+			// A replaced object's reads became aliases of the values that reach them, and one may be a later candidate (an object
+			// stored in a field of this one): its uses are only seen through the rewritten operands.
+			if (replaced) {
 				changed = true;
+				body.sweepAliases();
+			}
 		}
 		return changed;
 	}
