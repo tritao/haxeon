@@ -180,24 +180,56 @@ class DemandedBodies {
 			exported:Array<String>,
 			rootModules:Array<String>, lowers:Bool, changed:Array<String>, invalid:Map<String, Bool>,
 			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>,
-			retainScanned = true):DemandedWalk {
+			retainScanned = true, settledWarm = false, ?keptClasses:Array<String>,
+			?derivedNamesByModule:Map<String, Array<String>>):DemandedWalk {
 		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, invalid, invalidModules,
 			whole,
 			scanned ?? [], retainScanned);
-		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed);
+		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed, settledWarm,
+			keptClasses, derivedNamesByModule);
 		return {reached: walk.reached, scanned: walk.scanned};
 	}
 
 	function walk(entryPoint:Null<String>, exported:Array<String>, rootModules:Map<String, Bool>, lowers:Bool,
-			changed:Array<String>):Void {
+			changed:Array<String>, settledWarm:Bool, keptClasses:Null<Array<String>>,
+			derivedNamesByModule:Null<Map<String, Array<String>>>):Void {
 		for (name in changed)
 			reach(name);
-		for (fn in functionList) {
-			var name = fn.name, module = owners.get(name), state = module == null ? null : modules.get(module);
-			if (!whole && state != null && state.units.typedBody(name) && !invalid.exists(name))
-				continue;
-			if (state == null || !state.packageCode || rootModules.exists(module) || kept(fn.metadata))
-				reach(name);
+		if (settledWarm && !whole) {
+			for (module in invalidModules.keys()) {
+				var state = modules.get(module);
+				if (state == null)
+					continue;
+				var isRootModule = !state.packageCode || rootModules.exists(module);
+				for (fn in state.canonicalAllFunctions) {
+					var name = fn.name;
+					if (state.units.typedBody(name) && !invalid.exists(name))
+						continue;
+					if (isRootModule || kept(fn.metadata))
+						reach(name);
+				}
+				var ownedDerived = derivedNamesByModule == null ? null : derivedNamesByModule.get(module);
+				if (ownedDerived != null)
+					for (name in ownedDerived) {
+						if (state.units.typedBody(name) && !invalid.exists(name))
+							continue;
+						if (isRootModule)
+							reach(name);
+						else {
+							var fn = functionNamed(name);
+							if (fn != null && kept(fn.metadata))
+								reach(name);
+						}
+					}
+			}
+		} else {
+			for (fn in functionList) {
+				var name = fn.name, module = owners.get(name), state = module == null ? null : modules.get(module);
+				if (!whole && state != null && state.units.typedBody(name) && !invalid.exists(name))
+					continue;
+				if (state == null || !state.packageCode || rootModules.exists(module) || kept(fn.metadata))
+					reach(name);
+			}
 		}
 		if (entryPoint != null)
 			reach(entryPoint);
@@ -210,16 +242,30 @@ class DemandedBodies {
 		if (lowers || whole)
 			for (name in StdlibNames.ALL)
 				reach(name);
-		for (declaration in program.classes) {
-			if (kept(declaration.metadata))
-				create(declaration.name);
-			// Every static initializer runs at start-up, as the walk's roots have it; a static's type matters once it is read.
-			var module = owners.get(declaration.name + ".new");
-			if (module != null && settledModule(module))
-				continue;
-			for (field in declaration.fields)
-				if (field.isStatic && field.initializer != null)
-					scanField(field, declaration.typeParameters, declaration.name, false);
+		if (settledWarm && !whole && keptClasses != null) {
+			for (className in keptClasses)
+				create(className);
+			for (module in invalidModules.keys()) {
+				var state = modules.get(module);
+				if (state == null || settledModule(module))
+					continue;
+				for (declaration in state.canonicalClasses)
+					for (field in declaration.fields)
+						if (field.isStatic && field.initializer != null)
+							scanField(field, declaration.typeParameters, declaration.name, false);
+			}
+		} else {
+			for (declaration in program.classes) {
+				if (kept(declaration.metadata))
+					create(declaration.name);
+				// Every static initializer runs at start-up, as the walk's roots have it; a static's type matters once it is read.
+				var module = owners.get(declaration.name + ".new");
+				if (module != null && settledModule(module))
+					continue;
+				for (field in declaration.fields)
+					if (field.isStatic && field.initializer != null)
+						scanField(field, declaration.typeParameters, declaration.name, false);
+			}
 		}
 		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 		while (pending.length > 0 || replays.length > 0) {
@@ -258,7 +304,7 @@ class DemandedBodies {
 		}
 	}
 
-	static function kept(metadata:Null<Array<AstMetadata>>):Bool {
+	public static function kept(metadata:Null<Array<AstMetadata>>):Bool {
 		if (metadata != null)
 			for (entry in metadata)
 				if (entry.name == "keep" || entry.name == ":keep" || entry.name == "expose" || entry.name == ":expose")

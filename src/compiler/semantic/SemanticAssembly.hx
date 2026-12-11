@@ -43,6 +43,61 @@ private typedef CanonicalModuleResult = {
 	final generated:Null<Map<String, Bool>>;
 }
 
+typedef AssemblyModuleSlice = {
+	final aliasStart:Int;
+	final aliasCount:Int;
+	final enumStart:Int;
+	final enumCount:Int;
+	final abstractStart:Int;
+	final abstractCount:Int;
+	final interfaceStart:Int;
+	final interfaceCount:Int;
+	final classStart:Int;
+	final classCount:Int;
+	final fnStart:Int;
+	final fnCount:Int;
+	final programFnStart:Int;
+	final programFnCount:Int;
+}
+
+typedef ImplicitInitConstructor = {
+	final name:String;
+	final owner:String;
+}
+
+/**
+ * Snapshot of a non-lazy build's assembled declarations, owners and derived methods, reused on warm body-only edits by
+ * patching only the rebuilt module(s) instead of sweeping all modules and re-deriving constructors/accessors/defaults.
+ */
+typedef AssemblySnapshot = {
+	final builtAt:Int;
+	final entryModule:String;
+	final aliasRevision:Int;
+	final moduleOrder:Array<String>;
+	final demandRoots:String;
+	final staticExtensions:StaticExtensionTable;
+	final moduleSlices:Map<String, AssemblyModuleSlice>;
+	final functions:Array<AstFunction>;
+	final programFunctions:Array<AstFunction>;
+	final typeAliases:Array<compiler.syntax.Ast.AstTypeAlias>;
+	final enums:Array<compiler.syntax.Ast.AstEnum>;
+	final abstracts:Array<compiler.syntax.Ast.AstAbstract>;
+	final interfaces:Array<compiler.syntax.Ast.AstInterface>;
+	final classes:Array<AstClass>;
+	final owners:Map<String, String>;
+	final interfaceModules:Map<String, String>;
+	final canonicalGeneratedByModule:Map<String, Array<String>>;
+	final derived:Array<String>;
+	final derivedClasses:Map<String, AstClass>;
+	final derivedMethodsByClass:Map<String, Array<AstFunction>>;
+	final derivedByModule:Map<String, Array<String>>;
+	final derivedStart:Int;
+	final defaultCopies:Map<String, String>;
+	final defaultUnits:Map<String, String>;
+	final keptClasses:Array<String>;
+	final implicitInitConstructors:Array<ImplicitInitConstructor>;
+}
+
 typedef SemanticAssemblyResult = {
 	/** The program's syntax, which typing consumes: a compile that keeps no session lets it go once typed (`releaseSyntax`). */
 	var canonicalProgram:AstProgram;
@@ -436,7 +491,8 @@ class SemanticAssembly {
 			state.canonicalScope = built.scope;
 		}
 		var jobs:Array<CanonicalModuleJob> = [],
-			jobIndexForName:Array<Int> = [];
+			jobIndexForName:Array<Int> = [],
+			rebuiltIndices:Array<Int> = [];
 		jobIndexForName.resize(names.length);
 		var rebuildPrepStartedAt = Sys.time() * 1000.0;
 		for (i in 0...names.length) {
@@ -455,6 +511,7 @@ class SemanticAssembly {
 				continue;
 			}
 			jobIndexForName[i] = jobs.length;
+			rebuiltIndices.push(i);
 			jobs.push(makeCanonicalJob(name, state));
 		}
 		var results = runCanonicalJobs(jobs);
@@ -569,6 +626,7 @@ class SemanticAssembly {
 			materializeAllEager();
 			lazyActive = false;
 		}
+		var moduleSlices:Map<String, AssemblyModuleSlice> = [];
 		function collectContributions():Void {
 			functions = [];
 			programFunctions = [];
@@ -580,6 +638,7 @@ class SemanticAssembly {
 			owners = [];
 			interfaceModules = [];
 			generatedByModule = [];
+			moduleSlices = [];
 			for (i in 0...names.length) {
 				var name = names[i];
 				var contributionStartedAt = Sys.time() * 1000.0;
@@ -593,6 +652,13 @@ class SemanticAssembly {
 					contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
 					continue;
 				}
+				var aliasStart = typeAliases.length,
+					enumStart = enums.length,
+					abstractStart = abstracts.length,
+					interfaceStart = interfaces.length,
+					classStart = classes.length,
+					fnStart = functions.length,
+					programFnStart = programFunctions.length;
 				for (value in state.canonicalAliases)
 					typeAliases.push(value);
 				for (value in state.canonicalEnums)
@@ -623,6 +689,22 @@ class SemanticAssembly {
 				if (state.canonicalGeneratedFunctions.length > 0)
 					generatedByModule.set(name,
 						[for (functionName in state.canonicalGeneratedFunctions) functionName => true]);
+				moduleSlices.set(name, {
+					aliasStart: aliasStart,
+					aliasCount: state.canonicalAliases.length,
+					enumStart: enumStart,
+					enumCount: state.canonicalEnums.length,
+					abstractStart: abstractStart,
+					abstractCount: state.canonicalAbstracts.length,
+					interfaceStart: interfaceStart,
+					interfaceCount: state.canonicalInterfaces.length,
+					classStart: classStart,
+					classCount: state.canonicalClasses.length,
+					fnStart: fnStart,
+					fnCount: state.canonicalAllFunctions.length,
+					programFnStart: programFnStart,
+					programFnCount: state.canonicalProgramFunctions.length
+				});
 				if (jobIndexForName[i] < 0) {
 					if (arriving != null && arriving.exists(name))
 						facts.setPrints(name,
@@ -633,99 +715,327 @@ class SemanticAssembly {
 					contributionRebuildMs += Sys.time() * 1000.0 - contributionStartedAt;
 			}
 		}
-		collectContributions();
-
-		// A newly matching typedef can change a structural codec even when its caller never names the typedef.
-		var previousSemantic = context.state.semanticProgram;
-		if (previousSemantic != null && !previousSemantic.isLazy) {
-			var previousAliases = previousSemantic.program.aliases;
-			var sameAliases = previousAliases.length == typeAliases.length;
-			if (sameAliases)
-				for (index in 0...typeAliases.length)
-					if (previousAliases[index] != typeAliases[index]) {
-						sameAliases = false;
+		var prevSnap = session.assemblySnapshot;
+		var canReuseSnap = prevSnap != null && !stayLazy && !lazyActive && arriving == null && !missingBeforePrints
+			&& facts.declarationsChangedAt <= prevSnap.builtAt
+			&& prevSnap.entryModule == entryModule
+			&& prevSnap.aliasRevision == aliasRevision
+			&& compiler.compilation.SessionState.sameDependencies(prevSnap.moduleOrder, names);
+		if (canReuseSnap && prevSnap != null) {
+			for (idx in rebuiltIndices) {
+				var name = names[idx],
+					state = modules.get(name),
+					slice = prevSnap.moduleSlices.get(name);
+				if (state == null || slice == null) {
+					canReuseSnap = false;
+					break;
+				}
+				// An interface default method's body is copied into implementing classes by InterfaceDefaults.add.
+				var hasInterfaceDefault = false;
+				for (iface in state.canonicalInterfaces)
+					for (method in iface.methods)
+						if (method.isDefault == true) {
+							hasInterfaceDefault = true;
+							break;
+						}
+				if (hasInterfaceDefault
+					|| state.canonicalAliases.length != slice.aliasCount
+					|| state.canonicalEnums.length != slice.enumCount
+					|| state.canonicalAbstracts.length != slice.abstractCount
+					|| state.canonicalInterfaces.length != slice.interfaceCount
+					|| state.canonicalClasses.length != slice.classCount
+					|| state.canonicalAllFunctions.length != slice.fnCount
+					|| state.canonicalProgramFunctions.length != slice.programFnCount) {
+					canReuseSnap = false;
+					break;
+				}
+				for (j in 0...slice.classCount)
+					if (state.canonicalClasses[j].name != prevSnap.classes[slice.classStart + j].name) {
+						canReuseSnap = false;
 						break;
 					}
-			if (!sameAliases) {
-				var before:Null<Map<String, Array<AstTypeAlias>>> = null;
-				var after:Null<Map<String, Array<AstTypeAlias>>> = null;
-				facts.forEach(FactAspect.WireAliases, (id, key) -> {
-					before = before ?? compiler.types.DeclarationIndex.indexWireAliases(previousAliases);
-					after = after ?? compiler.types.DeclarationIndex.indexWireAliases(typeAliases);
-					var left = before.get(key) ?? [], right = after.get(key) ?? [];
-					if (left.length != right.length) {
-						facts.changed(id);
-						return;
+				if (!canReuseSnap)
+					break;
+				for (fn in state.canonicalAllFunctions)
+					if (prevSnap.owners.get(fn.name) != name) {
+						canReuseSnap = false;
+						break;
 					}
-					for (index in 0...right.length)
-						if (left[index].name != right[index].name) {
-							facts.changed(id);
-							return;
+				if (!canReuseSnap)
+					break;
+				var prevGen = prevSnap.canonicalGeneratedByModule.get(name);
+				if (state.canonicalGeneratedFunctions.length == 0) {
+					if (prevGen != null) {
+						canReuseSnap = false;
+						break;
+					}
+				} else if (prevGen == null) {
+					canReuseSnap = false;
+					break;
+				} else if (prevGen.length != state.canonicalGeneratedFunctions.length) {
+					canReuseSnap = false;
+					break;
+				} else {
+					var sameGen = true;
+					for (j in 0...prevGen.length)
+						if (prevGen[j] != state.canonicalGeneratedFunctions[j]) {
+							sameGen = false;
+							break;
 						}
-				});
+					if (!sameGen) {
+						var prevGenSet:Map<String, Bool> = [for (genName in prevGen) genName => true];
+						for (genName in state.canonicalGeneratedFunctions)
+							if (!prevGenSet.exists(genName)) {
+								canReuseSnap = false;
+								break;
+							}
+					}
+					if (!canReuseSnap)
+						break;
+				}
 			}
 		}
 
-		var canonicalizedAt = Sys.time() * 1000.0;
-		for (module => lambdaNames in generatedByModule)
-			for (lambdaName in lambdaNames.keys())
-				owners.set(lambdaName, module);
-		// A class without a constructor has its base class's: give it one, so it is typed, tracked and invalidated like any other.
-		// Its signature is its base constructor's, so its signature fact goes through that one.
-		// The functions made from other declarations, which appear and go with them, in a module no edit touched.
-		var derived:Array<String> = [], derivedClasses:Map<String, AstClass> = [], derivedStart = functions.length;
-		for (constructor in ImplicitConstructors.add(classes)) {
-			var qualified = constructor.owner + ".new";
-			derivedClasses.set(constructor.owner, constructor.declaration);
-			functions.push(AstFunctions.withName(constructor.method, qualified));
-			derived.push(qualified);
-			// A struct's memberwise constructor is made from its fields, and exists only while the structs it holds are not
-			// native-layout.
-			var base = constructor.base;
-			facts.setDependencies(facts.id(FactAspect.Signature, qualified), base == null ? [
-				for (owner in [constructor.owner].concat(constructor.held))
-					facts.id(FactAspect.Members, owner)
-			] : [facts.id(FactAspect.Signature, base + ".new")]);
-		}
-		// A class that implements an interface with variables has their hidden accessors (`InterfaceFieldAccessors`): typed, tracked
-		// and invalidated as its own methods. An accessor's signature is the interface variable's, which the class's members name.
-		for (accessor in InterfaceFieldAccessors.add(classes, interfaces)) {
-			var qualified = accessor.owner + "." + accessor.method.name;
-			derivedClasses.set(accessor.owner, accessor.declaration);
-			functions.push(AstFunctions.withName(accessor.method, qualified));
-			owners.set(qualified, owners.get(accessor.owner + ".new"));
-			derived.push(qualified);
-			var dependencies = [facts.id(FactAspect.Members, accessor.owner)];
-			for (iface in accessor.declaration.interfaces)
-				switch iface {
-					case NamedType(name) | AppliedType(name, _):
-						dependencies.push(facts.id(FactAspect.Members, name));
-					default:
+		var derived:Array<String> = [],
+			derivedClasses:Map<String, AstClass> = [],
+			derivedMethodsByClass:Map<String, Array<AstFunction>> = [],
+			derivedByModule:Map<String, Array<String>> = [],
+			derivedStart = 0,
+			defaultCopies:Map<String, String> = [],
+			defaultUnits:Map<String, String> = [],
+			keptClasses:Array<String> = [],
+			implicitInitConstructors:Array<ImplicitInitConstructor> = [],
+			canonicalizedAt = 0.0;
+
+		function recordDerived(className:String, method:AstFunction, qualified:String, ownerMod:Null<String>):Void {
+			var classList = derivedMethodsByClass.get(className);
+			if (classList == null) {
+				classList = [];
+				derivedMethodsByClass.set(className, classList);
+			}
+			classList.push(method);
+			if (ownerMod != null) {
+				var modList = derivedByModule.get(ownerMod);
+				if (modList == null) {
+					modList = [];
+					derivedByModule.set(ownerMod, modList);
 				}
-			facts.setDependencies(facts.id(FactAspect.Signature, qualified), dependencies);
+				modList.push(qualified);
+			}
 		}
-		// A class that implements an interface with default methods has a copy of each it neither declares nor inherits
-		// (`InterfaceDefaults`): typed, tracked and invalidated as its own method. Its signature is the default's, in the class's
-		// terms; its body reads the default's.
-		var defaultCopies:Map<String, String> = [];
-		for (copy in InterfaceDefaults.add(classes, interfaces)) {
-			var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
-			if (source != null)
-				defaultCopies.set(qualified, source.owner + "." + copy.method.name);
-			derivedClasses.set(copy.owner, copy.declaration);
-			functions.push(AstFunctions.withName(copy.method, qualified));
-			owners.set(qualified, owners.get(copy.owner + ".new"));
-			derived.push(qualified);
-			var dependencies = [facts.id(FactAspect.Members, copy.owner)];
-			if (source != null)
-				dependencies.push(facts.id(FactAspect.Shape, source.owner));
-			facts.setDependencies(facts.id(FactAspect.Signature, qualified), dependencies);
+
+		function indexClassMetadata():Void {
+			keptClasses = [];
+			implicitInitConstructors = [];
+			for (classDecl in classes) {
+				if (DemandedBodies.kept(classDecl.metadata))
+					keptClasses.push(classDecl.name);
+				var declaredConstructor = false;
+				for (method in classDecl.methods)
+					if (method.name == "new") {
+						declaredConstructor = true;
+						break;
+					}
+				if (!declaredConstructor && ImplicitConstructors.hasInstanceInitializers(classDecl)) {
+					var constructorName = classDecl.name + ".new";
+					var owner = owners.get(constructorName);
+					if (owner != null)
+						implicitInitConstructors.push({name: constructorName, owner: owner});
+				}
+			}
 		}
-		var defaultUnits:Map<String, String> = [];
-		for (declaration in interfaces)
-			for (method in declaration.methods)
-				if (method.isDefault == true)
-					defaultUnits.set(declaration.name + "." + method.name, interfaceModules.get(declaration.name));
+
+		var canonicalGeneratedByModule:Map<String, Array<String>> = [];
+		if (canReuseSnap && prevSnap != null) {
+			var reuseStartedAt = Sys.time() * 1000.0;
+			functions = prevSnap.functions;
+			programFunctions = prevSnap.programFunctions;
+			typeAliases = prevSnap.typeAliases;
+			enums = prevSnap.enums;
+			abstracts = prevSnap.abstracts;
+			interfaces = prevSnap.interfaces;
+			classes = prevSnap.classes;
+			owners = prevSnap.owners.copy();
+			interfaceModules = prevSnap.interfaceModules;
+			canonicalGeneratedByModule = prevSnap.canonicalGeneratedByModule;
+			generatedByModule = [];
+			for (mod => genNames in canonicalGeneratedByModule)
+				generatedByModule.set(mod, [for (genName in genNames) genName => true]);
+			moduleSlices = prevSnap.moduleSlices;
+			derived = prevSnap.derived;
+			derivedClasses = prevSnap.derivedClasses;
+			derivedMethodsByClass = prevSnap.derivedMethodsByClass;
+			derivedByModule = prevSnap.derivedByModule;
+			derivedStart = prevSnap.derivedStart;
+			defaultCopies = prevSnap.defaultCopies;
+			defaultUnits = prevSnap.defaultUnits;
+			keptClasses = prevSnap.keptClasses;
+			implicitInitConstructors = prevSnap.implicitInitConstructors;
+			for (idx in rebuiltIndices) {
+				var name = names[idx],
+					state = modules.get(name),
+					slice = prevSnap.moduleSlices.get(name);
+				if (state == null || slice == null)
+					continue;
+				if (slice.aliasCount > 0) {
+					if (typeAliases == prevSnap.typeAliases)
+						typeAliases = prevSnap.typeAliases.copy();
+					for (j in 0...slice.aliasCount)
+						typeAliases[slice.aliasStart + j] = state.canonicalAliases[j];
+				}
+				if (slice.enumCount > 0) {
+					if (enums == prevSnap.enums)
+						enums = prevSnap.enums.copy();
+					for (j in 0...slice.enumCount)
+						enums[slice.enumStart + j] = state.canonicalEnums[j];
+				}
+				if (slice.abstractCount > 0) {
+					if (abstracts == prevSnap.abstracts)
+						abstracts = prevSnap.abstracts.copy();
+					for (j in 0...slice.abstractCount)
+						abstracts[slice.abstractStart + j] = state.canonicalAbstracts[j];
+				}
+				if (slice.interfaceCount > 0) {
+					if (interfaces == prevSnap.interfaces)
+						interfaces = prevSnap.interfaces.copy();
+					for (j in 0...slice.interfaceCount)
+						interfaces[slice.interfaceStart + j] = state.canonicalInterfaces[j];
+				}
+				if (slice.classCount > 0) {
+					if (classes == prevSnap.classes)
+						classes = prevSnap.classes.copy();
+					for (j in 0...slice.classCount) {
+						var cls = state.canonicalClasses[j];
+						var extra = prevSnap.derivedMethodsByClass.get(cls.name);
+						if (extra != null) {
+							cls = InterfaceFieldAccessors.withMethods(cls, extra);
+							if (derivedClasses == prevSnap.derivedClasses)
+								derivedClasses = prevSnap.derivedClasses.copy();
+							derivedClasses.set(cls.name, cls);
+						}
+						classes[slice.classStart + j] = cls;
+					}
+				}
+				if (slice.fnCount > 0) {
+					if (functions == prevSnap.functions)
+						functions = prevSnap.functions.copy();
+					for (j in 0...slice.fnCount)
+						functions[slice.fnStart + j] = state.canonicalAllFunctions[j];
+				}
+				if (slice.programFnCount > 0) {
+					if (programFunctions == prevSnap.programFunctions)
+						programFunctions = prevSnap.programFunctions.copy();
+					for (j in 0...slice.programFnCount)
+						programFunctions[slice.programFnStart + j] = state.canonicalProgramFunctions[j];
+				}
+			}
+			var nowMs = Sys.time() * 1000.0;
+			contributionReuseMs += nowMs - reuseStartedAt;
+			canonicalizedAt = nowMs;
+		} else {
+			collectContributions();
+
+			// A newly matching typedef can change a structural codec even when its caller never names the typedef.
+			var previousSemantic = context.state.semanticProgram;
+			if (previousSemantic != null && !previousSemantic.isLazy) {
+				var previousAliases = previousSemantic.program.aliases;
+				var sameAliases = previousAliases.length == typeAliases.length;
+				if (sameAliases)
+					for (index in 0...typeAliases.length)
+						if (previousAliases[index] != typeAliases[index]) {
+							sameAliases = false;
+							break;
+						}
+				if (!sameAliases) {
+					var before:Null<Map<String, Array<AstTypeAlias>>> = null;
+					var after:Null<Map<String, Array<AstTypeAlias>>> = null;
+					facts.forEach(FactAspect.WireAliases, (id, key) -> {
+						before = before ?? compiler.types.DeclarationIndex.indexWireAliases(previousAliases);
+						after = after ?? compiler.types.DeclarationIndex.indexWireAliases(typeAliases);
+						var left = before.get(key) ?? [], right = after.get(key) ?? [];
+						if (left.length != right.length) {
+							facts.changed(id);
+							return;
+						}
+						for (index in 0...right.length)
+							if (left[index].name != right[index].name) {
+								facts.changed(id);
+								return;
+							}
+					});
+				}
+			}
+
+			canonicalizedAt = Sys.time() * 1000.0;
+			for (module => lambdaNames in generatedByModule) {
+				var list:Array<String> = [];
+				for (lambdaName in lambdaNames.keys()) {
+					owners.set(lambdaName, module);
+					list.push(lambdaName);
+				}
+				canonicalGeneratedByModule.set(module, list);
+			}
+			// A class without a constructor has its base class's: give it one, so it is typed, tracked and invalidated like any other.
+			// Its signature is its base constructor's, so its signature fact goes through that one.
+			// The functions made from other declarations, which appear and go with them, in a module no edit touched.
+			derivedStart = functions.length;
+			for (constructor in ImplicitConstructors.add(classes)) {
+				var qualified = constructor.owner + ".new";
+				derivedClasses.set(constructor.owner, constructor.declaration);
+				functions.push(AstFunctions.withName(constructor.method, qualified));
+				derived.push(qualified);
+				recordDerived(constructor.owner, constructor.method, qualified, owners.get(qualified));
+				// A struct's memberwise constructor is made from its fields, and exists only while the structs it holds are not
+				// native-layout.
+				var base = constructor.base;
+				facts.setDependencies(facts.id(FactAspect.Signature, qualified), base == null ? [
+					for (owner in [constructor.owner].concat(constructor.held))
+						facts.id(FactAspect.Members, owner)
+				] : [facts.id(FactAspect.Signature, base + ".new")]);
+			}
+			// A class that implements an interface with variables has their hidden accessors (`InterfaceFieldAccessors`): typed, tracked
+			// and invalidated as its own methods. An accessor's signature is the interface variable's, which the class's members name.
+			for (accessor in InterfaceFieldAccessors.add(classes, interfaces)) {
+				var qualified = accessor.owner + "." + accessor.method.name;
+				var ownerMod = owners.get(accessor.owner + ".new");
+				derivedClasses.set(accessor.owner, accessor.declaration);
+				functions.push(AstFunctions.withName(accessor.method, qualified));
+				owners.set(qualified, ownerMod);
+				derived.push(qualified);
+				recordDerived(accessor.owner, accessor.method, qualified, ownerMod);
+				var dependencies = [facts.id(FactAspect.Members, accessor.owner)];
+				for (iface in accessor.declaration.interfaces)
+					switch iface {
+						case NamedType(name) | AppliedType(name, _):
+							dependencies.push(facts.id(FactAspect.Members, name));
+						default:
+					}
+				facts.setDependencies(facts.id(FactAspect.Signature, qualified), dependencies);
+			}
+			// A class that implements an interface with default methods has a copy of each it neither declares nor inherits
+			// (`InterfaceDefaults`): typed, tracked and invalidated as its own method. Its signature is the default's, in the class's
+			// terms; its body reads the default's.
+			for (copy in InterfaceDefaults.add(classes, interfaces)) {
+				var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
+				if (source != null)
+					defaultCopies.set(qualified, source.owner + "." + copy.method.name);
+				var ownerMod = owners.get(copy.owner + ".new");
+				derivedClasses.set(copy.owner, copy.declaration);
+				functions.push(AstFunctions.withName(copy.method, qualified));
+				owners.set(qualified, ownerMod);
+				derived.push(qualified);
+				recordDerived(copy.owner, copy.method, qualified, ownerMod);
+				var dependencies = [facts.id(FactAspect.Members, copy.owner)];
+				if (source != null)
+					dependencies.push(facts.id(FactAspect.Shape, source.owner));
+				facts.setDependencies(facts.id(FactAspect.Signature, qualified), dependencies);
+			}
+			for (declaration in interfaces)
+				for (method in declaration.methods)
+					if (method.isDefault == true)
+						defaultUnits.set(declaration.name + "." + method.name, interfaceModules.get(declaration.name));
+			indexClassMetadata();
+		}
 
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
@@ -825,39 +1135,48 @@ class SemanticAssembly {
 		// Rehydrated modules can retain field initializer fingerprints without
 		// retaining the generated constructor body. Treat that missing body as
 		// invalidated so normal typing and publication rebuild it.
-		for (classDecl in classes) {
-			var declaredConstructor = false;
-			for (method in classDecl.methods)
-				if (method.name == "new") {
-					declaredConstructor = true;
-					break;
-				}
-			if (declaredConstructor || !ImplicitConstructors.hasInstanceInitializers(classDecl))
+		for (entry in implicitInitConstructors) {
+			var state = modules.get(entry.owner);
+			if (state == null || state.units.hasIr(entry.name))
 				continue;
-			var constructorName = classDecl.name + ".new";
-			var owner = owners.get(constructorName);
-			var state = owner == null ? null : modules.get(owner);
-			if (state == null || state.units.hasIr(constructorName))
-				continue;
-			invalidate(invalid, invalidationReasons, constructorName, SourceRevision, owner);
+			invalidate(invalid, invalidationReasons, entry.name, SourceRevision, entry.owner);
 		}
 		// A call may resolve to a static extension without its body naming it (`text.trim()` after `using StringTools`). When the
 		// extensions a module's code sees change, every body of the module is typed again.
 		var changedExtensionModules:Null<Map<String, Bool>> = null;
-		for (moduleName in names) {
-			var moduleState = modules.get(moduleName);
-			if (moduleState == null)
-				continue;
-			var key = staticExtensions.keyOfModule(moduleName);
-			if (moduleState.staticExtensionKey == key)
-				continue;
-			if (moduleState.staticExtensionKey != "")
-				reachMayDrop = true;
-			context.state.writableState(moduleName, rollbackModules).staticExtensionKey = key;
-			if (!initialBuild || recordInvalidations) {
-				if (changedExtensionModules == null)
-					changedExtensionModules = [];
-				changedExtensionModules.set(moduleName, true);
+		if (canReuseSnap && prevSnap != null && prevSnap.staticExtensions == staticExtensions) {
+			for (idx in rebuiltIndices) {
+				var moduleName = names[idx], moduleState = modules.get(moduleName);
+				if (moduleState == null)
+					continue;
+				var key = staticExtensions.keyOfModule(moduleName);
+				if (moduleState.staticExtensionKey == key)
+					continue;
+				if (moduleState.staticExtensionKey != "")
+					reachMayDrop = true;
+				context.state.writableState(moduleName, rollbackModules).staticExtensionKey = key;
+				if (!initialBuild || recordInvalidations) {
+					if (changedExtensionModules == null)
+						changedExtensionModules = [];
+					changedExtensionModules.set(moduleName, true);
+				}
+			}
+		} else {
+			for (moduleName in names) {
+				var moduleState = modules.get(moduleName);
+				if (moduleState == null)
+					continue;
+				var key = staticExtensions.keyOfModule(moduleName);
+				if (moduleState.staticExtensionKey == key)
+					continue;
+				if (moduleState.staticExtensionKey != "")
+					reachMayDrop = true;
+				context.state.writableState(moduleName, rollbackModules).staticExtensionKey = key;
+				if (!initialBuild || recordInvalidations) {
+					if (changedExtensionModules == null)
+						changedExtensionModules = [];
+					changedExtensionModules.set(moduleName, true);
+				}
 			}
 		}
 		if (changedExtensionModules != null)
@@ -885,16 +1204,27 @@ class SemanticAssembly {
 			// changes meaning, or its source revision changes, refresh every function in
 			// that module without reporting the unchanged functions as invalidated.
 			if (!Maps.isEmpty(invalidModules))
-				for (fn in functions) {
-					var owner = owners.get(fn.name);
-					if (owner != null && invalidModules.exists(owner) && !invalid.exists(fn.name)) {
-						// The refresh exists to rebuild a module's semantic index, which only editor services read. Without one, a
-						// function that was typed and lowered from this revision of its module's source has nothing to redo: its
-						// body, spans and dependencies are unchanged (anything that did change is invalid by another reason).
-						if (!refreshUnchangedModules && typedAtCurrentRevision(modules.get(owner), fn.name))
-							continue;
-						invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
-					}
+				for (owner in invalidModules.keys()) {
+					var state = modules.get(owner);
+					if (state == null)
+						continue;
+					for (fn in state.canonicalAllFunctions)
+						if (!invalid.exists(fn.name)) {
+							// The refresh exists to rebuild a module's semantic index, which only editor services read. Without one, a
+							// function that was typed and lowered from this revision of its module's source has nothing to redo: its
+							// body, spans and dependencies are unchanged (anything that did change is invalid by another reason).
+							if (!refreshUnchangedModules && typedAtCurrentRevision(state, fn.name))
+								continue;
+							invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
+						}
+					var ownedDerived = derivedByModule.get(owner);
+					if (ownedDerived != null)
+						for (name in ownedDerived)
+							if (!invalid.exists(name)) {
+								if (!refreshUnchangedModules && typedAtCurrentRevision(state, name))
+									continue;
+								invalidate(invalid, invalidationReasons, name, ModuleSemanticSnapshot, owner);
+							}
 				}
 		}
 		session.lastBuildModuleOrder = names.copy();
@@ -924,12 +1254,13 @@ class SemanticAssembly {
 			return state != null && state.units.typedBody(name);
 		}
 		var retainScanned = context.options.keepSession || context.options.checkReuse;
+		var settledWarm = canReuseSnap && prevSnap != null && !initialBuild && prevSnap.demandRoots == demandRoots;
 		var changedKept = [for (name in invalid.keys()) if (kept(name)) name],
 			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
 				programNames,
 				entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
 				invalidModules,
-				false, null, retainScanned);
+				false, null, retainScanned, settledWarm, keptClasses, derivedByModule);
 		var roots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
 		if (roots != session.demandRoots) {
 			reachMayDrop = reachMayDrop || session.demandRoots != "";
@@ -960,34 +1291,47 @@ class SemanticAssembly {
 				materializeAllEager();
 				stayLazy = false;
 				collectContributions();
-				for (module => lambdaNames in generatedByModule)
-					for (lambdaName in lambdaNames.keys())
+				canonicalGeneratedByModule = [];
+				for (module => lambdaNames in generatedByModule) {
+					var list:Array<String> = [];
+					for (lambdaName in lambdaNames.keys()) {
 						owners.set(lambdaName, module);
+						list.push(lambdaName);
+					}
+					canonicalGeneratedByModule.set(module, list);
+				}
 				derived = [];
 				derivedClasses = [];
+				derivedMethodsByClass = [];
+				derivedByModule = [];
 				derivedStart = functions.length;
 				for (constructor in ImplicitConstructors.add(classes)) {
 					var qualified = constructor.owner + ".new";
 					derivedClasses.set(constructor.owner, constructor.declaration);
 					functions.push(AstFunctions.withName(constructor.method, qualified));
 					derived.push(qualified);
+					recordDerived(constructor.owner, constructor.method, qualified, owners.get(qualified));
 				}
 				for (accessor in InterfaceFieldAccessors.add(classes, interfaces)) {
 					var qualified = accessor.owner + "." + accessor.method.name;
+					var ownerMod = owners.get(accessor.owner + ".new");
 					derivedClasses.set(accessor.owner, accessor.declaration);
 					functions.push(AstFunctions.withName(accessor.method, qualified));
-					owners.set(qualified, owners.get(accessor.owner + ".new"));
+					owners.set(qualified, ownerMod);
 					derived.push(qualified);
+					recordDerived(accessor.owner, accessor.method, qualified, ownerMod);
 				}
 				defaultCopies = [];
 				for (copy in InterfaceDefaults.add(classes, interfaces)) {
 					var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
 					if (source != null)
 						defaultCopies.set(qualified, source.owner + "." + copy.method.name);
+					var ownerMod = owners.get(copy.owner + ".new");
 					derivedClasses.set(copy.owner, copy.declaration);
 					functions.push(AstFunctions.withName(copy.method, qualified));
-					owners.set(qualified, owners.get(copy.owner + ".new"));
+					owners.set(qualified, ownerMod);
 					derived.push(qualified);
+					recordDerived(copy.owner, copy.method, qualified, ownerMod);
 				}
 				defaultUnits = [];
 				for (declaration in interfaces)
@@ -995,6 +1339,7 @@ class SemanticAssembly {
 						if (method.isDefault == true)
 							defaultUnits.set(declaration.name + "." + method.name,
 								interfaceModules.get(declaration.name));
+				indexClassMetadata();
 				purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
 				canonicalProgram = {
 					packageName: null,
@@ -1232,6 +1577,37 @@ class SemanticAssembly {
 					materializeLazyModule(semantic, mod);
 			};
 		}
+		if (context.options.keepSession && !stayLazy) {
+			session.assemblySnapshot = {
+				builtAt: facts.revision,
+				entryModule: entryModule,
+				aliasRevision: aliasRevision,
+				moduleOrder: session.lastBuildModuleOrder,
+				demandRoots: roots,
+				staticExtensions: staticExtensions,
+				moduleSlices: moduleSlices,
+				functions: functions,
+				programFunctions: programFunctions,
+				typeAliases: typeAliases,
+				enums: enums,
+				abstracts: abstracts,
+				interfaces: interfaces,
+				classes: classes,
+				owners: canReuseSnap && prevSnap != null ? prevSnap.owners : owners.copy(),
+				interfaceModules: interfaceModules,
+				canonicalGeneratedByModule: canonicalGeneratedByModule,
+				derived: derived,
+				derivedClasses: derivedClasses,
+				derivedMethodsByClass: derivedMethodsByClass,
+				derivedByModule: derivedByModule,
+				derivedStart: derivedStart,
+				defaultCopies: defaultCopies,
+				defaultUnits: defaultUnits,
+				keptClasses: keptClasses,
+				implicitInitConstructors: implicitInitConstructors
+			};
+		} else
+			session.assemblySnapshot = null;
 		var invalidatedAt = Sys.time() * 1000.0;
 		return {
 			canonicalProgram: canonicalProgram,

@@ -66,6 +66,18 @@ class SessionState {
 	public var semanticProgram:Null<SemanticProgram> = null;
 
 	/**
+	 * The last committed non-lazy build's assembled declarations, owners and derived methods (`SemanticAssembly`): reused on
+	 * warm body-only edits by patching only the rebuilt module(s) instead of sweeping all modules.
+	 */
+	public var assemblySnapshot:Null<compiler.semantic.SemanticAssembly.AssemblySnapshot> = null;
+
+	/**
+	 * Incremental cache for `FrontendTypingPhase.retainedFromPrevious`: per-module retention/helper summaries and reference-counted
+	 * root retained generated types, refreshed only for modules whose state changed.
+	 */
+	public var retentionCache:Null<FrontendTypingPhase.RetentionCache> = null;
+
+	/**
 	 * The facts' revision `semanticProgram` was made at: a build reuses it while no declaration changed since
 	 * (`DeclarationFacts.declarationsChangedAt`).
 	 */
@@ -308,6 +320,8 @@ class SessionState {
 		lastProgramFacts = null;
 		typedDeclarations = null;
 		semanticProgram = null;
+		assemblySnapshot = null;
+		retentionCache = null;
 		purity.clear();
 		inlineCache = new IrInlineCache();
 		stageMemos.clear();
@@ -393,6 +407,7 @@ class SessionState {
 	 * canonical declarations. Changes the modules and those kinds in place, as `releaseRetained` does.
 	 */
 	public function releaseSyntax():Void {
+		assemblySnapshot = null;
 		declarationKeys.clear();
 		moduleNames.clear();
 		programNames.clear();
@@ -408,6 +423,8 @@ class SessionState {
 	 * the IR tables, with the facts the typed units' reads name. Changes the modules in place, as `releaseRetained` does.
 	 */
 	public function releaseIncrementalRecords():Void {
+		assemblySnapshot = null;
+		retentionCache = null;
 		declarationFacts.clear();
 		programUnits = null;
 		purity.clear();
@@ -541,6 +558,8 @@ class SessionState {
 		result.lifetimeGroups = lifetimeGroups;
 		result.typedDeclarations = typedDeclarations;
 		result.semanticProgram = semanticProgram;
+		result.assemblySnapshot = assemblySnapshot;
+		result.retentionCache = retentionCache;
 		result.semanticProgramAt = semanticProgramAt;
 		result.unitsCheckedAt = unitsCheckedAt;
 		result.unitsCheckedIn = unitsCheckedIn;

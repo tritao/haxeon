@@ -33,6 +33,67 @@ private typedef SourceLineIndex = {
 	final byText:Map<String, Array<Int>>;
 }
 
+private typedef RetentionHelperEntry = {
+	final name:String;
+	final fn:compiler.types.TypedAst.TypedFunction;
+}
+
+private typedef ModuleRetentionSummary = {
+	final helpers:Array<RetentionHelperEntry>;
+	final rootEntries:Array<RetentionEntry>;
+	final ownerKeys:Array<String>;
+	final enumKeys:Array<String>;
+	final specKeys:Array<String>;
+	final rootClasses:Array<String>;
+	final rootEnums:Array<String>;
+	final specUnitIds:Array<Int>;
+	final rootSpecs:Array<Int>;
+}
+
+/**
+ * Incremental cache for `FrontendTypingPhase.retainedFromPrevious`: holds per-module helper/retention summaries and
+ * reference-counted root retained generated types across warm builds, refreshing only modules whose `ModuleState` changed.
+ */
+class RetentionCache {
+	public var declarations:compiler.types.TypedDeclarations;
+	public final declarationsChangedAt:Int;
+	public final moduleOrder:Array<String>;
+	public final inBuild:Map<String, Bool>;
+	public var specializedClasses:Array<compiler.types.TypedAst.TypedClass>;
+	public final known:Map<String, Bool>;
+	public final knownCount:Int;
+	public final knownEnums:Map<String, Bool>;
+	public final knownEnumCount:Int;
+	public final enumsByHash:Map<String, String>;
+	public var factsResultLimit:Int;
+	public final moduleStates:Map<String, ModuleState> = [];
+	public final summaries:Map<String, ModuleRetentionSummary> = [];
+	public final allHelpers:Map<String, compiler.types.TypedAst.TypedFunction> = [];
+	public final rootClassCounts:Map<String, Int> = [];
+	public final rootEnumCounts:Map<String, Int> = [];
+	public final rootSpecCounts:Map<Int, Int> = [];
+	public final membersByOwner:Map<String, Map<String, Array<RetentionEntry>>> = [];
+	public final membersByEnum:Map<String, Map<String, Array<RetentionEntry>>> = [];
+	public final membersBySpecialization:Map<String, Map<String, Array<RetentionEntry>>> = [];
+
+	public function new(declarations:compiler.types.TypedDeclarations, declarationsChangedAt:Int,
+			moduleOrder:Array<String>, inBuild:Map<String, Bool>,
+			specializedClasses:Array<compiler.types.TypedAst.TypedClass>, known:Map<String, Bool>, knownCount:Int,
+			knownEnums:Map<String, Bool>, knownEnumCount:Int, enumsByHash:Map<String, String>, factsResultLimit:Int) {
+		this.declarations = declarations;
+		this.declarationsChangedAt = declarationsChangedAt;
+		this.moduleOrder = moduleOrder;
+		this.inBuild = inBuild;
+		this.specializedClasses = specializedClasses;
+		this.known = known;
+		this.knownCount = knownCount;
+		this.knownEnums = knownEnums;
+		this.knownEnumCount = knownEnumCount;
+		this.enumsByHash = enumsByHash;
+		this.factsResultLimit = factsResultLimit;
+	}
+}
+
 /**
  * Typing phase of the frontend: semantic analysis reuse and lazy/settled store restoration,
  * program typing, retained generated types from previous builds, tolerated diagnostics relocation,
@@ -879,7 +940,10 @@ class FrontendTypingPhase {
 	 * kept from the last build (`SemanticProgram.replaceBodies`) keeps the bodies its interfaces had.
 	 */
 	static function selectedDefaults(build:FrontendBuild):Array<compiler.types.typing.ProgramTyper.SelectedDefault> {
-		var assembly = build.semanticAssembly, result:Array<compiler.types.typing.ProgramTyper.SelectedDefault> = [];
+		var assembly = build.semanticAssembly;
+		if (Maps.isEmpty(assembly.defaultUnits))
+			return [];
+		var result:Array<compiler.types.typing.ProgramTyper.SelectedDefault> = [];
 		for (declaration in assembly.canonicalProgram.interfaces)
 			for (method in declaration.methods)
 				if (method.isDefault == true && assembly.selected.exists(declaration.name + "." + method.name))
@@ -992,14 +1056,19 @@ class FrontendTypingPhase {
 	 */
 	static function retainedFromPrevious(context:CompilationContext, modules:Array<String>, selected:Map<String, Bool>,
 			invalidated:Map<String, Bool>, owners:Map<String, String>, lowerToIr:Bool):Null<RetainedFromPrevious> {
-		var result:Map<String, Bool> = [],
-			retainedEnums:Map<String, Bool> = [],
-			previous = context.state.typedDeclarations;
+		var previous = context.state.typedDeclarations;
 		if (previous == null)
 			return null;
+		var facts = context.state.declarationFacts;
+		if (lowerToIr && context.options.keepSession) {
+			var cached = retainedFromPreviousCached(context, previous, modules, selected, invalidated, owners, facts);
+			if (cached != null)
+				return cached;
+		}
+		var result:Map<String, Bool> = [],
+			retainedEnums:Map<String, Bool> = [];
 		// As pruning keeps them (`pruneModule`): not typed again, and neither the helper nor its origin invalidated.
-		var helpers:Map<String, compiler.types.TypedAst.TypedFunction> = [],
-			facts = context.state.declarationFacts;
+		var helpers:Map<String, compiler.types.TypedAst.TypedFunction> = [];
 		for (module in modules) {
 			var state = context.state.modules.get(module);
 			if (state != null)
@@ -1194,6 +1263,562 @@ class FrontendTypingPhase {
 	}
 
 	/**
+	 * Incremental version of `retainedFromPrevious` for warm sessions: caches per-module helper/retention summaries and
+	 * reference-counted root retained types on `SessionState.retentionCache`, refreshing only modules whose `ModuleState`
+	 * changed since the cache was last updated. Returns null if an excluded unit's owning module cannot be resolved.
+	 */
+	static function retainedFromPreviousCached(context:CompilationContext, previous:compiler.types.TypedDeclarations,
+			modules:Array<String>, selected:Map<String, Bool>, invalidated:Map<String, Bool>,
+			owners:Map<String, String>, facts:compiler.semantic.DeclarationFacts):Null<RetainedFromPrevious> {
+		var session = context.state,
+			cache = session.retentionCache,
+			unitAspect = compiler.semantic.DeclarationFacts.FactAspect.Unit;
+		function resolveExcludedModules():Null<Map<String, Bool>> {
+			var excluded:Map<String, Bool> = [];
+			function mark(name:String):Bool {
+				var mod = owners.get(name);
+				if (mod == null) {
+					var id = facts.existing(unitAspect, name);
+					var rec = id >= 0 ? facts.unitRecord(id) : null;
+					if (rec != null)
+						mod = rec.module;
+				}
+				if (mod == null)
+					mod = FrontendCompilation.initializerModule(name, owners);
+				if (mod == null)
+					return false;
+				excluded.set(mod, true);
+				return true;
+			}
+			for (name in selected.keys())
+				if (!mark(name))
+					return null;
+			for (name in invalidated.keys())
+				if (!mark(name))
+					return null;
+			return excluded;
+		}
+		var excludedModules = resolveExcludedModules();
+		if (excludedModules == null)
+			return null;
+
+		function incStr(table:Map<String, Int>, key:String):Void {
+			var current = table.get(key);
+			table.set(key, current == null ? 1 : current + 1);
+		}
+		function decStr(table:Map<String, Int>, key:String):Void {
+			var current = table.get(key);
+			if (current == null || current <= 1)
+				table.remove(key);
+			else
+				table.set(key, current - 1);
+		}
+		function incInt(table:Map<Int, Int>, key:Int):Void {
+			var current = table.get(key);
+			table.set(key, current == null ? 1 : current + 1);
+		}
+		function decInt(table:Map<Int, Int>, key:Int):Void {
+			var current = table.get(key);
+			if (current == null || current <= 1)
+				table.remove(key);
+			else
+				table.set(key, current - 1);
+		}
+		function addModMember(table:Map<String, Map<String, Array<RetentionEntry>>>, key:String, module:String,
+				entry:RetentionEntry, addedKeys:Array<String>, seenKeys:Map<String, Bool>):Void {
+			var byMod = table.get(key);
+			if (byMod == null) {
+				byMod = [];
+				table.set(key, byMod);
+			}
+			var list = byMod.get(module);
+			if (list == null) {
+				list = [];
+				byMod.set(module, list);
+			}
+			list.push(entry);
+			if (!seenKeys.exists(key)) {
+				seenKeys.set(key, true);
+				addedKeys.push(key);
+			}
+		}
+		function removeModSummary(target:RetentionCache, module:String):Void {
+			var old = target.summaries.get(module);
+			if (old == null)
+				return;
+			target.summaries.remove(module);
+			for (h in old.helpers)
+				target.allHelpers.remove(h.name);
+			for (key in old.ownerKeys) {
+				var byMod = target.membersByOwner.get(key);
+				if (byMod != null) {
+					byMod.remove(module);
+					if (Maps.isEmpty(byMod))
+						target.membersByOwner.remove(key);
+				}
+			}
+			for (key in old.enumKeys) {
+				var byMod = target.membersByEnum.get(key);
+				if (byMod != null) {
+					byMod.remove(module);
+					if (Maps.isEmpty(byMod))
+						target.membersByEnum.remove(key);
+				}
+			}
+			for (key in old.specKeys) {
+				var byMod = target.membersBySpecialization.get(key);
+				if (byMod != null) {
+					byMod.remove(module);
+					if (Maps.isEmpty(byMod))
+						target.membersBySpecialization.remove(key);
+				}
+			}
+			for (c in old.rootClasses)
+				decStr(target.rootClassCounts, c);
+			for (e in old.rootEnums)
+				decStr(target.rootEnumCounts, e);
+			for (s in old.rootSpecs)
+				decInt(target.rootSpecCounts, s);
+		}
+		function indexModule(target:RetentionCache, module:String, state:ModuleState,
+				candidateSpecIds:Null<Array<Int>>, hasKnown:Bool):Void {
+			var modHelpers:Array<RetentionHelperEntry> = [];
+			for (name in ModuleFunctionEdges.madeHelpers(state).keys()) {
+				var fn = state.units.typed(name);
+				if (fn != null) {
+					var record = facts.unitRecord(facts.existing(unitAspect, name));
+					if (record != null && record.standalone) {
+						modHelpers.push({name: name, fn: fn});
+						target.allHelpers.set(name, fn);
+					}
+				}
+			}
+			var rootEntries:Array<RetentionEntry> = [],
+				ownerKeys:Array<String> = [],
+				enumKeys:Array<String> = [],
+				specKeys:Array<String> = [],
+				seenOwner:Map<String, Bool> = [],
+				seenEnum:Map<String, Bool> = [],
+				seenSpec:Map<String, Bool> = [],
+				rootClasses:Array<String> = [],
+				seenRootClass:Map<String, Bool> = [],
+				rootEnums:Array<String> = [],
+				seenRootEnum:Map<String, Bool> = [],
+				specUnitIds:Array<Int> = [],
+				rootSpecs:Array<Int> = [],
+				seenRootSpec:Map<Int, Bool> = [];
+			if (hasKnown) {
+				for (_ => entry in ModuleFunctionEdges.retention(state, session.unitIrFacts)) {
+					var helperOf = entry.enumHash == null ? null : target.enumsByHash.get(entry.enumHash);
+					if (entry.owner != null)
+						addModMember(target.membersByOwner, entry.owner, module, entry, ownerKeys, seenOwner);
+					else if (helperOf != null)
+						addModMember(target.membersByEnum, helperOf, module, entry, enumKeys, seenEnum);
+					else if (entry.specialization != null)
+						addModMember(target.membersBySpecialization, entry.specialization, module, entry, specKeys,
+							seenSpec);
+					else {
+						var mentions = entry.mentions;
+						if (mentions != null) {
+							rootEntries.push(entry);
+							for (cls in mentions.classes)
+								if (target.known.exists(cls) && !seenRootClass.exists(cls)) {
+									seenRootClass.set(cls, true);
+									rootClasses.push(cls);
+									incStr(target.rootClassCounts, cls);
+								}
+							for (en in mentions.enums)
+								if (target.knownEnums.exists(en) && !seenRootEnum.exists(en)) {
+									seenRootEnum.set(en, true);
+									rootEnums.push(en);
+									incStr(target.rootEnumCounts, en);
+								}
+						}
+					}
+				}
+				if (candidateSpecIds != null) {
+					var seenId:Map<Int, Bool> = [];
+					for (id in candidateSpecIds) {
+						if (id < 0 || seenId.exists(id))
+							continue;
+						seenId.set(id, true);
+						var record = facts.unitRecord(id);
+						if (record == null || record.specializations == null || record.module != module)
+							continue;
+						var unit = facts.name(id), fn = state.units.typed(unit);
+						if (compiler.semantic.GeneratedNames.isOwnerSpecialization(unit)
+							|| fn != null && (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
+							|| fn.originKind == null && !owners.exists(unit)))
+							continue;
+						specUnitIds.push(id);
+						for (factId in record.specializations)
+							if (!seenRootSpec.exists(factId)) {
+								seenRootSpec.set(factId, true);
+								rootSpecs.push(factId);
+								incInt(target.rootSpecCounts, factId);
+							}
+					}
+				}
+			}
+			target.moduleStates.set(module, state);
+			if (modHelpers.length > 0 || rootEntries.length > 0 || ownerKeys.length > 0 || enumKeys.length > 0
+				|| specKeys.length > 0 || specUnitIds.length > 0)
+				target.summaries.set(module, {
+					helpers: modHelpers,
+					rootEntries: rootEntries,
+					ownerKeys: ownerKeys,
+					enumKeys: enumKeys,
+					specKeys: specKeys,
+					rootClasses: rootClasses,
+					rootEnums: rootEnums,
+					specUnitIds: specUnitIds,
+					rootSpecs: rootSpecs
+				});
+		}
+
+		var needRebuild = cache == null
+			|| cache.declarationsChangedAt != facts.declarationsChangedAt
+			|| !SessionState.sameDependencies(cache.moduleOrder, modules);
+		if (!needRebuild && cache != null && cache.declarations != previous) {
+			var knownCount = 0, nextSpecialized:Array<compiler.types.TypedAst.TypedClass> = [];
+			for (entry in previous.classes)
+				if (entry.specializationOrigin != null) {
+					if (!cache.known.exists(entry.name)) {
+						needRebuild = true;
+						break;
+					}
+					knownCount++;
+					nextSpecialized.push(entry);
+				} else if (ModuleFunctionEdges.generatedTypeName(entry.name)) {
+					if (!cache.known.exists(entry.name)) {
+						needRebuild = true;
+						break;
+					}
+					knownCount++;
+				}
+			if (!needRebuild && knownCount != cache.knownCount)
+				needRebuild = true;
+			if (!needRebuild) {
+				var enumCount = 0;
+				for (entry in previous.enums)
+					if (entry.specializationOrigin != null) {
+						if (!cache.knownEnums.exists(entry.name)) {
+							needRebuild = true;
+							break;
+						}
+						enumCount++;
+					}
+				if (!needRebuild && enumCount != cache.knownEnumCount)
+					needRebuild = true;
+			}
+			if (!needRebuild) {
+				cache.declarations = previous;
+				cache.specializedClasses = nextSpecialized;
+			}
+		}
+		var activeCache:RetentionCache;
+		if (needRebuild || cache == null) {
+			var specializedClasses:Array<compiler.types.TypedAst.TypedClass> = [],
+				known:Map<String, Bool> = [],
+				knownCount = 0,
+				knownEnums:Map<String, Bool> = [],
+				knownEnumCount = 0,
+				enumsByHash:Map<String, String> = [];
+			for (entry in previous.classes) {
+				if (entry.specializationOrigin != null) {
+					specializedClasses.push(entry);
+					if (!known.exists(entry.name)) {
+						known.set(entry.name, true);
+						knownCount++;
+					}
+				} else if (ModuleFunctionEdges.generatedTypeName(entry.name)) {
+					if (!known.exists(entry.name)) {
+						known.set(entry.name, true);
+						knownCount++;
+					}
+				}
+			}
+			for (entry in previous.enums)
+				if (entry.specializationOrigin != null) {
+					if (!knownEnums.exists(entry.name)) {
+						knownEnums.set(entry.name, true);
+						knownEnumCount++;
+					}
+					var hash = EnumRuntimeType.specializationHash(entry.name);
+					if (hash != null)
+						enumsByHash.set(hash, entry.name);
+				}
+			var hasKnown = !Maps.isEmpty(known) || !Maps.isEmpty(knownEnums);
+			var inBuild:Map<String, Bool> = [for (module in modules) module => true];
+			var next = new RetentionCache(previous, facts.declarationsChangedAt, modules.copy(), inBuild,
+				specializedClasses, known, knownCount, knownEnums, knownEnumCount, enumsByHash, facts.resultLimit);
+			var initialSpecIds:Map<String, Array<Int>> = [];
+			if (hasKnown)
+				for (id in 0...facts.resultLimit) {
+					var record = facts.unitRecord(id);
+					if (record == null || record.specializations == null || !inBuild.exists(record.module))
+						continue;
+					var list = initialSpecIds.get(record.module);
+					if (list == null) {
+						list = [];
+						initialSpecIds.set(record.module, list);
+					}
+					list.push(id);
+				}
+			for (module in modules) {
+				var state = session.modules.get(module);
+				if (state != null)
+					indexModule(next, module, state, initialSpecIds.get(module), hasKnown);
+			}
+			activeCache = next;
+			session.retentionCache = activeCache;
+		} else {
+			activeCache = cache;
+			var hasKnown = !Maps.isEmpty(activeCache.known) || !Maps.isEmpty(activeCache.knownEnums);
+			var dirtyStateModules:Map<String, Bool> = [];
+			var newSpecIdsByMod:Null<Map<String, Array<Int>>> = null;
+			if (hasKnown && facts.resultLimit > activeCache.factsResultLimit) {
+				for (id in activeCache.factsResultLimit...facts.resultLimit) {
+					var record = facts.unitRecord(id);
+					if (record == null || record.specializations == null || !activeCache.inBuild.exists(record.module))
+						continue;
+					dirtyStateModules.set(record.module, true);
+					if (newSpecIdsByMod == null)
+						newSpecIdsByMod = [];
+					var list = newSpecIdsByMod.get(record.module);
+					if (list == null) {
+						list = [];
+						newSpecIdsByMod.set(record.module, list);
+					}
+					list.push(id);
+				}
+			}
+			activeCache.factsResultLimit = facts.resultLimit;
+			for (module in modules) {
+				var state = session.modules.get(module);
+				if (state != activeCache.moduleStates.get(module))
+					dirtyStateModules.set(module, true);
+			}
+			for (module in dirtyStateModules.keys()) {
+				var oldSummary = activeCache.summaries.get(module);
+				var candidateIds:Null<Array<Int>> = null;
+				if (hasKnown) {
+					candidateIds = oldSummary == null ? [] : oldSummary.specUnitIds.copy();
+					var extra = newSpecIdsByMod == null ? null : newSpecIdsByMod.get(module);
+					if (extra != null)
+						for (id in extra)
+							candidateIds.push(id);
+					var state = session.modules.get(module);
+					if (state != null) {
+						for (unitName in state.units.all.keys()) {
+							var id = facts.existing(unitAspect, unitName);
+							if (id >= 0)
+								candidateIds.push(id);
+						}
+						for (cls in state.canonicalClasses)
+							for (field in cls.fields)
+								if (field.isStatic && field.initializer != null) {
+									var id = facts.existing(unitAspect, cls.name + "." + field.name);
+									if (id >= 0)
+										candidateIds.push(id);
+								}
+						for (iface in state.canonicalInterfaces)
+							for (method in iface.methods)
+								if (method.isDefault == true) {
+									var id = facts.existing(unitAspect, iface.name + "." + method.name);
+									if (id >= 0)
+										candidateIds.push(id);
+								}
+					}
+				}
+				removeModSummary(activeCache, module);
+				var state = session.modules.get(module);
+				if (state != null)
+					indexModule(activeCache, module, state, candidateIds, hasKnown);
+				else
+					activeCache.moduleStates.remove(module);
+			}
+		}
+
+		var helpers:Map<String, compiler.types.TypedAst.TypedFunction> = [];
+		for (name => fn in activeCache.allHelpers)
+			if (!selected.exists(name) && !invalidated.exists(name)
+				&& (fn.origin == null || !invalidated.exists(fn.origin)))
+				helpers.set(name, fn);
+
+		var specializations:Map<String, compiler.types.typing.RetainedFromPrevious.OwnerSpecialization> = [],
+			kept = session.ownerSpecializations;
+		function methodInvalidated(entry:compiler.types.TypedAst.TypedClass):Bool {
+			for (method in entry.methods)
+				if (invalidated.exists(method.name))
+					return true;
+			return false;
+		}
+		for (entry in activeCache.specializedClasses) {
+			var specialization = kept.kept(IrSymbol.of(entry.name).id),
+				record = facts.unitRecord(facts.existing(unitAspect, entry.name));
+			if (specialization != null && specialization.typed == entry && record != null
+				&& !invalidated.exists(entry.name) && !methodInvalidated(entry))
+				specializations.set(entry.name, specialization);
+		}
+
+		var result:Map<String, Bool> = [],
+			retainedEnums:Map<String, Bool> = [];
+		if (Maps.isEmpty(activeCache.known) && Maps.isEmpty(activeCache.knownEnums))
+			return {
+				declarations: previous,
+				classes: result,
+				enums: retainedEnums,
+				helpers: helpers,
+				specializations: specializations
+			};
+		if (context.options.checkReuse)
+			for (names in [activeCache.known, activeCache.knownEnums])
+				for (name in names.keys())
+					if (!ModuleFunctionEdges.generatedTypeName(name))
+						throw new InternalError('generated type "$name" is not named as one');
+
+		var anySelected = !Maps.isEmpty(selected),
+			calledAgain = helpersMadeAgain(session, modules, selected, invalidated, owners),
+			pending:Array<RetentionEntry> = [],
+			reachedUnits:Map<String, Bool> = [];
+
+		function reachFact(fact:Int):Void {
+			var unit = facts.name(fact);
+			if (reachedUnits.exists(unit))
+				return;
+			reachedUnits.set(unit, true);
+			var byMod = activeCache.membersBySpecialization.get(unit);
+			if (byMod != null)
+				for (mod => entries in byMod) {
+					var skipMod = anySelected && excludedModules.exists(mod),
+						holder = skipMod ? session.modules.get(mod) : null;
+					for (member in entries)
+						if (!skipMod || holder == null || !typedAgainIn(holder, selected, member.name))
+							pending.push(member);
+				}
+			var nextRec = facts.unitRecord(fact), asked = nextRec == null ? null : nextRec.specializations;
+			if (asked != null)
+				for (nextFact in asked)
+					reachFact(nextFact);
+		}
+		function reach(record:Null<compiler.semantic.DeclarationFacts.UnitReads>):Void {
+			var asked = record == null ? null : record.specializations;
+			if (asked != null)
+				for (fact in asked)
+					reachFact(fact);
+		}
+		function reachFrom(unit:String):Void
+			reach(facts.unitRecord(facts.existing(unitAspect, unit)));
+		function retain(className:String):Void {
+			if (result.exists(className))
+				return;
+			result.set(className, true);
+			var byMod = activeCache.membersByOwner.get(className);
+			if (byMod != null)
+				for (mod => entries in byMod) {
+					var skipMod = anySelected && excludedModules.exists(mod),
+						holder = skipMod ? session.modules.get(mod) : null;
+					for (member in entries)
+						if (!skipMod || holder == null || !typedAgainIn(holder, selected, member.name))
+							pending.push(member);
+				}
+			reachFrom(className);
+		}
+		function retainEnum(enumName:String):Void {
+			if (retainedEnums.exists(enumName))
+				return;
+			retainedEnums.set(enumName, true);
+			var byMod = activeCache.membersByEnum.get(enumName);
+			if (byMod != null)
+				for (mod => entries in byMod) {
+					var skipMod = anySelected && excludedModules.exists(mod),
+						holder = skipMod ? session.modules.get(mod) : null;
+					for (member in entries)
+						if (!skipMod || holder == null || !typedAgainIn(holder, selected, member.name))
+							pending.push(member);
+				}
+		}
+
+		// Compute excluded modules' contributions so non-excluded modules' roots are retained in O(|retained types|).
+		var excludedClassCounts:Map<String, Int> = [],
+			excludedEnumCounts:Map<String, Int> = [],
+			excludedSpecCounts:Map<Int, Int> = [];
+		for (mod in excludedModules.keys()) {
+			var summary = activeCache.summaries.get(mod);
+			if (summary == null)
+				continue;
+			for (c in summary.rootClasses)
+				incStr(excludedClassCounts, c);
+			for (e in summary.rootEnums)
+				incStr(excludedEnumCounts, e);
+			for (s in summary.rootSpecs)
+				incInt(excludedSpecCounts, s);
+		}
+		for (className => count in activeCache.rootClassCounts) {
+			var excl = excludedClassCounts.get(className);
+			if (excl == null || count > excl)
+				retain(className);
+		}
+		for (enumName => count in activeCache.rootEnumCounts) {
+			var excl = excludedEnumCounts.get(enumName);
+			if (excl == null || count > excl)
+				retainEnum(enumName);
+		}
+		for (factId => count in activeCache.rootSpecCounts) {
+			var excl = excludedSpecCounts.get(factId);
+			if (excl == null || count > excl)
+				reachFact(factId);
+		}
+		// Apply exact per-entry filtering for the excluded module(s).
+		for (mod in excludedModules.keys()) {
+			var summary = activeCache.summaries.get(mod), state = session.modules.get(mod);
+			if (summary == null || state == null)
+				continue;
+			for (entry in summary.rootEntries) {
+				if (anySelected && typedAgainIn(state, selected, entry.name))
+					continue;
+				if (calledAgain.exists(entry.name) && !calledAgain.get(entry.name))
+					continue;
+				pending.push(entry);
+			}
+			for (id in summary.specUnitIds) {
+				var record = facts.unitRecord(id);
+				if (record == null || record.specializations == null)
+					continue;
+				var unit = facts.name(id);
+				if (selected.exists(unit) || invalidated.exists(unit))
+					continue;
+				reach(record);
+			}
+		}
+		while (true) {
+			var entry = pending.pop();
+			if (entry == null)
+				break;
+			// A specialized owner's member asks for what its body calls once the owner is retained.
+			if (entry.owner != null)
+				reachFrom(entry.name);
+			var named = entry.mentions;
+			if (named == null)
+				continue;
+			for (target in named.classes)
+				if (activeCache.known.exists(target))
+					retain(target);
+			for (target in named.enums)
+				if (activeCache.knownEnums.exists(target))
+					retainEnum(target);
+		}
+		return {
+			declarations: previous,
+			classes: result,
+			enums: retainedEnums,
+			helpers: helpers,
+			specializations: specializations
+		};
+	}
+
+	/**
 	 * The helpers made for a function this build types again, directly or for such a helper, each with whether it still counts
 	 * for `retainedFromPrevious`. Typing the function makes the helper again if it still asks for it, and asks then for what the
 	 * helper names; otherwise the prune keeps the helper only for a unit that stays and asked for it (`ProgramUnits`, after typing),
@@ -1258,20 +1883,56 @@ class FrontendTypingPhase {
 	/** Body-only semantic reuse keeps every previous declaration, so it is valid only for an identical declaration set. */
 	static function sameDeclarations(previous:AstProgram, current:AstProgram):Bool {
 		// Structural type signatures ignore field order and metadata, which the codec reads from the declaration.
-		if (previous.aliases.length != current.aliases.length)
-			return false;
-		for (index in 0...current.aliases.length)
-			if (previous.aliases[index] != current.aliases[index]
-				&& !compiler.syntax.CanonicalDigest.sameAliases(previous.aliases[index], current.aliases[index],
-				PositionsCount.Ignored))
+		if (previous.aliases != current.aliases) {
+			if (previous.aliases.length != current.aliases.length)
 				return false;
-		return sameNames([for (decl in previous.enums) decl.name], [for (decl in current.enums) decl.name])
-			&& sameNames([for (decl in previous.abstracts) decl.name], [for (decl in current.abstracts) decl.name])
-			&& sameNames([for (decl in previous.abstracts) if (decl.values != null) decl.name],
-			[for (decl in current.abstracts) if (decl.values != null) decl.name])
-			&& sameNames([for (decl in previous.interfaces) decl.name], [for (decl in current.interfaces) decl.name])
-			&& sameNames([for (decl in previous.classes) decl.name], [for (decl in current.classes) decl.name])
-			&& sameNames([for (decl in previous.functions) decl.name], [for (decl in current.functions) decl.name]);
+			for (index in 0...current.aliases.length)
+				if (previous.aliases[index] != current.aliases[index]
+					&& !compiler.syntax.CanonicalDigest.sameAliases(previous.aliases[index], current.aliases[index],
+					PositionsCount.Ignored))
+					return false;
+		}
+		if (!sameNamedDecls(previous.enums, current.enums, decl -> decl.name))
+			return false;
+		if (previous.abstracts != current.abstracts) {
+			if (!sameNamedDecls(previous.abstracts, current.abstracts, decl -> decl.name))
+				return false;
+			var sameValuesOrder = previous.abstracts.length == current.abstracts.length;
+			if (sameValuesOrder)
+				for (i in 0...current.abstracts.length)
+					if (previous.abstracts[i].name != current.abstracts[i].name
+						|| (previous.abstracts[i].values != null) != (current.abstracts[i].values != null)) {
+						sameValuesOrder = false;
+						break;
+					}
+			if (!sameValuesOrder
+				&& !sameNames([for (decl in previous.abstracts) if (decl.values != null) decl.name],
+				[for (decl in current.abstracts) if (decl.values != null) decl.name]))
+				return false;
+		}
+		return sameNamedDecls(previous.interfaces, current.interfaces, decl -> decl.name)
+			&& sameNamedDecls(previous.classes, current.classes, decl -> decl.name)
+			&& sameNamedDecls(previous.functions, current.functions, decl -> decl.name);
+	}
+
+	static function sameNamedDecls<T>(previous:Array<T>, current:Array<T>, nameOf:T->String):Bool {
+		if (previous == current)
+			return true;
+		if (previous.length != current.length)
+			return false;
+		var inOrder = true;
+		for (index in 0...current.length)
+			if (nameOf(previous[index]) != nameOf(current[index])) {
+				inOrder = false;
+				break;
+			}
+		if (inOrder)
+			return true;
+		var known = [for (decl in previous) nameOf(decl) => true];
+		for (decl in current)
+			if (!known.exists(nameOf(decl)))
+				return false;
+		return true;
 	}
 
 	static function sameNames(previous:Array<String>, current:Array<String>):Bool {
