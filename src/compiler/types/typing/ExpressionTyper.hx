@@ -892,8 +892,8 @@ class ExpressionTyper {
 				typeClosureCallId(callee, arguments, span, scope, expectedType);
 			case MethodCall(object, name, arguments, span):
 				bodyTyper.typeMethodCallId(object, name, arguments, span, scope, expectedType);
-			case BlockExpression(statements, result, span):
-				bodyTyper.typeBlockExpressionId(statements, result, span, scope, expectedType);
+			case BlockExpression(_, _, span):
+				bodyTyper.typeBuiltBlockExpressionId(expression, span, scope, expectedType);
 			case BreakExpression(span):
 				emitLoopJumpId(true, span);
 			case ContinueExpression(span):
@@ -1399,9 +1399,8 @@ class ExpressionTyper {
 			case Or(left, right, span): logical(left, right, scope, false, span);
 			case Conditional(predicate, whenTrue, whenFalse, span):
 				typeConditional(predicate, whenTrue, whenFalse, span, scope, expectedType);
-			case BlockExpression(statements, result, span): bodyTyper.typeBlockExpression(statements, result, span,
-				scope,
-				expectedType);
+			case BlockExpression(_, _, span):
+				bodyTyper.typeBuiltBlockExpression(expression, span, scope, expectedType);
 			case ThrowExpression(value, span): throwExpression(value, span, scope);
 			case Propagate(value, span): propagate(value, span, scope, expectedType);
 			case BreakExpression(span): loopJump(true, span);

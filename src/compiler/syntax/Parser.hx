@@ -3946,7 +3946,7 @@ class Parser {
 	/**
 	 * `try value catch (e:T) caught` is the block `{ var result; try result = value catch (e:T) result = caught; result }`,
 	 * so a `return`, `break` or `continue` in a catch leaves the enclosing function or loop, as in Haxe, and nothing is
-	 * allocated for it. The block's expected type is its result local's (`typeBlockExpression`).
+	 * allocated for it. The block's expected type is its result local's (`BodyTyper.typeColumnarBlockExpressionId`).
 	 */
 	function parseTryExpression(start:SourceSpan):AstExprId {
 		var b = activeBuilder;

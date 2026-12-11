@@ -36,7 +36,7 @@ interface BodyTyping {
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
-	function typeBlockExpressionId(statements:Array<AstStatement>, result:AstExpression, span:SourceSpan, scope:Scope,
+	function typeBuiltBlockExpressionId(expression:AstExpression, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarBlockExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
 			scope:Scope, expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId;
@@ -72,9 +72,9 @@ interface BodyTyping {
 	function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
 			flags:Array<Int>):Void;
 
-	function typeStatements(statements:Array<AstStatement>, scope:Scope,
-			result:Null<CompilerType>):Array<TypedStatement>;
-	function typeStatementsDirect(statements:Array<AstStatement>, scope:Scope, result:Null<CompilerType>):Void;
+	function typeBuiltStatements(statements:Array<AstStatement>, scope:Scope, result:Null<CompilerType>):Void;
+	function typeBuiltStatement(statement:AstStatement, scope:Scope,
+			result:Null<CompilerType>):compiler.types.TypedBody.TypedStmtId;
 	function typeColumnarBlock(body:compiler.syntax.AstBody, start:Int, count:Int, scope:Scope,
 			result:Null<CompilerType>, ?prologue:compiler.syntax.AstBody):Void;
 	var activeBuilder(get, never):compiler.types.TypedBody.TypedBodyBuilder;
@@ -123,7 +123,7 @@ interface BodyTyping {
 	function typeBoundVariable(binding:Null<compiler.types.analysis.Scope.LocalBinding>, name:String, span:SourceSpan,
 			scope:Scope, expectedType:Null<CompilerType>):TypedExpression;
 	function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
-	function typeBlockExpression(statements:Array<AstStatement>, result:AstExpression, span:SourceSpan, scope:Scope,
+	function typeBuiltBlockExpression(expression:AstExpression, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression;
 	function typeMethodCall(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope, ?expectedType:CompilerType):TypedExpression;

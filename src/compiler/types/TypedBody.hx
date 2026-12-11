@@ -1523,6 +1523,10 @@ final class TypedBodyBuilder {
 	inline function unpackSpanEnd(packed:Int):Int
 		return packed >= 0 ? ((packed >>> 12) + (packed & 0xFFF)) : scratchLongSpans[(~packed) * 2 + 1];
 
+	/** The arguments this builder marks borrowed by identity, as `begin` was given them. */
+	public inline function borrowedArguments():Null<haxe.ds.ObjectMap<TypedExpression, Bool>>
+		return borrowedSource;
+
 	public function begin(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):Void {
 		reset();
 		stmtStack.truncate(0);

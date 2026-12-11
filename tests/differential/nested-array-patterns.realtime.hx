@@ -8,6 +8,15 @@ class Main {
 			case _: "other";
 		}
 
+	static function pairStatement(a:Array<Int>, b:Int):String {
+		switch [a, b] {
+			case [[1, y], 3]:
+				return "statement pair " + y;
+			case _:
+				return "statement no";
+		}
+	}
+
 	static function main() {
 		Sys.println(grid([[1, 2], [3, 4]]));
 		Sys.println(grid([[1, 2], [3, 5]]));
@@ -18,5 +27,7 @@ class Main {
 			case [[1, y], 3]: "pair " + y;
 			case _: "no";
 		});
+		Sys.println(pairStatement([1, 5], 3));
+		Sys.println(pairStatement([2, 5], 3));
 	}
 }
