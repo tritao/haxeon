@@ -220,13 +220,18 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			case FACT_CONSTRUCTOR:
 				super.fact(0, key);
 			case FACT_VALUE_OBJECT:
-				var object = table.get(key);
-				object != null && object.isValue ? 1 : 0;
+				isValueObject(key) ? 1 : 0;
 			case FACT_PHI_DECLARATIONS:
 				phiDeclarations();
 			default:
 				0;
 		};
+
+	/** Whether `name` is a value class: the fact `FACT_VALUE_OBJECT` of `name`. */
+	function isValueObject(name:String):Bool {
+		var object = table.get(name);
+		return object != null && object.isValue;
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary == 0)
@@ -254,8 +259,13 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				while (row >= 0 && !found) {
 					if (currentBody.opcode(row) == IrOpcode.Phi) {
 						var name = objectName(currentBody.valueType(currentBody.output(row)));
-						if (name != null && reader.read(FACT_VALUE_OBJECT, name) == 1)
-							found = true;
+						// The read records the dependency only: a parallel memoized worker's reads give no values
+						// (`readsFactValues`), so the answer comes from the table the fact is computed from.
+						if (name != null) {
+							reader.read(FACT_VALUE_OBJECT, name);
+							if (isValueObject(name))
+								found = true;
+						}
 					}
 					row = currentBody.nextRow(row);
 				}
