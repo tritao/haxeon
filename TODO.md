@@ -596,10 +596,15 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   (`IrSsaVariables` makes each once). A temporary needs no name; drop
   the field for temporaries with ADR 0003 M3's structured identities.
 - **IR type ids.** Types get ids, not interned values (payload enum values
-  have no identity in Haxeon); step 1, lowering and the reachability edges
-  keyed by the body's ids, is done. Next: one process-wide `IrTypeIds`,
-  then server caches and kept walk records by id
-  (`docs/design/INTEGER_IDENTITIES.md`, "Types").
+  have no identity in Haxeon). Done: one process-wide `IrTypeIds`, lowering
+  and reachability edges by the body's ids, server caches
+  (`HlSymbolTable`, `HlRequestKeys`) and kept walk records by id. Marking
+  the type-aware walk's created types by id measured neutral (no-op +0.5%,
+  body edit +0.15%) and was dropped. Left, only if a
+  profile still shows structural type work: step 5, declarations by id
+  (`docs/design/INTEGER_IDENTITIES.md`, "Types"), which also takes
+  `RuntimeAbi.writeKey`, the escape reach's declaration roots and the
+  walk's `TypeKey`-text provider table.
 - **Per-function scratch.** Register allocation, SSA liveness, the lowering
   tables, IR building (`IrBuilderScratch`) and the inliner's splices
   (`IrBodyCallExpansion`) keep their storage across functions. What a function
