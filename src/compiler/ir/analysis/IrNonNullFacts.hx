@@ -6,6 +6,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
 
@@ -141,9 +142,13 @@ class IrNonNullFacts {
 	public static function checkedRow(body:IrBody, row:Int):IrValueId
 		return switch body.opcode(row) {
 			case IrOpcode.Call:
-				var name = body.symbol(row).name, count = body.operandCount(row);
-				count == 1 && (name == IrReceiverCheck.NAME || name == IrReceiverCheck.STRING_LENGTH)
-					|| count > 0 && IrReceiverCheck.readsArray(name) ? body.operand(row, 0) : IrValueId.of(-1);
+				var count = body.operandCount(row);
+				if (count == 0)
+					return IrValueId.of(-1);
+				var symId = body.aux(row);
+				if (count == 1 && (symId == IrReceiverCheck.symbol() || symId == IrReceiverCheck.stringLengthSymbol()))
+					return body.operand(row, 0);
+				IrReceiverCheck.readsArray(body.symbol(row).name) ? body.operand(row, 0) : IrValueId.of(-1);
 			case IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.MethodCall, IrOpcode.InstanceClosure, IrOpcode.ArrayGet,
 				IrOpcode.ArraySet, IrOpcode.SpanGet, IrOpcode.ArraySize, IrOpcode.IteratorNew, IrOpcode.IteratorHasNext,
 				IrOpcode.IteratorNext,
@@ -186,11 +191,14 @@ private class NonNullBodyFlow {
 		outgoing = scratch.outgoing;
 	}
 
-	static inline function isTrackable(type:IrType):Bool
-		return switch type {
-			case Void, Bool, I32, I64, F32, F64, I8, U8, I16, U16, U32, U64: false;
-			default: true;
-		};
+	@:processWide("the symbol of IrExactTypeFacts.TEST, interned once: a name always denotes the same symbol")
+	static var exactTestId = -1;
+
+	static inline function exactTestSymbol():Int {
+		if (exactTestId < 0)
+			exactTestId = IrSymbol.of(IrExactTypeFacts.TEST).id;
+		return exactTestId;
+	}
 
 	public function run():Void {
 		var valueCount = body.valueLimit(), blockCount = 0;
@@ -201,7 +209,7 @@ private class NonNullBodyFlow {
 		var count = 0;
 		for (index in 0...body.argumentCount()) {
 			var arg = body.argument(index);
-			if (positions[arg] < 0 && isTrackable(body.valueType(arg)))
+			if (positions[arg] < 0 && !IrTypeIds.isScalarId(body.valueTypeId(arg)))
 				positions[arg] = count++;
 		}
 		var nulls = filledBools(scratch.nulls, valueCount, false),
@@ -209,7 +217,7 @@ private class NonNullBodyFlow {
 			hasTry = false,
 			hasConstNull = false,
 			hasEqual = false,
-			exactTest = IrSymbol.of(IrExactTypeFacts.TEST).id;
+			exactTest = exactTestSymbol();
 		fresh.truncate(0);
 		if (receiver)
 			fresh.push(body.argument(0));
@@ -221,7 +229,7 @@ private class NonNullBodyFlow {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
 				var out = body.output(row);
-				if (out.exists() && positions[out] < 0 && isTrackable(body.valueType(out)))
+				if (out.exists() && positions[out] < 0 && !IrTypeIds.isScalarId(body.valueTypeId(out)))
 					positions[out] = count++;
 				switch body.opcode(row) {
 					case IrOpcode.ConstNull:

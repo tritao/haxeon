@@ -14,24 +14,29 @@ import sys.thread.Mutex;
 @:lifetime(permanent)
 @:nullSafety(Strict)
 final class IrSymbol {
-	@:processWide("interned names: a name always denotes the same symbol, and the table only grows")
-	static final byName:Map<String, IrSymbol> = [];
-
-	@:processWide("guards interning, which the compile and census threads may both do")
-	static final lock = new Mutex();
-
-	static inline final CHUNK_BITS = 12;
+	static inline final CHUNK_BITS = 10;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
+	static inline final SHARD_BITS = 5;
+	static inline final SHARD_COUNT = 1 << SHARD_BITS;
+
+	@:processWide("guards allocating new symbol chunks across shards")
+	static final chunkLock = new Mutex();
+
+	@:processWide("guards function-key numbering (`functionKey`)")
+	static final functionKeyLock = new Mutex();
 
 	/**
 	 * The interned symbols by id, in chunks: the outer array is made at its full length and a chunk never moves once made, so
 	 * `at`, which every read of a body's names goes through, needs no lock. An id reaches a reader only after `of` stored it.
 	 */
 	@:processWide("interned names, by id: the chunks only fill")
-	static final chunks:Array<Null<Array<Null<IrSymbol>>>> = [for (_ in 0...1 << 14) null];
+	static final chunks:Array<Null<Array<Null<IrSymbol>>>> = [for (_ in 0...1 << 16) null];
 
-	@:processWide("how many symbols are interned, written under the lock")
-	static var count = 0;
+	@:processWide("next chunk index to allocate, written under chunkLock")
+	static var nextChunk = 0;
+
+	@:processWide("sharded interning tables so parallel IR generation and passes do not contend on one global map/lock")
+	static final shards:Array<IrSymbolShard> = [for (_ in 0...SHARD_COUNT) new IrSymbolShard()];
 
 	public final id:Int;
 	public final name:String;
@@ -39,7 +44,7 @@ final class IrSymbol {
 	/** The dense number of this name among the names of functions (`functionKey`); -1 before one is given. */
 	var knownFunctionKey = -1;
 
-	@:processWide("how many names of functions are numbered (`functionKey`), written under the lock")
+	@:processWide("how many names of functions are numbered (`functionKey`), written under functionKeyLock")
 	static var functionKeys = 0;
 
 	@:processWide("the names of functions by their number (`functionKey`): the list only grows")
@@ -50,28 +55,50 @@ final class IrSymbol {
 		this.name = name;
 	}
 
+	static inline function shardOf(name:String):IrSymbolShard {
+		var len = name.length;
+		var h = len;
+		if (len > 0) {
+			h = h * 31 + StringTools.fastCodeAt(name, 0);
+			h = h * 31 + StringTools.fastCodeAt(name, len - 1);
+			h = h * 31 + StringTools.fastCodeAt(name, len >>> 1);
+		}
+		h ^= h >>> 8;
+		return shards[h & (SHARD_COUNT - 1)];
+	}
+
 	/** The symbol for `name`, made the first time the name is seen. */
 	public static function of(name:String):IrSymbol {
-		lock.acquire();
-		var symbol = byName.get(name);
+		var shard = shardOf(name);
+		shard.lock.acquire();
+		var symbol = shard.byName.get(name);
 		if (symbol == null) {
-			var id = count, chunk = chunks[id >> CHUNK_BITS];
-			if (chunk == null) {
-				if (id >> CHUNK_BITS >= chunks.length) {
-					lock.release();
+			var chunk = shard.chunk;
+			if (chunk == null || shard.chunkNext == CHUNK_SIZE) {
+				chunkLock.acquire();
+				var chunkIndex = nextChunk;
+				if (chunkIndex >= chunks.length) {
+					chunkLock.release();
+					shard.lock.release();
 					throw new InternalError('More than ${chunks.length * CHUNK_SIZE} IR symbols');
 				}
-				chunk = [];
+				var made:Array<Null<IrSymbol>> = [];
 				// A slot is null until `of` gives its id.
-				chunk.resize(CHUNK_SIZE);
-				chunks[id >> CHUNK_BITS] = chunk;
+				made.resize(CHUNK_SIZE);
+				chunks[chunkIndex] = made;
+				nextChunk = chunkIndex + 1;
+				chunkLock.release();
+				shard.chunk = made;
+				shard.chunkBase = chunkIndex << CHUNK_BITS;
+				shard.chunkNext = 0;
+				chunk = made;
 			}
+			var localIndex = shard.chunkNext++, id = shard.chunkBase + localIndex;
 			symbol = new IrSymbol(id, name);
-			chunk[id & (CHUNK_SIZE - 1)] = symbol;
-			byName.set(name, symbol);
-			count = id + 1;
+			chunk[localIndex] = symbol;
+			shard.byName.set(name, symbol);
 		}
-		lock.release();
+		shard.lock.release();
 		return symbol;
 	}
 
@@ -93,12 +120,12 @@ final class IrSymbol {
 		return knownFunctionKey >= 0 ? knownFunctionKey : giveFunctionKey();
 
 	function giveFunctionKey():Int {
-		lock.acquire();
+		functionKeyLock.acquire();
 		if (knownFunctionKey < 0) {
 			knownFunctionKey = functionKeys++;
 			byFunctionKey.push(this);
 		}
-		lock.release();
+		functionKeyLock.release();
 		return knownFunctionKey;
 	}
 
@@ -108,28 +135,40 @@ final class IrSymbol {
 
 	/** The symbol for `name` when the name was seen, else null: unlike `of`, it interns nothing. */
 	public static function known(name:String):Null<IrSymbol> {
-		lock.acquire();
-		var symbol = byName.get(name);
-		lock.release();
+		var shard = shardOf(name);
+		shard.lock.acquire();
+		var symbol = shard.byName.get(name);
+		shard.lock.release();
 		return symbol;
 	}
 
 	/** How many names of functions are numbered (`functionKey`): every number given so far is below it. */
 	public static function functionKeysGiven():Int {
-		lock.acquire();
+		functionKeyLock.acquire();
 		var count = functionKeys;
-		lock.release();
+		functionKeyLock.release();
 		return count;
 	}
 
 	/** The symbol whose `functionKey` is `key`. */
 	public static function ofFunctionKey(key:Int):IrSymbol {
-		lock.acquire();
+		functionKeyLock.acquire();
 		var symbol = byFunctionKey[key];
-		lock.release();
+		functionKeyLock.release();
 		return symbol;
 	}
 
 	public function toString():String
 		return name;
+}
+
+@:nullSafety(Strict)
+private class IrSymbolShard {
+	public final lock = new Mutex();
+	public final byName:Map<String, IrSymbol> = [];
+	public var chunk:Null<Array<Null<IrSymbol>>> = null;
+	public var chunkBase = 0;
+	public var chunkNext = 0;
+
+	public function new() {}
 }
