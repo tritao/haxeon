@@ -24,6 +24,15 @@ class Collector {
 		#end
 	}
 
+	/** Releases all currently empty collector pages and trims free C-heap memory back to the OS. */
+	public static function trim():Void {
+		#if (haxeon && hl)
+		std.memory.Collector.trim();
+		#elseif (hl && !haxeon)
+		Natives.trim();
+		#end
+	}
+
 	/** Sets the fewest bytes allocated between two collections (`std.memory.Collector.setMinimumTriggerBytes`). */
 	public static function setMinimumTriggerBytes(bytes:Float):Void {
 		#if haxeon
@@ -182,6 +191,7 @@ class Collector {
 @:keep private extern class Natives {
 	@:hlNative("std", "gc_collect") static function collect():Void;
 	@:hlNative("std", "gc_major") static function major():Void;
+	@:hlNative("std", "gc_trim") static function trim():Void;
 	@:hlNative("std", "gc_set_min_trigger") static function setMinTrigger(bytes:Float):Void;
 	@:hlNative("std", "gc_set_live_ratio") static function setLiveRatio(ratio:Float):Void;
 	@:hlNative("std", "gc_set_mark_threshold") static function setMarkThreshold(fraction:Float):Void;

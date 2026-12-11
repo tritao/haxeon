@@ -52,6 +52,9 @@ extern class Gc {
 	**/
 	@:hlNative("std", "gc_collect") public static function collect():Void;
 
+	/** Unmaps all currently empty collector pages (including the retained pool) and trims C malloc memory. */
+	@:hlNative("std", "gc_trim") public static function trim():Void;
+
 	/** Enables or disables automatic collections. Disabled heaps grow until re-enabled, so pair with `major()` at idle points. */
 	@:hlNative("std", "gc_enable") public static function enable(enabled:Bool):Void;
 

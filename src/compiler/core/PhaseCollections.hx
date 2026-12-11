@@ -18,6 +18,7 @@ class PhaseCollections {
 		if (!enabled)
 			return;
 		Collector.collectFully();
+		Collector.trim();
 		if (PeakProbe.on())
 			PeakProbe.mark("collected-" + name);
 	}

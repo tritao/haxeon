@@ -115,6 +115,21 @@ int main(int argc, char **argv) {
 	}
 	heap=hl_gc_heap_bytes();
 	if(heap > (4+2)*(double)(1<<20)) { fprintf(stderr,"empty pages not given back after a collection: %.0f\n",heap); return 12; }
+	/* hl_gc_trim synchronously unmaps all empty pages left by an async collection or retained in the budget pool. */
+	void *kept = hl_gc_alloc_gen(NULL,1024,MEM_KIND_NOPTR|MEM_ZERO);
+	memset(kept,0x3c,1024);
+	hl_add_root(&kept);
+	for(int i=0;i<32*1024;i++) hl_gc_alloc_noptr(1024);
+	if(hl_gc_heap_bytes() < 24*(double)(1<<20)) { fprintf(stderr,"trim garbage not allocated: %.0f\n",hl_gc_heap_bytes()); return 13; }
+	hl_gc_collect();
+	hl_gc_trim();
+	heap=hl_gc_heap_bytes();
+	if(heap > 2*(double)(1<<20)) { fprintf(stderr,"hl_gc_trim did not release empty pages synchronously: %.0f\n",heap); return 14; }
+	for(int i=0;i<1024;i++) if(((unsigned char*)kept)[i] != 0x3c) { fprintf(stderr,"live block corrupted across hl_gc_trim\n"); return 15; }
+	unsigned char *fresh = hl_gc_alloc_gen(NULL,64,MEM_KIND_RAW|MEM_ZERO);
+	for(int i=0;i<64;i++) if(fresh[i] != 0) { fprintf(stderr,"post-trim MEM_ZERO allocation not zeroed\n"); return 16; }
+	hl_remove_root(&kept);
+	kept = NULL;
 	hl_unregister_thread(); hl_global_free();
 	puts("PASS: empty-page budget, reuse, release, zeroing, padding, finalizers and heap shrink, in the pause and after it");
 	return 0;

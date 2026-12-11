@@ -22,6 +22,9 @@ extern class Collector {
 	/** Collects everything now, and gives empty pages back. */
 	@:hlNative("haxeon_runtime", "__collector_collect_fully") public static function collectFully():Void;
 
+	/** Unmaps any remaining empty collector pages and returns free C-heap memory to the OS. */
+	@:only(hl) @:hlNative("haxeon_runtime", "__collector_trim") public static function trim():Void;
+
 	/** Collections since the process started. */
 	@:hlNative("haxeon_runtime", "__collector_collections") public static function collections():Int64;
 

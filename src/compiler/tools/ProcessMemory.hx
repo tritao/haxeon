@@ -52,8 +52,10 @@ class ProcessMemory {
 	 * Collects between a server's requests, once a compile's response is out, so the next request starts from a fresh
 	 * trigger: fully, or only what the request allocated when young collections are on and no full collection is due.
 	 */
-	public static function betweenRequests():Void
+	public static function betweenRequests():Void {
 		Collector.collect();
+		Collector.trim();
+	}
 
 	static function applyProfile(defaultProfile:String):Void {
 		var requested = Sys.getEnv("HAXEON_GC_PROFILE");

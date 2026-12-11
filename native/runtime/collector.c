@@ -36,6 +36,11 @@ HL_PRIM void HL_NAME(__collector_collect_fully)( void ) {
 }
 DEFINE_PRIM(_VOID,__collector_collect_fully,_NO_ARG);
 
+HL_PRIM void HL_NAME(__collector_trim)( void ) {
+	hl_gc_trim();
+}
+DEFINE_PRIM(_VOID,__collector_trim,_NO_ARG);
+
 HL_PRIM int64 HL_NAME(__collector_allocated_bytes)( void ) {
 	return count(ALLOCATED_BYTES);
 }
