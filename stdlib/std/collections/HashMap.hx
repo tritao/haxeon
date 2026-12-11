@@ -4,17 +4,37 @@ import haxeon.Hashing;
 import std.text.StringBuilder;
 
 /**
+ * The bucket hash of a key's `Hashing.hash`: multiplied by the golden ratio and folded, so keys whose hashes differ only
+ * in their high bits (multiples of a power of two, or a hash that does not mix) still spread over the buckets. Both
+ * steps are bijective, so two keys have equal bucket hashes exactly when their hashes are equal.
+ */
+internal inline function bucketHash(hash:Int):Int {
+	var mixed = hash * -1640531535;
+	return mixed ^ (mixed >>> 16);
+}
+
+/**
  * A map whose keys are compared by value, through their `Hashable` conformance: two equal keys are one key. Entries are
  * kept in the order they were added, with open-addressed buckets over them. A removed entry stays in place, cleared, as
  * a tombstone until an insertion compacts the entries, so removal never moves an entry and a loop can walk the entries
  * where they are; a compaction or a clear during a loop is recorded in the loop's `MapWalkRecord`.
+ *
+ * Each `HashMap<K, V>` is a class of its own (`@:generic`), so its keys and values are in arrays of their own types:
+ * an `Int`, `Float`, `Bool` or struct value is stored unboxed, on every target.
  */
+@:generic
 class HashMap<K:Hashable, V> {
 	var keySlots:Null<Array<K>>;
 	var valueSlots:Null<Array<V>>;
 	var hashes:Null<Array<Int>>;
 	var live:Null<Array<Bool>>;
+
+	/**
+	 * Two `Int`s per bucket: the entry's position plus one (0 for an empty bucket, -1 for a removed entry's), then its
+	 * bucket hash, so a probe rejects a different key without reading the entries.
+	 */
 	var buckets:Null<Array<Int>>;
+
 	var occupied:Int;
 	var count:Int;
 
@@ -33,34 +53,31 @@ class HashMap<K:Hashable, V> {
 		walk = null;
 	}
 
+	/** The bucket of `key`, whose bucket hash is `hash`, or -1. A bucket is the index of its first `Int`. */
 	function bucketFor(key:K, hash:Int):Int {
-		var currentBuckets = buckets, currentHashes = hashes, keys = keySlots;
-		if (currentBuckets == null || currentHashes == null || keys == null) return -1;
-		var at = hash & (currentBuckets.length - 1);
-		while (currentBuckets[at] != 0) {
-			var entry = currentBuckets[at] - 1;
-			if (entry >= 0 && currentHashes[entry] == hash && Hashing.keyEquals(keys[entry], key)) return at;
-			at = (at + 1) & (currentBuckets.length - 1);
+		var currentBuckets = buckets, keys = keySlots;
+		if (currentBuckets == null || keys == null) return -1;
+		var mask = currentBuckets.length - 2, at = (hash << 1) & mask, slot = currentBuckets[at];
+		while (slot != 0) {
+			if (slot > 0 && currentBuckets[at + 1] == hash && Hashing.keyEquals(keys[slot - 1], key)) return at;
+			at = (at + 2) & mask;
+			slot = currentBuckets[at];
 		}
 		return -1;
 	}
 
-	static function insertionBucket(buckets:Array<Int>, hash:Int):Int {
-		var at = hash & (buckets.length - 1), vacant = -1;
-		while (buckets[at] != 0) {
-			if (buckets[at] < 0 && vacant < 0) vacant = at;
-			at = (at + 1) & (buckets.length - 1);
-		}
-		return vacant < 0 ? at : vacant;
-	}
-
+	/** Puts every live entry in a new table of `capacity` buckets, a power of two. */
 	function rebuild(capacity:Int, alive:Array<Bool>, currentHashes:Array<Int>):Array<Int> {
 		var next:Array<Int> = [];
-		for (_ in 0...capacity) next.push(0);
+		next.resize(capacity * 2);
+		var mask = next.length - 2;
 		occupied = 0;
 		for (entry in 0...alive.length)
 			if (alive[entry]) {
-				next[insertionBucket(next, currentHashes[entry])] = entry + 1;
+				var hash = currentHashes[entry], at = (hash << 1) & mask;
+				while (next[at] != 0) at = (at + 2) & mask;
+				next[at] = entry + 1;
+				next[at + 1] = hash;
 				occupied++;
 			}
 		buckets = next;
@@ -99,7 +116,7 @@ class HashMap<K:Hashable, V> {
 			currentHashes = [];
 			alive = [];
 			currentBuckets = [];
-			for (_ in 0...16) currentBuckets.push(0);
+			currentBuckets.resize(32);
 			keySlots = keys;
 			valueSlots = values;
 			hashes = currentHashes;
@@ -107,21 +124,35 @@ class HashMap<K:Hashable, V> {
 			buckets = currentBuckets;
 		}
 		if (keys == null || values == null || currentHashes == null || alive == null) throw "Invalid map storage";
-		var hash = Hashing.hash(key), at = bucketFor(key, hash);
-		if (at >= 0) {
-			values[currentBuckets[at] - 1] = value;
-			return;
+		// One probe finds the key, or where it goes: the first removed entry's bucket on the way, else the empty one.
+		var hash = bucketHash(Hashing.hash(key)),
+			mask = currentBuckets.length - 2,
+			at = (hash << 1) & mask,
+			vacant = -1,
+			slot = currentBuckets[at];
+		while (slot != 0) {
+			if (slot > 0) {
+				if (currentBuckets[at + 1] == hash && Hashing.keyEquals(keys[slot - 1], key)) {
+					values[slot - 1] = value;
+					return;
+				}
+			} else if (vacant < 0)
+				vacant = at;
+			at = (at + 2) & mask;
+			slot = currentBuckets[at];
 		}
-		if (keys.length - count > count) {
-			compact(keys, values, currentHashes, alive);
-			currentBuckets = rebuild(currentBuckets.length, alive, currentHashes);
-		}
-		if ((occupied + 1) * 2 >= currentBuckets.length)
-			currentBuckets = rebuild((count + 1) * 2 < currentBuckets.length
-				? currentBuckets.length : currentBuckets.length * 2, alive, currentHashes);
-		at = insertionBucket(currentBuckets, hash);
+		var capacity = currentBuckets.length >> 1, tombstones = keys.length - count > count;
+		if (tombstones || (occupied + 1) * 2 >= capacity) {
+			if (tombstones) compact(keys, values, currentHashes, alive);
+			currentBuckets = rebuild((count + 1) * 2 < capacity ? capacity : capacity * 2, alive, currentHashes);
+			mask = currentBuckets.length - 2;
+			at = (hash << 1) & mask;
+			while (currentBuckets[at] != 0) at = (at + 2) & mask;
+		} else if (vacant >= 0)
+			at = vacant;
 		if (currentBuckets[at] == 0) occupied++;
 		currentBuckets[at] = keys.length + 1;
+		currentBuckets[at + 1] = hash;
 		keys.push(key);
 		values.push(value);
 		currentHashes.push(hash);
@@ -131,7 +162,7 @@ class HashMap<K:Hashable, V> {
 
 	/** What `key` maps to, or null when it maps to nothing. */
 	public function get(key:K):Null<V> {
-		var at = bucketFor(key, Hashing.hash(key));
+		var at = bucketFor(key, bucketHash(Hashing.hash(key)));
 		if (at < 0) return null;
 		var currentBuckets = buckets, values = valueSlots;
 		if (currentBuckets == null || values == null) throw "Invalid map storage";
@@ -139,15 +170,14 @@ class HashMap<K:Hashable, V> {
 	}
 
 	/** Whether `key` maps to a value. */
-	public function exists(key:K):Bool return bucketFor(key, Hashing.hash(key)) >= 0;
+	public function exists(key:K):Bool return bucketFor(key, bucketHash(Hashing.hash(key))) >= 0;
 
 	/** Removes `key`. Returns whether it mapped to a value. Its entry stays in place as a tombstone. */
 	public function remove(key:K):Bool {
-		var at = bucketFor(key, Hashing.hash(key));
+		var at = bucketFor(key, bucketHash(Hashing.hash(key)));
 		if (at < 0) return false;
-		var keys = keySlots, values = valueSlots, currentHashes = hashes, alive = live, currentBuckets = buckets;
-		if (keys == null || values == null || currentHashes == null || alive == null
-			|| currentBuckets == null) throw "Invalid map storage";
+		var keys = keySlots, values = valueSlots, alive = live, currentBuckets = buckets;
+		if (keys == null || values == null || alive == null || currentBuckets == null) throw "Invalid map storage";
 		var entry = currentBuckets[at] - 1;
 		alive[entry] = false;
 		__array_clear_slot(keys, entry);

@@ -189,12 +189,16 @@ The current subset includes:
   `KeyValueIterator<K, V>` and `KeyValueIterable<K, V>` types, which a class with a `keyValueIterator()` converts to;
   `keyValueIterator()` on a map (`std.builtin.MapMethods`: its keys taken when the iterator is made, each value read when
   `next()` reaches it), an array or a `ReadOnlyArray` (`std.builtin.ArrayMethods`), and a String with `using StringTools`.
-  Not yet: a map or an array passed where a `KeyValueIterable` is expected, `Map.toString()` (and Haxe's printing of a
-  map), and `keys()`, `iterator()`, `keyValueIterator()` and `copy()` on `haxe.ds.ObjectMap`.
+  Not yet: a map or an array passed where a `KeyValueIterable` is expected.
 - Arrays and compiler-owned primitive, string, and reference array operations
 - `Map` keyed by `String`, `Int`, an enum, or a struct that conforms to `Hashable`, holding primitive, reference or
   value-class values. A class or interface cannot be a key (classes cannot conform to `Hashable`), so there is no
   identity-keyed map like Haxe's `ObjectMap`.
+- Haxe's map classes: `haxe.ds.StringMap`, `haxe.ds.IntMap` and `haxe.ds.ObjectMap`, with `haxe.Constraints.IMap` and
+  `haxe.iterators.MapKeyValueIterator`. `StringMap` and `IntMap` are written in Haxe over `std.collections.HashMap`, one
+  class per value type, so `Int`, `Float`, `Bool` and struct values are stored unboxed. Unlike Haxe, they are classes of
+  their own and not a `Map` (a `StringMap<V>` does not convert to `Map<String, V>`), and `IMap` has no `copy()`: each
+  map's `copy()` gives its own class, and an implementation must match an interface's return type exactly.
 - Arithmetic, bitwise operations, comparisons, string operations, and casts
 - `if`/`else`, `switch`, `while`, `do`/`while`, `for`, `break`, and `continue`
 - Capture patterns: `name = pattern` matches what `pattern` matches and binds the matched value, as a whole case

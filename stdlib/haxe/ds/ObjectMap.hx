@@ -1,5 +1,7 @@
 package haxe.ds;
 
+import haxe.Constraints.IMap;
+import haxe.iterators.MapKeyValueIterator;
 import runtime.ValueText;
 import std.collections.MapWalkRecord;
 
@@ -52,7 +54,7 @@ internal extern function objectMapValue<V>(map:hl.Abstract<"hl_obj_map">, positi
 #end
 
 /** A map whose keys are objects, compared by identity: two equal objects are two keys. `Map` with an object key type is one. */
-class ObjectMap<K, V> {
+class ObjectMap<K, V> implements IMap<K, V> {
 	#if wasm
 	// Wasm references have no stable identity hash. A removed entry stays in place, cleared, as a tombstone until an
 	// insertion compacts the entries, so removal never moves an entry; a compaction or a clear during a loop is recorded
@@ -279,17 +281,9 @@ class ObjectMap<K, V> {
 	public function iterator():Iterator<V>
 		return valueArray().iterator();
 
-	/** Each key with its value, for `for (key => value in map)`. The keys are those when it was called. */
-	public function keyValueIterator():KeyValueIterator<K, V> {
-		var snapshot = keys();
-		return {hasNext: () -> snapshot.hasNext(),
-			next: () -> {
-				var key = snapshot.next();
-				var value:V = cast get(key);
-				return {key: key, value: value};
-			}
-		};
-	}
+	/** Each key with its value, for `for (key => value in map)`: the keys when it was called, each value when reached. */
+	public function keyValueIterator():KeyValueIterator<K, V>
+		return new MapKeyValueIterator(this);
 
 	/** A new map with the same keys and values. */
 	public function copy():ObjectMap<K, V> {

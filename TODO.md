@@ -582,11 +582,35 @@ allocation work planned in `BindingWalker` and `CallResolver` is dropped
 (about 0.3%). By phase: IR passes 39% (inliner 12%), typing 17%, HashLink
 lowering 17%, IR generation and SSA 11%, parsing 5.5%.
 
-- **Map runtime in the HashLink fork.** Step 1 (string keys with a known
-  length, a hash index as large as the map) took the self-compile from 30.1
-  to 29.0 s. Next: typed value maps (`Int`, `Bool`, `Float` stored unboxed)
-  and an IR `get` that returns a found flag and the value, so a map read
-  neither allocates nor casts. Then re-profile.
+- **Maps in Haxe instead of the HashLink fork's `maps.c`.** No new C map
+  variants. Stage A is done: `std.collections.HashMap` is `@:generic` (keys
+  and values in arrays of their own types, unboxed), mixes its bucket hash
+  and keeps the hash in the bucket. `haxe.ds.StringMap` and `IntMap` are
+  thin classes over it, with `haxe.Constraints.IMap` (no `copy()`: no
+  covariant returns in implementations yet). `ObjectMap` implements `IMap`.
+  Measured on HL (4M shuffled `get`s of 20k keys): `IntMap<Int>` takes 58 ms
+  against 74 ms for the C `Map<Int, Int>`, and `StringMap<Int>` takes 198 ms
+  against 98 ms. Neither allocates on `get`. Keys that differ only in high
+  bits went from quadratic to 4 ms.
+  Stage B moves the built-in `Map` onto the same owner:
+  1. Close the String gap first. About 30% of it is `Hashing.hash` walking
+     code units where `maps.c` reads the hash cached in the String
+     (fork 36197c5). Lower `Hashing.hash` on a String to a runtime intrinsic
+     that reads that cache; Wasm linear already has a `hash` helper. The rest
+     is the bucket → key array → String indirection.
+  2. `TypingSession.mapOwner` answers `HASH_MAP` for `String`, `Int` and
+     nullary-enum keys, so every `Map` lowers through
+     `IrMapLowering.lowerSpecialized*`. `Map<String, V>` and `StringMap<V>`
+     can then be one class.
+  3. Delete the runtime map ABI: `RuntimeType.mapName` and the
+     `map_string_*`/`map_int_*` names, the scalar and boxed paths of
+     `IrMapLowering`, `rejectMapStorageChange`, the interpreter's
+     `InterpStringMap`, `WasmLinearMaps` and the Wasm GC map helpers, and the
+     string/int maps in `maps.c` with their JIT hooks.
+  4. Gates: self-compile time (the compiler is map-heavy), perf-guard, the full
+     driver, Wasm parity and AOT.
+  `ObjectMap` stays on `hl_obj_map` (HL) and a linear scan (Wasm) until there
+  is an identity-hash intrinsic.
 - **Fewer lookups.** String-map time is spread over about 80 classes; the
   lasting fix is identities as integers instead of names (ADR 0003 M3),
   staged in `docs/design/INTEGER_IDENTITIES.md`.
