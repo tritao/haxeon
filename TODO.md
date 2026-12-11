@@ -130,11 +130,6 @@ regular recursive generic enums are in the next section.
   specializations depend on the program), once the typer runs on the query
   engine and memos own their outputs (ADR 0003 decisions 11 and 14).
 
-- **An interface met through an inherited inferred method is not re-checked.**
-  When a class implements an interface through a method it inherits, and that
-  method's inferred signature changes, a warm build does not check the
-  implementation again. Untested; left over from step 2.5
-  ([LAZY_DECLARATION_TYPING.md](docs/design/LAZY_DECLARATION_TYPING.md)).
 - **Root cause of `ce0f9ab00`.** That commit fixed a failure seen only under
   the self-hosted compiler by marking a function inferred where the signature
   table holds it too. Why it failed is not fully understood; object identity

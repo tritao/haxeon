@@ -162,6 +162,7 @@ class InferredTypeWarmEditMain {
 		live(failures, "live: an inferred instance field type changes",
 			files -> files.set("Box.hx", StringTools.replace(boxSource, "v = 1;", "v = 1.5;")),
 			ObjectFieldTypeChanged("Box.v"));
+		inheritedInterfaceBreakThenFix(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build after an edit that changes an inferred type equals a fresh one");
@@ -262,6 +263,39 @@ class InferredTypeWarmEditMain {
 			}
 		} catch (error:Dynamic) {
 			failures.push('$label: ${Std.string(error)}');
+		}
+	}
+
+	static function inheritedInterfaceBreakThenFix(failures:Array<String>):Void {
+		try {
+			var files:Map<String, String> = [
+				"Iface.hx" => "interface Iface { function value():Int; }",
+				"IfaceBase.hx" => "class IfaceBase { public function new() {} public function value() return 1; }",
+				"IfaceChild.hx"
+					=> "class IfaceChild extends IfaceBase implements Iface { public function new() super(); }",
+				"Main.hx"
+					=> "class Main { static function main():Int { var item:Iface = new IfaceChild(); return item.value(); } }"
+			];
+			var compiler = newCompiler(files);
+			compiler.compile("Main");
+			files.set("IfaceBase.hx",
+				"class IfaceBase { public function new() {} public function value() return \"oops\"; }");
+			compiler.update("IfaceBase.hx", files.get("IfaceBase.hx"));
+			var rejected = try {
+				compiler.compile("Main");
+				false;
+			} catch (_:compiler.core.Diagnostic.CompileError) true;
+			if (!rejected)
+				throw "the warm build accepts an inherited inferred method whose signature broke an interface";
+			files.set("IfaceBase.hx", "class IfaceBase { public function new() {} public function value() return 2; }");
+			compiler.update("IfaceBase.hx", files.get("IfaceBase.hx"));
+			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main").artifact.hashLink().hashLinkBytes()
+					.flatten();
+			if (warm.compare(fresh) != 0)
+				throw 'the warm module differs from a fresh one (${warm.length} and ${fresh.length} bytes)';
+		} catch (error:Dynamic) {
+			failures.push('interface met through inherited inferred method: ${Std.string(error)}');
 		}
 	}
 
