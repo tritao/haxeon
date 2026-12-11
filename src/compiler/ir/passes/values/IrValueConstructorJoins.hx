@@ -43,10 +43,13 @@ class IrValueConstructorJoins extends IrValueConstructors {
 		this.objectsMap = IrProgramIndex.of(program).objectsByName();
 		this.table = IrObjectTable.of(objectsMap);
 		this.layouts = new IrInlineValueLayout(table);
-		this.packets = [
-			for (declaration in program.enums)
-				if (declaration.inlineStorage != null) declaration.inlineStorage => true
-		];
+		var packetMap:Map<String, Bool> = [];
+		for (declaration in program.enums) {
+			var storage = declaration.inlineStorage;
+			if (storage != null)
+				packetMap.set(storage, true);
+		}
+		this.packets = packetMap;
 		if (memos == null) {
 			this.phiDeclarations = () -> 0;
 		} else {

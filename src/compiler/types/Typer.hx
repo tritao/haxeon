@@ -9,6 +9,7 @@ import compiler.types.typing.ProgramTyper;
 import compiler.types.typing.ProgramTyper.KeptDeclarations;
 import compiler.types.typing.ProgramTyper.SelectedDefault;
 import compiler.types.typing.RetainedFromPrevious;
+import compiler.types.typing.RetainedFromPrevious.OwnerSpecialization;
 
 typedef TyperPhaseMetrics = compiler.types.typing.TypingMetrics.TyperPhaseMetrics;
 typedef MeasuredTypedProgram = compiler.types.typing.TypingMetrics.MeasuredTypedProgram;
@@ -73,7 +74,7 @@ typedef TypingRequest = {
 	final ?keepCheckedBodies:Bool;
 
 	/** Previous build's cached owner specialization by name, for per-method reuse when only some methods were invalidated. */
-	final ?previousSpecialization:(name:String) -> Null<RetainedFromPrevious.OwnerSpecialization>;
+	final ?previousSpecialization:(name:String) -> Null<OwnerSpecialization>;
 
 	/** Artifacts invalidated in this build, used to guard per-method reuse of partially invalidated owner specializations. */
 	final ?invalidated:Map<String, Bool>;

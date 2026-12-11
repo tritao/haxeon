@@ -143,12 +143,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 	inline function acquireEditable(body:IrBody, s:IrPassScratch):IrBody {
 		var sole = soleBodies;
-		if (sole != null && sole.get(body) == true) {
-			var claimed = body.claim();
-			if (claimed != null)
-				return claimed;
-		}
-		return body.forEditing(s.bodyBuilder);
+		var claimed = sole != null && sole.get(body) == true ? body.claim() : null;
+		return claimed != null ? claimed : body.forEditing(s.bodyBuilder);
 	}
 
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
