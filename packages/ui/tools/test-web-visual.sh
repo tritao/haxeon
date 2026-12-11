@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-build_dir=${NATIVEKIT_WEB_BUILD_DIR:-"$repo_dir/build-web"}
-artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$build_dir"}
+# The showcase's wasm32 web app bundle, which tools/build-web.sh builds.
+artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/examples/ui_showcase_web/build/web/wasm32"}
 browser=${NK_WEB_BROWSER:-$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)}
 update=false
 ui_only=false
@@ -37,33 +37,22 @@ while (($#)); do
     esac
     shift
 done
-if [[ ! -f "$artifact_dir/nativekit_ui_haxeon.html" ]]; then
-    echo "Haxeon web artifact is missing. Run tools/build-web.sh first." >&2
-    exit 1
-fi
 host_wasm_artifact="$artifact_dir/host/host.wasm"
-guest_wasm_artifact="$artifact_dir/nativekit_ui_haxeon_guest.wasm"
-if [[ ! -f "$host_wasm_artifact" || ! -f "$guest_wasm_artifact" ]]; then
-    echo "Haxeon WebAssembly artifact is missing. Run tools/build-web.sh first." >&2
+guest_wasm_artifact="$artifact_dir/main.wasm"
+if [[ ! -f "$artifact_dir/index.html" || ! -f "$host_wasm_artifact" || ! -f "$guest_wasm_artifact" ]]; then
+    echo "The showcase's web app is missing. Run tools/build-web.sh first." >&2
     exit 1
 fi
-guest_source_artifact="$build_dir/nativekit_ui_showcase_wasm32.wasm"
-guest_build_artifact="$guest_wasm_artifact"
-[[ ! -f "$guest_source_artifact" ]] || guest_build_artifact="$guest_source_artifact"
 nativekit_dir=${NATIVEKIT_DIR:-"$(cd "$repo_dir/../.." && pwd)/vendor/nativekit"}
 stale_native_source=$(find "$repo_dir/native/src" "$repo_dir/native/include" \
-    "$repo_dir/native/cmake" "$repo_dir/native/vendor" "$nativekit_dir/src" "$nativekit_dir/include" \
+    "$repo_dir/native/cmake" "$repo_dir/native/vendor" "$repo_dir/examples/ui_showcase_web/native" \
+    "$nativekit_dir/src" "$nativekit_dir/include" \
     \( -type d \( -name .git -o -name build -o -name build-web -o -name build-ui \
         -o -name .tools \) -prune \) -o \
     \( -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' \
         -o -name '*.h' -o -name '*.hpp' -o -name '*.cmake' -o -name '*.glsl' \) \
         -newer "$host_wasm_artifact" -print -quit \))
-haxeon_dir=${HAXEON_DIR:-}
-if [[ -z "$haxeon_dir" && -f "$build_dir/build.ninja" ]]; then
-    haxeon_dir=$(sed -n 's/.*HAXEON_DIR=\([^[:space:]]*\).*/\1/p' \
-        "$build_dir/build.ninja" | head -n 1)
-fi
-haxeon_dir=${haxeon_dir:-"$(cd "$repo_dir/../.." && pwd)"}
+haxeon_dir=${HAXEON_DIR:-"$(cd "$repo_dir/../.." && pwd)"}
 haxe_source_dirs=(
     "$repo_dir/src"
     "$repo_dir/bindings"
@@ -72,14 +61,7 @@ haxe_source_dirs=(
 )
 [[ ! -d "$haxeon_dir/src" ]] || haxe_source_dirs+=("$haxeon_dir/src")
 stale_haxe_source=$(find "${haxe_source_dirs[@]}" -type f \
-    -name '*.hx' -newer "$guest_build_artifact" -print -quit)
-for guest_input in "$repo_dir/tools/showcase-wasm.sh" \
-    "$repo_dir/native/cmake/wasm_memory_contract.json.in"; do
-    if [[ -f "$guest_input" && "$guest_input" -nt "$guest_build_artifact" && \
-        -z "$stale_haxe_source" ]]; then
-        stale_haxe_source="$guest_input"
-    fi
-done
+    -name '*.hx' -newer "$guest_wasm_artifact" -print -quit)
 if [[ -n "$stale_native_source" || -n "$stale_haxe_source" ]]; then
     stale_source=${stale_native_source:-$stale_haxe_source}
     echo "Web visual artifact is older than source input: ${stale_source#"$repo_dir"/}" >&2
@@ -208,7 +190,7 @@ for visual_case in "${cases[@]}"; do
     device_scale=${device_scale:-1}
     width=${size%x*}
     height=${size#*x}
-    page_url="http://127.0.0.1:${http_port}/nativekit_ui_haxeon.html?visual&visualCase=${case_name}&width=${width}&height=${height}"
+    page_url="http://127.0.0.1:${http_port}/index.html?visual&visualCase=${case_name}&width=${width}&height=${height}"
     [[ -z "$extra_query" ]] || page_url+="&$extra_query"
     debug_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
     "$browser" --headless=new --no-sandbox --disable-dev-shm-usage --disable-gpu \

@@ -4,7 +4,9 @@ set -euo pipefail
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 haxeon_dir=${HAXEON_DIR:-"$(cd "$repo_dir/../.." && pwd)"}
 nativekit_dir=${NATIVEKIT_DIR:-"$haxeon_dir/vendor/nativekit"}
-artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"${NATIVEKIT_WEB_BUILD_DIR:-$repo_dir/build-web}"}
+target=${NKUI_HAXEON_TARGET:-wasm32}
+# The showcase's web app bundle (examples/ui_showcase_web), which tools/build-web.sh builds.
+artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/examples/ui_showcase_web/build/web/$target"}
 output=${NATIVEKIT_WEB_BENCHMARK_JSON:-"$repo_dir/out/benchmark-web-haxeon.json"}
 warmup=${NATIVEKIT_WEB_BENCHMARK_WARMUP:-120}
 frames=${NATIVEKIT_WEB_BENCHMARK_FRAMES:-600}
@@ -21,26 +23,20 @@ if [[ "$build_before_benchmark" != "0" && "$build_before_benchmark" != "1" ]]; t
     exit 2
 fi
 if [[ "$build_before_benchmark" == "1" ]]; then
-    target=${NKUI_HAXEON_TARGET:-wasm32}
-    allocation_count=OFF
+    "${HAXEON:-"$haxeon_dir/scripts/haxeon"}" build --project "$repo_dir/examples/ui_showcase_web" --target "$target"
+    # A Wasm GC program counts its allocations only when compiled to, which `haxeon build` has no option for.
     if [[ "$target" == "wasm-gc" ]]; then
-        allocation_count=ON
+        HAXEON_DIR="$haxeon_dir" NATIVEKIT_HAXEON_TARGET="$target" NATIVEKIT_WASM_BUILD_DIR="$artifact_dir" \
+        NATIVEKIT_HAXEON_WASM_GC_ALLOCATION_COUNT=1 "$repo_dir/tools/showcase-wasm.sh"
     fi
-    NATIVEKIT_DIR="$nativekit_dir" \
-    HAXEON_DIR="$haxeon_dir" \
-    NATIVEKIT_WEB_BUILD_DIR="$artifact_dir" \
-    NKUI_HAXEON_TARGET="$target" \
-    NKUI_HAXEON_WASM_GC_ALLOCATION_COUNT="$allocation_count" \
-        "$repo_dir/tools/build-web.sh"
 fi
 
-if [[ ! -f "$artifact_dir/nativekit_ui_haxeon.html" ]]; then
+if [[ ! -f "$artifact_dir/index.html" ]]; then
     echo "Haxeon web artifact is missing. Run tools/build-web.sh first." >&2
     exit 1
 fi
-# The shell loads this copy, not the compiler's showcase output. Record the
-# loaded bytes so paired runs cannot silently measure the same guest twice.
-guest_artifact="$artifact_dir/nativekit_ui_haxeon_guest.wasm"
+# The page loads this program. Record the loaded bytes so paired runs cannot silently measure the same guest twice.
+guest_artifact="$artifact_dir/main.wasm"
 guest_hash=$(python3 - "$guest_artifact" "${NATIVEKIT_WEB_BENCHMARK_GUEST:-}" <<'PY'
 import hashlib, pathlib, shutil, sys
 guest = pathlib.Path(sys.argv[1])
@@ -108,7 +104,7 @@ trap cleanup EXIT
 
 python3 -m http.server "$http_port" --bind 127.0.0.1 --directory "$artifact_dir" >"$temp_dir/http.log" 2>&1 &
 http_pid=$!
-page_url="http://127.0.0.1:${http_port}/nativekit_ui_haxeon.html?benchmark&runner=${runner}&mode=${mode}&scenario=${scenario}&warmup=${warmup}&frames=${frames}"
+page_url="http://127.0.0.1:${http_port}/index.html?benchmark&runner=${runner}&mode=${mode}&scenario=${scenario}&warmup=${warmup}&frames=${frames}"
 if [[ "$profile" == "1" ]]; then
     page_url+="&profile"
 fi

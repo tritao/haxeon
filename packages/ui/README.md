@@ -180,7 +180,8 @@ With examples enabled, run the C API showcase with:
 ```
 
 It supports `--smoke-test` for a bounded rendering run. The Haxe framework
-showcase lives under `examples/ui_haxeon`. The framework's tests are the tests
+showcase lives under `examples/ui_showcase`, and its web app under
+`examples/ui_showcase_web`. The framework's tests are the tests
 project in `tests` (`@:test` functions in `tests/src`, helpers in
 `tests/support`), run with `scripts/haxeon test --project packages/ui`; on Linux
 without a display, run it under `xvfb-run -a`. Generated bindings are regenerated with
@@ -459,13 +460,14 @@ Set up Emscripten, then build and test with:
 ../nativekit/tools/setup-web.sh
 ./tools/build-web.sh
 ./tools/test-web.sh
-python3 -m http.server --directory build-web 8080
+python3 -m http.server --directory examples/ui_showcase_web/build/web/wasm32 8080
 ```
 
-The Haxeon showcase fetches four additional TTF assets for Arabic, Hebrew,
-Japanese and emoji. The subsetter collects characters from the showcase
-sources. Set `NKUI_HAXEON_SUBSET_FONTS=OFF` to serve the complete source fonts.
-The subset build requires the Python `fonttools` package.
+The Haxeon showcase is a web app (`examples/ui_showcase_web`) that
+`build-web.sh` builds with `haxeon build --target wasm32`. It fetches four
+additional TTF assets for Arabic, Hebrew, Japanese and emoji from its host's
+`fonts/`, which its web runner subsets to the characters of the showcase
+sources; that needs the Python `fonttools` package.
 
 NativeKit currently accepts TTF/OTF data directly. Configure the web server to
 apply Brotli or gzip content encoding to these assets for transfer compression;

@@ -620,10 +620,9 @@ Waiting on the user:
 - **A lint rule for shared mutable statics,** generalizing the compiler's
   `CompilerStaticsMain` check.
 
-## UI showcase as a web app
+## Instrumented web builds through `haxeon build`
 
-Web apps build their native packages into their own host (docs/design/PROJECT_BUILDS.md, Web runner), and the showcase's
-host is made by the same `haxeon_add_web_host`. The showcase itself is not an app yet: its page (`web_shell.html`), guest
-(`showcase-wasm.sh`) and assets build through `packages/ui/tools/build-web.sh`. Give it `[app]` with a `web/` runner (its
-diagnostics C as the runner's host sources, its fonts in the page) and move the web tests, benchmark and site build onto
-`haxeon build --target wasm32`.
+The UI showcase is a web app (`packages/ui/examples/ui_showcase_web`, built by `haxeon build --target wasm32`), but its
+instrumented programs (allocator statistics, Wasm GC allocation counts, a timed or profiled compiler) are still recompiled by
+`packages/ui/tools/showcase-wasm.sh` over the bundle's `main.wasm`, with its own copy of the program's inputs. Give
+`haxeon build` typed options for them (CompileOptions with CLI flags) and delete the script.

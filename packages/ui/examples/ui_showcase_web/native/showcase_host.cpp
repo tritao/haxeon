@@ -1,5 +1,6 @@
-// The showcase's own part of its web host (haxeon_add_web_host in native/CMakeLists.txt): the diagnostics its page reads
-// when the guest fails (bindings/nativekit-ui-showcase.hxi).
+// The showcase's own part of its web host: the diagnostics the program reports when it fails
+// (../ui_showcase/bindings/nativekit-ui-showcase.hxi), kept for its page to read. The page's getters are exported here, as
+// the host exports only what the program imports.
 #include <emscripten/emscripten.h>
 
 #include "nativekit.h"
@@ -28,15 +29,15 @@ void nkui_showcase_diagnostic_report(int, const char *message, const char *stack
     diagnostic_breadcrumbs = breadcrumbs ? breadcrumbs : "";
 }
 
-const char *nkui_showcase_diagnostic_message() {
+EMSCRIPTEN_KEEPALIVE const char *nkui_showcase_diagnostic_message() {
     return diagnostic_message.c_str();
 }
 
-const char *nkui_showcase_diagnostic_stack() {
+EMSCRIPTEN_KEEPALIVE const char *nkui_showcase_diagnostic_stack() {
     return diagnostic_stack.c_str();
 }
 
-const char *nkui_showcase_diagnostic_breadcrumbs() {
+EMSCRIPTEN_KEEPALIVE const char *nkui_showcase_diagnostic_breadcrumbs() {
     return diagnostic_breadcrumbs.c_str();
 }
 

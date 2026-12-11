@@ -209,8 +209,9 @@ a host needs the `haxeon-nativekit` package in the graph, which every native pac
 
 An app whose native packages are all in the SDK's **prebuilt host** (`platforms/web/host`: NativeKit, the UI and audio,
 exporting every function of their bindings) uses that one instead and needs no Emscripten; `scripts/build-web-sdk.sh`
-builds it with the same `haxeon_add_web_host`, from a fragment of its own. The UI package's showcase builds its host with
-`haxeon_add_web_host` too, from its own tree's targets (`packages/ui/tools/build-web.sh`).
+builds it with the same `haxeon_add_web_host`, from a fragment of its own. The UI package's showcase is such an app
+(`packages/ui/examples/ui_showcase_web`): its diagnostics C is a native package of its own, so it builds its host, and its
+runner subsets the fonts its page loads into the host's `fonts/`.
 
 ## Runner versions
 
@@ -223,7 +224,7 @@ runner beside the old one (`linux.new/`) for the user to merge.
 ## What this replaces and what stays
 
 - Replaced for apps: the hidden per-package native builds, the AOT driver's compile and link, the shared Android Gradle
-  project, and the packages' own web scripts (the UI showcase's page and guest still build through its scripts). Project creation uses `haxeon create`.
+  project, and the packages' own web scripts. Project creation uses `haxeon create`.
 - Not needed: a build-system feature for native packages to find each other through install prefixes; one CMake graph
   gives it.
 - Stays: the compiler, the compile server and live editing; the shared native cache for programs that are not apps;

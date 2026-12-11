@@ -3,10 +3,11 @@ set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 nativekit_dir=${NATIVEKIT_DIR:-"$(cd "$repo_dir/../.." && pwd)/vendor/nativekit"}
-artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/build-web"}
+# The showcase's web app bundle, which tools/build-web.sh builds (haxeon build --target wasm32 or wasm-gc).
+artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/examples/ui_showcase_web/build/web/${NKUI_HAXEON_TARGET:-wasm32}"}
 browser=${NK_WEB_BROWSER:-}
 
-if [[ ! -f "$artifact_dir/nativekit_ui_haxeon.html" ]]; then
+if [[ ! -f "$artifact_dir/index.html" ]]; then
     echo "Haxeon web artifact is missing. Run tools/build-web.sh first." >&2
     exit 1
 fi
@@ -46,7 +47,7 @@ python3 -m http.server "$http_port" --bind 127.0.0.1 --directory "$artifact_dir"
     >"$temp_dir/http.log" 2>&1 &
 http_pid=$!
 
-page_url="http://127.0.0.1:${http_port}/nativekit_ui_haxeon.html?smoke"
+page_url="http://127.0.0.1:${http_port}/index.html?smoke"
 "$browser" --headless=new --no-sandbox --disable-dev-shm-usage --disable-gpu \
     --enable-unsafe-swiftshader --no-first-run --user-data-dir="$temp_dir/profile" \
     --remote-debugging-port="$debug_port" --remote-allow-origins='*' \

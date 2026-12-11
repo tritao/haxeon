@@ -77,7 +77,7 @@ tools/showcase.sh --ui-soak=1000
 
 `--page=<id>` starts on a catalog page (`controls`, `text`, `layout`, … as in
 `ExplorerCatalog.hx`), and `--theme=light` or `--theme=dark` in that theme. The
-WebGL host takes both from its URL, as `nativekit_ui_haxeon.html?page=controls&theme=dark`,
+web app (`../ui_showcase_web`) takes both from its URL, as `index.html?page=controls&theme=dark`,
 and follows the browser's preference without a theme.
 
 The WebGL host starts in the UI Explorer. The visual suite captures both the
@@ -122,13 +122,17 @@ guest. This keeps the two allocators from silently overlapping; a future
 dynamic-memory implementation must negotiate a new contract version instead of
 enabling independent growth.
 
-The browser guest defaults to Haxeon's `wasm32` target. To build the Wasm GC
-guest, use `NKUI_HAXEON_TARGET=wasm-gc tools/build-web.sh`; the Emscripten host
-and shared-memory contract remain unchanged. Web builds use the standardized
-`try_table` exception encoding, which current browsers run; set
-`NATIVEKIT_HAXEON_EXCEPTION_MODE=legacy` for a runtime that only has the legacy
-`try`/`catch` form. The guest builds in development mode, which keeps the
-metadata live editing patches through; `NKUI_HAXEON_BUILD_MODE=release
-tools/build-web.sh` builds it as published, without that metadata (the site's
-showcase is built so). The GC target currently does not support
-`NKUI_HAXEON_MEMORY_STATS`.
+On the web the showcase is an app of its own, `../ui_showcase_web`, with these
+sources, `ShowcaseWeb` as its entry and a `web/` runner: the page
+(`web/index.html`), the program's exports (`web/exports.txt`) and the native
+host's CMake project (`web/CMakeLists.txt`), which subsets the fonts into the
+host's `fonts/`. Its own C, the diagnostics the page reads, is the app's native
+package (`native/`). `scripts/haxeon build --project ../ui_showcase_web --target
+wasm32` (or `wasm-gc`) builds the page, program, host and fonts into
+`build/web/TARGET/`; `tools/build-web.sh` does that with
+`NKUI_HAXEON_TARGET` and `NKUI_HAXEON_BUILD_MODE`. The program builds in
+development mode, which keeps the metadata live editing patches through;
+`--build-mode=release` builds it as published (the site's showcase is built so).
+`tools/showcase-wasm.sh` recompiles the bundle's program with instrumentation
+`haxeon build` has no option for (allocator statistics, which `wasm-gc` lacks,
+and Wasm GC allocation counts).

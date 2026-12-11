@@ -13,7 +13,7 @@ The memory contract assigns `[host_base, host_limit)` to NativeKit/Emscripten an
 by the host limit. Haxeon owns allocation and garbage collection in the guest
 partition. The shared memory's byte length is capacity, not live usage; allocator
 high-water and allocation counters are available only in a benchmark-instrumented
-guest built with `NKUI_HAXEON_MEMORY_STATS=ON`.
+guest built by `./tools/build-web-haxeon-benchmark.sh`.
 
 `ShowcaseWeb` creates the `FontCollection` and adds the preloaded font assets.
 `Showcase` takes ownership of that collection and injects it into the retained

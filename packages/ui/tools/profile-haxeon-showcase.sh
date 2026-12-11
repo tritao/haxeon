@@ -44,17 +44,7 @@ done
 module_dir="$repo_dir"
 showcase_script="$module_dir/tools/showcase-wasm.sh"
 profiler="$("$haxeon_dir/scripts/hashlink-path.sh")/hlprof-live"
-contract=${NATIVEKIT_HAXEON_MEMORY_CONTRACT:-}
-if [[ -z "$contract" ]]; then
-	for candidate in \
-		"$repo_dir/build-web/host/haxeon_memory_contract.json" \
-		"$repo_dir/build-wasm/host/haxeon_memory_contract.json"; do
-		if [[ -f "$candidate" ]]; then
-			contract=$candidate
-			break
-		fi
-	done
-fi
+contract=${NATIVEKIT_HAXEON_MEMORY_CONTRACT:-"$repo_dir/examples/ui_showcase_web/build/web/wasm32/host/haxeon_memory_contract.json"}
 
 if [[ ! -x "$haxeon_dir/scripts/build-native.sh" || ! -f "$haxeon_dir/bootstrap/compiler.hl" ]]; then
 	echo "Haxeon build scripts or self-hosted compiler are missing at $haxeon_dir" >&2
@@ -65,7 +55,7 @@ if [[ ! -f "$showcase_script" ]]; then
 	exit 1
 fi
 if [[ ! -f "$contract" ]]; then
-	echo "NativeKit WASM memory contract is missing; configure an Emscripten UI build first" >&2
+	echo "The web app's memory contract is missing; build it first (tools/build-web.sh)" >&2
 	exit 1
 fi
 (cd "$haxeon_dir" && ./scripts/build-native.sh >/dev/null)
@@ -131,11 +121,11 @@ wait "$compiler_pid"
 compiler_pid=
 trap - EXIT
 
-for wasm in "$result_dir"/run-*/nativekit_ui_showcase_wasm32.wasm "$profile_dir/nativekit_ui_showcase_wasm32.wasm"; do
+for wasm in "$result_dir"/run-*/main.wasm "$profile_dir/main.wasm"; do
 	[[ -f "$wasm" ]] || { echo "Showcase artifact missing: $wasm" >&2; exit 1; }
 done
-first_artifact="$result_dir/run-1/nativekit_ui_showcase_wasm32.wasm"
-for wasm in "$result_dir"/run-*/nativekit_ui_showcase_wasm32.wasm "$profile_dir/nativekit_ui_showcase_wasm32.wasm"; do
+first_artifact="$result_dir/run-1/main.wasm"
+for wasm in "$result_dir"/run-*/main.wasm "$profile_dir/main.wasm"; do
 	cmp "$first_artifact" "$wasm"
 done
 "$profiler" report --top 40 "$profile_path" >"$profile_report" 2>"$result_dir/profile-report.err"
@@ -195,12 +185,12 @@ timings = []
 hashes = []
 for index in range(1, count + 1):
     run_dir = result / f"run-{index}"
-    artifact = run_dir / "nativekit_ui_showcase_wasm32.wasm"
+    artifact = run_dir / "main.wasm"
     timings.append({"run": index, **timed_run(run_dir / "time.txt")})
     hashes.append(digest(artifact))
 
 profiled_dir = result / "profiled"
-profiled_artifact = profiled_dir / "nativekit_ui_showcase_wasm32.wasm"
+profiled_artifact = profiled_dir / "main.wasm"
 profiled = timed_run(profiled_dir / "time.txt")
 profiled["artifact_sha256"] = digest(profiled_artifact)
 profiled["profile_path"] = str(profile)

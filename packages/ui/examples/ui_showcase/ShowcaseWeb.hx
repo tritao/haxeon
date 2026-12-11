@@ -40,10 +40,12 @@ class ShowcaseWeb {
 		options.height = height;
 		options.eventQueueCapacity = 64;
 		options.fonts = [
-			new UiFontAsset("IBMPlexSansArabic-Regular", "assets/IBMPlexSansArabic-Regular.ttf", FontFamily.Default),
-			new UiFontAsset("IBMPlexSansHebrew-Regular", "assets/IBMPlexSansHebrew-Regular.ttf", FontFamily.Default),
-			new UiFontAsset("IBMPlexSansJP-Regular", "assets/IBMPlexSansJP-Regular.ttf", FontFamily.Default),
-			new UiFontAsset("NotoEmoji-Regular", "assets/NotoEmoji-Regular.ttf", FontFamily.Emoji)
+			new UiFontAsset("IBMPlexSansArabic-Regular", "host/fonts/IBMPlexSansArabic-Regular.ttf",
+				FontFamily.Default),
+			new UiFontAsset("IBMPlexSansHebrew-Regular", "host/fonts/IBMPlexSansHebrew-Regular.ttf",
+				FontFamily.Default),
+			new UiFontAsset("IBMPlexSansJP-Regular", "host/fonts/IBMPlexSansJP-Regular.ttf", FontFamily.Default),
+			new UiFontAsset("NotoEmoji-Regular", "host/fonts/NotoEmoji-Regular.ttf", FontFamily.Emoji)
 		];
 		options.onError = reportException;
 		try {
