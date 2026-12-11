@@ -2479,14 +2479,24 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			methods:Array<Null<Array<TypedFunction>>> = [for (_ in classes) null],
 			outputs:Array<Array<TypingOutput>> = [for (_ in classes)[]],
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
-			canParallel = threads > 1 && !reverseTypingOrder && !session.keepsCheckedBodies
-				&& session.declarations.tolerated == null
-				&& (session.declarations.reads == null || session.declarations.reads.unitsOnly)
-				&& classes.length >= 16;
+			parallelEligible = threads > 1 && !reverseTypingOrder && !session.keepsCheckedBodies
+				&& session.declarations.tolerated == null,
+			workIndices:Null<Array<Int>> = null,
+			workCount = classes.length;
+		if (selected != null && parallelEligible) {
+			workIndices = [];
+			for (index in 0...classes.length) {
+				var declaration = byName.get(classes[index].name);
+				if (declaration != null && hasSelectedMethod(declaration, selected))
+					workIndices.push(index);
+			}
+			workCount = workIndices.length;
+		}
+		var canParallel = parallelEligible && workCount >= 16;
 		if (canParallel) {
 			preForceInferredDeclarations(program, selected);
 			var classDeclarations:Array<Null<AstClass>> = [for (typed in classes) byName.get(typed.name)];
-			ProgramTyperReuse.typeClassBodiesParallel(session, classes, classDeclarations, threads,
+			ProgramTyperReuse.typeClassBodiesParallel(session, classes, classDeclarations, workIndices, threads,
 				createClassBodyWorker, worker -> worker.session,
 				(worker, declaration, typedClass, classOutputs) -> worker.typeSingleClassBody(declaration, typedClass,
 				selected, classOutputs),

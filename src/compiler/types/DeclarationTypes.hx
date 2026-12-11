@@ -160,8 +160,21 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return declarations.resolve(declarations.declaredFieldType(owner, field), field.span, substitutions);
 		var cached = fieldTypes.get(field);
-		if (cached == null && parent != null)
+		if (cached == null && parent != null) {
 			cached = parent.fieldTypes.get(field);
+			if (cached != null) {
+				var recorder = recordsReads();
+				if (recorder == null)
+					return cached;
+				if (parent.readsOf == recorder.facts) {
+					var parentRun = parent.fieldReads.get(field);
+					if (parentRun != null) {
+						recorder.replay(parent.reads, parentRun.at, parentRun.count);
+						return cached;
+					}
+				}
+			}
+		}
 		if (cached != null && (recordsReads() == null || replayed(fieldReads.get(field))))
 			return cached;
 		var type = resolveRecorded(() -> declarations.resolve(declarations.declaredFieldType(owner, field), field.span,
@@ -182,8 +195,21 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return declarations.resolve(fn.result, fn.span, substitutions);
 		var cached = resultTypes.get(fn);
-		if (cached == null && parent != null)
+		if (cached == null && parent != null) {
 			cached = parent.resultTypes.get(fn);
+			if (cached != null) {
+				var recorder = recordsReads();
+				if (recorder == null)
+					return cached;
+				if (parent.readsOf == recorder.facts) {
+					var parentRun = parent.resultReads.get(fn);
+					if (parentRun != null) {
+						recorder.replay(parent.reads, parentRun.at, parentRun.count);
+						return cached;
+					}
+				}
+			}
+		}
 		if (cached != null && (recordsReads() == null || replayed(resultReads.get(fn))))
 			return cached;
 		var type = resolveRecorded(() -> declarations.resolve(fn.result, fn.span, null));
@@ -202,8 +228,21 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return declarations.resolve(parameter.type, parameter.span, substitutions);
 		var cached = enumParameterTypes.get(parameter);
-		if (cached == null && parent != null)
+		if (cached == null && parent != null) {
 			cached = parent.enumParameterTypes.get(parameter);
+			if (cached != null) {
+				var recorder = recordsReads();
+				if (recorder == null)
+					return cached;
+				if (parent.readsOf == recorder.facts) {
+					var parentRun = parent.enumParameterReads.get(parameter);
+					if (parentRun != null) {
+						recorder.replay(parent.reads, parentRun.at, parentRun.count);
+						return cached;
+					}
+				}
+			}
+		}
 		if (cached != null && (recordsReads() == null || replayed(enumParameterReads.get(parameter))))
 			return cached;
 		var type = resolveRecorded(() -> declarations.resolve(parameter.type, parameter.span, null));
@@ -227,8 +266,21 @@ class DeclaredTypes implements DeclarationTypes {
 		if (!declarations.resolvesShareable(substitutions))
 			return optional(argument, declarations.resolve(argument.type, argument.span, substitutions));
 		var cached = argumentTypesByArgument.get(argument);
-		if (cached == null && parent != null)
+		if (cached == null && parent != null) {
 			cached = parent.argumentTypesByArgument.get(argument);
+			if (cached != null) {
+				var recorder = recordsReads();
+				if (recorder == null)
+					return cached;
+				if (parent.readsOf == recorder.facts) {
+					var parentRun = parent.argumentReads.get(argument);
+					if (parentRun != null) {
+						recorder.replay(parent.reads, parentRun.at, parentRun.count);
+						return cached;
+					}
+				}
+			}
+		}
 		if (cached != null && (recordsReads() == null || replayed(argumentReads.get(argument))))
 			return cached;
 		var type = resolveRecorded(() -> optional(argument, declarations.resolve(argument.type, argument.span, null)));

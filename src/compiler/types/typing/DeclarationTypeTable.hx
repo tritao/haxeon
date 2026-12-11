@@ -697,11 +697,13 @@ class DeclarationTypeTable implements DeclarationTypes {
 		var key = keys.inferredKey(fn);
 		if (key == null)
 			throw new InternalError('Function "${fn.name}" leaves nothing of its signature to its body');
-		if (!functions.exists(key))
-			forceFunction(fn, key);
 		var state = functions.get(key);
 		if (state == null && parentFunctions != null)
 			state = parentFunctions.get(key);
+		if (state == null) {
+			forceFunction(fn, key);
+			state = functions.get(key);
+		}
 		return switch state {
 			case Typed(unit): unit;
 			case Failed: null;

@@ -494,22 +494,24 @@ class ProgramTyperReuse {
 	 * deltas and worker end-state back into `session` in deterministic class declaration order.
 	 */
 	public static function typeClassBodiesParallel<TWorker>(session:TypingSession, classes:Array<TypedClass>,
-			classDeclarations:Array<Null<AstClass>>, threads:Int, @:escaping createWorker:() -> TWorker,
-			@:escaping workerSession:TWorker->TypingSession,
+			classDeclarations:Array<Null<AstClass>>, workIndices:Null<Array<Int>>, threads:Int,
+			@:escaping createWorker:() -> TWorker, @:escaping workerSession:TWorker->TypingSession,
 			@:escaping typeSingle:(TWorker, AstClass, TypedClass, Array<TypingOutput>) -> Null<Array<TypedFunction>>,
 			methods:Array<Null<Array<TypedFunction>>>, outputs:Array<Array<TypingOutput>>):Void {
 		session.prewarmForParallel();
 		var deltas:Array<Null<TypingSession.ClassBodyDelta>> = [for (_ in classes) null],
 			workers:Array<TWorker> = [for (_ in 0...threads) createWorker()],
 			nextWorker = 0,
-			workersLock = new sys.thread.Mutex();
-		compiler.core.Parallel.forEachWith(classes.length, threads, () -> {
+			workersLock = new sys.thread.Mutex(),
+			workCount = workIndices == null ? classes.length : workIndices.length;
+		compiler.core.Parallel.forEachWith(workCount, threads, () -> {
 			workersLock.acquire();
 			var worker = nextWorker < workers.length ? workers[nextWorker++] : createWorker();
 			workersLock.release();
 			return worker;
-		}, (index, worker) -> {
-			var declaration = classDeclarations[index];
+		}, (slot, worker) -> {
+			var index = workIndices == null ? slot : workIndices[slot],
+				declaration = classDeclarations[index];
 			if (declaration != null) {
 				var classOutputs:Array<TypingOutput> = [];
 				methods[index] = typeSingle(worker, declaration, classes[index], classOutputs);
@@ -521,6 +523,11 @@ class ProgramTyperReuse {
 			var delta = deltas[index];
 			if (delta != null)
 				session.mergeClassDelta(delta);
+			else if (workIndices != null) {
+				var declaration = classDeclarations[index];
+				if (declaration != null)
+					NullSafetyInitialization.check(session, declaration, classes[index].fields, null, false);
+			}
 		}
 		for (worker in workers)
 			session.mergeWorkerEndState(workerSession(worker));

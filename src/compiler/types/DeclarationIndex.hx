@@ -160,14 +160,25 @@ private class ResolvedTypeEntry {
 		return known;
 	}
 
+	public inline function prewarmShape(facts:DeclarationFacts, name:String):Void {
+		if (shapeFacts != facts) {
+			shapeFacts = facts;
+			shapeFactId = facts.id(FactAspect.Shape, name);
+		}
+	}
+
 	public inline function recordShape(recorder:Null<DeclarationReads>, name:String):Void {
 		if (recorder != null && recorder.recording && !recorder.unitsOnly) {
 			var facts = recorder.facts;
-			if (shapeFacts != facts) {
+			if (shapeFacts == facts)
+				recorder.record(shapeFactId);
+			else if (recorder.isWorker)
+				recorder.read(FactAspect.Shape, name);
+			else {
 				shapeFacts = facts;
 				shapeFactId = facts.id(FactAspect.Shape, name);
+				recorder.record(shapeFactId);
 			}
-			recorder.record(shapeFactId);
 		}
 	}
 }
@@ -532,10 +543,19 @@ class DeclarationIndex {
 			materializeAll();
 			bindMaterializer(null, null);
 		}
+		if (hasLazyAliases) {
+			for (alias in aliasList)
+				isRecursiveAlias(alias, SymbolTable.intern(alias.name));
+			hasLazyAliases = false;
+			recursiveAliasesChecked = null;
+		}
 		if (wireAliases == null)
 			wireAliases = indexWireAliases(aliasList);
+		var warmFacts = reads != null && !reads.unitsOnly ? reads.facts : null;
 		for (name => entry in typeEntries) {
 			entry.id(name);
+			if (warmFacts != null)
+				entry.prewarmShape(warmFacts, name);
 			switch entry.kind {
 				case InterfaceType(decl) if (decl.typeParameters.length == 0):
 					entry.bareNominal(name, NominalKind.Interface);

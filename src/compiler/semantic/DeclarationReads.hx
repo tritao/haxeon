@@ -45,19 +45,64 @@ class DeclarationReads {
 	 */
 	public final unitsOnly:Bool;
 
-	public function new(facts:DeclarationFacts, unitsOnly:Bool) {
+	/** Whether this recorder belongs to a parallel worker (reads `facts` read-only, records into worker-local buffers). */
+	public final isWorker:Bool;
+
+	/** Snapshot of `facts.factCount()` when a worker recorder was created; ids `< parentFactCount` are valid `facts` ids directly. */
+	public final parentFactCount:Int;
+
+	var workerLocalIds:Null<Array<Map<String, Int>>> = null;
+
+	/** Worker-local aspects for ids `>= parentFactCount`, read by the main thread on merge. */
+	public final workerLocalAspects:Null<Array<Int>>;
+
+	/** Worker-local names for ids `>= parentFactCount`, read by the main thread on merge. */
+	public final workerLocalNames:Null<Array<String>>;
+
+	final workerFrames:Null<Array<Int>>;
+	final workerReads:Null<Array<Int>>;
+	final workerMarks:Null<Array<Int>>;
+	var workerLastStamp = 0;
+	var workerMarkCount = 0;
+
+	public function new(facts:DeclarationFacts, unitsOnly:Bool, isWorker:Bool = false) {
 		this.facts = facts;
 		this.unitsOnly = unitsOnly;
-		database = facts.database;
-		if (unitsOnly)
-			database.recordsPartialReads();
+		this.isWorker = isWorker;
+		this.database = facts.database;
+		if (isWorker) {
+			this.parentFactCount = facts.factCount();
+			this.workerLocalAspects = [];
+			this.workerLocalNames = [];
+			this.workerFrames = [];
+			this.workerReads = [];
+			var marks:Array<Int> = [];
+			marks.resize(this.parentFactCount);
+			this.workerMarks = marks;
+		} else {
+			this.parentFactCount = 0;
+			this.workerLocalAspects = null;
+			this.workerLocalNames = null;
+			this.workerFrames = null;
+			this.workerReads = null;
+			this.workerMarks = null;
+			if (unitsOnly)
+				database.recordsPartialReads();
+		}
 	}
+
+	/** Creates a lightweight worker-local recorder sharing `facts` read-only with zero shared mutations. */
+	public function workerClone():DeclarationReads
+		return new DeclarationReads(facts, unitsOnly, true);
 
 	/** The stamp of the database's frame on top (`QueryDatabase.frameStamp`). */
 	public var frameStamp(get, never):Int;
 
 	inline function get_frameStamp():Int
-		return database.frameStamp;
+		return if (isWorker) {
+			var frames = workerFrames;
+			frames == null || frames.length < 3 ? 0 : frames[frames.length - 2];
+		} else database.frameStamp;
 
 	/** Whether a unit is being typed, so that a read is recorded. */
 	public var recording(get, never):Bool;
@@ -67,8 +112,86 @@ class DeclarationReads {
 
 	/** Records that the unit being typed read fact `id`. */
 	public inline function record(id:Int):Void
-		if (recordingUnits.length > 0)
-			database.record(facts, id);
+		if (recordingUnits.length > 0) {
+			if (isWorker)
+				workerRecord(id);
+			else
+				database.record(facts, id);
+		}
+
+	function workerRecord(id:Int):Void {
+		var frames = workerFrames, marks = workerMarks, reads = workerReads;
+		if (frames == null || marks == null || reads == null || frames.length < 3)
+			return;
+		var stamp = frames[frames.length - 2];
+		if (id < marks.length) {
+			if (marks[id] == stamp)
+				return;
+			marks[id] = stamp;
+		} else {
+			while (marks.length <= id)
+				marks.push(0);
+			marks[id] = stamp;
+		}
+		workerMarkCount++;
+		reads.push(id);
+	}
+
+	function workerFactId(aspect:FactAspect, name:String):Int {
+		var known = facts.existing(aspect, name);
+		if (known >= 0)
+			return known;
+		var tables = workerLocalIds;
+		if (tables == null)
+			workerLocalIds = tables = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
+		var table = tables[aspect], local = table.get(name);
+		if (local != null)
+			return local;
+		var aspects = workerLocalAspects, names = workerLocalNames;
+		if (aspects == null || names == null)
+			throw new compiler.core.InternalError("Missing worker fact tables");
+		var made = parentFactCount + names.length;
+		table.set(name, made);
+		aspects.push(aspect);
+		names.push(name);
+		return made;
+	}
+
+	function workerBeginRecording():Void {
+		var frames = workerFrames, reads = workerReads;
+		if (frames == null || reads == null)
+			return;
+		frames.push(reads.length);
+		frames.push(++workerLastStamp);
+		frames.push(workerMarkCount);
+	}
+
+	function workerEndRecording():Array<Int> {
+		var frames = workerFrames, reads = workerReads, marks = workerMarks;
+		if (frames == null || reads == null || marks == null)
+			throw new compiler.core.InternalError("Missing worker recording state");
+		var top = frames.length - 3;
+		if (top < 0)
+			throw new compiler.core.InternalError("No worker frame is recording");
+		var start = frames[top], recordedInside = frames[top + 2] != workerMarkCount;
+		frames.resize(top);
+		var count = reads.length - start, out:Array<Int>;
+		if (count == 0)
+			out = [];
+		else {
+			out = [];
+			out.resize(count);
+			for (i in 0...count)
+				out[i] = reads[start + i];
+			reads.resize(start);
+		}
+		if (recordedInside && top >= 3) {
+			var belowStart = frames[top - 3], belowStamp = frames[top - 2];
+			for (index in belowStart...start)
+				marks[reads[index]] = belowStamp;
+		}
+		return out;
+	}
 
 	/**
 	 * Records that the unit being typed read `aspect` of `name`; a unit's own result is no read of it. Outside every unit it records
@@ -77,7 +200,7 @@ class DeclarationReads {
 	public function read(aspect:FactAspect, name:String):Void {
 		var depth = recordingUnits.length;
 		if (depth > 0 && (aspect != FactAspect.Unit ? !unitsOnly : name != recordingUnits[depth - 1]))
-			record(facts.id(aspect, name));
+			record(isWorker ? workerFactId(aspect, name) : facts.id(aspect, name));
 	}
 
 	/** Records that the code being typed asked for helper `unit`: a read of it in a unit, else one of the `programUnits`. */
@@ -94,13 +217,16 @@ class DeclarationReads {
 	public function collect():Bool {
 		if (recordingUnits.length == 0)
 			return false;
-		database.beginRecording();
+		if (isWorker)
+			workerBeginRecording();
+		else
+			database.beginRecording();
 		return true;
 	}
 
 	/** Ends `collect`: what the resolution read, recorded for the unit being typed too. */
 	public function collected():Array<Int> {
-		var reads = database.endRecording();
+		var reads = isWorker ? workerEndRecording() : database.endRecording();
 		replay(reads, 0, reads.length);
 		return reads;
 	}
@@ -114,6 +240,21 @@ class DeclarationReads {
 		if (depth == 0)
 			return;
 		var unit = recordingUnits[depth - 1];
+		if (isWorker) {
+			var localAspects = workerLocalAspects, localNames = workerLocalNames;
+			for (index in at...at + count) {
+				var id = reads[index];
+				var isSelf = if (id < parentFactCount)
+					facts.aspect(id) == FactAspect.Unit && facts.name(id) == unit;
+				else
+					localAspects != null && localNames != null
+						&& localAspects[id - parentFactCount] == (FactAspect.Unit:Int)
+						&& localNames[id - parentFactCount] == unit;
+				if (!isSelf)
+					workerRecord(id);
+			}
+			return;
+		}
 		for (index in at...at + count) {
 			var id = reads[index];
 			if (facts.aspect(id) != FactAspect.Unit || facts.name(id) != unit)
@@ -123,8 +264,13 @@ class DeclarationReads {
 
 	/** Records that the unit being typed read `aspect` of member `member` of `owner`, a fact of its own: a signature, a body. */
 	public function readMember(aspect:FactAspect, owner:String, member:String):Void
-		if (!unitsOnly && recordingUnits.length > 0)
-			record(facts.memberId(aspect, owner, member));
+		if (!unitsOnly && recordingUnits.length > 0) {
+			if (isWorker) {
+				var known = facts.existingMember(aspect, owner, member);
+				workerRecord(known >= 0 ? known : workerFactId(aspect, owner + "." + member));
+			} else
+				record(facts.memberId(aspect, owner, member));
+		}
 
 	/**
 	 * Starts recording the reads of `unit`, typed from here until the matching `end`; `checkOnly` when it is typed for its errors
@@ -137,7 +283,10 @@ class DeclarationReads {
 		else if (!units.exists(unit))
 			this.checkOnly.set(unit, true);
 		recordingUnits.push(unit);
-		database.beginRecording();
+		if (isWorker)
+			workerBeginRecording();
+		else
+			database.beginRecording();
 	}
 
 	/** Ends the unit `begin` started last, keeping what it read with what the same unit read before in this session. */
@@ -145,11 +294,67 @@ class DeclarationReads {
 		var unit = recordingUnits.pop();
 		if (unit == null)
 			throw new compiler.core.InternalError("No unit is recording its reads");
-		var read = database.endRecording(), known = units.get(unit);
+		var read = isWorker ? workerEndRecording() : database.endRecording(), known = units.get(unit);
+		if (known == null)
+			units.set(unit, read);
+		else if (isWorker) {
+			workerBeginRecording();
+			for (fact in known)
+				workerRecord(fact);
+			for (fact in read)
+				workerRecord(fact);
+			units.set(unit, workerEndRecording());
+		} else {
+			// A frame of its own merges the two in order, each fact once, and leaves the outer frame's marks as they were.
+			database.beginRecording();
+			for (fact in known)
+				database.record(facts, fact);
+			for (fact in read)
+				database.record(facts, fact);
+			units.set(unit, database.endRecording());
+		}
+	}
+
+	/** Merges `read` fact ids recorded for `unit` by a parallel worker, translating only worker-local ids (`>= parentFactCount`). */
+	public function mergeFromWorker(unit:String, read:Array<Int>, checkOnly:Bool, parentFactCount:Int,
+			localAspects:Null<Array<Int>>, localNames:Null<Array<String>>, localMap:Null<Array<Int>>):Void {
+		var hasLocal = false;
+		for (id in read)
+			if (id >= parentFactCount) {
+				hasLocal = true;
+				break;
+			}
+		var mapped = read;
+		if (hasLocal && localAspects != null && localNames != null) {
+			mapped = [for (id in read) {
+				if (id < parentFactCount) id else {
+					var localIdx = id - parentFactCount;
+					var mainId = localMap != null && localIdx < localMap.length ? localMap[localIdx] : -1;
+					if (mainId < 0) {
+						mainId = facts.id(cast localAspects[localIdx], localNames[localIdx]);
+						if (localMap != null) {
+							while (localMap.length <= localIdx)
+								localMap.push(-1);
+							localMap[localIdx] = mainId;
+						}
+					}
+					mainId;
+				}
+			}];
+		}
+		mergeUnit(unit, mapped, checkOnly);
+	}
+
+	/** Merges `read` fact ids recorded for `unit` by a parallel worker, deduplicating in order as `end` does. */
+	public function mergeUnit(unit:String, read:Array<Int>, checkOnly:Bool):Void {
+		if (!checkOnly)
+			this.checkOnly.remove(unit);
+		else if (!units.exists(unit))
+			this.checkOnly.set(unit, true);
+		var known = units.get(unit);
 		if (known == null)
 			units.set(unit, read);
 		else {
-			// A frame of its own merges the two in order, each fact once, and leaves the outer frame's marks as they were.
 			database.beginRecording();
 			for (fact in known)
 				database.record(facts, fact);

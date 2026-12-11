@@ -40,7 +40,10 @@ typedef ClassBodyDelta = {
 	}>;
 	final recoveredErrors:Null<Array<Diagnostic>>;
 	final nullSafetyFindings:Null<Array<Diagnostic>>;
-	final unitReads:Null<Array<{unit:String, targets:Array<String>, checkOnly:Bool}>>;
+	final workerReads:Null<compiler.semantic.DeclarationReads>;
+	final workerFactMap:Null<Array<Int>>;
+	final unitReads:Null<Array<{unit:String, ids:Array<Int>, checkOnly:Bool}>>;
+	final standaloneUnits:Null<Array<String>>;
 	final programUnits:Null<Array<String>>;
 }
 
@@ -378,10 +381,13 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			// A function is typed against the types its own signature names, whatever their kind: their members are its reads too.
 			// Its callers read only the typedefs and abstracts the signature expands (`DeclarationFacts.setDependencies`).
 			if (!recorder.unitsOnly) {
-				var facts = recorder.facts, named = facts.dependenciesOf(facts.id(FactAspect.Signature, origin));
+				var parentReads = env.declarations.reads,
+					sourceFacts = parentReads != null ? parentReads.facts : recorder.facts,
+					sigId = sourceFacts.existing(FactAspect.Signature, origin),
+					named = sigId < 0 ? null : sourceFacts.dependenciesOf(sigId);
 				if (named != null)
 					for (shape in named)
-						recorder.read(FactAspect.Members, facts.name(shape));
+						recorder.read(FactAspect.Members, sourceFacts.name(shape));
 			}
 			// A constructor starts with its class's instance field initializers, each typed as a unit of its own.
 			if (StringTools.endsWith(origin, CONSTRUCTOR_SUFFIX)) {
@@ -823,6 +829,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	var addedAnonymousTypes:Null<Array<{name:String, fields:Array<compiler.types.Type.AnonymousField>}>> = null;
 	var addedSharedOutputs:Null<Array<{name:String, output:TypingOutput}>> = null;
 	var addedTypedUnits:Null<Array<String>> = null;
+	var workerFactMap:Null<Array<Int>> = null;
 
 	/** Records a newly registered anonymous type on a parallel worker for declaration-order merging. */
 	public inline function noteAddedAnonymousType(name:String,
@@ -933,9 +940,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			this.enumRepresentations = new EnumRuntimeRepresentations(this);
 			this.nullSafety = new NullSafety(this);
 			this.nullSafety.rules = workerSource.nullSafety.rules;
-			var workerReads = env.declarations.reads == null ? null : new compiler.semantic
-				.DeclarationReads(new compiler.semantic.DeclarationFacts(new compiler.query.QueryDatabase()),
-				true);
+			var parentReads = env.declarations.reads,
+				workerReads = parentReads == null ? null : parentReads.workerClone();
+			this.workerFactMap = workerReads == null ? null : [];
 			this.declarations = env.declarations.workerClone(workerReads);
 			this.relations = new TypeRelations(this.declarations);
 			this.signatures = env.signatures.withReads(workerReads);
@@ -1004,22 +1011,28 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var findings = nullSafety.findings.length > 0 ? nullSafety.findings.copy() : null;
 		if (findings != null)
 			nullSafety.findings.truncate(0);
-		var unitReads:Null<Array<{unit:String, targets:Array<String>, checkOnly:Bool}>> = null;
+		var unitReads:Null<Array<{unit:String, ids:Array<Int>, checkOnly:Bool}>> = null;
+		var standaloneUnits:Null<Array<String>> = null;
 		var progUnits:Null<Array<String>> = null;
 		var recorder = reads();
 		if (recorder != null) {
-			var facts = recorder.facts;
 			for (unit => ids in recorder.units) {
 				if (unitReads == null)
 					unitReads = [];
 				unitReads.push({
 					unit: unit,
-					targets: [for (id in ids) facts.name(id)],
+					ids: ids,
 					checkOnly: recorder.checkOnly.exists(unit)
 				});
 			}
 			recorder.units.clear();
 			recorder.checkOnly.clear();
+			for (unit in recorder.standalone.keys()) {
+				if (standaloneUnits == null)
+					standaloneUnits = [];
+				standaloneUnits.push(unit);
+			}
+			recorder.standalone.clear();
 			for (unit in recorder.programUnits.keys()) {
 				if (progUnits == null)
 					progUnits = [];
@@ -1035,7 +1048,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			keyPathDelta: keyPathDelta,
 			recoveredErrors: errors,
 			nullSafetyFindings: findings,
+			workerReads: recorder,
+			workerFactMap: workerFactMap,
 			unitReads: unitReads,
+			standaloneUnits: standaloneUnits,
 			programUnits: progUnits
 		};
 	}
@@ -1063,22 +1079,15 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				nullSafety.findings.push(finding);
 		var recorder = reads();
 		if (recorder != null) {
-			if (delta.unitReads != null) {
-				var facts = recorder.facts;
-				for (entry in delta.unitReads) {
-					if (!entry.checkOnly)
-						recorder.checkOnly.remove(entry.unit);
-					else if (!recorder.units.exists(entry.unit))
-						recorder.checkOnly.set(entry.unit, true);
-					var ids = [for (target in entry.targets) facts.id(FactAspect.Unit, target)];
-					var known = recorder.units.get(entry.unit);
-					if (known == null)
-						recorder.units.set(entry.unit, ids);
-					else
-						for (id in ids)
-							known.push(id);
-				}
+			if (delta.unitReads != null && delta.workerReads != null) {
+				var w = delta.workerReads;
+				for (entry in delta.unitReads)
+					recorder.mergeFromWorker(entry.unit, entry.ids, entry.checkOnly, w.parentFactCount,
+						w.workerLocalAspects, w.workerLocalNames, delta.workerFactMap);
 			}
+			if (delta.standaloneUnits != null)
+				for (unit in delta.standaloneUnits)
+					recorder.standalone.set(unit, true);
 			if (delta.programUnits != null)
 				for (unit in delta.programUnits)
 					recorder.programUnits.set(unit, true);

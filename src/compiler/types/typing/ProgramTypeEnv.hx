@@ -185,6 +185,8 @@ class ProgramTypeEnv {
 		declarations.bindTableMaterializer(signatures);
 		enumsInFile("", enumDecls, false, null);
 		enumAbstractsInFile("", enumAbstractDecls, false, null);
+		if (declarations.reads != null)
+			declarations.reads.facts.existing(FactAspect.Signature, "");
 	}
 
 	/** What the program knows of method `name`, or null: a read of its signature. */
