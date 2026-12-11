@@ -60,10 +60,10 @@ class ComponentLab implements Observable {
 					new Text(story.group.toUpperCase(), null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
 			}
 			var captured = story;
-			var button = new Button(story.title, null, () -> {
+			var button = new Button(story.title, onClick: () -> {
 				selectedId = captured.id;
 
-			}, "story:" + story.id, null, ButtonVariant.Navigation, story.id == selected.id);
+			}, key: "story:" + story.id, variant: ButtonVariant.Navigation, selected: story.id == selected.id);
 			sidebarRows.push(new KeyedView(story.id, button));
 		}
 
@@ -134,10 +134,10 @@ class ComponentLab implements Observable {
 			{key: "wide", label: "768", width: 768.0}
 		]) {
 			var captured = entry;
-			var button = new Button(entry.label, null, () -> {
+			var button = new Button(entry.label, onClick: () -> {
 				previewWidth = captured.width;
 
-			}, "width:" + entry.key, null, ButtonVariant.Navigation, previewWidth == entry.width);
+			}, key: "width:" + entry.key, variant: ButtonVariant.Navigation, selected: previewWidth == entry.width);
 			items.push(new KeyedView(entry.key, button));
 		}
 		return new Row("lab-environment", items, rowStyle());
@@ -223,10 +223,11 @@ class ComponentLab implements Observable {
 	];
 
 	function buttonStates():View {
-		var primary = new Button("Primary", null, () -> {}, "primary", null, ButtonVariant.Primary);
-		var secondary = new Button("Navigation", null, () -> {}, "navigation", null, ButtonVariant.Navigation);
-		var selected = new Button("Selected", null, () -> {}, "selected", null, null, true);
-		var disabled = new Button("Disabled", null, null, "disabled", false);
+		var primary = new Button("Primary", onClick: () -> {}, key: "primary", variant: ButtonVariant.Primary);
+		var secondary = new Button("Navigation", onClick: () -> {}, key: "navigation",
+			variant: ButtonVariant.Navigation);
+		var selected = new Button("Selected", onClick: () -> {}, key: "selected", selected: true);
+		var disabled = new Button("Disabled", key: "disabled", enabled: false);
 		return new Row("button-states",
 			[
 				new KeyedView("primary", primary),
@@ -318,10 +319,11 @@ class ComponentLab implements Observable {
 		var columnStyle = new LayoutStyle();
 		columnStyle.width = LayoutAxis.fixed(560.0);
 		columnStyle.childGap = 16.0;
-		var disabled = new Button("Disabled action", null, null, "token-disabled", false);
-		var nav = new Button("Navigation item", null, () -> {}, "token-navigation", null, ButtonVariant.Navigation,
-			true);
-		var primary = new Button("Primary action", null, () -> {}, "token-primary", null, ButtonVariant.Primary);
+		var disabled = new Button("Disabled action", key: "token-disabled", enabled: false);
+		var nav = new Button("Navigation item", onClick: () -> {}, key: "token-navigation",
+			variant: ButtonVariant.Navigation, selected: true);
+		var primary = new Button("Primary action", onClick: () -> {}, key: "token-primary",
+			variant: ButtonVariant.Primary);
 		return new Column("design-tokens",
 			[
 				new KeyedView("heading", new Text("Typography / Heading")),

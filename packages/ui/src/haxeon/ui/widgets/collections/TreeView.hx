@@ -70,13 +70,20 @@ class TreeView implements View {
 	/** Whether `onStateReady` ran: once for this description, after its first build has loaded its state. */
 	var stateReadyCalled = false;
 
-	/** Called with an item's key when the user activates it, by Enter or a double click. */
+	/**
+	 * Called with a leaf's key when the user activates it, by Enter or a double click, and `onActivate` did not take
+	 * the activation. Activating a branch expands or collapses it instead.
+	 */
 	public final onItemActivated:Null<String->Void>;
-	/** Enter or double-click on any row, branches included. Return true to consume the activation; false (or unset) keeps the default toggle/open. */
+	/**
+	 * Offered every activation first, on any row, with its event (for modifiers or the pointer position). Return true
+	 * to take it over; otherwise a branch expands or collapses and a leaf goes to `onItemActivated`.
+	 */
 	public final onActivate:Null<(String, UiEvent) -> Bool>;
-	/** Event-aware activation for callers that need pointer or keyboard modifiers. */
-	public final onItemActivatedWithEvent:Null<String->UiEvent->Void>;
-	/** Primary row clicks, including repeated clicks on the selected item. */
+	/**
+	 * Called on each plain primary click with the row's key and the click count (2 for a double click), after the row
+	 * is selected and before any activation. Shift, Control and Super clicks in a `multiSelect` tree are not reported.
+	 */
 	public final onItemClicked:Null<String->Int->Void>;
 	/** Optional non-blocking hint used to draw expand controls without loading children. */
 	public final hasChildrenHint:Null<String->Bool>;
@@ -102,9 +109,16 @@ class TreeView implements View {
 	var drag = new TreeItemDrag();
 	/** Optional row builder receiving the current expansion state. */
 	public final itemBuilder:Null<(String, Bool) -> View>;
-	/** Return false to defer a requested expansion; toggles identify repeated pointer/activation intent. */
+	/**
+	 * Offered each expand or collapse of a branch with its key, the requested state, and whether it came from
+	 * `toggleExpanded` (a click, Enter or the disclosure arrow) rather than `setExpanded` (the arrow keys, or code).
+	 * Return false to defer it; the tree then stays as it is and `onExpandedChanged` is not called.
+	 */
 	public final onExpansionRequested:Null<(String, Bool, Bool) -> Bool>;
-	/** Called even when no visible branch needs collapsing, so pending requests can be canceled. */
+	/**
+	 * Called first by every `collapseAll`, even one with nothing to collapse, so an owner can cancel expansions it
+	 * deferred through `onExpansionRequested`.
+	 */
 	public final onCollapseAll:Null<Void->Void>;
 
 	/** Called with an item's key and whether it is now expanded, when the user expands or collapses it. */
@@ -170,7 +184,6 @@ class TreeView implements View {
 			?virtualization:VirtualizationPolicy,
 			?onStateReady:TreeView->Void,
 			?onActivate:(String, UiEvent) -> Bool,
-			?onItemActivatedWithEvent:String->UiEvent->Void,
 			?onItemClicked:String->Int->Void,
 			?hasChildrenHint:String->Bool,
 			expandOnSingleClick:Bool = false,
@@ -205,7 +218,6 @@ class TreeView implements View {
 		this.onExpandedChanged = onExpandedChanged;
 		this.onStateReady = onStateReady;
 		this.onActivate = onActivate;
-		this.onItemActivatedWithEvent = onItemActivatedWithEvent;
 		this.onItemClicked = onItemClicked;
 		this.hasChildrenHint = hasChildrenHint;
 		this.expandOnSingleClick = expandOnSingleClick;
@@ -417,8 +429,8 @@ class TreeView implements View {
 		expansionRevision++;
 		ensureTreeMetrics();
 		controller.jumpTo(controller.offsetX, 0);
-		if (onExpandedChanged != null) {
-			var notify:String->Bool->Void = cast onExpandedChanged;
+		var notify = onExpandedChanged;
+		if (notify != null) {
 			for (key in collapsed.keys()) notify(key, false);
 			for (key in opened) notify(key, true);
 		}
@@ -440,7 +452,6 @@ class TreeView implements View {
 		return entry != null && entry.expanded;
 	}
 
-	/** Refreshes visible branches after model data changes, without rebuilding unrelated branches. */
 	/** Scrolls a visible node to the top of the viewport. */
 	public function scrollTo(nodeKey:String):Bool {
 		ensureTreeMetrics();
@@ -549,7 +560,7 @@ class TreeView implements View {
 					}, event -> {
 					if (requestActivate(nodeKey, event)) return;
 					if (entry.hasChildren) toggleExpanded(nodeKey);
-					else activateItem(nodeKey, event);
+					else activateItem(nodeKey);
 				}, () -> {
 					toggleExpanded(nodeKey);
 				}, event -> {
@@ -563,7 +574,7 @@ class TreeView implements View {
 						// Single-click expansion applies to every click, including the
 						// second click recognized as part of a double-click sequence.
 						if (expandOnSingleClick || count == 2) toggleExpanded(nodeKey);
-					} else if (count == 2) activateItem(nodeKey, event);
+					} else if (count == 2) activateItem(nodeKey);
 				}, event -> {
 					handleNodeKey(context, entry, event);
 				}, node -> {
@@ -698,9 +709,8 @@ class TreeView implements View {
 		return handler != null && handler(nodeKey, event);
 	}
 
-	function activateItem(nodeKey:String, event:UiEvent):Void {
-		if (onItemActivatedWithEvent != null) onItemActivatedWithEvent(nodeKey, event);
-		else if (onItemActivated != null) onItemActivated(nodeKey);
+	function activateItem(nodeKey:String):Void {
+		if (onItemActivated != null) onItemActivated(nodeKey);
 	}
 
 	function adjacentKey(nodeKey:String, delta:Int):Null<String> {

@@ -209,9 +209,9 @@ class ComboBox<T> implements View {
 					var shown = inputNode;
 					if (shown != null) context.requestFocus(shown.id);
 				}
-			}, "toggle", enabled, null, null, ["field-accessory"],
-				isOpen ? IconName.ChevronUp : IconName.ChevronDown, null, null, null, null, null, 16.0,
-				isOpen ? "Hide options" : "Show options", null, toggleSemantics);
+			}, "toggle", enabled:, classes: ["field-accessory"],
+				leadingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown, iconSize: 16.0,
+				accessibilityLabel: isOpen ? "Hide options" : "Show options", semantics: toggleSemantics);
 			var input = new TextField("input", query, next -> {
 				query = next == null ? "" : next;
 				queryState.update(query);

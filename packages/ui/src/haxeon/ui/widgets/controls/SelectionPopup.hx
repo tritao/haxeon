@@ -205,10 +205,10 @@ internal class SelectionPopup implements View {
 			var optionButton = new Button(option.label, optionStyle, () -> {
 				var handler = latest().onSelect;
 				if (handler != null) handler(originalIndex);
-			}, option.key, optionEnabled, ButtonVariant.Navigation,
-				optionSelected, ["selection-option"], null, null, null,
-				optionSelected ? SelectionIndicator.check("option-check-" + originalIndex,
-				context.theme.tokens.textPrimary) : null, null, true, null, null, null, optionSemantics);
+			}, option.key, enabled: optionEnabled, variant: ButtonVariant.Navigation, selected: optionSelected,
+				classes: ["selection-option"],
+				trailingView: optionSelected ? SelectionIndicator.check("option-check-" + originalIndex,
+				context.theme.tokens.textPrimary) : null, ellipsizeLabel: true, semantics: optionSemantics);
 			var optionPosition = position;
 			var optionModifier = new RootModifier();
 			optionModifier.on(UiEventKind.KeyDown, event -> {

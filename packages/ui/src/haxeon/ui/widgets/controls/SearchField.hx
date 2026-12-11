@@ -100,8 +100,8 @@ class SearchField implements View {
 				var paddingY = style.padding.top + style.padding.bottom;
 				var clearHeight = touchSized
 					? (style.height.sizing == LayoutSizing.Fixed
-						? (style.height.value - paddingY).max(24.0).min(44.0)
-						: 24.0)
+					? (style.height.value - paddingY).max(24.0).min(44.0)
+					: 24.0)
 					: 24.0;
 				clearStyle.width = LayoutAxis.fixed(touchSized ? 40.0 : 24.0);
 				clearStyle.height = LayoutAxis.fixed(clearHeight);
@@ -114,9 +114,8 @@ class SearchField implements View {
 					value = "";
 					chosen.set("");
 					if (onChange != null) onChange("");
-				}, "clear", enabled,
-					ButtonVariant.Navigation, null, null, IconName.Close, null, null, null, null, null, null,
-					"Clear search");
+				}, "clear", enabled:, variant: ButtonVariant.Navigation, leadingIcon: IconName.Close,
+					accessibilityLabel: "Clear search");
 				children.push(new KeyedView("clear", clear));
 			}
 			return new Row("search-field", children, style).build(context);

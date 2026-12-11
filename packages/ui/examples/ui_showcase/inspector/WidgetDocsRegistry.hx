@@ -31,7 +31,7 @@ class WidgetDocsRegistry {
 				{
 					description: "A compositional action control. Haxe owns its interaction state and semantic action; the render tree contains a box and label.",
 					behavior: "Activate with click, Enter or Space. It participates in keyboard focus and exposes an Activate accessibility action.",
-					code: 'var save = new Button("Save changes", style, onActivate, "save", true, ButtonVariant.Primary);'
+					code: 'var save = new Button("Save changes", style, onActivate, "save", variant: ButtonVariant.Primary);'
 				};
 			case AccessibilityRole.Checkbox:
 				{

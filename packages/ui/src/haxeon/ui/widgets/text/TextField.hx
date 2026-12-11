@@ -2,7 +2,6 @@ package haxeon.ui.widgets.text;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
-import haxeon.platform.input.TextEdit;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextLayout.TextRangeRect;
 
@@ -51,11 +50,11 @@ import haxeon.ui.widgets.text.TextEditorState;
 import std.process.Environment;
 import std.process.OperatingSystem;
 #end
-/** Text editor composed from a Haxe box and NativeUI text primitive. */
 /**
- * A component: its inputs are its configuration, compared as `inputsEqual` says, and its body also depends on its
- * editor state, which wakes it on every change (`TextEditorState.version`). Callbacks run through the newest
- * description; providers it calls while building are inputs, compared by identity.
+ * A text editor composed from a Haxe box and a native text primitive. A component: its inputs are its
+ * configuration, compared as `inputsEqual` says, and its body also depends on its editor state, which wakes it on
+ * every change (`TextEditorState.version`). Callbacks run through the newest description; providers it calls while
+ * building are inputs, compared by identity.
  */
 class TextField implements View {
 	/* A text color the field was given. */
@@ -98,6 +97,12 @@ class TextField implements View {
 
 	/** Its text color; the theme's when null. */
 	public final textColor:Null<Color>;
+	/** Tab stops in space advances; zero preserves the default layout behavior. */
+	public final tabWidth:Null<Int>;
+	/** Explicit wrapping policy; null retains the normal single/multiline defaults. */
+	public final wrap:Null<TextWrap>;
+	/** Use lexical identifier boundaries for code selection and word commands. */
+	public final codeWordBoundaries:Bool;
 	/** Sorted, disjoint absolute codepoint foreground ranges for a visible chunk. */
 	public final colorRangeProvider:Null<(Int, Int) -> Array<TextColorRange>>;
 	/** Backgrounds and underlines in absolute document codepoint coordinates. */
@@ -107,10 +112,11 @@ class TextField implements View {
 	/**
 	 * Optional controlled selection, read when the field builds (after shared-document synchronization) and after a
 	 * delegated edit; null from it imposes none. The field follows a change only through a rebuild, so a provider whose
-	 * selection changes on its own reads reactive state, which the field then depends on.
+	 * selection changes on its own reads reactive state, which the field then depends on. Pair it with
+	 * `onSelectionChange` to learn the user's moves.
 	 */
 	public final selectionProvider:Null<Void->Null<TextSelection>>;
-	/** Reports widget selection after edit callbacks have synchronized a caller-owned document. */
+	/** Called with the selection after each user edit or caret move, once `onEdit` and `onChange` have run. */
 	public final onSelectionChange:Null<TextSelection->Void>;
 
 	/**
@@ -122,15 +128,15 @@ class TextField implements View {
 	public final additionalSelectionProvider:Null<Void->Array<TextSelection>>;
 	/** Logical viewport height when an outer scroll container owns scrolling. */
 	public final pageHeightProvider:Null<Void->Float>;
-	/** Return true after applying an operation; the live layout supplies shaped word boundaries. */
-	/** True when an application document owns undo/redo. */
+	/** True when the application owns undo and redo, typically alongside `onEditIntent`; the field keeps no history. */
 	public final historyManagedExternally:Bool;
 	/** Optional external viewport scroll; delta uses application layout coordinates. */
 	public final onSelectionDragScroll:Null<Float->Bool>;
 
 	/**
 	 * Offered each edit before the field makes it; returning true takes it over, for a document owner that applies
-	 * edits itself.
+	 * edits itself. The field then re-reads `document` (or `value`) and `selectionProvider`; `onEdit` and `onChange`
+	 * are not called for an edit taken over.
 	 */
 	public final onEditIntent:Null<(TextEditIntent, TextEditorLayout) -> Bool>;
 	/** Optional aggregate selected text for clipboard copy/cut. */
@@ -149,11 +155,14 @@ class TextField implements View {
 	/** With readOnly, keeps the newest text in view until the user scrolls away from the end. */
 	public final followTail:Bool;
 
-	/** Called with the text after each edit. */
+	/**
+	 * Called with the whole text after each edit the field makes. With a `document`, prefer `onEdit`: setting this as
+	 * well makes the field rebuild the full text after every edit.
+	 */
 	public final onChange:Null<String->Void>;
-	/** Applied edit notifications for a caller-owned EditorKit document. */
+	/** Called with each edit the field applies to `document`, before `onChange`; requires a `document`. */
 	public final onEdit:Null<TextEditTransaction->Void>;
-	/** Optional mutable EditorKit model shared with the persistent editor state. */
+	/** The EditorKit document edited in place of `value`, which other editors may share. */
 	public final document:Null<TextDocument>;
 
 	/** Called with the text when the user presses Enter in a single-line field. */
@@ -161,9 +170,12 @@ class TextField implements View {
 
 	/** Called each frame with the editor's state, for an input method debugging panel. */
 	public final onDiagnostics:Null<TextEditorDiagnostics->Void>;
-	/** Current logical-screen caret bounds after layout, or null when clipped out. */
+	/**
+	 * Called after each layout with the caret's bounds in logical screen coordinates, or null when it is clipped out.
+	 * Unlike `onCaretRevealRequest`, it reports where the caret is, not that it should be scrolled to.
+	 */
 	public final onCaretRect:Null<Null<Rect>->Void>;
-	/** Borrowed retained text geometry after layout, for aligned companion views. */
+	/** Called after each layout with the text's geometry, borrowed for this call only, for aligned companion views. */
 	public final onLayoutResolved:Null<TextEditorLayout->ResolvedLayoutItem->Void>;
 	/** Semantic role override used by composite editable controls. */
 	public final semanticRole:AccessibilityRole;
@@ -284,14 +296,6 @@ class TextField implements View {
 		this.decorationProvider = decorationProvider;
 		this.pageHeightProvider = pageHeightProvider;
 	}
-
-
-	/** Tab stops in space advances; zero preserves the default layout behavior. */
-	public final tabWidth:Null<Int>;
-	/** Explicit wrapping policy; null retains the normal single/multiline defaults. */
-	public final wrap:Null<TextWrap>;
-	/** Use lexical identifier boundaries for code selection and word commands. */
-	public final codeWordBoundaries:Bool;
 
 	public function scopeKey():Null<String> return key;
 

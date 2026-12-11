@@ -141,16 +141,15 @@ class Menu implements View {
 			var label = new MiddleEllipsisText("menu-label", item.label, false, labelStyle);
 			var itemSemantics = new Semantics(AccessibilityRole.MenuItem, item.label);
 			itemSemantics.actions = AccessibilityAction.Select;
-			var button = new Button(item.label, null, () -> {
+			var button = new Button(item.label, onClick: () -> {
 				if (item.hasSelectHandler) item.onSelect();
 				if (hasDismissHandler) onDismiss();
-			}, item.key, item.enabled, ButtonVariant.Navigation,
-				null, ["menu-item"], null, null, null,
-				item.shortcut != null && !item.shortcut.isEmpty() ? new Text(item.shortcut,
+			}, key: item.key, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: ["menu-item"],
+				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? new Text(item.shortcut,
 				null,
 				context.theme.tokens.textSecondary,
-				TextStyleOverride.fromTextStyle(typography.textStyle)) : null, label, null, null, null, null,
-				itemSemantics);
+				TextStyleOverride.fromTextStyle(typography.textStyle)) : null, labelView: label,
+				semantics: itemSemantics);
 			var anchor:View = button;
 			if (item.enabled) {
 				var index = itemIds.length;

@@ -46,7 +46,7 @@ class ControlsPage {
 			explorer.heading("Buttons")),
 			explorer.keyed("primary", new Button("Primary action", ShowcaseKit.buttonStyle(), () -> {
 				explorer.state.controls.progress = (explorer.state.controls.progress + 0.08).min(1.0);
-			}, "primary-action", true, ButtonVariant.Primary)),
+			}, "primary-action", variant: ButtonVariant.Primary)),
 				explorer.keyed("secondary", explorer.button("Selected", "selected-action", () -> {}, true)),
 				explorer.keyed("disabled", explorer.disabledButton("Disabled action")), explorer.keyed("icon-label",
 				explorer.caption("Icon-only · accessible name: Search")), explorer.keyed("icon-button",

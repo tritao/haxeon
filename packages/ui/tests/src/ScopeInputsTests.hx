@@ -19,32 +19,21 @@ class ScopeInputsMain {
 		// A new callback alone keeps the body, which calls callbacks through the latest description; only presence counts.
 		if (!left.inputsEqual(new Button("Save", null, alternate, "save"))) return Expect.fail("check 2");
 		if (left.inputsEqual(new Button("Save", null, null, "save"))) return Expect.fail("check 14");
-		if (left.inputsEqual(new Button("Save", null, activate, "save", false))) return Expect.fail("check 3");
+		if (left.inputsEqual(new Button("Save", onClick: activate, key: "save", enabled: false)))
+			return Expect.fail("check 3");
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(90);
 		if (left.inputsEqual(new Button("Save", style, activate, "save"))) return Expect.fail("check 4");
 		if (left.inputsEqual(new Button("Save",
-			null,
-			activate,
-			"save",
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			null,
-			"Save document"))) return Expect.fail("check 5");
-		if (left.inputsEqual(new Button("Save", null, activate, "save", null, null, true)))
+			onClick: activate,
+			key: "save",
+			accessibilityLabel: "Save document"))) return Expect.fail("check 5");
+		if (left.inputsEqual(new Button("Save", onClick: activate, key: "save", selected: true)))
 			return Expect.fail("check 6");
-		var classed = new Button("Save", null, activate, "save", null, null, null, ["toolbar"]);
-		if (!classed.inputsEqual(new Button("Save", null, activate, "save", null, null, null, ["toolbar"])))
+		var classed = new Button("Save", onClick: activate, key: "save", classes: ["toolbar"]);
+		if (!classed.inputsEqual(new Button("Save", onClick: activate, key: "save", classes: ["toolbar"])))
 			return Expect.fail("check 12");
-		if (classed.inputsEqual(new Button("Save", null, activate, "save", null, null, null, ["other"])))
+		if (classed.inputsEqual(new Button("Save", onClick: activate, key: "save", classes: ["other"])))
 			return Expect.fail("check 13");
 		var icon = new IconButton("save-icon", IconName.Check, "Save", activate);
 		var equalIcon = new IconButton("save-icon", IconName.Check, "Save", activate);

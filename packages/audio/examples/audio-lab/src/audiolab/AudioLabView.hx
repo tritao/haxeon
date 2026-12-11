@@ -96,7 +96,7 @@ class AudioLabView implements View {
 			var navItem = item;
 			var button = new Button(navItem.label, navButtonStyle(), () -> {
 				screen = navItem.key;
-			}, "nav-" + navItem.key, null, ButtonVariant.Navigation, screen == navItem.key);
+			}, "nav-" + navItem.key, variant: ButtonVariant.Navigation, selected: screen == navItem.key);
 			children.push(new KeyedView(navItem.key, button));
 		}
 		var style = rowStyle(38.0);
@@ -114,7 +114,7 @@ class AudioLabView implements View {
 			var selected = id;
 			var button = new Button(AudioLabPreset.label(selected), compactButtonStyle(), () -> {
 				lab.selectPreset(selected);
-			}, null, null, null, lab.preset == selected);
+			}, selected: lab.preset == selected);
 			presetButtons.push(new KeyedView(AudioLabPreset.label(selected), button));
 		}
 		var presetsStyle = new LayoutStyle();
@@ -337,7 +337,7 @@ class AudioLabView implements View {
 				var trackerNote = note;
 				var cell = new Button(note < 0 ? "---" : noteName(note), trackerCellStyle(), () -> {
 					if (trackerNote >= 0) lab.noteOn(trackerNote, 0.76);
-				}, "tracker-cell-" + row + "-" + channel, null, null, lab.trackerPlaying && row == lab.trackerStep);
+				}, "tracker-cell-" + row + "-" + channel, selected: lab.trackerPlaying && row == lab.trackerStep);
 				cells.push(new KeyedView("channel-" + channel, cell));
 			}
 			rows.push(new KeyedView("row-" + row, new Row("tracker-row-" + row, cells, rowStyle)));

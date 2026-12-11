@@ -1077,10 +1077,8 @@ private class PopupHost implements View {
 		ui.verifyRetentionEvery = 1;
 		var view:View = new TrackedScope("focus-disabling", () -> {
 			var button = new Button("Focus",
-				null,
-				() -> {},
-				null,
-				input.enabled);
+				onClick: () -> {},
+				enabled: input.enabled);
 			return button;
 		});
 		var build = () -> view;
@@ -1570,21 +1568,11 @@ private class PopupHost implements View {
 	static function buttonIdentityOwnership(fonts:FontCollection):Void {
 		var ui = new UiContext(null, fonts), callerClasses = ["owned-class"];
 		var left = new Button("Left",
-			null,
-			null,
-			null,
-			null,
-			haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
-			null,
-			callerClasses);
+			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
+			classes: callerClasses);
 		var right = new Button("Right",
-			null,
-			null,
-			null,
-			null,
-			haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
-			null,
-			callerClasses);
+			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
+			classes: callerClasses);
 		callerClasses[0] = "caller-change";
 		var column = new Column("identity-test", [new KeyedView("left", left), new KeyedView("right", right)]);
 		var frame = new LayoutFrame(300, 100), root = ui.submit(column, frame);
@@ -1592,13 +1580,8 @@ private class PopupHost implements View {
 		root.children[0].styleClasses[0] = "node-change";
 		check(root.children[1].styleClasses[0] == "owned-class", "Buttons shared a mutable class list");
 		var replacement = new Button("Left",
-			null,
-			null,
-			null,
-			null,
-			haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
-			null,
-			callerClasses);
+			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
+			classes: callerClasses);
 		root = ui.submit(new Column("identity-test",
 			[new KeyedView("left", replacement), new KeyedView("right", right)]),
 			frame);

@@ -91,7 +91,7 @@ struct CatalogSidebar implements ValueView {
 		var navigationTitle = explorer.width < 760.0 ? page.compactTitle : page.title;
 		var item = new Button(navigationTitle, style, () -> {
 			explorer.openPage(page.id);
-		}, "nav-" + page.id, null, ButtonVariant.Navigation, explorer.state.selectedPage == page.id);
+		}, "nav-" + page.id, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id);
 		children.push(explorer.keyed("nav-" + page.id, item));
 	}
 }

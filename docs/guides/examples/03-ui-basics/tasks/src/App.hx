@@ -92,7 +92,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 			var row = new LayoutStyle();
 			row.width = LayoutAxis.grow();
 			row.height = LayoutAxis.fixed(36);
-			return new Button(label, row, () -> selected = index, 'task-$index', null, null, index == selected);
+			return new Button(label, row, () -> selected = index, 'task-$index', selected: index == selected);
 		}, style, index -> 'task-$index', listScroll);
 	}
 

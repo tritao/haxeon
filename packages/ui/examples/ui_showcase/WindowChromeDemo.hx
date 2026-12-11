@@ -384,7 +384,7 @@ class WindowChromeDemo implements Disposable {
 		style.background = theme.tokens.accent;
 		style.radiusTopLeft = style.radiusTopRight = 4.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 4.0;
-		var button = new Button(label, style, action, key, null, ButtonVariant.Primary);
+		var button = new Button(label, style, action, key, variant: ButtonVariant.Primary);
 		return button;
 	}
 

@@ -78,18 +78,10 @@ class WindowTitleBar implements View {
 			style,
 			action,
 			"window-" + label.toLowerCase(),
-			null,
-			ButtonVariant.Navigation,
-			null,
-			null,
-			icon,
-			null,
-			null,
-			null,
-			null,
-			null,
-			16,
-			label + " window");
+			variant: ButtonVariant.Navigation,
+			leadingIcon: icon,
+			iconSize: 16,
+			accessibilityLabel: label + " window");
 
 
 		return button;

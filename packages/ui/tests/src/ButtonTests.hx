@@ -45,23 +45,9 @@ import std.test.Expect;
 	var extra = context.createNode(context.rootId("caller-extra"), LayoutVisualKind.Box);
 	modifier.add(extra);
 	var root = context.build(new Button("First",
-		null,
-		null,
-		"choose",
-		null,
-		null,
-		null,
-		null,
-		null,
-		null,
-		null,
-		decoration,
-		null,
-		null,
-		null,
-		null,
-		null,
-		semantics), modifier).node();
+		key: "choose",
+		trailingView: decoration,
+		semantics:), modifier).node();
 	store.endFrame();
 	var control = root;
 	if (root.layout.style.width.value != 120 || root.layout.style.height.value != 32
@@ -98,14 +84,14 @@ import std.test.Expect;
 	events.focusEvent(refreshed.id, UiEventKind.Blur);
 	if (focuses != 2 || blurs != 2) return Expect.fail("check 7");
 	context.beginFrame();
-	var disabled = new Button("Disabled", null, null, "disabled", false).build(context).node();
+	var disabled = new Button("Disabled", key: "disabled", enabled: false).build(context).node();
 	store.endFrame();
 	if (disabled.enabled || disabled.focusable
 		|| !disabled.states.contains(StyleState.Disabled)) return Expect.fail("check 4");
 	var parentBuilds = 0, parentEnabled = new Signal<Bool>(true);
 	var parent = new TrackedScope("cached-button-parent", () -> {
 		parentBuilds++;
-		return new Button("Cached", null, null, "cached-button", parentEnabled.value);
+		return new Button("Cached", key: "cached-button", enabled: parentEnabled.value);
 	});
 	context.beginFrame();
 	var cachedRoot = context.trackReads(() -> parent.build(context).node());
