@@ -302,6 +302,8 @@ class ExpressionTyper {
 				b.encodeExpr(typedValue(closureTyper.typeLambda(body.decodeLambdaArguments(id), body,
 					body.exprArg1At(id), body.exprAuxAt(id), body.strings[body.lambdaAt(id).identity], span, scope,
 					expectedType, inferDynamicLambdaResult, session.currentContext)));
+			case KSwitchExpression:
+				b.encodeExpr(typedValue(typeSwitchExpression(body, id, scope, expectedType)));
 			case KAssignmentValue:
 				b.encodeExpr(typedValue(bodyTyper.typeAssignmentValue(body, body.exprArg0At(id), span, scope)));
 			case KAnd | KOr:
@@ -1085,8 +1087,6 @@ class ExpressionTyper {
 			case IsType(value, NamedType(name), span): callResolver.builtinFunctions.typeTypeTest(value, name, false,
 				span, scope);
 			case IsType(_, _, _): throw new InternalError("`is` is parsed with a type name");
-			case SwitchExpression(subject, cases, defaultExpression, span): typeSwitchExpression(subject, cases,
-				defaultExpression, span, scope, expectedType);
 			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, keySpan,
 				valueSpan):
 				typeArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, keySpan,
@@ -2654,9 +2654,10 @@ class ExpressionTyper {
 		};
 	}
 
-	public function typeSwitchExpression(expression:AstExpression, cases:Array<AstSwitchExpressionCase>,
-			defaultExpression:Null<AstExpression>,
-			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
+	/** A switch expression whose extractor or structure patterns are rewritten to other syntax, typed as that syntax. */
+	function typeRewrittenSwitchExpression(expression:AstExpression, cases:Array<AstSwitchExpressionCase>,
+			defaultExpression:Null<AstExpression>, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExpression {
 		// Extractor cases match as nested switches (`ExtractorPatterns`).
 		if (ExtractorPatterns.present(compiler.syntax.SwitchCases.expressionPatterns(cases))) {
 			for (capture in ExtractorPatterns.captures(compiler.syntax.SwitchCases.expressionPatterns(cases)))
@@ -2682,41 +2683,66 @@ class ExpressionTyper {
 			bodyTyper.leaveStructureSwitch();
 			return typed;
 		}
-		var tupleElements = TupleSwitch.subjectElements(expression),
-			typedSubject = tupleElements == null ? bodyTyper.typeExpression(expression,
+		throw new InternalError("A switch expression has no patterns to rewrite", span);
+	}
+
+	/**
+	 * The switch expression `id` of `body`. Its subject, guards, results and default are typed from their columns; its
+	 * patterns are read as syntax, as `SwitchCaseTyper` matches them, and a switch whose patterns are rewritten (extractors,
+	 * structures) is typed as the syntax it is rewritten to.
+	 */
+	function typeSwitchExpression(body:AstBody, id:AstExprId, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExpression {
+		var span = body.exprSpanAt(id),
+			subjectId:AstExprId = body.exprArg0At(id),
+			defaultId:AstExprId = body.exprArg1At(id),
+			meta = body.exprAuxAt(id),
+			rows:Array<compiler.syntax.AstBody.AstBodySwitchExprCase> = [];
+		var coldData = body.cold;
+		var table = coldData == null ? null : coldData.switchExprCases;
+		if (meta >= 0 && table != null)
+			for (index in 0...body.poolAt(meta + 1))
+				rows.push(table[body.poolAt(meta) + index]);
+		var patterns = [for (row in rows) body.decodeExpressions(row.patternsStart, row.patternsCount)],
+			allPatterns = [for (casePatterns in patterns) for (pattern in casePatterns) pattern];
+		if (ExtractorPatterns.present(allPatterns) || StructurePatterns.present(allPatterns))
+			return switch body.decodeExpression(id) {
+				case SwitchExpression(subject, cases, defaultExpression, _):
+					typeRewrittenSwitchExpression(subject, cases, defaultExpression, span, scope, expectedType);
+				default: throw new InternalError("A switch expression row decodes to another form", span);
+			};
+		var tupleElements = body.exprKindAt(subjectId) == KArrayLiteral
+			? TupleSwitch.subjectElements(body.decodeExpression(subjectId)) : null,
+			typedSubject = tupleElements == null ? bodyTyper.typeColumnarExpression(body, subjectId,
 				scope) : TupleSwitch.typeSubject(bodyTyper, tupleElements, span, scope),
 			tupleTypes = TupleSwitch.elementTypes(typedSubject),
 			constantType = bodyTyper.switchConstantType(typedSubject.type);
 		var wholeValue = false;
 		if (tupleTypes == null && constantType == null && !isArraySwitchable(typedSubject.type)
 			&& !BodyTyper.isEnum(typedSubject.type)) {
-			if (!TupleSwitch.wholeValueCases(compiler.syntax.SwitchCases.expressionPatterns(cases)))
+			if (!TupleSwitch.wholeValueCases(allPatterns))
 				fail(DiagnosticCode.PATTERN_OR_DEFER, "Switch requires an Int, String, Bool, array, or enum value",
 					typedSubject.span);
 			// `_`, names and `null` match any value: as the tuple of that one value (`TupleSwitch.wholeValueCases`).
 			typedSubject = TupleSwitch.wholeValue(typedSubject);
 			wholeValue = true;
 			tupleTypes = TupleSwitch.elementTypes(typedSubject);
-			cases = [for (switchCase in cases)
-				{
-					patterns: [for (pattern in switchCase.patterns) TupleSwitch.wholeValuePattern(pattern)],
-					guard: switchCase.guard,
-					result: switchCase.result,
-					span: switchCase.span
-				}];
+			patterns = [
+				for (casePatterns in patterns)[for (pattern in casePatterns) TupleSwitch.wholeValuePattern(pattern)]
+			];
 		}
 		var typedCases:Array<TypedSwitchExpressionCase> = [],
-			deferredCaseResults:Map<Int, {expression:AstExpression, scope:Scope}> = [],
-			deferredDefault:Null<{expression:AstExpression, scope:Scope}> = null,
+			deferredCaseResults:Map<Int, {id:AstExprId, scope:Scope}> = [],
+			deferredDefault:Null<{id:AstExprId, scope:Scope}> = null,
 			seenCases:Map<String, Bool> = [],
 			resultType = expectedType,
 			defaultScope = new Scope(scope),
 			typedDefault:Null<TypedExpression> = null;
-		if (defaultExpression != null) {
-			if (expectedType == null && isEmptyArrayLiteral(defaultExpression))
-				deferredDefault = {expression: defaultExpression, scope: defaultScope};
+		if (defaultId != AstExprId.NONE) {
+			if (expectedType == null && isEmptyArrayLiteral(body, defaultId))
+				deferredDefault = {id: defaultId, scope: defaultScope};
 			else
-				typedDefault = bodyTyper.typeExpression(defaultExpression, defaultScope, expectedType);
+				typedDefault = bodyTyper.typeColumnarExpression(body, defaultId, defaultScope, expectedType);
 		}
 		var caseScopes:Array<Scope> = [];
 		// A switch arm can need the inferred result type to resolve an enum constructor
@@ -2730,29 +2756,29 @@ class ExpressionTyper {
 			resultType = typedDefault.type;
 		// Arms give each other context as a conditional's branches do: a null literal gives none, and makes the others'
 		// context nullable.
-		var armsHoldNull = defaultExpression != null && containsNullLiteral(defaultExpression);
-		for (switchCase in cases)
-			armsHoldNull = armsHoldNull || containsNullLiteral(switchCase.result);
+		var armsHoldNull = defaultId != AstExprId.NONE && containsNullLiteralColumnar(body, defaultId);
+		for (row in rows)
+			armsHoldNull = armsHoldNull || containsNullLiteralColumnar(body, row.resultExpr);
 		var caseTyper = new SwitchCaseTyper(bodyTyper);
-		for (switchCase in cases) {
+		for (rowIndex in 0...rows.length) {
+			var row = rows[rowIndex], caseSpan = body.extraSpanAt(row.span);
 			var caseScope = new Scope(scope),
-				matches = caseTyper.typePatterns(switchCase.patterns, switchCase.span, typedSubject, tupleTypes,
-					constantType, scope, caseScope, switchCase.guard != null, seenCases);
-			var parsedGuard = switchCase.guard,
-				typedGuard = parsedGuard == null
-					? null : bodyTyper.coerce(bodyTyper.typeExpression(parsedGuard, caseScope), TBool, "switch guard",
-					DiagnosticCode.TYPE_CONSTRAINT, Condition("if")),
+				matches = caseTyper.typePatterns(patterns[rowIndex], caseSpan, typedSubject, tupleTypes,
+					constantType, scope, caseScope, row.guardExpr != AstExprId.NONE, seenCases);
+			var typedGuard = row.guardExpr == AstExprId.NONE
+				? null : bodyTyper.coerce(bodyTyper.typeColumnarExpression(body, row.guardExpr, caseScope), TBool,
+				"switch guard", DiagnosticCode.TYPE_CONSTRAINT, Condition("if")),
 				caseIndex = typedCases.length,
 				typedResult:TypedExpression;
 			if (typedGuard != null)
 				caseScope = FlowAnalysis.narrowedScope(caseScope, typedGuard, true, session.isPureCall);
 			caseScopes.push(caseScope);
 			var armContext = expectedType == null ? siblingContext(resultType, armsHoldNull) : expectedType;
-			if (armContext == null && isEmptyArrayLiteral(switchCase.result)) {
-				deferredCaseResults.set(caseIndex, {expression: switchCase.result, scope: caseScope});
-				typedResult = new TypedExpression(TUnreachable, TNever, switchCase.span);
+			if (armContext == null && isEmptyArrayLiteral(body, row.resultExpr)) {
+				deferredCaseResults.set(caseIndex, {id: row.resultExpr, scope: caseScope});
+				typedResult = new TypedExpression(TUnreachable, TNever, caseSpan);
 			} else
-				typedResult = bodyTyper.typeExpression(switchCase.result, caseScope, armContext);
+				typedResult = bodyTyper.typeColumnarExpression(body, row.resultExpr, caseScope, armContext);
 			if (expectedType == null && (switch (typedResult.type) {
 				case TNever: false;
 				default: true;
@@ -2760,7 +2786,7 @@ class ExpressionTyper {
 				var joined = resultType == null ? typedResult.type : commonConditionalType(resultType,
 					typedResult.type);
 				if (joined == null)
-					fail(DiagnosticCode.TYPE_CONSTRAINT, "Switch branches must have matching types", switchCase.span);
+					fail(DiagnosticCode.TYPE_CONSTRAINT, "Switch branches must have matching types", caseSpan);
 				resultType = joined;
 			}
 			typedCases.push({
@@ -2782,14 +2808,15 @@ class ExpressionTyper {
 		typedCases = [for (index in 0...typedCases.length) {
 			var switchCase = typedCases[index],
 				deferred = deferredCaseResults.get(index),
-				result = deferred == null ? switchCase.result : bodyTyper.typeExpression(deferred.expression,
+				result = deferred == null ? switchCase.result : bodyTyper.typeColumnarExpression(body, deferred.id,
 					deferred.scope, resultType);
 			{
 				arms:switchCase.arms, result:branchResult(result, resultType, "switch branch")
 			};
 		}];
 		if (deferredDefault != null)
-			typedDefault = bodyTyper.typeExpression(deferredDefault.expression, deferredDefault.scope, resultType);
+			typedDefault = bodyTyper.typeColumnarExpression(body, deferredDefault.id, deferredDefault.scope,
+				resultType);
 		if (typedDefault == null && !seenCases.exists("$catchall")) {
 			typedDefault = exhaustiveEnumAbstractDefault(typedSubject.type, seenCases, span);
 			// As over an enum, a nullable subject need not match null: a null its arms leave throws "Null access".
@@ -2875,11 +2902,8 @@ class ExpressionTyper {
 				default: false;
 			})) scopes[index]];
 
-	static function isEmptyArrayLiteral(expression:AstExpression):Bool
-		return switch expression {
-			case ArrayLiteral(values, _): values.length == 0;
-			default: false;
-		};
+	static function isEmptyArrayLiteral(body:AstBody, id:AstExprId):Bool
+		return body.exprKindAt(id) == KArrayLiteral && body.exprArg1At(id) == 0;
 
 	static function isArraySwitchable(type:CompilerType):Bool
 		return switch type {
@@ -3294,14 +3318,6 @@ class ExpressionTyper {
 		var statements = bindings.concat([TemporaryDeclaration(old, null, target, span), store]);
 		return bodyTyper.typeExpression(BlockExpression(statements, TemporaryVariable(old, span), span), scope);
 	}
-
-	public static function containsNullLiteral(expression:AstExpression):Bool
-		return switch expression {
-			case NullLiteral(_): true;
-			case Conditional(_, whenTrue, whenFalse, _): containsNullLiteral(whenTrue)
-				|| containsNullLiteral(whenFalse);
-			default: false;
-		};
 
 	public function commonConditionalType(left:CompilerType, right:CompilerType):Null<CompilerType> {
 		// Branches whose types still hold empty type variables share them, as Haxe unifies branch types:
