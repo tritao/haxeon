@@ -1001,7 +1001,7 @@ class WasmGcModuleBuilder {
 				"structGetPointer", "structGetUtf8",
 				"native_pointer_close", "native_pointer_is_closed", "native_pointer_owned_from_slot", "__string_length",
 				"__string_char_at",
-				"__string_char_code_at", "__string_concat", "__string_equal", "__string_compare_full",
+				"__string_char_code_at", "__string_concat", "__string_equal", "__string_hash", "__string_compare_full",
 				"__string_starts_with", "__string_ends_with",
 				"__int64_to_string", "__string_index_of", "__string_index_of_from",
 				"__string_last_index_of",

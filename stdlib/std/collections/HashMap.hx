@@ -54,7 +54,7 @@ class HashMap<K:Hashable, V> {
 	}
 
 	/** The bucket of `key`, whose bucket hash is `hash`, or -1. A bucket is the index of its first `Int`. */
-	function bucketFor(key:K, hash:Int):Int {
+	inline function bucketFor(key:K, hash:Int):Int {
 		var currentBuckets = buckets, keys = keySlots;
 		if (currentBuckets == null || keys == null) return -1;
 		var mask = currentBuckets.length - 2, at = (hash << 1) & mask, slot = currentBuckets[at];

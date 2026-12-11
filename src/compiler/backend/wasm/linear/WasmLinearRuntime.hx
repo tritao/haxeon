@@ -160,6 +160,7 @@ class WasmLinearRuntime {
 			case "__string_char_at": addStringCharAt(module, name, context.runtimeFunction("__string_substring"));
 			case "__string_from_char_code": addStringFromCharCode(module, name, allocator);
 			case "__string_equal": addStringEqual(module, name);
+			case "__string_hash": addStringHash(module, name);
 			case "__string_compare_full": addStringCompareFull(module, name);
 			case "__string_split":
 				addStringSplit(module, name, allocator, context.runtimeFunction(STRING_SPLIT_SUBSTRING));
@@ -3518,6 +3519,50 @@ class WasmLinearRuntime {
 			result = result.concat(["[", "]", ", ", " => "]);
 		return result.concat(descriptors.names());
 	}
+
+	/** `__string_hash(text)`: FNV-1a over the text's UTF-8 bytes, 0 for null. */
+	public static function addStringHash(module:WasmModule, name:String):Int
+		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]},
+			[for (_ in 0...3) {type: I32}], [
+				LocalGet(0),
+				I32Eqz,
+				If(null),
+				I32Const(0),
+				Return,
+				End,
+				I32Const(-2128831035),
+				LocalSet(1),
+				LocalGet(0),
+				I32Load(WasmLayout.STRING_LENGTH_OFFSET),
+				LocalSet(3),
+				I32Const(0),
+				LocalSet(2),
+				Block(null),
+				Loop(null),
+				LocalGet(2),
+				LocalGet(3),
+				I32LtS,
+				I32Eqz,
+				BrIf(1),
+				LocalGet(1),
+				LocalGet(0),
+				LocalGet(2),
+				I32Add,
+				I32Load8U(WasmLayout.STRING_DATA_OFFSET),
+				I32Xor,
+				I32Const(16777619),
+				I32Mul,
+				LocalSet(1),
+				LocalGet(2),
+				I32Const(1),
+				I32Add,
+				LocalSet(2),
+				Br(0),
+				End,
+				End,
+				LocalGet(1),
+				Return
+			]));
 
 	public static function addStringEqual(module:WasmModule, name:String):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),

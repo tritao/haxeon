@@ -637,6 +637,7 @@ class IrInterpreter {
 			case "__string_concat3": Std.string(arguments[0]) + Std.string(arguments[1]) + Std.string(arguments[2]);
 			case "__string_equal": arguments[0] == null || arguments[1] == null ? arguments[0]
 				== arguments[1] : Std.string(arguments[0]) == Std.string(arguments[1]);
+			case "__string_hash": stringHash(arguments[0]);
 			case "__string_index_of": Std.string(arguments[0]).indexOf(Std.string(arguments[1]));
 			case "__string_char_code_at": Std.string(arguments[0]).charCodeAt(Std.int(arguments[1]));
 			case "__string_to_lower_case": Std.string(arguments[0]).toLowerCase();
@@ -1115,6 +1116,16 @@ class IrInterpreter {
 				return methodFunction(declaration.base, name);
 		}
 		throw 'IR interpreter unknown method "$typeName.$name"';
+	}
+
+	/** `__string_hash`: any hash of the text does, as nothing outside one run sees it; null hashes to 0. */
+	static function stringHash(value:Dynamic):Int {
+		if (value == null)
+			return 0;
+		var text = Std.string(value), hash = text.length;
+		for (index in 0...text.length)
+			hash = hash * 31 + StringTools.fastCodeAt(text, index);
+		return hash;
 	}
 
 	static function defaultValue(type:compiler.ir.model.Ir.IrType):Dynamic
