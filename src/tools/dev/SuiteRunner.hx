@@ -465,9 +465,9 @@ class SuiteRunner {
 	}
 
 	/**
-	 * The bash the suites run on. On Windows a program named without a directory is looked for in System32 before the
-	 * PATH, and System32's bash.exe is WSL's launcher, so the PATH is searched here instead, in its order (Git Bash puts its
-	 * own directories first), passing over WSL's launchers; null when only those are there.
+	 * The bash the suites run on. On Windows the PATH may list System32 or Microsoft\WindowsApps before Git Bash (a
+	 * PowerShell session's does), and their bash.exe is WSL's launcher, so the first bash.exe on the PATH is taken
+	 * passing over WSL's launchers; null when only those are there.
 	 */
 	static function bashPath():Null<String> {
 		if (Sys.systemName() != "Windows")

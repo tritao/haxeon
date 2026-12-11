@@ -605,6 +605,96 @@ static bool realtime_child_may_break_away(void) {
 	known = allowed ? 1 : 0;
 	return allowed != 0;
 }
+
+/* The value of `name` the child starts with when the start sets it, else this process's; NULL when neither has one.
+   `*failed` is set when it could not be read. */
+static wchar_t *realtime_child_variable(varray *keys, varray *values, const wchar_t *name, bool *failed) {
+	/* A later change of the same variable wins, as in the child's environment block. */
+	for (int index = (keys == NULL ? 0 : keys->size) - 1; index >= 0; index--) {
+		wchar_t *key = realtime_child_wide(hl_aptr(keys, vstring *)[index]);
+		if (key == NULL) { *failed = true; return NULL; }
+		bool match = _wcsicmp(key, name) == 0;
+		free(key);
+		if (!match) continue;
+		wchar_t *value = realtime_child_wide(hl_aptr(values, vstring *)[index]);
+		if (value == NULL) *failed = true;
+		return value;
+	}
+	DWORD size = GetEnvironmentVariableW(name, NULL, 0);
+	while (size > 0) {
+		wchar_t *value = malloc((size_t)size * sizeof(wchar_t));
+		if (value == NULL) { *failed = true; return NULL; }
+		DWORD written = GetEnvironmentVariableW(name, value, size);
+		if (written > 0 && written < size) return value;
+		free(value);
+		/* Changed in between: `written` is the room it needs now. */
+		size = written;
+	}
+	return NULL;
+}
+
+/* The next entry of the `;`-separated list at `*cursor` into `out` (room for the whole list), with the double quotes
+   that may enclose a PATH directory dropped; a `;` inside them is part of the entry. False at the end of the list. */
+static bool realtime_child_next_entry(const wchar_t **cursor, wchar_t *out) {
+	const wchar_t *at = *cursor;
+	if (*at == 0) return false;
+	bool quoted = false;
+	size_t length = 0;
+	for (; *at != 0 && (quoted || *at != L';'); at++) {
+		if (*at == L'"') quoted = !quoted;
+		else out[length++] = *at;
+	}
+	out[length] = 0;
+	*cursor = *at == 0 ? at : at + 1;
+	return true;
+}
+
+/* Whether `path` names a file (not a directory). */
+static bool realtime_child_is_file(const wchar_t *path) {
+	DWORD attributes = GetFileAttributesW(path);
+	return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+/*
+ * Where `program`, named without a directory or drive, is: the first file in the PATH's directories, in their order, as
+ * named when it has an extension and then with each PATHEXT extension added, as a shell looks. Windows' own search
+ * looks in System32 before the PATH, so a name such as `bash` or `find` would start System32's program however the
+ * PATH is ordered. The PATH and PATHEXT are the child's when the start sets them, else this process's. `*found` is the
+ * program's path, or stays NULL when there is no PATH at all and Windows searches. Answers ERROR_SUCCESS,
+ * ERROR_FILE_NOT_FOUND when the PATH does not hold the program, or ERROR_NOT_ENOUGH_MEMORY.
+ */
+static DWORD realtime_child_locate(const wchar_t *program, varray *keys, varray *values, wchar_t **found) {
+	*found = NULL;
+	if (wcspbrk(program, L"\\/:") != NULL) return ERROR_SUCCESS;
+	bool failed = false;
+	wchar_t *path = realtime_child_variable(keys, values, L"PATH", &failed);
+	wchar_t *extensions = failed ? NULL : realtime_child_variable(keys, values, L"PATHEXT", &failed);
+	if (failed || path == NULL) { free(path); free(extensions); return failed ? ERROR_NOT_ENOUGH_MEMORY : ERROR_SUCCESS; }
+	const wchar_t *suffixes = extensions != NULL && extensions[0] != 0 ? extensions : L".COM;.EXE;.BAT;.CMD";
+	size_t name_length = wcslen(program), path_length = wcslen(path), suffixes_length = wcslen(suffixes);
+	wchar_t *directory = malloc((path_length + 1) * sizeof(wchar_t));
+	wchar_t *suffix = malloc((suffixes_length + 1) * sizeof(wchar_t));
+	wchar_t *candidate = malloc((path_length + name_length + suffixes_length + 2) * sizeof(wchar_t));
+	DWORD error = directory == NULL || suffix == NULL || candidate == NULL ? ERROR_NOT_ENOUGH_MEMORY : ERROR_FILE_NOT_FOUND;
+	bool has_extension = wcschr(program, L'.') != NULL;
+	for (const wchar_t *entries = path; error == ERROR_FILE_NOT_FOUND && realtime_child_next_entry(&entries, directory); ) {
+		size_t length = wcslen(directory);
+		if (length == 0) continue;
+		memcpy(candidate, directory, length * sizeof(wchar_t));
+		if (directory[length - 1] != L'\\' && directory[length - 1] != L'/') candidate[length++] = L'\\';
+		memcpy(candidate + length, program, (name_length + 1) * sizeof(wchar_t));
+		length += name_length;
+		if (has_extension && realtime_child_is_file(candidate)) { error = ERROR_SUCCESS; break; }
+		for (const wchar_t *list = suffixes; realtime_child_next_entry(&list, suffix); ) {
+			if (suffix[0] == 0) continue;
+			memcpy(candidate + length, suffix, (wcslen(suffix) + 1) * sizeof(wchar_t));
+			if (realtime_child_is_file(candidate)) { error = ERROR_SUCCESS; break; }
+		}
+	}
+	free(path); free(extensions); free(directory); free(suffix);
+	if (error == ERROR_SUCCESS) *found = candidate; else free(candidate);
+	return error;
+}
 #endif
 
 static void realtime_child_validate(vstring *command, varray *arguments, varray *keys, varray *values) {
@@ -658,12 +748,25 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 	if (program == NULL || (realtime_string_length(cwd) > 0 && directory == NULL) || argv == NULL) {
 		free(program); free(directory); free(argv); hl_error("Could not allocate process launch configuration");
 	}
-	size_t command_size = realtime_child_quote_size(program) + 1;
+	/* The program's own path when it is looked up on the PATH. Its command line keeps the name as given, but for a batch
+	   script, which Windows runs as `cmd /c` with the command line, where cmd.exe would look the name up again itself. */
+	wchar_t *application;
+	DWORD located = realtime_child_locate(program, keys, values, &application);
+	if (located != ERROR_SUCCESS) {
+		free(program); free(directory); free(argv);
+		if (located == ERROR_NOT_ENOUGH_MEMORY) hl_error("Could not allocate process launch configuration");
+		realtime_child_fail(located);
+		return NULL;
+	}
+	const wchar_t *extension = application == NULL ? NULL : wcsrchr(application, L'.');
+	const wchar_t *named = extension != NULL && (_wcsicmp(extension, L".bat") == 0 || _wcsicmp(extension, L".cmd") == 0)
+		? application : program;
+	size_t command_size = realtime_child_quote_size(named) + 1;
 	for (int i = 0; i < count; i++) {
 		argv[i] = realtime_child_wide(hl_aptr(arguments, vstring *)[i]);
 		if (argv[i] == NULL) {
 			for (int j = 0; j < i; j++) free(argv[j]);
-			free(program); free(directory); free(argv); hl_error("Invalid UTF-8 process argument");
+			free(program); free(application); free(directory); free(argv); hl_error("Invalid UTF-8 process argument");
 		}
 		command_size += (verbatim ? wcslen(argv[i]) : realtime_child_quote_size(argv[i])) + 1;
 	}
@@ -673,10 +776,10 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 		&environment_failed);
 	if (command_line == NULL || environment_failed) {
 		for (int i = 0; i < count; i++) free(argv[i]);
-		free(program); free(directory); free(argv); free(command_line); free(environment);
+		free(program); free(application); free(directory); free(argv); free(command_line); free(environment);
 		hl_error("Could not allocate process launch configuration");
 	}
-	wchar_t *cursor = realtime_child_quote(command_line, program);
+	wchar_t *cursor = realtime_child_quote(command_line, named);
 	for (int i = 0; i < count; i++) {
 		*cursor++ = L' ';
 		if (verbatim) {
@@ -734,14 +837,14 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 		startup.lpAttributeList = attributes;
 		DWORD creation = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED |
 			(detached ? CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | (realtime_child_may_break_away() ? CREATE_BREAKAWAY_FROM_JOB : 0) : 0);
-		started = CreateProcessW(NULL, command_line, NULL, NULL, TRUE, creation, environment, directory,
+		started = CreateProcessW(application, command_line, NULL, NULL, TRUE, creation, environment, directory,
 			&startup.StartupInfo, &information);
 		error = started ? ERROR_SUCCESS : GetLastError();
 		// A job that does not allow breakaway (a sandbox, a CI runner, some terminals) refuses CREATE_BREAKAWAY_FROM_JOB
 		// with ERROR_ACCESS_DENIED. The detached child then starts inside that job instead: it still outlives this
 		// process, but not the job.
 		if (!started && detached && error == ERROR_ACCESS_DENIED) {
-			started = CreateProcessW(NULL, command_line, NULL, NULL, TRUE, creation & ~CREATE_BREAKAWAY_FROM_JOB,
+			started = CreateProcessW(application, command_line, NULL, NULL, TRUE, creation & ~CREATE_BREAKAWAY_FROM_JOB,
 				environment, directory, &startup.StartupInfo, &information);
 			error = started ? ERROR_SUCCESS : GetLastError();
 		}
@@ -749,7 +852,7 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 	if (attributes_ready) DeleteProcThreadAttributeList(attributes);
 	free(attributes);
 	for (int i = 0; i < 3; i++) realtime_child_handle_close(&child_ends[i]);
-	free(directory); free(command_line); free(environment);
+	free(application); free(directory); free(command_line); free(environment);
 	if (started && job != NULL && !AssignProcessToJobObject(job, information.hProcess)) {
 		error = GetLastError(); TerminateProcess(information.hProcess, 1); WaitForSingleObject(information.hProcess, INFINITE);
 		started = FALSE;
