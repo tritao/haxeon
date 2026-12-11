@@ -25,6 +25,13 @@ class DependencyScanner {
 		scanColumnarBlock(body, body.rootStart, body.rootCount, dependencies, typeParameters);
 	}
 
+	/**
+	 * What a `try` depends on, in either form of body: what a catch can see of a failed runtime check (ADR 0033). Without a
+	 * catch, a failed check ends the program with or without one, so a program that only throws does not carry it.
+	 */
+	static function scanTryDependencies(dependencies:ScannedDependencies):Void
+		dependencies.optional.set(StdlibNames.RUNTIME_ERROR, true);
+
 	static function scanColumnarBlock(body:AstBody, start:Int, count:Int, dependencies:ScannedDependencies,
 			typeParameters:Null<Array<String>>):Void {
 		for (i in 0...count)
@@ -73,6 +80,7 @@ class DependencyScanner {
 			case SDefer:
 				scanColumnarBlock(body, body.stmtArg0At(id), body.stmtArg1At(id), dependencies, typeParameters);
 			case STry:
+				scanTryDependencies(dependencies);
 				scanColumnarBlock(body, body.stmtArg0At(id), body.stmtArg1At(id), dependencies, typeParameters);
 				var meta = body.stmtArg2At(id);
 				if (meta >= 0) {
@@ -418,9 +426,7 @@ class DependencyScanner {
 				for (statement in body)
 					scanStatement(statement, dependencies, typeParameters);
 			case Try(tryBranch, catches, _):
-				// What a catch can see of a failed runtime check (ADR 0033). Without a catch, a failed check ends the program
-				// with or without one, so a program that only throws does not carry it.
-				dependencies.optional.set(StdlibNames.RUNTIME_ERROR, true);
+				scanTryDependencies(dependencies);
 				for (x in tryBranch)
 					scanStatement(x, dependencies, typeParameters);
 				for (catchClause in catches) {

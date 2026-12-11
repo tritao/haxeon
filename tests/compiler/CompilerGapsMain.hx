@@ -88,6 +88,38 @@ class CompilerGapsMain {
 				}
 		}
 		File.saveContent(SuiteOutput.path("compiler-gaps-count.txt"), Std.string(programs.length));
+		checkUntypedCatch();
 		Sys.println("PASS: Dynamic records as structures, reflection, chained calls and Array.exists, cold and incremental, all targets");
+	}
+
+	/**
+	 * A catch that names no `RuntimeError` still receives a failed check as one (ADR 0033): the `try` alone brings
+	 * `RuntimeError` into the program, so a Wasm module throws through `RuntimeError.raise` where it would otherwise trap.
+	 */
+	static function checkUntypedCatch():Void {
+		var source =
+			'function read(a:Array<Int>):Bool { try { return a[15] < 0; } catch (_:Dynamic) { return true; } } '
+			+ 'function main():Int return read([1]) ? 42 : 1;';
+		for (target in [Wasm32, WasmGc]) {
+			var c = create(target);
+			c.update("Main.hx", source);
+			var result = c.compile("Main");
+			if (!Lambda.exists(result.ir.functions, fn -> fn.name == compiler.core.StdlibNames.RUNTIME_ERROR_RAISE))
+				throw '$target: a try whose catch names no RuntimeError left out ${compiler.core.StdlibNames.RUNTIME_ERROR_RAISE}';
+			var path = SuiteOutput.path('compiler-gaps-untyped-catch-$target.wasm');
+			File.saveBytes(path, new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes);
+			var process = new sys.io.Process("node", [
+				"-e",
+				'const fs=require("fs"),i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1])));'
+					+ 'const r=i.exports.main();if(r!==42)throw Error("result="+r);',
+				path
+			]),
+				error = process.stderr.readAll().toString(),
+				status = process.exitCode();
+			process.close();
+			if (status != 0)
+				throw '$target: a failed check inside try/catch(Dynamic) was not caught ($status): $error';
+		}
+		Sys.println("PASS: a catch that names no RuntimeError catches a failed check on Wasm32 and Wasm GC");
 	}
 }

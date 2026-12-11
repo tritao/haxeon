@@ -2426,7 +2426,7 @@ class ValueArrayAccessMain {
 				+ 'if(value != null && value.x != null) total += value.x; } return total; }';
 			for (source in [nestedCensusSource, nonoptionalCensusSource, removalCensusSource])
 				for (target in [Wasm32, WasmGc]) {
-					var nestedCensus = compiler.Frontend.compile(source),
+					var nestedCensus = compiler.Frontend.compile(source, target == Wasm32 ? "wasm32" : "wasm-gc"),
 						label = source == nestedCensusSource ? "nullable element" : source == nonoptionalCensusSource
 							? "struct element" : "nullable removals";
 					compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(nestedCensus, 32, target);
@@ -2503,7 +2503,7 @@ class ValueArrayAccessMain {
 				+ 'function main():Int { var values:Array<Null<PlaceCensus>>=[new PlaceCensus(0)]; '
 				+ 'for(i in 0...100) if(values[0]!=null) values[0].x += 1; var result=values[0]; return result==null ? 0 : result.x; }';
 			for (target in [Wasm32, WasmGc]) {
-				var census = compiler.Frontend.compile(placeCensusSource);
+				var census = compiler.Frontend.compile(placeCensusSource, target == Wasm32 ? "wasm32" : "wasm-gc");
 				compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(census, 32, target);
 				compiler.ir.passes.values.IrValueConstructors.rewrite(census);
 				compiler.ir.passes.values.IrValuePhiScalarization.rewrite(census);
@@ -2554,7 +2554,7 @@ class ValueArrayAccessMain {
 				'public var x:Null<Int>; public function new(x:Null<Int>)');
 			for (source in [equalityCensusSource, nullableEqualityCensusSource])
 				for (target in [Wasm32, WasmGc]) {
-					var census = compiler.Frontend.compile(source),
+					var census = compiler.Frontend.compile(source, target == Wasm32 ? "wasm32" : "wasm-gc"),
 						label = source == equalityCensusSource ? "scalar" : "nullable scalar";
 					compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(census, 32, target);
 					compiler.ir.passes.values.IrValueConstructors.rewrite(census);

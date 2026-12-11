@@ -25,7 +25,14 @@ class NullableScalarResultAbiMain {
 			+ 'function make(v:Null<Int>):Pair { var x=v==null?0:v; return new Pair(x,2); } '
 			+ 'function forward(v:Null<Int>):Pair return make(v); '
 			+ 'function main():Int { var a=forward(40); var b=forward(null); return a.a+a.b+b.a==42?42:1; }';
-		var built = compiler.Frontend.compileWithSources(source),
+		// Typed for the target it runs on: the standard library picks its classes by target (std.thread.Mutex declares
+		// HashLink natives only on HashLink), and the portable IR keeps every function of the modules it reaches.
+		var built = compiler.Frontend.compileWithSources(source, switch target {
+			case HashLink: "hl";
+			case Wasm32: "wasm32";
+			case WasmGc: "wasm-gc";
+			default: throw 'No frontend target for $target';
+		}),
 			p = built.program,
 			interpreter = new compiler.ir.tools.IrInterpreter(p);
 		if (managed) interpreter.run("Census.prepare");
