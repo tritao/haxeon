@@ -395,6 +395,9 @@ class ExpressionTyper {
 
 	function finishCastId(vId:TypedExprId, target:Null<AstType>, targetType:CompilerType, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
+		// A cast makes a value of its target without constructing one, so an enum specialization it names is asked for here,
+		// as `typeExpressionIn` asks for each expression's type.
+		session.enumRepresentations.discover(targetType);
 		if (target != null)
 			session.nullSafety.checkConversionId(b, vId, targetType, Cast(span));
 		var vt = b.exprTypeAt(vId);
