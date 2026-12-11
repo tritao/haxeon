@@ -90,10 +90,15 @@ class IrNonNullFacts {
 		var any = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
-			while (row >= 0 && !any) {
-				any = checkedRow(body, row).exists();
+			while (row >= 0) {
+				if (checkedRow(body, row).exists()) {
+					any = true;
+					break;
+				}
 				row = body.nextRow(row);
 			}
+			if (any)
+				break;
 		}
 		if (any)
 			new NonNullBodyFlow(body, graph, scratch, receiver, fields).run();
@@ -181,6 +186,12 @@ private class NonNullBodyFlow {
 		outgoing = scratch.outgoing;
 	}
 
+	static inline function isTrackable(type:IrType):Bool
+		return switch type {
+			case Void, Bool, I32, I64, F32, F64, I8, U8, I16, U16, U32, U64: false;
+			default: true;
+		};
+
 	public function run():Void {
 		var valueCount = body.valueLimit(), blockCount = 0;
 		for (block in 0...body.blockCount())
@@ -188,32 +199,47 @@ private class NonNullBodyFlow {
 				blockCount = body.blockId(block) + 1;
 		filledInts(positions, valueCount, -1);
 		var count = 0;
-		for (index in 0...body.argumentCount())
-			if (positions[body.argument(index)] < 0)
-				positions[body.argument(index)] = count++;
+		for (index in 0...body.argumentCount()) {
+			var arg = body.argument(index);
+			if (positions[arg] < 0 && isTrackable(body.valueType(arg)))
+				positions[arg] = count++;
+		}
 		var nulls = filledBools(scratch.nulls, valueCount, false),
 			fresh = scratch.fresh,
 			hasTry = false,
+			hasConstNull = false,
+			hasEqual = false,
 			exactTest = IrSymbol.of(IrExactTypeFacts.TEST).id;
 		fresh.truncate(0);
 		if (receiver)
 			fresh.push(body.argument(0));
 		var lookup = fields;
-		filledBools(fromFields, lookup == null ? 0 : valueCount, false);
+		filledBools(fromFields, valueCount, false);
+		filledInts(testValue, valueCount, -1);
+		filledBools(testOnTrue, valueCount, false);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
 				var out = body.output(row);
-				if (out.exists() && positions[out] < 0)
+				if (out.exists() && positions[out] < 0 && isTrackable(body.valueType(out)))
 					positions[out] = count++;
 				switch body.opcode(row) {
 					case IrOpcode.ConstNull:
 						nulls[out] = true;
+						hasConstNull = true;
 					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
 						IrOpcode.ConstString:
 						fresh.push(out);
-					case IrOpcode.Call if (out.exists() && IrReceiverCheck.allocatesArray(body.symbol(row).name)):
-						fresh.push(out);
+					case IrOpcode.Call:
+						if (body.aux(row) == exactTest && body.operandCount(row) == 2) {
+							testValue[out] = body.operand(row, 0);
+							testOnTrue[out] = true;
+						} else if (out.exists() && IrReceiverCheck.allocatesArray(body.symbol(row).name)) {
+							fromFields[out] = true;
+							fresh.push(out);
+						}
+					case IrOpcode.Equal:
+						hasEqual = true;
 					case IrOpcode.FieldGet if (lookup != null):
 						switch body.valueType(body.operand(row, 0)) {
 							case Obj(type) if (lookup(type).exists(body.symbol(row).name)):
@@ -228,29 +254,39 @@ private class NonNullBodyFlow {
 				row = body.nextRow(row);
 			}
 		}
-		filledInts(testValue, valueCount, -1);
-		filledBools(testOnTrue, valueCount, false);
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				switch body.opcode(row) {
-					// An exact-class test holds only for a non-null object (IrExactTypeFacts).
-					case IrOpcode.Call if (body.aux(row) == exactTest && body.operandCount(row) == 2):
-						testValue[body.output(row)] = body.operand(row, 0);
-						testOnTrue[body.output(row)] = true;
-					case IrOpcode.Equal:
+		if (count == 0)
+			return;
+		if (hasConstNull && hasEqual) {
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block), terminator = body.terminatorRow(block);
+				while (row >= 0 && row != terminator) {
+					if (body.opcode(row) == IrOpcode.Equal) {
 						var left = body.operand(row, 0), right = body.operand(row, 1);
 						if (isNull(nulls, left))
 							testValue[body.output(row)] = right;
 						else if (isNull(nulls, right))
 							testValue[body.output(row)] = left;
-					default:
+					}
+					row = body.nextRow(row);
 				}
-				row = body.nextRow(row);
 			}
 		}
 		words = (count + 31) >>> 5;
 		var before = filledInts(scratch.before, words, 0), after = filledInts(scratch.after, words, 0);
+		if (body.blockCount() == 1 && !hasTry && graph.predecessorCount(body.blockId(0)) == 0) {
+			var facts = before, proven = scratch.provenRows;
+			if (receiver)
+				set(facts, body.argument(0), true);
+			var id = body.blockId(0), row = body.firstRow(0), terminator = body.terminatorRow(0);
+			while (row >= 0 && row != terminator) {
+				var checked = IrNonNullFacts.checkedRow(body, row);
+				if (checked.exists() && has(facts, checked))
+					proven.add(row);
+				transfer(row, facts, id, false);
+				row = body.nextRow(row);
+			}
+			return;
+		}
 		var incoming = scratch.incoming;
 		if (!hasTry) {
 			hasRows = true;
@@ -378,9 +414,9 @@ private class NonNullBodyFlow {
 			case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
 				IrOpcode.ConstString:
 				set(facts, body.output(row), true);
-			case IrOpcode.Call if (body.output(row).exists() && IrReceiverCheck.allocatesArray(body.symbol(row).name)):
+			case IrOpcode.Call if (body.output(row).exists() && fromFields[body.output(row)]):
 				set(facts, body.output(row), true);
-			case IrOpcode.FieldGet if (fields != null && fromFields[body.output(row)]):
+			case IrOpcode.FieldGet if (fromFields[body.output(row)]):
 				set(facts, body.output(row), true);
 			// A cast of a non-null value is non-null: it returns the value or throws.
 			case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:
