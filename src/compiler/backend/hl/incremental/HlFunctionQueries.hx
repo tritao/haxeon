@@ -86,9 +86,6 @@ class HlFunctionQueries {
 	/** The numbers of the requests the lowered functions made (`HlLoweredFunction.keys`), which only grow. */
 	public final requestKeys = new HlRequestKeys();
 
-	/** The program's functions by number, the column the IR stages' views write too (`IrStageMemos.functions`). */
-	public final functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn;
-
 	/** The encoded HashLink module sections of the last plain build, persisted in the query store (ADR 0025, Slice C3). */
 	public final storedSections:compiler.backend.hl.persistence.StoredHlSections;
 
@@ -96,10 +93,9 @@ class HlFunctionQueries {
 	public final storedManifest:compiler.backend.hl.persistence.StoredHlManifest;
 
 	public function new(database:QueryDatabase, facts:compiler.ir.reuse.IrStageFacts,
-			functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn, table:compiler.ir.codec.IrFunctionTable) {
+			table:compiler.ir.codec.IrFunctionTable) {
 		this.database = database;
 		this.facts = facts;
-		this.functions = functions;
 		var store = database.registerTable(new compiler.backend.hl.persistence.HlLoweredStore(requestKeys, table)),
 			name = (key:Int) -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name;
 		lowered = database.register(new ComputedQueryKind<HlLoweredFunction>("hl-lowered",

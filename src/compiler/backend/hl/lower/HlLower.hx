@@ -401,7 +401,7 @@ class HlLower {
 			this.code = hlCode;
 			this.functionIndices = indices == null ? [] : indices;
 			this.cNatives = [];
-			var tables = new HlTypedMethodTables(p, queries == null ? null : queries.functions);
+			var tables = new HlTypedMethodTables(p);
 			this.typedInterfaces = tables;
 			var loweringView = new HlLoweringView(tables.keys, null, relocatable ? queries : null, this.settings,
 				!trustCache && checkReuse);
