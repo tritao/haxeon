@@ -234,6 +234,10 @@ class IrMethodResolution {
 		return result;
 	}
 
+	/** Thread-safe read-only lookup of a pre-populated `subtreeOf(typeName)` entry; returns null if not cached. */
+	public inline function subtreeReadOnly(typeName:String):Null<Array<String>>
+		return subtree.get(typeName);
+
 	/** Thread-safe read-only `SymbolId` variant of `subtreeSizeReadOnly` (zero string hashing when materialized; leaf fast path). */
 	public function subtreeSizeReadOnlyById(typeId:SymbolId):Int {
 		var kidsMap = childrenById;
