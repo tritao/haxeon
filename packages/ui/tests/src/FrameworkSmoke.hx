@@ -3297,7 +3297,10 @@ class FrameworkSmoke {
 		animatedComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
 		if (animatedComputed.getColor(StyleProperty.Background).red != 1.0
 			|| transitionScheduler.activeCount != 0 || normalComputed.getColor(StyleProperty.Background).red != 0.0
-			|| transitionResolver.cacheHits != 0 || transitionResolver.cacheMisses != 0) return 218;
+			|| transitionResolver.cacheHits != 0 || transitionResolver.cacheMisses != 4) return 218;
+		animatedComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
+		if (animatedComputed.getColor(StyleProperty.Background).red != 1.0
+			|| transitionResolver.cacheHits != 1) return 271;
 		if (!styleTransitionFrames()) return 219;
 		var effectChain = EffectChain.of([new BlurEffect(12.0), ColorFactorEffect.saturate(1.15)]);
 		var effectOverflow = effectChain.inkOverflow();

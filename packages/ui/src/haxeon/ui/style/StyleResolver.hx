@@ -15,7 +15,9 @@ import haxeon.ui.widgets.layout.Padding;
 
 /** Deterministic framework/inheritance/theme/application/state/local cascade. */
 internal class StyleResolver {
-	static inline var MaxCacheEntries:Int = 8192;
+	/** The most computed styles a resolver keeps: two generations of half this each. */
+	public static inline var MaxCacheEntries:Int = 8192;
+	static inline var GenerationEntries:Int = MaxCacheEntries >> 1;
 	static final LocalTextSource = new StyleSource("local", "text", -1, "local");
 	static final LocalWidgetSource = new StyleSource("local", "widget", -1, "local");
 
@@ -33,8 +35,15 @@ internal class StyleResolver {
 	final animatedValues:Map<String, Signal<StyleValue>>;
 	final targets:Map<String, StyleValue>;
 	final activeAnimations:Map<String, StyleTransitionAnimation>;
-	final cache:Map<Int, Array<StyleResolverCacheEntry>>;
-	var cacheEntryCount:Int;
+	/*
+	 * Two generations bound the cache without dropping every style at once: new and reused entries go to the young one,
+	 * and when it is full the old one is dropped and the young one becomes old. An entry used since the last turn is in
+	 * the young generation, so only entries unused for a whole generation are dropped.
+	 */
+	var youngCache:Map<Int, Array<StyleResolverCacheEntry>>;
+	var oldCache:Map<Int, Array<StyleResolverCacheEntry>>;
+	var youngCacheCount:Int;
+	var oldCacheCount:Int;
 	var cacheHitCount:Int;
 	var cacheMissCount:Int;
 	var resolutionCount:Int;
@@ -72,8 +81,10 @@ internal class StyleResolver {
 		animatedValues = new Map();
 		targets = new Map();
 		activeAnimations = new Map();
-		cache = new Map();
-		cacheEntryCount = 0;
+		youngCache = new Map();
+		oldCache = new Map();
+		youngCacheCount = 0;
+		oldCacheCount = 0;
 		cacheHitCount = 0;
 		cacheMissCount = 0;
 		resolutionCount = 0;
@@ -89,12 +100,14 @@ internal class StyleResolver {
 		return resolutionCount;
 
 	function get_cachedStyleCount():Int
-		return cacheEntryCount;
+		return youngCacheCount + oldCacheCount;
 
 	/** Drops resolved styles while retaining animation state and counters. */
 	public function clearCache():Void {
-		cache.clear();
-		cacheEntryCount = 0;
+		youngCache.clear();
+		oldCache.clear();
+		youngCacheCount = 0;
+		oldCacheCount = 0;
 	}
 
 	/**
@@ -120,41 +133,56 @@ internal class StyleResolver {
 			throw "Style resolution requires a target";
 		resolutionCount++;
 
-		// Transition values depend on scheduler time and must be resolved live. A
-		// sheet containing transitions conservatively disables caching for the
-		// whole target, while ordinary styles remain pure and cacheable.
-		var cacheable = !hasTransitions(theme, application);
 		var themeIdentity = theme == null ? -1 : theme.identity;
 		var themeRevision = theme == null ? -1 : theme.revision;
 		var applicationIdentity = application == null ? -1 : application.identity;
 		var applicationRevision = application == null ? -1 : application.revision;
 		var environmentIdentity = environment == null ? -1 : environment.identity;
 		var environmentRevision = environment == null ? -1 : environment.revision;
-		var cacheFingerprint = 0;
-		if (cacheable) {
-			keepCacheFor(themeIdentity, themeRevision, applicationIdentity, applicationRevision, environmentIdentity,
-				environmentRevision);
-			cacheFingerprint = mix(mix(mix(target.selectorHash, target.states.rawValue),
-				parent == null ? 0 : parent.inheritedHash()), local == null ? 0 : localFingerprint(local));
-			cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
-		}
-		if (cacheable) {
-			var bucket = cache.get(cacheFingerprint);
+		keepCacheFor(themeIdentity, themeRevision, applicationIdentity, applicationRevision, environmentIdentity,
+			environmentRevision);
+		var cacheFingerprint = mix(mix(mix(target.selectorHash, target.states.rawValue),
+			parent == null ? 0 : parent.inheritedHash()), local == null ? 0 : localFingerprint(local));
+		cacheFingerprint = colorFingerprint(cacheFingerprint, localTextColor);
+
+		var found:Null<StyleResolverCacheEntry> = null;
+		var foundBucket:Null<Array<StyleResolverCacheEntry>> = null;
+		var foundIndex = -1, foundOld = false;
+		for (generation in 0...2) {
+			var bucket = generation == 0 ? youngCache.get(cacheFingerprint) : oldCache.get(cacheFingerprint);
+			if (bucket == null) continue;
 			// Matched here rather than by a method of the entry: a local style passed as an argument would be boxed.
-			if (bucket != null)
-				for (entry in bucket)
-					if (entry.target.sameSelector(target) && entry.states == target.states
-						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
-						&& (local == null ? !entry.hasLocal : entry.hasLocal && sameLayoutStyle(local, entry.local))) {
-						cacheHitCount++;
-						return entry.style;
-					}
-			cacheMissCount++;
+			for (index in 0...bucket.length) {
+				var entry = bucket[index];
+				if (entry.target.sameSelector(target) && entry.states == target.states
+					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
+					&& (local == null ? !entry.hasLocal : entry.hasLocal && sameLayoutStyle(local, entry.local))) {
+					found = entry;
+					foundBucket = bucket;
+					foundIndex = index;
+					foundOld = generation == 1;
+					break;
+				}
+			}
+			if (found != null) break;
 		}
-		if (cacheable && cacheEntryCount >= MaxCacheEntries) {
-			cache.clear();
-			cacheEntryCount = 0;
+		if (found != null) {
+			var settled = transitionsSettled(found.transitions);
+			if (foundOld) {
+				removeEntry(oldCache, cacheFingerprint, foundBucket, foundIndex);
+				oldCacheCount--;
+				if (settled) storeEntry(cacheFingerprint, found);
+			} else if (!settled) {
+				// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
+				removeEntry(youngCache, cacheFingerprint, foundBucket, foundIndex);
+				youngCacheCount--;
+			}
+			if (settled) {
+				cacheHitCount++;
+				return found.style;
+			}
 		}
+		cacheMissCount++;
 
 		var result = defaultStyle.edit();
 
@@ -168,26 +196,65 @@ internal class StyleResolver {
 		applySheet(result, target, theme, true, "theme-state", environment);
 		applySheet(result, target, application, true, "application-state", environment);
 		applyLocal(result, local);
-		applyTransitions(result, target, theme, application);
+		var transitions = applyTransitions(result, target, theme, application);
 		if (localTextColor != null) result.setColor(StyleProperty.TextColor, localTextColor, LocalTextSource);
 		var style = result.build();
-		if (cacheable) {
-			var bucket = cache.get(cacheFingerprint);
-			if (bucket == null) {
-				bucket = [];
-				cache.set(cacheFingerprint, bucket);
-			}
-			var entry = new StyleResolverCacheEntry(target, target.states, parent, style, localTextColor);
+		// A style caught mid-animation depends on scheduler time and is not kept.
+		if (transitions == null || transitions.settled) {
+			var entry = new StyleResolverCacheEntry(target, target.states, parent, style, localTextColor, transitions);
 			if (local != null) entry.keepLocal(local);
-			bucket.push(entry);
-			cacheEntryCount++;
+			storeEntry(cacheFingerprint, entry);
 		}
 		return style;
 	}
 
-	function hasTransitions(theme:Null<StyleSheet>, application:Null<StyleSheet>):Bool
-		return (theme != null && theme.transitions.length > 0)
-			|| (application != null && application.transitions.length > 0);
+	/** Adds `entry` to the young generation, turning the generations first when it is full. */
+	function storeEntry(fingerprint:Int, entry:StyleResolverCacheEntry):Void {
+		if (youngCacheCount >= GenerationEntries) {
+			var dropped = oldCache;
+			dropped.clear();
+			oldCache = youngCache;
+			oldCacheCount = youngCacheCount;
+			youngCache = dropped;
+			youngCacheCount = 0;
+		}
+		var bucket = youngCache.get(fingerprint);
+		if (bucket == null) {
+			bucket = [];
+			youngCache.set(fingerprint, bucket);
+		}
+		bucket.push(entry);
+		youngCacheCount++;
+	}
+
+	static function removeEntry(cache:Map<Int, Array<StyleResolverCacheEntry>>, fingerprint:Int,
+			bucket:Null<Array<StyleResolverCacheEntry>>, index:Int):Void {
+		if (bucket == null) return;
+		var last = bucket.length - 1;
+		bucket[index] = bucket[last];
+		bucket.pop();
+		if (last == 0)
+			cache.remove(fingerprint);
+	}
+
+	/**
+	 * Whether resolving live would leave transition state as it is and give the cached values: every transitioned
+	 * property still has the target value the entry settled on, with no animation running. Reads each value's signal,
+	 * as a live resolution does, so what this style is resolved for still rebuilds when a transition starts.
+	 */
+	function transitionsSettled(transitions:Null<StyleResolverTransitions>):Bool {
+		if (transitions == null)
+			return true;
+		for (index in 0...transitions.keys.length) {
+			var key = transitions.keys[index];
+			var current = targets.get(key);
+			if (current == null || activeAnimations.exists(key) || !current.sameAs(transitions.values[index]))
+				return false;
+		}
+		for (signal in transitions.signals)
+			signal.value;
+		return true;
+	}
 
 	/** Starts the cache over when the sheets differ from those its styles were resolved against. */
 	function keepCacheFor(themeIdentity:Int, themeRevision:Int, applicationIdentity:Int, applicationRevision:Int,
@@ -196,8 +263,7 @@ internal class StyleResolver {
 			&& applicationIdentity == cachedApplicationIdentity && applicationRevision == cachedApplicationRevision
 			&& environmentIdentity == cachedEnvironmentIdentity && environmentRevision == cachedEnvironmentRevision)
 			return;
-		cache.clear();
-		cacheEntryCount = 0;
+		clearCache();
 		cachedThemeIdentity = themeIdentity;
 		cachedThemeRevision = themeRevision;
 		cachedApplicationIdentity = applicationIdentity;
@@ -394,9 +460,14 @@ internal class StyleResolver {
 	}
 
 
+	/**
+	 * Applies the running animations of `target`'s transitioned properties, starting one when a target value changed.
+	 * Returns the transition keys and target values the result depends on, or null when it depends on none.
+	 */
 	function applyTransitions(result:StyleBuilder, target:StyleTarget,
-			theme:Null<StyleSheet>, application:Null<StyleSheet>):Void {
-		if (scheduler == null) return;
+			theme:Null<StyleSheet>, application:Null<StyleSheet>):Null<StyleResolverTransitions> {
+		if (scheduler == null) return null;
+		var applied:Null<StyleResolverTransitions> = null;
 		for (property in StyleProperty.all()) {
 			var transition = transitionFor(property, theme, application);
 			if (transition == null || !property.hasInterpolation || !result.has(property)) continue;
@@ -421,7 +492,13 @@ internal class StyleResolver {
 				scheduler.track(animation);
 			}
 			result.setDeclaration(animated.value, result.source(property));
+			if (applied == null) applied = new StyleResolverTransitions();
+			applied.keys.push(key);
+			applied.values.push(next);
+			applied.signals.push(animated);
+			if (activeAnimations.exists(key)) applied.settled = false;
 		}
+		return applied;
 	}
 
 	function transitionFor(property:StylePropertyBase, theme:Null<StyleSheet>,
@@ -443,6 +520,25 @@ internal class StyleResolver {
 
 }
 
+/** The transition state a cached style was resolved against. */
+internal class StyleResolverTransitions {
+	/** The animation keys of the transitioned properties. */
+	public final keys:Array<String>;
+	/** The target value of each key when the style was resolved. */
+	public final values:Array<StyleValue>;
+	/** The animated value of each key, read again on a cache hit as the resolution read it. */
+	public final signals:Array<Signal<StyleValue>>;
+	/** Whether no animation was running: a style resolved mid-animation is not cached. */
+	public var settled:Bool;
+
+	public function new() {
+		keys = [];
+		values = [];
+		signals = [];
+		settled = true;
+	}
+}
+
 /**
  * A cached computed style with what it was resolved from: the target and its states, a parent with the inherited values
  * it was resolved under, a snapshot of the local style, and the local text color.
@@ -453,17 +549,20 @@ internal class StyleResolverCacheEntry {
 	public final parent:Null<ComputedStyle>;
 	public final style:ComputedStyle;
 	public final localTextColor:Null<Color>;
+	/** The transition state `style` holds for, or null when no transition applies. */
+	public final transitions:Null<StyleResolverTransitions>;
 	public var hasLocal(default, null):Bool = false;
 	/** The local style when resolved, a copy the caller's later changes leave alone; meaningful when `hasLocal`. */
 	public var local(default, null):LayoutStyle = new LayoutStyle();
 
 	public function new(target:StyleTarget, states:StyleState, parent:Null<ComputedStyle>, style:ComputedStyle,
-			localTextColor:Null<Color>) {
+			localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>) {
 		this.target = target;
 		this.states = states;
 		this.parent = parent;
 		this.style = style;
 		this.localTextColor = localTextColor;
+		this.transitions = transitions;
 	}
 
 	public function keepLocal(local:LayoutStyle):Void {
