@@ -329,6 +329,8 @@ struct UiRendererImpl::State {
     nkgpu_shader mask_shader{};
     nkgpu_shader surface_mesh_shader{};
     nkgpu_pipeline solid_pipeline{};
+    /* Writes its color without blending: an offscreen target's clear on GL (see begin_target_pass). */
+    nkgpu_pipeline clear_pipeline{};
     nkgpu_pipeline fill_stencil_pipeline{};
     nkgpu_pipeline fill_stencil_even_odd_pipeline{};
     nkgpu_pipeline fill_cover_pipeline{};

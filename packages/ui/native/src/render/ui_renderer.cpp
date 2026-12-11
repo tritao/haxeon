@@ -260,6 +260,9 @@ bool UiRendererImpl::initialize() {
                          {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}}, color_options,
                          state_->solid_pipeline) ||
         !create_pipeline(*state_, state_->solid_shader, sizeof(SolidVertex),
+                         {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}}, PipelineOptions{},
+                         state_->clear_pipeline) ||
+        !create_pipeline(*state_, state_->solid_shader, sizeof(SolidVertex),
                          {{0, offsetof(SolidVertex, x), NKGPU_VERTEXFORMAT_FLOAT2}},
                          stencil_options, state_->fill_stencil_pipeline) ||
         !create_pipeline(*state_, state_->solid_shader, sizeof(SolidVertex),

@@ -235,12 +235,21 @@ bool begin_target_pass(UiRendererImpl::State &state, UiRendererImpl::State::Targ
     nkgpu_image depth{};
     if (!acquire_depth_scratch(state, target.width, target.height, depth))
         return false;
+    /*
+     * On GL a new pass's color is cleared by drawing, not by the pass's clear action. Mesa's Intel driver turns that
+     * action into a fast clear of the image's compression blocks, and when the image is cleared while the frame before,
+     * which drew and sampled it, is still on the GPU, some 8x4-pixel blocks miss the clear and keep that frame's pixels,
+     * which this pass then draws over again. A draw is ordinary rendering, which the driver orders.
+     */
+    const auto backend = nkgpu_query_backend(state.renderer);
+    const bool clear_by_draw =
+        !load_existing && (backend == NKGPU_BACKEND_GLCORE || backend == NKGPU_BACKEND_GLES3);
     nkgpu_render_pass_desc render_pass{};
     render_pass.struct_size = sizeof(render_pass);
     render_pass.color_count = 1;
     render_pass.colors[0].image = target.color;
     render_pass.colors[0].action.load_action =
-        load_existing ? NKGPU_LOADACTION_LOAD : NKGPU_LOADACTION_CLEAR;
+        load_existing || clear_by_draw ? NKGPU_LOADACTION_LOAD : NKGPU_LOADACTION_CLEAR;
     render_pass.colors[0].action.store_action = NKGPU_STOREACTION_STORE;
     render_pass.colors[0].action.clear_color = {0.0f, 0.0f, 0.0f, 0.0f};
     /*
@@ -266,6 +275,14 @@ bool begin_target_pass(UiRendererImpl::State &state, UiRendererImpl::State::Targ
     state.in_pass = true;
     state.scissor_known = false;
     ++state.stats.passes;
+    if (clear_by_draw) {
+        const auto width = static_cast<float>(target.width), height = static_cast<float>(target.height);
+        const std::array<SolidVertex, 4> corners{{{0, 0}, {width, 0}, {width, height}, {0, height}}};
+        const std::array<float, 4> transparent{0, 0, 0, 0};
+        if (!emit_scissor(state, 0, 0, 0, target.width, target.height) ||
+            !draw_mesh(state, state.clear_pipeline, corners, kQuadIndices, transparent.data(), sizeof(transparent)))
+            return false;
+    }
     return true;
 }
 
