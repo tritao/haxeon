@@ -2907,7 +2907,9 @@ class HlLower {
 					field = IrStructureAccess.fieldName(body, row);
 				instructions.emitStructure(HlOp.StructGet, defineRegister(output, registers, registerTypes),
 					requireRegister(object, registers), requireFunction(IrStructureAccess.helper(body, row)),
-					requireObjectType(shape), requireObjectFieldByType(shape, field), internStringLiteral(field));
+					requireObjectType(shape),
+					requireObjectFieldByType(SymbolTable.intern(shape), shape, IrSymbol.of(field)),
+					internStringLiteral(field));
 			case IrOpcode.StructureSet:
 				var object = body.operand(row, 0),
 					shape = structureShape(object),
@@ -2915,7 +2917,9 @@ class HlLower {
 				instructions.emitStructure(HlOp.StructSet, requireRegister(object, registers),
 					requireRegister(body.operand(row, 1), registers),
 					requireFunction(IrStructureAccess.helper(body, row)),
-					requireObjectType(shape), requireObjectFieldByType(shape, field), internStringLiteral(field));
+					requireObjectType(shape),
+					requireObjectFieldByType(SymbolTable.intern(shape), shape, IrSymbol.of(field)),
+					internStringLiteral(field));
 			case IrOpcode.FieldSet:
 				var object = body.operand(row, 0),
 					fieldSym = body.symbol(row),
