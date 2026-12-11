@@ -39,6 +39,8 @@ typedef LoweringOptions = {
 	final ?webHost:String;
 	final ?nativesFromHost:Bool;
 	final ?api:ApiDescription;
+	final ?wasmMemoryStats:Bool;
+	final ?wasmGcAllocationCount:Bool;
 }
 
 /** Immutable inputs shared by all providers while lowering one build plan. */
@@ -104,6 +106,12 @@ class LoweringContext {
 	/** What a check also describes, and where it writes that (`haxeon doc`); null for none. */
 	public final api:Null<ApiDescription>;
 
+	/** A wasm32 module exports its allocator's statistics (`haxeon build --wasm-memory-stats`). */
+	public final wasmMemoryStats:Bool;
+
+	/** A wasm-gc module counts its allocations and exports the count (`haxeon build --wasm-gc-allocation-count`). */
+	public final wasmGcAllocationCount:Bool;
+
 	public function new(environment:BuildEnvironment, ?options:LoweringOptions) {
 		var given:LoweringOptions = options == null ? {} : options;
 		this.environment = environment;
@@ -131,5 +139,7 @@ class LoweringContext {
 		this.webHost = given.webHost;
 		this.nativesFromHost = given.webHost != null || given.nativesFromHost == true;
 		this.api = given.api;
+		this.wasmMemoryStats = given.wasmMemoryStats == true;
+		this.wasmGcAllocationCount = given.wasmGcAllocationCount == true;
 	}
 }

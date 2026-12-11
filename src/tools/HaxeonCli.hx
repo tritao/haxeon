@@ -124,6 +124,12 @@ private typedef BuildOptions = {
 	/** `--strict-live`: report an edit that cannot patch instead of reloading the module, so unexpected reloads show. */
 	final strictLive:Bool;
 
+	/** `--wasm-memory-stats` (wasm32): the module exports its allocator's statistics (`haxeon.memory.*`) for a page to read. */
+	final wasmMemoryStats:Bool;
+
+	/** `--wasm-gc-allocation-count` (wasm-gc): the module counts its allocations and exports the count (`__allocation_count`). */
+	final wasmGcAllocationCount:Bool;
+
 	final jobs:Int;
 	final selfHosted:Bool;
 	final profile:Bool;
@@ -1040,6 +1046,11 @@ class HaxeonCli {
 			throw new UsageError('Option "--gradle-inputs" is only valid with "haxeon build --target android"');
 		if ((options.plan || options.explain || options.timings) && !structuredBuild)
 			throw new UsageError('Plan, explanation, and timing output are available for host, wasm32 and android builds only');
+		// The compiler accepts each only for its own target, and only a Wasm build passes them on.
+		if (options.wasmMemoryStats && targetInfo.toString() != "wasm32")
+			throw new UsageError('Option "--wasm-memory-stats" requires "--target wasm32"');
+		if (options.wasmGcAllocationCount && targetInfo.toString() != "wasm-gc")
+			throw new UsageError('Option "--wasm-gc-allocation-count" requires "--target wasm-gc"');
 		if (options.selfHosted && !structuredBuild)
 			throw new UsageError('The self-hosted compiler is available for host, wasm32 and android builds only');
 		if (options.profile && (!launch || !hostBuild))
@@ -1309,7 +1320,9 @@ class HaxeonCli {
 				target: targetInfo,
 				style: options.style,
 				webHost: webHost,
-				nativesFromHost: command == Test
+				nativesFromHost: command == Test,
+				wasmMemoryStats: options.wasmMemoryStats,
+				wasmGcAllocationCount: options.wasmGcAllocationCount
 			}) catch (error:haxe.Exception) {
 				releaseQuietOutput(options, true);
 				throw error;
@@ -1425,7 +1438,7 @@ class HaxeonCli {
 			describe:Bool = false):Int {
 		var name = describe ? "doc" : "check";
 		if (options.plan || options.explain || options.compilerOnly || options.watch || options.restart
-			|| options.patchable || options.strictLive
+			|| options.patchable || options.strictLive || options.wasmMemoryStats || options.wasmGcAllocationCount
 			|| options.profile || options.quiet || (options.output != null && !describe) || options.device != null
 			|| options.gradleInputs != null || options.runtimeArguments.length > 0)
 			throw new UsageError('haxeon $name takes only --project, --target, --build-mode, --define, --jobs, --timings, -v, --color'
@@ -1896,6 +1909,8 @@ class HaxeonCli {
 			restart = false,
 			patchable = false,
 			strictLive = false,
+			wasmMemoryStats = false,
+			wasmGcAllocationCount = false,
 			jobs:Null<Int> = null,
 			selfHosted = Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
 			profile = false,
@@ -1957,6 +1972,10 @@ class HaxeonCli {
 					+ '"haxeon build --compiler-only --patchable" builds a module later builds publish patches of');
 			else if (argument == "--strict-live")
 				strictLive = true;
+			else if (argument == "--wasm-memory-stats")
+				wasmMemoryStats = true;
+			else if (argument == "--wasm-gc-allocation-count")
+				wasmGcAllocationCount = true;
 			else if (argument == "--self-hosted")
 				selfHosted = true;
 			else if (argument == "--profile")
@@ -2115,6 +2134,8 @@ class HaxeonCli {
 			restart: restart,
 			patchable: patchable,
 			strictLive: strictLive,
+			wasmMemoryStats: wasmMemoryStats,
+			wasmGcAllocationCount: wasmGcAllocationCount,
 			jobs: jobs != null ? jobs : defaultBuildJobs(),
 			selfHosted: selfHosted,
 			profile: profile,
@@ -2165,6 +2186,8 @@ class HaxeonCli {
 			restart: false,
 			patchable: false,
 			strictLive: false,
+			wasmMemoryStats: false,
+			wasmGcAllocationCount: false,
 			jobs: defaultBuildJobs(),
 			selfHosted: Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
 			profile: false,

@@ -23,12 +23,11 @@ if [[ "$build_before_benchmark" != "0" && "$build_before_benchmark" != "1" ]]; t
     exit 2
 fi
 if [[ "$build_before_benchmark" == "1" ]]; then
-    "${HAXEON:-"$haxeon_dir/scripts/haxeon"}" build --project "$repo_dir/examples/ui_showcase_web" --target "$target"
-    # A Wasm GC program counts its allocations only when compiled to, which `haxeon build` has no option for.
-    if [[ "$target" == "wasm-gc" ]]; then
-        HAXEON_DIR="$haxeon_dir" NATIVEKIT_HAXEON_TARGET="$target" NATIVEKIT_WASM_BUILD_DIR="$artifact_dir" \
-        NATIVEKIT_HAXEON_WASM_GC_ALLOCATION_COUNT=1 "$repo_dir/tools/showcase-wasm.sh"
-    fi
+    # A Wasm GC program counts its allocations (memory.wasm_gc_objects) only when compiled to.
+    instrumentation=()
+    [[ "$target" != "wasm-gc" ]] || instrumentation=(--wasm-gc-allocation-count)
+    "${HAXEON:-"$haxeon_dir/scripts/haxeon"}" build --project "$repo_dir/examples/ui_showcase_web" --target "$target" \
+        "${instrumentation[@]}"
 fi
 
 if [[ ! -f "$artifact_dir/index.html" ]]; then

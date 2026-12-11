@@ -619,10 +619,3 @@ Waiting on the user:
   `haxeon heap`) rather than `haxeon dev`.
 - **A lint rule for shared mutable statics,** generalizing the compiler's
   `CompilerStaticsMain` check.
-
-## Instrumented web builds through `haxeon build`
-
-The UI showcase is a web app (`packages/ui/examples/ui_showcase_web`, built by `haxeon build --target wasm32`), but its
-instrumented programs (allocator statistics, Wasm GC allocation counts, a timed or profiled compiler) are still recompiled by
-`packages/ui/tools/showcase-wasm.sh` over the bundle's `main.wasm`, with its own copy of the program's inputs. Give
-`haxeon build` typed options for them (CompileOptions with CLI flags) and delete the script.
