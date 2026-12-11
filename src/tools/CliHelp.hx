@@ -263,7 +263,7 @@ class CliHelp {
 						"                               with --only missing-import, add the import a name needs when one does",
 						"  --only RULE                  unused-imports, import-order, redundant-argument-name, function-lambda,",
 						"                               resize-to-empty;",
-						"                               opt-in: unbound-local, module-namespace, throw-non-exception,",
+						"                               opt-in: shared-mutable-static, unbound-local, module-namespace, throw-non-exception,",
 						"                               integer-text, unreachable, missing-import",
 						"  --manifest FILE              A haxeon.toml or haxeon.json whose source roots resolve imports",
 						"  --fix --pin-wire TYPE FILE   Add permanent wire IDs to one declaration"
