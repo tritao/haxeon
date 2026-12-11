@@ -1898,11 +1898,6 @@ class HxiHaxeEmitter {
 		return any ? inputs : null;
 	}
 
-	/**
-		`<name>_span`: the function with its counted input arrays passed as
-		NativeSpans, read by native code in place for the call. Each count is the
-		length of its span; spans sharing a count must have equal lengths.
-	**/
 	/** The binding of a C function's extern: its library, symbol and signature, and `@:nonBlocking` unless it is `blocking`. */
 	static function emitCNative(output:StringBuf, library:String, symbol:String, signature:String, blocking:Bool):Void {
 		output.add('@:cNative("${escape(library)}", "${escape(symbol)}", "$signature")\n');
@@ -1910,12 +1905,20 @@ class HxiHaxeEmitter {
 			output.add('@:nonBlocking\n');
 	}
 
+	/**
+		`<name>_span`: the function with its counted input arrays passed as
+		`@:scoped` spans, read by native code in place for the call. A scoped
+		span is valid for the whole call, so the companion checks no owner: a
+		NativeSpan reaches it through `borrow`, which checks its owner once. Each
+		count is the length of its span; spans sharing a count must have equal
+		lengths.
+	**/
 	static function emitSpanCompanion(output:StringBuf, library:String, symbol:String, signature:String, blocking:Bool,
 			nativeName:String, publicName:String,
 			parameters:Array<HxiParameter>, rawArgumentTypes:Array<String>, resultType:String, resultAbi:HxiAbiValue,
 			spanInputs:Map<Int, String>, abi:HxiAbi,
 			profile:HxiProjectionProfile):Void {
-		// Each count is the length of the first array it counts: a span's length() or an array's length.
+		// Each count is the `length` of the first span or array it counts.
 		var counts:Map<String, String> = [],
 			rawName = '__hxi_span_$nativeName',
 			arguments:Array<String> = [],
@@ -1925,10 +1928,8 @@ class HxiHaxeEmitter {
 			switch parameters[index].direction {
 				case InArray(count):
 					var name = parameters[index].name,
-						length = spanInputs.exists(index) ? '$name.length()' : '$name.length',
+						length = '$name.length',
 						shared = counts.get(count);
-					if (spanInputs.exists(index))
-						checks.push('\tif (!$name.isOpen()) throw "HXI span argument $name is closed";\n');
 					if (shared != null)
 						checks.push('\tif ($length != $shared) throw "HXI arrays sharing a count must have equal lengths";\n');
 					else
@@ -1939,8 +1940,8 @@ class HxiHaxeEmitter {
 			var parameter = parameters[index],
 				counted = counts.get(parameter.name);
 			if (spanInputs.exists(index)) {
-				arguments.push('${parameter.name}:runtime.memory.NativeSpan<${spanInputs.get(index)}>');
-				callArguments.push('${parameter.name}.data()');
+				arguments.push('@:scoped ${parameter.name}:runtime.memory.Span<${spanInputs.get(index)}>');
+				callArguments.push('${parameter.name}.base');
 			} else if (parameter.direction.match(InArray(_))) {
 				arguments.push('${parameter.name}:${inputArrayType(parameter.type, abi, profile)}');
 				for (line in inputArraySetup(parameter, abi, profile))
@@ -1963,7 +1964,7 @@ class HxiHaxeEmitter {
 				'arg$index:${spanInputs.exists(index) ? 'runtime.memory.RawPtr<${spanInputs.get(index)}>' : rawArgumentTypes[index]}'
 		].join(", "));
 		output.add('):$resultType;\n');
-		output.add('/** Calls $publicName with its numeric arrays read in place from native spans, without copying them. */\n');
+		output.add('/** Calls $publicName with its numeric arrays read in place from spans it borrows for the call, without copying them. */\n');
 		output.add('function ${publicName}_span(${arguments.join(", ")}):$resultType {\n');
 		for (check in checks)
 			output.add(check);

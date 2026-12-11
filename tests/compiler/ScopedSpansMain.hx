@@ -9,7 +9,7 @@ import compiler.core.Diagnostic;
  * call), following it through locals and slices. A lambda written for a `@:scoped` callback borrows its span the same way, so
  * `NativeSpan.borrow` lends a span that cannot outlive the callback. The mark is part of the function type: a function that may
  * keep its span does not stand for one that borrows it, and an override or implementation may add the mark but not drop it.
- * Only a span can be marked.
+ * Only a span can be marked. An FFI function's `_span` companion takes its spans `@:scoped`.
  */
 class ScopedSpansMain {
 	static final PRELUDE = [
@@ -173,6 +173,20 @@ class ScopedSpansMain {
 			+ " public function read(span:Span<Int32>):Int return 0; }", "E1003", "borrows only for the call");
 		accept(contract + " class Impl implements Reader { public function new() {}"
 			+ " public function read(@:scoped span:Span<Int32>):Int return span.length; }");
+
+		// An FFI function's `_span` companion borrows its spans for the call: a borrowed span or a scoped parameter goes
+		// straight to native code, and a companion's span is as scoped inside it as any other.
+		var ffi = new Compiler("stdlib");
+		ffi.addFfiInterface("sums.hxi", 'interface Sums @target("x86_64-linux-gnu") @library("sums") {\n'
+			+ '\textern fn total(values: ptr<const<i32>> @in_array("count"), count: u32) -> i32 @symbol("sums_total");\n'
+			+ '}');
+		ffi.update("Main.hx", "import Sums;\n" + PRELUDE + "\n"
+			+ "function relay(@:scoped span:Span<Int32>):Int return Sums.total_span(span.slice(1, span.length - 1));\n"
+			+ "function main():Int {\n"
+			+ "  var none:RawPtr<Int32> = RawPtr.nullPtr();\n"
+			+ "  return new NativeSpan<Int32>(none, 0).borrow(span -> Sums.total_span(span) + relay(span)) + lend(relay);\n"
+			+ "}");
+		ffi.compile("Main");
 
 		// A caller depends on the callee's mark: unmarking `sum` makes `relays`, which passes it its span, fail.
 		var incremental = new Compiler("stdlib");

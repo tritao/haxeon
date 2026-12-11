@@ -55,13 +55,13 @@ class NativeSpanView<T> extends Span<T> {
 	`get` reads scalar and Flat record elements. Native records are
 	address-only: use `at` for an element's address. FFI functions declared
 	with `@span("count_symbol")` return spans, and functions with `@in_array`
-	parameters have a `_span` companion that passes spans to native code
-	without copying.
+	parameters have a `_span` companion that passes `@:scoped` spans to native
+	code without copying.
 
 	`borrow` (`NativeSpanMethods`) checks the owner once and lends the
 	elements to a callback as a `@:scoped` `Span`, whose reads check only their
 	bounds: the compiler proves the span is not kept past the callback (ADR 0029
-	decision 8).
+	decision 8), and the owner refuses to close until the callback returns.
 **/
 @:using(runtime.memory.NativeSpan.NativeSpanMethods)
 abstract NativeSpan<T>(NativeSpanView<T>) {
@@ -110,6 +110,11 @@ abstract NativeSpan<T>(NativeSpanView<T>) {
 		return [for (index in 0...this.length) base.offset(index).load()];
 	}
 
+	/** The owner whose closing ends the memory, for `borrow` to hold open. */
+	@:allow(runtime.memory.NativeSpanMethods)
+	inline function lifetimeOwner():Null<NativeSpanOwner>
+		return this.lifetimeOwner;
+
 	/**
 		The elements as a plain `Span`, without a copy. Its reads check their bounds but not the owner, so, as `data()`,
 		it is valid only while this span is open.
@@ -126,12 +131,16 @@ class NativeSpanMethods {
 	/**
 		Calls `body` with the elements of `span` as a `Span`, after checking once that its owner is open, and returns what
 		`body` returns. The span is `@:scoped`: `body` may read, slice and copy it and pass it to other `@:scoped`
-		parameters, but the compiler rejects keeping it past the call, so its reads check only their bounds. The owner
-		must not close while `body` runs.
+		parameters (an FFI function's `_span` companion among them), but the compiler rejects keeping it past the call, so
+		its reads check only their bounds. The owner stays open while `body` runs: its `dispose()` throws until the
+		borrow returns or throws.
 	**/
 	public static inline function borrow<T, R>(span:NativeSpan<T>, body:(@:scoped span:Span<T>) -> R):R {
-		if (!span.isOpen())
-			throw "Native span's owner is closed";
+		var owner = span.lifetimeOwner();
+		if (owner == null)
+			return body(span.asSpan());
+		owner.enterBorrow();
+		defer owner.leaveBorrow();
 		return body(span.asSpan());
 	}
 }

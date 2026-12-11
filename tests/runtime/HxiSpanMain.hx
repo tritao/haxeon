@@ -4,8 +4,8 @@ import sys.io.File;
 
 /**
  * Pointer results declared with `@span` are read in place as NativeSpans, and functions with counted
- * input arrays take spans through their `_span` companion, so native arrays cross the FFI in both
- * directions without a copy.
+ * input arrays take `@:scoped` spans through their `_span` companion (a NativeSpan's `borrow`, a scoped
+ * parameter, or any span), so native arrays cross the FFI in both directions without a copy.
  */
 class HxiSpanMain {
 	static function main():Void {
@@ -33,12 +33,17 @@ class HxiSpanMain {
 	static final MAIN =
 		"import Spans;
 import runtime.memory.NativeSpan;
+import runtime.memory.Span;
 
-class Owner implements runtime.memory.NativeSpanOwner {
-	public var closed = false;
-	public function new() {}
-	public function isClosed():Bool return closed;
+class Owner extends runtime.memory.NativeSpanOwner {
+	public var released = 0;
+	public function new() super();
+	override function release():Void released++;
 }
+
+/** Passes the spans it borrows on to native code: a scoped parameter goes to a `_span` companion as is. */
+function weighted(@:scoped values:Span<Float>, @:scoped weights:Span<Float>):Float
+	return Spans.weightedSum_span(values, weights, 0.0);
 
 function throws(action:() -> Void):Bool {
 	try {
@@ -70,19 +75,32 @@ function main():Int {
 	var codes = Spans.codes();
 	if (codes.length() != 3 || codes.get(0) != 65535 || codes.get(2) != 300)
 		return 4;
-	// A slice and the whole span go back to native code without copying.
+	// Borrowed native spans, a slice and the whole span, go back to native code without copying.
 	var weights = values.slice(1, 3);
-	if (Spans.weightedSum_span(values.slice(0, 3), weights, 0.5) != 0.5 + 1.5 * 2.5 + 2.5 * 4.0 + 4.0 * -8.0)
+	if (values.slice(0, 3).borrow(head -> weights.borrow(tail -> Spans.weightedSum_span(head, tail, 0.5)))
+		!= 0.5 + 1.5 * 2.5 + 2.5 * 4.0 + 4.0 * -8.0)
 		return 5;
 	if (Spans.weightedSum(values.toArray(), [1.0, 1.0, 1.0, 1.0], 0.0) != 0.0)
 		return 6;
-	if (!throws(() -> Spans.weightedSum_span(values, weights, 0.0)))
+	if (!throws(() -> values.borrow(all -> weights.borrow(tail -> Spans.weightedSum_span(all, tail, 0.0)))))
 		return 7;
+	// A slice of a scoped span, passed through a scoped parameter.
+	if (values.borrow(all -> weighted(all.slice(0, 2), all.slice(2, 2))) != 1.5 * 4.0 + 2.5 * -8.0)
+		return 13;
 	var owner = new Owner(), owned = values.ownedBy(owner);
 	if (owned.get(1) != 2.5)
 		return 8;
-	owner.closed = true;
-	if (!throws(() -> owned.get(1)) || !throws(() -> Spans.weightedSum_span(owned, owned, 0.0)))
+	// The owner cannot close while a borrow of its memory runs, even one inside a native call's arguments.
+	var refused = owned.borrow(span -> {
+		var closing = throws(() -> owner.dispose());
+		closing && !owner.isClosed() ? Spans.weightedSum_span(span, span, 0.0) : -1.0;
+	});
+	if (refused != 1.5 * 1.5 + 2.5 * 2.5 + 4.0 * 4.0 + 64.0 || owner.isBorrowed())
+		return 14;
+	owner.dispose();
+	if (!owner.isClosed() || owner.released != 1)
+		return 15;
+	if (!throws(() -> owned.get(1)) || !throws(() -> owned.borrow(span -> Spans.weightedSum_span(span, span, 0.0))))
 		return 9;
 	var bytes = haxe.io.Bytes.ofString(\"ABC\");
 	if (Spans.byteSum(bytes) != 65 + 66 + 67)
@@ -92,7 +110,8 @@ function main():Int {
 	raw.store(200);
 	raw.offset(1).store(50);
 	raw.offset(2).store(5);
-	if (Spans.byteSum_span(new NativeSpan<UInt8>(raw, 3)) != 255)
+	// Any span over memory that outlives the call, without a NativeSpan.
+	if (Spans.byteSum_span(new Span<UInt8>(raw, 3, runtime.memory.RawPtr.nullPtr())) != 255)
 		return 11;
 	// A span beside a managed array of records, which is copied as usual.
 	var bias = new fixture_bias();
@@ -102,7 +121,7 @@ function main():Int {
 	first.set_scale(-1);
 	second.set_index(1);
 	second.set_scale(2);
-	if (Spans.pick_span(bias, values, [first, second]) != 0.25 + 8.0 + 5.0)
+	if (values.borrow(span -> Spans.pick_span(bias, span, [first, second])) != 0.25 + 8.0 + 5.0)
 		return 12;
 	return 42;
 }

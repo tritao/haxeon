@@ -140,17 +140,23 @@ span.asSpan()           // the plain Span<T>, without the owner check
 span.borrow(s -> ...)   // the plain Span<T>, scoped to the callback
 ```
 
-An owner is a `NativeSpanOwner` whose `isClosed()` reports when the memory
-may no longer be read; reads through a span with a closed owner throw. Reads
+An owner is a subclass of the abstract class `NativeSpanOwner`. Its
+`dispose()` closes it once and then calls `release()`, which a subclass
+overrides to free the memory; `isClosed()` reports when the memory may no
+longer be read, and reads through a span with a closed owner throw. Reads
 out of bounds raise `RuntimeError(IndexOutOfBounds)`, as a `Span`'s do.
 `asSpan()` gives code that takes a `Span<T>` the same memory without a copy;
 its reads do not check the owner, so, as `data()`, it is valid only while the
 native span is open. `borrow(body)` checks the owner once and calls `body`
 with the plain span as a [scoped span](#scoped-spans), so its reads check only
-their bounds and the compiler rejects keeping it past the callback; the owner
-must not close while `body` runs. FFI
-functions produce spans from `@span` pointer results and accept them through
-`_span` companions (see [Arrays](C_HEADER_FFI.md#arrays)). Native scalar element types such
+their bounds and the compiler rejects keeping it past the callback. The owner
+holds the memory open while `body` runs: `dispose()` throws, leaving it open,
+until `body` returns or throws (`isBorrowed()` says whether a borrow runs).
+The guard costs a counter on entry and exit of each borrow of an owned span,
+none per read. FFI
+functions produce spans from `@span` pointer results and accept scoped spans
+through `_span` companions (see [Arrays](C_HEADER_FFI.md#arrays)), so a
+native span goes back to native code as `span.borrow(s -> lib.f_span(s))`. Native scalar element types such
 as `UInt16` can be viewed and passed on, but not yet read with `get`, since
 they cannot be returned as Haxe values.
 

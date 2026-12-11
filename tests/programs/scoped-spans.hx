@@ -13,13 +13,9 @@ class Counted extends Span<Int32> {
 }
 
 /** An owner a test closes. */
-class Owner implements NativeSpanOwner {
-	public var closed = false;
-
-	public function new() {}
-
-	public function isClosed():Bool
-		return closed;
+class Owner extends NativeSpanOwner {
+	public function new()
+		super();
 }
 
 /** The sum of a span it only borrows. */
@@ -132,9 +128,26 @@ function borrowed(arena:NativeArena):Int {
 	// Borrows nest, and the inner callback may capture the outer span: `borrow` does not keep its callback.
 	if (native.borrow(outer -> part.borrow(inner -> sum(outer) + sum(inner))) != 100 + 50)
 		return 24;
-	owner.closed = true;
-	if (!closed(() -> native.borrow(sum)) || !closed(() -> part.borrow(span -> span.length)))
+	// The owner refuses to close while a borrow runs, nested or not, so the scoped span stays readable to the end.
+	var refused = native.borrow(outer -> {
+		var inner = part.borrow(span -> closed(() -> owner.dispose()) && owner.isBorrowed() ? sum(span) : -1);
+		inner + (closed(() -> owner.dispose()) ? sum(outer) : -1);
+	});
+	if (refused != 50 + 100 || owner.isClosed() || owner.isBorrowed())
+		return 25;
+	// A callback that throws ends its borrow too.
+	if (!closed(() -> native.borrow(span -> part.borrow(inner -> inner.length > 0 ? throw "failed" : 0)))
+		|| owner.isBorrowed())
+		return 26;
+	owner.dispose();
+	if (!owner.isClosed())
+		return 27;
+	owner.dispose();
+	if (!closed(() -> native.borrow(sum)) || !closed(() -> part.borrow(span -> span.length)) || owner.isBorrowed())
 		return 23;
+	// A native span without an owner lends its span without a guard to hold.
+	if (new NativeSpan<Int32>(ints, 2).borrow(sum) != 30)
+		return 28;
 	return 0;
 }
 

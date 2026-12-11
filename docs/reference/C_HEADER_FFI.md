@@ -349,7 +349,7 @@ returns `size_t`. The pointee must be a 32- or 64-bit integer or a 64-bit float
 result is always borrowed: the memory belongs to native code, and a span stays
 valid only while that memory does. Attach the owning Haxe object with
 `span.ownedBy(owner)` (a `NativeSpanOwner`) to make reads throw once the owner
-is closed. C headers declare it with `__attribute__((annotate("hxi:returns_span")))`
+is closed, and its `dispose()` throw while a `borrow` of the span runs. C headers declare it with `__attribute__((annotate("hxi:returns_span")))`
 behind a one-argument macro naming the count function.
 
 ### Strings
@@ -487,12 +487,21 @@ calls.
 A function with at least one counted input array of fixed-layout scalars,
 whose other parameters are plain values, structures, or counted input arrays,
 and whose result is a plain value also receives a `<Function>_span`
-companion. It takes each scalar array as a `NativeSpan<T>` and passes its
-address to native code for the call, with no copy; arrays of other values
-(records, strings) stay managed arrays and are copied as usual. Each count
-argument is its array's length, arrays sharing a count must have equal
-lengths, and a span whose owner is closed is refused. This passes memory one
-native library owns to another without marshalling it through Haxe.
+companion. It takes each scalar array as a `@:scoped Span<T>`, borrowed only
+for the call, and passes its address to native code, with no copy; arrays of
+other values (records, strings) stay managed arrays and are copied as usual.
+Each count argument is its span's length, and spans sharing a count must have
+equal lengths. Any span whose memory outlives the call can be passed, and so
+can a scoped span: a `@:scoped` parameter of the caller, or the span a
+`NativeSpan`'s `borrow` lends, which checks the native span's owner once and
+keeps it from closing until the callback returns:
+
+```haxe
+var total = values.borrow(v -> weights.borrow(w -> Lib.weightedSum_span(v, w, 0.0)));
+```
+
+This passes memory one native library owns to another without marshalling it
+through Haxe.
 
 ### Output parameters
 

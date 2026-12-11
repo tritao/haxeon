@@ -18,13 +18,9 @@ class Counted extends Span<Int32> {
 }
 
 /** An owner a test closes. */
-class Owner implements NativeSpanOwner {
-	public var closed = false;
-
-	public function new() {}
-
-	public function isClosed():Bool
-		return closed;
+class Owner extends NativeSpanOwner {
+	public function new()
+		super();
 }
 
 /** Whether `action` raises the out-of-bounds error every target raises for a span or an array. */
@@ -150,7 +146,7 @@ function nativeSpans(arena:NativeArena):Int {
 	var span:Span<Int32> = native.asSpan();
 	if (span.length != 4 || span.get(2) != 14 || span.base != ints || !span.owner.isNull() || last(span) != 21)
 		return 23;
-	owner.closed = true;
+	owner.dispose();
 	if (native.isOpen() || part.isOpen() || !closed(() -> native.get(0)) || !closed(() -> part.at(0))
 		|| !closed(() -> native.toArray()) || !closed(() -> native.slice(0, 1)))
 		return 24;
