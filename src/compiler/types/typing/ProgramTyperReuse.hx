@@ -265,6 +265,7 @@ class ProgramTyperReuse {
 	public static function classesToRefresh(declarations:Array<Null<AstClass>>, cached:Array<TypedClass>,
 			selected:Null<Map<String, Bool>>, owners:Map<String, Bool>, types:DeclarationTypeTable):Map<String, Bool> {
 		var refreshing:Map<String, Bool> = [];
+		var inferredBases:Null<Map<String, Bool>> = null;
 		for (index in 0...cached.length) {
 			var declaration = declarations[index], cachedClass = cached[index];
 			if (declaration == null)
@@ -273,12 +274,51 @@ class ProgramTyperReuse {
 			// The typed class holds a generic class's field types erased, not in its type parameters, so it is typed again.
 			if (declaration.typeParameters.length > 0 && inferred
 				|| selected != null
-				&& (owners.exists(cachedClass.name) || declaration.span.file.origin != cachedClass.span.file.origin))
+				&& (owners.exists(cachedClass.name) || declaration.span.file.origin != cachedClass.span.file.origin)) {
 				refreshing.set(cachedClass.name, true);
-			else if (inferred)
+				if (hasSelectedInferredMethod(declaration, selected)) {
+					if (inferredBases == null)
+						inferredBases = [];
+					inferredBases.set(cachedClass.name, true);
+				}
+			} else if (inferred)
 				seedFieldTypes(declaration, cachedClass, types);
 		}
+		// A subclass implementing an interface through an inherited inferred method must re-check its interface conformance
+		// whenever that base method is retyped, as its inferred signature may have changed.
+		if (inferredBases != null) {
+			var baseByName:Map<String, Null<String>> = [for (entry in cached) entry.name => entry.base];
+			for (cachedClass in cached) {
+				if (cachedClass.interfaces.length == 0 || cachedClass.base == null
+					|| refreshing.exists(cachedClass.name))
+					continue;
+				var ancestor:Null<String> = cachedClass.base, steps = 0;
+				while (ancestor != null && steps < 64) {
+					if (inferredBases.exists(ancestor)) {
+						refreshing.set(cachedClass.name, true);
+						break;
+					}
+					ancestor = baseByName.get(ancestor);
+					steps++;
+				}
+			}
+		}
 		return refreshing;
+	}
+
+	static function hasSelectedInferredMethod(declaration:AstClass, selected:Null<Map<String, Bool>>):Bool {
+		for (method in declaration.methods) {
+			if (method.isStatic || method.name == "new")
+				continue;
+			if (selected != null && !selected.exists(declaration.name + "." + method.name))
+				continue;
+			if (method.result == null)
+				return true;
+			for (argument in method.arguments)
+				if (argument.type == null)
+					return true;
+		}
+		return false;
 	}
 
 	public static function hasInferredField(declaration:AstClass):Bool {
