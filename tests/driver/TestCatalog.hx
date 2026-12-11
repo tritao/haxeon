@@ -362,6 +362,14 @@ class TestCatalog {
 		"StructPropertiesMain",
 		"NativeMemoryMain",
 		"ModuleSourceLoaderCacheMain",
+		"CompilerTypeInternMain",
+		"SymbolTableMain",
+		"SmallArrayMain",
+		"IrGvnMain",
+		"IrLicmMain",
+		"IrBoundsCheckEliminationMain",
+		"IrDevirtualizationMain",
+		"IrEscapeSroaMain",
 	];
 
 	static final toolingMains = [

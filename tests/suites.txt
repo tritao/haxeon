@@ -42,6 +42,8 @@ gc-cards                         ci          -- bash tests/integration/test-gc-c
 gc-young                         ci          -- bash tests/integration/test-gc-young.sh
 gc-native-threads                ci          -- bash tests/integration/test-gc-native-threads.sh
 gc-lines                         ci          -- bash tests/integration/test-gc-lines.sh
+gc-move-prereqs                  ci          -- bash tests/integration/test-gc-move-prereqs.sh
+gc-move-stress                   ci          -- bash tests/integration/test-gc-move-stress.sh
 string-map-hash                  ci          -- bash tests/integration/test-string-map-hash.sh
 float-text                       ci          -- bash tests/integration/test-float-text.sh
 code-link                        ci          -- bash tests/integration/test-code-link.sh
