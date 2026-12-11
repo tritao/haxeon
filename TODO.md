@@ -152,12 +152,6 @@ regular recursive generic enums are in the next section.
   C backend, wasm32, Wasm GC), so making them throw is a change to each, measured on the
   byte-heavy perf inputs; `tests/programs/bytes-bounds.hx` and the differential pair then
   change with it.
-- **A rethrown exception is reported where it was rethrown.** Catching a value
-  as `haxe.Exception` and throwing it again keeps the original frames in
-  `error.stack`, but an uncaught one is printed with the stack of the rethrow,
-  where stock Haxe prints where it was first thrown. `std.thread.Thread`
-  rethrows a failed thread's exception so the runtime prints it, and the trace
-  points at `Thread.body`.
 - **Packages still on `sys.thread`.** `std.thread` landed with `sys.thread` as
   adapters (ADR 0007, step 3); moving the users is step 4. The audio and
   platform packages (`AudioPreparation`, `SoundFontCache`, `EventPump`,

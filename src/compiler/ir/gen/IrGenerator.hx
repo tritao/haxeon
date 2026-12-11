@@ -53,6 +53,7 @@ private class FunctionScratch {
 	static final EMPTY_CELLS:Map<TypedLocal, String> = [];
 
 	public var cleanupRegions:Array<CleanupRegion> = [];
+	public var catchLocals:Array<TypedLocal> = [];
 	public var loweringScopedDisposal = false;
 	public final bodyLocalOptionalPlaces =
 		new haxe.ds.ObjectMap<TypedLocal, compiler.ir.gen.IrBodyLowering.BodyOptionalFieldPlace>();
@@ -78,6 +79,7 @@ private class FunctionScratch {
 	/** Resets every scratch field for the next top-level function without reallocating the scratch object or maps. */
 	public function reset(isConstructor:Bool):Void {
 		cleanupRegions.truncate(0);
+		catchLocals.truncate(0);
 		loweringScopedDisposal = false;
 		if (hasOptionalPlaces) {
 			bodyLocalOptionalPlaces.clear();
@@ -98,6 +100,7 @@ private class FunctionScratch {
 	/** Releases references held by the scratch after a top-level function finishes. */
 	public function release():Void {
 		cleanupRegions.truncate(0);
+		catchLocals.truncate(0);
 		valueConstructor = null;
 		cells = EMPTY_CELLS;
 		cellCaptures = EMPTY_STRINGS;
