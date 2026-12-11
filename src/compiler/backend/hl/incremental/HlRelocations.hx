@@ -220,6 +220,13 @@ class HlLoweredDeclarations {
 	final programNatives:Array<IrNative>;
 	final typedEntries:Map<String, Array<IrObjectMethod>>;
 
+	/**
+	 * The class ids the program had (`IrProgram.classIds`), which each class's object type carries. A build that keeps no running
+	 * objects numbers its classes afresh when the class tree changes (`IrClassIds.numberClasses`), so a class whose declaration reads
+	 * the same can have another id.
+	 */
+	final classIds:Map<String, Int>;
+
 	/** Copies of the lists it was made from: a later stage may add to a program's list. */
 	public function new(program:IrProgram, runtimeEnums:Array<IrEnum>,
 			runtimeNatives:Array<IrNative>, dispatchNatives:Array<IrNative>,
@@ -238,6 +245,7 @@ class HlLoweredDeclarations {
 		this.runtimeNativesByName = [for (native in this.runtimeNatives) native.name => native];
 		this.dispatchNatives = dispatchNatives.copy();
 		this.typedEntries = typedEntries;
+		classIds = program.classIds.ids;
 		this.objectTypes = objectTypes;
 		this.enumTypes = enumTypes;
 		this.interfaceBases = interfaceBases;
@@ -259,7 +267,23 @@ class HlLoweredDeclarations {
 			&& same(objects, program.objects, Equality.sameObject)
 			&& same(staticFields, program.staticFields, Equality.sameStaticField)
 			&& same(runtimeNatives, natives, Equality.sameNative)
-			&& same(this.dispatchNatives, dispatchNatives, Equality.sameNative) && sameEntries(typedEntries);
+			&& same(this.dispatchNatives, dispatchNatives, Equality.sameNative) && sameEntries(typedEntries)
+			&& sameClassIds(program.classIds.ids);
+	}
+
+	/** Whether `now` gives every class the id it had. A class id map is never written once made, so most builds share it. */
+	function sameClassIds(now:Map<String, Int>):Bool {
+		if (now == classIds)
+			return true;
+		var count = 0;
+		for (name => id in now) {
+			if (classIds.get(name) != id)
+				return false;
+			count++;
+		}
+		for (_ in classIds)
+			count--;
+		return count == 0;
 	}
 
 	static function same<T>(kept:Array<T>, now:Array<T>, equal:(T, T) -> Bool):Bool {
