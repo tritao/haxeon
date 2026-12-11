@@ -1,5 +1,6 @@
 package compiler.ir.passes.nullability;
 
+import compiler.core.Symbol.SymbolId;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
@@ -155,18 +156,28 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	}
 
 	var methods:Null<IrMethodResolution> = null;
-	var objects:Null<Map<String, IrObject>> = null;
 
 	/** The function a call of `method` runs on every receiver of class `name`, or null when subclasses differ. */
 	function resolveMethod(name:String, method:String):Null<String> {
-		var table = objects;
-		if (table == null) objects = table = [for (object in program.objects) object.name => object];
 		var resolution = methods;
-		if (resolution == null) methods = resolution = IrMethodResolution.ofProgram(program);
-		var root = table.get(name);
+		if (resolution == null)
+			methods = resolution = IrMethodResolution.ofProgram(program);
+		var root = resolution.object(name);
 		if (root == null)
 			return null;
 		return root.isValue ? resolution.find(name, method) : resolution.uniqueImplementationReadOnly(name, method);
+	}
+
+	/** Fast `SymbolId` + `IrSymbol` variant of `resolveMethod` (zero string hashing). */
+	function resolveMethodById(typeId:SymbolId, methodSym:IrSymbol):Null<String> {
+		var resolution = methods;
+		if (resolution == null)
+			methods = resolution = IrMethodResolution.ofProgram(program);
+		var root = resolution.objectById(typeId);
+		if (root == null)
+			return null;
+		return root.isValue ? resolution.findById(typeId, methodSym.name)
+			: resolution.uniqueImplementationReadOnlyById(typeId, methodSym);
 	}
 
 	/**
@@ -206,8 +217,6 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		originals = functions;
 		this.names = names;
-		if (objects == null)
-			objects = [for (object in program.objects) object.name => object];
 		if (methods == null)
 			methods = IrMethodResolution.ofProgram(program);
 		var known = stageMemos,
@@ -853,14 +862,17 @@ class IrBodyNullableScalars {
 	 * the receiver and as many arguments as that function takes, or null.
 	 */
 	function methodCandidate(body:IrBody, row:Int):Null<IrFunction> {
-		var receiver = switch body.valueType(body.operand(row, 0)) {
+		var receiverVal = body.operand(row, 0);
+		var receiver = switch body.valueType(receiverVal) {
 			case Obj(name): name;
 			default: return null;
 		};
-		var method = body.symbol(row).name, current = reader;
+		var methodSym = body.symbol(row), method = methodSym.name, current = reader;
 		if (current != null)
 			current.read(IrNullableScalarFlow.RESOLVE, receiver + "\u0001" + method);
-		var name = pass.resolveMethod(receiver, method);
+		var receiverId = body.valueSymbolId(receiverVal);
+		var name = !receiverId.isNone() ? pass.resolveMethodById(receiverId, methodSym)
+			: pass.resolveMethod(receiver, method);
 		if (name == null)
 			return null;
 		var called = candidate(name);

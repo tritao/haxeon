@@ -1,5 +1,8 @@
 package compiler.hl.lower;
 
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.model.Ir.IrObject;
 
 /**
@@ -53,6 +56,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	public static inline final SPACE = "hl-lowering";
 
 	var objects:Map<String, IrObject>;
+	var objectsById:Null<SymbolMap<IrObject>>;
 	final typedKeys:Map<String, String>;
 
 	/** The session's kinds, or null for a lowering that records nothing. */
@@ -81,9 +85,11 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	 * `queries`, a run of lowering's facts in the session's database, which the functions lowered from here on read.
 	 */
 	public function new(typedKeys:Map<String, String>, ?objects:Map<String, IrObject>,
-			?queries:compiler.hl.incremental.HlFunctionQueries, settings = "", checkObjects = false) {
+			?queries:compiler.hl.incremental.HlFunctionQueries, settings = "", checkObjects = false,
+			?objectsById:SymbolMap<IrObject>) {
 		this.typedKeys = typedKeys;
 		this.objects = objects == null ? [] : objects;
+		this.objectsById = objectsById;
 		this.queries = queries;
 		this.settings = settings;
 		this.checkObjects = checkObjects;
@@ -93,15 +99,28 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 
 	/** Makes `object` known: metadata lowering does this while it orders object types, before any fact is read. */
 	public function define(object:IrObject):Void
+		defineWithId(object, SymbolTable.intern(object.name));
+
+	/** Same as `define`, taking a pre-interned `SymbolId` to avoid a second `SymbolTable.intern` call. */
+	public function defineWithId(object:IrObject, id:SymbolId):Void {
 		objects.set(object.name, object);
+		var byId = objectsById;
+		if (byId == null) {
+			byId = new SymbolMap<IrObject>();
+			objectsById = byId;
+		}
+		byId.set(id, object);
+	}
 
 	/** The objects made known so far (`define`), by name. */
 	public function defined():Map<String, IrObject>
 		return objects;
 
 	/** Makes known the objects `defined` gave in an earlier lowering of the same declarations, which neither changes. */
-	public function share(objects:Map<String, IrObject>):Void
+	public function share(objects:Map<String, IrObject>, ?byId:SymbolMap<IrObject>):Void {
 		this.objects = objects;
+		this.objectsById = byId;
+	}
 
 	/** Starts recording what the function being lowered reads, in the database's frame of its memo. */
 	public function beginFunction():Void {
@@ -114,7 +133,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 
 	/** Creates an isolated worker view sharing read-only tables and recording fact reads into `log`. */
 	public function createWorkerView(log:HlLowerOverlay.HlWorkerFactLog):HlLoweringView {
-		var worker = new HlLoweringView(typedKeys, objects);
+		var worker = new HlLoweringView(typedKeys, objects, null, "", false, objectsById);
 		worker.nonNullFields = nonNullFields;
 		worker.workerFactLog = log;
 		worker.recording = true;
@@ -149,6 +168,13 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	public function object(name:String):Null<IrObject> {
 		read(OBJECT, name);
 		return objects.get(name);
+	}
+
+	/** Fast `SymbolId` object lookup (zero string hashing when `objectsById` is populated). */
+	public inline function objectById(id:SymbolId, name:String):Null<IrObject> {
+		read(OBJECT, name);
+		var byId = objectsById;
+		return byId != null && !id.isNone() ? byId.get(id) : objects.get(name);
 	}
 
 	public function hasObject(name:String):Bool

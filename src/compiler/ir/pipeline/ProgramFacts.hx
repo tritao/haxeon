@@ -2,6 +2,8 @@ package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.model.Ir.IrType;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
@@ -17,6 +19,7 @@ import compiler.types.TypedAst.TypedProgram;
 class ProgramFacts {
 	public var enumConstructorCounts:Map<String, Int> = [];
 	public var enumEquatableTypes:Map<String, Bool> = [];
+	public var enumEquatableTypeIds:SymbolMap<Bool> = new SymbolMap();
 	public var enumPayloadTypes:Map<String, Bool> = [];
 
 	/**
@@ -25,16 +28,20 @@ class ProgramFacts {
 	 */
 	public var enumVoidPayloads:Map<String, Array<Array<Bool>>> = [];
 	public var valueClasses:Map<String, Bool> = [];
+	public var valueClassIds:SymbolMap<Bool> = new SymbolMap();
 	public var classBases:Map<String, String> = [];
 	public var genericOwnerAliases:Map<String, String> = [];
 
 	public var typedInterfaceContracts:Map<String, TypedInterface> = [];
 	public var genericClasses:Map<String, Bool> = [];
+	public var genericClassIds:SymbolMap<Bool> = new SymbolMap();
 	public var genericOwnerOrigins:Map<String, String> = [];
 	public var equatableTypes:Map<String, Bool> = [];
+	public var equatableTypeIds:SymbolMap<Bool> = new SymbolMap();
 	public var observableClasses:Map<String, Bool> = [];
 	public var observableStateOwners:Map<String, String> = [];
 	public var observableFieldBits:Map<String, Map<String, Int>> = [];
+	public var observableFieldBitsById:SymbolMap<Map<String, Int>> = new SymbolMap();
 
 	/** The classes added. The facts keep no declaration: a declaration holds its methods' typed bodies, which die with typing. */
 	final addedClasses:Map<String, Bool> = [];
@@ -376,8 +383,10 @@ class ProgramFacts {
 				for (constructor in enumDecl.cases)
 					[for (param in constructor.params) isVoid(param)]
 			]);
-		if (enumDecl.equatable == true)
+		if (enumDecl.equatable == true) {
 			enumEquatableTypes.set(enumDecl.name, true);
+			enumEquatableTypeIds.set(SymbolTable.intern(enumDecl.name), true);
+		}
 		enumConstructorCounts.set(enumDecl.name, enumDecl.cases.length);
 	}
 
@@ -420,16 +429,22 @@ class ProgramFacts {
 			ownObservedFields.set(name, own);
 		if (classDecl.specializationOrigin != null)
 			genericOwnerOrigins.set(name, classDecl.specializationOrigin);
-		if (classDecl.genericParameters != null && classDecl.genericParameters.length > 0)
+		if (classDecl.genericParameters != null && classDecl.genericParameters.length > 0) {
 			genericClasses.set(name, true);
-		if (classDecl.isValue)
+			genericClassIds.set(SymbolTable.intern(name), true);
+		}
+		if (classDecl.isValue) {
 			valueClasses.set(name, true);
+			valueClassIds.set(SymbolTable.intern(name), true);
+		}
 		var base = classDecl.base;
 		if (base != null)
 			classBases.set(name, base);
 		if (base != null && equatableTypes.exists(base) || Lambda.exists(classDecl.interfaces,
-			interfaceName -> extendsInterface(interfaceName, false, [])))
+			interfaceName -> extendsInterface(interfaceName, false, []))) {
 			equatableTypes.set(name, true);
+			equatableTypeIds.set(SymbolTable.intern(name), true);
+		}
 		var baseObservable = base != null && observableClasses.exists(base);
 		if (!baseObservable && !Lambda.exists(classDecl.interfaces,
 			interfaceName -> extendsInterface(interfaceName, true, [])))
@@ -439,6 +454,7 @@ class ProgramFacts {
 		for (index in 0...fields.length)
 			byName.set(fields[index], index);
 		observableFieldBits.set(name, byName);
+		observableFieldBitsById.set(SymbolTable.intern(name), byName);
 		observableStateOwners.set(name, baseObservable ? observableStateOwners.get(base) : name);
 	}
 

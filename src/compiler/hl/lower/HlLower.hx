@@ -1,5 +1,9 @@
 package compiler.hl.lower;
 
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.PeakProbe;
@@ -94,7 +98,11 @@ class HlLower {
 	/** Every function's index by name: the layout the assembler gave, which lowering extends with the natives it lacks. */
 	final functionIndices:Map<String, Int>;
 
+	/** Optional `IrSymbol.id` index over `functionIndices`, built on full lowerings and shared read-only with workers. */
+	var functionIndicesBySymbolId:Null<Map<Int, Int>> = null;
+
 	var objectTypeIndices:Map<String, Int> = [];
+	var objectTypeIndicesById:Null<SymbolMap<Int>> = null;
 
 	/** Everything lowering a function may learn about an object type; see `HlLoweringView`. */
 	final view:HlLoweringView;
@@ -205,7 +213,8 @@ class HlLower {
 	var interfaceBases:Map<String, Array<String>> = [];
 
 	var enumTypeIndices:Map<String, Int> = [];
-	final cNatives:Map<String, IrCNative>;
+	var enumTypeIndicesById:Null<SymbolMap<Int>> = null;
+	final cNatives:Map<Int, IrCNative>;
 	final cCallNatives:Array<IrNative> = [];
 	final preparedRuntimeNatives:Null<Array<IrNative>>;
 
@@ -301,7 +310,7 @@ class HlLower {
 
 	/** HashLink field indices by `object.field`, resolved against the types this build publishes. */
 	/** The slot of an object field and the object that declares it, by type name then field name: a lookup makes no key string. */
-	final fieldSlots:Map<String, Map<String, {index:Int, owner:String}>> = [];
+	final fieldSlots:SymbolMap<Map<Int, {index:Int, owner:String}>> = new SymbolMap();
 
 	/** Objects a native signature reaches, which keep the layout the natives were built against (see `reservedSlots`). */
 	var nativeVisible:Map<String, Bool> = [];
@@ -357,8 +366,11 @@ class HlLower {
 		if (workerOf != null) {
 			this.code = workerOf.code;
 			this.functionIndices = workerOf.functionIndices;
+			this.functionIndicesBySymbolId = workerOf.functionIndicesBySymbolId;
 			this.objectTypeIndices = workerOf.objectTypeIndices;
+			this.objectTypeIndicesById = workerOf.objectTypeIndicesById;
 			this.enumTypeIndices = workerOf.enumTypeIndices;
+			this.enumTypeIndicesById = workerOf.enumTypeIndicesById;
 			this.cNatives = workerOf.cNatives;
 			this.typedInterfaces = workerOf.typedInterfaces;
 			if (recordFacts) {
@@ -419,7 +431,7 @@ class HlLower {
 		var runtimeNatives = preparedRuntimeNatives == null
 			? discoverRuntimeNatives(program) : preparedRuntimeNatives.copy();
 		for (native in program.cNatives) {
-			cNatives.set(native.name, native);
+			cNatives.set(IrSymbol.of(native.name).id, native);
 			var arity = native.arguments.length;
 			if (arity > 16)
 				throw new InternalError('Ordinary C calls support at most 16 arguments, got $arity for "${native.name}"');
@@ -962,6 +974,28 @@ class HlLower {
 		var parallelMin = relocatable ? PARALLEL_RELOCATABLE_MIN_FUNCTIONS : PARALLEL_MIN_FUNCTIONS;
 		var canParallel = !trustCache && program.functions.length >= parallelMin
 			&& (activePlan == null || activePlan.dirtyPositions.length >= parallelMin);
+		var computedFnIndices:Null<Array<Int>> = null;
+		if (!reusedSlotLayout && (activePlan == null || activePlan.dirtyPositions.length >= PARALLEL_MIN_FUNCTIONS)) {
+			var bySymbol:Map<Int, Int> = [];
+			var list:Array<Int> = [];
+			for (fn in program.functions) {
+				var idx = requireFunction(fn.name);
+				list.push(idx);
+				bySymbol.set(fn.symbol.id, idx);
+			}
+			computedFnIndices = list;
+			for (native in runtimeNatives) {
+				var idx = functionIndices.get(native.name);
+				if (idx != null)
+					bySymbol.set(IrSymbol.of(native.name).id, idx);
+			}
+			for (native in cCallNatives) {
+				var idx = functionIndices.get(native.name);
+				if (idx != null)
+					bySymbol.set(IrSymbol.of(native.name).id, idx);
+			}
+			functionIndicesBySymbolId = bySymbol;
+		}
 		var parallelThreads = canParallel ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (parallelThreads > 1 && !relocatable)
 			lowerFunctionsParallel(program, parallelThreads, relocated);
@@ -1180,7 +1214,7 @@ class HlLower {
 		var fnIndices:Null<Array<Int>> = !relocatable ? null : (reusedSlotLayout && previousTables != null
 			&& previousTables.functionIndices != null
 			&& previousTables.functionIndices.length == program.functions.length ? previousTables.functionIndices
-			: [for (fn in program.functions) requireFunction(fn.name)]);
+			: (computedFnIndices != null ? computedFnIndices : [for (fn in program.functions) requireFunction(fn.name)]));
 		if (slots != null && activePlan == null)
 			loweredTables = new compiler.hl.incremental.HlRelocations.HlLoweredTables(metadata, declarations, slots,
 				settings,
@@ -1687,8 +1721,13 @@ class HlLower {
 		for (object in program.objects)
 			if (object.isValue)
 				valueObjects.set(object.name, true);
-		for (enumDecl in runtimeEnums)
-			enumTypeIndices.set(enumDecl.name, symbols.internEnum(enumDecl));
+		var enumById = new SymbolMap<Int>();
+		for (enumDecl in runtimeEnums) {
+			var idx = symbols.internEnum(enumDecl);
+			enumTypeIndices.set(enumDecl.name, idx);
+			enumById.set(SymbolTable.intern(enumDecl.name), idx);
+		}
+		enumTypeIndicesById = enumById;
 		var pendingInterfaces = program.interfaces.copy();
 		while (pendingInterfaces.length > 0) {
 			var progressed = false;
@@ -1708,6 +1747,7 @@ class HlLower {
 				throw new InternalError('Unable to order interface bases');
 			pendingInterfaces = remainingInterfaces;
 		}
+		var objectById = new SymbolMap<Int>();
 		var pending = program.objects.copy();
 		while (pending.length > 0) {
 			var progressed = false;
@@ -1723,11 +1763,13 @@ class HlLower {
 					if (!objectTypeReady(field.type))
 						fieldsReady = false;
 				if (ready && fieldsReady) {
-					view.define(object);
-					objectTypeIndices.set(object.name,
-						symbols.internObject(object, functionIndices, valueObjects, implementedInterfaces(object),
+					var objId = SymbolTable.intern(object.name);
+					view.defineWithId(object, objId);
+					var idx = symbols.internObject(object, functionIndices, valueObjects, implementedInterfaces(object),
 						reservedSlots(object),
-						typedInterfaces.entries.get(object.name)));
+						typedInterfaces.entries.get(object.name));
+					objectTypeIndices.set(object.name, idx);
+					objectById.set(objId, idx);
 					progressed = true;
 				} else
 					remaining.push(object);
@@ -1738,6 +1780,7 @@ class HlLower {
 			}
 			pending = remaining;
 		}
+		objectTypeIndicesById = objectById;
 		for (field in program.staticFields)
 			symbols.internGlobal(field.name, field.type);
 		for (native in runtimeNatives)
@@ -2775,12 +2818,13 @@ class HlLower {
 			case IrOpcode.CNativeCall:
 				lowerCNativeCall(row, output, registers, registerTypes, instructions);
 			case IrOpcode.StaticClosure:
-				requireFunctionValue(body.symbol(row).name);
+				var closureSym = body.symbol(row);
+				requireFunctionValue(closureSym);
 				instructions.emit(HlOp.StaticClosure, defineRegister(output, registers, registerTypes),
-					requireFunction(body.symbol(row).name));
+					requireFunctionBySymbol(closureSym));
 			case IrOpcode.InstanceClosure:
 				instructions.emit(HlOp.InstanceClosure, defineRegister(output, registers, registerTypes),
-					requireFunction(body.symbol(row).name), requireRegister(body.operand(row, 0), registers));
+					requireFunctionBySymbol(body.symbol(row)), requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.CallClosure:
 				var closure = body.operand(row, 0);
 				instructions.emit(HlOp.NullCheck, requireRegister(closure, registers));
@@ -2817,7 +2861,7 @@ class HlLower {
 					objectType = body.valueType(object),
 					methodName = body.symbol(row).name,
 					methodArguments = operandRegisters(row, 0, registers),
-					valueMethod = valueMethodFunction(objectType, methodName);
+					valueMethod = valueMethodFunction(objectType, object, methodName);
 				if (valueMethod == null)
 					valueMethod = addedMethodFunction(objectType, methodName);
 				if (valueMethod != null) {
@@ -2848,10 +2892,11 @@ class HlLower {
 					}
 				} else
 					instructions.emit(HlOp.New, defineRegister(output, registers, registerTypes),
-						requireObjectType(compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(output))), 0);
+						requireObjectType(compiler.ir.model.IrTypeTools.valueObjectName(body.valueType(output)),
+							body.valueSymbolId(output)), 0);
 			case IrOpcode.NewObject:
 				instructions.emit(HlOp.New, defineRegister(output, registers, registerTypes),
-					requireObjectType(body.symbol(row).name), 0);
+					requireObjectType(body.symbol(row).name, body.valueSymbolId(output)), 0);
 			case IrOpcode.FieldGet:
 				lowerFieldGet(row, output, registers, registerTypes, instructions);
 			// One instruction: the VM tests for the shape's record and reads or writes the field in place, else calls the reader or
@@ -2873,7 +2918,8 @@ class HlLower {
 					requireObjectType(shape), requireObjectFieldByType(shape, field), internStringLiteral(field));
 			case IrOpcode.FieldSet:
 				var object = body.operand(row, 0),
-					fieldName = body.symbol(row).name,
+					fieldSym = body.symbol(row),
+					fieldName = fieldSym.name,
 					value = body.operand(row, 1),
 					local = scalarOptionals.get(object);
 				if (local != null) {
@@ -2882,9 +2928,9 @@ class HlLower {
 				} else {
 					var objectType = body.valueType(object),
 						receiver = requireRegister(object, registers),
-						field = requireObjectField(objectType, object, fieldName),
+						field = requireObjectField(objectType, object, fieldSym),
 						source = requireRegister(value, registers),
-						nativeLayout = objectFieldNativeLayout(objectType, fieldName),
+						nativeLayout = objectFieldNativeLayout(objectType, object, fieldName),
 						nativeStorageType = internNativeStorage(body.valueType(value), nativeLayout);
 					if (nativeStorageType != null && narrowerThanRegister(body.valueType(value), nativeLayout)) {
 						var storageSource = temporaryRegisterType(nativeStorageType, registerTypes);
@@ -2944,7 +2990,8 @@ class HlLower {
 				else {
 					var typeName = body.symbol(row).name,
 						destination = defineRegister(output, registers, registerTypes),
-						enumConstructor = requireEnumConstructor(typeName, outputType, constructor),
+						enumConstructor = requireEnumConstructor(typeName, outputType, constructor,
+							body.valueSymbolId(output)),
 						args = operandRegisters(row, 0, registers);
 					if (HlLoweringDecisions.isEnumConstant(body, row))
 						lowerEnumConstant(destination, typeName, enumConstructor, instructions);
@@ -2982,7 +3029,9 @@ class HlLower {
 			registerTypes:Array<Int>, instructions:HlBodyBuilder, uses:Array<Int>,
 			nonNull:compiler.ir.model.IrPassScratch.IrValueMarks, firstBinding:Array<Int>):Void {
 		var body = requireBody();
-		var functionName = body.symbol(row).name, kind = HlLoweringDecisions.classifyCall(functionName);
+		var functionSym = body.symbol(row),
+			functionName = functionSym.name,
+			kind = HlLoweringDecisions.classifyCall(functionName);
 		if ((output:Int) == fusedCondition) {
 			switch kind {
 				case ReferenceIdentity:
@@ -3078,13 +3127,13 @@ class HlLower {
 				} else if (inlineSlot != null)
 					lowerValueArrayRead(row, output, inlineSlot, block, instructions, registers, registerTypes);
 				else
-					lowerPlainCall(row, output, functionName, instructions, registers, registerTypes);
+					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 			case ValueArrayValidate:
 				// When a read follows, it checks the same element the same way (`realtime_value_array_check_read`).
 				if (!HlLoweringDecisions.scalarReadFollows(body, row))
-					lowerPlainCall(row, output, functionName, instructions, registers, registerTypes);
+					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 			case Plain:
-				lowerPlainCall(row, output, functionName, instructions, registers, registerTypes);
+				lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 		}
 	}
 
@@ -3107,14 +3156,14 @@ class HlLower {
 		instructions.emit(HlOp.Label, done);
 	}
 
-	/** A call of function `functionName` with `row`'s operands. */
-	function lowerPlainCall(row:Int, output:IrValueId, functionName:String, instructions:HlBodyBuilder,
+	/** A call of function `functionSym` with `row`'s operands. */
+	function lowerPlainCall(row:Int, output:IrValueId, functionSym:IrSymbol, instructions:HlBodyBuilder,
 			registers:Array<Int>, registerTypes:Array<Int>):Void {
 		var body = requireBody();
 		var destination = defineRegister(output, registers, registerTypes);
-		var functionIndex = requireFunction(functionName);
+		var functionIndex = requireFunctionBySymbol(functionSym);
 		var args = operandRegisters(row, 0, registers);
-		if (StringTools.startsWith(functionName, "$scalar-closure:receiver:"))
+		if (StringTools.startsWith(functionSym.name, "$scalar-closure:receiver:"))
 			for (index in 0...args.length)
 				switch body.valueType(body.operand(row, index)) {
 					case Function(_, _):
@@ -3134,8 +3183,10 @@ class HlLower {
 	function lowerCNativeCall(row:Int, output:IrValueId, registers:Array<Int>, registerTypes:Array<Int>,
 			instructions:HlBodyBuilder):Void {
 		var body = requireBody();
-		var functionName = body.symbol(row).name, argumentCount = body.operandCount(row);
-		var native = cNatives.get(functionName);
+		var functionSym = body.symbol(row),
+			functionName = functionSym.name,
+			argumentCount = body.operandCount(row);
+		var native = cNatives.get(functionSym.id);
 		if (native == null)
 			throw new InternalError('Unknown ordinary C function "$functionName"');
 		var direct = HlLoweringDecisions.directCNative(native);
@@ -3267,11 +3318,11 @@ class HlLower {
 		}
 	}
 
-	/** Throws unless the function `name` names can be a function value: an ordinary C function only as `cNativeValue` allows. */
-	function requireFunctionValue(name:String):Void {
-		var native = cNatives.get(name);
+	/** Throws unless the function `sym` names can be a function value: an ordinary C function only as `cNativeValue` allows. */
+	function requireFunctionValue(sym:IrSymbol):Void {
+		var native = cNatives.get(sym.id);
 		if (native != null && !HlLoweringDecisions.cNativeValue(native))
-			throw new InternalError('C function "$name" cannot be a function value: its values need a conversion or the runtime\'s dispatch');
+			throw new InternalError('C function "${sym.name}" cannot be a function value: its values need a conversion or the runtime\'s dispatch');
 	}
 
 	/** `destination` set to `source` converted to narrow C integer `code` and back to I32: sign- or zero-extended. */
@@ -3298,7 +3349,10 @@ class HlLower {
 	function lowerFieldGet(row:Int, output:IrValueId, registers:Array<Int>, registerTypes:Array<Int>,
 			instructions:HlBodyBuilder):Void {
 		var body = requireBody();
-		var object = body.operand(row, 0), fieldName = body.symbol(row).name, local = scratch.scalarLocals.get(object);
+		var object = body.operand(row, 0),
+			fieldSym = body.symbol(row),
+			fieldName = fieldSym.name,
+			local = scratch.scalarLocals.get(object);
 		if (local != null) {
 			var source:Int = cast local.fields.get(fieldName);
 			instructions.emit(HlOp.Move, defineRegister(output, registers, registerTypes), source);
@@ -3307,12 +3361,12 @@ class HlLower {
 		var objectType = body.valueType(object),
 			outputType = body.valueType(output),
 			destination = defineRegister(output, registers, registerTypes),
-			nativeLayout = objectFieldNativeLayout(objectType, fieldName),
+			nativeLayout = objectFieldNativeLayout(objectType, object, fieldName),
 			storageType = internNativeStorage(outputType, nativeLayout);
 		if (outputType.match(I64) && storageType != null && narrowerThanRegister(outputType, nativeLayout)) {
 			var stored = temporaryRegisterType(storageType, registerTypes);
 			instructions.emit(HlOp.FieldGet, stored, requireRegister(object, registers),
-				requireObjectField(objectType, object, fieldName));
+				requireObjectField(objectType, object, fieldSym));
 			instructions.emit(HlOp.ToInt, destination, stored);
 			if (nativeLayout != null && !nativeLayout.signed) {
 				var shift = temporaryRegister(IrType.I32, registerTypes);
@@ -3322,7 +3376,7 @@ class HlLower {
 			}
 		} else
 			instructions.emit(HlOp.FieldGet, destination, requireRegister(object, registers),
-				requireObjectField(objectType, object, fieldName));
+				requireObjectField(objectType, object, fieldSym));
 		// A byte or short field reads at its width, sign-extended when its type is flavored signed: the runtime widens it.
 	}
 
@@ -4340,8 +4394,9 @@ class HlLower {
 	 * changed, with its environment. A resident session reuses that function's lowered code, but a resumed one lowers it again
 	 * from its IR, so such an object resolves to the type the running module has (`publishedObjectType`).
 	 */
-	function requireObjectType(name:String):Int {
-		var index = objectTypeIndices.get(name);
+	function requireObjectType(name:String, ?id:SymbolId):Int {
+		var byId = objectTypeIndicesById;
+		var index = id != null && !id.isNone() && byId != null ? byId.get(id) : objectTypeIndices.get(name);
 		if (index == null)
 			index = publishedObjectType(name);
 		if (index == null)
@@ -4383,26 +4438,28 @@ class HlLower {
 		return null;
 	}
 
-	function requireEnumConstructor(typeName:String, type:IrType, constructor:Int):Int {
+	function requireEnumConstructor(typeName:String, type:IrType, constructor:Int, ?id:SymbolId):Int {
 		var name = switch type {
 			case Enum(value): value;
 			default: throw new InternalError('IR value is not an enum');
 		};
 		if (name != typeName)
 			throw new InternalError('IR enum constructor type mismatch');
-		if (!enumTypeIndices.exists(name))
+		var byId = enumTypeIndicesById;
+		var known = id != null && !id.isNone() && byId != null ? byId.exists(id) : enumTypeIndices.exists(name);
+		if (!known)
 			throw new InternalError('Unknown IR enum "$name"');
 		if (constructor < 0)
 			throw new InternalError('Invalid IR enum constructor $constructor');
 		return constructor;
 	}
 
-	function requireObjectField(objectType:IrType, object:IrValueId, name:String):Int {
+	function requireObjectField(objectType:IrType, object:IrValueId, fieldSym:IrSymbol):Int {
 		var typeName = switch objectType {
 			case Obj(value): value;
 			default: throw new InternalError('IR value ${(object : Int)} is not an object');
 		};
-		return requireObjectFieldByType(typeName, name);
+		return requireObjectFieldByType(requireBody().valueSymbolId(object), typeName, fieldSym);
 	}
 
 	/**
@@ -4410,9 +4467,11 @@ class HlLower {
 	 * moves none, and gives added ones reserved slots, so the index comes from the type, not from the field's position in
 	 * the IR: the IR declares the field's owner, the type its slot.
 	 */
-	function requireObjectFieldByType(typeName:String, name:String):Int {
-		var byName = fieldSlots.get(typeName),
-			cached = byName == null ? null : byName.get(name);
+	function requireObjectFieldByType(typeId:SymbolId, typeName:String, fieldSym:IrSymbol):Int {
+		var name = fieldSym.name,
+			fieldId = fieldSym.id,
+			byField = fieldSlots.get(typeId),
+			cached = byField == null ? null : byField.get(fieldId);
 		if (cached != null) {
 			var reqLog = requestLog;
 			if (reqLog != null)
@@ -4422,20 +4481,21 @@ class HlLower {
 				requestKeys.recordFieldSlot(cached.owner, name, cached.index, keys, recordedAnswers);
 			return cached.index;
 		}
-		var owner = typeName;
+		var owner = typeName, first = true;
 		while (true) {
-			var descriptor = view.object(owner);
+			var descriptor = first ? view.objectById(typeId, owner) : view.object(owner);
+			first = false;
 			if (descriptor == null) {
 				// An object only a function the program no longer has names: its fields are where the running module has them.
 				var published:Null<{index:Int, owner:String}> = null;
 				if (owner == typeName && publishedObjectType(typeName) != null)
 					published = publishedFieldIndex(typeName, name);
 				if (published != null) {
-					if (byName == null) {
-						byName = [];
-						fieldSlots.set(typeName, byName);
+					if (byField == null) {
+						byField = [];
+						fieldSlots.set(typeId, byField);
 					}
-					byName.set(name, published);
+					byField.set(fieldId, published);
 					var reqLog = requestLog;
 					if (reqLog != null)
 						reqLog.recordFieldSlot(published.owner, name, published.index);
@@ -4460,11 +4520,11 @@ class HlLower {
 		if (index == null)
 			throw new InternalError('IR field "$owner.$name" has no slot in its HashLink type');
 		var resolved:Int = index;
-		if (byName == null) {
-			byName = [];
-			fieldSlots.set(typeName, byName);
+		if (byField == null) {
+			byField = [];
+			fieldSlots.set(typeId, byField);
 		}
-		byName.set(name, {index: resolved, owner: owner});
+		byField.set(fieldId, {index: resolved, owner: owner});
 		var reqLog = requestLog;
 		if (reqLog != null)
 			reqLog.recordFieldSlot(owner, name, resolved);
@@ -4532,16 +4592,18 @@ class HlLower {
 		return visible;
 	}
 
-	function objectFieldNativeLayout(objectType:IrType, name:String):Null<compiler.ir.model.Ir.IrScalarStorage> {
+	function objectFieldNativeLayout(objectType:IrType, object:IrValueId,
+			name:String):Null<compiler.ir.model.Ir.IrScalarStorage> {
 		var typeName = switch objectType {
 			case Obj(value): value;
 			default: return null;
 		};
-		return objectFieldNativeLayoutForType(typeName, name);
+		return objectFieldNativeLayoutForType(typeName, name, requireBody().valueSymbolId(object));
 	}
 
-	function objectFieldNativeLayoutForType(typeName:String, name:String):Null<compiler.ir.model.Ir.IrScalarStorage> {
-		var descriptor = view.object(typeName);
+	function objectFieldNativeLayoutForType(typeName:String, name:String,
+			?typeId:SymbolId):Null<compiler.ir.model.Ir.IrScalarStorage> {
+		var descriptor = typeId != null ? view.objectById(typeId, typeName) : view.object(typeName);
 		if (descriptor == null)
 			return null;
 		for (field in descriptor.fields)
@@ -4551,12 +4613,12 @@ class HlLower {
 	}
 
 	/** The implementing function of `name` when `value` is an instance of a value class, whose methods are not virtual. */
-	function valueMethodFunction(valueType:IrType, name:String):Null<String> {
+	function valueMethodFunction(valueType:IrType, object:IrValueId, name:String):Null<String> {
 		var typeName = switch valueType {
 			case Obj(objectName): objectName;
 			default: return null;
 		};
-		var descriptor = view.object(typeName);
+		var descriptor = view.objectById(requireBody().valueSymbolId(object), typeName);
 		if (descriptor == null || !descriptor.isValue)
 			return null;
 		for (method in descriptor.methods)
@@ -4679,6 +4741,23 @@ class HlLower {
 		var keys = recordedKeys;
 		if (keys != null)
 			requestKeys.recordFunctionRef(name, index, keys, recordedAnswers);
+		return index;
+	}
+
+	/** Fast `IrSymbol.id` lookup of a function index (zero string hashing when `functionIndicesBySymbolId` is populated). */
+	function requireFunctionBySymbol(sym:IrSymbol):Int {
+		var byId = functionIndicesBySymbolId;
+		var index = byId != null ? byId.get(sym.id) : functionIndices.get(sym.name);
+		if (index == null)
+			index = functionIndices.get(sym.name);
+		if (index == null)
+			throw new InternalError('Unknown IR function "${sym.name}"');
+		var reqLog = requestLog;
+		if (reqLog != null)
+			reqLog.recordFunctionRef(sym.name, index);
+		var keys = recordedKeys;
+		if (keys != null)
+			requestKeys.recordFunctionRef(sym.name, index, keys, recordedAnswers);
 		return index;
 	}
 }

@@ -1,6 +1,7 @@
 package compiler.ir.passes.objects;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.model.Ir;
@@ -353,6 +354,7 @@ class IrDevirtualization extends IrFunctionPass {
 		var rawReceiver = body.operand(row, 0);
 		var cur = rawReceiver;
 		var exactClass:Null<String> = null;
+		var exactSymId:SymbolId = compiler.core.Symbol.SymbolId.NONE;
 		var nonNullFromDef = false;
 		var unwrappedVirtual = false;
 		var hops = 0;
@@ -368,11 +370,14 @@ class IrDevirtualization extends IrFunctionPass {
 					unwrappedVirtual = true;
 				case IrOpcode.NewObject:
 					exactClass = body.symbol(def).name;
+					exactSymId = body.valueSymbolId(cur);
 					nonNullFromDef = true;
 					break;
 				case IrOpcode.ExactCast:
 					switch body.valueType(cur) {
-						case Obj(name): exactClass = name;
+						case Obj(name):
+							exactClass = name;
+							exactSymId = body.valueSymbolId(cur);
 						default:
 					}
 					break;
@@ -387,24 +392,28 @@ class IrDevirtualization extends IrFunctionPass {
 		};
 		if (owner == null)
 			return false;
-		var ownerObject = objects.get(owner);
+		var ownerSymId = body.valueSymbolId(cur);
+		var ownerObject = !ownerSymId.isNone() ? resolution.objectById(ownerSymId) : objects.get(owner);
 		if (ownerObject == null || ownerObject.isValue)
 			return false;
 
 		var targetName:Null<String>;
 		var isExact = false;
 		if (exactClass != null) {
-			var exactObject = objects.get(exactClass);
+			var exactObject = !exactSymId.isNone() ? resolution.objectById(exactSymId) : objects.get(exactClass);
 			if (exactObject == null || exactObject.isValue)
 				return false;
 			if (reader != null)
 				reader.read(factBase + EXACT_TARGET, exactClass + "\u0001" + methodName);
-			targetName = resolution.find(exactClass, methodName);
+			targetName = !exactSymId.isNone() ? resolution.findById(exactSymId, methodName)
+				: resolution.find(exactClass, methodName);
 			isExact = true;
 		} else {
 			if (reader != null)
 				reader.read(factBase + UNIQUE_TARGET, owner + "\u0001" + methodName);
-			targetName = resolution.uniqueImplementationReadOnly(owner, methodName);
+			targetName = !isDispatchEntry && !ownerSymId.isNone()
+				? resolution.uniqueImplementationReadOnlyById(ownerSymId, body.symbol(row))
+				: resolution.uniqueImplementationReadOnly(owner, methodName);
 		}
 		if (targetName == null)
 			return false;

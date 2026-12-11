@@ -1,10 +1,14 @@
 package compiler.ir.analysis;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.reuse.IrFunctionValues;
@@ -16,7 +20,7 @@ import compiler.ir.reuse.IrFunctionValues;
  */
 @:nullSafety(Strict)
 class IrFieldKeys {
-	final ids:Map<String, Map<String, Int>> = [];
+	final ids:SymbolMap<Map<Int, Int>> = new SymbolMap();
 
 	/** By key, its class and its field. */
 	public final owners:Array<String> = [];
@@ -26,17 +30,22 @@ class IrFieldKeys {
 	public function new() {}
 
 	/** The key of field `field` of class `owner`. */
-	public function key(owner:String, field:String):Int {
-		var byField = ids.get(owner);
+	public function key(owner:String, field:String):Int
+		return keyById(SymbolTable.intern(owner), owner, IrSymbol.of(field));
+
+	/** Fast `SymbolId` + `IrSymbol` variant of `key` (zero string hashing, zero mutex). */
+	public function keyById(ownerId:SymbolId, owner:String, fieldSym:IrSymbol):Int {
+		var byField = ids.get(ownerId);
 		if (byField == null)
-			ids.set(owner, byField = []);
-		var known = byField.get(field);
+			ids.set(ownerId, byField = []);
+		var fieldId = fieldSym.id;
+		var known = byField.get(fieldId);
 		if (known != null)
 			return known;
 		var made = owners.length;
-		byField.set(field, made);
+		byField.set(fieldId, made);
 		owners.push(owner);
-		fields.push(field);
+		fields.push(fieldSym.name);
 		return made;
 	}
 
@@ -384,8 +393,10 @@ class IrNonNullFields {
 		functions = program.functions;
 		objects = program.objects;
 		this.keys = keys;
-		var byName = compiler.ir.model.IrProgramIndex.of(program).objectsByName(),
-			contributions = [for (fn in functions) storesOf(fn, byName, kept, keys)],
+		var index = compiler.ir.model.IrProgramIndex.of(program),
+			byName = index.objectsByName(),
+			byId = last == null ? index.objectsById() : null,
+			contributions = [for (fn in functions) storesOf(fn, byName, byId, kept, keys)],
 			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives),
 			lastRead = last == null ? null : last.inputs;
 		inputs = now;
@@ -659,11 +670,13 @@ class IrNonNullFields {
 	}
 
 	/** The contribution of `fn`: the one `stores` keeps for it, or one read now and kept (`IrFunctionValues.made`). */
-	static function storesOf(fn:IrFunction, objects:Map<String, IrObject>, stores:Null<IrFunctionValues<IrFieldStores>>,
-			keys:IrFieldKeys):IrFieldStores
-		return stores == null ? read(fn, objects, keys) : stores.made(fn, fn -> read(fn, objects, keys));
+	static function storesOf(fn:IrFunction, objects:Map<String, IrObject>, objectsById:Null<SymbolMap<IrObject>>,
+			stores:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys):IrFieldStores
+		return stores == null ? read(fn, objects, objectsById, keys)
+			: stores.made(fn, fn -> read(fn, objects, objectsById, keys));
 
-	static function read(fn:IrFunction, objects:Map<String, IrObject>, keys:IrFieldKeys):IrFieldStores {
+	static function read(fn:IrFunction, objects:Map<String, IrObject>, objectsById:Null<SymbolMap<IrObject>>,
+			keys:IrFieldKeys):IrFieldStores {
 		var made = new IrFieldStores(),
 			body = fn.encodedBody();
 		var receiver = IrValueId.of(-1);
@@ -677,16 +690,19 @@ class IrNonNullFields {
 					case IrOpcode.BeginTry:
 						tries = true;
 					case IrOpcode.FieldSet:
-						var name = body.symbol(row).name;
-						switch body.valueType(body.operand(row, 0)) {
+						var fieldSym = body.symbol(row), name = fieldSym.name, objVal = body.operand(row, 0);
+						switch body.valueType(objVal) {
 							case Obj(type):
 								var value = body.operand(row, 1);
 								if (isReference(body.valueType(value))) {
 									var source = fresh(body, value, receiver, keys);
+									var ownerId = body.valueSymbolId(objVal);
 									if (source == NOT_FRESH)
-										made.nullable.push(keys.key(type, name));
+										made.nullable.push(!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
+											: keys.key(type, name));
 									else if (source != IrObjectInit.FRESH) {
-										made.copied.push(keys.key(type, name));
+										made.copied.push(!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
+											: keys.key(type, name));
 										made.copied.push(source);
 									}
 								}
@@ -708,10 +724,13 @@ class IrNonNullFields {
 							}
 					case IrOpcode.NewObject:
 						// One made inside a try region counts with nothing set: the handler could see it at any point.
-						var type = body.symbol(row).name, object = objects.get(type);
+						var type = body.symbol(row).name,
+							outVal = body.output(row),
+							outId = body.valueSymbolId(outVal),
+							object = objectsById != null && !outId.isNone() ? objectsById.get(outId) : objects.get(type);
 						if (object != null && !object.isValue)
 							made.inits.push(tries ? new IrObjectInit(type, false) : initOf(body, block, row,
-								body.output(row), type, false, receiver, keys));
+								outVal, type, false, receiver, keys));
 					default:
 				}
 				row = body.nextRow(row);
@@ -862,8 +881,11 @@ class IrNonNullFields {
 				case IrOpcode.Call if (StringTools.startsWith(body.symbol(row).name, "__array_alloc_")):
 					return IrObjectInit.FRESH;
 				case IrOpcode.FieldGet:
-					return switch body.valueType(body.operand(row, 0)) {
-						case Obj(type): keys.key(type, body.symbol(row).name);
+					var objVal = body.operand(row, 0);
+					return switch body.valueType(objVal) {
+						case Obj(type):
+							var ownerId = body.valueSymbolId(objVal), fieldSym = body.symbol(row);
+							!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym) : keys.key(type, fieldSym.name);
 						default: NOT_FRESH;
 					};
 				default:

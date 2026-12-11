@@ -175,7 +175,7 @@ class IrMapLowering {
 		return switch type {
 			case TAbstract(_, _, representation): isHeaderlessValueClass(gen, representation);
 			case TInstance(NominalKind.Class, name, _): gen.profile.headerlessValueClasses
-				&& gen.facts.valueClasses.exists(name.name);
+				&& gen.facts.valueClassIds.exists(name.symbol);
 			default: false;
 		};
 

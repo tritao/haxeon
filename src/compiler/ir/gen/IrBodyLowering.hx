@@ -351,7 +351,7 @@ class IrBodyLowering {
 	static function simpleBodyArrayValuePath(gen:IrGenerator, place:BodyArrayValuePlace):Bool {
 		for (part in place.path) {
 			var valid = switch part.type {
-				case TInstance(NominalKind.Class, name, _): gen.facts.valueClasses.exists(name.name);
+				case TInstance(NominalKind.Class, name, _): gen.facts.valueClassIds.exists(name.symbol);
 				default: false;
 			};
 			if (!valid)
@@ -359,7 +359,7 @@ class IrBodyLowering {
 		}
 		return switch place.elementType {
 			case TNullable(TInstance(NominalKind.Class, name, _)),
-				TInstance(NominalKind.Class, name, _): gen.facts.valueClasses.exists(name.name);
+				TInstance(NominalKind.Class, name, _): gen.facts.valueClassIds.exists(name.symbol);
 			default: false;
 		};
 	}

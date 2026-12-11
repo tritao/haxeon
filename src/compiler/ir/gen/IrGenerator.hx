@@ -238,21 +238,21 @@ class IrGenerator {
 			case TInstance(NominalKind.Class, name, _): name;
 			default: return null;
 		};
-		var fields = facts.observableFieldBits.get(className.name);
+		var fields = facts.observableFieldBitsById.get(className.symbol);
 		return fields == null ? null : fields.get(fieldName);
 	}
 
 	function usesDeclaredEquality(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element): usesDeclaredEquality(element);
-			case TInstance(_, name, _): facts.equatableTypes.exists(name.name);
+			case TInstance(_, name, _): facts.equatableTypeIds.exists(name.symbol);
 			default: false;
 		};
 
 	function isValueClassType(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element): isValueClassType(element);
-			case TInstance(_, name, _): facts.valueClasses.exists(name.name);
+			case TInstance(_, name, _): facts.valueClassIds.exists(name.symbol);
 			default: false;
 		};
 
@@ -688,7 +688,7 @@ class IrGenerator {
 	function dispatchesVirtually(type:CompilerType):Bool
 		return switch type {
 			case TNullable(inner): dispatchesVirtually(inner);
-			case TInstance(NominalKind.Class, name, _): !facts.valueClasses.exists(name.name);
+			case TInstance(NominalKind.Class, name, _): !facts.valueClassIds.exists(name.symbol);
 			case TInstance(NominalKind.Interface, _, _): true;
 			default: false;
 		};
@@ -696,7 +696,7 @@ class IrGenerator {
 	function isIdentityReference(type:CompilerType):Bool
 		return switch type {
 			case TNullable(inner): isIdentityReference(inner);
-			case TInstance(NominalKind.Class, name, _): !facts.valueClasses.exists(name.name);
+			case TInstance(NominalKind.Class, name, _): !facts.valueClassIds.exists(name.symbol);
 			case TInstance(NominalKind.Interface, _, _): true;
 			case TAnonymous(name, _): !facts.valueClasses.exists(name);
 			default: false;
@@ -713,7 +713,7 @@ class IrGenerator {
 			case Exact: "__std_is_exact_type";
 		};
 		var origin = switch target {
-			case TInstance(NominalKind.Class, name, _) if (facts.genericClasses.exists(name.name)): name.name;
+			case TInstance(NominalKind.Class, name, _) if (facts.genericClassIds.exists(name.symbol)): name.name;
 			default: null;
 		};
 		if (origin != null)
@@ -774,7 +774,7 @@ class IrGenerator {
 				var representation = TypeRelations.abstractRepresentation(element);
 				switch representation {
 					case TInstance(NominalKind.Class, name,
-						_) if (facts.valueClasses.exists(name.name)): Nullable(Obj(name.name));
+						_) if (facts.valueClassIds.exists(name.symbol)): Nullable(Obj(name.name));
 					default: TypeRelations.isReference(element)
 						? lowerType(element) : nullablePrimitive(lowerType(element));
 				}
@@ -814,8 +814,8 @@ class IrGenerator {
 	/** Whether `type` reaches its members through the erased owner: a generic class at `Dynamic`; never a generic struct, whose one layout serves every instantiation. */
 	function isErasedGenericOwner(type:CompilerType):Bool
 		return switch type {
-			case TInstance(NominalKind.Class, name, arguments) if (facts.genericClasses.exists(name.name)
-				&& !facts.valueClasses.exists(name.name)):
+			case TInstance(NominalKind.Class, name, arguments) if (facts.genericClassIds.exists(name.symbol)
+				&& !facts.valueClassIds.exists(name.symbol)):
 				var erased = false;
 				for (argument in arguments)
 					if ((switch (argument) {

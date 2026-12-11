@@ -1,6 +1,10 @@
 package compiler.ir.analysis;
 
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.model.Ir.IrObject;
+import compiler.ir.model.IrSymbol;
 
 /**
  * Which function a method call reaches, answered once per program for every pass that asks.
@@ -14,8 +18,12 @@ import compiler.ir.model.Ir.IrObject;
 @:nullSafety(Strict)
 class IrMethodResolution {
 	final objects:Map<String, IrObject>;
+	var objectsById:Null<SymbolMap<IrObject>> = null;
+	var baseIds:Null<SymbolMap<SymbolId>> = null;
 	final children:Map<String, Array<String>>;
+	var childrenById:Null<SymbolMap<Array<SymbolId>>> = null;
 	final uniform:Map<String, Map<String, String>> = [];
+	final uniformById:SymbolMap<Map<Int, String>> = new SymbolMap();
 	final subtree:Map<String, Array<String>> = [];
 
 	/** Marks an answer of "no single function" in a memo, since a map cannot hold null for a missing key apart from absence. */
@@ -40,9 +48,53 @@ class IrMethodResolution {
 		this.children = children;
 	}
 
+	/**
+	 * Materializes the `SymbolId` tables for large/cold batches before parallel workers read them; warm single-edit builds
+	 * skip this O(|objects|) setup and fall back to string lookup on the few edited functions.
+	 */
+	public function materializeById(index:compiler.ir.model.IrProgramIndex):Void {
+		if (objectsById != null)
+			return;
+		var byId = new SymbolMap<Array<SymbolId>>();
+		for (parent => direct in children) {
+			var ids:Array<SymbolId> = [for (child in direct) SymbolTable.intern(child)];
+			byId.set(SymbolTable.intern(parent), ids);
+		}
+		objectsById = index.objectsById();
+		baseIds = index.objectBaseIds();
+		childrenById = byId;
+	}
+
 	/** The class named `name`, or null. */
 	public function object(name:String):Null<IrObject>
 		return objects.get(name);
+
+	/** Fast `SymbolId` class lookup (zero string hashing when materialized). */
+	public inline function objectById(id:SymbolId):Null<IrObject> {
+		var byId = objectsById;
+		return byId != null ? byId.get(id) : objects.get(id.name());
+	}
+
+	/** Fast `SymbolId` variant of `find` using pure integer map lookups up the base chain when materialized. */
+	public function findById(typeId:SymbolId, method:String):Null<String> {
+		var objMap = objectsById, baseMap = baseIds;
+		if (objMap == null || baseMap == null)
+			return find(typeId.name(), method);
+		var current = typeId, depth = 0;
+		while (!current.isNone() && depth++ <= 256) {
+			var object = objMap.get(current);
+			if (object == null)
+				break;
+			for (entry in object.methods)
+				if (entry.name == method)
+					return entry.functionName.name;
+			var baseId = baseMap.get(current);
+			if (baseId == null)
+				break;
+			current = baseId;
+		}
+		return null;
+	}
 
 	/** The function `typeName` runs for `method`, looking through its bases; null when there is none or the class is unknown. */
 	public function find(typeName:String, method:String):Null<String> {
@@ -84,6 +136,55 @@ class IrMethodResolution {
 					break;
 				}
 		memo.set(method, target == null ? NONE : target);
+		return target;
+	}
+
+	/** Fast `SymbolId` + `IrSymbol` variant of `uniqueImplementation` (zero string hashing when materialized). */
+	public function uniqueImplementationById(typeId:SymbolId, methodSym:IrSymbol):Null<String> {
+		var kidsMap = childrenById;
+		if (kidsMap == null)
+			return uniqueImplementation(typeId.name(), methodSym.name);
+		var direct = kidsMap.get(typeId);
+		if (direct == null || direct.length == 0)
+			return findById(typeId, methodSym.name);
+		var memo = uniformById.get(typeId);
+		if (memo == null) {
+			memo = [];
+			uniformById.set(typeId, memo);
+		}
+		var known = memo.get(methodSym.id);
+		if (known != null)
+			return known == NONE ? null : known;
+		var target = findById(typeId, methodSym.name);
+		if (target != null)
+			for (child in direct)
+				if (uniqueImplementationById(child, methodSym) != target) {
+					target = null;
+					break;
+				}
+		memo.set(methodSym.id, target == null ? NONE : target);
+		return target;
+	}
+
+	/** Thread-safe read-only `SymbolId` + `IrSymbol` variant of `uniqueImplementationReadOnly` (zero string hashing when materialized). */
+	public function uniqueImplementationReadOnlyById(typeId:SymbolId, methodSym:IrSymbol):Null<String> {
+		var kidsMap = childrenById;
+		if (kidsMap == null)
+			return uniqueImplementationReadOnly(typeId.name(), methodSym.name);
+		var direct = kidsMap.get(typeId);
+		if (direct == null || direct.length == 0)
+			return findById(typeId, methodSym.name);
+		var memo = uniformById.get(typeId);
+		if (memo != null) {
+			var known = memo.get(methodSym.id);
+			if (known != null)
+				return known == NONE ? null : known;
+		}
+		var target = findById(typeId, methodSym.name);
+		if (target != null)
+			for (child in direct)
+				if (uniqueImplementationReadOnlyById(child, methodSym) != target)
+					return null;
 		return target;
 	}
 
@@ -131,6 +232,31 @@ class IrMethodResolution {
 			subtree.set(typeName, result);
 		}
 		return result;
+	}
+
+	/** Thread-safe read-only `SymbolId` variant of `subtreeSizeReadOnly` (zero string hashing when materialized; leaf fast path). */
+	public function subtreeSizeReadOnlyById(typeId:SymbolId):Int {
+		var kidsMap = childrenById;
+		if (kidsMap == null)
+			return subtreeSizeReadOnly(typeId.name());
+		var direct = kidsMap.get(typeId);
+		if (direct == null || direct.length == 0)
+			return 1;
+		var count = 0, pending = [typeId], visited = new SymbolMap<Bool>();
+		while (pending.length > 0) {
+			var id = pending.pop();
+			if (id == null)
+				break;
+			if (visited.exists(id))
+				continue;
+			visited.set(id, true);
+			count++;
+			var kids = kidsMap.get(id);
+			if (kids != null)
+				for (child in kids)
+					pending.push(child);
+		}
+		return count;
 	}
 
 	/** Thread-safe read-only subtree size: reads `subtree` if cached, otherwise counts without mutating any map. */

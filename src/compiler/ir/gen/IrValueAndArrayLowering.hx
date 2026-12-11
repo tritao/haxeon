@@ -41,7 +41,7 @@ class IrValueAndArrayLowering {
 
 	static function valueRepresentationName(gen:IrGenerator, type:CompilerType):Null<String>
 		return switch TypeRelations.abstractRepresentation(type) {
-			case TInstance(NominalKind.Class, name, _) if (gen.facts.valueClasses.exists(name.name)): name.name;
+			case TInstance(NominalKind.Class, name, _) if (gen.facts.valueClassIds.exists(name.symbol)): name.name;
 			default: null;
 		};
 
@@ -53,7 +53,7 @@ class IrValueAndArrayLowering {
 
 	static function isValueType(gen:IrGenerator, type:CompilerType):Bool
 		return switch type {
-			case TInstance(NominalKind.Class, name, _): gen.facts.valueClasses.exists(name.name);
+			case TInstance(NominalKind.Class, name, _): gen.facts.valueClassIds.exists(name.symbol);
 			default: false;
 		};
 
@@ -670,7 +670,7 @@ class IrValueAndArrayLowering {
 				builder.equal(builder.call("__dynamic_equal", [builder.toDyn(before), builder.toDyn(after)], Bool),
 					builder.constBool(false));
 			case TInstance(NominalKind.Enum, name, _) | TNullable(TInstance(NominalKind.Enum, name, _)):
-				if (gen.facts.enumEquatableTypes.exists(name.name))
+				if (gen.facts.enumEquatableTypeIds.exists(name.symbol))
 					builder.equal(builder.call(compiler.types.typing.EnumEqualityGenerator.equalsName(type),
 						[
 							before,

@@ -1,5 +1,6 @@
 package compiler.ir.passes.inlining;
 
+import compiler.core.Symbol.SymbolId;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.tools.IrInstrumentation.IrInstrumentationScope;
 import compiler.ir.model.IrBody;
@@ -1521,7 +1522,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				if (id < 0)
 					readAbsentCallee(IrSymbol.at(symbolId));
 			case IrOpcode.MethodCall:
-				var target = resolveMethod(body.valueType(body.operand(row, 0)), IrSymbol.at(body.aux(row) >> 1).name);
+				var receiver = body.operand(row, 0);
+				var target = resolveMethodById(body.valueType(receiver), body.valueSymbolId(receiver),
+					IrSymbol.at(body.aux(row) >> 1));
 				if (target != null) {
 					id = idOfName(target);
 					if (id < 0)
@@ -1558,6 +1561,29 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (recording() && queries != null && memos != null)
 			memos.database.record(queries.forms, slots[id]);
 		return splicesForm(id) ? finishedForm(id) : null;
+	}
+
+	/** `SymbolId` + `IrSymbol` variant of `resolveMethod` (zero string hashing when not recording object reads). */
+	function resolveMethodById(receiver:IrType, receiverId:SymbolId, methodSym:IrSymbol):Null<String> {
+		var typeName = switch receiver {
+			case Obj(name): name;
+			default: return null;
+		};
+		final resolved = methodResolution();
+		var consulted = table.consulted;
+		if (consulted != null) {
+			var name:Null<String> = typeName;
+			while (name != null) {
+				var descriptor = table.get(name);
+				name = descriptor == null || descriptor.base == null ? null : Std.string(descriptor.base);
+			}
+			for (name in resolved.subtreeOf(typeName))
+				consulted.set(name, true);
+			return resolved.subtreeOf(typeName).length > MaxSubclassWalk
+				? null : resolved.uniqueImplementationById(receiverId, methodSym);
+		}
+		return resolved.subtreeSizeReadOnlyById(receiverId) > MaxSubclassWalk
+			? null : resolved.uniqueImplementationById(receiverId, methodSym);
 	}
 
 	/**
@@ -1984,6 +2010,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	function finishColdWaves(threads:Int):Void {
 		var count = functions.length;
 		final resolved:IrMethodResolution = methodResolution();
+		resolved.materializeById(programIndex);
 		for (object in program.objects)
 			resolved.subtreeOf(object.name);
 		var prePackets = packetNames();
@@ -2087,6 +2114,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			? null : resolved.uniqueImplementationReadOnly(typeName, method);
 	}
 
+	function resolveMethodReadOnlyById(resolved:IrMethodResolution, receiver:IrType, receiverId:SymbolId,
+			methodSym:IrSymbol):Null<String> {
+		if (!receiver.match(Obj(_)) || receiverId.isNone())
+			return null;
+		return resolved.subtreeSizeReadOnlyById(receiverId) > MaxSubclassWalk
+			? null : resolved.uniqueImplementationReadOnlyById(receiverId, methodSym);
+	}
+
 	function finishColdOne(id:Int, worker:IrWaveWorker, resolved:IrMethodResolution,
 			prePackets:Map<String, Bool>, waveCallees:IrWaveCopyElisionCallees):Bool {
 		var source = functions[id].encodedBody(),
@@ -2148,8 +2183,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			case IrOpcode.Call:
 				id = functionId(body.aux(row));
 			case IrOpcode.MethodCall:
-				var target = resolveMethodReadOnly(resolved, body.valueType(body.operand(row, 0)),
-					IrSymbol.at(body.aux(row) >> 1).name);
+				var receiver = body.operand(row, 0);
+				var target = resolveMethodReadOnlyById(resolved, body.valueType(receiver), body.valueSymbolId(receiver),
+					IrSymbol.at(body.aux(row) >> 1));
 				if (target != null)
 					id = idOfName(target);
 			default:
