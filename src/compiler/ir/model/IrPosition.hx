@@ -41,7 +41,7 @@ abstract IrPosition(Int) {
 			offset = file.anchorOffset(index),
 			line = file.anchorLine(index),
 			startLine = file.lineAt(spanStart),
-			endLine = file.lineAt(spanEnd),
+			endLine = file.lineAtFrom(spanEnd, startLine),
 			column = file.columnOnLine(spanStart, startLine),
 			endColumn = file.columnOnLine(spanEnd, endLine),
 			spanReason = file.generatedReason;
@@ -186,9 +186,9 @@ private class IrPositionTable {
 
 	static inline final CHUNK_BITS = 9;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
-	static inline final SHARD_BITS = 5;
+	static inline final SHARD_BITS = 4;
 	static inline final SHARD_COUNT = 1 << SHARD_BITS;
-	static inline final INITIAL_SHARD_SLOTS = 256;
+	static inline final INITIAL_SHARD_SLOTS = 64;
 
 	@:processWide("guards allocating new position chunks across shards")
 	static final chunkLock = new Mutex();
@@ -301,7 +301,7 @@ private class IrPositionTable {
 		chunk[at + FLAGS] = flags;
 		slots[slot] = id;
 		shard.count++;
-		if (shard.count * 2 > slots.length)
+		if (shard.count * 3 > slots.length * 2)
 			grow(shard);
 		shard.lock.release();
 		return id;

@@ -845,17 +845,24 @@ class IrWalkSummary {
 
 	/** `fill` on a body's rows, in layout order, as the instructions are: the same summary. */
 	function fillBody(body:compiler.ir.model.IrBody):Void {
+		var lastOutputTypeId = -1;
 		for (block in 0...body.blockCount()) {
 			var terminator = body.terminatorRow(block), row = body.firstRow(block);
 			while (row >= 0 && row != terminator) {
 				var output = body.output(row);
-				if (output.exists())
-					switch body.valueType(output) {
-						case Obj(name):
-							once(outputObjects, name);
-						default:
+				if (output.exists()) {
+					var outTypeId = body.valueTypeId(output);
+					if (outTypeId >= IrTypeIds.SIMPLE_COUNT && outTypeId != lastOutputTypeId) {
+						lastOutputTypeId = outTypeId;
+						switch IrTypeIds.type(outTypeId) {
+							case Obj(name):
+								once(outputObjects, name);
+							default:
+						}
 					}
-				switch body.opcode(row) {
+				}
+				var op = body.opcode(row);
+				switch op {
 					case IrOpcode.NewObject:
 						once(newObjects, body.symbol(row).name);
 					case IrOpcode.Call:
@@ -885,7 +892,7 @@ class IrWalkSummary {
 						compiler.ir.passes.objects.IrStructureAccess.eachRequiredHelper(body, row,
 							name -> once(calls, IrSymbol.of(name)));
 						types.push(body.valueTypeId(body.operand(row, 0)));
-						types.push(body.opcode(row) == IrOpcode.StructureGet
+						types.push(op == IrOpcode.StructureGet
 							? body.valueTypeId(output) : body.valueTypeId(body.operand(row,
 							1)));
 					case IrOpcode.GlobalGet:

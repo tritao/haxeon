@@ -864,6 +864,7 @@ interface-view-allocations	42
 nested-array-views	42
 builtin-statics	42
 std-text-parse-allocations	42
+std-events	42
 std-memory-arena	42
 std-memory-arena-structs	42
 generic-null-comparison	42

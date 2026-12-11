@@ -250,7 +250,7 @@ class IrArgEscapeSummary {
 				case IrOpcode.NewObject, IrOpcode.MakeEnum:
 					return current;
 				case IrOpcode.Call if (body.operandCount(def) >= 1
-					&& IrReceiverCheck.allocatesArray(IrSymbol.at(body.aux(def)).name)):
+					&& IrSymbol.at(body.aux(def)).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)):
 					var length = body.definingRow(body.resolve(body.operand(def, 0)));
 					return length >= 0 && body.opcode(length) == IrOpcode.ConstInt && body.aux(length) >= 0
 						&& body.aux(length) <= maxArrayLength ? current : IrValueId.of(-1);

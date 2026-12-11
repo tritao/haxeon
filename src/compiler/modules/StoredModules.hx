@@ -287,6 +287,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		if (input.scalar() != module.source.contentHash() || input.scalar() != module.source.secondContentHash()
 			|| input.count() != module.source.bytes.length)
 			return null;
+		// The module's static extension key, which `restore` reads.
+		input.text();
 		return ModuleOutline.read(input);
 	}
 
@@ -359,12 +361,21 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			if (module.units.all.iterator().hasNext())
 				continue;
 			var input = record.open();
-			if (input.scalar() != module.source.contentHash() || input.scalar() != module.source.secondContentHash()
-				|| input.count() != module.source.bytes.length)
+			var contentHash = input.scalar(),
+				secondContentHash = input.scalar(),
+				length = input.count(),
+				staticExtensionKey = input.text();
+			// The units the store holds were typed under the module's static extensions: a module whose text changed keeps those its
+			// edit does not reach (through the facts), so it takes the key they were typed under, or each of its functions would be
+			// typed again as though its static extensions changed.
+			if (module.staticExtensionKey == "" && staticExtensionKey != "")
+				state.writableState(name, rollback).staticExtensionKey = staticExtensionKey;
+			if (contentHash != module.source.contentHash() || secondContentHash != module.source.secondContentHash()
+				|| length != module.source.bytes.length)
 				continue;
 			var stored:Null<RestoredModule> = null;
 			try {
-				stored = readModule(input, fileOf);
+				stored = readModule(input, fileOf, staticExtensionKey);
 			} catch (_:StaleRecord) {}
 			if (stored == null || !complete(stored, state, facts))
 				continue;
@@ -431,9 +442,9 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.scalar(state.source.contentHash());
 		output.scalar(state.source.secondContentHash());
 		output.count(state.source.bytes.length);
+		output.text(state.staticExtensionKey);
 		ModuleOutline.write(output, state.outline);
 		output.text(state.canonicalScope);
-		output.text(state.staticExtensionKey);
 		var names =
 			[for (name => unit in state.units.all) if (unit.ir != null && unit.typed != null || unit.typedBody) name];
 		names.sort(Reflect.compare);
@@ -546,11 +557,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
-	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>):RestoredModule {
+	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>,
+			staticExtensionKey:String):RestoredModule {
 		var reader = new ModuleRecordReader(input, fileOf),
 			outline = ModuleOutline.read(input),
-			canonicalScope = input.text(),
-			staticExtensionKey = input.text();
+			canonicalScope = input.text();
 		var units:Array<RestoredUnit> = [];
 		for (_ in 0...input.count()) {
 			var name = input.text(), typedBody = input.flag(), irPending = input.flag();

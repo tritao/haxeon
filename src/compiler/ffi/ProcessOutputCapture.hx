@@ -142,7 +142,7 @@ class ProcessOutputCapture {
 			if (length < 0)
 				break;
 			if (length == 0)
-				throw new InternalError("Blocked");
+				throw haxe.io.Error.Blocked;
 			if (limit == null) {
 				captured.addBytes(chunk, 0, length);
 				continue;

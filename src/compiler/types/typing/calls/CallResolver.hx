@@ -450,8 +450,10 @@ class CallResolver {
 		}
 		if (className == null)
 			throw missingOn(receiver, name, span);
-		var methodInfo = ownerId != null
-			? MemberAccess.methodInfoById(session, ownerId, name) : findMethod(className, name);
+		var methodInfo = classReference
+			? (ownerId != null ? MemberAccess.ownMethodInfoById(session, ownerId,
+			name) : MemberAccess.ownMethodInfo(session, className, name))
+			: (ownerId != null ? MemberAccess.methodInfoById(session, ownerId, name) : findMethod(className, name));
 		if (classReference && methodInfo != null && methodInfo.isStatic) {
 			var methodKey = methodInfo.qualifiedName,
 				method = methodInfo.signature;
@@ -608,7 +610,7 @@ class CallResolver {
 				UnresolvedNameKind.WantedFunction, name, span));
 		}
 		// trace takes any value and any further values, as Haxe's `trace(v:Dynamic, ...rest)` does (the rest become the position's
-		// customParams), and prints a line in haxe.Log's form: "path/File.hx:12: v, p1, p2", each value as Std.string gives it and
+		// customParams), and prints a line in haxe.Log's form: "path/File.hx:12: v,p1,p2", each value as Std.string gives it and
 		// the path relative to its source root. The newline matters beyond looks: hosts that print by line (a browser console)
 		// would otherwise hold it back.
 		var traced = name == "trace" && !hasSignature;
@@ -679,7 +681,7 @@ class CallResolver {
 		var line = text(span.file.path + ":" + span.file.lineAt(span.start) + ": ");
 		for (index in 0...arguments.length) {
 			if (index > 0)
-				line = join(line, text(", "));
+				line = join(line, text(","));
 			line = join(line, StringConversion.convert(session,
 				bodyTyper.typeExpression(arguments[index], scope, TDynamic), bodyTyper, scope));
 		}
@@ -710,7 +712,9 @@ class CallResolver {
 			return typeMethodCall(callArguments.typeExpressionValue(Variable("this", span), scope), name, arguments,
 				span, scope,
 				expectedType);
-		var methodInfo = findMethod(owner, name);
+		var methodInfo = scope.receiverType() == null
+			? MemberAccess.ownMethodInfo(session, owner, name)
+			: findMethod(owner, name);
 		if (methodInfo == null)
 			return null;
 		var methodKey = methodInfo.qualifiedName,

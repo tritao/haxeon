@@ -8,9 +8,8 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -265,7 +264,7 @@ class IrBodyBoundsCheckElimination {
 				} else if (op == IrOpcode.ArraySize) {
 					hasSizeOrAlloc = true;
 				} else if (op == IrOpcode.Call && !hasSizeOrAlloc && body.operandCount(row) >= 1
-					&& IrReceiverCheck.allocatesArray(body.symbol(row).name)) {
+					&& body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)) {
 					hasSizeOrAlloc = true;
 				}
 				row = body.nextRow(row);
@@ -351,7 +350,7 @@ class IrBodyBoundsCheckElimination {
 						if (c != null && c >= 0 && c < INT32_MAX) {
 							var arrDef = body.definingRow(arr);
 							if (arrDef >= 0 && body.opcode(arrDef) == IrOpcode.Call && body.operandCount(arrDef) >= 1
-								&& IrReceiverCheck.allocatesArray(body.symbol(arrDef).name)) {
+								&& body.symbol(arrDef).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)) {
 								var len = constInt(body, body.operand(arrDef, 0));
 								if (len != null && len >= c + 1 && unchangedInSingleBlock(body, arrDef, row)) {
 									markedRows.push(row);
@@ -863,7 +862,7 @@ class IrBodyBoundsCheckElimination {
 		// thaw and copy bodies that have no other bounds-check wins.
 		var arrDef = body.definingRow(array);
 		if (arrDef >= 0 && body.opcode(arrDef) == IrOpcode.Call && body.operandCount(arrDef) >= 1
-			&& IrReceiverCheck.allocatesArray(body.symbol(arrDef).name)
+			&& body.symbol(arrDef).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
 			&& (body.opcode(accessRow) != IrOpcode.ArraySet || isRawArrayType(body.valueType(array)))) {
 			var len = constInt(body, body.operand(arrDef, 0));
 			if (len != null && len >= minLen && unchangedBetween(body, arrDef, accessBlock, accessRow))
@@ -1253,9 +1252,9 @@ class IrBodyBoundsCheckElimination {
 					default: false;
 				}
 			case IrOpcode.Call:
-				var name = body.symbol(row).name;
-				name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME
-					|| isPureScalarMathCall(body, row, name) || readsValueArray(name);
+				var sym = body.symbol(row);
+				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
+					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name);
 			default:
 				false;
 		};

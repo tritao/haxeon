@@ -111,9 +111,6 @@ typedef HlStoredSection = {
 class HlSectionWriter {
 	public static inline final VERSION = 9;
 
-	/** Default worker count for parallel per-section encoding when 2 or more sections need encoding. */
-	static inline final DEFAULT_SECTION_THREADS = 4;
-
 	/** The section that holds what no module owns. Not a module path, so no module's section can take it. */
 	public static inline final SHARED_SECTION = "$shared";
 
@@ -387,15 +384,8 @@ class HlSectionWriter {
 		}
 	}
 
-	static function sectionThreads():Int {
-		var configured = Sys.getEnv("HAXEON_SECTION_THREADS");
-		if (configured != null) {
-			var parsed = Std.parseInt(configured);
-			if (parsed != null && parsed >= 1)
-				return parsed;
-		}
-		return DEFAULT_SECTION_THREADS;
-	}
+	static function sectionThreads():Int
+		return Parallel.configuredThreads("HAXEON_SECTION_THREADS");
 
 	/** What sections are encoded with besides their content: a section of another format is never kept. */
 	function format():String

@@ -16,7 +16,7 @@ import sys.thread.Mutex;
 @:nullSafety(Strict)
 class IrTypeIds {
 	/** The types without parts have the first ids, in `simpleId`'s order, so most lookups take neither the lock nor a hash. */
-	static inline final SIMPLE_COUNT = 17;
+	public static inline final SIMPLE_COUNT = 17;
 
 	@:processWide("interned types: a type always denotes the same id, and the table only grows")
 	static final ids = simpleIds();
@@ -78,6 +78,13 @@ class IrTypeIds {
 	 */
 	public static inline function symbolId(id:Int):SymbolId
 		return byIdSymbol[id];
+
+	/**
+	 * Whether `id` is an unboxed scalar primitive (`Void`, `Bool`, `I8..U64`, `F32`, `F64`): a single integer check,
+	 * avoiding `byId[id]` and an `IrType` switch in hot passes.
+	 */
+	public static inline function isScalarId(id:Int):Bool
+		return id >= 0 && id < SIMPLE_COUNT && (id < 6 || id > 10);
 
 	static function unknown(id:Int):InternalError
 		return new InternalError('No IR type has id $id');

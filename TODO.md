@@ -17,8 +17,6 @@ Longer-term direction is in `ROADMAP.md`.
     app run with a large N (`--frames=400`) never stops.
   - A package's CMake configure prints a warning that `HAXEON_NATIVE_OUTPUT_DIR`
     and `HAXEON_TARGET` were not used, when its project does not read them.
-  - `haxeon ffi import --help`, or any unknown option, is an uncaught
-    `InternalError` (exit 70) instead of a usage error with the options.
   - Naming an FFI record without importing its interface module
     (`new geo_point()` without `import Geometry;`) reports `Missing module
     "geo_point"` at line 1, column 1, with no hint about the import.
@@ -29,8 +27,6 @@ Longer-term direction is in `ROADMAP.md`.
   - `TextField` with a style loses its whole default style (height, padding,
     corner radius), and the default is private, so a field cannot change only
     its width.
-  - `NavigationStack` paints its screens with a fixed phone colour
-    (`NavUi.ground`), not the theme's, so it stays light under `Theme.dark()`.
   - Nothing installs the Android SDK and NDK into `.tools/android-sdk`, which
     the Android build requires; `docs/reference/ANDROID.md` says they live
     there but not how they get there.
@@ -71,25 +67,10 @@ Longer-term direction is in `ROADMAP.md`.
   mismatch" when the array holds records of another anonymous type; Haxe
   accepts it unchecked. The array is kept as a storage view, and only an array
   inside a record is copied (`ConversionResolver.structuralCopyTarget`).
-- **`trace` with several values prints differently from Haxe.**
-  `trace(a, b, c)` prints `2, 1, 1`; Haxe prints `2,1,1`.
 - **Warm builds still track subclasses' reads of base-class statics.**
   Statics are no longer inherited (`f1e69062`), so a base class adding or
   changing a static cannot change a name in its subclasses. The dependency
   edges that link them can go, so such an edit no longer retypes them.
-- **No event signal type in the standard library.** Applications hand-roll
-  listener lists. (`std.reactive.Signal<T>` is a reactive value, not an
-  event; pick a name that does not clash.) Add a general synchronous event type:
-  - `connect(handler)` returns a `Connection`, removed with
-    `disconnect()`, never by comparing closures for equality;
-  - the firing side is a separate, private object, so only the owner can
-    emit;
-  - the payload is one type parameter, so several arguments are passed as
-    a struct.
-
-  Beartooth decided against C#-style delegates or events as a language
-  feature and relies on this type for UI and tools instead (its engine
-  events are queued channels, a separate thing).
 - **No HTTP server.** NativeKit has the `nk_http` client and `nk_transport`
   listeners, but nothing serves HTTP. Beartooth needs one for the game
   server's asset endpoint and for its asset service (Beartooth
@@ -129,19 +110,6 @@ regular recursive generic enums are in the next section.
   `CallResolver.typeConstruction` should fail with E1008 when neither the
   class nor a base class gives it one, and the implicit-constructor path it
   falls into then goes.
-- **An anonymous type is recorded twice.** `AnonymousTypeRegistry` walks a
-  type once to attribute its structures to the unit being typed
-  (`TypingSession.recordAnonymousUse`) and once to add them to the unit's
-  output (`TypingOutput.discoverAnonymous`): two records of one fact, the
-  kind of drift that made warm builds differ from fresh ones. Record once in
-  the unit's output and derive the unit attribution at merge.
-- **A deferred structure record assumes its unit is still being typed.** A
-  structure whose fields are not known yet is recorded when they are
-  (`Monomorphs.whenKnown` in `AnonymousTypeRegistry.recordUses`), into the
-  output of the unit being typed then. That is the unit that met it as long
-  as no check outlives its unit, which holds but is not checked; fail with an
-  internal error when a deferred record runs after its unit's output was
-  merged or dropped.
 - **Reachability on the query engine: one liveness result per function.**
   When pruning moves onto the engine (`docs/design/QUERY_ENGINE.md`,
   whole-program steps), whether a function is live should be its own query
@@ -208,13 +176,6 @@ regular recursive generic enums are in the next section.
   move needs its Wasm path without threads. `std.reactive.ReactiveRuntime`'s
   Wasm owner check exists for `sys.thread`'s stand-in threads; it moves with
   `std.reactive`.
-- **`haxeon lint` reports usage errors as `InternalError`.** `UsageError`
-  (exit 2) exists since `43ece64c9`, but `LintCommand` still throws
-  `InternalError` for a missing `--only` or `--manifest` value and an unknown
-  rule, as does `HaxeonCli` for a missing project file.
-- **`haxe.io.Error.Blocked` became `InternalError("Blocked")`.** `24db87fe1`
-  changed `ProcessOutputCapture.read`. Blocked is a control-flow signal, not a
-  failure: throw the enum value again.
 - **Lint rules cannot type many stdlib modules.** `tools.TypedLint` types
   each file through the language service, which fails on many stdlib modules
   with "Duplicate type name". Run the typed rules (`unbound-local`,

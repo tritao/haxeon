@@ -207,7 +207,35 @@ class ParallelSafetyMain {
 			}
 		');
 
+		checkDefaultThreadScaling();
 		Sys.println("PASS: ParallelSafetyChecker enforces ADR 0039 capture and static-state rules");
+	}
+
+	static function checkDefaultThreadScaling():Void {
+		function expectThreads(actual:Int, expected:Int, label:String):Void
+			if (actual != expected)
+				throw 'Parallel thread scaling "$label": expected $expected, got $actual';
+
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(null), 4, "null");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(-4), 4, "negative");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(0), 4, "zero");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(1), 1, "1 core");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(2), 2, "2 cores");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(4), 4, "4 cores");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(6), 4, "6 cores");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(8), 4, "8 cores");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(12), 6, "12 cores");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(16), 8, "16 cores");
+		expectThreads(compiler.core.Parallel.computeDefaultThreads(32), 8, "32 cores");
+		Sys.putEnv("HAXEON_TEST_THREADS", "6");
+		expectThreads(compiler.core.Parallel.configuredThreads("HAXEON_TEST_THREADS"), 6, "valid env override");
+		Sys.putEnv("HAXEON_TEST_THREADS", "9999");
+		expectThreads(compiler.core.Parallel.configuredThreads("HAXEON_TEST_THREADS"), 256, "clamped env override");
+		var fallback = compiler.core.Parallel.defaultThreads();
+		Sys.putEnv("HAXEON_TEST_THREADS", "8abc");
+		expectThreads(compiler.core.Parallel.configuredThreads("HAXEON_TEST_THREADS"), fallback,
+			"malformed env override");
+		Sys.putEnv("HAXEON_TEST_THREADS", "");
 	}
 
 	static function expectPass(label:String, source:String):Void {

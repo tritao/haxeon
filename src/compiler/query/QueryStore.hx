@@ -591,9 +591,11 @@ class QueryStoreReader {
 					checksums = this.blockChecksums,
 					start = this.start,
 					end = this.end;
-				compiler.core.Parallel.forEachWith(blocks.length, 4, () -> new SegmentChecksum(), (i, hasher) -> {
-					QueryStoreFormat.verifyBlock(source, hasher, checksums, start, end, blocks[i]);
-				});
+				compiler.core.Parallel.forEachWith(blocks.length,
+					compiler.core.Parallel.configuredThreads("HAXEON_IR_THREADS"), () -> new SegmentChecksum(),
+					(i, hasher) -> {
+						QueryStoreFormat.verifyBlock(source, hasher, checksums, start, end, blocks[i]);
+					});
 				for (block in blocks)
 					blockVerified[block] = true;
 			} else

@@ -855,14 +855,16 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 *
 	 * Given `reads` (`QueryRead`s), the value was made again from those as well as from what the stage was given, which become the
 	 * memo's reads, so it does not hold once one of them changes (`current`): what the IR generator read of the structure facts
-	 * (`compiler.compilation.StructureOpenness`). Without, a memo put again the same keeps the reads it had.
+	 * (`compiler.compilation.StructureOpenness`). Without, a memo put again the same keeps the reads it had. A memo put again the
+	 * same with the reads it had, none of which changed after it was last verified, was made of nothing new: it keeps the revision
+	 * it was computed at, so a store holds it as it was (a settled restart writes no segment).
 	 */
 	public function put(database:QueryDatabase, key:Int, value:V, ?reads:Array<Int>):V {
 		var slot = slotFor(key), revision = database.revision, verified = verifiedAt[slot];
 		usedAt = revision;
 		if (verified != 0 && keeps(slot, value, true)) {
 			verifiedAt[slot] = revision;
-			if (reads != null) {
+			if (reads != null && !heldReads(database, slot, reads, verified)) {
 				computedAt[slot] = revision;
 				keepReads(slot, reads, 0);
 			}
@@ -1013,6 +1015,37 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				garbage += pool[at] + 1;
 			readsAt[slot] = 0;
 		}
+	}
+
+	/**
+	 * Whether `reads` are the reads of the memo in `slot`, in any order (a restart loads them by other slots), and none changed after
+	 * `verified`.
+	 */
+	function heldReads(database:QueryDatabase, slot:Int, reads:Array<Int>, verified:Int):Bool {
+		var at = readsAt[slot];
+		if (at == QueryKindBase.UNKNOWN_READS || (at == 0 ? 0 : pool[at]) != reads.length)
+			return false;
+		if (reads.length == 0)
+			return true;
+		var pool = this.pool, inOrder = true;
+		for (index in 0...reads.length)
+			if (pool[at + 1 + index] != reads[index]) {
+				inOrder = false;
+				break;
+			}
+		if (!inOrder) {
+			var held = pool.slice(at + 1, at + 1 + reads.length), given = reads.copy();
+			held.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
+			given.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
+			for (index in 0...given.length)
+				if (held[index] != given[index])
+					return false;
+		}
+		var kinds = database.kinds;
+		for (read in reads)
+			if (kinds[QueryRead.kind(read)].changedAt(database, QueryRead.key(read)) > verified)
+				return false;
+		return true;
 	}
 
 	/** Puts `reads` from `from` on in the pool as the reads of the memo in `slot`: in place of its old ones when they fit. */

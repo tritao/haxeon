@@ -59,15 +59,8 @@ class IrFunctionStages {
 	static inline final PARALLEL_MIN_FUNCTIONS = 64;
 	static inline final PARALLEL_MEMOIZED_MIN_FUNCTIONS = 512;
 
-	public static function irThreads():Int {
-		var configured = Sys.getEnv("HAXEON_IR_THREADS");
-		if (configured != null && configured.length > 0) {
-			var parsed = Std.parseInt(configured);
-			if (parsed != null && parsed >= 1)
-				return parsed;
-		}
-		return 4;
-	}
+	public static function irThreads():Int
+		return compiler.core.Parallel.configuredThreads("HAXEON_IR_THREADS");
 
 	static function runCold(name:String, pass:IrFunctionPass, functions:Array<IrFunction>,
 			part:Null<String>):Array<IrFunction> {

@@ -267,12 +267,12 @@ class FrontendTypingPhase {
 			}
 			build.typedNew = typedNew;
 			context.state.lastBuildAnonymousTypes = typedNew.anonymousTypes;
-			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))
-				verifyRestoredDeclarations(build, typedNew);
-			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
-			context.frontendTypedFunctions = typedNew.functions.length;
 			var allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
 				typedResult.typedUnits, semanticAssembly.invalidated);
+			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))
+				verifyRestoredDeclarations(build, typedNew, allOpenedStructures);
+			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
+			context.frontendTypedFunctions = typedNew.functions.length;
 			if (Sys.getEnv("HAXEON_DUMP_OPEN_STRUCTURES") != null) {
 				var count = 0;
 				for (u => shapes in typedResult.openedStructures) {
@@ -454,7 +454,8 @@ class FrontendTypingPhase {
 		}
 	}
 
-	static function verifyRestoredDeclarations(build:FrontendBuild, typedNew:TypedProgram):Void {
+	static function verifyRestoredDeclarations(build:FrontendBuild, typedNew:TypedProgram,
+			openedStructures:Map<String, Bool>):Void {
 		var context = build.context,
 			names = build.names,
 			semanticAssembly = build.semanticAssembly;
@@ -509,8 +510,10 @@ class FrontendTypingPhase {
 		var expectedAnonNames = [for (k in expectedAnon.keys()) k];
 		expectedAnonNames.sort(Reflect.compare);
 		checkSet("anonymousTypes", expectedAnonNames, [for (a in settledTyped.anonymousTypes) a.name]);
-		var settledFacts = compiler.ir.pipeline.ProgramFacts.of(settledTyped),
-			freshFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew),
+		// A settled restart types no unit: its openings are those the restored units recorded (ADR 0040), resolved as typing's are.
+		var settledOpened = collectAllOpenedStructures(context, names, settledTyped, [], []),
+			settledFacts = compiler.ir.pipeline.ProgramFacts.of(settledTyped, context.livePatching, settledOpened),
+			freshFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching, openedStructures),
 			factsDiff = settledFacts.difference(freshFacts);
 		if (factsDiff != null)
 			throw new InternalError('--check-reuse: settled ProgramFacts differs in $factsDiff');
@@ -553,7 +556,8 @@ class FrontendTypingPhase {
 	public static function hasStrippedStaticInitializers(classes:Array<compiler.types.TypedAst.TypedClass>):Bool {
 		for (cls in classes)
 			for (field in cls.fields)
-				if (field.isStatic && !field.isInline && field.initializer == null && field.hasStoredInitializer == true)
+				if (field.isStatic && !field.isInline && field.initializer == null
+					&& field.hasStoredInitializer == true)
 					return true;
 		return false;
 	}
@@ -585,12 +589,14 @@ class FrontendTypingPhase {
 		return false;
 	}
 
-	public static function hasMissingBootIr(state:SessionState, classes:Array<compiler.types.TypedAst.TypedClass>):Bool {
+	public static function hasMissingBootIr(state:SessionState,
+			classes:Array<compiler.types.TypedAst.TypedClass>):Bool {
 		var generation = state.irGeneration;
 		var checkedPart = false, methodIndex = 0;
 		for (cls in classes)
 			for (field in cls.fields)
-				if (field.isStatic && !field.isInline && field.initializer == null && field.hasStoredInitializer == true) {
+				if (field.isStatic && !field.isInline && field.initializer == null
+					&& field.hasStoredInitializer == true) {
 					if (field.isDynamicMethod == true) {
 						if (generation.kept(IrSymbol.of("__init$method" + methodIndex).id) == null)
 							return true;
@@ -631,10 +637,10 @@ class FrontendTypingPhase {
 
 	static function assembleRestoredKeptDeclarations(build:FrontendBuild, skipStoredStaticInits:Bool = false,
 			allowStaticEviction:Bool = true):{
-		declarations:compiler.types.TypedDeclarations,
-		unkeptSources:Map<String, Bool>,
-		lazySlots:compiler.types.typing.ProgramTyper.LazyDeclarationSlots
-	} {
+				declarations:compiler.types.TypedDeclarations,
+				unkeptSources:Map<String, Bool>,
+				lazySlots:compiler.types.typing.ProgramTyper.LazyDeclarationSlots
+			} {
 		var context = build.context,
 			names = build.names,
 			stored = context.state.typedDeclarations,
@@ -672,9 +678,9 @@ class FrontendTypingPhase {
 		if (build.lowerToIr && allowStaticEviction && !skipStoredStaticInits
 			&& hasStrippedStaticInitializers(classes)
 			&& (hasMissingDynamicMethodCount(context.state, countDynamicMethods(classes))
-				|| (!Maps.isEmpty(unkeptSources)
-					&& hasUnkeptStaticInitializer(build.semanticAssembly.canonicalProgram, unkeptSources, context.state,
-						names)))) {
+			|| (!Maps.isEmpty(unkeptSources)
+			&& hasUnkeptStaticInitializer(build.semanticAssembly.canonicalProgram, unkeptSources, context.state,
+			names)))) {
 			return assembleRestoredKeptDeclarations(build, true, true);
 		}
 		natives = orderNatives(natives, context.state.lastBuildNativeOrder);

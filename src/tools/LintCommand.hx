@@ -1,6 +1,7 @@
 package tools;
 
 import compiler.core.InternalError;
+import compiler.core.UsageError;
 import compiler.core.Source.SourceFile;
 import compiler.formatter.ProjectFormat;
 import compiler.formatter.FormatToken.FormatTokenTools;
@@ -82,11 +83,11 @@ class LintCommand {
 				fix = true;
 			else if (argument == "--pin-wire") {
 				if (index >= arguments.length || pinWire != null)
-					throw new InternalError("Option --pin-wire requires one type name");
+					throw new UsageError("Option --pin-wire requires one type name");
 				pinWire = arguments[index++];
 			} else if (argument == "--only") {
 				if (index >= arguments.length)
-					throw new InternalError('Option "--only" requires a rule: $RULES');
+					throw new UsageError('Option "--only" requires a rule: $RULES');
 				switch arguments[index++] {
 					case rule = "unused-imports" | "import-order" | "redundant-argument-name" | "function-lambda"
 						| "resize-to-empty" | "shared-mutable-static":
@@ -95,20 +96,20 @@ class LintCommand {
 						| "unreachable" | "missing-import":
 						only = rule;
 						typedRule = rule;
-					case other: throw new InternalError('Unknown lint rule "$other" (known: $RULES)');
+					case other: throw new UsageError('Unknown lint rule "$other" (known: $RULES)');
 				}
 			}
 				else if (argument == "--manifest") {
 				if (index >= arguments.length)
-					throw new InternalError('Option "--manifest" requires a value');
+					throw new UsageError('Option "--manifest" requires a value');
 				manifests.push(arguments[index++]);
 			} else if (StringTools.startsWith(argument, "-"))
-				throw new InternalError('Unknown lint option "$argument"');
+				throw new UsageError('Unknown lint option "$argument"');
 			else
 				paths.push(argument);
 		}
 		if (paths.length == 0)
-			throw new InternalError("haxeon lint requires at least one file");
+			throw new UsageError("haxeon lint requires at least one file");
 		var checkUnused = only == null || only == "unused-imports",
 			checkOrder = only == null || only == "import-order",
 			checkArguments = only == null || only == "redundant-argument-name",
@@ -117,7 +118,7 @@ class LintCommand {
 			checkStatics = only == "shared-mutable-static";
 		if (pinWire != null) {
 			if (!fix || paths.length != 1 || only != null || manifests.length != 0)
-				throw new InternalError("Usage: haxeon lint --fix --pin-wire TYPE FILE");
+				throw new UsageError("Usage: haxeon lint --fix --pin-wire TYPE FILE");
 			pinWireIds(SourceFiles.requireFile(paths[0]), pinWire);
 			return 0;
 		}

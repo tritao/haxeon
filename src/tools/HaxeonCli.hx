@@ -313,7 +313,7 @@ class HaxeonCli {
 			throw new UsageError(FileSystem.exists(manifestPath)
 				? '$manifestPath is already TOML' : 'Project file not found: $manifestPath');
 		if (!FileSystem.exists(manifestPath))
-			throw new InternalError('Project file not found: $manifestPath');
+			throw new UsageError('Project file not found: $manifestPath');
 		var tomlPath = Path.join([Path.directory(manifestPath), PackageManifest.TOML_NAME]);
 		if (FileSystem.exists(tomlPath))
 			throw new UsageError('${Path.directory(manifestPath)} has both ${PackageManifest.TOML_NAME} and ${PackageManifest.JSON_NAME}; keep one');
@@ -391,7 +391,7 @@ class HaxeonCli {
 		var options = parseAddOptions(arguments),
 			manifestPath = projectManifest(options.projectPath);
 		if (!FileSystem.exists(manifestPath))
-			throw new InternalError('Project file not found: $manifestPath');
+			throw new UsageError('Project file not found: $manifestPath');
 		var name = options.name == null ? inferPackageName(options.git) : options.name;
 		if (name == null || name.length == 0)
 			throw new UsageError('Git dependencies require a package name (pass it as the final argument or with --name)');
@@ -825,24 +825,8 @@ class HaxeonCli {
 	 * Logical processors of this machine, or null when they cannot be found out: NUMBER_OF_PROCESSORS on Windows (and wherever
 	 * it is set), otherwise `nproc`, or `sysctl` on macOS. Only called when `--jobs` is not given, as it may start a process.
 	 */
-	static function logicalProcessors():Null<Int> {
-		var windows = Std.parseInt(StringTools.trim(Std.string(Sys.getEnv("NUMBER_OF_PROCESSORS"))));
-		if (windows != null && windows > 0)
-			return windows;
-		if (Sys.systemName() == "Windows")
-			return null;
-		try {
-			var process = new sys.io.Process(Sys.systemName() == "Mac" ? "sysctl" : "nproc",
-				Sys.systemName() == "Mac" ? ["-n", "hw.logicalcpu"] : []),
-				output = StringTools.trim(process.stdout.readAll().toString()),
-				status = process.exitCode();
-			process.close();
-			var count = Std.parseInt(output);
-			if (status == 0 && count != null && count > 0)
-				return count;
-		} catch (_:Dynamic) {}
-		return null;
-	}
+	static function logicalProcessors():Null<Int>
+		return compiler.core.Parallel.logicalProcessors();
 
 	/** `haxeon ffi import|audit ...`: the C and C++ header importer and the cross-target C ABI auditor. */
 	static function ffi(arguments:Array<String>):Int {
@@ -970,7 +954,7 @@ class HaxeonCli {
 		if (command == Test && program == null)
 			projectConfigPath = testProject(projectConfigPath);
 		if (program == null && !FileSystem.exists(projectConfigPath))
-			throw new InternalError('Project file not found: $projectConfigPath (run "haxeon create . --template console" to create one)');
+			throw new UsageError('Project file not found: $projectConfigPath (run "haxeon create . --template console" to create one)');
 		var requestedTarget:Null<Target> = options.target == null ? null : parseTarget(options.target);
 		// A checkout whose compiler built ahead of time is stale says so once, unless the build prints no progress.
 		AotCompiler.announceStale = !options.quiet && !options.plan && options.verbosity.atLeast(Verbosity.Minimal);
@@ -1491,7 +1475,7 @@ class HaxeonCli {
 		if (Path.withoutDirectory(Path.directory(manifestPath)) == "tests")
 			return manifestPath;
 		if (!FileSystem.exists(manifestPath))
-			throw new InternalError('Project file not found: $manifestPath (run "haxeon create . --template console" to create one)');
+			throw new UsageError('Project file not found: $manifestPath (run "haxeon create . --template console" to create one)');
 		throw new InternalError('No tests for $manifestPath: a project keeps them in a project of their own, ${Path.join([testsDirectory, PackageManifest.TOML_NAME])}');
 	}
 
@@ -1533,7 +1517,7 @@ class HaxeonCli {
 			manifestPath = projectManifest(options.projectPath),
 			directories:Array<String> = [];
 		if (!FileSystem.exists(manifestPath))
-			throw new InternalError('Project file not found: $manifestPath');
+			throw new UsageError('Project file not found: $manifestPath');
 		var testsDirectory = Path.join([Path.directory(manifestPath), "tests"]),
 			tests = FileSystem.isDirectory(testsDirectory) ? PackageManifest.find(testsDirectory) : null;
 		directories = buildDirectories(manifestPath);

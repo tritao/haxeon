@@ -15,7 +15,6 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -671,7 +670,7 @@ class IrBodyLicm {
 				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
 					IrOpcode.ConstString:
 					return true;
-				case IrOpcode.Call if (IrReceiverCheck.allocatesArray(body.symbol(def).name)):
+				case IrOpcode.Call if (body.symbol(def).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)):
 					return true;
 				case IrOpcode.Upcast, IrOpcode.ExactCast:
 					current = body.operand(def, 0);
@@ -870,9 +869,9 @@ class IrBodyLicm {
 					default: false;
 				}
 			case IrOpcode.Call:
-				var name = body.symbol(row).name;
-				name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME
-					|| isPureScalarMathCall(body, row, name) || readsValueArray(name);
+				var sym = body.symbol(row);
+				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
+					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name);
 			default:
 				false;
 		};
@@ -909,9 +908,9 @@ class IrBodyLicm {
 				written.push(sym);
 				return false;
 			case IrOpcode.Call:
-				var name = body.symbol(row).name;
-				if (name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME
-					|| isPureScalarMathCall(body, row, name) || readsValueArray(name))
+				var sym = body.symbol(row);
+				if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
+					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name))
 					return false;
 				return true;
 			default:

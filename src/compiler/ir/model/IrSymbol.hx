@@ -1,12 +1,18 @@
 package compiler.ir.model;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolTable;
+import compiler.ir.analysis.IrExactTypeFacts;
+import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.names.IrReferenceIdentity;
+import compiler.ir.passes.enums.IrArrayRuntimeNatives;
 import sys.thread.Mutex;
 
 /**
- * A name the IR refers to, such as a call's target, interned: one `IrSymbol` per name, so references compare by identity and
- * a table about symbols is an array indexed by `id`. A symbol exists before what it names is defined; a call may name a
- * runtime native or a helper a later pass generates.
+ * A name the IR refers to, such as a call's target, backed directly by the compiler's process-wide `SymbolTable` (`SymbolId`):
+ * one `IrSymbol` per interned string, so `id == symbolId().toInt()`, references compare by identity, and well-known runtime
+ * symbol roles are classified once into `flags` instead of re-parsed as strings in every IR pass.
  *
  * Ids are dense and given in the order names are first seen in the process, so they may index tables but must never decide
  * the order of anything a compile writes: iterate in program order and look up by id.
@@ -14,32 +20,54 @@ import sys.thread.Mutex;
 @:lifetime(permanent)
 @:nullSafety(Strict)
 final class IrSymbol {
-	@:processWide("interned names: a name always denotes the same symbol, and the table only grows")
-	static final byName:Map<String, IrSymbol> = [];
+	/** Symbol is `IrReceiverCheck.NAME` (`$receiver:check`). */
+	public static inline final FLAG_RECEIVER_CHECK = 1;
 
-	@:processWide("guards interning, which the compile and census threads may both do")
-	static final lock = new Mutex();
+	/** Symbol is `IrReferenceIdentity.NAME` (`$reference:same`). */
+	public static inline final FLAG_REFERENCE_IDENTITY = 2;
+
+	/** Symbol is `IrReceiverCheck.STRING_LENGTH` (`__string_length`). */
+	public static inline final FLAG_STRING_LENGTH = 4;
+
+	/** Symbol is `IrExactTypeFacts.TEST` (`__object_has_exact_type`). */
+	public static inline final FLAG_EXACT_TYPE_TEST = 8;
+
+	/** Symbol allocates a fresh array (`IrReceiverCheck.allocatesArray`). */
+	public static inline final FLAG_ALLOCATES_ARRAY = 16;
+
+	/** Symbol is a runtime array storage helper (`IrArrayRuntimeNatives.isStorage`). */
+	public static inline final FLAG_ARRAY_STORAGE = 32;
+
+	/** Symbol is an array runtime helper that checks its array receiver (`IrReceiverCheck.readsArray`). */
+	public static inline final FLAG_READS_ARRAY = 64;
 
 	static inline final CHUNK_BITS = 12;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
+	static inline final CHUNK_MASK = CHUNK_SIZE - 1;
+
+	@:processWide("guards lazily creating an IrSymbol slot for a SymbolId")
+	static final createLock = new Mutex();
+
+	@:processWide("guards function-key numbering (`functionKey`)")
+	static final functionKeyLock = new Mutex();
 
 	/**
-	 * The interned symbols by id, in chunks: the outer array is made at its full length and a chunk never moves once made, so
-	 * `at`, which every read of a body's names goes through, needs no lock. An id reaches a reader only after `of` stored it.
+	 * The interned symbols indexed directly by `SymbolId.toInt()`, in chunks that never move once allocated, so `at` and
+	 * `ofSymbol` hits need no lock.
 	 */
-	@:processWide("interned names, by id: the chunks only fill")
-	static final chunks:Array<Null<Array<Null<IrSymbol>>>> = [for (_ in 0...1 << 14) null];
-
-	@:processWide("how many symbols are interned, written under the lock")
-	static var count = 0;
+	@:processWide("interned IR symbols by SymbolId: the chunks only fill")
+	static final chunks:Array<Null<Array<Null<IrSymbol>>>> = [for (_ in 0...1 << 12) null];
 
 	public final id:Int;
 	public final name:String;
 
+	/** Precomputed `FLAG_*` bitmask for well-known runtime/compiler symbols, computed once on creation. */
+	public final flags:Int;
+
 	/** The dense number of this name among the names of functions (`functionKey`); -1 before one is given. */
 	var knownFunctionKey = -1;
 
-	@:processWide("how many names of functions are numbered (`functionKey`), written under the lock")
+	@:processWide("how many names of functions are numbered (`functionKey`), written under functionKeyLock")
 	static var functionKeys = 0;
 
 	@:processWide("the names of functions by their number (`functionKey`): the list only grows")
@@ -48,37 +76,86 @@ final class IrSymbol {
 	function new(id:Int, name:String) {
 		this.id = id;
 		this.name = name;
+		this.flags = classifyFlags(name);
 	}
 
-	/** The symbol for `name`, made the first time the name is seen. */
-	public static function of(name:String):IrSymbol {
-		lock.acquire();
-		var symbol = byName.get(name);
-		if (symbol == null) {
-			var id = count, chunk = chunks[id >> CHUNK_BITS];
-			if (chunk == null) {
-				if (id >> CHUNK_BITS >= chunks.length) {
-					lock.release();
-					throw new InternalError('More than ${chunks.length * CHUNK_SIZE} IR symbols');
-				}
-				chunk = [];
-				// A slot is null until `of` gives its id.
-				chunk.resize(CHUNK_SIZE);
-				chunks[id >> CHUNK_BITS] = chunk;
-			}
-			symbol = new IrSymbol(id, name);
-			chunk[id & (CHUNK_SIZE - 1)] = symbol;
-			byName.set(name, symbol);
-			count = id + 1;
+	static function classifyFlags(name:String):Int {
+		var len = name.length;
+		if (len < 10)
+			return 0;
+		var first = StringTools.fastCodeAt(name, 0);
+		if (first == 36) {
+			if (name == IrReceiverCheck.NAME)
+				return FLAG_RECEIVER_CHECK;
+			if (name == IrReferenceIdentity.NAME)
+				return FLAG_REFERENCE_IDENTITY;
+			return 0;
 		}
-		lock.release();
-		return symbol;
+		if (first != 95 || StringTools.fastCodeAt(name, 1) != 95)
+			return 0;
+		if (name == IrReceiverCheck.STRING_LENGTH)
+			return FLAG_STRING_LENGTH;
+		if (name == IrExactTypeFacts.TEST)
+			return FLAG_EXACT_TYPE_TEST;
+		var result = 0;
+		if (IrReceiverCheck.allocatesArray(name))
+			result |= FLAG_ALLOCATES_ARRAY;
+		if (IrArrayRuntimeNatives.isStorage(name)) {
+			result |= FLAG_ARRAY_STORAGE;
+			if ((result & FLAG_ALLOCATES_ARRAY) == 0 && name != "__array_check_cast"
+				&& StringTools.startsWith(name, "__array_"))
+				result |= FLAG_READS_ARRAY;
+		}
+		return result;
 	}
 
-	/** The symbol with id `id`, which must be one `of` has given. */
+	/** Underlying process-wide `SymbolId` (`id == symbolId().toInt()`). */
+	public inline function symbolId():SymbolId
+		return SymbolId.fromInt(id);
+
+	/** Whether all bits in `mask` are set on this symbol. */
+	public inline function hasFlag(mask:Int):Bool
+		return (flags & mask) != 0;
+
+	/** The symbol for `name`, interned through the process-wide `SymbolTable`. */
+	public static function of(name:String):IrSymbol
+		return ofSymbol(SymbolTable.intern(name));
+
+	/** The `IrSymbol` for an already-interned `SymbolId` (lock-free on hits, zero string hashing). */
+	public static function ofSymbol(symbolId:SymbolId):IrSymbol {
+		var raw = symbolId.toInt();
+		var ci = raw >> CHUNK_BITS;
+		var chunk = chunks[ci];
+		if (chunk != null) {
+			var existing = chunk[raw & CHUNK_MASK];
+			if (existing != null)
+				return existing;
+		}
+		createLock.acquire();
+		chunk = chunks[ci];
+		if (chunk == null) {
+			if (ci >= chunks.length) {
+				createLock.release();
+				throw new InternalError('More than ${chunks.length * CHUNK_SIZE} IR symbols');
+			}
+			chunk = [];
+			chunk.resize(CHUNK_SIZE);
+			chunks[ci] = chunk;
+		}
+		var slot = raw & CHUNK_MASK;
+		var existing = chunk[slot];
+		if (existing == null) {
+			existing = new IrSymbol(raw, SymbolTable.nameOf(symbolId));
+			chunk[slot] = existing;
+		}
+		createLock.release();
+		return existing;
+	}
+
+	/** The symbol with id `id`, which must be one `of` or `ofSymbol` has given. */
 	public static function at(id:Int):IrSymbol {
 		var chunk = chunks[id >> CHUNK_BITS];
-		var symbol = chunk == null ? null : chunk[id & (CHUNK_SIZE - 1)];
+		var symbol = chunk == null ? null : chunk[id & CHUNK_MASK];
 		if (symbol == null)
 			throw new InternalError('No IR symbol $id');
 		return symbol;
@@ -93,12 +170,12 @@ final class IrSymbol {
 		return knownFunctionKey >= 0 ? knownFunctionKey : giveFunctionKey();
 
 	function giveFunctionKey():Int {
-		lock.acquire();
+		functionKeyLock.acquire();
 		if (knownFunctionKey < 0) {
 			knownFunctionKey = functionKeys++;
 			byFunctionKey.push(this);
 		}
-		lock.release();
+		functionKeyLock.release();
 		return knownFunctionKey;
 	}
 
@@ -106,27 +183,29 @@ final class IrSymbol {
 	public inline function givenFunctionKey():Int
 		return knownFunctionKey;
 
-	/** The symbol for `name` when the name was seen, else null: unlike `of`, it interns nothing. */
+	/** The symbol for `name` when the name was seen as an `IrSymbol`, else null: unlike `of`, it interns nothing. */
 	public static function known(name:String):Null<IrSymbol> {
-		lock.acquire();
-		var symbol = byName.get(name);
-		lock.release();
-		return symbol;
+		var sid = SymbolTable.known(name);
+		if (sid.isNone() && name.length > 0)
+			return null;
+		var raw = sid.toInt();
+		var chunk = chunks[raw >> CHUNK_BITS];
+		return chunk == null ? null : chunk[raw & CHUNK_MASK];
 	}
 
 	/** How many names of functions are numbered (`functionKey`): every number given so far is below it. */
 	public static function functionKeysGiven():Int {
-		lock.acquire();
+		functionKeyLock.acquire();
 		var count = functionKeys;
-		lock.release();
+		functionKeyLock.release();
 		return count;
 	}
 
 	/** The symbol whose `functionKey` is `key`. */
 	public static function ofFunctionKey(key:Int):IrSymbol {
-		lock.acquire();
+		functionKeyLock.acquire();
 		var symbol = byFunctionKey[key];
-		lock.release();
+		functionKeyLock.release();
 		return symbol;
 	}
 
