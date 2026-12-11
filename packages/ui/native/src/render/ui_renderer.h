@@ -60,8 +60,11 @@ struct UiGpuStats {
 struct UiRendererStats {
     uint32_t passes = 0;
     uint32_t draws = 0;
+    /** State records actually submitted: an encoded pass counts them after redundant-state removal. */
     uint32_t pipeline_changes = 0;
     uint32_t binding_changes = 0;
+    uint32_t uniform_changes = 0;
+    uint64_t submitted_command_bytes = 0;
     uint32_t image_uploads = 0;
     uint64_t uploaded_bytes = 0;
     uint32_t atlas_full_uploads = 0;

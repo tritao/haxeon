@@ -1611,6 +1611,57 @@ int main() {
     if (!execute_raster_cache_plan() || raster_cache_backend.raster_cache_hits != 3 ||
         raster_cache_backend.image_count != 4) return 385;
 
+    // Only cached passes and the targets they read are hashed. A layer reached through another
+    // layer's composite must still invalidate the effect that samples the outer layer.
+    RenderPlan chain_plan;
+    const ResourceId chain_inner = make_resource_id(ResourceKind::RenderTarget, 1, 471);
+    const ResourceId chain_outer = make_resource_id(ResourceKind::RenderTarget, 1, 472);
+    const ResourceId chain_effect = make_resource_id(ResourceKind::RenderTarget, 1, 473);
+    RenderPass chain_inner_pass;
+    chain_inner_pass.target = chain_inner;
+    chain_inner_pass.commands.push_back(raster_image_command);
+    chain_plan.passes.push_back(std::move(chain_inner_pass));
+    RenderPass chain_outer_pass;
+    chain_outer_pass.target = chain_outer;
+    chain_outer_pass.commands.push_back(
+        {RenderCommandKind::CompositeTarget, chain_inner, 0.0f, 0.0f, 10.0f, 10.0f});
+    chain_plan.passes.push_back(std::move(chain_outer_pass));
+    RenderPass chain_effect_pass;
+    chain_effect_pass.target = chain_effect;
+    chain_effect_pass.kind = RenderPassKind::Effect;
+    chain_effect_pass.input_target = chain_outer;
+    chain_effect_pass.effect.kind = EffectKind::ColorMatrix;
+    for (const std::size_t diagonal : {0u, 6u, 12u, 18u})
+        chain_effect_pass.effect.color_matrix[diagonal] = 1.0f;
+    chain_effect_pass.cache_key = 0x2001;
+    chain_plan.passes.push_back(std::move(chain_effect_pass));
+    RenderPass chain_main;
+    chain_main.target = cache_main;
+    chain_main.commands.push_back(
+        {RenderCommandKind::CompositeTarget, chain_effect, 0.0f, 0.0f, 10.0f, 10.0f});
+    chain_plan.passes.push_back(std::move(chain_main));
+    chain_plan.dependencies.push_back({chain_effect, cache_main});
+    RecordingRenderer chain_backend;
+    auto execute_chain_plan = [&] {
+        return execute_render_plan(chain_backend, chain_plan, cache_resources,
+                                   {cache_main, frame_target}, &execution_error);
+    };
+    if (!execute_chain_plan() || !execute_chain_plan() || chain_backend.effect_cache_hits != 1 ||
+        chain_backend.effect_count != 1)
+        return 386;
+    if (!cache_resources.bind_image(cache_source_image, cache_source_texture, 13) ||
+        !execute_chain_plan() || chain_backend.effect_cache_hits != 1 ||
+        chain_backend.effect_count != 2)
+        return 387;
+    chain_plan.passes[0].commands[0].x = 1.0f;
+    if (!execute_chain_plan() || chain_backend.effect_cache_hits != 1 ||
+        chain_backend.effect_count != 3)
+        return 388;
+    if (!execute_chain_plan() || chain_backend.effect_cache_hits != 2 ||
+        chain_backend.effect_count != 3)
+        return 389;
+
+
     // A text colour changed keeps the node's shaped layout.
     base.node(3).text_color = {0.9f, 0.2f, 0.1f, 1.0f};
     if (!base.submit(true) || !compiler.compile(base.scene, main_target, 2.0f, frame, &compile_error, false) ||
