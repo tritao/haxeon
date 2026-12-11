@@ -65,6 +65,13 @@ set_target_properties(nkui_image_decode PROPERTIES
 
 add_library(nativekit_ui ${NK_LIBRARY_TYPE}
     src/api.cpp
+    src/api_display_list_frame.cpp
+    src/api_frame_prepare.cpp
+    src/api_layout_frame.cpp
+    src/api_layout_session.cpp
+    src/api_render.cpp
+    src/api_resources.cpp
+    src/api_text.cpp
     src/compositor/compositor.cpp
     src/compositor/render_plan.cpp
     src/display_list/display_list.cpp
