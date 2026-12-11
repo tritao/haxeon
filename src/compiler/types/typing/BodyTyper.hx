@@ -3779,25 +3779,29 @@ class BodyTyper implements BodyTyping {
 		var enumDecl = session.enumDecls.required(className);
 		if (enumDecl.typeParameters != null && enumDecl.typeParameters.length > 0)
 			return compiler.types.TypedBody.TypedExprId.NONE;
-		var b = activeBuilder;
+		var b = activeBuilder,
+			enumType:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(className));
 		for (cIdx in 0...enumDecl.cases.length) {
 			var c = enumDecl.cases[cIdx];
 			if (c.name == caseName && c.params.length == argCount) {
+				// The types `EnumCalls.typeEnumConstructor` gives the arguments: an optional parameter's is nullable, as its
+				// payload is stored (a non-generic enum stores each payload as its parameter's type).
 				var paramTypes:Array<CompilerType> = [];
 				for (arg in c.params) {
-					var pt = session.declarations.resolve(arg.type, span, TypingContext.EMPTY_SUBSTITUTIONS);
+					var pt = enumParameterType([], arg, enumType);
 					if (pt.match(TFunction(_, _, _)))
 						return compiler.types.TypedBody.TypedExprId.NONE;
 					paramTypes.push(pt);
 				}
-				var mark = b.markExprs();
+				var checked = session.nullSafety.active(), mark = b.markExprs();
 				for (i in 0...argCount) {
-					var expected = paramTypes[i];
+					var expected = paramTypes[i], parameter = c.params[i];
 					b.pushExpr(coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, i, scope, expected),
-						expected, callLabel, i + 1));
+						expected, callLabel, i + 1,
+						checked && !parameter.optional ? NullSafetyUse.ParameterOf(callLabel,
+						parameter.name ?? "") : NullSafetyUse.Unchecked));
 				}
 				var argStart = b.commitExprs(mark);
-				var enumType:CompilerType = CompilerTypes.bareInstance(NominalKind.Enum, DeclarationId.of(className));
 				return b.emitEnumConstructIds(className, cIdx, argStart, argCount, enumType, span);
 			}
 		}
