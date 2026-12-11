@@ -2052,8 +2052,11 @@ class IrValueArrayLanes {
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, found = false;
 						if (ordinaryRef(name) || ordinaryRefNatives.exists(name)) {
+							// A typed allocation is a native producer's array of the element its descriptor names, which
+							// `__value_array_retype` migrates in place: typed as the lane array before it, like the native's result.
 							if (body.output(row).exists() && laneArray(body, body.output(row))
-								&& (StringTools.startsWith(name, "__array_alloc_")
+								&& ((StringTools.startsWith(name, "__array_alloc_")
+								&& name != "__array_alloc_typed_ref")
 								|| StringTools.startsWith(name, "__array_concat_")
 								|| StringTools.startsWith(name, "__array_splice_")))
 								found = true;
