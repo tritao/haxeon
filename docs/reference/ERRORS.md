@@ -336,6 +336,18 @@ class Main {
 }
 ```
 
+## E1036: Scoped span escapes
+
+A `Span` parameter marked `@:scoped` is borrowed only for the call: the caller may lend memory that lives no
+longer than the call. The function may read the span, slice it, bind it or a slice to a local, compare it, pass it to
+another `@:scoped` parameter, or capture it in a lambda that is only borrowed and does only those things. This one may
+keep it: returned, thrown, stored in a field, static, array, map or object, assigned to a variable of an enclosing
+function, converted to `Dynamic` or an interface, used as the receiver of a method, passed to a parameter that is not
+`@:scoped`, or captured by a lambda that may outlive the call. A lambda written for a callback type such as
+`(@:scoped span:Span<T>) -> R`, as `NativeSpan.borrow` takes, borrows its span the same way. Copy what must outlive the
+call (`span.toArray()`), or mark the callee's parameter `@:scoped`. One error names every such parameter of the function.
+The same code reports `@:scoped` on a parameter that is not a span.
+
 ## E2001: Missing module or type
 
 A module dependency or a type within a module could not be resolved. Check its spelling, package path, module contents, and project source roots or dependencies.

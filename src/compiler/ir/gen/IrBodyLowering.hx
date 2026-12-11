@@ -2815,7 +2815,7 @@ class IrBodyLowering {
 							throw new InternalError("RawPtr.load signedness must be constant");
 						handledCall = builder.memoryLoad(lowerExpr(gen, body, ptrId, builder, localTypes),
 							gen.lowerType(exprType), body.exprArg0At(sizeId), body.exprArg0At(signedId) != 0);
-					} else if (name == "$span.element" && argsCount == 4) {
+					} else if (name == compiler.types.typing.calls.RawMemoryCalls.SPAN_ELEMENT && argsCount == 4) {
 						var spanId:TypedExprId = body.poolAt(argsStart),
 							idxId:TypedExprId = body.poolAt(argsStart + 1),
 							sizeId:TypedExprId = body.poolAt(argsStart + 2),

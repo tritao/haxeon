@@ -152,9 +152,10 @@ class SemanticSignature {
 			case TMonomorph(cell): cell.bound == null ? "Unknown" : display(cell.bound);
 		};
 
-	/** An argument's flags as they are written: `@:escaping` before `?`. */
+	/** An argument's flags as they are written: `@:escaping` and `@:scoped` before `?`. */
 	static function flagMark(flags:Array<Int>, index:Int):String
 		return (compiler.types.FunctionTypes.isEscaping(flags, index) ? "@:escaping " : "")
+			+ (compiler.types.FunctionTypes.isScoped(flags, index) ? "@:scoped " : "")
 			+ (compiler.types.FunctionTypes.isOptional(flags, index) ? "?" : "");
 
 	static function displayApplied(name:String, arguments:Array<CompilerType>):String {
@@ -186,11 +187,12 @@ class SemanticSignature {
 
 	/**
 	 * An argument as callers see it: its type, whether it may be omitted, what it defaults to, and whether the function may
-	 * keep it (`@:escaping`). A caller that omits an argument is lowered with the default at the call site, so a changed default
+	 * keep it (`@:escaping`) or only borrows it (`@:scoped`). A caller that omits an argument is lowered with the default at the call site, so a changed default
 	 * changes every such call although each still type-checks; the default's source text stands for its value.
 	 */
 	static function parsedArgument(argument:AstArgument, definitions:Map<String, AstType>):String {
-		var type = (compiler.syntax.AstPredicates.isEscapingArgument(argument) ? "@:escaping " : "") + argument.name
+		var type = (compiler.syntax.AstPredicates.isEscapingArgument(argument) ? "@:escaping " : "")
+			+ (compiler.syntax.AstPredicates.isScopedArgument(argument) ? "@:scoped " : "") + argument.name
 			+ ":"
 			+ parsedType(argument.type, definitions, []);
 		if (argument.defaultValue == null)

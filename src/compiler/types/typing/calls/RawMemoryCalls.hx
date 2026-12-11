@@ -275,6 +275,10 @@ class RawMemoryCalls {
 	}
 
 	/** The element type of `type`, a `runtime.memory.Span` or a subclass of one, or null for another type. */
+	/** Whether `type` is a span, a subclass of one, or a nullable one: what `@:scoped` may mark (ADR 0029). */
+	public function isSpan(type:CompilerType):Bool
+		return spanElement(type) != null;
+
 	function spanElement(type:CompilerType):Null<CompilerType>
 		return switch calls.projectNominal(type, StdlibNames.SPAN) {
 			case TInstance(NominalKind.Class, name, [element]) if (name.name == StdlibNames.SPAN): element;
@@ -308,13 +312,16 @@ class RawMemoryCalls {
 		if (NativeLayout.isNativeValue(element) || flatValueRecordName(element) != null)
 			fail(DiagnosticCode.NATIVE_OR_CATCH, "A Span reads scalar elements only", span);
 		var layout = nativeMemoryLayout(element, span);
-		return new TypedExpression(TCall("$span.element", [
+		return new TypedExpression(TCall(SPAN_ELEMENT, [
 			arguments[0],
 			arguments[1],
 			new TypedExpression(TIntLiteral(layout.size), TInt, span),
 			new TypedExpression(TBoolLiteral(layout.signed), TBool, span)
 		]), element, span);
 	}
+
+	/** The call a span element read expands to: the span, the index, the element's size and whether it is signed. */
+	public static inline final SPAN_ELEMENT = "$span.element";
 
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void

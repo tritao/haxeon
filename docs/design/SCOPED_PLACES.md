@@ -1,11 +1,36 @@
 # Scoped mutable places
 
-Status: deferred language proposal, not implemented. Beartooth's component API
+Status: deferred language proposal; its borrow-for-the-call contract is implemented
+for spans only (see [Scoped spans](#scoped-spans-implemented)). Beartooth's component API
 uses whole-value `get`/`set`/`update` and no longer plans an `edit` built on
-this; the proposal needs another consumer to justify it. Proposed syntax introduces
+this; `ref` places need another consumer to justify them. Proposed syntax introduces
 `ref` parameters for mutable struct places and a `@scoped` callback parameter
 contract. Parser spelling must be validated in the implementation spike. This
 extends [STRUCTS.md](STRUCTS.md); it is not component-specific compiler behavior.
+
+## Scoped spans (implemented)
+
+The first consumer of the scoped contract is native memory, not ECS drafts
+(ADR 0029, decision 8; [NATIVE_MEMORY.md](../reference/NATIVE_MEMORY.md#scoped-spans)).
+It settles three questions this proposal left open:
+
+- **Spelling.** The mark is metadata, `@:scoped`, on a parameter or a function-type
+  argument, as ADR 0015 item 7 requires; there is no keyword. It is part of the
+  function type, as `@:escaping` is.
+- **What is scoped.** The mark goes on the borrowed value, a `Span<T>` parameter,
+  rather than on the callback that receives it. A callback that lends a span is
+  `(@:scoped span:Span<T>) -> R`; that the callback itself is not kept is already
+  ADR 0015's default for function-typed parameters, so no second callback mark is
+  needed.
+- **Escape rules.** The rules above for a `ref` parameter apply to a scoped span,
+  checked in the callee's body by `ScopedSpans` beside ADR 0015's `ClosureEscapes`:
+  no return, storage, throw, conversion to `Dynamic` or an interface, method call on
+  it, capture by a closure that may outlive the call, or forwarding to a parameter
+  that is not `@:scoped`. Unlike a `ref`, a scoped span may be bound to locals and
+  sliced; those are tracked as scoped too.
+
+Suspension rules do not arise yet: Haxeon has no suspending calls. `ref` places,
+overlap checking and the Wasm host's draft enforcement remain this proposal.
 
 ## API shape
 

@@ -39,6 +39,7 @@ import compiler.types.typing.calls.EnumCalls.EnumConstructorInfo;
 import compiler.types.analysis.BindingWalker;
 import compiler.types.analysis.ClosureEscapes;
 import compiler.types.analysis.ClosureEscapes.CheckedParameter;
+import compiler.types.analysis.ScopedSpans;
 import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.ControlFlow;
 import compiler.types.analysis.Scope;
@@ -427,7 +428,8 @@ class BodyTyper implements BodyTyping {
 		// Resolved again inside the body: with no substitutions given, the body's own context supplies them.
 		rejectDuplicateParameters(fn.arguments);
 		var bodyArgumentTypes = argumentTypesOf(declaration, substitutions),
-			closureParameters:Array<CheckedParameter> = [];
+			closureParameters:Array<CheckedParameter> = [],
+			scopedParameters:Array<CheckedParameter> = [];
 		for (index in 0...fn.arguments.length) {
 			var argument = fn.arguments[index], type = bodyArgumentTypes[index];
 			var parameter = scope.define(argument.name, type, argument.span, true, null, false, null, argument.local);
@@ -435,6 +437,10 @@ class BodyTyper implements BodyTyping {
 				case NamedType(name) if (StringTools.startsWith(name, GenericInstantiation.ITERATION_ARGUMENT)):
 					parameter.iterationParameter = true;
 				default:
+			}
+			if (compiler.syntax.AstPredicates.isScopedArgument(argument)) {
+				rejectUnscopable(argument.name, type, argument.span);
+				scopedParameters.push({local: parameter.local, name: argument.name, span: argument.span});
 			}
 			if (ClosureEscapes.isBorrowedParameter(type, FunctionTypes.ofArgument(argument)))
 				closureParameters.push({local: parameter.local, name: argument.name, span: argument.span});
@@ -466,8 +472,8 @@ class BodyTyper implements BodyTyping {
 		var decodedEarly:Null<Array<TypedStatement>> = null;
 		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
 		if (!fn.body.isEmpty()) {
-			var b = pushBuilder(specializedName == null && closureParameters.length > 0 ? context.borrowedArguments
-				: null);
+			var b = pushBuilder(specializedName == null
+				&& (closureParameters.length > 0 || scopedParameters.length > 0) ? context.borrowedArguments : null);
 			usedBuilder = b;
 			try {
 				var mark = b.markStmts();
@@ -492,17 +498,20 @@ class BodyTyper implements BodyTyping {
 				compactBody = null;
 			}
 		}
-		// Once per source function, on the body as typed (`ClosureEscapes`).
-		if (specializedName == null && closureParameters.length > 0) {
+		// Once per source function, on the body as typed (`ClosureEscapes`, `ScopedSpans`).
+		if (specializedName == null && (closureParameters.length > 0 || scopedParameters.length > 0)) {
+			var checked:Null<Array<TypedStatement>> = null,
+				borrowed = context.borrowedArguments;
 			if (compactBody != null && usedBuilder != null) {
-				var decodedBorrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
-				var decodedForEscapes = compactBody.decodeWithBorrowed(usedBuilder.lastBorrowedExprIds,
-					decodedBorrowed);
-				ClosureEscapes.check(decodedForEscapes, closureParameters, [], decodedBorrowed, context.lambdaKeeps,
-					true);
-			} else if (decodedEarly != null && decodedEarly.length > 0) {
-				ClosureEscapes.check(decodedEarly, closureParameters, [], context.borrowedArguments,
-					context.lambdaKeeps, true);
+				borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
+				checked = compactBody.decodeWithBorrowed(usedBuilder.lastBorrowedExprIds, borrowed);
+			} else if (decodedEarly != null && decodedEarly.length > 0)
+				checked = decodedEarly;
+			if (checked != null) {
+				if (closureParameters.length > 0)
+					ClosureEscapes.check(checked, closureParameters, [], borrowed, context.lambdaKeeps, true);
+				if (scopedParameters.length > 0)
+					ScopedSpans.check(checked, scopedParameters, [], borrowed, context.lambdaKeeps, isSpanType);
 			}
 		}
 		if (!session.keepsCheckedBodies && elaboration == null && compactBody != null) {
@@ -3933,7 +3942,7 @@ class BodyTyper implements BodyTyping {
 					&& !hasRestParam(method)) {
 					var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 					var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
-					if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
+					if (argTypes.length == argCount && areSimpleCallTypes(method, argTypes, resType)) {
 						MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
 						return emitFastDirectCallId(compiler.types.TypedBody.TypedExprId.NONE, methodKey, argTypes,
 							resType, body, argStartSrc, arguments, argCount, span, scope);
@@ -3957,7 +3966,7 @@ class BodyTyper implements BodyTyping {
 						&& !hasRestParam(method)) {
 						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
+						if (argTypes.length == argCount && areSimpleCallTypes(method, argTypes, resType)) {
 							MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
 							return emitFastDirectCallId(objId, methodKey, argTypes, resType, body, argStartSrc,
 								arguments, argCount, span, scope);
@@ -4003,7 +4012,7 @@ class BodyTyper implements BodyTyping {
 					&& DynamicMethods.declaration(session, info.owner, name.substring(dot + 1), true) == null)) {
 					var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 					var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
-					if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
+					if (argTypes.length == argCount && areSimpleCallTypes(method, argTypes, resType)) {
 						if (info != null)
 							MemberAccess.method(session, info.owner, name.substring(dot + 1), span);
 						return emitFastDirectCallId(compiler.types.TypedBody.TypedExprId.NONE, name, argTypes, resType,
@@ -4026,7 +4035,7 @@ class BodyTyper implements BodyTyping {
 						methodInfo.isStatic) == null) {
 						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
-						if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
+						if (argTypes.length == argCount && areSimpleCallTypes(method, argTypes, resType)) {
 							var recvId = methodInfo.isStatic
 								? compiler.types.TypedBody.TypedExprId.NONE : b.emitLocal(TypedLocal.RECEIVER,
 								scope.receiverType(), span);
@@ -4060,7 +4069,7 @@ class BodyTyper implements BodyTyping {
 					&& (ctor.typeParameters == null || ctor.typeParameters.length == 0)
 					&& ctor.arguments.length == argCount && !hasRestParam(ctor)) {
 					var argTypes = argumentTypesOf(ctor, TypingContext.EMPTY_SUBSTITUTIONS);
-					if (argTypes.length == argCount && areSimpleCallTypes(argTypes, TVoid)) {
+					if (argTypes.length == argCount && areSimpleCallTypes(ctor, argTypes, TVoid)) {
 						MemberAccess.method(session, baseName.name, "new", span);
 						var b = activeBuilder;
 						var mark = b.markExprs();
@@ -4333,7 +4342,15 @@ class BodyTyper implements BodyTyping {
 		return false;
 	}
 
-	function areSimpleCallTypes(argTypes:Array<CompilerType>, resType:CompilerType):Bool {
+	/**
+	 * Whether a call of `callee`, whose arguments have `argTypes` and whose result has `resType`, takes the fast path, which types
+	 * the arguments by id: arguments and result of simple types, none a closure or a span the callee borrows (`@:scoped`). A
+	 * borrowed argument takes the full path, which records it for the escape analyses (`recordBorrowedArguments`).
+	 */
+	function areSimpleCallTypes(callee:AstFunction, argTypes:Array<CompilerType>, resType:CompilerType):Bool {
+		for (argument in callee.arguments)
+			if (compiler.syntax.AstPredicates.isScopedArgument(argument))
+				return false;
 		for (t in argTypes) {
 			if (!isFastIdentityType(t) || t.match(TFunction(_, _, _)))
 				return false;
@@ -4508,8 +4525,8 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/**
-	 * Records the arguments a call passes to parameters that do not keep them, for the body's `ClosureEscapes` analysis:
-	 * `arguments[i]` goes to a parameter of type `types[i]` declared with `flags`' flag `i`.
+	 * Records the arguments a call passes to parameters that do not keep them, for the body's `ClosureEscapes` and `ScopedSpans`
+	 * analyses: `arguments[i]` goes to a parameter of type `types[i]` declared with `flags`' flag `i`.
 	 */
 	public function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
 			flags:Array<Int>):Void {
@@ -4518,9 +4535,21 @@ class BodyTyper implements BodyTyping {
 		var borrowed = session.currentContext.borrowedArguments;
 		for (index in 0...arguments.length)
 			if (index < types.length
-				&& ClosureEscapes.isBorrowedParameter(types[index], FunctionTypes.flag(flags, index)))
+				&& (ClosureEscapes.isBorrowedParameter(types[index], FunctionTypes.flag(flags, index))
+				|| FunctionTypes.isScoped(flags, index)))
 				borrowed.set(ClosureEscapes.core(arguments[index]), true);
 	}
+
+	/** Whether `type` is a span (`RawMemoryCalls.isSpan`), for the `ScopedSpans` analysis. */
+	public function isSpanType(type:CompilerType):Bool
+		return callResolver.rawMemory.isSpan(type);
+
+	/** Fails unless parameter `name`, marked `@:scoped`, is a span: only a span's memory is lent for a call (ADR 0029). */
+	public function rejectUnscopable(name:String, type:CompilerType, span:SourceSpan):Void
+		if (!isSpanType(type))
+			fail(DiagnosticCode.SCOPED_SPAN_ESCAPE,
+				'Parameter "$name" is marked @:scoped, but only a Span parameter can be borrowed for the call, not ${compiler.semantic.SemanticSignature.display(type)}',
+				span);
 
 	public function coerceArgument(value:TypedExpression, expected:CompilerType, callee:String, position:Int,
 			?use:NullSafetyUse):TypedExpression {

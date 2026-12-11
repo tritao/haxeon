@@ -4298,8 +4298,11 @@ class Parser {
 			var arguments = [], flags:Array<Int> = [];
 			if (!check(TokenKind.RightParen)) {
 				do {
-					// `(@:escaping f:() -> Void) -> Void`: an argument the function may keep (ADR 0015).
-					var escaping = AstPredicates.marksEscaping(parseArgumentMetadata());
+					// `(@:escaping f:() -> Void) -> Void`: an argument the function may keep (ADR 0015);
+					// `(@:scoped span:Span<T>) -> Void`: a span it only borrows for the call (ADR 0029).
+					var metadata = parseArgumentMetadata(),
+						escaping = AstPredicates.marksEscaping(metadata),
+						scoped = AstPredicates.marksScoped(metadata);
 					// `(...Int)->Int`, `(...values:Int)->Int`: a rest parameter is a `haxe.Rest<T>`, as in Haxe, which does not
 					// require it last in a type.
 					var rest = matchEllipsis();
@@ -4313,7 +4316,8 @@ class Parser {
 					flags.push((optional ? compiler.types.FunctionTypes.OPTIONAL : compiler.types.FunctionTypes.NONE)
 						| (escaping
 						|| escapingByDefault
-						? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE));
+						? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE)
+						| (scoped ? compiler.types.FunctionTypes.SCOPED : compiler.types.FunctionTypes.NONE));
 				} while (match(TokenKind.Comma));
 			}
 			consume(TokenKind.RightParen);
@@ -4335,7 +4339,9 @@ class Parser {
 		var arguments = [], flags:Array<Int> = [];
 		if (!check(TokenKind.RightParen))
 			do {
-				var escaping = AstPredicates.marksEscaping(parseArgumentMetadata()),
+				var metadata = parseArgumentMetadata(),
+					escaping = AstPredicates.marksEscaping(metadata),
+					scoped = AstPredicates.marksScoped(metadata),
 					optional = match(TokenKind.Question);
 				consume(TokenKind.Identifier);
 				consume(TokenKind.Colon);
@@ -4343,7 +4349,8 @@ class Parser {
 				arguments.push(optional ? NullableType(argument) : argument);
 				flags.push((optional ? compiler.types.FunctionTypes.OPTIONAL : compiler.types.FunctionTypes.NONE)
 					| (escaping
-					|| escapingByDefault ? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE));
+					|| escapingByDefault ? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE)
+					| (scoped ? compiler.types.FunctionTypes.SCOPED : compiler.types.FunctionTypes.NONE));
 			} while (match(TokenKind.Comma));
 		consume(TokenKind.RightParen);
 		consume(TokenKind.Colon);

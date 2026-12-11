@@ -16,6 +16,7 @@ import compiler.syntax.Ast.AstType;
 import compiler.types.FunctionTypes;
 import compiler.types.analysis.ClosureEscapes;
 import compiler.types.analysis.ClosureEscapes.CheckedParameter;
+import compiler.types.analysis.ScopedSpans;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.CellStorageKind;
@@ -355,7 +356,19 @@ class ClosureTyper {
 				for (capture in captures)
 					if (compiler.types.Monomorphs.follow(capture.type).match(TFunction(_, _, _))) capture.field
 			],
-			needsEscapeCheck = checkedParameters.length > 0 || capturedClosures.length > 0;
+			scopedParameters:Array<CheckedParameter> = [],
+			capturedSpans = [for (capture in captures) if (bodyTyper.isSpanType(capture.type)) capture.field];
+		for (index in 0...arguments.length)
+			if (FunctionTypes.isScoped(flags, index)) {
+				bodyTyper.rejectUnscopable(arguments[index].name, lambdaArguments[index].type, arguments[index].span);
+				scopedParameters.push({
+					local: lambdaArguments[index].local,
+					name: arguments[index].name,
+					span: arguments[index].span
+				});
+			}
+		var needsSpanCheck = scopedParameters.length > 0 || capturedSpans.length > 0,
+			needsEscapeCheck = checkedParameters.length > 0 || capturedClosures.length > 0 || needsSpanCheck;
 		var compactBody:Null<compiler.types.TypedBody> = null;
 		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
 		if (body.length > 0) {
@@ -378,13 +391,19 @@ class ClosureTyper {
 			}
 		}
 		var inferredResult:CompilerType;
-		// On the body as typed (`ClosureEscapes`): the lambda's own closure parameters, and which closures it captures it keeps.
+		// On the body as typed (`ClosureEscapes`, `ScopedSpans`): the lambda's own closure and scoped span parameters, and which
+		// closures and spans it captures it keeps.
 		var keptCaptures = if (needsEscapeCheck && compactBody != null && usedBuilder != null) {
 			var decodedBorrowed = new haxe.ds.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool>();
 			var decodedForEscapes = compactBody.decodeWithBorrowed(usedBuilder.lastBorrowedExprIds,
 				decodedBorrowed);
-			ClosureEscapes.check(decodedForEscapes, checkedParameters, capturedClosures, decodedBorrowed,
+			var kept = ClosureEscapes.check(decodedForEscapes, checkedParameters, capturedClosures, decodedBorrowed,
 				context.lambdaKeeps, false);
+			if (needsSpanCheck)
+				for (field => escape in ScopedSpans.check(decodedForEscapes, scopedParameters, capturedSpans,
+					decodedBorrowed, context.lambdaKeeps, bodyTyper.isSpanType))
+					kept.set(field, escape);
+			kept;
 		} else new Map();
 		if (session.recordsLambdaTrailingValues && span.generatedReason == null
 			&& compiler.syntax.AstPredicates.endsInExpression(body))
@@ -497,8 +516,9 @@ class ClosureTyper {
 	}
 
 	/**
-	 * A lambda's argument flags: those its arguments are written with, and `@:escaping` where the function type it is typed
-	 * against has it, so `(f) -> kept = f` may keep `f` where that type says its callers expect it kept (ADR 0015). A package's
+	 * A lambda's argument flags: those its arguments are written with, `@:escaping` where the function type it is typed
+	 * against has it, so `(f) -> kept = f` may keep `f` where that type says its callers expect it kept (ADR 0015), and
+	 * `@:scoped` where that type has it, so `span -> ...` borrows the span its caller lends (ADR 0029). A package's
 	 * default (`AstArgument.escapesByDefault`) applies only to a lambda typed against no function type: one that is passes the
 	 * closures its callers made under that type's rule, so the lambda follows it.
 	 */
@@ -509,7 +529,9 @@ class ClosureTyper {
 			if (expected != null && AstPredicates.escapesOnlyByDefault(argument))
 				own &= ~FunctionTypes.ESCAPING;
 			own | (expected != null
-				&& FunctionTypes.isEscaping(expected, index) ? FunctionTypes.ESCAPING : FunctionTypes.NONE);
+				&& FunctionTypes.isEscaping(expected, index) ? FunctionTypes.ESCAPING : FunctionTypes.NONE)
+				| (expected != null
+				&& FunctionTypes.isScoped(expected, index) ? FunctionTypes.SCOPED : FunctionTypes.NONE);
 		}]);
 
 	static function expectedFunctionType(type:Null<CompilerType>):Null<{

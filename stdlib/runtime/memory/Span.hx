@@ -18,6 +18,10 @@ import std.RuntimeErrorKind;
 	Every target has spans: HashLink reads an element with `vspan`, both Wasm backends with the same unsigned check and a
 	load from linear memory. `at`, `slice` and `toArray` are `SpanMethods`. `NativeSpan` is a span whose reads also check
 	that native code has not closed its memory.
+
+	A parameter marked `@:scoped` borrows its span only for the call: the function may read, slice and copy it and pass it
+	to another `@:scoped` parameter, but the compiler rejects every use that could keep it past the call (E1036). A
+	caller may so lend a span whose memory lives only as long as the call, as `NativeSpan.borrow` does.
  */
 @:using(runtime.memory.Span.SpanMethods)
 class Span<T> {
@@ -50,14 +54,15 @@ class Span<T> {
 /**
 	The span methods that need the element's layout: `span.at(index)`, `span.slice(start, count)` and `span.toArray()`. A
 	generic class's own methods are typed with `T` erased, which has no layout, so they are static extensions of every span
-	(`@:using`), specialised for the element type at each call as a generic function is.
+	(`@:using`), specialised for the element type at each call as a generic function is. Each borrows its span only for the
+	call (`@:scoped`), so a scoped span has them too; the slice of a scoped span is scoped as long as it.
  */
 class SpanMethods {
 	/**
 		The address of element `index` of `span`, checked as `get` checks it. The address stays valid only as long as the
 		memory does; reading through it is not checked again.
 	 */
-	public static function at<T>(span:Span<T>, index:Int):RawPtr<T> {
+	public static function at<T>(@:scoped span:Span<T>, index:Int):RawPtr<T> {
 		if (index < 0 || index >= span.length)
 			throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
 				'Span index $index is out of bounds for length ${span.length}');
@@ -68,7 +73,7 @@ class SpanMethods {
 		The `count` elements of `span` from `start`: a span over the same memory with the same owner, so that it keeps the
 		block alive as `span` does. A range outside `0...length` raises an out-of-bounds error.
 	 */
-	public static function slice<T>(span:Span<T>, start:Int, count:Int):Span<T> {
+	public static function slice<T>(@:scoped span:Span<T>, start:Int, count:Int):Span<T> {
 		var length = span.length;
 		if (start < 0 || count < 0 || start > length || count > length - start)
 			throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
@@ -77,6 +82,6 @@ class SpanMethods {
 	}
 
 	/** Copies the elements of `span` into a new array. */
-	public static function toArray<T>(span:Span<T>):Array<T>
+	public static function toArray<T>(@:scoped span:Span<T>):Array<T>
 		return [for (index in 0...span.length) span.get(index)];
 }

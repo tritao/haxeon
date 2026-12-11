@@ -62,6 +62,12 @@ interface BodyTyping {
 	function coerceArgument(value:TypedExpression, expected:CompilerType, callee:String, position:Int,
 			?use:NullSafetyUse):TypedExpression;
 
+	/** Whether `type` is a span, which `@:scoped` may mark (`ScopedSpans`). */
+	function isSpanType(type:CompilerType):Bool;
+
+	/** Fails unless parameter `name`, marked `@:scoped`, is a span. */
+	function rejectUnscopable(name:String, type:CompilerType, span:compiler.core.Source.SourceSpan):Void;
+
 	/** Records the arguments a call passes to parameters that do not keep them (`TypingContext.borrowedArguments`). */
 	function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
 			flags:Array<Int>):Void;
