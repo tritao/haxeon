@@ -19,7 +19,10 @@ class Collector {
 	 */
 	@:hlNative("haxeon_runtime", "__collector_collect") public static extern function collect():Void;
 
-	/** Collects everything now, and gives empty pages back. */
+	/**
+	 * Collects everything now, and gives empty pages back. Values that returned calls left on the stack below the caller keep
+	 * nothing alive, as they might in a collection the runtime starts.
+	 */
 	@:hlNative("haxeon_runtime", "__collector_collect_fully") public static extern function collectFully():Void;
 
 	/** Unmaps any remaining empty collector pages and returns free C-heap memory to the OS. */

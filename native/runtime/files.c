@@ -172,8 +172,10 @@ HL_PRIM void HL_NAME(__gc_census_dump)( vstring *path ) {
 }
 DEFINE_PRIM(_VOID,__gc_census_dump,_STRING);
 
+/* The census collects first: it sees what a full collection keeps (__collector_collect_fully), so it clears the dead stack too. */
 HL_PRIM void HL_NAME(__gc_census)( vstring *label ) {
 	char *native_label = realtime_utf8_copy(label);
+	realtime_clear_dead_stack();
 	hl_gc_census((vbyte *)native_label);
 	free(native_label);
 }

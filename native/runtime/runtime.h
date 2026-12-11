@@ -34,6 +34,9 @@
 #define REALTIME_INTERNAL __attribute__((visibility("hidden")))
 #endif
 
+/* Zeroes the stack below the caller's frame, so values returned calls left there keep nothing alive (collector.c). */
+REALTIME_INTERNAL void realtime_clear_dead_stack( void );
+
 /* Strings. A Haxe String is a HashLink String object: its storage, NUL-terminated so C can read it directly, and the
    count of its storage units. Only strings.c reads or writes the storage as text; the rest of the runtime copies it
    whole (as join and equality do, through realtime_unit) or converts it through the functions below, which say the

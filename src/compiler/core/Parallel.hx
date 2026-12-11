@@ -2,16 +2,42 @@ package compiler.core;
 
 import sys.thread.Lock;
 import sys.thread.Mutex;
-import sys.thread.Thread;
 
 private class PoolWorker {
 	public final wake = new Lock();
 	public var job:Null<() -> Void> = null;
 	public var done:Null<Lock> = null;
 	public var stopped = false;
+	#if haxeon
+	final thread:std.thread.Thread<Void>;
+	#end
 
 	public function new() {
-		Thread.create(loop);
+		#if haxeon
+		thread = std.thread.Thread.spawn("compiler.worker", loop);
+		#else
+		sys.thread.Thread.create(loop);
+		#end
+	}
+
+	/** Asks the worker, parked between jobs, to end; `awaitEnd` waits for it. `ended` is released as it ends. */
+	public function stop(ended:Lock):Void {
+		stopped = true;
+		done = ended;
+		wake.release();
+	}
+
+	/**
+	 * Waits until the worker has ended. Under Haxeon the thread is joined, which also waits until it has left the runtime: until
+	 * then a collection scans its stack, where its jobs left values it would keep, more or fewer as the thread happens to be
+	 * further along leaving. Stock Haxe's threads cannot be joined, so that build waits only for `ended`.
+	 */
+	public function awaitEnd(ended:Lock):Void {
+		#if haxeon
+		thread.join();
+		#else
+		ended.wait();
+		#end
 	}
 
 	function loop():Void {
@@ -176,7 +202,10 @@ class Parallel {
 		poolLock.release();
 	}
 
-	/** Stops all parked pool workers so their stacks and TLS scratch are reclaimed at memory boundaries: a phase's end, a request's. */
+	/**
+	 * Ends all parked pool workers and waits until they have (`PoolWorker.awaitEnd`), so that no collection after scans their stacks
+	 * or keeps their TLS scratch: at memory boundaries, a phase's end, a request's.
+	 */
 	public static function releaseWorkers():Void {
 		poolLock.acquire();
 		if (poolBusy || pool.length == 0) {
@@ -187,14 +216,11 @@ class Parallel {
 		var stopping = pool.copy();
 		pool.truncate(0);
 		poolLock.release();
-		var finished = new Lock();
-		for (worker in stopping) {
-			worker.stopped = true;
-			worker.done = finished;
-			worker.wake.release();
-		}
-		for (_ in 0...stopping.length)
-			finished.wait();
+		var ended = new Lock();
+		for (worker in stopping)
+			worker.stop(ended);
+		for (worker in stopping)
+			worker.awaitEnd(ended);
 		poolLock.acquire();
 		poolBusy = false;
 		poolLock.release();
