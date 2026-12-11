@@ -1,5 +1,6 @@
 package compiler.tools;
 
+import compiler.core.Parallel;
 import portable.Collector;
 
 /**
@@ -54,9 +55,11 @@ class ProcessMemory {
 
 	/**
 	 * Collects between a server's requests, once a compile's response is out, so the next request starts from a fresh
-	 * trigger: fully, or only what the request allocated when young collections are on and no full collection is due.
+	 * trigger: fully, or only what the request allocated when young collections are on and no full collection is due. The
+	 * worker pool is stopped first: its parked threads' stack frames still hold the request's last pieces of work.
 	 */
 	public static function betweenRequests():Void {
+		Parallel.releaseWorkers();
 		Collector.collect();
 		Collector.trim();
 	}
