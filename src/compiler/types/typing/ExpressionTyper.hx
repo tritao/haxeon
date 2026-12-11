@@ -308,7 +308,7 @@ class ExpressionTyper {
 				var lId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg0At(id), scope), span);
 				var rightScope = FlowAnalysis.narrowedScopeId(scope, b, lId, isAnd, session.isPureCall);
 				var rId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg1At(id), rightScope), span);
-				b.emitBinary(isAnd ? KAnd : KOr, lId, rId, TBool, span);
+				logicalJoinId(lId, rId, scope, rightScope, isAnd, span);
 			default:
 				typeExpressionInId(body.decodeExpression(id), scope, expectedType, inferDynamicLambdaResult);
 		};
@@ -1071,7 +1071,15 @@ class ExpressionTyper {
 		var lId = requireBoolOperandId(typeExpressionId(left, scope), span);
 		var rightScope = FlowAnalysis.narrowedScopeId(scope, b, lId, isAnd, session.isPureCall);
 		var rId = requireBoolOperandId(typeExpressionId(right, rightScope), span);
-		return b.emitBinary(isAnd ? KAnd : KOr, lId, rId, TBool, span);
+		return logicalJoinId(lId, rId, scope, rightScope, isAnd, span);
+	}
+
+	/** `left && right` or `left || right`, the right operand typed in `rightScope`, which `scope` then joins. */
+	function logicalJoinId(lId:TypedExprId, rId:TypedExprId, scope:Scope, rightScope:Scope, isAnd:Bool,
+			span:SourceSpan):TypedExprId {
+		// Control continues either without the right operand (the scope after the left) or after it.
+		scope.join([scope, rightScope]);
+		return bodyTyper.activeBuilder.emitBinary(isAnd ? KAnd : KOr, lId, rId, TBool, span);
 	}
 
 	function typeConditionalId(predicate:AstExpression, whenTrue:AstExpression, whenFalse:AstExpression,
