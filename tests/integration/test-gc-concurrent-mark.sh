@@ -4,7 +4,9 @@
 # from scratch: on one, two and four mark workers and one and four stop-the-world mark threads, with explicit collections
 # marking with the world stopped, and compiled ahead of time. A store whose barrier misses what it overwrote is reported
 # as a miss, or frees a node the program then finds lost or corrupt; with the barrier dropped the verifier and the
-# program must notice. The natives of tests/fixtures/gc-native-threads run under the verifier too. Last, the longest
+# program must notice. The same program turns concurrent marking on and off while it runs (Collector.setConcurrentMark),
+# its code then compiled without the barrier concurrent marking from the start takes.
+# The natives of tests/fixtures/gc-native-threads run under the verifier too. Last, the longest
 # stop-the-world pause of a concurrent run must be shorter than the default collector's on the same program.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -64,18 +66,26 @@ done
 check "nodes moved by four threads, explicit collections stopping the world" gc-concurrent-mark "$nodes" \
 	HL_GC_CONCURRENT_EXPLICIT=0
 check "nodes moved by four threads, compiled ahead of time" aot "$nodes"
+check "nodes moved by four threads, concurrent marking turned on and off at run time" gc-concurrent-mark "$nodes" \
+	HL_GC_CONCURRENT_MARK=0 GC_CM_TOGGLE=1
 check "natives storing into old containers from four threads" gc-native-threads '^natives checked '
-# Without the barrier the verifier reports misses, and the program loses nodes or finds them corrupt.
-status=0
-run gc-concurrent-mark HL_GC_CONCURRENT_MARK=1 HL_GC_CONCURRENT_VERIFY=1 HL_GC_CONCURRENT_TEST_DROP=1 || status=$?
-if ! grep -q '^GC-CM-MISS' "$work/err"; then
-	echo "FAIL: with the barrier dropped the verifier reported no miss (exit $status)" >&2
-	exit 1
-fi
-if [ "$status" = 0 ] && grep -q "$nodes" "$work/out"; then
-	echo "FAIL: with the barrier dropped the program lost no node" >&2
-	exit 1
-fi
+# Without the barrier the verifier reports misses, and the program loses nodes or finds them corrupt: the barrier code
+# compiled with concurrent marking on emits, and the one code compiled before it was turned on at run time takes.
+dropped() {
+	local what=$1 status=0
+	shift
+	run gc-concurrent-mark HL_GC_CONCURRENT_VERIFY=1 HL_GC_CONCURRENT_TEST_DROP=1 "$@" || status=$?
+	if ! grep -q '^GC-CM-MISS' "$work/err"; then
+		echo "FAIL: with the barrier dropped $what the verifier reported no miss (exit $status)" >&2
+		exit 1
+	fi
+	if [ "$status" = 0 ] && grep -q "$nodes" "$work/out"; then
+		echo "FAIL: with the barrier dropped $what the program lost no node" >&2
+		exit 1
+	fi
+}
+dropped "from the start" HL_GC_CONCURRENT_MARK=1
+dropped "after turning concurrent marking on at run time" GC_CM_TOGGLE=1
 # The longest pause of a run, the shortest of three per collector: a loaded machine can delay any one pause, the
 # stop of the world most of all, as long as it likes.
 longest() {
@@ -97,4 +107,4 @@ if [ "$concurrent_us" -ge "$default_us" ]; then
 	echo "FAIL: the longest concurrent-marking pause (${concurrent_us} us) is not shorter than the default's (${default_us} us)" >&2
 	exit 1
 fi
-printf '%s\n' "PASS: four threads moving nodes lose none under concurrent marking and its verifier on 1, 2 and 4 mark workers, ahead of time and natives too, a dropped barrier is caught, and the longest pause is ${concurrent_us} us against ${default_us} us by default"
+printf '%s\n' "PASS: four threads moving nodes lose none under concurrent marking and its verifier on 1, 2 and 4 mark workers, ahead of time, turned on and off at run time and natives too, a dropped barrier is caught, and the longest pause is ${concurrent_us} us against ${default_us} us by default"

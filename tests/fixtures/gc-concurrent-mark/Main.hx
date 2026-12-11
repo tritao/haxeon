@@ -4,7 +4,10 @@
 // overwrites that place, and stores the node into another, often one the mark has already scanned: the pattern a
 // snapshot-at-the-beginning barrier exists for. A barrier that misses the cleared place lets the collector free a node
 // that is still held, which the checks below see as a wrong field, or the final count as a lost or duplicated node.
-// Garbage between moves keeps collections coming.
+// Garbage between moves keeps collections coming. With GC_CM_TOGGLE=1 concurrent marking starts off and the main thread
+// turns it on over the heap the population already fills, then off and on again while the threads move nodes: off
+// dropping the mark under way when there is one, on again with the mark workers already running.
+import std.memory.Collector;
 import std.thread.Mutex;
 import std.thread.Thread;
 
@@ -242,10 +245,20 @@ class Main {
 		// the queue starts with nodes of its own, so a handoff always finds one
 		for (id in threads * perThread...threads * perThread + 16)
 			Shared.queue.push(new Node(id));
+		var toggle = Sys.getEnv("GC_CM_TOGGLE") == "1";
+		if (toggle && !Collector.setConcurrentMark(true))
+			throw "concurrent marking did not turn on";
 		var running = [for (t in 0...threads) {
 			var worker = workers[t];
 			Thread.spawn("gc.cm." + t, () -> worker.run(rounds, moves));
 		}];
+		if (toggle)
+			for (step in 0...12) {
+				Sys.sleep(0.02);
+				var on = step % 2 == 1;
+				if (Collector.setConcurrentMark(on) != on || Collector.concurrentMark() != on)
+					throw 'concurrent marking did not turn ${on ? "on" : "off"}';
+			}
 		var checked = 0;
 		for (thread in running)
 			checked += thread.join();

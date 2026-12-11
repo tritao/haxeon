@@ -17,9 +17,12 @@ import portable.Collector;
  * A language server shares the compile server's bounded live ratio while keeping a tighter evacuation copy budget per pause
  * for interactive responsiveness.
  *
+ * Concurrent marking stays off in every profile: `HAXEON_GC_CONCURRENT_MARK=1` turns it on, the full collections then
+ * pausing twice and briefly while worker threads mark, for a write barrier while they do.
+ *
  * `HAXEON_GC_PROFILE` (`throughput`, `server`, `interactive`, `low-memory`) and `HAXEON_GC_MIN_TRIGGER_MB`,
- * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`, and
- * `HAXEON_GC_EVAC_SPARSITY` override the default policy at startup.
+ * `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`,
+ * `HAXEON_GC_EVAC_SPARSITY` and `HAXEON_GC_CONCURRENT_MARK` override the default policy at startup.
  */
 class ProcessMemory {
 	static inline final MEGABYTE = 1024.0 * 1024.0;
@@ -112,6 +115,10 @@ class ProcessMemory {
 		var evacSparsity = parseFloatEnv("HAXEON_GC_EVAC_SPARSITY");
 		if (evacSparsity != null && evacSparsity >= 0.0)
 			Collector.setEvacuationSparsity(evacSparsity);
+		var concurrentMark = parseBoolEnv("HAXEON_GC_CONCURRENT_MARK");
+		if (concurrentMark != null && Collector.setConcurrentMark(concurrentMark) != concurrentMark)
+			Sys.stderr()
+				.writeString("haxeon: HAXEON_GC_CONCURRENT_MARK=1 is ignored: this runtime keeps concurrent marking off (see HL_GC_CONCURRENT_MARK)\n");
 	}
 
 	static function parseFloatEnv(name:String):Null<Float> {

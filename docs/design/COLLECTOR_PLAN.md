@@ -1053,18 +1053,31 @@ Implemented in the fork (`src/gc_concurrent.c`), off by default; the default col
 - **Allocation during a mark** is black: the runs handed out are logged and marked at the remark, so the inline and
   buffered allocation paths are unchanged. Between marks every run is born marked in the page bits, which is how the
   workers tell a block allocated at the snapshot (followed) from one allocated during the mark or free (not read).
-- **Nothing is freed during a mark** (`hl_gc_free_block` defers, the empty-page sweep waits), so the workers never read
-  a reused block or a freed page. `hl_gc_major` runs a whole concurrent mark that its caller waits for, blocked
-  (`HL_GC_CONCURRENT_EXPLICIT=0`: stop-the-world instead); `hl_gc_trim` and the census/owner collections abandon a
-  mark under way. Young collections, cards, `HL_GC_MEASURE`, `HL_GC_STRESS`, `HL_GC_FREE_VERIFY`, evacuation and line
-  pages keep it off.
+- **Nothing is freed during a mark**, so the workers never read a reused block or a freed page: `hl_gc_free_block`
+  logs its block and frees it at the remark (or when the mark is abandoned), the empty-page sweep waits for the next
+  collection. Left to the next collection instead, an explicitly freed block a stale word still reached stayed
+  allocated: the live UI session's census counted about 5,000 such blocks (+0.3%) in some builds. `hl_gc_major` runs a
+  whole concurrent mark that its caller waits for, blocked (`HL_GC_CONCURRENT_EXPLICIT=0`: stop-the-world instead);
+  `hl_gc_trim` waits for a mark under way to finish the same way, so a server's `collect()` then `trim()` between
+  requests is one whole collection before the next request (it abandoned the mark `collect()` had just started); the
+  census/owner collections abandon a mark under way. Young collections, cards, `HL_GC_MEASURE`, `HL_GC_STRESS`,
+  `HL_GC_FREE_VERIFY`, evacuation and line pages keep it off.
+- **On at run time**: `std.memory.Collector.setConcurrentMark` (`portable.Collector`, `HAXEON_GC_CONCURRENT_MARK` in
+  `ProcessMemory`) turns it on after startup by collecting once with the world stopped, so every block allocated
+  before has its page bit as if it had been on from the start; off, it drops a mark under way. The JIT's barrier is
+  chosen once, before any code is compiled: code compiled without concurrent marking calls `hl_gc_write_barrier` after
+  its pointer stores, which during a mark shades the values stored, and the remark's rescan of roots and stacks keeps
+  the mark complete with it. Turning it on later keeps that barrier for all code, as mixing it with the
+  snapshot barrier could hide a block moved between the two kinds of code; `gc_write.h`'s helpers shade both the old
+  and the new values, so natives and AOT code suit either.
 - **Verifier**: `HL_GC_CONCURRENT_VERIFY=1` marks from scratch at each remark and reports `GC-CM-MISS` for a block it
   reaches that the concurrent mark did not (`=2`: fatal); `HL_GC_CONCURRENT_TEST_DROP=1` drops the barrier to show
   the verifier and the program catch it. `HL_GC_CONCURRENT_LOG` writes a line per cycle and per remark.
 - **Test**: `tests/integration/test-gc-concurrent-mark.sh` (fixture `gc-concurrent-mark`: four threads moving 16,016
   nodes between fields, enum payloads, closures, anonymous objects, shifted arrays, maps and a shared queue) under the
-  verifier on 1/2/4 workers, 1/4 stop-the-world mark threads, explicit collections stopping the world, and AOT; the
-  `gc-native-threads` natives under the verifier; a dropped barrier caught; and the longest pause compared with the
+  verifier on 1/2/4 workers, 1/4 stop-the-world mark threads, explicit collections stopping the world, AOT, and turned
+  on and off at run time while the threads move nodes; the `gc-native-threads` natives under the verifier; a dropped
+  barrier caught, both from the start and after turning it on at run time; and the longest pause compared with the
   default's.
 
 Measured on the shared 16-core machine (load 13-17):
@@ -1078,6 +1091,28 @@ Measured on the shared 16-core machine (load 13-17):
 
 The self-compile output is byte-identical in both modes, and under the verifier. Each explicit `collectFully()` now
 blocks its caller for a whole concurrent mark (81-239 ms in the self-compile) while the other threads run on.
+
+The compile servers of `scripts/perf-guard.py --only=incremental` and `--only=live`, turned on at run time
+(`HAXEON_GC_CONCURRENT_MARK=1`) and from the start (`HL_GC_CONCURRENT_MARK=1`), under `HL_GC_CONCURRENT_VERIFY=2`: no
+miss in 358 verified remarks. Longest stop-the-world pause per process, from `HL_GC_TIMELINE`, on the same machine:
+
+| Process | Default | Concurrent marking |
+| --- | --- | --- |
+| Edit-cost server (VM) | 280-644 ms | 66-82 ms |
+| Edit-wall server (AOT) | 323-338 ms | 109-173 ms |
+| Generated 1,200-module server | 188-222 ms | 40 ms |
+| Live UI server (AOT, no census) | 258 ms | 154 ms |
+| One-shot compile | 158-206 ms | 4-5 ms |
+
+The servers' longest remarks are those between requests, and nearly all of each is the live-ratio trigger's count of
+free bytes (`count_free_memory`), which flushes every page's free list in the pause: a whole sweep. Counting the
+marked bytes instead cut the edit-cost server's longest pause to 32 ms, but moved that sweep into the next edit's
+allocations (no-op +4.9%, body edit +3.8% main-thread instructions); sweeping on the sweeper thread after the remark
+would keep both. With the count in the pause, the edits' main-thread instructions match the default's (no-op +0.0%,
+body edit +0.1%, signature edit +2.4% from the barrier while a mark runs within the request), and the live data the
+census counts is the default's to the byte. A one-shot compile costs +3.8% main-thread instructions with it, so the
+throughput profile keeps marking with the world stopped. Concurrent marking stays opt-in in every profile until the
+Windows and macOS runtimes have run the same suites.
 
 ## Out of scope
 
