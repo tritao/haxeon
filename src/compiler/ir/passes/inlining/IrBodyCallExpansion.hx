@@ -12,8 +12,9 @@ import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.verify.IrVerifier;
 
 /**
- * Inlining one call of a body in place by a copy of a branching callee (`expand`), and binding a callee's parameters to a call's
- * operands: the inliner's, which value constructors share. One serves many expansions; its tables are reused.
+ * Inlining one call of a body in place, by the rows of a straight-line callee (`splice`) or by a copy of a branching one
+ * (`expand`), and binding a callee's parameters to a call's operands: the inliner's, which value constructors share. One serves
+ * many calls, in the functions one worker inlines into; its tables are reused.
  */
 @:nullSafety(Strict)
 class IrBodyCallExpansion {
@@ -22,7 +23,7 @@ class IrBodyCallExpansion {
 
 	final calleeBlocks:Array<Int> = [];
 
-	/** The rows an expanded call puts before the callee's: its receiver check and upcasts. */
+	/** The rows an inlined call puts before the callee's: its receiver check and upcasts; and a spliced callee's own. */
 	final madeRows:Array<Int> = [];
 
 	final successorIds:Array<Int> = [];
@@ -68,6 +69,45 @@ class IrBodyCallExpansion {
 				values[formal] = upcast;
 			}
 		}
+	}
+
+	/**
+	 * Replaces the call at row `call` of block `block` (an index) by the straight-line callee's rows, values renamed: its
+	 * receiver check and upcasts, its instructions, and a `ConstVoid` for a void call; otherwise the call's output stands for
+	 * the value the callee returned (an alias, swept after the last call is inlined).
+	 */
+	public function splice(body:IrBody, block:Int, call:Int, callee:IrBody, checkReceiver:Bool):Void {
+		var where = body.position(call), output = body.output(call), rows = madeRows;
+		rows.truncate(0);
+		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
+		if (checkReceiver) {
+			var checked = body.newValue("$receiver-check", body.typeId(Void));
+			body.beginRow();
+			body.pushOperand(body.resolve(body.operand(call, 0)));
+			rows.push(body.endRow(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where));
+		}
+		bindArgumentValues(body, call, callee, values, rows, where, true);
+		var terminator = callee.terminatorRow(0), row = callee.firstRow(0);
+		while (row >= 0 && row != terminator) {
+			defineCalleeValue(body, callee, row, values);
+			row = callee.nextRow(row);
+		}
+		row = callee.firstRow(0);
+		while (row >= 0 && row != terminator) {
+			rows.push(body.copyRow(callee, row, values));
+			row = callee.nextRow(row);
+		}
+		if (terminator < 0 || callee.opcode(terminator) != IrOpcode.Return)
+			throw new InternalError("A straight-line callee must return");
+		var returned = calleeValue(values, callee.operand(terminator, 0));
+		if (body.valueTypeId(output) == body.typeId(Void)) {
+			body.beginRow();
+			rows.push(body.endRow(IrOpcode.ConstVoid, output, 0, where));
+		} else
+			body.alias(output, returned);
+		for (made in rows)
+			body.linkBefore(block, call, made);
+		body.removeRow(block, call);
 	}
 
 	/**

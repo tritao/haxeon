@@ -14,6 +14,7 @@ import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.model.IrInstructionBuilder;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.objects.IrStructureAccess;
@@ -37,30 +38,20 @@ private typedef IrDebugLocal = {
 class IrLocalsBuilder implements IrInstructionBuilder {
 	/** Expressions and statements share the lexical loop targets of this function. */
 	@:allow(compiler.ir.gen)
-	final loopContexts:Array<IrLoopContext> = [];
+	final loopContexts:Array<IrLoopContext>;
 
-	/** The function's rows, written as they are emitted (`IrSsaScratch.rows`); blocks are numbered in the order they are made. */
+	/** The declared type of each local of the function, which the generator fills as it declares them. */
+	public final localTypes:IrLocalTypes;
+
+	/** The function's rows, written as they are emitted (`IrBuilderScratch.rows`); blocks are numbered in the order they are made. */
 	final rows:IrBodyBuilder;
 
 	var blockCount = 0;
 
-	final debugLocals:Map<String, IrDebugLocal> = [];
 	final variables:IrSsaVariables;
-	final scratch:IrSsaScratch;
-
-	/** Values stored to locals the debugger may show, by variable, bound when the function is finished. */
-	final storedVariables:Array<Int> = [];
-	final storedValues:Array<IrValue> = [];
-
-	/** Stores of iterators, for `IrIteratorReplacement`. */
-	final iteratorStores:Array<IrIteratorStore> = [];
-
-	final argumentVariables:Map<Int, Bool> = [];
+	final scratch:IrBuilderScratch;
 
 	var current:IrBlockId;
-
-
-	var activeTraps:Array<{id:Int, preserveExceptionStack:Bool}> = [];
 
 	var internalNames = 0;
 
@@ -84,11 +75,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	/** The program's objects: a nullable scalar field they store split is read and written as its flag and payload. */
 	final objects:Null<Map<String, IrObject>>;
 
-	public function new(scratch:IrSsaScratch, ?localTypes:IrLocalTypes, ?objects:Map<String, IrObject>) {
+	public function new(scratch:IrBuilderScratch, ?objects:Map<String, IrObject>) {
 		this.scratch = scratch;
 		this.objects = objects;
 		this.position = scratch.defaultPosition;
-		variables = new IrSsaVariables(scratch, localTypes);
+		loopContexts = scratch.loopContexts;
+		localTypes = scratch.localTypes;
+		variables = new IrSsaVariables(scratch);
 		rows = scratch.rows;
 		rows.reset();
 		rows.undefinedOperands = true;
@@ -133,7 +126,10 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		var value = new IrValue(variables.nextValue++, local.text, type), variable = variables.variable(local, type);
 		rows.addArgument(IrValueId.of(rows.value(value)));
 		variables.write(variable, 0, value);
-		argumentVariables.set(variable, true);
+		var isArgument = scratch.argumentVariables;
+		while (isArgument.length <= variable)
+			isArgument.push(false);
+		isArgument[variable] = true;
 		noteStore(variable, value);
 		return value;
 	}
@@ -141,12 +137,12 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	/** Records `local` for the debugger, named as the source names it, from `span` to `scopeEnd`; a generated local is not. */
 	public function debugLocal(local:TypedLocal, span:SourceSpan, scopeEnd:Int):Void {
 		var identity = local.text;
-		if (debugLocals.exists(identity))
+		if (scratch.debugLocals.exists(identity))
 			return;
 		var name = local.sourceName ?? compiler.ir.gen.DebugNames.sourceLocal(identity);
 		if (name == null)
 			return;
-		debugLocals.set(identity, {
+		scratch.debugLocals.set(identity, {
 			identity: identity,
 			name: name,
 			span: span,
@@ -158,12 +154,12 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	public function debugLocalCoords(local:TypedLocal, file:compiler.core.Source.SourceFile, start:Int, end:Int,
 			scopeEnd:Int):Void {
 		var identity = local.text;
-		if (debugLocals.exists(identity))
+		if (scratch.debugLocals.exists(identity))
 			return;
 		var name = local.sourceName ?? compiler.ir.gen.DebugNames.sourceLocal(identity);
 		if (name == null)
 			return;
-		debugLocals.set(identity, {
+		scratch.debugLocals.set(identity, {
 			identity: identity,
 			name: name,
 			span: new SourceSpan(file, start, end),
@@ -291,7 +287,8 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		writable().beginTry(catchBlock.id, afterBlock.id, preserveExceptionStack, here());
 		// The handler sees the locals as they are here: the protected body starts a block of its own.
 		variables.addEdge(current.id, catchBlock.id);
-		activeTraps.push({id: catchBlock.id, preserveExceptionStack: preserveExceptionStack});
+		scratch.trapBlocks.push(catchBlock.id);
+		scratch.trapPreserves.push(preserveExceptionStack);
 		// Handler state belongs to trap entry, never to definitions after a call
 		// that can throw. Keep the protected body in a separate basic block.
 		var protectedBody = createBlock();
@@ -300,17 +297,20 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	}
 
 	public function endTry():Void {
-		var trap = activeTraps.pop();
-		if (trap == null)
+		var top = scratch.trapBlocks.length - 1;
+		if (top < 0)
 			throw new InternalError("No active try block");
-		writable().endTry(trap.id, trap.preserveExceptionStack, here());
+		writable().endTry(scratch.trapBlocks[top], scratch.trapPreserves[top], here());
+		scratch.trapBlocks.truncate(top);
+		scratch.trapPreserves.truncate(top);
 	}
 
 	/** Forget a trap after all paths in the current block have terminated. */
 	public function discardTry():Void {
-		if (activeTraps.length == 0)
+		if (scratch.trapBlocks.length == 0)
 			throw new InternalError("No active try block");
-		activeTraps.pop();
+		scratch.trapBlocks.pop();
+		scratch.trapPreserves.pop();
 	}
 
 	/** Close traps on a terminating path without changing the lexical stack. */
@@ -318,22 +318,21 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		closeTrapsToDepth(0);
 
 	public function trapDepth():Int
-		return activeTraps.length;
+		return scratch.trapBlocks.length;
 
 	/** Close traps opened inside a destination scope without mutating lexical state. */
 	public function closeTrapsToDepth(depth:Int):Void {
-		closeTrapsBetween(activeTraps.length, depth);
+		closeTrapsBetween(scratch.trapBlocks.length, depth);
 	}
 
 	/** Close a portion of the lexical trap stack on a single exit edge. */
 	public function closeTrapsBetween(from:Int, depth:Int):Void {
-		if (depth < 0 || depth > from || from > activeTraps.length)
+		if (depth < 0 || depth > from || from > scratch.trapBlocks.length)
 			throw new InternalError('Invalid trap depth $depth');
 		var index = from;
 		while (index > depth) {
 			index--;
-			var trap = activeTraps[index];
-			writable().endTry(trap.id, trap.preserveExceptionStack, here());
+			writable().endTry(scratch.trapBlocks[index], scratch.trapPreserves[index], here());
 		}
 	}
 
@@ -416,7 +415,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		noteStore(variable, value);
 		switch value.type {
 			case Iterator(_):
-				iteratorStores.push({
+				scratch.iteratorStores.push({
 					variable: variable,
 					value: value,
 					block: current.id,
@@ -428,6 +427,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	/** Stores to locals the debugger may show are bound once the function is finished, when all such locals are known. */
 	function noteStore(variable:Int, value:IrValue):Void {
+		var shown = scratch.shown;
 		while (shown.length <= variable)
 			shown.push(0);
 		var known = shown[variable];
@@ -436,13 +436,10 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 			shown[variable] = known;
 		}
 		if (known == 1) {
-			storedVariables.push(variable);
-			storedValues.push(value);
+			scratch.storedVariables.push(variable);
+			scratch.storedValues.push(value);
 		}
 	}
-
-	/** Per variable: 0 not asked yet, 1 a name the debugger may show, 2 one it never shows. */
-	final shown:Array<Int> = [];
 
 	/**
 	 * The function: what is still open sealed, the phis placed, the rows of blocks no path reaches dropped, and its values the
@@ -454,9 +451,12 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		variables.sealAll();
 		// The draft is the rows' own storage, edited in place; compacting copies out what the function keeps.
 		var body = rows.draft(name, kind, result, inlineHint, retention);
-		var replaced = IrIteratorReplacement.run(body, rows, variables, iteratorStores,
-			variable -> argumentVariables.exists(variable));
-		var bindings:Array<IrDebugBinding> = [];
+		var isArgument = scratch.argumentVariables;
+		var replaced = IrIteratorReplacement.run(body, rows, variables, scratch.iteratorStores,
+			variable -> variable < isArgument.length && isArgument[variable]);
+		var bindings:Array<IrDebugBinding> = [],
+			storedVariables = scratch.storedVariables,
+			storedValues = scratch.storedValues;
 		for (index in 0...storedVariables.length)
 			if (replaced.indexOf(storedVariables[index]) < 0)
 				bind(bindings, storedVariables[index], variables.find(storedValues[index]));
@@ -465,7 +465,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	}
 
 	function bind(bindings:Array<IrDebugBinding>, variable:Int, value:IrValue):Void {
-		var local = debugLocals.get(variables.variableName(variable));
+		var local = scratch.debugLocals.get(variables.variableName(variable));
 		if (local != null && value.id >= 0) {
 			var file = local.span.file, anchor = file.anchorAt(local.span.start), offset = file.anchorOffset(anchor);
 			bindings.push({
@@ -883,4 +883,154 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 			throw new InternalError('IR block ${current.id} already has a terminator');
 		return rows;
 	}
+}
+
+/**
+ * The working storage of building one function, `IrLocalsBuilder`'s and its `IrSsaVariables`', kept from one function to the
+ * next so building a function allocates its output and little else. One function is built at a time per scratch: making a
+ * builder empties it.
+ */
+class IrBuilderScratch {
+	/** The declared type of each local, which a phi of it takes; a local not in it has the type it was first used with. */
+	public final localTypes:IrLocalTypes = new IrLocalTypes();
+
+	/** The lexical loop targets of the function, innermost last. */
+	public final loopContexts:Array<IrLoopContext> = [];
+
+	/** The open traps, innermost last: each one's handler block and whether it keeps the exception stack. */
+	public final trapBlocks:Array<Int> = [];
+
+	public final trapPreserves:Array<Bool> = [];
+
+	/** The locals the debugger shows, by identity. */
+	public final debugLocals:Map<String, IrDebugLocal> = [];
+
+	/** Values stored to locals the debugger may show, by variable, bound when the function is finished. */
+	public final storedVariables:Array<Int> = [];
+
+	public final storedValues:Array<IrValue> = [];
+
+	/** Per variable: 0 not asked yet, 1 a name the debugger may show, 2 one it never shows. */
+	public final shown:Array<Int> = [];
+
+	/** Stores of iterators, for `IrIteratorReplacement`. */
+	public final iteratorStores:Array<IrIteratorStore> = [];
+
+	/** Per variable, whether it is an argument. */
+	public final argumentVariables:Array<Bool> = [];
+
+	public final slots = new haxe.ds.ObjectMap<TypedLocal, Int>();
+	public final variableLocals:Array<TypedLocal> = [];
+	public final variableNames:Array<String> = [];
+	public final variableTypes:Array<IrType> = [];
+	public final undefinedValues:Array<Null<IrValue>> = [];
+	public final definitions = new IrBlockVariableTable();
+	public final sealed:Array<Bool> = [];
+	public final lookedThrough:Array<Bool> = [];
+	public final selected:Array<Bool> = [];
+	public final predecessorCounts:Array<Int> = [];
+	public final firstPredecessors:Array<Int> = [];
+	public final morePredecessors:Array<Null<Array<Int>>> = [];
+	public final edgeFrom:Array<Int> = [];
+	public final edgeTo:Array<Int> = [];
+	public final edgeStarts:Array<Int> = [];
+	public final edgeTargets:Array<Int> = [];
+	public final reachable:Array<Bool> = [];
+	public final reachWork:Array<Int> = [];
+	public final reachFill:Array<Int> = [];
+	public final replacements:Array<Null<IrValue>> = [];
+	public final lookupBlocks:Array<Int> = [];
+	public final lookupStates:Array<Int> = [];
+	public final lookupIndices:Array<Int> = [];
+	public final lookupPhis:Array<Null<IrPendingPhi>> = [];
+
+	/** Per lookup frame on a join that cannot be on a cycle, where its predecessors' values start in `collected`. */
+	public final lookupBases:Array<Int> = [];
+
+	public final collected:Array<IrValue> = [];
+
+	/** Per block, one past the depth of the frame collecting its predecessors' values, or 0 when none is. */
+	public final collecting:Array<Int> = [];
+
+	public final placed:Array<IrPendingPhi> = [];
+	public final phis:Array<IrPendingPhi> = [];
+	public final incomplete:Array<IrPendingPhi> = [];
+	final phiPool:Array<IrPendingPhi> = [];
+	var phiPoolUsed = 0;
+	final valueNames:Array<String> = [];
+
+	/** Where the generator's builder writes a function's rows, and where finishing it lays them out. */
+	public final rows = new IrBodyBuilder();
+
+	public final layout = new IrBodyBuilder();
+
+	/** Cached default and phi positions so each function does not acquire global interning locks for fixed reasons. */
+	public final defaultPosition:IrPosition = IrPosition.generated("cfg-builder");
+
+	public final ssaPhiReasonSymbol:Int = IrSymbol.of("ssa-phi").id;
+
+	public final ssaPhiPosition:IrPosition = IrPosition.generated("ssa-phi");
+
+	public function new() {}
+
+	/** `v<id>`, the name of a value with no local behind it, made once per id. */
+	public function valueName(id:Int):String {
+		while (valueNames.length <= id)
+			valueNames.push("v" + valueNames.length);
+		return valueNames[id];
+	}
+
+	static inline final MAX_PHI_POOL = 128;
+
+	public function acquirePhi(block:Int, variable:Int, output:IrValue):IrPendingPhi {
+		if (phiPoolUsed < phiPool.length) {
+			var phi = phiPool[phiPoolUsed++];
+			phi.reset(block, variable, output);
+			return phi;
+		}
+		var phi = new IrPendingPhi(block, variable, output);
+		if (phiPool.length < MAX_PHI_POOL) {
+			phiPool.push(phi);
+			phiPoolUsed++;
+		}
+		return phi;
+	}
+
+	/** Empties the tables of the last function, keeping their storage: its variables and blocks are pushed again by id. */
+	public function reset():Void {
+		localTypes.clear();
+		loopContexts.truncate(0);
+		trapBlocks.truncate(0);
+		trapPreserves.truncate(0);
+		debugLocals.clear();
+		storedVariables.truncate(0);
+		storedValues.truncate(0);
+		shown.truncate(0);
+		iteratorStores.truncate(0);
+		argumentVariables.truncate(0);
+		slots.clear();
+		definitions.clear();
+		variableLocals.truncate(0);
+		variableNames.truncate(0);
+		variableTypes.truncate(0);
+		undefinedValues.truncate(0);
+		sealed.truncate(0);
+		collecting.truncate(0);
+		selected.truncate(0);
+		lookedThrough.truncate(0);
+		predecessorCounts.truncate(0);
+		firstPredecessors.truncate(0);
+		edgeFrom.truncate(0);
+		edgeTo.truncate(0);
+		replacements.truncate(0);
+		undefinedReads.truncate(0);
+		collected.truncate(0);
+		phis.truncate(0);
+		incomplete.truncate(0);
+		for (index in 0...phiPoolUsed)
+			phiPool[index].inputValues.truncate(0);
+		phiPoolUsed = 0;
+	}
+
+	public final undefinedReads:Array<Int> = [];
 }

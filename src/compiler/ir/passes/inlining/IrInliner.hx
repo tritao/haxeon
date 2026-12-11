@@ -16,7 +16,6 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.tools.IrOpportunityCensus;
 import compiler.ir.model.IrPassScratch;
-import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.passes.scalars.IrResultAreaPromotion;
@@ -689,9 +688,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	final calleeSlots:Array<Int>;
 
-	final voidType:Int;
-	final receiverCheckSymbol:Int;
-
 	/** By function id, whether its inlined form is its source's encoding, unchanged. */
 	final sourceUnchanged:Array<Bool>;
 
@@ -721,12 +717,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** By function id, whether copy elision may read its pristine source body (non-null only when `!memoizes && !ownsSources`). */
 	var needsPristine:Null<Array<Bool>> = null;
-
-	/** By callee value id, its value here, for one splice. */
-	final calleeValues:Array<Int> = [];
-
-	/** The rows a splice puts in place of the call. */
-	final madeRows:Array<Int> = [];
 
 	final visiting:Array<Bool>;
 	final entryPoint:String;
@@ -822,8 +812,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		this.programIndex = IrProgramIndex.of(program);
 		entryPoint = program.entryPoint;
 		this.cache = cache;
-		voidType = IrTypeIds.id(Void);
-		receiverCheckSymbol = IrReceiverCheck.symbol();
 		if (fastMode && queries != null && memos != null) {
 			var count = program.functions.length;
 			runScratch.ensureFastCapacity(count);
@@ -2404,7 +2392,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			instructions += callee.instructionCount();
 			if (isStraightLine(callee)) {
 				// Splice into the calling block: no new block, no phi. Rescan the block for the caller's own calls after it.
-				spliceCall(body, index, call, callee);
+				passScratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call));
 				continue;
 			}
 			nextBlock = passScratch.callExpansion.expand(body, index, call, callee, nextBlock,
@@ -2621,45 +2609,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				object == null || !object.isValue;
 			default: true;
 		};
-	}
-
-	/**
-	 * Replaces the call at row `call` of block `block` (an index) by the straight-line callee's rows, values renamed: its
-	 * receiver check and upcasts, its instructions, and a `ConstVoid` for a void call; otherwise the call's output stands for
-	 * the value the callee returned (an alias, swept after the last call is inlined).
-	 */
-	function spliceCall(body:IrBody, block:Int, call:Int, callee:IrBody):Void {
-		var where = body.position(call), output = body.output(call), rows = madeRows;
-		rows.truncate(0);
-		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
-		if (needsReceiverCheck(body, call)) {
-			var checked = body.newValue("$receiver-check", voidType);
-			body.beginRow();
-			body.pushOperand(body.resolve(body.operand(call, 0)));
-			rows.push(body.endRow(IrOpcode.Call, checked, receiverCheckSymbol, where));
-		}
-		passScratch.callExpansion.bindArgumentValues(body, call, callee, values, rows, where, true);
-		var terminator = callee.terminatorRow(0), row = callee.firstRow(0);
-		while (row >= 0 && row != terminator) {
-			IrBodyCallExpansion.defineCalleeValue(body, callee, row, values);
-			row = callee.nextRow(row);
-		}
-		row = callee.firstRow(0);
-		while (row >= 0 && row != terminator) {
-			rows.push(body.copyRow(callee, row, values));
-			row = callee.nextRow(row);
-		}
-		if (terminator < 0 || callee.opcode(terminator) != IrOpcode.Return)
-			throw new InternalError("A straight-line callee must return");
-		var returned = IrBodyCallExpansion.calleeValue(values, callee.operand(terminator, 0));
-		if (body.valueTypeId(output) == voidType) {
-			body.beginRow();
-			rows.push(body.endRow(IrOpcode.ConstVoid, output, 0, where));
-		} else
-			body.alias(output, returned);
-		for (made in rows)
-			body.linkBefore(block, call, made);
-		body.removeRow(block, call);
 	}
 
 	/** Whether a caller's argument can stand for a callee's parameter: the same type, or an object where its base class is taken. */
@@ -2940,7 +2889,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			inlines++;
 			instructions += callee.instructionCount();
 			if (isStraightLine(callee)) {
-				spliceCallWith(body, index, call, callee, worker.madeRows, worker.calleeValues, scratch.callExpansion);
+				scratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call));
 				continue;
 			}
 			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
@@ -2957,41 +2906,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			IrScalarReplacement.runBody(body, table, scratch, false, profile.packedValueFields, true);
 		IrCopyElision.runBody(body, waveCallees, scratch);
 		return body;
-	}
-
-	function spliceCallWith(body:IrBody, block:Int, call:Int, callee:IrBody, rows:Array<Int>,
-			valuesScratch:Array<Int>, callExpansion:IrBodyCallExpansion, ?objectTable:IrObjectTable):Void {
-		var where = body.position(call), output = body.output(call);
-		rows.truncate(0);
-		var values = IrPassScratch.filledInts(valuesScratch, callee.valueLimit(), -1);
-		if (needsReceiverCheckWith(body, call, objectTable != null ? objectTable : table)) {
-			var checked = body.newValue("$receiver-check", voidType);
-			body.beginRow();
-			body.pushOperand(body.resolve(body.operand(call, 0)));
-			rows.push(body.endRow(IrOpcode.Call, checked, receiverCheckSymbol, where));
-		}
-		callExpansion.bindArgumentValues(body, call, callee, values, rows, where, true);
-		var terminator = callee.terminatorRow(0), row = callee.firstRow(0);
-		while (row >= 0 && row != terminator) {
-			IrBodyCallExpansion.defineCalleeValue(body, callee, row, values);
-			row = callee.nextRow(row);
-		}
-		row = callee.firstRow(0);
-		while (row >= 0 && row != terminator) {
-			rows.push(body.copyRow(callee, row, values));
-			row = callee.nextRow(row);
-		}
-		if (terminator < 0 || callee.opcode(terminator) != IrOpcode.Return)
-			throw new InternalError("A straight-line callee must return");
-		var returned = IrBodyCallExpansion.calleeValue(values, callee.operand(terminator, 0));
-		if (body.valueTypeId(output) == voidType) {
-			body.beginRow();
-			rows.push(body.endRow(IrOpcode.ConstVoid, output, 0, where));
-		} else
-			body.alias(output, returned);
-		for (made in rows)
-			body.linkBefore(block, call, made);
-		body.removeRow(block, call);
 	}
 
 	/**
@@ -3261,8 +3175,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			inlines++;
 			instructions += callee.instructionCount();
 			if (isStraightLine(callee)) {
-				spliceCallWith(body, index, call, callee, worker.madeRows, worker.calleeValues, scratch.callExpansion,
-					workerTable);
+				scratch.callExpansion.splice(body, index, call, callee,
+					needsReceiverCheckWith(body, call, workerTable));
 				continue;
 			}
 			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
@@ -3452,8 +3366,6 @@ private class IrMemoWaveResult {
 private class IrMemoWaveWorker {
 	public final table:IrObjectTable;
 	public final layout:IrInlineValueLayout;
-	public final madeRows:Array<Int> = [];
-	public final calleeValues:Array<Int> = [];
 	public final copyCallees:IrMemoWaveCopyElisionCallees;
 	final consultedMap:Map<String, Bool> = [];
 	var readCallees:Null<Array<Int>> = null;
@@ -3609,8 +3521,6 @@ private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
 @:nullSafety(Strict)
 private class IrWaveWorker {
 	public final layout:IrInlineValueLayout;
-	public final madeRows:Array<Int> = [];
-	public final calleeValues:Array<Int> = [];
 	public var lastBody:Null<IrBody> = null;
 	public var lastUnchanged = false;
 

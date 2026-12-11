@@ -47,7 +47,7 @@ Audited 2026-12-08 (step 1).
   from the program's enums, classes and interfaces.
 - **Objects** (`IrGenerator.withObjects`): field layouts for field access (`IrLocalsBuilder.fieldGet`) and flat records,
   made from the typed classes after typing, plus the closure objects typing makes.
-- **Generator scratch**: `IrGenerator` holds working storage it reuses from one function to the next (`ssaScratch`,
+- **Generator scratch**: `IrGenerator` holds working storage it reuses from one function to the next (`builderScratch`,
   `scratch`), so one generator lowers one function at a time.
 
 Most of the enums, classes and interfaces come from declarations and exist before any body is typed. These are made while

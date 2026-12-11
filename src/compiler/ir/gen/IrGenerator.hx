@@ -29,7 +29,7 @@ import compiler.types.TypedBody.TypedBodySwitchArrayElement;
 import compiler.types.TypedBody.TypedBodySwitchPredicate;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
-import compiler.ir.gen.IrSsaVariables.IrSsaScratch;
+import compiler.ir.gen.IrLocalsBuilder.IrBuilderScratch;
 import compiler.ir.gen.IrMapLowering.MapWalkLocals;
 import compiler.ir.model.IrBlockId;
 import compiler.ir.model.IrTypeIdentity;
@@ -141,8 +141,8 @@ class IrGenerator {
 
 	public final profile:TargetProfile;
 
-	/** Working storage of the SSA construction, reused from one function to the next. */
-	var ssaScratch = new IrSsaScratch();
+	/** The working storage of building a function (`IrLocalsBuilder`), reused from one function to the next. */
+	var builderScratch = new IrBuilderScratch();
 
 	/**
 	 * The program's objects by name, and those with a selected native layout (flat records copied as RawPtr aggregates); see
@@ -203,7 +203,7 @@ class IrGenerator {
 
 	/** Releases ephemeral lowering scratch once all functions have been generated; `facts` and `profile` stay intact. */
 	public function releaseScratch():Void {
-		ssaScratch = new IrSsaScratch();
+		builderScratch = new IrBuilderScratch();
 		scratch = new FunctionScratch(false);
 		ownerAliases = new compiler.semantic.SemanticTypeMap<String>();
 		if (bodyEncoder != null) {
@@ -390,8 +390,7 @@ class IrGenerator {
 
 	function generateFunctionBody(fn:TypedFunction, kind:compiler.ir.model.IrFunction.IrFunctionKind,
 			retention:compiler.ir.model.IrFunction.IrRetention):IrFunction {
-		var localTypes:IrLocalTypes = new IrLocalTypes(),
-			builder = new IrLocalsBuilder(ssaScratch, localTypes, inlineValueObjects);
+		var builder = new IrLocalsBuilder(builderScratch, inlineValueObjects), localTypes = builder.localTypes;
 		// Arguments are defined at entry, before anything the body emits.
 		var receiverType = implicitReceiverType(fn),
 			hasCells = !compiler.core.Maps.isEmpty(fn.cells),

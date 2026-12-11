@@ -600,11 +600,11 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   keyed by the body's ids, is done. Next: one process-wide `IrTypeIds`,
   then server caches and kept walk records by id
   (`docs/design/INTEGER_IDENTITIES.md`, "Types").
-- **Per-function scratch.** Register allocation, SSA liveness and the lowering
-  tables now keep their storage across functions; the rest of SSA building,
-  lowering and the inliner still allocate per function. Do them together as
-  `COMPILER_DATA_LAYOUT.md`'s reusable per-function contexts, not one table at
-  a time.
+- **Per-function scratch.** Register allocation, SSA liveness, the lowering
+  tables, IR building (`IrBuilderScratch`) and the inliner's splices
+  (`IrBodyCallExpansion`) keep their storage across functions. What a function
+  still allocates is mostly its output; left: a record per debug local and
+  phis past the builder's pool of 128.
 - **Parallel and cached compilation** are ADR 0005 (compilation units).
 
 Waiting on the user:
