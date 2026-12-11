@@ -509,400 +509,6 @@
         }
       }
     },
-    "box_shadow": {
-      "default": {
-        "defines": [],
-        "dependencies": [
-          "effect.glsl"
-        ],
-        "targets": {
-          "glsl300es": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              }
-            ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_box_shadow_glsl300es_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_box_shadow_glsl300es_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [
-                  {
-                    "array_count": 1,
-                    "name": "box_shadow_vs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              },
-              {
-                "binding": 1,
-                "gl_uniforms": [
-                  {
-                    "array_count": 4,
-                    "name": "box_shadow_fs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 4,
-                    "array_stride": 16,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_fs_params",
-                "size": 64,
-                "slot": 1,
-                "stage": "fragment"
-              }
-            ]
-          },
-          "glsl410": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              }
-            ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_box_shadow_glsl410_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_box_shadow_glsl410_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [
-                  {
-                    "array_count": 1,
-                    "name": "box_shadow_vs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              },
-              {
-                "binding": 1,
-                "gl_uniforms": [
-                  {
-                    "array_count": 4,
-                    "name": "box_shadow_fs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 4,
-                    "array_stride": 16,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_fs_params",
-                "size": 64,
-                "slot": 1,
-                "stage": "fragment"
-              }
-            ]
-          },
-          "hlsl5": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              }
-            ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_box_shadow_hlsl5_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_box_shadow_hlsl5_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              },
-              {
-                "binding": 1,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 4,
-                    "array_stride": 16,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_fs_params",
-                "size": 64,
-                "slot": 1,
-                "stage": "fragment"
-              }
-            ]
-          },
-          "metal_ios": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              }
-            ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
-            "stages": {
-              "fragment": {
-                "entry_point": "main0",
-                "source": "ui_shader_box_shadow_metal_ios_fragment"
-              },
-              "vertex": {
-                "entry_point": "main0",
-                "source": "ui_shader_box_shadow_metal_ios_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              },
-              {
-                "binding": 1,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 4,
-                    "array_stride": 16,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_fs_params",
-                "size": 64,
-                "slot": 1,
-                "stage": "fragment"
-              }
-            ]
-          },
-          "metal_macos": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              }
-            ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
-            "stages": {
-              "fragment": {
-                "entry_point": "main0",
-                "source": "ui_shader_box_shadow_metal_macos_fragment"
-              },
-              "vertex": {
-                "entry_point": "main0",
-                "source": "ui_shader_box_shadow_metal_macos_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              },
-              {
-                "binding": 1,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 4,
-                    "array_stride": 16,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "box_shadow_fs_params",
-                "size": 64,
-                "slot": 1,
-                "stage": "fragment"
-              }
-            ]
-          }
-        }
-      }
-    },
     "composite": {
       "default": {
         "defines": [],
@@ -5596,6 +5202,483 @@
                   }
                 ],
                 "name": "text_vs_params",
+                "size": 16,
+                "slot": 0,
+                "stage": "vertex"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "ui_quad": {
+      "default": {
+        "defines": [],
+        "dependencies": [
+          "ui_quad.glsl"
+        ],
+        "targets": {
+          "glsl300es": {
+            "attributes": [
+              {
+                "format": "float2",
+                "name": "position",
+                "semantic": {
+                  "index": 0,
+                  "name": "TEXCOORD"
+                },
+                "slot": 0
+              },
+              {
+                "format": "float2",
+                "name": "uv0",
+                "semantic": {
+                  "index": 1,
+                  "name": "TEXCOORD"
+                },
+                "slot": 1
+              },
+              {
+                "format": "float4",
+                "name": "color0",
+                "semantic": {
+                  "index": 2,
+                  "name": "TEXCOORD"
+                },
+                "slot": 2
+              },
+              {
+                "format": "float4",
+                "name": "params0",
+                "semantic": {
+                  "index": 3,
+                  "name": "TEXCOORD"
+                },
+                "slot": 3
+              },
+              {
+                "format": "float4",
+                "name": "shape0",
+                "semantic": {
+                  "index": 4,
+                  "name": "TEXCOORD"
+                },
+                "slot": 4
+              },
+              {
+                "format": "float4",
+                "name": "radii0",
+                "semantic": {
+                  "index": 5,
+                  "name": "TEXCOORD"
+                },
+                "slot": 5
+              }
+            ],
+            "image_sampler_pairs": [],
+            "images": [],
+            "samplers": [],
+            "stages": {
+              "fragment": {
+                "entry_point": "main",
+                "source": "ui_shader_ui_quad_glsl300es_fragment"
+              },
+              "vertex": {
+                "entry_point": "main",
+                "source": "ui_shader_ui_quad_glsl300es_vertex"
+              }
+            },
+            "storage_buffers": [],
+            "threads": {},
+            "uniform_blocks": [
+              {
+                "binding": 0,
+                "gl_uniforms": [
+                  {
+                    "array_count": 1,
+                    "name": "ui_quad_vs_params",
+                    "type": "vec4"
+                  }
+                ],
+                "members": [
+                  {
+                    "array_count": 1,
+                    "name": "value",
+                    "offset": 0,
+                    "type": "vec4"
+                  }
+                ],
+                "name": "ui_quad_vs_params",
+                "size": 16,
+                "slot": 0,
+                "stage": "vertex"
+              }
+            ]
+          },
+          "glsl410": {
+            "attributes": [
+              {
+                "format": "float2",
+                "name": "position",
+                "semantic": {
+                  "index": 0,
+                  "name": "TEXCOORD"
+                },
+                "slot": 0
+              },
+              {
+                "format": "float2",
+                "name": "uv0",
+                "semantic": {
+                  "index": 1,
+                  "name": "TEXCOORD"
+                },
+                "slot": 1
+              },
+              {
+                "format": "float4",
+                "name": "color0",
+                "semantic": {
+                  "index": 2,
+                  "name": "TEXCOORD"
+                },
+                "slot": 2
+              },
+              {
+                "format": "float4",
+                "name": "params0",
+                "semantic": {
+                  "index": 3,
+                  "name": "TEXCOORD"
+                },
+                "slot": 3
+              },
+              {
+                "format": "float4",
+                "name": "shape0",
+                "semantic": {
+                  "index": 4,
+                  "name": "TEXCOORD"
+                },
+                "slot": 4
+              },
+              {
+                "format": "float4",
+                "name": "radii0",
+                "semantic": {
+                  "index": 5,
+                  "name": "TEXCOORD"
+                },
+                "slot": 5
+              }
+            ],
+            "image_sampler_pairs": [],
+            "images": [],
+            "samplers": [],
+            "stages": {
+              "fragment": {
+                "entry_point": "main",
+                "source": "ui_shader_ui_quad_glsl410_fragment"
+              },
+              "vertex": {
+                "entry_point": "main",
+                "source": "ui_shader_ui_quad_glsl410_vertex"
+              }
+            },
+            "storage_buffers": [],
+            "threads": {},
+            "uniform_blocks": [
+              {
+                "binding": 0,
+                "gl_uniforms": [
+                  {
+                    "array_count": 1,
+                    "name": "ui_quad_vs_params",
+                    "type": "vec4"
+                  }
+                ],
+                "members": [
+                  {
+                    "array_count": 1,
+                    "name": "value",
+                    "offset": 0,
+                    "type": "vec4"
+                  }
+                ],
+                "name": "ui_quad_vs_params",
+                "size": 16,
+                "slot": 0,
+                "stage": "vertex"
+              }
+            ]
+          },
+          "hlsl5": {
+            "attributes": [
+              {
+                "format": "float2",
+                "name": "position",
+                "semantic": {
+                  "index": 0,
+                  "name": "TEXCOORD"
+                },
+                "slot": 0
+              },
+              {
+                "format": "float2",
+                "name": "uv0",
+                "semantic": {
+                  "index": 1,
+                  "name": "TEXCOORD"
+                },
+                "slot": 1
+              },
+              {
+                "format": "float4",
+                "name": "color0",
+                "semantic": {
+                  "index": 2,
+                  "name": "TEXCOORD"
+                },
+                "slot": 2
+              },
+              {
+                "format": "float4",
+                "name": "params0",
+                "semantic": {
+                  "index": 3,
+                  "name": "TEXCOORD"
+                },
+                "slot": 3
+              },
+              {
+                "format": "float4",
+                "name": "shape0",
+                "semantic": {
+                  "index": 4,
+                  "name": "TEXCOORD"
+                },
+                "slot": 4
+              },
+              {
+                "format": "float4",
+                "name": "radii0",
+                "semantic": {
+                  "index": 5,
+                  "name": "TEXCOORD"
+                },
+                "slot": 5
+              }
+            ],
+            "image_sampler_pairs": [],
+            "images": [],
+            "samplers": [],
+            "stages": {
+              "fragment": {
+                "entry_point": "main",
+                "source": "ui_shader_ui_quad_hlsl5_fragment"
+              },
+              "vertex": {
+                "entry_point": "main",
+                "source": "ui_shader_ui_quad_hlsl5_vertex"
+              }
+            },
+            "storage_buffers": [],
+            "threads": {},
+            "uniform_blocks": [
+              {
+                "binding": 0,
+                "gl_uniforms": [],
+                "members": [
+                  {
+                    "array_count": 1,
+                    "name": "value",
+                    "offset": 0,
+                    "type": "vec4"
+                  }
+                ],
+                "name": "ui_quad_vs_params",
+                "size": 16,
+                "slot": 0,
+                "stage": "vertex"
+              }
+            ]
+          },
+          "metal_ios": {
+            "attributes": [
+              {
+                "format": "float2",
+                "name": "position",
+                "semantic": {
+                  "index": 0,
+                  "name": "TEXCOORD"
+                },
+                "slot": 0
+              },
+              {
+                "format": "float2",
+                "name": "uv0",
+                "semantic": {
+                  "index": 1,
+                  "name": "TEXCOORD"
+                },
+                "slot": 1
+              },
+              {
+                "format": "float4",
+                "name": "color0",
+                "semantic": {
+                  "index": 2,
+                  "name": "TEXCOORD"
+                },
+                "slot": 2
+              },
+              {
+                "format": "float4",
+                "name": "params0",
+                "semantic": {
+                  "index": 3,
+                  "name": "TEXCOORD"
+                },
+                "slot": 3
+              },
+              {
+                "format": "float4",
+                "name": "shape0",
+                "semantic": {
+                  "index": 4,
+                  "name": "TEXCOORD"
+                },
+                "slot": 4
+              },
+              {
+                "format": "float4",
+                "name": "radii0",
+                "semantic": {
+                  "index": 5,
+                  "name": "TEXCOORD"
+                },
+                "slot": 5
+              }
+            ],
+            "image_sampler_pairs": [],
+            "images": [],
+            "samplers": [],
+            "stages": {
+              "fragment": {
+                "entry_point": "main0",
+                "source": "ui_shader_ui_quad_metal_ios_fragment"
+              },
+              "vertex": {
+                "entry_point": "main0",
+                "source": "ui_shader_ui_quad_metal_ios_vertex"
+              }
+            },
+            "storage_buffers": [],
+            "threads": {},
+            "uniform_blocks": [
+              {
+                "binding": 0,
+                "gl_uniforms": [],
+                "members": [
+                  {
+                    "array_count": 1,
+                    "name": "value",
+                    "offset": 0,
+                    "type": "vec4"
+                  }
+                ],
+                "name": "ui_quad_vs_params",
+                "size": 16,
+                "slot": 0,
+                "stage": "vertex"
+              }
+            ]
+          },
+          "metal_macos": {
+            "attributes": [
+              {
+                "format": "float2",
+                "name": "position",
+                "semantic": {
+                  "index": 0,
+                  "name": "TEXCOORD"
+                },
+                "slot": 0
+              },
+              {
+                "format": "float2",
+                "name": "uv0",
+                "semantic": {
+                  "index": 1,
+                  "name": "TEXCOORD"
+                },
+                "slot": 1
+              },
+              {
+                "format": "float4",
+                "name": "color0",
+                "semantic": {
+                  "index": 2,
+                  "name": "TEXCOORD"
+                },
+                "slot": 2
+              },
+              {
+                "format": "float4",
+                "name": "params0",
+                "semantic": {
+                  "index": 3,
+                  "name": "TEXCOORD"
+                },
+                "slot": 3
+              },
+              {
+                "format": "float4",
+                "name": "shape0",
+                "semantic": {
+                  "index": 4,
+                  "name": "TEXCOORD"
+                },
+                "slot": 4
+              },
+              {
+                "format": "float4",
+                "name": "radii0",
+                "semantic": {
+                  "index": 5,
+                  "name": "TEXCOORD"
+                },
+                "slot": 5
+              }
+            ],
+            "image_sampler_pairs": [],
+            "images": [],
+            "samplers": [],
+            "stages": {
+              "fragment": {
+                "entry_point": "main0",
+                "source": "ui_shader_ui_quad_metal_macos_fragment"
+              },
+              "vertex": {
+                "entry_point": "main0",
+                "source": "ui_shader_ui_quad_metal_macos_vertex"
+              }
+            },
+            "storage_buffers": [],
+            "threads": {},
+            "uniform_blocks": [
+              {
+                "binding": 0,
+                "gl_uniforms": [],
+                "members": [
+                  {
+                    "array_count": 1,
+                    "name": "value",
+                    "offset": 0,
+                    "type": "vec4"
+                  }
+                ],
+                "name": "ui_quad_vs_params",
                 "size": 16,
                 "slot": 0,
                 "stage": "vertex"

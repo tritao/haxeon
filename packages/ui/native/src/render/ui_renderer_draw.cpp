@@ -14,12 +14,6 @@ using namespace ui_renderer_detail;
 
 namespace {
 
-struct BoxShadowUniforms {
-    std::array<float, 4> value[4];
-};
-
-static_assert(sizeof(BoxShadowUniforms) == sizeof(float) * 16);
-
 struct SolidMesh {
     std::vector<SolidVertex> vertices;
     std::vector<uint32_t> indices;
@@ -209,6 +203,21 @@ void append_path_range(PathMesh &mesh, const PreparedPathData &path, uint32_t of
                                     {base + index, base + index + 1, base + index + 2});
         }
     }
+}
+
+/* A paint ui_quad draws: one solid color, no image or gradient, its fringe covered as path.glsl covers it. */
+bool quad_paint(const PreparedPathOperation &operation) {
+    const auto &paint = operation.paint;
+    return operation.kind != PreparedPathKind::Triangles && !paint.image_token &&
+        paint.kind == PreparedPaintKind::Solid && paint.inner_color.r == paint.outer_color.r &&
+        paint.inner_color.g == paint.outer_color.g && paint.inner_color.b == paint.outer_color.b &&
+        paint.inner_color.a == paint.outer_color.a;
+}
+
+/* A fill-mode ui_quad vertex: `color` premultiplied, fringe coverage `uv` scaled by `multiplier`. */
+QuadVertex quad_fill_vertex(float x, float y, float u, float v, const std::array<float, 4> &color,
+                            float multiplier) {
+    return {x, y, u, v, color, {multiplier, 0.0f, -1.0f, 0.0f}, {}, {}};
 }
 
 PathMesh make_paint_mesh(const PreparedPathData &path, const PreparedPathOperation &operation,
@@ -459,6 +468,16 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
     const PathMesh mesh = make_paint_mesh(path, operation, transform);
     if (mesh.indices.empty())
         return fail(*state_, "empty prepared path");
+    if (quad_paint(operation)) {
+        // The path shader's solid paint is its color under the fringe coverage, which ui_quad computes the same way.
+        std::vector<QuadVertex> vertices;
+        vertices.reserve(mesh.vertices.size());
+        for (const auto &vertex : mesh.vertices)
+            vertices.push_back(quad_fill_vertex(vertex.x, vertex.y, vertex.u, vertex.v, paint.inner_color,
+                                                paint.coverage[1]));
+        return draw_mesh(*state_, state_->ui_quad_pipeline, vertices, mesh.indices, nullptr, 0, {}, {},
+                         state_->solid_vertices);
+    }
     return draw_mesh(*state_, state_->path_pipeline, mesh.vertices, mesh.indices, &paint,
                      sizeof(paint), paint_image, paint_sampler, state_->solid_vertices);
 }
@@ -466,8 +485,8 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
 bool UiRendererImpl::drawRectBorder(float x, float y, float width, float height,
                                     const float transform[6], float opacity,
                                     const RectBorderDescriptor &border) {
-    if (!state_->in_pass || !transform || !std::isfinite(opacity) || opacity < 0.0f || opacity > 1.0f ||
-        !valid_rect_border(x, y, width, height, border.width, border.color.data()) ||
+    if ((!state_->in_pass && !state_->preparing) || !transform || !std::isfinite(opacity) || opacity < 0.0f ||
+        opacity > 1.0f || !valid_rect_border(x, y, width, height, border.width, border.color.data()) ||
         !std::all_of(transform, transform + 6, [](float value) { return std::isfinite(value); }))
         return fail(*state_, "invalid rectangular border draw");
 
@@ -530,17 +549,24 @@ bool UiRendererImpl::drawRectBorder(float x, float y, float width, float height,
         std::max(1.0f, std::floor(border.width * std::abs(transform[3]) + 0.5f)));
     const float inner_left = left + edge_x, inner_right = right - edge_x;
     const float inner_top = top + edge_y, inner_bottom = bottom - edge_y;
-    const std::array<SolidVertex, 8> vertices{{{left, top}, {right, top}, {right, bottom}, {left, bottom},
-                                               {inner_left, inner_top}, {inner_right, inner_top},
-                                               {inner_right, inner_bottom}, {inner_left, inner_bottom}}};
-    // One nonoverlapping ring: translucent corners are shaded exactly once.
-    static constexpr std::array<uint32_t, 24> ring{0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
-                                                   2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7};
     const float alpha = border.color[3] * opacity;
     const std::array<float, 4> color{border.color[0] * alpha, border.color[1] * alpha,
                                    border.color[2] * alpha, alpha};
-    return draw_mesh(*state_, state_->solid_pipeline, vertices, ring,
-                     color.data(), sizeof(color), {}, {}, state_->solid_vertices);
+    // Fully covered: the fringe coordinate's center at full depth, so ui_quad paints the color as it is.
+    const auto corner = [&](float px, float py) { return quad_fill_vertex(px, py, 0.5f, 1.0f, color, 1.0f); };
+    const std::array<QuadVertex, 8> vertices{corner(left, top), corner(right, top), corner(right, bottom),
+                                             corner(left, bottom), corner(inner_left, inner_top),
+                                             corner(inner_right, inner_top), corner(inner_right, inner_bottom),
+                                             corner(inner_left, inner_bottom)};
+    // One nonoverlapping ring: translucent corners are shaded exactly once.
+    static constexpr std::array<uint32_t, 24> ring{0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
+                                                   2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7};
+    if (!draw_mesh(*state_, state_->ui_quad_pipeline, vertices, ring, nullptr, 0, {}, {}, state_->solid_vertices))
+        return false;
+    // Kept, the ring's inside is a hole: what it leaves as it is, which batching may draw across.
+    if (state_->preparing && !state_->preparing->empty() && inner_right > inner_left && inner_bottom > inner_top)
+        state_->preparing->back().hole = {inner_left, inner_top, inner_right, inner_bottom};
+    return true;
 }
 
 bool UiRendererImpl::drawImage(const PreparedTexture &image, float x, float y, float width,
@@ -567,7 +593,7 @@ bool UiRendererImpl::drawImage(const PreparedTexture &image, float x, float y, f
 bool UiRendererImpl::drawBoxShadow(float x, float y, float width, float height,
                                    const float transform[6], float opacity,
                                    const BoxShadowDescriptor &shadow) {
-    if (!state_->in_pass || !transform || !std::isfinite(opacity) || opacity < 0.0f ||
+    if ((!state_->in_pass && !state_->preparing) || !transform || !std::isfinite(opacity) || opacity < 0.0f ||
         opacity > 1.0f || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) ||
         !std::isfinite(height) || width <= 0.0f || height <= 0.0f)
         return fail(*state_, "invalid box-shadow geometry");
@@ -604,20 +630,19 @@ bool UiRendererImpl::drawBoxShadow(float x, float y, float width, float height,
     if (!std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) ||
         !std::isfinite(bottom))
         return fail(*state_, "box-shadow bounds overflow");
-    const auto point = [transform](float px, float py) {
-        return TextureVertex{px * transform[0] + py * transform[2] + transform[4],
-                             px * transform[1] + py * transform[3] + transform[5], px, py};
+    // Shadow mode: uv is the position before the transform, in the frame of the casting box `shape`.
+    const std::array<float, 4> color{shadow.color[0], shadow.color[1], shadow.color[2], shadow.color[3] * opacity};
+    const std::array<float, 4> params{shadow.offset_x, shadow.offset_y, shadow.blur_sigma, shadow.spread};
+    const std::array<float, 4> shape{x, y, width, height};
+    const auto point = [&](float px, float py) {
+        return QuadVertex{px * transform[0] + py * transform[2] + transform[4],
+                          px * transform[1] + py * transform[3] + transform[5], px, py, color, params, shape,
+                          shadow.radii};
     };
-    const std::array<TextureVertex, 4> vertices{point(left, top), point(right, top),
-                                                point(right, bottom), point(left, bottom)};
-    BoxShadowUniforms uniforms{};
-    uniforms.value[0] = {x, y, width, height};
-    uniforms.value[1] = {shadow.offset_x, shadow.offset_y, shadow.blur_sigma, shadow.spread};
-    uniforms.value[2] = shadow.radii;
-    uniforms.value[3] = {shadow.color[0], shadow.color[1], shadow.color[2],
-                         shadow.color[3] * opacity};
-    return draw_mesh(*state_, state_->box_shadow_pipeline, vertices, kQuadIndices, &uniforms,
-                     sizeof(uniforms), {}, {}, state_->composite_vertices);
+    const std::array<QuadVertex, 4> vertices{point(left, top), point(right, top),
+                                             point(right, bottom), point(left, bottom)};
+    return draw_mesh(*state_, state_->ui_quad_pipeline, vertices, kQuadIndices, nullptr, 0, {}, {},
+                     state_->solid_vertices);
 }
 
 } // namespace nkui

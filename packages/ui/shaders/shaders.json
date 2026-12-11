@@ -26,6 +26,12 @@
       ]
     },
     {
+      "file": "ui_quad.glsl",
+      "programs": [
+        "ui_quad"
+      ]
+    },
+    {
       "file": "path.glsl",
       "programs": [
         "path"
@@ -51,7 +57,6 @@
         "effect",
         "blur",
         "drop_shadow",
-        "box_shadow",
         "mask"
       ]
     },

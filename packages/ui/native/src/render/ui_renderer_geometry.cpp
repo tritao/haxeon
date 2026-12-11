@@ -18,7 +18,8 @@ bool same_draw_mesh(const UiRendererImpl::State::DrawMesh &a, const UiRendererIm
         a.vertex_page == b.vertex_page && a.index_page == b.index_page && a.vertex_offset == b.vertex_offset &&
         a.index_offset == b.index_offset && a.stride == b.stride && a.count == b.count && a.indices == b.indices &&
         a.vertex_block == b.vertex_block && a.fragment_block == b.fragment_block && a.placed == b.placed &&
-        a.scissor == b.scissor && a.shift == b.shift && a.identity == b.identity && a.generic == b.generic;
+        a.scissor == b.scissor && a.shift == b.shift && a.identity == b.identity && a.generic == b.generic &&
+        a.vertex_count == b.vertex_count && a.movable == b.movable && a.bounds == b.bounds && a.hole == b.hole;
 }
 
 bool same_kept(const UiRendererImpl::State::KeptRun &a, const UiRendererImpl::State::KeptRun &b) {
@@ -28,6 +29,118 @@ bool same_kept(const UiRendererImpl::State::KeptRun &a, const UiRendererImpl::St
     return true;
 }
 
+/* Whether `command` is drawn from a kept mesh when it can be: a retained node's path or glyphs, or a primitive drawn
+   from its parameters alone (a box shadow, a rectangular border), which are its content. */
+bool keeps_mesh(const RenderCommand &command) {
+    switch (command.kind) {
+    case RenderCommandKind::BoxShadow:
+    case RenderCommandKind::RectBorder: return true;
+    case RenderCommandKind::Path:
+    case RenderCommandKind::StrokePath:
+    case RenderCommandKind::GlyphBatch: return command.retained_node_id && command.content_generation;
+    default: return false;
+    }
+}
+
+/* A parametric primitive's content generation: its parameters, bit for bit (placement is in the key beside it). */
+uint64_t parameters_generation(const RenderCommand &command) {
+    uint64_t hash = UINT64_C(1469598103934665603) ^ command.content_generation;
+    const auto mix = [&](float value) { hash = (hash ^ std::bit_cast<uint32_t>(value)) * UINT64_C(1099511628211); };
+    if (command.kind == RenderCommandKind::BoxShadow) {
+        const auto &shadow = command.box_shadow;
+        for (const float value : {shadow.offset_x, shadow.offset_y, shadow.blur_sigma, shadow.spread}) mix(value);
+        for (const float value : shadow.radii) mix(value);
+        for (const float value : shadow.color) mix(value);
+    } else {
+        mix(command.rect_border.width);
+        for (const float value : command.rect_border.color) mix(value);
+    }
+    return hash | 1;
+}
+
+/* Whether what a pipeline paints follows its vertices' positions alone (not the position before placement, as a path's
+   paint does), so a copy of a mesh's vertices moved by whole pixels draws the mesh moved. */
+bool movable_pipeline(const UiRendererImpl::State &state, nkgpu_pipeline pipeline) {
+    for (const auto movable : {state.ui_quad_pipeline, state.alpha_glyph_pipeline, state.sdf_glyph_pipeline,
+                               state.color_glyph_pipeline, state.solid_pipeline, state.fill_stencil_pipeline,
+                               state.fill_stencil_even_odd_pipeline, state.fill_cover_pipeline})
+        if (movable.id == pipeline.id) return true;
+    return false;
+}
+
+using Pixels = std::array<int32_t, 4>;
+using Area = UiRendererImpl::State::Area;
+
+int32_t pixel(double value) {
+    return static_cast<int32_t>(std::clamp(value, -1073741824.0, 1073741824.0));
+}
+bool empty(const Pixels &rect) { return rect[2] <= rect[0] || rect[3] <= rect[1]; }
+Pixels intersect(const Pixels &a, const Pixels &b) {
+    return {std::max(a[0], b[0]), std::max(a[1], b[1]), std::min(a[2], b[2]), std::min(a[3], b[3])};
+}
+bool contains(const Pixels &outer, const Pixels &inner) {
+    return inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3];
+}
+/* The pixels whose centers a rectangle can cover: every fragment it can make is inside. */
+Pixels covering(const std::array<float, 4> &rect, const std::array<float, 2> &shift) {
+    return {pixel(std::floor(double(rect[0]) + shift[0])), pixel(std::floor(double(rect[1]) + shift[1])),
+            pixel(std::ceil(double(rect[2]) + shift[0])), pixel(std::ceil(double(rect[3]) + shift[1]))};
+}
+/* The pixels a rectangle holds whole: none of their centers is on or beyond its edges. */
+Pixels within(const std::array<float, 4> &rect, const std::array<float, 2> &shift) {
+    return {pixel(std::ceil(double(rect[0]) + shift[0])), pixel(std::ceil(double(rect[1]) + shift[1])),
+            pixel(std::floor(double(rect[2]) + shift[0])), pixel(std::floor(double(rect[3]) + shift[1]))};
+}
+/* What a scissor lets through of a target, as pixels. */
+Pixels scissor_pixels(const std::array<int32_t, 5> &scissor, const Pixels &target) {
+    if (!scissor[0]) return target;
+    return intersect(target, {scissor[1], scissor[2], scissor[1] + scissor[3], scissor[2] + scissor[4]});
+}
+/* Whether two draws can paint a pixel in common; conservative, so false means they cannot. */
+bool overlaps(const Area &a, const Area &b) {
+    const auto common = intersect(a.rect, b.rect);
+    if (empty(common)) return false;
+    return !(!empty(a.hole) && contains(a.hole, common)) && !(!empty(b.hole) && contains(b.hole, common));
+}
+
+/* Where a command drawn directly can paint: its scissor, within the rectangle its kind is known to stay in. */
+Area command_area(const RenderCommand &command, const std::array<float, 2> &offset, const Pixels &target) {
+    Area area{target, {}};
+    if (command.has_scissor) {
+        std::array<int32_t, 5> scissor{};
+        if (scissor_rect(true, command.scissor_x, command.scissor_y, command.scissor_width, command.scissor_height,
+                         scissor))
+            area.rect = scissor_pixels(scissor, target);
+    }
+    float left = command.x, top = command.y, right = command.x + command.width, bottom = command.y + command.height;
+    switch (command.kind) {
+    case RenderCommandKind::Image:
+    case RenderCommandKind::CompositeTarget:
+    case RenderCommandKind::RectBorder: break;
+    case RenderCommandKind::BoxShadow: {
+        const auto &shadow = command.box_shadow;
+        const float reach = std::abs(shadow.spread) + 3.0f * shadow.blur_sigma;
+        left = std::min(left, left + shadow.offset_x) - reach; top = std::min(top, top + shadow.offset_y) - reach;
+        right = std::max(right, right + shadow.offset_x) + reach;
+        bottom = std::max(bottom, bottom + shadow.offset_y) + reach;
+        break;
+    }
+    default: return area;
+    }
+    const auto transform = placed_transform(command, offset);
+    double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+    for (const auto &[px, py] : {std::pair{left, top}, {right, top}, {right, bottom}, {left, bottom}}) {
+        const double x = double(px) * transform[0] + double(py) * transform[2] + transform[4];
+        const double y = double(px) * transform[1] + double(py) * transform[3] + transform[5];
+        x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y);
+    }
+    if (!std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1)) return area;
+    // A pixel of margin: antialiasing and filtering reach that far beyond the rectangle.
+    area.rect = intersect(area.rect, {pixel(std::floor(x0) - 1), pixel(std::floor(y0) - 1), pixel(std::ceil(x1) + 1),
+                                      pixel(std::ceil(y1) + 1)});
+    return area;
+}
+
 /* Draws a batch: its bindings and uniforms once, a placed one's moved by its shift, and its indices in one draw. */
 bool draw_batch(UiRendererImpl::State &state, const UiRendererImpl::State::Batch &batch) {
     const auto &head = batch.head;
@@ -35,16 +148,28 @@ bool draw_batch(UiRendererImpl::State &state, const UiRendererImpl::State::Batch
     if (!emit_scissor(state, static_cast<uint32_t>(head.scissor[0]), head.scissor[1], head.scissor[2], head.scissor[3],
                       head.scissor[4]))
         return false;
+    nkgpu_buffer vertex_buffer = geometry.page_buffer(head.vertex_page);
+    uint32_t vertex_offset = head.vertex_offset;
     nkgpu_buffer index_buffer = geometry.page_buffer(head.index_page);
     uint32_t index_offset = head.index_offset;
     if (!batch.streamed.empty()) {
+        // Both reserved before either is written, as a streamed mesh is.
         const uint64_t index_bytes = uint64_t{batch.streamed.size()} * sizeof(uint32_t);
-        if (index_bytes > UINT32_MAX) return fail(state, "UI mesh batch exceeds the GPU address range");
-        if (!reserve_stream(state, state.indices, static_cast<uint32_t>(index_bytes), index_buffer) ||
+        const uint64_t vertex_bytes = batch.streamed_vertices.size();
+        if (index_bytes > UINT32_MAX || vertex_bytes > UINT32_MAX)
+            return fail(state, "UI mesh batch exceeds the GPU address range");
+        if ((vertex_bytes &&
+             !reserve_stream(state, state.solid_vertices, static_cast<uint32_t>(vertex_bytes), vertex_buffer)) ||
+            !reserve_stream(state, state.indices, static_cast<uint32_t>(index_bytes), index_buffer))
+            return false;
+        if ((vertex_bytes &&
+             !gpu_result(state, nkgpu_buffer_append(state.renderer, vertex_buffer, batch.streamed_vertices.data(),
+                                                    static_cast<uint32_t>(vertex_bytes), &vertex_offset))) ||
             !gpu_result(state, nkgpu_buffer_append(state.renderer, index_buffer,
                                                    reinterpret_cast<const uint8_t *>(batch.streamed.data()),
                                                    static_cast<uint32_t>(index_bytes), &index_offset)))
             return false;
+        state.stats.transient_bytes += vertex_bytes + index_bytes;
     }
     const auto &vertex_uniforms = geometry.block(head.vertex_block);
     const uint8_t *vertex_data = vertex_uniforms.data();
@@ -55,8 +180,7 @@ bool draw_batch(UiRendererImpl::State &state, const UiRendererImpl::State::Batch
         vertex_data = placed.data();
     }
     const auto &fragment_uniforms = geometry.block(head.fragment_block);
-    if (!emit_pipeline(state, head.pipeline) ||
-        !emit_vertex_buffer(state, 0, geometry.page_buffer(head.vertex_page), head.vertex_offset) ||
+    if (!emit_pipeline(state, head.pipeline) || !emit_vertex_buffer(state, 0, vertex_buffer, vertex_offset) ||
         !emit_index_buffer(state, index_buffer, index_offset) || (head.image.id && !emit_image(state, 0, head.image)) ||
         (head.sampler.id && !emit_sampler(state, 0, head.sampler)) ||
         !emit_uniforms(state, 0, vertex_data, static_cast<uint32_t>(vertex_uniforms.size())) ||
@@ -107,13 +231,14 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
     bool ready = true;
     const auto prepare = [&](const RenderCommand &command, const std::array<float, 2> &offset, int pass_width,
                              int pass_height, std::array<float, 2> &shift) -> RetainedGeometry::Entry * {
-        if (!command.retained_node_id || !command.content_generation ||
-            (command.kind != RenderCommandKind::Path && command.kind != RenderCommandKind::StrokePath &&
-             command.kind != RenderCommandKind::GlyphBatch)) return nullptr;
+        if (!keeps_mesh(command)) return nullptr;
+        const bool parametric = command.kind == RenderCommandKind::BoxShadow ||
+            command.kind == RenderCommandKind::RectBorder;
         // A run's command points at what it draws; another's is bound by resource.
         PreparedPathRef run_path{};
         const PreparedPathRef *path = nullptr;
-        if (command.kind != RenderCommandKind::GlyphBatch) {
+        if (parametric) {
+        } else if (command.kind != RenderCommandKind::GlyphBatch) {
             if (command.prepared) {
                 run_path = {&static_cast<const PreparedPath *>(command.prepared)->data(), 0};
                 path = &run_path;
@@ -122,9 +247,10 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
         const auto *glyphs = command.kind == RenderCommandKind::GlyphBatch
             ? (command.prepared ? static_cast<const PreparedGlyphs *>(command.prepared) : resources.text(command.resource))
             : nullptr;
-        if ((path && !path->path->textures().empty()) || (!path && !glyphs)) return nullptr;
+        if ((path && !path->path->textures().empty()) || (!parametric && !path && !glyphs)) return nullptr;
         GeometryKey key;
-        key.generation = command.content_generation; key.kind = static_cast<uint32_t>(command.kind);
+        key.generation = parametric ? parameters_generation(command) : command.content_generation;
+        key.kind = static_cast<uint32_t>(command.kind);
         key.width = pass_width; key.height = pass_height;
         const auto placement = kept_placement(command, offset);
         shift = placement.shift;
@@ -138,8 +264,15 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
         std::vector<GeometryMesh> meshes;
         state_->preparing = &meshes; state_->prepare_width = pass_width; state_->prepare_height = pass_height;
         state_->prepare_atlas = {};
-        const bool made = path ? drawPath(*path->path, path->operation_index, local.data(), command.opacity) :
-            drawGlyphs(*glyphs, local.data(), command.x, command.y, command.opacity);
+        const bool made =
+            command.kind == RenderCommandKind::BoxShadow ?
+                drawBoxShadow(command.x, command.y, command.width, command.height, local.data(), command.opacity,
+                              command.box_shadow) :
+            command.kind == RenderCommandKind::RectBorder ?
+                drawRectBorder(command.x, command.y, command.width, command.height, local.data(), command.opacity,
+                               command.rect_border) :
+            path ? drawPath(*path->path, path->operation_index, local.data(), command.opacity) :
+                   drawGlyphs(*glyphs, local.data(), command.x, command.y, command.opacity);
         state_->preparing = nullptr; state_->prepare_atlas = {};
         if (!made) { ready = false; return nullptr; }
         if (entry) {
@@ -183,6 +316,10 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             draw.index_offset = mesh.indices.offset;
             draw.stride = mesh.stride;
             draw.count = mesh.count;
+            draw.vertex_count = mesh.stride ? mesh.vertices.size / mesh.stride : 0;
+            draw.movable = movable_pipeline(*state_, mesh.pipeline);
+            draw.bounds = mesh.bounds;
+            draw.hole = mesh.hole;
             draw.indices = reinterpret_cast<const uint32_t *>(geometry.data(mesh.indices));
             draw.vertex_block = mesh.vertex_block;
             draw.fragment_block = mesh.fragment_block;
@@ -268,115 +405,262 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             out.atlas_epoch = state_->atlas_epoch;
         }
 
-        // The batch being gathered: the meshes joining it, with their vertices' place after its first's.
-        bool gathering = false;
-        DrawMesh head;
-        auto &links = state_->batch_links;
-        std::vector<uint64_t> &identities = state_->batch_identities;
-        links.clear();
-        auto &members = state_->batch_members;
-        members.clear();
-        // What a mesh's own draw would emit: its scissor, bindings, and uniforms with its shift written in.
-        const auto emitted = [&](const DrawMesh &mesh, std::vector<uint8_t> &uniforms) {
-            uniforms = geometry.block(mesh.vertex_block);
-            if (mesh.placed && uniforms.size() >= 4 * sizeof(float))
-                std::memcpy(uniforms.data() + 2 * sizeof(float), mesh.shift.data(), 2 * sizeof(float));
-            const auto &fragment = geometry.block(mesh.fragment_block);
-            uniforms.insert(uniforms.end(), fragment.begin(), fragment.end());
+        // The pass's steps as gathered (ADR 0010, section 6): commands drawn directly, and batches a mesh joins when
+        // it draws as their members do and nothing between them and it can paint where it can.
+        const Pixels target{0, 0, pass_width, pass_height};
+        auto &gathered = state_->gathered;
+        std::size_t steps = 0;
+        uint32_t order = 0;
+        const auto step = [&](bool batch) -> State::Gathered & {
+            if (steps == gathered.size()) gathered.emplace_back();
+            auto &next = gathered[steps++];
+            next.batch = batch; next.command = nullptr; next.copied = false; next.copy_bytes = 0;
+            next.members.clear(); next.areas.clear();
+            next.bounds = {0, 0, 0, 0};
+            return next;
         };
-        const auto close = [&]() {
-            if (!gathering) return true;
-            gathering = false;
-            // Under verification each mesh of a batch must draw as its own draw would.
-            if (verify && members.size() > 1) {
-                std::vector<uint8_t> first, other;
-                emitted(members.front(), first);
-                for (const auto &member : members) {
-                    emitted(member, other);
-                    if (member.pipeline.id != head.pipeline.id || member.sampler.id != head.sampler.id ||
-                        member.image.id != head.image.id || member.vertex_page != head.vertex_page ||
-                        member.stride != head.stride || member.scissor != head.scissor || other != first)
-                        return fail(*state_, "a batch joins meshes that draw differently");
-                }
-            }
-            members.clear();
-            Batch batch;
-            batch.head = head;
-            if (links.size() == 1) {
-                batch.count = links.front().count;
-            } else {
-                identities.clear();
-                uint64_t hash = UINT64_C(1469598103934665603);
-                uint64_t total = 0;
-                for (const auto &link : links) {
-                    identities.push_back(link.identity);
-                    hash = (hash ^ link.identity) * UINT64_C(1099511628211);
-                    total += link.count;
-                }
-                if (total > UINT32_MAX / sizeof(uint32_t)) return fail(*state_, "UI mesh batch exceeds the GPU address range");
-                batch.count = static_cast<uint32_t>(total);
-                auto &built = state_->batch_indices;
-                const auto build = [&] {
-                    built.resize(total);
-                    uint32_t *at = built.data();
-                    for (const auto &link : links)
-                        for (uint32_t index = 0; index < link.count; ++index) *at++ = link.indices[index] + link.base;
-                };
-                auto found = state_->kept_batches.find(hash);
-                const bool seen = found != state_->kept_batches.end() && found->second.meshes == identities;
-                if (seen && found->second.stored) {
-                    if (verify) {
-                        build();
-                        if (std::memcmp(geometry.data(found->second.range), built.data(), total * sizeof(uint32_t)))
-                            return fail(*state_, "kept batch indices differ from the batch built afresh");
-                    }
-                } else {
-                    build();
-                    RetainedGeometry::Range range{};
-                    if (seen && geometry.keep_indices(built.data(), batch.count, range)) {
-                        found->second.range = range;
-                        found->second.stored = true;
-                    } else {
-                        // Seen first now, or no room: streamed this frame, kept if drawn again the next.
-                        if (found != state_->kept_batches.end() && !seen) {
-                            if (found->second.stored) geometry.release(found->second.range);
-                            found->second = {identities, {}, false, 0};
-                        } else if (found == state_->kept_batches.end())
-                            found = state_->kept_batches.emplace(hash, KeptBatch{identities, {}, false, 0}).first;
-                        batch.streamed = built;
-                    }
-                }
-                found->second.used = frame;
-                if (found->second.stored) {
-                    batch.head.index_page = found->second.range.page;
-                    batch.head.index_offset = found->second.range.offset;
-                }
-            }
-            links.clear();
-            out.steps.push_back({static_cast<uint32_t>(out.batches.size())});
-            out.batches.push_back(std::move(batch));
-            return true;
+        const auto paints = [](State::Gathered &into, const Area &area) {
+            into.bounds = into.areas.empty() ? area.rect :
+                Pixels{std::min(into.bounds[0], area.rect[0]), std::min(into.bounds[1], area.rect[1]),
+                       std::max(into.bounds[2], area.rect[2]), std::max(into.bounds[3], area.rect[3])};
+            into.areas.push_back(area);
         };
-        const auto add = [&](const DrawMesh &mesh) {
-            const bool joins = gathering && batching && mesh.pipeline.id == head.pipeline.id &&
-                mesh.sampler.id == head.sampler.id && mesh.image.id == head.image.id &&
-                mesh.vertex_page == head.vertex_page && mesh.stride == head.stride && mesh.stride &&
-                mesh.vertex_offset >= head.vertex_offset && (mesh.vertex_offset - head.vertex_offset) % mesh.stride == 0 &&
-                mesh.vertex_block == head.vertex_block && mesh.fragment_block == head.fragment_block &&
-                mesh.placed == head.placed && (!mesh.placed || mesh.shift == head.shift) && mesh.scissor == head.scissor;
-            if (!joins) {
-                if (!close()) return false;
-                gathering = true;
-                head = mesh;
+        // How far back a mesh looks for its batch, so gathering stays linear in the pass's draws.
+        constexpr std::size_t lookback = 32;
+        // Whether a mesh joins a batch only as a copy: moved by other whole pixels than the batch's first, or with
+        // vertices not a whole number of strides from the batch's in its page.
+        const auto apart = [](const State::Gathered &batch, const DrawMesh &mesh, const std::array<float, 2> &own) {
+            const auto &head = batch.head;
+            const uint32_t distance = mesh.vertex_offset > head.vertex_offset ? mesh.vertex_offset - head.vertex_offset
+                                                                              : head.vertex_offset - mesh.vertex_offset;
+            return own != batch.members.front().own || mesh.vertex_page != head.vertex_page ||
+                distance % head.stride != 0;
+        };
+        // A mesh drawn at its anchor's whole pixels `anchor` and its own beyond them `own`.
+        const auto add = [&](const DrawMesh &mesh, std::array<float, 2> anchor, std::array<float, 2> own) {
+            // A batch is drawn at one shift and copies a member moved by its own whole pixels only when the copy's
+            // positions are what the shader would have made: one sum, the member's own pixels or the anchor's alone.
+            if (!mesh.movable || (own != std::array<float, 2>{} && anchor != std::array<float, 2>{})) {
+                anchor = {anchor[0] + own[0], anchor[1] + own[1]};
+                own = {};
             }
-            links.push_back({mesh.identity, mesh.stride ? (mesh.vertex_offset - head.vertex_offset) / mesh.stride : 0,
-                             mesh.count, mesh.indices});
-            if (verify) members.push_back(mesh);
+            const std::array<float, 2> shift{anchor[0] + own[0], anchor[1] + own[1]};
+            // An unplaced mesh's positions are not in the target's pixels: it can reach all its scissor lets through.
+            const Pixels reach = mesh.placed ? intersect(covering(mesh.bounds, shift), target) : target;
+            const Pixels clip = scissor_pixels(mesh.scissor, target);
+            Area area{intersect(reach, clip), {}};
+            if (mesh.placed && mesh.hole[2] > mesh.hole[0] && mesh.hole[3] > mesh.hole[1])
+                area.hole = within(mesh.hole, shift);
+            // Clipped away, or wholly within its own hole: it paints nothing.
+            if (empty(area.rect) || (!empty(area.hole) && contains(area.hole, area.rect))) return true;
+            const uint32_t at = order++;
+            const auto joins = [&](const State::Gathered &batch) {
+                const auto &head = batch.head;
+                if (!batching || !batch.batch || mesh.pipeline.id != head.pipeline.id ||
+                    mesh.sampler.id != head.sampler.id || mesh.image.id != head.image.id || !mesh.stride ||
+                    mesh.stride != head.stride || mesh.vertex_block != head.vertex_block ||
+                    mesh.fragment_block != head.fragment_block || mesh.placed != head.placed ||
+                    (mesh.placed && anchor != batch.shift))
+                    return false;
+                // Another scissor joins when it lets through the same pixels of the mesh as the batch's does.
+                if (mesh.scissor != head.scissor && intersect(reach, clip) != intersect(reach, batch.clip))
+                    return false;
+                return !(batch.copied || apart(batch, mesh, own)) ||
+                    batch.copy_bytes + uint64_t{mesh.vertex_count} * mesh.stride <= RetainedGeometry::page_bytes;
+            };
+            // The latest batch it joins, unless a step after that batch can paint where it can.
+            State::Gathered *into = nullptr;
+            for (std::size_t index = steps; index > (steps > lookback ? steps - lookback : 0); --index) {
+                auto &candidate = gathered[index - 1];
+                if (joins(candidate)) { into = &candidate; break; }
+                if (empty(intersect(candidate.bounds, area.rect))) continue;
+                if (std::any_of(candidate.areas.begin(), candidate.areas.end(),
+                                [&](const Area &other) { return overlaps(other, area); }))
+                    break;
+            }
+            if (!into) {
+                into = &step(true);
+                into->head = mesh;
+                into->shift = anchor;
+                into->clip = clip;
+            } else if (into->copied || apart(*into, mesh, own)) {
+                if (!into->copied)
+                    for (const auto &member : into->members)
+                        into->copy_bytes += uint64_t{member.mesh.vertex_count} * member.mesh.stride;
+                into->copied = true;
+            }
+            if (into->copied) into->copy_bytes += uint64_t{mesh.vertex_count} * mesh.stride;
+            into->members.push_back({mesh, own, at});
+            paints(*into, area);
             return true;
         };
         const auto direct = [&](const RenderCommand &command, const std::array<float, 2> &offset, uint32_t at) {
-            if (!close()) return false;
-            out.steps.push_back({UINT32_MAX, &command, offset, at});
+            auto &next = step(false);
+            next.command = &command;
+            next.offset = offset;
+            next.command_index = at;
+            next.order = order++;
+            paints(next, command_area(command, offset, target));
+            return true;
+        };
+        // The gathered steps, in order: each batch's indices joined, over its members' vertices in place or over a
+        // copy moved by their own whole pixels; kept in pages once drawn the same two frames running, streamed before.
+        const auto finish = [&]() {
+            // Under verification nothing moved ahead of a draw it can paint over, and every member draws as its own
+            // draw would have.
+            if (verify) {
+                std::vector<std::pair<uint32_t, const Area *>> placed;
+                for (std::size_t index = 0; index < steps; ++index) {
+                    const auto &gathered_step = gathered[index];
+                    for (std::size_t member = 0; member < gathered_step.areas.size(); ++member)
+                        placed.emplace_back(
+                            gathered_step.batch ? gathered_step.members[member].order : gathered_step.order,
+                            &gathered_step.areas[member]);
+                }
+                for (std::size_t later = 0; later < placed.size(); ++later)
+                    for (std::size_t earlier = later + 1; earlier < placed.size(); ++earlier)
+                        if (placed[earlier].first < placed[later].first &&
+                            overlaps(*placed[earlier].second, *placed[later].second))
+                            return fail(*state_, "a batch moved a draw ahead of one it paints over");
+                for (std::size_t index = 0; index < steps; ++index) {
+                    const auto &batch = gathered[index];
+                    if (!batch.batch) continue;
+                    for (const auto &member : batch.members) {
+                        const auto &mesh = member.mesh;
+                        const auto shift = std::array<float, 2>{batch.shift[0] + member.own[0],
+                                                                batch.shift[1] + member.own[1]};
+                        const Pixels reach = mesh.placed ? intersect(covering(mesh.bounds, shift), target) : target;
+                        if (mesh.pipeline.id != batch.head.pipeline.id || mesh.sampler.id != batch.head.sampler.id ||
+                            mesh.image.id != batch.head.image.id || mesh.stride != batch.head.stride ||
+                            mesh.vertex_block != batch.head.vertex_block ||
+                            mesh.fragment_block != batch.head.fragment_block ||
+                            (!mesh.movable && member.own != std::array<float, 2>{}) ||
+                            intersect(reach, scissor_pixels(mesh.scissor, target)) != intersect(reach, batch.clip))
+                            return fail(*state_, "a batch joins meshes that draw differently");
+                    }
+                }
+            }
+            for (std::size_t index = 0; index < steps; ++index) {
+                auto &gathered_step = gathered[index];
+                if (!gathered_step.batch) {
+                    out.steps.push_back({UINT32_MAX, gathered_step.command, gathered_step.offset,
+                                         gathered_step.command_index});
+                    continue;
+                }
+                const auto &members = gathered_step.members;
+                const auto &first = members.front();
+                Batch batch;
+                batch.head = gathered_step.head;
+                // In place, the members share their own whole pixels, which the batch's shift takes on.
+                batch.head.shift = gathered_step.copied ? gathered_step.shift :
+                    std::array<float, 2>{gathered_step.shift[0] + first.own[0], gathered_step.shift[1] + first.own[1]};
+                if (members.size() == 1) {
+                    batch.count = first.mesh.count;
+                } else {
+                    const bool copied = gathered_step.copied;
+                    uint32_t base = UINT32_MAX;
+                    uint64_t total = 0, vertices = 0;
+                    auto &identities = state_->batch_identities;
+                    identities.clear();
+                    uint64_t hash = copied ? UINT64_C(0x9e3779b97f4a7c15) : UINT64_C(1469598103934665603);
+                    for (const auto &member : members) {
+                        identities.push_back(member.mesh.identity);
+                        if (copied)
+                            identities.push_back(uint64_t{std::bit_cast<uint32_t>(member.own[0])} << 32 |
+                                                 std::bit_cast<uint32_t>(member.own[1]));
+                        base = std::min(base, member.mesh.vertex_offset);
+                        total += member.mesh.count;
+                        vertices += member.mesh.vertex_count;
+                    }
+                    for (const auto identity : identities) hash = (hash ^ identity) * UINT64_C(1099511628211);
+                    if (total > UINT32_MAX / sizeof(uint32_t))
+                        return fail(*state_, "UI mesh batch exceeds the GPU address range");
+                    batch.count = static_cast<uint32_t>(total);
+                    const uint32_t stride = batch.head.stride;
+                    auto &built = state_->batch_indices;
+                    auto &copy = state_->batch_vertices;
+                    const auto build = [&] {
+                        built.resize(total);
+                        uint32_t *at = built.data();
+                        uint32_t next = 0;
+                        if (copied) copy.resize(vertices * stride);
+                        for (const auto &member : members) {
+                            const auto &mesh = member.mesh;
+                            const uint32_t rebase = copied ? next : (mesh.vertex_offset - base) / stride;
+                            for (uint32_t index = 0; index < mesh.count; ++index) *at++ = mesh.indices[index] + rebase;
+                            if (!copied) continue;
+                            // Each vertex's position moved by the member's own whole pixels; what else it carries
+                            // is the same, so it paints what the member paints, moved.
+                            uint8_t *into = copy.data() + std::size_t{next} * stride;
+                            const RetainedGeometry::Range range{mesh.vertex_page, mesh.vertex_offset,
+                                                                mesh.vertex_count * stride};
+                            std::memcpy(into, geometry.data(range), range.size);
+                            if (member.own != std::array<float, 2>{})
+                                for (uint32_t vertex = 0; vertex < mesh.vertex_count; ++vertex) {
+                                    float position[2];
+                                    std::memcpy(position, into + std::size_t{vertex} * stride, sizeof(position));
+                                    position[0] += member.own[0];
+                                    position[1] += member.own[1];
+                                    std::memcpy(into + std::size_t{vertex} * stride, position, sizeof(position));
+                                }
+                            next += mesh.vertex_count;
+                        }
+                    };
+                    auto found = state_->kept_batches.find(hash);
+                    const bool seen = found != state_->kept_batches.end() && found->second.copied == copied &&
+                        found->second.meshes == identities;
+                    if (seen && found->second.stored) {
+                        if (verify) {
+                            build();
+                            const auto &kept = found->second;
+                            if (std::memcmp(geometry.data(kept.range), built.data(), total * sizeof(uint32_t)) ||
+                                (copied && std::memcmp(geometry.data(kept.vertices), copy.data(), copy.size())))
+                                return fail(*state_, "kept batch indices differ from the batch built afresh");
+                        }
+                    } else {
+                        build();
+                        RetainedGeometry::Range range{}, kept_vertices{};
+                        bool stored = seen && geometry.keep_indices(built.data(), batch.count, range);
+                        if (stored && copied &&
+                            !geometry.keep_vertices(copy.data(), copy.size(), stride, kept_vertices)) {
+                            geometry.release(range);
+                            stored = false;
+                        }
+                        if (stored) {
+                            found->second.range = range;
+                            found->second.vertices = kept_vertices;
+                            found->second.stored = true;
+                        } else {
+                            // Seen first now, or no room: streamed this frame, kept if drawn again soon.
+                            if (found != state_->kept_batches.end() && !seen) {
+                                if (found->second.stored) {
+                                    geometry.release(found->second.range);
+                                    if (found->second.copied) geometry.release(found->second.vertices);
+                                }
+                                found->second = {identities, {}, {}, false, copied, 0};
+                            } else if (found == state_->kept_batches.end())
+                                found = state_->kept_batches
+                                            .emplace(hash, KeptBatch{identities, {}, {}, false, copied, 0})
+                                            .first;
+                            batch.streamed = built;
+                            if (copied) batch.streamed_vertices = copy;
+                        }
+                    }
+                    found->second.used = frame;
+                    if (found->second.stored) {
+                        batch.head.index_page = found->second.range.page;
+                        batch.head.index_offset = found->second.range.offset;
+                        if (copied) {
+                            batch.head.vertex_page = found->second.vertices.page;
+                            batch.head.vertex_offset = found->second.vertices.offset;
+                        } else
+                            batch.head.vertex_offset = base;
+                    } else if (!copied)
+                        batch.head.vertex_offset = base;
+                }
+                out.steps.push_back({static_cast<uint32_t>(out.batches.size())});
+                out.batches.push_back(std::move(batch));
+            }
             return true;
         };
         std::vector<DrawMesh> &scratch = state_->draw_scratch;
@@ -389,7 +673,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             scratch.clear();
             if (!entry || !draw_meshes(command, *entry, shift, scratch)) return direct(command, offset, at);
             for (const auto &mesh : scratch)
-                if (!add(mesh)) return false;
+                if (!add(mesh, {0.0f, 0.0f}, mesh.shift)) return false;
             return true;
         };
         static constexpr std::array<float, 2> none{0.0f, 0.0f};
@@ -411,9 +695,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                         if (!direct(run->commands[mesh.generic], offset, first + mesh.generic)) return false;
                         continue;
                     }
-                    DrawMesh placed = mesh;
-                    placed.shift = {whole[0] + mesh.shift[0], whole[1] + mesh.shift[1]};
-                    if (!add(placed)) return false;
+                    if (!add(mesh, whole, mesh.shift)) return false;
                 }
                 command_index = first + static_cast<uint32_t>(run->commands.size());
                 return true;
@@ -445,10 +727,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                     generic.generic = static_cast<int32_t>(index);
                     kept.meshes.push_back(generic);
                     // One that could have a kept mesh but has none yet, first seen this frame, makes the run again.
-                    if (command.retained_node_id && command.content_generation &&
-                        (command.kind == RenderCommandKind::Path || command.kind == RenderCommandKind::StrokePath ||
-                         command.kind == RenderCommandKind::GlyphBatch))
-                        keepable = false;
+                    if (keeps_mesh(command)) keepable = false;
                 }
                 kept.entries.push_back(entry);
                 kept.serials.push_back(entry ? entry->serial : 0);
@@ -473,13 +752,18 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             const auto &item = pass.items[index];
             if (!(item.run ? add_run(item.run, out.records[index].kept) : add_commands(item.commands))) return false;
         }
-        if (!close()) return false;
+        if (!finish()) return false;
         out.prepared = true;
     }
-    // A batch not drawn this frame gives back its kept indices.
+    // A batch not drawn for a few frames gives back what it kept: one gone for a moment (a row hovered, then left)
+    // comes back to its pages instead of storing them again, which would upload them whole.
+    constexpr uint64_t kept_batch_frames = 8;
     std::erase_if(state_->kept_batches, [&](auto &kept) {
-        if (kept.second.used == frame) return false;
-        if (kept.second.stored) geometry.release(kept.second.range);
+        if (frame - kept.second.used <= kept_batch_frames) return false;
+        if (kept.second.stored) {
+            geometry.release(kept.second.range);
+            if (kept.second.copied) geometry.release(kept.second.vertices);
+        }
         return true;
     });
     if (!geometry.upload(state_->renderer)) {

@@ -17,6 +17,8 @@
 #endif
 #include <array>
 #include <cstdio>
+#include <cstring>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -62,6 +64,7 @@ bool command_state_boundaries() {
     source.pop_back();
     return check(!nkui::compact_gpu_commands(source), "truncated owned command accepted");
 }
+bool batch_storage();
 const float identity[6] = {1, 0, 0, 1, 0, 0};
 nkui::PreparedTexture texture(uint32_t token, std::vector<uint8_t> pixels) {
     nkui::PreparedTexture result{};
@@ -121,7 +124,71 @@ bool retained_geometry_storage() {
     key.generation = 0;
     source.front().vertices.resize(65537);
     if (!check(cache.insert(key, source) == nullptr, "oversized geometry did not fall back")) return false;
-    return true;
+    return batch_storage();
+}
+
+// What batching reads from kept meshes (ADR 0010, section 6): vertices of one layout share pages, so meshes in a page
+// are whole strides apart and a batch joins them in place; each mesh knows where it paints and the hole it leaves; and
+// a batch's copy of its members' vertices is kept in a page of their layout.
+bool batch_storage() {
+    nkui::RetainedGeometry cache(1024 * 1024);
+    cache.begin(1);
+    const auto mesh = [](uint32_t stride, uint32_t vertices, float x) {
+        nkui::GeometryMesh result;
+        result.stride = stride;
+        result.vertices.resize(std::size_t{stride} * vertices);
+        for (uint32_t vertex = 0; vertex < vertices; ++vertex) {
+            const float position[2]{x + float(vertex), -float(vertex)};
+            std::memcpy(result.vertices.data() + std::size_t{vertex} * stride, position, sizeof(position));
+        }
+        result.indices = {0, 1, 2};
+        return result;
+    };
+    std::vector<std::pair<uint32_t, const nkui::RetainedGeometry::Entry *>> kept;
+    nkui::GeometryKey key;
+    // Interleaved layouts, of sizes that would leave a shared page's places out of step.
+    for (uint32_t index = 0; index < 12; ++index) {
+        const uint32_t stride = index % 2 ? 80 : 20;
+        key.generation = 100 + index;
+        auto source = mesh(stride, 3 + index, float(index));
+        if (index == 5) source.hole = {1.0f, -2.0f, 4.0f, -1.0f};
+        const auto *entry = cache.insert(key, {source});
+        if (!check(entry && cache.matches(*entry, {source}), "batch storage: mesh round trip")) return false;
+        kept.emplace_back(stride, entry);
+        source.hole = {9.0f, 9.0f, 10.0f, 10.0f};
+        if (index == 5 && !check(!cache.matches(*entry, {source}), "batch storage: a mesh's hole was not compared"))
+            return false;
+    }
+    for (const auto &[stride, entry] : kept) {
+        const auto &placed = entry->meshes.front();
+        if (!check(placed.vertices.offset % stride == 0, "batch storage: a vertex is not whole strides into its page"))
+            return false;
+        for (const auto &[other_stride, other] : kept)
+            if (other_stride != stride &&
+                !check(other->meshes.front().vertices.page != placed.vertices.page,
+                       "batch storage: vertex layouts share a page"))
+                return false;
+        const float first = placed.bounds[0];
+        const uint32_t count = placed.vertices.size / stride;
+        if (!check(placed.bounds == std::array<float, 4>{first, -float(count - 1), first + float(count - 1), 0.0f},
+                   "batch storage: mesh bounds are not its vertices' positions"))
+            return false;
+    }
+    if (!check(kept[5].second->meshes.front().hole == std::array<float, 4>{1.0f, -2.0f, 4.0f, -1.0f} &&
+                   kept[4].second->meshes.front().hole == std::array<float, 4>{},
+               "batch storage: a mesh's hole was not kept"))
+        return false;
+    const auto copy = mesh(80, 7, 3.0f);
+    nkui::RetainedGeometry::Range range{};
+    if (!check(cache.keep_vertices(copy.vertices.data(), copy.vertices.size(), 80, range) &&
+                   range.page == kept[1].second->meshes.front().vertices.page && range.offset % 80 == 0 &&
+                   !std::memcmp(cache.data(range), copy.vertices.data(), copy.vertices.size()),
+               "batch storage: a batch's vertex copy is not kept with its layout"))
+        return false;
+    cache.release(range);
+    std::vector<uint8_t> oversized(nkui::RetainedGeometry::page_bytes + 80);
+    return check(!cache.keep_vertices(oversized.data(), oversized.size(), 80, range),
+                 "batch storage: a copy larger than a page was kept");
 }
 
 bool raster_reuse(nk_surface surface, bool recorded, bool encoded = false) {
