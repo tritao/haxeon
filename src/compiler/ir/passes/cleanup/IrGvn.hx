@@ -900,7 +900,7 @@ class IrBodyGvn {
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.GlobalGet, IrOpcode.GlobalSet, IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
-				IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField,
+				IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField,
 				IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
 				IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul,
 				IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.ShiftLeft,

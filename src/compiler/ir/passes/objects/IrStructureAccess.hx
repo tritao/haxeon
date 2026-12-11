@@ -13,6 +13,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrRuntimeFailure;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
@@ -73,9 +74,6 @@ class IrStructureAccess extends IrFunctionPass {
 	/** Whether the last `finish` made a helper. */
 	var madeAny = false;
 
-	/** The helper keys one rewrite has asked for, so a function asks for each once. */
-	final asked:Array<Int> = [];
-
 	public function new(objects:Array<IrObject>, scratch:IrPassScratch, stageMemos:Null<IrStageMemos>,
 			demotesAll:Bool) {
 		this.demotesAll = demotesAll;
@@ -101,6 +99,15 @@ class IrStructureAccess extends IrFunctionPass {
 		var scalar = IrNullableScalarFlow.inner(IrStructureDemotion.accessedType(body, row));
 		return scalar == null ? null : IrNullableScalarFlow.fieldHelperName(body.opcode(row) != IrOpcode.StructureSet,
 			scalar);
+	}
+
+	/** Visits every function the access at `row` of `body` may reach: the `Dynamic` helper, the bound reader/writer, and any split-field helper. */
+	public static inline function eachRequiredHelper(body:IrBody, row:Int, visit:String->Void):Void {
+		visit(byName(body.opcode(row)));
+		visit(helper(body, row));
+		var split = splitHelper(body, row);
+		if (split != null)
+			visit(split);
 	}
 
 	/** The reader or writer the access at `row` of `body` is bound to (`IrAux.SymbolPair`, second entry). */
@@ -147,6 +154,18 @@ class IrStructureAccess extends IrFunctionPass {
 	override public function rewrites():Null<Array<IrOpcode>>
 		return REWRITES;
 
+	override public function hasSummary():Bool
+		return false;
+
+	override public function hasPrepare():Bool
+		return false;
+
+	override public function usesParallelIndex():Bool
+		return false;
+
+	override public function appendsOnly():Bool
+		return true;
+
 	/** A rewrite needs nothing of the program's functions. */
 	override public function summarize(fn:IrFunction):Int
 		return 0;
@@ -161,31 +180,81 @@ class IrStructureAccess extends IrFunctionPass {
 			IrNullableScalarFlow.splitScalar(objects, shape, field));
 	}
 
+	/**
+	 * When `receiver` is a local upcast of a freshly constructed record of `shape`, gives that exact non-null record value so a
+	 * plain structure access can fold directly into `FieldGet`/`FieldSet`.
+	 */
+	static function exactRecord(body:IrBody, receiver:IrValueId, shape:String):IrValueId {
+		var def = body.definingRow(receiver);
+		if (def < 0 || body.opcode(def) != IrOpcode.Upcast)
+			return IrValueId.of(-1);
+		var inner = body.operand(def, 0);
+		switch body.valueType(inner) {
+			case Obj(name) if (name == shape):
+			default:
+				return IrValueId.of(-1);
+		}
+		var innerDef = body.definingRow(inner);
+		if (innerDef < 0)
+			return IrValueId.of(-1);
+		var innerOp = body.opcode(innerDef);
+		return innerOp == IrOpcode.NewObject || innerOp == IrOpcode.ValueInit ? inner : IrValueId.of(-1);
+	}
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (!fn.mayContain(IrOpcode.StructureGet) && !fn.mayContain(IrOpcode.StructureSet))
 			return fn;
-		// Every access asks for its helper, once per field type and kind.
-		var source = fn.encodedBody();
-		asked.truncate(0);
+		// How a record stores its fields is read as the stage's facts, so a function's rewrite is made again when one changes.
+		function storage(shape:String, field:String):Int
+			return reader.read(FIELD_STORAGE, shape + "\u0001" + field);
+		// Every non-folded access asks for its helper, once per field type and kind.
+		var source = fn.encodedBody(), hasFoldable = false, asked:Null<Array<Int>> = null;
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {
 				if (IrStructureDemotion.isAccess(source.opcode(row))) {
-					var write = source.opcode(row) == IrOpcode.StructureSet,
-						type = write
-							? source.valueTypeId(source.operand(row, 1)) : source.valueTypeId(source.output(row)),
-						key = helperKey(write, type);
-					if (asked.indexOf(key) < 0) {
-						asked.push(key);
-						reader.request(write ? WRITE : READ, IrTypeIds.type(type), null);
+					var shape = IrStructureDemotion.shape(source, row),
+						field = fieldName(source, row);
+					if (exactRecord(source, source.operand(row, 0), shape).exists()
+						&& IrStructureDemotion.isPlain(storage(shape, field))) {
+						hasFoldable = true;
+					} else {
+						var write = source.opcode(row) == IrOpcode.StructureSet,
+							type = write
+								? source.valueTypeId(source.operand(row, 1)) : source.valueTypeId(source.output(row)),
+							key = helperKey(write, type);
+						if (asked == null)
+							asked = [];
+						if (asked.indexOf(key) < 0) {
+							asked.push(key);
+							reader.request(write ? WRITE : READ, IrTypeIds.type(type), null);
+						}
 					}
 				}
 				row = source.nextRow(row);
 			}
 		}
-		// How a record stores its fields is read as the stage's facts, so a function's rewrite is made again when one changes.
-		function storage(shape:String, field:String):Int
-			return reader.read(FIELD_STORAGE, shape + "\u0001" + field);
+		if (hasFoldable) {
+			var edited = source.forEditing(builder);
+			for (block in 0...edited.blockCount()) {
+				var row = edited.firstRow(block);
+				while (row >= 0) {
+					if (IrStructureDemotion.isAccess(edited.opcode(row))) {
+						var shape = IrStructureDemotion.shape(edited, row),
+							field = fieldName(edited, row),
+							exact = exactRecord(edited, edited.operand(row, 0), shape);
+						if (exact.exists() && IrStructureDemotion.isPlain(storage(shape, field))) {
+							var write = edited.opcode(row) == IrOpcode.StructureSet;
+							edited.setOperand(row, 0, exact);
+							edited.setOperation(row, write ? IrOpcode.FieldSet : IrOpcode.FieldGet,
+								edited.auxInt(row, 0));
+						}
+					}
+					row = edited.nextRow(row);
+				}
+			}
+			fn = IrFunction.ofOwnedBody(edited);
+		}
 		function demotes(body:IrBody, row:Int):Bool
 			return demotesAll
 				|| !IrStructureDemotion.isPlain(storage(IrStructureDemotion.shape(body, row), fieldName(body, row)));

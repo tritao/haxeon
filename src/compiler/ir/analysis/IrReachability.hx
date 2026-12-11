@@ -375,11 +375,7 @@ class IrBodyEdges {
 					})): add(DYNAMIC_ITERATION, "", null);
 					// A structure access reads any other object by name, and a split field through its helper.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
-						add(CALL, IrStructureAccess.byName(opcode), null);
-						add(CALL, IrStructureAccess.helper(body, row), null);
-						var split = IrStructureAccess.splitHelper(body, row);
-						if (split != null)
-							add(CALL, split, null);
+						IrStructureAccess.eachRequiredHelper(body, row, name -> add(CALL, name, null));
 					case IrOpcode.MethodCall:
 						var method = body.symbol(row).name;
 						switch body.valueType(body.operand(row, 0)) {
@@ -602,17 +598,10 @@ class IrReachabilityWalk {
 						default: false;
 					})): used.set("__array_get_any", true);
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
-						var byName = IrStructureAccess.byName(opcode),
-							helper = IrStructureAccess.helper(body, row),
-							split = IrStructureAccess.splitHelper(body, row);
-						used.set(byName, true);
-						pending.push(byName);
-						used.set(helper, true);
-						pending.push(helper);
-						if (split != null) {
-							used.set(split, true);
-							pending.push(split);
-						}
+						IrStructureAccess.eachRequiredHelper(body, row, name -> {
+							used.set(name, true);
+							pending.push(name);
+						});
 					case IrOpcode.MethodCall if (!keepLiveClasses):
 						switch body.valueType(body.operand(row, 0)) {
 							case Obj(typeName):
@@ -747,11 +736,7 @@ class IrReachabilityWalk {
 				case IrOpcode.IteratorNext if (body.valueType(body.output(row)).match(Dyn)):
 					into.set("__array_get_any", true);
 				case IrOpcode.StructureGet, IrOpcode.StructureSet:
-					into.set(IrStructureAccess.byName(body.opcode(row)), true);
-					into.set(IrStructureAccess.helper(body, row), true);
-					var split = IrStructureAccess.splitHelper(body, row);
-					if (split != null)
-						into.set(split, true);
+					IrStructureAccess.eachRequiredHelper(body, row, name -> into.set(name, true));
 				default:
 			}
 	}
