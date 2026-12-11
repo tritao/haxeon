@@ -750,27 +750,28 @@ class CallResolver {
 
 	public function typeNamedCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
-		var rawOwnerEnd = name.lastIndexOf(".");
-		if (rawOwnerEnd > 0) {
-			var written = name.substring(0, rawOwnerEnd),
-				abstractName = session.enumAbstractName(written),
-				owner = abstractName == null ? written : abstractName,
-				member = name.substring(rawOwnerEnd + 1),
-				declaration = abstractName == null ? null : session.enumAbstractDecls.get(abstractName);
+		// The name is split at its last dot once: the qualifier and the member are what every lookup below asks for.
+		var lastDot = name.lastIndexOf("."),
+			qualifier = lastDot < 0 ? "" : name.substring(0, lastDot),
+			member = lastDot < 0 ? name : name.substring(lastDot + 1),
+			qualifierAbstract = lastDot > 0 ? session.enumAbstractName(qualifier) : null;
+		if (qualifierAbstract != null) {
+			var declaration = session.enumAbstractDecls.get(qualifierAbstract);
 			if (declaration != null && AbstractCalls.declaresMethod(declaration, member, true))
 				declaration = null;
 			if (declaration != null && FlagsGenerator.conforms(session, declaration)
 				&& FlagsGenerator.isMember(member, true)) {
-				var info = FlagsGenerator.signature(owner, member, FlagsGenerator.storage(bodyTyper, declaration)),
+				var info = FlagsGenerator.signature(qualifierAbstract, member,
+					FlagsGenerator.storage(bodyTyper, declaration)),
 					typed = callArguments.typeCallArguments(arguments, info.arguments, scope, name, span);
-				return new TypedExpression(TCall(FlagsGenerator.request(session, owner, member, span), typed),
+				return new TypedExpression(TCall(FlagsGenerator.request(session, qualifierAbstract, member, span),
+					typed),
 					info.result, span);
 			}
 		}
 
-		if (rawOwnerEnd > 0 && name.substring(rawOwnerEnd + 1) == "fromRaw") {
-			var rawOwner = session.enumAbstractName(name.substring(0, rawOwnerEnd)),
-				declaration = rawOwner == null ? null : session.enumAbstractDecls.get(rawOwner);
+		if (qualifierAbstract != null && member == "fromRaw") {
+			var declaration = session.enumAbstractDecls.get(qualifierAbstract);
 			if (declaration != null && !AbstractCalls.declaresMethod(declaration, "fromRaw", true)
 				&& RawEnumGenerator.conforms(session, declaration)) {
 				if (arguments.length != 1)
@@ -778,9 +779,9 @@ class CallResolver {
 				var raw = bodyTyper.lowerType(declaration.underlying, declaration.span),
 					argument = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, raw), raw,
 						"fromRaw argument");
-				return new TypedExpression(TCall(RawEnumGenerator.request(session, rawOwner, "fromRaw", span),
+				return new TypedExpression(TCall(RawEnumGenerator.request(session, qualifierAbstract, "fromRaw", span),
 					[argument]),
-					TNullable(TAbstract(DeclarationId.of(rawOwner), [], raw)), span);
+					TNullable(TAbstract(DeclarationId.of(qualifierAbstract), [], raw)), span);
 			}
 		}
 		if (StringTools.startsWith(name, "super.") && name.indexOf(".", 6) < 0)
@@ -819,10 +820,9 @@ class CallResolver {
 		}
 		var receiverName:Null<String> = null,
 			receiver:Null<TypedExpression> = null,
-			methodName:Null<String> = null,
-			lastDot = name.lastIndexOf(".");
+			methodName:Null<String> = null;
 		if (lastDot >= 0) {
-			methodName = name.substring(lastDot + 1);
+			methodName = member;
 			// A declared function needs no receiver: its path is split only when it may name one.
 			if (!session.signatures.exists(name)) {
 				// A value in scope wins; otherwise the longest dotted prefix that
@@ -832,7 +832,9 @@ class CallResolver {
 					firstDot = source.indexOf("."),
 					path = name,
 					firstMember = 1;
-				receiverName = firstDot < 0 ? source : source.substring(0, firstDot);
+				// With one dot in the name, its first part is the qualifier.
+				receiverName = firstDot < 0 ? source : source == name
+					&& firstDot == lastDot ? qualifier : source.substring(0, firstDot);
 				receiver = bodyTyper.resolveReceiver(receiverName, span, reference, scope);
 				// A type is no value: the resolved name's longest type prefix names the receiver, which can be a sub-type of the
 				// module the first part names (`Lib.Helper.no()`).
@@ -843,7 +845,7 @@ class CallResolver {
 				// The first `prefixLength` parts of `name` end at `cut`, the dot after them.
 				var prefixLength = dots(name), cut = lastDot;
 				while (receiver == null && prefixLength >= 1) {
-					var prefix = name.substring(0, cut);
+					var prefix = cut == lastDot ? qualifier : name.substring(0, cut);
 					if (session.declarations.isPlaceholderAlias(prefix)) {
 						receiverName = prefix;
 						receiver = new TypedExpression(TNullLiteral, TDynamic,
@@ -874,10 +876,9 @@ class CallResolver {
 			receiver = bodyTyper.methodReceiver(receiver);
 		var expectedEnumName = EnumCalls.enumName(expectedType);
 		var enumCase = expectedEnumName != null && reference != null
-			&& reference.isBare ? enums.enumCaseInfoOf(expectedEnumName,
-			name.indexOf(".") < 0 ? name : compiler.core.QualifiedName.last(name)) : null;
+			&& reference.isBare ? enums.enumCaseInfoOf(expectedEnumName, member) : null;
 		if (enumCase == null) {
-			enumCase = enums.enumCaseInfo(name);
+			enumCase = lastDot < 0 ? null : enums.enumCaseInfoOf(qualifier, member);
 			if (enumCase == null && expectedEnumName != null && name.indexOf(".") < 0)
 				enumCase = enums.enumCaseInfoOf(expectedEnumName, name);
 			if (enumCase == null && name.indexOf(".") < 0)
@@ -887,17 +888,14 @@ class CallResolver {
 			return enums.typeEnumConstructor(name, arguments, expectedType, enumCase, span, scope);
 		if (receiver != null && methodName != null) {
 			if (enums.isEnumMatch(receiver, methodName, arguments))
-				return enums.typeEnumMatch(Variable(name.substring(0, name.lastIndexOf(".")), span, reference),
-					arguments[0],
-					span,
-					scope);
+				return enums.typeEnumMatch(Variable(qualifier, span, reference), arguments[0], span, scope);
 			return typeMethodCall(receiver, methodName, arguments, span, scope, expectedType, false, false,
 				declaredReceiver == receiver ? null : declaredReceiver);
 		}
 		// Nothing else names the receiver: a constructor without arguments can ("Color.Red.getIndex()", "Red.getIndex()"), and
 		// so can an enum abstract value ("Color.Blue.label()", "Blue.label()").
 		if (methodName != null && !session.signatures.exists(name)) {
-			var prefix = name.substring(0, name.lastIndexOf(".")),
+			var prefix = qualifier,
 				constructor = enums.enumCaseInfo(prefix);
 			if (constructor == null && prefix.indexOf(".") < 0)
 				constructor = enums.uniqueEnumCaseInfo(prefix, 0, span);
@@ -913,9 +911,8 @@ class CallResolver {
 				return typeMethodCall(abstractValue, methodName, arguments, span, scope, expectedType, false, false);
 		}
 		if (lastDot > 0) {
-			var enumOwner = enums.enumTypeNamed(name.substring(0, lastDot)),
-				enumMethod = enumOwner == null ? null : enums.declaredEnumMethod(enumOwner,
-					name.substring(lastDot + 1));
+			var enumOwner = enums.enumTypeNamed(qualifier),
+				enumMethod = enumOwner == null ? null : enums.declaredEnumMethod(enumOwner, member);
 			if (enumMethod != null && enumMethod.isStatic)
 				return enums.typeEnumStaticCall(enumOwner, enumMethod, arguments, span, scope, expectedType);
 		}

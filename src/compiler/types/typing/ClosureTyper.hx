@@ -209,7 +209,7 @@ class ClosureTyper {
 					cellClass = capturedCell;
 				var captured = binding.declaration;
 				if (cellClass == null
-					&& (outerContext.assignedDeclarations.exists(captured) || lambdaAssignments.exists(captured))) {
+					&& (outerContext.assignsDeclaration(captured) || lambdaAssignments.exists(captured))) {
 					var newCellClass = '$' + 'cell:' + outerContext.name + ':' + name;
 					cellClass = outerContext.storage.requestBinding(binding.local, newCellClass, MutableCapture,
 						declaredCaptureType == null ? captureType : declaredCaptureType);
@@ -244,7 +244,7 @@ class ClosureTyper {
 			+ [for (capture in captures) capture.field + "=" + capture.local.text].join(",")
 			+ "|" + constantIdentity;
 		var cached = generic == null
-			&& variantSubstitutions == null ? session.counters.lambdaCache.get(variantKey) : null;
+			&& variantSubstitutions == null ? session.counters.cachedLambda(variantKey) : null;
 		if (cached != null)
 			return reusedLambda(cached, captures);
 		var variant = session.counters.nextLambdaVariant(lambdaKey);
@@ -316,9 +316,9 @@ class ClosureTyper {
 			default: false;
 		});
 		for (declaration in facts.assigned.keys())
-			context.assignedDeclarations.set(declaration, true);
+			context.recordAssignedDeclaration(declaration);
 		for (declaration in lambdaAssignments.keys())
-			context.assignedDeclarations.set(declaration, true);
+			context.recordAssignedDeclaration(declaration);
 		var outerResolution = outerContext.resolution,
 			lambdaStorage = outerResolution == null
 				|| span.generatedReason != null ? null : StorageRequirements.ofLambda(outerResolution,
@@ -359,7 +359,7 @@ class ClosureTyper {
 		var compactBody:Null<compiler.types.TypedBody> = null;
 		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
 		if (body.length > 0) {
-			var b = bodyTyper.pushBuilder(needsEscapeCheck ? context.borrowedArguments : null);
+			var b = bodyTyper.pushBuilder(needsEscapeCheck ? context.borrowedArguments() : null);
 			usedBuilder = b;
 			try {
 				var mark = b.markStmts();
@@ -384,11 +384,11 @@ class ClosureTyper {
 			var decodedForEscapes = compactBody.decodeWithBorrowed(usedBuilder.lastBorrowedExprIds,
 				decodedBorrowed);
 			ClosureEscapes.check(decodedForEscapes, checkedParameters, capturedClosures, decodedBorrowed,
-				context.lambdaKeeps, false);
+				context.lambdaKeeps(), false);
 		} else new Map();
 		if (session.recordsLambdaTrailingValues && span.generatedReason == null
 			&& compiler.syntax.AstPredicates.endsInExpression(body))
-			session.output.records.lambdaTrailingValues.push({
+			session.output.records.lintFacts().lambdaTrailingValues.push({
 				span: span,
 				arrowAgrees: context.contextualVoidLambda
 					|| (compactBody != null && endsInVoid(compactBody.decode()))
@@ -420,9 +420,7 @@ class ClosureTyper {
 		}) && (compactBody == null || !ControlFlow.returnsOnEveryPathBody(compactBody,
 			(type, cases) -> bodyTyper.exhaustiveSwitch(type, cases))))
 			fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function $lambdaName does not return on every path', span);
-		var lambdaCells = context.storage.cells.copy(),
-			lambdaCellTypes = context.storage.types.copy(),
-			lambdaCellKinds = context.storage.kinds.copy(),
+		var lambdaCells = context.storage.cellsCopy(),
 			environment:Null<String> = null;
 		if (captures.length > 0)
 			environment = LambdaName.ENVIRONMENT_PREFIX
@@ -451,11 +449,9 @@ class ClosureTyper {
 			cellCaptures: copyMap(captureCells),
 			span: span
 		});
-		for (local => cellClass in lambdaCells) {
-			var type = lambdaCellTypes.get(local), kind = lambdaCellKinds.get(local);
-			if (type != null && kind != null)
-				session.closureConversion.addCell(cellClass, type, kind);
-		}
+		if (context.storage.hasCells())
+			context.storage.forEachCell((cellClass, type, kind) -> session.closureConversion.addCell(cellClass, type,
+				kind));
 		var lambdaResult = new TypedExpression(TLambda(lambdaName, environment, captures),
 			TFunction([for (argument in lambdaArguments) argument.type], inferredResult, flags),
 			span);
@@ -466,9 +462,9 @@ class ClosureTyper {
 		}
 		session.leaveBody(lambdaContext);
 		if (session.inBody())
-			session.currentContext.lambdaKeeps.set(lambdaName, keptCaptures);
+			session.currentContext.lambdaKeeps().set(lambdaName, keptCaptures);
 		if (generic == null && variantSubstitutions == null) {
-			session.counters.lambdaCache.set(variantKey, lambdaResult);
+			session.counters.cacheLambda(variantKey, lambdaResult);
 			session.monomorphs.recordLambda(variantKey);
 		}
 		return lambdaResult;

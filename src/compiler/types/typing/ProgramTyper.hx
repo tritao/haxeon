@@ -254,11 +254,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			requiredTypes().seedFunctions(kept.signature, selected, kept.check);
 		if (previousClasses != null && selected != null)
 			ProgramTyperReuse.seedUnchangedFields(semantic.program.classes, previousClasses, selected, requiredTypes());
+		// The declarations the selected functions are members of, found once: `selected` stays as it is until the bodies are typed.
+		var selectedOwners = selected == null ? null : ProgramTyperReuse.selectedOwners(selected);
 		// Only a program refreshed from an earlier build's asks which declarations the selected functions are members of.
 		var refreshing:Map<String, Bool> = [],
 			cachedClassDeclarations:Array<Null<AstClass>> = [],
-			owners:Map<String, Bool> = keptTyped != null
-				|| semantic.replacedEnums != null ? ProgramTyperReuse.selectedOwners(selected) : [];
+			owners:Map<String, Bool> = selectedOwners != null
+				&& (keptTyped != null || semantic.replacedEnums != null) ? selectedOwners : [];
 		if (keptTyped != null) {
 			ProgramTyperReuse.bindCachedNativeLayouts(session, keptTyped.classes);
 			cachedClassDeclarations = ProgramTyperReuse.cachedDeclarations(semantic.program.classes, keptTyped.classes);
@@ -577,7 +579,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			functionUnits:Array<TypingOutput> = [],
 			abstractUnits:Array<TypingOutput> = [];
 		if (reverseTypingOrder) {
-			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, abstractUnits);
+			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, selectedOwners, abstractUnits);
 			moduleFunctions = typeModuleFunctions(program.functions, selected, functionUnits);
 		}
 		if (keptTyped == null)
@@ -586,10 +588,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var allocationAfterClassBodies = AllocationMeter.sample();
 		if (!reverseTypingOrder) {
 			moduleFunctions = typeModuleFunctions(program.functions, selected, functionUnits);
-			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, abstractUnits);
+			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, selectedOwners, abstractUnits);
 		}
-		checkNativeBoundBodies(program, selected);
-		checkEnumMethods(program.enums, selected);
+		checkNativeBoundBodies(program, selected, selectedOwners);
+		checkEnumMethods(program.enums, selected, selectedOwners);
 		checkDefaults(defaults);
 		var mergedUnits = classUnits.concat(functionUnits).concat(abstractUnits);
 		session.mergeUnits(mergedUnits);
@@ -604,9 +606,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				for (method in classDecl.methods)
 					typedFunctions.push(method);
 		} else {
-			var methodOwners = !Maps.isEmpty(owners) ? owners : ProgramTyperReuse.selectedOwners(selected);
 			for (classDecl in typedClasses)
-				if (methodOwners.exists(classDecl.name))
+				if (selectedOwners != null && selectedOwners.exists(classDecl.name))
 					for (method in classDecl.methods)
 						if (selected.exists(method.name))
 							typedFunctions.push(method);
@@ -1109,7 +1110,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			var units:Array<TypingOutput> = [], made:Array<TypedFunction> = [];
 			for (fn in typeModuleFunctions(program.functions, missing, units))
 				made.push(fn);
-			for (fn in typeAbstractFunctions(program.abstracts, missing, units))
+			for (fn in typeAbstractFunctions(program.abstracts, missing, ProgramTyperReuse.selectedOwners(missing),
+				units))
 				made.push(fn);
 			// A missing method is named under its class, so only the classes those names are under are asked about their methods.
 			var changedClasses:Array<TypedClass> = [],
@@ -2445,11 +2447,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * Checks the body of each function bound to a native by `@:hlNative` (`AstFunctions.bindingNative`): Haxe types it, though
 	 * HashLink calls the native, so its errors are reported here and the native is the function's code.
 	 */
-	function checkNativeBoundBodies(program:compiler.syntax.Ast.AstProgram, selected:Null<Map<String, Bool>>):Void {
+	function checkNativeBoundBodies(program:compiler.syntax.Ast.AstProgram, selected:Null<Map<String, Bool>>,
+			selectedOwners:Null<Map<String, Bool>>):Void {
 		// Only an extern with a body is a candidate, so a member's key is made for those alone.
 		function boundNative(fn:AstFunction):Bool
 			return fn.isExtern == true && !fn.body.isEmpty() && AstFunctions.hasMetadata(fn, "hlNative");
-		var selectedOwners = selected == null ? null : ProgramTyperReuse.selectedOwners(selected);
 		function selectedKey(key:String):Bool
 			return selected == null || selected.exists(key);
 		for (fn in program.functions)
@@ -2486,8 +2488,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * enum instance a call asks for (`EnumConformanceMethods`), so without this a method nothing calls was never typed, and
 	 * an error some instances hide (a `T` used as a `String`, fine in an `Opt<String>`) was never reported (ADR 0032).
 	 */
-	function checkEnumMethods(enums:Array<compiler.syntax.Ast.AstEnum>, selected:Null<Map<String, Bool>>):Void {
-		var selectedOwners = selected == null ? null : ProgramTyperReuse.selectedOwners(selected);
+	function checkEnumMethods(enums:Array<compiler.syntax.Ast.AstEnum>, selected:Null<Map<String, Bool>>,
+			selectedOwners:Null<Map<String, Bool>>):Void {
 		for (index in typingOrder(enums.length)) {
 			var declaration = enums[index], owner = DeclarationId.of(declaration.name);
 			if (declaration.methods == null || (selectedOwners != null && !selectedOwners.exists(declaration.name)))
@@ -2554,12 +2556,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		return [for (fn in typed) if (fn != null) fn];
 	}
 
+	/** `selectedOwners` are the declarations `selected`'s functions are members of (`ProgramTyperReuse.selectedOwners`). */
 	function typeAbstractFunctions(abstracts:Array<compiler.syntax.Ast.AstAbstract>, selected:Null<Map<String, Bool>>,
-			units:Array<TypingOutput>):Array<TypedFunction> {
+			selectedOwners:Null<Map<String, Bool>>, units:Array<TypingOutput>):Array<TypedFunction> {
 		var methods:Array<{owner:String, signature:AstFunction}> = [],
 			unspecialized:Array<{owner:compiler.syntax.Ast.AstAbstract, signature:AstFunction, name:String}> = [],
-			generic:Array<{owner:String, signature:AstFunction, name:String}> = [],
-			selectedOwners = selected == null ? null : ProgramTyperReuse.selectedOwners(selected);
+			generic:Array<{owner:String, signature:AstFunction, name:String}> = [];
 		for (abstractDecl in abstracts) {
 			if (selectedOwners != null && !selectedOwners.exists(abstractDecl.name))
 				continue;

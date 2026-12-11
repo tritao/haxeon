@@ -228,10 +228,14 @@ class ProgramTyperReuse {
 		var owners:Map<String, Bool> = [];
 		if (selected != null)
 			for (name in selected.keys()) {
-				var dot = name.indexOf(".");
+				// Longest prefix first: one recorded before had its own prefixes recorded with it.
+				var dot = name.lastIndexOf(".");
 				while (dot >= 0) {
-					owners.set(name.substr(0, dot), true);
-					dot = name.indexOf(".", dot + 1);
+					var owner = name.substr(0, dot);
+					if (owners.exists(owner))
+						break;
+					owners.set(owner, true);
+					dot = dot == 0 ? -1 : name.lastIndexOf(".", dot - 1);
 				}
 			}
 		return owners;

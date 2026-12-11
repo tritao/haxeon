@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.Maps;
 import compiler.types.Type.AnonymousField;
 
 /** How many of each lint fact a `UnitRecords` holds: see `UnitRecords.lintFactCounts`. */
@@ -7,6 +8,27 @@ typedef LintFactCounts = {
 	final unboundLocals:Int;
 	final nonExceptionThrows:Int;
 	final lambdaTrailingValues:Int;
+}
+
+/** The lint facts a `UnitRecords` holds, made with the first one: most units record none. */
+@:lifetime(typed)
+class UnitLintFacts {
+	/**
+	 * The locals whose type nothing fixed, in the order their bodies settled. A body whose typing fails takes back what it added
+	 * (`TypingSession.recover`), so only bodies that typed are here.
+	 */
+	public final unboundLocals:Array<compiler.types.TypedAst.UnboundLocal> = [];
+
+	/** The `throw`s of a value not statically a haxe.Exception, in typing order; kept, like `unboundLocals`, only for bodies that typed. */
+	public final nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow> = [];
+
+	/** The lambdas whose block ends in an expression, in typing order; kept, like `unboundLocals`, only for bodies that typed. */
+	public final lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue> = [];
+
+	public function new() {}
+
+	public function isEmpty():Bool
+		return unboundLocals.length == 0 && nonExceptionThrows.length == 0 && lambdaTrailingValues.length == 0;
 }
 
 /** One unit's answers, by the name it asked about. */
@@ -30,44 +52,47 @@ class UnitAnonymousUses {
  */
 @:lifetime(typed)
 class UnitRecords {
+	/** No lint fact recorded. */
+	static final NO_LINT_FACTS:LintFactCounts = {unboundLocals: 0, nonExceptionThrows: 0, lambdaTrailingValues: 0};
+
+	/** The units whose bodies this session typed. */
+	public final typedUnits:Map<String, Bool> = [];
+
+	// The records below are made with their first entry: most units record none.
+
 	/**
 	 * The anonymous types registered while each unit was typed, and those its signature reaches. A nested body (a lambda) belongs to
 	 * the unit it is written in. The unit's module keeps them for the builds that do not type it again
 	 * (`compiler.compilation.ModuleStructures`), so a type only unchanged code uses stays.
 	 */
-	final anonymousUnits:Map<String, UnitAnonymousUses> = [];
-
-	/** The units whose bodies this session typed. */
-	public final typedUnits:Map<String, Bool> = [];
+	var anonymousUnits:Null<Map<String, UnitAnonymousUses>> = null;
 
 	/** The key path literals (`$keypath.literal:...`) each body uses. */
-	final keyPathUses:Map<String, UnitAnswers> = [];
+	var keyPathUses:Null<Map<String, UnitAnswers>> = null;
 
 	/** The structure shapes each body opens (ADR 0040): converted from Dynamic or another type. */
-	final openedStructures:Map<String, UnitAnswers> = [];
+	var openedStructures:Null<Map<String, UnitAnswers>> = null;
 
-	/**
-	 * The locals whose type nothing fixed, in the order their bodies settled. A body whose typing fails takes back what it added
-	 * (`TypingSession.recover`), so only bodies that typed are here.
-	 */
-	public final unboundLocals:Array<compiler.types.TypedAst.UnboundLocal> = [];
-
-	/** The `throw`s of a value not statically a haxe.Exception, in typing order; kept, like `unboundLocals`, only for bodies that typed. */
-	public final nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow> = [];
-
-	/** The lambdas whose block ends in an expression, in typing order; kept, like `unboundLocals`, only for bodies that typed. */
-	public final lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue> = [];
+	var lint:Null<UnitLintFacts> = null;
 
 	public function new() {}
 
 	/** Whether no records or lint facts were added to this unit. */
-	public function isEmpty():Bool
-		return !typedUnits.iterator().hasNext()
-			&& !anonymousUnits.iterator().hasNext()
-			&& !keyPathUses.iterator().hasNext()
-			&& unboundLocals.length == 0
-			&& nonExceptionThrows.length == 0
-			&& lambdaTrailingValues.length == 0;
+	public function isEmpty():Bool {
+		var units = anonymousUnits, keyPaths = keyPathUses, lintFacts = lint;
+		return Maps.isEmpty(typedUnits)
+			&& (units == null || Maps.isEmpty(units))
+			&& (keyPaths == null || Maps.isEmpty(keyPaths))
+			&& (lintFacts == null || lintFacts.isEmpty());
+	}
+
+	/** The lint facts recorded, to add to or read. */
+	public function lintFacts():UnitLintFacts {
+		var made = lint;
+		if (made == null)
+			lint = made = new UnitLintFacts();
+		return made;
+	}
 
 	/** Each record by unit, its answers as a map: the shapes the build publishes. */
 	public function keyPathUsesByUnit():Map<String, Map<String, Bool>>
@@ -78,17 +103,20 @@ class UnitRecords {
 
 	/** All structure shapes opened by any unit recorded here. */
 	public function allOpenedStructures():Map<String, Bool> {
-		var result:Map<String, Bool> = [];
-		for (record in openedStructures)
-			for (shape in record.answers.keys())
-				result.set(shape, true);
+		var result:Map<String, Bool> = [], records = openedStructures;
+		if (records != null)
+			for (record in records)
+				for (shape in record.answers.keys())
+					result.set(shape, true);
 		return result;
 	}
 
 	/** The anonymous types each unit registered, by unit, each unit's ordered by name. */
 	public function orderedAnonymousUnits():Map<String, Array<compiler.types.TypedAst.TypedAnonymous>> {
-		var result:Map<String, Array<compiler.types.TypedAst.TypedAnonymous>> = [];
-		for (unit => uses in anonymousUnits) {
+		var result:Map<String, Array<compiler.types.TypedAst.TypedAnonymous>> = [], units = anonymousUnits;
+		if (units == null)
+			return result;
+		for (unit => uses in units) {
 			var types = uses.types, names = [for (name in types.keys()) name];
 			names.sort(Reflect.compare);
 			result.set(unit, [for (name in names) {
@@ -99,24 +127,35 @@ class UnitRecords {
 	}
 
 	/** Calls `each` with every anonymous type a unit registered, once per unit that did. */
-	public function forEachAnonymousType(each:(name:String, fields:Array<AnonymousField>) -> Void):Void
-		for (uses in anonymousUnits)
-			for (name => fields in uses.types)
-				each(name, fields);
+	public function forEachAnonymousType(each:(name:String, fields:Array<AnonymousField>) -> Void):Void {
+		var units = anonymousUnits;
+		if (units != null)
+			for (uses in units)
+				for (name => fields in uses.types)
+					each(name, fields);
+	}
 
-	static function answersByUnit(records:Map<String, UnitAnswers>):Map<String, Map<String, Bool>>
-		return [for (unit => record in records) unit => record.answers];
+	static function answersByUnit(records:Null<Map<String, UnitAnswers>>):Map<String, Map<String, Bool>>
+		return records == null ? [] : [for (unit => record in records) unit => record.answers];
 
 	/** How many lint facts (`unboundLocals`, `nonExceptionThrows`, `lambdaTrailingValues`) are recorded, for `truncateLintFacts`. */
-	public function lintFactCounts():LintFactCounts
-		return {
-			unboundLocals: unboundLocals.length,
-			nonExceptionThrows: nonExceptionThrows.length,
-			lambdaTrailingValues: lambdaTrailingValues.length
+	public function lintFactCounts():LintFactCounts {
+		var facts = lint;
+		return facts == null ? NO_LINT_FACTS : {
+			unboundLocals: facts.unboundLocals.length,
+			nonExceptionThrows: facts.nonExceptionThrows.length,
+			lambdaTrailingValues: facts.lambdaTrailingValues.length
 		};
+	}
 
 	/** Drops the lint facts recorded after `counts`. */
 	public function truncateLintFacts(counts:LintFactCounts):Void {
+		var facts = lint;
+		if (facts == null)
+			return;
+		var unboundLocals = facts.unboundLocals,
+			nonExceptionThrows = facts.nonExceptionThrows,
+			lambdaTrailingValues = facts.lambdaTrailingValues;
 		if (unboundLocals.length > counts.unboundLocals)
 			unboundLocals.splice(counts.unboundLocals, unboundLocals.length - counts.unboundLocals);
 		if (nonExceptionThrows.length > counts.nonExceptionThrows)
@@ -127,56 +166,73 @@ class UnitRecords {
 	}
 
 	public function recordAnonymousUse(unit:String, name:String, fields:Array<AnonymousField>):Void {
-		var uses = anonymousUnits.get(unit);
+		var units = anonymousUnits;
+		if (units == null)
+			anonymousUnits = units = [];
+		var uses = units.get(unit);
 		if (uses == null) {
 			uses = new UnitAnonymousUses();
-			anonymousUnits.set(unit, uses);
+			units.set(unit, uses);
 		}
 		uses.types.set(name, fields);
 	}
 
-	public function recordKeyPathUse(user:String, literal:String):Void
-		mark(keyPathUses, user, literal);
+	public function recordKeyPathUse(user:String, literal:String):Void {
+		var records = keyPathUses;
+		if (records == null)
+			keyPathUses = records = [];
+		mark(records, user, literal);
+	}
 
-	public function recordOpenedStructure(unit:String, shape:String):Void
-		mark(openedStructures, unit, shape);
+	public function recordOpenedStructure(unit:String, shape:String):Void {
+		var records = openedStructures;
+		if (records == null)
+			openedStructures = records = [];
+		mark(records, unit, shape);
+	}
 
 	/** Adds these records to `target`. */
 	public function mergeInto(target:UnitRecords):Void {
-		for (unit => uses in anonymousUnits)
-			for (name => fields in uses.types)
-				target.recordAnonymousUse(unit, name, fields);
+		var units = anonymousUnits;
+		if (units != null)
+			for (unit => uses in units)
+				for (name => fields in uses.types)
+					target.recordAnonymousUse(unit, name, fields);
 		for (unit in typedUnits.keys())
 			target.typedUnits.set(unit, true);
 		mergeLintFactsInto(target);
-		mergeQueries(keyPathUses, target.keyPathUses);
-		mergeQueries(openedStructures, target.openedStructures);
+		var keyPaths = keyPathUses;
+		if (keyPaths != null)
+			for (caller => record in keyPaths)
+				for (literal in record.answers.keys())
+					target.recordKeyPathUse(caller, literal);
+		var opened = openedStructures;
+		if (opened != null)
+			for (unit => record in opened)
+				for (shape in record.answers.keys())
+					target.recordOpenedStructure(unit, shape);
 	}
 
 	/** Adds these records' lint facts to `target`: of a body checked for its errors, whose other records the program drops. */
 	public function mergeLintFactsInto(target:UnitRecords):Void {
-		for (local in unboundLocals)
-			target.unboundLocals.push(local);
-		for (thrown in nonExceptionThrows)
-			target.nonExceptionThrows.push(thrown);
-		for (lambda in lambdaTrailingValues)
-			target.lambdaTrailingValues.push(lambda);
+		var facts = lint;
+		if (facts == null || facts.isEmpty())
+			return;
+		var into = target.lintFacts();
+		for (local in facts.unboundLocals)
+			into.unboundLocals.push(local);
+		for (thrown in facts.nonExceptionThrows)
+			into.nonExceptionThrows.push(thrown);
+		for (lambda in facts.lambdaTrailingValues)
+			into.lambdaTrailingValues.push(lambda);
 	}
 
-	static function mergeQueries(records:Map<String, UnitAnswers>, target:Map<String, UnitAnswers>):Void
-		for (caller => record in records)
-			for (name => answer in record.answers)
-				answerQuery(target, caller, name, answer);
-
-	static function mark(target:Map<String, UnitAnswers>, owner:String, name:String):Void
-		answerQuery(target, owner, name, true);
-
-	static function answerQuery(target:Map<String, UnitAnswers>, caller:String, name:String, answer:Bool):Void {
-		var record = target.get(caller);
+	static function mark(target:Map<String, UnitAnswers>, owner:String, name:String):Void {
+		var record = target.get(owner);
 		if (record == null) {
 			record = new UnitAnswers();
-			target.set(caller, record);
+			target.set(owner, record);
 		}
-		record.answers.set(name, answer);
+		record.answers.set(name, true);
 	}
 }

@@ -42,17 +42,48 @@ class TypingContext {
 	 */
 	public final warnings:Array<Diagnostic> = [];
 
+	// The tables below are made with their first entry: most bodies record nothing in them.
+
 	/**
 	 * The function values this body passes to parameters that do not keep them (`ClosureEscapes.isBorrowedParameter`): each such
 	 * argument as `ClosureEscapes.core` gives it, recorded when the call is resolved.
 	 */
-	public final borrowedArguments = new haxe.ds.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool>();
+	var borrowed:Null<haxe.ds.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool>> = null;
 
 	/** For each lambda written in this body, by name, the captures its own body keeps (`ClosureEscapes`). */
-	public final lambdaKeeps:Map<String, Map<String, compiler.types.analysis.ClosureEscapes.ClosureEscape>> = [];
+	var keptByLambda:Null<Map<String, Map<String, compiler.types.analysis.ClosureEscapes.ClosureEscape>>> = null;
 
 	/** Declarations (by identity, `BindingWalker`) the body assigns, including from lambdas: they may need a cell to be captured. */
-	public final assignedDeclarations:Map<Int, Bool> = [];
+	var assigned:Null<Map<Int, Bool>> = null;
+
+	/** The function values this body passes to parameters that do not keep them (`borrowed`). */
+	public function borrowedArguments():haxe.ds.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool> {
+		var table = borrowed;
+		if (table == null)
+			borrowed = table = new haxe.ds.ObjectMap();
+		return table;
+	}
+
+	/** The captures each lambda written in this body keeps, by lambda name (`keptByLambda`). */
+	public function lambdaKeeps():Map<String, Map<String, compiler.types.analysis.ClosureEscapes.ClosureEscape>> {
+		var table = keptByLambda;
+		if (table == null)
+			keptByLambda = table = [];
+		return table;
+	}
+
+	/** Whether the body assigns the declaration `declaration` (`assigned`). */
+	public function assignsDeclaration(declaration:Int):Bool {
+		var table = assigned;
+		return table != null && table.exists(declaration);
+	}
+
+	public function recordAssignedDeclaration(declaration:Int):Void {
+		var table = assigned;
+		if (table == null)
+			assigned = table = [];
+		table.set(declaration, true);
+	}
 
 	/** The function's root lexical scope and resolved receiver, when it has one. */
 	public var scope:Null<Scope>;

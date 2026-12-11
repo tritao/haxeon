@@ -18,53 +18,79 @@ typedef ClosureConversionMark = {
 /** Collects the runtime artifacts produced by closure conversion. */
 @:lifetime(typed)
 class ClosureConversion {
-	final functions:Array<TypedFunction> = [];
-	final storage:Array<TypedStorageRequirement> = [];
-	final environments:Array<TypedEnvironmentRequirement> = [];
-	final cellNames:Map<String, Bool> = [];
-	final environmentNames:Map<String, Bool> = [];
+	/** Where a conversion that collected nothing stands. */
+	public static final START:ClosureConversionMark = {functions: 0, storage: 0, environments: 0};
 
-	/** The functions added with `addFunctionOnce`, by name. */
-	final onceNames:Map<String, Bool> = [];
+	/** What was collected, made with the first artifact: most units convert no closure. */
+	var collected:Null<ClosureArtifacts> = null;
 
 	public function new() {}
 
+	function artifacts():ClosureArtifacts {
+		var made = collected;
+		if (made == null)
+			collected = made = new ClosureArtifacts();
+		return made;
+	}
+
+	/** Whether nothing was collected. */
+	public function isEmpty():Bool {
+		var made = collected;
+		return made == null
+			|| made.functions.length == 0 && made.storage.length == 0 && made.environments.length == 0;
+	}
+
 	public function addFunction(fn:TypedFunction):Void
-		functions.push(fn);
+		artifacts().functions.push(fn);
 
 	/** Adds `fn` unless a function of its name was added this way before: a helper every user would make the same way. */
 	public function addFunctionOnce(fn:TypedFunction):Void {
-		if (onceNames.exists(fn.name))
+		var made = artifacts();
+		if (made.onceNames.exists(fn.name))
 			return;
-		onceNames.set(fn.name, true);
-		functions.push(fn);
+		made.onceNames.set(fn.name, true);
+		made.functions.push(fn);
 	}
 
 	public function addCell(name:String, valueType:CompilerType, kind:CellStorageKind):Void {
-		if (cellNames.exists(name))
+		var made = artifacts();
+		if (made.cellNames.exists(name))
 			return;
-		cellNames.set(name, true);
-		storage.push({name: name, valueType: valueType, kind: kind});
+		made.cellNames.set(name, true);
+		made.storage.push({name: name, valueType: valueType, kind: kind});
 	}
 
 	public function addEnvironment(name:String, captures:Array<TypedCapture>):Void {
-		if (environmentNames.exists(name))
+		var made = artifacts();
+		if (made.environmentNames.exists(name))
 			return;
-		environmentNames.set(name, true);
-		environments.push({name: name, captures: captures.copy()});
+		made.environmentNames.set(name, true);
+		made.environments.push({name: name, captures: captures.copy()});
 	}
 
-	public function generatedFunctionCount():Int
-		return functions.length;
+	public function generatedFunctionCount():Int {
+		var made = collected;
+		return made == null ? 0 : made.functions.length;
+	}
 
 	public function generatedFunction(index:Int):TypedFunction
-		return functions[index];
+		return artifacts().functions[index];
 
-	public function mark():ClosureConversionMark
-		return {functions: functions.length, storage: storage.length, environments: environments.length};
+	public function mark():ClosureConversionMark {
+		var made = collected;
+		return made == null ? START : {
+			functions: made.functions.length,
+			storage: made.storage.length,
+			environments: made.environments.length
+		};
+	}
 
 	/** Passes the types of everything added since `from` through `map` (see `TypedTypeMap`). */
 	public function mapTypesSince(from:ClosureConversionMark, map:compiler.types.TypedTypeMap):Void {
+		var made = collected;
+		if (made == null)
+			return;
+		var functions = made.functions, storage = made.storage, environments = made.environments;
 		for (index in from.functions...functions.length)
 			functions[index] = map.typedFunction(functions[index]);
 		for (index in from.storage...storage.length) {
@@ -86,23 +112,46 @@ class ClosureConversion {
 
 	/** Adds to `target` what was added here between `from` and `to`, keeping `target`'s first cell, environment and helper of a name. */
 	public function appendTo(target:ClosureConversion, from:ClosureConversionMark, to:ClosureConversionMark):Void {
+		var made = collected;
+		if (made == null)
+			return;
 		for (index in from.functions...to.functions) {
-			var fn = functions[index];
-			if (onceNames.exists(fn.name))
+			var fn = made.functions[index];
+			if (made.onceNames.exists(fn.name))
 				target.addFunctionOnce(fn);
 			else
 				target.addFunction(fn);
 		}
 		for (index in from.storage...to.storage) {
-			var requirement = storage[index];
+			var requirement = made.storage[index];
 			target.addCell(requirement.name, requirement.valueType, requirement.kind);
 		}
 		for (index in from.environments...to.environments) {
-			var requirement = environments[index];
+			var requirement = made.environments[index];
 			target.addEnvironment(requirement.name, requirement.captures);
 		}
 	}
 
-	public function plan():TypedClosurePlan
-		return {storage: storage.copy(), environments: environments.copy()};
+	public function plan():TypedClosurePlan {
+		var made = collected;
+		return made == null ? {storage: [], environments: []} : {
+			storage: made.storage.copy(),
+			environments: made.environments.copy()
+		};
+	}
+}
+
+/** The artifacts a `ClosureConversion` collected. */
+@:lifetime(typed)
+private class ClosureArtifacts {
+	public final functions:Array<TypedFunction> = [];
+	public final storage:Array<TypedStorageRequirement> = [];
+	public final environments:Array<TypedEnvironmentRequirement> = [];
+	public final cellNames:Map<String, Bool> = [];
+	public final environmentNames:Map<String, Bool> = [];
+
+	/** The functions added with `addFunctionOnce`, by name. */
+	public final onceNames:Map<String, Bool> = [];
+
+	public function new() {}
 }

@@ -142,7 +142,8 @@ class FlagsGenerator {
 
 	public static function generate(session:TypingSession, typer:BodyTyper,
 			generated:Map<String, TypedFunction>):Array<TypedFunction> {
-		var pending = [for (name in session.programOutput.requests.flags.keys()) if (!generated.exists(name)) name];
+		var pending =
+			[for (name in session.programOutput.requests.byKind().flags.keys()) if (!generated.exists(name)) name];
 		pending.sort(Reflect.compare);
 		var functions:Array<TypedFunction> = [];
 		for (name in pending) {
@@ -155,7 +156,7 @@ class FlagsGenerator {
 
 	/** The member `name` a `Flags` abstract was asked for. */
 	static function member(session:TypingSession, typer:BodyTyper, name:String):TypedFunction {
-		var request:MemberHelperRequest = session.programOutput.requests.flags.get(name),
+		var request:MemberHelperRequest = session.programOutput.requests.byKind().flags.get(name),
 			declaration = session.enumAbstractDecls.get(request.owner);
 		if (declaration == null || !conforms(session, declaration))
 			throw new InternalError('Missing Flags declaration "${request.owner}"');

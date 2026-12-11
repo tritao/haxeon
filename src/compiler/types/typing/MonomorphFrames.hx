@@ -56,10 +56,8 @@ typedef KnownTypeUse = {type:CompilerType, use:CompilerType->Void};
 
 /** The type variables one function body made, and what it added that may mention them. */
 class MonomorphFrame {
-	public final cells:Array<MonomorphCell> = [];
-
-	/** The object literals the body wrote without an expected structure, open until the frame is settled. */
-	public final literals:Array<OpenStructure> = [];
+	/** What the body added, made with its first entry: most bodies make no type variable. */
+	var contents:Null<MonomorphFrameContents> = null;
 
 	/**
 	 * The unannotated declaration whose type the body gives (`"Main.make"`), and whether it is a field: a literal of the frame that
@@ -72,6 +70,29 @@ class MonomorphFrame {
 	/** Where the closure conversion stood when the body began: what comes after is the body's lambdas and cells. */
 	public final conversionMark:ClosureConversionMark;
 
+	public function new(conversionMark:ClosureConversionMark)
+		this.conversionMark = conversionMark;
+
+	/** What the body added so far, or null for nothing. */
+	public function added():Null<MonomorphFrameContents>
+		return contents;
+
+	/** What the body added, to add to. */
+	public function adding():MonomorphFrameContents {
+		var made = contents;
+		if (made == null)
+			contents = made = new MonomorphFrameContents();
+		return made;
+	}
+}
+
+/** What one function body's frame holds (`MonomorphFrame`). */
+class MonomorphFrameContents {
+	public final cells:Array<MonomorphCell> = [];
+
+	/** The object literals the body wrote without an expected structure, open until the frame is settled. */
+	public final literals:Array<OpenStructure> = [];
+
 	/** The lambda cache entries the body made, which hold its lambdas' types. */
 	public final lambdaKeys:Array<String> = [];
 
@@ -81,8 +102,7 @@ class MonomorphFrame {
 	/** What typing asked of a type with an empty type variable (`MonomorphFrames.afterKnown`), done once the frame fills it. */
 	public final uses:Array<KnownTypeUse> = [];
 
-	public function new(conversionMark:ClosureConversionMark)
-		this.conversionMark = conversionMark;
+	public function new() {}
 }
 
 /**
@@ -147,11 +167,14 @@ class MonomorphFrames {
 		if (depth >= frames.length)
 			return;
 		for (index in depth...frames.length) {
-			for (cell in frames[index].cells)
+			var added = frames[index].added();
+			if (added == null)
+				continue;
+			for (cell in added.cells)
 				if (compiler.types.Monomorphs.isUnbound(TMonomorph(cell)))
 					compiler.types.Monomorphs.unify(TMonomorph(cell), TDynamic);
 			// What the failed typing wrote is dropped: its structures are closed, and not registered.
-			for (structure in frames[index].literals)
+			for (structure in added.literals)
 				closeStructure(structure, [], false);
 		}
 		frames.splice(depth, frames.length - depth);
@@ -174,7 +197,7 @@ class MonomorphFrames {
 		if (frame == null)
 			return null;
 		var cell = new MonomorphCell(origin, span, mustBeFixed);
-		frame.cells.push(cell);
+		frame.adding().cells.push(cell);
 		return TMonomorph(cell);
 	}
 
@@ -188,10 +211,13 @@ class MonomorphFrames {
 			|| cell.span.start < span.start
 			|| cell.span.end > span.end)
 			return false;
-		for (frame in frames)
-			for (other in frame.cells)
-				if (other != cell && other.bound != null && compiler.types.Monomorphs.mentions(cell, other.bound))
-					return false;
+		for (frame in frames) {
+			var added = frame.added();
+			if (added != null)
+				for (other in added.cells)
+					if (other != cell && other.bound != null && compiler.types.Monomorphs.mentions(cell, other.bound))
+						return false;
+		}
 		return true;
 	}
 
@@ -204,9 +230,11 @@ class MonomorphFrames {
 	 * the body around it (a callback's result, `CallArguments.openResult`).
 	 */
 	public function active():Bool {
-		for (frame in frames)
-			if (frame.cells.length > 0)
+		for (frame in frames) {
+			var added = frame.added();
+			if (added != null && added.cells.length > 0)
 				return true;
+		}
 		return false;
 	}
 
@@ -218,7 +246,7 @@ class MonomorphFrames {
 		if (frames.length == 0 || !compiler.types.Monomorphs.containsUnbound(type) && !mentionsOpen(type))
 			check();
 		else
-			frames[frames.length - 1].deferred.push(check);
+			frames[frames.length - 1].adding().deferred.push(check);
 	}
 
 	/**
@@ -230,7 +258,7 @@ class MonomorphFrames {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			use(type);
 		else
-			frames[frames.length - 1].uses.push({type: type, use: use});
+			frames[frames.length - 1].adding().uses.push({type: type, use: use});
 	}
 
 	/**
@@ -251,13 +279,14 @@ class MonomorphFrames {
 	 * moves to that body's frame.
 	 */
 	public function settleUses(frame:MonomorphFrame):Null<Map<String, String>> {
-		if (frame.uses.length == 0)
+		var added = frame.added();
+		if (added == null || added.uses.length == 0)
 			return null;
 		var outer = frames.length == 0 ? null : frames[frames.length - 1], names:Map<String, String> = [];
 		settlingNames = names;
-		for (pending in frame.uses)
+		for (pending in added.uses)
 			if (outer != null && Monomorphs.containsUnbound(pending.type))
-				outer.uses.push(pending);
+				outer.adding().uses.push(pending);
 			else
 				pending.use(settled(pending.type));
 		return names;
@@ -273,7 +302,7 @@ class MonomorphFrames {
 			return null;
 		var structure = new OpenStructure(Monomorphs.OPEN_STRUCTURE_PREFIX + structureCount++, fields, span, frame);
 		structures.set(structure.name, structure);
-		frame.literals.push(structure);
+		frame.adding().literals.push(structure);
 		openCount++;
 		return TAnonymous(structure.name, fields);
 	}
@@ -554,17 +583,19 @@ class MonomorphFrames {
 	 * frame gives its declaration remember it, for the diagnostic of a use elsewhere that would add a field (`literalOrigin`).
 	 */
 	public function closeFrame(frame:MonomorphFrame):Void {
-		for (structure in frame.literals)
-			closeStructure(structure, [], true);
+		var added = frame.added();
+		if (added != null)
+			for (structure in added.literals)
+				closeStructure(structure, [], true);
 	}
 
 	/** Records that the literal structures `type` reaches were closed with the unit of `frame`'s unannotated declaration. */
 	public function recordDeclarationType(frame:MonomorphFrame, type:CompilerType):Void {
-		var declaration = frame.declaration;
-		if (declaration == null || frame.literals.length == 0)
+		var declaration = frame.declaration, added = frame.added();
+		if (declaration == null || added == null || added.literals.length == 0)
 			return;
 		var origin = {declaration: declaration, isField: frame.declarationIsField};
-		for (structure in frame.literals)
+		for (structure in added.literals)
 			if (structure.closed != null && reaches(type, closedFields(structure), []))
 				literalOrigins.set(closedFields(structure), origin);
 	}
@@ -613,5 +644,5 @@ class MonomorphFrames {
 	/** Notes a lambda cache entry the innermost body made, so its types are settled with the body's. */
 	public function recordLambda(key:String):Void
 		if (frames.length > 0)
-			frames[frames.length - 1].lambdaKeys.push(key);
+			frames[frames.length - 1].adding().lambdaKeys.push(key);
 }

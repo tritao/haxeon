@@ -99,7 +99,9 @@ class NullSafety {
 			enterModuleFunction(context, source);
 			return;
 		}
-		if (!StringTools.startsWith(source, owner + "."))
+		// A member of `owner` is named `owner.member`.
+		if (source.length <= owner.length || StringTools.fastCodeAt(source, owner.length) != ".".code
+			|| !StringTools.startsWith(source, owner))
 			return;
 		var member = source.substr(owner.length + 1);
 		var field = compiler.semantic.InitializerUnit.field(source);

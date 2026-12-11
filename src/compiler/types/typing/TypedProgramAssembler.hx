@@ -302,6 +302,7 @@ class TypedProgramAssembler {
 	public function assemble(enums:Array<TypedEnum>, interfaces:Array<TypedInterface>, classes:Array<TypedClass>,
 			functions:Array<TypedFunction>,
 			natives:Array<TypedNative>, nativeTypeDescriptors:Array<NativeTypeDescriptorData>):TypedProgram {
+		var lint = session.programOutput.records.lintFacts();
 		return {
 			nativeAbiTarget: session.nativeAbiTarget,
 			genericOwnerAliases: session.representation.genericOwnerAliases(),
@@ -314,9 +315,9 @@ class TypedProgramAssembler {
 			anonymousTypes: orderedAnonymousTypes(),
 			openStructures: session.programOutput.records.allOpenedStructures(),
 			natives: natives,
-			unboundLocals: session.programOutput.records.unboundLocals.copy(),
-			nonExceptionThrows: session.programOutput.records.nonExceptionThrows.copy(),
-			lambdaTrailingValues: session.programOutput.records.lambdaTrailingValues.copy()
+			unboundLocals: lint.unboundLocals.copy(),
+			nonExceptionThrows: lint.nonExceptionThrows.copy(),
+			lambdaTrailingValues: lint.lambdaTrailingValues.copy()
 		};
 	}
 

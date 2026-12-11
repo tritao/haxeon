@@ -401,16 +401,22 @@ class BodyTyper implements BodyTyping {
 			compiler.types.analysis.ScopedEscapeChecker.check(fn.arguments, fn.body.statements);
 		var lexicalStorage = compiler.types.analysis.StorageRequirements.ofBody(resolution, fn.arguments,
 			session.mayHoldValue, session.mayBeKeyPath);
-		for (binding in lexicalStorage.closureWrites.keys())
-			context.storage.addClosureWrite(binding);
-		for (declaration in resolution.writes().keys())
-			context.assignedDeclarations.set(declaration, true);
+		// Most bodies have none of these: walking an empty map still allocates its walk.
+		if (!compiler.core.Maps.isEmpty(lexicalStorage.closureWrites))
+			for (binding in lexicalStorage.closureWrites.keys())
+				context.storage.addClosureWrite(binding);
+		var written = resolution.writes();
+		if (!compiler.core.Maps.isEmpty(written))
+			for (declaration in written.keys())
+				context.recordAssignedDeclaration(declaration);
 		for (declaration in DefaultArguments.filledDeclarations(fn.arguments, argumentTypes, session.relations))
-			context.assignedDeclarations.set(declaration, true);
-		for (binding => name in lexicalStorage.mutableCaptures)
-			context.storage.request(binding, '$' + 'cell:' + context.name + ':' + name, MutableCapture);
-		for (binding => name in lexicalStorage.exceptionCells)
-			context.storage.request(binding, '$' + 'cell:' + context.name + ':' + name, ExceptionEdge);
+			context.recordAssignedDeclaration(declaration);
+		if (!compiler.core.Maps.isEmpty(lexicalStorage.mutableCaptures))
+			for (binding => name in lexicalStorage.mutableCaptures)
+				context.storage.request(binding, '$' + 'cell:' + context.name + ':' + name, MutableCapture);
+		if (!compiler.core.Maps.isEmpty(lexicalStorage.exceptionCells))
+			for (binding => name in lexicalStorage.exceptionCells)
+				context.storage.request(binding, '$' + 'cell:' + context.name + ':' + name, ExceptionEdge);
 		var scope = new Scope();
 		scope.setMapPrivacy(MapEscapeAnalysis.fromResolution(resolution, fn.arguments));
 		context.scope = scope;
@@ -466,7 +472,7 @@ class BodyTyper implements BodyTyping {
 		var decodedEarly:Null<Array<TypedStatement>> = null;
 		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
 		if (!fn.body.isEmpty()) {
-			var b = pushBuilder(specializedName == null && closureParameters.length > 0 ? context.borrowedArguments
+			var b = pushBuilder(specializedName == null && closureParameters.length > 0 ? context.borrowedArguments()
 				: null);
 			usedBuilder = b;
 			try {
@@ -498,11 +504,11 @@ class BodyTyper implements BodyTyping {
 				var decodedBorrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
 				var decodedForEscapes = compactBody.decodeWithBorrowed(usedBuilder.lastBorrowedExprIds,
 					decodedBorrowed);
-				ClosureEscapes.check(decodedForEscapes, closureParameters, [], decodedBorrowed, context.lambdaKeeps,
+				ClosureEscapes.check(decodedForEscapes, closureParameters, [], decodedBorrowed, context.lambdaKeeps(),
 					true);
 			} else if (decodedEarly != null && decodedEarly.length > 0) {
-				ClosureEscapes.check(decodedEarly, closureParameters, [], context.borrowedArguments,
-					context.lambdaKeeps, true);
+				ClosureEscapes.check(decodedEarly, closureParameters, [], context.borrowedArguments(),
+					context.lambdaKeeps(), true);
 			}
 		}
 		if (!session.keepsCheckedBodies && elaboration == null && compactBody != null) {
@@ -649,17 +655,14 @@ class BodyTyper implements BodyTyping {
 				session.relations) ? DefaultArguments.dispatchName(functionName) : null,
 			statements: compactBody != null ? EMPTY_STATEMENTS : statements,
 			body: compactBody,
-			cells: compiler.core.Maps.isEmpty(context.storage.cells) ? EMPTY_CELLS : context.storage.cells.copy(),
+			cells: context.storage.hasCells() ? context.storage.cellsCopy() : EMPTY_CELLS,
 			cellCaptures: EMPTY_STRING_MAP,
 			span: fn.span,
 			warnings: functionContext.warnings.length == 0 ? EMPTY_WARNINGS : functionContext.warnings.copy()
 		};
-		for (local => cellClass in context.storage.cells) {
-			var type = context.storage.types.get(local), kind = context.storage.kinds.get(local);
-			if (type != null && kind != null)
-				session.closureConversion.addCell(cellClass, elaborated(elaboration, session.monomorphs.settled(type)),
-					kind);
-		}
+		if (context.storage.hasCells())
+			context.storage.forEachCell((cellClass, type, kind) -> session.closureConversion.addCell(cellClass,
+				elaborated(elaboration, session.monomorphs.settled(type)), kind));
 		if (resultFunction.dispatchEntry != null) {
 			var entry = dispatchEntry(resultFunction, fn, physicalOwner == null ? owner : physicalOwner, substitutions);
 			session.closureConversion.addFunction(elaboration == null ? entry : elaboration.typedFunction(entry));
@@ -977,10 +980,11 @@ class BodyTyper implements BodyTyping {
 	 */
 	function settleFrame(frame:MonomorphFrame):Null<compiler.types.TypedTypeMap> {
 		session.monomorphs.end(frame);
-		if (frame.cells.length == 0 && frame.literals.length == 0 && frame.uses.length == 0)
+		var added = frame.added();
+		if (added == null || added.cells.length == 0 && added.literals.length == 0 && added.uses.length == 0)
 			return null;
 		var unfixed:Null<compiler.types.Type.MonomorphCell> = null;
-		for (cell in frame.cells) {
+		for (cell in added.cells) {
 			if (!compiler.types.Monomorphs.isUnbound(TMonomorph(cell)))
 				continue;
 			// Otherwise it is Dynamic, as an unbound monomorph is in Haxe, which says nothing of it. Every one is settled before an
@@ -989,7 +993,11 @@ class BodyTyper implements BodyTyping {
 				unfixed = cell;
 			var localName = cell.localName, localSpan = cell.localSpan;
 			if (localName != null && localSpan != null && !cell.mustBeFixed)
-				session.output.records.unboundLocals.push({name: localName, span: localSpan, what: cell.origin});
+				session.output.records.lintFacts().unboundLocals.push({
+					name: localName,
+					span: localSpan,
+					what: cell.origin
+				});
 			compiler.types.Monomorphs.unify(TMonomorph(cell), TDynamic);
 		}
 		// The literals' structures close once their fields' type variables are settled: each is named after its final fields.
@@ -998,12 +1006,12 @@ class BodyTyper implements BodyTyping {
 			fail(DiagnosticCode.TYPE_CONSTRAINT,
 				'Cannot infer ${unfixed.origin}: nothing after it fixes it; give it a type', unfixed.span);
 		var names = session.monomorphs.settleUses(frame);
-		for (check in frame.deferred)
+		for (check in added.deferred)
 			check();
-		var map = new compiler.types.TypedTypeMap(frame.literals.length == 0
+		var map = new compiler.types.TypedTypeMap(added.literals.length == 0
 			? compiler.types.Monomorphs.resolve : session.monomorphs.settled, names);
 		session.closureConversion.mapTypesSince(frame.conversionMark, map);
-		for (key in frame.lambdaKeys)
+		for (key in added.lambdaKeys)
 			session.mapCachedLambda(key, map);
 		return map;
 	}
@@ -1013,7 +1021,7 @@ class BodyTyper implements BodyTyping {
 		var declaration = binding.declaration;
 		// Refine conservative receiver writes once their type is known. Whole assignments keep their storage and flow effects.
 		if (context.storage.candidateKind(declaration) == MutableCapture
-			&& !context.assignedDeclarations.exists(declaration)) {
+			&& !context.assignsDeclaration(declaration)) {
 			if (referenceCapture(type)) {
 				context.storage.removeClosureWrite(declaration);
 				return;
@@ -4515,7 +4523,7 @@ class BodyTyper implements BodyTyping {
 			flags:Array<Int>):Void {
 		if (!session.inBody())
 			return;
-		var borrowed = session.currentContext.borrowedArguments;
+		var borrowed = session.currentContext.borrowedArguments();
 		for (index in 0...arguments.length)
 			if (index < types.length
 				&& ClosureEscapes.isBorrowedParameter(types[index], FunctionTypes.flag(flags, index)))

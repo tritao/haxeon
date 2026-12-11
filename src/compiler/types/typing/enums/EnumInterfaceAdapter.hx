@@ -41,14 +41,14 @@ class EnumInterfaceAdapter {
 	}
 
 	public static function generate(session:TypingSession):Array<TypedClass> {
-		var names = [for (key in session.programOutput.requests.enumInterfaceAdapters.keys()) key];
+		var names = [for (key in session.programOutput.requests.byKind().enumInterfaceAdapters.keys()) key];
 		names.sort(Reflect.compare);
 		// An adapter is a class: its unit is its constructor's (`HelperRequests.unitOf`).
 		return [for (key in names) session.typeHelper(key + ".new", () -> build(session, key))];
 	}
 
 	static function build(session:TypingSession, key:String):TypedClass {
-		var request = session.programOutput.requests.enumInterfaceAdapters.get(key);
+		var request = session.programOutput.requests.byKind().enumInterfaceAdapters.get(key);
 		if (request == null) throw new InternalError('Missing enum interface adapter "$key"');
 		var interfaceName = switch request.interfaceType {
 			case TInstance(NominalKind.Interface, name, _): name;

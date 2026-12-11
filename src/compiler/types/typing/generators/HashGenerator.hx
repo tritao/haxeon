@@ -51,12 +51,12 @@ class HashGenerator {
 		var generated:Map<String, TypedFunction> = [];
 		while (true) {
 			var pending =
-				[for (name in session.programOutput.requests.hashes.keys()) if (!generated.exists(name)) name];
+				[for (name in session.programOutput.requests.byKind().hashes.keys()) if (!generated.exists(name)) name];
 			if (pending.length == 0)
 				break;
 			pending.sort(Reflect.compare);
 			for (name in pending) {
-				var requested = session.programOutput.requests.hashes.get(name);
+				var requested = session.programOutput.requests.byKind().hashes.get(name);
 				if (requested == null)
 					throw new InternalError('Missing hash-generation request "$name"');
 				var kept = session.keptHelper(name, requested.origin,

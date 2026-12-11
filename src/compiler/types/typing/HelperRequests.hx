@@ -64,6 +64,80 @@ enum HelperRequest {
  */
 @:lifetime(typed)
 class HelperRequests {
+	/** The requests made so far, made with the first one: most units ask for no helper. */
+	var tables:Null<HelperRequestTables> = null;
+
+	public function new() {}
+
+	/**
+	 * The unit whose reads are what helper `request` read (`TypingSession.requestHelper`): the helper function, or an interface
+	 * adapter's constructor, the adapter being a class. A codec has none: one codec serves every root that reaches its type, so
+	 * the code asking for a codec reads the wire shapes the codecs are made from itself (`WireCodecGenerator.readWireShape`).
+	 */
+	public static function unitOf(request:HelperRequest):Null<String>
+		return switch request {
+			case ValueEqualityHelper(name, _), EnumEqualityHelper(name, _), EnumTextHelper(name, _),
+				HashHelper(name, _),
+				CompareHelper(name, _): name;
+			case EnumMethodHelper(name, _), FlagsHelper(name, _), RawEnumHelper(name, _): name;
+			case EnumInterfaceAdapterHelper(name, _): name + ".new";
+			case WireCodecHelper(_, _), JsonCodecHelper(_, _): null;
+		};
+
+	/** The requests of each kind by helper name, which the generators read. */
+	public function byKind():HelperRequestTables {
+		var made = tables;
+		if (made == null)
+			tables = made = new HelperRequestTables();
+		return made;
+	}
+
+	/** How many helpers have been requested; the generation loop runs until this stops growing. */
+	public function count():Int {
+		var made = tables;
+		return made == null ? 0 : made.entries.length;
+	}
+
+	/** Records `request` unless a helper of its kind and name was requested before; returns whether it was new. */
+	public function add(request:HelperRequest):Bool {
+		var made = byKind();
+		var added = switch request {
+			case WireCodecHelper(name, value): addTo(made.wireCodecs, name, value);
+			case JsonCodecHelper(name, value): addTo(made.jsonCodecs, name, value);
+			case ValueEqualityHelper(name, value): addTo(made.valueEqualities, name, value);
+			case EnumEqualityHelper(name, value): addTo(made.enumEqualities, name, value);
+			case EnumTextHelper(name, value): addTo(made.enumTexts, name, value);
+			case EnumMethodHelper(name, value): addTo(made.enumMethods, name, value);
+			case EnumInterfaceAdapterHelper(name, value): addTo(made.enumInterfaceAdapters, name, value);
+			case HashHelper(name, value): addTo(made.hashes, name, value);
+			case CompareHelper(name, value): addTo(made.compares, name, value);
+			case FlagsHelper(name, value): addTo(made.flags, name, value);
+			case RawEnumHelper(name, value): addTo(made.rawEnums, name, value);
+		};
+		if (added)
+			made.entries.push(request);
+		return added;
+	}
+
+	/** Adds to `target` the requests from position `from` to `to` of this record, the first of each name winning. */
+	public function appendTo(target:HelperRequests, from:Int, to:Int):Void {
+		var made = tables;
+		if (made != null)
+			for (index in from...to)
+				target.add(made.entries[index]);
+	}
+
+	static function addTo<T>(requests:Map<String, T>, name:String, request:T):Bool {
+		if (requests.exists(name))
+			return false;
+		requests.set(name, request);
+		return true;
+	}
+}
+
+/** The helper requests of a `HelperRequests`, by kind and helper name. */
+@:lifetime(typed)
+class HelperRequestTables {
 	public final wireCodecs:Map<String, WireCodecRequest> = [];
 	public final jsonCodecs:Map<String, WireCodecRequest> = [];
 
@@ -91,61 +165,8 @@ class HelperRequests {
 	public final flags:Map<String, MemberHelperRequest> = [];
 	public final rawEnums:Map<String, MemberHelperRequest> = [];
 
-	/** `Dynamic` to anonymous structure copies, one per target type. */
-
 	/** The first request of each name, in the order they were made. */
-	final entries:Array<HelperRequest> = [];
+	public final entries:Array<HelperRequest> = [];
 
 	public function new() {}
-
-	/**
-	 * The unit whose reads are what helper `request` read (`TypingSession.requestHelper`): the helper function, or an interface
-	 * adapter's constructor, the adapter being a class. A codec has none: one codec serves every root that reaches its type, so
-	 * the code asking for a codec reads the wire shapes the codecs are made from itself (`WireCodecGenerator.readWireShape`).
-	 */
-	public static function unitOf(request:HelperRequest):Null<String>
-		return switch request {
-			case ValueEqualityHelper(name, _), EnumEqualityHelper(name, _), EnumTextHelper(name, _),
-				HashHelper(name, _),
-				CompareHelper(name, _): name;
-			case EnumMethodHelper(name, _), FlagsHelper(name, _), RawEnumHelper(name, _): name;
-			case EnumInterfaceAdapterHelper(name, _): name + ".new";
-			case WireCodecHelper(_, _), JsonCodecHelper(_, _): null;
-		};
-
-	/** How many helpers have been requested; the generation loop runs until this stops growing. */
-	public function count():Int
-		return entries.length;
-
-	/** Records `request` unless a helper of its kind and name was requested before; returns whether it was new. */
-	public function add(request:HelperRequest):Bool {
-		var added = switch request {
-			case WireCodecHelper(name, value): addTo(wireCodecs, name, value);
-			case JsonCodecHelper(name, value): addTo(jsonCodecs, name, value);
-			case ValueEqualityHelper(name, value): addTo(valueEqualities, name, value);
-			case EnumEqualityHelper(name, value): addTo(enumEqualities, name, value);
-			case EnumTextHelper(name, value): addTo(enumTexts, name, value);
-			case EnumMethodHelper(name, value): addTo(enumMethods, name, value);
-			case EnumInterfaceAdapterHelper(name, value): addTo(enumInterfaceAdapters, name, value);
-			case HashHelper(name, value): addTo(hashes, name, value);
-			case CompareHelper(name, value): addTo(compares, name, value);
-			case FlagsHelper(name, value): addTo(flags, name, value);
-			case RawEnumHelper(name, value): addTo(rawEnums, name, value);
-		};
-		if (added)
-			entries.push(request);
-		return added;
-	}
-
-	/** Adds to `target` the requests from position `from` to `to` of this record, the first of each name winning. */
-	public function appendTo(target:HelperRequests, from:Int, to:Int):Void
-		for (index in from...to)
-			target.add(entries[index]);
-
-	static function addTo<T>(requests:Map<String, T>, name:String, request:T):Bool {
-		if (requests.exists(name))
-			return false;
-		requests.set(name, request);
-		return true;
-	}
 }

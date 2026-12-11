@@ -18,7 +18,7 @@ class ThrownValue {
 		var valueType = b.exprTypeAt(valueId);
 		session.nullSafety.checkThrowId(b, valueId, span);
 		if (!isException(session, valueType) && !inAbstractMethod(session))
-			session.output.records.nonExceptionThrows.push({
+			session.output.records.lintFacts().nonExceptionThrows.push({
 				span: span,
 				thrown: SemanticSignature.display(Monomorphs.follow(valueType))
 			});
@@ -35,7 +35,7 @@ class ThrownValue {
 			span:SourceSpan):TypedExpression {
 		session.nullSafety.checkThrow(value, span);
 		if (!isException(session, value.type) && !inAbstractMethod(session))
-			session.output.records.nonExceptionThrows.push({
+			session.output.records.lintFacts().nonExceptionThrows.push({
 				span: span,
 				thrown: SemanticSignature.display(Monomorphs.follow(value.type))
 			});

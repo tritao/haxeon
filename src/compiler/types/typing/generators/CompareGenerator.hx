@@ -51,12 +51,13 @@ class CompareGenerator {
 		var generated:Map<String, TypedFunction> = [];
 		while (true) {
 			var pending =
-				[for (name in session.programOutput.requests.compares.keys()) if (!generated.exists(name)) name];
+				[for (name in session.programOutput.requests.byKind().compares.keys()) if (!generated.exists(name))
+				name];
 			if (pending.length == 0)
 				break;
 			pending.sort(Reflect.compare);
 			for (name in pending) {
-				var requested = session.programOutput.requests.compares.get(name);
+				var requested = session.programOutput.requests.byKind().compares.get(name);
 				if (requested == null)
 					throw new InternalError('Missing compare-generation request "$name"');
 				var kept = session.keptHelper(name, requested.origin,
