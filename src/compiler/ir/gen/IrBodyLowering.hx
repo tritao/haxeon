@@ -811,7 +811,7 @@ class IrBodyLowering {
 					var condId:TypedExprId = sArg0;
 					var bodyStart = sArg1, bodyCount = sArg2;
 					var infinite = body.exprKindAt(condId) == KBoolLiteral && body.exprArg0At(condId) != 0
-						&& !canBreakCurrentLoopOrExpr(body, condId, bodyStart, bodyCount);
+						&& !canBreakCurrentLoop(body, bodyStart, bodyCount);
 					var breakFlag = builder.internalLocal('while-break');
 					localTypes.set(breakFlag, Bool);
 					builder.store(breakFlag, builder.constBool(false));
@@ -1142,14 +1142,11 @@ class IrBodyLowering {
 		}
 	}
 
-	static function canBreakCurrentLoopOrExpr(body:TypedBody, condId:TypedExprId, start:Int, count:Int):Bool {
-		for (i in 0...body.exprCount)
-			if (body.exprKindAt(i) == KBreakExpression)
-				return canBreakCurrentLoopFull(body, start, count);
-		return canBreakCurrentLoop(body, start, count);
-	}
-
-	static function canBreakCurrentLoopFull(body:TypedBody, start:Int, count:Int):Bool {
+	/**
+	 * Whether a `break` of the loop whose body is the given statements can run: one of its own, as a statement or an
+	 * expression, also inside an expression's statements (as in a switch expression's case), not one of a nested loop's body.
+	 */
+	static function canBreakCurrentLoop(body:TypedBody, start:Int, count:Int):Bool {
 		var found = false;
 		var visitExpr:TypedExprId->Void = null;
 		var visitStmts:Int->Int->Void = null;
@@ -1168,6 +1165,7 @@ class IrBodyLowering {
 				var sid:TypedStmtId = body.poolAt(sStart + i);
 				switch body.stmtKindAt(sid) {
 					case SBreak: found = true;
+					// A nested loop's body breaks that loop; only its condition or iterable runs in this one.
 					case SWhile | SDoWhile | SForIn: visitExpr(body.stmtArg0At(sid));
 					default: body.forEachStmtChild(sid, visitExpr, visitStmts);
 				}
@@ -1175,56 +1173,6 @@ class IrBodyLowering {
 		};
 		visitStmts(start, count);
 		return found;
-	}
-
-	static function canBreakCurrentLoop(body:TypedBody, start:Int, count:Int):Bool {
-		for (i in 0...count) {
-			var id:TypedStmtId = body.poolAt(start + i);
-			switch body.stmtKindAt(id) {
-				case SBreak:
-					return true;
-				case SIf:
-					var meta = body.stmtArg1At(id);
-					if (canBreakCurrentLoop(body, body.poolAt(meta), body.poolAt(meta + 1))
-						|| canBreakCurrentLoop(body, body.poolAt(meta + 2), body.poolAt(meta + 3)))
-						return true;
-				case STry:
-					if (canBreakCurrentLoop(body, body.stmtArg0At(id), body.stmtArg1At(id)))
-						return true;
-					var meta = body.stmtArg2At(id);
-					var cold = body.cold;
-					var catchTable = cold == null ? null : cold.catches;
-					if (catchTable != null) {
-						var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
-						for (j in 0...cCount) {
-							var c = catchTable[cStart + j];
-							if (canBreakCurrentLoop(body, c.stmtsStart, c.stmtsCount))
-								return true;
-						}
-					}
-				case SDefer:
-					if (canBreakCurrentLoop(body, body.stmtArg0At(id), body.stmtArg1At(id)))
-						return true;
-				case SSwitch:
-					var meta = body.stmtArg1At(id);
-					var cold = body.cold;
-					var caseTable = cold == null ? null : cold.switchCases;
-					if (caseTable != null) {
-						var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
-						for (j in 0...cCount) {
-							var sc = caseTable[cStart + j];
-							if (canBreakCurrentLoop(body, sc.stmtsStart, sc.stmtsCount))
-								return true;
-						}
-					}
-					if (canBreakCurrentLoop(body, body.poolAt(meta + 2), body.poolAt(meta + 3)))
-						return true;
-				case SWhile | SDoWhile | SForIn:
-				// Inner loop consumes its own breaks.
-				default:
-			}
-		}
-		return false;
 	}
 
 	static function isCatchLocalRefInBody(body:TypedBody, id:TypedExprId, target:TypedLocal):Bool {
