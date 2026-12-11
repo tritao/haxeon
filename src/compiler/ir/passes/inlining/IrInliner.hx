@@ -206,8 +206,9 @@ class IrObjectFact {
 
 /**
  * The inliner's output as the session last published it: `published` is the inlined form each function had after the last successful
- * compile, which is what a patch has to be computed against, and `instrumented` its instrumented form. What the stage reuses from one
- * build to the next is the session's database's (`IrInlineQueries`).
+ * compile, which is what a patch has to be computed against, and `instrumented` its instrumented form; a compile that keeps no
+ * session leaves `published` empty (`IrInliner.run`). What the stage reuses from one build to the next is the session's database's
+ * (`IrInlineQueries`).
  */
 @:nullSafety(Strict)
 class IrInlineCache {
@@ -1209,8 +1210,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			unique = inliner.functions.length == inputFunctions.length,
 			output:Null<Array<IrFunction>> = null,
 			changed:Array<String> = [];
-		var published:Array<Null<IrFunction>> = [];
-		published.resize(IrSymbol.functionKeysGiven());
+		// Only a compile that keeps a session compiles on this state again and reads what this one published; one that keeps none
+		// publishes nothing, so the forms the stages after the inliner replace are not held to the end of the build.
+		var publishes = settings.keepSession,
+			published:Array<Null<IrFunction>> = [];
+		if (publishes)
+			published.resize(IrSymbol.functionKeysGiven());
 		var prevPublished = cache.published,
 			prevInstrumented = cache.instrumented,
 			instrumented:Null<Map<String, {source:IrFunction, scope:String, result:IrFunction}>> = instrument == null
@@ -1311,7 +1316,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				output[index] = result;
 			} else if (output != null)
 				output[index] = result;
-			published[key] = result;
+			if (publishes)
+				published[key] = result;
 			var instrumentedEntry = instrumented == null ? null : instrumented.get(fn.name);
 			if (instrumentedEntry != null)
 				instrumentedEntry.result = result;
