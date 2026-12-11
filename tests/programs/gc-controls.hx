@@ -1,4 +1,5 @@
 import std.memory.Collector;
+import std.memory.CollectorMode;
 
 function main():Int {
 	var failures = 0;
@@ -37,6 +38,23 @@ function main():Int {
 	Collector.setMinimumTriggerBytes(floor);
 	if (Collector.minimumTriggerBytes() != floor || Collector.triggerBytes() < floor)
 		failures += 512;
+	// High-level mode presets configure trigger floor, live ratio, evacuation and concurrent marking together.
+	Collector.setMode(Throughput);
+	if (Collector.concurrentMark() || Collector.minimumTriggerBytes() != 384 * 1024 * 1024
+		|| Collector.liveTriggerRatio() != 0.0 || Collector.evacuationBudget() < 0.19
+		|| Collector.evacuationBudget() > 0.21)
+		failures += 1024;
+	Collector.setMode(Interactive);
+	if (Collector.evacuation() || Collector.minimumTriggerBytes() != 32 * 1024 * 1024
+		|| Collector.liveTriggerRatio() < 0.74 || Collector.liveTriggerRatio() > 0.76 || !Collector.concurrentMark())
+		failures += 2048;
+	Collector.setMode(LowMemory);
+	if (Collector.concurrentMark() || Collector.minimumTriggerBytes() != 32 * 1024 * 1024
+		|| Collector.liveTriggerRatio() < 0.49 || Collector.liveTriggerRatio() > 0.51
+		|| Collector.evacuationBudget() < 0.29 || Collector.evacuationBudget() > 0.31)
+		failures += 4096;
+	Collector.setEvacuation(false);
+	Collector.setLiveTriggerRatio(0.0);
 	Collector.setMinimumTriggerBytes(minimum);
 	return failures == 0 ? 42 : failures;
 }

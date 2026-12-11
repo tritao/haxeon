@@ -4,6 +4,7 @@ import haxeon.platform.BindingError;
 import haxeon.ui.FontCollection;
 import std.bytes.Bytes;
 import std.json.JsonValue;
+import std.memory.CollectorMode;
 import std.process.ArgumentError;
 
 /**
@@ -48,6 +49,12 @@ class UiHostOptions {
 
 	/** How often the host polls while the application has a poll callback, in times a second. */
 	public var targetFps:Float = 60.0;
+
+	/**
+	 * The garbage collector tuning preset applied on desktop targets (`Interactive` by default, enabling concurrent
+	 * marking for short frame pauses). Null leaves the collector as configured; ignored on Wasm.
+	 */
+	public var collectorMode:Null<CollectorMode> = CollectorMode.Interactive;
 
 	/** The desktop window's settings; a browser host has no window of its own and ignores them. */
 	public var window:DesktopWindowOptions = new DesktopWindowOptions();
