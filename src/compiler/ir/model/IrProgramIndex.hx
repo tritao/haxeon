@@ -502,6 +502,12 @@ class IrProgramIndex {
 	}
 
 	public function findMethod(objectName:String, methodName:String):Null<String> {
+		var found = findMethodSymbol(objectName, methodName);
+		return found == null ? null : found.name;
+	}
+
+	/** `findMethod` giving the function's symbol, for a caller that keys functions by `IrSymbol.id`. */
+	public function findMethodSymbol(objectName:String, methodName:String):Null<IrSymbol> {
 		classes();
 		var current:Null<String> = objectName;
 		while (current != null) {
@@ -510,7 +516,7 @@ class IrProgramIndex {
 				return null;
 			for (method in object.methods)
 				if (method.name == methodName)
-					return method.functionName.name;
+					return method.functionName;
 			IrEntryPrune.noteMethodLookup(current, methodName);
 			current = object.base;
 		}

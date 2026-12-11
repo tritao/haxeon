@@ -8,6 +8,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrProviders;
+import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
@@ -136,40 +137,44 @@ class IrTypeAwareWalk {
 			session.begin(stageMemos.database);
 			memo = session;
 		}
-		var pending:Array<String> = [], scratch = IrWalkSummary.scratch();
-		function mark(name:String):Void {
-			if (targets.exists(name) && !live.exists(name)) {
-				live.set(name, true);
-				pending.push(name);
+		// The targets by the id of their names: every edge of every function is checked against them.
+		var byId:Map<Int, IrFunction> = [];
+		for (name => target in targets)
+			byId.set(IrSymbol.of(name).id, target);
+		var pending:Array<IrFunction> = [], scratch = IrWalkSummary.scratch();
+		function mark(symbol:IrSymbol):Void {
+			var target = byId.get(symbol.id);
+			if (target != null && !live.exists(symbol.name)) {
+				live.set(symbol.name, true);
+				pending.push(target);
 			}
 		}
-		for (name in roots)
-			mark(name);
+		for (name in roots) {
+			var symbol = IrSymbol.known(name);
+			if (symbol != null)
+				mark(symbol);
+		}
 		function scan(fn:IrFunction):Void {
 			var walking = memo, summary = walking != null ? walking.summary(fn) : IrWalkSummary.of(fn, scratch);
-			for (name in summary.calls)
-				mark(name);
-			for (name in summary.staticClosures)
-				mark(name);
-			for (name in summary.instanceClosures)
-				mark(name);
+			for (symbol in summary.calls)
+				mark(symbol);
+			for (symbol in summary.staticClosures)
+				mark(symbol);
+			for (symbol in summary.instanceClosures)
+				mark(symbol);
 		}
 		for (fn in functions)
-			if (!transitive || !targets.exists(fn.name))
+			if (!transitive || !byId.exists(fn.symbol.id))
 				scan(fn);
 			else if (fn.retention != compiler.ir.model.IrFunction.IrRetention.Reachable)
-				mark(fn.name);
+				mark(fn.symbol);
 		if (!transitive)
 			for (fn in functions)
 				if (fn.retention != compiler.ir.model.IrFunction.IrRetention.Reachable)
-					mark(fn.name);
+					mark(fn.symbol);
 		var index = 0;
-		// Only targets are marked, so each pending name has one.
-		while (transitive && index < pending.length) {
-			var target = targets.get(pending[index++]);
-			if (target != null)
-				scan(target);
-		}
+		while (transitive && index < pending.length)
+			scan(pending[index++]);
 		if (memo != null && stageMemos != null)
 			memo.end(stageMemos.database, live.copy());
 		return live;
@@ -406,37 +411,44 @@ private typedef DispatchSite = {
 private class IrTypeAwareWalkState {
 	final program:IrProgram;
 	final roots:IrWalkRoots;
-	final dynamicSites:Map<String, Array<String>>;
+	/** The dynamic sites (`IrTypeAwareWalk.run`) by the id of the native's name. */
+	final dynamicSites:Map<Int, Array<String>> = [];
+
 	final requireProviders:Bool;
 	final keepCreatedClassMethods:Bool;
 	final classDependencies:Null<IrClassDependencies>;
 	final memo:Null<compiler.ir.reuse.IrWalkMemo<IrWalkSummary, IrWalkResult>>;
 	final dependencySymbolsDone:Map<String, Bool> = [];
 	final index:IrProgramIndex;
-	final byName:Map<String, IrFunction> = [];
-	final natives:Map<String, IrNative> = [];
-	final cNatives:Map<String, IrCNative> = [];
+	/** The program's functions, the last of each name, and its natives, by the id of their names (`IrSymbol`). */
+	final functions:Map<Int, IrFunction> = [];
+
+	final natives:Map<Int, IrNative> = [];
+	final cNatives:Map<Int, IrCNative> = [];
 	final nativeResults:Map<String, String>;
 	final staticTypes:Map<String, IrType> = [];
 
-	/** Operation, then `TypeKey` text, to the names of the functions serving it. */
-	final providers:Map<String, Map<String, Array<String>>> = [];
+	/** Operation, then `TypeKey` text, to the functions serving it. */
+	final providers:Map<String, Map<String, Array<IrFunction>>> = [];
 
+	/** The functions reached, by name: the walk's result, which `reachedIds` holds by the id of each name. */
 	final reached:Map<String, Bool> = [];
+
+	final reachedIds:Map<Int, Bool> = [];
 	final created:Map<String, Bool> = [];
 	final createdClasses:Map<String, Bool> = [];
 	final createdEnums:Map<String, Bool> = [];
 	final demanded:Map<String, Bool> = [];
 	final missing:Array<String> = [];
 	final missingSeen:Map<String, Bool> = [];
-	final pending:Array<String> = [];
+	final pending:Array<IrFunction> = [];
 	final sites:Array<DispatchSite> = [];
 	/** The methods with a dispatch site, by receiver class and by receiver interface. */
 	final classSites:Map<String, Map<String, Bool>> = [];
 
 	final interfaceSites:Map<String, Map<String, Bool>> = [];
 	final dynamicOperations:Map<String, Bool> = [];
-	final nativesDone:Map<String, Bool> = [];
+	final nativesDone:Map<Int, Bool> = [];
 	var stringUsed:Bool = false;
 	var providersReached:Int = 0;
 	final declarationOnly:Map<String, Bool> = [];
@@ -454,47 +466,48 @@ private class IrTypeAwareWalkState {
 		this.memo = memo;
 		this.program = program;
 		this.roots = roots;
-		this.dynamicSites = dynamicSites;
+		for (name => operations in dynamicSites)
+			this.dynamicSites.set(IrSymbol.of(name).id, operations);
 		this.requireProviders = requireProviders;
 		this.keepCreatedClassMethods = keepCreatedClassMethods;
 		index = IrProgramIndex.of(program);
 		for (fn in program.functions) {
-			byName.set(fn.name, fn);
+			functions.set(fn.symbol.id, fn);
 			switch fn.provides {
 				case Serves(type, operation):
 					// Indexed by the whole operation and by its base: a typed operation names the former (`inline-enum-helper:box`), a dynamic
 					// site asks for the latter (every `equals:...` helper of a type).
-					addProvider(providers, operation, type.toString(), fn.name);
+					addProvider(providers, operation, type.toString(), fn);
 					if (IrProviders.base(operation) != operation)
-						addProvider(providers, IrProviders.base(operation), type.toString(), fn.name);
+						addProvider(providers, IrProviders.base(operation), type.toString(), fn);
 				case None:
 			}
 		}
 		for (native in program.natives)
-			natives.set(native.name, native);
+			natives.set(IrSymbol.of(native.name).id, native);
 		for (native in program.cNatives)
-			cNatives.set(native.name, native);
+			cNatives.set(IrSymbol.of(native.name).id, native);
 		nativeResults = IrConstructed.nativeResults(program);
 		for (field in program.staticFields)
 			staticTypes.set(field.name, IrTypeTools.valueType(field.type));
 	}
 
-	static function addProvider(providers:Map<String, Map<String, Array<String>>>, operation:String, type:String,
-			name:String):Void {
+	static function addProvider(providers:Map<String, Map<String, Array<IrFunction>>>, operation:String, type:String,
+			fn:IrFunction):Void {
 		var byType = providers.get(operation);
 		if (byType == null) {
 			byType = [];
 			providers.set(operation, byType);
 		}
-		var names = byType.get(type);
-		if (names == null) {
-			names = [];
-			byType.set(type, names);
+		var served = byType.get(type);
+		if (served == null) {
+			served = [];
+			byType.set(type, served);
 		}
-		names.push(name);
+		served.push(fn);
 	}
 
-	function providersOf(operation:String, type:String):Null<Array<String>> {
+	function providersOf(operation:String, type:String):Null<Array<IrFunction>> {
 		var byType = providers.get(operation);
 		return byType == null ? null : byType.get(type);
 	}
@@ -503,7 +516,7 @@ private class IrTypeAwareWalkState {
 		for (type in roots.types)
 			create(type);
 		for (name in roots.functions)
-			reach(name, true);
+			reachNamed(name, true);
 		while (true) {
 			drain();
 			expand();
@@ -523,10 +536,17 @@ private class IrTypeAwareWalkState {
 		};
 	}
 
-	function reach(name:String, root:Bool):Void {
-		var fn = byName.get(name);
-		if (!reached.exists(name) && fn != null) {
-			pending.push(name);
+	/** `reach` of the function named `name`, if the program has one. */
+	function reachNamed(name:String, root:Bool):Void {
+		var symbol = IrSymbol.known(name);
+		if (symbol != null)
+			reach(symbol, root);
+	}
+
+	function reach(symbol:IrSymbol, root:Bool):Void {
+		var fn = functions.get(symbol.id);
+		if (fn != null && !reachedIds.exists(symbol.id)) {
+			pending.push(fn);
 			if (root) {
 				var session = memo;
 				if (session != null)
@@ -540,15 +560,14 @@ private class IrTypeAwareWalkState {
 
 	function drain():Void {
 		while (pending.length > 0) {
-			var name = pending.pop();
-			if (name == null)
-				break;
-			if (reached.exists(name))
-				continue;
-			var fn = byName.get(name);
+			var fn = pending.pop();
 			if (fn == null)
+				break;
+			var id = fn.symbol.id;
+			if (reachedIds.exists(id))
 				continue;
-			reached.set(name, true);
+			reachedIds.set(id, true);
+			reached.set(fn.name, true);
 			switch fn.provides {
 				case Serves(_, _):
 					providersReached++;
@@ -569,17 +588,17 @@ private class IrTypeAwareWalkState {
 		}
 		for (name in summary.newObjects)
 			createClass(name);
-		for (name in summary.calls) {
+		for (symbol in summary.calls) {
 			// A native returns an instance of the class its declaration names (`IrConstructed`).
-			var made = nativeResults.get(name);
+			var made = nativeResults.get(symbol.name);
 			if (made != null)
 				createClass(made);
-			callTarget(name);
+			callTarget(symbol);
 		}
-		for (name in summary.staticClosures)
-			callTarget(name);
-		for (name in summary.instanceClosures)
-			reach(name, false);
+		for (symbol in summary.staticClosures)
+			callTarget(symbol);
+		for (symbol in summary.instanceClosures)
+			reach(symbol, false);
 		for (type in summary.types)
 			create(IrTypeIds.type(type));
 		for (name in summary.readGlobals) {
@@ -597,15 +616,15 @@ private class IrTypeAwareWalkState {
 			var subject = typed.subject.toString(), key = typed.operation + "\n" + subject;
 			demanded.set(key, true);
 			create(typeOfKey(operation));
-			var names = providersOf(typed.operation, subject);
-			if (names == null) {
+			var served = providersOf(typed.operation, subject);
+			if (served == null) {
 				if (requireProviders && !missingSeen.exists(key)) {
 					missingSeen.set(key, true);
 					missing.push('${fn.name}: ${typed.operation} of ${typed.subject.toString()} has no provider');
 				}
 			} else
-				for (name in names)
-					reach(name, false);
+				for (provider in served)
+					reach(provider.symbol, false);
 		}
 	}
 
@@ -616,34 +635,34 @@ private class IrTypeAwareWalkState {
 				type;
 		};
 
-	function callTarget(target:String):Void {
-		if (byName.exists(target))
+	function callTarget(target:IrSymbol):Void {
+		var id = target.id;
+		if (functions.exists(id))
 			reach(target, false);
 		else {
 			// A call to an optional-field method request names the value method the storage pass will specialize.
-			var requested = IrOptionalFieldStorage.requestedMethod(target);
+			var requested = IrOptionalFieldStorage.requestedMethod(target.name);
 			if (requested != null)
-				reach(requested, false);
+				reachNamed(requested, false);
 			// A native constructs exactly the class its declaration returns (`IrConstructed`); an argument was constructed by the caller, which the
 			// walk already sees. A C native's call becomes `CNativeCall` only at the end of assembly, so it is a call by name here, like any native.
-			if (natives.exists(target) || cNatives.exists(target))
-				calledNatives.set(target, true);
-			var cNative = cNatives.get(target);
-			if (cNative != null && !nativesDone.exists(target)) {
-				nativesDone.set(target, true);
+			var cNative = cNatives.get(id), native = natives.get(id);
+			if (native != null || cNative != null)
+				calledNatives.set(target.name, true);
+			if (cNative != null && !nativesDone.exists(id)) {
+				nativesDone.set(id, true);
 				create(cNative.result);
 			}
-			var native = natives.get(target);
-			if (native != null && !nativesDone.exists(target)) {
-				nativesDone.set(target, true);
+			if (native != null && !nativesDone.exists(id)) {
+				nativesDone.set(id, true);
 				create(native.result);
 				if (native.generatedFunctionDependencies != null)
 					for (dependency in native.generatedFunctionDependencies)
-						reach(dependency, false);
+						reachNamed(dependency, false);
 				if (native.symbol == "__std_string")
 					stringUsed = true;
 			}
-			var operations = dynamicSites.get(target);
+			var operations = dynamicSites.get(id);
 			if (operations != null)
 				for (operation in operations)
 					dynamicOperations.set(operation, true);
@@ -675,7 +694,7 @@ private class IrTypeAwareWalkState {
 				create(IrTypeTools.valueType(field.type));
 			if (keepCreatedClassMethods)
 				for (method in object.methods)
-					reach(method.functionName.name, false);
+					reach(method.functionName, false);
 			current = object.base;
 		}
 	}
@@ -707,14 +726,14 @@ private class IrTypeAwareWalkState {
 			// The verifier resolves a method call against the receiver class's table, so the class keeps the entry even when no instance can
 			// exist (a base class nothing constructs); only the declaration is needed, the body is not (see `declarationOnly`).
 			if (!site.isInterface) {
-				var declared = index.findMethod(site.typeName, site.method);
-				if (declared != null && !reached.exists(declared))
-					declarationOnly.set(declared, true);
+				var declared = index.findMethodSymbol(site.typeName, site.method);
+				if (declared != null && !reachedIds.exists(declared.id))
+					declarationOnly.set(declared.name, true);
 			}
 			var candidates = site.isInterface ? index.implementorsOf(site.typeName) : index.subtypesOf(site.typeName);
 			for (candidate in candidates)
 				if (createdClasses.exists(candidate.name)) {
-					var method = index.findMethod(candidate.name, site.method);
+					var method = index.findMethodSymbol(candidate.name, site.method);
 					if (method != null)
 						reach(method, false);
 				}
@@ -723,16 +742,18 @@ private class IrTypeAwareWalkState {
 			var byType = providers.get(operation);
 			if (byType != null)
 				for (type in created.keys()) {
-					var names = byType.get(type);
-					if (names != null)
-						for (name in names)
-							reach(name, false);
+					var served = byType.get(type);
+					if (served != null)
+						for (provider in served)
+							reach(provider.symbol, false);
 				}
 		}
 		// Code is generated in place of a native that reached code calls, for every class; what it calls is reached here, once per symbol.
 		if (classDependencies != null)
 			for (name in [for (name in calledNatives.keys()) name]) {
-				var native = natives.get(name), dependencies = classDependencies;
+				var symbol = IrSymbol.known(name),
+					native = symbol == null ? null : natives.get(symbol.id),
+					dependencies = classDependencies;
 				if (native == null || dependencies == null)
 					continue;
 				if (dependencySymbolsDone.exists(native.symbol) || dependencies.symbols.indexOf(native.symbol) < 0)
@@ -740,11 +761,11 @@ private class IrTypeAwareWalkState {
 				dependencySymbolsDone.set(native.symbol, true);
 				for (object in program.objects)
 					for (dependency in dependencies.of(object.name, native.symbol))
-						reach(dependency, false);
+						reachNamed(dependency, false);
 			}
 		if (stringUsed)
 			for (name in createdClasses.keys()) {
-				var method = index.findMethod(name, "__string");
+				var method = index.findMethodSymbol(name, "__string");
 				if (method != null)
 					reach(method, false);
 			}
@@ -764,10 +785,10 @@ class IrWalkSummary {
 	public final newObjects:Array<String> = [];
 
 	/** The targets of `Call`s. */
-	public final calls:Array<String> = [];
+	public final calls:Array<IrSymbol> = [];
 
-	public final staticClosures:Array<String> = [];
-	public final instanceClosures:Array<String> = [];
+	public final staticClosures:Array<IrSymbol> = [];
+	public final instanceClosures:Array<IrSymbol> = [];
 
 	/** The ids of the types made, converted to or from `Dyn`: `MakeEnum`, `ToDyn`, `SafeCast`. */
 	public final types:Array<Int> = [];
@@ -838,11 +859,11 @@ class IrWalkSummary {
 					case IrOpcode.NewObject:
 						once(newObjects, body.symbol(row).name);
 					case IrOpcode.Call:
-						once(calls, body.symbol(row).name);
+						once(calls, body.symbol(row));
 					case IrOpcode.StaticClosure:
-						once(staticClosures, body.symbol(row).name);
+						once(staticClosures, body.symbol(row));
 					case IrOpcode.InstanceClosure:
-						once(instanceClosures, body.symbol(row).name);
+						once(instanceClosures, body.symbol(row));
 					case IrOpcode.MakeEnum:
 						var enumName = body.symbol(row).name;
 						if (output.exists())
@@ -862,7 +883,7 @@ class IrWalkSummary {
 					// any other object, which casts the field's value from `Dynamic` or boxes it, and a split field's helper.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
 						compiler.ir.passes.objects.IrStructureAccess.eachRequiredHelper(body, row,
-							name -> once(calls, name));
+							name -> once(calls, IrSymbol.of(name)));
 						types.push(body.valueTypeId(body.operand(row, 0)));
 						types.push(body.opcode(row) == IrOpcode.StructureGet
 							? body.valueTypeId(output) : body.valueTypeId(body.operand(row,
@@ -897,7 +918,7 @@ class IrWalkSummary {
 	}
 
 	/** `name` added to `list` unless a short list has it already: a repeat costs the walk nothing but a no-op. */
-	static inline function once(list:Array<String>, name:String):Void
+	static inline function once<T>(list:Array<T>, name:T):Void
 		if (list.length >= 32 || list.indexOf(name) < 0)
 			list.push(name);
 
@@ -919,14 +940,24 @@ class IrWalkSummary {
 	 */
 	public static function write(summary:IrWalkSummary, table:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		for (names in [
-			summary.outputObjects, summary.newObjects, summary.calls, summary.staticClosures, summary.instanceClosures,
-			summary.readGlobals, summary.siteTypes, summary.siteMethods
-		]) {
-			output.int(names.length);
-			for (name in names)
+		inline function names(list:Array<String>):Void {
+			output.int(list.length);
+			for (name in list)
 				output.text(name);
 		}
+		inline function symbols(list:Array<IrSymbol>):Void {
+			output.int(list.length);
+			for (symbol in list)
+				output.text(symbol.name);
+		}
+		names(summary.outputObjects);
+		names(summary.newObjects);
+		symbols(summary.calls);
+		symbols(summary.staticClosures);
+		symbols(summary.instanceClosures);
+		names(summary.readGlobals);
+		names(summary.siteTypes);
+		names(summary.siteMethods);
 		output.int(summary.types.length);
 		for (type in summary.types)
 			output.int(table.typeIndex(IrTypeIds.type(type)));
@@ -942,12 +973,20 @@ class IrWalkSummary {
 	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
 			input:compiler.query.QueryStore.QueryStoreReader):IrWalkSummary {
 		var summary = new IrWalkSummary();
-		for (names in [
-			summary.outputObjects, summary.newObjects, summary.calls, summary.staticClosures, summary.instanceClosures,
-			summary.readGlobals, summary.siteTypes, summary.siteMethods
-		])
+		inline function names(list:Array<String>):Void
 			for (_ in 0...input.count())
-				names.push(input.text());
+				list.push(input.text());
+		inline function symbols(list:Array<IrSymbol>):Void
+			for (_ in 0...input.count())
+				list.push(IrSymbol.of(input.text()));
+		names(summary.outputObjects);
+		names(summary.newObjects);
+		symbols(summary.calls);
+		symbols(summary.staticClosures);
+		symbols(summary.instanceClosures);
+		names(summary.readGlobals);
+		names(summary.siteTypes);
+		names(summary.siteMethods);
 		for (_ in 0...input.count())
 			summary.types.push(IrTypeIds.id(table.typeAt(input.int())));
 		for (_ in 0...summary.siteTypes.length)
@@ -973,8 +1012,9 @@ class IrWalkSummary {
 		inline function names(a:Array<String>, b:Array<String>):Bool
 			return IrObjectTools.sameNames(a, b);
 		if (!names(left.outputObjects, right.outputObjects) || !names(left.newObjects, right.newObjects)
-			|| !names(left.calls, right.calls) || !names(left.staticClosures, right.staticClosures)
-			|| !names(left.instanceClosures, right.instanceClosures) || !names(left.readGlobals, right.readGlobals)
+			|| !sameSymbols(left.calls, right.calls) || !sameSymbols(left.staticClosures, right.staticClosures)
+			|| !sameSymbols(left.instanceClosures, right.instanceClosures)
+			|| !names(left.readGlobals, right.readGlobals)
 			|| !names(left.siteTypes, right.siteTypes) || !names(left.siteMethods, right.siteMethods)
 			|| left.siteInterfaces.length != right.siteInterfaces.length || !IrTypeIds.sameList(left.types, right.types)
 			|| left.intrinsics.length != right.intrinsics.length)
@@ -984,6 +1024,16 @@ class IrWalkSummary {
 				return false;
 		for (index in 0...left.intrinsics.length)
 			if (!sameIntrinsic(left.intrinsics[index], right.intrinsics[index]))
+				return false;
+		return true;
+	}
+
+	/** Whether two lists name the same symbols in the same order: an interned name is one symbol, so identity is equality. */
+	static function sameSymbols(left:Array<IrSymbol>, right:Array<IrSymbol>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
 				return false;
 		return true;
 	}

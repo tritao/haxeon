@@ -1692,12 +1692,12 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				if (fn.retention != Reachable)
 					root(fn.name);
 				var summary = IrWalkSummary.of(fn, scratch);
-				for (name in summary.calls)
-					root(name);
-				for (name in summary.staticClosures)
-					root(name);
-				for (name in summary.instanceClosures)
-					root(name);
+				for (symbol in summary.calls)
+					root(symbol.name);
+				for (symbol in summary.staticClosures)
+					root(symbol.name);
+				for (symbol in summary.instanceClosures)
+					root(symbol.name);
 			}
 			for (object in program.objects)
 				for (method in object.methods)
