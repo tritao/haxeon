@@ -445,44 +445,49 @@ class FrontendTypingPhase {
 			if (fresh == null || !compiler.modules.StoredModules.sameModuleDeclarations(restored, fresh))
 				throw new InternalError('--check-reuse: restored ModuleTypedDeclarations for $name differs from fresh typing');
 		}
-		if (context.state.typedDeclarations != null
-			&& context.state.lastBuildModuleOrder.length == names.length) {
-			var settledTyped = settledTypedProgram(build, assembleRestoredKeptDeclarations(build).declarations);
-			function checkSet(label:String, expected:Array<String>, actual:Array<String>):Void {
-				if (expected.length != actual.length) {
-					var inActual:Map<String, Bool> = [for (n in actual) n => true],
-						inExpected:Map<String, Bool> = [for (n in expected) n => true];
-					var missing = [for (n in expected) if (!inActual.exists(n)) n],
-						extra = [for (n in actual) if (!inExpected.exists(n)) n];
-					throw new InternalError('--check-reuse: settled $label count ${actual.length} != ${expected.length} (missing: ${missing.slice(0, 5)}, extra: ${extra.slice(0, 5)})');
-				}
-				for (i in 0...expected.length)
-					if (expected[i] != actual[i])
-						throw new InternalError('--check-reuse: settled $label[$i] "${actual[i]}" != "${expected[i]}"');
+		// The program a settled restart builds in place of typing (`settledTypedProgram`): only a restart whose restored
+		// declarations hold, and that restored every module's, settles. In any other build the session-wide record is the whole
+		// last program, not the generated declarations a store restores, and the modules hold no restored headers to add.
+		if (semanticAssembly.restoredDeclarationsValid != true || context.state.typedDeclarations == null)
+			return;
+		var assembled = assembleRestoredKeptDeclarations(build);
+		if (!Maps.isEmpty(assembled.unkeptSources))
+			return;
+		var settledTyped = settledTypedProgram(build, assembled.declarations);
+		function checkSet(label:String, expected:Array<String>, actual:Array<String>):Void {
+			if (expected.length != actual.length) {
+				var inActual:Map<String, Bool> = [for (n in actual) n => true],
+					inExpected:Map<String, Bool> = [for (n in expected) n => true];
+				var missing = [for (n in expected) if (!inActual.exists(n)) n],
+					extra = [for (n in actual) if (!inExpected.exists(n)) n];
+				throw new InternalError('--check-reuse: settled $label count ${actual.length} != ${expected.length} (missing: ${missing.slice(0, 5)}, extra: ${extra.slice(0, 5)})');
 			}
-			checkSet("classes", [for (c in typedNew.classes) c.name],
-				[for (c in settledTyped.classes) c.name]);
-			checkSet("enums", [for (e in typedNew.enums) e.name], [for (e in settledTyped.enums) e.name]);
-			checkSet("interfaces", [for (i in typedNew.interfaces) i.name],
-				[for (i in settledTyped.interfaces) i.name]);
-			checkSet("natives", [for (n in typedNew.natives) n.name],
-				[for (n in settledTyped.natives) n.name]);
-			var expectedAnon:Map<String, Bool> = [for (a in typedNew.anonymousTypes) a.name => true];
-			for (name in names) {
-				var state = context.state.modules.get(name);
-				if (state != null && state.structures != null)
-					for (entry in ModuleStructures.listed(state, semanticAssembly.owners))
-						expectedAnon.set(entry.name, true);
-			}
-			var expectedAnonNames = [for (k in expectedAnon.keys()) k];
-			expectedAnonNames.sort(Reflect.compare);
-			checkSet("anonymousTypes", expectedAnonNames, [for (a in settledTyped.anonymousTypes) a.name]);
-			var settledFacts = compiler.ir.pipeline.ProgramFacts.of(settledTyped),
-				freshFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew),
-				factsDiff = settledFacts.difference(freshFacts);
-			if (factsDiff != null)
-				throw new InternalError('--check-reuse: settled ProgramFacts differs in $factsDiff');
+			for (i in 0...expected.length)
+				if (expected[i] != actual[i])
+					throw new InternalError('--check-reuse: settled $label[$i] "${actual[i]}" != "${expected[i]}"');
 		}
+		checkSet("classes", [for (c in typedNew.classes) c.name],
+			[for (c in settledTyped.classes) c.name]);
+		checkSet("enums", [for (e in typedNew.enums) e.name], [for (e in settledTyped.enums) e.name]);
+		checkSet("interfaces", [for (i in typedNew.interfaces) i.name],
+			[for (i in settledTyped.interfaces) i.name]);
+		checkSet("natives", [for (n in typedNew.natives) n.name],
+			[for (n in settledTyped.natives) n.name]);
+		var expectedAnon:Map<String, Bool> = [for (a in typedNew.anonymousTypes) a.name => true];
+		for (name in names) {
+			var state = context.state.modules.get(name);
+			if (state != null && state.structures != null)
+				for (entry in ModuleStructures.listed(state, semanticAssembly.owners))
+					expectedAnon.set(entry.name, true);
+		}
+		var expectedAnonNames = [for (k in expectedAnon.keys()) k];
+		expectedAnonNames.sort(Reflect.compare);
+		checkSet("anonymousTypes", expectedAnonNames, [for (a in settledTyped.anonymousTypes) a.name]);
+		var settledFacts = compiler.ir.pipeline.ProgramFacts.of(settledTyped),
+			freshFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew),
+			factsDiff = settledFacts.difference(freshFacts);
+		if (factsDiff != null)
+			throw new InternalError('--check-reuse: settled ProgramFacts differs in $factsDiff');
 	}
 
 	static function appendModuleDeclarations(decls:compiler.types.TypedDeclarations.ModuleTypedDeclarations,
