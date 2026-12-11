@@ -1,6 +1,7 @@
 package portable;
 
 #if haxeon
+/** High-level garbage collector tuning presets (`std.memory.CollectorMode` under Haxeon). */
 typedef CollectorMode = std.memory.CollectorMode;
 #else
 /** High-level garbage collector tuning presets (`std.memory.CollectorMode` under Haxeon). */
