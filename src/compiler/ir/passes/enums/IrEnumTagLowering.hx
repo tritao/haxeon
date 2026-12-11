@@ -956,7 +956,7 @@ class IrBodyTagEscapes {
 				var tagArgument = hasTag(row, 0), output = body.output(row);
 				if (!tagArgument && (!output.exists() || !isTag(output)))
 					return;
-				var name = body.symbol(row).name, adapter = reads.adapterOf(name, reader);
+				var sym = body.symbol(row), name = sym.name, adapter = reads.adapterOf(name, reader);
 				if (adapter != null) {
 					reads.require(adapter, reader, asked);
 					return;
@@ -965,7 +965,7 @@ class IrBodyTagEscapes {
 					return;
 				// Lane primitives consume tags directly in the subsequent array rewrite.
 				var lane = body.operandCount(row) > 0 && (switch body.valueType(body.operand(row, 0)) {
-					case Array(EnumTag(_)): IrArrayRuntimeNatives.isStorage(name);
+					case Array(EnumTag(_)): sym.hasFlag(IrSymbol.FLAG_ARRAY_STORAGE);
 					default: false;
 				});
 				var expected = lane ? null : reads.signature(name, reader);

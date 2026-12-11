@@ -286,6 +286,12 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			|| StringTools.startsWith(name, "__map_")
 			|| name == "__reference_equal";
 
+	/** Same as `isOpaqueStorageNative`, using `IrSymbol.flags` to avoid probing the array-storage string map. */
+	public static inline function isOpaqueStorageSymbol(symbol:IrSymbol):Bool
+		return symbol.hasFlag(IrSymbol.FLAG_ARRAY_STORAGE)
+			|| StringTools.startsWith(symbol.name, "__map_")
+			|| symbol.name == "__reference_equal";
+
 	static function isExternalNative(native:IrNative):Bool
 		return native.library != "haxeon_runtime";
 
@@ -1050,8 +1056,8 @@ class IrEnumPayloadEscapeRecord {
 						| IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox:
 						record.escapeType(body.aux(row));
 					case IrOpcode.Call:
-						var name = body.symbol(row).name, count = body.operandCount(row);
-						var isStorage = IrInlineEnumPayloads.isOpaqueStorageNative(name);
+						var sym = body.symbol(row), name = sym.name, count = body.operandCount(row);
+						var isStorage = IrInlineEnumPayloads.isOpaqueStorageSymbol(sym);
 						var isMapSet = count >= 3 && IrEnumEscapeReach.mapSetter(name);
 						if (!isStorage && !isMapSet)
 							for (index in 0...count) {
