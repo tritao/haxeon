@@ -698,7 +698,14 @@ class Compiler {
 	public function configure(identity:String, scopeIdentity:String, values:Array<String>):Void {
 		if (identity == configurationIdentity)
 			return;
-		var nextDefines = ConditionalCompilation.defineMap(values);
+		var nextDefines = ConditionalCompilation.defineMap(values),
+			targetName = nextDefines.get("target");
+		// A named target brings its own defines (`wasm` for wasm32, `hl` and `sys` for HashLink): code typed without them takes
+		// another target's form of the standard library (a HashLink `std.thread.Mutex`, with its natives) than the backend lowers.
+		if (targetName != null)
+			for (name => value in ConditionalCompilation.defineMap(BackendTargets.defines(targetName)))
+				if (!nextDefines.exists(name))
+					nextDefines.set(name, value);
 		var changed:Map<String, Bool> = [];
 		for (name => value in defines)
 			if (nextDefines.get(name) != value)
