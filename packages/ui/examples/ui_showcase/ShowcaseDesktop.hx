@@ -129,7 +129,7 @@ class ShowcaseDesktop {
 		if (soakFrames > 0)
 			run = Soak(soakFrames, soakSeed, soakCensus);
 		else if (visualCase >= 0 && run.match(Interactive))
-			run = Frames(visualFrames);
+			run = ShowcaseRun.Frames(visualFrames);
 		// Smoke and static runs print their counters, as `--stats` asks for.
 		var stats = printStats || run.match(Smoke | StaticFrame);
 		var label = '${platformName()} · ${graphicsApiName(NativeKitGpu.nkgpu_default_graphics_api())}';
