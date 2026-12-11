@@ -8,6 +8,7 @@ import std.time.Instant;
  * wait while it is full; an unbounded one (`new Channel()`) never does. `close` ends it: what was sent before is still
  * received, then `receive` answers `Closed`.
  */
+@:threadSafe
 class Channel<T> {
 	final queue = new Deque<T>();
 	final condition = new Condition();

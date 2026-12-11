@@ -2,6 +2,7 @@ package std.thread;
 
 #if wasm
 /** A recursive lock on a Wasm module, which runs on one thread: there is no other thread to exclude, so taking it never waits. */
+@:threadSafe
 class Mutex {
 	/** A lock no thread holds. */
 	public function new() {}
@@ -19,6 +20,7 @@ class Mutex {
 #else
 
 /** A recursive lock: one thread holds it at a time, and the thread holding it may take it again. */
+@:threadSafe
 class Mutex {
 	final handle:hl.Abstract<"hl_mutex">;
 

@@ -11,6 +11,7 @@ import std.thread.Semaphore.monotonicTime;
  * what the function returned. A function that throws is a bug: its thread ends with the exception printed, as any
  * uncaught exception is, and `join` throws it again.
  */
+@:threadSafe
 class Thread<T> {
 	/** The name it was started with. */
 	public final name:String;

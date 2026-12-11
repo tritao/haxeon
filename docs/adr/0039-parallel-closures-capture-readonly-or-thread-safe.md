@@ -4,7 +4,7 @@ Date: 2026-12-10
 
 ## Status
 
-Proposed.
+Accepted, and built (*As built*, below).
 
 ## Context
 
@@ -90,3 +90,19 @@ avoid atomic refcounts on shared read-only graphs).
 3. **Adopt across all parallel compiler stages** (`HlSectionWriter`, `IrFunctionStages`, `IrVerifyStage`,
    `HlValidator`, `IrGenerator`) and verify zero false positives.
 4. **HashLink TSan preset.** Add a TSan build/test preset for native tests and parallel self-compile.
+
+## As built
+
+- **Stdlib `@:threadSafe` and `std.thread.Guarded<T>`:** `std.thread.Guarded<T>` (`stdlib/std/thread/Guarded.hx`) wraps
+  shared mutable state behind a recursive `Mutex` with `with`, `withVoid`, `tryWith`, and `replace` (releasing via
+  `defer`). `std.thread.{Mutex,Condition,Semaphore,Channel,ThreadLocal,Thread,Guarded}` and
+  `sys.thread.{Mutex,Condition,Lock,Tls}` are annotated `@:threadSafe`.
+- **Compile-time `@:parallel` checker:** `compiler.types.analysis.ParallelSafetyChecker` enforces captured-variable
+  immutability (allowing disjoint `out[index] = ...` writes and `@:threadSafe` captures) and transitive
+  unsynchronized `static` mutation checks on every closure passed to a `@:parallel` parameter, with tests in
+  `tests/compiler/ParallelSafetyMain.hx` and `tests/programs/thread-guarded.hx`.
+- **Adopted across parallel compiler stages:** `Parallel.forEach` and `Parallel.forEachWith` mark their `work` callback
+  `@:parallel`, checking all parallel compiler phases (`FrontendGraphPhase`, `FrontendLoweringPhase`, `IrFunctionStages`,
+  `IrVerifyStage`, `HlLower`, `HlSectionWriter`, `HlValidator`, `HlcModule`, `Wasm*`) on every self-compile.
+- **TSan build preset:** `CMakePresets.json` provides the `tsan` configure and build preset (`-fsanitize=thread
+  -fno-omit-frame-pointer -g1`) on Linux and macOS.

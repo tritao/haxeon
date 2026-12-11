@@ -5,6 +5,7 @@ package std.thread;
 #end
 
 /** A value each thread has its own of: null for a thread until it sets one. A thread's value is kept alive while it holds it. */
+@:threadSafe
 class ThreadLocal<T> {
 	/** The calling thread's value, or null before it sets one. */
 	public var value(get, set):Null<T>;

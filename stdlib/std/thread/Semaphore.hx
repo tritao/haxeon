@@ -5,6 +5,7 @@ package std.thread;
  * Permits on a Wasm module, which runs on one thread: `release` adds one and `acquire` takes one, which must already be
  * there, since no other thread can add it. `acquire` without one throws rather than hang; `tryAcquire` answers false.
  */
+@:threadSafe
 class Semaphore {
 	var permits:Int;
 
@@ -40,6 +41,7 @@ class Semaphore {
  * Permits handed between threads: `release` adds one, and `acquire` takes one, waiting until there is one. A release
  * before the acquire counts as much as one after it.
  */
+@:threadSafe
 class Semaphore {
 	final condition = new Condition();
 	var permits:Int;

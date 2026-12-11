@@ -25,6 +25,24 @@
       }
     },
     {
+      "name": "tsan",
+      "displayName": "Haxeon ThreadSanitizer (Linux/macOS)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/cmake/tsan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer -g1",
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer -g1",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=thread"
+      },
+      "condition": {
+        "type": "notEquals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
       "name": "windows-msvc",
       "displayName": "Windows MSVC development",
       "inherits": "dev",
@@ -76,6 +94,11 @@
     {
       "name": "release",
       "configurePreset": "release",
+      "targets": ["haxeon-native"]
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan",
       "targets": ["haxeon-native"]
     },
     {

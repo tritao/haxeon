@@ -194,6 +194,19 @@ class ParallelSafetyMain {
 			}
 		');
 
+		expectPass("std.thread.Guarded<T> inside @:parallel closure", 'import std.thread.Guarded;\n' + PRELUDE
+			+ '
+			class App {
+				public static function main():Int {
+					var collected = new Guarded<Array<Int>>([]);
+					Pool.forEach(4, i -> {
+						collected.withVoid(items -> items.push(i));
+					});
+					return collected.with(items -> items.length);
+				}
+			}
+		');
+
 		Sys.println("PASS: ParallelSafetyChecker enforces ADR 0039 capture and static-state rules");
 	}
 

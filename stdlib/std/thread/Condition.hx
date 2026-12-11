@@ -5,6 +5,7 @@ package std.thread;
  * A condition variable on a Wasm module, which runs on one thread: its lock never waits, and no other thread can signal,
  * so a wait that has to wait cannot end. `wait` without a timeout throws rather than hang; with one it gives up at once.
  */
+@:threadSafe
 class Condition {
 	/** A condition with its own lock, not held. */
 	public function new() {}
@@ -34,6 +35,7 @@ class Condition {
  * A condition variable with its own recursive lock: a thread holding the lock waits until another signals, for a change
  * to the state the lock guards.
  */
+@:threadSafe
 class Condition {
 	final handle:hl.Abstract<"hl_condition">;
 

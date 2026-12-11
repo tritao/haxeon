@@ -199,6 +199,7 @@ abstract-statics-module	42
 using-module	42
 thread-lock	42
 thread-mutex	42
+thread-guarded	42
 thread-tls	42
 dynamic-argument	42
 anonymous-record	42
