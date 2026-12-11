@@ -7,6 +7,8 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.analysis.Scope;
+import compiler.types.typing.enums.EnumAbstractValues;
+import compiler.types.typing.enums.EnumTextGenerator;
 
 /**
  * The one rule for turning a typed value into a String. Concatenation (`"a" + value`), string interpolation, `print` and

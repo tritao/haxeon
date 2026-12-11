@@ -52,6 +52,12 @@ import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.analysis.Scope.LocalBinding;
 import compiler.types.typing.NullSafety.NullSafetyUse;
 import compiler.core.StdlibNames;
+import compiler.types.typing.calls.BuiltinMethodCalls;
+import compiler.types.typing.switches.SwitchCaseTyper;
+import compiler.types.typing.keypaths.KeyPathTyping;
+import compiler.types.typing.switches.SwitchNullCoverage;
+import compiler.types.typing.switches.TupleSwitch;
+import compiler.types.typing.calls.DefaultArguments;
 
 typedef StaticFieldInfo = {owner:String, type:CompilerType};
 

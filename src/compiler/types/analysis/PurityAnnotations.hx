@@ -22,8 +22,8 @@ class PurityAnnotations {
 	/** Annotated functions and read-only compiler intrinsics; purity inference seeds from these. */
 	public static function isDeclaredPure(name:String, signatures:Map<String, AstFunction>,
 			classDecls:Map<String, AstClass>):Bool
-		return StringTools.startsWith(name, compiler.types.typing.FlagsGenerator.PREFIX)
-			|| StringTools.startsWith(name, compiler.types.typing.RawEnumGenerator.PREFIX)
+		return StringTools.startsWith(name, compiler.types.typing.generators.FlagsGenerator.PREFIX)
+			|| StringTools.startsWith(name, compiler.types.typing.enums.RawEnumGenerator.PREFIX)
 			|| compiler.runtime.CompilerIntrinsics.isPure(name) || compiler.types.typing.DiffIntrinsics.isConstant(name)
 			|| hasPureAnnotation(name, signatures, classDecls);
 

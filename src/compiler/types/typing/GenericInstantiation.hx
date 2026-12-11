@@ -21,6 +21,9 @@ import compiler.types.Monomorphs;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.analysis.Scope;
 import compiler.core.StdlibNames;
+import compiler.types.typing.keypaths.KeyPathTyping;
+import compiler.types.typing.calls.CallArguments;
+import compiler.types.typing.calls.VoidArguments;
 
 /** Resolves generic substitutions and requests/reuses emitted function specializations. */
 class GenericInstantiation {

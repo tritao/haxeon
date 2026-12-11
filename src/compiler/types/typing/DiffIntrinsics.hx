@@ -15,8 +15,9 @@ import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.TemporaryLocal;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.typing.KeyPathTyping.KeyPathField;
+import compiler.types.typing.keypaths.KeyPathTyping.KeyPathField;
 import compiler.core.StdlibNames;
+import compiler.types.typing.keypaths.KeyPathTyping;
 
 /** A stored field and its semantic type in the instantiation that declared it. */
 typedef ConformanceField = {

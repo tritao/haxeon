@@ -24,6 +24,9 @@ import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
+import compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition;
+import compiler.types.typing.enums.EnumRuntimeRepresentations;
+import compiler.types.typing.keypaths.KeyPathState;
 
 /** Per-class side-effect delta captured by a parallel worker and merged in exact declaration order. */
 typedef ClassBodyDelta = {
@@ -35,7 +38,7 @@ typedef ClassBodyDelta = {
 		aliases:Array<{key:String, name:String}>
 	}>;
 	final keyPathDelta:Null<{
-		definitions:Array<{name:String, definition:KeyPathTyping.KeyPathDefinition}>,
+		definitions:Array<{name:String, definition:KeyPathDefinition}>,
 		parameters:Array<{specialization:String, constants:Map<String, String>}>
 	}>;
 	final recoveredErrors:Null<Array<Diagnostic>>;

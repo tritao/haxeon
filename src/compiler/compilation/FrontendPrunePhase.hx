@@ -752,7 +752,7 @@ class FrontendPrunePhase {
 			var unused = [
 				for (cached => unit in state.units.all)
 					if (unit.typed != null
-					&& StringTools.startsWith(cached, compiler.types.typing.KeyPathTyping.LITERAL_PREFIX)
+					&& StringTools.startsWith(cached, compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX)
 					&& !used.exists(keyPathLiteralOf(cached))) cached
 			];
 			if (unused.length > 0)

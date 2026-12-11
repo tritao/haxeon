@@ -29,6 +29,8 @@ import compiler.types.analysis.BodyResolution;
 import compiler.types.analysis.Scope.LocalBinding;
 import compiler.types.analysis.StorageRequirements;
 import compiler.types.analysis.Scope;
+import compiler.types.typing.calls.DefaultArguments;
+import compiler.types.typing.calls.VoidArguments;
 
 /** Types lambda bodies and coordinates their capture and closure-conversion records. */
 class ClosureTyper {

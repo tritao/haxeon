@@ -1266,7 +1266,7 @@ class FrontendIrAssemblyPhase {
 	public static function dropUnusedKeyPathFields(typed:TypedProgram, functions:Array<IrFunction>):Void {
 		var hasCacheClass = false;
 		for (entry in typed.classes)
-			if (entry.name.indexOf(compiler.types.typing.KeyPathRuntime.CACHE_SEPARATOR) >= 0) {
+			if (entry.name.indexOf(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR) >= 0) {
 				hasCacheClass = true;
 				break;
 			}
@@ -1274,7 +1274,7 @@ class FrontendIrAssemblyPhase {
 			return;
 		var read:Map<String, Bool> = [];
 		for (fn in functions)
-			if (StringTools.startsWith(fn.name, compiler.types.typing.KeyPathTyping.LITERAL_PREFIX))
+			if (StringTools.startsWith(fn.name, compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX))
 				{
 				var body = fn.encodedBody();
 				for (row in body.rows())
@@ -1283,7 +1283,7 @@ class FrontendIrAssemblyPhase {
 			}
 		var kept:Array<compiler.types.TypedAst.TypedClass> = [];
 		for (entry in typed.classes) {
-			if (entry.name.indexOf(compiler.types.typing.KeyPathRuntime.CACHE_SEPARATOR) < 0) {
+			if (entry.name.indexOf(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR) < 0) {
 				kept.push(entry);
 				continue;
 			}

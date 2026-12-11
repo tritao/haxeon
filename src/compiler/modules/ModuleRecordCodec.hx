@@ -225,7 +225,7 @@ class ModuleRecordWriter {
 
 	static function nilInitializer(field:TypedField):Bool {
 		var initializer = field.initializer;
-		return initializer != null && compiler.types.typing.KeyPathRuntime.isNil(initializer);
+		return initializer != null && compiler.types.typing.keypaths.KeyPathRuntime.isNil(initializer);
 	}
 
 	public function generatedClass(entry:TypedClass):Void {
@@ -511,7 +511,7 @@ class ModuleRecordReader {
 				name:fieldName,
 					metadata:[],
 					type:type,
-					initializer:initialized ? compiler.types.typing.KeyPathRuntime.nil(type, at) : null,
+					initializer:initialized ? compiler.types.typing.keypaths.KeyPathRuntime.nil(type, at) : null,
 					inlineValue:null,
 					isDynamicMethod:isDynamicMethod,
 					readAccess:readAccess,

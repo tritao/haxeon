@@ -6,6 +6,7 @@ import compiler.core.StdlibNames;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
+import compiler.types.typing.generators.FlagsGenerator;
 
 /**
  * Members of a value whose type is a type parameter, as Haxe types them: through the parameter's constraints, in the order they

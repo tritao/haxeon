@@ -5,6 +5,7 @@ import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedAnonymous;
+import compiler.types.typing.enums.EnumRuntimeType;
 
 /**
  * What types give the program's registries: the structures and key path descriptors they reach (`TypingSession.anonymousTypes`),

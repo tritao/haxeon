@@ -14,6 +14,7 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedLocal;
+import compiler.types.typing.calls.DefaultArguments;
 
 /** A dynamic method has a virtual implementation for initial binding and a field for its current value. */
 class DynamicMethods {

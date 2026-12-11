@@ -15,7 +15,7 @@ import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.semantic.SemanticSignature;
-import compiler.types.typing.EnumRuntimeType;
+import compiler.types.typing.enums.EnumRuntimeType;
 
 private typedef EnumUseNode = {
 	final parents:Array<Int>;

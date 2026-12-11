@@ -59,6 +59,19 @@ import compiler.types.StructProperties;
 import compiler.types.analysis.BindingWalker;
 import compiler.types.analysis.Scope.LocalBinding;
 import compiler.core.StdlibNames;
+import compiler.types.typing.calls.CallResolver;
+import compiler.types.typing.calls.BuiltinMethodCalls;
+import compiler.types.typing.switches.SwitchCaseTyper;
+import compiler.types.typing.generators.ValueEqualityGenerator;
+import compiler.types.typing.switches.ExtractorPatterns;
+import compiler.types.typing.keypaths.KeyPathTyping;
+import compiler.types.typing.switches.SwitchNullCoverage;
+import compiler.types.typing.switches.TupleSwitch;
+import compiler.types.typing.calls.RestArguments;
+import compiler.types.typing.calls.VoidArguments;
+import compiler.types.typing.enums.EnumEqualityGenerator;
+import compiler.types.typing.switches.StructurePatterns;
+import compiler.types.typing.calls.ConstructionCalls;
 
 /** Dispatches source expressions and owns their expression-specific typing rules. */
 class ExpressionTyper {

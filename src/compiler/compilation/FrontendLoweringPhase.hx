@@ -751,15 +751,15 @@ class FrontendLoweringPhase {
 
 	/** The names of the helpers the typer generates, by what they implement (equality, hash, enum methods, flags, raw values, key paths). */
 	static final helperPrefixes = [
-		compiler.types.typing.ValueEqualityGenerator.PREFIX,
-		compiler.types.typing.EnumEqualityGenerator.EQUALS_PREFIX,
-		compiler.types.typing.EnumEqualityGenerator.REFLECTIVE_PREFIX,
-		compiler.types.typing.HashGenerator.HASH_PREFIX,
-		compiler.types.typing.CompareGenerator.COMPARE_PREFIX,
-		compiler.types.typing.EnumConformanceMethods.PREFIX,
-		compiler.types.typing.FlagsGenerator.PREFIX,
-		compiler.types.typing.RawEnumGenerator.PREFIX,
-		compiler.types.typing.KeyPathTyping.HELPER_PREFIX
+		compiler.types.typing.generators.ValueEqualityGenerator.PREFIX,
+		compiler.types.typing.enums.EnumEqualityGenerator.EQUALS_PREFIX,
+		compiler.types.typing.enums.EnumEqualityGenerator.REFLECTIVE_PREFIX,
+		compiler.types.typing.generators.HashGenerator.HASH_PREFIX,
+		compiler.types.typing.generators.CompareGenerator.COMPARE_PREFIX,
+		compiler.types.typing.enums.EnumConformanceMethods.PREFIX,
+		compiler.types.typing.generators.FlagsGenerator.PREFIX,
+		compiler.types.typing.enums.RawEnumGenerator.PREFIX,
+		compiler.types.typing.keypaths.KeyPathTyping.HELPER_PREFIX
 	];
 
 	/**

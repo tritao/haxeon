@@ -8,7 +8,7 @@ import compiler.ir.model.IrTypeTools;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
-import compiler.types.typing.EnumRuntimeType;
+import compiler.types.typing.enums.EnumRuntimeType;
 
 /** Select concrete runtime descriptors from current and cached IR, never from an erased template. */
 @:nullSafety(Strict)

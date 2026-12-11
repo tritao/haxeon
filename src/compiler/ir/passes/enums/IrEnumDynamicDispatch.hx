@@ -18,7 +18,7 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 import compiler.ir.verify.IrVerifier;
-import compiler.types.typing.EnumRuntimeType;
+import compiler.types.typing.enums.EnumRuntimeType;
 
 /** An enum type a Dynamic operation needs helpers for, by its key. */
 private typedef EnumDynamicRequest = {

@@ -45,6 +45,23 @@ import compiler.types.analysis.Scope;
 import compiler.types.typing.TypingMetrics.MeasuredTypedProgram;
 import compiler.core.StdlibNames;
 import compiler.types.IntrinsicMembers;
+import compiler.types.typing.calls.BuiltinMethodCalls;
+import compiler.types.typing.keypaths.KeyPathRuntime;
+import compiler.types.typing.enums.EnumDynamicBox;
+import compiler.types.typing.enums.EnumAbstractValues;
+import compiler.types.typing.generators.ValueEqualityGenerator;
+import compiler.types.typing.generators.HashGenerator;
+import compiler.types.typing.generators.FlagsGenerator;
+import compiler.types.typing.calls.DefaultArguments;
+import compiler.types.typing.enums.EnumRuntimeType;
+import compiler.types.typing.enums.EnumConformanceMethods;
+import compiler.types.typing.calls.VoidArguments;
+import compiler.types.typing.enums.RawEnumGenerator;
+import compiler.types.typing.generators.WireCodecGenerator;
+import compiler.types.typing.enums.EnumEqualityGenerator;
+import compiler.types.typing.generators.CompareGenerator;
+import compiler.types.typing.enums.EnumTextGenerator;
+import compiler.types.typing.enums.EnumInterfaceAdapter;
 
 /** Insertion indices in `keptTyped` for unkept modules when typing a lazily materialized `SemanticProgram` (ADR 0025, F5.3c). */
 typedef LazyDeclarationSlots = {

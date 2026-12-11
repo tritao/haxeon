@@ -9,7 +9,7 @@ import compiler.ir.verify.IrVerifier;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.typing.EnumRuntimeType;
+import compiler.types.typing.enums.EnumRuntimeType;
 
 /** A concrete descriptor must describe every case, even if its constructor never used T. */
 class EnumPayloadMetadataMain {

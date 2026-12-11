@@ -55,7 +55,7 @@ class IrMapLowering {
 			keyType:CompilerType, valueType:CompilerType,
 			?resultType:CompilerType):IrValue {
 		if (isSpecializedMap(gen, keyType, valueType)) {
-			var nullable = gen.lowerType(compiler.types.typing.BuiltinMethodCalls.nullableMapValue(valueType)),
+			var nullable = gen.lowerType(compiler.types.typing.calls.BuiltinMethodCalls.nullableMapValue(valueType)),
 				result = lowerSpecializedMapCall(gen, builder, map, "get", [lowerMapKey(gen, builder, key, keyType)],
 					keyType,
 					valueType, nullable),
@@ -269,7 +269,7 @@ class IrMapLowering {
 			return lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "key", [map, position],
 				gen.lowerArrayElement(keyType));
 		var enumName = requireMapEnumName(gen, keyType),
-			runtimeName = compiler.types.typing.EnumRuntimeType.name(keyType),
+			runtimeName = compiler.types.typing.enums.EnumRuntimeType.name(keyType),
 			enumConstructorCount = gen.facts.enumConstructorCounts.get(enumName);
 		if (enumConstructorCount == null || enumConstructorCount == 0)
 			throw new InternalError('Missing non-empty enum layout for map key "$enumName"');
@@ -419,7 +419,7 @@ class IrMapLowering {
 				sourceKeyArrayType);
 
 		var enumName = requireMapEnumName(gen, keyType),
-			runtimeName = compiler.types.typing.EnumRuntimeType.name(keyType),
+			runtimeName = compiler.types.typing.enums.EnumRuntimeType.name(keyType),
 			enumConstructorCount = gen.facts.enumConstructorCounts.get(enumName);
 		if (enumConstructorCount == null || enumConstructorCount == 0)
 			throw new InternalError('Missing non-empty enum layout for map key "$enumName"');

@@ -35,7 +35,7 @@ import compiler.types.Type.AnonymousField;
 import compiler.runtime.PlatformAbi;
 import compiler.semantic.GenericSpecializationRegistry;
 import compiler.types.typing.InlineConstantState.ResolvedInlineConstant;
-import compiler.types.typing.EnumCalls.EnumConstructorInfo;
+import compiler.types.typing.calls.EnumCalls.EnumConstructorInfo;
 import compiler.types.analysis.BindingWalker;
 import compiler.types.analysis.ClosureEscapes;
 import compiler.types.analysis.ClosureEscapes.CheckedParameter;
@@ -63,17 +63,28 @@ import compiler.core.Source.SourceSpan;
 import compiler.types.typing.NullSafety.NullSafetyUse;
 import compiler.core.StdlibNames;
 import compiler.types.IntrinsicMembers;
+import compiler.types.typing.calls.CallResolver;
+import compiler.types.typing.calls.BuiltinMethodCalls;
+import compiler.types.typing.enums.EnumAbstractValues;
+import compiler.types.typing.switches.ExtractorPatterns;
+import compiler.types.typing.generators.FlagsGenerator;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchCasePattern;
+import compiler.types.typing.calls.DefaultArguments;
+import compiler.types.typing.calls.RestArguments;
+import compiler.types.typing.calls.VoidArguments;
+import compiler.types.typing.switches.StructurePatterns;
+import compiler.types.typing.enums.EnumReflection;
 
 /** Types function and expression bodies using the current compilation session. */
 @:allow(compiler.types.typing.ProgramTyper)
-@:allow(compiler.types.typing.WireCodecGenerator)
-@:allow(compiler.types.typing.ValueEqualityGenerator)
-@:allow(compiler.types.typing.HashGenerator)
-@:allow(compiler.types.typing.CompareGenerator)
+@:allow(compiler.types.typing.generators.WireCodecGenerator)
+@:allow(compiler.types.typing.generators.ValueEqualityGenerator)
+@:allow(compiler.types.typing.generators.HashGenerator)
+@:allow(compiler.types.typing.generators.CompareGenerator)
 @:allow(compiler.types.typing.DiffIntrinsics)
 @:allow(compiler.types.typing.DeclaredConformance)
-@:allow(compiler.types.typing.EnumEqualityGenerator)
-@:allow(compiler.types.typing.EnumConformanceMethods)
+@:allow(compiler.types.typing.enums.EnumEqualityGenerator)
+@:allow(compiler.types.typing.enums.EnumConformanceMethods)
 class BodyTyper implements BodyTyping {
 	final session:TypingSession;
 	final expressionTyper:ExpressionTyper;
@@ -1718,7 +1729,7 @@ class BodyTyper implements BodyTyping {
 	 * per subject element, each typed as its own element. The tuple itself is no value, so no case can bind it.
 	 */
 	public function switchTuplePattern(value:AstExpression, elementTypes:Array<CompilerType>, caseSpan:SourceSpan,
-			scope:Scope):SwitchTypingRules.SwitchCasePattern {
+			scope:Scope):SwitchCasePattern {
 		var arrayPattern:Null<TypedSwitchArrayPattern> = null;
 		switch value {
 			case Variable("_", _):
@@ -1952,7 +1963,7 @@ class BodyTyper implements BodyTyping {
 
 	/** Classifies one case pattern, declaring the names it binds in `scope`. */
 	public function switchCasePattern(value:AstExpression, expected:CompilerType,
-			scope:Scope):SwitchTypingRules.SwitchCasePattern {
+			scope:Scope):SwitchCasePattern {
 		var capture = switchCapture(value, expected, scope),
 			pattern = capture == null ? value : capture.pattern,
 			isWildcard = isSwitchCatchAll(pattern),
@@ -2304,7 +2315,7 @@ class BodyTyper implements BodyTyping {
 		return expressionTyper.typeColumnarExpressionId(body, id, scope, expectedType, inferDynamicLambdaResult);
 
 	/** Dotted assignment syntax carries the statement span; each receiver still needs its own source range. */
-	@:allow(compiler.types.typing.CallResolver)
+	@:allow(compiler.types.typing.calls.CallResolver)
 	@:allow(compiler.types.typing.StatementTyper)
 	static function referencePrefixSpan(name:String, span:SourceSpan):SourceSpan {
 		var size = span.file.utf8LengthAt(span.start, name);

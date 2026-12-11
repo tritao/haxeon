@@ -12,7 +12,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.runtime.RuntimeType;
-import compiler.types.typing.ValueEqualityGenerator;
+import compiler.types.typing.generators.ValueEqualityGenerator;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.ValueCopyLayout;
 import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
@@ -671,7 +671,7 @@ class IrValueAndArrayLowering {
 					builder.constBool(false));
 			case TInstance(NominalKind.Enum, name, _) | TNullable(TInstance(NominalKind.Enum, name, _)):
 				if (gen.facts.enumEquatableTypeIds.exists(name.symbol))
-					builder.equal(builder.call(compiler.types.typing.EnumEqualityGenerator.equalsName(type),
+					builder.equal(builder.call(compiler.types.typing.enums.EnumEqualityGenerator.equalsName(type),
 						[
 							before,
 							after
@@ -998,7 +998,7 @@ class IrValueAndArrayLowering {
 				case Dyn: builder.call("__dynamic_equal", [value, needleValue], Bool);
 				default:
 					builder.call(IrSwitchLowering.isEnumType(gen, element)
-						? compiler.types.typing.EnumEqualityGenerator.equalsName(element)
+						? compiler.types.typing.enums.EnumEqualityGenerator.equalsName(element)
 						: ValueEqualityGenerator.equalsName(element), [value, needleValue], Bool);
 			};
 		builder.restoreSource(previous);

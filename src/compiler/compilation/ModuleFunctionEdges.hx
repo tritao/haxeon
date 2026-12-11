@@ -58,18 +58,18 @@ class ModuleFunctionEdges {
 	 * a module not read yet; `check` holds every shared helper to one of these.
 	 */
 	static final sharedPrefixes = [
-		compiler.types.typing.ValueEqualityGenerator.PREFIX,
-		compiler.types.typing.EnumEqualityGenerator.EQUALS_PREFIX,
-		compiler.types.typing.EnumEqualityGenerator.REFLECTIVE_PREFIX,
-		compiler.types.typing.EnumEqualityGenerator.PARAMETERS_PREFIX,
-		compiler.types.typing.EnumTextGenerator.PREFIX,
-		compiler.types.typing.HashGenerator.HASH_PREFIX,
-		compiler.types.typing.CompareGenerator.COMPARE_PREFIX,
-		compiler.types.typing.EnumConformanceMethods.PREFIX,
-		compiler.types.typing.FlagsGenerator.PREFIX,
-		compiler.types.typing.RawEnumGenerator.PREFIX,
-		compiler.types.typing.WireCodecGenerator.WIRE_PREFIX,
-		compiler.types.typing.WireCodecGenerator.JSON_PREFIX
+		compiler.types.typing.generators.ValueEqualityGenerator.PREFIX,
+		compiler.types.typing.enums.EnumEqualityGenerator.EQUALS_PREFIX,
+		compiler.types.typing.enums.EnumEqualityGenerator.REFLECTIVE_PREFIX,
+		compiler.types.typing.enums.EnumEqualityGenerator.PARAMETERS_PREFIX,
+		compiler.types.typing.enums.EnumTextGenerator.PREFIX,
+		compiler.types.typing.generators.HashGenerator.HASH_PREFIX,
+		compiler.types.typing.generators.CompareGenerator.COMPARE_PREFIX,
+		compiler.types.typing.enums.EnumConformanceMethods.PREFIX,
+		compiler.types.typing.generators.FlagsGenerator.PREFIX,
+		compiler.types.typing.enums.RawEnumGenerator.PREFIX,
+		compiler.types.typing.generators.WireCodecGenerator.WIRE_PREFIX,
+		compiler.types.typing.generators.WireCodecGenerator.JSON_PREFIX
 	];
 
 	static function sharedName(name:String):Bool {
@@ -96,9 +96,9 @@ class ModuleFunctionEdges {
 	 */
 	public static function generatedTypeName(name:String):Bool
 		return compiler.semantic.GeneratedNames.isSpecialization(name)
-			|| StringTools.startsWith(name, compiler.types.typing.EnumInterfaceAdapter.PREFIX)
-			|| name.indexOf(compiler.types.typing.EnumRuntimeType.SEPARATOR) >= 0
-			|| name.indexOf(compiler.types.typing.KeyPathRuntime.CACHE_SEPARATOR) >= 0;
+			|| StringTools.startsWith(name, compiler.types.typing.enums.EnumInterfaceAdapter.PREFIX)
+			|| name.indexOf(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR) >= 0
+			|| name.indexOf(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR) >= 0;
 
 	/** Retention's view of `state`: one entry per IR function that has one, read from `state.units` and persisted `irFacts`. */
 	public static function retention(state:ModuleState,
@@ -114,7 +114,7 @@ class ModuleFunctionEdges {
 				&& root.origin != null)
 				root = state.units.typed(root.origin);
 			var owner = root == null ? null : root.physicalOwner,
-				enumHash = compiler.types.typing.EnumRuntimeType.helperHash(name),
+				enumHash = compiler.types.typing.enums.EnumRuntimeType.helperHash(name),
 				specialization = fn == null || fn.physicalOwner != null
 					? null : fn.originKind == FunctionOriginKind.Specialization
 					? name : fn.origin == null

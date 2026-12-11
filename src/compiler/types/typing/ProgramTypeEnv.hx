@@ -27,6 +27,8 @@ import compiler.types.analysis.PurityAnnotations;
 import compiler.types.analysis.PurityInference;
 import compiler.types.analysis.PurityInference.PurityNames;
 import compiler.types.analysis.ReceiverMutationInference;
+import compiler.types.typing.generators.FlagsGenerator;
+import compiler.types.typing.enums.RawEnumGenerator;
 
 /**
  * Immutable program-wide type environment shared across the main `TypingSession` and all parallel worker sessions.

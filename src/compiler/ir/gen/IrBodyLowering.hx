@@ -2509,12 +2509,12 @@ class IrBodyLowering {
 			case KStringLiteral: builder.constString(body.strings[a0]);
 			case KBoolLiteral: builder.constBool(a0 != 0);
 			case KEnumLiteral:
-				builder.makeEnum(compiler.types.typing.EnumRuntimeType.name(exprType), a1, []);
+				builder.makeEnum(compiler.types.typing.enums.EnumRuntimeType.name(exprType), a1, []);
 			case KEnumConstruct:
 				var meta = ints[base + 4];
 				var lowered = meta < 0 ? IrGenerator.EMPTY_VALUES : lowerOperands(gen, body, body.poolAt(meta),
 					body.poolAt(meta + 1), builder, localTypes);
-				builder.makeEnum(compiler.types.typing.EnumRuntimeType.name(exprType), a1, [
+				builder.makeEnum(compiler.types.typing.enums.EnumRuntimeType.name(exprType), a1, [
 					for (operand in lowered)
 						if (!operand.type.match(Void)) operand
 				]);
@@ -3559,7 +3559,7 @@ class IrBodyLowering {
 				var name = body.strings[a1];
 				var dynCode = ints[base + 4];
 				var objType = body.types[body.exprTypeAt(objId)];
-				var dispatched = compiler.types.typing.DefaultArguments.dispatchTarget(name),
+				var dispatched = compiler.types.typing.calls.DefaultArguments.dispatchTarget(name),
 					method = dispatched == null ? name : dispatched,
 					separator = IrGenerator.lastSeparator(method),
 					owner = method.substring(0, separator),

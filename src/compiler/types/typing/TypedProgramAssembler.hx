@@ -11,6 +11,8 @@ import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedNative;
 import compiler.types.TypedAst.TypedProgram;
+import compiler.types.typing.calls.DefaultArguments;
+import compiler.types.typing.generators.ValueEqualityGenerator;
 
 /** Cached non-empty registration indices so pure body edits skip re-walking thousands of empty kept declarations. */
 typedef KeptRegistrationSummary = {

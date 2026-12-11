@@ -405,8 +405,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			previousAnnotated = restoredAnnotatedPure,
 			wasAnnotated = hadLive ? annotatedIn(signatures, classes)
 				: (name -> previousAnnotated.exists(name)
-				|| StringTools.startsWith(name, compiler.types.typing.FlagsGenerator.PREFIX)
-				|| StringTools.startsWith(name, compiler.types.typing.RawEnumGenerator.PREFIX)
+				|| StringTools.startsWith(name, compiler.types.typing.generators.FlagsGenerator.PREFIX)
+				|| StringTools.startsWith(name, compiler.types.typing.enums.RawEnumGenerator.PREFIX)
 				|| compiler.runtime.CompilerIntrinsics.isPure(name)
 				|| compiler.types.typing.DiffIntrinsics.isConstant(name)),
 			moves = hadLive || restoredAnswers;

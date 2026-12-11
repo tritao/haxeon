@@ -20,9 +20,9 @@ import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.Typer;
-import compiler.types.typing.EnumRuntimeType;
 import compiler.types.typing.RetainedFromPrevious;
 import compiler.types.typing.TypingFailure;
+import compiler.types.typing.enums.EnumRuntimeType;
 
 /** Pre-computed line starts, ends and texts of one `SourceFile`, built once per file during `carryTolerated`. */
 private typedef SourceLineIndex = {
@@ -2251,7 +2251,7 @@ class FrontendTypingPhase {
 	static function typedAgainIn(state:ModuleState, selected:Map<String, Bool>, name:String):Bool {
 		if (selected.exists(name))
 			return true;
-		var target = compiler.types.typing.DefaultArguments.dispatchTarget(name);
+		var target = compiler.types.typing.calls.DefaultArguments.dispatchTarget(name);
 		if (target != null)
 			return typedAgainIn(state, selected, target);
 		var fn = state.units.typed(name);

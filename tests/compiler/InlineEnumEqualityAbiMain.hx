@@ -10,7 +10,7 @@ import compiler.ir.passes.enums.IrInlineEnumCaseAccess;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.types.DeclarationIndex.DeclarationId;
-import compiler.types.typing.EnumEqualityGenerator;
+import compiler.types.typing.enums.EnumEqualityGenerator;
 
 /** Generated equality participates in the ordinary value ABI, including genuine escape round trips. */
 class InlineEnumEqualityAbiMain {

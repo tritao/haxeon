@@ -3,7 +3,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.types.typing.EnumRuntimeType;
+import compiler.types.typing.enums.EnumRuntimeType;
 
 class SourceInlineEnumMain {
 	static function assertInline(program:compiler.ir.model.Ir.IrProgram, expected:Bool) {

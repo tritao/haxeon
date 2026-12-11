@@ -8,6 +8,9 @@ import compiler.core.Source.SourceSpan;
 import compiler.runtime.RuntimeType;
 import compiler.types.TypedAst;
 import compiler.core.StdlibNames;
+import compiler.types.typing.generators.ValueEqualityGenerator;
+import compiler.types.typing.generators.HashGenerator;
+import compiler.types.typing.enums.EnumEqualityGenerator;
 
 /** Queries declared value capabilities using the same inheritance graph as interface bounds. */
 class DeclaredConformance {

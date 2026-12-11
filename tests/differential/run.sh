@@ -394,7 +394,7 @@ in_background run_compile_failure using-no-first-argument main
 in_background run_case using-extension-values 0 hl main
 in_background run_compile_failure using-type-parameter-missing main
 in_background run_known_divergence using-extension-value-open
-# Type.enumConstructor, Type.enumParameters and Haxe's global EnumValueTools (src/compiler/types/typing/EnumReflection.hx).
+# Type.enumConstructor, Type.enumParameters and Haxe's global EnumValueTools (src/compiler/types/typing/enums/EnumReflection.hx).
 in_background run_case enum-reflection 0 hl main
 in_background run_compile_failure enum-value-tools-arguments
 # Unannotated fields take their initializer's type, typed on demand (docs/design/LAZY_DECLARATION_TYPING.md, slice 3).
@@ -446,7 +446,7 @@ in_background run_compile_failure tuple-switch-missing-case
 in_background run_case tuple-switch-statement-open 0
 in_background run_compile_failure tuple-switch-statement-later-gap
 in_background run_compile_failure tuple-switch-statement-constructor-gap
-# Structure patterns match as the tuple switch of the fields they name (src/compiler/types/typing/StructurePatterns.hx).
+# Structure patterns match as the tuple switch of the fields they name (src/compiler/types/typing/switches/StructurePatterns.hx).
 in_background run_case structure-patterns 0
 in_background run_compile_failure structure-pattern-missing-constructor
 in_background run_compile_failure structure-pattern-value-missing
@@ -454,7 +454,7 @@ in_background run_compile_failure structure-pattern-unknown-field
 # `case null` beside structure patterns; a switch of `_`, names and `null` over any value.
 in_background run_case structure-null-case 0
 in_background run_compile_failure structure-pattern-null-missing
-# Extractor patterns match as nested switches (src/compiler/types/typing/ExtractorPatterns.hx).
+# Extractor patterns match as nested switches (src/compiler/types/typing/switches/ExtractorPatterns.hx).
 in_background run_case extractor-patterns 0
 in_background run_compile_failure extractor-pattern-value-missing
 in_background run_compile_failure extractor-pattern-missing-constructor

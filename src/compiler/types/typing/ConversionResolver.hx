@@ -22,6 +22,9 @@ import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.NullSafety.NullSafetyUse;
+import compiler.types.typing.enums.EnumDynamicBox;
+import compiler.types.typing.enums.EnumRuntimeType;
+import compiler.types.typing.enums.EnumInterfaceAdapter;
 
 /** Applies the conversion plan selected by the compilation's type relations. */
 class ConversionResolver {

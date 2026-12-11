@@ -759,7 +759,7 @@ class IrGenerator {
 						physical == null
 							&& isErasedGenericOwner(type) ? Dyn : Obj(physical == null ? name.name : physical);
 					case NominalKind.Interface: Virtual(name.name);
-					case NominalKind.Enum: Enum(compiler.types.typing.EnumRuntimeType.name(type));
+					case NominalKind.Enum: Enum(compiler.types.typing.enums.EnumRuntimeType.name(type));
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}

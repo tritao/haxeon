@@ -14,6 +14,7 @@ import compiler.types.TypeRelations;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.typing.calls.DefaultArguments;
 
 /** A lexical generic signature and the closure variants owned by its declaration. */
 class LocalGenericFunction {

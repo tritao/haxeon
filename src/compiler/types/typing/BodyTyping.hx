@@ -19,7 +19,7 @@ import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
 import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.analysis.Scope;
-import compiler.types.typing.SwitchTypingRules.SwitchCasePattern;
+import compiler.types.typing.switches.SwitchTypingRules.SwitchCasePattern;
 
 /**
  * What the body typer's collaborators (ExpressionTyper, CallResolver, StatementTyper, ClosureTyper, GenericInstantiation,

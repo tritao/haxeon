@@ -22,6 +22,7 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypeRelations;
 import compiler.core.StdlibNames;
+import compiler.types.typing.calls.DefaultArguments;
 
 /** Semantic and physical types for one ABI-sensitive operation. */
 typedef TypeRepresentationResult = {

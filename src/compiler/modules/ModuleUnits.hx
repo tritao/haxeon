@@ -405,7 +405,7 @@ class ModuleUnits {
 	}
 
 	static inline function isKeyPathHelper(name:String):Bool
-		return StringTools.startsWith(name, compiler.types.typing.KeyPathTyping.LITERAL_PREFIX);
+		return StringTools.startsWith(name, compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX);
 
 	static function isHelper(fn:Null<TypedFunction>):Bool
 		return fn != null && fn.originKind == FunctionOriginKind.Helper;
