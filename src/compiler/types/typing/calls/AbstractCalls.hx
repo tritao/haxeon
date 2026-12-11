@@ -234,9 +234,13 @@ class AbstractCalls {
 				session.declarations.types.resultType(signature, substitutions),
 				span);
 		}
-		var typedArguments = [for (argument in arguments) bodyTyper.typeExpression(argument, scope)];
-		return genericInstantiation.specialize(methodKey, signature, typedArguments, span, scope, abstractName, false,
-			substitutions, receiver);
+		// The receiver's type arguments are known before the arguments are typed: each argument is typed against its parameter
+		// under them, as a class method's is, so a literal takes the parameter's type (`slice.set(0, 0.25)` on an
+		// `ArenaSlice<Float32>` writes a Float32) rather than its own and then conflicting with the receiver's.
+		var prepared = calls.callArguments.typeGenericCallArguments(signature, arguments, scope, span, null,
+			substitutions);
+		return genericInstantiation.specialize(methodKey, signature, prepared.arguments, span, scope, abstractName,
+			false, prepared.substitutions, receiver);
 	}
 
 	/**
