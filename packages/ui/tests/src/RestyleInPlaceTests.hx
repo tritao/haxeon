@@ -692,6 +692,112 @@ private class PopupHost implements View {
 			&& 1.0 / signed.transform.tx == Float.NEGATIVE_INFINITY,
 			"A cached local snapshot changed a signed zero");
 	}
+	/** A transition in a sheet keeps every settled style cached; only a style mid-animation is resolved live. */
+	public static function checkStyleCacheTransitions():Void {
+		var background = haxeon.ui.style.StyleProperty.Background;
+		var sheet = new haxeon.ui.style.StyleSheet("TransitionCache");
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget("button"),
+			[haxeon.ui.style.StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget("button").state(haxeon.ui.style.StyleState.Hovered),
+			[haxeon.ui.style.StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget("label"),
+			[haxeon.ui.style.StyleValue.background(Color.rgba(0.5, 0.5, 0.5, 1.0))]);
+		// Kept in the one sheet: another sheet would start the cache over, hiding what the last check is about.
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget("label").className("shared"),
+			[haxeon.ui.style.StyleValue.background(Color.rgba(0.25, 0.25, 0.25, 1.0))]);
+		sheet.transition(background, 0.1, haxeon.ui.animation.AnimationController.Easing.Linear);
+		var scheduler = new haxeon.ui.animation.AnimationScheduler();
+		var resolver = new haxeon.ui.style.StyleResolver(scheduler);
+		var label = new haxeon.ui.style.StyleTarget("label", "cache-label");
+		var box = new haxeon.ui.style.StyleTarget("box", "cache-box");
+		var button = new haxeon.ui.style.StyleTarget("button", "cache-button");
+		var hovered = new haxeon.ui.style.StyleTarget("button", "cache-button", null, null, null,
+			haxeon.ui.style.StyleState.Hovered);
+		resolver.resolve(label, null, sheet);
+		resolver.resolve(box, null, sheet);
+		resolver.resolve(button, null, sheet);
+		var labelAgain = resolver.resolve(label, null, sheet);
+		resolver.resolve(box, null, sheet);
+		check(resolver.cacheMisses == 3 && resolver.cacheHits == 2 && labelAgain.getColor(background).red == 0.5,
+			"A sheet with a transition disabled the cache for settled styles");
+		var start = resolver.resolve(hovered, null, sheet);
+		check(start.getColor(background).red == 0.0 && scheduler.activeCount == 1 && resolver.cacheMisses == 4,
+			"A changed transitioned value did not start its animation");
+		var labelDuring = resolver.resolve(label, null, sheet);
+		check(resolver.cacheHits == 3 && labelDuring.getColor(background).red == 0.5,
+			"An animation on one target stopped other targets from hitting the cache");
+		scheduler.advance(0.05);
+		var middle = resolver.resolve(hovered, null, sheet);
+		resolver.resolve(box, null, sheet);
+		check(middle.getColor(background).red > 0.0 && middle.getColor(background).red < 1.0
+			&& resolver.cacheMisses == 5 && resolver.cacheHits == 4,
+			"A style mid-animation was served from the cache");
+		scheduler.advance(0.05);
+		var end = resolver.resolve(hovered, null, sheet);
+		var endAgain = resolver.resolve(hovered, null, sheet);
+		check(end.getColor(background).red == 1.0 && scheduler.activeCount == 0 && resolver.cacheMisses == 6
+			&& resolver.cacheHits == 5 && endAgain.getColor(background).red == 1.0,
+			"A settled animated style was not cached");
+		var back = resolver.resolve(button, null, sheet);
+		check(back.getColor(background).red == 1.0 && scheduler.activeCount == 1 && resolver.cacheMisses == 7,
+			"A cached style hid the transition back to it");
+		scheduler.advance(0.1);
+		var settled = resolver.resolve(button, null, sheet);
+		var settledAgain = resolver.resolve(button, null, sheet);
+		check(settled.getColor(background).red == 0.0 && settledAgain.getColor(background).red == 0.0
+			&& resolver.cacheMisses == 8 && resolver.cacheHits == 6,
+			"A style settled after a transition was not cached again");
+		// Targets with one ID or key (or one type, without either) share an animation key: another target's change
+		// makes the cached style stale.
+		var shared = new haxeon.ui.style.StyleTarget("label", "cache-label", null, ["shared"]);
+		resolver.resolve(shared, null, sheet);
+		var misses = resolver.cacheMisses;
+		var labelAfterShared = resolver.resolve(label, null, sheet);
+		check(resolver.cacheMisses == misses + 1 && labelAfterShared.getColor(background).red == 0.5
+			&& scheduler.activeCount == 1,
+			"A cached style ignored an animation another target started on its animation key");
+	}
+
+	/** The cache stays bounded by turning generations, and styles in use survive every turn. */
+	public static function checkStyleCacheEviction():Void {
+		var resolver = new haxeon.ui.style.StyleResolver();
+		var limit = haxeon.ui.style.StyleResolver.MaxCacheEntries;
+		var hot = new haxeon.ui.style.StyleTarget("button", "hot");
+		var hotLocal = new LayoutStyle();
+		hotLocal.width = LayoutAxis.fixed(-1.0);
+		resolver.resolve(hot);
+		resolver.resolve(hot, null, null, null, hotLocal);
+		var probes = 0, hotHits = 0;
+		for (index in 0...limit * 3) {
+			var coldLocal = new LayoutStyle();
+			coldLocal.width = LayoutAxis.fixed(index);
+			resolver.resolve(new haxeon.ui.style.StyleTarget("box", "cold-" + index), null, null, null, coldLocal);
+			check(resolver.cachedStyleCount <= limit, "The style cache grew past its bound");
+			if (index >= limit >> 1)
+				check(resolver.cachedStyleCount >= limit >> 1, "Eviction dropped the whole style cache");
+			if (index % 512 == 0) {
+				var hits = resolver.cacheHits;
+				resolver.resolve(hot);
+				// An equal local style, not the one first resolved with.
+				var local = new LayoutStyle();
+				local.width = LayoutAxis.fixed(-1.0);
+				var hotStyle = resolver.resolve(hot, null, null, null, local);
+				probes += 2;
+				hotHits += resolver.cacheHits - hits;
+				check(hotStyle.getAxis(haxeon.ui.style.StyleProperty.Width).value == -1.0,
+					"A cached hot style lost its local value");
+			}
+		}
+		check(probes > 0 && hotHits == probes, "Eviction dropped a style in use");
+		var misses = resolver.cacheMisses;
+		var coldLocal = new LayoutStyle();
+		coldLocal.width = LayoutAxis.fixed(0);
+		resolver.resolve(new haxeon.ui.style.StyleTarget("box", "cold-0"), null, null, null, coldLocal);
+		check(resolver.cacheMisses == misses + 1, "A style unused for two generations was kept");
+		resolver.clearCache();
+		check(resolver.cachedStyleCount == 0, "clearCache kept styles");
+	}
+
 	static function check(value:Bool, message:String):Void if (!value) throw message;
 
 	/** Everything a user could see or interact with, per node. */
@@ -1801,6 +1907,12 @@ private class PopupHost implements View {
 		runtime.dispose();
 	}
 }
+
+@:test function styleCacheTransitions():Void
+	RestyleInPlaceTests.checkStyleCacheTransitions();
+
+@:test function styleCacheEviction():Void
+	RestyleInPlaceTests.checkStyleCacheEviction();
 
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
 #if !wasm
