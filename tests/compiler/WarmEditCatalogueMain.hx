@@ -875,6 +875,21 @@ class WarmEditCatalogueMain {
 					=> "class Data { public static var table = [1, 2, 3, 4]; public static final limit = 20; }"]
 			},
 			{
+				kind: "change what a constructor reads, beside a static initializer that adapts a function to a generic type, "
+					+ "whose adapters stay with the initializer, a unit of its own",
+				files: [
+					"Sizes.hx" => "class Sizes { public static function base():Int return 1; }",
+					"Key.hx" => "class Key<T> { public final same:(T, T) -> Bool; "
+						+ "public function new(@:escaping same:(T, T) -> Bool) this.same = same; }",
+					"Item.hx" => "class Item { public static final KEY = new Key<Item>(Item.same); final n:Int; "
+						+ "public function new() n = Sizes.base(); "
+						+ "static function same(a:Item, b:Item):Bool return a.n == b.n; "
+						+ "public function size():Int return KEY.same(this, this) ? n : 0; }",
+					"Main.hx" => "class Main { static function main():Int return new Item().size(); }"
+				],
+				edit: ["Sizes.hx" => "class Sizes { public static function base(k:Int = 1):Int return k; }"]
+			},
+			{
 				kind: "change a static initializer's inferred type, which an unchanged module reads",
 				files: [
 					"Data.hx" => "class Data { public static var scale = 2; }",
