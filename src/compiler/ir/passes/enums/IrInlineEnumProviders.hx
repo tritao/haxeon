@@ -23,7 +23,7 @@ class IrInlineEnumProviders {
 	 * Captures `index` for by-name provider lookup and, when `concurrent` is true, eagerly populates lookup tables
 	 * so `provider` is safe to call concurrently from parallel passes.
 	 */
-	public function prepare(?concurrent:Bool = true, ?index:IrFunctionIndex):Void {
+	public function prepare(concurrent:Bool = true, ?index:IrFunctionIndex):Void {
 		if (index != null)
 			this.index = index;
 		if (!concurrent)

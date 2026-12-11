@@ -555,14 +555,17 @@ class IrInlineEnumLowering {
 		if (Maps.isEmpty(allowed))
 			return false;
 		inline function idMentions(id:Int):Bool {
-			if (id < 0)
-				return false;
-			var known = cache.get(id);
-			if (known == null) {
-				known = typeContainsSelectedEnum(IrTypeIds.type(id), allowed);
-				cache.set(id, known);
+			var found = false;
+			if (id >= 0) {
+				var known = cache.get(id);
+				if (known != null)
+					found = known;
+				else {
+					found = typeContainsSelectedEnum(IrTypeIds.type(id), allowed);
+					cache.set(id, found);
+				}
 			}
-			return known;
+			return found;
 		}
 		if (idMentions(body.result))
 			return true;
@@ -613,7 +616,9 @@ class IrInlineEnumLowering {
 		rightCalls = collect(right, rightCalls);
 		if (leftCalls == null && rightCalls == null)
 			return true;
-		if (leftCalls == null || rightCalls == null || leftCalls.length != rightCalls.length)
+		if (leftCalls == null || rightCalls == null)
+			return false;
+		if (leftCalls.length != rightCalls.length)
 			return false;
 		for (name in leftCalls)
 			if (rightCalls.indexOf(name) < 0)

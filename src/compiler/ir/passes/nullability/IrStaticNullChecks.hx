@@ -106,7 +106,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool {
 		var index = declarations;
 		var sameO = stage.sameObjects(index == null ? [] : index.objects());

@@ -127,30 +127,34 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		this.scratch = scratch;
 	}
 
-	inline function objectsMap():Map<String, IrObject> {
+	function objectsMap():Map<String, IrObject> {
 		var known = objectsCache;
-		if (known == null)
-			objectsCache = known = IrProgramIndex.of(program).objectsByName();
-		return known;
+		if (known != null)
+			return known;
+		var built = IrProgramIndex.of(program).objectsByName();
+		objectsCache = built;
+		return built;
 	}
 
-	inline function inlineEnumMap():Map<String, String> {
+	function inlineEnumMap():Map<String, String> {
 		var known = inlineEnumsCache;
-		if (known == null) {
-			known = [];
-			for (declaration in program.enums)
-				if (declaration.inlineStorage != null)
-					known.set(declaration.inlineStorage, declaration.name);
-			inlineEnumsCache = known;
-		}
-		return known;
+		if (known != null)
+			return known;
+		var built:Map<String, String> = [];
+		for (declaration in program.enums)
+			if (declaration.inlineStorage != null)
+				built.set(declaration.inlineStorage, declaration.name);
+		inlineEnumsCache = built;
+		return built;
 	}
 
-	inline function layoutsTable():IrInlineValueLayout {
+	function layoutsTable():IrInlineValueLayout {
 		var known = layoutsCache;
-		if (known == null)
-			layoutsCache = known = new IrInlineValueLayout(IrObjectTable.of(objectsMap()));
-		return known;
+		if (known != null)
+			return known;
+		var built = new IrInlineValueLayout(IrObjectTable.of(objectsMap()));
+		layoutsCache = built;
+		return built;
 	}
 
 	override public function prepareParallel():Void {

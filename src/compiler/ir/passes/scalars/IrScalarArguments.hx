@@ -223,32 +223,40 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		declarations = IrInlineValueLayout.declarationsFact(program.objects, stageMemos);
 	}
 
-	inline function objectsMap():Map<String, IrObject> {
+	function objectsMap():Map<String, IrObject> {
 		var known = objectsCache;
-		if (known == null)
-			objectsCache = known = IrProgramIndex.of(program).objectsByName();
-		return known;
+		if (known != null)
+			return known;
+		var built = IrProgramIndex.of(program).objectsByName();
+		objectsCache = built;
+		return built;
 	}
 
-	inline function objectTable():IrObjectTable {
+	function objectTable():IrObjectTable {
 		var known = tableCache;
-		if (known == null)
-			tableCache = known = IrObjectTable.of(objectsMap());
-		return known;
+		if (known != null)
+			return known;
+		var built = IrObjectTable.of(objectsMap());
+		tableCache = built;
+		return built;
 	}
 
-	inline function layoutsTable():IrInlineValueLayout {
+	function layoutsTable():IrInlineValueLayout {
 		var known = layoutsCache;
-		if (known == null)
-			layoutsCache = known = new IrInlineValueLayout(objectTable());
-		return known;
+		if (known != null)
+			return known;
+		var built = new IrInlineValueLayout(objectTable());
+		layoutsCache = built;
+		return built;
 	}
 
-	inline function resolutionTable():IrMethodResolution {
+	function resolutionTable():IrMethodResolution {
 		var known = resolutionCache;
-		if (known == null)
-			resolutionCache = known = IrMethodResolution.ofProgram(program);
-		return known;
+		if (known != null)
+			return known;
+		var built = IrMethodResolution.ofProgram(program);
+		resolutionCache = built;
+		return built;
 	}
 
 	override public function prepareParallel():Void {

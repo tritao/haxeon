@@ -214,7 +214,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool
 		return stage.sameFlag(requested.length > 0);
 

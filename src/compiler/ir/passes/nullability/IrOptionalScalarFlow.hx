@@ -168,25 +168,31 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		this.program = program;
 	}
 
-	inline function objectsMap():Map<String, IrObject> {
+	function objectsMap():Map<String, IrObject> {
 		var known = objects;
-		if (known == null)
-			objects = known = index.objectsByName();
-		return known;
+		if (known != null)
+			return known;
+		var built = index.objectsByName();
+		objects = built;
+		return built;
 	}
 
-	inline function resolutionTable():IrMethodResolution {
+	function resolutionTable():IrMethodResolution {
 		var known = resolution;
-		if (known == null)
-			resolution = known = IrMethodResolution.of(index);
-		return known;
+		if (known != null)
+			return known;
+		var built = IrMethodResolution.of(index);
+		resolution = built;
+		return built;
 	}
 
-	inline function layoutsTable():IrInlineValueLayout {
+	function layoutsTable():IrInlineValueLayout {
 		var known = layouts;
-		if (known == null)
-			layouts = known = new IrInlineValueLayout(IrObjectTable.of(objectsMap()));
-		return known;
+		if (known != null)
+			return known;
+		var built = new IrInlineValueLayout(IrObjectTable.of(objectsMap()));
+		layouts = built;
+		return built;
 	}
 
 	/**
@@ -209,7 +215,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
-	override public function factsUnchanged(stage:IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool {
 		var sameO = stage.sameObjects(declarations);
 		var token:Dynamic = cacheHit != null ? cacheHit : (pendingCache != null ? pendingCache : this);

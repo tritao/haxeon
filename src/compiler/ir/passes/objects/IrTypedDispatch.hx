@@ -521,6 +521,9 @@ class IrTypedDispatch {
 				if (slot >= 0)
 					derivedSlots.push(slot);
 			}
+			var savedFunctionsIn:Array<IrFunction> = cacheInput,
+				savedSensitiveNames:Map<String, Bool> = sensitiveNames,
+				savedPlacements:Array<compiler.ir.reuse.IrStageMemos.IrTypedDispatchPlacement> = placements;
 			stageMemos.typedDispatchCaches.set(site.name, {
 				rollbacks: stageMemos.database.rollbacks,
 				requests: [for (item in sorted) {
@@ -532,9 +535,9 @@ class IrTypedDispatch {
 				interfaces: interfaces.copy(),
 				createdClasses: createdClasses == null ? null : createdClasses.copy(),
 				interfaceBoxes: interfaceBoxes == null ? null : interfaceBoxes.copy(),
-				functionsIn: cacheInput,
-				sensitiveNames: sensitiveNames,
-				placements: placements,
+				functionsIn: savedFunctionsIn,
+				sensitiveNames: savedSensitiveNames,
+				placements: savedPlacements,
 				derivedSlots: derivedSlots
 			});
 		}

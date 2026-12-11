@@ -346,8 +346,10 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				var restoredRequested:Array<EnumDynamicRequest> = [];
 				for (id in cached.requestedIds) {
 					var t = requests.get(id);
-					if (t != null)
-						restoredRequested.push({id: id, type: t});
+					if (t != null) {
+						var found:IrType = t;
+						restoredRequested.push({id: id, type: found});
+					}
 				}
 				requested = restoredRequested;
 				equalities = cached.equalities;

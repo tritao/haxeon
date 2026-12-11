@@ -91,7 +91,7 @@ class IrOverrideBridges extends IrFunctionPass {
 	override public function rewrites():Null<Array<IrOpcode>>
 		return [IrOpcode.MethodCall];
 
-	override public function factsUnchanged(stage:IrStageMemos.IrStageQueries, summariesChanged:Bool,
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool {
 		var sameEmpty = stage.sameFlag(bridges.length == 0);
 		return bridges.length == 0 && sameEmpty;
