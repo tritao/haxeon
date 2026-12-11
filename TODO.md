@@ -571,8 +571,6 @@ typer's drain order) and 5 (live pruning).
   (`PurityWarmEditMain` counts it). Its store now takes only the modules
   whose nodes changed, not every module's nodes rebuilt and sorted each build
   (body edit -3.5% of its instructions, generated body edit per unit -6%).
-- **After a live patch, the server writes the whole module and its build id
-  before replying,** which delays the next edit; write them after the reply.
 - **The small project's VM build and check allocate about 4% more** than
   their baseline (`vm_build_allocated_bytes`, `vm_check_allocated_bytes`);
   their instructions are at it. Not yet investigated.

@@ -15,8 +15,9 @@ and writes the whole HLB 9 file. The question is how much of that gap is the out
   its sidecars: `.functions`, `.hli`, `.live.*`, `.build-id`, the inputs report (`.inputs.json`), `.descriptors`.
 - A live build (`haxeon run --watch`) emits HLP 12: the sections whose digests differ from the build the running module
   acknowledged, with renames, guards and migrations by key ([MODULE_SECTIONS.md](MODULE_SECTIONS.md), section 4). It
-  publishes the patch and its stamp first and writes the whole module and the sidecars afterwards (`deferFullModule`), so
-  the full file is off the edit's path. The fork's patch linker applies it without compiling unchanged functions again.
+  publishes the patch and its stamp first and writes the whole module and the sidecars afterwards (`deferFullModule`); the
+  compile server answers the request before it writes the module, its build id and its `.live.full` marker, so the full
+  file is off the edit's path. The fork's patch linker applies it without compiling unchanged functions again.
   So a delta format exists, one, and the edit→run loop already uses it.
 
 ## Measured

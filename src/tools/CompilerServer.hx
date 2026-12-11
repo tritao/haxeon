@@ -7,6 +7,7 @@ import compiler.core.Parallel;
 import compiler.core.PeakProbe;
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
+import compiler.tools.CompilerDriver.FullModuleWrite;
 import compiler.tools.CompilerRequest;
 import compiler.tools.CompilerRequest.QueryStoreMode;
 import compiler.tools.CompilerServerProtocol;
@@ -140,6 +141,8 @@ class CompilerServer {
 				var request:Null<CompilerRequest> = null;
 				// A request whose compile succeeded: its query store is written at the next pause (`saveQueryStore`).
 				var built:Null<CompilerRequest> = null;
+				// What a live patch left to write once its requester has the answer (`ServedCompile.afterReply`).
+				var afterReply:Null<() -> Void> = null;
 				client.setTimeout(600);
 				try {
 					var incoming = CompilerServerProtocol.readRequest(client.input, token);
@@ -176,10 +179,14 @@ class CompilerServer {
 								parsed = CompilerArguments.parse(once
 									? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							live = live || parsed.live;
-							var retyped = compileConnected(null, parsed, session);
+							var served = compileConnected(null, parsed, session);
 							built = parsed;
+							// Nobody waits on a background compile: its module is written before its history is recorded.
+							var finish = served.afterReply;
+							if (finish != null)
+								finish();
 							recordLiveState(session);
-							Sys.println('background compile: ${Math.round((Sys.time() - started) * 1000)} ms, $retyped functions retyped');
+							Sys.println('background compile: ${Math.round((Sys.time() - started) * 1000)} ms, ${served.retyped} functions retyped');
 						case Compile(arguments):
 							hadClient = true;
 							compiled = true;
@@ -191,14 +198,15 @@ class CompilerServer {
 								? arguments.concat([compiler.CompileOptions.NO_KEEP_SESSION]) : arguments);
 							request = parsed;
 							live = live || parsed.live;
-							var retyped = compileConnected(client, parsed, session);
+							var served = compileConnected(client, parsed, session);
 							built = parsed;
+							afterReply = served.afterReply;
 							// The worker's costs, at `detailed`.
 							if (parsed.verbosity.atLeast(Verbosity.Detailed)) {
 								send(client,
 									Message('worker allocations: bytes=${WholeNumber.text(Collector.allocatedBytes() - bytesBefore)} count=${WholeNumber.text(Collector.allocations() - allocationsBefore)} heap=${WholeNumber.text(Collector.heapBytes())}'));
 								send(client,
-									Message('compiler: ${Math.round((Sys.time() - started) * 1000)} ms, $retyped functions retyped'));
+									Message('compiler: ${Math.round((Sys.time() - started) * 1000)} ms, ${served.retyped} functions retyped'));
 							}
 					}
 					if (activity && running)
@@ -229,6 +237,10 @@ class CompilerServer {
 						awaitRequesterClose(client);
 					client.close();
 				}
+				// Before the next request is accepted, so it finds the published module whole.
+				var finish = afterReply;
+				if (finish != null)
+					finish();
 				if (built != null) {
 					if (once)
 						onceBuilt = built;
@@ -276,13 +288,15 @@ class CompilerServer {
 	}
 
 	/**
-	 * Compiles, or checks (`--no-output`), and returns how many functions were typed again. A disconnected requester cancels only
+	 * Compiles, or checks (`--no-output`), and publishes what the requester waits for. A disconnected requester cancels only
 	 * its own transaction, before the next request is accepted.
 	 */
-	static function compileConnected(client:Null<Socket>, request:CompilerRequest, session:CompilerSession):Int {
+	static function compileConnected(client:Null<Socket>, request:CompilerRequest,
+			session:CompilerSession):ServedCompile {
 		var cancellation = new CancellationToken();
 		var retyped = 0;
 		var failure:Null<haxe.Exception> = null;
+		var fullModule = new FullModuleWrite();
 		// Stage every artifact so cancellation preserves the previous successful publication.
 		var staged:Dynamic = Reflect.copy(request);
 		var outputs:Array<{temporary:String, destination:String}> = [];
@@ -334,7 +348,7 @@ class CompilerServer {
 				var temporary = output + stagingSuffix + suffix;
 				if (FileSystem.exists(temporary)) {
 					CompilerDriver.replaceFile(temporary, output + suffix);
-					promoted.set(suffix, true);
+					promoted.set(output + suffix, true);
 				}
 			}
 		};
@@ -354,7 +368,7 @@ class CompilerServer {
 			try
 				retyped = request.noOutput ? CompilerDriver.check(cast staged, progress, session, cancellation,
 					diagnostics).retyped.length : CompilerDriver.compile(cast staged, progress, session, cancellation,
-					publishEarly, diagnostics).metrics.retypedFunctions
+					publishEarly, diagnostics, fullModule).metrics.retypedFunctions
 			catch (error:haxe.Exception)
 				failure = error;
 			if (counting)
@@ -397,23 +411,50 @@ class CompilerServer {
 			var description = request.apiJsonOutput;
 			if (description != null && FileSystem.exists(description + stagingSuffix))
 				CompilerDriver.replaceFile(description + stagingSuffix, description);
-			return retyped;
+			return {retyped: retyped, afterReply: null};
 		}
 		var markerDestination = request.output + ".live.full";
 		if (request.output != null && FileSystem.exists(markerDestination))
 			FileSystem.deleteFile(markerDestination);
-		for (output in outputs) {
-			if (request.output != null
-				&& StringTools.startsWith(output.destination, request.output)
-				&& promoted.exists(output.destination.substr(request.output.length)))
-				continue;
-			if (FileSystem.exists(output.temporary))
-				CompilerDriver.replaceFile(output.temporary, output.destination);
-			else if (StringTools.endsWith(output.destination, ".hlp") && FileSystem.exists(output.destination))
-				FileSystem.deleteFile(output.destination);
+		// Promotes what is staged and not yet promoted, in `outputs`' order, which ends with the marker.
+		function promote():Void
+			for (output in outputs) {
+				if (promoted.exists(output.destination))
+					continue;
+				if (FileSystem.exists(output.temporary)) {
+					CompilerDriver.replaceFile(output.temporary, output.destination);
+					promoted.set(output.destination, true);
+				} else if (StringTools.endsWith(output.destination, ".hlp") && FileSystem.exists(output.destination))
+					FileSystem.deleteFile(output.destination);
+			}
+		promote();
+		var finish = fullModule.write;
+		if (finish == null) {
+			session.confirmPublishedOutput(request.output);
+			return {retyped: retyped, afterReply: null};
 		}
-		session.confirmPublishedOutput(request.output);
-		return retyped;
+		// The requester's patch is published and applied without these files: they are written after it has its answer. A
+		// failure leaves the marker absent, so no host reloads a module the published description does not describe, and the
+		// next build, finding no intact output, writes them all again.
+		return {retyped: retyped,
+			afterReply: () -> {
+				var started = Sys.time();
+				try {
+					finish();
+					promote();
+					session.confirmPublishedOutput(request.output);
+					Sys.println('wrote the full module after the reply: ${Math.round((Sys.time() - started) * 1000)} ms');
+				} catch (error:Dynamic) {
+					session.descriptors.forget();
+					for (output in outputs)
+						try
+							if (FileSystem.exists(output.temporary))
+								FileSystem.deleteFile(output.temporary)
+						catch (_:Dynamic) {}
+					Sys.println("could not write the full module: " + Std.string(error));
+				}
+			}
+		};
 	}
 
 	/**
@@ -520,4 +561,13 @@ class CompilerServer {
 
 	static function send(client:Socket, response:CompilerServerResponse):Void
 		CompilerServerProtocol.writeResponse(client.output, response);
+}
+
+/** A served compile or check: how many functions it typed again, and what it left to write after its answer. */
+typedef ServedCompile = {
+	/** How many functions the request typed again. */
+	var retyped:Int;
+
+	/** The full module's writes a live patch defers past the answer (`CompilerDriver.compile`'s `finishLater`); null when none. */
+	var afterReply:Null<() -> Void>;
 }
