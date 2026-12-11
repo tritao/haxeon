@@ -60,9 +60,10 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"body_edit_stage_rewrites": {
-			"value": 22,
+			"value": 23,
 			"tolerance_abs": 0,
-			"why": "The edited function and its lambda through each per-function stage, and the entry: a helper a stage makes again each build shows up here as a step of a dozen or more."
+			"why": "The edited function and its lambda through each per-function stage, and the entry: a helper a stage makes again each build shows up here as a step of a dozen or more.",
+			"raise_reason": "the fresh-argument-clones stage (487c52e60) runs on every regenerated function that allocates: the edited function, and in the signature edit each caller of InternalError's constructor"
 		},
 		"signature_edit_allocated_bytes": {
 			"value": 1123180984,
@@ -83,9 +84,10 @@
 			"raise_reason": "frozen inputs moved to 7bbb01be1f47: std.math.Constants is deleted: constants moved onto the number types (ADR 0007 section 26)"
 		},
 		"signature_edit_stage_rewrites": {
-			"value": 32598,
+			"value": 34082,
 			"tolerance": 0.02,
-			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped."
+			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped.",
+			"raise_reason": "the fresh-argument-clones stage (487c52e60) runs on every regenerated function that allocates: the edited function, and in the signature edit each caller of InternalError's constructor"
 		},
 		"late_body_edit_allocated_bytes": {
 			"value": 47218432,
@@ -98,9 +100,10 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"late_body_edit_stage_rewrites": {
-			"value": 22,
+			"value": 23,
 			"tolerance_abs": 0,
-			"why": "As body_edit_stage_rewrites, after the signature edit."
+			"why": "As body_edit_stage_rewrites, after the signature edit.",
+			"raise_reason": "the fresh-argument-clones stage (487c52e60) runs on every regenerated function that allocates: the edited function, and in the signature edit each caller of InternalError's constructor"
 		},
 		"server_live_bytes": {
 			"value": 823027302,

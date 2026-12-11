@@ -570,8 +570,9 @@ class FrontendLoweringPhase {
 
 	/**
 	 * Keeps with each unit's module the structures it met in this build (`ModuleStructures`): a unit typed again gives its own, and
-	 * one this build only registered (a kept function's signature) adds to what it had. A module is written only when what it keeps
-	 * changes.
+	 * one this build only registered (a kept function's signature) adds to what it had. A generic function's specialization whose
+	 * reads this build recorded was typed again too, as a shared unit, which `typedUnits` leaves out: the structures its signature
+	 * reaches change with its generic's types, so it gives its own as well. A module is written only when what it keeps changes.
 	 */
 	static function publishStructures(build:FrontendBuild):Void {
 		var context = build.context, met = build.anonymousUnits;
@@ -579,7 +580,9 @@ class FrontendLoweringPhase {
 		build.anonymousUnits = [];
 		if (!context.options.keepSession)
 			return;
-		var owners = build.semanticAssembly.owners, typed = build.typedUnits;
+		var owners = build.semanticAssembly.owners, typed = build.typedUnits, reads = build.reads;
+		function retypedSpecialization(unit:String):Bool
+			return compiler.semantic.GeneratedNames.isSpecialization(unit) && reads != null && reads.units.exists(unit);
 		function publish(unit:String, types:Null<Array<compiler.types.TypedAst.TypedAnonymous>>):Void {
 			// A generic owner's specialization keeps the structures of its members, and of what was made for them (their lambdas,
 			// their helpers), itself (`SessionState.ownerSpecializations`), and goes with them when no code asks for it any more.
@@ -598,7 +601,7 @@ class FrontendLoweringPhase {
 			if (module == null || state == null)
 				return;
 			var kept = state.structures == null ? null : state.structures.get(unit);
-			if (!typed.exists(unit) && kept != null && types != null)
+			if (!typed.exists(unit) && !retypedSpecialization(unit) && kept != null && types != null)
 				types = unionByName(kept, types);
 			if (sameStructures(kept, types))
 				return;
@@ -609,6 +612,10 @@ class FrontendLoweringPhase {
 		for (unit in typed.keys())
 			if (!met.exists(unit))
 				publish(unit, null);
+		if (reads != null)
+			for (unit in reads.units.keys())
+				if (!met.exists(unit) && !typed.exists(unit) && retypedSpecialization(unit))
+					publish(unit, null);
 	}
 
 	/** The structures of `left` and `right`, each ordered by name, as one list ordered by name. */
