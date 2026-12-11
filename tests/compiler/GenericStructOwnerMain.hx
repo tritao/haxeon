@@ -115,7 +115,8 @@ class GenericStructOwnerMain {
 			+ 'static function identity(callback:hl.Abstract<"native_callback">):hl.Abstract<"native_callback"> return callback; } '
 			+ 'function main():Int return 42;';
 		for (inlineEnabled in [false, true]) for (target in [Wasm32, WasmGc]) {
-			var program = Frontend.compile(source);
+			// Typed for the target it lowers to: the standard library has a form for each (`std.thread.Mutex` has no natives on Wasm).
+			var program = Frontend.compile(source, target == Wasm32 ? "wasm32" : "wasm-gc");
 			compiler.ir.passes.inlining.IrInliner.run(program,
 				new compiler.ir.passes.inlining.IrInliner
 				.IrInlineCache(),
@@ -291,7 +292,8 @@ class GenericStructOwnerMain {
 			+ 'public static function field(n:Int):Int { var sum=0; for(i in 0...n) { box.value=new Value(i,owner); var value=box.value; '
 			+ 'if(value.owner!=owner) return -1; sum+=value.number; } return sum; } } function main():Int return 42;';
 		for (inlineEnabled in [false, true]) {
-			var program = Frontend.compile(source);
+			// Typed for the target it lowers to: the standard library has a form for each (`std.thread.Mutex` has no natives on Wasm).
+			var program = Frontend.compile(source, "wasm-gc");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(program, 32, WasmGc);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(program);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);

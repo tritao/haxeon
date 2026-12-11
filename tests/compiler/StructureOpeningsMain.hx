@@ -87,6 +87,43 @@ class StructureOpeningsMain {
 			"	return holder.value.x + holder.value.y;",
 			"}"
 		]);
+		closed("a generic class converted to its own instantiation", [
+			"class Holder<T> {",
+			"	public var value:T;",
+			"	public function new(value:T) this.value = value;",
+			"}",
+			"function main():Int {",
+			"	var holder:Holder<Pair> = new Holder<Pair>({x: 20, y: 22});",
+			"	return holder.value.x + holder.value.y;",
+			"}"
+		]);
+		opens("Dynamic written through a Dynamic view of a generic class", [
+			"class Holder<T> {",
+			"	public var value:T;",
+			"	public function new(value:T) this.value = value;",
+			"}",
+			"function main():Int {",
+			"	var holder = new Holder<Pair>({x: 20, y: 22});",
+			"	var view:Holder<Dynamic> = holder;",
+			"	view.value = {x: 1, y: 2};",
+			"	return holder.value.x + holder.value.y;",
+			"}"
+		]);
+		opens("Dynamic written through a Dynamic view of a generic subclass", [
+			"class Holder<T> {",
+			"	public var value:T;",
+			"	public function new(value:T) this.value = value;",
+			"}",
+			"class Derived<T> extends Holder<T> {",
+			"	public function new(value:T) super(value);",
+			"}",
+			"function main():Int {",
+			"	var derived = new Derived<Pair>({x: 20, y: 22});",
+			"	var view:Holder<Dynamic> = derived;",
+			"	view.value = {x: 1, y: 2};",
+			"	return derived.value.x + derived.value.y;",
+			"}"
+		]);
 		Sys.println("PASS: generic type parameters open structure shapes only for values that may be foreign");
 	}
 

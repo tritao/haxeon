@@ -412,7 +412,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		else if (partialKept) {
 			var unkeptNativeClasses = [for (c in program.classes) if (isUnkept(c.span)) c];
 			if (unkeptNativeClasses.length > 0)
-				prepareNativeLayouts(unkeptNativeClasses);
+				prepareNativeLayouts(unkeptNativeClasses, keptTyped.classes);
 		}
 		if (requireMain && !(lazyKept && entryPoint != null && selected != null && !selected.exists(entryPoint))) {
 			var main:Null<AstFunction> = entryPoint != null
@@ -754,8 +754,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var request = session.representation.genericOwnerRequest(ownerIndex++);
 				if (carriedSpecializations != null && carriedSpecializations.exists(request.name))
 					continue;
+				// Its methods are typed from the bodies the program has now, not the declaration the index validated.
 				var declaration = session.classDecls.exists(request.origin)
-					? session.classDecls.get(request.origin) : null;
+					? semantic.currentClass(session.classDecls.get(request.origin)) : null;
 				if (declaration == null)
 					throw new InternalError('Missing generic owner declaration "${request.origin}"');
 				var kept = ProgramTyperReuse.keptSpecialization(retained, request),
@@ -2939,7 +2940,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			&& declaration.typeConstraints.length > 0;
 	}
 
-	function layoutNativeClasses(classes:Array<TypedClass>):Array<TypedClass> {
+	function layoutNativeClasses(classes:Array<TypedClass>, ?keptClasses:Array<TypedClass>):Array<TypedClass> {
 		var hasAny = false;
 		for (classDecl in classes)
 			if (classDecl.isNativeValue || classDecl.isFlat) {
@@ -2959,10 +2960,21 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			];
 		if (targets.indexOf(session.nativeAbiTarget) < 0)
 			targets.push(session.nativeAbiTarget);
+		if (keptClasses != null)
+			for (classDecl in keptClasses)
+				byName.set(classDecl.name, classDecl);
 		for (classDecl in classes)
 			byName.set(classDecl.name, classDecl);
 		for (target in targets) {
 			var layouts:Map<String, TypedNativeLayout> = [];
+			if (keptClasses != null)
+				for (classDecl in keptClasses)
+					if (classDecl.isNativeValue || classDecl.isFlat)
+						for (layout in classDecl.nativeLayouts)
+							if (layout.target == target) {
+								layouts.set(classDecl.name, layout);
+								break;
+							}
 			for (classDecl in classes)
 				if (classDecl.isNativeValue || classDecl.isFlat)
 					computeNativeLayout(classDecl.name, target, byName, layouts, []);
@@ -3001,7 +3013,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * typed when its type is first needed, which can be while the classes are typed. A layout needs only the field types of those
 	 * classes, so a value class's fields must be annotated: their types are its layout.
 	 */
-	function prepareNativeLayouts(declarations:Array<AstClass>):Void {
+	function prepareNativeLayouts(declarations:Array<AstClass>, ?keptClasses:Array<TypedClass>):Void {
 		var valueClasses:Array<{declaration:AstClass, isNativeValue:Bool}> = [];
 		for (classDecl in declarations) {
 			if (classDecl.isExtern == true || externTyper.nativeLibrary(classDecl.name, classDecl.metadata) != null)
@@ -3056,7 +3068,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				span: classDecl.span
 			});
 		}
-		layoutNativeClasses(records);
+		layoutNativeClasses(records, keptClasses);
 		for (entry in valueClasses) {
 			var declaration = entry.declaration;
 			for (metadata in declaration.metadata)

@@ -13,10 +13,6 @@ class LambdaCollector {
 			generatedByModule:Map<String, Map<String, Bool>>):Void {
 		if (body.isEmpty() || !body.hasLambdas())
 			return;
-		if (!body.isColumnar) {
-			collect(body.statements, functionName, module, generatedByModule);
-			return;
-		}
 		collectColumnarBlock(body, body.rootStart, body.rootCount, functionName, module, generatedByModule);
 	}
 

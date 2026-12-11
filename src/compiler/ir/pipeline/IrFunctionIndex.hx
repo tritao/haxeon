@@ -66,6 +66,20 @@ class IrFunctionIndex {
 		return fn;
 	}
 
+	/** The function for `symbol`, without the prune's check (`getSymbol`), avoiding a string table lookup. */
+	public function findSymbol(symbol:IrSymbol):Null<IrFunction> {
+		var column = current();
+		return column.at(symbol.givenFunctionKey());
+	}
+
+	/** The function for `symbol`, with the prune's check (`get`), avoiding a string table lookup. */
+	public function getSymbol(symbol:IrSymbol):Null<IrFunction> {
+		var fn = findSymbol(symbol);
+		if (fn == null)
+			IrEntryPrune.noteLookup(pass, symbol.name);
+		return fn;
+	}
+
 	/** The function whose name's number is `key` (`IrSymbol.functionKey`), without the prune's check; null for -1. */
 	public function at(key:Int):Null<IrFunction>
 		return current().at(key);

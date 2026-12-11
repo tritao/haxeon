@@ -139,15 +139,14 @@ class PipelineSnapshot {
 	static function entriesDifference<T>(label:String, previous:Array<T>, next:Array<T>, same:(T, T) -> Bool,
 			name:T->String):Null<String> {
 		if (previous.length != next.length) {
-			var nextNames:Map<String, Bool> = [for (item in next) name(item) => true];
-			for (item in previous)
-				if (!nextNames.exists(name(item)))
-					return '$label count ${previous.length} -> ${next.length} (missing ${name(item)})';
-			var prevNames:Map<String, Bool> = [for (item in previous) name(item) => true];
-			for (item in next)
-				if (!prevNames.exists(name(item)))
-					return '$label count ${previous.length} -> ${next.length} (extra ${name(item)})';
-			return '$label count ${previous.length} -> ${next.length}';
+			// The first few on each side: one name seldom tells which owner lost or gained them.
+			var nextNames:Map<String, Bool> = [for (item in next) name(item) => true],
+				prevNames:Map<String, Bool> = [for (item in previous) name(item) => true];
+			var missing = [for (item in previous) if (!nextNames.exists(name(item))) name(item)],
+				extra = [for (item in next) if (!prevNames.exists(name(item))) name(item)];
+			return '$label count ${previous.length} -> ${next.length}'
+				+ (missing.length > 0 ? ' (missing ${missing.length}: ${missing.slice(0, 8).join(", ")})' : "")
+				+ (extra.length > 0 ? ' (extra ${extra.length}: ${extra.slice(0, 8).join(", ")})' : "");
 		}
 		for (index in 0...next.length)
 			if (!same(previous[index], next[index]))

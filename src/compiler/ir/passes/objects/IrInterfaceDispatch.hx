@@ -447,8 +447,8 @@ class IrInterfaceDispatch {
 				result:IrType
 			}> {
 		if (isClass) {
-			var functionName = byName.exists(owner) ? declarations.findMethod(owner, method) : null,
-				found = functionName == null ? null : byFunction.get(functionName);
+			var functionSymbol = byName.exists(owner) ? declarations.findMethodSymbol(owner, method) : null,
+				found = functionSymbol == null ? null : byFunction.getSymbol(functionSymbol);
 			return found == null ? null : {
 				arguments: [Obj(owner)].concat([for (index in 1...found.arguments.length) found.arguments[index].type]),
 				result: found.result
@@ -500,8 +500,8 @@ class IrInterfaceDispatch {
 		var object = byName.get(className);
 		if (object == null)
 			return null;
-		var functionName = declarations.findMethod(className, method),
-			implementation = functionName == null ? null : byFunction.get(functionName);
+		var functionSymbol = declarations.findMethodSymbol(className, method),
+			implementation = functionSymbol == null ? null : byFunction.getSymbol(functionSymbol);
 		if (implementation != null)
 			return implementation.arguments.length == arity ? {implementation: implementation, field: null} : null;
 		var variable = compiler.semantic.InterfaceFieldAccessors.hiddenVariable(method);
@@ -818,8 +818,8 @@ class IrInterfaceDispatchPlan {
 			byName:Map<String, IrObject>,
 			byFunction:IrFunctionIndex, classIds:Map<String, Int>):Bool {
 		if (isClass) {
-			var functionName = byName.exists(owner) ? declarations.findMethod(owner, method) : null,
-				found = functionName == null ? null : byFunction.get(functionName);
+			var functionSymbol = byName.exists(owner) ? declarations.findMethodSymbol(owner, method) : null,
+				found = functionSymbol == null ? null : byFunction.getSymbol(functionSymbol);
 			if (found == null || found.arguments.length != signature.arguments.length
 				|| !IrTypeIdentity.same(found.result, signature.result))
 				return false;

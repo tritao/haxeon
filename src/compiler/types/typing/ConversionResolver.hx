@@ -767,13 +767,19 @@ class ConversionResolver {
 			case [TKeyPath(rA, vA, _), TKeyPath(rB, vB, _)]:
 				scanStructureOpenings(rA, rB);
 				scanStructureOpenings(vA, vB);
+			// The converted instance is the same object, so what is written through it as the target reaches the source's fields
+			// too: a `Box<Dynamic>` view of a `Box<S>` (or of a `Derived<S>`) lets any value into `S`'s slots.
 			case [TInstance(_, nameA, argsA), TInstance(_, nameB, argsB)]:
 				if (nameA.name == nameB.name && argsA.length == argsB.length) {
-					for (index in 0...argsA.length)
+					for (index in 0...argsA.length) {
 						scanStructureOpenings(argsA[index], argsB[index]);
+						scanStructureOpenings(argsB[index], argsA[index]);
+					}
 				} else if (session.relations.isAssignable(source, target)) {
 					if (containsDynamicTypeArg(argsA))
 						markOpenedStructures(target, null);
+					if (containsDynamicTypeArg(argsB))
+						markOpenedStructures(source, null);
 				} else
 					markOpenedStructures(target, null);
 			case [TFunction(argsA, resA, _), TFunction(argsB, resB, _)] if (argsA.length == argsB.length):

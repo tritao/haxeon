@@ -332,7 +332,7 @@ class InterfaceFieldAccessors {
 				}] : null
 			}],
 			result: type,
-			body: new AstBody(statements),
+			body: AstBody.encode(statements),
 			span: span
 		};
 	}

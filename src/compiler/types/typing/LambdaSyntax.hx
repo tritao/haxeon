@@ -6,6 +6,9 @@ import compiler.syntax.Ast.AstType;
 
 /** Looks through the parser's result-annotated lambda binding. */
 class LambdaSyntax {
+	/** The start of the name of the local the parser binds a result-annotated lambda to (`Parser`). */
+	public static inline final TYPED_LAMBDA_PREFIX = "$typedLambda";
+
 	public static function literal(expression:AstExpression):AstExpression {
 		var syntax = compiler.syntax.AstPredicates.unannotatedExpression(expression),
 			result = annotated(syntax);
@@ -16,7 +19,7 @@ class LambdaSyntax {
 	public static function annotated(expression:AstExpression):Null<AstExpression> {
 		return switch expression {
 			case BlockExpression(statements, Variable(name, _), _) if (statements.length == 1
-				&& StringTools.startsWith(name, "$typedLambda")):
+				&& StringTools.startsWith(name, TYPED_LAMBDA_PREFIX)):
 				switch statements[0] {
 					case VarDeclaration(local, FunctionType(_, _, _), value, _, _) if (local == name): value;
 					default: null;

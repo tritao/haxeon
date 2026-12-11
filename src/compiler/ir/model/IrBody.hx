@@ -154,6 +154,20 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	var bindingIdentities:Array<String>;
 	var bindingNames:Array<String>;
 
+	// The pools, a bit each in `sharedPools`; the bindings' identities and names go together.
+	static inline final FLOAT_POOL = 1;
+	static inline final STRING_POOL = 2;
+	static inline final VALUE_NAME_POOL = 4;
+	static inline final BINDING_POOLS = 8;
+	static inline final ALL_POOLS = 15;
+
+	/**
+	 * The pools another body may hold too, which this one copies before it writes one (`ownValueNames` and the like): a thaw
+	 * shares its frozen body's, and a compaction the value and binding names, which it keeps as they are. A frozen body writes
+	 * none, so it is not told when a thaw shares them; `claim`, which lets one be edited, takes them all as shared.
+	 */
+	var sharedPools = 0;
+
 	/** Whether the columns are a frozen body's, which the first edit copies (`unshare`): a thaw that is never edited copies nothing. */
 	var sharing = false;
 
@@ -178,10 +192,11 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/**
 	 * Copies the builder's columns into a block of their exact size; or, for a `draft`, into the draft builder's own block, taking
 	 * its pools as they are (`IrBodyBuilder.draft`); or, given a frozen body `shared`, takes its block and pools as they are; or
-	 * lays out the columns a store held (`ofColumns`) in a block of their exact size.
+	 * lays out the columns a store held (`ofColumns`) in a block of their exact size. Given `names`, a body whose value and
+	 * binding names the builder's are (a compaction of it), shares those pools with it instead of copying the builder's.
 	 */
 	function new(builder:Null<IrBodyBuilder>, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
-			retention:IrRetention, ?shared:IrBody, ?draft:IrBodyBuilder, ?stored:IrBodyColumns) {
+			retention:IrRetention, ?shared:IrBody, ?draft:IrBodyBuilder, ?stored:IrBodyColumns, ?names:IrBody) {
 		#if haxeon
 		super(EMPTY_BLOCK, 0, RawPtr.nullPtr());
 		#end
@@ -202,6 +217,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			valueNames = shared.valueNames;
 			bindingIdentities = shared.bindingIdentities;
 			bindingNames = shared.bindingNames;
+			sharedPools = ALL_POOLS;
 			useLayoutOf(shared);
 		} else if (stored != null) {
 			var rowCount = stored.opcodes.length,
@@ -293,10 +309,20 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			} else {
 				floats = builder.floats.length == 0 ? EMPTY_FLOATS : builder.floats.copy();
 				strings = builder.strings.length == 0 ? EMPTY_STRINGS : builder.strings.copy();
-				valueNames = builder.valueNames.length == 0 ? EMPTY_STRINGS : builder.valueNames.copy();
-				bindingIdentities = builder.bindingIdentities.length == 0
-					? EMPTY_STRINGS : builder.bindingIdentities.copy();
-				bindingNames = builder.bindingNames.length == 0 ? EMPTY_STRINGS : builder.bindingNames.copy();
+				if (names != null) {
+					valueNames = names.valueNames;
+					bindingIdentities = names.bindingIdentities;
+					bindingNames = names.bindingNames;
+					// A frozen body writes no pool (`claim` takes them all as shared), and is not written to.
+					if (!names.frozen)
+						names.sharedPools |= VALUE_NAME_POOL | BINDING_POOLS;
+					sharedPools = VALUE_NAME_POOL | BINDING_POOLS;
+				} else {
+					valueNames = builder.valueNames.length == 0 ? EMPTY_STRINGS : builder.valueNames.copy();
+					bindingIdentities = builder.bindingIdentities.length == 0
+						? EMPTY_STRINGS : builder.bindingIdentities.copy();
+					bindingNames = builder.bindingNames.length == 0 ? EMPTY_STRINGS : builder.bindingNames.copy();
+				}
 			}
 			if (draft != null)
 				layOutDraft(draft);
@@ -625,8 +651,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/**
 	 * Room for `required` entries in column `column`: every column moves to a new block, this one with room to grow by half again
-	 * past `required`, the others by a quarter past their entries, as a pass that grows one column often grows others less. The
-	 * room a column had is not kept: the last column of a draft has all of its builder's block past the others.
+	 * past `required`, the others by half past their entries, as a pass that grows one column often grows others less. The
+	 * room a column had is not kept: the last column of a draft has all of its builder's block past the others. With no column
+	 * (-1), every column gets the others' room.
 	 */
 	function grow(column:Int, required:Int):Void {
 		inline function room(of:Int):Int {
@@ -1201,6 +1228,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		if (lender != null || lends > 0)
 			return null;
 		frozen = false;
+		// A frozen body's pools may be shared with bodies thawed from it, which do not say so.
+		sharedPools = ALL_POOLS;
 		return this;
 	}
 
@@ -1215,17 +1244,92 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/**
 	 * This body, frozen, for holders that never edit it. Garbage left by edits costs only as long as the body lives: a body
-	 * `retained` past this compile (a session's caches) is compacted first, so what a session keeps holds only what it reads;
-	 * one the compile drops when it ends is frozen as it is.
+	 * `retained` past this compile (a session's caches) is compacted first, so what a session keeps holds only what it reads,
+	 * unless its edits left it as a compaction would (`compactedInPlace`); one the compile drops when it ends is frozen as it is.
 	 */
 	public function freeze(retained:Bool, ?builder:IrBodyBuilder):IrBody {
-		var result = edited && retained ? IrBodyBuilder.compact(this, builder) : this;
+		var result = edited && retained && !compactedInPlace() ? IrBodyBuilder.compact(this, builder) : this;
 		if (!result.frozen) {
 			result.frozen = true;
 			result.repackIfGrown();
 			result.shareEmptyColumns();
 		}
 		return result;
+	}
+
+	/**
+	 * Whether the columns are already what a compaction (`IrBodyBuilder.compact`) would make of them, which the body then
+	 * takes as made by one: not edited, its opcode set exact. So are they when the edits only overwrote entries in place or
+	 * added values: every row linked and numbered in block order, each row's operands and pool runs following the row
+	 * before's, the pools holding only what the rows name, each value's defining row the first that defines it, no alias
+	 * left. A compaction would copy such a body as it is.
+	 */
+	function compactedInPlace():Bool {
+		if (frozen || sharing || draftOf != null || trial != null || (aliases != null && aliases.length > 0))
+			return false;
+		var limit = valueLimit();
+		if (valueNames.length != limit)
+			return false;
+		var row = 0, operandAt = 0, intAt = 0, floatAt = 0, stringAt = 0, set0 = 0, set1 = 0, set2 = 0;
+		for (block in 0...numBlocks) {
+			var bBase = block * BLOCK_STRIDE, first = row, next = blocksCell(bBase + BLOCK_FIRST);
+			while (next >= 0) {
+				if (next != row)
+					return false;
+				var rBase = row * ROW_STRIDE;
+				if (rowDataCell(rBase + ROW_PREV) != (row == first ? -1 : row - 1)
+					|| rowDataCell(rBase + ROW_OP_START) != operandAt)
+					return false;
+				var end = rowDataCell(rBase + ROW_OP_END);
+				if (end < operandAt)
+					return false;
+				operandAt = end;
+				var opcode:IrOpcode = opcodeAt(row), aux = rowDataCell(rBase + ROW_AUX);
+				switch opcode.aux() {
+					case FloatIndex:
+						if (aux != floatAt++)
+							return false;
+					case StringIndex:
+						if (aux != stringAt++)
+							return false;
+					case IntRun, SymbolRun, SymbolPair:
+						if (aux != intAt)
+							return false;
+						intAt += runLength(row);
+					default:
+				}
+				var output = rowDataCell(rBase);
+				if (output >= 0) {
+					if (output >= limit)
+						return false;
+					var defining = valuesCell((output << 1) | 1);
+					if (defining < 0 || defining > row || rowDataCell(defining * ROW_STRIDE) != output)
+						return false;
+				}
+				switch opcode.setWord() {
+					case 0: set0 |= opcode.setBit();
+					case 1: set1 |= opcode.setBit();
+					default: set2 |= opcode.setBit();
+				}
+				row++;
+				next = rowDataCell(rBase + ROW_NEXT);
+			}
+			if (blocksCell(bBase + BLOCK_LAST) != (row > first ? row - 1 : -1))
+				return false;
+		}
+		if (row != opcodesLength || operandAt != operandPoolLength || intAt != intsLength || floatAt != floats.length
+			|| stringAt != strings.length)
+			return false;
+		for (value in 0...limit) {
+			var defining = valuesCell((value << 1) | 1);
+			if (defining >= 0 && (defining >= row || rowDataCell(defining * ROW_STRIDE) != value))
+				return false;
+		}
+		opcodeSet0 = set0;
+		opcodeSet1 = set1;
+		opcodeSet2 = set2;
+		edited = false;
+		return true;
 	}
 
 	/** Packs the columns of a frozen body whose edits left its block room to spare back into a block of their exact size. */
@@ -1287,29 +1391,81 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		if (frozen)
 			throw new InternalError('IR body $name is frozen: a cache holds it, and a pass may only change a copy');
 		if (sharing)
-			unshare();
+			unshare(false);
 		edited = true;
 		edits++;
 	}
 
-	/** Copies the block and pools this body shares with the frozen body it was thawed from, before its first edit. */
-	function unshare():Void {
+	/**
+	 * `editing`, for an edit that appends to the columns: a body that still shares a frozen body's block copies it once with room
+	 * to grow (`grow`), where a copy at the exact size would be copied again at the append.
+	 */
+	inline function appending():Void {
+		if (sharing && !frozen)
+			unshare(true);
+		editing();
+	}
+
+	/**
+	 * Copies the block this body shares with the frozen body it was thawed from, before its first edit: at its exact size, or
+	 * with room for an edit that appends. The pools stay shared until the body writes one (`sharedPools`).
+	 */
+	function unshare(room:Bool):Void {
 		sharing = false;
-		pack();
+		if (room)
+			grow(-1, 0);
+		else
+			pack();
 		stopSharing();
-		floats = floats.length == 0 ? EMPTY_FLOATS : floats.copy();
-		strings = strings.length == 0 ? EMPTY_STRINGS : strings.copy();
-		valueNames = valueNames.length == 0 ? EMPTY_STRINGS : valueNames.copy();
-		bindingIdentities = bindingIdentities.length == 0 ? EMPTY_STRINGS : bindingIdentities.copy();
-		bindingNames = bindingNames.length == 0 ? EMPTY_STRINGS : bindingNames.copy();
+	}
+
+	// The pools, this body's own to write: each is copied first when another body may hold it (`sharedPools`), or made when it
+	// is the shared empty one.
+
+	function ownFloats():Array<Float> {
+		if (floats == EMPTY_FLOATS)
+			floats = [];
+		else if (sharedPools & FLOAT_POOL != 0)
+			floats = floats.copy();
+		sharedPools &= ~FLOAT_POOL;
+		return floats;
+	}
+
+	function ownStrings():Array<String> {
+		if (strings == EMPTY_STRINGS)
+			strings = [];
+		else if (sharedPools & STRING_POOL != 0)
+			strings = strings.copy();
+		sharedPools &= ~STRING_POOL;
+		return strings;
+	}
+
+	function ownValueNames():Array<String> {
+		if (valueNames == EMPTY_STRINGS)
+			valueNames = [];
+		else if (sharedPools & VALUE_NAME_POOL != 0)
+			valueNames = valueNames.copy();
+		sharedPools &= ~VALUE_NAME_POOL;
+		return valueNames;
+	}
+
+	function ownBindingNames():Void {
+		if (sharedPools & BINDING_POOLS != 0) {
+			bindingIdentities = bindingIdentities.copy();
+			bindingNames = bindingNames.copy();
+		}
+		sharedPools &= ~BINDING_POOLS;
 	}
 
 	/** An edit that overwrites a pool entry or a binding, which a trial does not remember. */
 	inline function overwriting():Void {
 		editing();
+		noTrial();
+	}
+
+	inline function noTrial():Void
 		if (trial != null)
 			throw new InternalError('IR body $name has a trial open, which could not undo this edit');
-	}
 
 	/** Unlinks `row` from block `block` (an index); its output loses its defining row. */
 	public function removeRow(block:Int, row:Int):Void {
@@ -1390,7 +1546,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/** Adds an input to phi `row`, `value` from block `block`, after the others. */
 	public function addPhiInput(row:Int, block:Int, value:IrValueId):Void {
-		overwriting();
+		appending();
+		noTrial();
 		var rBase = row * ROW_STRIDE;
 		var start = rowDataCell(rBase + ROW_OP_START),
 			end = rowDataCell(rBase + ROW_OP_END),
@@ -1447,9 +1604,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 * no type. An id already declared must keep its type.
 	 */
 	public function declareValue(value:IrValueId, name:String, typeId:Int):Void {
-		editing();
-		if (valueNames == EMPTY_STRINGS)
-			valueNames = [];
+		appending();
+		var valueNames = ownValueNames();
 		var id:Int = value, targetLen = (id + 1) << 1;
 		while (valuesLength < targetLen) {
 			pushValue(-1, -1);
@@ -1465,12 +1621,10 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/** A new value of this body, with the next id. */
 	public function newValue(name:String, typeId:Int):IrValueId {
-		editing();
-		if (valueNames == EMPTY_STRINGS)
-			valueNames = [];
+		appending();
 		var id = valuesLength >> 1;
 		pushValue(typeId, -1);
-		valueNames.push(name);
+		ownValueNames().push(name);
 		return IrValueId.of(id);
 	}
 
@@ -1483,18 +1637,18 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 * starts where `pushInt` appends next.
 	 */
 	public function beginRow():Void {
-		editing();
+		appending();
 		rowOperandsFrom = operandPoolLength;
 	}
 
 	public inline function pushOperand(value:IrValueId):Void {
-		editing();
+		appending();
 		appendOperand(value);
 	}
 
 	/** Appends `value` to the int pool and gives its index. */
 	public inline function pushInt(value:Int):Int {
-		editing();
+		appending();
 		appendInt(value);
 		return intsLength - 1;
 	}
@@ -1502,19 +1656,13 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/** Adds a float to the pool and gives its index, for a `ConstFloat` row's auxiliary field. */
 	public inline function addFloat(value:Float):Int {
 		editing();
-		if (floats == EMPTY_FLOATS)
-			floats = [];
-		floats.push(value);
-		return floats.length - 1;
+		return ownFloats().push(value) - 1;
 	}
 
 	/** Adds a string to the pool and gives its index, for a `ConstString` row's auxiliary field. */
 	public inline function addString(value:String):Int {
 		editing();
-		if (strings == EMPTY_STRINGS)
-			strings = [];
-		strings.push(value);
-		return strings.length - 1;
+		return ownStrings().push(value) - 1;
 	}
 
 	/** Makes the row begun, unlinked: `linkBefore` or `linkAfter` puts it in a block. */
@@ -1617,7 +1765,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/** Adds an empty block with id `id` to the layout at index `at`. */
 	public function addBlock(at:Int, id:Int):Void {
-		editing();
+		appending();
 		insert3(BLOCKS, at * BLOCK_STRIDE, id, -1, -1);
 		numBlocks++;
 	}
@@ -1757,6 +1905,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	public function removeBinding(index:Int):Void {
 		overwriting();
+		ownBindingNames();
 		bindingIdentities.splice(index, 1);
 		bindingNames.splice(index, 1);
 		splice(BINDINGS, index << 2, BINDING_STRIDE);

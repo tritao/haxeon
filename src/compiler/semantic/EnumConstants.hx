@@ -1,12 +1,12 @@
 package compiler.semantic;
 
-import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstEnumConstant;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
+import compiler.syntax.AstBody;
 
 /**
  * An enum's per-case constants (`final componentCount:Int;`, set by each case: `Float {componentCount: 1}`). Each becomes an
@@ -117,7 +117,7 @@ class EnumConstants {
 			typeParameters: [],
 			arguments: [],
 			result: constant.type,
-			body: new AstBody([Return(SwitchExpression(Variable("this", span), cases, null, span), span)]),
+			body: AstBody.encode([Return(SwitchExpression(Variable("this", span), cases, null, span), span)]),
 			span: span
 		};
 	}

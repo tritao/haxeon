@@ -183,7 +183,7 @@ class FrontendTypingPhase {
 			if (keptTyped == null && !context.tolerateUnresolved
 				&& semanticAssembly.restoredDeclarationsValid == true && context.state.typedDeclarations != null
 				&& !(context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))) {
-				var assembled = assembleRestoredKeptDeclarations(build);
+				var assembled = assembleRestoredKeptDeclarations(build, false, !lazyRestart);
 				keptTyped = assembled.declarations;
 				unkeptSources = assembled.unkeptSources;
 				nativeOrder = context.state.lastBuildNativeOrder;
@@ -304,14 +304,39 @@ class FrontendTypingPhase {
 				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
 					allOpenedStructures);
 			// Each shape's openness is a fact of its own (ADR 0040): a flip changes what read that fact alone. A unit this build does
-			// not type keeps its IR, so one whose IR read a flipped fact is typed again before IR generation.
+			// not type keeps its IR, so one whose IR read a flipped fact is typed again before IR generation, and any restored
+			// class with stripped static initializers whose boot IR became stale is evicted from `keptTyped`.
 			var openness = context.state.structureOpenness, keepsSession = context.options.keepSession;
 			if (keepsSession)
 				openness.publish(context.state.queries, programFacts);
 			build.structuresFlipped = keepsSession && openness.flippedAt > context.state.structureFlipsSeen;
 			context.state.structureFlipsSeen = openness.flippedAt;
-			if (build.structuresFlipped
-				&& selectReleasedStaleUnits(context, names, selected, semanticAssembly.invalidated)) {
+			var needFlippedRetype = false;
+			if (build.structuresFlipped) {
+				if (selectReleasedStaleUnits(context, names, selected, semanticAssembly.invalidated))
+					needFlippedRetype = true;
+				if (build.lowerToIr && keptTyped != null && hasStrippedStaticInitializers(keptTyped.classes)) {
+					if (lazyRestart) {
+						var materializeProgram = semanticAssembly.materializeProgram;
+						if (materializeProgram != null)
+							canonicalProgram = materializeProgram();
+						lazyRestart = false;
+					}
+					var rebuilt = assembleRestoredKeptDeclarations(build, true, true);
+					keptTyped = rebuilt.declarations;
+					unkeptSources = rebuilt.unkeptSources;
+					lazySlots = null;
+					needFlippedRetype = true;
+				}
+			}
+			if (needFlippedRetype) {
+				if (lazyRestart) {
+					var materializeProgram = semanticAssembly.materializeProgram;
+					if (materializeProgram != null)
+						canonicalProgram = materializeProgram();
+					lazyRestart = false;
+					lazySlots = null;
+				}
 				if (canReuseSemantic && previousSemantic != null) {
 					semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
 					carryTolerated(context, semantic, selected);
@@ -363,6 +388,7 @@ class FrontendTypingPhase {
 				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 				typedNew = typedResult.program;
 				build.typedNew = typedNew;
+				context.state.lastBuildAnonymousTypes = typedNew.anonymousTypes;
 				build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 				context.frontendTypedFunctions = typedNew.functions.length;
 				allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
@@ -524,7 +550,87 @@ class FrontendTypingPhase {
 		return ordered;
 	}
 
-	static function assembleRestoredKeptDeclarations(build:FrontendBuild):{
+	public static function hasStrippedStaticInitializers(classes:Array<compiler.types.TypedAst.TypedClass>):Bool {
+		for (cls in classes)
+			for (field in cls.fields)
+				if (field.isStatic && !field.isInline && field.initializer == null && field.hasStoredInitializer == true)
+					return true;
+		return false;
+	}
+
+	public static function hasAnyStaticInitializer(classes:Array<compiler.types.TypedAst.TypedClass>):Bool {
+		for (cls in classes)
+			for (field in cls.fields)
+				if (field.isStatic && !field.isInline
+					&& (field.initializer != null || field.hasStoredInitializer == true))
+					return true;
+		return false;
+	}
+
+	public static function countDynamicMethods(classes:Array<compiler.types.TypedAst.TypedClass>):Int {
+		var count = 0;
+		for (cls in classes)
+			for (field in cls.fields)
+				if (field.isStatic && !field.isInline && field.isDynamicMethod == true
+					&& (field.initializer != null || field.hasStoredInitializer == true))
+					count++;
+		return count;
+	}
+
+	public static function hasMissingDynamicMethodCount(state:SessionState, count:Int):Bool {
+		var generation = state.irGeneration;
+		for (idx in 0...count)
+			if (generation.kept(IrSymbol.of("__init$method" + idx).id) == null)
+				return true;
+		return false;
+	}
+
+	public static function hasMissingBootIr(state:SessionState, classes:Array<compiler.types.TypedAst.TypedClass>):Bool {
+		var generation = state.irGeneration;
+		var checkedPart = false, methodIndex = 0;
+		for (cls in classes)
+			for (field in cls.fields)
+				if (field.isStatic && !field.isInline && field.initializer == null && field.hasStoredInitializer == true) {
+					if (field.isDynamicMethod == true) {
+						if (generation.kept(IrSymbol.of("__init$method" + methodIndex).id) == null)
+							return true;
+						methodIndex++;
+					} else {
+						if (!checkedPart) {
+							checkedPart = true;
+							if (generation.kept(IrSymbol.of("__init$part0").id) == null)
+								return true;
+						}
+						if (generation.kept(IrSymbol.of("__init$probe:" + cls.name + "." + field.name).id) == null)
+							return true;
+					}
+				}
+		return false;
+	}
+
+	static function hasUnkeptStaticInitializer(program:AstProgram, unkeptSources:Map<String, Bool>,
+			sessionState:SessionState, names:Array<String>):Bool {
+		for (cls in program.classes)
+			if (unkeptSources.exists(cls.span.file.origin.path)) {
+				for (field in cls.fields)
+					if (field.isStatic && !field.isInline && field.initializer != null)
+						return true;
+				for (method in cls.methods)
+					if (method.isStatic && method.isDynamic == true)
+						return true;
+			}
+		// Also detect static initializers / `static dynamic` methods removed from an unkept module since the last build.
+		for (name in names) {
+			var state = sessionState.modules.get(name);
+			if (state != null && unkeptSources.exists(state.source.path) && state.typedDeclarations != null
+				&& hasAnyStaticInitializer(state.typedDeclarations.classes))
+				return true;
+		}
+		return false;
+	}
+
+	static function assembleRestoredKeptDeclarations(build:FrontendBuild, skipStoredStaticInits:Bool = false,
+			allowStaticEviction:Bool = true):{
 		declarations:compiler.types.TypedDeclarations,
 		unkeptSources:Map<String, Bool>,
 		lazySlots:compiler.types.typing.ProgramTyper.LazyDeclarationSlots
@@ -545,6 +651,12 @@ class FrontendTypingPhase {
 			if (state == null)
 				continue;
 			var decls = state.lastGoodRevision == state.revision ? state.typedDeclarations : null;
+			if (decls != null && build.lowerToIr && allowStaticEviction) {
+				if (skipStoredStaticInits && hasStrippedStaticInitializers(decls.classes))
+					decls = null;
+				else if (hasMissingBootIr(context.state, decls.classes))
+					decls = null;
+			}
 			if (decls == null) {
 				unkeptSources.set(state.source.path, true);
 				classBefore.set(state.source.path, classes.length);
@@ -553,6 +665,17 @@ class FrontendTypingPhase {
 				continue;
 			}
 			appendModuleDeclarations(decls, classes, enums, interfaces, natives);
+		}
+		// If an unkept (edited) module declares or removed a non-inline static initializer or `static dynamic` method,
+		// its fields can share or shift `__init$partN` / `__init$methodK` chunks with restored classes; evict stripped
+		// static initializers so `bootFunction` can regenerate any affected chunk from real ASTs.
+		if (build.lowerToIr && allowStaticEviction && !skipStoredStaticInits
+			&& hasStrippedStaticInitializers(classes)
+			&& (hasMissingDynamicMethodCount(context.state, countDynamicMethods(classes))
+				|| (!Maps.isEmpty(unkeptSources)
+					&& hasUnkeptStaticInitializer(build.semanticAssembly.canonicalProgram, unkeptSources, context.state,
+						names)))) {
+			return assembleRestoredKeptDeclarations(build, true, true);
 		}
 		natives = orderNatives(natives, context.state.lastBuildNativeOrder);
 		return {

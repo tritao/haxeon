@@ -2093,7 +2093,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					body) : cleanUp(original, body),
 					kept = queries.cleanedOf(slot);
 				if (kept == null || !IrFunctionStateEquality.same(kept, cleaned))
-					throw new InternalError('--check-reuse: the cleaned form of $name differs from the one its memo holds');
+					throw new InternalError('--check-reuse: the cleaned form of $name differs from the one its memo holds ('
+						+ (kept == null ? "none held" : IrFunctionStateEquality.difference(kept, cleaned)) + ')');
 				take(queries, id);
 				return;
 			}
@@ -3075,6 +3076,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (allowInline) {
 			if (!canSkipInline)
 				body = inlineCallsMemoWave(id, body, worker, resolved, prePackets);
+			if (worker.deferred)
+				return null;
 		} else if (profile.packedValueFields)
 			IrScalarReplacement.runBody(body, worker.table, scratch, false, true);
 		if (loadStoreForwarding)
@@ -3135,7 +3138,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				if (found)
 					break;
 			}
-		if (!found && !IrCopyElision.hasCopiesBody(body))
+		if (worker.deferred || !found && !IrCopyElision.hasCopiesBody(body))
 			return body;
 		var nextBlock = 0, expanded = false, scratch = IrPassScratch.worker();
 		for (block in 0...body.blockCount())
@@ -3168,6 +3171,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					row = body.nextRow(row);
 				}
 			}
+			if (worker.deferred)
+				return body;
 			if (callee == null) {
 				index++;
 				continue;
@@ -3229,6 +3234,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (index in 0...count)
 			if (!bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))
 				return null;
+		// A callee met only in a form spliced here (a closure an inlined `keys()` makes) may be one this build holds, whose form is
+		// decoded on the main thread when first read (`finishedForm`): the serial path splices it, so this function is left to it.
+		if (!finished[id] || done[id] == null && mayKeepForm(splices[id])) {
+			worker.deferred = true;
+			return null;
+		}
 		worker.recordForm(id);
 		return splicesAt(splices[id], done[id], body, row) ? done[id] : null;
 	}
@@ -3370,6 +3381,10 @@ private class IrMemoWaveWorker {
 	final consultedMap:Map<String, Bool> = [];
 	var readCallees:Null<Array<Int>> = null;
 	var readForms:Null<Array<Int>> = null;
+
+	/** Whether the function being inlined met a callee whose form a worker cannot read, which leaves it to the serial path. */
+	public var deferred = false;
+
 	var absentSymbols:Null<Array<IrSymbol>> = null;
 	var absentNames:Null<Array<String>> = null;
 
@@ -3382,6 +3397,7 @@ private class IrMemoWaveWorker {
 	}
 
 	public function beginFunction():Void {
+		deferred = false;
 		consultedMap.clear();
 		readCallees = null;
 		readForms = null;

@@ -26,6 +26,29 @@ class InlinerSourceIdentityMain {
 		return p;
 	}
 
+	/**
+	 * Callers that each splice `maker`, whose form makes a closure of `target` that the caller calls: `target` is a callee only
+	 * a spliced form brings in, and the callers are enough for the parallel memoized waves.
+	 */
+	static function closureProgram(amount:Int):IrProgram {
+		var p = new IrProgram("caller0"),
+			b = new IrBuilder(),
+			value = b.argument("value", I32);
+		b.returnValue(b.add(value, b.constInt(1)));
+		p.functions.push(b.finish("target", I32, Ordinary));
+		b = new IrBuilder();
+		b.returnValue(b.staticClosure("target", Function([I32], I32)));
+		p.functions.push(b.finish("maker", Function([I32], I32), Ordinary));
+		for (i in 0...200) {
+			b = new IrBuilder();
+			value = b.argument("value", I32);
+			var made = b.call("maker", [], Function([I32], I32));
+			b.returnValue(b.add(b.callClosure(made, [value], I32), b.constInt(amount)));
+			p.functions.push(b.finish("caller" + i, I32, Ordinary));
+		}
+		return p;
+	}
+
 	static function main():Void {
 		var session = new InlinerSession(), first = program(1);
 		session.run(first);
@@ -69,6 +92,15 @@ class InlinerSourceIdentityMain {
 		var coldBack = program(1);
 		IrInliner.run(coldBack, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
 		same(back, coldBack, "A function that came back differs from a cold inlining run");
+		// Callers inlined again splice what a cold run splices, a callee a form they splice brings in among it, though this build
+		// holds that callee's form from the last one: a parallel wave cannot read a held form it did not decode first.
+		var closures = new InlinerSession();
+		closures.run(closureProgram(1));
+		var editedClosures = closureProgram(2), coldClosures = closureProgram(2);
+		closures.run(editedClosures);
+		IrInliner.run(coldClosures, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
+		same(editedClosures, coldClosures,
+			"Callers splicing a held callee that a spliced form brings in differ from a cold inlining run");
 		Sys.println("PASS: regenerated IR reuses inlining while callee edits invalidate its callers");
 	}
 

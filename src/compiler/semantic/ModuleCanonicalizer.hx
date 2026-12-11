@@ -872,7 +872,7 @@ class ModuleCanonicalizer {
 			typeConstraints = rewriteConstraints(method.typeConstraints, aliases, parameters, changes),
 			arguments = rewriteArguments(method.arguments, module, entry, locals, aliases, parameters, changes);
 		// A default's body (`InterfaceDefaults`) is canonicalized as a method's is, with the type parameters in scope.
-		var body:AstBody = AstBody.emptyColumnar();
+		var body:AstBody = AstBody.empty();
 		if (method.isDefault == true) {
 			var methodAliases = parameters.length == 0 ? aliases : copyAliases(aliases);
 			for (parameter in parameters)
@@ -1853,7 +1853,7 @@ class ModuleCanonicalizer {
 	// --- Native columnar AstBody COW canonicalizer ---
 
 	/**
-	 * Canonicalizes `body` in place when columnar: performs a zero-allocation read pass first and returns `body`
+	 * Canonicalizes `body` in place: performs a zero-allocation read pass first and returns `body`
 	 * unchanged when nothing needs rewriting; only rebuilds a fresh columnar `AstBody` when at least one reference or
 	 * type changes.
 	 */
@@ -1861,11 +1861,6 @@ class ModuleCanonicalizer {
 			aliases:Null<AliasTable>, ?builder:AstBodyBuilder):AstBody {
 		if (body.isEmpty())
 			return body;
-		if (!body.isColumnar) {
-			var statements = body.statements;
-			var next = rewriteBlockWithScope(statements, module, entry, scope, owned, aliases, new CanonicalChanges());
-			return next == statements ? body : AstBody.of(next);
-		}
 		var patcher = new ColumnarPatcher(body);
 		var changes = new CanonicalChanges();
 		patchColumnarBlockWithScope(patcher, body.rootStart, body.rootCount, module, entry, scope, false, aliases,

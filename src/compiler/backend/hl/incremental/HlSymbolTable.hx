@@ -1269,6 +1269,16 @@ class HlSymbolTable {
 
 	static inline final RUNTIME_HEADER_PREFIX = "runtime-header:";
 
+	/** Whether any named global added at index `>= fromIndex` satisfies `match` (zero-allocation scan). */
+	public function hasNewGlobal(fromIndex:Int, match:String->Bool):Bool {
+		if (globalCount <= fromIndex)
+			return false;
+		for (name => index in globalEntries.indices)
+			if (index >= fromIndex && index < globalCount && match(name))
+				return true;
+		return false;
+	}
+
 	/** Every named global (the static fields), by name: what a refused patch names a stored closure's holder by. */
 	public function namedGlobals():Map<String, Int>
 		return [for (name => index in globalEntries.indices) if (index < globalCount) name => index];

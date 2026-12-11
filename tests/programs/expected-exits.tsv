@@ -213,6 +213,7 @@ empty-array-flow-inference	42
 array-comprehension	42
 filtered-array-comprehension	42
 range-iteration	42
+range-values	42
 cast-expression	42
 do-while	42
 postfix-increment	42

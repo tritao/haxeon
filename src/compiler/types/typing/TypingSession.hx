@@ -642,7 +642,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/**
 	 * Where typing stands, to come back to when what is typed next fails: between bodies (`recover`), or between the statements
-	 * of a body (`BodyTyper.typeStatements`).
+	 * of a body (`BodyTyper.typeColumnarBlock`).
 	 */
 	public function checkpoint():TypingCheckpoint {
 		var context = bodyContexts.length == 0 ? null : currentContext;

@@ -57,10 +57,7 @@ class CanonicalDigest {
 
 	public function body(body:AstBody, positions:PositionsCount):Void {
 		with(positions, null);
-		if (!body.isColumnar)
-			array(body.statements, astStatement);
-		else
-			columnarBlock(body, body.rootStart, body.rootCount);
+		columnarBlock(body, body.rootStart, body.rootCount);
 	}
 
 	/** Expressions any of which may be absent, such as the default values of a function's arguments. */
@@ -997,10 +994,7 @@ class CanonicalDigest {
 		array(node.arguments, astArgument);
 		astType(node.result);
 		if (!skips("statements")) {
-			if (!node.body.isColumnar)
-				array(node.body.statements, astStatement);
-			else
-				columnarBlock(node.body, node.body.rootStart, node.body.rootCount);
+			columnarBlock(node.body, node.body.rootStart, node.body.rootCount);
 		}
 		span(node.span);
 	}

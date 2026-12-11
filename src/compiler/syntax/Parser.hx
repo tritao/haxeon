@@ -1329,7 +1329,7 @@ class Parser {
 			body = bodyBuilder.finish(rootStart, 1);
 		} else if (isExtern) {
 			end = spanOf(consume(TokenKind.Semicolon));
-			body = AstBody.emptyColumnar();
+			body = AstBody.empty();
 		} else {
 			var parsed = parseBodyColumnar();
 			body = parsed.body;
@@ -1940,7 +1940,7 @@ class Parser {
 			rejectEarlyRest(arguments);
 			consume(TokenKind.RightParen);
 			var result = match(TokenKind.Colon) ? parseType() : failType("Interface methods require a return type"),
-				body:AstBody = AstBody.emptyColumnar(),
+				body:AstBody = AstBody.empty(),
 				isDefault = !check(TokenKind.Semicolon),
 				end:SourceSpan;
 			// A body makes the method a default (`InterfaceDefaults`), which an implementing class may override.
@@ -3946,7 +3946,7 @@ class Parser {
 	/**
 	 * `try value catch (e:T) caught` is the block `{ var result; try result = value catch (e:T) result = caught; result }`,
 	 * so a `return`, `break` or `continue` in a catch leaves the enclosing function or loop, as in Haxe, and nothing is
-	 * allocated for it. The block's expected type is its result local's (`typeBlockExpression`).
+	 * allocated for it. The block's expected type is its result local's (`BodyTyper.typeColumnarBlockExpressionId`).
 	 */
 	function parseTryExpression(start:SourceSpan):AstExprId {
 		var b = activeBuilder;

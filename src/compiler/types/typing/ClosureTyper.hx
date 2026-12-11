@@ -9,6 +9,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstArgument;
+import compiler.syntax.AstBody;
 import compiler.syntax.AstPredicates;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
@@ -51,16 +52,16 @@ class ClosureTyper {
 
 	/**
 	 * What the lambda sees of the locals around it and writes of its own (`BodyResolution.lambdaFacts`): from its function's
-	 * resolution, or, for a lambda the typer built, from resolving it within the locals `scope` makes visible. `filled` are
-	 * the declarations of the parameters its default-argument prologue writes, which the typer adds after the resolution.
+	 * resolution, or, for a lambda the typer built (`resolved` null), from resolving its statements, prologue first, within the
+	 * locals `scope` makes visible. `filled` are the declarations of the parameters its default-argument prologue writes,
+	 * which the typer adds after the resolution.
 	 */
-	function lambdaFacts(arguments:Array<AstArgument>, body:Array<AstStatement>, span:SourceSpan,
-			outerContext:TypingContext, scope:Scope,
+	function lambdaFacts(arguments:Array<AstArgument>,
+			resolved:Null<compiler.types.analysis.BodyResolution.LambdaFacts>,
+			built:() -> Array<AstStatement>, scope:Scope,
 			filled:Array<Int>):compiler.types.analysis.BodyResolution.LambdaFacts {
-		var resolution = outerContext.resolution,
-			resolved = resolution == null || span.generatedReason != null ? null : resolution.lambdaFacts(span.start);
 		if (resolved == null)
-			return BodyResolution.of(arguments, body, scope.visibleDeclarations()).bodyFacts();
+			return BodyResolution.of(arguments, built(), scope.visibleDeclarations()).bodyFacts();
 		for (declaration in filled)
 			resolved.assigned.set(declaration, true);
 		return resolved;
@@ -73,8 +74,12 @@ class ClosureTyper {
 			default: false;
 		};
 
-	public function typeLambda(arguments:Array<AstArgument>, body:Array<AstStatement>, identity:String, span:SourceSpan,
-			scope:Scope,
+	/**
+	 * Types the lambda with `arguments` whose statements are the block of `body` at `[start, start + count)`, `identity`
+	 * being its parser name (`LambdaName`).
+	 */
+	public function typeLambda(arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int, identity:String,
+			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, inferDynamicLambdaResult:Bool,
 			outerContext:TypingContext, ?generic:LocalGenericFunction,
 			?variantSubstitutions:Map<String, CompilerType>):TypedExpression {
@@ -141,8 +146,20 @@ class ClosureTyper {
 			});
 		}
 		var argumentTypes = [for (argument in lambdaArguments) argument.type];
-		body = DefaultArguments.withPrologue(arguments, argumentTypes, body, session.relations);
-		var facts = lambdaFacts(arguments, body, span, outerContext, scope,
+		var prologue = DefaultArguments.prologue(arguments, argumentTypes, session.relations);
+		// A lambda the typer built has no place in its function's resolution: its own statements are resolved.
+		var outerResolution = outerContext.resolution,
+			resolved = outerResolution == null
+				|| span.generatedReason != null ? null : outerResolution.lambdaFacts(span.start),
+			builtStatements:Null<Array<AstStatement>> = null;
+		function built():Array<AstStatement> {
+			var statements = builtStatements;
+			if (statements == null)
+				builtStatements = statements = DefaultArguments.withPrologue(arguments, argumentTypes,
+					body.decodeBlock(start, count), session.relations);
+			return statements;
+		}
+		var facts = lambdaFacts(arguments, resolved, built, scope,
 			DefaultArguments.filledDeclarations(arguments, argumentTypes, session.relations)),
 			freeVariables = facts.free,
 			lambdaAssignments:Map<Int, Bool> = [];
@@ -320,14 +337,13 @@ class ClosureTyper {
 			context.recordAssignedDeclaration(declaration);
 		for (declaration in lambdaAssignments.keys())
 			context.recordAssignedDeclaration(declaration);
-		var outerResolution = outerContext.resolution,
-			lambdaStorage = outerResolution == null
-				|| span.generatedReason != null ? null : StorageRequirements.ofLambda(outerResolution,
-				outerContext.parameters, span.start,
-				session.mayHoldValue, session.mayBeKeyPath);
+		var lambdaStorage = outerResolution == null
+			|| span.generatedReason != null ? null : StorageRequirements.ofLambda(outerResolution,
+			outerContext.parameters, span.start,
+			session.mayHoldValue, session.mayBeKeyPath);
 		// Syntax the typer built has no place in the body's resolution.
 		if (lambdaStorage == null)
-			lambdaStorage = StorageRequirements.ofBody(BodyResolution.of(arguments, body), arguments,
+			lambdaStorage = StorageRequirements.ofBody(BodyResolution.of(arguments, built()), arguments,
 				session.mayHoldValue,
 				session.mayBeKeyPath);
 		for (binding in lambdaStorage.closureWrites.keys())
@@ -371,13 +387,13 @@ class ClosureTyper {
 			needsEscapeCheck = checkedParameters.length > 0 || capturedClosures.length > 0 || needsSpanCheck;
 		var compactBody:Null<compiler.types.TypedBody> = null;
 		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
-		if (body.length > 0) {
+		if (count > 0 || prologue != null) {
 			var b = bodyTyper.pushBuilder(needsEscapeCheck ? context.borrowedArguments() : null);
 			usedBuilder = b;
 			try {
 				var mark = b.markStmts();
-				bodyTyper.typeStatementsDirect(body, typedBodyScope, expectedFunction == null
-					|| inferContextualResult ? null : expectedFunction.result);
+				bodyTyper.typeColumnarBlock(body, start, count, typedBodyScope, expectedFunction == null
+					|| inferContextualResult ? null : expectedFunction.result, prologue);
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
 				compactBody = bodyTyper.finishBuilder(start, count);
@@ -407,7 +423,7 @@ class ClosureTyper {
 			kept;
 		} else new Map();
 		if (session.recordsLambdaTrailingValues && span.generatedReason == null
-			&& compiler.syntax.AstPredicates.endsInExpression(body))
+			&& AstPredicates.endsInExpressionBlock(body, start, count))
 			session.output.records.lintFacts().lambdaTrailingValues.push({
 				span: span,
 				arrowAgrees: context.contextualVoidLambda

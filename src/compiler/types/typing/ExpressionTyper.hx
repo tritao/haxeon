@@ -299,6 +299,10 @@ class ExpressionTyper {
 					b.encodeExpr(StringConversion.convert(session, b.decodeExpr(vId), bodyTyper, scope));
 			case KObjectLiteral:
 				typeColumnarObjectLiteralId(body, id, scope, expectedType);
+			case KLambda:
+				b.encodeExpr(typedValue(closureTyper.typeLambda(body.decodeLambdaArguments(id), body,
+					body.exprArg1At(id), body.exprAuxAt(id), body.strings[body.lambdaAt(id).identity], span, scope,
+					expectedType, inferDynamicLambdaResult, session.currentContext)));
 			case KAnd | KOr:
 				var isAnd = kind == KAnd;
 				var lId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg0At(id), scope), span);
@@ -888,8 +892,8 @@ class ExpressionTyper {
 				typeClosureCallId(callee, arguments, span, scope, expectedType);
 			case MethodCall(object, name, arguments, span):
 				bodyTyper.typeMethodCallId(object, name, arguments, span, scope, expectedType);
-			case BlockExpression(statements, result, span):
-				bodyTyper.typeBlockExpressionId(statements, result, span, scope, expectedType);
+			case BlockExpression(_, _, span):
+				bodyTyper.typeBuiltBlockExpressionId(expression, span, scope, expectedType);
 			case BreakExpression(span):
 				emitLoopJumpId(true, span);
 			case ContinueExpression(span):
@@ -1151,7 +1155,10 @@ class ExpressionTyper {
 							}
 						simple = !hasPayload;
 					}
-				case TInstance(NominalKind.Interface, _, []) | TArray(_) | TDynamic:
+				// An interface extending `Equatable` compares its values by their dynamic type's equality (`equalAs`), not by identity.
+				case TInstance(NominalKind.Interface, _, []):
+					simple = !DeclaredConformance.isEquatableInterface(session, lt);
+				case TArray(_) | TDynamic:
 					simple = true;
 				default:
 			}
@@ -1363,9 +1370,11 @@ class ExpressionTyper {
 				bodyTyper.typeBoundVariable(scope.bindingOfTemporary(local), local.name, span, scope, expectedType);
 			case DeclaredVariable(name, declaration, span):
 				bodyTyper.typeBoundVariable(scope.bindingOf(declaration), name, span, scope, expectedType);
-			case Lambda(arguments, body, identity, span): closureTyper.typeLambda(arguments, body, identity, span,
-				scope,
-				expectedType, inferDynamicLambdaResult, session.currentContext);
+			case Lambda(arguments, statements, identity, span):
+				var body = AstBody.encode(statements);
+				closureTyper.typeLambda(arguments, body, body.rootStart, body.rootCount, identity, span, scope,
+					expectedType,
+					inferDynamicLambdaResult, session.currentContext);
 			case Member(object, name, span): bodyTyper.typeMember(object, name, span, scope);
 			case Add(left, right, span): arithmetic(left, right, scope, true, span, expectedType);
 			case Sub(left, right, span): arithmetic(left, right, scope, false, span, expectedType);
@@ -1390,9 +1399,8 @@ class ExpressionTyper {
 			case Or(left, right, span): logical(left, right, scope, false, span);
 			case Conditional(predicate, whenTrue, whenFalse, span):
 				typeConditional(predicate, whenTrue, whenFalse, span, scope, expectedType);
-			case BlockExpression(statements, result, span): bodyTyper.typeBlockExpression(statements, result, span,
-				scope,
-				expectedType);
+			case BlockExpression(_, _, span):
+				bodyTyper.typeBuiltBlockExpression(expression, span, scope, expectedType);
 			case ThrowExpression(value, span): throwExpression(value, span, scope);
 			case Propagate(value, span): propagate(value, span, scope, expectedType);
 			case BreakExpression(span): loopJump(true, span);
@@ -1489,6 +1497,11 @@ class ExpressionTyper {
 					scope.invalidateAllExpressions();
 				call;
 		};
+		return typedValue(result);
+	}
+
+	/** `result`, an expression's typed value, as its use reads it. */
+	function typedValue(result:TypedExpression):TypedExpression {
 		// A value whose type mentions a type variable a use has since filled reads as that type (`map.get(key) * 2`).
 		if (session.monomorphs.active() && compiler.types.Monomorphs.contains(result.type))
 			result = new TypedExpression(result.expression, compiler.types.Monomorphs.resolve(result.type),

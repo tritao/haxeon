@@ -13,8 +13,6 @@ class AstScan {
 	public static function returnsBody(body:AstBody):Bool {
 		if (body.isEmpty())
 			return false;
-		if (!body.isColumnar)
-			return returnsFrom(body.statements, false);
 		return returnsColumnarBlock(body, body.rootStart, body.rootCount, false);
 	}
 
@@ -22,8 +20,6 @@ class AstScan {
 	public static function returnsValueBody(body:AstBody):Bool {
 		if (body.isEmpty())
 			return false;
-		if (!body.isColumnar)
-			return returnsFrom(body.statements, true);
 		return returnsColumnarBlock(body, body.rootStart, body.rootCount, true);
 	}
 
@@ -682,7 +678,7 @@ class AstScan {
 					var meta = body.stmtArg1At(id);
 					blockMayRemoveMapEntriesColumnar(body, body.poolAt(meta), body.poolAt(meta + 1), visitedKey)
 						|| blockMayRemoveMapEntriesColumnar(body, body.poolAt(meta + 2), body.poolAt(meta + 3),
-							visitedKey);
+						visitedKey);
 				}
 			case SWhile | SDoWhile:
 				exprMayRemoveMapEntriesColumnar(body, body.stmtArg0At(id), visitedKey)

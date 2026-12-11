@@ -700,7 +700,10 @@ class DeclarationTypeTable implements DeclarationTypes {
 		var state = functions.get(key);
 		if (state == null && parentFunctions != null)
 			state = parentFunctions.get(key);
-		if (state == null) {
+		// A function promoted into `selected` after its signature was already seeded or signature-only forced
+		// (e.g. `ProgramTyper.typeReachedBodies` on a warm build) must be re-forced now to obtain its `Typed(unit)`.
+		if (state == null || state.match(Known(_))) {
+			seeded.remove(key);
 			forceFunction(fn, key);
 			state = functions.get(key);
 		}

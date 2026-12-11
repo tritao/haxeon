@@ -397,6 +397,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			}
 			if (unit.typedBody)
 				module.units.setTypedBody(unit.name, true);
+			if (unit.irPending)
+				module.units.setIrPending(unit.name, true);
 		}
 		// The module was built at this text in the session the store was written from, as if this one had built it.
 		module.commitLastGood();
@@ -442,6 +444,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				continue;
 			output.text(name);
 			output.flag(unit.typedBody);
+			output.flag(unit.irPending);
 			var typed = unit.ir == null || unit.irPending ? null : unit.typed;
 			output.flag(typed != null);
 			if (typed == null)
@@ -550,9 +553,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			staticExtensionKey = input.text();
 		var units:Array<RestoredUnit> = [];
 		for (_ in 0...input.count()) {
-			var name = input.text(), typedBody = input.flag();
+			var name = input.text(), typedBody = input.flag(), irPending = input.flag();
 			if (!input.flag()) {
-				units.push(new RestoredUnit(name, typedBody, null, null, null, null));
+				var unit = new RestoredUnit(name, typedBody, null, null, null, null);
+				unit.irPending = irPending;
+				units.push(unit);
 				continue;
 			}
 			var recorded = input.flag(), typed = reader.header();
@@ -562,6 +567,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
 			];
 			var unit = new RestoredUnit(name, typedBody, typed, uses, opened, made.length == 0 ? null : made);
+			unit.irPending = irPending;
 			unit.recorded = recorded;
 			units.push(unit);
 		}
@@ -690,6 +696,9 @@ private class RestoredUnit {
 
 	/** Whether the unit had a record of what it read when the store was written, which restoring it requires again. */
 	public var recorded = false;
+
+	/** Whether the unit was checked without lowering (`haxeon check --no-output`) and still needs IR on a lowering build. */
+	public var irPending = false;
 
 	public function new(name:String, typedBody:Bool, typed:Null<TypedFunction>, keyPathUses:Null<Map<String, Bool>>,
 			openedStructures:Null<Map<String, Bool>>, made:Null<Array<IrObject>>) {

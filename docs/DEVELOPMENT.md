@@ -358,7 +358,9 @@ The compiler builds itself. Three scripts cover that:
   has the checked-in compiler build the sources and each stage build the next until two consecutive stages are byte-identical (at
   most eight), and copies the result over `bootstrap/compiler.hl` and `bootstrap/compiler.hl.functions`; no stock Haxe takes part,
   and it takes about a minute. When the checked-in compiler can no longer do that (it does not load on the runtime, or the standard
-  library needs a newer compiler), it starts again from a seed the pinned Haxe builds, which takes several minutes.
+  library needs a newer compiler), it starts again from a seed: the pinned Haxe compiles the compiler to HashLink bytecode
+  (`out/bootstrap/compiler-stock.hl`), which the VM runs to build `out/bootstrap/compiler-seed.hl`, about two minutes in all. Haxe's
+  interpreter (`--run`) took 20 to 40 minutes for the same compile.
 - `tests/integration/test-bootstrap-loads.sh` (suite `bootstrap-loads`, in CI, and in the pre-push hook for a push that changes
   `src/`, `lib/portable/`, `stdlib/`, `native/` or `vendor/hashlink`) checks that the checked-in compiler still loads, compiles a
   program that runs, and builds the compiler from the sources into one that does too. The change that breaks it refreshes it.

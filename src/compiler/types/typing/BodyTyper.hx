@@ -25,7 +25,6 @@ import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
-import compiler.syntax.AstChildren;
 import compiler.syntax.AstPredicates;
 import compiler.types.FunctionTypes;
 import compiler.types.InlineConstantEvaluator;
@@ -374,7 +373,7 @@ class BodyTyper implements BodyTyping {
 		}
 		var result = substitutions == null ? functionResultType(declaration,
 			fn.span) : session.declarations.types.resultType(declaration, substitutions);
-		fn = DefaultArguments.withFunctionPrologue(fn, argumentTypes, session.relations);
+		var prologue = DefaultArguments.prologue(fn.arguments, argumentTypes, session.relations);
 		if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(result))
 			fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Native-memory-only type "$result" cannot be returned as a Haxe runtime value', fn.span);
@@ -399,7 +398,7 @@ class BodyTyper implements BodyTyping {
 		context.parameters = fn.arguments;
 		// Only a scoped binding can escape.
 		if (resolution.declaresScoped)
-			compiler.types.analysis.ScopedEscapeChecker.check(fn.arguments, fn.body.statements);
+			compiler.types.analysis.ScopedEscapeChecker.check(fn.arguments, fn.body.decode());
 		var lexicalStorage = compiler.types.analysis.StorageRequirements.ofBody(resolution, fn.arguments,
 			session.mayHoldValue, session.mayBeKeyPath);
 		// Most bodies have none of these: walking an empty map still allocates its walk.
@@ -477,16 +476,13 @@ class BodyTyper implements BodyTyping {
 		var statements:Array<TypedStatement> = EMPTY_STATEMENTS;
 		var decodedEarly:Null<Array<TypedStatement>> = null;
 		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
-		if (!fn.body.isEmpty()) {
+		if (!fn.body.isEmpty() || prologue != null) {
 			var b = pushBuilder(specializedName == null
 				&& (closureParameters.length > 0 || scopedParameters.length > 0) ? context.borrowedArguments() : null);
 			usedBuilder = b;
 			try {
 				var mark = b.markStmts();
-				if (fn.body.isColumnar)
-					typeColumnarBlock(fn.body, fn.body.rootStart, fn.body.rootCount, scope, result);
-				else
-					typeStatementsDirect(fn.body.statements, scope, result);
+				typeColumnarBlock(fn.body, fn.body.rootStart, fn.body.rootCount, scope, result, prologue);
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
 				if (session.keepsCheckedBodies || elaboration != null) {
@@ -1059,134 +1055,138 @@ class BodyTyper implements BodyTyping {
 		};
 
 	/** A cleanup cannot replace a pending exit with a transfer out of its own body. */
-	function validateDeferredControl(statements:Array<AstStatement>, loopDepth:Int):Void {
-		for (statement in statements) {
-			for (expression in AstChildren.statementExpressions(statement))
-				validateDeferredExpression(expression, loopDepth);
-			switch statement {
-				case AnnotatedStatement(_, inner, _):
-					validateDeferredControl([inner], loopDepth);
-				case Return(_, span), ReturnVoid(span):
-					fail(DiagnosticCode.PATTERN_OR_DEFER, "Cannot return from a deferred statement", span);
-				case Break(span), Continue(span) if (loopDepth == 0):
+	/**
+	 * Rejects a `return`, and a `break` or `continue` that leaves the deferred block, in the block of `body` at
+	 * `[start, start + count)`; `loopDepth` counts the loops inside the deferred block around it.
+	 */
+	function validateDeferredBlock(body:AstBody, start:Int, count:Int, loopDepth:Int):Void {
+		for (index in 0...count) {
+			var id:AstStmtId = body.poolAt(start + index);
+			while (body.stmtKindAt(id) == SAnnotatedStatement)
+				id = body.stmtArg1At(id);
+			body.forEachStmtChild(id, expression -> validateDeferredExpression(body, expression, loopDepth),
+				(_, _) -> {});
+			switch body.stmtKindAt(id) {
+				case SReturn | SReturnVoid:
+					fail(DiagnosticCode.PATTERN_OR_DEFER, "Cannot return from a deferred statement",
+						body.stmtSpanAt(id));
+				case SBreak | SContinue if (loopDepth == 0):
 					fail(DiagnosticCode.PATTERN_OR_DEFER, "Cannot leave a deferred statement with break or continue",
-						span);
-				case If(_, yes, no, _):
-					validateDeferredControl(yes, loopDepth);
-					validateDeferredControl(no, loopDepth);
-				case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _, _, _):
-					validateDeferredControl(body, loopDepth + 1);
-				case Try(body, catches, _):
-					validateDeferredControl(body, loopDepth);
-					for (handler in catches)
-						validateDeferredControl(handler.statements, loopDepth);
-				case Switch(_, cases, fallback, _, _):
-					for (arm in cases)
-						validateDeferredControl(arm.statements, loopDepth);
-					validateDeferredControl(fallback, loopDepth);
-				case Defer(body, _):
-					validateDeferredControl(body, 0);
+						body.stmtSpanAt(id));
+				case SIf | STry | SSwitch:
+					body.forEachStmtChild(id, _ -> {}, (blockStart, blockCount) -> validateDeferredBlock(body,
+						blockStart, blockCount, loopDepth));
+				case SWhile | SDoWhile | SForIn:
+					body.forEachStmtChild(id, _ -> {}, (blockStart, blockCount) -> validateDeferredBlock(body,
+						blockStart, blockCount, loopDepth + 1));
+				case SDefer:
+					validateDeferredBlock(body, body.stmtArg0At(id), body.stmtArg1At(id), 0);
 				default:
 			}
 		}
 	}
 
-	function validateDeferredExpression(expression:AstExpression, loopDepth:Int):Void {
-		switch expression {
+	function validateDeferredExpression(body:AstBody, id:AstExprId, loopDepth:Int):Void {
+		switch body.exprKindAt(id) {
 			// A lambda has its own return and loop targets; its body is checked when it is typed.
-			case Lambda(_, _, _, _):
+			case KLambda:
 				return;
-			case BlockExpression(statements, result, _):
-				validateDeferredControl(statements, loopDepth);
-				validateDeferredExpression(result, loopDepth);
+			case KBlockExpression:
+				validateDeferredBlock(body, body.exprArg0At(id), body.exprArg1At(id), loopDepth);
+				validateDeferredExpression(body, body.exprAuxAt(id), loopDepth);
 				return;
-			case BreakExpression(span), ContinueExpression(span) if (loopDepth == 0):
-				fail(DiagnosticCode.PATTERN_OR_DEFER, "Cannot leave a deferred statement with break or continue", span);
+			case KBreakExpression | KContinueExpression if (loopDepth == 0):
+				fail(DiagnosticCode.PATTERN_OR_DEFER, "Cannot leave a deferred statement with break or continue",
+					body.exprSpanAt(id));
 			// A comprehension's body is a loop's: its own jumps stay inside it.
-			case ArrayComprehension(_, _, iterable, predicate, value, _, _, _, _):
-				validateDeferredExpression(iterable, loopDepth);
-				for (inner in [predicate, value])
-					if (inner != null)
-						validateDeferredExpression(inner, loopDepth + 1);
-				return;
-			case MapComprehension(_, _, iterable, predicate, key, value, _, _, _):
-				validateDeferredExpression(iterable, loopDepth);
-				for (inner in [predicate, key, value])
-					if (inner != null)
-						validateDeferredExpression(inner, loopDepth + 1);
+			case KArrayComprehension | KMapComprehension:
+				var first = true;
+				body.forEachExprChild(id, inner -> {
+					validateDeferredExpression(body, inner, first ? loopDepth : loopDepth + 1);
+					first = false;
+				}, (_, _) -> {});
 				return;
 			default:
 		}
-		for (child in AstChildren.expressions(expression))
-			validateDeferredExpression(child, loopDepth);
+		body.forEachExprChild(id, child -> validateDeferredExpression(body, child, loopDepth), (_, _) -> {});
 	}
 
 	/**
-	 * Types `statements`, going on past one that fails, as Haxe reports every error of a body: the failed statement's typing is
-	 * undone (`TypingSession.rewind`), a local it declares is declared with its declared type, or Dynamic, so the statements
-	 * after it see it as Haxe does, and the block fails at its end with every error, in source order. Its output is then
-	 * dropped with the body's. A failure no statement can be skipped past (a declaration cycle, a statement that leaves the
-	 * scope incomplete) stops the block at once, with the errors before it.
+	 * Types statements the typer built as syntax (a rewrite of a switch, a scoped binding's cleanup) onto
+	 * `activeBuilder.stmtStack`, as a block of their own encoding.
 	 */
-	public function typeStatements(statements:Array<AstStatement>, scope:Scope,
-			result:Null<CompilerType>):Array<TypedStatement> {
-		if (statements.length == 0)
-			return [];
-		var b = pushBuilder();
-		try {
-			var mark = b.markStmts();
-			typeStatementsDirect(statements, scope, result);
-			var count = b.stmtStack.length - mark;
-			var start = b.commitStmts(mark);
-			var decoded = b.decodeBuilderStmts(start, count);
-			abortBuilder();
-			return decoded;
-		} catch (error:haxe.Exception) {
-			abortBuilder();
-			throw error;
-		}
+	public function typeBuiltStatements(statements:Array<AstStatement>, scope:Scope, result:Null<CompilerType>):Void {
+		var body = AstBody.encode(statements);
+		typeColumnarBlock(body, body.rootStart, body.rootCount, scope, result);
 	}
 
-	public function typeColumnarBlock(body:AstBody, start:Int, count:Int, scope:Scope,
-			result:Null<CompilerType>):Void {
-		if (count == 0)
+	/** Types the statement the typer built as syntax `statement` (a loop's rewrite) as one statement, of its own encoding. */
+	public function typeBuiltStatement(statement:AstStatement, scope:Scope,
+			result:Null<CompilerType>):compiler.types.TypedBody.TypedStmtId {
+		var body = AstBody.encode([statement]), b = activeBuilder, before = b.stmtStack.length;
+		typeColumnarStatement(body, body.rootStmtId(0), scope, result);
+		if (b.stmtStack.length != before + 1)
+			throw new InternalError("A built statement was not typed as one statement", statementSpan(statement));
+		var typed = b.stmtStack[before];
+		b.truncateStmts(before);
+		return typed;
+	}
+
+	/**
+	 * Types the block of `body` at `[start, start + count)` onto `activeBuilder.stmtStack`, after the root statements of
+	 * `prologue` (`DefaultArguments.prologue`) when given, as one block. It goes on past a statement that fails, as Haxe reports
+	 * every error of a body: the failed statement's typing is undone (`TypingSession.rewind`), a local it declares is declared
+	 * with its declared type, or Dynamic, so the statements after it see it as Haxe does, and the block fails at its end with
+	 * every error, in source order. A failure no statement can be skipped past (a declaration cycle, a statement that leaves
+	 * the scope incomplete) stops the block at once, with the errors before it.
+	 */
+	public function typeColumnarBlock(body:AstBody, start:Int, count:Int, scope:Scope, result:Null<CompilerType>,
+			?prologue:AstBody):Void {
+		var prologueCount = prologue == null ? 0 : prologue.rootCount;
+		if (count + prologueCount == 0)
 			return;
 		var b = activeBuilder,
 			baseMark = b.markStmts(),
 			failed:Null<Array<Diagnostic>> = null,
+			// Typing a statement leaves the session as it found it: a failed one is rewound to it.
 			mark = session.checkpoint(),
+			// Past a `try` whose every branch returns: the rest of the block is unreachable, warned once and typed, as Haxe types it.
 			pastReturningTry = false,
 			exhaustive = exhaustiveSwitchFn;
-		for (i in 0...count) {
-			var stmtId:AstStmtId = body.poolAt(start + i);
+		for (index in 0...prologueCount + count) {
+			var block = body, position = start + index - prologueCount;
+			if (prologue != null && index < prologueCount) {
+				block = prologue;
+				position = prologue.rootStart + index;
+			}
+			var stmtId:AstStmtId = block.poolAt(position);
 			var typedBefore = b.stmtStack.length;
 			var typedCount = typedBefore - baseMark;
 			if (!pastReturningTry && typedCount > 0
 				&& ControlFlow.alwaysReturnsBuilderStack(b, baseMark, typedCount, exhaustive)) {
-				if (isNoReturnPlaceholderColumnar(b, baseMark, typedCount, body, stmtId))
+				if (isNoReturnPlaceholderColumnar(b, baseMark, typedCount, block, stmtId))
 					continue;
 				if (ControlFlow.alwaysReturnsOutsideTryBuilderStack(b, baseMark, typedCount, exhaustive)) {
 					var unreachable = new Diagnostic(DiagnosticCode.UNREACHABLE_STATEMENT, "Unreachable statement",
-						body.stmtSpanAt(stmtId));
+						block.stmtSpanAt(stmtId));
 					throw failed == null ? new CompileError(unreachable) : new CompileError(failed[0],
 						failed.slice(1).concat([unreachable]));
 				}
 				pastReturningTry = true;
 				session.warn(new Diagnostic(DiagnosticCode.UNREACHABLE_AFTER_TRY,
 					"Unreachable statement: every branch of the try before it returns or throws",
-					body.stmtSpanAt(stmtId), Warning));
+					block.stmtSpanAt(stmtId), Warning));
 			}
 			try
-				typeColumnarStatement(body, stmtId, scope, result)
+				typeColumnarStatement(block, stmtId, scope, result)
 			catch (error:CompileError) {
-				var statement = body.decodeStatement(stmtId);
 				var cycle = (error is DeclarationTypeTable.DeclarationCycle);
-				if (cycle || !continuesAfterFailure(statement))
+				if (cycle || !continuesAfterFailure(block, stmtId))
 					throw failed == null || cycle ? error : new CompileError(failed[0],
 						failed.slice(1).concat(error.diagnostics));
 				session.rewind(mark);
 				b.truncateStmts(typedBefore);
-				declareFailedLocal(statement, scope);
+				declareFailedLocal(block, stmtId, scope);
 				if (failed == null)
 					failed = [];
 				for (diagnostic in error.diagnostics)
@@ -1273,115 +1273,152 @@ class BodyTyper implements BodyTyping {
 			case STry:
 				activeBuilder.pushStmt(statementTyper.typeColumnarTry(body, stmtId, scope, result));
 			case SSwitch:
-				var swId = statementTyper.typeColumnarSwitch(body, stmtId, scope, result);
-				if (swId != compiler.types.TypedBody.TypedStmtId.NONE)
-					activeBuilder.pushStmt(swId);
-				else {
-					var decoded = body.decodeStatement(stmtId);
-					typeStatementRange([decoded], 0, 1, scope, result);
-				}
+				if (!StatementTyper.hasSpecialPatterns(body, stmtId)
+					|| !typeRewrittenSwitch(body.decodeStatement(stmtId), scope, result))
+					activeBuilder.pushStmt(statementTyper.typeColumnarSwitch(body, stmtId, scope, result));
+			case SScopedDeclaration:
+				typeColumnarScopedDeclaration(body, stmtId, scope, result);
+			case SDefer:
+				var b = activeBuilder, start = body.stmtArg0At(stmtId), count = body.stmtArg1At(stmtId);
+				validateDeferredBlock(body, start, count, 0);
+				var mark = b.markStmts();
+				typeColumnarBlock(body, start, count, new Scope(scope), result);
+				var typedCount = b.stmtStack.length - mark;
+				var typedStart = b.commitStmts(mark);
+				b.pushStmt(b.emitDefer(typedStart, typedCount, body.stmtSpanAt(stmtId), false));
 			default:
-				var decoded = body.decodeStatement(stmtId);
-				typeStatementRange([decoded], 0, 1, scope, result);
+				throw new InternalError('Statement kind ${(kind : Int)} was not typed', body.stmtSpanAt(stmtId));
 		}
 	}
 
-	public function typeStatementsDirect(statements:Array<AstStatement>, scope:Scope,
-			result:Null<CompilerType>):Void {
-		if (statements.length == 0)
-			return;
-		var b = activeBuilder,
-			baseMark = b.markStmts(),
-			failed:Null<Array<Diagnostic>> = null,
-			// Typing a statement leaves the session as it found it: a failed one is rewound to it.
-			mark = session.checkpoint(),
-			// Past a `try` whose every branch returns: the rest of the block is unreachable, warned once and typed, as Haxe types it.
-			pastReturningTry = false,
-			exhaustive = exhaustiveSwitchFn;
-		for (statementIndex in 0...statements.length) {
-			var typedBefore = b.stmtStack.length;
-			var typedCount = typedBefore - baseMark;
-			if (!pastReturningTry && typedCount > 0
-				&& ControlFlow.alwaysReturnsBuilderStack(b, baseMark, typedCount, exhaustive)) {
-				if (isNoReturnPlaceholderBuilder(b, baseMark, typedCount, statements[statementIndex]))
-					continue;
-				if (ControlFlow.alwaysReturnsOutsideTryBuilderStack(b, baseMark, typedCount, exhaustive)) {
-					// Every statement after it is unreachable too: the first is reported.
-					var unreachable = new Diagnostic(DiagnosticCode.UNREACHABLE_STATEMENT, "Unreachable statement",
-						statementSpan(statements[statementIndex]));
-					throw failed == null ? new CompileError(unreachable) : new CompileError(failed[0],
-						failed.slice(1).concat([unreachable]));
+	/**
+	 * Types a switch whose cases have extractor or structure patterns as the switches it is rewritten to: extractor cases
+	 * match as nested switches (`ExtractorPatterns`), structure patterns as the tuple switch of the fields they name
+	 * (`StructurePatterns`). False when it has neither, for `StatementTyper.typeColumnarSwitch` to type.
+	 */
+	function typeRewrittenSwitch(statement:AstStatement, scope:Scope, result:Null<CompilerType>):Bool {
+		switch statement {
+			case Switch(expression, cases, defaultBranch, hasDefault, span)
+				if (ExtractorPatterns.present(compiler.syntax.SwitchCases.patterns(cases))):
+				for (capture in ExtractorPatterns.captures(compiler.syntax.SwitchCases.patterns(cases)))
+					rejectMatchPatternVariable(capture);
+				typeBuiltStatements(ExtractorPatterns.rewriteStatement(expression,
+					compiler.syntax.SwitchCases.perPattern(cases), defaultBranch, hasDefault, span,
+					context.temporaries),
+					scope, result);
+				return true;
+			case Switch(expression, cases, defaultBranch, hasDefault, span)
+				if (StructurePatterns.present(compiler.syntax.SwitchCases.patterns(cases))):
+				var rewrite = StructurePatterns.rewriteStatement(expression,
+					compiler.syntax.SwitchCases.perPattern(cases),
+					defaultBranch, hasDefault, span, context.temporaries);
+				enterStructureSwitch(span, rewrite.columns);
+				try
+					typeBuiltStatements(rewrite.rewritten, scope, result)
+				catch (error:haxe.Exception) {
+					leaveStructureSwitch();
+					throw error;
 				}
-				pastReturningTry = true;
-				session.warn(new Diagnostic(DiagnosticCode.UNREACHABLE_AFTER_TRY,
-					"Unreachable statement: every branch of the try before it returns or throws",
-					statementSpan(statements[statementIndex]), Warning));
-			}
-			try
-				typeStatementRange(statements, statementIndex, statementIndex + 1, scope, result)
-			catch (error:CompileError) {
-				var statement = statements[statementIndex];
-				var cycle = (error is DeclarationTypeTable.DeclarationCycle);
-				if (cycle || !continuesAfterFailure(statement))
-					throw failed == null || cycle ? error : new CompileError(failed[0],
-						failed.slice(1).concat(error.diagnostics));
-				session.rewind(mark);
-				b.truncateStmts(typedBefore);
-				declareFailedLocal(statement, scope);
-				if (failed == null)
-					failed = [];
-				for (diagnostic in error.diagnostics)
-					failed.push(diagnostic);
-			}
+				leaveStructureSwitch();
+				return true;
+			default:
+				return false;
 		}
-		if (failed != null)
-			throw new CompileError(failed[0], failed.slice(1));
 	}
 
 	/**
-	 * Whether the statements after `statement` can be typed when it failed: it declares nothing in its block, or only a local
-	 * `declareFailedLocal` declares in its place. A scoped binding, whose cleanup the block registers, stops it.
+	 * A scoped binding (`scope var name = value`): declared as a local, which must conform to Disposable, and disposed of when
+	 * its block exits.
 	 */
-	static function continuesAfterFailure(statement:AstStatement):Bool
-		return switch statement {
-			case ScopedDeclaration(_, _, _, _, _): false;
-			case AnnotatedStatement(_, inner, _): continuesAfterFailure(inner);
-			default: true;
+	function typeColumnarScopedDeclaration(body:AstBody, id:AstStmtId, scope:Scope, result:Null<CompilerType>):Void {
+		var b = activeBuilder,
+			name = body.strings[body.stmtArg0At(id)],
+			span = body.stmtSpanAt(id),
+			arg2 = body.stmtArg2At(id),
+			declared:Null<AstType> = null,
+			nameSpan:SourceSpan;
+		if (arg2 >= 0)
+			nameSpan = body.extraSpanAt(arg2);
+		else {
+			declared = body.typeAt(body.poolAt(~arg2));
+			nameSpan = body.extraSpanAt(body.poolAt(~arg2 + 1));
+		}
+		statementTyper.typeLocalDeclaration(name, declared, body, body.stmtArg1At(id), span, nameSpan.start, scope);
+		var bound = scope.bindingOf(nameSpan.start);
+		if (bound == null)
+			throw new InternalError("Scoped binding was not declared");
+		var boundType = scope.declaredTypeOf(bound);
+		// A no-return initializer never registers cleanup and has no value to dispatch on.
+		if (boundType.match(TNever))
+			return;
+		var element = switch boundType {
+			case TNullable(inner): inner;
+			default: boundType;
 		};
+		var contract = lowerType(NamedType(StdlibNames.DISPOSABLE), span);
+		if (!satisfiesDisposable(element, contract))
+			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Scoped binding "$name" requires Disposable conformance', span);
+		bound.scoped = true;
+		context.ensureScopedBindings().set(bound.local, name);
+		// The cleanup reads the binding this statement declares, by its declaration.
+		var call = Expression(MethodCall(DeclaredVariable(name, nameSpan.start, span), "dispose", [], span), span);
+		var cleanup:Array<AstStatement> = switch boundType {
+			case TNullable(_): [If(NotEqual(DeclaredVariable(name, nameSpan.start, span), NullLiteral(span), span),
+				[call], [], span)];
+			default: [call];
+		};
+		var mark = b.markStmts();
+		typeBuiltStatements(cleanup, new Scope(scope), result);
+		var count = b.stmtStack.length - mark;
+		var start = b.commitStmts(mark);
+		b.pushStmt(b.emitDefer(start, count, span, true));
+	}
 
 	/**
-	 * Declares the local the failed `statement` declares, unless its typing got as far as declaring it: with its declared type,
-	 * or Dynamic when it has none or that type is itself the error, so the statements after it report no error of their own
-	 * about it.
+	 * Whether the statements after the statement `id` of `body` can be typed when it failed: it declares nothing in its block,
+	 * or only a local `declareFailedLocal` declares in its place. A scoped binding, whose cleanup the block registers, stops it.
 	 */
-	function declareFailedLocal(statement:AstStatement, scope:Scope):Void {
+	static function continuesAfterFailure(body:AstBody, id:AstStmtId):Bool {
+		while (body.stmtKindAt(id) == SAnnotatedStatement)
+			id = body.stmtArg1At(id);
+		return body.stmtKindAt(id) != SScopedDeclaration;
+	}
+
+	/**
+	 * Declares the local the failed statement `id` of `body` declares, unless its typing got as far as declaring it: with its
+	 * declared type, or Dynamic when it has none or that type is itself the error, so the statements after it report no error
+	 * of their own about it.
+	 */
+	function declareFailedLocal(body:AstBody, id:AstStmtId, scope:Scope):Void {
+		while (body.stmtKindAt(id) == SAnnotatedStatement)
+			id = body.stmtArg1At(id);
 		var name:String,
-			declared:Null<AstType>,
-			span:SourceSpan,
+			declared:Null<AstType> = null,
+			span = body.stmtSpanAt(id),
 			declaredAt:SourceSpan,
 			temporary:Null<compiler.syntax.Ast.TemporaryLocal> = null,
 			initialized = true;
-		switch statement {
-			case VarDeclaration(local, type, _, at, nameSpan):
-				name = local;
-				declared = type;
-				span = at;
-				declaredAt = nameSpan;
-			case TemporaryDeclaration(local, type, _, at):
+		switch body.stmtKindAt(id) {
+			case SVarDeclaration:
+				name = body.strings[body.stmtArg0At(id)];
+				var arg2 = body.stmtArg2At(id);
+				if (arg2 >= 0)
+					declaredAt = body.extraSpanAt(arg2);
+				else {
+					declared = body.typeAt(body.poolAt(~arg2));
+					declaredAt = body.extraSpanAt(body.poolAt(~arg2 + 1));
+				}
+			case STemporaryDeclaration:
+				var local = body.decodeTemporaryAt(body.stmtArg0At(id)), typeId = body.stmtArg2At(id);
 				name = local.name;
-				declared = type;
-				span = at;
-				declaredAt = at;
+				declared = typeId < 0 ? null : body.typeAt(typeId);
+				declaredAt = span;
 				temporary = local;
-			case UninitializedDeclaration(local, type, at, nameSpan):
-				name = local;
-				declared = type;
-				span = at;
-				declaredAt = nameSpan;
+			case SUninitializedDeclaration:
+				name = body.strings[body.stmtArg0At(id)];
+				declared = body.typeAt(body.stmtArg1At(id));
+				declaredAt = body.extraSpanAt(body.stmtArg2At(id));
 				initialized = false;
-			case AnnotatedStatement(_, inner, _):
-				declareFailedLocal(inner, scope);
-				return;
 			default:
 				return;
 		}
@@ -1394,167 +1431,6 @@ class BodyTyper implements BodyTyping {
 			catch (_:CompileError) {}
 		var binding = scope.define(name, type, declaredAt, initialized, null, false, null, temporary);
 		bindCell(binding, type);
-	}
-
-	/** Types `statements[from...to]` onto `activeBuilder.stmtStack`, stopping at the first error. */
-	function typeStatementRange(statements:Array<AstStatement>, from:Int, to:Int, scope:Scope,
-			result:Null<CompilerType>):Void {
-		var b = activeBuilder;
-		for (statementIndex in from...to) {
-			var statement = statements[statementIndex];
-			var generatedWrite = statementTyper.typeGeneratedAssignment(statements[statementIndex], scope);
-			if (generatedWrite != compiler.types.TypedBody.TypedStmtId.NONE) {
-				b.pushStmt(generatedWrite);
-				continue;
-			}
-			if (statementTyper.typeSimpleStatement(statement, scope, result, statements, statementIndex))
-				continue;
-			switch statement {
-				case AnnotatedStatement(NullableOnly, If(Equal(value, NullLiteral(_), _), _, otherwise, _), _)
-					if (!StructurePatterns.keepsNullBranch(typeExpression(value, scope).type)):
-					typeStatementsDirect(otherwise, scope, result);
-				case AnnotatedStatement(metadata, inner, _):
-					session.currentContext.scopeMetadata(metadata, 1);
-					try {
-						typeStatementsDirect([inner], scope, result);
-					} catch (error:haxe.Exception) {
-						session.currentContext.scopeMetadata(metadata, -1);
-						throw error;
-					}
-					session.currentContext.scopeMetadata(metadata, -1);
-				case ErrorStatement(_):
-					throw new InternalError("Simple statement was not dispatched");
-				case UninitializedDeclaration(_, _, _, _), TemporaryDeclaration(_, _, _, _),
-					TemporaryAssignment(_, _, _),
-					DeclaredAssignment(_, _, _, _):
-					throw new InternalError("Simple statement was not dispatched");
-				case VarDeclaration(_, _, _, _, _):
-					throw new InternalError("Simple statement was not dispatched");
-				case ScopedDeclaration(name, declared, initializer, span, nameSpan):
-					var declaration = VarDeclaration(name, declared, initializer, span, nameSpan);
-					if (!statementTyper.typeSimpleStatement(declaration, scope, result, statements, statementIndex))
-						throw new InternalError("Scoped declaration was not typed");
-					var bound = scope.bindingOf(nameSpan.start);
-					if (bound == null)
-						throw new InternalError("Scoped binding was not declared");
-					var boundType = scope.declaredTypeOf(bound);
-					// A no-return initializer never registers cleanup and has no value to dispatch on.
-					if ((switch boundType {
-						case TNever: true;
-						default: false;
-					}))
-						continue;
-					var element = switch boundType {
-						case TNullable(inner): inner;
-						default: boundType;
-					};
-					var contract = lowerType(NamedType(StdlibNames.DISPOSABLE), span);
-					if (!satisfiesDisposable(element, contract))
-						fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
-							'Scoped binding "$name" requires Disposable conformance', span);
-					bound.scoped = true;
-					context.ensureScopedBindings().set(bound.local, name);
-					// The cleanup reads the binding this statement declares, by its declaration.
-					var call = Expression(MethodCall(DeclaredVariable(name, nameSpan.start, span), "dispose", [], span),
-						span);
-					var cleanup:Array<AstStatement> = switch boundType {
-						case TNullable(_): [If(NotEqual(DeclaredVariable(name, nameSpan.start, span), NullLiteral(span),
-							span),
-							[call], [], span)];
-						default: [call];
-					};
-					var cMark = b.markStmts();
-					typeStatementsDirect(cleanup, new Scope(scope), result);
-					var cCount = b.stmtStack.length - cMark;
-					var cStart = b.commitStmts(cMark);
-					b.pushStmt(b.emitDefer(cStart, cCount, span, true));
-				case Return(_, _):
-					throw new InternalError("Simple statement was not dispatched");
-				case ReturnVoid(_):
-					throw new InternalError("Simple statement was not dispatched");
-				case Throw(_, _):
-					throw new InternalError("Simple statement was not dispatched");
-				case Try(tryBranch, catches, span):
-					b.pushStmt(statementTyper.typeTry(tryBranch, catches, span, scope, result));
-				case Defer(body, span):
-					validateDeferredControl(body, 0);
-					var dMark = b.markStmts();
-					typeStatementsDirect(body, new Scope(scope), result);
-					var dCount = b.stmtStack.length - dMark;
-					var dStart = b.commitStmts(dMark);
-					b.pushStmt(b.emitDefer(dStart, dCount, span, false));
-				case Break(_):
-					throw new InternalError("Simple statement was not dispatched");
-				case Continue(_):
-					throw new InternalError("Simple statement was not dispatched");
-				case Increment(name, delta, span, reference):
-					b.pushStmt(statementTyper.typeIncrement(name, delta, span, reference, scope));
-				case Assignment(name, expression, span, _, reference):
-					b.pushStmt(statementTyper.typeAssignment(name, expression, span, reference, scope));
-				case IndexAssignment(array, offset, expression, span):
-					b.pushStmt(statementTyper.typeIndexAssignment(array, offset, expression, span, scope));
-				case FieldAssignment(receiverExpression, fieldName, expression, span):
-					b.pushStmt(statementTyper.typeFieldAssignment(receiverExpression, fieldName, expression, span,
-						scope));
-				case If(predicate, thenBranch, elseBranch, span):
-					b.pushStmt(statementTyper.typeIf(predicate, thenBranch, elseBranch, span, scope, result));
-				case While(predicate, body, span):
-					b.pushStmt(statementTyper.typeWhile(predicate, body, span, scope, result));
-				case DoWhile(body, predicate, span):
-					b.pushStmt(statementTyper.typeDoWhile(body, predicate, span, scope, result));
-				case ForIn(name, valueName, iterable, body, span, keySpan, valueSpan):
-					b.pushStmt(statementTyper.typeForIn(name, valueName, iterable, body, span, keySpan, valueSpan,
-						scope,
-						result));
-				case Switch(expression, cases, defaultBranch, hasDefault, span)
-					if (ExtractorPatterns.present(compiler.syntax.SwitchCases.patterns(cases))):
-					// Extractor cases match as nested switches (`ExtractorPatterns`).
-					for (capture in ExtractorPatterns.captures(compiler.syntax.SwitchCases.patterns(cases)))
-						rejectMatchPatternVariable(capture);
-					typeStatementsDirect(ExtractorPatterns.rewriteStatement(expression,
-						compiler.syntax.SwitchCases.perPattern(cases), defaultBranch,
-						hasDefault, span, context.temporaries), scope, result);
-				case Switch(expression, cases, defaultBranch, hasDefault, span)
-					if (StructurePatterns.present(compiler.syntax.SwitchCases.patterns(cases))):
-					// Structure patterns match as the tuple switch of the fields they name (`StructurePatterns`).
-					var rewrite = StructurePatterns.rewriteStatement(expression,
-						compiler.syntax.SwitchCases.perPattern(cases), defaultBranch, hasDefault,
-						span, context.temporaries);
-					enterStructureSwitch(span, rewrite.columns);
-					try
-						typeStatementsDirect(rewrite.rewritten, scope, result)
-					catch (error:haxe.Exception) {
-						leaveStructureSwitch();
-						throw error;
-					}
-					leaveStructureSwitch();
-				case Switch(expression, cases, defaultBranch, hasDefault, span):
-					b.pushStmt(statementTyper.typeSwitch(expression, cases, defaultBranch, hasDefault, span, scope,
-						result));
-				case Expression(_, _):
-					throw new InternalError("Simple statement was not dispatched");
-			}
-		}
-	}
-
-	static function isNoReturnPlaceholderBuilder(b:compiler.types.TypedBody.TypedBodyBuilder, baseMark:Int,
-			count:Int, statement:AstStatement):Bool {
-		if (count <= 0)
-			return false;
-		var lastId = b.stmtStack[baseMark + count - 1];
-		var previousIsNoReturn = switch b.stmtKindAt(lastId) {
-			case SExpression: b.exprTypeAt(b.stmtArg0At(lastId)).match(TNever);
-			default: false;
-		};
-		return previousIsNoReturn && switch statement {
-			case Return(expression, _):
-				switch expression {
-					case NullLiteral(_): true;
-					default: false;
-				}
-			case ReturnVoid(_): true;
-			default: false;
-		};
 	}
 
 	function knownExpressionType(expression:AstExpression, ?bindings:Map<String, CompilerType>):Null<CompilerType>
@@ -2929,115 +2805,39 @@ class BodyTyper implements BodyTyping {
 		return result;
 	}
 
-	static function declaresUntyped(statements:Array<AstStatement>, name:String):Bool {
-		for (statement in statements)
-			switch statement {
-				case UninitializedDeclaration(declared, InferredType, _, _) if (declared == name):
-					return true;
-				default:
-			}
+	/** Whether the block of `body` at `[start, start + count)` declares the local `name` without a type (`var name;`). */
+	static function declaresUntyped(body:AstBody, start:Int, count:Int, name:String):Bool {
+		for (index in 0...count) {
+			var id:AstStmtId = body.poolAt(start + index);
+			if (body.stmtKindAt(id) == SUninitializedDeclaration && body.strings[body.stmtArg0At(id)] == name
+				&& body.typeAt(body.stmtArg1At(id)).match(InferredType))
+				return true;
+		}
 		return false;
 	}
 
-	public function typeBlockExpression(statements:Array<AstStatement>, result:AstExpression, span:SourceSpan,
-			scope:Scope,
+	/** The block expression `expression` the typer built as syntax, of its own encoding (`typeColumnarBlockExpressionId`). */
+	public function typeBuiltBlockExpressionId(expression:AstExpression, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
+		var body = AstBody.encode([Expression(expression, span)]);
+		return typeColumnarBlockExpressionId(body, body.stmtArg0At(body.rootStmtId(0)), scope, expectedType);
+	}
+
+	/**
+	 * `typeBuiltBlockExpressionId` as a value of its own: the arguments it passes to parameters that do not keep them stay
+	 * marked borrowed in the value as in the builder it is typed for.
+	 */
+	public function typeBuiltBlockExpression(expression:AstExpression, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
-		// Result annotations are represented by a parser-generated local binding.
-		// Fill only omitted parameter types from the surrounding function context;
-		// keep the explicit result so an incompatible annotation is still rejected.
-		var expression = BlockExpression(statements, result, span);
-		var literal = LambdaSyntax.annotated(expression);
-		if (literal != null && expectedType != null)
-			switch statements[0] {
-				case VarDeclaration(_, FunctionType(parameters, resultType, flags), _, _, _):
-					switch expectedType {
-						case TFunction(expectedParameters,
-							expectedResult, _) if (parameters.length == expectedParameters.length):
-							var resolved = [for (index in 0...parameters.length)
-								switch parameters[index] {
-									case InferredType:
-										expectedParameters[index];
-									case NullableType(InferredType):
-										CompilerTypes.nullable(expectedParameters[index]);
-									default:
-										session.declarations.resolve(parameters[index], span,
-											context.typeSubstitutions);
-								}];
-							var result = session.declarations.resolve(resultType, span, context.typeSubstitutions);
-							var value = typeExpression(literal, scope,
-								CompilerTypes.fn(resolved, result, FunctionTypes.canonical(flags)));
-							// An unbound generic result uses Dynamic as an inference hint.
-							return (switch (expectedResult) {
-								case TDynamic: true;
-								default: false;
-							}) ? value : coerce(value, expectedType, "annotated lambda",
-								DiagnosticCode.TYPE_CONSTRAINT);
-						default:
-					}
-				default:
-			}
-		// A block whose value is a local it declares without a type (a try expression's result) gives that local its expected
-		// type; when the value is discarded, the local is not needed and what it would be assigned is only evaluated, so the
-		// branches may differ in type, as Haxe allows for a try expression used as a statement.
-		if (expectedType != null && expectedType.match(TVoid))
-			switch result {
-				case Variable(resultName, _) if (declaresUntyped(statements, resultName)):
-					var evaluated = typeStatements(discardResult(statements, resultName), new Scope(scope),
-						context.expectedReturnType);
-					return new TypedExpression(TBlockExpression(evaluated,
-						new TypedExpression(TVoidLiteral, TVoid, span)), TVoid, span);
-				default:
-			}
-		if (expectedType != null && !expectedType.match(TVoid))
-			switch result {
-				case Variable(resultName, _) if (declaresUntyped(statements, resultName)):
-					var locals = context.ensureResultLocalTypes();
-					if (!locals.exists(resultName))
-						locals.set(resultName, expectedType);
-				default:
-			}
-		var blockScope = new Scope(scope),
-			typedStatements = typeStatements(statements, blockScope, context.expectedReturnType);
-		if (ControlFlow.alwaysExits(typedStatements, (type, cases) -> this.exhaustiveSwitch(type, cases)))
-			return new TypedExpression(TBlockExpression(typedStatements,
-				new TypedExpression(TUnreachable, TNever, span)), TNever, span);
-		var typedResult = typeExpression(result, blockScope, expectedType);
-		if ((switch (expectedType) {
-			case TVoid: true;
-			default: false;
-		}) && (switch (typedResult.type) {
-			case TVoid: false;
-			default: true;
-		}) && (switch (typedResult.type) {
-			case TNever: false;
-			default: true;
-		})) {
-			typedStatements.push(TExpression(typedResult, typedResult.span));
-			typedResult = new TypedExpression(TVoidLiteral, TVoid, typedResult.span);
+		var b = pushBuilder(builderDepth == 0 ? null : activeBuilder.borrowedArguments());
+		try {
+			var typed = b.decodeExpr(typeBuiltBlockExpressionId(expression, span, scope, expectedType));
+			abortBuilder();
+			return typed;
+		} catch (error:haxe.Exception) {
+			abortBuilder();
+			throw error;
 		}
-		// The final expression of a block is an expression branch, not a return
-		// statement, so it does not pass through StatementTyper's return coercion.
-		// TNull is also used as the provisional result while a switch expression is
-		// still inferring its common branch type; defer coercion in that case so a
-		// later non-null branch can widen the result to Null<T>.
-		if (expectedType != null && (switch (expectedType) {
-			case TNull: false;
-			default: true;
-		}) && (switch (expectedType) {
-			case TVoid: false;
-			default: true;
-		}) && (switch (typedResult.type) {
-			case TNever: false;
-			default: true;
-		}))
-			typedResult = coerce(typedResult, expectedType, "block expression", DiagnosticCode.TYPE_CONSTRAINT);
-		if ((switch (typedResult.type) {
-			case TNever: false;
-			default: true;
-		})) {
-			scope.join([blockScope]);
-		}
-		return new TypedExpression(TBlockExpression(typedStatements, typedResult), typedResult.type, span);
 	}
 
 	public function typeColumnarBlockExpressionId(body:AstBody, id:AstExprId, scope:Scope,
@@ -3046,20 +2846,53 @@ class BodyTyper implements BodyTyping {
 		var stmtsStartSrc = body.exprArg0At(id), stmtsCountSrc = body.exprArg1At(id);
 		var resultIdSrc:AstExprId = body.exprAuxAt(id);
 		var span = body.exprSpanAt(id);
-		// Fall back for annotated lambda blocks or untyped result locals (`var $r; ...; $r`).
-		if (stmtsCountSrc == 1 && body.stmtKindAt(body.poolAt(stmtsStartSrc)) == SVarDeclaration
-			&& body.exprKindAt(body.stmtArg1At(body.poolAt(stmtsStartSrc))) == KLambda)
-			return typeBlockExpressionId(body.decodeBlock(stmtsStartSrc, stmtsCountSrc),
-				body.decodeExpression(resultIdSrc), span, scope, expectedType);
-		if (expectedType != null && body.exprKindAt(resultIdSrc) == KVariable) {
-			var resName = body.strings[body.exprArg0At(resultIdSrc)];
-			for (i in 0...stmtsCountSrc) {
-				var sId:AstStmtId = body.poolAt(stmtsStartSrc + i);
-				if (body.stmtKindAt(sId) == SUninitializedDeclaration && body.strings[body.stmtArg0At(sId)] == resName
-					&& body.typeAt(body.stmtArg1At(sId)).match(InferredType))
-					return typeBlockExpressionId(body.decodeBlock(stmtsStartSrc, stmtsCountSrc),
-						body.decodeExpression(resultIdSrc), span, scope, expectedType);
+		var resultName = body.exprKindAt(resultIdSrc) == KVariable ? body.strings[body.exprArg0At(resultIdSrc)] : null;
+		// A lambda with a declared result type is bound through a typed local (`LambdaSyntax`): only its omitted parameter
+		// types are filled from the surrounding function context, and the explicit result is kept, so an incompatible
+		// annotation is still rejected.
+		if (expectedType != null && resultName != null && stmtsCountSrc == 1
+			&& StringTools.startsWith(resultName, LambdaSyntax.TYPED_LAMBDA_PREFIX)) {
+			var declaration:AstStmtId = body.poolAt(stmtsStartSrc), arg2 = body.stmtArg2At(declaration);
+			if (body.stmtKindAt(declaration) == SVarDeclaration
+				&& body.strings[body.stmtArg0At(declaration)] == resultName
+				&& arg2 < 0)
+				switch [body.typeAt(body.poolAt(~arg2)), expectedType] {
+					case [FunctionType(parameters, resultType, flags), TFunction(expectedParameters, expectedResult, _)]
+						if (parameters.length == expectedParameters.length):
+						var resolved = [for (index in 0...parameters.length)
+							switch parameters[index] {
+								case InferredType:
+									expectedParameters[index];
+								case NullableType(InferredType):
+									CompilerTypes.nullable(expectedParameters[index]);
+								default:
+									session.declarations.resolve(parameters[index], span, context.typeSubstitutions);
+							}];
+						var result = session.declarations.resolve(resultType, span, context.typeSubstitutions);
+						var valueId = typeColumnarExpressionId(body, body.stmtArg1At(declaration), scope,
+							CompilerTypes.fn(resolved, result, FunctionTypes.canonical(flags)));
+						// An unbound generic result uses Dynamic as an inference hint.
+						return expectedResult.match(TDynamic) ? valueId : coerceId(valueId, expectedType,
+							"annotated lambda", DiagnosticCode.TYPE_CONSTRAINT);
+					default:
+				}
+		}
+		// A block whose value is a local it declares without a type (a try expression's result) gives that local its expected
+		// type; when the value is discarded, the local is not needed and what it would be assigned is only evaluated, so the
+		// branches may differ in type, as Haxe allows for a try expression used as a statement.
+		if (expectedType != null && resultName != null
+			&& declaresUntyped(body, stmtsStartSrc, stmtsCountSrc, resultName)) {
+			if (expectedType.match(TVoid)) {
+				var mark = b.markStmts();
+				typeBuiltStatements(discardResult(body.decodeBlock(stmtsStartSrc, stmtsCountSrc), resultName),
+					new Scope(scope), context.expectedReturnType);
+				var count = b.stmtStack.length - mark;
+				var start = b.commitStmts(mark);
+				return b.emitBlockExpr(start, count, b.emitVoidLiteral(TVoid, span), TVoid, span);
 			}
+			var locals = context.ensureResultLocalTypes();
+			if (!locals.exists(resultName))
+				locals.set(resultName, expectedType);
 		}
 		var blockScope = new Scope(scope);
 		var mark = b.markStmts();
@@ -3119,54 +2952,6 @@ class BodyTyper implements BodyTyping {
 			scope.join([blockScope]);
 		}
 		return b.emitBlockExpr(start, count, resultId, resultType, span);
-	}
-
-	public function typeBlockExpressionId(statements:Array<AstStatement>, result:AstExpression, span:SourceSpan,
-			scope:Scope, expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
-		var b = activeBuilder;
-		var expression = BlockExpression(statements, result, span);
-		var literal = LambdaSyntax.annotated(expression);
-		if (literal != null && expectedType != null)
-			switch statements[0] {
-				case VarDeclaration(_, FunctionType(parameters, _, _), _, _, _):
-					switch expectedType {
-						case TFunction(expectedParameters, _, _) if (parameters.length == expectedParameters.length):
-							return b.encodeExpr(typeBlockExpression(statements, result, span, scope, expectedType));
-						default:
-					}
-				default:
-			}
-		if (expectedType != null && expectedType.match(TVoid))
-			switch result {
-				case Variable(resultName, _) if (declaresUntyped(statements, resultName)):
-					var mark = b.markStmts();
-					typeStatementsDirect(discardResult(statements, resultName), new Scope(scope),
-						context.expectedReturnType);
-					var count = b.stmtStack.length - mark;
-					var start = b.commitStmts(mark);
-					var voidId = b.emitVoidLiteral(TVoid, span);
-					return b.emitBlockExpr(start, count, voidId, TVoid, span);
-				default:
-			}
-		if (expectedType != null && !expectedType.match(TVoid))
-			switch result {
-				case Variable(resultName, _) if (declaresUntyped(statements, resultName)):
-					var locals = context.ensureResultLocalTypes();
-					if (!locals.exists(resultName))
-						locals.set(resultName, expectedType);
-				default:
-			}
-		var blockScope = new Scope(scope);
-		var mark = b.markStmts();
-		typeStatementsDirect(statements, blockScope, context.expectedReturnType);
-		var count = b.stmtStack.length - mark;
-		var start = b.commitStmts(mark);
-		if (ControlFlow.alwaysExitsBuilderPool(b, start, count, (type, cases) -> this.exhaustiveSwitch(type, cases))) {
-			var unreachId = b.emitUnreachable(TNever, span);
-			return b.emitBlockExpr(start, count, unreachId, TNever, span);
-		}
-		var resultId = typeExpressionId(result, blockScope, expectedType);
-		return finishBlockExpressionId(start, count, resultId, blockScope, scope, span, expectedType);
 	}
 
 	public function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {

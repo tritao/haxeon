@@ -543,6 +543,19 @@ class FrontendPrunePhase {
 	}
 
 	/**
+	 * Whether the program still declares `origin`, the unit a kept helper or lambda was made in: a function, or a field initializer
+	 * (`Class.__init.x`), which is a unit of its own, typed and invalidated apart from its class's constructor.
+	 */
+	static function originDeclared(build:FrontendBuild, origin:String, owners:Map<String, String>):Bool {
+		var initialized = compiler.semantic.InitializerUnit.ownerClass(origin);
+		if (initialized == null)
+			return owners.exists(origin);
+		var module = owners.get(initialized + ".new"),
+			holder = module == null ? null : build.context.state.modules.get(module);
+		return holder != null && ModuleStructures.declared(holder, origin, owners);
+	}
+
+	/**
 	 * What the prune of one module finds, given `owners` (which it gives the generated functions it keeps) and the functions of the
 	 * program's declarations it owns: the cached functions that neither this typing nor a retained owner still accounts for, and the
 	 * generated functions it keeps.
@@ -600,9 +613,6 @@ class FrontendPrunePhase {
 			// specialization was typed again in this request, its old lambdas that were not made again belong to the
 			// earlier typing (an edit moved them, so they are named by another offset) and must not outlive it.
 			var supersededByRetyping = origin != null && typedByName.exists(origin) && !typedByName.exists(cached);
-			var initializedClass = origin == null ? null : compiler.semantic.InitializerUnit.ownerClass(origin);
-			var sourceOwner = initializedClass != null
-				&& owners.exists(initializedClass + ".new") ? initializedClass + ".new" : origin;
 			// Shared helpers may move to another requesting module. Keep only the fresh owner's copy,
 			// otherwise assembling cached bodies can resurrect the previous owner's stale IR.
 			var supersededOwner = typedByName.exists(cached) && owners.get(cached) != name;
@@ -611,8 +621,8 @@ class FrontendPrunePhase {
 			// unit of its own, invalidated by what it read, whatever retyped its generic function. A generic function's specialization
 			// also needs a caller that stays.
 			var specialization = fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization;
-			if (sourceOwner != null && owners.exists(sourceOwner)
-				&& (specialization || !invalidated.exists(sourceOwner))
+			if (origin != null && originDeclared(build, origin, owners)
+				&& (specialization || !invalidated.exists(origin))
 				&& (!specialization || fn.physicalOwner != null || readSpecializations.has(cached))
 				&& !supersededOwner
 				&& !invalidated.exists(cached) && !supersededByRetyping) {

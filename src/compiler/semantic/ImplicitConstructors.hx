@@ -295,7 +295,7 @@ class ImplicitConstructors {
 			metadata: [{name: MEMBERWISE, arguments: [], span: declaration.span}],
 			arguments: arguments,
 			result: VoidType,
-			body: new AstBody(statements),
+			body: AstBody.encode(statements),
 			span: constructorSpan(declaration)
 		};
 		return {
@@ -395,7 +395,7 @@ class ImplicitConstructors {
 			metadata: [],
 			arguments: arguments,
 			result: VoidType,
-			body: new AstBody(statements),
+			body: AstBody.encode(statements),
 			span: span
 		};
 	}

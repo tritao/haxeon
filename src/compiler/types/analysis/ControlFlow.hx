@@ -33,7 +33,7 @@ class ControlFlow {
 
 	/**
 	 * Whether the statements certainly return or throw without counting a `try` whose every branch does: code after only such
-	 * a `try` is accepted with a warning, as Haxe accepts it (`BodyTyper.typeStatements`).
+	 * a `try` is accepted with a warning, as Haxe accepts it (`BodyTyper.typeColumnarBlock`).
 	 */
 	public static function alwaysReturnsOutsideTry(statements:Array<TypedStatement>,
 			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool
@@ -299,7 +299,8 @@ class ControlFlow {
 								hasBreakExpr = true;
 								break;
 							}
-						var infinite = hasBreakExpr ? !canBreakBodyLoopFull(body, bStart, bCount) : !canBreakBodyLoop(body,
+						var infinite = hasBreakExpr ? !canBreakBodyLoopFull(body, bStart,
+							bCount) : !canBreakBodyLoop(body,
 							bStart, bCount);
 						if (infinite)
 							return true;

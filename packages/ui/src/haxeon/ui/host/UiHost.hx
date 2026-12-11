@@ -160,7 +160,8 @@ internal class HostedUiApp implements App {
 		windowSetup.apply(context.window, context);
 		windowEvents = runtime.events.listen(event -> windowSetup.observe(event, context));
 		recording = EventRecording.start(hostDiagnostics, options.width, options.height, runtime.events);
-		frameGc = FrameGcScheduler.fromSettings(hostDiagnostics.frameCollection, Environment.variable);
+		frameGc = FrameGcScheduler.fromSettings(hostDiagnostics.frameCollection, Environment.variable,
+			options.collectorMode);
 		recorder = new DesktopFrameRecorder(hostDiagnostics);
 		// A capture counts only the frames the recorder can write.
 		frameLimit = new FrameLimit(frameCount(hostDiagnostics.capture, runtime.frameLimit),

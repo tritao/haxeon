@@ -1531,7 +1531,7 @@ private class PurityWalker {
 			field));
 
 	public function body(b:AstBody):Bool
-		return !b.isColumnar ? statements(b.statements) : columnarStatements(b, b.rootStart, b.rootCount);
+		return columnarStatements(b, b.rootStart, b.rootCount);
 
 	public function columnarStatements(b:AstBody, start:Int, count:Int):Bool {
 		scopes.push([]);
@@ -1569,8 +1569,8 @@ private class PurityWalker {
 					default: false;
 				}))
 					declare(name, isNumericCol(b, initId), null, isIterableInitializerCol(b, initId),
-						isArrayInitializerCol(b, initId), isStringReceiverCol(b, initId),
-						isStringArrayInitializerCol(b, initId), isMapInitializerCol(b, initId));
+					isArrayInitializerCol(b, initId), isStringReceiverCol(b, initId),
+					isStringArrayInitializerCol(b, initId), isMapInitializerCol(b, initId));
 				else
 					declare(name, isNumericType(type), classNameOfType(type), isIterableType(type), isArrayType(type),
 						(switch (type) {
@@ -2041,7 +2041,7 @@ private class PurityWalker {
 				var objId:AstExprId = b.exprArg0At(id);
 				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
 					&& (switch (inference.ownFieldType(compiler.core.QualifiedName.parent(functionName),
-						b.strings[b.exprArg1At(id)])) {
+					b.strings[b.exprArg1At(id)])) {
 						case StringType: true;
 						default: false;
 					});

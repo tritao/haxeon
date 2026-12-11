@@ -1150,6 +1150,64 @@ peak RSS (786-808 MB, 791-813 MB before). The default collector is unchanged. Wh
 itself: a thread notices it only when it allocates or blocks, and a descheduled one keeps the others waiting (up to
 25 ms at load 48).
 
+#### Progress (2026-12-11): the stop handshake, ARM64 ordering, Windows and macOS
+
+An audit of the fork's concurrent marking, its stop-the-world handshake and the barriers for the targets it is to run on,
+with the fixes in the fork:
+
+- **Leaving a blocking section during a stop.** `hl_blocking(false)` dropped the thread's count, then read
+  `stopping_world`; `gc_stop_world` set the flag, then read each count. Neither had a full fence between its store and
+  its load, so both could read the old value, even on x86 (its store buffer): the thread ran on while the collector
+  scanned it as stopped. Both now fence, and a thread that sees the stop takes its count back before running any code,
+  waiting for the global lock still counted as blocked, so the collector only ever reads the context
+  `hl_blocking(true)` saved.
+- **ARM64 ordering.** The collector now has an acquire fence once every thread is seen blocked (it and the mark's
+  workers then read those threads' contexts and the objects they initialised), and a release fence before it clears
+  `stopping_world`, which a thread leaving a blocking section reads without the lock before it reads its allocation
+  buffers the pause cleared (acquire). The old marks' clearing state is read with acquire where it is read without the
+  mark's lock (`gc_cm_wait_cleared`, the empty-page sweep): an ARM64 core could otherwise start a mark on `cm_bmp` bytes
+  it has not seen zeroed, take live blocks for marked and never trace them. The page map's release stores were GCC-only;
+  MSVC builds now fence before their plain stores too. x86 needed none of these but the first.
+- **Fences for MSVC.** `gc_release_fence` was empty outside GCC and Clang. It, `gc_acquire_fence` and `gc_full_fence`
+  are now `__atomic_thread_fence` there, a compiler barrier (and `MemoryBarrier` for the full fence) on MSVC x64, and
+  `__dmb` on MSVC ARM64; another compiler is an error rather than no fence.
+- **Stops seen at the next allocation.** The runtime's allocation fast path took a block from the thread's buffer
+  without looking at `stopping_world`, which compiled code's inline allocation checks: a thread allocating through the
+  runtime (every allocation on macOS and Windows, which have no inline allocation; arrays, strings and bytes on Linux)
+  noticed a stop only at its next buffer refill. It now takes the locked path then, except on the collecting thread.
+- **Smaller**: a worker's unlocked read of the idle count is `volatile`, so a long scan shares its stack with idle
+  workers rather than reading the count once; one `-Wsizeof-array-div` warning in `gc_concurrent.c`.
+
+Checked without change: the mark bits are set with full-barrier atomics (`__sync_fetch_and_or`, `InterlockedOr8`) and
+the runs taken during a mark ORed or stored whole; the workers and the barrier's queue hand work over under the mark's
+lock and conditions (pthreads, or `CRITICAL_SECTION` and `CONDITION_VARIABLE` on Windows); the sweeper by semaphore;
+the barrier flags change only with the world stopped; HL/C code stores through `hl_gc_store_ref`, which shades the old
+value and records the new one; inline JIT allocation, which reads `current_thread` at a fixed thread-pointer offset,
+is Linux-only.
+
+| Target | Status |
+| --- | --- |
+| Linux x86-64 (GCC) | Built and run: the `test-gc-*` integration scripts, `gc-concurrent-mark` under `HL_GC_CONCURRENT_VERIFY=2` |
+| Linux ARM64 (GCC) | Cross-compiled with `-Wall -Wextra`, no warning in `gc_concurrent.c` or `gc_write.h`; fences are `dmb ish`/`dmb ishld`; not run |
+| macOS ARM64 (Clang) | Audited: same builtins as Linux, `pthread_cond_timedwait` on `CLOCK_REALTIME`, no inline allocation; not run |
+| Windows x64 (MSVC) | Audited: `Interlocked*`, Win32 locks and conditions, the new fences; not run. A worker's 2 ms wait for the barrier's partial chunk rounds up to the timer resolution, which only delays that chunk to the next wait or the remark |
+| Windows ARM64 | Not a target: `HL_64` does not recognise `_M_ARM64` and `DRAM_PREFETCH` uses `_mm_prefetch` under MSVC |
+
+Self-compile with `HL_GC_CONCURRENT_MARK=1`, the VM with and without these changes, five runs each interleaved, at
+load 19-27: 40 remarks each, the wait for the threads to stop has a median of 0.06 and 0.08 ms, a 90th percentile of 3.5 and
+0.5 ms and a maximum of 15.9 and 4.3 ms; the longest initial pause is 23.2 and 4.0 ms. On a machine this loaded a descheduled
+thread decides the tail, so this shows no regression rather than a gain. The output is byte-identical with both, and under
+`HL_GC_CONCURRENT_VERIFY=2` (8 remarks, no miss, no count difference).
+
+What is left of a long stop: compiled loops that neither allocate nor call the runtime, which have no safepoint poll
+(one would cost every loop iteration a load and a branch), and a thread the OS has descheduled.
+
+**Policy.** Concurrent marking stays opt-in (`HAXEON_GC_CONCURRENT_MARK=1`) until the macOS ARM64 and Windows runners
+have run `gc-concurrent-mark` and the `gc-*` suites on a commit with these fixes (`gh workflow run suites.yml -f
+platform=macos-arm64 -f suites=...`, then `platform=windows`). Then the server and interactive profiles turn it on:
+for a compile server its pauses drop from 112-136 ms to under 7 ms at an unchanged instruction count. The throughput
+profile keeps marking with the world stopped (a one-shot compile pays +3.8% main-thread instructions for it).
+
 ## Out of scope
 
 - Wasm GC (the engine owns the heap) and Linear32's own collector (`WasmLinearGc.hx`, `native/wasm/heap.c`). Linear32

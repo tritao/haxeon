@@ -126,12 +126,6 @@ class ExternTyper {
 			return true;
 		if (count != 1)
 			return false;
-		if (!body.isColumnar)
-			return switch body.statements[0] {
-				case ReturnVoid(_): true;
-				case Return(Cast(value, _, _), _) | Return(value, _): isLiteral(value);
-				default: false;
-			};
 		var stmt = body.rootStmtId(0);
 		return switch body.stmtKindAt(stmt) {
 			case SReturnVoid: true;
@@ -139,22 +133,15 @@ class ExternTyper {
 				var value:AstExprId = body.stmtArg0At(stmt);
 				if (body.exprKindAt(value) == AstExprKind.KCast)
 					value = body.exprArg0At(value);
-				isColumnarLiteral(body.exprKindAt(value));
+				isLiteral(body.exprKindAt(value));
 			default: false;
 		};
 	}
 
-	static inline function isColumnarLiteral(kind:AstExprKind):Bool
+	static inline function isLiteral(kind:AstExprKind):Bool
 		return switch kind {
 			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
 				| KNullLiteral: true;
-			default: false;
-		};
-
-	static function isLiteral(expression:compiler.syntax.Ast.AstExpression):Bool
-		return switch expression {
-			case IntegerLiteral(_, _) | HexBitsLiteral(_, _) | Int64Literal(_, _) | FloatLiteral(_, _): true;
-			case StringLiteral(_, _) | BoolLiteral(_, _) | NullLiteral(_): true;
 			default: false;
 		};
 

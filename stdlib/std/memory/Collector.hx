@@ -11,146 +11,184 @@ import haxe.Int64;
  * running, as a test does. wasm32's collector collects everything at once and counts only its collections, so `collect`,
  * `collectFully` and `collections` are all it has.
  */
-extern class Collector {
+class Collector {
 	/**
 	 * Collects now, as the collector would next: only what was allocated since the last collection when young
 	 * collections are on and no full one is due, else everything. The call for a host that picks its own times, such as
 	 * between frames.
 	 */
-	@:hlNative("haxeon_runtime", "__collector_collect") public static function collect():Void;
+	@:hlNative("haxeon_runtime", "__collector_collect") public static extern function collect():Void;
 
 	/** Collects everything now, and gives empty pages back. */
-	@:hlNative("haxeon_runtime", "__collector_collect_fully") public static function collectFully():Void;
+	@:hlNative("haxeon_runtime", "__collector_collect_fully") public static extern function collectFully():Void;
 
 	/** Unmaps any remaining empty collector pages and returns free C-heap memory to the OS. */
-	@:only(hl) @:hlNative("haxeon_runtime", "__collector_trim") public static function trim():Void;
+	@:only(hl) @:hlNative("haxeon_runtime", "__collector_trim") public static extern function trim():Void;
 
 	/** Collections since the process started. */
-	@:hlNative("haxeon_runtime", "__collector_collections") public static function collections():Int64;
+	@:hlNative("haxeon_runtime", "__collector_collections") public static extern function collections():Int64;
 
 	/**
 	 * Lets the collector collect when allocation reaches its trigger (`enabled`), or not. A heap that may not collect
 	 * grows until it may again: pair turning it off with `collect` at points the program chooses.
 	 */
-	@:only(hl) @:hlNative("std", "gc_enable") public static function setAutomatic(enabled:Bool):Void;
+	@:only(hl) @:hlNative("std", "gc_enable") public static extern function setAutomatic(enabled:Bool):Void;
 
 	/** Bytes allocated since the process started. */
 	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_allocated_bytes") public static function allocatedBytes():Int64;
+		"__collector_allocated_bytes") public static extern function allocatedBytes():Int64;
 
 	/** Allocations made since the process started. */
-	@:only(hl) @:hlNative("haxeon_runtime", "__collector_allocations") public static function allocations():Int64;
+	@:only(hl) @:hlNative("haxeon_runtime",
+		"__collector_allocations") public static extern function allocations():Int64;
 
 	/** Bytes the heap holds in pages now. */
-	@:only(hl) @:hlNative("haxeon_runtime", "__collector_heap_bytes") public static function heapBytes():Int64;
+	@:only(hl) @:hlNative("haxeon_runtime", "__collector_heap_bytes") public static extern function heapBytes():Int64;
 
 	/** Bytes allocated since the last collection. */
 	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_allocated_bytes_since_collection") public static function allocatedBytesSinceCollection():Int64;
+		"__collector_allocated_bytes_since_collection") public static extern function allocatedBytesSinceCollection():Int64;
 
 	/**
 	 * The bytes allocated after a collection at which the next one starts: the heap's size times `triggerFraction`, and
 	 * never fewer than `minimumTriggerBytes`.
 	 */
-	@:only(hl) @:hlNative("haxeon_runtime", "__collector_trigger_bytes") public static function triggerBytes():Int64;
+	@:only(hl) @:hlNative("haxeon_runtime",
+		"__collector_trigger_bytes") public static extern function triggerBytes():Int64;
 
 	/** The fraction of the heap that may be allocated between collections (0.2 unless set, kept within 0.05 to 4). */
-	@:only(hl) @:hlNative("std", "gc_get_mark_threshold") public static function triggerFraction():Float;
+	@:only(hl) @:hlNative("std", "gc_get_mark_threshold") public static extern function triggerFraction():Float;
 
 	/** Sets `triggerFraction`. */
 	@:only(hl) @:hlNative("std",
-		"gc_set_mark_threshold") public static function setTriggerFraction(fraction:Float):Void;
+		"gc_set_mark_threshold") public static extern function setTriggerFraction(fraction:Float):Void;
 
 	/** The fewest bytes allocated between two collections, however small the heap. */
 	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_minimum_trigger_bytes") public static function minimumTriggerBytes():Int64;
+		"__collector_minimum_trigger_bytes") public static extern function minimumTriggerBytes():Int64;
 
 	/**
 	 * Sets `minimumTriggerBytes`. A short process with a large live heap collects far less often with a larger one, for
 	 * that much more peak memory.
 	 */
 	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_set_minimum_trigger_bytes") public static function setMinimumTriggerBytes(bytes:Int64):Void;
+		"__collector_set_minimum_trigger_bytes") public static extern function setMinimumTriggerBytes(bytes:Int64):Void;
 
 	/**
 	 * The trigger as a multiple of what the last collection found alive: once the bytes allocated since then exceed this
 	 * times the live bytes, the next collection starts. 0, unless set, leaves the trigger to `triggerFraction`; either
 	 * way `minimumTriggerBytes` still applies.
 	 */
-	@:only(hl) @:hlNative("std", "gc_get_live_ratio") public static function liveTriggerRatio():Float;
+	@:only(hl) @:hlNative("std", "gc_get_live_ratio") public static extern function liveTriggerRatio():Float;
 
 	/**
 	 * Sets `liveTriggerRatio`. A process that keeps a large live set across many short tasks, such as a server, bounds
 	 * its peak to a multiple of that set with it, where a heap-sized trigger grows with the garbage the heap keeps pages for.
 	 */
-	@:only(hl) @:hlNative("std", "gc_set_live_ratio") public static function setLiveTriggerRatio(ratio:Float):Void;
+	@:only(hl) @:hlNative("std",
+		"gc_set_live_ratio") public static extern function setLiveTriggerRatio(ratio:Float):Void;
 
 	/** Whether sparse line pages are evacuated during full collections. */
-	@:only(hl) @:hlNative("std", "gc_get_evacuation") public static function evacuation():Bool;
+	@:only(hl) @:hlNative("std", "gc_get_evacuation") public static extern function evacuation():Bool;
 
 	/** Enables or disables sparse-page evacuation during full collections. */
-	@:only(hl) @:hlNative("std", "gc_set_evacuation") public static function setEvacuation(enabled:Bool):Void;
+	@:only(hl) @:hlNative("std", "gc_set_evacuation") public static extern function setEvacuation(enabled:Bool):Void;
 
 	/** Maximum fraction of live bytes copied per evacuating collection (0.01 to 1.0). */
-	@:only(hl) @:hlNative("std", "gc_get_evacuation_budget") public static function evacuationBudget():Float;
+	@:only(hl) @:hlNative("std", "gc_get_evacuation_budget") public static extern function evacuationBudget():Float;
 
 	/** Sets `evacuationBudget` (clamped to 0.01 to 1.0). */
 	@:only(hl) @:hlNative("std",
-		"gc_set_evacuation_budget") public static function setEvacuationBudget(fraction:Float):Void;
+		"gc_set_evacuation_budget") public static extern function setEvacuationBudget(fraction:Float):Void;
 
 	/** Minimum reclaimable sparse-page fraction of the line heap required to trigger evacuation (0.0 to 1.0). */
-	@:only(hl) @:hlNative("std", "gc_get_evacuation_sparsity") public static function evacuationSparsity():Float;
+	@:only(hl) @:hlNative("std", "gc_get_evacuation_sparsity") public static extern function evacuationSparsity():Float;
 
 	/** Sets `evacuationSparsity` (clamped to 0.0 to 1.0). */
 	@:only(hl) @:hlNative("std",
-		"gc_set_evacuation_sparsity") public static function setEvacuationSparsity(fraction:Float):Void;
+		"gc_set_evacuation_sparsity") public static extern function setEvacuationSparsity(fraction:Float):Void;
 
 	/**
 	 * Whether full collections mark concurrently: worker threads mark the heap while the program runs, which pauses only
 	 * twice per collection and briefly, for a write barrier on pointer stores while a mark is under way.
 	 */
-	@:only(hl) @:hlNative("std", "gc_get_concurrent_mark") public static function concurrentMark():Bool;
+	@:only(hl) @:hlNative("std", "gc_get_concurrent_mark") public static extern function concurrentMark():Bool;
 
 	/**
 	 * Turns concurrent marking on or off, and returns whether it is on. Turning it on collects once with the world
 	 * stopped; turning it off drops a mark under way. It stays off in a build without threads and alongside young
 	 * collections, evacuation or the collector's checking modes.
 	 */
-	@:only(hl) @:hlNative("std", "gc_set_concurrent_mark") public static function setConcurrentMark(enabled:Bool):Bool;
+	@:only(hl) @:hlNative("std",
+		"gc_set_concurrent_mark") public static extern function setConcurrentMark(enabled:Bool):Bool;
+
+	/**
+	 * Applies a high-level tuning preset (`Throughput`, `Interactive` or `LowMemory`), configuring the trigger floor,
+	 * live-data ratio, evacuation and concurrent marking together. Individual controls may be called afterwards to
+	 * refine the preset.
+	 */
+	@:only(hl) public static function setMode(mode:CollectorMode):Void {
+		switch mode {
+			case Throughput:
+				setConcurrentMark(false);
+				setMinimumTriggerBytes(Int64.ofInt(384 * 1024 * 1024));
+				setLiveTriggerRatio(0.0);
+				setEvacuation(true);
+				setEvacuationBudget(0.20);
+				setEvacuationSparsity(0.25);
+			case Interactive:
+				// Evacuation and concurrent marking are mutually exclusive in the runtime: disable evacuation first so
+				// `setConcurrentMark(true)` can turn concurrent marking on when threads are available.
+				setEvacuation(false);
+				setMinimumTriggerBytes(Int64.ofInt(32 * 1024 * 1024));
+				setLiveTriggerRatio(0.75);
+				setConcurrentMark(true);
+			case LowMemory:
+				setConcurrentMark(false);
+				setMinimumTriggerBytes(Int64.ofInt(32 * 1024 * 1024));
+				setLiveTriggerRatio(0.50);
+				setEvacuation(true);
+				setEvacuationBudget(0.30);
+				setEvacuationSparsity(0.15);
+		}
+	}
 
 	/** Seconds spent marking, in total. */
 	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_marking_seconds") public static function markingSeconds():Float;
+		"__collector_marking_seconds") public static extern function markingSeconds():Float;
 
 	/** How long the last collection paused the program, in seconds. */
 	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_last_pause_seconds") public static function lastPauseSeconds():Float;
+		"__collector_last_pause_seconds") public static extern function lastPauseSeconds():Float;
 
 	/** The longest a collection has paused the program, in seconds. */
 	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_longest_pause_seconds") public static function longestPauseSeconds():Float;
+		"__collector_longest_pause_seconds") public static extern function longestPauseSeconds():Float;
 
 	/**
 	 * Counts every allocation by type from now on, into the census; `stackEveryBytes` > 0 also samples call stacks once
 	 * per that many allocated bytes.
 	 */
-	@:only(hl) @:hlNative("std", "gc_census_start") public static function startCensus(stackEveryBytes:Int):Void;
+	@:only(hl) @:hlNative("std", "gc_census_start") public static extern function startCensus(stackEveryBytes:Int):Void;
 
 	/** Stops counting allocations into the census, keeping what it counted. */
-	@:only(hl) @:hlNative("std", "gc_census_stop") public static function stopCensus():Void;
+	@:only(hl) @:hlNative("std", "gc_census_stop") public static extern function stopCensus():Void;
 
 	/** Clears what the census counted. */
-	@:only(hl) @:hlNative("std", "gc_census_reset") public static function resetCensus():Void;
+	@:only(hl) @:hlNative("std", "gc_census_reset") public static extern function resetCensus():Void;
 
 	/** Writes the census as JSON (per-type counts and bytes, sampled stacks with resolved names) to the file at `path`. */
-	@:only(hl) @:hlNative("haxeon_runtime", "__gc_census_dump") public static function writeCensus(path:String):Void;
+	@:only(hl) @:hlNative("haxeon_runtime",
+		"__gc_census_dump") public static extern function writeCensus(path:String):Void;
 
 	/**
 	 * Collects, then prints what is alive to stderr as `census LABEL ...` lines: per size class, by type, by nearest owner
 	 * and by path from the roots. `HL_GC_CENSUS_*` settings shape it.
 	 */
-	@:only(hl) @:hlNative("haxeon_runtime", "__gc_census") public static function printLiveCensus(label:String):Void;
+	@:only(hl) @:hlNative("haxeon_runtime",
+		"__gc_census") public static extern function printLiveCensus(label:String):Void;
 
 	/** Writes a dump of the whole heap to the file at `path`, for HashLink's memory tools. */
-	@:only(hl) @:hlNative("haxeon_runtime", "__gc_dump_memory") public static function writeHeapDump(path:String):Void;
+	@:only(hl) @:hlNative("haxeon_runtime",
+		"__gc_dump_memory") public static extern function writeHeapDump(path:String):Void;
 }

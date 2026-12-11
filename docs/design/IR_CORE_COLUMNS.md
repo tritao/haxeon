@@ -251,7 +251,8 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    - *The retained form is the stored form.* Freezing a body that outlives the compile (`freeze(retained)`, what a
      session keeps and a store writes) compacts it, as it does now: rows in block order, rows edits unlinked dropped,
      operands as ends, so its integer columns are the codec's sections as they lie; a body the compile drops is frozen
-     as it is, unpacked. A retained body packs those
+     as it is, unpacked. A body whose edits only overwrote entries or added values is in that form already, which a scan
+     of its rows tells, and is frozen in place; a compaction shares its source's value and binding names, which it keeps. A retained body packs those
      columns into one block, in section order, each on an 8-byte boundary, and each column is a span into it whose
      owner is the block's start. The auxiliary column stays a block of its own, as bodies that differ only in it share
      the rest (`withAux`).
@@ -285,7 +286,8 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
      paths. So a read past its column reads a neighbour's entry, never memory outside the block, while a write checks its
      column's length, so an edit never changes another column. An edit that needs room moves every column to a new block
      with half again to spare past its entries and frees the old block at once; freezing packs a block with room to
-     spare; a thaw shares the frozen body's block until its first edit and then copies it; `withAuxes` copies the whole
+     spare; a thaw shares the frozen body's block until its first edit and then copies it, at its exact size or, when that
+     edit appends, with the room a growth gives, and shares its pools until it writes one; `withAuxes` copies the whole
      block rather than sharing all but the auxiliary column. A body without columns has no block. A draft
      (`IrBodyBuilder.draft`) lies in its builder's own block, which every draft reuses, with room for each column to
      double. The builder and the codec keep their own `IrColumn`s, which are scratch. Growth costs more allocation than

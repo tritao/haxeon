@@ -427,6 +427,16 @@ class SemanticProgram {
 		return result;
 	}
 
+	/**
+	 * `declaration` as this program holds it, with the bodies and initializers it types: a program `replaceBodies` made gives an
+	 * edited class its current ones, while the declaration index keeps the declarations it validated, which it shares. A class the
+	 * program does not list (one a lazy program registered) is the index's, which has no older copy.
+	 */
+	public function currentClass(declaration:AstClass):AstClass {
+		var index = declarationPositions().classes.get(declaration.name);
+		return index == null ? declaration : program.classes[index];
+	}
+
 	/** The position of each class and abstract in `program`, which the programs `replaceBodies` makes from this one share. */
 	function declarationPositions():DeclarationPositions {
 		var known = positions;

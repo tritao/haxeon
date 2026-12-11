@@ -24,14 +24,17 @@ import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 
 /**
- * What a function reads of one of its parameters that it only reads (`IrArgEscapeSummary.readOnlyArgMask`): the fields of an
- * object, or the tag and the payload fields of an enum, in the order a clone takes them (`IrFreshArgumentClones`).
+ * What a function reads of one of its parameters that it only reads or passes on to functions that only read it in turn: the
+ * fields of an object, or the tag and the payload fields of an enum, in the order a clone takes them (`IrFreshArgumentClones`).
  */
 private class ReadSlots {
 	/** The parameter's index. */
 	public final parameter:Int;
 
 	public final isEnum:Bool;
+
+	/** The type id of the parameter. */
+	public final typeId:Int;
 
 	/** The type id of the enum's tag when the function reads it, else -1 (always -1 for an object). */
 	public var tagType = -1;
@@ -45,9 +48,13 @@ private class ReadSlots {
 	/** Per slot: the type id of the value read. */
 	public final types:Array<Int> = [];
 
-	public function new(parameter:Int, isEnum:Bool) {
+	/** Whether the function passes the parameter on to calls (`PassedCall`), which a clone makes calls of clones. */
+	public var passesOn = false;
+
+	public function new(parameter:Int, isEnum:Bool, typeId:Int) {
 		this.parameter = parameter;
 		this.isEnum = isEnum;
+		this.typeId = typeId;
 	}
 
 	/** The slot of `key` and `field`, or -1. */
@@ -61,22 +68,83 @@ private class ReadSlots {
 	/** How many arguments the parameter becomes in a clone. */
 	public inline function width():Int
 		return keys.length + (tagType >= 0 ? 1 : 0);
+
+	public function copy():ReadSlots {
+		var copied = new ReadSlots(parameter, isEnum, typeId);
+		copied.tagType = tagType;
+		for (index in 0...keys.length) {
+			copied.keys.push(keys[index]);
+			copied.fields.push(fields[index]);
+			copied.types.push(types[index]);
+		}
+		copied.passesOn = passesOn;
+		return copied;
+	}
 }
 
-/** What a function reads of each parameter a clone may take apart (`IrFreshArgumentClones.shapeOf`). */
+/** A direct call that passes on parameters of the function it is in that a clone may take apart (`LocalShape`). */
+private class PassedCall {
+	public final callee:String;
+
+	public final arity:Int;
+
+	/** By operand: the parameter of the calling function it is, seen through transparent casts, when a clone may take that apart; else -1. */
+	public final parameters:Array<Int>;
+
+	public function new(callee:String, parameters:Array<Int>) {
+		this.callee = callee;
+		this.arity = parameters.length;
+		this.parameters = parameters;
+	}
+}
+
+/**
+ * What a function's body says of the parameters a clone may take apart (`IrParameterReads`), with the object table's say: those
+ * it only reads or passes on to direct calls, what it reads of each itself, and the calls it passes them to. What it reads through
+ * those calls as well is its `ReadShape` (`IrFreshArgumentClones.shapeAt`).
+ */
+private class LocalShape {
+	public final arity:Int;
+
+	/** By parameter, in index order: what the body reads of it. */
+	public final parameters:Array<ReadSlots>;
+
+	/** The calls that pass on one of `parameters`, in row order. */
+	public final calls:Array<PassedCall>;
+
+	public function new(arity:Int, parameters:Array<ReadSlots>, calls:Array<PassedCall>) {
+		this.arity = arity;
+		this.parameters = parameters;
+		this.calls = calls;
+	}
+
+	/** Whether a clone may take parameter `index` apart, as far as the body alone says. */
+	public function has(index:Int):Bool {
+		for (slots in parameters)
+			if (slots.parameter == index)
+				return true;
+		return false;
+	}
+}
+
+/** What a function reads of each parameter a clone may take apart, through the calls it passes them to (`IrFreshArgumentClones.shapeAt`). */
 private class ReadShape {
 	public final arity:Int;
 
 	/** By parameter, in index order. */
 	public final parameters:Array<ReadSlots>;
 
-	/** The shape as text, the value of its fact: names and type keys only, so it is the same in every process. */
-	public final text:String;
+	/** What the function's body reads (`IrFreshArgumentClones.localOf`), with the calls it passes parameters on to. */
+	public final local:LocalShape;
 
-	public function new(arity:Int, parameters:Array<ReadSlots>, text:String) {
-		this.arity = arity;
+	/** How many calls a parameter is passed on through at most (`IrFreshArgumentClones.shapeAt`). */
+	public final budget:Int;
+
+	public function new(local:LocalShape, budget:Int, parameters:Array<ReadSlots>) {
+		this.arity = local.arity;
+		this.local = local;
+		this.budget = budget;
 		this.parameters = parameters;
-		this.text = text;
 	}
 
 	public function of(parameter:Int):Null<ReadSlots> {
@@ -85,26 +153,217 @@ private class ReadShape {
 				return slots;
 		return null;
 	}
+
+	/** Whether a clone that takes apart the parameters of `mask` calls clones in turn. */
+	public function passesOn(mask:Int):Bool {
+		for (slots in parameters)
+			if (slots.passesOn && mask & (1 << slots.parameter) != 0)
+				return true;
+		return false;
+	}
+}
+
+/** A function's shapes by the number of calls they may pass a parameter through (`IrFreshArgumentClones.shapeAt`). */
+private class ShapeMemo {
+	public final shapes:Array<Null<ReadShape>> = [];
+
+	/** A bit per number worked out. */
+	public var known = 0;
+
+	public function new() {}
+}
+
+/**
+ * What a function's body says of the object and enum parameters it only reads or passes on to direct calls
+ * (`IrArgEscapeSummary.readOrPassArgMask`): what it reads of each, and the calls it passes them to. It is the part of
+ * `IrFreshArgumentClones`' shapes the body alone decides, kept per function version (`IrFreshArgumentClones.READS`), so a build
+ * works out the shapes of the functions it did not change without reading their bodies; the object table decides the rest.
+ */
+@:nullSafety(Strict)
+class IrParameterReads {
+	/** The entries of a parameter in `parameters`. */
+	public static inline final STRIDE = 5;
+
+	/** The record of a function no clone may be made of, shared. */
+	@:processWide("an empty record, only ever read")
+	public static final NONE = new IrParameterReads(-1);
+
+	/** The function's arity; -1 for `NONE`. */
+	public final arity:Int;
+
+	/**
+	 * Per parameter, in index order, `STRIDE` entries: its index, its type id, the type id of its tag when the body reads it (else
+	 * -1), the first of its reads in `reads` and how many there are.
+	 */
+	public final parameters:Array<Int> = [];
+
+	/** Per read, three entries: the field's symbol (an object's) or the constructor (an enum's), the payload field (0 for an object), the type id read. */
+	public final reads:Array<Int> = [];
+
+	/** The callee of each call that passes on a parameter, in row order. */
+	public final callees:Array<String> = [];
+
+	/** Per call of `callees`, its operand count, then by operand the parameter it passes on, seen through transparent casts, or -1. */
+	public final operands:Array<Int> = [];
+
+	/** `text`, once worked out: a record never changes once made. */
+	var printed:Null<String> = null;
+
+	public function new(arity:Int) {
+		this.arity = arity;
+	}
+
+	/**
+	 * The record as text, the value of its fact (`IrFreshArgumentClones.BODY`): names and type keys only, so it is the same in
+	 * every process, and two records read the same exactly when their texts are equal.
+	 */
+	public function text():String {
+		var known = printed;
+		if (known != null)
+			return known;
+		var text = new StringBuf(), entry = 0;
+		text.add(arity);
+		while (entry < parameters.length) {
+			var typeId = parameters[entry + 1], tag = parameters[entry + 2], first = parameters[entry + 3];
+			text.add("|");
+			text.add(parameters[entry]);
+			text.add(":");
+			text.add(TypeKey.of(IrTypeIds.type(typeId)).toString());
+			if (tag >= 0) {
+				text.add(":tag=");
+				text.add(TypeKey.of(IrTypeIds.type(tag)).toString());
+			}
+			for (read in first...first + parameters[entry + 4]) {
+				var at = read * 3;
+				text.add(",");
+				text.add(isEnum(typeId) ? Std.string(reads[at]) : IrSymbol.at(reads[at]).name);
+				text.add(".");
+				text.add(reads[at + 1]);
+				text.add("=");
+				text.add(TypeKey.of(IrTypeIds.type(reads[at + 2])).toString());
+			}
+			entry += STRIDE;
+		}
+		var at = 0;
+		for (callee in callees) {
+			var count = operands[at++];
+			text.add(">");
+			text.add(callee);
+			for (_ in 0...count) {
+				text.add(",");
+				text.add(operands[at++]);
+			}
+		}
+		var made = text.toString();
+		printed = made;
+		return made;
+	}
+
+	public static function same(left:IrParameterReads, right:IrParameterReads):Bool
+		return left == right || left.arity == right.arity && IrTypeIds.sameList(left.parameters, right.parameters)
+			&& IrTypeIds.sameList(left.reads, right.reads) && IrTypeIds.sameList(left.operands, right.operands)
+			&& left.callees.join(",") == right.callees.join(",");
+
+	static function isEnum(typeId:Int):Bool
+		return switch IrTypeIds.type(typeId) {
+			case Enum(_): true;
+			default: false;
+		}
+
+	/** Writes `reads` for the query store: each type through the segment's identities, each field by its name. */
+	public static function write(reads:IrParameterReads, table:compiler.ir.codec.IrFunctionTable,
+			output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var parameters = reads.parameters;
+		output.int(reads.arity);
+		output.count(Std.int(parameters.length / STRIDE));
+		var entry = 0;
+		while (entry < parameters.length) {
+			var typeId = parameters[entry + 1], tag = parameters[entry + 2], first = parameters[entry + 3];
+			output.int(parameters[entry]);
+			output.int(table.typeIndex(IrTypeIds.type(typeId)));
+			output.int(tag < 0 ? -1 : table.typeIndex(IrTypeIds.type(tag)));
+			output.count(parameters[entry + 4]);
+			for (read in first...first + parameters[entry + 4]) {
+				var at = read * 3;
+				if (isEnum(typeId))
+					output.int(reads.reads[at]);
+				else
+					output.text(IrSymbol.at(reads.reads[at]).name);
+				output.int(reads.reads[at + 1]);
+				output.int(table.typeIndex(IrTypeIds.type(reads.reads[at + 2])));
+			}
+			entry += STRIDE;
+		}
+		output.count(reads.callees.length);
+		var at = 0;
+		for (callee in reads.callees) {
+			var count = reads.operands[at++];
+			output.text(callee);
+			output.count(count);
+			for (_ in 0...count)
+				output.int(reads.operands[at++]);
+		}
+	}
+
+	/** Reads what `write` wrote. */
+	public static function read(table:compiler.ir.codec.IrFunctionTable,
+			input:compiler.query.QueryStore.QueryStoreReader):IrParameterReads {
+		var reads = new IrParameterReads(input.int()), count = input.count();
+		for (_ in 0...count) {
+			var index = input.int();
+			var typeId = IrTypeIds.id(table.typeAt(input.int()));
+			var tagIndex = input.int();
+			var tag = tagIndex < 0 ? -1 : IrTypeIds.id(table.typeAt(tagIndex));
+			var length = input.count(), first = Std.int(reads.reads.length / 3);
+			for (_ in 0...length) {
+				var key = isEnum(typeId) ? input.int() : IrSymbol.of(input.text()).id;
+				var field = input.int();
+				var type = IrTypeIds.id(table.typeAt(input.int()));
+				reads.reads.push(key);
+				reads.reads.push(field);
+				reads.reads.push(type);
+			}
+			for (value in [index, typeId, tag, first, length])
+				reads.parameters.push(value);
+		}
+		var calls = input.count();
+		for (_ in 0...calls) {
+			reads.callees.push(input.text());
+			var operands = input.count();
+			reads.operands.push(operands);
+			for (_ in 0...operands)
+				reads.operands.push(input.int());
+		}
+		return reads;
+	}
 }
 
 /**
  * Calls that pass a fresh allocation to a function that only reads it, redirected to a copy of the function that takes what it
  * reads instead: escape SRoA (`IrEscapeSroa`, in `IrPostInlineCleanup`, the next stage) then removes the allocation. A `NewObject` or
  * `MakeEnum` that stays local to its function (`IrArgEscapeSummary.escapes`) but for calls that pass it for a parameter the callee
- * only reads (`IrArgEscapeSummary.readOnlyArgMask`) still needs a heap object while those calls take it; no backend allocates a
- * reference object on the stack. Such a call goes instead to the clone `$fresh-arguments:MASK:NAME` of its callee, which takes, in
- * place of each parameter of `MASK`, the fields it reads of the object, or the tag and payload fields it reads of the enum; the
- * caller reads them of its allocation just before the call. The callee itself stays for every other caller; one clone serves every
- * call that takes the same parameters apart.
+ * only reads still needs a heap object while those calls take it; no backend allocates a reference object on the stack. Such a
+ * call goes instead to the clone `$fresh-arguments:MASK:NAME` of its callee, which takes, in place of each parameter of `MASK`, the
+ * fields it reads of the object, or the tag and payload fields it reads of the enum; the caller reads them of its allocation just
+ * before the call. The callee itself stays for every other caller; one clone serves every call that takes the same parameters apart.
  *
- * Sound: nothing but the caller holds the allocation, and the callee only reads it, so nothing can change a field between the
- * caller's read and the callee's; a fresh allocation is never null, so the clone's null comparisons are false and its receiver
- * checks go. An enum's payload is immutable; the clone gets a zero for the fields of the constructors the allocation is not.
+ * A callee only reads a parameter when every use reads it (`IrArgEscapeSummary.readOrPassArgMask`) or passes it on to a direct call
+ * of a function that only reads it in turn, through at most `MaxPassDepth` calls (`shapeAt`): a cycle of calls never ends, so it
+ * is never read-only, and every function's shape is the same whatever order the shapes are worked out in. What a parameter
+ * passed on is read for is what the callee reads of it and what its callees read; the clone passes each callee's clone the values
+ * that one reads (`passOn`), and asks for it.
+ *
+ * Sound: nothing but the caller holds the allocation, and the callee and every function it passes it on to only read it, so
+ * nothing can change a field between the caller's read and the callee's; a direct call runs the function it names, with no
+ * dispatch, and a method, closure or native call is never a pass; a fresh allocation is never null, so the clone's null
+ * comparisons are false and its receiver checks go. An enum's payload is immutable; the clone gets a zero for the fields of the
+ * constructors the allocation is not.
  *
  * Runs after the inliner, so a callee is seen with its helpers inlined and a caller with its constructors inlined, and only where
  * escape SRoA prunes debug bindings (not for development metadata or live patching). In a session the rewrite of a caller reads, as
- * facts, what each callee it redirects reads (`SHAPE`) and whether escape SRoA takes the allocation's class apart (`OBJECT`); a clone
- * is derived from its callee's version and shape (`IrFunctionStages.derived`).
+ * facts, what each callee it redirects reads (`SHAPE`), through the calls it passes the parameter on to, and whether escape SRoA
+ * takes the allocation's class apart (`OBJECT`); a clone is derived from its callee's version, and, when it calls clones in turn,
+ * the callee's shape (`IrFunctionStages.derived`).
  */
 @:nullSafety(Strict)
 class IrFreshArgumentClones extends IrFunctionPass {
@@ -113,11 +372,17 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** The clones' names: `PREFIX + mask + ":" + callee`. */
 	public static inline final PREFIX = "$fresh-arguments:";
 
-	/** The fact of a function by name: what it reads of the parameters a clone may take apart, interned (`ReadShape.text`); 0 for none. */
+	/** The fact of a function by name: what it reads of the parameters a clone may take apart, interned (`shapeText`); 0 for none. */
 	static inline final SHAPE = 0;
 
 	/** The fact of a class by name: 1 when escape SRoA takes an object of it apart (`IrBodyEscapeSroa.replaceableClass`), else 2. */
 	static inline final OBJECT = 1;
+
+	/**
+	 * The fact of a function by name: what its body reads of its parameters and the calls it passes them to (`IrParameterReads`),
+	 * interned (`IrParameterReads.text`); 0 for none. A clone that calls clones reads it of each function whose clone it calls.
+	 */
+	static inline final BODY = 2;
 
 	// What a value is to `planCalls`: no allocation; an allocation no call passes yet; one only direct calls pass, all of them
 	// to a parameter their callee only reads so far; and one that escapes otherwise or that a callee does not only read.
@@ -129,14 +394,26 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** The only helper a rewrite asks for: the clone its name gives. */
 	static inline final CLONE = 0;
 
-	/** The most values a clone takes for one parameter: past that, passing them costs more than the allocation saves. */
-	static inline final MaxSlots = 8;
+	/**
+	 * The most values a clone takes for one parameter: past that, passing them costs more than the allocation saves. An enum's are
+	 * the payload fields of every constructor the callee reads, of which the caller passes zeros for all but one.
+	 */
+	static inline final MaxSlots = 12;
 
-	/** The most arguments a clone takes, with every parameter a clone may take apart taken apart. */
+	/** The most arguments a clone takes. */
 	static inline final MaxArguments = 32;
+
+	/** The most calls a parameter is passed on through: past that, or around a cycle of calls, the allocation stays. */
+	static inline final MaxPassDepth = 4;
 
 	/** The largest callee cloned, in instructions: a clone is a copy of all of it. */
 	static inline final MaxInstructions = 600;
+
+	/** What each function's body reads of its parameters, by version (`IrParameterReads`). */
+	@:processWide("a contribution's declaration, only ever read")
+	public static final READS =
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrParameterReads>("ir-parameter-reads",
+		IrParameterReads.same, IrParameterReads.write, IrParameterReads.read);
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
@@ -168,8 +445,11 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** The functions as the stage was given them (`prepare`). */
 	var inputs:Null<Array<IrFunction>> = null;
 
-	/** By function name, what it reads (`shapeOf`); null for a function no clone may be made of. */
-	final shapes:Map<String, Null<ReadShape>> = [];
+	/** By function name, what its body reads (`localOf`); null for a function no clone may be made of. */
+	final locals:Map<String, Null<LocalShape>> = [];
+
+	/** By function name, what it reads through the calls it passes parameters on to (`shapeAt`). */
+	final shapes:Map<String, ShapeMemo> = [];
 
 	/** The clones the rewrites asked for, by name. */
 	final wanted:Map<String, Bool> = [];
@@ -219,9 +499,11 @@ class IrFreshArgumentClones extends IrFunctionPass {
 
 	/**
 	 * Whether every fact is what the stage's last run read: the objects are the same, and each function given as another object
-	 * than last run reads the same as before (`ReadShape.text`), which takes the changed functions alone. A build that edits a
-	 * function's body without changing what it reads of its parameters so brings no fact up to date. The run asks with
-	 * `summariesChanged` set only where it brings every fact anyway (this pass has no summaries): then this only records the objects.
+	 * than last run's body reads the same as before (`IrParameterReads`), which takes the changed functions alone. A function's shape
+	 * is worked out from the bodies of the functions it passes parameters on to (`shapeAt`), so when no changed body reads
+	 * otherwise no shape changed. A build that edits a function's body without changing what it reads of its parameters or what it
+	 * passes them to so brings no fact up to date. The run asks with `summariesChanged` set only where it brings every fact anyway
+	 * (this pass has no summaries): then this only records the objects.
 	 */
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
 			signaturesChanged:Bool):Bool {
@@ -234,22 +516,23 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			return false;
 		for (index in 0...now.length) {
 			var before = last[index], after = now[index];
-			if (before != after && (before.name != after.name || !sameText(readShape(before), shapeOf(after.name))))
+			if (before != after
+				&& (before.name != after.name || !IrParameterReads.same(readsOf(before), readsOf(after))))
 				return false;
 		}
 		return true;
 	}
 
-	static function sameText(left:Null<ReadShape>, right:Null<ReadShape>):Bool
-		return left == null ? right == null : right != null && left.text == right.text;
-
 	override public function fact(kind:Int, key:String):Int {
 		return switch kind {
 			case SHAPE:
 				var shape = shapeOf(key), known = memos;
-				shape == null ? 0 : known == null ? 1 : known.stageFacts.intern(shape.text);
+				shape == null ? 0 : known == null ? 1 : known.stageFacts.intern(shapeText(shape));
 			case OBJECT:
 				IrBodyEscapeSroa.replaceableClass(key, objects) ? 1 : 2;
+			case BODY:
+				var fn = functionNamed(key), reads = fn == null ? IrParameterReads.NONE : readsOf(fn), known = memos;
+				reads.arity < 0 ? 0 : known == null ? 1 : known.stageFacts.intern(reads.text());
 			default:
 				throw new InternalError('Unknown fact kind $kind of $STAGE');
 		}
@@ -280,41 +563,97 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		wanted.set(name, true);
 	}
 
-	/** The rewritten functions, then the clones the rewrites asked for, by name. */
+	/**
+	 * The rewritten functions, then the clones the rewrites asked for, by name: with the clones those clones ask for in turn, for
+	 * the calls they pass a parameter taken apart on to (`passOn`), until none asks for another.
+	 */
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
-		var names = [for (name in wanted.keys()) name];
-		if (statsEnabled)
+		var published:Map<String, IrFunction> = [], names:Array<String> = [];
+		while (true) {
+			var pending = [for (name in wanted.keys()) if (!published.exists(name)) name];
+			if (pending.length == 0)
+				break;
+			pending.sort(Reflect.compare);
+			for (name in pending) {
+				published.set(name, publish(name));
+				names.push(name);
+			}
+		}
+		if (statsEnabled) {
+			var passing = 0;
+			for (name in names) {
+				var callee = originalName(name), shape = callee == null ? null : shapeOf(callee);
+				if (shape != null && shape.passesOn(maskOf(name)))
+					passing++;
+			}
 			Sys.stderr()
-				.writeString('IR_FRESH_ARGUMENTS calls=$redirectedCalls functions=$redirectedFunctions clones=${names.length}\n');
+				.writeString('IR_FRESH_ARGUMENTS calls=$redirectedCalls functions=$redirectedFunctions clones=${names.length} passing=$passing\n');
+		}
 		if (names.length == 0)
 			return rewritten;
 		names.sort(Reflect.compare);
 		rewritten = rewritten.copy();
-		for (name in names)
-			rewritten.push(publish(name));
+		for (name in names) {
+			var fn = published.get(name);
+			if (fn != null)
+				rewritten.push(fn);
+		}
 		return rewritten;
 	}
 
 	static inline function cloneName(mask:Int, callee:String):String
 		return PREFIX + mask + ":" + callee;
 
+	/** The mask of the clone `name` (`cloneName`). */
+	static function maskOf(name:String):Int
+		return Std.parseInt(name.substring(PREFIX.length, name.indexOf(":", PREFIX.length))) ?? 0;
+
 	/**
-	 * The clone `name`, derived from its callee's version alone. The object table decides only whether a parameter is in the
-	 * callee's shape at all; the slots of one that is come from the callee's body. A call asks for a clone only of parameters in the
-	 * shape it read (`SHAPE`), so the name's mask and the callee's body fix the clone, and the memo reads no fact: a fact read here
-	 * would be brought up to date, so the shape read again, for every clone on every build.
+	 * The clone `name`, derived from its callee's version, and from the bodies of the functions whose clones it calls when it calls
+	 * any (`BODY`). The object table decides only whether a parameter is in a shape at all; the slots of one that is come from the
+	 * bodies of the function and of those it passes it on to. A call asks for a clone only of parameters in the shape it read
+	 * (`SHAPE`), so the name's mask and the callee's body fix a clone that calls no clone, and its memo reads no fact: a fact read
+	 * here is brought up to date, so worked out again, on every build. One that calls clones passes each the values its function and
+	 * the functions it passes them on to read (`passOn`), so it reads what each of those bodies reads (`readPassedBodies`), which a
+	 * build that changed none of them takes as it was.
 	 */
 	function publish(name:String):IrFunction {
 		var callee = originalName(name), source = callee == null ? null : functionNamed(callee);
 		if (callee == null || source == null)
 			throw new InternalError('$STAGE asked for $name, whose callee is not in the program');
-		var mask = Std.parseInt(name.substring(PREFIX.length, name.indexOf(":", PREFIX.length))) ?? 0;
-		return IrFunctionStages.derived(STAGE, name, this, source.version, memos, scratch.bodyBuilder, _ -> {
+		var mask = maskOf(name);
+		return IrFunctionStages.derived(STAGE, name, this, source.version, memos, scratch.bodyBuilder, reader -> {
 			var shape = shapeOf(callee);
 			if (shape == null)
 				throw new InternalError('$STAGE asked for $name, but $callee reads nothing a clone may take');
-			IrFunction.ofOwnedBody(clone(source.encodedBody(), name, mask, shape));
+			if (shape.passesOn(mask))
+				readPassedBodies(reader, shape, mask, []);
+			IrFunction.ofOwnedBody(clone(source.encodedBody(), name, mask, shape, reader));
 		});
+	}
+
+	/**
+	 * Reads the body fact (`BODY`) of each function `shape`'s function passes a parameter of `mask` on to, and of each function those
+	 * pass it on to in turn: the bodies that fix the values the clones a clone calls take. `read` holds the functions read.
+	 */
+	function readPassedBodies(reader:IrFactReader, shape:ReadShape, mask:Int, read:Map<String, Bool>):Void {
+		for (call in shape.local.calls) {
+			var passed = 0;
+			for (operand in 0...call.arity) {
+				var parameter = call.parameters[operand];
+				if (parameter >= 0 && mask & (1 << parameter) != 0 && shape.of(parameter) != null)
+					passed |= 1 << operand;
+			}
+			if (passed == 0)
+				continue;
+			if (!read.exists(call.callee)) {
+				read.set(call.callee, true);
+				reader.read(BODY, call.callee);
+			}
+			var target = shapeAt(call.callee, shape.budget - 1);
+			if (target != null)
+				readPassedBodies(reader, target, passed, read);
+		}
 	}
 
 	function functionNamed(name:String):Null<IrFunction> {
@@ -325,74 +664,187 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	// What a callee reads.
 
 	/** What the function `name` reads of the parameters a clone may take apart; null when it has none or no clone may be made of it. */
-	function shapeOf(name:String):Null<ReadShape> {
-		if (shapes.exists(name))
-			return shapes.get(name);
-		var fn = functionNamed(name), shape = fn == null ? null : readShape(fn);
-		shapes.set(name, shape);
+	inline function shapeOf(name:String):Null<ReadShape>
+		return shapeAt(name, MaxPassDepth);
+
+	/**
+	 * What the function `name` reads of the parameters a clone may take apart when a parameter may be passed on through at most
+	 * `budget` calls: those its body only reads or passes on (`localOf`) whose every call passes it to a parameter its callee reads
+	 * within `budget - 1`, with what the body reads of each and what those callees read. A parameter read through more calls,
+	 * or around a cycle, is left out, whatever the order the shapes are asked for in: each is a function of the bodies alone. One
+	 * left out at a budget is left out at every smaller one, and one in at a budget has the same slots at every larger one.
+	 */
+	function shapeAt(name:String, budget:Int):Null<ReadShape> {
+		var local = localOf(name);
+		if (local == null)
+			return null;
+		if (local.calls.length == 0)
+			budget = 0;
+		var memo = shapes.get(name);
+		if (memo == null)
+			shapes.set(name, memo = new ShapeMemo());
+		if (memo.known & (1 << budget) != 0)
+			return memo.shapes[budget];
+		var shape = passedShape(local, budget);
+		if (memo.shapes.length <= budget)
+			memo.shapes.resize(budget + 1);
+		memo.shapes[budget] = shape;
+		memo.known |= 1 << budget;
 		return shape;
 	}
 
-	/**
-	 * What `fn` reads of the parameters it only reads (`IrArgEscapeSummary.readOnlyArgMask`), when it is small enough to copy and its
-	 * signature is an ordinary one. A parameter is left out when a value read of it has a type escape SRoA does not keep as a scalar
-	 * (`IrBodyEscapeSroa.supportedFieldType`), or a field its class does not have, or when it reads more than `MaxSlots` values.
-	 */
-	function readShape(fn:IrFunction):Null<ReadShape> {
-		if (StringTools.startsWith(fn.name, PREFIX))
-			return null;
-		for (argument in fn.arguments)
-			if (IrHlFrameStorage.isArea(argument.type) || IrValueLaneReference.isCarrier(argument.type))
-				return null;
-		var body = fn.encodedBody(), mask = IrArgEscapeSummary.readOnlyArgMask(body);
-		if (mask == 0 || body.instructionCount() > MaxInstructions)
-			return null;
+	/** `shapeAt`'s shape of the function whose body reads `local`, at `budget`. */
+	function passedShape(local:LocalShape, budget:Int):Null<ReadShape> {
 		var parameters:Array<ReadSlots> = [];
-		for (index in 0...body.argumentCount())
-			if (mask & (1 << index) != 0) {
-				var slots = readSlots(body, index);
-				if (slots != null)
-					parameters.push(slots);
-			}
-		if (parameters.length == 0)
-			return null;
-		var width = body.argumentCount();
-		for (slots in parameters)
-			width += slots.width() - 1;
-		if (width > MaxArguments)
-			return null;
-		var text = new StringBuf();
-		text.add(body.argumentCount());
-		for (slots in parameters) {
-			text.add("|");
-			text.add(slots.parameter);
-			if (slots.isEnum) {
-				text.add(":e");
-				if (slots.tagType >= 0) {
-					text.add(":tag=");
-					text.add(TypeKey.of(IrTypeIds.type(slots.tagType)).toString());
-				}
-			} else
-				text.add(":o");
-			for (slot in 0...slots.keys.length) {
-				text.add(",");
-				if (slots.isEnum) {
-					text.add(slots.keys[slot]);
-					text.add(".");
-					text.add(slots.fields[slot]);
-				} else
-					text.add(IrSymbol.at(slots.keys[slot]).name);
-				text.add("=");
-				text.add(TypeKey.of(IrTypeIds.type(slots.types[slot])).toString());
+		for (own in local.parameters) {
+			var slots = own.copy();
+			if (passesThrough(local, slots, budget) && slots.keys.length <= MaxSlots) {
+				sortSlots(slots);
+				parameters.push(slots);
 			}
 		}
-		return new ReadShape(body.argumentCount(), parameters, text.toString());
+		return parameters.length == 0 ? null : new ReadShape(local, budget, parameters);
 	}
 
-	/** What `body` reads of its parameter `index`, which it only reads, or null when a clone may not take it apart (`readShape`). */
-	function readSlots(body:IrBody, index:Int):Null<ReadSlots> {
-		var parameter = body.argument(index), className:Null<String> = null, isEnum = false;
-		switch body.valueType(parameter) {
+	/**
+	 * `shape` as text, the value of its fact (`SHAPE`): names and type keys only, so it is the same in every process. It is what a
+	 * call of the function reads to go to a clone: the parameters a clone may take apart, and the values it takes of each.
+	 */
+	static function shapeText(shape:ReadShape):String {
+		var text = new StringBuf();
+		text.add(shape.arity);
+		for (slots in shape.parameters)
+			addSlotsText(text, slots);
+		return text.toString();
+	}
+
+	/**
+	 * Adds to `slots`, which a body reads of its parameter, what each call it passes the parameter to reads of it (`local.calls`);
+	 * false when a call passes it to a callee that does not only read it within `budget - 1` further calls, reads it as another
+	 * kind or type, or reads a field its class does not have, or when the callee's clone could take more than `MaxArguments`
+	 * (`cloneWidth`).
+	 */
+	function passesThrough(local:LocalShape, slots:ReadSlots, budget:Int):Bool {
+		for (call in local.calls) {
+			var checked = false;
+			for (operand in 0...call.arity) {
+				if (call.parameters[operand] != slots.parameter)
+					continue;
+				if (budget == 0 || operand >= IrArgEscapeSummary.MAX_ARGUMENTS)
+					return false;
+				var taken = passedTo(call, operand, budget - 1);
+				if (taken == null || !takeOn(slots, taken) || !checked && cloneWidth(call, budget - 1) > MaxArguments)
+					return false;
+				checked = true;
+				slots.passesOn = true;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * The most arguments the clone `call` goes to in a clone of its caller can take: the callee's own, and for each operand that
+	 * passes on a parameter the caller's clone may take apart, the values its callee reads of it within `budget` calls, or
+	 * `MaxSlots` and a tag when it may read it within a larger one. That bounds every clone a clone of the caller calls, and a
+	 * larger budget never makes it larger, so a parameter a shape takes at a budget it takes at every larger one. An operand whose
+	 * callee's body does not only read or pass on its parameter is never taken apart (`localOf`), so it adds nothing.
+	 */
+	function cloneWidth(call:PassedCall, budget:Int):Int {
+		var width = call.arity, callee = localOf(call.callee);
+		if (callee == null || callee.arity != call.arity)
+			return width;
+		for (operand in 0...call.arity)
+			if (call.parameters[operand] >= 0 && callee.has(operand)) {
+				var taken = passedTo(call, operand, budget);
+				width += taken == null ? MaxSlots : taken.width() - 1;
+			}
+		return width;
+	}
+
+	/** What the callee of `call` reads of its parameter `operand`, through at most `budget` calls; null when it does not only read it. */
+	function passedTo(call:PassedCall, operand:Int, budget:Int):Null<ReadSlots> {
+		var shape = shapeAt(call.callee, budget);
+		return shape == null || shape.arity != call.arity ? null : shape.of(operand);
+	}
+
+	/** Adds what `taken` reads of the parameter passed on to `slots`; false when it reads the value as another kind or type. */
+	function takeOn(slots:ReadSlots, taken:ReadSlots):Bool {
+		if (taken.isEnum != slots.isEnum || slots.isEnum && taken.typeId != slots.typeId)
+			return false;
+		if (taken.tagType >= 0) {
+			if (slots.tagType >= 0 && slots.tagType != taken.tagType)
+				return false;
+			slots.tagType = taken.tagType;
+		}
+		// A callee whose parameter has the parameter's own class read only fields the class has.
+		var className = slots.isEnum || taken.typeId == slots.typeId ? null : switch IrTypeIds.type(slots.typeId) {
+			case Obj(name): name;
+			default: return false;
+		}
+		for (slot in 0...taken.keys.length) {
+			if (className != null && !hasField(className, IrSymbol.at(taken.keys[slot]).name))
+				return false;
+			if (!addSlot(slots, taken.keys[slot], taken.fields[slot], taken.types[slot]))
+				return false;
+		}
+		return true;
+	}
+
+	/** What the function `name`'s body reads of the parameters a clone may take apart (`localShape`), worked out once a run. */
+	function localOf(name:String):Null<LocalShape> {
+		if (locals.exists(name))
+			return locals.get(name);
+		var fn = functionNamed(name), local = fn == null ? null : localShape(readsOf(fn));
+		locals.set(name, local);
+		return local;
+	}
+
+	/** What `fn`'s body reads of its parameters (`parameterReads`): in a session the record its version keeps (`READS`). */
+	function readsOf(fn:IrFunction):IrParameterReads {
+		var session = memos;
+		return session == null || fn.version == 0 ? parameterReads(fn) : READS.of(session).made(fn, parameterReads);
+	}
+
+	/**
+	 * What a function whose body reads `reads` reads of the parameters a clone may take apart itself, and the calls it passes them to.
+	 * A parameter is left out when its class is not one escape SRoA takes apart, a value read of it has a type escape SRoA does not
+	 * keep as a scalar (`IrBodyEscapeSroa.supportedFieldType`), or a field its class does not have, or when it reads more than
+	 * `MaxSlots` values.
+	 */
+	function localShape(reads:IrParameterReads):Null<LocalShape> {
+		var parameters:Array<ReadSlots> = [], entry = 0;
+		while (entry < reads.parameters.length) {
+			var slots = ownSlots(reads, entry);
+			if (slots != null)
+				parameters.push(slots);
+			entry += IrParameterReads.STRIDE;
+		}
+		if (parameters.length == 0)
+			return null;
+		var calls:Array<PassedCall> = [], at = 0;
+		for (callee in reads.callees) {
+			var count = reads.operands[at++], operands:Null<Array<Int>> = null;
+			for (operand in 0...count) {
+				var parameter = reads.operands[at + operand];
+				for (slots in parameters)
+					if (slots.parameter == parameter) {
+						if (operands == null)
+							operands = [for (_ in 0...count) -1];
+						operands[operand] = parameter;
+						break;
+					}
+			}
+			at += count;
+			if (operands != null)
+				calls.push(new PassedCall(callee, operands));
+		}
+		return new LocalShape(reads.arity, parameters, calls);
+	}
+
+	/** The slots of the parameter at `entry` of `reads` (`localShape`), or null when a clone may not take it apart. */
+	function ownSlots(reads:IrParameterReads, entry:Int):Null<ReadSlots> {
+		var typeId = reads.parameters[entry + 1], className:Null<String> = null, isEnum = false;
+		switch IrTypeIds.type(typeId) {
 			case Obj(name):
 				var declared = objects.get(name);
 				if (declared == null || declared.isValue)
@@ -403,37 +855,158 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			default:
 				return null;
 		}
-		var slots = new ReadSlots(index, isEnum);
+		var first = reads.parameters[entry + 3], count = reads.parameters[entry + 4];
+		if (count > MaxSlots)
+			return null;
+		var slots = new ReadSlots(reads.parameters[entry], isEnum, typeId);
+		slots.tagType = reads.parameters[entry + 2];
+		for (read in first...first + count) {
+			var at = read * 3, key = reads.reads[at], type = reads.reads[at + 2];
+			if (!IrBodyEscapeSroa.supportedFieldType(IrTypeIds.type(type), objects)
+				|| className != null && !hasField(className, IrSymbol.at(key).name))
+				return null;
+			slots.keys.push(key);
+			slots.fields.push(reads.reads[at + 1]);
+			slots.types.push(type);
+		}
+		sortSlots(slots);
+		return slots;
+	}
+
+	/**
+	 * What `fn`'s body reads of the object and enum parameters it only reads or passes on (`IrArgEscapeSummary.readOrPassArgMask`),
+	 * and the calls it passes them to (`IrParameterReads`), when it is small enough to copy and its signature is an ordinary one.
+	 * A parameter is left out when the body reads it as a value of another kind, or one of its values as two types.
+	 */
+	static function parameterReads(fn:IrFunction):IrParameterReads {
+		if (StringTools.startsWith(fn.name, PREFIX))
+			return IrParameterReads.NONE;
+		for (argument in fn.arguments)
+			if (IrHlFrameStorage.isArea(argument.type) || IrValueLaneReference.isCarrier(argument.type))
+				return IrParameterReads.NONE;
+		var body = fn.encodedBody(), mask = IrArgEscapeSummary.readOrPassArgMask(body);
+		if (mask == 0 || body.instructionCount() > MaxInstructions)
+			return IrParameterReads.NONE;
+		var reads = new IrParameterReads(body.argumentCount());
+		for (index in 0...body.argumentCount())
+			if (mask & (1 << index) != 0)
+				readParameter(body, index, reads);
+		if (reads.parameters.length == 0)
+			return IrParameterReads.NONE;
+		readCalls(body, reads);
+		return reads;
+	}
+
+	/** Adds what `body` reads itself of its parameter `index` to `reads`, unless it reads it as another kind or a value as two types. */
+	static function readParameter(body:IrBody, index:Int, reads:IrParameterReads):Void {
+		var parameter = body.argument(index), isEnum = false;
+		switch body.valueType(parameter) {
+			case Obj(_):
+			case Enum(_):
+				isEnum = true;
+			default:
+				return;
+		}
+		var first = Std.int(reads.reads.length / 3), tag = -1;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var opcode = body.opcode(row);
 				if ((opcode == IrOpcode.FieldGet || opcode == IrOpcode.EnumIndex || opcode == IrOpcode.EnumField)
 					&& IrArgEscapeSummary.rootOf(body, body.operand(row, 0)) == parameter) {
-					var type = body.valueTypeId(body.output(row));
-					switch opcode {
-						case IrOpcode.EnumIndex:
-							if (slots.tagType >= 0 && slots.tagType != type)
-								return null;
-							slots.tagType = type;
-						case IrOpcode.FieldGet if (!isEnum && className != null):
-							if (!addSlot(slots, body.aux(row), 0, type)
-								|| !hasField(className, IrSymbol.at(body.aux(row)).name))
-								return null;
-						case IrOpcode.EnumField if (isEnum):
-							if (!addSlot(slots, body.auxInt(row, 0), body.auxInt(row, 1), type))
-								return null;
-						default:
-							return null;
+					var type = body.valueTypeId(body.output(row)), kept = switch opcode {
+						case IrOpcode.EnumIndex if (isEnum):
+							var same = tag < 0 || tag == type;
+							tag = type;
+							same;
+						case IrOpcode.FieldGet if (!isEnum): addRead(reads, first, body.aux(row), 0, type);
+						case IrOpcode.EnumField if (isEnum): addRead(reads, first, body.auxInt(row, 0),
+							body.auxInt(row, 1),
+							type);
+						default: false;
+					}
+					if (!kept) {
+						reads.reads.truncate(first * 3);
+						return;
 					}
 				}
 				row = body.nextRow(row);
 			}
 		}
-		if (slots.keys.length > MaxSlots)
-			return null;
-		sortSlots(slots);
-		return slots;
+		for (value in [index, body.valueTypeId(parameter), tag, first, Std.int(reads.reads.length / 3) - first])
+			reads.parameters.push(value);
+	}
+
+	/** Adds the read of `key` and `field` as `type` to the reads of `reads` from `first`; false when it is read as another type too. */
+	static function addRead(reads:IrParameterReads, first:Int, key:Int, field:Int, type:Int):Bool {
+		var at = first * 3;
+		while (at < reads.reads.length) {
+			if (reads.reads[at] == key && reads.reads[at + 1] == field)
+				return reads.reads[at + 2] == type;
+			at += 3;
+		}
+		reads.reads.push(key);
+		reads.reads.push(field);
+		reads.reads.push(type);
+		return true;
+	}
+
+	/** Adds to `reads` the direct calls of `body` that pass on one of its parameters, in row order. */
+	static function readCalls(body:IrBody, reads:IrParameterReads):Void {
+		var receiverCheck = IrReceiverCheck.symbol();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row);
+				if (IrArgEscapeSummary.passesOn(body, row, opcode, receiverCheck)) {
+					var count = body.operandCount(row), start = reads.operands.length, passes = false;
+					reads.operands.push(count);
+					for (index in 0...count) {
+						var root = IrArgEscapeSummary.rootOf(body, body.operand(row, index)), parameter = -1, entry = 0;
+						while (entry < reads.parameters.length) {
+							if (body.argument(reads.parameters[entry]) == root) {
+								parameter = reads.parameters[entry];
+								passes = true;
+								break;
+							}
+							entry += IrParameterReads.STRIDE;
+						}
+						reads.operands.push(parameter);
+					}
+					if (passes)
+						reads.callees.push(body.symbol(row).name);
+					else
+						reads.operands.truncate(start);
+				}
+				row = body.nextRow(row);
+			}
+		}
+	}
+
+	/** Adds `slots` to a shape's text: its parameter, kind, tag and slots, by names and type keys. */
+	static function addSlotsText(text:StringBuf, slots:ReadSlots):Void {
+		text.add("|");
+		text.add(slots.parameter);
+		if (slots.isEnum) {
+			text.add(":e=");
+			text.add(TypeKey.of(IrTypeIds.type(slots.typeId)).toString());
+			if (slots.tagType >= 0) {
+				text.add(":tag=");
+				text.add(TypeKey.of(IrTypeIds.type(slots.tagType)).toString());
+			}
+		} else
+			text.add(":o");
+		for (slot in 0...slots.keys.length) {
+			text.add(",");
+			if (slots.isEnum) {
+				text.add(slots.keys[slot]);
+				text.add(".");
+				text.add(slots.fields[slot]);
+			} else
+				text.add(IrSymbol.at(slots.keys[slot]).name);
+			text.add("=");
+			text.add(TypeKey.of(IrTypeIds.type(slots.types[slot])).toString());
+		}
 	}
 
 	/** Adds the slot of `key` and `field` read as `type` to `slots`; false when it is read as another type too or `type` is not kept as a scalar. */
@@ -590,10 +1163,15 @@ class IrFreshArgumentClones extends IrFunctionPass {
 
 	/**
 	 * Rejects each allocation (`states`) the call at `row` of `body` passes that its callee does not only read, or reads as another
-	 * kind (an enum for an object), or past `IrArgEscapeSummary.MAX_ARGUMENTS`.
+	 * kind (an enum for an object), or past `IrArgEscapeSummary.MAX_ARGUMENTS`, or past `MaxArguments` arguments of the clone, in
+	 * operand order.
 	 */
 	function checkCall(body:IrBody, row:Int, reader:IrFactReader, states:Array<Int>):Void {
-		var shape:Null<ReadShape> = null, read = false, count = body.operandCount(row), limit = states.length;
+		var shape:Null<ReadShape> = null,
+			read = false,
+			count = body.operandCount(row),
+			limit = states.length,
+			width = count;
 		for (index in 0...count) {
 			var root:Int = IrArgEscapeSummary.rootOf(body, body.operand(row, index));
 			if (root < 0 || root >= limit || states[root] != PASSED)
@@ -607,8 +1185,11 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			var slots = shape == null || shape.arity != count
 				|| index >= IrArgEscapeSummary.MAX_ARGUMENTS ? null : shape.of(index);
 			if (slots == null
-				|| slots.isEnum != (body.opcode(body.definingRow(IrValueId.of(root))) == IrOpcode.MakeEnum))
+				|| slots.isEnum != (body.opcode(body.definingRow(IrValueId.of(root))) == IrOpcode.MakeEnum)
+				|| width + slots.width() - 1 > MaxArguments)
 				states[root] = REJECTED;
+			else
+				width += slots.width() - 1;
 		}
 	}
 
@@ -686,9 +1267,10 @@ class IrFreshArgumentClones extends IrFunctionPass {
 
 	/**
 	 * The clone `name` of `source`, whose shape is `shape`: each parameter of `mask` becomes the values `shape` says it reads, each
-	 * read of it the argument for that value, each comparison of it with null false; its receiver checks and casts go.
+	 * read of it the argument for that value, each comparison of it with null false; its receiver checks and casts go, and each
+	 * call that passes it on becomes a call of the callee's clone (`passOn`), which `reader` asks for.
 	 */
-	function clone(source:IrBody, name:String, mask:Int, shape:ReadShape):IrBody {
+	function clone(source:IrBody, name:String, mask:Int, shape:ReadShape, reader:IrFactReader):IrBody {
 		var builder = scratch.bodyBuilder, next = source.valueLimit();
 		builder.startFrom(source);
 		builder.clearArguments();
@@ -723,11 +1305,21 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			slotValues.set(argument, values);
 		}
 		// The rows that read a taken parameter, decided before any is copied: a phi may read a value defined later in block order.
-		var dropped:Map<Int, Bool> = [], falses:Map<Int, Bool> = [];
+		var dropped:Map<Int, Bool> = [],
+			falses:Map<Int, Bool> = [],
+			passes:Map<Int, Bool> = [],
+			receiverCheck = IrReceiverCheck.symbol();
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {
 				var opcode = source.opcode(row);
+				if (IrArgEscapeSummary.passesOn(source, row, opcode, receiverCheck)) {
+					for (index in 0...source.operandCount(row))
+						if (taken.exists(IrArgEscapeSummary.rootOf(source, source.operand(row, index))))
+							passes.set(row, true);
+					row = source.nextRow(row);
+					continue;
+				}
 				for (index in 0...source.operandCount(row)) {
 					var root:Int = IrArgEscapeSummary.rootOf(source, source.operand(row, index));
 					var slots = taken.get(root);
@@ -739,7 +1331,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 							slots.slot(source.auxInt(row, 0), source.auxInt(row, 1)));
 						case IrOpcode.EnumIndex: tags.get(root) ?? -1;
 						case IrOpcode.Equal, IrOpcode.Upcast, IrOpcode.ExactCast: 0;
-						case IrOpcode.Call if (source.aux(row) == IrReceiverCheck.symbol()): 0;
+						case IrOpcode.Call if (source.aux(row) == receiverCheck): 0;
 						default: -1;
 					}
 					if (read < 0)
@@ -763,6 +1355,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			while (row >= 0) {
 				if (falses.exists(row))
 					builder.row(IrOpcode.ConstBool, source.output(row), 0, source.position(row));
+				else if (passes.exists(row))
+					passOn(source, row, substitution, taken, slotValues, tags, reader);
 				else if (!dropped.exists(row))
 					builder.copyRow(source, row, substitution);
 				row = source.nextRow(row);
@@ -776,5 +1370,40 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			builder.copyBinding(source, index, IrValueId.of(replaced));
 		}
 		return builder.finishAs(name, ScalarArguments, source.result, false, Reachable);
+	}
+
+	/**
+	 * Copies the call at `row` of `source`, which passes on a parameter the clone takes apart (`taken`), as a call of its callee's
+	 * clone of the operands that are such parameters: each passes the values that clone takes of it, of the ones the clone being
+	 * made takes (`slotValues`, `tags`), which hold all of them (`passesThrough`). `reader` asks for the callee's clone.
+	 */
+	function passOn(source:IrBody, row:Int, substitution:Array<Int>, taken:Map<Int, ReadSlots>,
+			slotValues:Map<Int, Array<Int>>, tags:Map<Int, Int>, reader:IrFactReader):Void {
+		var builder = scratch.bodyBuilder, callee = source.symbol(row).name, target = shapeOf(callee), mask = 0;
+		for (index in 0...source.operandCount(row)) {
+			var value:Int = source.operand(row, index),
+				root:Int = IrArgEscapeSummary.rootOf(source, IrValueId.of(value)),
+				slots = taken.get(root);
+			if (slots == null) {
+				builder.operandId(IrValueId.of(value < substitution.length
+					&& substitution[value] >= 0 ? substitution[value] : value));
+				continue;
+			}
+			var into = target == null ? null : target.of(index);
+			if (into == null)
+				throw new InternalError('$STAGE: ${source.name} passes a parameter it takes apart to $callee, which does not only read it');
+			mask |= 1 << index;
+			if (into.tagType >= 0)
+				builder.operandId(IrValueId.of(tags.get(root) ?? -1));
+			for (slot in 0...into.keys.length) {
+				var passed = slotValue(slotValues, root, slots.slot(into.keys[slot], into.fields[slot]));
+				if (passed < 0)
+					throw new InternalError('$STAGE: ${source.name} takes no value $callee reads of a parameter it passes on');
+				builder.operandId(IrValueId.of(passed));
+			}
+		}
+		var clone = cloneName(mask, callee);
+		reader.request(CLONE, Void, clone);
+		builder.row(IrOpcode.Call, source.output(row), builder.symbolId(clone), source.position(row));
 	}
 }

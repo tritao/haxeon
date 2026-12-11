@@ -951,6 +951,21 @@ class HlLower {
 			if (keptDeclarations != null && extended == null)
 				throw new InternalError('--check-reuse: the declarations read the same as the last build\'s, but their tables differ');
 		}
+		// Direction A of lazy `$shared` globals: after `lowerDeclarations` / `shareFrom` settle metadata indices,
+		// re-intern lazy `$shared` globals imported by clean skipped sections so a dirty `$shared` never drops them.
+		if (activePlan != null && activePlan.dirtyCount > 0) {
+			var storedSections = activePlan.manifest.sections;
+			for (id in 0...storedSections.length) {
+				var sec = storedSections[id];
+				if (!activePlan.dirtySections[id] && sec.path != compiler.backend.hl.HlSectionWriter.SHARED_SECTION)
+					for (globalName in sec.sharedGlobals) {
+						var lazyType = HlLoweringDecisions.lazySharedGlobalType(globalName);
+						if (lazyType != null)
+							symbols.internGlobal(globalName, lazyType);
+					}
+			}
+		}
+		var globalsBeforeLowering = symbols.globalCount;
 		var metadataDoneAt = Sys.time() * 1000.0;
 		PeakProbe.mark("lower-metadata-done");
 		var allocationAfterMetadata = AllocationMeter.sample();
@@ -1140,6 +1155,48 @@ class HlLower {
 					}
 				}
 			}
+		// Direction B of lazy `$shared` globals: if dirty sections introduced a brand-new lazy `$shared` global
+		// while `$shared` itself was clean (or absent from the stored manifest), promote `$shared` to dirty and lower
+		// its functions in-place (or abandon `manifestPlan` if the stored manifest had no `$shared` section at all).
+		if (activePlan != null && activePlan.dirtyCount > 0 && symbols.globalCount > globalsBeforeLowering) {
+			var sharedId = -1;
+			for (id in 0...activePlan.manifest.sections.length)
+				if (activePlan.manifest.sections[id].path == compiler.backend.hl.HlSectionWriter.SHARED_SECTION) {
+					sharedId = id;
+					break;
+				}
+			if (sharedId < 0) {
+				if (symbols.hasNewGlobal(globalsBeforeLowering,
+					name -> HlLoweringDecisions.lazySharedGlobalType(name) != null)) {
+					manifestPlan = null;
+					activePlan = null;
+					for (position in 0...program.functions.length)
+						if (code.functions[position] == SKIPPED_FUNCTION)
+							if (lowerSkippedManifestFunctionInPlace(position, program.functions[position], memos,
+								current, serial, extendedSerial, changed, relocated, relocatedTypes, relocatedMoves))
+								retyped = true;
+				}
+			} else if (!activePlan.dirtySections[sharedId]) {
+				var prevShared = activePlan.manifest.sections[sharedId].sharedGlobals;
+				var needsSharedReencode = symbols.hasNewGlobal(globalsBeforeLowering, name -> {
+					if (HlLoweringDecisions.lazySharedGlobalType(name) == null)
+						return false;
+					for (known in prevShared)
+						if (known == name)
+							return false;
+					return true;
+				});
+				if (needsSharedReencode) {
+					activePlan.dirtySections[sharedId] = true;
+					for (position in activePlan.manifest.sections[sharedId].ownedFunctions) {
+						activePlan.dirtyPositions.push(position);
+						if (lowerSkippedManifestFunctionInPlace(position, program.functions[position], memos, current,
+							serial, extendedSerial, changed, relocated, relocatedTypes, relocatedMoves))
+							retyped = true;
+					}
+				}
+			}
+		}
 		if (skippedKept.length > 0) {
 			// Once per process, a few names: a test driver reads a child's stderr after it exits, and a line per build fills the pipe.
 			skippedKeptTotal += skippedKept.length;
@@ -2194,6 +2251,94 @@ class HlLower {
 		instructions.emit(HlOp.GlobalSet, global, cached);
 		instructions.emit(HlOp.Label, ready);
 		instructions.emit(HlOp.UnsafeCast, destination, cached);
+	}
+
+	/**
+	 * Lowers or relocates a single function at `position` that was initially skipped by `manifestPlan` (e.g. when
+	 * `$shared` becomes dirty after dirty sections introduce a brand-new lazy `$shared` global).
+	 */
+	function lowerSkippedManifestFunctionInPlace(position:Int, fn:IrFunction,
+			memos:Null<compiler.backend.hl.incremental.HlFunctionQueries>,
+			current:Null<compiler.backend.hl.incremental.HlRequestAnswers>, serial:Int, extendedSerial:Int,
+			changed:Null<Array<Int>>, relocated:Array<compiler.backend.hl.incremental.HlLoweredFunction>,
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
+		var retyped = false;
+		var slot = memos == null ? -1 : memos.lowered.slotFor(fn.symbol.functionKey()),
+			entry = memos == null ? null : memos.loweredFor(slot, fn);
+		if (entry != null && memos != null && current != null) {
+			var relocation = compiler.backend.hl.incremental.HlLink.relocate(entry, current, remap);
+			if (relocation != compiler.backend.hl.incremental.HlLink.STALE) {
+				var moves = relocation == compiler.backend.hl.incremental.HlLink.MOVES,
+					type = moves ? remap.get(compiler.backend.hl.incremental.HlRequestKeys.TYPES, entry.fn.type) : entry.fn.type;
+				if (changed != null) {
+					changed.push(position);
+					retyped = true;
+				}
+				memos.relocated(slot, serial, type, moves);
+				code.functions[position] = entry.fn;
+				relocated[position] = entry;
+				relocatedTypes[position] = type;
+				relocatedMoves[position] = moves;
+				if (moves)
+					movedFunctions++;
+				return retyped;
+			}
+		}
+		if (reusedFunctions > 0)
+			reusedFunctions--;
+		try {
+			if (relocatable) {
+				recordedKeys = [];
+				recordedAnswers = [];
+				requestKeys.startFunction();
+				if (memos != null)
+					memos.lowered.begin(memos.database, slot);
+				view.beginFunction();
+			}
+			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
+			var sole = consumed;
+			if (sole != null && sole.get(own) == true) {
+				this.body = null;
+				if (source != own)
+					source.release();
+				own.release();
+			}
+			if (relocatable) {
+				var keys = recordedKeys;
+				if (keys == null)
+					throw new InternalError("HashLink lowering: a function's requests were not recorded");
+				var fresh = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys,
+					recordedAnswers);
+				view.endFunction();
+				recordedKeys = null;
+				if (checkingLinks)
+					verifyAnswers(fresh);
+				if (memos != null) {
+					memos.keepLowered(slot, fresh);
+					if (changed != null) {
+						changed.push(position);
+						if (!memos.relocatedInto(slot, extendedSerial) || memos.relocatedType(slot) != lowered.type)
+							retyped = true;
+					}
+					memos.relocated(slot, serial, lowered.type, false);
+				}
+				code.functions[position] = lowered;
+				relocated[position] = fresh;
+				relocatedTypes[position] = lowered.type;
+				relocatedMoves[position] = false;
+			} else {
+				code.functions[position] = lowered;
+				if (sectioned)
+					relocated[position] = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, null, lowered,
+						EMPTY_INTS, EMPTY_INTS);
+			}
+		} catch (error:InternalError) {
+			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
+				error.span, error);
+		} catch (missing:HlMissingEntity) {
+			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${missing.message}');
+		}
+		return retyped;
 	}
 
 	/** The row a lowering error was raised in, with its opcode and output type, as text to put after the function's name. */

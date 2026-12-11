@@ -101,6 +101,35 @@ class Collector {
 		#end
 	}
 
+	/** Applies a high-level garbage collector tuning preset (`std.memory.Collector.setMode`). */
+	public static function setMode(mode:CollectorMode):Void {
+		#if haxeon
+		std.memory.Collector.setMode(mode);
+		#elseif hl
+		switch mode {
+			case Throughput:
+				Natives.setConcurrentMark(false);
+				Natives.setMinTrigger(384.0 * 1024.0 * 1024.0);
+				Natives.setLiveRatio(0.0);
+				Natives.setEvacuation(true);
+				Natives.setEvacuationBudget(0.20);
+				Natives.setEvacuationSparsity(0.25);
+			case Interactive:
+				Natives.setEvacuation(false);
+				Natives.setMinTrigger(32.0 * 1024.0 * 1024.0);
+				Natives.setLiveRatio(0.75);
+				Natives.setConcurrentMark(true);
+			case LowMemory:
+				Natives.setConcurrentMark(false);
+				Natives.setMinTrigger(32.0 * 1024.0 * 1024.0);
+				Natives.setLiveRatio(0.50);
+				Natives.setEvacuation(true);
+				Natives.setEvacuationBudget(0.30);
+				Natives.setEvacuationSparsity(0.15);
+		}
+		#end
+	}
+
 	/** Bytes allocated since the process started. */
 	public static function allocatedBytes():Float {
 		#if haxeon

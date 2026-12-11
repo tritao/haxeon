@@ -148,6 +148,7 @@ typedef SemanticAssemblyResult = {
 
 	final ?materializeName:(SemanticProgram, String) -> Void;
 	final ?materializeAll:SemanticProgram->Void;
+	final ?materializeProgram:() -> AstProgram;
 	final selected:Map<String, Bool>;
 
 	/**
@@ -534,6 +535,63 @@ class SemanticAssembly {
 		// restored prints and unchanged static extensions.
 		var stayLazy = lazyActive && !missingBeforePrints && facts.declarationsChangedAt < facts.revision
 			&& !reachMayDrop;
+		if (stayLazy && lowers) {
+			var anyEagerStaticInit = false,
+				dynamicMethodCount = 0;
+			for (name in names) {
+				var state = modules.get(name);
+				if (state == null)
+					continue;
+				if (state.units.anyPending()) {
+					stayLazy = false;
+					break;
+				}
+				var keptDecls = state.lastGoodRevision == state.revision ? state.typedDeclarations : null;
+				if (keptDecls != null) {
+					if (compiler.compilation.FrontendTypingPhase.hasMissingBootIr(context.state, keptDecls.classes)) {
+						stayLazy = false;
+						break;
+					}
+					dynamicMethodCount += compiler.compilation.FrontendTypingPhase.countDynamicMethods(keptDecls.classes);
+				} else if (!lazySet.exists(name) && !anyEagerStaticInit) {
+					if (state.typedDeclarations != null
+						&& compiler.compilation.FrontendTypingPhase.hasAnyStaticInitializer(state.typedDeclarations.classes))
+						anyEagerStaticInit = true;
+					else if (state.canonicalClasses != null)
+						for (cls in state.canonicalClasses) {
+							for (field in cls.fields)
+								if (field.isStatic && !field.isInline && field.initializer != null) {
+									anyEagerStaticInit = true;
+									break;
+								}
+							if (!anyEagerStaticInit)
+								for (method in cls.methods)
+									if (method.isStatic && method.isDynamic == true) {
+										anyEagerStaticInit = true;
+										break;
+									}
+							if (anyEagerStaticInit)
+								break;
+						}
+				}
+			}
+			if (stayLazy && dynamicMethodCount > 0
+				&& compiler.compilation.FrontendTypingPhase.hasMissingDynamicMethodCount(context.state,
+					dynamicMethodCount))
+				stayLazy = false;
+			if (stayLazy && anyEagerStaticInit)
+				for (name in names)
+					if (lazySet.exists(name)) {
+						var state = modules.get(name);
+						var decls = state != null && state.lastGoodRevision == state.revision
+							? state.typedDeclarations : null;
+						if (decls != null
+							&& compiler.compilation.FrontendTypingPhase.hasStrippedStaticInitializers(decls.classes)) {
+							stayLazy = false;
+							break;
+						}
+					}
+		}
 		if (stayLazy)
 			for (name in names)
 				if (!lazySet.exists(name)) {
@@ -1253,10 +1311,22 @@ class SemanticAssembly {
 		}
 		function typedBody(name:String):Bool {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-			return state != null && state.units.typedBody(name);
+			if (state == null || !state.units.typedBody(name))
+				return false;
+			return !(lowers && state.units.irPending(name) && !state.units.hasTyped(name));
 		}
 		var retainScanned = context.options.keepSession || context.options.checkReuse;
-		var settledWarm = canReuseSnap && prevSnap != null && !initialBuild && prevSnap.demandRoots == demandRoots;
+		var hasPendingIr = false;
+		if (lowers)
+			for (moduleName in names) {
+				var state = modules.get(moduleName);
+				if (state != null && state.units.anyPending()) {
+					hasPendingIr = true;
+					break;
+				}
+			}
+		var settledWarm = canReuseSnap && prevSnap != null && !initialBuild && !hasPendingIr
+			&& prevSnap.demandRoots == demandRoots;
 		var changedKept = [for (name in invalid.keys()) if (kept(name)) name],
 			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
 				programNames,
@@ -1287,72 +1357,76 @@ class SemanticAssembly {
 				invalid,
 				invalidModules, true,
 				walk.scanned.copy()).reached;
+		function rebuildEagerProgram():AstProgram {
+			materializeAllEager();
+			stayLazy = false;
+			collectContributions();
+			canonicalGeneratedByModule = [];
+			for (module => lambdaNames in generatedByModule) {
+				var list:Array<String> = [];
+				for (lambdaName in lambdaNames.keys()) {
+					owners.set(lambdaName, module);
+					list.push(lambdaName);
+				}
+				canonicalGeneratedByModule.set(module, list);
+			}
+			derived = [];
+			derivedClasses = [];
+			derivedMethodsByClass = [];
+			derivedByModule = [];
+			derivedStart = functions.length;
+			for (constructor in ImplicitConstructors.add(classes)) {
+				var qualified = constructor.owner + ".new";
+				derivedClasses.set(constructor.owner, constructor.declaration);
+				functions.push(AstFunctions.withName(constructor.method, qualified));
+				derived.push(qualified);
+				recordDerived(constructor.owner, constructor.method, qualified, owners.get(qualified));
+			}
+			for (accessor in InterfaceFieldAccessors.add(classes, interfaces)) {
+				var qualified = accessor.owner + "." + accessor.method.name;
+				var ownerMod = owners.get(accessor.owner + ".new");
+				derivedClasses.set(accessor.owner, accessor.declaration);
+				functions.push(AstFunctions.withName(accessor.method, qualified));
+				owners.set(qualified, ownerMod);
+				derived.push(qualified);
+				recordDerived(accessor.owner, accessor.method, qualified, ownerMod);
+			}
+			defaultCopies = [];
+			for (copy in InterfaceDefaults.add(classes, interfaces)) {
+				var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
+				if (source != null)
+					defaultCopies.set(qualified, source.owner + "." + copy.method.name);
+				var ownerMod = owners.get(copy.owner + ".new");
+				derivedClasses.set(copy.owner, copy.declaration);
+				functions.push(AstFunctions.withName(copy.method, qualified));
+				owners.set(qualified, ownerMod);
+				derived.push(qualified);
+				recordDerived(copy.owner, copy.method, qualified, ownerMod);
+			}
+			defaultUnits = [];
+			for (declaration in interfaces)
+				for (method in declaration.methods)
+					if (method.isDefault == true)
+						defaultUnits.set(declaration.name + "." + method.name,
+							interfaceModules.get(declaration.name));
+			indexClassMetadata();
+			purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
+			canonicalProgram = {
+				packageName: null,
+				imports: [],
+				aliases: typeAliases,
+				enums: enums,
+				abstracts: abstracts,
+				interfaces: interfaces,
+				classes: classes,
+				functions: programFunctions
+			};
+			return canonicalProgram;
+		}
 		if (reachMayDrop) {
 			if (stayLazy) {
 				// The edited body dropped a reference, so whole-program reachability + sweep needs all modules.
-				materializeAllEager();
-				stayLazy = false;
-				collectContributions();
-				canonicalGeneratedByModule = [];
-				for (module => lambdaNames in generatedByModule) {
-					var list:Array<String> = [];
-					for (lambdaName in lambdaNames.keys()) {
-						owners.set(lambdaName, module);
-						list.push(lambdaName);
-					}
-					canonicalGeneratedByModule.set(module, list);
-				}
-				derived = [];
-				derivedClasses = [];
-				derivedMethodsByClass = [];
-				derivedByModule = [];
-				derivedStart = functions.length;
-				for (constructor in ImplicitConstructors.add(classes)) {
-					var qualified = constructor.owner + ".new";
-					derivedClasses.set(constructor.owner, constructor.declaration);
-					functions.push(AstFunctions.withName(constructor.method, qualified));
-					derived.push(qualified);
-					recordDerived(constructor.owner, constructor.method, qualified, owners.get(qualified));
-				}
-				for (accessor in InterfaceFieldAccessors.add(classes, interfaces)) {
-					var qualified = accessor.owner + "." + accessor.method.name;
-					var ownerMod = owners.get(accessor.owner + ".new");
-					derivedClasses.set(accessor.owner, accessor.declaration);
-					functions.push(AstFunctions.withName(accessor.method, qualified));
-					owners.set(qualified, ownerMod);
-					derived.push(qualified);
-					recordDerived(accessor.owner, accessor.method, qualified, ownerMod);
-				}
-				defaultCopies = [];
-				for (copy in InterfaceDefaults.add(classes, interfaces)) {
-					var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
-					if (source != null)
-						defaultCopies.set(qualified, source.owner + "." + copy.method.name);
-					var ownerMod = owners.get(copy.owner + ".new");
-					derivedClasses.set(copy.owner, copy.declaration);
-					functions.push(AstFunctions.withName(copy.method, qualified));
-					owners.set(qualified, ownerMod);
-					derived.push(qualified);
-					recordDerived(copy.owner, copy.method, qualified, ownerMod);
-				}
-				defaultUnits = [];
-				for (declaration in interfaces)
-					for (method in declaration.methods)
-						if (method.isDefault == true)
-							defaultUnits.set(declaration.name + "." + method.name,
-								interfaceModules.get(declaration.name));
-				indexClassMetadata();
-				purity.update(modules, names, derivedClasses, derived, owners, context.options.keepSession);
-				canonicalProgram = {
-					packageName: null,
-					imports: [],
-					aliases: typeAliases,
-					enums: enums,
-					abstracts: abstracts,
-					interfaces: interfaces,
-					classes: classes,
-					functions: programFunctions
-				};
+				rebuildEagerProgram();
 			}
 			walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
 				programNames,
@@ -1611,7 +1685,35 @@ class SemanticAssembly {
 		} else
 			session.assemblySnapshot = null;
 		var invalidatedAt = Sys.time() * 1000.0;
-		return {
+		var result:Null<SemanticAssemblyResult> = null;
+		var materializeProgramFn:Null<() -> AstProgram> = !stayLazy ? null : () -> {
+			var fullProgram = rebuildEagerProgram();
+			if (result != null) {
+				result.canonicalProgram = fullProgram;
+				result.functions = functions;
+				while (result.derived.length > 0)
+					result.derived.pop();
+				for (d in derived)
+					result.derived.push(d);
+				result.owners.clear();
+				for (k => v in owners)
+					result.owners.set(k, v);
+				result.generatedByModule.clear();
+				for (k => v in generatedByModule)
+					result.generatedByModule.set(k, v);
+				result.defaultCopies.clear();
+				for (k => v in defaultCopies)
+					result.defaultCopies.set(k, v);
+				result.defaultUnits.clear();
+				for (k => v in defaultUnits)
+					result.defaultUnits.set(k, v);
+				result.interfaceModules.clear();
+				for (k => v in interfaceModules)
+					result.interfaceModules.set(k, v);
+			}
+			return fullProgram;
+		};
+		result = {
 			canonicalProgram: canonicalProgram,
 			functions: functions,
 			derived: derived,
@@ -1628,6 +1730,7 @@ class SemanticAssembly {
 			lazyRestart: stayLazy,
 			materializeName: materializeNameFn,
 			materializeAll: materializeAllFn,
+			materializeProgram: materializeProgramFn,
 			selected: selected,
 			wholeReach: wholeReach,
 			checkedReach: checkedReach,
@@ -1647,6 +1750,7 @@ class SemanticAssembly {
 			invalidationMs: invalidatedAt - canonicalizedAt,
 			allocatedBytes: Collector.allocatedBytes() - allocatedAtStart
 		};
+		return result;
 	}
 
 	static function aliasUniverseDigest(universe:String):String {

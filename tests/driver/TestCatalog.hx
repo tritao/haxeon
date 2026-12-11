@@ -609,6 +609,8 @@ class TestCatalog {
 				"a nullable comparison's jumps take the moves on their edges"),
 			testMainCase("runtime", "jit-switch-table-edge", "JitSwitchTableEdgeMain", 0,
 				"a switch's jump table takes the moves on the edge to each target"),
+			testMainCase("runtime", "jit-dynamic-cast-edge", "JitDynamicCastEdgeMain", 0,
+				"a cast from Dynamic gives what the class's __cast returns"),
 			testMainCase("runtime", "nominal-interface-patch", "NominalInterfacePatchMain", 0,
 				"declared interfaces survive live patches and module reloads"),
 			testMainCase("runtime", "typed-interface-patch", "TypedInterfacePatchMain", 0,

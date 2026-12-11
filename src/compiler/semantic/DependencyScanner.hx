@@ -17,11 +17,6 @@ class DependencyScanner {
 			?typeParameters:Array<String>):Void {
 		if (body.isEmpty())
 			return;
-		if (!body.isColumnar) {
-			for (statement in body.statements)
-				scanStatement(statement, dependencies, typeParameters);
-			return;
-		}
 		scanColumnarBlock(body, body.rootStart, body.rootCount, dependencies, typeParameters);
 	}
 

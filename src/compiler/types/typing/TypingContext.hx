@@ -192,8 +192,9 @@ class TypingContext {
 	public var flowScope:Null<compiler.types.analysis.Scope> = null;
 
 	/**
-	 * The result the body's `return`s give, as its statements are typed against it (`typeStatements`), so a block or `try`
-	 * inside an expression returns the same: null while a lambda's result is inferred from its returns (`inferredResult`).
+	 * The result the body's `return`s give, as its statements are typed against it (`BodyTyper.typeColumnarBlock`), so a
+	 * block or `try` inside an expression returns the same: null while a lambda's result is inferred from its returns
+	 * (`inferredResult`).
 	 */
 	public var expectedReturnType:Null<CompilerType> = TVoid;
 	public var inferredResult:Null<CompilerType>;

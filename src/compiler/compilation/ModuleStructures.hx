@@ -96,8 +96,8 @@ class ModuleStructures {
 	static function exists(state:ModuleState, unit:String, owners:Map<String, String>):Bool
 		return declared(state, unit, owners) || state.units.hasTyped(unit);
 
-
-	static function declared(state:ModuleState, unit:String, owners:Map<String, String>):Bool {
+	/** Whether `state` declares `unit`: a function the program owns, or the initializer of a field one of its classes declares. */
+	public static function declared(state:ModuleState, unit:String, owners:Map<String, String>):Bool {
 		if (owners.exists(unit))
 			return true;
 		var owner = InitializerUnit.ownerClass(unit), field = InitializerUnit.field(unit);

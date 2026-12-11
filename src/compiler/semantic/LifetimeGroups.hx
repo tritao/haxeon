@@ -62,6 +62,16 @@ class LifetimeGroups {
 		return groups;
 	}
 
+	/**
+	 * `groups` as a key, the same for the same groups whatever their order: a backend writes them beside the IR, so a module made
+	 * for other groups is not one to reuse (`BackendSession.environmentKey`).
+	 */
+	public static function key(groups:Map<String, String>):String {
+		var pairs = [for (name => group in groups) name + "=" + group];
+		pairs.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
+		return pairs.join(";");
+	}
+
 	/** The group of type `name`, a specialization of a generic class taking its declaration's, or null for none. */
 	public static function groupOf(groups:Map<String, String>, name:String):Null<String> {
 		var group = groups.get(name);

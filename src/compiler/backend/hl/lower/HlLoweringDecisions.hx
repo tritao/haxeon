@@ -260,6 +260,19 @@ class HlLoweringDecisions {
 	/** The runtime native giving the element type of storage that holds arrays of an element type (`arrays.c`). */
 	public static inline final ARRAY_TYPE_OF = "__array_type_of";
 
+	/**
+	 * The `IrType` of a lazy `$shared` global created inside function lowering (`HlLower.internGlobalSlot`), or null for
+	 * declared globals, type-owned globals, and section-local method slots.
+	 */
+	public static function lazySharedGlobalType(name:String):Null<IrType> {
+		if (StringTools.startsWith(name, ARRAY_TYPE_OF + ":")
+			|| StringTools.startsWith(name, "__array_element_type_")
+			|| name == VALUE_ARRAY_HEADER_TYPE
+			|| name == VALUE_ARRAY_FORWARD_TYPE)
+			return IrType.TypeRef;
+		return null;
+	}
+
 	/** The runtime's type of a value array header, which a forwarding header does not have (`value_arrays.c`). */
 	public static inline final VALUE_ARRAY_HEADER_TYPE = "__value_array_header_type";
 
