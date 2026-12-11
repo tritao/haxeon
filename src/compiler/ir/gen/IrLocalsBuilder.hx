@@ -845,7 +845,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 
 	function temporary(type:IrType):IrValue {
 		var id = variables.nextValue++;
-		return new IrValue(id, scratch.valueName(id), type);
+		return new IrValue(id, "", type);
 	}
 
 	/**
@@ -957,7 +957,6 @@ class IrBuilderScratch {
 	public final incomplete:Array<IrPendingPhi> = [];
 	final phiPool:Array<IrPendingPhi> = [];
 	var phiPoolUsed = 0;
-	final valueNames:Array<String> = [];
 
 	/** Where the generator's builder writes a function's rows, and where finishing it lays them out. */
 	public final rows = new IrBodyBuilder();
@@ -972,13 +971,6 @@ class IrBuilderScratch {
 	public final ssaPhiPosition:IrPosition = IrPosition.generated("ssa-phi");
 
 	public function new() {}
-
-	/** `v<id>`, the name of a value with no local behind it, made once per id. */
-	public function valueName(id:Int):String {
-		while (valueNames.length <= id)
-			valueNames.push("v" + valueNames.length);
-		return valueNames[id];
-	}
 
 	static inline final MAX_PHI_POOL = 128;
 

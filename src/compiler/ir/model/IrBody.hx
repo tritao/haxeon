@@ -1141,6 +1141,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	public inline function valueSymbolId(value:IrValueId):SymbolId
 		return IrTypeIds.symbolId(valuesCell((value:Int) << 1));
 
+	/** The source name of `value`, or `""` for a temporary. */
 	public inline function valueName(value:IrValueId):String
 		return valueNames[value];
 

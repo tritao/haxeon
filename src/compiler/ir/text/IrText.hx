@@ -166,7 +166,8 @@ class IrText {
 	}
 
 	static function defined(text:StringBuf, body:IrBody, value:IrValueId):Void {
-		text.add("%" + (value:Int) + " " + name(body.valueName(value)) + ": ");
+		var valueName = body.valueName(value);
+		text.add("%" + (value:Int) + (valueName == "" ? ": " : " " + name(valueName) + ": "));
 		typeTo(text, body.valueType(value));
 	}
 
@@ -517,15 +518,18 @@ private class IrTextParser {
 		return builder.finishAs(functionName, Ordinary, IrTypeIds.id(result), false, Reachable);
 	}
 
-	/** `%id name: type`, defined in the builder; its id. */
+	/** `%id name: type`, or `%id: type` for a temporary, defined in the builder; its id. */
 	function definition(defined:Map<Int, Bool>):Int {
 		expect("%");
 		var id = int();
 		if (defined.exists(id))
 			throw error('%$id is defined twice');
 		defined.set(id, true);
-		var valueName = nameToken();
-		expect(":");
+		var valueName = "";
+		if (!take(":")) {
+			valueName = nameToken();
+			expect(":");
+		}
 		builder.defineValue(IrValueId.of(id), valueName, IrTypeIds.id(type()));
 		return id;
 	}

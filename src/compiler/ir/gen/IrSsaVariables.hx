@@ -97,10 +97,10 @@ class IrSsaVariables {
 	public inline function variableType(variable:Int):IrType
 		return scratch.variableTypes[variable];
 
-	/** A new value with no local behind it. */
+	/** A new value with no local behind it: a temporary, which has no name. */
 	public function newValue(type:IrType):IrValue {
 		var id = nextValue++;
-		return new IrValue(id, scratch.valueName(id), type);
+		return new IrValue(id, "", type);
 	}
 
 	/** Whether `block` defines `variable` itself (or a lookup through it already recorded the value it ends with). */
