@@ -104,12 +104,6 @@ Open items from the architecture plan's typer and service steps
 The repeated type test after `__exception_matches` and typed payloads for
 regular recursive generic enums are in the next section.
 
-- **`new C()` on a class with no constructor compiles.** Haxe rejects it
-  ("C does not have a constructor"), even when the instance fields have
-  initializers; an inherited constructor, even a private one, is accepted.
-  `CallResolver.typeConstruction` should fail with E1008 when neither the
-  class nor a base class gives it one, and the implicit-constructor path it
-  falls into then goes.
 - **Reachability on the query engine: one liveness result per function.**
   When pruning moves onto the engine (`docs/design/QUERY_ENGINE.md`,
   whole-program steps), whether a function is live should be its own query

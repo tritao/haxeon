@@ -2882,6 +2882,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (unit != null)
 					units.push(unit);
 		if (!hasConstructor
+			&& classDecl.isStruct == true
 			&& (specialization != null || !isConstrainedOwnerTemplate(classDecl.name))
 			&& instanceInitializers.length > 0
 			&& !deferBodies

@@ -22,9 +22,8 @@ typedef ProvidedConstructor = {
  * A class that declares no constructor has the constructor of its base class, with the same arguments; constructing it
  * runs the base constructor and then the field initializers of every class in the chain. Nothing runs them for a class
  * without a constructor of its own, so each such class gets `new(arguments) { super(arguments); }` before typing, and
- * every later stage sees an ordinary explicit constructor.
- *
- * A base class that only has field initializers has a constructor too (typing supplies it), taking no arguments.
+ * every later stage sees an ordinary explicit constructor. A class with neither a constructor of its own nor an inherited
+ * one cannot be constructed (`ConstructionCalls`), even when its fields have initializers.
  *
  * A struct that declares no constructor gets a memberwise one: a parameter per stored field, in declaration order, whose
  * default is the field's initializer, and a body that stores each; it does not run the initializers, since it stores every
@@ -153,9 +152,7 @@ class ImplicitConstructors {
 							declaration: classes[index]
 						});
 						result = {arguments: method.arguments, typeParameters: declaration.typeParameters};
-					} else if (hasInstanceInitializers(declaration))
-						// Typing supplies a constructor that runs the initializers.
-						result = {arguments: [], typeParameters: declaration.typeParameters};
+					}
 				}
 			}
 			visiting.remove(className);

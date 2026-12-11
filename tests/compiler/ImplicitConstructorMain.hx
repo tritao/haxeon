@@ -34,10 +34,10 @@ class ImplicitConstructorMain {
 			"a generic base's parameter is replaced by what the class extends it with");
 		expect(argumentTypes(classes, "Plain") == "", "a class with no base gets nothing");
 
-		// A base constructor is not needed for the chain to be constructed: initializers count.
+		// A base without a constructor does not give derived classes one, even when it has field initializers.
 		var withInitializer = [declared("A", null, [], [], true), declared("B", "A", [], [])];
-		expect(ImplicitConstructors.add(withInitializer).length == 1,
-			"a base with only field initializers still has a constructor to run");
+		expect(ImplicitConstructors.add(withInitializer).length == 0,
+			"a base with only field initializers has no constructor to inherit");
 
 		// Editing the base's constructor retypes the derived one.
 		var compiler = new Compiler("stdlib");
@@ -67,13 +67,38 @@ class ImplicitConstructorMain {
 		edits.update("Base.hx", "class Base { public var n:Int; }");
 		edits.update("Derived.hx", "class Derived extends Base {}");
 		edits.update("Main.hx", "function main():Int { var d = new Derived(); return 42; }");
-		expectValue(edits, "a base without a constructor");
+		expectNoConstructor(edits, "a base without a constructor");
 		edits.update("Base.hx", "class Base { public var n:Int = 0; public function new(n:Int) { this.n = n; } }");
 		edits.update("Main.hx", "function main():Int { var d = new Derived(40); return d.n + 2; }");
 		expectValue(edits, "a base that gains one");
 		edits.update("Base.hx", "class Base { public var n:Int = 40; }");
 		edits.update("Main.hx", "function main():Int { var d = new Derived(); return d.n + 2; }");
-		expectValue(edits, "a base that loses it again, keeping an initializer");
+		expectNoConstructor(edits, "a base that loses it again, keeping an initializer");
+
+		// Constructing a class with no constructor fails with E1008, even when it has field initializers or type parameters.
+		var plain = new Compiler("stdlib");
+		plain.update("Main.hx", "class Plain {} function main():Int { var p = new Plain(); return 42; }");
+		expectNoConstructor(plain, "a plain class without a constructor");
+		var initOnly = new Compiler("stdlib");
+		initOnly.update("Main.hx",
+			"class InitOnly { public var x:Int = 42; } function main():Int { var p = new InitOnly(); return p.x; }");
+		expectNoConstructor(initOnly, "a class with only a field initializer");
+		var genericExplicit = new Compiler("stdlib");
+		genericExplicit.update("Main.hx",
+			"class Box<T> { public var x:Null<T> = null; } function main():Int { var b = new Box<Int>(); return 42; }");
+		expectNoConstructor(genericExplicit, "a generic class with explicit type arguments and no constructor");
+		var genericInferred = new Compiler("stdlib");
+		genericInferred.update("Main.hx",
+			"class Box<T> { public var x:Null<T> = null; } function main():Int { var b:Box<Int> = new Box(); return 42; }");
+		expectNoConstructor(genericInferred, "a generic class with inferred type arguments and no constructor");
+
+		// An inherited private constructor is accepted when constructing a subclass without its own constructor.
+		var inheritedPrivate = new Compiler("stdlib");
+		inheritedPrivate.update("Base.hx",
+			"class Base { public var n:Int; private function new(n:Int) { this.n = n; } }");
+		inheritedPrivate.update("Derived.hx", "class Derived extends Base {}");
+		inheritedPrivate.update("Main.hx", "function main():Int { var d = new Derived(40); return d.n + 2; }");
+		expectValue(inheritedPrivate, "a subclass inheriting a private base constructor");
 		var chain = new Compiler("stdlib");
 		chain.update("Base.hx", "class Base { public var n:Int; public function new(n:Int) { this.n = n; } }");
 		chain.update("Middle.hx", "class Middle extends Base {}");
@@ -105,6 +130,19 @@ class ImplicitConstructorMain {
 	static function expectValue(compiler:Compiler, label:String):Void {
 		var value = new IrInterpreter(compiler.compile("Main").ir).run("main");
 		expect(value == 42, label + " returned " + value + " instead of 42");
+	}
+
+	static function expectNoConstructor(compiler:Compiler, label:String):Void {
+		var code:Null<String> = null;
+		var message = "";
+		try {
+			compiler.compile("Main");
+		} catch (error:CompileError) {
+			code = error.diagnostic.code;
+			message = error.diagnostic.message;
+		}
+		expect(code == "E1008" && message.indexOf("does not have a constructor") >= 0,
+			label + " expected E1008 no-constructor error, got " + code + ": " + message);
 	}
 
 	static function declared(name:String, base:Null<String>, arguments:Array<String>, typeParameters:Array<String>,

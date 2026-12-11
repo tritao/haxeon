@@ -71,7 +71,6 @@ import compiler.types.typing.calls.RestArguments;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.enums.EnumEqualityGenerator;
 import compiler.types.typing.switches.StructurePatterns;
-import compiler.types.typing.calls.ConstructionCalls;
 
 /** Dispatches source expressions and owns their expression-specific typing rules. */
 class ExpressionTyper {
@@ -698,12 +697,11 @@ class ExpressionTyper {
 			&& plainArgs) {
 			var ctorKey = typeName + ".new";
 			var ctor = session.signatures.get(ctorKey);
-			var hasCtor = ctor != null;
-			var expectedCount = hasCtor ? ctor.arguments.length : 0;
-			if (argCount == expectedCount && (!hasCtor || !hasRestArg(ctor))) {
+			if (ctor != null && argCount == ctor.arguments.length && !hasRestArg(ctor)) {
+				var expectedCount = ctor.arguments.length;
 				var ok = true;
 				var argTypes:Null<Array<CompilerType>> = null;
-				if (hasCtor && expectedCount > 0) {
+				if (expectedCount > 0) {
 					argTypes = bodyTyper.argumentTypesOf(ctor, TypingContext.EMPTY_SUBSTITUTIONS);
 					if (argTypes.length != expectedCount)
 						ok = false;
@@ -728,7 +726,7 @@ class ExpressionTyper {
 					var argStart = b.commitExprs(mark);
 					var resType:CompilerType = CompilerTypes.bareInstance(NominalKind.Class,
 						DeclarationId.of(typeName));
-					var resId = b.emitNewIds(typeName, ConstructionCalls.hasRuntimeConstructor(hasCtor, decl), argStart,
+					var resId = b.emitNewIds(typeName, true, argStart,
 						expectedCount, resType, span);
 					if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 						session.invalidateUnknownCall(scope);
