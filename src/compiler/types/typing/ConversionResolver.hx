@@ -604,6 +604,18 @@ class ConversionResolver {
 		return '$spelled has no field ${missing[0]}; the structure comes from a literal in "${origin.declaration}", which closed its type; annotate $annotate';
 	}
 
+	/**
+	 * Whether `value` is a null literal, through the casts a `cast null` makes of it (`ExpressionTyper.typeCast`): a cast of
+	 * null opens no structure (ADR 0040), since null is no shape's foreign object.
+	 */
+	public static function isNullValue(value:TypedExpression):Bool
+		return switch value.expression {
+			case TNullLiteral: true;
+			case TCast(inner) | TToDynamic(inner) | TNullableWrap(inner): isNullValue(inner);
+			case TParameterConversion(inner, _): isNullValue(inner);
+			default: false;
+		};
+
 	/** A null literal made a nullable's null, which is the same for every representation. */
 	static function isNullIntoNullable(actual:CompilerType, expected:CompilerType):Bool
 		return actual.match(TNull) && expected.match(TNullable(_));

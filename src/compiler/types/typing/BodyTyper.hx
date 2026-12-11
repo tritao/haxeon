@@ -677,7 +677,8 @@ class BodyTyper implements BodyTyping {
 
 	/** `value` cast to `target` at `span`, of substituted types, as an unsafe `cast` makes it (`GenericElaboration`). */
 	public function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression {
-		conversionResolver.recordStructureOpenings(value.type, target);
+		if (!ConversionResolver.isNullValue(value))
+			conversionResolver.recordStructureOpenings(value.type, target);
 		return conversionResolver.adaptFunction(value, target, span);
 	}
 

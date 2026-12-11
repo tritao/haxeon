@@ -45,7 +45,7 @@ Exactness is decided per shape, for the whole program, by the typer.
    - later, width subtyping or a class instance converted to it, when those land.
 
    Erased generics are not openings: a value read back out of `Map<String, S>` was put in as `S`. Neither is a cast from
-   `Null<S>` to `S`.
+   `Null<S>` to `S`, nor `cast null` into a type parameter, which goes through `Dynamic` but is no shape's foreign object.
    Two kinds of code are trusted, as the compiler's own contract rather than the program's:
    - a native's declared signature: an extern that takes and returns `T` gives back what it was given, as every native's
      types are already taken on trust;

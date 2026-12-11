@@ -396,7 +396,9 @@ class ExpressionTyper {
 		var vt = b.exprTypeAt(vId);
 		if (vt.match(TNever))
 			return bodyTyper.coerceId(vId, targetType, "cast", DiagnosticCode.TYPE_CONSTRAINT);
-		if (vt.match(TNull)) {
+		// A null is no structure's foreign object, so its Dynamic opens nothing (ADR 0040).
+		var castsNull = vt.match(TNull);
+		if (castsNull) {
 			if (session.relations.isAssignable(vt, targetType))
 				return b.encodeExpr(coerceCastNull(b.decodeExpr(vId), targetType));
 			vId = b.encodeExpr(coerceCastNull(b.decodeExpr(vId), TDynamic));
@@ -414,7 +416,8 @@ class ExpressionTyper {
 			var bits = b.emitCallIds(StdlibNames.FLOAT_TO_UNSIGNED_BITS, argStart, 1, TInt64, span);
 			return b.emitCastId(bits, targetType, span);
 		}
-		conversionResolver.recordStructureOpenings(b.exprTypeAt(vId), targetType);
+		if (!castsNull)
+			conversionResolver.recordStructureOpenings(b.exprTypeAt(vId), targetType);
 		return conversionResolver.adaptFunctionId(b, vId, targetType, span);
 	}
 
@@ -3509,11 +3512,10 @@ class ExpressionTyper {
 		// expression, typed as the target, as any other coercion of Never makes it.
 		if (typedValue.type.match(TNever))
 			return bodyTyper.coerce(typedValue, targetType, "cast", DiagnosticCode.TYPE_CONSTRAINT);
-		// Lowering requires a typed null. Preserve nullable targets directly; use the normal Dynamic cast for scalars.
-		if ((switch typedValue.type {
-			case TNull: true;
-			default: false;
-		})) {
+		// Lowering requires a typed null. Preserve nullable targets directly; use the normal Dynamic cast for scalars. A null
+		// is no structure's foreign object, so its Dynamic opens nothing (ADR 0040).
+		var castsNull = typedValue.type.match(TNull);
+		if (castsNull) {
 			if (session.relations.isAssignable(typedValue.type, targetType))
 				return coerceCastNull(typedValue, targetType);
 			typedValue = coerceCastNull(typedValue, TDynamic);
@@ -3522,7 +3524,8 @@ class ExpressionTyper {
 		// value cast to a structure keeps or copies the record): it is recorded, and the elaboration pass makes it.
 		if (TypeRepresentation.mentionsTypeParameter(typedValue.type)
 			|| TypeRepresentation.mentionsTypeParameter(targetType)) {
-			conversionResolver.recordStructureOpenings(typedValue.type, targetType);
+			if (!castsNull)
+				conversionResolver.recordStructureOpenings(typedValue.type, targetType);
 			return new TypedExpression(TParameterConversion(typedValue, Cast), targetType, span,
 				typedValue.stableFlowValue);
 		}
@@ -3535,7 +3538,8 @@ class ExpressionTyper {
 			]), TInt64, span);
 			return new TypedExpression(TCast(bits), targetType, span);
 		}
-		conversionResolver.recordStructureOpenings(typedValue.type, targetType);
+		if (!castsNull)
+			conversionResolver.recordStructureOpenings(typedValue.type, targetType);
 		return conversionResolver.adaptFunction(typedValue, targetType, span);
 	}
 
