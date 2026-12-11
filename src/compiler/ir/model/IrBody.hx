@@ -1084,7 +1084,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		return blocksCell(block * BLOCK_STRIDE + BLOCK_LAST);
 
 	/** The block's terminator row, or -1 when it has none yet. */
-	public function terminatorRow(block:Int):Int {
+	public inline function terminatorRow(block:Int):Int {
 		var last = lastRow(block);
 		return last >= 0 && opcode(last).isTerminator() ? last : -1;
 	}

@@ -16,7 +16,7 @@ import sys.thread.Mutex;
 @:nullSafety(Strict)
 class IrTypeIds {
 	/** The types without parts have the first ids, in `simpleId`'s order, so most lookups take neither the lock nor a hash. */
-	static inline final SIMPLE_COUNT = 17;
+	public static inline final SIMPLE_COUNT = 17;
 
 	@:processWide("interned types: a type always denotes the same id, and the table only grows")
 	static final ids = simpleIds();
