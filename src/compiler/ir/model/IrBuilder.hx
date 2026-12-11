@@ -168,8 +168,14 @@ class IrBuilder implements IrInstructionBuilder {
 	 * compute type: a sized result names its width only where it is declared (ADR 0024 step 6).
 	 */
 	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
+		var body = writable();
+		return callSymbol(body.symbolId(name), args, result);
+	}
+
+	/** `call` with a pre-interned `IrSymbol` id, avoiding string hashing and map lookup. */
+	public function callSymbol(symbolId:Int, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(IrTypeTools.valueType(result));
-		writable().call(IrOpcode.Call, out, null, args, IrSymbol.of(name).id, position());
+		writable().call(IrOpcode.Call, out, null, args, symbolId, position());
 		return out;
 	}
 
@@ -188,14 +194,28 @@ class IrBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
+	/** `methodCall` with a pre-interned `IrSymbol` id. */
+	public function methodCallSymbol(receiver:IrValue, symbolId:Int, args:Array<IrValue>, result:IrType,
+			terminal = false):IrValue {
+		receiver = recordOf(receiver);
+		var out = temporary(IrTypeTools.valueType(result));
+		writable().methodCallSymbol(out, receiver, symbolId, args, terminal, position());
+		return out;
+	}
+
 	public function cNativeCall(name:String, args:Array<IrValue>, result:IrType):IrValue {
+		var body = writable();
 		var out = temporary(result);
-		writable().call(IrOpcode.CNativeCall, out, null, args, IrSymbol.of(name).id, position());
+		body.call(IrOpcode.CNativeCall, out, null, args, body.symbolId(name), position());
 		return out;
 	}
 
 	public function staticClosure(name:String, type:IrType):IrValue
-		return plain(IrOpcode.StaticClosure, type, IrSymbol.of(name).id);
+		return plain(IrOpcode.StaticClosure, type, writable().symbolId(name));
+
+	/** `staticClosure` with a pre-interned `IrSymbol` id. */
+	public function staticClosureSymbol(symbolId:Int, type:IrType):IrValue
+		return plain(IrOpcode.StaticClosure, type, symbolId);
 
 	public function callClosure(closure:IrValue, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(IrTypeTools.valueType(result));
@@ -204,9 +224,15 @@ class IrBuilder implements IrInstructionBuilder {
 	}
 
 	public function instanceClosure(name:String, receiver:IrValue, type:IrType):IrValue {
+		var body = writable();
+		return instanceClosureSymbol(body.symbolId(name), receiver, type);
+	}
+
+	/** `instanceClosure` with a pre-interned `IrSymbol` id. */
+	public function instanceClosureSymbol(symbolId:Int, receiver:IrValue, type:IrType):IrValue {
 		receiver = recordOf(receiver);
 		var out = temporary(type);
-		writable().unaryAux(IrOpcode.InstanceClosure, out, receiver, IrSymbol.of(name).id, position());
+		writable().unaryAux(IrOpcode.InstanceClosure, out, receiver, symbolId, position());
 		return out;
 	}
 
@@ -250,12 +276,18 @@ class IrBuilder implements IrInstructionBuilder {
 		return plain(IrOpcode.ValueInit, Obj(typeName), 0);
 
 	public function newObject(typeName:String):IrValue
-		return plain(IrOpcode.NewObject, Obj(typeName), IrSymbol.of(typeName).id);
+		return plain(IrOpcode.NewObject, Obj(typeName), writable().symbolId(typeName));
 
 	public function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue {
+		var body = writable();
+		return fieldGetSymbol(object, body.symbolId(fieldName), type);
+	}
+
+	/** `fieldGet` with a pre-interned `IrSymbol` id. */
+	public function fieldGetSymbol(object:IrValue, symbolId:Int, type:IrType):IrValue {
 		object = recordOf(object);
 		var out = temporary(type);
-		writable().unaryAux(IrOpcode.FieldGet, out, object, IrSymbol.of(fieldName).id, position());
+		writable().unaryAux(IrOpcode.FieldGet, out, object, symbolId, position());
 		return out;
 	}
 
@@ -278,8 +310,14 @@ class IrBuilder implements IrInstructionBuilder {
 	public function iteratorNext(iterator:IrValue, element:IrType):IrValue
 		return unary(IrOpcode.IteratorNext, element, iterator);
 
-	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void
-		writable().store(IrOpcode.FieldSet, [recordOf(object), value], IrSymbol.of(fieldName).id, position());
+	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void {
+		var body = writable();
+		body.store(IrOpcode.FieldSet, [recordOf(object), value], body.symbolId(fieldName), position());
+	}
+
+	/** `fieldSet` with a pre-interned `IrSymbol` id. */
+	public function fieldSetSymbol(object:IrValue, symbolId:Int, value:IrValue):Void
+		writable().store(IrOpcode.FieldSet, [recordOf(object), value], symbolId, position());
 
 	/**
 	 * The object whose field or method an access names. A structure value's fields are accessed only by its own rows
@@ -292,15 +330,25 @@ class IrBuilder implements IrInstructionBuilder {
 		};
 
 	public function globalGet(name:String, type:IrType):IrValue
-		return plain(IrOpcode.GlobalGet, type, IrSymbol.of(name).id);
+		return plain(IrOpcode.GlobalGet, type, writable().symbolId(name));
 
-	public function globalSet(name:String, value:IrValue):Void
-		writable().store(IrOpcode.GlobalSet, [value], IrSymbol.of(name).id, position());
+	/** `globalGet` with a pre-interned `IrSymbol` id. */
+	public function globalGetSymbol(symbolId:Int, type:IrType):IrValue
+		return plain(IrOpcode.GlobalGet, type, symbolId);
+
+	public function globalSet(name:String, value:IrValue):Void {
+		var body = writable();
+		body.store(IrOpcode.GlobalSet, [value], body.symbolId(name), position());
+	}
+
+	/** `globalSet` with a pre-interned `IrSymbol` id. */
+	public function globalSetSymbol(symbolId:Int, value:IrValue):Void
+		writable().store(IrOpcode.GlobalSet, [value], symbolId, position());
 
 	/** The runtime descriptor of `declaration` (`TypeDescriptor`). */
 	public function typeDescriptor(declaration:String):IrValue
 		return plain(IrOpcode.TypeDescriptor, Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR),
-			IrSymbol.of(declaration).id);
+			writable().symbolId(declaration));
 
 	/** Case `constructor` of enum `name`, of `arguments`. */
 	public function makeEnum(name:String, constructor:Int, arguments:Array<IrValue>):IrValue {

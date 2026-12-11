@@ -96,7 +96,10 @@ class IrTypeDescriptors {
 				next = builder.createBlock(),
 				exactly = builder.createBlock(),
 				instance = builder.createBlock();
-			builder.branch(builder.call(IrReferenceIdentity.NAME, [type, builder.typeDescriptor(descriptor.name)],
+			builder.branch(builder.callSymbol(IrReferenceIdentity.symbol(), [
+				type,
+				builder.typeDescriptor(descriptor.name)
+			],
 				Bool),
 				matched, next);
 			builder.select(matched);

@@ -2719,7 +2719,7 @@ class IrBodyLowering {
 							right = builder.enumIndex(right);
 						}
 						if (!aIsNull && !bIsNull && gen.isIdentityReference(aType) && gen.isIdentityReference(bType))
-							builder.call(IrReferenceIdentity.NAME, [left, right], Bool);
+							builder.callSymbol(IrReferenceIdentity.symbol(), [left, right], Bool);
 						else if (aIsNull || bIsNull)
 							builder.equal(left, right);
 						else {
@@ -2748,7 +2748,7 @@ class IrBodyLowering {
 					} else if (name == "$receiver.checked" && argsCount == 1) {
 						var checked = lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
 						if (!builder.isTerminated())
-							builder.call(compiler.ir.names.IrReceiverCheck.NAME, [checked], Void);
+							builder.callSymbol(compiler.ir.names.IrReceiverCheck.symbol(), [checked], Void);
 						handledCall = checked;
 					} else if (name == "$rawptr.isNull" && argsCount == 1) {
 						handledCall = builder.equal(lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes),
@@ -2921,7 +2921,7 @@ class IrBodyLowering {
 							gen.elementSet(builder, v0, v1, IrInstructions.zero(builder, element));
 						handledCall = builder.constVoid();
 					} else if (name == "__reference_equal" && argsCount == 2) {
-						handledCall = builder.call(IrReferenceIdentity.NAME,
+						handledCall = builder.callSymbol(IrReferenceIdentity.symbol(),
 							lowerOperands(gen, body, argsStart, argsCount, builder, localTypes), Bool);
 					}
 				} else if (argsCount == 1 && (firstChar == "s".code || firstChar == "r".code)
