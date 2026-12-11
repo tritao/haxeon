@@ -159,9 +159,6 @@ regular recursive generic enums are in the next section.
   each file through the language service, which fails on many stdlib modules
   with "Duplicate type name". Run the typed rules (`unbound-local`,
   `throw-non-exception`) on the build's own compilation instead.
-- **`@:pure` is written by hand on `haxe.Exception`.** Its constructor and its
-  caching `stack` getter carry it (`stdlib/haxe/Exception.hx`, `0db84ca90`).
-  Natives should declare their effects, so purity inference derives this.
 - **Android: a body patch after a domain reload crashes.** The app gets SIGSEGV
   in `hl_alloc_obj` under `string_from_f64`. The patch bytes are the same as
   the old build path's, so the cause is in the host or runtime, not in

@@ -956,7 +956,7 @@ private class PurityWalker {
 						}),
 							isStringArrayType(type), isMapType(type));
 				pure;
-			case Assignment(name, value, _) if (freshReceiver != null && freshAssignment(name)): expression(value);
+			case Assignment(name, value, _) if (freshReceiver != null && freshAssignment(name)): freshFieldValue(value);
 			case Assignment(name, value, _) if (setterField(name) != null): recordFieldStore(setterField(name));
 				expression(value);
 			case Assignment(name, value, _) if (stores != null && !isLocal(name)): dottedFieldStore(name)
@@ -981,7 +981,7 @@ private class PurityWalker {
 				expression(target) && expression(key) && expression(value);
 			case FieldAssignment(Variable("this", _), field, value,
 				_) if (freshReceiver != null && inference.freshField(freshReceiver, field)):
-				expression(value);
+				freshFieldValue(value);
 			case FieldAssignment(Variable("this", _), field, value,
 				_) if (setterField("this." + field) != null): recordFieldStore(field);
 				expression(value);
@@ -1023,6 +1023,22 @@ private class PurityWalker {
 				true;
 		};
 	}
+
+	function freshFieldValue(expr:AstExpression):Bool
+		return switch expr {
+			case Variable("this", _): true;
+			case Conditional(cond, yes, no, _): expression(cond) && freshFieldValue(yes) && freshFieldValue(no);
+			default: expression(expr);
+		};
+
+	function freshFieldValueCol(b:AstBody, id:AstExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KVariable if (b.strings[b.exprArg0At(id)] == "this"): true;
+			case KConditional: columnarExpression(b, b.exprArg0At(id))
+				&& freshFieldValueCol(b, b.exprArg1At(id))
+				&& freshFieldValueCol(b, b.exprAuxAt(id));
+			default: columnarExpression(b, id);
+		};
 
 	function freshAssignment(name:String):Bool {
 		if (freshReceiver == null) return false;
@@ -1582,7 +1598,7 @@ private class PurityWalker {
 				var name = b.strings[b.stmtArg0At(id)];
 				var valId:AstExprId = b.stmtArg1At(id);
 				if (freshReceiver != null && freshAssignment(name))
-					columnarExpression(b, valId);
+					freshFieldValueCol(b, valId);
 				else if (setterField(name) != null) {
 					recordFieldStore(setterField(name));
 					columnarExpression(b, valId);
@@ -1629,7 +1645,7 @@ private class PurityWalker {
 				var valId:AstExprId = b.stmtArg2At(id);
 				if (b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this") {
 					if (freshReceiver != null && inference.freshField(freshReceiver, field))
-						columnarExpression(b, valId);
+						freshFieldValueCol(b, valId);
 					else if (setterField("this." + field) != null) {
 						recordFieldStore(field);
 						columnarExpression(b, valId);
