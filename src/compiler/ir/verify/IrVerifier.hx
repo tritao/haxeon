@@ -1116,7 +1116,9 @@ class IrVerifier {
 					case Bool: size == 1;
 					case I32: size == 1 || size == 2 || size == 4;
 					case F32: size == 4;
-					case I64, F64, RawPtr: size == 8;
+					case I64, F64: size == 8;
+					// A pointer is the target's: 8 bytes on HashLink, 4 on Wasm's 32-bit linear memory.
+					case RawPtr: size == 4 || size == 8;
 					default: false;
 				};
 				if (!fits)

@@ -629,6 +629,25 @@ class WasmFunctionLower {
 	}
 
 	/**
+	 * The load of a `MemoryLoad` or `SpanGet` element of type `type`, whose size and signedness are packed in `aux`
+	 * (size << 1 | signed), from the address on the stack.
+	 */
+	static function memoryLoad(type:IrType, aux:Int):WasmInstruction {
+		var size = aux >> 1, signed = aux & 1 != 0;
+		return switch type {
+			case F32: F32Load(0);
+			case F64: F64Load(0);
+			case I64: I64Load(0);
+			default: switch size {
+					case 1: signed ? I32Load8S(0) : I32Load8U(0);
+					case 2: signed ? I32Load16S(0) : I32Load16U(0);
+					case 4: I32Load(0);
+					default: throw new InternalError('Unsupported Wasm raw memory load size $size');
+				};
+		};
+	}
+
+	/**
 	 * Fails a runtime check with `failure`: calls `std.RuntimeError.raise` (ADR 0033), which throws, or traps in a module that
 	 * cannot throw. In a runtime-neutral module the call leaves the exception pending, and the function leaves for its handler.
 	 */
@@ -657,7 +676,7 @@ class WasmFunctionLower {
 				&& !StringTools.startsWith(ir.symbol(row).name, WasmScalarAbi.RESULT_FIELD_PREFIX)):
 				ir.value(ir.operand(row, 0));
 			case IrOpcode.FieldSet, IrOpcode.InstanceClosure, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
-				IrOpcode.IteratorNew, IrOpcode.EnumField:
+				IrOpcode.SpanGet, IrOpcode.IteratorNew, IrOpcode.EnumField:
 				ir.value(ir.operand(row, 0));
 			case IrOpcode.EnumIndex:
 				ir.valueType(ir.operand(row, 0)).match(EnumTag(_)) ? null : ir.value(ir.operand(row, 0));
@@ -778,35 +797,41 @@ class WasmFunctionLower {
 						LocalSet(requiredLocal(values, output.id))
 					]);
 			case IrOpcode.MemoryLoad:
-				var output = ir.value(ir.output(row)),
-					pointer = ir.value(ir.operand(row, 0)),
-					size = ir.aux(row) >> 1,
-					signed = ir.aux(row) & 1 != 0;
-				var load:Array<WasmInstruction> = switch output.type {
-					case F32:
-						[F32Load(0)];
-					case F64:
-						[F64Load(0)];
-					case I64:
-						[I64Load(0)];
-					default:
-						switch size {
-							case 1:
-								[signed ? I32Load8S(0) : I32Load8U(0)];
-							case 2:
-								[signed ? I32Load16S(0) : I32Load16U(0)];
-							case 4:
-								[I32Load(0)];
-							default:
-								throw new InternalError('Unsupported Wasm raw memory load size $size');
-						};
-				};
-				emit(body,
-					[LocalGet(requiredLocal(values,
-					pointer.id))].concat(load).concat([LocalSet(requiredLocal(values, output.id))]));
+				var output = ir.value(ir.output(row)), pointer = ir.value(ir.operand(row, 0));
+				emit(body, [
+					LocalGet(requiredLocal(values, pointer.id)),
+					memoryLoad(output.type, ir.aux(row)),
+					LocalSet(requiredLocal(values, output.id))
+				]);
 			case IrOpcode.SpanGet:
-				// A span is native memory, which Wasm does not have yet (`runtime.memory.Span`).
-				throw new InternalError("A span read reached Wasm, where runtime.memory.Span is left out (@:only(hl))");
+				// HashLink's `vspan` read: one unsigned compare of the index with `length` (which also rejects a negative
+				// index), then a load from `base` at the index times the element's size.
+				var output = ir.value(ir.output(row)),
+					span = ir.value(ir.operand(row, 0)),
+					index = ir.value(ir.operand(row, 1)),
+					spanLocal = requiredLocal(values, span.id),
+					indexLocal = requiredLocal(values, index.id),
+					base = context.placement.allocate(WasmValueType.I32),
+					length = context.placement.allocate(WasmValueType.I32);
+				var read = context.representation.aggregates.fieldGet(span, "base", base, spanLocal)
+					.concat(context.representation.aggregates.fieldGet(span, "length", length, spanLocal))
+					.concat([
+						LocalGet(indexLocal),
+						LocalGet(length),
+						I32LtU,
+						If(null),
+						LocalGet(base),
+						LocalGet(indexLocal),
+						I32Const(ir.aux(row) >> 1),
+						I32Mul,
+						I32Add,
+						memoryLoad(output.type, ir.aux(row)),
+						LocalSet(requiredLocal(values, output.id)),
+						Else
+					])
+					.concat(trapOrThrow(IndexOutOfBounds, 1));
+				read.push(End);
+				emit(body, read);
 			case IrOpcode.StructureGet, IrOpcode.StructureSet:
 				throw new InternalError("A structure access reached Wasm unexpanded (IrStructureAccess)");
 			case IrOpcode.MemoryStore:

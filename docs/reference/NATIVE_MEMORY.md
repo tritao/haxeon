@@ -60,11 +60,34 @@ Raw pointers do not own their targets, keep them alive, or prevent invalidation.
 The compiler does not infer ownership, borrowing, or lifetimes. A pointer becomes
 invalid when its owning arena is reset or disposed.
 
+## Spans
+
+`runtime.memory.Span<T>` is `length` values of `T` at `base`, read with a
+bounds check, on HashLink and both Wasm targets. Its `owner` holds the start of
+the collector block `base` lies in, so a span keeps that memory alive; it is
+null for memory the collector does not own, such as an arena's.
+
+```haxe
+var span = new Span<Int32>(pointer, count, RawPtr.nullPtr());
+span.length;
+span.get(index)         // bounds-checked read of a scalar element, in one operation
+span.at(index)          // bounds-checked RawPtr<T>
+span.slice(start, count) // the same memory and owner
+span.toArray()          // a managed copy
+```
+
+An index or range outside the span raises `RuntimeError(IndexOutOfBounds)`, as
+an array read does. `get` is expanded by the compiler at each call; `at`,
+`slice` and `toArray` are `SpanMethods`, static extensions of every span. Both
+read the element's layout where its type is known, so a generic class's own
+methods, whose type parameters are erased, cannot call them on a `Span<T>`.
+
 ## Native spans
 
 `runtime.memory.NativeSpan<T>` is a borrowed, read-only view of `length()`
-consecutive values of `T` in native memory: a `RawPtr<T>` and a count. It
-never copies, frees, or keeps alive the memory it views.
+consecutive values of `T` in native memory: a `Span<T>` with no collector owner
+and, optionally, a `NativeSpanOwner`. It never copies, frees, or keeps alive
+the memory it views.
 
 ```haxe
 var span = new NativeSpan<Float>(pointer, count, owner); // owner is optional
@@ -75,10 +98,15 @@ span.data()             // the unchecked base address
 span.slice(start, count)
 span.ownedBy(owner)     // the same view, readable only while owner is open
 span.toArray()          // a managed copy
+span.asSpan()           // the plain Span<T>, without the owner check
 ```
 
 An owner is a `NativeSpanOwner` whose `isClosed()` reports when the memory
-may no longer be read; reads through a span with a closed owner throw. FFI
+may no longer be read; reads through a span with a closed owner throw. Reads
+out of bounds raise `RuntimeError(IndexOutOfBounds)`, as a `Span`'s do.
+`asSpan()` gives code that takes a `Span<T>` the same memory without a copy;
+its reads do not check the owner, so, as `data()`, it is valid only while the
+native span is open. FFI
 functions produce spans from `@span` pointer results and accept them through
 `_span` companions (see [Arrays](C_HEADER_FFI.md#arrays)). Native scalar element types such
 as `UInt16` can be viewed and passed on, but not yet read with `get`, since

@@ -49,11 +49,20 @@ function throws(action:() -> Void):Bool {
 	return false;
 }
 
+function outOfBounds(action:() -> Void):Bool {
+	try {
+		action();
+	} catch (error:RuntimeError) {
+		return error.kind == RuntimeErrorKind.IndexOutOfBounds;
+	}
+	return false;
+}
+
 function main():Int {
 	var values = Spans.values(1);
 	if (values.length() != 4 || values.get(0) != 1.5 || values.get(3) != -8.0)
 		return 1;
-	if (Spans.values(0).length() != 0 || !throws(() -> Spans.values(0).get(0)))
+	if (Spans.values(0).length() != 0 || !outOfBounds(() -> Spans.values(0).get(0)))
 		return 2;
 	var ticks = Spans.ticks();
 	if (ticks.length() != 2 || haxe.Int64.toStr(ticks.get(0)) != \"5000000000\" || haxe.Int64.toInt(ticks.get(1)) != -7)

@@ -242,6 +242,7 @@ std-is-of-type	42
 native-memory	42
 native-memory-flat-struct	42
 span-get	42
+span-methods	42
 NativeU32RuntimeValues	42
 native-nested-int16-store	42
 native-type-info-nonflat	42

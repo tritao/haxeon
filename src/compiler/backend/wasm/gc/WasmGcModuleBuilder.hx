@@ -146,7 +146,7 @@ class WasmGcModuleBuilder {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					switch body.opcode(row) {
-						case IrOpcode.MemoryLoad | IrOpcode.MemoryStore:
+						case IrOpcode.MemoryLoad | IrOpcode.MemoryStore | IrOpcode.SpanGet:
 							requiresLinearMemory = true;
 						default:
 					}
@@ -588,7 +588,8 @@ class WasmGcModuleBuilder {
 				| IrOpcode.FloatToInt | IrOpcode.UnsignedLess | IrOpcode.UnsignedLessEqual | IrOpcode.UnsignedDiv
 				| IrOpcode.UnsignedMod | IrOpcode.UnsignedToFloat | IrOpcode.FloatToFloat | IrOpcode.BeginTry
 				| IrOpcode.EndTry | IrOpcode.Catch | IrOpcode.ConstString | IrOpcode.StaticDataAddress
-				| IrOpcode.PointerOffset | IrOpcode.MemoryLoad | IrOpcode.MemoryStore | IrOpcode.ToDyn
+				| IrOpcode.PointerOffset | IrOpcode.MemoryLoad | IrOpcode.SpanGet | IrOpcode.MemoryStore
+				| IrOpcode.ToDyn
 				| IrOpcode.SafeCast
 				| IrOpcode.ToVirtual | IrOpcode.Upcast | IrOpcode.ExactCast | IrOpcode.ClassId:
 				true;
