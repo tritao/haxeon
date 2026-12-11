@@ -102,9 +102,6 @@ interface BodyTyping {
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarMethodCallId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
-	function typeCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
-			reference:Null<compiler.syntax.Ast.AstReference>, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression;
 	function typeColumnarCallId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
 
@@ -113,14 +110,7 @@ interface BodyTyping {
 
 	function localAt(expression:AstExpression, scope:Scope):Null<compiler.types.analysis.Scope.LocalBinding>;
 
-	function typeBoundVariable(binding:Null<compiler.types.analysis.Scope.LocalBinding>, name:String, span:SourceSpan,
-			scope:Scope, expectedType:Null<CompilerType>):TypedExpression;
 	function typeMember(object:AstExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
-	function typeBuiltBlockExpression(expression:AstExpression, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression;
-	function typeMethodCall(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
-			scope:Scope, ?expectedType:CompilerType):TypedExpression;
-	function contextualExpressionType(expression:AstExpression, scope:Scope):Null<CompilerType>;
 	function contextualColumnarExpressionType(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
 			scope:Scope):Null<CompilerType>;
 

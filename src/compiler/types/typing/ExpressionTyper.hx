@@ -26,7 +26,6 @@ import compiler.syntax.Ast.ScopeMetadata;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstAbstract;
-import compiler.syntax.Ast.AstMapEntry;
 import compiler.syntax.Ast.AstObjectField;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
@@ -47,8 +46,6 @@ import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedExpressionKind;
-import compiler.types.TypedAst.TypedMapEntry;
-import compiler.types.TypedAst.TypedObjectField;
 import compiler.types.TypedAst.TypedSwitchExpressionCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
 import compiler.types.Type.CompilerType;
@@ -93,20 +90,10 @@ class ExpressionTyper {
 	}
 
 	/**
-	 * Dispatches each source expression to its focused typing rule or semantic resolver. A Loose null-safety body keeps the scope
-	 * of what it types, whose facts the checker reads where the value is used (`NullSafety.isNullable`).
+	 * The one expression dispatcher: each expression of a body, parsed or built by the typer (`BodyTyper.typeExpressionId`
+	 * encodes built syntax first), goes to its focused typing rule or semantic resolver. A Loose null-safety body keeps the
+	 * scope of what it types, whose facts the checker reads where the value is used (`NullSafety.isNullable`).
 	 */
-	public function typeExpression(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression {
-		if (!session.hasBody() || session.currentContext.nullSafetyMode != Loose)
-			return typeExpressionIn(expression, scope, expectedType, inferDynamicLambdaResult);
-		var context = session.currentContext, outer = context.flowScope;
-		context.flowScope = scope;
-		var result = typeExpressionIn(expression, scope, expectedType, inferDynamicLambdaResult);
-		context.flowScope = outer;
-		return result;
-	}
-
 	public function typeColumnarExpressionId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExprId {
 		if (!session.hasBody() || session.currentContext.nullSafetyMode != Loose)
@@ -228,7 +215,7 @@ class ExpressionTyper {
 				var leftId:AstExprId = body.exprArg0At(id);
 				var rightId:AstExprId = body.exprArg1At(id);
 				if (body.exprKindAt(leftId) == KHexBitsLiteral || body.exprKindAt(rightId) == KHexBitsLiteral)
-					typeDecodedId(body, id, scope, expectedType, inferDynamicLambdaResult);
+					typeDecodedFormId(body, id, scope, expectedType, inferDynamicLambdaResult);
 				else switch kind {
 					case KAdd:
 						finishFastBinaryId(typeColumnarExpressionId(body, leftId, scope),
@@ -288,7 +275,7 @@ class ExpressionTyper {
 						finishFastEqualityId(lId, typeColumnarExpressionId(body, rightId, scope, b.exprTypeAt(lId)),
 							scope, true, span);
 					default:
-						typeDecodedId(body, id, scope, expectedType, inferDynamicLambdaResult);
+						typeDecodedFormId(body, id, scope, expectedType, inferDynamicLambdaResult);
 				}
 			case KTextOf:
 				var vId = typeColumnarExpressionId(body, body.exprArg0At(id), scope, TDynamic);
@@ -309,7 +296,7 @@ class ExpressionTyper {
 				var rId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg1At(id), rightScope), span);
 				logicalJoinId(lId, rId, scope, rightScope, isAnd, span);
 			default:
-				typeDecodedId(body, id, scope, expectedType, inferDynamicLambdaResult);
+				typeDecodedFormId(body, id, scope, expectedType, inferDynamicLambdaResult);
 		};
 	}
 
@@ -400,7 +387,7 @@ class ExpressionTyper {
 	function finishCastId(vId:TypedExprId, target:Null<AstType>, targetType:CompilerType, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		// A cast makes a value of its target without constructing one, so an enum specialization it names is asked for here,
-		// as `typeExpressionIn` asks for each expression's type.
+		// as `typedValue` asks for a value's type.
 		session.enumRepresentations.discover(targetType);
 		if (target != null)
 			session.nullSafety.checkConversionId(b, vId, targetType, Cast(span));
@@ -439,11 +426,12 @@ class ExpressionTyper {
 
 	function typeColumnarConditionalId(body:AstBody, id:AstExprId, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExprId {
-		var b = bodyTyper.activeBuilder,
+		var b = bodyTyper.activeBuilder;
+		var predId:AstExprId = body.exprArg0At(id),
 			trueExprId:AstExprId = body.exprArg1At(id),
 			falseExprId:AstExprId = body.exprAuxAt(id),
 			span = body.exprSpanAt(id);
-		var rawCondId = typeColumnarExpressionId(body, body.exprArg0At(id), scope, TBool);
+		var rawCondId = typeColumnarExpressionId(body, predId, scope, TBool);
 		var condId = ConversionResolver.boolValueId(rawCondId, bodyTyper, Condition("if"));
 		if (!sameType(b.exprTypeAt(condId), TBool))
 			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Conditional expression requires a Bool condition", span);
@@ -484,10 +472,8 @@ class ExpressionTyper {
 
 	function typeColumnarArrayLiteralId(body:AstBody, id:AstExprId, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExprId {
-		var b = bodyTyper.activeBuilder,
-			startSrc = body.exprArg0At(id),
-			countSrc = body.exprArg1At(id),
-			span = body.exprSpanAt(id);
+		var b = bodyTyper.activeBuilder;
+		var startSrc = body.exprArg0At(id), countSrc = body.exprArg1At(id), span = body.exprSpanAt(id);
 		if (expectedType != null)
 			switch expectedType {
 				case TArray(_) if (countSrc == 0):
@@ -615,10 +601,8 @@ class ExpressionTyper {
 
 	function typeColumnarMapLiteralId(body:AstBody, id:AstExprId, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExprId {
-		var b = bodyTyper.activeBuilder,
-			startSrc = body.exprArg0At(id),
-			countSrc = body.exprArg1At(id),
-			span = body.exprSpanAt(id);
+		var b = bodyTyper.activeBuilder;
+		var startSrc = body.exprArg0At(id), countSrc = body.exprArg1At(id), span = body.exprSpanAt(id);
 		var expected = mapExpectation(expectedType),
 			keyType = expected == null ? null : expected.key,
 			valueType = expected == null ? null : expected.value;
@@ -672,8 +656,8 @@ class ExpressionTyper {
 		return bodyTyper.activeBuilder.encodeExpr(constructed);
 	}
 
-	function tryFastNewId(typeName:String, body:AstBody, argStartSrc:Int, argCount:Int, plainArgs:Bool, span:SourceSpan,
-			scope:Scope):TypedExprId {
+	function tryFastNewId(typeName:String, body:AstBody, argStartSrc:Int, argCount:Int, plainArgs:Bool,
+			span:SourceSpan, scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var decl = session.classDecls.get(typeName);
 		if (decl != null && decl.isStruct != true && decl.isAbstract != true && decl.isExtern != true
@@ -705,7 +689,8 @@ class ExpressionTyper {
 					if (argTypes != null)
 						for (i in 0...expectedCount) {
 							var expected = argTypes[i];
-							var rawId = typeColumnarExpressionId(body, body.poolAt(argStartSrc + i), scope, expected);
+							var rawId = typeColumnarExpressionId(body, body.poolAt(argStartSrc + i), scope,
+								expected);
 							b.pushExpr(bodyTyper.coerceArgumentId(rawId, expected, ctorKey, i + 1));
 						}
 					var argStart = b.commitExprs(mark);
@@ -803,15 +788,6 @@ class ExpressionTyper {
 		}
 		return TypedExprId.NONE;
 	}
-
-	/**
-	 * The expression `id` of `body` typed as tree syntax: what the columnar path has no rule of its own for. The caller already
-	 * keeps the Loose flow scope (`typeColumnarExpressionId`).
-	 */
-	function typeDecodedId(body:AstBody, id:AstExprId, scope:Scope, expectedType:Null<CompilerType>,
-			inferDynamicLambdaResult:Bool):TypedExprId
-		return bodyTyper.activeBuilder.encodeExpr(typeExpressionIn(body.decodeExpression(id), scope, expectedType,
-			inferDynamicLambdaResult));
 
 	function logicalNotTyped(typed:TypedExpression, span:SourceSpan, scope:Scope):TypedExpression {
 		var overloaded = callResolver.abstracts.typeAbstractOperator("!", [typed], span, scope);
@@ -1047,44 +1023,13 @@ class ExpressionTyper {
 		return bodyTyper.activeBuilder.emitFloatLiteral(value, type, span);
 	}
 
-	function typeExpressionIn(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
-			inferDynamicLambdaResult:Bool = false):TypedExpression {
-		// An expected type that is an empty type variable expects its hint, if a later use gave it one; a filled one is the type
-		// it holds.
-		if (expectedType != null && session.monomorphs.active())
-			expectedType = compiler.types.Monomorphs.expectation(expectedType);
-		var result = switch expression {
-			case AnnotatedExpression(NullableOnly, Conditional(Equal(value, NullLiteral(_), _), _, otherwise, _), _)
-				if (!StructurePatterns.keepsNullBranch(bodyTyper.typeExpression(value, scope).type)):
-				bodyTyper.typeExpression(otherwise, scope, expectedType, inferDynamicLambdaResult);
-			case AnnotatedExpression(metadata, inner, _):
-				session.currentContext.scopeMetadata(metadata, 1);
-				var value:TypedExpression;
-				try
-					value = bodyTyper.typeExpression(inner, scope, expectedType, inferDynamicLambdaResult)
-				catch (error:haxe.Exception) {
-					session.currentContext.scopeMetadata(metadata, -1);
-					throw error;
-				}
-				session.currentContext.scopeMetadata(metadata, -1);
-				value;
-			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
-				StringLiteral(_, _), BoolLiteral(_, _),
-				NullLiteral(_), Unreachable(_), EmptyExpression(_),
-				ErrorExpression(_):
-				typeLiteral(expression, expectedType);
-			case Variable(name, span, reference): bodyTyper.typeVariableExpression(name, span, reference, scope,
-				expectedType);
-			case TemporaryVariable(local, span):
-				bodyTyper.typeBoundVariable(scope.bindingOfTemporary(local), local.name, span, scope, expectedType);
-			case DeclaredVariable(name, declaration, span):
-				bodyTyper.typeBoundVariable(scope.bindingOf(declaration), name, span, scope, expectedType);
-			case Lambda(arguments, statements, identity, span):
-				var body = AstBody.encode(statements);
-				closureTyper.typeLambda(arguments, body, body.rootStart, body.rootCount, identity, span, scope,
-					expectedType,
-					inferDynamicLambdaResult, session.currentContext);
-			case Member(object, name, span): bodyTyper.typeMember(object, name, span, scope);
+	/**
+	 * The forms `typeColumnarExpressionInId` types through rules that still read their operands as syntax: an operator with a
+	 * hexadecimal bit-pattern operand, a negation of a sized integer, and the forms below, decoded from `body`.
+	 */
+	function typeDecodedFormId(body:AstBody, id:AstExprId, scope:Scope, expectedType:Null<CompilerType>,
+			inferDynamicLambdaResult:Bool):TypedExprId {
+		var result = switch body.decodeExpression(id) {
 			case Add(left, right, span): arithmetic(left, right, scope, true, span, expectedType);
 			case Sub(left, right, span): arithmetic(left, right, scope, false, span, expectedType);
 			case Mul(left, right, span): numeric(left, right, scope, 2, span);
@@ -1103,17 +1048,7 @@ class ExpressionTyper {
 			case GreaterEqual(left, right, span): comparison(left, right, scope, 1, span, ">=", true);
 			case Equal(left, right, span): comparison(left, right, scope, 2, span);
 			case NotEqual(left, right, span): notEqual(left, right, scope, span);
-			case Not(value, span): logicalNot(value, span, scope);
-			case And(left, right, span): logical(left, right, scope, true, span);
-			case Or(left, right, span): logical(left, right, scope, false, span);
-			case Conditional(predicate, whenTrue, whenFalse, span):
-				typeConditional(predicate, whenTrue, whenFalse, span, scope, expectedType);
-			case BlockExpression(_, _, span):
-				bodyTyper.typeBuiltBlockExpression(expression, span, scope, expectedType);
-			case ThrowExpression(value, span): throwExpression(value, span, scope);
 			case Propagate(value, span): propagate(value, span, scope, expectedType);
-			case BreakExpression(span): loopJump(true, span);
-			case ContinueExpression(span): loopJump(false, span);
 			case Capture(_, _, span):
 				fail(DiagnosticCode.PATTERN_OR_DEFER,
 					"A capture `name = pattern` binds only where the pattern itself is matched", span);
@@ -1133,69 +1068,38 @@ class ExpressionTyper {
 				fail(DiagnosticCode.PATTERN_OR_DEFER,
 					"An extractor `expression => pattern` matches only as a switch case", span);
 				null;
-			case Cast(value, target, span): typeCast(value, target, span, scope, expectedType);
-			case CheckType(value, type, span): typeCheckType(value, type, span, scope);
 			case IsType(value, NamedType(name), span): callResolver.builtinFunctions.typeTypeTest(value, name, false,
 				span, scope);
 			case IsType(_, _, _): throw new InternalError("`is` is parsed with a type name");
-			// Dynamic is the expected type, as for a value of any type, so mixed branches such as `cond ? "a" : 1` still join.
-			case TextOf(value, _): StringConversion.convert(session, bodyTyper.typeExpression(value, scope, TDynamic),
-				bodyTyper,
-				scope);
-			case PostfixIncrement(target, delta, span): postfixIncrement(target, delta, span, scope);
 			case AssignmentValue(store, span): bodyTyper.typeAssignmentValue(store, span, scope);
 			case SwitchExpression(subject, cases, defaultExpression, span): typeSwitchExpression(subject, cases,
 				defaultExpression, span, scope, expectedType);
-			case ObjectLiteral(fields, span): typeObjectLiteral(fields, span, scope, expectedType);
-			case ArrayLiteral(values, span): typeArrayLiteral(values, span, scope, expectedType);
-			case MapLiteral(entries, span): typeMapLiteral(entries, span, scope, expectedType);
 			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, keySpan,
 				valueSpan):
 				typeArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, keySpan,
-					valueSpan,
-					scope, expectedType);
+					valueSpan, scope, expectedType);
 			case MapComprehension(keyName, valueName, iterable, predicate, key, value, span, keySpan, valueSpan):
 				typeMapComprehension(keyName, valueName, iterable, predicate, key, value, span, keySpan, valueSpan,
-					scope,
-					expectedType);
-			case Range(start, rangeEnd, span): typeRange(start, rangeEnd, span, scope);
+					scope, expectedType);
 			case NativeLayoutQuery(kind, type, field, span): typeNativeLayoutQuery(kind, type, field, span, scope);
 			case KeyPathLiteral(root, fields, span): KeyPathTyping.literal(session, root, fields, span);
 			case NewGeneric(typeName, typeArguments, arguments, span):
 				var constructed = callResolver.constructions.typeConstruction(typeName, typeArguments, arguments, span,
-					scope,
-					expectedType, true);
+					scope, expectedType, true);
 				if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
 					session.invalidateUnknownCall(scope);
 				constructed;
-			case New(typeName, arguments, span):
-				var constructed = callResolver.constructions.typeConstruction(typeName, [], arguments, span, scope,
-					expectedType,
-					false);
-				if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(typeName)))
-					session.invalidateUnknownCall(scope);
-				constructed;
-			case NewArray(element, length, span): typeNewArray(element, length, span, scope);
-			case NewMap(key, value, span): typeNewMap(key, value, span);
-			case Index(array, offset, span): typeIndex(array, offset, span, scope);
-			case Call(name, arguments, span, reference):
-				bodyTyper.typeCall(name, arguments, span, reference, scope, expectedType);
-			case ClosureCall(callee, arguments, span): callResolver.functionValues.typeClosureCall(callee, arguments,
-				span, scope,
-				null, true, expectedType);
 			case GenericCall(written, typeArguments, span):
 				callResolver.callArguments.typeGenericCall(written, typeArguments, span, scope, expectedType);
-			case MethodCall(object, name, arguments, span):
-				var call = bodyTyper.typeMethodCall(object, name, arguments, span, scope, expectedType);
-				if (!isPureCallExpression(call))
-					scope.invalidateAllExpressions();
-				call;
+			case other:
+				throw new InternalError("Expression typing has no rule for this form",
+					compiler.syntax.Parser.expressionSpan(other));
 		};
-		return typedValue(result);
+		return bodyTyper.activeBuilder.encodeExpr(typedValue(result));
 	}
 
 	/** `result`, an expression's typed value, as its use reads it. */
-	function typedValue(result:TypedExpression):TypedExpression {
+	public function typedValue(result:TypedExpression):TypedExpression {
 		// A value whose type mentions a type variable a use has since filled reads as that type (`map.get(key) * 2`).
 		if (session.monomorphs.active() && compiler.types.Monomorphs.contains(result.type))
 			result = new TypedExpression(result.expression, compiler.types.Monomorphs.resolve(result.type),
@@ -2207,75 +2111,6 @@ class ExpressionTyper {
 	static function objectField(name:String, value:AstExpression, span:SourceSpan):AstObjectField
 		return {name: name, value: value, span: span};
 
-	public function typeObjectLiteral(fields:Array<AstObjectField>, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
-		var objectExpected = objectLiteralExpectation(expectedType),
-			expectedFields = anonymousFields(objectExpected),
-			seen:Map<String, Bool> = [],
-			typedFields:Array<TypedObjectField> = [];
-		for (field in fields) {
-			if (seen.exists(field.name))
-				fail(DiagnosticCode.DUPLICATE_PARAMETER_OR_FIELD, 'Duplicate object field "${field.name}"', field.span);
-			seen.set(field.name, true);
-			var expectedField = anonymousField(expectedFields, field.name);
-			if (expectedFields != null && expectedField == null)
-				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Unexpected object field "${field.name}"', field.span);
-			// A field of a dynamic object is Dynamic, so its value is typed in a Dynamic context: `{items: []}` passed as
-			// Dynamic holds an Array<Dynamic>, while a value that has a type of its own keeps it.
-			var fieldExpected = expectedField != null ? expectedField.type : objectExpected == null
-				&& isDynamicExpectation(expectedType) ? TDynamic : null;
-			var value = bodyTyper.typeExpression(field.value, scope, fieldExpected);
-			if (expectedField != null)
-				value = bodyTyper.coerce(value, expectedField.type, 'object field "${field.name}"',
-					DiagnosticCode.ASSIGNMENT_OR_BINDING,
-					Assignment(value.span));
-			else if ((switch (value.type) {
-				case TNull: true;
-				default: false;
-			}))
-				value = bodyTyper.coerce(value, TDynamic, 'object field "${field.name}"',
-				DiagnosticCode.ASSIGNMENT_OR_BINDING);
-			typedFields.push({name: field.name, value: value});
-		}
-		if (expectedFields != null)
-			for (field in expectedFields)
-				if (!field.optional && !seen.exists(field.name))
-					fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Missing object field "${field.name}"', span);
-		// A literal is an open dynamic object where its fields are dynamic: passed as Dynamic, or empty with no structure
-		// expected, where it has no field to lay out and gains its fields through reflection.
-		var resolvedResult:CompilerType,
-			isDynamic = objectExpected == null && (isDynamicExpectation(expectedType) || typedFields.length == 0);
-		if (objectExpected == null) {
-			var inferred:Array<AnonymousField> = [for (field in typedFields)
-				{
-					name: field.name,
-					type: field.value.type,
-					optional: false,
-					isFinal: false
-				}];
-			inferred.sort((left, right) -> Reflect.compare(left.name, right.name));
-			// Without an expected structure, the literal's structure stays open while its unit is typed, gaining the optional fields of
-			// the structures it meets; it is named and registered when it closes (MonomorphFrames).
-			var open = isDynamic ? null : session.monomorphs.openStructure(inferred, span);
-			resolvedResult = if (open != null) open;
-			else if (isDynamic && mentionsOpenField(inferred)) {
-				// A dynamic object holding a literal's open structure has no record to name: its fields are dynamic.
-				TDynamic;
-			} else TAnonymous(anonymousTypeName(inferred), inferred);
-		} else
-			resolvedResult = objectExpected;
-		var typeName = switch resolvedResult {
-			case TAnonymous(name, _): name;
-			default: "";
-		};
-		// Targets without native dynamic objects (Wasm) allocate the stdlib's dynamic object class.
-		if (isDynamic)
-			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OBJECT);
-		anonymousTypeRegistry.register(resolvedResult);
-		return new TypedExpression(TObjectLiteral(typeName, typedFields, isDynamic),
-			isDynamic ? TDynamic : resolvedResult, span);
-	}
-
 	function mentionsOpenField(fields:Array<AnonymousField>):Bool {
 		for (field in fields)
 			if (session.monomorphs.mentionsOpen(field.type))
@@ -2342,46 +2177,6 @@ class ExpressionTyper {
 				bodyTyper.coerce(value, elementType, "array element", DiagnosticCode.TYPE_CONSTRAINT, ArrayItem)
 		];
 		return new TypedExpression(TArrayLiteral(typedValues), CompilerTypes.array(elementType), span);
-	}
-
-	public function typeMapLiteral(entries:Array<AstMapEntry>, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
-		var expected = mapExpectation(expectedType),
-			keyType = expected == null ? null : expected.key,
-			valueType = expected == null ? null : expected.value,
-			typedEntries:Array<TypedMapEntry> = [];
-		for (entry in entries) {
-			var key = bodyTyper.typeExpression(entry.key, scope, keyType),
-				value = bodyTyper.typeExpression(entry.value, scope, valueType),
-				resolvedKey:CompilerType,
-				resolvedValue:CompilerType;
-			if (keyType == null) {
-				resolvedKey = key.type;
-				keyType = resolvedKey;
-			} else
-				resolvedKey = keyType;
-			if (valueType == null) {
-				resolvedValue = value.type;
-				valueType = resolvedValue;
-			} else
-				resolvedValue = valueType;
-			typedEntries.push({
-				key: bodyTyper.coerce(key, resolvedKey, "map key", DiagnosticCode.TYPE_CONSTRAINT,
-					ParameterOf("set", "k")),
-				value: bodyTyper.coerce(value, resolvedValue, "map value", DiagnosticCode.TYPE_CONSTRAINT,
-					ParameterOf("set", "v"))
-			});
-		}
-		// With nothing expected, `new Map()` has type variables for its key and value, which the first use that fixes them
-		// fills (`Monomorphs`). As in Haxe, which picks the map's implementation from them, they cannot be left to Dynamic.
-		if (keyType == null && entries.length == 0)
-			keyType = session.monomorphs.create("the key type of this empty map", span, true);
-		if (valueType == null && entries.length == 0)
-			valueType = session.monomorphs.create("the value type of this empty map", span, true);
-		if (keyType == null || valueType == null)
-			fail(DiagnosticCode.TYPE_CONSTRAINT, "An empty map literal requires an expected key and value type", span);
-		DeclaredConformance.requireMapRuntime(session, keyType, valueType, span);
-		return new TypedExpression(TMapLiteral(typedEntries), CompilerTypes.map(keyType, valueType), span);
 	}
 
 	/** `0...held.length`, the indices of the array a comprehension over `index => element` holds. */
@@ -2457,11 +2252,22 @@ class ExpressionTyper {
 		], make(TemporaryVariable(held, span), entry, bindings), span), scope, expectedType);
 	}
 
+	/**
+	 * A comprehension's iterable, a range literal as the range itself: a comprehension walks a range by its bounds and knows its
+	 * length up front, where a range used as a value is an `Iterator<Int>`.
+	 */
+	static function iteratedRange(iterable:TypedExpression):TypedExpression
+		return switch iterable.expression {
+			case TRange(_, _) if (!iterable.type.match(TRange)): new TypedExpression(iterable.expression, TRange,
+				iterable.span);
+			default: iterable;
+		};
+
 	public function typeArrayComprehension(keyName:String, valueName:Null<String>, iterable:AstExpression,
 			predicate:Null<AstExpression>, value:AstExpression,
 			flattened:Bool, span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
-		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
+		var declaredIterable = iteratedRange(bodyTyper.typeExpression(iterable, scope)),
 			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
 		var declared = IterationProtocol.declaredBy(session.declarations, typedIterable.type, valueName != null);
@@ -2636,7 +2442,7 @@ class ExpressionTyper {
 			predicate:Null<AstExpression>, key:AstExpression,
 			value:AstExpression, span:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
-		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
+		var declaredIterable = iteratedRange(bodyTyper.typeExpression(iterable, scope)),
 			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
 		var declared = IterationProtocol.declaredBy(session.declarations, typedIterable.type, valueName != null);
@@ -2781,21 +2587,6 @@ class ExpressionTyper {
 		], result), result.type, span);
 	}
 
-	public function typeRange(start:AstExpression, rangeEnd:AstExpression, span:SourceSpan,
-			scope:Scope):TypedExpression {
-		var typedStart = plain(bodyTyper.typeExpression(start, scope, TInt)),
-			typedEnd = plain(bodyTyper.typeExpression(rangeEnd, scope, TInt));
-		if ((switch (typedStart.type) {
-			case TInt: false;
-			default: true;
-		}) || (switch (typedEnd.type) {
-			case TInt: false;
-			default: true;
-		}))
-			fail(DiagnosticCode.INDEX_OR_ITERATION, "Range bounds must be Int values", span);
-		return new TypedExpression(TRange(typedStart, typedEnd), TRange, span);
-	}
-
 	public function typeIndex(array:AstExpression, offset:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
 		var declaredArray = bodyTyper.typeExpression(array, scope);
 		return typeIndexOnTyped(declaredArray, null, array, offset, span, scope);
@@ -2852,27 +2643,6 @@ class ExpressionTyper {
 				refined == null || TypeRelations.equals(refined,
 					element) ? access : new TypedExpression(TCast(access), refined, span);
 		};
-	}
-
-	public function typeNewArray(element:AstType, length:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
-		var typedLength = bodyTyper.typeExpression(length, scope);
-		if ((switch (typedLength.type) {
-			case TInt: false;
-			default: true;
-		}))
-			fail(DiagnosticCode.INDEX_OR_ITERATION, "Array length must be Int", typedLength.span);
-		var loweredElement = bodyTyper.lowerType(element, span);
-		if (!typedLength.expression.match(TIntLiteral(0)))
-			callResolver.builtinMethods.checkNewArrayElements(loweredElement, span);
-		return new TypedExpression(TNewArray(loweredElement, typedLength), CompilerTypes.array(loweredElement), span);
-	}
-
-	public function typeNewMap(key:AstType, value:AstType, span:SourceSpan):TypedExpression {
-		var loweredKey = bodyTyper.lowerType(key, span),
-			loweredValue = bodyTyper.lowerType(value, span);
-		DeclaredConformance.requireMapRuntime(session, loweredKey, loweredValue, span);
-		return new TypedExpression(TNewMap(loweredKey, loweredValue), CompilerTypes.map(loweredKey, loweredValue),
-			span);
 	}
 
 	public function typeSwitchExpression(expression:AstExpression, cases:Array<AstSwitchExpressionCase>,
@@ -3114,60 +2884,6 @@ class ExpressionTyper {
 			default: false;
 		};
 
-	public function typeConditional(predicate:AstExpression, whenTrue:AstExpression, whenFalse:AstExpression,
-			span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
-		var typedCondition = boolValue(bodyTyper.typeExpression(predicate, scope, TBool), Condition("if"));
-		if (!sameType(typedCondition.type, TBool))
-			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Conditional expression requires a Bool condition", span);
-		var trueScope = FlowAnalysis.narrowedScope(scope, typedCondition, true, session.isPureCall),
-			falseScope = FlowAnalysis.narrowedScope(scope, typedCondition, false, session.isPureCall),
-			contextualType = expectedType;
-		if (contextualType == null) {
-			contextualType = bodyTyper.contextualExpressionType(whenTrue, trueScope);
-			if (contextualType == null)
-				contextualType = bodyTyper.contextualExpressionType(whenFalse, falseScope);
-			if (contextualType != null
-				&& !isNullable(contextualType)
-				&& (switch (contextualType) {
-					case TNull: false;
-					default: true;
-				})
-					&& (containsNullLiteral(whenTrue) || containsNullLiteral(whenFalse)))
-					contextualType = CompilerTypes.nullable(contextualType);
-		}
-		// An empty literal takes its type from the other branch, whichever side it is on.
-		var earlyFalse:Null<TypedExpression> = null;
-		if (contextualType == null && isEmptyLiteral(whenTrue)) {
-			earlyFalse = bodyTyper.typeExpression(whenFalse, falseScope);
-			if ((switch (earlyFalse.type) {
-				case TNull: false;
-				default: true;
-			}) && (switch (earlyFalse.type) {
-				case TNever: false;
-				default: true;
-			}))
-				contextualType = earlyFalse.type;
-		}
-		var typedTrue = bodyTyper.typeExpression(whenTrue, trueScope, contextualType),
-			branchExpected = expectedType == null && (switch (typedTrue.type) {
-				case TNull: false;
-				default: true;
-			}) && (switch (typedTrue.type) {
-			case TNever: false;
-			default: true;
-		}) ? (containsNullLiteral(whenFalse) ? CompilerTypes.nullable(typedTrue.type) : typedTrue.type) : expectedType,
-			typedFalse = earlyFalse != null ? earlyFalse : bodyTyper.typeExpression(whenFalse, falseScope,
-			branchExpected),
-			resultType = expectedType == null ? commonConditionalType(typedTrue.type, typedFalse.type) : expectedType;
-		if (resultType == null)
-			fail(DiagnosticCode.TYPE_CONSTRAINT, "Conditional branches must have matching types", span);
-		typedTrue = branchResult(typedTrue, resultType, "conditional branch");
-		typedFalse = branchResult(typedFalse, resultType, "conditional branch");
-		scope.join(continuingPaths([trueScope, falseScope], [typedTrue.type, typedFalse.type]));
-		return new TypedExpression(TConditional(typedCondition, typedTrue, typedFalse), resultType, span);
-	}
-
 	/**
 	 * The context the other branches' joined `type` gives a branch: none from a null literal, which has no type to give,
 	 * and nullable when a branch holds a null literal.
@@ -3196,72 +2912,6 @@ class ExpressionTyper {
 			return bodyTyper.coerce(value, resultType, context, DiagnosticCode.TYPE_CONSTRAINT, Assignment(value.span));
 		return new TypedExpression(TBlockExpression([TExpression(value, value.span)],
 			new TypedExpression(TVoidLiteral, TVoid, value.span)), TVoid, value.span);
-	}
-
-	static function isEmptyLiteral(expression:AstExpression):Bool
-		return switch expression {
-			case ArrayLiteral(values, _): values.length == 0;
-			case MapLiteral(entries, _): entries.length == 0;
-			default: false;
-		};
-
-	public function typeCast(value:AstExpression, target:Null<AstType>, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExpression {
-		// An untyped cast with nothing to take a type from (an element of `cast [for (x in xs) cast f(x)]`) is Dynamic: its
-		// value goes wherever Dynamic goes, as Haxe's unknown type does there.
-		var targetType = target == null ? (expectedType == null ? TDynamic : expectedType) : bodyTyper.lowerType(target,
-			span);
-		// An explicit type ascription guides its operand; an untyped cast separates source inference from its destination.
-		// A cast to a sized integer narrows: its operand is typed on its own, so `cast(-1, UInt32)` is 0xFFFFFFFF.
-		var typedValue = bodyTyper.typeExpression(value, scope,
-			target == null || isSizedInteger(targetType) ? null : targetType);
-		// An untyped cast takes whatever it is given, as Haxe's does; a typed one does not make a nullable value present.
-		if (target != null)
-			session.nullSafety.checkConversion(typedValue, targetType, Cast(span));
-		// A value that never arrives (a `throw`) has every type, as Haxe's Never: `(throw e : Int)` and `cast (throw e)` are that
-		// expression, typed as the target, as any other coercion of Never makes it.
-		if (typedValue.type.match(TNever))
-			return bodyTyper.coerce(typedValue, targetType, "cast", DiagnosticCode.TYPE_CONSTRAINT);
-		// Lowering requires a typed null. Preserve nullable targets directly; use the normal Dynamic cast for scalars. A null
-		// is no structure's foreign object, so its Dynamic opens nothing (ADR 0040).
-		var castsNull = typedValue.type.match(TNull);
-		if (castsNull) {
-			if (session.relations.isAssignable(typedValue.type, targetType))
-				return coerceCastNull(typedValue, targetType);
-			typedValue = coerceCastNull(typedValue, TDynamic);
-		}
-		// Where a type parameter is on either side, what the cast makes depends on what the parameter stands for (a Dynamic
-		// value cast to a structure keeps or copies the record): it is recorded, and the elaboration pass makes it.
-		if (TypeRepresentation.mentionsTypeParameter(typedValue.type)
-			|| TypeRepresentation.mentionsTypeParameter(targetType)) {
-			if (!castsNull)
-				conversionResolver.recordStructureOpenings(typedValue.type, targetType);
-			return new TypedExpression(TParameterConversion(typedValue, Cast), targetType, span,
-				typedValue.stableFlowValue);
-		}
-		// A Float cast to a UInt32 or UInt64 truncates as unsigned: through the 64 bits that hold every such value.
-		if (TypeRelations.isUnsignedInteger(targetType) && TypeRelations.integerKind(typedValue.type) == null
-			&& (sameType(typedValue.type, TFloat) || typedValue.type.match(TNativeScalar("f32")))) {
-			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.FLOAT_METHODS);
-			var bits = new TypedExpression(TCall(StdlibNames.FLOAT_TO_UNSIGNED_BITS, [
-				bodyTyper.coerce(typedValue, TFloat, "cast", DiagnosticCode.TYPE_CONSTRAINT)
-			]), TInt64, span);
-			return new TypedExpression(TCast(bits), targetType, span);
-		}
-		if (!castsNull)
-			conversionResolver.recordStructureOpenings(typedValue.type, targetType);
-		return conversionResolver.adaptFunction(typedValue, targetType, span);
-	}
-
-	/**
-	 * `(value : type)`, Haxe's type check: the value is typed with `type` expected (`([] : Array<Int>)`), must unify with it as an
-	 * assignment does, converts implicitly (an Int to a Float, an abstract through its `@:to` or `@:from`), and the expression has
-	 * `type`. Unlike `cast(value, type)` it never casts: `(base : Derived)` is an error.
-	 */
-	function typeCheckType(value:AstExpression, type:AstType, span:SourceSpan, scope:Scope):TypedExpression {
-		var targetType = bodyTyper.lowerType(type, span),
-			typedValue = bodyTyper.typeExpression(value, scope, targetType);
-		return bodyTyper.coerce(typedValue, targetType, "type check", DiagnosticCode.TYPE_CONSTRAINT, Cast(span));
 	}
 
 	/** Give each null-producing arm a concrete type without discarding its evaluation. */
@@ -3341,13 +2991,6 @@ class ExpressionTyper {
 		return new TypedExpression(TNegate(typedValue), typedValue.type, span);
 	}
 
-	public function logicalNot(value:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
-		var typedValue = boolValue(bodyTyper.typeExpression(value, scope), UnaryOperand(span));
-		if (!sameType(typedValue.type, TBool))
-			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical negation requires a Bool operand", span);
-		return new TypedExpression(TNot(typedValue), TBool, span);
-	}
-
 	/** See ConversionResolver.boolValue. */
 	inline function boolValue(value:TypedExpression, ?use:NullSafetyUse):TypedExpression
 		return ConversionResolver.boolValue(value, bodyTyper, use);
@@ -3355,12 +2998,6 @@ class ExpressionTyper {
 	/** See ConversionResolver.plainValue. */
 	inline function plain(value:TypedExpression, ?use:NullSafetyUse):TypedExpression
 		return ConversionResolver.plainValue(value, bodyTyper, use);
-
-	public function throwExpression(value:AstExpression, span:SourceSpan, scope:Scope):TypedExpression
-		return new TypedExpression(TThrowExpression(ThrownValue.of(session, bodyTyper,
-			bodyTyper.typeExpression(value, scope), span)),
-			TNever,
-			span);
 
 	/**
 	 * `try value` with no `catch` (`Propagate`): the `Ok` value of the `Result` `value`, or, for an `Err`, a return of that
@@ -3468,13 +3105,6 @@ class ExpressionTyper {
 					'"try" without "catch" returns its error from the function, which must return a Result, not ${MissingMember.haxeType(declared)}',
 					span));
 		};
-	}
-
-	/** `break` (`leaves`) or `continue` as an expression, which gives no value: as in Haxe, only inside a loop. */
-	function loopJump(leaves:Bool, span:SourceSpan):TypedExpression {
-		if (session.currentContext.loopDepth == 0)
-			fail(DiagnosticCode.LOOP_CONTROL, '${leaves ? "break" : "continue"} is only valid inside a loop', span);
-		return new TypedExpression(leaves ? TBreakExpression : TContinueExpression, TNever, span);
 	}
 
 	public function postfixIncrement(target:AstExpression, delta:Int, span:SourceSpan, scope:Scope):TypedExpression {
