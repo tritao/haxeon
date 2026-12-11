@@ -60,7 +60,8 @@ class GenericStructFunctionMain {
 			+ 'public static function perform(n:Int):Int { var sum=0; for(i in 0...n) { var value=identity(new Value(i,owner)); '
 			+ 'if(value.owner!=owner) return -1; sum+=apply(value,operation); } return sum; } } function main():Int return 42;';
 		for (inlineEnabled in [false, true]) {
-			var program = Frontend.compile(source);
+			// Typed for the target it lowers to: the standard library has a form for each (`std.thread.Mutex` has no natives on Wasm).
+			var program = Frontend.compile(source, "wasm-gc");
 			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(program, 32, WasmGc);
 			compiler.ir.passes.values.IrValueConstructors.rewrite(program);
 			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);

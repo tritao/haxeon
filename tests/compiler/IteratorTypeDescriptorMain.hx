@@ -201,7 +201,8 @@ class IteratorTypeDescriptorMain {
 			+ 'public static function second():Dynamic { var b:Array<LaneB>=[]; var it=b.iterator(); return it; } } '
 			+ 'function main():Int return 42;';
 		for (inlineEnabled in [false, true]) for (target in [Wasm32, WasmGc]) {
-			var program = compiler.Frontend.compile(source),
+			// Typed for the target it lowers to: the standard library has a form for each (`std.thread.Mutex` has no natives on Wasm).
+			var program = compiler.Frontend.compile(source, target == Wasm32 ? "wasm32" : "wasm-gc"),
 				check = new IrBuilder(),
 				first = check.call("LaneCensus.first", [], Dyn),
 				second = check.call("LaneCensus.second", [], Dyn),
