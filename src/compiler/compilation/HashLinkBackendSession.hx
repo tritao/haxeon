@@ -102,6 +102,7 @@ class HashLinkBackendSession implements BackendSession {
 			"development:" + context.developmentMetadata,
 			"options:" + context.options.key(),
 			"fieldReserve:" + context.liveFieldReserve,
+			"lifetimes:" + compiler.semantic.LifetimeGroups.key(context.state.lifetimeGroups),
 			// The module places its debug locations in the sources (`HlCode.sources`), which the IR leaves out.
 			"sources:" + context.sourcesKey(placedFiles)
 		].join(",");

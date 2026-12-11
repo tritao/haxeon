@@ -890,6 +890,15 @@ class WarmEditCatalogueMain {
 				edit: ["Sizes.hx" => "class Sizes { public static function base(k:Int = 1):Int return k; }"]
 			},
 			{
+				kind: "drop the lifetime group of an enum, whose module has no function, so its section reads the same but for the group",
+				files: [
+					"Shape.hx" => "@:lifetime(tree) enum Shape { Dot; Line(n:Int); }",
+					"Main.hx"
+						=> "class Main { static function main():Int return switch Shape.Line(2) { case Dot: 0; case Line(n): n; } }"
+				],
+				edit: ["Shape.hx" => "enum Shape { Dot; Line(n:Int); }"]
+			},
+			{
 				kind: "change a static initializer's inferred type, which an unchanged module reads",
 				files: [
 					"Data.hx" => "class Data { public static var scale = 2; }",

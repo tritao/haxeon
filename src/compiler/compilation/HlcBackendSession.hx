@@ -35,7 +35,8 @@ class HlcBackendSession implements BackendSession {
 		return new HlcBackendSession();
 
 	public function environmentKey(context:CompilationContext):String
-		return "hlc:" + context.options.key() + ",sources:" + context.sourcesKey();
+		return "hlc:" + context.options.key() + ",sources:" + context.sourcesKey() + ",lifetimes:"
+			+ compiler.semantic.LifetimeGroups.key(context.state.lifetimeGroups);
 
 	public function assemble(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
 			token:Null<CancellationToken>):BackendAssemblyResult {

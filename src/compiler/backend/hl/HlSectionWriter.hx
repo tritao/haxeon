@@ -279,6 +279,15 @@ class HlSectionWriter {
 	var ownedTypes:Array<Array<Int>> = [];
 	var ownedGlobals:Array<Array<Int>> = [];
 
+	/** By type index: its lifetime group (`HlCode.typeLifetimes`), or null; empty when no type names one. */
+	final typeGroups:Array<Null<String>> = [];
+
+	/**
+	 * The lifetime groups of the shared definitions, which every section defining one writes with its own (`sharedGroupsOf`):
+	 * empty when none names one.
+	 */
+	var sharedGroups = "";
+
 	function new(code:HlCode, compression:Null<Int>, patchable:Bool,
 			?manifestPlan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan,
 			?previousLayout:HlSectionLayout) {
@@ -297,6 +306,13 @@ class HlSectionWriter {
 					default:
 				}
 		definedString = string;
+		if (code.typeLifetimes.length > 0) {
+			for (_ in 0...code.types.length)
+				typeGroups.push(null);
+			for (entry in code.typeLifetimes)
+				for (type in entry.types)
+					typeGroups[type] = entry.group;
+		}
 		if (manifestPlan != null) {
 			hasDebug = manifestPlan.manifest.hasDebug;
 			spans = manifestPlan.manifest.spans;
@@ -533,7 +549,7 @@ class HlSectionWriter {
 	 * Takes the homes of `last`, which this module continues (`continues`), with homes for the types and globals it adds, and marks
 	 * the sections whose encoding may read otherwise than when `last` was written: those owning a function `HlRelocations.changed`
 	 * names, or a type or global this module adds, those whose functions' lines are in a file whose text changed (`HlSectionEntry.files`),
-	 * those whose snapshots changed, and every one when a changed function may have another type (`HlRelocations.retyped`), which
+	 * those whose snapshots changed, those defining a type whose lifetime group changed, and every one when a changed function may have another type (`HlRelocations.retyped`), which
 	 * its importers read. Null when what it adds needs a section `last` did not have: the homes are then assigned afresh.
 	 */
 	function continueHomes(last:HlSectionLayout, cache:HlSectionCache, modules:Map<String, Int>,
@@ -596,6 +612,17 @@ class HlSectionWriter {
 		if (relocations.retyped)
 			for (id in 0...marks.length)
 				marks[id] = true;
+		// A section writes the lifetime group of each type it defines: of a shared definition, every section defining it.
+		if (typeGroups.length > 0 || last.typeGroups.length > 0)
+			for (type in 0...last.types)
+				if (groupOf(type) != last.groupOf(type)) {
+					var home = typeHomes[type];
+					if (home >= 0)
+						marks[home] = true;
+					else if (home == SHARED_DEFINITION)
+						for (id in 0...marks.length)
+							marks[id] = true;
+				}
 		// A file whose text changed: its old hash, and its new one, which a snapshot may now be of.
 		var changedFiles:Null<Map<Int, Bool>> = null, rehashed:Array<Int> = [];
 		for (module => hash in last.modules) {
@@ -695,6 +722,24 @@ class HlSectionWriter {
 	inline function functionType(position:Int):Int
 		return relocations.functionTypes[position];
 
+	/** The lifetime group of the type at `index`, or null. */
+	function groupOf(index:Int):Null<String>
+		return index < typeGroups.length ? typeGroups[index] : null;
+
+	/** Each shared definition naming a lifetime group, by its index and group: empty when none does. */
+	function sharedGroupsOf():String {
+		var buffer:Null<StringBuf> = null;
+		for (index in 0...typeGroups.length) {
+			var group = typeGroups[index];
+			if (group != null && typeHomes[index] == SHARED_DEFINITION) {
+				if (buffer == null)
+					buffer = new StringBuf();
+				buffer.add('$index:$group;');
+			}
+		}
+		return buffer == null ? "" : buffer.toString();
+	}
+
 	function typeKey(index:Int):String
 		return switch code.types[index] {
 			case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _) | Enum(name, _, _) | Virtual(name, _):
@@ -757,6 +802,7 @@ class HlSectionWriter {
 			assignHomesFromManifest(manifestPlan.manifest, cache, modules, declarations);
 		else if (marks == null)
 			assignHomes(cache, modules, declarations);
+		sharedGroups = sharedGroupsOf();
 		// Most sections carry no snapshot, and share one empty list.
 		var none:Array<compiler.backend.hl.HlCode.HlSourceSnapshot> = [],
 			snapshots = [for (_ in paths) none];
@@ -888,7 +934,7 @@ class HlSectionWriter {
 			functionHomes, typeHomes, globalHomes, code.types.length, code.globals.length, code.natives.length,
 			code.constants.length, functionPositions, nativePositions, constantOfGlobal, valueOfGlobal,
 			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, code.sourceSnapshots, modules, written,
-			linked) : null;
+			linked, typeGroups) : null;
 		var nextManifest:Null<compiler.backend.hl.persistence.HlSectionManifest> = null;
 		if (memoize) {
 			if (manifestPlan != null) {
@@ -1380,13 +1426,16 @@ private class SectionEncoder {
 		}
 		if (lazyShared.length > 1)
 			lazyShared.sort(Reflect.compare);
-		var sharedGlobals = keptCollected != null && HlSectionWriter.sameStrings(lazyShared, keptCollected.sharedGlobals)
+		var sharedGlobals = keptCollected != null
+			&& HlSectionWriter.sameStrings(lazyShared, keptCollected.sharedGlobals)
 			? keptCollected.sharedGlobals : (lazyShared.length == 0 ? writer.noFilePaths : lazyShared);
 		var entry = HlSectionEntry.of(own, named, fingerprint, {
 			chain: relocations.chain,
 			ownedTypes: ownedTypes,
 			// A live build can redefine a type it published (`unchanged`); otherwise a run of tables never does.
 			ownedDefinitions: laidOut && !writer.patchable ? null : [for (type in ownedTypes) code.types[type]],
+			ownedGroups: ownedGroupsOf(ownedTypes),
+			sharedGroups: writer.sharedGroups,
 			ownedGlobals: ownedGlobals,
 			imports: imports,
 			importTypes: [for (functionIndex in tables.functionImports)
@@ -1950,7 +1999,7 @@ private class SectionEncoder {
 	 * was collected from (`HlRelocations.chain`), so every index it named names the same entry, its functions are the same
 	 * objects naming their entries by those indices, it owns the same types and globals (a build of the run can add an enum
 	 * tag or a global that a home puts here), the functions it imports have the types they had, the homes are the same, and its
-	 * functions and snapshots read the same (`readOwn`). A function whose indices move is relocated afresh, so it keeps the section
+	 * functions and snapshots read the same (`readOwn`), and the types it defines name the lifetime groups they named. A function whose indices move is relocated afresh, so it keeps the section
 	 * only with `relocatedAlike`: when its lowering says it relocates as it did (`HlRelocations.changed`).
 	 */
 	function unchanged(kept:HlSectionEntry, sameHomes:Bool, owned:Array<Int>, ownedTypes:Array<Int>,
@@ -1961,8 +2010,13 @@ private class SectionEncoder {
 			return false;
 		if (collected.chain != relocations.chain || !sameHomes || own.functions() != owned.length
 			|| !HlSectionWriter.sameInts(collected.ownedTypes, ownedTypes)
-			|| !HlSectionWriter.sameInts(collected.ownedGlobals, ownedGlobals))
+			|| !HlSectionWriter.sameInts(collected.ownedGlobals, ownedGlobals)
+			|| collected.sharedGroups != writer.sharedGroups)
 			return false;
+		var groups = collected.ownedGroups;
+		for (index in 0...ownedTypes.length)
+			if (writer.groupOf(ownedTypes[index]) != (groups == null ? null : groups[index]))
+				return false;
 		for (index in 0...owned.length) {
 			var position = owned[index];
 			if (code.functions[position] != own.functionAt(index) || relocations.moves[position] && !relocatedAlike)
@@ -1981,6 +2035,14 @@ private class SectionEncoder {
 		}
 		own.check();
 		return readOwn(own, owned, snapshots) && own.complete();
+	}
+
+	/** The lifetime groups of `ownedTypes`, by position: null when none names one. */
+	function ownedGroupsOf(ownedTypes:Array<Int>):Null<Array<Null<String>>> {
+		for (type in ownedTypes)
+			if (writer.groupOf(type) != null)
+				return [for (owned in ownedTypes) writer.groupOf(owned)];
+		return null;
 	}
 
 	/** The section's index of each entry it names: in every index space the imports come first. */
@@ -2571,10 +2633,14 @@ private class HlSectionLayout {
 	/** The loader's index of each function (`HlSectionOutput.linkedIndices`). */
 	public final linked:Array<Int>;
 
+	/** By type index, its lifetime group (`HlSectionWriter.typeGroups`). */
+	public final typeGroups:Array<Null<String>>;
+
 	public function new(serial, functionIndices, paths, ids, functionHomes, typeHomes, globalHomes, types, globals,
 			natives, constants, functionPositions, nativePositions, constantOfGlobal, valueOfGlobal,
-			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, snapshots, modules, sections, linked) {
+			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, snapshots, modules, sections, linked, typeGroups) {
 		this.linked = linked;
+		this.typeGroups = typeGroups;
 		this.serial = serial;
 		this.functionIndices = functionIndices;
 		this.paths = paths;
@@ -2598,6 +2664,10 @@ private class HlSectionLayout {
 		this.modules = modules;
 		this.sections = sections;
 	}
+
+	/** The lifetime group of the type at `index` when this was written, or null. */
+	public function groupOf(index:Int):Null<String>
+		return index < typeGroups.length ? typeGroups[index] : null;
 }
 
 /**
@@ -2704,6 +2774,12 @@ private typedef HlCollected = {
 	 * write that lays its sections out (`HlSectionLayout`), whose tables never change an entry once made.
 	 */
 	final ownedDefinitions:Null<Array<HlTypeDef>>;
+
+	/** The lifetime groups of `ownedTypes`, by position; null when none names one. */
+	final ownedGroups:Null<Array<Null<String>>>;
+
+	/** What `HlSectionWriter.sharedGroups` was: the groups of the shared definitions it may define. */
+	final sharedGroups:String;
 
 	final ownedGlobals:Array<Int>;
 	final imports:Array<Int>;

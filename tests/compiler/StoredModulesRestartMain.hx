@@ -38,6 +38,7 @@ class StoredModulesRestartMain {
 		for (program in PROGRAMS)
 			restartsAsBuilt(program, sys.io.File.getContent("tests/programs/" + program));
 		editsAfterRestart();
+		lifetimeGroupDroppedAfterRestart();
 		outlinesMatchParsesAndTrackNewModules();
 		sourceDeclarationsPersistAndMatchTyping();
 		bodyOnlyEditAfterRestartReusesUnchangedDeclarations();
@@ -104,6 +105,27 @@ class StoredModulesRestartMain {
 		expect(rebuilt.metrics.retypedFunctions == 0,
 			'the restart from two segments typed ${rebuilt.metrics.retypedFunctions} functions again');
 		matchesFresh(twice, rebuilt, sources, "the restart from two segments");
+	}
+
+	/**
+	 * An edit after a restart that drops a declaration's lifetime group: the group the store kept for it is gone with it, though the
+	 * edited module declares the type still.
+	 */
+	static function lifetimeGroupDroppedAfterRestart():Void {
+		var sources = [
+			"Shape.hx" => "@:lifetime(tree) enum Shape { Dot; Line(n:Int); }",
+			"Main.hx" => "function main():Int return switch Shape.Line(2) { case Dot: 0; case Line(n): n; }"
+		];
+		var first = compiler(sources);
+		first.compile("Main");
+		var restarted = loaded([save(first, true)]);
+		update(restarted, sources);
+		sources.set("Shape.hx", "enum Shape { Dot; Line(n:Int); }");
+		update(restarted, sources);
+		var edited = restarted.compile("Main");
+		expect(run(edited) == 2, "the build dropping a lifetime group after a restart runs");
+		expect(restoredModules(edited) > 0, "the build dropping a lifetime group after a restart restored no module");
+		matchesFresh(restarted, edited, sources, "the build dropping a lifetime group after a restart");
 	}
 
 	/**
@@ -422,8 +444,10 @@ class StoredModulesRestartMain {
 	 */
 	static function unkeptFlatStructEmbeddingKeptFlatStructAfterRestart():Void {
 		var innerSource = "struct Inner { public final x:Int; public function new(x:Int) this.x = x; }";
-		var outerV1 = "struct Outer { public final a:Inner; public final b:Int; public function new(a:Inner, b:Int) { this.a = a; this.b = b; } }";
-		var outerV2 = "struct Outer { public final a:Inner; public final b:Int; public function new(a:Inner, b:Int) { this.a = a; this.b = b + 1; } }";
+		var outerV1 =
+			"struct Outer { public final a:Inner; public final b:Int; public function new(a:Inner, b:Int) { this.a = a; this.b = b; } }";
+		var outerV2 =
+			"struct Outer { public final a:Inner; public final b:Int; public function new(a:Inner, b:Int) { this.a = a; this.b = b + 1; } }";
 		var mainSource = "function main():Int { var o = new Outer(new Inner(10), 5); return o.a.x + o.b; }";
 		var sourcesV1 = ["Inner.hx" => innerSource, "Outer.hx" => outerV1, "Main.hx" => mainSource];
 		var sourcesV2 = ["Inner.hx" => innerSource, "Outer.hx" => outerV2, "Main.hx" => mainSource];
@@ -459,30 +483,35 @@ class StoredModulesRestartMain {
 		var mainA = "function main():Int return Edited.run();";
 		var firstA = compiler(["CleanNested.hx" => cleanNested, "Edited.hx" => editedV1, "Main.hx" => mainA]);
 		var builtA1 = firstA.compile("Main");
-		compiler.backend.hl.HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA1.artifact)).flatten());
+		compiler.backend.hl.HlStaticLink
+			.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA1.artifact)).flatten());
 		var wholeA = save(firstA, true);
 
 		var restartA = loaded([wholeA], false);
 		update(restartA, ["CleanNested.hx" => cleanNested, "Edited.hx" => editedV2, "Main.hx" => mainA]);
 		var builtA2 = restartA.compile("Main");
-		compiler.backend.hl.HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA2.artifact)).flatten());
+		compiler.backend.hl.HlStaticLink
+			.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtA2.artifact)).flatten());
 		matchesFresh(restartA, builtA2, ["CleanNested.hx" => cleanNested, "Edited.hx" => editedV2, "Main.hx" => mainA],
 			"manifest Direction A warm build");
 
 		// Direction B: dirty Edited adds brand-new `Array<Array<haxe.io.Bytes>>` while `$shared` was initially clean.
-		var dirBV1 = "class Edited { public static function run(n:Int):Int { var a:Array<Int> = [n]; return a.length; } }";
+		var dirBV1 =
+			"class Edited { public static function run(n:Int):Int { var a:Array<Int> = [n]; return a.length; } }";
 		var dirBV2 = "class Edited { public static function run(n:Int):Int { "
 			+ "var b:Array<Array<haxe.io.Bytes>> = []; b.push([haxe.io.Bytes.alloc(n)]); return b.length; } }";
 		var mainB = "function main():Int return Edited.run(1);";
 		var firstB = compiler(["Edited.hx" => dirBV1, "Main.hx" => mainB]);
 		var builtB1 = firstB.compile("Main");
-		compiler.backend.hl.HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB1.artifact)).flatten());
+		compiler.backend.hl.HlStaticLink
+			.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB1.artifact)).flatten());
 		var wholeB = save(firstB, true);
 
 		var restartB = loaded([wholeB], false);
 		update(restartB, ["Edited.hx" => dirBV2, "Main.hx" => mainB]);
 		var builtB2 = restartB.compile("Main");
-		compiler.backend.hl.HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB2.artifact)).flatten());
+		compiler.backend.hl.HlStaticLink
+			.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB2.artifact)).flatten());
 		matchesFresh(restartB, builtB2, ["Edited.hx" => dirBV2, "Main.hx" => mainB],
 			"manifest Direction B warm build");
 	}
