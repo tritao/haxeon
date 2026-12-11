@@ -1560,6 +1560,20 @@ class BodyTyper implements BodyTyping {
 		return method == null ? name : method.owner + "." + name;
 	}
 
+	/**
+	 * `sourceName`, the name a bare reference was written with before module or import expansion, when it names a member
+	 * of the lexical owner, inherited ones included: a canonical module name is only the fallback, so the member wins.
+	 */
+	function writtenMemberName(sourceName:Null<String>, scope:Scope):Null<String> {
+		var owner = context.lexicalOwner;
+		if (sourceName == null || sourceName.indexOf(".") >= 0 || owner == null)
+			return null;
+		var thisType = scope.receiverType();
+		return findStaticFieldNullable(owner, sourceName) != null
+			|| thisType != null && findFieldType(thisType, sourceName) != null
+			|| lexicalMethod(sourceName) != null ? sourceName : null;
+	}
+
 	public function lexicalMethod(name:String):Null<SemanticMethodInfo> {
 		if (name.indexOf(".") >= 0 || context.lexicalOwner == null)
 			return null;
@@ -2269,21 +2283,13 @@ class BodyTyper implements BodyTyping {
 			rawGeneric:Bool = false, receiver:Bool = false):compiler.types.TypedBody.TypedExprId {
 		var b = activeBuilder;
 		var referenceName = name, referenceSpan = span;
-		var sourceName = AstReference.bareName(reference),
-			owner = context.lexicalOwner,
-			thisType = scope.receiverType();
+		var owner = context.lexicalOwner, thisType = scope.receiverType();
 		var asAbstract = name == "abstract" && bound == null && owner != null
 			&& session.declarations.abstracts.exists(owner) && scope.receiverBinding() != null;
 		var resolvedName = asAbstract ? "this" : name;
-		if (resolvedName != "this"
-			&& sourceName != null
-			&& sourceName.indexOf(".") < 0
-			&& owner != null
-			&& (findStaticFieldNullable(owner, sourceName) != null
-			|| thisType != null
-			&& findFieldType(thisType, sourceName) != null
-			|| lexicalMethod(sourceName) != null))
-			resolvedName = sourceName;
+		var member = resolvedName == "this" ? null : writtenMemberName(AstReference.bareName(reference), scope);
+		if (member != null)
+			resolvedName = member;
 		var prefixSpan = referencePrefixSpan(resolvedName, span);
 		if (resolvedName == "this" && context.memberInitializer)
 			fail(DiagnosticCode.NAME_OR_MEMBER, "Cannot access this or other member field in variable initialization",
@@ -2417,24 +2423,15 @@ class BodyTyper implements BodyTyping {
 			expectedType:Null<CompilerType>, ?bound:compiler.types.analysis.Scope.LocalBinding,
 			rawGeneric:Bool = false, receiver:Bool = false):TypedExpression {
 		var referenceName = name, referenceSpan = span;
-		// Canonical module names are fallbacks: a source-level member takes precedence, including an inherited one.
-		var sourceName = AstReference.bareName(reference),
-			owner = context.lexicalOwner,
-			thisType = scope.receiverType();
+		var owner = context.lexicalOwner;
 		// In an abstract's instance method `abstract` is `this` as a value of the abstract, as in Haxe.
 		var asAbstract = name == "abstract" && bound == null && owner != null
 			&& session.declarations.abstracts.exists(owner) && scope.receiverBinding() != null;
 		if (asAbstract)
 			name = "this";
-		if (name != "this"
-			&& sourceName != null
-			&& sourceName.indexOf(".") < 0
-			&& owner != null
-			&& (findStaticFieldNullable(owner, sourceName) != null
-			|| thisType != null
-			&& findFieldType(thisType, sourceName) != null
-			|| lexicalMethod(sourceName) != null))
-			name = sourceName;
+		var member = name == "this" ? null : writtenMemberName(AstReference.bareName(reference), scope);
+		if (member != null)
+			name = member;
 		span = referencePrefixSpan(name, span);
 		// Haxe checks an instance field's typed initializer for `this`, which a member read through it is too.
 		if (name == "this" && context.memberInitializer)
@@ -3716,8 +3713,12 @@ class BodyTyper implements BodyTyping {
 					case "substring" if (argCount == 1 || argCount == 2):
 						var startId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, TInt),
 							TInt, "substring", 1);
-						var endId = argCount == 2 ? coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 1,
-							scope, TInt), TInt, "substring", 2) : compiler.types.TypedBody.TypedExprId.NONE;
+						var endId = argCount == 2 ? typeFastArgId(body, argStartSrc, arguments, 1, scope, TInt)
+							: compiler.types.TypedBody.TypedExprId.NONE;
+						// An end that is not an Int, as one null at run time, converts as the declaration's optional one does.
+						if (argCount == 2 && !b.exprTypeAt(endId).match(TInt))
+							return b.encodeExpr(callResolver.builtinMethods.stringSubstring(b.decodeExpr(objId),
+								b.decodeExpr(startId), b.decodeExpr(endId), span, scope));
 						return b.emitExprDirect(KStringSubstring, TString, span, objId, startId, endId);
 					default:
 				}
@@ -3902,6 +3903,12 @@ class BodyTyper implements BodyTyping {
 			var meta = ~aux;
 			argCount = body.poolAt(meta);
 			refCode = body.poolAt(meta + 1);
+		}
+		// A call written bare that names a member is that member's call, whatever name module expansion gave it.
+		var member = writtenMemberName(body.bareWrittenName(refCode), scope);
+		if (member != null) {
+			name = member;
+			refCode = AstBody.BARE_REFERENCE;
 		}
 		var plainArgs = !hasColumnarNamedOrSpread(body, argStartSrc, argCount);
 		var directBinding = plainArgs && name != "super" && !StringTools.startsWith(name, "super.")
@@ -4103,6 +4110,12 @@ class BodyTyper implements BodyTyping {
 			reference:Null<AstReference>, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId {
 		var b = activeBuilder;
+		// A call written bare that names a member is that member's call, whatever name module expansion gave it.
+		var member = writtenMemberName(AstReference.bareName(reference), scope);
+		if (member != null) {
+			name = member;
+			reference = AstReference.BARE;
+		}
 		var plainArgs = !hasNamedOrSpread(arguments);
 		if (name != "super" && !StringTools.startsWith(name, "super.") && !StringTools.startsWith(name, "$")
 			&& name != "trace" && name != "cast" && plainArgs

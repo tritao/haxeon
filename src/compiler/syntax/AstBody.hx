@@ -280,6 +280,9 @@ final class AstBody {
 	public static inline final EXPR_STRIDE = 3;
 	public static inline final STMT_STRIDE = 3;
 
+	/** The code of `AstReference.BARE` among a call's reference codes. */
+	public static inline final BARE_REFERENCE = 1;
+
 	#if !haxeon
 	static final EMPTY_BYTES = new AstByteBuffer();
 	static final EMPTY_INTS = new AstIntBuffer();
@@ -885,12 +888,18 @@ final class AstBody {
 	}
 
 	public inline function decodeReference(code:Int):Null<AstReference>
-		return code == 0 ? null : (code == 1 ? AstReference.BARE : (code == 2 ? AstReference.QUALIFIED
+		return code == 0 ? null : (code == BARE_REFERENCE ? AstReference.BARE : (code == 2 ? AstReference.QUALIFIED
 			: decodeRenamedReference(code)));
 
 	function decodeRenamedReference(code:Int):AstReference {
 		var v = code - 3;
 		return new AstReference((v & 1) != 0, strings[v >>> 1]);
+	}
+
+	/** What `AstReference.bareName` gives for the decoded reference, without building it. */
+	public function bareWrittenName(code:Int):Null<String> {
+		var v = code - 3;
+		return v >= 0 && (v & 1) != 0 ? strings[v >>> 1] : null;
 	}
 
 	public static inline function decodeOptBool(code:Int):Null<Bool>
