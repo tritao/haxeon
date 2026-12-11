@@ -1044,6 +1044,34 @@ final class AstBody {
 		};
 	}
 
+	/** The lambda of the `KLambda` expression `id`; its statements are the block at `[exprArg1At(id), exprAuxAt(id))`. */
+	public function lambdaAt(id:AstExprId):AstBodyLambda {
+		var coldData = cold;
+		var lambdaTable = coldData == null ? null : coldData.lambdas;
+		if (lambdaTable == null)
+			throw new InternalError('AstBody missing lambdas table for index ${exprArg0At(id)}');
+		return lambdaTable[exprArg0At(id)];
+	}
+
+	/** The arguments of the `KLambda` expression `id`, as declared. */
+	public function decodeLambdaArguments(id:AstExprId):Array<AstArgument> {
+		var args:Array<AstArgument> = [];
+		for (a in lambdaAt(id).arguments)
+			args.push({
+				name: strings[a.name],
+				type: decodeTypeAt(a.type),
+				span: extraSpanAt(a.span),
+				nameSpan: a.nameSpan < 0 ? null : extraSpanAt(a.nameSpan),
+				optional: a.optional,
+				defaultValue: a.defaultValue == AstExprId.NONE ? null : decodeExpression(a.defaultValue),
+				defaultValueSpan: a.defaultValueSpan < 0 ? null : extraSpanAt(a.defaultValueSpan),
+				local: a.local,
+				metadata: a.metadata,
+				escapesByDefault: decodeOptBool(a.escapesByDefault)
+			});
+		return args;
+	}
+
 	public function decodeExpression(id:AstExprId):AstExpression {
 		var span = exprSpanAt(id);
 		return switch exprKindAt(id) {
@@ -1266,27 +1294,9 @@ final class AstBody {
 			case KAssignmentValue:
 				AssignmentValue(decodeStatement(exprArg0At(id)), span);
 			case KLambda:
-				var coldData = cold;
-				var lambdaTable = coldData == null ? null : coldData.lambdas;
-				if (lambdaTable == null)
-					throw new InternalError('AstBody missing lambdas table for index ${exprArg0At(id)}');
-				var lam = lambdaTable[exprArg0At(id)];
-				var args:Array<AstArgument> = [];
-				for (a in lam.arguments) {
-					args.push({
-						name: strings[a.name],
-						type: decodeTypeAt(a.type),
-						span: extraSpanAt(a.span),
-						nameSpan: a.nameSpan < 0 ? null : extraSpanAt(a.nameSpan),
-						optional: a.optional,
-						defaultValue: a.defaultValue == AstExprId.NONE ? null : decodeExpression(a.defaultValue),
-						defaultValueSpan: a.defaultValueSpan < 0 ? null : extraSpanAt(a.defaultValueSpan),
-						local: a.local,
-						metadata: a.metadata,
-						escapesByDefault: decodeOptBool(a.escapesByDefault)
-					});
-				}
-				Lambda(args, decodeBlock(exprArg1At(id), exprAuxAt(id)), strings[lam.identity], span,
+				var lam = lambdaAt(id);
+				Lambda(decodeLambdaArguments(id), decodeBlock(exprArg1At(id), exprAuxAt(id)), strings[lam.identity],
+					span,
 					decodeOptBool(lam.isInline), decodeOptBool(lam.isNamed), lam.generic);
 			default:
 				throw new InternalError('Unknown AstBody expression kind ${exprKindAt(id)}');

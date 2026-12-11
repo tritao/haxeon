@@ -42,6 +42,32 @@ class AstPredicates {
 		}
 	}
 
+	/** `endsInExpression` of the block of `body` at `[start, start + count)`. */
+	public static function endsInExpressionBlock(body:AstBody, start:Int, count:Int):Bool {
+		if (count == 0)
+			return false;
+		var id:AstBody.AstStmtId = body.poolAt(start + count - 1);
+		while (body.stmtKindAt(id) == SAnnotatedStatement)
+			id = body.stmtArg1At(id);
+		return switch body.stmtKindAt(id) {
+			case SExpression: true;
+			case STry:
+				if (endsInExpressionBlock(body, body.stmtArg0At(id), body.stmtArg1At(id)))
+					return true;
+				var meta = body.stmtArg2At(id), cold = body.cold;
+				if (meta >= 0 && cold != null && cold.catches != null) {
+					var catches = cold.catches, first = body.poolAt(meta);
+					for (index in 0...body.poolAt(meta + 1)) {
+						var clause = catches[first + index];
+						if (endsInExpressionBlock(body, clause.stmtsStart, clause.stmtsCount))
+							return true;
+					}
+				}
+				false;
+			default: false;
+		};
+	}
+
 	public static function isNullExpression(value:Null<AstExpression>):Bool
 		return switch value == null ? null : unannotatedExpression(value) {
 			case null, NullLiteral(_): true;

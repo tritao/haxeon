@@ -76,7 +76,7 @@ interface BodyTyping {
 			result:Null<CompilerType>):Array<TypedStatement>;
 	function typeStatementsDirect(statements:Array<AstStatement>, scope:Scope, result:Null<CompilerType>):Void;
 	function typeColumnarBlock(body:compiler.syntax.AstBody, start:Int, count:Int, scope:Scope,
-			result:Null<CompilerType>):Void;
+			result:Null<CompilerType>, ?prologue:compiler.syntax.AstBody):Void;
 	var activeBuilder(get, never):compiler.types.TypedBody.TypedBodyBuilder;
 	function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder;
 	function finishBuilder(rootStart:Int, rootCount:Int):compiler.types.TypedBody;

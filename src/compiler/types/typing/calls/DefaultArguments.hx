@@ -2,10 +2,8 @@ package compiler.types.typing.calls;
 
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
-import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.AstBody;
-import compiler.syntax.AstFunctions;
 import compiler.syntax.AstPredicates;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -92,29 +90,27 @@ class DefaultArguments {
 				compiler.types.analysis.BindingWalker.parameterIdentity(arguments[index])
 		];
 
-	/** `fn` with the prologue of `withPrologue`; `types` are its arguments'. */
-	public static function withFunctionPrologue(fn:AstFunction, types:Array<CompilerType>,
-			relations:TypeRelations):AstFunction {
-		var hasCalleeDefault = false;
-		for (index in 0...fn.arguments.length)
-			if (filledByCallee(fn.arguments[index], types[index], relations)) {
-				hasCalleeDefault = true;
-				break;
-			}
-		if (!hasCalleeDefault)
-			return fn;
-		var statements = withPrologue(fn.arguments, types, fn.body.decode(), relations);
-		return statements == fn.body.decode() ? fn : AstFunctions.copy(fn, fn.name, fn.isStatic, fn.metadata,
-			fn.typeParameters, fn.typeConstraints, fn.arguments, fn.result, AstBody.encode(statements), fn.span);
+	/**
+	 * The statements a function's body is typed after, which replace each null argument the function fills itself with its
+	 * default, or null when it fills none; `types` are the arguments'. Every kind of function gets it, the same way: methods
+	 * and module functions (`BodyTyper.typeFunction`), local functions and lambdas (`ClosureTyper.typeLambda`), as the first
+	 * statements of their body's block (`BodyTyper.typeColumnarBlock`).
+	 */
+	public static function prologue(arguments:Array<AstArgument>, types:Array<CompilerType>,
+			relations:TypeRelations):Null<AstBody> {
+		var statements = prologueStatements(arguments, types, relations);
+		return statements.length == 0 ? null : AstBody.encode(statements);
 	}
 
-	/**
-	 * A body that first replaces each null argument the function fills itself with its default; `types` are the arguments'.
-	 * Every kind of function gets it, the same way: methods and module functions (`BodyTyper.typeFunction`), local functions
-	 * and lambdas (`ClosureTyper.typeLambda`).
-	 */
+	/** `statements` after the statements of `prologue`. */
 	public static function withPrologue(arguments:Array<AstArgument>, types:Array<CompilerType>,
 			statements:Array<AstStatement>, relations:TypeRelations):Array<AstStatement> {
+		var prologue = prologueStatements(arguments, types, relations);
+		return prologue.length == 0 ? statements : prologue.concat(statements);
+	}
+
+	static function prologueStatements(arguments:Array<AstArgument>, types:Array<CompilerType>,
+			relations:TypeRelations):Array<AstStatement> {
 		var prologue:Array<AstStatement> = [];
 		for (index in 0...arguments.length) {
 			var argument = arguments[index];
@@ -127,7 +123,7 @@ class DefaultArguments {
 				], [], span));
 			}
 		}
-		return prologue.length == 0 ? statements : prologue.concat(statements);
+		return prologue;
 	}
 
 	static function holdsNull(type:CompilerType, relations:TypeRelations):Bool

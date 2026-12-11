@@ -218,13 +218,15 @@ class StatementTyper {
 		var binding = scope.defineAs(declaration, name, CompilerTypes.ARRAY_DYNAMIC, true, null, false, {
 			arguments: arguments, body: body, outerLocals: scope.visibleLocalNames(), declaredIn: scope, generic: local
 		});
-		var closure = closureTyper.typeLambda(arguments, body, identity, lambdaSpan, scope, local.semantic, false,
-			context, local);
+		var statements = AstBody.encode(body);
+		var closure = closureTyper.typeLambda(arguments, statements, statements.rootStart, statements.rootCount,
+			identity, lambdaSpan, scope, local.semantic, false, context, local);
 		var declarationScope = scope.captureSnapshot();
 		var initStmts = local.initialize(session, binding.local, closure,
 			(substitutions, type, key) -> session.withLexicalContext(context,
-			() -> closureTyper.typeLambda(arguments, body, LambdaName.specialization(identity, key), lambdaSpan,
-			declarationScope, type, false, context, null, substitutions)));
+			() -> closureTyper.typeLambda(arguments, statements, statements.rootStart, statements.rootCount,
+			LambdaName.specialization(identity, key), lambdaSpan, declarationScope, type, false, context, null,
+			substitutions)));
 		var builder = b();
 		for (s in initStmts)
 			builder.pushStmt(builder.encodeStmt(s));

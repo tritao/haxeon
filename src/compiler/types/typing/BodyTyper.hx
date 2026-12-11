@@ -374,7 +374,7 @@ class BodyTyper implements BodyTyping {
 		}
 		var result = substitutions == null ? functionResultType(declaration,
 			fn.span) : session.declarations.types.resultType(declaration, substitutions);
-		fn = DefaultArguments.withFunctionPrologue(fn, argumentTypes, session.relations);
+		var prologue = DefaultArguments.prologue(fn.arguments, argumentTypes, session.relations);
 		if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(result))
 			fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Native-memory-only type "$result" cannot be returned as a Haxe runtime value', fn.span);
@@ -477,13 +477,13 @@ class BodyTyper implements BodyTyping {
 		var statements:Array<TypedStatement> = EMPTY_STATEMENTS;
 		var decodedEarly:Null<Array<TypedStatement>> = null;
 		var usedBuilder:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
-		if (!fn.body.isEmpty()) {
+		if (!fn.body.isEmpty() || prologue != null) {
 			var b = pushBuilder(specializedName == null
 				&& (closureParameters.length > 0 || scopedParameters.length > 0) ? context.borrowedArguments() : null);
 			usedBuilder = b;
 			try {
 				var mark = b.markStmts();
-				typeColumnarBlock(fn.body, fn.body.rootStart, fn.body.rootCount, scope, result);
+				typeColumnarBlock(fn.body, fn.body.rootStart, fn.body.rootCount, scope, result, prologue);
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
 				if (session.keepsCheckedBodies || elaboration != null) {
@@ -1144,39 +1144,51 @@ class BodyTyper implements BodyTyping {
 		}
 	}
 
-	public function typeColumnarBlock(body:AstBody, start:Int, count:Int, scope:Scope,
-			result:Null<CompilerType>):Void {
-		if (count == 0)
+	/**
+	 * Types the block of `body` at `[start, start + count)` onto `activeBuilder.stmtStack`, after the root statements of
+	 * `prologue` (`DefaultArguments.prologue`) when given, as one block.
+	 */
+	public function typeColumnarBlock(body:AstBody, start:Int, count:Int, scope:Scope, result:Null<CompilerType>,
+			?prologue:AstBody):Void {
+		var prologueCount = prologue == null ? 0 : prologue.rootCount;
+		if (count + prologueCount == 0)
 			return;
 		var b = activeBuilder,
 			baseMark = b.markStmts(),
 			failed:Null<Array<Diagnostic>> = null,
+			// Typing a statement leaves the session as it found it: a failed one is rewound to it.
 			mark = session.checkpoint(),
+			// Past a `try` whose every branch returns: the rest of the block is unreachable, warned once and typed, as Haxe types it.
 			pastReturningTry = false,
 			exhaustive = exhaustiveSwitchFn;
-		for (i in 0...count) {
-			var stmtId:AstStmtId = body.poolAt(start + i);
+		for (index in 0...prologueCount + count) {
+			var block = body, position = start + index - prologueCount;
+			if (prologue != null && index < prologueCount) {
+				block = prologue;
+				position = prologue.rootStart + index;
+			}
+			var stmtId:AstStmtId = block.poolAt(position);
 			var typedBefore = b.stmtStack.length;
 			var typedCount = typedBefore - baseMark;
 			if (!pastReturningTry && typedCount > 0
 				&& ControlFlow.alwaysReturnsBuilderStack(b, baseMark, typedCount, exhaustive)) {
-				if (isNoReturnPlaceholderColumnar(b, baseMark, typedCount, body, stmtId))
+				if (isNoReturnPlaceholderColumnar(b, baseMark, typedCount, block, stmtId))
 					continue;
 				if (ControlFlow.alwaysReturnsOutsideTryBuilderStack(b, baseMark, typedCount, exhaustive)) {
 					var unreachable = new Diagnostic(DiagnosticCode.UNREACHABLE_STATEMENT, "Unreachable statement",
-						body.stmtSpanAt(stmtId));
+						block.stmtSpanAt(stmtId));
 					throw failed == null ? new CompileError(unreachable) : new CompileError(failed[0],
 						failed.slice(1).concat([unreachable]));
 				}
 				pastReturningTry = true;
 				session.warn(new Diagnostic(DiagnosticCode.UNREACHABLE_AFTER_TRY,
 					"Unreachable statement: every branch of the try before it returns or throws",
-					body.stmtSpanAt(stmtId), Warning));
+					block.stmtSpanAt(stmtId), Warning));
 			}
 			try
-				typeColumnarStatement(body, stmtId, scope, result)
+				typeColumnarStatement(block, stmtId, scope, result)
 			catch (error:CompileError) {
-				var statement = body.decodeStatement(stmtId);
+				var statement = block.decodeStatement(stmtId);
 				var cycle = (error is DeclarationTypeTable.DeclarationCycle);
 				if (cycle || !continuesAfterFailure(statement))
 					throw failed == null || cycle ? error : new CompileError(failed[0],
