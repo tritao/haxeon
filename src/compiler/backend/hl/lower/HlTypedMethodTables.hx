@@ -19,35 +19,65 @@ class HlTypedMethodTables {
 	public final keys:Map<String, String> = [];
 	public final entries:Map<String, Array<IrObjectMethod>> = [];
 
-	/** The tables of `program`, whose functions are found by number in `column`, the session's when it keeps one. */
-	public function new(program:IrProgram, ?column:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn) {
-		var functions = new compiler.ir.pipeline.IrFunctionIndex("hl-typed-methods", program.functions, column);
-		for (fn in program.functions) if (IrTypedDispatch.isDispatchEntry(fn.name)) {
-			if (fn.arguments.length == 0) throw new InternalError("Typed dispatcher has no receiver");
-			var logical = IrTypedDispatch.originalEntryName(fn.name);
-			var prefix = fn.name.substr(0, fn.name.length - logical.length),
+	/**
+	 * The tables of `program`. Each private entry's name holds its dispatcher and its class (`IrTypedDispatch.adapterName`), so
+	 * the entries are read off the functions in one walk rather than looked up for every dispatcher and class: a build pays for
+	 * the entries there are, not for dispatchers times classes. They are added in dispatcher order, then class order.
+	 */
+	public function new(program:IrProgram) {
+		var dispatchers:Array<IrFunction> = [],
+			dispatcherAt:Map<String, Int> = [],
+			adapters:Array<{entry:IrFunction, original:String}> = [];
+		for (fn in program.functions) {
+			var original = IrTypedDispatch.originalEntryName(fn.name);
+			if (StringTools.startsWith(original, IrTypedDispatch.PREFIX)) {
+				if (fn.arguments.length == 0) throw new InternalError("Typed dispatcher has no receiver");
+				dispatcherAt.set(fn.name, dispatchers.length);
+				dispatchers.push(fn);
+			} else if (StringTools.startsWith(original, IrTypedDispatch.ADAPTER_PREFIX))
+				adapters.push({entry: fn, original: original});
+		}
+		if (dispatchers.length == 0 || adapters.length == 0) return;
+		var objectAt:Map<String, Int> = [];
+		for (index in 0...program.objects.length) {
+			var object = program.objects[index];
+			if (!object.isValue) objectAt.set(object.name, index);
+		}
+		var found:Array<{dispatcher:Int, object:Int, entry:IrFunction}> = [];
+		for (adapter in adapters) {
+			var parts = IrTypedDispatch.adapterParts(adapter.original);
+			if (parts == null) continue;
+			// An entry carries its dispatcher's ABI prefix.
+			var name = adapter.entry.name,
+				dispatcher = dispatcherAt.get(name.substr(0, name.length - adapter.original.length) + parts.dispatch),
+				object = objectAt.get(parts.object);
+			if (dispatcher != null && object != null)
+				found.push({dispatcher: dispatcher, object: object, entry: adapter.entry});
+		}
+		found.sort((a, b) -> a.dispatcher != b.dispatcher ? a.dispatcher - b.dispatcher : a.object - b.object);
+		var at = 0;
+		while (at < found.length) {
+			var dispatcher = found[at].dispatcher,
+				fn = dispatchers[dispatcher],
 				key = "$typed-method:" + fn.name.length + ":" + fn.name + ":"
 					+ compiler.ir.model.IrTypeIdentity
 					.listText([for (i in 1...fn.arguments.length) fn.arguments[i].type])
 					+ ":"
-					+ compiler.ir.model.IrTypeIdentity.text(fn.result),
-				found = false;
-			for (object in program.objects) if (!object.isValue) {
-				var name = prefix + IrTypedDispatch.adapterName(logical, object.name),
-					entry = functions.find(name);
-				if (entry == null) continue;
+					+ compiler.ir.model.IrTypeIdentity.text(fn.result);
+			while (at < found.length && found[at].dispatcher == dispatcher) {
+				var entry = found[at].entry, objectName = program.objects[found[at].object].name;
+				at++;
 				if (!IrVerifier.sameType(entry.result, fn.result) || entry.arguments.length != fn.arguments.length
 					|| !IrVerifier.sameType(entry.arguments[0].type, Dyn))
-					throw new InternalError('Invalid private typed method entry "$name"');
+					throw new InternalError('Invalid private typed method entry "${entry.name}"');
 				for (i in 1...fn.arguments.length) if (!IrVerifier.sameType(entry.arguments[i].type,
 					fn.arguments[i].type))
-					throw new InternalError('Wrong private typed method argument $i in "$name"');
-				var methods = entries.get(object.name);
-				if (methods == null) entries.set(object.name, methods = []);
-				methods.push({name: key, functionName: compiler.ir.model.IrSymbol.of(name)});
-				found = true;
+					throw new InternalError('Wrong private typed method argument $i in "${entry.name}"');
+				var methods = entries.get(objectName);
+				if (methods == null) entries.set(objectName, methods = []);
+				methods.push({name: key, functionName: compiler.ir.model.IrSymbol.of(entry.name)});
 			}
-			if (found) keys.set(fn.name, key);
+			keys.set(fn.name, key);
 		}
 	}
 }

@@ -92,6 +92,28 @@ class IrTypedDispatch {
 	public static function adapterName(dispatch:String, object:String):String
 		return ADAPTER_PREFIX + dispatch.length + ":" + dispatch + ":" + object.length + ":" + object;
 
+	/**
+	 * The dispatcher and the object an adapter's name (`adapterName`, without an ABI prefix) holds, or null when it is no such
+	 * name. Both go by their length: either can hold colons.
+	 */
+	public static function adapterParts(name:String):Null<{dispatch:String, object:String}> {
+		if (!StringTools.startsWith(name, ADAPTER_PREFIX))
+			return null;
+		var at = ADAPTER_PREFIX.length,
+			colon = name.indexOf(":", at),
+			length = colon < 0 ? null : Std.parseInt(name.substring(at, colon));
+		if (length == null || length <= 0 || colon + 1 + length >= name.length
+			|| name.charAt(colon + 1 + length) != ":")
+			return null;
+		var dispatch = name.substr(colon + 1, length);
+		at = colon + 2 + length;
+		colon = name.indexOf(":", at);
+		length = colon < 0 ? null : Std.parseInt(name.substring(at, colon));
+		if (length == null || length <= 0 || colon + 1 + length != name.length)
+			return null;
+		return {dispatch: dispatch, object: name.substr(colon + 1)};
+	}
+
 
 	/** Select the value ABI after physical value layouts are known, including nongeneric contracts. */
 	public static function rewriteValueCalls(functions:Array<IrFunction>, objects:Array<IrObject>,
