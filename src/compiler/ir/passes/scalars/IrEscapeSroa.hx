@@ -526,7 +526,7 @@ class IrBodyEscapeSroa {
 		return current;
 	}
 
-	inline function requireObjects():IrObjectTable {
+	function requireObjects():IrObjectTable {
 		var current = objects;
 		if (current == null)
 			throw new InternalError("Escape SRoA has no object table");
