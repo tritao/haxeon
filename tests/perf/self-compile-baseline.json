@@ -14,19 +14,20 @@
 			"raise_reason": "A compile that keeps no session collects at every phase boundary, typing's end included: peak RSS falls about a quarter for the two collections added"
 		},
 		"live_bytes_tables": {
-			"value": 140614042,
+			"value": 131701146,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"live_bytes_ir": {
-			"value": 168715878,
+			"value": 149526938,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"live_bytes_backend": {
-			"value": 102131302,
+			"value": 105277030,
 			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "incremental HL section/manifest metadata and ADR 0040 closed-structure tables retained through backend (+3.1%)"
 		},
 		"peak_rss_bytes": {
 			"value": 1205526528,
@@ -34,9 +35,10 @@
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly."
 		},
 		"main_thread_instructions": {
-			"value": 70764766402,
+			"value": 73755806457,
 			"tolerance": 0.03,
-			"why": "Stable to well under a percent with perf; compared only where perf is installed and allowed."
+			"why": "Stable to well under a percent with perf; compared only where perf is installed and allowed.",
+			"raise_reason": "new IR optimization passes (IrDevirtualization, IrBCE, IrLicm, IrGvn, IrDeadPureValues) and ADR 0040 closed-structure lowering (+4.2%)"
 		}
 	}
 }
