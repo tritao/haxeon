@@ -22,6 +22,13 @@ class BodyCounters {
 
 	public function new() {}
 
+	/** Whether no lambda caches or generated-name counters were recorded. */
+	public function isEmpty():Bool
+		return !lambdaCache.iterator().hasNext()
+			&& !lambdaVariants.iterator().hasNext()
+			&& !functionAdapters.iterator().hasNext()
+			&& !builtinTemporaries.iterator().hasNext();
+
 	/** Passes the lambda cached at `key`, if any, through `map`. */
 	public function mapLambda(key:String, map:compiler.types.TypedTypeMap):Void {
 		var cached = lambdaCache.get(key);

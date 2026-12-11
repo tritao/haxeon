@@ -69,6 +69,22 @@ class TypingOutput {
 		this.checkOnly = checkOnly;
 	}
 
+	/** Whether typing recorded nothing in this output, so it can be reused as scratch and omitted from per-method caches. */
+	public function isEmpty():Bool {
+		var mark = closureConversion.mark();
+		return requests.count() == 0
+			&& mark.functions == 0
+			&& mark.storage == 0
+			&& mark.environments == 0
+			&& owners.length == 0
+			&& enums.length == 0
+			&& uses.length == 0
+			&& pendingStructures.length == 0
+			&& records.isEmpty()
+			&& counters.isEmpty()
+			&& !userAnonymousUses.iterator().hasNext();
+	}
+
 	/** Adds a generic owner to be typed, unless it was requested before. */
 	public function requestOwner(owner:GenericOwnerRepresentation):Void {
 		if (ownerNames.exists(owner.name))

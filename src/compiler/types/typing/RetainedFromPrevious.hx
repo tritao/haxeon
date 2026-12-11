@@ -11,6 +11,7 @@ import compiler.types.TypedAst.TypedClass;
 typedef OwnerSpecialization = {
 	final typed:TypedClass;
 	final output:Null<TypingOutput>;
+	final ?methodOutputs:Null<Array<{name:String, output:TypingOutput}>>;
 }
 
 /**

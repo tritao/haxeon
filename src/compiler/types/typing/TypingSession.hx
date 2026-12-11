@@ -306,6 +306,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function beginUnit():TypingOutput
 		return pushUnit(new TypingOutput(false, bodyContexts.length));
 
+	/** Starts typing a unit into an existing empty `TypingOutput`, avoiding repeated allocations for empty methods. */
+	public function beginUnitWith(unit:TypingOutput):TypingOutput
+		return pushUnit(unit);
+
 	/**
 	 * Starts typing a unit for its errors alone, into an output the caller drops: a body whose code is typed elsewhere (a generic
 	 * abstract's member or a generic function, per specialization). A shared unit or a declaration's unit it types is the program's, as anywhere else.
@@ -535,18 +539,71 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return typed;
 	}
 
+	public function keyPathDefinitionCount():Int
+		return Lambda.count(keyPaths.definitions);
+
 	/**
-	 * Keeps the specialization an earlier build typed (`typeOwnerSpecialization`), whose `output` is merged into the program's as
-	 * typing it again would merge it: what it asked for is asked for again, the structures it met are the program's, and the
-	 * owners it asked for keep the aliases they had in that build's program (`aliases`).
+	 * Types owner specialization `name` of `origin` as a unit whose shape and each method manage their own `TypingOutput`s so a
+	 * later build can keep unchanged methods without retyping the whole owner.
 	 */
-	public function keepOwnerSpecialization(output:TypingOutput, aliases:Map<String, String>):Void {
+	public function typeOwnerSpecializationParts(name:String, origin:compiler.syntax.Ast.AstClass,
+			type:() -> RetainedFromPrevious.OwnerSpecialization):RetainedFromPrevious.OwnerSpecialization {
+		var recorder = reads();
+		if (recorder != null) {
+			recorder.begin(name, false);
+			recorder.read(FactAspect.Shape, origin.name);
+			recorder.read(FactAspect.Members, origin.name);
+			for (method in origin.methods)
+				if (!method.isStatic) {
+					recorder.readMember(FactAspect.Signature, origin.name, method.name);
+					recorder.readMember(FactAspect.Body, origin.name, method.name);
+				}
+			for (field in origin.fields)
+				if (!field.isStatic && field.initializer != null)
+					recorder.readMember(FactAspect.Initializer, origin.name, field.name);
+		}
+		var result = try type() catch (error:haxe.Exception) {
+			if (recorder != null)
+				recorder.end();
+			throw error;
+		}
+		if (recorder != null) {
+			for (method in result.typed.methods)
+				recorder.read(FactAspect.Unit, method.name);
+			for (field in result.typed.fields)
+				if (field.initializer != null)
+					recorder.read(FactAspect.Unit, compiler.semantic.InitializerUnit.of(name, field.name));
+			recorder.end();
+		}
+		return result;
+	}
+
+	/**
+	 * Keeps one `TypingOutput` from an earlier build: merges it into the program's output, re-registers the structures it met,
+	 * and restores the aliases of the generic owners it asked for.
+	 */
+	public function keepTypingOutput(output:TypingOutput, aliases:Map<String, String>):Void {
 		mergeUnits([output]);
 		output.records.forEachAnonymousType((name, fields) -> ProgramTypeUses.addStructure(this, name, fields));
 		representation.restoreGenericOwnerAliases(aliases, [
 			for (index in 0...output.ownerCount())
 				output.owner(index).name => true
 		]);
+	}
+
+	/**
+	 * Keeps the specialization an earlier build typed (`typeOwnerSpecialization`), whose `output` (and per-method outputs, when
+	 * recorded) are merged into the program's as typing it again would merge them.
+	 */
+	public function keepOwnerSpecialization(specialization:RetainedFromPrevious.OwnerSpecialization,
+			aliases:Map<String, String>):Void {
+		var output = specialization.output;
+		if (output != null)
+			keepTypingOutput(output, aliases);
+		var methodOutputs = specialization.methodOutputs;
+		if (methodOutputs != null)
+			for (entry in methodOutputs)
+				keepTypingOutput(entry.output, aliases);
 	}
 
 	/**

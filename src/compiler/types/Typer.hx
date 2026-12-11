@@ -71,6 +71,12 @@ typedef TypingRequest = {
 
 	/** Return the bodies typed for their errors alone (`TypingSession.keepChecked`), for the editor to index and lint to read. */
 	final ?keepCheckedBodies:Bool;
+
+	/** Previous build's cached owner specialization by name, for per-method reuse when only some methods were invalidated. */
+	final ?previousSpecialization:(name:String) -> Null<RetainedFromPrevious.OwnerSpecialization>;
+
+	/** Artifacts invalidated in this build, used to guard per-method reuse of partially invalidated owner specializations. */
+	final ?invalidated:Map<String, Bool>;
 }
 
 /**
@@ -85,5 +91,6 @@ class Typer {
 			request.lambdaTrailingValues == true).typeProgramMeasured(semantic, request.selected,
 			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,
 			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true,
-			request.unkeptSources, request.nativeOrder, request.lazySlots);
+			request.unkeptSources, request.nativeOrder, request.lazySlots, request.previousSpecialization,
+			request.invalidated);
 }

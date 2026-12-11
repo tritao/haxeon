@@ -244,6 +244,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		logStart += changeLog.length + 1;
 		changeLog = [];
 		unitReaders.clear();
+		unitDepReaders.clear();
 		unitGroups = [];
 		unitGroupCount = 0;
 		recordsWrittenAt = [];
@@ -402,28 +403,24 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		if (!through)
 			return found;
 		// Only shapes, signatures and members are gone through (a type's shape, an implicit constructor's base signature, an
-		// accessor's class): their readers are found from every fact's dependencies, which an edit to a declaration needs.
-		var readers:Map<Int, Array<Int>> = [];
-		for (id in 0...dependencies.length) {
-			var targets = dependencies[id];
-			if (targets == null || aspects[id] == (FactAspect.Unit:Int))
-				continue;
-			for (target in targets) {
-				var list = readers.get(target);
-				if (list == null)
-					readers.set(target, list = []);
-				list.push(id);
-			}
-		}
-		var index = 0;
-		while (index < found.length) {
-			var list = readers.get(found[index++]);
-			if (list != null)
-				for (reader in list)
-					if (!seen.exists(reader)) {
-						seen.set(reader, true);
-						found.push(reader);
+		// accessor's class): their readers are found by a fixed-point scan over `dependencies` without allocating a reverse map.
+		var grew = true;
+		while (grew) {
+			grew = false;
+			for (id in 0...dependencies.length) {
+				if (seen.exists(id) || aspects[id] == (FactAspect.Unit:Int))
+					continue;
+				var targets = dependencies[id];
+				if (targets == null)
+					continue;
+				for (target in targets)
+					if (seen.exists(target)) {
+						seen.set(id, true);
+						found.push(id);
+						grew = true;
+						break;
 					}
+			}
 		}
 		return found;
 	}
@@ -492,8 +489,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		// lets the next `unitsReading` visit units that read `id`. A unit with no prior record (`before == null`) cannot have been
 		// read by an earlier build's units, so skip logging it (which on a cold build would overflow `changeLog`). One typed again
 		// to the record it had also leaves the store's as it is: an older revision holds while a newer one would.
-		if (before != null && !before.sameFacts(reads))
-			logChange(id);
+		if (before == null || !before.sameFacts(reads)) {
+			indexUnitReads(id, reads.reads);
+			if (before != null)
+				logChange(id);
+		}
 		if (before == null || !before.sameReads(reads))
 			recordWritten(id);
 	}
@@ -509,6 +509,19 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** Which units may have read a fact, by the module whose state holds them (`unitGroups`). */
 	final unitReaders = new compiler.query.ReadFilter();
+
+	/** Reverse edges for `FactAspect.Unit` reads (target unit -> reader units), so unit-to-unit propagation avoids bloom scans. */
+	final unitDepReaders:Map<Int, Array<Int>> = [];
+
+	function indexUnitReads(reader:Int, reads:Array<Int>):Void
+		for (read in reads)
+			if (aspects[read] == (FactAspect.Unit:Int)) {
+				var list = unitDepReaders.get(read);
+				if (list == null)
+					unitDepReaders.set(read, [reader]);
+				else if (list.indexOf(reader) < 0)
+					list.push(reader);
+			}
 
 	var unitGroups:Map<String, Int> = [];
 	var unitGroupCount = 0;
@@ -540,14 +553,20 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		if (changes == null)
 			return null;
 		refreshReaders();
-		var changed:Map<Int, Bool> = [for (id in changes) id => true], found:Map<Int, Bool> = [], start = 0;
-		// A unit that read a change changed itself, for the units that read it.
-		while (start < changes.length) {
-			var end = changes.length;
+		var changed:Map<Int, Bool> = [for (id in changes) id => true],
+			found:Map<Int, Bool> = [],
+			nonUnitChanges:Array<Int> = [],
+			unitQueue:Array<Int> = [];
+		for (id in changes)
+			if (aspects[id] == (FactAspect.Unit:Int))
+				unitQueue.push(id);
+			else
+				nonUnitChanges.push(id);
+		if (nonUnitChanges.length > 0)
 			for (group in 0...unitReaders.groups) {
 				var hit = false;
-				for (index in start...end)
-					if (unitReaders.mayRead(group, changes[index])) {
+				for (id in nonUnitChanges)
+					if (unitReaders.mayRead(group, id)) {
 						hit = true;
 						break;
 					}
@@ -559,11 +578,26 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 						found.set(unit, true);
 						if (!changed.exists(unit)) {
 							changed.set(unit, true);
-							changes.push(unit);
+							unitQueue.push(unit);
 						}
 					}
 			}
-			start = end;
+		// A unit that read a change changed itself, for the units that read it: walk exact unit-to-unit edges.
+		var unitIndex = 0;
+		while (unitIndex < unitQueue.length) {
+			var list = unitDepReaders.get(unitQueue[unitIndex++]);
+			if (list == null)
+				continue;
+			for (unit in list) {
+				var record = unitRecord(unit);
+				if (found.exists(unit) || record == null || !readsAny(record.reads, changed))
+					continue;
+				found.set(unit, true);
+				if (!changed.exists(unit)) {
+					changed.set(unit, true);
+					unitQueue.push(unit);
+				}
+			}
 		}
 		var units = [for (unit in found.keys()) unit];
 		units.sort((left, right) -> left - right);
@@ -834,6 +868,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			}
 			var record = new UnitReads(revision, reads, module, specializations, standalone);
 			unitReaders.add(unitGroup(module), id, reads, false);
+			indexUnitReads(id, reads);
 			restoreResult(id, record);
 		}
 	}

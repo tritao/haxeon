@@ -234,7 +234,9 @@ class FrontendTypingPhase {
 				lambdaTrailingValues: context.options.lambdaTrailingValues,
 				defaults: selectedDefaults(build),
 				// The editor indexes the bodies checked alone, and lint reads them.
-				keepCheckedBodies: build.indexSemantics
+				keepCheckedBodies: build.indexSemantics,
+				previousSpecialization: name -> context.state.ownerSpecializations.kept(IrSymbol.of(name).id),
+				invalidated: semanticAssembly.invalidated
 			}) catch (error:Dynamic) {
 				semantic.declarations.bindTolerated(null, null);
 				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);

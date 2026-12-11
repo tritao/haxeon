@@ -115,6 +115,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/** What the last build kept for this one (`RetainedFromPrevious`); null in a build that keeps nothing. */
 	var retained:Null<RetainedFromPrevious> = null;
 
+	/** Previous build's cached owner specialization lookup, for per-method reuse when only some methods were invalidated. */
+	var previousSpecialization:Null<(name:String) -> Null<RetainedFromPrevious.OwnerSpecialization>> = null;
+
+	/** Artifacts invalidated in this build, used to guard per-method reuse of partially invalidated owner specializations. */
+	var invalidatedUnits:Null<Map<String, Bool>> = null;
+
+	/** Reusable empty `TypingOutput` for owner specialization methods that produce no helpers, closures, or type requests. */
+	var scratchOwnerMethodUnit:Null<TypingOutput> = null;
+
 	/**
 	 * Whether this build types any declared body. One that types none reaches nothing new: what the code it keeps and
 	 * generates again reaches was typed when that code was first made, so `typeReachedBodies` has nothing to look for.
@@ -161,8 +170,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			?retained:RetainedFromPrevious, ?kept:KeptDeclarations,
 			?entrySpan:SourceSpan, ?defaults:Array<SelectedDefault>,
 			keepCheckedBodies:Bool = false, ?unkeptSources:Map<String, Bool>,
-			?nativeOrder:Array<String>, ?lazySlots:LazyDeclarationSlots):MeasuredTypedProgram {
+			?nativeOrder:Array<String>, ?lazySlots:LazyDeclarationSlots,
+			?previousSpecialization:(name:String) -> Null<RetainedFromPrevious.OwnerSpecialization>,
+			?invalidated:Map<String, Bool>):MeasuredTypedProgram {
 		session.keepsCheckedBodies = keepCheckedBodies;
+		this.previousSpecialization = previousSpecialization;
+		this.invalidatedUnits = invalidated;
+		this.scratchOwnerMethodUnit = null;
 		try {
 			var typed = typeProgramPhases(semantic, selected, requireMain, entryPoint, keptTyped, facts, retained,
 				kept, entrySpan, defaults ?? [], unkeptSources, nativeOrder, lazySlots);
@@ -170,6 +184,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			return typed;
 		} catch (error:CompileError) {
 			previousClasses = null;
+			this.previousSpecialization = null;
+			this.invalidatedUnits = null;
 			// The declarations the table belongs to are shared with the programs kept before, which would keep it.
 			var types = session.types;
 			if (types != null)
@@ -644,13 +660,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					keptOutput = kept == null ? null : kept.output,
 					specialization:RetainedFromPrevious.OwnerSpecialization;
 				if (kept != null && keptOutput != null && previousAliases != null) {
-					session.keepOwnerSpecialization(keptOutput, previousAliases);
+					session.keepOwnerSpecialization(kept, previousAliases);
 					specialization = kept;
 					for (method in kept.typed.methods)
 						keptSpecializationMethods.set(method.name, true);
-				} else
-					specialization = session.typeOwnerSpecialization(request.name, declaration,
-						() -> completeOwner(declaration, request));
+				} else {
+					var previousSpec = previousSpecialization == null ? null : previousSpecialization(request.name);
+					specialization = session.typeOwnerSpecializationParts(request.name, declaration,
+						() -> completeOwner(declaration, request, previousSpec, previousAliases));
+				}
 				var specialized = specialization.typed;
 				if (specialization.output != null)
 					ownerSpecializations.push(specialization);
@@ -956,16 +974,68 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/**
-	 * The owner specialization `request` as the drain types it: its shape (`typeOwnerShape`), made now if this build has not asked
-	 * for it, with its fields' initializers and its methods' bodies. A specialization's initializers fail the body that asked for
-	 * the owner.
+	 * Whether the previous build's shape, fields, initializers and method signatures for owner specialization `request` still
+	 * hold, so only invalidated methods need to be retyped while unchanged methods keep their previous `TypedFunction` and
+	 * `TypingOutput`.
 	 */
-	function completeOwner(declaration:AstClass,
-			request:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation):TypedClass {
-		requiredTypes().requestOwnerShape(request);
-		var shape = requiredTypes().ownerShape(request.name);
-		if (shape == null)
-			throw new InternalError('No shape was made for owner specialization "${request.name}"');
+	function canReuseOwnerShape(declaration:AstClass,
+			request:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation,
+			previous:Null<RetainedFromPrevious.OwnerSpecialization>):Bool {
+		if (previous == null || previous.output == null || previous.methodOutputs == null
+			|| previous.typed.specializationOrigin != request.origin || invalidatedUnits == null)
+			return false;
+		var recorder = session.declarations.reads;
+		if (recorder == null || recorder.unitsOnly)
+			return false;
+		var facts = recorder.facts,
+			ownerRecord = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
+				request.name));
+		if (ownerRecord == null)
+			return false;
+		var methodUnits:Map<Int, Bool> = [];
+		for (method in previous.typed.methods) {
+			var id = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, method.name);
+			if (id >= 0)
+				methodUnits.set(id, true);
+		}
+		var methodBodies:Map<Int, Bool> = [];
+		for (method in declaration.methods)
+			if (!method.isStatic) {
+				var id = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Body,
+					declaration.name + "." + method.name);
+				if (id >= 0)
+					methodBodies.set(id, true);
+			}
+		for (fact in ownerRecord.reads) {
+			if (methodUnits.exists(fact) || methodBodies.exists(fact))
+				continue;
+			if (facts.latestChange(fact) > ownerRecord.revision)
+				return false;
+		}
+		return true;
+	}
+
+	/** Whether specialized method `methodName` (from `originName.memberName`) can be reused unchanged from the previous build. */
+	function canReuseOwnerMethod(originName:String, memberName:String, methodName:String):Bool {
+		if (invalidatedUnits == null || invalidatedUnits.exists(methodName))
+			return false;
+		var recorder = session.declarations.reads;
+		if (recorder == null || recorder.unitsOnly)
+			return false;
+		var facts = recorder.facts,
+			methodRecord = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit,
+				methodName));
+		if (methodRecord == null || facts.firstChanged(methodRecord) >= 0)
+			return false;
+		var bodyFact = facts.memberId(compiler.semantic.DeclarationFacts.FactAspect.Body, originName, memberName),
+			sigFact = facts.memberId(compiler.semantic.DeclarationFacts.FactAspect.Signature, originName, memberName);
+		return facts.latestChange(bodyFact) <= methodRecord.revision
+			&& facts.latestChange(sigFact) <= methodRecord.revision;
+	}
+
+	function completeOwnerFields(declaration:AstClass,
+			request:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation,
+			shape:TypedClass):Array<TypedField> {
 		var substitutions = request.substitutions,
 			declaredFields = [for (field in declaration.fields) field.name => field],
 			fields:Array<TypedField> = [];
@@ -1014,7 +1084,147 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				warnings: warnings
 			});
 		}
-		return {
+		return fields;
+	}
+
+	/**
+	 * The owner specialization `request` as the drain types it: its shape (`typeOwnerShape`), made now if this build has not asked
+	 * for it, with its fields' initializers and its methods' bodies. Each method is typed in its own `TypingOutput`, so when only
+	 * some methods are invalidated, unchanged methods are reused from `previous` along with their outputs.
+	 */
+	function completeOwner(declaration:AstClass,
+			request:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation,
+			previous:Null<RetainedFromPrevious.OwnerSpecialization>,
+			previousAliases:Null<Map<String, String>>):RetainedFromPrevious.OwnerSpecialization {
+		var canReuseShape = previousAliases != null && canReuseOwnerShape(declaration, request, previous);
+		var shape:TypedClass, fields:Array<TypedField>, shapeOutput:Null<TypingOutput>;
+		if (canReuseShape && previous != null && previous.output != null && previousAliases != null) {
+			requiredTypes().requestOwnerShape(request);
+			shape = previous.typed;
+			fields = previous.typed.fields;
+			shapeOutput = previous.output;
+			session.keepTypingOutput(shapeOutput, previousAliases);
+		} else {
+			var shapeKeyPaths = session.keyPathDefinitionCount(),
+				shapeUnit = session.beginUnit();
+			try {
+				requiredTypes().requestOwnerShape(request);
+				var madeShape = requiredTypes().ownerShape(request.name);
+				if (madeShape == null)
+					throw new InternalError('No shape was made for owner specialization "${request.name}"');
+				shape = madeShape;
+				fields = completeOwnerFields(declaration, request, shape);
+			} catch (error:haxe.Exception) {
+				session.endUnit(shapeUnit);
+				throw error;
+			}
+			session.endUnit(shapeUnit);
+			session.mergeUnits([shapeUnit]);
+			shapeOutput = session.keyPathDefinitionCount() == shapeKeyPaths ? shapeUnit : null;
+		}
+		var instanceInitializers:Array<TypedField> = [];
+		for (field in fields)
+			if (!field.isStatic && field.initializer != null)
+				instanceInitializers.push(field);
+		var prevMethods:Null<Map<String, TypedFunction>> = null,
+			prevOutputs:Null<Map<String, TypingOutput>> = null;
+		if (canReuseShape && previous != null && previous.methodOutputs != null) {
+			prevMethods = [for (m in previous.typed.methods) m.name => m];
+			prevOutputs = [for (entry in previous.methodOutputs) entry.name => entry.output];
+		}
+		var typedMethods:Array<TypedFunction> = [],
+			methodOutputs:Array<{name:String, output:TypingOutput}> = [],
+			allMethodsCacheable = true,
+			hasConstructor = false,
+			substitutions = request.substitutions;
+		for (method in declaration.methods) {
+			if (method.isStatic)
+				continue;
+			var genericDynamic = BodyTyper.isGeneric(method)
+				&& DynamicMethods.isDynamic(session, method, declaration.name);
+			if (BodyTyper.isGeneric(method) && !genericDynamic || method.isExtern == true)
+				continue;
+			if (method.name == "new")
+				hasConstructor = true;
+			var methodName = request.name + "." + method.name,
+				prevMethod = prevMethods == null ? null : prevMethods.get(methodName),
+				prevOut = prevOutputs == null ? null : prevOutputs.get(methodName);
+			if (prevMethod != null && previousAliases != null
+				&& canReuseOwnerMethod(declaration.name, method.name, methodName)) {
+				typedMethods.push(prevMethod);
+				keptSpecializationMethods.set(prevMethod.name, true);
+				if (prevOut != null) {
+					for (index in 0...prevOut.closureConversion.generatedFunctionCount())
+						keptSpecializationMethods.set(prevOut.closureConversion.generatedFunction(index).name, true);
+					session.keepTypingOutput(prevOut, previousAliases);
+					methodOutputs.push({name: prevMethod.name, output: prevOut});
+				}
+				continue;
+			}
+			var methodKeyPaths = session.keyPathDefinitionCount(),
+				methodUnit = if (scratchOwnerMethodUnit != null) {
+					var reused = scratchOwnerMethodUnit;
+					scratchOwnerMethodUnit = null;
+					session.beginUnitWith(reused);
+				} else session.beginUnit(),
+				typedMethod:TypedFunction;
+			try {
+				var physical = genericDynamic ? DynamicMethods.eraseParameters(method, substitutions) : substitutions;
+				typedMethod = if (genericDynamic || declaration.typeParameters.length > 0
+					&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0)
+					elaboratedMethod(declaration.name, declaration.typeParameters, method, physical, request);
+				else
+					bodyTyper.typeFunction(method, declaration.name, method.isStatic, physical, methodName, null,
+						request.name, request.typeArguments);
+				if (method.name == "new" && instanceInitializers.length > 0
+					&& !compiler.semantic.ImplicitConstructors.isMemberwise(method))
+					typedMethod = prependInstanceInitializers(typedMethod, declaration.name, instanceInitializers,
+						session.representation.receiverType(declaration.name, substitutions));
+			} catch (error:haxe.Exception) {
+				session.endUnit(methodUnit);
+				throw error;
+			}
+			session.endUnit(methodUnit);
+			typedMethods.push(typedMethod);
+			var cacheableMethod = session.keyPathDefinitionCount() == methodKeyPaths;
+			if (!cacheableMethod)
+				allMethodsCacheable = false;
+			if (methodUnit.isEmpty())
+				scratchOwnerMethodUnit = methodUnit;
+			else {
+				session.mergeUnits([methodUnit]);
+				if (cacheableMethod)
+					methodOutputs.push({name: typedMethod.name, output: methodUnit});
+			}
+		}
+		if (!hasConstructor && instanceInitializers.length > 0) {
+			var synthName = request.name + ".new",
+				prevSynth = prevMethods == null ? null : prevMethods.get(synthName);
+			if (prevSynth != null && (invalidatedUnits == null || !invalidatedUnits.exists(synthName))) {
+				typedMethods.push(prevSynth);
+				keptSpecializationMethods.set(prevSynth.name, true);
+			} else
+				typedMethods.push({
+					name: synthName,
+					role: GenericFunction,
+					origin: declaration.name + ".new",
+					originKind: compiler.types.TypedAst.FunctionOriginKind.Specialization,
+					typeArguments: request.typeArguments,
+					owner: declaration.name,
+					physicalOwner: request.name,
+					isStatic: false,
+					isConstructor: true,
+					arguments: [],
+					result: TVoid,
+					statements: instanceInitializerStatements(instanceInitializers, declaration.name,
+						session.representation.receiverType(declaration.name, substitutions)),
+					cells: [],
+					cellCaptures: [],
+					span: declaration.span,
+					warnings: []
+				});
+		}
+		var typed:TypedClass = {
 			name: shape.name,
 			genericParameters: shape.genericParameters,
 			specializationOrigin: shape.specializationOrigin,
@@ -1027,8 +1237,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			base: shape.base,
 			interfaces: shape.interfaces,
 			fields: fields,
-			methods: typeClassMethods(declaration, fields, null, false, substitutions, request),
+			methods: typedMethods,
 			span: shape.span
+		};
+		var cacheable = shapeOutput != null && allMethodsCacheable;
+		return {
+			typed: typed,
+			output: cacheable ? shapeOutput : null,
+			methodOutputs: cacheable ? methodOutputs : null
 		};
 	}
 

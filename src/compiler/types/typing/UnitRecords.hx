@@ -56,6 +56,15 @@ class UnitRecords {
 
 	public function new() {}
 
+	/** Whether no records or lint facts were added to this unit. */
+	public function isEmpty():Bool
+		return !typedUnits.iterator().hasNext()
+			&& !anonymousUnits.iterator().hasNext()
+			&& !keyPathUses.iterator().hasNext()
+			&& unboundLocals.length == 0
+			&& nonExceptionThrows.length == 0
+			&& lambdaTrailingValues.length == 0;
+
 	/** Each record by unit, its answers as a map: the shapes the build publishes. */
 	public function keyPathUsesByUnit():Map<String, Map<String, Bool>>
 		return answersByUnit(keyPathUses);
