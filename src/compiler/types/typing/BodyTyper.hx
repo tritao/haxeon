@@ -3713,8 +3713,12 @@ class BodyTyper implements BodyTyping {
 					case "substring" if (argCount == 1 || argCount == 2):
 						var startId = coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 0, scope, TInt),
 							TInt, "substring", 1);
-						var endId = argCount == 2 ? coerceArgumentId(typeFastArgId(body, argStartSrc, arguments, 1,
-							scope, TInt), TInt, "substring", 2) : compiler.types.TypedBody.TypedExprId.NONE;
+						var endId = argCount == 2 ? typeFastArgId(body, argStartSrc, arguments, 1, scope, TInt)
+							: compiler.types.TypedBody.TypedExprId.NONE;
+						// An end that is not an Int, as one null at run time, converts as the declaration's optional one does.
+						if (argCount == 2 && !b.exprTypeAt(endId).match(TInt))
+							return b.encodeExpr(callResolver.builtinMethods.stringSubstring(b.decodeExpr(objId),
+								b.decodeExpr(startId), b.decodeExpr(endId), span, scope));
 						return b.emitExprDirect(KStringSubstring, TString, span, objId, startId, endId);
 					default:
 				}

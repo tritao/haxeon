@@ -288,9 +288,7 @@ class BuiltinMethodCalls {
 	}),
 		"substr" => (methods, call) -> methods.withOptional(call, 1, false,
 		(text, arguments) -> methods.typeSubstr(text, arguments[0], arguments[1], call.span)),
-		"substring" => (methods, call) -> methods.withOptional(call, 1, false,
-		(text, arguments) -> new TypedExpression(TStringSubstring(text, arguments[0], arguments[1]), TString,
-		call.span)),
+		"substring" => (methods, call) -> methods.substring(call),
 		"split" => (methods, call) -> new TypedExpression(TCall("__string_split", [
 			call.receiver,
 			call.arguments[0]
@@ -495,6 +493,27 @@ class BuiltinMethodCalls {
 		requestArrayValueEquality(element, call.span);
 		return arraySearch(name, call.receiver, value, call.span, false);
 	}
+
+	/**
+	 * `text.substring(start, end)` of typed operands, as through `std.builtin.StringMethods.substring`: `end` converts to its
+	 * optional parameter, so one null at run time means the end of the text.
+	 */
+	public function stringSubstring(text:TypedExpression, start:TypedExpression, end:TypedExpression, span:SourceSpan,
+			scope:Scope):TypedExpression {
+		var optionalEnd = bodyTyper.coerceArgument(end, CompilerTypes.nullable(TInt), "String.substring", 2);
+		return substring({
+			receiver: text,
+			arguments: [start, optionalEnd],
+			written: [],
+			span: span,
+			scope: scope
+		});
+	}
+
+	function substring(call:BuiltinCall):TypedExpression
+		return withOptional(call, 1, false,
+			(text, arguments) -> new TypedExpression(TStringSubstring(text, arguments[0], arguments[1]), TString,
+			call.span));
 
 	/** Whether `argument` is the null an omitted optional argument of a declared built-in method takes. */
 	static function isOmitted(argument:TypedExpression):Bool
