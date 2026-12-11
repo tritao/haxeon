@@ -120,13 +120,14 @@ class IrRuntimeSurface {
 				outProgram.staticFields = staticFields == null ? [] : staticFields;
 				outProgram.enums = cache.enumsOut.copy();
 				outProgram.natives = cache.nativesOut.copy();
-				var outFns = cache.functionsOut.copy();
+				// A function that changed passes through as it is. Its cached input and output change together: a later build that
+				// finds the new input unchanged takes its output from the cache.
 				if (dirty != null)
 					for (idx in dirty) {
 						cache.functionsIn[idx] = allFunctions[idx];
-						outFns[idx] = allFunctions[idx];
+						cache.functionsOut[idx] = allFunctions[idx];
 					}
-				outProgram.functions = outFns;
+				outProgram.functions = cache.functionsOut.copy();
 				var derivedKind = stageMemos.sharedStage("ir-derived", true).functions,
 					db = stageMemos.database;
 				if (cache.entryDerivedSlot >= 0)
