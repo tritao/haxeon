@@ -44,6 +44,7 @@ class StoredModulesRestartMain {
 		checkThenBuildAfterRestart();
 		mixedStaticInitializerChunkEditAfterRestart();
 		structureFlipWithStrippedStaticInitAfterRestart();
+		unkeptFlatStructEmbeddingKeptFlatStructAfterRestart();
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
 		Sys.println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
@@ -412,6 +413,30 @@ class StoredModulesRestartMain {
 		update(restarted, sourcesV2);
 		var built2 = restarted.compile("Main");
 		matchesFresh(restarted, built2, sourcesV2, "structure flip with stripped static init after lazy restart");
+	}
+
+	/**
+	 * On a partial-kept warm restart, an unkept flat value struct that embeds a kept flat value struct must resolve
+	 * the kept struct's native layout during `prepareNativeLayouts` instead of failing with
+	 * `Missing flat or native value record`.
+	 */
+	static function unkeptFlatStructEmbeddingKeptFlatStructAfterRestart():Void {
+		var innerSource = "struct Inner { public final x:Int; public function new(x:Int) this.x = x; }";
+		var outerV1 = "struct Outer { public final a:Inner; public final b:Int; public function new(a:Inner, b:Int) { this.a = a; this.b = b; } }";
+		var outerV2 = "struct Outer { public final a:Inner; public final b:Int; public function new(a:Inner, b:Int) { this.a = a; this.b = b + 1; } }";
+		var mainSource = "function main():Int { var o = new Outer(new Inner(10), 5); return o.a.x + o.b; }";
+		var sourcesV1 = ["Inner.hx" => innerSource, "Outer.hx" => outerV1, "Main.hx" => mainSource];
+		var sourcesV2 = ["Inner.hx" => innerSource, "Outer.hx" => outerV2, "Main.hx" => mainSource];
+
+		var first = compiler(sourcesV1);
+		first.compile("Main");
+		var whole = save(first, true);
+
+		var restarted = loaded([whole], false);
+		update(restarted, sourcesV2);
+		var built2 = restarted.compile("Main");
+		expect(run(built2) == 16, "unkept flat struct embedding kept flat struct returns 16");
+		matchesFresh(restarted, built2, sourcesV2, "unkept flat struct embedding kept flat struct after restart");
 	}
 
 	/**
