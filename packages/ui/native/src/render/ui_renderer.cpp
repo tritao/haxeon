@@ -17,8 +17,11 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <limits>
+#include <span>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -318,6 +321,9 @@ struct UiRendererImpl::State {
         nkgpu_buffer_usage usage = NKGPU_BUFFER_VERTEX;
         uint32_t page_bytes = 0;
         size_t cursor = 0;
+        /** Free bytes of the cursor page, once queried this frame; appends only advance it. */
+        uint64_t cursor_remaining = 0;
+        bool cursor_known = false;
         std::vector<nkgpu_buffer> pages;
     };
     std::array<StreamPool, 5> streams;
@@ -368,7 +374,6 @@ struct UiRendererImpl::State {
     bool recording = false;
     bool encoding_pass = false;
     std::vector<uint8_t> record_commands;
-    std::vector<uint8_t> compact_commands;
     nk_surface_frame_target frame_target{};
     bool has_frame_target = false;
 };
@@ -551,14 +556,16 @@ void drop_geometry_for_missing_atlases(UiRendererImpl::State &state) {
 }
 
 // Run after frame submission: queued uploads keep their source owner alive.
+// Geometry entries are created only against live atlases, so they go stale only when one is retired.
 void trim_atlas_cache(UiRendererImpl::State &state) {
+    const uint64_t epoch = state.atlas_epoch;
     for (auto it = state.atlases.begin(); it != state.atlases.end();) {
         if (!it->second.owner.expired()) { ++it; continue; }
         nkgpu_image_destroy(state.renderer, it->second.image);
         it = state.atlases.erase(it);
         ++state.atlas_epoch;
     }
-    drop_geometry_for_missing_atlases(state);
+    if (state.atlas_epoch != epoch) drop_geometry_for_missing_atlases(state);
 }
 
 void copy_atlas_pixels(UiRendererImpl::State::AtlasImage &target, const AtlasUpload &upload,
@@ -590,6 +597,7 @@ bool valid_atlas_upload(const AtlasUpload &upload) {
 
 void retire_atlas_generations(UiRendererImpl::State &state, AtlasTextureId texture,
                               uint32_t generation) {
+    const uint64_t epoch = state.atlas_epoch;
     for (auto iterator = state.atlases.begin(); iterator != state.atlases.end();) {
         if (iterator->first.texture.value != texture.value ||
             iterator->second.generation == generation) {
@@ -600,7 +608,7 @@ void retire_atlas_generations(UiRendererImpl::State &state, AtlasTextureId textu
         iterator = state.atlases.erase(iterator);
         ++state.atlas_epoch;
     }
-    drop_geometry_for_missing_atlases(state);
+    if (state.atlas_epoch != epoch) drop_geometry_for_missing_atlases(state);
 }
 
 /*
@@ -609,17 +617,24 @@ void retire_atlas_generations(UiRendererImpl::State &state, AtlasTextureId textu
  * every record when the pass closes. Nothing here touches GPU state, which is
  * what lets a frame be recorded while resources are still created eagerly.
  */
-void append_u32(std::vector<uint8_t> &bytes, uint32_t value) {
-    const uint8_t *raw = reinterpret_cast<const uint8_t *>(&value);
-    bytes.insert(bytes.end(), raw, raw + sizeof(value));
+// Grows the stream once per record and returns its bytes for the caller to fill.
+uint8_t *append_bytes(std::vector<uint8_t> &bytes, std::size_t size) {
+    const std::size_t offset = bytes.size();
+    bytes.resize(offset + size);
+    return bytes.data() + offset;
+}
+
+uint8_t *write_u32(uint8_t *out, uint32_t value) {
+    std::memcpy(out, &value, sizeof(value));
+    return out + sizeof(value);
 }
 
 void append_record(std::vector<uint8_t> &bytes, uint32_t opcode,
                    std::initializer_list<uint32_t> payload) {
-    append_u32(bytes, opcode);
-    append_u32(bytes, static_cast<uint32_t>(8 + payload.size() * sizeof(uint32_t)));
+    const auto size = static_cast<uint32_t>(8 + payload.size() * sizeof(uint32_t));
+    uint8_t *out = write_u32(write_u32(append_bytes(bytes, size), opcode), size);
     for (const uint32_t word : payload)
-        append_u32(bytes, word);
+        out = write_u32(out, word);
 }
 
 std::vector<uint8_t> &command_bytes(UiRendererImpl::State &state) { return state.record_commands; }
@@ -677,11 +692,11 @@ bool emit_sampler(UiRendererImpl::State &state, uint32_t slot, nkgpu_sampler sam
 bool emit_uniforms(UiRendererImpl::State &state, uint32_t slot, const uint8_t *data,
                    uint32_t size) {
     if (state.recording || state.encoding_pass) {
-        append_u32(command_bytes(state), NKGPU_COMMAND_APPLY_UNIFORMS);
-        append_u32(command_bytes(state), 8 + 8 + size);
-        append_u32(command_bytes(state), slot);
-        append_u32(command_bytes(state), size);
-        command_bytes(state).insert(command_bytes(state).end(), data, data + size);
+        uint8_t *out = append_bytes(command_bytes(state), 8 + 8 + size);
+        out = write_u32(out, NKGPU_COMMAND_APPLY_UNIFORMS);
+        out = write_u32(out, 8 + 8 + size);
+        out = write_u32(write_u32(out, slot), size);
+        if (size) std::memcpy(out, data, size);
         return true;
     }
     return gpu_result(state, nkgpu_apply_uniform_data(state.renderer, slot, data, size));
@@ -720,16 +735,25 @@ bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t by
         if (pool.pages.empty() || pool.pages.front().id != base.id)
             continue;
         const uint64_t aligned = (uint64_t{bytes} + 3) & ~uint64_t{3};
+        // Sokol rewinds a stream page lazily on its first append of a frame and then advances it
+        // by each 4-byte-aligned append. Only this renderer appends to its pages, so one query
+        // per page and frame is enough; later reservations subtract their aligned size.
         while (pool.cursor < pool.pages.size()) {
-            nkgpu_stream_buffer_info info{};
-            if (!gpu_result(state, nkgpu_buffer_get_stream_info(
-                    state.renderer, pool.pages[pool.cursor], &info)))
-                return false;
-            if (aligned <= info.remaining) {
+            if (!pool.cursor_known) {
+                nkgpu_stream_buffer_info info{};
+                if (!gpu_result(state, nkgpu_buffer_get_stream_info(
+                        state.renderer, pool.pages[pool.cursor], &info)))
+                    return false;
+                pool.cursor_remaining = info.remaining;
+                pool.cursor_known = true;
+            }
+            if (aligned <= pool.cursor_remaining) {
                 selected = pool.pages[pool.cursor];
+                pool.cursor_remaining -= aligned;
                 return true;
             }
             ++pool.cursor;
+            pool.cursor_known = false;
         }
         const uint64_t capacity = std::max<uint64_t>(pool.page_bytes, aligned);
         if (capacity > uint64_t{INT32_MAX} ||
@@ -746,6 +770,8 @@ bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t by
         if (!gpu_result(state, result))
             return false;
         pool.pages.push_back(page);
+        pool.cursor_remaining = capacity - aligned;
+        pool.cursor_known = true;
         state.stream_bytes += capacity;
         ++state.stats.gpu_resources;
         selected = page;
@@ -754,25 +780,29 @@ bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t by
     return fail(state, "unknown UI stream buffer");
 }
 
-template <class Vertex>
+constexpr std::array<uint32_t, 6> kQuadIndices{0, 1, 2, 0, 2, 3};
+
+/** Streams one mesh; `vertices` is any contiguous range, so fixed quads stay on the stack. */
+template <class Vertices>
 bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
-               const std::vector<Vertex> &vertices, const std::vector<uint32_t> &indices,
+               const Vertices &vertices, std::span<const uint32_t> indices,
                const void *fragment_uniforms, size_t fragment_uniform_size, nkgpu_image image = {},
                nkgpu_sampler sampler = {}, nkgpu_buffer vertex_buffer = {},
                nk_graphics_image external_image = {}, const void *vertex_uniforms = nullptr,
                size_t vertex_uniform_size = 0, nkgpu_image second_image = {},
                nkgpu_sampler second_sampler = {}, nk_graphics_image second_external_image = {}) {
-    if (vertices.empty() || indices.empty())
+    using Vertex = std::remove_cvref_t<decltype(*std::data(vertices))>;
+    if (std::empty(vertices) || indices.empty())
         return true;
-    if ((!state.in_pass && !state.preparing) || indices.size() > UINT32_MAX || vertices.size() > UINT32_MAX)
+    if ((!state.in_pass && !state.preparing) || indices.size() > UINT32_MAX || std::size(vertices) > UINT32_MAX)
         return fail(state, "invalid UI mesh or pass state");
     if (state.preparing) {
         GeometryMesh mesh;
         mesh.pipeline = pipeline; mesh.sampler = sampler; mesh.image = image;
         mesh.atlas = state.prepare_atlas; mesh.stride = sizeof(Vertex);
-        const auto *data = reinterpret_cast<const uint8_t *>(vertices.data());
-        mesh.vertices.assign(data, data + vertices.size() * sizeof(Vertex));
-        mesh.indices = indices;
+        const auto *data = reinterpret_cast<const uint8_t *>(std::data(vertices));
+        mesh.vertices.assign(data, data + std::size(vertices) * sizeof(Vertex));
+        mesh.indices.assign(indices.begin(), indices.end());
         if (fragment_uniform_size) {
             const auto *data = static_cast<const uint8_t *>(fragment_uniforms);
             mesh.fragment_uniforms.assign(data, data + fragment_uniform_size);
@@ -796,7 +826,7 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
     };
     uint32_t vertex_offset = 0;
     uint32_t index_offset = 0;
-    const size_t vertex_bytes = vertices.size() * sizeof(Vertex);
+    const size_t vertex_bytes = std::size(vertices) * sizeof(Vertex);
     const size_t index_bytes = indices.size() * sizeof(uint32_t);
     nkgpu_buffer vertices_page{}, indices_page{};
     if (vertex_bytes > UINT32_MAX || index_bytes > UINT32_MAX)
@@ -809,7 +839,7 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
         return false;
     mark(0);
     if (!gpu_result(state, nkgpu_buffer_append(state.renderer, vertices_page,
-                        reinterpret_cast<const uint8_t *>(vertices.data()),
+                        reinterpret_cast<const uint8_t *>(std::data(vertices)),
                         static_cast<uint32_t>(vertex_bytes), &vertex_offset)) ||
         !gpu_result(state, nkgpu_buffer_append(state.renderer, indices_page,
                         reinterpret_cast<const uint8_t *>(indices.data()),
@@ -820,7 +850,7 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
         !emit_vertex_buffer(state, 0, vertices_page, vertex_offset) ||
         !emit_index_buffer(state, indices_page, index_offset))
         return false;
-    ++state.stats.pipeline_changes;
+    if (!state.encoding_pass) ++state.stats.pipeline_changes;
     if ((image.id && !emit_image(state, 0, image)) ||
         (!image.id && external_image.id && !emit_graphics_image(state, 0, external_image)) ||
         (sampler.id && !emit_sampler(state, 0, sampler)) ||
@@ -829,7 +859,7 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
          !emit_graphics_image(state, 1, second_external_image)) ||
         (second_sampler.id && !emit_sampler(state, 1, second_sampler)))
         return false;
-    ++state.stats.binding_changes;
+    if (!state.encoding_pass) ++state.stats.binding_changes;
     mark(2);
     const std::array<float, 4> viewport = {static_cast<float>(state.width),
                                            static_cast<float>(state.height), 0.0f, 0.0f};
@@ -925,8 +955,10 @@ bool draw_batch(UiRendererImpl::State &state, const UiRendererImpl::State::Batch
          !emit_uniforms(state, 1, fragment_uniforms.data(), static_cast<uint32_t>(fragment_uniforms.size()))) ||
         !emit_draw(state, 0, batch.count, 1))
         return false;
-    ++state.stats.pipeline_changes;
-    ++state.stats.binding_changes;
+    if (!state.encoding_pass) {
+        ++state.stats.pipeline_changes;
+        ++state.stats.binding_changes;
+    }
     ++state.stats.draws;
     return true;
 }
@@ -1731,9 +1763,10 @@ UiRendererImpl::~UiRendererImpl() {
         return;
     if (state_->in_frame)
         endFrame();
-    if (state_->renderer.id)
+    if (state_->renderer.id) {
         state_->geometry.reset();
         nkgpu_renderer_destroy(state_->renderer);
+    }
     delete state_;
 }
 
@@ -2396,7 +2429,10 @@ bool UiRendererImpl::beginFrame(bool record, const nk_surface_frame_target *fram
         return fail(*state_, "invalid UI frame state");
     state_->resource_limited = false;
     state_->error.clear();
-    for (auto &pool : state_->streams) pool.cursor = 0;
+    for (auto &pool : state_->streams) {
+        pool.cursor = 0;
+        pool.cursor_known = false;
+    }
     recycle_transient_targets(*state_);
     state_->target_aliases.clear();
     ++state_->frame_serial;
@@ -2611,9 +2647,7 @@ bool UiRendererImpl::beginSurfacePass(ResourceId target, const SurfaceDescriptor
 bool UiRendererImpl::drawSurfaceMesh(const SurfaceMeshView &mesh) {
     if (!state_->in_pass || mesh.vertices.empty() || mesh.indices.empty())
         return fail(*state_, "invalid surface mesh draw");
-    const std::vector<SurfaceMeshVertex> vertices(mesh.vertices.begin(), mesh.vertices.end());
-    const std::vector<uint32_t> indices(mesh.indices.begin(), mesh.indices.end());
-    return draw_mesh(*state_, state_->surface_mesh_pipeline, vertices, indices, nullptr, 0, {}, {},
+    return draw_mesh(*state_, state_->surface_mesh_pipeline, mesh.vertices, mesh.indices, nullptr, 0, {}, {},
                      state_->surface_mesh_vertices, {}, mesh.model_view_projection.data(),
                      sizeof(mesh.model_view_projection));
 }
@@ -2710,14 +2744,12 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
             return PathVertex{x * transform[0] + y * transform[2] + transform[4],
                               x * transform[1] + y * transform[3] + transform[5], 0.5f, 1.0f};
         };
-        PathMesh cover;
-        cover.vertices = {point(operation.bounds[0], operation.bounds[1]),
-                          point(operation.bounds[2], operation.bounds[1]),
-                          point(operation.bounds[2], operation.bounds[3]),
-                          point(operation.bounds[0], operation.bounds[3])};
-        cover.indices = {0, 1, 2, 0, 2, 3};
+        const std::array<PathVertex, 4> cover{point(operation.bounds[0], operation.bounds[1]),
+                                              point(operation.bounds[2], operation.bounds[1]),
+                                              point(operation.bounds[2], operation.bounds[3]),
+                                              point(operation.bounds[0], operation.bounds[3])};
         paint.coverage[0] = 0.0f;
-        return draw_mesh(*state_, state_->path_cover_pipeline, cover.vertices, cover.indices,
+        return draw_mesh(*state_, state_->path_cover_pipeline, cover, kQuadIndices,
                          &paint, sizeof(paint), paint_image, paint_sampler, state_->solid_vertices);
     }
 
@@ -2795,17 +2827,16 @@ bool UiRendererImpl::drawRectBorder(float x, float y, float width, float height,
         std::max(1.0f, std::floor(border.width * std::abs(transform[3]) + 0.5f)));
     const float inner_left = left + edge_x, inner_right = right - edge_x;
     const float inner_top = top + edge_y, inner_bottom = bottom - edge_y;
-    SolidMesh mesh;
-    mesh.vertices = {{left, top}, {right, top}, {right, bottom}, {left, bottom},
-                     {inner_left, inner_top}, {inner_right, inner_top},
-                     {inner_right, inner_bottom}, {inner_left, inner_bottom}};
+    const std::array<SolidVertex, 8> vertices{{{left, top}, {right, top}, {right, bottom}, {left, bottom},
+                                               {inner_left, inner_top}, {inner_right, inner_top},
+                                               {inner_right, inner_bottom}, {inner_left, inner_bottom}}};
     // One nonoverlapping ring: translucent corners are shaded exactly once.
-    mesh.indices = {0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
-                    2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7};
+    static constexpr std::array<uint32_t, 24> ring{0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
+                                                   2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7};
     const float alpha = border.color[3] * opacity;
     const std::array<float, 4> color{border.color[0] * alpha, border.color[1] * alpha,
                                    border.color[2] * alpha, alpha};
-    return draw_mesh(*state_, state_->solid_pipeline, mesh.vertices, mesh.indices,
+    return draw_mesh(*state_, state_->solid_pipeline, vertices, ring,
                      color.data(), sizeof(color), {}, {}, state_->solid_vertices);
 }
 
@@ -2822,12 +2853,11 @@ bool UiRendererImpl::drawImage(const PreparedTexture &image, float x, float y, f
         return TextureVertex{px * transform[0] + py * transform[2] + transform[4],
                              px * transform[1] + py * transform[3] + transform[5], u, v};
     };
-    const std::vector<TextureVertex> vertices = {
+    const std::array<TextureVertex, 4> vertices{
         point(x, y, 0.0f, 0.0f), point(x + width, y, 1.0f, 0.0f),
         point(x + width, y + height, 1.0f, 1.0f), point(x, y + height, 0.0f, 1.0f)};
-    const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
     const std::array<float, 4> tint = {opacity, opacity, opacity, opacity};
-    return draw_mesh(*state_, state_->composite_pipeline, vertices, indices, tint.data(),
+    return draw_mesh(*state_, state_->composite_pipeline, vertices, kQuadIndices, tint.data(),
                      sizeof(tint), gpu_image.image, gpu_image.sampler, state_->composite_vertices);
 }
 
@@ -2875,16 +2905,15 @@ bool UiRendererImpl::drawBoxShadow(float x, float y, float width, float height,
         return TextureVertex{px * transform[0] + py * transform[2] + transform[4],
                              px * transform[1] + py * transform[3] + transform[5], px, py};
     };
-    const std::vector<TextureVertex> vertices = {point(left, top), point(right, top),
-                                                 point(right, bottom), point(left, bottom)};
-    const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
+    const std::array<TextureVertex, 4> vertices{point(left, top), point(right, top),
+                                                point(right, bottom), point(left, bottom)};
     BoxShadowUniforms uniforms{};
     uniforms.value[0] = {x, y, width, height};
     uniforms.value[1] = {shadow.offset_x, shadow.offset_y, shadow.blur_sigma, shadow.spread};
     uniforms.value[2] = shadow.radii;
     uniforms.value[3] = {shadow.color[0], shadow.color[1], shadow.color[2],
                          shadow.color[3] * opacity};
-    return draw_mesh(*state_, state_->box_shadow_pipeline, vertices, indices, &uniforms,
+    return draw_mesh(*state_, state_->box_shadow_pipeline, vertices, kQuadIndices, &uniforms,
                      sizeof(uniforms), {}, {}, state_->composite_vertices);
 }
 
@@ -3042,6 +3071,8 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
         // view; the compiler windows a line to its clip instead.
         std::vector<GlyphVertex> vertices;
         std::vector<uint32_t> indices;
+        vertices.reserve(batch.vertex_count);
+        indices.reserve(batch.vertex_count / 4 * 6);
         for (uint32_t quad = 0; quad + 3 < batch.vertex_count; quad += 4) {
             std::array<GlyphVertex, 4> corners;
             float left = INFINITY, top = INFINITY;
@@ -3097,7 +3128,7 @@ float render_target_v(const UiRendererImpl::State &state, float top_fraction) {
                ? top_fraction : 1.0f - top_fraction;
 }
 
-std::vector<TextureVertex> composite_vertices(float x, float y, float width, float height,
+std::array<TextureVertex, 4> composite_vertices(float x, float y, float width, float height,
                                               const float transform[6], float top_v, float bottom_v, float right_u = 1.0f) {
     const auto point = [transform](float px, float py, float u, float v) {
         return TextureVertex{px * transform[0] + py * transform[2] + transform[4],
@@ -3143,9 +3174,8 @@ bool draw_composite(UiRendererImpl::State &state, float x, float y, float width,
             vertex.y += dy;
         }
     }
-    const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
     const std::array<float, 4> tint = {opacity, opacity, opacity, opacity};
-    return draw_mesh(state, state.composite_pipeline, vertices, indices, tint.data(), sizeof(tint),
+    return draw_mesh(state, state.composite_pipeline, vertices, kQuadIndices, tint.data(), sizeof(tint),
                      image, sampler, state.composite_vertices, external_image);
 }
 
@@ -3191,17 +3221,16 @@ bool UiRendererImpl::applyEffectRegion(ResourceId source, const EffectDescriptor
     const float u1 = has_region ? (x + region_width) / source_width : 1.0f;
     const float v1 = render_target_v(*state_, has_region ? y / source_height : 0.0f);
     const float v0 = render_target_v(*state_, has_region ? (y + region_height) / source_height : 1.0f);
-    const std::vector<TextureVertex> vertices = {
+    const std::array<TextureVertex, 4> vertices{{
         {0.0f, 0.0f, u0, v1},
         {width, 0.0f, u1, v1},
         {width, height, u1, v0},
         {0.0f, height, u0, v0},
-    };
-    const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
+    }};
     if (effect.kind == EffectKind::Blur) {
         const BlurUniforms uniforms{{effect.color_matrix[0], effect.color_matrix[1],
                                      1.0f / source_width, 1.0f / source_height}};
-        return draw_mesh(*state_, state_->blur_pipeline, vertices, indices, &uniforms,
+        return draw_mesh(*state_, state_->blur_pipeline, vertices, kQuadIndices, &uniforms,
                          sizeof(uniforms), {}, state_->surface_sampler, state_->composite_vertices,
                          found->image);
     }
@@ -3211,7 +3240,7 @@ bool UiRendererImpl::applyEffectRegion(ResourceId source, const EffectDescriptor
                                            effect.color_matrix[4], effect.color_matrix[5],
                                            effect.color_matrix[6], effect.color_matrix[7],
                                            1.0f / source_width, 1.0f / source_height, 0.0f, 0.0f}};
-        return draw_mesh(*state_, state_->drop_shadow_pipeline, vertices, indices, &uniforms,
+        return draw_mesh(*state_, state_->drop_shadow_pipeline, vertices, kQuadIndices, &uniforms,
                          sizeof(uniforms), {}, state_->surface_sampler, state_->composite_vertices,
                          found->image);
     }
@@ -3221,7 +3250,7 @@ bool UiRendererImpl::applyEffectRegion(ResourceId source, const EffectDescriptor
             uniforms.rows[row][column] = effect.color_matrix[row * 5 + column];
         uniforms.rows[4][row] = effect.color_matrix[row * 5 + 4];
     }
-    return draw_mesh(*state_, state_->effect_pipeline, vertices, indices, &uniforms,
+    return draw_mesh(*state_, state_->effect_pipeline, vertices, kQuadIndices, &uniforms,
                      sizeof(uniforms), {}, state_->sampler, state_->composite_vertices,
                      found->image);
 }
@@ -3272,12 +3301,11 @@ bool UiRendererImpl::applyCustomEffectRegion(ResourceId source,
     const float u1 = has_region ? (x + region_width) / source_width : 1.0f;
     const float v1 = render_target_v(*state_, has_region ? y / source_height : 0.0f);
     const float v0 = render_target_v(*state_, has_region ? (y + region_height) / source_height : 1.0f);
-    const std::vector<TextureVertex> vertices = {{0.0f, 0.0f, u0, v1},
+    const std::array<TextureVertex, 4> vertices{{{0.0f, 0.0f, u0, v1},
                                                  {width, 0.0f, u1, v1},
                                                  {width, height, u1, v0},
-                                                 {0.0f, height, u0, v0}};
-    const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
-    return draw_mesh(*state_, implementation.pipeline, vertices, indices, effect.parameters.data(),
+                                                 {0.0f, height, u0, v0}}};
+    return draw_mesh(*state_, implementation.pipeline, vertices, kQuadIndices, effect.parameters.data(),
                      sizeof(effect.parameters), {}, state_->surface_sampler,
                      state_->composite_vertices, found->image);
 }
@@ -3326,13 +3354,12 @@ bool UiRendererImpl::applyMask(ResourceId source, const MaskDescriptor &mask,
     const float height = static_cast<float>(state_->height);
     const float top_v = render_target_v(*state_, 0.0f);
     const float bottom_v = render_target_v(*state_, 1.0f);
-    const std::vector<TextureVertex> vertices = {
+    const std::array<TextureVertex, 4> vertices{{
         {0.0f, 0.0f, 0.0f, top_v},
         {width, 0.0f, 1.0f, top_v},
         {width, height, 1.0f, bottom_v},
         {0.0f, height, 0.0f, bottom_v},
-    };
-    const std::vector<uint32_t> indices = {0, 1, 2, 0, 2, 3};
+    }};
     MaskUniforms uniforms{};
     uniforms.value[0] = {static_cast<float>(static_cast<uint32_t>(mask.kind)), mask.values[0],
                          mask.values[0], mask.values[1]};
@@ -3348,7 +3375,7 @@ bool UiRendererImpl::applyMask(ResourceId source, const MaskDescriptor &mask,
         mask_gpu_image = prepared.image;
         mask_gpu_sampler = prepared.sampler;
     }
-    return draw_mesh(*state_, state_->mask_pipeline, vertices, indices, &uniforms, sizeof(uniforms),
+    return draw_mesh(*state_, state_->mask_pipeline, vertices, kQuadIndices, &uniforms, sizeof(uniforms),
                      {}, state_->surface_sampler, state_->composite_vertices, found->image, nullptr,
                      0, mask_gpu_image, mask_gpu_sampler);
 }
@@ -3404,11 +3431,16 @@ bool UiRendererImpl::endPass() {
         if (state_->encoding_pass && !state_->record_commands.empty()) {
             RenderCostProbe submission_cost("gpu_submit", {"compact", "replay"});
             submission_cost.success = false;
-            if (!compact_gpu_commands(state_->record_commands, state_->compact_commands))
+            CommandStateCounts counts;
+            if (!compact_gpu_commands(state_->record_commands, &counts))
                 return fail(*state_, "invalid owned GPU command stream");
+            state_->stats.pipeline_changes += counts.pipelines;
+            state_->stats.binding_changes += counts.bindings;
+            state_->stats.uniform_changes += counts.uniforms;
+            state_->stats.submitted_command_bytes += state_->record_commands.size();
             submission_cost.mark(0);
             const bool submitted = gpu_result(*state_, nkgpu_submit_commands(state_->renderer,
-                state_->compact_commands.data(), static_cast<uint32_t>(state_->compact_commands.size())));
+                state_->record_commands.data(), static_cast<uint32_t>(state_->record_commands.size())));
             submission_cost.mark(1);
             submission_cost.success = submitted;
             state_->record_commands.clear();

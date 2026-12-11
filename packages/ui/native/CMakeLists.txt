@@ -223,6 +223,25 @@ if(NK_BUILD_TESTS)
             $<TARGET_FILE:nativekit_ui_stream_buffers_test>)
         set_tests_properties(nativekit_ui_stream_buffers PROPERTIES
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1" LABELS "graphics;gpu;ui" TIMEOUT 30)
+        add_executable(nativekit_ui_render_draw_benchmark
+            bench/render_draw_benchmark.cpp src/render/ui_renderer.cpp
+            src/render/render_plan_executor.cpp src/compositor/render_plan.cpp
+            src/prepare/text_engine.cpp src/prepare/system_fonts.cpp
+            src/prepare/nanovg_path.cpp src/render/frame_resources.cpp
+            src/display_list/display_list.cpp)
+        target_compile_features(nativekit_ui_render_draw_benchmark PRIVATE cxx_std_20)
+        target_compile_definitions(nativekit_ui_render_draw_benchmark PRIVATE NKGPU_TESTING=1
+            NKUI_TEST_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/IBMPlexSans-Regular.ttf")
+        target_include_directories(nativekit_ui_render_draw_benchmark PRIVATE src
+            "${NKUI_NATIVEKIT_DIR}/modules/gpu/src")
+        target_link_libraries(nativekit_ui_render_draw_benchmark PRIVATE
+            NativeKit::ui NativeKit::gpu NativeKit::nativekit nkui_nanovg_core nkui_skribidi nkui_sheenbidi
+            nkui_image_decode OpenGL::GL)
+        nkui_use_system_fonts(nativekit_ui_render_draw_benchmark)
+        add_test(NAME nativekit_ui_render_draw_benchmark COMMAND ${NKUI_BACKEND_XVFB_RUN} -a
+            $<TARGET_FILE:nativekit_ui_render_draw_benchmark> --frames 60)
+        set_tests_properties(nativekit_ui_render_draw_benchmark PROPERTIES
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1" LABELS "graphics;gpu;ui;benchmark" TIMEOUT 30)
     endif()
     add_executable(nativekit_ui_abi_test tests/abi.c)
     target_compile_definitions(nativekit_ui_abi_test PRIVATE

@@ -41,7 +41,8 @@ bool command_state_boundaries() {
     }
     record(NKGPU_COMMAND_APPLY_GRAPHICS_IMAGE, {0, 7});
     record(NKGPU_COMMAND_DRAW, {0, 3, 1});
-    if (!nkui::compact_gpu_commands(source, compact)) return false;
+    compact = source;
+    if (!nkui::compact_gpu_commands(compact)) return false;
     unsigned pipelines = 0, uniforms = 0, images = 0, external = 0, draws = 0;
     const auto read = [&](std::size_t offset) {
         return uint32_t(compact[offset]) | uint32_t(compact[offset + 1]) << 8 |
@@ -59,7 +60,7 @@ bool command_state_boundaries() {
     if (!check(pipelines == 3 && uniforms == 3 && images == 1 && external == 1 && draws == 5,
                "command state lost shader uniforms, image type or draw order")) return false;
     source.pop_back();
-    return check(!nkui::compact_gpu_commands(source, compact), "truncated owned command accepted");
+    return check(!nkui::compact_gpu_commands(source), "truncated owned command accepted");
 }
 const float identity[6] = {1, 0, 0, 1, 0, 0};
 nkui::PreparedTexture texture(uint32_t token, std::vector<uint8_t> pixels) {
