@@ -1045,13 +1045,15 @@ Implemented in the fork (`src/gc_concurrent.c`), off by default; the default col
 
 - **Cycle**: a short initial pause marks the roots and stacks into a second bitmap per page (`cm_bmp`) and turns the
   barrier on; worker threads (`HL_GC_CONCURRENT_THREADS`, 2 by default) mark while the program runs; a short remark
-  rescans the roots and stacks, drains the rest on the collector's thread, marks what was allocated during the mark,
-  and swaps `cm_bmp` in as the page marks, after which the allocator sweeps lazily as after a stop-the-world mark.
+  rescans the roots and stacks, drains the rest on the collector's thread, unmarks the allocation buffers' blocks not
+  handed out, and swaps `cm_bmp` in as the page marks. Nothing in either pause walks a page block by block: the
+  pages are swept after the remark, by the sweeper thread and lazily by the allocator, as after a stop-the-world mark.
 - **Barrier**: snapshot-at-the-beginning. The JIT loads a pointer slot's old value before its store and shades it
   while a mark runs (a flag test otherwise); `gc_write.h`'s helpers shade the slots they overwrite, so natives and the
   AOT backend (`hl_gc_store_ref`, `hl_gc_copy_packed`) are covered without changes of their own.
-- **Allocation during a mark** is black: the runs handed out are logged and marked at the remark, so the inline and
-  buffered allocation paths are unchanged. Between marks every run is born marked in the page bits, which is how the
+- **Allocation during a mark** is black: the runs handed out are marked in `cm_bmp` as they are taken, in the
+  allocator's slow path (atomically in the bytes the workers share), so the inline and buffered allocation paths are
+  unchanged. Between marks every run is born marked in the page bits, which is how the
   workers tell a block allocated at the snapshot (followed) from one allocated during the mark or free (not read).
 - **Nothing is freed during a mark**, so the workers never read a reused block or a freed page: `hl_gc_free_block`
   logs its block and frees it at the remark (or when the mark is abandoned), the empty-page sweep waits for the next
@@ -1104,15 +1106,49 @@ miss in 358 verified remarks. Longest stop-the-world pause per process, from `HL
 | Live UI server (AOT, no census) | 258 ms | 154 ms |
 | One-shot compile | 158-206 ms | 4-5 ms |
 
-The servers' longest remarks are those between requests, and nearly all of each is the live-ratio trigger's count of
-free bytes (`count_free_memory`), which flushes every page's free list in the pause: a whole sweep. Counting the
-marked bytes instead cut the edit-cost server's longest pause to 32 ms, but moved that sweep into the next edit's
-allocations (no-op +4.9%, body edit +3.8% main-thread instructions); sweeping on the sweeper thread after the remark
-would keep both. With the count in the pause, the edits' main-thread instructions match the default's (no-op +0.0%,
-body edit +0.1%, signature edit +2.4% from the barrier while a mark runs within the request), and the live data the
-census counts is the default's to the byte. A one-shot compile costs +3.8% main-thread instructions with it, so the
-throughput profile keeps marking with the world stopped. Concurrent marking stays opt-in in every profile until the
-Windows and macOS runtimes have run the same suites.
+The servers' longest remarks were those between requests, and nearly all of each was the live-ratio trigger's count of
+free bytes (`count_free_memory`), which flushed every page's free list in the pause: a whole sweep. A one-shot compile
+costs +3.8% main-thread instructions with concurrent marking, so the throughput profile keeps marking with the world
+stopped. Concurrent marking stays opt-in in every profile until the Windows and macOS runtimes have run the same
+suites.
+
+#### Progress (2026-12-11): no sweep in the pauses
+
+- **Live bytes counted as marked**: the mark counts the bytes of the blocks it sets in `cm_bmp` (workers and the
+  pausing thread per thread, the barrier atomically, the runs allocated during the mark as they are taken, less the
+  buffers' blocks not handed out and the marked blocks `hl_gc_free_block` freed during it); the allocator keeps the
+  bytes its pages give to blocks. `gc_live_bytes` is the heap less that, plus the count: byte-identical to the free-byte
+  count in every collection of a compile-server session, with no page walk. `HL_GC_CONCURRENT_VERIFY` compares the
+  count with the marks (`GC-CM-COUNT`, fatal at `=2`).
+- **Sweep on the sweeper thread**: counting alone moved the sweep into the next request's allocations (no-op +8.7%,
+  body edit +7.3% main-thread instructions against the default's baseline, +1.1% and +0.8% before). With concurrent
+  marking the sweeper thread's pass after a collection also flushes the pages that hold live blocks, in 0.2 ms slices
+  under the global lock, letting a thread waiting for the lock have it between slices; `hl_gc_trim` starts that pass
+  over rather than dropping it. A page the program takes from first is flushed by the allocator, as before.
+- **No run log**: the runs allocated during a mark are marked as they are taken, not applied from a log in the remark
+  (up to 192k runs, 3.2 ms); an abandoned mark ORs `cm_bmp` into the page bits.
+- **Workers woken after a pause**, not inside it: on a loaded machine the broadcast in the initial mark took up to
+  12 ms, the woken workers taking the collecting thread's core while every other thread stayed stopped.
+
+Compile server, perf-guard's incremental input (cold build, no-ops, six body edits, a signature edit, two late body
+edits), `HL_GC_CONCURRENT_MARK=1`, longest and total stop-the-world pause from `HL_GC_TIMELINE`, two runs each,
+machine load 16-25:
+
+| Compile server | Before | After |
+| --- | --- | --- |
+| Longest pause | 112-136 ms | 3.7-6.9 ms |
+| Total pause | 1,413-1,489 ms | 41-57 ms |
+| Pauses over 10 ms | 23-24 of ~50 | 0 |
+| Remark, after-phase | 54-120 ms | 0.02-0.10 ms |
+| no-op / body edit / signature edit (main-thread instructions) | 42.67M / 376.9M / 25.10G | 42.51M / 377.7M / 24.79G |
+
+`HL_GC_CONCURRENT_VERIFY=2`: no miss and no count difference in 27 remarks. The live part's UI compile servers (AOT,
+without the census, 603 and 810 MB heaps) pause at most 5.9 and 4.7 ms, 36 and 25 ms in all, where the table above
+has 154 ms for the longest. The self-compile under concurrent marking
+keeps its output byte-identical, its longest pause 1.6-2.0 ms (2.9-23.6 ms before, on the same loaded machine) and its
+peak RSS (786-808 MB, 791-813 MB before). The default collector is unchanged. What is left of a long pause is the stop
+itself: a thread notices it only when it allocates or blocks, and a descheduled one keeps the others waiting (up to
+25 ms at load 48).
 
 ## Out of scope
 
