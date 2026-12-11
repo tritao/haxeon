@@ -3,6 +3,9 @@
 # the VM with them in a tree of its own and, with HL_GC_LINES_VERIFY checking every page each sweep, runs a program that
 # keeps and drops medium pointer-free blocks of every size a line page holds (with the default collector, young collections
 # and stress collections), the stores program, and the self-compile, whose output must be that of the default VM.
+# Young collections run checked against a full mark, which on line pages also evacuates and so changes the page lists
+# under the check, and without evacuation, which leaves unswept pages around for stale words to revive dead blocks on:
+# the mark must check that a block starts where a typed slot of such a block points.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/scripts/lib/env.sh"
@@ -28,7 +31,8 @@ run() {
 	fi
 }
 run default gc-lines "blocks checked"
-run young gc-lines "blocks checked" HL_GC_YOUNG=1 HL_GC_YOUNG_TRIGGER=262144
+run young gc-lines "blocks checked" HL_GC_YOUNG=1 HL_GC_YOUNG_VERIFY=2 HL_GC_YOUNG_TRIGGER=262144
+run "young, no evacuation" gc-lines "blocks checked" HL_GC_YOUNG=1 HL_GC_YOUNG_TRIGGER=262144 HL_GC_EVAC=0
 run stress gc-lines "blocks checked" HL_GC_STRESS=89
 run young gc-card-stores "stores checked" HL_GC_YOUNG=1 HL_GC_YOUNG_VERIFY=2 HL_GC_YOUNG_TRIGGER=262144
 HL_GC_LINES_VERIFY=1 HL_JIT_TEST_VM="$hl" bash "$root/tests/integration/test-jit-inline-allocation.sh" >"$work/jit-inline.log" 2>&1 ||
