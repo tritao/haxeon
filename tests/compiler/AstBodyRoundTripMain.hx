@@ -612,7 +612,7 @@ class AstBodyRoundTripMain {
 			VarDeclaration("v2", IntType, eVar, s0, sGen),
 			ScopedDeclaration("f1", null, eInt, s0, s1),
 			ScopedDeclaration("f2", StringType, StringLiteral("s", s0), s0, s1),
-			Assignment("a", eInt, s0, null, null),
+			Assignment("a", eInt, s0),
 			Assignment("b", eInt, s0, false, refBare),
 			Assignment("c", eInt, s0, true, refRenQual),
 			TemporaryDeclaration(tmp, null, eInt, s0),
@@ -687,6 +687,7 @@ class AstBodyRoundTripMain {
 		assertStmtsEq(directExpected, directBody.decode(), "direct-emit");
 		directBody.release();
 
+		assertScannerParity(stmts, body, "synthetic");
 		assertCanonicalizerParity(stmts, body, "synthetic", builder);
 
 		// Verify release() drops storage and throws on subsequent read.
@@ -708,14 +709,17 @@ class AstBodyRoundTripMain {
 			assert(a.exists(k), '$label: columnar extra key "$k"');
 	}
 
-	static function assertScannerParity(legacy:AstBody, encoded:AstBody, label:String):Void {
-		assert(legacy.isEmpty() == encoded.isEmpty(), '$label: isEmpty mismatch');
-		assert(legacy.rootStatementCount() == encoded.rootStatementCount(), '$label: rootStatementCount mismatch');
+	/** The scanners read the tree form (`tree`, statements) and the columnar form (`encoded`) alike. */
+	static function assertScannerParity(statements:Array<AstStatement>, encoded:AstBody, label:String):Void {
+		var tree = new AstBody(statements);
+		assert(!tree.isColumnar && encoded.isColumnar, '$label: scanner parity needs a tree and a columnar body');
+		assert(tree.isEmpty() == encoded.isEmpty(), '$label: isEmpty mismatch');
+		assert(tree.rootStatementCount() == encoded.rootStatementCount(), '$label: rootStatementCount mismatch');
 
 		// DependencyScanner parity (including BodyReferences).
 		var treeDeps = new ScannedDependencies(true);
 		var colDeps = new ScannedDependencies(true);
-		DependencyScanner.scanBody(legacy, treeDeps);
+		DependencyScanner.scanBody(tree, treeDeps);
 		DependencyScanner.scanBody(encoded, colDeps);
 		assertMapEq(treeDeps.required, colDeps.required, '$label: deps.required');
 		assertMapEq(treeDeps.optional, colDeps.optional, '$label: deps.optional');
@@ -731,7 +735,7 @@ class AstBodyRoundTripMain {
 		// LambdaCollector parity.
 		var treeLambdas:Map<String, Map<String, Bool>> = [];
 		var colLambdas:Map<String, Map<String, Bool>> = [];
-		LambdaCollector.collectBody(legacy, label, "TestMod", treeLambdas);
+		LambdaCollector.collectBody(tree, label, "TestMod", treeLambdas);
 		LambdaCollector.collectBody(encoded, label, "TestMod", colLambdas);
 		var treeMod = treeLambdas.get("TestMod");
 		var colMod = colLambdas.get("TestMod");
@@ -744,12 +748,12 @@ class AstBodyRoundTripMain {
 		}
 
 		// AstScan parity.
-		assert(AstScan.returnsBody(legacy) == AstScan.returnsBody(encoded), '$label: AstScan.returnsBody mismatch');
-		assert(AstScan.returnsValueBody(legacy) == AstScan.returnsValueBody(encoded),
+		assert(AstScan.returnsBody(tree) == AstScan.returnsBody(encoded), '$label: AstScan.returnsBody mismatch');
+		assert(AstScan.returnsValueBody(tree) == AstScan.returnsValueBody(encoded),
 			'$label: AstScan.returnsValueBody mismatch');
 
 		// ExternTyper.isStubBody parity.
-		assert(ExternTyper.isStubBody(legacy) == ExternTyper.isStubBody(encoded),
+		assert(ExternTyper.isStubBody(tree) == ExternTyper.isStubBody(encoded),
 			'$label: ExternTyper.isStubBody mismatch');
 	}
 
@@ -841,7 +845,7 @@ class AstBodyRoundTripMain {
 					'$path:${entry.name}: walkedStmts ($walkedStmts) != stmtCount (${encoded.stmtCount()})');
 				assert(walkedExprs == encoded.exprCount,
 					'$path:${entry.name}: walkedExprs ($walkedExprs) != exprCount (${encoded.exprCount})');
-				assertScannerParity(entry.body, encoded, '$path:${entry.name}');
+				assertScannerParity(original, encoded, '$path:${entry.name}');
 				assertCanonicalizerParity(original, encoded, '$path:${entry.name}', builder);
 
 				totalBodies++;
