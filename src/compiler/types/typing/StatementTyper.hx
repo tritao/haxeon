@@ -119,22 +119,66 @@ class StatementTyper {
 
 	/**
 	 * A local inline function (`LocalInlineFunctions`): a local with no value whose calls the typer replaces by its body
-	 * (`FunctionValueCalls.typeInlineCall`); as in Haxe, it cannot be assigned (`typeAssignment`).
+	 * (`FunctionValueCalls.typeInlineCall`); as in Haxe, it cannot be assigned (`typeAssignment`). Its body is also
+	 * type-checked once at its declaration (and discarded) so errors in uncalled inline functions are still reported.
 	 */
 	function declareInlineFunction(name:String, declared:Null<AstType>,
-			arguments:Array<AstArgument>,
-			body:Array<AstStatement>, lambdaSpan:SourceSpan, declaration:Int, scope:Scope):Void {
-		scope.defineAs(declaration, name, TDynamic, true, null, false, {arguments: arguments,
-			body: body,
+			arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int,
+			statements:Array<AstStatement>, lambdaSpan:SourceSpan, declaration:Int, scope:Scope):Void {
+		var resultType = switch declared {
+			case FunctionType(_, result, _): result;
+			default: null;
+		};
+		scope.defineAs(declaration, name, TDynamic, true, null, false, {
+			arguments: arguments,
+			body: statements,
 			outerLocals: scope.visibleLocalNames(),
 			declaredIn: scope,
 			isInline: true,
 			span: lambdaSpan,
-			result: switch declared {
-				case FunctionType(_, result, _): result;
-				default: null;
-			}
+			result: resultType
 		});
+		if (count > 0 && !session.output.checkOnly)
+			checkInlineFunctionBody(arguments, body, start, count, resultType, lambdaSpan, scope);
+	}
+
+	function checkInlineFunctionBody(arguments:Array<AstArgument>, body:AstBody, start:Int, count:Int,
+			declaredResult:Null<AstType>, lambdaSpan:SourceSpan, scope:Scope):Void {
+		var context = session.currentContext,
+			savedExpectedReturn = context.expectedReturnType,
+			savedInferredResult = context.inferredResult,
+			savedContextualVoid = context.contextualVoidLambda;
+		var checkScope = scope.captureSnapshot();
+		for (argument in arguments) {
+			var argType:CompilerType = switch argument.type {
+				case InferredType: TDynamic;
+				default: session.declarations.resolve(argument.type, argument.span, context.typeSubstitutions);
+			};
+			checkScope.defineAs(argument.span.start, argument.name, argType, true, null, false, null);
+		}
+		var expectedReturn:Null<CompilerType> = declaredResult == null
+			? null : session.declarations.resolve(declaredResult,
+			lambdaSpan, context.typeSubstitutions);
+		var checkUnit = session.beginCheckUnit();
+		context.expectedReturnType = expectedReturn;
+		context.inferredResult = null;
+		context.contextualVoidLambda = false;
+		bodyTyper.pushBuilder();
+		try {
+			bodyTyper.typeColumnarBlock(body, start, count, checkScope, expectedReturn);
+		} catch (error:haxe.Exception) {
+			bodyTyper.abortBuilder();
+			context.expectedReturnType = savedExpectedReturn;
+			context.inferredResult = savedInferredResult;
+			context.contextualVoidLambda = savedContextualVoid;
+			session.endUnit(checkUnit);
+			throw error;
+		}
+		bodyTyper.abortBuilder();
+		context.expectedReturnType = savedExpectedReturn;
+		context.inferredResult = savedInferredResult;
+		context.contextualVoidLambda = savedContextualVoid;
+		session.endUnit(checkUnit);
 	}
 
 	/**
@@ -262,7 +306,8 @@ class StatementTyper {
 					return;
 				case Lambda(arguments, statements, _, lambdaSpan, true) if (LocalInlineFunctions.expands(initializer)
 					&& !callsThroughClosure(declaration)):
-					declareInlineFunction(name, declared, arguments, statements, lambdaSpan, declaration, scope);
+					declareInlineFunction(name, declared, arguments, body, body.exprArg1At(initId),
+						body.exprAuxAt(initId), statements, lambdaSpan, declaration, scope);
 					return;
 				default:
 			}

@@ -779,7 +779,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * typed. A declaration's unit typed on demand begins inside the body that needed its type, and its outermost body is its own.
 	 */
 	function anonymousUnit():Null<String>
-		return output.shared && output.baseDepth >= 2 ? null : bodyContexts[output.shared ? 1 : output.baseDepth].name;
+		return output.checkOnly || (output.shared && output.baseDepth >= 2) ? null
+			: bodyContexts[output.shared ? 1 : output.baseDepth].name;
 
 	/** The type variables of the bodies being typed; see `Monomorphs`. */
 	public final monomorphs:MonomorphFrames;

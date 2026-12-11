@@ -67,10 +67,6 @@ Longer-term direction is in `ROADMAP.md`.
   mismatch" when the array holds records of another anonymous type; Haxe
   accepts it unchecked. The array is kept as a storage view, and only an array
   inside a record is copied (`ConversionResolver.structuralCopyTarget`).
-- **Warm builds still track subclasses' reads of base-class statics.**
-  Statics are no longer inherited (`f1e69062`), so a base class adding or
-  changing a static cannot change a name in its subclasses. The dependency
-  edges that link them can go, so such an edit no longer retypes them.
 - **No HTTP server.** NativeKit has the `nk_http` client and `nk_transport`
   listeners, but nothing serves HTTP. Beartooth needs one for the game
   server's asset endpoint and for its asset service (Beartooth
@@ -293,14 +289,6 @@ The Haxe code Haxeon rejects or runs differently is listed in
   fields instead of its name (`Point`): `TFunction` carries no argument names
   and a typedef resolves to its structure. Needs a decision on carrying
   display names in `CompilerType`.
-- **Function type syntax.** The parser rejects Haxe's `?Int->Int` (an
-  optional argument in the old syntax) and a parenthesized result
-  (`Int->(Int->Int)`).
-- **A local inline function nothing calls is not type-checked.** Its body is
-  typed only where it is called (`LocalInlineFunctions`), so an error in one
-  that is never called goes unreported; Haxe types the body at the declaration
-  and reports it. Typing it once at the declaration too, and discarding the
-  result, would report it.
 - **Maps.** A `Map` typed as `Dynamic` still prints its runtime handle
   (`~map_string_i32:...`), since its key and value types are gone. An explicit
   cast of a map of maps to `Map<String, Dynamic>` crashes in the runtime cast.

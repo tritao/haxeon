@@ -4293,9 +4293,12 @@ class Parser {
 		return false;
 	}
 
-	function parseType():AstType {
+	function parseType():AstType
+		return parseTypeUnit().type;
+
+	function parseTypeUnit():{type:AstType, parenthesized:Bool} {
 		if (match(TokenKind.LeftParen)) {
-			var arguments = [], flags:Array<Int> = [];
+			var arguments = [], flags:Array<Int> = [], hasDecorators = false;
 			if (!check(TokenKind.RightParen)) {
 				do {
 					// `(@:escaping f:() -> Void) -> Void`: an argument the function may keep (ADR 0015);
@@ -4307,10 +4310,14 @@ class Parser {
 					// require it last in a type.
 					var rest = matchEllipsis();
 					var optional = match(TokenKind.Question);
+					var named = false;
 					if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Colon) {
+						named = true;
 						advance();
 						advance();
 					}
+					if ((metadata != null && metadata.length > 0) || rest || optional || named)
+						hasDecorators = true;
 					var argument = restType(rest, parseType());
 					arguments.push(optional ? NullableType(argument) : argument);
 					flags.push((optional ? compiler.types.FunctionTypes.OPTIONAL : compiler.types.FunctionTypes.NONE)
@@ -4321,16 +4328,44 @@ class Parser {
 				} while (match(TokenKind.Comma));
 			}
 			consume(TokenKind.RightParen);
-			consume(TokenKind.Arrow);
-			return chainedFunctionType(arguments, parseType(), compiler.types.FunctionTypes.canonical(flags));
+			if (!match(TokenKind.Arrow)) {
+				if (!hasDecorators && arguments.length == 1)
+					return {type: arguments[0], parenthesized: true};
+				consume(TokenKind.Arrow);
+			}
+			var result = parseTypeUnit(), canonicalFlags = compiler.types.FunctionTypes.canonical(flags);
+			return {
+				type: result.parenthesized ? FunctionType(arguments, result.type,
+					canonicalFlags) : chainedFunctionType(arguments, result.type, canonicalFlags),
+				parenthesized: false
+			};
 		}
+		var optional = match(TokenKind.Question);
 		var atomic = parseAtomicType();
-		if (match(TokenKind.Arrow))
-			return chainedFunctionType(switch atomic {
-				case VoidType: [];
-				default: [atomic];
-			}, parseType(), []);
-		return atomic;
+		if (optional) {
+			consume(TokenKind.Arrow);
+			var result = parseTypeUnit(),
+				arg = NullableType(atomic),
+				flags = [compiler.types.FunctionTypes.OPTIONAL];
+			return {
+				type: result.parenthesized ? FunctionType([arg], result.type,
+					flags) : chainedFunctionType([arg], result.type, flags),
+				parenthesized: false
+			};
+		}
+		if (match(TokenKind.Arrow)) {
+			var result = parseTypeUnit(),
+				args = switch atomic {
+					case VoidType: [];
+					default: [atomic];
+				};
+			return {
+				type: result.parenthesized ? FunctionType(args, result.type, []) : chainedFunctionType(args,
+					result.type, []),
+				parenthesized: false
+			};
+		}
+		return {type: atomic, parenthesized: false};
 	}
 
 	/** A structure's `function name(a:A, ?b:B):R` field after its name, as the type `(A, ?B) -> R`. */

@@ -20,7 +20,9 @@ import compiler.types.typing.calls.DefaultArguments;
 class DynamicMethods {
 	public static function declaration(session:TypingSession, owner:String, name:String,
 			isStatic:Bool):Null<AstFunction> {
-		var method = MemberAccess.methodInfo(session, isStatic ? TypeStatics.displayOwner(owner) : owner, name);
+		var method = isStatic
+			? MemberAccess.ownMethodInfo(session, TypeStatics.displayOwner(owner), name)
+			: MemberAccess.methodInfo(session, owner, name);
 		return method == null || method.isStatic != isStatic || method.isConstructor ? null : method.signature;
 	}
 
@@ -28,7 +30,7 @@ class DynamicMethods {
 	public static function declarationById(session:TypingSession, owner:DeclarationId, name:String,
 			isStatic:Bool):Null<AstFunction> {
 		var method = isStatic
-			? MemberAccess.methodInfo(session, TypeStatics.displayOwner(owner.name), name)
+			? MemberAccess.ownMethodInfo(session, TypeStatics.displayOwner(owner.name), name)
 			: MemberAccess.methodInfoById(session, owner, name);
 		return method == null || method.isStatic != isStatic || method.isConstructor ? null : method.signature;
 	}
@@ -37,7 +39,7 @@ class DynamicMethods {
 	public static function declarationBySymbol(session:TypingSession, ownerName:String, ownerSymbol:SymbolId,
 			name:String, isStatic:Bool):Null<AstFunction> {
 		var method = isStatic
-			? MemberAccess.methodInfo(session, TypeStatics.displayOwner(ownerName), name)
+			? MemberAccess.ownMethodInfo(session, TypeStatics.displayOwner(ownerName), name)
 			: MemberAccess.methodInfoBySymbol(session, ownerName, ownerSymbol, name);
 		return method == null || method.isStatic != isStatic || method.isConstructor ? null : method.signature;
 	}
@@ -152,7 +154,7 @@ class DynamicMethods {
 			var owner = TypeValues.memberOwner(receiver);
 			if (owner == null)
 				return null;
-			MemberAccess.methodInfo(session, TypeStatics.displayOwner(owner), name);
+			MemberAccess.ownMethodInfo(session, TypeStatics.displayOwner(owner), name);
 		} else {
 			switch receiver.type {
 				case TInstance(NominalKind.Class, ownerId, _), TInstance(NominalKind.Interface, ownerId, _):

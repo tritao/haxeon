@@ -178,7 +178,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var thisType = scope.receiverType(),
 			callableFieldType = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
 		if (callableFieldType == null) {
-			// A static field of the class (or a base) that holds a function (`static var twice:Int->Int`), called by its bare name:
+			// A static field of the class that holds a function (`static var twice:Int->Int`), called by its bare name:
 			// read the field, then call what it holds as any function value is called, as the qualified form `C.twice(4)` is.
 			var owner = session.currentContext.lexicalOwner,
 				staticField = owner == null ? null : bodyTyper.findStaticFieldNullable(owner, name);
