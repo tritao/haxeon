@@ -917,7 +917,7 @@ class FrontendIrAssemblyPhase {
 			(name, from, make) -> bootFunction(build, name, from, make, settledLazy),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,
-			context.options.checkReuse, keptDescriptors, build.structuresFlipped).concat(liveInitializers);
+			context.options.checkReuse, keptDescriptors).concat(liveInitializers);
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
 			initializers[index] = reuseOrPut(initializers[index]);

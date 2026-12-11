@@ -152,8 +152,9 @@ class FrontendBuild {
 	public var openedStructures:Map<String, Map<String, Bool>>;
 
 	/**
-	 * Whether a structure's openness flipped since this state's last build (`StructureOpenness`): what was made over the flipped
-	 * facts is found and made again.
+	 * Whether a structure's openness flipped since this state's last build (`StructureOpenness`): the typing and lowering phases
+	 * then scan the units they keep for IR made over a flipped fact (`StructureOpenness.staleIr`). Everything else made over the
+	 * facts (objects, printers, boot functions) reads them in the session's database.
 	 */
 	public var structuresFlipped = false;
 	public var typedUnits:Map<String, Bool>;
