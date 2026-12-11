@@ -215,9 +215,9 @@ class TupleSwitch {
 
 	static function finiteValues(session:TypingSession, bodyTyper:BodyTyping,
 			type:CompilerType):Null<Array<ElementValue>> {
-		var enumName = BodyTyper.enumName(type);
-		if (enumName != null) {
-			var declaration = session.enumDecls.get(enumName);
+		var enumId = BodyTyper.enumId(type);
+		if (enumId != null) {
+			var declaration = session.enumDecls.getById(enumId.symbol);
 			if (declaration == null)
 				return null;
 			return [for (index in 0...declaration.cases.length)

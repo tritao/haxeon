@@ -1251,7 +1251,7 @@ class StatementTyper {
 			case TInstance(NominalKind.Class, className, args)
 				if (args.length == 0 && builder.exprKindAt(objId) != KClassRef
 				&& PlatformAbi.field(objType, fieldName) == null
-				&& DynamicMethods.declaration(session, className.name, fieldName, false) == null
+				&& DynamicMethods.declarationById(session, className, fieldName, false) == null
 				&& ClassProperties.instanceField(session, objType, fieldName) == null
 				&& !session.relations.isStruct(objType)):
 				var expected = bodyTyper.fieldType(objType, fieldName, span);
@@ -1299,7 +1299,7 @@ class StatementTyper {
 				case TInstance(NominalKind.Class, className, args)
 					if (args.length == 0 && builder.exprKindAt(objId) != KClassRef
 					&& PlatformAbi.field(objType, fieldName) == null
-					&& DynamicMethods.declaration(session, className.name, fieldName, false) == null
+					&& DynamicMethods.declarationById(session, className, fieldName, false) == null
 					&& ClassProperties.instanceField(session, objType, fieldName) == null
 					&& !session.relations.isStruct(objType)):
 					var expected = bodyTyper.fieldType(objType, fieldName, span);

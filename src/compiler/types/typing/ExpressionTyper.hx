@@ -1490,7 +1490,7 @@ class ExpressionTyper {
 		var size:Int;
 		var recordName:Null<String> = switch resolved {
 			case TInstance(NominalKind.NativeValue, name, _): name.name;
-			case TInstance(NominalKind.Class, name, _) if (isFlatStruct(name.name)): name.name;
+			case TInstance(NominalKind.Class, name, _) if (isFlatStructById(name)): name.name;
 			case _: null;
 		};
 		if (recordName != null)
@@ -1522,12 +1522,11 @@ class ExpressionTyper {
 	public static function deferredLayout(type:CompilerType):Bool
 		return type.match(TTypeParameter(_, _));
 
-	function isFlatStruct(name:String):Bool {
-		var declaration = session.classDecls.get(name);
+	function isFlatStructById(id:DeclarationId):Bool {
+		var declaration = session.classDecls.getById(id.symbol);
 		return declaration != null
 			&& (declaration.isStruct == true || hasCRepresentation(declaration))
-			&& StructProperties.satisfies(session.declarations,
-			TInstance(NominalKind.Class, DeclarationId.of(name), []),
+			&& StructProperties.satisfies(session.declarations, TInstance(NominalKind.Class, id, []),
 			StructProperties.FLAT_TYPE_NAME);
 	}
 
@@ -4398,10 +4397,13 @@ class ExpressionTyper {
 			case TEqual(left, right):
 				if (isNullOperand(left) || isNullOperand(right))
 					return comparison;
-				var name = enumNameOf(left.type);
-				if (name == null || name != enumNameOf(right.type) || !session.enumDecls.exists(name))
+				var id = enumIdOf(left.type);
+				if (id == null || id != enumIdOf(right.type))
 					return comparison;
-				var declaration = session.enumDecls.get(name), payload = false;
+				var declaration = session.enumDecls.getById(id.symbol);
+				if (declaration == null)
+					return comparison;
+				var payload = false;
 				for (constructor in declaration.cases)
 					if (constructor.params.length > 0)
 						payload = true;
@@ -4409,7 +4411,7 @@ class ExpressionTyper {
 					return comparison;
 				var type = left.type;
 				if (!DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
-					fail(DiagnosticCode.CONFORMANCE, 'Enum "$name" does not conform to Equatable', comparison.span);
+					fail(DiagnosticCode.CONFORMANCE, 'Enum "${id.name}" does not conform to Equatable', comparison.span);
 				var helper = EnumEqualityGenerator.requestName(session, type, session.currentContext.name,
 					comparison.span);
 				return new TypedExpression(TCall(helper, [left, right]), TBool, comparison.span);
@@ -4431,13 +4433,15 @@ class ExpressionTyper {
 			literal = knownConstructor(left, scope);
 			other = right;
 		}
-		var name = enumNameOf(other.type);
+		var id = enumIdOf(other.type);
 		if (literal < 0
-			|| name == null
-			|| name != enumNameOf((other == left ? right : left).type)
-			|| !session.enumDecls.exists(name))
+			|| id == null
+			|| id != enumIdOf((other == left ? right : left).type))
 			return null;
-		for (constructor in session.enumDecls.get(name).cases)
+		var declaration = session.enumDecls.getById(id.symbol);
+		if (declaration == null)
+			return null;
+		for (constructor in declaration.cases)
 			if (constructor.params.length > 0)
 				return constructorTest(other, literal, span);
 		return null;
@@ -4477,10 +4481,10 @@ class ExpressionTyper {
 		};
 
 	/** The enum a plain or nullable enum type names, or null for any other type (an abstract over an enum included). */
-	static function enumNameOf(type:CompilerType):Null<String>
+	static function enumIdOf(type:CompilerType):Null<DeclarationId>
 		return switch type {
-			case TInstance(NominalKind.Enum, name, _): name.name;
-			case TNullable(TInstance(NominalKind.Enum, name, _)): name.name;
+			case TInstance(NominalKind.Enum, name, _): name;
+			case TNullable(TInstance(NominalKind.Enum, name, _)): name;
 			default: null;
 		};
 

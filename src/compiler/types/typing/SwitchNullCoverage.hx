@@ -137,8 +137,8 @@ class SwitchNullCoverage {
 	 */
 	static function constructor(session:TypingSession, bodyTyper:BodyTyping, type:CompilerType, index:Int,
 			predicates:Array<{path:Array<Int>, predicate:TypedSwitchPredicate}>):NullPattern {
-		var enumName = BodyTyper.enumName(type),
-			declaration = enumName == null ? null : session.enumDecls.get(enumName);
+		var enumId = BodyTyper.enumId(type),
+			declaration = enumId == null ? null : session.enumDecls.getById(enumId.symbol);
 		if (declaration == null || index >= declaration.cases.length)
 			return Any;
 		var enumCase = declaration.cases[index],
@@ -297,9 +297,9 @@ class SwitchNullCoverage {
 				return 2;
 			default:
 		}
-		var enumName = BodyTyper.enumName(type);
-		if (enumName != null) {
-			var declaration = session.enumDecls.get(enumName);
+		var enumId = BodyTyper.enumId(type);
+		if (enumId != null) {
+			var declaration = session.enumDecls.getById(enumId.symbol);
 			return declaration == null ? -1 : declaration.cases.length;
 		}
 		var closed = bodyTyper.closedEnumAbstractValues(type);

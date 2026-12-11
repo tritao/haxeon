@@ -806,7 +806,7 @@ class DeclarationIndex {
 			case AbstractType(decl) if (decl.values != null): name;
 			case AliasType(alias):
 				switch resolve(NamedType(name), alias.span) {
-					case TAbstract(target, _, _) if (enumAbstracts.exists(target.name)): target.name;
+					case TAbstract(target, _, _) if (enumAbstracts.existsById(target.symbol)): target.name;
 					case _: null;
 				};
 			default: null;

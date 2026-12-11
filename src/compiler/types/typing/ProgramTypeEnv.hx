@@ -18,6 +18,7 @@ import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstInterface;
 import compiler.types.DeclarationIndex;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedFunction;
@@ -450,10 +451,10 @@ class ProgramTypeEnv {
 	}
 
 	public function isPayloadEnumKey(key:CompilerType, sessionEnumDecls:DeclarationTable<AstEnum>):Bool {
-		var info = enumKeyType(key);
-		if (info == null)
+		var id = enumKeyId(key);
+		if (id == null)
 			return false;
-		var declaration = sessionEnumDecls.get(info.name);
+		var declaration = sessionEnumDecls.getById(id.symbol);
 		if (declaration == null)
 			return false;
 		for (constructor in declaration.cases)
@@ -465,10 +466,10 @@ class ProgramTypeEnv {
 	public function specializedMapKey(key:CompilerType, sessionEnumDecls:DeclarationTable<AstEnum>):CompilerType
 		return isPayloadEnumKey(key, sessionEnumDecls) ? key : RuntimeType.specializedMapKey(key);
 
-	static function enumKeyType(type:CompilerType):Null<{name:String, arguments:Array<CompilerType>}> {
+	static function enumKeyId(type:CompilerType):Null<DeclarationId> {
 		return switch type {
-			case TAbstract(_, _, representation): enumKeyType(representation);
-			case TInstance(NominalKind.Enum, name, arguments): {name: name.name, arguments: arguments};
+			case TAbstract(_, _, representation): enumKeyId(representation);
+			case TInstance(NominalKind.Enum, name, _): name;
 			default: null;
 		};
 	}

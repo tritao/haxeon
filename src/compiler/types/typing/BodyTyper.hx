@@ -246,6 +246,13 @@ class BodyTyper implements BodyTyping {
 		return path.substring(0, end);
 	}
 
+	public static function enumId(type:Null<CompilerType>):Null<DeclarationId> {
+		return switch enumInstance(type) {
+			case TInstance(Enum, name, _): name;
+			case _: null;
+		};
+	}
+
 	public static function enumName(type:Null<CompilerType>):Null<String> {
 		return switch enumInstance(type) {
 			case TInstance(Enum, name, _): name.name;
@@ -2405,7 +2412,7 @@ class BodyTyper implements BodyTyping {
 				switch thisType {
 					case TInstance(NominalKind.Class, className, args)
 						if (args.length == 0 && PlatformAbi.field(thisType, resolvedName) == null
-						&& DynamicMethods.declaration(session, className.name, resolvedName, false) == null
+						&& DynamicMethods.declarationById(session, className, resolvedName, false) == null
 						&& ClassProperties.instanceField(session, thisType, resolvedName) == null):
 						var fieldType = findFieldType(thisType, resolvedName);
 						if (fieldType != null && isFastIdentityType(fieldType)) {
@@ -2680,9 +2687,9 @@ class BodyTyper implements BodyTyping {
 				}
 				var dot = name.indexOf(".");
 				if (dot <= 0) {
-					var expectedEnumName = enumName(expectedType);
-					if (expectedEnumName != null && session.enumDecls.exists(expectedEnumName)) {
-						var expectedEnum = session.enumDecls.get(expectedEnumName);
+					var expectedEnumId = enumId(expectedType);
+					if (expectedEnumId != null && session.enumDecls.existsById(expectedEnumId.symbol)) {
+						var expectedEnum = session.enumDecls.getById(expectedEnumId.symbol);
 						for (index in 0...expectedEnum.cases.length) {
 							var enumCase = expectedEnum.cases[index];
 							if (enumCase.name == name && enumCase.params.length == 0) {
@@ -2691,16 +2698,16 @@ class BodyTyper implements BodyTyping {
 							}
 						}
 					}
-					var expectedAbstractName = switch expectedType {
-						case TAbstract(declaration, _, _): declaration.name;
+					var expectedAbstractId = switch expectedType {
+						case TAbstract(declaration, _, _): declaration;
 						default: null;
 					};
-					var expectedAbstract = expectedAbstractName == null
-						? null : session.enumAbstractDecls.get(expectedAbstractName);
-					if (expectedAbstract == null && expectedAbstractName != null
-						&& !session.declarations.abstracts.has(expectedAbstractName))
+					var expectedAbstract = expectedAbstractId == null
+						? null : session.enumAbstractDecls.getById(expectedAbstractId.symbol);
+					if (expectedAbstract == null && expectedAbstractId != null
+						&& !session.declarations.abstracts.hasById(expectedAbstractId.symbol))
 						for (candidateName => candidate in session.enumAbstractDecls.readAll())
-							if (lastPathSegment(candidateName) == lastPathSegment(expectedAbstractName)) {
+							if (lastPathSegment(candidateName) == lastPathSegment(expectedAbstractId.name)) {
 								expectedAbstract = candidate;
 								break;
 							}
@@ -3209,7 +3216,7 @@ class BodyTyper implements BodyTyping {
 			case TInstance(NominalKind.Class, className, args)
 				if (args.length == 0 && b.exprKindAt(objId) != KClassRef && name != "rawValue" && name != "ref"
 				&& PlatformAbi.field(objType, name) == null
-				&& DynamicMethods.declaration(session, className.name, name, false) == null
+				&& DynamicMethods.declarationById(session, className, name, false) == null
 				&& ClassProperties.instanceField(session, objType, name) == null):
 				var fieldType = findFieldType(objType, name);
 				if (fieldType != null && isFastIdentityType(fieldType)) {
@@ -3543,20 +3550,20 @@ class BodyTyper implements BodyTyping {
 				session.runtimeDependencyTracker.record(session.currentContext.name, module);
 			return new TypedExpression(TCall(platformField.get, [typedObject]), platformField.type, span);
 		}
-		var nominalOwner = switch typedObject.type {
-			case TInstance(Class, className, _): className.name;
+		var nominalOwnerId:Null<DeclarationId> = switch typedObject.type {
+			case TInstance(Class, className, _): className;
 			default: null;
 		};
 		// A property is reached by its own visibility, not its accessor's (`get_x` is usually private), and its read side decides.
 		var property = ClassProperties.instanceField(session, typedObject.type, name);
 		if (property != null) {
 			MemberAccess.requireField(session, property.declaration, property.field, span);
-			ClassProperties.requireInstanceAccess(session, typedObject.type, name, true, span);
+			ClassProperties.requireInstanceAccessFor(session, property, name, true, span);
 		}
 		// An interface's variable or property is read through its interface's method (`InterfaceProperties`).
 		var interfaceProperty = InterfaceProperties.find(session, typedObject.type, name);
 		var getter = interfaceProperty != null ? InterfaceProperties.accessor(session, interfaceProperty, true,
-			span) : ClassProperties.instanceAccessor(session, typedObject.type, name, true, typedObject, span);
+			span) : ClassProperties.instanceAccessorFor(session, property, name, true, typedObject, span);
 		if (getter != null) {
 			var method = session.signatures.required(getter);
 			var methodInfo = session.methodInfoOf(getter),
@@ -3565,16 +3572,16 @@ class BodyTyper implements BodyTyping {
 				call = new TypedExpression(TMethodCall(typedObject, getter, []), methodResult.physical, span);
 			return session.representation.memberResultBoundary(call, methodResult, typedObject.type, owner, method);
 		}
-		var owner = switch typedObject.type {
-			case TInstance(Class, className, _), TInstance(Interface, className, _): className.name;
+		var ownerId:Null<DeclarationId> = switch typedObject.type {
+			case TInstance(Class, className, _), TInstance(Interface, className, _): className;
 			default: null;
 		};
-		if (owner != null) {
-			var resolvedMethodInfo = findMethod(owner, name);
+		if (ownerId != null) {
+			var resolvedMethodInfo = MemberAccess.methodInfoById(session, ownerId, name);
 			if (resolvedMethodInfo != null && !resolvedMethodInfo.isStatic) {
-				var methodKey = resolvedMethodInfo.owner + "." + name,
-					method = session.signatures.required(methodKey);
-				MemberAccess.method(session, resolvedMethodInfo.owner, name, span);
+				var methodKey = resolvedMethodInfo.qualifiedName,
+					method = resolvedMethodInfo.signature;
+				MemberAccess.methodDeclared(session, resolvedMethodInfo.owner, name, method, span);
 				if (IntrinsicMembers.isMember(methodKey, method))
 					fail(DiagnosticCode.VALUE_CONVERSION,
 						'"$methodKey" is expanded by the compiler at each call and has no function value; call it in a lambda',
@@ -3598,8 +3605,8 @@ class BodyTyper implements BodyTyping {
 					CompilerTypes.fn(arguments, result, FunctionTypes.ofArguments(method.arguments)), span);
 			}
 		}
-		if (nominalOwner != null)
-			MemberAccess.field(session, nominalOwner, name, false, span);
+		if (nominalOwnerId != null && property == null)
+			MemberAccess.fieldById(session, nominalOwnerId, name, false, span);
 		var fieldRepresentation = session.representation.resolveField(typedObject.type, name, span),
 			stableFlowValue = isStableFlowReceiver(typedObject) && isFinalInstanceField(typedObject.type, name);
 		return session.representation.memberFieldBoundary(new TypedExpression(TField(typedObject, name),
@@ -3902,17 +3909,18 @@ class BodyTyper implements BodyTyping {
 				return enumId;
 			var methodInfo = MemberAccess.methodInfo(session, className, name);
 			if (methodInfo != null && methodInfo.isStatic) {
-				var methodKey = methodInfo.owner + "." + name;
-				var method = session.signatures.get(methodKey);
-				if (method != null && method.isExtern != true
+				var methodKey = methodInfo.qualifiedName;
+				var method = methodInfo.signature;
+				if (method.isExtern != true
 					&& (method.typeParameters == null || method.typeParameters.length == 0)
 					&& method.arguments.length == argCount
-					&& DynamicMethods.declaration(session, methodInfo.owner, name, true) == null
+					&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol, name,
+						true) == null
 					&& !hasRestParam(method)) {
 					var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 					var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
 					if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
-						MemberAccess.method(session, methodInfo.owner, name, span);
+						MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
 						return emitFastDirectCallId(compiler.types.TypedBody.TypedExprId.NONE, methodKey, argTypes,
 							resType, body, argStartSrc, arguments, argCount, span, scope);
 					}
@@ -3925,17 +3933,18 @@ class BodyTyper implements BodyTyping {
 				&& PlatformAbi.method(objType, name) == null):
 				var methodInfo = MemberAccess.methodInfoById(session, className, name);
 				if (methodInfo != null && !methodInfo.isStatic) {
-					var methodKey = methodInfo.owner + "." + name;
-					var method = session.signatures.get(methodKey);
-					if (method != null && method.isExtern != true
+					var methodKey = methodInfo.qualifiedName;
+					var method = methodInfo.signature;
+					if (method.isExtern != true
 						&& (method.typeParameters == null || method.typeParameters.length == 0)
 						&& method.arguments.length == argCount
-						&& DynamicMethods.declaration(session, methodInfo.owner, name, false) == null
+						&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol, name,
+							false) == null
 						&& !hasRestParam(method)) {
 						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
-							MemberAccess.method(session, methodInfo.owner, name, span);
+							MemberAccess.methodDeclared(session, methodInfo.owner, name, method, span);
 							return emitFastDirectCallId(objId, methodKey, argTypes, resType, body, argStartSrc,
 								arguments, argCount, span, scope);
 						}
@@ -3994,12 +4003,13 @@ class BodyTyper implements BodyTyping {
 			if (ownerDecl != null && (ownerDecl.typeParameters == null || ownerDecl.typeParameters.length == 0)) {
 				var methodInfo = MemberAccess.methodInfo(session, owner, name);
 				if (methodInfo != null && (methodInfo.isStatic || scope.receiverType() != null)) {
-					var methodKey = methodInfo.owner + "." + name;
-					var method = session.signatures.get(methodKey);
-					if (method != null && method.isExtern != true
+					var methodKey = methodInfo.qualifiedName;
+					var method = methodInfo.signature;
+					if (method.isExtern != true
 						&& (method.typeParameters == null || method.typeParameters.length == 0)
 						&& method.arguments.length == argCount && !hasRestParam(method)
-						&& DynamicMethods.declaration(session, methodInfo.owner, name, methodInfo.isStatic) == null) {
+						&& DynamicMethods.declarationBySymbol(session, methodInfo.owner, methodInfo.ownerSymbol, name,
+							methodInfo.isStatic) == null) {
 						var argTypes = argumentTypesOf(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						var resType = session.declarations.types.resultType(method, TypingContext.EMPTY_SUBSTITUTIONS);
 						if (argTypes.length == argCount && areSimpleCallTypes(argTypes, resType)) {
@@ -4159,7 +4169,7 @@ class BodyTyper implements BodyTyping {
 									case TInstance(NominalKind.Class, className, args)
 										if (args.length == 0 && prefix != "rawValue" && prefix != "ref"
 										&& PlatformAbi.field(recvType, prefix) == null
-										&& DynamicMethods.declaration(session, className.name, prefix, false) == null
+										&& DynamicMethods.declarationById(session, className, prefix, false) == null
 										&& ClassProperties.instanceField(session, recvType, prefix) == null):
 										var fieldType = findFieldType(recvType, prefix);
 										if (fieldType != null && isFastIdentityType(fieldType)) {
@@ -4222,7 +4232,7 @@ class BodyTyper implements BodyTyping {
 					case TInstance(NominalKind.Class, className, args)
 						if (args.length == 0 && seg0 != "rawValue" && seg0 != "ref"
 						&& PlatformAbi.field(recvType, seg0) == null
-						&& DynamicMethods.declaration(session, className.name, seg0, false) == null
+						&& DynamicMethods.declarationById(session, className, seg0, false) == null
 						&& ClassProperties.instanceField(session, recvType, seg0) == null):
 						var fieldType = findFieldType(recvType, seg0);
 						if (fieldType == null || !isFastIdentityType(fieldType))
@@ -4246,7 +4256,7 @@ class BodyTyper implements BodyTyping {
 				case TInstance(NominalKind.Class, className, args)
 					if (args.length == 0 && seg != "rawValue" && seg != "ref"
 					&& PlatformAbi.field(curType, seg) == null
-					&& DynamicMethods.declaration(session, className.name, seg, false) == null
+					&& DynamicMethods.declarationById(session, className, seg, false) == null
 					&& ClassProperties.instanceField(session, curType, seg) == null):
 					var fieldType = findFieldType(curType, seg);
 					if (fieldType == null || !isFastIdentityType(fieldType))
@@ -4544,10 +4554,10 @@ class BodyTyper implements BodyTyping {
 		return session.representation.resolveField(type, name, span).semantic;
 
 	function expectedEnumLiteral(name:String, expectedType:Null<CompilerType>, span:SourceSpan):Null<TypedExpression> {
-		var expectedEnumName = enumName(expectedType);
-		if (expectedEnumName == null || !session.enumDecls.exists(expectedEnumName))
+		var expectedEnumId = enumId(expectedType);
+		if (expectedEnumId == null || !session.enumDecls.existsById(expectedEnumId.symbol))
 			return null;
-		var declaration = session.enumDecls.get(expectedEnumName),
+		var declaration = session.enumDecls.getById(expectedEnumId.symbol),
 			caseName = lastPathSegment(name);
 		for (index in 0...declaration.cases.length) {
 			var enumCase = declaration.cases[index];
@@ -4575,11 +4585,16 @@ class BodyTyper implements BodyTyping {
 					expected = inner;
 				default:
 			}
-		var owner = expected == null ? session.constants.enumAbstractConstantOwner : switch expected {
-			case TAbstract(name, _, _) if (session.enumAbstractDecls.existsById(name.symbol)): name.name;
-			default: session.constants.enumAbstractConstantOwner;
-		};
-		var declaration = owner == null ? null : session.enumAbstractDecls.get(owner);
+		var constantOwner = session.constants.enumAbstractConstantOwner;
+		var declaration = expected == null
+			? (constantOwner == null ? null : session.enumAbstractDecls.get(constantOwner))
+			: switch expected {
+				case TAbstract(id, _, _):
+					var found = session.enumAbstractDecls.getById(id.symbol);
+					found != null ? found : constantOwner == null ? null : session.enumAbstractDecls.get(constantOwner);
+				default:
+					constantOwner == null ? null : session.enumAbstractDecls.get(constantOwner);
+			};
 		if (declaration != null)
 			for (value in declaration.values)
 				if (value.name == valueName)
@@ -4648,12 +4663,12 @@ class BodyTyper implements BodyTyping {
 				index:Int
 			}> {
 		var expectedFunction = expectedFunctionType(expectedType),
-			expectedEnum = expectedFunction == null ? null : enumName(expectedFunction.result);
-		if (expectedEnum != null && session.enumDecls.exists(expectedEnum)) {
-			var declaration = session.enumDecls.get(expectedEnum);
+			expectedEnumId = expectedFunction == null ? null : enumId(expectedFunction.result);
+		if (expectedEnumId != null && session.enumDecls.existsById(expectedEnumId.symbol)) {
+			var declaration = session.enumDecls.getById(expectedEnumId.symbol);
 			for (index in 0...declaration.cases.length)
 				if (declaration.cases[index].name == name && declaration.cases[index].params.length > 0)
-					return {enumName: expectedEnum, index: index};
+					return {enumName: expectedEnumId.name, index: index};
 		}
 		var found:Null<{enumName:String, index:Int}> = null;
 		for (entry in session.enumsInFile(span.file.path)) {
@@ -4879,8 +4894,8 @@ class BodyTyper implements BodyTyping {
 
 	/** The argument types of the enum `type`'s constructor `constructorIndex`, or null when it has none such. */
 	function constructorArgumentTypes(type:CompilerType, constructorIndex:Int):Null<Array<CompilerType>> {
-		var name = enumName(type),
-			declaration = name == null ? null : session.enumDecls.get(name);
+		var id = enumId(type),
+			declaration = id == null ? null : session.enumDecls.getById(id.symbol);
 		if (declaration == null || constructorIndex < 0 || constructorIndex >= declaration.cases.length)
 			return null;
 		var instance = enumInstance(type);
@@ -4964,9 +4979,9 @@ class BodyTyper implements BodyTyping {
 				return ["bool:true", "bool:false"];
 			default:
 		}
-		var name = enumName(type);
-		if (name != null) {
-			var declaration = session.enumDecls.get(name);
+		var id = enumId(type);
+		if (id != null) {
+			var declaration = session.enumDecls.getById(id.symbol);
 			return declaration == null
 				|| declaration.cases.length == 0 ? null : [for (index in 0...declaration.cases.length) 'enum:$index'];
 		}
@@ -5024,11 +5039,11 @@ class BodyTyper implements BodyTyping {
 				return values;
 			default:
 		}
-		var name = switch type {
-			case TAbstract(name, _, _): name.name;
+		var id = switch type {
+			case TAbstract(name, _, _): name;
 			default: null;
 		};
-		var declaration = name == null ? null : session.enumAbstractDecls.get(name);
+		var declaration = id == null ? null : session.enumAbstractDecls.getById(id.symbol);
 		if (declaration == null || FlagsGenerator.conforms(session, declaration))
 			return null;
 		var values = [];
@@ -5061,11 +5076,13 @@ class BodyTyper implements BodyTyping {
 				return seen.exists("bool:true") && seen.exists("bool:false");
 			default:
 		}
-		var enumName = enumName(type);
-		if (enumName == null || !session.enumDecls.exists(enumName))
+		var resolvedEnumId = enumId(type);
+		if (resolvedEnumId == null)
 			return false;
-		var enumDecl = session.enumDecls.required(enumName),
-			coverageCases:Array<TypedSwitchCoverageCase> = [for (switchCase in cases) for (arm in switchCase.arms)
+		var enumDecl = session.enumDecls.getById(resolvedEnumId.symbol);
+		if (enumDecl == null)
+			return false;
+		var coverageCases:Array<TypedSwitchCoverageCase> = [for (switchCase in cases) for (arm in switchCase.arms)
 				{
 					constructorIndex: arm.constructorIndex,
 					subjectBinding: arm.subjectBinding,

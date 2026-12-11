@@ -157,6 +157,16 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return declaration;
 	}
 
+	/** `enumConstructorDeclaration` keyed by pre-interned `DeclarationId`. */
+	public function enumConstructorDeclarationById(enumId:DeclarationId, caseName:String):compiler.syntax.Ast.AstEnum {
+		var declaration = enumDecls.headerById(enumId.symbol), recorder = reads();
+		if (declaration == null)
+			throw new InternalError('Missing enum "${enumId.name}"');
+		if (recorder != null)
+			recorder.readMember(FactAspect.Case, enumId.name, caseName);
+		return declaration;
+	}
+
 	/** Records that the unit being typed read `aspect` of member `member` of `owner`. */
 	public function readMember(aspect:FactAspect, owner:String, member:String):Void {
 		var recorder = reads();

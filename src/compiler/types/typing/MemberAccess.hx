@@ -6,6 +6,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.semantic.TypeStatics;
 import compiler.semantic.ModuleFields;
@@ -112,19 +113,23 @@ class MemberAccess {
 		return members == null ? null : members.get(name);
 	}
 
-	static function memberById<V>(session:TypingSession, table:SymbolMap<Map<String, V>>, owner:DeclarationId,
-			name:String):Null<V> {
-		session.readMember(FactAspect.Signature, owner.name, name);
-		var members = table.get(owner.symbol);
+	static function memberBySymbol<V>(session:TypingSession, table:SymbolMap<Map<String, V>>, ownerName:String,
+			ownerSymbol:SymbolId, name:String):Null<V> {
+		session.readMember(FactAspect.Signature, ownerName, name);
+		var members = table.get(ownerSymbol);
 		if (members == null) {
 			var miss = session.signatures.onMiss;
 			if (miss != null) {
-				miss(owner.name);
-				members = table.get(owner.symbol);
+				miss(ownerName);
+				members = table.get(ownerSymbol);
 			}
 		}
 		return members == null ? null : members.get(name);
 	}
+
+	static inline function memberById<V>(session:TypingSession, table:SymbolMap<Map<String, V>>, owner:DeclarationId,
+			name:String):Null<V>
+		return memberBySymbol(session, table, owner.name, owner.symbol, name);
 
 	static function baseClassOf(session:TypingSession, className:Null<String>):Null<String> {
 		var declaration = className == null ? null : session.classDecls.get(className);
@@ -142,23 +147,28 @@ class MemberAccess {
 	}
 
 	/** `methodInfo` keyed by pre-interned `DeclarationId`, avoiding the outer `StringMap` lookup. */
-	public static function methodInfoById(session:TypingSession, owner:DeclarationId,
+	public static inline function methodInfoById(session:TypingSession, owner:DeclarationId,
+			name:String):Null<SemanticMethodInfo>
+		return methodInfoBySymbol(session, owner.name, owner.symbol, name);
+
+	/** `methodInfo` keyed by pre-interned `SymbolId`, avoiding the outer `StringMap` lookup. */
+	public static function methodInfoBySymbol(session:TypingSession, ownerName:String, ownerSymbol:SymbolId,
 			name:String):Null<SemanticMethodInfo> {
-		var found = findMethodById(session, owner, name);
-		return found == null || found.isStatic && found.ownerSymbol != owner.symbol ? null : found;
+		var found = findMethodBySymbol(session, ownerName, ownerSymbol, name);
+		return found == null || found.isStatic && found.ownerSymbol != ownerSymbol ? null : found;
 	}
 
-	static function findMethodById(session:TypingSession, owner:DeclarationId,
+	static function findMethodBySymbol(session:TypingSession, ownerName:String, ownerSymbol:SymbolId,
 			name:String):Null<SemanticMethodInfo> {
-		var info = memberById(session, session.methodsByOwnerId, owner, name);
+		var info = memberBySymbol(session, session.methodsByOwnerId, ownerName, ownerSymbol, name);
 		if (info != null)
 			return info;
-		var classDecl = session.classDecls.getById(owner.symbol);
+		var classDecl = session.classDecls.getById(ownerSymbol);
 		if (classDecl != null) {
 			var base = classDecl.base;
 			return base == null ? null : findMethod(session, BodyTyper.inheritanceName(base), name);
 		}
-		var interfaceDecl = session.interfaceDecls.getById(owner.symbol);
+		var interfaceDecl = session.interfaceDecls.getById(ownerSymbol);
 		if (interfaceDecl != null)
 			for (base in interfaceDecl.bases) {
 				var inherited = findMethod(session, BodyTyper.inheritanceName(base), name);

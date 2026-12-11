@@ -58,17 +58,17 @@ class EnumAbstractValues {
 	 */
 	public static function nameOf(session:TypingSession, value:TypedExpression, span:SourceSpan):Null<TypedExpression> {
 		var owner = switch value.type {
-			case TAbstract(name, _, _): name.name;
-			default: null;
+			case TAbstract(name, _, _): name;
+			default: return null;
 		};
-		var declaration = owner == null ? null : session.enumAbstractDecls.get(owner);
+		var declaration = session.enumAbstractDecls.getById(owner.symbol);
 		if (declaration == null)
 			return null;
 		if (FlagsGenerator.conforms(session, declaration))
-			return new TypedExpression(TCall(FlagsGenerator.request(session, owner, "toString", span), [value]),
+			return new TypedExpression(TCall(FlagsGenerator.request(session, owner.name, "toString", span), [value]),
 				TString, span);
 		if (RawEnumGenerator.conforms(session, declaration))
-			return new TypedExpression(TCall(RawEnumGenerator.request(session, owner, "toString", span),
+			return new TypedExpression(TCall(RawEnumGenerator.request(session, owner.name, "toString", span),
 				[value]), TString, span);
 		return null;
 	}

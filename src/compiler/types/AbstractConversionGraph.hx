@@ -106,11 +106,11 @@ class AbstractConversionGraph {
 	 */
 	public function route(actual:CompilerType, expected:CompilerType):Null<AbstractConversionRoute> {
 		var from = switch expected {
-			case TAbstract(name, arguments, _): routeFrom(actual, name.name, arguments);
+			case TAbstract(name, arguments, _): routeFrom(actual, name, arguments);
 			default: null;
 		};
 		return from != null ? from : switch actual {
-			case TAbstract(name, arguments, _): routeTo(name.name, arguments, expected);
+			case TAbstract(name, arguments, _): routeTo(name, arguments, expected);
 			default: null;
 		};
 	}
@@ -119,7 +119,7 @@ class AbstractConversionGraph {
 	public function expectedRepresentation(expected:CompilerType):Null<CompilerType> {
 		return switch expected {
 			case TAbstract(name, arguments, representation):
-				switch routeFrom(representation, name.name, arguments) {
+				switch routeFrom(representation, name, arguments) {
 					case FromType(declared) if (TypeRelations.equals(declared, representation)): representation;
 					default: null;
 				}
@@ -127,8 +127,9 @@ class AbstractConversionGraph {
 		};
 	}
 
-	function routeFrom(actual:CompilerType, name:String, arguments:Array<CompilerType>):Null<AbstractConversionRoute> {
-		var decl = declarations.abstractDeclaration(name);
+	function routeFrom(actual:CompilerType, id:DeclarationId,
+			arguments:Array<CompilerType>):Null<AbstractConversionRoute> {
+		var decl = declarations.abstractDeclarationById(id.symbol);
 		if (decl == null)
 			return null;
 		var substitutions = appliedSubstitutions(decl.typeParameters, arguments),
@@ -138,7 +139,7 @@ class AbstractConversionGraph {
 				if (method.isStatic && method.arguments.length == 1 && hasMetadata(method, "from")) {
 					var argument = declarations.resolve(method.arguments[0].type, method.span, substitutions);
 					if (meets(actual, argument, !exact && transitive))
-						return FromFunction(name + "." + method.name, argument);
+						return FromFunction(id.name + "." + method.name, argument);
 				}
 		for (exact in [true, false])
 			for (type in decl.fromTypes) {
@@ -149,8 +150,9 @@ class AbstractConversionGraph {
 		return null;
 	}
 
-	function routeTo(name:String, arguments:Array<CompilerType>, expected:CompilerType):Null<AbstractConversionRoute> {
-		var decl = declarations.abstractDeclaration(name);
+	function routeTo(id:DeclarationId, arguments:Array<CompilerType>,
+			expected:CompilerType):Null<AbstractConversionRoute> {
+		var decl = declarations.abstractDeclarationById(id.symbol);
 		if (decl == null)
 			return null;
 		var substitutions = appliedSubstitutions(decl.typeParameters, arguments),

@@ -87,8 +87,12 @@ class ClassProperties {
 	 * accessor. Errors are at the property's name in `span`.
 	 */
 	public static function instanceAccessor(session:TypingSession, type:CompilerType, name:String, read:Bool,
-			receiver:TypedExpression, span:SourceSpan):Null<String> {
-		var found = instanceField(session, type, name);
+			receiver:TypedExpression, span:SourceSpan):Null<String>
+		return instanceAccessorFor(session, instanceField(session, type, name), name, read, receiver, span);
+
+	/** `instanceAccessor` when the caller already resolved `found = instanceField(session, type, name)`. */
+	public static function instanceAccessorFor(session:TypingSession, found:Null<DeclaredField>, name:String,
+			read:Bool, receiver:TypedExpression, span:SourceSpan):Null<String> {
 		if (found == null || !callsAccessor(accessOf(found.field, read)))
 			return null;
 		var simple = accessorName(name, read), context = session.currentContext;
@@ -110,8 +114,12 @@ class ClassProperties {
 
 	/** Requires that the instance property `name` of a value of `type` may be read (`read`) or written here. */
 	public static function requireInstanceAccess(session:TypingSession, type:CompilerType, name:String, read:Bool,
-			span:SourceSpan):Void {
-		var found = instanceField(session, type, name);
+			span:SourceSpan):Void
+		requireInstanceAccessFor(session, instanceField(session, type, name), name, read, span);
+
+	/** `requireInstanceAccess` when the caller already resolved `found = instanceField(session, type, name)`. */
+	public static function requireInstanceAccessFor(session:TypingSession, found:Null<DeclaredField>, name:String,
+			read:Bool, span:SourceSpan):Void {
 		if (found == null)
 			return;
 		var access = accessOf(found.field, read);

@@ -2,12 +2,15 @@ package compiler.types.typing;
 
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.core.Symbol.SymbolId;
 import compiler.semantic.InterfaceFieldAccessors;
 import compiler.semantic.TypeStatics;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedLocal;
@@ -17,16 +20,43 @@ class DynamicMethods {
 	public static function declaration(session:TypingSession, owner:String, name:String,
 			isStatic:Bool):Null<AstFunction> {
 		var method = MemberAccess.methodInfo(session, isStatic ? TypeStatics.displayOwner(owner) : owner, name);
-		return method == null || method.isStatic != isStatic || method.isConstructor
-			? null : session.signatures.get(method.owner + "." + name);
+		return method == null || method.isStatic != isStatic || method.isConstructor ? null : method.signature;
+	}
+
+	/** `declaration` keyed by pre-interned `DeclarationId`, avoiding outer `StringMap` lookups. */
+	public static function declarationById(session:TypingSession, owner:DeclarationId, name:String,
+			isStatic:Bool):Null<AstFunction> {
+		var method = isStatic
+			? MemberAccess.methodInfo(session, TypeStatics.displayOwner(owner.name), name)
+			: MemberAccess.methodInfoById(session, owner, name);
+		return method == null || method.isStatic != isStatic || method.isConstructor ? null : method.signature;
+	}
+
+	/** `declaration` keyed by pre-interned `SymbolId`, avoiding outer `StringMap` lookups. */
+	public static function declarationBySymbol(session:TypingSession, ownerName:String, ownerSymbol:SymbolId,
+			name:String, isStatic:Bool):Null<AstFunction> {
+		var method = isStatic
+			? MemberAccess.methodInfo(session, TypeStatics.displayOwner(ownerName), name)
+			: MemberAccess.methodInfoBySymbol(session, ownerName, ownerSymbol, name);
+		return method == null || method.isStatic != isStatic || method.isConstructor ? null : method.signature;
 	}
 
 	public static function isDynamic(session:TypingSession, method:AstFunction, owner:String):Bool {
 		if (method.isDynamic == true)
 			return true;
+		if (method.isStatic || method.isOverride != true)
+			return false;
 		var cls = session.classDecls.get(owner);
-		return !method.isStatic && method.isOverride == true && cls != null
-			&& inherited(session, cls, compiler.core.QualifiedName.last(method.name));
+		return cls != null && inherited(session, cls, compiler.core.QualifiedName.last(method.name));
+	}
+
+	static function isDynamicBySymbol(session:TypingSession, method:AstFunction, ownerSymbol:SymbolId):Bool {
+		if (method.isDynamic == true)
+			return true;
+		if (method.isStatic || method.isOverride != true)
+			return false;
+		var cls = session.classDecls.getById(ownerSymbol);
+		return cls != null && inherited(session, cls, compiler.core.QualifiedName.last(method.name));
 	}
 
 	public static function inherited(session:TypingSession, cls:AstClass, name:String):Bool {
@@ -36,8 +66,7 @@ class DynamicMethods {
 		var info = MemberAccess.methodInfo(session, base, name);
 		if (info == null || info.isStatic)
 			return false;
-		var inherited = session.signatures.get(info.owner + "." + name);
-		return inherited != null && isDynamic(session, inherited, info.owner);
+		return isDynamicBySymbol(session, info.signature, info.ownerSymbol);
 	}
 
 	// Every instantiation of a generic dynamic method shares one callback slot.
@@ -117,17 +146,27 @@ class DynamicMethods {
 				substitutions:Map<String, CompilerType>,
 				?setter:String
 			}> {
-		var owner = TypeValues.memberOwner(receiver);
-		if (owner == null)
-			return null;
-		var isStatic = receiver.expression.match(TClassRef(_)),
-			info = MemberAccess.methodInfo(session, isStatic ? TypeStatics.displayOwner(owner) : owner, name);
+		var isStatic = receiver.expression.match(TClassRef(_));
+		var info = if (isStatic) {
+			var owner = TypeValues.memberOwner(receiver);
+			if (owner == null)
+				return null;
+			MemberAccess.methodInfo(session, TypeStatics.displayOwner(owner), name);
+		} else {
+			switch receiver.type {
+				case TInstance(NominalKind.Class, ownerId, _), TInstance(NominalKind.Interface, ownerId, _):
+					MemberAccess.methodInfoById(session, ownerId, name);
+				default:
+					var owner = TypeValues.memberOwner(receiver);
+					owner == null ? null : MemberAccess.methodInfo(session, owner, name);
+			}
+		};
 		if (info == null || info.isStatic != isStatic || info.isConstructor)
 			return null;
-		var method = session.signatures.required(info.owner + "." + name);
-		if (!isDynamic(session, method, info.owner))
+		var method = info.signature;
+		if (!isDynamicBySymbol(session, method, info.ownerSymbol))
 			return null;
-		MemberAccess.method(session, info.owner, name, span);
+		MemberAccess.methodDeclared(session, info.owner, name, method, span);
 		if (isStatic) {
 			var type = functionType(session, method, eraseParameters(method, []));
 			return {
@@ -140,7 +179,7 @@ class DynamicMethods {
 		var semantic:Map<String, CompilerType> = BodyTyper.functionTypeParameters(method).length == 0 ? []
 			: session.representation.nominalSubstitutions(session.declarations.inheritance.project(receiver.type,
 			info.owner) ?? receiver.type);
-		if (session.interfaceDecls.exists(info.owner)) {
+		if (session.interfaceDecls.existsById(info.ownerSymbol)) {
 			var getter = info.owner + "." + InterfaceFieldAccessors.dynamicAccessorName(name, true),
 				setter = info.owner + "." + InterfaceFieldAccessors.dynamicAccessorName(name, false),
 				result = session.representation.resolveMethodResult(receiver.type, info.owner,
@@ -154,14 +193,14 @@ class DynamicMethods {
 			};
 		}
 		// The original declaration owns the field, even when the method was overridden in a different generic owner.
-		var storageOwner = info.owner, storageMethod = method, cls = session.classDecls.get(storageOwner);
+		var storageOwner = info.owner, storageMethod = method, cls = session.classDecls.getById(info.ownerSymbol);
 		while (cls != null && inherited(session, cls, name)) {
 			var parent = MemberAccess.methodInfo(session, BodyTyper.inheritanceName(cls.base), name);
 			if (parent == null)
 				throw new InternalError('Missing dynamic method "$name" in base of "$storageOwner"');
 			storageOwner = parent.owner;
-			storageMethod = session.signatures.required(storageOwner + "." + name);
-			cls = session.classDecls.get(storageOwner);
+			storageMethod = parent.signature;
+			cls = session.classDecls.getById(parent.ownerSymbol);
 		}
 		var substitutions = session.representation.methodSubstitutions(receiver.type, storageOwner),
 			storageType = functionType(session, storageMethod, eraseParameters(storageMethod, substitutions.physical));

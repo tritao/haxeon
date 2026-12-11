@@ -33,21 +33,32 @@ class InterfaceProperties {
 	/** The variable or property `name` of the interface `type` is a value of, its own or a base interface's, or null. */
 	public static function find(session:TypingSession, type:CompilerType, name:String):Null<InterfaceProperty>
 		return switch type {
-			case TInstance(NominalKind.Interface, interfaceName, _): findIn(session, interfaceName.name, name, []);
+			case TInstance(NominalKind.Interface, interfaceName, _):
+				var declaration = session.interfaceDecls.getById(interfaceName.symbol);
+				declaration == null ? null : findInDecl(session, declaration, interfaceName.name, name, null);
 			default: null;
 		};
 
 	static function findIn(session:TypingSession, interfaceName:String, name:String,
-			visited:Array<String>):Null<InterfaceProperty> {
+			visited:Null<Array<String>>):Null<InterfaceProperty> {
 		var declaration = session.interfaceDecls.get(interfaceName);
-		if (declaration == null || visited.indexOf(interfaceName) >= 0)
+		return declaration == null ? null : findInDecl(session, declaration, interfaceName, name, visited);
+	}
+
+	static function findInDecl(session:TypingSession, declaration:AstInterface, interfaceName:String, name:String,
+			visited:Null<Array<String>>):Null<InterfaceProperty> {
+		if (visited != null && visited.indexOf(interfaceName) >= 0)
 			return null;
-		visited.push(interfaceName);
 		for (field in declaration.fields)
 			if (field.name == name && !field.isStatic)
 				return {declaration: declaration, field: field};
+		if (declaration.bases.length == 0)
+			return null;
+		var seen = visited == null ? [interfaceName] : visited;
+		if (visited != null)
+			seen.push(interfaceName);
 		for (base in declaration.bases) {
-			var found = findIn(session, BodyTyper.inheritanceName(base), name, visited);
+			var found = findIn(session, BodyTyper.inheritanceName(base), name, seen);
 			if (found != null)
 				return found;
 		}

@@ -357,13 +357,14 @@ class TypeRepresentation {
 	 * registry: a known name still needs its body emitted in a fresh compilation.
 	 */
 	public function genericOwner(type:CompilerType):Null<GenericOwnerRepresentation> {
-		var name:String, arguments:Array<CompilerType>;
+		var owner:DeclarationId, arguments:Array<CompilerType>;
 		switch type {
-			case TInstance(NominalKind.Class, owner, values): name = owner.name;
+			case TInstance(NominalKind.Class, id, values): owner = id;
 				arguments = values;
 			default: return null;
 		}
-		var declaration = session.classDecls.get(name);
+		var name = owner.name,
+			declaration = session.classDecls.getById(owner.symbol);
 		if (declaration == null || declaration.typeParameters.length == 0
 			|| arguments.length != declaration.typeParameters.length)
 			return null;
@@ -1107,18 +1108,24 @@ class TypeRepresentation {
 		]);
 	}
 
+	static function erasedTypeParameters(parameters:Array<String>):Map<String, CompilerType> {
+		if (parameters.length == 0)
+			return DeclarationIndex.NO_SUBSTITUTIONS;
+		var result:Map<String, CompilerType> = [];
+		for (parameter in parameters)
+			result.set(parameter, TDynamic);
+		return result;
+	}
+
 	/** Substitutions used by a shared body owned by a generic class/interface. */
 	public function erasedNominalSubstitutions(owner:String):Map<String, CompilerType> {
-		var result:Map<String, CompilerType> = [];
 		var classDecl = session.classDecls.get(owner);
 		if (classDecl != null)
-			for (parameter in classDecl.typeParameters)
-				result.set(parameter, TDynamic);
+			return erasedTypeParameters(classDecl.typeParameters);
 		var interfaceDecl = session.interfaceDecls.get(owner);
 		if (interfaceDecl != null)
-			for (parameter in interfaceDecl.typeParameters)
-				result.set(parameter, TDynamic);
-		return result;
+			return erasedTypeParameters(interfaceDecl.typeParameters);
+		return DeclarationIndex.NO_SUBSTITUTIONS;
 	}
 
 	function requiredConversions():ConversionResolver {
@@ -1346,8 +1353,9 @@ class TypeRepresentation {
 				default: false;
 			},
 				physical = specialization != null ? copyMap(specialization.substitutions)
-				: typedInterface || isOwnInstance(projected) ? copyMap(semantic) : isGenericNominal(projected)
-				? erasedNominalSubstitutions(owner) : semantic;
+				: typedInterface || isOwnInstance(projected)
+				? (semantic == DeclarationIndex.NO_SUBSTITUTIONS ? semantic : copyMap(semantic))
+				: isGenericNominal(projected) ? erasedNominalSubstitutions(owner) : semantic;
 		return {semantic: semantic, physical: physical};
 	}
 
@@ -1442,19 +1450,22 @@ class TypeRepresentation {
 		return switch type {
 			// A class's value in its own type parameters stores as each representation of them does: the elaboration pass makes it.
 			case TInstance(Class, _, _) if (isOwnInstance(type)): fieldType(type, name, span);
-			case TInstance(Class, className, _) if (session.classDecls.existsById(className.symbol)):
-				var declaration = session.classDecls.required(className.name),
-					specialization = representedOwner(type),
-					substitutions = specialization == null
-						? erasedNominalSubstitutions(className.name) : specialization.substitutions,
-					result:Null<CompilerType> = null;
-				for (field in declaration.fields)
-					if (field.name == name && !field.isStatic)
-						result = session.declarations.types.fieldType(className.name, field, substitutions);
-				if (result != null) result;
-				else if (declaration.base != null) physicalFieldType(session.declarations.resolve(declaration.base,
-					declaration.span, substitutions), name, span);
-				else fieldType(type, name, span);
+			case TInstance(Class, className, _):
+				var declaration = session.classDecls.getById(className.symbol);
+				if (declaration == null) fieldType(type, name, span);
+				else {
+					var specialization = declaration.typeParameters.length == 0 ? null : representedOwner(type),
+						substitutions = specialization != null ? specialization.substitutions
+						: erasedTypeParameters(declaration.typeParameters),
+						result:Null<CompilerType> = null;
+					for (field in declaration.fields)
+						if (field.name == name && !field.isStatic)
+							result = session.declarations.types.fieldType(className.name, field, substitutions);
+					if (result != null) result;
+					else if (declaration.base != null) physicalFieldType(session.declarations.resolve(declaration.base,
+						declaration.span, substitutions), name, span);
+					else fieldType(type, name, span);
+				}
 			default:
 				fieldType(type, name, span);
 		};

@@ -1571,18 +1571,19 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	public function typeAbstractMethodCall(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
 			span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
-		var abstractName:String, typeArguments:Array<CompilerType>;
+		var abstractId:DeclarationId, typeArguments:Array<CompilerType>;
 		// A class named as a receiver has its statics as members, though its type is the abstract `Class<T>`.
 		if (receiver.expression.match(TClassRef(_)))
 			return null;
 		switch receiver.type {
-			case TAbstract(name, arguments, _):
-				abstractName = name.name;
+			case TAbstract(id, arguments, _):
+				abstractId = id;
 				typeArguments = arguments;
 			default:
 				return null;
 		}
-		var rawDeclaration = session.enumAbstractDecls.get(abstractName);
+		var abstractName = abstractId.name;
+		var rawDeclaration = session.enumAbstractDecls.getById(abstractId.symbol);
 		if (name == "rawValue" && rawDeclaration != null && !declaresMethod(rawDeclaration, name, false)
 			&& (RawEnumGenerator.conforms(session, rawDeclaration) || FlagsGenerator.conforms(session, rawDeclaration)))
 			fail(DiagnosticCode.CALL_FORM, 'rawValue is a property: read it as `value.rawValue`', span);
@@ -1603,7 +1604,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			return new TypedExpression(TCall(RawEnumGenerator.request(session, abstractName, name, span),
 				[receiver]), TString, span);
 		}
-		var declaration = session.declarations.abstractDeclaration(abstractName);
+		var declaration = session.declarations.abstractDeclarationById(abstractId.symbol);
 		if (declaration == null)
 			throw new InternalError('Missing abstract declaration "$abstractName"');
 		var method:Null<AstFunction> = null;
@@ -1643,15 +1644,16 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	public function typeAbstractAccessorCall(receiver:TypedExpression, accessor:String,
 			arguments:Array<TypedExpression>,
 			span:SourceSpan, scope:Scope):TypedExpression {
-		var abstractName:String, typeArguments:Array<CompilerType>;
+		var abstractId:DeclarationId, typeArguments:Array<CompilerType>;
 		switch receiver.type {
-			case TAbstract(name, arguments, _):
-				abstractName = name.name;
+			case TAbstract(id, arguments, _):
+				abstractId = id;
 				typeArguments = arguments;
 			default:
 				throw new InternalError('Accessor "$accessor" is called on a value of no abstract');
 		}
-		var declaration = session.declarations.abstractDeclaration(abstractName);
+		var abstractName = abstractId.name;
+		var declaration = session.declarations.abstractDeclarationById(abstractId.symbol);
 		if (declaration == null)
 			throw new InternalError('Missing abstract declaration "$abstractName"');
 		var methodKey = abstractName + "." + accessor,
@@ -2767,25 +2769,26 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			return null;
 		var qualifier = name.substring(0, separator),
 			qualifiedType = session.declarations.enumQualifierType(qualifier),
-			enumName = enumName(qualifiedType);
-		if (enumName == null || !session.enumDecls.exists(enumName))
+			resolvedEnumId = enumId(qualifiedType);
+		if (resolvedEnumId == null || !session.enumDecls.existsById(resolvedEnumId.symbol))
 			return null;
-		return enumCaseInfoResolved(qualifier, qualifiedType, enumName, name.substring(separator + 1));
+		return enumCaseInfoResolved(qualifier, qualifiedType, resolvedEnumId, name.substring(separator + 1));
 	}
 
 	/** The constructor `caseName` of the enum `qualifier` names, as `enumCaseInfo` finds `qualifier.caseName`. */
 	function enumCaseInfoOf(qualifier:String, caseName:String):Null<EnumConstructorInfo> {
 		var qualifiedType = session.declarations.enumQualifierType(qualifier),
-			enumName = enumName(qualifiedType);
-		if (enumName == null || !session.enumDecls.exists(enumName))
+			resolvedEnumId = enumId(qualifiedType);
+		if (resolvedEnumId == null || !session.enumDecls.existsById(resolvedEnumId.symbol))
 			return null;
-		return enumCaseInfoResolved(qualifier, qualifiedType, enumName, caseName);
+		return enumCaseInfoResolved(qualifier, qualifiedType, resolvedEnumId, caseName);
 	}
 
-	function enumCaseInfoResolved(qualifier:String, qualifiedType:Null<CompilerType>, enumName:String,
+	function enumCaseInfoResolved(qualifier:String, qualifiedType:Null<CompilerType>, enumId:DeclarationId,
 			caseName:String):Null<EnumConstructorInfo> {
 		// A constructor named alone reads that constructor: its index and parameters, not the enum's other ones.
-		var declaration = session.enumConstructorDeclaration(enumName, caseName);
+		var enumName = enumId.name;
+		var declaration = session.enumConstructorDeclarationById(enumId, caseName);
 		for (index in 0...declaration.cases.length)
 			if (declaration.cases[index].name == caseName)
 				return {
@@ -2834,6 +2837,12 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				minimum = index + 1;
 		return minimum;
 	}
+
+	static function enumId(type:Null<CompilerType>):Null<DeclarationId>
+		return switch enumInstance(type) {
+			case TInstance(Enum, name, _): name;
+			default: null;
+		};
 
 	static function enumName(type:Null<CompilerType>):Null<String>
 		return switch enumInstance(type) {
