@@ -68,6 +68,9 @@ import compiler.ir.reuse.IrStageMemos;
 class IrEscapeSroa extends IrFunctionPass {
 	public static inline final STAGE = "escape-sroa";
 
+	/** The longest fixed-size array (`__array_alloc_*` of a constant length) taken apart. */
+	public static inline final MAX_ARRAY_LEN = 8;
+
 	static inline final OBJECT_LAYOUT = 0;
 
 	@:processWide("per-thread IrBodyEscapeSroa scratch for parallel IR stages")
@@ -363,8 +366,6 @@ class IrBodyEscapeSroa {
 	static inline final KIND_OBJECT = 0;
 	static inline final KIND_ENUM = 1;
 	static inline final KIND_ARRAY = 2;
-
-	static inline final MAX_ARRAY_LEN = 8;
 
 	static inline final STATE_ESCAPED = -1;
 	static inline final STATE_SINGLE = 1;
@@ -811,7 +812,7 @@ class IrBodyEscapeSroa {
 						switch body.valueType(arrVal) {
 							case Array(element) if (supportedFieldType(element, objects)):
 								var len = constIntValue(body, body.resolve(body.operand(row, 0)));
-								if (len >= 0 && len <= MAX_ARRAY_LEN) {
+								if (len >= 0 && len <= IrEscapeSroa.MAX_ARRAY_LEN) {
 									var idx = candValues.length;
 									candValues.push(arrVal);
 									candBlocks.push(block);
@@ -1978,7 +1979,7 @@ class IrBodyEscapeSroa {
 				var opcode = body.opcode(row);
 				if (opcode == IrOpcode.Call && isArrayPushSymbol(body.aux(row)) && body.operandCount(row) == 2
 					&& body.resolve(body.operand(row, 0)) == array) {
-					if (curLen >= MAX_ARRAY_LEN)
+					if (curLen >= IrEscapeSroa.MAX_ARRAY_LEN)
 						return false;
 					if (body.valueTypeId(body.resolve(body.operand(row, 1))) != heldTypeId)
 						return false;

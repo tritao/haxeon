@@ -98,6 +98,7 @@ class TestCatalog {
 		"PackedValuePatchMain",
 		"IrVerifyStageMain",
 		"InlinerMain",
+		"ArgEscapeInliningMain",
 		"IrEscapeSroaMain",
 		"InlinerSourceIdentityMain",
 		"IrStateEqualityMain",

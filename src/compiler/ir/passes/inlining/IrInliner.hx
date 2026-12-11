@@ -9,6 +9,7 @@ import compiler.ir.passes.cleanup.IrDeadPureValues;
 import compiler.ir.tools.IrInstrumentation;
 import compiler.ir.passes.cleanup.IrJumpThreading;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
+import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrProgramIndex;
@@ -17,6 +18,7 @@ import compiler.ir.tools.IrOpportunityCensus;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
+import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.passes.scalars.IrResultAreaPromotion;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -46,7 +48,7 @@ import compiler.ir.reuse.IrStageMemos.IrStepKey;
 @:nullSafety(Strict)
 class IrInlinedForm {
 	@:processWide("the form of every function no caller may splice, only ever read")
-	public static final NONE = new IrInlinedForm(null, null, false);
+	public static final NONE = new IrInlinedForm(null, null, false, 0);
 
 	var known:Null<IrBody>;
 
@@ -56,18 +58,29 @@ class IrInlinedForm {
 	/** Whether a caller may splice the body (`IrInliner.spliceableForm`), worked out once for the form and stored with it. */
 	public final splices:Bool;
 
-	function new(known:Null<IrBody>, stored:Null<() -> IrBody>, splices:Bool) {
+	/**
+	 * For a form a caller may not always splice, the parameters a call may pass a fresh allocation for to splice it anyway
+	 * (`IrInliner.allocationMaskOf`), else 0.
+	 */
+	public final allocationMask:Int;
+
+	function new(known:Null<IrBody>, stored:Null<() -> IrBody>, splices:Bool, allocationMask:Int) {
 		this.known = known;
 		this.stored = stored;
 		this.splices = splices;
+		this.allocationMask = allocationMask;
 	}
 
 	public static function of(body:Null<IrBody>):IrInlinedForm
-		return new IrInlinedForm(body, null, body != null && IrInliner.spliceableForm(body));
+		return body == null ? new IrInlinedForm(null, null, false, 0) : ofRule(body, IrInliner.spliceRuleOf(body));
+
+	/** The form of `body`, whose splice rule (`IrInliner.spliceRuleOf`) is `rule`. */
+	public static function ofRule(body:IrBody, rule:Int):IrInlinedForm
+		return new IrInlinedForm(body, null, rule == 1, rule < 0 ? -rule : 0);
 
 	/** A form a store holds: its body is decoded when first read (`body`), which a restarted build does only for what it splices. */
-	public static function ofStored(@:escaping stored:() -> IrBody, splices:Bool):IrInlinedForm
-		return new IrInlinedForm(null, stored, splices);
+	public static function ofStored(@:escaping stored:() -> IrBody, splices:Bool, allocationMask:Int):IrInlinedForm
+		return new IrInlinedForm(null, stored, splices, allocationMask);
 
 	public function body():Null<IrBody> {
 		var decode = stored;
@@ -78,11 +91,14 @@ class IrInlinedForm {
 		return known;
 	}
 
-	/** Whether two forms give a caller the same: neither may be spliced, or both may and their bodies are the same. */
+	/**
+	 * Whether two forms give a caller the same: neither may be spliced at all, or both may be in the same calls and their bodies
+	 * are the same.
+	 */
 	public static function same(left:IrInlinedForm, right:IrInlinedForm):Bool {
-		if (left.splices != right.splices)
+		if (left.splices != right.splices || left.allocationMask != right.allocationMask)
 			return false;
-		if (!left.splices)
+		if (!left.splices && left.allocationMask == 0)
 			return true;
 		var leftBody = left.body(), rightBody = right.body();
 		return leftBody != null && rightBody != null && IrFunctionStateEquality.sameBodies(leftBody, rightBody);
@@ -284,6 +300,7 @@ class IrInlineQueries {
 		var body = form.body();
 		output.int(body == null ? -1 : table.numberOfBody(body));
 		output.int(form.splices ? 1 : 0);
+		output.int(form.allocationMask);
 		var input = slot < inputs.length ? inputs[slot] : 0;
 		output.int(input == 0 ? 0 : 1);
 		if (input != 0)
@@ -296,7 +313,9 @@ class IrInlineQueries {
 			slot:Int):IrInlinedForm {
 		var body = input.int(),
 			splices = input.int() != 0,
-			form = body < 0 ? IrInlinedForm.NONE : IrInlinedForm.ofStored(table.loadedBodyLater(body), splices),
+			allocationMask = input.int(),
+			form = body < 0 ? IrInlinedForm.NONE : IrInlinedForm.ofStored(table.loadedBodyLater(body), splices,
+				allocationMask),
 			from = input.int() == 0 ? 0 : table.loadedVersion(input),
 			kept = input.int();
 		if (slot >= 0) {
@@ -598,6 +617,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** Instruction budget for a callee declared `inline`. */
 	public static inline var HintBudget = 96;
 
+	/**
+	 * Instruction budget for a callee without an `inline` hint that a call splices because it passes a fresh allocation the
+	 * callee keeps local (`allocationMaskOf`): escape SRoA then removes the allocation, which pays for the larger body.
+	 */
+	public static inline var AllocationBudget = 48;
+
 	static inline var MaxBlocks = 12;
 	static inline var HintMaxBlocks = 48;
 	static inline var MaxInlinesPerFunction = 48;
@@ -653,7 +678,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** By function id, whether it was inlined or its memo held in this compile. */
 	final finished:Array<Bool>;
 
-	/** By function id once finished, whether a caller may splice its form (`splicesForm`): 0 until worked out, 1 yes, 2 no. */
+	/**
+	 * By function id once finished, which calls may splice its form (`spliceRule`): 0 until worked out, 1 every call, 2 none, and
+	 * a negative number for the calls that pass a fresh allocation for a parameter of the negated mask (`allocationMaskOf`).
+	 */
 	final splices:Array<Int>;
 
 	/** By function id, its slot in the session's kind of the stage (`IrInlineQueries.forms`), and in its kind of what a caller reads of it before its form (`callees`); only with a memo. */
@@ -1815,16 +1843,78 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return made;
 	}
 
-	/** Whether a caller may splice the inlined form of function `id`, which is finished. */
-	function splicesForm(id:Int):Bool {
+	/** Which calls may splice the inlined form of function `id`, which is finished (`splices`). */
+	function spliceRule(id:Int):Int {
 		var known = splices[id];
 		if (known == 0) {
 			var form = finishedForm(id);
-			known = form != null && spliceableForm(form) ? 1 : 2;
+			known = form == null ? 2 : spliceRuleOf(form);
 			splices[id] = known;
 		}
-		return known == 1;
+		return known;
 	}
+
+	/** Which calls may splice `form`, an inlined form (`splices`). */
+	public static function spliceRuleOf(form:IrBody):Int {
+		if (spliceableForm(form))
+			return 1;
+		var mask = allocationMaskOf(form);
+		return mask != 0 ? -mask : 2;
+	}
+
+	/** The rule of `splices` for `form`, a finished form. */
+	static inline function ruleOfForm(form:IrInlinedForm):Int
+		return form.splices ? 1 : form.allocationMask != 0 ? -form.allocationMask : 2;
+
+	/**
+	 * Whether the call at `row` of `body` may splice `form`, a finished form of splice rule `rule` (`splices`): every call may
+	 * splice a form of rule 1; one of a negative rule only a call that passes a fresh allocation for a parameter of its mask, which
+	 * stays local in the caller but for this call and whose uses in the form fit it, so escape SRoA can remove it once the form is
+	 * spliced.
+	 */
+	static function splicesAt(rule:Int, form:Null<IrBody>, body:IrBody, row:Int):Bool {
+		if (rule == 1)
+			return true;
+		if (rule >= 0 || form == null)
+			return false;
+		var mask = -rule, count = body.operandCount(row);
+		for (index in 0...(count < IrArgEscapeSummary.MAX_ARGUMENTS ? count : IrArgEscapeSummary.MAX_ARGUMENTS)) {
+			if (mask & (1 << index) == 0)
+				continue;
+			var allocation = IrArgEscapeSummary.freshAllocation(body, body.operand(row, index),
+				IrEscapeSroa.MAX_ARRAY_LEN);
+			if (allocation.exists() && passesOnlyFor(body, row, allocation, mask)
+				&& IrArgEscapeSummary.fitsUses(form, index, body, allocation)
+				&& IrArgEscapeSummary.staysLocalBut(body, allocation, row))
+				return true;
+		}
+		return false;
+	}
+
+	/** Whether the call at `row` of `body` passes `allocation` only for parameters of `mask`. */
+	static function passesOnlyFor(body:IrBody, row:Int, allocation:IrValueId, mask:Int):Bool {
+		for (index in 0...body.operandCount(row)) {
+			if (index < IrArgEscapeSummary.MAX_ARGUMENTS && mask & (1 << index) != 0)
+				continue;
+			var passed = IrArgEscapeSummary.freshAllocation(body, body.operand(row, index), IrEscapeSroa.MAX_ARRAY_LEN);
+			if (passed == allocation)
+				return false;
+		}
+		return true;
+	}
+
+	/** Whether some call may splice a form of splice rule `rule` (`splices`), so the memo keeps its body. */
+	static inline function mayKeepForm(rule:Int):Bool
+		return rule == 1 || rule < 0;
+
+	/**
+	 * The parameters of `form`, an inlined form no caller may always splice, that a call may pass a fresh allocation for to splice it
+	 * anyway: when it fits the allocation budget (`AllocationBudget`), the parameters that stay local to it
+	 * (`IrArgEscapeSummary.noEscapeArgMask`), else none. A form declared `inline` has a larger budget of its own and gets none.
+	 */
+	public static function allocationMaskOf(form:IrBody):Int
+		return !form.inlineHint && fitsWithin(form, MaxBlocks, AllocationBudget)
+			? IrArgEscapeSummary.noEscapeArgMask(form) : 0;
 
 	/**
 	 * Whether a caller may splice `form`, an inlined form: it fits the budget, and is straight-line or marked inline (HashLink's
@@ -1893,7 +1983,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (touched != null)
 				touched.push(id);
 		}
-		splices[id] = kept.splices ? 1 : 2;
+		splices[id] = ruleOfForm(kept);
 		cleanedForms[id] = queries.cleanedOf(slot);
 	}
 
@@ -1967,12 +2057,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 		// The memo holds the result as it is, when a caller may splice it. Without a memo, callers inline the result as it is and
 		// the final cleanup, which runs once every function is inlined, edits it in place.
-		var unchanged = body == working && body.edits == before;
+		var unchanged = body == working && body.edits == before, rule = 0;
 		var result:Null<IrBody> = if (!memoizes)
 			body;
 		else if (unchanged)
 			sourceBody(original);
-		else if (looksInlinable(id) && fits(body))
+		else if (looksInlinable(id) && (rule = keptRule(body)) != 0)
 			body.freeze(memoizes, passScratch.bodyBuilder);
 		else
 			null;
@@ -2000,7 +2090,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			objectFramePool.push(consultedObjects);
 		}
 		table.consulted = objectFrames.length > 0 ? objectFrames[objectFrames.length - 1] : null;
-		var form = result == null ? IrInlinedForm.NONE : IrInlinedForm.of(result);
+		var form = IrInlinedForm.NONE;
+		if (result != null)
+			form = rule != 0 ? IrInlinedForm.ofRule(result, rule) : IrInlinedForm.of(result);
 		if (queries != null && memos != null) {
 			if (held) {
 				// What the memo holds is what callers read of the form and the function's cleaned form, which a function no caller
@@ -2026,7 +2118,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (touched != null)
 				touched.push(id);
 		}
-		splices[id] = form.splices ? 1 : 2;
+		splices[id] = ruleOfForm(form);
 		sourceUnchanged[id] = result != null && result == sourceBody(original);
 		// A form no caller splices is cleaned up now, in place: the memo keeps no copy of it.
 		if (!unchanged)
@@ -2113,7 +2205,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var queries = this.queries, memos = this.memos;
 		if (recording() && queries != null && memos != null)
 			memos.database.record(queries.forms, slots[id]);
-		return splicesForm(id) ? finishedForm(id) : null;
+		var rule = spliceRule(id);
+		if (rule == 2)
+			return null;
+		var form = finishedForm(id);
+		return splicesAt(rule, form, body, row) ? form : null;
 	}
 
 	/** `SymbolId` + `IrSymbol` variant of `resolveMethod` (zero string hashing when not recording object reads). */
@@ -2173,9 +2269,24 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	inline function looksInlinable(id:Int):Bool
 		return edgesOf(id).inlinable && functions[id].name != entryPoint;
 
-	static function fits(fn:IrBody):Bool {
-		if (fn.blockCount() > (fn.inlineHint ? HintMaxBlocks : MaxBlocks)
-			|| fn.instructionCount() > (fn.inlineHint ? HintBudget : SmallBudget))
+	static inline function fits(fn:IrBody):Bool
+		return fn.inlineHint ? fitsWithin(fn, HintMaxBlocks, HintBudget) : fitsWithin(fn, MaxBlocks, SmallBudget);
+
+	/**
+	 * The splice rule of `form` (`spliceRuleOf`) when a memo keeps it for its callers, as it keeps a form some call may splice or
+	 * one that fits the budget; else 0.
+	 */
+	static function keptRule(form:IrBody):Int {
+		var rule = spliceRuleOf(form);
+		return rule != 2 || fits(form) ? rule : 0;
+	}
+
+	/**
+	 * Whether `fn` has at most `maxBlocks` blocks and `budget` instructions, returns, and, unless it is declared `inline`, has no
+	 * exception handler.
+	 */
+	static function fitsWithin(fn:IrBody, maxBlocks:Int, budget:Int):Bool {
+		if (fn.blockCount() > maxBlocks || fn.instructionCount() > budget)
 			return false;
 		var returns = 0;
 		for (block in 0...fn.blockCount()) {
@@ -2654,7 +2765,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					done[id] = body;
 					finished[id] = true;
 					sourceUnchanged[id] = waveUnchanged[pos];
-					splices[id] = spliceableForm(body) ? 1 : 2;
+					splices[id] = spliceRuleOf(body);
 					waveBodies[pos] = null;
 				}
 			}
@@ -2731,7 +2842,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			return 0;
 		if (!finished[id])
 			return -1;
-		return splices[id] == 1 && done[id] != null ? 1 : 0;
+		return done[id] != null && splicesAt(splices[id], done[id], body, row) ? 1 : 0;
 	}
 
 	function waveCalleeId(callerId:Int, body:IrBody, row:Int, resolved:IrMethodResolution):Int {
@@ -2760,7 +2871,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	function calleeOfWave(callerId:Int, body:IrBody, row:Int, resolved:IrMethodResolution):Null<IrBody> {
 		var id = waveCalleeId(callerId, body, row, resolved);
-		if (id < 0 || !finished[id] || splices[id] != 1)
+		if (id < 0 || !finished[id] || !splicesAt(splices[id], done[id], body, row))
 			return null;
 		return done[id];
 	}
@@ -2987,7 +3098,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 							callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
 						callee == null ? -1 : idOfName(callee);
 					};
-					if (target >= 0 && finished[target] && splices[target] == 1 && done[target] == null
+					if (target >= 0 && finished[target] && mayKeepForm(splices[target]) && done[target] == null
 						&& heldForms[target] != null)
 						finishedForm(target);
 				}
@@ -3030,12 +3141,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					if (op == IrOpcode.StaticClosure || op == IrOpcode.InstanceClosure) {
 						var target = functionId(source.aux(row));
 						if (target >= 0 && components[id] != components[target] && isCandidate(target)) {
-							if (!finished[target] || (splices[target] == 1 && done[target] == null))
+							if (!finished[target] || (mayKeepForm(splices[target]) && done[target] == null))
 								return null;
 						}
 					} else {
 						var target = waveCalleeId(id, source, row, resolved);
-						if (target >= 0 && (!finished[target] || (splices[target] == 1 && done[target] == null)))
+						if (target >= 0
+							&& (!finished[target] || (mayKeepForm(splices[target]) && done[target] == null)))
 							return null;
 					}
 					row = source.nextRow(row);
@@ -3058,8 +3170,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var unchanged = body == working && body.edits == before;
 		var formBody:Null<IrBody> = null;
 		var cleanedBody:Null<IrBody> = null;
+		var rule = 0;
 		if (!unchanged) {
-			if (looksInlinable(id) && fits(body)) {
+			if (looksInlinable(id) && (rule = keptRule(body)) != 0) {
 				formBody = (body.edited ? compiler.ir.model.IrBodyBuilder.compact(body,
 					scratch.bodyBuilder) : body.thaw(scratch.bodyBuilder)).freeze(false, scratch.bodyBuilder);
 				var beforeClean = body.edits;
@@ -3071,7 +3184,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				cleanedBody = body.freeze(true, scratch.bodyBuilder);
 			}
 		}
-		return worker.finishFunction(formBody, cleanedBody, unchanged);
+		return worker.finishFunction(formBody, rule, cleanedBody, unchanged);
 	}
 
 	function inlineCallsMemoWave(callerId:Int, body:IrBody, worker:IrMemoWaveWorker, resolved:IrMethodResolution,
@@ -3203,7 +3316,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (!bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))
 				return null;
 		worker.recordForm(id);
-		return splices[id] == 1 ? done[id] : null;
+		return splicesAt(splices[id], done[id], body, row) ? done[id] : null;
 	}
 
 	function resolveMethodMemoWaveById(resolved:IrMethodResolution, workerTable:IrObjectTable, receiver:IrType,
@@ -3281,11 +3394,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			source;
 		else
 			formBody;
-		var form = result == null ? IrInlinedForm.NONE : IrInlinedForm.of(result);
+		var form = IrInlinedForm.NONE;
+		if (result != null)
+			form = res.unchanged ? IrInlinedForm.of(result) : IrInlinedForm.ofRule(result, res.formRule);
 		queries.end(memos.database, slot, original.version, form, false);
 		done[id] = result;
 		finished[id] = true;
-		splices[id] = form.splices ? 1 : 2;
+		splices[id] = ruleOfForm(form);
 		sourceUnchanged[id] = result != null && result == source;
 		if (!res.unchanged) {
 			var cleaned = res.cleanedBody;
@@ -3303,6 +3418,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 @:nullSafety(Strict)
 private class IrMemoWaveResult {
 	public final formBody:Null<IrBody>;
+
+	/** The splice rule of `formBody` (`IrInliner.spliceRuleOf`), worked out on the worker. */
+	public final formRule:Int;
+
 	public final cleanedBody:Null<IrBody>;
 	public final unchanged:Bool;
 	public final readCallees:Null<Array<Int>>;
@@ -3312,11 +3431,12 @@ private class IrMemoWaveResult {
 	public final consultedObjects:Null<Array<String>>;
 	public final consultedSources:Null<Array<String>>;
 
-	public function new(formBody:Null<IrBody>, cleanedBody:Null<IrBody>, unchanged:Bool,
+	public function new(formBody:Null<IrBody>, formRule:Int, cleanedBody:Null<IrBody>, unchanged:Bool,
 			readCallees:Null<Array<Int>>, readForms:Null<Array<Int>>, absentSymbols:Null<Array<IrSymbol>>,
 			absentNames:Null<Array<String>>, consultedObjects:Null<Array<String>>,
 			consultedSources:Null<Array<String>>) {
 		this.formBody = formBody;
+		this.formRule = formRule;
 		this.cleanedBody = cleanedBody;
 		this.unchanged = unchanged;
 		this.readCallees = readCallees;
@@ -3394,14 +3514,16 @@ private class IrMemoWaveWorker {
 		list.push(name);
 	}
 
-	public function finishFunction(formBody:Null<IrBody>, cleanedBody:Null<IrBody>, unchanged:Bool):IrMemoWaveResult {
+	public function finishFunction(formBody:Null<IrBody>, formRule:Int, cleanedBody:Null<IrBody>,
+			unchanged:Bool):IrMemoWaveResult {
 		var objs:Null<Array<String>> = null;
 		for (key in consultedMap.keys()) {
 			if (objs == null)
 				objs = [];
 			objs.push(key);
 		}
-		var result = new IrMemoWaveResult(formBody, cleanedBody, unchanged, readCallees, readForms, absentSymbols,
+		var result = new IrMemoWaveResult(formBody, formRule, cleanedBody, unchanged, readCallees, readForms,
+			absentSymbols,
 			absentNames, objs, copyCallees.consultedSources);
 		readCallees = null;
 		readForms = null;
