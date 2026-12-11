@@ -137,6 +137,19 @@ class MemberAccess {
 	}
 
 	/**
+	 * The method `name` declared directly on `className` (no base-class walk): use for static calls/values, which never
+	 * inherit from base classes, so warm builds do not record spurious reads on base classes.
+	 */
+	public static function ownMethodInfo(session:TypingSession, className:String,
+			name:String):Null<SemanticMethodInfo>
+		return member(session, session.methodsByOwner, className, name);
+
+	/** `ownMethodInfo` keyed by pre-interned `DeclarationId`. */
+	public static inline function ownMethodInfoById(session:TypingSession, owner:DeclarationId,
+			name:String):Null<SemanticMethodInfo>
+		return memberById(session, session.methodsByOwnerId, owner, name);
+
+	/**
 	 * The method `name` of `className`: its own, or an instance method of its base classes or (for an interface) its base
 	 * interfaces, first found first. A static method is `className`'s own only: statics are not inherited, as in Haxe, so
 	 * `Derived.make()` and a bare `make()` inside Derived do not reach Base's static `make`.

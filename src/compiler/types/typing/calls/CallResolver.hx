@@ -450,8 +450,10 @@ class CallResolver {
 		}
 		if (className == null)
 			throw missingOn(receiver, name, span);
-		var methodInfo = ownerId != null
-			? MemberAccess.methodInfoById(session, ownerId, name) : findMethod(className, name);
+		var methodInfo = classReference
+			? (ownerId != null ? MemberAccess.ownMethodInfoById(session, ownerId,
+			name) : MemberAccess.ownMethodInfo(session, className, name))
+			: (ownerId != null ? MemberAccess.methodInfoById(session, ownerId, name) : findMethod(className, name));
 		if (classReference && methodInfo != null && methodInfo.isStatic) {
 			var methodKey = methodInfo.qualifiedName,
 				method = methodInfo.signature;
@@ -710,7 +712,9 @@ class CallResolver {
 			return typeMethodCall(callArguments.typeExpressionValue(Variable("this", span), scope), name, arguments,
 				span, scope,
 				expectedType);
-		var methodInfo = findMethod(owner, name);
+		var methodInfo = scope.receiverType() == null
+			? MemberAccess.ownMethodInfo(session, owner, name)
+			: findMethod(owner, name);
 		if (methodInfo == null)
 			return null;
 		var methodKey = methodInfo.qualifiedName,

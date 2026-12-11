@@ -15,7 +15,19 @@ class FfiImportMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));
 
+	static function usageError(message:String, showUsage = false):Int {
+		Sys.stderr().writeString('haxeon ffi import: $message\n');
+		if (showUsage)
+			Sys.stderr().writeString(tools.CliHelp.FFI_IMPORT_USAGE + "\n");
+		return 2;
+	}
+
 	public static function run(args:Array<String>):Int {
+		for (arg in args)
+			if (arg == "--help" || arg == "-h") {
+				Sys.stdout().writeString(tools.CliHelp.FFI_IMPORT_USAGE + "\n");
+				return 0;
+			}
 		var manifestPath:Null<String> = null;
 		for (arg in args)
 			if (StringTools.startsWith(arg, "--manifest="))
@@ -78,7 +90,7 @@ class FfiImportMain {
 				var mapping = arg.substring(arg.indexOf("=") + 1),
 					separator = mapping.indexOf("=");
 				if (separator <= 0 || separator == mapping.length - 1)
-					throw new InternalError('Invalid --cxx-owned mapping "$mapping"; expected <factory>=<release>');
+					return usageError('Invalid --cxx-owned mapping "$mapping"; expected <factory>=<release>');
 				cxxOwnership.set(mapping.substring(0, separator), mapping.substr(separator + 1));
 			} else if (StringTools.startsWith(arg, "--cxx-thunks="))
 				cxxThunksPath = arg.substring(arg.indexOf("=") + 1);
@@ -98,45 +110,45 @@ class FfiImportMain {
 				cxxSelections.push(arg.substring(arg.indexOf("=") + 1));
 			else if (StringTools.startsWith(arg, "--exclude-header="))
 				excludedHeaders.push(arg.substring(17));
-			else if (StringTools.startsWith(arg, "--"))
-				throw new InternalError('Unknown FFI import option "$arg"');
+			else if (StringTools.startsWith(arg, "--") || (StringTools.startsWith(arg, "-") && arg.length > 1))
+				return usageError('Unknown FFI import option "$arg"', true);
 			else
 				paths.push(arg);
 		if (paths.length == 0 && manifest != null)
 			paths.push(manifest.header);
 		if (manifest != null && manifest.config.cxxThunks && cxxThunksPath == null) {
 			if (output.length == 0)
-				throw new InternalError("FFI manifest cxxThunks requires --output so the generated source path can be derived");
+				return usageError("FFI manifest cxxThunks requires --output so the generated source path can be derived");
 			cxxThunksPath = Path.withoutExtension(output) + "-thunks.cpp";
 		}
 		if (language != "c" && language != "c++")
-			throw new InternalError('Unsupported FFI language "$language"');
+			return usageError('Unsupported FFI language "$language"');
 		if (profile != "default" && profile != "direct" && profile != "virtual")
-			throw new InternalError('Unsupported C++ FFI profile "$profile"');
+			return usageError('Unsupported C++ FFI profile "$profile"');
 		if (language != "c++" && profile != "default")
-			throw new InternalError("--cxx-profile requires --language=c++");
+			return usageError("--cxx-profile requires --language=c++");
 		if (profile == "direct" && (cxxVirtual || cxxThunksPath != null))
-			throw new InternalError('C++ profile "direct" forbids virtual dispatch and generated C++ thunks');
+			return usageError('C++ profile "direct" forbids virtual dispatch and generated C++ thunks');
 		if (profile == "virtual")
 			cxxVirtual = true;
 		if (cxxSelections.length != 0 && language != "c++")
-			throw new InternalError("--cxx-select requires --language=c++");
+			return usageError("--cxx-select requires --language=c++");
 		if (cxxOwnership.keys().hasNext() && language != "c++")
-			throw new InternalError("--cxx-owned requires --language=c++");
+			return usageError("--cxx-owned requires --language=c++");
 		if (haxeOutputDir != null && language != "c++")
-			throw new InternalError("--haxe-output-dir requires --language=c++");
+			return usageError("--haxe-output-dir requires --language=c++");
 		if (cxxThunksPath != null && language != "c++")
-			throw new InternalError("--cxx-thunks requires --language=c++");
+			return usageError("--cxx-thunks requires --language=c++");
 		if (haxeOutputDir != null && library == null)
-			throw new InternalError("--haxe-output-dir requires --library so generated wrappers can call the HXI interface");
+			return usageError("--haxe-output-dir requires --library so generated wrappers can call the HXI interface");
 		if (manifest != null && manifest.config.projection && haxeOutputDir == null)
-			throw new InternalError("FFI manifest projection requires --haxe-output-dir");
+			return usageError("FFI manifest projection requires --haxe-output-dir");
 		if (haxeSourceManifestPath != null && haxeOutputDir == null)
-			throw new InternalError("--haxe-source-manifest requires --haxe-output-dir");
+			return usageError("--haxe-source-manifest requires --haxe-output-dir");
 		if (language == "c++" && clang == "clang")
 			clang = "clang++";
 		if (target.length == 0 || output.length == 0 || paths.length != 1)
-			throw new InternalError(tools.CliHelp.FFI_IMPORT_USAGE);
+			return usageError("Missing required options (--target, --output, and one header path)", true);
 		var cxxResult = language == "c++" ? CxxHeaderImporter.importHeader(paths[0], target, includes, clang, library,
 			interfaceName, dependencies,
 			excludedHeaders, standard, defines, compileCommands, trivialValues, cxxLifetimes, cxxVirtual,

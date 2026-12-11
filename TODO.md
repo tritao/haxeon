@@ -17,8 +17,6 @@ Longer-term direction is in `ROADMAP.md`.
     app run with a large N (`--frames=400`) never stops.
   - A package's CMake configure prints a warning that `HAXEON_NATIVE_OUTPUT_DIR`
     and `HAXEON_TARGET` were not used, when its project does not read them.
-  - `haxeon ffi import --help`, or any unknown option, is an uncaught
-    `InternalError` (exit 70) instead of a usage error with the options.
   - Naming an FFI record without importing its interface module
     (`new geo_point()` without `import Geometry;`) reports `Missing module
     "geo_point"` at line 1, column 1, with no hint about the import.
@@ -29,8 +27,6 @@ Longer-term direction is in `ROADMAP.md`.
   - `TextField` with a style loses its whole default style (height, padding,
     corner radius), and the default is private, so a field cannot change only
     its width.
-  - `NavigationStack` paints its screens with a fixed phone colour
-    (`NavUi.ground`), not the theme's, so it stays light under `Theme.dark()`.
   - Nothing installs the Android SDK and NDK into `.tools/android-sdk`, which
     the Android build requires; `docs/reference/ANDROID.md` says they live
     there but not how they get there.

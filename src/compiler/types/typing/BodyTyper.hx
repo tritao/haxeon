@@ -3730,7 +3730,7 @@ class BodyTyper implements BodyTyping {
 				argCount, span, scope);
 			if (enumId != compiler.types.TypedBody.TypedExprId.NONE)
 				return enumId;
-			var methodInfo = MemberAccess.methodInfo(session, className, name);
+			var methodInfo = MemberAccess.ownMethodInfo(session, className, name);
 			if (methodInfo != null && methodInfo.isStatic) {
 				var methodKey = methodInfo.qualifiedName;
 				var method = methodInfo.signature;
@@ -3824,7 +3824,9 @@ class BodyTyper implements BodyTyping {
 			var owner = context.lexicalOwner;
 			var ownerDecl = session.classDecls.get(owner);
 			if (ownerDecl != null && (ownerDecl.typeParameters == null || ownerDecl.typeParameters.length == 0)) {
-				var methodInfo = MemberAccess.methodInfo(session, owner, name);
+				var methodInfo = scope.receiverType() == null
+					? MemberAccess.ownMethodInfo(session, owner, name)
+					: MemberAccess.methodInfo(session, owner, name);
 				if (methodInfo != null && (methodInfo.isStatic || scope.receiverType() != null)) {
 					var methodKey = methodInfo.qualifiedName;
 					var method = methodInfo.signature;
