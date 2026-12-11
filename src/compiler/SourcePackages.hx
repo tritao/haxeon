@@ -39,6 +39,9 @@ class SourcePackage {
 class SourcePackages {
 	final entries:Array<{name:String, root:String, rootKey:String}>;
 	final owners:Map<String, Null<{name:String, file:String}>> = [];
+
+	/** Guards `owners`, which the threads typing bodies in parallel fill as they check internal access. */
+	final ownersLock = new sys.thread.Mutex();
 	final friends:Map<String, Array<String>> = [];
 
 	public function new(packages:Array<SourcePackage>) {
@@ -58,8 +61,11 @@ class SourcePackages {
 	/** The package holding the source at `path`, with the source's path relative to the package's directory. */
 	public function locate(path:String):Null<{name:String, file:String}> {
 		var cacheKey = Paths.key(path);
-		if (owners.exists(cacheKey))
-			return owners.get(cacheKey);
+		ownersLock.acquire();
+		var known = owners.exists(cacheKey), owner = known ? owners.get(cacheKey) : null;
+		ownersLock.release();
+		if (known)
+			return owner;
 		var full = absolute(path),
 			fullKey = Paths.key(full),
 			found:Null<{name:String, file:String}> = null;
@@ -68,7 +74,9 @@ class SourcePackages {
 				found = {name: entry.name, file: full.substr(entry.root.length)};
 				break;
 			}
+		ownersLock.acquire();
 		owners.set(cacheKey, found);
+		ownersLock.release();
 		return found;
 	}
 
