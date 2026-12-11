@@ -1,0 +1,139 @@
+// Canonical NativeKit UI primitive shaders: solid-paint fills and strokes, rectangular borders and box
+// shadows, drawn from their vertices alone (ADR 0010, section 6). Color and shadow parameters travel with
+// every vertex, so primitives of any color or shadow share one pipeline and a batch of them is one draw.
+// The only uniform is the placement every kept mesh has: value.xy is the target's size and value.zw moves
+// the geometry. Clipping stays the scissor's.
+//
+// Per-primitive values are flat: every vertex of a primitive carries the same ones, and flat inputs reach
+// the fragment stage as written, as the uniforms they replace did.
+//   color   fill: premultiplied paint color; shadow: straight color, its alpha with the opacity applied
+//   params  fill: (fringe stroke multiplier, 0, -1, 0); shadow: (offset x, offset y, sigma, spread)
+//   shape   shadow: casting box (x, y, width, height)
+//   radii   shadow: casting box corner radii
+// uv is a fill's antialiasing fringe coordinate, or a shadow's position before placement, so moving a
+// mesh never changes what it paints.
+
+@vs ui_quad_vs
+layout(binding=0) uniform ui_quad_vs_params {
+    vec4 value;
+};
+layout(location=0) in vec2 position;
+layout(location=1) in vec2 uv0;
+layout(location=2) in vec4 color0;
+layout(location=3) in vec4 params0;
+layout(location=4) in vec4 shape0;
+layout(location=5) in vec4 radii0;
+layout(location=0) out vec2 uv;
+layout(location=1) flat out vec4 color;
+layout(location=2) flat out vec4 params;
+layout(location=3) flat out vec4 shape;
+layout(location=4) flat out vec4 radii;
+void main() {
+    uv = uv0;
+    color = color0;
+    params = params0;
+    shape = shape0;
+    radii = radii0;
+    vec2 placed = position + value.zw;
+    gl_Position = vec4(((placed.x / value.x) * 2.0) - 1.0,
+                       1.0 - ((placed.y / value.y) * 2.0), 0.0, 1.0);
+}
+@end
+
+@fs ui_quad_fs
+layout(location=0) in vec2 uv;
+layout(location=1) flat in vec4 color;
+layout(location=2) flat in vec4 params;
+layout(location=3) flat in vec4 shape;
+layout(location=4) flat in vec4 radii;
+layout(location=0) out vec4 frag_color;
+
+// Closed-form Gaussian-blurred rounded rectangle: exact erf integral across X,
+// a short Gaussian-weighted quadrature across Y. Matches CSS box-shadow falloff
+// (half intensity at the shape edge) without rendering an offscreen mask.
+vec2 erf_approx(vec2 x) {
+    vec2 s = sign(x);
+    vec2 a = abs(x);
+    x = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    x *= x;
+    return s - s / (x * x);
+}
+
+float gaussian(float x, float sigma) {
+    return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.50662827463 * sigma);
+}
+
+float shadow_row(float x, float y, float sigma, float corner, vec2 half_extent) {
+    float delta = min(half_extent.y - corner - abs(y), 0.0);
+    float curved = half_extent.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
+    vec2 integral = 0.5 + 0.5 * erf_approx((x + vec2(-curved, curved)) * (0.70710678 / sigma));
+    return integral.y - integral.x;
+}
+
+float rounded_rect_distance(vec2 local, vec2 half_extent, float radius) {
+    vec2 q = abs(local) - (half_extent - vec2(radius));
+    return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+// CSS spread adjustment: sharp corners stay sharp, small radii grow smoothly.
+vec4 spread_radii(vec4 corner_radii, float spread) {
+    if (spread <= 0.0)
+        return max(corner_radii + vec4(spread), vec4(0.0));
+    vec4 ratio = corner_radii / spread - vec4(1.0);
+    vec4 small = corner_radii + vec4(spread) * (vec4(1.0) + ratio * ratio * ratio);
+    vec4 grown = mix(small, corner_radii + vec4(spread), step(vec4(spread), corner_radii));
+    return mix(vec4(0.0), grown, step(vec4(0.0001), corner_radii));
+}
+
+vec4 box_shadow() {
+    vec4 base = shape;
+    vec2 size = base.zw + vec2(2.0 * params.w);
+    vec2 half_extent = size * 0.5;
+    vec2 center = base.xy + vec2(params.x, params.y) + base.zw * 0.5;
+    vec2 local = uv - center;
+    vec4 shadow_radii = spread_radii(radii, params.w);
+    float corner = local.x < 0.0 ? (local.y < 0.0 ? shadow_radii.x : shadow_radii.w)
+                                 : (local.y < 0.0 ? shadow_radii.y : shadow_radii.z);
+    corner = max(0.0, min(corner, min(half_extent.x, half_extent.y)));
+    float sigma = params.z;
+    float alpha;
+    if (sigma <= 0.0001) {
+        alpha = clamp(0.5 - rounded_rect_distance(local, half_extent, corner), 0.0, 1.0);
+    } else {
+        float low = local.y - half_extent.y;
+        float high = local.y + half_extent.y;
+        float start = clamp(-3.0 * sigma, low, high);
+        float finish = clamp(3.0 * sigma, low, high);
+        float step_size = (finish - start) / 4.0;
+        float y = start + step_size * 0.5;
+        alpha = 0.0;
+        for (int index = 0; index < 4; index++) {
+            alpha += shadow_row(local.x, local.y - y, sigma, corner, half_extent) *
+                     gaussian(y, sigma) * step_size;
+            y += step_size;
+        }
+    }
+    // Outer shadows are clipped to outside the casting box, like CSS, so they
+    // never show through translucent surfaces or where a surface is missing.
+    vec2 box_half = base.zw * 0.5;
+    vec2 box_local = uv - (base.xy + box_half);
+    float box_corner = box_local.x < 0.0 ? (box_local.y < 0.0 ? radii.x : radii.w)
+                                         : (box_local.y < 0.0 ? radii.y : radii.z);
+    box_corner = max(0.0, min(box_corner, min(box_half.x, box_half.y)));
+    alpha *= clamp(rounded_rect_distance(box_local, box_half, box_corner) + 0.5, 0.0, 1.0);
+    return vec4(color.rgb * color.a * alpha, color.a * alpha);
+}
+
+void main() {
+    if (params.z < 0.0) {
+        // A premultiplied solid paint under the fringe coverage of its path, as path.glsl computes it.
+        float fringe_coverage = min(1.0, (1.0 - abs((uv.x * 2.0) - 1.0)) * params.x) *
+                                min(1.0, uv.y);
+        frag_color = color * fringe_coverage;
+    } else {
+        frag_color = box_shadow();
+    }
+}
+@end
+
+@program ui_quad ui_quad_vs ui_quad_fs

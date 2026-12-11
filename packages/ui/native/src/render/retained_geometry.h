@@ -40,6 +40,8 @@ struct GeometryMesh {
     std::vector<uint32_t> indices;
     /* Its vertex uniform is the target size and an offset (`value.zw`), which a draw sets to move the mesh. */
     bool placed = false;
+    /* A rectangle inside its vertices' bounds it leaves as it is, as a border's inside (empty when none). */
+    std::array<float, 4> hole{};
 };
 
 /** Bounded immutable geometry versions; frame visits govern eviction, not scene invalidation. */
@@ -53,6 +55,8 @@ class RetainedGeometry {
         AtlasTextureKey atlas{};
         uint32_t stride = 0, count = 0;
         Range vertices, indices;
+        /* Where its vertices are (left, top, right, bottom), and the hole it leaves; both before it is moved. */
+        std::array<float, 4> bounds{}, hole{};
         /* Its uniforms, interned: equal blocks have equal IDs, and 0 is none. */
         uint32_t vertex_block = 0, fragment_block = 0;
         bool placed = false;
@@ -74,6 +78,8 @@ class RetainedGeometry {
     struct Page {
         nkgpu_buffer buffer{};
         nkgpu_buffer_usage usage = NKGPU_BUFFER_VERTEX;
+        /* Its vertices' size: a vertex page holds one layout, so every vertex in it is a whole number of strides in. */
+        uint32_t stride = 0;
         std::vector<uint8_t> bytes;
         std::vector<Range> free;
         bool dirty = true;
@@ -140,7 +146,10 @@ class RetainedGeometry {
             mesh.pipeline = source_mesh.pipeline; mesh.sampler = source_mesh.sampler; mesh.image = source_mesh.image;
             mesh.atlas = source_mesh.atlas; mesh.stride = source_mesh.stride; mesh.placed = source_mesh.placed;
             mesh.count = static_cast<uint32_t>(source_mesh.indices.size());
-            if (!allocate(NKGPU_BUFFER_VERTEX, source_mesh.vertices.data(), source_mesh.vertices.size(), mesh.vertices)) {
+            mesh.hole = source_mesh.hole;
+            mesh.bounds = vertex_bounds(source_mesh.vertices.data(), source_mesh.vertices.size(), source_mesh.stride);
+            if (!allocate(NKGPU_BUFFER_VERTEX, source_mesh.vertices.data(), source_mesh.vertices.size(), mesh.vertices,
+                          source_mesh.stride)) {
                 release(entry); return nullptr;
             }
             if (!allocate(NKGPU_BUFFER_INDEX, reinterpret_cast<const uint8_t *>(source_mesh.indices.data()),
@@ -194,6 +203,7 @@ class RetainedGeometry {
                 (!a.atlas.texture.value && a.image.id != b.image.id) ||
                 a.atlas.texture.value != b.atlas.texture.value || a.atlas.generation != b.atlas.generation ||
                 a.stride != b.stride || a.count != b.indices.size() || a.vertices.size != b.vertices.size() ||
+                a.hole != b.hole ||
                 a.indices.size != b.indices.size() * sizeof(uint32_t) ||
                 block(a.vertex_block) != b.vertex_uniforms || block(a.fragment_block) != b.fragment_uniforms ||
                 std::memcmp(bytes(a.vertices), b.vertices.data(), a.vertices.size) ||
@@ -209,6 +219,25 @@ class RetainedGeometry {
      */
     bool keep_indices(const uint32_t *indices, uint32_t count, Range &range) {
         return allocate(NKGPU_BUFFER_INDEX, reinterpret_cast<const uint8_t *>(indices), count * sizeof(uint32_t), range);
+    }
+    /** Keeps a batch's copy of its members' vertices, `stride` bytes each, in a page; false when there is no room. */
+    bool keep_vertices(const uint8_t *vertices, std::size_t size, uint32_t stride, Range &range) {
+        return size <= page_bytes && allocate(NKGPU_BUFFER_VERTEX, vertices, size, range, stride);
+    }
+    static constexpr uint32_t page_bytes = 64 * 1024;
+    /** The rectangle (left, top, right, bottom) of the positions, the first two floats of each vertex. */
+    static std::array<float, 4> vertex_bounds(const uint8_t *vertices, std::size_t size, uint32_t stride) {
+        std::array<float, 4> bounds{0, 0, 0, 0};
+        if (!stride || size < stride) return bounds;
+        bool first = true;
+        for (std::size_t offset = 0; offset + 2 * sizeof(float) <= size; offset += stride) {
+            float position[2];
+            std::memcpy(position, vertices + offset, sizeof(position));
+            if (first) { bounds = {position[0], position[1], position[0], position[1]}; first = false; continue; }
+            bounds[0] = std::min(bounds[0], position[0]); bounds[1] = std::min(bounds[1], position[1]);
+            bounds[2] = std::max(bounds[2], position[0]); bounds[3] = std::max(bounds[3], position[1]);
+        }
+        return bounds;
     }
     void release(Range range) {
         auto &free = pages_[range.page].free;
@@ -230,7 +259,6 @@ class RetainedGeometry {
     nkgpu_result last_result = NKGPU_OK;
 
   private:
-    static constexpr uint32_t page_bytes = 64 * 1024;
     uint64_t budget_, frame_ = 0;
     nkgpu_renderer owner_{};
     bool full_ = false;
@@ -260,13 +288,15 @@ class RetainedGeometry {
         free_entries_.push_back(entry);
     }
 
-    bool allocate(nkgpu_buffer_usage usage, const uint8_t *data, std::size_t size, Range &range) {
+    bool allocate(nkgpu_buffer_usage usage, const uint8_t *data, std::size_t size, Range &range, uint32_t stride = 0) {
         if (!size) return false;
         const auto aligned = static_cast<uint32_t>((size + 3) & ~std::size_t{3});
+        // Vertices of one layout share pages: sizes are whole strides, so places in a page stay whole strides apart.
+        if (usage == NKGPU_BUFFER_VERTEX && (!stride || stride % 4 || size % stride)) stride = 0;
         for (;;) {
             for (std::size_t index = 0; index < pages_.size(); ++index) {
                 auto &page = pages_[index];
-                if (page.usage != usage) continue;
+                if (page.usage != usage || page.stride != stride) continue;
                 for (auto free = page.free.begin(); free != page.free.end(); ++free) {
                     if (free->size < aligned) continue;
                     range = {index, free->offset, static_cast<uint32_t>(size)};
@@ -278,7 +308,7 @@ class RetainedGeometry {
                 }
             }
             if (size_bytes() + page_bytes <= budget_) {
-                Page page; page.usage = usage; page.bytes.resize(page_bytes);
+                Page page; page.usage = usage; page.stride = stride; page.bytes.resize(page_bytes);
                 page.free.push_back({pages_.size(), 0, page_bytes});
                 pages_.push_back(std::move(page));
                 continue;

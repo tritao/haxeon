@@ -207,8 +207,10 @@ gains about sixteen times fewer.
   when the pipeline, image, sampler, scissor, vertex or fragment uniforms change, or when the next mesh's vertices
   are in another buffer page. A run draws its meshes' indices rebased onto the page from one index list, kept with
   the run while its members are the same meshes in the same order.
-- **Paint order and clipping are unchanged:** a run only joins meshes that are adjacent in paint order and share a
-  scissor. No shader, vertex layout or uniform layout changes.
+- **Paint order and clipping are unchanged where they show:** as first landed, a run joined only meshes adjacent in
+  paint order under one scissor, with no shader, vertex layout or uniform layout changed. The amendment below lets a
+  mesh join an earlier batch when nothing between can paint where it can, and another scissor when it clips the mesh
+  alike; what is drawn stays the same, pixel for pixel.
 
 Verification: the renderer's verify mode compares retained commands with a full encoding byte for byte, which
 batched draws cannot match by design, so under render verification draws are not batched and that comparison runs as
@@ -220,6 +222,91 @@ Landed (steps A and B): on the large scroll scene on the real GPU, 1,393 draws a
 1.07 to 0.32 ms, about 1.5 ms a frame. What remains of recording is the walk over commands and the rebasing of each
 run's indices, which a run could keep while its members stay the same.
 It is independent of 5c, which would further keep the commands whose runs did not change.
+
+#### 6, amended: one primitive shader, and batches joined across what they do not overlap
+
+What the first landing left on the table showed in a varied frame, where neighbours rarely match: an editor-like
+frame of 152 commands (`nativekit_ui_render_draw_benchmark`) drew 150 draws with 139 pipeline changes. Three things
+kept meshes apart. Row backgrounds and labels alternate pipelines, so no two neighbours share one. Every solid box
+carries its color in fragment uniforms, and a box shadow its shape, so boxes of different colors, and any two shadows,
+differ in uniforms. And a command without an anchor is drawn at its own whole pixels, so no two of them share a shift.
+The amendment removes each, at preparation, inside the kept-batch builder, and keeps what the first landing kept: a
+batch stores its joined indices once and replays them, and a scroll prepares nothing again.
+
+- **A primitive shader, `ui_quad`.** Solid-paint fills and strokes (one color, no image or gradient), axis-aligned
+  rectangular borders and box shadows draw through one program whose color and shadow parameters ride on each vertex
+  as flat inputs (80-byte vertices), so any mix of them shares a pipeline and has no fragment uniforms. Its one
+  uniform is the placement every kept mesh has (the target size and the shift, `value.zw`). It computes what the
+  shaders it replaces did, from the same values: a fill's fringe coverage as `path.glsl` does, a shadow as the box
+  shadow program did, which leaves `effect.glsl`. `path.glsl` keeps gradients, image paints and the stencil fills.
+  It does no clipping: clips stay scissors, so nothing about a clip is in a kept vertex.
+- **Parametric primitives are kept.** A box shadow or a rectangular border is wholly described by its command, so its
+  parameters are its content generation: it is kept as a mesh like a node's path, keyed by those and its placement,
+  whether a node retains it or not, and batches with the boxes around it.
+- **A mesh joins the latest batch it draws like, unless something between can paint where it can.** Each kept mesh
+  knows the rectangle of its vertices before placement, and a border its inside, a hole it leaves as it is. A mesh's
+  area is that rectangle moved by its shift, in the whole pixels whose centers it can cover, within its scissor and
+  the target, less its hole. A command drawn directly has its scissor, within the rectangle its kind is known to stay
+  in (images, composites, borders and shadows, with a pixel of margin), or the whole target. Preparation looks back
+  over at most 32 steps for the latest batch with the mesh's pipeline, image, sampler, layout, uniform blocks and
+  batch shift, and stops at the first step it overlaps. Joining moves the mesh ahead of only what it cannot touch, so
+  every pixel sees its draws in paint order. A mesh whose area is empty, clipped away or within its own hole, paints
+  nothing and is not drawn.
+- **Another scissor joins when it clips the mesh alike.** A batch draws under its first member's scissor. A member
+  under another joins when both let through the same pixels of the mesh's area: a row wholly inside both its own and
+  its panel's clip joins its panel's batch; one that its clip cuts does not.
+- **A batch is drawn at one shift: its anchor's.** A member drawn further, at whole pixels of its own (a command
+  without an anchor, or under one but placed apart), joins either in place, when the members share their own pixels
+  and a page, the batch's shift then including them, or as a copy: the batch keeps a copy of its members' vertices
+  with each position moved by the member's own whole pixels, in a page of their layout. A copy is made only of meshes
+  whose paint follows their positions alone (`ui_quad`, glyphs, the stencil fills), never of a `path.glsl` paint,
+  which reads the position before placement. The rule that keeps it exact: a copied position is `position + own`, one
+  float sum, drawn at the anchor's shift; a mesh with pixels both of its own and of its anchor counts its own into the
+  shift instead and joins only batches at that shift. So either term is zero, and each position the GPU sees is the
+  sum the shader made before, bit for bit.
+- **Scrolling keeps every kept batch.** A scroll changes the whole pixels of the anchor its content is placed
+  against. That is a batch's shift, written into its uniform at the draw. A member's own pixels are relative to the
+  anchor, and its clip is a window-space scissor, which the scroll does not move for content clipped by its viewport,
+  so the batch's members, its kept indices and its copy are what they were. A row its own clip cuts re-makes its run,
+  as section 7 already notes, and its mesh is still kept, being free of the clip. Nothing a batch keeps depends on
+  where the anchor is.
+- **Kept pages by layout, kept batches for a few frames.** Vertices of one layout share pages, so meshes in a page are
+  whole strides apart and join in place without a copy. A batch drawn again within a few frames is given its indices,
+  and a copy its vertices, kept in pages; one seen for the first time is streamed. A kept batch is given back after
+  8 frames undrawn rather than at the first: a composition gone for a moment (a row hovered, then left) comes back to
+  its pages instead of storing them again, which uploads a page whole. On the benchmark's hover, which changes one row
+  a frame, steady frames upload no page at all.
+
+Verification: under render verification, each prepared pass checks that no draw moved ahead of an earlier one it can
+paint over (pairwise, over their areas), that every member draws as its own draw would (bindings, uniform blocks,
+its scissor letting through the same pixels, a copy only of a movable mesh), and that kept indices and copies equal
+ones built afresh; with the overlap barrier disabled, the benchmark fails under verification. Kept storage (pages by
+layout, bounds and holes, kept copies) has a unit test in `nativekit_ui_stream_buffers`. The benchmark's raw frame
+dumps (`--dump`) are byte-identical to the previous renderer's for both label placements (`--hanging-labels` puts
+each label's glyphs 7 pixels into the next row, an order the batching must keep), on software GL and on the real GPU,
+with and without `HAXEON_UI_VERIFY_RENDER=1`.
+
+Measured on `nativekit_ui_render_draw_benchmark`, main-thread CPU time a frame (median of each run's median, 10
+alternating pairs of the previous and the amended renderer, optimised build; real GPU Intel Arrow Lake with Mesa
+pinned to performance cores, software GL under Xvfb). Per frame, both label placements went from 150 draws, 139
+pipeline changes, 505 bindings, 249 uniform uploads and 46,436 submitted bytes; the amended renderer is faster in
+every pair:
+
+| Labels | Target | Before | After | Change | Draws | Pipelines | Bindings | Uniforms | Bytes |
+|---|---|---|---|---|---|---|---|---|---|
+| in their rows | real GPU | 462 µs | 164 µs | -64% | 45 | 42 | 95 | 44 | 5,184 |
+| hanging | real GPU | 374 µs | 234 µs | -37% | 106 | 102 | 217 | 104 | 11,268 |
+| in their rows | software GL | 4,633 µs | 1,383 µs | -70% | 45 | 42 | 95 | 44 | 5,184 |
+| hanging | software GL | 2,936 µs | 2,233 µs | -24% | 106 | 102 | 217 | 104 | 11,268 |
+
+The hanging labels keep most of their order by design: each row's background must follow the label above it, which
+reaches into it. Software GL's frames are noisy beside the rasteriser's threads; the medians still split cleanly.
+
+The real GPU's frames are not quite deterministic before this change: in about one run in fifteen the composited
+layer's box shadows differ at a few corners (at most 13 levels), with the same pixels on every such run, and the
+plan the renderer made is the same in good runs and bad. It goes with a kept geometry page being uploaded in a frame
+whose offscreen pass draws from it, so it lies below the renderer; keeping batches for a few frames removed the
+uploads that made it frequent here (60 of 60 runs identical, against 57 of 60 before). It is left for the GPU adapter.
 
 ### 7. One tree, in Haxe; native renders kept per-node runs (proposed, for review)
 

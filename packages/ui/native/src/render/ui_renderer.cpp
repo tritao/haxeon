@@ -16,6 +16,7 @@ namespace {
 
 enum class UiShaderKind {
     Solid,
+    UiQuad,
     Path,
     AlphaGlyph,
     SdfGlyph,
@@ -24,7 +25,6 @@ enum class UiShaderKind {
     Effect,
     Blur,
     DropShadow,
-    BoxShadow,
     Mask,
     SurfaceMesh
 };
@@ -37,6 +37,7 @@ bool create_shader(UiRendererImpl::State &state, UiShaderKind kind, nkgpu_shader
     };
     switch (kind) {
     case UiShaderKind::Solid: return create(solid_default_table);
+    case UiShaderKind::UiQuad: return create(ui_quad_default_table);
     case UiShaderKind::Path: return create(path_default_table);
     case UiShaderKind::AlphaGlyph: return create(text_alpha_default_table);
     case UiShaderKind::SdfGlyph: return create(text_sdf_default_table);
@@ -45,7 +46,6 @@ bool create_shader(UiRendererImpl::State &state, UiShaderKind kind, nkgpu_shader
     case UiShaderKind::Effect: return create(effect_default_table);
     case UiShaderKind::Blur: return create(blur_default_table);
     case UiShaderKind::DropShadow: return create(drop_shadow_default_table);
-    case UiShaderKind::BoxShadow: return create(box_shadow_default_table);
     case UiShaderKind::Mask: return create(mask_default_table);
     case UiShaderKind::SurfaceMesh: return create(surface_mesh_default_table);
     }
@@ -195,7 +195,7 @@ bool UiRendererImpl::initialize() {
         !create_shader(*state_, UiShaderKind::Effect, state_->effect_shader) ||
         !create_shader(*state_, UiShaderKind::Blur, state_->blur_shader) ||
         !create_shader(*state_, UiShaderKind::DropShadow, state_->drop_shadow_shader) ||
-        !create_shader(*state_, UiShaderKind::BoxShadow, state_->box_shadow_shader) ||
+        !create_shader(*state_, UiShaderKind::UiQuad, state_->ui_quad_shader) ||
         !create_shader(*state_, UiShaderKind::Mask, state_->mask_shader) ||
         !create_shader(*state_, UiShaderKind::SurfaceMesh, state_->surface_mesh_shader))
         return false;
@@ -311,10 +311,14 @@ bool UiRendererImpl::initialize() {
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
                          color_options, state_->drop_shadow_pipeline) ||
-        !create_pipeline(*state_, state_->box_shadow_shader, sizeof(TextureVertex),
-                         {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
-                         color_options, state_->box_shadow_pipeline) ||
+        !create_pipeline(*state_, state_->ui_quad_shader, sizeof(QuadVertex),
+                         {{0, offsetof(QuadVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
+                          {1, offsetof(QuadVertex, u), NKGPU_VERTEXFORMAT_FLOAT2},
+                          {2, offsetof(QuadVertex, color), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {3, offsetof(QuadVertex, params), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {4, offsetof(QuadVertex, shape), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {5, offsetof(QuadVertex, radii), NKGPU_VERTEXFORMAT_FLOAT4}},
+                         color_options, state_->ui_quad_pipeline) ||
         !create_pipeline(*state_, state_->mask_shader, sizeof(TextureVertex),
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},

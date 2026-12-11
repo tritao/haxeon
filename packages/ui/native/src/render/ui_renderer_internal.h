@@ -197,12 +197,16 @@ struct UiRendererImpl::State {
         nkgpu_sampler sampler{};
         nkgpu_image image{};
         std::size_t vertex_page = 0, index_page = 0;
-        uint32_t vertex_offset = 0, index_offset = 0, stride = 0, count = 0;
+        uint32_t vertex_offset = 0, index_offset = 0, stride = 0, count = 0, vertex_count = 0;
         const uint32_t *indices = nullptr;
         uint32_t vertex_block = 0, fragment_block = 0;
         bool placed = false;
+        /* What it paints depends on its vertices' positions alone, so a copy moved by whole pixels draws it moved. */
+        bool movable = false;
         std::array<int32_t, 5> scissor{};
         std::array<float, 2> shift{};
+        /* Where it can paint before its shift, and a part of that it leaves as it is (empty when none). */
+        std::array<float, 4> bounds{}, hole{};
         /* Which version of which kept mesh it is: the entry's serial and the mesh's place in it. */
         uint64_t identity = 0;
         int32_t generic = -1;
@@ -226,11 +230,17 @@ struct UiRendererImpl::State {
         std::shared_ptr<const RenderRun> run;
         KeptRun kept;
     };
-    /* Meshes drawn as one: from the one mesh's own indices, from indices kept in a page, or from indices streamed. */
+    /*
+     * Meshes drawn as one (ADR 0010, section 6): from the one mesh's own indices, or from indices joined over its
+     * members' vertices in place, or over a copy of their vertices moved by their own whole pixels; the joined
+     * indices, and a copy, kept in pages or streamed. `head` holds the bindings, uniforms, scissor and the shift it is
+     * drawn with, and where its vertices and indices are.
+     */
     struct Batch {
         DrawMesh head;
         uint32_t count = 0;
         std::vector<uint32_t> streamed;
+        std::vector<uint8_t> streamed_vertices;
     };
     /* A step of a prepared pass: a batch, or a command drawn directly. */
     struct Step {
@@ -251,28 +261,55 @@ struct UiRendererImpl::State {
     };
     std::vector<PreparedPass> prepared_passes;
     /*
-     * The batches of more than one mesh drawn in recent frames, by a hash of the meshes they join: one drawn the frame
-     * before is given indices kept in a page, so drawing it again uploads nothing.
+     * The batches of more than one mesh drawn in recent frames, by a hash of the meshes they join: one drawn again
+     * within a few frames is given its indices (and a copy, its vertices) kept in pages, so drawing it uploads nothing.
      */
     struct KeptBatch {
+        /* Its members' identities, and for a copy each member's own whole pixels, as bits. */
         std::vector<uint64_t> meshes;
-        RetainedGeometry::Range range{};
-        bool stored = false;
+        RetainedGeometry::Range range{}, vertices{};
+        bool stored = false, copied = false;
         uint64_t used = 0;
     };
     std::unordered_map<uint64_t, KeptBatch> kept_batches;
-    /* Scratch kept across frames for gathering batches. */
-    struct BatchLink {
-        uint64_t identity;
-        uint32_t base, count;
-        const uint32_t *indices;
+    /*
+     * Where a draw can paint, in whole pixels (left, top, right, bottom, right and bottom exclusive), less a hole it
+     * leaves as it is.
+     */
+    struct Area {
+        std::array<int32_t, 4> rect{}, hole{};
     };
-    std::vector<BatchLink> batch_links;
+    /*
+     * A step being gathered (ADR 0010, section 6): a command drawn directly, or a batch of meshes, each a member with
+     * its own whole pixels beyond the batch's shift, what it paints and its place in paint order. A step's areas are
+     * its draws', and `bounds` holds them all.
+     */
+    struct Member {
+        DrawMesh mesh;
+        std::array<float, 2> own{};
+        uint32_t order = 0;
+    };
+    struct Gathered {
+        bool batch = false;
+        const RenderCommand *command = nullptr;
+        std::array<float, 2> offset{};
+        uint32_t command_index = 0, order = 0;
+        DrawMesh head;
+        /* The batch's shift, its scissor as pixels in its target, and whether its vertices are copied. */
+        std::array<float, 2> shift{};
+        std::array<int32_t, 4> clip{};
+        bool copied = false;
+        uint64_t copy_bytes = 0;
+        std::vector<Member> members;
+        std::array<int32_t, 4> bounds{};
+        std::vector<Area> areas;
+    };
+    std::vector<Gathered> gathered;
     std::vector<uint64_t> batch_identities;
     std::vector<uint32_t> batch_indices;
+    std::vector<uint8_t> batch_vertices;
     std::vector<DrawMesh> draw_scratch;
     std::vector<ItemRecord> next_records;
-    std::vector<DrawMesh> batch_members;
     std::vector<uint8_t> placed_uniforms;
     std::vector<GeometryMesh> *preparing = nullptr;
     int prepare_width = 0, prepare_height = 0;
@@ -288,7 +325,7 @@ struct UiRendererImpl::State {
     nkgpu_shader effect_shader{};
     nkgpu_shader blur_shader{};
     nkgpu_shader drop_shadow_shader{};
-    nkgpu_shader box_shadow_shader{};
+    nkgpu_shader ui_quad_shader{};
     nkgpu_shader mask_shader{};
     nkgpu_shader surface_mesh_shader{};
     nkgpu_pipeline solid_pipeline{};
@@ -305,7 +342,7 @@ struct UiRendererImpl::State {
     nkgpu_pipeline effect_pipeline{};
     nkgpu_pipeline blur_pipeline{};
     nkgpu_pipeline drop_shadow_pipeline{};
-    nkgpu_pipeline box_shadow_pipeline{};
+    nkgpu_pipeline ui_quad_pipeline{};
     nkgpu_pipeline mask_pipeline{};
     nkgpu_pipeline surface_mesh_pipeline{};
     nkgpu_sampler sampler{};
@@ -399,6 +436,19 @@ struct PathVertex {
     float u;
     float v;
 };
+
+/* ui_quad.glsl's vertex: a primitive's color and shadow parameters ride with each of its vertices. */
+struct QuadVertex {
+    float x;
+    float y;
+    float u;
+    float v;
+    std::array<float, 4> color;
+    std::array<float, 4> params;
+    std::array<float, 4> shape;
+    std::array<float, 4> radii;
+};
+static_assert(sizeof(QuadVertex) == sizeof(float) * 20);
 
 inline bool fail(UiRendererImpl::State &state, const char *message) {
     state.error = message;
