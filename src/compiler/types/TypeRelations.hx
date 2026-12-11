@@ -681,7 +681,9 @@ class TypeRelations {
 		var constraintName = representationConstraintName(expected),
 			property = constraintName == StructProperties.FLAT_TYPE_NAME ? "Flat" : "Portable",
 			fieldPath = StructProperties.failurePath(declarations, actual, constraintName);
-		return fieldPath == null ? 'type ${compiler.semantic.SemanticSignature.type(actual)} is not $property'
+		// A type that is not Flat itself, rather than through a field, has an empty path.
+		return fieldPath == null || fieldPath == ""
+			? 'type ${compiler.semantic.SemanticSignature.display(actual)} is not $property'
 			: 'field "$fieldPath" is not $property';
 	}
 
@@ -783,20 +785,21 @@ class TypeRelations {
 		if (Type.enumIndex(left) != Type.enumIndex(right))
 			return false;
 		return switch left {
-			case TInt | TInt64 | TBool | TFloat | TString | TBytes | THlBytes | TDynamic | TNever | TRange | TVoid |
-				TNull:
+			case TInt | TInt64 | TBool | TFloat | TString | TBytes | THlBytes | TDynamic | TNever | TRange | TVoid
+				| TNull:
 				true;
 			case TInstance(kind, name, arguments):
 				switch right {
 					case TInstance(otherKind, other, otherArguments):
 						kind == otherKind && name == other
-						&& (arguments == otherArguments || sameTypes(arguments, otherArguments, visiting));
+							&& (arguments == otherArguments || sameTypes(arguments, otherArguments, visiting));
 					default: false;
 				}
 			case TAbstract(name, arguments, _):
 				switch right {
 					case TAbstract(other, otherArguments, _):
-						name == other && (arguments == otherArguments || sameTypes(arguments, otherArguments, visiting));
+						name == other
+							&& (arguments == otherArguments || sameTypes(arguments, otherArguments, visiting));
 					default: false;
 				}
 			case TTypeParameter(owner, name):
@@ -840,8 +843,8 @@ class TypeRelations {
 				switch right {
 					case TKeyPath(otherRoot, otherValue, otherWritable):
 						writable == otherWritable
-						&& equalsWithin(root, otherRoot, visiting)
-						&& equalsWithin(value, otherValue, visiting);
+							&& equalsWithin(root, otherRoot, visiting)
+							&& equalsWithin(value, otherValue, visiting);
 					default: false;
 				}
 			case TAnonymous(_, fields):

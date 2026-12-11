@@ -702,6 +702,7 @@ class BodyTyper implements BodyTyping {
 			case EnumReflection(name): callResolver.enums.enumValueOperation(name, arguments[0], arguments.slice(1),
 				new Scope(), span);
 			case LayoutQuery(kind, type, field): expressionTyper.layoutQuery(kind, type, field, span);
+			case BytesStruct(name, type): callResolver.bytesStructs.operation(name, type, arguments, span);
 			case NullComparison: expressionTyper.nullComparison(arguments[0], arguments[1], span);
 		};
 

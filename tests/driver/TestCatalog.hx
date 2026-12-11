@@ -95,6 +95,7 @@ class TestCatalog {
 		"LazyFunctionTypingMain",
 		"OpenLiteralStructureMain",
 		"GenericElaborationMain",
+		"BytesStructMain",
 		"MemberBoundarySourceMain",
 		"WasmBackendSessionMain",
 		"PackedValuePatchMain",

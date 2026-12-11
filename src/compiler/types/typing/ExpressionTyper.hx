@@ -1465,6 +1465,9 @@ class ExpressionTyper {
 				var rawPointerCall = callResolver.rawMemory.typeRawPointerNullCall(name, arguments, span, expectedType);
 				if (rawPointerCall != null)
 					return rawPointerCall;
+				var bytesLayout = callResolver.bytesStructs.typeStaticCall(name, arguments, span);
+				if (bytesLayout != null)
+					return bytesLayout;
 				if (name == "super")
 					return callResolver.typeSuperCall(arguments, span, scope);
 				var runtimeDataCall = callResolver.builtinFunctions.typeRuntimeDataCall(name, arguments, span, scope);

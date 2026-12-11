@@ -65,6 +65,7 @@ class CallResolver {
 	public final builtinMethods:BuiltinMethodCalls;
 	public final builtinFunctions:BuiltinFunctionCalls;
 	public final rawMemory:RawMemoryCalls;
+	public final bytesStructs:BytesStructCalls;
 
 	public function new(session:TypingSession, genericInstantiation:GenericInstantiation, bodyTyper:BodyTyping) {
 		this.session = session;
@@ -79,6 +80,7 @@ class CallResolver {
 		this.builtinMethods = new BuiltinMethodCalls(this, session, genericInstantiation, bodyTyper);
 		this.builtinFunctions = new BuiltinFunctionCalls(this, session, bodyTyper);
 		this.rawMemory = new RawMemoryCalls(this, session, bodyTyper);
+		this.bytesStructs = new BytesStructCalls(this, session, bodyTyper);
 	}
 
 	/**
@@ -198,6 +200,24 @@ class CallResolver {
 			name, span)) : callArguments.typeDeclaredCallArguments(arguments, declared, scope, method.nativeName, span,
 			null, false,
 			receiver);
+		return platformCall(method, call, span);
+	}
+
+	/** A call of the method `name` of the platform type `receiver` is of, with `arguments` already typed for it. */
+	public function typedPlatformMethodCall(receiver:TypedExpression, name:String, arguments:Array<TypedExpression>,
+			span:SourceSpan):TypedExpression {
+		var method = PlatformAbi.method(receiver.type, name);
+		if (method == null)
+			throw new InternalError('No platform method "$name" on ${receiver.type}');
+		var module = PlatformAbi.sourceModule(method.nativeName);
+		if (module != null)
+			session.runtimeDependencyTracker.record(session.currentContext.name, module);
+		return platformCall(method, [receiver].concat(arguments), span);
+	}
+
+	/** The call of a platform method's function with `call`, the receiver and the arguments, checking a write's range. */
+	function platformCall(method:{arguments:Array<CompilerType>, result:CompilerType, nativeName:String},
+			call:Array<TypedExpression>, span:SourceSpan):TypedExpression {
 		if (!PlatformAbi.signalsOutsideBounds(method.nativeName))
 			return new TypedExpression(TCall(method.nativeName, call), method.result, span);
 		// The check stays at the call site, so a write inside the bytes calls no Haxe function.
@@ -239,6 +259,9 @@ class CallResolver {
 			if (rawPointerCall != null)
 				return rawPointerCall;
 		}
+		var bytesStruct = bytesStructs.typeMethodCall(receiver, name, arguments, span, scope, expectedType);
+		if (bytesStruct != null)
+			return bytesStruct;
 		var platformMethod = PlatformAbi.method(receiver.type, name);
 		if (platformFirst && platformMethod != null)
 			return typePlatformMethodCall(receiver, platformMethod, arguments, span, scope, name);

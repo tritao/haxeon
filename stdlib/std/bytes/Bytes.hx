@@ -42,6 +42,10 @@ internal function digit(code:Int, text:String):Int {
 /**
  * A fixed-length sequence of bytes, read and written in place: `get`/`set` a byte, `getInt32`, `getUInt16`, `getInt64`,
  * `getFloat`, `getDouble` and their setters (little-endian), `blit`, `fill`, `sub`, `compare`, `getString` and `toHex`.
+ * `getStruct<T>(pos)` and `setStruct<T>(pos, value)` read and write a flat struct `T` at `pos`, each field at its offset
+ * in the struct's layout, after checking the struct's whole range; `Bytes.sizeOf<T>()` and `Bytes.alignOf<T>()` are that
+ * layout's size (padding included, a multiple of the alignment) and alignment (its widest field's). A flat struct is one
+ * whose fields are all numbers, Bools, abstracts of them or flat structs; any other `T` is a compile error.
  * A read or a write outside the bytes is a misuse, and throws, as `sub` and `getString` do.
  * `alloc`, `ofString` and `ofHex` make one.
  */

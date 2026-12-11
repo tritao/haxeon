@@ -1,9 +1,9 @@
 # Arenas
 
-`std.memory.Arena` hands out scratch memory by moving a position: bytes, 32-bit integers and 64-bit floats, given back
-all at once rather than one by one. An allocation makes no object, so a loop that allocates from an arena and resets it
-allocates nothing from the collector, does not move the next collection nearer, and adds nothing to its pauses. The
-arena is the same on HashLink, C, wasm32 and Wasm GC.
+`std.memory.Arena` hands out scratch memory by moving a position: bytes, 32-bit integers, 64-bit floats and flat
+structs, given back all at once rather than one by one. An allocation makes no object, so a loop that allocates from an
+arena and resets it allocates nothing from the collector, does not move the next collection nearer, and adds nothing to
+its pauses. The arena is the same on HashLink, C, wasm32 and Wasm GC.
 
 ```haxe
 import std.memory.Arena;
@@ -29,6 +29,7 @@ function smooth(arena:Arena, samples:Array<Float>):Float {
 | `allocBytes(byteLength, align)` | an `ArenaBytes` of `byteLength` bytes, starting a multiple of `align` bytes into its chunk (a power of two up to 4096, 8 unless given) |
 | `allocInts(count)` | an `ArenaInts` of `count` 32-bit integers |
 | `allocFloats(count)` | an `ArenaFloats` of `count` 64-bit floats |
+| `alloc<T>(count)` | an `ArenaSlice<T>` of `count` values of the flat type `T`, each `Bytes.sizeOf<T>()` bytes, aligned to `Bytes.alignOf<T>()` |
 | `usedBytes()`, `capacityBytes()` | the bytes allocated (with alignment padding) and the bytes the chunks hold |
 
 The views are structs: a chunk, an offset and a length. Held in locals and passed to calls, they are not allocated; put
@@ -40,6 +41,44 @@ it, `toBytes` for a copy); `ArenaInts` and `ArenaFloats` read and write by index
 Memory comes from chunks of `Bytes`, which hold no pointers, so the collector never scans them. Each new chunk is twice
 the last, up to 4 MiB, and an allocation larger than the next chunk gets one of its own size. A chunk's memory is zero
 when it is made; memory used again keeps what was written there last.
+
+## Flat structs
+
+A flat type is a number, a `Bool`, an abstract of one, or a non-generic struct whose fields are all flat: nothing the
+collector traces, laid out as `sizeof` and `offsetof` say, the same on every target. `Bytes` reads and writes one in
+place, and an arena keeps arrays of them:
+
+```haxe
+struct Particle {
+	public var x:Float32;
+	public var y:Float32;
+	public var alive:Bool;
+
+	public function new(x:Float32, y:Float32, alive:Bool) {
+		this.x = x;
+		this.y = y;
+		this.alive = alive;
+	}
+}
+
+var particles = arena.alloc<Particle>(1024); // 12 bytes each, 4-aligned
+particles.set(0, new Particle(1, 2, true));
+var first = particles.get(0); // a copy, made of the bytes
+```
+
+| On | Answers |
+| --- | --- |
+| `Bytes.sizeOf<T>()`, `Bytes.alignOf<T>()` | the layout's size (padding included, a multiple of the alignment) and alignment, constants of the program |
+| `bytes.getStruct<T>(pos)` | the value whose fields are the bytes at `pos` plus each field's offset, little-endian, nested structs in place |
+| `bytes.setStruct<T>(pos, value)` | writes each field of `value` there; padding keeps what it held |
+| `ArenaSlice<T>` | `length`, `get(index)`, `set(index, value)`, `slice(start, length)` for part of it, `clear()` to zero it |
+
+`getStruct` and `setStruct` check the value's whole range once, before any field, so one partly outside the bytes throws
+and writes nothing. A value read is a copy: changing it changes nothing in the bytes. `T` may be a type parameter: each
+specialization reads and writes its own type's fields, so the code is field and `Bytes` code on every target. Any other
+`T` (a class, `String`, an array, a closure, `Dynamic`, a nullable or a struct holding one) is a compile error naming the
+field; `alloc`'s `T:Portable` bound reports it at the allocation. A struct with no fields takes one byte, as `sizeof` says.
+`ArenaSlice<T>` is an abstract of a struct, so its methods are made for each `T` and a slice, as every view, is no object.
 
 ## Giving memory back
 

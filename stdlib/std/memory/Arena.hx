@@ -3,8 +3,8 @@ package std.memory;
 import std.bytes.Bytes;
 
 /**
- * A bump allocator for scratch memory: bytes, integers and floats handed out as views (`ArenaBytes`, `ArenaInts`,
- * `ArenaFloats`) that are structs, so an allocation moves a position and makes no object. Its memory is a few chunks of
+ * A bump allocator for scratch memory: bytes, integers, floats and flat values handed out as views (`ArenaBytes`,
+ * `ArenaInts`, `ArenaFloats`, `ArenaSlice`) that are structs, so an allocation moves a position and makes no object. Its memory is a few chunks of
  * `Bytes`, which hold no pointers: the collector never scans them, and allocating from an arena never brings a
  * collection nearer. The first chunk has `initialCapacity` bytes; each later one is twice the last, up to 4 MiB, or as
  * large as an allocation that needs more.
@@ -103,6 +103,19 @@ class Arena implements Disposable {
 			invalidCount(count);
 		var at = place(count << 3, 8);
 		return new ArenaFloats(chunk, at, count);
+	}
+
+	/**
+	 * `count` values of the flat type `T`: a number, a Bool, or a struct whose fields are all flat (see `Bytes.sizeOf`).
+	 * Each takes `Bytes.sizeOf<T>()` bytes, and the first starts at a multiple of `Bytes.alignOf<T>()`; zero or reused, as
+	 * `allocBytes`'s bytes.
+	 */
+	public function alloc<T:Portable>(count:Int):ArenaSlice<T> {
+		var stride = Bytes.sizeOf<T>();
+		if (count < 0 || stride > 0 && count > MAX_BYTES / stride)
+			invalidCount(count);
+		var at = place(count * stride, Bytes.alignOf<T>());
+		return new ArenaSlice<T>(chunk, at, count);
 	}
 
 	/** The arena's position now, for `restore` to give back everything allocated after it. */
@@ -450,6 +463,67 @@ struct ArenaFloats {
 	public inline function fill(value:Float):Void {
 		for (index in 0...length)
 			chunk.setDouble(offset + (index << 3), value);
+	}
+}
+
+/**
+ * `length` values of the flat type `T` an `Arena` allocated (`Arena.alloc`), each `Bytes.sizeOf<T>()` bytes, read and
+ * written in place as an array's elements are: `get` makes a value of the bytes and `set` writes a value's fields to them,
+ * so a value read is a copy, and changing it changes nothing in the slice. An index outside the slice throws. Copying a
+ * slice copies where it points, never the values. It is an abstract of the struct `ArenaSliceView`, so its methods are
+ * made for each `T`, and a slice is no object.
+ */
+abstract ArenaSlice<T>(ArenaSliceView) {
+	/** The number of values. */
+	public var length(get, never):Int;
+
+	internal inline function new(chunk:Bytes, offset:Int, length:Int)
+		this = new ArenaSliceView(chunk, offset, length);
+
+	inline function get_length():Int
+		return this.length;
+
+	/** The value at `index`. */
+	public inline function get(index:Int):T {
+		if (index < 0 || index >= this.length)
+			outsideView();
+		return this.chunk.getStruct<T>(this.offset + index * Bytes.sizeOf<T>());
+	}
+
+	/** Sets the value at `index` to `value`. */
+	public inline function set(index:Int, value:T):Void {
+		if (index < 0 || index >= this.length)
+			outsideView();
+		this.chunk.setStruct<T>(this.offset + index * Bytes.sizeOf<T>(), value);
+	}
+
+	/** The `length` values from `start`, as a slice of the same memory. */
+	public inline function slice(start:Int, length:Int):ArenaSlice<T> {
+		if (start < 0 || length < 0 || length > this.length - start)
+			outsideView();
+		return new ArenaSlice<T>(this.chunk, this.offset + start * Bytes.sizeOf<T>(), length);
+	}
+
+	/** Sets every byte of every value to zero: each number zero, each Bool false. */
+	public function clear():Void
+		this.chunk.fill(this.offset, this.length * Bytes.sizeOf<T>(), 0);
+}
+
+/** Where an `ArenaSlice`'s values lie: the slice is one of these, a struct, so making one makes no object. */
+struct ArenaSliceView {
+	/** The chunk the values lie in. */
+	internal final chunk:Bytes;
+
+	/** Where in `chunk` the first one starts. */
+	internal final offset:Int;
+
+	/** The number of values. */
+	internal final length:Int;
+
+	internal function new(chunk:Bytes, offset:Int, length:Int) {
+		this.chunk = chunk;
+		this.offset = offset;
+		this.length = length;
 	}
 }
 
