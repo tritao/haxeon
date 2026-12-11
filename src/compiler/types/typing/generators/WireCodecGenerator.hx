@@ -562,7 +562,7 @@ class WireCodecGenerator {
 			for (metadata in field.metadata)
 				if (metadata.name == "optional") {
 					wireField = {
-						name: field.name, metadata: field.metadata, type: TNullable(field.type),
+						name: field.name, metadata: field.metadata, type: CompilerTypes.nullable(field.type),
 						initializer: field.initializer, inlineValue: field.inlineValue,
 						readAccess: field.readAccess, writeAccess: field.writeAccess,
 						isStatic: field.isStatic, isInline: field.isInline, isFinal: field.isFinal,
