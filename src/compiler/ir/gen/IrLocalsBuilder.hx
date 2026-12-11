@@ -19,6 +19,7 @@ import compiler.ir.model.IrValueId;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.types.TypedAst.TypedLocal;
+import haxe.ds.ReadOnlyArray;
 
 /** Source-level identity and lexical range of a local the debugger shows. */
 private typedef IrDebugLocal = {
@@ -630,21 +631,21 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return binary(a, b, 17);
 
 	/** As `IrBuilder.call`: a call's value is held in its result's compute type. */
-	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
+	public function call(name:String, args:ReadOnlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(compiler.ir.model.IrTypeTools.valueType(result));
 		writable().call(IrOpcode.Call, out, null, withoutUnits(args), rows.symbolId(name), here());
 		return out;
 	}
 
 	/** A `Void` parameter takes no argument (`VoidArguments`), so the unit values passed for one are left out of a call. */
-	static function withoutUnits(args:Array<IrValue>):Array<IrValue> {
+	static function withoutUnits(args:ReadOnlyArray<IrValue>):ReadOnlyArray<IrValue> {
 		for (arg in args)
 			if (arg.type.match(Void))
 				return [for (kept in args) if (!kept.type.match(Void)) kept];
 		return args;
 	}
 
-	public function cNativeCall(name:String, args:Array<IrValue>, result:IrType):IrValue {
+	public function cNativeCall(name:String, args:ReadOnlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
 		writable().call(IrOpcode.CNativeCall, out, null, args, rows.symbolId(name), here());
 		return out;
@@ -662,7 +663,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
-	public function callClosure(closure:IrValue, args:Array<IrValue>, result:IrType):IrValue {
+	public function callClosure(closure:IrValue, args:ReadOnlyArray<IrValue>, result:IrType):IrValue {
 		var out = temporary(compiler.ir.model.IrTypeTools.valueType(result));
 		writable().call(IrOpcode.CallClosure, out, closure, withoutUnits(args), 0, here());
 		return out;
@@ -687,7 +688,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
-	public function methodCall(object:IrValue, methodName:String, args:Array<IrValue>, result:IrType,
+	public function methodCall(object:IrValue, methodName:String, args:ReadOnlyArray<IrValue>, result:IrType,
 			terminalReceiver:Bool = false):IrValue {
 		requireNotStructure(object, 'The method call $methodName');
 		var out = temporary(compiler.ir.model.IrTypeTools.valueType(result));
@@ -800,7 +801,7 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
-	public function makeEnum(typeName:String, constructor:Int, arguments:Array<IrValue>):IrValue {
+	public function makeEnum(typeName:String, constructor:Int, arguments:ReadOnlyArray<IrValue>):IrValue {
 		var out = temporary(Enum(typeName));
 		writable().makeEnum(out, typeName, constructor, arguments, here());
 		return out;

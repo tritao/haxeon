@@ -40,7 +40,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** The enum types each function boxes as `Dyn` and views as `Array<Dyn>` (`boxesOf`). */
 	@:processWide("a contribution's declaration, only ever read")
 	public static final BOXES_OF =
-		new compiler.ir.reuse.IrStageMemos.IrContributionKey<Array<Int>>("ir-enum-dynamic-boxes",
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<haxe.ds.ReadOnlyArray<Int>>("ir-enum-dynamic-boxes",
 		compiler.ir.model.IrTypeIds.sameList, writeBoxes, readBoxes);
 
 	/** Read-only: no type values in a function. */
@@ -210,13 +210,13 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return IrVerifier.sameType(body.valueType(body.operand(row, 0)), Dyn)
 			&& isEnum(body.valueType(body.output(row)));
 
-	static final EMPTY_INTS:Array<Int> = [];
+	static final EMPTY_INTS:haxe.ds.ReadOnlyArray<Int> = [];
 
 	/**
 	 * What `fn` boxes and views of enums, pairs of 1 for a box or 0 for a view and the enum's type id, each instruction checked
 	 * against the signature it must have.
 	 */
-	static function boxesOf(fn:IrFunction):Array<Int> {
+	static function boxesOf(fn:IrFunction):haxe.ds.ReadOnlyArray<Int> {
 		var body = fn.encodedBody();
 		if (!body.mayContain(IrOpcode.EnumDynamicBox) && !body.mayContain(IrOpcode.EnumDynamicView))
 			return EMPTY_INTS;
@@ -247,7 +247,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return found == null ? EMPTY_INTS : found;
 	}
 
-	static function writeBoxes(found:Array<Int>, table:compiler.ir.codec.IrFunctionTable,
+	static function writeBoxes(found:haxe.ds.ReadOnlyArray<Int>, table:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		output.count(found.length);
 		var entry = 0;
@@ -259,7 +259,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	}
 
 	static function readBoxes(table:compiler.ir.codec.IrFunctionTable,
-			input:compiler.query.QueryStore.QueryStoreReader):Array<Int> {
+			input:compiler.query.QueryStore.QueryStoreReader):haxe.ds.ReadOnlyArray<Int> {
 		var found:Array<Int> = [], count = input.count();
 		while (found.length < count) {
 			found.push(input.int());

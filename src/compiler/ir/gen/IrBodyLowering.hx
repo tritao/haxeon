@@ -2199,8 +2199,16 @@ class IrBodyLowering {
 		return lowerExpr(gen, body, id, builder, localTypes);
 	}
 
+	/** A call's operands after its receiver. */
+	static function withReceiver(receiver:IrValue, arguments:haxe.ds.ReadOnlyArray<IrValue>):Array<IrValue> {
+		var values = [receiver];
+		for (argument in arguments)
+			values.push(argument);
+		return values;
+	}
+
 	static function lowerOperands(gen:IrGenerator, body:TypedBody, start:Int, count:Int, builder:IrLocalsBuilder,
-			localTypes:IrLocalTypes, firstOwner:Bool = false):Array<IrValue> {
+			localTypes:IrLocalTypes, firstOwner:Bool = false):haxe.ds.ReadOnlyArray<IrValue> {
 		if (count == 0)
 			return IrGenerator.EMPTY_VALUES;
 		var values:Array<IrValue> = [];
@@ -2409,7 +2417,7 @@ class IrBodyLowering {
 				lit;
 			} else lowerExpr(gen, body, p, builder, localTypes);
 			if (builder.isTerminated()) {
-				values = IrGenerator.EMPTY_VALUES;
+				values.truncate(0);
 				break;
 			}
 			values.push(v);
@@ -2967,7 +2975,7 @@ class IrBodyLowering {
 						if (!gen.sameIrType(owner.type, Obj(declaring)))
 							receiver = builder.upcast(receiver, Obj(declaring));
 						builder.call(IrOptionalFieldStorage.placeMethodName(declaring, specPlace.field, specPlace.path,
-							name), [receiver].concat(arguments), gen.lowerType(exprType));
+							name), withReceiver(receiver, arguments), gen.lowerType(exprType));
 					} else {
 						var directBase = argsCount > 0 && isCurrentObjectInBody(body, body.poolAt(argsStart))
 							&& gen.directBaseMethod(name, localTypes);
@@ -3006,7 +3014,7 @@ class IrBodyLowering {
 					for (i in 0...argsCount) {
 						var v = lowerExpr(gen, body, body.poolAt(argsStart + i), builder, localTypes);
 						if (builder.isTerminated()) {
-							lowered = IrGenerator.EMPTY_VALUES;
+							lowered.truncate(0);
 							break;
 						}
 						lowered.push(v);
@@ -3286,7 +3294,7 @@ class IrBodyLowering {
 					if (!gen.sameIrType(owner.type, Obj(declaring)))
 						receiver = builder.upcast(receiver, Obj(declaring));
 					builder.call(IrOptionalFieldStorage.placeMethodName(declaring, place.field, place.path, name),
-						[receiver].concat(arguments), gen.lowerType(exprType));
+						withReceiver(receiver, arguments), gen.lowerType(exprType));
 				} else if (arrayPlace != null && simpleBodyArrayValuePath(gen, arrayPlace)) {
 					var arrVal = lowerExpr(gen, body, arrayPlace.array, builder, localTypes);
 					if (builder.isTerminated())
@@ -3325,7 +3333,8 @@ class IrBodyLowering {
 					var objType = body.types[body.exprTypeAt(objId)];
 					var retIr = gen.lowerType(exprType);
 					if (receiver.type.match(Dyn) && gen.isErasedGenericOwner(objType))
-						builder.call(gen.erasedOwnerOperation(objType, "call", method), [receiver].concat(callArgs),
+						builder.call(gen.erasedOwnerOperation(objType, "call", method),
+							withReceiver(receiver, callArgs),
 							retIr);
 					else {
 						var typedInterface:Null<String> = null;
@@ -3341,7 +3350,7 @@ class IrBodyLowering {
 								gen.scratch.loweringScopedDisposal || temporaryValueCopyInBody(body, objId));
 						else
 							builder.call(IrTypedDispatch.callName(typedInterface, method, argIrTypes, retIr),
-								[receiver].concat(callArgs), retIr);
+								withReceiver(receiver, callArgs), retIr);
 					}
 				}
 			case KSuperCall:
@@ -3354,7 +3363,7 @@ class IrBodyLowering {
 						default: owner;
 					};
 				builder.call(physicalBase + ".new",
-					[builder.load(TypedLocal.RECEIVER, receiverType)].concat(loweredArguments), Void);
+					withReceiver(builder.load(TypedLocal.RECEIVER, receiverType), loweredArguments), Void);
 			case KIndex:
 				var v0 = lowerExpr(gen, body, a0, builder, localTypes);
 				if (builder.isTerminated())

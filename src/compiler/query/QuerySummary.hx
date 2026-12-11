@@ -3,6 +3,7 @@ package compiler.query;
 import compiler.core.InternalError;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
+import haxe.ds.ReadOnlyArray;
 
 /**
  * A whole-program step's summary over per-key contributions (`docs/design/QUERY_ENGINE.md`, Whole-program steps): each
@@ -25,7 +26,7 @@ import compiler.query.QueryKind.QueryRead;
  */
 class QuerySummary extends QueryKindBase {
 	/** Shared immutable empty contribution for contributors with 0 keys loaded from a store. */
-	static final EMPTY_CONTRIBUTION:Array<Int> = [];
+	static final EMPTY_CONTRIBUTION:ReadOnlyArray<Int> = [];
 
 	final keyName:Null<Int->String>;
 
@@ -36,7 +37,7 @@ class QuerySummary extends QueryKindBase {
 	 * By contributor, its contribution, the run that gave it, the revision it was given at (0 for none), and what it was given from
 	 * (`holdsFrom`).
 	 */
-	final contributions:Array<Null<Array<Int>>> = [];
+	final contributions:Array<Null<ReadOnlyArray<Int>>> = [];
 
 	final givenIn:Array<Int> = [];
 
@@ -139,7 +140,8 @@ class QuerySummary extends QueryKindBase {
 	 * Gives `contributor`'s contribution: the keys it names, never changed once given. The same array as last run is the same
 	 * contribution. `from`, when not 0, names what it was made of (`holdsFrom`).
 	 */
-	public function contribute(database:QueryDatabase, contributor:Int, keys:Array<Int>, from = 0):Void {
+	public function contribute(database:QueryDatabase, contributor:Int, keys:ReadOnlyArray<Int>,
+			from = 0):Void {
 		if (!opened)
 			throw new InternalError("summary " + kindName + " takes contributions only while open");
 		if (contributor >= givenIn.length) {
@@ -209,7 +211,8 @@ class QuerySummary extends QueryKindBase {
 	 * Updates a single existing contributor in place (outside `open`/`close`) when the set of contributors is unchanged:
 	 * keeps its contribution when `from` matches, else replaces it with `keys`.
 	 */
-	public function updateExisting(database:QueryDatabase, contributor:Int, keys:Array<Int>, from:Int):Void {
+	public function updateExisting(database:QueryDatabase, contributor:Int, keys:ReadOnlyArray<Int>,
+			from:Int):Void {
 		ensureLoaded();
 		if (opened)
 			throw new InternalError("summary " + kindName + " cannot updateExisting while open");
@@ -235,7 +238,7 @@ class QuerySummary extends QueryKindBase {
 	}
 
 	/** The contribution `contributor` gave last, or null. */
-	public function contribution(contributor:Int):Null<Array<Int>> {
+	public function contribution(contributor:Int):Null<ReadOnlyArray<Int>> {
 		ensureLoaded();
 		return contributor < contributions.length ? contributions[contributor] : null;
 	}
@@ -305,7 +308,7 @@ class QuerySummary extends QueryKindBase {
 			throw new InternalError("summary " + kindName + " is read while its contributions are open");
 
 	/** Replaces contribution `old` with `keys` (either null for none): a key whose count leaves or reaches 0 changes. */
-	function replace(revision:Int, old:Null<Array<Int>>, keys:Null<Array<Int>>):Void {
+	function replace(revision:Int, old:Null<ReadOnlyArray<Int>>, keys:Null<ReadOnlyArray<Int>>):Void {
 		replaced++;
 		var mark = ++replacement;
 		if (old != null)
@@ -432,7 +435,7 @@ class QuerySummary extends QueryKindBase {
 			var contributor = names != null && pages != null ? input.namedWithPages(names,
 				pages) : identity.read(input),
 				count = input.int();
-			var keys:Null<Array<Int>> = null, at = 0, from = 0;
+			var keys:Null<ReadOnlyArray<Int>> = null, at = 0, from = 0;
 			if (count == 0) {
 				keys = EMPTY_CONTRIBUTION;
 				at = input.int();

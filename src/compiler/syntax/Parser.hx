@@ -1097,8 +1097,6 @@ class Parser {
 	static function restType(rest:Bool, type:AstType):AstType
 		return rest ? AppliedType(StdlibNames.REST, [type]) : type;
 
-	static final EMPTY_EXPRESSIONS:Array<AstExpression> = [];
-
 	function parseCallArguments(callee:String):Int {
 		if (check(TokenKind.RightParen)) {
 			lastSliceStart = 0;

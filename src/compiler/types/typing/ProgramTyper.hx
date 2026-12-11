@@ -175,13 +175,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		this.assembler = new TypedProgramAssembler(session);
 	}
 
-	/**
-	 * Types the program. A body (a function, a field initializer) whose typing fails is recorded and left out, and the other bodies are
-	 * typed; the program then fails with every recorded error, before anything is generated from the bodies. An error outside the
-	 * bodies (a declaration, a generated helper) stops typing where it is met, with the errors recorded before it.
-	 */
+	@:processWide("what a typed function without it shares: a typed function is only read once made")
 	static final EMPTY_STATEMENTS:Array<TypedStatement> = [];
+	@:processWide("what a typed function without it shares: a typed function is only read once made")
 	static final EMPTY_CELLS:Map<TypedLocal, String> = [];
+	@:processWide("what a typed function without it shares: a typed function is only read once made")
 	static final EMPTY_CAPTURES:Map<String, String> = [];
 	static final NON_VALUE_FACTS:StructProperties.StructPropertyFacts = {
 		flat: false,
@@ -190,6 +188,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		portablePath: ""
 	};
 
+	/**
+	 * Types the program. A body (a function, a field initializer) whose typing fails is recorded and left out, and the other bodies are
+	 * typed; the program then fails with every recorded error, before anything is generated from the bodies. An error outside the
+	 * bodies (a declaration, a generated helper) stops typing where it is met, with the errors recorded before it.
+	 */
 	/** Previous build's declared classes, by name, for reusing unchanged field initializers when no declarations are kept. */
 	var previousClasses:Null<Map<String, TypedClass>> = null;
 

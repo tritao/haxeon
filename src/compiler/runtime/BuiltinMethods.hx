@@ -183,10 +183,10 @@ class BuiltinMethods {
 	public static function modulesGiving(name:String):Array<String>
 		return [for (entry in MODULES) if (entry.methods.indexOf(name) >= 0) entry.module];
 
-	/** The modules that give a method named as the last part of the dotted `path`, read in place. */
-	static final EMPTY_MODULES:Array<String> = [];
+	static final EMPTY_MODULES:haxe.ds.ReadOnlyArray<String> = [];
 
-	public static function modulesGivingLastOf(path:String):Array<String> {
+	/** The modules that give a method named as the last part of the dotted `path`, read in place. */
+	public static function modulesGivingLastOf(path:String):haxe.ds.ReadOnlyArray<String> {
 		if (path.indexOf(".") < 0)
 			return EMPTY_MODULES;
 		var result:Null<Array<String>> = null;

@@ -7,6 +7,7 @@ import runtime.memory.CollectedBlocks;
 import runtime.memory.RawPtr;
 #end
 import compiler.syntax.Ast;
+import haxe.ds.ReadOnlyArray;
 
 /** Index into an `AstBody`'s expression rows, or `NONE` (-1). */
 enum abstract AstExprId(Int) from Int to Int {
@@ -286,12 +287,12 @@ final class AstBody {
 	#if !haxeon
 	static final EMPTY_BYTES = new AstByteBuffer();
 	static final EMPTY_INTS = new AstIntBuffer();
-	static final EMPTY_SPANS:Array<SourceSpan> = [];
+	static final EMPTY_SPANS:ReadOnlyArray<SourceSpan> = [];
 	#end
 	@:allow(compiler.syntax.AstBodyBuilder)
-	static final EMPTY_STRINGS:Array<String> = [];
+	static final EMPTY_STRINGS:ReadOnlyArray<String> = [];
 	@:allow(compiler.syntax.AstBodyBuilder)
-	static final EMPTY_FLOATS:Array<Float> = [];
+	static final EMPTY_FLOATS:ReadOnlyArray<Float> = [];
 
 	var released:Bool;
 
@@ -309,7 +310,7 @@ final class AstBody {
 	#else
 	public var bytes:AstByteBuffer;
 	public var ints:AstIntBuffer;
-	public var spans:Array<SourceSpan>;
+	public var spans:ReadOnlyArray<SourceSpan>;
 	#end
 	public var exprCount:Int;
 	public var stmtBase:Int;
@@ -318,8 +319,8 @@ final class AstBody {
 	public var rootStart:Int;
 	public var rootCount:Int;
 
-	public var strings:Array<String>;
-	public var floats:Array<Float>;
+	public var strings:ReadOnlyArray<String>;
+	public var floats:ReadOnlyArray<Float>;
 	public var cold:Null<AstBodyCold>;
 
 	function new() {
@@ -351,7 +352,8 @@ final class AstBody {
 	@:allow(compiler.semantic)
 	static function fromSlab(slab:RawPtr<UInt8>, spans:RawPtr<haxe.Int64>, intsBase:Int, slabIntsEnd:Int,
 			spanCount:Int, exprCount:Int, stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int,
-			strings:Array<String>, floats:Array<Float>, cold:Null<AstBodyCold>):AstBody {
+			strings:ReadOnlyArray<String>, floats:ReadOnlyArray<Float>,
+			cold:Null<AstBodyCold>):AstBody {
 		var body = new AstBody();
 		body.slab = slab;
 		body.spans = spans;
@@ -372,9 +374,11 @@ final class AstBody {
 	#else
 	@:allow(compiler.syntax.AstBodyBuilder)
 	@:allow(compiler.semantic)
-	static function fromColumns(bytes:AstByteBuffer, ints:AstIntBuffer, spans:Array<SourceSpan>, exprCount:Int,
-			stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int, strings:Array<String>,
-			floats:Array<Float>, cold:Null<AstBodyCold>):AstBody {
+	static function fromColumns(bytes:AstByteBuffer, ints:AstIntBuffer, spans:ReadOnlyArray<SourceSpan>,
+			exprCount:Int,
+			stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int,
+			strings:ReadOnlyArray<String>,
+			floats:ReadOnlyArray<Float>, cold:Null<AstBodyCold>):AstBody {
 		var body = new AstBody();
 		body.bytes = bytes;
 		body.ints = ints;

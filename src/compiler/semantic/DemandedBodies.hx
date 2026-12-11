@@ -77,8 +77,6 @@ class DemandedBodies {
 
 	final typeExtensions:Map<String, Bool> = [];
 
-	static final EMPTY_STRINGS:Array<String> = [];
-
 	/**
 	 * Scans and mention sets done with, cleared for the next: a scan's references are followed, which can scan again, so one
 	 * is taken for each and given back after.
@@ -455,7 +453,7 @@ class DemandedBodies {
 
 	static function scanFunctionInto(fn:AstFunction, dependencies:ScannedDependencies):StoredReferences {
 		var references = required(dependencies),
-			typeParameters = fn.typeParameters == null ? EMPTY_STRINGS : fn.typeParameters;
+			typeParameters = fn.typeParameters;
 		for (argument in fn.arguments) {
 			var type = argument.type;
 			if (type != null)
@@ -476,7 +474,7 @@ class DemandedBodies {
 	function scanFunction(fn:AstFunction):Void {
 		var dependencies = scanner(),
 			references = required(dependencies),
-			typeParameters = fn.typeParameters == null ? EMPTY_STRINGS : fn.typeParameters;
+			typeParameters = fn.typeParameters;
 		for (argument in fn.arguments) {
 			var type = argument.type;
 			if (type != null)

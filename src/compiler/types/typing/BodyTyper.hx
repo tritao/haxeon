@@ -171,9 +171,13 @@ class BodyTyper implements BodyTyping {
 	public static function fromSession(session:TypingSession):BodyTyper
 		return new BodyTyper(null, null, null, session);
 
+	@:processWide("what a typed function without it shares: a typed function is only read once made")
 	static final EMPTY_STRING_MAP:Map<String, String> = [];
+	@:processWide("what a typed function without it shares: a typed function is only read once made")
 	static final EMPTY_CELLS:Map<compiler.types.TypedAst.TypedLocal, String> = [];
+	@:processWide("what a typed function without it shares: a typed function is only read once made")
 	static final EMPTY_WARNINGS:Array<compiler.core.Diagnostic> = [];
+	@:processWide("what a typed function without it shares: a typed function is only read once made")
 	static final EMPTY_STATEMENTS:Array<TypedStatement> = [];
 
 	static function declarationTypeSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {

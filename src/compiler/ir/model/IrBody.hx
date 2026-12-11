@@ -349,7 +349,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		}
 	}
 
+	@:processWide("the pool of every body without floats: a body writes it only through `ownFloats`, which makes its own")
 	static final EMPTY_FLOATS:Array<Float> = [];
+	@:processWide("the pool of every body without strings or names: a body adds to one only through `own*`, which makes its own")
 	static final EMPTY_STRINGS:Array<String> = [];
 
 	/** No block, which a body without columns has: it is never read, as every column of it is empty, nor written. */

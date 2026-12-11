@@ -3601,13 +3601,13 @@ private class IrWaveCopyElisionCallees implements IrCopyElisionCallees {
  */
 @:nullSafety(Strict)
 class IrCallEdges {
-	static final EMPTY_INTS:Array<Int> = [];
-	static final EMPTY_TYPES:Array<IrType> = [];
-	static final EMPTY_STRINGS:Array<String> = [];
+	static final EMPTY_INTS:haxe.ds.ReadOnlyArray<Int> = [];
+	static final EMPTY_TYPES:haxe.ds.ReadOnlyArray<IrType> = [];
+	static final EMPTY_STRINGS:haxe.ds.ReadOnlyArray<String> = [];
 
-	public var sites(default, null):Array<Int> = EMPTY_INTS;
-	public var receivers(default, null):Array<IrType> = EMPTY_TYPES;
-	public var methods(default, null):Array<String> = EMPTY_STRINGS;
+	public var sites(default, null):haxe.ds.ReadOnlyArray<Int> = EMPTY_INTS;
+	public var receivers(default, null):haxe.ds.ReadOnlyArray<IrType> = EMPTY_TYPES;
+	public var methods(default, null):haxe.ds.ReadOnlyArray<String> = EMPTY_STRINGS;
 	public var size(default, null) = 0;
 	public var copies(default, null) = false;
 

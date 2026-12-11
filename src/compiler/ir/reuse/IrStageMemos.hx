@@ -1052,7 +1052,7 @@ class IrContributionSummary<T> {
 			known != null ? known : intern(identity, item);
 		}];
 
-	static function sameKeys(left:Null<Array<Int>>, right:Array<Int>):Bool {
+	static function sameKeys(left:Null<haxe.ds.ReadOnlyArray<Int>>, right:Array<Int>):Bool {
 		if (left == null || left.length != right.length)
 			return false;
 		for (index in 0...right.length)
