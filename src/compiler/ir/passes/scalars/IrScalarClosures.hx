@@ -68,11 +68,15 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	static inline final RESTORATION = 1;
 	static inline final SIGNATURE_CHECK = 2;
 
+	@:processWide("an empty array, only ever read")
+	static final NO_KEYS:Array<String> = [];
+
 	final program:IrProgram;
 	final objects:Map<String, IrObject>;
 	final inlineEnums:Map<String, String> = [];
 	final layouts:IrInlineValueLayout;
 	final candidates:Map<String, IrType> = [];
+	var keptChoice = false;
 	final excluded:Map<String, Bool> = [];
 	final erasures:Map<String, {maker:String, environment:String}> = [];
 	final restorations:Map<String, String> = [];
@@ -138,6 +142,33 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function parallelMemoized():Bool
+		return true;
+
+	override public function parallelSummarize():Bool
+		return stageMemos == null;
+
+	override public function readsFactValues():Bool
+		return false;
+
+	override public function prepareParallel():Void {
+		var total = IrTypeIds.given();
+		if (functionKeys.length < total)
+			functionKeys.resize(total);
+		for (id in 0...total)
+			if (functionKeys[id] == null) {
+				var found:Array<String> = [];
+				addFunctionKeys(IrTypeIds.type(id), found);
+				functionKeys[id] = found.length == 0 ? NO_KEYS : found;
+			}
+	}
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var sameTables = stage.sameTables(program);
+		return keptChoice && sameTables;
+	}
+
 	override public function usesParallelIndex():Bool
 		return false;
 
@@ -156,6 +187,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				chosen = walk.kept(memos.database, program, inputs, [program.entryPoint], [],
 					fn -> IrClosureUses.of(fn, scratch, useCounts, memos));
 			if (chosen != null) {
+				keptChoice = true;
 				for (type in chosen)
 					candidates.set(key(type), type);
 				return;
@@ -300,6 +332,19 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	function readTypeFacts(id:Int, reader:compiler.ir.reuse.IrFactReader):Void {
 		if (id < 0)
 			return;
+		if (reader.isRecording()) {
+			var keys = id < functionKeys.length ? functionKeys[id] : null;
+			if (keys != null) {
+				for (name in keys)
+					reader.read(CANDIDATE, name);
+				return;
+			}
+			var local:Array<String> = [];
+			addFunctionKeys(IrTypeIds.type(id), local);
+			for (name in local)
+				reader.read(CANDIDATE, name);
+			return;
+		}
 		var keys = id < functionKeys.length ? functionKeys[id] : null;
 		if (keys == null) {
 			keys = [];
@@ -566,7 +611,9 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	function rewriteFunction(fn:IrFunction, source:IrBody, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		if (!needsRewrite(source))
 			return fn;
-		var body = source.forEditing(IrBodyBuilder.worker()), limit = body.valueLimit();
+		var body = source.forEditing(IrBodyBuilder.worker()),
+			limit = body.valueLimit(),
+			cacheSuffix = stageMemos != null && !reader.isRecording();
 		var localTypeValues:Null<Map<Int, IrType>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -593,7 +640,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 							body.beginRow();
 							body.pushOperand(body.operand(row, 0));
 							var check = body.endRow(IrOpcode.Call, body.output(row),
-								IrSymbol.of(signatureCheckName(tested)).id,
+								IrSymbol.of(signatureCheckName(tested, cacheSuffix)).id,
 								where);
 							body.linkAfter(block, row, check);
 							body.removeRow(block, row);
@@ -606,12 +653,12 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 						body.beginRow();
 						body.pushOperand(input);
 						body.linkBefore(block, row,
-							body.endRow(IrOpcode.Call, boxed, IrSymbol.of(erasureName(type)).id, where));
+							body.endRow(IrOpcode.Call, boxed, IrSymbol.of(erasureName(type, cacheSuffix)).id, where));
 						body.setOperand(row, 0, boxed);
 					case IrOpcode.SafeCast if (restoresFromDynamic(body, row)):
 						var type = body.valueType(body.output(row));
 						reader.request(RESTORATION, type);
-						body.setOperation(row, IrOpcode.Call, IrSymbol.of(restorationName(type)).id);
+						body.setOperation(row, IrOpcode.Call, IrSymbol.of(restorationName(type, cacheSuffix)).id);
 					case IrOpcode.StaticClosure if (candidates.exists(key(body.valueType(body.output(row))))):
 						body.setAux(row, IrSymbol.of(IrScalarArguments.PREFIX + body.symbol(row).name).id);
 					case IrOpcode.InstanceClosure if (candidates.exists(key(body.valueType(body.output(row))))):
@@ -764,19 +811,19 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			default: type;
 		};
 
-	function signatureCheckName(type:IrType):String
-		return "$scalar-closure:signature-check:" + suffixOf(key(callableOf(type)), stageMemos != null);
+	function signatureCheckName(type:IrType, cache = true):String
+		return "$scalar-closure:signature-check:" + suffixOf(key(callableOf(type)), cache && stageMemos != null);
 
-	function erasureName(type:IrType):String
+	function erasureName(type:IrType, cache = true):String
 		return switch type {
-			case Nullable(_): "$scalar-closure:erase-nullable:" + suffixOf(key(type), stageMemos != null);
-			default: "$scalar-closure:erase:" + suffixOf(key(type), stageMemos != null);
+			case Nullable(_): "$scalar-closure:erase-nullable:" + suffixOf(key(type), cache && stageMemos != null);
+			default: "$scalar-closure:erase:" + suffixOf(key(type), cache && stageMemos != null);
 		};
 
-	function restorationName(type:IrType):String
+	function restorationName(type:IrType, cache = true):String
 		return switch type {
-			case Nullable(_): "$scalar-closure:restore-nullable:" + suffixOf(key(type), stageMemos != null);
-			default: "$scalar-closure:restore:" + suffixOf(key(type), stageMemos != null);
+			case Nullable(_): "$scalar-closure:restore-nullable:" + suffixOf(key(type), cache && stageMemos != null);
+			default: "$scalar-closure:restore:" + suffixOf(key(type), cache && stageMemos != null);
 		};
 
 	static function logicalOf(type:IrType, what:String):{arguments:Array<IrType>, result:IrType} {

@@ -59,11 +59,15 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	/** Whether any tag is closed (1 or 0), by the empty key: a rewrite that finds none reads only this. */
 	static inline final ANY_CLOSED = 1;
 
+	@:processWide("an empty array, only ever read")
+	static final NO_TAGS:Array<String> = [];
+
 	final program:IrProgram;
 	final reflectableObjects:Null<Array<String>>;
 	final builder:IrBodyBuilder;
 	final stageMemos:Null<IrStageMemos>;
 	var closed:Map<String, Bool> = [];
+	var keptChoice = false;
 
 	/** By type id: 1 when the type changes, 0 when not, -1 when not yet known. */
 	final changing:Array<Int> = [];
@@ -135,6 +139,24 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			}
 			return changes(IrTypeIds.type(id));
 		}
+		if (current != null && current.isRecording()) {
+			var names = id < tagNames.length ? tagNames[id] : null;
+			if (names != null) {
+				for (name in names)
+					current.read(CLOSED, name);
+			} else {
+				var local:Array<String> = [];
+				addTags(IrTypeIds.type(id), local);
+				for (name in local)
+					current.read(CLOSED, name);
+			}
+			if (id < changing.length) {
+				var known = changing[id];
+				if (known >= 0)
+					return known == 1;
+			}
+			return changes(IrTypeIds.type(id));
+		}
 		if (current != null) {
 			var names = id < tagNames.length ? tagNames[id] : null;
 			if (names == null) {
@@ -157,8 +179,11 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		return known == 1;
 	}
 
-	function isClosed(name:String, ?current:IrFactReader):Bool
-		return current != null ? current.read(CLOSED, name) == 1 : closed.exists(name);
+	function isClosed(name:String, ?current:IrFactReader):Bool {
+		if (current != null)
+			current.read(CLOSED, name);
+		return closed.exists(name);
+	}
 
 	function physical(type:IrType):IrType
 		return switch type {
@@ -223,6 +248,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			kept = memo.kept(known.database, program, functions, given, [],
 				fn -> records.made(fn, fn -> IrTagEscapeRecord.of(fn, builder)));
 		if (kept != null) {
+			keptChoice = true;
 			closed = kept.copy();
 			if (known.checks && !sameNames(choose(functions, names, null), closed))
 				throw new InternalError('--check-reuse: the closed enum tag ABI reused a choice that differs from choosing now');
@@ -407,6 +433,46 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	override public function parallel():Bool
 		return true;
 
+	override public function parallelMemoized():Bool
+		return true;
+
+	override public function readsFactValues():Bool
+		return false;
+
+	override public function makesRequests():Bool
+		return false;
+
+	override public function prepareParallel():Void {
+		if (Maps.isEmpty(closed))
+			return;
+		var total = IrTypeIds.given();
+		if (changing.length < total)
+			changing.resize(total);
+		if (tagNames.length < total)
+			tagNames.resize(total);
+		for (id in 0...total) {
+			var existing = tagNames[id], list:Array<String>;
+			if (existing == null) {
+				var found:Array<String> = [];
+				addTags(IrTypeIds.type(id), found);
+				list = found.length == 0 ? NO_TAGS : found;
+				tagNames[id] = list;
+			} else
+				list = existing;
+			var doesChange = false;
+			for (name in list)
+				if (closed.exists(name)) {
+					doesChange = true;
+					break;
+				}
+			changing[id] = doesChange ? 1 : 0;
+		}
+	}
+
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
+			summariesChanged:Bool, signaturesChanged:Bool):Bool
+		return keptChoice;
+
 	override public function hasSummary():Bool
 		return false;
 
@@ -414,7 +480,8 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		return false;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		if (reader.read(ANY_CLOSED, "") == 0)
+		reader.read(ANY_CLOSED, "");
+		if (Maps.isEmpty(closed))
 			return fn;
 		return projectFunction(fn, fn.encodedBody(), reader);
 	}

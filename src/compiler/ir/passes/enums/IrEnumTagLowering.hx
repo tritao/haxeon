@@ -990,6 +990,9 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	var input:Null<IrFunctionIndex> = null;
 	var generatedByName:Map<String, IrFunction> = [];
 
+	@:processWide("an empty array, only ever read")
+	static final NO_ENUMS:Array<String> = [];
+
 	/** By type id, whether the type changes (1 or 0), -1 until asked; and the enums the type names, which a rewrite reads. */
 	final changing:Array<Int> = [];
 
@@ -1004,7 +1007,9 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 	function eligible(name:String, ?current:IrFactReader):Bool {
 		var active = current != null ? current : reader;
-		return active != null ? active.read(ELIGIBLE, name) == 1 : names.exists(name);
+		if (active != null)
+			active.read(ELIGIBLE, name);
+		return names.exists(name);
 	}
 
 	function changes(type:IrType, ?current:IrFactReader):Bool
@@ -1071,6 +1076,24 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			return changes(IrTypeIds.type(id));
 		}
 		var active = current != null ? current : reader;
+		if (active != null && active.isRecording()) {
+			var named = id < enumNames.length ? enumNames[id] : null;
+			if (named != null) {
+				for (name in named)
+					active.read(ELIGIBLE, name);
+			} else {
+				var local:Array<String> = [];
+				addEnums(IrTypeIds.type(id), local);
+				for (name in local)
+					active.read(ELIGIBLE, name);
+			}
+			if (id < changing.length) {
+				var known = changing[id];
+				if (known >= 0)
+					return known == 1;
+			}
+			return changes(IrTypeIds.type(id));
+		}
 		if (active != null) {
 			var named = id < enumNames.length ? enumNames[id] : null;
 			if (named == null) {
@@ -1102,7 +1125,9 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 	function isTagEquality(name:String, ?current:IrFactReader):Bool {
 		var active = current != null ? current : reader;
-		return active != null ? active.read(TAG_EQUALITY, name) == 1 : tagEqualities.exists(name);
+		if (active != null)
+			active.read(TAG_EQUALITY, name);
+		return tagEqualities.exists(name);
 	}
 
 	function wrapperOf(name:String, ?current:IrFactReader):Null<String> {
@@ -1337,6 +1362,42 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 
 	override public function parallel():Bool
 		return true;
+
+	override public function parallelMemoized():Bool
+		return true;
+
+	override public function readsFactValues():Bool
+		return false;
+
+	override public function prepareParallel():Void {
+		var tables = lookups;
+		if (tables != null)
+			tables.enableConcurrent();
+		if (Maps.isEmpty(names))
+			return;
+		var total = IrTypeIds.given();
+		if (changing.length < total)
+			changing.resize(total);
+		if (enumNames.length < total)
+			enumNames.resize(total);
+		for (id in 0...total) {
+			var existing = enumNames[id], list:Array<String>;
+			if (existing == null) {
+				var found:Array<String> = [];
+				addEnums(IrTypeIds.type(id), found);
+				list = found.length == 0 ? NO_ENUMS : found;
+				enumNames[id] = list;
+			} else
+				list = existing;
+			var doesChange = false;
+			for (name in list)
+				if (names.exists(name)) {
+					doesChange = true;
+					break;
+				}
+			changing[id] = doesChange ? 1 : 0;
+		}
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (Maps.isEmpty(names)) {
