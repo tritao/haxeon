@@ -65,6 +65,7 @@ typedef BodyLambda = {
  * order, and every reference to a name in walk order, with the declaration it refers to (-1 for none: a field, function or
  * type) and the lambda depth it is at. Built by `BindingWalker`, the one implementation of the scoping rules.
  */
+@:lifetime(typed)
 class BodyResolution {
 	// Declarations, by id.
 
@@ -158,7 +159,7 @@ class BodyResolution {
 			return declarationInitializers[declaration];
 		return switch body.exprKindAt(initId) {
 			case KNew: AstExpression.New(body.strings[body.exprArg0At(initId)], DUMMY_EMPTY_EXPRS,
-					body.exprSpanAt(initId));
+				body.exprSpanAt(initId));
 			case KArrayLiteral | KLambda: DUMMY_ARRAY_LITERAL;
 			case KObjectLiteral: DUMMY_OBJECT_LITERAL;
 			default: null;

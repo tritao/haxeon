@@ -27,6 +27,7 @@ private typedef UnitUse = {
  * output in declaration order: a list keeps its first entry of each name, and a shared unit's output is merged where its first
  * user (in that order) used it. The program's output is also where typing outside any unit writes directly.
  */
+@:lifetime(typed)
 class TypingOutput {
 	/** Whether this is the output of a shared unit, typed for the first body that used it. */
 	public final shared:Bool;

@@ -42,6 +42,7 @@ typedef MemberHelperRequest = {
 }
 
 /** One request, as a unit's output records it in order. */
+@:lifetime(typed)
 enum HelperRequest {
 	WireCodecHelper(name:String, request:WireCodecRequest);
 	JsonCodecHelper(name:String, request:WireCodecRequest);
@@ -61,6 +62,7 @@ enum HelperRequest {
  * the helper is typed in the context of and emitted beside. A unit's output keeps the requests its unit made, in order; the
  * program's keeps them merged in unit order (see `TypingOutput`), and `ProgramTyper` generates them once the bodies are typed.
  */
+@:lifetime(typed)
 class HelperRequests {
 	public final wireCodecs:Map<String, WireCodecRequest> = [];
 	public final jsonCodecs:Map<String, WireCodecRequest> = [];

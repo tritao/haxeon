@@ -144,6 +144,7 @@ enum abstract TypedStmtKind(Int) from Int to Int {
 }
 
 /** Sparse extra metadata for the rare `TypedExpression` nodes that set non-boolean `TypedExpressionExtra` fields. */
+@:lifetime(typed)
 final class TypedBodyExtra {
 	public final stableFlowValue:Bool;
 	public final mapKeySource:TypedExprId;
@@ -162,6 +163,7 @@ final class TypedBodyExtra {
 }
 
 /** Columnar catch arm belonging to a `STry` statement. */
+@:lifetime(typed)
 final class TypedBodyCatch {
 	public final local:Int;
 	public final type:Int;
@@ -186,6 +188,7 @@ final class TypedBodyCatch {
 }
 
 /** Columnar closure capture belonging to a `KLambda` expression. */
+@:lifetime(typed)
 final class TypedBodyCapture {
 	public static inline final SRC_LOCAL = 0;
 	public static inline final SRC_RECEIVER = 1;
@@ -215,6 +218,7 @@ final class TypedBodyCapture {
 }
 
 /** Columnar switch statement case. */
+@:lifetime(typed)
 final class TypedBodySwitchCase {
 	public final armsStart:Int;
 	public final armsCount:Int;
@@ -230,6 +234,7 @@ final class TypedBodySwitchCase {
 }
 
 /** Columnar switch expression case. */
+@:lifetime(typed)
 final class TypedBodySwitchExprCase {
 	public final armsStart:Int;
 	public final armsCount:Int;
@@ -243,6 +248,7 @@ final class TypedBodySwitchExprCase {
 }
 
 /** Columnar predicate inside a switch arm or array pattern element. */
+@:lifetime(typed)
 final class TypedBodySwitchPredicate {
 	public final valueExpr:TypedExprId;
 	public final arrayLength:Int;
@@ -265,6 +271,7 @@ final class TypedBodySwitchPredicate {
 }
 
 /** Columnar element of a fixed-length switch array pattern. */
+@:lifetime(typed)
 final class TypedBodySwitchArrayElement {
 	public final type:Int;
 	public final valueExpr:TypedExprId;
@@ -287,6 +294,7 @@ final class TypedBodySwitchArrayElement {
 }
 
 /** Columnar switch arm shared by `SSwitch` and `KSwitchExpression`. */
+@:lifetime(typed)
 final class TypedBodySwitchArm {
 	public final valueExpr:TypedExprId;
 	public final subjectBinding:Int;
@@ -321,6 +329,7 @@ final class TypedBodySwitchArm {
 }
 
 /** Cold side-tables allocated only for bodies that contain switches, catches, lambdas, extras, multi-file spans, copies, or paramOps. */
+@:lifetime(typed)
 final class TypedBodyCold {
 	public final extraExprIds:Null<Array<Int>>;
 	public final extras:Null<Array<TypedBodyExtra>>;

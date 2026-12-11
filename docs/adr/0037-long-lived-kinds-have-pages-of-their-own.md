@@ -106,8 +106,18 @@ Considered and not chosen:
   A generic class's specialization finds its group by its name (`LifetimeGroups.groupOf`), so a warm build gives it the
   same group as a cold one. `HlCode.assignLifetimes` names each object, struct and enum's group, and the dense writer,
   the section writer and the C backend's image write the section (`docs/internals/HLB_DEBUG_SECTIONS.md`).
-- **Marked**: `AstExpression`, `AstStatement` (`syntax`); `TypedExpression`, `TypedExpressionKind`, `TypedStatement`,
-  `TypedLocal` (`typed`); `SourceSpan`, `CompilerType` (`shared`).
+- **Marked**:
+  - Initially (`AstExpression`, `AstStatement` in `syntax`; `TypedExpression`, `TypedExpressionKind`, `TypedStatement`,
+    `TypedLocal` in `typed`; `SourceSpan`, `CompilerType` in `shared`).
+  - Current:
+    - `syntax`: `AstExpression`, `AstStatement`, `AstBody`, `AstBodyCatch`, `AstBodySwitchCase`,
+      `AstBodySwitchExprCase`, `AstBodyArgument`, `AstBodyLambda`, `AstBodyCold`.
+    - `typed`: `TypedExpression`, `TypedExpressionKind`, `TypedExpressionExtra`, `TypedStatement`, `TypedLocal`,
+      `ParameterOperation`, `TypedSwitchStep`, `TypedCatchSubject`, `TypedBody`, `TypedBodyExtra`, `TypedBodyCatch`,
+      `TypedBodyCapture`, `TypedBodySwitchCase`, `TypedBodySwitchExprCase`, `TypedBodySwitchPredicate`,
+      `TypedBodySwitchArrayElement`, `TypedBodySwitchArm`, `TypedBodyCold`, `BodyResolution`, `TypingOutput`,
+      `HelperRequest`, `HelperRequests`, `UnitRecords`, `ClosureConversion`.
+    - `permanent`: `@:processWide` interned tables `IrSymbol`, `SourceAnchor`, `DeclarationId`.
 
 Measured on the frozen self-compile, census of pages only, output byte-identical: peak 1278 → 1230 MB, as the experiment
 gave. Each group at collection 2, at the end of typing:
@@ -120,3 +130,17 @@ gave. Each group at collection 2, at the end of typing:
 
 The syntax group's pages go back by collection 3 (9 MB mapped, none live). `shared` holds three times its live data:
 spans are also made as scratch, so its pages fragment as decision 7 foresaw; it is the group to look at next.
+
+Later, after `SourceSpan` moved into a packed `Int64` and AST/typed bodies became columnar, extending the groups showed:
+- `permanent` (`IrSymbol`, `SourceAnchor`, `DeclarationId`) maps 1.7 MB for 1.5 MB live at `tables-end` (1.6 MB for
+  1.5 MB live at `backend-end`).
+- `shared` held `CompilerType` alone and pinned 13.8 MB through `backend-end` for 0.08 MB live, so `CompilerType` was
+  ungrouped (`shared` retired).
+- Placing `IrValue` in `ir` (+48 MB `ir` bloat, +48 MB HWM) or `IrType` in `permanent` (+16 MB `permanent` bloat)
+  fragments those groups due to transient lowering/type allocations; `IrColumnStorage` spans three disjoint lifetimes
+  (`TypedBody`, `IrBody`, `HlBody`); and general 24/32/40-byte class-0 pages remain pinned by surviving runtime `String`,
+  `Array`, and `(noptr)` string buffers from typing, so `IrValue`, `IrType`, `IrColumnStorage`, `IrByteColumnStorage`,
+  `IrBody`, and `IrFunction` remain ungrouped.
+- With `permanent`, columnar `syntax`/`typed` side tables, and `shared` retired, frozen self-compile mapped memory fell
+  1065.9 → 1061.6 MB at `tables-end` (`rss` 1110.9 → 1107.1 MB), 902.4 → 900.5 MB at `ir-end` (`typed` 62.5 → 0.8 MB vs
+  baseline 1.1 MB), and `backend-end` empty pages fell 157.3 → 148.1 MB.

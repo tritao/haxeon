@@ -95,6 +95,7 @@ class TypedExpression {
 }
 
 /** What a `TypedExpression` holds beyond its kind, type and span, for the few that hold any of it. */
+@:lifetime(typed)
 private final class TypedExpressionExtra {
 	public final stableFlowValue:Bool;
 	public final mapKeySource:Null<TypedExpression>;
@@ -124,6 +125,7 @@ typedef TypedParameterSource = {
 }
 
 /** Which operation a `TParameterOperation` stands for; the elaboration pass chooses its helper for the substituted types. */
+@:lifetime(typed)
 enum ParameterOperation {
 	/** An equality intrinsic, by name (`Equality.equals`, `Equality.sameForChange`, `Hashing.keyEquals`). */
 	Equality(name:String);
@@ -454,6 +456,7 @@ typedef TypedSwitchBinding = {
  * Each step names the type of the value it reads from: the step before stores that value as its own `storageType`, which a
  * recursive generic enum erases (`Node(l:Tree<T>, ...)` keeps `l` as Dynamic), so lowering casts it back first.
  */
+@:lifetime(typed)
 enum TypedSwitchStep {
 	/** Payload field `fieldIndex` of constructor `constructorIndex` of a value of the enum `enumType`. */
 	EnumField(enumType:CompilerType, constructorIndex:Int, fieldIndex:Int, storageType:CompilerType);
@@ -509,6 +512,7 @@ typedef TypedCatch = {
 	The value a catch clause tests and binds, derived from the thrown value as Haxe's exception filter does on HashLink, where
 	`throw` throws a value as it is and only the catch wraps or unwraps it.
 **/
+@:lifetime(typed)
 enum TypedCatchSubject {
 	/** `catch (e:Dynamic)` binds the thrown value itself. */
 	Thrown;

@@ -16,6 +16,7 @@ typedef ClosureConversionMark = {
 }
 
 /** Collects the runtime artifacts produced by closure conversion. */
+@:lifetime(typed)
 class ClosureConversion {
 	final functions:Array<TypedFunction> = [];
 	final storage:Array<TypedStorageRequirement> = [];

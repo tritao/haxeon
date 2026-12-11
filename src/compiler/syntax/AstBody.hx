@@ -124,6 +124,7 @@ enum abstract AstStmtKind(Int) from Int to Int {
 }
 
 /** Columnar catch arm belonging to an `STry` statement. */
+@:lifetime(syntax)
 @:nullSafety(Strict)
 final class AstBodyCatch {
 	public final name:Int;
@@ -144,6 +145,7 @@ final class AstBodyCatch {
 }
 
 /** Columnar switch statement case belonging to an `SSwitch` statement. */
+@:lifetime(syntax)
 @:nullSafety(Strict)
 final class AstBodySwitchCase {
 	public final patternsStart:Int;
@@ -165,6 +167,7 @@ final class AstBodySwitchCase {
 }
 
 /** Columnar switch expression case belonging to a `KSwitchExpression`. */
+@:lifetime(syntax)
 @:nullSafety(Strict)
 final class AstBodySwitchExprCase {
 	public final patternsStart:Int;
@@ -183,6 +186,7 @@ final class AstBodySwitchExprCase {
 }
 
 /** Columnar parameter of a `KLambda` expression. */
+@:lifetime(syntax)
 @:nullSafety(Strict)
 final class AstBodyArgument {
 	public final name:Int;
@@ -213,6 +217,7 @@ final class AstBodyArgument {
 }
 
 /** Columnar metadata for a `KLambda` expression. */
+@:lifetime(syntax)
 @:nullSafety(Strict)
 final class AstBodyLambda {
 	public final arguments:Array<AstBodyArgument>;
@@ -232,6 +237,7 @@ final class AstBodyLambda {
 }
 
 /** Cold side-tables allocated only for bodies that contain types, temporaries, catches, switches, or lambdas. */
+@:lifetime(syntax)
 @:nullSafety(Strict)
 final class AstBodyCold {
 	public final types:Null<Array<AstType>>;

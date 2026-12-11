@@ -16,7 +16,6 @@ enum abstract NominalKind(String) {
  * Unlike {@code AstType}, every named type here has been resolved. Backend
  * lowering must preserve the distinctions represented by these constructors.
  */
-@:lifetime(shared)
 enum CompilerType {
 	TInt;
 	TInt64;

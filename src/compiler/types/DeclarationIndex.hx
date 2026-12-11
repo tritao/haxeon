@@ -44,6 +44,7 @@ enum abstract DeclarationKind(String) {
  * Indexes are dense and given in the order names are first seen, so they may index tables but never decide the order of anything
  * a compile writes. `name` is the text, read where text is the interface: codecs, digests, persisted keys and diagnostics.
  */
+@:lifetime(permanent)
 @:threadSafe
 @:nullSafety(Strict)
 class DeclarationId {
@@ -1414,7 +1415,8 @@ class DeclarationIndex {
 	 */
 	function resolveAlias(alias:AstTypeAlias, aliasSymbol:SymbolId, resolving:Null<Map<String, Bool>>,
 			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType {
-		var cacheable = alias.typeParameters.length == 0 && (substitutions == noSubstitutions || isEmpty(substitutions));
+		var cacheable = alias.typeParameters.length == 0
+			&& (substitutions == noSubstitutions || isEmpty(substitutions));
 		if (cacheable) {
 			var cached = resolvedAliases.get(aliasSymbol);
 			if (cached != null)

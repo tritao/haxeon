@@ -28,6 +28,7 @@ class UnitAnonymousUses {
  * registered, the key path literals it uses, and the lint facts. A unit is a function body or a field initializer
  * (`Class.__init.x`). What a unit read is recorded apart (`DeclarationReads`).
  */
+@:lifetime(typed)
 class UnitRecords {
 	/**
 	 * The anonymous types registered while each unit was typed, and those its signature reaches. A nested body (a lambda) belongs to

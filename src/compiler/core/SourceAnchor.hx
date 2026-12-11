@@ -12,6 +12,7 @@ import sys.thread.Mutex;
  * Interned: one anchor per path and name, numbered in the order the process first sees them. A number may index tables but must
  * never reach what a compile writes or decide its order: a build names an anchor by its `path` and `key`.
  */
+@:lifetime(permanent)
 @:threadSafe
 @:nullSafety(Strict)
 class SourceAnchor {
