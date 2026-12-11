@@ -175,14 +175,26 @@ class ByteSink {
 		var len = total + used;
 		if (len == 0)
 			return NONE;
-		var result = Bytes.alloc(len), offset = 0;
+		var result = Bytes.alloc(len);
+		moveTo(result, 0);
+		return result;
+	}
+
+	/**
+	 * Copies everything written into `target` from `position`, which must have room for `length` bytes, and resets this sink as
+	 * `flattenAndReset` does: for an encoder that keeps one buffer for every encoding it makes, or writes a result exactly once.
+	 */
+	public function moveTo(target:Bytes, position:Int):Void {
+		if (position < 0 || position > target.length - (total + used))
+			throw "ByteSink.moveTo is outside the target";
+		var offset = position;
 		for (i in 0...segments.length) {
 			var segLen = lengths[i];
-			result.blit(offset, segments[i], 0, segLen);
+			target.blit(offset, segments[i], 0, segLen);
 			offset += segLen;
 		}
 		if (used > 0)
-			result.blit(offset, chunk, 0, used);
+			target.blit(offset, chunk, 0, used);
 		if (segments.length > 0) {
 			segments = [];
 			lengths = [];
@@ -191,7 +203,6 @@ class ByteSink {
 		used = 0;
 		if (chunk.length == 0)
 			nextChunk = FIRST_CHUNK;
-		return result;
 	}
 
 	/** Copies everything written into `target` and resets this sink for reuse, keeping its current scratch chunk. */

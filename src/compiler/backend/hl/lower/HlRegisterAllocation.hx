@@ -40,6 +40,10 @@ class HlRegisterAllocation {
 	final last:Array<Int> = [];
 	final mapping:Array<Int> = [];
 	final order:Array<Int> = [];
+
+	/** Per instruction, how many registers start there, then where the first of them goes in `order`. */
+	final firstCounts:Array<Int> = [];
+
 	final freeAt:Array<Int> = [];
 	final slotsByType:Map<Int, Array<Int>> = [];
 
@@ -47,9 +51,6 @@ class HlRegisterAllocation {
 	final typesWithSlots:Array<Int> = [];
 
 	final types:Array<Int> = [];
-
-	/** Registers by their first instruction, then by number. */
-	var byFirst:(Int, Int) -> Int = (_, _) -> 0;
 
 	/** Bound callbacks for `HlRegisters.each`, avoiding per-function closure allocations. */
 	var noteRegister:(Int, Bool) -> Void = (_, _) -> {};
@@ -59,7 +60,6 @@ class HlRegisterAllocation {
 	var coverPosition = 0;
 
 	public function new() {
-		byFirst = (a, b) -> first[a] != first[b] ? first[a] - first[b] : a - b;
 		noteRegister = (register, written) -> {
 			var word = livenessRow + (register >> 5), bit = 1 << (register & 31);
 			if (written)
@@ -214,12 +214,25 @@ class HlRegisterAllocation {
 				HlRegisters.each(body, index, coverRegisterAt);
 			}
 		}
-		// Linear scan per type: a slot is free again after the last instruction of the register that held it.
-		order.truncate(0);
+		// Linear scan per type: a slot is free again after the last instruction of the register that held it. The registers are
+		// scanned by their first instruction, then by number: counted per instruction, then placed in number order.
+		fill(firstCounts, length, 0);
+		var scanned = 0;
+		for (register in 0...count)
+			if (!pinned[register] && first[register] >= 0) {
+				firstCounts[first[register]]++;
+				scanned++;
+			}
+		var placed = 0;
+		for (index in 0...length) {
+			var registers = firstCounts[index];
+			firstCounts[index] = placed;
+			placed += registers;
+		}
+		fill(order, scanned, 0);
 		for (register in 0...count)
 			if (!pinned[register] && first[register] >= 0)
-				order.push(register);
-		order.sort(byFirst);
+				order[firstCounts[first[register]]++] = register;
 		fill(mapping, count, -1);
 		var types = this.types;
 		types.truncate(0);

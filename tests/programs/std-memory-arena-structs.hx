@@ -223,8 +223,10 @@ function slices():Int {
 	var floats = arena.alloc<Float32>(3);
 	var quarter:Float32 = 0.25;
 	flags.set(4, true);
-	floats.set(2, quarter);
-	if (!flags.get(4) || flags.get(3) || floats.get(2) != 0.25)
+	// A typed value, and a literal the parameter's `T = Float32` types.
+	floats.set(1, quarter);
+	floats.set(2, 0.25);
+	if (!flags.get(4) || flags.get(3) || floats.get(1) != 0.25 || floats.get(2) != 0.25 || floats.get(0) != 0)
 		return 39;
 	var nothing = arena.alloc<Empty>(4);
 	nothing.set(3, new Empty());

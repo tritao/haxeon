@@ -360,6 +360,7 @@ class IrEscapeSroa extends IrFunctionPass {
  * Escape classification is O(instructions) per round via value-indexed tables.
  */
 @:allow(compiler.ir.passes.scalars.IrEscapeSroa)
+@:allow(compiler.ir.passes.scalars.IrFreshArgumentClones)
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
 @:nullSafety(Strict)
 class IrBodyEscapeSroa {
@@ -2177,6 +2178,25 @@ class IrBodyEscapeSroa {
 			depth++;
 		}
 		return true;
+	}
+
+	/** Whether an object of class `name` is one this pass takes apart: what `collectFields` accepts. */
+	static function replaceableClass(name:String, objects:IrObjectTable):Bool {
+		var current = objects.get(name), depth = 0;
+		if (current == null || current.isValue)
+			return false;
+		while (current != null) {
+			if (depth++ >= 64)
+				return false;
+			for (field in current.fields)
+				if (!supportedFieldType(field.type, objects))
+					return false;
+			var baseName = current.base;
+			if (baseName == null)
+				return true;
+			current = objects.get(baseName);
+		}
+		return false;
 	}
 
 	static function supportedFieldType(declared:IrType, objects:IrObjectTable):Bool {

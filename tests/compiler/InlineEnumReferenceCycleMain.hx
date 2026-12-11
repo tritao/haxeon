@@ -48,7 +48,8 @@ function main():Int return 42;
 	}
 
 	static function check(target:BackendTarget, inlineEnabled:Bool):Void {
-		var program = Frontend.compile(source);
+		// Typed for the target it lowers to: the standard library has a form for each (`std.thread.Mutex` has no natives on Wasm).
+		var program = Frontend.compile(source, target == HashLink ? "hl" : target == Wasm32 ? "wasm32" : "wasm-gc");
 		var laneTarget:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget = target == HashLink
 			? HashLink : target
 			== Wasm32 ? Wasm32 : WasmGc;

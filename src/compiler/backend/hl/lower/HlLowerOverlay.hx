@@ -64,7 +64,8 @@ class HlWorkerFactLog {
 }
 
 /**
- * Per-worker append-only flat buffer recording every `HlSymbolRequest` made during parallel relocatable lowering.
+ * Per-worker append-only flat buffer recording the `HlSymbolRequest`s made during parallel relocatable lowering (a function's
+ * repeated type requests once: `typesLogged`).
  * Indices returned by `HlLowerOverlay` may be temporary local indices (`>= base*`) and are remapped during Phase 3
  * replay (`HlLowerMerger.replayRequests`) after the function's symbol log is merged into `HlSymbolTable`.
  */
@@ -103,6 +104,16 @@ class HlWorkerRequestLog {
 	public var typeStart(default, null) = 0;
 	public var layoutStart(default, null) = 0;
 
+	/**
+	 * Per type id, the function that last logged its `TYPE_OF`, and its `REF_TO`, as `functionStamp` numbers it (0: none). Lowering
+	 * asks for a type's index at every register of the type, and the replay keeps only a function's first request of each
+	 * (`HlRequestKeys.recordKey`), so the log keeps only that one. The tables are this worker's and last its lowering.
+	 */
+	final typesLogged:Array<Int> = [];
+
+	final referencesLogged:Array<Int> = [];
+	var functionStamp = 1;
+
 	public function new() {}
 
 	public inline function beginFunction():Void {
@@ -112,6 +123,17 @@ class HlWorkerRequestLog {
 		strStart = strings.length;
 		typeStart = types.length;
 		layoutStart = layouts.length;
+		functionStamp++;
+	}
+
+	/** Whether the function being lowered has not logged `typeId` in `logged` yet, marking it logged. */
+	function firstInFunction(logged:Array<Int>, typeId:Int):Bool {
+		while (logged.length <= typeId)
+			logged.push(0);
+		if (logged[typeId] == functionStamp)
+			return false;
+		logged[typeId] = functionStamp;
+		return true;
 	}
 
 	public inline function recordConstInt(value:Int, index:Int):Void {
@@ -132,17 +154,19 @@ class HlWorkerRequestLog {
 		ints.push(index);
 	}
 
-	public inline function recordType(typeId:Int, index:Int):Void {
-		ops.push(TYPE_OF);
-		ints.push(typeId);
-		ints.push(index);
-	}
+	public inline function recordType(typeId:Int, index:Int):Void
+		if (firstInFunction(typesLogged, typeId)) {
+			ops.push(TYPE_OF);
+			ints.push(typeId);
+			ints.push(index);
+		}
 
-	public inline function recordRefTo(typeId:Int, index:Int):Void {
-		ops.push(REF_TO);
-		ints.push(typeId);
-		ints.push(index);
-	}
+	public inline function recordRefTo(typeId:Int, index:Int):Void
+		if (firstInFunction(referencesLogged, typeId)) {
+			ops.push(REF_TO);
+			ints.push(typeId);
+			ints.push(index);
+		}
 
 	public inline function recordRuntimeHeader(kind:HlRuntimeHeader, index:Int):Void {
 		ops.push(RUNTIME_HEADER);

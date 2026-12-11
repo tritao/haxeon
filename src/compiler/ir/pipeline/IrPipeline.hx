@@ -131,6 +131,8 @@ class IrPipeline {
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPreInlineFinalize.STAGE,
 			compiler.ir.passes.cleanup.IrPreInlineFinalize.stage),
 		new IrStage("inliner", inliner),
+		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.STAGE,
+			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).when(prunesBindings),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
 			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage),
 		IrFunctionStages.programStage(compiler.ir.verify.IrVerifyStage.IrVerifyAnswers.SPACE,
@@ -246,6 +248,10 @@ class IrPipeline {
 		return context.laneTarget != null;
 
 	static function closesEnumTags(program:IrProgram, context:IrPipelineContext):Bool
+		return !context.developmentMetadata && !context.livePatching;
+
+	/** Whether escape SRoA prunes the debug bindings of what it removes, so a binding does not keep an allocation. */
+	static function prunesBindings(program:IrProgram, context:IrPipelineContext):Bool
 		return !context.developmentMetadata && !context.livePatching;
 
 	static function inlinesEnumPayloads(program:IrProgram, context:IrPipelineContext):Bool
