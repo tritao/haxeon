@@ -83,6 +83,7 @@ class TestCatalog {
 		"StructurePrinterWarmEditMain",
 		"StructureStorageWarmEditMain",
 		"StructureOpeningsMain",
+		"PostInlineStructureFoldMain",
 		"EnumTextWarmEditMain",
 		"NonNullFieldWarmEditMain",
 		"StructuralWarmEditMain",
