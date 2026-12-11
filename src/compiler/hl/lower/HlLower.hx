@@ -82,6 +82,7 @@ class HlLower {
 	static final EMPTY_IR_TYPES:Array<IrType> = [];
 	static inline final PARALLEL_MIN_FUNCTIONS = 64;
 	static inline final PARALLEL_RELOCATABLE_MIN_FUNCTIONS = 512;
+	static inline final PARALLEL_RELOCATE_MIN_FUNCTIONS = 64;
 	static final SKIPPED_FUNCTION = HlFunction.ofBody(0, 0, [], HlBody.EMPTY, null, []);
 	static final SKIPPED_LOWERED = new compiler.hl.incremental.HlLoweredFunction("", null, SKIPPED_FUNCTION, [], []);
 
@@ -1357,12 +1358,14 @@ class HlLower {
 	/**
 	 * Three-phase parallel lowering for relocatable (compile-server / `--check-reuse`) builds:
 	 * - Phase 1 (serial, read-only on `symbols`): classifies every function as skipped (`activePlan`), cached (`memos`),
-	 *   or cache-miss. When misses `< PARALLEL_MIN_FUNCTIONS`, finishes inline serially with zero worker overhead.
+	 *   or cache-miss. When misses `< PARALLEL_RELOCATABLE_MIN_FUNCTIONS`, lowers misses inline serially with zero worker overhead.
 	 * - Phase 2 (parallel): each worker lowers its assigned misses into its own `HlLowerOverlay`, `HlWorkerRequestLog`,
 	 *   and (when `memos != null`) `HlWorkerFactLog`, leaving shared `symbols`, `requestKeys`, and `view` untouched.
-	 * - Phase 3 (serial, ascending program order): interleaves skipped entries, cache hits (`HlLink.relocate`), and
+	 * - Phase 3a (serial, ascending program order): interleaves skipped entries, cache hits (`HlLink.resolve`), and
 	 *   parallel-lowered misses (`merger.merge` + `merger.replayRequests` + fact replay) in exact program order so
 	 *   symbol tables, `HlRelocations`, and `.hl` output are 100% byte-identical to single-threaded lowering.
+	 * - Phase 3b (parallel when `pendingPositions.length >= PARALLEL_RELOCATE_MIN_FUNCTIONS` and `threads > 1`):
+	 *   runs pure read-only `HlLink.fillAnswered` across workers with thread-local `HlRemap`s for all moved cache hits.
 	 */
 	function lowerFunctionsRelocatableParallel(program:IrProgram, threads:Int,
 			memos:Null<compiler.hl.incremental.HlFunctionQueries>,
@@ -1397,6 +1400,9 @@ class HlLower {
 
 		var missCount = missPositions.length;
 		var retyped = false;
+		var pendingPositions:Array<Int> = [];
+		var pendingSlots:Array<Int> = [];
+		var pendingSame:Array<Bool> = [];
 		if (missCount < PARALLEL_RELOCATABLE_MIN_FUNCTIONS) {
 			for (position in 0...count) {
 				var slot = cachedSlots[position];
@@ -1411,8 +1417,8 @@ class HlLower {
 				var fn = functions[position];
 				var entry = cachedEntries[position];
 				if (entry != null && memos != null) {
-					if (applyCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
-						changed, relocated, relocatedTypes, relocatedMoves))
+					if (resolveCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
+						changed, relocated, relocatedTypes, relocatedMoves, pendingPositions, pendingSlots, pendingSame))
 						retyped = true;
 					else if (code.functions.length == position) {
 						if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
@@ -1425,6 +1431,10 @@ class HlLower {
 					relocatedTypes, relocatedMoves))
 					retyped = true;
 			}
+			if (memos != null && pendingPositions.length > 0)
+				if (finishPendingRelocates(functions, threads, memos, current, serial, extendedSerial, changed,
+					relocated, relocatedTypes, relocatedMoves, pendingPositions, pendingSlots, pendingSame))
+					retyped = true;
 			return retyped;
 		}
 
@@ -1517,7 +1527,7 @@ class HlLower {
 				}
 			}, 32);
 
-		// Phase 3: serial deterministic commit in ascending program order.
+		// Phase 3a: serial deterministic commit & request resolution in ascending program order.
 		var merger = new HlLowerMerger(symbols, baseInts, baseFloats, baseStrings, baseTypes, baseGlobals);
 		var nextMiss = 0;
 		for (position in 0...count) {
@@ -1584,8 +1594,8 @@ class HlLower {
 			} else {
 				var entry = cachedEntries[position];
 				if (entry != null && memos != null) {
-					if (applyCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
-						changed, relocated, relocatedTypes, relocatedMoves))
+					if (resolveCachedRelocatableHit(position, fn, slot, entry, memos, current, serial, extendedSerial,
+						changed, relocated, relocatedTypes, relocatedMoves, pendingPositions, pendingSlots, pendingSame))
 						retyped = true;
 					else if (code.functions.length == position) {
 						if (lowerRelocatableMissSerial(position, fn, slot, memos, serial, extendedSerial, changed,
@@ -1597,50 +1607,171 @@ class HlLower {
 					retyped = true;
 			}
 		}
+
+		// Phase 3b: parallel read-only relocation verification (`HlLink.fillAnswered`) for moved cache hits.
+		if (memos != null && pendingPositions.length > 0)
+			if (finishPendingRelocates(functions, threads, memos, current, serial, extendedSerial, changed, relocated,
+				relocatedTypes, relocatedMoves, pendingPositions, pendingSlots, pendingSame))
+				retyped = true;
 		return retyped;
 	}
 
 	/**
-	 * Attempts to reuse a cached relocatable lowering `entry` at `position`. Pushes into `code.functions`/`relocated`
-	 * when valid (not `STALE`), returning whether `retyped` became true. Leaves `code.functions.length == position`
-	 * when `STALE` so the caller falls through to lowering `fn`.
+	 * Phase 3a helper for a cached relocatable hit at `position`: resolves `entry.keys` against `current` in
+	 * deterministic program order. Commits `same && !checkingLinks` and `STAYS` hits immediately, defers `MOVES`
+	 * hits to Phase 3b (`pendingPositions`), and leaves `code.functions.length == position` on `STALE` so the caller
+	 * falls through to lowering `fn` at `position`. Returns whether `retyped` became true.
 	 */
-	function applyCachedRelocatableHit(position:Int, fn:IrFunction, slot:Int,
+	function resolveCachedRelocatableHit(position:Int, fn:IrFunction, slot:Int,
 			entry:compiler.hl.incremental.HlLoweredFunction, memos:compiler.hl.incremental.HlFunctionQueries,
 			current:compiler.hl.incremental.HlRequestAnswers, serial:Int, extendedSerial:Int,
 			changed:Null<Array<Int>>, relocated:Array<compiler.hl.incremental.HlLoweredFunction>,
-			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
-		var relocation:Int,
-			type:Int,
-			same = extendedSerial != 0 && memos.relocatedInto(slot, extendedSerial),
-			sameRelocation = same ? (memos.relocatedMoves(slot)
-				? compiler.hl.incremental.HlLink.MOVES : compiler.hl.incremental.HlLink.STAYS) : 0;
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>, pendingPositions:Array<Int>,
+			pendingSlots:Array<Int>, pendingSame:Array<Bool>):Bool {
+		var same = extendedSerial != 0 && memos.relocatedInto(slot, extendedSerial);
 		if (same && !checkingLinks) {
-			relocation = sameRelocation;
-			type = memos.relocatedType(slot);
-		} else {
-			relocation = compiler.hl.incremental.HlLink.relocate(entry, current, remap);
-			type = relocation == compiler.hl.incremental.HlLink.MOVES
-				? remap.get(compiler.hl.incremental.HlRequestKeys.TYPES, entry.fn.type) : entry.fn.type;
-			if (same && (relocation != sameRelocation || type != memos.relocatedType(slot)))
-				throw new InternalError('--check-reuse: ${fn.name} relocates otherwise than in the tables this build extends');
-		}
-		if (relocation == compiler.hl.incremental.HlLink.STALE)
+			var moves = memos.relocatedMoves(slot), type = memos.relocatedType(slot);
+			memos.relocated(slot, serial, type, moves);
+			code.functions.push(entry.fn);
+			relocated.push(entry);
+			relocatedTypes.push(type);
+			relocatedMoves.push(moves);
+			reusedFunctions++;
+			if (moves)
+				movedFunctions++;
 			return false;
-		var moves = relocation == compiler.hl.incremental.HlLink.MOVES, retyped = false;
+		}
+		var status = compiler.hl.incremental.HlLink.resolve(entry, current);
+		if (status == compiler.hl.incremental.HlLink.STALE) {
+			if (same)
+				throw new InternalError('--check-reuse: ${fn.name} relocates otherwise than in the tables this build extends');
+			return false;
+		}
+		var retyped = false;
 		if (!same && changed != null) {
 			changed.push(position);
 			retyped = true;
 		}
-		memos.relocated(slot, serial, type, moves);
+		if (status == compiler.hl.incremental.HlLink.STAYS) {
+			var type = entry.fn.type;
+			if (same && (memos.relocatedMoves(slot) || type != memos.relocatedType(slot)))
+				throw new InternalError('--check-reuse: ${fn.name} relocates otherwise than in the tables this build extends');
+			memos.relocated(slot, serial, type, false);
+			code.functions.push(entry.fn);
+			relocated.push(entry);
+			relocatedTypes.push(type);
+			relocatedMoves.push(false);
+			reusedFunctions++;
+			return retyped;
+		}
+		// `MOVES`: defer pure `HlLink.fillAnswered` + remapped type lookup to Phase 3b.
 		code.functions.push(entry.fn);
 		relocated.push(entry);
-		relocatedTypes.push(type);
-		relocatedMoves.push(moves);
-		reusedFunctions++;
-		if (moves)
-			movedFunctions++;
+		relocatedTypes.push(-1);
+		relocatedMoves.push(true);
+		pendingPositions.push(position);
+		pendingSlots.push(slot);
+		pendingSame.push(same);
 		return retyped;
+	}
+
+	/**
+	 * Phase 3b: runs pure read-only `HlLink.fillAnswered` for all deferred `MOVES` hits (in parallel when
+	 * `pendingPositions.length >= PARALLEL_RELOCATE_MIN_FUNCTIONS && threads > 1`, else serially inline), records
+	 * relocated types into `relocatedTypes`/`memos`, and re-lowers any rare index-sharing conflict.
+	 */
+	function finishPendingRelocates(functions:Array<IrFunction>, threads:Int,
+			memos:compiler.hl.incremental.HlFunctionQueries, current:compiler.hl.incremental.HlRequestAnswers,
+			serial:Int, extendedSerial:Int, changed:Null<Array<Int>>,
+			relocated:Array<compiler.hl.incremental.HlLoweredFunction>, relocatedTypes:Array<Int>,
+			relocatedMoves:Array<Bool>, pendingPositions:Array<Int>, pendingSlots:Array<Int>,
+			pendingSame:Array<Bool>):Bool {
+		var pendingCount = pendingPositions.length;
+		if (pendingCount >= PARALLEL_RELOCATE_MIN_FUNCTIONS && threads > 1) {
+			Parallel.forEachWith(pendingCount, threads, () -> new compiler.hl.incremental.HlSymbolRequest.HlRemap(),
+				(idx, workerRemap) -> {
+					var pos = pendingPositions[idx];
+					var entry = relocated[pos];
+					if (compiler.hl.incremental.HlLink.fillAnswered(entry, current, workerRemap))
+						relocatedTypes[pos] = workerRemap.get(compiler.hl.incremental.HlRequestKeys.TYPES, entry.fn.type);
+					else
+						relocatedTypes[pos] = -2;
+				}, 64);
+		} else {
+			for (idx in 0...pendingCount) {
+				var pos = pendingPositions[idx];
+				var entry = relocated[pos];
+				if (compiler.hl.incremental.HlLink.fillAnswered(entry, current, remap))
+					relocatedTypes[pos] = remap.get(compiler.hl.incremental.HlRequestKeys.TYPES, entry.fn.type);
+				else
+					relocatedTypes[pos] = -2;
+			}
+		}
+		var retyped = false;
+		for (idx in 0...pendingCount) {
+			var pos = pendingPositions[idx], slot = pendingSlots[idx], same = pendingSame[idx];
+			var type = relocatedTypes[pos];
+			if (type == -2) {
+				if (same)
+					throw new InternalError('--check-reuse: ${functions[pos].name} relocates otherwise than in the tables this build extends');
+				if (relowerConflictedHit(pos, functions[pos], slot, memos, serial, extendedSerial, changed, relocated,
+					relocatedTypes, relocatedMoves))
+					retyped = true;
+				continue;
+			}
+			if (same && (!memos.relocatedMoves(slot) || type != memos.relocatedType(slot)))
+				throw new InternalError('--check-reuse: ${functions[pos].name} relocates otherwise than in the tables this build extends');
+			memos.relocated(slot, serial, type, true);
+			reusedFunctions++;
+			movedFunctions++;
+		}
+		return retyped;
+	}
+
+	/** Re-lowers a rare cache hit whose `HlLink.fillAnswered` detected a shared-index conflict, replacing slot `position`. */
+	function relowerConflictedHit(position:Int, fn:IrFunction, slot:Int,
+			memos:compiler.hl.incremental.HlFunctionQueries, serial:Int, extendedSerial:Int,
+			changed:Null<Array<Int>>, relocated:Array<compiler.hl.incremental.HlLoweredFunction>,
+			relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>):Bool {
+		try {
+			recordedKeys = [];
+			recordedAnswers = [];
+			requestKeys.startFunction();
+			memos.lowered.begin(memos.database, slot);
+			view.beginFunction();
+			var own = fn.encodedBody(), source = loweringBody(fn), lowered = lowerFunction(source);
+			var sole = consumed;
+			if (sole != null && sole.get(own) == true) {
+				this.body = null;
+				if (source != own)
+					source.release();
+				own.release();
+			}
+			var keys = recordedKeys;
+			if (keys == null)
+				throw new InternalError("HashLink lowering: a function's requests were not recorded");
+			var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys, recordedAnswers);
+			view.endFunction();
+			recordedKeys = null;
+			if (checkingLinks)
+				verifyAnswers(entry);
+			memos.keepLowered(slot, entry);
+			var retyped = false;
+			if (changed != null
+				&& (!memos.relocatedInto(slot, extendedSerial) || memos.relocatedType(slot) != lowered.type))
+				retyped = true;
+			memos.relocated(slot, serial, lowered.type, false);
+			relocated[position] = entry;
+			relocatedTypes[position] = lowered.type;
+			relocatedMoves[position] = false;
+			code.functions[position] = lowered;
+			return retyped;
+		} catch (error:InternalError) {
+			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
+				error.span, error);
+		} catch (missing:HlMissingEntity) {
+			throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${missing.message}');
+		}
 	}
 
 	/** Lowers a single relocatable cache-miss function serially, returning whether `retyped` became true. */

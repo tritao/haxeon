@@ -32,9 +32,17 @@ class HlRequestAnswers {
 		values = continued == null ? [] : continued.values.copy();
 	}
 
-	public function answer(key:Int):Int {
+	public inline function answer(key:Int):Int {
 		if (key < answered.length && answered[key])
 			return values[key];
+		return answerSlow(key);
+	}
+
+	/** Returns the already-computed answer for `key` without mutating state (safe for concurrent read-only workers). */
+	public inline function answeredValue(key:Int):Int
+		return values[key];
+
+	function answerSlow(key:Int):Int {
 		var value = ask(keys.request(key));
 		if (key >= answered.length) {
 			answered.resize(keys.count);

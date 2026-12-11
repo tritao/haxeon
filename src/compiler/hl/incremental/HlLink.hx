@@ -23,11 +23,11 @@ class HlLink {
 	public static inline final MOVES = 1;
 
 	/**
-	 * Whether `lowered`, kept as the build that lowered it made it (its facts held), holds in this build's tables: every request
-	 * but the ones that index a table has the answer it had. Asks every request, so this build's tables hold what the function
-	 * names; `STALE`, `STAYS`, or `MOVES` with `remap` filled.
+	 * Resolves every request of `lowered` against `answers` in deterministic order without building `remap`: returns
+	 * `STALE` on the first non-relocatable mismatch, `STAYS` when every answer matches, or `MOVES` when every key is
+	 * answered in `answers` and at least one relocatable index moved (`fillAnswered` can then run read-only in parallel).
 	 */
-	public static function relocate(lowered:HlLoweredFunction, answers:HlRequestAnswers, remap:HlRemap):Int {
+	public static function resolve(lowered:HlLoweredFunction, answers:HlRequestAnswers):Int {
 		var keys = lowered.keys, recorded = lowered.answers, requests = answers.keys, moved = false;
 		for (index in 0...keys.length) {
 			var key = keys[index], answer = answers.answer(key), before = recorded[index];
@@ -37,7 +37,32 @@ class HlLink {
 				moved = true;
 			}
 		}
-		return !moved ? STAYS : fill(lowered, answers, remap) == null ? MOVES : STALE;
+		return moved ? MOVES : STAYS;
+	}
+
+	/**
+	 * Fills `remap` from already-resolved `answers` (read-only on `answers` and `answers.keys`, safe for parallel
+	 * workers with thread-local `remap`); returns false when two requests that shared an index before now differ.
+	 */
+	public static function fillAnswered(lowered:HlLoweredFunction, answers:HlRequestAnswers, remap:HlRemap):Bool {
+		var keys = lowered.keys, recorded = lowered.answers, requests = answers.keys;
+		remap.start();
+		for (index in 0...keys.length) {
+			var key = keys[index], table = requests.table(key), before = recorded[index];
+			if (table != HlRequestKeys.CHECK && before >= 0 && !remap.note(table, before, answers.answeredValue(key)))
+				return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Whether `lowered`, kept as the build that lowered it made it (its facts held), holds in this build's tables: every request
+	 * but the ones that index a table has the answer it had. Asks every request, so this build's tables hold what the function
+	 * names; `STALE`, `STAYS`, or `MOVES` with `remap` filled.
+	 */
+	public static function relocate(lowered:HlLoweredFunction, answers:HlRequestAnswers, remap:HlRemap):Int {
+		var status = resolve(lowered, answers);
+		return status != MOVES ? status : fillAnswered(lowered, answers, remap) ? MOVES : STALE;
 	}
 
 	/**
