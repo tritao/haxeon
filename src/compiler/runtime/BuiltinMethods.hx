@@ -28,7 +28,8 @@ class BuiltinMethods {
 				"repeat", "lines", "startIndex", "endIndex", "indexAfter", "indexBefore", "codePointAt", "find",
 				"contains",
 				"findLast",
-				"slice", "byteLength", "codePointCount", "codePoints", "utf8Bytes", "utf16Units", "indices",
+				"slice", "byteLength", "codePointCount", "codePoints", "utf8Bytes", "writeUtf8", "utf16Units",
+				"indices",
 				"graphemes",
 				"toLowerCase", "toUpperCase", "charAt", "charCodeAt", "indexOf", "lastIndexOf", "substr", "substring",
 				"split"

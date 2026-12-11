@@ -122,9 +122,47 @@ function spans(arena:NativeArena):Int {
 	if (counted.read(2) != 33 || counted.reads != 1 || counted.at(3).load() != 44 || counted.slice(1, 1).get(0) != 22
 		|| last(counted) != 44 || !outOfBounds(() -> counted.read(4)))
 		return 13;
+	var written = new Span(ints, 4, RawPtr.nullPtr());
+	written.set(0, 5);
+	written.slice(2, 2).set(1, -6);
+	if (written.get(0) != 5 || ints.offset(3).load() != -6 || !outOfBounds(() -> written.set(4, 0))
+		|| !outOfBounds(() -> written.set(-1, 0)) || !outOfBounds(() -> written.slice(0, 2).set(2, 0)))
+		return 16;
+	var floatsWritten = new Span(floats, 2, RawPtr.nullPtr());
+	floatsWritten.set(1, 3.5);
+	new Span(singles, 2, RawPtr.nullPtr()).set(0, 0.5);
+	if (floatsWritten.get(1) != 3.5 || singles.offset(0).load() != 0.5)
+		return 17;
 	var none:Null<Span<Int32>> = null;
 	if (!nullAccess(() -> none.get(0)))
 		return 14;
+	return 0;
+}
+
+/** The bytes `span` holds before `count`, as two hexadecimal digits each. */
+function hex(span:Span<UInt8>, count:Int):String {
+	var digits = "";
+	for (index in 0...count)
+		digits += StringTools.hex(span.get(index), 2);
+	return digits;
+}
+
+/** UTF-8 written into byte spans: each width of code point, exactly full, too short, and empty. */
+function utf8(arena:NativeArena):Int {
+	var buffer = new Span<UInt8>(arena.alloc(16), 16, RawPtr.nullPtr());
+	var text = "a\u00E9\u20AC\u{1F600}";
+	if (text.writeUtf8(buffer) != 10 || text.byteLength() != 10 || hex(buffer, 10) != "61C3A9E282ACF09F9880")
+		return 30;
+	var exact = buffer.slice(4, 4);
+	if ("\u{1F600}".writeUtf8(exact) != 4 || hex(exact, 4) != "F09F9880")
+		return 31;
+	if ("\u00E9".writeUtf8(buffer, 14) != 2 || hex(buffer.slice(14, 2), 2) != "C3A9")
+		return 32;
+	if (!outOfBounds(() -> "\u{1F600}".writeUtf8(buffer.slice(0, 3))) || !outOfBounds(() -> "abc".writeUtf8(buffer, 14))
+		|| !outOfBounds(() -> "a".writeUtf8(buffer, -1)) || !outOfBounds(() -> "".writeUtf8(buffer, 17)))
+		return 33;
+	if ("".writeUtf8(buffer.slice(0, 0)) != 0 || "".writeUtf8(buffer, 16) != 0)
+		return 34;
 	return 0;
 }
 
@@ -158,6 +196,8 @@ function main():Int {
 	var failed = spans(arena);
 	if (failed == 0)
 		failed = nativeSpans(arena);
+	if (failed == 0)
+		failed = utf8(arena);
 	arena.dispose();
 	return failed == 0 ? 42 : failed;
 }
