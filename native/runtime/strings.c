@@ -1,5 +1,6 @@
 #define HL_GC_WRITE_FAMILY "runtime/strings"
 #include "runtime.h"
+#include "../include/rapidhash/rapidhash.h"
 
 /* The storage and its conversions. Every other file of the runtime reaches a String's text through these. */
 
@@ -345,6 +346,24 @@ HL_PRIM bool HL_NAME(__string_equal)( vstring *left, vstring *right ) {
 	return realtime_ustr_equal(left->bytes, right->bytes, left->length);
 }
 DEFINE_PRIM(_BOOL,__string_equal,_STRING _STRING);
+
+/*
+	The hash of a String's text, kept in the String (vstring.hash) once computed: what HashLink's string maps compute and keep
+	(hl_hshash in std/maps.c), so a String shared by a map of each kind is hashed once and both read the same value. 0 is
+	"not computed yet", so a text whose hash is 0 keeps 1. A String type without the field (stock Haxe) hashes every time.
+*/
+HL_PRIM int HL_NAME(__string_hash)( vstring *value ) {
+	if( value == NULL ) return 0;
+	bool keeps = value->t == hl_string_type && hl_string_hashes();
+	if( keeps && value->hash != 0 ) return value->hash;
+	uint64_t wide = value->length < 0 ? 0 : rapidhash(value->bytes,(size_t)value->length * sizeof(uchar));
+	unsigned hash = (unsigned)(wide ^ (wide >> 32));
+	if( !keeps ) return (int)hash;
+	if( hash == 0u ) hash = 1u;
+	value->hash = (int)hash;
+	return (int)hash;
+}
+DEFINE_PRIM(_I32,__string_hash,_STRING);
 
 static int realtime_string_find( vstring *value, vstring *needle, int start ) {
 	int value_length = realtime_string_length(value);

@@ -152,6 +152,17 @@ class WasmGcStrings {
 				throw new InternalError("Invalid Wasm GC string equality signature");
 			return bytesEqual(outputLocal, argumentLocals[0], argumentLocals[1]);
 		}
+		if (name == "__string_hash") {
+			if ((switch (output.type) {
+				case I32: false;
+				default: true;
+			}) || arguments.length != 1 || argumentLocals.length != 1 || (switch (arguments[0].type) {
+				case Bytes: false;
+				default: true;
+			}))
+				throw new InternalError("Invalid Wasm GC string hash signature");
+			return bytesHash(outputLocal, argumentLocals[0]);
+		}
 		if (name == "__int64_to_string") {
 			if ((switch (output.type) {
 				case Bytes: false;
@@ -1813,6 +1824,60 @@ class WasmGcStrings {
 			LocalSet(destination)
 		]);
 		return body;
+	}
+
+	/** `__string_hash`: FNV-1a over the text's UTF-8 bytes, 0 for null. */
+	function bytesHash(output:Int, text:Int):Array<WasmInstruction> {
+		var data = representation.allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)})),
+			start = representation.allocateLocal(I32),
+			length = representation.allocateLocal(I32),
+			index = representation.allocateLocal(I32);
+		return [
+			I32Const(0),
+			LocalSet(output),
+			LocalGet(text),
+			RefIsNull,
+			I32Eqz,
+			If(null),
+			I32Const(-2128831035),
+			LocalSet(output),
+			LocalGet(text),
+			StructGet(plan.bytesTypeIndex, 0),
+			LocalSet(data),
+			LocalGet(text),
+			StructGet(plan.bytesTypeIndex, 1),
+			LocalSet(start),
+			LocalGet(text),
+			StructGet(plan.bytesTypeIndex, 2),
+			LocalSet(length),
+			I32Const(0),
+			LocalSet(index),
+			Block(null),
+			Loop(null),
+			LocalGet(index),
+			LocalGet(length),
+			I32LtS,
+			I32Eqz,
+			BrIf(1),
+			LocalGet(output),
+			LocalGet(data),
+			LocalGet(start),
+			LocalGet(index),
+			I32Add,
+			ArrayGetUnsigned(plan.byteArrayTypeIndex),
+			I32Xor,
+			I32Const(16777619),
+			I32Mul,
+			LocalSet(output),
+			LocalGet(index),
+			I32Const(1),
+			I32Add,
+			LocalSet(index),
+			Br(0),
+			End,
+			End,
+			End
+		];
 	}
 
 	function bytesEqual(output:Int, leftLocal:Int, rightLocal:Int):Array<WasmInstruction> {

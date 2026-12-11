@@ -1110,6 +1110,10 @@ class HlcFunctionLower {
 				// The field read in place, as the bytecode reads it.
 				nullCheck(row, body.operand(row, 0), "length");
 				assign(row, '((vstring*)${v(body.operand(row, 0))})->length', module.i32);
+			case StringHash:
+				// The hash the String keeps, else the runtime's, which computes and keeps it.
+				var value = valueOrNull(body.operand(row, 0)), slow = callOf(row, module.requireSlot(name));
+				line('{ vstring *s = (vstring*)$value; ${v(output)} = s && s->hash ? s->hash : $slow; }');
 			case ReferenceIdentity:
 				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
 			case ObjectClassId:
@@ -1151,7 +1155,7 @@ class HlcFunctionLower {
 				// When a read follows, it checks the same element the same way.
 				if (!HlLoweringDecisions.scalarReadFollows(body, row))
 					lowerPlainCall(row, name);
-			case Plain:
+			case Plain, StringEqual:
 				if (!lowerDirectBytesCall(row, base) && !lowerDirectRuntimeCall(row, base))
 					lowerPlainCall(row, name);
 		}

@@ -2269,7 +2269,8 @@ class HlLower {
 			var relocation = compiler.backend.hl.incremental.HlLink.relocate(entry, current, remap);
 			if (relocation != compiler.backend.hl.incremental.HlLink.STALE) {
 				var moves = relocation == compiler.backend.hl.incremental.HlLink.MOVES,
-					type = moves ? remap.get(compiler.backend.hl.incremental.HlRequestKeys.TYPES, entry.fn.type) : entry.fn.type;
+					type = moves ? remap.get(compiler.backend.hl.incremental.HlRequestKeys.TYPES,
+						entry.fn.type) : entry.fn.type;
 				if (changed != null) {
 					changed.push(position);
 					retyped = true;
@@ -3365,6 +3366,33 @@ class HlLower {
 				if (!nonNull.has(row))
 					instructions.emit(HlOp.NullCheck, header);
 				instructions.emit(HlOp.FieldGet, defineRegister(output, registers, registerTypes), header, 1);
+			case StringEqual:
+				// Equal Strings are often one object (a map key looked up with the String it was stored with): compare the
+				// pointers before the call.
+				var pointers = identityPointers(row, instructions, registers, registerTypes),
+					result = defineRegister(output, registers, registerTypes),
+					done = freshLabel();
+				instructions.emit(HlOp.LoadBool, result, 1);
+				instructions.emit(HlOp.JumpEqual, pointers[0], pointers[1], done);
+				instructions.emit(HlOp.Call2, result, requireFunction(functionName),
+					requireRegister(body.operand(row, 0), registers), requireRegister(body.operand(row, 1), registers));
+				instructions.emit(HlOp.Label, done);
+			case StringHash:
+				// The hash the string keeps (`HlSymbolTable.internStringObject`), read in place; when it has none yet, or for null,
+				// the runtime's, which computes and keeps it.
+				var value = requireRegister(body.operand(row, 0), registers),
+					result = defineRegister(output, registers, registerTypes),
+					header = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
+					slow = freshLabel(),
+					done = freshLabel();
+				instructions.emit(HlOp.JumpNull, value, slow);
+				instructions.emit(HlOp.UnsafeCast, header, value);
+				instructions.emit(HlOp.FieldGet, result, header,
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_HASH_FIELD);
+				instructions.emit(HlOp.JumpNotEqual, result, constantRegister(0, instructions, registerTypes), done);
+				instructions.emit(HlOp.Label, slow);
+				instructions.emit(HlOp.Call1, result, requireFunction(functionName), value);
+				instructions.emit(HlOp.Label, done);
 			case ReferenceIdentity:
 				var pointers = identityPointers(row, instructions, registers, registerTypes);
 				lowerEqualityBool(pointers[0], pointers[1], output, instructions, registers, registerTypes);

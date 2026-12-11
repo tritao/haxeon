@@ -43,6 +43,12 @@ enum HlCallKind {
 	/** `IrReceiverCheck.STRING_LENGTH`: the string's length field, read after a null check unless proved non-null. */
 	StringLength;
 
+	/** `__string_equal`: true for the same String object without the runtime's call, else the runtime's comparison. */
+	StringEqual;
+
+	/** `__string_hash`: the hash the string keeps, else the runtime's, which computes and keeps it. */
+	StringHash;
+
 	/** `IrReferenceIdentity`: whether two references are the same object. */
 	ReferenceIdentity;
 
@@ -166,6 +172,8 @@ class HlLoweringDecisions {
 		return switch name {
 			case compiler.ir.names.IrReceiverCheck.NAME: ReceiverCheck;
 			case compiler.ir.names.IrReceiverCheck.STRING_LENGTH: StringLength;
+			case "__string_equal": StringEqual;
+			case "__string_hash": StringHash;
 			case compiler.ir.names.IrReferenceIdentity.NAME: ReferenceIdentity;
 			case compiler.ir.analysis.IrExactTypeFacts.TEST: ExactTypeTest;
 			case compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID: ObjectClassId;

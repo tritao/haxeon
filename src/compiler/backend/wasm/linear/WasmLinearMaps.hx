@@ -170,45 +170,12 @@ class WasmLinearMaps {
 			return entryAt(0, entry, entrySize).concat([I32Load(0)]);
 		var compare:Array<WasmInstruction> = stringKey ? [Call(context.runtimeFunction("__string_equal"))] : [I32Eq];
 		return switch helperName {
-			// hash(key): FNV-1a over a String key's UTF-8 bytes (null hashes to 0), a multiplicative mix of an Int key;
-			// then folded, as Wasm GC maps hash
-			case "hash" if (stringKey): add([I32], [I32], 3, [
+			// hash(key): a String key's `__string_hash` (null hashes to 0), a multiplicative mix of an Int key; then folded, as
+			// Wasm GC maps hash
+			case "hash" if (stringKey): add([I32], [I32], 1, [
 				LocalGet(0),
-				I32Eqz,
-				If(null),
-				I32Const(0),
-				Return,
-				End,
-				I32Const(-2128831035),
+				Call(context.runtimeFunction("__string_hash")),
 				LocalSet(1),
-				LocalGet(0),
-				I32Load(WasmLayout.STRING_LENGTH_OFFSET),
-				LocalSet(3),
-				I32Const(0),
-				LocalSet(2),
-				Block(null),
-				Loop(null),
-				LocalGet(2),
-				LocalGet(3),
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(1),
-				LocalGet(0),
-				LocalGet(2),
-				I32Add,
-				I32Load8U(WasmLayout.STRING_DATA_OFFSET),
-				I32Xor,
-				I32Const(16777619),
-				I32Mul,
-				LocalSet(1),
-				LocalGet(2),
-				I32Const(1),
-				I32Add,
-				LocalSet(2),
-				Br(0),
-				End,
-				End,
 				LocalGet(1),
 				LocalGet(1),
 				I32Const(15),

@@ -635,6 +635,13 @@ class IrRuntimeSurface {
 			result: Bool
 		});
 		program.natives.push({
+			name: "__string_hash",
+			library: "haxeon_runtime",
+			symbol: "__string_hash",
+			arguments: [Bytes],
+			result: I32
+		});
+		program.natives.push({
 			name: "__string_index_of",
 			library: "haxeon_runtime",
 			symbol: "__string_index_of",
@@ -1028,6 +1035,7 @@ class IrRuntimeNeeds {
 		if (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_any"))
 			flags |= ANY_ARRAY;
 		if (name == "__string_concat" || name == "__string_length" || name == "__string_equal"
+			|| name == "__string_hash"
 			|| name == "__string_index_of" || name == "__string_char_at"
 			|| name == "__string_char_code_at"
 			|| name == "__string_from_char_code" || name == "__string_substring"

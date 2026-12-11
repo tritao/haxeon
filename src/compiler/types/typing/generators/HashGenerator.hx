@@ -108,10 +108,11 @@ class HashGenerator {
 				session.runtimeDependencyTracker.record(req.origin, StdlibNames.FLOAT_BITS);
 				statements = floatHashStatements(value, span);
 			case TString:
-				statements = stringHashStatements(value, span);
+				statements.push(TReturn(stringHash(value, span), span));
 			case TKeyPath(_, _, _):
 				new AnonymousTypeRegistry(session).register(type);
-				statements = stringHashStatements(new TypedExpression(TField(value, "$key"), TString, span), span);
+				statements.push(TReturn(stringHash(new TypedExpression(TField(value, "$key"), TString, span), span),
+					span));
 			case TAbstract(_, _, representation):
 				var castExpression = new TypedExpression(TCast(value), representation, span);
 				request(session, representation, req.origin, req.span);
@@ -288,25 +289,10 @@ class HashGenerator {
 		];
 	}
 
-	static function stringHashStatements(value:TypedExpression, span:SourceSpan):Array<TypedStatement> {
-		var hashLocal = new TypedLocal("$string-hash");
-		var indexLocal = new TypedLocal("$string-index");
-		var length = new TypedExpression(TStringLength(value), TInt, span),
-			hash = new TypedExpression(TLocal(hashLocal), TInt, span),
-			index = new TypedExpression(TLocal(indexLocal), TInt, span),
-			char = new TypedExpression(TStringCharCodeAt(value, index), TInt, span),
-			nextHash = new TypedExpression(TAdd(new TypedExpression(TMul(hash,
-				new TypedExpression(TIntLiteral(31), TInt, span)), TInt, span), char), TInt,
-				span),
-			nextIndex = new TypedExpression(TAdd(index, new TypedExpression(TIntLiteral(1), TInt, span)), TInt, span);
-		return [
-			TVar(hashLocal, length, span),
-			TVar(indexLocal, new TypedExpression(TIntLiteral(0), TInt, span), span),
-			TWhile(new TypedExpression(TLess(index, length), TBool, span), [
-				TAssign(hashLocal, nextHash, span),
-				TAssign(indexLocal, nextIndex, span)
-			], span),
-			TReturn(hash, span)
-		];
-	}
+	/**
+	 * The hash of a String's text, by the runtime's `__string_hash`: kept in the String once computed where the target's
+	 * Strings have room for it (HashLink), so a key is hashed once however many maps it is looked up in.
+	 */
+	static function stringHash(value:TypedExpression, span:SourceSpan):TypedExpression
+		return new TypedExpression(TCall("__string_hash", [value]), TInt, span);
 }

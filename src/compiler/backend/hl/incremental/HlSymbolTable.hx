@@ -590,6 +590,9 @@ class HlSymbolTable {
 	public static inline final STRING_BYTES_FIELD = 0;
 	public static inline final STRING_LENGTH_FIELD = 1;
 
+	/** The field of a String, and of `BytesHeader`, that keeps its hash (`__string_hash`), 0 until computed. */
+	public static inline final STRING_HASH_FIELD = 2;
+
 	/** Compiler-only references used to access runtime headers with pointer-size-aware HashLink instructions. */
 	public function internReference(type:IrType):Int
 		return internReferenceId(IrTypeIds.id(type));
@@ -758,7 +761,8 @@ class HlSymbolTable {
 		var fields:Array<HlObjectField> = switch kind {
 			case BytesHeader: [
 				{name: internString("data"), type: internType(RawPtr)},
-				{name: internString("length"), type: internType(I32)}
+				{name: internString("length"), type: internType(I32)},
+				{name: internString("hash"), type: internType(I32)}
 			];
 			case ArrayHeader: [
 				{name: internString("elementType"), type: internType(RawPtr)},

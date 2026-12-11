@@ -589,25 +589,38 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   and keeps the hash in the bucket. `haxe.ds.StringMap` and `IntMap` are
   thin classes over it, with `haxe.Constraints.IMap` (no `copy()`: no
   covariant returns in implementations yet). `ObjectMap` implements `IMap`.
-  Measured on HL (4M shuffled `get`s of 20k keys): `IntMap<Int>` takes 58 ms
-  against 74 ms for the C `Map<Int, Int>`, and `StringMap<Int>` takes 198 ms
-  against 98 ms. Neither allocates on `get`. Keys that differ only in high
-  bits went from quadratic to 4 ms.
+  Stage B step 1 is done: a String's `Hashing.hash` is the runtime's
+  `__string_hash`, the hash `maps.c` keeps in the String (HL reads the field
+  in place and calls the runtime only while it is 0; Wasm hashes the UTF-8
+  bytes), and HL compares two Strings' pointers before calling
+  `__string_equal`. Measured on HL (4M shuffled `get`s of 20k keys):
+  `StringMap<Int>` 67 ms against 98 ms for the C `Map<String, Int>` (131
+  against 122 ms when each lookup's String is a copy of the key's text), and
+  `IntMap<Int>` 55-59 ms against 74 ms. Neither allocates on `get`.
   Stage B moves the built-in `Map` onto the same owner:
-  1. Close the String gap first. About 30% of it is `Hashing.hash` walking
-     code units where `maps.c` reads the hash cached in the String
-     (fork 36197c5). Lower `Hashing.hash` on a String to a runtime intrinsic
-     that reads that cache; Wasm linear already has a `hash` helper. The rest
-     is the bucket → key array → String indirection.
   2. `TypingSession.mapOwner` answers `HASH_MAP` for `String`, `Int` and
      nullary-enum keys, so every `Map` lowers through
      `IrMapLowering.lowerSpecialized*`. `Map<String, V>` and `StringMap<V>`
-     can then be one class.
+     can then be one class. Tried (2026-12-11, answering `HASH_MAP` for every
+     hashable key); first fix these:
+     - Generic owners. A shared generic body's `Map<String, T>` is a runtime
+       map whose values are boxed, so the body passes it as a
+       `Map<String, Dynamic>`. Each `HashMap<K, V>` has storage of its own, so
+       that boundary is rejected (E1009 "Generic map boundary"): the
+       self-build fails 36 times, for example `ProgramTypeEnv.hx:417`. Such
+       owners must be specialized for the map's value type, or the boundary
+       needs a boxed view of the map.
+     - `tests/programs/map-unboxed-values.hx`: a map of maps fails IR
+       verification ("Unknown IR definition" in `main`), and only with the
+       whole program.
+     - `tests/programs/generic-owner-map-handles.hx`: an open literal
+       structure as a map's value type is spelled before its unit closes it
+       (`SemanticSignature.spell`).
   3. Delete the runtime map ABI: `RuntimeType.mapName` and the
      `map_string_*`/`map_int_*` names, the scalar and boxed paths of
      `IrMapLowering`, `rejectMapStorageChange`, the interpreter's
-     `InterpStringMap`, `WasmLinearMaps` and the Wasm GC map helpers, and the
-     string/int maps in `maps.c` with their JIT hooks.
+     `InterpStringMap`, `WasmLinearMaps` and the Wasm GC map helpers. The
+     string and int maps in `maps.c` stay for stock Haxe bytecode.
   4. Gates: self-compile time (the compiler is map-heavy), perf-guard, the full
      driver, Wasm parity and AOT.
   `ObjectMap` stays on `hl_obj_map` (HL) and a linear scan (Wasm) until there
