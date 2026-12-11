@@ -86,9 +86,20 @@ class HaxeonBuild {
 		if (converge(checked, sourcesFile, checked) == 0)
 			return 0;
 		Sys.println("note: the checked-in compiler does not reach a fixed point from these sources; seeding with stock Haxe");
+		var stockSeed = path(["out", "bootstrap", "compiler-stock-seed.hl"]);
+		var status = run(haxe(), [
+			"--cwd",
+			root(),
+			"common.hxml",
+			"--hl",
+			stockSeed,
+			"--main",
+			"compiler.tools.HaxeonCompiler"
+		]);
+		if (status != 0)
+			return status;
 		var seed = path(["out", "bootstrap", "compiler-seed.hl"]);
-		var status = run(haxe(), ["--cwd", root(), "common.hxml", "--run",
-			"compiler.tools.HaxeonCompiler"].concat(compilerArguments(seed, sourcesFile)));
+		status = compileWith(stockSeed, seed, sourcesFile);
 		return status != 0 ? status : converge(seed, sourcesFile, checked);
 	}
 
