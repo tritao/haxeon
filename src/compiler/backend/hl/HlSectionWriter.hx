@@ -448,16 +448,43 @@ class HlSectionWriter {
 		for (hash => home in snapshotHomes)
 			snapshotHomes.set(hash, renumbered[home]);
 		ownedFunctions = [for (_ in paths)[]];
-		ownedGlobals = [for (_ in paths)[]];
-		ownedTypes = [for (_ in paths)[]];
 		for (position in 0...functionHomes.length)
 			ownedFunctions[functionHomes[position]].push(position);
+		listOwned();
+	}
+
+	/** Lists the types and globals each section owns from their homes, each list in key order (`orderByKey`). */
+	function listOwned():Void {
+		ownedGlobals = [for (_ in paths)[]];
+		ownedTypes = [for (_ in paths)[]];
 		for (global in 0...globalHomes.length)
 			if (globalHomes[global] >= 0)
 				ownedGlobals[globalHomes[global]].push(global);
 		for (type in 0...typeHomes.length)
 			if (typeHomes[type] >= 0)
 				ownedTypes[typeHomes[type]].push(type);
+		for (owned in ownedTypes)
+			orderByKey(owned, typeKey);
+		for (owned in ownedGlobals)
+			orderByKey(owned, globalKey);
+	}
+
+	/**
+	 * Puts a section's types or globals in the order of their keys. Their indices are the order this module's tables asked for
+	 * them in, which a build that keeps the last one's tables extends at the end where a fresh one starts over: in index order, a
+	 * section would be written otherwise by a warm build than by a fresh one.
+	 */
+	static function orderByKey(owned:Array<Int>, key:Int->String):Void {
+		if (owned.length < 2)
+			return;
+		var keys = [for (entry in owned) key(entry)], order = [for (index in 0...owned.length) index];
+		order.sort((a, b) -> {
+			var left = keys[a], right = keys[b];
+			left < right ? -1 : left > right ? 1 : 0;
+		});
+		var entries = owned.copy();
+		for (index in 0...order.length)
+			owned[index] = entries[order[index]];
 	}
 
 	/** The homes of the types from `from` on, by `section` of the module each belongs to. */
@@ -587,6 +614,9 @@ class HlSectionWriter {
 			for (type in last.types...code.types.length)
 				if (typeHomes[type] >= 0)
 					own(ownedTypes, copied, typeHomes[type], type);
+			for (home in 0...copied.length)
+				if (copied[home])
+					orderByKey(ownedTypes[home], typeKey);
 		}
 		if (code.globals.length > last.globals) {
 			var copied = [for (_ in paths) false];
@@ -594,6 +624,9 @@ class HlSectionWriter {
 			for (global in last.globals...code.globals.length)
 				if (globalHomes[global] >= 0)
 					own(ownedGlobals, copied, globalHomes[global], global);
+			for (home in 0...copied.length)
+				if (copied[home])
+					orderByKey(ownedGlobals[home], globalKey);
 		}
 		var changed = relocations.changed;
 		if (changed != null)
@@ -1065,14 +1098,7 @@ class HlSectionWriter {
 				snapshotHomes.set(snapshot.sourceHash,
 					snapshotSection(snapshot.sourceHash, byHash, section, cache, modules, declarations));
 		}
-		ownedGlobals = [for (_ in paths)[]];
-		ownedTypes = [for (_ in paths)[]];
-		for (global in 0...globalHomes.length)
-			if (globalHomes[global] >= 0)
-				ownedGlobals[globalHomes[global]].push(global);
-		for (type in 0...typeHomes.length)
-			if (typeHomes[type] >= 0)
-				ownedTypes[typeHomes[type]].push(type);
+		listOwned();
 	}
 
 	/** Links function and native indices using manifest `nativeOrder` for clean sections and `written` for dirty ones. */
