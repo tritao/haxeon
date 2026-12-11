@@ -12,7 +12,9 @@ cmake_minimum_required(VERSION 3.24)
 
 get_filename_component(HAXEON_SDK_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
-if(ANDROID)
+# Android's and the web's runners build native packages only, with the SDK's prebuilt host on Android and the app's own native
+# host module on the web (HaxeonWebHost.cmake); neither links the desktop VM.
+if(ANDROID OR EMSCRIPTEN)
   include("${CMAKE_CURRENT_LIST_DIR}/HaxeonApp.cmake")
   return()
 endif()

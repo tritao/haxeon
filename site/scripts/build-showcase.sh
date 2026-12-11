@@ -23,5 +23,6 @@ NATIVEKIT_HAXEON_SKIP_HXI_CHECK=1 cmake --build "$build" --target nativekit_ui_h
 rm -rf "$destination"
 mkdir -p "$destination"
 cp "$build/nativekit_ui_haxeon.html" "$destination/index.html"
-cp "$build"/nativekit_ui_haxeon{.js,.wasm,_guest.wasm} "$build/haxeon-host.js" "$destination/"
+cp "$build/nativekit_ui_haxeon_guest.wasm" "$build/haxeon-host.js" "$destination/"
+cp -R "$build/host" "$destination/"
 cp -R "$build/assets" "$destination/"

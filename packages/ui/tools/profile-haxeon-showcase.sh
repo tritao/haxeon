@@ -47,8 +47,8 @@ profiler="$("$haxeon_dir/scripts/hashlink-path.sh")/hlprof-live"
 contract=${NATIVEKIT_HAXEON_MEMORY_CONTRACT:-}
 if [[ -z "$contract" ]]; then
 	for candidate in \
-		"$repo_dir/build-web/nativekit_haxeon_memory_contract.json" \
-		"$repo_dir/build-wasm/nativekit_haxeon_memory_contract.json"; do
+		"$repo_dir/build-web/host/haxeon_memory_contract.json" \
+		"$repo_dir/build-wasm/host/haxeon_memory_contract.json"; do
 		if [[ -f "$candidate" ]]; then
 			contract=$candidate
 			break

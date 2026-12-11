@@ -101,6 +101,7 @@ add_library(nativekit_ui ${NK_LIBRARY_TYPE}
     src/render/sealed_render_plan.cpp
     ${NKUI_UI_RENDERER_SOURCES})
 if(EMSCRIPTEN)
+    target_sources(nativekit_ui PRIVATE src/platform/wasm/browser_pointer_events.cpp)
     set(NKUI_DEFAULT_FONT "${NKUI_PACKAGE_DIR}/assets/fonts/IBMPlexSans-Regular.ttf")
     set(NKUI_DEFAULT_FONT_LICENSE "${NKUI_PACKAGE_DIR}/assets/fonts/IBM-Plex-OFL.txt")
     target_link_options(nativekit_ui INTERFACE
@@ -717,23 +718,10 @@ if(NK_BUILD_EXAMPLES)
                 "${NKUI_HAXEON_DIR}/packages/platform/src/haxeon/platform/*.hx"
                 "${NKUI_HAXEON_DIR}/packages/gpu/src/haxeon/gpu/*.hx"
                 "${NKUI_HAXEON_DIR}/packages/editor/src/haxeon/editor/*.hx")
-            set(NKUI_HAXEON_MEMORY_CONTRACT_VERSION 1)
-            set(NKUI_HAXEON_WASM_PAGE_SIZE 65536)
-            set(NKUI_HAXEON_HOST_HEAP_BASE 0)
-            set(NKUI_HAXEON_HOST_HEAP_LIMIT ${NK_WASM_HOST_HEAP_LIMIT})
-            set(NKUI_HAXEON_GUEST_MEMORY_BASE ${NKUI_HAXEON_HOST_HEAP_LIMIT})
-            set(NKUI_HAXEON_GUEST_MEMORY_LIMIT 268435456)
-            set(NKUI_HAXEON_MEMORY_LIMIT ${NKUI_HAXEON_GUEST_MEMORY_LIMIT})
-            set(NKUI_HAXEON_MEMORY_CONTRACT
-                "${CMAKE_CURRENT_BINARY_DIR}/nativekit_haxeon_memory_contract.json")
-            configure_file(
-                "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wasm_memory_contract.json.in"
-                "${NKUI_HAXEON_MEMORY_CONTRACT}" @ONLY)
-            set(NKUI_HAXEON_MEMORY_CONTRACT_HEADER
-                "${CMAKE_CURRENT_BINARY_DIR}/nativekit_haxeon_memory_contract.h")
-            configure_file(
-                "${CMAKE_CURRENT_SOURCE_DIR}/cmake/wasm_memory_contract.h.in"
-                "${NKUI_HAXEON_MEMORY_CONTRACT_HEADER}" @ONLY)
+            # The showcase's host is a web app's native host (HaxeonWebHost.cmake), built from this tree's targets: host.js
+            # and host.wasm in host/ beside the page, with the memory contract the guest is compiled against.
+            include("${NKUI_HAXEON_DIR}/cmake/sdk/HaxeonWebHost.cmake")
+            set(NKUI_HAXEON_MEMORY_CONTRACT "${CMAKE_BINARY_DIR}/host/haxeon_memory_contract.json")
             string(REPLACE "-" "_" NKUI_HAXEON_TARGET_FILE "${NKUI_HAXEON_TARGET}")
             set(NKUI_HAXEON_GUEST_WASM
                 "${CMAKE_CURRENT_BINARY_DIR}/nativekit_ui_showcase_${NKUI_HAXEON_TARGET_FILE}.wasm")
@@ -783,13 +771,12 @@ if(NK_BUILD_EXAMPLES)
             add_custom_target(nativekit_ui_haxeon_guest
                 DEPENDS "${NKUI_HAXEON_GUEST_WASM}")
 
-            add_executable(nativekit_ui_haxeon
-                examples/ui_haxeon/host.cpp
-                src/platform/wasm/haxeon_memory_contract.cpp)
-            target_include_directories(nativekit_ui_haxeon PRIVATE
-                "${CMAKE_CURRENT_BINARY_DIR}" "${NKUI_NATIVEKIT_DIR}/src")
-            target_link_libraries(nativekit_ui_haxeon PRIVATE NativeKit::ui NativeKit::nativekit
-                NativeKit::wasm_host_allocator)
+            # Derive native exports from the compiled guest so new UI calls cannot become runtime stubs.
+            set(NKUI_HAXEON_HOST_EXPORTS "${CMAKE_CURRENT_BINARY_DIR}/nativekit_ui_host_exports.json")
+            haxeon_add_web_host(nativekit_ui_haxeon
+                EXPORTS "${NKUI_HAXEON_HOST_EXPORTS}"
+                NATIVE_TARGETS NativeKit::ui NativeKit::nativekit
+                SOURCES examples/ui_haxeon/host.cpp)
             set(NKUI_HAXEON_FONT_DIR "${NKUI_VENDOR_DIR}/skribidi/example/data")
             set(NKUI_HAXEON_FONT_PATHS
                 "${NKUI_HAXEON_FONT_DIR}/IBMPlexSansArabic-Regular.ttf"
@@ -829,64 +816,29 @@ if(NK_BUILD_EXAMPLES)
                 add_custom_target(nativekit_ui_haxeon_fonts)
             endif()
             add_dependencies(nativekit_ui_haxeon nativekit_ui_haxeon_fonts)
-            # Derive native exports from the compiled guest so new UI calls cannot become runtime stubs.
             find_program(NKUI_NODE_EXECUTABLE node REQUIRED)
-            set(NKUI_HAXEON_HOST_EXPORTS "${CMAKE_CURRENT_BINARY_DIR}/nativekit_ui_host_exports.json")
-            option(NKUI_HAXEON_SDK_HOST "Export the browser SDK's UI bindings" OFF)
-            if(NKUI_HAXEON_SDK_HOST)
-                target_link_libraries(nativekit_ui_haxeon PRIVATE NativeKit::audio)
-                set(NKUI_HAXEON_EXPORT_SOURCE "-")
-                set(NKUI_HAXEON_HOST_INTERFACES
-                    "${NKUI_HAXEON_DIR}/packages/platform/bindings/nativekit.hxi"
-                    "${NKUI_HAXEON_DIR}/packages/platform/bindings/nativekit-net.hxi"
-                    "${NKUI_HAXEON_DIR}/packages/gpu/bindings/nativekit-gpu.hxi"
-                    "${NKUI_HAXEON_DIR}/packages/audio/bindings/nativekit-audio.hxi"
-                    "${NKUI_PACKAGE_DIR}/bindings/nativekit-ui.hxi"
-                    "${NKUI_PACKAGE_DIR}/bindings/nativekit-ui-browser.hxi")
-            else()
-                set(NKUI_HAXEON_EXPORT_SOURCE "${NKUI_HAXEON_GUEST_WASM}")
-                set(NKUI_HAXEON_EXPORT_DEPS "${NKUI_HAXEON_GUEST_WASM}")
-            endif()
             add_custom_command(OUTPUT "${NKUI_HAXEON_HOST_EXPORTS}"
                 COMMAND "${NKUI_NODE_EXECUTABLE}"
                     "${NKUI_PACKAGE_DIR}/tools/guest-host-exports.js"
-                    "${NKUI_HAXEON_EXPORT_SOURCE}" "${NKUI_HAXEON_HOST_EXPORTS}" ${NKUI_HAXEON_HOST_INTERFACES}
-                DEPENDS ${NKUI_HAXEON_EXPORT_DEPS} ${NKUI_HAXEON_HOST_INTERFACES}
-                    "${NKUI_PACKAGE_DIR}/tools/guest-host-exports.js"
+                    "${NKUI_HAXEON_GUEST_WASM}" "${NKUI_HAXEON_HOST_EXPORTS}"
+                DEPENDS "${NKUI_HAXEON_GUEST_WASM}" "${NKUI_PACKAGE_DIR}/tools/guest-host-exports.js"
                 VERBATIM)
             add_custom_target(nativekit_ui_haxeon_exports DEPENDS "${NKUI_HAXEON_HOST_EXPORTS}")
             add_dependencies(nativekit_ui_haxeon nativekit_ui_haxeon_exports)
-            set_property(TARGET nativekit_ui_haxeon APPEND PROPERTY LINK_DEPENDS "${NKUI_HAXEON_HOST_EXPORTS}")
-            target_link_options(nativekit_ui_haxeon PRIVATE
-                "-sINITIAL_MEMORY=${NKUI_HAXEON_MEMORY_LIMIT}"
-                "-sALLOW_MEMORY_GROWTH=0"
-                "-sEXPORTED_FUNCTIONS=@${NKUI_HAXEON_HOST_EXPORTS}"
-                # The page adds the guest's native callbacks to the function table.
-                "-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction"
-                "-sALLOW_TABLE_GROWTH=1"
-                "-sNO_EXIT_RUNTIME=1")
-            if(NOT NKUI_HAXEON_SDK_HOST)
-                set(NKUI_HAXEON_ASSET_COMMANDS
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${NKUI_HAXEON_GUEST_WASM}"
-                        "$<TARGET_FILE_DIR:nativekit_ui_haxeon>/nativekit_ui_haxeon_guest.wasm"
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${CMAKE_CURRENT_SOURCE_DIR}/examples/ui_haxeon/web_shell.html"
-                        "$<TARGET_FILE_DIR:nativekit_ui_haxeon>/nativekit_ui_haxeon.html"
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${NKUI_HAXEON_DIR}/stdlib/haxeon/wasm/haxeon-host.js"
-                        "$<TARGET_FILE_DIR:nativekit_ui_haxeon>/haxeon-host.js")
-            endif()
-            list(APPEND NKUI_HAXEON_ASSET_COMMANDS
-                COMMAND ${CMAKE_COMMAND} -E make_directory
-                    "$<TARGET_FILE_DIR:nativekit_ui_haxeon>/assets"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    ${NKUI_HAXEON_FONT_ASSET_PATHS}
-                    "$<TARGET_FILE_DIR:nativekit_ui_haxeon>/assets")
+            # The page, its guest, the SDK's loader and the fonts beside the host's directory, as a web app's bundle has them.
             add_custom_target(nativekit_ui_haxeon_assets
-                ${NKUI_HAXEON_ASSET_COMMANDS}
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${NKUI_HAXEON_GUEST_WASM}" "${CMAKE_BINARY_DIR}/nativekit_ui_haxeon_guest.wasm"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_CURRENT_SOURCE_DIR}/examples/ui_haxeon/web_shell.html"
+                    "${CMAKE_BINARY_DIR}/nativekit_ui_haxeon.html"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${NKUI_HAXEON_DIR}/stdlib/haxeon/wasm/haxeon-host.js" "${CMAKE_BINARY_DIR}/haxeon-host.js"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/assets"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${NKUI_HAXEON_FONT_ASSET_PATHS} "${CMAKE_BINARY_DIR}/assets"
                 DEPENDS
-                    ${NKUI_HAXEON_EXPORT_DEPS}
+                    "${NKUI_HAXEON_GUEST_WASM}"
                     ${NKUI_HAXEON_FONT_ASSET_PATHS}
                     "${CMAKE_CURRENT_SOURCE_DIR}/examples/ui_haxeon/web_shell.html"
                     "${NKUI_HAXEON_DIR}/stdlib/haxeon/wasm/haxeon-host.js"

@@ -4,7 +4,7 @@ Status: steps 1 to 3 are built: `haxeon create` writes `linux/`, `macos/` or `wi
 and builds the runner with every native package in one graph, in development or release mode, and `haxeon run` (with `--watch`,
 patching or restarting) runs the app's executable; CI creates, builds and runs the app on Linux, macOS and Windows. The SDK the
 runner links is Haxeon's SDK ([SDK_LAYOUT.md](SDK_LAYOUT.md)), found with `find_package(Haxeon)`, and the app's packages come
-from the SDK's `haxeon` registry, so a created app builds from a release as from a checkout. Steps 4 and 5 have runners. Android packaging and device checks need a toolchain-equipped build. Web native packages and step 6 are open. How an app is built for each platform: by platform projects the
+from the SDK's `haxeon` registry, so a created app builds from a release as from a checkout. Steps 4 and 5 have runners, the web's with its native packages built by Emscripten. Android packaging and device checks need a toolchain-equipped build. Step 6 is open. How an app is built for each platform: by platform projects the
 app owns, which `haxeon` generates once and then drives, as Flutter does, instead of builds Haxeon runs out of sight. How apps consume Haxeon (the SDK, `find_package(Haxeon)`, the `haxeon` registry) is
 [SDK_LAYOUT.md](SDK_LAYOUT.md).
 
@@ -78,7 +78,7 @@ app/
   src/Main.hx
   linux/  windows/  macos/      CMake: a small C main, the app's name, icon, version and packaging
   android/                      Gradle: the app's manifest and resources; Haxeon's Android host as a library
-  web/                          index.html and the loader
+  web/                          index.html, and CMake: the native host its packages build into with Emscripten
   ios/                          later (iOS is planned)
 ```
 
@@ -179,9 +179,38 @@ app template. The SDK builds the host AAR from `native/android` when the Android
 
 ## Web runner
 
-`web/` owns the page, canvas and fonts. Its build stages the page, module and the SDK's `platforms/web/haxeon-host.js`
-under `build/web/<target>/`. Both Wasm targets use the same host. Apps with native packages still need an Emscripten
-graph and host integration, tracked in [TODO.md](../../TODO.md).
+`web/` owns the page, canvas and fonts. Its build stages the page, the program (`main.wasm`), the SDK's
+`platforms/web/haxeon-host.js` and the app's **native host** under `build/web/<target>/`. Both Wasm targets use the same
+page, loader and host.
+
+The native host is the app's native packages built with Emscripten into one module (`host/host.js` and `host/host.wasm`),
+whose linear memory the program imports and whose exports are the C functions the program calls. `web/CMakeLists.txt` is
+a CMake project of a few lines like the desktop runners': `include(haxeon.cmake)`, `find_package(Haxeon)` and one
+`haxeon_add_web_host` (`cmake/sdk/HaxeonWebHost.cmake`), which adds every native package of the fragment to one graph, as
+on the desktop, and links their libraries (`native.cmake.libraries`, or the target) with the SDK's `haxeon_web_host.c`.
+`haxeon build --target wasm32` (or `wasm-gc`) then:
+
+1. writes the fragment and configures the host once with `emcmake` (Emscripten's from `EMSDK`, then `PATH`, then the
+   emsdk a checkout installs with `vendor/nativekit/tools/setup-web.sh`; without one the build fails and says to install
+   emsdk), into `build/web/native/`;
+2. compiles the program against the host's memory contract, `host/haxeon_memory_contract.json`, which configuring wrote;
+3. writes the host's exports, `build/generated/web/host-exports.json` (the fragment's `HAXEON_WEB_EXPORTS`): `malloc` and
+   `free`, and each function the program imports from a native package's library, read from the program's import
+   section, so the host keeps only what the program calls;
+4. builds the host with CMake, and stages it as the page's `host/`.
+
+Host and program share one memory by the **memory contract**: the host's heap from address 0 up to NativeKit's bounded
+host allocator's limit (`NK_WASM_HOST_HEAP_LIMIT`), the program's memory from there to the end (`HAXEON_WEB_MEMORY_SIZE`),
+a fixed size. The compiler places the program's memory by the contract file, the host exports it as
+`haxeon_memory_contract_*`, and `haxeon-host.js` (`mountApp`) loads `host/host.js`, reads and checks the host's contract
+against the program's `haxeon.memory.contract` section, forwards each import to the host's `_name` export, and adds the
+program's callbacks to the host's function table (`addFunction`, `-sALLOW_TABLE_GROWTH`). The allocator is NativeKit's, so
+a host needs the `haxeon-nativekit` package in the graph, which every native package for the web builds on.
+
+An app whose native packages are all in the SDK's **prebuilt host** (`platforms/web/host`: NativeKit, the UI and audio,
+exporting every function of their bindings) uses that one instead and needs no Emscripten; `scripts/build-web-sdk.sh`
+builds it with the same `haxeon_add_web_host`, from a fragment of its own. The UI package's showcase builds its host with
+`haxeon_add_web_host` too, from its own tree's targets (`packages/ui/tools/build-web.sh`).
 
 ## Runner versions
 
@@ -194,7 +223,7 @@ runner beside the old one (`linux.new/`) for the user to merge.
 ## What this replaces and what stays
 
 - Replaced for apps: the hidden per-package native builds, the AOT driver's compile and link, the shared Android Gradle
-  project, and the packages' own web scripts. Project creation uses `haxeon create`.
+  project, and the packages' own web scripts (the UI showcase's page and guest still build through its scripts). Project creation uses `haxeon create`.
 - Not needed: a build-system feature for native packages to find each other through install prefixes; one CMake graph
   gives it.
 - Stays: the compiler, the compile server and live editing; the shared native cache for programs that are not apps;
@@ -209,5 +238,5 @@ runner beside the old one (`linux.new/`) for the user to merge.
 2. Release builds through the runner (`--target hlc` sources in CMake). Done.
 3. The Windows and macOS runners, checked by CI. Done.
 4. The Android runner per app, replacing the shared Gradle project. Implemented.
-5. The web runner for managed apps. Implemented.
+5. The web runner for managed apps, with native packages built by Emscripten. Implemented.
 6. Runner versions and `--fresh-runner`; the `package` and `native-package` templates.

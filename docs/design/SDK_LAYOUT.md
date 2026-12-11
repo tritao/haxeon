@@ -152,7 +152,8 @@ The VM's directory is fixed, `out/sdk/bin` in a checkout and `bin` in a release:
      `--self-hosted` and `haxeon heap inspect` stay with a checkout;
    - the release workflow smoke-tests each platform's archive (`scripts/smoke-test-release.hx`), the app template where it
      has a runner for the platform, and a program and the app patched under `run --watch`.
-6. **Other targets:** `platforms/android` (the host AAR, per-ABI libraries) and `platforms/web` as their runners land; a
+6. **Other targets:** `platforms/android` (the host AAR, per-ABI libraries) and `platforms/web` (`haxeon-host.js` and the
+   prebuilt native host, `host/`) as their runners land; a
    network registry after that.
 
 Release builds through the runner (`PROJECT_BUILDS.md`, step 2) are built, on the SDK's `Haxeon::aot` target.
