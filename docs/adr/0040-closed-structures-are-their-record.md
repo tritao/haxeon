@@ -56,7 +56,9 @@ Exactness is decided per shape, for the whole program, by the typer.
    operations, with no test and no reader, and `Array<S>` has typed storage. An open shape keeps the guarded access of 2a.
 3. Live builds keep every shape open, since a reload can leave objects of an older layout anywhere.
 4. Open or closed is a program-wide fact of the typer, tracked by the query engine. An edit that opens a shape relowers
-   its readers, as an edit that changes a field's type does.
+   its readers, as an edit that changes a field's type does. Each shape's openness is a fact of its own
+   (`StructureOpenness`, keyed by the shape's name): what the IR generator makes (a unit's IR, an object, a printer, a boot
+   function) reads the facts of the shapes it lowers, so a flip makes again only what read the flipped shape.
 5. The standard library and the compiler do not open their hot shapes by accident. `Reflect.copy` becomes generic, as in
    Haxe (`copy<T>(o:Null<T>):Null<T>`). `ObjectMap`'s natives take and return its type parameters. The two declaration holders become typed. Openings
    in cold code (memo reads, tools) stay and keep those shapes guarded.

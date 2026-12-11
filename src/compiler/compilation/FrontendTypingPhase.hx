@@ -303,30 +303,15 @@ class FrontendTypingPhase {
 			} else
 				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
 					allOpenedStructures);
-			build.allStructuresOpenFlipped = previousFacts != null
-				&& previousFacts.allStructuresOpen != programFacts.allStructuresOpen;
-			build.flippedStructures = null;
-			if (previousFacts != null && !build.allStructuresOpenFlipped && previousFacts != programFacts) {
-				var flipped:Null<Map<String, Bool>> = null;
-				for (shape in previousFacts.openStructures.keys())
-					if (!programFacts.openStructures.exists(shape)) {
-						if (flipped == null)
-							flipped = [];
-						flipped.set(shape, true);
-					}
-				for (shape in programFacts.openStructures.keys())
-					if (!previousFacts.openStructures.exists(shape)) {
-						if (flipped == null)
-							flipped = [];
-						flipped.set(shape, true);
-					}
-				build.flippedStructures = flipped;
-			}
-			// If a structure's openness flipped on a warm build, any unchanged function whose typed body was already released
-			// needs to be retyped so `publishFunctions` can regenerate its IR under the new `programFacts`.
-			if ((build.allStructuresOpenFlipped || build.flippedStructures != null)
-				&& selectReleasedFlippedUnits(context, names, selected, semanticAssembly.invalidated,
-				build.flippedStructures, build.allStructuresOpenFlipped)) {
+			// Each shape's openness is a fact of its own (ADR 0040): a flip changes what read that fact alone. A unit this build does
+			// not type keeps its IR, so one whose IR read a flipped fact is typed again before IR generation.
+			var openness = context.state.structureOpenness, keepsSession = context.options.keepSession;
+			if (keepsSession)
+				openness.publish(context.state.queries, programFacts);
+			build.structuresFlipped = keepsSession && openness.flippedAt > context.state.structureFlipsSeen;
+			context.state.structureFlipsSeen = openness.flippedAt;
+			if (build.structuresFlipped
+				&& selectReleasedStaleUnits(context, names, selected, semanticAssembly.invalidated)) {
 				if (canReuseSemantic && previousSemantic != null) {
 					semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
 					carryTolerated(context, semantic, selected);
@@ -384,8 +369,12 @@ class FrontendTypingPhase {
 					typedResult.typedUnits, semanticAssembly.invalidated);
 				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
 					allOpenedStructures);
+				openness.publish(context.state.queries, programFacts);
+				context.state.structureFlipsSeen = openness.flippedAt;
 			}
 			build.generator = new IrGenerator(programFacts, context.targetProfile());
+			if (keepsSession)
+				build.generator.recordStructureReads();
 			build.typerMetrics = typedResult.metrics;
 			var runtimeDependencies = typedResult.runtimeDependencies;
 			build.runtimeDependencies = runtimeDependencies;
@@ -669,157 +658,33 @@ class FrontendTypingPhase {
 	}
 
 	/**
-	 * Selects any unchanged unit with a released body that mentions a flipped structure shape, so it is retyped before IR
-	 * generation. Returns whether any unit was added.
+	 * Selects every unit kept from an earlier build whose IR read the openness of a shape that flipped since
+	 * (`StructureOpenness.staleIr`), so it is typed and lowered again: its body may be released, and the IR of a unit typing does
+	 * not visit is the one it kept. Returns whether any unit was added.
 	 */
-	static function selectReleasedFlippedUnits(context:CompilationContext, names:Array<String>,
-			selected:Map<String, Bool>, invalidated:Map<String, Bool>, flipped:Null<Map<String, Bool>>,
-			allFlipped:Bool):Bool {
-		var added = false, typeCache:Map<Int, Bool> = [];
+	static function selectReleasedStaleUnits(context:CompilationContext, names:Array<String>,
+			selected:Map<String, Bool>, invalidated:Map<String, Bool>):Bool {
+		var added = false,
+			queries = context.state.queries,
+			generation = context.state.irGeneration,
+			openness = context.state.structureOpenness;
 		for (name in names) {
 			var modState = context.state.modules.get(name);
 			if (modState == null)
 				continue;
 			for (unitName => unit in modState.units.all) {
-				if (selected.exists(unitName))
+				var fn = unit.typed, ir = unit.ir;
+				if (fn == null || ir == null || unit.irPending || selected.exists(unitName)
+					|| !openness.staleIr(queries, generation, ir.symbol.id, ir))
 					continue;
-				var fn = unit.typed;
-				if (fn == null)
-					continue;
-				if (structureFlipped(modState, unitName, unit, fn, flipped, allFlipped, typeCache)) {
-					var target = fn.origin != null ? fn.origin : unitName;
-					selected.set(target, true);
-					invalidated.set(target, true);
-					added = true;
-				}
+				var target = fn.origin != null ? fn.origin : unitName;
+				selected.set(target, true);
+				invalidated.set(target, true);
+				added = true;
 			}
 		}
 		return added;
 	}
-
-	public static function structureFlipped(state:Null<ModuleState>, unitName:String,
-			unit:Null<compiler.modules.ModuleUnits.ModuleUnit>,
-			fn:Null<compiler.types.TypedAst.TypedFunction>, flipped:Null<Map<String, Bool>>, allFlipped:Bool,
-			typeCache:Null<Map<Int, Bool>>):Bool {
-		if (!allFlipped && flipped == null)
-			return false;
-		if (state != null && state.structures != null) {
-			var met = state.structures.get(unitName);
-			if (met != null && met.length > 0) {
-				if (allFlipped)
-					return true;
-				for (anon in met)
-					if (flipped.exists(anon.name))
-						return true;
-			}
-		}
-		if (fn != null) {
-			for (arg in fn.arguments)
-				if (typeMentionsFlipped(arg.type, flipped, allFlipped, null))
-					return true;
-			if (typeMentionsFlipped(fn.result, flipped, allFlipped, null))
-				return true;
-		}
-		if (unit != null) {
-			if (unit.made != null)
-				for (object in unit.made)
-					for (field in object.fields)
-						if (irTypeMentionsFlipped(field.type, flipped, allFlipped))
-							return true;
-			if (unit.ir != null && irFunctionMentionsFlipped(unit.ir, flipped, allFlipped, typeCache))
-				return true;
-		}
-		return false;
-	}
-
-	static function irFunctionMentionsFlipped(ir:compiler.ir.model.IrFunction, flipped:Null<Map<String, Bool>>,
-			allFlipped:Bool, typeCache:Null<Map<Int, Bool>>):Bool {
-		for (arg in ir.arguments)
-			if (irTypeMentionsFlipped(arg.type, flipped, allFlipped))
-				return true;
-		if (irTypeMentionsFlipped(ir.result, flipped, allFlipped))
-			return true;
-		var body = ir.body;
-		for (v in 0...body.valueLimit()) {
-			var vid:compiler.ir.model.IrValueId = cast v;
-			if (body.hasValue(vid)
-				&& irTypeIdMentionsFlipped(body.valueTypeId(vid), flipped, allFlipped, typeCache))
-				return true;
-		}
-		for (row in body.rows())
-			if (body.opcode(row).aux() == compiler.ir.model.IrOpcode.IrAux.TypeId
-				&& irTypeIdMentionsFlipped(body.aux(row), flipped, allFlipped, typeCache))
-				return true;
-		return false;
-	}
-
-	static function irTypeIdMentionsFlipped(id:Int, flipped:Null<Map<String, Bool>>, allFlipped:Bool,
-			typeCache:Null<Map<Int, Bool>>):Bool {
-		if (typeCache != null) {
-			var cached = typeCache.get(id);
-			if (cached != null)
-				return cached;
-		}
-		var result = irTypeMentionsFlipped(compiler.ir.model.IrTypeIds.type(id), flipped, allFlipped);
-		if (typeCache != null)
-			typeCache.set(id, result);
-		return result;
-	}
-
-	static function irTypeMentionsFlipped(type:compiler.ir.model.Ir.IrType, flipped:Null<Map<String, Bool>>,
-			allFlipped:Bool):Bool
-		return switch type {
-			case Obj(name) | Structure(name) | Virtual(name):
-				if (allFlipped)
-					StringTools.startsWith(name, "$anon:")
-						else flipped != null && flipped.exists(name);
-			case Nullable(inner) | Array(inner) | Iterator(inner):
-				irTypeMentionsFlipped(inner, flipped, allFlipped);
-			case Function(arguments, result):
-				for (arg in arguments)
-					if (irTypeMentionsFlipped(arg, flipped, allFlipped))
-						return true;
-				irTypeMentionsFlipped(result, flipped, allFlipped);
-			default: false;
-		};
-
-	static function typeMentionsFlipped(type:compiler.types.Type.CompilerType, flipped:Null<Map<String, Bool>>,
-			allFlipped:Bool, visited:Null<Map<String, Bool>>):Bool
-		return switch type {
-			case TAnonymous(name, fields):
-				if (allFlipped || (flipped != null && flipped.exists(name)))
-					return true;
-				if (visited == null)
-					visited = [];
-				if (visited.exists(name))
-					return false;
-				visited.set(name, true);
-				for (field in fields)
-					if (typeMentionsFlipped(field.type, flipped, allFlipped, visited))
-						return true;
-				false;
-			case TNullable(inner) | TArray(inner) | TIterator(inner):
-				typeMentionsFlipped(inner, flipped, allFlipped, visited);
-			case TMap(key, value):
-				typeMentionsFlipped(key, flipped, allFlipped, visited)
-					|| typeMentionsFlipped(value, flipped, allFlipped, visited);
-			case TKeyPath(root, value, _):
-				typeMentionsFlipped(root, flipped, allFlipped, visited)
-					|| typeMentionsFlipped(value, flipped, allFlipped, visited);
-			case TAbstract(_, _, rep):
-				typeMentionsFlipped(rep, flipped, allFlipped, visited);
-			case TInstance(_, _, args):
-				for (arg in args)
-					if (typeMentionsFlipped(arg, flipped, allFlipped, visited))
-						return true;
-				false;
-			case TFunction(args, res, _):
-				for (arg in args)
-					if (typeMentionsFlipped(arg, flipped, allFlipped, visited))
-						return true;
-				typeMentionsFlipped(res, flipped, allFlipped, visited);
-			default: false;
-		};
 
 	/**
 	 * Gives each module of `names` the unknown types its declarations named that an editor's analysis typed as `Dynamic`

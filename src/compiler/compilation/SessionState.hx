@@ -261,6 +261,15 @@ class SessionState {
 	public var initializerInputs(default,
 		null):ComputedQueryKind<Array<TypedField>>;
 
+	/** Whether each structure shape is open (ADR 0040), the facts the IR generator's results read. Every copy shares it. */
+	public var structureOpenness(default, null):StructureOpenness;
+
+	/**
+	 * The last flip of a structure fact this state's builds scanned their units for (`StructureOpenness.flippedAt`): a state a
+	 * rollback returns to has not seen the flips of the build it abandoned, whose IR its units do not hold.
+	 */
+	public var structureFlipsSeen = 0;
+
 	/**
 	 * What the IR stages made of each function (`IrStageMemos`), mostly in the session's database; every copy shares it, as a memo
 	 * holds only for the function object it was made from and the facts it read.
@@ -534,6 +543,7 @@ class SessionState {
 			initializerInputs = queries.register(new ComputedQueryKind<Array<TypedField>>("initializer-inputs",
 				sameFields, null,
 				symbolName));
+			structureOpenness = new StructureOpenness(queries, symbolKeys);
 			staticReferences = queries.register(new ComputedQueryKind<IrStaticReferences>("static-references",
 				IrStaticReferences.same, (database, key) -> IrStaticReferences.of(generation.get(database, key)),
 				symbolName)
@@ -580,6 +590,7 @@ class SessionState {
 			storedFunctions = sharing.storedFunctions;
 			irObjects = sharing.irObjects;
 			initializerInputs = sharing.initializerInputs;
+			structureOpenness = sharing.structureOpenness;
 			staticReferences = sharing.staticReferences;
 			declarationKeys = sharing.declarationKeys;
 			moduleNames = sharing.moduleNames;
@@ -613,6 +624,7 @@ class SessionState {
 			result.modules.set(name, state);
 		result.lastTypedProgram = lastTypedProgram;
 		result.lastProgramFacts = lastProgramFacts;
+		result.structureFlipsSeen = structureFlipsSeen;
 		result.lifetimeGroups = lifetimeGroups;
 		result.typedDeclarations = typedDeclarations;
 		result.semanticProgram = semanticProgram;

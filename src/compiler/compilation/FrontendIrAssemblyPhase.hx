@@ -117,10 +117,9 @@ class FrontendIrAssemblyPhase {
 		if (semantic == null)
 			throw new InternalError("the objects are made before the program is typed");
 		// A kept object takes this build's inputs, so last build's go with it.
-		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints,
-			generator.facts.allStructuresOpen, generator.facts.openStructures);
+		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints);
 		build.objectInputs = inputs;
-		var flipped = build.allStructuresOpenFlipped || build.flippedStructures != null;
+		var flipped = build.structuresFlipped;
 		var cached = context.options.keepSession && !context.options.checkReuse
 			&& !flipped ? state.publishedObjectsCache : null;
 		if (cached != null && cached.inputs.holds(inputs)
@@ -194,12 +193,14 @@ class FrontendIrAssemblyPhase {
 		for (classDecl in typedNew.classes)
 			if (!classDecl.isNativeValue) {
 				var key = IrSymbol.of(classDecl.name).id, entry = kept.kept(key);
-				if (entry != null && entry.declaration == classDecl && inputs.holds(entry.inputs))
+				if (entry != null && entry.declaration == classDecl && inputs.holds(entry.inputs)
+					&& kept.current(state.queries, kept.slotOf(key)))
 					keepAgain(state, key, entry, inputs);
 				else {
 					if (classesByName == null)
 						classesByName = IrProgramAssembler.classesByName(typedNew);
-					entry = keepObject(state, key,
+					generator.takeStructureReads();
+					entry = keepObject(state, generator, key,
 						IrProgramAssembler.classObject(generator, classDecl, classesByName, abiTarget), classDecl,
 						inputs);
 				}
@@ -290,12 +291,15 @@ class FrontendIrAssemblyPhase {
 	}
 
 	/**
-	 * Keeps `object`, made from `declaration` under `inputs`, as the session's object of `key`: one made again the same is the one
-	 * the program had, which now holds for what this one was made from.
+	 * Keeps `object`, made by `generator` from `declaration` under `inputs`, as the session's object of `key`: one made again the
+	 * same is the one the program had, which now holds for what this one was made from. It reads the openness of the structures
+	 * its fields' types name (`StructureOpenness`), so a flip of one makes it again.
 	 */
-	static function keepObject(state:SessionState, key:Int, object:IrObject,
+	static function keepObject(state:SessionState, generator:IrGenerator, key:Int, object:IrObject,
 			declaration:Null<compiler.types.TypedAst.TypedClass>, inputs:ObjectInputs):KeptObject {
-		var entry = state.irObjects.put(state.queries, key, new KeptObject(object, declaration, inputs));
+		var queries = state.queries,
+			reads = state.structureOpenness.readsOf(queries, generator.takeStructureReads(), generator.facts),
+			entry = state.irObjects.put(queries, key, new KeptObject(object, declaration, inputs), reads);
 		entry.declaration = declaration;
 		entry.inputs = inputs;
 		return entry;
@@ -315,13 +319,16 @@ class FrontendIrAssemblyPhase {
 			anonymous:compiler.types.TypedAst.TypedAnonymous, inputs:ObjectInputs):IrObject {
 		var key = IrSymbol.of(anonymous.name).id, entry = state.irObjects.kept(key);
 		if (entry != null && entry.declaration == null && inputs.holds(entry.inputs)
-			&& sameFieldOrder(entry.object, anonymous))
+			&& sameFieldOrder(entry.object, anonymous)
+			&& state.irObjects.current(state.queries, state.irObjects.slotOf(key)))
 			keepAgain(state, key, entry, inputs);
-		else
-			entry = keepObject(state, key,
+		else {
+			generator.takeStructureReads();
+			entry = keepObject(state, generator, key,
 				IrProgramAssembler.structureObject(generator, anonymous, inputs.printsStructures, inputs.abiTarget),
 				null,
 				inputs);
+		}
 		return entry.object;
 	}
 
@@ -340,7 +347,7 @@ class FrontendIrAssemblyPhase {
 			typedNew = build.typed(),
 			owners = build.semanticAssembly.owners,
 			checkReuse = build.context.options.checkReuse,
-			flipped = build.allStructuresOpenFlipped || build.flippedStructures != null,
+			flipped = build.structuresFlipped,
 			cached = !checkReuse && !flipped ? state.keptStructuresCache : null;
 		if (cached != null && cached.inputs.holds(inputs) && cached.names.length == build.names.length
 			&& cached.anonymousNames.length == typedNew.anonymousTypes.length) {
@@ -481,9 +488,9 @@ class FrontendIrAssemblyPhase {
 
 	/**
 	 * The printer of structure `anonymous` (`IrProgramAssembler.anonymousString`), a result in the session's database: it reads
-	 * nothing of the structure but its object (its fields' names and lowered types, in order), so last build's is kept while the
-	 * object is (`SessionState.irObjects`). A later build may take the object without typing the structure again, and its printer
-	 * with it (`assembleTables`).
+	 * nothing of the structure but its object (its fields' names and lowered types, in order) and the openness of the structures
+	 * it lowers (`StructureOpenness`), so last build's is kept while those are. A later build may take the object without typing
+	 * the structure again, and its printer with it (`assembleTables`).
 	 */
 	public static function structurePrinter(build:FrontendBuild, generator:IrGenerator,
 			anonymous:compiler.types.TypedAst.TypedAnonymous):IrFunction {
@@ -492,9 +499,7 @@ class FrontendIrAssemblyPhase {
 			generation = state.irGeneration,
 			slot = generation.slotFor(IrSymbol.of(IrProgramAssembler.anonymousStringName(anonymous.name)).id),
 			object = IrSymbol.of(anonymous.name).id;
-		var flipped = build.allStructuresOpenFlipped
-			|| (build.flippedStructures != null && build.flippedStructures.exists(anonymous.name));
-		if (!flipped && generation.current(queries, slot)) {
+		if (generation.current(queries, slot)) {
 			if (queries.checkReuse) {
 				generation.begin(queries, slot);
 				state.irObjects.get(queries, object);
@@ -504,7 +509,10 @@ class FrontendIrAssemblyPhase {
 		}
 		generation.begin(queries, slot);
 		state.irObjects.get(queries, object);
-		return generation.end(queries, slot, IrProgramAssembler.anonymousString(generator, anonymous));
+		generator.takeStructureReads();
+		var printer = IrProgramAssembler.anonymousString(generator, anonymous);
+		state.structureOpenness.read(queries, generator.takeStructureReads(), generator.facts);
+		return generation.end(queries, slot, printer);
 	}
 
 	/** What `fn` references for the static initialization order, kept by the session while `fn` is the same. */
@@ -525,7 +533,8 @@ class FrontendIrAssemblyPhase {
 
 	/**
 	 * The boot function `name` made from `from` (`IrProgramAssembler.staticInitializersFrom`), a result in the session's database:
-	 * last build's while it is made from the same typed fields (`SessionState.initializerInputs`), else made now.
+	 * last build's while it is made from the same typed fields (`SessionState.initializerInputs`) and the structures it lowers
+	 * kept their openness (`StructureOpenness`), else made now.
 	 */
 	public static function bootFunction(build:FrontendBuild, name:String,
 			from:Array<compiler.types.TypedAst.TypedField>,
@@ -533,6 +542,8 @@ class FrontendIrAssemblyPhase {
 		var state = build.context.state,
 			queries = state.queries,
 			generation = state.irGeneration,
+			generator = build.generator,
+			openness = state.structureOpenness,
 			key = IrSymbol.of(name).id,
 			slot = generation.slotFor(key);
 		var storedInit = settledLazy;
@@ -542,14 +553,14 @@ class FrontendIrAssemblyPhase {
 					storedInit = true;
 					break;
 				}
-		var flipped = build.allStructuresOpenFlipped || build.flippedStructures != null;
-		if (storedInit && !flipped) {
+		// Fields restored without their initializers make no boot function again: last build's holds while its structures do.
+		if (storedInit) {
 			var kept = generation.kept(key);
-			if (kept != null)
+			if (kept != null && !openness.staleIr(queries, generation, key, kept))
 				return kept;
 		}
 		state.initializerInputs.put(queries, key, from);
-		if (!flipped && generation.current(queries, slot)) {
+		if (generation.current(queries, slot)) {
 			if (queries.checkReuse) {
 				generation.begin(queries, slot);
 				state.initializerInputs.get(queries, key);
@@ -559,7 +570,10 @@ class FrontendIrAssemblyPhase {
 		}
 		generation.begin(queries, slot);
 		state.initializerInputs.get(queries, key);
-		return generation.end(queries, slot, make());
+		generator.takeStructureReads();
+		var made = make();
+		openness.read(queries, generator.takeStructureReads(), generator.facts);
+		return generation.end(queries, slot, made);
 	}
 
 	/**
@@ -824,8 +838,7 @@ class FrontendIrAssemblyPhase {
 			(name, from, make) -> bootFunction(build, name, from, make, settledLazy),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,
-			context.options.checkReuse, keptDescriptors,
-			build.allStructuresOpenFlipped || build.flippedStructures != null).concat(liveInitializers);
+			context.options.checkReuse, keptDescriptors, build.structuresFlipped).concat(liveInitializers);
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
 			initializers[index] = reuseOrPut(initializers[index]);

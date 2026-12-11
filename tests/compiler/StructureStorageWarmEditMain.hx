@@ -18,12 +18,27 @@ class StructureStorageWarmEditMain {
 
 	static function main():Void {
 		edits("Inner", ["Inner.hx" => innerClass, "Main.hx" => mainSource], "Inner.hx", [innerStruct, innerClass]);
-		// ADR 0040: flipping a structure between closed and open in another module must relower unchanged readers whose bodies were released.
-		var readerSource = "typedef Pair = {x:Int, y:Int};\nfunction sum(p:Pair):Int return p.x + p.y;\n";
-		var closedMain = "import Reader.Pair;\nfunction main():Int return Reader.sum({x: 20, y: 22});\n";
-		var openMain =
-			"import Reader.Pair;\nfunction main():Int { var d:Dynamic = {x: 20, y: 22}; var p:Pair = d; return Reader.sum(p); }\n";
-		edits("Pair", ["Reader.hx" => readerSource, "Main.hx" => closedMain], "Main.hx", [openMain, closedMain]);
+		// ADR 0040: flipping a structure between closed and open in another module must relower its unchanged readers, and only
+		// them: each shape's openness is a fact of its own, which `other` (another shape) and `plain` (none) never read.
+		var readerSource = "typedef Pair = {x:Int, y:Int};\ntypedef Other = {a:Int};\n"
+			+ "function sum(p:Pair):Int return p.x + p.y;\n"
+			+ "function other(o:Other):Int return o.a;\n"
+			+ "function plain(v:Int):Int return v + 1;\n";
+		var closedMain = "import Reader.Pair;\n"
+			+ "function main():Int return Reader.sum({x: 20, y: 22}) + Reader.other({a: 1}) + Reader.plain(1);\n";
+		var openMain = "import Reader.Pair;\n"
+			+ "function main():Int { var d:Dynamic = {x: 20, y: 22}; var p:Pair = d; "
+			+ "return Reader.sum(p) + Reader.other({a: 1}) + Reader.plain(1); }\n";
+		edits("Pair", ["Reader.hx" => readerSource, "Main.hx" => closedMain], "Main.hx", [openMain, closedMain],
+			(warm, index, check) -> {
+				var state = index == 0 ? "open" : "closed";
+				if (warm.regenerated.indexOf("Reader.sum") < 0)
+					throw 'Reader.sum reads Pair\'s openness but was not lowered again after Pair became $state: ${warm.regenerated}';
+				for (name in ["Reader.other", "Reader.plain"])
+					if (warm.retyped.indexOf(name) >= 0 || warm.regenerated.indexOf(name) >= 0)
+						throw '$name never reads Pair\'s openness but was made again after Pair became $state '
+							+ '(retyped ${warm.retyped}, regenerated ${warm.regenerated}, check: $check)';
+			});
 		// A helper taking a structure, inlined where a literal is passed, reads and writes the literal's record in place after
 		// inlining (`IrPostInlineCleanup`) only for a field the record stores as one slot: an edit making the held class a value
 		// type, or the literal one the helper does not see exactly, changes which accesses fold.
@@ -42,7 +57,8 @@ class StructureStorageWarmEditMain {
 	 * Builds `files`, then sets `path` to each of `texts` in turn: each warm build is a fresh one's bytes, in a build as it is and
 	 * in one checking its reuse.
 	 */
-	static function edits(what:String, files:Map<String, String>, path:String, texts:Array<String>):Void {
+	static function edits(what:String, files:Map<String, String>, path:String, texts:Array<String>,
+			?after:(warm:compiler.Compiler.CompileResult, index:Int, check:Bool) -> Void):Void {
 		var initial = files.get(path);
 		for (check in [false, true]) {
 			files.set(path, initial);
@@ -57,6 +73,8 @@ class StructureStorageWarmEditMain {
 				if (warmBytes.compare(freshBytes) != 0)
 					throw 'the warm module differs from a fresh one after edit $index of $what '
 						+ '(${warmBytes.length} and ${freshBytes.length} bytes, check: $check)';
+				if (after != null)
+					after(warm, index, check);
 			}
 		}
 		files.set(path, initial);
