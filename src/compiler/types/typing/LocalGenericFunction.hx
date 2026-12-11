@@ -30,19 +30,32 @@ class LocalGenericFunction {
 	final variants:Map<String, Int> = [];
 	final initializers:Array<TypedStatement> = [];
 	var familyBinding:TypedLocal;
+
+	/** Whether the family's variants are pushed (`initialize`): none can be added. */
+	var closed = false;
 	var compileVariant:(Map<String, CompilerType>, CompilerType, String) -> TypedExpression;
 
-	public function initialize(binding:TypedLocal, closure:TypedExpression,
+	/**
+	 * The statements declaring the family `binding` of the closure variants, first `closure`, the generic one; `compileVariant` types
+	 * the variant for a set of type arguments. Its variants are pushed when the declaring body's frame is settled: a use typed
+	 * before then, or settled with it, can still ask for one (`value`). A variant asked for after that is not made; the generic one
+	 * stands for it.
+	 */
+	public function initialize(session:TypingSession, binding:TypedLocal, closure:TypedExpression,
 			@:escaping compileVariant:(Map<String, CompilerType>, CompilerType,
 		String) -> TypedExpression):Array<TypedStatement> {
 		this.familyBinding = binding;
 		this.compileVariant = compileVariant;
 		var span = signature.span, family = new TypedExpression(TLocal(binding), TArray(TDynamic), span);
 		initializers.push(push(family, closure));
+		var pushes = session.monomorphs.settledValue(TInt, span, () -> {
+			closed = true;
+			return new TypedExpression(TBlockExpression(initializers, new TypedExpression(TIntLiteral(0), TInt, span)),
+				TInt, span);
+		});
 		return [
 			TVar(binding, new TypedExpression(TArrayLiteral([]), TArray(TDynamic), span), span),
-			TExpression(new TypedExpression(TBlockExpression(initializers,
-				new TypedExpression(TIntLiteral(0), TInt, span)), TInt, span), span)
+			TExpression(pushes, span)
 		];
 	}
 
@@ -55,19 +68,12 @@ class LocalGenericFunction {
 	/** Select the closure after inference fixes its ABI, including types fixed by later statements. */
 	public function value(session:TypingSession, family:TypedExpression, substitutions:Map<String, CompilerType>,
 			type:CompilerType):TypedExpression {
-		if (compileVariant == null || !Monomorphs.containsUnbound(type))
+		if (compileVariant == null)
 			return session.representation.boundaryCast(callee(session, family, substitutions), type);
-		var span = family.span,
-			context = session.currentContext,
-			name = new TypedLocal("$local-generic-value:" + session.counters.nextFunctionAdapter(context.name)),
-			statements:Array<TypedStatement> = [];
-		session.monomorphs.whenKnown(type, () -> session.withLexicalContext(context, () -> {
-			var target = session.monomorphs.settled(type),
-				value = session.representation.boundaryCast(callee(session, family, substitutions), target);
-			statements.push(TVar(name, value, span));
-		}));
-		return new TypedExpression(TBlockExpression(statements, new TypedExpression(TLocal(name), type, span)),
-			type, span);
+		var context = session.currentContext;
+		return session.monomorphs.knownValue(type, family.span,
+			known -> session.withLexicalContext(context,
+			() -> session.representation.boundaryCast(callee(session, family, substitutions), known)));
 	}
 
 	function callee(session:TypingSession, family:TypedExpression,
@@ -88,9 +94,12 @@ class LocalGenericFunction {
 		if (known) {
 			type = instantiate(concrete, session.relations);
 			if (Lambda.exists(actuals, actual -> !actual.match(TDynamic))) {
-				var key = SemanticSignature.type(TFunction(actuals, TVoid, []));
+				var key = variantKey(actuals);
 				var existing = variants.get(key);
-				if (existing == null) {
+				if (existing == null && closed)
+					// The family's variants are pushed: the generic closure stands for this one.
+					type = physical;
+				else if (existing == null) {
 					index = initializers.length;
 					variants.set(key, index);
 					// Reserve the slot before typing the body so recursive calls find the same variant.
@@ -105,6 +114,9 @@ class LocalGenericFunction {
 		return new TypedExpression(TAbiCast(new TypedExpression(TIndex(family,
 			new TypedExpression(TIntLiteral(index), TInt, span)), TDynamic, span)), type, span);
 	}
+
+	static function variantKey(actuals:Array<CompilerType>):String
+		return SemanticSignature.type(TFunction(actuals, TVoid, []));
 
 	public function new(session:TypingSession, signature:AstFunction, owner:String) {
 		this.signature = signature;

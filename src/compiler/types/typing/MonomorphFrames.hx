@@ -7,6 +7,8 @@ import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.MonomorphCell;
 import compiler.types.TypeRelations;
+import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.analysis.ClosureConversion.ClosureConversionMark;
 
 /**
@@ -102,6 +104,21 @@ class MonomorphFrameContents {
 	/** What typing asked of a type with an empty type variable (`MonomorphFrames.afterKnown`), done once the frame fills it. */
 	public final uses:Array<KnownTypeUse> = [];
 
+	/** The values written before what they are made of was known (`MonomorphFrames.settledValue`), made last when it settles. */
+	public final settledValues:Array<Void->Void> = [];
+
+	public function new() {}
+}
+
+/**
+ * What settling a frame decided for code typed in it before it settled (`MonomorphFrames.settleUses`): the settled names of the
+ * helpers named provisionally (`knownName`), and the values of the provisional locals written for values (`knownValue`,
+ * `settledValue`). `TypedTypeMap` writes them into every body typed in the frame.
+ */
+class FrameSettlement {
+	public final names:Map<String, String> = [];
+	public final values:Map<String, TypedExpression> = [];
+
 	public function new() {}
 }
 
@@ -134,10 +151,18 @@ class MonomorphFrames {
 	/** The prefix of a provisional helper name (`knownName`), which never leaves the typer. */
 	static final OPEN_NAME_PREFIX = "$open-name:";
 
+	/** The prefix of the provisional local standing for a value (`knownValue`, `settledValue`), which never leaves the typer. */
+	static final OPEN_VALUE_PREFIX = "$open-value:";
+
 	var provisionalNames = 0;
 
-	/** Where the uses being settled write the names they settle (`settleUses`). */
-	var settlingNames:Map<String, String> = [];
+	var provisionalValues = 0;
+
+	/**
+	 * Where the frame being settled writes the names and values it settles (`settleUses`). Settling one frame can type and settle
+	 * another (a local generic function's variant), so each settlement restores the one around it.
+	 */
+	var settling = new FrameSettlement();
 
 	public function new(@:escaping register:CompilerType->Void)
 		this.register = register;
@@ -269,27 +294,69 @@ class MonomorphFrames {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			return name(type);
 		var provisional = OPEN_NAME_PREFIX + provisionalNames++;
-		afterKnown(type, known -> settlingNames.set(provisional, name(known)));
+		afterKnown(type, known -> settling.names.set(provisional, name(known)));
 		return provisional;
 	}
 
 	/**
-	 * Runs the uses (`afterKnown`) of `frame`, which is being settled and has ended, and returns the names they settled
-	 * (`knownName`), or null when it has none. A use whose type still mentions an empty type variable, of a body around this one,
-	 * moves to that body's frame.
+	 * The value `value` makes for `type`, whose code depends on what `type` ends as: made now when `type` mentions no empty type
+	 * variable, otherwise a provisional local of type `type`, which settling the frame that fills them replaces with `value` of the
+	 * filled type in every body typed in that frame (`settleUses`, `TypedTypeMap`). A typed body is encoded as it is typed, so code
+	 * that depends on a later statement cannot be added to it in place.
 	 */
-	public function settleUses(frame:MonomorphFrame):Null<Map<String, String>> {
+	public function knownValue(type:CompilerType, span:SourceSpan,
+			@:escaping value:CompilerType->TypedExpression):TypedExpression {
+		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
+			return value(type);
+		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
+		afterKnown(type, known -> settling.values.set(local.text, value(known)));
+		return new TypedExpression(TLocal(local), type, span);
+	}
+
+	/**
+	 * The value `value` makes, of type `type`, once the innermost body's frame is settled, after what its uses and checks do: for
+	 * code that they can still add to (the variants of a local generic function, which a later use can ask for). It is a provisional
+	 * local until then, replaced as `knownValue`'s is; where no body is being typed it is made now.
+	 */
+	public function settledValue(type:CompilerType, span:SourceSpan,
+			@:escaping value:Void->TypedExpression):TypedExpression {
+		if (frames.length == 0)
+			return value();
+		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
+		frames[frames.length - 1].adding().settledValues.push(() -> settling.values.set(local.text, value()));
+		return new TypedExpression(TLocal(local), type, span);
+	}
+
+	/**
+	 * Does what typing left for when `frame`, which is being settled and has ended, fills its type variables: its uses
+	 * (`afterKnown`), then its checks (`whenKnown`), then its settled values (`settledValue`), which see what those added. Returns
+	 * the names and values they settled (`knownName`, `knownValue`), or null when it has none. A use whose type still mentions an
+	 * empty type variable, of a body around this one, moves to that body's frame.
+	 */
+	public function settleUses(frame:MonomorphFrame):Null<FrameSettlement> {
 		var added = frame.added();
-		if (added == null || added.uses.length == 0)
+		if (added == null)
 			return null;
-		var outer = frames.length == 0 ? null : frames[frames.length - 1], names:Map<String, String> = [];
-		settlingNames = names;
-		for (pending in added.uses)
-			if (outer != null && Monomorphs.containsUnbound(pending.type))
-				outer.adding().uses.push(pending);
-			else
-				pending.use(settled(pending.type));
-		return names;
+		var outer = frames.length == 0 ? null : frames[frames.length - 1],
+			settlement = new FrameSettlement(),
+			around = settling;
+		settling = settlement;
+		try {
+			for (pending in added.uses)
+				if (outer != null && Monomorphs.containsUnbound(pending.type))
+					outer.adding().uses.push(pending);
+				else
+					pending.use(settled(pending.type));
+			for (check in added.deferred)
+				check();
+			for (make in added.settledValues)
+				make();
+		} catch (error:haxe.Exception) {
+			settling = around;
+			throw error;
+		}
+		settling = around;
+		return settlement;
 	}
 
 	/**

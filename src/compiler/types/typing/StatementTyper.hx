@@ -220,13 +220,13 @@ class StatementTyper {
 		var closure = closureTyper.typeLambda(arguments, body, identity, lambdaSpan, scope, local.semantic, false,
 			context, local);
 		var declarationScope = scope.captureSnapshot();
-		var initStmts = local.initialize(binding.local, closure,
+		var initStmts = local.initialize(session, binding.local, closure,
 			(substitutions, type, key) -> session.withLexicalContext(context,
 			() -> closureTyper.typeLambda(arguments, body, LambdaName.specialization(identity, key), lambdaSpan,
 			declarationScope, type, false, context, null, substitutions)));
 		var builder = b();
 		for (s in initStmts)
-			builder.pushStmt(builder.emitDeferredStmt(s, span));
+			builder.pushStmt(builder.encodeStmt(s));
 	}
 
 	/**
