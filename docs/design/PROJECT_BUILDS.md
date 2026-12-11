@@ -193,7 +193,9 @@ on the desktop, and links their libraries (`native.cmake.libraries`, or the targ
 1. writes the fragment and configures the host once with `emcmake` (Emscripten's from `EMSDK`, then `PATH`, then the
    emsdk a checkout installs with `vendor/nativekit/tools/setup-web.sh`; without one the build fails and says to install
    emsdk), into `build/web/native/`;
-2. compiles the program against the host's memory contract, `host/haxeon_memory_contract.json`, which configuring wrote;
+2. compiles the program against the host's memory contract, `host/haxeon_memory_contract.json`, which configuring wrote,
+   with the instrumentation a benchmark reads when the build asks for it (`--wasm-memory-stats` on wasm32,
+   `--wasm-gc-allocation-count` on wasm-gc), so an instrumented bundle is built and staged like any other;
 3. writes the host's exports, `build/generated/web/host-exports.json` (the fragment's `HAXEON_WEB_EXPORTS`): `malloc` and
    `free`, and each function the program imports from a native package's library, read from the program's import
    section, so the host keeps only what the program calls;

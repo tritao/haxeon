@@ -87,7 +87,7 @@ rejected:
 
 ## Measuring allocations on Wasm GC
 
-The compiler flag `--wasm-gc-allocation-count` (`NATIVEKIT_HAXEON_WASM_GC_ALLOCATION_COUNT=1 tools/showcase-wasm.sh`, off by default)
+The build flag `--wasm-gc-allocation-count` (`haxeon build --target wasm-gc --wasm-gc-allocation-count`, off by default)
 counts generated `struct.new` and `array.new` operations; with it off the guest has no counter. From `packages/ui`,
 rebuild and measure 120 frames after warmup:
 
@@ -98,6 +98,5 @@ NATIVEKIT_WEB_BENCHMARK_WARMUP=120 NATIVEKIT_WEB_BENCHMARK_FRAMES=120 \
 ```
 
 It reports `memory.wasm_gc_objects` and `memory.wasm_gc_objects_per_frame`. To build the instrumented Showcase guest
-without a benchmark: build the web app (`NKUI_HAXEON_TARGET=wasm-gc ./tools/build-web.sh`), then
-`NATIVEKIT_HAXEON_TARGET=wasm-gc NATIVEKIT_HAXEON_WASM_GC_ALLOCATION_COUNT=1 ./tools/showcase-wasm.sh`, which writes over the
-bundle's program, `examples/ui_showcase_web/build/web/wasm-gc/main.wasm`, the one the browser loads.
+without a benchmark: `../../scripts/haxeon build --project examples/ui_showcase_web --target wasm-gc
+--wasm-gc-allocation-count`, which builds the bundle the browser loads, `examples/ui_showcase_web/build/web/wasm-gc/`.

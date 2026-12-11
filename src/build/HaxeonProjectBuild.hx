@@ -72,6 +72,12 @@ typedef ProjectBuildOptions = {
 
 	final ?consoleProgram:Bool;
 	final ?api:build.lowering.LoweringContext.ApiDescription;
+
+	/** A wasm32 module exports its allocator's statistics (`--wasm-memory-stats`). */
+	final ?wasmMemoryStats:Bool;
+
+	/** A wasm-gc module counts its allocations (`--wasm-gc-allocation-count`). */
+	final ?wasmGcAllocationCount:Bool;
 }
 
 /**
@@ -151,7 +157,9 @@ class HaxeonProjectBuild {
 				scriptModule: options.scriptModule,
 				webHost: webHost,
 				nativesFromHost: nativesFromHost,
-				api: options.api
+				api: options.api,
+				wasmMemoryStats: options.wasmMemoryStats,
+				wasmGcAllocationCount: options.wasmGcAllocationCount
 			}));
 		switch scope {
 			case Full:

@@ -133,6 +133,6 @@ wasm32` (or `wasm-gc`) builds the page, program, host and fonts into
 `NKUI_HAXEON_TARGET` and `NKUI_HAXEON_BUILD_MODE`. The program builds in
 development mode, which keeps the metadata live editing patches through;
 `--build-mode=release` builds it as published (the site's showcase is built so).
-`tools/showcase-wasm.sh` recompiles the bundle's program with instrumentation
-`haxeon build` has no option for (allocator statistics, which `wasm-gc` lacks,
-and Wasm GC allocation counts).
+`--wasm-memory-stats` (wasm32) builds the program with its allocator's
+statistics, and `--wasm-gc-allocation-count` (wasm-gc) with a count of its
+allocations, for the benchmarks to read.

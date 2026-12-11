@@ -118,7 +118,7 @@ separate instrumented artifact and run a short profile sample:
 
 ```sh
 ./tools/build-web-haxeon-benchmark.sh
-NATIVEKIT_WEB_ARTIFACT_DIR=build-web-haxeon-profile \
+NATIVEKIT_WEB_ARTIFACT_DIR=build-web-haxeon-profile/web/wasm32 \
 NATIVEKIT_WEB_BENCHMARK_MODE=core \
 NATIVEKIT_WEB_BENCHMARK_PROFILE=1 \
 NATIVEKIT_WEB_BENCHMARK_SCENARIO=editing \
@@ -133,16 +133,18 @@ wall times, not a sampling profiler. Allocator counters add work to allocations,
 so use the normal build for timing comparisons and the instrumented build for
 allocation and attribution data.
 
-To measure the self-hosted Haxeon-to-Wasm compile itself and capture a HashLink
-sampling profile, use:
+To measure the Haxeon-to-Wasm compile itself, as `haxeon build` runs it, and
+capture a HashLink sampling profile, use:
 
 ```sh
 ./tools/profile-haxeon-showcase.sh --runs 3
 ```
 
-It records repeated compile time and peak RSS, checks that each run emits the
-same Wasm artifact, then stores the compiler profile and its report under `out/`.
-Set `NATIVEKIT_HAXEON_COMPILER_MODULE` when profiling a locally rebuilt compiler.
+It records repeated compile time and peak RSS (`haxeon build --compiler-only`
+with no build cache), checks that each run emits the same Wasm artifact, then
+profiles one more compile in a one-shot compiler worker on the VM
+(`HAXEON_COMPILER_SERVER=once`, `HAXEON_COMPILER_PROFILE_PORT`) and stores the
+profile and its report under `out/`. The compiler is the checkout's.
 
 ## Interpreting results
 

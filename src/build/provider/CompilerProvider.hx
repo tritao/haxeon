@@ -72,6 +72,11 @@ class CompilerProvider {
 		// development build: a release build imports nothing for them.
 		if (context.environment.target.isWasm() && context.nativesFromHost && (live || context.developmentMetadata))
 			arguments.push(compiler.CompileOptions.WASM_HOST_STACKS);
+		// Instrumentation a page or benchmark reads (`haxeon build --wasm-memory-stats`, `--wasm-gc-allocation-count`).
+		if (context.wasmMemoryStats)
+			arguments.push("--wasm-memory-stats");
+		if (context.wasmGcAllocationCount)
+			arguments.push("--wasm-gc-allocation-count");
 		if (context.environment.target.isWasm() && project.manifest.app != null) {
 			var exports = haxe.io.Path.join([project.root, "web", "exports.txt"]);
 			if (sys.FileSystem.exists(exports)) {

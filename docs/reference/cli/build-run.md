@@ -115,6 +115,12 @@ for a host that applies the patches itself (a phone's, say): the compiler worker
 keeps the module's history, so each later `build --compiler-only --patchable`
 publishes an `.hlp` patch and its `.live.*` descriptions beside the module.
 
+A Wasm build can instrument its program for measurements, each flag for its own target: `--wasm-memory-stats` (`wasm32`)
+exports the allocator's statistics (`haxeon.memory.heap_top`, `allocation_count`, `collection_count` and the rest), and
+`--wasm-gc-allocation-count` (`wasm-gc`) counts the program's `struct.new` and `array.new` and exports the count as
+`__allocation_count`. Both add work to the program, so a timed build leaves them off; a separate `--build-dir` keeps
+an instrumented bundle beside the ordinary one.
+
 ### Targets and backends
 
 Two names describe a build, and Haxeon keeps them apart:
