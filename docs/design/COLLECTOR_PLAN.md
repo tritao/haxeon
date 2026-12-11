@@ -1189,8 +1189,8 @@ is Linux-only.
 | --- | --- |
 | Linux x86-64 (GCC) | Built and run: the `test-gc-*` integration scripts, `gc-concurrent-mark` under `HL_GC_CONCURRENT_VERIFY=2` |
 | Linux ARM64 (GCC) | Cross-compiled with `-Wall -Wextra`, no warning in `gc_concurrent.c` or `gc_write.h`; fences are `dmb ish`/`dmb ishld`; not run |
-| macOS ARM64 (Clang) | Audited: same builtins as Linux, `pthread_cond_timedwait` on `CLOCK_REALTIME`, no inline allocation; not run |
-| Windows x64 (MSVC) | Audited: `Interlocked*`, Win32 locks and conditions, the new fences; not run. A worker's 2 ms wait for the barrier's partial chunk rounds up to the timer resolution, which only delays that chunk to the next wait or the remark |
+| macOS ARM64 (Clang) | Audited: same builtins as Linux, `pthread_cond_timedwait` on `CLOCK_REALTIME`, no inline allocation; `gc-concurrent-mark` passed on CI (run `48872924501`) |
+| Windows x64 (MSVC) | Audited: `Interlocked*`, Win32 locks and conditions, the new fences; `gc-concurrent-mark` passed on CI (run `48892991689`). A worker's 2 ms wait for the barrier's partial chunk rounds up to the timer resolution, which only delays that chunk to the next wait or the remark |
 | Windows ARM64 | Not a target: `HL_64` does not recognise `_M_ARM64` and `DRAM_PREFETCH` uses `_mm_prefetch` under MSVC |
 
 Self-compile with `HL_GC_CONCURRENT_MARK=1`, the VM with and without these changes, five runs each interleaved, at
@@ -1202,11 +1202,22 @@ thread decides the tail, so this shows no regression rather than a gain. The out
 What is left of a long stop: compiled loops that neither allocate nor call the runtime, which have no safepoint poll
 (one would cost every loop iteration a load and a branch), and a thread the OS has descheduled.
 
-**Policy.** Concurrent marking stays opt-in (`HAXEON_GC_CONCURRENT_MARK=1`) until the macOS ARM64 and Windows runners
-have run `gc-concurrent-mark` and the `gc-*` suites on a commit with these fixes (`gh workflow run suites.yml -f
-platform=macos-arm64 -f suites=...`, then `platform=windows`). Then the server and interactive profiles turn it on:
-for a compile server its pauses drop from 112-136 ms to under 7 ms at an unchanged instruction count. The throughput
-profile keeps marking with the world stopped (a one-shot compile pays +3.8% main-thread instructions for it).
+**Policy.** The macOS ARM64 and Windows x64 runners have run `gc-concurrent-mark` on a commit with these fixes and
+passed (runs `48872924501` and `48892991689`), as Linux x86-64 runs the `test-gc-*` scripts under
+`HL_GC_CONCURRENT_VERIFY=2` (compile server longest pause 3.7-6.9 ms, live UI 4.7-5.9 ms). So the `Interactive`
+preset turns concurrent marking on: `std.memory.Collector.setMode(Interactive)` (and `portable.Collector`'s), which a
+desktop UI host applies by default, and the compiler's `interactive` profile, a language server's. The other presets
+turn it off. `HAXEON_GC_CONCURRENT_MARK` (`1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`), else
+`HL_GC_CONCURRENT_MARK` (on only when `1`, as the runtime reads it at startup), pins it either way in every preset, so a
+program or a benchmark can always run with the world stopped. The throughput profile, and so a one-shot compile, keeps
+marking with the world stopped (it would pay +3.8% main-thread instructions). The compile server's profile is
+not a preset and keeps it off for now, though its pauses would drop from 112-136 ms to under 7 ms at an unchanged
+instruction count: turning it on there is the next step, with the perf guard's server metrics re-recorded.
+
+The census's stack wipe (`cs_wipe_stack`, before `hl_gc_census`'s collection) wrote its buffer with a `memset` that GCC
+and Clang removed at `-O2` as a dead store, and the call with it, so the census's mark could find stale pointers below
+the caller's frame. It now keeps the `memset` behind an `asm` barrier that reads the buffer (a `volatile` write loop
+elsewhere); the built VM's `hl_gc_census` calls it.
 
 ## Out of scope
 
