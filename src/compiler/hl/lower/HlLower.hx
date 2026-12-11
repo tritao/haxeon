@@ -77,6 +77,7 @@ typedef MeasuredHlCode = {
 class HlLower {
 	static final EMPTY_IR_TYPES:Array<IrType> = [];
 	static inline final PARALLEL_MIN_FUNCTIONS = 64;
+	static inline final PARALLEL_RELOCATABLE_MIN_FUNCTIONS = 512;
 	static final SKIPPED_FUNCTION = HlFunction.ofBody(0, 0, [], HlBody.EMPTY, null, []);
 	static final SKIPPED_LOWERED = new compiler.hl.incremental.HlLoweredFunction("", null, SKIPPED_FUNCTION, [], []);
 
@@ -958,8 +959,9 @@ class HlLower {
 		// What changed since the build that made the tables this one extends (`HlRelocations.changed`).
 		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null && live == null ? null : [],
 			retyped = false;
-		var canParallel = !trustCache && program.functions.length >= PARALLEL_MIN_FUNCTIONS
-			&& (activePlan == null || activePlan.dirtyPositions.length >= PARALLEL_MIN_FUNCTIONS);
+		var parallelMin = relocatable ? PARALLEL_RELOCATABLE_MIN_FUNCTIONS : PARALLEL_MIN_FUNCTIONS;
+		var canParallel = !trustCache && program.functions.length >= parallelMin
+			&& (activePlan == null || activePlan.dirtyPositions.length >= parallelMin);
 		var parallelThreads = canParallel ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (parallelThreads > 1 && !relocatable)
 			lowerFunctionsParallel(program, parallelThreads, relocated);
@@ -1361,7 +1363,7 @@ class HlLower {
 
 		var missCount = missPositions.length;
 		var retyped = false;
-		if (missCount < PARALLEL_MIN_FUNCTIONS) {
+		if (missCount < PARALLEL_RELOCATABLE_MIN_FUNCTIONS) {
 			for (position in 0...count) {
 				var slot = cachedSlots[position];
 				if (slot == -2) {

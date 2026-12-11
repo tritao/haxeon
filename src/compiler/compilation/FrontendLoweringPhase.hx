@@ -183,7 +183,7 @@ class FrontendLoweringPhase {
 		}
 		var preGenerated:Null<Array<Null<IrFunction>>> = null,
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
-		if (lowerToIr && threads > 1 && publishOrder.length >= 64) {
+		if (lowerToIr && threads > 1 && publishOrder.length >= 512) {
 			var pending:Array<Int> = [];
 			for (pos in 0...publishOrder.length) {
 				var fn = publishOrder[pos];
@@ -196,15 +196,24 @@ class FrontendLoweringPhase {
 					continue;
 				pending.push(pos);
 			}
-			if (pending.length >= 64) {
+			if (pending.length >= 512) {
 				var generatedIr:Array<Null<IrFunction>> = [];
 				generatedIr.resize(publishOrder.length);
-				compiler.core.Parallel.forEachWith(pending.length, threads, () -> generator.workerClone(),
-					(index, worker) -> {
-						checkCancelled(token);
-						var pos = pending[index];
-						generatedIr[pos] = worker.generateFunction(publishOrder[pos]);
-					}, 16);
+				var workers:Array<IrGenerator> = [],
+					workersLock = new sys.thread.Mutex();
+				compiler.core.Parallel.forEachWith(pending.length, threads, () -> {
+					var worker = generator.workerClone();
+					workersLock.acquire();
+					workers.push(worker);
+					workersLock.release();
+					return worker;
+				}, (index, worker) -> {
+					checkCancelled(token);
+					var pos = pending[index];
+					generatedIr[pos] = worker.generateFunction(publishOrder[pos]);
+				}, 16);
+				for (worker in workers)
+					worker.releaseScratch();
 				preGenerated = generatedIr;
 			}
 		}
@@ -358,14 +367,23 @@ class FrontendLoweringPhase {
 			}
 			var preGenerated:Null<Array<Null<IrFunction>>> = null,
 				threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
-			if (threads > 1 && pendingEntries.length >= 64) {
+			if (threads > 1 && pendingEntries.length >= 512) {
 				var generatedIr:Array<Null<IrFunction>> = [];
 				generatedIr.resize(pendingEntries.length);
-				compiler.core.Parallel.forEachWith(pendingEntries.length, threads, () -> generator.workerClone(),
-					(index, worker) -> {
-						checkCancelled(build.token);
-						generatedIr[index] = worker.generateFunction(pendingEntries[index].fn);
-					}, 16);
+				var workers:Array<IrGenerator> = [],
+					workersLock = new sys.thread.Mutex();
+				compiler.core.Parallel.forEachWith(pendingEntries.length, threads, () -> {
+					var worker = generator.workerClone();
+					workersLock.acquire();
+					workers.push(worker);
+					workersLock.release();
+					return worker;
+				}, (index, worker) -> {
+					checkCancelled(build.token);
+					generatedIr[index] = worker.generateFunction(pendingEntries[index].fn);
+				}, 16);
+				for (worker in workers)
+					worker.releaseScratch();
 				preGenerated = generatedIr;
 			}
 			var currentModule:Null<String> = null,

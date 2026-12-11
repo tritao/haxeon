@@ -77,6 +77,7 @@ class IrPassScratch {
 	/** Releases oversized reusable buffers after processing an unusually large function so TLS scratch stays bounded. */
 	public function releaseLargeBuffers():Void {
 		nonNull.releaseLargeBuffers();
+		bodyGraph.releaseBody();
 		if (pendingIds.length > RELEASE_LIMIT)
 			pendingIds = [];
 		if (firstInts.length > RELEASE_LIMIT)

@@ -121,7 +121,7 @@ class FrontendGraphPhase {
 							if (state.ast == null && tryRestoreOutline(build, state, addedNames, addedKeys) == null)
 							state
 					];
-					if (unparsed.length >= 8) {
+					if (unparsed.length >= 24) {
 						var prefetchStarted = now();
 						context.moduleAnalyzer.prefetchParses(unparsed, parseThreads);
 						build.graphParseMs += now() - prefetchStarted;
@@ -313,7 +313,7 @@ class FrontendGraphPhase {
 		var context = build.context;
 		var parseThreads = context.options.parseThreads > 1
 			? context.options.parseThreads : compiler.ir.pipeline.IrFunctionStages.irThreads();
-		if (parseThreads > 1 && unparsed.length >= 8)
+		if (parseThreads > 1 && unparsed.length >= 24)
 			context.moduleAnalyzer.prefetchParses(unparsed, parseThreads);
 		for (state in unparsed) {
 			var restored = state.outline;

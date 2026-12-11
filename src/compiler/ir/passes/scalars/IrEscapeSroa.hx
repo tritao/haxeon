@@ -613,6 +613,8 @@ class IrBodyEscapeSroa {
 			phisAt[index] = null;
 		this.body = null;
 		this.objects = null;
+		graph.releaseBody();
+		fields.truncate(0);
 		graphReady = false;
 		usedValuesReady = false;
 		candValues.truncate(0);

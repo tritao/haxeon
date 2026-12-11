@@ -57,6 +57,7 @@ class IrFunctionStages {
 	 * the program (an element type) names the `part`: its runs share the stage's kind, each with keys of its own.
 	 */
 	static inline final PARALLEL_MIN_FUNCTIONS = 64;
+	static inline final PARALLEL_MEMOIZED_MIN_FUNCTIONS = 512;
 
 	public static function irThreads():Int {
 		var configured = Sys.getEnv("HAXEON_IR_THREADS");
@@ -666,7 +667,7 @@ class IrFunctionStages {
 				misses.push(index);
 			}
 			var missCount = misses.length;
-			if (missCount < PARALLEL_MIN_FUNCTIONS) {
+			if (missCount < PARALLEL_MEMOIZED_MIN_FUNCTIONS) {
 				for (missPos in 0...missCount) {
 					var index = misses[missPos], fn = functions[index], slot = slots[index], made = slot >= 0;
 					if (!made)

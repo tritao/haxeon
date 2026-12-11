@@ -64,6 +64,10 @@ class IrBodyGraph {
 
 	public function new() {}
 
+	/** Drops the reference to the last analyzed body so TLS-retained graphs do not pin dead IR slabs. */
+	public inline function releaseBody():Void
+		body = null;
+
 	/**
 	 * The graph of `body`, replacing the one this held. A handler is a successor of the block that begins its try; with
 	 * `handlerEdges` it is also one of every block that runs while it is the innermost active handler, which is where an

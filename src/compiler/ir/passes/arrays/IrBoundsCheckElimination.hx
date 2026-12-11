@@ -326,6 +326,7 @@ class IrBodyBoundsCheckElimination {
 		}
 
 		cachedLoops = null;
+		graph.releaseBody();
 		return markedRows.length;
 	}
 
