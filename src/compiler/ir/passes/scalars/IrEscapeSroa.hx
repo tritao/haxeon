@@ -1500,7 +1500,7 @@ class IrBodyEscapeSroa {
 	}
 
 	inline function webPhiOf(value:IrValueId):Int
-		return value < webValueStamps.length && webValueStamps[value] == candStamp ? webPhiOfValue[value] : -1;
+		return (value:Int) < webValueStamps.length && webValueStamps[value] == candStamp ? webPhiOfValue[value] : -1;
 
 	function webRoot(phi:Int):Int {
 		var root = phi;
