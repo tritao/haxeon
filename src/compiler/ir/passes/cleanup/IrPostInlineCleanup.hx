@@ -308,7 +308,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		if (currentBody.rowLimit() >= 3) {
 			if (!recordedFieldFacts && memos != null && currentBody.mayContain(IrOpcode.FieldGet))
 				IrGvn.recordObjectFacts(currentBody, reader, FACT_OBJECT_IS_VALUE);
-			var s:IrPassScratch = localScratch != null ? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
+			var s:IrPassScratch = localScratch != null
+				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var gvn = IrGvn.worker();
 			var count = gvn.analyze(currentBody, s.bodyGraph, objects, graphReady);
@@ -345,6 +346,14 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				}
 			}
 			gvn.releaseLargeBuffers();
+		}
+
+		// 5. Dead pure value sweep on already-mutated bodies (cleans up pure rows exposed by SRoA/LICM/GVN).
+		if (mutated && edited != null) {
+			var s:IrPassScratch = localScratch != null
+				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+			localScratch = s;
+			IrDeadPureValues.runBody(edited, s);
 		}
 
 		if (localScratch != null)
