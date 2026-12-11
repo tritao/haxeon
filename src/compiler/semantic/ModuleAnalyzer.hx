@@ -719,7 +719,8 @@ class ModuleAnalyzer {
 
 	/**
 	 * Gives `file` its member declarations as anchors (`SourceAnchor`): the methods, fields and constructors of its types, and its
-	 * module-level functions.
+	 * module-level functions. A class without a constructor of its own has its header as the anchor of the one it is given
+	 * (`ImplicitConstructors.constructorSpan`).
 	 */
 	public static function declareAnchors(file:compiler.core.Source.SourceFile,
 			program:compiler.syntax.Ast.AstProgram):Void {
@@ -736,6 +737,8 @@ class ModuleAnalyzer {
 		for (fn in program.functions)
 			add("", fn.name, fn.span);
 		for (decl in program.classes) {
+			if (decl.isExtern != true && !ImplicitConstructors.hasOwnConstructor(decl))
+				add(decl.name, "new", ImplicitConstructors.constructorSpan(decl));
 			for (field in decl.fields)
 				add(decl.name, field.name, field.span);
 			for (method in decl.methods)

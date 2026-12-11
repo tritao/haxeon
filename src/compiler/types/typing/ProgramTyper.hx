@@ -2903,7 +2903,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					specialization == null ? null : session.representation.receiverType(classDecl.name, substitutions)),
 				cells: [],
 				cellCaptures: [],
-				span: classDecl.span,
+				span: compiler.semantic.ImplicitConstructors.constructorSpan(classDecl),
 				warnings: []
 			});
 		}
