@@ -8,9 +8,10 @@ import runtime.memory.Span;
 #end
 
 /**
- * A column of an `IrBody`: 32-bit integers in a block of memory the collector owns, which holds no pointers
- * (`docs/design/IR_CORE_COLUMNS.md`, step 7). A block is copied, written and read as it lies, so a body's columns can be
- * packed into one block and written by copying it.
+ * A growable column of 32-bit integers in a block of memory the collector owns, which holds no pointers
+ * (`docs/design/IR_CORE_COLUMNS.md`, step 7): the columns `IrBodyBuilder` and `IrBodyCodec` build a body from, and those of
+ * a lowered `HlBody`. A block is copied, written and read as it lies, so an `IrBody` copies a column into its own block, and a
+ * store writes one, by one copy.
  *
  * On Haxeon the storage is a span (`runtime.memory.Span`), so a read checks its index against the length and loads in
  * place in one operation, as an array read does (ADR 0029); growing gives the column a larger block. On stock Haxe the
@@ -105,21 +106,6 @@ abstract IrColumn(IrColumnStorage) {
 	public inline function insert3(at:Int, a:Int, b:Int, c:Int):Void
 		this.insert3(at, a, b, c);
 
-	/** Whether this column owns its own block (`capacity > 0`), rather than slicing a shared slab (`capacity == 0`). */
-	public inline function isOwned():Bool
-		return this.isOwned();
-
-	/** Whether this column has unused trailing capacity (`capacity > length`). */
-	public inline function hasSpareCapacity():Bool
-		return this.hasSpareCapacity();
-
-	/**
-	 * Frees the shared slab owned by a packed slice (`capacity == 0 && length > 0`) and returns true if a slab was freed;
-	 * otherwise releases an owned column (`capacity > 0`) and returns false.
-	 */
-	public inline function releaseOrFreeSlab(slabFreed:Bool):Bool
-		return this.releaseOrFreeSlab(slabFreed);
-
 	public inline function iterator():IrColumnIterator
 		return new IrColumnIterator(cast this);
 
@@ -130,6 +116,16 @@ abstract IrColumn(IrColumnStorage) {
 	/** Copies `count` little-endian 32-bit integers starting at `start` into `target` from byte `at`. */
 	public inline function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
 		this.writeSliceTo(start, count, target, at);
+
+	#if haxeon
+	/** Copies the column's entries to `target` from entry `at`, which must have room for them: a block of another layout. */
+	public inline function writeToRaw(target:RawPtr<Int>, at:Int):Void
+		this.writeToRaw(target, at);
+
+	/** Makes the column hold the `count` entries of `source` from entry `at`, copying them. */
+	public inline function assignRaw(source:RawPtr<Int>, at:Int, count:Int):Void
+		this.assignRaw(source, at, count);
+	#end
 
 	/** A column holding `values`. */
 	/**
@@ -336,6 +332,18 @@ private class IrColumnStorage extends Span<Int> {
 		if (length > 0)
 			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, 0, length * 4);
 
+	public function writeToRaw(target:RawPtr<Int>, at:Int):Void
+		if (length > 0)
+			CollectedBlocks.copy(target, at * 4, base, 0, length * 4);
+
+	public function assignRaw(source:RawPtr<Int>, at:Int, count:Int):Void {
+		if (count > capacity)
+			reserve(count);
+		if (count > 0)
+			CollectedBlocks.copy(base, 0, source, at * 4, count * 4);
+		length = count;
+	}
+
 	/** Copies `count` entries starting at `start` into `target` from byte `at`. */
 	public function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
 		if (count > 0)
@@ -358,27 +366,6 @@ private class IrColumnStorage extends Span<Int> {
 		owner = RawPtr.nullPtr();
 		length = 0;
 		capacity = 0;
-	}
-
-	public inline function isOwned():Bool
-		return capacity > 0;
-
-	public inline function hasSpareCapacity():Bool
-		return capacity > length;
-
-	public function releaseOrFreeSlab(slabFreed:Bool):Bool {
-		var freed = slabFreed;
-		if (capacity > 0)
-			CollectedBlocks.free(base);
-		else if (!freed && length > 0) {
-			CollectedBlocks.free(owner);
-			freed = true;
-		}
-		base = RawPtr.nullPtr();
-		owner = RawPtr.nullPtr();
-		length = 0;
-		capacity = 0;
-		return freed;
 	}
 
 	public function splice(start:Int, count:Int):Void {
@@ -421,15 +408,6 @@ private class IrColumnStorage extends Span<Int> {
 			CollectedBlocks.copy(result.base, 0, source.base, 0, count * 4);
 		return result;
 	}
-
-	/** An uninitialized slice of `slab` starting at `offset` entries with `count` entries (`capacity = 0`, owned by `slab`). */
-	public static function reserveSliceFrom(slab:RawPtr<Int>, offset:Int, count:Int):IrColumnStorage {
-		var result = new IrColumnStorage();
-		result.owner = slab.castTo();
-		result.base = slab.offset(offset);
-		result.length = count;
-		return result;
-	}
 }
 
 /**
@@ -455,24 +433,6 @@ class IrColumnPacker {
 		var offset = cursor;
 		cursor += count;
 		return cast IrColumnStorage.sliceFrom(slab, offset, storage);
-	}
-
-	/** Reserves `count` entries in the slab and returns a slice of length `count` (`capacity = 0`, owned by `slab`). */
-	public function reserveSlice(count:Int):IrColumn {
-		if (count == 0)
-			return new IrColumn();
-		var offset = cursor;
-		cursor += count;
-		return cast IrColumnStorage.reserveSliceFrom(slab, offset, count);
-	}
-
-	/** Gives the packed block back to the collector at once, for the sole owner of its slices. */
-	public function release():Void {
-		if (cursor > 0) {
-			CollectedBlocks.free(slab);
-			slab = RawPtr.nullPtr();
-			cursor = 0;
-		}
 	}
 }
 
@@ -578,17 +538,6 @@ private class IrColumnStorage {
 	public function release():Void
 		values.truncate(0);
 
-	public inline function isOwned():Bool
-		return false;
-
-	public inline function hasSpareCapacity():Bool
-		return false;
-
-	public function releaseOrFreeSlab(slabFreed:Bool):Bool {
-		values.truncate(0);
-		return slabFreed;
-	}
-
 	public function splice(start:Int, count:Int):Void
 		values.splice(start, count);
 
@@ -609,14 +558,6 @@ class IrColumnPacker {
 
 	public inline function pack(source:IrColumn):IrColumn
 		return source.copy();
-
-	public function reserveSlice(count:Int):IrColumn {
-		var col = new IrColumn();
-		col.resize(count);
-		return col;
-	}
-
-	public inline function release():Void {}
 }
 #end
 

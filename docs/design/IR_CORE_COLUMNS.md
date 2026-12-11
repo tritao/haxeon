@@ -273,6 +273,25 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
      header per block, so a column of its own costs its rounding only: 8 bytes up to 2 KB, 64 up to 16 KB. Past 16 KB
      the allocator rounds to 8 KB, which a packed body of that size pays, and a packed column still holds its owner. So
      packing waits for the codec's write and read as copies, which it is for, and then packs in blocks of at most 16 KB.
+   - *One block per body, superseding the spans* (later). The spans' objects came to dominate: every body held up to
+     eight of them (seven integer columns and the opcodes) and up to four blocks, so the self-compile's ~16,000 bodies
+     kept ~104,000 `IrColumnStorage` and ~16,000 `IrByteColumnStorage` objects live through `tables-end` and `ir-end`.
+     Now every body, frozen or editable, holds all its columns in one block of its own: the integer columns in a fixed
+     order from word 0, then the opcodes, a byte each. The body is itself the span over its block (on Haxeon it extends
+     `Span<Int>`), and where each column starts and how long it is are plain fields of the body, not words of the block:
+     a read is then one span read at the column's start plus the index, checked against the block, as fast as a
+     column's own span was. A header in the block cost two more loads per read, and a read that checked its column's
+     length as well as the block paid a compare per read on top of the span's, both too many instructions on the hot
+     paths. So a read past its column reads a neighbour's entry, never memory outside the block, while a write checks its
+     column's length, so an edit never changes another column. An edit that needs room moves every column to a new block
+     with half again to spare past its entries and frees the old block at once; freezing packs a block with room to
+     spare; a thaw shares the frozen body's block until its first edit and then copies it; `withAuxes` copies the whole
+     block rather than sharing all but the auxiliary column. A body without columns has no block. A draft
+     (`IrBodyBuilder.draft`) lies in its builder's own block, which every draft reuses, with room for each column to
+     double. The builder and the codec keep their own `IrColumn`s, which are scratch. Growth costs more allocation than
+     a column's own did: a pass that adds one value to a packed body moves the whole block once rather than one column.
+     Laying out bodies with room up front instead was tried and rejected, as IR generation's bodies are live until
+     `tables-end`.
 
    Order: (a) `IrColumn`, one block per column, gated on the self-compile's instructions and
    the small-project VM measurement, since the accessors inline at a few thousand sites; (b) and (c) together: a frozen

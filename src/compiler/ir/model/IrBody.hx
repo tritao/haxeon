@@ -3,21 +3,35 @@ package compiler.ir.model;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.model.Ir;
-import compiler.ir.model.IrColumn.IrColumnPacker;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.SourceLocation;
+#if haxeon
+import runtime.memory.CollectedBlocks;
+import runtime.memory.RawPtr;
+#end
+
+#if haxeon
+/** The block an `IrBody`'s columns lie in: 32-bit words the collector owns, holding no pointers, read as they lie. */
+typedef IrBodyBlock = RawPtr<Int>;
+#else
+typedef IrBodyBlock = haxe.io.Bytes;
+#end
 
 /**
  * A function body as a table (docs/design/IR_CORE_COLUMNS.md): one row per instruction or terminator with its 1-byte opcode
- * (`opcodes`) and 7 interleaved 32-bit fields (`rowData`: output value or none, auxiliary field, position (`IrPosition`), operand
- * start/end in `operandPool`, and previous/next row of its block), blocks as 3 interleaved fields (`blocks`: id, first row, last
- * row), values as 2 interleaved fields (`values`: type id, defining row), debug bindings as 4 interleaved fields (`bindings`:
- * anchor, scope start, scope end, value), plus `operandPool`, `ints`, and `argumentIds`.
+ * (`OPCODES`) and 7 interleaved 32-bit fields (`ROW_DATA`: output value or none, auxiliary field, position (`IrPosition`), operand
+ * start/end in `OPERAND_POOL`, and previous/next row of its block), blocks as 3 interleaved fields (`BLOCKS`: id, first row, last
+ * row), values as 2 interleaved fields (`VALUES`: type id, defining row), debug bindings as 4 interleaved fields (`BINDINGS`:
+ * anchor, scope start, scope end, value), plus `OPERAND_POOL`, `INTS`, and `ARGUMENT_IDS`.
  *
- * All non-empty integer columns of a built or decoded body are packed into ONE contiguous pointer-free collector block via
- * `IrColumnPacker`, while empty columns share `EMPTY_COLUMN` so every body holds at most one `NOPTR` integer slab and a handful
- * of `Span` views.
+ * All the columns lie in one block the collector owns, which holds no pointers, so a body is one object and one block beside its
+ * pools of floats and strings. The integer columns lie in a fixed order from word 0, `ROW_DATA` first, then the opcodes, a byte
+ * each; the body holds where each column starts and how many entries it has, as fields, so that a read is one span read: on
+ * Haxeon the body is a span over its block (`base`, `length` its size in words). A read is checked against the block, a write
+ * against its column too (see the column accessors). A column's room runs to where the next one starts. A body a builder or a
+ * store made has no room to spare; an edit that needs more moves every column to a new block with room to grow by half again
+ * (`grow`), and freezing packs them back at their exact sizes. A body without columns has no block (`length` 0).
  *
  * Passes edit a body in place. Rows never move: a removed row is unlinked, an added one appended and linked where it goes, and a
  * phi that gains inputs moves its runs to the end of the pools. So every walk follows the links (`firstRow`, `nextRow`), never a
@@ -35,7 +49,7 @@ import compiler.ir.model.SourceProvenance.SourceLocation;
 @:allow(compiler.ir.model.IrBodyBuilder)
 @:allow(compiler.ir.codec.IrBodyCodec)
 @:nullSafety(Strict)
-class IrBody {
+class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/** The `nextRow` of a row no block holds any more. */
 	static inline final UNLINKED = -2;
 
@@ -62,6 +76,18 @@ class IrBody {
 	static inline final BINDING_START = 1;
 	static inline final BINDING_END = 2;
 	static inline final BINDING_VALUE = 3;
+
+	// The columns, in the order they lie in the block.
+	static inline final ROW_DATA = 0;
+	static inline final OPERAND_POOL = 1;
+	static inline final INTS = 2;
+	static inline final BLOCKS = 3;
+	static inline final VALUES = 4;
+	static inline final ARGUMENT_IDS = 5;
+	static inline final BINDINGS = 6;
+
+	/** The last column, a byte per entry; the others are 32-bit words. */
+	static inline final OPCODES = 7;
 
 	public final name:String;
 	public final kind:IrFunctionKind;
@@ -93,18 +119,35 @@ class IrBody {
 	var opcodeSet1 = 0;
 	var opcodeSet2 = 0;
 
-	/** Number of blocks in `blocks` (`blocks.length / BLOCK_STRIDE`), cached to avoid division. */
+	/** Number of blocks in `BLOCKS` (its length / `BLOCK_STRIDE`), cached to avoid division. */
 	var numBlocks = 0;
 
-	// The columns (packed into one contiguous NOPTR slab when built/decoded/unshared).
-	var opcodes:IrByteColumn;
-	var rowData:IrColumn;
-	var operandPool:IrColumn;
-	var ints:IrColumn;
-	var blocks:IrColumn;
-	var values:IrColumn;
-	var argumentIds:IrColumn;
-	var bindings:IrColumn;
+	#if !haxeon
+	/** The block the columns lie in and its size in words; on Haxeon the body is a span over it, with the same fields. */
+	var base:IrBodyBlock = EMPTY_BLOCK;
+
+	var length = 0;
+	#end
+
+	// Where each column starts in the block, in words (`ROW_DATA` at 0; the opcodes' bytes from word `opcodesAt`).
+	var operandPoolAt = 0;
+	var intsAt = 0;
+	var blocksAt = 0;
+	var valuesAt = 0;
+	var argumentIdsAt = 0;
+	var bindingsAt = 0;
+	var opcodesAt = 0;
+
+	// How many entries each column has.
+	var rowDataLength = 0;
+	var operandPoolLength = 0;
+	var intsLength = 0;
+	var blocksLength = 0;
+	var valuesLength = 0;
+	var argumentIdsLength = 0;
+	var bindingsLength = 0;
+	var opcodesLength = 0;
+
 	var floats:Array<Float>;
 	var strings:Array<String>;
 	var valueNames:Array<String>;
@@ -114,11 +157,14 @@ class IrBody {
 	/** Whether the columns are a frozen body's, which the first edit copies (`unshare`): a thaw that is never edited copies nothing. */
 	var sharing = false;
 
-	/** How many bodies share this one's columns (made with `shared`): its blocks are not its alone while any does. */
+	/** How many bodies share this one's columns (made with `shared`): its block is not its alone while any does. */
 	var lends = 0;
 
 	/** The body whose columns this one shares, until it copies them (`unshare`) or lets them go (`release`). */
 	var lender:Null<IrBody> = null;
+
+	/** The builder whose block this draft lies in (`IrBodyBuilder.draft`), which keeps the block the draft last moved to. */
+	var draftOf:Null<IrBodyBuilder> = null;
 
 	/** Where the operands of the row being made (`beginRow`) start in the operand pool. */
 	var rowOperandsFrom = 0;
@@ -130,12 +176,15 @@ class IrBody {
 	var trial:Null<IrBodyTrial> = null;
 
 	/**
-	 * Packs the builder's columns into one contiguous slab at their exact size, or borrows them as they are when `borrow`
-	 * (`IrBodyBuilder.draft`); or, given a frozen body `shared`, takes its columns as they are; or packs the columns a store
-	 * held (`ofColumns`) into one contiguous slab.
+	 * Copies the builder's columns into a block of their exact size; or, for a `draft`, into the draft builder's own block, taking
+	 * its pools as they are (`IrBodyBuilder.draft`); or, given a frozen body `shared`, takes its block and pools as they are; or
+	 * lays out the columns a store held (`ofColumns`) in a block of their exact size.
 	 */
 	function new(builder:Null<IrBodyBuilder>, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
-			retention:IrRetention, ?shared:IrBody, borrow = false, ?stored:IrBodyColumns) {
+			retention:IrRetention, ?shared:IrBody, ?draft:IrBodyBuilder, ?stored:IrBodyColumns) {
+		#if haxeon
+		super(EMPTY_BLOCK, 0, RawPtr.nullPtr());
+		#end
 		this.name = name;
 		this.kind = kind;
 		this.result = result;
@@ -148,80 +197,70 @@ class IrBody {
 			numBlocks = shared.numBlocks;
 			shared.lends++;
 			lender = shared;
-			opcodes = shared.opcodes;
-			rowData = shared.rowData;
-			operandPool = shared.operandPool;
-			ints = shared.ints;
-			blocks = shared.blocks;
-			values = shared.values;
-			argumentIds = shared.argumentIds;
-			bindings = shared.bindings;
 			floats = shared.floats;
 			strings = shared.strings;
 			valueNames = shared.valueNames;
 			bindingIdentities = shared.bindingIdentities;
 			bindingNames = shared.bindingNames;
+			useLayoutOf(shared);
 		} else if (stored != null) {
 			var rowCount = stored.opcodes.length,
 				blockCount = stored.blockIds.length,
 				valueCount = stored.valueTypes.length,
 				bindingCount = stored.bindingValues.length;
 			numBlocks = blockCount;
-			opcodes = rowCount == 0 ? EMPTY_BYTES : stored.opcodes;
 			floats = stored.floats.length == 0 ? EMPTY_FLOATS : stored.floats;
 			strings = stored.strings.length == 0 ? EMPTY_STRINGS : stored.strings;
 			valueNames = stored.valueNames.length == 0 ? EMPTY_STRINGS : stored.valueNames;
 			bindingIdentities = stored.bindingIdentities.length == 0 ? EMPTY_STRINGS : stored.bindingIdentities;
 			bindingNames = stored.bindingNames.length == 0 ? EMPTY_STRINGS : stored.bindingNames;
 
-			var total = rowCount * ROW_STRIDE + stored.operands.length + stored.ints.length
-				+ blockCount * BLOCK_STRIDE + valueCount * VALUE_STRIDE + stored.argumentIds.length
-				+ bindingCount * BINDING_STRIDE;
-			var packer = new IrColumnPacker(total);
-			rowData = rowCount == 0 ? EMPTY_COLUMN : packer.reserveSlice(rowCount * ROW_STRIDE);
-			operandPool = stored.operands.length == 0 ? EMPTY_COLUMN : packer.pack(stored.operands);
-			ints = stored.ints.length == 0 ? EMPTY_COLUMN : packer.pack(stored.ints);
-			blocks = blockCount == 0 ? EMPTY_COLUMN : packer.reserveSlice(blockCount * BLOCK_STRIDE);
-			values = valueCount == 0 ? EMPTY_COLUMN : packer.reserveSlice(valueCount * VALUE_STRIDE);
-			argumentIds = stored.argumentIds.length == 0 ? EMPTY_COLUMN : packer.pack(stored.argumentIds);
-			bindings = bindingCount == 0 ? EMPTY_COLUMN : packer.reserveSlice(bindingCount * BINDING_STRIDE);
-
+			layOutFull(rowCount * ROW_STRIDE, stored.operands.length, stored.ints.length, blockCount * BLOCK_STRIDE,
+				valueCount * VALUE_STRIDE, stored.argumentIds.length, bindingCount * BINDING_STRIDE, rowCount);
+			var block = base;
+			writeColumn(block, operandPoolAt, stored.operands);
+			writeColumn(block, intsAt, stored.ints);
+			writeColumn(block, argumentIdsAt, stored.argumentIds);
+			writeByteColumn(block, opcodesAt << 2, stored.opcodes);
+			var valuesAt = this.valuesAt, blocksAt = this.blocksAt, bindingsAt = this.bindingsAt;
 			for (v in 0...valueCount) {
-				var base = v << 1;
-				values[base] = stored.valueTypes[v];
-				values[base | 1] = -1;
+				var at = valuesAt + (v << 1);
+				store(block, at, stored.valueTypes[v]);
+				store(block, at + 1, -1);
 			}
 			var row = 0;
-			for (block in 0...blockCount) {
-				var bBase = block * BLOCK_STRIDE;
-				blocks[bBase] = stored.blockIds[block];
-				var first = row, end = row + stored.blockRows[block];
-				blocks[bBase + BLOCK_FIRST] = first < end ? first : -1;
-				blocks[bBase + BLOCK_LAST] = first < end ? end - 1 : -1;
+			for (index in 0...blockCount) {
+				var bAt = blocksAt + index * BLOCK_STRIDE;
+				store(block, bAt, stored.blockIds[index]);
+				var first = row, end = row + stored.blockRows[index];
+				store(block, bAt + BLOCK_FIRST, first < end ? first : -1);
+				store(block, bAt + BLOCK_LAST, first < end ? end - 1 : -1);
 				while (row < end) {
-					var rBase = row * ROW_STRIDE;
+					var rAt = row * ROW_STRIDE;
 					var output = stored.outputs[row];
-					rowData[rBase] = output;
-					rowData[rBase + ROW_AUX] = stored.auxes[row];
-					rowData[rBase + ROW_POS] = stored.positions[row];
-					rowData[rBase + ROW_OP_START] = row == 0 ? 0 : stored.operandEnds[row - 1];
-					rowData[rBase + ROW_OP_END] = stored.operandEnds[row];
-					rowData[rBase + ROW_PREV] = row > first ? row - 1 : -1;
-					rowData[rBase + ROW_NEXT] = row + 1 < end ? row + 1 : -1;
-					if (output >= 0 && values[(output << 1) | 1] < 0)
-						values[(output << 1) | 1] = row;
-					mark(opcodes[row]);
+					store(block, rAt, output);
+					store(block, rAt + ROW_AUX, stored.auxes[row]);
+					store(block, rAt + ROW_POS, stored.positions[row]);
+					store(block, rAt + ROW_OP_START, row == 0 ? 0 : stored.operandEnds[row - 1]);
+					store(block, rAt + ROW_OP_END, stored.operandEnds[row]);
+					store(block, rAt + ROW_PREV, row > first ? row - 1 : -1);
+					store(block, rAt + ROW_NEXT, row + 1 < end ? row + 1 : -1);
+					if (output >= 0 && load(block, valuesAt + ((output << 1) | 1)) < 0)
+						store(block, valuesAt + ((output << 1) | 1), row);
+					mark(stored.opcodes[row]);
 					row++;
 				}
 			}
 			for (index in 0...bindingCount) {
-				var base = index << 2;
-				bindings[base] = stored.bindingAnchors[index];
-				bindings[base | 1] = stored.bindingStarts[index];
-				bindings[base | 2] = stored.bindingEnds[index];
-				bindings[base | 3] = stored.bindingValues[index];
+				var at = bindingsAt + (index << 2);
+				store(block, at, stored.bindingAnchors[index]);
+				store(block, at + 1, stored.bindingStarts[index]);
+				store(block, at + 2, stored.bindingEnds[index]);
+				store(block, at + 3, stored.bindingValues[index]);
 			}
 
+			if (stored.opcodes.length > 0)
+				stored.opcodes.release();
 			releaseColumn(stored.outputs);
 			releaseColumn(stored.auxes);
 			releaseColumn(stored.positions);
@@ -237,73 +276,68 @@ class IrBody {
 			releaseColumn(stored.bindingEnds);
 			releaseColumn(stored.bindingValues);
 		} else {
+			if (draft != null)
+				builder = draft;
 			if (builder == null)
 				throw new InternalError('IR body $name has neither a builder nor a body to share');
 			opcodeSet0 = builder.opcodeSet0;
 			opcodeSet1 = builder.opcodeSet1;
 			opcodeSet2 = builder.opcodeSet2;
 			numBlocks = builder.numBlocks;
-			if (borrow) {
-				opcodes = builder.opcodes;
-				rowData = builder.rowData;
-				operandPool = builder.operands;
-				ints = builder.ints;
-				blocks = builder.blocks;
-				values = builder.values;
-				argumentIds = builder.argumentIds;
-				bindings = builder.bindings;
+			if (draft != null) {
 				floats = builder.floats;
 				strings = builder.strings;
 				valueNames = builder.valueNames;
 				bindingIdentities = builder.bindingIdentities;
 				bindingNames = builder.bindingNames;
 			} else {
-				opcodes = builder.opcodes.length == 0 ? EMPTY_BYTES : builder.opcodes.copy();
 				floats = builder.floats.length == 0 ? EMPTY_FLOATS : builder.floats.copy();
 				strings = builder.strings.length == 0 ? EMPTY_STRINGS : builder.strings.copy();
 				valueNames = builder.valueNames.length == 0 ? EMPTY_STRINGS : builder.valueNames.copy();
 				bindingIdentities = builder.bindingIdentities.length == 0
 					? EMPTY_STRINGS : builder.bindingIdentities.copy();
 				bindingNames = builder.bindingNames.length == 0 ? EMPTY_STRINGS : builder.bindingNames.copy();
-				rowData = builder.rowData.length == 0 ? EMPTY_COLUMN : builder.rowData.copy();
-				operandPool = builder.operands.length == 0 ? EMPTY_COLUMN : builder.operands.copy();
-				var total = builder.ints.length + builder.blocks.length + builder.values.length
-					+ builder.argumentIds.length + builder.bindings.length;
-				if (total == 0) {
-					ints = EMPTY_COLUMN;
-					blocks = EMPTY_COLUMN;
-					values = EMPTY_COLUMN;
-					argumentIds = EMPTY_COLUMN;
-					bindings = EMPTY_COLUMN;
-				} else {
-					var packer = new IrColumnPacker(total);
-					ints = packOrEmpty(packer, builder.ints);
-					blocks = packOrEmpty(packer, builder.blocks);
-					values = packOrEmpty(packer, builder.values);
-					argumentIds = packOrEmpty(packer, builder.argumentIds);
-					bindings = packOrEmpty(packer, builder.bindings);
-				}
 			}
+			if (draft != null)
+				layOutDraft(draft);
+			else
+				layOutFull(builder.rowData.length, builder.operands.length, builder.ints.length, builder.blocks.length,
+					builder.values.length, builder.argumentIds.length, builder.bindings.length, builder.opcodes.length);
+			var block = base;
+			writeColumn(block, 0, builder.rowData);
+			writeColumn(block, operandPoolAt, builder.operands);
+			writeColumn(block, intsAt, builder.ints);
+			writeColumn(block, blocksAt, builder.blocks);
+			writeColumn(block, valuesAt, builder.values);
+			writeColumn(block, argumentIdsAt, builder.argumentIds);
+			writeColumn(block, bindingsAt, builder.bindings);
+			writeByteColumn(block, opcodesAt << 2, builder.opcodes);
+			rowDataLength = builder.rowData.length;
+			operandPoolLength = builder.operands.length;
+			intsLength = builder.ints.length;
+			blocksLength = builder.blocks.length;
+			valuesLength = builder.values.length;
+			argumentIdsLength = builder.argumentIds.length;
+			bindingsLength = builder.bindings.length;
+			opcodesLength = builder.opcodes.length;
 		}
 	}
 
-	static final EMPTY_BYTES = new IrByteColumn();
-	static final EMPTY_COLUMN = new IrColumn();
 	static final EMPTY_FLOATS:Array<Float> = [];
 	static final EMPTY_STRINGS:Array<String> = [];
 
-	static inline function packOrEmpty(packer:IrColumnPacker, source:IrColumn):IrColumn
-		return source.length == 0 ? EMPTY_COLUMN : packer.pack(source);
+	/** No block, which a body without columns has: it is never read, as every column of it is empty, nor written. */
+	static final EMPTY_BLOCK:IrBodyBlock = #if haxeon RawPtr.nullPtr() #else haxe.io.Bytes.alloc(0) #end;
 
 	/**
-	 * A frozen body over the columns a store held (`IrBodyCodec`), packed into one contiguous slab. Its rows are in block order,
-	 * each linked to the next in its block, and each row's operands start where the row before's end: the links, operand starts,
+	 * A frozen body over the columns a store held (`IrBodyCodec`), laid out in one block. Its rows are in block order, each
+	 * linked to the next in its block, and each row's operands start where the row before's end: the links, operand starts,
 	 * block bounds, value rows and opcode set are made from them.
 	 */
 	public static function ofColumns(name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
 			retention:IrRetention,
 			stored:IrBodyColumns):IrBody {
-		var body = new IrBody(null, name, kind, result, inlineHint, retention, null, false, stored);
+		var body = new IrBody(null, name, kind, result, inlineHint, retention, null, null, stored);
 		body.frozen = true;
 		return body;
 	}
@@ -312,20 +346,527 @@ class IrBody {
 		if (column.length > 0)
 			column.release();
 
-	static inline function releaseBodyColumn(column:IrColumn, slabFreed:Bool):Bool
-		return column == EMPTY_COLUMN ? slabFreed : column.releaseOrFreeSlab(slabFreed);
+	// The block, as words and bytes, on each compiler.
+	#if haxeon
+	static inline function allocateBlock(words:Int):IrBodyBlock
+		return CollectedBlocks.allocate(words << 2).castTo();
+
+	static inline function freeBlock(block:IrBodyBlock):Void
+		CollectedBlocks.free(block);
+
+	static inline function load(block:IrBodyBlock, at:Int):Int
+		return block.offset(at).load();
+
+	static inline function store(block:IrBodyBlock, at:Int, value:Int):Void
+		block.offset(at).store(value);
+
+	static inline function loadByte(block:IrBodyBlock, at:Int):Int
+		return ((block.castTo():RawPtr<UInt8>).offset(at).load():Int);
+
+	static inline function storeByte(block:IrBodyBlock, at:Int,
+			value:Int):Void (block.castTo():RawPtr<UInt8>).offset(at).store(cast value);
+
+	/** Copies `size` bytes of `source` from byte `sourceAt` to `target` from byte `targetAt`; the ranges may overlap. */
+	static inline function copyBytes(target:IrBodyBlock, targetAt:Int, source:IrBodyBlock, sourceAt:Int, size:Int):Void
+		CollectedBlocks.copy(target, targetAt, source, sourceAt, size);
+
+	static inline function writeColumn(block:IrBodyBlock, at:Int, from:IrColumn):Void
+		from.writeToRaw(block, at);
+
+	static inline function writeByteColumn(block:IrBodyBlock, at:Int, from:IrByteColumn):Void
+		from.writeToRaw((block.castTo():RawPtr<UInt8>), at);
+
+	/** Word `at` of the block, read in place as a span reads: checked against the block, so a read outside it raises. */
+	inline function word(at:Int):Int
+		return get(at);
+
+	/** Makes `block`, of `words` words, the block the columns lie in. */
+	inline function useBlock(block:IrBodyBlock, words:Int):Void {
+		base = block;
+		owner = words == 0 ? RawPtr.nullPtr() : block.castTo();
+		length = words;
+	}
+	#else
+	static inline function allocateBlock(words:Int):IrBodyBlock
+		return haxe.io.Bytes.alloc(words << 2);
+
+	static inline function freeBlock(block:IrBodyBlock):Void {}
+
+	static inline function load(block:IrBodyBlock, at:Int):Int
+		return block.getInt32(at << 2);
+
+	static inline function store(block:IrBodyBlock, at:Int, value:Int):Void
+		block.setInt32(at << 2, value);
+
+	static inline function loadByte(block:IrBodyBlock, at:Int):Int
+		return block.get(at);
+
+	static inline function storeByte(block:IrBodyBlock, at:Int, value:Int):Void
+		block.set(at, value);
+
+	static inline function copyBytes(target:IrBodyBlock, targetAt:Int, source:IrBodyBlock, sourceAt:Int, size:Int):Void
+		target.blit(targetAt, source, sourceAt, size);
+
+	static function writeColumn(block:IrBodyBlock, at:Int, from:IrColumn):Void
+		for (index in 0...from.length)
+			store(block, at + index, from[index]);
+
+	static function writeByteColumn(block:IrBodyBlock, at:Int, from:IrByteColumn):Void
+		for (index in 0...from.length)
+			storeByte(block, at + index, from[index]);
+
+	inline function word(at:Int):Int {
+		if (at < 0 || at >= length)
+			throw new InternalError('IR body $name has no word $at in its block of $length words');
+		return load(base, at);
+	}
+
+	inline function useBlock(block:IrBodyBlock, words:Int):Void {
+		base = block;
+		length = words;
+	}
+	#end
 
 	/**
-	 * This frozen body with auxiliary field `values[i]` in row `rows[i]`, frozen: it shares every other column with this one.
+	 * Throws when `index` is outside a column of `length` entries, column `column`: as every column lies inside the block, a
+	 * read or write it lets through does too. Two signed tests jump directly, where an unsigned one is made a value first.
+	 */
+	inline function check(column:Int, index:Int, length:Int):Void {
+		if (index >= length)
+			throw outsideColumn(column, index);
+		if (index < 0)
+			throw outsideColumn(column, index);
+	}
+
+	static inline function copyWords(target:IrBodyBlock, targetAt:Int, source:IrBodyBlock, sourceAt:Int, words:Int):Void
+		copyBytes(target, targetAt << 2, source, sourceAt << 2, words << 2);
+
+	function outsideColumn(column:Int, index:Int):InternalError
+		return new InternalError('IR body $name has no entry $index in its column $column of ${columnLength(column)} entries');
+
+	// The layout: where each column starts, how long it is, and the block's size.
+
+	/** Takes `shared`'s block and layout as they are. */
+	function useLayoutOf(shared:IrBody):Void {
+		operandPoolAt = shared.operandPoolAt;
+		intsAt = shared.intsAt;
+		blocksAt = shared.blocksAt;
+		valuesAt = shared.valuesAt;
+		argumentIdsAt = shared.argumentIdsAt;
+		bindingsAt = shared.bindingsAt;
+		opcodesAt = shared.opcodesAt;
+		rowDataLength = shared.rowDataLength;
+		operandPoolLength = shared.operandPoolLength;
+		intsLength = shared.intsLength;
+		blocksLength = shared.blocksLength;
+		valuesLength = shared.valuesLength;
+		argumentIdsLength = shared.argumentIdsLength;
+		bindingsLength = shared.bindingsLength;
+		opcodesLength = shared.opcodesLength;
+		useBlock(shared.base, shared.length);
+	}
+
+	/**
+	 * Sets where each column starts for room for the given number of entries in each, and gives the size in words that needs:
+	 * the lengths are left as they are.
+	 */
+	function layOut(rowData:Int, operandPool:Int, ints:Int, blocks:Int, values:Int, argumentIds:Int, bindings:Int,
+			opcodes:Int):Int {
+		operandPoolAt = rowData;
+		intsAt = operandPoolAt + operandPool;
+		blocksAt = intsAt + ints;
+		valuesAt = blocksAt + blocks;
+		argumentIdsAt = valuesAt + values;
+		bindingsAt = argumentIdsAt + argumentIds;
+		opcodesAt = bindingsAt + bindings;
+		var size = opcodesAt + ((opcodes + 3) >> 2);
+		if (size < 0 || opcodes < 0)
+			throw new InternalError('IR body $name has columns of more words than a block holds');
+		return size;
+	}
+
+	/** Lays out columns of exactly the given lengths in a new block (none when all are empty), their entries to be written. */
+	function layOutFull(rowData:Int, operandPool:Int, ints:Int, blocks:Int, values:Int, argumentIds:Int, bindings:Int,
+			opcodes:Int):Void {
+		var size = layOut(rowData, operandPool, ints, blocks, values, argumentIds, bindings, opcodes);
+		useBlock(size == 0 ? EMPTY_BLOCK : allocateBlock(size), size);
+		rowDataLength = rowData;
+		operandPoolLength = operandPool;
+		intsLength = ints;
+		blocksLength = blocks;
+		valuesLength = values;
+		argumentIdsLength = argumentIds;
+		bindingsLength = bindings;
+		opcodesLength = opcodes;
+	}
+
+	/**
+	 * Lays out a draft of `builder`'s columns (`IrBodyBuilder.draft`) in the builder's own block, which every draft it makes
+	 * reuses: so the room it gives each column, twice its entries, costs nothing past the first draft, and spares the edits a
+	 * draft takes (placing phis, dropping unreached rows) from moving it. A draft that needs a larger block takes one of at
+	 * least twice the size, which the builder keeps instead, its last given back at once.
+	 */
+	function layOutDraft(builder:IrBodyBuilder):Void {
+		inline function room(length:Int):Int
+			return (length << 1) + 16;
+		var size = layOut(room(builder.rowData.length), room(builder.operands.length), room(builder.ints.length),
+			room(builder.blocks.length), room(builder.values.length), room(builder.argumentIds.length),
+			room(builder.bindings.length), room(builder.opcodes.length));
+		if (size > builder.draftWords) {
+			if (builder.draftWords > 0)
+				freeBlock(builder.draftBlock);
+			var doubled = builder.draftWords << 1;
+			if (size < doubled)
+				size = doubled;
+			builder.draftBlock = allocateBlock(size);
+			builder.draftWords = size;
+		}
+		useBlock(builder.draftBlock, builder.draftWords);
+		draftOf = builder;
+	}
+
+	inline function columnAt(column:Int):Int
+		return switch column {
+			case ROW_DATA: 0;
+			case OPERAND_POOL: operandPoolAt;
+			case INTS: intsAt;
+			case BLOCKS: blocksAt;
+			case VALUES: valuesAt;
+			case ARGUMENT_IDS: argumentIdsAt;
+			case BINDINGS: bindingsAt;
+			default: opcodesAt;
+		};
+
+	inline function columnLength(column:Int):Int
+		return switch column {
+			case ROW_DATA: rowDataLength;
+			case OPERAND_POOL: operandPoolLength;
+			case INTS: intsLength;
+			case BLOCKS: blocksLength;
+			case VALUES: valuesLength;
+			case ARGUMENT_IDS: argumentIdsLength;
+			case BINDINGS: bindingsLength;
+			default: opcodesLength;
+		};
+
+	function setColumnLength(column:Int, value:Int):Void
+		switch column {
+			case ROW_DATA: rowDataLength = value;
+			case OPERAND_POOL: operandPoolLength = value;
+			case INTS: intsLength = value;
+			case BLOCKS: blocksLength = value;
+			case VALUES: valuesLength = value;
+			case ARGUMENT_IDS: argumentIdsLength = value;
+			case BINDINGS: bindingsLength = value;
+			default: opcodesLength = value;
+		}
+
+	/** How many entries column `column` has room for: up to where the next one starts, or the block's end. */
+	function capacity(column:Int):Int
+		return column == OPCODES ? (length - opcodesAt) << 2 : columnAt(column + 1) - columnAt(column);
+
+	/** Whether the block has room past the entries of its columns, which `pack` would drop. */
+	function hasRoom():Bool
+		return length
+			!= rowDataLength + operandPoolLength + intsLength + blocksLength + valuesLength + argumentIdsLength
+			+ bindingsLength + ((opcodesLength + 3) >> 2);
+
+	inline function hasEntries():Bool
+		return rowDataLength + operandPoolLength + intsLength + blocksLength + valuesLength + argumentIdsLength
+			+ bindingsLength + opcodesLength > 0;
+
+	/** Whether the block is this body's alone, so it may give it back: no other body shares it. */
+	inline function ownsBlock():Bool
+		return length > 0 && lender == null && lends == 0;
+
+	/**
+	 * Moves every column to a new block with room for the given entries in each, at least its length, giving the block it had
+	 * back to the collector at once when it was the body's alone; none when every room is 0. A draft's blocks are its builder's,
+	 * which keeps the new one for the next draft.
+	 */
+	function relayOut(rowData:Int, operandPool:Int, ints:Int, blocks:Int, values:Int, argumentIds:Int, bindings:Int,
+			opcodes:Int):Void {
+		var old = base,
+			owned = ownsBlock(),
+			oldOperandPool = operandPoolAt,
+			oldInts = intsAt,
+			oldBlocks = blocksAt,
+			oldValues = valuesAt,
+			oldArgumentIds = argumentIdsAt,
+			oldBindings = bindingsAt,
+			oldOpcodes = opcodesAt;
+		var size = layOut(rowData, operandPool, ints, blocks, values, argumentIds, bindings, opcodes);
+		var block = size == 0 ? EMPTY_BLOCK : allocateBlock(size);
+		if (size > 0) {
+			copyWords(block, 0, old, 0, rowDataLength);
+			copyWords(block, operandPoolAt, old, oldOperandPool, operandPoolLength);
+			copyWords(block, intsAt, old, oldInts, intsLength);
+			copyWords(block, blocksAt, old, oldBlocks, blocksLength);
+			copyWords(block, valuesAt, old, oldValues, valuesLength);
+			copyWords(block, argumentIdsAt, old, oldArgumentIds, argumentIdsLength);
+			copyWords(block, bindingsAt, old, oldBindings, bindingsLength);
+			copyBytes(block, opcodesAt << 2, old, oldOpcodes << 2, opcodesLength);
+		}
+		useBlock(block, size);
+		var builder = draftOf;
+		if (builder != null) {
+			builder.draftBlock = block;
+			builder.draftWords = size;
+		}
+		if (owned)
+			freeBlock(old);
+	}
+
+	/** Moves the columns to a block of their exact size, or to none when they are all empty. */
+	function pack():Void
+		relayOut(rowDataLength, operandPoolLength, intsLength, blocksLength, valuesLength, argumentIdsLength,
+			bindingsLength,
+			opcodesLength);
+
+	/**
+	 * Room for `required` entries in column `column`: every column moves to a new block, this one with room to grow by half again
+	 * past `required`, the others by a quarter past their entries, as a pass that grows one column often grows others less. The
+	 * room a column had is not kept: the last column of a draft has all of its builder's block past the others.
+	 */
+	function grow(column:Int, required:Int):Void {
+		inline function room(of:Int):Int {
+			if (of == column)
+				return (required << 1) + 4;
+			var length = columnLength(of);
+			return length + (length >> 1) + 4;
+		}
+		relayOut(room(ROW_DATA), room(OPERAND_POOL), room(INTS), room(BLOCKS), room(VALUES), room(ARGUMENT_IDS),
+			room(BINDINGS), room(OPCODES));
+	}
+
+	// The columns, read and written in place. A read is a span's, checked against the block, which bounds every column: an index
+	// past its column reads a neighbour's entry, never memory outside the block. A write is checked against its column's length,
+	// so an edit never changes another column.
+
+	inline function rowDataCell(index:Int):Int
+		return word(index);
+
+	inline function setRowDataCell(index:Int, value:Int):Void {
+		check(ROW_DATA, index, rowDataLength);
+		store(base, index, value);
+	}
+
+	inline function operandPoolCell(index:Int):Int
+		return word(operandPoolAt + index);
+
+	inline function setOperandPoolCell(index:Int, value:Int):Void {
+		check(OPERAND_POOL, index, operandPoolLength);
+		store(base, operandPoolAt + index, value);
+	}
+
+	inline function intsCell(index:Int):Int
+		return word(intsAt + index);
+
+	inline function setIntsCell(index:Int, value:Int):Void {
+		check(INTS, index, intsLength);
+		store(base, intsAt + index, value);
+	}
+
+	inline function blocksCell(index:Int):Int
+		return word(blocksAt + index);
+
+	inline function setBlocksCell(index:Int, value:Int):Void {
+		check(BLOCKS, index, blocksLength);
+		store(base, blocksAt + index, value);
+	}
+
+	inline function valuesCell(index:Int):Int
+		return word(valuesAt + index);
+
+	inline function setValuesCell(index:Int, value:Int):Void {
+		check(VALUES, index, valuesLength);
+		store(base, valuesAt + index, value);
+	}
+
+	inline function argumentIdsCell(index:Int):Int
+		return word(argumentIdsAt + index);
+
+	inline function bindingsCell(index:Int):Int
+		return word(bindingsAt + index);
+
+	inline function setBindingsCell(index:Int, value:Int):Void {
+		check(BINDINGS, index, bindingsLength);
+		store(base, bindingsAt + index, value);
+	}
+
+	inline function opcodeAt(row:Int):Int {
+		check(OPCODES, row, opcodesLength);
+		return loadByte(base, (opcodesAt << 2) + row);
+	}
+
+	inline function setOpcodeAt(row:Int, opcode:Int):Void {
+		check(OPCODES, row, opcodesLength);
+		storeByte(base, (opcodesAt << 2) + row, opcode);
+	}
+
+	// Appends, one per column a push appends to: room is up to where the next column starts.
+
+	inline function appendOperand(value:Int):Void {
+		var at = operandPoolAt + operandPoolLength;
+		if (at >= intsAt) {
+			grow(OPERAND_POOL, operandPoolLength + 1);
+			at = operandPoolAt + operandPoolLength;
+		}
+		store(base, at, value);
+		operandPoolLength++;
+	}
+
+	inline function appendInt(value:Int):Void {
+		var at = intsAt + intsLength;
+		if (at >= blocksAt) {
+			grow(INTS, intsLength + 1);
+			at = intsAt + intsLength;
+		}
+		store(base, at, value);
+		intsLength++;
+	}
+
+	inline function appendArgumentId(value:Int):Void {
+		var at = argumentIdsAt + argumentIdsLength;
+		if (at >= bindingsAt) {
+			grow(ARGUMENT_IDS, argumentIdsLength + 1);
+			at = argumentIdsAt + argumentIdsLength;
+		}
+		store(base, at, value);
+		argumentIdsLength++;
+	}
+
+	/** Appends 2 entries to `VALUES` in one room check. */
+	inline function pushValue(type:Int, row:Int):Void {
+		var count = valuesLength;
+		if (valuesAt + count + 2 > argumentIdsAt)
+			grow(VALUES, count + 2);
+		var at = valuesAt + count;
+		store(base, at, type);
+		store(base, at + 1, row);
+		valuesLength = count + 2;
+	}
+
+	/** Appends a row's 7 fields to `ROW_DATA` and its opcode to `OPCODES`. */
+	inline function pushRow(opcode:Int, output:Int, aux:Int, position:Int, operandStart:Int, operandEnd:Int,
+			previous:Int,
+			next:Int):Void {
+		var at = rowDataLength;
+		if (at + ROW_STRIDE > operandPoolAt)
+			grow(ROW_DATA, at + ROW_STRIDE);
+		if ((opcodesAt << 2) + opcodesLength >= length << 2)
+			grow(OPCODES, opcodesLength + 1);
+		var block = base;
+		store(block, at, output);
+		store(block, at + ROW_AUX, aux);
+		store(block, at + ROW_POS, position);
+		store(block, at + ROW_OP_START, operandStart);
+		store(block, at + ROW_OP_END, operandEnd);
+		store(block, at + ROW_PREV, previous);
+		store(block, at + ROW_NEXT, next);
+		rowDataLength = at + ROW_STRIDE;
+		storeByte(block, (opcodesAt << 2) + opcodesLength, opcode);
+		opcodesLength++;
+	}
+
+	/** Inserts 3 entries at `at` of integer column `column`, moving the ones from `at` on. */
+	function insert3(column:Int, at:Int, a:Int, b:Int, c:Int):Void {
+		var length = columnLength(column);
+		if (at < 0 || at > length)
+			throw new InternalError('IR body $name cannot take 3 entries at $at in its column $column of $length entries');
+		if (length + 3 > capacity(column))
+			grow(column, length + 3);
+		var block = base, start = columnAt(column) + at;
+		copyWords(block, start + 3, block, start, length - at);
+		store(block, start, a);
+		store(block, start + 1, b);
+		store(block, start + 2, c);
+		setColumnLength(column, length + 3);
+	}
+
+	/** Removes `count` entries of integer column `column` from `start`. */
+	function splice(column:Int, start:Int, count:Int):Void {
+		var length = columnLength(column);
+		if (start < 0 || count < 0 || start + count > length)
+			throw new InternalError('IR body $name has no entries $start...${start + count} in its column $column of $length entries');
+		var block = base, at = columnAt(column) + start;
+		copyWords(block, at, block, at + count, length - start - count);
+		setColumnLength(column, length - count);
+	}
+
+	/** Keeps the first `length` entries of column `column`: one no longer than that is left as it is. */
+	inline function truncateColumn(column:Int, length:Int):Void
+		if (length < columnLength(column))
+			setColumnLength(column, length);
+
+	/** Makes integer column `column` hold what `from` holds. */
+	function assignColumn(column:Int, from:IrColumn):Void {
+		var count = from.length;
+		if (count > capacity(column))
+			grow(column, count);
+		if (count > 0)
+			writeColumn(base, columnAt(column), from);
+		setColumnLength(column, count);
+	}
+
+	/** Makes `into` hold what integer column `column` holds. */
+	function readColumn(column:Int, into:IrColumn):Void {
+		var count = columnLength(column), at = columnAt(column);
+		#if haxeon
+		into.assignRaw(base, at, count);
+		#else
+		into.resize(count);
+		for (index in 0...count)
+			into[index] = load(base, at + index);
+		#end
+	}
+
+	/** Makes `into` hold the opcodes. */
+	function readOpcodes(into:IrByteColumn):Void {
+		#if haxeon
+		into.assignRaw((base.castTo():RawPtr<UInt8>), opcodesAt << 2, opcodesLength);
+		#else
+		into.resize(opcodesLength);
+		for (index in 0...opcodesLength)
+			into[index] = loadByte(base, (opcodesAt << 2) + index);
+		#end
+	}
+
+	/** Copies integer column `column` into `target` from byte `at`, as little-endian 32-bit integers. */
+	function writeColumnTo(column:Int, target:haxe.io.Bytes, at:Int):Void {
+		var count = columnLength(column), from = columnAt(column);
+		#if haxeon
+		if (count > 0)
+			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, from << 2, count << 2);
+		#else
+		for (index in 0...count)
+			target.setInt32(at + (index << 2), load(base, from + index));
+		#end
+	}
+
+	/** Copies the opcodes into `target` from byte `at`, a byte each. */
+	function writeOpcodesTo(target:haxe.io.Bytes, at:Int):Void {
+		#if haxeon
+		if (opcodesLength > 0)
+			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, opcodesAt << 2, opcodesLength);
+		#else
+		for (index in 0...opcodesLength)
+			target.set(at + index, loadByte(base, (opcodesAt << 2) + index));
+		#end
+	}
+
+	/**
+	 * This frozen body with auxiliary field `values[i]` in row `rows[i]`, frozen: a copy of this one's block, sharing its pools.
 	 * For a field that stays meaningful for the row's opcode, a constant or a symbol id.
 	 */
 	public function withAuxes(rows:Array<Int>, values:Array<Int>):IrBody {
 		if (!frozen)
-			throw new InternalError('IR body $name is not frozen, so another body cannot share its columns');
+			throw new InternalError('IR body $name is not frozen, so another body cannot share its pools');
 		var result = new IrBody(null, name, kind, this.result, inlineHint, retention, this);
-		result.rowData = rowData.length == 0 ? EMPTY_COLUMN : rowData.copy();
+		result.pack();
+		result.stopSharing();
 		for (index in 0...rows.length)
-			result.rowData[rows[index] * ROW_STRIDE + ROW_AUX] = values[index];
+			result.setRowDataCell(rows[index] * ROW_STRIDE + ROW_AUX, values[index]);
 		result.frozen = true;
 		return result;
 	}
@@ -350,10 +891,10 @@ class IrBody {
 
 	/** Every row number is below it, linked or not: it sizes a table indexed by row. */
 	public inline function rowLimit():Int
-		return opcodes.length;
+		return opcodesLength;
 
 	public inline function opcode(row:Int):IrOpcode
-		return opcodes[row];
+		return opcodeAt(row);
 
 	/** Whether a row of the body may have `opcode`: false only when none has. */
 	public inline function mayContain(opcode:IrOpcode):Bool
@@ -374,28 +915,28 @@ class IrBody {
 
 	/** The value the row defines; one that does not `exist` when it defines none. */
 	public inline function output(row:Int):IrValueId
-		return IrValueId.of(rowData[row * ROW_STRIDE]);
+		return IrValueId.of(rowDataCell(row * ROW_STRIDE));
 
 	public inline function operandCount(row:Int):Int {
 		var base = row * ROW_STRIDE;
-		return rowData[base + ROW_OP_END] - rowData[base + ROW_OP_START];
+		return rowDataCell(base + ROW_OP_END) - rowDataCell(base + ROW_OP_START);
 	}
 
 	/** The row's operand `index`. */
 	public inline function operand(row:Int, index:Int):IrValueId
-		return IrValueId.of(operandPool[rowData[row * ROW_STRIDE + ROW_OP_START] + index]);
+		return IrValueId.of(operandPoolCell(rowDataCell(row * ROW_STRIDE + ROW_OP_START) + index));
 
 	public inline function aux(row:Int):Int
-		return rowData[row * ROW_STRIDE + ROW_AUX];
+		return rowDataCell(row * ROW_STRIDE + ROW_AUX);
 
 	/** How many entries the row's run in the int pool has: 0 unless its auxiliary field starts one (`IrOpcode.aux`). */
 	public function runLength(row:Int):Int
 		return switch opcode(row) {
 			case IrOpcode.Phi: operandCount(row);
-			case IrOpcode.StaticDataAddress: 1 + ints[aux(row)];
+			case IrOpcode.StaticDataAddress: 1 + intsCell(aux(row));
 			case IrOpcode.BeginTry: 3;
 			case IrOpcode.ConstInt64: 2;
-			case IrOpcode.Switch: 2 + ints[aux(row) + 1];
+			case IrOpcode.Switch: 2 + intsCell(aux(row) + 1);
 			case IrOpcode.EndTry, IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.Branch, IrOpcode.StructureGet,
 				IrOpcode.StructureSet: 2;
 			default: 0;
@@ -403,11 +944,11 @@ class IrBody {
 
 	/** Entry `index` of the row's run in the int pool, for the opcodes whose auxiliary field starts one. */
 	public inline function auxInt(row:Int, index:Int):Int
-		return ints[rowData[row * ROW_STRIDE + ROW_AUX] + index];
+		return intsCell(rowDataCell(row * ROW_STRIDE + ROW_AUX) + index);
 
 	/** Where the row comes from. */
 	public inline function position(row:Int):IrPosition
-		return IrPosition.ofInt(rowData[row * ROW_STRIDE + ROW_POS]);
+		return IrPosition.ofInt(rowDataCell(row * ROW_STRIDE + ROW_POS));
 
 	/** The row's position as an object, made for a reader of objects. */
 	public inline function provenance(row:Int):SourceProvenance
@@ -493,11 +1034,11 @@ class IrBody {
 
 	/** The row after `row` in its block, or -1 after the last. */
 	public inline function nextRow(row:Int):Int
-		return rowData[row * ROW_STRIDE + ROW_NEXT];
+		return rowDataCell(row * ROW_STRIDE + ROW_NEXT);
 
 	/** The row before `row` in its block, or -1 before the first. */
 	public inline function previousRow(row:Int):Int
-		return rowData[row * ROW_STRIDE + ROW_PREV];
+		return rowDataCell(row * ROW_STRIDE + ROW_PREV);
 
 	// Blocks, in layout order.
 
@@ -505,15 +1046,15 @@ class IrBody {
 		return numBlocks;
 
 	public inline function blockId(block:Int):Int
-		return blocks[block * BLOCK_STRIDE];
+		return blocksCell(block * BLOCK_STRIDE);
 
 	/** The block's first row, or -1 when it has none. */
 	public inline function firstRow(block:Int):Int
-		return blocks[block * BLOCK_STRIDE + BLOCK_FIRST];
+		return blocksCell(block * BLOCK_STRIDE + BLOCK_FIRST);
 
 	/** The block's last row, or -1 when it has none. */
 	public inline function lastRow(block:Int):Int
-		return blocks[block * BLOCK_STRIDE + BLOCK_LAST];
+		return blocksCell(block * BLOCK_STRIDE + BLOCK_LAST);
 
 	/** The block's terminator row, or -1 when it has none yet. */
 	public function terminatorRow(block:Int):Int {
@@ -529,7 +1070,7 @@ class IrBody {
 				terminators++;
 		// A body no edit touched links every row it has.
 		if (!edited)
-			return opcodes.length - terminators;
+			return opcodesLength - terminators;
 		var rows = 0;
 		for (block in 0...numBlocks) {
 			var row = firstRow(block);
@@ -544,7 +1085,7 @@ class IrBody {
 	/** The block's index in the layout, or -1 when it has no block with id `id`. */
 	public function blockIndex(id:Int):Int {
 		for (block in 0...numBlocks)
-			if (blocks[block * BLOCK_STRIDE] == id)
+			if (blocksCell(block * BLOCK_STRIDE) == id)
 				return block;
 		return -1;
 	}
@@ -553,25 +1094,25 @@ class IrBody {
 
 	/** Every value id is below it: it sizes a table indexed by value. */
 	public inline function valueLimit():Int
-		return values.length >> 1;
+		return valuesLength >> 1;
 
 	public inline function hasValue(value:IrValueId):Bool {
 		var idx = (value:Int) << 1;
-		return idx < values.length && values[idx] >= 0;
+		return idx < valuesLength && valuesCell(idx) >= 0;
 	}
 
 	public inline function valueTypeId(value:IrValueId):Int
-		return values[(value:Int) << 1];
+		return valuesCell((value:Int) << 1);
 
 	public inline function valueType(value:IrValueId):IrType
-		return IrTypeIds.type(values[(value:Int) << 1]);
+		return IrTypeIds.type(valuesCell((value:Int) << 1));
 
 	/**
 	 * The process-wide `SymbolId` of `value`'s named type (`Obj`, `Enum`, `EnumTag`, `Virtual`, `Abstract`),
 	 * or `SymbolId.NONE` for unnamed types. Lock-free single array load.
 	 */
 	public inline function valueSymbolId(value:IrValueId):SymbolId
-		return IrTypeIds.symbolId(values[(value:Int) << 1]);
+		return IrTypeIds.symbolId(valuesCell((value:Int) << 1));
 
 	public inline function valueName(value:IrValueId):String
 		return valueNames[value];
@@ -586,13 +1127,13 @@ class IrBody {
 
 	/** The row defining the value, or -1 for an argument or a value no linked row defines. */
 	public inline function definingRow(value:IrValueId):Int
-		return values[((value:Int) << 1) | 1];
+		return valuesCell(((value:Int) << 1) | 1);
 
 	public inline function argumentCount():Int
-		return argumentIds.length;
+		return argumentIdsLength;
 
 	public inline function argument(index:Int):IrValueId
-		return IrValueId.of(argumentIds[index]);
+		return IrValueId.of(argumentIdsCell(index));
 
 	// Debug bindings.
 
@@ -600,7 +1141,7 @@ class IrBody {
 		return bindingIdentities.length;
 
 	public inline function bindingValue(index:Int):IrValueId
-		return IrValueId.of(bindings[(index << 2) | BINDING_VALUE]);
+		return IrValueId.of(bindingsCell((index << 2) | BINDING_VALUE));
 
 	public inline function bindingIdentity(index:Int):String
 		return bindingIdentities[index];
@@ -609,13 +1150,13 @@ class IrBody {
 		return bindingNames[index];
 
 	public inline function bindingAnchor(index:Int):Int
-		return bindings[index << 2];
+		return bindingsCell(index << 2);
 
 	public inline function bindingScopeStart(index:Int):Int
-		return bindings[(index << 2) | BINDING_START];
+		return bindingsCell((index << 2) | BINDING_START);
 
 	public inline function bindingScopeEnd(index:Int):Int
-		return bindings[(index << 2) | BINDING_END];
+		return bindingsCell((index << 2) | BINDING_END);
 
 	// Ownership.
 
@@ -631,30 +1172,20 @@ class IrBody {
 		if (released)
 			return;
 		released = true;
-		var shared = lender != null || lends > 0;
+		if (ownsBlock())
+			freeBlock(base);
 		stopSharing();
-		if (!shared) {
-			if (opcodes.length > 0)
-				opcodes.release();
-			var slabFreed = false;
-			slabFreed = releaseBodyColumn(rowData, slabFreed);
-			slabFreed = releaseBodyColumn(operandPool, slabFreed);
-			slabFreed = releaseBodyColumn(ints, slabFreed);
-			slabFreed = releaseBodyColumn(blocks, slabFreed);
-			slabFreed = releaseBodyColumn(values, slabFreed);
-			slabFreed = releaseBodyColumn(argumentIds, slabFreed);
-			releaseBodyColumn(bindings, slabFreed);
-		}
 		numBlocks = 0;
 		aliases = null;
-		opcodes = EMPTY_BYTES;
-		rowData = EMPTY_COLUMN;
-		operandPool = EMPTY_COLUMN;
-		ints = EMPTY_COLUMN;
-		blocks = EMPTY_COLUMN;
-		values = EMPTY_COLUMN;
-		argumentIds = EMPTY_COLUMN;
-		bindings = EMPTY_COLUMN;
+		useBlock(EMPTY_BLOCK, 0);
+		rowDataLength = 0;
+		operandPoolLength = 0;
+		intsLength = 0;
+		blocksLength = 0;
+		valuesLength = 0;
+		argumentIdsLength = 0;
+		bindingsLength = 0;
+		opcodesLength = 0;
 		floats = EMPTY_FLOATS;
 		strings = EMPTY_STRINGS;
 		valueNames = EMPTY_STRINGS;
@@ -697,78 +1228,18 @@ class IrBody {
 		return result;
 	}
 
-	/**
-	 * When a frozen, unshared body has grown columns, trims trailing spare capacity on `rowData`/`operandPool` and repacks the
-	 * 5 small columns into one exact-size slab if any of them detached from the small slab, freeing the old blocks immediately.
-	 */
+	/** Packs the columns of a frozen body whose edits left its block room to spare back into a block of their exact size. */
 	function repackIfGrown():Void {
-		if (lender != null || lends > 0)
-			return;
-		if (rowData.hasSpareCapacity()) {
-			var old = rowData;
-			rowData = old.length == 0 ? EMPTY_COLUMN : old.copy();
-			old.release();
-		}
-		if (operandPool.hasSpareCapacity()) {
-			var old = operandPool;
-			operandPool = old.length == 0 ? EMPTY_COLUMN : old.copy();
-			old.release();
-		}
-		if (ints.isOwned() || blocks.isOwned() || values.isOwned() || argumentIds.isOwned() || bindings.isOwned()) {
-			var oldInts = ints,
-				oldBlocks = blocks,
-				oldValues = values,
-				oldArgs = argumentIds,
-				oldBindings = bindings;
-			var total = oldInts.length + oldBlocks.length + oldValues.length + oldArgs.length + oldBindings.length;
-			if (total == 0) {
-				ints = EMPTY_COLUMN;
-				blocks = EMPTY_COLUMN;
-				values = EMPTY_COLUMN;
-				argumentIds = EMPTY_COLUMN;
-				bindings = EMPTY_COLUMN;
-			} else {
-				var packer = new IrColumnPacker(total);
-				ints = packOrEmpty(packer, oldInts);
-				blocks = packOrEmpty(packer, oldBlocks);
-				values = packOrEmpty(packer, oldValues);
-				argumentIds = packOrEmpty(packer, oldArgs);
-				bindings = packOrEmpty(packer, oldBindings);
-			}
-			var slabFreed = false;
-			slabFreed = releaseBodyColumn(oldInts, slabFreed);
-			slabFreed = releaseBodyColumn(oldBlocks, slabFreed);
-			slabFreed = releaseBodyColumn(oldValues, slabFreed);
-			slabFreed = releaseBodyColumn(oldArgs, slabFreed);
-			releaseBodyColumn(oldBindings, slabFreed);
-		}
+		if (ownsBlock() && hasRoom())
+			pack();
 	}
 
-	/** Replaces empty columns on a frozen body with shared empty singletons so retained bodies hold no idle backing arrays. */
+	/** Gives a frozen body without entries `EMPTY_BLOCK`, and empty pools the shared empty ones, so it holds nothing idle. */
 	function shareEmptyColumns():Void {
 		if (lender != null)
 			return;
-		var shared = lends > 0;
-		inline function shareColumn(col:IrColumn):IrColumn {
-			if (col.length == 0 && col != EMPTY_COLUMN) {
-				if (!shared)
-					col.release();
-				return EMPTY_COLUMN;
-			}
-			return col;
-		}
-		if (opcodes.length == 0 && opcodes != EMPTY_BYTES) {
-			if (!shared)
-				opcodes.release();
-			opcodes = EMPTY_BYTES;
-		}
-		rowData = shareColumn(rowData);
-		operandPool = shareColumn(operandPool);
-		ints = shareColumn(ints);
-		blocks = shareColumn(blocks);
-		values = shareColumn(values);
-		argumentIds = shareColumn(argumentIds);
-		bindings = shareColumn(bindings);
+		if (lends == 0 && length > 0 && !hasEntries())
+			pack();
 		if (floats.length == 0 && floats != EMPTY_FLOATS)
 			floats = EMPTY_FLOATS;
 		if (strings.length == 0 && strings != EMPTY_STRINGS)
@@ -821,28 +1292,11 @@ class IrBody {
 		edits++;
 	}
 
-	/** Copies the columns this body shares with the frozen body it was thawed from into one slab, before its first edit. */
+	/** Copies the block and pools this body shares with the frozen body it was thawed from, before its first edit. */
 	function unshare():Void {
 		sharing = false;
+		pack();
 		stopSharing();
-		opcodes = opcodes.length == 0 ? EMPTY_BYTES : opcodes.copy();
-		rowData = rowData.length == 0 ? EMPTY_COLUMN : rowData.copy();
-		operandPool = operandPool.length == 0 ? EMPTY_COLUMN : operandPool.copy();
-		var total = ints.length + blocks.length + values.length + argumentIds.length + bindings.length;
-		if (total == 0) {
-			ints = EMPTY_COLUMN;
-			blocks = EMPTY_COLUMN;
-			values = EMPTY_COLUMN;
-			argumentIds = EMPTY_COLUMN;
-			bindings = EMPTY_COLUMN;
-		} else {
-			var packer = new IrColumnPacker(total);
-			ints = packOrEmpty(packer, ints);
-			blocks = packOrEmpty(packer, blocks);
-			values = packOrEmpty(packer, values);
-			argumentIds = packOrEmpty(packer, argumentIds);
-			bindings = packOrEmpty(packer, bindings);
-		}
 		floats = floats.length == 0 ? EMPTY_FLOATS : floats.copy();
 		strings = strings.length == 0 ? EMPTY_STRINGS : strings.copy();
 		valueNames = valueNames.length == 0 ? EMPTY_STRINGS : valueNames.copy();
@@ -861,46 +1315,46 @@ class IrBody {
 	public function removeRow(block:Int, row:Int):Void {
 		editing();
 		var rBase = row * ROW_STRIDE, bBase = block * BLOCK_STRIDE;
-		var previous = rowData[rBase + ROW_PREV], next = rowData[rBase + ROW_NEXT];
+		var previous = rowDataCell(rBase + ROW_PREV), next = rowDataCell(rBase + ROW_NEXT);
 		if (previous >= 0)
-			rowData[previous * ROW_STRIDE + ROW_NEXT] = next;
-		else if (blocks[bBase + BLOCK_FIRST] == row)
-			blocks[bBase + BLOCK_FIRST] = next;
+			setRowDataCell(previous * ROW_STRIDE + ROW_NEXT, next);
+		else if (blocksCell(bBase + BLOCK_FIRST) == row)
+			setBlocksCell(bBase + BLOCK_FIRST, next);
 		else
-			throw new InternalError('IR body row $row is not in block ${blocks[bBase]}');
+			throw new InternalError('IR body row $row is not in block ${blocksCell(bBase)}');
 		if (next >= 0)
-			rowData[next * ROW_STRIDE + ROW_PREV] = previous;
+			setRowDataCell(next * ROW_STRIDE + ROW_PREV, previous);
 		else
-			blocks[bBase + BLOCK_LAST] = previous;
-		rowData[rBase + ROW_PREV] = UNLINKED;
-		rowData[rBase + ROW_NEXT] = UNLINKED;
-		var out = rowData[rBase];
-		if (out >= 0 && values[(out << 1) | 1] == row)
-			values[(out << 1) | 1] = -1;
+			setBlocksCell(bBase + BLOCK_LAST, previous);
+		setRowDataCell(rBase + ROW_PREV, UNLINKED);
+		setRowDataCell(rBase + ROW_NEXT, UNLINKED);
+		var out = rowDataCell(rBase);
+		if (out >= 0 && valuesCell((out << 1) | 1) == row)
+			setValuesCell((out << 1) | 1, -1);
 	}
 
 	/** Removes block `block` (an index) from the layout, and its rows from the body. */
 	public function removeBlock(block:Int):Void {
 		editing();
 		var bBase = block * BLOCK_STRIDE;
-		var row = blocks[bBase + BLOCK_FIRST];
+		var row = blocksCell(bBase + BLOCK_FIRST);
 		while (row >= 0) {
 			var rBase = row * ROW_STRIDE;
-			var next = rowData[rBase + ROW_NEXT];
-			var out = rowData[rBase];
-			if (out >= 0 && values[(out << 1) | 1] == row)
-				values[(out << 1) | 1] = -1;
-			rowData[rBase + ROW_PREV] = UNLINKED;
-			rowData[rBase + ROW_NEXT] = UNLINKED;
+			var next = rowDataCell(rBase + ROW_NEXT);
+			var out = rowDataCell(rBase);
+			if (out >= 0 && valuesCell((out << 1) | 1) == row)
+				setValuesCell((out << 1) | 1, -1);
+			setRowDataCell(rBase + ROW_PREV, UNLINKED);
+			setRowDataCell(rBase + ROW_NEXT, UNLINKED);
 			row = next;
 		}
-		blocks.splice(bBase, BLOCK_STRIDE);
+		splice(BLOCKS, bBase, BLOCK_STRIDE);
 		numBlocks--;
 	}
 
 	public function setAux(row:Int, value:Int):Void {
 		overwriting();
-		rowData[row * ROW_STRIDE + ROW_AUX] = value;
+		setRowDataCell(row * ROW_STRIDE + ROW_AUX, value);
 	}
 
 	/**
@@ -910,71 +1364,71 @@ class IrBody {
 	public function setOperation(row:Int, opcode:IrOpcode, aux:Int):Void {
 		overwriting();
 		mark(opcode);
-		opcodes[row] = opcode;
-		rowData[row * ROW_STRIDE + ROW_AUX] = aux;
+		setOpcodeAt(row, opcode);
+		setRowDataCell(row * ROW_STRIDE + ROW_AUX, aux);
 	}
 
 	/** Sets entry `index` of the row's run in the int pool. */
 	public function setAuxInt(row:Int, index:Int, value:Int):Void {
 		overwriting();
-		ints[rowData[row * ROW_STRIDE + ROW_AUX] + index] = value;
+		setIntsCell(rowDataCell(row * ROW_STRIDE + ROW_AUX) + index, value);
 	}
 
 	/** Removes input `index` of phi `row`, keeping the others in order. */
 	public function removePhiInput(row:Int, index:Int):Void {
 		overwriting();
 		var rBase = row * ROW_STRIDE;
-		var start = rowData[rBase + ROW_OP_START], end = rowData[rBase + ROW_OP_END], aux = rowData[rBase + ROW_AUX];
+		var start = rowDataCell(rBase + ROW_OP_START),
+			end = rowDataCell(rBase + ROW_OP_END),
+			aux = rowDataCell(rBase + ROW_AUX);
 		for (from in index + 1...end - start) {
-			operandPool[start + from - 1] = operandPool[start + from];
-			ints[aux + from - 1] = ints[aux + from];
+			setOperandPoolCell(start + from - 1, operandPoolCell(start + from));
+			setIntsCell(aux + from - 1, intsCell(aux + from));
 		}
-		rowData[rBase + ROW_OP_END] = end - 1;
+		setRowDataCell(rBase + ROW_OP_END, end - 1);
 	}
 
 	/** Adds an input to phi `row`, `value` from block `block`, after the others. */
 	public function addPhiInput(row:Int, block:Int, value:IrValueId):Void {
 		overwriting();
-		if (operandPool == EMPTY_COLUMN)
-			operandPool = new IrColumn();
-		if (ints == EMPTY_COLUMN)
-			ints = new IrColumn();
 		var rBase = row * ROW_STRIDE;
-		var start = rowData[rBase + ROW_OP_START],
-			end = rowData[rBase + ROW_OP_END],
-			aux = rowData[rBase + ROW_AUX],
+		var start = rowDataCell(rBase + ROW_OP_START),
+			end = rowDataCell(rBase + ROW_OP_END),
+			aux = rowDataCell(rBase + ROW_AUX),
 			count = end - start;
 		// The runs grow where they are when both end their pools; otherwise they move to the ends.
-		if (end != operandPool.length || aux + count != ints.length) {
-			var newStart = operandPool.length, newAux = ints.length;
+		if (end != operandPoolLength || aux + count != intsLength) {
+			var newStart = operandPoolLength, newAux = intsLength;
 			for (index in 0...count) {
-				operandPool.push(operandPool[start + index]);
-				ints.push(ints[aux + index]);
+				appendOperand(operandPoolCell(start + index));
+				appendInt(intsCell(aux + index));
 			}
-			rowData[rBase + ROW_OP_START] = newStart;
-			rowData[rBase + ROW_AUX] = newAux;
+			setRowDataCell(rBase + ROW_OP_START, newStart);
+			setRowDataCell(rBase + ROW_AUX, newAux);
 		}
-		operandPool.push(value);
-		ints.push(block);
-		rowData[rBase + ROW_OP_END] = operandPool.length;
+		appendOperand(value);
+		appendInt(block);
+		setRowDataCell(rBase + ROW_OP_END, operandPoolLength);
 	}
 
 	/** Sets operand `index` of `row`. */
 	public function setOperand(row:Int, index:Int, value:IrValueId):Void {
 		overwriting();
-		operandPool[rowData[row * ROW_STRIDE + ROW_OP_START] + index] = value;
+		setOperandPoolCell(rowDataCell(row * ROW_STRIDE + ROW_OP_START) + index, value);
 	}
 
 	/** Makes `ids` the function's arguments, in order: for a pass that changes how the function is called. */
 	public function setArguments(ids:Array<IrValueId>):Void {
 		overwriting();
-		argumentIds = ids.length == 0 ? EMPTY_COLUMN : IrColumn.of([for (id in ids)(id:Int)]);
+		truncateColumn(ARGUMENT_IDS, 0);
+		for (id in ids)
+			appendArgumentId(id);
 	}
 
 	/** Gives value `value` the type with id `typeId`: for a pass that changes how a type is represented. */
 	public function setValueType(value:IrValueId, typeId:Int):Void {
 		overwriting();
-		values[(value:Int) << 1] = typeId;
+		setValuesCell((value:Int) << 1, typeId);
 	}
 
 	/** Gives the function the result type with id `typeId`. */
@@ -994,18 +1448,16 @@ class IrBody {
 	 */
 	public function declareValue(value:IrValueId, name:String, typeId:Int):Void {
 		editing();
-		if (values == EMPTY_COLUMN)
-			values = new IrColumn();
 		if (valueNames == EMPTY_STRINGS)
 			valueNames = [];
 		var id:Int = value, targetLen = (id + 1) << 1;
-		while (values.length < targetLen) {
-			values.push2(-1, -1);
+		while (valuesLength < targetLen) {
+			pushValue(-1, -1);
 			valueNames.push("");
 		}
-		var idx = id << 1, known = values[idx];
+		var idx = id << 1, known = valuesCell(idx);
 		if (known < 0) {
-			values[idx] = typeId;
+			setValuesCell(idx, typeId);
 			valueNames[id] = name;
 		} else if (known != typeId && !IrTypeIdentity.same(IrTypeIds.type(known), IrTypeIds.type(typeId)))
 			throw new InternalError('IR body value $id is ${IrTypeIds.type(known)} and ${IrTypeIds.type(typeId)}');
@@ -1014,12 +1466,10 @@ class IrBody {
 	/** A new value of this body, with the next id. */
 	public function newValue(name:String, typeId:Int):IrValueId {
 		editing();
-		if (values == EMPTY_COLUMN)
-			values = new IrColumn();
 		if (valueNames == EMPTY_STRINGS)
 			valueNames = [];
-		var id = values.length >> 1;
-		values.push2(typeId, -1);
+		var id = valuesLength >> 1;
+		pushValue(typeId, -1);
 		valueNames.push(name);
 		return IrValueId.of(id);
 	}
@@ -1034,23 +1484,19 @@ class IrBody {
 	 */
 	public function beginRow():Void {
 		editing();
-		rowOperandsFrom = operandPool.length;
+		rowOperandsFrom = operandPoolLength;
 	}
 
 	public inline function pushOperand(value:IrValueId):Void {
 		editing();
-		if (operandPool == EMPTY_COLUMN)
-			operandPool = new IrColumn();
-		operandPool.push(value);
+		appendOperand(value);
 	}
 
 	/** Appends `value` to the int pool and gives its index. */
 	public inline function pushInt(value:Int):Int {
 		editing();
-		if (ints == EMPTY_COLUMN)
-			ints = new IrColumn();
-		ints.push(value);
-		return ints.length - 1;
+		appendInt(value);
+		return intsLength - 1;
 	}
 
 	/** Adds a float to the pool and gives its index, for a `ConstFloat` row's auxiliary field. */
@@ -1073,15 +1519,10 @@ class IrBody {
 
 	/** Makes the row begun, unlinked: `linkBefore` or `linkAfter` puts it in a block. */
 	public function endRow(opcode:IrOpcode, output:IrValueId, aux:Int, position:IrPosition):Int {
-		if (opcodes == EMPTY_BYTES)
-			opcodes = new IrByteColumn();
-		if (rowData == EMPTY_COLUMN)
-			rowData = new IrColumn();
-		var row = opcodes.length;
+		var row = opcodesLength, operandEnd = operandPoolLength;
 		mark(opcode);
-		opcodes.push(opcode);
-		rowData.push7(output, aux, position.toInt(), rowOperandsFrom, operandPool.length, UNLINKED, UNLINKED);
-		rowOperandsFrom = operandPool.length;
+		pushRow(opcode, output, aux, position.toInt(), rowOperandsFrom, operandEnd, UNLINKED, UNLINKED);
+		rowOperandsFrom = operandEnd;
 		return row;
 	}
 
@@ -1092,52 +1533,49 @@ class IrBody {
 	public function copyRow(source:IrBody, row:Int, values:Array<Int>, ?blocks:Array<Int>):Int {
 		beginRow();
 		var srcBase = row * ROW_STRIDE;
-		var start = source.rowData[srcBase + ROW_OP_START], end = source.rowData[srcBase + ROW_OP_END];
+		var start = source.rowDataCell(srcBase + ROW_OP_START), end = source.rowDataCell(srcBase + ROW_OP_END);
 		if (start < end) {
-			if (operandPool == EMPTY_COLUMN)
-				operandPool = new IrColumn();
 			for (index in start...end)
-				operandPool.push(renamed(source.operandPool[index], values));
+				appendOperand(renamed(source.operandPoolCell(index), values));
 		}
-		var aux = source.rowData[srcBase + ROW_AUX], opcode = source.opcode(row);
+		var aux = source.rowDataCell(srcBase + ROW_AUX), opcode = source.opcode(row);
 		var copied = switch opcode {
 			case IrOpcode.ConstFloat: addFloat(source.floats[aux]);
 			case IrOpcode.ConstString: addString(source.strings[aux]);
-			case IrOpcode.StaticDataAddress: copyInts(source, aux, 1 + source.ints[aux]);
+			case IrOpcode.StaticDataAddress: copyInts(source, aux, 1 + source.intsCell(aux));
 			case IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.ConstInt64, IrOpcode.StructureGet,
 				IrOpcode.StructureSet: copyInts(source, aux, 2);
 			case IrOpcode.Phi:
-				if (ints == EMPTY_COLUMN)
-					ints = new IrColumn();
-				var intStart = ints.length;
+				var intStart = intsLength;
 				for (index in 0...end - start)
-					ints.push(renamedBlock(source.ints[aux + index], blocks));
+					appendInt(renamedBlock(source.intsCell(aux + index), blocks));
 				intStart;
 			case IrOpcode.BeginTry:
-				var intStart = pushInt(renamedBlock(source.ints[aux], blocks));
-				ints.push(renamedBlock(source.ints[aux + 1], blocks));
-				ints.push(source.ints[aux + 2]);
+				var intStart = pushInt(renamedBlock(source.intsCell(aux), blocks));
+				appendInt(renamedBlock(source.intsCell(aux + 1), blocks));
+				appendInt(source.intsCell(aux + 2));
 				intStart;
 			case IrOpcode.EndTry:
-				var intStart = pushInt(renamedBlock(source.ints[aux], blocks));
-				ints.push(source.ints[aux + 1]);
+				var intStart = pushInt(renamedBlock(source.intsCell(aux), blocks));
+				appendInt(source.intsCell(aux + 1));
 				intStart;
 			case IrOpcode.Jump: renamedBlock(aux, blocks);
 			case IrOpcode.Branch:
-				var intStart = pushInt(renamedBlock(source.ints[aux], blocks));
-				ints.push(renamedBlock(source.ints[aux + 1], blocks));
+				var intStart = pushInt(renamedBlock(source.intsCell(aux), blocks));
+				appendInt(renamedBlock(source.intsCell(aux + 1), blocks));
 				intStart;
 			case IrOpcode.Switch:
-				var intStart = pushInt(renamedBlock(source.ints[aux], blocks)), count = source.ints[aux + 1];
-				ints.push(count);
+				var intStart = pushInt(renamedBlock(source.intsCell(aux), blocks)),
+					count = source.intsCell(aux + 1);
+				appendInt(count);
 				for (index in 0...count)
-					ints.push(renamedBlock(source.ints[aux + 2 + index], blocks));
+					appendInt(renamedBlock(source.intsCell(aux + 2 + index), blocks));
 				intStart;
 			default: aux;
 		};
-		var out = source.rowData[srcBase];
+		var out = source.rowDataCell(srcBase);
 		return endRow(opcode, IrValueId.of(out >= 0 ? renamed(out, values) : -1), copied,
-			IrPosition.ofInt(source.rowData[srcBase + ROW_POS]));
+			IrPosition.ofInt(source.rowDataCell(srcBase + ROW_POS)));
 	}
 
 	static inline function renamed(id:Int, values:Array<Int>):Int
@@ -1147,11 +1585,9 @@ class IrBody {
 		return blocks == null ? id : blocks[id];
 
 	function copyInts(source:IrBody, start:Int, count:Int):Int {
-		if (ints == EMPTY_COLUMN)
-			ints = new IrColumn();
-		var result = ints.length;
+		var result = intsLength;
 		for (index in start...start + count)
-			ints.push(source.ints[index]);
+			appendInt(source.intsCell(index));
 		return result;
 	}
 
@@ -1159,20 +1595,20 @@ class IrBody {
 	public function linkAfter(block:Int, after:Int, row:Int):Void {
 		editing();
 		var bBase = block * BLOCK_STRIDE, rBase = row * ROW_STRIDE;
-		var next = after >= 0 ? rowData[after * ROW_STRIDE + ROW_NEXT] : blocks[bBase + BLOCK_FIRST];
-		rowData[rBase + ROW_PREV] = after;
-		rowData[rBase + ROW_NEXT] = next;
+		var next = after >= 0 ? rowDataCell(after * ROW_STRIDE + ROW_NEXT) : blocksCell(bBase + BLOCK_FIRST);
+		setRowDataCell(rBase + ROW_PREV, after);
+		setRowDataCell(rBase + ROW_NEXT, next);
 		if (after >= 0)
-			rowData[after * ROW_STRIDE + ROW_NEXT] = row;
+			setRowDataCell(after * ROW_STRIDE + ROW_NEXT, row);
 		else
-			blocks[bBase + BLOCK_FIRST] = row;
+			setBlocksCell(bBase + BLOCK_FIRST, row);
 		if (next >= 0)
-			rowData[next * ROW_STRIDE + ROW_PREV] = row;
+			setRowDataCell(next * ROW_STRIDE + ROW_PREV, row);
 		else
-			blocks[bBase + BLOCK_LAST] = row;
-		var out = rowData[rBase];
+			setBlocksCell(bBase + BLOCK_LAST, row);
+		var out = rowDataCell(rBase);
 		if (out >= 0)
-			values[(out << 1) | 1] = row;
+			setValuesCell((out << 1) | 1, row);
 	}
 
 	/** Links `row` into block `block` (an index) before `before`, or last when `before` is -1. */
@@ -1182,9 +1618,7 @@ class IrBody {
 	/** Adds an empty block with id `id` to the layout at index `at`. */
 	public function addBlock(at:Int, id:Int):Void {
 		editing();
-		if (blocks == EMPTY_COLUMN)
-			blocks = new IrColumn();
-		blocks.insert3(at * BLOCK_STRIDE, id, -1, -1);
+		insert3(BLOCKS, at * BLOCK_STRIDE, id, -1, -1);
 		numBlocks++;
 	}
 
@@ -1192,19 +1626,19 @@ class IrBody {
 	public function moveTail(from:Int, row:Int, to:Int):Void {
 		editing();
 		var rBase = row * ROW_STRIDE, fromBase = from * BLOCK_STRIDE, toBase = to * BLOCK_STRIDE;
-		var previous = rowData[rBase + ROW_PREV], last = blocks[fromBase + BLOCK_LAST];
+		var previous = rowDataCell(rBase + ROW_PREV), last = blocksCell(fromBase + BLOCK_LAST);
 		if (previous >= 0)
-			rowData[previous * ROW_STRIDE + ROW_NEXT] = -1;
+			setRowDataCell(previous * ROW_STRIDE + ROW_NEXT, -1);
 		else
-			blocks[fromBase + BLOCK_FIRST] = -1;
-		blocks[fromBase + BLOCK_LAST] = previous;
-		var tail = blocks[toBase + BLOCK_LAST];
-		rowData[rBase + ROW_PREV] = tail;
+			setBlocksCell(fromBase + BLOCK_FIRST, -1);
+		setBlocksCell(fromBase + BLOCK_LAST, previous);
+		var tail = blocksCell(toBase + BLOCK_LAST);
+		setRowDataCell(rBase + ROW_PREV, tail);
 		if (tail >= 0)
-			rowData[tail * ROW_STRIDE + ROW_NEXT] = row;
+			setRowDataCell(tail * ROW_STRIDE + ROW_NEXT, row);
 		else
-			blocks[toBase + BLOCK_FIRST] = row;
-		blocks[toBase + BLOCK_LAST] = last;
+			setBlocksCell(toBase + BLOCK_FIRST, row);
+		setBlocksCell(toBase + BLOCK_LAST, last);
 	}
 
 	/**
@@ -1245,12 +1679,12 @@ class IrBody {
 		if (map == null || map.length == 0)
 			return;
 		overwriting();
-		for (index in 0...operandPool.length)
-			operandPool[index] = resolve(IrValueId.of(operandPool[index]));
+		for (index in 0...operandPoolLength)
+			setOperandPoolCell(index, resolve(IrValueId.of(operandPoolCell(index))));
 		var bCount = bindingIdentities.length;
 		for (index in 0...bCount) {
 			var idx = (index << 2) | BINDING_VALUE;
-			bindings[idx] = resolve(IrValueId.of(bindings[idx]));
+			setBindingsCell(idx, resolve(IrValueId.of(bindingsCell(idx))));
 		}
 		map.truncate(0);
 	}
@@ -1268,16 +1702,16 @@ class IrBody {
 		if (trial != null)
 			throw new InternalError('IR body $name has a trial open already');
 		trial = into;
-		into.rows = opcodes.length;
-		into.operands = operandPool.length;
-		into.ints = ints.length;
+		into.rows = opcodesLength;
+		into.operands = operandPoolLength;
+		into.ints = intsLength;
 		into.floats = floats.length;
 		into.strings = strings.length;
 		into.values = valueLimit();
 		into.numBlocks = numBlocks;
-		into.rowData.assign(rowData);
-		into.blocks.assign(blocks);
-		into.valueData.assign(values);
+		readColumn(ROW_DATA, into.rowData);
+		readColumn(BLOCKS, into.blocks);
+		readColumn(VALUES, into.valueData);
 		if (aliases != null)
 			IrBodyTrial.save(into.aliases, aliases);
 		else
@@ -1297,25 +1731,16 @@ class IrBody {
 		if (saved == null)
 			throw new InternalError('IR body $name has no trial open');
 		trial = null;
-		opcodes.truncate(saved.rows);
-		operandPool.truncate(saved.operands);
-		ints.truncate(saved.ints);
+		truncateColumn(OPCODES, saved.rows);
+		truncateColumn(OPERAND_POOL, saved.operands);
+		truncateColumn(INTS, saved.ints);
 		floats.truncate(saved.floats);
 		strings.truncate(saved.strings);
 		valueNames.truncate(saved.values);
-		if (saved.rowData.length > 0 && rowData == EMPTY_COLUMN)
-			rowData = new IrColumn();
-		if (rowData != EMPTY_COLUMN)
-			rowData.assign(saved.rowData);
-		if (saved.blocks.length > 0 && blocks == EMPTY_COLUMN)
-			blocks = new IrColumn();
-		if (blocks != EMPTY_COLUMN)
-			blocks.assign(saved.blocks);
+		assignColumn(ROW_DATA, saved.rowData);
+		assignColumn(BLOCKS, saved.blocks);
 		numBlocks = saved.numBlocks;
-		if (saved.valueData.length > 0 && values == EMPTY_COLUMN)
-			values = new IrColumn();
-		if (values != EMPTY_COLUMN)
-			values.assign(saved.valueData);
+		assignColumn(VALUES, saved.valueData);
 		if (saved.aliases.length > 0) {
 			var map = aliases;
 			if (map == null) {
@@ -1325,7 +1750,7 @@ class IrBody {
 			IrBodyTrial.save(map, saved.aliases);
 		} else if (aliases != null)
 			aliases.truncate(0);
-		rowOperandsFrom = operandPool.length;
+		rowOperandsFrom = operandPoolLength;
 		edited = saved.edited;
 		edits = saved.edits;
 	}
@@ -1334,7 +1759,7 @@ class IrBody {
 		overwriting();
 		bindingIdentities.splice(index, 1);
 		bindingNames.splice(index, 1);
-		bindings.splice(index << 2, BINDING_STRIDE);
+		splice(BINDINGS, index << 2, BINDING_STRIDE);
 	}
 
 	/**
@@ -1345,17 +1770,17 @@ class IrBody {
 	public function layoutDifference():Null<String> {
 		if (aliases != null && aliases.length > 0)
 			return 'aliases are left unswept';
-		var totalRows = opcodes.length, totalValues = valueLimit();
+		var totalRows = opcodesLength, totalValues = valueLimit();
 		var seen:Array<Bool> = [];
 		seen.resize(totalRows);
 		var ids:Map<Int, Bool> = [];
 		for (block in 0...numBlocks) {
 			var bBase = block * BLOCK_STRIDE;
-			var id = blocks[bBase];
+			var id = blocksCell(bBase);
 			if (ids.exists(id))
 				return 'block $id appears twice';
 			ids.set(id, true);
-			var row = blocks[bBase + BLOCK_FIRST], previous = -1;
+			var row = blocksCell(bBase + BLOCK_FIRST), previous = -1;
 			while (row >= 0) {
 				if (row >= totalRows)
 					return 'block $id links to row $row, past the rows';
@@ -1363,31 +1788,31 @@ class IrBody {
 					return 'row $row is linked twice (block $id)';
 				seen[row] = true;
 				var rBase = row * ROW_STRIDE;
-				if (rowData[rBase + ROW_PREV] != previous)
-					return 'row $row of block $id has previous ${rowData[rBase + ROW_PREV]}, not $previous';
-				if (opcode(row).isTerminator() && rowData[rBase + ROW_NEXT] != -1)
+				if (rowDataCell(rBase + ROW_PREV) != previous)
+					return 'row $row of block $id has previous ${rowDataCell(rBase + ROW_PREV)}, not $previous';
+				if (opcode(row).isTerminator() && rowDataCell(rBase + ROW_NEXT) != -1)
 					return 'terminator row $row of block $id is not last';
-				var start = rowData[rBase + ROW_OP_START], end = rowData[rBase + ROW_OP_END];
-				if (start < 0 || end < start || end > operandPool.length)
+				var start = rowDataCell(rBase + ROW_OP_START), end = rowDataCell(rBase + ROW_OP_END);
+				if (start < 0 || end < start || end > operandPoolLength)
 					return 'row $row has operands $start...$end outside the pool';
 				for (index in start...end)
-					if (operandPool[index] < 0 || operandPool[index] >= totalValues
-						|| values[operandPool[index] << 1] < 0)
-						return 'row $row reads value ${operandPool[index]}, which the body does not have';
-				var out = rowData[rBase];
-				if (out >= 0 && (out >= totalValues || values[(out << 1) | 1] != row))
-					return 'row $row defines value $out, whose defining row is ${out < totalValues ? values[(out << 1) | 1] : -1}';
-				if (opcode(row) == IrOpcode.Phi && rowData[rBase + ROW_AUX] + (end - start) > ints.length)
+					if (operandPoolCell(index) < 0 || operandPoolCell(index) >= totalValues
+						|| valuesCell(operandPoolCell(index) << 1) < 0)
+						return 'row $row reads value ${operandPoolCell(index)}, which the body does not have';
+				var out = rowDataCell(rBase);
+				if (out >= 0 && (out >= totalValues || valuesCell((out << 1) | 1) != row))
+					return 'row $row defines value $out, whose defining row is ${out < totalValues ? valuesCell((out << 1) | 1) : -1}';
+				if (opcode(row) == IrOpcode.Phi && rowDataCell(rBase + ROW_AUX) + (end - start) > intsLength)
 					return 'phi row $row has predecessors outside the int pool';
 				previous = row;
-				row = rowData[rBase + ROW_NEXT];
+				row = rowDataCell(rBase + ROW_NEXT);
 			}
-			if (blocks[bBase + BLOCK_LAST] != previous)
-				return 'block $id ends at row ${blocks[bBase + BLOCK_LAST]}, not $previous';
+			if (blocksCell(bBase + BLOCK_LAST) != previous)
+				return 'block $id ends at row ${blocksCell(bBase + BLOCK_LAST)}, not $previous';
 		}
 		for (value in 0...totalValues) {
-			var row = values[(value << 1) | 1];
-			if (row >= 0 && (row >= totalRows || !seen[row] || rowData[row * ROW_STRIDE] != value))
+			var row = valuesCell((value << 1) | 1);
+			if (row >= 0 && (row >= totalRows || !seen[row] || rowDataCell(row * ROW_STRIDE) != value))
 				return 'value $value has defining row $row, which is not linked or defines another value';
 		}
 		return null;
@@ -1395,7 +1820,10 @@ class IrBody {
 
 	/** The arguments of the function this body is (`IrFunction.ofBody`), as values. */
 	public function decodeArguments():Array<IrValue>
-		return [for (id in argumentIds) new IrValue(id, valueNames[id], IrTypeIds.type(values[id << 1]))];
+		return [for (index in 0...argumentCount()) {
+			var id:Int = argument(index);
+			new IrValue(id, valueNames[id], IrTypeIds.type(valuesCell(id << 1)));
+		}];
 }
 
 /** The rows of a body in layout order, block by block, each block's terminator last (`IrBody.rows`). */

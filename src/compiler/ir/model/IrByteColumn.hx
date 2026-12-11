@@ -8,7 +8,7 @@ import runtime.memory.Span;
 #end
 
 /**
- * A 1-byte unsigned column of an `IrBody` (used for `opcodes`, which fit in `0..255`),
+ * A growable 1-byte unsigned column (opcodes, which fit in `0..255`) for the builders and readers of an `IrBody`,
  * storing 1 byte per entry in a pointer-free collector block (`Span<UInt8>` on Haxeon,
  * `Array<Int>` on stock Haxe).
  */
@@ -59,6 +59,16 @@ abstract IrByteColumn(IrByteColumnStorage) {
 	/** Copies the column's `length` bytes into `target` from byte `at`. */
 	public inline function writeTo(target:haxe.io.Bytes, at:Int):Void
 		this.writeTo(target, at);
+
+	#if haxeon
+	/** Copies the column's bytes to `target` from byte `at`, which must have room for them: a block of another layout. */
+	public inline function writeToRaw(target:RawPtr<UInt8>, at:Int):Void
+		this.writeToRaw(target, at);
+
+	/** Makes the column hold the `count` bytes of `source` from byte `at`, copying them. */
+	public inline function assignRaw(source:RawPtr<UInt8>, at:Int, count:Int):Void
+		this.assignRaw(source, at, count);
+	#end
 
 	/** A byte column of the `count` bytes of `bytes` from byte `at`, which must hold them: a stored column read as it lies. */
 	public static function ofBytes(bytes:haxe.io.Bytes, at:Int, count:Int):IrByteColumn {
@@ -171,6 +181,18 @@ private class IrByteColumnStorage extends Span<UInt8> {
 	public function writeTo(target:haxe.io.Bytes, at:Int):Void
 		if (length > 0)
 			CollectedBlocks.copy((target.getData():RawPtr<UInt8>), at, base, 0, length);
+
+	public function writeToRaw(target:RawPtr<UInt8>, at:Int):Void
+		if (length > 0)
+			CollectedBlocks.copy(target, at, base, 0, length);
+
+	public function assignRaw(source:RawPtr<UInt8>, at:Int, count:Int):Void {
+		if (count > capacity)
+			reserve(count);
+		if (count > 0)
+			CollectedBlocks.copy(base, 0, source, at, count);
+		length = count;
+	}
 
 	public function copy():IrByteColumnStorage {
 		var result = new IrByteColumnStorage();

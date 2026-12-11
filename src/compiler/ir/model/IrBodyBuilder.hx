@@ -2,12 +2,13 @@ package compiler.ir.model;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBody.IrBodyBlock;
 import compiler.ir.model.IrFunction;
 
 /**
  * Appends the rows of an `IrBody`, block by block, and makes the body (`finish`): `IrBuilder` writes its functions through it,
- * and `compact` makes a copy of a body without what its edits left behind. One builder serves many bodies: `finish` packs
- * its columns into one contiguous slab at their exact size and `reset` empties them without giving their storage back.
+ * and `compact` makes a copy of a body without what its edits left behind. One builder serves many bodies: `finish` copies
+ * its columns into the body's block at their exact size and `reset` empties them without giving their storage back.
  */
 @:allow(compiler.ir.model.IrBody)
 @:nullSafety(Strict)
@@ -66,6 +67,11 @@ class IrBodyBuilder {
 
 	/** Interleaved binding fields (stride 4): anchor, scopeStart, scopeEnd, value. */
 	final bindings = new IrColumn();
+
+	/** The block the drafts lie in (`draft`), which each reuses, and its size in words; none until the first. */
+	var draftBlock:IrBodyBlock = IrBody.EMPTY_BLOCK;
+
+	var draftWords = 0;
 
 	/** By value id: the object that declared it through `value`, whose type a later object of the id must share. */
 	final declaredBy:Array<Null<IrValue>> = [];
@@ -153,11 +159,11 @@ class IrBodyBuilder {
 		reset();
 		var limit = source.valueLimit();
 		for (id in 0...limit) {
-			values.push2(source.values[id << 1], -1);
+			values.push2(source.valueTypeId(IrValueId.of(id)), -1);
 			valueNames.push(source.valueNames[id]);
 		}
-		for (argument in source.argumentIds)
-			argumentIds.push(argument);
+		for (index in 0...source.argumentCount())
+			argumentIds.push(source.argument(index));
 	}
 
 	/** Appends `id` to the operands of the row being built. */
@@ -170,20 +176,21 @@ class IrBodyBuilder {
 	 */
 	public function copyRow(source:IrBody, row:Int, ?substitution:Array<Int>):Void {
 		var srcBase = row * ROW_STRIDE;
-		var start = source.rowData[srcBase + ROW_OP_START], end = source.rowData[srcBase + ROW_OP_END];
+		var start = source.rowDataCell(srcBase + ROW_OP_START),
+			end = source.rowDataCell(srcBase + ROW_OP_END);
 		for (index in start...end) {
-			var id = source.operandPool[index];
+			var id = source.operandPoolCell(index);
 			if (substitution != null && id < substitution.length && substitution[id] >= 0)
 				id = substitution[id];
 			operands.push(id);
 		}
-		this.row(source.opcode(row), source.rowData[srcBase], copyAux(source, row),
-			IrPosition.ofInt(source.rowData[srcBase + ROW_POS]));
+		this.row(source.opcode(row), source.rowDataCell(srcBase), copyAux(source, row),
+			IrPosition.ofInt(source.rowDataCell(srcBase + ROW_POS)));
 	}
 
 	/** `source`'s row's auxiliary field, its pool entries copied to this builder's pools. */
 	public function copyAux(source:IrBody, row:Int):Int {
-		var aux = source.rowData[row * ROW_STRIDE + ROW_AUX];
+		var aux = source.aux(row);
 		return switch source.opcode(row).aux() {
 			case FloatIndex:
 				floats.push(source.floats[aux]);
@@ -201,16 +208,16 @@ class IrBodyBuilder {
 	function copyInts(source:IrBody, start:Int, count:Int):Int {
 		var result = ints.length;
 		for (index in start...start + count)
-			ints.push(source.ints[index]);
+			ints.push(source.intsCell(index));
 		return result;
 	}
 
 	/** Appends `source`'s debug binding `index`, its value replaced by `value`. */
 	public function copyBinding(source:IrBody, index:Int, value:IrValueId):Void {
-		var base = index << 2;
 		bindingIdentities.push(source.bindingIdentities[index]);
 		bindingNames.push(source.bindingNames[index]);
-		bindings.push4(source.bindings[base], source.bindings[base | 1], source.bindings[base | 2], value);
+		bindings.push4(source.bindingAnchor(index), source.bindingScopeStart(index), source.bindingScopeEnd(index),
+			value);
 	}
 
 	/** Gives value `id` (a new one, or one of the source's, `startFrom`) a name and a type id. */
@@ -262,14 +269,6 @@ class IrBodyBuilder {
 		this.values.reserve(values << 1);
 		this.blocks.reserve(blocks * BLOCK_STRIDE);
 	}
-
-	/**
-	 * The body made, over this builder's columns rather than a copy of them: for a builder made for this one body, which is not
-	 * used again.
-	 */
-	public function finishOwned(name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
-			retention:IrRetention):IrBody
-		return new IrBody(this, name, kind, result, inlineHint, retention, null, true);
 
 	/** The body made, with `source`'s name, kind, result and flags. */
 	public function finishFrom(source:IrBody):IrBody
@@ -380,7 +379,7 @@ class IrBodyBuilder {
 			return known;
 		var result = values.length >> 1;
 		ids[id] = result;
-		values.push2(source.values[id << 1], -1);
+		values.push2(source.valueTypeId(IrValueId.of(id)), -1);
 		valueNames.push(source.valueNames[id]);
 		return result;
 	}
@@ -398,28 +397,28 @@ class IrBodyBuilder {
 		if (builder == null)
 			builder = new IrBodyBuilder();
 		builder.reset();
-		builder.opcodes.assign(source.opcodes);
+		source.readOpcodes(builder.opcodes);
 		builder.opcodeSet0 = source.opcodeSet0;
 		builder.opcodeSet1 = source.opcodeSet1;
 		builder.opcodeSet2 = source.opcodeSet2;
-		builder.rowData.assign(source.rowData);
-		builder.operands.assign(source.operandPool);
-		builder.ints.assign(source.ints);
+		source.readColumn(IrBody.ROW_DATA, builder.rowData);
+		source.readColumn(IrBody.OPERAND_POOL, builder.operands);
+		source.readColumn(IrBody.INTS, builder.ints);
 		for (value in source.floats)
 			builder.floats.push(value);
 		for (value in source.strings)
 			builder.strings.push(value);
-		builder.blocks.assign(source.blocks);
+		source.readColumn(IrBody.BLOCKS, builder.blocks);
 		builder.numBlocks = source.numBlocks;
-		builder.values.assign(source.values);
+		source.readColumn(IrBody.VALUES, builder.values);
 		for (name in source.valueNames)
 			builder.valueNames.push(name);
-		builder.argumentIds.assign(source.argumentIds);
+		source.readColumn(IrBody.ARGUMENT_IDS, builder.argumentIds);
 		for (index in 0...source.bindingIdentities.length) {
 			builder.bindingIdentities.push(source.bindingIdentities[index]);
 			builder.bindingNames.push(source.bindingNames[index]);
 		}
-		builder.bindings.assign(source.bindings);
+		source.readColumn(IrBody.BINDINGS, builder.bindings);
 		builder.operandsFrom = builder.operands.length;
 		return builder.finishAs(name, kind, result, inlineHint, retention);
 	}
@@ -601,13 +600,13 @@ class IrBodyBuilder {
 		return new IrBody(this, name, kind, typeId(result), inlineHint, retention);
 
 	/**
-	 * A body over this builder's own columns, not a copy, for an owner that edits it and copies what it keeps before the builder
-	 * is used again: its edits grow the builder's storage, which the next body the builder makes reuses. Nothing may hold it
-	 * after that copy, and it is never frozen or released.
+	 * A body in this builder's own block (`draftBlock`) and over its own pools of floats and strings, not copies, for an owner
+	 * that edits it and copies what it keeps before the builder is used again: its edits grow the builder's block and pools, which
+	 * the next draft reuses. Nothing may hold it after that copy, and it is never frozen or released.
 	 */
 	public function draft(name:String, kind:IrFunctionKind, result:IrType, inlineHint:Bool,
 			retention:IrRetention):IrBody
-		return new IrBody(this, name, kind, typeId(result), inlineHint, retention, null, true);
+		return new IrBody(null, name, kind, typeId(result), inlineHint, retention, null, this);
 
 	inline function symbol(name:String):Int
 		return symbolId(name);
