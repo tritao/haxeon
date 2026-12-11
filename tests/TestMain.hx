@@ -30,7 +30,7 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.gen.IrLocalsBuilder;
-import compiler.ir.gen.IrSsaVariables.IrSsaScratch;
+import compiler.ir.gen.IrLocalsBuilder.IrBuilderScratch;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBuilder;
@@ -988,7 +988,7 @@ class TestMain {
 		Sys.println("PASS: nullable enum null checks use dedicated HashLink null branches");
 
 		// A local stored in the entry and read at the end of a long chain: the read looks through every block.
-		var deepBlockCount = 2048, deepBuilder = new IrLocalsBuilder(new IrSsaScratch());
+		var deepBlockCount = 2048, deepBuilder = new IrLocalsBuilder(new IrBuilderScratch());
 		var deepValue = new TypedLocal("value");
 		deepBuilder.store(deepValue, deepBuilder.constInt(42));
 		for (_ in 1...deepBlockCount) {
@@ -1032,7 +1032,7 @@ class TestMain {
 			builder.returnValue(builder.load(y, I32));
 		}, 'Local "y" used before definition');
 		// A loop header made open gets its back edge after the body read the variable, and the phi closes the loop.
-		var loopBuilder = new IrLocalsBuilder(new IrSsaScratch());
+		var loopBuilder = new IrLocalsBuilder(new IrBuilderScratch());
 		var counter = new TypedLocal("i");
 		loopBuilder.store(counter, loopBuilder.constInt(0));
 		var header = loopBuilder.createOpenBlock(), body = loopBuilder.createBlock(), done = loopBuilder.createBlock();
@@ -2864,7 +2864,7 @@ class TestMain {
 
 	static function expectBuilderError(build:IrLocalsBuilder->Void, expected:String):Void {
 		try {
-			var builder = new IrLocalsBuilder(new IrSsaScratch());
+			var builder = new IrLocalsBuilder(new IrBuilderScratch());
 			build(builder);
 			builder.finish("invalid", Void, Ordinary);
 			throw 'the locals builder accepted an invalid function; expected "$expected"';

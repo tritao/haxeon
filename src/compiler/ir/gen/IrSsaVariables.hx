@@ -1,12 +1,10 @@
 package compiler.ir.gen;
 
 import compiler.core.InternalError;
+import compiler.ir.gen.IrLocalsBuilder.IrBuilderScratch;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
 import compiler.types.TypedAst.TypedLocal;
 
@@ -49,10 +47,10 @@ class IrPendingPhi {
  * predecessors are known; a read in a block that is not makes an incomplete phi, completed when the block is sealed.
  * Trivial phis (all inputs one value, or the phi itself) are replaced by that value, and every use is rewritten when the
  * function is finished. Lookups are iterative: generated functions can chain thousands of blocks. The tables are kept in
- * `IrSsaScratch` and reused from function to function.
+ * `IrBuilderScratch` and reused from function to function.
  */
 class IrSsaVariables {
-	final scratch:IrSsaScratch;
+	final scratch:IrBuilderScratch;
 
 	/** The next value id; the builder that owns these variables allocates from the same counter. */
 	public var nextValue = 0;
@@ -68,12 +66,8 @@ class IrSsaVariables {
 	/** Whether a phi already handed out was replaced, so its uses must be rewritten. */
 	var exposedReplaced = false;
 
-	/** The declared type of each local, which a phi of it takes; a local not in it has the type it was first used with. */
-	final localTypes:Null<IrLocalTypes>;
-
-	public function new(scratch:IrSsaScratch, ?localTypes:IrLocalTypes) {
+	public function new(scratch:IrBuilderScratch) {
 		this.scratch = scratch;
-		this.localTypes = localTypes;
 		this.phis = scratch.phis;
 		this.incomplete = scratch.incomplete;
 		scratch.reset();
@@ -135,7 +129,9 @@ class IrSsaVariables {
 		scratch.lookedThrough.push(false);
 		scratch.predecessorCounts.push(0);
 		scratch.firstPredecessors.push(-1);
-		scratch.morePredecessors.push(null);
+		// A block's list of further predecessors is kept for the same block id of the next function (`addEdge` empties it).
+		if (id == scratch.morePredecessors.length)
+			scratch.morePredecessors.push(null);
 	}
 
 	public inline function isSealed(block:Int):Bool
@@ -156,7 +152,8 @@ class IrSsaVariables {
 			if (more == null) {
 				more = [];
 				scratch.morePredecessors[to] = more;
-			}
+			} else if (count == 1)
+				more.truncate(0);
 			more.push(from);
 		}
 		scratch.predecessorCounts[to] = count + 1;
@@ -324,7 +321,7 @@ class IrSsaVariables {
 
 	function newPhi(block:Int, variable:Int):IrPendingPhi {
 		var name = scratch.variableNames[variable],
-			declared = localTypes == null ? null : localTypes.get(scratch.variableLocals[variable]),
+			declared = scratch.localTypes.get(scratch.variableLocals[variable]),
 			output = new IrValue(nextValue++, name, declared == null ? scratch.variableTypes[variable] : declared),
 			phi = scratch.acquirePhi(block, variable, output);
 		phis.push(phi);
@@ -609,115 +606,6 @@ class IrSsaVariables {
 	/** Whether `value` stands for a variable with no definition on some path. */
 	public static inline function isUndefined(value:IrValue):Bool
 		return value.id < 0;
-}
-
-/** The tables of `IrSsaVariables`, kept from one function to the next so building a function allocates little else. */
-class IrSsaScratch {
-	public final slots = new haxe.ds.ObjectMap<TypedLocal, Int>();
-	public final variableLocals:Array<TypedLocal> = [];
-	public final variableNames:Array<String> = [];
-	public final variableTypes:Array<IrType> = [];
-	public final undefinedValues:Array<Null<IrValue>> = [];
-	public final definitions = new IrBlockVariableTable();
-	public final sealed:Array<Bool> = [];
-	public final lookedThrough:Array<Bool> = [];
-	public final selected:Array<Bool> = [];
-	public final predecessorCounts:Array<Int> = [];
-	public final firstPredecessors:Array<Int> = [];
-	public final morePredecessors:Array<Null<Array<Int>>> = [];
-	public final edgeFrom:Array<Int> = [];
-	public final edgeTo:Array<Int> = [];
-	public final edgeStarts:Array<Int> = [];
-	public final edgeTargets:Array<Int> = [];
-	public final reachable:Array<Bool> = [];
-	public final reachWork:Array<Int> = [];
-	public final reachFill:Array<Int> = [];
-	public final replacements:Array<Null<IrValue>> = [];
-	public final lookupBlocks:Array<Int> = [];
-	public final lookupStates:Array<Int> = [];
-	public final lookupIndices:Array<Int> = [];
-	public final lookupPhis:Array<Null<IrPendingPhi>> = [];
-
-	/** Per lookup frame on a join that cannot be on a cycle, where its predecessors' values start in `collected`. */
-	public final lookupBases:Array<Int> = [];
-
-	public final collected:Array<IrValue> = [];
-
-	/** Per block, one past the depth of the frame collecting its predecessors' values, or 0 when none is. */
-	public final collecting:Array<Int> = [];
-
-	public final placed:Array<IrPendingPhi> = [];
-	public final phis:Array<IrPendingPhi> = [];
-	public final incomplete:Array<IrPendingPhi> = [];
-	final phiPool:Array<IrPendingPhi> = [];
-	var phiPoolUsed = 0;
-	final valueNames:Array<String> = [];
-
-	/** Where the generator's builder writes a function's rows, and where finishing it lays them out. */
-	public final rows = new IrBodyBuilder();
-
-	public final layout = new IrBodyBuilder();
-
-	/** Cached default and phi positions so each function does not acquire global interning locks for fixed reasons. */
-	public final defaultPosition:IrPosition = IrPosition.generated("cfg-builder");
-
-	public final ssaPhiReasonSymbol:Int = IrSymbol.of("ssa-phi").id;
-
-	public final ssaPhiPosition:IrPosition = IrPosition.generated("ssa-phi");
-
-	public function new() {}
-
-	/** `v<id>`, the name of a value with no local behind it, made once per id. */
-	public function valueName(id:Int):String {
-		while (valueNames.length <= id)
-			valueNames.push("v" + valueNames.length);
-		return valueNames[id];
-	}
-
-	static inline final MAX_PHI_POOL = 128;
-
-	public function acquirePhi(block:Int, variable:Int, output:IrValue):IrPendingPhi {
-		if (phiPoolUsed < phiPool.length) {
-			var phi = phiPool[phiPoolUsed++];
-			phi.reset(block, variable, output);
-			return phi;
-		}
-		var phi = new IrPendingPhi(block, variable, output);
-		if (phiPool.length < MAX_PHI_POOL) {
-			phiPool.push(phi);
-			phiPoolUsed++;
-		}
-		return phi;
-	}
-
-	/** Empties the tables of the last function, keeping their storage: its variables and blocks are pushed again by id. */
-	public function reset():Void {
-		slots.clear();
-		definitions.clear();
-		variableLocals.truncate(0);
-		variableNames.truncate(0);
-		variableTypes.truncate(0);
-		undefinedValues.truncate(0);
-		sealed.truncate(0);
-		collecting.truncate(0);
-		selected.truncate(0);
-		lookedThrough.truncate(0);
-		predecessorCounts.truncate(0);
-		firstPredecessors.truncate(0);
-		morePredecessors.truncate(0);
-		edgeFrom.truncate(0);
-		edgeTo.truncate(0);
-		replacements.truncate(0);
-		undefinedReads.truncate(0);
-		collected.truncate(0);
-		phis.truncate(0);
-		incomplete.truncate(0);
-		for (index in 0...phiPoolUsed)
-			phiPool[index].inputValues.truncate(0);
-		phiPoolUsed = 0;
-	}
-
-	public final undefinedReads:Array<Int> = [];
 }
 
 /** A map from a (block, variable) pair to a value: open addressing over parallel arrays, cleared at once by a stamp. */

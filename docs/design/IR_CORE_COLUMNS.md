@@ -179,7 +179,7 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    rows out in block order, so the body equals the encoding of the objects it replaces. A builder may be finished more than
    once; each finish is a function of its own. Declaring one value id with two types is an internal error at the row that
    does it: a body has one type per value, and would otherwise keep the first silently.
-   *The generator writes rows* the same way (`IrLocalsBuilder`, into `IrSsaScratch.rows`): finishing a function makes a
+   *The generator writes rows* the same way (`IrLocalsBuilder`, into `IrBuilderScratch.rows`): finishing a function makes a
    body of them and edits it in place, the iterator replacement linking its rows where the iterator calls were and the SSA
    unlinking the rows of unreachable blocks, rewriting operands through its replacements and linking the phis at their
    blocks' heads; the body is then compacted with only the values its rows and bindings name
