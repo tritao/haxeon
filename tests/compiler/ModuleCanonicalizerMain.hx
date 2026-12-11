@@ -22,7 +22,7 @@ class ModuleCanonicalizerMain {
 			case NamedType("demo.Value"): true;
 			default: false;
 		}, "argument aliases should resolve to canonical types");
-		expect(switch canonical.body.statements[0] {
+		expect(switch canonical.body.decode()[0] {
 			case Return(Call("demo.Main.helper", _, _), _): true;
 			default: false;
 		}, "local calls should resolve to canonical function names");

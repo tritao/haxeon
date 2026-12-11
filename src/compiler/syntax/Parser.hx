@@ -1329,7 +1329,7 @@ class Parser {
 			body = bodyBuilder.finish(rootStart, 1);
 		} else if (isExtern) {
 			end = spanOf(consume(TokenKind.Semicolon));
-			body = AstBody.emptyColumnar();
+			body = AstBody.empty();
 		} else {
 			var parsed = parseBodyColumnar();
 			body = parsed.body;
@@ -1940,7 +1940,7 @@ class Parser {
 			rejectEarlyRest(arguments);
 			consume(TokenKind.RightParen);
 			var result = match(TokenKind.Colon) ? parseType() : failType("Interface methods require a return type"),
-				body:AstBody = AstBody.emptyColumnar(),
+				body:AstBody = AstBody.empty(),
 				isDefault = !check(TokenKind.Semicolon),
 				end:SourceSpan;
 			// A body makes the method a default (`InterfaceDefaults`), which an implementing class may override.

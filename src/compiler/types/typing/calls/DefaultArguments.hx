@@ -1,10 +1,10 @@
 package compiler.types.typing.calls;
 
 import compiler.syntax.Ast.AstArgument;
-import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstStatement;
+import compiler.syntax.AstBody;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.AstPredicates;
 import compiler.types.Type.CompilerType;
@@ -103,9 +103,9 @@ class DefaultArguments {
 			}
 		if (!hasCalleeDefault)
 			return fn;
-		var statements = withPrologue(fn.arguments, types, fn.body.statements, relations);
-		return statements == fn.body.statements ? fn : AstFunctions.copy(fn, fn.name, fn.isStatic, fn.metadata,
-			fn.typeParameters, fn.typeConstraints, fn.arguments, fn.result, new AstBody(statements), fn.span);
+		var statements = withPrologue(fn.arguments, types, fn.body.decode(), relations);
+		return statements == fn.body.decode() ? fn : AstFunctions.copy(fn, fn.name, fn.isStatic, fn.metadata,
+			fn.typeParameters, fn.typeConstraints, fn.arguments, fn.result, AstBody.encode(statements), fn.span);
 	}
 
 	/**

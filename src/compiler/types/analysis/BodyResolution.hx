@@ -125,8 +125,6 @@ class BodyResolution {
 
 	/** The resolution of a function with `arguments` and `body`, natively without decoding when `body` is columnar. */
 	public static function ofBody(arguments:Array<AstArgument>, body:AstBody, ?outer:Map<String, Int>):BodyResolution {
-		if (!body.isColumnar)
-			return of(arguments, body.statements, outer);
 		var closureInlines:Null<Map<Int, Bool>> = null;
 		while (true) {
 			var result = new BodyResolution();

@@ -523,7 +523,7 @@ class LanguageServiceCompletion {
 		for (argument in fn.arguments)
 			addMember(argument.name, "variable", argument.name + ":" + LanguageService.typeName(argument.type), prefix,
 				result, seen, 2);
-		for (statement in fn.body.statements)
+		for (statement in fn.body.decode())
 			switch statement {
 				case UninitializedDeclaration(name, type, span, _) if (span.start <= position):
 					addMember(name, "variable", name + ":" + LanguageService.typeName(type), prefix, result, seen, 2);
@@ -562,7 +562,7 @@ class LanguageServiceCompletion {
 			if (argument.name == name)
 				return recoveredCompilerType(argument.type);
 		var found:Null<CompilerType> = null;
-		for (statement in fn.body.statements)
+		for (statement in fn.body.decode())
 			switch statement {
 				case UninitializedDeclaration(local, type, span, _) if (local == name && span.start <= position):
 					found = recoveredCompilerType(type);

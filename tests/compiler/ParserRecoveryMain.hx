@@ -66,7 +66,7 @@ class ParserRecoveryMain {
 	static function assertDeferSyntax():Void {
 		var source = "function main():Void { defer cleanup(); defer { cleanup(); cleanup(); } cleanup(); }";
 		var program = new Parser(new Lexer(new SourceFile("Defer.hx", source)).tokenize()).parseProgram();
-		var body = program.functions[0].body.statements;
+		var body = program.functions[0].body.decode();
 		if (body.length != 3)
 			throw "defer consumed a following statement";
 		switch [body[0], body[1]] {
@@ -84,7 +84,7 @@ class ParserRecoveryMain {
 			throw "unbraced defer was accepted";
 		var scoped = "function main():Void { scoped var resource:Null<File> = open(); resource.read(); }";
 		var scopedProgram = new Parser(new Lexer(new SourceFile("Scoped.hx", scoped)).tokenize()).parseProgram();
-		switch scopedProgram.functions[0].body.statements {
+		switch scopedProgram.functions[0].body.decode() {
 			case [ScopedDeclaration("resource", _, _, _, _), Expression(_, _)]:
 			default: throw "scoped binding did not retain its initializer or following statement";
 		}
@@ -136,21 +136,21 @@ class ParserRecoveryMain {
 			errorProgram = new Parser(new Lexer(errorFile).tokenize()).parseProgramRecovering().program;
 		if (errorProgram.functions.length != 1)
 			throw "error expression recovery discarded its function";
-		switch errorProgram.functions[0].body.statements[0] {
+		switch errorProgram.functions[0].body.decode()[0] {
 			case VarDeclaration(_, _, ErrorExpression(_), _, _):
 			default:
 				throw "incomplete initializer did not produce an ErrorExpression";
 		}
 		var typeFile = new SourceFile("ErrorType.hx", "function main():Void { var incomplete:"),
 			typeProgram = new Parser(new Lexer(typeFile).tokenize()).parseProgramRecovering().program;
-		switch typeProgram.functions[0].body.statements[0] {
+		switch typeProgram.functions[0].body.decode()[0] {
 			case UninitializedDeclaration(_, ErrorType(_), _, _):
 			default:
 				throw "incomplete annotation did not produce an ErrorType";
 		}
 		var statementFile = new SourceFile("ErrorStatement.hx", "function main():Void { var = ; return; }"),
 			statementProgram = new Parser(new Lexer(statementFile).tokenize()).parseProgramRecovering().program;
-		switch statementProgram.functions[0].body.statements[0] {
+		switch statementProgram.functions[0].body.decode()[0] {
 			case ErrorStatement(_):
 			default:
 				throw "malformed statement did not produce an ErrorStatement";

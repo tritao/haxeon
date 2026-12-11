@@ -270,10 +270,6 @@ class BindingWalker implements AstChildVisitor {
 
 	/** Walks a function whose body is an `AstBody`, natively without decoding when columnar. */
 	function walkFunctionBody(arguments:Array<AstArgument>, body:AstBody):Void {
-		if (!body.isColumnar) {
-			walkFunction(arguments, body.statements);
-			return;
-		}
 		for (argument in arguments)
 			declareColumnar(body, argument.name, parameterIdentity(argument), Parameter, argument.type, AstExprId.NONE,
 				argument.nameSpan);
@@ -304,7 +300,8 @@ class BindingWalker implements AstChildVisitor {
 				var handled = false;
 				if (body.exprKindAt(initId) == KLambda) {
 					var coldData = body.cold;
-					var lam = coldData != null && coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(initId)] : null;
+					var lam = coldData != null
+						&& coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(initId)] : null;
 					if (lam != null && lam.isInline == 2
 						&& (closureInlines == null || !closureInlines.exists(nameSpan.start))) {
 						var decodedInit = body.decodeExpression(initId);
@@ -567,7 +564,8 @@ class BindingWalker implements AstChildVisitor {
 						for (i in 0...cCount) {
 							var sc = caseTable[cStart + i];
 							var scope = enterScope();
-							bindColumnarCasePatterns(body, sc.patternsStart, sc.patternsCount, body.extraSpanAt(sc.span));
+							bindColumnarCasePatterns(body, sc.patternsStart, sc.patternsCount,
+								body.extraSpanAt(sc.span));
 							if (sc.guardExpr != AstExprId.NONE)
 								columnarExpression(body, sc.guardExpr);
 							columnarExpression(body, sc.resultExpr);

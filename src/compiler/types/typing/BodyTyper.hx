@@ -399,7 +399,7 @@ class BodyTyper implements BodyTyping {
 		context.parameters = fn.arguments;
 		// Only a scoped binding can escape.
 		if (resolution.declaresScoped)
-			compiler.types.analysis.ScopedEscapeChecker.check(fn.arguments, fn.body.statements);
+			compiler.types.analysis.ScopedEscapeChecker.check(fn.arguments, fn.body.decode());
 		var lexicalStorage = compiler.types.analysis.StorageRequirements.ofBody(resolution, fn.arguments,
 			session.mayHoldValue, session.mayBeKeyPath);
 		// Most bodies have none of these: walking an empty map still allocates its walk.
@@ -483,10 +483,7 @@ class BodyTyper implements BodyTyping {
 			usedBuilder = b;
 			try {
 				var mark = b.markStmts();
-				if (fn.body.isColumnar)
-					typeColumnarBlock(fn.body, fn.body.rootStart, fn.body.rootCount, scope, result);
-				else
-					typeStatementsDirect(fn.body.statements, scope, result);
+				typeColumnarBlock(fn.body, fn.body.rootStart, fn.body.rootCount, scope, result);
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
 				if (session.keepsCheckedBodies || elaboration != null) {

@@ -209,7 +209,8 @@ class StatementTyper {
 					nameSpan: null,
 					arguments: arguments,
 					result: resultSyntax,
-					body: new AstBody(body),
+					// Only its signature is read: the body is typed as the lambda's, below.
+					body: AstBody.empty(),
 					typeParameters: generic.parameters, typeConstraints: generic.constraints, span: span
 				},
 				local = new LocalGenericFunction(session, signature,

@@ -18,14 +18,14 @@ class AbstractConstructorNormalizer {
 	public static function normalize(constructor:AstFunction, representation:AstType):AstFunction {
 		var resultName = uniqueResultName(constructor),
 			statements = [UninitializedDeclaration(resultName, representation, constructor.span, constructor.span)];
-		for (statement in constructor.body.statements)
+		for (statement in constructor.body.decode())
 			statements.push(rewriteStatement(statement, resultName));
-		if (!alwaysExits(constructor.body.statements))
+		if (!alwaysExits(constructor.body.decode()))
 			statements.push(Return(Variable(resultName, constructor.span), constructor.span));
 		return AstFunctions.copy(constructor, constructor.name, true, constructor.metadata,
 			constructor.typeParameters == null ? [] : constructor.typeParameters, constructor.typeConstraints,
 			constructor.arguments, representation,
-			new AstBody(statements), constructor.span);
+			AstBody.encode(statements), constructor.span);
 	}
 
 	/**
@@ -92,7 +92,7 @@ class AbstractConstructorNormalizer {
 		var used:Map<String, Bool> = [];
 		for (argument in constructor.arguments)
 			used.set(argument.name, true);
-		collectDeclarations(constructor.body.statements, used);
+		collectDeclarations(constructor.body.decode(), used);
 		var name = RESULT_PREFIX, suffix = 0;
 		while (used.exists(name)) {
 			suffix++;

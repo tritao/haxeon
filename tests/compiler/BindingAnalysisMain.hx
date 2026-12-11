@@ -103,7 +103,7 @@ class BindingAnalysisMain {
 			if (flag) { var parts:Map<String, Int> = new Map(); parts.set(\"a\", 1); } else { var parts:Map<String, Int> = new Map(); leak(parts); }
 			for (parts in [1, 2]) { trace(parts); }
 		}");
-		var privacy = MapEscapeAnalysis.analyze(fn.arguments, fn.body.statements);
+		var privacy = MapEscapeAnalysis.analyze(fn.arguments, fn.body.decode());
 		expect(privacy.isPrivate(declaration(fn, "parts", 0)), "a map only used through its operations is private");
 		expect(!privacy.isPrivate(declaration(fn, "parts", 1)),
 			"a same-named map in a sibling block that escapes is not");
@@ -115,7 +115,7 @@ class BindingAnalysisMain {
 			try { m.set(\"a\", 1); } catch (m:Dynamic) { trace(m); }
 			switch (1) { case m: trace(m); default: }
 		}");
-		privacy = MapEscapeAnalysis.analyze(fn.arguments, fn.body.statements);
+		privacy = MapEscapeAnalysis.analyze(fn.arguments, fn.body.decode());
 		expect(privacy.isPrivate(declaration(fn, "m", 0)),
 			"lambda, catch and pattern variables named m do not touch the map");
 
@@ -127,7 +127,7 @@ class BindingAnalysisMain {
 			var h = function():Int return g.size();
 			var e:Map<String, Int> = [];
 		}");
-		privacy = MapEscapeAnalysis.analyze(fn.arguments, fn.body.statements);
+		privacy = MapEscapeAnalysis.analyze(fn.arguments, fn.body.decode());
 		expect(!privacy.isPrivate(declaration(fn, "m", 0)), "a lambda that removes entries makes the map reachable");
 		expect(privacy.isPrivate(declaration(fn, "g", 0)), "a lambda that only reads does not");
 		expect(privacy.isPrivate(declaration(fn, "e", 0)), "an empty literal typed as a map is a map");
@@ -141,7 +141,7 @@ class BindingAnalysisMain {
 			if (true) { var x = 2; x = 3; }
 			var f = function():Void { y++; box.n = 4; };
 		}");
-		var assigned = BodyResolution.of(fn.arguments, fn.body.statements).writes();
+		var assigned = BodyResolution.of(fn.arguments, fn.body.decode()).writes();
 		expect(!assigned.exists(declaration(fn, "x", 0)), "writing an inner x does not write the outer one");
 		expect(assigned.exists(declaration(fn, "x", 1)), "but it writes the inner one");
 		expect(assigned.exists(declaration(fn, "y", 0)), "an increment inside a lambda writes the captured local");
@@ -171,7 +171,7 @@ class BindingAnalysisMain {
 	/** The identity of the `index`th declaration of `name` in source order. */
 	static function declaration(fn:AstFunction, name:String, index:Int):Int {
 		var found:Array<SourceSpan> = [];
-		collect(fn.body.statements, name, found);
+		collect(fn.body.decode(), name, found);
 		if (index >= found.length)
 			throw 'no declaration ${index} of "$name"';
 		return found[index].start;
@@ -194,7 +194,7 @@ class BindingAnalysisMain {
 	}
 
 	static function storageOf(fn:AstFunction):StorageRequirements
-		return StorageRequirements.ofBody(BodyResolution.of(fn.arguments, fn.body.statements), fn.arguments, null,
+		return StorageRequirements.ofBody(BodyResolution.of(fn.arguments, fn.body.decode()), fn.arguments, null,
 			null);
 
 	static function expect(condition:Bool, message:String):Void {

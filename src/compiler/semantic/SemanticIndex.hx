@@ -385,11 +385,11 @@ class SemanticIndex {
 				span: fn.span,
 				type: TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(owner), [])
 			});
-		indexRecoveredStatements(functionKey, fn.body.statements, fn.span, 0);
+		indexRecoveredStatements(functionKey, fn.body.decode(), fn.span, 0);
 		currentCaller = recoveredDeclaredSymbol(functionKey);
 		if (currentCaller != null)
 			declarationTypes.set(currentCaller, recoveredType(fn.result));
-		indexRecoveredStatementUses(fn.body.statements);
+		indexRecoveredStatementUses(fn.body.decode());
 		var index = tokenIndexAtOrAfter(tokens, fn.span.start);
 		while (index < tokens.length) {
 			var token = TokenId.ofRow(index);

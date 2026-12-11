@@ -264,8 +264,8 @@ final class AstBodyCold {
  * it and may release it once nothing reads it again; reading a released body is an internal error, never an empty
  * function.
  *
- * Supports both legacy `Array<AstStatement>` storage (via `new AstBody(statements)`) and flat, pointer-free columnar
- * storage (via `AstBody.encode(statements)` or `AstBodyBuilder.finish()`):
+ * Stored as flat, pointer-free columns (made by `AstBody.encode(statements)` or `AstBodyBuilder.finish()`), which every
+ * reader walks directly; `decode` rebuilds the statements for the few that need them:
  * - On Haxeon, `bytes` and `ints` are packed into a single contiguous `NOPTR` collector slab (`slab`), and `spans`
  *   is stored in a flat `NOPTR` `Int64` block (`spans`, shared copy-on-write across canonicalization):
  *   - `slab`: `[exprKind[0..exprCount), stmtKind[0..stmtCount), pad(0..3), exprInts, stmtInts, intPool]`
@@ -289,11 +289,8 @@ final class AstBody {
 	static final EMPTY_STRINGS:Array<String> = [];
 	@:allow(compiler.syntax.AstBodyBuilder)
 	static final EMPTY_FLOATS:Array<Float> = [];
-	static final EMPTY_STATEMENTS:Array<AstStatement> = [];
 
-	var list:Null<Array<AstStatement>>;
 	var released:Bool;
-	var columnar:Bool;
 
 	#if haxeon
 	@:allow(compiler.semantic)
@@ -322,13 +319,8 @@ final class AstBody {
 	public var floats:Array<Float>;
 	public var cold:Null<AstBodyCold>;
 
-	public var statements(get, never):Array<AstStatement>;
-	public var isColumnar(get, never):Bool;
-
-	public function new(statements:Array<AstStatement>) {
-		this.list = statements;
+	function new() {
 		this.released = false;
-		this.columnar = false;
 		#if haxeon
 		this.slab = RawPtr.nullPtr();
 		this.spans = RawPtr.nullPtr();
@@ -357,9 +349,7 @@ final class AstBody {
 	static function fromSlab(slab:RawPtr<UInt8>, spans:RawPtr<haxe.Int64>, intsBase:Int, slabIntsEnd:Int,
 			spanCount:Int, exprCount:Int, stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int,
 			strings:Array<String>, floats:Array<Float>, cold:Null<AstBodyCold>):AstBody {
-		var body = new AstBody(EMPTY_STATEMENTS);
-		body.list = null;
-		body.columnar = true;
+		var body = new AstBody();
 		body.slab = slab;
 		body.spans = spans;
 		body.intsBase = intsBase;
@@ -382,9 +372,7 @@ final class AstBody {
 	static function fromColumns(bytes:AstByteBuffer, ints:AstIntBuffer, spans:Array<SourceSpan>, exprCount:Int,
 			stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int, strings:Array<String>,
 			floats:Array<Float>, cold:Null<AstBodyCold>):AstBody {
-		var body = new AstBody(EMPTY_STATEMENTS);
-		body.list = null;
-		body.columnar = true;
+		var body = new AstBody();
 		body.bytes = bytes;
 		body.ints = ints;
 		body.spans = spans;
@@ -401,8 +389,8 @@ final class AstBody {
 	}
 	#end
 
-	/** Creates an empty columnar `AstBody` with zero slab allocation. */
-	public static inline function emptyColumnar():AstBody {
+	/** An empty `AstBody`, which allocates no storage. */
+	public static inline function empty():AstBody {
 		#if haxeon
 		return fromSlab(RawPtr.nullPtr(), RawPtr.nullPtr(), 0, 0, 0, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS,
 			null);
@@ -411,14 +399,10 @@ final class AstBody {
 		#end
 	}
 
-	/** Wraps `statements` as an `AstBody`, using zero-allocation columnar storage for empty bodies. */
-	public static inline function of(statements:Array<AstStatement>):AstBody
-		return statements.length == 0 ? emptyColumnar() : new AstBody(statements);
-
 	/** Encodes `statements` into a compact columnar `AstBody`, optionally reusing `builder`'s scratch buffers. */
 	public static function encode(statements:Array<AstStatement>, ?builder:AstBodyBuilder):AstBody {
 		if (statements.length == 0)
-			return emptyColumnar();
+			return empty();
 		var active = builder != null ? builder : new AstBodyBuilder();
 		return active.encode(statements);
 	}
@@ -433,44 +417,30 @@ final class AstBody {
 		return ints.copy();
 	#end
 
-	inline function get_isColumnar():Bool
-		return columnar;
-
-	/** Whether this body has no root statements, without decoding columnar storage. */
+	/** Whether this body has no root statements. */
 	public inline function isEmpty():Bool {
 		if (released)
 			throw new InternalError("A function body was read after its owner released it");
-		return columnar ? rootCount == 0 : (list == null || list.length == 0);
+		return rootCount == 0;
 	}
 
-	/** Number of root statements in this body, without decoding columnar storage. */
+	/** Number of root statements in this body. */
 	public inline function rootStatementCount():Int {
 		if (released)
 			throw new InternalError("A function body was read after its owner released it");
-		return columnar ? rootCount : (list == null ? 0 : list.length);
+		return rootCount;
 	}
 
-	/** Whether a columnar body contains any `KLambda` expression (returns true for legacy bodies so callers walk them). */
+	/** Whether this body contains any `KLambda` expression. */
 	public inline function hasLambdas():Bool
-		return !columnar || (cold != null && cold.lambdas != null && cold.lambdas.length > 0);
-
-	function get_statements():Array<AstStatement> {
-		if (released)
-			throw new InternalError("A function body was read after its owner released it");
-		var cached = list;
-		if (cached != null)
-			return cached;
-		return decodeBlock(rootStart, rootCount);
-	}
+		return cold != null && cold.lambdas != null && cold.lambdas.length > 0;
 
 	/** Drops the body's storage: called by the body's owner once nothing reads it again. */
 	public function release():Void {
-		var wasColumnar = columnar;
+		var wasReleased = released;
 		released = true;
-		columnar = false;
-		list = null;
 		#if haxeon
-		if (wasColumnar && !slab.isNull())
+		if (!wasReleased && !slab.isNull())
 			CollectedBlocks.free(slab);
 		slab = RawPtr.nullPtr();
 		spans = RawPtr.nullPtr();
@@ -478,7 +448,7 @@ final class AstBody {
 		slabIntsEnd = 0;
 		spanCount = 0;
 		#else
-		if (wasColumnar) {
+		if (!wasReleased) {
 			if (bytes.length > 0)
 				bytes.release();
 			if (ints.length > 0)
@@ -866,9 +836,12 @@ final class AstBody {
 
 	// Lossless decoding.
 
-	/** Losslessly reconstructs the full root `Array<AstStatement>` tree from this columnar body. */
-	public function decode():Array<AstStatement>
+	/** Losslessly reconstructs the root statements of this body. */
+	public function decode():Array<AstStatement> {
+		if (released)
+			throw new InternalError("A function body was read after its owner released it");
 		return decodeBlock(rootStart, rootCount);
+	}
 
 	public function decodeBlock(start:Int, count:Int):Array<AstStatement> {
 		if (count == 0)
@@ -1441,7 +1414,7 @@ final class AstBodyBuilder {
 		var eCount = exprKinds.length;
 		var sCount = stmtKinds.length;
 		if (rootCount == 0 && eCount == 0 && sCount == 0)
-			return AstBody.emptyColumnar();
+			return AstBody.empty();
 
 		var sBase = exprInts.length;
 		var pBase = sBase + stmtInts.length;

@@ -3,7 +3,6 @@ package compiler.syntax;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstArgument;
-import compiler.syntax.AstBody;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstExpression;
@@ -12,10 +11,10 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstInterface;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.Ast.AstProgram;
-import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstTypeAlias;
 import compiler.syntax.Ast.AstTypeConstraint;
+import compiler.syntax.AstBody;
 
 /**
  * Copies of a parsed function with some parts replaced. `copy` is the one place that lists every field of `AstFunction`, so a pass that
@@ -155,14 +154,7 @@ class AstFunctions {
 			span: span
 		};
 
-	/** `fn` with a different signature and body under `name`, as canonicalization produces it. */
-	public static inline function withSignature(fn:AstFunction, name:String,
-			typeConstraints:Null<Array<AstTypeConstraint>>, arguments:Array<AstArgument>,
-			result:AstType, statements:Array<AstStatement>):AstFunction
-		return copy(fn, name, fn.isStatic, fn.metadata, fn.typeParameters, typeConstraints, arguments, result,
-			AstBody.of(statements), fn.span);
-
-	/** `fn` with a different signature and `AstBody` under `name`, preserving columnar bodies without decoding. */
+	/** `fn` with a different signature and `AstBody` under `name`. */
 	public static inline function withSignatureBody(fn:AstFunction, name:String,
 			typeConstraints:Null<Array<AstTypeConstraint>>, arguments:Array<AstArgument>,
 			result:AstType, body:AstBody):AstFunction

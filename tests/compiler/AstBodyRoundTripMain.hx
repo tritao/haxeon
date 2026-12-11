@@ -14,7 +14,6 @@ import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import compiler.types.analysis.AstScan;
-import compiler.types.typing.ExternTyper;
 import sys.io.File;
 
 /**
@@ -653,12 +652,8 @@ class AstBodyRoundTripMain {
 			stmts.push(Expression(e, s0));
 
 		var body = AstBody.encode(stmts, builder);
-		assert(body.isColumnar, "encoded body must be columnar");
 		var decoded = body.decode();
 		assertStmtsEq(stmts, decoded, "synthetic");
-
-		// Verify `.statements` property decodes identically.
-		assertStmtsEq(stmts, body.statements, "synthetic.statements");
 
 		// Verify walk() visits all reachable statements and expressions.
 		var walkedStmts = 0;
@@ -695,11 +690,11 @@ class AstBodyRoundTripMain {
 		assert(body.exprCount == 0 && body.stmtCount() == 0 && body.rootCount == 0, "release() did not reset AstBody");
 		var threw = false;
 		try {
-			var _ = body.statements;
+			var _ = body.decode();
 		} catch (_:InternalError) {
 			threw = true;
 		}
-		assert(threw, "reading released AstBody.statements must throw InternalError");
+		assert(threw, "reading a released AstBody must throw InternalError");
 	}
 
 	static function assertMapEq(a:Map<String, Bool>, b:Map<String, Bool>, label:String):Void {
@@ -709,17 +704,19 @@ class AstBodyRoundTripMain {
 			assert(a.exists(k), '$label: columnar extra key "$k"');
 	}
 
-	/** The scanners read the tree form (`tree`, statements) and the columnar form (`encoded`) alike. */
+	/**
+	 * The body scanners read the columns (`encoded`) as the statement walkers, which field initializers and syntax the typer
+	 * builds still use, read the statements (`statements`) the columns encode.
+	 */
 	static function assertScannerParity(statements:Array<AstStatement>, encoded:AstBody, label:String):Void {
-		var tree = new AstBody(statements);
-		assert(!tree.isColumnar && encoded.isColumnar, '$label: scanner parity needs a tree and a columnar body');
-		assert(tree.isEmpty() == encoded.isEmpty(), '$label: isEmpty mismatch');
-		assert(tree.rootStatementCount() == encoded.rootStatementCount(), '$label: rootStatementCount mismatch');
+		assert(encoded.isEmpty() == (statements.length == 0), '$label: isEmpty mismatch');
+		assert(encoded.rootStatementCount() == statements.length, '$label: rootStatementCount mismatch');
 
 		// DependencyScanner parity (including BodyReferences).
 		var treeDeps = new ScannedDependencies(true);
 		var colDeps = new ScannedDependencies(true);
-		DependencyScanner.scanBody(tree, treeDeps);
+		for (statement in statements)
+			DependencyScanner.scanStatement(statement, treeDeps);
 		DependencyScanner.scanBody(encoded, colDeps);
 		assertMapEq(treeDeps.required, colDeps.required, '$label: deps.required');
 		assertMapEq(treeDeps.optional, colDeps.optional, '$label: deps.optional');
@@ -735,7 +732,7 @@ class AstBodyRoundTripMain {
 		// LambdaCollector parity.
 		var treeLambdas:Map<String, Map<String, Bool>> = [];
 		var colLambdas:Map<String, Map<String, Bool>> = [];
-		LambdaCollector.collectBody(tree, label, "TestMod", treeLambdas);
+		LambdaCollector.collect(statements, label, "TestMod", treeLambdas);
 		LambdaCollector.collectBody(encoded, label, "TestMod", colLambdas);
 		var treeMod = treeLambdas.get("TestMod");
 		var colMod = colLambdas.get("TestMod");
@@ -748,13 +745,9 @@ class AstBodyRoundTripMain {
 		}
 
 		// AstScan parity.
-		assert(AstScan.returnsBody(tree) == AstScan.returnsBody(encoded), '$label: AstScan.returnsBody mismatch');
-		assert(AstScan.returnsValueBody(tree) == AstScan.returnsValueBody(encoded),
+		assert(AstScan.returns(statements) == AstScan.returnsBody(encoded), '$label: AstScan.returnsBody mismatch');
+		assert(AstScan.returnsValue(statements) == AstScan.returnsValueBody(encoded),
 			'$label: AstScan.returnsValueBody mismatch');
-
-		// ExternTyper.isStubBody parity.
-		assert(ExternTyper.isStubBody(tree) == ExternTyper.isStubBody(encoded),
-			'$label: ExternTyper.isStubBody mismatch');
 	}
 
 	static function assertCanonicalizerParity(original:Array<AstStatement>, encoded:AstBody, label:String,
@@ -764,7 +757,6 @@ class AstBodyRoundTripMain {
 		var treeNoop = ModuleCanonicalizer.canonicalBlock(original, "pkg.Mod", "Main", emptyLocals, null);
 		var colNoop = ModuleCanonicalizer.canonicalizeBody(encoded, "pkg.Mod", "Main", emptyLocals, false, null,
 			builder);
-		assert(colNoop.isColumnar, '$label: canonicalizeBody(noop) must remain columnar');
 		assertStmtsEq(treeNoop, colNoop.decode(), '$label: canonicalizeBody(noop) parity');
 		if (treeNoop == original)
 			assert(colNoop == encoded, '$label: COW identity violated on unchanged body');
@@ -788,7 +780,6 @@ class AstBodyRoundTripMain {
 		var treeCanon = ModuleCanonicalizer.canonicalBlock(original, "pkg.Mod", "Main", locals, aliases);
 		var colCanon = ModuleCanonicalizer.canonicalizeBody(encoded, "pkg.Mod", "Main", locals, false, aliases,
 			builder);
-		assert(colCanon.isColumnar, '$label: canonicalizeBody(aliases) must remain columnar');
 		assertStmtsEq(treeCanon, colCanon.decode(), '$label: canonicalizeBody(aliases) parity');
 		if (treeCanon == original)
 			assert(colCanon == encoded, '$label: COW identity violated on unchanged body with aliases');
@@ -833,7 +824,7 @@ class AstBodyRoundTripMain {
 			assert(bodies.length > 0, 'expected functions in $path');
 
 			for (entry in bodies) {
-				var original = entry.body.statements;
+				var original = entry.body.decode();
 				var encoded = AstBody.encode(original, builder);
 				var decoded = encoded.decode();
 				assertStmtsEq(original, decoded, '$path:${entry.name}');
