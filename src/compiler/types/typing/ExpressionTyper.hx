@@ -1151,7 +1151,10 @@ class ExpressionTyper {
 							}
 						simple = !hasPayload;
 					}
-				case TInstance(NominalKind.Interface, _, []) | TArray(_) | TDynamic:
+				// An interface extending `Equatable` compares its values by their dynamic type's equality (`equalAs`), not by identity.
+				case TInstance(NominalKind.Interface, _, []):
+					simple = !DeclaredConformance.isEquatableInterface(session, lt);
+				case TArray(_) | TDynamic:
 					simple = true;
 				default:
 			}
