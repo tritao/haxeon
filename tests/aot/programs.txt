@@ -511,6 +511,7 @@ std-downcast
 std-is-of-type
 std-is-of-type-interface-array
 std-is-of-type-interface-dynamic
+std-events
 std-memory-arena
 std-memory-arena-structs
 stdlib-file-streams

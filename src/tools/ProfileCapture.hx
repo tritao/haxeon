@@ -149,7 +149,8 @@ class ProfileCapture {
 			arguments.push(index == 0 ? "--start-ms" : "--end-ms");
 			arguments.push(Std.string(Math.round(seconds * 1000)));
 		}
-		if (bounds[0] != null && bounds[1] != null && bounds[0] >= bounds[1])
+		var start = bounds[0], end = bounds[1];
+		if (start != null && end != null && start >= end)
 			throw new InternalError('Option "--profile-window" needs START before END, not "$window"');
 		return arguments;
 	}

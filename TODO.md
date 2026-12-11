@@ -67,25 +67,10 @@ Longer-term direction is in `ROADMAP.md`.
   mismatch" when the array holds records of another anonymous type; Haxe
   accepts it unchecked. The array is kept as a storage view, and only an array
   inside a record is copied (`ConversionResolver.structuralCopyTarget`).
-- **`trace` with several values prints differently from Haxe.**
-  `trace(a, b, c)` prints `2, 1, 1`; Haxe prints `2,1,1`.
 - **Warm builds still track subclasses' reads of base-class statics.**
   Statics are no longer inherited (`f1e69062`), so a base class adding or
   changing a static cannot change a name in its subclasses. The dependency
   edges that link them can go, so such an edit no longer retypes them.
-- **No event signal type in the standard library.** Applications hand-roll
-  listener lists. (`std.reactive.Signal<T>` is a reactive value, not an
-  event; pick a name that does not clash.) Add a general synchronous event type:
-  - `connect(handler)` returns a `Connection`, removed with
-    `disconnect()`, never by comparing closures for equality;
-  - the firing side is a separate, private object, so only the owner can
-    emit;
-  - the payload is one type parameter, so several arguments are passed as
-    a struct.
-
-  Beartooth decided against C#-style delegates or events as a language
-  feature and relies on this type for UI and tools instead (its engine
-  events are queued channels, a separate thing).
 - **No HTTP server.** NativeKit has the `nk_http` client and `nk_transport`
   listeners, but nothing serves HTTP. Beartooth needs one for the game
   server's asset endpoint and for its asset service (Beartooth
