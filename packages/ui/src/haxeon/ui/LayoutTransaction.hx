@@ -8,6 +8,7 @@ import nativekit.ffi.NativeKitUI.NkuiLayoutClipFlags;
 import nativekit.ffi.NativeKitUI.NkuiLayoutNodeFlags;
 import nativekit.ffi.NativeKitUI.UiLayoutSceneKind;
 import runtime.memory.RawPtr;
+import runtime.memory.Span;
 
 /** `nkui_layout_scene_header`: the start of a layout session's scene store. */
 internal struct LayoutSceneHeader {
@@ -97,18 +98,16 @@ internal struct LayoutSceneNode {
 /**
  * A layout session's scene store: native memory the session owns (`nkui_layout_session_scene`), which a transaction
  * writes its records, words and text into in place, and native code reads there when the scene is committed. Nothing
- * is encoded on the way or parsed on arrival. The addresses are valid until the store grows, which only `reserve` asks
- * for; it finds them again after.
+ * is encoded on the way or parsed on arrival. Each region is a span as long as its capacity, so every write through
+ * `at` is checked against it. The spans are valid until the store grows, which only `reserve` asks for; it finds them
+ * again after.
  */
 internal class LayoutSceneStore {
 	final session:nkui_layout_session;
 	public var header(default, null):RawPtr<LayoutSceneHeader>;
-	public var nodes(default, null):RawPtr<LayoutSceneNode>;
-	public var words(default, null):RawPtr<Int>;
-	public var text(default, null):RawPtr<UInt8>;
-	public var nodeCapacity(default, null):Int = 0;
-	public var wordCapacity(default, null):Int = 0;
-	public var textCapacity(default, null):Int = 0;
+	public var nodes(default, null):Span<LayoutSceneNode>;
+	public var words(default, null):Span<Int>;
+	public var text(default, null):Span<UInt8>;
 
 	public function new(session:nkui_layout_session) {
 		// The records are written field by field from these declarations, so they must be the C ones.
@@ -118,15 +117,15 @@ internal class LayoutSceneStore {
 			throw "The scene store's records do not match nativekit_ui_layout.h";
 		this.session = session;
 		header = RawPtr.nullPtr();
-		nodes = RawPtr.nullPtr();
-		words = RawPtr.nullPtr();
-		text = RawPtr.nullPtr();
+		nodes = new Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		words = new Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		text = new Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 		locate();
 	}
 
 	/** Makes the store hold at least `nodes` records, `words` words and `textBytes` bytes of text, keeping its contents. */
 	public function reserve(nodes:Int, words:Int, textBytes:Int):Void {
-		if (nodes <= nodeCapacity && words <= wordCapacity && textBytes <= textCapacity) return;
+		if (nodes <= this.nodes.length && words <= this.words.length && textBytes <= text.length) return;
 		UiResult.check(NativeKitUI.nkui_layout_session_reserve_scene(session, nodes, words, textBytes),
 			"layoutSession.reserveScene");
 		locate();
@@ -134,22 +133,27 @@ internal class LayoutSceneStore {
 
 	/** Takes the store's address and regions from native, checking that the regions lie inside it. */
 	function locate():Void {
-		var span = NativeKitUI.nkui_layout_session_scene(session);
-		var bytes = span.length() * 4;
+		var store = NativeKitUI.nkui_layout_session_scene(session);
+		var bytes = store.length() * 4;
 		if (bytes < sizeof<LayoutSceneHeader>()) throw "The layout session has no scene store";
-		var base = span.data();
+		var base = store.data();
 		header = base.castTo();
 		var at = header.ref;
 		if (at.version != NativeKitUIConstants.NKUI_LAYOUT_SCENE_VERSION
 			|| !inside(at.nodesOffset, at.nodeCapacity, sizeof<LayoutSceneNode>(), bytes)
 			|| !inside(at.wordsOffset, at.wordCapacity, 4, bytes) || !inside(at.textOffset, at.textCapacity, 1, bytes))
 			throw "The layout session's scene store is not one this framework writes";
-		nodes = base.byteOffset(at.nodesOffset).castTo();
-		words = base.byteOffset(at.wordsOffset).castTo();
-		text = base.byteOffset(at.textOffset).castTo();
-		nodeCapacity = at.nodeCapacity;
-		wordCapacity = at.wordCapacity;
-		textCapacity = at.textCapacity;
+		// Native memory: nothing the collector owns keeps it alive, so the spans have no owner.
+		nodes = new Span(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity, RawPtr.nullPtr());
+		words = new Span(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity, RawPtr.nullPtr());
+		text = new Span(base.byteOffset(at.textOffset).castTo(), at.textCapacity, RawPtr.nullPtr());
+	}
+
+	/** Where `length` bytes of text from `offset` start, checked to lie in the text region. */
+	public function textAt(offset:Int, length:Int):RawPtr<UInt8> {
+		if (offset < 0 || length < 0 || offset > text.length - length)
+			throw "Layout text does not fit the scene store";
+		return text.base.byteOffset(offset);
 	}
 
 	static function inside(offset:Int, count:Int, size:Int, bytes:Int):Bool
@@ -161,14 +165,15 @@ internal class LayoutSceneStore {
  * Writes a retained Haxe node tree into a layout session's scene store: the whole tree, or a patch of what changed since
  * the last commit. A patch costs what changed (ADR 0011, section 6): it descends the nodes' marks, writing the records
  * of the nodes marked changed and of new subtrees and the child lists of the parents marked so, and finds the nodes
- * that left through those parents' removal records and the nodes they replaced.
+ * that left through those parents' removal records and the nodes they replaced. Each record and its text go into the
+ * store as the walk meets its node, with nothing staged between.
  */
 internal class LayoutTransaction {
-	var nodes:Array<LayoutNode> = [];
-	var parents:Array<Int> = [];
-	/** Each record's text, as layout shows it, and its UTF-8 length. */
-	var texts:Array<String> = [];
-	final textLengths:Array<Int> = [];
+	/** The nodes of the records written, in order, which `commit` notes as submitted. */
+	final nodes:Array<LayoutNode> = [];
+	/** The store the walk writes into, and how much of its text the records written so far take; null only for `check`. */
+	var store:Null<LayoutSceneStore> = null;
+	var textUsed:Int = 0;
 	/** Identifies the current encode; a node stamped with it has already been appended, so it is duplicated or cyclic. */
 	static var encodeCounter:Int = 0;
 	var encodeStamp:Int = 0;
@@ -240,9 +245,7 @@ internal class LayoutTransaction {
 
 	/** Throws for what writing `root`'s whole tree would reject, without a session to write it into. */
 	public static function check(root:LayoutNode):Void {
-		var transaction = new LayoutTransaction();
-		transaction.collect(root, false, false, null);
-		for (index in 0...transaction.nodeCount) validate(transaction.nodes[index]);
+		new LayoutTransaction().collect(null, root, false, false, null);
 	}
 
 	/**
@@ -251,48 +254,31 @@ internal class LayoutTransaction {
 	 */
 	public function writeInto(store:LayoutSceneStore, root:LayoutNode, layout:haxeon.ui.layout.LayoutSolver,
 			retain:Bool = false, captureContentVersions:Bool = true):Void {
-		collect(root, retain, captureContentVersions, layout);
-		var childWords = rootChanged ? 3 : 0;
-		for (parent in changedParents) childWords += 2 + parent.children.length;
-		var textBytes = 0;
-		textLengths.resize(nodeCount);
-		for (index in 0...nodeCount) {
-			var length = texts[index].byteLength();
-			textLengths[index] = length;
-			textBytes += length;
-		}
-		store.reserve(nodeCount, removedIds.length + childWords, textBytes);
-
-		var words = store.words, cursor = 0;
+		collect(store, root, retain, captureContentVersions, layout);
+		var childWords = 0;
 		if (patch) {
-			for (id in removedIds) words.offset(cursor++).store(id);
+			childWords = rootChanged ? 3 : 0;
+			for (parent in changedParents) childWords += 2 + parent.children.length;
+			store.reserve(nodeCount, removedIds.length + childWords, textUsed);
+			var words = store.words, cursor = 0;
+			for (id in removedIds) words.at(cursor++).store(id);
 			if (rootChanged) {
-				words.offset(cursor++).store(0);
-				words.offset(cursor++).store(1);
-				words.offset(cursor++).store(root.id);
+				words.at(cursor++).store(0);
+				words.at(cursor++).store(1);
+				words.at(cursor++).store(root.id);
 			}
 			for (parent in changedParents) {
-				words.offset(cursor++).store(parent.id);
-				words.offset(cursor++).store(parent.children.length);
-				for (child in parent.children) words.offset(cursor++).store(child.id);
+				words.at(cursor++).store(parent.id);
+				words.at(cursor++).store(parent.children.length);
+				for (child in parent.children) words.at(cursor++).store(child.id);
 			}
-		}
-		var records = store.nodes, text = store.text, textUsed = 0;
-		for (index in 0...nodeCount) {
-			var node = nodes[index], value = texts[index];
-			validate(node);
-			var length = textLengths[index];
-			if (textUsed + length > textBytes) throw "Layout text changed while it was written";
-			writeText(value, length, text.byteOffset(textUsed));
-			writeRecord(records.offset(index), node, parents[index], textUsed, length, layout);
-			textUsed += length;
 		}
 		var header = store.header;
 		header.ref.kind = patch ? UiLayoutSceneKind.Patch.rawValue
 			: UiLayoutSceneKind.Full.rawValue;
 		header.ref.nodeCount = nodeCount;
 		header.ref.removedCount = patch ? removedIds.length : 0;
-		header.ref.childWords = patch ? childWords : 0;
+		header.ref.childWords = childWords;
 		header.ref.finalCount = patch ? treeCount : 0;
 		header.ref.textBytes = textUsed;
 		header.ref.reserved0 = 0;
@@ -300,14 +286,18 @@ internal class LayoutTransaction {
 		header.ref.reserved2 = 0;
 	}
 
-	/** Collects what `writeInto` writes: the records' nodes, parents and texts, and a patch's removals and child lists. */
-	function collect(root:LayoutNode, retain:Bool, captureContentVersions:Bool,
+	/**
+	 * Walks what `writeInto` writes, writing each record into `store` as it meets its node: a patch also notes its
+	 * removals and the parents whose child lists it carries. Without a store it only checks the records.
+	 */
+	function collect(store:Null<LayoutSceneStore>, root:LayoutNode, retain:Bool, captureContentVersions:Bool,
 			layout:Null<haxeon.ui.layout.LayoutSolver>):Void {
 		if (root == null)
 			throw "Layout transaction requires a root node";
 
 		nodeCount = 0;
 		treeCount = 0;
+		textUsed = 0;
 		treeIndex.clear();
 		removedIds.truncate(0);
 		removedNodes.truncate(0);
@@ -321,13 +311,13 @@ internal class LayoutTransaction {
 		encodeStamp = ++encodeCounter;
 		encodedRoot = root;
 		encodedFull = !patch;
+		this.store = store;
 		solver = layout;
 		if (patch && layout != null) encodePatch(root, layout);
 		else appendNode(root, -1);
+		this.store = null;
 		solver = null;
 		nodes.truncate(nodeCount);
-		parents.truncate(nodeCount);
-		texts.truncate(nodeCount);
 	}
 
 	/** Throws when `node` holds a value its record cannot carry. */
@@ -434,13 +424,13 @@ internal class LayoutTransaction {
 		record.ref.compositeRevision = node.compositeRevision;
 	}
 
-	/** Writes `value`, whose UTF-8 takes `length` bytes, as UTF-8 at `at`. */
-	static function writeText(value:String, length:Int, at:RawPtr<UInt8>):Void {
+	/** Writes `value`, whose UTF-8 takes `length` bytes, as UTF-8 at `text`. */
+	static function writeText(value:String, length:Int, text:RawPtr<UInt8>):Void {
 		var written = 0;
 		for (code in value.codePoints()) {
 			var width = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
 			if (width > length - written) throw "Layout text is longer than its UTF-8 length";
-			var out = at.byteOffset(written);
+			var out = text.byteOffset(written);
 			if (width == 1) out.store(cast code);
 			else {
 				var lead = width == 2 ? 0xC0 : width == 3 ? 0xE0 : 0xF0;
@@ -598,20 +588,21 @@ internal class LayoutTransaction {
 		appendRecord(node, -1);
 	}
 
+	/** Checks `node`'s record and writes it, with its text as layout shows it, after the records written before. */
 	function appendRecord(node:LayoutNode, parent:Int):Void {
-		var layout = solver;
-		var shown = layout == null ? null : layout.shownText(node.id);
-		var value = shown != null ? shown : node.text == null ? "" : node.text;
+		validate(node);
 		var index = nodeCount++;
-		if (index == nodes.length) {
-			nodes.push(node);
-			parents.push(parent);
-			texts.push(value);
-		} else {
-			nodes[index] = node;
-			parents[index] = parent;
-			texts[index] = value;
-		}
+		if (index == nodes.length) nodes.push(node);
+		else nodes[index] = node;
+		var into = store, layout = solver;
+		if (into == null || layout == null) return;
+		var shown = layout.shownText(node.id);
+		var value = shown != null ? shown : node.text == null ? "" : node.text;
+		var length = value.byteLength();
+		into.reserve(nodeCount, 0, textUsed + length);
+		writeText(value, length, into.textAt(textUsed, length));
+		writeRecord(into.nodes.at(index), node, parent, textUsed, length, layout);
+		textUsed += length;
 	}
 
 	static function finite(value:Float):Bool {
