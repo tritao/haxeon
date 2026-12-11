@@ -2,6 +2,7 @@ package compiler.tools;
 
 import compiler.core.Parallel;
 import portable.Collector;
+import portable.CollectorMode;
 
 /**
  * The garbage collector's policy for a compiler process, chosen by what the process is.
@@ -29,19 +30,14 @@ import portable.Collector;
  */
 class ProcessMemory {
 	static inline final MEGABYTE = 1024.0 * 1024.0;
-	static inline final ONE_SHOT_MIN_TRIGGER_BYTES = 384.0 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
-	static inline final LOW_MEMORY_MIN_TRIGGER_BYTES = 32.0 * MEGABYTE;
 
 	/** A server's trigger: the bytes allocated since the last collection, as a multiple of what that collection found alive. */
 	static inline final SERVER_LIVE_RATIO = 0.75;
 
-	static inline final LOW_MEMORY_LIVE_RATIO = 0.50;
 	static inline final DEFAULT_EVAC_BUDGET = 0.20;
 	static inline final INTERACTIVE_EVAC_BUDGET = 0.15;
-	static inline final LOW_MEMORY_EVAC_BUDGET = 0.30;
 	static inline final DEFAULT_EVAC_SPARSITY = 0.25;
-	static inline final LOW_MEMORY_EVAC_SPARSITY = 0.15;
 
 	/** Sets the policy of a process that compiles once and exits. */
 	public static function oneShotCompile():Void
@@ -72,23 +68,48 @@ class ProcessMemory {
 			&& StringTools.trim(requested) != "" ? StringTools.trim(requested).toLowerCase() : defaultProfile;
 		switch profile {
 			case "throughput", "one-shot", "batch":
-				Collector.setMinimumTriggerBytes(ONE_SHOT_MIN_TRIGGER_BYTES);
-				Collector.setLiveTriggerRatio(0.0);
-				applyEvacuationDefaults(true, DEFAULT_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
+				applyCollectorMode(Throughput);
 			case "interactive", "lsp":
 				Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
 				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
 				applyEvacuationDefaults(true, INTERACTIVE_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
 			case "low-memory", "compact":
-				Collector.setMinimumTriggerBytes(LOW_MEMORY_MIN_TRIGGER_BYTES);
-				Collector.setLiveTriggerRatio(LOW_MEMORY_LIVE_RATIO);
-				applyEvacuationDefaults(true, LOW_MEMORY_EVAC_BUDGET, LOW_MEMORY_EVAC_SPARSITY);
+				applyCollectorMode(LowMemory);
 			case _:
 				Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
 				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
 				applyEvacuationDefaults(true, DEFAULT_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
 		}
 		applyEnvironmentOverrides();
+	}
+
+	/**
+	 * Applies a `CollectorMode` preset while leaving any explicitly pinned `HL_GC_EVAC*` or `HL_GC_CONCURRENT_MARK`
+	 * VM environment variables untouched.
+	 */
+	static function applyCollectorMode(mode:CollectorMode):Void {
+		if (Sys.getEnv("HL_GC_EVAC") == null && Sys.getEnv("HL_GC_EVAC_BUDGET_PCT") == null
+			&& Sys.getEnv("HL_GC_EVAC_SPARSITY_PCT") == null && Sys.getEnv("HL_GC_CONCURRENT_MARK") == null) {
+			Collector.setMode(mode);
+			return;
+		}
+		switch mode {
+			case Throughput:
+				Collector.setMinimumTriggerBytes(384.0 * MEGABYTE);
+				Collector.setLiveTriggerRatio(0.0);
+				applyEvacuationDefaults(true, DEFAULT_EVAC_BUDGET, DEFAULT_EVAC_SPARSITY);
+			case Interactive:
+				Collector.setMinimumTriggerBytes(32.0 * MEGABYTE);
+				Collector.setLiveTriggerRatio(SERVER_LIVE_RATIO);
+				if (Sys.getEnv("HL_GC_EVAC") == null)
+					Collector.setEvacuation(false);
+				if (Sys.getEnv("HL_GC_CONCURRENT_MARK") == null)
+					Collector.setConcurrentMark(true);
+			case LowMemory:
+				Collector.setMinimumTriggerBytes(32.0 * MEGABYTE);
+				Collector.setLiveTriggerRatio(0.50);
+				applyEvacuationDefaults(true, 0.30, 0.15);
+		}
 	}
 
 	/** Applies evacuation defaults unless the caller explicitly pinned the low-level `HL_GC_EVAC*` VM variables. */

@@ -70,7 +70,7 @@ class IrOverrideBridges extends IrFunctionPass {
 		while (current != null && functions != null) {
 			for (entry in current.methods)
 				if (entry.name == method) {
-					var fn = functions.get(entry.functionName.name);
+					var fn = functions.getSymbol(entry.functionName);
 					if (fn != null)
 						root = fn;
 				}

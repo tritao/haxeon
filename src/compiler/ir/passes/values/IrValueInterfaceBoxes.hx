@@ -476,7 +476,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		for (name in value.interfaces) collect(name);
 		// Reflection of an interface box exposes the value's other methods too.
 		for (method in value.methods) if (!contracts.exists(method.name)) {
-			var fn = index().get(method.functionName.name);
+			var fn = index().getSymbol(method.functionName);
 			if (fn != null && fn.arguments.length > 0)
 				contracts.set(method.name, {
 					name: method.name,
@@ -492,7 +492,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			var contract:IrInterfaceMethod = found;
 			var implementation:Null<IrFunction> = null;
 			for (method in value.methods) if (method.name == methodName) implementation =
-				index().get(method.functionName.name);
+				index().getSymbol(method.functionName);
 			if (implementation == null)
 				throw new InternalError('Missing implementation of "$valueName.$methodName"');
 			if (implementation.arguments.length != contract.arguments.length + 1)

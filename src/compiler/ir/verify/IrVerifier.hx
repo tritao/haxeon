@@ -405,7 +405,7 @@ class IrVerifier {
 		for (object in program.objects)
 			if (object.base != null)
 				for (method in object.methods) {
-					var ownFn = functionsByName.find(method.functionName.name);
+					var ownFn = functionsByName.findSymbol(method.functionName);
 					if (ownFn != null) {
 						var slotFn:Null<IrFunction> = null,
 							slotNative:Null<IrSignature> = null,
@@ -413,7 +413,7 @@ class IrVerifier {
 						while (current != null) {
 							for (baseMethod in current.methods)
 								if (baseMethod.name == method.name) {
-									var declared = functionsByName.find(baseMethod.functionName.name);
+									var declared = functionsByName.findSymbol(baseMethod.functionName);
 									if (declared != null) {
 										slotFn = declared;
 										slotNative = null;

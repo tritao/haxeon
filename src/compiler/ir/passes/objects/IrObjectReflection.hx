@@ -519,7 +519,7 @@ class IrObjectReflection {
 				for (method in owner.methods) {
 					if (compiler.ir.gen.IrMethodReferences.isDynamicSlot(method.name))
 						continue;
-					var fn = functionsByName.get(method.functionName.name);
+					var fn = functionsByName.getSymbol(method.functionName);
 					if (fn != null && fn.arguments.length > 0)
 						methods.set(method.name,
 							{
