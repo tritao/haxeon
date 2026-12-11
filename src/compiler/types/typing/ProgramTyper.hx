@@ -754,8 +754,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var request = session.representation.genericOwnerRequest(ownerIndex++);
 				if (carriedSpecializations != null && carriedSpecializations.exists(request.name))
 					continue;
+				// Its methods are typed from the bodies the program has now, not the declaration the index validated.
 				var declaration = session.classDecls.exists(request.origin)
-					? session.classDecls.get(request.origin) : null;
+					? semantic.currentClass(session.classDecls.get(request.origin)) : null;
 				if (declaration == null)
 					throw new InternalError('Missing generic owner declaration "${request.origin}"');
 				var kept = ProgramTyperReuse.keptSpecialization(retained, request),
