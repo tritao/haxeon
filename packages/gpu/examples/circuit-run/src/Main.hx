@@ -16,10 +16,11 @@ class Main implements App {
 
 	final game = new Circuit();
 	final sounds = new Sounds();
-	var surface:Surface;
-	var renderer:CircuitRenderer;
-	var hud:UiOverlay;
-	var hudView:CircuitHud;
+	final surface:Surface;
+	final hud:UiOverlay;
+	var renderer:Null<CircuitRenderer> = null;
+	// Made once every other field is, as its buttons call back into this app.
+	var hudView:Null<CircuitHud> = null;
 
 	var running = true;
 
@@ -32,7 +33,9 @@ class Main implements App {
 
 	function new(runtime:Runtime) {
 		var initialized = false;
-		defer if (!initialized) dispose();
+		defer if (!initialized) sounds.dispose();
+		previousPlayer = game.playerPosition();
+		previousDrone = game.dronePosition();
 		var options = new WindowOptions(CircuitRenderer.width, CircuitRenderer.surfaceHeight) {
 			title = "Circuit Run | Arrows to steer, R to restart, M to mute",
 			flags = WindowFlags.Resizable
@@ -40,11 +43,11 @@ class Main implements App {
 		var window = runtime.createWindow(options);
 		surface = window.createSurface(SurfaceOptions.forGpu(CircuitRenderer.width, CircuitRenderer.surfaceHeight));
 		hud = UiOverlay.attach(window, surface, runtime.events, CircuitRenderer.width);
+		defer if (!initialized) hud.dispose();
 		hudView = new CircuitHud(game, sounds.soundEnabled, restart, toggleSound);
 
 		window.onClose(() -> running = false);
 		window.onKey(handleKey);
-		snapshotPositions();
 		var recorder = runtime.arguments.contains("--timing")
 			? new FrameRecorder(timing -> println('frame ${timing.frameId} callback=${timing.callbackSeconds} submitted=${timing.submittedSeconds}'),
 			(timing, seconds) -> println('frame ${timing.frameId} presented=${seconds}')) : null;
@@ -60,7 +63,7 @@ class Main implements App {
 
 	public function dispose():Void {
 		defer sounds.dispose();
-		if (hud != null) hud.dispose();
+		hud.dispose();
 	}
 
 	public function ready():Void
@@ -114,6 +117,9 @@ class Main implements App {
 		var width = tick.width;
 		var height = tick.height;
 		advanceSimulation(tick.deltaSeconds);
+		var renderer = this.renderer, hudView = this.hudView;
+		if (renderer == null || hudView == null)
+			return;
 		var progress = accumulator / stepSeconds;
 		var player = lerp(previousPlayer, game.playerPosition(), progress);
 		var drone = lerp(previousDrone, game.dronePosition(), progress);

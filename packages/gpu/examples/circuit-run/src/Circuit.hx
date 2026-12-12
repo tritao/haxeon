@@ -59,45 +59,55 @@ class Circuit {
 	static inline var captureDistance = 0.6;
 	static inline var captureDistanceSquared = captureDistance * captureDistance;
 
-	var player:Actor;
-	var drone:Actor;
-	public var remaining(default, null):Int;
-	public var state(default, null):RoundState;
+	/** The layout's tiles, row by row, as a round starts. */
+	static final startTiles = [for (row in layout)
+		for (x in 0...width)
+		switch row.charAt(x) {
+			case "#": Wall;
+			case ".": Node;
+			case _: Floor;
+		}];
+	static final playerStart = startOf("P");
+	static final droneStart = startOf("D");
+	static final nodeCount = countNodes();
 
-	var cells:Array<Tile>;
-	var heading:Direction;
-	var queued:Direction;
+	var player = new Actor(playerStart, width, playerStepsPerTile);
+	var drone = new Actor(droneStart, width, droneStepsPerTile);
+	public var remaining(default, null) = nodeCount;
+	public var state(default, null) = Playing;
 
-	public function new() reset();
+	var cells = startTiles.copy();
+	var heading = Stopped;
+	var queued = Stopped;
+
+	public function new() {}
 
 	public function reset():Void {
-		cells = [];
-		remaining = 0;
-		state = Playing;
-		heading = Stopped;
-		queued = Stopped;
-		var playerStart = 0;
-		var droneStart = 0;
-		for (row in layout) {
-			for (x in 0...width) {
-				var tile = switch row.charAt(x) {
-					case "#": Wall;
-					case ".":
-						remaining++;
-						Node;
-					case "P":
-						playerStart = cells.length;
-						Floor;
-					case "D":
-						droneStart = cells.length;
-						Floor;
-					case _: Floor;
-				};
-				cells.push(tile);
-			}
-		}
 		player = new Actor(playerStart, width, playerStepsPerTile);
 		drone = new Actor(droneStart, width, droneStepsPerTile);
+		remaining = nodeCount;
+		state = Playing;
+		cells = startTiles.copy();
+		heading = Stopped;
+		queued = Stopped;
+	}
+
+	/** The tile `marker` stands on in the layout. */
+	static function startOf(marker:String):Int {
+		for (y in 0...height) {
+			var x = layout[y].indexOf(marker);
+			if (x >= 0)
+				return y * width + x;
+		}
+		throw 'The layout has no "$marker"';
+	}
+
+	static function countNodes():Int {
+		var count = 0;
+		for (tile in startTiles)
+			if (tile == Node)
+				count++;
+		return count;
 	}
 
 	public function tile(index:Int):Tile return cells[index];
