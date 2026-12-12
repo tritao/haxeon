@@ -18,23 +18,28 @@ import compiler.ir.model.IrValueId;
  * `ExactCast` one of its class, null unless its operand is a non-null object of that class; `ConstNull` only null. `Upcast`
  * and `ToVirtual` are views: the object stays the same, so their fact is their operand's. A `Phi` is the meet of its inputs:
  * of one class when every input is that class or null, non-null when every input is. Anything else (an argument, a call, a
- * field) is not exact.
+ * field, a phi of a type no object has) is not exact.
  *
  * Facts are solved on demand and kept until `reset`: a value defined by a chain of views over an origin is read off the chain;
  * a phi is solved with every phi its inputs reach through views, optimistically (a loop's phis start unknown and only move
- * down the lattice), so a loop whose phis merge only objects of one class is exact. Phis left unknown read nothing but each
- * other and are taken as not exact. Exact phis that read each other form a web (`webRoot`), the unit a pass that rewrites
- * phis acts on.
+ * down the lattice, each solved again from a worklist when an input changes), so a loop whose phis merge only objects of one
+ * class is exact. Phis left unknown read nothing but each other and are taken as not exact. Exact phis that read each other
+ * form a web (`webRoot`), the unit a pass that rewrites phis acts on.
  *
  * The record of an exact value (`record`) is the value of type `Obj(C)` that holds the same object: the origin under its
  * views, or a phi already of that type. A web of phis of another type (a structure or interface view merged at a join) has
  * none until `materializeRecord` writes a phi of the records next to each phi of the web.
  *
- * The tables are indexed by value id and stamped, so a body after another allocates nothing once they have grown; one per
- * thread (`worker`). Facts describe the body as `reset` saw it: a pass that changes what a value is defined by resets.
+ * Every phi met gets a dense slot (`phiSlot`), which the per-phi tables and a client's own tables are indexed by; only the
+ * fact and the slot are kept per value id, cleared through the list of entries set. One analysis per thread (`worker`), whose
+ * tables grow to the largest body it met, so a body after another allocates nothing. Facts describe the body as `reset` saw
+ * it: a pass that changes what a value is defined by resets.
  */
 @:nullSafety(Strict)
 class IrExactValues {
+	/** Not solved yet. */
+	static inline final UNSET = -4;
+
 	/** Not yet known: only while a web is solved. */
 	static inline final UNKNOWN = -3;
 
@@ -43,7 +48,8 @@ class IrExactValues {
 
 	static inline final NOT_EXACT = -1;
 
-	static inline final RELEASE_LIMIT = 4096;
+	/** Tables over value ids longer than this are dropped by `release`, so one huge body does not hold them for the thread. */
+	static inline final RELEASE_LIMIT = 1 << 16;
 
 	@:processWide("per-thread exact-value tables, refilled for each body")
 	static final threads = new sys.thread.Tls<IrExactValues>();
@@ -60,45 +66,36 @@ class IrExactValues {
 
 	var body:Null<IrBody> = null;
 
-	/** The stamp of the current body: a table entry is set when its stamp is this one. */
-	var stamp = 1;
+	/** Whether the body may define an exact value at all; when not, nothing is solved. */
+	var hasOrigins = false;
 
-	/** Per value: the fact (`typeId << 1 | nonNull`, or one of the constants), set when `factStamps` holds `stamp`. */
-	var factStamps:Array<Int> = [];
-
+	/** Per value id: 0, or the fact plus 4 (`UNSET` + 4 is 0). */
 	var facts:Array<Int> = [];
 
-	/** Per exact phi: its parent in the union of webs (`webRoot`), set when `parentStamps` holds `stamp`. */
-	var parentStamps:Array<Int> = [];
+	/** Per value id: 0, or one more than the slot of the phi defining it. */
+	var slotOf:Array<Int> = [];
+
+	/** The value ids whose `facts` or `slotOf` entry is set, cleared by `reset`. */
+	var touched:Array<Int> = [];
+
+	/** Per slot: the phi value, its parent in the union of webs, its record phi (or -1), and its block (or -1). */
+	var slotValues:Array<Int> = [];
 
 	var parents:Array<Int> = [];
-
-	/** Per phi of a web given records: the record phi made for it (`materializeRecord`). */
-	var recordStamps:Array<Int> = [];
-
 	var records:Array<Int> = [];
-
-	/** Per phi: the block that holds it, filled the first time a record phi is made (`blockOfPhi`). */
-	var blockStamps:Array<Int> = [];
-
 	var blocks:Array<Int> = [];
-	var blocksIndexed = false;
+	var slots = 0;
 
-	/** The phis of the web being solved, or given records. */
+	/** The slots of the web being solved, or given records. */
 	var web:Array<Int> = [];
-
-	/** Per phi of the web being solved: its index in `web`, set when `slotStamps` holds `stamp`. */
-	var slotStamps:Array<Int> = [];
-
-	var slots:Array<Int> = [];
 
 	/** The phis of the web that read each one (`readerHeads[slot]`, then `readerNext[edge]`), as slots. */
 	var readerHeads:Array<Int> = [];
 
 	var readerNext:Array<Int> = [];
-	var readerPhis:Array<Int> = [];
+	var readerSlots:Array<Int> = [];
 
-	/** The slots of the web left to solve again, and whether each is queued. */
+	/** The slots of the web left to solve again, and per slot whether it is queued. */
 	var queue:Array<Int> = [];
 
 	var queued:Array<Bool> = [];
@@ -107,48 +104,42 @@ class IrExactValues {
 
 	/** Makes these the facts of `body`, none solved yet. */
 	public function reset(body:IrBody):IrExactValues {
-		this.body = body;
-		blocksIndexed = false;
-		stamp++;
-		if (stamp == 0x3FFFFFFF) {
-			clearStamps(factStamps);
-			clearStamps(parentStamps);
-			clearStamps(recordStamps);
-			clearStamps(blockStamps);
-			clearStamps(slotStamps);
-			stamp = 1;
+		for (value in touched) {
+			facts[value] = 0;
+			slotOf[value] = 0;
 		}
+		touched.truncate(0);
+		slots = 0;
+		this.body = body;
+		hasOrigins = body.mayContain(IrOpcode.NewObject) || body.mayContain(IrOpcode.ValueInit)
+			|| body.mayContain(IrOpcode.ExactCast);
+		if (hasOrigins)
+			ensure(body.valueLimit() - 1);
 		return this;
 	}
 
-	/** Forgets the body, and the tables if a large one grew them. */
+	/** Forgets the body, and the tables a huge one grew. */
 	public function release():Void {
 		body = null;
-		if (factStamps.length > RELEASE_LIMIT) {
-			factStamps = [];
+		if (facts.length > RELEASE_LIMIT) {
 			facts = [];
-			parentStamps = [];
-			parents = [];
-			recordStamps = [];
-			records = [];
-			blockStamps = [];
-			blocks = [];
-			slotStamps = [];
-			slots = [];
+			slotOf = [];
+			touched = [];
 		}
-		if (readerPhis.length > RELEASE_LIMIT || queued.length > RELEASE_LIMIT) {
-			web = [];
+		if (slotValues.length > RELEASE_LIMIT) {
+			slotValues = [];
+			parents = [];
+			records = [];
+			blocks = [];
 			readerHeads = [];
-			readerNext = [];
-			readerPhis = [];
-			queue = [];
 			queued = [];
 		}
-	}
-
-	static function clearStamps(stamps:Array<Int>):Void {
-		for (index in 0...stamps.length)
-			stamps[index] = 0;
+		if (readerSlots.length > RELEASE_LIMIT || web.length > RELEASE_LIMIT || queue.length > RELEASE_LIMIT) {
+			web = [];
+			readerNext = [];
+			readerSlots = [];
+			queue = [];
+		}
 	}
 
 	inline function requireBody():IrBody {
@@ -182,6 +173,32 @@ class IrExactValues {
 		return fact >= 0 && fact & 1 != 0 && SymbolTable.nameOf(IrTypeIds.symbolId(fact >> 1)) == name;
 	}
 
+	/** The slot of the phi `value` (resolved), once a fact of it has been asked for; else -1. */
+	public function phiSlot(value:IrValueId):Int {
+		var index:Int = requireBody().resolve(value);
+		return index >= 0 && index < slotOf.length ? slotOf[index] - 1 : -1;
+	}
+
+	/** How many slots the phis met so far have: a client's per-slot table needs this many entries. */
+	public inline function slotCount():Int
+		return slots;
+
+	/**
+	 * The slot standing for the web of exact phi `value`: every exact phi linked to it by reading or being read, once each has
+	 * been asked about (`exactType` and the like). -1 when `value` is no phi met.
+	 */
+	public function webRoot(value:IrValueId):Int {
+		var slot = phiSlot(value);
+		if (slot < 0)
+			return -1;
+		while (parents[slot] != slot) {
+			var grand = parents[parents[slot]];
+			parents[slot] = grand;
+			slot = grand;
+		}
+		return slot;
+	}
+
 	/**
 	 * The value of type `Obj(C)` that holds the object exact `value` is (`exactType`): its origin under its views, or a phi of
 	 * that type; or a value that does not exist, when it is not exact or is a phi of another type with no record made yet.
@@ -208,9 +225,8 @@ class IrExactValues {
 				case IrOpcode.Phi:
 					if (body.valueTypeId(current) == type)
 						return current;
-					var index:Int = current;
-					return index < recordStamps.length
-						&& recordStamps[index] == stamp ? IrValueId.of(records[index]) : IrValueId.of(-1);
+					var slot = phiSlot(current);
+					return IrValueId.of(slot >= 0 ? records[slot] : -1);
 				default:
 					return IrValueId.of(-1);
 			}
@@ -237,7 +253,7 @@ class IrExactValues {
 		addRecordPhi(body, head, type);
 		var at = 0;
 		while (at < web.length) {
-			var phi = body.definingRow(IrValueId.of(web[at++]));
+			var phi = body.definingRow(IrValueId.of(slotValues[web[at++]]));
 			for (index in 0...body.operandCount(phi)) {
 				var input = body.resolve(body.operand(phi, index));
 				if (!recordAt(body, input, type).exists()) {
@@ -248,33 +264,32 @@ class IrExactValues {
 				}
 			}
 		}
-		indexPhiBlocks(body);
-		for (made in web) {
-			var phi = body.definingRow(IrValueId.of(made)), count = body.operandCount(phi);
+		locateBlocks(body);
+		for (slot in web) {
+			var phi = body.definingRow(IrValueId.of(slotValues[slot])), count = body.operandCount(phi);
 			body.beginRow();
 			for (index in 0...count)
 				body.pushOperand(recordAt(body, body.resolve(body.operand(phi, index)), type));
 			var start = 0;
 			for (index in 0...count) {
-				var slot = body.pushInt(body.auxInt(phi, index));
+				var aux = body.pushInt(body.auxInt(phi, index));
 				if (index == 0)
-					start = slot;
+					start = aux;
 			}
-			body.linkBefore(blocks[made], phi,
-				body.endRow(IrOpcode.Phi, IrValueId.of(records[made]), start, body.position(phi)));
+			body.linkBefore(blocks[slot], phi,
+				body.endRow(IrOpcode.Phi, IrValueId.of(records[slot]), start, body.position(phi)));
 		}
 		web.truncate(0);
 		return recordAt(body, current, type);
 	}
 
-	/** Gives `phi` (a value) a record value of type `type`, and queues it for its row. */
+	/** Gives exact phi `phi` (a value, solved, so with a slot) a record value of type `type`, and queues it for its row. */
 	function addRecordPhi(body:IrBody, phi:Int, type:Int):Void {
-		grow(recordStamps, records, phi);
-		if (recordStamps[phi] == stamp)
+		var slot = slotOf[phi] - 1;
+		if (records[slot] >= 0)
 			return;
-		recordStamps[phi] = stamp;
-		records[phi] = body.newValue(body.valueName(IrValueId.of(phi)) + ".record", type);
-		web.push(phi);
+		records[slot] = body.newValue(body.valueName(IrValueId.of(phi)) + ".record", type);
+		web.push(slot);
 	}
 
 	/** The phi under the views of `value` (a value id), or -1. */
@@ -295,67 +310,65 @@ class IrExactValues {
 		}
 	}
 
-	/** Records the block of every phi, once per body (phis lead their block). */
-	function indexPhiBlocks(body:IrBody):Void {
-		if (blocksIndexed)
+	/** Finds the block of each phi of `web` with none yet (phis lead their block). */
+	function locateBlocks(body:IrBody):Void {
+		var missing = false;
+		for (slot in web)
+			if (blocks[slot] < 0)
+				missing = true;
+		if (!missing)
 			return;
-		blocksIndexed = true;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
 				var out:Int = body.output(row);
-				if (out >= 0) {
-					grow(blockStamps, blocks, out);
-					blockStamps[out] = stamp;
-					blocks[out] = block;
-				}
+				if (out >= 0 && out < slotOf.length && slotOf[out] > 0)
+					blocks[slotOf[out] - 1] = block;
 				row = body.nextRow(row);
 			}
 		}
 	}
 
-	/**
-	 * The web exact phi `value` belongs to: a phi that stands for every exact phi linked to it by reading or being read, once
-	 * each has been asked about (`exactType` and the like). `value` itself when it is no exact phi.
-	 */
-	public function webRoot(value:IrValueId):Int {
-		var current:Int = requireBody().resolve(value);
-		while (current < parentStamps.length && parentStamps[current] == stamp && parents[current] != current) {
-			var parent = parents[current], grand = parents[parent];
-			parents[current] = grand;
-			current = grand;
-		}
-		return current;
-	}
-
-	/** Joins the webs of exact phis `a` and `b`; the lower value id stands for both. */
-	function union(a:Int, b:Int):Void {
-		var left = webRoot(IrValueId.of(a)), right = webRoot(IrValueId.of(b));
-		if (left == right)
-			return;
-		var low = left < right ? left : right, high = left < right ? right : left;
-		grow(parentStamps, parents, high);
-		if (parentStamps[low] != stamp) {
-			parentStamps[low] = stamp;
-			parents[low] = low;
-		}
-		parentStamps[high] = stamp;
-		parents[high] = low;
-	}
-
 	/** The fact of resolved `value`, solving it when not yet known. */
 	function factOf(value:IrValueId):Int {
 		var index:Int = value;
-		if (index < 0)
+		if (!hasOrigins || index < 0)
 			return NOT_EXACT;
-		if (index < factStamps.length && factStamps[index] == stamp)
-			return facts[index];
-		var fact = evaluate(requireBody(), value);
+		var body = requireBody();
+		var fact = evaluate(body, value);
 		if (fact == UNKNOWN) {
-			solveWeb(requireBody(), viewedOrigin(requireBody(), value));
-			fact = evaluate(requireBody(), value);
+			solveWeb(body, viewedOrigin(body, value));
+			fact = evaluate(body, value);
 		}
 		return fact;
+	}
+
+	/** The fact stored for `value`, or `UNSET`. */
+	inline function stored(value:Int):Int
+		return value < facts.length ? facts[value] - 4 : UNSET;
+
+	function store(value:Int, fact:Int):Void {
+		ensure(value);
+		if (facts[value] == 0 && slotOf[value] == 0)
+			touched.push(value);
+		facts[value] = fact + 4;
+	}
+
+	/** Grows the tables over value ids to hold `value`, to the body's value count at least. */
+	function ensure(value:Int):Void {
+		if (value < facts.length)
+			return;
+		var from = facts.length, limit = value + 1, wanted = requireBody().valueLimit();
+		if (limit < wanted)
+			limit = wanted;
+		if (limit < from * 2)
+			limit = from * 2;
+		facts.resize(limit);
+		slotOf.resize(limit);
+		for (index in from...limit) {
+			facts[index] = 0;
+			slotOf[index] = 0;
+		}
 	}
 
 	/**
@@ -365,9 +378,9 @@ class IrExactValues {
 	function evaluate(body:IrBody, value:IrValueId):Int {
 		var current = value;
 		while (true) {
-			var index:Int = current;
-			if (index < factStamps.length && factStamps[index] == stamp)
-				return facts[index];
+			var known = stored(current);
+			if (known != UNSET)
+				return known;
 			var def = body.definingRow(current);
 			if (def < 0)
 				return NOT_EXACT;
@@ -388,7 +401,7 @@ class IrExactValues {
 				case IrOpcode.Upcast, IrOpcode.ToVirtual:
 					current = body.resolve(body.operand(def, 0));
 				case IrOpcode.Phi:
-					return UNKNOWN;
+					return mayHoldObject(body.valueTypeId(current)) ? UNKNOWN : NOT_EXACT;
 				default:
 					return NOT_EXACT;
 			}
@@ -418,38 +431,36 @@ class IrExactValues {
 	 */
 	function solveWeb(body:IrBody, head:IrValueId):Void {
 		web.truncate(0);
-		readerHeads.truncate(0);
 		readerNext.truncate(0);
-		readerPhis.truncate(0);
+		readerSlots.truncate(0);
+		queue.truncate(0);
 		addToWeb(head);
 		var at = 0;
 		while (at < web.length) {
-			var slot = at, phi = body.definingRow(IrValueId.of(web[at++]));
+			var slot = web[at++], phi = body.definingRow(IrValueId.of(slotValues[slot]));
 			for (index in 0...body.operandCount(phi)) {
 				var origin:Int = viewedOrigin(body, body.resolve(body.operand(phi, index)));
 				var def = body.definingRow(IrValueId.of(origin));
 				if (def < 0 || body.opcode(def) != IrOpcode.Phi)
 					continue;
-				if (!(origin < factStamps.length && factStamps[origin] == stamp))
+				var known = stored(origin);
+				if (known == UNSET) {
+					if (!mayHoldObject(body.valueTypeId(IrValueId.of(origin))))
+						continue;
 					addToWeb(origin);
-				else if (facts[origin] != UNKNOWN || slotStamps[origin] != stamp)
+				} else if (known != UNKNOWN) {
 					continue;
+				}
 				// `phi` reads `origin`, a phi of this web: solve `phi` again when `origin` changes.
-				var from = slots[origin];
+				var from = slotOf[origin] - 1;
 				readerNext.push(readerHeads[from]);
-				readerPhis.push(slot);
-				readerHeads[from] = readerPhis.length - 1;
+				readerSlots.push(slot);
+				readerHeads[from] = readerSlots.length - 1;
 			}
-		}
-		// Every phi starts queued; one is queued again when a phi it reads changes.
-		queue.truncate(0);
-		for (slot in 0...web.length) {
-			queue.push(slot);
-			queued[slot] = true;
 		}
 		var next = 0;
 		while (next < queue.length) {
-			var slot = queue[next++], value = web[slot];
+			var slot = queue[next++], value = slotValues[slot];
 			queued[slot] = false;
 			var phi = body.definingRow(IrValueId.of(value)), fact = UNKNOWN;
 			for (index in 0...body.operandCount(phi)) {
@@ -457,12 +468,12 @@ class IrExactValues {
 				if (fact == NOT_EXACT)
 					break;
 			}
-			if (fact == facts[value])
+			if (fact == stored(value))
 				continue;
-			facts[value] = fact;
+			facts[value] = fact + 4;
 			var edge = readerHeads[slot];
 			while (edge >= 0) {
-				var reader = readerPhis[edge];
+				var reader = readerSlots[edge];
 				if (!queued[reader]) {
 					queued[reader] = true;
 					queue.push(reader);
@@ -470,35 +481,64 @@ class IrExactValues {
 				edge = readerNext[edge];
 			}
 		}
-		for (value in web)
-			if (facts[value] == UNKNOWN)
-				facts[value] = NOT_EXACT;
+		for (slot in web)
+			if (stored(slotValues[slot]) == UNKNOWN)
+				facts[slotValues[slot]] = NOT_EXACT + 4;
 		// Exact phis reading each other are one web, whichever was solved first.
-		for (value in web) {
-			if (facts[value] < 0)
+		for (slot in web) {
+			var value = slotValues[slot];
+			if (stored(value) < 0)
 				continue;
 			var phi = body.definingRow(IrValueId.of(value));
 			for (index in 0...body.operandCount(phi)) {
-				var input = body.resolve(body.operand(phi, index)), def = body.definingRow(input);
-				if (def >= 0 && body.opcode(def) == IrOpcode.Phi && evaluate(body, input) >= 0)
-					union(value, input);
+				var input:Int = body.resolve(body.operand(phi, index));
+				if (stored(input) >= 0 && input < slotOf.length && slotOf[input] > 0)
+					union(slot, slotOf[input] - 1);
 			}
 		}
 		web.truncate(0);
 	}
 
-	/** Puts phi `value` in the web being solved, unknown, with no readers yet. */
+	/** Puts phi `value` in the web being solved: unknown, with a slot, no readers yet, and queued. */
 	function addToWeb(value:Int):Void {
-		grow(factStamps, facts, value);
-		factStamps[value] = stamp;
-		facts[value] = UNKNOWN;
-		grow(slotStamps, slots, value);
-		slotStamps[value] = stamp;
-		slots[value] = web.length;
-		web.push(value);
-		readerHeads.push(-1);
-		if (queued.length < web.length)
-			queued.push(false);
+		store(value, UNKNOWN);
+		var slot = slotOf[value] - 1;
+		if (slot < 0) {
+			slot = slots++;
+			slotOf[value] = slot + 1;
+			setAt(slotValues, slot, value);
+			setAt(parents, slot, slot);
+			setAt(records, slot, -1);
+			setAt(blocks, slot, -1);
+			setAt(readerHeads, slot, -1);
+			if (queued.length <= slot)
+				queued.push(false);
+		}
+		readerHeads[slot] = -1;
+		web.push(slot);
+		queue.push(slot);
+		queued[slot] = true;
+	}
+
+	static inline function setAt(values:Array<Int>, index:Int, value:Int):Void {
+		if (index < values.length)
+			values[index] = value;
+		else
+			values.push(value);
+	}
+
+	/** Joins the webs of slots `a` and `b`; the lower root stands for both. */
+	function union(a:Int, b:Int):Void {
+		var left = rootOf(a), right = rootOf(b);
+		if (left != right)
+			parents[left > right ? left : right] = left < right ? left : right;
+	}
+
+	function rootOf(slot:Int):Int {
+		var current = slot;
+		while (parents[current] != current)
+			current = parents[current];
+		return current;
 	}
 
 	/** The meet of two facts: unknown is the top, not exact the bottom, and null joins any one class as a null of it. */
@@ -522,14 +562,10 @@ class IrExactValues {
 			default: false;
 		};
 
-	/** Grows the stamped table pair to hold `index`. */
-	static inline function grow(stamps:Array<Int>, values:Array<Int>, index:Int):Void {
-		if (index >= stamps.length) {
-			var from = stamps.length;
-			stamps.resize(index + 1);
-			values.resize(index + 1);
-			for (at in from...index + 1)
-				stamps[at] = 0;
-		}
-	}
+	/** Whether a value of type `type` can be an object or a view of one: a phi of any other type is not exact. */
+	static inline function mayHoldObject(type:Int):Bool
+		return switch IrTypeIds.type(type) {
+			case Obj(_), Virtual(_), Structure(_): true;
+			default: false;
+		};
 }

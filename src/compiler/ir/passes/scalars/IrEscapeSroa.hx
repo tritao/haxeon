@@ -441,16 +441,20 @@ class IrBodyEscapeSroa {
 	/** A member's index among the members of its web while the web is folded. */
 	final objPhiSlots:Array<Int> = [];
 
-	final objWebRoots:Array<Int> = [];
 	final objWebTypes:Array<String> = [];
 	final objWebValid:Array<Bool> = [];
 
-	/** Value id -> index in `objPhiRows`, and web root value -> web index (both guarded by `candStamp`). */
-	final objPhiStamps:Array<Int> = [];
+	/**
+	 * The facts the webs were found with, held until they are folded, and by the phi slot of each phi they met
+	 * (`IrExactValues.phiSlot`): the member it is, and, for a web's root, the web.
+	 */
+	var objExact:Null<IrExactValues> = null;
 
-	final objPhiOfValue:Array<Int> = [];
-	final objRootStamps:Array<Int> = [];
-	final objWebOfRoot:Array<Int> = [];
+	final objMemberOfSlot:Array<Int> = [];
+	final objWebOfSlot:Array<Int> = [];
+
+	/** Whether an object candidate of the current round is an input of a phi (`analyzeAllCandidates`). */
+	var objectFeedsPhi = false;
 
 	/** While a web is folded: the field phis (`slot * fields + field`) and each input allocation's final fields. */
 	final objFieldPhis:Array<Int> = [];
@@ -790,6 +794,7 @@ class IrBodyEscapeSroa {
 		candTypes.truncate(0);
 		candPhiBound.truncate(0);
 		hasHandlers = false;
+		objectFeedsPhi = false;
 		resetCandidateMap(body.valueLimit());
 
 		// Pass 1: discover all candidate allocations and handler opcodes in one linear scan.
@@ -906,7 +911,11 @@ class IrBodyEscapeSroa {
 				for (opIdx in 0...count) {
 					var op = body.resolve(body.operand(row, opIdx));
 					var idx = lookupCandidate(op);
-					if (idx < 0 || candStates[idx] == STATE_ESCAPED)
+					if (idx < 0)
+						continue;
+					if (opcode == IrOpcode.Phi && candKinds[idx] == KIND_OBJECT)
+						objectFeedsPhi = true;
+					if (candStates[idx] == STATE_ESCAPED)
 						continue;
 					// A `Phi` reads its inputs at the ends of its predecessors, so a loop header's phi may name an enum
 					// defined later in its own block: `findEnumPhiWebs` decides whether the phi can be scalarized.
@@ -1555,23 +1564,16 @@ class IrBodyEscapeSroa {
 	function findObjectPhiWebs():Int {
 		var body = requireBody();
 		clearObjectPhiWebs();
-		if (!body.mayContain(IrOpcode.Phi))
+		if (!objectFeedsPhi)
 			return 0;
-		var hasObject = false;
-		for (kind in candKinds)
-			if (kind == KIND_OBJECT)
-				hasObject = true;
-		if (!hasObject)
-			return 0;
-		var exact = IrExactValues.worker().reset(body), limit = body.valueLimit();
-		growStamped(objPhiStamps, objPhiOfValue, limit);
+		var exact = IrExactValues.worker().reset(body);
+		objExact = exact;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
 				var out = body.output(row);
-				if (out.exists() && exact.isNonNull(out)) {
-					objPhiStamps[out] = candStamp;
-					objPhiOfValue[out] = objPhiRows.length;
+				// A member reads allocations and members only, so it is an object of their class, not a view of one.
+				if (out.exists() && body.valueType(out).match(Obj(_)) && exact.isNonNull(out)) {
 					objPhiRows.push(row);
 					objPhiBlocks.push(block);
 					objPhiValues.push(out);
@@ -1579,26 +1581,23 @@ class IrBodyEscapeSroa {
 				row = body.nextRow(row);
 			}
 		}
-		if (objPhiRows.length == 0) {
-			exact.release();
+		if (objPhiRows.length == 0)
 			return 0;
-		}
 		// Every exact phi has been solved, so the webs are whole.
-		growStamped(objRootStamps, objWebOfRoot, limit);
+		IrPassScratch.filledInts(objMemberOfSlot, exact.slotCount(), -1);
+		IrPassScratch.filledInts(objWebOfSlot, exact.slotCount(), -1);
 		for (member in 0...objPhiRows.length) {
 			var value = IrValueId.of(objPhiValues[member]), root = exact.webRoot(value);
-			if (objRootStamps[root] != candStamp) {
-				objRootStamps[root] = candStamp;
-				objWebOfRoot[root] = objWebRoots.length;
-				objWebRoots.push(root);
+			objMemberOfSlot[exact.phiSlot(value)] = member;
+			if (objWebOfSlot[root] < 0) {
+				objWebOfSlot[root] = objWebTypes.length;
 				objWebTypes.push(SymbolTable.nameOf(exact.exactClass(value)));
 				objWebValid.push(true);
 			}
-			objPhiWebs.push(objWebOfRoot[root]);
+			objPhiWebs.push(objWebOfSlot[root]);
 		}
-		exact.release();
 		var valid = 0;
-		for (web in 0...objWebRoots.length) {
+		for (web in 0...objWebTypes.length) {
 			if (!collectFields(objWebTypes[web]) || !verifyObjectPhiWeb(web))
 				objWebValid[web] = false;
 			else
@@ -1608,29 +1607,32 @@ class IrBodyEscapeSroa {
 	}
 
 	function clearObjectPhiWebs():Void {
+		var exact = objExact;
+		if (exact != null)
+			exact.release();
+		objExact = null;
 		objPhiRows.truncate(0);
 		objPhiBlocks.truncate(0);
 		objPhiValues.truncate(0);
 		objPhiWebs.truncate(0);
-		objWebRoots.truncate(0);
 		objWebTypes.truncate(0);
 		objWebValid.truncate(0);
 	}
 
-	static function growStamped(stamps:Array<Int>, values:Array<Int>, limit:Int):Void {
-		if (stamps.length < limit) {
-			var from = stamps.length;
-			stamps.resize(limit);
-			values.resize(limit);
-			for (index in from...limit)
-				stamps[index] = 0;
-		}
+	/** The member index of the phi `value` in a web (`findObjectPhiWebs`), or -1. */
+	function objMemberOf(value:Int):Int {
+		var exact = objExact;
+		if (exact == null)
+			return -1;
+		var slot = exact.phiSlot(IrValueId.of(value));
+		return slot >= 0 && slot < objMemberOfSlot.length ? objMemberOfSlot[slot] : -1;
 	}
 
 	/** The object web the phi `value` is a member of (`findObjectPhiWebs`), or -1. */
-	inline function objWebOf(value:Int):Int
-		return value >= 0 && value < objPhiStamps.length
-			&& objPhiStamps[value] == candStamp ? objPhiWebs[objPhiOfValue[value]] : -1;
+	inline function objWebOf(value:Int):Int {
+		var member = objMemberOf(value);
+		return member >= 0 ? objPhiWebs[member] : -1;
+	}
 
 	/** Whether web `web` folds (`findObjectPhiWebs`), with `fields` collected for its class. */
 	function verifyObjectPhiWeb(web:Int):Bool {
@@ -1698,11 +1700,12 @@ class IrBodyEscapeSroa {
 		zeroAnchor = entryAfter;
 		webFalse = -1;
 		var folded = 0;
-		for (web in 0...objWebRoots.length)
+		for (web in 0...objWebTypes.length)
 			if (objWebValid[web]) {
 				foldObjectPhiWeb(web);
 				folded++;
 			}
+		clearObjectPhiWebs();
 		return folded;
 	}
 
@@ -1754,7 +1757,7 @@ class IrBodyEscapeSroa {
 				for (index in 0...count) {
 					var input = body.resolve(body.operand(row, index)), other = objWebOf(input);
 					body.pushOperand(IrValueId.of(other == web
-						? objFieldPhis[objPhiSlots[objPhiOfValue[input]] * fieldCount + field]
+						? objFieldPhis[objPhiSlots[objMemberOf(input)] * fieldCount + field]
 						: objLeafValues[lookupCandidate(input) * fieldCount + field]));
 				}
 				var start = 0;
@@ -1777,7 +1780,7 @@ class IrBodyEscapeSroa {
 					if (objWebOf(object) == web) {
 						var field = requiredField(body.aux(row));
 						body.alias(body.output(row),
-							IrValueId.of(objFieldPhis[objPhiSlots[objPhiOfValue[object]] * fieldCount + field]));
+							IrValueId.of(objFieldPhis[objPhiSlots[objMemberOf(object)] * fieldCount + field]));
 						body.removeRow(block, row);
 					}
 				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
