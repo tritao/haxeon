@@ -434,6 +434,7 @@ array-fused-boundaries	42
 array-fused-elements	42
 array-fused-shrink	42
 jit-call-save	42
+jit-loop-constants	42
 jit-phi-coalescing	42
 thread-stand-ins	42
 captured-receiver-reassigned	42

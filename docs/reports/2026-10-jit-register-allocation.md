@@ -93,9 +93,9 @@ benchmark, debug, GC, self-hosting and startup-cost gates.
 ## Allocator experiments
 
 `HL_JIT_REGOPT` is a diagnostic bitmask enabled by the x86-64 SysV backend only.
-Its default is `5`, enabling the two accepted policies; `0` selects the
-baseline. Other
-architectures and the Windows ABI leave it zero. Each function reads only its own
+The October experiments used `5` for the two accepted policies. The [December
+update](2026-12-jit-loop-registers.md) changed the default to `117`. Use `0` for
+the baseline. Other architectures and the Windows ABI leave it zero. Each function reads only its own
 bytecode and module debug setting. Bit `1` selects call saving, and bit `4`
 selects register loop phis. Bits `2` and `8` are reserved for
 the rejected cold-exit weighting and phi-coalescing experiments.
