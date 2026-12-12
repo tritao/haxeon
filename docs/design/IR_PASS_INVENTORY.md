@@ -27,8 +27,17 @@ interpolation are not markers.
   ABI and the inline-enum descriptor check read those declarations; the names are opaque linkage, and only the target-free check still
   tests the namespace, to keep generated IR out of it. The natives the rewrite declares are recognized by their runtime symbol. The
   Wasm GC builders' own `$value-array:runtime:` and `:scalar:` functions are Wasm module functions, in the Wasm GC family below.
-- [ ] Scalar word and lane pack/unpack, lane runtime/storage and HL scalar references (`$word:`, `$lane:`, `$lane-runtime:`,
-  `$lane-storage:`, `$hl:scalar-*`); receiver and reference checks. Deferred: do when this code is next touched.
+- [x] Scalar word and lane pack/unpack, lane runtime/storage and HL scalar references (`$word:`, `$lane:`, `$lane-runtime:`,
+  `$lane-storage:`, `$hl:` frame storage, which replaced `$hl:scalar-*`); receiver and reference checks. The calls no function
+  implements are intrinsics: the symbol of each declares its `IrIntrinsic` (receiver check, reference identity, word pack/unpack,
+  lane reference pack/unpack, result area, area store/load, frame bytes), classified once by exact name in `IrSymbol`, and the
+  verifier, HashLink and HL/C lowering, Wasm lowering, the interpreter and the allocation and opportunity reports switch on it;
+  `--verify-ir` checks each intrinsic's signature. Each lane runtime function declares `ValueLaneRuntime(role)`
+  (`IrValueLaneRole`) and each lane storage native is found by its runtime symbol (`IrLaneStorageOperation`); the Wasm
+  storage builders and the native runtime's C generator read those, and the verifier checks both against their role's or operation's
+  signature. Names are linkage only. Left: passes that compare a receiver check's or result area's symbol id, which reads no
+  meaning from the name, and the four `readsValueArray` lists (`IrLicm` among them), which still match the word transports by
+  name with the `__value_array_` natives.
 - [x] HashLink scalar closure helpers (`$scalar-closure:`): each helper declares `ScalarClosure(type, role)`, the logical
   closure type and what it does for it (signature check, erase, restore, erased call, restored call), and the verifier checks
   each role's signature against it. The receiver-query natives keep an opaque name per closure type; HashLink lowering and the

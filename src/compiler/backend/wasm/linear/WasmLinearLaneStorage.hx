@@ -15,7 +15,10 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
 class WasmLinearLaneStorage {
 	public static function register(context:WasmLinearContext):Void {
 		var allocator = -1, failure = WasmLinearFailure.of(context);
-		for (native in context.program.natives) if (StringTools.startsWith(native.name, IrValueLaneRuntime.PRIMITIVE)) {
+		for (native in context.program.natives) {
+			var operation = IrValueLaneRuntime.storageOperation(native);
+			if (operation == null)
+				continue;
 			if (allocator < 0) {
 				var alloc:IrNative = {
 					name: "$lane-storage:allocate",
@@ -27,10 +30,10 @@ class WasmLinearLaneStorage {
 				allocator = context.module.addFunction(WasmLinearValueArrays.allocate(context.module, alloc,
 					context.allocatorFunction, failure));
 			}
-			var operation = native.name.substr(IrValueLaneRuntime.PRIMITIVE.length), fn = switch operation {
-				case "replace-capacity": WasmLinearValueArrays.replaceCapacity(native, context.allocatorFunction,
-					failure);
-				case "new-like": WasmLinearValueArrays.newLike(allocator, native.name);
+			var fn = switch operation {
+				case IrLaneStorageOperation.ReplaceCapacity: WasmLinearValueArrays.replaceCapacity(native,
+					context.allocatorFunction, failure);
+				case IrLaneStorageOperation.NewLike: WasmLinearValueArrays.newLike(allocator, native.name);
 				default: build(native, operation, failure);
 			};
 			var prefix:Array<WasmInstruction> = [];
@@ -67,22 +70,23 @@ class WasmLinearLaneStorage {
 		return b.body;
 	}
 
-	static function build(native:IrNative, operation:String, failure:WasmLinearFailure):WasmFunction {
+	static function build(native:IrNative, operation:IrLaneStorageOperation, failure:WasmLinearFailure):WasmFunction {
 		var b = new WasmFunctionBuilder(native.name, {
 			parameters: [for (a in native.arguments) WasmModuleSupport.requireValueType(a)],
 			results: WasmModuleSupport.resultTypes(native.result)
 		});
 		switch operation {
-			case "length", "capacity", "has-validity":
+			case IrLaneStorageOperation.Length, IrLaneStorageOperation.Capacity, IrLaneStorageOperation.HasValidity:
 				b.emitAll([
 					LocalGet(0),
-					I32Load(operation == "length" ? WasmLayout.ARRAY_LENGTH_OFFSET : operation == "capacity"
-						? WasmLayout.ARRAY_CAPACITY_OFFSET : WasmLayout.VALUE_ARRAY_VALIDITY_OFFSET)
+					I32Load(operation == IrLaneStorageOperation.Length ? WasmLayout.ARRAY_LENGTH_OFFSET
+						: operation == IrLaneStorageOperation.Capacity ? WasmLayout.ARRAY_CAPACITY_OFFSET
+						: WasmLayout.VALUE_ARRAY_VALIDITY_OFFSET)
 				]);
-			case "publish-length":
+			case IrLaneStorageOperation.PublishLength:
 				b.emitAll([LocalGet(0), LocalGet(1), I32Store(WasmLayout.ARRAY_LENGTH_OFFSET)]);
 				b.emitAll(WasmLinearValueArrays.syncForwardLength());
-			case "compatible":
+			case IrLaneStorageOperation.Compatible:
 				b.emit(I32Const(1));
 				for (offset in [
 					WasmLayout.ARRAY_ELEMENT_TYPE_OFFSET,
@@ -91,16 +95,19 @@ class WasmLinearLaneStorage {
 					WasmLayout.VALUE_ARRAY_VALIDITY_OFFSET
 				])
 					b.emitAll([LocalGet(0), I32Load(offset), LocalGet(1), I32Load(offset), I32Eq, I32And]);
-			case "fail":
+			case IrLaneStorageOperation.Fail:
 				for (code in 0...WasmRuntimeFailure.LANE_FAILURES.length) {
 					b.emitAll([LocalGet(0), I32Const(code), I32Eq, If(null)]);
 					failure.emit(b, WasmRuntimeFailure.LANE_FAILURES[code]);
 					b.emit(End);
 				}
 				failure.emit(b, InvalidLaneFailure);
-			case "clear-scalars", "clear-references", "copy-scalars", "copy-references":
-				var scalar = StringTools.endsWith(operation, "scalars"),
-					copy = StringTools.startsWith(operation, "copy"),
+			case IrLaneStorageOperation.ClearScalars, IrLaneStorageOperation.ClearReferences,
+				IrLaneStorageOperation.CopyScalars, IrLaneStorageOperation.CopyReferences:
+				var scalar = operation == IrLaneStorageOperation.ClearScalars
+					|| operation == IrLaneStorageOperation.CopyScalars,
+					copy = operation == IrLaneStorageOperation.CopyScalars
+						|| operation == IrLaneStorageOperation.CopyReferences,
 					data = scalar ? WasmLayout.ARRAY_DATA_POINTER_OFFSET : WasmLayout.VALUE_ARRAY_REFERENCE_DATA_OFFSET,
 					stride = b.local("stride-bytes", I32);
 				b.emitAll([
@@ -120,7 +127,7 @@ class WasmLinearLaneStorage {
 				if (copy) b.emitAll([LocalGet(2), I32Load(data), LocalGet(3), LocalGet(stride), I32Mul, I32Add]);
 				else b.emit(I32Const(0));
 				b.emitAll([LocalGet(copy ? 4 : 2), LocalGet(stride), I32Mul, copy ? MemoryCopy : MemoryFill]);
-			case "read-validity":
+			case IrLaneStorageOperation.ReadValidity:
 				b.emitAll([LocalGet(0), I32Load(WasmLayout.VALUE_ARRAY_VALIDITY_OFFSET), If(I32)]);
 				WasmLinearValueArrays.appendValidityAddress(b);
 				b.emitAll([
@@ -135,7 +142,7 @@ class WasmLinearLaneStorage {
 					I32Const(1),
 					End
 				]);
-			case "write-validity":
+			case IrLaneStorageOperation.WriteValidity:
 				var address = b.local("address", I32), mask = b.local("mask", I32);
 				b.emitAll([LocalGet(0), I32Load(WasmLayout.VALUE_ARRAY_VALIDITY_OFFSET), If(null)]);
 				WasmLinearValueArrays.appendValidityAddress(b);
@@ -164,8 +171,8 @@ class WasmLinearLaneStorage {
 					I32Store8(0),
 					End
 				]);
-			case "swap-scalars", "swap-references":
-				var scalar = operation == "swap-scalars",
+			case IrLaneStorageOperation.SwapScalars, IrLaneStorageOperation.SwapReferences:
+				var scalar = operation == IrLaneStorageOperation.SwapScalars,
 					data = scalar ? WasmLayout.ARRAY_DATA_POINTER_OFFSET : WasmLayout.VALUE_ARRAY_REFERENCE_DATA_OFFSET,
 					stride = b.local("stride", I32),
 					cursor = b.local("cursor", I32),
@@ -225,7 +232,8 @@ class WasmLinearLaneStorage {
 					End,
 					End
 				]);
-			default: throw new InternalError('Unknown Wasm32 lane storage primitive: $operation');
+			case IrLaneStorageOperation.ReplaceCapacity, IrLaneStorageOperation.NewLike:
+				throw new InternalError('The Wasm32 lane storage primitive ${IrValueLaneRuntime.storageText(operation)} has its own builder');
 		}
 		b.emit(Return);
 		return b.finish();

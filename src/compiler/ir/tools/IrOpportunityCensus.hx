@@ -9,7 +9,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.model.IrIntrinsic;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 
@@ -232,7 +232,7 @@ class IrOpportunityCensus {
 				if (depth > 0 && (opcode == IrOpcode.NewObject || opcode == IrOpcode.InstanceClosure))
 					count(10);
 				switch opcode {
-					case IrOpcode.Call if (body.symbol(row).name == IrReceiverCheck.NAME
+					case IrOpcode.Call if (body.symbol(row).intrinsic() == IrIntrinsic.ReceiverCheck
 						&& body.operandCount(row) == 1):
 						switch definedBy(operand(0)) {
 							case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure,

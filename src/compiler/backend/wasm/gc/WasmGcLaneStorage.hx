@@ -15,8 +15,12 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 class WasmGcLaneStorage {
 	public static function register(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
 			program:IrProgram, fail:WasmGcFailure):Void {
-		var primitives =
-			[for (n in program.natives) if (StringTools.startsWith(n.name, IrValueLaneRuntime.PRIMITIVE)) n];
+		var primitives:Array<{native:IrNative, operation:IrLaneStorageOperation}> = [];
+		for (native in program.natives) {
+			var operation = IrValueLaneRuntime.storageOperation(native);
+			if (operation != null)
+				primitives.push({native: native, operation: operation});
+		}
 		if (primitives.length == 0) return;
 		var read = WasmGcScalarRange.byteHelpers(module, plan, false),
 			write = WasmGcScalarRange.byteHelpers(module, plan, true),
@@ -28,11 +32,11 @@ class WasmGcLaneStorage {
 				result: Array(Dyn)
 			},
 			allocator = module.addFunction(WasmGcValueArrays.allocate(plan, alloc, fail));
-		for (native in primitives) {
-			var operation = native.name.substr(IrValueLaneRuntime.PRIMITIVE.length), fn = switch operation {
-				case "replace-capacity": WasmGcValueArrays.replaceCapacity(plan, native, fail);
-				case "new-like": WasmGcValueArrays.newLike(plan, allocator, native.name);
-				default: build(plan, native, operation, fail, read, write);
+		for (primitive in primitives) {
+			var native = primitive.native, fn = switch primitive.operation {
+				case IrLaneStorageOperation.ReplaceCapacity: WasmGcValueArrays.replaceCapacity(plan, native, fail);
+				case IrLaneStorageOperation.NewLike: WasmGcValueArrays.newLike(plan, allocator, native.name);
+				case operation: build(plan, native, operation, fail, read, write);
 			};
 			var prefix:Array<WasmInstruction> = [];
 			for (i in 0...native.arguments.length) switch native.arguments[i] {
@@ -67,22 +71,23 @@ class WasmGcLaneStorage {
 	}
 
 
-	static function build(plan:WasmGcTypePlan, native:IrNative, operation:String, fail:WasmGcFailure, read:Array<Int>,
-			write:Array<Int>):WasmFunction {
+	static function build(plan:WasmGcTypePlan, native:IrNative, operation:IrLaneStorageOperation, fail:WasmGcFailure,
+			read:Array<Int>, write:Array<Int>):WasmFunction {
 		var b = new WasmFunctionBuilder(native.name, plan.wasmFunctionType(native.arguments, native.result));
 		switch operation {
-			case "length", "capacity", "has-validity":
-				field(b, plan, operation == "length" ? WasmGcTypePlan.arrayLengthFieldIndex() : operation == "capacity"
-					? WasmGcTypePlan.VALUE_ARRAY_CAPACITY_FIELD : WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD);
-			case "publish-length": setField(b, plan, WasmGcTypePlan.arrayLengthFieldIndex(), 1);
+			case IrLaneStorageOperation.Length, IrLaneStorageOperation.Capacity, IrLaneStorageOperation.HasValidity:
+				field(b, plan, operation == IrLaneStorageOperation.Length ? WasmGcTypePlan.arrayLengthFieldIndex()
+					: operation == IrLaneStorageOperation.Capacity ? WasmGcTypePlan.VALUE_ARRAY_CAPACITY_FIELD
+					: WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD);
+			case IrLaneStorageOperation.PublishLength: setField(b, plan, WasmGcTypePlan.arrayLengthFieldIndex(), 1);
 				b.emitAll(WasmGcValueArrays.syncForwardLength(plan));
-			case "fail":
+			case IrLaneStorageOperation.Fail:
 				for (code in 0...WasmRuntimeFailure.LANE_FAILURES.length)
 					b.emitAll([LocalGet(0), I32Const(code), I32Eq,
 						If(null)].concat(fail(WasmRuntimeFailure.LANE_FAILURES[code]))
 						.concat([End]));
 				b.emitAll(fail(InvalidLaneFailure));
-			case "compatible":
+			case IrLaneStorageOperation.Compatible:
 				b.emit(I32Const(1));
 				for (index in [
 					WasmGcTypePlan.arrayElementTypeFieldIndex(),
@@ -95,12 +100,14 @@ class WasmGcLaneStorage {
 					field(b, plan, index, 1);
 					b.emitAll([I32Eq, I32And]);
 				}
-			case "read-validity": b.emitAll(WasmGcValueArrays.initialized(plan));
-			case "write-validity": bitmapWrite(b, plan);
-			case "clear-scalars", "copy-scalars",
-				"swap-scalars": WasmGcScalarRange.emit(b, plan, operation, read, write);
-			case "clear-references", "copy-references", "swap-references": referenceRange(b, plan, operation);
-			default: throw new InternalError('Unknown GC lane storage operation $operation');
+			case IrLaneStorageOperation.ReadValidity: b.emitAll(WasmGcValueArrays.initialized(plan));
+			case IrLaneStorageOperation.WriteValidity: bitmapWrite(b, plan);
+			case IrLaneStorageOperation.ClearScalars, IrLaneStorageOperation.CopyScalars,
+				IrLaneStorageOperation.SwapScalars: WasmGcScalarRange.emit(b, plan, operation, read, write);
+			case IrLaneStorageOperation.ClearReferences, IrLaneStorageOperation.CopyReferences,
+				IrLaneStorageOperation.SwapReferences: referenceRange(b, plan, operation);
+			case IrLaneStorageOperation.ReplaceCapacity, IrLaneStorageOperation.NewLike:
+				throw new InternalError('The GC lane storage operation ${IrValueLaneRuntime.storageText(operation)} has its own builder');
 		}
 		b.emit(Return);
 		return b.finish();
@@ -151,9 +158,9 @@ class WasmGcLaneStorage {
 			End]);
 	}
 
-	static function referenceRange(b:WasmFunctionBuilder, plan:WasmGcTypePlan, operation:String):Void {
-		var copy = operation == "copy-references",
-			swap = operation == "swap-references",
+	static function referenceRange(b:WasmFunctionBuilder, plan:WasmGcTypePlan, operation:IrLaneStorageOperation):Void {
+		var copy = operation == IrLaneStorageOperation.CopyReferences,
+			swap = operation == IrLaneStorageOperation.SwapReferences,
 			lane = plan.valueArrayReferenceLaneTypeIndex,
 			laneType:WasmValueType = Ref({nullable: true, heap: Type(lane)}),
 			to = b.local("target-lane", laneType),

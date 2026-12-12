@@ -7,14 +7,44 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.verify.IrVerifier;
 
 /**
+ * A lane storage primitive (`IrValueLaneRuntime.primitives`): the physical addressing and barriers each target implements as a native
+ * under the lane runtime's policy. A native is one when its runtime symbol is the operation's (`storageOperation`).
+ */
+enum abstract IrLaneStorageOperation(Int) to Int {
+	var Length = 0;
+	var Capacity = 1;
+	var HasValidity = 2;
+	var PublishLength = 3;
+	var ReplaceCapacity = 4;
+	var NewLike = 5;
+	var Compatible = 6;
+	var Fail = 7;
+	var ClearScalars = 8;
+	var ClearReferences = 9;
+	var CopyScalars = 10;
+	var CopyReferences = 11;
+	var SwapScalars = 12;
+	var SwapReferences = 13;
+	var ReadValidity = 14;
+	var WriteValidity = 15;
+
+	/** How many operations there are: their values are `0...COUNT`. */
+	public static inline final COUNT = 16;
+}
+
+/**
  * Structural policy for scalar/reference lane arrays. The storage primitives own GC barriers and
  * physical addressing; these functions own bounds, growth, overlap, validity and publication order.
  * The same SSA functions are consumed by Wasm and the native-runtime C generator.
+ *
+ * Each function declares its role (`IrFunctionKind.ValueLaneRuntime`) and each primitive is recognized by its runtime symbol
+ * (`storageOperation`); their names (`name`, `storageName`) are only their linkage.
  */
 @:nullSafety(Strict)
 class IrValueLaneRuntime {
-	public static inline final PREFIX = "$lane-runtime:";
-	public static inline final PRIMITIVE = "$lane-storage:";
+	static inline final PREFIX = "$lane-runtime:";
+	static inline final PRIMITIVE = "$lane-storage:";
+	static inline final STORAGE_SYMBOL = "__lane_storage_";
 	static final array:IrType = Array(Dyn);
 
 	public static function functions(roundSparseCapacity:Bool = true):Array<IrFunction> return [
@@ -23,82 +53,7 @@ class IrValueLaneRuntime {
 		copy(), slice(), concat(), splice(), reverse()
 	];
 
-	public static function primitives():Array<IrNative> {
-		function entry(name:String, arguments:Array<IrType>, result:IrType):IrNative
-			return {
-				name: PRIMITIVE + name,
-				library: "haxeon_runtime",
-				symbol: "__lane_storage_" + name.split("-").join("_"),
-				arguments: arguments,
-				result: result
-			};
-		return [
-			entry("length", [array], I32), entry("capacity", [array], I32), entry("has-validity", [array], Bool),
-			entry("publish-length", [
-				array,
-				I32
-			], Void), entry("replace-capacity", [
-				array,
-				I32,
-				Bool
-			], Void),
-			entry("new-like", [
-				array,
-				I32
-			], array), entry("compatible", [
-				array,
-				array
-			], Bool), entry("fail", [I32], Void),
-			entry("clear-scalars", [
-				array,
-				I32,
-				I32
-			], Void), entry("clear-references", [
-				array,
-				I32,
-				I32
-			], Void),
-			entry("copy-scalars", [
-				array,
-				I32,
-				array,
-				I32,
-				I32
-			], Void), entry("copy-references", [
-				array,
-				I32,
-				array,
-				I32,
-				I32
-			], Void),
-			entry("swap-scalars", [
-				array,
-				I32,
-				I32
-			], Void), entry("swap-references", [
-				array,
-				I32,
-				I32
-			], Void),
-			entry("read-validity", [
-				array,
-				I32
-			], Bool), entry("write-validity", [
-				array,
-				I32,
-				Bool
-			], Void)
-		];
-	}
-
-	public static function program(roundSparseCapacity:Bool = true):IrProgram {
-		var result = new IrProgram(PREFIX + "reserve");
-		result.functions = functions(roundSparseCapacity);
-		result.natives = primitives();
-		IrVerifier.verify(result);
-		return result;
-	}
-
+	/** The words of `role`, as its function's name spells them: `capacity-for`, `remove-at`. */
 	public static function roleName(role:IrValueLaneRole):String
 		return switch role {
 			case CapacityFor: "capacity-for";
@@ -117,15 +72,107 @@ class IrValueLaneRuntime {
 			case Reverse: "reverse";
 		};
 
+	/** The linkage name of the function of `role`. */
+	public static function name(role:IrValueLaneRole):String
+		return PREFIX + roleName(role);
+
+	/** The words of primitive `operation`, as its names spell them: `has-validity`, `copy-scalars`. */
+	public static function storageText(operation:IrLaneStorageOperation):String
+		return switch operation {
+			case IrLaneStorageOperation.Length: "length";
+			case IrLaneStorageOperation.Capacity: "capacity";
+			case IrLaneStorageOperation.HasValidity: "has-validity";
+			case IrLaneStorageOperation.PublishLength: "publish-length";
+			case IrLaneStorageOperation.ReplaceCapacity: "replace-capacity";
+			case IrLaneStorageOperation.NewLike: "new-like";
+			case IrLaneStorageOperation.Compatible: "compatible";
+			case IrLaneStorageOperation.Fail: "fail";
+			case IrLaneStorageOperation.ClearScalars: "clear-scalars";
+			case IrLaneStorageOperation.ClearReferences: "clear-references";
+			case IrLaneStorageOperation.CopyScalars: "copy-scalars";
+			case IrLaneStorageOperation.CopyReferences: "copy-references";
+			case IrLaneStorageOperation.SwapScalars: "swap-scalars";
+			case IrLaneStorageOperation.SwapReferences: "swap-references";
+			case IrLaneStorageOperation.ReadValidity: "read-validity";
+			case IrLaneStorageOperation.WriteValidity: "write-validity";
+		};
+
+	/** The linkage name of primitive `operation`'s native. */
+	public static function storageName(operation:IrLaneStorageOperation):String
+		return PRIMITIVE + storageText(operation);
+
+	/** The runtime symbol of primitive `operation`, which identifies its native (`storageOperation`). */
+	public static function storageSymbol(operation:IrLaneStorageOperation):String
+		return STORAGE_SYMBOL + storageText(operation).split("-").join("_");
+
+	/** The primitive `native` implements, by its runtime symbol, or null when it is none. */
+	public static function storageOperation(native:IrNative):Null<IrLaneStorageOperation> {
+		if (!StringTools.startsWith(native.symbol, STORAGE_SYMBOL))
+			return null;
+		for (index in 0...IrLaneStorageOperation.COUNT) {
+			var operation:IrLaneStorageOperation = cast index;
+			if (native.symbol == storageSymbol(operation))
+				return operation;
+		}
+		return null;
+	}
+
+	/** The arguments and result of primitive `operation`, which the verifier checks its native against. */
+	public static function storageSignature(operation:IrLaneStorageOperation):{arguments:Array<IrType>,
+		result:IrType} return switch operation {
+			case IrLaneStorageOperation.Length, IrLaneStorageOperation.Capacity: {arguments: [array], result: I32};
+			case IrLaneStorageOperation.HasValidity: {arguments: [array], result: Bool};
+			case IrLaneStorageOperation.PublishLength: {arguments: [array, I32], result: Void};
+			case IrLaneStorageOperation.ReplaceCapacity: {arguments: [array, I32, Bool], result: Void};
+			case IrLaneStorageOperation.NewLike: {arguments: [array, I32], result: array};
+			case IrLaneStorageOperation.Compatible: {arguments: [array, array], result: Bool};
+			case IrLaneStorageOperation.Fail: {arguments: [I32], result: Void};
+			case IrLaneStorageOperation.ClearScalars, IrLaneStorageOperation.ClearReferences,
+				IrLaneStorageOperation.SwapScalars,
+				IrLaneStorageOperation.SwapReferences: {arguments: [array, I32, I32], result: Void};
+			case IrLaneStorageOperation.CopyScalars,
+				IrLaneStorageOperation.CopyReferences: {arguments: [array, I32, array, I32, I32], result: Void};
+			case IrLaneStorageOperation.ReadValidity: {arguments: [array, I32], result: Bool};
+			case IrLaneStorageOperation.WriteValidity: {arguments: [array, I32, Bool], result: Void};
+		};
+
+	public static function primitives():Array<IrNative>
+		return [for (index in 0...IrLaneStorageOperation.COUNT) {
+			var operation:IrLaneStorageOperation = cast index, signature = storageSignature(operation);
+			({
+				name: storageName(operation),
+				library: "haxeon_runtime",
+				symbol: storageSymbol(operation),
+				arguments: signature.arguments,
+				result: signature.result
+			}:IrNative);
+		}];
+
+	public static function program(roundSparseCapacity:Bool = true):IrProgram {
+		var result = new IrProgram(name(IrValueLaneRole.Reserve));
+		result.functions = functions(roundSparseCapacity);
+		result.natives = primitives();
+		IrVerifier.verify(result);
+		return result;
+	}
+
 	static function finish(b:IrBuilder, role:IrValueLaneRole, result:IrType):IrFunction
-		return b.finish(PREFIX + roleName(role), result, ValueLaneRuntime(role));
-	static function primitive(b:IrBuilder, name:String, args:Array<IrValue>, result:IrType):IrValue
-		return b.call(PRIMITIVE + name, args, result);
-	static function call(b:IrBuilder, name:String, args:Array<IrValue>, result:IrType = Void):IrValue
-		return b.call(PREFIX + name, args, result);
-	static function length(b:IrBuilder, a:IrValue):IrValue return primitive(b, "length", [a], I32);
-	static function publish(b:IrBuilder, a:IrValue, size:IrValue):Void primitive(b, "publish-length", [a, size], Void);
-	static function newLike(b:IrBuilder, a:IrValue, size:IrValue):IrValue return primitive(b, "new-like", [a, size],
+		return b.finish(name(role), result, ValueLaneRuntime(role));
+	static function primitive(b:IrBuilder, operation:IrLaneStorageOperation, args:Array<IrValue>, result:IrType):IrValue
+		return b.call(storageName(operation), args, result);
+	static function call(b:IrBuilder, role:IrValueLaneRole, args:Array<IrValue>, result:IrType = Void):IrValue
+		return b.call(name(role), args, result);
+	static function length(b:IrBuilder, a:IrValue):IrValue return primitive(b, IrLaneStorageOperation.Length, [a], I32);
+	static function publish(b:IrBuilder, a:IrValue, size:IrValue):Void primitive(b,
+		IrLaneStorageOperation.PublishLength, [
+			a,
+			size
+		], Void);
+	static function newLike(b:IrBuilder, a:IrValue, size:IrValue):IrValue return primitive(b,
+		IrLaneStorageOperation.NewLike, [
+			a,
+			size
+		],
 		array);
 
 	static function guard(b:IrBuilder, valid:IrValue, error:Int):Void {
@@ -133,7 +180,7 @@ class IrValueLaneRuntime {
 		b.branch(valid, yes, no);
 		b.select(no);
 		// The primitive throws the error's message on every target.
-		primitive(b, "fail", [b.constInt(error)], Void);
+		primitive(b, IrLaneStorageOperation.Fail, [b.constInt(error)], Void);
 		b.unreachable();
 		b.select(yes);
 	}
@@ -182,7 +229,7 @@ class IrValueLaneRuntime {
 		var b = new IrBuilder(),
 			a = b.argument("array", array),
 			required = b.argument("capacity", I32),
-			capacity = primitive(b, "capacity", [a], I32),
+			capacity = primitive(b, IrLaneStorageOperation.Capacity, [a], I32),
 			done = b.createBlock(),
 			grow = b.createBlock();
 		b.branch(b.lessEqual(required, capacity), done, grow);
@@ -209,17 +256,17 @@ class IrValueLaneRuntime {
 		b.jump(header);
 		b.select(allocate);
 		b.returnValue(next);
-		return finish(b, CapacityFor, I32);
+		return finish(b, IrValueLaneRole.CapacityFor, I32);
 	}
 
 	static function reserve():IrFunction {
 		var b = new IrBuilder(),
 			a = b.argument("array", array),
 			required = b.argument("capacity", I32),
-			capacity = call(b, "capacity-for", [a, required], I32);
-		primitive(b, "replace-capacity", [a, capacity, b.constBool(false)], Void);
+			capacity = call(b, IrValueLaneRole.CapacityFor, [a, required], I32);
+		primitive(b, IrLaneStorageOperation.ReplaceCapacity, [a, capacity, b.constBool(false)], Void);
 		b.returnValue(b.constVoid());
-		return finish(b, Reserve, Void);
+		return finish(b, IrValueLaneRole.Reserve, Void);
 	}
 
 	/** All conversions and leaf snapshots precede this transaction. No allocation follows its commit. */
@@ -236,30 +283,30 @@ class IrValueLaneRuntime {
 		b.branch(inserting, insertBlock, storeBlock);
 		b.select(insertBlock);
 		guard(b, b.less(size, b.constInt(0x7fffffff)), 2);
-		var next = b.add(size, b.constInt(1)), capacity = call(b, "capacity-for", [a, next], I32);
-		primitive(b, "replace-capacity", [a, capacity, references], Void);
-		var position = call(b, "insert", [a, index], I32), inserted = b.currentBlock().id;
+		var next = b.add(size, b.constInt(1)), capacity = call(b, IrValueLaneRole.CapacityFor, [a, next], I32);
+		primitive(b, IrLaneStorageOperation.ReplaceCapacity, [a, capacity, references], Void);
+		var position = call(b, IrValueLaneRole.Insert, [a, index], I32), inserted = b.currentBlock().id;
 		b.jump(done);
 		// A store stays inside the array (ADR 0031); its capacity may still change, to hold references the lanes lacked.
 		b.select(storeBlock);
 		guard(b, b.lessEqual(b.constInt(0), index), 0);
 		guard(b, b.less(index, size), 0);
-		var storeCapacity = call(b, "capacity-for", [a, size], I32);
-		primitive(b, "replace-capacity", [a, storeCapacity, references], Void);
+		var storeCapacity = call(b, IrValueLaneRole.CapacityFor, [a, size], I32);
+		primitive(b, IrLaneStorageOperation.ReplaceCapacity, [a, storeCapacity, references], Void);
 		var stored = b.currentBlock().id;
 		b.jump(done);
 		b.select(done);
 		b.returnValue(b.phi(I32, [{block: inserted, value: position}, {block: stored, value: index}]));
-		return finish(b, PrepareWrite, I32);
+		return finish(b, IrValueLaneRole.PrepareWrite, I32);
 	}
 
 	static function clearElement():IrFunction {
 		var b = new IrBuilder(), a = b.argument("array", array), index = b.argument("index", I32);
 		guard(b, b.lessEqual(b.constInt(0), index), 0);
 		guard(b, b.less(index, length(b, a)), 0);
-		call(b, "clear-range", [a, index, b.constInt(1)]);
+		call(b, IrValueLaneRole.ClearRange, [a, index, b.constInt(1)]);
 		b.returnValue(b.constVoid());
-		return finish(b, ClearElement, Void);
+		return finish(b, IrValueLaneRole.ClearElement, Void);
 	}
 
 	static function clearRange():IrFunction {
@@ -267,16 +314,16 @@ class IrValueLaneRuntime {
 			a = b.argument("array", array),
 			first = b.argument("first", I32),
 			count = b.argument("count", I32);
-		primitive(b, "clear-scalars", [a, first, count], Void);
-		primitive(b, "clear-references", [a, first, count], Void);
-		when(b, primitive(b, "has-validity", [a], Bool),
-			() -> loop(b, first, b.add(first, count), index -> primitive(b, "write-validity", [
+		primitive(b, IrLaneStorageOperation.ClearScalars, [a, first, count], Void);
+		primitive(b, IrLaneStorageOperation.ClearReferences, [a, first, count], Void);
+		when(b, primitive(b, IrLaneStorageOperation.HasValidity, [a], Bool),
+			() -> loop(b, first, b.add(first, count), index -> primitive(b, IrLaneStorageOperation.WriteValidity, [
 				a,
 				index,
 				b.constBool(false)
 			], Void)));
 		b.returnValue(b.constVoid());
-		return finish(b, ClearRange, Void);
+		return finish(b, IrValueLaneRole.ClearRange, Void);
 	}
 
 	static function move():IrFunction {
@@ -286,18 +333,18 @@ class IrValueLaneRuntime {
 			from = b.argument("source", array),
 			source = b.argument("source-index", I32),
 			count = b.argument("count", I32);
-		primitive(b, "copy-scalars", [to, target, from, source, count], Void);
-		primitive(b, "copy-references", [to, target, from, source, count], Void);
-		when(b, primitive(b, "has-validity", [from], Bool), () -> {
+		primitive(b, IrLaneStorageOperation.CopyScalars, [to, target, from, source, count], Void);
+		primitive(b, IrLaneStorageOperation.CopyReferences, [to, target, from, source, count], Void);
+		when(b, primitive(b, IrLaneStorageOperation.HasValidity, [from], Bool), () -> {
 			var backward = choose(b, b.equal(to, from), () -> b.less(source, target), () -> b.constBool(false));
 			loop(b, b.constInt(0), count, index -> {
 				var offset = choose(b, backward, () -> b.sub(b.sub(count, b.constInt(1)), index), () -> index),
-					valid = primitive(b, "read-validity", [from, b.add(source, offset)], Bool);
-				primitive(b, "write-validity", [to, b.add(target, offset), valid], Void);
+					valid = primitive(b, IrLaneStorageOperation.ReadValidity, [from, b.add(source, offset)], Bool);
+				primitive(b, IrLaneStorageOperation.WriteValidity, [to, b.add(target, offset), valid], Void);
 			});
 		});
 		b.returnValue(b.constVoid());
-		return finish(b, Move, Void);
+		return finish(b, IrValueLaneRole.Move, Void);
 	}
 
 	static function resize():IrFunction {
@@ -306,15 +353,15 @@ class IrValueLaneRuntime {
 		var old = length(b, a), grow = b.createBlock(), shrink = b.createBlock(), done = b.createBlock();
 		b.branch(b.less(old, size), grow, shrink);
 		b.select(grow);
-		call(b, "reserve", [a, size]);
+		call(b, IrValueLaneRole.Reserve, [a, size]);
 		b.jump(done);
 		b.select(shrink);
-		call(b, "clear-range", [a, size, b.sub(old, size)]);
+		call(b, IrValueLaneRole.ClearRange, [a, size, b.sub(old, size)]);
 		b.jump(done);
 		b.select(done);
 		publish(b, a, size);
 		b.returnValue(b.constVoid());
-		return finish(b, Resize, Void);
+		return finish(b, IrValueLaneRole.Resize, Void);
 	}
 
 	static function insert():IrFunction {
@@ -327,12 +374,12 @@ class IrValueLaneRuntime {
 			positive = choose(b, b.less(adjusted, b.constInt(0)), () -> b.constInt(0), () -> adjusted),
 			position = choose(b, b.less(size, positive), () -> size, () -> positive),
 			next = b.add(size, b.constInt(1));
-		call(b, "reserve", [a, next]);
+		call(b, IrValueLaneRole.Reserve, [a, next]);
 		publish(b, a, next);
-		call(b, "move", [a, b.add(position, b.constInt(1)), a, position, b.sub(size, position)]);
-		call(b, "clear-range", [a, position, b.constInt(1)]);
+		call(b, IrValueLaneRole.Move, [a, b.add(position, b.constInt(1)), a, position, b.sub(size, position)]);
+		call(b, IrValueLaneRole.ClearRange, [a, position, b.constInt(1)]);
 		b.returnValue(position);
-		return finish(b, Insert, I32);
+		return finish(b, IrValueLaneRole.Insert, I32);
 	}
 
 	static function removeAt():IrFunction {
@@ -340,17 +387,17 @@ class IrValueLaneRuntime {
 		guard(b, b.lessEqual(b.constInt(0), index), 0);
 		guard(b, b.less(index, size), 0);
 		var next = b.add(index, b.constInt(1));
-		call(b, "move", [a, index, a, next, b.sub(size, next)]);
-		call(b, "resize", [a, b.sub(size, b.constInt(1))]);
+		call(b, IrValueLaneRole.Move, [a, index, a, next, b.sub(size, next)]);
+		call(b, IrValueLaneRole.Resize, [a, b.sub(size, b.constInt(1))]);
 		b.returnValue(b.constVoid());
-		return finish(b, RemoveAt, Void);
+		return finish(b, IrValueLaneRole.RemoveAt, Void);
 	}
 
 	static function copy():IrFunction {
 		var b = new IrBuilder(), a = b.argument("array", array), size = length(b, a), result = newLike(b, a, size);
-		call(b, "move", [result, b.constInt(0), a, b.constInt(0), size]);
+		call(b, IrValueLaneRole.Move, [result, b.constInt(0), a, b.constInt(0), size]);
 		b.returnValue(result);
-		return finish(b, Copy, array);
+		return finish(b, IrValueLaneRole.Copy, array);
 	}
 
 	static function slice():IrFunction {
@@ -369,21 +416,21 @@ class IrValueLaneRuntime {
 			stop = choose(b, b.less(last, first), () -> first, () -> last),
 			count = b.sub(stop, first),
 			result = newLike(b, a, count);
-		call(b, "move", [result, b.constInt(0), a, first, count]);
+		call(b, IrValueLaneRole.Move, [result, b.constInt(0), a, first, count]);
 		b.returnValue(result);
-		return finish(b, Slice, array);
+		return finish(b, IrValueLaneRole.Slice, array);
 	}
 
 	static function concat():IrFunction {
 		var b = new IrBuilder(), a = b.argument("left", array), z = b.argument("right", array);
-		guard(b, primitive(b, "compatible", [a, z], Bool), 3);
+		guard(b, primitive(b, IrLaneStorageOperation.Compatible, [a, z], Bool), 3);
 		var left = length(b, a), right = length(b, z);
 		guard(b, b.lessEqual(right, b.sub(b.constInt(0x7fffffff), left)), 2);
 		var result = newLike(b, a, b.add(left, right));
-		call(b, "move", [result, b.constInt(0), a, b.constInt(0), left]);
-		call(b, "move", [result, left, z, b.constInt(0), right]);
+		call(b, IrValueLaneRole.Move, [result, b.constInt(0), a, b.constInt(0), left]);
+		call(b, IrValueLaneRole.Move, [result, left, z, b.constInt(0), right]);
 		b.returnValue(result);
-		return finish(b, Concat, array);
+		return finish(b, IrValueLaneRole.Concat, array);
 	}
 
 	static function splice():IrFunction {
@@ -407,11 +454,11 @@ class IrValueLaneRuntime {
 			count = choose(b, b.less(available, requested), () -> available, () -> requested),
 			result = newLike(b, a, count),
 			next = b.add(position, count);
-		call(b, "move", [result, b.constInt(0), a, position, count]);
-		call(b, "move", [a, position, a, next, b.sub(size, next)]);
-		call(b, "resize", [a, b.sub(size, count)]);
+		call(b, IrValueLaneRole.Move, [result, b.constInt(0), a, position, count]);
+		call(b, IrValueLaneRole.Move, [a, position, a, next, b.sub(size, next)]);
+		call(b, IrValueLaneRole.Resize, [a, b.sub(size, count)]);
 		b.returnValue(result);
-		return finish(b, Splice, array);
+		return finish(b, IrValueLaneRole.Splice, array);
 	}
 
 	static function reverse():IrFunction {
@@ -422,19 +469,19 @@ class IrValueLaneRuntime {
 			withBitmap = b.createBlock(),
 			withoutBitmap = b.createBlock(),
 			done = b.createBlock();
-		b.branch(primitive(b, "has-validity", [a], Bool), withBitmap, withoutBitmap);
+		b.branch(primitive(b, IrLaneStorageOperation.HasValidity, [a], Bool), withBitmap, withoutBitmap);
 		function swaps(validity:Bool):Void loop(b, b.constInt(0), end, left -> {
 			var right = b.sub(b.sub(size, b.constInt(1)), left);
 			if (validity) {
-				var l = primitive(b, "read-validity", [a, left], Bool),
-					r = primitive(b, "read-validity", [a, right], Bool);
-				primitive(b, "swap-scalars", [a, left, right], Void);
-				primitive(b, "swap-references", [a, left, right], Void);
-				primitive(b, "write-validity", [a, left, r], Void);
-				primitive(b, "write-validity", [a, right, l], Void);
+				var l = primitive(b, IrLaneStorageOperation.ReadValidity, [a, left], Bool),
+					r = primitive(b, IrLaneStorageOperation.ReadValidity, [a, right], Bool);
+				primitive(b, IrLaneStorageOperation.SwapScalars, [a, left, right], Void);
+				primitive(b, IrLaneStorageOperation.SwapReferences, [a, left, right], Void);
+				primitive(b, IrLaneStorageOperation.WriteValidity, [a, left, r], Void);
+				primitive(b, IrLaneStorageOperation.WriteValidity, [a, right, l], Void);
 			} else {
-				primitive(b, "swap-scalars", [a, left, right], Void);
-				primitive(b, "swap-references", [a, left, right], Void);
+				primitive(b, IrLaneStorageOperation.SwapScalars, [a, left, right], Void);
+				primitive(b, IrLaneStorageOperation.SwapReferences, [a, left, right], Void);
 			}
 		});
 		b.select(withBitmap);
@@ -445,6 +492,6 @@ class IrValueLaneRuntime {
 		b.jump(done);
 		b.select(done);
 		b.returnValue(b.constVoid());
-		return finish(b, Reverse, Void);
+		return finish(b, IrValueLaneRole.Reverse, Void);
 	}
 }

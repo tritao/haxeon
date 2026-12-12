@@ -4,7 +4,6 @@ import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.enums.IrArrayRuntimeNatives;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import sys.thread.Mutex;
@@ -50,6 +49,9 @@ final class IrSymbol {
 	/** Symbol is `__string_equal`. */
 	public static inline final FLAG_STRING_EQUAL = 1024;
 
+	/** The bits of `flags` above the `FLAG_*` ones hold the symbol's intrinsic (`intrinsic`). */
+	static inline final INTRINSIC_SHIFT = 16;
+
 	static inline final CHUNK_BITS = 12;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
 	static inline final CHUNK_MASK = CHUNK_SIZE - 1;
@@ -70,7 +72,10 @@ final class IrSymbol {
 	public final id:Int;
 	public final name:String;
 
-	/** Precomputed `FLAG_*` bitmask for well-known runtime/compiler symbols, computed once on creation. */
+	/**
+	 * Precomputed `FLAG_*` bitmask for well-known runtime/compiler symbols, computed once on creation, and above it the intrinsic the
+	 * symbol names (`intrinsic`).
+	 */
 	public final flags:Int;
 
 	/** The dense number of this name among the names of functions (`functionKey`); -1 before one is given. */
@@ -94,10 +99,13 @@ final class IrSymbol {
 			return 0;
 		var first = StringTools.fastCodeAt(name, 0);
 		if (first == 36) {
-			if (name == IrReceiverCheck.NAME)
-				return FLAG_RECEIVER_CHECK;
-			if (name == IrReferenceIdentity.NAME)
-				return FLAG_REFERENCE_IDENTITY;
+			var intrinsic = IrIntrinsic.of(name);
+			if (intrinsic == IrIntrinsic.ReceiverCheck)
+				return FLAG_RECEIVER_CHECK | (intrinsic << INTRINSIC_SHIFT);
+			if (intrinsic == IrIntrinsic.ReferenceIdentity)
+				return FLAG_REFERENCE_IDENTITY | (intrinsic << INTRINSIC_SHIFT);
+			if (intrinsic != IrIntrinsic.NotIntrinsic)
+				return intrinsic << INTRINSIC_SHIFT;
 			if (StringTools.startsWith(name, IrEnumDynamicDispatch.BOX_PREFIX))
 				return FLAG_ENUM_DYNAMIC_BOX;
 			if (StringTools.startsWith(name, IrEnumDynamicDispatch.VIEW_PREFIX))
@@ -155,6 +163,10 @@ final class IrSymbol {
 	/** Underlying process-wide `SymbolId` (`id == symbolId().toInt()`). */
 	public inline function symbolId():SymbolId
 		return SymbolId.fromInt(id);
+
+	/** The intrinsic this symbol names (`IrIntrinsic`), or `NotIntrinsic`: a call switches on it, not on the name. */
+	public inline function intrinsic():IrIntrinsic
+		return cast(flags >>> INTRINSIC_SHIFT);
 
 	/** Whether all bits in `mask` are set on this symbol. */
 	public inline function hasFlag(mask:Int):Bool

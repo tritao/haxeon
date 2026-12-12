@@ -2671,7 +2671,8 @@ class HlLower {
 						case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.ExactTypeTest:
 							fusedCondition = condition;
 						case IrOpcode.Call if (body.operandCount(last) == 2
-							&& isPointerTest(HlLoweringDecisions.classifyCall(body.symbol(last).name))):
+							&& isPointerTest(HlLoweringDecisions.classifyCall(body.symbol(last).name,
+							body.symbol(last).intrinsic()))):
 							fusedCondition = condition;
 						default:
 					}
@@ -3482,7 +3483,7 @@ class HlLower {
 		var body = requireBody();
 		var functionSym = body.symbol(row),
 			functionName = functionSym.name,
-			kind = HlLoweringDecisions.classifyCall(functionName);
+			kind = HlLoweringDecisions.classifyCall(functionName, functionSym.intrinsic());
 		if ((output:Int) == fusedCondition) {
 			switch kind {
 				case ReferenceIdentity:
@@ -3603,10 +3604,11 @@ class HlLower {
 				instructions.emit(HlOp.Call1, result, requireFunction(functionName), value);
 				instructions.emit(HlOp.Label, done);
 			case WordBits:
-				if (body.operandCount(row) != 1 || !compiler.ir.passes.scalars.IrScalarWordBits.valid(functionName,
+				if (body.operandCount(row) != 1
+					|| !compiler.ir.passes.scalars.IrScalarWordBits.valid(functionSym.intrinsic(),
 					body.valueType(body.operand(row, 0)), body.valueType(output)))
 					throw new InternalError("Invalid scalar word transport signature");
-				var scalar = functionName == compiler.ir.passes.scalars.IrScalarWordBits.PACK
+				var scalar = functionSym.intrinsic() == compiler.ir.model.IrIntrinsic.ScalarWordPack
 					? body.valueType(body.operand(row, 0)) : body.valueType(output);
 				if (compiler.ir.verify.IrVerifier.sameType(scalar, IrType.Abstract("native_callback")))
 					throw new InternalError("HashLink callbacks belong in the reference lane");

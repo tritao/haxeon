@@ -15,6 +15,7 @@ import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrIntrinsic;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
@@ -517,6 +518,15 @@ class WasmGcModuleBuilder {
 		}
 	}
 
+	/** Whether the Wasm GC lowering carries out `intrinsic` itself: the checks and the word and lane transports, not frame storage. */
+	static function isGcIntrinsic(intrinsic:IrIntrinsic):Bool
+		return switch intrinsic {
+			case IrIntrinsic.ReceiverCheck, IrIntrinsic.ReferenceIdentity, IrIntrinsic.ScalarWordPack,
+				IrIntrinsic.ScalarWordUnpack,
+				IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: true;
+			default: false;
+		};
+
 	/** Whether the Wasm GC lowering handles row `row` of `body`. */
 	static function supportedRow(program:IrProgram, body:IrBody, row:Int, declaredFunctions:Map<String, Bool>,
 			declaredCNatives:Map<String, Bool>):Bool
@@ -546,11 +556,7 @@ class WasmGcModuleBuilder {
 			case IrOpcode.Call:
 				var name = body.symbol(row).name;
 				name == WasmScalarAbi.RETURN_MARKER || name == WasmScalarAbi.RETHROW_MARKER
-					|| name == compiler.ir.names.IrReceiverCheck.NAME
-					|| name == compiler.ir.names.IrReferenceIdentity.NAME
-					|| compiler.ir.passes.scalars.IrScalarWordBits.matches(name)
-					|| name == compiler.ir.passes.values.IrValueLaneReference.PACK
-					|| name == compiler.ir.passes.values.IrValueLaneReference.UNPACK || declaredFunctions.exists(name)
+					|| isGcIntrinsic(body.symbol(row).intrinsic()) || declaredFunctions.exists(name)
 					|| isSupportedGcNative(program, name);
 			case IrOpcode.CNativeCall:
 				declaredCNatives.exists(body.symbol(row).name);

@@ -1797,7 +1797,8 @@ class WasmFunctionLower {
 						return;
 					}
 				}
-				if (name.name == compiler.ir.names.IrReferenceIdentity.NAME) {
+				var intrinsic = name.intrinsic();
+				if (intrinsic == compiler.ir.model.IrIntrinsic.ReferenceIdentity) {
 					emit(body, model.referenceIdentity([for (argument in arguments) requiredLocal(values, argument.id)],
 						requiredLocal(values, output.id)));
 					return;
@@ -1817,12 +1818,13 @@ class WasmFunctionLower {
 						model.objectClassId(requiredLocal(values, arguments[0].id), requiredLocal(values, output.id)));
 					return;
 				}
-				if (name.name == compiler.ir.names.IrReceiverCheck.NAME) {
+				if (intrinsic == compiler.ir.model.IrIntrinsic.ReceiverCheck) {
 					if (!knownNonNull) emit(body, nullAccessCheck(arguments[0], values));
 					return;
 				}
-				if (compiler.ir.passes.scalars.IrScalarWordBits.matches(name.name)) {
-					if (arguments.length != 1 || !compiler.ir.passes.scalars.IrScalarWordBits.valid(name.name,
+				if (intrinsic == compiler.ir.model.IrIntrinsic.ScalarWordPack
+					|| intrinsic == compiler.ir.model.IrIntrinsic.ScalarWordUnpack) {
+					if (arguments.length != 1 || !compiler.ir.passes.scalars.IrScalarWordBits.valid(intrinsic,
 						arguments[0].type, output.type))
 						throw new InternalError("Invalid scalar word transport signature");
 					body.push(LocalGet(requiredLocal(values, arguments[0].id)));
@@ -1836,17 +1838,16 @@ class WasmFunctionLower {
 							true;
 						default:
 							false;
-					}))) body.push(name.name == compiler.ir.passes.scalars.IrScalarWordBits.PACK
+					}))) body.push(intrinsic == compiler.ir.model.IrIntrinsic.ScalarWordPack
 						? I64ExtendI32U : I32WrapI64);
 					body.push(LocalSet(requiredLocal(values, output.id)));
 					return;
 				}
-				if (name.name == compiler.ir.passes.values.IrValueLaneReference.PACK
-					|| name.name == compiler.ir.passes.values.IrValueLaneReference.UNPACK) {
+				if (intrinsic == compiler.ir.model.IrIntrinsic.LaneReferencePack
+					|| intrinsic == compiler.ir.model.IrIntrinsic.LaneReferenceUnpack) {
+					var unpack = intrinsic == compiler.ir.model.IrIntrinsic.LaneReferenceUnpack;
 					body.push(LocalGet(requiredLocal(values, arguments[0].id)));
-					emit(body, model.referenceLane(name.name == compiler.ir.passes.values.IrValueLaneReference.PACK
-						? arguments[0].type : output.type,
-						name.name == compiler.ir.passes.values.IrValueLaneReference.UNPACK));
+					emit(body, model.referenceLane(unpack ? output.type : arguments[0].type, unpack));
 					body.push(LocalSet(requiredLocal(values, output.id)));
 					return;
 				}

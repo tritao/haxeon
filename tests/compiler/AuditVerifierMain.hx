@@ -6,12 +6,18 @@ import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrIntrinsic;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
+import compiler.ir.passes.scalars.IrScalarWordBits;
+import compiler.ir.passes.values.IrValueLaneReference;
+import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.ir.verify.IrVerifier;
 
 class AuditVerifierMain {
@@ -330,6 +336,150 @@ class AuditVerifierMain {
 				+ malformed.expected);
 	}
 
+	/**
+	 * The lane runtime's declarations: its program verifies, each function declares a distinct role and each primitive is found by its
+	 * runtime symbol, and a primitive whose signature does not fit its operation is rejected.
+	 */
+	static function verifyLaneRuntimeDeclarations():Void {
+		var runtime = IrValueLaneRuntime.program(), declared:Map<String, Bool> = [];
+		for (fn in runtime.functions)
+			switch fn.kind {
+				case ValueLaneRuntime(role):
+					var text = IrValueLaneRuntime.roleName(role);
+					if (declared.exists(text) || fn.name != IrValueLaneRuntime.name(role))
+						throw 'Lane runtime function ${fn.name} does not declare its own role';
+					declared.set(text, true);
+				default: throw 'Lane runtime function ${fn.name} declares no role';
+			}
+		for (role in [
+			CapacityFor, Reserve, PrepareWrite, ClearElement, ClearRange, Move, Resize, Insert, RemoveAt, Copy, Slice,
+			Concat,
+			Splice, Reverse
+		])
+			if (!declared.exists(IrValueLaneRuntime.roleName(role)))
+				throw 'The lane runtime makes no function of role $role';
+		for (native in runtime.natives) {
+			var operation = IrValueLaneRuntime.storageOperation(native);
+			if (operation == null || native.name != IrValueLaneRuntime.storageName(operation))
+				throw 'Lane storage primitive ${native.name} is not found by its runtime symbol';
+		}
+		if (IrValueLaneRuntime.storageOperation({
+			name: IrValueLaneRuntime.storageName(IrLaneStorageOperation.Length),
+			library: "haxeon_runtime",
+			symbol: "__lane_storage_lengths",
+			arguments: [Array(Dyn)],
+			result: I32
+		}) != null)
+			throw "A lane storage primitive was found by a symbol that only starts like one";
+		function program(natives:Array<IrNative>):IrProgram {
+			var made = new IrProgram("main"), main = new IrBuilder();
+			main.returnValue(main.constInt(0));
+			made.functions.push(main.finish("main", I32, Ordinary));
+			made.natives = natives;
+			return made;
+		}
+		function primitive(operation:IrLaneStorageOperation, arguments:Array<IrType>, result:IrType):IrNative
+			return {
+				name: IrValueLaneRuntime.storageName(operation),
+				library: "haxeon_runtime",
+				symbol: IrValueLaneRuntime.storageSymbol(operation),
+				arguments: arguments,
+				result: result
+			};
+		IrVerifier.verify(program([primitive(IrLaneStorageOperation.ReadValidity, [Array(Dyn), I32], Bool)]));
+		for (malformed in [
+			primitive(IrLaneStorageOperation.Length, [Array(Dyn)], Bool),
+			primitive(IrLaneStorageOperation.ReadValidity, [Array(Dyn)], Bool),
+			primitive(IrLaneStorageOperation.CopyScalars, [Array(Dyn), I32, Array(Dyn), I32], Void)
+		])
+			rejected(program([malformed]),
+				'Invalid lane storage primitive "${malformed.name}": its signature does not fit its operation');
+	}
+
+	/**
+	 * The intrinsics (`IrIntrinsic`): each linkage name declares its intrinsic and no other name does, a call of each at its signature
+	 * verifies, and a call that does not fit its intrinsic's signature is rejected.
+	 */
+	static function verifyIntrinsicDeclarations():Void {
+		for (expected in [
+			{name: IrReceiverCheck.NAME, intrinsic: IrIntrinsic.ReceiverCheck},
+			{name: IrReferenceIdentity.NAME, intrinsic: IrIntrinsic.ReferenceIdentity},
+			{name: IrScalarWordBits.PACK, intrinsic: IrIntrinsic.ScalarWordPack},
+			{name: IrScalarWordBits.UNPACK, intrinsic: IrIntrinsic.ScalarWordUnpack},
+			{name: IrValueLaneReference.PACK, intrinsic: IrIntrinsic.LaneReferencePack},
+			{name: IrValueLaneReference.UNPACK, intrinsic: IrIntrinsic.LaneReferenceUnpack},
+			{name: IrHlFrameStorage.RESULT_AREA, intrinsic: IrIntrinsic.ResultArea},
+			{name: IrHlFrameStorage.AREA_STORE, intrinsic: IrIntrinsic.AreaStore},
+			{name: IrHlFrameStorage.AREA_LOAD, intrinsic: IrIntrinsic.AreaLoad},
+			{name: IrHlFrameStorage.FRAME_BYTES, intrinsic: IrIntrinsic.FrameBytes},
+			{name: "$word:scalar-pack-wide", intrinsic: IrIntrinsic.NotIntrinsic},
+			{name: "$lane:reference-other", intrinsic: IrIntrinsic.NotIntrinsic},
+			{name: "$hl:result-areas", intrinsic: IrIntrinsic.NotIntrinsic}
+		])
+			if (IrSymbol.of(expected.name).intrinsic() != expected.intrinsic)
+				throw 'The symbol ${expected.name} does not declare its intrinsic';
+		var reference:IrType = Obj("Reference");
+		function program(build:IrBuilder->Void):IrProgram {
+			var made = new IrProgram("main"), builder = new IrBuilder();
+			made.objects.push({
+				name: "Reference",
+				isValue: false,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: []
+			});
+			build(builder);
+			builder.returnValue(builder.constInt(0));
+			made.functions.push(builder.finish("main", I32, Ordinary));
+			return made;
+		}
+		IrVerifier.verify(program(builder -> {
+			var value = builder.argument("value", reference), pointer = builder.argument("pointer", RawPtr);
+			builder.call(IrReceiverCheck.NAME, [value], Void);
+			builder.call(IrReferenceIdentity.NAME, [value, value], Bool);
+			var word = builder.call(IrScalarWordBits.PACK, [pointer], I64);
+			builder.call(IrScalarWordBits.UNPACK, [word], RawPtr);
+			var carrier = builder.call(IrValueLaneReference.PACK, [value], IrValueLaneReference.type());
+			builder.call(IrValueLaneReference.UNPACK, [carrier], reference);
+			var size = builder.constInt(IrHlFrameStorage.SLOT_BYTES),
+				area = builder.call(IrHlFrameStorage.RESULT_AREA, [size], IrHlFrameStorage.AREA),
+				offset = builder.constInt(0);
+			builder.call(IrHlFrameStorage.AREA_STORE, [area, offset, builder.constInt(42)], Void);
+			builder.call(IrHlFrameStorage.AREA_LOAD, [area, offset], I32);
+			builder.call(IrHlFrameStorage.FRAME_BYTES, [size], RawPtr);
+		}));
+		for (malformed in [{build: (builder: IrBuilder) -> {
+			builder.call(IrScalarWordBits.PACK, [builder.constInt(1)], I32);
+		},
+			expected: "Invalid scalar word transport signature"},
+			{build: (builder: IrBuilder) -> {
+			builder.call(IrScalarWordBits.UNPACK, [builder.argument("word", I64)], I64);
+		},
+			expected: "Invalid scalar word transport signature"},
+			{build: (builder: IrBuilder) -> {
+			builder.call(IrValueLaneReference.PACK, [builder.constInt(1)], IrValueLaneReference.type());
+		},
+			expected: "Invalid lane reference cast"},
+			{build: (builder: IrBuilder) -> {
+			builder.call(IrReferenceIdentity.NAME, [builder.constInt(1), builder.constInt(2)], Bool);
+		},
+			expected: "Reference identity requires class or interface references"},
+			{build: (builder: IrBuilder) -> {
+			builder.call(IrReceiverCheck.NAME, [builder.constInt(1)], Void);
+		},
+			expected: "Invalid receiver check"},
+			{build: (builder: IrBuilder) -> {
+			builder.call(IrHlFrameStorage.AREA_LOAD, [builder.constInt(8), builder.constInt(0)], I32);
+		},
+			expected: "Invalid result area intrinsic type"},
+			{build: (builder: IrBuilder) -> {
+			builder.call(IrHlFrameStorage.FRAME_BYTES, [builder.constInt(8)], I32);
+		},
+			expected: "Invalid frame bytes intrinsic"}])
+			rejected(program(malformed.build), malformed.expected);
+	}
+
 	static function rejected(program:IrProgram, expected:String):Void {
 		try {
 			IrVerifier.verify(program);
@@ -454,6 +604,8 @@ class AuditVerifierMain {
 		verifyScalarClosureDeclarations();
 		verifyValueArrayDeclarations();
 		verifyValueLaneRuntimeDeclarations();
+		verifyLaneRuntimeDeclarations();
+		verifyIntrinsicDeclarations();
 		var boxBuilder = new IrBuilder(),
 			invalidInput = boxBuilder.argument("value", I32);
 		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));

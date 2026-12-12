@@ -255,7 +255,9 @@ class IrStateEqualityMain {
 			EnumEquality(false),
 			EnumDynamicUnbox(Enum("Example")),
 			EnumTagAdapter(EnumTag("Example"), true),
-			EnumTagAdapter(EnumTag("Example"), false)
+			EnumTagAdapter(EnumTag("Example"), false),
+			ValueLaneRuntime(IrValueLaneRole.CapacityFor),
+			ValueLaneRuntime(IrValueLaneRole.Reverse)
 		]) {
 			var withKind = body.copyAs(body.name, kind);
 			if (!IrFunctionStateEquality.same(withKind, IrBodyCodec.decode(IrBodyCodec.encode(withKind))))

@@ -4,11 +4,8 @@ import compiler.runtime.RuntimeType;
 
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrIntrinsic;
 import compiler.ir.model.IrOpcode;
-import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
-import compiler.ir.passes.scalars.IrHlFrameStorage;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 
 /** One operation on a path from a root that creates, or may create, a heap object. */
 typedef AllocationFinding = {
@@ -91,12 +88,6 @@ class IrAllocationReport {
 
 	/** How a runtime native relates to the heap, or null when it never allocates. */
 	public static function classifyNative(name:String):Null<{kind:String, what:String}> {
-		if (IrScalarWordBits.matches(name) || name == IrHlFrameStorage.RESULT_AREA
-			|| name == IrHlFrameStorage.FRAME_BYTES
-			|| name == IrHlFrameStorage.AREA_STORE
-			|| name == IrHlFrameStorage.AREA_LOAD
-			|| name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME)
-			return null;
 		if (!StringTools.startsWith(name, "__"))
 			return {kind: Unknown, what: "unresolved call " + name};
 		var body = name.substr(2);
@@ -302,7 +293,8 @@ private class Walker {
 							var functionName = body.symbol(row).name;
 							if (byName.exists(functionName))
 								reach(functionName);
-							else {
+							else if (body.symbol(row).intrinsic() == IrIntrinsic.NotIntrinsic) {
+								// A native: an intrinsic never allocates (a result area and frame bytes are in the frame).
 								var native = IrAllocationReport.classifyNative(functionName);
 								if (native != null)
 									found(row, native.kind, native.what);

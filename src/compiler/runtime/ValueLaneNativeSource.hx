@@ -14,19 +14,36 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
  */
 class ValueLaneNativeSource {
 	public static function generate(roundSparseCapacity:Bool = true):String {
-		var functions = IrValueLaneRuntime.program(roundSparseCapacity).functions, out = new StringBuf();
+		var program = IrValueLaneRuntime.program(roundSparseCapacity),
+			out = new StringBuf(),
+			names:Map<String, String> = [];
+		// The C name of each callee, by what it declares: a policy function its role, a primitive its runtime symbol.
+		for (fn in program.functions)
+			names.set(fn.name, switch fn.kind {
+				case ValueLaneRuntime(role): "realtime_lane_" + cName(IrValueLaneRuntime.roleName(role));
+				default: throw new InternalError('Unexpected lane runtime function: ${fn.name}');
+			});
+		for (native in program.natives) {
+			var operation = IrValueLaneRuntime.storageOperation(native);
+			if (operation == null)
+				throw new InternalError('Unexpected lane runtime native: ${native.name}');
+			names.set(native.name, "realtime_lane_storage_" + cName(IrValueLaneRuntime.storageText(operation)));
+		}
 		out.add("/* Generated from compiler.ir.passes.values.IrValueLaneRuntime. Do not edit. */\n");
-		for (fn in functions) out.add(signature(fn) + ";\n");
-		for (fn in functions) emitFunction(out, fn);
+		for (fn in program.functions) out.add(signature(fn, names) + ";\n");
+		for (fn in program.functions) emitFunction(out, fn, names);
 		return out.toString();
 	}
 
-	static function name(value:String):String {
-		if (StringTools.startsWith(value, IrValueLaneRuntime.PREFIX))
-			return "realtime_lane_" + value.substr(IrValueLaneRuntime.PREFIX.length).split("-").join("_");
-		if (StringTools.startsWith(value, IrValueLaneRuntime.PRIMITIVE))
-			return "realtime_lane_storage_" + value.substr(IrValueLaneRuntime.PRIMITIVE.length).split("-").join("_");
-		throw new InternalError('Unexpected lane runtime callee: $value');
+	static function cName(text:String):String
+		return text.split("-").join("_");
+
+	/** The C name of `value`, a lane runtime function or primitive, among `names`. */
+	static function name(names:Map<String, String>, value:String):String {
+		var found = names.get(value);
+		if (found == null)
+			throw new InternalError('Unexpected lane runtime callee: $value');
+		return found;
 	}
 
 	static function type(value:IrType):String return switch value {
@@ -39,12 +56,12 @@ class ValueLaneNativeSource {
 	};
 	static function variable(value:IrValue):String return 'v${value.id}';
 	static function declaration(value:IrValue):String return type(value.type) + " " + variable(value);
-	static function signature(fn:IrFunction):String
-		return 'static ${type(fn.result)} ${name(fn.name)}('
+	static function signature(fn:IrFunction, names:Map<String, String>):String
+		return 'static ${type(fn.result)} ${name(names, fn.name)}('
 			+ (fn.arguments.length == 0 ? "void" : [for (arg in fn.arguments) declaration(arg)].join(", ")) + ")";
 
-	static function emitFunction(out:StringBuf, fn:IrFunction):Void {
-		out.add("\n" + signature(fn) + " {\n");
+	static function emitFunction(out:StringBuf, fn:IrFunction, names:Map<String, String>):Void {
+		out.add("\n" + signature(fn, names) + " {\n");
 		var body = fn.encodedBody();
 		inline function variableOf(value:IrValueId):String
 			return 'v$value';
@@ -97,7 +114,7 @@ class ValueLaneNativeSource {
 					case IrOpcode.LessEqual: '${operand(0)} <= ${operand(1)}';
 					case IrOpcode.Equal: '${operand(0)} == ${operand(1)}';
 					case IrOpcode.Call:
-						name(body.symbol(row).name) + "("
+						name(names, body.symbol(row).name) + "("
 							+ [for (index in 0...body.operandCount(row)) operand(index)].join(", ") + ")";
 					default: throw new InternalError('Unsupported lane runtime C instruction: ${body.opcode(row).name()}');
 				};

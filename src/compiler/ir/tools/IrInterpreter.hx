@@ -8,17 +8,14 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrInstructions;
+import compiler.ir.model.IrIntrinsic;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
-import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.objects.IrStructureAccess;
-import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
-import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.text.IrText;
 import compiler.ir.verify.IrVerifier;
 import compiler.runtime.RuntimeType;
@@ -370,38 +367,40 @@ class IrInterpreter {
 			return value(values, body.operand(row, index));
 		inline function inputType(index:Int):IrType
 			return body.valueType(body.operand(row, index));
-		if (name == IrHlFrameStorage.RESULT_AREA)
-			return new Map<Int, Dynamic>();
-		if (name == IrHlFrameStorage.AREA_STORE) {
-			var area:Map<Int, Dynamic> = cast input(0);
-			area.set(input(1), input(2));
-			return null;
+		var intrinsic = body.symbol(row).intrinsic();
+		switch intrinsic {
+			case IrIntrinsic.ResultArea:
+				return new Map<Int, Dynamic>();
+			case IrIntrinsic.AreaStore:
+				var area:Map<Int, Dynamic> = cast input(0);
+				area.set(input(1), input(2));
+				return null;
+			case IrIntrinsic.AreaLoad:
+				var area:Map<Int, Dynamic> = cast input(0);
+				return area.get(input(1));
+			case IrIntrinsic.ReferenceIdentity:
+				return input(0) == input(1);
+			case IrIntrinsic.ReceiverCheck:
+				switch inputType(0) {
+					case EnumTag(_):
+						var tag:Int = input(0);
+						if (tag == 0)
+							throw "Null access";
+					default:
+						if (input(0) == null)
+							throw "Null access";
+				}
+				return null;
+			case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack
+				if (count == 1 && IrScalarWordBits.valid(intrinsic, inputType(0), outType)):
+				return switch [inputType(0), outType] {
+					case [EnumTag(_), I32] | [I32, EnumTag(_)]: input(0);
+					default: throw "IR interpreter cannot execute native scalar word transport";
+				};
+			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack:
+				return input(0);
+			default:
 		}
-		if (name == IrHlFrameStorage.AREA_LOAD) {
-			var area:Map<Int, Dynamic> = cast input(0);
-			return area.get(input(1));
-		}
-		if (name == IrReferenceIdentity.NAME)
-			return input(0) == input(1);
-		if (name == IrReceiverCheck.NAME) {
-			switch inputType(0) {
-				case EnumTag(_):
-					var tag:Int = input(0);
-					if (tag == 0)
-						throw "Null access";
-				default:
-					if (input(0) == null)
-						throw "Null access";
-			}
-			return null;
-		}
-		if (IrScalarWordBits.matches(name) && count == 1 && IrScalarWordBits.valid(name, inputType(0), outType))
-			return switch [inputType(0), outType] {
-				case [EnumTag(_), I32] | [I32, EnumTag(_)]: input(0);
-				default: throw "IR interpreter cannot execute native scalar word transport";
-			};
-		if (name == IrValueLaneReference.PACK || name == IrValueLaneReference.UNPACK)
-			return input(0);
 		if (name == IrArrayFactory.NAME) {
 			var element = switch outType {
 				case Array(element): element;

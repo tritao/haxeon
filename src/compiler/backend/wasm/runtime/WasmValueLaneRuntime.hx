@@ -10,7 +10,7 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
 class WasmValueLaneRuntime {
 	/** A type descriptor alone does not make lane operations reachable. */
 	public static function isLinked(functions:Map<String, Int>):Bool
-		return functions.exists(IrValueLaneRuntime.PREFIX + "prepare-write");
+		return functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.PrepareWrite));
 
 	public static function attach(program:IrProgram, reachable:Map<String, Bool>, used:Map<String, Bool>):Void {
 		var needed = false;
@@ -27,25 +27,25 @@ class WasmValueLaneRuntime {
 		for (native in policy.natives) used.set(native.name, true);
 	}
 
-	public static function operation(symbol:String):Null<String> return switch symbol {
-		case "__value_array_prepare_write": "prepare-write";
-		case "__value_array_clear": "clear-element";
-		case "__value_array_resize": "resize";
-		case "__value_array_insert_empty": "insert";
-		case "__value_array_remove_at": "remove-at";
-		case "__value_array_reverse": "reverse";
-		case "__value_array_copy": "copy";
-		case "__value_array_slice": "slice";
-		case "__value_array_concat": "concat";
-		case "__value_array_splice": "splice";
+	/** The lane runtime role a value array native carries out on lane storage, by its runtime symbol, or null. */
+	public static function operation(symbol:String):Null<IrValueLaneRole> return switch symbol {
+		case "__value_array_prepare_write": IrValueLaneRole.PrepareWrite;
+		case "__value_array_clear": IrValueLaneRole.ClearElement;
+		case "__value_array_resize": IrValueLaneRole.Resize;
+		case "__value_array_insert_empty": IrValueLaneRole.Insert;
+		case "__value_array_remove_at": IrValueLaneRole.RemoveAt;
+		case "__value_array_reverse": IrValueLaneRole.Reverse;
+		case "__value_array_copy": IrValueLaneRole.Copy;
+		case "__value_array_slice": IrValueLaneRole.Slice;
+		case "__value_array_concat": IrValueLaneRole.Concat;
+		case "__value_array_splice": IrValueLaneRole.Splice;
 		default: null;
 	};
 
 	public static function bind(functions:Map<String, Int>, native:IrNative):Bool {
-		var name = operation(native.symbol);
-		if (name == null) return false;
-		functions.set(native.name,
-			WasmModuleSupport.requiredFunctionIndex(functions, IrValueLaneRuntime.PREFIX + name));
+		var lane = operation(native.symbol);
+		if (lane == null) return false;
+		functions.set(native.name, WasmModuleSupport.requiredFunctionIndex(functions, IrValueLaneRuntime.name(lane)));
 		return true;
 	}
 }

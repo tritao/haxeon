@@ -358,6 +358,19 @@ Design debt and levers left once the peak work lands:
        exact signature (`AuditVerifierMain` rejects malformed ones). IR body
        codec 11, canonical IR 31, query store 38. Output is byte-identical.
        Left: `$lane-storage:` primitives, `$hl`, `$wasm`.
+     - Done: `$word`, `$lane`, `$lane-storage` and the `$hl` frame
+       storage, with the receiver and reference checks. The calls no
+       function implements are intrinsics (`IrIntrinsic`, classified once
+       per symbol): the verifier, HashLink and HL/C lowering, Wasm lowering,
+       the interpreter and the reports switch on it, and `--verify-ir`
+       checks each one's signature. Each lane storage native is found by its
+       runtime symbol (`IrLaneStorageOperation`) and the verifier checks its
+       signature; the Wasm storage builders and the native C generator read
+       it and each policy function's `ValueLaneRuntime(role)` instead of
+       names (`AuditVerifierMain` rejects malformed ones). Persisted formats
+       unchanged. Output is byte-identical. Left: the four
+       `readsValueArray` lists (one in `IrLicm`) still match the word
+       transports by name; `$wasm`.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar

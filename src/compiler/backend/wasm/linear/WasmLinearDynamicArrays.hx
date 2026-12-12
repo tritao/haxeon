@@ -6,7 +6,9 @@ import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrArrayNatives;
+import compiler.ir.model.IrFunction.IrValueLaneRole;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
@@ -356,10 +358,15 @@ class WasmLinearDynamicArrays {
 			case "__array_shift_any": addTake(name, "shift", true);
 			case "__array_remove_at_any": addRemoveAt(name);
 			case "__array_concat_any": addConcat(name);
-			case "__array_copy_any": addStorageOperation(name, "copy", [I32], [I32]);
-			case "__array_slice_any": addStorageOperation(name, "slice", [I32, I32, I32], [I32]);
-			case "__array_splice_any": addStorageOperation(name, "splice", [I32, I32, I32], [I32]);
-			case "__array_reverse_any": addStorageOperation(name, "reverse", [I32], []);
+			case "__array_copy_any": addStorageOperation(name, "copy", IrValueLaneRole.Copy, [I32], [I32]);
+			case "__array_slice_any": addStorageOperation(name, "slice", IrValueLaneRole.Slice, [I32, I32, I32],
+				[I32]);
+			case "__array_splice_any": addStorageOperation(name, "splice", IrValueLaneRole.Splice, [
+				I32,
+				I32,
+				I32
+			], [I32]);
+			case "__array_reverse_any": addStorageOperation(name, "reverse", IrValueLaneRole.Reverse, [I32], []);
 			case "__array_resize_any": addResize(name);
 			default: throw new InternalError('Unknown dynamic array operation "$name"');
 		};
@@ -567,7 +574,7 @@ class WasmLinearDynamicArrays {
 				elementType = builder.local("elementType", I32),
 				boxed = builder.local("boxed", I32),
 				allocator = context.allocatorFunction;
-			if (context.functions.exists("$lane-storage:read-validity")) {
+			if (context.functions.exists(IrValueLaneRuntime.storageName(IrLaneStorageOperation.ReadValidity))) {
 				builder.emitAll(WasmLinearValueArrays.resolveForward(array));
 				builder.emitAll([
 					LocalGet(array),
@@ -577,7 +584,7 @@ class WasmLinearDynamicArrays {
 					If(null),
 					LocalGet(array),
 					LocalGet(index),
-					Call(concrete("$lane-storage:read-validity")),
+					Call(concrete(IrValueLaneRuntime.storageName(IrLaneStorageOperation.ReadValidity))),
 					I32Eqz,
 					If(null),
 					I32Const(0),
@@ -1209,7 +1216,7 @@ class WasmLinearDynamicArrays {
 			encodedI64 = builder.local("encodedI64", I64),
 			strideLocal = builder.local("stride", I32),
 			slot = builder.local("slot", I32);
-		if (context.functions.exists("$lane-storage:new-like")) {
+		if (context.functions.exists(IrValueLaneRuntime.storageName(IrLaneStorageOperation.NewLike))) {
 			builder.emitAll(WasmLinearValueArrays.resolveForward(array));
 			builder.emitAll([
 				LocalGet(array),
@@ -1295,7 +1302,7 @@ class WasmLinearDynamicArrays {
 			position = positioned ? builder.parameter("position", 1) : null,
 			value = builder.parameter("value", positioned ? 2 : 1),
 			elementType = builder.local("elementType", I32);
-		if (context.functions.exists("$lane-storage:new-like")) {
+		if (context.functions.exists(IrValueLaneRuntime.storageName(IrLaneStorageOperation.NewLike))) {
 			var at = builder.local("value-position", I32);
 			builder.emitAll(WasmLinearValueArrays.resolveForward(array));
 			builder.emitAll([
@@ -1359,7 +1366,7 @@ class WasmLinearDynamicArrays {
 			length = builder.local("length", I32),
 			index = builder.local("index", I32),
 			value = builder.local("value", I32);
-		if (context.functions.exists("$lane-storage:read-validity"))
+		if (context.functions.exists(IrValueLaneRuntime.storageName(IrLaneStorageOperation.ReadValidity)))
 			builder.emitAll(WasmLinearValueArrays.resolveForward(array));
 		builder.localGet(array);
 		builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
@@ -1382,7 +1389,7 @@ class WasmLinearDynamicArrays {
 		builder.localGet(index);
 		builder.call(builder.functionRef(box()));
 		builder.localSet(value);
-		if (context.functions.exists("$lane-runtime:splice")) {
+		if (context.functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.Splice))) {
 			builder.emitAll([
 				LocalGet(array),
 				I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
@@ -1391,8 +1398,16 @@ class WasmLinearDynamicArrays {
 				If(null),
 				LocalGet(array)
 			]);
-			if (first) builder.emitAll([I32Const(0), I32Const(1), Call(concrete("$lane-runtime:splice")), Drop]);
-			else builder.emitAll([LocalGet(index), Call(concrete("$lane-runtime:resize"))]);
+			if (first) builder.emitAll([
+				I32Const(0),
+				I32Const(1),
+				Call(concrete(IrValueLaneRuntime.name(IrValueLaneRole.Splice))),
+				Drop
+			]);
+			else builder.emitAll([
+				LocalGet(index),
+				Call(concrete(IrValueLaneRuntime.name(IrValueLaneRole.Resize)))
+			]);
 			builder.emitAll([LocalGet(value), Return, End]);
 		}
 		// f64 and i32 variants move eight- and four-byte slots respectively; the result is dropped.
@@ -1422,7 +1437,7 @@ class WasmLinearDynamicArrays {
 			length = builder.local("length", I32),
 			strideLocal = builder.local("stride", I32),
 			next = builder.local("next", I32);
-		if (context.functions.exists("$lane-storage:read-validity"))
+		if (context.functions.exists(IrValueLaneRuntime.storageName(IrLaneStorageOperation.ReadValidity)))
 			builder.emitAll(WasmLinearValueArrays.resolveForward(array));
 		builder.emitAll([
 			LocalGet(array),
@@ -1441,10 +1456,11 @@ class WasmLinearDynamicArrays {
 		builder.i32Const(string("Array index out of bounds"));
 		raise(builder, IndexOutOfBounds);
 		builder.emit(End);
-		if (context.functions.exists("$lane-runtime:remove-at")) builder.emitAll([
+		if (context.functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.RemoveAt))) builder.emitAll([
 			LocalGet(array), I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET), I32Const(WasmLayout.VALUE_ARRAY_MARKER),
 			I32Eq, If(null),
-			LocalGet(array), LocalGet(index), Call(concrete("$lane-runtime:remove-at")), Return, End
+			LocalGet(array), LocalGet(index), Call(concrete(IrValueLaneRuntime.name(IrValueLaneRole.RemoveAt))),
+			Return, End
 		]);
 		builder.localGet(array);
 		builder.call(builder.functionRef(stride()));
@@ -1483,7 +1499,7 @@ class WasmLinearDynamicArrays {
 			boxed = builder.local("boxed", I32),
 			hasInline = builder.local("has-inline", I32),
 			read = box();
-		if (context.functions.exists("$lane-runtime:concat")) {
+		if (context.functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.Concat))) {
 			builder.emitAll(WasmLinearValueArrays.resolveForward(left));
 			builder.emitAll(WasmLinearValueArrays.resolveForward(right));
 			builder.emitAll([
@@ -1511,13 +1527,13 @@ class WasmLinearDynamicArrays {
 			builder.emitAll([
 				LocalGet(left),
 				LocalGet(right),
-				Call(concrete(compiler.ir.passes.values.IrValueLaneRuntime.PRIMITIVE + "compatible"))
+				Call(concrete(IrValueLaneRuntime.storageName(IrLaneStorageOperation.Compatible)))
 			]);
 			builder.emitAll([
 				If(null),
 				LocalGet(left),
 				LocalGet(right),
-				Call(concrete("$lane-runtime:concat")),
+				Call(concrete(IrValueLaneRuntime.name(IrValueLaneRole.Concat))),
 				Return,
 				End,
 				End
@@ -1585,11 +1601,12 @@ class WasmLinearDynamicArrays {
 	}
 
 	/** copy, slice, splice and reverse move element bytes, so the stride-compatible operation serves. */
-	function addStorageOperation(name:String, operation:String, parameters:Array<WasmValueType>,
+	function addStorageOperation(name:String, operation:String, lane:IrValueLaneRole,
+			parameters:Array<WasmValueType>,
 			results:Array<WasmValueType>):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: parameters, results: results}),
 			locals = [for (index in 0...parameters.length) builder.parameter('argument_$index', index)];
-		if (context.functions.exists("$lane-runtime:" + operation)) {
+		if (context.functions.exists(IrValueLaneRuntime.name(lane))) {
 			builder.emitAll(WasmLinearValueArrays.resolveForward(locals[0]));
 			builder.emitAll([
 				LocalGet(locals[0]),
@@ -1599,7 +1616,7 @@ class WasmLinearDynamicArrays {
 				If(null)
 			]);
 			for (local in locals) builder.localGet(local);
-			builder.emitAll([Call(concrete("$lane-runtime:" + operation)), Return, End]);
+			builder.emitAll([Call(concrete(IrValueLaneRuntime.name(lane))), Return, End]);
 		}
 		dispatchStride(builder, operation, locals[0], builder -> {
 			for (local in locals)
@@ -1621,7 +1638,7 @@ class WasmLinearDynamicArrays {
 			builder.i32Const(string("Array.resize length must be non-negative"));
 			raise(builder, NegativeResize);
 		});
-		if (context.functions.exists("$lane-runtime:resize")) {
+		if (context.functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.Resize))) {
 			builder.emitAll(WasmLinearValueArrays.resolveForward(array));
 			builder.emitAll([
 				LocalGet(array),
@@ -1631,7 +1648,7 @@ class WasmLinearDynamicArrays {
 				If(null),
 				LocalGet(array),
 				LocalGet(length),
-				Call(concrete("$lane-runtime:resize")),
+				Call(concrete(IrValueLaneRuntime.name(IrValueLaneRole.Resize))),
 				Return,
 				End
 			]);

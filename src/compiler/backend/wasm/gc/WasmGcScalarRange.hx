@@ -4,6 +4,7 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.lower.WasmFunctionBuilder;
+import compiler.ir.passes.values.IrValueLaneRuntime.IrLaneStorageOperation;
 
 /** Scalar storage ranges: whole words in the middle, byte accesses only at unaligned ends. */
 class WasmGcScalarRange {
@@ -61,10 +62,10 @@ class WasmGcScalarRange {
 		return result;
 	}
 
-	public static function emit(b:WasmFunctionBuilder, plan:WasmGcTypePlan, operation:String, reads:Array<Int>,
-			writes:Array<Int>):Void {
-		var copy = operation == "copy-scalars",
-			swap = operation == "swap-scalars",
+	public static function emit(b:WasmFunctionBuilder, plan:WasmGcTypePlan, operation:IrLaneStorageOperation,
+			reads:Array<Int>, writes:Array<Int>):Void {
+		var copy = operation == IrLaneStorageOperation.CopyScalars,
+			swap = operation == IrLaneStorageOperation.SwapScalars,
 			w = plan.valueArrayWrapperTypeIndex,
 			wrapper = b.local("scalar-wrapper", Ref({nullable: true, heap: Type(w)})),
 			stride = b.local("stride-bytes", I64),

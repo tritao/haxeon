@@ -253,8 +253,8 @@ class HlcFunctionLower {
 		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.Call
-				&& (body.symbol(row).name == compiler.ir.passes.scalars.IrHlFrameStorage.RESULT_AREA
-				|| body.symbol(row).name == compiler.ir.passes.scalars.IrHlFrameStorage.FRAME_BYTES)) {
+				&& (body.symbol(row).intrinsic() == compiler.ir.model.IrIntrinsic.ResultArea
+				|| body.symbol(row).intrinsic() == compiler.ir.model.IrIntrinsic.FrameBytes)) {
 				var words = Std.int((HlLoweringDecisions.resultAreaSize(body, row) + 7) / 8);
 				write('\tint64 ra${body.output(row)}[$words];\n');
 			}
@@ -1144,7 +1144,7 @@ class HlcFunctionLower {
 
 	function lowerCall(row:Int):Void {
 		var name = body.symbol(row).name, output = body.output(row), base = fastPathBase(name);
-		switch HlLoweringDecisions.classifyCall(base) {
+		switch HlLoweringDecisions.classifyCall(base, body.symbol(row).intrinsic()) {
 			case ReceiverCheck:
 				nullCheck(row, body.operand(row, 0));
 			case StringLength:

@@ -50,8 +50,8 @@ Columns: generator (file), name form, serves (type, operation), consumer (who ca
 | `IrScalarClosures` | scalar closure entry points | (closure type, scalar entry) | closure creation | closure edge |
 | `IrCheckedDynamicCasts` | `$checked-dynamic-cast:<T>` | (T, checked cast from Dynamic) | cast sites | direct call |
 | `IrValueArrayElements`, `IrValueArraySlotHelpers`, `IrValueArrayPlaceMethods`, `IrValueArrayFactory`, `IrValueArrayBridge` | `$value-array:element:`, `$value-array-slot:`, `$value-array:method:`, `:allocate:`, `:bridge:` (linkage only: each declares its operation) | (value array of T, element get/set/push/…; slot; place read/write; place method; allocate/retype; Dynamic bridge) | rewritten sites | direct call |
-| `IrValueLaneRuntime` | `$lane-runtime:<..>` | (lane-carried value, runtime helpers) | lowered ops | direct call |
-| `IrReceiverCheck`, `IrReferenceIdentity` | `$receiver:check`, `$reference:same` | (any class, receiver null check; reference identity) | rewritten sites | direct call |
+| `IrValueLaneRuntime` | `$lane-runtime:<..>`, `$lane-storage:<..>` natives (linkage only: each function declares `ValueLaneRuntime(role)`, each native is found by its runtime symbol) | (lane-carried value, runtime helpers; storage primitives) | lowered ops | direct call |
+| `IrReceiverCheck`, `IrReferenceIdentity` | `$receiver:check`, `$reference:same` (intrinsics: the symbol declares its `IrIntrinsic`) | (any class, receiver null check; reference identity) | rewritten sites | intrinsic call |
 
 ### Not generated functions, but type-dispatched all the same
 

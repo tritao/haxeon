@@ -119,7 +119,7 @@ enum IrFunctionKind {
 	EnumDynamicUnbox(type:IrType);
 	EnumTagAdapter(type:IrType, box:Bool);
 
-	/** A generated function that serves no type: runtime, ABI or backend plumbing (lane storage, word helpers, the entry's wrappers). */
+	/** A generated function that serves no type: runtime, ABI or backend plumbing (the entry's wrappers). */
 	GeneratedHelper;
 
 	/** A copy of a function for the scalar call ABI, an optional-scalar copy (of the named function), or a nullable-scalar one. */

@@ -7,6 +7,7 @@ import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrArrayNatives;
 import compiler.ir.model.IrBody;
+import compiler.ir.model.IrIntrinsic;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrValueId;
 
@@ -167,26 +168,27 @@ class HlLoweringDecisions {
 			default: false;
 		};
 
-	/** What a call of function `name` lowers to. */
-	public static function classifyCall(name:String):HlCallKind
+	/** What a call of function `name`, which names `intrinsic` (`IrSymbol.intrinsic`), lowers to. */
+	public static function classifyCall(name:String, intrinsic:IrIntrinsic):HlCallKind
+		return switch intrinsic {
+			case IrIntrinsic.ReceiverCheck: ReceiverCheck;
+			case IrIntrinsic.ReferenceIdentity: ReferenceIdentity;
+			case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack: WordBits;
+			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: LaneReference;
+			case IrIntrinsic.ResultArea, IrIntrinsic.FrameBytes: ResultArea;
+			case IrIntrinsic.AreaStore: AreaStore;
+			case IrIntrinsic.AreaLoad: AreaLoad;
+			case IrIntrinsic.NotIntrinsic: classifyRuntimeCall(name);
+		};
+
+	/** What a call of `name`, a function or runtime native and no intrinsic, lowers to. */
+	static function classifyRuntimeCall(name:String):HlCallKind
 		return switch name {
-			case compiler.ir.names.IrReceiverCheck.NAME: ReceiverCheck;
 			case compiler.ir.names.IrReceiverCheck.STRING_LENGTH: StringLength;
 			case "__string_equal": StringEqual;
 			case "__string_hash": StringHash;
 			case "__string_char_code_at": StringCharCodeAt;
-			case compiler.ir.names.IrReferenceIdentity.NAME: ReferenceIdentity;
 			case compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID: ObjectClassId;
-			case compiler.ir.passes.scalars.IrScalarWordBits.PACK,
-				compiler.ir.passes.scalars.IrScalarWordBits.UNPACK: WordBits;
-			case compiler.ir.passes.values.IrValueLaneReference.PACK,
-				compiler.ir.passes.values.IrValueLaneReference.UNPACK:
-				LaneReference;
-			case compiler.ir.passes.scalars.IrHlFrameStorage.RESULT_AREA,
-				compiler.ir.passes.scalars.IrHlFrameStorage.FRAME_BYTES:
-				ResultArea;
-			case compiler.ir.passes.scalars.IrHlFrameStorage.AREA_STORE: AreaStore;
-			case compiler.ir.passes.scalars.IrHlFrameStorage.AREA_LOAD: AreaLoad;
 			case "__bytes_get": BytesGet;
 			case "__bytes_try_set": BytesSet;
 			case VALUE_ARRAY_VALIDATE: ValueArrayValidate;

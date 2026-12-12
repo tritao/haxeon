@@ -7,7 +7,9 @@ import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
+import compiler.ir.model.IrFunction.IrValueLaneRole;
 import compiler.ir.model.IrTypeTools;
+import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -339,13 +341,13 @@ class WasmGcDynamicArrays {
 			case "__array_concat_any":
 				concat(0, 1, result);
 			case "__array_copy_any":
-				storageOperation("copy", 0, [], Array(Dyn), result);
+				storageOperation("copy", IrValueLaneRole.Copy, 0, [], Array(Dyn), result);
 			case "__array_slice_any":
-				storageOperation("slice", 0, [1, 2], Array(Dyn), result);
+				storageOperation("slice", IrValueLaneRole.Slice, 0, [1, 2], Array(Dyn), result);
 			case "__array_splice_any":
-				storageOperation("splice", 0, [1, 2], Array(Dyn), result);
+				storageOperation("splice", IrValueLaneRole.Splice, 0, [1, 2], Array(Dyn), result);
 			case "__array_reverse_any":
-				storageOperation("reverse", 0, [], Void, result);
+				storageOperation("reverse", IrValueLaneRole.Reverse, 0, [], Void, result);
 			case "__array_resize_any":
 				resize(0, 1);
 			default:
@@ -1055,13 +1057,15 @@ class WasmGcDynamicArrays {
 			if (operation == "pop")
 				push([
 					LocalGet(position),
-					Call(WasmModuleSupport.requiredFunctionIndex(functions, "$lane-runtime:resize"))
+					Call(WasmModuleSupport.requiredFunctionIndex(functions,
+						IrValueLaneRuntime.name(IrValueLaneRole.Resize)))
 				]);
 			else
 				push([
 					I32Const(0),
 					I32Const(1),
-					Call(WasmModuleSupport.requiredFunctionIndex(functions, "$lane-runtime:splice")),
+					Call(WasmModuleSupport.requiredFunctionIndex(functions,
+						IrValueLaneRuntime.name(IrValueLaneRole.Splice))),
 					Drop
 				]);
 			push([LocalGet(saved), Return, End]);
@@ -1083,7 +1087,8 @@ class WasmGcDynamicArrays {
 				If(null),
 				LocalGet(array),
 				LocalGet(index),
-				Call(WasmModuleSupport.requiredFunctionIndex(functions, "$lane-runtime:remove-at")),
+				Call(WasmModuleSupport.requiredFunctionIndex(functions,
+					IrValueLaneRuntime.name(IrValueLaneRole.RemoveAt))),
 				Return,
 				End
 			]);
@@ -1120,13 +1125,14 @@ class WasmGcDynamicArrays {
 				LocalGet(left),
 				LocalGet(right),
 				Call(WasmModuleSupport.requiredFunctionIndex(functions,
-					compiler.ir.passes.values.IrValueLaneRuntime.PRIMITIVE + "compatible"))
+					IrValueLaneRuntime.storageName(IrLaneStorageOperation.Compatible)))
 			]);
 			push([
 				If(null),
 				LocalGet(left),
 				LocalGet(right),
-				Call(WasmModuleSupport.requiredFunctionIndex(functions, "$lane-runtime:concat")),
+				Call(WasmModuleSupport.requiredFunctionIndex(functions,
+					IrValueLaneRuntime.name(IrValueLaneRole.Concat))),
 				Return,
 				End,
 				End
@@ -1214,7 +1220,9 @@ class WasmGcDynamicArrays {
 	}
 
 	/** copy, slice, splice and reverse operate on storage without converting elements. */
-	function storageOperation(operation:String, array:Int, extra:Array<Int>, resultType:IrType, result:Int):Void {
+	function storageOperation(operation:String, lane:IrValueLaneRole, array:Int, extra:Array<Int>,
+			resultType:IrType,
+			result:Int):Void {
 		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)) {
 			push([
 				LocalGet(array),
@@ -1225,7 +1233,7 @@ class WasmGcDynamicArrays {
 			for (argument in extra)
 				push([LocalGet(argument)]);
 			push([
-				Call(WasmModuleSupport.requiredFunctionIndex(functions, "$lane-runtime:" + operation)),
+				Call(WasmModuleSupport.requiredFunctionIndex(functions, IrValueLaneRuntime.name(lane))),
 				Return,
 				End
 			]);
@@ -1252,7 +1260,8 @@ class WasmGcDynamicArrays {
 				If(null),
 				LocalGet(array),
 				LocalGet(length),
-				Call(WasmModuleSupport.requiredFunctionIndex(functions, "$lane-runtime:resize")),
+				Call(WasmModuleSupport.requiredFunctionIndex(functions,
+					IrValueLaneRuntime.name(IrValueLaneRole.Resize))),
 				Return,
 				End
 			]);

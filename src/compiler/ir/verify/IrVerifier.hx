@@ -7,6 +7,7 @@ import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrIntrinsic;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
@@ -16,7 +17,6 @@ import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrReceiverCheck;
-import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
@@ -36,6 +36,7 @@ import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
+import compiler.ir.passes.values.IrValueLaneRuntime;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
@@ -375,8 +376,12 @@ class IrVerifier {
 			if (!functionsByName.holds(fn))
 				throw new InternalError('Duplicate IR function "${fn.name}"');
 		var natives:Map<String, IrSignature> = [];
-		for (native in program.natives)
+		for (native in program.natives) {
 			addSignature(natives, native.name, native.arguments, native.result);
+			var storage = IrValueLaneRuntime.storageOperation(native);
+			if (storage != null)
+				verifyLaneStorage(native, storage);
+		}
 		for (native in program.cNatives)
 			verifyCNative(native);
 		for (native in program.cNatives)
@@ -706,6 +711,19 @@ class IrVerifier {
 			throw invalid('its signature does not fit its operation "$operation" on ${IrTypeIdentity.text(array)}: ('
 				+ [for (argument in fn.arguments) IrTypeIdentity.text(argument.type)].join(", ") + ') -> '
 				+ IrTypeIdentity.text(fn.result));
+	}
+
+	/** A lane storage native (`IrLaneStorageOperation`, by its runtime symbol) against its primitive's exact signature. */
+	static function verifyLaneStorage(native:IrNative, operation:IrLaneStorageOperation):Void {
+		var expected = IrValueLaneRuntime.storageSignature(operation),
+			valid = native.arguments.length == expected.arguments.length && sameType(native.result, expected.result);
+		for (index in 0...native.arguments.length)
+			valid = valid && sameType(native.arguments[index], expected.arguments[index]);
+		if (!valid)
+			throw new InternalError('Invalid lane storage primitive "${native.name}": its signature does not fit its operation "'
+				+ IrValueLaneRuntime.storageText(operation) + '": ('
+				+ [for (type in native.arguments) IrTypeIdentity.text(type)].join(", ") + ') -> '
+				+ IrTypeIdentity.text(native.result));
 	}
 
 	/**
@@ -1237,13 +1255,15 @@ class IrVerifier {
 					throw new InternalError("A scalar closure must target a verified scalar function");
 			default:
 		}
-		var callee = calleeOf(body, row), count = body.operandCount(row);
+		var callee = calleeOf(body, row),
+			count = body.operandCount(row),
+			intrinsic = opcode == IrOpcode.Call ? body.symbol(row).intrinsic() : IrIntrinsic.NotIntrinsic;
 		if (output.exists() && IrValueLaneReference.isCarrier(body.valueType(output))) {
 			var made = switch opcode {
 				case IrOpcode.ConstNull, IrOpcode.FieldGet, IrOpcode.Phi: true;
 				case IrOpcode.Call:
-					callee == IrValueLaneReference.PACK || callee == IrValueLaneReference.READ
-						|| callee == IrHlFrameStorage.AREA_LOAD
+					intrinsic == IrIntrinsic.LaneReferencePack || intrinsic == IrIntrinsic.AreaLoad
+						|| callee == IrValueLaneReference.READ
 						|| carrierSlots.exists(callee) && carrierSlots.get(callee) == false;
 				default: false;
 			};
@@ -1260,8 +1280,8 @@ class IrVerifier {
 						case IrOpcode.Call:
 							scalarFunctions.exists(callee)
 								|| carrierSlots.exists(callee) && carrierSlots.get(callee) == true
-								|| callee == IrHlFrameStorage.AREA_STORE && count == 3 && index == 2
-								|| callee == IrValueLaneReference.UNPACK && count == 1
+								|| intrinsic == IrIntrinsic.AreaStore && count == 3 && index == 2
+								|| intrinsic == IrIntrinsic.LaneReferenceUnpack && count == 1
 								|| callee == IrValueLaneReference.WRITE && count == 4 && index == 3;
 						case IrOpcode.CallClosure:
 							var closureType = body.valueType(body.operand(row, 0));
@@ -1273,7 +1293,7 @@ class IrVerifier {
 						throw new InternalError("A value lane reference cannot escape its operation");
 				}
 		if (output.exists() && IrHlFrameStorage.isArea(body.valueType(output))
-			&& !(callee == IrHlFrameStorage.RESULT_AREA && count == 1))
+			&& !(intrinsic == IrIntrinsic.ResultArea && count == 1))
 			throw new InternalError("Only a result area operation can create a result area");
 		if (areas && scanned)
 			for (index in 0...count)
@@ -1282,7 +1302,7 @@ class IrVerifier {
 						case IrOpcode.Phi:
 							throw new InternalError("A result area cannot be merged");
 						case IrOpcode.Call:
-							(callee == IrHlFrameStorage.AREA_LOAD && count == 2 || callee == IrHlFrameStorage.AREA_STORE
+							(intrinsic == IrIntrinsic.AreaLoad && count == 2 || intrinsic == IrIntrinsic.AreaStore
 								&& count == 3) && index == 0
 								|| scalarFunctions.exists(callee);
 						case IrOpcode.CallClosure:
@@ -1741,6 +1761,76 @@ class IrVerifier {
 		}
 	}
 
+	/**
+	 * A call of `intrinsic` (`IrIntrinsic`), named `name`, against the signature it declares: none is a C native but the frame bytes,
+	 * which a target may declare as one.
+	 */
+	static function verifyIntrinsic(intrinsic:IrIntrinsic, name:String, native:Bool, body:IrBody, row:Int, out:IrType,
+			objects:IrVerifyTable<IrObject>):Void {
+		var count = body.operandCount(row);
+		inline function argumentType(index:Int):IrType
+			return body.valueType(body.operand(row, index));
+		if (native && intrinsic != IrIntrinsic.FrameBytes)
+			throw new InternalError((switch intrinsic {
+				case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack: "Scalar word transport";
+				case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: "A lane reference cast";
+				case IrIntrinsic.ReferenceIdentity: "Reference identity";
+				case IrIntrinsic.ReceiverCheck: "A receiver check";
+				default: "A result area intrinsic";
+			}) + " is not a C native");
+		switch intrinsic {
+			case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack:
+				if (count != 1 || !IrScalarWordBits.valid(intrinsic, argumentType(0), out))
+					throw new InternalError("Invalid scalar word transport signature");
+			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack:
+				if (count != 1)
+					throw new InternalError('Wrong lane reference cast arity');
+				if (intrinsic == IrIntrinsic.LaneReferencePack ? !IrValueLaneReference.isCarrier(out)
+					|| !IrValueLaneReference.canCarry(argumentType(0))
+					: !IrValueLaneReference.isCarrier(argumentType(0))
+					|| !IrValueLaneReference.canCarry(out))
+					throw new InternalError('Invalid lane reference cast');
+			case IrIntrinsic.ReferenceIdentity:
+				if (count != 2 || !sameType(out, Bool))
+					throw new InternalError("Invalid reference identity signature");
+				for (index in 0...count) {
+					var type = argumentType(index);
+					var valid = switch type {
+						case Obj(name): var object = objects.get(name);
+							object != null && !object.isValue;
+						// Managed references retain identity at erased boundaries; the operation never creates a box.
+						case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_),
+							Abstract(_): true;
+						case Nullable(inner): isIdentityReference(inner, objects);
+						default: false;
+					};
+					if (!valid)
+						throw new InternalError('Reference identity requires class or interface references, got ${Std.string(type)}');
+				}
+			case IrIntrinsic.ReceiverCheck:
+				if (count != 1 || !sameType(out, Void) || (!isReference(argumentType(0)) && !(switch argumentType(0) {
+					case EnumTag(_): true;
+					default: false;
+				})))
+					throw new InternalError("Invalid receiver check");
+			case IrIntrinsic.FrameBytes:
+				if (count != 1 || !sameType(argumentType(0), I32) || !sameType(out, RawPtr))
+					throw new InternalError("Invalid frame bytes intrinsic");
+			case IrIntrinsic.ResultArea, IrIntrinsic.AreaStore, IrIntrinsic.AreaLoad:
+				var expected = intrinsic == IrIntrinsic.ResultArea ? 1 : intrinsic == IrIntrinsic.AreaStore ? 3 : 2;
+				if (count != expected)
+					throw new InternalError('Wrong result area intrinsic arity for $name');
+				var valid = sameType(argumentType(intrinsic == IrIntrinsic.ResultArea ? 0 : 1), I32)
+					&& (intrinsic == IrIntrinsic.ResultArea
+					? IrHlFrameStorage.isArea(out) : IrHlFrameStorage.isArea(argumentType(0)))
+					&& (intrinsic != IrIntrinsic.AreaStore || sameType(out, Void))
+					&& (intrinsic != IrIntrinsic.AreaLoad || !sameType(out, Void));
+				if (!valid)
+					throw new InternalError('Invalid result area intrinsic type for $name');
+			case IrIntrinsic.NotIntrinsic:
+		}
+	}
+
 	static inline function isInteger(type:IrType):Bool
 		return sameType(type, I32) || sameType(type, I64);
 
@@ -1760,74 +1850,9 @@ class IrVerifier {
 				throw new InternalError("Invalid typed array factory signature");
 			return;
 		}
-		if (IrScalarWordBits.matches(name)) {
-			if (native)
-				throw new InternalError("Scalar word transport is not a C native");
-			if (count != 1 || !IrScalarWordBits.valid(name, argumentType(0), out))
-				throw new InternalError("Invalid scalar word transport signature");
-			return;
-		}
-		if (name == IrValueLaneReference.PACK || name == IrValueLaneReference.UNPACK) {
-			if (native)
-				throw new InternalError("A lane reference cast is not a C native");
-			if (count != 1)
-				throw new InternalError('Wrong lane reference cast arity');
-			if (name == IrValueLaneReference.PACK ? !IrValueLaneReference.isCarrier(out)
-				|| !IrValueLaneReference.canCarry(argumentType(0)) : !IrValueLaneReference.isCarrier(argumentType(0))
-				|| !IrValueLaneReference.canCarry(out))
-				throw new InternalError('Invalid lane reference cast');
-			return;
-		}
-		if (name == IrReferenceIdentity.NAME) {
-			if (native)
-				throw new InternalError("Reference identity is not a C native");
-			if (count != 2 || !sameType(out, Bool))
-				throw new InternalError("Invalid reference identity signature");
-			for (index in 0...count) {
-				var type = argumentType(index);
-				var valid = switch type {
-					case Obj(name): var object = objects.get(name);
-						object != null && !object.isValue;
-					// Managed references retain identity at erased boundaries; the operation never creates a box.
-					case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_),
-						Abstract(_): true;
-					case Nullable(inner): isIdentityReference(inner, objects);
-					default: false;
-				};
-				if (!valid)
-					throw new InternalError('Reference identity requires class or interface references, got ${Std.string(type)}');
-			}
-			return;
-		}
-		if (name == IrReceiverCheck.NAME) {
-			if (native)
-				throw new InternalError("A receiver check is not a C native");
-			if (count != 1 || !sameType(out, Void) || (!isReference(argumentType(0)) && !(switch argumentType(0) {
-				case EnumTag(_): true;
-				default: false;
-			})))
-				throw new InternalError("Invalid receiver check");
-			return;
-		}
-		if (name == IrHlFrameStorage.FRAME_BYTES) {
-			if (count != 1 || !sameType(argumentType(0), I32) || !sameType(out, RawPtr))
-				throw new InternalError("Invalid frame bytes intrinsic");
-			return;
-		}
-		if (name == IrHlFrameStorage.RESULT_AREA || name == IrHlFrameStorage.AREA_STORE
-			|| name == IrHlFrameStorage.AREA_LOAD) {
-			if (native)
-				throw new InternalError("A result area intrinsic is not a C native");
-			var expected = name == IrHlFrameStorage.RESULT_AREA ? 1 : name == IrHlFrameStorage.AREA_STORE ? 3 : 2;
-			if (count != expected)
-				throw new InternalError('Wrong result area intrinsic arity for $name');
-			var valid = sameType(argumentType(name == IrHlFrameStorage.RESULT_AREA ? 0 : 1), I32)
-				&& (name == IrHlFrameStorage.RESULT_AREA
-				? IrHlFrameStorage.isArea(out) : IrHlFrameStorage.isArea(argumentType(0)))
-				&& (name != IrHlFrameStorage.AREA_STORE || sameType(out, Void))
-				&& (name != IrHlFrameStorage.AREA_LOAD || !sameType(out, Void));
-			if (!valid)
-				throw new InternalError('Invalid result area intrinsic type for $name');
+		var intrinsic = body.symbol(row).intrinsic();
+		if (intrinsic != IrIntrinsic.NotIntrinsic) {
+			verifyIntrinsic(intrinsic, name, native, body, row, out, objects);
 			return;
 		}
 		var signature = signatures.get(name);
@@ -2028,8 +2053,8 @@ class IrVerifier {
 	 * What `prepare` reads of a function besides its signature, as the flags of the verification stage's summary of it
 	 * (`IrVerifyStage.summarize`), so that a build reads only the functions that have one: a closure cast, a scalar function
 	 * (`IrScalarArguments.PREFIX`), a function whose kind `prepare` checks against the lanes, a provider, which may be an inline
-	 * enum's escape helper, and a scalar closure helper and a value array helper, whose declarations `prepare` checks against their
-	 * signatures.
+	 * enum's escape helper, and a scalar closure helper, a value array helper and a lane runtime function, whose declarations `prepare`
+	 * checks against their signatures.
 	 */
 	public static inline final CLOSURE_CAST = 1;
 
@@ -2252,13 +2277,14 @@ class IrValueArrayLanes {
 	final lanes:Array<Int> = [];
 	var frozen = false;
 
-	public function new(program:IrProgram) {valueObjects =
-		[for (object in program.objects) if (object.isValue) object.name => true];
-	valueEnums =
-		[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
-	for (native in program.natives)
-		if (ordinaryRef(native.symbol))
-			ordinaryRefNatives.set(native.name, true);
+	public function new(program:IrProgram) {
+		valueObjects =
+			[for (object in program.objects) if (object.isValue) object.name => true];
+		valueEnums =
+			[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
+		for (native in program.natives)
+			if (ordinaryRef(native.symbol))
+				ordinaryRefNatives.set(native.name, true);
 	}
 
 	/** What the check depends on, as text: the value classes, the inline enums and the reference natives, each sorted. */
