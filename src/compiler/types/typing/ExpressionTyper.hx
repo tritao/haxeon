@@ -346,8 +346,13 @@ class ExpressionTyper {
 		switch arrType {
 			case TArray(elem):
 				var idxId = typeColumnarExpressionId(body, offsetExprId, scope);
-				if (b.exprTypeAt(idxId).match(TInt))
-					return b.emitIndexIds(arrId, idxId, elem, span);
+				if (b.exprTypeAt(idxId).match(TInt)) {
+					// An element a check refined (`values[0] != null`) reads as the refined type, as `typeIndexOnTyped` reads it.
+					var accessId = b.emitIndexIds(arrId, idxId, elem, span),
+						refined = scope.resolveAccessId(b, accessId);
+					return refined == null || TypeRelations.equals(refined, elem) ? accessId : b.emitCastId(accessId,
+						refined, span);
+				}
 				return b.encodeExpr(typeIndexOnTyped(b.decodeExpr(arrId), b.decodeExpr(idxId),
 					body.decodeExpression(arrExprId), body.decodeExpression(offsetExprId), span, scope));
 			case TMap(key, value):
