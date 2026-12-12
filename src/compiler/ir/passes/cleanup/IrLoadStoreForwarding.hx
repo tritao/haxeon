@@ -5,6 +5,7 @@ import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFieldStorage;
+import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.scalars.IrStoreNormalization;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
@@ -59,7 +60,8 @@ class IrLoadStoreForwarding {
 					if (native == null)
 						return false;
 					return switch IrTypeTools.valueType(entry.type) {
-						case I32: native.size > 0 && native.size < 4 && !IrStoreNormalization.fitsInt(body, value, native);
+						case I32: native.size > 0 && native.size < 4
+							&& !IrStoreNormalization.fitsInt(body, value, native);
 						case I64: native.size > 0 && native.size < 8;
 						default: false;
 					};
@@ -103,8 +105,6 @@ private class IrBodyLoadStoreForwarding {
 			incomingFields(body, objects, scratch, tables);
 		else
 			tables.incomingCount.truncate(0);
-		var checkSymbol = IrReceiverCheck.symbol(),
-			identitySymbol = IrReferenceIdentity.symbol();
 		var fieldObjects = tables.fieldObjects, fieldNames = tables.fieldNames, fieldValues = tables.fieldValues;
 		var elementArrays = tables.elementArrays,
 			elementConstant = tables.elementConstant,
@@ -139,12 +139,14 @@ private class IrBodyLoadStoreForwarding {
 							// An inline struct store can overwrite fields reached through earlier interior pointers.
 							tables.forgetAll();
 						} else {
-							if (fresh >= 0 && objects != null && firstDefault(body, object, value, field, objects, tables.initialized)) {
+							if (fresh >= 0 && objects != null
+								&& firstDefault(body, object, value, field, objects, tables.initialized)) {
 								body.removeRow(block, row);
 								forwarded = true;
 							}
 							tables.dropFields(-1, field);
-							if (!IrLoadStoreForwarding.storeNeedsNormalization(body, object, IrSymbol.at(field).name, value, objects))
+							if (!IrLoadStoreForwarding.storeNeedsNormalization(body, object, IrSymbol.at(field).name,
+								value, objects))
 								tables.pushField(object, field, value);
 						}
 					case IrOpcode.FieldGet:
@@ -209,8 +211,25 @@ private class IrBodyLoadStoreForwarding {
 							fresh = body.output(row);
 							tables.initialized.clear();
 						}
+					case IrOpcode.Call:
+						var sym = body.symbol(row);
+						if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+							| IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+							|| isPureScalarMathCall(body, row, sym.name, true)) {
+							// Pure non-escaping runtime helper: preserves fields, array elements, and fresh object.
+						} else if (sym.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
+							|| readsValueArray(sym.name)
+							|| isArrayPreservingRuntimeCall(sym.name)) {
+							fresh = -1;
+						} else if (isFieldPreservingArrayCall(sym.name)) {
+							fresh = -1;
+							tables.forgetElements();
+						} else {
+							fresh = -1;
+							tables.forgetAll();
+						}
 					default:
-						if (mayWriteMemory(body, row, checkSymbol, identitySymbol, true)) {
+						if (mayWriteMemory(body, row, true)) {
 							fresh = -1;
 							tables.forgetAll();
 						}
@@ -321,8 +340,6 @@ private class IrBodyLoadStoreForwarding {
 			for (i in 1...count)
 				into.intersect(outgoing[graph.predecessor(id, i)]);
 		}
-		var checkSymbol = IrReceiverCheck.symbol(),
-			identitySymbol = IrReferenceIdentity.symbol();
 		// A block with a row that forgets every field leaves with what the rows after the last such one give: its state is made
 		// once, from nothing. `resumeAt` is that row's successor, or -2 for a block that meets its predecessors.
 		var resumeAt = IrPassScratch.filledInts(tables.resumeAt, blockCount, -2), settled = tables.settled;
@@ -330,7 +347,7 @@ private class IrBodyLoadStoreForwarding {
 		for (id in graph.order) {
 			var block = graph.indexOf(id), row = body.firstRow(block);
 			while (row >= 0) {
-				if (forgetsFields(body, row, objects, checkSymbol, identitySymbol))
+				if (forgetsFields(body, row, objects))
 					resumeAt[id] = body.nextRow(row);
 				row = body.nextRow(row);
 			}
@@ -393,8 +410,7 @@ private class IrBodyLoadStoreForwarding {
 		}
 	}
 
-	static function forgetsFields(body:IrBody, row:Int, objects:Null<IrObjectTable>, checkSymbol:Int,
-			identitySymbol:Int):Bool
+	static function forgetsFields(body:IrBody, row:Int, objects:Null<IrObjectTable>):Bool
 		return switch body.opcode(row) {
 			case IrOpcode.FieldSet: excludedFieldValue(body, body.operand(row, 1), objects)
 				|| !plainObject(body.valueType(body.operand(row, 0)));
@@ -402,39 +418,159 @@ private class IrBodyLoadStoreForwarding {
 			case IrOpcode.ArraySet: !plainArray(body.valueType(body.operand(row, 0)))
 				|| excludedFieldValue(body, body.operand(row, 2), objects);
 			case IrOpcode.ArrayGet: !plainArray(body.valueType(body.operand(row, 0)));
-			// Across blocks, even a non-writing call is an explicit barrier.
-			case IrOpcode.Call: true;
+			case IrOpcode.Call:
+				var sym = body.symbol(row);
+				!(sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					|| isPureScalarMathCall(body, row, sym.name, false)
+					|| readsValueArray(sym.name)
+					|| isLengthPreservingRuntimeCall(sym.name)
+					|| isFieldPreservingArrayCall(sym.name));
 			// A terminator is no instruction: it forgets nothing.
 			case opcode if (opcode.isTerminator()): false;
-			default: mayWriteMemory(body, row, checkSymbol, identitySymbol, false);
+			default: mayWriteMemory(body, row, false);
 		};
 
 	/**
 	 * Unknown operations kill all facts. Dynamic arithmetic/comparisons can dispatch user code. Operands are resolved through the
 	 * aliases when `resolved`.
 	 */
-	static function mayWriteMemory(body:IrBody, row:Int, checkSymbol:Int, identitySymbol:Int, resolved:Bool):Bool
+	static function mayWriteMemory(body:IrBody, row:Int, resolved:Bool):Bool
 		return switch body.opcode(row) {
-			case IrOpcode.Call: body.aux(row) != checkSymbol && body.aux(row) != identitySymbol;
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstString,
-				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue, IrOpcode.StaticDataAddress,
-				IrOpcode.PointerOffset,
+				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue, IrOpcode.TypeDescriptor,
+				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset,
 				IrOpcode.MemoryLoad, IrOpcode.SpanGet, IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.IntToFloat,
 				IrOpcode.IntToInt64,
 				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat,
-				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.ArraySize, IrOpcode.EnumIndex,
+				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.ToDyn, IrOpcode.SafeCast, IrOpcode.ToVirtual,
+				IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest,
+				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.MakeEnum, IrOpcode.GlobalGet,
+				IrOpcode.GlobalSet, IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.EnumIndex,
 				IrOpcode.EnumField: false;
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitOr,
 				IrOpcode.BitXor, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
 				IrOpcode.UnsignedDiv,
 				IrOpcode.UnsignedMod: !primitiveOperand(body, row, 0, resolved)
 				|| !primitiveOperand(body, row, 1, resolved);
+			case IrOpcode.Equal: !isPureEqual(body, row, resolved);
 			// A terminator ends the block's facts' walk; it writes nothing the walk could still see.
 			case opcode if (opcode.isTerminator()): false;
 			default: true;
 		};
+
+	static inline function isConstNull(body:IrBody, value:IrValueId, resolved:Bool):Bool {
+		var v = resolved ? body.resolve(value) : value;
+		var def = body.definingRow(v);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstNull;
+	}
+
+	/** Whether `IrOpcode.Equal` between values of `type` cannot invoke user code (`__compare` / `hl_dyn_compare`). */
+	static function isPureEqualType(type:IrType):Bool
+		return switch type {
+			case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, ManagedBytes, RawPtr, TypeRef, Array(_), Enum(_): true;
+			case Nullable(inner):
+				switch inner {
+					case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, ManagedBytes, RawPtr, TypeRef, Array(_),
+						Enum(_): true;
+					default: false;
+				}
+			default: false;
+		};
+
+	static function isPureEqual(body:IrBody, row:Int, resolved:Bool):Bool {
+		if (body.operandCount(row) != 2)
+			return false;
+		var a = body.operand(row, 0), b = body.operand(row, 1);
+		if (isConstNull(body, a, resolved) || isConstNull(body, b, resolved))
+			return true;
+		var ra = resolved ? body.resolve(a) : a;
+		var rb = resolved ? body.resolve(b) : b;
+		return isPureEqualType(body.valueType(ra)) && isPureEqualType(body.valueType(rb));
+	}
+
+	static function isPureScalarMathCall(body:IrBody, row:Int, name:String, resolved:Bool):Bool {
+		switch name {
+			case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
+				"__math_is_finite", "__math_is_nan", "__math_fmod", "__std_int_f64":
+				var out = body.output(row);
+				if (out.exists() && !primitive(body.valueType(out)))
+					return false;
+				for (i in 0...body.operandCount(row))
+					if (!primitiveOperand(body, row, i, resolved))
+						return false;
+				return true;
+			default:
+				return false;
+		}
+	}
+
+	static function isLengthPreservingRuntimeCall(name:String):Bool {
+		if (name.length < 7 || StringTools.fastCodeAt(name, 0) != 95 || StringTools.fastCodeAt(name, 1) != 95)
+			return false;
+		if (StringTools.startsWith(name, "__string_"))
+			return switch name {
+				case "__string_length", "__string_equal", "__string_compare_full", "__string_hash",
+					"__string_index_of", "__string_index_of_from", "__string_last_index_of",
+					"__string_last_index_of_from", "__string_substring", "__string_substr", "__string_byte_slice",
+					"__string_from_char_code", "__string_char_at", "__string_char_code_at", "__string_concat",
+					"__string_concat3", "__string_concat4", "__string_concat5", "__string_concat6",
+					"__string_concat7", "__string_concat8", "__string_from_int", "__string_from_f64",
+					"__string_to_lower_case", "__string_to_upper_case", "__string_ltrim", "__string_rtrim",
+					"__string_trim", "__string_replace", "__string_split", "__string_from_bytes", "__string_bytes",
+					"__string_buffer_new", "__string_buffer_add", "__string_buffer_add_char",
+					"__string_buffer_add_sub", "__string_buffer_to_string", "__string_buffer_length":
+					true;
+				default:
+					false;
+			};
+		if (StringTools.startsWith(name, "__bytes_"))
+			return switch name {
+				case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
+					"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
+					"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare", "__bytes_to_string",
+					"__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_get_string", "__bytes_of_data":
+					true;
+				default:
+					false;
+			};
+		return StringTools.startsWith(name, "__map_");
+	}
+
+	/** `haxeon_runtime` helpers that never mutate existing array elements or Haxe object fields. */
+	static function isArrayPreservingRuntimeCall(name:String):Bool
+		return isLengthPreservingRuntimeCall(name)
+			|| (StringTools.startsWith(name, "__array_")
+			&& (StringTools.startsWith(name, "__array_copy_")
+			|| StringTools.startsWith(name, "__array_slice_")
+			|| StringTools.startsWith(name, "__array_concat_")
+			|| StringTools.startsWith(name, "__array_get_")));
+
+	/** `haxeon_runtime` array helpers that may mutate array storage/length, but never Haxe object fields. */
+	static function isFieldPreservingArrayCall(name:String):Bool {
+		if (!StringTools.startsWith(name, "__array_"))
+			return false;
+		return StringTools.startsWith(name, "__array_push_")
+			|| StringTools.startsWith(name, "__array_pop_")
+			|| StringTools.startsWith(name, "__array_resize_")
+			|| StringTools.startsWith(name, "__array_copy_")
+			|| StringTools.startsWith(name, "__array_slice_")
+			|| StringTools.startsWith(name, "__array_concat_")
+			|| StringTools.startsWith(name, "__array_splice_")
+			|| StringTools.startsWith(name, "__array_shift_")
+			|| StringTools.startsWith(name, "__array_unshift_")
+			|| StringTools.startsWith(name, "__array_reverse_")
+			|| StringTools.startsWith(name, "__array_insert_")
+			|| StringTools.startsWith(name, "__array_get_")
+			|| StringTools.startsWith(name, "__array_set_");
+	}
+
+	static function readsValueArray(name:String):Bool
+		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
+			|| name == "__value_array_check_index" || name == "__value_array_is_initialized"
+			|| IrScalarWordBits.matches(name);
 
 	static function primitiveOperand(body:IrBody, row:Int, index:Int, resolved:Bool):Bool {
 		var value = body.operand(row, index);
@@ -443,7 +579,7 @@ private class IrBodyLoadStoreForwarding {
 
 	static function primitive(type:IrType):Bool
 		return switch type {
-			case I32, I64, F32, F64, Bool: true;
+			case I32, I64, F32, F64, Bool, EnumTag(_): true;
 			default: false;
 		};
 
@@ -641,6 +777,9 @@ class IrBodyLoadStoreScratch {
 		fieldValues.truncate(0);
 		resizeElements(0);
 	}
+
+	inline function forgetElements():Void
+		resizeElements(0);
 
 	inline function pushField(object:Int, field:Int, value:Int):Void {
 		fieldObjects.push(object);

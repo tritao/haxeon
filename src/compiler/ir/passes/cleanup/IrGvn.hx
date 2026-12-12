@@ -183,7 +183,9 @@ class IrGvn extends IrFunctionPass {
 			return fn;
 		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
 		var engine = worker();
-		if (memos != null && objects != null && body.mayContain(IrOpcode.FieldGet))
+		if (memos != null && objects != null
+			&& (body.mayContain(IrOpcode.FieldGet) || body.mayContain(IrOpcode.GlobalGet)
+			|| body.mayContain(IrOpcode.EnumField)))
 			recordObjectFacts(body, reader, OBJECT_IS_VALUE);
 		var count = engine.analyze(body, localScratch.bodyGraph, objects, false);
 		if (count == 0) {
@@ -210,18 +212,28 @@ class IrGvn extends IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.FieldGet) {
-					switch body.valueType(body.operand(row, 0)) {
-						case Obj(name): reader.read(objectIsValueKind, name);
-						default:
-					}
-					var out = body.output(row);
-					if (out.exists()) {
-						switch body.valueType(out) {
+				switch body.opcode(row) {
+					case IrOpcode.FieldGet:
+						switch body.valueType(body.operand(row, 0)) {
 							case Obj(name): reader.read(objectIsValueKind, name);
 							default:
 						}
-					}
+						var out = body.output(row);
+						if (out.exists()) {
+							switch body.valueType(out) {
+								case Obj(name): reader.read(objectIsValueKind, name);
+								default:
+							}
+						}
+					case IrOpcode.GlobalGet, IrOpcode.EnumField:
+						var out = body.output(row);
+						if (out.exists()) {
+							switch body.valueType(out) {
+								case Obj(name): reader.read(objectIsValueKind, name);
+								default:
+							}
+						}
+					default:
 				}
 				row = body.nextRow(row);
 			}
@@ -256,6 +268,9 @@ class IrBodyGvn {
 	static inline final MAX_RETAINED_LEN = 512;
 	static inline final BIT_ARRAY_SIZE = 1 << 23;
 	static inline final BIT_FIELD_GET = 1 << 24;
+	static inline final BIT_ENUM_FIELD = 1 << 25;
+	static inline final BIT_GLOBAL_GET = 1 << 26;
+	static inline final BIT_PURE_CALL = 1 << 27;
 
 	static final OPCODE_BIT:Array<Int> = buildOpcodeBits();
 
@@ -287,6 +302,8 @@ class IrBodyGvn {
 		bits[IrOpcode.EnumIndex] = 1 << 22;
 		bits[IrOpcode.ArraySize] = BIT_ARRAY_SIZE;
 		bits[IrOpcode.FieldGet] = BIT_FIELD_GET;
+		bits[IrOpcode.EnumField] = BIT_ENUM_FIELD;
+		bits[IrOpcode.GlobalGet] = BIT_GLOBAL_GET;
 		return bits;
 	}
 
@@ -316,6 +333,7 @@ class IrBodyGvn {
 
 	// Function-wide memory effect summary.
 	var funcWrittenFields:Array<Int> = [];
+	var funcWrittenGlobals:Array<Int> = [];
 
 	// Block-local redundant load tables (used only when function-wide invariance does not hold).
 	var localArrIds:Array<Int> = [];
@@ -323,6 +341,8 @@ class IrBodyGvn {
 	var localFieldObjs:Array<Int> = [];
 	var localFieldSyms:Array<Int> = [];
 	var localFieldVals:Array<Int> = [];
+	var localGlobalSyms:Array<Int> = [];
+	var localGlobalVals:Array<Int> = [];
 
 	// Recorded eliminations for `apply`.
 	var elimBlock:Array<Int> = [];
@@ -334,11 +354,10 @@ class IrBodyGvn {
 	public var lastArraySize = 0;
 	public var lastFieldGet = 0;
 
-	public function new() {
-		checkFieldSymbol = IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id;
-		buckets = [];
-		IrPassScratch.filledInts(buckets, INITIAL_BUCKETS, -1);
-		bucketMask = INITIAL_BUCKETS - 1;
+	public function new() {checkFieldSymbol = IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id;
+	buckets = [];
+	IrPassScratch.filledInts(buckets, INITIAL_BUCKETS, -1);
+	bucketMask = INITIAL_BUCKETS - 1;
 	}
 
 	public function releaseLargeBuffers():Void {
@@ -406,6 +425,8 @@ class IrBodyGvn {
 				if (op == IrOpcode.BeginTry)
 					return 0;
 				var bit = OPCODE_BIT[op];
+				if (bit == 0 && op == IrOpcode.Call && isCsePureCall(body, row))
+					bit = BIT_PURE_CALL;
 				if (bit != 0) {
 					seenTwice |= seenOnce & bit;
 					seenOnce |= bit;
@@ -437,21 +458,24 @@ class IrBodyGvn {
 		// Ensure immediate dominators are computed.
 		graph.immediateDominator(entryId);
 
-		// Summarize function-wide array-length and field-write effects (only if duplicate loads exist).
+		// Summarize function-wide array-length, field-write, and global-write effects (only if duplicate loads exist).
 		var mayDupArraySize = (seenTwice & BIT_ARRAY_SIZE) != 0;
 		var mayDupFieldGet = (seenTwice & BIT_FIELD_GET) != 0;
+		var mayDupGlobalGet = (seenTwice & BIT_GLOBAL_GET) != 0;
 		var funcArraysStable = mayDupArraySize;
-		var funcHasUnknownFieldWrite = !mayDupFieldGet;
+		var funcHasUnknownFieldWrite = !(mayDupFieldGet || mayDupGlobalGet);
 		funcWrittenFields.truncate(0);
+		funcWrittenGlobals.truncate(0);
 
-		if (mayDupArraySize || mayDupFieldGet) {
+		if (mayDupArraySize || mayDupFieldGet || mayDupGlobalGet) {
 			for (id in order) {
 				var bIdx = graph.indexOf(id);
 				var row = body.firstRow(bIdx);
 				while (row >= 0) {
 					if (funcArraysStable && !keepsArrayLengths(body, row))
 						funcArraysStable = false;
-					if (!funcHasUnknownFieldWrite && recordFieldEffect(body, row, objects, funcWrittenFields))
+					if (!funcHasUnknownFieldWrite
+						&& recordFieldEffect(body, row, objects, funcWrittenFields, funcWrittenGlobals))
 						funcHasUnknownFieldWrite = true;
 					if (!funcArraysStable && funcHasUnknownFieldWrite)
 						break;
@@ -530,6 +554,8 @@ class IrBodyGvn {
 		localFieldObjs.truncate(0);
 		localFieldSyms.truncate(0);
 		localFieldVals.truncate(0);
+		localGlobalSyms.truncate(0);
+		localGlobalVals.truncate(0);
 
 		var term = body.terminatorRow(blockIdx);
 		var branchCond = (term >= 0 && body.opcode(term) == IrOpcode.Branch) ? (body.operand(term, 0):Int) : -1;
@@ -538,6 +564,8 @@ class IrBodyGvn {
 		while (row >= 0 && row != term) {
 			var op = body.opcode(row);
 			var bit = OPCODE_BIT[op];
+			if (bit == 0 && op == IrOpcode.Call && isCsePureCall(body, row))
+				bit = BIT_PURE_CALL;
 			var out = body.output(row);
 			var outId:Int = out;
 
@@ -594,10 +622,74 @@ class IrBodyGvn {
 						}
 					} else if (!plainObject(body.valueType(objRaw))) {
 						clearLocalFields();
+						clearLocalGlobals();
+					}
+				} else if (bit == BIT_GLOBAL_GET) {
+					var globalSym = body.aux(row);
+					if (!isExcludedObject(body, out, objects)) {
+						var outTypeId = body.valueTypeId(out);
+						if (hasFuncSummary && !funcHasUnknownFieldWrite && !isFuncGlobalWritten(globalSym)) {
+							var prev = lookup(IrOpcode.GlobalGet, outTypeId, globalSym, -1, -1);
+							if (prev >= 0) {
+								recordElimination(blockIdx, row, outId, prev);
+								lastFieldGet++;
+							} else {
+								insert(IrOpcode.GlobalGet, outTypeId, globalSym, -1, -1, outId);
+							}
+						} else {
+							var prev = lookupLocalGlobalGet(globalSym);
+							if (prev >= 0 && body.valueTypeId(IrValueId.of(prev)) == outTypeId) {
+								recordElimination(blockIdx, row, outId, prev);
+								lastFieldGet++;
+							} else {
+								localGlobalSyms.push(globalSym);
+								localGlobalVals.push(outId);
+							}
+						}
+					}
+				} else if (bit == BIT_ENUM_FIELD) {
+					if (!isExcludedObject(body, out, objects)) {
+						var a = resolveCanon(body.operand(row, 0));
+						var ctor = body.auxInt(row, 0);
+						var fieldIdx = body.auxInt(row, 1);
+						var outTypeId = body.valueTypeId(out);
+						var prev = lookup(IrOpcode.EnumField, outTypeId, fieldIdx, a, ctor);
+						if (prev >= 0) {
+							recordElimination(blockIdx, row, outId, prev);
+							lastPure++;
+						} else {
+							insert(IrOpcode.EnumField, outTypeId, fieldIdx, a, ctor, outId);
+						}
+					}
+				} else if (bit == BIT_PURE_CALL) {
+					var a = resolveCanon(body.operand(row, 0));
+					var b = body.operandCount(row) > 1 ? resolveCanon(body.operand(row, 1)) : -1;
+					if (b >= 0 && body.symbol(row).hasFlag(IrSymbol.FLAG_STRING_EQUAL) && a > b) {
+						var tmp = a;
+						a = b;
+						b = tmp;
+					}
+					var symId = body.aux(row);
+					var outTypeId = body.valueTypeId(out);
+					var prev = lookup(IrOpcode.Call, outTypeId, symId, a, b);
+					if (prev >= 0) {
+						recordElimination(blockIdx, row, outId, prev);
+						lastPure++;
+					} else {
+						insert(IrOpcode.Call, outTypeId, symId, a, b, outId);
 					}
 				} else {
-					// Pure non-trapping op: preserve branch-fused comparisons so HlLower keeps fused compare+branch.
-					if (outId != branchCond || !isComparison(op)) {
+					var pureSafe = if (op == IrOpcode.Equal)
+						isPureEqual(body, row);
+					else if (isScalarBinary(op))
+						isScalar(body.valueType(body.operand(row, 0)))
+							&& isScalar(body.valueType(body.operand(row, 1)));
+					else
+						true;
+					if (!pureSafe) {
+						updateLocalBarriers(body, row, objects, funcArraysStable);
+					} else if (outId != branchCond || !isComparison(op)) {
+						// Pure non-trapping op: preserve branch-fused comparisons so HlLower keeps fused compare+branch.
 						var a = resolveCanon(body.operand(row, 0));
 						var b = body.operandCount(row) > 1 ? resolveCanon(body.operand(row, 1)) : -1;
 						if (b >= 0 && isCommutative(op) && a > b) {
@@ -615,18 +707,23 @@ class IrBodyGvn {
 						}
 					}
 				}
-			} else if (bit == 0) {
-				// Update block-local memory barriers for non-pure instructions.
-				if (!funcArraysStable && localArrIds.length > 0 && !keepsArrayLengths(body, row)) {
-					localArrIds.truncate(0);
-					localArrVals.truncate(0);
-				}
-				if (localFieldObjs.length > 0)
-					updateLocalFieldBarrier(body, row, objects);
+			} else if (bit == 0 || op == IrOpcode.Equal || op == IrOpcode.FieldGet || isScalarBinary(op)) {
+				updateLocalBarriers(body, row, objects, funcArraysStable);
 			}
 
 			row = body.nextRow(row);
 		}
+	}
+
+	function updateLocalBarriers(body:IrBody, row:Int, objects:Null<IrObjectTable>, funcArraysStable:Bool):Void {
+		if (!funcArraysStable && localArrIds.length > 0 && !keepsArrayLengths(body, row)) {
+			localArrIds.truncate(0);
+			localArrVals.truncate(0);
+		}
+		if (localFieldObjs.length > 0)
+			updateLocalFieldBarrier(body, row, objects);
+		if (localGlobalSyms.length > 0)
+			updateLocalGlobalBarrier(body, row, objects);
 	}
 
 	inline function resolveCanon(v:IrValueId):Int {
@@ -665,10 +762,26 @@ class IrBodyGvn {
 		return found;
 	}
 
+	inline function lookupLocalGlobalGet(globalSym:Int):Int {
+		var found = -1;
+		for (i in 0...localGlobalSyms.length) {
+			if (localGlobalSyms[i] == globalSym) {
+				found = localGlobalVals[i];
+				break;
+			}
+		}
+		return found;
+	}
+
 	inline function clearLocalFields():Void {
 		localFieldObjs.truncate(0);
 		localFieldSyms.truncate(0);
 		localFieldVals.truncate(0);
+	}
+
+	inline function clearLocalGlobals():Void {
+		localGlobalSyms.truncate(0);
+		localGlobalVals.truncate(0);
 	}
 
 	function dropLocalField(fieldSym:Int):Void {
@@ -686,6 +799,19 @@ class IrBodyGvn {
 		localFieldVals.resize(kept);
 	}
 
+	function dropLocalGlobal(globalSym:Int):Void {
+		var kept = 0;
+		for (i in 0...localGlobalSyms.length) {
+			if (localGlobalSyms[i] != globalSym) {
+				localGlobalSyms[kept] = localGlobalSyms[i];
+				localGlobalVals[kept] = localGlobalVals[i];
+				kept++;
+			}
+		}
+		localGlobalSyms.resize(kept);
+		localGlobalVals.resize(kept);
+	}
+
 	function updateLocalFieldBarrier(body:IrBody, row:Int, objects:Null<IrObjectTable>):Void {
 		switch body.opcode(row) {
 			case IrOpcode.FieldSet:
@@ -696,6 +822,9 @@ class IrBodyGvn {
 					clearLocalFields();
 				else
 					dropLocalField(body.aux(row));
+			case IrOpcode.FieldGet:
+				if (!plainObject(body.valueType(body.operand(row, 0))))
+					clearLocalFields();
 			case IrOpcode.ArraySet:
 				var arr = body.operand(row, 0);
 				var val = body.operand(row, 2);
@@ -710,9 +839,43 @@ class IrBodyGvn {
 		}
 	}
 
+	function updateLocalGlobalBarrier(body:IrBody, row:Int, objects:Null<IrObjectTable>):Void {
+		switch body.opcode(row) {
+			case IrOpcode.GlobalSet:
+				dropLocalGlobal(body.aux(row));
+			case IrOpcode.FieldSet:
+				var obj = body.operand(row, 0);
+				var val = body.operand(row, 1);
+				if (!plainObject(body.valueType(obj)) || isExcludedObject(body, obj, objects)
+					|| isExcludedObject(body, val, objects))
+					clearLocalGlobals();
+			case IrOpcode.FieldGet:
+				if (!plainObject(body.valueType(body.operand(row, 0))))
+					clearLocalGlobals();
+			case IrOpcode.ArraySet:
+				var arr = body.operand(row, 0);
+				var val = body.operand(row, 2);
+				if (!plainArray(body.valueType(arr)) || isExcludedObject(body, val, objects))
+					clearLocalGlobals();
+			case IrOpcode.ArrayGet:
+				if (!plainArray(body.valueType(body.operand(row, 0))))
+					clearLocalGlobals();
+			default:
+				if (mayWriteUnknownField(body, row))
+					clearLocalGlobals();
+		}
+	}
+
 	function isFuncFieldWritten(fieldSym:Int):Bool {
 		for (sym in funcWrittenFields)
 			if (sym == fieldSym)
+				return true;
+		return false;
+	}
+
+	function isFuncGlobalWritten(globalSym:Int):Bool {
+		for (sym in funcWrittenGlobals)
+			if (sym == globalSym)
 				return true;
 		return false;
 	}
@@ -798,7 +961,18 @@ class IrBodyGvn {
 
 	static inline function isComparison(op:IrOpcode):Bool
 		return switch op {
-			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal:
+			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal,
+				IrOpcode.ExactTypeTest:
+				true;
+			default:
+				false;
+		};
+
+	static inline function isScalarBinary(op:IrOpcode):Bool
+		return switch op {
+			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr,
+				IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
 				true;
 			default:
 				false;
@@ -809,6 +983,32 @@ class IrBodyGvn {
 			case F64, F32, I32, I64, Bool, EnumTag(_): true;
 			default: false;
 		};
+
+	static inline function isConstNull(body:IrBody, value:IrValueId):Bool {
+		var def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstNull;
+	}
+
+	/** Whether `IrOpcode.Equal` between values of `type` cannot invoke user code (`__compare` / `hl_dyn_compare`). */
+	static function isPureEqualType(type:IrType):Bool
+		return switch type {
+			case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, ManagedBytes, RawPtr, TypeRef, Array(_), Enum(_): true;
+			case Nullable(inner):
+				switch inner {
+					case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, ManagedBytes, RawPtr, TypeRef, Array(_),
+						Enum(_): true;
+					default: false;
+				}
+			default: false;
+		};
+
+	static function isPureEqual(body:IrBody, row:Int):Bool {
+		if (body.operandCount(row) != 2)
+			return false;
+		var a = body.operand(row, 0), b = body.operand(row, 1);
+		return isConstNull(body, a) || isConstNull(body, b)
+			|| (isPureEqualType(body.valueType(a)) && isPureEqualType(body.valueType(b)));
+	}
 
 	static inline function plainObject(type:IrType):Bool
 		return switch type {
@@ -837,7 +1037,7 @@ class IrBodyGvn {
 	static function isPureScalarMathCall(body:IrBody, row:Int, name:String):Bool {
 		switch name {
 			case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
-				"__math_is_finite", "__math_is_nan":
+				"__math_is_finite", "__math_is_nan", "__math_fmod", "__std_int_f64":
 				var out = body.output(row);
 				if (out.exists() && !isScalar(body.valueType(out)))
 					return false;
@@ -848,6 +1048,77 @@ class IrBodyGvn {
 			default:
 				return false;
 		}
+	}
+
+	/** Pure deterministic runtime calls whose dominated duplicates can be eliminated by GVN. */
+	static function isCsePureCall(body:IrBody, row:Int):Bool {
+		var n = body.operandCount(row);
+		if (n < 1 || n > 2)
+			return false;
+		var sym = body.symbol(row);
+		if (sym.hasFlag(IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL))
+			return true;
+		if (sym.name == "__bytes_length" && n == 1)
+			return true;
+		return isPureScalarMathCall(body, row, sym.name);
+	}
+
+	/**
+	 * `haxeon_runtime` C helpers guaranteed to run no user code, resize no existing array,
+	 * and write no Haxe object fields or globals.
+	 */
+	static function isLengthPreservingRuntimeCall(name:String):Bool {
+		if (name.length < 7 || StringTools.fastCodeAt(name, 0) != 95 || StringTools.fastCodeAt(name, 1) != 95)
+			return false;
+		if (StringTools.startsWith(name, "__string_"))
+			return switch name {
+				case "__string_length", "__string_equal", "__string_compare_full", "__string_hash",
+					"__string_index_of", "__string_index_of_from", "__string_last_index_of",
+					"__string_last_index_of_from", "__string_substring", "__string_substr", "__string_byte_slice",
+					"__string_from_char_code", "__string_char_at", "__string_char_code_at", "__string_concat",
+					"__string_concat3", "__string_concat4", "__string_concat5", "__string_concat6",
+					"__string_concat7", "__string_concat8", "__string_from_int", "__string_from_f64",
+					"__string_to_lower_case", "__string_to_upper_case", "__string_ltrim", "__string_rtrim",
+					"__string_trim", "__string_replace", "__string_split", "__string_from_bytes", "__string_bytes",
+					"__string_buffer_new", "__string_buffer_add", "__string_buffer_add_char",
+					"__string_buffer_add_sub", "__string_buffer_to_string", "__string_buffer_length":
+					true;
+				default:
+					false;
+			};
+		if (StringTools.startsWith(name, "__bytes_"))
+			return switch name {
+				case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
+					"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
+					"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare", "__bytes_to_string",
+					"__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_get_string", "__bytes_of_data":
+					true;
+				default:
+					false;
+			};
+		return StringTools.startsWith(name, "__map_");
+	}
+
+	/**
+	 * `haxeon_runtime` array C helpers that may resize arrays (so NOT safe for `ArraySize`),
+	 * but run no user code and never write Haxe object fields or globals.
+	 */
+	static function isFieldPreservingArrayCall(name:String):Bool {
+		if (!StringTools.startsWith(name, "__array_"))
+			return false;
+		return StringTools.startsWith(name, "__array_push_")
+			|| StringTools.startsWith(name, "__array_pop_")
+			|| StringTools.startsWith(name, "__array_resize_")
+			|| StringTools.startsWith(name, "__array_copy_")
+			|| StringTools.startsWith(name, "__array_slice_")
+			|| StringTools.startsWith(name, "__array_concat_")
+			|| StringTools.startsWith(name, "__array_splice_")
+			|| StringTools.startsWith(name, "__array_shift_")
+			|| StringTools.startsWith(name, "__array_unshift_")
+			|| StringTools.startsWith(name, "__array_reverse_")
+			|| StringTools.startsWith(name, "__array_insert_")
+			|| StringTools.startsWith(name, "__array_get_")
+			|| StringTools.startsWith(name, "__array_set_");
 	}
 
 	static function readsValueArray(name:String):Bool
@@ -869,8 +1140,8 @@ class IrBodyGvn {
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
-				IrOpcode.FieldGet, IrOpcode.ArrayGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex,
-				IrOpcode.EnumField, IrOpcode.BeginTry,
+				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.StructureSet, IrOpcode.ArrayGet, IrOpcode.ArraySize,
+				IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.BeginTry,
 				IrOpcode.EndTry, IrOpcode.Catch, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw,
 				IrOpcode.Rethrow, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				true;
@@ -878,15 +1149,23 @@ class IrBodyGvn {
 				IrBoundsCheckElimination.unchecked(body.aux(row));
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
 				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
 				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
+			case IrOpcode.Equal:
+				isPureEqual(body, row);
 			case IrOpcode.FieldSet:
-				plainObject(body.valueType(body.operand(row, 0)));
+				switch body.valueType(body.operand(row, 0)) {
+					case Obj(_), Nullable(Obj(_)): true;
+					default: false;
+				}
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
-					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name);
+				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					|| isPureScalarMathCall(body, row, sym.name)
+					|| readsValueArray(sym.name)
+					|| isLengthPreservingRuntimeCall(sym.name);
 			default:
 				false;
 		};
@@ -896,32 +1175,41 @@ class IrBodyGvn {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
-				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
+				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet, IrOpcode.GlobalSet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField,
-				IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul,
-				IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.ShiftLeft,
-				IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal,
-				IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod,
 				IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch, IrOpcode.Unreachable, IrOpcode.Return,
 				IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				false;
+			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
+				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.UnsignedDiv,
+				IrOpcode.UnsignedMod:
+				!(isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1))));
+			case IrOpcode.Equal:
+				!isPureEqual(body, row);
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				!(sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
-					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name));
+				!(sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					|| isPureScalarMathCall(body, row, sym.name)
+					|| readsValueArray(sym.name)
+					|| isLengthPreservingRuntimeCall(sym.name)
+					|| isFieldPreservingArrayCall(sym.name));
 			default:
 				true;
 		};
 
 	/**
-	 * Records field writes of `row`: adds `FieldSet` symbol to `written`, or returns `true`
-	 * for any instruction that could write an arbitrary object field.
+	 * Records field and global writes of `row`: adds `FieldSet` symbol to `written`, `GlobalSet` symbol
+	 * to `writtenGlobals`, or returns `true` for any instruction that could write an arbitrary object
+	 * field or global.
 	 */
-	static function recordFieldEffect(body:IrBody, row:Int, objects:Null<IrObjectTable>, written:Array<Int>):Bool {
+	static function recordFieldEffect(body:IrBody, row:Int, objects:Null<IrObjectTable>, written:Array<Int>,
+			writtenGlobals:Array<Int>):Bool {
 		switch body.opcode(row) {
 			case IrOpcode.FieldSet:
 				var obj = body.operand(row, 0);
@@ -934,6 +1222,13 @@ class IrBodyGvn {
 					if (existing == sym)
 						return false;
 				written.push(sym);
+				return false;
+			case IrOpcode.GlobalSet:
+				var sym = body.aux(row);
+				for (existing in writtenGlobals)
+					if (existing == sym)
+						return false;
+				writtenGlobals.push(sym);
 				return false;
 			case IrOpcode.FieldGet:
 				return !plainObject(body.valueType(body.operand(row, 0)));

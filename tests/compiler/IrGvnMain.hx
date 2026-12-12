@@ -67,11 +67,56 @@ class IrGvnMain {
 				result: Array(I32)
 			},
 			{
+				name: "__array_push_i32",
+				library: "haxeon_runtime",
+				symbol: "__array_push_i32",
+				arguments: [Array(I32), I32],
+				result: I32
+			},
+			{
 				name: "__array_pop_i32",
 				library: "haxeon_runtime",
 				symbol: "__array_pop_i32",
 				arguments: [Array(I32)],
 				result: I32
+			},
+			{
+				name: "__string_length",
+				library: "haxeon_runtime",
+				symbol: "__string_length",
+				arguments: [Bytes],
+				result: I32
+			},
+			{
+				name: "__string_equal",
+				library: "haxeon_runtime",
+				symbol: "__string_equal",
+				arguments: [Bytes, Bytes],
+				result: Bool
+			},
+			{
+				name: "__string_concat",
+				library: "haxeon_runtime",
+				symbol: "__string_concat",
+				arguments: [Bytes, Bytes],
+				result: Bytes
+			},
+			{
+				name: "__bytes_length",
+				library: "haxeon_runtime",
+				symbol: "__bytes_length",
+				arguments: [ManagedBytes],
+				result: I32
+			}
+		];
+		program.staticFields = [
+			{name: "g_const", type: I32},
+			{name: "g_mut", type: I32}
+		];
+		program.enums = [
+			{
+				name: "Pair",
+				cases: [{name: "Two", params: [I32, I32]}]
 			}
 		];
 		program.functions = functions;
@@ -552,6 +597,181 @@ class IrGvnMain {
 		expect(countOpcode(body, IrOpcode.FieldGet) == 2, "CHECK_FIELD FieldGet must NOT be eliminated");
 	}
 
+	static function testRuntimePurityAndPureEqual():Void {
+		// Pure runtime calls (__string_concat, __array_alloc_i32) and null-check Equal preserve both
+		// ArraySize and FieldGet across blocks.
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var box = b.argument("box", Obj("Box"));
+		var s = b.argument("s", Bytes);
+		var cond = b.argument("cond", Bool);
+
+		var thenB = b.createBlock();
+		var elseB = b.createBlock();
+
+		var l1 = b.arraySize(arr);
+		var x1 = b.fieldGet(box, "x", I32);
+		b.call("__string_concat", [s, s], Bytes);
+		b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		var _isNull = b.equal(box, b.constNull(Obj("Box")));
+		b.branch(cond, thenB, elseB);
+
+		b.select(thenB);
+		var l2 = b.arraySize(arr);
+		var x2 = b.fieldGet(box, "x", I32);
+		b.returnValue(b.add(b.add(l1, l2), b.add(x1, x2)));
+
+		b.select(elseB);
+		b.returnValue(b.add(l1, x1));
+
+		var fn = runPass(b.finish("runtime_purity", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcode(body, IrOpcode.ArraySize) == 1,
+			"ArraySize should deduplicate across pure runtime calls and null Equal");
+		expect(countOpcode(body, IrOpcode.FieldGet) == 1,
+			"FieldGet should deduplicate across pure runtime calls and null Equal");
+
+		var driver = new IrBuilder();
+		var a = driver.call("__array_alloc_i32", [driver.constInt(4)], Array(I32));
+		var obj = driver.newObject("Box");
+		driver.fieldSet(obj, "x", driver.constInt(10));
+		driver.returnValue(driver.call("runtime_purity",
+			[a, obj, driver.constString("hi"), driver.constBool(true)], I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 28, "runtime_purity");
+
+		// __array_push_i32 preserves FieldGet, but MUST invalidate ArraySize!
+		var b2 = new IrBuilder();
+		var arr2 = b2.argument("arr", Array(I32));
+		var box2 = b2.argument("box", Obj("Box"));
+		var al1 = b2.arraySize(arr2);
+		var fx1 = b2.fieldGet(box2, "x", I32);
+		b2.call("__array_push_i32", [arr2, b2.constInt(7)], I32);
+		var al2 = b2.arraySize(arr2);
+		var fx2 = b2.fieldGet(box2, "x", I32);
+		b2.returnValue(b2.add(b2.add(al1, al2), b2.add(fx1, fx2)));
+
+		var fn2 = runPass(b2.finish("push_purity", I32, Ordinary));
+		var body2 = fn2.encodedBody();
+		expect(countOpcode(body2, IrOpcode.ArraySize) == 2,
+			"ArraySize MUST NOT deduplicate across __array_push_i32");
+		expect(countOpcode(body2, IrOpcode.FieldGet) == 1,
+			"FieldGet SHOULD deduplicate across __array_push_i32");
+
+		var driver2 = new IrBuilder();
+		var a2 = driver2.call("__array_alloc_i32", [driver2.constInt(4)], Array(I32));
+		var obj2 = driver2.newObject("Box");
+		driver2.fieldSet(obj2, "x", driver2.constInt(10));
+		driver2.returnValue(driver2.call("push_purity", [a2, obj2], I32));
+		// al1=4, al2=5, fx1=10, fx2=10 -> 9 + 20 = 29
+		verifyAndRun(fn2, [], driver2.finish("main", I32, Ordinary), 29, "push_purity");
+	}
+
+	static function testPureCallsEnumFieldAndGlobalGet():Void {
+		var b = new IrBuilder();
+		var s1 = b.argument("s1", Bytes);
+		var s2 = b.argument("s2", Bytes);
+		var e = b.argument("e", Enum("Pair"));
+		var cond = b.argument("cond", Bool);
+
+		var thenB = b.createBlock();
+		var elseB = b.createBlock();
+
+		var len1 = b.call("__string_length", [s1], I32);
+		var eq1 = b.call("__string_equal", [s1, s2], Bool);
+		var ef0a = b.enumField(e, 0, 0, I32);
+		var ef1 = b.enumField(e, 0, 1, I32);
+		var g1 = b.globalGet("g_const", I32);
+		var gm1 = b.globalGet("g_mut", I32);
+		b.globalSet("g_mut", b.constInt(77));
+		var gm2 = b.globalGet("g_mut", I32);
+		b.branch(cond, thenB, elseB);
+
+		b.select(thenB);
+		var len2 = b.call("__string_length", [s1], I32);
+		var eq2 = b.call("__string_equal", [s2, s1], Bool); // commutative!
+		var ef0b = b.enumField(e, 0, 0, I32);
+		var g2 = b.globalGet("g_const", I32);
+		var eqInt = b.createBlock();
+		var sum = b.add(b.add(b.add(len1, len2), b.add(ef0a, ef0b)), b.add(b.add(ef1, g1), b.add(g2, b.add(gm1, gm2))));
+		b.branch(eq2, eqInt, elseB);
+
+		b.select(eqInt);
+		b.returnValue(sum);
+
+		b.select(elseB);
+		b.returnValue(b.add(len1, b.add(ef0a, b.add(g1, gm1))));
+
+		var fn = runPass(b.finish("pure_calls_enum_global", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcode(body, IrOpcode.Call) == 2,
+			"duplicate __string_length and commutative __string_equal should be deduplicated");
+		expect(countOpcode(body, IrOpcode.EnumField) == 2,
+			"duplicate EnumField(e,0,0) should be deduplicated while EnumField(e,0,1) remains");
+		expect(countOpcode(body, IrOpcode.GlobalGet) == 3,
+			"g_const should deduplicate across blocks (1), g_mut across GlobalSet must stay (2)");
+
+		var driver = new IrBuilder();
+		driver.globalSet("g_const", driver.constInt(5));
+		driver.globalSet("g_mut", driver.constInt(3));
+		var pair = driver.makeEnum("Pair", 0, [driver.constInt(10), driver.constInt(20)]);
+		var str = driver.constString("abc");
+		driver.returnValue(driver.call("pure_calls_enum_global", [str, str, pair, driver.constBool(true)], I32));
+		// len1=3, len2=3, ef0a=10, ef0b=10, ef1=20, g1=5, g2=5, gm1=3, gm2=77 -> 6+20 + 25+85 = 136
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 136, "pure_calls_enum_global");
+	}
+
+	static function testImpureEqualAndStructureSetSoundness():Void {
+		// Non-null Obj Equal can invoke __compare: MUST NOT CSE and MUST invalidate FieldGet and ArraySize!
+		var b = new IrBuilder();
+		var box1 = b.argument("box1", Obj("Box"));
+		var box2 = b.argument("box2", Obj("Box"));
+		var arr = b.argument("arr", Array(I32));
+		var x1 = b.fieldGet(box1, "x", I32);
+		var l1 = b.arraySize(arr);
+		var eq1 = b.equal(box1, box2);
+		var eq2 = b.equal(box1, box2);
+		var x2 = b.fieldGet(box1, "x", I32);
+		var l2 = b.arraySize(arr);
+		var exitT = b.createBlock();
+		var exitF = b.createBlock();
+		b.branch(eq1, exitT, exitF);
+		b.select(exitT);
+		var outT = b.createBlock();
+		b.branch(eq2, outT, exitF);
+		b.select(outT);
+		b.returnValue(b.add(b.add(x1, x2), b.add(l1, l2)));
+		b.select(exitF);
+		b.returnValue(b.constInt(0));
+
+		var fn = runPass(b.finish("impure_equal_barrier", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcode(body, IrOpcode.Equal) == 2,
+			"non-null Obj Equal must NOT be CSE'd (may invoke __compare)");
+		expect(countOpcode(body, IrOpcode.FieldGet) == 2,
+			"FieldGet must NOT be deduplicated across non-null Obj Equal");
+		expect(countOpcode(body, IrOpcode.ArraySize) == 2,
+			"ArraySize must NOT be deduplicated across non-null Obj Equal");
+
+		// StructureSet MUST invalidate FieldGet, while preserving ArraySize!
+		var b2 = new IrBuilder();
+		var box = b2.argument("box", Obj("Box"));
+		var s = b2.argument("s", Structure("S"));
+		var a = b2.argument("a", Array(I32));
+		var fx1 = b2.fieldGet(box, "x", I32);
+		var al1 = b2.arraySize(a);
+		b2.fieldSet(s, "x", b2.constInt(99));
+		var fx2 = b2.fieldGet(box, "x", I32);
+		var al2 = b2.arraySize(a);
+		b2.returnValue(b2.add(b2.add(fx1, fx2), b2.add(al1, al2)));
+
+		var fn2 = runPass(b2.finish("struct_set_barrier", I32, Ordinary));
+		var body2 = fn2.encodedBody();
+		expect(countOpcode(body2, IrOpcode.FieldGet) == 2,
+			"FieldGet must NOT be deduplicated across StructureSet");
+		expect(countOpcode(body2, IrOpcode.ArraySize) == 1,
+			"ArraySize SHOULD be deduplicated across StructureSet");
+	}
+
 	public static function main():Void {
 		testCommutativeAndCascade();
 		testNestedDominatorScopesAndPhi();
@@ -565,6 +785,9 @@ class IrGvnMain {
 		testNoEliminateFieldSetBarrierAndValueObject();
 		testNoEliminateWithTryCatch();
 		testNoEliminateCheckField();
+		testRuntimePurityAndPureEqual();
+		testPureCallsEnumFieldAndGlobalGet();
+		testImpureEqualAndStructureSetSoundness();
 		Sys.println("OK");
 	}
 }

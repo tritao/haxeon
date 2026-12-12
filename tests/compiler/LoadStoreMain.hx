@@ -140,12 +140,108 @@ class LoadStoreMain {
 			"exception regions do not propagate field facts across blocks");
 	}
 
+	static function runtimePurityAndEqualCases():Void {
+		// Pure Equal (null check, Bytes, Array, Nullable(I32)) preserves block-local FieldGet.
+		fieldCase("null check Equal preserves fields",
+			(b, o, a) -> b.equal(o, b.constNull(Obj("Box"))), 1);
+		fieldCase("Bytes Equal preserves fields",
+			(b, o, a) -> b.equal(b.argument("s1", Bytes), b.argument("s2", Bytes)), 1);
+		fieldCase("Nullable I32 Equal preserves fields",
+			(b, o, a) -> b.equal(b.argument("n1", Nullable(I32)), b.argument("n2", Nullable(I32))), 1);
+		// Non-null Obj Equal can invoke __compare: MUST invalidate FieldGet!
+		fieldCase("non-null Obj Equal invalidates fields",
+			(b, o, a) -> b.equal(o, a), 2);
+		fieldCase("Dyn Equal invalidates fields",
+			(b, o, a) -> b.equal(b.argument("d1", Dyn), b.argument("d2", Dyn)), 2);
+
+		// haxeon_runtime helpers preserve block-local FieldGet.
+		fieldCase("__string_length preserves fields",
+			(b, o, a) -> b.call("__string_length", [b.argument("s", Bytes)], I32), 1);
+		fieldCase("__string_concat preserves fields",
+			(b, o, a) -> b.call("__string_concat", [b.argument("s1", Bytes), b.argument("s2", Bytes)], Bytes), 1);
+		fieldCase("__bytes_length preserves fields",
+			(b, o, a) -> b.call("__bytes_length", [b.argument("bs", ManagedBytes)], I32), 1);
+		fieldCase("__array_alloc_i32 preserves fields",
+			(b, o, a) -> b.call("__array_alloc_i32", [b.constInt(4)], Array(I32)), 1);
+		fieldCase("__array_push_i32 preserves fields",
+			(b, o, a) -> b.call("__array_push_i32", [b.argument("arr", Array(I32)), b.constInt(1)], I32), 1);
+
+		// Non-writing opcodes preserve FieldGet; StructureSet MUST invalidate FieldGet!
+		fieldCase("Upcast preserves fields",
+			(b, o, a) -> b.upcast(o, Obj("Base")), 1);
+		fieldCase("ClassId preserves fields",
+			(b, o, a) -> b.classId(o), 1);
+		fieldCase("GlobalGet preserves fields",
+			(b, o, a) -> b.globalGet("g", I32), 1);
+		fieldCase("GlobalSet preserves fields",
+			(b, o, a) -> b.globalSet("g", b.constInt(1)), 1);
+		fieldCase("StructureGet preserves fields",
+			(b, o, a) -> b.fieldGet(b.argument("s", Structure("S")), "n", I32), 1);
+		fieldCase("StructureSet invalidates fields",
+			(b, o, a) -> b.fieldSet(b.argument("s", Structure("S")), "n", b.constInt(9)), 2);
+
+		// Block-local ArrayGet across runtime calls:
+		// __string_length preserves ArrayGet, whereas __array_push_i32 MUST invalidate ArrayGet!
+		for (mutatesArray in [false, true]) {
+			var b = new IrBuilder(),
+				arr = b.argument("arr", Array(I32)),
+				s = b.argument("s", Bytes),
+				idx = b.constInt(0);
+			var first = new IrValue(100, "first", I32),
+				second = new IrValue(101, "second", I32);
+			b.rowsIn(compiler.ir.model.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, first, arr, idx,
+				IrPosition.generated("test"));
+			if (mutatesArray)
+				b.call("__array_push_i32", [arr, b.constInt(7)], I32);
+			else
+				b.call("__string_length", [s], I32);
+			b.rowsIn(compiler.ir.model.IrBlockId.of(0)).binary(IrOpcode.ArrayGet, second, arr, idx,
+				IrPosition.generated("test"));
+			expect(loads(forward(finish(b, b.add(first, second)))) == (mutatesArray ? 2 : 1),
+				'array get across runtime call mutatesArray=$mutatesArray');
+		}
+
+		// Cross-block FieldGet across pure runtime calls and null-check Equal vs impure Obj Equal!
+		for (kind in 0...4) {
+			var b = new IrBuilder(),
+				object = b.argument("object", Obj("Box")),
+				alias = b.argument("alias", Obj("Box")),
+				s = b.argument("s", Bytes),
+				arr = b.argument("arr", Array(I32)),
+				condition = b.argument("condition", Bool),
+				first = b.fieldGet(object, "n", I32),
+				yes = b.createBlock(),
+				no = b.createBlock(),
+				join = b.createBlock();
+			b.branch(condition, yes, no);
+			b.select(yes);
+			switch kind {
+				case 0: b.call("__string_concat", [s, s], Bytes);
+				case 1: b.call("__array_push_i32", [arr, b.constInt(1)], I32);
+				case 2: b.equal(object, b.constNull(Obj("Box")));
+				case 3: b.equal(object, alias); // impure! must kill cross-block field fact
+				default:
+			}
+			b.jump(join);
+			b.select(no);
+			b.jump(join);
+			b.select(join);
+			var second = b.fieldGet(object, "n", I32),
+				result = forward(finish(b, b.add(first, second)));
+			expect(loads(result) == (kind == 3 ? 2 : 1), 'cross-block runtime/equal case $kind');
+		}
+	}
+
 	static function defaultInitializers():Void {
 		var objects:Map<String, IrObject> = [];
 		objects.set("Node", {
 			name: "Node", isValue: false, base: null, interfaces: [], methods: [],
-			fields: [{name: "left", type: Obj("Node")}, {name: "right", type: Obj("Node")},
-				{name: "number", type: I32}, {name: "flag", type: Bool}]
+			fields: [
+				{name: "left", type: Obj("Node")},
+				{name: "right", type: Obj("Node")},
+				{name: "number", type: I32},
+				{name: "flag", type: Bool}
+			]
 		});
 		var table = IrObjectTable.of(objects);
 		for (kind in 0...7) {
@@ -177,7 +273,8 @@ class LoadStoreMain {
 			b.fieldSet(node, "number", b.constInt(0));
 			b.fieldSet(node, "flag", b.constBool(false));
 			var result = forward(finish(b, b.fieldGet(node, "number", I32)), table);
-			expect(IrRows.count(result, IrOpcode.FieldSet) == (overwrite ? 4 : 0), "only first stores use allocation defaults");
+			expect(IrRows.count(result, IrOpcode.FieldSet) == (overwrite ? 4 : 0),
+				"only first stores use allocation defaults");
 			expect(loads(result) == 0, "an omitted default store still supplies a forwarding fact");
 		}
 	}
@@ -376,6 +473,7 @@ class LoadStoreMain {
 		expect(program.functions[0] == fn, "disabled pass identity");
 		defaultInitializers();
 		crossBlockCases();
+		runtimePurityAndEqualCases();
 		Sys.println("PASS: load/store forwarding");
 	}
 }
