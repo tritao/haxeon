@@ -37,8 +37,16 @@ class IrExactTypeFacts {
 	/** For a fact from a class id compare, the id, with `factTypes` empty; -1 for a fact from a test. */
 	final factIds:Array<Int> = [];
 
+	/** Instance facts: in block `instanceBlocks[i]` and those it dominates, `instanceValues[i]` is an instance of `instanceTypes[i]` (or a subclass). */
+	final instanceBlocks:Array<Int> = [];
+	final instanceValues:Array<Int> = [];
+	final instanceTypes:Array<String> = [];
+
 	/** The rows of the body that test a class, and that name a class (`TypeValue` of an object type). */
 	final testRows:Array<Int> = [];
+
+	final instanceTestRows:Array<Int> = [];
+	final instanceHelperRows:Array<Int> = [];
 
 	final classRows:Array<Int> = [];
 
@@ -55,17 +63,32 @@ class IrExactTypeFacts {
 		factValues.truncate(0);
 		factTypes.truncate(0);
 		factIds.truncate(0);
+		instanceBlocks.truncate(0);
+		instanceValues.truncate(0);
+		instanceTypes.truncate(0);
 		testRows.truncate(0);
+		instanceTestRows.truncate(0);
+		instanceHelperRows.truncate(0);
 		classRows.truncate(0);
 		idRows.truncate(0);
 		// Only tests and the classes they name matter; most functions have no test, and then nothing else is looked at.
-		var test = IrSymbol.of(TEST).id;
+		var test = IrSymbol.of(TEST).id,
+			excMatch = IrSymbol.of("__exception_matches").id,
+			isOfType = IrSymbol.of("__std_is_of_type").id;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case IrOpcode.Call if (body.aux(row) == test && body.operandCount(row) == 2):
-						testRows.push(row);
+					case IrOpcode.Call:
+						var argc = body.operandCount(row), sym = body.aux(row);
+						if (argc == 2) {
+							if (sym == test)
+								testRows.push(row);
+							else if (sym == excMatch || sym == isOfType)
+								instanceTestRows.push(row);
+						} else if (argc == 1
+							&& compiler.ir.passes.objects.IrClassTypeTests.matchedClass(body.symbol(row).name) != null)
+							instanceHelperRows.push(row);
 					case IrOpcode.TypeValue if (namesClass(body.typeOperand(row))):
 						classRows.push(row);
 					case IrOpcode.ClassId:
@@ -75,7 +98,8 @@ class IrExactTypeFacts {
 				row = body.nextRow(row);
 			}
 		}
-		if ((testRows.length == 0 || classRows.length == 0) && idRows.length == 0)
+		if ((testRows.length == 0 || classRows.length == 0) && idRows.length == 0
+			&& (instanceTestRows.length == 0 || classRows.length == 0) && instanceHelperRows.length == 0)
 			return this;
 		this.graph = graph;
 		for (block in 0...body.blockCount()) {
@@ -97,6 +121,25 @@ class IrExactTypeFacts {
 							factIds.push(-1);
 						default:
 					}
+			} else if (instanceTestRows.length > 0 && definedBy(body, instanceTestRows, condition) >= 0) {
+				var matched = definedBy(body, instanceTestRows, condition);
+				var named = definedBy(body, classRows, body.operand(matched, 1));
+				if (named >= 0)
+					switch body.typeOperand(named) {
+						case Obj(type):
+							instanceBlocks.push(yes);
+							instanceValues.push(body.operand(matched, 0));
+							instanceTypes.push(type);
+						default:
+					}
+			} else if (instanceHelperRows.length > 0 && definedBy(body, instanceHelperRows, condition) >= 0) {
+				var helper = definedBy(body, instanceHelperRows, condition);
+				var type = compiler.ir.passes.objects.IrClassTypeTests.matchedClass(body.symbol(helper).name);
+				if (type != null) {
+					instanceBlocks.push(yes);
+					instanceValues.push(body.operand(helper, 0));
+					instanceTypes.push(type);
+				}
 			} else if (idRows.length > 0)
 				idFact(body, condition, yes);
 		}
@@ -153,6 +196,17 @@ class IrExactTypeFacts {
 				if (factIds[index] >= 0 && factValues[index] == value && known.dominates(factBlocks[index], block))
 					return factIds[index];
 		return -1;
+	}
+
+	/** Whether `value` is known in `block` to be an instance of class `name` (or a subclass) from a dominating type test. */
+	public function isInstance(block:Int, value:Int, name:String):Bool {
+		var known = graph;
+		if (known != null)
+			for (index in 0...instanceBlocks.length)
+				if (instanceValues[index] == value && instanceTypes[index] == name
+					&& known.dominates(instanceBlocks[index], block))
+					return true;
+		return false;
 	}
 
 	/**

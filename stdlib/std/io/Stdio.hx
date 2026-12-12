@@ -26,39 +26,22 @@ internal extern function standardBinary():Void;
  * `Unsupported`.
  */
 class Stdio {
-	static var inputStream:Null<Reader>;
-	static var outputStream:Null<Writer>;
-	static var errorStream:Null<Writer>;
+	// Initialized once at startup on the main thread so worker threads (e.g. stderr forwarding) never race lazy init.
+	static final inputStream:Reader = new StandardInput();
+	static final outputStream:Writer = new StandardOutput(1);
+	static final errorStream:Writer = new StandardOutput(2);
 
 	/** The standard input. A read answers what has arrived, waiting for something when nothing has. */
-	public static function stdin():Reader {
-		var stream = inputStream;
-		if (stream == null) {
-			stream = new StandardInput();
-			inputStream = stream;
-		}
-		return stream;
-	}
+	public static function stdin():Reader
+		return inputStream;
 
 	/** The standard output. */
-	public static function stdout():Writer {
-		var stream = outputStream;
-		if (stream == null) {
-			stream = new StandardOutput(1);
-			outputStream = stream;
-		}
-		return stream;
-	}
+	public static function stdout():Writer
+		return outputStream;
 
 	/** The standard error. */
-	public static function stderr():Writer {
-		var stream = errorStream;
-		if (stream == null) {
-			stream = new StandardOutput(2);
-			errorStream = stream;
-		}
-		return stream;
-	}
+	public static function stderr():Writer
+		return errorStream;
 
 	/**
 	 * Makes the standard input and output carry bytes unchanged, for a protocol framed by byte counts. On Windows they
