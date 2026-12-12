@@ -10,7 +10,7 @@ import haxe.ds.ObjectMap;
 /**
  * The parts of an unannotated function's signature its body gives it, in the function's own and its owner's type parameters: an
  * entry for each argument, null where the argument is annotated, and the result, null where it is annotated. Argument types are as
- * callers see them (`Null<T>` for an optional argument). A warm build keeps them per module (`ModuleState.inferredSignatures`).
+ * callers see them (`Null<T>` for an optional argument). A warm build keeps them per module (`ModuleSessionRecord.inferredSignatures`).
  */
 typedef InferredSignature = {
 	final arguments:Array<Null<CompilerType>>;

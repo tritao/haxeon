@@ -8,14 +8,11 @@ import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrInterface;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrObjectField;
 import compiler.ir.model.Ir.IrObjectFieldNativeLayout;
 import compiler.ir.model.Ir.IrObjectMethod;
 import compiler.ir.model.Ir.IrStaticField;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
-import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -172,7 +169,7 @@ class IrProgramDeclarations {
 	public static function classObject(generator:IrGenerator, classDecl:compiler.types.TypedAst.TypedClass,
 			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject {
 		var nativeLayout = selectedNativeLayout(classDecl.nativeLayouts, abiTarget),
-			fields:Array<IrObjectField> = [];
+			planner = new IrObjectLayout(!classDecl.isValue && nativeLayout == null);
 		for (field in classDecl.fields)
 			if (!field.isStatic && hasPhysicalStorage(field)) {
 				var layout = nativeFieldLayout(nativeLayout, field.name),
@@ -184,14 +181,9 @@ class IrProgramDeclarations {
 						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
 					};
 				var type = declaredType(generator, field.type, abiTarget);
-				// A nullable scalar field of a class is a flag and a payload (ADR 0023); a value's or a native layout's keeps one field.
-				if (IrNullableScalarFlow.inner(IrTypeTools.valueType(type)) != null && !classDecl.isValue
-					&& nativeLayout == null)
-					for (slot in IrNullableScalarFlow.splitFields(field.name, type))
-						fields.push(slot);
-				else
-					fields.push({name: field.name, type: type, nativeLayout: fieldLayout});
+				planner.add(field.name, type, fieldLayout);
 			}
+		var fields = planner.fields;
 		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
 			fields.push({
 				name: "$haxeonObservableState",

@@ -25,6 +25,10 @@ class StringBuilder {
 	public inline function appendChar(code:Int):Void
 		append(String.fromCharCode(code));
 
+	/** Appends `len` code units of `text` from `pos`, or the rest of `text` without `len`, as `substr` takes them. */
+	public inline function appendSub(text:String, pos:Int, ?len:Int):Void
+		append(len == null ? text.substr(pos) : text.substr(pos, len));
+
 	/** The text built so far. The builder is unchanged and can be appended to. */
 	public function toString():String {
 		// Wasm array joins concatenate the growing prefix: the UTF-8 parts are copied once instead.
@@ -50,6 +54,12 @@ internal extern function bufferNew():BufferHandle;
 
 @:hlNative("haxeon_runtime", "__string_buffer_add")
 internal extern function bufferAdd(buffer:BufferHandle, value:String):Void;
+
+@:hlNative("haxeon_runtime", "__string_buffer_add_char")
+internal extern function bufferAddChar(buffer:BufferHandle, code:Int):Void;
+
+@:hlNative("haxeon_runtime", "__string_buffer_add_sub")
+internal extern function bufferAddSub(buffer:BufferHandle, value:String, pos:Int, len:Int):Void;
 
 @:hlNative("haxeon_runtime", "__string_buffer_length")
 internal extern function bufferLength(buffer:BufferHandle):Int;
@@ -80,7 +90,11 @@ class StringBuilder {
 
 	/** Appends the character whose code is `code`. */
 	public inline function appendChar(code:Int):Void
-		bufferAdd(buffer, String.fromCharCode(code));
+		bufferAddChar(buffer, code);
+
+	/** Appends `len` code units of `text` from `pos`, or the rest of `text` without `len`, as `substr` takes them. */
+	public inline function appendSub(text:String, pos:Int, ?len:Int):Void
+		bufferAddSub(buffer, text, pos, len == null ? 0x7FFFFFFF : len);
 
 	/** The text built so far. The builder is unchanged and can be appended to. */
 	public inline function toString():String

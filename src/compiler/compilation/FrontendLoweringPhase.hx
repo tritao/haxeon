@@ -336,8 +336,12 @@ class FrontendLoweringPhase {
 		publishUnitReads(build);
 		publishStructures(build);
 		publishOpenedStructures(build);
-		publishDeclarationTypeDigests(build);
-		publishInferredSignatures(build);
+		// What a next build decides what to redo by: a compile that keeps no session has no next build.
+		var scope = context.session;
+		if (scope != null) {
+			publishDeclarationTypeDigests(build, scope);
+			publishInferredSignatures(build, scope);
+		}
 		publishTypedBodies(build);
 		build.allocationAfterFunctions = AllocationMeter.sample();
 	}
@@ -500,9 +504,11 @@ class FrontendLoweringPhase {
 	 * Makes the facts retention reads of a unit's IR while the IR is at hand, in a compile that keeps its session: the next build
 	 * retains from them rather than reading every body again, and the query store writes them with the unit.
 	 */
-	static inline function keepIrFacts(context:CompilationContext, ir:IrFunction):Void
-		if (context.session != null)
-			ModuleFunctionEdges.UnitIrFacts.within(context.state.unitIrFacts, ir);
+	static inline function keepIrFacts(context:CompilationContext, ir:IrFunction):Void {
+		var scope = context.session;
+		if (scope != null)
+			ModuleFunctionEdges.UnitIrFacts.within(scope.unitIrFacts, ir);
+	}
 
 	/** Check mode: every object this build's typing made for closures has a function that made it, which keeps it. */
 	static function checkClosureObjectsOwned(functions:Array<compiler.types.TypedAst.TypedFunction>,
@@ -667,11 +673,11 @@ class FrontendLoweringPhase {
 	}
 
 	/**
-	 * Each unannotated declaration typed in this build publishes the type it was typed with (`ModuleState.declarationTypeDigests`).
+	 * Each unannotated declaration typed in this build publishes the type it was typed with (`ModuleSessionRecord.declarationTypeDigests`).
 	 * With `--check-reuse`, a declaration whose type differs from the one published before must have had every reader recorded
 	 * against it typed again: a reader that kept its body was typed against the old type, which a fresh build would not do.
 	 */
-	static function publishDeclarationTypeDigests(build:FrontendBuild):Void {
+	static function publishDeclarationTypeDigests(build:FrontendBuild, scope:SessionScope):Void {
 		var context = build.context,
 			owners = build.semanticAssembly.owners,
 			inferred = build.semanticAssembly.inferredDeclarations,
@@ -682,13 +688,15 @@ class FrontendLoweringPhase {
 			var state = context.state.modules.get(module);
 			if (state == null)
 				return;
-			var digest = SemanticSignature.type(type),
-				before = state.declarationTypeDigests.get(declaration);
+			var record = state.sessionRecord,
+				digest = SemanticSignature.type(type),
+				before = record == null ? null : record.declarationTypeDigests.get(declaration);
 			if (before == digest)
 				return;
 			if (before != null)
 				changed.push({declaration: declaration, before: before, after: digest});
-			context.state.writableState(module, build.rollbackModules).declarationTypeDigests.set(declaration, digest);
+			var writable = context.state.writableState(module, build.rollbackModules);
+			scope.moduleRecord(writable).declarationTypeDigests.set(declaration, digest);
 		}
 		var typedNew = build.typed(),
 			previous = context.state.typedDeclarations,
@@ -758,7 +766,7 @@ class FrontendLoweringPhase {
 	 * Keeps the signature of each unannotated function this build typed in its module, for the next build to seed. A function this
 	 * build selected but did not type (a generic one nothing read) loses its entry, which its edit may have made wrong.
 	 */
-	static function publishInferredSignatures(build:FrontendBuild):Void {
+	static function publishInferredSignatures(build:FrontendBuild, scope:SessionScope):Void {
 		var context = build.context,
 			owners = build.semanticAssembly.owners,
 			selected = build.semanticAssembly.selected;
@@ -769,13 +777,15 @@ class FrontendLoweringPhase {
 					if (module == null)
 						continue;
 					var state = context.state.modules.get(module);
-					if (state != null && state.inferredSignatures.exists(key))
-						context.state.writableState(module, build.rollbackModules).inferredSignatures.remove(key);
+					if (state != null && state.inferredSignature(key) != null)
+						scope.moduleRecord(context.state.writableState(module, build.rollbackModules))
+							.inferredSignatures.remove(key);
 				}
 		for (key => signature in build.inferredSignatures) {
 			var module = owners.get(key);
 			if (module != null && context.state.modules.exists(module))
-				context.state.writableState(module, build.rollbackModules).inferredSignatures.set(key, signature);
+				scope.moduleRecord(context.state.writableState(module, build.rollbackModules))
+					.inferredSignatures.set(key, signature);
 		}
 	}
 

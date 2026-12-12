@@ -224,10 +224,10 @@ Each step is byte-identical on the self-compile and the program suites, and keep
        the per-module maps gave before.
    - **3c: declaration types digested by content** (large: `DeclarationTypeTable`, `ProgramTyper`, `SemanticAssembly`). An
      inferred declaration's type becomes a memo digested by its type (`SemanticSignature.type`, as
-     `ModuleState.declarationTypeDigests` holds it now), read by its readers instead of the unit. An edit that leaves the
+     `ModuleSessionRecord.declarationTypeDigests` holds it now), read by its readers instead of the unit. An edit that leaves the
      type equal stops at it: early cutoff, which is `LAZY_DECLARATION_TYPING.md`'s slice 6. It needs the selection to grow
      while typing runs: a reader is typed again only once a declaration it read typed to another digest. The seeds
-     (`seedField`, `seedFunctions`, `ModuleState.inferredSignatures`) become the memos' values.
+     (`seedField`, `seedFunctions`, `ModuleSessionRecord.inferredSignatures`) become the memos' values.
    - **3d: prints as queries over the sources** (large; with M4c). `DeclarationPrints` compares canonical forms module by
      module; as derived queries over the `sources` inputs, a print's facts would be computed on demand, and naming a type
      would read an input of its own, the type's kind, instead of the partial-read rule.

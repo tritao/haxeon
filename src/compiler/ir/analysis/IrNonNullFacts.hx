@@ -105,6 +105,13 @@ class IrNonNullFacts {
 		return scratch.provenRows;
 	}
 
+	/** Safe casts whose input is already non-null. Observing a cast does not establish a fact for later rows. */
+	public static function provenCastInputs(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch):IrValueMarks {
+		scratch.provenRows.clear();
+		new NonNullBodyFlow(body, graph, scratch, false, null).run(true);
+		return scratch.provenRows;
+	}
+
 	/**
 	 * Whether `body`'s first argument is a receiver that is never null: `body` is a method or the constructor of `object`, a class,
 	 * or a lambda and `object` its environment. Haxe checks the receiver of a method call at the call (a dereference, a receiver
@@ -192,7 +199,11 @@ private class NonNullBodyFlow {
 		outgoing = scratch.outgoing;
 	}
 
-	public function run():Void {
+	inline function query(row:Int, casts:Bool):IrValueId
+		return casts ? (body.opcode(row) == IrOpcode.SafeCast ? body.operand(row, 0) : IrValueId.of(-1))
+			: IrNonNullFacts.checkedRow(body, row);
+
+	public function run(casts = false):Void {
 		var valueCount = body.valueLimit(), blockCount = 0;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= blockCount)
@@ -229,12 +240,12 @@ private class NonNullBodyFlow {
 					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
 						IrOpcode.ConstString:
 						fresh.push(out);
+					case IrOpcode.ExactTypeTest:
+						testValue[out] = body.operand(row, 0);
+						testOnTrue[out] = true;
 					case IrOpcode.Call:
 						var flags = body.symbol(row).flags;
-						if ((flags & IrSymbol.FLAG_EXACT_TYPE_TEST) != 0 && body.operandCount(row) == 2) {
-							testValue[out] = body.operand(row, 0);
-							testOnTrue[out] = true;
-						} else if (out.exists() && (flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0) {
+						if (out.exists() && (flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0) {
 							fromFields[out] = true;
 							fresh.push(out);
 						}
@@ -279,7 +290,7 @@ private class NonNullBodyFlow {
 				set(facts, body.argument(0), true);
 			var id = body.blockId(0), row = body.firstRow(0), terminator = body.terminatorRow(0);
 			while (row >= 0 && row != terminator) {
-				var checked = IrNonNullFacts.checkedRow(body, row);
+				var checked = query(row, casts);
 				if (checked.exists() && has(facts, checked))
 					proven.add(row);
 				transfer(row, facts, id, false);
@@ -345,7 +356,7 @@ private class NonNullBodyFlow {
 					set(facts, value, true);
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
-				var receiver = IrNonNullFacts.checkedRow(body, row);
+				var receiver = query(row, casts);
 				if (receiver.exists() && has(facts, receiver))
 					proven.add(row);
 				transfer(row, facts, id, !hasTry);

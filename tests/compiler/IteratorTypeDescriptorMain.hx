@@ -110,14 +110,6 @@ class IteratorTypeDescriptorMain {
 				symbol: "__std_is_of_type",
 				arguments: [Dyn, TypeRef],
 				result: Bool
-			},
-			// The erased-owner accessors test exact classes first (IrGenericOwnerErasure); the assembler declares it in a build.
-			{
-				name: compiler.ir.analysis.IrExactTypeFacts.TEST,
-				library: "haxeon_runtime",
-				symbol: "__std_is_exact_type",
-				arguments: [Dyn, TypeRef],
-				result: Bool
 			}
 		];
 		program.functions = [b.finish("main", I32, Ordinary)];

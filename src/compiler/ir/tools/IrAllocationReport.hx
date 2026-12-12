@@ -94,8 +94,7 @@ class IrAllocationReport {
 			|| name == IrHlFrameStorage.FRAME_BYTES
 			|| name == IrHlFrameStorage.AREA_STORE
 			|| name == IrHlFrameStorage.AREA_LOAD
-			|| name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME
-			|| name == compiler.ir.analysis.IrExactTypeFacts.TEST)
+			|| name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME)
 			return null;
 		if (!StringTools.startsWith(name, "__"))
 			return {kind: Unknown, what: "unresolved call " + name};
@@ -141,7 +140,7 @@ class IrAllocationReport {
 		if (StringTools.startsWith(body, "string_buffer_"))
 			return switch body {
 				case "string_buffer_length": null;
-				case "string_buffer_add": {kind: Grow, what: name};
+				case "string_buffer_add", "string_buffer_add_char", "string_buffer_add_sub": {kind: Grow, what: name};
 				default: {kind: Alloc, what: name};
 			};
 		if (StringTools.startsWith(body, "string_"))

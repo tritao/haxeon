@@ -78,7 +78,7 @@ typedef SelectedDefault = {
 
 /**
  * What a warm build takes of the declarations from the session: each module's declaration keys, and the signatures of unannotated
- * functions an earlier build typed (`ModuleState.inferredSignatures`), which it gives the functions it does not type again
+ * functions an earlier build typed (`ModuleSessionRecord.inferredSignatures`), which it gives the functions it does not type again
  * (`DeclarationTypeTable.seedFunctions`). With `check` (`--check-reuse`), the keys are compared with keys made from the whole
  * program, and each seeded signature is typed again on its first read and compared.
  */

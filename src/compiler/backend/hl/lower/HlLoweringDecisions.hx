@@ -55,9 +55,6 @@ enum HlCallKind {
 	/** `IrReferenceIdentity`: whether two references are the same object. */
 	ReferenceIdentity;
 
-	/** `IrExactTypeFacts.TEST`: whether an object's type is exactly a class. */
-	ExactTypeTest;
-
 	/** `IrClassTypeTests.CLASS_ID`: the class id of a value, -1 when it is no object of a class. */
 	ObjectClassId;
 
@@ -179,7 +176,6 @@ class HlLoweringDecisions {
 			case "__string_hash": StringHash;
 			case "__string_char_code_at": StringCharCodeAt;
 			case compiler.ir.names.IrReferenceIdentity.NAME: ReferenceIdentity;
-			case compiler.ir.analysis.IrExactTypeFacts.TEST: ExactTypeTest;
 			case compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID: ObjectClassId;
 			case compiler.ir.passes.scalars.IrScalarWordBits.PACK,
 				compiler.ir.passes.scalars.IrScalarWordBits.UNPACK: WordBits;

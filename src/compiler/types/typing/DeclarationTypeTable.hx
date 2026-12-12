@@ -370,8 +370,8 @@ class DeclarationTypeTable implements DeclarationTypes {
 			case TFunction(arguments, result, flags):
 				var nextArguments = substituteEachOrNull(arguments, substitutions);
 				var nextResult = substituteOrNull(result, substitutions);
-				nextArguments == null && nextResult == null ? null : CompilerTypes.fn(
-					nextArguments == null ? arguments : nextArguments, nextResult == null ? result : nextResult, flags);
+				nextArguments == null && nextResult == null ? null : CompilerTypes.fn(nextArguments == null
+					? arguments : nextArguments, nextResult == null ? result : nextResult, flags);
 			case TInstance(kind, name, arguments):
 				if (arguments.length == 0)
 					null;
@@ -409,7 +409,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 
 	/**
 	 * Gives the unannotated functions this build does not type again the signatures an earlier build gave them
-	 * (`ModuleState.inferredSignatures`, which `previous` reads by key), each when it is first read: each is unchanged and, by the
+	 * (`ModuleSessionRecord.inferredSignatures`, which `previous` reads by key), each when it is first read: each is unchanged and, by the
 	 * invalidation rule, so is every type its body read (docs/design/LAZY_DECLARATION_TYPING.md, "Warm builds: reused
 	 * declarations"). With `check` (`--check-reuse`), the first read of a seeded signature types the body again and fails, naming the
 	 * function, when the signature differs.

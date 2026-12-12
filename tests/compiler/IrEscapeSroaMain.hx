@@ -491,6 +491,16 @@ class IrEscapeSroaMain {
 		expect(IrRows.count(outNarrow, IrOpcode.ArrayGet) == 0, "narrow ArrayGet should be eliminated");
 		expect(IrRows.count(outNarrow, IrOpcode.ArraySet) == 0, "narrow ArraySet should be eliminated");
 
+		for (mask in [127, 255]) {
+			var mb = new IrBuilder(), input = mb.argument("x", I32);
+			var array = mb.call("__array_alloc_i8", [mb.constInt(2)], Array(I8));
+			mb.arraySet(array, mb.constInt(0), mb.bitAnd(mb.constInt(mask), input));
+			mb.returnValue(mb.arrayGet(array, mb.constInt(0), I32));
+			var result = runPass(mb.finish("arrMasked", I32, Ordinary), false);
+			expect(IrRows.count(result, IrOpcode.ArraySet) == 0, "masked array store should be eliminated");
+			expect(IrRows.count(result, IrOpcode.ShiftRight) == (mask == 127 ? 0 : 1), 'I8 sign extension for mask $mask');
+		}
+
 		// 4. Zero-length array with only ArraySize.
 		var zb = new IrBuilder();
 		var zarr = zb.call("__array_alloc_i32", [zb.constInt(0)], Array(I32));

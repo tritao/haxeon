@@ -2,12 +2,14 @@ package compiler.ir.passes.nullability;
 
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.analysis.IrMethodResolution;
+import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrInstructionBuilder;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
@@ -1171,14 +1173,24 @@ class IrBodyNullableScalars {
 				row = body.nextRow(row);
 			}
 		}
+		// Once a branch has ruled out null for this SSA value, the checked unbox is just the payload.
+		var proven:Null<IrValueMarks> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				if (storesPayload(body, row))
 					substitutions[body.output(row)] = parts[body.operand(row, 0)] + 1;
+				else if (body.opcode(row) == IrOpcode.SafeCast && isCandidate(body.operand(row, 0))) {
+					if (proven == null)
+						proven = IrNonNullFacts.provenCastInputs(body, scratch.bodyGraph.reset(body), scratch.nonNull);
+					if (proven.has(row))
+						substitutions[body.output(row)] = parts[body.operand(row, 0)] + 1;
+				}
 				row = body.nextRow(row);
 			}
 		}
+		if (proven != null)
+			scratch.nonNull.releaseLargeBuffers();
 		// SSA has no cycles, so following each chain to its end leaves every substitution one step long, as `copyRow` applies it.
 		for (id in 0...next) {
 			var target = substitutions[id];
@@ -1281,6 +1293,8 @@ class IrBodyNullableScalars {
 					builder.int(body.auxInt(row, index));
 				builder.row(IrOpcode.Phi, payload(out), start, where);
 			case IrOpcode.SafeCast if (isCandidate(body.operand(row, 0))):
+				if (substitutions[out] >= 0)
+					return next;
 				var value = body.operand(row, 0),
 					type = body.valueType(out),
 					name = IrNullableScalarFlow.helperName(IrNullableScalarFlow.REQUIRE, type);

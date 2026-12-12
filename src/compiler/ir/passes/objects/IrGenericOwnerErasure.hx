@@ -4,7 +4,6 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.analysis.IrEntryPrune;
-import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
@@ -380,7 +379,7 @@ class IrGenericOwnerErasure {
 			if (arm.field == null && arm.method == null)
 				continue;
 			var matched = builder.createBlock(), next = builder.createBlock(), type:IrType = Obj(arm.object);
-			builder.branch(builder.call(IrExactTypeFacts.TEST, [receiver, builder.typeValue(type)], Bool), matched,
+			builder.branch(builder.exactTypeTest(receiver, type), matched,
 				next);
 			builder.select(matched);
 			emitArm(builder, plan, name, arguments, arm, builder.safeCast(receiver, type), byName);
@@ -422,7 +421,7 @@ class IrGenericOwnerErasure {
 			matched = fast.createBlock(),
 			other = fast.createBlock(),
 			ownType:IrType = Obj(plan.owner);
-		fast.branch(fast.call(IrExactTypeFacts.TEST, [fastReceiver, fast.typeValue(ownType)], Bool), matched, other);
+		fast.branch(fast.exactTypeTest(fastReceiver, ownType), matched, other);
 		fast.select(matched);
 		emitArm(fast, plan, name, fastArguments, own, fast.safeCast(fastReceiver, ownType), byName);
 		fast.select(other);

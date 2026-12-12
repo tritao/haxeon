@@ -13,6 +13,9 @@ import sys.io.File;
 class GenericReferenceSharingMain {
 	static function main():Void {
 		var program = Frontend.compile(File.getContent("tests/programs/generic-reference-sharing.hx"));
+		// A store into an array of shared references says so (`IrBody.SHARED_REFERENCE_STORAGE`), as generated IR may.
+		for (fn in program.functions)
+			compiler.ir.verify.IrVerifier.verifyTargetFree(fn);
 		var made:Array<String> = [];
 		for (object in program.objects) {
 			var at = object.name.indexOf("$owner:");

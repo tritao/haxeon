@@ -3,7 +3,6 @@ package compiler.ir.model;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.enums.IrArrayRuntimeNatives;
@@ -28,9 +27,6 @@ final class IrSymbol {
 
 	/** Symbol is `IrReceiverCheck.STRING_LENGTH` (`__string_length`). */
 	public static inline final FLAG_STRING_LENGTH = 4;
-
-	/** Symbol is `IrExactTypeFacts.TEST` (`__object_has_exact_type`). */
-	public static inline final FLAG_EXACT_TYPE_TEST = 8;
 
 	/** Symbol allocates a fresh array (`IrReceiverCheck.allocatesArray`). */
 	public static inline final FLAG_ALLOCATES_ARRAY = 16;
@@ -95,8 +91,6 @@ final class IrSymbol {
 			return 0;
 		if (name == IrReceiverCheck.STRING_LENGTH)
 			return FLAG_STRING_LENGTH;
-		if (name == IrExactTypeFacts.TEST)
-			return FLAG_EXACT_TYPE_TEST;
 		var result = 0;
 		if (IrReceiverCheck.allocatesArray(name))
 			result |= FLAG_ALLOCATES_ARRAY;

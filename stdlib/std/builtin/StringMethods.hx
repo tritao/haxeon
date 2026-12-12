@@ -117,12 +117,12 @@ class StringMethods {
 			return text;
 		var result = new std.text.StringBuilder(), start = 0;
 		while (found >= 0) {
-			result.append(text.substring(start, found));
+			result.appendSub(text, start, found - start);
 			result.append(to);
 			start = found + from.length;
 			found = text.indexOf(from, start);
 		}
-		result.append(text.substring(start));
+		result.appendSub(text, start);
 		return result.toString();
 	}
 

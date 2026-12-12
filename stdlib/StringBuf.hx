@@ -50,7 +50,7 @@ abstract StringBuf(StringBuilder) {
 
 	/** Appends `len` characters of `s` from `pos`, or the rest of `s` without `len`, as `substr` takes them. */
 	public inline function addSub(s:String, pos:Int, ?len:Int):Void
-		this.append(len == null ? s.substr(pos) : s.substr(pos, len));
+		this.appendSub(s, pos, len);
 
 	/** What the buffer holds, as a string. The buffer is unchanged and can be appended to. */
 	public inline function toString():String

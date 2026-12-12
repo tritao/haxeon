@@ -71,7 +71,7 @@ A build pays for what changed, not for the program:
   passes it without scanning it, and a type all of whose members are settled, in a module unchanged since, is not
   scanned either. The walk starts from what changed: the project's changed bodies and the kept library bodies that
   changed. It looks names up through the module that declares them and indexes only the modules it looks into.
-- **A dropped reach is found, not assumed away.** Each scan's references are kept with the body (`ModuleState.bodyReferences`).
+- **A dropped reach is found, not assumed away.** Each scan's references are kept with the body (`ModuleSessionRecord.bodyReferences`).
   A build whose edit can have stopped the program reaching a library body walks it whole: a module left the program, a
   declaration other than a body changed, a module's static extensions or the walk's roots changed, or a changed body names
   less than its last scan found. The whole walk reaches what a fresh build's would, following a settled body's kept

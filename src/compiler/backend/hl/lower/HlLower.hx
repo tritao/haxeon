@@ -2645,7 +2645,7 @@ class HlLower {
 				if (uses[condition] == 1 && firstBinding[condition] < 0
 					&& (body.output(last):Int) == (condition:Int))
 					switch body.opcode(last) {
-						case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal:
+						case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.ExactTypeTest:
 							fusedCondition = condition;
 						case IrOpcode.Call if (body.operandCount(last) == 2
 							&& isPointerTest(HlLoweringDecisions.classifyCall(body.symbol(last).name))):
@@ -3079,6 +3079,16 @@ class HlLower {
 			case IrOpcode.TypeValue:
 				typeValue(defineRegister(output, registers, registerTypes), body.typeOperand(row), instructions,
 					registerTypes);
+			case IrOpcode.ExactTypeTest:
+				// A plain object of exactly the class: its type pointer equals the class's. Null reads as `void`, a virtual as its own
+				// virtual type and a boxed value as its scalar type, so none of them matches an object class.
+				var actual = temporaryRegister(IrType.TypeRef, registerTypes);
+				instructions.emit(HlOp.GetType, actual, requireRegister(body.operand(row, 0), registers));
+				var expected = requireRegister(body.operand(row, 1), registers);
+				if ((output:Int) == fusedCondition)
+					setFusedComparison(2, false, false, actual, expected, false);
+				else
+					lowerEqualityBool(actual, expected, output, instructions, registers, registerTypes);
 			case IrOpcode.ToDyn:
 				if (!scratch.unboxedArrays.has(output) || firstBinding[output] >= 0) {
 					instructions.emit(HlOp.ToDyn, defineRegister(output, registers, registerTypes),
@@ -3457,12 +3467,6 @@ class HlLower {
 					// A reference-identity test ending its block: compare the two pointers and jump, with no Bool.
 					var pointers = identityPointers(row, instructions, registers, registerTypes);
 					setFusedComparison(2, false, false, pointers[0], pointers[1], false);
-				case ExactTypeTest:
-					// The exact-class test ending its block: compare the object's type pointer and jump, with no Bool.
-					var actual = temporaryRegister(IrType.TypeRef, registerTypes);
-					instructions.emit(HlOp.GetType, actual, requireRegister(body.operand(row, 0), registers));
-					var expected = requireRegister(body.operand(row, 1), registers);
-					setFusedComparison(2, false, false, actual, expected, false);
 				default:
 					throw new InternalError('Call of $functionName fused into a branch');
 			}
@@ -3567,14 +3571,6 @@ class HlLower {
 					constantRegister(compiler.backend.hl.HlType.Virtual, instructions, registerTypes), done);
 				instructions.emit(HlOp.Call1, result, requireFunction(functionName), value);
 				instructions.emit(HlOp.Label, done);
-			case ExactTypeTest:
-				// A plain object of exactly the class: its type pointer equals the class's. Null reads as `void`, a virtual as its own
-				// virtual type and a boxed value as its scalar type, so none of them matches an object class.
-				var actual = temporaryRegister(IrType.TypeRef, registerTypes);
-				instructions.emit(HlOp.GetType, actual, requireRegister(body.operand(row, 0), registers));
-				lowerEqualityBool(actual, requireRegister(body.operand(row, 1), registers), output, instructions,
-					registers,
-					registerTypes);
 			case WordBits:
 				if (body.operandCount(row) != 1 || !compiler.ir.passes.scalars.IrScalarWordBits.valid(functionName,
 					body.valueType(body.operand(row, 0)), body.valueType(output)))
@@ -3621,7 +3617,7 @@ class HlLower {
 	/** Whether a call of kind `kind` compares two pointers, so that ending its block it can become the branch itself. */
 	static function isPointerTest(kind:HlCallKind):Bool
 		return switch kind {
-			case ExactTypeTest, ReferenceIdentity: true;
+			case ReferenceIdentity: true;
 			default: false;
 		};
 

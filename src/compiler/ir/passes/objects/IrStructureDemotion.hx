@@ -1,7 +1,6 @@
 package compiler.ir.passes.objects;
 
 import compiler.core.InternalError;
-import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBuilder;
@@ -114,7 +113,7 @@ class IrStructureDemotion {
 			other = b.createBlock(),
 			record:IrType = Obj(shape),
 			scalar = IrNullableScalarFlow.inner(type) == null ? null : scalarOf(code);
-		b.branch(b.call(IrExactTypeFacts.TEST, [structure, b.typeValue(record)], Bool), exact, other);
+		b.branch(b.exactTypeTest(structure, record), exact, other);
 		b.select(exact);
 		var object = b.exactCast(structure, record);
 		if (value != null) {

@@ -283,6 +283,7 @@ class IrBodyGvn {
 		bits[IrOpcode.FloatToFloat] = 1 << 19;
 		bits[IrOpcode.Upcast] = 1 << 20;
 		bits[IrOpcode.ClassId] = 1 << 21;
+		bits[IrOpcode.ExactTypeTest] = 1 << 21;
 		bits[IrOpcode.EnumIndex] = 1 << 22;
 		bits[IrOpcode.ArraySize] = BIT_ARRAY_SIZE;
 		bits[IrOpcode.FieldGet] = BIT_FIELD_GET;
@@ -865,7 +866,8 @@ class IrBodyGvn {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.GlobalGet, IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
+				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
+				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.FieldGet, IrOpcode.ArrayGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex,
 				IrOpcode.EnumField, IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox,
@@ -897,7 +899,8 @@ class IrBodyGvn {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.GlobalGet, IrOpcode.GlobalSet, IrOpcode.TypeDescriptor,
+				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet, IrOpcode.GlobalSet,
+				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField,
 				IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,

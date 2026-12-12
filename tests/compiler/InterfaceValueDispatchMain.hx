@@ -112,13 +112,6 @@ class InterfaceValueDispatchMain {
 				result: Bool
 			},
 			{
-				name: compiler.ir.analysis.IrExactTypeFacts.TEST,
-				library: "haxeon_runtime",
-				symbol: compiler.ir.analysis.IrExactTypeFacts.TEST,
-				arguments: [Dyn, TypeRef],
-				result: Bool
-			},
-			{
 				name: "__std_is_exact_type",
 				library: "haxeon_runtime",
 				symbol: "__std_is_exact_type",
@@ -229,9 +222,7 @@ class InterfaceValueDispatchMain {
 			throw "an entry with six classes was spliced";
 		// Its arms end in the compare of the class id the search read, which proves the class where ids are the program's.
 		for (fn in program.functions)
-			if (fn.name == wideEntry
-				&& IrRows.count(fn, IrOpcode.Call,
-				(body, row) -> body.symbol(row).name == compiler.ir.analysis.IrExactTypeFacts.TEST) != 0)
+			if (fn.name == wideEntry && IrRows.count(fn, IrOpcode.ExactTypeTest) != 0)
 				throw "an entry's arm tested the exact class after its class id search";
 		Sys.println("PASS: call sites splice small interface entries as direct method calls; larger entries stay shared; arms compare class ids");
 	}

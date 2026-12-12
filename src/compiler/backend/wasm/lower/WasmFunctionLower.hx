@@ -778,6 +778,10 @@ class WasmFunctionLower {
 				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				emit(body, context.representation.values.classId(value, requiredLocal(values, output.id),
 					requiredLocal(values, value.id)));
+			case IrOpcode.ExactTypeTest:
+				var output = ir.value(ir.output(row));
+				emit(body, context.representation.model.exactTypeTest(requiredLocal(values, ir.operand(row, 0)),
+					requiredLocal(values, ir.operand(row, 1)), requiredLocal(values, output.id)));
 			case IrOpcode.ExactCast:
 				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
 				emit(body, context.representation.values.exactCast(output, requiredLocal(values, output.id),
@@ -1813,11 +1817,6 @@ class WasmFunctionLower {
 				if (name.name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID) {
 					emit(body,
 						model.objectClassId(requiredLocal(values, arguments[0].id), requiredLocal(values, output.id)));
-					return;
-				}
-				if (name.name == compiler.ir.analysis.IrExactTypeFacts.TEST) {
-					emit(body, model.exactTypeTest(requiredLocal(values, arguments[0].id),
-						requiredLocal(values, arguments[1].id), requiredLocal(values, output.id)));
 					return;
 				}
 				if (name.name == compiler.ir.names.IrReceiverCheck.NAME) {

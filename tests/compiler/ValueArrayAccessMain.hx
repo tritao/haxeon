@@ -9,9 +9,11 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.arrays.IrValueArrayBridge;
+import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
 import compiler.ir.passes.arrays.IrValueArrayElements;
 import compiler.ir.passes.arrays.IrValueArrayFactory;
 import compiler.ir.passes.arrays.IrValueArrayPlaceMethods;
+import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
 import compiler.ir.passes.arrays.IrValueArraySlotHelpers;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.values.IrValueLaneLayout;
@@ -27,7 +29,34 @@ class ValueArrayAccessMain {
 		return IrRows.has(fn, opcode,
 			(body, row) -> body.operandCount(row) > 0 && Type.enumEq(body.valueType(body.operand(row, 0)), type));
 
+	/**
+	 * Generated IR names no value array storage (ADR 0003 layer 4): a value array's element made empty (`HashMap.remove` on value
+	 * keys) and a removal by value are logical operations, which the value array rewrite makes the value array's natives.
+	 */
+	static function logicalOperations():Void {
+		var source =
+			'struct LogicalCell implements Hashable { public final number:Int; public function new(number:Int) this.number = number; '
+			+ 'public function equals(other:LogicalCell):Bool return number == other.number; public function hash():Int return number; } '
+			+ 'function main():Int { var cells = [new LogicalCell(1), new LogicalCell(2)]; var removed = cells.remove(new LogicalCell(1)); '
+			+ 'var map = new Map<LogicalCell, Int>(); map[new LogicalCell(3)] = 4; map.remove(new LogicalCell(3)); '
+			+ 'return removed && cells.length == 1 && !map.exists(new LogicalCell(3)) ? 42 : 1; }';
+		var program = compiler.Frontend.compile(source);
+		function calling(name:String):Bool
+			return Lambda.exists(program.functions, fn -> IrRows.calls(fn, name));
+		for (fn in program.functions)
+			IrVerifier.verifyTargetFree(fn);
+		if (!calling(IrValueArrayElementRewrite.CLEAR_SLOT) || !calling(IrValueArrayElementRewrite.REMOVE_AT))
+			throw "A value array's element made empty and a removal must reach the value array rewrite as logical operations";
+		IrValueArrayProgramRewrite.rewriteAll(program, 64, HashLink);
+		if (calling(IrValueArrayElementRewrite.CLEAR_SLOT) || calling(IrValueArrayElementRewrite.REMOVE_AT))
+			throw "The value array rewrite must resolve every logical operation";
+		if (!calling("__value_array_clear") || !calling("__value_array_remove_at"))
+			throw "The value array rewrite must make the logical operations the value array's natives";
+		Sys.println("PASS: generated IR names no value array storage; the rewrite resolves its logical operations");
+	}
+
 	static function main():Void {
+		logicalOperations();
 		var boxedRangeSource = 'struct BoxedPoint { public var x:Int; public function new(x:Int) this.x=x; } '
 			+ 'function main():Int { var source:Array<BoxedPoint>=[new BoxedPoint(1),new BoxedPoint(2)]; '
 			+ 'var copied=source.copy(); var sliced=source.slice(0,1); var joined=source.concat(source); source[0].x=9; '

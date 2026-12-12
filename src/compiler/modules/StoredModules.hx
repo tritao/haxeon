@@ -420,10 +420,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		module.typedDeclarations = stored.declarations;
 		module.canonicalScope = stored.canonicalScope;
 		module.staticExtensionKey = stored.staticExtensionKey;
-		module.inferredSignatures = stored.inferredSignatures;
-		module.declarationTypeDigests = stored.declarationTypeDigests;
+		var record = module.writableSessionRecord();
+		record.inferredSignatures = stored.inferredSignatures;
+		record.declarationTypeDigests = stored.declarationTypeDigests;
+		record.bodyReferences = stored.bodyReferences;
 		module.typingWarnings = stored.typingWarnings;
-		module.bodyReferences = stored.bodyReferences;
 		module.structures = stored.structures;
 	}
 
@@ -481,11 +482,16 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			for (object in made)
 				output.bytes(compiler.ir.codec.CanonicalIrCodec.encodeObject(object));
 		}
-		var signatures = [for (key in state.inferredSignatures.keys()) key];
+		// A module the session never wrote a record for has none to store.
+		var record = state.sessionRecord ?? new ModuleSessionRecord(),
+			inferredSignatures = record.inferredSignatures,
+			declarationTypeDigests = record.declarationTypeDigests,
+			bodyReferences = record.bodyReferences;
+		var signatures = [for (key in inferredSignatures.keys()) key];
 		signatures.sort(Reflect.compare);
 		output.count(signatures.length);
 		for (key in signatures) {
-			var signature = state.inferredSignatures.get(key);
+			var signature = inferredSignatures.get(key);
 			if (signature == null)
 				continue;
 			output.text(key);
@@ -500,12 +506,12 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			if (result != null)
 				writer.types.type(result);
 		}
-		var digests = [for (key in state.declarationTypeDigests.keys()) key];
+		var digests = [for (key in declarationTypeDigests.keys()) key];
 		digests.sort(Reflect.compare);
 		output.count(digests.length);
 		for (key in digests) {
 			output.text(key);
-			output.text(state.declarationTypeDigests.get(key) ?? "");
+			output.text(declarationTypeDigests.get(key) ?? "");
 		}
 		var warned = [for (key in state.typingWarnings.keys()) key];
 		warned.sort(Reflect.compare);
@@ -514,11 +520,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.text(key);
 			writer.diagnostics(state.typingWarnings.get(key));
 		}
-		var referencing = [for (key in state.bodyReferences.keys()) key];
+		var referencing = [for (key in bodyReferences.keys()) key];
 		referencing.sort(Reflect.compare);
 		output.count(referencing.length);
 		for (key in referencing) {
-			var references = state.bodyReferences.get(key);
+			var references = bodyReferences.get(key);
 			if (references == null)
 				continue;
 			output.text(key);

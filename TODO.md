@@ -178,13 +178,18 @@ Design debt and levers left once the peak work lands:
   build reaches it only as `CompilationContext.session`, null without a
   session, so a one-shot build never writes it and the release hooks for it
   are gone; `context.options.keepSession` is read once, where the context is
-  made. Left: the session's records inside `ModuleState` (dependency edges,
-  declaration digests, inferred signatures, body references), which
-  `releaseIncrementalRecords` drops on a one-shot build, want a per-module
-  session record; the gate-only checks (`HashLinkBackendSession`'s kept
-  indices, `unitIrFacts`, purity's stored sync, reachability) could move into
-  the scope too; and the inliner still reads `options.keepSession` for its
-  memoizing mode rather than whether it has stage memos.
+  made. The scope also holds the HashLink backend's kept function indices,
+  the unit IR facts the prune and retention read, the stored purity nodes
+  (`ProgramPurity.update` takes them, null without a session) and the
+  reachability walks. Each module's part (declaration type digests,
+  inferred signatures, body references) is a `ModuleSessionRecord` on the
+  module, written only through `SessionScope.moduleRecord`, so it is copied
+  and rolled back with the module and a one-shot module has none. What
+  `releaseFrontendRecords` still drops on a one-shot build is build data
+  every build makes as it goes (dependencies and their resolution reads, key
+  path uses, structures, left-out bodies, canonicalization's records). Left:
+  the inliner still reads `options.keepSession` for its memoizing mode
+  rather than whether it has stage memos.
 - **Target-free IR, then representation decisions as summaries** (ADR 0003
   layers 4 to 6, M2). Our IR is already MIR-shaped; what it lacks is MIR's
   line between generic IR and layout decisions, so no new IR layer or type,
@@ -206,9 +211,9 @@ Design debt and levers left once the peak work lands:
        measure merging this rewrite into the first rewrite that already
        copies those bodies.
      - Generated IR still names representation helpers: typed empty arrays
-       (`$array:empty:`), the value-array family (`__value_array_*`) and the
-       optional-field helpers that `IrOptionalValueFlow` matches. They move
-       with their summaries.
+       (`$array:empty:`) and the optional-field helpers that
+       `IrOptionalValueFlow` matches. They move with their summaries (the
+       value-array family moved in step 2).
      - Map `values()` of boxed values calls `__array_check_cast` explicitly,
        and stdlib's `JsonParser` calls `__reflect_dynamic_object`, so the
        verifier allows both names.
@@ -219,6 +224,22 @@ Design debt and levers left once the peak work lands:
      and the three fixpoints become a summary on the query engine plus a
      local rewrite each, in edit-cost order
      ([IR_PASS_INVENTORY.md](docs/design/IR_PASS_INVENTORY.md)).
+     - Done: value-array shapes. The generator names no value-array storage:
+       an element of a value-object array made empty (`__array_clear_slot`)
+       and a removal by value are the logical `$array:clear-slot` and
+       `$array:remove-at` (`IrValueArrayElementRewrite`), which the
+       value-array rewrite's per-element pass (on the engine, keyed by the
+       element's layout print) makes `__value_array_clear` and
+       `__value_array_remove_at`. `--verify-ir` rejects value-array helpers
+       and natives in generated IR and any logical operation the rewrite
+       leaves (`IrValueArrayLanes`). Output is byte-identical. Left: the
+       generator still skips the empty `ReadOnlyArray` singleton for value
+       elements, since the array factory builds that helper after storage
+       selection from an ordinary allocator, and an `$array:empty:` request
+       names the runtime allocator kind (`__array_alloc_<kind>`).
+     - Next, by edit cost: inline enum storage (`inline-enum-lowering` is
+       still one memoized whole-program stage), then scalar closures and
+       arguments.
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.
@@ -428,21 +449,13 @@ machine; re-measure on a quiet one before acting on a ratio.
   `COUNT - 1`), and a loop reloads a captured value, with its null check,
   every iteration (no loop-invariant load hoisting). The by-name read is
   every dispatcher's last arm.
-- **IR opcodes: promote magic-name runtime calls to real instructions & trim
-  temporary intrinsics.**
-  1. Make `__object_has_exact_type` (`IrExactTypeFacts.TEST`) a real
-     `IrOpcode.ExactTypeTest` instruction (remaining cleanup from
-     [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md); slices 2a/2b are
-     landed), removing string/flag matching across `IrExactTypeFacts`, `IrLicm`,
-     `IrInlineEnumEligibility`, `HlLower`, and Wasm.
-  2. Unify `IrClassTypeTests.CLASS_ID` (`__object_class_id` call) onto the
-     existing `IrOpcode.ClassId` instruction.
-  3. Retire the 6 temporary enum-boxing intrinsic opcodes (`EnumDynamicBox`,
-     `EnumDynamicView`, `EnumTagBox`, `EnumTagUnbox`, `InlineEnumBox`,
-     `InlineEnumUnbox`) by emitting the provider helper `Call` directly in the
-     enum passes.
-  (Keep `Sub(0, x)` and `Equal(b, false)` canonical in IR — no need for unary
-  `Neg`/`Not` or `Select` in IR; lower them in `HlLower`.)
+- **IR opcodes: trim temporary enum-boxing intrinsics.**
+  Retire the 6 temporary enum-boxing intrinsic opcodes (`EnumDynamicBox`,
+  `EnumDynamicView`, `EnumTagBox`, `EnumTagUnbox`, `InlineEnumBox`,
+  `InlineEnumUnbox`) by emitting the provider helper `Call` directly in the
+  enum passes. (Note: `IrClassTypeTests.CLASS_ID` / `__object_class_id` stays
+  separate from unguarded `IrOpcode.ClassId` because it handles arbitrary `Dyn`
+  values and returns `-1` for null/primitives/closures.)
 - **The Wasm targets call a runtime function for the exact object test** and
   keep their checked casts after it. Lower it inline (a type id compare on
   Wasm32, `ref.test` on Wasm GC) and use `IrExactTypeFacts` there too.
@@ -452,11 +465,6 @@ machine; re-measure on a quiet one before acting on a ratio.
 - **Candidate HL fork opcodes (measure first):** fused `OIsExactType` (replaces
   4-op `OJNull` + `OGetType` + `OType` + `OJEq` on every exact-type guard), and
   fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).
-- **Zero-alloc `StringBuilder.appendChar` / `StringBuf.addSub`**
-  (`__string_length`, `__string_equal`, `__string_hash`, and
-  `__string_char_code_at` are inlined in `HlLower`): add direct C natives
-  `__string_buffer_add_char` (for non-ASCII codes > 255) and
-  `__string_buffer_add_sub` (instead of allocating `s.substr(pos, len)`).
 - **Code size, smaller items:** shorter anonymous-structure names and a
   size-aware inlining budget.
 - **Hand-built test programs declare runtime natives themselves.** A pass

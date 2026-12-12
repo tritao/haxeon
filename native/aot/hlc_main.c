@@ -161,7 +161,7 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	// through hl_alloc_obj.
 	for(int i=0;i<hlc_alloc_count;i++)
 		if( !hl_jit_alloc_supported() || !hl_jit_alloc_prepare(hlc_types + hlc_alloc_types[i], hlc_alloc_refs[i])
-			|| !hlc_alloc_layout(hlc_alloc_refs[i]) )
+			|| !hl_inline_alloc_layout(hlc_alloc_refs[i]) )
 			memset(hlc_alloc_refs[i], 0, sizeof(hl_jit_alloc_data));
 	vclosure cl = { 0 };
 	cl.t = code->functions[m->functions_indexes[hlc_entry]].type;

@@ -109,16 +109,19 @@ enum abstract IrOpcode(Int) from Int to Int {
 	/** Field aux of a structure value set to operand 1, as `StructureGet` reads it. */
 	var StructureSet = 77;
 
-	var Unreachable = 78;
-	var Return = 79;
-	var Throw = 80;
-	var Rethrow = 81;
-	var Jump = 82;
-	var Branch = 83;
-	var Switch = 84;
+	/** Whether operand 0 is a plain object whose class is exactly the `TypeRef` in operand 1 (`Bool`). */
+	var ExactTypeTest = 78;
+
+	var Unreachable = 79;
+	var Return = 80;
+	var Throw = 81;
+	var Rethrow = 82;
+	var Jump = 83;
+	var Branch = 84;
+	var Switch = 85;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 85;
+	public static inline final COUNT = 86;
 
 	/**
 	 * The word of an opcode set (`IrBody.mayContain`) that holds this opcode: a set is exact, one bit per opcode in three words,
@@ -214,6 +217,7 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"ConstInt64",
 		"StructureGet",
 		"StructureSet",
+		"ExactTypeTest",
 		"Unreachable",
 		"Return",
 		"Throw",

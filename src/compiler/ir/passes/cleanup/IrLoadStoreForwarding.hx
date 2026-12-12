@@ -1,11 +1,11 @@
 package compiler.ir.passes.cleanup;
 
 import compiler.core.Maps;
-import compiler.core.Symbol.SymbolId;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFieldStorage;
+import compiler.ir.passes.scalars.IrStoreNormalization;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
@@ -18,7 +18,7 @@ import compiler.ir.model.Ir;
 
 /**
  * Cross-block field and block-local array reload elimination, on a body in place.
- * Also skips redundant null initialization on fresh reference objects.
+ * Also skips redundant default initialization on fresh reference objects.
  * Runtime array-cast checks enforce concrete storage types; differently typed arrays cannot alias
  * the same elements. Erased dynamic array accesses use calls, which invalidate all known loads.
  * Object layouts distinguish managed reference fields from inline values and native storage.
@@ -27,17 +27,18 @@ import compiler.ir.model.Ir;
 class IrLoadStoreForwarding {
 	/**
 	 * Unlinks forwarded loads and aliases their outputs to known values. Returns true if any load or
-	 * redundant null initializer was removed.
+	 * redundant default initializer was removed.
 	 */
 	public static function runBody(body:IrBody, objects:Null<IrObjectTable>, scratch:IrPassScratch):Bool
 		return IrBodyLoadStoreForwarding.run(body, objects, scratch);
 
 	/** A native-width store may change its input before a later load observes it. */
-	public static function storeNeedsNormalization(type:IrType, field:String, objects:Null<IrObjectTable>,
-			?objectId:SymbolId):Bool {
+	public static function storeNeedsNormalization(body:IrBody, receiver:IrValueId, field:String, value:IrValueId,
+			objects:Null<IrObjectTable>):Bool {
+		var type = body.valueType(receiver), objectId = body.valueSymbolId(receiver);
 		if (objects == null)
 			return false;
-		var object:Null<IrObject> = if (objectId != null && !objectId.isNone()) {
+		var object:Null<IrObject> = if (!objectId.isNone()) {
 			switch type {
 				case Obj(_): objects.getById(objectId);
 				default: null;
@@ -58,7 +59,7 @@ class IrLoadStoreForwarding {
 					if (native == null)
 						return false;
 					return switch IrTypeTools.valueType(entry.type) {
-						case I32: native.size > 0 && native.size < 4;
+						case I32: native.size > 0 && native.size < 4 && !IrStoreNormalization.fitsInt(body, value, native);
 						case I64: native.size > 0 && native.size < 8;
 						default: false;
 					};
@@ -77,7 +78,7 @@ private class IrBodyLoadStoreForwarding {
 	public static function run(body:IrBody, objects:Null<IrObjectTable>, scratch:IrPassScratch):Bool {
 		var hasFieldGet = body.mayContain(IrOpcode.FieldGet),
 			hasArrayGet = body.mayContain(IrOpcode.ArrayGet);
-		var hasInitializers = objects != null && body.mayContain(IrOpcode.NewObject) && body.mayContain(IrOpcode.ConstNull)
+		var hasInitializers = objects != null && body.mayContain(IrOpcode.NewObject)
 			&& body.mayContain(IrOpcode.FieldSet);
 		if (!hasFieldGet && !hasArrayGet && !hasInitializers)
 			return false;
@@ -120,6 +121,9 @@ private class IrBodyLoadStoreForwarding {
 					tables.pushField(tables.keyObjects[key], tables.keyFields[key], tables.incomingValues[index]);
 				}
 			}
+			// Track only the latest allocation. Only writes to that receiver and
+			// side-effect-free operations can keep it fresh within this block.
+			var fresh = -1;
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var next = body.nextRow(row);
@@ -128,21 +132,23 @@ private class IrBodyLoadStoreForwarding {
 						var object = body.resolve(body.operand(row, 0)),
 							value = body.resolve(body.operand(row, 1)),
 							field = body.aux(row);
-						if (excludedFieldValue(body, value, objects) || !plainObject(body.valueType(object)))
+						if (object != fresh)
+							fresh = -1;
+						if (excludedFieldValue(body, value, objects) || !plainObject(body.valueType(object))) {
+							fresh = -1;
 							// An inline struct store can overwrite fields reached through earlier interior pointers.
 							tables.forgetAll();
-						else {
-							if (hasInitializers && objects != null && redundantNull(body, row, object, value, field, objects)) {
+						} else {
+							if (fresh >= 0 && objects != null && firstDefault(body, object, value, field, objects, tables.initialized)) {
 								body.removeRow(block, row);
 								forwarded = true;
 							}
 							tables.dropFields(-1, field);
-							if (!IrLoadStoreForwarding.storeNeedsNormalization(body.valueType(object),
-								IrSymbol.at(field).name,
-								objects, body.valueSymbolId(object)))
+							if (!IrLoadStoreForwarding.storeNeedsNormalization(body, object, IrSymbol.at(field).name, value, objects))
 								tables.pushField(object, field, value);
 						}
 					case IrOpcode.FieldGet:
+						fresh = -1;
 						var out = body.output(row), object = body.resolve(body.operand(row, 0)), field = body.aux(row);
 						if (!plainObject(body.valueType(object)))
 							tables.forgetAll();
@@ -161,6 +167,7 @@ private class IrBodyLoadStoreForwarding {
 							}
 						}
 					case IrOpcode.ArraySet:
+						fresh = -1;
 						var array = body.resolve(body.operand(row, 0)),
 							index = body.resolve(body.operand(row, 1)),
 							value = body.resolve(body.operand(row, 2));
@@ -174,6 +181,7 @@ private class IrBodyLoadStoreForwarding {
 							tables.pushElement(array, constant, key, value);
 						}
 					case IrOpcode.ArrayGet:
+						fresh = -1;
 						var out = body.output(row),
 							array = body.resolve(body.operand(row, 0)),
 							index = body.resolve(body.operand(row, 1));
@@ -196,9 +204,16 @@ private class IrBodyLoadStoreForwarding {
 								tables.pushElement(array, constant, key, out);
 							}
 						}
+					case IrOpcode.NewObject:
+						if (hasInitializers) {
+							fresh = body.output(row);
+							tables.initialized.clear();
+						}
 					default:
-						if (mayWriteMemory(body, row, checkSymbol, identitySymbol, true))
+						if (mayWriteMemory(body, row, checkSymbol, identitySymbol, true)) {
+							fresh = -1;
 							tables.forgetAll();
+						}
 				}
 				row = next;
 			}
@@ -208,39 +223,31 @@ private class IrBodyLoadStoreForwarding {
 		return forwarded;
 	}
 
-	// NewObject clears managed reference fields. Walk only a short straight-line initializer, never
-	// crossing a call, another receiver's store, a write to this field, or a block boundary.
-	static function redundantNull(body:IrBody, row:Int, object:IrValueId, value:IrValueId, field:Int,
-			objects:IrObjectTable):Bool {
-		var source = body.definingRow(value);
-		if (source < 0 || body.opcode(source) != IrOpcode.ConstNull)
+	// Mark every first store, including non-default values. A later reset must remain observable.
+	// Use layout indices for the marks so their size depends only on the largest object.
+	static function firstDefault(body:IrBody, object:IrValueId, value:IrValueId, field:Int, objects:IrObjectTable,
+			initialized:IrValueMarks):Bool {
+		var layout = objects.getById(body.valueSymbolId(object));
+		if (layout == null || layout.isValue || layout.nativeLayout != null)
 			return false;
-		var allocation = body.definingRow(object);
-		if (allocation < 0 || body.opcode(allocation) != IrOpcode.NewObject)
-			return false;
-		var cursor = body.previousRow(row);
-		for (_ in 0...16) {
-			if (cursor < 0)
+		var name = IrSymbol.at(field).name;
+		for (index in 0...layout.fields.length) {
+			var entry = layout.fields[index];
+			if (entry.name != name)
+				continue;
+			if (entry.nativeLayout != null || !initialized.add(index))
 				return false;
-			if (cursor == allocation) {
-				var layout = objects.getById(body.valueSymbolId(object));
-				if (layout == null || layout.isValue || layout.nativeLayout != null)
-					return false;
-				for (entry in layout.fields)
-					if (entry.name == IrSymbol.at(field).name && entry.nativeLayout == null)
-						return switch entry.type {
-							case Obj(name): var target = objects.get(name); target != null && !target.isValue;
-							default: false;
-						};
+			var source = body.definingRow(value);
+			if (source < 0)
 				return false;
-			}
-			switch body.opcode(cursor) {
-				case IrOpcode.ConstNull, IrOpcode.ConstBool, IrOpcode.ConstInt:
-				case IrOpcode.Equal if (primitiveOperand(body, cursor, 0, true) && primitiveOperand(body, cursor, 1, true)):
-				case IrOpcode.FieldSet if (body.resolve(body.operand(cursor, 0)) == object && body.aux(cursor) != field):
-				default: return false;
-			}
-			cursor = body.previousRow(cursor);
+			return switch entry.type {
+				case Obj(target):
+					var descriptor = objects.get(target);
+					body.opcode(source) == IrOpcode.ConstNull && descriptor != null && !descriptor.isValue;
+				case Bool: body.opcode(source) == IrOpcode.ConstBool && body.aux(source) == 0;
+				case I8, U8, I16, U16, I32, U32: body.opcode(source) == IrOpcode.ConstInt && body.aux(source) == 0;
+				default: false;
+			};
 		}
 		return false;
 	}
@@ -586,6 +593,7 @@ private class BodyFieldStates {
 @:allow(compiler.ir.passes.cleanup.IrBodyLoadStoreForwarding)
 @:nullSafety(Strict)
 class IrBodyLoadStoreScratch {
+	final initialized = new IrValueMarks();
 	final constants = new IrValueMarks();
 	final constantValues:Array<Int> = [];
 	final fieldObjects:Array<Int> = [];

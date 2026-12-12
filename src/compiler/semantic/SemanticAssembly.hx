@@ -1103,11 +1103,11 @@ class SemanticAssembly {
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
 		// On a lazy body-only restart, restored purity and no-return answers are kept without parsing unchanged modules (ADR 0025, F5.3c).
-		var purity = context.state.purity;
+		var purity = context.state.purity, storedPurity = context.session == null ? null : context.session.storedPurity;
 		if (!stayLazy) {
-			purity.update(modules, names, derivedClasses, derived, owners, context.session != null);
+			purity.update(modules, names, derivedClasses, derived, owners, storedPurity);
 			if (context.options.checkReuse)
-				checkPurity(purity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
+				checkPurity(purity, storedPurity, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
 		}
 
 		var invalid:Map<String, Bool> = [],
@@ -1364,7 +1364,7 @@ class SemanticAssembly {
 			for (name => references in walk.scanned) {
 				var owner = owners.get(name),
 					state = owner == null ? null : modules.get(owner),
-					before = state == null ? null : state.bodyReferences.get(name);
+					before = state == null ? null : state.bodyReferencesOf(name);
 				if (before != null && before.anyLeftOutOf(references)) {
 					reachMayDrop = true;
 					break;
@@ -1431,7 +1431,7 @@ class SemanticAssembly {
 						defaultUnits.set(declaration.name + "." + method.name,
 							interfaceModules.get(declaration.name));
 			indexClassMetadata();
-			purity.update(modules, names, derivedClasses, derived, owners, context.session != null);
+			purity.update(modules, names, derivedClasses, derived, owners, storedPurity);
 			canonicalProgram = {
 				packageName: null,
 				imports: [],
@@ -1457,11 +1457,16 @@ class SemanticAssembly {
 				walk.scanned);
 			wholeReach = walk.reached;
 		}
-		for (name => references in walk.scanned) {
-			var owner = owners.get(name);
-			if (owner != null && modules.exists(owner))
-				context.state.writableState(owner, rollbackModules).bodyReferences.set(name, references);
-		}
+		// The next walk follows what this one scanned; a compile that keeps no session has no next walk.
+		var scope = context.session;
+		if (scope != null)
+			for (name => references in walk.scanned) {
+				var owner = owners.get(name);
+				if (owner != null && modules.exists(owner)) {
+					var writable = context.state.writableState(owner, rollbackModules);
+					scope.moduleRecord(writable).bodyReferences.set(name, references);
+				}
+			}
 		var demanded = walk.reached,
 			selected:Map<String, Bool> = [];
 		var declared:Null<Map<String, Bool>> = null;
@@ -2141,7 +2146,8 @@ class SemanticAssembly {
 	 * `--check-reuse`: the purity and never-returns answers kept across builds are what inference anew finds over the canonical
 	 * program, over the typer's own signature table: purity inferred over any other scope can disagree with what typing relied on.
 	 */
-	static function checkPurity(purity:ProgramPurity, classes:Array<AstClass>,
+	static function checkPurity(purity:ProgramPurity, stored:Null<compiler.semantic.StoredPurity>,
+			classes:Array<AstClass>,
 			interfaces:Array<compiler.syntax.Ast.AstInterface>, enums:Array<compiler.syntax.Ast.AstEnum>,
 			abstracts:Array<compiler.syntax.Ast.AstAbstract>, aliases:Array<compiler.syntax.Ast.AstTypeAlias>,
 			programFunctions:Array<AstFunction>):Void {
@@ -2150,7 +2156,7 @@ class SemanticAssembly {
 		purity.check(signatures, [for (decl in classes) decl.name => decl],
 			[for (decl in interfaces) decl.name => decl],
 			[for (decl in enums) decl.name => decl], [for (decl in abstracts) decl.name => decl],
-			[for (decl in aliases) decl.name => decl]);
+			[for (decl in aliases) decl.name => decl], stored);
 	}
 
 	/** `--check-reuse`: every unit of the build that read a fact changed after it was typed is among `candidates`, or pending. */

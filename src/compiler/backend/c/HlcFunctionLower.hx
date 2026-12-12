@@ -674,6 +674,9 @@ class HlcFunctionLower {
 				line('${v(output)} = (vdynamic*)${v(body.operand(row, 0))};');
 			case IrOpcode.ClassId:
 				line('${v(output)} = ((vdynamic*)${v(body.operand(row, 0))})->t->class_id;');
+			case IrOpcode.ExactTypeTest:
+				var object = v(body.operand(row, 0));
+				line('${v(output)} = ($object ? ((vdynamic*)$object)->t : &hlt_void) == ${v(body.operand(row, 1))};');
 			case IrOpcode.MethodCall:
 				lowerMethodCall(row);
 			case IrOpcode.CNativeCall:
@@ -1133,9 +1136,6 @@ class HlcFunctionLower {
 				var object = v(body.operand(row, 0));
 				line('{ vdynamic *o = (vdynamic*)$object; if (o && o->t->kind == HVIRTUAL) o = ((vvirtual*)o)->value;');
 				line('${v(output)} = o && o->t->kind == HOBJ ? o->t->class_id : -1; }');
-			case ExactTypeTest:
-				var object = v(body.operand(row, 0));
-				line('${v(output)} = ($object ? ((vdynamic*)$object)->t : &hlt_void) == ${v(body.operand(row, 1))};');
 			case WordBits, LaneReference:
 				line('${v(output)} = (${cTypeOf(typeOf(output))})${v(body.operand(row, 0))};');
 			case ResultArea:

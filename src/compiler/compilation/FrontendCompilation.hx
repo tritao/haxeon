@@ -592,7 +592,8 @@ class FrontendCompilation {
 			reportStages(build);
 			if (context.options.checkReuse) {
 				FrontendLoweringPhase.checkHelperCalls(build.context.state.modules, build.names);
-				ModuleFunctionEdges.check(build.context.state, build.names);
+				ModuleFunctionEdges.check(build.context.state, build.names,
+					context.session == null ? null : context.session.unitIrFacts);
 				for (name in build.names) {
 					var state = build.context.state.modules.get(name);
 					if (state != null)
@@ -627,7 +628,7 @@ class FrontendCompilation {
 			context.state.lastTypedProgram = null;
 			context.state.lastProgramFacts = null;
 			context.state.typedDeclarations = null;
-			context.state.releaseIncrementalRecords();
+			context.state.releaseFrontendRecords();
 			context.state.staticReferences.clear();
 			context.state.initializerInputs.clear();
 			// The reads recorded while typing hold the facts they name; only a next build's invalidation reads them.

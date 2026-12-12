@@ -1,16 +1,55 @@
 import compiler.Frontend;
 import compiler.ir.model.Ir;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
 
 class NullableScalarFlowMain {
+	static function checkLayout():Void {
+		var program = Frontend.compile('class Packed { public var a:Null<Int>; public var b:Null<Int>; '
+			+ 'public var c:Null<Int>; public var d:Null<Int>; public var link:Packed; '
+			+ 'public var x:Null<Float>; public var y:Null<Float>; public function new() {} } '
+			+ 'function main():Int { var p = new Packed(); p.a = 42; return p.a == null ? 0 : p.a; }');
+		var expected = [];
+		for (group in [["a", "b", "c", "d"], ["x", "y"]]) {
+			if (group[0] == "x")
+				expected.push("link");
+			for (presence in [true, false])
+				for (name in group)
+					expected.push(IrInlineValueLayout.fieldSlot(name, presence));
+		}
+		for (object in program.objects)
+			if (object.fields.length > 0 && object.fields[0].name == expected[0]) {
+				var actual = [for (field in object.fields) field.name];
+				if (actual.join(",") != expected.join(","))
+					throw 'Unexpected nullable field layout $actual';
+				return;
+			}
+		throw "Missing nullable field layout";
+	}
+
 	static function main():Void {
+		checkLayout();
 		var program = Frontend.compile('function identity(value:Null<Int>):Int return value == null ? 7 : value; '
+			+ 'function sum(a:Null<Int>, b:Null<Int>):Int return a != null && b != null ? a + b : -1; '
+			+ 'function other(a:Null<Int>, b:Null<Int>):Int return a == null ? 7 : b; '
+			+ 'function exercise(flag:Bool):Int { var x:Null<Int> = flag ? 21 : null; return sum(x, x) + other(x, x); } '
 			+ 'function forward(value:Null<Int>):Int return identity(value); '
 			+ 'function choose(flag:Bool):Int { var value:Null<Int> = flag ? 42 : null; return forward(value); } '
 			+ 'function escape(value:Int):Dynamic { var optional:Null<Int> = value; return optional; } '
 			+ 'function main():Int return choose(true);');
+		// Spell the checked unbox explicitly in IR. An implicit nullable-to-Int conversion can default to zero.
+		var b = new compiler.ir.model.IrBuilder();
+		var first = b.argument("a", Nullable(I32)), second = b.argument("b", Nullable(I32));
+		var absent = b.createBlock(), present = b.createBlock();
+		b.branch(b.equal(first, b.constNull(Nullable(I32))), absent, present);
+		b.select(absent);
+		b.returnValue(b.constInt(7));
+		b.select(present);
+		b.returnValue(b.safeCast(second, I32));
+		var name = Frontend.functionName("other");
+		program.functions[program.functions.indexOf(find(program, name))] = b.finish(name, I32, Ordinary);
 		var before = new IrInterpreter(program);
 		if (before.run(Frontend.functionName("choose"), [true]) != 42
 			|| before.run(Frontend.functionName("choose"), [false]) != 7
@@ -29,6 +68,13 @@ class NullableScalarFlowMain {
 			throw 'Expected scalar components for local values and a box at the dynamic escape, got $chooseBoxes and $escapeBoxes';
 		find(program, "$nullable-scalar:split:" + Frontend.functionName("forward"));
 		find(program, "$nullable-scalar:split:" + Frontend.functionName("identity"));
+		var sum = find(program, IrNullableScalarFlow.SPLIT_PREFIX + Frontend.functionName("sum"));
+		var other = find(program, IrNullableScalarFlow.SPLIT_PREFIX + Frontend.functionName("other"));
+		if (checks(sum) != 0 || checks(other) != 1)
+			throw 'Expected only the unguarded input to need a check, got ${checks(sum)} and ${checks(other)}';
+		if (after.run(Frontend.functionName("exercise"), [true]) != 63
+			|| after.run(Frontend.functionName("exercise"), [false]) != 6)
+			throw "Nullable guards changed the result";
 		Sys.println("PASS: nullable scalar joins stay unboxed and dynamic escapes retain their box");
 	}
 
@@ -36,6 +82,10 @@ class NullableScalarFlowMain {
 		for (fn in program.functions) if (fn.name == name) return fn;
 		throw 'Missing function $name';
 	}
+
+	static function checks(fn:compiler.ir.model.IrFunction):Int
+		return IrRows.count(fn, compiler.ir.model.IrOpcode.Call,
+			(body, row) -> StringTools.startsWith(body.symbol(row).name, IrNullableScalarFlow.PREFIX));
 
 	static function countBoxes(fn:compiler.ir.model.IrFunction):Int {
 		return IrRows.count(fn, compiler.ir.model.IrOpcode.ToDyn,

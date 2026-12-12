@@ -247,8 +247,7 @@ class WasmLinearRuntime {
 					parameters: [I32],
 					results: [I32]
 				}, [], body));
-			// One body per test: an exception's match is the subtype test, and a native naming a test under another name
-			// (the exact class test, IrExactTypeFacts.TEST) is the function its symbol names.
+			// One body per test: an exception's match is the subtype test.
 			case "__std_is_of_type" | "__exception_matches":
 				if (name == "__std_is_of_type") addTypeTest(module, name, program, false);
 				else context.runtimeFunction("__std_is_of_type");

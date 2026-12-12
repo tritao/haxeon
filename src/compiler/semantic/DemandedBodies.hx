@@ -30,7 +30,7 @@ import compiler.syntax.Ast.AstType;
  *
  * A whole walk (`whole`) is asked for when an edit can have stopped the program reaching a library body: it reaches everything
  * the program does, settled or not, as a fresh build's walk would, following a settled body's references as its last scan
- * found them (`ModuleState.bodyReferences`) and scanning one that has none. Every scan's references are given back
+ * found them (`ModuleSessionRecord.bodyReferences`) and scanning one that has none. Every scan's references are given back
  * (`DemandedWalk.scanned`) for the modules to keep.
  */
 class DemandedBodies {
@@ -138,7 +138,7 @@ class DemandedBodies {
 		if (found != null)
 			return found;
 		var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-		return state == null ? null : state.bodyReferences.get(name);
+		return state == null ? null : state.bodyReferencesOf(name);
 	}
 
 	function lookup(module:Null<String>):Null<ModuleLookup> {

@@ -31,6 +31,8 @@ function main():Int {
 		failures += 128;
 	var since = Collector.allocatedBytesSinceCollection();
 	var extra:Array<Int> = [0, 1, 2, 3, 4, 5, 6, 7];
+	// Keep the allocation observable even when scalar replacement can fold extra.length.
+	keep.push(extra);
 	if (extra.length != 8 || Collector.allocatedBytesSinceCollection() <= since)
 		failures += 256;
 	// The trigger is never below its floor.
@@ -62,7 +64,7 @@ function main():Int {
 	var triggerAt2 = Collector.triggerBytes();
 	Collector.setLiveTriggerRatio(0.5);
 	var triggerAt05 = Collector.triggerBytes();
-	if (keep.length != 20000 || triggerAt05 <= smallFloor || triggerAt2 <= triggerAt05
+	if (keep.length != 20001 || keep[20000][7] != 7 || triggerAt05 <= smallFloor || triggerAt2 <= triggerAt05
 		|| triggerAt2 < triggerAt05 * 4 - 4 || triggerAt2 > triggerAt05 * 4 + 4)
 		failures += 8192;
 	Collector.setLiveTriggerRatio(0.0);

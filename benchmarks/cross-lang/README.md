@@ -28,15 +28,23 @@ The load average is printed and saved in the JSON, with a warning on a busy
 machine: other builds running alongside skew timings, so compare runs only when
 the load is low.
 
-Method: each build is checked against the expected output, then one discarded
-warmup run and `--runs` timed runs. Times are whole-process wall clock (startup
-and JIT warmup included) with peak RSS; there is no in-process warmup yet.
+Each build must pass the small expected-output test. After one discarded warmup per
+configuration, each round rotates the starting language. The runner compares SHA-256
+hashes of stdout with surrounding whitespace stripped across warmups and timed runs.
+Any disagreement invalidates the comparison for that problem. Agreement alone cannot
+detect an error shared by all implementations.
+
+The JSON records the checkout and VM revisions, VM binary hash, host platform, inputs,
+and times in execution order. Times include process startup and JIT warmup. The summary
+reports median, median absolute deviation (MAD), nearest-rank p95 and peak RSS.
+Use at least 20 rounds to distinguish p95 from the slowest sample.
 
 Caveats: the C# `spectral-norm` and `fasta` variants are multi-threaded, so
 compare them with that in mind; `size` indexes each problem's two input sizes.
 
 ## Results
 
+The [tree memory comparison](../../docs/reports/2026-12-tree-memory.md) records an experiment with a lower collection floor. The default remains 64 MiB.
 The [December comparison](../../docs/reports/2026-12-null-initialization.md#five-way-comparison) includes
 Haxeon JIT and AOT, stock Haxe, C# and Dart on all six programs. The earlier four-way baseline follows.
 
@@ -111,12 +119,12 @@ Nine alternating pairs on core 0 measured spectral-norm at 0.258599s with the pa
 `App.eval_A`, disassembly changes the constant divide from `vdivsd` to `vmulsd`; the remaining data-dependent `vdivsd`
 is unchanged.
 
-Read the Haxe/HL column with care: both HashLink columns run on the same `.tools/hashlink` VM, which is the Haxeon
+Read the Haxe/HL column with care: both HashLink columns in this historical run used the same Haxeon
 fork (thread-local allocation buffers, a 64 MB minimum collection trigger, cheaper allocation zeroing, `hl_dyn_castp`,
 a `sqrtsd` intrinsic for `Math.sqrt`, constant operands as immediates and division or remainder by a constant as a
 multiply). With stock HashLink 1.16 the stock-Haxe column was binarytrees 2.75,
-nbody 0.79, spectral-norm 0.47, fasta 2.40, merkletrees 1.01 and lru 0.10. The larger collection trigger trades memory
-for speed: binarytrees peaks at 95 MiB instead of 55. `HL_GC_MIN_TRIGGER=<bytes>` lowers it.
+nbody 0.79, spectral-norm 0.47, fasta 2.40, merkletrees 1.01 and lru 0.10. The larger collection trigger traded memory
+for speed. Binarytrees peaked at 95 MiB instead of 55. An explicit `HL_GC_MIN_TRIGGER=<bytes>` fixes the floor.
 
 ### Native properties, intrinsics and fused array reads
 
