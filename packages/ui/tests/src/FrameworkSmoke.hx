@@ -917,6 +917,8 @@ class FrameworkSmoke {
 		if (!interactionChangesReuseStorage()) return 309;
 		if (!propertyInputContrastValid(fonts)) return 301;
 		if (!defaultTextFieldContrastValid(fonts)) return 303;
+		if (!textFieldDefaultStyleRefines(fonts))
+			throw "a field styled from TextField.defaultStyle lost the defaults it kept";
 		if (!localDefaultValueOverridesTheme(fonts))
 			throw "a widget style's default-equal value did not override the theme's rule";
 		if (!tabHierarchyValid(fonts)) return 302;
@@ -4464,6 +4466,24 @@ class FrameworkSmoke {
 			if (!valid) return false;
 		}
 		return true;
+	}
+
+	/**
+	 * A field changes only its width by starting from `TextField.defaultStyle`, a new style each call: it keeps the default's
+	 * height and padding.
+	 */
+	static function textFieldDefaultStyleRefines(fonts:FontCollection):Bool {
+		var style = TextField.defaultStyle();
+		style.width = LayoutAxis.fixed(320.0);
+		if (TextField.defaultStyle().width.value != 240.0
+			|| TextField.defaultStyle(true).height.value != 120.0) return false;
+		var context = new UiContext(null, fonts, haxeon.ui.theme.Theme.light());
+		context.diagnose(diagnostics);
+		var root = context.submit(new TextField("wide-field", "Wide", style:), new LayoutFrame(400.0, 80.0));
+		var geometry:ResolvedLayoutItem = cast root.resolved;
+		var valid = geometry.width == 320.0 && geometry.height == 40.0 && root.layout.style.padding.left == 10.0;
+		context.dispose();
+		return valid;
 	}
 
 	/**
