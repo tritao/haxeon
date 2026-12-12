@@ -25,6 +25,6 @@ trigger=$(haxeon_native_test gc_trigger)
 	HL_GC_MIN_TRIGGER=33554432 "$trigger" 32
 	HL_GC_MIN_TRIGGER=67108864 "$trigger" 64
 	HL_GC_YOUNG=1 HL_GC_YOUNG_TRIGGER=0 "$trigger" 64
-	HL_GC_CONCURRENT_MARK=1 "$trigger" concurrent
+	HL_GC_CONCURRENT_MARK=1 "$trigger" 64
 )
 echo 'PASS: default collection pacing, heap growth, explicit floors and other collector policies'

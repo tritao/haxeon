@@ -1,4 +1,8 @@
-# Tree memory and collection pacing
+# Tree memory and collection pacing experiment
+
+**Status**  HashLink 52880012 reverted the adaptive floor after the larger inputs showed a
+throughput regression. The default minimum is again 64 MiB. The same-page mark optimization
+from 84005ec2 remains enabled. The measurements below describe the experiment.
 
 HashLink fa03e97b sets the minimum allocation between automatic major collections to half
 the mapped heap, clamped to 48–64 MiB. The floor is 48 MiB through 96 MiB of mapped heap,

@@ -44,7 +44,7 @@ compare them with that in mind; `size` indexes each problem's two input sizes.
 
 ## Results
 
-The [tree memory comparison](../../docs/reports/2026-12-tree-memory.md) measures the current collection policy on both tree workloads.
+The [tree memory comparison](../../docs/reports/2026-12-tree-memory.md) records an experiment with a lower collection floor. The default remains 64 MiB.
 The [December comparison](../../docs/reports/2026-12-null-initialization.md#five-way-comparison) includes
 Haxeon JIT and AOT, stock Haxe, C# and Dart on all six programs. The earlier four-way baseline follows.
 

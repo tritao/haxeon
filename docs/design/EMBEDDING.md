@@ -361,7 +361,7 @@ started with nothing compiled.
 - **A warm session** keeps its typed modules and IR. For a few dozen script files this should stay in the tens of MB
   (*estimate*; measure in phase 4).
 - **The GC trigger has to come down.** The compiler shares libhl's GC with the game's own HashLink code, if there is
-  any, so the default 48–64 MiB trigger floor (and any larger setting the compiler tools use) must be lowered for an
+  any, so the 64 MB minimum trigger of the fork (and any larger setting the compiler tools use) must be lowered for an
   embedded session.
 - **The compiler runs on its own thread** so a build never stalls a frame.
 

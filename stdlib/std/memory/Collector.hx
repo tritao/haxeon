@@ -67,16 +67,13 @@ class Collector {
 	@:only(hl) @:hlNative("std",
 		"gc_set_mark_threshold") public static extern function setTriggerFraction(fraction:Float):Void;
 
-	/**
-	 * The current allocation floor between automatic collections. The default collector uses half the mapped
-	 * heap, clamped to 48–64 MiB. An explicit minimum fixes this floor even as the heap changes.
-	 */
+	/** The fewest bytes allocated between two collections, however small the heap. */
 	@:only(hl) @:hlNative("haxeon_runtime",
 		"__collector_minimum_trigger_bytes") public static extern function minimumTriggerBytes():Int64;
 
 	/**
-	 * Pins `minimumTriggerBytes` to a fixed value, like `HL_GC_MIN_TRIGGER` at startup. A larger minimum can reduce
-	 * the number of collections in a short process with a large live heap, at the cost of higher peak memory.
+	 * Sets `minimumTriggerBytes`. A short process with a large live heap collects far less often with a larger one, for
+	 * that much more peak memory.
 	 */
 	@:only(hl) @:hlNative("haxeon_runtime",
 		"__collector_set_minimum_trigger_bytes") public static extern function setMinimumTriggerBytes(bytes:Int64):Void;
