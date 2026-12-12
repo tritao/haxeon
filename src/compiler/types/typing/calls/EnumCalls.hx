@@ -351,6 +351,8 @@ class EnumCalls {
 		for (index in 0...typedArguments.length)
 			typedArguments[index] = session.representation.boundaryCast(typedArguments[index],
 				session.representation.enumStorageType(enumCase.typeParameters, enumCase.params[index], resultType));
+		// A constructed value needs its type's enum specialization wherever the value is used next.
+		session.enumRepresentations.discover(resultType);
 		return new TypedExpression(TEnumConstruct(enumCase.enumName, enumCase.index, typedArguments), resultType, span,
 			false, null, null, enumCase.aliasName);
 	}
