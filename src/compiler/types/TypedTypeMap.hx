@@ -280,7 +280,8 @@ class TypedTypeMap {
 		return source == null ? null : {
 			source: map(source.source),
 			target: map(source.target),
-			substitutions: source.substitutions
+			substitutions: source.substitutions,
+			proven: source.proven
 		};
 
 	/**

@@ -788,15 +788,18 @@ class IrValueAndArrayLowering {
 
 	/** Reads one element. Array<Dynamic> views dispatch on the storage element type; a nested
 	 * array is checked unless the target's storage records the element type of the arrays it holds
-	 * (`TargetProfile.typedNestedArrayStorage`).
+	 * (`TargetProfile.typedNestedArrayStorage`). With `references`, the array's elements are a `@:generic` class's shared
+	 * references (`GenericSpecializationPolicy.SHARED_REFERENCE`), whose storage holds a reference in every element whatever
+	 * its element type: HashLink reads one in place (`directReferenceArrays`).
 	 */
 	static function elementGet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
-			type:IrType):IrValue {
+			type:IrType, references = false):IrValue {
 		var element = arrayElementType(gen, array);
 		if (!gen.profile.nativeArrayChecks || element == null)
 			return builder.arrayGet(array, index, type);
 		if (IrTypeTools.isDynamic(element)) {
-			var value = builder.call("__array_get_any", [array, index], Dyn);
+			var value = references && directReferenceArrays(gen) ? builder.arrayGet(array, index, Dyn)
+				: builder.call("__array_get_any", [array, index], Dyn);
 			return (switch (type) {
 				case Dyn: true;
 				default: false;
@@ -810,14 +813,27 @@ class IrValueAndArrayLowering {
 		};
 	}
 
-	/** Writes one element; Array<Dynamic> writes convert to the storage element type. */
+	/**
+	 * Writes one element; Array<Dynamic> writes convert to the storage element type. With `references`, as `elementGet`
+	 * says, the value is a reference of the storage's element type, which HashLink writes in place.
+	 */
 	static function elementSet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
-			value:IrValue):Void {
+			value:IrValue, references = false):Void {
 		if (gen.profile.nativeArrayChecks && IrTypeTools.isDynamic(arrayElementType(gen, array)))
-			builder.call("__array_set_any", [array, index, builder.toDyn(value)], Void);
+			if (references && directReferenceArrays(gen))
+				builder.arraySet(array, index, builder.toDyn(value));
+			else
+				builder.call("__array_set_any", [array, index, builder.toDyn(value)], Void);
 		else
 			builder.arraySet(array, index, value);
 	}
+
+	/**
+	 * Whether an array of shared references is read and written in place: on HashLink, where every reference array's storage
+	 * is pointers and an element access checks its index. Wasm GC storage is typed by its element, so it dispatches, as Wasm does.
+	 */
+	static function directReferenceArrays(gen:IrGenerator):Bool
+		return gen.profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.HashLink;
 
 	static function arrayNativeName(gen:IrGenerator, element:CompilerType, operation:String):String
 		return gen.profile.nativeArrayChecks

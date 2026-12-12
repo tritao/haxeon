@@ -16,6 +16,7 @@ import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.runtime.RuntimeType;
+import compiler.semantic.GenericSpecializationPolicy;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -503,6 +504,30 @@ class IrBodyLowering {
 		};
 	}
 
+	/** Whether `id` is a boundary cast the typer proved (`TypedParameterSource.proven`). */
+	static function provenBoundary(body:TypedBody, id:TypedExprId):Bool {
+		var extraId = body.exprExtraAt(id);
+		if (extraId < 0 || body.exprKindAt(id) != KAbiCast)
+			return false;
+		var cold = body.cold;
+		if (cold == null || cold.extras == null)
+			return false;
+		var source = cold.extras[extraId].parameterSource;
+		return source != null && source.proven == true;
+	}
+
+	/**
+	 * Whether a `Dyn` proven to be of `target` is that value itself, so the cast to it can be proven (`IrBuilder.provenCast`): an
+	 * object of a class with identity, a String or an interface value. An array's cast also gives a dynamic array's storage its
+	 * element type, which a view of it relies on, so it is always checked.
+	 */
+	static function provenReference(gen:IrGenerator, target:IrType):Bool
+		return switch target {
+			case Obj(name): !gen.facts.valueClasses.exists(name);
+			case Bytes, Virtual(_): true;
+			default: false;
+		};
+
 	static function storageTypeOf(body:TypedBody, id:TypedExprId):Null<CompilerType> {
 		var extraId = body.exprExtraAt(id);
 		if (extraId < 0)
@@ -677,7 +702,10 @@ class IrBodyLowering {
 						if (!builder.isTerminated()) {
 							var v2 = lowerExpr(gen, body, sArg2, builder, localTypes);
 							if (!builder.isTerminated())
-								gen.elementSet(builder, v0, v1, v2);
+								gen.elementSet(builder, v0, v1, v2, switch body.types[body.exprTypeAt(sArg0)] {
+									case TArray(element): GenericSpecializationPolicy.isSharedReferenceType(element);
+									default: false;
+								});
 						}
 					}
 				case SMapAssign:
@@ -3441,7 +3469,8 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, a1, builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				gen.elementGet(builder, v0, v1, gen.lowerType(exprType));
+				gen.elementGet(builder, v0, v1, gen.lowerType(exprType),
+					GenericSpecializationPolicy.isSharedReferenceType(exprType));
 			case KPostfixLocal:
 				var local = body.locals[body.exprArg0At(id)], delta = body.exprArg1At(id);
 				if (!gen.scratch.cells.exists(local)) {
@@ -3796,7 +3825,8 @@ class IrBodyLowering {
 		if (IrTypeTools.nullableElement(source.type) != null || IrTypeTools.nullableElement(target) != null)
 			return gen.abiBoundaryCast(builder, source, target);
 		if (source.type.match(Dyn))
-			return gen.checkedCast(builder, source, target);
+			return provenReference(gen, target) && provenBoundary(body, id) ? builder.provenCast(source, target)
+				: gen.checkedCast(builder, source, target);
 		if (target.match(Dyn))
 			return builder.toDyn(source);
 		if (gen.isUpcast(source.type, target))

@@ -22,8 +22,9 @@ internal inline final FIRST_BUCKETS = 8;
  * a tombstone until an insertion compacts the entries, so removal never moves an entry and a loop can walk the entries
  * where they are; a compaction or a clear during a loop is recorded in the loop's `MapWalkRecord`.
  *
- * Each `HashMap<K, V>` is a class of its own (`@:generic`), so its keys and values are in arrays of their own types:
- * an `Int`, `Float`, `Bool` or struct value is stored unboxed, on every target. A map has three arrays from its first
+ * `HashMap` is made for each layout of its arguments (`@:generic`), so its keys and values are in arrays of their own types:
+ * an `Int`, `Float`, `Bool` or struct value is stored unboxed, on every target. Every reference value type (a class, a
+ * `String`, an array) shares one class, its values held as `runtime.SharedReference`. A map has three arrays from its first
  * key: the keys, the values and one table of `Int`s for the rest.
  */
 @:generic
