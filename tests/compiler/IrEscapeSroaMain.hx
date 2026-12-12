@@ -538,7 +538,8 @@ class IrEscapeSroaMain {
 			mb.returnValue(mb.arrayGet(array, mb.constInt(0), I32));
 			var result = runPass(mb.finish("arrMasked", I32, Ordinary), false);
 			expect(IrRows.count(result, IrOpcode.ArraySet) == 0, "masked array store should be eliminated");
-			expect(IrRows.count(result, IrOpcode.ShiftRight) == (mask == 127 ? 0 : 1), 'I8 sign extension for mask $mask');
+			expect(IrRows.count(result, IrOpcode.ShiftRight) == (mask == 127 ? 0 : 1),
+				'I8 sign extension for mask $mask');
 		}
 
 		// 4. Zero-length array with only ArraySize.
@@ -771,7 +772,8 @@ class IrEscapeSroaMain {
 			if (fn.name == "main") {
 				var out = runPass(fn, false);
 				expect(IrRows.count(out, IrOpcode.IteratorNew) == 0, "temporary iterators should not allocate");
-				expect(IrRows.count(out, IrOpcode.ArrayGet) == 0, "straight-line iterator reads should use scalar slots");
+				expect(IrRows.count(out, IrOpcode.ArrayGet) == 0,
+					"straight-line iterator reads should use scalar slots");
 				expect(IrRows.count(out, IrOpcode.Call, (body, row) -> StringTools.startsWith(body.symbol(row).name,
 					"__array_alloc_")) == 0, "temporary arrays should not allocate");
 				program.functions = [for (f in program.functions) f == fn ? out : f];
@@ -1393,7 +1395,56 @@ class IrEscapeSroaMain {
 			"release-mode enum web result mismatch");
 	}
 
+	static function testConditionalPublication():Void {
+		var m = new IrBuilder();
+		var receiver = m.argument("p", Obj("Pair"));
+		m.fieldSet(receiver, "x", m.constInt(42));
+		m.returnValue(m.constInt(0));
+		var change = m.finish("change", I32, Ordinary);
+
+		for (mode in ["join", "earlyReturn", "bothArms", "laterUse", "effectBeforeBranch"]) {
+			var b = new IrBuilder();
+			var flag = b.argument("flag", Bool);
+			var point = b.newObject("Pair");
+			b.fieldSet(point, "x", b.constInt(7));
+			if (mode == "effectBeforeBranch")
+				b.call("change", [point], I32);
+			var publish = b.createBlock(), other = b.createBlock();
+			b.branch(flag, publish, other);
+			b.select(publish);
+			b.call("change", [point], I32);
+			if (mode == "earlyReturn" || mode == "bothArms")
+				b.returnValue(b.constInt(42));
+			else
+				b.jump(other);
+			b.select(other);
+			if (mode == "bothArms")
+				b.call("change", [point], I32);
+			var x = b.fieldGet(point, "x", I32);
+			if (mode == "laterUse")
+				b.call("change", [point], I32);
+			b.returnValue(x);
+			var fn = b.finish(mode, I32, Ordinary);
+			fn.freeze(new compiler.ir.model.IrBodyBuilder());
+			expect(runPass(fn) == fn, "preserve allocation for debugging");
+			var out = runPass(fn, false);
+			if (mode != "join" && mode != "earlyReturn") {
+				expect(out == fn, "unsafe conditional allocation in " + mode);
+				continue;
+			}
+			var body = out.encodedBody();
+			expect(IrRows.count(out, IrOpcode.NewObject) == 1 && body.opcode(body.firstRow(1)) == IrOpcode.NewObject,
+				"only allocate in publishing arm of " + mode);
+			expect(IrRows.count(out, IrOpcode.Phi) == (mode == "join" ? 1 : 0), "merge mutated field only at join");
+			var program = makeProgram([out, change]);
+			IrVerifier.verify(program);
+			var interp = new IrInterpreter(program);
+			expect(interp.run(mode, [false]) == 7 && interp.run(mode, [true]) == 42, "wrong field value in " + mode);
+		}
+	}
+
 	static function main():Void {
+		testConditionalPublication();
 		testSingleBlockObject();
 		testInheritedFields();
 		testMultiBlockDiamondAndLoop();
@@ -1410,6 +1461,6 @@ class IrEscapeSroaMain {
 		testObjectPhiWebs();
 		testEnumPhiWebs();
 		testEnumPhiWebsPreserved();
-		Sys.println("PASS: IrEscapeSroa eliminates non-escaping objects/enums/arrays, prunes release bindings, and preserves all escaping cases");
+		Sys.println("PASS: IrEscapeSroa eliminates non-escaping objects/enums/arrays, prunes release bindings, and sinks conditional publications");
 	}
 }

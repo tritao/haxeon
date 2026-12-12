@@ -31,7 +31,10 @@ import compiler.ir.reuse.IrStageMemos;
  * heap allocations eliminated.
  *
  * Escape analysis runs in O(instructions) linear time per function using value-indexed tables, avoiding body copies
- * completely when every allocation in a function escapes.
+ * when there are no candidates for scalar replacement or conditional allocation.
+ * In release builds without handlers, an otherwise escaping object may be allocated in a single-entry branch
+ * arm. Its initializer expressions stay in place. At an immediate join, merge the original scalar values with
+ * field loads after publication so mutations remain visible. This moves an allocation without eliminating it.
  *
  * Soundness rules:
  * - An allocation escapes if it is referenced by a debug binding (when `preserveBindings` is true, i.e. development or
@@ -105,7 +108,7 @@ class IrEscapeSroa extends IrFunctionPass {
 
 	/**
 	 * Runs escape analysis + SRoA on `body` in place. Returns the total number of eliminated allocations
-	 * (`NewObject` + `MakeEnum` + fixed-size `__array_alloc_*`).
+	 * (`NewObject` + `MakeEnum` + fixed-size `__array_alloc_*`). Sinking changes `body.edits` without increasing this count.
 	 */
 	public static function runBody(body:IrBody, objects:IrObjectTable, scratch:IrPassScratch,
 			preserveBindings:Bool = true):Int {
@@ -132,8 +135,7 @@ class IrEscapeSroa extends IrFunctionPass {
 			|| fn.mayContain(IrOpcode.ArraySize));
 
 	/**
-	 * Rewrites `fn` if it contains any non-escaping `NewObject`, `MakeEnum`, or fixed-size array allocation; returns
-	 * `fn` unchanged (without copying its body) when nothing can be eliminated.
+	 * Returns `fn` unchanged without copying its body when no allocation can be eliminated or moved.
 	 */
 	public static function rewriteBody(fn:IrFunction, objects:IrObjectTable, scratch:IrPassScratch,
 			preserveBindings:Bool = true):IrFunction {
@@ -144,8 +146,8 @@ class IrEscapeSroa extends IrFunctionPass {
 		if (!engine.hasEliminableCandidate(body, objects, preserveBindings))
 			return fn;
 		var edited = body.forEditing(scratch.bodyBuilder), before = edited.edits;
-		var eliminated = engine.runOn(edited, objects, preserveBindings);
-		if (eliminated == 0 || edited.edits == before)
+		engine.runOn(edited, objects, preserveBindings);
+		if (edited.edits == before)
 			return fn;
 		return IrFunction.ofOwnedBody(edited);
 	}
@@ -213,8 +215,8 @@ class IrEscapeSroa extends IrFunctionPass {
 			return fn;
 		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
 		var edited = body.forEditing(localScratch.bodyBuilder), before = edited.edits;
-		var eliminated = engine.runOn(edited, objects, preserveBindings);
-		if (eliminated == 0 || edited.edits == before)
+		engine.runOn(edited, objects, preserveBindings);
+		if (edited.edits == before)
 			return fn;
 		if (statsEnabled) {
 			eliminatedObjects += engine.lastEliminatedObjects;
@@ -398,6 +400,8 @@ class IrBodyEscapeSroa {
 	final candRows:Array<Int> = [];
 	final candKinds:Array<Int> = [];
 	final candStates:Array<Int> = [];
+	final candUses:Array<Int> = [];
+	var maySink = false;
 	final candSeenDef:Array<Bool> = [];
 	final candHasReceiverCheck:Array<Bool> = [];
 	final candHasCastAlias:Array<Bool> = [];
@@ -610,9 +614,7 @@ class IrBodyEscapeSroa {
 	}
 
 	/**
-	 * Read-only O(instructions) pre-check on an immutable/frozen `IrBody`: returns true if at least one `NewObject`,
-	 * `MakeEnum`, or fixed-size `__array_alloc_*` candidate is provably non-escaping and eligible for SRoA, avoiding
-	 * `forEditing` copies on functions where everything escapes.
+	 * Check the frozen body for scalar replacement or conditional allocation before copying it for editing.
 	 */
 	function hasEliminableCandidate(targetBody:IrBody, targetObjects:IrObjectTable, preserveBindings:Bool = true):Bool {
 		this.body = targetBody;
@@ -648,6 +650,8 @@ class IrBodyEscapeSroa {
 		if (!found && candValues.length > 0
 			&& (findObjectPhiWebs() > 0 || findNullCheckPhis() > 0 || findEnumPhiWebs() > 0))
 			found = true;
+		if (!found)
+			found = conditionalAllocation(false);
 		cleanup();
 		return found;
 	}
@@ -723,6 +727,8 @@ class IrBodyEscapeSroa {
 			if (!roundChanged && foldNullCheckPhis() > 0)
 				roundChanged = true;
 			if (!roundChanged && foldEnumPhiWebs() > 0)
+				roundChanged = true;
+			if (!roundChanged && conditionalAllocation(true))
 				roundChanged = true;
 			if (!roundChanged)
 				break;
@@ -917,6 +923,10 @@ class IrBodyEscapeSroa {
 			}
 		}
 
+		maySink = !preserveBindings && !hasHandlers && hasObjectCand && body.mayContain(IrOpcode.Branch);
+		if (maySink)
+			IrPassScratch.filledInts(candUses, candValues.length, 0);
+
 		// Pass 2: classify every operand use of every candidate in one linear scan.
 		var receiverCheck = IrReceiverCheck.symbol();
 		for (block in 0...body.blockCount()) {
@@ -928,6 +938,8 @@ class IrBodyEscapeSroa {
 					var idx = lookupCandidate(op);
 					if (idx < 0)
 						continue;
+					if (maySink)
+						candUses[idx]++;
 					if (opcode == IrOpcode.Phi && candKinds[idx] == KIND_OBJECT)
 						objectFeedsPhi = true;
 					if (candStates[idx] == STATE_ESCAPED)
@@ -2333,7 +2345,8 @@ class IrBodyEscapeSroa {
 					&& body.resolve(body.operand(row, 0)) == array) {
 					if (!inBoundsConstIndex(body, row, curLen))
 						return false;
-					if (opcode == IrOpcode.ArrayGet && !trackRead(readIndices, constIntValue(body, body.resolve(body.operand(row, 1)))))
+					if (opcode == IrOpcode.ArrayGet
+						&& !trackRead(readIndices, constIntValue(body, body.resolve(body.operand(row, 1)))))
 						return false;
 				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
 					&& body.resolve(body.operand(row, 0)) == array) {
@@ -2370,7 +2383,8 @@ class IrBodyEscapeSroa {
 					if (candHasArrayPush[candIdx] && (opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
 						&& !inBoundsConstIndex(body, row, finalLen))
 						return false;
-					if (opcode == IrOpcode.ArrayGet && !trackRead(readIndices, constIntValue(body, body.resolve(body.operand(row, 1)))))
+					if (opcode == IrOpcode.ArrayGet
+						&& !trackRead(readIndices, constIntValue(body, body.resolve(body.operand(row, 1)))))
 						return false;
 					if (!blockChecked) {
 						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
@@ -2571,6 +2585,177 @@ class IrBodyEscapeSroa {
 			if (fieldSymbols[index] == symbol)
 				return index;
 		return -1;
+	}
+
+	/**
+	 * A fresh, initialized object published on just one edge of a branch. Account for
+	 * every operand, including phis and terminators, before moving its definition.
+	 * A single-entry arm executes at most once per visit to the allocating block.
+	 */
+	function conditionalAllocation(apply:Bool):Bool {
+		if (!maySink)
+			return false;
+		var body = requireBody();
+		for (c in 0...candValues.length) {
+			if (candKinds[c] != KIND_OBJECT || candStates[c] != STATE_ESCAPED || candHasCastAlias[c])
+				continue;
+			var home = candBlocks[c], branch = body.terminatorRow(home);
+			if (branch < 0 || body.opcode(branch) != IrOpcode.Branch)
+				continue;
+			var object = IrValueId.of(candValues[c]), allocation = candRows[c];
+			var stores = initializedStores(c, object, allocation, branch);
+			if (stores < 0)
+				continue;
+			var graph = prepareGraph(), homeId = body.blockId(home);
+			if (!graph.isReachable(homeId) || graph.successorCount(homeId) != 2)
+				continue;
+			for (edge in 0...2) {
+				var arm = graph.successor(homeId, edge), other = graph.successor(homeId, 1 - edge);
+				if (arm == other || arm == homeId || other == homeId || graph.indexOf(arm) == 0
+					|| graph.predecessorCount(arm) != 1)
+					continue;
+				var target = graph.indexOf(arm), first = afterPhis(target);
+				var uses = publishingArmUses(first, object);
+				if (uses == 0)
+					continue;
+				var remaining = candUses[c] - stores - uses;
+				var bypass = graph.indexOf(other), join = graph.predecessorCount(other) == 2;
+				if (remaining > 0) {
+					// Only forward reads at the start of the other successor. At a join
+					// the publication may have mutated the object, so read it again on
+					// that edge, after all calls and before the unconditional jump.
+					if (bypass == 0 || (graph.predecessorCount(other) != 1
+						&& !(join && body.opcode(body.terminatorRow(target)) == IrOpcode.Jump
+						&& graph.successor(arm, 0) == other)))
+						continue;
+					var row = afterPhis(bypass);
+					while (row >= 0 && body.opcode(row) == IrOpcode.FieldGet
+						&& body.resolve(body.operand(row, 0)) == object) {
+						var field = fieldIndex(body.aux(row));
+						if (field < 0 || currentVal[field] < 0
+							|| body.valueTypeId(body.output(row)) != body.valueTypeId(IrValueId.of(currentVal[field])))
+							break;
+						remaining--;
+						row = body.nextRow(row);
+					}
+				}
+				if (remaining != 0)
+					continue;
+				if (apply) {
+					sinkObject(home, allocation, target, first, bypass, join);
+					pruneBindingsFor(object, -1);
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Record the last scalar stored to each field. Reject effects between allocation and branch. */
+	function initializedStores(c:Int, object:IrValueId, allocation:Int, branch:Int):Int {
+		var body = requireBody();
+		var row = body.nextRow(allocation), stores = 0;
+		while (row != branch) {
+			if (body.opcode(row) == IrOpcode.FieldSet && body.resolve(body.operand(row, 0)) == object)
+				stores++;
+			else if (!scalarComputation(body.opcode(row)))
+				break;
+			row = body.nextRow(row);
+		}
+		if (row != branch || stores == 0 || stores >= candUses[c] || !collectFields(candTypes[c]))
+			return -1;
+		// Only plain scalar initialization can be postponed. Keep the expressions
+		// computing those values in their original order and block.
+		IrPassScratch.filledInts(currentVal, fields.length, -1);
+		row = body.nextRow(allocation);
+		while (row != branch) {
+			if (body.opcode(row) == IrOpcode.FieldSet) {
+				var field = fieldIndex(body.aux(row));
+				if (field < 0 || fields[field].nativeLayout != null)
+					break;
+				switch fields[field].type {
+					case I32, I64, F64, Bool:
+					default: break;
+				}
+				currentVal[field] = body.resolve(body.operand(row, 1));
+			}
+			row = body.nextRow(row);
+		}
+		if (row != branch)
+			return -1;
+		return stores;
+	}
+
+	function afterPhis(block:Int):Int {
+		var body = requireBody(), row = body.firstRow(block);
+		while (row >= 0 && body.opcode(row) == IrOpcode.Phi)
+			row = body.nextRow(row);
+		return row;
+	}
+
+	/** Count uses dominated by the proposed new definition. Phi operands belong to incoming edges. */
+	function publishingArmUses(first:Int, object:IrValueId):Int {
+		var body = requireBody();
+		var row = first, uses = 0;
+		var published = false;
+		while (row >= 0) {
+			for (i in 0...body.operandCount(row))
+				if (body.resolve(body.operand(row, i)) == object) {
+					uses++;
+					switch body.opcode(row) {
+						case IrOpcode.Call, IrOpcode.GlobalSet, IrOpcode.Return, IrOpcode.ArraySet:
+							published = true;
+						case IrOpcode.FieldSet if (i == 1):
+							published = true;
+						default:
+					}
+				}
+			row = body.nextRow(row);
+		}
+		return published ? uses : 0;
+	}
+
+	static function scalarComputation(op:IrOpcode):Bool
+		return switch op {
+			case IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstBool, IrOpcode.ConstFloat, IrOpcode.Add,
+				IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitOr, IrOpcode.BitXor, IrOpcode.ShiftLeft,
+				IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less, IrOpcode.LessEqual,
+				IrOpcode.Equal: true;
+			default: false;
+		};
+
+	function sinkObject(home:Int, allocation:Int, target:Int, first:Int, bypass:Int, join:Bool):Void {
+		var body = requireBody(), object = body.output(allocation);
+		var row = allocation;
+		while (row >= 0) {
+			var next = body.nextRow(row);
+			if (row == allocation || body.opcode(row) == IrOpcode.FieldSet) {
+				body.removeRow(home, row);
+				body.linkBefore(target, first, row);
+			}
+			row = next;
+		}
+		row = afterPhis(bypass);
+		while (row >= 0 && body.opcode(row) == IrOpcode.FieldGet && body.resolve(body.operand(row, 0)) == object) {
+			var next = body.nextRow(row), output = body.output(row), symbol = body.aux(row), where = body.position(row);
+			var local = IrValueId.of(currentVal[requiredField(symbol)]);
+			body.removeRow(bypass, row);
+			if (join) {
+				var loaded = body.newValue(body.valueName(output), body.valueTypeId(output));
+				body.beginRow();
+				body.pushOperand(object);
+				body.linkBefore(target, body.terminatorRow(target),
+					body.endRow(IrOpcode.FieldGet, loaded, symbol, where));
+				body.beginRow();
+				body.pushOperand(local);
+				body.pushOperand(loaded);
+				var start = body.pushInt(body.blockId(home));
+				body.pushInt(body.blockId(target));
+				body.linkAfter(bypass, -1, body.endRow(IrOpcode.Phi, output, start, where));
+			} else
+				body.alias(output, local);
+			row = next;
+		}
 	}
 
 	/** Single-block fast path for `NewObject` SRoA: no CFG graph or phis needed. */
