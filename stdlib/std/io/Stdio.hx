@@ -25,23 +25,63 @@ internal extern function standardBinary():Void;
  * end. On Wasm the output and error go to the host, which hands them on a line at a time, and reading the input answers
  * `Unsupported`.
  */
+@:threadSafe
 class Stdio {
-	// Initialized once at startup on the main thread so worker threads (e.g. stderr forwarding) never race lazy init.
-	static final inputStream:Reader = new StandardInput();
-	static final outputStream:Writer = new StandardOutput(1);
-	static final errorStream:Writer = new StandardOutput(2);
+	/*
+	 * Each stream is made the first time it is asked for, under `lock`, so threads asking at once (the CLI forwards a tool's
+	 * output to stderr from one) get the one stream. Not made at startup: a static's initializer runs in every program that
+	 * loads the class, and keeps everything the stream's methods reach, the input's reader among them, in every program
+	 * that prints.
+	 */
+	static final lock = new std.thread.Mutex();
+	static var inputStream:Null<Reader>;
+	static var outputStream:Null<Writer>;
+	static var errorStream:Null<Writer>;
 
 	/** The standard input. A read answers what has arrived, waiting for something when nothing has. */
-	public static function stdin():Reader
-		return inputStream;
+	public static function stdin():Reader {
+		var stream = inputStream;
+		if (stream == null) {
+			lock.acquire();
+			stream = inputStream;
+			if (stream == null) {
+				stream = new StandardInput();
+				inputStream = stream;
+			}
+			lock.release();
+		}
+		return stream;
+	}
 
 	/** The standard output. */
-	public static function stdout():Writer
-		return outputStream;
+	public static function stdout():Writer {
+		var stream = outputStream;
+		if (stream == null) {
+			lock.acquire();
+			stream = outputStream;
+			if (stream == null) {
+				stream = new StandardOutput(1);
+				outputStream = stream;
+			}
+			lock.release();
+		}
+		return stream;
+	}
 
 	/** The standard error. */
-	public static function stderr():Writer
-		return errorStream;
+	public static function stderr():Writer {
+		var stream = errorStream;
+		if (stream == null) {
+			lock.acquire();
+			stream = errorStream;
+			if (stream == null) {
+				stream = new StandardOutput(2);
+				errorStream = stream;
+			}
+			lock.release();
+		}
+		return stream;
+	}
 
 	/**
 	 * Makes the standard input and output carry bytes unchanged, for a protocol framed by byte counts. On Windows they
