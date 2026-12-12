@@ -184,8 +184,9 @@ positional and live metadata, from the closed enum tag ABI to the inliner and th
 target differences are the stages a target enables, read from `IrPipelineContext` (the `TargetProfile`, the value-array lane target,
 live patching and development metadata), not branches at the call sites. The Wasm backend runs its passes before the module builder
 as two stage lists, `WasmBackend.logical` and `WasmBackend.erased`, around the GC model's capture of value-array lane shapes. The
-module builders still run the rest interleaved with the module they build: the boundary scalar ABI, closure escapes and adapters,
-field flattening and the scalar ABI rewrite hand their state to the builder, so they are not separable stages yet.
+passes that hand state to the module builder (the boundary scalar ABI, closure escapes and adapters, field flattening, the scalar ABI
+rewrite, scalar replacement and the lane runtime) run next in the reference model's target layer, `WasmLinearTargetIr` or
+`WasmGcTargetIr`, which keeps their decisions; the module builder emits that IR and rewrites none of it.
 
 To add a pass, add a stage at its place in the list: `when` names the targets or inputs it runs for, `measured` gives it a line in the
 pass allocation report under the stage name, and `checksPrune` makes the early prune's check mode (`--check-reuse`) hold after

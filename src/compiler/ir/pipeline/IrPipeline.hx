@@ -64,8 +64,8 @@ import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
  *
  * Target differences are which stages a target enables (the predicates below, read from `IrPipelineContext`); each stage wraps an
  * existing pass as it is. The Wasm backend's own passes before its module builder are its stage lists (`WasmBackend.logical`,
- * `WasmBackend.erased`); the module builders still run the rest interleaved with the module they build
- * (`WasmScalarClosureEscapes`, `WasmLinearModuleBuilder`, `WasmGcModuleBuilder`).
+ * `WasmBackend.erased`); the rest, which hand decisions to the module builders, run in each reference model's target layer
+ * (`WasmLinearTargetIr`, `WasmGcTargetIr`) before the builder emits the module.
  *
  * To add a pass: write it as a function of the program (and the context, for what it reads besides the program), wrap it in a stage
  * at its place in the list, with `when` for the targets that run it and `checksPrune` when the early prune's check mode must hold after it.

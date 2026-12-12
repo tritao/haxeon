@@ -4,9 +4,6 @@ import compiler.core.Maps;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
-import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
-import compiler.backend.wasm.WasmValueLayout;
-import compiler.backend.wasm.lower.WasmFlattenValueFields;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContractCodec;
 import compiler.ir.model.IrBody;
@@ -19,9 +16,6 @@ import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.IrFunction;
 import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.verify.IrVerifier;
-import compiler.ir.model.IrObjectTable;
-import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
@@ -53,11 +47,11 @@ import compiler.backend.wasm.runtime.WasmCryptoRuntime;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
-import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
 
-/** Owns construction and lowering of a complete Wasm GC module. */
+/** Emits a complete Wasm GC module from the IR its target layer left (`WasmGcTargetIr`); it rewrites no IR. */
 class WasmGcModuleBuilder {
-	public static function compile(program:IrProgram, options:BackendOptions, patchChanged:Null<Array<String>>,
+	/** Emits the module of `lowered`, the program as the target layer left it (`WasmGcTargetIr`). */
+	public static function compile(lowered:WasmGcTargetIr, options:BackendOptions, patchChanged:Null<Array<String>>,
 			scalarAccessors:Map<String, WasmGcValueArrayAccessors.WasmGcValueArrayScalarAccess>,
 			?unitStore:compiler.query.StoredBackendUnits):compiler.backend.wasm.WasmCompilation {
 		var importMemory = options.importMemory == true,
@@ -72,52 +66,16 @@ class WasmGcModuleBuilder {
 		}
 		if (memoryBase < 0 || (memoryBase & 7) != 0)
 			throw new InternalError('Wasm memory base must be a non-negative 8-byte-aligned value, got $memoryBase');
-		var originalProgram = program;
-		var exports = WasmModuleSupport.exportedFunctions(program, options.exports == null ? [] : options.exports),
-			boundaryPlan = new WasmScalarAbi(program, exports, true),
-			exportAdapters:Map<String, String> = [];
-		program = WasmScalarClosureEscapes.rewrite(program, boundaryPlan.scalarClosures, exports, exportAdapters);
-		// Closure escapes need their explicit logical adapters before the verifier
-		// checks that inline values do not cross Dynamic boundaries unadapted.
-		IrVerifier.verify(program);
-		var exportRoots = [
-			for (name in exports)
-				exportAdapters.exists(name) ? exportAdapters.get(name) : name
-		];
-		var scalarAbi = new WasmScalarAbi(program, exportRoots, false, true);
-		program = scalarAbi.rewrite();
-		var fieldLowering = new WasmFlattenValueFields(program, name -> {
-			var signature = scalarAbi.signatures.get(name);
-			return signature != null && signature.throwsReceiver;
-		}), inlineValueFields = true;
-		program = fieldLowering.rewrite();
-		scalarAbi.validate(program);
-		var enumDeclarations = program.enums;
-		if (options.developmentMetadata == false)
-			program = compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(program);
-		var preferredEntry = WasmModuleSupport.hasFunction(program,
-			"main") ? "main" : WasmModuleSupport.hasFunction(program, "Main.main") ? "Main.main" : program.entryPoint,
-			exportedFunctions = exports,
-			roots = exportRoots.copy();
-		if (WasmModuleSupport.hasFunction(program, "__init"))
-			roots.push("__init");
-		var reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
-		if (inlineValueFields) {
-			var added = true;
-			while (added) {
-				added = scalarAbi.retainOriginals(reachable, roots);
-				if (fieldLowering.retainOriginals(reachable, roots))
-					added = true;
-				if (scalarAbi.retainVirtualTargets(program, reachable, roots))
-					added = true;
-				if (added)
-					reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
-			}
-		}
-		validateGcSubset(program, reachable, preferredEntry);
-		var usedNatives = IrReachability.natives(program, reachable),
-			usedCNatives = reachableGcCNatives(program, reachable),
-			requiresScratchMemory = false,
+		var program = lowered.program,
+			enumDeclarations = lowered.enumDeclarations,
+			scalarAbi = lowered.scalarAbi,
+			preferredEntry = lowered.preferredEntry,
+			reachable = lowered.reachable,
+			usedNatives = lowered.usedNatives,
+			usedCNatives = lowered.usedCNatives,
+			exportedFunctions = lowered.exports,
+			exportAdapters = lowered.exportAdapters;
+		var requiresScratchMemory = false,
 			requiresLinearMemory = false;
 		for (native in program.cNatives)
 			if (usedCNatives.exists(native.name)) {
@@ -159,11 +117,9 @@ class WasmGcModuleBuilder {
 					}
 			}
 
-		WasmValueLaneRuntime.attach(program, reachable, usedNatives);
-
 		var stringifiableEnums:Map<String, Bool> = usedNatives.exists("__std_string")
 			? WasmModuleSupport.stringifiableEnums(program, reachable) : [];
-		var plan = new WasmGcTypePlan(program, inlineValueFields, scalarAbi.signatures, scalarAbi.scalarClosures,
+		var plan = new WasmGcTypePlan(program, true, scalarAbi.signatures, scalarAbi.scalarClosures,
 			scalarAbi.scalarVirtuals),
 			module = new WasmModule(options.debugNames ? "haxeon" : null),
 			globals:Map<String, Int> = [],
@@ -339,18 +295,6 @@ class WasmGcModuleBuilder {
 			WasmReflectionTable.fill(reflectionTable.bytes, program, tableSlots, plan.runtimeTypeIds);
 		closureAdapters.define(functions, gcRepresentation, tableSlots);
 
-		var scalarLayout = new WasmValueLayout(program),
-			scalarObjects = IrObjectTable.of([for (object in program.objects)
-				object.name => {
-					name:object.name,
-						isValue:object.isValue,
-						nativeLayout:object.nativeLayout,
-						base:object.base,
-						interfaces:object.interfaces,
-						fields:inlineValueFields ? scalarLayout.fields(object.fields) : object.fields,
-						methods:object.methods
-				}]);
-		var scalarScratch = new compiler.ir.model.IrPassScratch();
 		var unitCache = unitStore == null ? null : new WasmUnitCache(unitStore,
 			WasmUnitCache.GC_FORMAT, options, program, module, gcContext.functions,
 			gcContext.globals, [], gcContext.methods, tableSlots, staticData.addresses, closureTypes, [
@@ -359,14 +303,11 @@ class WasmGcModuleBuilder {
 				plan.staticDataTypeIndex
 			], gcContext.closureProbeQueryTargets);
 		var deferredCompaction:Map<Int, Bool> = [];
-		for (fn in program.functions) {
-			if (!reachable.exists(fn.name) || (fn.name == "__entry" && preferredEntry != "__entry"))
+		for (index in 0...program.functions.length) {
+			var fn = program.functions[index], body = lowered.bodies[index];
+			if (body == null)
 				continue;
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
-			var signature = scalarAbi.signatures.get(fn.name),
-				body = signature != null
-					&& signature.throwsReceiver ? fn : IrScalarReplacement.rewriteBody(fn, scalarObjects, scalarScratch,
-					true);
 			try {
 				if (unitCache != null) {
 					var fnType = module.functionType(functionIndex),
@@ -405,7 +346,7 @@ class WasmGcModuleBuilder {
 		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
 		if (options.developmentMetadata != false) {
 			module.customSections.push({name: "haxeon.patch",
-				bytes: WasmPatch.manifest(originalProgram, patchChanged)});
+				bytes: WasmPatch.manifest(lowered.source, patchChanged)});
 			module.customSections.push({name: "haxeon.patch.slots", bytes: WasmPatch.tableManifest(tableSlots)});
 		}
 		if (contract != null)
@@ -516,6 +457,7 @@ class WasmGcModuleBuilder {
 		return module.addFunction(new WasmFunction("__haxeon_start", {parameters: [], results: []}, [], body));
 	}
 
+	@:allow(compiler.backend.wasm.gc.WasmGcTargetIr)
 	static function validateGcSubset(program:IrProgram, reachable:Map<String, Bool>, preferredEntry:String):Void {
 		var usedNatives = IrReachability.natives(program, reachable),
 			directCNatives = WasmModuleSupport.reachableCNatives(program, reachable),
@@ -1318,6 +1260,7 @@ class WasmGcModuleBuilder {
 		return false;
 	}
 
+	@:allow(compiler.backend.wasm.gc.WasmGcTargetIr)
 	static function reachableGcCNatives(program:IrProgram, reachable:Map<String, Bool>):Map<String, Bool> {
 		var result = WasmModuleSupport.reachableCNatives(program, reachable);
 		for (native in program.cNatives)

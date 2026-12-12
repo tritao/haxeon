@@ -243,7 +243,15 @@ Design debt and levers left once the peak work lands:
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.
-  4. The Wasm module builders' interleaved passes move into the target layer.
+  4. Done: the Wasm module builders' interleaved passes moved into the target
+     layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
+     adapters, interface boxes and checked casts on the adapters, the scalar
+     ABI, field flattening, scalar replacement, release enum runtime types and
+     the lane runtime, with the reachability those keep alive, and hand their
+     decisions to the module builders, which emit that IR without rewriting
+     it. Output is byte-identical. Wasm GC scalar-replaces only the bodies it
+     emits (`WasmGcTargetIr.bodies`); its type plan and tables read the
+     flattened program, as before.
 - **Finish integer identities** (ADR 0003 M3,
   [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): hot IR passes,
   `IrSymbol` unification (`SymbolTable`), and `IrBuilder` symbol caching are
