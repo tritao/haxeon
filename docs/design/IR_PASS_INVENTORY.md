@@ -212,7 +212,7 @@ The "label" of a measured span can cover two passes where the code runs them bac
 | IrInliner | (c), memoized | per callee: what the caller read of it (`FORM`, `CANDIDATE`, `COMPONENT` facts) | callee forms, object table | 31.2M | 25.4% |
 | IrScalarClosures | (b), per-function memo, helpers derived, done | candidate closure types (`CHOICE`, from each function's closure uses and exposed signatures, minus the natives' and excluded); per type, the text of its ABI | per function type its types name: its ABI (`CANDIDATE`); per object: the inline enum stored as it; a declaration is mapped on its own | 11.2M | 9.1% |
 | IrEnumRuntimeSpecializations + IrInlineEnumLowering (+Eligibility, Escapes) | (b), per-function memo, helpers derived, done | concrete enum specializations; `allowed` enums = union of per-function escape facts, closed over the type graph (`IrInlineEnumEligibility.STEP`); per selected enum, the text of its layout (storage, lanes and the declarations its payloads reach) | per enum it names: selected, its layout; by name: value objects, interfaces, structure storage | 11.2M | 9.1% |
-| IrScalarArguments | (c) | `candidates`: functions whose value arguments/results travel as scalars; greatest fixpoint over the call graph | callee candidacy, signatures | 9.2M | 7.5% |
+| IrScalarArguments | (c), per-function memo, clones derived; rewrite done, fixpoint whole | `candidates`: functions whose value arguments/results travel as scalars; greatest fixpoint over the call graph, a session step (`CHOICE`) kept from what it reads of each function | per function it names: whether a candidate and as what, with its signature (`CANDIDATE`); per method name, whether a candidate implements it (`METHOD_NAME`) and the call's target (`METHOD`); value layouts | 9.2M | 7.5% |
 | IrValueArrayProgramRewrite | (b), per-function memos, done | concrete value-array element types (objects, enums, interfaces, statics, natives, all bodies); per element, the print of its layout | place-method bodies (cloned), helper bodies inlined by `ScalarLowering` (by their versions) | 8.7M | 7.1% |
 | IrScalarReplacement | (a) | none | none | 7.6M | 6.1% |
 | IrNullableScalarFlow | (c) | `candidates`, pruned by trial rewrite until stable | callee candidacy | 5.7M | 4.7% |
@@ -295,7 +295,12 @@ By edit cost, with what must come first:
    declarations are mapped one by one, a declaration that names no candidate type kept as it is, so the whole-table cache in front
    of the mapping (`IrStageMemos.scalarClosuresTableCache`) is deleted.
 5. **IrScalarArguments** (c): 9.2M. The first cone fixpoint; the hardest port. Done after 2 to 4 so its re-clone and re-SROA loop can
-   call ported passes.
+   call ported passes. Done for the rewrite: each function reads, per function it names (itself, what it calls or takes as a
+   closure, the target of a method call), whether that one is a candidate and as what (`CANDIDATE`), and per method name whether a
+   candidate implements it (`METHOD_NAME`), instead of the whole candidate set as one fact; so a change of the candidates rewrites
+   again only the functions that name one that changed (`ScalarArgumentsWarmEditMain`), and the clones read the same. Left: the
+   fixpoint is still decided whole (the `CHOICE` step, kept while what it reads of every function holds), not by the cone of the
+   changed functions; and the value layouts are one fact (`REWRITE`, `IrInlineValueLayout.declarationsFact`), not per value object.
 6. **IrValueArrayProgramRewrite** (b): 8.7M.
 7. **IrNullableScalarFlow, IrOptionalScalarFlow** (c): 5.7M + 1.0M; they reuse the mechanism of step 5.
 8. **The dispatch and helper-generating passes** (b): `ValueConstructors`, `EnumDynamicDispatch`, `ValueInterfaceBoxes`,

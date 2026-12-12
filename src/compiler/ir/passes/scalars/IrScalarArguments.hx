@@ -43,9 +43,6 @@ private typedef ScalarArgumentChoice = {
 	final freshOnly:Array<String>;
 	final terminalOnly:Array<String>;
 	final methodNames:Array<String>;
-
-	/** The text of the candidates' fact (`IrScalarArguments.candidatesText`), read of the candidates the choice read whole. */
-	final print:String;
 }
 
 /**
@@ -86,7 +83,6 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			choice.methodNames
 		])
 			writeNames(names, output);
-		output.text(choice.print);
 	}
 
 	static function readChoice(_:compiler.ir.codec.IrFunctionTable,
@@ -101,8 +97,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			pinned: pinned,
 			freshOnly: freshOnly,
 			terminalOnly: terminalOnly,
-			methodNames: methodNames,
-			print: input.text()
+			methodNames: methodNames
 		};
 	}
 
@@ -129,14 +124,23 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/** A function that takes closures, whose targets the choice keeps. */
 	static inline final CLOSES = 2;
 
-	/** The fact of the candidates as a whole: their names, what kind each is and their signatures, interned (`IrStageFacts.intern`). */
-	static inline final CANDIDATES = 0;
+	/**
+	 * The fact of a function, by its name: 0 when it is no candidate, else what a call of it reads of the choice (`candidateText`),
+	 * interned (`IrStageFacts.intern`).
+	 */
+	static inline final CANDIDATE = 0;
 
 	/** The fact of what a rewrite reads of the declarations, the value objects' layouts (`IrInlineValueLayout.declarationsFact`). */
 	static inline final REWRITE = 1;
 
 	/** The fact of the function a method call on an object of the key's class goes to, `class\u0001method`, interned. */
 	static inline final METHOD = 2;
+
+	/** The fact of a method name: 1 when a candidate implements a method of that name (`methodNames`), else 0. */
+	static inline final METHOD_NAME = 3;
+
+	/** The fact of the choice as a whole, by the empty key: 1 when there is any candidate, else 0. */
+	static inline final ANY = 4;
 
 	/**
 	 * The request (`IrFactReader.request`) a rewrite or a clone makes for each receiver-preserving clone its body calls, by the
@@ -181,9 +185,6 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	final calledPinnedSet:Map<String, Bool> = [];
 
-	/** The candidates' fact (`CANDIDATES`), set once they are chosen. */
-	var candidatesPrint = 0;
-
 	/** Whether there is any candidate, set once they are chosen: `transform` asks for each function. */
 	var anyCandidate = false;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
@@ -209,10 +210,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/**
 	 * The scalar ABI per function (`IrFunctionPass`) for the pipeline, after its value joins are split. The candidates are chosen
-	 * over the whole program each run; the rewrite of a function reads them as one fact (`CANDIDATES`): a function that calls none
-	 * of them keeps its form unread while they stay the same, and one that calls a candidate, or a method one implements, also
-	 * reads the value layouts (`REWRITE`) and the target of each such method call (`METHOD`). The clones are added in `finish`,
-	 * derived from their candidates' versions with the same reads.
+	 * over the whole program each run (`CHOICE`); the rewrite of a function reads of them only what concerns the functions it
+	 * names: whether there is any candidate (`ANY`), then whether the function itself, each function it calls or takes as a
+	 * closure, and the target of each method call it makes is one and as what (`CANDIDATE`), and which method names a candidate
+	 * implements (`METHOD_NAME`, with the target of such a call, `METHOD`). So a change of the candidates rewrites again only the
+	 * functions that name one that changed. One that calls a candidate also reads the value layouts (`REWRITE`). The clones are
+	 * added in `finish`, derived from their candidates' versions with the same reads.
 	 */
 	public function new(program:IrProgram, argumentsOnly:Bool, scratch:IrPassScratch,
 			?stageMemos:compiler.ir.reuse.IrStageMemos) {
@@ -307,13 +310,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				methodNames.set(name, true);
 			if (known.checks)
 				checkChoice(functions, summaries, kept);
-			candidatesPrint = known.stageFacts.intern(kept.print);
 		} else {
 			memo.begin(known.database);
 			choose(functions, summaries, memo);
-			var made = chosen();
-			memo.end(known.database, made);
-			candidatesPrint = known.stageFacts.intern(made.print);
+			memo.end(known.database, chosen());
 			for (name => fn in candidates)
 				inputs.set(name, fn.version);
 			for (name => fn in pinnedCandidates)
@@ -350,8 +350,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			pinned: sorted(pinnedCandidates.keys()),
 			freshOnly: sorted(freshOnly.keys()),
 			terminalOnly: sorted(terminalOnly.keys()),
-			methodNames: sorted(methodNames.keys()),
-			print: candidatesText()
+			methodNames: sorted(methodNames.keys())
 		};
 	}
 
@@ -362,7 +361,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var now = fresh.chosen();
 		if (!sameNames(now.candidates, kept.candidates) || !sameNames(now.pinned, kept.pinned)
 			|| !sameNames(now.freshOnly, kept.freshOnly) || !sameNames(now.terminalOnly, kept.terminalOnly)
-			|| !sameNames(now.methodNames, kept.methodNames) || now.print != kept.print)
+			|| !sameNames(now.methodNames, kept.methodNames))
 			throw new InternalError('--check-reuse: the scalar ABI reused a choice of candidates that differs from choosing now');
 	}
 
@@ -555,41 +554,48 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	override public function fact(kind:Int, key:String):Int {
 		switch kind {
-			case CANDIDATES:
-				return candidatesPrint;
+			case ANY:
+				return anyCandidate ? 1 : 0;
+			case CANDIDATE:
+				// Without a session a read is answered here and checked by nothing, so no text is made for it.
+				var text = stageMemos == null ? null : candidateText(key);
+				return text == null ? 0 : intern(text);
+			case METHOD_NAME:
+				return methodNames.exists(key) ? 1 : 0;
 			case REWRITE:
 				return declarations();
 			case _:
-				var known = stageMemos, split = key.indexOf("\u0001");
-				return known == null ? 0 : known.stageFacts.intern(resolveMethod(Obj(key.substr(0, split)),
-					key.substr(split + 1)) ?? "");
+				var split = key.indexOf("\u0001");
+				return intern(resolveMethod(Obj(key.substr(0, split)), key.substr(split + 1)) ?? "");
 		}
 	}
 
-	/** The text of the candidates' fact (`CANDIDATES`): what a rewrite reads of the choice. */
-	function candidatesText():String {
-		function sorted(keys:Iterator<String>):String {
-			var names = [for (name in keys) name];
-			names.sort(Reflect.compare);
-			return names.join(",");
-		}
-		// A rewrite reads a candidate's arguments: their types and whether the first is the receiver.
-		function signatures(chosen:Map<String, IrFunction>):String {
-			var names = [for (name in chosen.keys()) name];
-			names.sort(Reflect.compare);
-			return [for (name in names) {
-				var fn = chosen.get(name), body = fn == null ? null : fn.encodedBody();
-				body == null ? "" : [
-					for (index in 0...body.argumentCount())
-						body.valueName(body.argument(index)) + ":" + IrTypeIdentity.text(argumentType(body, index))
-				].join(",");
-			}].join(";");
-		}
-		return [
-			sorted(candidates.keys()), sorted(pinnedCandidates.keys()), sorted(freshOnly.keys()),
-			sorted(terminalOnly.keys()),
-			sorted(methodNames.keys()), signatures(candidates), signatures(pinnedCandidates)
-		].join(";");
+	/** A number for `text` in the session's facts; without a session nothing is checked again, so any number does. */
+	function intern(text:String):Int {
+		var known = stageMemos;
+		return known == null ? 0 : known.stageFacts.intern(text);
+	}
+
+	/**
+	 * What a call of the function `name` reads of the choice (`CANDIDATE`), or null when it is no candidate: whether it is a
+	 * candidate and a receiver-preserving one, whether it may take only a fresh or a terminal receiver, and the signature a
+	 * redirected call is made from, its arguments' names and types and its result.
+	 */
+	function candidateText(name:String):Null<String> {
+		var pinned = pinnedCandidates.get(name), fn:Null<IrFunction> = candidates.get(name);
+		if (fn == null)
+			fn = pinned;
+		if (fn == null)
+			return null;
+		var text = new StringBuf();
+		text.add(candidates.exists(name) ? "c" : "-");
+		text.add(pinned != null ? "p" : "-");
+		text.add(freshOnly.exists(name) ? "f" : "-");
+		text.add(terminalOnly.exists(name) ? "t" : "-");
+		for (argument in fn.arguments)
+			text.add("|" + argument.name + ":" + IrTypeIdentity.text(argument.type));
+		text.add("|" + IrTypeIdentity.text(fn.result));
+		return text.toString();
 	}
 
 	override public function parallel():Bool
@@ -609,11 +615,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		var body = fn.encodedBody();
-		// The calls a function makes go to a candidate or not by the candidates; a method call's target by the classes
-		// (`METHOD`), and a rewrite's slots by the value layouts (`REWRITE`).
-		reader.read(CANDIDATES, "");
+		// The calls a function makes go to a candidate or not by what it reads of each function it names (`CANDIDATE`); a method
+		// call's target by the classes (`METHOD`), and a rewrite's slots by the value layouts (`REWRITE`).
+		reader.read(ANY, "");
 		if (!anyCandidate)
 			return fn;
+		reader.read(CANDIDATE, fn.name);
 		// A candidate's body lives on in its clone; the original forwards to it.
 		if (candidates.exists(fn.name)) {
 			reader.read(REWRITE, "");
@@ -649,8 +656,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/**
-	 * Reads, through `reader`, the target of each call of `body` to a method a candidate implements (`methodNames`); returns whether
-	 * `body` calls a candidate or such a method at all, directly or through a closure, which only then may a rewrite change.
+	 * Reads, through `reader`, what `body` names of the choice: each function it calls or takes as a closure (`CANDIDATE`), each
+	 * method name it calls (`METHOD_NAME`) and, for a method a candidate implements, the call's target (`METHOD`, then that
+	 * target's `CANDIDATE`). Returns whether `body` calls a candidate or such a method at all, directly or through a closure,
+	 * which only then may a rewrite change.
 	 */
 	function readCandidateCalls(body:IrBody, reader:compiler.ir.reuse.IrFactReader):Bool {
 		var calls = false;
@@ -658,15 +667,24 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case IrOpcode.MethodCall if (methodNames.exists(body.symbol(row).name)):
-						switch body.valueType(body.operand(row, 0)) {
-							case Obj(name):
-								reader.read(METHOD, name + "\u0001" + body.symbol(row).name);
-							default:
+					case IrOpcode.MethodCall:
+						var method = body.symbol(row).name;
+						reader.read(METHOD_NAME, method);
+						if (methodNames.exists(method)) {
+							var receiver = body.valueType(body.operand(row, 0));
+							switch receiver {
+								case Obj(name):
+									reader.read(METHOD, name + "\u0001" + method);
+								default:
+							}
+							var target = resolveMethod(receiver, method);
+							if (target != null)
+								reader.read(CANDIDATE, target);
+							calls = true;
 						}
-						calls = true;
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 						var name = body.symbol(row).name;
+						reader.read(CANDIDATE, name);
 						if (candidates.exists(name) || pinnedCandidates.exists(name))
 							calls = true;
 					default:
@@ -852,7 +870,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			throw new InternalError('Missing scalar ABI candidate "$name"');
 		return compiler.ir.pipeline.IrFunctionStages.derived("scalar-arguments", cloneName(name, pinned), this,
 			inputs.get(name) ?? 0, known, scratch.bodyBuilder, reader -> {
-				reader.read(CANDIDATES, "");
+				reader.read(ANY, "");
+				reader.read(CANDIDATE, name);
 				readCandidateCalls(candidate.encodedBody(), reader);
 				reader.read(REWRITE, "");
 				var clone = cloneOf(name, pinned);
