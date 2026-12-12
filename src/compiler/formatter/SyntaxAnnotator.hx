@@ -366,6 +366,9 @@ class SyntaxAnnotator {
 				cursor--;
 			}
 		}
+		// In `function new(...) { field = ...; }` there is no type between `new` and the argument list.
+		if (cursor >= 0 && FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]) == TokenKind.New)
+			return false;
 		if (cursor >= 0 && FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]) == TokenKind.Greater) {
 			var depth = 0;
 			while (cursor >= 0) {

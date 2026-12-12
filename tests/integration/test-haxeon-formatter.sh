@@ -27,6 +27,12 @@ if [[ $check_status -ne 1 ]]; then
 	exit 1
 fi
 
+# A constructor's first assignment starts a statement. An initializer follows a type name.
+constructor=$(printf '%s\n' 'class A { function new() { x = 1; y = 2; } }' | "$cli" fmt --stdin)
+[[ "$constructor" == *$'function new() {\n    x = 1;\n    y = 2;'* ]]
+initializer=$(printf '%s\n' 'function f() { return new A(1) { x = 1 }; }' | "$cli" fmt --stdin)
+[[ "$initializer" == *'new A(1) {x = 1};'* ]]
+
 source_path="$project_dir/Main.hx"
 printf '%s\n' "$source" > "$source_path"
 set +e
