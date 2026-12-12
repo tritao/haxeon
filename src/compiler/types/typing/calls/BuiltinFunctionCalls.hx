@@ -390,10 +390,13 @@ class BuiltinFunctionCalls {
 				scope, expectedType);
 		}
 		if (EnumCreation.handles(name)) {
-			// An enum held as a value is created by `Type`'s own code, through the enum's descriptor.
+			// An enum held as a value is created by `runtime.EnumOf`'s own code, through the enum's descriptor.
 			var expanded = EnumCreation.expand(session, name, arguments.toSyntax(), span, expectedType);
 			return expanded == null ? null : bodyTyper.typeExpression(expanded, scope, expectedType);
 		}
+		// The native is an ordinary call; the code calling it asks for the enum creators the native calls.
+		if (name == EnumCreation.CREATE_NATIVE)
+			EnumEqualityGenerator.requestCreators(session, span);
 		if (TypeReflection.handles(name))
 			return TypeReflection.type(session, name, arguments, span,
 				expression -> bodyTyper.typeExpression(expression, scope, expectedType));

@@ -2,7 +2,7 @@ package runtime;
 
 /*
  * The enum of a value at run time (`Type.getEnum`, `Type.typeof`), its case (`Type.enumIndex`) and its arguments
- * (`Type.enumParameters`), and a value of an enum held as a value (`Type.createEnumIndex`, `Type.allEnums`). The compiler
+ * (`Type.enumParameters`), and the values of an enum held as a value (`Type.createEnumIndex`, `Type.allEnums`). The compiler
  * makes the natives per program that calls them, from the program's enums: a test against each enum in turn
  * (docs/design/TYPE_VALUES.md, `EnumDescriptorOf`), and for the arguments a call of the helper that reads them, which each
  * enum with arguments has once its values reach `Dynamic`; to make a value, a test against each enum descriptor the program
@@ -51,9 +51,45 @@ function enumEq(a:Dynamic, b:Dynamic):Bool
 internal extern function nativeCreate(type:TypeDescriptor, index:Int, arguments:Null<Array<Dynamic>>):Dynamic;
 
 /**
- * The case `index` of the enum `type` made with `arguments`, as `Type.createEnumIndex` makes it; null for a case with arguments
- * when `arguments` is null or empty. Throws for an index out of range, for a count of arguments the case does not take, and
- * for a `type` that is no enum.
+ * The case `index` of the enum `type` made with `arguments`; null for a case with arguments when `arguments` is null or empty.
+ * Throws for an index out of range, for a count of arguments the case does not take, and for a `type` that is no enum. Not
+ * generic, so the program's assembly sees the native called: a generic function's specializations are made after it.
  */
-function create(type:TypeDescriptor, index:Int, arguments:Null<Array<Dynamic>>):Dynamic
+internal function create(type:TypeDescriptor, index:Int, arguments:Null<Array<Dynamic>>):Dynamic
 	return nativeCreate(type, index, arguments);
+
+/*
+ * `Type.createEnumIndex`, `Type.createEnum` and `Type.allEnums`, which `Type` and `haxe.EnumTools` call, so the tools load no
+ * more than this module. The typer writes a call of them out on an enum named where it is written (`EnumCreation`); these
+ * bodies run on an enum held as a value, through the enum's creator, which the program makes once typed code calls the native.
+ */
+
+/**
+ * The case `index` of the enum `e`, made with `params`. Throws for an index out of range, for a case with arguments given
+ * none, and for a count of arguments the case does not take. A generic enum held as a value is made at `Dynamic` arguments.
+ */
+function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T {
+	var value = create(cast e, index, params);
+	if (value == null)
+		throw 'Constructor ${e.name}.${e.cases()[index]} takes parameters';
+	return cast value;
+}
+
+/** The case of the enum `e` named `constr`, made with `params`, as `createEnumIndex` makes it; throws for an unknown name. */
+function createEnum<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T {
+	var index = e.cases().indexOf(constr);
+	if (index < 0)
+		throw 'Unknown enum constructor ${e.name}.$constr';
+	return createEnumIndex(e, index, params);
+}
+
+/** The values of the enum `e`'s cases without arguments, in declaration order. */
+function allEnums<T>(e:Enum<T>):Array<T> {
+	var all:Array<T> = [];
+	for (index in 0...e.cases().length) {
+		var value = create(cast e, index, null);
+		if (value != null)
+			all.push(cast value);
+	}
+	return all;
+}

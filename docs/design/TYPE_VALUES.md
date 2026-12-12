@@ -21,7 +21,7 @@ out at the representation. Being ordinary generic calls, they need the enum's ty
 generic call does. `haxe.EnumTools` gives `getName` and `getConstructors` on `Enum<T>`, and a type's name takes the `using`
 extensions of its type value once its statics miss (`Color.getName()`), as in Haxe. `Type.createEnum`, `createEnumIndex` and
 `allEnums` on an enum held as a value, and `haxe.EnumTools`' `createByName`, `createByIndex` and `createAll`, are ordinary
-code in `stdlib/Type.hx` over the enum's creator (below). The decisions are taken (end of the note).
+code in `stdlib/runtime/EnumOf.hx`, which `Type` and `haxe.EnumTools` call, over the enum's creator (below). The decisions are taken (end of the note).
 
 ### As built
 
@@ -63,16 +63,18 @@ code in `stdlib/Type.hx` over the enum's creator (below). The decisions are take
 - The two natives are in two modules, so a program that only asks for enums makes no class search and no descriptor of
   every class, and a program that asks for neither has none of it.
 - **Making a value of a held enum** (`Type.createEnumIndex(e, index, params)`, `createEnum`, `allEnums`, with `e` an
-  `Enum<T>`) calls `runtime.EnumOf.create`, whose native (`__type_enum_create`) is made per program that calls it, after the
-  descriptors are known, as the held test's is: it compares the held descriptor with each enum descriptor the program has and
-  calls that enum's **creator**, `(index, arguments) -> Dynamic`. The creator is typed from the same syntax as the calls on an
-  enum named where they are written (`EnumCreation`), so both make the same values and throw the same errors; it gives null
-  for a case with arguments given none, which `allEnums` skips and `createEnumIndex` throws for, naming the case.
+  `Enum<T>`) runs `runtime.EnumOf`'s functions of those names (which `Type` and `haxe.EnumTools` call, so they load no more
+  than that module). They call `runtime.EnumOf.create`, whose native (`__type_enum_create`) is made per program that calls
+  it, after the descriptors are known, as the held test's is: it compares the held descriptor with each enum descriptor the
+  program has and calls that enum's **creator**, `(index, arguments) -> Dynamic`. The creator is typed from the same syntax
+  as the calls on an enum named where they are written (`EnumCreation`), so both make the same values and throw the same
+  errors; it gives null for a case with arguments given none, which `allEnums` skips and `createEnumIndex` throws for, naming
+  the case.
   - One creator per declaration, at `Dynamic` arguments (`EnumEqualityGenerator.creatorType`), which the IR finds by its name.
-  - It is asked for where the enum can become a held value: where its name is written as a value (`TypeValues.enumValue`,
-    not as a receiver of its statics), and where its values reach `Dynamic` (with the reflective equality and the argument
-    reader), as `Type.getEnum` then gives its descriptor. Asked for by that code, a warm build asks again exactly when a fresh
-    one does.
+  - The code that calls the native asks for the creator of every enum of the program (`EnumEqualityGenerator.requestCreators`),
+    as any of them can be the one held, and reads the program's enums as a whole, so a warm build types it again, and asks
+    again, once one is added or removed. A program whose typed code never reaches the native types no creator, however many
+    enums it names as values or puts in `Dynamic`; the dispatch calls only the creators of the enums with a descriptor.
   - A program that never makes a value of a held enum has every creator left out at assembly, with the argument readers
     (`IrTypeDescriptors.withoutUnusedReflection`): its output is the one it was before.
   - A generic enum held as a value is made at `Dynamic` arguments (`Box<Dynamic>`): as for any generic enum value in

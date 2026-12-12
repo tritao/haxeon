@@ -47,31 +47,16 @@ class Type {
 	 * The case `index` of the enum `e`, made with `params`. Throws for an index out of range, for a case with arguments given
 	 * none, and for a count of arguments the case does not take. A generic enum held as a value is made at `Dynamic` arguments.
 	 */
-	public static function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T {
-		var value = runtime.EnumOf.create(cast e, index, params);
-		if (value == null)
-			throw 'Constructor ${e.name}.${e.cases()[index]} takes parameters';
-		return cast value;
-	}
+	public static function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T
+		return runtime.EnumOf.createEnumIndex(e, index, params);
 
 	/** The case of the enum `e` named `constr`, made with `params`, as `createEnumIndex` makes it; throws for an unknown name. */
-	public static function createEnum<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T {
-		var index = e.cases().indexOf(constr);
-		if (index < 0)
-			throw 'Unknown enum constructor ${e.name}.$constr';
-		return createEnumIndex(e, index, params);
-	}
+	public static function createEnum<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T
+		return runtime.EnumOf.createEnum(e, constr, params);
 
 	/** The values of the enum `e`'s cases without arguments, in declaration order. */
-	public static function allEnums<T>(e:Enum<T>):Array<T> {
-		var all:Array<T> = [];
-		for (index in 0...e.cases().length) {
-			var value = runtime.EnumOf.create(cast e, index, null);
-			if (value != null)
-				all.push(cast value);
-		}
-		return all;
-	}
+	public static function allEnums<T>(e:Enum<T>):Array<T>
+		return runtime.EnumOf.allEnums(e);
 
 	/** What kind of value `v` is, with its class or enum when it has one. */
 	public static function typeof(v:Dynamic):ValueType {

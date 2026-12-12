@@ -2,7 +2,8 @@ package haxe;
 
 /**
  * Haxe's extensions of an enum itself, with `using haxe.EnumTools`: `Color.getName()`, `Color.getConstructors()`,
- * `Color.createAll()`. Each is the `Type` function of the same meaning.
+ * `Color.createAll()`. Each is the `Type` function of the same meaning; those that make values call `runtime.EnumOf`, as `Type`
+ * does, so a program loads no more than that module for them.
  */
 class EnumTools {
 	/** The enum's path, as `Type.getEnumName` gives it. */
@@ -15,15 +16,15 @@ class EnumTools {
 
 	/** The case named `constr` made with `params`, as `Type.createEnum` makes it. */
 	public static inline function createByName<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T
-		return Type.createEnum(e, constr, params);
+		return runtime.EnumOf.createEnum(e, constr, params);
 
 	/** The case `index` made with `params`, as `Type.createEnumIndex` makes it. */
 	public static inline function createByIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T
-		return Type.createEnumIndex(e, index, params);
+		return runtime.EnumOf.createEnumIndex(e, index, params);
 
 	/** The values of the cases without arguments, in declaration order, as `Type.allEnums` gives them. */
 	public static inline function createAll<T>(e:Enum<T>):Array<T>
-		return Type.allEnums(e);
+		return runtime.EnumOf.allEnums(e);
 }
 
 /**

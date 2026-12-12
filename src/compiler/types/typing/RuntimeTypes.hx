@@ -84,7 +84,7 @@ class RuntimeTypes {
 			case TInstance(NominalKind.Class, declaration, _): TypeValues.classReference(declaration.name, span);
 			case TInstance(NominalKind.Interface, declaration, _): TypeValues.interfaceReference(declaration.name,
 				span);
-			case TInstance(NominalKind.Enum, declaration, _): TypeValues.enumValue(session, declaration.name, span);
+			case TInstance(NominalKind.Enum, declaration, _): TypeValues.enumReference(declaration.name, span);
 			case TString: TypeValues.stringReference(span);
 			case TInt: coreValue("Int", span);
 			case TFloat: coreValue("Float", span);

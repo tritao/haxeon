@@ -15,23 +15,40 @@ import compiler.types.Type.NominalKind;
 import compiler.types.typing.TypingSession;
 
 /**
- * Haxe's `Type.createEnumIndex`, `Type.createEnum` and `Type.allEnums`. On an enum named where they are called
- * (`Type.createEnumIndex(Color, i)`) they are written out as a choice on the constructor, so they need no runtime enum
- * descriptor. On an enum held as a value (`Enum<T>`) they are ordinary code in `Type`, which calls the enum's creator: the same
- * choice, made once per enum as a helper (`creator`), that `runtime.EnumOf.create` reaches through the enum's descriptor. Both
- * throw what HashLink's `Type` throws: for an index out of range, an unknown name, a constructor with arguments given none, or a
- * count of arguments its constructor does not take.
+ * Haxe's `Type.createEnumIndex`, `Type.createEnum` and `Type.allEnums`, and the `runtime.EnumOf` functions of the same names
+ * that `Type` and `haxe.EnumTools` call. On an enum named where they are called (`Type.createEnumIndex(Color, i)`) they are
+ * written out as a choice on the constructor, so they need no runtime enum descriptor. On an enum held as a value (`Enum<T>`)
+ * they are ordinary code in `runtime.EnumOf`, whose native (`CREATE_NATIVE`) calls the enum's creator: the same choice, made
+ * once per enum as a helper (`creator`), that the native reaches through the enum's descriptor. Both throw what HashLink's
+ * `Type` throws: for an index out of range, an unknown name, a constructor with arguments given none, or a count of arguments
+ * its constructor does not take.
  */
 class EnumCreation {
 	static inline final TEMPORARY_PREFIX = "$enum-creation:";
 
+	/**
+	 * The native that makes a value of an enum held as a value. Typed code that calls it asks for the program's enum creators
+	 * (`EnumEqualityGenerator.requestCreators`): a program that does not reach it types none.
+	 */
+	public static inline final CREATE_NATIVE = "runtime.EnumOf.nativeCreate";
+
+	/** The functions written out on an enum named where they are called, each to the `Type` function it is. */
+	public static final FUNCTIONS:Map<String, String> = [
+		"Type.createEnumIndex" => "Type.createEnumIndex",
+		"runtime.EnumOf.createEnumIndex" => "Type.createEnumIndex",
+		"Type.createEnum" => "Type.createEnum",
+		"runtime.EnumOf.createEnum" => "Type.createEnum",
+		"Type.allEnums" => "Type.allEnums",
+		"runtime.EnumOf.allEnums" => "Type.allEnums"
+	];
+
 	public static function handles(name:String):Bool
-		return name == "Type.createEnumIndex" || name == "Type.createEnum" || name == "Type.allEnums";
+		return FUNCTIONS.exists(name);
 
 	/** The call `name(arguments)` written out on the enum its first argument names; null when it names none (a held enum). */
 	public static function expand(session:TypingSession, name:String, arguments:Array<AstExpression>,
 			span:SourceSpan, expectedType:Null<CompilerType>):Null<AstExpression> {
-		var allEnums = name == "Type.allEnums";
+		var kind = FUNCTIONS.get(name), allEnums = kind == "Type.allEnums";
 		if (allEnums ? arguments.length != 1 : arguments.length < 2 || arguments.length > 3)
 			fail(DiagnosticCode.CALL_FORM,
 				'Function "$name" expects ${allEnums ? "1 argument" : "2 or 3 arguments"}, got ${arguments.length}',
@@ -63,7 +80,7 @@ class EnumCreation {
 			], span));
 		var index = temporary(session, "index", span), statements:Array<AstStatement> = [];
 		// `Type.createEnum` looks the name up first, then creates as `createEnumIndex` does.
-		if (name == "Type.createEnum") {
+		if (kind == "Type.createEnum") {
 			var constructorName = temporary(session, "name", span),
 				unknown = 'Unknown enum constructor ${display(enumName)}.',
 				found = ThrowExpression(Add(StringLiteral(unknown, span), TemporaryVariable(constructorName, span),

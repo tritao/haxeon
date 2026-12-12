@@ -31,6 +31,15 @@ class StdlibNamesMain {
 			[for (name in compiler.types.typing.calls.EnumCalls.ENUM_VALUE_FUNCTIONS.keys()) if (!declared(name)) name];
 		if (routed.length > 0)
 			fail('CallResolver routes ${routed.join(", ")}, which the standard library does not declare');
+		// So are the enum creation functions it writes out, and the native whose callers ask for the enum creators.
+		var creation = [
+			for (name in compiler.types.typing.enums.EnumCreation.FUNCTIONS.keys())
+				if (!declared(name)) name
+		];
+		if (!declared(compiler.types.typing.enums.EnumCreation.CREATE_NATIVE))
+			creation.push(compiler.types.typing.enums.EnumCreation.CREATE_NATIVE);
+		if (creation.length > 0)
+			fail('EnumCreation names ${creation.join(", ")}, which the standard library does not declare');
 		var tools = publicFunctions(classSource(compiler.core.StdlibNames.ENUM_VALUE_TOOLS)),
 			toolNames = compiler.core.StdlibNames.ENUM_VALUE_TOOL_NAMES.copy();
 		tools.sort(Reflect.compare);
