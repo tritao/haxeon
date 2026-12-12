@@ -296,10 +296,12 @@ private class SearchPickerRow implements View {
 		// Descendant hover transitions bubble too; only the row boundary changes
 		// whether its hover controls are visible.
 		modifier.on(UiEventKind.HoverEnter, event -> {
-			if (event.target.equals(rowId)) hover(true);
+			var id = rowId;
+			if (id != null && event.target.equals(id)) hover(true);
 		});
 		modifier.on(UiEventKind.HoverLeave, event -> {
-			if (event.target.equals(rowId)) hover(false);
+			var id = rowId;
+			if (id != null && event.target.equals(id)) hover(false);
 		});
 		var node = context.build(child, modifier);
 		rowId = node.id;

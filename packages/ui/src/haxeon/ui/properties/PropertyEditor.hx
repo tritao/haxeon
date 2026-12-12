@@ -172,7 +172,8 @@ class PropertyEditor implements View implements Observable {
 	public function resetValue(context:BuildContext, descriptor:PropertyDescriptor):Void {
 		var reset = descriptor.reset;
 		if (reset == null) {
-			applyValue(context, descriptor, descriptor.defaultValue);
+			var fallback = descriptor.defaultValue;
+			if (fallback != null) applyValue(context, descriptor, fallback);
 			return;
 		}
 		reset();
@@ -256,7 +257,7 @@ class PropertyEditor implements View implements Observable {
 				writable);
 			return textField(context, descriptor, value, editorKey, writable);
 		}
-		var result:View = null;
+		var result:View;
 		switch (descriptor.type) {
 			case PropertyType.Bool:
 				var checked = false;

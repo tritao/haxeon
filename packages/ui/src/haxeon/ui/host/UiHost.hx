@@ -366,8 +366,10 @@ internal class HostedUiApp implements App {
 				loaded[index] = data;
 				remaining--;
 				if (remaining == 0) {
-					for (i in 0...assets.length)
-						fonts.addData(assets[i].name, loaded[i], assets[i].family);
+					for (i in 0...assets.length) {
+						var bytes = loaded[i];
+						if (bytes != null) fonts.addData(assets[i].name, bytes, assets[i].family);
+					}
 					startApplication();
 				}
 			case Success(Ok(_)):

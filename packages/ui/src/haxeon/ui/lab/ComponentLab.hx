@@ -29,8 +29,8 @@ import haxeon.ui.widgets.text.TextField;
 /** Interactive Storybook-style surface backed by ordinary UIKit views. */
 class ComponentLab implements Observable {
 	/** The stories it can show, in order. */
-	public final stories:Array<ComponentStory>;
-	var selectedId:String;
+	public final stories:Array<ComponentStory> = [];
+	var selectedId:String = "";
 	var textValue:String = "Editable text";
 	var checkboxValue:Bool = true;
 	var selectValue:String = "balanced";
@@ -41,9 +41,10 @@ class ComponentLab implements Observable {
 
 	/** A lab over `registry`'s stories, or the built-in ones, showing `initialStory` or the first. */
 	public function new(?initialStory:String,
-			?registry:ComponentStoryRegistry) {stories = registry == null ? makeStories() : registry.all();
-	if (stories.length == 0) throw "Component Lab requires at least one story";
-	selectedId = initialStory == null || find(initialStory) == null ? stories[0].id : initialStory;
+			?registry:ComponentStoryRegistry) {
+		for (story in registry == null ? makeStories() : registry.all()) stories.push(story);
+		if (stories.length == 0) throw "Component Lab requires at least one story";
+		selectedId = initialStory == null || find(initialStory) == null ? stories[0].id : initialStory;
 	}
 
 	/** The lab: a story list, the selected story and its controls. */

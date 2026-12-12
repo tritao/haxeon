@@ -108,14 +108,15 @@ class AudioEmitter implements Disposable {
 	public function stopAll():Void {
 		ensureLive();
 		var failure:Dynamic = null;
-		while (voices.length > 0) {
-			var voice = voices.pop();
+		var voice = voices.pop();
+		while (voice != null) {
 			try {
 				cue.stop(voice);
 			} catch (error:Dynamic) {
 				if (failure == null)
 					failure = error;
 			}
+			voice = voices.pop();
 		}
 		if (failure != null)
 			throw failure;
@@ -134,14 +135,15 @@ class AudioEmitter implements Disposable {
 			return;
 		subscription.dispose();
 		var failure:Dynamic = null;
-		while (voices.length > 0) {
-			var voice = voices.pop();
+		var voice = voices.pop();
+		while (voice != null) {
 			try {
 				cue.stop(voice);
 			} catch (error:Dynamic) {
 				if (failure == null)
 					failure = error;
 			}
+			voice = voices.pop();
 		}
 		disposed = true;
 		if (failure != null)

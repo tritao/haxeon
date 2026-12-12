@@ -28,9 +28,9 @@ class AudioBank implements Disposable {
 	var disposed:Bool = false;
 
 	/** Called once when an async or synchronous entry reaches the ready state. */
-	public var onReady:AudioBankEntry->Void = null;
+	public var onReady:Null<AudioBankEntry->Void> = null;
 	/** Called once when an async entry fails to load. */
-	public var onFailed:AudioBankEntry->NativeKitError->Void = null;
+	public var onFailed:Null<AudioBankEntry->NativeKitError->Void> = null;
 
 	/** An empty bank loading through `cache`, told of finished loads by `events`. */
 	public function new(cache:ResourceCache, events:EventPump) {
@@ -120,14 +120,15 @@ class AudioBank implements Disposable {
 	public function clear():Void {
 		ensureLive();
 		var failure:Dynamic = null;
-		while (entries.length > 0) {
-			var entry = entries.pop();
+		var entry = entries.pop();
+		while (entry != null) {
 			try {
 				entry.dispose();
 			} catch (error:Dynamic) {
 				if (failure == null)
 					failure = error;
 			}
+			entry = entries.pop();
 		}
 		if (failure != null)
 			throw failure;
@@ -138,14 +139,15 @@ class AudioBank implements Disposable {
 		if (disposed)
 			return;
 		var failure:Dynamic = null;
-		while (entries.length > 0) {
-			var entry = entries.pop();
+		var entry = entries.pop();
+		while (entry != null) {
 			try {
 				entry.dispose();
 			} catch (error:Dynamic) {
 				if (failure == null)
 					failure = error;
 			}
+			entry = entries.pop();
 		}
 		if (failure != null)
 			throw failure;
@@ -180,8 +182,9 @@ class AudioBank implements Disposable {
 				if (entry.markReadyNotified() && onReady != null)
 					onReady(entry);
 			case ResourceAssetLoadState.LoadFailed:
-				if (entry.markFailedNotified() && onFailed != null)
-					onFailed(entry, entry.loadError());
+				var error = entry.loadError();
+				if (entry.markFailedNotified() && onFailed != null && error != null)
+					onFailed(entry, error);
 			case ResourceAssetLoadState.Loading:
 		}
 	}

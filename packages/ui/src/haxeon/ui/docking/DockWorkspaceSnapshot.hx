@@ -52,7 +52,7 @@ class DockWorkspaceSnapshotCodec {
 	}
 
 	/** Returns null for malformed, unsupported, or structurally invalid data. */
-	public static function decode(source:String):Null<DockWorkspaceSnapshot> {
+	public static function decode(source:Null<String>):Null<DockWorkspaceSnapshot> {
 		if (source == null || source.trim().isEmpty())
 			return null;
 		var raw = switch Json.parse(source) {

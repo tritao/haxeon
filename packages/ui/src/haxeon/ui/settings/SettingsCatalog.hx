@@ -101,28 +101,34 @@ class SettingsCatalog {
 	public function sections(category:String, filter:String, showAdvanced:Bool,
 			modifiedOnly:Bool = false):Array<PropertyInspectorSection> {
 		var order:Array<String> = [];
+		var groups:Array<Array<PropertyDescriptor>> = [];
 		var grouped:Map<String, Array<PropertyDescriptor>> = new Map();
 		for (definition in store.registry.all()) {
 			if ((onlyPaths != null && onlyPaths.indexOf(definition.path) < 0) || categoryOf(definition) != category
 				|| !visible(definition, filter, showAdvanced) || (modifiedOnly && store.isDefault(definition.path)))
 				continue;
 			var section = sectionOf(definition);
-			if (!grouped.exists(section)) {
-				var rows:Array<PropertyDescriptor> = [];
+			var rows = grouped.get(section);
+			if (rows == null) {
+				rows = [];
 				grouped.set(section, rows);
-				if (section.isEmpty())
+				if (section.isEmpty()) {
 					order.unshift(section);
-				else
+					groups.unshift(rows);
+				} else {
 					order.push(section);
+					groups.push(rows);
+				}
 			}
-			grouped.get(section).push(descriptor(definition));
+			rows.push(descriptor(definition));
 		}
 		var result:Array<PropertyInspectorSection> = [];
-		for (section in order) {
+		for (index in 0...order.length) {
+			var section = order[index];
 			var label = section.isEmpty()
 				? labelOf(category) : [for (part in section.split("/")) SettingDefinition.labelFor(part)].join(" › ");
 			result.push(new PropertyInspectorSection(section.isEmpty() ? category : category + "/" + section, label,
-				grouped.get(section)));
+				groups[index]));
 		}
 		return result;
 	}

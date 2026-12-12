@@ -52,9 +52,14 @@ class EmbeddedUiHost implements Disposable {
 		defer if (!started && ownsEvents && !pump.isDisposed()) pump.shutdownExternal();
 		var runtime:Null<UiHostRuntime> = null;
 		var host:Null<EmbeddedUiHost> = null;
-		var context = new UiHostContext(fonts, pump, close ?? () -> if (runtime != null) runtime.stop(), () -> {
-			if (host != null) host.markFrameRequested();
-			if (requestFrame != null) requestFrame();
+		var context = new UiHostContext(fonts, pump, close ?? () -> {
+			var current = runtime;
+			if (current != null) current.stop();
+		}, () -> {
+			var current = host;
+			if (current != null) current.markFrameRequested();
+			var request = requestFrame;
+			if (request != null) request();
 		});
 		context.touchPrimary = touchPrimary;
 		var made = new UiHostRuntime(context, WindowHandle.invalid(), surface, width, height);

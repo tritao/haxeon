@@ -3345,8 +3345,9 @@ class FrameworkSmoke {
 		effectTransitionScheduler.advance(0.05);
 		var effectTransitionComputed = effectTransitionResolver.resolve(effectTransitionTarget,
 			null, effectTransitionSheet);
-		var effectTransitionBlur:BlurEffect =
-			cast effectTransitionComputed.getEffects(StyleProperty.Effects).effects[0];
+		var effectTransitionChain = effectTransitionComputed.getEffects(StyleProperty.Effects);
+		var effectTransitionBlur:BlurEffect = effectTransitionChain == null
+			? null : cast effectTransitionChain.effects[0];
 		if (effectTransitionBlur == null || effectTransitionBlur.sigma != 8.0) return 246;
 		var dropShadow = new DropShadowEffect(0.0, 6.0, 12.0, Color.rgba(0.0, 0.0, 0.0, 0.35));
 		var matrixDropMatrix = EffectChain.of([
@@ -5051,6 +5052,7 @@ class FrameworkSmoke {
 		var overlay = UiOverlay.attach(window, surface, runtime.events, 320, fonts);
 		defer overlay.dispose();
 		var context = overlay.context;
+		if (context == null) throw "The overlay did not create its context";
 		var view = new OverlaySmokeView();
 		// Frames are drawn as the surface delivers them, as an app draws: a surface has a drawable only for a frame it
 		// delivers (macOS has none outside one), and the frame brings its framebuffer's size.
@@ -7094,8 +7096,9 @@ private class SmokeViewportContent implements ViewportContent {
 	final contentWidth:Float;
 	final contentHeight:Float;
 
-	public function new(width:Float, height:Float) {contentWidth = width;
-	contentHeight = height;
+	public function new(width:Float, height:Float) {
+		contentWidth = width;
+		contentHeight = height;
 	}
 
 	public function width():Float return contentWidth;

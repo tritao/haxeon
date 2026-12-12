@@ -33,17 +33,17 @@ class AudioTrackPlayer implements Disposable {
 	var disposed:Bool = false;
 
 	/** Called when a voice has been admitted and its start command submitted. */
-	public var onTrackStarted:AudioTrack->Void = null;
+	public var onTrackStarted:Null<AudioTrack->Void> = null;
 	/** Called when a track leaves the player, naturally or through replacement. */
-	public var onTrackEnded:AudioTrack->Void = null;
+	public var onTrackEnded:Null<AudioTrack->Void> = null;
 	/** Called when a track's asynchronous source fails, with why. */
-	public var onTrackFailed:AudioTrack->NativeKitError->Void = null;
+	public var onTrackFailed:Null<AudioTrack->NativeKitError->Void> = null;
 	/** Called after the outgoing and incoming tracks have been scheduled. */
-	public var onTransitionStarted:AudioTrack->AudioTrack->Void = null;
+	public var onTransitionStarted:Null<AudioTrack->AudioTrack->Void> = null;
 	/** Called when a crossfade reaches its shared-clock end. */
-	public var onTransitionCompleted:AudioTrack->Void = null;
+	public var onTransitionCompleted:Null<AudioTrack->Void> = null;
 	/** Called when a pending crossfade is superseded before completion. */
-	public var onTransitionCancelled:AudioTrack->Void = null;
+	public var onTransitionCancelled:Null<AudioTrack->Void> = null;
 
 	/** A player timed by `events`, routing its voices through `bus` or the master output. */
 	public function new(events:EventPump, ?bus:Bus) {
@@ -160,7 +160,8 @@ class AudioTrackPlayer implements Disposable {
 		update();
 		settleTransitionForReplacement();
 		clearQueued();
-		if (currentVoiceValue == null)
+		var voice = currentVoiceValue;
+		if (voice == null)
 			return;
 		if (fadeOutSeconds == 0.0) {
 			stopCurrent(true);
@@ -172,10 +173,11 @@ class AudioTrackPlayer implements Disposable {
 			stopCurrent(true);
 			return;
 		}
-		currentVoiceValue.clearSchedule();
-		currentVoiceValue.fadeAt(Voice.CURRENT_VOLUME, 0.0, frames, now);
-		stopEndFrames = now + frames;
-		currentVoiceValue.scheduleStop(stopEndFrames);
+		voice.clearSchedule();
+		voice.fadeAt(Voice.CURRENT_VOLUME, 0.0, frames, now);
+		var end = now + frames;
+		stopEndFrames = end;
+		voice.scheduleStop(end);
 	}
 
 	/** Completes scheduled transition and stop cleanup for the current frame. */
@@ -488,7 +490,7 @@ class AudioTrackPlayer implements Disposable {
 	static inline function finite(value:Float):Bool
 		return value == value && value - value == 0.0;
 
-	function stopAndDispose(voice:Voice):Void {
+	function stopAndDispose(voice:Null<Voice>):Void {
 		if (voice == null || voice.isDisposed())
 			return;
 		try {

@@ -173,8 +173,9 @@ class ChoiceList implements View {
 		};
 		var texts = NavUi.child(context, "texts", "choice-row-text", textStyle);
 		texts.add(NavUi.label(context, "label", item.label, 16.0, chosen && !multi ? NavUi.accent : NavUi.text));
-		if (item.detail != null && !item.detail.isEmpty())
-			texts.add(NavUi.label(context, "detail", item.detail, 13.0, NavUi.secondary));
+		var detail = item.detail;
+		if (detail != null && !detail.isEmpty())
+			texts.add(NavUi.label(context, "detail", detail, 13.0, NavUi.secondary));
 		row.add(texts);
 
 		if (!multi && chosen)
