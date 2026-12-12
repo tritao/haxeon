@@ -25,6 +25,7 @@ import compiler.ir.passes.nullability.IrNullableScalarFields.IrNullableScalarFie
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.nullability.IrNullableScalarFlow.NullableScalarResults;
 import compiler.ir.model.IrObjectTable;
+import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.objects.IrOverrideBridges;
@@ -76,6 +77,8 @@ class IrPipeline {
 		new IrAssemblyStage("encode-bodies", encodeBodies),
 		// Before every other pass: generated IR is the same for every target, and the passes read what this target makes of it.
 		IrFunctionStages.stage(IrTargetLowering.STAGE, targetLowering),
+		// The passes up to the optional field storage read its slots and helpers.
+		IrFunctionStages.stage(IrOptionalFieldPlaces.STAGE, optionalFieldPlaces).when(hasOptionalFields),
 		IrFunctionStages.stage("constant-branches", constantBranches),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
@@ -1071,6 +1074,9 @@ class IrPipeline {
 		}
 		return assembly;
 	}
+
+	static function optionalFieldPlaces(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+		return new IrOptionalFieldPlaces(IrProgramIndex.ofAssembly(assembly));
 
 	static function optionalFieldStorage(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
 		return new IrOptionalFieldStorage(assembly.objects, context.stageMemos, context.passScratch.bodyBuilder);

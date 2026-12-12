@@ -3,6 +3,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.passes.nullability.IrNullableScalarFields;
+import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 
 class FieldStorageSelectionMain {
@@ -95,7 +96,7 @@ class FieldStorageSelectionMain {
 			}
 		];
 		var b = new IrBuilder(), owner = b.argument("owner", Obj("Holder"));
-		b.call(IrOptionalFieldStorage.copyName("Holder", "missing", "Holder", "maybe"), [owner, owner], Void);
+		b.call(IrOptionalFieldPlaces.copyName("Holder", "missing", "Holder", "maybe"), [owner, owner], Void);
 		b.returnValue(b.constInt(42));
 		var fn = b.finish("badCopy", I32, Ordinary), caught = false;
 		try {

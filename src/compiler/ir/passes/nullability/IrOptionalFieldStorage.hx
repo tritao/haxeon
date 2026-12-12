@@ -43,6 +43,8 @@ private typedef OptionalMethodRequest = {
 /**
  * Plans inline optional fields and builds their storage accessors. Logical value copies are made only at the accessor
  * boundary; the holder itself contains a flag and recursively flattened payload slots, including managed references.
+ * Generated IR names none of this: it names places in the fields (`IrOptionalFieldPlaces`), which that stage gives the slots
+ * and helpers named here, and copies of one field to another, which this stage makes slot by slot.
  *
  * Per function (`IrFunctionPass`): a rewrite reads, for each class whose fields it reads or writes, the plans along its bases
  * (`RECEIVER`), and asks for the value methods its calls specialize to a field path (`METHOD`). The accessors are derived from
@@ -199,7 +201,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 						return ACCESSES;
 					case IrOpcode.Call:
 						var name = body.symbol(row).name;
-						if (StringTools.startsWith(name, COPY_PREFIX) || StringTools.startsWith(name, METHOD_PREFIX))
+						if (IrOptionalFieldPlaces.isCopyName(name) || StringTools.startsWith(name, METHOD_PREFIX))
 							return ACCESSES;
 					default:
 				}
@@ -309,8 +311,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				switch body.opcode(row) {
 					case IrOpcode.Call:
 						var name = body.symbol(row).name;
-						if (StringTools.startsWith(name, COPY_PREFIX)) {
-							var fields:Array<String> = haxe.Json.parse(name.substr(COPY_PREFIX.length));
+						if (IrOptionalFieldPlaces.isCopyName(name)) {
+							var fields = IrOptionalFieldPlaces.copyFields(name);
 							if (fields.length == 4) {
 								reader.read(RECEIVER, fields[0]);
 								reader.read(RECEIVER, fields[2]);
@@ -711,9 +713,9 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			while (row >= 0) {
 				var following = body.nextRow(row);
 				switch body.opcode(row) {
-					case IrOpcode.Call if (StringTools.startsWith(body.symbol(row).name, COPY_PREFIX)):
+					case IrOpcode.Call if (IrOptionalFieldPlaces.isCopyName(body.symbol(row).name)):
 						var name = body.symbol(row).name, out = body.output(row);
-						var fields:Array<String> = haxe.Json.parse(name.substr(COPY_PREFIX.length));
+						var fields = IrOptionalFieldPlaces.copyFields(name);
 						if (fields.length != 4 || body.operandCount(row) != 2 || (switch body.valueType(out) {
 							case Void: false;
 							default: true;
@@ -897,14 +899,13 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	static function key(owner:String, field:String):String
 		return owner.length + ":" + owner + ":" + field;
 
-	static inline final COPY_PREFIX = "$optional-field:copy:";
+	/** Whether `name` is one of this stage's helpers (accessors, place getters and setters, specialized methods). */
+	public static function isHelperName(name:String):Bool
+		return StringTools.startsWith(name, "$optional-field:");
 
-	public static function isCopyName(name:String):Bool
-		return StringTools.startsWith(name, COPY_PREFIX);
-
-	public static function copyName(targetOwner:String, targetField:String, sourceOwner:String,
-			sourceField:String):String
-		return COPY_PREFIX + haxe.Json.stringify([targetOwner, targetField, sourceOwner, sourceField]);
+	/** Whether `name` is a slot of a value stored inline (`IrInlineValueLayout.slotName`), as this stage and the scalar flows name them. */
+	public static function isSlotName(name:String):Bool
+		return StringTools.startsWith(name, "$" + "inline:");
 
 	public static function placeSetterName(owner:String, field:String, path:Array<String>):String {
 		var name = "$optional-field:place-set:" + key(owner, field);

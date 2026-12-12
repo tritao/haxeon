@@ -200,7 +200,7 @@ reruns only the functions whose operations or recorded reads changed. `--verify-
 | target storage and runtime natives (TODO step 1) | n-ary `__string_concat`, boxed number text, `runtime.DynamicObject`, `$frame-bytes`, untyped allocators, plain element access | `IrTargetLowering` | done |
 | value-array shapes | plain element access and array natives; `$array:clear-slot`, `$array:remove-at` for what no native does for every storage | `IrValueArrayElementRewrite`, per element type | done; the generator still skips the empty `ReadOnlyArray` singleton for value elements |
 | inline enum storage | enum values and arrays as declared | `IrInlineEnumLowering`, per enum | done: a function reads the layout of each selected enum it names |
-| optional fields | `IrOptionalFieldStorage` and `IrOptionalValueFlow` helper names | `IrOptionalFieldStorage` | queued |
+| optional fields | places in an optional value field (`$optional-place:`: presence, value, read and write whole, method call, copy) | `IrOptionalFieldPlaces` right after the target lowering, per declared place type; the copy at `IrOptionalFieldStorage` | done; the passes before the storage stage still read its slots and helpers, so the places are resolved first |
 
 ## Per pass
 

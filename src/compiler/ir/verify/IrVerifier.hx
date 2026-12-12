@@ -22,6 +22,9 @@ import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.enums.IrInlineEnumStorage;
+import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
+import compiler.ir.passes.nullability.IrOptionalFieldStorage;
+import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
@@ -53,11 +56,14 @@ class IrVerifier {
 	 * Generated IR is the same for every target (ADR 0003 layer 4): it calls nothing the target lowering makes in a target's
 	 * place (`IrTargetLowering.isTargetName`: typed array allocation, the runtime's concatenations of several strings and
 	 * its unboxed number texts, `$hl:` and `$wasm` helpers) and nothing of the value array's storage, which the value array
-	 * rewrite chooses (`IrValueArrayElementRewrite.isValueArrayName`); an `ArraySet`'s auxiliary field says only whether it
+	 * rewrite chooses (`IrValueArrayElementRewrite.isValueArrayName`), nor of an optional field's: its slots and helpers
+	 * (`IrOptionalFieldStorage.isSlotName`, `isHelperName`), which it names as places (`IrOptionalFieldPlaces`), though it does
+	 * name the slots the declarations hold (a nullable scalar's, ADR 0023), and an optional
+	 * value's boxes, which the optional scalar flow makes (`IrOptionalValueFlow.isBoundaryHelper`); an `ArraySet`'s auxiliary field says only whether it
 	 * stores into its function's own new array, on an array that may be a view of other storage (`IrBody.OWN_STORAGE`), or
 	 * into an array of a `@:generic` class's shared references (`IrBody.SHARED_REFERENCE_STORAGE`).
 	 */
-	public static function verifyTargetFree(fn:IrFunction):Void {
+	public static function verifyTargetFree(fn:IrFunction, declarations:Map<String, IrObject>):Void {
 		var body = fn.encodedBody();
 		for (row in body.rows())
 			switch body.opcode(row) {
@@ -67,12 +73,44 @@ class IrVerifier {
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only a target makes');
 					if (IrValueArrayElementRewrite.isValueArrayName(name))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the value array rewrite makes');
+					if (IrOptionalFieldStorage.isHelperName(name))
+						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the optional field storage makes');
+					if (IrOptionalValueFlow.isBoundaryHelper(name))
+						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the optional scalar flow makes');
+				case IrOpcode.FieldGet, IrOpcode.FieldSet if (IrOptionalFieldStorage.isSlotName(body.symbol(row).name)
+					&& !declares(declarations, body.valueType(body.operand(row, 0)), body.symbol(row).name)):
+					throw new InternalError('IR verification failed for ${fn.name}: generated IR names the slot "${body.symbol(row).name}", which only the optional field storage makes');
 				case IrOpcode.ArraySet if (body.aux(row) != 0 && body.aux(row) != IrBody.SHARED_REFERENCE_STORAGE
 					&& (body.aux(row) != IrBody.OWN_STORAGE
 					|| !IrTypeTools.mayViewOtherStorage(body.valueType(body.operand(row, 0))))):
 					throw new InternalError('IR verification failed for ${fn.name}: an array store has auxiliary field ${body.aux(row)}');
 				default:
 			}
+	}
+
+	/** Whether the class of `type` or a base declares `field`: a nullable scalar's slot is declared (ADR 0023), an optional field's is not yet. */
+	static function declares(declarations:Map<String, IrObject>, type:IrType, field:String):Bool {
+		var name:Null<String> = switch type {
+			case Obj(owner): owner;
+			default: null;
+		};
+		while (name != null) {
+			var object = declarations.get(name);
+			if (object == null)
+				return false;
+			for (declared in object.fields)
+				if (declared.name == field)
+					return true;
+			name = object.base;
+		}
+		return false;
+	}
+
+	/** Throws when row `row` of `fn` names an optional field place its stage left (`IrOptionalFieldPlaces`, the storage's copy). */
+	static function placeResolved(fn:IrFunction, body:IrBody, row:Int):Void {
+		var name = body.symbol(row).name;
+		if (IrOptionalFieldPlaces.isLogicalOperation(name))
+			throw new InternalError('IR verification failed for ${fn.name}: "$name" was left by the optional field stages');
 	}
 
 	/** Physical values must not retain an inline enum's nominal boxed carrier. */
@@ -1254,6 +1292,7 @@ class IrVerifier {
 					})))
 						throw new InternalError('IR equality requires matching primitive or reference values');
 			case IrOpcode.Call, IrOpcode.CNativeCall:
+				placeResolved(fn, body, row);
 				verifyCall(body, row, opcode == IrOpcode.CNativeCall, outType, signatures, objects, interfaces);
 			case IrOpcode.StaticClosure:
 				var name = body.symbol(row).name, signature = signatures.get(name);
@@ -1366,6 +1405,7 @@ class IrVerifier {
 				if (object == null || !object.isValue || !isObjectType(outType, typeName))
 					throw new InternalError('Unknown or mismatched IR value "$typeName"');
 			case IrOpcode.FieldGet:
+				placeResolved(fn, body, row);
 				var fieldName = body.symbol(row).name, objectType = requireObject(body, body.operand(row, 0), objects);
 				if (fieldName == IrReceiverCheck.CHECK_FIELD)
 					expect(body, out, I32);
@@ -1375,6 +1415,7 @@ class IrVerifier {
 						throw new InternalError('Unknown or mismatched IR field "${objectType.name}.$fieldName": output=$outType, declared=${field == null ? "missing" : Std.string(field.type)}');
 				}
 			case IrOpcode.FieldSet:
+				placeResolved(fn, body, row);
 				var fieldName = body.symbol(row).name,
 					objectType = requireObject(body, body.operand(row, 0), objects),
 					field = findField(objectType, fieldName, objects),
@@ -1996,13 +2037,13 @@ class IrValueArrayLanes {
 	final lanes:Array<Int> = [];
 	var frozen = false;
 
-	public function new(program:IrProgram) {
-		valueObjects = [for (object in program.objects) if (object.isValue) object.name => true];
-		valueEnums =
-			[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
-		for (native in program.natives)
-			if (ordinaryRef(native.symbol))
-				ordinaryRefNatives.set(native.name, true);
+	public function new(program:IrProgram) {valueObjects =
+		[for (object in program.objects) if (object.isValue) object.name => true];
+	valueEnums =
+		[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
+	for (native in program.natives)
+		if (ordinaryRef(native.symbol))
+			ordinaryRefNatives.set(native.name, true);
 	}
 
 	/** What the check depends on, as text: the value classes, the inline enums and the reference natives, each sorted. */

@@ -1,12 +1,56 @@
 import compiler.Frontend;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrProgramAssembler;
+import compiler.ir.verify.IrVerifier;
+import sys.io.File;
 
 /** The shared IR retains the payload identity needed to select nullable struct storage. */
 class NullableStructIrMain {
+	/**
+	 * Generated IR names no optional field storage (ADR 0003 layer 4): it names places in an optional value field, which the
+	 * optional field stages resolve to slots and helpers, leaving none.
+	 */
+	static function placesNamedLogically():Void {
+		var kinds:Map<String, Bool> = [];
+		for (path in ["tests/programs/nullable-struct-storage.hx", "tests/programs/struct-optional-field-copy.hx"]) {
+			var source = File.getContent(path),
+				typed = Frontend.type(source),
+				bare = compiler.ir.gen.IrGenerator.forProgram(typed),
+				objects = IrProgramAssembler.objectsFrom(bare, typed),
+				generator = bare.withObjects(objects),
+				declarations = [for (object in objects) object.name => object];
+			for (typedFunction in typed.functions) {
+				var fn = generator.generateFunction(typedFunction), body = fn.encodedBody();
+				IrVerifier.verifyTargetFree(fn, declarations);
+				for (row in body.rows())
+					switch body.opcode(row) {
+						case IrOpcode.Call, IrOpcode.FieldGet, IrOpcode.FieldSet:
+							var name = body.symbol(row).name;
+							if (IrOptionalFieldPlaces.isLogicalOperation(name))
+								kinds.set(name.substring(0, name.indexOf(":", "$optional-place:".length)), true);
+						default:
+					}
+			}
+			for (fn in Frontend.compile(source).functions)
+				for (row in fn.encodedBody().rows())
+					switch fn.encodedBody().opcode(row) {
+						case IrOpcode.Call, IrOpcode.FieldGet, IrOpcode.FieldSet:
+							if (IrOptionalFieldPlaces.isLogicalOperation(fn.encodedBody().symbol(row).name))
+								throw 'The optional field stages left "${fn.encodedBody().symbol(row).name}" in ${fn.name}';
+						default:
+					}
+		}
+		for (kind in ["present", "value", "set", "call", "copy"])
+			if (!kinds.exists("$optional-place:" + kind))
+				throw 'Generated IR must name the optional field place operation "$kind"; it named ${[for (name in kinds.keys()) name]}';
+		Sys.println("PASS: generated IR names optional field places; their stages resolve them");
+	}
+
 	static function main():Void {
+		placesNamedLogically();
 		var program = Frontend.compile("struct Value { public var x:Int; public function new(x:Int) this.x = x; } "
 			+ "function identity(value:Null<Value>):Null<Value> return value; "
 			+ "function main():Int { var value:Null<Value> = new Value(42); return identity(value) == null ? 0 : 42; }");

@@ -13,10 +13,9 @@ import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
-import compiler.ir.passes.nullability.IrOptionalFieldStorage;
+import compiler.ir.passes.nullability.IrOptionalFieldPlaces;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
-import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.runtime.RuntimeType;
 import compiler.semantic.GenericSpecializationPolicy;
 import compiler.types.DeclarationIndex.DeclarationId;
@@ -635,9 +634,9 @@ class IrBodyLowering {
 							if (!gen.sameIrType(owner.type, Obj(declaring)))
 								receiver = builder.upcast(receiver, Obj(declaring));
 							var initIrType = gen.lowerType(body.types[body.exprTypeAt(initId)]);
-							var getter = gen.optionalPlaceGetterByPath(place.field, place.path, declaring, initIrType);
-							gen.initializeLocal(local, builder.call(getter, [receiver], initIrType), builder,
-								localTypes);
+							gen.initializeLocal(local,
+								builder.call(IrOptionalFieldPlaces.getName(place.field, place.path), [receiver],
+								initIrType), builder, localTypes);
 							gen.scratch.bodyLocalOptionalPlaces.set(local, {
 								ownerKind: 1,
 								ownerExpr: TypedExprId.NONE,
@@ -1116,7 +1115,7 @@ class IrBodyLowering {
 						return;
 					var v1 = lowerExpr(gen, body, copy.owner, builder, localTypes);
 					if (!builder.isTerminated())
-						builder.call(IrOptionalFieldStorage.copyName(targetOwner, name, sourceOwner, copy.field),
+						builder.call(IrOptionalFieldPlaces.copyName(targetOwner, name, sourceOwner, copy.field),
 							[v0, v1], Void);
 				} else {
 					var v0 = lowerExpr(gen, body, objId, builder, localTypes);
@@ -1133,14 +1132,13 @@ class IrBodyLowering {
 					var path = optionalPlace.path.concat([name]),
 						target = builder.load(owner.local, owner.type);
 					if (gen.isInlineAtomic(gen.lowerType(valType)))
-						builder.fieldSet(target, IrInlineValueLayout.slotName(optionalPlace.field, path, false),
-							assigned);
+						builder.fieldSet(target, IrOptionalFieldPlaces.value(optionalPlace.field, path), assigned);
 					else {
 						var declaring = gen.optionalFieldOwner(owner.type, optionalPlace.field);
 						if (!gen.sameIrType(owner.type, Obj(declaring)))
 							target = builder.upcast(target, Obj(declaring));
-						builder.call(IrOptionalFieldStorage.placeSetterName(declaring, optionalPlace.field, path),
-							[target, assigned], Void);
+						builder.call(IrOptionalFieldPlaces.setName(optionalPlace.field, path), [target, assigned],
+							Void);
 					}
 				}
 			} else if (projection != null) {
@@ -2772,14 +2770,12 @@ class IrBodyLowering {
 						var place = optionalFieldPlaceInBody(gen, body, nullableField.owner), present:IrValue;
 						if (place == null) {
 							var owner = lowerExpr(gen, body, nullableField.owner, builder, localTypes);
-							present = builder.fieldGet(owner,
-								IrInlineValueLayout.slotName(nullableField.field, [], true),
+							present = builder.fieldGet(owner, IrOptionalFieldPlaces.present(nullableField.field, []),
 								Bool);
 						} else {
 							var owner = prepareBodyOptionalFieldPlace(gen, body, place, builder, localTypes);
 							present = builder.fieldGet(builder.load(owner.local, owner.type),
-								IrInlineValueLayout.slotName(place.field, place.path.concat([nullableField.field]),
-								true),
+								IrOptionalFieldPlaces.present(place.field, place.path.concat([nullableField.field])),
 								Bool);
 						}
 						builder.equal(present, builder.constBool(false));
@@ -3039,8 +3035,8 @@ class IrBodyLowering {
 							receiver = builder.load(owner.local, owner.type);
 						if (!gen.sameIrType(owner.type, Obj(declaring)))
 							receiver = builder.upcast(receiver, Obj(declaring));
-						builder.call(IrOptionalFieldStorage.placeMethodName(declaring, specPlace.field, specPlace.path,
-							name), withReceiver(receiver, arguments), gen.lowerType(exprType));
+						builder.call(IrOptionalFieldPlaces.callName(specPlace.field, name, specPlace.path),
+							withReceiver(receiver, arguments), gen.lowerType(exprType));
 					} else {
 						var directBase = argsCount > 0 && isCurrentObjectInBody(body, body.poolAt(argsStart))
 							&& gen.directBaseMethod(name, localTypes);
@@ -3349,7 +3345,7 @@ class IrBodyLowering {
 						receiver = builder.load(owner.local, owner.type);
 					if (!gen.sameIrType(owner.type, Obj(declaring)))
 						receiver = builder.upcast(receiver, Obj(declaring));
-					builder.call(IrOptionalFieldStorage.placeMethodName(declaring, place.field, place.path, name),
+					builder.call(IrOptionalFieldPlaces.callName(place.field, name, place.path),
 						withReceiver(receiver, arguments), gen.lowerType(exprType));
 				} else if (arrayPlace != null && simpleBodyArrayValuePath(gen, arrayPlace)) {
 					var arrVal = lowerExpr(gen, body, arrayPlace.array, builder, localTypes);
@@ -3849,7 +3845,7 @@ class IrBodyLowering {
 		}
 		if (optionalPlace != null) {
 			var owner = prepareBodyOptionalFieldPlace(gen, body, optionalPlace, builder, localTypes),
-				field = IrInlineValueLayout.slotName(optionalPlace.field, optionalPlace.path.concat([name]), false),
+				field = IrOptionalFieldPlaces.value(optionalPlace.field, optionalPlace.path.concat([name])),
 				oldValue = builder.fieldGet(builder.load(owner.local, owner.type), field, gen.lowerType(exprType)),
 				one = gen.incrementOne(exprType, builder);
 			builder.fieldSet(builder.load(owner.local, owner.type), field,

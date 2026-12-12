@@ -1020,10 +1020,6 @@ class IrGenerator {
 	inline function optionalFieldOwner(type:IrType, field:String):String
 		return IrValueAndArrayLowering.optionalFieldOwner(this, type, field);
 
-	inline function optionalPlaceGetterByPath(fieldName:String, path:Array<String>, declaring:String,
-			requested:IrType):String
-		return IrValueAndArrayLowering.optionalPlaceGetterByPath(this, fieldName, path, declaring, requested);
-
 	inline function prepareOptionalFieldPlaceFromOwner(owner:IrValue, field:String, pathParts:Array<String>,
 			checkedDepth:Int, builder:IrLocalsBuilder, localTypes:IrLocalTypes)
 		return IrValueAndArrayLowering.prepareOptionalFieldPlaceFromOwner(this, owner, field, pathParts, checkedDepth,

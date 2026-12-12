@@ -145,7 +145,7 @@ class StaticNullCheckReuseMain {
 			IrPosition.generated("test"));
 		b.rowsIn(compiler.ir.model.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, src, IrSymbol.of("S.src").id,
 			IrPosition.generated("test"));
-		b.call(compiler.ir.passes.nullability.IrOptionalFieldStorage.copyName("Box", "v", "Box", "v"), [dst, src],
+		b.call(compiler.ir.passes.nullability.IrOptionalFieldPlaces.copyName("Box", "v", "Box", "v"), [dst, src],
 			Void);
 		b.returnValue(b.constVoid());
 		var init = b.finish("__init", Void, Ordinary),

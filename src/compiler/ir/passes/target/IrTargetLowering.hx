@@ -149,7 +149,7 @@ class IrTargetLowering extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		reader.read(PROFILE, "");
 		if (verifyGenerated)
-			IrVerifier.verifyTargetFree(fn);
+			IrVerifier.verifyTargetFree(fn, declarations);
 		var body = fn.encodedBody();
 		if (!lowers(body, reader))
 			return fn;

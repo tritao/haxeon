@@ -212,10 +212,9 @@ Design debt and levers left once the peak work lands:
        bodies are copied once more. When a summary pass moves to layer 6,
        measure merging this rewrite into the first rewrite that already
        copies those bodies.
-     - Generated IR still names representation helpers: typed empty arrays
-       (`$array:empty:`) and the optional-field helpers that
-       `IrOptionalValueFlow` matches. They move with their summaries (the
-       value-array family moved in step 2).
+     - Generated IR still names one representation helper, typed empty
+       arrays (`$array:empty:`); it moves with its summary (the value-array
+       family and the optional fields moved in step 2).
      - Map `values()` of boxed values calls `__array_check_cast` explicitly,
        and stdlib's `JsonParser` calls `__reflect_dynamic_object`, so the
        verifier allows both names.
@@ -293,6 +292,25 @@ Design debt and levers left once the peak work lands:
        those, the rewrites are already bounded by the callers of what
        changed, and an incremental greatest fixpoint would be a second
        implementation of the same answer (IR_PASS_INVENTORY.md, step 7).
+     - Done: optional fields. The generator names no optional field storage
+       (`IrOptionalFieldPlaces`): a place in an optional value field is the
+       declaring class, the field and the path in it, as the `FieldGet`s
+       `$optional-place:present:` and `$optional-place:value:` (also a
+       `FieldSet`) and the calls `$optional-place:get:`, `set:`, `call:`
+       and `copy:`. A per-function stage right after the target lowering
+       gives each the slot or helper `IrOptionalFieldStorage` names, as the
+       passes up to the storage stage read those, reading per read whole the
+       declared type at its place (`UNWRAPPED`); the copy stays for the
+       storage stage, which makes it slot by slot. `--verify-ir` rejects
+       optional field helpers, optional value boxes and undeclared inline
+       slots in generated IR, and any place operation left at the end.
+       Output is byte-identical. Left: the passes between the two stages
+       (the optional scalar flow, the static null checks, reflection) still
+       read the slots and helpers, so the resolution runs first rather than
+       at the storage stage; a nullable scalar field's slots are declared
+       (ADR 0023), and generated IR keeps naming them; `$optional-value:copy:`
+       is a logical copy by value class, which the optional scalar flow
+       resolves or makes a helper for.
      - Next: the optional scalar flow's rewrite per callee the same way;
        the fixpoints by cone only where a profile shows the choice's own
        run in an edit's cost.
