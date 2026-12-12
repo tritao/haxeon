@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -57,6 +58,9 @@ class RetainedGeometry {
         Range vertices, indices;
         /* Where its vertices are (left, top, right, bottom), and the hole it leaves; both before it is moved. */
         std::array<float, 4> bounds{}, hole{};
+        /* Both on whole pixels: the edges of the pixels whose centers its vertices can cover, and of those its hole
+           holds whole. A mesh is only moved by whole pixels, so moving these edges moves its pixels exactly. */
+        std::array<float, 4> cover{}, inside{};
         /* Its uniforms, interned: equal blocks have equal IDs, and 0 is none. */
         uint32_t vertex_block = 0, fragment_block = 0;
         bool placed = false;
@@ -148,6 +152,10 @@ class RetainedGeometry {
             mesh.count = static_cast<uint32_t>(source_mesh.indices.size());
             mesh.hole = source_mesh.hole;
             mesh.bounds = vertex_bounds(source_mesh.vertices.data(), source_mesh.vertices.size(), source_mesh.stride);
+            mesh.cover = {std::floor(mesh.bounds[0]), std::floor(mesh.bounds[1]), std::ceil(mesh.bounds[2]),
+                          std::ceil(mesh.bounds[3])};
+            mesh.inside = {std::ceil(mesh.hole[0]), std::ceil(mesh.hole[1]), std::floor(mesh.hole[2]),
+                           std::floor(mesh.hole[3])};
             if (!allocate(NKGPU_BUFFER_VERTEX, source_mesh.vertices.data(), source_mesh.vertices.size(), mesh.vertices,
                           source_mesh.stride)) {
                 release(entry); return nullptr;
