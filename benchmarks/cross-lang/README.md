@@ -48,6 +48,24 @@ calls instead of 416,000, bringing Haxeon from the earlier 0.655s to about 0.502
 `HL_STDOUT_FLUSH=1` restores flushing after each print. The remaining gap includes a native call per generated character
 and the quality of the JIT's loop code.
 
+### FASTA byte output
+
+The table above predates the shared Haxe source's switch to a reusable 1,024-line byte buffer. Both generated and
+repeated sequences now go directly to stdout as bytes. The generator still scans the cumulative probabilities in
+order, now inside the loop that fills the buffer. With stdout redirected to /dev/null, strace counted 818 writes
+from Haxeon for input 2500000, down from 6,206.
+
+Nine alternating pairs on core 0 using HashLink acb9cac4, after a discarded warmup per build, gave these whole-process
+medians and maximum RSS readings. The machine was busy, so compare only the two builds within this run.
+
+| Compiler | Previous time | Buffered time | Previous peak | Buffered peak |
+|---|---:|---:|---:|---:|
+| Haxeon | 0.878 s | 0.646 s | 72.8 MiB | 8.1 MiB |
+| Stock Haxe | 0.972 s | 0.738 s | 77.8 MiB | 8.3 MiB |
+
+Output lengths and SHA-256 digests matched the previous Haxe source and Dart AOT on 31 inputs, including zero,
+partial lines, sizes around each section's first buffer boundary and both timed sizes.
+
 ### Load/store forwarding
 
 `--no-load-store-forwarding` disables block-local field/array reload forwarding independently of the inliner. A fresh comparison
