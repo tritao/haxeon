@@ -443,6 +443,16 @@ class TypeRepresentation {
 		ownerAliases.set(aliasKey, specialization.name);
 		if (addedOwnerAliases != null)
 			addedOwnerAliases.push({key: aliasKey, name: specialization.name});
+		// The class's own type in a shared body is its representation (`Slot<SharedReference>`), which names the same class.
+		if (GenericSpecializationPolicy.isGeneric(declaration) && policies.indexOf("shape") >= 0) {
+			var representationKey = SemanticSignature.type(CompilerTypes.instance(NominalKind.Class, owner,
+				representations));
+			if (representationKey != aliasKey) {
+				ownerAliases.set(representationKey, specialization.name);
+				if (addedOwnerAliases != null)
+					addedOwnerAliases.push({key: representationKey, name: specialization.name});
+			}
+		}
 		if (existing != null) {
 			session.output.requestOwner(existing);
 			requestShape(existing);

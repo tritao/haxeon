@@ -1141,11 +1141,13 @@ class IrGenerator {
 	inline function arrayElementType(array:IrValue)
 		return IrValueAndArrayLowering.arrayElementType(this, array);
 
-	inline function elementGet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, type:IrType):IrValue
-		return IrValueAndArrayLowering.elementGet(this, builder, array, index, type);
+	inline function elementGet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, type:IrType,
+			references = false):IrValue
+		return IrValueAndArrayLowering.elementGet(this, builder, array, index, type, references);
 
-	inline function elementSet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, value:IrValue):Void
-		IrValueAndArrayLowering.elementSet(this, builder, array, index, value);
+	inline function elementSet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, value:IrValue,
+			references = false):Void
+		IrValueAndArrayLowering.elementSet(this, builder, array, index, value, references);
 
 	inline function lowerDynamicChangeEquality(left:IrValue, right:IrValue, builder:IrLocalsBuilder,
 			localTypes:IrLocalTypes):IrValue

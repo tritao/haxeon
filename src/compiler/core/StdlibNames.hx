@@ -262,6 +262,9 @@ class StdlibNames {
 	/** A Float cast to a UInt32 or UInt64 (ADR 0024): its unsigned value truncated toward zero, as 64 bits. */
 	public static inline final FLOAT_TO_UNSIGNED_BITS = "std.builtin.FloatMethods.unsignedBits";
 	public static inline final HASH_MAP = "std.collections.HashMap";
+
+	/** The argument of a `@:generic` class's shared specialization (`GenericSpecializationPolicy.SHARED_REFERENCE`). */
+	public static inline final SHARED_REFERENCE = "runtime.SharedReference";
 	public static inline final OBSERVABLE_SOURCE = "std.reactive.ObservableSource";
 	public static inline final REACTIVE_RUNTIME = "std.reactive.ReactiveRuntime";
 	public static inline final OBSERVABLE_WRITE_STATUS = "std.reactive.ReactiveRuntime.observableWriteStatus";
@@ -510,6 +513,7 @@ class StdlibNames {
 		UINT64_METHODS,
 		MAP_METHODS,
 		HASH_MAP,
+		SHARED_REFERENCE,
 		OBSERVABLE_SOURCE,
 		REACTIVE_RUNTIME,
 		OBSERVABLE_WRITE_STATUS,

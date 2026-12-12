@@ -230,9 +230,11 @@ The current subset includes:
 - A generic class or interface with a concrete type argument is accepted where the same type with `Dynamic` is expected
   (`Box<Int>` as `Box<Dynamic>`), as in Haxe, including through a base class or an implemented interface. Every instantiation
   of a generic class shares one erased layout, except a `@:generic` class's, which is made for its type arguments as in Haxe,
-  once per layout: `Int`, `Float`, `Bool`, `Int64` and each struct get a class of their own, and every reference argument
-  (a class or interface instance, a `String`, an array, `Dynamic`) of an unconstrained parameter shares one, so
-  `HashMap<String, A>` and `HashMap<String, B>` are one class. A constrained parameter, or one the class's base, interfaces,
+  once per layout: `Int`, `Float`, `Bool`, `Int64`, `Dynamic` and each struct get a class of their own, and every reference
+  argument (a class or interface instance, a `String`, an array) of an unconstrained parameter shares one, so
+  `HashMap<String, A>` and `HashMap<String, B>` are one class. The shared class holds its values as references only
+  (`runtime.SharedReference`): on HashLink it reads and writes its arrays of them in place, and a caller reads a value it
+  returns unchecked, as the typer proved its type. A constrained parameter, or one the class's base, interfaces,
   structures, generic enums or function types take, or one it passes to another `@:generic` class that keeps it exact, is
   made for its exact argument (`GenericSpecializationPolicy.sharesReference`), and so is
   a `HashMap` a `Map` keeps its entries in (a `Map` with a `Hashable` key that has no native map). On a function `@:generic`

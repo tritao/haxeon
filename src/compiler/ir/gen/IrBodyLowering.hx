@@ -16,6 +16,7 @@ import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.runtime.RuntimeType;
+import compiler.semantic.GenericSpecializationPolicy;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -701,7 +702,10 @@ class IrBodyLowering {
 						if (!builder.isTerminated()) {
 							var v2 = lowerExpr(gen, body, sArg2, builder, localTypes);
 							if (!builder.isTerminated())
-								gen.elementSet(builder, v0, v1, v2);
+								gen.elementSet(builder, v0, v1, v2, switch body.types[body.exprTypeAt(sArg0)] {
+									case TArray(element): GenericSpecializationPolicy.isSharedReferenceType(element);
+									default: false;
+								});
 						}
 					}
 				case SMapAssign:
@@ -3395,7 +3399,8 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, a1, builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				gen.elementGet(builder, v0, v1, gen.lowerType(exprType));
+				gen.elementGet(builder, v0, v1, gen.lowerType(exprType),
+					GenericSpecializationPolicy.isSharedReferenceType(exprType));
 			case KPostfixLocal:
 				var local = body.locals[body.exprArg0At(id)], delta = body.exprArg1At(id);
 				if (!gen.scratch.cells.exists(local)) {

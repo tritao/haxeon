@@ -109,6 +109,24 @@ class Chain<T> {
 		return judge.check(boxed.slot.value, value);
 }
 
+/**
+ * Takes an array of its parameter from its caller. The shared class reads and writes its references in place; at `Dynamic` the
+ * array may be a view of numbers, which only `Dynamic`'s own class reads.
+ */
+@:generic
+class Listed<T> {
+	final items:Array<T>;
+
+	public function new(items:Array<T>)
+		this.items = items;
+
+	public function first():T
+		return items[0];
+
+	public function replaceFirst(value:T):Void
+		items[0] = value;
+}
+
 interface Named {
 	function name():String;
 }
@@ -230,5 +248,15 @@ function exact():Bool {
 		&& chain.matches(new Apple(4)) && !chain.matches(new Apple(5));
 }
 
+function views():Bool {
+	var ints = [1, 2], view:Array<Dynamic> = cast ints, numbers = new Listed<Dynamic>(view);
+	numbers.replaceFirst(5);
+	var pears = new Listed<Pear>([new Pear("a")]), texts = new Listed<String>(["x"]);
+	pears.replaceFirst(new Pear("b"));
+	texts.replaceFirst("y");
+	return numbers.first() == 5 && ints[0] == 5 && pears.first().name == "b" && texts.first() == "y";
+}
+
 function main():Int
-	return apples() && pears() && texts() && scalars() && slots() && holders() && nested() && exact() ? 42 : 1;
+	return apples() && pears() && texts() && scalars() && slots() && holders() && nested() && exact()
+		&& views() ? 42 : 1;

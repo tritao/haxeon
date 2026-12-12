@@ -1,10 +1,12 @@
 package compiler.semantic;
 
+import compiler.core.StdlibNames;
 import compiler.ffi.NativeLayout;
 import compiler.runtime.RuntimeShape.RuntimeShapes;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 
@@ -25,15 +27,15 @@ class GenericSpecializationPolicy {
 	 * Select an owner parameter's representation for a value-specialized class. `requiresLayoutSpecialization` says whether the
 	 * argument, as this parameter of this owner holds it, needs its exact layout (a value, a generic enum the owner holds, a
 	 * structure that holds the parameter). With `shareReferences` false (a map's storage) a `@:generic` owner's reference argument
-	 * is kept exact. `Dynamic` is the shared specialization's own argument either way, so a specialization requested again from its
-	 * representation (a warm rebuild's kept owner) is the same one.
+	 * is kept exact. `SharedReference` is the shared specialization's own argument either way, so a specialization requested again
+	 * from its representation (a warm rebuild's kept owner, the class's own type in its shared body) is the same one.
 	 */
 	public static function decideOwner(owner:AstClass, parameter:String, semantic:CompilerType,
 			requiresLayoutSpecialization:CompilerType->Bool, shareReferences = true):SpecializationDecision {
 		if (isGeneric(owner))
-			return (semantic.match(TDynamic) || shareReferences)
+			return (isSharedReferenceType(semantic) || shareReferences)
 				&& sharesReference(owner, parameter, semantic, requiresLayoutSpecialization)
-				? shared(semantic) : {representation: semantic, policy: "layout"};
+				? {representation: SHARED_REFERENCE, policy: "shape"} : {representation: semantic, policy: "layout"};
 		if (isConstrained(owner, parameter))
 			return {representation: semantic, policy: CONSTRAINED};
 		if (requiresLayoutSpecialization(semantic))
@@ -67,11 +69,11 @@ class GenericSpecializationPolicy {
 	}
 
 	/**
-	 * Whether the `@:generic` owner's `parameter` takes `semantic` as the one reference specialization, `Dynamic`, which every
+	 * Whether the `@:generic` owner's `parameter` takes `semantic` as the one reference specialization, `SHARED_REFERENCE`, which every
 	 * reference argument of it shares (as .NET's `__Canon` does), instead of a class of its own. A reference has one layout, so a
 	 * class of its own buys nothing but code: the shared one is the erased class's representation of the parameter, which every
 	 * class without `@:generic` already uses for every reference argument, with the same boundary casts at its callers. What the
-	 * body does with a value of the parameter is made for `Dynamic` (`==`, `Std.string`, a null test), and for the arguments
+	 * body does with a value of the parameter is made for a `Dynamic` (`==`, `Std.string`, a null test), and for the arguments
 	 * shared that is what their own type does: a class compares by identity, a `String` by its text, a struct or an enum, whose
 	 * `==` is declared, is not shared.
 	 *
@@ -92,14 +94,33 @@ class GenericSpecializationPolicy {
 
 	/**
 	 * Whether `type` is a reference whose value crosses to `Dynamic` and back as itself: a class or interface instance, a `String`,
-	 * an array, `Dynamic`, or a nullable or abstract of one. A function is not one (crossing adapts it, a new closure each time), nor
+	 * an array, `SHARED_REFERENCE`, or a nullable or abstract of one. `Dynamic` is not one: it may hold a boxed number, so an
+	 * array of it may be a view of numbers, which the shared body reads in place. A function is not one (crossing adapts it, a new closure each time), nor
 	 * is a structure (its record is its field set's), a map (a handle a map of `Dynamic` boxes) or an enum (its `==` is its own).
 	 */
 	static function isSharedReference(type:CompilerType):Bool
 		return switch type {
-			case TString | TDynamic | TArray(_): true;
+			case TString | TArray(_): true;
 			case TInstance(NominalKind.Class | NominalKind.Interface, _, _): true;
+			case TAbstract(declaration, _, _) if (declaration == SHARED_REFERENCE_ID): true;
 			case TNullable(inner), TAbstract(_, _, inner): isSharedReference(inner);
+			default: false;
+		};
+
+	static final SHARED_REFERENCE_ID = DeclarationId.of(StdlibNames.SHARED_REFERENCE);
+
+	/**
+	 * The argument of every shared parameter of a `@:generic` class's shared specialization: `runtime.SharedReference`, a
+	 * `Dynamic` that only ever holds a reference. It is not `Dynamic` itself, whose argument may hold a boxed number and see an
+	 * array of numbers through an `Array<Dynamic>` view, and so takes a specialization of its own.
+	 */
+	public static final SHARED_REFERENCE:CompilerType = TAbstract(SHARED_REFERENCE_ID, [], TDynamic);
+
+	/** Whether `type` is `SHARED_REFERENCE`, or a nullable of it. */
+	public static function isSharedReferenceType(type:CompilerType):Bool
+		return switch type {
+			case TAbstract(declaration, _, _): declaration == SHARED_REFERENCE_ID;
+			case TNullable(inner): isSharedReferenceType(inner);
 			default: false;
 		};
 
