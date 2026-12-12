@@ -1,17 +1,25 @@
 # Cross-language benchmarks
 
-Runtime speed of Haxeon-compiled code against stock Haxe/HashLink, .NET and Dart,
-on identical algorithms.
+Compare Haxeon JIT and AOT with stock Haxe/HashLink, .NET and Dart on the same algorithms.
 
 ```sh
 ./benchmarks/cross-lang/run.py --test-only             # build + verify output only
 ./benchmarks/cross-lang/run.py --runs 10 --size 0      # time everything available
-./benchmarks/cross-lang/run.py --langs haxeon,csharp --problems nbody
+./benchmarks/cross-lang/run.py --langs haxeon,haxeon-aot --problems nbody
 ```
 
-Results go to `out/cross-lang.json`. Languages: `haxeon` (`scripts/haxeon build`),
-`haxe-hl` (pinned stock Haxe to HashLink), `csharp` (needs `dotnet` 9 SDK),
-`dart` (needs `dart`, AOT `compile exe`). Missing toolchains are skipped.
+Results go to `out/cross-lang.json`. The default run includes all five configurations.
+
+| Option for `--langs` | Build and execution |
+|---|---|
+| `haxeon` | Development build, run as HashLink bytecode with the JIT |
+| `haxeon-aot` | Release build via `scripts/haxeon build --build-mode release`, run as a native executable |
+| `haxe-hl` | Pinned stock Haxe, run on the same HashLink VM as `haxeon` |
+| `csharp` | .NET 9 SDK, release build |
+| `dart` | Dart AOT via `dart compile exe` |
+
+The first three configurations use the same `.hx` source. Haxeon AOT requires the native SDK,
+a C compiler, CMake 3.24 or newer and a native build tool. Build time is excluded in every configuration.
 
 Timed runs are pinned to one core with `taskset` (the first P-core on hybrid CPUs;
 override with `--cpu N` or disable with `--no-pin`), which also makes the
@@ -157,7 +165,7 @@ cast, where stock Haxe reads the box inline. The IR now has a nullable primitive
 
 ## Haxeon compile status
 
-`haxeon` builds and verifies `binarytrees/1`, `nbody/1`, `spectral-norm/1`,
+`haxeon` and `haxeon-aot` build and verify `binarytrees/1`, `nbody/1`, `spectral-norm/1`,
 `fasta/1`, `merkletrees/1` and `lru/1`. Not yet built: the alternate variants
 that use `using` static extensions (`binarytrees/2`, `nbody/2`, `nbody/3`),
 because static extensions are not implemented.
