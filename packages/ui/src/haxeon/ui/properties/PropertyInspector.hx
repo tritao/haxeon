@@ -194,6 +194,7 @@ class PropertyInspector implements View {
 			var children:Array<KeyedView> = [];
 			for (section in sections) {
 				var editor = editors.get(section.id);
+				if (editor == null) continue;
 				editor.configure(enabled, labelWidth, stackedRows, searchQuery);
 				var header = new PropertyInspectorSectionHeader("header", section, () -> {
 					setSectionExpanded(section.id, !section.expanded);
@@ -227,27 +228,27 @@ class PropertyInspector implements View {
 	}
 
 	static function groupDescriptors(descriptors:Array<PropertyDescriptor>):Array<PropertyInspectorSection> {
-		var result:Array<PropertyInspectorSection> = [];
-		var byCategory:Map<String, Array<PropertyDescriptor>> = new Map();
-		var categoryIds:Map<String, String> = new Map();
-		var categoryOrder:Array<String> = [];
+		var ids:Array<String> = [];
+		var labels:Array<String> = [];
+		var groups:Array<Array<PropertyDescriptor>> = [];
+		var groupOf:Map<String, Int> = new Map();
 		for (descriptor in descriptors == null ? [] : descriptors) {
 			if (descriptor == null) throw "Inspector descriptors cannot be null";
 			var category = descriptor.category == null
 				|| descriptor.category.isEmpty() ? "General" : descriptor.category;
 			var id = category == "General" ? "general" : "category:" + category;
-			var values = byCategory.get(id);
-			if (values == null) {
-				values = [];
-				byCategory.set(id, values);
-				categoryIds.set(id, category);
-				categoryOrder.push(id);
+			var group = groupOf.get(id);
+			if (group == null) {
+				group = groups.length;
+				groupOf.set(id, group);
+				ids.push(id);
+				labels.push(category);
+				groups.push([]);
 			}
-			values.push(descriptor);
+			groups[group].push(descriptor);
 		}
-		for (id in categoryOrder) result.push(new PropertyInspectorSection(id, categoryIds.get(id),
-			byCategory.get(id)));
-		return result;
+		return [for (index in 0...groups.length) new PropertyInspectorSection(ids[index], labels[index],
+			groups[index])];
 	}
 
 	static function collectDescriptors(sections:Array<PropertyInspectorSection>):Array<PropertyDescriptor> {

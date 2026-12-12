@@ -631,12 +631,13 @@ class TreeView implements View {
 				var stored = selectedKey == null ? "" : selectedKey;
 				if (selection.value != stored) selection.update(stored);
 			}
-			if (ready != null && !stateReadyCalled) {
+			var callback = ready;
+			if (callback != null && !stateReadyCalled) {
 				stateReadyCalled = true;
 				var selectedBefore = selectedKey,
 					expansionBefore = expansionRevision,
 					offsetBefore = controller.offsetY;
-				ready(this);
+				callback(this);
 				var changed = selectedKey != selectedBefore
 					|| expansionRevision != expansionBefore || controller.offsetY != offsetBefore
 					|| controller.revealPending;
@@ -919,6 +920,7 @@ class TreeView implements View {
 		var rootIndex = low;
 		var rootKey = rootKeys[rootIndex];
 		var rootBranch = expandedBranches.get(rootKey);
+		if (rootBranch == null) throw "TreeView visible index is out of range";
 		var localIndex = index - rootOffsets[rootIndex];
 		return branchEntryAt(rootBranch, localIndex);
 	}
@@ -1094,8 +1096,9 @@ private class TreeGuideVisibility implements Disposable {
 	final animation:haxeon.ui.animation.AnimationController;
 	var target:Float = 0.0;
 
-	public function new(context:BuildContext) {animation =
-		new haxeon.ui.animation.AnimationController(context.animations);
+	public function new(context:BuildContext) {
+		animation =
+			new haxeon.ui.animation.AnimationController(context.animations);
 	}
 
 	public function hasFocus(context:BuildContext):Bool {

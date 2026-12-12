@@ -85,16 +85,17 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 			event.capturePointer(false);
 		});
 		root.on(UiEventKind.PointerMove, event -> {
-			if (source == null || pointer != event.pointerId) return;
+			var dragged = source;
+			if (dragged == null || pointer != event.pointerId) return;
 			var dx = event.x - startX, dy = event.y - startY;
 			if (!dragging && dx * dx + dy * dy < 36) return;
 			// Dragging a selected row carries the selection; the drop handler decides what moves.
-			if (!dragging && !tree.isSelected(source)) tree.select(source);
+			if (!dragging && !tree.isSelected(dragged)) tree.select(dragged);
 			dragging = true;
 			suppressClick = true;
 			var target = rowAt(event);
-			var canDrop:(String, String) -> Bool = cast tree.canDropItem;
-			var next = target != null && canDrop != null && canDrop(source, target) ? target : null;
+			var canDrop = tree.canDropItem;
+			var next = target != null && canDrop != null && canDrop(dragged, target) ? target : null;
 			if (destination != next) hoverTime = 0;
 			destination = next;
 			x = event.x;

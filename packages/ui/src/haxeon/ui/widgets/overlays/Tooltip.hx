@@ -504,7 +504,9 @@ class TooltipOverlayHost implements View {
 			if (node.styleType == "tooltip") tooltips.push(node);
 		});
 		for (tip in tooltips) {
-			lifted.push({tip: tip, anchor: tip.parent});
+			var anchor = tip.parent;
+			if (anchor == null) continue;
+			lifted.push({tip: tip, anchor: anchor});
 			root.add(tip.detach());
 		}
 		// A component that runs again alone rebuilds without the view, so what it made has tooltips still in their anchors

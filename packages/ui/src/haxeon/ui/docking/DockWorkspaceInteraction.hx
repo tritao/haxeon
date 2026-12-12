@@ -111,26 +111,27 @@ internal class DockWorkspaceInteraction implements Observable {
 
 	function updatePreview(x:Float, y:Float):Void {
 		var next:Null<DockDropPreview> = null;
-		if (draggingPanelId != null) {
+		var dragged = draggingPanelId;
+		if (dragged != null) {
 			// Header targets win over broad panel targets so a center drop can
 			// reorder an existing tab group instead of merely appending a tab.
 			for (index in 0...tabTargets.length) {
 				var tabTarget = tabTargets[tabTargets.length - index - 1];
 				var tabZone = tabTarget.zoneAt(x, y);
-				if (tabZone != null && (draggingPanelId == tabTarget.targetPanelId
-					|| model.canDock(draggingPanelId, tabTarget.targetPanelId, tabZone))) {
-					next = new DockDropPreview(draggingPanelId, tabTarget.targetPanelId, tabZone);
+				if (tabZone != null && (dragged == tabTarget.targetPanelId
+					|| model.canDock(dragged, tabTarget.targetPanelId, tabZone))) {
+					next = new DockDropPreview(dragged, tabTarget.targetPanelId, tabZone);
 					break;
 				}
 			}
 		}
-		if (next == null && draggingPanelId != null)
+		if (next == null && dragged != null)
 			for (index in 0...targets.length) {
 				var target = targets[targets.length - index - 1];
 				var zone = target.zoneAt(x, y);
-				if (zone != null && (draggingPanelId == target.targetPanelId
-					|| model.canDock(draggingPanelId, target.targetPanelId, zone))) {
-					next = new DockDropPreview(draggingPanelId, target.targetPanelId, zone);
+				if (zone != null && (dragged == target.targetPanelId
+					|| model.canDock(dragged, target.targetPanelId, zone))) {
+					next = new DockDropPreview(dragged, target.targetPanelId, zone);
 					break;
 				}
 			}

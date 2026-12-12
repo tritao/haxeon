@@ -126,6 +126,8 @@ class SettingsStore implements Observable {
 			return error;
 		adopt(definition);
 		var normalized = definition.normalize(value);
+		if (normalized == null)
+			return "Value type does not match the setting";
 		var previous = get(path);
 		if (PropertyValue.same(previous, normalized)
 			&& (!definition.preserveExplicitDefault || overrides.exists(path)))
@@ -214,17 +216,19 @@ class SettingsStore implements Observable {
 	 */
 	public function save():Bool {
 		dirty = false;
+		var file = this.file;
 		if (file == null)
 			return true;
 		// A path both saved unknown and now set cannot happen: adopting a definition takes its path out of `unknown`.
-		var values = [for (path in sortedKeys(unknown)) new JsonField(path, unknown.get(path))];
-		for (path in sortedKeys(overrides)) {
-			var value = encode(overrides.get(path));
-			if (value != null)
-				values.push(new JsonField(path, value));
+		var values = [for (path => value in unknown) new JsonField(path, value)];
+		for (path => value in overrides) {
+			var encoded = encode(value);
+			if (encoded != null)
+				values.push(new JsonField(path, encoded));
 		}
-		values.sort((first, second) -> first.name < second.name ? -1 : first.name > second.name ? 1 : 0);
-		var saved = [for (key in sortedKeys(state)) new JsonField(key, state.get(key))];
+		values.sort(byName);
+		var saved = [for (key => value in state) new JsonField(key, value)];
+		saved.sort(byName);
 		var document = JsonValue.Object(JsonObject.of([
 			new JsonField("version", JsonValue.Integer(FORMAT_VERSION)),
 			new JsonField("values", JsonValue.Object(JsonObject.of(values))),
@@ -248,7 +252,8 @@ class SettingsStore implements Observable {
 		return sortedKeys(unknown);
 
 	function load():Void {
-		if (!FileSystem.exists(file))
+		var file = this.file;
+		if (file == null || !FileSystem.exists(file))
 			return;
 		// A damaged file only resets these conveniences; the next save replaces it.
 		var raw = switch Json.parse(File.getContent(file)) {
@@ -257,32 +262,32 @@ class SettingsStore implements Observable {
 				lastError = 'Could not read settings from "$file": $error';
 				return;
 		}
-		var values = switch raw.field("values") {
-			case null: null;
-			case value: value.asObject();
-		}
+		var valuesField = raw.field("values");
+		var values = valuesField == null ? null : valuesField.asObject();
 		if (values == null) {
 			lastError = 'Could not read settings from "$file": missing "values" object';
 			return;
 		}
 		for (field in values)
 			unknown.set(field.name, field.value);
-		var saved = raw.field("state");
-		if (saved != null && saved.asObject() != null)
-			for (field in saved.asObject())
+		var savedField = raw.field("state");
+		var saved = savedField == null ? null : savedField.asObject();
+		if (saved != null)
+			for (field in saved)
 				state.set(field.name, field.value);
 	}
 
 	/** Decodes a saved value once its setting is defined; a value that no longer fits is dropped. */
 	function adopt(definition:SettingDefinition):Void {
-		if (!unknown.exists(definition.path))
+		var saved = unknown.get(definition.path);
+		if (saved == null)
 			return;
-		var decoded = decode(definition, unknown.get(definition.path));
+		var decoded = decode(definition, saved);
 		unknown.remove(definition.path);
-		if (decoded != null && definition.validate(decoded) == null
-			&& (definition.preserveExplicitDefault
-			|| !PropertyValue.same(definition.defaultValue, definition.normalize(decoded))))
-			overrides.set(definition.path, definition.normalize(decoded));
+		var normalized = decoded == null ? null : definition.normalize(decoded);
+		if (decoded != null && normalized != null && definition.validate(decoded) == null
+			&& (definition.preserveExplicitDefault || !PropertyValue.same(definition.defaultValue, normalized)))
+			overrides.set(definition.path, normalized);
 	}
 
 	function changed(path:String):Void {
@@ -324,6 +329,9 @@ class SettingsStore implements Observable {
 			case Text(data) | Enum(data): JsonValue.Text(data);
 			default: null;
 		};
+
+	static function byName(first:JsonField, second:JsonField):Int
+		return first.name < second.name ? -1 : first.name > second.name ? 1 : 0;
 
 	static function sortedKeys<T>(map:Map<String, T>):Array<String> {
 		var keys = [for (key in map.keys()) key];

@@ -91,7 +91,8 @@ class SoundFontCache implements Disposable {
 				var close = closed && !existing.loading && !failed && existing.users == 0;
 				if (close) remove(existing);
 				condition.release();
-				if (close) existing.font.dispose();
+				var font = existing.font;
+				if (close && font != null) font.dispose();
 				if (existing.failure != null)
 					return Err(existing.failure);
 				if (existing.thrown != null)
@@ -258,7 +259,8 @@ class SoundFontCache implements Disposable {
 		var close = closed && entry.users == 0;
 		if (close) remove(entry);
 		condition.release();
-		if (close) entry.font.dispose();
+		var font = entry.font;
+		if (close && font != null) font.dispose();
 	}
 
 	/** Its counts. */

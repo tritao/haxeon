@@ -32,9 +32,10 @@ internal class LiveTextBinding extends NodeBinding {
 	function apply(edit:Bool):Void {
 		if (value == computed) return;
 		value = computed;
-		if (node != null) {
-			node.setText(computed);
-			if (edit) context.touch(node);
+		var target = node;
+		if (target != null) {
+			target.setText(computed);
+			if (edit) context.touch(target);
 		}
 	}
 

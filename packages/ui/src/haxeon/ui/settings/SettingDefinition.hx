@@ -92,11 +92,13 @@ class SettingDefinition {
 				throw 'Setting option keys must be unique: "$path"';
 			keys.set(item.key, true);
 		}
-		var normalized = normalize(defaultValue);
-		var error = normalized == null ? "Default value has the wrong type" : validate(normalized);
+		var normalized = normalizeAs(type, defaultValue);
+		if (normalized == null)
+			throw 'Default value has the wrong type: "$path"';
+		this.defaultValue = normalized;
+		var error = validate(normalized);
 		if (error != null)
 			throw '$error: "$path"';
-		this.defaultValue = normalized;
 	}
 
 	/** Returns why the value cannot be stored, or null when it can. */
@@ -124,7 +126,10 @@ class SettingDefinition {
 	}
 
 	/** The value in this setting's own shape (an Int given to a Float setting becomes a Float), or null on a type mismatch. */
-	public function normalize(value:Null<PropertyValue>):Null<PropertyValue> {
+	public function normalize(value:Null<PropertyValue>):Null<PropertyValue>
+		return normalizeAs(type, value);
+
+	static function normalizeAs(type:PropertyType, value:Null<PropertyValue>):Null<PropertyValue> {
 		if (value == null)
 			return null;
 		return switch (type) {

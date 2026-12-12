@@ -137,17 +137,19 @@ class AudioCue implements Disposable {
 			: priority;
 		validatePlayback(effectiveVolume, effectivePitch, effectivePriority);
 
-		var voice:Voice = takeAvailable(selectedVariant);
-		var reused = voice != null;
-		if (voice == null && maxVoices > 0 && voices.length >= maxVoices) {
+		var reusable = takeAvailable(selectedVariant);
+		if (reusable == null && maxVoices > 0 && voices.length >= maxVoices) {
 			if (overflow == AudioCueOverflow.Drop)
 				return null;
-			voice = stealOldest(selectedVariant);
-			reused = voice != null;
-			if (voice == null && maxVoices > 0 && voices.length >= maxVoices)
+			reusable = stealOldest(selectedVariant);
+			if (reusable == null && maxVoices > 0 && voices.length >= maxVoices)
 				return null;
 		}
-		if (voice == null) {
+		var reused = reusable != null;
+		var voice:Voice;
+		if (reusable != null)
+			voice = reusable;
+		else {
 			voice = variants[selectedVariant].createVoice(voiceOptions);
 			voices.push(voice);
 			voiceVariants.push(selectedVariant);
@@ -182,8 +184,8 @@ class AudioCue implements Disposable {
 	public function stopAll():Void {
 		ensureLive();
 		var failure:Dynamic = null;
-		while (active.length > 0) {
-			var voice = active.pop();
+		var voice = active.pop();
+		while (voice != null) {
 			try {
 				if (!voice.isDisposed())
 					voice.stop();
@@ -193,6 +195,7 @@ class AudioCue implements Disposable {
 			}
 			if (!voice.isDisposed())
 				available.push(voice);
+			voice = active.pop();
 		}
 		if (failure != null)
 			throw failure;

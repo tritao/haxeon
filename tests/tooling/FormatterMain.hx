@@ -477,6 +477,11 @@ class FormatterMain {
 			|| Formatter.format(structFormatted, FormatConfigTools.make(2, true)) != structFormatted)
 			throw "formatter did not preserve struct declaration syntax";
 
+		var constructorSource =
+			"class Point {\n\tvar x:Int;\n\n\tpublic function new() {\n\t\tx = 1;\n\t\tvar p = new Point() {x = 2};\n\t}\n}\n";
+		if (Formatter.format(constructorSource, FormatConfigTools.make(4, false)) != constructorSource)
+			throw "formatter read a constructor body that starts with an assignment as an object initializer";
+
 		Sys.println("PASS: lossless width-aware formatter");
 	}
 }

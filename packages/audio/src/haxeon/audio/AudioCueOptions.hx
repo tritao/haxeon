@@ -29,7 +29,7 @@ class AudioCueOptions {
 		this.voiceOptions = copyVoiceOptions(voiceOptions);
 	}
 
-	static function copyVoiceOptions(source:VoiceOptions):VoiceOptions {
+	static function copyVoiceOptions(source:Null<VoiceOptions>):VoiceOptions {
 		var result = new VoiceOptions();
 		if (source != null) {
 			result.looping = source.looping;

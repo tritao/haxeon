@@ -262,7 +262,7 @@ class DockWorkspaceModel implements Observable {
 		return DockWorkspaceSnapshotCodec.encode(snapshot());
 
 	/** Restores a serialized layout without coupling the UI module to storage. */
-	public function restoreJson(source:String):Bool {
+	public function restoreJson(source:Null<String>):Bool {
 		var snapshot = DockWorkspaceSnapshotCodec.decode(source);
 		return snapshot != null && restorePersisted(snapshot);
 	}
@@ -365,7 +365,9 @@ class DockWorkspaceCommands {
 			var panelId = context.parameters.getString("panel");
 			if (panelId == null)
 				panelId = model.activePanelId;
-			var panel = panelId == null ? null : model.get(panelId);
+			if (panelId == null)
+				return false;
+			var panel = model.get(panelId);
 			return panel != null && panel.closable && model.isOpen(panelId);
 		}), scope);
 		registry.register(Command.contextual(prefix + ".reset", "Reset workspace", _ -> {
