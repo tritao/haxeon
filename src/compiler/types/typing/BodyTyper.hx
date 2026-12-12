@@ -389,9 +389,6 @@ class BodyTyper implements BodyTyping {
 		// A copy is typed again when its default's body changes.
 		if (copied != null)
 			session.readMember(FactAspect.Body, copied.owner, fn.name);
-		// Typed with its own type parameters, the body still stands for its specialization (`localTypeRepresentation`).
-		if (elaboration != null)
-			context.localTypeRepresentation = elaboration.type;
 		// The body's names, resolved once: the analyses below read them (docs/design/BODY_RESOLUTION.md). As a lambda's, it is
 		// the body as declared, before the default-argument prologue, whose writes are added below; a generic function's is
 		// shared with its other specializations and with `GenericInstantiation`.

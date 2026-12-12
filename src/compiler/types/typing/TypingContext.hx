@@ -30,9 +30,9 @@ class TypingContext {
 	public var lexicalOwner(get, never):Null<String>;
 	public final typeSubstitutions:Map<String, CompilerType>;
 	/**
-	 * What the body's own types are in its code, where they are not themselves: a local generic function's erased types, or an
-	 * elaborated generic body's specialization (`GenericElaboration`). The structures it registers, the lambdas it names and the
-	 * generic calls it makes are of these types, as typing the body at them gives.
+	 * What the body's own type parameters stand for while the elaboration pass makes a decision typing left to it
+	 * (`TypingSession.elaborateDecision`, `BodyTyper.elaborateGenericCall`): the decision is made on the body's own typing as
+	 * typing it at those types would make it. Typing itself never sets it.
 	 */
 	public var localTypeRepresentation:Null<CompilerType->CompilerType> = null;
 

@@ -1570,9 +1570,9 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/**
-	 * `type` as the body being typed represents it (`TypingContext.localTypeRepresentation`): an elaborated body typed with its
-	 * own `T` stands for its specialization, so what depends on the representation (whether a value is a struct, the name of a
-	 * helper) is decided for the representation's type. `type` itself elsewhere.
+	 * `type` as the elaboration pass stands for it while it makes a decision of a body typed with its own `T`
+	 * (`TypingContext.localTypeRepresentation`): what depends on the representation (whether a value is a struct, a member's
+	 * owner specialization) is decided for the representation's type. `type` itself while typing.
 	 */
 	public function represented(type:CompilerType):CompilerType {
 		var representation = currentContext.localTypeRepresentation;

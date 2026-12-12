@@ -2252,7 +2252,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			context = bodyTyper.enterBody(unit, own, classDecl.name),
 			scope = new Scope();
 		context.memberInitializer = true;
-		context.localTypeRepresentation = elaboration.type;
 		scope.defineReceiver(session.representation.receiverType(classDecl.name, own), field.span);
 		var initializer = type == null ? bodyTyper.typeInferredFieldInitializer(field, scope, classDecl.name,
 			provisional) : bodyTyper.typeFieldInitializer(field, scope, type, initializerLabel(classDecl, field));
