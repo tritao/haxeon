@@ -91,18 +91,20 @@ regular recursive generic enums are in the next section.
   across `SemanticProgram.replaceBodies` is the suspect.
 - **Generic code is typed per representation** (plan step 2.7). Stage 2
   of [GENERIC_TYPING_ONCE.md](docs/design/GENERIC_TYPING_ONCE.md) landed
-  with ADR 0032: every generic body is typed with its own type parameters
-  and its code is made by the elaboration pass. A called body is still
-  typed once per representation, the pass inside that typing, because the
-  typing makes three choices from the represented types
-  (`TypingContext.localTypeRepresentation`): a nested generic call's callee
-  specialization, a lambda's name and the structures it registers. Make
-  those decisions of the pass, keep one typing per body, elaborate it for
-  each representation, and delete the check units that are the only typing
-  of a body nothing calls (`checkGeneric`, `checkAbstractMember`'s generic
-  case, `checkEnumMethods`, `typeSharedUnit(checkOnly)`,
-  `TypingOutput.checkOnly`). Measure typing on the UI showcase, where the
-  check units were most of the repeated typing. Service lane, after it:
+  with ADR 0032, and typing no longer reads what a body's type parameters
+  stand for: nested generic calls, registered structures, helper names and
+  members of other generic owners are decisions of the elaboration pass,
+  and lambda names hash the body's own types (2026-12-12). A called body is
+  still typed once per representation, each typing the same but for the
+  body's name, which it writes into its lambdas, environments and cells,
+  the closures it registers, its helper requests' origin, its deferred
+  decisions' context and its unit's reads (the note's last section). Type
+  each body once under its declaration's name, copy and rename that per
+  elaboration, then delete the check units that are the only typing of a
+  body nothing calls (`checkGeneric`, `checkAbstractMember`'s generic case,
+  `checkEnumMethods`, `TypingOutput.checkOnly`). Measure typing on the UI
+  showcase, where the check units were most of the repeated typing.
+  Service lane, after it:
   1. Finish step 2.4: type the parser's repaired syntax with the real typer,
      then delete the language service's approximate typer (the item below).
   2. The Android reload crash (below).
