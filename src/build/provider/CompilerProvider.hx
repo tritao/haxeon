@@ -3,6 +3,7 @@ package build.provider;
 import build.AotCompiler;
 import build.AotCompiler.SourcesDigest;
 import build.HaxeonSdk;
+import build.Target.TargetOs;
 import build.lowering.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
@@ -59,6 +60,9 @@ class CompilerProvider {
 			].concat(entry == null ? [] : ["--entry=" + entry]),
 			inputs:Array<String> = [],
 			contentInputs:Array<String> = [];
+		// Linux release programs can use the collector's thread-local allocation buffers.
+		if (aheadOfTime && !live && !context.developmentMetadata && context.environment.target.os == TargetOs.Linux)
+			arguments.push(CompileOptions.INLINE_ALLOCATION);
 		if (context.webHost != null) {
 			arguments.push("--export=haxeon.platform.BrowserHost.tick");
 			var contract = haxe.io.Path.join([context.webHost, "haxeon_memory_contract.json"]);

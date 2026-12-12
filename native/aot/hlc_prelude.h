@@ -49,6 +49,13 @@ static inline double hlc_f64( unsigned int high, unsigned int low ) {
 	memcpy(&value,&bits,sizeof(value)); return value;
 }
 
+/* Validate the guard widths once so hlc_new can read each live policy flag directly. Line pages require
+ * bitmap updates, and unfamiliar descriptors must go through the collector. */
+static inline int hlc_alloc_layout( const hl_jit_alloc_data *d ) {
+	return !d->line_bitmap_bytes && d->nguards == 5 && d->guards[0].bytes == 4 && d->guards[1].bytes == 1
+		&& d->guards[2].bytes == 8 && d->guards[3].bytes == 4 && d->guards[4].bytes == 1;
+}
+
 #ifdef HLC_INLINE_ALLOCATION
 /*
  * `hlc_new`: an object allocated from the thread's allocation buffer as the JIT's inline allocation does, by the descriptor
@@ -70,19 +77,19 @@ static inline unsigned char *hlc_thread_pointer( void ) {
 static inline void *hlc_new( hl_jit_alloc_data *d, hl_type *t ) {
 #ifdef HLC_INLINE_ALLOC
 	if( !d->type ) return hl_alloc_obj(t);
-	for(int i=0;i<d->nguards;i++) {
-		hl_jit_alloc_guard *g = d->guards + i;
-		uint64 v = g->bytes == 1 ? *(volatile unsigned char*)g->address : g->bytes == 4 ? *(volatile unsigned int*)g->address : *(volatile uint64*)g->address;
-		if( v & g->mask ) return hl_jit_alloc_slow(t);
-	}
-	if( !d->runtime->allocation_ready ) return hl_jit_alloc_slow(t);
-	unsigned char *th = *(unsigned char**)(hlc_thread_pointer() + d->tls_offset);
+	const hl_jit_alloc_guard *g = d->guards;
+#define HLC_GUARD(i, T) (*(volatile T*)g[i].address & g[i].mask)
+	if( HLC_GUARD(0,unsigned int) || HLC_GUARD(1,unsigned char) || HLC_GUARD(2,uint64)
+		|| HLC_GUARD(3,unsigned int) || HLC_GUARD(4,unsigned char) || !d->runtime->allocation_ready )
+		return hl_jit_alloc_slow(t);
+#undef HLC_GUARD
+	hl_thread_info *th = *(hl_thread_info**)(hlc_thread_pointer() + d->tls_offset);
 	if( !th ) return hl_jit_alloc_slow(t);
-	unsigned char *tlab = *(unsigned char**)(th + d->tlab_field);
+	unsigned char *tlab = (unsigned char*)th->gc_tlab;
 	if( !tlab ) return hl_jit_alloc_slow(t);
 	unsigned char **slot = (unsigned char**)(tlab + d->slot_offset);
 	unsigned char *p = slot[0];
-	if( !p || (uintptr_t)(p + d->block) > (uintptr_t)slot[1] ) return hl_jit_alloc_slow(t);
+	if( !p || (uintptr_t)p + d->block > (uintptr_t)slot[1] ) return hl_jit_alloc_slow(t);
 	slot[0] = p + d->block;
 	for(int o=HL_WSIZE;o<d->block;o+=HL_WSIZE) *(void**)(p + o) = NULL;
 	*(hl_type**)p = d->type;

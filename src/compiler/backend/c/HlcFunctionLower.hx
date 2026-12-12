@@ -966,6 +966,10 @@ class HlcFunctionLower {
 		// The runtime reads the value through a pointer: a named copy gives it one.
 		var source = '(${cTypeOf(from)}[]){$expression}';
 		return switch types.kind(to) {
+			// Mirror hl_dyn_castp's exact object shortcut. Nulls and other types still go through the runtime.
+			case Obj if (types.kind(from) == Dyn):
+				var type = typeAddress(to);
+				'($target)($expression && $expression->t == $type ? (void*)$expression : hl_dyn_castp($source,${typeAddress(from)},$type))';
 			case F64: 'hl_dyn_castd($source,${typeAddress(from)})';
 			case F32: 'hl_dyn_castf($source,${typeAddress(from)})';
 			case I64, Guid: 'hl_dyn_casti64($source,${typeAddress(from)})';

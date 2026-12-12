@@ -465,10 +465,15 @@ fast paths, also at calls of their shared helpers (`IrSharedRuntimeCalls` saves 
 value array reads from the scalar lane with the view resolved where the array value is defined; the typed interface method
 table prologue of dispatch functions; ordinary C function calls (`CNativeCall`) through the runtime's dispatch. Array bounds
 checks are inline compares, dropped where an earlier check in the block still holds (`IrLoopBounds.keepsArrays`) or the loop
-proves the index in range (`IrLoopBounds`). Objects are allocated by `hl_alloc_obj`. The JIT allocates small objects inline
-on Linux x86-64 and AArch64; the C backend does with the typed option
-`CompileOptions.inlineAllocation` (`--inline-allocation`), which allocates by `hlc_new` from the collector's own descriptor
-(`hl_jit_alloc_prepare`, filled at start-up). A cast from `Null<T>` to `T` reads the box inline, as the JIT's
+proves the index in range (`IrLoopBounds`).
+Linux release builds of native programs enable `CompileOptions.inlineAllocation` (`--inline-allocation`). At startup
+`hl_jit_alloc_prepare` describes each eligible type. The SDK checks the guard widths once, then `hlc_new` reads the live
+guards at every allocation before using the thread's allocation buffer. A pending collection, instrumentation or an
+exhausted buffer takes the slow path. Line pages require bitmap updates, so they use `hl_alloc_obj`, as do unknown
+descriptor layouts and unsupported targets. The standalone compiler still requires the flag.
+
+For a cast from `Dynamic` to an object, the generated C checks for an exact type match before calling `hl_dyn_castp`.
+The runtime handles nulls, subclasses and failed casts. A cast from `Null<T>` to `T` reads the box inline, as the JIT's
 `emit_dyn_cast` does, instead of calling `hl_dyn_casti`.
 
 Measured on the cross-language benchmarks (`benchmarks/cross-lang`, first bench input, median of 5 interleaved runs, wall time,
