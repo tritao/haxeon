@@ -4,8 +4,9 @@
 // layer target and the window pass, mixing path boxes and retained glyph batches with streamed
 // borders, shadows and composites under changing scissors. Each frame changes one hovered row so
 // both the retained-geometry hits and the streaming path are exercised. The benchmark reports
-// executor CPU time per frame, submitted GPU state changes and a framebuffer checksum that must
-// stay identical when the renderer is optimized.
+// executor CPU time per frame, the user-space instructions it retires (Linux, where perf events are
+// readable), submitted GPU state changes and a framebuffer checksum that must stay identical when the
+// renderer is optimized.
 //
 // Labels sit inside their rows. With --hanging-labels each label's text box starts 21 pixels into
 // its 32-pixel row instead, so its glyphs reach into the next row and every row depends on the
@@ -26,6 +27,12 @@
 #include <GL/gl.h>
 #else
 #include <GL/gl.h>
+#endif
+#if defined(__linux__)
+#include <linux/perf_event.h>
+#include <sys/ioctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 
 #include <algorithm>
@@ -244,6 +251,38 @@ double thread_cpu_us() {
 #endif
 }
 
+// User-space instructions retired by the calling thread, or nothing where perf events are not readable.
+class InstructionCounter {
+  public:
+    InstructionCounter() {
+#if defined(__linux__)
+        perf_event_attr attr{};
+        attr.size = sizeof(attr);
+        attr.type = PERF_TYPE_HARDWARE;
+        attr.config = PERF_COUNT_HW_INSTRUCTIONS;
+        attr.exclude_kernel = 1;
+        attr.exclude_hv = 1;
+        fd_ = static_cast<int>(syscall(SYS_perf_event_open, &attr, 0, -1, -1, 0));
+#endif
+    }
+    ~InstructionCounter() {
+#if defined(__linux__)
+        if (fd_ >= 0) close(fd_);
+#endif
+    }
+    bool available() const { return fd_ >= 0; }
+    double read() const {
+        uint64_t value = 0;
+#if defined(__linux__)
+        if (fd_ < 0 || ::read(fd_, &value, sizeof(value)) != sizeof(value)) return 0;
+#endif
+        return static_cast<double>(value);
+    }
+
+  private:
+    int fd_ = -1;
+};
+
 struct Summary {
     double median, p10, p90, mean;
 };
@@ -295,9 +334,11 @@ int run(nk_surface surface, int width, int height, const Options &options) {
     if (!renderer->uploadAtlases(*scene.text, true)) return 5;
     const WindowTarget window_target{window, target};
     constexpr int warmup = 30;
-    std::vector<double> cpu_times, wall_times;
+    std::vector<double> cpu_times, wall_times, instructions;
     cpu_times.reserve(frames);
     wall_times.reserve(frames);
+    instructions.reserve(frames);
+    const InstructionCounter counter;
     UiRendererStats first{}, last{};
     uint64_t checksum = 0;
     for (int frame = 0; frame < warmup + frames; ++frame) {
@@ -306,7 +347,9 @@ int run(nk_surface surface, int width, int height, const Options &options) {
         RenderExecutionError error{};
         const auto started = std::chrono::steady_clock::now();
         const double cpu_started = thread_cpu_us();
+        const double instructions_started = counter.read();
         const bool executed = execute_render_plan(*renderer, scene.plan, scene.resources, window_target, &error);
+        const double instructions_retired = counter.read() - instructions_started;
         const double cpu_elapsed = thread_cpu_us() - cpu_started;
         const auto elapsed = std::chrono::steady_clock::now() - started;
         if (!executed) {
@@ -316,6 +359,7 @@ int run(nk_surface surface, int width, int height, const Options &options) {
         }
         if (frame >= warmup) {
             cpu_times.push_back(cpu_elapsed);
+            instructions.push_back(instructions_retired);
             wall_times.push_back(std::chrono::duration<double, std::micro>(elapsed).count());
         }
         // The hovered row cycles; this frame's pixels are fixed for checksum comparisons.
@@ -333,6 +377,11 @@ int run(nk_surface surface, int width, int height, const Options &options) {
                 cpu.p10, cpu.p90, cpu.mean);
     std::printf("  wall_us/frame: median=%.1f p10=%.1f p90=%.1f mean=%.1f\n", wall.median, wall.p10,
                 wall.p90, wall.mean);
+    if (counter.available()) {
+        const Summary retired = summarize(instructions);
+        std::printf("  instructions/frame: median=%.0f p10=%.0f p90=%.0f\n", retired.median, retired.p10,
+                    retired.p90);
+    }
     std::printf("  per frame: draws=%.1f pipeline_changes=%.1f binding_changes=%.1f "
                 "uniform_changes=%.1f submitted_bytes=%.0f passes=%.1f\n",
                 (last.draws - first.draws) / count,

@@ -18,9 +18,6 @@ enum class UiShaderKind {
     Solid,
     UiQuad,
     Path,
-    AlphaGlyph,
-    SdfGlyph,
-    ColorGlyph,
     Composite,
     Effect,
     Blur,
@@ -39,9 +36,6 @@ bool create_shader(UiRendererImpl::State &state, UiShaderKind kind, nkgpu_shader
     case UiShaderKind::Solid: return create(solid_default_table);
     case UiShaderKind::UiQuad: return create(ui_quad_default_table);
     case UiShaderKind::Path: return create(path_default_table);
-    case UiShaderKind::AlphaGlyph: return create(text_alpha_default_table);
-    case UiShaderKind::SdfGlyph: return create(text_sdf_default_table);
-    case UiShaderKind::ColorGlyph: return create(text_color_default_table);
     case UiShaderKind::Composite: return create(composite_default_table);
     case UiShaderKind::Effect: return create(effect_default_table);
     case UiShaderKind::Blur: return create(blur_default_table);
@@ -188,9 +182,6 @@ bool UiRendererImpl::initialize() {
 
     if (!create_shader(*state_, UiShaderKind::Solid, state_->solid_shader) ||
         !create_shader(*state_, UiShaderKind::Path, state_->path_shader) ||
-        !create_shader(*state_, UiShaderKind::AlphaGlyph, state_->alpha_glyph_shader) ||
-        !create_shader(*state_, UiShaderKind::SdfGlyph, state_->sdf_glyph_shader) ||
-        !create_shader(*state_, UiShaderKind::ColorGlyph, state_->color_glyph_shader) ||
         !create_shader(*state_, UiShaderKind::Composite, state_->composite_shader) ||
         !create_shader(*state_, UiShaderKind::Effect, state_->effect_shader) ||
         !create_shader(*state_, UiShaderKind::Blur, state_->blur_shader) ||
@@ -201,13 +192,6 @@ bool UiRendererImpl::initialize() {
         return false;
 
     const auto premultiplied = premultiplied_blend();
-    const nkgpu_blend_state glyph_blend{1,
-                                        NKGPU_BLENDFACTOR_SRC_ALPHA,
-                                        NKGPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
-                                        NKGPU_BLENDOP_ADD,
-                                        NKGPU_BLENDFACTOR_ONE,
-                                        NKGPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
-                                        NKGPU_BLENDOP_ADD};
     auto make_stencil = [](nkgpu_stencil_face_state front, nkgpu_stencil_face_state back) {
         nkgpu_stencil_state result{};
         result.enabled = 1;
@@ -248,8 +232,6 @@ bool UiRendererImpl::initialize() {
     PipelineOptions fringe_options{};
     fringe_options.blend = &premultiplied;
     fringe_options.stencil = &fringe_stencil;
-    PipelineOptions glyph_options{};
-    glyph_options.blend = &glyph_blend;
     PipelineOptions surface_options{};
     surface_options.depth_stencil = true;
     surface_options.cull = true;
@@ -283,21 +265,6 @@ bool UiRendererImpl::initialize() {
                          {{0, offsetof(PathVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(PathVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
                          fringe_options, state_->path_fringe_pipeline) ||
-        !create_pipeline(*state_, state_->alpha_glyph_shader, sizeof(GlyphVertex),
-                         {{0, offsetof(GlyphVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(GlyphVertex, u), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {2, offsetof(GlyphVertex, red), NKGPU_VERTEXFORMAT_UBYTE4N}},
-                         glyph_options, state_->alpha_glyph_pipeline) ||
-        !create_pipeline(*state_, state_->sdf_glyph_shader, sizeof(GlyphVertex),
-                         {{0, offsetof(GlyphVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(GlyphVertex, u), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {2, offsetof(GlyphVertex, red), NKGPU_VERTEXFORMAT_UBYTE4N}},
-                         glyph_options, state_->sdf_glyph_pipeline) ||
-        !create_pipeline(*state_, state_->color_glyph_shader, sizeof(GlyphVertex),
-                         {{0, offsetof(GlyphVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(GlyphVertex, u), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {2, offsetof(GlyphVertex, red), NKGPU_VERTEXFORMAT_UBYTE4N}},
-                         color_options, state_->color_glyph_pipeline) ||
         !create_pipeline(*state_, state_->composite_shader, sizeof(TextureVertex),
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
@@ -320,7 +287,8 @@ bool UiRendererImpl::initialize() {
                           {2, offsetof(QuadVertex, color), NKGPU_VERTEXFORMAT_FLOAT4},
                           {3, offsetof(QuadVertex, params), NKGPU_VERTEXFORMAT_FLOAT4},
                           {4, offsetof(QuadVertex, shape), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {5, offsetof(QuadVertex, radii), NKGPU_VERTEXFORMAT_FLOAT4}},
+                          {5, offsetof(QuadVertex, radii), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {6, offsetof(QuadVertex, clip), NKGPU_VERTEXFORMAT_FLOAT4}},
                          color_options, state_->ui_quad_pipeline) ||
         !create_pipeline(*state_, state_->mask_shader, sizeof(TextureVertex),
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
@@ -350,7 +318,7 @@ bool UiRendererImpl::initialize() {
                                        white.data(), white.size(), 0, &state_->white_image)))
         return false;
     const auto &config = state_->stream_config;
-    const uint64_t initial_bytes = uint64_t{config.vertex_page_bytes} * 2 +
+    const uint64_t initial_bytes = uint64_t{config.vertex_page_bytes} +
         uint64_t{config.small_vertex_page_bytes} * 2 + config.index_page_bytes;
     const auto valid_page = [](uint32_t bytes) {
         return bytes && !(bytes & 3) && bytes <= uint32_t{INT32_MAX};
@@ -370,12 +338,11 @@ bool UiRendererImpl::initialize() {
         return true;
     };
     if (!create_stream(0, config.vertex_page_bytes, NKGPU_BUFFER_VERTEX, state_->solid_vertices) ||
-        !create_stream(1, config.vertex_page_bytes, NKGPU_BUFFER_VERTEX, state_->glyph_vertices) ||
-        !create_stream(2, config.small_vertex_page_bytes, NKGPU_BUFFER_VERTEX, state_->composite_vertices) ||
-        !create_stream(3, config.small_vertex_page_bytes, NKGPU_BUFFER_VERTEX, state_->surface_mesh_vertices) ||
-        !create_stream(4, config.index_page_bytes, NKGPU_BUFFER_INDEX, state_->indices))
+        !create_stream(1, config.small_vertex_page_bytes, NKGPU_BUFFER_VERTEX, state_->composite_vertices) ||
+        !create_stream(2, config.small_vertex_page_bytes, NKGPU_BUFFER_VERTEX, state_->surface_mesh_vertices) ||
+        !create_stream(3, config.index_page_bytes, NKGPU_BUFFER_INDEX, state_->indices))
         return false;
-    state_->stats.gpu_resources = 38;
+    state_->stats.gpu_resources = 31;
     state_->initialized = true;
     return true;
 }

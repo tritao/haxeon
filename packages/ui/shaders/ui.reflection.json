@@ -3825,1392 +3825,6 @@
         }
       }
     },
-    "text_alpha": {
-      "default": {
-        "defines": [],
-        "dependencies": [
-          "text.glsl"
-        ],
-        "targets": {
-          "glsl300es": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_text_alpha_glsl300es_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_text_alpha_glsl300es_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [
-                  {
-                    "array_count": 1,
-                    "name": "text_vs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "glsl410": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_text_alpha_glsl410_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_text_alpha_glsl410_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [
-                  {
-                    "array_count": 1,
-                    "name": "text_vs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "hlsl5": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_text_alpha_hlsl5_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_text_alpha_hlsl5_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "metal_ios": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_alpha_metal_ios_fragment"
-              },
-              "vertex": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_alpha_metal_ios_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "metal_macos": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_alpha_metal_macos_fragment"
-              },
-              "vertex": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_alpha_metal_macos_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "text_color": {
-      "default": {
-        "defines": [],
-        "dependencies": [
-          "text.glsl"
-        ],
-        "targets": {
-          "glsl300es": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_text_color_glsl300es_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_text_color_glsl300es_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [
-                  {
-                    "array_count": 1,
-                    "name": "text_vs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "glsl410": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_text_color_glsl410_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_text_color_glsl410_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [
-                  {
-                    "array_count": 1,
-                    "name": "text_vs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "hlsl5": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_text_color_hlsl5_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_text_color_hlsl5_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "metal_ios": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_color_metal_ios_fragment"
-              },
-              "vertex": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_color_metal_ios_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "metal_macos": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_color_metal_macos_fragment"
-              },
-              "vertex": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_color_metal_macos_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "text_sdf": {
-      "default": {
-        "defines": [],
-        "dependencies": [
-          "text.glsl"
-        ],
-        "targets": {
-          "glsl300es": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_text_sdf_glsl300es_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_text_sdf_glsl300es_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [
-                  {
-                    "array_count": 1,
-                    "name": "text_vs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "glsl410": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_text_sdf_glsl410_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_text_sdf_glsl410_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [
-                  {
-                    "array_count": 1,
-                    "name": "text_vs_params",
-                    "type": "vec4"
-                  }
-                ],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "hlsl5": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main",
-                "source": "ui_shader_text_sdf_hlsl5_fragment"
-              },
-              "vertex": {
-                "entry_point": "main",
-                "source": "ui_shader_text_sdf_hlsl5_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "metal_ios": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_sdf_metal_ios_fragment"
-              },
-              "vertex": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_sdf_metal_ios_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          },
-          "metal_macos": {
-            "attributes": [
-              {
-                "format": "float2",
-                "name": "position",
-                "semantic": {
-                  "index": 0,
-                  "name": "TEXCOORD"
-                },
-                "slot": 0
-              },
-              {
-                "format": "float2",
-                "name": "uv0",
-                "semantic": {
-                  "index": 1,
-                  "name": "TEXCOORD"
-                },
-                "slot": 1
-              },
-              {
-                "format": "float4",
-                "name": "color0",
-                "semantic": {
-                  "index": 2,
-                  "name": "TEXCOORD"
-                },
-                "slot": 2
-              }
-            ],
-            "image_sampler_pairs": [
-              {
-                "image_slot": 0,
-                "name": "tex_smp",
-                "sampler_slot": 0
-              }
-            ],
-            "images": [
-              {
-                "binding": 0,
-                "multisampled": false,
-                "name": "tex",
-                "sample_type": "float",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "2d"
-              }
-            ],
-            "samplers": [
-              {
-                "binding": 0,
-                "name": "smp",
-                "slot": 0,
-                "stage": "fragment",
-                "type": "filtering"
-              }
-            ],
-            "stages": {
-              "fragment": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_sdf_metal_macos_fragment"
-              },
-              "vertex": {
-                "entry_point": "main0",
-                "source": "ui_shader_text_sdf_metal_macos_vertex"
-              }
-            },
-            "storage_buffers": [],
-            "threads": {},
-            "uniform_blocks": [
-              {
-                "binding": 0,
-                "gl_uniforms": [],
-                "members": [
-                  {
-                    "array_count": 1,
-                    "name": "value",
-                    "offset": 0,
-                    "type": "vec4"
-                  }
-                ],
-                "name": "text_vs_params",
-                "size": 16,
-                "slot": 0,
-                "stage": "vertex"
-              }
-            ]
-          }
-        }
-      }
-    },
     "ui_quad": {
       "default": {
         "defines": [],
@@ -5273,11 +3887,44 @@
                   "name": "TEXCOORD"
                 },
                 "slot": 5
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 6,
+                  "name": "TEXCOORD"
+                },
+                "slot": 6
               }
             ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
+            "image_sampler_pairs": [
+              {
+                "image_slot": 0,
+                "name": "tex_smp",
+                "sampler_slot": 0
+              }
+            ],
+            "images": [
+              {
+                "binding": 0,
+                "multisampled": false,
+                "name": "tex",
+                "sample_type": "float",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "2d"
+              }
+            ],
+            "samplers": [
+              {
+                "binding": 0,
+                "name": "smp",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "filtering"
+              }
+            ],
             "stages": {
               "fragment": {
                 "entry_point": "main",
@@ -5370,11 +4017,44 @@
                   "name": "TEXCOORD"
                 },
                 "slot": 5
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 6,
+                  "name": "TEXCOORD"
+                },
+                "slot": 6
               }
             ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
+            "image_sampler_pairs": [
+              {
+                "image_slot": 0,
+                "name": "tex_smp",
+                "sampler_slot": 0
+              }
+            ],
+            "images": [
+              {
+                "binding": 0,
+                "multisampled": false,
+                "name": "tex",
+                "sample_type": "float",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "2d"
+              }
+            ],
+            "samplers": [
+              {
+                "binding": 0,
+                "name": "smp",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "filtering"
+              }
+            ],
             "stages": {
               "fragment": {
                 "entry_point": "main",
@@ -5467,11 +4147,44 @@
                   "name": "TEXCOORD"
                 },
                 "slot": 5
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 6,
+                  "name": "TEXCOORD"
+                },
+                "slot": 6
               }
             ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
+            "image_sampler_pairs": [
+              {
+                "image_slot": 0,
+                "name": "tex_smp",
+                "sampler_slot": 0
+              }
+            ],
+            "images": [
+              {
+                "binding": 0,
+                "multisampled": false,
+                "name": "tex",
+                "sample_type": "float",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "2d"
+              }
+            ],
+            "samplers": [
+              {
+                "binding": 0,
+                "name": "smp",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "filtering"
+              }
+            ],
             "stages": {
               "fragment": {
                 "entry_point": "main",
@@ -5558,11 +4271,44 @@
                   "name": "TEXCOORD"
                 },
                 "slot": 5
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 6,
+                  "name": "TEXCOORD"
+                },
+                "slot": 6
               }
             ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
+            "image_sampler_pairs": [
+              {
+                "image_slot": 0,
+                "name": "tex_smp",
+                "sampler_slot": 0
+              }
+            ],
+            "images": [
+              {
+                "binding": 0,
+                "multisampled": false,
+                "name": "tex",
+                "sample_type": "float",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "2d"
+              }
+            ],
+            "samplers": [
+              {
+                "binding": 0,
+                "name": "smp",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "filtering"
+              }
+            ],
             "stages": {
               "fragment": {
                 "entry_point": "main0",
@@ -5649,11 +4395,44 @@
                   "name": "TEXCOORD"
                 },
                 "slot": 5
+              },
+              {
+                "format": "float4",
+                "name": "clip0",
+                "semantic": {
+                  "index": 6,
+                  "name": "TEXCOORD"
+                },
+                "slot": 6
               }
             ],
-            "image_sampler_pairs": [],
-            "images": [],
-            "samplers": [],
+            "image_sampler_pairs": [
+              {
+                "image_slot": 0,
+                "name": "tex_smp",
+                "sampler_slot": 0
+              }
+            ],
+            "images": [
+              {
+                "binding": 0,
+                "multisampled": false,
+                "name": "tex",
+                "sample_type": "float",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "2d"
+              }
+            ],
+            "samplers": [
+              {
+                "binding": 0,
+                "name": "smp",
+                "slot": 0,
+                "stage": "fragment",
+                "type": "filtering"
+              }
+            ],
             "stages": {
               "fragment": {
                 "entry_point": "main0",

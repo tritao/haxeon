@@ -38,14 +38,6 @@
       ]
     },
     {
-      "file": "text.glsl",
-      "programs": [
-        "text_alpha",
-        "text_sdf",
-        "text_color"
-      ]
-    },
-    {
       "file": "composite.glsl",
       "programs": [
         "composite"

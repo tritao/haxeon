@@ -217,7 +217,7 @@ bool quad_paint(const PreparedPathOperation &operation) {
 /* A fill-mode ui_quad vertex: `color` premultiplied, fringe coverage `uv` scaled by `multiplier`. */
 QuadVertex quad_fill_vertex(float x, float y, float u, float v, const std::array<float, 4> &color,
                             float multiplier) {
-    return {x, y, u, v, color, {multiplier, 0.0f, -1.0f, 0.0f}, {}, {}};
+    return {x, y, u, v, color, {multiplier, 0.0f, kQuadFill, 0.0f}, {}, {}, kNoClip};
 }
 
 PathMesh make_paint_mesh(const PreparedPathData &path, const PreparedPathOperation &operation,
@@ -637,7 +637,7 @@ bool UiRendererImpl::drawBoxShadow(float x, float y, float width, float height,
     const auto point = [&](float px, float py) {
         return QuadVertex{px * transform[0] + py * transform[2] + transform[4],
                           px * transform[1] + py * transform[3] + transform[5], px, py, color, params, shape,
-                          shadow.radii};
+                          shadow.radii, kNoClip};
     };
     const std::array<QuadVertex, 4> vertices{point(left, top), point(right, top),
                                              point(right, bottom), point(left, bottom)};
