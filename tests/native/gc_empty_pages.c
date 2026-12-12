@@ -13,6 +13,7 @@
 
 HL_API void hl_gc_enable(bool enabled);
 HL_API double hl_gc_heap_bytes(void);
+HL_API double hl_gc_collections(void);
 static void *anchor;
 static int failures, finalizers, reused;
 /* The span of the small blocks phase 0 allocated, all garbage once it returns. */
@@ -81,6 +82,15 @@ int main(int argc, char **argv) {
 	mode=atoi(argv[1]);
 	hl_global_init(); hl_register_thread(&marker); hl_gc_enable(false);
 	if(!run(0)) return 3;
+	/* Start with an allocation-triggered collection on the dirty heap. The following explicit major must
+	   discard even the pages the automatic sweep offered to Linux for lazy reclamation. */
+	if(mode == 2) {
+		double before = hl_gc_collections();
+		hl_gc_enable(true);
+		hl_gc_alloc_noptr(1024);
+		hl_gc_enable(false);
+		if(hl_gc_collections() <= before) { fprintf(stderr,"automatic collection did not run\n"); return 17; }
+	}
 	hl_gc_major();
 	double heap=hl_gc_heap_bytes();
 	if(heap > (8+4+2)*(double)(1<<20)) { fprintf(stderr,"budget exceeded: %.0f\n",heap); return 4; }

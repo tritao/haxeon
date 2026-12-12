@@ -10,3 +10,7 @@ for mode in 0 1; do
  HL_GC_KEEP_EMPTY=$mode HL_GC_EMPTY_BUDGET=4194304 PATH="$library:$PATH" LD_LIBRARY_PATH="$library${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$guards" "$mode"
 done
 HL_GC_KEEP_EMPTY=1 HL_GC_EMPTY_BUDGET=0 PATH="$library:$PATH" LD_LIBRARY_PATH="$library${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$guards" 0
+# Sweep synchronously so the explicit major follows a completed automatic sweep.
+if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
+ HL_GC_SWEEPER=0 HL_GC_MIN_TRIGGER=1048576 HL_GC_KEEP_EMPTY=1 HL_GC_EMPTY_BUDGET=4194304 "$guards" 2
+fi
