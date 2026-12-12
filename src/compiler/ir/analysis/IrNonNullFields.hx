@@ -4,11 +4,14 @@ import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
+import compiler.ir.analysis.IrNonNullFacts.IrNonNullFlowQuery;
+import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPassScratch.IrNonNullScratch;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
@@ -479,7 +482,9 @@ class IrNonNullFields {
 		var index = compiler.ir.model.IrProgramIndex.of(program),
 			byName = index.objectsByName(),
 			byId = last == null ? index.objectsById() : null,
-			contributions = [for (fn in functions) storesOf(fn, byName, byId, kept, keys)],
+			graph = new IrBodyGraph(),
+			scratch = new IrNonNullScratch(),
+			contributions = [for (fn in functions) storesOf(fn, byName, byId, kept, keys, graph, scratch)],
 			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives,
 				functions, program.entryPoint),
 			lastRead = last == null ? null : last.inputs;
@@ -906,78 +911,126 @@ class IrNonNullFields {
 
 	/** The contribution of `fn`: the one `stores` keeps for it, or one read now and kept (`IrFunctionValues.made`). */
 	static function storesOf(fn:IrFunction, objects:Map<String, IrObject>, objectsById:Null<SymbolMap<IrObject>>,
-			stores:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys):IrFieldStores
-		return stores == null ? read(fn, objects, objectsById, keys)
-			: stores.made(fn, fn -> read(fn, objects, objectsById, keys));
+			stores:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, graph:IrBodyGraph,
+			scratch:IrNonNullScratch):IrFieldStores
+		return stores == null ? read(fn, objects, objectsById, keys, graph, scratch)
+			: stores.made(fn, fn -> read(fn, objects, objectsById, keys, graph, scratch));
 
 	static function read(fn:IrFunction, objects:Map<String, IrObject>, objectsById:Null<SymbolMap<IrObject>>,
-			keys:IrFieldKeys):IrFieldStores {
+			keys:IrFieldKeys, graph:IrBodyGraph, scratch:IrNonNullScratch):IrFieldStores {
 		var made = new IrFieldStores(),
 			body = fn.encodedBody();
 		var receiver = IrValueId.of(-1);
 		var receiverClass = IrNonNullFacts.receiverClass(body);
 		if (receiverClass != null && IrNonNullFacts.isMethodReceiver(body, objects.get(receiverClass)))
 			receiver = body.argument(0);
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), tries = false;
-			while (row >= 0) {
-				switch body.opcode(row) {
-					case IrOpcode.BeginTry:
-						tries = true;
-					case IrOpcode.FieldSet:
-						var fieldSym = body.symbol(row), name = fieldSym.name, objVal = body.operand(row, 0);
-						switch body.valueType(objVal) {
-							case Obj(type):
-								var value = body.operand(row, 1);
-								if (isReference(body.valueType(value))) {
-									var source = fresh(body, value, receiver, keys);
-									var ownerId = body.valueSymbolId(objVal);
-									if (source == NOT_FRESH)
-										made.nullable.push(!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
-											: keys.key(type, name));
-									else if (source != IrObjectInit.FRESH) {
-										made.copied.push(!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
-											: keys.key(type, name));
-										made.copied.push(source);
-									}
+		var currentBlock = -1, tries = false;
+		function visitRow(block:Int, row:Int, flow:Null<IrNonNullFlowQuery>):Void {
+			if (block != currentBlock) {
+				currentBlock = block;
+				tries = false;
+			}
+			switch body.opcode(row) {
+				case IrOpcode.BeginTry:
+					tries = true;
+				case IrOpcode.FieldSet:
+					var fieldSym = body.symbol(row), name = fieldSym.name, objVal = body.operand(row, 0);
+					switch body.valueType(objVal) {
+						case Obj(type):
+							var value = body.operand(row, 1);
+							if (isReference(body.valueType(value))) {
+								var source = flow != null && flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body,
+									value, receiver, keys);
+								var ownerId = body.valueSymbolId(objVal);
+								if (source == NOT_FRESH)
+									made.nullable.push(!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
+										: keys.key(type, name));
+								else if (source != IrObjectInit.FRESH) {
+									made.copied.push(!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
+										: keys.key(type, name));
+									made.copied.push(source);
 								}
-							default:
-								made.anyOwner.push(name);
-						}
-					case IrOpcode.StructureSet:
-						// A structure's field is written in its record, or by name in whatever object the value holds (the
-						// access's miss path): a store to the field of every owner of the name.
-						if (isReference(body.valueType(body.operand(row, 1)))
-							&& fresh(body, body.operand(row, 1), receiver, keys) != IrObjectInit.FRESH)
-							made.anyOwner.push(compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
-					case IrOpcode.Call:
-						if (body.operandCount(row) >= 2)
-							switch body.valueType(body.operand(row, 0)) {
-								case Dyn:
-									dynamicCall(body, row, made);
-								default:
 							}
-						passedArguments(body, row, receiver, keys, made);
-					case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-						made.closures.push(body.symbol(row).name);
-					case IrOpcode.NewObject:
-						// One made inside a try region counts with nothing set: the handler could see it at any point.
-						var type = body.symbol(row).name,
-							outVal = body.output(row),
-							outId = body.valueSymbolId(outVal),
-							object = objectsById != null
-								&& !outId.isNone() ? objectsById.get(outId) : objects.get(type);
-						if (object != null && !object.isValue)
-							made.inits.push(tries ? new IrObjectInit(type, false) : initOf(body, block, row,
-								outVal, type, false, receiver, keys));
-					default:
+						default:
+							made.anyOwner.push(name);
+					}
+				case IrOpcode.StructureSet:
+					// A structure's field is written in its record, or by name in whatever object the value holds (the
+					// access's miss path): a store to the field of every owner of the name.
+					var value = body.operand(row, 1);
+					if (isReference(body.valueType(value))
+						&& (flow == null || !flow.isNonNull(value))
+						&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
+						made.anyOwner.push(compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
+				case IrOpcode.Call:
+					if (body.operandCount(row) >= 2)
+						switch body.valueType(body.operand(row, 0)) {
+							case Dyn:
+								dynamicCall(body, row, made);
+							default:
+						}
+					passedArguments(body, row, receiver, keys, flow, made);
+				case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
+					made.closures.push(body.symbol(row).name);
+				case IrOpcode.NewObject:
+					// One made inside a try region counts with nothing set: the handler could see it at any point.
+					var type = body.symbol(row).name,
+						outVal = body.output(row),
+						outId = body.valueSymbolId(outVal),
+						byId = objectsById,
+						object = byId != null && !outId.isNone() ? byId.get(outId) : objects.get(type);
+					if (object != null && !object.isValue)
+						made.inits.push(tries ? new IrObjectInit(type, false) : initOf(body, block, row,
+							outVal, type, false, receiver, keys));
+				default:
+			}
+		}
+		if (needsFlow(body, receiver, keys)) {
+			graph.reset(body);
+			IrNonNullFacts.walkFlow(body, graph, scratch, receiver.exists(), visitRow);
+		} else {
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block), terminator = body.terminatorRow(block);
+				while (row >= 0 && row != terminator) {
+					visitRow(block, row, null);
+					row = body.nextRow(row);
 				}
-				row = body.nextRow(row);
 			}
 		}
 		if (receiverClass != null && receiver.exists() && body.name == receiverClass + ".new")
 			made.inits.push(initOf(body, 0, -1, receiver, receiverClass, true, receiver, keys));
 		return made.settled();
+	}
+
+	/** Whether `body` has any field store or non-runtime call with a reference operand not proven fresh at a glance. */
+	static function needsFlow(body:IrBody, receiver:IrValueId, keys:IrFieldKeys):Bool {
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block), terminator = body.terminatorRow(block);
+			while (row >= 0 && row != terminator) {
+				switch body.opcode(row) {
+					case IrOpcode.FieldSet:
+						var value = body.operand(row, 1);
+						if (isReference(body.valueType(value))
+							&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
+							return true;
+					case IrOpcode.StructureSet:
+						var value = body.operand(row, 1);
+						if (isReference(body.valueType(value))
+							&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
+							return true;
+					case IrOpcode.Call if (!isRuntimeName(body.symbol(row).name)):
+						for (index in 0...body.operandCount(row)) {
+							var value = body.operand(row, index);
+							if (!compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value))
+								&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
+								return true;
+						}
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -1005,7 +1058,7 @@ class IrNonNullFields {
 	 * for a call of a runtime function (`isRuntimeName`), which is never a candidate.
 	 */
 	static function passedArguments(body:IrBody, row:Int, receiver:IrValueId, keys:IrFieldKeys,
-			made:IrFieldStores):Void {
+			flow:Null<IrNonNullFlowQuery>, made:IrFieldStores):Void {
 		if (isRuntimeName(body.symbol(row).name))
 			return;
 		var count = -1;
@@ -1014,7 +1067,8 @@ class IrNonNullFields {
 			// Any value that can be null is recorded, whatever the callee's argument type: the callee's own type decides later.
 			if (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value)))
 				continue;
-			var source = fresh(body, value, receiver, keys);
+			var source = flow != null
+				&& flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
 			if (source == IrObjectInit.FRESH)
 				continue;
 			if (count < 0) {

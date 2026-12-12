@@ -35,10 +35,15 @@ class NonNullArgumentsMain {
 	static inline final FORWARDED = 6;
 	static inline final FORWARDED_NULL = 7;
 	static inline final RUNTIME_NAME = 8;
+	static inline final FLOW_BRANCH = 9;
+	static inline final FLOW_DEREF = 10;
 
 	static function main():Void {
-		var proven = [FRESH => true, FORWARDED => true];
-		for (shape in [FRESH, NULL, CLOSURE, EXPOSED, METHOD, DYNAMIC, FORWARDED, FORWARDED_NULL, RUNTIME_NAME]) {
+		var proven = [FRESH => true, FORWARDED => true, FLOW_BRANCH => true, FLOW_DEREF => true];
+		for (shape in [
+			FRESH, NULL, CLOSURE, EXPOSED, METHOD, DYNAMIC, FORWARDED, FORWARDED_NULL, RUNTIME_NAME, FLOW_BRANCH,
+			FLOW_DEREF
+		]) {
 			var made = program(shape), name = readName(shape), expected = proven.exists(shape);
 			var arguments = IrNonNullFields.of(made).argumentsOf(name), checked = shape == METHOD ? 1 : 0;
 			expect(expected ? arguments.length == 1 && arguments[0] == checked : arguments.indexOf(checked) < 0,
@@ -92,13 +97,26 @@ class NonNullArgumentsMain {
 		var fresh = b.newObject("Box"), callee = shape == FORWARDED || shape == FORWARDED_NULL ? "forward" : name;
 		var given = switch shape {
 			case NULL, FORWARDED_NULL: b.constNull(Obj("Box"));
-			case DYNAMIC: b.safeCast(b.call("unknown", [], Dyn), Obj("Box"));
+			case DYNAMIC, FLOW_BRANCH, FLOW_DEREF: b.safeCast(b.call("unknown", [], Dyn), Obj("Box"));
 			default: fresh;
 		};
 		if (shape == CLOSURE)
 			b.staticClosure(name, Function([Obj("Box")], I32));
 		b.call(callee, shape == METHOD ? [fresh, fresh] : [fresh], I32);
-		b.returnValue(b.call(callee, shape == METHOD ? [fresh, given] : [given], I32));
+		if (shape == FLOW_BRANCH) {
+			var isNull = b.equal(given, b.constNull(Obj("Box"))),
+				onNull = b.createBlock(),
+				onNonNull = b.createBlock();
+			b.branch(isNull, onNull, onNonNull);
+			b.select(onNull);
+			b.returnValue(b.constInt(0));
+			b.select(onNonNull);
+			b.returnValue(b.call(callee, [given], I32));
+		} else {
+			if (shape == FLOW_DEREF)
+				b.fieldGet(given, "value", I32);
+			b.returnValue(b.call(callee, shape == METHOD ? [fresh, given] : [given], I32));
+		}
 		made.functions.push(b.finish("main", I32, Ordinary));
 		b = new IrBuilder();
 		b.returnValue(b.constNull(Dyn));

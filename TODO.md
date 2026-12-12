@@ -368,10 +368,10 @@ Design debt and levers left once the peak work lands:
      set as the fields, which a constructor's arguments now qualify; HL and
      HL/C seed `IrNonNullFacts` with them (self-compile: −1.1% `ONullCheck`).
      Declared types, null-safe or not, stay untrusted (`Dynamic`, casts, array
-     reads and closures still pass null). Left: methods' arguments (needs
-     dispatch targets and by-name reflection in the proof), and call arguments
-     proven by flow (a dereference or null test before the call), not only at
-     a glance.
+     reads and closures still pass null). Flow-proven call arguments and field
+     stores (dereferences and null tests dominating the call/store) are also
+     proven via `IrNonNullFacts.walkFlow`. Left: methods' arguments (needs
+     dispatch targets and by-name reflection in the proof).
 - **One scripted reorganization commit** at a quiet point: `ir/model` into the
   `ir` root, `compiler.tools` to `compiler.driver`, `src/tools` to `src/cli`
   (`scripts/apply-ir-layout.py`, removed after

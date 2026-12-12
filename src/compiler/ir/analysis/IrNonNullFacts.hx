@@ -115,6 +115,14 @@ class IrNonNullFacts {
 	}
 
 	/**
+	 * Runs intra-procedural non-null flow on `body` (no inter-procedural field or argument assumptions), calling
+	 * `visit(block, row, query)` before each non-terminator row. `query.isNonNull(value)` is valid only during `visit`.
+	 */
+	public static function walkFlow(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch, receiver:Bool,
+			visit:(Int, Int, IrNonNullFlowQuery) -> Void):Void
+		new NonNullBodyFlow(body, graph, scratch, receiver, null, null).runWithVisitor(visit);
+
+	/**
 	 * Whether `body`'s first argument is a receiver that is never null: `body` is a method or the constructor of `object`, a class,
 	 * or a lambda and `object` its environment. Haxe checks the receiver of a method call at the call (a dereference, a receiver
 	 * check, a dispatch that matched its class), so a method is never entered with a null `this`; nor is a constructor, which runs on
@@ -167,9 +175,15 @@ class IrNonNullFacts {
 		};
 }
 
+/** Read-only view of the values proven non-null on entry to the current row during `IrNonNullFacts.walkFlow`. */
+@:nullSafety(Strict)
+interface IrNonNullFlowQuery {
+	function isNonNull(value:IrValueId):Bool;
+}
+
 /** The analysis of one body: per row, whether its receiver is proven non-null on entry. */
 @:nullSafety(Strict)
-private class NonNullBodyFlow {
+private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	final body:IrBody;
 	final graph:IrBodyGraph;
 	final scratch:IrNonNullScratch;
@@ -188,6 +202,10 @@ private class NonNullBodyFlow {
 
 	var words = 0;
 	var hasRows = false;
+	var activeFacts:Array<Int> = [];
+
+	public inline function isNonNull(value:IrValueId):Bool
+		return words > 0 && has(activeFacts, value);
 
 	public function new(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
@@ -209,7 +227,15 @@ private class NonNullBodyFlow {
 		return casts ? (body.opcode(row) == IrOpcode.SafeCast ? body.operand(row, 0) : IrValueId.of(-1))
 			: IrNonNullFacts.checkedRow(body, row);
 
-	public function run(casts = false):Void {
+	static function noVisit(_:Int, _:Int, _:IrNonNullFlowQuery):Void {}
+
+	public function run(casts = false):Void
+		runCore(casts, false, noVisit);
+
+	public function runWithVisitor(visit:(Int, Int, IrNonNullFlowQuery) -> Void):Void
+		runCore(false, true, visit);
+
+	function runCore(casts:Bool, hasVisitor:Bool, visit:(Int, Int, IrNonNullFlowQuery) -> Void):Void {
 		var valueCount = body.valueLimit(), blockCount = 0;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= blockCount)
@@ -249,7 +275,9 @@ private class NonNullBodyFlow {
 						nulls[out] = true;
 						hasConstNull = true;
 					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
-						IrOpcode.ConstString:
+						IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue:
+						fresh.push(out);
+					case IrOpcode.ToDyn if (IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0)))):
 						fresh.push(out);
 					case IrOpcode.ExactTypeTest:
 						testValue[out] = body.operand(row, 0);
@@ -276,8 +304,19 @@ private class NonNullBodyFlow {
 				row = body.nextRow(row);
 			}
 		}
-		if (count == 0)
+		if (count == 0) {
+			if (hasVisitor) {
+				words = 0;
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block), terminator = body.terminatorRow(block);
+					while (row >= 0 && row != terminator) {
+						visit(block, row, this);
+						row = body.nextRow(row);
+					}
+				}
+			}
 			return;
+		}
 		if (hasConstNull && hasEqual) {
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block), terminator = body.terminatorRow(block);
@@ -298,11 +337,16 @@ private class NonNullBodyFlow {
 		if (body.blockCount() == 1 && !hasTry && graph.predecessorCount(body.blockId(0)) == 0) {
 			var facts = before, proven = scratch.provenRows;
 			enter(facts);
+			activeFacts = facts;
 			var id = body.blockId(0), row = body.firstRow(0), terminator = body.terminatorRow(0);
 			while (row >= 0 && row != terminator) {
-				var checked = query(row, casts);
-				if (checked.exists() && has(facts, checked))
-					proven.add(row);
+				if (hasVisitor)
+					visit(0, row, this);
+				else {
+					var checked = query(row, casts);
+					if (checked.exists() && has(facts, checked))
+						proven.add(row);
+				}
 				transfer(row, facts, id, false);
 				row = body.nextRow(row);
 			}
@@ -352,6 +396,7 @@ private class NonNullBodyFlow {
 			}
 		}
 		var facts = before, proven = scratch.provenRows;
+		activeFacts = facts;
 		for (block in 0...body.blockCount()) {
 			var id = body.blockId(block);
 			if (hasRows && graph.isReachable(id))
@@ -365,9 +410,13 @@ private class NonNullBodyFlow {
 					set(facts, value, true);
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
-				var receiver = query(row, casts);
-				if (receiver.exists() && has(facts, receiver))
-					proven.add(row);
+				if (hasVisitor)
+					visit(block, row, this);
+				else {
+					var receiver = query(row, casts);
+					if (receiver.exists() && has(facts, receiver))
+						proven.add(row);
+				}
 				transfer(row, facts, id, !hasTry);
 				row = body.nextRow(row);
 			}
@@ -443,8 +492,12 @@ private class NonNullBodyFlow {
 			set(facts, receiver, true);
 		switch opcode {
 			case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
-				IrOpcode.ConstString:
+				IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue:
 				set(facts, body.output(row), true);
+			case IrOpcode.ToDyn:
+				var operand = body.operand(row, 0);
+				if (IrTypeIds.isScalarId(body.valueTypeId(operand)) || has(facts, operand))
+					set(facts, body.output(row), true);
 			case IrOpcode.Call if (body.output(row).exists() && fromFields[body.output(row)]):
 				set(facts, body.output(row), true);
 			case IrOpcode.FieldGet if (fromFields[body.output(row)]):
