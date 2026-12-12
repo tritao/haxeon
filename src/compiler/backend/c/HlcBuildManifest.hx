@@ -25,7 +25,7 @@ import haxe.io.BytesOutput;
  */
 @:nullSafety(Strict)
 class HlcBuildManifest {
-	public static inline final FORMAT = "hlc-manifest-v1";
+	public static inline final FORMAT = "hlc-manifest-v2";
 
 	public final format:String;
 	public final digest:BackendUnitFingerprint;
