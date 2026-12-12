@@ -258,7 +258,8 @@ class ClosureEscapes {
 	/** The argument a call passes, without the conversions coercion wraps around it: what `borrowedArguments` records. */
 	public static function core(value:TypedExpression):TypedExpression
 		return switch value.expression {
-			case TCast(inner), TAbiCast(inner), TNullableWrap(inner), TParameterConversion(inner, _): core(inner);
+			case TCast(inner), TAbiCast(inner), TNullableWrap(inner), TParameterConversion(inner, _),
+				TParameterOperation(Represented(_), [inner]): core(inner);
 			case TBlockExpression(statements, result):
 				var bound = boundValue(statements, result);
 				bound == null ? value : core(bound);

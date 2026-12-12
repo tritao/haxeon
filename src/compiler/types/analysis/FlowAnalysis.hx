@@ -182,7 +182,8 @@ class FlowAnalysis {
 	/** `expression` without the casts and conversions `accessPlace` reads through. */
 	static function unwrapped(expression:TypedExpression):TypedExpression
 		return switch expression.expression {
-			case TCast(value), TAbiCast(value), TToDynamic(value), TParameterConversion(value, _): unwrapped(value);
+			case TCast(value), TAbiCast(value), TToDynamic(value), TParameterConversion(value, _),
+				TParameterOperation(Represented(_), [value]): unwrapped(value);
 			default: expression;
 		};
 
@@ -319,7 +320,8 @@ class FlowAnalysis {
 					default: null;
 				}
 			case TMapGet(map, key): mapEntryPlace(map, key, places, create);
-			case TCast(value), TAbiCast(value), TToDynamic(value), TParameterConversion(value, _):
+			case TCast(value), TAbiCast(value), TToDynamic(value), TParameterConversion(value, _),
+				TParameterOperation(Represented(_), [value]):
 				accessPlace(value, places, create);
 			default: null;
 		};
@@ -330,8 +332,8 @@ class FlowAnalysis {
 				var binding = scope.typedBinding(expression),
 					source = binding == null ? null : scope.mapKeySourceOf(binding);
 				source == null ? expression.mapKeySource : source;
-			case TCast(value), TAbiCast(value), TToDynamic(value),
-				TParameterConversion(value, _): mapKeySource(value, scope);
+			case TCast(value), TAbiCast(value), TToDynamic(value), TParameterConversion(value, _),
+				TParameterOperation(Represented(_), [value]): mapKeySource(value, scope);
 			default: expression.mapKeySource;
 		};
 	}
@@ -339,7 +341,8 @@ class FlowAnalysis {
 	static function isNullValue(expression:TypedExpression):Bool
 		return switch expression.expression {
 			case TNullLiteral: true;
-			case TNullableWrap(value), TParameterConversion(value, _): isNullValue(value);
+			case TNullableWrap(value), TParameterConversion(value, _), TParameterOperation(Represented(_), [value]):
+				isNullValue(value);
 			default: false;
 		};
 
@@ -515,6 +518,9 @@ class FlowAnalysis {
 	static function unwrappedId(b:TypedBodyBuilder, id:TypedExprId):TypedExprId
 		return switch b.exprKindAt(id) {
 			case KCast | KAbiCast | KToDynamic | KParameterConversion: unwrappedId(b, b.exprArg0At(id));
+			case KParameterOperation:
+				var view = b.decisionViewAt(id);
+				view < 0 ? id : unwrappedId(b, view);
 			default: id;
 		};
 
@@ -656,6 +662,9 @@ class FlowAnalysis {
 			case KMapGet: mapEntryPlaceId(b, b.exprArg0At(id), b.exprArg1At(id), places, create);
 			case KCast | KAbiCast | KToDynamic | KParameterConversion:
 				accessPlaceId(b, b.exprArg0At(id), places, create);
+			case KParameterOperation:
+				var view = b.decisionViewAt(id);
+				view < 0 ? null : accessPlaceId(b, view, places, create);
 			default: null;
 		};
 
@@ -663,6 +672,9 @@ class FlowAnalysis {
 		return switch b.exprKindAt(id) {
 			case KNullLiteral: true;
 			case KNullableWrap | KParameterConversion: isNullValueId(b, b.exprArg0At(id));
+			case KParameterOperation:
+				var view = b.decisionViewAt(id);
+				view >= 0 && isNullValueId(b, view);
 			default: false;
 		};
 }

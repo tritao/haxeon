@@ -3890,7 +3890,8 @@ class ExpressionTyper {
 			default: false;
 		}) || switch expression.expression {
 			case TNullLiteral: true;
-			case TNullableWrap(value), TCast(value), TParameterConversion(value, _): isNullOperand(value);
+			case TNullableWrap(value), TCast(value), TParameterConversion(value, _),
+				TParameterOperation(Represented(_), [value]): isNullOperand(value);
 			default: false;
 		};
 
@@ -4384,6 +4385,7 @@ class ExpressionTyper {
 		return switch call.expression {
 			case TCall(name, _), TCNativeCall(name, _), TMethodCall(_, name, _): session.isPureCall(name);
 			case TCast(inner), TAbiCast(inner), TParameterConversion(inner, _),
+				TParameterOperation(Represented(_), [inner]),
 				TNoReturn(inner): isPureCallExpression(inner);
 			default: false;
 		};

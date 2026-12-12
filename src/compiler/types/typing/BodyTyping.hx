@@ -139,6 +139,8 @@ interface BodyTyping {
 	function elaborateOperation(operation:compiler.types.TypedAst.ParameterOperation, arguments:Array<TypedExpression>,
 			span:compiler.core.Source.SourceSpan):TypedExpression;
 	function elaborateName(provisional:String, map:CompilerType->CompilerType):String;
+	function elaborateDecision(decision:compiler.types.TypedAst.ParameterDecision, values:Array<TypedExpression>,
+			@:escaping map:CompilerType->CompilerType):TypedExpression;
 	function elaborateGenericCall(call:compiler.types.TypedAst.ParameterGenericCall, arguments:Array<TypedExpression>,
 			span:compiler.core.Source.SourceSpan, @:escaping represent:CompilerType->CompilerType):TypedExpression;
 	function typeDefaultExpression(argument:AstArgument, expected:CompilerType,

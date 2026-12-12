@@ -11,6 +11,7 @@ import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
+import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedStatement;
@@ -72,18 +73,30 @@ class LocalGenericFunction {
 			return session.representation.boundaryCast(callee(session, family, substitutions), type);
 		var context = session.currentContext;
 		return session.monomorphs.knownValue(type, family.span,
-			known -> session.withLexicalContext(context,
-			() -> session.representation.boundaryCast(callee(session, family, substitutions), known)));
+			known -> session.withLexicalContext(context, () -> selected(session, family, substitutions, known)));
+	}
+
+	/**
+	 * The closure of the family for `substitutions`, as `type`. Where the type arguments name the enclosing body's type parameters,
+	 * the variant is the elaboration pass's to select, for each type they stand for.
+	 */
+	function selected(session:TypingSession, family:TypedExpression, substitutions:Map<String, CompilerType>,
+			type:CompilerType):TypedExpression {
+		var actuals = [for (parameter in parameters) session.monomorphs.closeReached(substitutions.get(parameter))];
+		if (!Lambda.exists(actuals, TypeRepresentation.mentionsTypeParameter))
+			return session.representation.boundaryCast(callee(session, family, substitutions), type);
+		return session.represent([type].concat(actuals), [family], Converts, type, family.span, (types, values) -> {
+			var represented = substitutions.copy();
+			for (index in 0...parameters.length)
+				represented.set(parameters[index], types[index + 1]);
+			return session.representation.boundaryCast(callee(session, values[0], represented), types[0]);
+		});
 	}
 
 	function callee(session:TypingSession, family:TypedExpression,
 			substitutions:Map<String, CompilerType>):TypedExpression {
 		var type = physical, index = 0;
-		var enclosingRepresentation = session.currentContext.localTypeRepresentation;
 		var concrete = substitutions.copy();
-		if (enclosingRepresentation != null)
-			for (parameter in parameters)
-				concrete.set(parameter, enclosingRepresentation(concrete.get(parameter)));
 		var actuals = [for (parameter in parameters) session.monomorphs.closeReached(concrete.get(parameter))];
 		for (index in 0...parameters.length)
 			concrete.set(parameters[index], actuals[index]);

@@ -43,6 +43,7 @@ import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.ControlFlow;
 import compiler.types.analysis.Scope;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
+import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedArgument;
@@ -716,8 +717,14 @@ class BodyTyper implements BodyTyping {
 			case LayoutQuery(kind, type, field): expressionTyper.layoutQuery(kind, type, field, span);
 			case BytesStruct(name, type): callResolver.bytesStructs.operation(name, type, arguments, span);
 			case NullComparison: expressionTyper.nullComparison(arguments[0], arguments[1], span);
-			case GenericCall(_): throw new InternalError("The elaboration pass makes this operation itself");
+			case GenericCall(_),
+				Represented(_): throw new InternalError("The elaboration pass makes this operation itself");
 		};
+
+	/** What `decision` makes of `values` where `map` substitutes the body's type parameters (`GenericElaboration`). */
+	public function elaborateDecision(decision:compiler.types.TypedAst.ParameterDecision,
+			values:Array<TypedExpression>, @:escaping map:CompilerType->CompilerType):TypedExpression
+		return session.elaborateDecision(decision, values, map);
 
 	/** The name the provisional `provisional` stands for where `map` substitutes the body's type parameters (`GenericElaboration`). */
 	public function elaborateName(provisional:String, map:CompilerType->CompilerType):String
@@ -3408,9 +3415,14 @@ class BodyTyper implements BodyTyping {
 			var method = session.signatures.required(getter);
 			var methodInfo = session.methodInfoOf(getter),
 				owner = methodInfo == null ? requiredString(parentPath(getter)) : methodInfo.owner,
-				methodResult = session.representation.resolveMethodResult(typedObject.type, owner, method),
-				call = new TypedExpression(TMethodCall(typedObject, getter, []), methodResult.physical, span);
-			return session.representation.memberResultBoundary(call, methodResult, typedObject.type, owner, method);
+				representation = session.representation;
+			return representation.throughOwner(typedObject.type, [typedObject],
+				representation.resolveMethodResult(typedObject.type, owner, method).semantic, Calls(getter), span,
+				(ownerType, values) -> {
+					var methodResult = representation.resolveMethodResult(ownerType, owner, method),
+						call = new TypedExpression(TMethodCall(values[0], getter, []), methodResult.physical, span);
+					representation.memberResultBoundary(call, methodResult, ownerType, owner, method);
+				});
 		}
 		var ownerId:Null<DeclarationId> = switch typedObject.type {
 			case TInstance(Class, className, _), TInstance(Interface, className, _): className;
@@ -3447,16 +3459,22 @@ class BodyTyper implements BodyTyping {
 		}
 		if (nominalOwnerId != null && property == null)
 			MemberAccess.fieldById(session, nominalOwnerId, name, false, span);
-		var fieldRepresentation = session.representation.resolveField(typedObject.type, name, span),
+		var representation = session.representation,
 			stableFlowValue = isStableFlowReceiver(typedObject) && isFinalInstanceField(typedObject.type, name);
-		return session.representation.memberFieldBoundary(new TypedExpression(TField(typedObject, name),
-			fieldRepresentation.physical, span, stableFlowValue), fieldRepresentation, typedObject.type, name);
+		return representation.throughOwner(typedObject.type, [typedObject],
+			representation.resolveField(typedObject.type, name, span).semantic, Reads(name, stableFlowValue), span,
+			(ownerType, values) -> {
+				var fieldRepresentation = representation.resolveField(ownerType, name, span);
+				representation.memberFieldBoundary(new TypedExpression(TField(values[0], name),
+					fieldRepresentation.physical, span, stableFlowValue), fieldRepresentation, ownerType, name);
+			});
 	}
 
 	static function isStableFlowReceiver(value:TypedExpression):Bool
 		return switch value.expression {
 			case TLocal(_), TCaptured(_): true;
-			case TCast(inner), TAbiCast(inner), TParameterConversion(inner, _): isStableFlowReceiver(inner);
+			case TCast(inner), TAbiCast(inner), TParameterConversion(inner, _),
+				TParameterOperation(Represented(_), [inner]): isStableFlowReceiver(inner);
 			case TField(_, _) if (value.stableFlowValue): true;
 			default: false;
 		};
@@ -3530,9 +3548,14 @@ class BodyTyper implements BodyTyping {
 		var method = session.signatures.required(setter),
 			methodInfo = session.methodInfoOf(setter),
 			owner = methodInfo == null ? requiredString(parentPath(setter)) : methodInfo.owner,
-			arguments = session.representation.adaptMethodArguments(object.type, owner, method, [value]),
-			methodResult = session.representation.resolveMethodResult(object.type, owner, method);
-		return new TypedExpression(TMethodCall(object, setter, arguments), methodResult.physical, span);
+			representation = session.representation;
+		return representation.throughOwner(object.type, [object, value],
+			representation.resolveMethodResult(object.type, owner, method).physical, Calls(setter), span,
+			(ownerType, values) -> {
+				var arguments = representation.adaptMethodArguments(ownerType, owner, method, [values[1]]),
+					methodResult = representation.resolveMethodResult(ownerType, owner, method);
+				new TypedExpression(TMethodCall(values[0], setter, arguments), methodResult.physical, span);
+			});
 	}
 
 	public function findStaticField(className:String, name:String, span:SourceSpan):{owner:String, type:CompilerType} {
@@ -4242,7 +4265,7 @@ class BodyTyper implements BodyTyping {
 			// Only a local: a scoped local is never captured (`ScopedEscapeChecker` rejects that before typing).
 			case TLocal(local): bindings.get(local);
 			case TCopy(inner, _), TNullableWrap(inner), TCast(inner), TAbiCast(inner),
-				TParameterConversion(inner, _): scopedSource(inner);
+				TParameterConversion(inner, _), TParameterOperation(Represented(_), [inner]): scopedSource(inner);
 			default: null;
 		};
 	}

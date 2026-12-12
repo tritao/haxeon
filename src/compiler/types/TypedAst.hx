@@ -183,6 +183,79 @@ enum ParameterOperation {
 	 * analyses of the body read it, `TCall(baseName, arguments)`, the receiver first when it has one.
 	 */
 	GenericCall(call:ParameterGenericCall);
+
+	/**
+	 * Code whose form depends on what types the body's own type parameters stand for, made by `decision` for each
+	 * representation (`TypingSession.represent`). Its one argument is the code as the analyses of the body read it
+	 * (`DecisionShape`).
+	 */
+	Represented(decision:ParameterDecision);
+}
+
+/**
+ * What a decision the elaboration pass makes (`ParameterOperation.Represented`) is to the analyses that read the body before the
+ * pass: the operation's one argument, its view, is an ordinary node over the values the decision is made of, so a field read
+ * narrows, a span passed to a borrowing parameter is borrowed, and a conversion is read through, as in the code it becomes.
+ */
+enum DecisionShape {
+	/** A conversion of its one value: the view is the value. */
+	Converts;
+
+	/** A read of member `name` of its receiver, `stable` as a final field of a stable receiver is: `TField(receiver, name)`. */
+	Reads(name:String, stable:Bool);
+
+	/** A call of method `name` on its receiver: `TMethodCall(receiver, name, arguments)`. */
+	Calls(name:String);
+
+	/** A key path's `$set` on a root and a value: `TClosureCall(TField(path, "$set"), [root, value])`. */
+	SetsPath;
+}
+
+/**
+ * Code the typer leaves for the elaboration pass to make (`ParameterOperation.Represented`): `make` makes it of the values in its
+ * view (`shape`), as typed, and of `types`, the types it depends on, in the body's typing context (`context`), where the body's
+ * own type parameters stand for what `TypingContext.localTypeRepresentation` gives them.
+ */
+@:lifetime(typed)
+final class ParameterDecision {
+	public final types:Array<CompilerType>;
+	public final context:compiler.types.typing.TypingContext;
+	public final shape:DecisionShape;
+	public final make:(Array<CompilerType>, Array<TypedExpression>) -> TypedExpression;
+
+	public function new(types:Array<CompilerType>, context:compiler.types.typing.TypingContext, shape:DecisionShape,
+			@:escaping make:(Array<CompilerType>, Array<TypedExpression>) -> TypedExpression) {
+		this.types = types;
+		this.context = context;
+		this.shape = shape;
+		this.make = make;
+	}
+
+	/** The decision with each of its types passed through `map`. */
+	public function mapTypes(map:CompilerType->CompilerType):ParameterDecision
+		return new ParameterDecision([for (type in types) map(type)], context, shape, make);
+
+	/** The view of `values` as `shape` reads them, of type `type` (`DecisionShape`). */
+	public static function view(shape:DecisionShape, values:Array<TypedExpression>, type:CompilerType,
+			span:SourceSpan):TypedExpression
+		return switch shape {
+			case Converts: values[0];
+			case Reads(name, stable): new TypedExpression(TField(values[0], name), type, span, stable);
+			case Calls(name): new TypedExpression(TMethodCall(values[0], name, values.slice(1)), type, span);
+			case SetsPath:
+				var setter = new TypedExpression(TField(values[0], "$set"), TDynamic, span);
+				new TypedExpression(TClosureCall(setter, values.slice(1)), type, span);
+		};
+
+	/** The values `view` (`view`) was made of. */
+	public static function values(shape:DecisionShape, view:TypedExpression):Array<TypedExpression>
+		return switch [shape, view.expression] {
+			case [Converts, _]: [view];
+			case [Reads(_, _), TField(receiver, _)]: [receiver];
+			case [Calls(_), TMethodCall(receiver, _, arguments)]: [receiver].concat(arguments);
+			case [SetsPath, TClosureCall({expression: TField(path, _)}, arguments)]: [path].concat(arguments);
+			default: throw new compiler.core.InternalError("A decision's view is not of its shape");
+		};
 }
 
 /**

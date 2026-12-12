@@ -1492,6 +1492,47 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function helperType(type:CompilerType):CompilerType
 		return monomorphs.closeReached(type);
 
+	/**
+	 * Whether `type`, as the code being typed stands for it (`represented`), names a type parameter: code whose form depends on it
+	 * is then the elaboration pass's to make (`represent`).
+	 */
+	public function namesParameter(type:CompilerType):Bool
+		return TypeRepresentation.mentionsTypeParameter(represented(compiler.types.Monomorphs.resolve(type)));
+
+	/**
+	 * Code of type `type`, at `span`, that the elaboration pass makes of `values` (as typed) and `types` (what its form depends
+	 * on) for each representation of the body's type parameters: `make` makes it in this body's context as typing it there with
+	 * those types stood for would (`elaborateDecision`). Until then the analyses read it as `shape` gives (`DecisionShape`).
+	 */
+	public function represent(types:Array<CompilerType>, values:Array<compiler.types.TypedAst.TypedExpression>,
+			shape:compiler.types.TypedAst.DecisionShape, type:CompilerType, span:compiler.core.Source.SourceSpan,
+			@:escaping make:(Array<CompilerType>,
+		Array<compiler.types.TypedAst.TypedExpression>) -> compiler.types.TypedAst.TypedExpression):compiler.types
+		.TypedAst.TypedExpression {
+		var decision = new compiler.types.TypedAst.ParameterDecision(types, currentContext, shape, make);
+		return new compiler.types.TypedAst.TypedExpression(TParameterOperation(Represented(decision),
+			[compiler.types.TypedAst.ParameterDecision.view(shape, values, type, span)]), type, span);
+	}
+
+	/**
+	 * What `decision` makes of `values` (`represent`) where `map` gives what the body's type parameters stand for: made in the
+	 * body's context, whose types are then `map`'s (`TypingContext.localTypeRepresentation`).
+	 */
+	public function elaborateDecision(decision:compiler.types.TypedAst.ParameterDecision,
+			values:Array<compiler.types.TypedAst.TypedExpression>,
+			@:escaping map:CompilerType->CompilerType):compiler.types.TypedAst.TypedExpression {
+		var context = decision.context, previous = context.localTypeRepresentation;
+		context.localTypeRepresentation = map;
+		try {
+			var made = withLexicalContext(context, () -> decision.make(decision.types, values));
+			context.localTypeRepresentation = previous;
+			return made;
+		} catch (error:haxe.Exception) {
+			context.localTypeRepresentation = previous;
+			throw error;
+		}
+	}
+
 	/** What a provisional name of `representedName` starts with. */
 	public static inline final PARAMETER_NAME_PREFIX = "$parameter-name:";
 

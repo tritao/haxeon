@@ -2,6 +2,7 @@ package compiler.types.typing;
 
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.ParameterConversionKind;
+import compiler.types.TypedAst.ParameterDecision;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedTypeMap;
 
@@ -54,6 +55,14 @@ class GenericElaboration extends TypedTypeMap {
 				super.expression(withKind(item, TCall(typer.elaborateName(name, type), arguments)));
 			case TFunctionRef(name) if (StringTools.startsWith(name, TypingSession.PARAMETER_NAME_PREFIX)):
 				super.expression(withKind(item, TFunctionRef(typer.elaborateName(name, type))));
+			case TParameterOperation(Represented(decision), [view]):
+				var mapped = decision.mapTypes(type);
+				// A decision that still depends on a type parameter is an enclosing elaboration's to make.
+				Lambda.exists(mapped.types, TypeRepresentation.mentionsTypeParameter)
+					? new TypedExpression(TParameterOperation(Represented(mapped), [expression(view)]), type(item.type),
+					item.span)
+					: expression(typer.elaborateDecision(decision, ParameterDecision.values(decision.shape, view),
+					type));
 			case TParameterOperation(operation, arguments):
 				typer.elaborateOperation(switch operation {
 					case LayoutQuery(kind, queried, field): LayoutQuery(kind, type(queried), field);

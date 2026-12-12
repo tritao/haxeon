@@ -19,6 +19,7 @@ import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstPredicates;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypeRelations;
 import compiler.core.StdlibNames;
@@ -265,16 +266,26 @@ class TypeRepresentation {
 				boundaryCast(arguments[index], target, receiver);
 			}];
 		}
+		var targets = methodArgumentTargets(receiver, owner, method, dispatch);
+		// Each argument is passed as the owner specialization the body's representation makes of `receiver`.
+		if (dependsOnRepresentation(receiver))
+			return [for (index in 0...arguments.length)
+				throughOwner(receiver, [arguments[index]], targets[index], Converts, arguments[index].span,
+				(ownerType, values) -> boundaryCast(values[0], methodArgumentTargets(ownerType, owner, method,
+				dispatch)[index], ownerType))];
+		return [for (index in 0...arguments.length) boundaryCast(arguments[index], targets[index], receiver)];
+	}
+
+	/** The types the body of `method` of `owner` takes its arguments as on `receiver`, or its dispatch entry with `dispatch`. */
+	function methodArgumentTargets(receiver:CompilerType, owner:String, method:AstFunction,
+			dispatch:Bool):Array<CompilerType> {
 		var substitutions = methodSubstitutions(receiver, owner),
 			semantic = session.declarations.types.argumentTypes(method, substitutions.semantic),
 			physical = substitutions.physical == substitutions.semantic
 				? semantic : session.declarations.types.argumentTypes(method, substitutions.physical);
-		return [for (index in 0...arguments.length) {
-			var target = dispatch
-				&& DefaultArguments.valueDefault(method.arguments[index], semantic[index], session.relations)
-				? CompilerTypes.nullable(physical[index]) : physical[index];
-			boundaryCast(arguments[index], target, receiver);
-		}];
+		return [for (index in 0...method.arguments.length)
+			dispatch && DefaultArguments.valueDefault(method.arguments[index], semantic[index], session.relations)
+			? CompilerTypes.nullable(physical[index]) : physical[index]];
 	}
 
 	function dispatchArgument(argument:AstArgument, substitutions:{
@@ -649,6 +660,41 @@ class TypeRepresentation {
 		var representation = session.currentContext.localTypeRepresentation;
 		return genericOwner(representation == null || isOwnInstance(type) ? type : representation(type));
 	}
+
+	/**
+	 * Whether how the members of `type` are stored and called depends on what the body's type parameters stand for: an instance of
+	 * a generic class whose arguments, as the code being typed stands for them, name a type parameter, read through the owner
+	 * specialization each representation makes (`representedOwner`).
+	 */
+	public function dependsOnRepresentation(type:CompilerType):Bool {
+		var followed = compiler.types.Monomorphs.follow(type);
+		switch followed {
+			case TInstance(Class, name, arguments) if (arguments.length > 0):
+				var declaration = session.classDecls.getById(name.symbol);
+				if (declaration == null || declaration.isStruct == true)
+					return false;
+			default:
+				return false;
+		}
+		return !isErasedGenericReceiver(followed) && !isOwnInstance(followed) && session.namesParameter(followed);
+	}
+
+	/**
+	 * Code of type `type` that reads, writes or calls a member of `owner` with `arguments`, which `make` makes of the owner's type
+	 * and `arguments`: made now, or, where how the members of `owner` are stored depends on what the body's type parameters stand
+	 * for (`dependsOnRepresentation`), by the elaboration pass for each representation (`TypingSession.represent`), read as
+	 * `shape` until then.
+	 */
+	public function throughOwner(owner:CompilerType, arguments:Array<TypedExpression>, type:CompilerType,
+			shape:compiler.types.TypedAst.DecisionShape, span:SourceSpan,
+			@:escaping make:(CompilerType, Array<TypedExpression>) -> TypedExpression):TypedExpression
+		return dependsOnRepresentation(owner) ? session.represent([owner], arguments, shape, type, span,
+			(types, values) -> make(types[0], values)) : make(owner, arguments);
+
+	/** `value` as field `name` of an `owner` stores it (`resolveField`). */
+	public function storedField(owner:CompilerType, name:String, value:TypedExpression, span:SourceSpan):TypedExpression
+		return throughOwner(owner, [value], resolveField(owner, name, span).physical, Converts, span,
+			(ownerType, values) -> boundaryCast(values[0], resolveField(ownerType, name, span).physical));
 
 	/**
 	 * Each instance of a `@:generic` class is a class of its own, which a static would not belong to: Haxe rejects one where the

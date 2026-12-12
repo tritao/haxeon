@@ -1634,6 +1634,19 @@ final class TypedBodyBuilder {
 	public inline function exprAuxAt(id:TypedExprId):Int
 		return exprInts[id * TypedBody.EXPR_STRIDE + 4];
 
+	/**
+	 * The view of the operation `id` when it is code the elaboration pass makes, read as its view until then
+	 * (`DecisionShape`, `ParameterOperation.GenericCall`), or -1.
+	 */
+	public function decisionViewAt(id:TypedExprId):Int {
+		if (exprKindAt(id) != KParameterOperation || paramOps == null)
+			return -1;
+		return switch paramOps[exprArg0At(id)] {
+			case Represented(_), GenericCall(_): intPool[exprArg1At(id)];
+			default: -1;
+		};
+	}
+
 	public inline function stringAt(index:Int):String
 		return scratchStrings[index];
 
