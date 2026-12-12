@@ -164,3 +164,43 @@ All outputs matched byte for byte, including the counter and lifetime runs.
 The median reduction was 419,561 allocations and 12.14 MiB allocated.
 The machine was shared and elapsed times ranged from 26.73 to 33.24 seconds.
 Treat timing and peak RSS differences as inconclusive.
+
+## Skipping input storage for trivial SSA joins
+
+A temporary counter in the compiler at c6530d0b1 classified pending phis
+by when their inputs became equal. The input was the frozen 294ae549d
+compiler source tree used above.
+
+| Reason for creating a phi | Created | Trivial on completion | Trivial by the end, including early cases |
+|---|---:|---:|---:|
+| Distinct values at a join | 164,729 | 0 | 115,756 |
+| Cycle during lookup | 43,088 | 40,897 | 42,969 |
+| Block still open | 133,839 | 115,679 | 122,161 |
+| Total | 341,656 | 156,576 | 280,886 |
+
+Loops and open blocks can expose a value before all its inputs are known.
+We keep that value and its ID. Once the inputs are available, we check them
+in the lookup scratch space. This skips saving edges for 45.8% of pending
+phis. Iterator analysis still checks the replacement value for aliases.
+Another 124,310 phis simplify later as replacements propagate and
+unreachable edges disappear.
+
+Reusable arrays indexed by phi ID replace the bounded pool of pending
+objects. Each simplification pass keeps only the surviving IDs for the
+next pass. Placement preserves creation order within each block.
+
+| Release VM metric, median of three runs each | c6530d0b1 | After |
+|---|---:|---:|
+| Allocations | 58,187,436 | 58,079,244 |
+| Allocated MiB | 3,726.02 | 3,722.21 |
+| Peak RSS MiB | 934.66 | 933.14 |
+| Major collections | 9 | 9 |
+| Elapsed seconds | 36.93 | 38.52 |
+
+We alternated which compiler ran first in each pair on CPU 3. All six
+outputs and the counter run matched byte for byte. The median fell by
+108,192 allocations and 3.81 MiB allocated. The previous pool already
+reused some objects, so the number of skipped input lists differs from
+the net allocation saving. Median elapsed time increased by 1.59 seconds.
+Runs ranged from 26.55 to 43.07 seconds under shared load. Timing and
+peak RSS need validation on an idle machine.

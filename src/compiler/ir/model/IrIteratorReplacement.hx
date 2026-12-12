@@ -106,32 +106,39 @@ class IrIteratorReplacement {
 			if (!created.exists(store.value.id) || storeCounts.get(store.value.id) != 1)
 				rejected.set(store.variable, true);
 		// The values of each candidate: its creations and its phis.
-		var owner:Map<Int, Int> = [];
+		var owner:Map<Int, Int> = [], phis = variables.phis;
 		for (store in stores)
 			if (candidates.exists(store.variable))
 				owner.set(store.value.id, store.variable);
-		for (phi in variables.pendingPhis())
-			if (candidates.exists(phi.variable) && !variables.isRemoved(phi))
-				owner.set(phi.output.id, phi.variable);
+		for (phi in 0...phis.outputs.length)
+			if (candidates.exists(phis.variables[phi]) && !phis.removed[phi])
+				owner.set(phis.outputs[phi].id, phis.variables[phi]);
 		inline function reject(value:Int):Void {
 			var variable = owner.get(variables.findId(value));
 			if (variable != null)
 				rejected.set(variable, true);
 		}
 		// A phi of a candidate merges only its values; a phi of any other local holding one copies it.
-		for (phi in variables.pendingPhis()) {
-			if (variables.isRemoved(phi))
-				continue;
-			for (index in phi.inputStart...phi.inputEnd) {
-				var value = variables.find(variables.phiInput(index)), from = owner.get(value.id);
-				if (from == null) {
-					if (owner.get(phi.output.id) != null)
-						rejected.set(phi.variable, true); // an argument or an undefined value reaches it
-				} else if (from != phi.variable) {
-					rejected.set(from, true);
-					rejected.set(phi.variable, true);
-				}
+		function checkInput(phi:Int, value:IrValue):Void {
+			var from = owner.get(value.id), variable = phis.variables[phi];
+			if (from == null) {
+				if (owner.get(phis.outputs[phi].id) != null)
+					rejected.set(variable, true); // an argument or an undefined value reaches it
+			} else if (from != variable) {
+				rejected.set(from, true);
+				rejected.set(variable, true);
 			}
+		}
+		for (phi in 0...phis.outputs.length) {
+			if (phis.removed[phi])
+				continue;
+			// A collapsed join has no stored edges. All inputs resolve to its replacement, including self edges.
+			var output = phis.outputs[phi], resolved = variables.find(output);
+			if (resolved != output)
+				checkInput(phi, resolved);
+			else
+				for (index in phis.starts[phi]...phis.ends[phi])
+					checkInput(phi, variables.find(phis.inputValues[index]));
 		}
 		// A candidate's values feed nothing but hasNext and next with the element type.
 		for (block in 0...body.blockCount()) {

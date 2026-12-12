@@ -117,10 +117,51 @@ class IrBodyMain {
 		}
 	}
 
+	static function checkTrivialPhis():Void {
+		var scratch = new IrBuilderScratch();
+		var builder = new IrBuilder(scratch), local = new TypedLocal("unchanged"), original = builder.constInt(42);
+		builder.store(local, original);
+		var header = builder.createOpenBlock(), loop = builder.createBlock(), done = builder.createBlock();
+		builder.jump(header);
+		builder.select(header);
+		var placeholder = builder.load(local, I32);
+		builder.branch(builder.constBool(false), loop, done);
+		builder.select(loop);
+		builder.jump(header);
+		builder.seal(header);
+		builder.select(done);
+		builder.returnValue(placeholder);
+		var body = builder.finish("unchanged", I32, Ordinary).body;
+		expect(placeholder.id != original.id && scratch.phis.inputValues.length == 0,
+			"self edge needs a placeholder but no saved inputs");
+		expect(body.operand(body.terminatorRow(done.id), 0) == IrValueId.of(original.id),
+			"loop returns original value");
+
+		// The join sees two distinct placeholders until its predecessors are sealed.
+		builder = new IrBuilder(scratch);
+		local = new TypedLocal("shared");
+		original = builder.constInt(7);
+		builder.store(local, original);
+		var left = builder.createOpenBlock(), right = builder.createOpenBlock(), join = builder.createBlock();
+		builder.branch(builder.constBool(true), left, right);
+		builder.select(left);
+		builder.jump(join);
+		builder.select(right);
+		builder.jump(join);
+		builder.select(join);
+		builder.returnValue(builder.load(local, I32));
+		expect(scratch.phis.inputValues.length == 2, "unresolved join keeps both inputs");
+		body = builder.finish("shared", I32, Ordinary).body;
+		expect(body.firstRow(join.id) == body.terminatorRow(join.id)
+			&& body.operand(body.terminatorRow(join.id), 0) == IrValueId.of(original.id),
+			"join collapses after sealing");
+	}
+
 	static function main():Void {
 		checkSignatures();
 		checkScratchBindings();
 		checkPhiInputs();
+		checkTrivialPhis();
 		var file = new compiler.core.Source.SourceFile("test.hx", "first\nsecond");
 		var user = IrPosition.ofSpan(file.span(0, 5)),
 			other = IrPosition.ofSpan(file.span(6, 12)),
