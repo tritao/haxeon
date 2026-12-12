@@ -61,6 +61,8 @@ struct PipelineOptions {
     nkgpu_face_winding winding = NKGPU_FACEWINDING_CCW;
     bool set_color_mask = false;
     nkgpu_color_write_mask color_mask = NKGPU_COLORMASK_RGBA;
+    /* One element of its buffer per instance of a unit quad drawn without indices (ui_quad). */
+    bool instanced = false;
 };
 
 bool create_pipeline(UiRendererImpl::State &state, nkgpu_shader shader, uint32_t stride,
@@ -74,7 +76,10 @@ bool create_pipeline(UiRendererImpl::State &state, nkgpu_shader shader, uint32_t
                                                         attribute.offset, attribute.format)))
             return false;
     }
-    if (!gpu_result(state, nkgpu_pipeline_index_type(builder, NKGPU_INDEXTYPE_UINT32)) ||
+    if ((options.instanced &&
+         !gpu_result(state, nkgpu_pipeline_vertex_buffer(builder, 0, stride, NKGPU_VERTEXSTEP_PER_INSTANCE, 1))) ||
+        !gpu_result(state, nkgpu_pipeline_index_type(builder, options.instanced ? NKGPU_INDEXTYPE_NONE
+                                                                                : NKGPU_INDEXTYPE_UINT32)) ||
         (options.blend && !gpu_result(state, nkgpu_pipeline_blend(builder, options.blend))) ||
         (options.stencil && !gpu_result(state, nkgpu_pipeline_stencil(builder, options.stencil))) ||
         (options.depth_stencil && !gpu_result(state, nkgpu_pipeline_depth_stencil(builder, 1))) ||
@@ -220,6 +225,8 @@ bool UiRendererImpl::initialize() {
 
     PipelineOptions color_options{};
     color_options.blend = &premultiplied;
+    PipelineOptions quad_options = color_options;
+    quad_options.instanced = true;
     PipelineOptions stencil_options{};
     stencil_options.stencil = &fill_stencil;
     stencil_options.set_color_mask = true;
@@ -281,15 +288,16 @@ bool UiRendererImpl::initialize() {
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
                          color_options, state_->drop_shadow_pipeline) ||
-        !create_pipeline(*state_, state_->ui_quad_shader, sizeof(QuadVertex),
-                         {{0, offsetof(QuadVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {1, offsetof(QuadVertex, u), NKGPU_VERTEXFORMAT_FLOAT2},
-                          {2, offsetof(QuadVertex, color), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {3, offsetof(QuadVertex, params), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {4, offsetof(QuadVertex, shape), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {5, offsetof(QuadVertex, radii), NKGPU_VERTEXFORMAT_FLOAT4},
-                          {6, offsetof(QuadVertex, clip), NKGPU_VERTEXFORMAT_FLOAT4}},
-                         color_options, state_->ui_quad_pipeline) ||
+        !create_pipeline(*state_, state_->ui_quad_shader, sizeof(QuadInstance),
+                         {{0, offsetof(QuadInstance, corners), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {1, offsetof(QuadInstance, corners) + 4 * sizeof(float), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {2, offsetof(QuadInstance, uv), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {3, offsetof(QuadInstance, uv) + 4 * sizeof(float), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {4, offsetof(QuadInstance, color), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {5, offsetof(QuadInstance, params), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {6, offsetof(QuadInstance, radii), NKGPU_VERTEXFORMAT_FLOAT4},
+                          {7, offsetof(QuadInstance, clip), NKGPU_VERTEXFORMAT_SHORT4N}},
+                         quad_options, state_->ui_quad_pipeline) ||
         !create_pipeline(*state_, state_->mask_shader, sizeof(TextureVertex),
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},

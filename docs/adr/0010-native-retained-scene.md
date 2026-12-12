@@ -400,6 +400,75 @@ the layer's clearing draw and the two composites. The hanging labels no longer c
 reaches into are members of one batch, drawn in paint order. On software GL the main thread's instructions are mostly
 the rasteriser's setup, and the in-row case's few more are the hovered panel's larger copy, streamed again each frame.
 
+#### 6, amended a third time: one instance a primitive
+
+After the second amendment, the window pass drew 10 batches of copied vertices because a copied batch is bounded by a
+kept page: at 96 bytes a vertex, a 64 KB page holds about 680 vertices, or 170 quads. Most of each vertex is the
+primitive's color, shadow and clip, repeated at every corner: a glyph or a box's side costs 4 vertices of 96 bytes and
+6 indices, 408 bytes kept and 384 copied. This amendment draws `ui_quad` as instances of one unit quad, so a
+primitive's values are written once, and keeps everything else: one pipeline, kept meshes free of where they are drawn,
+a scroll that prepares nothing again, and the same pixels.
+
+- **An instance is two triangles of four corners.** `ui_quad` takes no per-vertex data: the vertex stage draws six
+  vertices an instance from `gl_VertexIndex` (`SV_VertexID`, `vertex_id`), the triangles `(c0, c1, c2)` and
+  `(c0, c2, c3)`, and *selects* each vertex's position and `uv` from the instance's four corners, never computing them,
+  so every vertex the GPU sees is the one the CPU made before. A glyph, a shadow and each side of a border's ring are
+  one instance. A path's triangles go two to an instance when the second is (the first's first corner, its third,
+  another), which a fan's and a strip's neighbours are, and alone otherwise, the last corner repeating the third (the
+  second triangle then covers nothing). The triangles, their corners and their order are the ones the indexed mesh
+  drew, so the rasteriser, the interpolated `uv` and the blending see what they saw.
+- **The instance (120 bytes).** Four corners (32 bytes); four `uv` (32 bytes), or for a shadow its `uv` rectangle and
+  its casting box; color, params and radii (16 bytes each, floats as before: the paint's premultiplied floats are not
+  8-bit values, so a packed color would change pixels); and the clip as four signed normalized 16-bit values (pixels
+  divided by 32767), which the vertex stage multiplies back and rounds, exactly, to whole pixels; one no clip cuts is
+  beyond any target. Integer attributes would carry the clip as it is, but the shader table generator does not reflect
+  them. The radii are a shadow's only; packing them into the corners would hold only for axis-aligned shadows.
+- **NativeKit's instancing as it is.** A pipeline's buffer slot steps per instance
+  (`nkgpu_pipeline_vertex_buffer(..., NKGPU_VERTEXSTEP_PER_INSTANCE, 1)`) with no index type, and a draw is
+  `nkgpu_draw(0, 6, instances)`. There is no base instance, so a draw binds its instances' buffer at the first one's
+  offset, as every batch already bound its vertices. GL 4.1, GLES 3 and WebGL 2, Metal and D3D 11 all have per-instance
+  attributes and a vertex index; only GL (Mesa: Intel and llvmpipe) was run for these measurements.
+- **Instances join in place only when they follow one another.** Without indices a draw takes instances end to end, so
+  a batch of kept meshes is drawn in place only while each member's instances follow the last's in its page; otherwise
+  it is a copy, as one with own pixels was. Its kept form is the copy alone; there are no joined indices to keep.
+- **A changed member is rewritten in its kept copy.** A batch whose composition is new (a row hovered) would stream its
+  whole copy, up to a page, every frame. Instead, when the copy kept at its place the last time the pass was prepared
+  was not drawn yet this frame and its members have as many instances each as this one's, the members that differ are
+  written into it, the copy is kept under the new composition, and its page uploads the span those writes cover. A
+  place keeps the last copy it stored, so a batch split for a frame around a command whose new content is not kept yet
+  finds it again the next frame.
+
+Verification: as before, and a rewritten copy must equal the copy built afresh. The benchmark's raw frame dumps
+(`--dump`) are byte-identical to the previous renderer's for both label placements and with `--churn`, on software GL
+batched, unbatched (`NKUI_RENDER_BATCHING=0`) and under `HAXEON_UI_VERIFY_RENDER=1`, and on the real GPU (all 36 runs
+of the measurement below gave the previous renderer's checksums). The showcase's inspector and scrolled lists cases are
+identical to the previous renderer's, pixel for pixel, and `nativekit_ui_stream_buffers` checks instanced kept meshes
+(no indices, bounds over every corner) and a copy rewritten in place.
+
+Measured as before (`nativekit_ui_render_draw_benchmark --frames 300`, main-thread CPU time and user-space instructions
+a frame, median of each run's median; 6 alternating pairs on the real GPU, the new renderer faster in 17 of 18, and 5
+on software GL, pinned to performance cores). Per frame, both label placements went from 14 draws, 35 bindings and
+1,252 submitted bytes to 9 draws, 19 bindings and 876 bytes (pipelines 4 and uniforms 7 as before); with `--churn` from
+14.5 draws to 9.7. Kept pages (whole 64 KB pages of kept meshes and kept copies) went from 1,179,648 bytes (1,245,184
+hanging) to 524,288, and with `--churn` from 2,097,152 to 720,896:
+
+| Labels | Target | Before | After | Instructions before | after | Upload before | after |
+|---|---|---|---|---|---|---|---|
+| in their rows | real GPU | 89 µs | 73 µs | 473,000 | 445,000 | 70,118 | 10,151 |
+| hanging | real GPU | 123 µs | 80 µs | 476,000 | 447,000 | 70,118 | 10,151 |
+| churn | real GPU | 154 µs | 107 µs | 518,000 | 493,000 | 238,643 | 108,041 |
+| in their rows | software GL | 1,593 µs | 2,046 µs | 7,242,000 | 11,510,000 | 70,118 | 10,151 |
+| hanging | software GL | 1,545 µs | 2,016 µs | 7,202,000 | 11,583,000 | 70,118 | 10,151 |
+| churn | software GL | 1,628 µs | 1,986 µs | 7,291,000 | 11,618,000 | 238,643 | 108,041 |
+
+Upload is bytes given to the GPU a frame: the steady hover's is now the two rows it changes, rewritten in their copy,
+where it streamed the copy that held them. With `--churn` what remains is mostly the frame a label's new content is not
+yet kept, whose batch is split around it and streamed. The real GPU's times are noisy (the instructions are steady).
+Software GL is slower, by about 4.3 million instructions a frame: llvmpipe runs the vertex stage on the submitting
+thread, and its draw module, as we read it, runs its vertex pipeline once per instance, six vertices at a time, where
+the indexed mesh ran it once per draw. That is the cost of instancing on a software rasteriser; native render costs are
+judged on the GPU, and software GL stays the suites' pixel oracle.
+
 ### 7. One tree, in Haxe; native renders kept per-node runs (proposed, for review)
 
 This replaces section 2's second part and 5c, which it designs together, as step 5 required.

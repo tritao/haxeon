@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -201,9 +202,11 @@ struct UiRendererImpl::State {
         const uint32_t *indices = nullptr;
         uint32_t vertex_block = 0, fragment_block = 0;
         bool placed = false;
+        /* Drawn as ui_quad instances: `count` and `vertex_count` are its instances, and it has no indices. */
+        bool instanced = false;
         /* What it paints depends on its vertices' positions alone, so a copy moved by whole pixels draws it moved. */
         bool movable = false;
-        /* A ui_quad mesh whose vertices carry what its scissor lets through of it (or which its scissor does not cut):
+        /* A ui_quad mesh whose instances carry what its scissor lets through of it (or which its scissor does not cut):
            drawn under any scissor that lets through all it paints, so batches need no scissor of their own. */
         bool clipped = false;
         std::array<int32_t, 5> scissor{};
@@ -237,11 +240,13 @@ struct UiRendererImpl::State {
     /*
      * Meshes drawn as one (ADR 0010, section 6): from the one mesh's own indices, or from indices joined over its
      * members' vertices in place, or over a copy of their vertices moved by their own whole pixels; the joined
-     * indices, and a copy, kept in pages or streamed. `head` holds the bindings, uniforms, scissor and the shift it is
-     * drawn with, and where its vertices and indices are.
+     * indices, and a copy, kept in pages or streamed. ui_quad meshes have no indices: their instances are drawn in
+     * place when the members follow one another in a page, and from a copy otherwise. `head` holds the bindings,
+     * uniforms, scissor and the shift it is drawn with, and where its vertices and indices are.
      */
     struct Batch {
         DrawMesh head;
+        /* Its indices, or for ui_quad its instances. */
         uint32_t count = 0;
         /* Streamed this frame: where its joined indices, and a copy's vertices, are in its pass's streamed bytes. */
         bool streamed = false;
@@ -261,6 +266,8 @@ struct UiRendererImpl::State {
         /* The joined indices and copied vertices of its batches streamed this frame, end to end. */
         std::vector<uint32_t> streamed_indices;
         std::vector<uint8_t> streamed_vertices;
+        /* The kept batch each of its batches drew from, by place, as last prepared (0 for none). */
+        std::vector<uint64_t> kept_keys;
         /* Its items as last prepared: the revision the plan gave them, with what they were made for. */
         uint64_t revision = 0;
         int width = 0, height = 0;
@@ -278,10 +285,12 @@ struct UiRendererImpl::State {
         RetainedGeometry::Range range{}, vertices{};
         bool stored = false, copied = false;
         uint64_t used = 0;
+        /* A copy of instances: each member's count, so a member replaced by one of as many is rewritten in place. */
+        std::vector<uint32_t> counts;
     };
     std::unordered_map<uint64_t, KeptBatch> kept_batches;
     /*
-     * Kept ui_quad meshes a scissor cuts, copied with that scissor's pixels in each vertex's clip, by the mesh's
+     * Kept ui_quad meshes a scissor cuts, copied with that scissor's pixels in each instance's clip, by the mesh's
      * identity and those pixels: a scroll moves the mesh, not its scissor, so the copy stays what it was. Given back
      * after a few frames undrawn, as kept batches are.
      */
@@ -339,7 +348,8 @@ struct UiRendererImpl::State {
         std::vector<Area> areas;
     };
     std::vector<Gathered> gathered;
-    std::vector<uint64_t> batch_identities;
+    std::vector<uint64_t> batch_identities, next_kept_keys;
+    std::vector<uint32_t> batch_counts;
     std::vector<DrawMesh> draw_scratch;
     std::vector<ItemRecord> next_records;
     std::vector<uint8_t> placed_uniforms;
@@ -464,28 +474,38 @@ struct PathVertex {
     float v;
 };
 
-/*
- * A clip no target reaches: what a mesh carries when nothing but a scissor, if any, clips it. Finite, and exact in
- * the highp floats the fragment stage compares it in.
- */
-inline constexpr std::array<float, 4> kNoClip{-1.0e30f, -1.0e30f, 1.0e30f, 1.0e30f};
-
-/* Paint selectors in a non-shadow ui_quad vertex's `params.z` (see ui_quad.glsl). */
+/* Paint selectors in a non-shadow ui_quad instance's `params.z` (see ui_quad.glsl). */
 inline constexpr float kQuadFill = -1.0f, kQuadAlphaGlyph = -2.0f, kQuadSdfGlyph = -3.0f, kQuadColorGlyph = -4.0f;
 
-/* ui_quad.glsl's vertex: a primitive's color, shadow parameters and clip ride with each of its vertices. */
-struct QuadVertex {
-    float x;
-    float y;
-    float u;
-    float v;
+/*
+ * ui_quad.glsl's instance: one primitive, the two triangles (c0, c1, c2) and (c0, c2, c3) of its corners, with its
+ * color, shadow parameters and clip carried once instead of with each vertex (ADR 0010, section 6). A shadow's `uv`
+ * is its uv rectangle (left, top, right, bottom) and then its casting box. `clip` is whole pixels as signed
+ * normalized 16-bit values, which the vertex stage rounds back exactly.
+ */
+struct QuadInstance {
+    std::array<float, 8> corners;
+    std::array<float, 8> uv;
     std::array<float, 4> color;
     std::array<float, 4> params;
-    std::array<float, 4> shape;
     std::array<float, 4> radii;
-    std::array<float, 4> clip;
+    std::array<int16_t, 4> clip;
 };
-static_assert(sizeof(QuadVertex) == sizeof(float) * 24);
+static_assert(sizeof(QuadInstance) == 120 && offsetof(QuadInstance, corners) == 0);
+
+/*
+ * A clip no target reaches: what a mesh carries when nothing but a scissor, if any, clips it. Targets are narrower
+ * than the 16-bit range, so every pixel a target has is inside it.
+ */
+inline constexpr std::array<int16_t, 4> kNoClip{-32767, -32767, 32767, 32767};
+
+/* A clip's pixel edges (left, top, right, bottom) as an instance carries them; edges of a target's pixels fit. */
+inline std::array<int16_t, 4> quad_clip(const std::array<int32_t, 4> &pixels) {
+    std::array<int16_t, 4> clip{};
+    for (std::size_t index = 0; index < 4; ++index)
+        clip[index] = static_cast<int16_t>(std::clamp<int32_t>(pixels[index], -32767, 32767));
+    return clip;
+}
 
 inline bool fail(UiRendererImpl::State &state, const char *message) {
     state.error = message;
@@ -736,11 +756,6 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
                         static_cast<uint32_t>(index_bytes), &index_offset)))
         return false;
     mark(1);
-    // ui_quad declares the glyph atlas; a mesh that samples none binds the white image in its place.
-    if (pipeline.id == state.ui_quad_pipeline.id && !image.id) {
-        image = state.white_image;
-        sampler = state.white_sampler;
-    }
     if (!emit_pipeline(state, pipeline) ||
         !emit_vertex_buffer(state, 0, vertices_page, vertex_offset) ||
         !emit_index_buffer(state, indices_page, index_offset))
@@ -773,6 +788,54 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
     mark(4);
     ++state.stats.draws;
     state.stats.transient_bytes += vertex_bytes + index_bytes;
+    return true;
+}
+
+/**
+ * Draws ui_quad primitives, one instance each, from one draw of the unit quad's six vertices; kept as an instanced
+ * mesh while preparing. A batch that samples no image binds the white image, as the program declares one.
+ */
+inline bool draw_quads(UiRendererImpl::State &state, std::span<const QuadInstance> quads, nkgpu_image image = {},
+                       nkgpu_sampler sampler = {}) {
+    if (quads.empty()) return true;
+    if ((!state.in_pass && !state.preparing) || quads.size() > UINT32_MAX / sizeof(QuadInstance))
+        return fail(state, "invalid UI mesh or pass state");
+    const auto *data = reinterpret_cast<const uint8_t *>(quads.data());
+    const auto bytes = static_cast<uint32_t>(quads.size_bytes());
+    if (state.preparing) {
+        GeometryMesh mesh;
+        mesh.pipeline = state.ui_quad_pipeline; mesh.sampler = sampler; mesh.image = image;
+        mesh.atlas = state.prepare_atlas; mesh.stride = sizeof(QuadInstance); mesh.instanced = true;
+        mesh.vertices.assign(data, data + bytes);
+        const std::array<float, 4> viewport{static_cast<float>(state.prepare_width),
+                                            static_cast<float>(state.prepare_height), 0, 0};
+        const auto *uniforms = reinterpret_cast<const uint8_t *>(viewport.data());
+        mesh.vertex_uniforms.assign(uniforms, uniforms + sizeof(viewport));
+        mesh.placed = true;
+        state.preparing->push_back(std::move(mesh));
+        return true;
+    }
+    nkgpu_buffer page{};
+    uint32_t offset = 0;
+    if (!reserve_stream(state, state.solid_vertices, bytes, page) ||
+        !gpu_result(state, nkgpu_buffer_append(state.renderer, page, data, bytes, &offset)))
+        return false;
+    if (!image.id) {
+        image = state.white_image;
+        sampler = state.white_sampler;
+    }
+    const std::array<float, 4> viewport{static_cast<float>(state.width), static_cast<float>(state.height), 0, 0};
+    if (!emit_pipeline(state, state.ui_quad_pipeline) || !emit_vertex_buffer(state, 0, page, offset) ||
+        !emit_image(state, 0, image) || !emit_sampler(state, 0, sampler) ||
+        !emit_uniforms(state, 0, reinterpret_cast<const uint8_t *>(viewport.data()), sizeof(viewport)) ||
+        !emit_draw(state, 0, 6, static_cast<uint32_t>(quads.size())))
+        return false;
+    if (!state.encoding_pass) {
+        ++state.stats.pipeline_changes;
+        ++state.stats.binding_changes;
+    }
+    ++state.stats.draws;
+    state.stats.transient_bytes += bytes;
     return true;
 }
 
