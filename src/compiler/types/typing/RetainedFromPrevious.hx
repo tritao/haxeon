@@ -5,13 +5,16 @@ import compiler.types.TypedAst.TypedClass;
 /**
  * A generic owner's specialization as the unit a build typed it as (`TypingSession.typeOwnerSpecialization`): the class, and what
  * typing it produced besides (`TypingOutput`: the helpers, owners and enums it asked for, its lambdas, the structures it met). A
- * build that keeps it merges that output again instead of typing the class (`TypingSession.keepOwnerSpecialization`); one without
- * an output is typed again.
+ * build that keeps it merges that output again instead of typing the class (`TypingSession.keepOwnerSpecialization`), and registers
+ * it as it was registered (`TypedProgramAssembler.registerSpecialization`); one without an output is typed again.
  */
 typedef OwnerSpecialization = {
 	final typed:TypedClass;
 	final output:Null<TypingOutput>;
 	final ?methodOutputs:Null<Array<{name:String, output:TypingOutput}>>;
+
+	/** What registering it gave the program, which a build that keeps it registers again as it is; null to register it afresh. */
+	final ?registration:Null<TypedProgramAssembler.SpecializationRegistration>;
 }
 
 /**

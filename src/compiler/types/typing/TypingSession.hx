@@ -600,15 +600,14 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/**
 	 * Keeps one `TypingOutput` from an earlier build: merges it into the program's output, re-registers the structures it met,
-	 * and restores the aliases of the generic owners it asked for.
+	 * and restores the aliases of the generic owners it asked for, which `aliases` gives by owner
+	 * (`TypeRepresentation.aliasesByOwner`).
 	 */
-	public function keepTypingOutput(output:TypingOutput, aliases:Map<String, String>):Void {
+	public function keepTypingOutput(output:TypingOutput, aliases:Map<String, Array<String>>):Void {
 		mergeUnits([output]);
 		output.records.forEachAnonymousType((name, fields) -> ProgramTypeUses.addStructure(this, name, fields));
-		representation.restoreGenericOwnerAliases(aliases, [
-			for (index in 0...output.ownerCount())
-				output.owner(index).name => true
-		]);
+		for (index in 0...output.ownerCount())
+			representation.restoreOwnerAliases(aliases, output.owner(index).name);
 	}
 
 	/**
@@ -616,7 +615,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * recorded) are merged into the program's as typing it again would merge them.
 	 */
 	public function keepOwnerSpecialization(specialization:RetainedFromPrevious.OwnerSpecialization,
-			aliases:Map<String, String>):Void {
+			aliases:Map<String, Array<String>>):Void {
 		var output = specialization.output;
 		if (output != null)
 			keepTypingOutput(output, aliases);

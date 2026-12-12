@@ -716,7 +716,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 		}
 		var ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization> = [],
-			previousAliases = retained == null ? null : retained.declarations.genericOwnerAliases,
+			previousAliases = retained == null ? null
+				: TypeRepresentation.aliasesByOwner(retained.declarations.genericOwnerAliases),
 			ownerIndex = 0,
 			generatedIndex = 0,
 			pathClassIndex = 0,
@@ -764,8 +765,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					throw new InternalError('Missing generic owner declaration "${request.origin}"');
 				var kept = ProgramTyperReuse.keptSpecialization(retained, request),
 					keptOutput = kept == null ? null : kept.output,
+					keepsSpecialization = false,
 					specialization:RetainedFromPrevious.OwnerSpecialization;
 				if (kept != null && keptOutput != null && previousAliases != null) {
+					keepsSpecialization = true;
 					session.keepOwnerSpecialization(kept, previousAliases);
 					specialization = kept;
 					for (method in kept.typed.methods)
@@ -776,15 +779,18 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						() -> completeOwner(declaration, request, previousSpec, previousAliases));
 				}
 				var specialized = specialization.typed;
-				if (specialization.output != null)
-					ownerSpecializations.push(specialization);
 				typedClasses.push(specialized);
-				for (method in specialized.methods) {
+				for (method in specialized.methods)
 					typedFunctions.push(method);
-					assembler.registerFunction(method);
-				}
-				assembler.registerClass(specialized,
-					specialized.methods.length > 0 ? specialized.methods[0].name : null);
+				// A kept specialization is registered as the build that typed it registered it, and is kept as it is.
+				var registration = assembler.registerSpecialization(specialized, specialization.registration);
+				if (specialization.output != null)
+					ownerSpecializations.push(keepsSpecialization ? specialization : {
+						typed: specialized,
+						output: specialization.output,
+						methodOutputs: specialization.methodOutputs,
+						registration: registration
+					});
 			}
 		drainRuntimeTypes();
 		// Reflection can expose a field as Dynamic without a source-level enum conversion.
@@ -1300,7 +1306,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	function completeOwner(declaration:AstClass,
 			request:compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation,
 			previous:Null<RetainedFromPrevious.OwnerSpecialization>,
-			previousAliases:Null<Map<String, String>>):RetainedFromPrevious.OwnerSpecialization {
+			previousAliases:Null<Map<String, Array<String>>>):RetainedFromPrevious.OwnerSpecialization {
 		var canReuseShape = previousAliases != null && canReuseOwnerShape(declaration, request, previous);
 		var shape:TypedClass, fields:Array<TypedField>, shapeOutput:Null<TypingOutput>;
 		if (canReuseShape && previous != null && previous.output != null && previousAliases != null) {
