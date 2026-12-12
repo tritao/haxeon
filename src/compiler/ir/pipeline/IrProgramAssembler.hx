@@ -52,13 +52,13 @@ class IrProgramAssembler {
 	public static inline final LIVE_INITIALIZER:String = "__liveinit";
 
 	/**
-	 * The IR of `typed` for `profile`, with none of the IR passes run. `registered` are the natives the compiler was configured
+	 * The IR of `typed` for `profile`, assembled: generated, then lowered for the target and the other IR passes run. `registered` are the natives the compiler was configured
 	 * with (`NativeRegistry.irNatives`), which a build assembles beside the program's own.
 	 */
 	public static function generate(typed:TypedProgram, declarations:compiler.types.DeclarationIndex,
 			profile:TargetProfile,
 			?registered:Array<IrNative>):IrProgram {
-		var bare = new IrGenerator(ProgramFacts.of(typed), profile),
+		var bare = new IrGenerator(ProgramFacts.of(typed)),
 			objects = objectsFrom(bare, typed),
 			generator = bare.withObjects(objects);
 		var functions = [for (fn in typed.functions) generator.generateFunction(fn)];
@@ -102,7 +102,7 @@ class IrProgramAssembler {
 			natives = enumCreate.natives;
 			functions = functions.concat([enumCreate.fn]);
 		}
-		return assemble(generator, functions, natives, objects, interfacesFrom(generator, typed),
+		return assemble(generator, profile, functions, natives, objects, interfacesFrom(generator, typed),
 			enumsFrom(generator, typed),
 			staticFieldsFrom(generator, typed, descriptors),
 			staticInitializersFrom(generator, typed, null, functions, descriptors),
@@ -111,7 +111,9 @@ class IrProgramAssembler {
 			reflectableObjectsFrom(typed), new IrInlineCache(), null, null, Whole);
 	}
 
-	public static function assemble(generator:IrGenerator, functions:Array<IrFunction>, ?natives:Array<IrNative>,
+	/** The program of `functions`, generated IR, and the tables, assembled for the target `profile` (`IrPipeline.assembly`). */
+	public static function assemble(generator:IrGenerator, profile:TargetProfile, functions:Array<IrFunction>,
+			?natives:Array<IrNative>,
 			?objects:Array<IrObject>,
 			?interfaces:Array<IrInterface>, ?enums:Array<IrEnum>, ?staticFields:Array<IrStaticField>,
 			?staticInitializers:Array<IrFunction>,
@@ -144,13 +146,13 @@ class IrProgramAssembler {
 				allFunctions.push(helper);
 			// Wasm returns a split nullable scalar result as a pair value (`IrNullableScalarFlow.ValuePair`), a value without a
 			// native layout: its own canonical layout.
-			if (generator.profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm) {
+			if (profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm) {
 				objects = objects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
 				if (canonicalObjects != null)
 					canonicalObjects = canonicalObjects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
 			}
 		}
-		var context = new IrPipelineContext(generator.profile, valueTarget);
+		var context = new IrPipelineContext(profile, valueTarget);
 		if (options != null)
 			context.options = options;
 		context.meter = meter;
@@ -163,7 +165,7 @@ class IrProgramAssembler {
 		context.canonicalObjects = canonicalObjects;
 		// A build's HashLink prunes from the entry, and so walks; Wasm walks always, as a build that keeps no running objects does. A
 		// live HashLink layout keeps the methods the classes declare (`declaredMethods`). A whole program keeps every function.
-		var wasm = generator.profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
+		var wasm = profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
 			livePatching = mode == Live,
 			walkFromEntry = mode != Whole && (wasm || !livePatching),
 			pruneFromEntry = mode != Whole && !wasm,

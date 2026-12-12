@@ -313,8 +313,7 @@ class NativeLayoutMain {
 			"changing a nested Float32 default must round to its declared precision and invalidate descriptor callers");
 		if ([
 			for (object in compiler.ir.pipeline.IrProgramAssembler
-				.objectsFrom(compiler.ir.gen.IrGenerator.forProgram(typed,
-				compiler.ir.pipeline.TargetProfile.portable), typed))
+				.objectsFrom(compiler.ir.gen.IrGenerator.forProgram(typed), typed))
 				if (object.name == "Pair" || object.name == "Outer") object
 		].length != 0)
 			throw "native value records must not be emitted as HashLink objects or HSTRUCT values";

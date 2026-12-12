@@ -2490,17 +2490,8 @@ class IrBodyLowering {
 		}
 		if (values.length == 0)
 			return builder.constString("");
-		var accumulated:IrValue = values[0], index = 1;
-		while (index < values.length) {
-			var take = gen.profile.nativeStringFastPaths ? Std.int(Math.min(values.length - index, 7)) : 1;
-			var group:Array<IrValue> = [accumulated];
-			for (offset in 0...take)
-				group.push(values[index + offset]);
-			index += take;
-			accumulated = group.length == 2 ? builder.call("__string_concat", group,
-				Bytes) : builder.call('__string_concat${group.length}', group, Bytes);
-		}
-		return accumulated;
+		// One concatenation of every part, which a target splits into the concatenations its runtime has (`IrTargetLowering`).
+		return values.length == 1 ? values[0] : builder.call("__string_concat", values, Bytes);
 	}
 
 	static function lowerExprAt(gen:IrGenerator, body:TypedBody, id:TypedExprId, base:Int, exprKind:TypedExprKind,
@@ -2938,7 +2929,7 @@ class IrBodyLowering {
 						gen.lowerFlatValueStore(flatName, v0, v1, builder, []);
 						handledCall = builder.constVoid();
 					} else if (name == "$rawptr.frameBytes" && argsCount == 1) {
-						handledCall = builder.call(compiler.ir.passes.scalars.IrHlFrameStorage.FRAME_BYTES,
+						handledCall = builder.call(compiler.ir.passes.target.IrTargetLowering.FRAME_BYTES,
 							[lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes)], RawPtr);
 					} else if (name == "$map.floatKeyEquals" && argsCount == 2) {
 						var v0 = lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
@@ -2962,23 +2953,10 @@ class IrBodyLowering {
 						handledCall = builder.iteratorNext(lowerExpr(gen, body, body.poolAt(argsStart), builder,
 							localTypes), gen.lowerType(exprType));
 					} else if (name == "__std_string" && argsCount == 1) {
-						var argId:TypedExprId = body.poolAt(argsStart);
-						var primId:TypedExprId = TypedExprId.NONE;
-						if (gen.profile.nativeStringFastPaths && body.exprKindAt(argId) == KToDynamic) {
-							var innerId:TypedExprId = body.exprArg0At(argId);
-							switch body.types[body.exprTypeAt(innerId)] {
-								case TInt | TFloat: primId = innerId;
-								default:
-							}
-						}
-						if (primId != TypedExprId.NONE) {
-							var isInt = body.types[body.exprTypeAt(primId)].match(TInt);
-							handledCall = builder.call(isInt ? "__string_from_int" : "__string_from_f64",
-								[lowerExpr(gen, body, primId, builder, localTypes)], Bytes);
-						} else {
-							handledCall = builder.call(name, [lowerExpr(gen, body, argId, builder, localTypes)],
-								gen.lowerType(exprType));
-						}
+						// A target with natives that print an Int or a Float without boxing it calls them (`IrTargetLowering`).
+						handledCall = builder.call(name,
+							[lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes)],
+							gen.lowerType(exprType));
 					} else if (name == "__array_clear_slot" && argsCount == 2) {
 						var v0 = lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
 						if (builder.isTerminated())
@@ -3008,23 +2986,9 @@ class IrBodyLowering {
 						handledCall = builder.int64ToFloat(lowerExpr(gen, body, body.poolAt(argsStart), builder,
 							localTypes));
 					} else {
-						var argId:TypedExprId = body.poolAt(argsStart);
-						var primId:TypedExprId = TypedExprId.NONE;
-						if (gen.profile.nativeStringFastPaths && body.exprKindAt(argId) == KToDynamic) {
-							var innerId:TypedExprId = body.exprArg0At(argId);
-							switch body.types[body.exprTypeAt(innerId)] {
-								case TInt | TFloat: primId = innerId;
-								default:
-							}
-						}
-						if (primId != TypedExprId.NONE) {
-							var isInt = body.types[body.exprTypeAt(primId)].match(TInt);
-							handledCall = builder.call(isInt ? "__string_from_int" : "__string_from_f64",
-								[lowerExpr(gen, body, primId, builder, localTypes)], Bytes);
-						} else {
-							handledCall = builder.call(name, [lowerExpr(gen, body, argId, builder, localTypes)],
-								gen.lowerType(exprType));
-						}
+						handledCall = builder.call(name,
+							[lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes)],
+							gen.lowerType(exprType));
 					}
 				}
 				if (handledCall != null) {
@@ -3229,23 +3193,9 @@ class IrBodyLowering {
 				var isDynamic = body.exprArg1At(id) != 0;
 				var meta = body.exprAuxAt(id);
 				var fStart = meta < 0 ? 0 : body.poolAt(meta), fCount = meta < 0 ? 0 : body.poolAt(meta + 1);
-				if (isDynamic && gen.profile.dynamicObjectLiterals) {
-					var object = builder.call("__reflect_dynamic_object", [], IrType.Dyn),
-						objectLocal = builder.internalLocal('dynamic-object-literal');
-					localTypes.set(objectLocal, IrType.Dyn);
-					builder.store(objectLocal, object);
-					for (i in 0...fCount) {
-						var fName = body.strings[body.poolAt(fStart + i * 2)];
-						var fValId:TypedExprId = body.poolAt(fStart + i * 2 + 1);
-						var fieldValue = lowerExpr(gen, body, fValId, builder, localTypes);
-						builder.call("__reflect_set_field", [
-							builder.load(objectLocal, IrType.Dyn),
-							builder.constString(fName),
-							gen.boxTyped(body.types[body.exprTypeAt(fValId)], fieldValue, builder, localTypes)
-						], Void);
-					}
-					builder.load(objectLocal, IrType.Dyn);
-				} else if (isDynamic) {
+				// A Dynamic object literal is the standard library's object, which a target with dynamic objects of its own makes
+				// one of those of (`IrTargetLowering`).
+				if (isDynamic) {
 					var objectType:IrType = Obj(StdlibNames.DYNAMIC_OBJECT),
 						object = builder.call(StdlibNames.DYNAMIC_OBJECT_CREATE, [], objectType),
 						objectLocal = builder.internalLocal('dynamic-object-literal');
@@ -3302,7 +3252,8 @@ class IrBodyLowering {
 					builder.store(arrayLocal, array);
 					for (index in 0...vCount) {
 						var elementValue = lowerExpr(gen, body, body.poolAt(vStart + index), builder, localTypes);
-						builder.arraySet(builder.load(arrayLocal, arrayType), builder.constInt(index), elementValue);
+						builder.arraySet(builder.load(arrayLocal, arrayType), builder.constInt(index), elementValue,
+							true);
 					}
 					builder.load(arrayLocal, arrayType);
 				}
@@ -4041,7 +3992,8 @@ class IrBodyLowering {
 					localTypes);
 			else if (preallocated) {
 				var loweredValue = lowerExpr(gen, body, valId, builder, localTypes);
-				builder.arraySet(builder.load(resultLocal, resultType), builder.load(indexLocal, I32), loweredValue);
+				builder.arraySet(builder.load(resultLocal, resultType), builder.load(indexLocal, I32), loweredValue,
+					true);
 			} else {
 				var loweredValue = lowerExpr(gen, body, valId, builder, localTypes);
 				gen.lowerArrayNativeCall(builder, resultElement, "push",

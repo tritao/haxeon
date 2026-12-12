@@ -398,7 +398,7 @@ class FrontendTypingPhase {
 				openness.publish(context.state.queries, programFacts);
 				context.state.structureFlipsSeen = openness.flippedAt;
 			}
-			build.generator = new IrGenerator(programFacts, context.targetProfile());
+			build.generator = new IrGenerator(programFacts);
 			if (keepsSession)
 				build.generator.recordStructureReads();
 			build.typerMetrics = typedResult.metrics;

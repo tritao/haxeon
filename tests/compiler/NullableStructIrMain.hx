@@ -30,13 +30,13 @@ class NullableStructIrMain {
 		if (holder == null || holder.fields.length != 2 || holder.fields[0].name != flag
 			|| holder.fields[1].name != payload)
 			throw "nullable field was not expanded into inline flag and payload slots";
-		var alreadyPublished = IrProgramAssembler.liveInitializersFrom(compiler.ir.gen.IrGenerator.forProgram(typed,
-			compiler.ir.pipeline.TargetProfile.portable), typed,
+		var alreadyPublished = IrProgramAssembler.liveInitializersFrom(compiler.ir.gen.IrGenerator.forProgram(typed),
+			typed,
 			owner -> owner == "Holder", (_, field) -> field == flag);
 		if (alreadyPublished.length != 0)
 			throw "an existing optional field was treated as a newly published field";
-		var added = IrProgramAssembler.liveInitializersFrom(compiler.ir.gen.IrGenerator.forProgram(typed,
-			compiler.ir.pipeline.TargetProfile.portable), typed, owner -> owner == "Holder",
+		var added = IrProgramAssembler.liveInitializersFrom(compiler.ir.gen.IrGenerator.forProgram(typed), typed,
+			owner -> owner == "Holder",
 			(_, _) -> false);
 		if (added.length != 1)
 			throw "a new optional field did not get its live initializer";

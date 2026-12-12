@@ -39,7 +39,7 @@ typedef IrBodyBlock = haxe.io.Bytes;
  * it changes a copy (`thaw`). One no cache holds is owned by the stage that has it, which edits it in place (`forEditing`).
  *
  * The auxiliary field by opcode: a constant (`ConstInt`, `ConstBool` 0 or 1, `MemoryStore` size, `MemoryLoad` and
- * `SpanGet` size << 1 | signed, `Jump` target); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`, the intrinsics);
+ * `SpanGet` size << 1 | signed, `Jump` target, `ArraySet` `OWN_STORAGE` or 0); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`, the intrinsics);
  * a symbol id (`Call`, `StaticClosure`, `InstanceClosure`, `CNativeCall`, `GlobalGet`, `GlobalSet`, `NewObject`, `FieldGet`,
  * `FieldSet`, `StructureGet`, `StructureSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the
  * int pool: `Phi` one predecessor block per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`
@@ -50,6 +50,14 @@ typedef IrBodyBlock = haxe.io.Bytes;
 @:allow(compiler.ir.codec.IrBodyCodec)
 @:nullSafety(Strict)
 class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
+	/**
+	 * The auxiliary field of an `ArraySet` into storage its function has just made with the array's own element type (a
+	 * literal's, a comprehension's), which needs no conversion where an array of Dynamic or nullable elements may be a view of
+	 * another (`IrTypeTools.mayViewOtherStorage`, `IrTargetLowering`); only a store into such an array records it. The target
+	 * lowering clears it, as a later stage's nonzero auxiliary field marks a proven in-bounds store.
+	 */
+	public static inline final OWN_STORAGE = 1;
+
 	/** The `nextRow` of a row no block holds any more. */
 	static inline final UNLINKED = -2;
 

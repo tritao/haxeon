@@ -964,8 +964,7 @@ class TestMain {
 		var mutableSource =
 			'function main():Int { var outer = 0; while (outer < 2) { var inner = 0; while (inner < 2) { inner = inner + 1; } outer = outer + inner; } return outer; }';
 		var typed = typeSource(new SourceFile("ssa.hx", mutableSource)),
-			built = IrGenerator.forProgram(typed,
-				compiler.ir.pipeline.TargetProfile.portable).generateFunction(sourceFunction(typed, "main")),
+			built = IrGenerator.forProgram(typed).generateFunction(sourceFunction(typed, "main")),
 			phis = IrRows.count(built, IrOpcode.Phi);
 		if (phis != 2)
 			throw 'Pruned SSA expected two live loop phis, got $phis';
@@ -2649,8 +2648,8 @@ class TestMain {
 			"function main():Int { var value = 40; var read = () -> { return value + 2; }; return read(); }"),
 			captureTyped = typeSource(captureProgramFile),
 			captureEnvironments = sourceEnvironments(captureTyped),
-			captureObjects = compiler.ir.pipeline.IrProgramAssembler.objectsFrom(IrGenerator.forProgram(captureTyped,
-				compiler.ir.pipeline.TargetProfile.portable), captureTyped);
+			captureObjects = compiler.ir.pipeline.IrProgramAssembler.objectsFrom(IrGenerator.forProgram(captureTyped),
+				captureTyped);
 		if (sourceClasses(captureTyped).length != 0 || captureEnvironments.length != 1)
 			throw "Semantic typing manufactured a runtime helper class";
 		if ([for (object in captureObjects) object.name].indexOf(captureEnvironments[0].name) < 0)

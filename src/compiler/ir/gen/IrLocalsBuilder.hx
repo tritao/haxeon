@@ -6,6 +6,7 @@ import compiler.ir.gen.IrIteratorReplacement.IrIteratorStore;
 import compiler.ir.gen.IrSsaVariables;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBlockId;
+import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrDebugBinding;
@@ -15,6 +16,7 @@ import compiler.ir.model.IrInstructionBuilder;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.objects.IrStructureAccess;
@@ -775,8 +777,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
-	public function arraySet(array:IrValue, index:IrValue, value:IrValue):Void
-		writable().store(IrOpcode.ArraySet, [array, index, value], 0, here());
+	/**
+	 * Stores `value` at `index`; `ownStorage` for an array the function has just made, which the row records where an array
+	 * of its type may be a view of other storage (`IrBody.OWN_STORAGE`).
+	 */
+	public function arraySet(array:IrValue, index:IrValue, value:IrValue, ownStorage = false):Void
+		writable().store(IrOpcode.ArraySet, [array, index, value],
+			ownStorage && IrTypeTools.mayViewOtherStorage(array.type) ? IrBody.OWN_STORAGE : 0, here());
 
 	public function arraySize(array:IrValue):IrValue {
 		var out = temporary(I32);

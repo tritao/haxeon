@@ -7,7 +7,6 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.pipeline.ProgramFacts;
-import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.model.TypeKey;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
@@ -134,6 +133,8 @@ private class FunctionScratch {
 
 /**
  * Lowers typed syntax to SSA IR; `IrLocalsBuilder` turns the reads and writes of locals into SSA values (`DIRECT_SSA.md`).
+ * The IR is the same for every target (ADR 0003 layer 4): the generator reads no `TargetProfile`, and what a target makes of an
+ * operation is the target lowering's (`IrTargetLowering`), the first stage of the IR passes.
  * When lowering control flow, a block whose predecessors are not all known when it is selected (loop headers, continue
  * targets, do-while bodies, shared case bodies) must come from `createOpenBlock` and be sealed when its last edge is in;
  * a missed one is an internal error, a crash for users rather than a miscompile.
@@ -141,8 +142,6 @@ private class FunctionScratch {
 @:allow(compiler.ir.gen)
 class IrGenerator {
 	public final facts:ProgramFacts;
-
-	public final profile:TargetProfile;
 
 	/** The working storage of building a function (`IrLocalsBuilder`), reused from one function to the next. */
 	var builderScratch = new IrBuilderScratch();
@@ -194,9 +193,9 @@ class IrGenerator {
 		return facts.isOpenStructure(name);
 	}
 
-	/** A worker-local clone sharing read-only `facts`, `profile`, and object maps with fresh per-worker scratch. */
+	/** A worker-local clone sharing read-only `facts` and object maps with fresh per-worker scratch. */
 	public function workerClone():IrGenerator {
-		var clone = new IrGenerator(facts, profile);
+		var clone = new IrGenerator(facts);
 		clone.inlineValueObjects = inlineValueObjects;
 		clone.flatValueObjects = flatValueObjects;
 		if (structureReads != null)
@@ -204,7 +203,7 @@ class IrGenerator {
 		return clone;
 	}
 
-	/** Releases ephemeral lowering scratch once all functions have been generated; `facts` and `profile` stay intact. */
+	/** Releases ephemeral lowering scratch once all functions have been generated; `facts` stay intact. */
 	public function releaseScratch():Void {
 		builderScratch = new IrBuilderScratch();
 		scratch = new FunctionScratch(false);
@@ -216,13 +215,12 @@ class IrGenerator {
 	}
 
 	/** A generator for a typed program, for callers that need one outside a build (tests, tools). */
-	public static function forProgram(typed:TypedProgram, profile:TargetProfile):IrGenerator
-		return new IrGenerator(ProgramFacts.of(typed), profile);
+	public static function forProgram(typed:TypedProgram):IrGenerator
+		return new IrGenerator(ProgramFacts.of(typed));
 
-	/** A generator for one build: the facts of its program and the target it generates for. */
-	public function new(facts:ProgramFacts, profile:TargetProfile, ?objects:Array<IrObject>) {
+	/** A generator for one build: the facts of its program. */
+	public function new(facts:ProgramFacts, ?objects:Array<IrObject>) {
 		this.facts = facts;
-		this.profile = profile;
 		if (objects != null)
 			add(objects);
 	}
@@ -239,7 +237,7 @@ class IrGenerator {
 	 * generator that has none yet; generating functions reads them, as input. Generation creates no objects of its own.
 	 */
 	public function withObjects(objects:Array<IrObject>):IrGenerator {
-		var result = new IrGenerator(facts, profile, objects);
+		var result = new IrGenerator(facts, objects);
 		if (structureReads != null)
 			result.structureReads = [];
 		return result;
@@ -257,7 +255,7 @@ class IrGenerator {
 
 	/** The same generator with `objects` known besides its own: those a build makes once it has pruned (`publishKeptStructures`). */
 	public function withObjectsAdded(objects:Array<IrObject>):IrGenerator {
-		var result = new IrGenerator(facts, profile);
+		var result = new IrGenerator(facts);
 		if (structureReads != null)
 			result.structureReads = [];
 		for (name => object in inlineValueObjects)
@@ -495,19 +493,12 @@ class IrGenerator {
 			default: false;
 		};
 
-	function checkedCast(builder:IrLocalsBuilder, value:IrValue, target:IrType):IrValue {
-		var casted = builder.safeCast(value, target);
-		return switch target {
-			case Array(Dyn), Array(Nullable(_)): casted;
-			case Array(element) if (profile.nativeArrayChecks):
-				var checked = builder.call("__array_check_cast", [
-					builder.safeCast(builder.toDyn(casted), Array(Dyn)),
-					builder.typeValue(element)
-				], Array(Dyn));
-				builder.safeCast(builder.toDyn(checked), target);
-			default: casted;
-		};
-	}
+	/**
+	 * A cast of a Dynamic to `target`. A cast to an array type checks the elements on a target whose arrays record their element
+	 * type (`IrTargetLowering`), not here.
+	 */
+	inline function checkedCast(builder:IrLocalsBuilder, value:IrValue, target:IrType):IrValue
+		return builder.safeCast(value, target);
 
 	/**
 	 * A `Null` of the sized integer type `width` as a Dynamic: null, or a box of its width, as the sized value boxes (ADR

@@ -178,12 +178,32 @@ Design debt and levers left once the peak work lands:
   layers 4 to 6, M2). Our IR is already MIR-shaped; what it lacks is MIR's
   line between generic IR and layout decisions, so no new IR layer or type,
   only that line enforced inside the IR we have. In order:
-  1. `IrGenerator` stops reading `TargetProfile` (five flags at about 13
-     sites, mostly `nativeArrayChecks` and `nativeStringFastPaths`): each
-     becomes a target-layer rewrite, and the verifier rejects target or
-     representation constructs and helper names in generated IR. That IR is
-     then shared by every backend, persisted (ADR 0025) and exported for
-     inlining (ADR 0005).
+  1. Done: `IrGenerator` reads no `TargetProfile`. Generated IR takes the
+     portable form (n-ary `__string_concat`, `__std_string` of a boxed
+     number, `runtime.DynamicObject` literals, `$frame-bytes`, untyped array
+     allocators, plain element reads and writes, direct map values), with
+     `IrBody.OWN_STORAGE` marking stores into fresh storage of Dynamic or
+     nullable elements. The `target-lowering` stage (`IrTargetLowering`)
+     rewrites it per profile, and `--verify-ir` rejects target helper names
+     in generated IR (`IrVerifier.verifyTargetFree`). Wasm output is
+     unchanged; HashLink's prints an Int or Float of any type (an Int-backed
+     abstract too) unboxed. Left for step 2:
+     - The stage costs the HashLink self-compile about 0.4% instructions:
+       it edits 6,930 of 25,038 functions, which hold 86% of the IR rows
+       (interpolations, typed allocations, Dynamic array reads), so most
+       bodies are copied once more. When a summary pass moves to layer 6,
+       measure merging this rewrite into the first rewrite that already
+       copies those bodies.
+     - Generated IR still names representation helpers: typed empty arrays
+       (`$array:empty:`), the value-array family (`__value_array_*`) and the
+       optional-field helpers that `IrOptionalValueFlow` matches. They move
+       with their summaries.
+     - Map `values()` of boxed values calls `__array_check_cast` explicitly,
+       and stdlib's `JsonParser` calls `__reflect_dynamic_object`, so the
+       verifier allows both names.
+     - The headerless map lookup now splits blocks in the target stage, after
+       generation; any pass that keyed on the old block order should key on
+       the rewrite instead.
   2. Inline enum storage, scalar arguments and closures, value-array shapes
      and the three fixpoints become a summary on the query engine plus a
      local rewrite each, in edit-cost order

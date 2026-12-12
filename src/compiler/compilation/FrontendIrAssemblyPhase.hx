@@ -886,7 +886,8 @@ class FrontendIrAssemblyPhase {
 		// A held type's test has an arm per descriptor the program has: kept while its inputs hold.
 		var isInstance:Null<{natives:Array<compiler.ir.model.Ir.IrNative>, fn:IrFunction}>;
 		if (!lazySemantic && keptDescriptors != null
-			&& keptDescriptors.isInstanceHolds(build.irNatives, descriptors, declarations, generator.profile,
+			&& keptDescriptors.isInstanceHolds(build.irNatives, descriptors, declarations,
+			build.context.targetProfile(),
 			generator.facts)) {
 			if (context.options.checkReuse)
 				keptDescriptors.checkIsInstance(compiler.ir.passes.objects.IrTypeDescriptors.isInstance(build.irNatives,
@@ -908,7 +909,8 @@ class FrontendIrAssemblyPhase {
 				isInstance = {natives: isInstance.natives, fn: keptFn};
 			}
 			if (!lazySemantic && keptDescriptors != null)
-				keptDescriptors.keepIsInstance(nativesBeforeIsInstance, descriptors, declarations, generator.profile,
+				keptDescriptors.keepIsInstance(nativesBeforeIsInstance, descriptors, declarations,
+					build.context.targetProfile(),
 					generator.facts, isInstance);
 		}
 		// Making a value of a held enum has an arm per enum descriptor the program has: few, and only in a program that calls it.
@@ -989,9 +991,9 @@ class FrontendIrAssemblyPhase {
 		else if (inputs == null)
 			reuseMiss = "no earlier build";
 		else if (previousPipeline != null)
-			reuseMiss = previousPipeline.mismatch(inputs, generator.profile);
+			reuseMiss = previousPipeline.mismatch(inputs, build.context.targetProfile());
 		else {
-			var matched = context.state.storedPipelineSnapshot.match(inputs, generator.profile);
+			var matched = context.state.storedPipelineSnapshot.match(inputs, build.context.targetProfile());
 			previousPipeline = matched.snapshot;
 			reuseMiss = matched.mismatch;
 		}
@@ -1003,7 +1005,7 @@ class FrontendIrAssemblyPhase {
 		if (checkingReuse && inputs != null && context.state.compiledOnce && !context.livePatching)
 			checkFrontendReuse(build, inputs);
 		if (checkingReuse && reusedPipeline != null && inputs != null)
-			PipelineSnapshot.checkEqualInputs(reusedPipeline.inputs, inputs, generator.profile);
+			PipelineSnapshot.checkEqualInputs(reusedPipeline.inputs, inputs, build.context.targetProfile());
 		build.reuseMiss = reuseMiss;
 		build.matchesPrevious = matchesPrevious;
 		build.checkingReuse = checkingReuse;
@@ -1012,7 +1014,7 @@ class FrontendIrAssemblyPhase {
 			ir = reusedPipeline.ir;
 			inlinerChanged = [];
 			if (context.state.pipelineSnapshot == null && inputs != null && !context.livePatching)
-				context.state.pipelineSnapshot = new PipelineSnapshot(inputs, ir, generator.profile);
+				context.state.pipelineSnapshot = new PipelineSnapshot(inputs, ir, build.context.targetProfile());
 		} else {
 			var canonicalObjects = build.canonicalObjects;
 			var meter = context.meterPasses ? new compiler.core.IrPassMeter() : null;
@@ -1044,7 +1046,8 @@ class FrontendIrAssemblyPhase {
 					memo.canonicalList = canonicalList;
 				}
 			}
-			ir = IrProgramAssembler.assemble(generator, assembleInput, irNatives, objects, build.interfaces,
+			ir = IrProgramAssembler.assemble(generator, context.targetProfile(), assembleInput, irNatives, objects,
+				build.interfaces,
 				build.enums, build.staticFields,
 				build.initializers, entryPoint, irCNatives, build.reflectable,
 				context.state.inlineCache, context.valueArrayTarget(),
@@ -1139,7 +1142,7 @@ class FrontendIrAssemblyPhase {
 			if (checkingReuse && context.livePatching && context.state.compiledOnce && !context.isWasmTarget())
 				checkLiveAfresh(build, ir);
 			context.state.pipelineSnapshot = context.livePatching
-				|| inputs == null ? null : new PipelineSnapshot(inputs, ir, generator.profile);
+				|| inputs == null ? null : new PipelineSnapshot(inputs, ir, build.context.targetProfile());
 		}
 		build.ir = ir;
 		build.inlinerChanged = inlinerChanged;
@@ -1211,7 +1214,7 @@ class FrontendIrAssemblyPhase {
 			difference = PipelineSnapshot.inputsDifference(freshInputs, keptInputs);
 		if (difference != null)
 			throw new InternalError('--check-reuse: what the frontend kept from earlier builds differs from a fresh frontend run ($difference)');
-		PipelineSnapshot.checkEqualInputs(freshInputs, keptInputs, build.generator.profile);
+		PipelineSnapshot.checkEqualInputs(freshInputs, keptInputs, build.context.targetProfile());
 	}
 
 	/**
@@ -1302,7 +1305,7 @@ class FrontendIrAssemblyPhase {
 			options = context.options,
 			instrument = instrumentScope == null ? "-" : Std.string(instrumentScope),
 			exported = context.rawExportedFunctions(),
-			profile = generator.profile;
+			profile = context.targetProfile();
 		var nextStaticCache:Null<SessionState.PipelineStaticEnvCache> = cache == null ? null : cache.staticEnv;
 		var prefix:String, profileLine:String;
 		if (nextStaticCache != null && nextStaticCache.defines == defines && nextStaticCache.valueTarget == valueTarget

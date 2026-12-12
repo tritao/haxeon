@@ -761,24 +761,17 @@ class IrValueAndArrayLowering {
 			object != null && object.isValue;
 		});
 
+	/** The empty `ReadOnlyArray` of `element`; a target whose arrays record their element type allocates it typed (`IrTargetLowering`). */
 	static function lowerEmptyReadOnlyArray(gen:IrGenerator, builder:IrLocalsBuilder, element:CompilerType):IrValue {
-		var elementType = gen.lowerType(element),
-			elementIr = gen.lowerArrayElement(element),
-			arrayType:IrType = Array(elementIr),
-			allocator = gen.profile.nativeArrayChecks && RuntimeType.requireArrayName(element) == "ref"
-				&& !IrTypeTools.isDynamic(elementType) ? IrArrayFactory.NAME : arrayAllocatorName(gen, element);
-		return builder.call(IrArrayFactory.emptyHelperName(allocator, elementIr), [], arrayType);
+		var elementIr = gen.lowerArrayElement(element);
+		return builder.call(IrArrayFactory.emptyHelperName(arrayAllocatorName(gen, element), elementIr), [],
+			Array(elementIr));
 	}
 
+	/** A new array of `element`; a target whose arrays record their element type allocates it typed (`IrTargetLowering`). */
 	static function lowerArrayAllocation(gen:IrGenerator, builder:IrLocalsBuilder, element:CompilerType,
-			length:IrValue):IrValue {
-		var elementType = gen.lowerType(element),
-			arrayType:IrType = Array(gen.lowerArrayElement(element));
-		if (gen.profile.nativeArrayChecks && RuntimeType.requireArrayName(element) == "ref"
-			&& !IrTypeTools.isDynamic(elementType))
-			return builder.call(IrArrayFactory.NAME, [length], arrayType);
-		return builder.call(arrayAllocatorName(gen, element), [length], arrayType);
-	}
+			length:IrValue):IrValue
+		return builder.call(arrayAllocatorName(gen, element), [length], Array(gen.lowerArrayElement(element)));
 
 	static function arrayElementType(gen:IrGenerator, array:IrValue):Null<IrType>
 		return switch array.type {
@@ -786,44 +779,18 @@ class IrValueAndArrayLowering {
 			default: null;
 		};
 
-	/** Reads one element. Array<Dynamic> views dispatch on the storage element type; a nested
-	 * array is checked unless the target's storage records the element type of the arrays it holds
-	 * (`TargetProfile.typedNestedArrayStorage`).
+	/**
+	 * Reads one element. A read of an array of Dynamic (or nullable) elements, which may be a view of an array of another
+	 * element type, dispatches on its storage where the target's arrays record their element type (`IrTargetLowering`).
 	 */
-	static function elementGet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
-			type:IrType):IrValue {
-		var element = arrayElementType(gen, array);
-		if (!gen.profile.nativeArrayChecks || element == null)
-			return builder.arrayGet(array, index, type);
-		if (IrTypeTools.isDynamic(element)) {
-			var value = builder.call("__array_get_any", [array, index], Dyn);
-			return (switch (type) {
-				case Dyn: true;
-				default: false;
-			}) ? value : gen.abiBoundaryCast(builder, value, type);
-		}
-		var value = builder.arrayGet(array, index, type);
-		return switch type {
-			case Array(inner) if (!IrTypeTools.isDynamic(inner) && !gen.profile.typedNestedArrayStorage):
-				gen.checkedCast(builder, builder.toDyn(value), type);
-			default: value;
-		};
-	}
+	static inline function elementGet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
+			type:IrType):IrValue
+		return builder.arrayGet(array, index, type);
 
-	/** Writes one element; Array<Dynamic> writes convert to the storage element type. */
-	static function elementSet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
-			value:IrValue):Void {
-		if (gen.profile.nativeArrayChecks && IrTypeTools.isDynamic(arrayElementType(gen, array)))
-			builder.call("__array_set_any", [array, index, builder.toDyn(value)], Void);
-		else
-			builder.arraySet(array, index, value);
-	}
-
-	static function arrayNativeName(gen:IrGenerator, element:CompilerType, operation:String):String
-		return gen.profile.nativeArrayChecks
-			&& IrTypeTools.isDynamic(gen.lowerType(element))
-			? '__array_${operation}_any' : RuntimeType.arrayNative(element,
-			operation);
+	/** Writes one element; a target converts a write through an Array<Dynamic> view to its storage's element type (`IrTargetLowering`). */
+	static inline function elementSet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
+			value:IrValue):Void
+		builder.arraySet(array, index, value);
 
 	static function isNullableScalar(type:IrType):Bool
 		return switch type {
@@ -1067,20 +1034,12 @@ class IrValueAndArrayLowering {
 			operation:String,
 			arguments:Array<IrValue>,
 			resultType:IrType):IrValue {
-		var nativeName = arrayNativeName(gen, element, operation);
-		// The any-array natives return Array<Dynamic>, even when the source array has a nullable element type.
-		// Preserve that ABI in IR, then restore the semantic type at the call boundary.
-		switch resultType {
-			case Array(Nullable(_)) if (gen.profile.nativeArrayChecks && IrTypeTools.isDynamic(gen.lowerType(element))):
-				var value = builder.call(nativeName, arguments, Array(Dyn));
-				return gen.referenceResultCast(builder, value, resultType);
-			default:
-		}
+		var nativeName = RuntimeType.arrayNative(element, operation);
+		// A reference element comes back as a Dynamic, cast at the call boundary. A target whose arrays of Dynamic elements may be
+		// views calls their natives of any storage, and one whose value classes have no header takes the element pointer as it is
+		// (`IrTargetLowering`).
 		var nativeResult = RuntimeType.requireArrayName(element) == "ref" ? switch resultType {
 			case Array(_): return builder.call(nativeName, arguments, resultType);
-			// The runtime hands back the stored element pointer, which a headerless value class cannot be cast from.
-			case Obj(_) if (IrMapLowering.isHeaderlessValueClass(gen, element)): return builder.call(nativeName,
-				arguments, resultType);
 			case Obj(_), Enum(_), ManagedBytes, Abstract(_), Virtual(_), Structure(_), Function(_, _), Nullable(_): Dyn;
 			default: resultType;
 		} : resultType;

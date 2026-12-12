@@ -6,6 +6,7 @@ import compiler.ir.passes.objects.IrTypedDispatch.IrTypedInterfaceCalls;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrEnumTagLoweringPass;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapesPass;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
+import compiler.ir.passes.target.IrTargetLowering;
 import compiler.ir.passes.objects.IrClassTypeTests;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.enums.IrClosedEnumTagAbi;
@@ -73,6 +74,8 @@ class IrPipeline {
 	/** From the generated functions to the finished program (`IrProgramAssembler.assemble`). */
 	public static final assembly:IrAssemblyStageList = new IrAssemblyStageList("assembly", [
 		new IrAssemblyStage("encode-bodies", encodeBodies),
+		// Before every other pass: generated IR is the same for every target, and the passes read what this target makes of it.
+		IrFunctionStages.stage(IrTargetLowering.STAGE, targetLowering),
 		IrFunctionStages.stage("constant-branches", constantBranches),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
@@ -276,6 +279,10 @@ class IrPipeline {
 		return !context.isWasm() && context.options.checkReuse;
 
 	// Assembly stages.
+
+	/** What the target makes of generated IR (ADR 0003 layer 6); with `--verify-ir`, each function's IR is checked target-free first. */
+	static function targetLowering(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+		return new IrTargetLowering(context.profile, IrProgramIndex.ofAssembly(assembly), context.options.verifyIr);
 
 	/** Before anything walks the program, so a branch that cannot be taken links nothing it calls. */
 	static function constantBranches(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
@@ -791,7 +798,7 @@ class IrPipeline {
 	/** HashLink checks object casts itself, but interface casts need checks on every target. */
 	static function checkedDynamicCasts(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
 		return new IrCheckedDynamicCasts(IrProgramIndex.ofAssembly(assembly),
-			assembly.generator.profile.nativeReflectionDispatch,
+			context.profile.nativeReflectionDispatch,
 			null,
 			false,
 			false, IrCheckedDynamicCasts.STAGE, context.stageMemos,
@@ -938,7 +945,7 @@ class IrPipeline {
 		if (cache != null && memos != null && natives != null && objects != null
 			&& cache.rollbacks == memos.database.rollbacks
 			&& ProgramFacts.sameObservableFieldBits(cache.facts, generator.facts)
-			&& cache.tableDispatch == generator.profile.nativeReflectionDispatch
+			&& cache.tableDispatch == context.profile.nativeReflectionDispatch
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
 			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)
 			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectable ?? [])
@@ -991,7 +998,7 @@ class IrPipeline {
 			functionsIn = canCache ? functions.copy() : null;
 		assembly.generatedStart = start;
 		assembly.natives = IrObjectReflection.generate(generator.facts, natives, objects,
-			reflectable, functions, generator.profile.nativeReflectionDispatch,
+			reflectable, functions, context.profile.nativeReflectionDispatch,
 			assembly.reachedNatives, context.options.checkReuse,
 			derivedHelpers(IrObjectReflection.STAGE, context));
 		freezeKept(functions, context);
@@ -1022,7 +1029,7 @@ class IrPipeline {
 				nativesIn: nativesIn,
 				objectsIn: objectsIn,
 				reflectableIn: reflectableIn,
-				tableDispatch: generator.profile.nativeReflectionDispatch,
+				tableDispatch: context.profile.nativeReflectionDispatch,
 				reachedIn: assembly.reachedNatives == null ? null : assembly.reachedNatives.copy(),
 				functionsIn: functionsIn,
 				sensitiveMethodNames: sensitiveMethodNames,
@@ -1057,7 +1064,7 @@ class IrPipeline {
 			var existing = functions.slice(0, start);
 			assembly.functions = existing.concat(IrCheckedDynamicCasts.rewriteBodies("reflection-casts",
 				functions.slice(start), IrProgramIndex.ofAssembly(assembly),
-				assembly.generator.profile.nativeReflectionDispatch,
+				context.profile.nativeReflectionDispatch,
 				existing,
 				true,
 				true, assembly.natives, context.passScratch.bodyBuilder, context.stageMemos));
