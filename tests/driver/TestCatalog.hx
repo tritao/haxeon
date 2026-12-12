@@ -91,6 +91,7 @@ class TestCatalog {
 		"PostInlineStructureFoldMain",
 		"EnumTextWarmEditMain",
 		"HeldEnumCreationWarmEditMain",
+		"HeldClassCreationWarmEditMain",
 		"NonNullWarmEditMain",
 		"StructuralWarmEditMain",
 		"InterfaceVariablesWarmEditMain",

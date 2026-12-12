@@ -21,12 +21,15 @@ Longer-term direction is in `ROADMAP.md`.
   its GNU ABI mixes with the MSVC-built VM and runtime. macOS keeps the Xcode
   tools (Apple's SDK is not redistributable) and Android the NDK either way.
 
-- **Haxe's `Type` API: phase 3 is left** (`docs/design/TYPE_VALUES.md`). Phases 1 and 2 have landed: classes and enums
-  are runtime values (`Class<T>`, `Enum<T>`, one descriptor per declaration), `EnumValue` is a type a value has, and
-  `getClass`, `getEnum`, `typeof`, the name and field lists, `createEnum`, `createEnumIndex` and `allEnums` work on held
-  values on HashLink, wasm32 and wasm-gc. Left, once a port needs them: `resolveClass` and `resolveEnum` (E1009 today; the
-  note takes Haxe's `-dce std` retention, decision 4), and `createInstance` and `createEmptyInstance` on a class held as a
-  value (today only on a class named where they are called, with `createInstance`'s arguments an array literal).
+- **Haxe's `Type` API: what its three phases left** (`docs/design/TYPE_VALUES.md`). All three phases have landed:
+  `resolveClass`, `resolveEnum`, and `createInstance` and `createEmptyInstance` on a class held as a value work on HashLink,
+  wasm32 and wasm-gc. Left:
+  - `Type.createInstance` and `Type.createEmptyInstance` are not declared in `stdlib/Type.hx`: the typer expands every call
+    by name (`TypeReflection`), as the pinned bootstrap compiler rejects an `extern` it does not know as an intrinsic. Once
+    the bootstrap is refreshed, declare them as intrinsics (`StdlibNames`), so they have a signature and documentation.
+  - `Type.createEnum`, `createEnumIndex` and `allEnums` on an enum named where they are called are written out, but the
+    demand walk still reaches their bodies in `Type`, so a Wasm build types the creator of every enum (`$enum-create:`) and
+    keeps them. The class calls avoid it by having no body there; the enum ones could too.
 - **A `Dynamic` cast straight to an array of structures fails at run time.**
   `var points:Array<{x:Int}> = dynamicValue;` throws "Array element type
   mismatch" when the array holds records of another anonymous type; Haxe

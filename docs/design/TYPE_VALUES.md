@@ -1,13 +1,13 @@
 # Type values: classes and enums as runtime values (design note)
 
-Status: reviewed by haxeon-e4 (2026-11-19, folded in below); phases 1 and 2 have landed, phase 3 waits for a port that
-needs it. Phase 1 (`Type.enumConstructor`, `Type.enumParameters`, Haxe's `EnumValueTools`) has landed, and so have `Type.createEnum`,
+Status: reviewed by haxeon-e4 (2026-11-19, folded in below); phases 1, 2 and 3 have landed (phase 3: "As built" below).
+Phase 1 (`Type.enumConstructor`, `Type.enumParameters`, Haxe's `EnumValueTools`) has landed, and so have `Type.createEnum`,
 `Type.createEnumIndex` and `Type.allEnums` on a named enum (5b77054c4), none of which needs runtime type information.
 Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named as a value is its descriptor
 (`Class<T>`, `Enum<T>`), and `getClassName`, `getEnumName`, `getSuperClass`, `getInstanceFields`, `getClassFields`,
 `getEnumConstructs`, `getClass`, `getEnum` and `typeof` (with `ValueType`) are ordinary code in `stdlib/Type.hx`.
-`createInstance` with an array literal and `createEmptyInstance` are still folded on a class named where they are called
-(`TypeReflection`); `resolveClass` and `resolveEnum` are `E1009` until phase 3. `enumIndex`, `enumConstructor` and
+`createInstance` with an array literal and `createEmptyInstance` are folded on a class named where they are called
+(`TypeReflection`), and run on a class held as a value since phase 3, which also brought `resolveClass` and `resolveEnum`. `enumIndex`, `enumConstructor` and
 `enumParameters` on `Dynamic` are ordinary code over `runtime.EnumOf`, whose natives the compiler makes per program beside
 `__type_enum_of`: an exact test against each enum (specializations first), then the case index, or a call of the enum's
 argument reader. The reader is typed from the same code as the static `enumParameters` (`EnumReflection.parameters`), so
@@ -91,6 +91,43 @@ code in `stdlib/runtime/EnumOf.hx`, which `Type` and `haxe.EnumTools` call, over
   - It is no runtime type of its own (decision 7): `value is EnumValue`, `Std.isOfType(value, EnumValue)` and `EnumValue`
     written as a value are `E1016`, pointing at `Type.getEnum(value) != null`.
 
+### As built: phase 3
+
+- **Finding a type by its path** (`Type.resolveClass(name)`, `Type.resolveEnum(name)`) runs `runtime.ClassOf.resolve` and
+  `runtime.EnumOf.resolve`, whose natives (`__type_resolve_class`, `__type_resolve_enum`) are made per program that calls them
+  (`IrTypeDescriptors.resolvers`): a comparison of the name with each path the search holds, in turn, as a field is found by
+  its name (`IrObjectReflection`), giving that declaration's descriptor, and null for any other name.
+  - The search holds decision 4's declarations (`IrTypeDescriptors.resolvable`): every class and interface (for
+    `resolveEnum`, every enum) of the modules the program loads that are not the standard library's, and every standard
+    library one declared `@:keep`. A module the program does not load is not part of it, as Haxe compiles
+    only the modules it reaches. `resolveClass` of an enum, and `resolveEnum` of a class, is null.
+  - The resolvers are made before the descriptors are known, so the descriptors they give are among the program's, with
+    their bases; a program that never calls them has neither the natives nor any descriptor more.
+- **Making an object of a held class** (`Type.createInstance(c, args)`, `Type.createEmptyInstance(c)`, with `c` a
+  `Class<T>`): `Type` does not declare either. The typer expands every call (`TypeReflection`): on a class named where it is
+  written, with `createInstance`'s arguments an array literal, to the construction (`new`, or the object made without its
+  constructor), which needs no descriptor; on any other, to a call of `runtime.ClassOf.createInstance` or
+  `createEmptyInstance`. Those call `runtime.ClassOf.create` and `createEmpty`, whose natives (`__type_class_create`,
+  `__type_class_create_empty`) are made per program that calls them (`IrTypeDescriptors.classCreate`), as the enum one is:
+  they compare the held descriptor with each class descriptor the program has and call that class's **creator**.
+  - A creator (`$class-create:`, `$class-create-empty:`; provider operations `reflect-construct`,
+    `reflect-construct-empty`) is typed per class from the construction a call on the class named makes, at `Dynamic`
+    arguments: one construction per count of arguments its constructor takes, from its required ones to all, each argument
+    read from the array and converted as from `Dynamic`; any other count throws. A default argument left out takes its
+    default, and a private constructor is called as Haxe's `createInstance` calls it. The empty creator makes the object
+    without running the constructor (decision 5).
+  - A class has creators when it can make objects (`TypeReflection.makesObjects`): it has a constructor, it is no extern,
+    abstract or value class (a value has no identity to hold), its type parameters accept `Dynamic`, and it is no
+    representation of the `runtime` package. On any other descriptor (an interface too) the natives throw.
+  - The code that calls a native asks for that creator of every class of the program (`TypeReflection.requestCreators`) and
+    reads the program's classes as a whole, so a warm build types it again, and asks again, once a class is added or removed
+    (`HeldClassCreationWarmEditMain`); the dispatch calls only the creators of the classes with a descriptor.
+  - A program that never makes an object of a held class types no creator: a call on a class named where it is written is
+    expanded, so it reaches no body of `runtime.ClassOf` (a body in `Type` would be reached by the demand walk, and type
+    every creator in a build that keeps what it types). Creators typed anyway are left out at assembly with the natives that
+    call them (`IrTypeDescriptors.withoutUnusedReflection`).
+  - A generic class held as a value is made at `Dynamic` arguments, as a generic enum is (decision 6).
+
 ## Scope
 
 Phase 2 makes classes and enums values, `Class<T>` and `Enum<T>`, on HashLink, wasm32 and wasm-gc, with `Type.getClass`,
@@ -100,7 +137,8 @@ Phase 2 makes classes and enums values, `Class<T>` and `Enum<T>`, on HashLink, w
 with a `Dynamic` first argument called on a class (`Main.twice()`, which Haxe passes `Class<Main>`), and `Type.enumConstructor`
 and `Type.enumParameters` on a `Dynamic` or `EnumValue` value. `createEnum` and `createEnumIndex` on a held enum, first
 sketched for phase 3, came with `allEnums`, as they share its creator. Phase 3 (`resolveClass`, `resolveEnum`,
-`createInstance`, `createEmptyInstance` on a held class) is sketched at the end so that phase 2 does not block it.
+`createInstance`, `createEmptyInstance` on a held class) was sketched at the end so that phase 2 did not block it, and has
+landed ("As built: phase 3").
 
 ## What Haxe 4.3.7 does on HashLink
 
@@ -272,6 +310,9 @@ descriptor's `cases()[index]`, and a per-enum generated reader for the arguments
 
 ### 5. Phase 3: names and construction
 
+Built as sketched here, but for the adapters: a class's creator is reached through a per-program native, as an enum's is,
+rather than held by the descriptor ("As built: phase 3").
+
 - `resolveClass(name)` and `resolveEnum(name)` read a generated name table of descriptors. Which declarations it holds
   is the real question, because a name in a string defeats the walk. Options:
   - **3a (recommended): Haxe's `-dce std` rule.** A reachable `resolveClass` or `resolveEnum` site roots every
@@ -295,7 +336,8 @@ descriptor's `cases()[index]`, and a per-enum generated reader for the arguments
    three backends, `getClassName`/`getEnumName`/fields/constructs on values, `allEnums`, printing.
 3. Object to descriptor (the type-hash search, option 2d), `EnumDescriptorOf`, `getClass`, `getEnum` and `typeof` on
    `Dynamic`, `enumConstructor` and `enumParameters` on `Dynamic` and `EnumValue`; `haxe.EnumTools` as stdlib code.
-4. Phase 3, when a port needs it.
+4. Phase 3: `resolveClass` and `resolveEnum` by decision 4, `createInstance` and `createEmptyInstance` on a held class
+   (landed, "As built: phase 3").
 
 Each slice is differential against Haxe on HashLink and in the Wasm parity corpus.
 

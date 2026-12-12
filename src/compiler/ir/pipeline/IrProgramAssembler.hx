@@ -88,6 +88,11 @@ class IrProgramAssembler {
 			natives = classOf.natives;
 			functions = functions.concat(classOf.functions);
 		}
+		var resolvers = compiler.ir.passes.objects.IrTypeDescriptors.resolvers(natives, declarations);
+		if (resolvers != null) {
+			natives = resolvers.natives;
+			functions = functions.concat(resolvers.functions);
+		}
 		var descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(functions,
 			name -> compiler.types.TypeDescriptorContents.of(declarations, name), null,
 			classOf == null ? null : classOf.declarations);
@@ -103,6 +108,12 @@ class IrProgramAssembler {
 		if (enumCreate != null) {
 			natives = enumCreate.natives;
 			functions = functions.concat([enumCreate.fn]);
+		}
+		var classCreate = compiler.ir.passes.objects.IrTypeDescriptors.classCreate(natives, descriptors,
+			name -> compiler.ir.passes.objects.IrTypeDescriptors.runtimeType(declarations, name), functions);
+		if (classCreate != null) {
+			natives = classCreate.natives;
+			functions = functions.concat(classCreate.functions);
 		}
 		return assemble(generator, profile, functions, natives, objects, interfacesFrom(generator, typed),
 			enumsFrom(generator, typed),

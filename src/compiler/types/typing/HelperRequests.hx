@@ -48,6 +48,10 @@ enum HelperRequest {
 	JsonCodecHelper(name:String, request:WireCodecRequest);
 	ValueEqualityHelper(name:String, request:EqualityRequest);
 	EnumEqualityHelper(name:String, request:EqualityRequest);
+
+	/** A class's creator, which makes its objects for a class held as a value (`TypeReflection`). */
+	ClassCreatorHelper(name:String, request:EqualityRequest);
+
 	EnumTextHelper(name:String, request:EqualityRequest);
 	EnumMethodHelper(name:String, request:EnumMethodRequest);
 	EnumInterfaceAdapterHelper(name:String, request:EnumInterfaceAdapterRequest);
@@ -76,8 +80,8 @@ class HelperRequests {
 	 */
 	public static function unitOf(request:HelperRequest):Null<String>
 		return switch request {
-			case ValueEqualityHelper(name, _), EnumEqualityHelper(name, _), EnumTextHelper(name, _),
-				HashHelper(name, _),
+			case ValueEqualityHelper(name, _), EnumEqualityHelper(name, _), ClassCreatorHelper(name, _),
+				EnumTextHelper(name, _), HashHelper(name, _),
 				CompareHelper(name, _): name;
 			case EnumMethodHelper(name, _), FlagsHelper(name, _), RawEnumHelper(name, _): name;
 			case EnumInterfaceAdapterHelper(name, _): name + ".new";
@@ -106,6 +110,7 @@ class HelperRequests {
 			case JsonCodecHelper(name, value): addTo(made.jsonCodecs, name, value);
 			case ValueEqualityHelper(name, value): addTo(made.valueEqualities, name, value);
 			case EnumEqualityHelper(name, value): addTo(made.enumEqualities, name, value);
+			case ClassCreatorHelper(name, value): addTo(made.classCreators, name, value);
 			case EnumTextHelper(name, value): addTo(made.enumTexts, name, value);
 			case EnumMethodHelper(name, value): addTo(made.enumMethods, name, value);
 			case EnumInterfaceAdapterHelper(name, value): addTo(made.enumInterfaceAdapters, name, value);
@@ -146,6 +151,9 @@ class HelperRequestTables {
 
 	/** Static Type.enumEq comparisons use enum tags and payloads without declaring enum value conformance. */
 	public final enumEqualities:Map<String, EqualityRequest> = [];
+
+	/** What makes objects of a class held as a value (`Type.createInstance`, `Type.createEmptyInstance`), by class. */
+	public final classCreators:Map<String, EqualityRequest> = [];
 
 	/** The text of enum values whose enum is known, for string conversion (`EnumTextGenerator`). */
 	public final enumTexts:Map<String, EqualityRequest> = [];

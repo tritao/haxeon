@@ -63,6 +63,8 @@ class ModuleFunctionEdges {
 		compiler.types.typing.enums.EnumEqualityGenerator.REFLECTIVE_PREFIX,
 		compiler.types.typing.enums.EnumEqualityGenerator.PARAMETERS_PREFIX,
 		compiler.types.typing.enums.EnumEqualityGenerator.CREATE_PREFIX,
+		compiler.types.typing.TypeReflection.CREATE_PREFIX,
+		compiler.types.typing.TypeReflection.CREATE_EMPTY_PREFIX,
 		compiler.types.typing.enums.EnumTextGenerator.PREFIX,
 		compiler.types.typing.generators.HashGenerator.HASH_PREFIX,
 		compiler.types.typing.generators.CompareGenerator.COMPARE_PREFIX,

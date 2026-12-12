@@ -844,6 +844,14 @@ class FrontendIrAssemblyPhase {
 				keptDescriptors.keepOfValues(nativesBeforeClassOf, build.objects, typedNew, cachedBeforeClassOf,
 					build.enums, classOf);
 		}
+		// `Type.resolveClass`'s and `Type.resolveEnum`'s natives, when the program calls them: made from its declarations before
+		// the descriptors are known, so the ones they give are the program's.
+		var resolvers = compiler.ir.passes.objects.IrTypeDescriptors.resolvers(build.irNatives, semantic.declarations);
+		if (resolvers != null) {
+			build.irNatives = resolvers.natives;
+			for (fn in resolvers.functions)
+				build.cached.push(reuseOrPut(fn));
+		}
 		var declarations = semantic.declarations,
 			lazySemantic = semantic.isLazy,
 			alsoDescribed = classOf == null ? null : classOf.declarations,
@@ -929,6 +937,14 @@ class FrontendIrAssemblyPhase {
 		if (enumCreate != null) {
 			build.irNatives = enumCreate.natives;
 			build.cached.push(reuseOrPut(enumCreate.fn));
+		}
+		// Making an object of a held class has an arm per class descriptor the program has, and only in a program that calls it.
+		var classCreate = compiler.ir.passes.objects.IrTypeDescriptors.classCreate(build.irNatives, descriptors,
+			runtimeTypeOf, build.cached);
+		if (classCreate != null) {
+			build.irNatives = classCreate.natives;
+			for (fn in classCreate.functions)
+				build.cached.push(reuseOrPut(fn));
 		}
 		build.staticFields = keptTables != null ? keptTables.staticFieldsOf(generator, typedNew, descriptors,
 			checkReuse) : IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);

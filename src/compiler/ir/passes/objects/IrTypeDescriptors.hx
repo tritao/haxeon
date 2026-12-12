@@ -63,14 +63,39 @@ class IrTypeDescriptors {
 	/** The native that makes a value of an enum held as a value (`runtime.EnumOf.create`), made here per program. */
 	public static inline final ENUM_CREATE = "__type_enum_create";
 
+	/** The native `Type.resolveClass` finds a class or interface by its path through (`runtime.ClassOf.resolve`). */
+	public static inline final RESOLVE_CLASS = "__type_resolve_class";
+
+	/** The native `Type.resolveEnum` finds an enum by its path through (`runtime.EnumOf.resolve`). */
+	public static inline final RESOLVE_ENUM = "__type_resolve_enum";
+
+	/** The native that makes an object of a class held as a value (`runtime.ClassOf.create`), made here per program. */
+	public static inline final CLASS_CREATE = "__type_class_create";
+
+	/** The native that makes one without running its constructor (`runtime.ClassOf.createEmpty`). */
+	public static inline final CLASS_CREATE_EMPTY = "__type_class_create_empty";
+
 	static final GENERATED_SYMBOLS:Array<String> = [
 		CLASS_OF,
 		ENUM_OF,
 		ENUM_INDEX,
 		ENUM_PARAMETERS,
 		IS_INSTANCE,
-		ENUM_CREATE
+		ENUM_CREATE,
+		RESOLVE_CLASS,
+		RESOLVE_ENUM,
+		CLASS_CREATE,
+		CLASS_CREATE_EMPTY
 	];
+
+	/** What each native that calls generated reflection helpers calls, so a program without the native drops them. */
+	static inline final READS_PARAMETERS = 1;
+
+	static inline final CREATES_ENUMS = 2;
+	static inline final CREATES_OBJECTS = 4;
+	static inline final CREATES_EMPTY_OBJECTS = 8;
+	public static inline final USES_ALL_REFLECTION = READS_PARAMETERS | CREATES_ENUMS | CREATES_OBJECTS
+		| CREATES_EMPTY_OBJECTS;
 
 	/** The natives std declares that the compiler makes per program, before any backend sees them. */
 	public static function generatedSymbols():Array<String>
@@ -78,7 +103,8 @@ class IrTypeDescriptors {
 
 	public static inline function isGeneratedSymbol(symbol:String):Bool
 		return symbol == CLASS_OF || symbol == ENUM_OF || symbol == ENUM_INDEX || symbol == ENUM_PARAMETERS
-			|| symbol == IS_INSTANCE || symbol == ENUM_CREATE;
+			|| symbol == IS_INSTANCE || symbol == ENUM_CREATE || symbol == RESOLVE_CLASS || symbol == RESOLVE_ENUM
+			|| symbol == CLASS_CREATE || symbol == CLASS_CREATE_EMPTY;
 
 	/**
 	 * The function that implements `IS_INSTANCE` when `natives` declare it, with the natives left; null when no code tests
@@ -173,6 +199,134 @@ class IrTypeDescriptors {
 			natives: [for (other in natives) if (other != native) other],
 			fn: builder.finish(native.name, native.result, Ordinary)
 		};
+	}
+
+	/**
+	 * The functions that implement `CLASS_CREATE` and `CLASS_CREATE_EMPTY` when `natives` declare them, with the natives left;
+	 * null when no code makes an object of a held class. Each compares the held descriptor with each class of `descriptors`, the
+	 * types the program has as values, and calls the creator of the one it is (`TypeReflection.creatorName` of its `typeOf`),
+	 * which `functions` has for every class that makes objects of a program whose code calls the native
+	 * (`TypeReflection.requestCreators`). Any other descriptor throws.
+	 */
+	public static function classCreate(natives:Array<IrNative>, descriptors:Array<TypeDescriptorContents>,
+			typeOf:String->Null<CompilerType>, functions:Array<IrFunction>):Null<{
+				natives:Array<IrNative>,
+				functions:Array<IrFunction>
+			}> {
+		var create = nativeOf(natives, CLASS_CREATE), createEmpty = nativeOf(natives, CLASS_CREATE_EMPTY);
+		if (create == null && createEmpty == null)
+			return null;
+		var made:Map<String, Bool> = [];
+		for (fn in functions)
+			switch fn.provides {
+				case Serves(_, operation) if (IrProviders.base(operation) == ReflectConstruct
+					|| IrProviders.base(operation) == ReflectConstructEmpty):
+					made.set(fn.name, true);
+				default:
+			}
+		function dispatch(native:IrNative, empty:Bool):IrFunction {
+			var builder = new IrBuilder(),
+				type = builder.argument("type", native.arguments[0]),
+				given = empty ? [] : [builder.argument("arguments", native.arguments[1])];
+			for (descriptor in descriptors) {
+				var target = typeOf(descriptor.name);
+				if (target == null || !target.match(TInstance(NominalKind.Class, _, _)))
+					continue;
+				var creator = compiler.types.typing.TypeReflection.creatorName(target, empty);
+				if (!made.exists(creator))
+					continue;
+				var matched = builder.createBlock(), next = builder.createBlock();
+				builder.branch(builder.callSymbol(IrReferenceIdentity.symbol(), [
+					type,
+					builder.typeDescriptor(descriptor.name)
+				], Bool), matched,
+					next);
+				builder.select(matched);
+				builder.returnValue(builder.call(creator, given, native.result));
+				builder.select(next);
+			}
+			builder.throwValue(builder.toDyn(builder.constString("Not a class the program makes objects of")));
+			return builder.finish(native.name, native.result, Ordinary);
+		}
+		var dispatchers:Array<IrFunction> = [];
+		if (create != null)
+			dispatchers.push(dispatch(create, false));
+		if (createEmpty != null)
+			dispatchers.push(dispatch(createEmpty, true));
+		return {
+			natives: [for (other in natives) if (other != create && other != createEmpty) other],
+			functions: dispatchers
+		};
+	}
+
+	/**
+	 * The functions that implement `RESOLVE_CLASS` and `RESOLVE_ENUM` when `natives` declare them, with the declarations whose
+	 * descriptors they give; null when no code finds a type by its path. Each compares the name with the path of each declaration
+	 * the search holds (`resolvable`), in turn, as a field is found by its name (`IrObjectReflection`), and gives its descriptor;
+	 * null for any other name. Made before the descriptors are known, so the ones they give are the program's.
+	 */
+	public static function resolvers(natives:Array<IrNative>, declarations:DeclarationIndex):Null<ClassOf> {
+		var classNative = nativeOf(natives, RESOLVE_CLASS), enumNative = nativeOf(natives, RESOLVE_ENUM);
+		if (classNative == null && enumNative == null)
+			return null;
+		var functions:Array<IrFunction> = [], given:Array<String> = [];
+		function resolver(native:IrNative, names:Array<String>):IrFunction {
+			var builder = new IrBuilder(), name = builder.argument("name", native.arguments[0]);
+			for (declaration in names) {
+				var matched = builder.createBlock(), next = builder.createBlock();
+				builder.branch(builder.call("__string_equal", [name, builder.constString(declaration)], Bool), matched,
+					next);
+				builder.select(matched);
+				builder.returnValue(builder.typeDescriptor(declaration));
+				builder.select(next);
+				given.push(declaration);
+			}
+			builder.returnValue(builder.constNull(native.result));
+			return builder.finish(native.name, native.result, Ordinary);
+		}
+		if (classNative != null)
+			functions.push(resolver(classNative, resolvable(declarations, false)));
+		if (enumNative != null)
+			functions.push(resolver(enumNative, resolvable(declarations, true)));
+		given.sort(Reflect.compare);
+		return {
+			natives: [for (native in natives) if (native != classNative && native != enumNative) native],
+			functions: functions,
+			declarations: given
+		};
+	}
+
+	/**
+	 * The declarations `Type.resolveClass` (or, for `enums`, `Type.resolveEnum`) finds, sorted: Haxe's `-dce std` rule
+	 * (docs/design/TYPE_VALUES.md, decision 4), every class and interface (enum) of the program's own modules, which are not the
+	 * standard library's, and every one of the standard library declared `@:keep`. A representation of the `runtime` package is
+	 * no type a program names.
+	 */
+	public static function resolvable(declarations:DeclarationIndex, enums:Bool):Array<String> {
+		var names:Array<String> = [];
+		function add(name:String, span:compiler.core.Source.SourceSpan,
+				metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Void
+			if (!StringTools.startsWith(name, "runtime.") && (!span.file.isStandardLibrarySource || kept(metadata)))
+				names.push(name);
+		if (enums)
+			for (name => declaration in declarations.enums.readAll())
+				add(name, declaration.span, declaration.metadata);
+		else {
+			for (name => declaration in declarations.classes.readAll())
+				add(name, declaration.span, declaration.metadata);
+			for (name => declaration in declarations.interfaces.readAll())
+				add(name, declaration.span, declaration.documentationMetadata);
+		}
+		names.sort(Reflect.compare);
+		return names;
+	}
+
+	static function kept(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool {
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == ":keep" || entry.name == "keep")
+					return true;
+		return false;
 	}
 
 	/**
@@ -312,19 +466,20 @@ class IrTypeDescriptors {
 	}
 
 	/**
-	 * `functions` without the readers of enum arguments when `natives` do not declare `ENUM_PARAMETERS`, and without the enum
-	 * creators when they do not declare `ENUM_CREATE`, as each native's function alone calls them: typed for every enum whose
-	 * values reach `Dynamic`, or for every enum of a program whose code calls the native that makes them, they are part of a
-	 * program that reads or makes such values, and of no other.
+	 * `functions` without the readers of enum arguments when `natives` do not declare `ENUM_PARAMETERS`, without the enum
+	 * creators when they do not declare `ENUM_CREATE`, and without the class creators of a kind when they do not declare its
+	 * native (`CLASS_CREATE`, `CLASS_CREATE_EMPTY`), as each native's function alone calls them: typed for every enum whose
+	 * values reach `Dynamic`, or for every enum or class of a program whose code calls the native that makes them, they are part
+	 * of a program that reads or makes such values, and of no other.
 	 */
 	public static function withoutUnusedReflection(natives:Array<IrNative>,
 			functions:Array<IrFunction>):Array<IrFunction> {
-		var reads = readsParameters(natives), creates = createsEnums(natives);
-		if (reads && creates)
+		var used = usedReflection(natives);
+		if (used == USES_ALL_REFLECTION)
 			return functions;
 		var filtered:Null<Array<IrFunction>> = null;
 		for (index in 0...functions.length) {
-			var fn = functions[index], drop = isUnusedReflection(fn, reads, creates);
+			var fn = functions[index], drop = isUnusedReflection(fn, used);
 			if (drop) {
 				if (filtered == null)
 					filtered = functions.slice(0, index);
@@ -334,12 +489,32 @@ class IrTypeDescriptors {
 		return filtered == null ? functions : filtered;
 	}
 
-	/** Whether `fn` is a reader of enum arguments a program that does not `read` them drops, or a creator one that does not `create`. */
-	public static inline function isUnusedReflection(fn:IrFunction, read:Bool, create:Bool):Bool
+	/** Which generated reflection helpers `natives` call: a mask of `READS_PARAMETERS`, `CREATES_ENUMS` and the object creators. */
+	public static function usedReflection(natives:Array<IrNative>):Int {
+		var used = 0;
+		for (native in natives)
+			used |= switch native.symbol {
+				case ENUM_PARAMETERS: READS_PARAMETERS;
+				case ENUM_CREATE: CREATES_ENUMS;
+				case CLASS_CREATE: CREATES_OBJECTS;
+				case CLASS_CREATE_EMPTY: CREATES_EMPTY_OBJECTS;
+				default: 0;
+			};
+		return used;
+	}
+
+	/** Whether `fn` is a generated reflection helper that no native of the `used` mask (`usedReflection`) calls. */
+	public static inline function isUnusedReflection(fn:IrFunction, used:Int):Bool
 		return switch fn.provides {
 			case Serves(_, operation):
-				var base = IrProviders.base(operation);
-				(!read && base == ReflectParameters) || (!create && base == ReflectCreate);
+				var needs = switch IrProviders.base(operation) {
+					case ReflectParameters: READS_PARAMETERS;
+					case ReflectCreate: CREATES_ENUMS;
+					case ReflectConstruct: CREATES_OBJECTS;
+					case ReflectConstructEmpty: CREATES_EMPTY_OBJECTS;
+					default: 0;
+				}
+				needs != 0 && used & needs == 0;
 			default: false;
 		};
 
@@ -355,14 +530,6 @@ class IrTypeDescriptors {
 				return true;
 		return false;
 	}
-
-	/** Whether `natives` declare `ENUM_PARAMETERS`, whose function calls the readers of enum arguments. */
-	public static function readsParameters(natives:Array<IrNative>):Bool
-		return nativeOf(natives, ENUM_PARAMETERS) != null;
-
-	/** Whether `natives` declare `ENUM_CREATE`, whose function calls the enum creators. */
-	public static function createsEnums(natives:Array<IrNative>):Bool
-		return nativeOf(natives, ENUM_CREATE) != null;
 
 	static function nativeOf(natives:Array<IrNative>, symbol:String):Null<IrNative> {
 		for (native in natives)
@@ -677,8 +844,7 @@ class IrTypeDescriptorsKept {
 
 	// `withoutUnusedReflection` cache.
 	var unreadKept = false;
-	var unreadReads = false;
-	var unreadCreates = false;
+	var unreadUsed = 0;
 	var unreadHadDrops = false;
 	var unreadFunctionsIn:Array<IrFunction> = [];
 	var unreadOutIndex:Array<Int> = [];
@@ -726,8 +892,7 @@ class IrTypeDescriptorsKept {
 		uncalledFunctionsIn = [];
 		uncalledNativesOut = [];
 		unreadKept = false;
-		unreadReads = false;
-		unreadCreates = false;
+		unreadUsed = 0;
 		unreadHadDrops = false;
 		unreadFunctionsIn = [];
 		unreadOutIndex = [];
@@ -796,16 +961,15 @@ class IrTypeDescriptorsKept {
 
 	public function withoutUnusedReflection(natives:Array<IrNative>, functions:Array<IrFunction>,
 			checks:Bool):Array<IrFunction> {
-		var reads = IrTypeDescriptors.readsParameters(natives), creates = IrTypeDescriptors.createsEnums(natives);
-		if (reads && creates)
+		var used = IrTypeDescriptors.usedReflection(natives);
+		if (used == IrTypeDescriptors.USES_ALL_REFLECTION)
 			return functions;
-		if (unreadKept && unreadReads == reads && unreadCreates == creates
-			&& unreadFunctionsIn.length == functions.length) {
+		if (unreadKept && unreadUsed == used && unreadFunctionsIn.length == functions.length) {
 			var dirty:Null<Array<Int>> = null;
 			var hit = true;
 			for (i in 0...functions.length)
 				if (functions[i] != unreadFunctionsIn[i]) {
-					var drop = IrTypeDescriptors.isUnusedReflection(functions[i], reads, creates);
+					var drop = IrTypeDescriptors.isUnusedReflection(functions[i], used);
 					if (drop != (unreadOutIndex[i] < 0)) {
 						hit = false;
 						break;
@@ -857,8 +1021,7 @@ class IrTypeDescriptorsKept {
 				for (i in 0...functions.length)
 					map[i] = i;
 			}
-			unreadReads = reads;
-			unreadCreates = creates;
+			unreadUsed = used;
 			unreadHadDrops = hadDrops;
 			unreadFunctionsIn = functions.copy();
 			unreadOutIndex = map;

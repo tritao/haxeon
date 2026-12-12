@@ -2,11 +2,12 @@ package runtime;
 
 /*
  * The enum of a value at run time (`Type.getEnum`, `Type.typeof`), its case (`Type.enumIndex`) and its arguments
- * (`Type.enumParameters`), and the values of an enum held as a value (`Type.createEnumIndex`, `Type.allEnums`). The compiler
+ * (`Type.enumParameters`), an enum found by its path (`Type.resolveEnum`), and the values of an enum held as a value (`Type.createEnumIndex`, `Type.allEnums`). The compiler
  * makes the natives per program that calls them, from the program's enums: a test against each enum in turn
  * (docs/design/TYPE_VALUES.md, `EnumDescriptorOf`), and for the arguments a call of the helper that reads them, which each
- * enum with arguments has once its values reach `Dynamic`; to make a value, a test against each enum descriptor the program
- * has, and a call of that enum's creator.
+ * enum with arguments has once its values reach `Dynamic`; to find an enum by its path (`Type.resolveEnum`), a search among the
+ * program's own enums and the `@:keep` ones; to make a value, a test against each enum descriptor the program has, and a call of
+ * that enum's creator.
  */
 
 @:hlNative("haxeon_runtime", "__type_enum_of")
@@ -46,6 +47,16 @@ function enumConstructor(value:Dynamic):String {
  */
 function enumEq(a:Dynamic, b:Dynamic):Bool
 	return runtime.EnumOf.enumEq(a, b);
+
+@:hlNative("haxeon_runtime", "__type_resolve_enum")
+internal extern function nativeResolve(name:String):Null<TypeDescriptor>;
+
+/**
+ * The descriptor of the enum whose path is `name`: any of the program's own modules, and a standard library one declared
+ * `@:keep`, as Haxe's `-dce std` keeps them; null for any other name.
+ */
+function resolve(name:String):Null<TypeDescriptor>
+	return nativeResolve(name);
 
 @:hlNative("haxeon_runtime", "__type_enum_create")
 internal extern function nativeCreate(type:TypeDescriptor, index:Int, arguments:Null<Array<Dynamic>>):Dynamic;

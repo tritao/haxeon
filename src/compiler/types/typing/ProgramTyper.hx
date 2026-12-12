@@ -929,6 +929,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// them together; a helper is not finished merely because its own request map is stable.
 		var equalities:Map<String, TypedFunction> = [],
 			enumTexts:Map<String, TypedFunction> = [],
+			classCreators:Map<String, TypedFunction> = [],
 			hashes:Map<String, TypedFunction> = [],
 			compares:Map<String, TypedFunction> = [],
 			enumMethods:Map<String, TypedFunction> = [],
@@ -950,6 +951,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				hashes,
 				compares,
 				equalities,
+				classCreators,
 				enumTexts,
 				enumMethods
 			];
@@ -989,6 +991,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (equality in EnumEqualityGenerator.generate(session, bodyTyper)) {
 				equalities.set(equality.name, equality);
 				assembler.registerFunction(equality);
+			}
+			for (creator in TypeReflection.generate(session, bodyTyper)) {
+				classCreators.set(creator.name, creator);
+				assembler.registerFunction(creator);
 			}
 			for (text in EnumTextGenerator.generate(session)) {
 				enumTexts.set(text.name, text);
@@ -1032,6 +1038,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		appendSorted(hashes);
 		appendSorted(compares);
 		appendSorted(equalities);
+		appendSorted(classCreators);
 		appendSorted(enumTexts);
 		var nativeTypeDescriptors = semantic.isLazy ? [] : bodyTyper.expressionTyper.nativeTypeDescriptors();
 		var generatedDoneAt = Sys.time() * 1000.0;

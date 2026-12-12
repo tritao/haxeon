@@ -1,9 +1,9 @@
 /**
  * Haxe's `Type` API, for code written for Haxe: each function reads the class's or enum's descriptor (`Class<T>`,
  * `Enum<T>`). The compiler writes out `createEnum`, `createEnumIndex` and `allEnums` on an enum named where they are called,
- * and `enumIndex`, `enumConstructor`, `enumParameters` and `enumEq` of a value whose enum it knows; it provides
- * `createInstance` and `createEmptyInstance` on a class named where they are called. `resolveClass` and `resolveEnum` are
- * not supported yet.
+ * and `enumIndex`, `enumConstructor`, `enumParameters` and `enumEq` of a value whose enum it knows; on an enum held as a value
+ * they run the bodies here. It provides `createInstance` and `createEmptyInstance`, expanding every call: on a class named
+ * where they are called to the construction, on one held as a value to a call of `runtime.ClassOf`'s functions of those names.
  */
 class Type {
 	/** The class `o` is an object of, `String` for a string; null for null and for a value of no class. */
@@ -53,6 +53,17 @@ class Type {
 	/** The case of the enum `e` named `constr`, made with `params`, as `createEnumIndex` makes it; throws for an unknown name. */
 	public static function createEnum<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T
 		return runtime.EnumOf.createEnum(e, constr, params);
+
+	/**
+	 * The class or interface whose path is `name` (`pack.Child`): any of the program's own modules, and a standard library one
+	 * declared `@:keep`, as Haxe's `-dce std` keeps them; null for any other name.
+	 */
+	public static function resolveClass(name:String):Null<Class<Dynamic>>
+		return cast runtime.ClassOf.resolve(name);
+
+	/** The enum whose path is `name`, found among the declarations `resolveClass` finds classes among; null for any other. */
+	public static function resolveEnum(name:String):Null<Enum<Dynamic>>
+		return cast runtime.EnumOf.resolve(name);
 
 	/** The values of the enum `e`'s cases without arguments, in declaration order. */
 	public static function allEnums<T>(e:Enum<T>):Array<T>

@@ -40,6 +40,19 @@ class StdlibNamesMain {
 			creation.push(compiler.types.typing.enums.EnumCreation.CREATE_NATIVE);
 		if (creation.length > 0)
 			fail('EnumCreation names ${creation.join(", ")}, which the standard library does not declare');
+		// So are the functions a call making an object of a held class is written out to, and the natives whose callers ask for
+		// the class creators.
+		var construction = [
+			for (name in [
+				compiler.types.typing.TypeReflection.CREATE_INSTANCE,
+				compiler.types.typing.TypeReflection.CREATE_EMPTY_INSTANCE,
+				compiler.types.typing.TypeReflection.CREATE_NATIVE,
+				compiler.types.typing.TypeReflection.CREATE_EMPTY_NATIVE
+			])
+				if (!declared(name)) name
+		];
+		if (construction.length > 0)
+			fail('TypeReflection names ${construction.join(", ")}, which the standard library does not declare');
 		var tools = publicFunctions(classSource(compiler.core.StdlibNames.ENUM_VALUE_TOOLS)),
 			toolNames = compiler.core.StdlibNames.ENUM_VALUE_TOOL_NAMES.copy();
 		tools.sort(Reflect.compare);
