@@ -941,52 +941,51 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	public function new(externals:Null<Map<String, {arguments:Array<CompilerType>, result:CompilerType}>>,
 			specializations:Null<GenericSpecializationRegistry>, ?nativeAbiTarget:String,
-			?workerSource:TypingSession) {
-		output = programOutput;
-		if (workerSource != null) {
-			this.env = workerSource.env;
-			this.genericSpecializations = workerSource.genericSpecializations.copy();
-			this.keyPaths = workerSource.keyPaths.workerCopy();
-			this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
-			this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
-			this.representation = new TypeRepresentation(this);
-			this.representation.seedFrom(workerSource.representation);
-			this.enumRepresentations = new EnumRuntimeRepresentations(this);
-			this.nullSafety = new NullSafety(this);
-			this.nullSafety.rules = workerSource.nullSafety.rules;
-			var parentReads = env.declarations.reads,
-				workerReads = parentReads == null ? null : parentReads.workerClone();
-			this.workerFactMap = workerReads == null ? null : [];
-			this.declarations = env.declarations.workerClone(workerReads);
-			this.relations = new TypeRelations(this.declarations);
-			this.signatures = env.signatures.withReads(workerReads);
-			this.classDecls = this.declarations.classes;
-			this.interfaceDecls = this.declarations.interfaces;
-			this.enumDecls = this.declarations.enums;
-			this.enumAbstractDecls = this.declarations.enumAbstracts;
-			this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
-			this.constants.seedFrom(workerSource.constants);
-			for (k => v in workerSource.anonymousTypes)
-				this.anonymousTypes.set(k, v);
-			for (k => v in workerSource.emittedGenericBodies)
-				this.emittedGenericBodies.set(k, v);
-			for (k => v in workerSource.sharedOutputs)
-				this.sharedOutputs.set(k, v);
-			for (k => v in workerSource.mergedUnits)
-				this.mergedUnits.set(k, v);
-			this.addedAnonymousTypes = [];
-			this.addedSharedOutputs = [];
-			this.addedTypedUnits = [];
-			return;
-		}
-		this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
-		this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
-		this.keyPaths = new KeyPathState();
-		anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+			?workerSource:TypingSession) {output = programOutput;
+	if (workerSource != null) {
+		this.env = workerSource.env;
+		this.genericSpecializations = workerSource.genericSpecializations.copy();
+		this.keyPaths = workerSource.keyPaths.workerCopy();
+		this.anonymousTypeRegistry = new AnonymousTypeRegistry(this);
 		this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
 		this.representation = new TypeRepresentation(this);
+		this.representation.seedFrom(workerSource.representation);
 		this.enumRepresentations = new EnumRuntimeRepresentations(this);
 		this.nullSafety = new NullSafety(this);
+		this.nullSafety.rules = workerSource.nullSafety.rules;
+		var parentReads = env.declarations.reads,
+			workerReads = parentReads == null ? null : parentReads.workerClone();
+		this.workerFactMap = workerReads == null ? null : [];
+		this.declarations = env.declarations.workerClone(workerReads);
+		this.relations = new TypeRelations(this.declarations);
+		this.signatures = env.signatures.withReads(workerReads);
+		this.classDecls = this.declarations.classes;
+		this.interfaceDecls = this.declarations.interfaces;
+		this.enumDecls = this.declarations.enums;
+		this.enumAbstractDecls = this.declarations.enumAbstracts;
+		this.localPurity = env.createLocalPurity(signatures, classDecls, enumDecls, this);
+		this.constants.seedFrom(workerSource.constants);
+		for (k => v in workerSource.anonymousTypes)
+			this.anonymousTypes.set(k, v);
+		for (k => v in workerSource.emittedGenericBodies)
+			this.emittedGenericBodies.set(k, v);
+		for (k => v in workerSource.sharedOutputs)
+			this.sharedOutputs.set(k, v);
+		for (k => v in workerSource.mergedUnits)
+			this.mergedUnits.set(k, v);
+		this.addedAnonymousTypes = [];
+		this.addedSharedOutputs = [];
+		this.addedTypedUnits = [];
+		return;
+	}
+	this.env = new ProgramTypeEnv(externals, nativeAbiTarget);
+	this.genericSpecializations = specializations == null ? new GenericSpecializationRegistry() : specializations;
+	this.keyPaths = new KeyPathState();
+	anonymousTypeRegistry = new AnonymousTypeRegistry(this);
+	this.monomorphs = new MonomorphFrames(anonymousTypeRegistry.register);
+	this.representation = new TypeRepresentation(this);
+	this.enumRepresentations = new EnumRuntimeRepresentations(this);
+	this.nullSafety = new NullSafety(this);
 	}
 
 	/** Pre-warms every lazy read-only cache so parallel workers can share `env` safely. */
