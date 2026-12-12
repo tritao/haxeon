@@ -2405,7 +2405,7 @@ class IrVerifyTable<V> {
 	final kind:Int;
 
 	@:processWide("per-thread IrFactReader for parallel memoized IR verification")
-	public static final threadReader = new sys.thread.Tls<compiler.ir.reuse.IrFactReader>();
+	public static final threadReader = new sys.thread.Tls<Null<compiler.ir.reuse.IrFactReader>>();
 
 	public var reader:Null<compiler.ir.reuse.IrFactReader> = null;
 	public var useTlsReader:Bool = false;

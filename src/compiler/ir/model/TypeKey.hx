@@ -12,6 +12,7 @@ import compiler.ir.model.Ir.IrType;
  * The text is written here, not taken from `Std.string`, so it does not change with the Haxe version, and it never contains a NUL
  * (HashLink compares map keys as C strings).
  */
+@:nullSafety(Strict)
 abstract TypeKey(String) {
 	inline function new(text:String)
 		this = text;

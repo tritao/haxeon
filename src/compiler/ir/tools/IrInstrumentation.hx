@@ -14,6 +14,7 @@ import compiler.ir.model.IrValueId;
  * characters). A pattern also matches every member of the class or package it names, so `Math` covers `Math.sin` and
  * `haxe.ds` covers `haxe.ds.StringMap.get`. Generated closures match by the function that declares them.
  */
+@:nullSafety(Strict)
 class IrInstrumentationScope {
 	public final include:Array<String>;
 	public final exclude:Array<String>;
@@ -89,6 +90,7 @@ class IrInstrumentationScope {
  *
  * Each backend lowers the probes: HashLink calls libhl natives (the x86-64 JIT inlines their recording check), and wasm drops them.
  */
+@:nullSafety(Strict)
 class IrInstrumentation {
 	public static inline var Enter = "__prof_enter";
 	public static inline var Exit = "__prof_exit";

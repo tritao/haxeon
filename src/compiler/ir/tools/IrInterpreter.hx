@@ -24,6 +24,7 @@ import compiler.ir.verify.IrVerifier;
 import compiler.runtime.RuntimeType;
 
 /** Reference executor for the semantic SSA IR, independent of any target ABI. */
+@:nullSafety(Strict)
 class IrInterpreter {
 	final program:IrProgram;
 	final functions:Map<String, IrFunction> = [];
@@ -32,12 +33,12 @@ class IrInterpreter {
 	/** The runtime symbol of each native declared under another name (a stdlib extern), which it executes as. */
 	final runtimeSymbols:Map<String, String> = [];
 	final globals:Map<String, Dynamic> = [];
-	var steps:Int;
+	var steps:Int = 0;
 	var maxSteps:Int;
 	var identityHashState:Int = 0x6d2b79f5;
 	final identityHashes:haxe.ds.ObjectMap<InterpObject, Int> = new haxe.ds.ObjectMap();
 
-	public function new(program:IrProgram, ?maxSteps:Int = 1000000) {
+	public function new(program:IrProgram, maxSteps:Int = 1000000) {
 		this.program = program;
 		for (native in program.natives)
 			if (native.library == "haxeon_runtime") {
@@ -55,10 +56,11 @@ class IrInterpreter {
 
 	public function run(?functionName:String, ?arguments:Array<Dynamic>):Dynamic {
 		var name = functionName == null ? program.entryPoint : functionName;
-		if (!functions.exists(name))
+		var fn = functions.get(name);
+		if (fn == null)
 			throw 'IR interpreter cannot find function "$name"';
 		steps = 0;
-		return execute(functions.get(name), arguments == null ? [] : arguments);
+		return execute(fn, arguments == null ? [] : arguments);
 	}
 
 	function execute(fn:IrFunction, arguments:Array<Dynamic>):Dynamic {
@@ -320,7 +322,7 @@ class IrInterpreter {
 				var receiver = input(0),
 					functionName = methodFunction(interpObject(receiver).type, body.symbol(row).name),
 					target = functions.get(functionName),
-					args = [receiver];
+					args:Array<Dynamic> = [receiver];
 				if (target == null)
 					throw 'IR interpreter has no method "$functionName"';
 				for (index in 1...body.operandCount(row)) {
@@ -408,8 +410,9 @@ class IrInterpreter {
 			return new InterpArray([for (_ in 0...length) defaultValue(element)], length + 8, element);
 		}
 		var args = [for (index in 0...count) input(index)];
-		if (functions.exists(name))
-			return execute(functions.get(name), args);
+		var fn = functions.get(name);
+		if (fn != null)
+			return execute(fn, args);
 		var result = executeNative(name, args);
 		if (StringTools.startsWith(name, "__array_alloc_") && name != "__array_alloc_typed_ref"
 			&& (result is InterpArray))
@@ -664,9 +667,11 @@ class IrInterpreter {
 					&& !Reflect.isFunction(arguments[0]);
 			case "__reflect_array_length": interpArray(arguments[0]).values.length;
 			case "__reflect_array_get": interpArray(arguments[0]).values[Std.int(arguments[1])];
-			case _ if (IrInstructions.sizedBoxWidth(name) != null):
-				new InterpSizedBox(IrInstructions.sizedBoxWidth(name), arguments[0]);
-			default: throw 'IR interpreter cannot execute native "$name"';
+			default:
+				var width = IrInstructions.sizedBoxWidth(name);
+				if (width == null)
+					throw 'IR interpreter cannot execute native "$name"';
+				new InterpSizedBox(width, arguments[0]);
 		};
 	}
 
@@ -857,9 +862,13 @@ class IrInterpreter {
 		if (closure.source == null) {
 			if (closure.receiver != null)
 				args.unshift(closure.receiver);
-			if (closure.target == null)
-				return executeNative(closure.nativeName, args);
-			return execute(closure.target, args);
+			var target = closure.target;
+			if (target != null)
+				return execute(target, args);
+			var nativeName = closure.nativeName;
+			if (nativeName == null)
+				throw "IR interpreter closure has neither a target nor a native";
+			return executeNative(nativeName, args);
 		}
 		var source = closure.source;
 		var sourceSignature = switch source.type {
@@ -1129,6 +1138,7 @@ class IrInterpreter {
  * A number boxed at a width of its own (ADR 0024 decision 5), as `IrInstructions.toDynSized` boxes one and `ToDyn` a
  * Float32: `held` is the value its compute type holds, an Int, the Int64 of a UInt64's bits, or a Float32's Float.
  */
+@:nullSafety(Strict)
 private class InterpSizedBox {
 	public final width:IrType;
 	public final held:Dynamic;
@@ -1178,6 +1188,7 @@ private class InterpSizedBox {
  * A number as the targets' box readers take it (`WasmNumberBoxes`, HashLink's `hl_box_number`): an integer as an Int64,
  * a UInt64 past the Int64 range as its bits, a Float as a Float.
  */
+@:nullSafety(Strict)
 private class InterpNumber {
 	public static inline final INTEGER = 1;
 	public static inline final FLOAT = 2;
@@ -1220,6 +1231,7 @@ private class InterpNumber {
 			&& integer == other.integer;
 }
 
+@:nullSafety(Strict)
 private class InterpObject {
 	public final type:String;
 	public final fields:Map<String, Dynamic> = [];
@@ -1228,6 +1240,7 @@ private class InterpObject {
 		this.type = type;
 }
 
+@:nullSafety(Strict)
 private class InterpArray {
 	public final values:Array<Dynamic>;
 	public var capacity:Int;
@@ -1240,6 +1253,7 @@ private class InterpArray {
 	}
 }
 
+@:nullSafety(Strict)
 private class InterpIterator {
 	public final values:InterpArray;
 	public var position:Int = 0;
@@ -1248,6 +1262,7 @@ private class InterpIterator {
 		this.values = values;
 }
 
+@:nullSafety(Strict)
 private class InterpScalarRef {
 	public final values:Map<Int, Dynamic>;
 	public final id:Int;
@@ -1258,6 +1273,7 @@ private class InterpScalarRef {
 	}
 }
 
+@:nullSafety(Strict)
 private class InterpEnum {
 	public final type:String;
 	public final constructor:Int;
@@ -1270,6 +1286,7 @@ private class InterpEnum {
 	}
 }
 
+@:nullSafety(Strict)
 private class InterpTypeRef {
 	public final type:compiler.ir.model.Ir.IrType;
 
@@ -1277,6 +1294,7 @@ private class InterpTypeRef {
 		this.type = type;
 }
 
+@:nullSafety(Strict)
 private class InterpClosure {
 	public final target:Null<IrFunction>;
 	public final receiver:Dynamic;
@@ -1302,6 +1320,7 @@ private class InterpClosure {
  * The record loops over a map walk with (`RuntimeType.WALK_PREFIX`): once the map moved its entries, the positions it
  * dropped, null for every position, and the successor.
  */
+@:nullSafety(Strict)
 private class InterpMapWalk {
 	public var next:Null<InterpMapWalk> = null;
 
@@ -1338,6 +1357,7 @@ private class InterpMapWalk {
 	}
 }
 
+@:nullSafety(Strict)
 private class InterpStringMap {
 	public final entries:Array<Null<{key:Dynamic, value:Dynamic}>> = [];
 	public final elementType:IrType;
@@ -1387,6 +1407,7 @@ private class InterpStringMap {
 }
 
 /** The interpreter reached an `Unreachable` terminator: a trap, as on the backends. */
+@:nullSafety(Strict)
 class IrInterpreterTrap {
 	public final message:String;
 

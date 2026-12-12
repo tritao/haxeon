@@ -32,6 +32,7 @@ typedef IrIteratorStore = {
  * functions with exception handling are skipped: a handler sees the locals as they were when its try began, which source
  * locals get around by becoming cells, and the position would not.
  */
+@:nullSafety(Strict)
 class IrIteratorReplacement {
 	final body:IrBody;
 
@@ -142,7 +143,7 @@ class IrIteratorReplacement {
 						var variable = owner.get(variables.findId(body.operand(row, 0)));
 						if (variable != null
 							&& !IrTypeIdentity.same(IrTypeIds.type(body.valueTypeId(body.output(row))),
-							candidates.get(variable)))
+							elementOf(candidates, variable)))
 							rejected.set(variable, true);
 					default:
 						for (operand in 0...body.operandCount(row))
@@ -160,7 +161,7 @@ class IrIteratorReplacement {
 		replaced.sort((a, b) -> a - b);
 		var slots:Map<Int, IrIteratorSlots> = [];
 		for (variable in replaced) {
-			var name = variables.variableName(variable), element = candidates.get(variable);
+			var name = variables.variableName(variable), element = elementOf(candidates, variable);
 			slots.set(variable, {
 				array: variables.variable(new TypedLocal(name + "$iterator-array"), Array(element)),
 				position: variables.variable(new TypedLocal(name + "$iterator-position"), I32)
@@ -293,6 +294,14 @@ class IrIteratorReplacement {
 	}
 
 	/** Element types for which `array[position]` is exactly what the runtime iterator reads. */
+	/** The element type of candidate `variable`: every value with an owner belongs to a candidate. */
+	static function elementOf(candidates:Map<Int, IrType>, variable:Int):IrType {
+		var element = candidates.get(variable);
+		if (element == null)
+			throw new compiler.core.InternalError('Iterator replacement: variable $variable is not a candidate');
+		return element;
+	}
+
 	public static function replaceable(element:IrType):Bool
 		return switch element {
 			case I32, I64, F64, Bool, Bytes, Obj(_): true;

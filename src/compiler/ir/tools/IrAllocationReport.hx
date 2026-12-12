@@ -47,6 +47,7 @@ typedef AllocationRootReport = {
  * pattern per line. Rows are written to stderr as `IR_ALLOC` JSON lines (a compiler server writes them to its log under
  * `~/.cache/haxeon/compiler`). Nothing is mutated and no fingerprint changes.
  */
+@:nullSafety(Strict)
 class IrAllocationReport {
 	public static inline var Alloc = "alloc";
 	public static inline var Grow = "grow";
@@ -189,6 +190,7 @@ class IrAllocationReport {
 	}
 }
 
+@:nullSafety(Strict)
 private class Walker {
 	final byName:Map<String, IrFunction> = [];
 	final objects:Map<String, IrObject> = [];
@@ -374,8 +376,10 @@ private class Walker {
 		var seen:Map<String, Bool> = [],
 			order:Array<String> = [],
 			work = start.copy();
-		while (work.length > 0) {
+		while (true) {
 			var name = work.pop();
+			if (name == null)
+				break;
 			if (seen.exists(name))
 				continue;
 			seen.set(name, true);

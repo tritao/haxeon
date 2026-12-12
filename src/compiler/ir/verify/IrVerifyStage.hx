@@ -139,11 +139,7 @@ class IrVerifyStage extends IrFunctionPass {
 		return kept.settle(id, kind, program, key, known, last);
 	}
 
-	/**
-	 * Empties this thread's reader slot after a check. The slot (`IrVerifyTable.threadReader`) is typed non-null though it is
-	 * empty between checks; unchecked until `IrVerifier` is under null safety and types it `Null`.
-	 */
-	@:nullSafety(Off)
+	/** Empties this thread's reader slot after a check: the slot is empty between checks. */
 	static function releaseThreadReader():Void
 		compiler.ir.verify.IrVerifier.IrVerifyTable.threadReader.value = null;
 

@@ -3,6 +3,7 @@ package compiler.ir.model;
 import compiler.ir.model.Ir;
 
 /** Instruction sequences more than one builder user emits. */
+@:nullSafety(Strict)
 class IrInstructions {
 	/**
 	 * The runtime function that boxes a sized integer held in its compute type: `__box_sized_<kind>`

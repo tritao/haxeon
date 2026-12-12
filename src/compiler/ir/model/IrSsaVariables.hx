@@ -7,6 +7,7 @@ import compiler.ir.model.IrIteratorReplacement.IrIteratorStore;
 import compiler.types.TypedAst.TypedLocal;
 
 /** A phi made while a function is built; placed at the start of its block when the function is finished. */
+@:nullSafety(Strict)
 class IrPendingPhi {
 	public var block:Int;
 	public var variable:Int;
@@ -47,6 +48,7 @@ class IrPendingPhi {
  * function is finished. Lookups are iterative: generated functions can chain thousands of blocks. The tables are kept in
  * `IrBuilderScratch` and reused from function to function.
  */
+@:nullSafety(Strict)
 class IrSsaVariables {
 	final scratch:IrBuilderScratch;
 
@@ -162,8 +164,14 @@ class IrSsaVariables {
 	public inline function select(block:Int):Void
 		scratch.selected[block] = true;
 
-	inline function predecessor(block:Int, index:Int):Int
-		return index == 0 ? scratch.firstPredecessors[block] : scratch.morePredecessors[block][index - 1];
+	inline function predecessor(block:Int, index:Int):Int {
+		if (index == 0)
+			return scratch.firstPredecessors[block];
+		var more = scratch.morePredecessors[block];
+		if (more == null)
+			throw new InternalError('SSA block $block has no predecessor $index');
+		return more[index - 1];
+	}
 
 	public function write(variable:Int, block:Int, value:IrValue):Void
 		scratch.definitions.set(block, variable, value);
@@ -195,7 +203,7 @@ class IrSsaVariables {
 			bases = scratch.lookupBases,
 			collected = scratch.collected,
 			depth = 0,
-			result:IrValue = null;
+			result:Null<IrValue> = null;
 		push(stack, states, 0, start);
 		depth = 1;
 		while (depth > 0) {
@@ -281,6 +289,8 @@ class IrSsaVariables {
 			}
 			throw new InternalError("SSA lookup in an unknown state");
 		}
+		if (result == null)
+			throw new InternalError("SSA lookup ended without a value");
 		return result;
 	}
 
@@ -431,9 +441,10 @@ class IrSsaVariables {
 		for (block in 0...blockCount)
 			if (!scratch.sealed[block])
 				seal(block);
-		while (incomplete.length > 0) {
-			var phi = incomplete.pop();
+		var phi = incomplete.pop();
+		while (phi != null) {
 			complete(phi);
+			phi = incomplete.pop();
 		}
 	}
 
@@ -606,6 +617,7 @@ class IrSsaVariables {
 }
 
 /** A map from a (block, variable) pair to a value: open addressing over parallel arrays, cleared at once by a stamp. */
+@:nullSafety(Strict)
 class IrBlockVariableTable {
 	var blocks:Array<Int> = [];
 	var variables:Array<Int> = [];
@@ -669,9 +681,11 @@ class IrBlockVariableTable {
 		values = [for (_ in 0...capacity) null];
 		stamps = [for (_ in 0...capacity) 0];
 		count = 0;
-		for (index in 0...oldCapacity)
-			if (oldStamps[index] == generation)
-				set(oldBlocks[index], oldVariables[index], oldValues[index]);
+		for (index in 0...oldCapacity) {
+			var value = oldValues[index];
+			if (oldStamps[index] == generation && value != null)
+				set(oldBlocks[index], oldVariables[index], value);
+		}
 	}
 }
 
@@ -691,6 +705,7 @@ typedef IrDebugLocal = {
  * one function to the next so building a function allocates its output and little else. One function is built at a time per
  * scratch: making a builder with it empties it.
  */
+@:nullSafety(Strict)
 class IrBuilderScratch {
 	/** The declared type of each local, which a phi of it takes; a local not in it has the type it was first used with. */
 	public final localTypes:IrLocalTypes = new IrLocalTypes();

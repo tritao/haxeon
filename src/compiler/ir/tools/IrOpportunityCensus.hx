@@ -32,15 +32,16 @@ private typedef CensusRow = {
 }
 
 /** Read-only post-pass census. Weights are static 8^natural-loop-depth, not measured execution counts. */
+@:nullSafety(Strict)
 class IrOpportunityCensus {
 	public static function addOpcode(histogram:Map<String, Int>, opcode:String):Void
-		histogram.set(opcode, (histogram.exists(opcode) ? histogram.get(opcode) : 0) + 1);
+		histogram.set(opcode, (histogram.get(opcode) ?? 0) + 1);
 
 	public static function sortedHistogram(histogram:Map<String, Int>):Array<CensusOpcode> {
 		var names = [for (name in histogram.keys()) name];
 		names.sort(Reflect.compare);
 		return [for (name in names) {
-			opcode: name, count: histogram.get(name)
+			opcode: name, count: histogram.get(name) ?? 0
 		}];
 	}
 
@@ -440,11 +441,14 @@ class IrOpportunityCensus {
 				else if (!allowInline) "scalar replacement does not run with inlining disabled";
 				else {
 					var nested = false, handlers = false;
-					for (field in object.fields)
-						switch IrTypeTools.valueType(field.type) {
-							case Obj(child) if (objects.exists(child) && objects.get(child).isValue): nested = true;
-							default:
-						}
+					for (field in object.fields) {
+						var child = switch IrTypeTools.valueType(field.type) {
+							case Obj(childName): objects.get(childName);
+							default: null;
+						};
+						if (child != null && child.isValue)
+							nested = true;
+					}
 					for (row in body.rows())
 						switch body.opcode(row) {
 							case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch: handlers = true;
