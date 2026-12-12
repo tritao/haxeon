@@ -178,8 +178,9 @@ class WindowChromeDemo implements Disposable {
 
 	function startFrameLoop():Void {
 		if (disposed || frameSubscription != null) return;
-		var activeSurface = surface;
-		if (activeSurface == null) throw "window chrome surface is unavailable";
+		var rawSurface = surface;
+		if (rawSurface == null) throw "window chrome surface is unavailable";
+		final activeSurface = rawSurface;
 		// Each frame brings its framebuffer's size: a surface not ready yet (macOS, before the window's first frame)
 		// reports none.
 		ready = true;
@@ -196,14 +197,14 @@ class WindowChromeDemo implements Disposable {
 	}
 
 	function renderFrame(framebufferWidth:Int, framebufferHeight:Int):Void {
-		var target = surface, frame = this.frame;
-		if (!ready || disposed || context == null || renderer == null || frame == null
-			|| frameInfo == null || target == null || framebufferWidth <= 0 || framebufferHeight <= 0) return;
+		var target = surface, frame = this.frame, ctx = context, activeRenderer = renderer, info = frameInfo;
+		if (!ready || disposed || ctx == null || activeRenderer == null || frame == null
+			|| info == null || target == null || framebufferWidth <= 0 || framebufferHeight <= 0) return;
 		frame.setViewport(width, height);
 		frame.deltaSeconds = 1.0 / 60.0;
-		frameInfo.set(width, height, framebufferWidth, framebufferHeight, scale);
-		context.submit(buildRoot(), frame);
-		context.render(renderer, target, frameInfo);
+		info.set(width, height, framebufferWidth, framebufferHeight, scale);
+		ctx.submit(buildRoot(), frame);
+		ctx.render(activeRenderer, target, info);
 		renderedFrames++;
 		if (closeAfterFrames > 0 && renderedFrames >= closeAfterFrames && !closeRequested) {
 			closeRequested = true;

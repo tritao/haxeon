@@ -31,7 +31,7 @@ class ShowcaseApp implements UiFrameApplication {
 	final host:DesktopUiHostContext;
 	final config:ShowcaseConfig;
 	final explorer:UiExplorer;
-	final input:EventSubscription;
+	var input:Null<EventSubscription> = null;
 	var graphics:Null<Showcase>;
 	var labStartedAt:Null<Float>;
 
@@ -60,10 +60,16 @@ class ShowcaseApp implements UiFrameApplication {
 		this.config = config;
 		#if !wasm
 		var imagePath = std.process.Environment.variable("NKUI_SHOWCASE_IMAGE_PATH");
-		explorer = new UiExplorer(host.fonts, config.platformLabel, imagePath, openWindowDemo, light -> {
-			var demo = chromeDemo;
+		var self:Null<ShowcaseApp> = null;
+		explorer = new UiExplorer(host.fonts, config.platformLabel, imagePath, () -> {
+			var app = self;
+			return app != null && app.openWindowDemo();
+		}, light -> {
+			var app = self;
+			var demo = app == null ? null : app.chromeDemo;
 			if (demo != null) demo.setTheme(UiExplorer.makeTheme(light));
 		}, false);
+		self = this;
 		explorer.attachWindow(host.platformWindow);
 		#else
 		explorer = new UiExplorer(host.fonts, config.platformLabel, null, null, null, false);

@@ -207,7 +207,7 @@ class PackageManifest {
 	/** Explicit project choice; `false` builds with `--no-inline`, null keeps the default (inlining on). */
 	public final inlineEnabled:Null<Bool>;
 
-	/** The package's null-safety mode (`nullSafety`): Off when the manifest says nothing, as for a Haxelib package without one. */
+	/** The package's null-safety mode (`nullSafety`): Strict when a Haxeon manifest says nothing; Off for legacy Haxelib/program manifests. */
 	public final nullSafety:NullSafetyMode;
 
 	/**
@@ -689,7 +689,7 @@ class PackageManifest {
 	static function parseNullSafety(raw:Dynamic, path:String):NullSafetyMode {
 		var value:Dynamic = Reflect.field(raw, "nullSafety");
 		if (value == null)
-			return NullSafetyMode.Off;
+			return NullSafetyMode.Strict;
 		var mode = (value is String)
 			&& NULL_SAFETY_VALUES.indexOf(value) >= 0 ? NullSafetyMode.parse(value) : null;
 		if (mode == null)

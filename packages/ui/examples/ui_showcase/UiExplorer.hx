@@ -93,7 +93,7 @@ class UiExplorer implements Disposable {
 	final platformLabel:String;
 	final onOpenWindowDemo:Null<Void->Bool>;
 	final onThemeChanged:Null<Bool->Void>;
-	final listView:ListView;
+	var listView:Null<ListView> = null;
 	final tweenController:AnimationController;
 	final springController:SpringController;
 	final demoImage:Image;
@@ -128,13 +128,11 @@ class UiExplorer implements Disposable {
 		this.onOpenWindowDemo = onOpenWindowDemo;
 		this.onThemeChanged = onThemeChanged;
 		context = new UiContext(null, fonts, makeTheme(state.lightTheme));
-		EffectsPage.installStyles(this);
 		context.buildContext.styleSheet.rule(StyleSelector.key("retained-layer"), [
 			StyleValue.opacity(0.86)
 		]);
 		width = INITIAL_WIDTH;
 		height = INITIAL_HEIGHT;
-		listView = ListsPage.createListView(this);
 		tweenController = new AnimationController(context.animations, value -> {
 			state.gestures.tweenValue = value;
 		});
@@ -148,6 +146,8 @@ class UiExplorer implements Disposable {
 		demoLoadedImage = loadDemoImage(demoImagePath);
 		demoPixelLinear = createPixelImage(ImageFilter.Linear);
 		demoPixelNearest = createPixelImage(ImageFilter.Nearest);
+		EffectsPage.installStyles(this);
+		listView = ListsPage.createListView(this);
 		DecorationsPage.installStyles(this);
 	}
 
@@ -321,9 +321,10 @@ class UiExplorer implements Disposable {
 			options.set_y(-10000);
 			options.set_width(1);
 			options.set_height(1);
-			webView = parent.createWebViewNative(options);
-			webView.show(false);
-			webView.setHtml(webViewDemoHtml());
+			var view = parent.createWebViewNative(options);
+			webView = view;
+			view.show(false);
+			view.setHtml(webViewDemoHtml());
 		} catch (_:Dynamic) {
 			webView = null;
 		}
@@ -337,7 +338,8 @@ class UiExplorer implements Disposable {
 			return;
 		}
 		ensureWebView();
-		if (webView == null)
+		var view = webView;
+		if (view == null)
 			return;
 		for (record in context.inspect()) {
 			if (record.label != WebViewSlot.SemanticLabel || !record.visible)
@@ -358,7 +360,7 @@ class UiExplorer implements Disposable {
 			var viewX = left.toInt();
 			var viewY = top.toInt();
 			if (viewX != webViewX || viewY != webViewY || viewWidth != webViewWidth || viewHeight != webViewHeight) {
-				webView.setBounds(viewX, viewY, viewWidth, viewHeight);
+				view.setBounds(viewX, viewY, viewWidth, viewHeight);
 				webViewX = viewX;
 				webViewY = viewY;
 				webViewWidth = viewWidth;
@@ -501,8 +503,9 @@ class UiExplorer implements Disposable {
 
 	function findCombo():Null<WidgetId> {
 		var result:Null<WidgetId> = null;
-		if (context.root != null)
-			context.root.walk(node -> {
+		var root = context.root;
+		if (root != null)
+			root.walk(node -> {
 				var semantics:Semantics = cast node.semantics;
 				if (result != null || semantics == null || semantics.role != AccessibilityRole.ComboBox)
 					return;
@@ -513,8 +516,9 @@ class UiExplorer implements Disposable {
 
 	function findExpandedCombo():Null<WidgetId> {
 		var result:Null<WidgetId> = null;
-		if (context.root != null)
-			context.root.walk(node -> {
+		var root = context.root;
+		if (root != null)
+			root.walk(node -> {
 				if (result != null || node.semantics == null)
 					return;
 				var semantics:Semantics = cast node.semantics;

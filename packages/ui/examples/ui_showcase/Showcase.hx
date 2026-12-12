@@ -274,6 +274,15 @@ class Showcase implements Disposable {
 		surfaceBounds = new Rect(564.0, 522.0, 312.0, 90.0);
 		footerBounds = new Rect(244.0, 624.0, 632.0, 26.0);
 
+		var owned = resources, fontCollection = fonts;
+		function keep<T:NativeKitUIResource>(resource:T):T {
+			owned.push(resource);
+			return resource;
+		}
+		function styled(value:String, width:Float, fontSize:Float):TextLayout
+			return keep(TextLayout.create(fontCollection, value, width, new TextStyle(fontSize),
+				new ParagraphStyle()));
+
 		background = keep(SolidPaint.create(Color.fromBytes(10, 15, 30)));
 		lightBackground = keep(SolidPaint.create(Color.fromBytes(235, 240, 249)));
 		sidebar = keep(SolidPaint.create(Color.fromBytes(17, 25, 47)));
@@ -544,8 +553,9 @@ class Showcase implements Disposable {
 			headerBounds, cardRaised);
 		canvas.drawText(title, headerBounds.x + 26.0, headerBounds.y + 26.0);
 		canvas.drawText(subtitle, headerBounds.x + 28.0, headerBounds.y + 54.0);
-		if (headerBounds.width >= 540.0)
-			canvas.drawText(statusLayout, headerBounds.x + headerBounds.width - 254.0,
+		var status = statusLayout;
+		if (headerBounds.width >= 540.0 && status != null)
+			canvas.drawText(status, headerBounds.x + headerBounds.width - 254.0,
 				headerBounds.y + 14.0);
 
 		fillMapped(canvas, vectorCardPath, 244.0, 108.0, 306.0, 236.0, vectorBounds, card);
@@ -605,7 +615,9 @@ class Showcase implements Disposable {
 		canvas.drawText(caretInstruction, textBounds.x + 16.0, textBounds.y + 100.0);
 		if (caretPath != null)
 			canvas.stroke(caretPath, green, 2.0, LineCap.Round, LineJoin.Round);
-		canvas.drawText(caretStatusLayout, textBounds.x + 16.0, textBounds.y + 131.0);
+		var caretStatus = caretStatusLayout;
+		if (caretStatus != null)
+			canvas.drawText(caretStatus, textBounds.x + 16.0, textBounds.y + 131.0);
 
 		fillMapped(canvas, retainedCardPath, 244.0, 538.0, 306.0, 90.0, retainedBounds, card);
 		canvas.drawText(retainedLabel, retainedBounds.x + 18.0, retainedBounds.y + 21.0);

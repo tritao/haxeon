@@ -36,13 +36,15 @@ class NullSafetySettingMain {
 			return PackageManifest.parse(path, content).nullSafety;
 		var toml = 'version = 1\nentry = "Main"\n', json = '{"version":1,"entry":"Main"';
 		expect(mode("app/haxeon.toml", toml + 'nullSafety = "strict"\n') == NullSafetyMode.Strict, "TOML strict");
+		expect(mode("app/haxeon.toml", toml + 'nullSafety = "strict-threaded"\n') == NullSafetyMode.StrictThreaded,
+			"TOML strict-threaded");
 		expect(mode("app/haxeon.toml", toml + 'nullSafety = "warn"\n') == NullSafetyMode.Warn, "TOML warn");
-		expect(mode("app/haxeon.toml", toml) == NullSafetyMode.Off, "an absent setting is off");
+		expect(mode("app/haxeon.toml", toml) == NullSafetyMode.Strict, "an absent setting defaults to strict");
 		expect(mode("app/haxeon.json", json + ',"nullSafety":"loose"}') == NullSafetyMode.Loose, "JSON loose");
 		expect(mode("app/haxeon.json", json + ',"nullSafety":"off"}') == NullSafetyMode.Off, "JSON off");
-		for (bad in ['"strict-threaded"', '"yes"', 'true'])
+		for (bad in ['"strict-all"', '"yes"', 'true'])
 			expect(failure(() -> mode("app/haxeon.json", json + ',"nullSafety":$bad}'))
-				.indexOf('"nullSafety" must be one of "strict", "loose", "off", "warn"') >= 0,
+				.indexOf('"nullSafety" must be one of "strict", "strict-threaded", "loose", "off", "warn"') >= 0,
 				'a manifest refuses nullSafety $bad, naming the valid values');
 		var migrated = PackageManifest.migrateToToml("app/haxeon.json", json + ',"inline":false,"nullSafety":"warn"}');
 		expect(migrated.indexOf('nullSafety = "warn"') >= 0
@@ -66,14 +68,15 @@ class NullSafetySettingMain {
 			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src","examples"],"unscopedSourceRoots":["examples"],"nullSafety":"warn"}');
 		write(lib, "src/Value.hx", "\n");
 		write(lib, "examples/Example.hx", "\n");
-		write(plain, "haxeon.json", '{"version":1,"package":{"name":"plain"},"sourceRoots":["src"]}');
+		write(plain, "haxeon.json",
+			'{"version":1,"package":{"name":"plain"},"sourceRoots":["src"],"nullSafety":"off"}');
 		write(plain, "src/Plain.hx", "\n");
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			inputs = CompilerInputs.of(project, layout),
 			rules = [for (rule in inputs.nullSafety) rule.argument()];
-		// Packages come dependencies first; `plain` says nothing, so it has no rule.
+		// Packages come dependencies first; `plain` opts out with `"off"`, so it has no rule.
 		expect(rules.join(" ") == "warn:lib warn:Example strict:Main strict:Util strict:ui",
 			"each package's rules cover its own paths: " + rules.join(" "));
 		var output = layout.hashLinkModulePath("main");

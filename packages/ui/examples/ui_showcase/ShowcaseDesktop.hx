@@ -46,8 +46,14 @@ class ShowcaseDesktop {
 			eventQueueCapacity = 64
 		};
 		var app:Null<ShowcaseApp> = null;
-		options.onFrameRendered = () -> if (app != null) app.frameRendered();
-		options.continuousFrames = () -> app != null && app.needsFrames();
+		options.onFrameRendered = () -> {
+			var current = app;
+			if (current != null) current.frameRendered();
+		};
+		options.continuousFrames = () -> {
+			var current = app;
+			return current != null && current.needsFrames();
+		};
 		try {
 			UiHost.run(context -> {
 				var created = new ShowcaseApp(cast context, config);

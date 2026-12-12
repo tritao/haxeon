@@ -83,14 +83,16 @@ class MessagePackSchema {
 		var formatVersion = intOf(artifact.field("formatVersion")),
 			descriptorsValue = artifact.field("descriptors"),
 			descriptors = descriptorsValue == null ? null : descriptorsValue.asList();
-		if ((formatVersion != FORMAT_VERSION && formatVersion != LEGACY_FORMAT_VERSION) || descriptors == null)
+		if (formatVersion == null || (formatVersion != FORMAT_VERSION && formatVersion != LEGACY_FORMAT_VERSION)
+			|| descriptors == null)
 			throw new WireFailure(IncompatibleSchema("Unsupported writer descriptor artifact format or missing descriptors"));
 		if (descriptors.length > MAX_ITEMS)
 			throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains too many descriptors"));
+		var version:Int = formatVersion;
 		var identities:Map<String, Bool> = [],
 			byHashType:Map<String, JsonValue> = [];
 		for (descriptor in descriptors) {
-			validateDescriptor(descriptor, formatVersion);
+			validateDescriptor(descriptor, version);
 			var name = fieldString(descriptor, "name"),
 				identity = name.byteLength() + ":" + name + fieldString(descriptor, "type");
 			if (identities.exists(identity))

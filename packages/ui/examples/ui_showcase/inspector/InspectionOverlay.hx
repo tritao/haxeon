@@ -81,8 +81,9 @@ class InspectionOverlay {
 	}
 
 	static function inspectionTargetId(explorer:UiExplorer, id:WidgetId):Int {
-		if (explorer.context.root == null) return 0;
-		return inspectionPathTargetId(HitTest.pathTo(explorer.context.root.find(id)));
+		var root = explorer.context.root;
+		if (root == null) return 0;
+		return inspectionPathTargetId(HitTest.pathTo(root.find(id)));
 	}
 
 	static function inspectionPathTargetId(path:Array<RenderNode>):Int {

@@ -34,9 +34,11 @@ class ListsPage {
 			explorer.keyed("copy",
 			explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxe widgets.")),
 			explorer.keyed("jump", explorer.button("Jump to row 415", "jump-row", () -> {
-				explorer.listView.scrollTo(414);
+				var list = explorer.listView;
+				if (list != null) list.scrollTo(414);
 			}))])));
-		items.push(explorer.keyed("list-view", explorer.listView));
+		var list = explorer.listView;
+		if (list != null) items.push(explorer.keyed("list-view", list));
 		var fillerRows = explorer.state.scrollMeasureFillerRows;
 		if (fillerRows > 0) items.push(explorer.keyed("measure-filler", filler(fillerRows)));
 	}

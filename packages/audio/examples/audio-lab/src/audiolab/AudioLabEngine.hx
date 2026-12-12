@@ -46,9 +46,9 @@ class AudioLabEngine implements Disposable {
 	public static inline var MAX_VOICES:Int = 32;
 
 	public final dsp:DspEngine;
-	public var instrument(default, null):DspInstrument;
-	public var preset(default, null):AudioLabPresetId;
-	public var filterCutoff(default, null):Float;
+	public var instrument(default, null):Null<DspInstrument> = null;
+	public var preset(default, null):AudioLabPresetId = AudioLabPreset.Subtractive;
+	public var filterCutoff(default, null):Float = 0.0;
 	public var frame(default, null):Int = 0;
 	public var eventCount(default, null):Int = 0;
 	public var lastBlockEventCount(default, null):Int = 0;
@@ -104,21 +104,26 @@ class AudioLabEngine implements Disposable {
 					playbackStatus = "Playback unavailable: " + error.describe();
 				case Ok():
 					try {
-						musicBus = Bus.create();
-						musicBus.setVolume(0.35);
-						roomBus = Bus.create();
-						reverb = roomBus.addReverb();
-						reverb.setParameter(EffectParameter.Dry, 0.0);
-						reverb.setParameter(EffectParameter.Wet, 1.0);
-						roomSend = musicBus.addSend(roomBus, reverbWet);
-						delayBus = Bus.create();
-						stereoDelay = delayBus.addStereoDelay();
-						stereoDelay.setParameter(EffectParameter.Dry, 0.0);
-						stereoDelay.setParameter(EffectParameter.Wet, 1.0);
-						stereoDelay.setParameter(EffectParameter.PingPong, 1.0);
-						stereoDelay.setDelayTempo(120.0, 0.5);
-						musicBus.addSend(delayBus, 0.1);
-						dynamics = musicBus.addDynamics();
+						var music = Bus.create();
+						musicBus = music;
+						music.setVolume(0.35);
+						var room = Bus.create();
+						roomBus = room;
+						var rev = room.addReverb();
+						reverb = rev;
+						rev.setParameter(EffectParameter.Dry, 0.0);
+						rev.setParameter(EffectParameter.Wet, 1.0);
+						roomSend = music.addSend(room, reverbWet);
+						var delay = Bus.create();
+						delayBus = delay;
+						var stereo = delay.addStereoDelay();
+						stereoDelay = stereo;
+						stereo.setParameter(EffectParameter.Dry, 0.0);
+						stereo.setParameter(EffectParameter.Wet, 1.0);
+						stereo.setParameter(EffectParameter.PingPong, 1.0);
+						stereo.setDelayTempo(120.0, 0.5);
+						music.addSend(delay, 0.1);
+						dynamics = music.addDynamics();
 						liveDsp = DspEngine.create(options);
 						playbackStatus = "Live playback • monitor shows dry synth";
 					} catch (error:NativeKitException) {
@@ -156,16 +161,18 @@ class AudioLabEngine implements Disposable {
 		var builder:DspPatchBuilder = AudioLabPreset.build(next);
 		scoped var patch = builder.build();
 		instrument = dsp.createInstrument(patch);
-		if (liveDsp != null) {
-			liveInstrument = liveDsp.createInstrument(patch);
-			switch liveDsp.attachToDevice() {
+		var live = liveDsp;
+		if (live != null) {
+			var liveInst = live.createInstrument(patch);
+			liveInstrument = liveInst;
+			switch live.attachToDevice() {
 				case Ok():
-					liveDsp.setBus(musicBus);
+					live.setBus(musicBus);
 					nextLiveFrame = Mixer.timeFrames() + LOOKAHEAD;
 					if (reverb != null) reverb.reset();
 					if (stereoDelay != null) stereoDelay.reset();
 				case Err(error):
-					liveInstrument.dispose();
+					liveInst.dispose();
 					liveInstrument = null;
 					releasePlayback();
 					playbackStatus = "Playback unavailable: " + error.describe();
@@ -224,9 +231,10 @@ class AudioLabEngine implements Disposable {
 
 	public function setCompressionRatio(value:Float):Void {
 		compressionRatio = clamp(value, 1.0, 10.0);
-		if (dynamics != null) {
-			dynamics.setParameter(EffectParameter.ThresholdDb, -20.0);
-			dynamics.setParameter(EffectParameter.Ratio, compressionRatio);
+		var dyn = dynamics;
+		if (dyn != null) {
+			dyn.setParameter(EffectParameter.ThresholdDb, -20.0);
+			dyn.setParameter(EffectParameter.Ratio, compressionRatio);
 		}
 	}
 
@@ -265,11 +273,13 @@ class AudioLabEngine implements Disposable {
 	}
 
 	function renderBlock():Void {
+		var activeInstrument = instrument;
+		if (activeInstrument == null) return;
 		var startedAt = std.time.Clock.processCpuTime();
 		var events:Array<DspEvent> = [];
 		var liveEvents:Array<DspEvent> = [];
 		for (note in pendingNotes) {
-			events.push(DspEvent.noteOn(instrument, note.voiceId, note.note, note.velocity, 0));
+			events.push(DspEvent.noteOn(activeInstrument, note.voiceId, note.note, note.velocity, 0));
 			if (liveInstrument != null)
 				liveEvents.push(DspEvent.noteOn(liveInstrument, note.voiceId, note.note, note.velocity, 0));
 		}
@@ -291,7 +301,7 @@ class AudioLabEngine implements Disposable {
 
 		if (pendingFilter != null) {
 			var targetFilter:Float = pendingFilter;
-			events.push(DspEvent.parameterRamp(instrument, DspParameter.FilterCutoffHz,
+			events.push(DspEvent.parameterRamp(activeInstrument, DspParameter.FilterCutoffHz,
 				appliedFilterCutoff, targetFilter, BLOCK_SIZE, 0));
 			if (liveInstrument != null)
 				liveEvents.push(DspEvent.parameterRamp(liveInstrument, DspParameter.FilterCutoffHz,
@@ -303,9 +313,10 @@ class AudioLabEngine implements Disposable {
 		eventCount += events.length;
 		events.sort((a, b) -> a.frameOffset - b.frameOffset);
 		dsp.render(target, events);
-		if (liveDsp != null) {
+		var live = liveDsp;
+		if (live != null) {
 			liveEvents.sort((a, b) -> a.frameOffset - b.frameOffset);
-			if (liveEvents.length > 0) liveDsp.schedule(nextLiveFrame, liveEvents);
+			if (liveEvents.length > 0) live.schedule(nextLiveFrame, liveEvents);
 			nextLiveFrame = nextLiveFrame + BLOCK_SIZE;
 		}
 		var total:Float = 0.0;
