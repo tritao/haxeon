@@ -1,6 +1,8 @@
 package compiler.ir.passes.scalars;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
+import compiler.ir.analysis.IrExactValues;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
@@ -59,6 +61,10 @@ import compiler.ir.reuse.IrStageMemos;
  *   counts of `__array_push_*` (keeping total length `<= 8`) are also tracked linearly and scalarized. Single-block
  *   and multi-block SSA (without handlers) are supported, with narrow integer and `F32` store normalization matching
  *   array element storage.
+ * - A `NewObject` that flows into `Phi`s is replaced once its web is (`findObjectPhiWebs`): phis that are a non-null
+ *   object of exactly one class (`IrExactValues`, loops included), whose other inputs are allocations used only in their
+ *   own block, and which are read only for fields, by unused `$receiver:check`s or by compares with `ConstNull`. Nothing
+ *   writes through the web, so a phi per read field of the allocations' final fields stands for it.
  * - Runs to a fixpoint per function so eliminating an outer aggregate or null-check `Phi` unlocks nested non-escaping
  *   allocations.
  */
@@ -422,6 +428,36 @@ class IrBodyEscapeSroa {
 	final nullPhiHasEqualNull:Array<Bool> = [];
 	final nullPhiObjType:Array<String> = [];
 
+	/**
+	 * Object phi webs (`findObjectPhiWebs`): the body's non-null phis of exactly one class (`IrExactValues`), the web each
+	 * belongs to, and per web its class and whether it is folded.
+	 */
+	final objPhiRows:Array<Int> = [];
+
+	final objPhiBlocks:Array<Int> = [];
+	final objPhiValues:Array<Int> = [];
+	final objPhiWebs:Array<Int> = [];
+
+	/** A member's index among the members of its web while the web is folded. */
+	final objPhiSlots:Array<Int> = [];
+
+	final objWebRoots:Array<Int> = [];
+	final objWebTypes:Array<String> = [];
+	final objWebValid:Array<Bool> = [];
+
+	/** Value id -> index in `objPhiRows`, and web root value -> web index (both guarded by `candStamp`). */
+	final objPhiStamps:Array<Int> = [];
+
+	final objPhiOfValue:Array<Int> = [];
+	final objRootStamps:Array<Int> = [];
+	final objWebOfRoot:Array<Int> = [];
+
+	/** While a web is folded: the field phis (`slot * fields + field`) and each input allocation's final fields. */
+	final objFieldPhis:Array<Int> = [];
+
+	final objLeafDone:Array<Bool> = [];
+	final objLeafValues:Array<Int> = [];
+
 	/** Value ids used anywhere in the body (computed lazily only if a surviving candidate has `$receiver:check`). */
 	final usedValues = new IrValueMarks();
 
@@ -589,7 +625,8 @@ class IrBodyEscapeSroa {
 				}
 			}
 		}
-		if (!found && candValues.length > 0 && (findNullCheckPhis() > 0 || findEnumPhiWebs() > 0))
+		if (!found && candValues.length > 0
+			&& (findObjectPhiWebs() > 0 || findNullCheckPhis() > 0 || findEnumPhiWebs() > 0))
 			found = true;
 		cleanup();
 		return found;
@@ -662,6 +699,8 @@ class IrBodyEscapeSroa {
 					}
 				}
 			}
+			if (!roundChanged && foldObjectPhiWebs() > 0)
+				roundChanged = true;
 			if (!roundChanged && foldNullCheckPhis() > 0)
 				roundChanged = true;
 			if (!roundChanged && foldEnumPhiWebs() > 0)
@@ -724,6 +763,7 @@ class IrBodyEscapeSroa {
 		nullPhiHasCheck.truncate(0);
 		nullPhiHasEqualNull.truncate(0);
 		nullPhiObjType.truncate(0);
+		clearObjectPhiWebs();
 		fields.truncate(0);
 		fieldSymbols.truncate(0);
 	}
@@ -1224,9 +1264,10 @@ class IrBodyEscapeSroa {
 
 	/**
 	 * Returns true iff object candidate `c` (and any of its cast aliases) has all its uses in `candBlocks[c]`
-	 * (non-escaping field/check/null-cmp/cast uses after its def) except for `allowedPhiRow`.
+	 * (non-escaping field/check/null-cmp/cast uses after its def) except for `allowedPhiRow` and the phis of the object web
+	 * `allowedWeb` (`findObjectPhiWebs`), when not -1.
 	 */
-	function isSingleBlockExceptPhi(c:Int, allowedPhiRow:Int):Bool {
+	function isSingleBlockExceptPhi(c:Int, allowedPhiRow:Int, allowedWeb:Int = -1):Bool {
 		var body = requireBody(), home = candBlocks[c], receiverCheck = IrReceiverCheck.symbol();
 		if (preserveBindings) {
 			for (index in 0...body.bindingCount())
@@ -1243,6 +1284,8 @@ class IrBodyEscapeSroa {
 					if (lookupCandidate(op) != c)
 						continue;
 					if (row == allowedPhiRow)
+						continue;
+					if (allowedWeb >= 0 && opcode == IrOpcode.Phi && objWebOf(body.output(row)) == allowedWeb)
 						continue;
 					if (block != home || !seenDef)
 						return false;
@@ -1499,6 +1542,286 @@ class IrBodyEscapeSroa {
 			folded++;
 		}
 		return folded;
+	}
+
+	/**
+	 * Finds object phi webs to fold: exact phis that read each other (`IrExactValues.webRoot`), each a non-null object of
+	 * one class C, whose every other input is a `NewObject` of C (or a cast alias of one) used only in its own block (and by
+	 * phis of the web), and which are read only for fields of C, by an unused `$receiver:check` or by a compare with null.
+	 * Nothing writes a field through the web, so each allocation's fields are final when it leaves its block, and a phi of
+	 * each read field (`foldObjectPhiWebs`) gives what the web reads; a loop's phis merging the allocation made before it with
+	 * the one made in its body are such a web. How many webs fold.
+	 */
+	function findObjectPhiWebs():Int {
+		var body = requireBody();
+		clearObjectPhiWebs();
+		if (!body.mayContain(IrOpcode.Phi))
+			return 0;
+		var hasObject = false;
+		for (kind in candKinds)
+			if (kind == KIND_OBJECT)
+				hasObject = true;
+		if (!hasObject)
+			return 0;
+		var exact = IrExactValues.worker().reset(body), limit = body.valueLimit();
+		growStamped(objPhiStamps, objPhiOfValue, limit);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0 && body.opcode(row) == IrOpcode.Phi) {
+				var out = body.output(row);
+				if (out.exists() && exact.isNonNull(out)) {
+					objPhiStamps[out] = candStamp;
+					objPhiOfValue[out] = objPhiRows.length;
+					objPhiRows.push(row);
+					objPhiBlocks.push(block);
+					objPhiValues.push(out);
+				}
+				row = body.nextRow(row);
+			}
+		}
+		if (objPhiRows.length == 0) {
+			exact.release();
+			return 0;
+		}
+		// Every exact phi has been solved, so the webs are whole.
+		growStamped(objRootStamps, objWebOfRoot, limit);
+		for (member in 0...objPhiRows.length) {
+			var value = IrValueId.of(objPhiValues[member]), root = exact.webRoot(value);
+			if (objRootStamps[root] != candStamp) {
+				objRootStamps[root] = candStamp;
+				objWebOfRoot[root] = objWebRoots.length;
+				objWebRoots.push(root);
+				objWebTypes.push(SymbolTable.nameOf(exact.exactClass(value)));
+				objWebValid.push(true);
+			}
+			objPhiWebs.push(objWebOfRoot[root]);
+		}
+		exact.release();
+		var valid = 0;
+		for (web in 0...objWebRoots.length) {
+			if (!collectFields(objWebTypes[web]) || !verifyObjectPhiWeb(web))
+				objWebValid[web] = false;
+			else
+				valid++;
+		}
+		return valid;
+	}
+
+	function clearObjectPhiWebs():Void {
+		objPhiRows.truncate(0);
+		objPhiBlocks.truncate(0);
+		objPhiValues.truncate(0);
+		objPhiWebs.truncate(0);
+		objWebRoots.truncate(0);
+		objWebTypes.truncate(0);
+		objWebValid.truncate(0);
+	}
+
+	static function growStamped(stamps:Array<Int>, values:Array<Int>, limit:Int):Void {
+		if (stamps.length < limit) {
+			var from = stamps.length;
+			stamps.resize(limit);
+			values.resize(limit);
+			for (index in from...limit)
+				stamps[index] = 0;
+		}
+	}
+
+	/** The object web the phi `value` is a member of (`findObjectPhiWebs`), or -1. */
+	inline function objWebOf(value:Int):Int
+		return value >= 0 && value < objPhiStamps.length
+			&& objPhiStamps[value] == candStamp ? objPhiWebs[objPhiOfValue[value]] : -1;
+
+	/** Whether web `web` folds (`findObjectPhiWebs`), with `fields` collected for its class. */
+	function verifyObjectPhiWeb(web:Int):Bool {
+		var body = requireBody(), type = objWebTypes[web], receiverCheck = IrReceiverCheck.symbol();
+		if (preserveBindings)
+			for (index in 0...body.bindingCount())
+				if (objWebOf(body.resolve(body.bindingValue(index))) == web)
+					return false;
+		for (member in 0...objPhiRows.length) {
+			if (objPhiWebs[member] != web)
+				continue;
+			var row = objPhiRows[member];
+			for (index in 0...body.operandCount(row)) {
+				var input = body.resolve(body.operand(row, index));
+				if (objWebOf(input) == web)
+					continue;
+				var c = lookupCandidate(input);
+				if (c < 0 || candKinds[c] != KIND_OBJECT || candTypes[c] != type || !isSingleBlockExceptPhi(c, -1, web))
+					return false;
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row), count = body.operandCount(row);
+				for (opIdx in 0...count) {
+					if (objWebOf(body.resolve(body.operand(row, opIdx))) != web)
+						continue;
+					switch opcode {
+						case IrOpcode.Phi if (objWebOf(body.output(row)) == web):
+						case IrOpcode.FieldGet if (opIdx == 0 && fieldIndex(body.aux(row)) >= 0):
+						case IrOpcode.Call if (body.aux(row) == receiverCheck && count == 1):
+							if (!usedValuesReady) {
+								markUsedValues();
+								usedValuesReady = true;
+							}
+							var out = body.output(row);
+							if (out.exists() && usedValues.has(out))
+								return false;
+						case IrOpcode.Equal if (isNullComparison(body, row, opIdx)):
+						default:
+							return false;
+					}
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Replaces every web `findObjectPhiWebs` accepts by a phi per read field next to each of its phis, reading the field phis
+	 * of the web's phis and the final fields of its allocations, and drops the web, leaving the allocations to the next round.
+	 */
+	function foldObjectPhiWebs():Int {
+		if (findObjectPhiWebs() == 0)
+			return 0;
+		var body = requireBody(), entryAfter = -1;
+		var entryRow = body.firstRow(0);
+		while (entryRow >= 0 && body.opcode(entryRow) == IrOpcode.Phi) {
+			entryAfter = entryRow;
+			entryRow = body.nextRow(entryRow);
+		}
+		zeroBlock = 0;
+		zeroAnchor = entryAfter;
+		webFalse = -1;
+		var folded = 0;
+		for (web in 0...objWebRoots.length)
+			if (objWebValid[web]) {
+				foldObjectPhiWeb(web);
+				folded++;
+			}
+		return folded;
+	}
+
+	function foldObjectPhiWeb(web:Int):Void {
+		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
+		collectFields(objWebTypes[web]);
+		var fieldCount = fields.length, slots = 0;
+		IrPassScratch.filledBools(fieldRead, fieldCount, false);
+		IrPassScratch.filledInts(zeros, fieldCount, -1);
+		IrPassScratch.filledInts(objPhiSlots, objPhiRows.length, -1);
+		for (member in 0...objPhiRows.length)
+			if (objPhiWebs[member] == web)
+				objPhiSlots[member] = slots++;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.FieldGet && objWebOf(body.resolve(body.operand(row, 0))) == web)
+					fieldRead[requiredField(body.aux(row))] = true;
+				row = body.nextRow(row);
+			}
+		}
+		// The final fields of every input allocation, and the field phi values, before any phi row is begun.
+		IrPassScratch.filledBools(objLeafDone, candValues.length, false);
+		IrPassScratch.filledInts(objLeafValues, candValues.length * fieldCount, -1);
+		IrPassScratch.filledInts(objFieldPhis, slots * fieldCount, -1);
+		for (member in 0...objPhiRows.length) {
+			if (objPhiWebs[member] != web)
+				continue;
+			var row = objPhiRows[member], name = body.valueName(IrValueId.of(objPhiValues[member]));
+			for (index in 0...body.operandCount(row)) {
+				var input = body.resolve(body.operand(row, index));
+				if (objWebOf(input) != web)
+					finalFields(lookupCandidate(input), fieldCount);
+			}
+			for (field in 0...fieldCount)
+				if (fieldRead[field])
+					objFieldPhis[objPhiSlots[member] * fieldCount + field] =
+						body.newValue(name + "." + fields[field].name,
+						body.typeId(IrTypeTools.valueType(fields[field].type)));
+		}
+		for (member in 0...objPhiRows.length) {
+			if (objPhiWebs[member] != web)
+				continue;
+			var row = objPhiRows[member], count = body.operandCount(row), slot = objPhiSlots[member];
+			for (field in 0...fieldCount) {
+				if (!fieldRead[field])
+					continue;
+				body.beginRow();
+				for (index in 0...count) {
+					var input = body.resolve(body.operand(row, index)), other = objWebOf(input);
+					body.pushOperand(IrValueId.of(other == web
+						? objFieldPhis[objPhiSlots[objPhiOfValue[input]] * fieldCount + field]
+						: objLeafValues[lookupCandidate(input) * fieldCount + field]));
+				}
+				var start = 0;
+				for (index in 0...count) {
+					var at = body.pushInt(body.auxInt(row, index));
+					if (index == 0)
+						start = at;
+				}
+				body.linkBefore(objPhiBlocks[member], row,
+					body.endRow(IrOpcode.Phi, IrValueId.of(objFieldPhis[slot * fieldCount + field]), start,
+					body.position(row)));
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row), opcode = body.opcode(row);
+				if (opcode == IrOpcode.FieldGet) {
+					var object = body.resolve(body.operand(row, 0));
+					if (objWebOf(object) == web) {
+						var field = requiredField(body.aux(row));
+						body.alias(body.output(row),
+							IrValueId.of(objFieldPhis[objPhiSlots[objPhiOfValue[object]] * fieldCount + field]));
+						body.removeRow(block, row);
+					}
+				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
+					&& objWebOf(body.resolve(body.operand(row, 0))) == web) {
+					body.removeRow(block, row);
+				} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
+					&& (objWebOf(body.resolve(body.operand(row, 0))) == web
+					|| objWebOf(body.resolve(body.operand(row, 1))) == web)) {
+					// A compare of a non-null web with null (the only compare `verifyObjectPhiWeb` lets through).
+					body.alias(body.output(row), webFalseValue(body.position(row)));
+					body.removeRow(block, row);
+				}
+				row = next;
+			}
+		}
+		for (member in 0...objPhiRows.length)
+			if (objPhiWebs[member] == web) {
+				body.removeRow(objPhiBlocks[member], objPhiRows[member]);
+				pruneBindingsFor(IrValueId.of(objPhiValues[member]), -1);
+			}
+	}
+
+	/**
+	 * The fields of allocation candidate `c` that its web reads, as they are when it leaves its block: the last store to each
+	 * there, else the field's zero (`objLeafValues`).
+	 */
+	function finalFields(c:Int, fieldCount:Int):Void {
+		if (objLeafDone[c])
+			return;
+		objLeafDone[c] = true;
+		var body = requireBody(), home = candBlocks[c], base = c * fieldCount, row = body.nextRow(candRows[c]);
+		while (row >= 0) {
+			if (body.opcode(row) == IrOpcode.FieldSet && isObjectAlias(c, body.resolve(body.operand(row, 0)))) {
+				var field = requiredField(body.aux(row));
+				if (fieldRead[field])
+					objLeafValues[base + field] = normalizeStore(home, row, body.resolve(body.operand(row, 1)),
+						fields[field]);
+			}
+			row = body.nextRow(row);
+		}
+		var name = body.valueName(IrValueId.of(candValues[c])), provenance = body.position(candRows[c]);
+		for (field in 0...fieldCount)
+			if (fieldRead[field] && objLeafValues[base + field] < 0)
+				objLeafValues[base + field] = zeroFor(field, fields[field], name, provenance);
 	}
 
 	inline function webPhiOf(value:IrValueId):Int

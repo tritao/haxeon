@@ -1,12 +1,18 @@
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.names.IrReceiverCheck;
+import compiler.ir.passes.cleanup.IrPostInlineCleanup;
+import compiler.ir.passes.inlining.IrInliner;
+import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
 import compiler.ir.passes.objects.IrDevirtualization;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
+import compiler.ir.pipeline.TargetProfile;
+import compiler.ir.reuse.IrFactReader;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
 
@@ -409,6 +415,156 @@ class IrDevirtualizationMain {
 		expect(stats.directCalls == 0, "expected 0 direct Calls for value object");
 	}
 
+	/** A `Sub` with `v` set, as `view` (`Upcast` or `ToVirtual`) makes it. */
+	static function subOf(b:IrBuilder, v:Int, type:IrType):IrValue {
+		var made = b.newObject("Sub");
+		b.fieldSet(made, "v", b.constInt(v));
+		return switch type {
+			case Virtual(_): b.toVirtual(made, type);
+			default: b.upcast(made, type);
+		};
+	}
+
+	/** `cond ? first : second`, merged in a phi of `type`; `first` and `second` are made in their branch. */
+	static function diamond(b:IrBuilder, cond:IrValue, type:IrType, first:IrBuilder->IrValue,
+			second:IrBuilder->IrValue):IrValue {
+		var left = b.createBlock(), right = b.createBlock(), merge = b.createBlock();
+		b.branch(cond, left, right);
+		b.select(left);
+		var a = first(b);
+		b.jump(merge);
+		b.select(right);
+		var c = second(b);
+		b.jump(merge);
+		b.select(merge);
+		return b.phi(type, [{block: left.id, value: a}, {block: right.id, value: c}]);
+	}
+
+	/**
+	 * 8. A phi whose every input is a view of a new `Sub` (`IrExactValues`) is exactly a `Sub`, never null: its overridden
+	 * method and its interface call go to `Sub` directly, with no receiver check, on a phi of the records. So does a loop's
+	 * phi of such objects. A phi merging two classes, an argument or null keeps its dispatch.
+	 */
+	static function testExactPhiWebs():Void {
+		var b = new IrBuilder(), cond = b.argument("cond", Bool);
+		var merged = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> subOf(b, 20, Obj("Base")));
+		b.returnValue(b.methodCall(merged, "poly", [], I32));
+		var classWeb = b.finish("classWeb", I32, Ordinary);
+
+		var entryName = IrInterfaceDispatch.entryName("IGet", "get");
+		b = new IrBuilder();
+		cond = b.argument("cond", Bool);
+		var views = diamond(b, cond, Virtual("IGet"), b -> subOf(b, 1, Virtual("IGet")),
+			b -> subOf(b, 2, Virtual("IGet")));
+		b.returnValue(b.add(b.call(entryName, [views], I32), b.methodCall(views, "get", [], I32)));
+		var interfaceWeb = b.finish("interfaceWeb", I32, Ordinary);
+
+		// var p:Base = new Sub(0); for (i in 0...n) p = new Sub(p.poly()); return p.poly();
+		b = new IrBuilder();
+		var n = b.argument("n", I32), entry = b.currentBlock();
+		var header = b.createBlock(), body = b.createBlock(), exit = b.createBlock();
+		var counts:Array<IrPhiInput> = [{block: entry.id, value: b.constInt(0)}],
+			objects:Array<IrPhiInput> = [{block: entry.id, value: subOf(b, 0, Obj("Base"))}];
+		b.jump(header);
+		b.select(header);
+		var counted = b.phi(I32, counts), current = b.phi(Obj("Base"), objects);
+		b.branch(b.less(counted, n), body, exit);
+		b.select(body);
+		var made = b.newObject("Sub");
+		b.fieldSet(made, "v", b.methodCall(current, "poly", [], I32));
+		counts.push({block: body.id, value: b.add(counted, b.constInt(1))});
+		objects.push({block: body.id, value: b.upcast(made, Obj("Base"))});
+		b.jump(header);
+		b.select(exit);
+		b.returnValue(b.methodCall(current, "poly", [], I32));
+		var loopWeb = b.finish("loopWeb", I32, Ordinary);
+
+		b = new IrBuilder();
+		cond = b.argument("cond", Bool);
+		var twoClasses = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> {
+			var base = b.newObject("Base");
+			b.fieldSet(base, "v", b.constInt(20));
+			base;
+		});
+		b.returnValue(b.methodCall(twoClasses, "poly", [], I32));
+		var classesWeb = b.finish("twoClassesWeb", I32, Ordinary);
+
+		b = new IrBuilder();
+		cond = b.argument("cond", Bool);
+		var given = b.argument("given", Obj("Base"));
+		var withArgument = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> given);
+		b.returnValue(b.methodCall(withArgument, "poly", [], I32));
+		var argumentWeb = b.finish("argumentWeb", I32, Ordinary);
+
+		b = new IrBuilder();
+		cond = b.argument("cond", Bool);
+		var withNull = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> b.constNull(Obj("Base")));
+		b.returnValue(b.methodCall(withNull, "poly", [], I32));
+		var nullWeb = b.finish("nullWeb", I32, Ordinary);
+
+		var program = makeProgram([classWeb, interfaceWeb, loopWeb, classesWeb, argumentWeb, nullWeb], "classWeb");
+		IrDevirtualization.runProgram(program);
+		IrVerifier.verify(program);
+
+		var classStats = countOps(findFn(program, "classWeb"));
+		expect(classStats.methodCalls == 0 && classStats.callTargets.join(",") == "Sub.poly",
+			'expected the phi of new Subs to call Sub.poly, got ${classStats.callTargets}');
+		expect(classStats.receiverChecks == 0, "expected no $receiver:check on a phi of new objects");
+		var interfaceStats = countOps(findFn(program, "interfaceWeb"));
+		expect(interfaceStats.methodCalls == 0 && interfaceStats.callTargets.join(",") == "Sub.get,Sub.get",
+			'expected the phi of interface views of new Subs to call Sub.get, got ${interfaceStats.callTargets}');
+		expect(interfaceStats.receiverChecks == 0, "expected no $receiver:check on a phi of interface views");
+		var loopStats = countOps(findFn(program, "loopWeb"));
+		expect(loopStats.methodCalls == 0 && loopStats.callTargets.join(",") == "Sub.poly,Sub.poly",
+			'expected a loop phi of new Subs to call Sub.poly, got ${loopStats.callTargets}');
+		expect(loopStats.receiverChecks == 0, "expected no $receiver:check on a loop phi of new objects");
+		for (name in ["twoClassesWeb", "argumentWeb", "nullWeb"])
+			expect(countOps(findFn(program, name)).methodCalls == 1, 'expected $name to keep its dispatch');
+
+		var interp = new IrInterpreter(program);
+		expect(interp.run("classWeb", [true]) == 12 && interp.run("classWeb", [false]) == 22,
+			"classWeb result mismatch");
+		expect(interp.run("interfaceWeb", [true]) == 42 && interp.run("interfaceWeb", [false]) == 44,
+			"interfaceWeb result mismatch");
+		// v: 0, then poly (v + 2) three times: 2, 4, 6; the last poly: 8.
+		expect(interp.run("loopWeb", [3]) == 8 && interp.run("loopWeb", [0]) == 2, "loopWeb result mismatch");
+		expect(interp.run("twoClassesWeb", [true]) == 12 && interp.run("twoClassesWeb", [false]) == 21,
+			"twoClassesWeb result mismatch");
+		expect(interp.run("nullWeb", [true]) == 12, "nullWeb result mismatch");
+		var threw = false;
+		try {
+			interp.run("nullWeb", [false]);
+		} catch (e:Dynamic) {
+			threw = true;
+		}
+		expect(threw, "expected the kept dispatch of nullWeb to fail on its null input");
+	}
+
+	/**
+	 * 9. Devirtualization, inlining and SRoA compound: a phi of new `Sub`s calls `Sub.get` on a phi of the records, the call is
+	 * inlined into a field read of that phi, and the post-inline cleanup replaces the records by a phi of their field.
+	 */
+	static function testExactPhiWebInlinesAndScalarizes():Void {
+		var b = new IrBuilder(), cond = b.argument("cond", Bool);
+		var merged = diamond(b, cond, Obj("Base"), b -> subOf(b, 10, Obj("Base")), b -> subOf(b, 30, Obj("Base")));
+		b.returnValue(b.methodCall(merged, "get", [], I32));
+		var program = makeProgram([b.finish("main", I32, Ordinary)]);
+		IrDevirtualization.runProgram(program);
+		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
+		var cleanup = new IrPostInlineCleanup(IrObjectTable.of([for (object in program.objects) object.name => object]),
+			new IrPassScratch(), null, false, false);
+		program.functions = [
+			for (fn in program.functions)
+				fn.name == "main" ? cleanup.transform(fn, 0, new IrFactReader(cleanup, null, null)) : fn
+		];
+		IrVerifier.verify(program);
+		var main = findFn(program, "main"), stats = countOps(main);
+		expect(stats.methodCalls == 0 && stats.directCalls == 0, 'expected Sub.get inlined, got ${stats.callTargets}');
+		expect(IrRows.count(main, IrOpcode.NewObject) == 0, "expected the inlined phi of records to be replaced");
+		var interp = new IrInterpreter(program);
+		expect(interp.run("main", [true]) == 30 && interp.run("main", [false]) == 50, "inlined web result mismatch");
+	}
+
 	public static function main():Void {
 		testMonomorphicWithNullCheck();
 		testNonNullReceiversElideCheck();
@@ -417,6 +573,8 @@ class IrDevirtualizationMain {
 		testExactReceiverDevirtualizesPolymorphic();
 		testInterfaceConcreteVsOpaque();
 		testValueObjectPreserved();
+		testExactPhiWebs();
+		testExactPhiWebInlinesAndScalarizes();
 		Sys.println("IrDevirtualizationMain OK");
 	}
 }

@@ -2,6 +2,7 @@ package compiler.ir.passes.objects;
 
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
+import compiler.ir.analysis.IrExactValues;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.model.Ir;
@@ -11,6 +12,7 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
@@ -29,11 +31,17 @@ import compiler.ir.reuse.IrStageMemos;
  * SRoA (`IrEscapeSroa`), and direct lowering across all backends (HashLink, C/AOT, Wasm) without vtable or
  * dispatch-table indirection.
  *
+ * A receiver's exact class comes from `IrExactValues`: an object made here (`NewObject`), an `ExactCast`, under views
+ * (`Upcast`, `ToVirtual`), or a web of phis merging only such objects of one class, loops included. A web of views (an
+ * interface or base-class phi) is given a phi of the records (`IrExactValues.materializeRecord`), which the direct call
+ * takes, so the call is inlined and the records then go to SRoA as any phi of records does.
+ *
  * Soundness rules:
  * - Skipped under `livePatching`, where a live reload may introduce new subclasses or overrides.
  * - Value-object `MethodCall`s are left untouched so value-lane / Wasm ABI passes see their expected form.
  * - Null-receiver semantics are preserved: a `$receiver:check` is emitted before any devirtualized call whose
- *   receiver is not provably non-null (via `NewObject` or `IrNonNullFacts`).
+ *   receiver is not provably non-null (`IrExactValues.isNonNull`, or `IrNonNullFacts`). A phi that may be null is exact
+ *   only when it already is a record; one that merges another class or an unknown value is not exact.
  * - Exact `IrVerifier` call signature compatibility (`isCompatibleType` on all operands, `same` on result) is
  *   verified before rewriting without heap allocations.
  * - Warm builds (`stageMemos != null`) record exact hierarchy and target-signature facts via `IrFactReader` so
@@ -250,13 +258,14 @@ class IrDevirtualization extends IrFunctionPass {
 		var recordFacts = memos != null;
 		var devirt = workerScratch();
 		devirt.clear();
+		var exact = IrExactValues.worker().reset(source);
 
 		// Zero-copy read-only scan: collects all devirtualizable calls into flat scratch arrays and records facts.
 		var needsNonNullAnalysis = false;
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {
-				if (resolveCall(source, row, recordFacts ? reader : null, factBase, devirt)) {
+				if (resolveCall(source, exact, row, recordFacts ? reader : null, factBase, devirt)) {
 					devirt.push(block, row);
 					if (!devirt.nonNullFromDef && devirt.originalMethodCall)
 						needsNonNullAnalysis = true;
@@ -265,8 +274,10 @@ class IrDevirtualization extends IrFunctionPass {
 			}
 		}
 		var count = devirt.count;
-		if (count == 0)
+		if (count == 0) {
+			exact.release();
 			return null;
+		}
 
 		var edited:IrBody;
 		if (existingEdited != null) {
@@ -277,10 +288,11 @@ class IrDevirtualization extends IrFunctionPass {
 			if (edited != source && source.edited) {
 				devirt.clear();
 				needsNonNullAnalysis = false;
+				exact.reset(edited);
 				for (block in 0...edited.blockCount()) {
 					var row = edited.firstRow(block);
 					while (row >= 0) {
-						if (resolveCall(edited, row, null, factBase, devirt)) {
+						if (resolveCall(edited, exact, row, null, factBase, devirt)) {
 							devirt.push(block, row);
 							if (!devirt.nonNullFromDef && devirt.originalMethodCall)
 								needsNonNullAnalysis = true;
@@ -289,10 +301,16 @@ class IrDevirtualization extends IrFunctionPass {
 					}
 				}
 				count = devirt.count;
-				if (count == 0)
+				if (count == 0) {
+					exact.release();
 					return null;
+				}
 			}
 		}
+		// A receiver given a record phi (`FLAG_MATERIALIZE`) gets it written into `edited`: the facts move there, solved again
+		// as asked (a thaw that did not compact keeps value ids and rows).
+		if (edited != source && !source.edited)
+			exact.reset(edited);
 		var before = edited.edits;
 
 		var proven:Null<compiler.ir.model.IrPassScratch.IrValueMarks> = null;
@@ -317,6 +335,8 @@ class IrDevirtualization extends IrFunctionPass {
 			var flags = devirt.flags[i];
 			var nonNullFromDef = (flags & DevirtScratch.FLAG_NON_NULL) != 0;
 			var origMethod = (flags & DevirtScratch.FLAG_ORIG_METHOD) != 0;
+			if ((flags & DevirtScratch.FLAG_MATERIALIZE) != 0)
+				recv = exact.materializeRecord(recv);
 			var needsCheck = !nonNullFromDef && !(origMethod && proven != null && proven.has(row));
 			if (needsCheck) {
 				if (voidType < 0)
@@ -344,6 +364,7 @@ class IrDevirtualization extends IrFunctionPass {
 			}
 		}
 
+		exact.release();
 		if (needsNonNullAnalysis)
 			localScratch.releaseLargeBuffers();
 		if (edited.edits == before)
@@ -353,7 +374,8 @@ class IrDevirtualization extends IrFunctionPass {
 		return edited;
 	}
 
-	function resolveCall(body:IrBody, row:Int, reader:Null<IrFactReader>, factBase:Int, out:DevirtScratch):Bool {
+	function resolveCall(body:IrBody, exact:IrExactValues, row:Int, reader:Null<IrFactReader>, factBase:Int,
+			out:DevirtScratch):Bool {
 		var op = body.opcode(row);
 		var isMethodCall = op == IrOpcode.MethodCall;
 		var isDispatchEntry = false;
@@ -377,43 +399,51 @@ class IrDevirtualization extends IrFunctionPass {
 			return false;
 		}
 
-		// Trace transparent Upcast / ToVirtual chains to recover the sharpest static type or exact runtime class.
+		// The exact class of the receiver, through views, exact casts and phi webs (`IrExactValues`); else the sharpest static
+		// type under its views (`Upcast`, `ToVirtual`).
 		var rawReceiver = body.operand(row, 0);
-		var cur = rawReceiver;
+		var exactType = exact.exactType(rawReceiver);
 		var exactClass:Null<String> = null;
 		var exactSymId:SymbolId = compiler.core.Symbol.SymbolId.NONE;
 		var nonNullFromDef = false;
-		var unwrappedVirtual = false;
-		var hops = 0;
-		while (hops++ < 16) {
-			var def = body.definingRow(cur);
-			if (def < 0)
-				break;
-			switch body.opcode(def) {
-				case IrOpcode.Upcast:
-					cur = body.operand(def, 0);
-				case IrOpcode.ToVirtual:
-					cur = body.operand(def, 0);
-					unwrappedVirtual = true;
-				case IrOpcode.NewObject:
-					exactClass = body.symbol(def).name;
-					exactSymId = body.valueSymbolId(cur);
-					nonNullFromDef = true;
-					break;
-				case IrOpcode.ExactCast:
-					switch body.valueType(cur) {
-						case Obj(name):
-							exactClass = name;
-							exactSymId = body.valueSymbolId(cur);
-						default:
-					}
-					break;
-				default:
-					break;
+		var materialize = false;
+		var cur = rawReceiver;
+		if (exactType >= 0) {
+			var record = exact.record(rawReceiver);
+			nonNullFromDef = exact.isNonNull(rawReceiver);
+			// A web of views has a record only once one is made, which needs every input non-null.
+			if (record.exists() || nonNullFromDef) {
+				exactSymId = exact.exactClass(rawReceiver);
+				exactClass = exactSymId.name();
+				materialize = !record.exists();
+				if (record.exists())
+					cur = record;
+			} else {
+				nonNullFromDef = false;
 			}
 		}
+		var unwrappedVirtual = false;
+		if (exactClass == null) {
+			var hops = 0;
+			while (hops++ < 16) {
+				var def = body.definingRow(cur);
+				if (def < 0)
+					break;
+				var opcode = body.opcode(def);
+				if (opcode != IrOpcode.Upcast && opcode != IrOpcode.ToVirtual)
+					break;
+				unwrappedVirtual = unwrappedVirtual || opcode == IrOpcode.ToVirtual;
+				cur = body.operand(def, 0);
+			}
+		} else {
+			unwrappedVirtual = switch body.valueType(rawReceiver) {
+				case Virtual(_): true;
+				default: false;
+			};
+		}
 
-		var owner:Null<String> = switch body.valueType(cur) {
+		var receiverType = materialize ? IrTypeIds.type(exactType) : body.valueType(cur);
+		var owner:Null<String> = switch receiverType {
 			case Obj(name): name;
 			default: null;
 		};
@@ -421,7 +451,7 @@ class IrDevirtualization extends IrFunctionPass {
 			return false;
 		var methodRes = resolutionTable();
 		var objMap = objectsMap();
-		var ownerSymId = body.valueSymbolId(cur);
+		var ownerSymId = materialize ? exactSymId : body.valueSymbolId(cur);
 		var ownerObject = !ownerSymId.isNone() ? methodRes.objectById(ownerSymId) : objMap.get(owner);
 		if (ownerObject == null || ownerObject.isValue)
 			return false;
@@ -455,7 +485,7 @@ class IrDevirtualization extends IrFunctionPass {
 		var count = body.operandCount(row);
 		if (targetFn.arguments.length != count)
 			return false;
-		if (!isCompatibleType(body.valueType(cur), targetFn.arguments[0].type))
+		if (!isCompatibleType(receiverType, targetFn.arguments[0].type))
 			return false;
 		for (index in 1...count)
 			if (!isCompatibleType(body.valueType(body.operand(row, index)), targetFn.arguments[index].type))
@@ -464,11 +494,12 @@ class IrDevirtualization extends IrFunctionPass {
 			return false;
 
 		out.targetSymbol = targetFn.symbol.id;
-		out.receiver = cur;
+		out.receiver = materialize ? rawReceiver : cur;
 		out.nonNullFromDef = nonNullFromDef;
-		out.originalMethodCall = isMethodCall && (cur:Int) == (rawReceiver:Int);
+		out.originalMethodCall = isMethodCall && !materialize && (cur:Int) == (rawReceiver:Int);
 		out.isExact = isExact;
 		out.isInterfaceConcrete = isDispatchEntry || unwrappedVirtual;
+		out.materialize = materialize;
 		return true;
 	}
 
@@ -548,12 +579,16 @@ private class DevirtScratch {
 	public static inline final FLAG_EXACT = 4;
 	public static inline final FLAG_INTERFACE = 8;
 
+	/** The receiver is a web of views of exact records: the call is given a phi of the records (`materializeRecord`). */
+	public static inline final FLAG_MATERIALIZE = 16;
+
 	public var targetSymbol = 0;
 	public var receiver:IrValueId = IrValueId.of(-1);
 	public var nonNullFromDef = false;
 	public var originalMethodCall = false;
 	public var isExact = false;
 	public var isInterfaceConcrete = false;
+	public var materialize = false;
 
 	public final blocks:Array<Int> = [];
 	public final rows:Array<Int> = [];
@@ -570,7 +605,8 @@ private class DevirtScratch {
 	public inline function push(block:Int, row:Int):Void {
 		var i = count++;
 		var f = (nonNullFromDef ? FLAG_NON_NULL : 0) | (originalMethodCall ? FLAG_ORIG_METHOD : 0)
-			| (isExact ? FLAG_EXACT : 0) | (isInterfaceConcrete ? FLAG_INTERFACE : 0);
+			| (isExact ? FLAG_EXACT : 0) | (isInterfaceConcrete ? FLAG_INTERFACE : 0)
+			| (materialize ? FLAG_MATERIALIZE : 0);
 		if (i < blocks.length) {
 			blocks[i] = block;
 			rows[i] = row;
