@@ -182,6 +182,24 @@ Design debt and levers left once the peak work lands:
   session is kept, release X" points exist; build data should live in a build
   scope and session data in a session scope, so a one-shot compile just drops
   the build scope and the two modes cannot drift.
+- **Target-free IR, then representation decisions as summaries** (ADR 0003
+  layers 4 to 6, M2). Our IR is already MIR-shaped; what it lacks is MIR's
+  line between generic IR and layout decisions, so no new IR layer or type,
+  only that line enforced inside the IR we have. In order:
+  1. `IrGenerator` stops reading `TargetProfile` (five flags at about 13
+     sites, mostly `nativeArrayChecks` and `nativeStringFastPaths`): each
+     becomes a target-layer rewrite, and the verifier rejects target or
+     representation constructs and helper names in generated IR. That IR is
+     then shared by every backend, persisted (ADR 0025) and exported for
+     inlining (ADR 0005).
+  2. Inline enum storage, scalar arguments and closures, value-array shapes
+     and the three fixpoints become a summary on the query engine plus a
+     local rewrite each, in edit-cost order
+     ([IR_PASS_INVENTORY.md](docs/design/IR_PASS_INVENTORY.md)).
+  3. Each summary's helpers get structured identities with it (the largest
+     families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
+     so a helper exists exactly while a summary needs it.
+  4. The Wasm module builders' interleaved passes move into the target layer.
 - **Finish integer identities** (ADR 0003 M3,
   [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): hot IR passes,
   `IrSymbol` unification (`SymbolTable`), and `IrBuilder` symbol caching are
@@ -465,6 +483,13 @@ typer's drain order) and 5 (live pruning).
   every lookup went through the fork. Paused behind signature-edit latency; if
   taken up again, share at publication granularity with no cost on the build's
   own lookups.
+- **The edit-replay server grows per edit.** `test-edit-replay.py 27` with
+  `--check-reuse` reached 5.9 to 6.6 GB resident (7.4 GB high-water) by edit
+  20 of the self-compile, rising each edit. Check-reuse holds two copies, so
+  part is expected; the rise is state kept from earlier builds. Take a heap
+  census between warm builds first: `IrSymbol`/`IrTypeIds` never compacting
+  and lambda renumbering (COMPILER_FOUNDATIONS.md) are the suspects, and a
+  fix there stands apart from the target-free IR work above.
 - **Signature edits.** perf-guard's signature edit retypes about 1,350
   functions, the callers of the edited constructor, which all change; the
   inliner now redoes only those (958 functions). Most of what is left is per
