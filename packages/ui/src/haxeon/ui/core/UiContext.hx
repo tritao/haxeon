@@ -178,8 +178,6 @@ class UiContext implements Disposable {
 	var renderEmptyPaintNodes:Int = 0;
 	var renderCustomPaintSeconds:Float = 0.0;
 	var renderNativeSeconds:Float = 0.0;
-	var renderCustomPaintBytes:Float = 0.0;
-	var renderNativeBytes:Float = 0.0;
 	var frameNumber:Int;
 	var diagnosticStage:Int = 0;
 
@@ -661,10 +659,8 @@ class UiContext implements Disposable {
 		buildContext.takeRetainedEdits(submitted.nodesById);
 		diagnosticStage = 4;
 		var viewStartedAt = PlatformClock.now();
-		var viewAllocatedAt = AllocationProbe.now();
 		var view = patchOnly ? null : buildContext.trackReads(build);
 		var viewBuiltAt = PlatformClock.now();
-		var viewBuiltAllocatedAt = AllocationProbe.now();
 		var next = patchOnly ? (root == null
 			? null : buildContext.currentRoot(root))
 			: buildContext.trackReads(() -> buildContext.withScope(new haxeon.ui.core.Key("root"),
@@ -676,7 +672,6 @@ class UiContext implements Disposable {
 		buildContext.flushBindings(next);
 		if (inspectionEnabled) appendInspectionOverlay(next, frame);
 		diagnosticStage = 5;
-		var treeBuiltAllocatedAt = AllocationProbe.now();
 		// Nodes changed in place since the last frame are compared against how they were (the submitted node index is still that frame's).
 		if (verifyRetentionEvery > 0 && !verifying) checkUnannouncedEdits(next);
 
@@ -695,7 +690,6 @@ class UiContext implements Disposable {
 		// full rebuild a node may have been replaced by a fresh one, which paints anyway; invalidating the old one is harmless.
 		for (node in submitted.interactionPaintNodes) node.invalidatePaint();
 		submitted.interactionPaintNodes.truncate(0);
-		var compareAllocatedAt = AllocationProbe.now();
 		if (submitted.accessibility == null
 			&& verifyRetentionEvery > 0) submitted.accessibility = new AccessibilityProjection();
 		var projection = submitted.accessibility;
@@ -707,7 +701,6 @@ class UiContext implements Disposable {
 			else projection.noteVisited(node);
 			for (id in comparisonFrame.removed) projection.noteRemoved(id);
 		}
-		var syncAllocatedAt = AllocationProbe.now();
 		var nodesById = submitted.nodesById;
 		// The native layout and geometry stay when nothing layout reads changed and the root was laid out; what the marks
 		// hold meanwhile is published with the next layout.
@@ -716,7 +709,6 @@ class UiContext implements Disposable {
 			&& submitted.frameWidth == frame.width && submitted.frameHeight == frame.height
 			&& next.layout.isLaidOut();
 		var nativeLayoutStartedAt = PlatformClock.now();
-		var nativeLayoutStartAllocatedAt = AllocationProbe.now();
 		var resolvedGeometryChangedNodes = 0;
 		if (!nativeLayoutReused) {
 			session.verifyLayout = verifyLayout || verifyRetentionEvery > 0;
@@ -756,7 +748,6 @@ class UiContext implements Disposable {
 		var resolvedBuildFeedback = buildContext.rootDependenciesDirty() || buildContext.hasPendingRenderScopes()
 			|| buildContext.hasPendingBindings(next) || buildContext.consumeBuildFeedbackBeforeLayout();
 		var nativeLayoutEndedAt = PlatformClock.now();
-		var nativeLayoutEndAllocatedAt = AllocationProbe.now();
 		// Geometry callbacks run after the tracked build. If one updates a signal read by that tree, rebuild before
 		// returning so the first submitted frame reflects the synchronized value.
 		var callbackBuildFeedback = buildContext.consumeBuildFeedback();
@@ -886,7 +877,6 @@ class UiContext implements Disposable {
 		interactionStates.acknowledge();
 		frameNumber++;
 		var submitEndedAt = PlatformClock.now();
-		var submitEndAllocatedAt = AllocationProbe.now();
 		pendingReusedMetrics = false;
 		lastFrameMetrics = new UiFrameMetrics(frameNumber,
 			nodeCount,
@@ -916,14 +906,6 @@ class UiContext implements Disposable {
 			nativeLayoutStartedAt - viewBuiltAt,
 			nativeLayoutEndedAt - nativeLayoutStartedAt,
 			submitEndedAt - nativeLayoutEndedAt);
-		lastFrameMetrics.setTreeAllocations(treeBuiltAllocatedAt - viewBuiltAllocatedAt,
-			compareAllocatedAt - treeBuiltAllocatedAt,
-			syncAllocatedAt - compareAllocatedAt,
-			nativeLayoutStartAllocatedAt - syncAllocatedAt);
-		lastFrameMetrics.setSubmitAllocations(viewBuiltAllocatedAt - viewAllocatedAt,
-			nativeLayoutStartAllocatedAt - viewBuiltAllocatedAt,
-			nativeLayoutEndAllocatedAt - nativeLayoutStartAllocatedAt,
-			submitEndAllocatedAt - nativeLayoutEndAllocatedAt);
 		if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
 			buildCostStartedAt,
 			nativeLayoutStartedAt,
@@ -1000,7 +982,6 @@ class UiContext implements Disposable {
 			frame:FrameInfo):Null<haxeon.platform.SurfaceFrameStep> {
 		RenderCost.begin();
 		var renderStartedAt = PlatformClock.now();
-		var renderStartAllocatedAt = AllocationProbe.now();
 		diagnosticStage = 20;
 		ensureLive();
 		if (root == null) throw "Submit a view before rendering the UI context";
@@ -1013,7 +994,6 @@ class UiContext implements Disposable {
 		var emptyPaintNodes = customPaint.empty;
 		diagnosticStage = 24;
 		var nativeRenderStartedAt = PlatformClock.now();
-		var nativeRenderStartAllocatedAt = AllocationProbe.now();
 		var step = null;
 		if (acquired == null)
 			session.render(renderer, surface, frame);
@@ -1021,15 +1001,13 @@ class UiContext implements Disposable {
 			step = session.frameStep(renderer, acquired, frame);
 		var renderMetrics = lastFrameMetrics;
 		if (pendingReusedMetrics || renderMetrics != null) {
-			var renderEndedAt = PlatformClock.now(), renderEndAllocatedAt = AllocationProbe.now();
+			var renderEndedAt = PlatformClock.now();
 			renderSeconds = renderEndedAt - renderStartedAt;
 			renderPaintedNodes = paintedNodes;
 			renderPaintSkippedNodes = paintSkippedNodes;
 			renderEmptyPaintNodes = emptyPaintNodes;
 			renderCustomPaintSeconds = nativeRenderStartedAt - renderStartedAt;
 			renderNativeSeconds = renderEndedAt - nativeRenderStartedAt;
-			renderCustomPaintBytes = nativeRenderStartAllocatedAt - renderStartAllocatedAt;
-			renderNativeBytes = renderEndAllocatedAt - nativeRenderStartAllocatedAt;
 			renderPending = true;
 			if (!pendingReusedMetrics && renderMetrics != null) completeRenderMetrics(renderMetrics);
 		}
@@ -1513,7 +1491,6 @@ class UiContext implements Disposable {
 		renderPending = false;
 		metrics.completeRender(renderSeconds, renderPaintedNodes, renderPaintSkippedNodes, renderEmptyPaintNodes);
 		metrics.setRenderPhases(renderCustomPaintSeconds, renderNativeSeconds);
-		metrics.setRenderAllocations(renderCustomPaintBytes, renderNativeBytes);
 	}
 
 	/** Formats the current render and semantic tree for logs or developer tools. */
