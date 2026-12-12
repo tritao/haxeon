@@ -49,7 +49,7 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/**
 	 * The kinds of fact: an object type, the typed-method key of a dispatch function, the non-null fields of a class, the settings,
-	 * the arguments of a function never null on entry.
+	 * the arguments of a function never null on entry, whether a function's result is never null.
 	 */
 	public static inline final OBJECT = 0;
 
@@ -83,8 +83,11 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/** Non-null on parallel relocatable workers: intercepts fact reads into a per-worker log instead of mutating `queries`. */
 	var workerFactLog:Null<HlLowerOverlay.HlWorkerFactLog> = null;
 
-	/** The ids of the facts by kind and key, as `IrStageFacts.id` gave them, so a key is interned once per lowering. */
-	final known:Array<Map<String, Int>> = [[], [], [], [], []];
+	/**
+	 * The ids of the facts by kind and key, as `IrStageFacts.id` gave them, so a key is interned once per lowering: one table for
+	 * each kind, `OBJECT` to `RETURNS`.
+	 */
+	final known:Array<Map<String, Int>> = [[], [], [], [], [], []];
 
 	/**
 	 * A view over `objects` as they are filled in (lowering) or as they stand (a pass asking what lowering would see); with
