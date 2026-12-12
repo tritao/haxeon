@@ -6,7 +6,6 @@ import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 
 /** Typed element boundaries, lowered to scalar call components when the backend supports them. */
@@ -89,7 +88,7 @@ class IrValueArrayElements {
 				index = get.argument("index", I32);
 			get.call(helpers.checker([], false), [array, index], Void);
 			get.returnValue(bridge.readValue(get, array, index, storage, []));
-			get.finish(getName(), storage, Provider(TypeKey.of(element),
+			get.finish(getName(), storage, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, getName())));
 		});
 		add(setName(), () -> {
@@ -101,7 +100,7 @@ class IrValueArrayElements {
 			bridge.writeValue(set, target, position, value, storage, []);
 			set.call("__value_array_mark", [target, position], Void);
 			set.returnValue(set.constVoid());
-			set.finish(setName(), Void, Provider(TypeKey.of(element),
+			set.finish(setName(), Void, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, setName())));
 		});
 		add(pushName(), () -> {
@@ -114,7 +113,7 @@ class IrValueArrayElements {
 			var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
 			push.call(setName(), [pushArray, appended, pushValue], Void);
 			push.returnValue(push.add(length, push.constInt(1)));
-			push.finish(pushName(), I32, Provider(TypeKey.of(element),
+			push.finish(pushName(), I32, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, pushName())));
 		});
 		add(insertName(), () -> {
@@ -125,7 +124,7 @@ class IrValueArrayElements {
 			var inserted = insert.call("__value_array_insert_empty", [insertArray, insertPosition], I32);
 			insert.call(setName(), [insertArray, inserted, insertValue], Void);
 			insert.returnValue(insert.constVoid());
-			insert.finish(insertName(), Void, Provider(TypeKey.of(element),
+			insert.finish(insertName(), Void, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, insertName())));
 		});
 		add(unshiftName(), () -> {
@@ -136,7 +135,7 @@ class IrValueArrayElements {
 			unshift.call(insertName(), [unshiftArray, unshift.constInt(0), unshiftValue], Void);
 			unshift.setArraySize(unshiftLength, unshiftArray, "value-array-unshift");
 			unshift.returnValue(unshiftLength);
-			unshift.finish(unshiftName(), I32, Provider(TypeKey.of(element),
+			unshift.finish(unshiftName(), I32, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, unshiftName())));
 		});
 		add(popName(), () -> {
@@ -157,7 +156,7 @@ class IrValueArrayElements {
 				popValue = pop.call(getName(), [popArray, popIndex], storage);
 			pop.call("__value_array_remove_at", [popArray, popIndex], Void);
 			pop.returnValue(popValue);
-			pop.finish(popName(), storage, Provider(TypeKey.of(element),
+			pop.finish(popName(), storage, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, popName())));
 		});
 		add(shiftName(), () -> {
@@ -180,7 +179,7 @@ class IrValueArrayElements {
 			shiftValue = shift.call(getName(), [shiftArray, shiftIndex], storage);
 			shift.call("__value_array_remove_at", [shiftArray, shiftIndex], Void);
 			shift.returnValue(shiftValue);
-			shift.finish(shiftName(), storage, Provider(TypeKey.of(element),
+			shift.finish(shiftName(), storage, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, shiftName())));
 		});
 		if (iteratorUsed)
@@ -191,7 +190,7 @@ class IrValueArrayElements {
 					iteratorIndex = next.call(iteratorAdvanceName(), [iterator], I32);
 				next.call(helpers.checker([], false), [iteratorArray, iteratorIndex], Void);
 				next.returnValue(bridge.readValue(next, iteratorArray, iteratorIndex, storage, []));
-				next.finish(iteratorNextName(), storage, Provider(TypeKey.of(element),
+				next.finish(iteratorNextName(), storage, Provider(element,
 					ProviderOperations.detailed(ProviderOperation.ValueArrayElement, iteratorNextName())));
 			});
 	}

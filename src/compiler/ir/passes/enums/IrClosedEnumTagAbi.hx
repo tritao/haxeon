@@ -326,16 +326,16 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 		if (Maps.isEmpty(closed))
 			return closed;
 		var natives = [for (n in program.natives) n.name => n];
-		var roots:Array<IrType> = [], rooted:Array<Bool> = [];
+		var roots:Array<Int> = [], rooted:Array<Bool> = [];
 		function escape(type:IrType):Void
-			roots.push(type);
+			roots.push(IrTypeIds.id(type));
 		// The records' types are named by id, each a root once.
 		function escapeId(id:Int):Void {
 			while (rooted.length <= id)
 				rooted.push(false);
 			if (!rooted[id]) {
 				rooted[id] = true;
-				roots.push(IrTypeIds.type(id));
+				roots.push(id);
 			}
 		}
 

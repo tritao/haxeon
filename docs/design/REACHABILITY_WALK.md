@@ -13,16 +13,17 @@ order of [ENUM_PASS_PHASE_ORDER.md](ENUM_PASS_PHASE_ORDER.md). It is not a secon
 - **Live builds today.** A live HashLink module (`livePatching`) is not pruned: its host can call any function by id, and a reachability
   change must not move its layout. A plain HashLink build prunes from the entry (`withGeneratedRuntimeRoots(..., keepLiveClasses = true)`),
   where a class that a reachable function mentions by type keeps all its methods. The Wasm builders emit only what is reachable.
-- Every function declares what it is: `IrFunction.kind`. `IrFunction.provides` maps a kind to a row `Serves(TypeKey, operation)`, and
-  `IrProviders.rows/check` index and verify those rows (`$`-named functions must have a non-`Ordinary` kind; one function per
-  (subject, operation)). That is the provider table, without a side table.
+- Every function declares what it is: `IrFunction.kind`. `IrFunction.provides` maps a kind to a row `Serves(subject, operation)`, the
+  subject an `IrType`, and `IrProviders.rows/check` index and verify those rows by their `TypeKey` text (`$`-named functions must have
+  a non-`Ordinary` kind; one function per (subject, operation)). That is the provider table, without a side table.
 - The uses with no edge in the IR are becoming typed operations: `Intrinsic(EnumDynamicBox/View, EnumTagBox/Unbox, ...)` carry the subject
   type. `IrProviders.typedOperation(op)` (a1) maps such an intrinsic to `{subject, operation}`.
 
 ## The walk
 
-State, all monotone, so a worklist reaches a fixpoint: `reached` (function names), `created` (the `TypeKey`s that can exist at run time),
-`used` ((operation, subject-or-any) pairs seen at reachable sites).
+State, all monotone, so a worklist reaches a fixpoint: `reached` (function names), `created` (the ids, `IrTypeIds`, of the types that
+can exist at run time), `used` ((operation, subject-or-any) pairs seen at reachable sites). The walk indexes the provider rows by
+operation and subject id, so it matches rows to created types and typed operations as integers and formats no `TypeKey`.
 
 Roots, each stated:
 

@@ -12,7 +12,6 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
@@ -552,7 +551,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			builder.returnValue(builder.constBool(true));
 			builder.select(compare);
 			builder.returnValue(builder.equal(payload, otherPayload));
-			return builder.finish(name, Bool, Provider(TypeKey.of(type),
+			return builder.finish(name, Bool, Provider(type,
 				ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "equal")));
 		}
 		var yes = builder.createBlock(), no = builder.createBlock();
@@ -562,7 +561,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		builder.select(no);
 		builder.throwValue(builder.toDyn(builder.constString("Null access")));
 		return builder.finish(name, type,
-			Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "require")));
+			Provider(type, ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "require")));
 	}
 
 	/** `fn` with its nullable scalars split, or its specialization (`clone`); `fn` itself when nothing changes. */
@@ -775,7 +774,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			builder.returnValue(builder.toDyn(payload, nullable));
 			builder.select(no);
 			builder.returnValue(builder.constNull(nullable));
-			return builder.finish(name, nullable, Provider(TypeKey.of(type),
+			return builder.finish(name, nullable, Provider(type,
 				ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "make")));
 		}
 		var value = builder.argument("value", nullable),
@@ -791,7 +790,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		builder.select(present);
 		builder.returnValue(builder.safeCast(value, type));
 		return builder.finish(name, type,
-			Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "payload")));
+			Provider(type, ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "payload")));
 	}
 
 	static function isSpecialization(name:String):Bool

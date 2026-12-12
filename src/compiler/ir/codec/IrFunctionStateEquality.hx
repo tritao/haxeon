@@ -5,6 +5,7 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrValueArraySlotOperation;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.ir.verify.IrVerifier;
@@ -159,8 +160,8 @@ class IrFunctionStateEquality {
 			case [IterationAdapter, IterationAdapter]: true;
 			case [DefaultArgumentsEntry, DefaultArgumentsEntry]: true;
 			case [GeneratedHelper, GeneratedHelper]: true;
-			case [Provider(aSubject, aOperation), Provider(bSubject, bOperation)]: aSubject == bSubject
-				&& aOperation == bOperation;
+			case [Provider(aSubject, aOperation), Provider(bSubject, bOperation)]:
+				aOperation == bOperation && IrTypeIdentity.same(aSubject, bSubject);
 			case [OptionalScalar(aOrigin), OptionalScalar(bOrigin)]: aOrigin == bOrigin;
 			case [NullableScalarArguments, NullableScalarArguments]: true;
 			case [EnumEquality(aReflective), EnumEquality(bReflective)]: aReflective == bReflective;

@@ -63,7 +63,7 @@ enum IrFunctionKind {
 	DefaultArgumentsEntry;
 
 	/** Serves `operation` for `subject`; two functions never serve the same operation for the same subject (`IrProviders.check`). */
-	Provider(subject:TypeKey, operation:ProviderOperation);
+	Provider(subject:IrType, operation:ProviderOperation);
 
 	/** A generated value-array place operation: its element type, namespace and the operation with its logical operands. */
 	ValueArraySlot(namespace:Int, element:IrType, operation:IrValueArraySlotOperation);
@@ -274,19 +274,19 @@ class IrFunction {
 	}
 
 	/** The operation this function serves for a type, as a row of the provider table, or `None` when it is not a provider. */
-	public var provides(get, never):Provides<TypeKey>;
+	public var provides(get, never):Provides<IrType>;
 
-	function get_provides():Provides<TypeKey>
+	function get_provides():Provides<IrType>
 		return switch kind {
 			case Provider(subject, operation): Serves(subject, operation);
-			case ValueArraySlot(_, element, _): Serves(TypeKey.of(element),
+			case ValueArraySlot(_, element, _): Serves(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArraySlot, name));
 			// Two source enums can lower to one IR type, each with its own helper, so the helper's name (a function of the source type) is the detail.
-			case EnumEquality(reflective): arguments.length == 2 ? Serves(TypeKey.of(arguments[0].type),
+			case EnumEquality(reflective): arguments.length == 2 ? Serves(arguments[0].type,
 				ProviderOperations.detailed(reflective ? ProviderOperation.ReflectEquals : ProviderOperation.Equals,
 				name)) : None;
-			case EnumDynamicUnbox(type): Serves(TypeKey.of(type), ProviderOperation.DynamicUnbox);
-			case EnumTagAdapter(type, box): Serves(TypeKey.of(type),
+			case EnumDynamicUnbox(type): Serves(type, ProviderOperation.DynamicUnbox);
+			case EnumTagAdapter(type, box): Serves(type,
 				box ? ProviderOperation.EnumTagBox : ProviderOperation.EnumTagUnbox);
 			default: None;
 		};

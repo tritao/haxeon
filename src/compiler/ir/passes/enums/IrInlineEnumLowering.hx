@@ -20,7 +20,6 @@ import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUses;
 import compiler.ir.passes.enums.IrInlineEnumEligibility.IrInlineEnumUsesScratch;
 import compiler.ir.passes.objects.IrObjectReflection;
@@ -396,7 +395,7 @@ class IrInlineEnumLowering {
 					value = access.field(b, input, constructor, field);
 			}
 			b.returnValue(value);
-			return b.finish(name, value.type, Provider(TypeKey.of(Enum(enumName)),
+			return b.finish(name, value.type, Provider(Enum(enumName),
 				ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, name)));
 		}
 		var pass:Null<IrInlineEnumLoweringPass> = null;

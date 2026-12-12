@@ -4,6 +4,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeIds;
 
 /** Deterministic semantic descriptions of every runtime-visible declaration. */
 typedef RuntimeAbiDescriptor = {
@@ -81,9 +82,11 @@ class RuntimeAbi {
 				declaration, enumText, IrDeclarationEquality.sameEnum));
 		}
 		var enums = table(names, texts, previous == null ? null : previous.enums);
-		var globals:Map<String, String> = [], uninitialized:Map<String, String> = [];
+		var globals:Map<String, String> = [],
+			uninitialized:Map<String, String> = [],
+			globalTypes = kept == null ? null : kept.globalTypes;
 		for (field in program.staticFields) {
-			var type = typeKey(field.type);
+			var type = globalTypes == null ? typeKey(field.type) : keptTypeKey(field.type, globalTypes);
 			globals.set(field.name, type);
 			if (program.uninitializedGlobals.exists(field.name))
 				uninitialized.set(field.name, type);
@@ -185,6 +188,16 @@ class RuntimeAbi {
 		return out.toString();
 	}
 
+	/** `typeKey` of `type`, the one `texts` holds for its id (`IrTypeIds`) when an earlier build wrote it. */
+	static function keptTypeKey(type:IrType, texts:Map<Int, String>):String {
+		var id = IrTypeIds.id(type), text = texts.get(id);
+		if (text == null) {
+			text = typeKey(type);
+			texts.set(id, text);
+		}
+		return text;
+	}
+
 	static function typeKey(type:IrType):String {
 		var out = new StringBuf();
 		writeKey(out, type);
@@ -226,6 +239,12 @@ class RuntimeAbiTexts {
 
 	/** Where each positionally named function of the last live build starts, by name, for the next (`PositionalName.placeOf`). */
 	public var places:Map<String, PositionalName.PositionalPlace> = [];
+
+	/**
+	 * The texts of the static fields' types, by type id (`IrTypeIds`): an id always denotes the same type, so a text never goes
+	 * stale, and a build writes only the types no earlier build gave a static field.
+	 */
+	public final globalTypes:Map<Int, String> = [];
 
 	/** The texts of the objects, the interfaces and the enums, each kept with the declaration it was made of, by name. */
 	public final objects:RuntimeAbiTextKind<IrObject>;

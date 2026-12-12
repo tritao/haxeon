@@ -145,7 +145,7 @@ class InlineEnumPayloadMain {
 			relay.fieldSet(output, field.name, relay.fieldGet(input, field.name, field.type));
 		relay.returnValue(output);
 		p.functions.push(relay.finish(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "relay",
-			Obj(mixed.valueObject.name), Provider(compiler.ir.model.TypeKey.of(Obj(mixed.valueObject.name)),
+			Obj(mixed.valueObject.name), Provider(Obj(mixed.valueObject.name),
 			compiler.core.Provides.ProviderOperations
 			.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 			"relay"))));
@@ -155,7 +155,7 @@ class InlineEnumPayloadMain {
 			[input],
 			Obj(mixed.valueObject.name)));
 		p.functions.push(forward.finish(compiler.ir.passes.enums.IrInlineEnumCaseAccess.HELPER_PREFIX + "forward",
-			Obj(mixed.valueObject.name), Provider(compiler.ir.model.TypeKey.of(Obj(mixed.valueObject.name)),
+			Obj(mixed.valueObject.name), Provider(Obj(mixed.valueObject.name),
 			compiler.core.Provides.ProviderOperations
 			.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 			"forward"))));

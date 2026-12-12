@@ -15,7 +15,6 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn;
@@ -148,7 +147,7 @@ class IrValueArrayPlaceMethods {
 				var source:IrFunction = original;
 				originVersions.set(entry.name, source.version);
 				originNames.push(source.name);
-				add(entry.name, source.version, () -> specialize(Provider(TypeKey.of(element),
+				add(entry.name, source.version, () -> specialize(Provider(element,
 					ProviderOperations.detailed(ProviderOperation.ValueArrayMethod, entry.name)), entry.name, source,
 					entry.path));
 			}
@@ -173,7 +172,7 @@ class IrValueArrayPlaceMethods {
 				builder.call(helpers.checker(request.path, false), [array, position], Void);
 				builder.returnValue(bridgeFor().readValue(builder, array, position, request.type, request.path));
 				builder.finish(name, request.type,
-					Provider(TypeKey.of(element),
+					Provider(element,
 					ProviderOperations.detailed(ProviderOperation.ValueArrayElement, name)));
 			});
 		for (request in writes)
@@ -187,7 +186,7 @@ class IrValueArrayPlaceMethods {
 				bridgeFor().writeValue(builder, array, position, value, request.type, request.path);
 				builder.returnValue(builder.constVoid());
 				builder.finish(name, Void,
-					Provider(TypeKey.of(element),
+					Provider(element,
 					ProviderOperations.detailed(ProviderOperation.ValueArrayElement, name)));
 			});
 		finished = true;

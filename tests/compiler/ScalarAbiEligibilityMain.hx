@@ -16,21 +16,21 @@ class ScalarAbiEligibilityMain {
 			Ordinary,
 			GenericSpecialization("Main.generic"),
 			SourceLambda,
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.Equals),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.Hash),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.KeyPath),
+			Provider(I32, compiler.core.Provides.ProviderOperation.Equals),
+			Provider(I32, compiler.core.Provides.ProviderOperation.Hash),
+			Provider(I32, compiler.core.Provides.ProviderOperation.KeyPath),
 			IterationAdapter,
 			DefaultArgumentsEntry,
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.InlineEnumHelper),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.TypedDispatchEntry),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.InterfaceCall),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.ClassCall),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.InterfaceUnbox),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.MethodReference),
+			Provider(I32, compiler.core.Provides.ProviderOperation.InlineEnumHelper),
+			Provider(I32, compiler.core.Provides.ProviderOperation.TypedDispatchEntry),
+			Provider(I32, compiler.core.Provides.ProviderOperation.InterfaceCall),
+			Provider(I32, compiler.core.Provides.ProviderOperation.ClassCall),
+			Provider(I32, compiler.core.Provides.ProviderOperation.InterfaceUnbox),
+			Provider(I32, compiler.core.Provides.ProviderOperation.MethodReference),
 			OptionalScalar(null),
 			OptionalScalar("original"),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.OptionalBox),
-			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.ValueArrayElement)
+			Provider(I32, compiler.core.Provides.ProviderOperation.OptionalBox),
+			Provider(I32, compiler.core.Provides.ProviderOperation.ValueArrayElement)
 		]) check(kind, true, true);
 		for (kind in [NullableScalarArguments, WasmClosureRestore]) check(kind, false, true);
 		for (kind in [GeneratedHelper, ScalarArguments]) check(kind, false, false);

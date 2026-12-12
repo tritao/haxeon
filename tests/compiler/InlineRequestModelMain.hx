@@ -8,7 +8,7 @@ import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProviders;
-import compiler.ir.model.TypeKey;
+import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
@@ -34,7 +34,7 @@ class InlineRequestModelMain {
 		];
 		for (entry in mappings) {
 			var row = IrProviders.typedOperation(entry.op);
-			if (row == null || row.subject.toString() != TypeKey.of(entry.subject).toString()
+			if (row == null || !IrTypeIdentity.same(row.subject, entry.subject)
 				|| row.operation != entry.expected)
 				throw 'Incorrect typed provider request: ${entry.op}';
 		}
@@ -369,7 +369,7 @@ class InlineRequestModelMain {
 		for (fn in nominalProviders)
 			switch fn.kind {
 				case Provider(subject, operation)
-					if (subject.toString() == TypeKey.of(Enum("OtherPayload")).toString()
+					if (IrTypeIdentity.same(subject, Enum("OtherPayload"))
 					&& operation == ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "box")):
 					expectedName = fn.name;
 				default:

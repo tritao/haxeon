@@ -15,7 +15,6 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrWalkTables;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.TypeKey;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
@@ -308,7 +307,7 @@ class IrOverrideBridges extends IrFunctionPass {
 			result = builder.call(implementation.name, [receiver].concat(adapted), implementation.result);
 		builder.returnValue(isVoid(root.result) ? builder.constVoid() : IrGenericOwnerErasure.convert(builder, result,
 			root.result, objects));
-		return builder.finish(name, root.result, Provider(TypeKey.of(implementation.arguments[0].type),
+		return builder.finish(name, root.result, Provider(implementation.arguments[0].type,
 			ProviderOperations.detailed(ProviderOperation.OverrideBridge, implementation.name)));
 	}
 
@@ -329,7 +328,7 @@ class IrOverrideBridges extends IrFunctionPass {
 			result = builder.methodCall(receiver, method, adapted, slot.result);
 		builder.returnValue(isVoid(resultType) ? builder.constVoid() : IrGenericOwnerErasure.convert(builder, result,
 			resultType, objects));
-		return builder.finish(name, resultType, Provider(TypeKey.of(receiverType),
+		return builder.finish(name, resultType, Provider(receiverType,
 			ProviderOperations.detailed(ProviderOperation.OverrideBridge, "call:" + method)));
 	}
 

@@ -9,7 +9,6 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 
@@ -149,7 +148,7 @@ class IrValueArrayBridge {
 
 	function provider(name:String, builder:IrBuilder, result:IrType):IrFunction
 		return builder.finish(name, result,
-			Provider(TypeKey.of(element), ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, name)));
+			Provider(element, ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, name)));
 
 	/** Whether a value is exactly the array's element type, or a null the element admits. */
 	function acceptsFunction():IrBuilder {

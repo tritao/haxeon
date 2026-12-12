@@ -79,7 +79,7 @@ class InlineEnumEqualityAbiMain {
 			b.returnValue(result);
 			program.functions.push(b.finish(field == "tag" ? tagName : field == "number" ? numberName : ownerName,
 				result.type, compiler.ir.model.IrFunction.IrFunctionKind
-				.Provider(compiler.ir.model.TypeKey.of(Obj(Needed.present(shape, "shape").valueObject.name)),
+				.Provider(Obj(Needed.present(shape, "shape").valueObject.name),
 				compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 				field))));
@@ -106,7 +106,7 @@ class InlineEnumEqualityAbiMain {
 			b.branch(b.equal(b.call(numberName, [a], I32), b.call(numberName, [z], I32)), owners, different);
 			b.select(owners);
 			b.returnValue(b.equal(b.call(ownerName, [a], Obj(owner.name)), b.call(ownerName, [z], Obj(owner.name))));
-			program.functions.push(b.finish(name, Bool, Provider(compiler.ir.model.TypeKey.of(Enum(declaration.name)),
+			program.functions.push(b.finish(name, Bool, Provider(Enum(declaration.name),
 				name == equality
 				? compiler.core.Provides.ProviderOperation.Equals
 				: compiler.core.Provides.ProviderOperation.ReflectEquals)));

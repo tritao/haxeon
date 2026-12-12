@@ -16,7 +16,6 @@ import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrRuntimeFailure;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -457,7 +456,7 @@ class IrStructureAccess extends IrFunctionPass {
 		} else
 			b.returnValue(b.safeCast(b.call(StdlibNames.DYNAMIC_ACCESS_FIELD, [receiver, field], Dyn), type));
 		return b.finish(name, write ? Void : type,
-			Provider(TypeKey.of(type),
+			Provider(type,
 			ProviderOperations.detailed(ProviderOperation.StructureAccess, write ? "set" : "get")));
 	}
 }

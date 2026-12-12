@@ -11,7 +11,6 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -388,7 +387,7 @@ class IrGenericOwnerErasure {
 			builder.select(next);
 		}
 		builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for ${plan.owner}.${plan.member}')));
-		return builder.finish(functionName, plan.result, Provider(TypeKey.of(Obj(plan.owner)), detail));
+		return builder.finish(functionName, plan.result, Provider(Obj(plan.owner), detail));
 	}
 
 	/** Direct straight-line accessor when every candidate layout inherits `Obj(plan.owner)` directly. */
@@ -404,7 +403,7 @@ class IrGenericOwnerErasure {
 			],
 			ownType:IrType = Obj(plan.owner);
 		emitArm(direct, plan, name, arguments, own, direct.safeCast(receiver, ownType), byName);
-		return direct.finish(name, plan.result, Provider(TypeKey.of(ownType),
+		return direct.finish(name, plan.result, Provider(ownType,
 			ProviderOperations.detailed(ProviderOperation.GenericErased, plan.operation + ":" + plan.member)), null,
 			true);
 	}
@@ -428,7 +427,7 @@ class IrGenericOwnerErasure {
 		emitArm(fast, plan, name, fastArguments, own, fast.safeCast(fastReceiver, ownType), byName);
 		fast.select(other);
 		fast.returnValue(fast.call(dispatch, [fastReceiver].concat(fastArguments), plan.result));
-		return fast.finish(name, plan.result, Provider(TypeKey.of(Obj(plan.owner)),
+		return fast.finish(name, plan.result, Provider(Obj(plan.owner),
 			ProviderOperations.detailed(ProviderOperation.GenericErased, plan.operation + ":" + plan.member)), null,
 			true);
 	}
@@ -468,7 +467,7 @@ class IrGenericOwnerErasure {
 				builder.returnValue(builder.constBool(false));
 				builder.select(matched);
 				builder.returnValue(builder.constBool(true));
-				builder.finish(name, Bool, Provider(TypeKey.of(Obj(owner)),
+				builder.finish(name, Bool, Provider(Obj(owner),
 					ProviderOperations.detailed(ProviderOperation.GenericTypeTest, exact ? "exact" : "instance")));
 			}));
 		}

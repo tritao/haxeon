@@ -13,7 +13,6 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.TypeKey;
 
 /**
  * Preserve the payload width of a nullable native scalar on every field store. On IR bodies (docs/design/IR_CORE_COLUMNS.md,
@@ -156,7 +155,7 @@ class IrNullableScalarFields {
 		builder.returnValue(builder.toDyn(normalized, type));
 		helpers.set(name,
 			builder.finish(name, type,
-			Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, name))));
+			Provider(type, ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, name))));
 		return name;
 	}
 

@@ -11,7 +11,6 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.TypeKey;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -404,7 +403,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 		builder.throwValue(builder.toDyn(builder.constString('Cannot dereference null static "$name"')));
 		builder.select(present);
 		builder.returnValue(builder.constVoid());
-		return builder.finish(helperName, Void, Provider(TypeKey.of(valueType == null ? Dyn : valueType),
+		return builder.finish(helperName, Void, Provider(valueType == null ? Dyn : valueType,
 			ProviderOperations.detailed(ProviderOperation.ReceiverCheck, helperName)));
 	}
 }

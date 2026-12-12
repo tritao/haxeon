@@ -5,6 +5,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.passes.arrays.IrArrayFactory;
 
 /** Both enum storage decisions consume the same reference, container and capture reach. */
@@ -44,15 +45,15 @@ class EnumEscapeReachMain {
 		program.staticFields = [{name: "Branch.staticPayload", type: Enum("StaticPayload")}];
 		var reach = new IrEnumEscapeReach(program);
 		for (root in [Obj("Branch"), Virtual("Contract"), Function([], Void)]) {
-			var result = reach.collect([root], _ -> false);
+			var result = reach.collect([IrTypeIds.id(root)], _ -> false);
 			if (!result.exists("Tag") || !result.exists("Payload"))
 				throw "Lost transitive enum reach: " + Std.string(root);
 		}
-		if (!reach.collect([Obj("Branch")], _ -> false).exists("DerivedTag"))
+		if (!reach.collect([IrTypeIds.id(Obj("Branch"))], _ -> false).exists("DerivedTag"))
 			throw "Lost derived-class field reach";
-		if (!reach.collect([Virtual("Contract")], _ -> false).exists("StaticPayload"))
+		if (!reach.collect([IrTypeIds.id(Virtual("Contract"))], _ -> false).exists("StaticPayload"))
 			throw "Lost inherited static layout";
-		if (!reach.collect([Abstract("probe-map")], _ -> false).exists("Tag"))
+		if (!reach.collect([IrTypeIds.id(Abstract("probe-map"))], _ -> false).exists("Tag"))
 			throw "Lost erased map contents";
 		if (compiler.ir.passes.enums.IrArrayRuntimeNatives.isStorage("__array_user_extension"))
 			throw "Array classification must fail closed";
@@ -73,7 +74,7 @@ class EnumEscapeReachMain {
 		if (!compiler.ir.verify.IrVerifier.sameType(Needed.present(Lambda.find(projected.objects,
 			entry -> entry.name == "Leaf"), "the projected Leaf object").fields[0].type, EnumTag("Tag")))
 			throw "Closed-tag ABI ignored the same transitive escape";
-		var nativeRoots:Array<IrType> = [];
+		var nativeRoots:Array<Int> = [];
 		IrEnumEscapeReach.addNativeRoot(nativeRoots, Abstract("probe-map"));
 		if (nativeRoots.length != 0)
 			throw "An opaque native handle exposed map contents";
@@ -96,7 +97,7 @@ class EnumEscapeReachMain {
 				]
 			});
 		program.enums.push({name: "Shared32", cases: [{name: "End", params: []}]});
-		var reached = new IrEnumEscapeReach(program).collect([Enum("Shared0")], _ -> false);
+		var reached = new IrEnumEscapeReach(program).collect([IrTypeIds.id(Enum("Shared0"))], _ -> false);
 		for (index in 0...33)
 			if (!reached.exists("Shared" + index))
 				throw "Lost shared value graph leaf " + index;

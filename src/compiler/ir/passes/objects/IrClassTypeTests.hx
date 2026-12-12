@@ -13,7 +13,6 @@ import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.model.TypeKey;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
@@ -238,7 +237,7 @@ class IrClassTypeTests extends IrFunctionPass {
 		return helpers.length == 0 ? functions : functions.concat(helpers);
 
 	static function provider(kind:Int, type:IrType):IrFunctionKind
-		return Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.ClassTypeTest, TESTS[kind]));
+		return Provider(type, ProviderOperations.detailed(ProviderOperation.ClassTypeTest, TESTS[kind]));
 
 	function rangesOf(kind:Int, type:IrType):Array<Int>
 		return covered(classIds, subtrees, index, kind == EXACT, type);

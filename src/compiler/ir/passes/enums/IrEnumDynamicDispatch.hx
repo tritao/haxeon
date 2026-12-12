@@ -10,6 +10,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -413,12 +414,13 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		// Only observable enum descriptors need reflective dispatch. Preserve the upstream
 		// reachability decision while identifying equality helpers by their declared role.
 		if (program != null) {
-			var roots:Array<IrType> = [];
+			var roots:Array<Int> = [];
 			if (usedReflection) {
 				var reflectable = reflectableObjects;
-				if (reflectable != null) for (name in reflectable) roots.push(Obj(name));
+				if (reflectable != null) for (name in reflectable) roots.push(IrTypeIds.id(Obj(name)));
 				for (object in program.objects)
-					if (compiler.semantic.SemanticSignature.isAnonymousName(object.name)) roots.push(Obj(object.name));
+					if (compiler.semantic.SemanticSignature.isAnonymousName(object.name))
+						roots.push(IrTypeIds.id(Obj(object.name)));
 			}
 			for (native in program.natives) if (!IrArrayRuntimeNatives.isStorage(native.name)) {
 				for (argument in native.arguments) IrEnumEscapeReach.addNativeRoot(roots, argument);

@@ -29,7 +29,7 @@ class IrProviders {
 		return switch fn.kind {
 			case Provider(subject, operation):
 				switch base(operation) {
-					case ProviderOperation.Equals: !subject.isEnum();
+					case ProviderOperation.Equals: !subject.match(Enum(_));
 					case ProviderOperation.Hash: true;
 					default: false;
 				}
@@ -47,7 +47,7 @@ class IrProviders {
 		while (true) {
 			switch kind {
 				case Provider(subject, operation):
-					return base(operation) == ProviderOperation.Equals && !subject.isEnum();
+					return base(operation) == ProviderOperation.Equals && !subject.match(Enum(_));
 				case ScalarArguments:
 				default:
 					return false;
@@ -65,21 +65,33 @@ class IrProviders {
 	 * The provider operation a typed instruction asks for, and the type it asks it of: the walk reaches the row `(subject, operation)`,
 	 * and `checkTypedOperations` requires it to exist. Null for an intrinsic that needs no helper.
 	 */
-	public static function typedOperation(operation:IrIntrinsic):Null<{subject:TypeKey, operation:ProviderOperation}>
+	public static function typedOperation(operation:IrIntrinsic):Null<{subject:IrType, operation:ProviderOperation}>
 		return switch operation {
-			case EnumDynamicBox(type): {subject: TypeKey.of(type), operation: ProviderOperation.BoxDynamic};
-			case EnumDynamicView(type): {subject: TypeKey.of(type), operation: ProviderOperation.ViewDynamic};
-			case EnumTagBox(type): {subject: TypeKey.of(type), operation: ProviderOperation.EnumTagBox};
-			case EnumTagUnbox(type): {subject: TypeKey.of(type), operation: ProviderOperation.EnumTagUnbox};
-			case InlineEnumBox(type): {
-				subject: TypeKey.of(type),
-				operation: ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "box")
-			};
-			case InlineEnumUnbox(type): {
-				subject: TypeKey.of(type),
-				operation: ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "unbox")
-			};
+			case EnumDynamicBox(type): {subject: type, operation: ProviderOperation.BoxDynamic};
+			case EnumDynamicView(type): {subject: type, operation: ProviderOperation.ViewDynamic};
+			case EnumTagBox(type): {subject: type, operation: ProviderOperation.EnumTagBox};
+			case EnumTagUnbox(type): {subject: type, operation: ProviderOperation.EnumTagUnbox};
+			case InlineEnumBox(type): {subject: type, operation: INLINE_ENUM_BOX};
+			case InlineEnumUnbox(type): {subject: type, operation: INLINE_ENUM_UNBOX};
 		};
+
+	/**
+	 * `typedOperation` of a row by its opcode: the operation an instruction of `opcode` asks of its type operand, or null for an
+	 * opcode that asks none. For a reader that holds the operand as its type id (`IrBody.aux`) and builds no `IrIntrinsic`.
+	 */
+	public static function typedOpcodeOperation(opcode:Int):Null<ProviderOperation>
+		return switch opcode {
+			case IrOpcode.EnumDynamicBox: ProviderOperation.BoxDynamic;
+			case IrOpcode.EnumDynamicView: ProviderOperation.ViewDynamic;
+			case IrOpcode.EnumTagBox: ProviderOperation.EnumTagBox;
+			case IrOpcode.EnumTagUnbox: ProviderOperation.EnumTagUnbox;
+			case IrOpcode.InlineEnumBox: INLINE_ENUM_BOX;
+			case IrOpcode.InlineEnumUnbox: INLINE_ENUM_UNBOX;
+			default: null;
+		};
+
+	static final INLINE_ENUM_BOX = ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "box");
+	static final INLINE_ENUM_UNBOX = ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "unbox");
 
 	/**
 	 * `--check-reuse`, once the producers of the typed operations have run: every typed operation in `functions` has a provider row.
@@ -90,19 +102,19 @@ class IrProviders {
 		for (fn in functions)
 			switch fn.provides {
 				case Serves(type, operation):
-					served.set(operation + "\n" + type.toString(), true);
-					served.set(base(operation) + "\n" + type.toString(), true);
+					served.set(row(type, operation), true);
+					served.set(row(type, base(operation)), true);
 				case None:
 			}
 		for (fn in functions) {
 			var body = fn.encodedBody();
-			for (row in body.rows()) {
-				var operation = body.intrinsic(row);
+			for (at in body.rows()) {
+				var operation = body.intrinsic(at);
 				if (operation == null)
 					continue;
 				var typed = typedOperation(operation);
-				if (typed != null && !served.exists(typed.operation + "\n" + typed.subject.toString()))
-					return '"${fn.name}" asks for ${typed.operation} of ${typed.subject.toString()}, which no function provides';
+				if (typed != null && !served.exists(row(typed.subject, typed.operation)))
+					return '"${fn.name}" asks for ${typed.operation} of ${TypeKey.of(typed.subject).toString()}, which no function provides';
 			}
 		}
 		return null;
@@ -121,8 +133,8 @@ class IrProviders {
 	}
 
 	/** A newline, not a NUL, between the parts: HashLink compares map keys as C strings, so a NUL would end the key. */
-	public static function row(type:TypeKey, operation:String):String
-		return operation + "\n" + type.toString();
+	public static function row(type:IrType, operation:String):String
+		return operation + "\n" + TypeKey.of(type).toString();
 
 	/**
 	 * `--check-reuse`: every function whose name starts with `$` declares what it is (a kind other than `Ordinary`), and no two functions
@@ -135,7 +147,7 @@ class IrProviders {
 				case Serves(type, operation):
 					var key = row(type, operation), earlier = seen.get(key);
 					if (earlier != null && earlier != fn.name)
-						return 'functions "$earlier" and "${fn.name}" both serve "$operation" for "$type"';
+						return 'functions "$earlier" and "${fn.name}" both serve "$operation" for "${TypeKey.of(type).toString()}"';
 					seen.set(key, fn.name);
 				case None:
 					if (StringTools.startsWith(fn.name, "$") && (switch fn.kind {

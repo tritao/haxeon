@@ -119,7 +119,7 @@ class IrVerifier {
 			var fn = functions[position];
 			switch fn.kind {
 				case Provider(subject, operation):
-					var declaration = selectedTypes.get(subject.toString());
+					var declaration = selectedTypes.get(TypeKey.of(subject).toString());
 					if (declaration != null) {
 						var box = operation == compiler.core.Provides.ProviderOperations
 							.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper, "box"),

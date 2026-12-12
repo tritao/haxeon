@@ -57,7 +57,8 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 
 	static function isValueEquality(fn:IrFunction):Bool
 		return switch fn.provides {
-			case Serves(type, operation): !type.isEnum() && IrProviders.base(operation) == ProviderOperation.Equals;
+			case Serves(type, operation): !type.match(Enum(_))
+				&& IrProviders.base(operation) == ProviderOperation.Equals;
 			case None: false;
 		};
 

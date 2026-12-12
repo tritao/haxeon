@@ -8,7 +8,6 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.TypeKey;
 import compiler.ir.verify.IrVerifier;
 
 /** Materialize the nominal boxed enum only at a genuine Dynamic/reflection/native boundary. */
@@ -72,7 +71,7 @@ class IrInlineEnumEscapes {
 					box.select(boxNext);
 				}
 				box.throwValue(box.toDyn(box.constString("Invalid inline enum tag")));
-				box.finish(boxName(name), Dyn, Provider(TypeKey.of(Enum(name)),
+				box.finish(boxName(name), Dyn, Provider(Enum(name),
 					ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "box")));
 			}));
 			result.push(made(unboxName(name), () -> {
@@ -99,7 +98,7 @@ class IrInlineEnumEscapes {
 					unbox.select(unboxNext);
 				}
 				unbox.throwValue(unbox.toDyn(unbox.constString("Invalid enum case index")));
-				unbox.finish(unboxName(name), storage, Provider(TypeKey.of(Enum(name)),
+				unbox.finish(unboxName(name), storage, Provider(Enum(name),
 					ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "unbox")));
 			}));
 		}

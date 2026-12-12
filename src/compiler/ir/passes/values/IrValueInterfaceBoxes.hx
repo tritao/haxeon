@@ -13,7 +13,6 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.passes.objects.IrTypeHashDispatch;
 import compiler.ir.pipeline.IrDerivedHelpers;
@@ -540,7 +539,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			default: false;
 		}) ? result : IrGenericOwnerErasure.convert(builder, result, IrTypeTools.valueType(contract.result),
 			objectMap));
-		return builder.finish(wrapper, contract.result, Provider(TypeKey.of(Obj(valueName)),
+		return builder.finish(wrapper, contract.result, Provider(Obj(valueName),
 			ProviderOperations.detailed(ProviderOperation.InterfaceBox, method.name)));
 	}
 
@@ -563,7 +562,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			}
 			builder.returnValue(builder.safeCast(input, Obj(valueName)));
 			builder.finish(name, Obj(valueName),
-				Provider(TypeKey.of(Obj(valueName)), ProviderOperation.InterfaceUnbox));
+				Provider(Obj(valueName), ProviderOperation.InterfaceUnbox));
 		}));
 		return name;
 	}
@@ -591,7 +590,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				builder.select(boxed);
 				builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(boxName))], Bool));
 			}
-			builder.finish(name, Bool, Provider(TypeKey.of(Obj(valueName)),
+			builder.finish(name, Bool, Provider(Obj(valueName),
 				ProviderOperations.detailed(ProviderOperation.InterfaceTypeTest, exact ? "exact" : "instance")));
 		}));
 		return name;
@@ -646,7 +645,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			}
 			builder.returnValue(builder.safeCast(input, Virtual(interfaceName)));
 			builder.finish(name, Virtual(interfaceName),
-				Provider(TypeKey.of(Virtual(interfaceName)), ProviderOperation.InterfaceCast));
+				Provider(Virtual(interfaceName), ProviderOperation.InterfaceCast));
 		}));
 		return name;
 	}

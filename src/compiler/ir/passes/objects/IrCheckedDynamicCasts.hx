@@ -9,7 +9,6 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrRuntimeFailure;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -287,7 +286,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			builder.returnValue(builder.safeCast(input, type));
 			builder.select(rejected);
 			IrRuntimeFailure.fail(builder, IrRuntimeFailure.INVALID_CAST, 'Invalid cast to $label');
-			return builder.finish(name, type, Provider(TypeKey.of(type), ProviderOperation.CheckedCast));
+			return builder.finish(name, type, Provider(type, ProviderOperation.CheckedCast));
 		}
 		generated.push(IrFunctionStages.derived(stage, name, this, IrFunctionStages.FROM_NAME, stageMemos, builder,
 			make));

@@ -9,7 +9,6 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
@@ -22,8 +21,8 @@ typedef IrWalkRoots = {
 	/** The entry of the build kind, static initializers, `@:keep` / `@:expose` functions, native callbacks and live-host entries. */
 	final functions:Array<String>;
 
-	/** Types that exist without any reached function creating them (the types in a root's signature, reflected native types). */
-	final types:Array<IrType>;
+	/** The ids (`IrTypeIds`) of types that exist without any reached function creating them (reflected native types). */
+	final types:Array<Int>;
 }
 
 /** The outcome of one walk. The program is never changed. */
@@ -31,10 +30,7 @@ typedef IrWalkResult = {
 	/** Names of the functions reached. */
 	final reached:Map<String, Bool>;
 
-	/** `TypeKey` texts of the types that can exist at run time (the coarse set: see `IrTypeAwareWalk`). */
-	final created:Map<String, Bool>;
-
-	/** Names of the classes in `created`. */
+	/** Names of the classes that can exist at run time (the coarse set: see `IrTypeAwareWalk`). */
 	final createdClasses:Map<String, Bool>;
 
 	/** Typed operations the reached code asks for, as `operation\nTypeKey` rows (what a provider table must answer). */
@@ -248,7 +244,7 @@ class IrTypeAwareWalk {
 		].concat(roots.functions),
 			memo:compiler.ir.reuse.IrWalkMemo<IrWalkSummary, IrWalkResult> = key.of(stageMemos),
 			kept = memo.kept(stageMemos.database, program, program.functions, given,
-				[for (type in roots.types) IrTypeIds.id(type)], stageMemos.walkSummary);
+				roots.types.copy(), stageMemos.walkSummary);
 		if (kept != null) {
 			if (stageMemos.checks
 				&& !sameResult(run(program, roots, null, false, keepCreatedClassMethods, classDependencies), kept))
@@ -266,7 +262,6 @@ class IrTypeAwareWalk {
 	public static function resultCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrWalkResult>
 		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrWalkResult>((result, _, output) -> {
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.reached, output);
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.created, output);
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.createdClasses, output);
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.demanded, output);
 			output.int(result.missingProviders.length);
@@ -278,7 +273,6 @@ class IrTypeAwareWalk {
 			compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(result.readGlobals, output);
 		}, (_, input) -> {
 			var reached = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
-				created = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				createdClasses = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				demanded = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				missingProviders = [for (_ in 0...input.count()) input.text()],
@@ -288,7 +282,6 @@ class IrTypeAwareWalk {
 				readGlobals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input);
 			{
 				reached:reached,
-					created:created,
 					createdClasses:createdClasses,
 					demanded:demanded,
 					missingProviders:missingProviders,
@@ -310,7 +303,7 @@ class IrTypeAwareWalk {
 					return false;
 			return true;
 		}
-		return same(left.reached, right.reached) && same(left.created, right.created)
+		return same(left.reached, right.reached)
 			&& same(left.createdClasses, right.createdClasses) && same(left.demanded, right.demanded)
 			&& same(left.declarationOnly, right.declarationOnly) && same(left.calledNatives, right.calledNatives)
 			&& same(left.readGlobals, right.readGlobals)
@@ -374,7 +367,7 @@ class IrTypeAwareWalk {
 			'functions: all ${program.functions.length}, today ${count(today)}, type-aware ${count(wide.reached)} (called methods only: ${count(strict.reached)})',
 			'objects with a reached method: all ${program.objects.length}, today ${objectsKept(program, today)}, type-aware ${objectsKept(program, wide.reached)} (called methods only: ${objectsKept(program, strict.reached)})',
 			'providers: all $providersAll, today $providersToday, type-aware ${wide.providersReached} (called methods only: ${strict.providersReached})',
-			'created types: ${count(wide.created)}, created classes: ${count(wide.createdClasses)}',
+			'created classes: ${count(wide.createdClasses)}',
 			'kindless helpers: ${kindlessHelpers(program).length}'
 		];
 	}
@@ -428,19 +421,24 @@ private class IrTypeAwareWalkState {
 	final nativeResults:Map<String, String>;
 	final staticTypes:Map<String, IrType> = [];
 
-	/** Operation, then `TypeKey` text, to the functions serving it. */
-	final providers:Map<String, Map<String, Array<IrFunction>>> = [];
+	/** Operation, then the id of the type served (`IrTypeIds`), to the functions serving it. */
+	final providers:Map<String, Map<Int, Array<IrFunction>>> = [];
 
 	/** The functions reached, by name: the walk's result, which `reachedIds` holds by the id of each name. */
 	final reached:Map<String, Bool> = [];
 
 	final reachedIds:Map<Int, Bool> = [];
-	final created:Map<String, Bool> = [];
+	/** The ids of the types created: the classes, and each enum in both its forms (`create`). */
+	final created:Map<Int, Bool> = [];
+
 	final createdClasses:Map<String, Bool> = [];
 	final createdEnums:Map<String, Bool> = [];
+
+	/** The typed operations asked for, as `demanded` rows: by operation, then type id, so each row's text is written once. */
+	final demandedIds:Map<String, Map<Int, Bool>> = [];
+
 	final demanded:Map<String, Bool> = [];
 	final missing:Array<String> = [];
-	final missingSeen:Map<String, Bool> = [];
 	final pending:Array<IrFunction> = [];
 	final sites:Array<DispatchSite> = [];
 	/** The methods with a dispatch site, by receiver class and by receiver interface. */
@@ -477,9 +475,10 @@ private class IrTypeAwareWalkState {
 				case Serves(type, operation):
 					// Indexed by the whole operation and by its base: a typed operation names the former (`inline-enum-helper:box`), a dynamic
 					// site asks for the latter (every `equals:...` helper of a type).
-					addProvider(providers, operation, type.toString(), fn);
+					var id = IrTypeIds.id(type);
+					addProvider(providers, operation, id, fn);
 					if (IrProviders.base(operation) != operation)
-						addProvider(providers, IrProviders.base(operation), type.toString(), fn);
+						addProvider(providers, IrProviders.base(operation), id, fn);
 				case None:
 			}
 		}
@@ -492,7 +491,7 @@ private class IrTypeAwareWalkState {
 			staticTypes.set(field.name, IrTypeTools.valueType(field.type));
 	}
 
-	static function addProvider(providers:Map<String, Map<String, Array<IrFunction>>>, operation:String, type:String,
+	static function addProvider(providers:Map<String, Map<Int, Array<IrFunction>>>, operation:String, type:Int,
 			fn:IrFunction):Void {
 		var byType = providers.get(operation);
 		if (byType == null) {
@@ -507,14 +506,14 @@ private class IrTypeAwareWalkState {
 		served.push(fn);
 	}
 
-	function providersOf(operation:String, type:String):Null<Array<IrFunction>> {
+	function providersOf(operation:String, type:Int):Null<Array<IrFunction>> {
 		var byType = providers.get(operation);
 		return byType == null ? null : byType.get(type);
 	}
 
 	public function run():IrWalkResult {
 		for (type in roots.types)
-			create(type);
+			createId(type);
 		for (name in roots.functions)
 			reachNamed(name, true);
 		while (true) {
@@ -525,7 +524,6 @@ private class IrTypeAwareWalkState {
 		}
 		return {
 			reached: reached,
-			created: created,
 			createdClasses: createdClasses,
 			demanded: demanded,
 			missingProviders: missing,
@@ -600,7 +598,7 @@ private class IrTypeAwareWalkState {
 		for (symbol in summary.instanceClosures)
 			reach(symbol, false);
 		for (type in summary.types)
-			create(IrTypeIds.type(type));
+			createId(type);
 		for (name in summary.readGlobals) {
 			readGlobals.set(name, true);
 			var type = staticTypes.get(name);
@@ -609,31 +607,30 @@ private class IrTypeAwareWalkState {
 		}
 		for (index in 0...summary.siteTypes.length)
 			site(summary.siteTypes[index], summary.siteMethods[index], summary.siteInterfaces[index]);
-		for (operation in summary.intrinsics) {
-			var typed = IrProviders.typedOperation(operation);
-			if (typed == null)
-				continue;
-			var subject = typed.subject.toString(), key = typed.operation + "\n" + subject;
-			demanded.set(key, true);
-			create(typeOfKey(operation));
-			var served = providersOf(typed.operation, subject);
-			if (served == null) {
-				if (requireProviders && !missingSeen.exists(key)) {
-					missingSeen.set(key, true);
-					missing.push('${fn.name}: ${typed.operation} of ${typed.subject.toString()} has no provider');
-				}
-			} else
+		for (index in 0...summary.intrinsicTypes.length) {
+			var operation = summary.intrinsicOperations[index], type = summary.intrinsicTypes[index];
+			createId(type);
+			var served = providersOf(operation, type);
+			if (demand(operation, type) && served == null && requireProviders)
+				missing.push('${fn.name}: $operation of ${TypeKey.of(IrTypeIds.type(type)).toString()} has no provider');
+			if (served != null)
 				for (provider in served)
 					reach(provider.symbol, false);
 		}
 	}
 
-	static function typeOfKey(operation:IrIntrinsic):IrType
-		return switch operation {
-			case EnumDynamicBox(type), EnumDynamicView(type), EnumTagBox(type), EnumTagUnbox(type), InlineEnumBox(type),
-				InlineEnumUnbox(type):
-				type;
-		};
+	/** Records that reached code asks `operation` of the type with id `type`; true the first time it is asked. */
+	function demand(operation:String, type:Int):Bool {
+		var types = demandedIds.get(operation);
+		if (types == null) {
+			types = [];
+			demandedIds.set(operation, types);
+		} else if (types.exists(type))
+			return false;
+		types.set(type, true);
+		demanded.set(IrProviders.row(IrTypeIds.type(type), operation), true);
+		return true;
+	}
 
 	function callTarget(target:IrSymbol):Void {
 		var id = target.id;
@@ -686,7 +683,7 @@ private class IrTypeAwareWalkState {
 		var current:Null<String> = name;
 		while (current != null && !createdClasses.exists(current)) {
 			createdClasses.set(current, true);
-			created.set(TypeKey.of(Obj(current)).toString(), true);
+			created.set(IrTypeIds.id(Obj(current)), true);
 			var object = index.object(current);
 			if (object == null)
 				break;
@@ -699,6 +696,11 @@ private class IrTypeAwareWalkState {
 		}
 	}
 
+	/** `create` of the type with id `id`: the types without parts create nothing. */
+	inline function createId(id:Int):Void
+		if (id >= IrTypeIds.SIMPLE_COUNT)
+			create(IrTypeIds.type(id));
+
 	/** Makes a type created, with the classes it extends and the types its fields hold. */
 	function create(type:IrType):Void
 		switch type {
@@ -708,8 +710,8 @@ private class IrTypeAwareWalkState {
 				if (!createdEnums.exists(name)) {
 					createdEnums.set(name, true);
 					// The tag form and the full form of one enum are the same enum to its providers.
-					created.set(TypeKey.of(Enum(name)).toString(), true);
-					created.set(TypeKey.of(EnumTag(name)).toString(), true);
+					created.set(IrTypeIds.id(Enum(name)), true);
+					created.set(IrTypeIds.id(EnumTag(name)), true);
 				}
 			case Array(element), Nullable(element), Iterator(element):
 				create(element);
@@ -802,8 +804,10 @@ class IrWalkSummary {
 	public final siteMethods:Array<String> = [];
 	public final siteInterfaces:Array<Bool> = [];
 
-	/** The typed operations. */
-	public final intrinsics:Array<IrIntrinsic> = [];
+	/** The typed operations: the provider operation each asks for (`IrProviders.typedOpcodeOperation`), and the id of its type. */
+	public final intrinsicOperations:Array<ProviderOperation> = [];
+
+	public final intrinsicTypes:Array<Int> = [];
 
 	function new() {}
 
@@ -836,7 +840,8 @@ class IrWalkSummary {
 		siteTypes.truncate(0);
 		siteMethods.truncate(0);
 		siteInterfaces.truncate(0);
-		intrinsics.truncate(0);
+		intrinsicOperations.truncate(0);
+		intrinsicTypes.truncate(0);
 	}
 
 	/** Adds what `fn`'s rows give the walk. */
@@ -905,18 +910,13 @@ class IrWalkSummary {
 								site(name, body.symbol(row).name, true);
 							default:
 						}
-					case IrOpcode.EnumDynamicBox:
-						intrinsics.push(EnumDynamicBox(body.typeOperand(row)));
-					case IrOpcode.EnumDynamicView:
-						intrinsics.push(EnumDynamicView(body.typeOperand(row)));
-					case IrOpcode.EnumTagBox:
-						intrinsics.push(EnumTagBox(body.typeOperand(row)));
-					case IrOpcode.EnumTagUnbox:
-						intrinsics.push(EnumTagUnbox(body.typeOperand(row)));
-					case IrOpcode.InlineEnumBox:
-						intrinsics.push(InlineEnumBox(body.typeOperand(row)));
-					case IrOpcode.InlineEnumUnbox:
-						intrinsics.push(InlineEnumUnbox(body.typeOperand(row)));
+					case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
+						IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
+						var operation = IrProviders.typedOpcodeOperation(op);
+						if (operation != null) {
+							intrinsicOperations.push(operation);
+							intrinsicTypes.push(body.aux(row));
+						}
 					default:
 				}
 				row = body.nextRow(row);
@@ -970,10 +970,10 @@ class IrWalkSummary {
 			output.int(table.typeIndex(IrTypeIds.type(type)));
 		for (isInterface in summary.siteInterfaces)
 			output.int(isInterface ? 1 : 0);
-		output.int(summary.intrinsics.length);
-		for (intrinsic in summary.intrinsics) {
-			output.int(Type.enumIndex(intrinsic));
-			output.int(table.typeIndex(intrinsicType(intrinsic)));
+		output.int(summary.intrinsicTypes.length);
+		for (index in 0...summary.intrinsicTypes.length) {
+			output.text(summary.intrinsicOperations[index]);
+			output.int(table.typeIndex(IrTypeIds.type(summary.intrinsicTypes[index])));
 		}
 	}
 
@@ -999,16 +999,8 @@ class IrWalkSummary {
 		for (_ in 0...summary.siteTypes.length)
 			summary.siteInterfaces.push(input.int() != 0);
 		for (_ in 0...input.count()) {
-			var index = input.int(), type = table.typeAt(input.int());
-			summary.intrinsics.push(switch index {
-				case 0: EnumDynamicBox(type);
-				case 1: EnumDynamicView(type);
-				case 2: EnumTagBox(type);
-				case 3: EnumTagUnbox(type);
-				case 4: InlineEnumBox(type);
-				case 5: InlineEnumUnbox(type);
-				default: throw new compiler.core.InternalError("invalid walk intrinsic in query store");
-			});
+			summary.intrinsicOperations.push(cast input.text());
+			summary.intrinsicTypes.push(IrTypeIds.id(table.typeAt(input.int())));
 		}
 		return summary;
 	}
@@ -1024,13 +1016,13 @@ class IrWalkSummary {
 			|| !names(left.readGlobals, right.readGlobals)
 			|| !names(left.siteTypes, right.siteTypes) || !names(left.siteMethods, right.siteMethods)
 			|| left.siteInterfaces.length != right.siteInterfaces.length || !IrTypeIds.sameList(left.types, right.types)
-			|| left.intrinsics.length != right.intrinsics.length)
+			|| !IrTypeIds.sameList(left.intrinsicTypes, right.intrinsicTypes))
 			return false;
 		for (index in 0...left.siteInterfaces.length)
 			if (left.siteInterfaces[index] != right.siteInterfaces[index])
 				return false;
-		for (index in 0...left.intrinsics.length)
-			if (!sameIntrinsic(left.intrinsics[index], right.intrinsics[index]))
+		for (index in 0...left.intrinsicOperations.length)
+			if (left.intrinsicOperations[index] != right.intrinsicOperations[index])
 				return false;
 		return true;
 	}
@@ -1044,14 +1036,4 @@ class IrWalkSummary {
 				return false;
 		return true;
 	}
-
-	static function sameIntrinsic(left:IrIntrinsic, right:IrIntrinsic):Bool
-		return Type.enumIndex(left) == Type.enumIndex(right)
-			&& IrTypeIdentity.same(intrinsicType(left), intrinsicType(right));
-
-	static function intrinsicType(intrinsic:IrIntrinsic):IrType
-		return switch intrinsic {
-			case EnumDynamicBox(type), EnumDynamicView(type), EnumTagBox(type), EnumTagUnbox(type), InlineEnumBox(type),
-				InlineEnumUnbox(type): type;
-		};
 }

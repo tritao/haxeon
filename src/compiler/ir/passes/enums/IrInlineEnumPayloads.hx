@@ -309,15 +309,15 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			memo:Null<IrWalkMemo<IrEnumPayloadEscapeRecord, Map<String, Bool>>>):Map<String, Bool> {
 		var eligible:Map<String, Bool> = [for (name in candidatePlans.keys()) name => true];
 		var externalNatives:Map<String, Bool> = [];
-		var roots:Array<IrType> = [], rooted:Array<Bool> = [];
+		var roots:Array<Int> = [], rooted:Array<Bool> = [];
 		function escape(type:IrType):Void
-			roots.push(type);
+			roots.push(IrTypeIds.id(type));
 		function escapeId(id:Int):Void {
 			while (rooted.length <= id)
 				rooted.push(false);
 			if (!rooted[id]) {
 				rooted[id] = true;
-				roots.push(IrTypeIds.type(id));
+				roots.push(id);
 			}
 		}
 		for (n in program.cNatives) {
