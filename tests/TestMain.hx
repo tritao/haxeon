@@ -1558,13 +1558,21 @@ class TestMain {
 			'Struct "Bad" cannot conform to Reference: only a class has identity');
 		expectCompileError('enum E implements Reference { A; } function main():Int return 42;',
 			'Enum "E" cannot conform to Reference: only a class has identity');
-		// Only an enum satisfies T:EnumValue, whatever another type declares.
+		// Only an enum satisfies T:EnumValue, and only an enum value is an EnumValue: no class can declare it.
 		var named = 'function name<T:EnumValue>(value:T):String return Type.enumConstructor(value); ';
 		expectCompileError(named + 'function main():Int return name(3) == "" ? 1 : 42;',
 			'Type argument for "T" does not satisfy constraint "interface:std.EnumValue<>": Int is no enum');
-		expectCompileError(named
-			+ 'class Fake implements EnumValue { public function new() {} } function main():Int return name(new Fake()) == "" ? 1 : 42;',
-			'Type argument for "T" does not satisfy constraint "interface:std.EnumValue<>": Fake is no enum');
+		expectCompileError('class Fake implements EnumValue { public function new() {} } function main():Int return 42;',
+			'Class "Fake" cannot implement EnumValue: only an enum value is one');
+		expectCompileError('interface Tagged extends EnumValue {} class Fake implements Tagged { public function new() {} } function main():Int return 42;',
+			'Class "Fake" cannot implement EnumValue: only an enum value is one');
+		expectCompileError('function main():Int { var value:EnumValue = 3; return 42; }',
+			'Type mismatch for local "value": expected EnumValue, got Int');
+		// It is the type of every enum's values, no runtime type of its own: neither a test's type nor a value.
+		for (written in ['var held:Dynamic = 1; return held is EnumValue ? 1 : 42;',
+			'var type = EnumValue; return 42;'])
+			expectCompileError('function main():Int { $written }',
+				'"EnumValue" is the type of every enum\'s values, which has no runtime type of its own: test Type.getEnum(value) != null');
 		// A function on an enum value takes an enum, or Dynamic whose enum is found at run time; another type is no enum value.
 		expectCompileError('function main():Int return Type.enumIndex(5);',
 			'Type.enumIndex requires an enum value, got "Int"');

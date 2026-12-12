@@ -724,6 +724,7 @@ loop-bounds-replaced-array	42
 type-class-reflection	42
 type-values-held	42
 enum-create-held	42
+enum-value-type	42
 enum-abstract-value-scope	42
 key-value-iteration	42
 generic-structure-member	42

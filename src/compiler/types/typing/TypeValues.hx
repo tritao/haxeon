@@ -19,10 +19,13 @@ class TypeValues {
 	public static function classReference(name:String, span:SourceSpan):TypedExpression
 		return new TypedExpression(TClassRef(name), CompilerTypes.classValue(DeclarationId.of(name)), span);
 
-	/** The interface `name` written as an expression: a `Class<T>`, as in Haxe. */
-	public static function interfaceReference(name:String, span:SourceSpan):TypedExpression
+	/** The interface `name` written as an expression: a `Class<T>`, as in Haxe; `EnumValue` is none (`RuntimeTypes`). */
+	public static function interfaceReference(name:String, span:SourceSpan):TypedExpression {
+		if (name == StdlibNames.ENUM_VALUE)
+			throw RuntimeTypes.enumValueError(span);
 		return new TypedExpression(TClassRef(name),
 			classType(CompilerTypes.bareInstance(NominalKind.Interface, DeclarationId.of(name))), span);
+	}
 
 	/** `String` written as an expression: `Class<String>`. */
 	public static function stringReference(span:SourceSpan):TypedExpression

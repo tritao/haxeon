@@ -187,11 +187,16 @@ class EnumCalls {
 	}
 
 	/**
-	 * `value` as `Dynamic`, for the function `name` on an enum value to find its enum at run time. Only a `Dynamic` value is
-	 * read there: any other type whose enum is unknown is no enum value, and Haxe rejects it where it is written.
+	 * `value` as `Dynamic`, for the function `name` on an enum value to find its enum at run time. Only a `Dynamic` or
+	 * `EnumValue` value is read there: any other type whose enum is unknown is no enum value, and Haxe rejects it where it is
+	 * written.
 	 */
 	function runTimeEnumValue(name:String, value:TypedExpression, span:SourceSpan):TypedExpression {
-		if (!value.type.match(TDynamic | TNullable(TDynamic)))
+		var held = switch value.type {
+			case TNullable(inner): inner;
+			case type: type;
+		};
+		if (!held.match(TDynamic) && !TypeRelations.isEnumValueType(held))
 			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 				'$name requires an enum value, got "${compiler.semantic.SemanticSignature.display(value.type)}"',
 				span));

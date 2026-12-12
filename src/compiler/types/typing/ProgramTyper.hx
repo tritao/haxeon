@@ -3345,6 +3345,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				BodyTyper.fail(DiagnosticCode.DECLARATION_OR_MODIFIER, "Implemented type must be an interface", span);
 				return;
 		};
+		// Every enum value is an `EnumValue` without declaring it, and nothing else is: an object that declared it would pass a
+		// test for one.
+		if (interfaceName == DeclarationId.ENUM_VALUE)
+			BodyTyper.fail(DiagnosticCode.CONFORMANCE,
+				'Class "${classDecl.name}" cannot implement EnumValue: only an enum value is one', span);
 		if (StructProperties.isConstraintType(interfaceInstance)) {
 			var property = interfaceName == DeclarationId.FLAT ? "Flat" : "Portable",
 				actual = TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []);
