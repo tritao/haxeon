@@ -66,6 +66,12 @@ class JsonObject {
 	/** The string elements of array field `name`; other elements are skipped. */
 	public function strings(name:String):Array<String> {
 		var field = value.field(name), items = field == null ? null : field.asList();
-		return items == null ? [] : [for (item in items) if (item.asText() != null) item.asText()];
+		if (items == null) return [];
+		var out:Array<String> = [];
+		for (item in items) {
+			var text = item.asText();
+			if (text != null) out.push(text);
+		}
+		return out;
 	}
 }

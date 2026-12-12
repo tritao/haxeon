@@ -207,7 +207,7 @@ interface AnimKitNative @target("portable-abi64") @library("animkit_core") {
 	 * Sets one of AK_MAX_IK_CHAINS inverse kinematics chains, applied in order by
 	 * the next evaluation. A null ik or zero weight disables the chain.
 	 */
-	extern fn ak_instance_set_ik(instance: ak_instance_handle, chain: u32, ik: ptr<const<ak_two_bone_ik>>) -> ak_result;
+	extern fn ak_instance_set_ik(instance: ak_instance_handle, chain: u32, ik: nullable<ptr<const<ak_two_bone_ik>>>) -> ak_result;
 	/**
 	 * Turns one joint by a rotation (x, y, z, w) about its own local axes, on top of its animated pose and
 	 * before inverse kinematics, so the turn carries the joint's children: fingers curl, a spine leans. The

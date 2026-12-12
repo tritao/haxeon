@@ -352,13 +352,13 @@ Design debt and levers left once the peak work lands:
   1. `"strict-threaded"` in `haxeon.toml`, `?.` safe navigation, `@:escaping`
      closure checking, constructorless-class `warn` reporting, constructorless
      `struct` init handling, and per-package `CompilerInputs.ownPaths` scoping
-     are landed; `packages/platform`, `packages/gpu`, `packages/audio`,
-     `packages/editor`, and `packages/ui` are on `nullSafety = "strict"`.
-  2. Roll out `nullSafety = "strict"` across the remaining packages
-     (`animation`, `credentials`, `agentkit`), check `stdlib/std/*`, and finish
-     `@:nullSafety(Strict)` on the rest of `compiler.ir`: `compiler.ir.gen`
-     (the SSA builder's null sentinels and the frontend calls that return
-     `Null`), `compiler.ir.model` and `compiler.ir.tools`; and
+     are landed; every package under `packages/*` (`platform`, `gpu`, `audio`,
+     `editor`, `ui`, `animation`, `credentials`, `agentkit`,
+     `agentkit-nativekit`, `nativekit`) is on `nullSafety = "strict"`.
+  2. Check all remaining `stdlib/std/*` modules under strict null safety and
+     finish `@:nullSafety(Strict)` on the rest of `compiler.ir`:
+     `compiler.ir.gen` (the SSA builder's null sentinels and the frontend calls
+     that return `Null`), `compiler.ir.model` and `compiler.ir.tools`; and
      `IrVerifyStage.releaseThreadReader`, unchecked until `IrVerifier` types
      `IrVerifyTable.threadReader` as `Null`.
   3. Once `packages/*` and `stdlib/` are clean, flip `PackageManifest`'s
