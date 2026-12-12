@@ -126,6 +126,7 @@ nullable-enum-array-pattern	42
 object-array	42
 array-copy-concat	42
 array-slice-index	42
+array-sparse-local	42
 array-splice	42
 array-growth-wasm	42
 array-iterator-wasm	42
