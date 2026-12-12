@@ -473,13 +473,9 @@ machine; re-measure on a quiet one before acting on a ratio.
   `COUNT - 1`), and a loop reloads a captured value, with its null check,
   every iteration (no loop-invariant load hoisting). The by-name read is
   every dispatcher's last arm.
-- **IR opcodes: trim temporary enum-boxing intrinsics.**
-  Retire the 6 temporary enum-boxing intrinsic opcodes (`EnumDynamicBox`,
-  `EnumDynamicView`, `EnumTagBox`, `EnumTagUnbox`, `InlineEnumBox`,
-  `InlineEnumUnbox`) by emitting the provider helper `Call` directly in the
-  enum passes. (Note: `IrClassTypeTests.CLASS_ID` / `__object_class_id` stays
-  separate from unguarded `IrOpcode.ClassId` because it handles arbitrary `Dyn`
-  values and returns `-1` for null/primitives/closures.)
+- **`IrClassTypeTests.CLASS_ID` / `__object_class_id` stays a call**, separate
+  from the unguarded `IrOpcode.ClassId`: it takes any `Dyn` value and returns
+  `-1` for null, primitives and closures.
 - **The Wasm targets call a runtime function for the exact object test** and
   keep their checked casts after it. Lower it inline (a type id compare on
   Wasm32, `ref.test` on Wasm GC) and use `IrExactTypeFacts` there too.

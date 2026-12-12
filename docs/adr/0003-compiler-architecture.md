@@ -338,9 +338,9 @@ Decision:
 2. **A type-aware walk** (rapid type analysis). The walk follows explicit edges: calls, closures, dispatch over the
    subtypes of *created* types, and provider edges. A provider (T, op) is reachable when T is created and op is used at a
    reachable dynamic site.
-   - A use of a helper that does not exist yet is a typed operation in the instruction that carries its subject type
-     (e.g. `Intrinsic(EnumDynamicBox(T))`), not a name and not a side table of requests. The walk derives the provider
-     edge from the operation.
+   - A use of a helper that does not exist yet is a call to the name the helper is declared under, a name made from its
+     subject type (e.g. `$enum-dynamic-box:<T>`), not a side table of requests. The walk derives the provider edge from
+     the called name.
    - Roots: the entry, static initializers, `@:keep`/`@:expose`, reflection by Wasm's rules, native callbacks, and
      declared live-host entries.
    - There is one walker (`IrReachability`) for every target.

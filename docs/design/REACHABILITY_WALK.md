@@ -16,8 +16,9 @@ order of [ENUM_PASS_PHASE_ORDER.md](ENUM_PASS_PHASE_ORDER.md). It is not a secon
 - Every function declares what it is: `IrFunction.kind`. `IrFunction.provides` maps a kind to a row `Serves(subject, operation)`, the
   subject an `IrType`, and `IrProviders.rows/check` index and verify those rows by their `TypeKey` text (`$`-named functions must have
   a non-`Ordinary` kind; one function per (subject, operation)). That is the provider table, without a side table.
-- The uses with no edge in the IR are becoming typed operations: `Intrinsic(EnumDynamicBox/View, EnumTagBox/Unbox, ...)` carry the subject
-  type. `IrProviders.typedOperation(op)` (a1) maps such an intrinsic to `{subject, operation}`.
+- A use of a helper not made yet is a call to the name the helper is declared under. The enum Dynamic box and view helpers are named by
+  their subject type (`IrEnumDynamicDispatch.boxName/viewName`); `IrEnumDynamicDispatch.helperType` reads the type back from the name.
+  Enum tag adapters and inline-enum providers are called by their declared names too.
 
 ## The walk
 
@@ -44,8 +45,8 @@ Edges:
    them, and each override in a created subclass is reached). An **interface call** reaches the implementation in each **created
    implementor** only; an implementor that is never created contributes nothing. A class that is only mentioned by type, not created, is
    in the layout but its methods are not reached through dispatch.
-3. **Typed operation with a subject**: a reachable instruction `Intrinsic(op)` with `typedOperation(op) = {T, o}` adds `(T, o)` to `used`
-   and reaches the row `(T, o)` of the provider table. A missing row is a check-mode error naming the instruction.
+3. **Typed operation with a subject**: a reachable call to an enum Dynamic helper of type `T` that does not exist yet adds `(T, o)` to
+   `used` and reaches the row `(T, o)` of the provider table. A missing row is a check-mode error naming the call.
 4. **Dynamic site over all types**: dynamic equality, compare, hash, `toString`, dynamic enum test, reflection field access. The site is
    an operation with no subject; it reaches the rows `(T, o)` of every **created** `T`. When `created` grows, the rows are revisited.
 5. **Kinds**: a copy kind (`ScalarArguments`, `OptionalScalar(original)`, `ClosureAdapter`, ...) is reached by name from its callers and
@@ -109,7 +110,7 @@ test failure. Cost: one set lookup per call edge, check mode only.
 
 1. **Step 1, the diagnostic (no behavior change).** Run the new walk next to the conservative one on the program corpus, the self-hosting
    project and the app, and print how many functions, objects and providers each keeps, plus the list of helpers that have no kind. The
-   "every typed operation has a provider" check (`IrProviders.check`, built on `typedOperation`) lands here, as a check-mode error; it does
+   "every typed operation has a provider" check (`IrProviders.check`) lands here, as a check-mode error; it does
    not need the prune and catches a missing producer early. Its timing is coordinated with a1's producer commit through dev-71.
 2. **Decision gate.** Record the kept functions, objects and providers of the conservative and the new walk for self-hosting and the app in
    this note. If both keep less than about 5% fewer functions than the conservative walk, stop after step 2 and do not do the prune.
