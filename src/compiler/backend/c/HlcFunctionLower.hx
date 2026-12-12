@@ -690,7 +690,8 @@ class HlcFunctionLower {
 				var type = typeOf(output);
 				switch types.kind(type) {
 					case Obj if (module.inlineAllocation): assign(row,
-						'hlc_new_sized(&${allocationOf(type)},${typeAddress(type)},sizeof(${structNameOf(type)}))', module.dyn);
+						'hlc_new_sized(&${allocationOf(type)},${typeAddress(type)},sizeof(${structNameOf(type)}))',
+						module.dyn);
 					case Obj | Struct: assign(row, 'hl_alloc_obj(${typeAddress(type)})', module.dyn);
 					case DynObj: assign(row, 'hl_alloc_dynobj()', module.dyn);
 					default: throw unsupported('allocation of ${types.typeName(type)}');

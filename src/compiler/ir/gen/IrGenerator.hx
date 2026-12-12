@@ -7,7 +7,6 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.pipeline.ProgramFacts;
-import compiler.ir.pipeline.TargetProfile;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
