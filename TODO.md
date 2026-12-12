@@ -398,10 +398,32 @@ Design debt and levers left once the peak work lands:
      `@:nullSafety(Strict)`, and flipping `PackageManifest`'s default
      `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as explicit
      opt-outs and legacy Haxelib/program manifests `Off`) are all landed.
-  2. `IrNonNullFields` proves non-null fields, direct-call arguments, concrete
+  2. `IrNonNullFields` and `IrNonNullFacts` prove non-null instance fields,
+     static fields (`GlobalGet`/`GlobalSet`), direct-call arguments, concrete
      method arguments (handling virtual overrides, dynamic receivers, and
-     by-name reflection), and flow-dominated call arguments and field stores
-     via `IrNonNullFacts.walkFlow`.
+     by-name reflection), direct-call returns (feeding back into fields and
+     arguments), guaranteed-non-null `haxeon_runtime` natives
+     (`IrSymbol.FLAG_NON_NULL_RETURN`), `CallClosure` receivers, `$reference:same`
+     / `__string_equal` / negated null tests, and non-`Catch` flow inside
+     `try`-bearing functions (cutting self-compile HL `NullCheck`s from 71,711
+     to 52,777, -26.4%). Near-term analysis gaps: avoid global bailout on
+     `Reflect.setField` into `Dynamic` JSON/map objects, and support multi-block
+     constructors in `initOf`.
+  3. **Sound non-null IR (long-term clean direction).** Carry non-nullability
+     from the frontend into IR declarations/types instead of erasing `T` vs
+     `Null<T>` and rediscovering it via whole-program heuristics. Enforce
+     soundness once at untrusted boundaries: check non-null on `Dynamic` /
+     `SafeCast` / `Reflect.setField` into non-nullable slots, insert boundary
+     checks on legacy-to-strict calls, close `Array.resize` growing non-nullable
+     reference arrays without a fill value, and disallow
+     `Type.createEmptyInstance` on classes with non-nullable fields. Keep
+     `IrNonNullFacts` for `Null<T>` flow narrowing (`if (x != null)`).
+  4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** Once
+     all Haxeon code is converted (post-ADR 0006), make sound non-nullability
+     unconditional in the Haxeon type system: remove `@:nullSafety(...)`
+     annotations, the `"nullSafety"` manifest setting, and `Loose` mode,
+     keeping only a single legacy-compat mode for Haxelib packages with
+     boundary null checks.
 - **One scripted reorganization commit** at a quiet point: `ir/model` into the
   `ir` root, `compiler.tools` to `compiler.driver`, `src/tools` to `src/cli`
   (`scripts/apply-ir-layout.py`, removed after
