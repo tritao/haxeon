@@ -12,8 +12,39 @@ class LoopForestMain {
 		if (!value)
 			throw message;
 
+	static function checkSharedBackEdges():Void {
+		var b = new IrBuilder(), choice = b.argument("choice", I32);
+		var header = b.createBlock(),
+			split = b.createBlock(),
+			left = b.createBlock(),
+			right = b.createBlock(),
+			dead = b.createBlock(),
+			exit = b.createBlock();
+		b.jump(header);
+		b.select(header);
+		b.switchOn(choice, [header, split], exit);
+		b.select(split);
+		b.branch(b.constBool(true), left, right);
+		for (block in [left, right]) {
+			b.select(block);
+			b.jump(header);
+		}
+		b.select(dead);
+		b.jump(split);
+		b.select(exit);
+		b.returnValue(choice);
+		var body = b.finish("shared", I32, Ordinary).body;
+		var forest = new IrLoopForest(body, new IrBodyGraph().reset(body));
+		expect(forest.count() == 1 && forest.header(0) == header.id && forest.parent(0) == -1,
+			"self edge and both latches belong to one loop");
+		for (block in [header, split, left, right])
+			expect(forest.loopOf(block.id) == 0, "back edges share their predecessor");
+		expect(forest.loopOf(dead.id) == -1 && forest.loopOf(exit.id) == -1, "exclude dead and exit blocks");
+	}
+
 	/** Two nested counted loops: `i` from 0 by 1 outside, `j` from `n` by -2 inside. */
 	static function main():Void {
+		checkSharedBackEdges();
 		var b = new IrBuilder(),
 			n = b.argument("n", I32),
 			zero = b.constInt(0),
