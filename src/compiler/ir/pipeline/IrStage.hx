@@ -11,6 +11,7 @@ import compiler.ir.analysis.IrEntryPrune.IrPruneWatch;
  * same for the program under assembly (`IrAssembly`): two classes rather than one with a type parameter, because the self-hosted
  * compiler erases the type parameter of a function-typed field to one signature.
  */
+@:nullSafety(Strict)
 class IrStage extends IrStageHooks {
 	public final run:(IrProgram, IrPipelineContext) -> IrProgram;
 
@@ -57,6 +58,7 @@ class IrStage extends IrStageHooks {
 }
 
 /** What every stage declares besides its pass: its name and the early prune's check hooks. */
+@:nullSafety(Strict)
 class IrStageHooks {
 	/** The stage's name, also the name its time and allocation are recorded under (`IrPassMeter`). */
 	public final name:String;
@@ -138,6 +140,7 @@ class IrStageHooks {
 }
 
 /** A stage of the program under assembly. */
+@:nullSafety(Strict)
 class IrAssemblyStage extends IrStageHooks {
 	public final run:(IrAssembly, IrPipelineContext) -> IrAssembly;
 
@@ -208,6 +211,7 @@ class IrAssemblyStage extends IrStageHooks {
 }
 
 /** An ordered list of program stages and the loop that runs them, with the metering the stages declare. */
+@:nullSafety(Strict)
 class IrStageList {
 	public final name:String;
 	public final stages:Array<IrStage>;
@@ -259,7 +263,8 @@ class IrStageList {
 				index++;
 				continue;
 			}
-			var leader = (pendingIndex == index && pendingPass != null) ? pendingPass : makePass(program, context);
+			var leader:IrFunctionPass = (pendingIndex == index && pendingPass != null) ? pendingPass : makePass(program,
+				context);
 			var preSummaries = pendingIndex == index ? pendingSummaries : null;
 			pendingIndex = -1;
 			pendingPass = null;
@@ -340,6 +345,7 @@ class IrStageList {
 }
 
 /** The stage list of the program under assembly, with the metering and the early prune's check hooks its stages declare. */
+@:nullSafety(Strict)
 class IrAssemblyStageList {
 	/** The name putting the input into the session's database is metered under (`IrStageMemos.startBuild`). */
 	public static inline final INPUT = "assembly-input";
@@ -386,7 +392,8 @@ class IrAssemblyStageList {
 						index++;
 						continue;
 					}
-					var leader = (pendingIndex == index && pendingPass != null) ? pendingPass : makePass(assembly,
+					var leader:IrFunctionPass = (pendingIndex == index && pendingPass != null)
+						? pendingPass : makePass(assembly,
 						context);
 					var preSummaries = pendingIndex == index ? pendingSummaries : null;
 					pendingIndex = -1;

@@ -16,6 +16,7 @@ import compiler.ir.verify.IrVerifier;
  *
  * A class, not an interface, as `IrFactSource` is: the run calls it per function.
  */
+@:nullSafety(Strict)
 class IrFunctionPass extends IrFactSource {
 	/** Whether `transform` (and `summarize`) are safe to run concurrently across functions on a cold (`memos == null`) run. */
 	public function parallel():Bool
@@ -116,6 +117,7 @@ class IrFunctionPass extends IrFactSource {
  * run and reads its facts through the database all the same (`IrInliner`). A class, not an interface: HashLink calls an
  * interface's methods by name, through a virtual made at each conversion, and a fact is read per function and stage.
  */
+@:nullSafety(Strict)
 class IrFactSource {
 	/** The space of the run its facts are computed in (`IrStageFacts.run`); -1 before one starts. */
 	public var space = -1;
@@ -153,6 +155,7 @@ class IrFactSource {
  * A helper a rewrite asked for (`IrFactReader.request`): the kind the stage numbers its helpers by, the type it is for, and the name
  * it is for when the stage keys it by one too.
  */
+@:nullSafety(Strict)
 class IrStageRequest {
 	public final kind:Int;
 	public final type:IrType;

@@ -7,6 +7,7 @@ import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 
 /** Plans physical fields in declaration order. Native and value layouts retain their ABI. */
+@:nullSafety(Strict)
 class IrObjectLayout {
 	public final fields:Array<IrObjectField> = [];
 	final splitNullable:Bool;

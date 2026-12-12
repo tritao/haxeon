@@ -111,7 +111,8 @@ class Select<T> implements View {
 				() -> new SelectionPopupLink()).value;
 			var close = () -> {
 				if (openState.value == true) openState.update(false);
-				if (triggerNode != null) context.requestFocus(triggerNode.id);
+				var target = triggerNode;
+				if (target != null) context.requestFocus(target.id);
 			};
 			var setActive = (index:Int) -> {
 				var current:Int = activeState.value;

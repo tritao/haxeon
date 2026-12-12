@@ -15,6 +15,7 @@ import compiler.ir.reuse.IrWalkTables;
  * The driver of the per-function stages (`IrFunctionPass`), on the session's query database or, in a compile that keeps no
  * session, without it (docs/design/QUERY_ENGINE.md, the stage driver).
  */
+@:nullSafety(Strict)
 class IrFunctionStages {
 	/** An assembly stage that runs the pass `make` gives, on the assembly's functions; `done` reads the pass after the run. */
 	public static function stage(name:String, @:escaping make:(IrAssembly, IrPipelineContext) -> IrFunctionPass,
@@ -23,8 +24,9 @@ class IrFunctionStages {
 			var pass = make(assembly, context);
 			assembly.functions = run(name, pass, assembly.functions, context.stageMemos,
 				context.passScratch.bodyBuilder);
-			if (done != null)
-				done(assembly, pass);
+			var after = done;
+			if (after != null)
+				after(assembly, pass);
 			return assembly;
 		}).withPass(make, done).memoized();
 	}
@@ -39,7 +41,8 @@ class IrFunctionStages {
 		return new compiler.ir.pipeline.IrStage(name, (program, context) -> {
 			var pass = make(program, context);
 			program.functions = run(name, pass, program.functions, context.stageMemos, context.passScratch.bodyBuilder);
-			return done != null ? done(program, pass) : program;
+			var after = done;
+			return after != null ? after(program, pass) : program;
 		}).withPass(make, done).memoized();
 	}
 
@@ -96,8 +99,9 @@ class IrFunctionStages {
 						return;
 					reader.begin(true);
 					outputs[index] = pass.transform(fn, hasSummary ? summaries[index] : 0, reader);
-					if (requests != null)
-						requests[index] = reader.requests();
+					var asked = requests;
+					if (asked != null)
+						asked[index] = reader.requests();
 				});
 			var changed = false;
 			for (index in 0...count) {
@@ -190,8 +194,9 @@ class IrFunctionStages {
 						var fn = functions[index];
 						reader.begin(true);
 						outputs[index] = leader.transform(fn, hasSummary ? summaries[index] : 0, reader);
-						if (requests != null)
-							requests[index] = reader.requests();
+						var asked = requests;
+						if (asked != null)
+							asked[index] = reader.requests();
 					});
 				var changed = false;
 				for (index in 0...count) {
@@ -256,8 +261,9 @@ class IrFunctionStages {
 					var leaderReader = readers.leader;
 					leaderReader.begin(true);
 					fn = leader.transform(fn, hasSummary ? summaries[index] : 0, leaderReader);
-					if (leaderRequests != null)
-						leaderRequests[index] = leaderReader.requests();
+					var asked = leaderRequests;
+					if (asked != null)
+						asked[index] = leaderReader.requests();
 					for (fIndex in 0...followerCount) {
 						var follower = followers[fIndex];
 						var fSummary = followerHasSummary[fIndex] ? follower.summarize(fn) : 0;
@@ -269,8 +275,9 @@ class IrFunctionStages {
 							fReqs[index] = fReader.requests();
 					}
 					outputs[index] = fn;
-					if (nextSummaries != null && preSummarizeNext != null)
-						nextSummaries[index] = preSummarizeNext.summarize(fn);
+					var summarized = nextSummaries, next = preSummarizeNext;
+					if (summarized != null && next != null)
+						summarized[index] = next.summarize(fn);
 				});
 		} else {
 			var readers = new ColdWindowReaders(leader, followers);
@@ -358,9 +365,13 @@ class IrFunctionStages {
 	}
 
 	public static function run(name:String, pass:IrFunctionPass, functions:Array<IrFunction>,
-			memos:Null<IrStageMemos>, ?builder:compiler.ir.model.IrBodyBuilder, ?part:String):Array<IrFunction> {
-		if (memos == null)
-			return runCold(name, pass, functions, part);
+			memos:Null<IrStageMemos>, ?builder:compiler.ir.model.IrBodyBuilder, ?part:String):Array<IrFunction>
+		return memos == null ? runCold(name, pass, functions, part) : runMemoized(name, pass, functions, memos, builder,
+			part);
+
+	/** `run` on the session's database (`memos`). */
+	static function runMemoized(name:String, pass:IrFunctionPass, functions:Array<IrFunction>, memos:IrStageMemos,
+			builder:Null<compiler.ir.model.IrBodyBuilder>, part:Null<String>):Array<IrFunction> {
 		var count = functions.length, opcodes = pass.rewrites();
 		var database = memos.database,
 			stage = memos.stage(name),
@@ -598,13 +609,14 @@ class IrFunctionStages {
 				}
 			}
 			if (toSummarize != null) {
-				if (toSummarize.length >= PARALLEL_MIN_FUNCTIONS)
-					compiler.core.Parallel.forEachWith(toSummarize.length, threads, () -> 0, (pos, _) -> {
-						var idx = toSummarize[pos];
+				final pending:Array<Int> = toSummarize;
+				if (pending.length >= PARALLEL_MIN_FUNCTIONS)
+					compiler.core.Parallel.forEachWith(pending.length, threads, () -> 0, (pos, _) -> {
+						var idx = pending[pos];
 						summaries[idx] = pass.summarize(functions[idx]);
 					});
 				else
-					for (idx in toSummarize)
+					for (idx in pending)
 						summaries[idx] = pass.summarize(functions[idx]);
 			}
 		} else {
@@ -740,8 +752,9 @@ class IrFunctionStages {
 							missFactStart[missPos] = workerReader.factOffset();
 							missFactCount[missPos] = fCount;
 						}
-						if (missRequests != null)
-							missRequests[missPos] = workerReader.requests();
+						var asked = missRequests;
+						if (asked != null)
+							asked[missPos] = workerReader.requests();
 					});
 				var mainReader = new IrFactReader(pass, facts, database);
 				for (missPos in 0...missCount) {
@@ -994,6 +1007,7 @@ class IrFunctionStages {
 	}
 }
 
+@:nullSafety(Strict)
 private class ColdWindowReaders {
 	public final leader:IrFactReader;
 	public final followers:Array<IrFactReader>;

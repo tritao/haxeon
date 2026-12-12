@@ -71,6 +71,7 @@ import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
  * To add a pass: write it as a function of the program (and the context, for what it reads besides the program), wrap it in a stage
  * at its place in the list, with `when` for the targets that run it and `checksPrune` when the early prune's check mode must hold after it.
  */
+@:nullSafety(Strict)
 class IrPipeline {
 	/** From the generated functions to the finished program (`IrProgramAssembler.assemble`). */
 	public static final assembly:IrAssemblyStageList = new IrAssemblyStageList("assembly", [
@@ -82,37 +83,37 @@ class IrPipeline {
 		IrFunctionStages.stage("constant-branches", constantBranches),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
-		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure).when(hasObjects),
+		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure),
 		new IrAssemblyStage("dispatch-walk", dispatchWalk).when(walking),
-		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput).when(hasObjects),
-		IrFunctionStages.stage(IrEnumDynamicDispatch.STAGE, enumDynamicDispatch).when(hasObjects),
+		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput),
+		IrFunctionStages.stage(IrEnumDynamicDispatch.STAGE, enumDynamicDispatch),
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability),
-		IrFunctionStages.stage(IrValueDynamicDispatch.STAGE, valueDynamicDispatch).when(hasObjects),
-		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects).when(hasObjects),
+		IrFunctionStages.stage(IrValueDynamicDispatch.STAGE, valueDynamicDispatch),
+		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects),
 		new IrAssemblyStage("entry-prune", entryPrune).when(pruning).prunes(),
 		IrFunctionStages.stage("value-interface-boxes", valueInterfaceBoxes,
-			addBoxObjects).when(hasInterfaces).fusesAcrossDone().checksPrune(),
-		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls).when(hasInterfaces),
-		new IrAssemblyStage("typed-interface-dispatch", typedInterfaceDispatch).when(hasInterfaces),
-		new IrAssemblyStage("class-ids", classIds).when(hasObjects),
-		IrFunctionStages.stage("interface-calls", interfaceCalls).when(hasObjects),
-		new IrAssemblyStage("interface-dispatch", interfaceDispatch).when(hasObjects),
-		IrFunctionStages.stage(IrStructureAccess.STAGE, structureAccess).when(hasObjects),
-		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
+			addBoxObjects).fusesAcrossDone().checksPrune(),
+		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls),
+		new IrAssemblyStage("typed-interface-dispatch", typedInterfaceDispatch),
+		new IrAssemblyStage("class-ids", classIds),
+		IrFunctionStages.stage("interface-calls", interfaceCalls),
+		new IrAssemblyStage("interface-dispatch", interfaceDispatch),
+		IrFunctionStages.stage(IrStructureAccess.STAGE, structureAccess),
+		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).checksPrune(),
 		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses),
 		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
 		IrFunctionStages.stage(IrEnumTagLoweringPass.STAGE, enumTagLowering, loweredEnumInput).when(lowersEnums),
 		new IrAssemblyStage("inline-enum-lowering", inlineEnums).when(lowersEnums).memoized().checksPrune(),
 		IrFunctionStages.stage("optional-scalar-flow", optionalScalarFlow,
-			optionalScalarObjects).when(hasObjects).checksPrune(),
+			optionalScalarObjects).checksPrune(),
 		IrFunctionStages.stage(IrStaticNullChecks.STAGE, staticNullChecks).checksPrune(),
-		new IrAssemblyStage("reflectable-objects", reflectableObjects).when(hasReflectable),
+		new IrAssemblyStage("reflectable-objects", reflectableObjects),
 		new IrAssemblyStage(IrObjectReflection.STAGE, objectReflection),
-		new IrAssemblyStage("reflection-casts", reflectionCasts).when(hasObjects),
+		new IrAssemblyStage("reflection-casts", reflectionCasts),
 		IrFunctionStages.stage(IrOptionalFieldStorage.STAGE, optionalFieldStorage,
 			physicalFields).when(hasOptionalFields),
-		IrFunctionStages.stage("nullable-scalar-fields", nullFields).when(hasObjects).checksPrune(REFLECTION),
+		IrFunctionStages.stage("nullable-scalar-fields", nullFields).checksPrune(REFLECTION),
 		new IrAssemblyStage("runtime-surface", runtimeSurface),
 		IrFunctionStages.stage("enum-tag-escapes", assemblyEnumTagEscapes, escapedProgram)
 	]);
@@ -225,27 +226,16 @@ class IrPipeline {
 	// Predicates.
 
 	static function walking(assembly:IrAssembly, context:IrPipelineContext):Bool
-		return context.walkFromEntry && assembly.objects != null;
+		return context.walkFromEntry;
 
 	static function pruning(assembly:IrAssembly, context:IrPipelineContext):Bool
-		return context.pruneFromEntry && assembly.objects != null;
+		return context.pruneFromEntry;
 
-	static function hasObjects(assembly:IrAssembly, context:IrPipelineContext):Bool
-		return assembly.objects != null;
-
-	static function hasInterfaces(assembly:IrAssembly, context:IrPipelineContext):Bool
-		return assembly.objects != null && assembly.interfaces != null;
-
-	static function hasOptionalFields(assembly:IrAssembly, context:IrPipelineContext):Bool {
-		var objects = assembly.objects;
-		return objects != null && IrOptionalFieldStorage.hasPlans(objects);
-	}
-
-	static function hasReflectable(assembly:IrAssembly, context:IrPipelineContext):Bool
-		return assembly.objects != null && assembly.reflectableObjects != null;
+	static function hasOptionalFields(assembly:IrAssembly, context:IrPipelineContext):Bool
+		return IrOptionalFieldStorage.hasPlans(assembly.objects);
 
 	static function reportsReachability(assembly:IrAssembly, context:IrPipelineContext):Bool
-		return assembly.objects != null && IrReachabilityReport.enabled();
+		return IrReachabilityReport.enabled();
 
 	static function exportsFunctions(assembly:IrAssembly, context:IrPipelineContext):Bool {
 		var exported = context.exportedFunctions;
@@ -296,20 +286,15 @@ class IrPipeline {
 	/** What the prune walks: the program as it stands, with `functions`. */
 	static function pruneInputOf(assembly:IrAssembly, context:IrPipelineContext,
 			functions:Array<IrFunction>):IrProgram {
-		var entryPoint = context.entryPoint,
-			interfaces = assembly.interfaces,
-			enums = assembly.enums,
-			staticFields = assembly.staticFields,
-			natives = assembly.natives,
-			cNatives = assembly.cNatives;
+		var entryPoint = context.entryPoint;
 		var input = new IrProgram(entryPoint == null ? "main" : entryPoint);
 		input.objects = assembly.objects;
-		input.interfaces = interfaces == null ? [] : interfaces;
-		input.enums = enums == null ? [] : enums;
-		input.staticFields = staticFields == null ? [] : staticFields;
+		input.interfaces = assembly.interfaces;
+		input.enums = assembly.enums;
+		input.staticFields = assembly.staticFields;
 		input.functions = functions;
-		input.natives = natives == null ? [] : natives;
-		input.cNatives = cNatives == null ? [] : cNatives;
+		input.natives = assembly.natives;
+		input.cNatives = assembly.cNatives;
 		IrProgramIndex.of(input).adopt(assembly.index);
 		return input;
 	}
@@ -398,11 +383,11 @@ class IrPipeline {
 	static function enumDynamicDispatchInput(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var entryPoint = context.entryPoint,
 			objects = assembly.objects,
-			interfaces = assembly.interfaces ?? [],
-			enums = assembly.enums ?? [],
-			staticFields = assembly.staticFields ?? [],
-			natives = assembly.natives ?? [],
-			cNatives = assembly.cNatives ?? [],
+			interfaces = assembly.interfaces,
+			enums = assembly.enums,
+			staticFields = assembly.staticFields,
+			natives = assembly.natives,
+			cNatives = assembly.cNatives,
 			functions = assembly.functions,
 			walk = assembly.dispatchWalk,
 			memos = context.stageMemos;
@@ -629,7 +614,7 @@ class IrPipeline {
 		var functions = assembly.functions;
 		var pruneInput = pruneInputOf(assembly, context, functions);
 		var pruned = IrEntryPrune.run(pruneInput, context.pruneRoots,
-			[for (fn in context.staticInitializers ?? []) fn.name], pruneDependencies(assembly, functions),
+			[for (fn in context.staticInitializers) fn.name], pruneDependencies(assembly, functions),
 			context.stageMemos, context.declaredMethods);
 		context.pruned = pruned.removed;
 		context.stubbed = pruned.stubbed;
@@ -655,9 +640,8 @@ class IrPipeline {
 	/** The box objects the value interface boxes made join the program's objects. */
 	static function addBoxObjects(assembly:IrAssembly, pass:IrFunctionPass):Void {
 		var made = cast(pass, IrValueInterfaceBoxes).made;
-		var objects = assembly.objects;
-		if (objects != null && made.length > 0) {
-			objects = objects.copy();
+		if (made.length > 0) {
+			var objects = assembly.objects.copy();
 			assembly.objects = objects;
 			for (box in made) {
 				objects.push(box);
@@ -688,7 +672,7 @@ class IrPipeline {
 			assembly.functions = existing.concat(IrValueInterfaceBoxes.rewriteDerived("typed-interface-boxes",
 				functions.slice(start), declarations, existing, context.stageMemos, context.passScratch.bodyBuilder,
 				walk == null ? null : walk.createdClasses, made -> {
-					var objects = (assembly.objects ?? []).copy();
+					var objects = assembly.objects.copy();
 					for (box in made) {
 						objects.push(box);
 						assembly.interfaceBoxes.set(box.name, true);
@@ -714,29 +698,27 @@ class IrPipeline {
 			retainsObjects = context.livePatching
 				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
 			memos = context.stageMemos;
-		if (objects != null) {
-			var cache = memos != null && !memos.checks ? memos.classIdsCache : null;
-			var activeWalk = walk == null || retainsObjects ? null : walk;
-			if (cache != null && cache.state == context.classIds && cache.retainsObjects == retainsObjects
-				&& (cache.objectsIn == objects || compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn,
-				objects))
-				&& cache.walk == activeWalk
-				&& (activeWalk == null
-				|| IrDeclarationEquality.sameNameSet(cache.interfaceBoxes, assembly.interfaceBoxes)))
-				return assembly;
-			var next = activeWalk == null ? IrClassIds.assignClasses(context.classIds,
-				objects) : IrClassIds.numberClasses(context.classIds, objects,
-				name -> activeWalk.createdClasses.exists(name) || assembly.interfaceBoxes.exists(name));
-			context.classIds = next;
-			if (memos != null && !memos.checks)
-				memos.classIdsCache = {
-					objectsIn: objects,
-					retainsObjects: retainsObjects,
-					walk: activeWalk,
-					interfaceBoxes: activeWalk == null ? [] : assembly.interfaceBoxes.copy(),
-					state: next
-				};
-		}
+		var cache = memos != null && !memos.checks ? memos.classIdsCache : null;
+		var activeWalk = walk == null || retainsObjects ? null : walk;
+		if (cache != null && cache.state == context.classIds && cache.retainsObjects == retainsObjects
+			&& (cache.objectsIn == objects || compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, objects))
+			&& cache.walk == activeWalk
+			&& (activeWalk == null || IrDeclarationEquality.sameNameSet(cache.interfaceBoxes, assembly.interfaceBoxes)))
+			return assembly;
+		var next = if (activeWalk == null) IrClassIds.assignClasses(context.classIds, objects) else {
+			var created = activeWalk.createdClasses;
+			IrClassIds.numberClasses(context.classIds, objects,
+				name -> created.exists(name) || assembly.interfaceBoxes.exists(name));
+		};
+		context.classIds = next;
+		if (memos != null && !memos.checks)
+			memos.classIdsCache = {
+				objectsIn: objects,
+				retainsObjects: retainsObjects,
+				walk: activeWalk,
+				interfaceBoxes: activeWalk == null ? [] : assembly.interfaceBoxes.copy(),
+				state: next
+			};
 		return assembly;
 	}
 
@@ -763,11 +745,11 @@ class IrPipeline {
 			!context.livePatching,
 			context.stageMemos, context.passScratch.bodyBuilder);
 		var natives = assembly.natives;
-		if (foreign && natives != null
+		if (foreign
 			&& !Lambda.exists(natives, native -> native.name == IrInterfaceDispatch.METHOD)
 			&& Lambda.exists(functions, fn -> IrInterfaceDispatch.isEntry(fn.name)))
 			natives.push(IrInterfaceDispatch.METHOD_NATIVE);
-		if (foreign && natives != null && IrInterfaceDispatch.hasVariableEntry(functions))
+		if (foreign && IrInterfaceDispatch.hasVariableEntry(functions))
 			for (native in [IrInterfaceDispatch.FIELD_NATIVE, IrInterfaceDispatch.SET_FIELD_NATIVE])
 				if (!Lambda.exists(natives, declared -> declared.name == native.name))
 					natives.push(native);
@@ -781,7 +763,7 @@ class IrPipeline {
 	 */
 	static function numbersClasses(assembly:IrAssembly, context:IrPipelineContext):Bool {
 		var classIds = context.classIds;
-		return assembly.objects != null && classIds != null && classIds.ofProgram && classIds.subtrees != null
+		return classIds != null && classIds.ofProgram && classIds.subtrees != null
 			&& !(context.livePatching && context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm);
 	}
 
@@ -799,12 +781,12 @@ class IrPipeline {
 	 * writers of all, so their checked casts are lowered with the rest.
 	 */
 	static function structureAccess(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrStructureAccess(assembly.objects ?? [], context.passScratch, context.stageMemos, false);
+		return new IrStructureAccess(assembly.objects, context.passScratch, context.stageMemos, false);
 
 	/** Declares the class id read the type test helpers call, when some were made. */
 	static function classIdNative(assembly:IrAssembly, pass:IrFunctionPass):Void {
 		var natives = assembly.natives;
-		if (natives != null && (cast pass:IrClassTypeTests).madeHelpers()
+		if ((cast pass:IrClassTypeTests).madeHelpers()
 			&& !Lambda.exists(natives, native -> native.name == IrClassTypeTests.CLASS_ID))
 			natives.push(IrClassTypeTests.CLASS_ID_NATIVE);
 	}
@@ -825,22 +807,16 @@ class IrPipeline {
 	static function enumSpecializations(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		if (context.canonicalObjects == null)
 			throw new InternalError("Inline enum lowering requires canonical objects");
-		var entryPoint = context.entryPoint,
-			objects = assembly.objects,
-			interfaces = assembly.interfaces,
-			enums = assembly.enums,
-			staticFields = assembly.staticFields,
-			natives = assembly.natives,
-			cNatives = assembly.cNatives;
+		var entryPoint = context.entryPoint;
 		var enumInput = new IrProgram(entryPoint == null ? "main" : entryPoint);
 		enumInput.functions = assembly.functions;
 		enumInput.reachedNatives = assembly.reachedNatives;
-		enumInput.objects = objects == null ? [] : objects;
-		enumInput.interfaces = interfaces == null ? [] : interfaces;
-		enumInput.staticFields = staticFields == null ? [] : staticFields;
-		enumInput.natives = natives == null ? [] : natives;
-		enumInput.cNatives = cNatives == null ? [] : cNatives;
-		enumInput.enums = IrEnumRuntimeSpecializations.materialize(enums == null ? [] : enums, assembly.functions,
+		enumInput.objects = assembly.objects;
+		enumInput.interfaces = assembly.interfaces;
+		enumInput.staticFields = assembly.staticFields;
+		enumInput.natives = assembly.natives;
+		enumInput.cNatives = assembly.cNatives;
+		enumInput.enums = IrEnumRuntimeSpecializations.materialize(assembly.enums, assembly.functions,
 			enumInput.objects, enumInput.staticFields, enumInput.natives, enumInput.interfaces, enumInput.cNatives,
 			ENUM_MENTIONS, context.stageMemos);
 		IrProgramIndex.of(enumInput).adopt(assembly.index);
@@ -863,11 +839,14 @@ class IrPipeline {
 	}
 
 	static function inlineEnums(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+		var enumInput = assembly.enumInput, canonicalObjects = context.canonicalObjects;
+		if (enumInput == null || canonicalObjects == null)
+			throw new InternalError("Inline enum lowering needs the enum specializations' input");
 		var walk = assembly.dispatchWalk,
 			retainsObjects = context.livePatching
 				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
 			created = walk == null || retainsObjects ? null : walk.createdClasses;
-		var enumOutput = IrInlineEnumLowering.run(assembly.enumInput, context.laneTarget, context.canonicalObjects,
+		var enumOutput = IrInlineEnumLowering.run(enumInput, context.lanes(), canonicalObjects,
 			assembly.reflectableObjects, context.passScratch.bodyBuilder, context.stageMemos, context.passScratch,
 			created, created == null ? null : assembly.interfaceBoxes);
 		assembly.functions = enumOutput.functions;
@@ -881,19 +860,14 @@ class IrPipeline {
 	}
 
 	static function optionalScalarFlow(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
-		var view = new IrProgram(context.entryPoint);
-		if (assembly.objects != null)
-			view.objects = assembly.objects;
-		if (assembly.interfaces != null)
-			view.interfaces = assembly.interfaces;
-		if (assembly.enums != null)
-			view.enums = assembly.enums;
-		if (assembly.staticFields != null)
-			view.staticFields = assembly.staticFields;
-		if (assembly.natives != null)
-			view.natives = assembly.natives;
-		if (assembly.cNatives != null)
-			view.cNatives = assembly.cNatives;
+		var entryPoint = context.entryPoint;
+		var view = new IrProgram(entryPoint == null ? "main" : entryPoint);
+		view.objects = assembly.objects;
+		view.interfaces = assembly.interfaces;
+		view.enums = assembly.enums;
+		view.staticFields = assembly.staticFields;
+		view.natives = assembly.natives;
+		view.cNatives = assembly.cNatives;
 		return new IrOptionalScalarFlow(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder,
 			context.stageMemos, view);
 	}
@@ -954,15 +928,14 @@ class IrPipeline {
 			objects = assembly.objects,
 			reflectable = assembly.reflectableObjects,
 			memos = context.stageMemos,
-			cache = memos != null && !memos.checks && natives != null
-				&& objects != null ? memos.objectReflectionCache : null;
-		if (cache != null && memos != null && natives != null && objects != null
+			cache = memos != null && !memos.checks ? memos.objectReflectionCache : null;
+		if (cache != null && memos != null
 			&& cache.rollbacks == memos.database.rollbacks
 			&& ProgramFacts.sameObservableFieldBits(cache.facts, generator.facts)
 			&& cache.tableDispatch == context.profile.nativeReflectionDispatch
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
 			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)
-			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectable ?? [])
+			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectable)
 			&& IrDeclarationEquality.sameNameSet(cache.reachedIn, assembly.reachedNatives)
 			&& cache.functionsIn.length == functions.length) {
 			var ok = true, dirty:Null<Array<Int>> = null;
@@ -1005,10 +978,10 @@ class IrPipeline {
 			}
 		}
 		var start = functions.length,
-			canCache = memos != null && !memos.checks && natives != null && objects != null,
-			nativesIn = canCache && natives != null ? natives.copy() : null,
-			objectsIn = canCache && objects != null ? objects.copy() : null,
-			reflectableIn = canCache ? (reflectable ?? []).copy() : null,
+			canCache = memos != null && !memos.checks,
+			nativesIn = canCache ? natives.copy() : null,
+			objectsIn = canCache ? objects.copy() : null,
+			reflectableIn = canCache ? reflectable.copy() : null,
 			functionsIn = canCache ? functions.copy() : null;
 		assembly.generatedStart = start;
 		assembly.natives = IrObjectReflection.generate(generator.facts, natives, objects,
@@ -1018,7 +991,7 @@ class IrPipeline {
 		freezeKept(functions, context);
 		var nativesOut = assembly.natives;
 		if (canCache && memos != null && nativesIn != null && objectsIn != null && reflectableIn != null
-			&& functionsIn != null && nativesOut != null) {
+			&& functionsIn != null) {
 			var sensitiveMethodNames:Map<String, Bool> = [];
 			for (object in objectsIn)
 				for (method in object.methods)
@@ -1143,7 +1116,7 @@ class IrPipeline {
 		return cast(pass, IrClosedEnumTagAbi).result();
 
 	static function valueArrayRewrite(program:IrProgram, context:IrPipelineContext):IrProgram {
-		var laneTarget = context.laneTarget;
+		var laneTarget = context.lanes();
 		IrValueArrayProgramRewrite.rewriteAll(program, laneTarget == IrValueLaneTarget.HashLink ? 64 : 32, laneTarget,
 			context.passScratch, context.stageMemos);
 		return program;

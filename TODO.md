@@ -315,6 +315,20 @@ Design debt and levers left once the peak work lands:
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.
+     - Done: `$scalar-closure`. Each helper `IrScalarClosures` makes declares
+       `ScalarClosure(type, role)`: the logical closure type and its role
+       (signature check, erase, restore, erased call, restored call; erase
+       and restore also of a nullable closure type). `--verify-ir` checks
+       each role's signature against the declaration (`AuditVerifierMain`
+       rejects the malformed ones). The receiver-query natives keep one
+       opaque name per closure type; HashLink lowering and the interpreter
+       recognize them by their runtime symbol
+       (`IrScalarClosures.RECEIVER_QUERY`), as the Wasm builders already
+       did. Nothing parses a `$scalar-closure:` name. IR body codec 9,
+       canonical IR 29, query store 35. Output is byte-identical. Left: the
+       restored call keeps its `IrScalarArguments.PREFIX` name, which belongs
+       to the scalar-arguments family; `$value-array`, `$lane-*`, `$hl`,
+       `$wasm`.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar
@@ -336,17 +350,17 @@ Design debt and levers left once the peak work lands:
   rebuilds (latency, memory) are not benchmarked.
 - **Null safety: maximum by default across Haxeon.**
   1. `"strict-threaded"` in `haxeon.toml`, `?.` safe navigation, `@:escaping`
-     closure checking, constructorless-class `warn` reporting, and per-package
-     `CompilerInputs.ownPaths` scoping are landed; `packages/platform`,
-     `packages/gpu`, `packages/audio`, and `packages/editor` are on
-     `nullSafety = "strict"`.
-  2. Roll out `nullSafety = "strict"` across the remaining packages
-     (`packages/ui` — ~280 findings, `animation`, `credentials`, `agentkit`),
-     check `stdlib/std/*`, and finish `@:nullSafety(Strict)` on the rest of
-     `compiler.ir` (`compiler.ir.pipeline` needs `IrAssembly`'s per-stage
-     tables made non-null per phase, `compiler.ir.gen` needs the SSA builder's
-     null sentinels and the frontend calls that return `Null` reworked, and
-     `IrLoopBounds` keeps state set by `reset()`).
+     closure checking, constructorless-class `warn` reporting, constructorless
+     `struct` init handling, and per-package `CompilerInputs.ownPaths` scoping
+     are landed; every package under `packages/*` (`platform`, `gpu`, `audio`,
+     `editor`, `ui`, `animation`, `credentials`, `agentkit`,
+     `agentkit-nativekit`, `nativekit`) is on `nullSafety = "strict"`.
+  2. Check all remaining `stdlib/std/*` modules under strict null safety and
+     finish `@:nullSafety(Strict)` on the rest of `compiler.ir`:
+     `compiler.ir.gen` (the SSA builder's null sentinels and the frontend calls
+     that return `Null`), `compiler.ir.model` and `compiler.ir.tools`; and
+     `IrVerifyStage.releaseThreadReader`, unchecked until `IrVerifier` types
+     `IrVerifyTable.threadReader` as `Null`.
   3. Once `packages/*` and `stdlib/` are clean, flip `PackageManifest`'s
      default `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as
      explicit opt-outs for legacy Haxe/Haxelib ports).

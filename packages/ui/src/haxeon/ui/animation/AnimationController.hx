@@ -36,7 +36,6 @@ class AnimationController implements Animation {
 	public function new(?scheduler:AnimationScheduler, ?onUpdate:Float->Void,
 			?onComplete:Void->Void) {
 		this.scheduler = scheduler;
-		animationToken = this;
 		registration = null;
 		this.onUpdate = onUpdate == null ? _ -> {} : onUpdate;
 		this.onComplete = onComplete == null ? () -> {} : onComplete;
@@ -46,6 +45,7 @@ class AnimationController implements Animation {
 		running = false;
 		tween = null;
 		elapsed = 0.0;
+		animationToken = this;
 	}
 
 	/** Moves the controller to `scheduler`, carrying a running tween over. */
@@ -243,10 +243,10 @@ class SpringController implements Animation {
 		this.mass = mass;
 		this.tolerance = tolerance;
 		this.scheduler = scheduler;
-		animationToken = this;
 		registration = null;
 		this.onUpdate = onUpdate == null ? _ -> {} : onUpdate;
 		hasUpdate = onUpdate != null;
+		animationToken = this;
 	}
 
 	/** Sets where the spring settles, starting it with `initialVelocity`. */

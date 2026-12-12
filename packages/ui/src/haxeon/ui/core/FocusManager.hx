@@ -23,13 +23,12 @@ class FocusManager {
 	 */
 	public var focusedId(default, null):Null<WidgetId>;
 
-	internal function new() {
-		root = null;
-		order = [];
-		eligible = new Map();
-		activeTrapId = null;
-		focusBeforeTrap = null;
-		focusedId = null;
+	internal function new() {root = null;
+	order = [];
+	eligible = new Map();
+	activeTrapId = null;
+	focusBeforeTrap = null;
+	focusedId = null;
 	}
 
 	/**
@@ -54,8 +53,8 @@ class FocusManager {
 		this.nodesById = nodesById;
 		collected = false;
 		var trap = topTrap(traps);
-		var nextTrapId = trap == null ? null : trap.id;
 		if (trap != null) {
+			var nextTrapId = trap.id;
 			if (activeTrapId == null || !activeTrapId.equals(nextTrapId)) {
 				var current = focusedId == null || root == null ? null : nodesById.get(focusedId.value);
 				// Replacing an unmounted trap must retain its original return target,

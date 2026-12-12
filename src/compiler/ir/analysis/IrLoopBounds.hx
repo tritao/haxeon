@@ -14,75 +14,57 @@ import compiler.ir.passes.scalars.IrScalarWordBits;
  * starts at zero or more, counts up by one and is tested against an array's length before every access is in range of that
  * array, while nothing in the loop can resize an array. Read from a body's rows and its graph (`IrBodyGraph`), which the
  * caller has made. The loops are found when a proof first needs them, and the tables are kept from one body to the next
- * (`reset`), so a backend asks of every access at little cost.
+ * (`IrLoopBoundsTables`), so a backend asks of every access at little cost.
  */
+@:nullSafety(Strict)
 class IrLoopBounds {
-	final pureCalls:Map<String, Bool>;
-	var body:IrBody;
-	var graph:IrBodyGraph;
-	var loops:IrLoopForest;
-	var loopsFound = false;
+	final tables:IrLoopBoundsTables;
+	final body:IrBody;
+	final graph:IrBodyGraph;
 
-	/** By row, the id of the block that links it, or -1, once `rowsFound` (`homeOf`). */
-	final rowBlocks:Array<Int> = [];
+	/** The body's loops, once a proof has asked for them (`forest`). */
+	var loops:Null<IrLoopForest> = null;
 
+	/** Whether `IrLoopBoundsTables.rowBlocks` holds this body's (`homeOf`). */
 	var rowsFound = false;
-
-	/** By loop, 1 when nothing in it may resize an array, 2 when something may, 0 until asked. */
-	final stableLoops:Array<Int> = [];
-
-	/** By value id, the `stamp` of the proof that has asked whether the value is nonnegative, so a cycle stops. */
-	final seenValues:Array<Int> = [];
-
-	/** By block id, the `stamp` of the walk that visited it (`unchangedSince`). */
-	final seenBlocks:Array<Int> = [];
-
-	final pending:Array<Int> = [];
-	var stamp = 0;
 
 	/** Where the induction variable `inductionStart` found starts: `startValue` plus `startOffset`. */
 	var startValue = IrValueId.of(-1);
 
 	var startOffset = 0;
 
-	public function new(pureCalls:Map<String, Bool>) {
-		this.pureCalls = pureCalls;
-	}
-
-	/** Starts reading `body`, whose graph `graph` is. */
-	public function reset(body:IrBody, graph:IrBodyGraph):IrLoopBounds {
+	/** Starts reading `body`, whose graph `graph` is, with the tables `tables` the previous body's proofs left. */
+	public function new(tables:IrLoopBoundsTables, body:IrBody, graph:IrBodyGraph) {
+		this.tables = tables;
 		this.body = body;
 		this.graph = graph;
-		loopsFound = false;
-		rowsFound = false;
-		return this;
 	}
 
 	/** The body's loops, found the first time they are asked for. */
 	function forest():IrLoopForest {
-		if (loopsFound)
-			return loops;
-		var known = new IrLoopForest(body, graph);
+		var known = loops;
+		if (known != null)
+			return known;
+		known = new IrLoopForest(body, graph);
 		loops = known;
-		loopsFound = true;
-		IrPassScratch.filledInts(stableLoops, known.count(), 0);
+		IrPassScratch.filledInts(tables.stableLoops, known.count(), 0);
 		return known;
 	}
 
 	/** The id of the block that links `row`, or -1; the blocks of every row are found the first time one is asked for. */
 	function homeOf(row:Int):Int {
 		if (!rowsFound) {
-			IrPassScratch.filledInts(rowBlocks, body.rowLimit(), -1);
+			IrPassScratch.filledInts(tables.rowBlocks, body.rowLimit(), -1);
 			for (block in 0...body.blockCount()) {
 				var id = body.blockId(block), at = body.firstRow(block);
 				while (at >= 0) {
-					rowBlocks[at] = id;
+					tables.rowBlocks[at] = id;
 					at = body.nextRow(at);
 				}
 			}
 			rowsFound = true;
 		}
-		return row >= 0 ? rowBlocks[row] : -1;
+		return row >= 0 ? tables.rowBlocks[row] : -1;
 	}
 
 	/** Whether `row` is one of the phis block `id` starts with. */
@@ -163,7 +145,7 @@ class IrLoopBounds {
 		while (loop >= 0) {
 			if (stable(loop) && inductionStart(index, loop)) {
 				var value = startValue, offset = startOffset;
-				stamp++;
+				tables.stamp++;
 				if (startsNonnegative(value, offset, loops.header(loop)) && guarded(array, index, accessBlock, loop))
 					return true;
 			}
@@ -198,6 +180,7 @@ class IrLoopBounds {
 	}
 
 	function guarded(array:IrValueId, index:IrValueId, accessBlock:Int, loop:Int):Bool {
+		var loops = forest();
 		for (id in graph.order)
 			if (loops.contains(loop, id)) {
 				var row = body.terminatorRow(graph.indexOf(id));
@@ -230,6 +213,7 @@ class IrLoopBounds {
 	 * `start - 1`, or at a constant, as a for-in over an array counts from -1).
 	 */
 	function inductionStart(index:IrValueId, loop:Int):Bool {
+		var loops = forest();
 		var phi = index, preincrement = false, row = body.definingRow(index);
 		if (row >= 0 && body.opcode(row) == IrOpcode.Add && one(body.operand(row, 1))) {
 			phi = body.operand(row, 0);
@@ -301,12 +285,12 @@ class IrLoopBounds {
 		var literal = integer(value, 0);
 		if (literal != null)
 			return literal >= 0;
-		var id:Int = value;
+		var id:Int = value, seenValues = tables.seenValues;
 		while (seenValues.length <= id)
 			seenValues.push(0);
-		if (seenValues[id] == stamp)
+		if (seenValues[id] == tables.stamp)
 			return false;
-		seenValues[id] = stamp;
+		seenValues[id] = tables.stamp;
 		// Nested i+1 is safe: its enclosing length guard proves i <= Int.MAX_VALUE-1.
 		var row = body.definingRow(value);
 		if (row >= 0 && body.opcode(row) == IrOpcode.Add && one(body.operand(row, 1)))
@@ -315,7 +299,7 @@ class IrLoopBounds {
 	}
 
 	function boundedIndex(value:IrValueId, atBlock:Int):Bool {
-		var loop = loops.loopOf(atBlock);
+		var loops = forest(), loop = loops.loopOf(atBlock);
 		while (loop >= 0) {
 			if (stable(loop) && inductionStart(value, loop)
 				&& startsNonnegative(startValue, startOffset, loops.header(loop))
@@ -328,6 +312,7 @@ class IrLoopBounds {
 
 	/** Whether a branch of `loop` that stays in it only while `value` is below some array's length dominates `atBlock`. */
 	function testedAgainstLength(value:IrValueId, atBlock:Int, loop:Int):Bool {
+		var loops = forest();
 		for (id in graph.order)
 			if (loops.contains(loop, id)) {
 				var row = body.terminatorRow(graph.indexOf(id));
@@ -347,12 +332,14 @@ class IrLoopBounds {
 	}
 
 	function stable(loop:Int):Bool {
+		var stableLoops = tables.stableLoops;
 		if (stableLoops[loop] == 0)
 			stableLoops[loop] = resizesNothing(loop) ? 1 : 2;
 		return stableLoops[loop] == 1;
 	}
 
 	function resizesNothing(loop:Int):Bool {
+		var loops = forest();
 		for (id in graph.order)
 			if (loops.contains(loop, id)) {
 				var row = body.firstRow(graph.indexOf(id));
@@ -370,7 +357,8 @@ class IrLoopBounds {
 		var definition = body.definingRow(length), home = homeOf(definition);
 		if (home < 0 || !graph.dominates(home, guardBlock))
 			return false;
-		stamp++;
+		tables.stamp++;
+		var stamp = tables.stamp, pending = tables.pending, seenBlocks = tables.seenBlocks;
 		pending.truncate(0);
 		pending.push(guardBlock);
 		while (true) {
@@ -448,7 +436,7 @@ class IrLoopBounds {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
-					|| pureCalls.exists(sym.name) || readsValueArray(sym.name);
+					|| tables.pureCalls.exists(sym.name) || readsValueArray(sym.name);
 			default: false;
 		};
 
@@ -457,4 +445,35 @@ class IrLoopBounds {
 			case I32: true;
 			default: false;
 		};
+}
+
+/**
+ * What the loop proofs (`IrLoopBounds`) of one body after another share: the native calls that resize no array, and tables each
+ * body's proofs fill again, kept so a backend that reads every function allocates them once.
+ */
+@:nullSafety(Strict)
+class IrLoopBoundsTables {
+	/** The calls of natives that resize no array (`IrLoopBounds.pureNativeCalls`). */
+	public final pureCalls:Map<String, Bool>;
+
+	/** By row, the id of the block that links it, or -1 (`IrLoopBounds.homeOf`). */
+	public final rowBlocks:Array<Int> = [];
+
+	/** By loop, 1 when nothing in it may resize an array, 2 when something may, 0 until asked. */
+	public final stableLoops:Array<Int> = [];
+
+	/** By value id, the `stamp` of the proof that has asked whether the value is nonnegative, so a cycle stops. */
+	public final seenValues:Array<Int> = [];
+
+	/** By block id, the `stamp` of the walk that visited it (`IrLoopBounds.unchangedSince`). */
+	public final seenBlocks:Array<Int> = [];
+
+	public final pending:Array<Int> = [];
+
+	/** Counts the proofs and walks of every body, so a mark one left in `seenValues` or `seenBlocks` is never current again. */
+	public var stamp = 0;
+
+	public function new(pureCalls:Map<String, Bool>) {
+		this.pureCalls = pureCalls;
+	}
 }

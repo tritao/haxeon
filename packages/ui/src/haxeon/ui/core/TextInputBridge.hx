@@ -173,6 +173,8 @@ class TextInputBridge implements Disposable {
 			|| last.compositionEnd != compositionEnd || last.inputType != inputType
 			|| last.flags.rawValue != flags.rawValue || (cast last.action:Int) != action || last.cursorX != cursorX
 			|| last.cursorY != cursorY || last.cursorWidth != cursorWidth || last.cursorHeight != cursorHeight;
+		var activeSurface = surface;
+		if (activeSurface == null) return;
 		if (stateChanged) {
 			var state = new TextInputState(window.text, documentLength, selectionStart, selectionEnd) {
 				textStart = window.start,
@@ -186,13 +188,13 @@ class TextInputBridge implements Disposable {
 				cursorWidth = cursorWidth,
 				cursorHeight = cursorHeight
 			};
-			var result = TextInput.updateResult(surface, state);
+			var result = TextInput.updateResult(activeSurface, state);
 			if (!checkPlatformResult(result, "text-input update")) return;
 			published = state;
 		}
 		if (!stateChanged && publishedGeometry && matchesRects(selectionRects, publishedSelection)
 			&& matchesRects(compositionRects, publishedComposition)) return;
-		var result = TextInput.updateGeometryResult(surface, selectionStart, selectionEnd,
+		var result = TextInput.updateGeometryResult(activeSurface, selectionStart, selectionEnd,
 			compositionStart, compositionEnd, encodeRangeRects(selectionRects),
 			encodeRangeRects(compositionRects));
 		if (checkPlatformResult(result, "text-input geometry update")) {
@@ -224,9 +226,11 @@ class TextInputBridge implements Disposable {
 	}
 
 	function activatePlatform():Void {
-		if (platformActive || (platformChecked && !platformSupported) || surface == null || surface.isDisposed())
+		var activeSurface = surface;
+		if (platformActive || (platformChecked && !platformSupported) || activeSurface == null
+			|| activeSurface.isDisposed())
 			return;
-		if (checkPlatformResult(TextInput.setActiveResult(surface, true),
+		if (checkPlatformResult(TextInput.setActiveResult(activeSurface, true),
 			"text-input activation"))
 			platformActive = true;
 	}
@@ -236,8 +240,9 @@ class TextInputBridge implements Disposable {
 		publishedGeometry = false;
 		publishedSelection.truncate(0);
 		publishedComposition.truncate(0);
-		if (platformActive && platformSupported && surface != null && !surface.isDisposed())
-			checkPlatformResult(TextInput.setActiveResult(surface, false),
+		var activeSurface = surface;
+		if (platformActive && platformSupported && activeSurface != null && !activeSurface.isDisposed())
+			checkPlatformResult(TextInput.setActiveResult(activeSurface, false),
 				"text-input deactivation");
 		platformActive = false;
 	}
@@ -263,7 +268,8 @@ class TextInputBridge implements Disposable {
 
 	// Keep values rather than caller-owned rectangles, which may change in place.
 	static function matchesRects(rects:Null<Array<TextRangeRect>>, values:Array<Float>):Bool {
-		var count = rects == null ? 0 : rects.length;
+		if (rects == null) return values.length == 0;
+		var count = rects.length;
 		if (values.length != count * 7) return false;
 		for (index in 0...count) {
 			var rect = rects[index];
@@ -276,7 +282,11 @@ class TextInputBridge implements Disposable {
 	}
 
 	static function rememberRects(rects:Null<Array<TextRangeRect>>, values:Array<Float>):Void {
-		var count = rects == null ? 0 : rects.length;
+		if (rects == null) {
+			values.truncate(0);
+			return;
+		}
+		var count = rects.length;
 		values.resize(count * 7);
 		for (index in 0...count) {
 			var rect = rects[index];

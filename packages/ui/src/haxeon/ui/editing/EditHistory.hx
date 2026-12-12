@@ -303,8 +303,8 @@ class EditOperation {
 	public final label:String;
 	/** Session operations remain undoable without changing the document savepoint. */
 	public final affectsPersistence:Bool;
-	@:allow(haxeon.ui.editing.EditHistory) var beforePersistentToken:Int;
-	@:allow(haxeon.ui.editing.EditHistory) var afterPersistentToken:Int;
+	@:allow(haxeon.ui.editing.EditHistory) var beforePersistentToken:Int = 0;
+	@:allow(haxeon.ui.editing.EditHistory) var afterPersistentToken:Int = 0;
 	/** Merges this operation into the previous one when both have the same key, so a run of edits undoes as one step. */
 	public final coalesceKey:Null<String>;
 	/** Approximate bytes retained by this operation and its captured undo data. */

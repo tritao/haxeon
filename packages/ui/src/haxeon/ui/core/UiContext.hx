@@ -193,7 +193,11 @@ class UiContext implements Disposable {
 	 */
 	public function new(?session:LayoutSession, ?fonts:FontCollection, ?theme:Theme) {
 		this.session = session == null ? LayoutSession.create() : session;
-		submittingRoot = () -> submittingView;
+		submittingRoot = () -> {
+			var view = submittingView;
+			if (view == null) throw "No active view is being submitted";
+			return view;
+		};
 		stateStore = new StateStore();
 		clipboard = new ClipboardService();
 		textInput = new TextInputBridge();
@@ -661,8 +665,9 @@ class UiContext implements Disposable {
 		var viewStartedAt = PlatformClock.now();
 		var view = patchOnly ? null : buildContext.trackReads(build);
 		var viewBuiltAt = PlatformClock.now();
-		var next = patchOnly ? (root == null
-			? null : buildContext.currentRoot(root))
+		var existingRoot = root;
+		var next = patchOnly ? (existingRoot == null
+			? null : buildContext.currentRoot(existingRoot))
 			: buildContext.trackReads(() -> buildContext.withScope(new haxeon.ui.core.Key("root"),
 			() -> view == null ? null : view.build(buildContext).node()));
 		if (!patchOnly) buildContext.captureRootDependencies();
@@ -878,7 +883,7 @@ class UiContext implements Disposable {
 		frameNumber++;
 		var submitEndedAt = PlatformClock.now();
 		pendingReusedMetrics = false;
-		lastFrameMetrics = new UiFrameMetrics(frameNumber,
+		var metrics = new UiFrameMetrics(frameNumber,
 			nodeCount,
 			buildContext.styleResolver.resolutions - styleResolutionsBefore,
 			buildContext.styleResolver.cacheHits - styleCacheHitsBefore,
@@ -899,10 +904,11 @@ class UiContext implements Disposable {
 			resolvedGeometryChangedNodes,
 			resolvedGeometryReusedNodes,
 			buildFeedbackPass + 1, frameLayoutSolves);
-		lastFrameMetrics.setLayoutWork(frameNodesLaidOut);
-		if (projection != null) lastFrameMetrics.setAccessibilityWork(projection.changedCount(),
+		lastFrameMetrics = metrics;
+		metrics.setLayoutWork(frameNodesLaidOut);
+		if (projection != null) metrics.setAccessibilityWork(projection.changedCount(),
 			projection.removed.length);
-		lastFrameMetrics.setSubmitPhases(viewBuiltAt - viewStartedAt,
+		metrics.setSubmitPhases(viewBuiltAt - viewStartedAt,
 			nativeLayoutStartedAt - viewBuiltAt,
 			nativeLayoutEndedAt - nativeLayoutStartedAt,
 			submitEndedAt - nativeLayoutEndedAt);
@@ -975,7 +981,9 @@ class UiContext implements Disposable {
 	/** Seals the retained UI over earlier work in the same surface frame. */
 	public function frameStep(renderer:Renderer, acquired:haxeon.platform.SurfaceFrame,
 			frame:FrameInfo):haxeon.platform.SurfaceFrameStep {
-		return prepareRender(renderer, null, acquired, frame);
+		var step = prepareRender(renderer, null, acquired, frame);
+		if (step == null) throw "Surface frame step unavailable";
+		return step;
 	}
 
 	function prepareRender(renderer:Renderer, surface:Null<Surface>, acquired:Null<haxeon.platform.SurfaceFrame>,
@@ -995,9 +1003,10 @@ class UiContext implements Disposable {
 		diagnosticStage = 24;
 		var nativeRenderStartedAt = PlatformClock.now();
 		var step = null;
-		if (acquired == null)
+		if (acquired == null) {
+			if (surface == null) throw "Render surface is required";
 			session.render(renderer, surface, frame);
-		else
+		} else
 			step = session.frameStep(renderer, acquired, frame);
 		var renderMetrics = lastFrameMetrics;
 		if (pendingReusedMetrics || renderMetrics != null) {
@@ -1067,7 +1076,8 @@ class UiContext implements Disposable {
 	public function keyboardFocusTarget():Null<WidgetId> {
 		var active = focus.focusedId;
 		if (active != null) return active;
-		var suspended = focus.eligibleNode(focusBeforeWindowBlur);
+		var suspendedId = focusBeforeWindowBlur;
+		var suspended = suspendedId == null ? null : focus.eligibleNode(suspendedId);
 		return suspended == null ? null : suspended.id;
 	}
 
@@ -1079,9 +1089,10 @@ class UiContext implements Disposable {
 			selectionEnd:Int,
 			granularity:Int):Bool {
 		ensureLive();
-		if (root == null || id <= 0) return false;
+		var currentRoot = root;
+		if (currentRoot == null || id <= 0) return false;
 		var widgetId = new WidgetId(id);
-		var node = root.find(widgetId);
+		var node = currentRoot.find(widgetId);
 		if (node == null || node.semantics == null || !node.isDrawn()) return false;
 		var semantics:Semantics = cast node.semantics;
 		var request = AccessibilityRequest.create(action, value, selectionStart, selectionEnd, granularity);
@@ -1416,8 +1427,9 @@ class UiContext implements Disposable {
 		node.setStyleIdentity(new StyleIdentity("devtools-overlay", null, null));
 		node.hitTestSelf = false;
 		node.onPaint((canvas, geometry) -> {
-			if (inspectionHighlight <= 0 || root == null) return;
-			var inspected = root.find(new WidgetId(inspectionHighlight));
+			var currentRoot = root;
+			if (inspectionHighlight <= 0 || currentRoot == null) return;
+			var inspected = currentRoot.find(new WidgetId(inspectionHighlight));
 			if (inspected == null || !inspected.isDrawn()) return;
 			var bounds = (cast inspected.resolved:ResolvedLayoutItem).clippedViewportBounds();
 			var x = bounds.x - geometry.x, y = bounds.y - geometry.y;
@@ -1448,7 +1460,9 @@ class UiContext implements Disposable {
 	public function inspectNode(id:WidgetId, styleDetails:Bool = false):Null<UiNodeSnapshot> {
 		ensureLive();
 		var node = submitted.nodesById.get(id.value);
-		return node == null || root == null ? null : UiInspector.nodeSnapshot(root, node, focus.focusedId,
+		var currentRoot = root;
+		return node == null || currentRoot == null ? null : UiInspector.nodeSnapshot(currentRoot, node,
+			focus.focusedId,
 			events.hoveredId(), events.pressedId(), styleDetails);
 	}
 
@@ -1635,7 +1649,7 @@ class UiContext implements Disposable {
 	}
 
 	function dispatchFocusChange(previous:Null<WidgetId>, next:Null<WidgetId>):Void {
-		if (previous == null ? next == null : previous.equals(next)) return;
+		if (previous == null ? next == null : (next != null && previous.equals(next))) return;
 		if (previous != null) events.focusEvent(previous, UiEventKind.Blur);
 		if (next != null) events.focusEvent(next, UiEventKind.Focus);
 		if (onAnimationFrameRequested != null) onAnimationFrameRequested();

@@ -1,5 +1,6 @@
 import compiler.Frontend;
 import compiler.ir.analysis.IrLoopBounds;
+import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.model.Ir;
@@ -23,7 +24,7 @@ class LoopBoundsMain {
 			throw "missing function " + name;
 		var before = IrBodyCodec.encode(found),
 			body = found.body,
-			proof = new IrLoopBounds(IrLoopBounds.pureNativeCalls(program.natives)).reset(body,
+			proof = new IrLoopBounds(new IrLoopBoundsTables(IrLoopBounds.pureNativeCalls(program.natives)), body,
 				new IrBodyGraph().reset(body)),
 			result = 0;
 		for (block in 0...body.blockCount())

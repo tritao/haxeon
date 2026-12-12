@@ -9,6 +9,7 @@ import compiler.ir.model.IrBuilder;
  * installs (`hl_throw_error`); Wasm calls `RuntimeError.raise`, or traps in a module that cannot throw; the interpreter throws.
  * The kinds are `RuntimeErrorKind`'s indices, shared with the fork's `HL_ERROR_*` and `WasmRuntimeFailure.kind()`.
  */
+@:nullSafety(Strict)
 class IrRuntimeFailure {
 	public static inline final NAME = "__runtime_fail";
 

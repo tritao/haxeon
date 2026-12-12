@@ -56,12 +56,10 @@ class IrObjectReflection {
 	 * (linear Wasm), which costs the same however many layouts the program has. Each helper is made through `helpers`
 	 * (`IrDerivedHelpers`), which a session gives so a helper whose declarations are unchanged is last build's.
 	 */
-	public static function generate(facts:ProgramFacts, natives:Null<Array<IrNative>>, objects:Null<Array<IrObject>>,
-			reflectable:Null<Array<String>>,
-			functions:Array<IrFunction>, tableDispatch:Bool = false, ?reached:Map<String, Bool>,
-			checking:Bool = false, ?helpers:IrDerivedHelpers):Null<Array<IrNative>> {
-		if (natives == null)
-			return null;
+	public static function generate(facts:ProgramFacts, natives:Array<IrNative>, objects:Array<IrObject>,
+			reflectable:Array<String>, functions:Array<IrFunction>, tableDispatch:Bool = false,
+			?reached:Map<String, Bool>,
+			checking:Bool = false, ?helpers:IrDerivedHelpers):Array<IrNative> {
 		var derived = helpers ?? new IrDerivedHelpers(STAGE),
 			nativesByName:Map<String, IrNative> = [for (native in natives) native.name => native],
 			layoutsByName:Map<String, ReflectedLayout> = [],
@@ -78,7 +76,7 @@ class IrObjectReflection {
 				used == null ? "" : [for (layout in used) layout.name].join("\n");
 		};
 		var symbols = helperSymbols();
-		var objectTable:Map<String, IrObject> = objects == null ? [] : [for (object in objects) object.name => object];
+		var objectTable:Map<String, IrObject> = [for (object in objects) object.name => object];
 		// When the compile checks its reuse (`checking`): the helpers generated for one native call exactly what its layouts need,
 		// and the walk was told at least that.
 		function verify(native:IrNative, used:Array<ReflectedLayout>, start:Int):Void
@@ -99,10 +97,9 @@ class IrObjectReflection {
 				case "__reflect_field", "__reflect_set_field", "__reflect_field_count", "__reflect_field_name": true;
 				default: false;
 			};
-			if (isHashLinkReflection(native.symbol) && objects != null && hasSpecialFields(objects, projectValues)) {
+			if (isHashLinkReflection(native.symbol) && hasSpecialFields(objects, projectValues)) {
 				if (layouts == null)
-					layouts = layoutsOf(facts, objects, reflectable == null ? [] : reflectable, functions,
-						layoutsByName);
+					layouts = layoutsOf(facts, objects, reflectable, functions, layoutsByName);
 				var affected = affectedLayouts(layouts, objects, projectValues);
 				if (affected.length > 0) {
 					var fallback = OPTIONAL_PREFIX + native.name;
@@ -124,8 +121,7 @@ class IrObjectReflection {
 				continue;
 			}
 			if (layouts == null)
-				layouts = layoutsOf(facts, objects == null ? [] : objects, reflectable == null ? [] : reflectable,
-					functions, layoutsByName);
+				layouts = layoutsOf(facts, objects, reflectable, functions, layoutsByName);
 			dispatched.set(native.name, layouts);
 			// Copying allocates a value of the matching layout, so it keeps the per-layout dispatcher instead of joining the table.
 			if (tableDispatch && native.symbol != "__reflect_object_copy") {

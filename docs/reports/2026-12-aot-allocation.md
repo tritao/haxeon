@@ -58,3 +58,63 @@ pairs, the median rose from 383.0 to 388.5 ms. A separate 13-pair control using 
 configurations measured 398.7 ms with `HL_GC_THREADS=4` and 422.6 ms with automatic selection under
 higher load (18 on 16 CPUs). The size of this cost remains uncertain. The single-CPU policy favors the
 larger measured savings on binarytrees.
+
+## Keeping the common allocation path short
+
+The [first hosted comparison](https://github.com/tritao/haxeon/actions/runs/48985531101)
+on AMD EPYC 7763 put AOT behind JIT on binarytrees and merkletrees. The ordering depended on the host.
+On a local Intel Core Ultra 9 285H, AOT was already ahead. The local GC timeline showed 168 ms
+of pauses for AOT versus 172 ms for JIT on binarytrees and 18 versus 23 ms on merkletrees.
+These local measurements cannot establish where the AMD runner spent its extra time.
+
+Local cycle samples concentrated in the fixed-size allocator. GCC 13.3 emitted a shared helper
+for the two allocation sites in the recursive tree builder. Its successful path jumped around a
+fallback call and back to the return sequence. It also reloaded the descriptor's type after the
+payload clear. The C compiler has to allow for the clear aliasing the descriptor.
+
+HashLink `79629642` saves the type when checking the descriptor and marks fallback branches
+unlikely. GCC can then keep the type in a register and let successful allocations fall through
+to the return. The guard list, live reads, initialization rules and collector policies stay the same.
+Nine alternating local pairs reduced median user cycles by 2.3% on binarytrees and 0.9% on
+merkletrees with GCC. Clang 18 changed by less than 0.5% in seven pairs.
+
+### Why leave inlining to the C compiler
+
+[Forcing inlining](https://github.com/tritao/haxeon/actions/runs/48987391015) in addition to
+the layout change reduced local instruction counts but increased AOT elapsed time by 3.3% and
+1.4% respectively on EPYC 7763. The code size cost was substantial. For a stress test we generated
+the Haxeon compiler with the optional `--inline-allocation` flag. We sampled 20 generated C files
+with 2,412 allocation sites, including four files with over 500 sites each. GCC 13.3 at `-O2`
+produced the following total text sizes as reported by GNU `size`.
+
+| Variant | Text bytes |
+|---|---:|
+| Original | 854,621 |
+| Forced inline with layout change | 1,995,080 |
+| Layout change alone | 853,229 |
+
+This sample deliberately overrepresents large numbers of allocation sites. It measures the risk
+of duplication in generated modules. The normal compiler build leaves this flag off.
+
+### Same-runner comparisons
+
+Each job compared `0228eaedf` (HashLink `a7f48c3f`) with `175c89d53` (HashLink `79629642`).
+The VM pin was the only change. The runtime workflow used GCC 13.3, size 0, one warmup and 15
+timed runs per target in rotating order on one CPU. Times are medians in milliseconds.
+Compare the two AOT columns within each row because hosted runner hardware varies.
+
+| Runner | Problem | Original AOT | Revised AOT | Change | Revised JIT |
+|---|---|---:|---:|---:|---:|
+| [Xeon 6975P-C](https://github.com/tritao/haxeon/actions/runs/48987625284) | binarytrees | 663.43 | 615.10 | −7.3% | 637.68 |
+| Xeon 6975P-C | merkletrees | 182.62 | 173.78 | −4.8% | 179.14 |
+| [Xeon 6975P-C repeat](https://github.com/tritao/haxeon/actions/runs/48988615046) | binarytrees | 628.11 | 578.93 | −7.8% | 605.06 |
+| Xeon 6975P-C repeat | merkletrees | 173.62 | 163.31 | −5.9% | 168.12 |
+
+AOT finished ahead of JIT on both trees in both jobs. AOT LRU took about 0.5% longer
+in each job. The other three AOT medians moved by at most 0.2%. Both jobs used the same
+CPU model, so whether this change closes the original EPYC gap remains open.
+
+All 42 configurations in each job produced matching output per problem. Local validation
+covered the native allocation path tests, five sanitized AOT programs and 16 additional runs
+of the shared graph and inline allocation tests with one and four workers. These exercised
+stress collections, young and concurrent verification, and the disabled fast allocator.

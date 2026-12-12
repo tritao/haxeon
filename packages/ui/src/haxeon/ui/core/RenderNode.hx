@@ -90,10 +90,10 @@ class RenderNode {
 	public var focusTrap:Bool;
 
 	/** Whether the node's own bounds take pointer input, when `hitTestBehavior` is `Auto`; true by default. */
-	public var hitTestSelf(default, set):Bool;
+	public var hitTestSelf(default, set):Bool = true;
 
 	/** Whether the node, its children, both or neither take pointer input. */
-	public var hitTestBehavior(default, set):HitTestBehavior;
+	public var hitTestBehavior(default, set):HitTestBehavior = HitTestBehavior.Auto;
 	/** Controls GPU raster reuse for this node's custom paint. */
 	public var cachePolicy:CachePolicy;
 
@@ -101,7 +101,7 @@ class RenderNode {
 	public var enabled:Bool;
 	/** Generic pseudo-state flags maintained by the routed interaction system. */
 	/** Interaction state (hover, press, focus) the widget saw when it built this node. */
-	public var states(default, set):StyleState;
+	public var states(default, set):StyleState = StyleState.empty();
 	/**
 	 * Whether a widget recorded interaction state on this node: only then does its paint key take its hover, which custom
 	 * paint reads as it paints.
@@ -201,11 +201,8 @@ class RenderNode {
 		parent = null;
 		focusable = false;
 		focusTrap = false;
-		hitTestBehavior = HitTestBehavior.Auto;
-		hitTestSelf = true;
 		cachePolicy = CachePolicy.None;
 		enabled = true;
-		states = StyleState.empty();
 		recordsInteraction = false;
 		styleType = null;
 		styleKey = null;
@@ -219,10 +216,7 @@ class RenderNode {
 		windowDecoration = null;
 		windowDecorationCursor = null;
 		semantics = null;
-		contentRevision = 1;
 		paintRevision = 1;
-		geometryRevision = 1;
-		compositeRevision = 1;
 		invalidationFlags = UiDirtyFlag.NeedsBuild
 			| UiDirtyFlag.NeedsStyle | UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
 			| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
@@ -233,6 +227,9 @@ class RenderNode {
 		paintHandlers = null;
 		paintCacheKeys = null;
 		decorations = null;
+		contentRevision = 1;
+		geometryRevision = 1;
+		compositeRevision = 1;
 		decorationCacheKeys = null;
 	}
 
@@ -576,12 +573,16 @@ class RenderNode {
 		if (layout.visualKind != LayoutVisualKind.Custom) throw "Custom paint handlers require a Custom render node";
 		if (handler == null) throw "Render paint handlers cannot be null";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Render paint cache keys cannot be empty";
-		if (paintHandlers == null) {
-			paintHandlers = [];
-			paintCacheKeys = [];
+		var handlersList = paintHandlers;
+		var keysList = paintCacheKeys;
+		if (handlersList == null || keysList == null) {
+			handlersList = [];
+			keysList = [];
+			paintHandlers = handlersList;
+			paintCacheKeys = keysList;
 		}
-		paintHandlers.push(handler);
-		paintCacheKeys.push(cacheKey);
+		handlersList.push(handler);
+		keysList.push(cacheKey);
 		paintKeyResolved = false;
 		return this;
 	}
@@ -595,12 +596,16 @@ class RenderNode {
 		if (layout.visualKind != LayoutVisualKind.Custom) throw "Render decorations require a Custom render node";
 		if (decoration == null) throw "Render decorations cannot be null";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Render decoration cache keys cannot be empty";
-		if (decorations == null) {
-			decorations = [];
-			decorationCacheKeys = [];
+		var decoList = decorations;
+		var keysList = decorationCacheKeys;
+		if (decoList == null || keysList == null) {
+			decoList = [];
+			keysList = [];
+			decorations = decoList;
+			decorationCacheKeys = keysList;
 		}
-		decorations.push(decoration);
-		decorationCacheKeys.push(cacheKey);
+		decoList.push(decoration);
+		keysList.push(cacheKey);
 		paintKeyResolved = false;
 		return this;
 	}
@@ -730,31 +735,34 @@ class RenderNode {
 	}
 
 	@:allow(haxeon.ui.core.CustomPaintCache) function paintContent(canvas:Canvas):Bool {
-		if (!isDrawn() || !hasPaintHandler()) return false;
+		var item = resolved;
+		if (item == null || !isDrawn() || !hasPaintHandler()) return false;
 		var started = RenderCost.time(), encodedBefore = RenderCost.encode;
 		var style = computedStyle;
 		var styleDecorations = style == null ? null : style.getDecorationsReadOnly();
-		if (styleDecorations != null) for (decoration in styleDecorations.decorations) decoration.paint(canvas,
-			resolved,
+		if (style != null
+			&& styleDecorations != null) for (decoration in styleDecorations.decorations) decoration.paint(canvas,
+			item,
 			style);
-		if (hasStyleBorder()) {
-			var computed:ComputedStyle = cast style;
-			BorderDecoration.paintBorder(canvas, resolved, computed, computed.getColor(StyleProperty.BorderColor),
-				computed.getNumber(StyleProperty.BorderWidth));
+		if (hasStyleBorder() && style != null) {
+			BorderDecoration.paintBorder(canvas, item, style, style.getColor(StyleProperty.BorderColor),
+				style.getNumber(StyleProperty.BorderWidth));
 		}
-		if (decorations != null && decorations.length > 0) {
+		var decoList = decorations;
+		if (decoList != null && decoList.length > 0) {
 			var decorationStyle = style == null ? ComputedStyle.empty() : style;
-			for (decoration in decorations) decoration.paint(canvas, resolved, decorationStyle);
+			for (decoration in decoList) decoration.paint(canvas, item, decorationStyle);
 		}
-		if (paintHandlers != null) for (handler in paintHandlers) handler(canvas, resolved);
+		var handlersList = paintHandlers;
+		if (handlersList != null) for (handler in handlersList) handler(canvas, item);
 		if (RenderCost.enabled) RenderCost.callbacks += PlatformClock.now() - started
 			- (RenderCost.encode - encodedBefore);
 		return true;
 	}
 
 	@:allow(haxeon.ui.core.CustomPaintCache) function hasCompositePaint():Bool {
-		if (computedStyle == null || !isDrawn() || !hasPaintHandler()) return false;
 		var style = computedStyle;
+		if (style == null || !isDrawn() || !hasPaintHandler()) return false;
 		var opacity = style.getNumber(StyleProperty.Opacity);
 		var effects = style.getEffectsReadOnly(StyleProperty.Effects);
 		var hasEffects = effects != null && effects.effects.length > 0;
@@ -766,7 +774,8 @@ class RenderNode {
 
 	/** Emits only the framework-owned layer metadata; it has no draw commands. */
 	@:allow(haxeon.ui.core.CustomPaintCache) function paintComposite(canvas:Canvas):Bool {
-		if (!hasCompositePaint()) return false;
+		var item = resolved;
+		if (item == null || !hasCompositePaint()) return false;
 		var style = computedStyle == null ? ComputedStyle.empty() : computedStyle;
 		var opacity = style.getNumber(StyleProperty.Opacity);
 		var effects = style.getEffects(StyleProperty.Effects);
@@ -776,7 +785,7 @@ class RenderNode {
 		var mask = style.getMask();
 		canvas.beginLayer(opacity,
 			CompositeMode.SourceOver,
-			resolved.localBounds(),
+			item.localBounds(),
 			hasEffects ? effects : null,
 			mask,
 			hasBackdropEffects ? backdropEffects : null);
@@ -785,7 +794,8 @@ class RenderNode {
 	}
 
 	@:allow(haxeon.ui.core.UiContext) function paint(canvas:Canvas):Bool {
-		if (!hasPaintHandler() || !isDrawn()) return false;
+		var item = resolved;
+		if (item == null || !hasPaintHandler() || !isDrawn()) return false;
 		if (hasCompositePaint()) {
 			var content:Canvas->Void = (target:Canvas) -> {
 				paintContent(target);
@@ -797,7 +807,7 @@ class RenderNode {
 			canvas.withLayer(style.getNumber(StyleProperty.Opacity),
 				content,
 				CompositeMode.SourceOver,
-				resolved.bounds(),
+				item.bounds(),
 				effects != null && effects.effects.length > 0 ? effects : null,
 				mask,
 				backdropEffects != null && backdropEffects.effects.length > 0 ? backdropEffects : null);

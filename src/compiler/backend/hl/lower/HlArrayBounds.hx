@@ -1,6 +1,7 @@
 package compiler.backend.hl.lower;
 
 import compiler.ir.analysis.IrLoopBounds;
+import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrValueId;
@@ -12,8 +13,11 @@ import compiler.ir.model.IrValueId;
  * lowered: `startFunction` and `startBlock` empty it.
  */
 class HlArrayBounds {
-	/** The loops' proofs of the function being lowered. */
-	final loops:IrLoopBounds;
+	/** What the loops' proofs of one function after another share. */
+	final loopTables:IrLoopBoundsTables;
+
+	/** The loops' proofs of the function being lowered, from `startFunction`. */
+	var loops:Null<IrLoopBounds> = null;
 
 	/** The block's pairs, numbered in the order first met; chained by array value from `heads`. */
 	final pairIndices:Array<Int> = [];
@@ -31,13 +35,19 @@ class HlArrayBounds {
 	var proofs = 0;
 
 	/** Bounds for a program whose calls of `pureCalls` resize no array (`IrLoopBounds.pureNativeCalls`). */
-	public function new(pureCalls:Map<String, Bool>) {
-		loops = new IrLoopBounds(pureCalls);
+	public function new(pureCalls:Map<String, Bool>) {loopTables = new IrLoopBoundsTables(pureCalls);
 	}
 
 	/** Starts the function `body`, whose graph `graph` is: the loops' proofs of the previous one are dropped. */
 	public function startFunction(body:IrBody, graph:IrBodyGraph):Void
-		loops.reset(body, graph);
+		loops = new IrLoopBounds(loopTables, body, graph);
+
+	function functionLoops():IrLoopBounds {
+		var started = loops;
+		if (started == null)
+			throw new compiler.core.InternalError("Array bounds are asked of no function: startFunction comes first");
+		return started;
+	}
 
 	/** Starts a block: nothing is proved in it yet. */
 	public function startBlock():Void {
@@ -55,7 +65,7 @@ class HlArrayBounds {
 
 	/** Steps past row `row`: one that may run code or shrink an array forgets every proof (`IrLoopBounds.keepsArrays`). */
 	public function step(row:Int):Void
-		if (!loops.keepsArrays(row))
+		if (!functionLoops().keepsArrays(row))
 			proofs++;
 
 	/** Whether a check since the last row that may shrink `array` proved `index` in range of it. */
@@ -91,7 +101,7 @@ class HlArrayBounds {
 
 	/** Whether the loops around block `blockId` prove `index` in range of `array`. */
 	public function provenByLoop(array:IrValueId, index:IrValueId, blockId:Int):Bool
-		return loops.proven(array, index, blockId);
+		return functionLoops().proven(array, index, blockId);
 
 	function find(array:IrValueId, index:IrValueId):Int {
 		var id:Int = array;

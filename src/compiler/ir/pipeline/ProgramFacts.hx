@@ -16,6 +16,7 @@ import compiler.types.TypedAst.TypedProgram;
  * once built; `difference` compares two by their parts, and `inputState` renders all of it as one text, which `--check-reuse` holds
  * the comparison to.
  */
+@:nullSafety(Strict)
 class ProgramFacts {
 	public var enumConstructorCounts:Map<String, Int> = [];
 	public var enumEquatableTypes:Map<String, Bool> = [];
@@ -434,7 +435,9 @@ class ProgramFacts {
 		return type.match(TVoid);
 
 	/** `enumVoidPayloads` of one enum as text: per constructor, a 1 for each `Void` payload and a 0 for each other. */
-	static function voidPayloadsText(constructors:Array<Array<Bool>>):String {
+	static function voidPayloadsText(constructors:Null<Array<Array<Bool>>>):String {
+		if (constructors == null)
+			throw new InternalError("Missing enum payload fact while computing pipeline inputs");
 		var parts:Array<String> = [];
 		for (payloads in constructors)
 			parts.push([for (unit in payloads) unit ? "1" : "0"].join(""));
@@ -480,13 +483,14 @@ class ProgramFacts {
 		var base = classDecl.base;
 		if (base != null)
 			classBases.set(name, base);
-		if (base != null && equatableTypes.exists(base) || Lambda.exists(classDecl.interfaces,
-			interfaceName -> extendsInterface(interfaceName, false, []))) {
+		var equatableBase = base != null && equatableTypes.exists(base);
+		if (equatableBase
+			|| Lambda.exists(classDecl.interfaces, interfaceName -> extendsInterface(interfaceName, false, []))) {
 			equatableTypes.set(name, true);
 			equatableTypeIds.set(SymbolTable.intern(name), true);
 		}
-		var baseObservable = base != null && observableClasses.exists(base);
-		if (!baseObservable && !Lambda.exists(classDecl.interfaces,
+		var observableBase = base != null && observableClasses.exists(base) ? base : null;
+		if (observableBase == null && !Lambda.exists(classDecl.interfaces,
 			interfaceName -> extendsInterface(interfaceName, true, [])))
 			return;
 		observableClasses.set(name, true);
@@ -495,7 +499,8 @@ class ProgramFacts {
 			byName.set(fields[index], index);
 		observableFieldBits.set(name, byName);
 		observableFieldBitsById.set(SymbolTable.intern(name), byName);
-		observableStateOwners.set(name, baseObservable ? observableStateOwners.get(base) : name);
+		observableStateOwners.set(name, observableBase == null ? name : observableStateOwners.get(observableBase)
+			?? throw new InternalError('Observable class "$observableBase" has no state owner'));
 	}
 
 	/** Whether interface `name` is `Observable` (`observable`) or one of the equality interfaces, or extends one. */

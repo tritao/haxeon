@@ -15,9 +15,9 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.WidgetId;
 /** A structural computation whose identity is its actual body root. */
 internal class RenderScope extends ReactiveDependencySet implements Disposable {
-	public var root(default, null):RenderNode;
+	public var root(default, null):Null<RenderNode> = null;
 
-	var boundary:ScopeRootBoundary;
+	var boundary:Null<ScopeRootBoundary> = null;
 	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<RenderScope>;
 
 	/** The instance whose body is mounted: its reads are this scope's subscriptions. */
@@ -75,7 +75,10 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	}
 
 	/** Caller-added overlays belong to the caller, rather than this body's interaction reads. */
-	public function owns(node:RenderNode):Bool return root != null && boundary.owns(node);
+	public function owns(node:RenderNode):Bool {
+		var currentBoundary = boundary;
+		return root != null && currentBoundary != null && currentBoundary.owns(node);
+	}
 
 	/** Logical identity belongs to the store and scoped ID, without a separate identity-holder object. */
 	public function sameSlot(other:RenderScope):Bool return context.stateStore == other.context.stateStore
@@ -126,7 +129,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		pending = false;
 		var previous = root;
 		var parent = previous == null ? null : previous.parent;
-		var slot = parent == null ? -1 : parent.children.indexOf(previous);
+		var slot = previous == null || parent == null ? -1 : parent.children.indexOf(previous);
 		// The body builds a fresh root: take the caller's modifiers off the old one, outermost first, so what moves to
 		// the new root is only what earlier callers added by hand.
 		if (previous != null) removeSharedModifiers(this, previous);
@@ -141,11 +144,15 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 			if (existing == null || existing.disposed || existing.sameSlot(this)) next.setScopeOwner(this);
 			if (previous == null) boundary = new ScopeRootBoundary(next);
 			else if (next != previous) {
-				boundary.reset(next);
+				var currentBoundary = boundary;
+				if (currentBoundary == null) boundary = new ScopeRootBoundary(next);
+				else currentBoundary.reset(next);
 				if (previous.parent != null) previous.parent.replaceChild(previous, next);
 				else if (parent != null) parent.insertChild(slot, next);
 			} else {
-				boundary.reset(next);
+				var currentBoundary = boundary;
+				if (currentBoundary == null) boundary = new ScopeRootBoundary(next);
+				else currentBoundary.reset(next);
 				if (parent != null && next.parent == null) parent.insertChild(slot, next);
 			}
 			root = next;
@@ -156,7 +163,9 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 				var ancestor = parentScope;
 				while (ancestor != null && (ancestor.root == previous || ancestor.root == next)) {
 					if (ancestor.root != next) {
-						ancestor.boundary.reset(next);
+						var ancestorBoundary = ancestor.boundary;
+						if (ancestorBoundary == null) ancestor.boundary = new ScopeRootBoundary(next);
+						else ancestorBoundary.reset(next);
 						ancestor.root = next;
 					}
 					for (modifier in ancestor.modifiers) ancestor.applied.push(modifier.apply(next));
@@ -181,16 +190,19 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	/** What a caller changed on this root by hand, beside its modifiers; null when nothing. */
 	@:allow(haxeon.ui.core.BuildContext) function callerChanges():Null<String> {
-		if (root == null || boundary == null) return null;
+		var currentRoot = root, currentBoundary = boundary;
+		if (currentRoot == null || currentBoundary == null) return null;
 		removeApplied();
-		var change = boundary.callerChanges(root);
-		for (modifier in modifiers) applied.push(modifier.apply(root));
+		var change = currentBoundary.callerChanges(currentRoot);
+		for (modifier in modifiers) applied.push(modifier.apply(currentRoot));
 		return change;
 	}
 
 	/** The style the body gave `node`: under the callers' modifiers when it is this scope's root. */
-	@:allow(haxeon.ui.core.StyleBinding) function bodyStyle(node:RenderNode):haxeon.ui.NodeStyle
-		return node == root ? boundary.style : node.layout.style;
+	@:allow(haxeon.ui.core.StyleBinding) function bodyStyle(node:RenderNode):haxeon.ui.NodeStyle {
+		var currentBoundary = boundary;
+		return node == root && currentBoundary != null ? currentBoundary.style : node.layout.style;
+	}
 
 	/**
 	 * Gives `node` the style `style` as its body's own, as the body's style binding does. On this scope's root, the
@@ -206,7 +218,8 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		node.layout.style = style;
 		var scope:Null<RenderScope> = this;
 		while (scope != null && scope.root == node) {
-			scope.boundary.style = node.layout.style;
+			var scopeBoundary = scope.boundary;
+			if (scopeBoundary != null) scopeBoundary.style = node.layout.style;
 			for (modifier in scope.modifiers) scope.applied.push(modifier.apply(node));
 			scope = scope.parentScope;
 		}
@@ -294,7 +307,8 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	/** A parent rerun may remove this body before its pending work is visited. */
 	public function attached(submittedRoot:Null<RenderNode>):Bool {
-		return !disposed && context.attachedToRoot(root, submittedRoot);
+		var currentRoot = root;
+		return !disposed && currentRoot != null && context.attachedToRoot(currentRoot, submittedRoot);
 	}
 }
 

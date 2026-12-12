@@ -26,12 +26,11 @@ class StyleSheet {
 	public var revision(default, null):Int;
 
 	/** An empty sheet named `name`. */
-	public function new(?name:String) {
-		identity = nextIdentity++;
-		this.name = name == null || name.isEmpty() ? "StyleSheet" : name;
-		rules = [];
-		transitions = [];
-		revision = 0;
+	public function new(?name:String) {identity = nextIdentity++;
+	this.name = name == null || name.isEmpty() ? "StyleSheet" : name;
+	rules = [];
+	transitions = [];
+	revision = 0;
 	}
 
 	/** Adds a rule setting `declarations` on boxes `selector` matches, and returns it. */
@@ -109,7 +108,8 @@ class StyleRule {
 
 	/** Whether the rule applies to `target` in `environment`. */
 	public function matches(target:StyleTarget, ?environment:StyleEnvironment):Bool
-		return selector.matches(target) && (condition == null || condition.matches(environment));
+		return selector.matches(target)
+			&& (condition == null || (environment != null && condition.matches(environment)));
 
 	var source:Null<StyleSource> = null;
 

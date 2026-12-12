@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
+import compiler.ir.passes.scalars.IrScalarClosures;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.PeakProbe;
 import compiler.core.InternalError;
@@ -219,6 +220,9 @@ class HlLower {
 	var enumTypeIndices:Map<String, Int> = [];
 	var enumTypeIndicesById:Null<SymbolMap<Int>> = null;
 	final cNatives:Map<Int, IrCNative>;
+
+	/** The runtime natives that are closure receiver queries (`IrScalarClosures.RECEIVER_QUERY`), by name symbol id. */
+	final receiverQueries:Map<Int, Bool>;
 	final cCallNatives:Array<IrNative> = [];
 	final preparedRuntimeNatives:Null<Array<IrNative>>;
 
@@ -376,6 +380,7 @@ class HlLower {
 			this.enumTypeIndices = workerOf.enumTypeIndices;
 			this.enumTypeIndicesById = workerOf.enumTypeIndicesById;
 			this.cNatives = workerOf.cNatives;
+			this.receiverQueries = workerOf.receiverQueries;
 			this.typedInterfaces = workerOf.typedInterfaces;
 			if (recordFacts) {
 				var facts = new HlWorkerFactLog();
@@ -402,6 +407,7 @@ class HlLower {
 			this.code = hlCode;
 			this.functionIndices = indices == null ? [] : indices;
 			this.cNatives = [];
+			this.receiverQueries = [];
 			var tables = new HlTypedMethodTables(p);
 			this.typedInterfaces = tables;
 			var loweringView = new HlLoweringView(tables.keys, null, relocatable ? queries : null, this.settings,
@@ -696,6 +702,9 @@ class HlLower {
 		}
 
 	function lowerProgramWithNatives(program:IrProgram, runtimeNatives:Array<IrNative>):Void {
+		for (native in runtimeNatives)
+			if (isReceiverQuery(native))
+				receiverQueries.set(IrSymbol.of(native.name).id, true);
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var layoutExtended = false;
@@ -2449,15 +2458,17 @@ class HlLower {
 		code.natives.push({
 			library: internString(native.library),
 			name: internString(native.symbol),
-			type: internFunctionType(StringTools.startsWith(native.name, "$scalar-closure:receiver:")
-				&& native.symbol == "__closure_receiver_if_match" ? [
-					Dyn,
-					Dyn
-				] : native.arguments,
-				native.result),
+			type: internFunctionType(isReceiverQuery(native) ? [Dyn, Dyn] : native.arguments, native.result),
 			functionIndex: requireFunction(native.name),
 		});
 	}
+
+	/**
+	 * Whether `native` is a closure receiver query: each closure type declares one with its own argument types, but HashLink
+	 * calls the runtime function with its closures as `dynamic`.
+	 */
+	static inline function isReceiverQuery(native:IrNative):Bool
+		return native.library == "haxeon_runtime" && native.symbol == IrScalarClosures.RECEIVER_QUERY;
 
 	/** The body `fn` is lowered from: its own (`IrFunction.encodedBody`), with an edge block on each branch into a block with phis. */
 	function loweringBody(fn:IrFunction):IrBody
@@ -3638,7 +3649,7 @@ class HlLower {
 		var destination = defineRegister(output, registers, registerTypes);
 		var functionIndex = requireFunctionBySymbol(functionSym);
 		var args = operandRegisters(row, 0, registers);
-		if (StringTools.startsWith(functionSym.name, "$scalar-closure:receiver:"))
+		if (receiverQueries.exists(functionSym.id))
 			for (index in 0...args.length)
 				switch body.valueType(body.operand(row, index)) {
 					case Function(_, _):

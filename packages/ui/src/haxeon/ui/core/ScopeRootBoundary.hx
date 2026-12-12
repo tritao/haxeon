@@ -14,29 +14,29 @@ import haxeon.ui.style.ComputedStyle;
 	public var style:NodeStyle;
 
 	final children:Array<RenderNode>;
-	var semantics:Null<Semantics>;
-	var cursor:Null<CursorShape>;
-	var tabIndex:Int;
-	var commandScope:Null<String>;
-	var windowDecoration:Null<nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind>;
-	var windowDecorationCursor:Null<CursorShape>;
+	var semantics:Null<Semantics> = null;
+	var cursor:Null<CursorShape> = null;
+	var tabIndex:Int = 0;
+	var commandScope:Null<String> = null;
+	var windowDecoration:Null<nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind> = null;
+	var windowDecorationCursor:Null<CursorShape> = null;
 	var hitTestBehavior:HitTestBehavior;
-	var focusTrap:Bool;
-	var hitTestSelf:Bool;
-	var commandShortcutFilter:Null<String->Bool>;
-	var computedStyle:Null<ComputedStyle>;
-	var focusable:Bool;
-	var enabled:Bool;
-	var handlers:Int;
-	var outside:Int;
-	var resolved:Int;
-	var paint:Int;
-	var decorations:Int;
+	var focusTrap:Bool = false;
+	var hitTestSelf:Bool = true;
+	var commandShortcutFilter:Null<String->Bool> = null;
+	var computedStyle:Null<ComputedStyle> = null;
+	var focusable:Bool = false;
+	var enabled:Bool = true;
+	var handlers:Int = 0;
+	var outside:Int = 0;
+	var resolved:Int = 0;
+	var paint:Int = 0;
+	var decorations:Int = 0;
 
-	public function new(root:RenderNode) {
-		style = root.layout.style;
-		children = [];
-		reset(root);
+	public function new(root:RenderNode) {style = root.layout.style;
+	children = [];
+	hitTestBehavior = HitTestBehavior.Auto;
+	reset(root);
 	}
 
 	/** Records what a new body built on `root`, reusing this boundary's storage. */

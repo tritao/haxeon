@@ -80,6 +80,100 @@ class AuditVerifierMain {
 		}
 	}
 
+	/** A scalar closure helper with this signature and declaration, its body only returning a constant of its result type. */
+	static function scalarClosureHelper(name:String, arguments:Array<IrType>, result:IrType,
+			kind:IrFunctionKind):IrFunction {
+		var builder = new IrBuilder();
+		for (index in 0...arguments.length)
+			builder.argument('argument$index', arguments[index]);
+		builder.returnValue(switch result {
+			case Bool: builder.constBool(false);
+			case I32: builder.constInt(0);
+			default: builder.constNull(result);
+		});
+		return builder.finish(name, result, kind);
+	}
+
+	/** The declared scalar closure helpers: a program of each role verifies, and each malformed declaration is rejected. */
+	static function verifyScalarClosureDeclarations():Void {
+		var callable:IrType = Function([I32], I32), erased:IrType = Function([Dyn], Dyn);
+		function program(helpers:Array<IrFunction>):IrProgram {
+			var made = new IrProgram("main");
+			for (environment in [
+				{name: "erased-environment", closure: callable},
+				{name: "restored-environment", closure: erased}
+			])
+				made.objects.push({
+					name: environment.name,
+					isValue: false,
+					base: null,
+					interfaces: [],
+					methods: [],
+					fields: [{name: "closure", type: environment.closure}]
+				});
+			made.functions.push(scalarClosureHelper("main", [], I32, Ordinary));
+			for (helper in helpers)
+				made.functions.push(helper);
+			return made;
+		}
+		IrVerifier.verify(program([
+			scalarClosureHelper("check", [Dyn], Bool, ScalarClosure(callable, SignatureCheck)),
+			scalarClosureHelper("erase", [callable], erased, ScalarClosure(callable, Erase)),
+			scalarClosureHelper("erase-nullable", [Nullable(callable)], Nullable(erased),
+				ScalarClosure(Nullable(callable), Erase)),
+			scalarClosureHelper("restore", [Dyn], callable, ScalarClosure(callable, Restore)),
+			scalarClosureHelper("restore-nullable", [Dyn], Nullable(callable),
+				ScalarClosure(Nullable(callable), Restore)),
+			scalarClosureHelper("erased-call", [Obj("erased-environment"), Dyn], Dyn,
+				ScalarClosure(callable, ErasedCall)),
+			scalarClosureHelper("restored-call", [Obj("restored-environment"), I32], I32,
+				ScalarClosure(callable, RestoredCall))
+		]));
+		for (malformed in [
+			{
+				helper: scalarClosureHelper("check", [Dyn], I32, ScalarClosure(callable, SignatureCheck)),
+				expected: "a signature check takes"
+			},
+			{
+				helper: scalarClosureHelper("erase", [callable], callable, ScalarClosure(callable, Erase)),
+				expected: "an erasure takes"
+			},
+			{
+				helper: scalarClosureHelper("erase", [callable], Nullable(erased), ScalarClosure(callable, Erase)),
+				expected: "an erasure takes"
+			},
+			{
+				helper: scalarClosureHelper("restore", [callable], callable, ScalarClosure(callable, Restore)),
+				expected: "a restoration takes"
+			},
+			{
+				helper: scalarClosureHelper("erase", [Dyn], Dyn, ScalarClosure(I32, Erase)),
+				expected: "its closure type is not a function type"
+			},
+			{
+				helper: scalarClosureHelper("check", [Dyn], Bool, ScalarClosure(Nullable(callable), SignatureCheck)),
+				expected: "only erasures and restorations"
+			},
+			{
+				helper: scalarClosureHelper("erased-call", [Obj("erased-environment")], Dyn,
+					ScalarClosure(callable, ErasedCall)),
+				expected: "an erased call takes"
+			},
+			{
+				helper: scalarClosureHelper("erased-call", [Obj("restored-environment"), I32], Dyn,
+					ScalarClosure(callable, ErasedCall)),
+				expected: "an erased call takes"
+			},
+			{
+				helper: scalarClosureHelper("restored-call", [Obj("erased-environment"), I32], I32,
+					ScalarClosure(callable, RestoredCall)),
+				expected: "a restored call takes"
+			}
+		])
+			rejected(program([malformed.helper]), "Invalid scalar closure helper \"" + malformed.helper.name + "\": "
+				+ malformed.expected);
+	}
+
 	static function rejected(program:IrProgram, expected:String):Void {
 		try {
 			IrVerifier.verify(program);
@@ -201,6 +295,7 @@ class AuditVerifierMain {
 		verifyStaleDebugBindings();
 		verifyValueConstructionShape();
 		verifyLaneArrayInvariant();
+		verifyScalarClosureDeclarations();
 		var boxBuilder = new IrBuilder(),
 			invalidInput = boxBuilder.argument("value", I32);
 		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));

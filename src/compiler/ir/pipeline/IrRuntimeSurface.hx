@@ -26,6 +26,7 @@ import compiler.runtime.RuntimeType;
  * materializes concrete enums, declares required runtime natives (core, array, string, map), and
  * synthesizes the `__entry` function.
  */
+@:nullSafety(Strict)
 class IrRuntimeSurface {
 	/**
 	 * Whole-program runtime surface summary (flags, string fast paths, map helpers, and C-native-calling functions),
@@ -70,7 +71,7 @@ class IrRuntimeSurface {
 			staticInitializers = context.staticInitializers,
 			removedByPrune = context.pruned,
 			reachedNativesAfterPrune = assembly.reachedNatives;
-		var hasInit = staticInitializers != null && Lambda.exists(staticInitializers, fn -> fn.name == "__init");
+		var hasInit = Lambda.exists(staticInitializers, fn -> fn.name == "__init");
 		var stageMemos = context.stageMemos,
 			cache = stageMemos != null && !stageMemos.checks && context.unreachedBodies.length == 0
 				? stageMemos.runtimeSurfaceCache : null;
@@ -80,12 +81,12 @@ class IrRuntimeSurface {
 			&& cache.hasInit == hasInit
 			&& cache.unreachedBodiesEmpty
 			&& cache.functionsIn.length == allFunctions.length
-			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects ?? [])
-			&& IrDeclarationEquality.sameInterfaces(cache.interfacesIn, interfaces ?? [])
-			&& IrDeclarationEquality.sameEnums(cache.enumsIn, enums ?? [])
-			&& IrDeclarationEquality.sameStaticFields(cache.staticsIn, staticFields ?? [])
-			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives ?? [])
-			&& IrDeclarationEquality.sameCNatives(cache.cNativesIn, cNatives ?? [])) {
+			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)
+			&& IrDeclarationEquality.sameInterfaces(cache.interfacesIn, interfaces)
+			&& IrDeclarationEquality.sameEnums(cache.enumsIn, enums)
+			&& IrDeclarationEquality.sameStaticFields(cache.staticsIn, staticFields)
+			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
+			&& IrDeclarationEquality.sameCNatives(cache.cNativesIn, cNatives)) {
 			var ok = true, dirty:Null<Array<Int>> = null;
 			for (i in 0...allFunctions.length) {
 				var fn = allFunctions[i], prev = cache.functionsIn[i];
@@ -110,13 +111,13 @@ class IrRuntimeSurface {
 				outProgram.uninitializedGlobals = context.uninitialized;
 				outProgram.reachedNatives = reachedNativesAfterPrune;
 				outProgram.createdClasses = assembly.dispatchWalk == null ? null : assembly.dispatchWalk.createdClasses;
-				outProgram.objects = objects == null ? [] : objects;
+				outProgram.objects = objects;
 				var classIds = context.classIds;
 				if (classIds != null)
 					outProgram.classIds = classIds;
-				outProgram.cNatives = cNatives == null ? [] : cNatives;
-				outProgram.interfaces = interfaces == null ? [] : interfaces;
-				outProgram.staticFields = staticFields == null ? [] : staticFields;
+				outProgram.cNatives = cNatives;
+				outProgram.interfaces = interfaces;
+				outProgram.staticFields = staticFields;
 				outProgram.enums = cache.enumsOut.copy();
 				outProgram.natives = cache.nativesOut.copy();
 				// A function that changed passes through as it is. Its cached input and output change together: a later build that
@@ -149,11 +150,11 @@ class IrRuntimeSurface {
 		program.uninitializedGlobals = context.uninitialized;
 		program.reachedNatives = reachedNativesAfterPrune;
 		program.createdClasses = assembly.dispatchWalk == null ? null : assembly.dispatchWalk.createdClasses;
-		program.objects = objects == null ? [] : objects;
+		program.objects = objects;
 		var classIds = context.classIds;
 		if (classIds != null)
 			program.classIds = classIds;
-		program.cNatives = cNatives == null ? [] : cNatives;
+		program.cNatives = cNatives;
 		var cNativeNames:Map<String, Bool> = [for (native in program.cNatives) native.name => true];
 		// A call reaches a runtime native by its symbol, whatever it was declared as (a std extern has its own name).
 		var runtimeSymbols:Map<String, String> = [
@@ -197,12 +198,14 @@ class IrRuntimeSurface {
 			if (stageMemos == null)
 				allFunctions[index] = cNativeCalls(fn.encodedBody(), cNativeNames, builder);
 			else {
-				if (cNativeHelpers == null) {
-					cNativeHelpers = new compiler.ir.pipeline.IrDerivedHelpers("runtime-surface", stageMemos);
-					cNativeHelpers.print = (_, name) -> cNativeNames.exists(name) ? "c-native" : "";
+				var helpers = cNativeHelpers;
+				if (helpers == null) {
+					helpers = new compiler.ir.pipeline.IrDerivedHelpers("runtime-surface", stageMemos);
+					helpers.print = (_, name) -> cNativeNames.exists(name) ? "c-native" : "";
+					cNativeHelpers = helpers;
 				}
 				var calls = IrRuntimeNeeds.of(fn, stageMemos).calls;
-				var rewritten = cNativeHelpers.make(fn.name, reader -> {
+				var rewritten = helpers.make(fn.name, reader -> {
 					for (callee in calls)
 						reader.read(0, callee);
 					return cNativeCalls(fn.encodedBody(), cNativeNames, builder);
@@ -285,14 +288,14 @@ class IrRuntimeSurface {
 			for (fn in context.unreachedBodies)
 				takeFunction(fn);
 		}
-		program.interfaces = interfaces == null ? [] : interfaces;
+		program.interfaces = interfaces;
 		compiler.ir.model.IrProgramIndex.of(program).adopt(assembly.index);
-		program.enums = IrEnumRuntimeSpecializations.materialize(enums == null ? [] : enums, allFunctions,
-			objects == null ? [] : objects,
-			staticFields == null ? [] : staticFields, natives == null ? [] : natives,
-			interfaces == null ? [] : interfaces, cNatives == null ? [] : cNatives,
+		program.enums = IrEnumRuntimeSpecializations.materialize(enums, allFunctions,
+			objects,
+			staticFields, natives,
+			interfaces, cNatives,
 			IrProgramAssembler.RUNTIME_MENTIONS, stageMemos);
-		program.staticFields = staticFields == null ? [] : staticFields;
+		program.staticFields = staticFields;
 		var needsStringRuntime = needFlags & IrRuntimeNeeds.STRING != 0;
 		declareCoreNatives(program, natives, needFlags);
 		if (needFlags & IrRuntimeNeeds.ARRAY != 0)
@@ -310,9 +313,8 @@ class IrRuntimeSurface {
 		declareMapNatives(program, generator, mapRuntimeNames);
 		if (needsStringRuntime)
 			declareStringOperations(program);
-		if (natives != null)
-			for (native in natives)
-				program.natives.push(native);
+		for (native in natives)
+			program.natives.push(native);
 		for (fn in allFunctions)
 			program.functions.push(fn);
 		var entryFn = synthesizeEntry(allFunctions, entryPoint, staticInitializers, stageMemos);
@@ -339,12 +341,12 @@ class IrRuntimeSurface {
 				entryPoint: entryPoint,
 				hasInit: hasInit,
 				unreachedBodiesEmpty: true,
-				objectsIn: (objects ?? []).copy(),
-				interfacesIn: (interfaces ?? []).copy(),
-				enumsIn: (enums ?? []).copy(),
-				staticsIn: (staticFields ?? []).copy(),
-				nativesIn: (natives ?? []).copy(),
-				cNativesIn: (cNatives ?? []).copy(),
+				objectsIn: objects.copy(),
+				interfacesIn: interfaces.copy(),
+				enumsIn: enums.copy(),
+				staticsIn: staticFields.copy(),
+				nativesIn: natives.copy(),
+				cNativesIn: cNatives.copy(),
 				functionsIn: functionsInputCopy,
 				sensitiveEntryNames: sensitiveEntryNames,
 				cNativeCallerNames: cNativeCallerNames,
@@ -358,7 +360,7 @@ class IrRuntimeSurface {
 		return program;
 	}
 
-	static function declareCoreNatives(program:IrProgram, natives:Null<Array<IrNative>>, needFlags:Int):Void {
+	static function declareCoreNatives(program:IrProgram, natives:Array<IrNative>, needFlags:Int):Void {
 		program.natives.push({
 			name: "__exit",
 			library: "std",
@@ -448,7 +450,7 @@ class IrRuntimeSurface {
 			});
 	}
 
-	static function declareStringFastPaths(program:IrProgram, natives:Null<Array<IrNative>>,
+	static function declareStringFastPaths(program:IrProgram, natives:Array<IrNative>,
 			stringFastPathNames:Map<String, Bool>):Void {
 		var fastPathNames = [for (name in stringFastPathNames.keys()) name];
 		fastPathNames.sort(Reflect.compare);
@@ -669,15 +671,16 @@ class IrRuntimeSurface {
 	}
 
 	static function synthesizeEntry(allFunctions:Array<IrFunction>, entryPoint:Null<String>,
-			staticInitializers:Null<Array<IrFunction>>,
+			staticInitializers:Array<IrFunction>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrFunction {
-		var mainFunction:Null<IrFunction> = null;
+		var found:Null<IrFunction> = null;
 		for (fn in allFunctions)
 			if (entryPoint == null ? (fn.name == "main" || fn.name == "Main.main") : fn.name == entryPoint)
-				mainFunction = fn;
-		if (mainFunction == null)
+				found = fn;
+		if (found == null)
 			throw new InternalError('IR program has no executable entry point "${entryPoint == null ? "main" : entryPoint}"');
-		var hasInit = staticInitializers != null && Lambda.exists(staticInitializers, fn -> fn.name == "__init");
+		var mainFunction:IrFunction = found;
+		var hasInit = Lambda.exists(staticInitializers, fn -> fn.name == "__init");
 		var hasRuntimeErrorInstall = Lambda.exists(allFunctions, fn -> fn.name == StdlibNames.RUNTIME_ERROR_INSTALL);
 		function makeEntry():IrFunction {
 			var entry = new IrBuilder();
@@ -892,9 +895,7 @@ class IrRuntimeSurface {
 			}
 	}
 
-	static function hasNative(natives:Null<Array<IrNative>>, name:String):Bool {
-		if (natives == null)
-			return false;
+	static function hasNative(natives:Array<IrNative>, name:String):Bool {
 		for (native in natives)
 			if (native.name == name)
 				return true;
@@ -907,6 +908,7 @@ class IrRuntimeSurface {
  * calls by the names they were declared as, which `finish` reads as the program's natives (`ofCall`). It depends on the function's
  * body alone, so a session keeps it by the function, with the store (`RUNTIME_NEEDS`).
  */
+@:nullSafety(Strict)
 class IrRuntimeNeeds {
 	public static inline final EXCEPTION = 2;
 	public static inline final TYPE_TEST = 4;
@@ -1088,6 +1090,7 @@ class IrRuntimeNeeds {
 }
 
 /** Memoized whole-program runtime surface summary (`IrRuntimeSurface.NEEDS_STEP`). */
+@:nullSafety(Strict)
 class IrRuntimeSurfaceSummary {
 	public final flags:Int;
 	public final fastPaths:Array<String>;

@@ -120,8 +120,12 @@ class Button implements View {
 			accessibilityLabel == null ? this.label : accessibilityLabel) : semantics;
 		if (semantics == null) semanticDescription.actions = AccessibilityAction.Activate;
 		if (this.selected) semanticDescription.states |= AccessibilityState.Selected;
-		activation = !this.enabled
-			? null : onClickEvent != null ? onClickEvent : onClick == null ? null : (_:UiEvent) -> onClick();
+		if (!this.enabled) activation = null;
+		else if (onClickEvent != null) activation = onClickEvent;
+		else if (onClick != null) {
+			final clickHandler:Void->Void = onClick;
+			activation = (_:UiEvent) -> clickHandler();
+		} else activation = null;
 	}
 
 	public function scopeKey():Null<String> return key;
@@ -175,13 +179,15 @@ class Button implements View {
 		var foreground = context.theme.buttonLabelColor(enabled,
 			resolvedStyle.background,
 			variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary);
-		if (leadingView != null) node.add(context.withScope(new Key("leading-view"),
-			() -> context.withStyleParent(computed, () -> leadingView.build(context))));
+		var leading = leadingView;
+		if (leading != null) node.add(context.withScope(new Key("leading-view"),
+			() -> context.withStyleParent(computed, () -> leading.build(context))));
 		else if (leadingIcon != null) node.add(new Icon("leading-icon", leadingIcon, iconSize,
 			foreground).build(context));
-		if (labelView != null) {
+		var customLabel = labelView;
+		if (customLabel != null) {
 			node.add(context.withScope(new Key("label"),
-				() -> context.withStyleParent(computed, () -> labelView.build(context))));
+				() -> context.withStyleParent(computed, () -> customLabel.build(context))));
 		} else if (!label.isEmpty()) {
 			var labelNode = context.withScope(new Key("label"), () -> {
 				var fontSource = computed.source(StyleProperty.FontSize);
@@ -219,8 +225,9 @@ class Button implements View {
 			});
 			node.add(labelNode);
 		}
-		if (trailingView != null) node.add(context.withScope(new Key("trailing-view"),
-			() -> context.withStyleParent(computed, () -> trailingView.build(context))));
+		var trailing = trailingView;
+		if (trailing != null) node.add(context.withScope(new Key("trailing-view"),
+			() -> context.withStyleParent(computed, () -> trailing.build(context))));
 		else if (trailingIcon != null) node.add(new Icon("trailing-icon",
 			trailingIcon, iconSize, foreground).build(context));
 		return node;

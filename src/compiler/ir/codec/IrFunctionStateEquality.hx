@@ -178,6 +178,8 @@ class IrFunctionStateEquality {
 				bSource) && IrVerifier.sameType(aTarget, bTarget);
 			case [ClosureCast(aTarget), ClosureCast(bTarget)]: IrVerifier.sameType(aTarget, bTarget);
 			case [ClosureVarargs(aTarget), ClosureVarargs(bTarget)]: IrVerifier.sameType(aTarget, bTarget);
+			case [ScalarClosure(aType, aRole), ScalarClosure(bType, bRole)]: aRole == bRole
+				&& IrVerifier.sameType(aType, bType);
 			default: false;
 		};
 

@@ -144,7 +144,8 @@ internal class SelectionPopup implements View {
 		// A menu owns wheel input even at its limits or when all options fit.
 		// Otherwise its enclosing scroll view moves underneath the open popup.
 		var ownWheel = (event:UiEvent) -> {
-			if (!event.defaultPrevented && scrollController != null) scrollController.scrollBy(0.0, event.deltaY);
+			var controller = scrollController;
+			if (!event.defaultPrevented && controller != null) controller.scrollBy(0.0, event.deltaY);
 			event.preventDefault();
 			event.stopPropagation();
 		};

@@ -88,13 +88,14 @@ class TextEditorLayout implements Disposable {
 		if (width <= 0.0 || textStyle == null || paragraphStyle == null)
 			throw "Editor layout arguments are invalid";
 		this.fonts = fonts;
+		this.width = width;
 		this.textStyle = textStyle;
 		this.paragraphStyle = paragraphStyle;
 		colorRangeProvider = null;
 		decorationProvider = null;
 		paragraphs = [];
 		rangeGeometryCache = [];
-		offsets = null;
+		offsets = new TextDocumentBuffer("");
 		paragraphLineCount = 0;
 		contentWidth = 0.0;
 		contentHeight = 0.0;
@@ -186,7 +187,7 @@ class TextEditorLayout implements Disposable {
 			var range = chunkRangeAt(nextOffsets, index);
 			var paragraphText = nextOffsets.sliceCodepoints(range.start, range.end);
 			var previousRecord = index < previous.length ? previous[index] : null;
-			var record:TextEditorParagraphRecord = null;
+			var record:Null<TextEditorParagraphRecord> = null;
 			if (previousRecord != null && !containsRecord(used, previousRecord) && previousRecord.text == paragraphText
 				&& fitsWidth(previousRecord, nextWidth) && !styleChanged) {
 				record = previousRecord;
@@ -194,7 +195,7 @@ class TextEditorLayout implements Disposable {
 				var matching = reusable.get(paragraphText);
 				if (matching != null)
 					while (matching.length > 0 && record == null) {
-						var candidate:TextEditorParagraphRecord = matching.pop();
+						var candidate:Null<TextEditorParagraphRecord> = matching.pop();
 						if (candidate != null && fitsWidth(candidate, nextWidth) && !containsRecord(used, candidate))
 							record = candidate;
 					}
@@ -274,7 +275,7 @@ class TextEditorLayout implements Disposable {
 			var chunkEnd:Int = paragraphEnd == lastParagraph
 				? lastOffset : nextOffsets.paragraphRangeAtIndex(paragraphEnd).end;
 			var chunkText = nextOffsets.sliceCodepoints(chunkStart, chunkEnd);
-			var record:TextEditorParagraphRecord = null;
+			var record:Null<TextEditorParagraphRecord> = null;
 			for (index in first...(last + 1)) {
 				var candidate = previous[index];
 				if (!containsRecord(used, candidate) && candidate.text == chunkText) {
@@ -1366,13 +1367,15 @@ internal class TextEditorParagraphRecord implements Disposable {
 		return value != null;
 
 	function get_layout():TextLayout {
-		if (value == null) {
-			value = owner.shape(this);
+		var current = value;
+		if (current == null) {
+			current = owner.shape(this);
+			value = current;
 			// Rows estimated before it was shaped give way to measured ones.
 			rows = null;
 			owner.shaped(this);
 		}
-		return value;
+		return current;
 	}
 
 	public var endsWithCr:Bool;

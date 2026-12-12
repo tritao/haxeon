@@ -754,7 +754,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			? absolute(currentCaret.descender - currentCaret.ascender) : paragraphStyle.lineHeight;
 		lineStep = lineStep.max(1.0);
 
-		var candidate:TextPosition = null;
+		var candidate:Null<TextPosition> = null;
 		// Hit testing at the next baseline handles wrapped visual lines and keeps
 		// the shaping engine's bidi affinity. A small widening probe is useful at
 		// line boundaries where hit testing deliberately favors the current line.
@@ -1246,16 +1246,16 @@ private class FieldHistoryEdit {
 	public final typing:Bool;
 	public final composition:Bool;
 	public var composing:Bool;
-	public function new(edit:TextEditTransaction, before:TextSelection, after:TextSelection) {
-		start = edit.replacementStart;
-		removed = edit.replacedText == null ? "" : edit.replacedText;
-		inserted = edit.replacementText == null ? "" : edit.replacementText;
-		this.before = before;
-		this.after = after;
-		time = PlatformClock.now();
-		typing = edit.historyKind == TextEditorHistoryKind.Typing;
-		composition = edit.historyKind == TextEditorHistoryKind.Composition;
-		composing = edit.hasComposition;
+	public function new(edit:TextEditTransaction, before:TextSelection,
+			after:TextSelection) {start = edit.replacementStart;
+	removed = edit.replacedText == null ? "" : edit.replacedText;
+	inserted = edit.replacementText == null ? "" : edit.replacementText;
+	this.before = before;
+	this.after = after;
+	time = PlatformClock.now();
+	typing = edit.historyKind == TextEditorHistoryKind.Typing;
+	composition = edit.historyKind == TextEditorHistoryKind.Composition;
+	composing = edit.hasComposition;
 	}
 }
 

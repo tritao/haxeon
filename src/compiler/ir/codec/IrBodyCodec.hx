@@ -35,7 +35,7 @@ import haxe.io.Bytes;
 @:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 8;
+	public static inline final VERSION = 9;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -769,6 +769,16 @@ class IrBodyCodec {
 				out.push(16);
 				out.push(typeOf(subject));
 				out.push(string(operation));
+			case ScalarClosure(type, role):
+				out.push(18);
+				out.push(typeOf(type));
+				out.push(switch role {
+					case SignatureCheck: 0;
+					case Erase: 1;
+					case Restore: 2;
+					case ErasedCall: 3;
+					case RestoredCall: 4;
+				});
 		}
 
 	function writeSlotOperation(out:Array<Int>, operation:IrValueArraySlotOperation):Void
@@ -1843,6 +1853,16 @@ private class IrKindReader {
 				var subject = type();
 				Provider(subject, cast text());
 			case 17: DefaultArgumentsEntry;
+			case 18:
+				var type = type();
+				ScalarClosure(type, switch next() {
+					case 0: SignatureCheck;
+					case 1: Erase;
+					case 2: Restore;
+					case 3: ErasedCall;
+					case 4: RestoredCall;
+					default: throw new InternalError("Invalid scalar closure role");
+				});
 			default: throw new InternalError("Invalid IR function kind");
 		};
 		if (at != ints.length)
@@ -1955,8 +1975,7 @@ private class SharedCompressWorker {
 	public var lastLength:Int = 0;
 	public var lastMissing:Null<MissingIdentities> = null;
 
-	public function new(identities:IrIdentityWriter) {
-		codec = new IrBodyCodec(identities, true);
+	public function new(identities:IrIdentityWriter) {codec = new IrBodyCodec(identities, true);
 	}
 
 	public function tryEncodeAndCompress(body:IrBody, metaData:Array<Int>, metaBase:Int, kindData:Array<Int>,

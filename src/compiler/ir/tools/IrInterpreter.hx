@@ -527,9 +527,9 @@ class IrInterpreter {
 	}
 
 	function executeNative(declared:String, arguments:Array<Dynamic>):Dynamic {
+		var name = runtimeSymbols.get(declared) ?? declared;
 		// A closure's receiver query is declared once per closure signature, all under the one symbol it shares.
-		if (StringTools.startsWith(declared, "$scalar-closure:receiver:")
-			|| StringTools.startsWith(declared, "$wasm:closure-receiver:")) {
+		if (name == compiler.ir.passes.scalars.IrScalarClosures.RECEIVER_QUERY) {
 			var value = arguments[0], probe = arguments[1];
 			if (!(value is InterpClosure) || !(probe is InterpClosure))
 				return null;
@@ -538,7 +538,6 @@ class IrInterpreter {
 			return closure.target == expected.target
 				&& closure.nativeName == expected.nativeName ? closure.receiver : null;
 		}
-		var name = runtimeSymbols.get(declared) ?? declared;
 		var typed = IrArrayNatives.parse(name);
 		if (typed != null)
 			return typedArrayNative(typed.operation, typed.element, arguments);

@@ -489,16 +489,14 @@ class Tabs implements View {
 }
 
 private class TabDragState {
-	public var active:Bool;
-	public var dragging:Bool;
-	public var pointerId:Int;
-	public var tabKey:String;
-	public var startX:Float;
-	public var startY:Float;
+	public var active:Bool = false;
+	public var dragging:Bool = false;
+	public var pointerId:Int = -1;
+	public var tabKey:String = "";
+	public var startX:Float = 0.0;
+	public var startY:Float = 0.0;
 
-	public function new() {
-		clear();
-	}
+	public function new() {}
 
 	public function clear():Void {
 		active = false;

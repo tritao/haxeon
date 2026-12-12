@@ -32,6 +32,7 @@ import compiler.types.TypedAst.TypedProgram;
  * descriptors a program has is read from its functions, with the bases of their classes, whose descriptors a class's names;
  * what each holds is read from its declaration (`TypeDescriptorContents`). So a warm build has the ones a fresh build has.
  */
+@:nullSafety(Strict)
 class IrTypeDescriptors {
 	/** The boot functions that make the descriptors, before any static initializer reads one, are named this and a number. */
 	public static inline final INITIALIZER = "__init$type-descriptors";
@@ -378,15 +379,16 @@ class IrTypeDescriptors {
 	static function enumOf(native:IrNative, enums:Map<String, String>, declarations:Map<String, Bool>):IrFunction {
 		var builder = new IrBuilder(),
 			value = builder.argument("value", Dyn),
-			names = [for (name in enums.keys()) name];
-		names.sort(Reflect.compare);
-		for (name in names) {
-			var declaration = enums.get(name), matched = builder.createBlock(), next = builder.createBlock();
-			declarations.set(declaration, true);
-			builder.branch(builder.call("__std_is_of_type", [value, builder.typeValue(Enum(name))], Bool), matched,
+			tested = [for (name => declaration in enums) {name: name, declaration: declaration}];
+		tested.sort((left, right) -> Reflect.compare(left.name, right.name));
+		for (entry in tested) {
+			var matched = builder.createBlock(), next = builder.createBlock();
+			declarations.set(entry.declaration, true);
+			builder.branch(builder.call("__std_is_of_type", [value, builder.typeValue(Enum(entry.name))], Bool),
+				matched,
 				next);
 			builder.select(matched);
-			builder.returnValue(builder.typeDescriptor(declaration));
+			builder.returnValue(builder.typeDescriptor(entry.declaration));
 			builder.select(next);
 		}
 		builder.returnValue(builder.constNull(native.result));
@@ -403,29 +405,33 @@ class IrTypeDescriptors {
 	 */
 	static function classOf(native:IrNative, objects:Array<IrObject>, classes:Map<String, String>,
 			declarations:Map<String, Bool>):IrFunction {
-		var byHash:Map<Int, Array<String>> = [];
-		for (object in objects)
-			if (!object.isValue && classes.exists(object.name)) {
+		var byHash:Map<Int, Array<{name:String, declaration:String}>> = [];
+		for (object in objects) {
+			var declaration = object.isValue ? null : classes.get(object.name);
+			if (declaration != null) {
 				var hash = IrTypeIdentity.id(Obj(object.name)), group = byHash.get(hash);
-				if (group == null)
-					byHash.set(hash, group = []);
-				group.push(object.name);
-				declarations.set(classes.get(object.name), true);
+				if (group == null) {
+					group = [];
+					byHash.set(hash, group);
+				}
+				group.push({name: object.name, declaration: declaration});
+				declarations.set(declaration, true);
 			}
+		}
 		var builder = new IrBuilder(),
 			value = builder.argument("value", Dyn),
 			missing = builder.createBlock(),
 			hash = builder.call(OBJECT_TYPE_HASH, [value], I32);
 		IrTypeHashDispatch.emit(builder, hash, [for (key in byHash.keys()) key], key -> {
 			var group = byHash.get(key) ?? [];
-			group.sort(Reflect.compare);
-			for (name in group) {
+			group.sort((left, right) -> Reflect.compare(left.name, right.name));
+			for (entry in group) {
 				var matched = builder.createBlock(), next = builder.createBlock();
-				builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Obj(name))], Bool),
+				builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Obj(entry.name))], Bool),
 					matched,
 					next);
 				builder.select(matched);
-				builder.returnValue(builder.typeDescriptor(classes.get(name)));
+				builder.returnValue(builder.typeDescriptor(entry.declaration));
 				builder.select(next);
 			}
 			builder.jump(missing);
@@ -525,13 +531,15 @@ class IrTypeDescriptors {
 		var referencesOf = references ?? IrStaticReferences.of,
 			seen:Map<String, Bool> = [],
 			result:Array<TypeDescriptorContents> = [];
-		function add(declaration:String):Void
+		function add(start:String):Void {
+			var declaration:Null<String> = start;
 			while (declaration != null && !seen.exists(declaration)) {
 				seen.set(declaration, true);
 				var contents = contentsOf(declaration);
 				result.push(contents);
 				declaration = contents.base;
 			}
+		}
 		if (also != null)
 			for (declaration in also)
 				add(declaration);
@@ -576,9 +584,12 @@ class IrTypeDescriptors {
 			builder.fieldSet(value, "caseList", builder.constString(descriptor.cases.join(SEPARATOR)));
 			builder.globalSet(global(descriptor.name), value);
 		});
-		part(descriptors.filter(descriptor -> descriptor.base != null), (builder, chunk) -> for (descriptor in chunk)
-			builder.fieldSet(builder.globalGet(global(descriptor.name), Obj(StdlibNames.TYPE_DESCRIPTOR)), "base",
-			builder.globalGet(global(descriptor.base), Obj(StdlibNames.TYPE_DESCRIPTOR))));
+		part(descriptors.filter(descriptor -> descriptor.base != null), (builder, chunk) -> for (descriptor in chunk) {
+			var base = descriptor.base;
+			if (base != null)
+				builder.fieldSet(builder.globalGet(global(descriptor.name), Obj(StdlibNames.TYPE_DESCRIPTOR)), "base",
+					builder.globalGet(global(base), Obj(StdlibNames.TYPE_DESCRIPTOR)));
+		});
 		return parts;
 	}
 }
@@ -597,6 +608,7 @@ typedef ClassOf = {
  * `IrProgramAssembler.staticInitializersFrom`), kept in `IrStageMemos` while what each was made from holds: a no-op rebuild or a body
  * edit that changes no declaration or descriptor reference reuses them instead of building the lookup trees and boot chunks again.
  */
+@:nullSafety(Strict)
 class IrTypeDescriptorsKept {
 	// `ofValues` cache.
 	var ofValuesKept = false;

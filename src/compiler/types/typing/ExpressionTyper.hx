@@ -1820,10 +1820,12 @@ class ExpressionTyper {
 
 	static function isBuiltInMetadata(name:String):Bool
 		return switch name {
-			case "access" | "allow" | "annotation" | "arrayAccess" | "assertLayout" | "cNative" | "expose" | "flat"
+			case "access" | "allow" | "annotation" | "arrayAccess" | "assertLayout" | "cNative" | "escaping" | "expose"
+				| "flat"
 				| "forward" | "from" | "hiddenUnless" | "hlNative" | "hlType" | "id" | "isVar" | "keep" | "nonBlocking"
 				| "metadata"
-				| "noCompletion" | "noInline" | "op" | "optional" | "portable" | "privateAccess" | "pure"
+				| "noCompletion" | "noInline" | "nullSafety" | "op" | "optional" | "portable" | "privateAccess"
+				| "pure"
 				| "renamedFrom" | "repr" | "value" | "wire": true;
 			case _: false;
 		};

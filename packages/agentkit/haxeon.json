@@ -1,5 +1,6 @@
 {
 	"version": 1,
+	"nullSafety": "strict",
 	"closureParameters": "borrowed",
 	"package": { "name": "haxeon-agentkit", "friends": ["haxeon-agentkit-check"], "documentation": "required" },
 	"sourceRoots": ["src"],

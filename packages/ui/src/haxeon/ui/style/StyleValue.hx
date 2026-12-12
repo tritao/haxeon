@@ -93,7 +93,8 @@ class StyleValue {
 		return (cast value:StyleReferenceValue<DecorationChain>).value;
 	internal static inline function effectsOf(value:StyleValue):EffectChain
 		return (cast value:StyleReferenceValue<EffectChain>).value;
-	internal static inline function maskOf(value:StyleValue):Mask return (cast value:StyleReferenceValue<Mask>).value;
+	internal static inline function maskOf(value:StyleValue):Null<Mask>
+		return (cast value:StyleReferenceValue<Null<Mask>>).value;
 
 	static var defaultValues:Null<Array<StyleValue>>;
 
@@ -359,7 +360,7 @@ class StyleValue {
 		return new StyleReferenceValue(StyleProperty.BackdropEffects, value);
 
 	/** Sets `StyleProperty.Mask`. */
-	public static function mask(value:Mask):StyleValue
+	public static function mask(value:Null<Mask>):StyleValue
 		return new StyleReferenceValue(StyleProperty.Mask, value);
 
 	/** Sets `StyleProperty.ProgressTrackColor`. */

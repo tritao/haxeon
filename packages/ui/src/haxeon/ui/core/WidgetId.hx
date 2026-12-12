@@ -48,15 +48,15 @@ internal abstract ResourceId(Int) {
  * member into the gap), so `at` walks them by index; `clear` bumps a generation instead of touching the slots.
  */
 internal class IdSet {
-	var keys:Array<Int>;
-	var stamps:Array<Int>;
+	var keys:Array<Int> = [];
+	var stamps:Array<Int> = [];
 
 	/** For each slot of the current generation, its key's index in `members`. */
-	var positions:Array<Int>;
+	var positions:Array<Int> = [];
 
 	final members:Array<Int> = [];
 	var generation:Int = 1;
-	var mask:Int;
+	var mask:Int = 0;
 
 	public function new(capacity:Int = 1024) {
 		var size = 16;

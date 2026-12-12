@@ -1,6 +1,7 @@
 package compiler.ir.tools;
 
 import compiler.ir.analysis.IrLoopBounds;
+import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
@@ -151,7 +152,7 @@ class IrOpportunityCensus {
 	static function inspect(fn:IrFunction, pureCalls:Map<String, Bool>, objects:Map<String, IrObject>, allowInline:Bool,
 			?smallFunctions:Map<String, Bool>):CensusRow {
 		var body = fn.encodedBody(),
-			bounds = new IrLoopBounds(pureCalls).reset(body, new IrBodyGraph().reset(body)),
+			bounds = new IrLoopBounds(new IrLoopBoundsTables(pureCalls), body, new IrBodyGraph().reset(body)),
 			definitions:Map<Int, Int> = [],
 			allocations:Array<CensusAllocation> = [];
 		for (block in 0...body.blockCount())

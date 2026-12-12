@@ -28,13 +28,12 @@ class Canvas {
 	var wavyCache:Null<WavyUnderlineCache> = null;
 
 	/** An empty canvas whose command buffer starts at `capacity` bytes. */
-	public function new(capacity:Int = 4096) {
-		commands = new CanvasCommandBuffer(capacity);
-		state = new CanvasState();
-		saved = [];
-		savedDepth = 0;
-		openLayers = 0;
-		transientResources = [];
+	public function new(capacity:Int = 4096) {commands = new CanvasCommandBuffer(capacity);
+	state = new CanvasState();
+	saved = [];
+	savedDepth = 0;
+	openLayers = 0;
+	transientResources = [];
 	}
 
 	/** Clears the recorded commands and the state, for the next paint. */
@@ -216,17 +215,21 @@ class Canvas {
 		if (rect.width <= 0.0 || rect.height <= 0.0)
 			throw "Filled rectangle requires positive bounds and a color";
 		if (retainRectangles) {
-			if (paintedRects == null) {
-				paintedRects = new Map();
-				retainedRects = new Map();
+			var painted = paintedRects;
+			var retained = retainedRects;
+			if (painted == null || retained == null) {
+				painted = new Map();
+				retained = new Map();
+				paintedRects = painted;
+				retainedRects = retained;
 			}
 			var key = new PaintedRect(rect, color);
-			var entry = paintedRects.get(key);
+			var entry = painted.get(key);
 			if (entry == null) {
-				entry = retainedRects.get(key);
+				entry = retained.get(key);
 				if (entry != null) {
-					retainedRects.remove(key);
-					paintedRects.set(key, entry);
+					retained.remove(key);
+					painted.set(key, entry);
 				}
 			}
 			if (entry == null) {
@@ -242,7 +245,7 @@ class Canvas {
 					throw error;
 				}
 				entry = {path: retainedPath, paint: retainedPaint};
-				paintedRects.set(key, entry);
+				painted.set(key, entry);
 			}
 			fill(entry.path, entry.paint);
 			return;
@@ -492,17 +495,16 @@ private class CanvasState {
 	public var composite:CompositeMode;
 	public var clip:Null<Rect>;
 
-	public function new() {
-		a = 1.0;
-		b = 0.0;
-		c = 0.0;
-		d = 1.0;
-		tx = 0.0;
-		ty = 0.0;
-		alpha = 1.0;
-		paint = null;
-		composite = CompositeMode.SourceOver;
-		clip = null;
+	public function new() {a = 1.0;
+	b = 0.0;
+	c = 0.0;
+	d = 1.0;
+	tx = 0.0;
+	ty = 0.0;
+	alpha = 1.0;
+	paint = null;
+	composite = CompositeMode.SourceOver;
+	clip = null;
 	}
 
 	public function reset():Void {

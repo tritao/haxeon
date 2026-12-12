@@ -151,7 +151,8 @@ class ComboBox<T> implements View {
 				() -> new SelectionPopupLink()).value;
 			var close = () -> {
 				if (openState.value == true) openState.update(false);
-				if (inputNode != null) context.requestFocus(inputNode.id);
+				var target = inputNode;
+				if (target != null) context.requestFocus(target.id);
 			};
 			var setActive = (index:Int) -> {
 				if (contains(filteredIndices, index)) {

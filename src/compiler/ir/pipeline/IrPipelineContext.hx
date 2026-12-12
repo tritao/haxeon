@@ -15,6 +15,7 @@ import compiler.ir.pipeline.TargetProfile.TargetKind;
  * What the stages of one `IrPipeline` run read besides the program: the target, the program tables and caches the passes take, and
  * the check-mode state. One per run; the stage lists themselves hold no build state.
  */
+@:nullSafety(Strict)
 class IrPipelineContext {
 	public final profile:TargetProfile;
 
@@ -23,7 +24,7 @@ class IrPipelineContext {
 
 	// Assembly (`IrPipeline.assembly`).
 	public var entryPoint:Null<String> = null;
-	public var staticInitializers:Null<Array<IrFunction>> = null;
+	public var staticInitializers:Array<IrFunction> = [];
 	public var exportedFunctions:Null<Array<String>> = null;
 	public var canonicalObjects:Null<Array<IrObject>> = null;
 
@@ -108,6 +109,14 @@ class IrPipelineContext {
 	public function new(profile:TargetProfile, laneTarget:Null<IrValueLaneTarget>) {
 		this.profile = profile;
 		this.laneTarget = laneTarget;
+	}
+
+	/** The value-array lane layout the target stages and the enum lowerings lower to; only a build with a target runs them. */
+	public function lanes():IrValueLaneTarget {
+		var target = laneTarget;
+		if (target == null)
+			throw new compiler.core.InternalError("The target stages need the value-array lane layout");
+		return target;
 	}
 
 	public inline function isWasm():Bool

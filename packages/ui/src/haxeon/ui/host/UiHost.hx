@@ -82,7 +82,7 @@ internal class HostedUiApp implements App {
 	final fonts:FontCollection;
 	final context:DesktopUiHostContext;
 	final ui:UiHostRuntime;
-	var resize:EventSubscription;
+	var resize:Null<EventSubscription> = null;
 	/** The font loads in flight, stopped when the host is disposed. */
 	final loads:Array<Future<Result<Bytes, NativeKitError>>> = [];
 	final loaded:Array<Null<Bytes>> = [];
@@ -94,13 +94,13 @@ internal class HostedUiApp implements App {
 	var caretAt = -1.0;
 	#if !wasm
 	var recorder:DesktopFrameRecorder;
-	var script:ScriptedInput;
+	var script:Null<ScriptedInput> = null;
 	var capturePending = false;
 	var contentReady = false;
 	var frameLimit:Null<FrameLimit>;
 	var captureToken:Null<Int64>;
-	var captureSubscription:EventSubscription;
-	var traceSubscription:EventSubscription;
+	var captureSubscription:Null<EventSubscription> = null;
+	var traceSubscription:Null<EventSubscription> = null;
 	var frameGc:FrameGcScheduler;
 	final diagnostics = UiDiagnostics.parse(Environment.variable);
 	var hostDiagnostics:HostDiagnostics;
@@ -137,13 +137,24 @@ internal class HostedUiApp implements App {
 		surface = window.createSurface(SurfaceOptions.forGpu(logicalWidth, logicalHeight));
 		surface.setFrameMode(SurfaceFrameMode.OnDemand);
 		fonts = FontCollection.create();
-		var initialized = false;
-		defer if (!initialized) dispose();
-		fonts.addDefaultFonts();
+		try {
+			fonts.addDefaultFonts();
+		} catch (e:Dynamic) {
+			fonts.dispose();
+			surface.dispose();
+			throw e;
+		}
 		context = new DesktopUiHostContext(runtime, fonts, window, surface.nativeHandle(),
 			() -> ui.stop(), surface.requestFrame);
 		ui = new UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), options.width,
 			options.height);
+		#if !wasm
+		frameGc = FrameGcScheduler.fromSettings(hostDiagnostics.frameCollection, Environment.variable,
+			options.collectorMode);
+		recorder = new DesktopFrameRecorder(hostDiagnostics);
+		#end
+		var initialized = false;
+		defer if (!initialized) dispose();
 
 		#if wasm
 		NativeKitUIBrowser.nkui_browser_pointer_events(context.window.rawValue, 1);
@@ -162,9 +173,6 @@ internal class HostedUiApp implements App {
 		windowSetup.apply(context.window, context);
 		windowEvents = runtime.events.listen(event -> windowSetup.observe(event, context));
 		recording = EventRecording.start(hostDiagnostics, options.width, options.height, runtime.events);
-		frameGc = FrameGcScheduler.fromSettings(hostDiagnostics.frameCollection, Environment.variable,
-			options.collectorMode);
-		recorder = new DesktopFrameRecorder(hostDiagnostics);
 		// A capture counts only the frames the recorder can write.
 		frameLimit = new FrameLimit(frameCount(hostDiagnostics.capture, runtime.frameLimit),
 			recorder.enabled ? () -> contentReady : null);
@@ -251,22 +259,26 @@ internal class HostedUiApp implements App {
 		}
 		var onFrameRendered = options.onFrameRendered;
 		if (onFrameRendered != null) onFrameRendered();
-		var appContext = ui.app().context();
-		var animationWait = appContext.animationWaitSeconds();
-		animationAt = animationWait < 0 ? -1.0 : now + animationWait;
-		caretAt = appContext.textInput.takeCaretFrameAt();
+		var renderedApp = ui.app();
+		var appContext = renderedApp == null ? null : renderedApp.context();
+		if (appContext != null) {
+			var animationWait = appContext.animationWaitSeconds();
+			animationAt = animationWait < 0 ? -1.0 : now + animationWait;
+			caretAt = appContext.textInput.takeCaretFrameAt();
+		}
 		#if !wasm
 		var ready = options.contentReady;
 		contentReady = ready == null || ready();
 		if (contentReady) {
 			recorder.contentReady();
-			if (script != null) script.start(now);
+			var activeScript = script;
+			if (activeScript != null) activeScript.start(now);
 		}
 		recorder.finishFrame(ui, false, recorder.finishedAt());
 		if (recorder.elapsed() && (script == null || script.complete))
 			captureToken = acquired.token();
 		#end
-		if (appContext.needsAnimationFrame) surface.requestFrame();
+		if (appContext != null && appContext.needsAnimationFrame) surface.requestFrame();
 		// The application's own clock, such as a running simulation, changes what it shows without input.
 		else {
 			var continuous = options.continuousFrames;
@@ -288,13 +300,14 @@ internal class HostedUiApp implements App {
 			return Math.POSITIVE_INFINITY;
 		}
 		var nextInput:Null<Float> = null;
-		if (script != null) {
+		var activeScript = script;
+		if (activeScript != null) {
 			var active = ScriptedInput.backHandler;
 			defer ScriptedInput.backHandler = active;
 			ScriptedInput.backHandler = context.handleBack;
-			while (script.tick(now, context.events, context.window, label -> {}, at -> {},
+			while (activeScript.tick(now, context.events, context.window, label -> {}, at -> {},
 				seconds -> {})) {}
-			nextInput = script.secondsUntilNext(now);
+			nextInput = activeScript.secondsUntilNext(now);
 		}
 		if (recorder.elapsed() && (script == null || script.complete)) surface.requestFrame();
 		#else

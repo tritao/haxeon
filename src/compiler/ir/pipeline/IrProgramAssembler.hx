@@ -20,6 +20,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedProgram;
 
 /** What an assembly is for, which decides what it may drop and how it lays classes out. */
+@:nullSafety(Strict)
 enum abstract IrAssemblyMode(Int) {
 	/** A build that keeps no running module: it prunes what its entry does not reach. */
 	var Plain;
@@ -37,6 +38,7 @@ enum abstract IrAssemblyMode(Int) {
  * pipeline execution to `IrPipeline.assembly`, and runtime surface & entry synthesis to
  * `IrRuntimeSurface`.
  */
+@:nullSafety(Strict)
 class IrProgramAssembler {
 	/** The enums each function names, read at the runtime surface (`IrEnumRuntimeSpecializations.mentionsAt`). */
 	@:processWide("a step's declaration, only ever read")
@@ -113,11 +115,9 @@ class IrProgramAssembler {
 
 	/** The program of `functions`, generated IR, and the tables, assembled for the target `profile` (`IrPipeline.assembly`). */
 	public static function assemble(generator:IrGenerator, profile:TargetProfile, functions:Array<IrFunction>,
-			?natives:Array<IrNative>,
-			?objects:Array<IrObject>,
-			?interfaces:Array<IrInterface>, ?enums:Array<IrEnum>, ?staticFields:Array<IrStaticField>,
-			?staticInitializers:Array<IrFunction>,
-			?entryPoint:String, ?cNatives:Array<IrCNative>, ?reflectableObjects:Array<String>,
+			natives:Array<IrNative>, objects:Array<IrObject>, interfaces:Array<IrInterface>, enums:Array<IrEnum>,
+			staticFields:Array<IrStaticField>, staticInitializers:Array<IrFunction>, entryPoint:Null<String>,
+			cNatives:Array<IrCNative>, reflectableObjects:Array<String>,
 			?inlineCache:IrInlineCache,
 			?valueTarget:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget,
 			?exportedFunctions:Array<String>,
@@ -126,12 +126,11 @@ class IrProgramAssembler {
 			?meter:compiler.core.IrPassMeter, ?stageMemos:compiler.ir.reuse.IrStageMemos,
 			?classIds:compiler.ir.model.Ir.IrClassIdState):IrProgram {
 		var allFunctions:Array<IrFunction> = [];
-		if (staticInitializers != null)
-			for (initializer in staticInitializers)
-				allFunctions.push(initializer);
+		for (initializer in staticInitializers)
+			allFunctions.push(initializer);
 		for (fn in functions)
 			allFunctions.push(fn);
-		if (objects != null && !compiler.core.Maps.isEmpty(generator.facts.observableFieldBits))
+		if (!compiler.core.Maps.isEmpty(generator.facts.observableFieldBits))
 			for (object in objects) {
 				var count = generator.facts.observableClassFieldCount(object.name);
 				if (count == null)
@@ -141,16 +140,14 @@ class IrProgramAssembler {
 				builder.returnValue(builder.constInt(count));
 				allFunctions.push(builder.finish(object.name + ".$haxeonObservableFieldCount", I32, Ordinary));
 			}
-		if (objects != null) {
-			for (helper in IrNullableScalarFlow.fieldHelpers(objects, stageMemos))
-				allFunctions.push(helper);
-			// Wasm returns a split nullable scalar result as a pair value (`IrNullableScalarFlow.ValuePair`), a value without a
-			// native layout: its own canonical layout.
-			if (profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm) {
-				objects = objects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
-				if (canonicalObjects != null)
-					canonicalObjects = canonicalObjects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
-			}
+		for (helper in IrNullableScalarFlow.fieldHelpers(objects, stageMemos))
+			allFunctions.push(helper);
+		// Wasm returns a split nullable scalar result as a pair value (`IrNullableScalarFlow.ValuePair`), a value without a native
+		// layout: its own canonical layout.
+		if (profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm) {
+			objects = objects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
+			if (canonicalObjects != null)
+				canonicalObjects = canonicalObjects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
 		}
 		var context = new IrPipelineContext(profile, valueTarget);
 		if (options != null)
@@ -177,9 +174,8 @@ class IrProgramAssembler {
 		// What a plain build's prune keeps (docs/design/REACHABILITY_WALK.md): the roots are the entry function, the initializers `__init` runs and the
 		// exported functions.
 		var pruneRoots = entryPoint == null ? ["main", "Main.main"] : [entryPoint];
-		if (staticInitializers != null)
-			for (initializer in staticInitializers)
-				pruneRoots.push(initializer.name);
+		for (initializer in staticInitializers)
+			pruneRoots.push(initializer.name);
 		if (exportedFunctions != null)
 			for (name in exportedFunctions)
 				pruneRoots.push(name);
@@ -190,7 +186,7 @@ class IrProgramAssembler {
 		// Clear local references so this frame does not pin the pre-assembly function list across all assembly stages.
 		allFunctions = [];
 		functions = [];
-		staticInitializers = null;
+		staticInitializers = [];
 		var assembled = IrPipeline.assembly.run(input, context).program;
 		if (assembled == null)
 			throw new InternalError("IR assembly did not finish the program");

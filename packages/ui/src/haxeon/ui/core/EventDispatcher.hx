@@ -234,11 +234,13 @@ class EventDispatcher {
 			0,
 			pointerId,
 			timestamp < 0.0 ? PlatformClock.now() : timestamp);
-		root.walk(node -> {
-			if (event.propagationStopped || contains(path, node)) return;
-			event.setCurrentTarget(node);
-			node.invokePointerDownOutside(event);
-		});
+		var currentRoot = root;
+		if (currentRoot != null)
+			currentRoot.walk(node -> {
+				if (event.propagationStopped || contains(path, node)) return;
+				event.setCurrentTarget(node);
+				node.invokePointerDownOutside(event);
+			});
 	}
 
 	static function contains(path:Array<RenderNode>, node:RenderNode):Bool {
@@ -539,8 +541,8 @@ class EventDispatcher {
 
 	/** Returns the deepest cursor intent for the hovered or captured pointer path. */
 	public function cursorShape(pointerId:Int = 0):UiCursorShape {
-		var path = capturedPath(pointerId);
-		if (path.length == 0) path = hoverPaths.get(pointerId);
+		var captured = capturedPath(pointerId);
+		var path:Null<Array<RenderNode>> = captured.length == 0 ? hoverPaths.get(pointerId) : captured;
 		if (path == null) return UiCursorShape.Arrow;
 		var index = path.length - 1;
 		while (index >= 0) {
@@ -729,9 +731,10 @@ class EventDispatcher {
 	}
 
 	function dispatchDirect(id:WidgetId, kind:String):Void {
-		if (root == null) return;
+		var currentRoot = root;
+		if (currentRoot == null) return;
 		var node = focus.eligibleNode(id);
-		if (node == null) node = root.find(id);
+		if (node == null) node = currentRoot.find(id);
 		if (node == null) return;
 		dispatchPreparedDirect(node, new UiEvent(kind, id));
 	}

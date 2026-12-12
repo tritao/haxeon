@@ -13,88 +13,88 @@ package haxeon.ui;
  */
 struct LayoutStyle implements Diffable implements Equatable {
 	/** The box's width. */
-	public var width(default, set):LayoutAxis;
+	@:nullSafety(Off) public var width(default, set):LayoutAxis;
 
 	/** The box's height. */
-	public var height(default, set):LayoutAxis;
+	@:nullSafety(Off) public var height(default, set):LayoutAxis;
 	/** Width divided by height; zero disables aspect-ratio sizing. */
-	public var aspectRatio(default, set):Float;
+	public var aspectRatio(default, set):Float = 0.0;
 
 	/** Whether children are laid out top to bottom or left to right. */
-	public var direction(default, set):LayoutDirection;
+	@:nullSafety(Off) public var direction(default, set):LayoutDirection;
 
 	/** Where children sit horizontally. */
-	public var childAlignX(default, set):LayoutAlignmentX;
+	@:nullSafety(Off) public var childAlignX(default, set):LayoutAlignmentX;
 
 	/** Where children sit vertically. */
-	public var childAlignY(default, set):LayoutAlignmentY;
+	@:nullSafety(Off) public var childAlignY(default, set):LayoutAlignmentY;
 	/** Main-axis free-space distribution policy. */
-	public var childDistribution(default, set):LayoutDistribution;
+	@:nullSafety(Off) public var childDistribution(default, set):LayoutDistribution;
 
 	/** Whether the box flows with its siblings or is placed at its position. */
-	public var positioning(default, set):LayoutPositioning;
+	@:nullSafety(Off) public var positioning(default, set):LayoutPositioning;
 	/** Controls whether children flow onto additional rows or columns. */
-	public var wrapMode(default, set):LayoutWrapMode;
+	@:nullSafety(Off) public var wrapMode(default, set):LayoutWrapMode;
 	/** Vertical gap between wrapped rows. */
-	public var rowGap(default, set):Float;
+	public var rowGap(default, set):Float = 0.0;
 	/** Horizontal gap between wrapped columns. */
-	public var columnGap(default, set):Float;
+	public var columnGap(default, set):Float = 0.0;
 	/** Cross-axis alignment override when this node is a child. */
-	public var alignSelf(default, set):LayoutSelfAlignment;
+	@:nullSafety(Off) public var alignSelf(default, set):LayoutSelfAlignment;
 
 	/** Its left edge within its parent, when placed. */
-	public var positionX(default, set):Float;
+	public var positionX(default, set):Float = 0.0;
 
 	/** Its top edge within its parent, when placed. */
-	public var positionY(default, set):Float;
+	public var positionY(default, set):Float = 0.0;
 
 	/** Its stacking order among siblings. */
-	public var zIndex(default, set):Int;
+	public var zIndex(default, set):Int = 0;
 
 	/** Whether its parent's clip applies to it. */
-	public var clipToParent(default, set):Bool;
+	public var clipToParent(default, set):Bool = true;
 	/** Paint above ordinary content, scoped to the nearest enclosing overlay. Requires Absolute positioning. */
-	public var overlay(default, set):Bool;
+	public var overlay(default, set):Bool = false;
 
 	/** Space between its edges and its children. */
-	public var padding(default, set):Insets;
+	@:nullSafety(Off) public var padding(default, set):Insets;
 
 	/** Space between consecutive children. */
-	public var childGap(default, set):Float;
+	public var childGap(default, set):Float = 0.0;
 
 	/** Its fill. */
-	public var background(default, set):Color;
+	@:nullSafety(Off) public var background(default, set):Color;
 
 	/** Its top-left corner radius. */
-	public var radiusTopLeft(default, set):Float;
+	public var radiusTopLeft(default, set):Float = 0.0;
 
 	/** Its top-right corner radius. */
-	public var radiusTopRight(default, set):Float;
+	public var radiusTopRight(default, set):Float = 0.0;
 
 	/** Its bottom-left corner radius. */
-	public var radiusBottomLeft(default, set):Float;
+	public var radiusBottomLeft(default, set):Float = 0.0;
 
 	/** Its bottom-right corner radius. */
-	public var radiusBottomRight(default, set):Float;
+	public var radiusBottomRight(default, set):Float = 0.0;
 
 	/** Whether children are clipped at its left and right edges. */
-	public var clipHorizontal(default, set):Bool;
+	public var clipHorizontal(default, set):Bool = false;
 
 	/** Whether children are clipped at its top and bottom edges. */
-	public var clipVertical(default, set):Bool;
+	public var clipVertical(default, set):Bool = false;
 
 	/** Whether it is drawn and hit tested; hidden, it keeps its place in layout. */
-	public var visible(default, set):Bool;
+	public var visible(default, set):Bool = true;
 
 	/** A transform applied when compositing; layout is unaffected. */
-	public var transform(default, set):Transform2D;
+	@:nullSafety(Off) public var transform(default, set):Transform2D;
 	/** Normalized horizontal pivot used after layout resolves the node width. */
-	public var transformOriginX(default, set):Float;
+	public var transformOriginX(default, set):Float = 0.5;
 	/** Normalized vertical pivot used after layout resolves the node height. */
-	public var transformOriginY(default, set):Float;
+	public var transformOriginY(default, set):Float = 0.5;
 
 	/** The fields assigned since the style was made, as Diff bits; a copy keeps them. */
-	public var assigned(default, null):Int;
+	public var assigned(default, null):Int = 0;
 
 	/** The Diff bits of the fields that describe the box: every field but `assigned`, which records them. */
 	public static final valueFields:Int = haxeon.Diff.all<LayoutStyle>() & ~haxeon.Diff.bit(\LayoutStyle.assigned);
@@ -107,39 +107,20 @@ struct LayoutStyle implements Diffable implements Equatable {
 	static final DefaultTransform:Transform2D = Transform2D.identity();
 
 	/** The default style: fit to content, top to bottom, transparent. */
-	public function new() {
-		width = LayoutAxis.fit();
-		height = LayoutAxis.fit();
-		aspectRatio = 0.0;
-		direction = LayoutDirection.TopToBottom;
-		childAlignX = LayoutAlignmentX.Start;
-		childAlignY = LayoutAlignmentY.Start;
-		childDistribution = LayoutDistribution.Start;
-		positioning = LayoutPositioning.Flow;
-		wrapMode = LayoutWrapMode.NoWrap;
-		rowGap = 0.0;
-		columnGap = 0.0;
-		alignSelf = LayoutSelfAlignment.Inherit;
-		positionX = 0.0;
-		positionY = 0.0;
-		zIndex = 0;
-		clipToParent = true;
-		overlay = false;
-		padding = DefaultPadding;
-		childGap = 0.0;
-		background = DefaultBackground;
-		radiusTopLeft = 0.0;
-		radiusTopRight = 0.0;
-		radiusBottomLeft = 0.0;
-		radiusBottomRight = 0.0;
-		clipHorizontal = false;
-		clipVertical = false;
-		visible = true;
-		transform = DefaultTransform;
-		transformOriginX = 0.5;
-		transformOriginY = 0.5;
-		// The defaults are not assignments.
-		assigned = 0;
+	public function new() {width = LayoutAxis.fit();
+	height = LayoutAxis.fit();
+	direction = LayoutDirection.TopToBottom;
+	childAlignX = LayoutAlignmentX.Start;
+	childAlignY = LayoutAlignmentY.Start;
+	childDistribution = LayoutDistribution.Start;
+	positioning = LayoutPositioning.Flow;
+	wrapMode = LayoutWrapMode.NoWrap;
+	alignSelf = LayoutSelfAlignment.Inherit;
+	padding = DefaultPadding;
+	background = DefaultBackground;
+	transform = DefaultTransform;
+	// The defaults are not assignments.
+	assigned = 0;
 	}
 
 	/**
