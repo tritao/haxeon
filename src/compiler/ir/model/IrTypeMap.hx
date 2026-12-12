@@ -14,11 +14,10 @@ class IrTypeMap<V> {
 	var nameHashes:Map<String, Int> = [];
 	var count = 0;
 
-	public function new() {
-		keys = [];
-		values = [];
-		hashes = [];
-		allocate(16);
+	public function new() {keys = [];
+	values = [];
+	hashes = [];
+	allocate(16);
 	}
 
 	public var size(get, never):Int;

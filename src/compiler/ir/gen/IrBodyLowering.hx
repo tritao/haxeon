@@ -1461,7 +1461,8 @@ class IrBodyLowering {
 	}
 
 	/** A fresh array consumed through a fresh iterator. Keep next() on the runtime path if it could be exhausted. */
-	static function immediateIteratorArray(gen:IrGenerator, body:TypedBody, iterator:TypedExprId, nextType:Null<IrType>):TypedExprId {
+	static function immediateIteratorArray(gen:IrGenerator, body:TypedBody, iterator:TypedExprId,
+			nextType:Null<IrType>):TypedExprId {
 		var source = arrayIteratorSourceInBody(body, iterator);
 		if (source == iterator)
 			return iterator;
@@ -1478,7 +1479,8 @@ class IrBodyLowering {
 		if (!nonempty || !IrIteratorReplacement.replaceable(nextType))
 			return iterator;
 		return switch body.types[body.exprTypeAt(source)] {
-			case TArray(element) if (compiler.ir.model.IrTypeIdentity.same(gen.lowerArrayElement(element), nextType)): source;
+			case TArray(element) if (compiler.ir.model.IrTypeIdentity.same(gen.lowerArrayElement(element), nextType))
+				: source;
 			default: iterator;
 		};
 	}
@@ -2999,7 +3001,8 @@ class IrBodyLowering {
 						if (builder.isTerminated())
 							return value;
 						if (source == iterator)
-							handledCall = nextType == null ? builder.iteratorHasNext(value) : builder.iteratorNext(value, nextType);
+							handledCall = nextType == null
+								? builder.iteratorHasNext(value) : builder.iteratorNext(value, nextType);
 						else
 							handledCall = nextType == null ? builder.less(builder.constInt(0), builder.arraySize(value))
 								: gen.elementGet(builder, value, builder.constInt(0), nextType);

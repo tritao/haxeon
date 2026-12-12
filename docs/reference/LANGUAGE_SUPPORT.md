@@ -548,9 +548,8 @@ Where Haxeon differs from Haxe's checker:
   used for its operators, so a vector, unit or matrix type is written with methods (`a.add(b)`). It
   waits for demand from ported code or the packages' math types; `std` takes spans of time as `Float` seconds meanwhile.
 - `@:structInit` classes: an object literal where such a class is expected (`var style:LayoutStyle = {childGap: 12};`)
-  is a type mismatch; use object initializers (`new LayoutStyle {childGap = 12}`,
-  [OBJECT_INITIALIZERS.md](../design/OBJECT_INITIALIZERS.md)) or named arguments + struct memberwise initializers
-  ([NAMED_ARGUMENTS.md](../design/NAMED_ARGUMENTS.md)) instead.
+  is a type mismatch; use object initializers (`new LayoutStyle {childGap = 12}`) or named arguments + struct
+  memberwise initializers instead.
 - A method whose return type would be inferred from `++field` (`function next() return ++i;`): `E1020`. Declare the
   return type.
 - A generic call whose type argument is a type variable something after the call still fixes (`var values = [];

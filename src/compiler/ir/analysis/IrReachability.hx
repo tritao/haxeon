@@ -525,14 +525,13 @@ class IrReachabilityWalk {
 	final signature:Null<IrFunction->Void>;
 
 	public function new(program:IrProgram, keepLiveClasses = false, ?edges:IrFunction->IrBodyEdges,
-			?signature:IrFunction->Void) {
-		index = IrProgramIndex.of(program);
-		this.keepLiveClasses = keepLiveClasses;
-		this.edges = edges;
-		this.signature = signature;
-		for (fn in program.functions)
-			byName.set(fn.name, fn);
-		nativeResults = IrConstructed.nativeResults(program);
+			?signature:IrFunction->Void) {index = IrProgramIndex.of(program);
+	this.keepLiveClasses = keepLiveClasses;
+	this.edges = edges;
+	this.signature = signature;
+	for (fn in program.functions)
+		byName.set(fn.name, fn);
+	nativeResults = IrConstructed.nativeResults(program);
 	}
 
 	public function visit(root:String):Void {

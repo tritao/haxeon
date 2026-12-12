@@ -2044,14 +2044,13 @@ class IrValueArrayLanes {
 	final lanes:Array<Int> = [];
 	var frozen = false;
 
-	public function new(program:IrProgram) {
-		valueObjects =
-			[for (object in program.objects) if (object.isValue) object.name => true];
-		valueEnums =
-			[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
-		for (native in program.natives)
-			if (ordinaryRef(native.symbol))
-				ordinaryRefNatives.set(native.name, true);
+	public function new(program:IrProgram) {valueObjects =
+		[for (object in program.objects) if (object.isValue) object.name => true];
+	valueEnums =
+		[for (declaration in program.enums) if (declaration.inlineStorage != null) declaration.name => true];
+	for (native in program.natives)
+		if (ordinaryRef(native.symbol))
+			ordinaryRefNatives.set(native.name, true);
 	}
 
 	/** What the check depends on, as text: the value classes, the inline enums and the reference natives, each sorted. */
