@@ -10,6 +10,9 @@
 // Labels sit inside their rows. With --hanging-labels each label's text box starts 21 pixels into
 // its 32-pixel row instead, so its glyphs reach into the next row and every row depends on the
 // label above it: the draw order the renderer may not change.
+//
+// With --churn one label takes a new content generation every two frames, so kept geometry is inserted (and its page
+// uploaded) every frame, as when scrolling brings new content in; the pixels stay the same.
 #include "compositor/render_plan.h"
 #include "prepare/nanovg_path.h"
 #include "prepare/text_engine.h"
@@ -232,6 +235,17 @@ void hover(Scene &scene, int frame) {
     }
 }
 
+// A label's generation changes every two frames: the first frame sees a new key, the second keeps its geometry.
+void churn(Scene &scene, int frame) {
+    auto &main = scene.plan.passes.back();
+    int label = 0;
+    const int changed = (frame / 2) % (kPanels * kRows);
+    for (auto &command : main.commands) {
+        if (command.kind != RenderCommandKind::GlyphBatch) continue;
+        if (label++ == changed) command.content_generation = 100000 + frame / 2;
+    }
+}
+
 // Thread CPU time excludes waits for the GPU or display; wall time is reported alongside it.
 double thread_cpu_us() {
 #if defined(CLOCK_THREAD_CPUTIME_ID)
@@ -277,6 +291,7 @@ struct Options {
     int frames = 300;
     const char *dump_path = nullptr;
     bool hanging_labels = false;
+    bool churn = false;
 };
 
 int run(nk_surface surface, int width, int height, const Options &options) {
@@ -302,6 +317,7 @@ int run(nk_surface surface, int width, int height, const Options &options) {
     uint64_t checksum = 0;
     for (int frame = 0; frame < warmup + frames; ++frame) {
         hover(scene, frame);
+        if (options.churn) churn(scene, frame);
         if (frame == warmup) first = renderer->stats();
         RenderExecutionError error{};
         const auto started = std::chrono::steady_clock::now();
@@ -326,9 +342,9 @@ int run(nk_surface surface, int width, int height, const Options &options) {
     const double count = static_cast<double>(frames);
     std::size_t commands = 0;
     for (const auto &pass : scene.plan.passes) commands += pass.commands.size();
-    std::printf("render-draw-benchmark frames=%d commands=%zu passes=%zu framebuffer=%dx%d labels=%s\n",
+    std::printf("render-draw-benchmark frames=%d commands=%zu passes=%zu framebuffer=%dx%d labels=%s%s\n",
                 frames, commands, scene.plan.passes.size(), width, height,
-                options.hanging_labels ? "hanging" : "in-row");
+                options.hanging_labels ? "hanging" : "in-row", options.churn ? " churn" : "");
     std::printf("  thread_cpu_us/frame: median=%.1f p10=%.1f p90=%.1f mean=%.1f\n", cpu.median,
                 cpu.p10, cpu.p90, cpu.mean);
     std::printf("  wall_us/frame: median=%.1f p10=%.1f p90=%.1f mean=%.1f\n", wall.median, wall.p10,
@@ -341,6 +357,8 @@ int run(nk_surface surface, int width, int height, const Options &options) {
                 (last.uniform_changes - first.uniform_changes) / count,
                 (last.submitted_command_bytes - first.submitted_command_bytes) / count,
                 (last.passes - first.passes) / count);
+    std::printf("  per frame: gpu_upload_bytes=%.0f\n",
+                static_cast<double>(last.gpu.upload_bytes - first.gpu.upload_bytes) / count);
     std::printf("  framebuffer_checksum=%016llx\n", static_cast<unsigned long long>(checksum));
     return last.draws > first.draws ? 0 : 7;
 }
@@ -351,6 +369,7 @@ int main(int argc, char **argv) {
     Options run_options;
     for (int index = 1; index < argc; ++index) {
         if (!std::strcmp(argv[index], "--hanging-labels")) run_options.hanging_labels = true;
+        if (!std::strcmp(argv[index], "--churn")) run_options.churn = true;
         if (index + 1 >= argc) continue;
         if (!std::strcmp(argv[index], "--frames")) run_options.frames = std::max(1, std::atoi(argv[index + 1]));
         if (!std::strcmp(argv[index], "--dump")) run_options.dump_path = argv[index + 1];
