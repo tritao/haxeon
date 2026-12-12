@@ -218,7 +218,7 @@ internal class CanvasCommandBuffer {
 			float(0.0);
 	}
 
-	function writeMask(value:Mask):Void {
+	function writeMask(value:Null<Mask>):Void {
 		if (value == null) {
 			word(NativeKitUI.UiMaskKind.None.rawValue);
 			word(0);

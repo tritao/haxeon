@@ -350,8 +350,8 @@ class ScrollController implements haxeon.ui.animation.Animation {
 		binding.changed = callback;
 		binding.scheduler = clock;
 		binding.owner = owner;
-		if (binding.scheduler != null
-			&& (offsetX != targetX || offsetY != targetY || isFlinging)) binding.scheduler.track(this);
+		if (clock != null
+			&& (offsetX != targetX || offsetY != targetY || isFlinging)) clock.track(this);
 	}
 
 	@:allow(haxeon.ui.widgets.scroll.ScrollBinding)

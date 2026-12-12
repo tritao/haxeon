@@ -23,12 +23,12 @@ class UiOverlay implements Disposable {
 	final layout:LayoutFrame;
 	final frameInfo:FrameInfo;
 	final fonts:FontCollection;
-	var renderer:Renderer;
-	var context:UiContext;
-	var binding:UiSurfaceBinding;
-	var resizeSubscription:EventSubscription;
-	var owner:DisposalRegistration;
-	var lastView:View;
+	var renderer:Null<Renderer> = null;
+	var context:Null<UiContext> = null;
+	var binding:Null<UiSurfaceBinding> = null;
+	var resizeSubscription:Null<EventSubscription> = null;
+	var owner:Null<DisposalRegistration> = null;
+	var lastView:Null<View> = null;
 	var surfaceLogicalWidth = 0;
 	var lastWidth = 0;
 	var lastHeight = 0;
@@ -50,8 +50,9 @@ class UiOverlay implements Disposable {
 		defer if (!attached) overlay.dispose();
 		if (fonts == null) overlay.fonts.addDefaultFonts();
 		overlay.renderer = Renderer.create();
-		overlay.context = new UiContext(null, overlay.fonts);
-		overlay.binding = UiSurfaceBinding.attach(overlay.context, window, surface, events);
+		var ctx = new UiContext(null, overlay.fonts);
+		overlay.context = ctx;
+		overlay.binding = UiSurfaceBinding.attach(ctx, window, surface, events);
 		overlay.resizeSubscription = surface.onResize(overlay.resize);
 		overlay.owner = window.registerDependent(overlay.dispose);
 		attached = true;
@@ -69,7 +70,8 @@ class UiOverlay implements Disposable {
 	function resize(width:Int, height:Int, framebufferWidth:Int, framebufferHeight:Int):Void {
 		if (width <= 0) return;
 		if (fixedLogicalWidth != null) {
-			binding.setCoordinateScale(width / fixedLogicalWidth);
+			var currentBinding = binding;
+			if (currentBinding != null) currentBinding.setCoordinateScale(width / fixedLogicalWidth);
 		} else if (surfaceLogicalWidth != width) {
 			surfaceLogicalWidth = width;
 			dirty = true;
@@ -81,18 +83,19 @@ class UiOverlay implements Disposable {
 	 * and returns the step to submit with the application's own work.
 	 */
 	public function frameStep(view:View, frame:SurfaceFrame, tick:FrameTick):SurfaceFrameStep {
-		if (disposed)
+		var ctx = context, activeRenderer = renderer;
+		if (disposed || ctx == null || activeRenderer == null)
 			throw BindingError.disposed("UiOverlay.frameStep", "The UI overlay has been disposed");
 		var logicalWidth:Float = fixedLogicalWidth ?? (surfaceLogicalWidth > 0 ? surfaceLogicalWidth : tick.width);
 		var scale = tick.width / logicalWidth;
 		var height = tick.height / scale;
-		if (dirty || lastView != view || context.isDirty() || context.needsAnimationFrame
+		if (dirty || lastView != view || ctx.isDirty() || ctx.needsAnimationFrame
 			|| tick.width != lastWidth || tick.height != lastHeight) {
 			layout.setViewport(logicalWidth, height);
 			layout.deltaSeconds = tick.deltaSeconds;
 			dirty = false;
 			try {
-				context.submit(view, layout);
+				ctx.submit(view, layout);
 			} catch (error:haxe.Exception) {
 				dirty = true;
 				throw error;
@@ -102,7 +105,7 @@ class UiOverlay implements Disposable {
 			lastHeight = tick.height;
 		}
 		frameInfo.set(logicalWidth, height, tick.width, tick.height, scale);
-		return context.frameStep(renderer, frame, frameInfo);
+		return ctx.frameStep(activeRenderer, frame, frameInfo);
 	}
 
 	/** Requests a new build after the application changes state read by the view. */

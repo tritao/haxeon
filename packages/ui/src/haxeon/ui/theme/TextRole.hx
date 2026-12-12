@@ -46,15 +46,15 @@ class TextRoleStyle {
 	// The override is immutable and a role changes only when a theme edits it, so the last one is kept with the values it was
 	// built from and reused while they still match.
 	var cached:Null<TextStyleOverride> = null;
-	var cachedFont:FontFamily;
-	var cachedSize:Float;
-	var cachedSpacing:Float;
-	var cachedWrap:TextWrap;
-	var cachedAlignment:TextAlignment;
-	var cachedLineHeight:Float;
-	var cachedDirection:TextDirection;
-	var cachedColor:Null<Color>;
-	var cachedTabWidth:Int;
+	var cachedFont:FontFamily = FontFamily.Default;
+	var cachedSize:Float = 0.0;
+	var cachedSpacing:Float = 0.0;
+	var cachedWrap:TextWrap = TextWrap.None;
+	var cachedAlignment:TextAlignment = TextAlignment.Start;
+	var cachedLineHeight:Float = 0.0;
+	var cachedDirection:TextDirection = TextDirection.Auto;
+	var cachedColor:Null<Color> = null;
+	var cachedTabWidth:Int = 4;
 
 	/** Converts this complete role into a sparse style usable in a nested scope. */
 	public function toOverride():TextStyleOverride {

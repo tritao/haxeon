@@ -78,7 +78,7 @@ class EffectChain {
 	 */
 	public function normalized():EffectChain {
 		var result:Array<VisualEffect> = [];
-		var matrix:Array<Float> = null;
+		var matrix:Null<Array<Float>> = null;
 		for (effect in effects) {
 			if (isMatrixEffect(effect)) {
 				var next = matrixFor(effect);

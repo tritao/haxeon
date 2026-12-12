@@ -67,6 +67,7 @@ internal class ScriptedInput {
 		var kindValue = item.field("kind");
 		if (kindValue == null || kindValue.match(Null)) kindValue = item.field("type");
 		var kind = kindValue == null ? null : kindValue.asText();
+		if (kind == null) throw 'Unsupported scripted input kind: $kindValue';
 		switch kind {
 			case "move":
 				add(at, PointerTo(number(item, "x", kind), number(item, "y", kind)));
@@ -78,13 +79,15 @@ internal class ScriptedInput {
 				add(at, Keystroke(integer(item, "key", kind, null), integer(item, "modifiers", kind, 0)));
 			case "text":
 				var text = item.field("text");
-				if (text == null || text.asText() == null || text.asText().isEmpty())
+				var textValue = text == null ? null : text.asText();
+				if (textValue == null || textValue.isEmpty())
 					throw "Text events require non-empty text";
-				add(at, TypeText(text.asText()));
+				add(at, TypeText(textValue));
 			case "checkpoint":
 				var label = item.field("label");
-				if (label == null || label.asText() == null) throw "Checkpoint requires a text label";
-				add(at, Checkpoint(label.asText()));
+				var labelValue = label == null ? null : label.asText();
+				if (labelValue == null) throw "Checkpoint requires a text label";
+				add(at, Checkpoint(labelValue));
 			case "touch":
 				var actionValue = item.field("action");
 				var action = switch actionValue == null ? null : actionValue.asText() {

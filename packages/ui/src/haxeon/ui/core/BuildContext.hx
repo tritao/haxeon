@@ -238,7 +238,7 @@ class BuildContext implements Disposable {
 	function get_inheritedStyle():Null<ComputedStyle> return styleParent;
 
 	/** Builds descendants with the given computed style as their inheritance source. */
-	public function withStyleParent<T>(parent:ComputedStyle, build:Void->T):T {
+	public function withStyleParent<T>(parent:Null<ComputedStyle>, build:Void->T):T {
 		if (parent == null || build == null) throw "A style parent and build callback are required";
 		var previous = styleParent;
 		styleParent = parent;
@@ -880,8 +880,9 @@ class BuildContext implements Disposable {
 		for (owner in renderScopes) {
 			if (owner.disposed || !owner.mounted) continue;
 			var change = owner.callerChanges();
-			if (change != null)
-				throw 'A caller changed the ${change} of component root ${stateStore.describe(owner.root.id)}; pass a RootModifier to BuildContext.build instead';
+			var ownerRoot = owner.root;
+			if (change != null && ownerRoot != null)
+				throw 'A caller changed the ${change} of component root ${stateStore.describe(ownerRoot.id)}; pass a RootModifier to BuildContext.build instead';
 		}
 	}
 
@@ -909,6 +910,7 @@ class BuildContext implements Disposable {
 			previous.keep(component, scope, styleParent, text);
 			// The body's subtree keeps its IDs; the new modifier's children were claimed as the caller built them.
 			var root = previous.root;
+			if (root == null) throw "Reused render scope has no root";
 			// Swapping the modifier edits a submitted root: announce it so the frame compares it with what was shown.
 			if (previous.hasModifier() || modifier != null) recordPrior(root);
 			previous.setModifier(null);
@@ -941,7 +943,9 @@ class BuildContext implements Disposable {
 				&& previous.mounted && previous.sameSlot(owner)) stateStore.touchScope(previous.resourceId);
 			throw error;
 		}
-		return owner.root;
+		var mountedRoot = owner.root;
+		if (mountedRoot == null) throw "Mounted render scope has no root";
+		return mountedRoot;
 	}
 
 	/** The latest mounted scope of each component identity, for keeping a body whose inputs are equal. */
@@ -1014,9 +1018,10 @@ class BuildContext implements Disposable {
 	 * the running scope, not by identity as `latestOf` finds a class instance.
 	 */
 	public function latestDescription<T:View>():Void->T {
-		var owner = activeRenderScope;
-		if (owner == null)
+		var current = activeRenderScope;
+		if (current == null)
 			throw "latestDescription is for a component's body";
+		final owner:RenderScope = current;
 		return () -> cast owner.latest;
 	}
 
@@ -1025,8 +1030,9 @@ class BuildContext implements Disposable {
 	 * A parent run with equal inputs keeps the body and only records its new description.
 	 */
 	public function latestOf<T:View>(component:T):Void->T {
-		var owner = activeRenderScope;
-		if (owner == null || owner.component != component) return () -> component;
+		var current = activeRenderScope;
+		if (current == null || current.component != component) return () -> component;
+		final owner:RenderScope = current;
 		return () -> cast owner.latest;
 	}
 
@@ -1102,7 +1108,7 @@ class BuildContext implements Disposable {
 		stateStore.setOwnedStates(ResourceId.scope(owner.resourceId), ownedIds);
 		stateStore.finishUsage(marker);
 		completed = true;
-		stateStore.retain(ownedIds, false);
+		if (ownedIds != null) stateStore.retain(ownedIds, false);
 		return result;
 	}
 
@@ -1115,8 +1121,11 @@ class BuildContext implements Disposable {
 
 	/** Resource liveness follows the current mounted tree, including bodies rerun outside a full build. */
 	public function retainRenderScopeState(mounted:Map<Int, RenderNode>):Void {
-		for (owner in renderScopes) if (!owner.disposed
-			&& mounted.get(owner.root.id.value) == owner.root) stateStore.touchScope(owner.resourceId);
+		for (owner in renderScopes) {
+			var ownerRoot = owner.root;
+			if (!owner.disposed && ownerRoot != null && mounted.get(ownerRoot.id.value) == ownerRoot)
+				stateStore.touchScope(owner.resourceId);
+		}
 	}
 
 	/**
@@ -1191,7 +1200,8 @@ class BuildContext implements Disposable {
 		var index = 0;
 		while (index < renderScopes.length) {
 			var owner = renderScopes[index];
-			owner.mounted = mounted.get(owner.root.id.value) == owner.root;
+			var ownerRoot = owner.root;
+			owner.mounted = ownerRoot != null && mounted.get(ownerRoot.id.value) == ownerRoot;
 			if (!owner.disposed && stateStore.scopeOwner(owner.resourceId) == owner) {
 				index++;
 				continue;
@@ -1422,6 +1432,8 @@ private class KeptWidgetIds implements haxeon.ui.core.Key.WidgetIdKeep {
 
 	public function keeps(id:Int):Bool {
 		var mounted = this.mounted, states = this.states, retained = this.retained;
-		return mounted != null && (mounted.exists(id) || states.containsValue(id) || retained.has(id));
+		return mounted != null
+			&& (mounted.exists(id) || (states != null && states.containsValue(id))
+			|| (retained != null && retained.has(id)));
 	}
 }

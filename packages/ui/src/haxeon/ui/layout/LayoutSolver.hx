@@ -458,7 +458,7 @@ internal class LayoutSolver {
 		if (root == null) return null;
 		var kept:Array<Float> = [];
 		var order:Array<LayoutBox> = [];
-		var owners:Array<LayoutBox> = [];
+		var owners:Array<Null<LayoutBox>> = [];
 		var members:Array<Array<LayoutBox>> = [];
 		eachInTreeOrder(root, box -> {
 			order.push(box);
@@ -1009,7 +1009,7 @@ internal class LayoutSolver {
 			// A node kept across a release still has the box an earlier solver made; this solver makes its own.
 			var box = node.layoutBox;
 			if (box == null || box.solver != this) {
-				box = new LayoutBox();
+				box = new LayoutBox(node);
 				box.solver = this;
 				node.layoutBox = box;
 			}
@@ -1017,7 +1017,7 @@ internal class LayoutSolver {
 		}
 		var at = retainedById.get(node.id);
 		if (at >= 0) return retainedBoxes[at];
-		var box = new LayoutBox();
+		var box = new LayoutBox(node);
 		retainedById.set(node.id, retainedBoxes.length);
 		retainedBoxes.push(box);
 		return box;
@@ -2208,7 +2208,7 @@ internal class StackingContext {
 
 /** A node's layout state: what the solver computed for it, and what it keeps of earlier solves. */
 internal class LayoutBox {
-	public var node:LayoutNode = null;
+	public var node:LayoutNode;
 	/**
 	 * Its parent's box, and its children's boxes in order as the last solve that visited it found them (with a spare
 	 * list the next visit builds into, once it has had children); and the boxes in its subtree, itself included.
@@ -2370,7 +2370,9 @@ internal class LayoutBox {
 	public var absolute:Bool = false;
 	public var overlay:Bool = false;
 
-	public function new() {}
+	public function new(node:LayoutNode) {
+		this.node = node;
+	}
 
 	/** Starts its stacking afresh: an empty context of its own when it `owns` one, else none. */
 	public function startStacking(owns:Bool):Void {

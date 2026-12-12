@@ -135,10 +135,10 @@ internal class SpinnerPainter implements Disposable {
 		animationToken = animation;
 		registration = null;
 
-		var madeCircle:Path = null;
-		var madeArc:Path = null;
-		var madeBar:Path = null;
-		var madePaint:SolidPaint = null;
+		var madeCircle:Null<Path> = null;
+		var madeArc:Null<Path> = null;
+		var madeBar:Null<Path> = null;
+		var madePaint:Null<SolidPaint> = null;
 		try {
 			madeCircle = createCircle();
 			madeArc = createArc();

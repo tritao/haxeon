@@ -70,24 +70,24 @@ internal class StyleResolver {
 	/** Number of entries currently held by this resolver's bounded cache. */
 	public var cachedStyleCount(get, never):Int;
 
-	public function new(?scheduler:AnimationScheduler) {
-		frameworkSource = new StyleSource("framework", "default", -1, "framework");
-		var defaultBuilder = new StyleBuilder();
-		var defaults = StyleValue.defaults();
-		for (property in StyleProperty.all())
-			defaultBuilder.setDeclaration(defaults[property.slot], frameworkSource);
-		defaultStyle = defaultBuilder.build();
-		this.scheduler = scheduler;
-		animatedValues = new Map();
-		targets = new Map();
-		activeAnimations = new Map();
-		youngCache = new Map();
-		oldCache = new Map();
-		youngCacheCount = 0;
-		oldCacheCount = 0;
-		cacheHitCount = 0;
-		cacheMissCount = 0;
-		resolutionCount = 0;
+	public function new(?scheduler:AnimationScheduler) {frameworkSource = new StyleSource("framework", "default", -1,
+		"framework");
+	var defaultBuilder = new StyleBuilder();
+	var defaults = StyleValue.defaults();
+	for (property in StyleProperty.all())
+		defaultBuilder.setDeclaration(defaults[property.slot], frameworkSource);
+	defaultStyle = defaultBuilder.build();
+	this.scheduler = scheduler;
+	animatedValues = new Map();
+	targets = new Map();
+	activeAnimations = new Map();
+	youngCache = new Map();
+	oldCache = new Map();
+	youngCacheCount = 0;
+	oldCacheCount = 0;
+	cacheHitCount = 0;
+	cacheMissCount = 0;
+	resolutionCount = 0;
 	}
 
 	function get_cacheHits():Int
@@ -472,14 +472,16 @@ internal class StyleResolver {
 			var transition = transitionFor(property, theme, application);
 			if (transition == null || !property.hasInterpolation || !result.has(property)) continue;
 			var key = animationKey(target, property);
-			var next:StyleValue = result.declaration(property);
+			var rawNext = result.declaration(property);
+			if (rawNext == null) continue;
+			final next:StyleValue = rawNext;
 			var previousTarget = targets.get(key);
 			var animated = animatedValues.get(key);
 			if (animated == null) {
 				targets.set(key, next);
 				animated = new Signal(next);
 				animatedValues.set(key, animated);
-			} else if (!previousTarget.sameAs(next)) {
+			} else if (previousTarget == null || !previousTarget.sameAs(next)) {
 				targets.set(key, next);
 				stop(key);
 				var value = animated;
@@ -531,11 +533,10 @@ internal class StyleResolverTransitions {
 	/** Whether no animation was running: a style resolved mid-animation is not cached. */
 	public var settled:Bool;
 
-	public function new() {
-		keys = [];
-		values = [];
-		signals = [];
-		settled = true;
+	public function new() {keys = [];
+	values = [];
+	signals = [];
+	settled = true;
 	}
 }
 

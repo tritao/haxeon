@@ -87,6 +87,11 @@ internal class DesktopFrameRecorder {
 		scriptedFrameAt:Float,
 		scriptedFrameDeliveredAt:Float,
 		scriptedFrameDispatch:Float
+	} = {
+		scriptedFrameCount: 0,
+		scriptedFrameAt: -1.0,
+		scriptedFrameDeliveredAt: -1.0,
+		scriptedFrameDispatch: 0.0
 	};
 	var pointerFirstAt = -1.0;
 	var pointerLatestAt = -1.0;
@@ -98,10 +103,9 @@ internal class DesktopFrameRecorder {
 	var frameRequestReason = "none";
 	var frameRequestSerial = 0;
 
-	public function new(diagnostics:HostDiagnostics) {
-		capture = diagnostics.capture;
-		eventHistoryLimit = diagnostics.eventHistoryLimit;
-		enabled = capture != null;
+	public function new(diagnostics:HostDiagnostics) {capture = diagnostics.capture;
+	eventHistoryLimit = diagnostics.eventHistoryLimit;
+	enabled = capture != null;
 	}
 
 	public function attach(pump:EventPump, window:WindowHandle):Null<EventSubscription> {
@@ -206,8 +210,8 @@ internal class DesktopFrameRecorder {
 			Collector.resetCensus();
 			Collector.startCensus(65536);
 		}
-		var metrics = liveRuntime.app() == null
-			? null : liveRuntime.app().context().frameMetrics;
+		var liveApp = liveRuntime.app();
+		var metrics = liveApp == null ? null : liveApp.context().frameMetrics;
 		var displayedAt:Null<Float> = null;
 		var record:FrameRecord = {
 			frame: liveRuntime.rendered,
@@ -359,7 +363,7 @@ internal class DesktopFrameRecorder {
 		var application = state.app();
 		var renderer:Renderer = cast state.frameRenderer();
 		var current = capture;
-		if (current == null) return;
+		if (current == null || application == null) return;
 		var directory = current.directory;
 		Files.createDirectory(directory).unwrap();
 		if (current.allocations) {

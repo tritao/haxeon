@@ -214,8 +214,9 @@ class Tooltip implements View {
 			if (fillAnchor) headerModifier.width = LayoutAxis.stretch();
 			var headerId:Null<WidgetId> = null;
 			headerModifier.on(UiEventKind.Focus, _ -> {
-				focused.update((headerId == null
-					|| !context.interactionStates.peek(headerId).contains(StyleState.Hovered))
+				var id = headerId;
+				focused.update((id == null
+					|| !context.interactionStates.peek(id).contains(StyleState.Hovered))
 					&& (showWhen == null || showWhen()));
 			});
 			headerModifier.on(UiEventKind.Blur, _ -> {

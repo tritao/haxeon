@@ -48,7 +48,9 @@ class NullSafetyInitialization {
 			else
 				unassigned.push(field);
 		}
-		if (unassigned.length == 0 || (!constructorTyped && hasConstructor(classDecl)))
+		// A struct without an explicit constructor gets a synthesized memberwise or zero-initializing constructor.
+		if (unassigned.length == 0 || (!constructorTyped && hasConstructor(classDecl))
+			|| (classDecl.isStruct == true && !hasConstructor(classDecl)))
 			return;
 		var pending:Map<String, Bool> = [for (field in unassigned) field.name => true];
 		if (constructor != null) {

@@ -26,8 +26,10 @@ private class GestureSequence {
 	public function new(target:WidgetId, event:UiEvent, recognizers:Array<GestureRecognizer>) {
 		this.target = target;
 		pointerId = event.pointerId;
-		startX = x = event.x;
-		startY = y = event.y;
+		x = event.x;
+		startX = x;
+		y = event.y;
+		startY = y;
 		this.recognizers = recognizers.copy();
 		elapsed = 0.0;
 		moved = false;
@@ -57,8 +59,10 @@ private class PinchState {
 		this.second = second;
 		this.recognizers = recognizers;
 		this.startDistance = startDistance;
-		startFocusX = focusX = (first.x + second.x) * 0.5;
-		startFocusY = focusY = (first.y + second.y) * 0.5;
+		focusX = (first.x + second.x) * 0.5;
+		startFocusX = focusX;
+		focusY = (first.y + second.y) * 0.5;
+		startFocusY = focusY;
 		scale = 1.0;
 	}
 }
@@ -84,11 +88,10 @@ class GestureArena {
 	var elapsedSeconds:Float;
 	internal var revision(default, null):Int;
 
-	internal function new() {
-		active = new Map();
-		lastTaps = new Map();
-		elapsedSeconds = 0.0;
-		revision = 0;
+	internal function new() {active = new Map();
+	lastTaps = new Map();
+	elapsedSeconds = 0.0;
+	revision = 0;
 	}
 
 	/** Monotonic UI time accumulated from submitted frame deltas. */

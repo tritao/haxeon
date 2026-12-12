@@ -44,7 +44,8 @@ class AccessibilityAudit {
 			issues.push(new AccessibilityIssue(node.id.value, "missing-semantics",
 				"Interactive nodes need an accessibility role and state"));
 		if (semantics != null) {
-			var valueEnd = semantics.textStart + (semantics.value == null ? 0 : semantics.value.codePointCount());
+			var value = semantics.value;
+			var valueEnd = semantics.textStart + (value == null ? 0 : value.codePointCount());
 			if (semantics.textStart < 0 || semantics.documentLength < 0 || valueEnd > semantics.documentLength)
 				issues.push(new AccessibilityIssue(node.id.value, "text-range-out-of-bounds",
 					'Text range ${semantics.textStart}...${valueEnd} must fit within document length ${semantics.documentLength}'));

@@ -34,13 +34,12 @@ internal class VirtualViewport {
 		if (itemCount == 0) {
 			first = 0;
 			last = 0;
-			return;
+		} else {
+			var visibleFirst = (this.offset / itemExtent).toInt();
+			var visibleLast = ((this.offset + viewportExtent) / itemExtent).toInt() + 1;
+			first = (visibleFirst - leadingOverscan).max(0);
+			last = itemCount.min(visibleLast + trailingOverscan);
 		}
-
-		var visibleFirst = (this.offset / itemExtent).toInt();
-		var visibleLast = ((this.offset + viewportExtent) / itemExtent).toInt() + 1;
-		first = (visibleFirst - leadingOverscan).max(0);
-		last = itemCount.min(visibleLast + trailingOverscan);
 	}
 
 	public function contains(index:Int):Bool
@@ -89,11 +88,11 @@ class VirtualizationPolicy {
  */
 internal class VirtualExtentViewport {
 	public final itemCount:Int;
-	public var viewportExtent(default, null):Float;
-	public var offset(default, null):Float;
+	public var viewportExtent(default, null):Float = 0.0;
+	public var offset(default, null):Float = 0.0;
 	public final totalExtent:Float;
-	public var first(default, null):Int;
-	public var last(default, null):Int;
+	public var first(default, null):Int = 0;
+	public var last(default, null):Int = 0;
 	final offsets:Array<Float>;
 
 	public var count(get, never):Int;

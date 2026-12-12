@@ -222,12 +222,13 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	function updateAnimation():Void {
-		if (scheduler == null) return;
+		var activeScheduler = scheduler;
+		if (activeScheduler == null) return;
 		if (animating()) {
-			handle = scheduler.track(this);
+			handle = activeScheduler.track(this);
 		} else {
 			cancelHandle();
-			scheduler.remove(this);
+			activeScheduler.remove(this);
 		}
 	}
 

@@ -530,7 +530,7 @@ class TextField implements View {
 		var textNode = context.createNode(context.rootId("text"),
 			useTextNode ? LayoutVisualKind.Text : LayoutVisualKind.Custom,
 			textNodeStyle);
-		if (showsPlaceholder) textNode.layout.text = placeholder;
+		if (showsPlaceholder && placeholder != null) textNode.layout.text = placeholder;
 		else if (useTextNode) textNode.layout.text = editor.layoutText();
 		else
 			textNode.layout.intrinsicContent = editor.renderContent;
@@ -711,7 +711,8 @@ class TextField implements View {
 			return changed;
 		});
 		node.on(UiEventKind.PointerDown, event -> {
-			if (touchPan != null) touchPan.stopFling();
+			var pan = touchPan;
+			if (pan != null) pan.stopFling();
 			var pointerAction = latest().onTextPointerDown;
 			if (enabled && pointerAction != null && textNode.resolved != null) {
 				var geometry:ResolvedLayoutItem = cast textNode.resolved;
@@ -725,9 +726,9 @@ class TextField implements View {
 				}
 			}
 			if (!enabled || event.button != 0 || textNode.resolved == null) return;
-			if (touchPan != null && (event.data is UiTouchData)) {
-				if (touchPan.tracking && touchPan.panning && touchPan.pointer != event.pointerId) return;
-				touchPan.begin(event.pointerId, event.x, event.y);
+			if (pan != null && (event.data is UiTouchData)) {
+				if (pan.tracking && pan.panning && pan.pointer != event.pointerId) return;
+				pan.begin(event.pointerId, event.x, event.y);
 				return;
 			}
 			event.capturePointer();
@@ -756,15 +757,16 @@ class TextField implements View {
 					point.y - geometry.y + editor.scrollOffsetY);
 				pointerMove(hit.offset, event);
 			}
-			if (enabled && touchPan != null && touchPan.tracking && touchPan.pointer == event.pointerId) {
+			var pan = touchPan;
+			if (enabled && pan != null && pan.tracking && pan.pointer == event.pointerId) {
 				var allowX = editor.paragraphStyle.wrap == TextWrap.None;
-				if (!touchPan.panning) {
+				if (!pan.panning) {
 					if (event.defaultPrevented) {
-						touchPan.tracking = false;
+						pan.tracking = false;
 						return;
 					}
-					var movedX = event.x - touchPan.startX;
-					var movedY = event.y - touchPan.startY;
+					var movedX = event.x - pan.startX;
+					var movedY = event.y - pan.startY;
 					if (movedX * movedX + movedY * movedY < ReadOnlyTouchPanController.TouchSlop
 						* ReadOnlyTouchPanController.TouchSlop) return;
 					var canX = allowX && editor.maxScrollX() > 0.0;
@@ -773,23 +775,23 @@ class TextField implements View {
 					var absY = movedY.abs();
 					var claims = (canX && canY) || (canY && absY >= absX) || (canX && absX >= absY);
 					if (!claims) {
-						touchPan.tracking = false;
+						pan.tracking = false;
 						return;
 					}
-					touchPan.panning = true;
-					touchPan.lastX = event.x;
-					touchPan.lastY = event.y;
-					touchPan.velocity.reset();
-					touchPan.velocity.add(PlatformClock.now(), event.x, event.y);
+					pan.panning = true;
+					pan.lastX = event.x;
+					pan.lastY = event.y;
+					pan.velocity.reset();
+					pan.velocity.add(PlatformClock.now(), event.x, event.y);
 					event.capturePointer();
 					event.preventDefault();
 					return;
 				}
-				var deltaX = allowX ? touchPan.lastX - event.x : 0.0;
-				var deltaY = touchPan.lastY - event.y;
-				touchPan.lastX = event.x;
-				touchPan.lastY = event.y;
-				touchPan.velocity.add(PlatformClock.now(), event.x, event.y);
+				var deltaX = allowX ? pan.lastX - event.x : 0.0;
+				var deltaY = pan.lastY - event.y;
+				pan.lastX = event.x;
+				pan.lastY = event.y;
+				pan.velocity.add(PlatformClock.now(), event.x, event.y);
 				var movedX = deltaX != 0.0 && editor.scrollByX(deltaX);
 				var movedY = deltaY != 0.0 && scrollReadOnly(editor, deltaY);
 				if (movedX || movedY) refresh();
@@ -802,16 +804,17 @@ class TextField implements View {
 			drag.update(event.x, event.y);
 		});
 		node.on(UiEventKind.PointerUp, event -> {
-			if (touchPan != null && touchPan.tracking && touchPan.pointer == event.pointerId) {
-				var wasPanning = touchPan.panning;
-				touchPan.tracking = false;
-				touchPan.panning = false;
+			var pan = touchPan;
+			if (pan != null && pan.tracking && pan.pointer == event.pointerId) {
+				var wasPanning = pan.panning;
+				pan.tracking = false;
+				pan.panning = false;
 				if (wasPanning) {
 					var now = PlatformClock.now();
-					touchPan.velocity.add(now, event.x, event.y);
-					touchPan.velocity.compute(now);
+					pan.velocity.add(now, event.x, event.y);
+					pan.velocity.compute(now);
 					var allowX = editor.paragraphStyle.wrap == TextWrap.None;
-					touchPan.startFling(allowX ? -touchPan.velocity.velocityX : 0.0, -touchPan.velocity.velocityY,
+					pan.startFling(allowX ? -pan.velocity.velocityX : 0.0, -pan.velocity.velocityY,
 						allowX,
 						true);
 					event.preventDefault();
@@ -823,9 +826,10 @@ class TextField implements View {
 			editor.draggingSelection = false;
 		});
 		node.on(UiEventKind.PointerCancel, event -> {
-			if (touchPan != null && touchPan.tracking && touchPan.pointer == event.pointerId) {
-				touchPan.tracking = false;
-				touchPan.panning = false;
+			var pan = touchPan;
+			if (pan != null && pan.tracking && pan.pointer == event.pointerId) {
+				pan.tracking = false;
+				pan.panning = false;
 				return;
 			}
 			drag.stop();
@@ -996,7 +1000,8 @@ class TextField implements View {
 		node.on(UiEventKind.KeyRepeat, handleKey);
 
 		if (multiline && readOnly) node.on(UiEventKind.Scroll, event -> {
-			if (touchPan != null) touchPan.stopFling();
+			var pan = touchPan;
+			if (pan != null) pan.stopFling();
 			var movedX = editor.paragraphStyle.wrap == TextWrap.None && event.deltaX != 0.0
 				&& editor.scrollByX(event.deltaX);
 			var movedY = scrollReadOnly(editor, event.deltaY);
@@ -1007,9 +1012,11 @@ class TextField implements View {
 		});
 
 		node.on(UiEventKind.TextInput, event -> {
-			if (enabled && !readOnly && delegateEdit(Insert(event.text))) return;
+			var text = event.text;
+			if (text == null) return;
+			if (enabled && !readOnly && delegateEdit(Insert(text))) return;
 			var previousRevision = editor.documentRevision();
-			if (enabled && !readOnly && editor.insert(event.text)) {
+			if (enabled && !readOnly && editor.insert(text)) {
 				editor.resetCaretBlink(PlatformClock.now());
 				publishTextChange(previousRevision);
 			}
@@ -1032,7 +1039,8 @@ class TextField implements View {
 		});
 		node.on(UiEventKind.AccessibilitySetValue, event -> {
 			var previousRevision = editor.documentRevision();
-			if (enabled && !readOnly && editor.replace(0, editor.documentLength(), event.text)) {
+			var text = event.text ?? "";
+			if (enabled && !readOnly && editor.replace(0, editor.documentLength(), text)) {
 				editor.resetCaretBlink(PlatformClock.now());
 				publishTextChange(previousRevision);
 			}

@@ -9,7 +9,7 @@ class LayoutNode {
 	public final id:Int;
 
 	/** What the node draws: a box, text, an image or custom content. */
-	public var visualKind(default, set):LayoutVisualKind;
+	public var visualKind(default, set):LayoutVisualKind = LayoutVisualKind.Box;
 
 	/** Its layout and box style, resolved. */
 	public var style(get, set):NodeStyle;
@@ -20,13 +20,13 @@ class LayoutNode {
 	var storedStyle:NodeStyle;
 
 	/** The text a text node shows. */
-	public var text(default, set):String;
+	public var text(default, set):String = "";
 
 	/** How a text node's text is cut when it is wider than the width layout gives it: not, at its end, or in its middle. */
-	public var truncation(default, set):TextTruncation;
+	public var truncation(default, set):TextTruncation = TextTruncation.None;
 
 	/** The color of that text. */
-	public var textColor(default, set):Color;
+	public var textColor(default, set):Color = DefaultTextColor;
 	/**
 	 * Most nodes never show text, so absent values use shared immutable defaults. Reading these properties allocates
 	 * nothing; assigning a complete style stores its value inline in the optional slot.
@@ -41,25 +41,25 @@ class LayoutNode {
 	static final DefaultTextStyle:TextStyle = new TextStyle();
 	static final DefaultParagraphStyle:ParagraphStyle = new ParagraphStyle();
 	/** Whether this node's own resolved bounds participate in geometric picking. */
-	public var hitSelf(default, set):Bool;
+	public var hitSelf(default, set):Bool = true;
 	/** Whether descendants participate in geometric picking below this node. */
-	public var hitChildren(default, set):Bool;
+	public var hitChildren(default, set):Bool = true;
 	/** Optional external content measured when this node is Custom. */
-	public var intrinsicContent(default, set):Null<LayoutContent>;
+	public var intrinsicContent(default, set):Null<LayoutContent> = null;
 	/** Where the layout places this node, absolutely positioned, after the flow solve; null places it at its position. */
-	public var anchor(default, set):Null<LayoutAnchor>;
+	public var anchor(default, set):Null<LayoutAnchor> = null;
 	/** For a scroll container's content, the offset layout moves it by; null for any other node. */
-	public var scroll(default, set):Null<LayoutScroll>;
+	public var scroll(default, set):Null<LayoutScroll> = null;
 	/** For an absolutely positioned node, what places it during layout instead of its position and sizes; or null. */
-	public var placer(default, set):Null<LayoutPlacer>;
+	public var placer(default, set):Null<LayoutPlacer> = null;
 	/** Intrinsic input version. Sampled from an attached provider before submit; otherwise set by its caller. */
-	public var measureVersion(default, set):Int;
+	public var measureVersion(default, set):Int = 0;
 	/** Paint/text revision consumed by native raster-cache identity. */
-	public var contentRevision(default, set):Int;
+	public var contentRevision(default, set):Int = 0;
 	/** Resolved bounds/transform/clip revision shared by native scene consumers. */
-	public var geometryRevision(default, set):Int;
+	public var geometryRevision(default, set):Int = 0;
 	/** Opacity/effects revision shared by native scene consumers. */
-	public var compositeRevision(default, set):Int;
+	public var compositeRevision(default, set):Int = 0;
 	/** Shared and empty until the first `add`, so leaves allocate no array; change it only through this node's methods. */
 	public var children(default, null):Array<LayoutNode>;
 	/** The node holding this one among its children, or null for a root or a detached node. */
@@ -262,23 +262,10 @@ class LayoutNode {
 		if (id <= 0)
 			throw "Layout node IDs must be positive";
 		this.id = id;
-		this.visualKind = visualKind;
 		storedStyle = style == null ? new NodeStyle() : NodeStyle.of(style);
-		text = "";
-		textColor = DefaultTextColor;
-		hitSelf = true;
-		hitChildren = true;
-		intrinsicContent = null;
-		anchor = null;
-		scroll = null;
-		placer = null;
-		truncation = TextTruncation.None;
-		measureVersion = 0;
-		contentRevision = 0;
-		geometryRevision = 0;
-		compositeRevision = 0;
 		encodeStamp = 0;
 		children = NoChildren;
+		this.visualKind = visualKind;
 	}
 
 	function get_textStyle():TextStyle return peekTextStyle();

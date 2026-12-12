@@ -136,8 +136,7 @@ internal class AccessibilityProjection {
 	final siblings:Array<Int> = [];
 
 	/** An empty projection; its first update projects everything. */
-	public function new() {
-		byDepth = (a, b) -> depthOf(a.id) - depthOf(b.id);
+	public function new() {byDepth = (a, b) -> depthOf(a.id) - depthOf(b.id);
 	}
 
 	/** Notes that `node`'s semantics, or what it passes to its subtree, changed. */
@@ -804,7 +803,7 @@ internal class AccessibilityProjection {
 		var previous = childrenOf.get(parentId);
 		var count = siblings.length - start;
 		var same = previous != null && previous.length == count;
-		if (same) for (index in 0...count)
+		if (same && previous != null) for (index in 0...count)
 			if (previous[index] != scratch[siblings[start + index]].id) {
 			same = false;
 			break;

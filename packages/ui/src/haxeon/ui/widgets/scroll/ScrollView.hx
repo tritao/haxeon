@@ -45,7 +45,7 @@ class ScrollView implements View {
 	public var controller(default, null):ScrollController;
 
 	/** Called with each scroll event the view handles. */
-	public final onScroll:UiEvent->Void;
+	public final onScroll:Null<UiEvent->Void>;
 	/** Shows an interactive overlay scrollbar when vertical content overflows. */
 	public final showScrollbar:Bool;
 

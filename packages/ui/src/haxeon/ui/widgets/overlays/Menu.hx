@@ -118,15 +118,16 @@ class Menu implements View {
 			var labelStyle = TextStyleOverride.combine(TextStyleOverride.fromTextStyle(typography.textStyle),
 				TextStyleOverride.foreground(item.enabled
 				? context.theme.tokens.textPrimary : context.theme.tokens.textDisabled));
-			if (context.fonts != null) {
-				var measurement = TextLayout.create(context.fonts,
+			var fonts = context.fonts;
+			if (fonts != null) {
+				var measurement = TextLayout.create(fonts,
 					item.label,
 					100000.0,
 					typography.textStyle,
 					typography.paragraphStyle);
 				var shortcutWidth = 0.0;
 				if (item.shortcut != null && !item.shortcut.isEmpty()) {
-					var shortcutLayout = TextLayout.create(context.fonts,
+					var shortcutLayout = TextLayout.create(fonts,
 						item.shortcut,
 						100000.0,
 						typography.textStyle,
@@ -210,12 +211,14 @@ class Menu implements View {
 		});
 		// Blank space clears a pointer selection. Keyboard selection survives movement outside the items.
 		menu.on(UiEventKind.PointerMove, event -> {
-			if (itemMove == event || !focusState.pointerSelection || rootId == null) return;
+			var currentRootId = rootId;
+			if (itemMove == event || !focusState.pointerSelection || currentRootId == null) return;
 			focusState.pointerSelection = false;
-			context.requestFocus(rootId);
+			context.requestFocus(currentRootId);
 		});
 		var navigate = (event:haxeon.ui.core.UiEvent) -> {
-			if (rootId != null && event.target.equals(rootId)
+			var currentRootId = rootId;
+			if (currentRootId != null && event.target.equals(currentRootId)
 				&& (event.key == UiKey.Enter || event.key == UiKey.Space)) {
 				event.preventDefault();
 				return;
@@ -261,7 +264,8 @@ class Menu implements View {
 		if (hasDismissHandler) semantics.actions |= AccessibilityAction.Dismiss;
 		menu.semantics = semantics;
 		if (hasDismissHandler) menu.on(UiEventKind.Activate, event -> {
-			if (rootId != null && event.target.equals(rootId)) onDismiss();
+			var currentRootId = rootId;
+			if (currentRootId != null && event.target.equals(currentRootId)) onDismiss();
 		});
 		return context.build(popup, menu);
 	}

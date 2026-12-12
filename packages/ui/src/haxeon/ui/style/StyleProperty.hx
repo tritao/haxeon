@@ -375,7 +375,8 @@ class StyleProperty {
 		EffectChain.empty(), false, StyleImpact.Composite,
 		EffectChain.interpolate);
 	/** Source-alpha mask applied during isolated-layer composition. */
-	public static final Mask:StyleTypedProperty<Mask> = new StyleTypedProperty<Mask>(StyleSlot.Mask, MaskValue, "mask",
+	public static final Mask:StyleTypedProperty<Null<Mask>> = new StyleTypedProperty<Null<Mask>>(StyleSlot.Mask,
+		MaskValue, "mask",
 		null, false,
 		StyleImpact.Composite);
 	/** Paint inputs used by the retained custom progress renderer. */
@@ -421,42 +422,44 @@ class StyleProperty {
 		NumberValue, "letterSpacing", 0.0, true,
 		StyleImpact.TextLayout | StyleImpact.Paint);
 
-	static var definitions:Array<StylePropertyBase>;
+	static var definitions:Null<Array<StylePropertyBase>> = null;
 
 	static function baseProperty(property:StylePropertyBase):StylePropertyBase
 		return property;
 
 	/** Stable registry used by default construction, local-style projection, and inspection. */
 	public static function all():Array<StylePropertyBase> {
-		if (definitions == null) {
-			definitions = [
-				baseProperty(Width), baseProperty(Height), baseProperty(Direction),
-				baseProperty(ChildAlignX), baseProperty(ChildAlignY), baseProperty(ChildDistribution),
-				baseProperty(Positioning), baseProperty(AspectRatio), baseProperty(WrapMode),
-				baseProperty(RowGap), baseProperty(ColumnGap), baseProperty(AlignSelf),
-				baseProperty(PositionX), baseProperty(PositionY), baseProperty(ZIndex),
-				baseProperty(Overlay), baseProperty(ClipToParent), baseProperty(Padding), baseProperty(ChildGap),
-				baseProperty(Background), baseProperty(RadiusTopLeft), baseProperty(RadiusTopRight),
-				baseProperty(RadiusBottomRight), baseProperty(RadiusBottomLeft),
-				baseProperty(ClipHorizontal), baseProperty(ClipVertical), baseProperty(Visible),
-				baseProperty(Transform), baseProperty(TransformOriginX), baseProperty(TransformOriginY),
-				baseProperty(TextColor), baseProperty(FontSize),
-				baseProperty(LetterSpacing), baseProperty(BorderColor), baseProperty(BorderWidth),
-				baseProperty(ShadowColor),
-				baseProperty(ShadowOffsetX), baseProperty(ShadowOffsetY), baseProperty(ShadowBlur),
-				baseProperty(ShadowSpread),
-				baseProperty(Decorations),
-				baseProperty(Opacity), baseProperty(Effects), baseProperty(BackdropEffects),
-				baseProperty(StyleProperty.Mask),
-				baseProperty(ProgressTrackColor), baseProperty(ProgressFillColor),
-				baseProperty(SliderTrackColor), baseProperty(SliderFillColor),
-				baseProperty(SliderThumbColor)
-			];
-			for (index in 0...definitions.length)
-				if (definitions[index].slot != index)
-					throw 'Style property ${definitions[index].name} is not in its slot';
-		}
-		return definitions;
+		var existing = definitions;
+		if (existing != null)
+			return existing;
+		var created = [
+			baseProperty(Width), baseProperty(Height), baseProperty(Direction),
+			baseProperty(ChildAlignX), baseProperty(ChildAlignY), baseProperty(ChildDistribution),
+			baseProperty(Positioning), baseProperty(AspectRatio), baseProperty(WrapMode),
+			baseProperty(RowGap), baseProperty(ColumnGap), baseProperty(AlignSelf),
+			baseProperty(PositionX), baseProperty(PositionY), baseProperty(ZIndex),
+			baseProperty(Overlay), baseProperty(ClipToParent), baseProperty(Padding), baseProperty(ChildGap),
+			baseProperty(Background), baseProperty(RadiusTopLeft), baseProperty(RadiusTopRight),
+			baseProperty(RadiusBottomRight), baseProperty(RadiusBottomLeft),
+			baseProperty(ClipHorizontal), baseProperty(ClipVertical), baseProperty(Visible),
+			baseProperty(Transform), baseProperty(TransformOriginX), baseProperty(TransformOriginY),
+			baseProperty(TextColor), baseProperty(FontSize),
+			baseProperty(LetterSpacing), baseProperty(BorderColor), baseProperty(BorderWidth),
+			baseProperty(ShadowColor),
+			baseProperty(ShadowOffsetX), baseProperty(ShadowOffsetY), baseProperty(ShadowBlur),
+			baseProperty(ShadowSpread),
+			baseProperty(Decorations),
+			baseProperty(Opacity), baseProperty(Effects), baseProperty(BackdropEffects),
+			baseProperty(StyleProperty.Mask),
+			baseProperty(ProgressTrackColor), baseProperty(ProgressFillColor),
+			baseProperty(SliderTrackColor), baseProperty(SliderFillColor),
+			baseProperty(SliderThumbColor)
+		];
+		for (index in 0...created.length)
+			if (created[index].slot != index)
+				throw 'Style property ${created[index].name} is not in its slot';
+		definitions = created;
+		return created;
 	}
 }
 

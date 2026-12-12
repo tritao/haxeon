@@ -31,7 +31,7 @@ class IconButton implements View {
 	public final enabled:Bool;
 
 	/** Called when the button is activated by a click, a tap, or the keyboard. */
-	public final onClick:Void->Void;
+	public final onClick:Null<Void->Void>;
 
 	/** A button showing `icon` and named `label`. Throws when `key` or `label` is empty. */
 	public function new(key:String,

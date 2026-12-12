@@ -58,22 +58,24 @@ internal class CustomPaintCache {
 				entries.set(nodeId, entry);
 				entryIds.push(nodeId);
 			}
-			var contentReused = entry.list != null && canReuse(entry, node);
-			if (contentReused) {
+			var existingList = entry.list;
+			var contentReused = existingList != null && canReuse(entry, node);
+			if (contentReused && existingList != null) {
 				if (entry.hasCommands) {
 					if (!entry.bound) {
-						session.setCustomPaint(nodeId, entry.list);
+						session.setCustomPaint(nodeId, existingList);
 						entry.bound = true;
 					}
 					if (node.cachePolicy != CachePolicy.None) session.setCustomPaintCachePolicy(nodeId,
 						node.cachePolicy);
 				}
 			} else {
-				if (entry.canvas == null) {
-					entry.canvas = new Canvas();
-					entry.canvas.retainRectangles = true;
-				}
 				var canvas = entry.canvas;
+				if (canvas == null) {
+					canvas = new Canvas();
+					canvas.retainRectangles = true;
+					entry.canvas = canvas;
+				}
 				canvas.reset();
 				var geometry:ResolvedLayoutItem = cast resolved;
 				var inspectionStarted = onPaint == null || node == uninspected ? 0.0 : PlatformClock.now();
@@ -85,12 +87,16 @@ internal class CustomPaintCache {
 					target.clip(new Rect(0.0, 0.0, geometry.width, geometry.height));
 					node.paintContent(target);
 				});
-				if (entry.list == null) entry.list = DisplayList.create();
-				canvas.update(entry.list);
+				var list = entry.list;
+				if (list == null) {
+					list = DisplayList.create();
+					entry.list = list;
+				}
+				canvas.update(list);
 				if (onPaint != null && node != uninspected) onPaint(nodeId, PlatformClock.now() - inspectionStarted);
-				entry.hasCommands = entry.list.info().commandCount > 0;
+				entry.hasCommands = list.info().commandCount > 0;
 				if (entry.hasCommands) {
-					session.setCustomPaint(nodeId, entry.list);
+					session.setCustomPaint(nodeId, list);
 					entry.bound = true;
 				} else {
 					session.clearCustomPaint(nodeId);
@@ -116,7 +122,8 @@ internal class CustomPaintCache {
 		entryIds.resize(kept);
 		for (nodeId in stale) {
 			unbind(session, nodeId);
-			entries.get(nodeId).release();
+			var removed = entries.get(nodeId);
+			if (removed != null) removed.release();
 			entries.remove(nodeId);
 		}
 	}
@@ -131,18 +138,26 @@ internal class CustomPaintCache {
 			return;
 		}
 		var rebuilt = false;
-		if (entry.compositeList == null || !canReuseComposite(entry, node)) {
+		var compositeList = entry.compositeList;
+		if (compositeList == null || !canReuseComposite(entry, node)) {
 			rebuilt = true;
-			if (entry.compositeCanvas == null) entry.compositeCanvas = new Canvas();
-			entry.compositeCanvas.reset();
-			node.paintComposite(entry.compositeCanvas);
-			if (entry.compositeList == null) entry.compositeList = DisplayList.create();
-			entry.compositeCanvas.update(entry.compositeList);
+			var compositeCanvas = entry.compositeCanvas;
+			if (compositeCanvas == null) {
+				compositeCanvas = new Canvas();
+				entry.compositeCanvas = compositeCanvas;
+			}
+			compositeCanvas.reset();
+			node.paintComposite(compositeCanvas);
+			if (compositeList == null) {
+				compositeList = DisplayList.create();
+				entry.compositeList = compositeList;
+			}
+			compositeCanvas.update(compositeList);
 			entry.compositeKey = node.retainedCompositeKey();
 			entry.compositeGeometry = cast node.resolved;
 		}
-		if (entry.compositeList.info().commandCount > 0) {
-			if (rebuilt || !entry.compositeBound) session.setCustomPaintComposite(nodeId, entry.compositeList);
+		if (compositeList.info().commandCount > 0) {
+			if (rebuilt || !entry.compositeBound) session.setCustomPaintComposite(nodeId, compositeList);
 			entry.compositeBound = true;
 		} else if (entry.compositeBound) {
 			session.clearCustomPaintComposite(nodeId);
@@ -184,13 +199,14 @@ internal class CustomPaintCache {
 		var key = node.retainedPaintKey();
 		if (key == null || entry.key == null || entry.key != key) return false;
 		if (entry.revision != node.paintRevision) return false;
-		return entry.geometry != null && node.resolved != null && samePaintGeometry(entry.geometry, node.resolved);
+		var geometry = entry.geometry, resolved = node.resolved;
+		return geometry != null && resolved != null && samePaintGeometry(geometry, resolved);
 	}
 
 	static function canReuseComposite(entry:PaintEntry, node:RenderNode):Bool {
 		if (entry.compositeKey != node.retainedCompositeKey()) return false;
-		return entry.compositeGeometry != null && node.resolved != null
-			&& samePaintGeometry(entry.compositeGeometry, node.resolved);
+		var geometry = entry.compositeGeometry, resolved = node.resolved;
+		return geometry != null && resolved != null && samePaintGeometry(geometry, resolved);
 	}
 
 	/** Local custom display lists only depend on the size of their paint plane. */
@@ -229,12 +245,16 @@ private class PaintEntry {
 	public function new() {}
 
 	public function release():Void {
+		var canvas = this.canvas;
 		if (canvas != null) {
 			canvas.reset();
 			canvas.releaseRetained();
 		}
+		var list = this.list;
 		if (list != null) list.dispose();
+		var compositeCanvas = this.compositeCanvas;
 		if (compositeCanvas != null) compositeCanvas.reset();
+		var compositeList = this.compositeList;
 		if (compositeList != null) compositeList.dispose();
 	}
 }

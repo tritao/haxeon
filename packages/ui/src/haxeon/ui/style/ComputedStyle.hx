@@ -89,32 +89,32 @@ class ComputedStyle {
 	public inline function getBoolean(property:StyleTypedProperty<Bool>):Bool return values.boolean(property);
 
 	/** The decorations. A copy, which the caller may change. */
-	public function getDecorations():DecorationChain {
+	public function getDecorations():Null<DecorationChain> {
 		var result = values.decorations;
 		return result == null ? null : result.copy();
 	}
 
 	/** The decorations. The stored value itself, without a copy: do not change it. */
-	public function getDecorationsReadOnly():DecorationChain return values.decorations;
+	public function getDecorationsReadOnly():Null<DecorationChain> return values.decorations;
 
 	/** The effects of `property`. A copy, which the caller may change. */
-	public function getEffects(property:StyleTypedProperty<EffectChain>):EffectChain {
+	public function getEffects(property:StyleTypedProperty<EffectChain>):Null<EffectChain> {
 		var result = values.effectsOf(property);
 		return result == null ? null : result.copy();
 	}
 
 	/** The effects of `property`. The stored value itself, without a copy: do not change it. */
-	public function getEffectsReadOnly(property:StyleTypedProperty<EffectChain>):EffectChain
+	public function getEffectsReadOnly(property:StyleTypedProperty<EffectChain>):Null<EffectChain>
 		return values.effectsOf(property);
 
 	/** The mask. A copy, which the caller may change. */
-	public function getMask():Mask {
+	public function getMask():Null<Mask> {
 		var result = values.mask;
 		return result == null ? null : result.copy();
 	}
 
 	/** The mask. The stored value itself, without a copy: do not change it. */
-	public function getMaskReadOnly():Mask return values.mask;
+	public function getMaskReadOnly():Null<Mask> return values.mask;
 
 	/** The rules that matched, in the order they applied. */
 	public function matchingStyleRules():Array<StyleSource> return matchingRules.copy();
@@ -213,13 +213,12 @@ internal struct StyleValues {
 	public var mask:Null<Mask>;
 
 	/** Every value at its property's default. */
-	public function new() {
-		node = new NodeStyle();
-		paint = new PaintStyle();
-		decorations = StyleProperty.Decorations.defaultValue;
-		effects = StyleProperty.Effects.defaultValue;
-		backdropEffects = StyleProperty.BackdropEffects.defaultValue;
-		mask = StyleProperty.Mask.defaultValue;
+	public function new() {node = new NodeStyle();
+	paint = new PaintStyle();
+	decorations = StyleProperty.Decorations.defaultValue;
+	effects = StyleProperty.Effects.defaultValue;
+	backdropEffects = StyleProperty.BackdropEffects.defaultValue;
+	mask = StyleProperty.Mask.defaultValue;
 	}
 
 	public function color(property:StyleColorProperty):Color return switch (cast property.slot:StyleSlot) {
@@ -290,8 +289,8 @@ internal struct StyleValues {
 		case InsetsValue: StyleValue.insets(cast property, node.padding);
 		case AxisValue: StyleValue.axis(cast property, axis(cast property));
 		case TransformValue: StyleValue.matrix(cast property, node.transform);
-		case DecorationsValue: StyleValue.decorations(decorations);
-		case EffectsValue: StyleValue.effectProperty(cast property, effectsOf(property));
+		case DecorationsValue: StyleValue.decorations(decorations ?? DecorationChain.empty());
+		case EffectsValue: StyleValue.effectProperty(cast property, effectsOf(property) ?? EffectChain.empty());
 		case MaskValue: StyleValue.mask(mask);
 	};
 }
@@ -334,7 +333,8 @@ class StyleDiff {
 	public static function compare(previous:Null<ComputedStyle>, current:Null<ComputedStyle>):StyleDiff {
 		if (previous == current) return Unchanged;
 		if (previous == null || current == null) {
-			var style = previous == null ? current : previous;
+			var style = previous != null ? previous : current;
+			if (style == null) return Unchanged;
 			var impact:StyleImpact = StyleImpact.None, set = false;
 			for (property in StyleProperty.all()) if (style.has(property)) {
 				set = true;

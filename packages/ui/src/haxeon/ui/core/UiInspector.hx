@@ -125,13 +125,13 @@ class UiInspector {
 		var role:Null<AccessibilityRole> = semantics == null ? null : semantics.role;
 		var styleEntries:Array<StyleInspectionEntry> = includeStyleDetails ? [] : NoEntries;
 		var matchingStyleRules:Array<StyleSource> = includeStyleDetails ? [] : NoRules;
-		if (node.computedStyle != null) {
-			if (includeStyleDetails) {
-				styleEntries = node.computedStyle.entries();
-				matchingStyleRules = node.computedStyle.matchingStyleRules();
-			} else node.computedStyle.copyInspectionValues();
-		}
 		var style = node.computedStyle;
+		if (style != null) {
+			if (includeStyleDetails) {
+				styleEntries = style.entries();
+				matchingStyleRules = style.matchingStyleRules();
+			} else style.copyInspectionValues();
+		}
 		var effects:Null<EffectChain> = style == null ? null : style.getEffects(StyleProperty.Effects);
 		var backdropEffects:Null<EffectChain> =
 			style == null ? null : style.getEffects(StyleProperty.BackdropEffects);

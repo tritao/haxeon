@@ -350,13 +350,13 @@ Design debt and levers left once the peak work lands:
   rebuilds (latency, memory) are not benchmarked.
 - **Null safety: maximum by default across Haxeon.**
   1. `"strict-threaded"` in `haxeon.toml`, `?.` safe navigation, `@:escaping`
-     closure checking, constructorless-class `warn` reporting, and per-package
-     `CompilerInputs.ownPaths` scoping are landed; `packages/platform`,
-     `packages/gpu`, `packages/audio`, and `packages/editor` are on
-     `nullSafety = "strict"`.
+     closure checking, constructorless-class `warn` reporting, constructorless
+     `struct` init handling, and per-package `CompilerInputs.ownPaths` scoping
+     are landed; `packages/platform`, `packages/gpu`, `packages/audio`,
+     `packages/editor`, and `packages/ui` are on `nullSafety = "strict"`.
   2. Roll out `nullSafety = "strict"` across the remaining packages
-     (`packages/ui` — ~280 findings, `animation`, `credentials`, `agentkit`),
-     check `stdlib/std/*`, and finish `@:nullSafety(Strict)` on the rest of
+     (`animation`, `credentials`, `agentkit`), check `stdlib/std/*`, and finish
+     `@:nullSafety(Strict)` on the rest of
      `compiler.ir` (`compiler.ir.pipeline` needs `IrAssembly`'s per-stage
      tables made non-null per phase, `compiler.ir.gen` needs the SSA builder's
      null sentinels and the frontend calls that return `Null` reworked, and

@@ -7,11 +7,11 @@ import haxeon.ui.core.BuildCallbacks;
 
 /** Keeps selection scrolling while a captured pointer remains near a viewport edge. */
 internal class SelectionDragController implements Animation implements Disposable implements BuildCallbacks {
-	var scheduler:AnimationScheduler;
-	var active:Void->Bool;
-	var geometry:Void->Null<ResolvedLayoutItem>;
-	var selectAt:(Float, Float) -> Void;
-	var scroll:Float->Bool;
+	var scheduler:Null<AnimationScheduler> = null;
+	var active:Void->Bool = inactive;
+	var geometry:Void->Null<ResolvedLayoutItem> = noGeometry;
+	var selectAt:(Float, Float) -> Void = noSelection;
+	var scroll:Float->Bool = noScroll;
 	var handle:Null<AnimationHandle>;
 	var selectionPending:Bool = false;
 	var x:Float = 0.0;
@@ -39,8 +39,9 @@ internal class SelectionDragController implements Animation implements Disposabl
 	public function update(x:Float, y:Float):Void {
 		this.x = x;
 		this.y = y;
+		var s = scheduler;
 		if (velocity() == 0.0) stop();
-		else if (handle == null || !handle.active) handle = scheduler.track(this);
+		else if (s != null && (handle == null || !handle.active)) handle = s.track(this);
 	}
 
 	function velocity():Float {

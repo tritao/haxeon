@@ -142,24 +142,31 @@ internal class UiHostRuntime implements Disposable {
 	public function render(timeSeconds:Float, repaintOnly:Bool = false, ?acquired:SurfaceFrame):Bool {
 		lastRenderResourceError = null;
 		var frame = this.frame;
-		if (disposed || state != UiHostLifecycle.Running || !frameState.canRender() || application == null
-			|| renderer == null || frame == null)
+		var rawApp = application;
+		var rawRenderer = renderer;
+		var rawFrame = frame;
+		if (disposed || state != UiHostLifecycle.Running || !frameState.canRender() || rawApp == null
+			|| rawRenderer == null || rawFrame == null)
 			return false;
+		final app:UiApplication = rawApp;
+		final activeRenderer:Renderer = rawRenderer;
+		final activeFrame = rawFrame;
 		var allocatedAt = AllocationProbe.now(), allocationsAt = AllocationProbe.allocations();
 		try {
 			callbackDepth++;
-			var appAnimations = application.context().animations;
+			var appAnimations = app.context().animations;
 			// Include a whole animation wait only when the frame ends one that was already waiting before this frame.
 			var animationWait = appAnimations.beginHostFrame();
 			defer appAnimations.endHostFrame();
 			var delta = frameState.nextDelta(timeSeconds, animationWait >= 0.0 ? animationWait + 0.1 : 0.1);
-			frame.configure(frameState.layoutWidth, frameState.layoutHeight, framebufferWidth, framebufferHeight,
+			activeFrame.configure(frameState.layoutWidth, frameState.layoutHeight, framebufferWidth, framebufferHeight,
 				frameState.renderScale, delta);
-			var custom:Null<UiFrameApplication> = acquired != null && (application is UiFrameApplication)
-				? cast application : null;
+			var custom:Null<UiFrameApplication> = acquired != null && (app is UiFrameApplication)
+				? cast app : null;
 			var phaseStarted = PlatformClock.now();
 			var phaseAllocated = AllocationProbe.now();
-			var submitted = custom != null && custom.submitFrame(acquired, frame.dimensions, timeSeconds);
+			var submitted = custom != null && acquired != null
+				&& custom.submitFrame(acquired, activeFrame.dimensions, timeSeconds);
 			if (submitted) {
 				lastPrepareSeconds = 0.0;
 				lastPrepareAllocatedBytes = 0.0;
@@ -169,18 +176,18 @@ internal class UiHostRuntime implements Disposable {
 				{
 					ProfileSpan.begin("ui.prepare");
 					defer ProfileSpan.end("ui.prepare");
-					context.setGpuRenderer(frame.prepare(renderer));
+					context.setGpuRenderer(activeFrame.prepare(activeRenderer));
 				}
 				lastPrepareSeconds = PlatformClock.now() - phaseStarted;
 				lastPrepareAllocatedBytes = AllocationProbe.now() - phaseAllocated;
 				phaseStarted = PlatformClock.now();
 				phaseAllocated = AllocationProbe.now();
 				context.repaintOnly = repaintOnly;
-				application.context().buildContext.environment.pixelDensity = frameState.renderScale;
+				app.context().buildContext.environment.pixelDensity = frameState.renderScale;
 				{
 					ProfileSpan.begin("ui.submit");
 					defer ProfileSpan.end("ui.submit");
-					application.submit(frame.layout);
+					app.submit(activeFrame.layout);
 				}
 				lastApplicationSubmitSeconds = PlatformClock.now() - phaseStarted;
 				lastSubmitAllocatedBytes = AllocationProbe.now() - phaseAllocated;
@@ -194,7 +201,7 @@ internal class UiHostRuntime implements Disposable {
 				{
 					ProfileSpan.begin("ui.render");
 					defer ProfileSpan.end("ui.render");
-					frame.render(application.context(), renderer, acquired);
+					activeFrame.render(app.context(), activeRenderer, acquired);
 				}
 			}
 			lastContextRenderSeconds = PlatformClock.now() - phaseStarted;
@@ -339,11 +346,10 @@ internal class UiHostFrameState {
 	public var surfaceAvailable(default, null):Bool = false;
 	var previousTime:Float = -1.0;
 
-	public function new(width:Int, height:Int) {
-		logicalWidth = width;
-		logicalHeight = height;
-		framebufferWidth = width;
-		framebufferHeight = height;
+	public function new(width:Int, height:Int) {logicalWidth = width;
+	logicalHeight = height;
+	framebufferWidth = width;
+	framebufferHeight = height;
 	}
 
 	/** Dimension changes never imply that a native surface is available. */
