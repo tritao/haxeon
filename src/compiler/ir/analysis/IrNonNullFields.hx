@@ -24,9 +24,14 @@ import compiler.ir.reuse.IrFunctionValues;
  */
 @:nullSafety(Strict)
 class IrFieldKeys {
+	/** Sentinel owner for a direct-call return source (`callKeyBySymbol`), never a class name. */
+	public static inline final CALL_OWNER = "()";
+
+	final callOwnerId:SymbolId = SymbolTable.intern(CALL_OWNER);
+
 	final ids:SymbolMap<Map<Int, Int>> = new SymbolMap();
 
-	/** By key, its class and its field. */
+	/** By key, its class and its field (or `CALL_OWNER` and callee name for a call-return source). */
 	public final owners:Array<String> = [];
 
 	public final fields:Array<String> = [];
@@ -36,6 +41,10 @@ class IrFieldKeys {
 	/** The key of field `field` of class `owner`. */
 	public function key(owner:String, field:String):Int
 		return keyById(SymbolTable.intern(owner), owner, IrSymbol.of(field));
+
+	/** The key representing the return value of direct calls to `callee`. */
+	public inline function callKeyBySymbol(callee:IrSymbol):Int
+		return keyById(callOwnerId, CALL_OWNER, callee);
 
 	/** Fast `SymbolId` + `IrSymbol` variant of `key` (zero string hashing, zero mutex). */
 	public function keyById(ownerId:SymbolId, owner:String, fieldSym:IrSymbol):Int {
@@ -122,21 +131,18 @@ class IrFieldStores {
 	/** Method names called or read on a receiver that is no concrete class (dynamic, virtual, structural). */
 	public final dynamicMethods:Array<String> = [];
 
-	/** Whether any `Return` terminator returns a value that may be null and is neither a tracked source nor a direct call. */
+	/** Whether any `Return` terminator returns a value that may be null and is not a tracked source. */
 	public var returnNullable:Bool = false;
 
-	/** Field keys or own-argument sources (`IrObjectInit.argument`) returned by `Return` terminators. */
+	/** Field keys, call-return keys, or own-argument sources (`IrObjectInit.argument`) returned by `Return` terminators. */
 	public final returnSources:Array<Int> = [];
-
-	/** Direct callees whose return values are returned by `Return` terminators. */
-	public final returnCalls:Array<String> = [];
 
 	public function new() {}
 
 	inline function isEmpty():Bool
 		return nullable.length == 0 && copied.length == 0 && anyOwner.length == 0 && dynamicCalls.length == 0
 			&& inits.length == 0 && closures.length == 0 && callees.length == 0 && methodCallees.length == 0
-			&& dynamicMethods.length == 0 && !returnNullable && returnSources.length == 0 && returnCalls.length == 0;
+			&& dynamicMethods.length == 0 && !returnNullable && returnSources.length == 0;
 
 	/** This contribution, or `NONE` when it has nothing. */
 	public function settled():IrFieldStores
@@ -152,7 +158,7 @@ class IrFieldStores {
 			|| !sameInts(methodPassed, other.methodPassed)
 			|| dynamicMethods.join("\n") != other.dynamicMethods.join("\n")
 			|| returnNullable != other.returnNullable || !sameInts(returnSources, other.returnSources)
-			|| returnCalls.join("\n") != other.returnCalls.join("\n") || inits.length != other.inits.length)
+			|| inits.length != other.inits.length)
 			return false;
 		for (index in 0...inits.length)
 			if (!inits[index].same(other.inits[index]))
@@ -208,7 +214,6 @@ class IrFieldStores {
 		writeTexts(stores.dynamicMethods, output);
 		output.flag(stores.returnNullable);
 		writeKeys(stores.returnSources, keys, output);
-		writeTexts(stores.returnCalls, output);
 	}
 
 	/** Reads what `write` wrote, numbering its field keys in `keys`. */
@@ -252,7 +257,6 @@ class IrFieldStores {
 		readTexts(stores.dynamicMethods, input);
 		stores.returnNullable = input.flag();
 		readKeys(stores.returnSources, keys, input);
-		readTexts(stores.returnCalls, input);
 		return stores;
 	}
 
@@ -450,6 +454,9 @@ class IrNonNullFields {
 	/** By function name, whether the function is proven to always return a non-null reference. */
 	var provenReturns:Map<String, Bool> = [];
 
+	/** By function name, its index in `functions` (or -1 when not unique), populated during `solve`. */
+	var functionIndices:Map<String, Int> = [];
+
 	/**
 	 * The table for `program`'s final functions and objects, kept on it while they are the same arrays. `stores` keeps the
 	 * contributions for later builds, with the field `keys` they name; with `checks` (`--check-reuse`), each one it reuses is read
@@ -618,8 +625,8 @@ class IrNonNullFields {
 			candidates.push(false);
 		for (_ in 0...keys.count())
 			resolved.push(UNRESOLVED);
+		functionIndices = directlyCalled(program, stores, children);
 		var inits = fieldInits(program, stores, children),
-			functionIndices = directlyCalled(program, stores, children),
 			passes = argumentPasses(stores, functionIndices, children);
 		for (index in 0...functions.length) {
 			var fn = functions[index], unique = functionIndices.get(fn.name) == index;
@@ -657,14 +664,6 @@ class IrNonNullFields {
 					if (!holds(source, owner)) {
 						ok = false;
 						break;
-					}
-				if (ok)
-					for (callee in list.returnCalls) {
-						var target = functionIndices.get(callee);
-						if (target == null || target < 0 || !returns[target]) {
-							ok = false;
-							break;
-						}
 					}
 				if (!ok) {
 					returns[owner] = false;
@@ -1076,8 +1075,11 @@ class IrNonNullFields {
 		if (source == IrObjectInit.FRESH)
 			return true;
 		if (source >= 0) {
-			var field = resolve(source);
-			return field >= 0 && candidates[field];
+			var slot = resolve(source);
+			if (slot >= 0)
+				return candidates[slot];
+			var target = -3 - slot;
+			return target >= 0 && target < returns.length && returns[target];
 		}
 		var argument = IrObjectInit.argumentOf(source), first = argumentSlots[owner];
 		return argument >= 0 && first >= 0 && argument < functions[owner].arguments.length
@@ -1098,12 +1100,22 @@ class IrNonNullFields {
 	static inline function isRuntimeName(name:String):Bool
 		return StringTools.startsWith(name, "__") || StringTools.startsWith(name, "$");
 
-	/** The slot of the field `key` names, as declared by its class or a base; -1 when none declares it. */
+	/**
+	 * The slot of the field `key` names, as declared by its class or a base; `-3 - fnIndex` when `key` is a call-return key
+	 * (`IrFieldKeys.CALL_OWNER`) of a unique function; `-1` when neither resolves.
+	 */
 	function resolve(key:Int):Int {
 		var known = resolved[key];
 		if (known != UNRESOLVED)
 			return known;
-		var field = keys.fields[key], index = indices.get(keys.owners[key]), depth = 0, found = -1;
+		var owner = keys.owners[key];
+		if (owner == IrFieldKeys.CALL_OWNER) {
+			var target = functionIndices.get(keys.fields[key]);
+			var found = target != null && target >= 0 ? -3 - target : -1;
+			resolved[key] = found;
+			return found;
+		}
+		var field = keys.fields[key], index = indices.get(owner), depth = 0, found = -1;
 		while (found < 0 && index != null && index >= 0 && depth++ < 256) {
 			var slot = slots[index];
 			for (declared in objects[index].fields) {
@@ -1316,11 +1328,6 @@ class IrNonNullFields {
 			return;
 		if (source != NOT_FRESH) {
 			made.returnSources.push(source);
-			return;
-		}
-		var unwrapped = unwrapReturnValue(body, value), def = body.definingRow(unwrapped);
-		if (def >= 0 && body.opcode(def) == IrOpcode.Call) {
-			made.returnCalls.push(body.symbol(def).name);
 			return;
 		}
 		made.returnNullable = true;
@@ -1596,8 +1603,11 @@ class IrNonNullFields {
 					if (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0))))
 						return IrObjectInit.FRESH;
 					value = body.operand(row, 0);
-				case IrOpcode.Call if (StringTools.startsWith(body.symbol(row).name, "__array_alloc_")):
-					return IrObjectInit.FRESH;
+				case IrOpcode.Call:
+					var sym = body.symbol(row);
+					if (StringTools.startsWith(sym.name, "__array_alloc_"))
+						return IrObjectInit.FRESH;
+					return keys.callKeyBySymbol(sym);
 				case IrOpcode.FieldGet:
 					var objVal = body.operand(row, 0);
 					return switch body.valueType(objVal) {

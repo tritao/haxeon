@@ -73,6 +73,7 @@ class NonNullArgumentsMain {
 		checkMethodEdgeCases();
 		checkFieldFromArgument();
 		checkNonNullReturns();
+		checkReturnFeedback();
 		checkClosureNullChecks();
 		Sys.println("PASS: arguments every direct or concrete method call passes non-null need no check; any other call keeps it");
 	}
@@ -376,6 +377,69 @@ class NonNullArgumentsMain {
 		expect(!analysis.returnsNonNull("wrapMaybe"), "wrapMaybe forwards nullable maybeBox");
 		expect(nullChecks(prog, "useProven") == 0, "dereferencing proven non-null returns needs no NullCheck");
 		expect(nullChecks(prog, "useNullable") == 1, "dereferencing nullable return keeps its NullCheck");
+	}
+
+	/**
+	 * Transitive feedback: a proven non-null return stored into a field proves the field non-null, which proves a getter
+	 * returning that field non-null, which proves an argument receiving that getter's result non-null.
+	 */
+	static function checkReturnFeedback():Void {
+		function program(nullableFactory:Bool):IrProgram {
+			var prog = new IrProgram("main");
+			prog.objects.push(BOX);
+			prog.objects.push({
+				name: "Holder",
+				isValue: false,
+				base: null,
+				interfaces: [],
+				fields: [{name: "box", type: Obj("Box")}],
+				methods: [{name: "getBox", functionName: IrSymbol.of("Holder.getBox")}]
+			});
+			var b = new IrBuilder();
+			b.returnValue(nullableFactory ? b.constNull(Obj("Box")) : b.newObject("Box"));
+			prog.functions.push(b.finish("makeBox", Obj("Box"), Ordinary));
+
+			b = new IrBuilder();
+			var self = b.argument("this", Obj("Holder"));
+			b.fieldSet(self, "box", b.call("makeBox", [], Obj("Box")));
+			b.returnValue(b.constVoid());
+			prog.functions.push(b.finish("Holder.new", Void, Ordinary));
+
+			b = new IrBuilder();
+			self = b.argument("this", Obj("Holder"));
+			b.returnValue(b.fieldGet(self, "box", Obj("Box")));
+			prog.functions.push(b.finish("Holder.getBox", Obj("Box"), Ordinary));
+
+			b = new IrBuilder();
+			var boxArg = b.argument("box", Obj("Box"));
+			b.returnValue(b.fieldGet(boxArg, "value", I32));
+			prog.functions.push(b.finish("readBox", I32, Ordinary));
+
+			b = new IrBuilder();
+			var h = b.newObject("Holder");
+			b.call("Holder.new", [h], Void);
+			var got = b.call("Holder.getBox", [h], Obj("Box"));
+			b.returnValue(b.call("readBox", [got], I32));
+			prog.functions.push(b.finish("main", I32, Ordinary));
+			return prog;
+		}
+		var proven = program(false), provenAnalysis = IrNonNullFields.of(proven);
+		expect(provenAnalysis.returnsNonNull("makeBox"), "makeBox returns fresh Box");
+		expect(provenAnalysis.fieldsOf("Holder").exists("box"), "Holder.box set from makeBox() is proven non-null");
+		expect(provenAnalysis.returnsNonNull("Holder.getBox"), "Holder.getBox returning non-null Holder.box is proven");
+		expect(provenAnalysis.argumentsOf("readBox").indexOf(0) >= 0,
+			"readBox argument from Holder.getBox() is proven non-null");
+		expect(nullChecks(proven, "readBox") == 0, "readBox drops its NullCheck via return->field->return->arg chain");
+
+		var nullable = program(true), nullableAnalysis = IrNonNullFields.of(nullable);
+		expect(!nullableAnalysis.returnsNonNull("makeBox"), "nullable makeBox is not proven");
+		expect(!nullableAnalysis.fieldsOf("Holder").exists("box"),
+			"Holder.box set from nullable makeBox() is nullable");
+		expect(!nullableAnalysis.returnsNonNull("Holder.getBox"),
+			"Holder.getBox returning nullable field is not proven");
+		expect(nullableAnalysis.argumentsOf("readBox").indexOf(0) < 0,
+			"readBox argument from nullable chain is not proven");
+		expect(nullChecks(nullable, "readBox") == 1, "readBox keeps its NullCheck when factory is nullable");
 	}
 
 	/** `CallClosure` drops its `NullCheck` when the closure is proven non-null, and keeps it otherwise. */
