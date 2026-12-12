@@ -29,13 +29,12 @@ import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.gen.IrGenerator;
-import compiler.ir.gen.IrLocalsBuilder;
-import compiler.ir.gen.IrLocalsBuilder.IrBuilderScratch;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.tools.IrInterpreter;
 import compiler.modules.ModuleReachability;
@@ -987,7 +986,7 @@ class TestMain {
 		Sys.println("PASS: nullable enum null checks use dedicated HashLink null branches");
 
 		// A local stored in the entry and read at the end of a long chain: the read looks through every block.
-		var deepBlockCount = 2048, deepBuilder = new IrLocalsBuilder(new IrBuilderScratch());
+		var deepBlockCount = 2048, deepBuilder = new IrBuilder(new IrBuilderScratch());
 		var deepValue = new TypedLocal("value");
 		deepBuilder.store(deepValue, deepBuilder.constInt(42));
 		for (_ in 1...deepBlockCount) {
@@ -1031,7 +1030,7 @@ class TestMain {
 			builder.returnValue(builder.load(y, I32));
 		}, 'Local "y" used before definition');
 		// A loop header made open gets its back edge after the body read the variable, and the phi closes the loop.
-		var loopBuilder = new IrLocalsBuilder(new IrBuilderScratch());
+		var loopBuilder = new IrBuilder(new IrBuilderScratch());
 		var counter = new TypedLocal("i");
 		loopBuilder.store(counter, loopBuilder.constInt(0));
 		var header = loopBuilder.createOpenBlock(), body = loopBuilder.createBlock(), done = loopBuilder.createBlock();
@@ -1051,7 +1050,10 @@ class TestMain {
 		}
 		if (loopPhis != 1)
 			throw 'An open loop header expected one phi, got $loopPhis';
-		Sys.println("PASS: the locals builder rejects late edges and undefined locals, and closes loops");
+		Sys.println("PASS: the builder with locals rejects late edges and undefined locals, and closes loops");
+		expectStringError(() -> new IrBuilder().load(new TypedLocal("x"), I32),
+			"This IR builder was made without locals");
+		Sys.println("PASS: a builder made without locals rejects reads of locals");
 		var mismatched = new IrBuilder(),
 			mismatchedIterator = mismatched.argument("iterator", Iterator(I32)),
 			wrongIteratorElement = mismatched.freshValue("wrongElement", Bytes);
@@ -2871,12 +2873,12 @@ class TestMain {
 		}
 	}
 
-	static function expectBuilderError(build:IrLocalsBuilder->Void, expected:String):Void {
+	static function expectBuilderError(build:IrBuilder->Void, expected:String):Void {
 		try {
-			var builder = new IrLocalsBuilder(new IrBuilderScratch());
+			var builder = new IrBuilder(new IrBuilderScratch());
 			build(builder);
 			builder.finish("invalid", Void, Ordinary);
-			throw 'the locals builder accepted an invalid function; expected "$expected"';
+			throw 'the builder with locals accepted an invalid function; expected "$expected"';
 		} catch (error:InternalError) {
 			if (error.message != expected)
 				throw error;

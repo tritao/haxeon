@@ -8,7 +8,7 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBodyCursor;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrInstructionBuilder.IrInstructions;
+import compiler.ir.model.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;

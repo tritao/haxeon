@@ -1,7 +1,7 @@
 package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
-import compiler.ir.model.IrInstructionBuilder.IrInstructions;
+import compiler.ir.model.IrInstructions;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrBody;
 import compiler.core.InternalError;

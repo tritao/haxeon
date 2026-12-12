@@ -2,27 +2,7 @@ package compiler.ir.model;
 
 import compiler.ir.model.Ir;
 
-/**
- * The instructions both the generator's builder (`IrLocalsBuilder`) and the passes' builder (`IrBuilder`) emit, so an access
- * sequence both need is written once (`IrNullableScalarFlow.readSplit`, `writeSplit`, `IrGenerator.typeTest`).
- */
-interface IrInstructionBuilder {
-	function constBool(value:Bool):IrValue;
-	function constNull(type:IrType):IrValue;
-	function equal(a:IrValue, b:IrValue):IrValue;
-	function call(name:String, args:haxe.ds.ReadOnlyArray<IrValue>, result:IrType):IrValue;
-	function typeValue(type:IrType):IrValue;
-	function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue;
-	function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void;
-	function constInt(value:Int, type:IrType = I32):IrValue;
-	function constFloat(value:Float, type:IrType = F64):IrValue;
-	function intToInt64(value:IrValue):IrValue;
-	function bitAnd(a:IrValue, b:IrValue):IrValue;
-	function unsignedShiftRight(a:IrValue, b:IrValue):IrValue;
-	function toDyn(value:IrValue, ?target:IrType):IrValue;
-}
-
-/** The sequences of `IrInstructionBuilder` instructions both builders emit. */
+/** Instruction sequences more than one builder user emits. */
 class IrInstructions {
 	/**
 	 * The runtime function that boxes a sized integer held in its compute type: `__box_sized_<kind>`
@@ -63,7 +43,7 @@ class IrInstructions {
 	 * The zero of `type`: 0, false or null, held in the type's value type (`IrTypeTools.valueType`) for an integer storage
 	 * type. A type handle has no zero here; such callers place their own.
 	 */
-	public static function zero(builder:IrInstructionBuilder, type:IrType):IrValue
+	public static function zero(builder:IrBuilder, type:IrType):IrValue
 		return switch IrTypeTools.valueType(type) {
 			case Bool: builder.constBool(false);
 			case I32: builder.constInt(0);
@@ -77,7 +57,7 @@ class IrInstructions {
 	 * Dynamic: a box of its width (ADR 0024 decision 5), which compares, converts and prints as its value. Any other type
 	 * boxes as itself.
 	 */
-	public static function toDynSized(builder:IrInstructionBuilder, value:IrValue, width:IrType):IrValue
+	public static function toDynSized(builder:IrBuilder, value:IrValue, width:IrType):IrValue
 		return IrTypeTools.isIntegerStorage(width) && IrTypeIdentity.same(value.type, IrTypeTools.valueType(width))
 			? builder.call(sizedBoxName(width), [value], Dyn) : builder.toDyn(value);
 }

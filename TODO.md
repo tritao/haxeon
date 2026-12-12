@@ -151,17 +151,6 @@ regular recursive generic enums are in the next section.
   real typer. Queued for the service lane after stage 2 items 1 to 3 of
   step 2.7.
 
-### Direct SSA follow-ups
-
-From [DIRECT_SSA.md](docs/design/DIRECT_SSA.md)'s trade-offs: the generator
-builds SSA as it emits, so there is no form over mutable locals to rebuild
-SSA from.
-
-- **One SSA builder.** `IrLocalsBuilder` (locals) and `IrBuilder` (explicit
-  phis, used by the passes) are separate. Merge them, locals as an option, so
-  passes that restructure control flow repair SSA through the same machinery
-  the generator uses.
-
 ### Structure after the memory work
 
 Design debt and levers left once the peak work lands:

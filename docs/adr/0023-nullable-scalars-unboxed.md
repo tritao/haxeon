@@ -59,7 +59,7 @@ else its phi group touches.
 3. **Fields.** A `Null<S>` field of a class is two physical fields, the flag and the payload, named as
    `IrInlineValueLayout` names an optional value's slots (`$inline:<length>:<name>:present` and `:value`). The layout is
    decided where the class's object is made (`IrProgramAssembler.classObject`) and the accesses where they are generated
-   (`IrLocalsBuilder`): a store writes both, a read gives the pair. No later stage rewrites bodies or declarations for it,
+   (`IrBuilder`): a store writes both, a read gives the pair. No later stage rewrites bodies or declarations for it,
    so a compile server keeps one body per function and one table of objects per build. Reflection keeps seeing one field
    by its declared name: on Wasm the generated reflection reads the declared fields back from the slots, and on HashLink
    every dynamic field access goes through the runtime's reflection natives, which look for the two slots when an instance

@@ -87,7 +87,7 @@ class IrTypeDescriptors {
 	 */
 	public static function isInstance(natives:Array<IrNative>, descriptors:Array<TypeDescriptorContents>,
 			typeOf:String->Null<CompilerType>,
-			test:(compiler.ir.model.IrInstructionBuilder, IrValue, CompilerType, TypeTestKind) -> IrValue):Null<{
+			test:(compiler.ir.model.IrBuilder, IrValue, CompilerType, TypeTestKind) -> IrValue):Null<{
 				natives:Array<IrNative>,
 				fn:IrFunction
 			}> {

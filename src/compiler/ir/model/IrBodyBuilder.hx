@@ -78,7 +78,7 @@ class IrBodyBuilder {
 	final declaredBy:Array<Null<IrValue>> = [];
 
 	/**
-	 * Whether an operand may be a value no path defines (a negative id, declared nowhere): the generator's builder writes the rows of
+	 * Whether an operand may be a value no path defines (a negative id, declared nowhere): a builder with locals writes the rows of
 	 * blocks no path reaches, which it drops when it finishes the function, and a read there has no value.
 	 */
 	public var undefinedOperands = false;

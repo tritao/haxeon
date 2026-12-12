@@ -6,7 +6,6 @@ import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
-import compiler.ir.model.IrInstructionBuilder;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrPassScratch.IrValueMarks;
@@ -704,14 +703,14 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	}
 
 	/** A read of the split field `field` of `object`: its flag and payload, made one value (`MAKE_PREFIX`). */
-	public static function readSplit(builder:IrInstructionBuilder, object:IrValue, field:String, scalar:IrType):IrValue
+	public static function readSplit(builder:IrBuilder, object:IrValue, field:String, scalar:IrType):IrValue
 		return builder.call(fieldHelperName(true, scalar), [
 			builder.fieldGet(object, IrInlineValueLayout.fieldSlot(field, true), Bool),
 			builder.fieldGet(object, IrInlineValueLayout.fieldSlot(field, false), scalar)
 		], Nullable(scalar));
 
 	/** A store of `value` into the split field `field` of `object`: whether it is null, and its payload (`PAYLOAD_PREFIX`). */
-	public static function writeSplit(builder:IrInstructionBuilder, object:IrValue, field:String, scalar:IrType,
+	public static function writeSplit(builder:IrBuilder, object:IrValue, field:String, scalar:IrType,
 			value:IrValue):Void {
 		var absent = builder.equal(value, builder.constNull(Nullable(scalar)));
 		builder.fieldSet(object, IrInlineValueLayout.fieldSlot(field, true),

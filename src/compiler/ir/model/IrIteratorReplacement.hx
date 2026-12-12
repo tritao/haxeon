@@ -1,13 +1,6 @@
-package compiler.ir.gen;
+package compiler.ir.model;
 
 import compiler.ir.model.Ir;
-import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
-import compiler.ir.model.IrOpcode;
-import compiler.ir.model.IrPosition;
-import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.IrTypeIds;
-import compiler.ir.model.IrValueId;
 import compiler.types.TypedAst.TypedLocal;
 
 /** The two variables that replace an iterator variable: the array it walks and the position in it. */
@@ -25,7 +18,7 @@ typedef IrIteratorStore = {
 }
 
 /**
- * Replaces a local array iterator with an array and a position, while its function is finished (`IrLocalsBuilder.finish`).
+ * Replaces a local array iterator with an array and a position, while its function is finished (`IrBuilder.finish`, with locals).
  *
  * `var it = values.iterator(); while (it.hasNext()) use(it.next());` allocated an iterator object and made two runtime
  * calls per element. When a local holds only iterators created for it, each stored into it once and into no other local,
