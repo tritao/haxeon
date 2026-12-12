@@ -1,4 +1,5 @@
 class Box {
+	public function new() {}
 	public var value:Int = 0;
 }
 

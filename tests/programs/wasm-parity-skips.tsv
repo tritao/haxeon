@@ -46,3 +46,4 @@ collector-collect	wasm32-only	Wasm GC has no Collector: the engine collects
 long-frame-names	skip	haxe.CallStack natives are not implemented on Wasm
 std-text-parse-allocations	native-only	Counts allocations with the collector census, which is HashLink's; std-text parses on every target
 generic-extern-natives	native-only	Calls HashLink's object map natives (std hoalloc, hoset, hoget)
+jit-inline-allocation	wasm32-only	Forces collections between allocation refills through std.memory.Collector, which Wasm GC does not have: the engine collects

@@ -24,6 +24,7 @@ class SpecNode {
 }
 class SpecBase {
 	public var base:Int = 17;
+	public function new() {}
 }
 class SpecDerived extends SpecBase {
 	public var own:Int = 18;

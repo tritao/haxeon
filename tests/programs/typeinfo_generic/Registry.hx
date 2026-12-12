@@ -1,6 +1,8 @@
 package typeinfo_generic;
 
-class TypeKey<T> {}
+class TypeKey<T> {
+	public function new() {}
+}
 
 class Component<T> {
 	public final identity:String;

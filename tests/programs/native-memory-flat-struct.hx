@@ -61,6 +61,7 @@ class NativeSpanColumn<T> {
 }
 
 class NativeSpanQuery {
+	public function new() {}
 	public function nativeSpans<T>(component:NativeSpanComponent<T>):Array<NativeSpanColumn<T>> return [new NativeSpanColumn<T>(component.span)];
 }
 

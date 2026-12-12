@@ -3,6 +3,7 @@ interface Plugin {
 }
 
 class SearchPlugin implements Plugin {
+	public function new() {}
 	public function score(value:Int):Int {
 		return value + 2;
 	}

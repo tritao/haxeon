@@ -1,4 +1,6 @@
-class BaseError {}
+class BaseError {
+	public function new() {}
+}
 class ParseError extends BaseError {}
 
 function main():Int {

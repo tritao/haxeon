@@ -1,4 +1,5 @@
 class Bits {
+	public function new() {}
 	public var mask:Int = 1;
 	public var items:Array<Int> = [1, 4, -16];
 }

@@ -105,7 +105,6 @@ static-field-init	42
 instance-class	42
 instance-field-init	42
 instance-field-init-constructor	42
-default-constructor-class	42
 inheritance-class	43
 override-method	42
 virtual-dispatch	71
@@ -890,3 +889,5 @@ structure-generic-null-cast	42
 string-equality-fast-path	42
 object-initializers	42
 safe-navigation	42
+fresh-object-result	42
+recursive-fresh-arguments	42

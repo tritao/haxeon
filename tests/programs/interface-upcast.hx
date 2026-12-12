@@ -7,6 +7,7 @@ interface Plugin extends Base {
 }
 
 class SearchPlugin implements Plugin {
+	public function new() {}
 	public function baseScore():Int {
 		return 5;
 	}
