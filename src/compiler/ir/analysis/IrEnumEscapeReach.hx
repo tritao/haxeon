@@ -83,7 +83,7 @@ class IrEnumEscapeReach {
 	 * and the roots give it the same; else walked again. With `--check-reuse` a kept result is walked again and compared.
 	 */
 	public static function collectStores(key:IrStepKey<Array<Array<Int>>, Map<String, Bool>>, program:IrProgram,
-			roots:Array<IrType>,
+			roots:Array<Int>,
 			stageMemos:Null<IrStageMemos>):Map<String, Bool> {
 		var reach = new IrEnumEscapeReach(program, _ -> false);
 		if (stageMemos == null) {
@@ -255,11 +255,11 @@ class IrEnumEscapeReach {
 	/** Opaque native handles do not expose the contents of a container stored behind them.
 	 * A reflective root that reaches the same map through a field still follows its contents.
 	 */
-	public static function addNativeRoot(roots:Array<IrType>, type:IrType):Void
+	public static function addNativeRoot(roots:Array<Int>, type:IrType):Void
 		switch type {
 			case Abstract(_):
 			default:
-				roots.push(type);
+				roots.push(IrTypeIds.id(type));
 		}
 
 	function values(type:IrType, output:Map<String, Bool>, seen:Map<String, Bool>):Void
@@ -290,11 +290,11 @@ class IrEnumEscapeReach {
 		}
 
 	/** The enums `roots` reach that are not a callable `supportsCallableEscape` accepts. */
-	public function collect(roots:Array<IrType>, supportsCallableEscape:IrType->Bool):Map<String, Bool>
+	public function collect(roots:Array<Int>, supportsCallableEscape:IrType->Bool):Map<String, Bool>
 		return walkEach([roots], supportsCallableEscape)[0];
 
 	/** `collect` as the session's walk `key` (`collectEach`). */
-	public function collectWalked(key:IrWalkKey<IrEscapeResults>, roots:Array<IrType>,
+	public function collectWalked(key:IrWalkKey<IrEscapeResults>, roots:Array<Int>,
 			supportsCallableEscape:IrType->Bool,
 			stageMemos:Null<IrStageMemos>):Map<String, Bool>
 		return collectEach(key, [roots], supportsCallableEscape, stageMemos)[0];
@@ -309,7 +309,7 @@ class IrEnumEscapeReach {
 	 * stores it was given in order, and the lists. It follows no function's edges.
 	 */
 	public function collectEach(key:IrWalkKey<IrEscapeResults>,
-			lists:Array<Array<IrType>>, supportsCallableEscape:IrType->Bool,
+			lists:Array<Array<Int>>, supportsCallableEscape:IrType->Bool,
 			stageMemos:Null<IrStageMemos>):Array<Map<String, Bool>> {
 		if (stageMemos == null)
 			return walkEach(lists, supportsCallableEscape);
@@ -338,7 +338,7 @@ class IrEnumEscapeReach {
 	}
 
 	/** What a kept reach is given besides the program: how many closures, map stores and roots of each list, as names... */
-	function givenOf(lists:Array<Array<IrType>>):Array<String> {
+	function givenOf(lists:Array<Array<Int>>):Array<String> {
 		var given = ['closures ${closureLog.length}', 'maps ${mapLog.length}'];
 		for (roots in lists)
 			given.push('roots ${roots.length}');
@@ -346,11 +346,11 @@ class IrEnumEscapeReach {
 	}
 
 	/** ...and the closures, the map stores and the roots, as type ids. */
-	function givenTypesOf(lists:Array<Array<IrType>>):Array<Int> {
+	function givenTypesOf(lists:Array<Array<Int>>):Array<Int> {
 		var givenTypes = closureLog.concat(mapLog);
 		for (roots in lists)
 			for (root in roots)
-				givenTypes.push(IrTypeIds.id(root));
+				givenTypes.push(root);
 		return givenTypes;
 	}
 
@@ -391,7 +391,7 @@ class IrEnumEscapeReach {
 	 * what one list reaches through what an earlier one visited, that one reached already, so the walk visits each part of the
 	 * program once.
 	 */
-	function walkEach(lists:Array<Array<IrType>>, supportsCallableEscape:IrType->Bool):Array<Map<String, Bool>> {
+	function walkEach(lists:Array<Array<Int>>, supportsCallableEscape:IrType->Bool):Array<Map<String, Bool>> {
 		index();
 		var unsupported:Map<String, Bool> = [],
 			visited:Map<String, Bool> = [],
@@ -574,8 +574,9 @@ class IrEnumEscapeReach {
 		var reached:Array<Map<String, Bool>> = [];
 		for (index in 0...lists.length) {
 			for (root in lists[index]) {
-				inspect(root, true);
-				walkReferences(root);
+				var type = IrTypeIds.type(root);
+				inspect(type, true);
+				walkReferences(type);
 			}
 			// The walk's own map goes to the last list: nothing changes it after.
 			reached.push(index == lists.length - 1 ? unsupported : unsupported.copy());

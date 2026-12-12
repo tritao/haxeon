@@ -551,13 +551,13 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
 - **IR type ids.** Types get ids, not interned values (payload enum values
   have no identity in Haxeon). Done: one process-wide `IrTypeIds`, lowering
   and reachability edges by the body's ids, server caches
-  (`HlSymbolTable`, `HlRequestKeys`) and kept walk records by id. Marking
-  the type-aware walk's created types by id measured neutral (no-op +0.5%,
-  body edit +0.15%) and was dropped. Left, only if a
-  profile still shows structural type work: step 5, declarations by id
-  (`docs/design/INTEGER_IDENTITIES.md`, "Types"), which also takes
-  `RuntimeAbi.writeKey`, the escape reach's declaration roots and the
-  walk's `TypeKey`-text provider table.
+  (`HlSymbolTable`, `HlRequestKeys`) and kept walk records by id, and step
+  5's analysis side: provider subjects as types, the type-aware walk's
+  provider table, created set and roots by id, escape-reach roots by id,
+  `RuntimeAbi` global types kept by id. Left, only if a profile still shows
+  hashing declaration types: the declarations themselves by id
+  (`IrValue.type`, results, fields, native signatures;
+  `docs/design/INTEGER_IDENTITIES.md`, "Types", step 5).
 - **Per-function scratch.** Register allocation, SSA liveness, the lowering
   tables, IR building (`IrBuilderScratch`) and the inliner's splices
   (`IrBodyCallExpansion`) keep their storage across functions. What a function

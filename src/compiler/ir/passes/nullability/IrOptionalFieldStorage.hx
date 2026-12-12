@@ -13,7 +13,6 @@ import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -267,7 +266,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				var rootReader = new IrBuilder(),
 					rootOwner = rootReader.argument("owner", Obj(plan.owner));
 				rootReader.returnValue(readValue(rootReader, plan, rootOwner, Obj(element), []));
-				rootReader.finish(rootName, Obj(element), Provider(TypeKey.of(Obj(plan.owner)),
+				rootReader.finish(rootName, Obj(element), Provider(Obj(plan.owner),
 					ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, rootName)));
 			});
 			appendPlaceSetters(helper, plan, Obj(element), []);
@@ -557,7 +556,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			}
 		}
 		return IrFunction.ofOwnedBody(rows.finishAs(name,
-			Provider(TypeKey.of(Obj(request.owner)),
+			Provider(Obj(request.owner),
 			ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, name)),
 			source.result, fn.inlineHint, Reachable));
 	}
@@ -648,7 +647,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 							reader.returnValue(readValue(reader, plan, source, IrTypeTools.valueType(field.type),
 								childPath));
 							reader.finish(getter, IrTypeTools.valueType(field.type),
-								Provider(TypeKey.of(Obj(plan.owner)),
+								Provider(Obj(plan.owner),
 								ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, getter)));
 						});
 						switch IrTypeTools.valueType(field.type) {
@@ -659,7 +658,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 										sourceOwner = unwrapped.argument("owner", Obj(plan.owner));
 									unwrapped.returnValue(readValue(unwrapped, plan, sourceOwner, Obj(child),
 										childPath));
-									unwrapped.finish(unwrappedGetter, Obj(child), Provider(TypeKey.of(Obj(plan.owner)),
+									unwrapped.finish(unwrappedGetter, Obj(child), Provider(Obj(plan.owner),
 										ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper,
 										unwrappedGetter)));
 								});
@@ -672,7 +671,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 								value = builder.argument("value", IrTypeTools.valueType(field.type));
 							writeValue(builder, plan, owner, IrTypeTools.valueType(field.type), childPath, value);
 							builder.returnValue(builder.constVoid());
-							builder.finish(setter, Void, Provider(TypeKey.of(Obj(plan.owner)),
+							builder.finish(setter, Void, Provider(Obj(plan.owner),
 								ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, setter)));
 						});
 					}
@@ -792,7 +791,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			builder.returnValue(builder.constVoid());
 		} else
 			builder.returnValue(readValue(builder, plan, owner, plan.type, []));
-		return builder.finish(accessorName(plan, write), write ? Void : plan.type, Provider(TypeKey.of(Obj(plan.owner)),
+		return builder.finish(accessorName(plan, write), write ? Void : plan.type, Provider(Obj(plan.owner),
 			ProviderOperations.detailed(ProviderOperation.OptionalFieldHelper, accessorName(plan, write))));
 	}
 

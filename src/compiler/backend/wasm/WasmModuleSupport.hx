@@ -43,7 +43,7 @@ class WasmModuleSupport {
 	 * Dynamic stringification is an any-subject operation, so any such value may reach it.
 	 */
 	public static function stringifiableEnums(program:IrProgram, reachable:Map<String, Bool>):Map<String, Bool> {
-		var roots:Array<IrType> = [],
+		var roots:Array<Int> = [],
 			result:Map<String, Bool> = [],
 			arbitraryDynamic = false;
 		function hasDynamic(type:IrType):Bool
@@ -72,7 +72,7 @@ class WasmModuleSupport {
 				var body = fn.encodedBody();
 				for (row in body.rows())
 					if (body.opcode(row) == IrOpcode.ToDyn)
-						roots.push(body.valueType(body.operand(row, 0)));
+						roots.push(body.valueTypeId(body.operand(row, 0)));
 			}
 		var used = IrReachability.natives(program, reachable);
 		for (native in program.natives)

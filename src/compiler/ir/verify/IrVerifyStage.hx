@@ -406,7 +406,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			case NullableScalarArguments: "nullable-scalar-arguments";
 			case WasmClosureRestore: "closure-restore";
 			case GenericSpecialization(generic): "generic " + generic;
-			case Provider(subject, operation): "provider " + parts([subject.toString(), operation]);
+			case Provider(subject, operation): "provider " + parts([IrTypeIdentity.text(subject), operation]);
 			case OptionalScalar(original): original == null ? "optional" : "optional " + original;
 			case EnumEquality(reflective): "equality " + reflective;
 			case EnumDynamicUnbox(type): "unbox " + IrTypeIdentity.text(type);

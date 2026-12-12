@@ -8,7 +8,6 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -156,7 +155,7 @@ class IrMethodReferences {
 					default: throw new InternalError('Invalid receiver for method reference "$name"');
 				}
 				builder.returnValue(result);
-				builder.finish(name, signature.result, Provider(TypeKey.of(receiverType),
+				builder.finish(name, signature.result, Provider(receiverType,
 					ProviderOperations.detailed(ProviderOperation.MethodReference, name)));
 			}));
 		}

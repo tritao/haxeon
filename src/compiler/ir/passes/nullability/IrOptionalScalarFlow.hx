@@ -17,7 +17,6 @@ import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.model.TypeKey;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.model.Ir;
@@ -756,7 +755,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		b.throwValue(b.toDyn(b.constString("Null access")));
 		b.select(present);
 		b.returnValue(b.constVoid());
-		return b.finish(name, Void, Provider(TypeKey.of(Obj(typeName)), ProviderOperation.ReceiverCheck));
+		return b.finish(name, Void, Provider(Obj(typeName), ProviderOperation.ReceiverCheck));
 	}
 
 	/** The rows of `body`, linked, in block order. */

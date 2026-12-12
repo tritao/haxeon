@@ -5,7 +5,7 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.model.IrProviders;
-import compiler.ir.model.TypeKey;
+import compiler.ir.model.IrTypeIds;
 
 /** The type-aware reachability walk on small IR graphs (docs/design/REACHABILITY_WALK.md). */
 class TypeAwareWalkMain {
@@ -74,7 +74,7 @@ class TypeAwareWalkMain {
 		expect(!result.reached.exists("unusedHelper"), "a function nothing calls is not reached");
 		expect(result.providersReached == 1, "one provider reached, got " + result.providersReached);
 		// A root can say a type exists.
-		var rooted = IrTypeAwareWalk.run(program, {functions: ["main"], types: [Enum("Unseen")]});
+		var rooted = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Enum("Unseen"))]});
 		expect(rooted.reached.exists("$eq_Unseen"), "a type named by a root is created");
 		expect(spare != null, "keeps the unused value in the test");
 	}
@@ -199,7 +199,7 @@ class TypeAwareWalkMain {
 		expect(result.declarationOnly.exists("Base.update"), "it is kept as a declaration for the call that names it");
 		expect(!result.reached.exists("onlyFromBase"), "what its body calls is not reached");
 		// Once something constructs the class the method is reached, with its body.
-		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [Obj("Base")]});
+		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Obj("Base"))]});
 		expect(grown.reached.exists("Base.update") && grown.reached.exists("onlyFromBase"),
 			"a created class's method is reached with its body");
 	}
@@ -223,7 +223,7 @@ class TypeAwareWalkMain {
 		expect(!result.reached.exists("Idle.area"),
 			"the implementation of an implementor nothing creates is not reached");
 		// Once the second implementor is created by a root, its implementation is reached too: the edge is re-derived as types grow.
-		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [Obj("Idle")]});
+		var grown = IrTypeAwareWalk.run(program, {functions: ["main"], types: [IrTypeIds.id(Obj("Idle"))]});
 		expect(grown.reached.exists("Idle.area"),
 			"a created implementor's implementation is reached when the root creates it");
 		// Keeping the methods of a created class, as reflection by name needs, reaches the ones nothing calls.
@@ -248,7 +248,7 @@ class TypeAwareWalkMain {
 		var bare = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
 		expect(bare.missingProviders.length == 1,
 			"a typed operation with no row is reported once, got " + bare.missingProviders.length);
-		expect(bare.demanded.exists(ProviderOperation.EnumTagBox + "\n" + TypeKey.of(EnumTag("Color")).toString()),
+		expect(bare.demanded.exists(IrProviders.row(EnumTag("Color"), ProviderOperation.EnumTagBox)),
 			"the demand is recorded");
 		expect(IrProviders.checkTypedOperations(program.functions) != null, "the check names the missing provider");
 		// The first walk, before the producers have run, only collects the demand.
@@ -274,7 +274,7 @@ class TypeAwareWalkMain {
 		var program = new IrProgram("main");
 		program.functions = [builder.finish("main", Void, Ordinary)];
 		var helper = function(name:String, detail:String):IrFunction {
-			return empty(name, Provider(TypeKey.of(Enum("Opt")),
+			return empty(name, Provider(Enum("Opt"),
 				compiler.core.Provides.ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, detail)), [I32],
 				Dyn);
 		};

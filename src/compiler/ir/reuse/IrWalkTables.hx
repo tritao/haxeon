@@ -169,7 +169,7 @@ class IrWalkTables {
 		return switch [left.provides, right.provides] {
 			case [None, None]: true;
 			case [Serves(leftType, leftOperation), Serves(rightType, rightOperation)]:
-				leftOperation == rightOperation && leftType.toString() == rightType.toString();
+				leftOperation == rightOperation && IrTypeIdentity.same(leftType, rightType);
 			default: false;
 		};
 	}

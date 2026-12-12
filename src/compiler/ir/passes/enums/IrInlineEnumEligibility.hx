@@ -116,7 +116,7 @@ class IrInlineEnumEligibility {
 	final enumNodes:Map<String, Int> = [];
 	final objectNodes:Map<String, Int> = [];
 	final interfaceNodes:Map<String, Int> = [];
-	final escapeRoots:Map<String, Array<IrType>> = [];
+	final escapeRoots:Map<String, Array<Int>> = [];
 	final escapeOrder:Array<String> = [];
 	final names:Array<String>;
 	final nodes:Array<EnumUseNode> = [];
@@ -639,7 +639,7 @@ class IrInlineEnumEligibility {
 		};
 
 	function reflectedUnsupportedEnums(reflected:Map<String, Bool>):Map<String, Bool> {
-		var roots:Array<IrType> = [for (name in reflected.keys()) Obj(name)];
+		var roots = [for (name in reflected.keys()) IrTypeIds.id(Obj(name))];
 		return escapeReach().collectWalked(REFLECTED, roots, supportsCallableEscape, stageMemos);
 	}
 
@@ -679,7 +679,7 @@ class IrInlineEnumEligibility {
 		}
 		if (reason == "native signature" || reason == "C native signature") IrEnumEscapeReach.addNativeRoot(roots,
 			type);
-		else roots.push(type);
+		else roots.push(IrTypeIds.id(type));
 	}
 
 	function value(type:IrType, reason:String):Void

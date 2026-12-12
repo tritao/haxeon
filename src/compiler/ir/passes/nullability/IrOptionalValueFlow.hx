@@ -11,7 +11,6 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.values.IrInlineValueLayout;
 
 /** Logical optional copies stay explicit until nonescaping value flow has been planned. */
@@ -91,7 +90,7 @@ class IrOptionalValueFlow {
 						value = builder.argument("value", type);
 					builder.returnValue(copyOptional(builder, value, name, declarations));
 					builder.finish(copyName(name), type,
-						Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalCopy));
+						Provider(Obj(name), ProviderOperation.OptionalCopy));
 				}));
 		}
 		if (!Maps.isEmpty(boxes) || !Maps.isEmpty(unboxes)) {
@@ -169,7 +168,7 @@ class IrOptionalValueFlow {
 			{block: absentBlock.id, value: nil},
 			{block: presentBlock.id, value: boxed}
 		]));
-		return builder.finish(boxName(name), type, Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalBox));
+		return builder.finish(boxName(name), type, Provider(Obj(name), ProviderOperation.OptionalBox));
 	}
 
 	static function unboxHelper(name:String, objects:Map<String, IrObject>, shapes:IrInlineValueLayout):IrFunction {
@@ -207,7 +206,7 @@ class IrOptionalValueFlow {
 		builder.select(done);
 		builder.returnValue(wrapper);
 		return builder.finish(unboxName(name), Obj(IrOptionalScalarFlow.wrapperName(name)),
-			Provider(TypeKey.of(Obj(name)), ProviderOperation.OptionalUnbox));
+			Provider(Obj(name), ProviderOperation.OptionalUnbox));
 	}
 
 	/** Whether `name` is a value class of `objects`. */

@@ -9,7 +9,6 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
@@ -493,7 +492,7 @@ class IrTypedDispatch {
 							default: false;
 						}) ? result : IrGenericOwnerErasure.convert(entry, result, signature.result, byName));
 					}
-					entry.finish(entryName, signature.result, Provider(TypeKey.of(Obj(candidate.name)),
+					entry.finish(entryName, signature.result, Provider(Obj(candidate.name),
 						ProviderOperations.detailed(ProviderOperation.TypedDispatchEntry, entryName)));
 				}));
 			}
@@ -516,7 +515,7 @@ class IrTypedDispatch {
 					builder.select(next);
 				}
 				builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $contract.$method')));
-				builder.finish(name, signature.result, Provider(TypeKey.of(receiverType),
+				builder.finish(name, signature.result, Provider(receiverType,
 					ProviderOperations.detailed(ProviderOperation.DynamicDispatch, name)));
 			});
 			if (existing == null) {

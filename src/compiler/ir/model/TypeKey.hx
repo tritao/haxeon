@@ -3,10 +3,11 @@ package compiler.ir.model;
 import compiler.ir.model.Ir.IrType;
 
 /**
- * What a generated helper is for, in the IR's own terms: the canonical text of an IR type. The only way to make one is `of`, so a key
- * derived from a function name or any other string does not compile; the walk that keeps helpers alive matches them against the types
- * the program creates, and a name-derived key would never match. Two source types that lower to one IR type (erased generics) get one
- * key, which only makes the walk keep more, never less.
+ * The canonical text of an IR type where a type becomes a text key: the provider table's rows (`IrProviders.row`) and the keys passes
+ * build of types. The only way to make one is `of`, so a key derived from a function name or any other string does not compile. A
+ * helper declares the type it serves as an `IrType` (`IrFunctionKind.Provider`), and the type-aware walk matches helpers to the types
+ * the program creates by type id (`IrTypeIds`), so it formats no key. Two source types that lower to one IR type (erased generics)
+ * get one key, which only makes the walk keep more, never less.
  *
  * The text is written here, not taken from `Std.string`, so it does not change with the Haxe version, and it never contains a NUL
  * (HashLink compares map keys as C strings).
@@ -18,16 +19,8 @@ abstract TypeKey(String) {
 	public static function of(type:IrType):TypeKey
 		return new TypeKey(text(type));
 
-	/** Only for reading a persisted function back (`IrBodyCodec`): the text a key wrote. */
-	public static inline function fromPersisted(text:String):TypeKey
-		return new TypeKey(text);
-
 	public inline function toString():String
 		return this;
-
-	/** Whether this is the key of an enum type. */
-	public inline function isEnum():Bool
-		return StringTools.startsWith(this, "enum:");
 
 	static function text(type:IrType):String
 		return switch type {

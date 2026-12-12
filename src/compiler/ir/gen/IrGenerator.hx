@@ -8,7 +8,6 @@ import compiler.ir.model.IrTypeTools;
 import compiler.ir.verify.IrVerifier;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.TargetProfile;
-import compiler.ir.model.TypeKey;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
@@ -339,7 +338,7 @@ class IrGenerator {
 						case Enum(_) if (operation == ProviderOperation.Equals
 							|| operation == ProviderOperation.ReflectEquals): EnumEquality(operation
 							== ProviderOperation.ReflectEquals);
-						case lowered: Provider(TypeKey.of(lowered),
+						case lowered: Provider(lowered,
 							ProviderOperations.detailed(operation, compiler.semantic.SemanticSignature.type(type)));
 					}
 			};

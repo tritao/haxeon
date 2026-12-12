@@ -8,7 +8,6 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
 
@@ -87,7 +86,7 @@ class IrValueArrayOptionalComponents {
 				get.fieldSet(result, "$slot" + slotIndex, value);
 			}
 			get.returnValue(result);
-			get.finish(getName(), wrapper, Provider(TypeKey.of(element),
+			get.finish(getName(), wrapper, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, getName())));
 		});
 		add(setName(), () -> {
@@ -122,7 +121,7 @@ class IrValueArrayOptionalComponents {
 					Void);
 			set.call("__value_array_mark", [target, position], Void);
 			set.returnValue(set.constVoid());
-			set.finish(setName(), Void, Provider(TypeKey.of(element),
+			set.finish(setName(), Void, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, setName())));
 		});
 		add(pushName(), () -> {
@@ -135,7 +134,7 @@ class IrValueArrayOptionalComponents {
 			var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
 			push.call(setName(), [pushArray, appended, pushValue], Void);
 			push.returnValue(push.add(length, push.constInt(1)));
-			push.finish(pushName(), I32, Provider(TypeKey.of(element),
+			push.finish(pushName(), I32, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, pushName())));
 		});
 		add(insertName(), () -> {
@@ -146,7 +145,7 @@ class IrValueArrayOptionalComponents {
 				inserted = insert.call("__value_array_insert_empty", [insertArray, insertPosition], I32);
 			insert.call(setName(), [insertArray, inserted, insertValue], Void);
 			insert.returnValue(insert.constVoid());
-			insert.finish(insertName(), Void, Provider(TypeKey.of(element),
+			insert.finish(insertName(), Void, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, insertName())));
 		});
 		add(unshiftName(), () -> {
@@ -157,7 +156,7 @@ class IrValueArrayOptionalComponents {
 			unshift.call(insertName(), [unshiftArray, unshift.constInt(0), unshiftValue], Void);
 			unshift.setArraySize(unshiftLength, unshiftArray, "optional-array-unshift");
 			unshift.returnValue(unshiftLength);
-			unshift.finish(unshiftName(), I32, Provider(TypeKey.of(element),
+			unshift.finish(unshiftName(), I32, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, unshiftName())));
 		});
 		add(popName(), () -> {
@@ -169,7 +168,7 @@ class IrValueArrayOptionalComponents {
 				popValue = pop.call(getName(), [popArray, popIndex], wrapper);
 			pop.call("__value_array_remove_at", [popArray, popIndex], Void);
 			pop.returnValue(popValue);
-			pop.finish(popName(), wrapper, Provider(TypeKey.of(element),
+			pop.finish(popName(), wrapper, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, popName())));
 		});
 		add(shiftName(), () -> {
@@ -179,7 +178,7 @@ class IrValueArrayOptionalComponents {
 				shiftValue = shift.call(getName(), [shiftArray, shiftIndex], wrapper);
 			shift.call("__value_array_remove_at", [shiftArray, shiftIndex], Void);
 			shift.returnValue(shiftValue);
-			shift.finish(shiftName(), wrapper, Provider(TypeKey.of(element),
+			shift.finish(shiftName(), wrapper, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayElement, shiftName())));
 		});
 	}

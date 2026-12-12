@@ -292,7 +292,8 @@ would be a language change and is not part of this work.
 
 ## Types
 
-Status: steps 1 to 4 landed 2026-11-24. This settles the "canonical IR types" question: types get ids, not interned values.
+Status: steps 1 to 4 landed 2026-11-24; step 5's analysis side (provider subjects, walk and escape-reach roots, ABI global
+types) 2026-12-12. This settles the "canonical IR types" question: types get ids, not interned values.
 
 **What it is worth.** Sampled on the frozen input before step 1, the work done on an `IrType`'s structure (hashing and
 probing `IrTypeMap`, `IrTypeIdentity.same` and `sameList`, the `TypeKey` and `HlSymbolTable.typeKey` texts) was 2.9% of a
@@ -363,8 +364,32 @@ remembers an answer. The self-compile's bytes are the check for each step.
    Main-thread instructions unchanged within noise (body edit +0.25%, signature edit +0.1%, no-op -0.3%): the escape
    reach's roots come from declarations (native signatures, reflected classes), so their ids are found by a structural
    hash per build, which costs about what the comparison did; that part moves with step 5.
-5. *Declarations by id* (`IrValue.type`, function results, object fields), only if a profile after step 4 still
-   shows structural type work: it is the IR core's declaration side and touches most passes.
+5. *Declarations by id*, in two parts. The analysis side (done) is the three tables steps 3 and 4 left on text or a
+   per-build hash:
+   - *Provider subjects are types.* `IrFunctionKind.Provider` holds its subject as an `IrType`, not a `TypeKey`, and
+     `IrFunction.provides` is a `Provides<IrType>`, so asking a function what it serves formats nothing (it formatted a
+     `TypeKey` for every enum helper, value-array slot and tag adapter, on every call). `TypeKey` stays the text of a
+     provider row (`IrProviders.row`) and of messages. `IrBodyCodec` writes the subject through the type table (version 8;
+     query store version 34).
+   - *The type-aware walk by id.* Its provider table is by operation and subject id, its created set is ids, its roots'
+     types are ids (`IrWalkRoots.types`), and a walk summary keeps each typed operation as its provider operation and its
+     type operand's id (`IrProviders.typedOpcodeOperation`, read from `IrBody.aux`): the walk matches rows to created
+     types and typed operations as integers and writes a `demanded` row's text once per (operation, type). The result's
+     `created` text set, which nothing read, is gone.
+   - *Escape reach roots are ids.* The reaches take their root lists as type ids, so the roots callers already held as
+     ids (the records' types) are no longer turned back into types and hashed again in `givenTypesOf`.
+   - *`RuntimeAbi` global types by id.* Functions, objects, interfaces and enums already kept their texts across builds
+     (per function, per declaration); the globals' type texts were written every build. The session's `RuntimeAbiTexts`
+     keeps them by type id (`globalTypes`), which never goes stale, so a warm build writes none. `writeKey` stays as the
+     writer of a text not seen before: the ABI's spelling of a type is output, compared and persisted.
+
+   43 compiler files (most of them `Provider(TypeKey.of(t), ...)` becoming `Provider(t, ...)`) and 7 tests; the
+   self-compile is byte-identical. perf-guard `--quick`, before and after on the same loaded machine: no-op -1.8%, body
+   edit -0.02%, body edit per generated unit -0.25% main-thread instructions.
+
+   The declaration side proper (`IrValue.type`, function results, object fields and native signatures carrying ids) is
+   not done: it is the IR core's declaration form, made in most passes and every build. Only a profile that still shows
+   hashing declaration types (the escape reach's native roots, the walk's created classes and enums) would justify it.
 
 Separately from ids, the copies of type equality: `IrVerifier.sameType` is `IrTypeIdentity.same` (done; its callers keep
 the name), and two bodies' types compare as ids (`IrFunctionStateEquality`, step 4). The others are different relations

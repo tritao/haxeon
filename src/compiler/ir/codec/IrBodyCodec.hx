@@ -35,7 +35,7 @@ import haxe.io.Bytes;
 @:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 7;
+	public static inline final VERSION = 8;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -767,7 +767,7 @@ class IrBodyCodec {
 				out.push(17);
 			case Provider(subject, operation):
 				out.push(16);
-				out.push(string(subject.toString()));
+				out.push(typeOf(subject));
 				out.push(string(operation));
 		}
 
@@ -1840,7 +1840,7 @@ private class IrKindReader {
 				var type = type();
 				EnumTagAdapter(type, flag());
 			case 16:
-				var subject = compiler.ir.model.TypeKey.fromPersisted(text());
+				var subject = type();
 				Provider(subject, cast text());
 			case 17: DefaultArgumentsEntry;
 			default: throw new InternalError("Invalid IR function kind");

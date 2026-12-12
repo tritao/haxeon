@@ -10,7 +10,6 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrValueId;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -618,7 +617,7 @@ class IrInterfaceDispatch {
 			builder.returnValue(IrGenericOwnerErasure.convert(builder,
 				builder.call(FIELD_NATIVE.name, [receiver, builder.constString(variable)], Dyn), signature.result,
 				byName));
-		return builder.finish(name, signature.result, Provider(TypeKey.of(signature.arguments[0]),
+		return builder.finish(name, signature.result, Provider(signature.arguments[0],
 			ProviderOperations.detailed(isClass ? ProviderOperation.ClassCall : ProviderOperation.InterfaceCall, name)),
 			null, spliced && targets.length <= SPLICED_TARGETS);
 	}

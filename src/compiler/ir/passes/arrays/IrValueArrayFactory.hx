@@ -7,7 +7,6 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
-import compiler.ir.model.TypeKey;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 
 /** Per-element constructors for inline arrays and checked dynamic-array conversions. */
@@ -63,7 +62,7 @@ class IrValueArrayFactory {
 				array = builder.call(allocNative(), [length].concat(args), arrayType);
 			builder.call(setBridgeNative(), [array].concat(closures(builder)), Void);
 			builder.returnValue(array);
-			builder.finish(allocateName(), arrayType, Provider(TypeKey.of(element),
+			builder.finish(allocateName(), arrayType, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, allocateName())));
 		});
 		add(retypeName(), () -> {
@@ -72,7 +71,7 @@ class IrValueArrayFactory {
 				retyped = retype.call(retypeNative(), [input].concat(layoutArguments(retype)).concat(closures(retype)),
 					arrayType);
 			retype.returnValue(retyped);
-			retype.finish(retypeName(), arrayType, Provider(TypeKey.of(element),
+			retype.finish(retypeName(), arrayType, Provider(element,
 				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, retypeName())));
 		});
 		bridge.emit(add);
