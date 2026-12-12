@@ -387,7 +387,8 @@ machine; re-measure on a quiet one before acting on a ratio.
   `COUNT - 1`), and a loop reloads a captured value, with its null check,
   every iteration (no loop-invariant load hoisting). The by-name read is
   every dispatcher's last arm.
-- **IR opcodes: promote magic-name runtime calls to real instructions.**
+- **IR opcodes: promote magic-name runtime calls to real instructions & trim
+  temporary intrinsics.**
   1. Make `__object_has_exact_type` (`IrExactTypeFacts.TEST`) a real
      `IrOpcode.ExactTypeTest` instruction (remaining cleanup from
      [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md); slices 2a/2b are
@@ -395,6 +396,10 @@ machine; re-measure on a quiet one before acting on a ratio.
      `IrInlineEnumEligibility`, `HlLower`, and Wasm.
   2. Unify `IrClassTypeTests.CLASS_ID` (`__object_class_id` call) onto the
      existing `IrOpcode.ClassId` instruction.
+  3. Retire the 6 temporary enum-boxing intrinsic opcodes (`EnumDynamicBox`,
+     `EnumDynamicView`, `EnumTagBox`, `EnumTagUnbox`, `InlineEnumBox`,
+     `InlineEnumUnbox`) by emitting the provider helper `Call` directly in the
+     enum passes.
   (Keep `Sub(0, x)` and `Equal(b, false)` canonical in IR — no need for unary
   `Neg`/`Not` or `Select` in IR; lower them in `HlLower`.)
 - **The Wasm targets call a runtime function for the exact object test** and
@@ -403,12 +408,15 @@ machine; re-measure on a quiet one before acting on a ratio.
 - **Register allocation uses conservative live ranges.** Each register's range
   is the hull of its live points; exact live intervals would let more values
   share a register.
-- **Emit standard compact HL opcodes already supported by the VM** (`HlLower`,
-  no VM changes): `OCall3`/`OCall4` (instead of `OCallN`), `OGetThis`/`OSetThis`
-  (instead of `OField`/`OSetField` on `r0`), `OIncr`/`ODecr` for `±1`,
-  `ONeg`/`ONot` (pattern-matched from `0 - x` / `b == false`), and
-  `OUDiv`/`OUMod` for unsigned div/mod. Also fix stale "does not emit" comments
-  in `HlOpcode.hx` (`ToUFloat` is already emitted).
+- **Emit standard compact HL opcodes already supported by the VM & drop dead HL
+  ops** (`HlLower`, no VM changes): emit `OCall3`/`OCall4` (instead of `OCallN`),
+  `OGetThis`/`OSetThis` (instead of `OField`/`OSetField` on `r0`),
+  `OIncr`/`ODecr` for `±1`, `ONeg`/`ONot` (pattern-matched from `0 - x` /
+  `b == false`), and `OUDiv`/`OUMod` for unsigned div/mod. Remove dead
+  `HlOp.ToVirtual` from `HlFunction`/`HlBody`/`HlWriter`/`HlValidator`/`HlRegisters`
+  (never emitted since `INTERFACE_VALUES.md` moved interfaces to `HlOp.ToDyn`),
+  move `HlOpcode.EnumAlloc` to the unemitted list, and fix stale "does not emit"
+  comments in `HlOpcode.hx` (`ToUFloat` is already emitted).
 - **Candidate HL fork opcodes (measure first):** fused `OIsExactType` (replaces
   4-op `OJNull` + `OGetType` + `OType` + `OJEq` on every exact-type guard), and
   fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).
