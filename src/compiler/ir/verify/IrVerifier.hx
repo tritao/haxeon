@@ -547,6 +547,8 @@ class IrVerifier {
 				verifyScalarClosure(functions[position], objects);
 			if (flagsOf[position] & VALUE_ARRAY_HELPER != 0)
 				verifyValueArrayHelper(functions[position]);
+			if (flagsOf[position] & VALUE_LANE_RUNTIME != 0)
+				verifyValueLaneRuntime(functions[position]);
 		}
 		// Carrier results are permitted only for an actual reference leaf in a lane array.
 		var carrierSlots:Map<String, Bool> = [];
@@ -782,6 +784,43 @@ class IrVerifier {
 				if (held == null || !sameType(held, erased))
 					throw invalid("a restored call takes the environment holding the erased closure first");
 		}
+	}
+
+	/**
+	 * A portable lane-array runtime helper's declared role (`IrValueLaneRole`) against its signature: every role operates on
+	 * `Array(Dyn)` and scalar arguments/results with an exact signature shared by Wasm and the native-runtime C generator.
+	 */
+	static function verifyValueLaneRuntime(fn:IrFunction):Void {
+		function invalid(why:String):InternalError
+			return new InternalError('Invalid value-lane runtime helper "${fn.name}": $why');
+		var role = switch fn.kind {
+			case ValueLaneRuntime(role): role;
+			default: throw invalid("it is not declared as one");
+		};
+		var array:IrType = Array(Dyn);
+		function fits(expected:Array<IrType>, result:IrType):Bool {
+			if (fn.arguments.length != expected.length || !sameType(fn.result, result))
+				return false;
+			for (index in 0...expected.length)
+				if (!sameType(fn.arguments[index].type, expected[index]))
+					return false;
+			return true;
+		}
+		var valid = switch role {
+			case CapacityFor, Insert: fits([array, I32], I32);
+			case Reserve, ClearElement, Resize, RemoveAt: fits([array, I32], Void);
+			case PrepareWrite: fits([array, I32, Bool, Bool], I32);
+			case ClearRange: fits([array, I32, I32], Void);
+			case Move: fits([array, I32, array, I32, I32], Void);
+			case Copy: fits([array], array);
+			case Slice, Splice: fits([array, I32, I32], array);
+			case Concat: fits([array, array], array);
+			case Reverse: fits([array], Void);
+		};
+		if (!valid)
+			throw invalid('its signature does not fit its role $role: ('
+				+ [for (argument in fn.arguments) IrTypeIdentity.text(argument.type)].join(", ") + ') -> '
+				+ IrTypeIdentity.text(fn.result));
 	}
 
 	/**
@@ -1999,6 +2038,7 @@ class IrVerifier {
 	public static inline final PROVIDER = 8;
 	public static inline final SCALAR_CLOSURE = 16;
 	public static inline final VALUE_ARRAY_HELPER = 32;
+	public static inline final VALUE_LANE_RUNTIME = 64;
 
 	public static function functionFlags(fn:IrFunction):Int {
 		var flags = StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) ? SCALAR_FUNCTION : 0;
@@ -2009,6 +2049,7 @@ class IrVerifier {
 				operation) if (isValueArrayOperation(IrProviders.base(operation))): PROVIDER | VALUE_ARRAY_HELPER;
 			case Provider(_, _): PROVIDER;
 			case ScalarClosure(_, _): SCALAR_CLOSURE;
+			case ValueLaneRuntime(_): VALUE_LANE_RUNTIME;
 			default: 0;
 		};
 	}

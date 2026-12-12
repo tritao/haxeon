@@ -17,7 +17,7 @@ class WasmValueLaneRuntime {
 		for (native in program.natives) if (used.exists(native.name)
 			&& StringTools.startsWith(native.symbol, "__value_array_")) needed = true;
 		if (!needed) return;
-		for (fn in program.functions) if (StringTools.startsWith(fn.name, IrValueLaneRuntime.PREFIX))
+		for (fn in program.functions) if (fn.kind.match(ValueLaneRuntime(_)))
 			throw new InternalError("Lane runtime linked twice");
 		// Keep existing Wasm backing-lane sizes: sparse requests need no geometric over-reservation.
 		var policy = IrValueLaneRuntime.program(false);

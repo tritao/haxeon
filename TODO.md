@@ -347,6 +347,15 @@ Design debt and levers left once the peak work lands:
        IR 30, query store 36. Output is byte-identical. Left: the Wasm GC
        builders' own `$value-array:runtime:`/`:scalar:` functions belong to
        the Wasm GC family; `$lane-*`, `$hl`, `$wasm`.
+     - Done: `$lane-runtime`. Each portable lane policy helper
+       `IrValueLaneRuntime` builds declares `ValueLaneRuntime(role)` (one of
+       the 14 `IrValueLaneRole` values) in place of `GeneratedHelper`.
+       `WasmValueLaneRuntime.attach` detects already-linked policy functions
+       by `ValueLaneRuntime(_)` rather than prefix matching, `IrScalarAbiEligibility`
+       excludes `ValueLaneRuntime(_)`, and `--verify-ir` checks each role's
+       exact signature (`AuditVerifierMain` rejects malformed ones). IR body
+       codec 11, canonical IR 31, query store 38. Output is byte-identical.
+       Left: `$lane-storage:` primitives, `$hl`, `$wasm`.
   4. Done: the Wasm module builders' interleaved passes moved into the target
      layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
      adapters, interface boxes and checked casts on the adapters, the scalar

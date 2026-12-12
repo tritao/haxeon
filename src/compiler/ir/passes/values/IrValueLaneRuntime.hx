@@ -99,8 +99,26 @@ class IrValueLaneRuntime {
 		return result;
 	}
 
-	static function finish(b:IrBuilder, name:String, result:IrType):IrFunction
-		return b.finish(PREFIX + name, result, GeneratedHelper);
+	public static function roleName(role:IrValueLaneRole):String
+		return switch role {
+			case CapacityFor: "capacity-for";
+			case Reserve: "reserve";
+			case PrepareWrite: "prepare-write";
+			case ClearElement: "clear-element";
+			case ClearRange: "clear-range";
+			case Move: "move";
+			case Resize: "resize";
+			case Insert: "insert";
+			case RemoveAt: "remove-at";
+			case Copy: "copy";
+			case Slice: "slice";
+			case Concat: "concat";
+			case Splice: "splice";
+			case Reverse: "reverse";
+		};
+
+	static function finish(b:IrBuilder, role:IrValueLaneRole, result:IrType):IrFunction
+		return b.finish(PREFIX + roleName(role), result, ValueLaneRuntime(role));
 	static function primitive(b:IrBuilder, name:String, args:Array<IrValue>, result:IrType):IrValue
 		return b.call(PRIMITIVE + name, args, result);
 	static function call(b:IrBuilder, name:String, args:Array<IrValue>, result:IrType = Void):IrValue
@@ -191,7 +209,7 @@ class IrValueLaneRuntime {
 		b.jump(header);
 		b.select(allocate);
 		b.returnValue(next);
-		return finish(b, "capacity-for", I32);
+		return finish(b, CapacityFor, I32);
 	}
 
 	static function reserve():IrFunction {
@@ -201,7 +219,7 @@ class IrValueLaneRuntime {
 			capacity = call(b, "capacity-for", [a, required], I32);
 		primitive(b, "replace-capacity", [a, capacity, b.constBool(false)], Void);
 		b.returnValue(b.constVoid());
-		return finish(b, "reserve", Void);
+		return finish(b, Reserve, Void);
 	}
 
 	/** All conversions and leaf snapshots precede this transaction. No allocation follows its commit. */
@@ -232,7 +250,7 @@ class IrValueLaneRuntime {
 		b.jump(done);
 		b.select(done);
 		b.returnValue(b.phi(I32, [{block: inserted, value: position}, {block: stored, value: index}]));
-		return finish(b, "prepare-write", I32);
+		return finish(b, PrepareWrite, I32);
 	}
 
 	static function clearElement():IrFunction {
@@ -241,7 +259,7 @@ class IrValueLaneRuntime {
 		guard(b, b.less(index, length(b, a)), 0);
 		call(b, "clear-range", [a, index, b.constInt(1)]);
 		b.returnValue(b.constVoid());
-		return finish(b, "clear-element", Void);
+		return finish(b, ClearElement, Void);
 	}
 
 	static function clearRange():IrFunction {
@@ -258,7 +276,7 @@ class IrValueLaneRuntime {
 				b.constBool(false)
 			], Void)));
 		b.returnValue(b.constVoid());
-		return finish(b, "clear-range", Void);
+		return finish(b, ClearRange, Void);
 	}
 
 	static function move():IrFunction {
@@ -279,7 +297,7 @@ class IrValueLaneRuntime {
 			});
 		});
 		b.returnValue(b.constVoid());
-		return finish(b, "move", Void);
+		return finish(b, Move, Void);
 	}
 
 	static function resize():IrFunction {
@@ -296,7 +314,7 @@ class IrValueLaneRuntime {
 		b.select(done);
 		publish(b, a, size);
 		b.returnValue(b.constVoid());
-		return finish(b, "resize", Void);
+		return finish(b, Resize, Void);
 	}
 
 	static function insert():IrFunction {
@@ -314,7 +332,7 @@ class IrValueLaneRuntime {
 		call(b, "move", [a, b.add(position, b.constInt(1)), a, position, b.sub(size, position)]);
 		call(b, "clear-range", [a, position, b.constInt(1)]);
 		b.returnValue(position);
-		return finish(b, "insert", I32);
+		return finish(b, Insert, I32);
 	}
 
 	static function removeAt():IrFunction {
@@ -325,14 +343,14 @@ class IrValueLaneRuntime {
 		call(b, "move", [a, index, a, next, b.sub(size, next)]);
 		call(b, "resize", [a, b.sub(size, b.constInt(1))]);
 		b.returnValue(b.constVoid());
-		return finish(b, "remove-at", Void);
+		return finish(b, RemoveAt, Void);
 	}
 
 	static function copy():IrFunction {
 		var b = new IrBuilder(), a = b.argument("array", array), size = length(b, a), result = newLike(b, a, size);
 		call(b, "move", [result, b.constInt(0), a, b.constInt(0), size]);
 		b.returnValue(result);
-		return finish(b, "copy", array);
+		return finish(b, Copy, array);
 	}
 
 	static function slice():IrFunction {
@@ -353,7 +371,7 @@ class IrValueLaneRuntime {
 			result = newLike(b, a, count);
 		call(b, "move", [result, b.constInt(0), a, first, count]);
 		b.returnValue(result);
-		return finish(b, "slice", array);
+		return finish(b, Slice, array);
 	}
 
 	static function concat():IrFunction {
@@ -365,7 +383,7 @@ class IrValueLaneRuntime {
 		call(b, "move", [result, b.constInt(0), a, b.constInt(0), left]);
 		call(b, "move", [result, left, z, b.constInt(0), right]);
 		b.returnValue(result);
-		return finish(b, "concat", array);
+		return finish(b, Concat, array);
 	}
 
 	static function splice():IrFunction {
@@ -393,7 +411,7 @@ class IrValueLaneRuntime {
 		call(b, "move", [a, position, a, next, b.sub(size, next)]);
 		call(b, "resize", [a, b.sub(size, count)]);
 		b.returnValue(result);
-		return finish(b, "splice", array);
+		return finish(b, Splice, array);
 	}
 
 	static function reverse():IrFunction {
@@ -427,6 +445,6 @@ class IrValueLaneRuntime {
 		b.jump(done);
 		b.select(done);
 		b.returnValue(b.constVoid());
-		return finish(b, "reverse", Void);
+		return finish(b, Reverse, Void);
 	}
 }

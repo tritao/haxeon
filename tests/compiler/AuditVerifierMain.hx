@@ -90,11 +90,50 @@ class AuditVerifierMain {
 		for (index in 0...arguments.length)
 			builder.argument('argument$index', arguments[index]);
 		builder.returnValue(switch result {
+			case Void: builder.constVoid();
 			case Bool: builder.constBool(false);
 			case I32: builder.constInt(0);
 			default: builder.constNull(result);
 		});
 		return builder.finish(name, result, kind);
+	}
+
+	/** The declared value-lane runtime helpers: every role verifies with its exact signature, and malformed ones are rejected. */
+	static function verifyValueLaneRuntimeDeclarations():Void {
+		var array:IrType = Array(Dyn);
+		function program(helpers:Array<IrFunction>):IrProgram {
+			var made = new IrProgram("main");
+			made.functions.push(scalarClosureHelper("main", [], I32, Ordinary));
+			for (helper in helpers)
+				made.functions.push(helper);
+			return made;
+		}
+		IrVerifier.verify(program([
+			scalarClosureHelper("capacity-for", [array, I32], I32, ValueLaneRuntime(CapacityFor)),
+			scalarClosureHelper("reserve", [array, I32], Void, ValueLaneRuntime(Reserve)),
+			scalarClosureHelper("prepare-write", [array, I32, Bool, Bool], I32, ValueLaneRuntime(PrepareWrite)),
+			scalarClosureHelper("clear-element", [array, I32], Void, ValueLaneRuntime(ClearElement)),
+			scalarClosureHelper("clear-range", [array, I32, I32], Void, ValueLaneRuntime(ClearRange)),
+			scalarClosureHelper("move", [array, I32, array, I32, I32], Void, ValueLaneRuntime(Move)),
+			scalarClosureHelper("resize", [array, I32], Void, ValueLaneRuntime(Resize)),
+			scalarClosureHelper("insert", [array, I32], I32, ValueLaneRuntime(Insert)),
+			scalarClosureHelper("remove-at", [array, I32], Void, ValueLaneRuntime(RemoveAt)),
+			scalarClosureHelper("copy", [array], array, ValueLaneRuntime(Copy)),
+			scalarClosureHelper("slice", [array, I32, I32], array, ValueLaneRuntime(Slice)),
+			scalarClosureHelper("concat", [array, array], array, ValueLaneRuntime(Concat)),
+			scalarClosureHelper("splice", [array, I32, I32], array, ValueLaneRuntime(Splice)),
+			scalarClosureHelper("reverse", [array], Void, ValueLaneRuntime(Reverse))
+		]));
+		for (malformed in [
+			scalarClosureHelper("capacity-for", [array, I32], Void, ValueLaneRuntime(CapacityFor)),
+			scalarClosureHelper("prepare-write", [array, I32, Bool], I32, ValueLaneRuntime(PrepareWrite)),
+			scalarClosureHelper("move", [array, I32, I32, I32, I32], Void, ValueLaneRuntime(Move)),
+			scalarClosureHelper("copy", [Array(I32)], array, ValueLaneRuntime(Copy)),
+			scalarClosureHelper("concat", [array], array, ValueLaneRuntime(Concat)),
+			scalarClosureHelper("reverse", [array, I32], Void, ValueLaneRuntime(Reverse))
+		])
+			rejected(program([malformed]),
+				'Invalid value-lane runtime helper "${malformed.name}": its signature does not fit its role');
 	}
 
 	/** The declared scalar closure helpers: a program of each role verifies, and each malformed declaration is rejected. */
@@ -414,6 +453,7 @@ class AuditVerifierMain {
 		verifyLaneArrayInvariant();
 		verifyScalarClosureDeclarations();
 		verifyValueArrayDeclarations();
+		verifyValueLaneRuntimeDeclarations();
 		var boxBuilder = new IrBuilder(),
 			invalidInput = boxBuilder.argument("value", I32);
 		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));

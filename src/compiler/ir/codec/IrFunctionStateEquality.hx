@@ -180,6 +180,7 @@ class IrFunctionStateEquality {
 			case [ClosureVarargs(aTarget), ClosureVarargs(bTarget)]: IrVerifier.sameType(aTarget, bTarget);
 			case [ScalarClosure(aType, aRole), ScalarClosure(bType, bRole)]: aRole == bRole
 				&& IrVerifier.sameType(aType, bType);
+			case [ValueLaneRuntime(aRole), ValueLaneRuntime(bRole)]: aRole == bRole;
 			default: false;
 		};
 

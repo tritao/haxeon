@@ -62,6 +62,27 @@ enum IrScalarClosureRole {
 }
 
 /**
+ * What a portable lane-array runtime helper (`IrValueLaneRuntime`) does: the bounds, growth, overlap, validity and publication
+ * policy shared between Wasm and the native-runtime C generator.
+ */
+enum IrValueLaneRole {
+	CapacityFor;
+	Reserve;
+	PrepareWrite;
+	ClearElement;
+	ClearRange;
+	Move;
+	Resize;
+	Insert;
+	RemoveAt;
+	Copy;
+	Slice;
+	Concat;
+	Splice;
+	Reverse;
+}
+
+/**
  * What a function is, declared by the generator that made it. A function that serves an operation on a type is a `Provider` (the
  * provider table, `IrProviders`, is an index over these); the others are copies or boundary functions of another function, and a
  * function with no declaration is `Ordinary`. Every `$`-named function in the final IR must be something other than `Ordinary`
@@ -116,6 +137,9 @@ enum IrFunctionKind {
 
 	/** A HashLink scalar closure boundary helper: the logical closure type it serves and what it does for it. */
 	ScalarClosure(type:IrType, role:IrScalarClosureRole);
+
+	/** A portable lane-array runtime policy helper (`IrValueLaneRuntime`). */
+	ValueLaneRuntime(role:IrValueLaneRole);
 }
 
 /**

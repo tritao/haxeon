@@ -36,6 +36,6 @@ class IrScalarAbiEligibility {
 			case EnumEquality(_): true;
 			case NullableScalarArguments, WasmClosureRestore: wasm;
 			case GeneratedHelper, ScalarArguments, ValueArraySlot(_, _, _), EnumDynamicUnbox(_),
-				EnumTagAdapter(_, _), ScalarClosure(_, _): false;
+				EnumTagAdapter(_, _), ScalarClosure(_, _), ValueLaneRuntime(_): false;
 		};
 }

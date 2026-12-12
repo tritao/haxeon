@@ -35,7 +35,7 @@ import haxe.io.Bytes;
 @:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 10;
+	public static inline final VERSION = 11;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -778,6 +778,24 @@ class IrBodyCodec {
 					case Restore: 2;
 					case ErasedCall: 3;
 					case RestoredCall: 4;
+				});
+			case ValueLaneRuntime(role):
+				out.push(19);
+				out.push(switch role {
+					case CapacityFor: 0;
+					case Reserve: 1;
+					case PrepareWrite: 2;
+					case ClearElement: 3;
+					case ClearRange: 4;
+					case Move: 5;
+					case Resize: 6;
+					case Insert: 7;
+					case RemoveAt: 8;
+					case Copy: 9;
+					case Slice: 10;
+					case Concat: 11;
+					case Splice: 12;
+					case Reverse: 13;
 				});
 		}
 
@@ -1862,6 +1880,24 @@ private class IrKindReader {
 					case 3: ErasedCall;
 					case 4: RestoredCall;
 					default: throw new InternalError("Invalid scalar closure role");
+				});
+			case 19:
+				ValueLaneRuntime(switch next() {
+					case 0: CapacityFor;
+					case 1: Reserve;
+					case 2: PrepareWrite;
+					case 3: ClearElement;
+					case 4: ClearRange;
+					case 5: Move;
+					case 6: Resize;
+					case 7: Insert;
+					case 8: RemoveAt;
+					case 9: Copy;
+					case 10: Slice;
+					case 11: Concat;
+					case 12: Splice;
+					case 13: Reverse;
+					default: throw new InternalError("Invalid value-lane runtime role");
 				});
 			default: throw new InternalError("Invalid IR function kind");
 		};

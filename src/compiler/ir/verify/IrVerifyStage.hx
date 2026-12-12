@@ -425,6 +425,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			case ClosureVarargs(target): "varargs " + IrTypeIdentity.text(target);
 			case ScalarClosure(type,
 				role): "scalar-closure " + scalarClosureRolePrint(role) + " " + IrTypeIdentity.text(type);
+			case ValueLaneRuntime(role): "value-lane " + valueLaneRolePrint(role);
 			case ValueArraySlot(namespace, element, operation):
 				"slot " + namespace + " " + parts([IrTypeIdentity.text(element), switch operation {
 					case Read(slot, path, carrier): "read " + slot + " " + carrier + " " + parts(path);
@@ -442,6 +443,24 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			case Restore: "restore";
 			case ErasedCall: "erased-call";
 			case RestoredCall: "restored-call";
+		};
+
+	static function valueLaneRolePrint(role:IrValueLaneRole):String
+		return switch role {
+			case CapacityFor: "capacity-for";
+			case Reserve: "reserve";
+			case PrepareWrite: "prepare-write";
+			case ClearElement: "clear-element";
+			case ClearRange: "clear-range";
+			case Move: "move";
+			case Resize: "resize";
+			case Insert: "insert";
+			case RemoveAt: "remove-at";
+			case Copy: "copy";
+			case Slice: "slice";
+			case Concat: "concat";
+			case Splice: "splice";
+			case Reverse: "reverse";
 		};
 
 	static function parts(values:Array<String>):String {
