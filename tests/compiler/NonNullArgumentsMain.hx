@@ -37,29 +37,52 @@ class NonNullArgumentsMain {
 	static inline final RUNTIME_NAME = 8;
 	static inline final FLOW_BRANCH = 9;
 	static inline final FLOW_DEREF = 10;
+	static inline final METHOD_VIRTUAL = 11;
+	static inline final METHOD_OVERRIDE_NULL = 12;
+	static inline final METHOD_DYNAMIC_REFLECT = 13;
 
 	static function main():Void {
-		var proven = [FRESH => true, FORWARDED => true, FLOW_BRANCH => true, FLOW_DEREF => true];
+		var proven = [
+			FRESH => true,
+			METHOD => true,
+			METHOD_VIRTUAL => true,
+			FORWARDED => true,
+			FLOW_BRANCH => true,
+			FLOW_DEREF => true
+		];
 		for (shape in [
-			FRESH, NULL, CLOSURE, EXPOSED, METHOD, DYNAMIC, FORWARDED, FORWARDED_NULL, RUNTIME_NAME, FLOW_BRANCH,
-			FLOW_DEREF
+			FRESH, NULL, CLOSURE, EXPOSED, METHOD, METHOD_VIRTUAL, METHOD_OVERRIDE_NULL, METHOD_DYNAMIC_REFLECT,
+			DYNAMIC, FORWARDED, FORWARDED_NULL, RUNTIME_NAME, FLOW_BRANCH, FLOW_DEREF
 		]) {
 			var made = program(shape), name = readName(shape), expected = proven.exists(shape);
-			var arguments = IrNonNullFields.of(made).argumentsOf(name), checked = shape == METHOD ? 1 : 0;
+			var arguments = IrNonNullFields.of(made).argumentsOf(name), checked = isMethodShape(shape) ? 1 : 0;
 			expect(expected ? arguments.length == 1 && arguments[0] == checked : arguments.indexOf(checked) < 0,
 				'shape $shape: ${expected ? "the argument every call passes non-null is proven" : "the argument is not proven"}, got $arguments');
 			var checks = nullChecks(made, name);
 			expect(checks == (expected ? 0 : 1),
 				'shape $shape: HashLink lowering of $name keeps ${expected ? "no" : "its"} null check, got $checks');
+			if (shape == METHOD_OVERRIDE_NULL) {
+				var subArgs = IrNonNullFields.of(made).argumentsOf("SubBox.read");
+				expect(subArgs.indexOf(1) < 0,
+					'shape $shape: base MethodCall passing null must disqualify subclass override SubBox.read, got $subArgs');
+				var subChecks = nullChecks(made, "SubBox.read");
+				expect(subChecks == 1,
+					'shape $shape: HashLink lowering of SubBox.read keeps its null check, got $subChecks');
+			}
 		}
+		checkMethodEdgeCases();
 		checkFieldFromArgument();
-		Sys.println("PASS: arguments every direct call passes non-null need no check; any other call keeps it");
+		Sys.println("PASS: arguments every direct or concrete method call passes non-null need no check; any other call keeps it");
 	}
+
+	static inline function isMethodShape(shape:Int):Bool
+		return shape == METHOD || shape == METHOD_VIRTUAL || shape == METHOD_OVERRIDE_NULL
+			|| shape == METHOD_DYNAMIC_REFLECT;
 
 	/** The name of the function whose argument a program of `shape` reads. */
 	static function readName(shape:Int):String
 		return switch shape {
-			case METHOD: "Box.read";
+			case METHOD, METHOD_VIRTUAL, METHOD_OVERRIDE_NULL, METHOD_DYNAMIC_REFLECT: "Box.read";
 			case RUNTIME_NAME: "__read";
 			default: "read";
 		};
@@ -71,8 +94,8 @@ class NonNullArgumentsMain {
 	 * under a runtime function's name.
 	 */
 	static function program(shape:Int):IrProgram {
-		var made = new IrProgram("main"), name = readName(shape);
-		made.objects.push(shape == METHOD ? {
+		var made = new IrProgram("main"), name = readName(shape), isMethod = isMethodShape(shape);
+		made.objects.push(isMethod ? {
 			name: BOX.name,
 			isValue: BOX.isValue,
 			base: BOX.base,
@@ -80,13 +103,39 @@ class NonNullArgumentsMain {
 			fields: BOX.fields,
 			methods: [{name: "read", functionName: IrSymbol.of("Box.read")}]
 		} : BOX);
+		if (shape == METHOD_OVERRIDE_NULL) {
+			made.objects.push({
+				name: "SubBox",
+				isValue: false,
+				base: "Box",
+				interfaces: [],
+				fields: [],
+				methods: [{name: "read", functionName: IrSymbol.of("SubBox.read")}]
+			});
+		}
 		var b = new IrBuilder();
-		if (shape == METHOD)
+		if (isMethod)
 			b.argument("this", Obj("Box"));
 		var box = b.argument("box", Obj("Box"));
 		b.returnValue(b.fieldGet(box, "value", I32));
 		made.functions.push(b.finish(name, I32, Ordinary, null, false,
 			shape == EXPOSED ? IrRetention.Expose : IrRetention.Reachable));
+		if (shape == METHOD_OVERRIDE_NULL) {
+			b = new IrBuilder();
+			b.argument("this", Obj("SubBox"));
+			var subArg = b.argument("box", Obj("Box"));
+			b.returnValue(b.fieldGet(subArg, "value", I32));
+			made.functions.push(b.finish("SubBox.read", I32, Ordinary));
+		}
+		if (shape == METHOD_DYNAMIC_REFLECT) {
+			made.natives.push({
+				name: "__reflect_field",
+				library: "haxeon_runtime",
+				symbol: "__reflect_field",
+				arguments: [Dyn, Bytes],
+				result: Dyn
+			});
+		}
 		if (shape == FORWARDED || shape == FORWARDED_NULL) {
 			b = new IrBuilder();
 			var forwarded = b.argument("box", Obj("Box"));
@@ -102,20 +151,34 @@ class NonNullArgumentsMain {
 		};
 		if (shape == CLOSURE)
 			b.staticClosure(name, Function([Obj("Box")], I32));
-		b.call(callee, shape == METHOD ? [fresh, fresh] : [fresh], I32);
-		if (shape == FLOW_BRANCH) {
-			var isNull = b.equal(given, b.constNull(Obj("Box"))),
-				onNull = b.createBlock(),
-				onNonNull = b.createBlock();
-			b.branch(isNull, onNull, onNonNull);
-			b.select(onNull);
-			b.returnValue(b.constInt(0));
-			b.select(onNonNull);
-			b.returnValue(b.call(callee, [given], I32));
+		if (shape == METHOD_VIRTUAL) {
+			b.call(callee, [fresh, fresh], I32);
+			var dynArg = b.safeCast(b.call("unknown", [], Dyn), Obj("Box"));
+			b.fieldGet(dynArg, "value", I32);
+			b.returnValue(b.methodCall(fresh, "read", [dynArg], I32));
+		} else if (shape == METHOD_OVERRIDE_NULL) {
+			var sub = b.newObject("SubBox");
+			b.methodCall(sub, "read", [fresh], I32);
+			b.returnValue(b.methodCall(fresh, "read", [b.constNull(Obj("Box"))], I32));
+		} else if (shape == METHOD_DYNAMIC_REFLECT) {
+			b.call("__reflect_field", [b.toDyn(fresh), b.constString("read")], Dyn);
+			b.returnValue(b.methodCall(fresh, "read", [fresh], I32));
 		} else {
-			if (shape == FLOW_DEREF)
-				b.fieldGet(given, "value", I32);
-			b.returnValue(b.call(callee, shape == METHOD ? [fresh, given] : [given], I32));
+			b.call(callee, isMethod ? [fresh, fresh] : [fresh], I32);
+			if (shape == FLOW_BRANCH) {
+				var isNull = b.equal(given, b.constNull(Obj("Box"))),
+					onNull = b.createBlock(),
+					onNonNull = b.createBlock();
+				b.branch(isNull, onNull, onNonNull);
+				b.select(onNull);
+				b.returnValue(b.constInt(0));
+				b.select(onNonNull);
+				b.returnValue(b.call(callee, [given], I32));
+			} else {
+				if (shape == FLOW_DEREF)
+					b.fieldGet(given, "value", I32);
+				b.returnValue(b.call(callee, isMethod ? [fresh, given] : [given], I32));
+			}
 		}
 		made.functions.push(b.finish("main", I32, Ordinary));
 		b = new IrBuilder();
@@ -171,5 +234,78 @@ class NonNullArgumentsMain {
 		var unknown = IrNonNullFields.of(program(true));
 		expect(!unknown.fieldsOf("Holder").exists("label") && unknown.argumentsOf("Holder.new").indexOf(1) < 0,
 			"a construction given null makes the argument and the field it sets nullable");
+	}
+
+	/**
+	 * A `MethodCall` on a `Dyn` receiver, an `InstanceClosure` of a method, or a runtime-invoked method (`__compare`) must never
+	 * prove its non-receiver arguments.
+	 */
+	static function checkMethodEdgeCases():Void {
+		// 1. MethodCall on a Dyn receiver disqualifies any method with that name.
+		var dynProg = new IrProgram("main");
+		dynProg.objects.push({
+			name: "Box",
+			isValue: false,
+			base: null,
+			interfaces: [],
+			fields: [{name: "value", type: I32}],
+			methods: [{name: "read", functionName: IrSymbol.of("Box.read")}]
+		});
+		var b = new IrBuilder();
+		b.argument("this", Obj("Box"));
+		var arg = b.argument("box", Obj("Box"));
+		b.returnValue(b.fieldGet(arg, "value", I32));
+		dynProg.functions.push(b.finish("Box.read", I32, Ordinary));
+		b = new IrBuilder();
+		var fresh = b.newObject("Box");
+		b.returnValue(b.methodCall(b.toDyn(fresh), "read", [fresh], I32));
+		dynProg.functions.push(b.finish("main", I32, Ordinary));
+		expect(IrNonNullFields.of(dynProg).argumentsOf("Box.read").indexOf(1) < 0,
+			"a MethodCall on a Dyn receiver must disqualify Box.read");
+
+		// 2. InstanceClosure of a method disqualifies it.
+		var closureProg = new IrProgram("main");
+		closureProg.objects.push({
+			name: "Box",
+			isValue: false,
+			base: null,
+			interfaces: [],
+			fields: [{name: "value", type: I32}],
+			methods: [{name: "read", functionName: IrSymbol.of("Box.read")}]
+		});
+		b = new IrBuilder();
+		b.argument("this", Obj("Box"));
+		arg = b.argument("box", Obj("Box"));
+		b.returnValue(b.fieldGet(arg, "value", I32));
+		closureProg.functions.push(b.finish("Box.read", I32, Ordinary));
+		b = new IrBuilder();
+		fresh = b.newObject("Box");
+		b.instanceClosure("Box.read", fresh, Function([Obj("Box")], I32));
+		b.returnValue(b.methodCall(fresh, "read", [fresh], I32));
+		closureProg.functions.push(b.finish("main", I32, Ordinary));
+		expect(IrNonNullFields.of(closureProg).argumentsOf("Box.read").indexOf(1) < 0,
+			"an InstanceClosure of Box.read must disqualify Box.read");
+
+		// 3. Runtime-invoked method (`__compare`) is never proven.
+		var rtProg = new IrProgram("main");
+		rtProg.objects.push({
+			name: "Box",
+			isValue: false,
+			base: null,
+			interfaces: [],
+			fields: [{name: "value", type: I32}],
+			methods: [{name: "__compare", functionName: IrSymbol.of("Box.__compare")}]
+		});
+		b = new IrBuilder();
+		b.argument("this", Obj("Box"));
+		arg = b.argument("other", Obj("Box"));
+		b.returnValue(b.fieldGet(arg, "value", I32));
+		rtProg.functions.push(b.finish("Box.__compare", I32, Ordinary));
+		b = new IrBuilder();
+		fresh = b.newObject("Box");
+		b.returnValue(b.methodCall(fresh, "__compare", [fresh], I32));
+		rtProg.functions.push(b.finish("main", I32, Ordinary));
+		expect(IrNonNullFields.of(rtProg).argumentsOf("Box.__compare").indexOf(1) < 0,
+			"runtime-invoked method __compare must never have its arguments proven");
 	}
 }

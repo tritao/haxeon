@@ -366,30 +366,18 @@ Design debt and levers left once the peak work lands:
 - **Language-service latency.** The perf guard benchmarks compile-server
   edits (`scripts/perf-guard.py`, incremental part); language-service
   rebuilds (latency, memory) are not benchmarked.
-- **Null safety: maximum by default across Haxeon.**
+- **Null safety: maximum by default across Haxeon.** (Core rollout complete.)
   1. `"strict-threaded"` in `haxeon.toml`, `?.` safe navigation, `@:escaping`
      closure checking, constructorless-class `warn` reporting, constructorless
-     `struct` init handling, and per-package `CompilerInputs.ownPaths` scoping
-     are landed; every package under `packages/*` (`platform`, `gpu`, `audio`,
-     `editor`, `ui`, `animation`, `credentials`, `agentkit`,
-     `agentkit-nativekit`, `nativekit`) is on `nullSafety = "strict"`.
-  2. Check all remaining `stdlib/std/*` modules under strict null safety.
-     `compiler.ir` is on `@:nullSafety(Strict)` throughout, except
-     `IrBodyColumns` (`Off`: the store's reader sets its fields after
-     construction).
-  3. Once `packages/*` and `stdlib/` are clean, flip `PackageManifest`'s
-     default `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as
-     explicit opt-outs for legacy Haxe/Haxelib ports).
-  4. Arguments proven non-null on entry are landed: `IrNonNullFields` proves
-     them from every call of a function only called directly (no method,
-     closure, export, entry or runtime-called function), in the same greatest
-     set as the fields, which a constructor's arguments now qualify; HL and
-     HL/C seed `IrNonNullFacts` with them (self-compile: −1.1% `ONullCheck`).
-     Declared types, null-safe or not, stay untrusted (`Dynamic`, casts, array
-     reads and closures still pass null). Flow-proven call arguments and field
-     stores (dereferences and null tests dominating the call/store) are also
-     proven via `IrNonNullFacts.walkFlow`. Left: methods' arguments (needs
-     dispatch targets and by-name reflection in the proof).
+     `struct` init handling, per-package `CompilerInputs.ownPaths` scoping,
+     strict null safety on all `packages/*` and `stdlib/std/*`, `compiler.ir`
+     `@:nullSafety(Strict)`, and flipping `PackageManifest`'s default
+     `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as explicit
+     opt-outs and legacy Haxelib/program manifests `Off`) are all landed.
+  2. `IrNonNullFields` proves non-null fields, direct-call arguments, concrete
+     method arguments (handling virtual overrides, dynamic receivers, and
+     by-name reflection), and flow-dominated call arguments and field stores
+     via `IrNonNullFacts.walkFlow`.
 - **One scripted reorganization commit** at a quiet point: `ir/model` into the
   `ir` root, `compiler.tools` to `compiler.driver`, `src/tools` to `src/cli`
   (`scripts/apply-ir-layout.py`, removed after

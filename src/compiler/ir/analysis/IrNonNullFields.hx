@@ -110,11 +110,24 @@ class IrFieldStores {
 
 	public final passed:Array<Int> = [];
 
+	/**
+	 * Its virtual method calls (`IrOpcode.MethodCall`) on a concrete class receiver that pass at least one argument (at index >= 1)
+	 * that may be null and is not non-null at a glance: the `(class, method)` key of each in `methodCallees`, and in `methodPassed`
+	 * the number of such arguments, then the index and the source of each, as in `passed`.
+	 */
+	public final methodCallees:Array<Int> = [];
+
+	public final methodPassed:Array<Int> = [];
+
+	/** Method names called or read on a receiver that is no concrete class (dynamic, virtual, structural). */
+	public final dynamicMethods:Array<String> = [];
+
 	public function new() {}
 
 	inline function isEmpty():Bool
 		return nullable.length == 0 && copied.length == 0 && anyOwner.length == 0 && dynamicCalls.length == 0
-			&& inits.length == 0 && closures.length == 0 && callees.length == 0;
+			&& inits.length == 0 && closures.length == 0 && callees.length == 0 && methodCallees.length == 0
+			&& dynamicMethods.length == 0;
 
 	/** This contribution, or `NONE` when it has nothing. */
 	public function settled():IrFieldStores
@@ -126,7 +139,9 @@ class IrFieldStores {
 			|| anyOwner.join("\n") != other.anyOwner.join("\n")
 			|| dynamicCalls.join("\n") != other.dynamicCalls.join("\n")
 			|| closures.join("\n") != other.closures.join("\n") || callees.join("\n") != other.callees.join("\n")
-			|| !sameInts(passed, other.passed) || inits.length != other.inits.length)
+			|| !sameInts(passed, other.passed) || !sameInts(methodCallees, other.methodCallees)
+			|| !sameInts(methodPassed, other.methodPassed)
+			|| dynamicMethods.join("\n") != other.dynamicMethods.join("\n") || inits.length != other.inits.length)
 			return false;
 		for (index in 0...inits.length)
 			if (!inits[index].same(other.inits[index]))
@@ -168,6 +183,18 @@ class IrFieldStores {
 				writeKey(stores.passed[at++], keys, output);
 			}
 		}
+		output.count(stores.methodCallees.length);
+		at = 0;
+		for (callee in stores.methodCallees) {
+			writeKey(callee, keys, output);
+			var count = stores.methodPassed[at++];
+			output.count(count);
+			for (_ in 0...count) {
+				output.int(stores.methodPassed[at++]);
+				writeKey(stores.methodPassed[at++], keys, output);
+			}
+		}
+		writeTexts(stores.dynamicMethods, output);
 	}
 
 	/** Reads what `write` wrote, numbering its field keys in `keys`. */
@@ -199,6 +226,16 @@ class IrFieldStores {
 				stores.passed.push(readKey(keys, input));
 			}
 		}
+		for (_ in 0...input.count()) {
+			stores.methodCallees.push(readKey(keys, input));
+			var count = input.count();
+			stores.methodPassed.push(count);
+			for (_ in 0...count) {
+				stores.methodPassed.push(input.int());
+				stores.methodPassed.push(readKey(keys, input));
+			}
+		}
+		readTexts(stores.dynamicMethods, input);
 		return stores;
 	}
 
@@ -548,8 +585,8 @@ class IrNonNullFields {
 		for (_ in 0...keys.count())
 			resolved.push(UNRESOLVED);
 		var inits = fieldInits(program, stores, children),
-			functionIndices = directlyCalled(program, stores),
-			passes = argumentPasses(stores, functionIndices);
+			functionIndices = directlyCalled(program, stores, children),
+			passes = argumentPasses(stores, functionIndices, children);
 		// The greatest set that holds: drop what a store, a call or an object's initialization disproves until nothing changes.
 		var changed = true;
 		while (changed) {
@@ -747,59 +784,125 @@ class IrNonNullFields {
 	}
 
 	/**
-	 * Gives each function only called directly its argument slots (`argumentSlots`), each reference argument a candidate, and
-	 * answers the functions by name: -1 for a name two functions have, which a call does not tell apart.
+	 * Gives each function only called directly, or each class method only reached through direct or concrete-receiver virtual
+	 * calls, its argument slots (`argumentSlots`), each reference argument (at index >= 1 for methods, since `this` is already
+	 * proven by `IrNonNullFacts.isMethodReceiver`) a candidate, and answers the functions by name: -1 for a name two functions
+	 * have, which a call does not tell apart.
 	 */
-	function directlyCalled(program:IrProgram, stores:Array<IrFieldStores>):Map<String, Int> {
-		var indices:Map<String, Int> = [];
+	function directlyCalled(program:IrProgram, stores:Array<IrFieldStores>,
+			children:Map<String, Array<Int>>):Map<String, Int> {
+		var functionIndices:Map<String, Int> = [];
 		for (index in 0...functions.length) {
 			var name = functions[index].name;
-			indices.set(name, indices.exists(name) ? -1 : index);
+			functionIndices.set(name, functionIndices.exists(name) ? -1 : index);
 		}
-		// What is called otherwise than by a call the program shows: the entry, the methods, the natives and the functions the
-		// runtime calls for them, and the functions a closure is made of.
+		// What is called otherwise than by a call the program shows: the entry, runtime-called methods, the natives and the
+		// functions the runtime calls for them, the functions a closure is made of, and methods reached dynamically or by reflection.
 		var called:Map<String, Bool> = [program.entryPoint => true];
+		var methods:Map<String, Bool> = [];
 		for (object in objects)
-			for (method in object.methods)
-				called.set(method.functionName.name, true);
+			for (method in object.methods) {
+				var fnName = method.functionName.name;
+				methods.set(fnName, true);
+				if (RUNTIME_METHODS.exists(method.name))
+					called.set(fnName, true);
+			}
+		var reflectiveReads:Map<String, Bool> = [], dynamicObjects:Map<String, Bool> = [];
 		for (native in program.natives) {
 			called.set(native.name, true);
 			var dependencies = native.generatedFunctionDependencies;
 			if (dependencies != null)
 				for (name in dependencies)
 					called.set(name, true);
+			if (REFLECTIVE_READS.exists(native.symbol))
+				reflectiveReads.set(native.name, true);
+			if (native.symbol == DYNAMIC_OBJECT)
+				dynamicObjects.set(native.name, true);
 		}
 		for (native in program.cNatives)
 			called.set(native.name, true);
-		for (list in stores)
+		var anyOwnerMethod:Map<String, Bool> = [], readMethods:Array<String> = [];
+		for (list in stores) {
 			for (name in list.closures)
 				called.set(name, true);
+			for (name in list.dynamicMethods)
+				anyOwnerMethod.set(name, true);
+			var index = 0;
+			while (index < list.dynamicCalls.length) {
+				var callee = list.dynamicCalls[index];
+				if (reflectiveReads.exists(callee) || REFLECTIVE_READS.exists(callee)) {
+					var owner = list.dynamicCalls[index + 1], name = list.dynamicCalls[index + 2];
+					if (StringTools.startsWith(owner, "()"))
+						owner = dynamicObjects.exists(owner.substr(2)) ? "" : "*";
+					if (owner == "*")
+						anyOwnerMethod.set(name, true);
+					else if (owner != "") {
+						readMethods.push(owner);
+						readMethods.push(name);
+					}
+				}
+				index += 3;
+			}
+		}
+		if (anyOwnerMethod.exists("*")) {
+			for (fnName in methods.keys())
+				called.set(fnName, true);
+		} else {
+			for (object in objects)
+				for (method in object.methods)
+					if (anyOwnerMethod.exists(method.name))
+						called.set(method.functionName.name, true);
+			// A reflective read on a known class reaches its methods, its bases' and its subclasses'.
+			var index = 0;
+			while (index < readMethods.length) {
+				var name = readMethods[index + 1], pending = [readMethods[index]], depth = 0;
+				while (pending.length > 0 && depth++ < 100000) {
+					var type = pending.pop();
+					if (type == null)
+						break;
+					var start = indices.get(type), owner = start == null ? -1 : start, hops = 0;
+					while (owner >= 0 && hops++ < 256) {
+						for (method in objects[owner].methods)
+							if (name == "*" || method.name == name)
+								called.set(method.functionName.name, true);
+						owner = bases[owner];
+					}
+					var list = children.get(type);
+					if (list != null)
+						for (child in list)
+							pending.push(objects[child].name);
+				}
+				index += 2;
+			}
+		}
 		var count = 0;
 		for (index in 0...functions.length) {
-			var fn = functions[index], first = -1;
-			if (isUserFunction(fn) && fn.retention == IrRetention.Reachable && indices.get(fn.name) == index
+			var fn = functions[index], first = -1, isMethod = methods.exists(fn.name), start = isMethod ? 1 : 0;
+			if (isUserFunction(fn) && fn.retention == IrRetention.Reachable && functionIndices.get(fn.name) == index
 				&& !called.exists(fn.name))
-				for (argument in fn.arguments)
-					if (isReference(argument.type)) {
+				for (argument in start...fn.arguments.length)
+					if (isReference(fn.arguments[argument].type)) {
 						first = count;
 						break;
 					}
 			argumentSlots.push(first);
 			if (first >= 0) {
-				for (argument in fn.arguments)
-					arguments.push(isReference(argument.type));
+				for (argument in 0...fn.arguments.length)
+					arguments.push(argument >= start && isReference(fn.arguments[argument].type));
 				count += fn.arguments.length;
 			}
 		}
-		return indices;
+		return functionIndices;
 	}
 
 	/**
-	 * What the calls pass to a candidate argument, as triples of its slot, the source and the caller's index; a call that passes
-	 * one a value nothing tells non-null drops it at once.
+	 * What the calls (direct and virtual) pass to a candidate argument, as triples of its slot, the source and the caller's index;
+	 * a call that passes one a value nothing tells non-null drops it at once.
 	 */
-	function argumentPasses(stores:Array<IrFieldStores>, functionIndices:Map<String, Int>):Array<Int> {
+	function argumentPasses(stores:Array<IrFieldStores>, functionIndices:Map<String, Int>,
+			children:Map<String, Array<Int>>):Array<Int> {
 		var passes:Array<Int> = [];
+		var targetCache:Map<Int, Array<Int>> = [];
 		for (owner in 0...stores.length) {
 			var list = stores[owner], at = 0;
 			for (callee in list.callees) {
@@ -821,8 +924,89 @@ class IrNonNullFields {
 					}
 				}
 			}
+			at = 0;
+			for (calleeKey in list.methodCallees) {
+				var count = list.methodPassed[at++], startAt = at;
+				at += count * 2;
+				var targets = targetCache.get(calleeKey);
+				if (targets == null) {
+					targets = resolveMethodTargets(keys.owners[calleeKey], keys.fields[calleeKey], children,
+						functionIndices);
+					targetCache.set(calleeKey, targets);
+				}
+				for (target in targets) {
+					var first = argumentSlots[target], arity = functions[target].arguments.length, pos = startAt;
+					for (_ in 0...count) {
+						var argument = list.methodPassed[pos++], source = list.methodPassed[pos++];
+						if (argument >= arity)
+							continue;
+						var slot = first + argument;
+						if (source == IrObjectInit.UNKNOWN)
+							arguments[slot] = false;
+						else if (arguments[slot]) {
+							passes.push(slot);
+							passes.push(source);
+							passes.push(owner);
+						}
+					}
+				}
+			}
 		}
 		return passes;
+	}
+
+	/**
+	 * Every candidate function index that a `MethodCall` of `methodName` on a receiver of type `Obj(receiverType)` can dispatch
+	 * to: the implementation `receiverType` inherits or declares, plus every overriding implementation on subclasses of it.
+	 */
+	function resolveMethodTargets(receiverType:String, methodName:String, children:Map<String, Array<Int>>,
+			functionIndices:Map<String, Int>):Array<Int> {
+		var targets:Array<Int> = [], seen:Map<Int, Bool> = [];
+		function addTarget(fnName:String):Void {
+			var target = functionIndices.get(fnName) ?? -1;
+			if (target >= 0 && argumentSlots[target] >= 0 && !seen.exists(target)) {
+				seen.set(target, true);
+				targets.push(target);
+			}
+		}
+		var start = indices.get(receiverType);
+		if (start == null) {
+			for (object in objects)
+				for (method in object.methods)
+					if (method.name == methodName)
+						addTarget(method.functionName.name);
+			return targets;
+		}
+		var current:Int = start, depth = 0, found = false;
+		while (!found && current >= 0 && depth++ < 256) {
+			for (method in objects[current].methods)
+				if (method.name == methodName) {
+					addTarget(method.functionName.name);
+					found = true;
+					break;
+				}
+			current = bases[current];
+		}
+		var direct = children.get(receiverType);
+		if (direct != null) {
+			var pending = direct.copy(), visited = 0;
+			while (pending.length > 0 && visited++ < 100000) {
+				var child = pending.pop();
+				if (child == null)
+					break;
+				var childObject = objects[child];
+				for (method in childObject.methods)
+					if (method.name == methodName) {
+						addTarget(method.functionName.name);
+						break;
+					}
+				var next = children.get(childObject.name);
+				if (next != null)
+					for (sub in next)
+						pending.push(sub);
+			}
+		}
+		return targets;
 	}
 
 	/** Whether `source`, a value of function `owner`, is non-null as the candidates stand. */
@@ -954,6 +1138,18 @@ class IrNonNullFields {
 						default:
 							made.anyOwner.push(name);
 					}
+				case IrOpcode.FieldGet:
+					switch body.valueType(body.operand(row, 0)) {
+						case Obj(_):
+						default:
+							made.dynamicMethods.push(body.symbol(row).name);
+					}
+				case IrOpcode.StructureGet:
+					switch body.valueType(body.output(row)) {
+						case Function(_, _), Dyn, SharedRef:
+							made.dynamicMethods.push(compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
+						default:
+					}
 				case IrOpcode.StructureSet:
 					// A structure's field is written in its record, or by name in whatever object the value holds (the
 					// access's miss path): a store to the field of every owner of the name.
@@ -970,6 +1166,14 @@ class IrNonNullFields {
 							default:
 						}
 					passedArguments(body, row, receiver, keys, flow, made);
+				case IrOpcode.MethodCall:
+					var objVal = body.operand(row, 0), methodSym = body.symbol(row);
+					switch body.valueType(objVal) {
+						case Obj(type):
+							passedMethodArguments(body, row, objVal, type, methodSym, receiver, keys, flow, made);
+						default:
+							made.dynamicMethods.push(methodSym.name);
+					}
 				case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 					made.closures.push(body.symbol(row).name);
 				case IrOpcode.NewObject:
@@ -1025,6 +1229,17 @@ class IrNonNullFields {
 								&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
 								return true;
 						}
+					case IrOpcode.MethodCall:
+						switch body.valueType(body.operand(row, 0)) {
+							case Obj(_):
+								for (index in 1...body.operandCount(row)) {
+									var value = body.operand(row, index);
+									if (!compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value))
+										&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
+										return true;
+								}
+							default:
+						}
 					default:
 				}
 				row = body.nextRow(row);
@@ -1053,6 +1268,25 @@ class IrNonNullFields {
 		"__reflect_object_set_field" => true
 	];
 
+	/** The symbols of the runtime natives that read or invoke a method by name. */
+	@:processWide("a constant table of the natives that read or invoke a method by name, only ever read")
+	static final REFLECTIVE_READS:Map<String, Bool> = [
+		"__reflect_field" => true,
+		"__reflect_object_field" => true,
+		"__interface_method" => true,
+		"__reflect_call_method" => true
+	];
+
+	/** Method names the runtime invokes directly by name without an IR call site. */
+	@:processWide("a constant table of the method names the runtime invokes directly, only ever read")
+	static final RUNTIME_METHODS:Map<String, Bool> = [
+		"__string" => true,
+		"__compare" => true,
+		"__cast" => true,
+		"__get_field" => true,
+		"toString" => true
+	];
+
 	/**
 	 * The arguments the call at `row` passes that may be null and are not non-null at a glance (`IrFieldStores.callees`); none
 	 * for a call of a runtime function (`isRuntimeName`), which is never a candidate.
@@ -1079,6 +1313,34 @@ class IrNonNullFields {
 			made.passed[count]++;
 			made.passed.push(index);
 			made.passed.push(source);
+		}
+	}
+
+	/**
+	 * The non-receiver arguments (`index >= 1`) the virtual call at `row` passes on `Obj(type)` that may be null and are not
+	 * non-null at a glance (`IrFieldStores.methodCallees`).
+	 */
+	static function passedMethodArguments(body:IrBody, row:Int, objVal:IrValueId, type:String, methodSym:IrSymbol,
+			receiver:IrValueId, keys:IrFieldKeys, flow:Null<IrNonNullFlowQuery>, made:IrFieldStores):Void {
+		var count = -1;
+		for (index in 1...body.operandCount(row)) {
+			var value = body.operand(row, index);
+			if (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value)))
+				continue;
+			var source = flow != null
+				&& flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
+			if (source == IrObjectInit.FRESH)
+				continue;
+			if (count < 0) {
+				var ownerId = body.valueSymbolId(objVal);
+				made.methodCallees.push(!ownerId.isNone() ? keys.keyById(ownerId, type, methodSym)
+					: keys.key(type, methodSym.name));
+				count = made.methodPassed.length;
+				made.methodPassed.push(0);
+			}
+			made.methodPassed[count]++;
+			made.methodPassed.push(index);
+			made.methodPassed.push(source);
 		}
 	}
 
