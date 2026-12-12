@@ -9,7 +9,9 @@ import compiler.formatter.Formatter;
 import compiler.modules.ModulePath;
 import compiler.service.FunctionLambdas;
 import compiler.service.ImportOrder;
+import compiler.service.ObjectInitializers;
 import compiler.service.RedundantArgumentNames;
+import compiler.service.RedundantBooleans;
 import compiler.service.ResizeToEmpty;
 import compiler.service.SharedMutableStatics;
 import compiler.service.SourceEdits;
@@ -60,7 +62,8 @@ class LintCommand {
 
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
-		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, shared-mutable-static, "
+		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
+		+ "object-initializer, shared-mutable-static, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import";
 
 	/**
@@ -90,7 +93,7 @@ class LintCommand {
 					throw new UsageError('Option "--only" requires a rule: $RULES');
 				switch arguments[index++] {
 					case rule = "unused-imports" | "import-order" | "redundant-argument-name" | "function-lambda"
-						| "resize-to-empty" | "shared-mutable-static":
+						| "resize-to-empty" | "redundant-boolean" | "object-initializer" | "shared-mutable-static":
 						only = rule;
 					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "integer-text"
 						| "unreachable" | "missing-import":
@@ -115,6 +118,8 @@ class LintCommand {
 			checkArguments = only == null || only == "redundant-argument-name",
 			checkLambdas = only == null || only == "function-lambda",
 			checkResize = only == null || only == "resize-to-empty",
+			checkBooleans = only == null || only == "redundant-boolean",
+			checkInitializers = only == "object-initializer",
 			checkStatics = only == "shared-mutable-static";
 		if (pinWire != null) {
 			if (!fix || paths.length != 1 || only != null || manifests.length != 0)
@@ -159,20 +164,25 @@ class LintCommand {
 				&& tokens != null ? UnusedImports.find(compiler.syntax.TokenTable.ofTokens(tokens), resolve) : [];
 			var unordered = orderTokens != null && !off.exists("import-order") ? ImportOrder.find(source, orderTokens,
 				resolve).filter(block -> block.sorted != null) : [];
-			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkStatics)
+			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkBooleans
+				|| checkInitializers || checkStatics)
 				? (try FormatTokenTools.code(path, source) catch (_:Dynamic) null) : null;
 			var redundant = checkArguments && !off.exists("redundant-argument-name")
 				&& code != null ? RedundantArgumentNames.find(code) : [];
 			var lambdas = checkLambdas && !off.exists("function-lambda")
 				? (try FunctionLambdas.find(path, source) catch (_:Dynamic)[]) : [];
 			var emptied = checkResize && !off.exists("resize-to-empty") && code != null ? ResizeToEmpty.find(code) : [];
+			var booleans = checkBooleans && !off.exists("redundant-boolean")
+				&& code != null ? RedundantBooleans.find(code, source) : [];
+			var initializers = checkInitializers && !off.exists("object-initializer")
+				&& code != null ? ObjectInitializers.find(code, source) : [];
 			var statics = checkStatics && !off.exists("shared-mutable-static")
 				&& code != null ? SharedMutableStatics.find(code) : [];
 			if (unused.length == 0 && unordered.length == 0 && redundant.length == 0 && lambdas.length == 0
-				&& emptied.length == 0 && statics.length == 0)
+				&& emptied.length == 0 && booleans.length == 0 && initializers.length == 0 && statics.length == 0)
 				continue;
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
-				+ statics.length;
+				+ booleans.length + initializers.length + statics.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -181,6 +191,10 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(item.start)}: argument "${item.name}: ${item.name}" is "${item.name}:"');
 			for (call in emptied)
 				Sys.println('$path:${file.lineAt(call.start)}: "resize(0)" empties the array; it is written "truncate(0)"');
+			for (item in booleans)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in initializers)
+				Sys.println('$path:${file.lineAt(item.start)}: "${item.name}" has ${item.count} field assignments after new; write an object initializer');
 			for (shared in statics)
 				Sys.println('$path:${file.lineAt(shared.start)}: static ${shared.kind} ${shared.name} can keep state from one job '
 					+ 'for the next: move it into an object the job owns, or say why it may be shared with '
@@ -199,6 +213,10 @@ class LintCommand {
 					edits.removeStatement(item.start, item.end);
 				for (call in emptied)
 					edits.replace(call.start, call.end, "truncate");
+				for (item in booleans)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				for (item in initializers)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 				for (lambda in lambdas)
 					if (lambda.proven)
 						FunctionLambdas.convert(edits, lambda);
