@@ -51,6 +51,13 @@ class FfiConfiguration {
 		}];
 }
 
+/** A native type as a registered interface projects it into Haxe (`FfiRegistry.projectedType`). */
+typedef FfiProjectedType = {
+	final interfaceName:String;
+	final module:String;
+	final name:String;
+}
+
 /** The declarations an interface takes from the interfaces it depends on. */
 typedef FfiComposition = {
 	final omitted:Map<String, Bool>;
@@ -175,6 +182,42 @@ class FfiRegistry {
 			natives = known;
 		}
 		return known.copy();
+	}
+
+	/**
+	 * The Haxe declaration a registered interface projects the native type `nativeName` as (a C record, enumeration, handle or
+	 * callback): its interface, the module it is declared in and its Haxe name, or null when no interface declares it. Only
+	 * a diagnostic asks, so the projection is planned again rather than kept.
+	 */
+	public function projectedType(nativeName:String):Null<FfiProjectedType> {
+		for (model in interfaces()) {
+			var composition = compositionOf(model);
+			if (composition.omitted.exists(nativeName))
+				continue;
+			var projections = projectionCache.get(model.name);
+			if (projections == null || projections.length == 0)
+				continue;
+			var plan = HxiProjection.plan(model.name + ".hxmap", model, composition.omitted, composition.declarations,
+				abiOf(model, composition), projectionProfiles.get(model.name)),
+				name:Null<String> = null;
+			for (structure in plan.structures)
+				if (structure.nativeName == nativeName)
+					name = structure.name;
+			for (enumeration in plan.enums)
+				if (enumeration.nativeName == nativeName)
+					name = enumeration.name;
+			for (handle in plan.handles)
+				if (handle.nativeName == nativeName)
+					name = handle.name;
+			for (callback in plan.callbacks)
+				if (callback.nativeName == nativeName)
+					name = callback.name;
+			if (name != null)
+				for (projection in projections)
+					if (projection.source.length > 0 && projection.origins.exists(name))
+						return {interfaceName: model.name, module: projection.path, name: name};
+		}
+		return null;
 	}
 
 	/** Resolve generated declarations and their helper members to the owning ABI source. */

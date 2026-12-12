@@ -46,6 +46,9 @@ class ModuleAnalyzer {
 	/** Which modules' function-typed parameters escape by default (`CompileOptions.escapesByDefault`); none without options. */
 	final options:Null<compiler.CompileOptions>;
 
+	/** The FFI interfaces of the build, whose C type names an unresolved name may be (`suggestImports`), or null. */
+	final ffi:Null<compiler.ffi.FfiRegistry>;
+
 	/**
 	 * What the dependency resolution in progress read of the set of modules besides the modules it found
 	 * (`resolveSourceDependencies`, `addTypeDependencies`), or null.
@@ -55,9 +58,11 @@ class ModuleAnalyzer {
 	public function new(modules:Map<String, ModuleState>, types:TypeRegistry, natives:NativeRegistry,
 			defines:Map<String, String>, target:compiler.backend.Backend.BackendTarget,
 			sourceLoader:ModuleSourceLoader, ?buildSemanticModels = true, ?declarationOwners:DeclarationOwners,
-			?keepsTokens = true, ?scriptModule:String, ?options:compiler.CompileOptions) {
+			?keepsTokens = true, ?scriptModule:String, ?options:compiler.CompileOptions,
+			?ffi:compiler.ffi.FfiRegistry) {
 		this.scriptModule = scriptModule;
 		this.options = options;
+		this.ffi = ffi;
 		this.modules = modules;
 		this.types = types;
 		this.natives = natives;
@@ -145,6 +150,20 @@ class ModuleAnalyzer {
 			if (!modules.exists(state.name))
 				inspect(state);
 		});
+		// A C type an FFI interface projects under another name (`geo_point` as `Point`) is suggested by its Haxe name.
+		var registry = ffi;
+		if (registry != null)
+			for (item in pending)
+				if (item.paths.length == 0 && item.kind != UnresolvedNameKind.WantedFunction) {
+					var projected = registry.projectedType(item.name);
+					if (projected == null || projected.name == item.name)
+						continue;
+					var note =
+						'the FFI interface ${projected.interfaceName} names the C type "${item.name}" ${projected.name}';
+					if (item.diagnostic.notes.indexOf(note) < 0)
+						item.diagnostic.notes.push(note);
+					item.paths.push(ModuleCanonicalizer.sourceDeclarationPath(projected.module, projected.name));
+				}
 		for (item in pending) {
 			item.paths.sort(Reflect.compare);
 			// A diagnostic an editor's analysis keeps (`FrontendCompilation.carryTolerated`) is suggested for again.
