@@ -18,6 +18,17 @@ class Grouped {
 	public function new() {}
 }
 
+class Separated {
+	public var a:Null<Int>;
+	public var x:Float;
+	public var b:Null<Float>;
+	public var y:Int;
+	public var c:Null<Int>;
+	public var link:Separated;
+
+	public function new() {}
+}
+
 class Reading {
 	public var time:Null<Float> = null;
 	public var count:Null<Int> = 3;
@@ -43,6 +54,28 @@ function fieldNames(object:Dynamic):String {
 }
 
 function main():Int {
+	var sample = new Separated();
+	sample.a = -2147483647 - 1;
+	sample.x = 2.5;
+	sample.y = 42;
+	sample.link = new Separated();
+	sample.link.c = 2147483647;
+	var values:Dynamic = sample;
+	values.b = 0.0;
+	Reflect.setField(sample, "c", 0);
+	if (Reflect.fields(sample).join(",") != "a,x,b,y,c,link")
+		return 17;
+	var copy:Separated = Reflect.copy(sample);
+	Reflect.setField(sample, "b", null);
+	sample.a = null;
+	sample.link = null;
+	#if hl
+	Collector.collectFully();
+	#end
+	if (copy.a != -2147483647 - 1 || copy.b != 0.0 || copy.c != 0 || copy.x != 2.5 || copy.y != 42
+		|| copy.link.c != 2147483647 || sample.a != null || sample.b != null || sample.c != 0)
+		return 18;
+
 	var group = new Grouped();
 	group.a = -2147483647 - 1;
 	group.c = 2147483647;

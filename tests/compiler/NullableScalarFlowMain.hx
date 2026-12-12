@@ -54,7 +54,32 @@ class NullableScalarFlowMain {
 		}
 	}
 
+	static function checkSeparatedFlags():Void {
+		for (hasBase in [false, true]) {
+			var layout = new IrObjectLayout(true, hasBase);
+			layout.add("a", Nullable(I32), null);
+			layout.add("middle", F64, null);
+			layout.add("b", Nullable(F64), null);
+			layout.add("c", Nullable(F64), null);
+			layout.add("counter", I32, null);
+			layout.add("d", Nullable(I32), null);
+			layout.add("next", I32, null);
+			layout.add("e", Nullable(I32), null);
+			// A plus sign denotes a hidden presence byte.
+			var expected = hasBase
+				? "+a a middle +b +c +d +e b c counter d next e" : "+a +b +c +d a middle b c counter d next +e e";
+			var names = [for (name in expected.split(" "))
+				if (name.length == 1) IrInlineValueLayout.fieldSlot(name, false)
+				else if (name.charAt(0) == "+") IrInlineValueLayout.fieldSlot(name.substr(1), true)
+				else name];
+			var actual = [for (field in layout.finish()) field.name];
+			if (actual.join(",") != names.join(","))
+				throw 'Unexpected separated flags $actual';
+		}
+	}
+
 	static function main():Void {
+		checkSeparatedFlags();
 		checkLayout();
 		checkMixedLayout();
 		var program = Frontend.compile('function identity(value:Null<Int>):Int return value == null ? 7 : value; '

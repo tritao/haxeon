@@ -103,3 +103,13 @@ hl=$(scripts/hashlink-path.sh)/hl
 ```
 
 See the [layout measurements](../../docs/reports/2026-12-merkletrees.md#mixed-nullable-scalar-fields).
+
+## Separated nullable fields
+
+[PointerSamples.hx](PointerSamples.hx) retains a million records with nullable values
+separated by ordinary numeric fields. It checks every field and prints `1000000`.
+Use the commands above with `PointerSamples` in place of `NullableRecords` for both
+the entry and the source file. Rebuild the program with each compiler because the
+physical layout is chosen when the compiler emits object declarations.
+
+See the [layout and memory measurements](../../docs/reports/2026-12-merkletrees.md#separated-nullable-fields).

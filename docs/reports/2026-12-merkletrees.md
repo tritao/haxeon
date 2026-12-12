@@ -101,3 +101,44 @@ merkletrees was identical across the two builds. Binarytrees needs all 24 bytes 
 the type and two links. Merkletrees needs at least 34 bytes for those three pointers,
 two full integers and two flags, rounded to 40. Reordering alone cannot remove another
 word from either node.
+
+## Separated nullable fields
+
+A group of nullable fields can leave unused bytes before its first aligned payload.
+The planner now uses those bytes for a later group of presence flags separated by
+ordinary 32-bit or 64-bit scalars. It moves the entire group only when it fits.
+References and narrow fields stop sharing across groups. Payloads remain in declaration
+order, so reflection still lists the fields in that order. Each class plans its own
+fields, and native layouts and value classes keep their ABI.
+
+[PointerSamples.hx](../../benchmarks/gc/PointerSamples.hx) models the scalar fields of
+`GpuViewport` and adds a link to retain a million samples. Moving the margin flag next
+to the pointer identifier flag saved eight bytes per sample, reducing the generated
+C struct from 80 to 72 bytes. An additional list with four pairs of a nullable integer
+and an ordinary integer, followed by a link, went from 64 to 56 bytes per record.
+
+| Record | Backend | Median time before → after (ms) | Median peak RSS before → after (MiB) |
+| --- | --- | ---: | ---: |
+| Pointer sample | JIT | 97.12 → 91.99 | 83.84 → 76.09 |
+| Pointer sample | AOT | 91.58 → 87.23 | 83.51 → 75.84 |
+| Integer pairs | JIT | 70.56 → 65.33 | 68.46 → 60.84 |
+| Integer pairs | AOT | 68.65 → 62.24 | 68.04 → 60.47 |
+
+The comparison used `71dba339d` with and without the planner change, HashLink
+`55613863`, Linux x86-64 on CPU 3 of an Intel Core Ultra 9 285H, release builds and
+inline allocation for C. Each process built and verified the list. After one warm-up,
+15 rounds randomized the order of the four configurations. GNU time measured peak RSS.
+The machine was shared, so the timings are local estimates. Median minor page faults
+fell by about 1,960 per million records on each backend.
+
+### What the tree benchmarks retain
+
+The two tree programs produced byte-for-byte identical release HashLink bytecode and
+generated C across the planner change. In separate AOT profiles with `HL_GC_MEASURE=1`,
+binarytrees 18 had 24 major collections with median live data of 12.04 MiB and maximum
+24.00 MiB at collection. Merkletrees 16 had eight with median 5.12 MiB and maximum
+10.21 MiB. Both allocated about 64 MiB between collections. Uninstrumented processes
+peaked at 95.81 and 79.05 MiB respectively. Live bytes at collection exclude temporary
+objects already unreachable by that point. The process peaks include memory used
+between collections and by the runtime. These measurements do not identify how much
+of the difference from Dart comes from the object representation.
