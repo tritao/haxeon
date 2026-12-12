@@ -44,12 +44,13 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	function view():View {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.padding = new Insets(16, 16, 16, 16);
-		style.childGap = 12;
-		style.background = theme.tokens.surface;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = new Insets(16, 16, 16, 16),
+			childGap = 12,
+			background = theme.tokens.surface,
+		};
 		return new Column("root", [
 			new KeyedView("title", new Text("Tasks", null, null, null, TextRole.Heading)),
 			new KeyedView("tabs", tabs())
@@ -57,9 +58,10 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	function tabs():Tabs {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+		};
 		return new Tabs("tabs", [
 			new TabItem("tasks", "Tasks", tasksPage()),
 			new TabItem("settings", "Settings", settingsPage())
@@ -67,11 +69,12 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	function tasksPage():View {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.padding = new Insets(0, 12, 0, 0);
-		style.childGap = 16;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = new Insets(0, 12, 0, 0),
+			childGap = 16,
+		};
 		return new Row("tasks-page", [
 			new KeyedView("list", new Column("list-column", [
 				new KeyedView("list", taskList()),
@@ -82,16 +85,18 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	function taskList():VirtualList {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.clipVertical = true;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			clipVertical = true,
+		};
 		return new VirtualList("task-list", tasks.length, 40, index -> {
 			var task = tasks[index];
 			var label = task.done ? '${task.title} (done)' : task.title;
-			var row = new LayoutStyle();
-			row.width = LayoutAxis.grow();
-			row.height = LayoutAxis.fixed(36);
+			var row = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fixed(36),
+			};
 			return new Button(label, row, () -> selected = index, 'task-$index', selected: index == selected);
 		}, style, index -> 'task-$index', listScroll);
 	}
@@ -110,9 +115,10 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	function addForm():View {
 		var field = new TextField("new-task", draft, text -> draft = text, placeholder: "New task",
 			onSubmit: _ -> add());
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.childGap = 8;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			childGap = 8,
+		};
 		return new Row("add-form", [
 			new KeyedView("field", field),
 			new KeyedView("add",
@@ -147,13 +153,12 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	/** A vertical stack, `width` wide, or as wide as there is room for with 0. */
-	static function column(width:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = width > 0 ? LayoutAxis.fixed(width) : LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.childGap = 8;
-		return style;
-	}
+	static function column(width:Float):LayoutStyle
+		return new LayoutStyle {
+			width = width > 0 ? LayoutAxis.fixed(width) : LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			childGap = 8,
+		};
 
 	public function context():UiContext
 		return ui;

@@ -91,9 +91,10 @@ zero:
 
 ```haxe
 function view():View {
-	var style = new LayoutStyle();
-	style.padding = new Insets(24, 24, 24, 24);
-	style.childGap = 12;
+	var style = new LayoutStyle {
+		padding = new Insets(24, 24, 24, 24),
+		childGap = 12,
+	};
 	return new Column("root", [
 		new KeyedView("title", new Text("My first app")),
 		new KeyedView("count", new Text('You clicked ${Main.count.value} times')),

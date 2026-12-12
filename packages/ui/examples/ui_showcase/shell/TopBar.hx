@@ -17,14 +17,15 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 /** Top-level branding and global Explorer actions. */
 class TopBar {
 	public static function build(explorer:UiExplorer):View {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(66.0);
-		style.direction = LayoutDirection.LeftToRight;
-		style.childAlignY = LayoutAlignmentY.Center;
-		style.childDistribution = LayoutDistribution.SpaceBetween;
-		style.padding = new Insets(22.0, 0.0, 22.0, 0.0);
-		style.background = explorer.paletteSidebar();
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(66.0),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childDistribution = LayoutDistribution.SpaceBetween,
+			padding = new Insets(22.0, 0.0, 22.0, 0.0),
+			background = explorer.paletteSidebar(),
+		};
 		var brand = new Row("top-brand",
 			[
 				explorer.keyed("brand-mark", explorer.text("HX", explorer.context.buildContext.theme.tokens.accent)),
@@ -63,13 +64,12 @@ class TopBar {
 			}
 		}, explorer.state.inspector.open || explorer.state.inspector.picking, true, IconName.Inspect);
 
-	static function clusterStyle(gap:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fit();
-		style.height = LayoutAxis.fit();
-		style.direction = LayoutDirection.LeftToRight;
-		style.childAlignY = LayoutAlignmentY.Center;
-		style.childGap = gap;
-		return style;
-	}
+	static function clusterStyle(gap:Float):LayoutStyle
+		return new LayoutStyle {
+			width = LayoutAxis.fit(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = gap,
+		};
 }
