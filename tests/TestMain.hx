@@ -419,7 +419,7 @@ class TestMain {
 		Frontend.compile('function choose<T>(value:T, ?message:String):T return value; function main():Int return choose(42);');
 		Frontend.compile('class GenericDefaults { public static function same<T>(expected:T, actual:T, message:String = ""):Bool return expected == actual; } function main():Int return GenericDefaults.same(42, 42) ? 42 : 0;');
 		Frontend.compile('class GenericNominalResult<T> { public function new() {} public function ready():Bool return true; } function main():Int { var value:GenericNominalResult<Int> = new GenericNominalResult<Int>(); return value.ready() ? 42 : 0; }');
-		Frontend.compile('class GenericInstance { public function keep<T>(value:T):T return value; } function main():Int return new GenericInstance().keep(42);');
+		Frontend.compile('class GenericInstance { public function new() {} public function keep<T>(value:T):T return value; } function main():Int return new GenericInstance().keep(42);');
 		Frontend.compile('function main():Int { var remainder = 5.5 % 2.0; return remainder == 1.5 ? 42 : 0; }');
 		expectCompileError('function choose<T>(value:T, enabled:Bool = true):T return value; function main():Int return choose();',
 			'Function "Main.choose" expects 1 to 2 arguments, got 0');
@@ -1404,12 +1404,14 @@ class TestMain {
 			|| metadataProgram.enums[0].cases[0].metadata[0].name != "id")
 			throw "Class metadata and top-level visibility were not preserved";
 		var wireCollisionCompiler = new Compiler("stdlib");
-		wireCollisionCompiler.update("foo/Bar.hx", "package foo; @:wire class Bar { @:id(1) public var value:Int; }");
-		wireCollisionCompiler.update("foo_Bar.hx", "@:wire class foo_Bar { @:id(1) public var value:Int; }");
+		wireCollisionCompiler.update("foo/Bar.hx",
+			"package foo; @:wire class Bar { public function new() {} @:id(1) public var value:Int; }");
+		wireCollisionCompiler.update("foo_Bar.hx",
+			"@:wire class foo_Bar { public function new() {} @:id(1) public var value:Int; }");
 		wireCollisionCompiler.update("Main.hx",
 			"import foo.Bar; function main():Int { var left:Bar = new Bar(); var right:foo_Bar = new foo_Bar(); return std.wire.MessagePack.encode(left).length + std.wire.MessagePack.encode(right).length; }");
 		wireCollisionCompiler.compile("Main");
-		expectCompileError('@:wire class MissingId { @:id(1) public var numbered:Int; public var id:Int; } function main():Int { return std.wire.MessagePack.encode(new MissingId()).length; }',
+		expectCompileError('@:wire class MissingId { public function new() {} @:id(1) public var numbered:Int; public var id:Int; } function main():Int { return std.wire.MessagePack.encode(new MissingId()).length; }',
 			'Wire member "MissingId.id" needs @:id(n): cannot mix named and numbered members', true);
 		expectCompileError('typedef Mixed = { @:id(1) var first:Int; var second:Int; } function main():Int { var value:Mixed = {first: 1, second: 2}; return std.wire.MessagePack.encode(value).length; }',
 			'Wire member "Mixed.second" needs @:id(n): cannot mix named and numbered members', true);
@@ -1417,18 +1419,18 @@ class TestMain {
 			'Wire record field "Bad.content" has unsupported type "TDynamic"', true);
 		expectCompileError('@:wire typedef First = { @:id(1) var value:Int; } @:wire typedef Second = { @:id(2) var value:Int; } function main():Int { var value:First = {value: 1}; return std.wire.MessagePack.encode(value).length; }',
 			'Wire typedefs "First" and "Second" have the same structural type', true);
-		expectCompileError('@:wire class DuplicateId { @:id(1) public var left:Int; @:id(1) public var right:Int; } function main():Int { return std.wire.MessagePack.encode(new DuplicateId()).length; }',
+		expectCompileError('@:wire class DuplicateId { public function new() {} @:id(1) public var left:Int; @:id(1) public var right:Int; } function main():Int { return std.wire.MessagePack.encode(new DuplicateId()).length; }',
 			'MessagePack record fields "DuplicateId.left" and "DuplicateId.right" use duplicate @:id(1)', true);
-		expectCompileError('@:wire class UnsupportedWireDefault { @:id(1) public var value:Int = 1 + 2; } function main():Int { return std.wire.MessagePack.encode(new UnsupportedWireDefault()).length; }',
+		expectCompileError('@:wire class UnsupportedWireDefault { public function new() {} @:id(1) public var value:Int = 1 + 2; } function main():Int { return std.wire.MessagePack.encode(new UnsupportedWireDefault()).length; }',
 			'MessagePack record field "UnsupportedWireDefault.value" has an unsupported wire default; use a literal, null, enum constructor, or simple array/map literal',
 			true);
-		expectCompileError('@:wire class RecursiveWire { @:id(1) public var child:Null<RecursiveWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveWire()).length; }',
+		expectCompileError('@:wire class RecursiveWire { public function new() {} @:id(1) public var child:Null<RecursiveWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveWire()).length; }',
 			'MessagePack record schema cannot be recursive (class_RecursiveWire -> nullable_19:class_RecursiveWire -> class_RecursiveWire)',
 			true);
-		expectCompileError('@:wire class RecursiveArrayWire { @:id(1) public var children:Array<RecursiveArrayWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveArrayWire()).length; }',
+		expectCompileError('@:wire class RecursiveArrayWire { public function new() {} @:id(1) public var children:Array<RecursiveArrayWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveArrayWire()).length; }',
 			'MessagePack record schema cannot be recursive (class_RecursiveArrayWire -> array_24:class_RecursiveArrayWire -> class_RecursiveArrayWire)',
 			true);
-		expectCompileError('@:wire class RecursiveMapWire { @:id(1) public var children:Map<String, RecursiveMapWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveMapWire()).length; }',
+		expectCompileError('@:wire class RecursiveMapWire { public function new() {} @:id(1) public var children:Map<String, RecursiveMapWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveMapWire()).length; }',
 			'MessagePack record schema cannot be recursive (class_RecursiveMapWire -> map_string_22:class_RecursiveMapWire -> class_RecursiveMapWire)',
 			true);
 		expectCompileError('function main():Int { var values:Map<Bool, Int> = []; return std.wire.MessagePack.encode(values).length; }',
@@ -2320,7 +2322,7 @@ class TestMain {
 		Sys.println("PASS: generic class and interface arguments resolve semantically");
 		Frontend.compile('interface Source<T> { function get():T; } class IntSource implements Source<Int> { public function new() {} public function get():Int return 42; } function consume<T>(source:Source<T>):T return source.get(); function main():Int return consume(new IntSource());');
 		Sys.println("PASS: generic function arguments infer through implemented interfaces");
-		expectCompileError("interface Source<T> { function get():T; } class TextSource implements Source<String> { public function get():String return \"no\"; } function consume(value:Source<Int>):Int return 42; function main():Int return consume(new TextSource());",
+		expectCompileError("interface Source<T> { function get():T; } class TextSource implements Source<String> { public function new() {} public function get():String return \"no\"; } function consume(value:Source<Int>):Int return 42; function main():Int return consume(new TextSource());",
 			'Type mismatch for argument 1 to "Main.consume": expected Source<Int>, got TextSource');
 		var genericReloadCompiler = new Compiler("stdlib");
 		genericReloadCompiler.update("Main.hx",
@@ -2347,7 +2349,7 @@ class TestMain {
 		modularDiamond.update("Left.hx", "import Root; interface Left<T> extends Root<T> {}");
 		modularDiamond.update("Right.hx", "import Root; interface Right<T> extends Root<T> {}");
 		modularDiamond.update("Main.hx",
-			"import Left; import Right; interface Diamond<T> extends Left<T>, Right<T> {} class Value implements Diamond<Int> { public function value():Int return 42; } function main():Int return new Value().value();");
+			"import Left; import Right; interface Diamond<T> extends Left<T>, Right<T> {} class Value implements Diamond<Int> { public function new() {} public function value():Int return 42; } function main():Int return new Value().value();");
 		modularDiamond.compile("Main");
 		var modularDiamondBaseline = modularDiamond.exportIdentityState();
 		modularDiamond.update("Right.hx", "import Root; interface Right<T> extends Root<String> {}");
@@ -2361,11 +2363,11 @@ class TestMain {
 		}
 		if (modularDiamond.exportIdentityState().compare(modularDiamondBaseline) != 0)
 			throw "Rejected cross-module generic diamond changed committed compiler identity";
-		Frontend.compile("class Parent { } class Child extends Parent { } function consume(value:Parent):Int { return 42; } function main():Int { return consume(new Child()); }");
+		Frontend.compile("class Parent { public function new() {} } class Child extends Parent { } function consume(value:Parent):Int { return 42; } function main():Int { return consume(new Child()); }");
 		Frontend.compile("class Counter { public function new() { } function value():Int return 42; public function read():Int return value(); } function main():Int return new Counter().read();");
 		Frontend.compile("class Counter { var value:Int = 40; public function new() { value += 2; } public function read():Int return value; } function main():Int return new Counter().read();");
 		Frontend.compile("class Parent { public function new(value:Int) { } } class Child extends Parent { public function new() { super(42); } } function main():Int { var child = new Child(); return 42; }");
-		Frontend.compile("typedef Score = Int; interface Rated { function rate(value:Score):Score; } class Item implements Rated { public function rate(value:Int):Int { return value; } } function main():Int { return new Item().rate(42); }");
+		Frontend.compile("typedef Score = Int; interface Rated { function rate(value:Score):Score; } class Item implements Rated { public function new() {} public function rate(value:Int):Int { return value; } } function main():Int { return new Item().rate(42); }");
 		var semanticSignatureCompiler = new Compiler("stdlib");
 		semanticSignatureCompiler.update("Main.hx",
 			"typedef Score = Int; function consume(value:Score):Score { return value; } function main():Int { return consume(42); }");
@@ -2407,7 +2409,7 @@ class TestMain {
 		expectParserError("function invalid<T,T>(value:T):T return value;", 'Duplicate type parameter "T"');
 		Frontend.compile('function identity<T>(value:T):T return value; function first<T>(values:Array<T>):T return values[0]; function main():Int { var values = new Array<Int>(1); values[0] = 42; return identity(first(values)); }');
 		Frontend.compile('class GenericMethods { public static function identity<T>(value:T):T return value; public static function answer():Int return identity(42); } function main():Int return GenericMethods.answer();');
-		Frontend.compile('class GenericMethodStore {} class GenericMethodBox<T> { public var value:T; public function new(store:GenericMethodStore, value:T) this.value = value; } class GenericMethodFactory { public static function make<T>(store:GenericMethodStore, value:T):GenericMethodBox<T> return new GenericMethodBox<T>(store, value); } function main():Int return GenericMethodFactory.make(new GenericMethodStore(), 42).value;');
+		Frontend.compile('class GenericMethodStore { public function new() {} } class GenericMethodBox<T> { public var value:T; public function new(store:GenericMethodStore, value:T) this.value = value; } class GenericMethodFactory { public static function make<T>(store:GenericMethodStore, value:T):GenericMethodBox<T> return new GenericMethodBox<T>(store, value); } function main():Int return GenericMethodFactory.make(new GenericMethodStore(), 42).value;');
 		Frontend.compile('class GenericProperty<T> { var stored:T; public var value(get, never):T; public function new(value:T) this.stored = value; public function update(value:T):Void this.stored = value; function get_value():T return stored; } function main():Int { var box:GenericProperty<Int> = new GenericProperty<Int>(42); box.update(43); return box.value; }');
 		Frontend.compile('class RepresentationBox<T> { var value:T; public var ready(get, never):Bool; public function new(value:T) this.value = value; function get_ready():Bool return true; public function generic():T return value; } function main():Int { var box:RepresentationBox<Int> = new RepresentationBox<Int>(42); return box.ready ? box.generic() : 0; }');
 		Frontend.compile('class RepresentationBase<T> { var value:T; public function new(value:T, label:String, enabled:Bool) { this.value = value; } public function ready():Bool return true; public function generic():T return value; } class RepresentationDerived extends RepresentationBase<Int> { public function new(value:Int) super(value, "ready", true); public function inherited():Int return generic(); } function main():Int { var value = new RepresentationDerived(42); return value.ready() ? value.inherited() : 0; }');
@@ -2540,7 +2542,7 @@ class TestMain {
 			throw "IR call operands did not match their generic specialization ABI types";
 		Sys.println("PASS: generic function typed AST and IR ABI representations");
 		var shapedGenericProgramFile = new SourceFile("generic-shapes.hx",
-			'class Box {} function identity<T>(value:T):T return value; function main():Int { identity("text"); identity(new Box()); return identity(42); }'),
+			'class Box { public function new() {} } function identity<T>(value:T):T return value; function main():Int { identity("text"); identity(new Box()); return identity(42); }'),
 			shapedGeneric = typeSource(shapedGenericProgramFile),
 			identityBodies = [
 				for (fn in shapedGeneric.functions)
@@ -2568,7 +2570,7 @@ class TestMain {
 					if (StringTools.startsWith(fn.name, "$generic:")) fn.name
 			];
 		incrementalGeneric.update("Main.hx",
-			'class Box {} function identity<T>(value:T):T return value; function main():Int { identity(new Box()); return 42; }');
+			'class Box { public function new() {} } function identity<T>(value:T):T return value; function main():Int { identity(new Box()); return 42; }');
 		var sharedShapeBuild = incrementalGeneric.compile("Main"),
 			sharedGenericBodies = [
 				for (fn in sharedShapeBuild.ir.functions)
@@ -2610,7 +2612,7 @@ class TestMain {
 		}
 		var resumedGeneric = new Compiler("stdlib", incrementalGeneric.exportIdentityState());
 		resumedGeneric.update("Main.hx",
-			'class Box {} function identity<T>(value:T):T return value; function main():Int { identity(new Box()); return 42; }');
+			'class Box { public function new() {} } function identity<T>(value:T):T return value; function main():Int { identity(new Box()); return 42; }');
 		var resumedGenericBuild = resumedGeneric.compile("Main"),
 			resumedGenericBodies = [
 				for (fn in resumedGenericBuild.ir.functions)
@@ -2639,9 +2641,9 @@ class TestMain {
 			'Missing object field "right"');
 		Frontend.compile("function main():Int { var convert:(Int) -> Dynamic = (value:Int) -> { return value; }; convert(42); return 42; }");
 		Frontend.compile("function main():Int { var convert:(Int) -> Int = (value) -> { return value; }; return convert(42); }");
-		expectCompileError("class Box { public var value:Int; } function main():Int { var box:Null<Box> = new Box(); var clear = () -> { box = null; }; if (box != null) { clear(); return box.value; } return 0; }",
+		expectCompileError("class Box { public function new() {} public var value:Int; } function main():Int { var box:Null<Box> = new Box(); var clear = () -> { box = null; }; if (box != null) { clear(); return box.value; } return 0; }",
 			'Field "value" requires an object: "box" is assigned by a closure, so a call that may run an escaped closure clears its null check. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
-		expectCompileError("class Box { public var value:Int; } function main():Int { var box:Null<Box> = new Box(); if (box != null) { box = null; return box.value; } return 0; }",
+		expectCompileError("class Box { public function new() {} public var value:Int; } function main():Int { var box:Null<Box> = new Box(); if (box != null) { box = null; return box.value; } return 0; }",
 			'Field "value" requires an object');
 		var captureProgramFile = new SourceFile("capture.hx",
 			"function main():Int { var value = 40; var read = () -> { return value + 2; }; return read(); }"),
@@ -2686,7 +2688,7 @@ class TestMain {
 		if (sourceClasses(typedLibrary).length != 1 || !hasHelper)
 			throw "Library modules were not type checked without an executable main";
 		var interfaceSource =
-			"interface Plugin { function activate():Void; function score(value:Int):Int; } class SearchPlugin implements Plugin { public function activate():Void { } public function score(value:Int):Int { return value; } } function consume(plugin:Plugin):Int { plugin.activate(); return plugin.score(42); } function main():Int { var plugin:Plugin = new SearchPlugin(); return consume(plugin); }",
+			"interface Plugin { function activate():Void; function score(value:Int):Int; } class SearchPlugin implements Plugin { public function new() {} public function activate():Void { } public function score(value:Int):Int { return value; } } function consume(plugin:Plugin):Int { plugin.activate(); return plugin.score(42); } function main():Int { var plugin:Plugin = new SearchPlugin(); return consume(plugin); }",
 			interfaceProgram =
 				parseFile(new SourceFile("Plugin.hx", interfaceSource));
 		if (interfaceProgram.interfaces.length != 1
@@ -2699,7 +2701,7 @@ class TestMain {
 			'Class "Missing" does not implement "Plugin.activate"');
 		var interfaceCompiler = new Compiler("stdlib"),
 			interfaceV1 =
-				"interface Plugin { function score(value:Int):Int; } class SearchPlugin implements Plugin { public function score(value:Int):Int { return value; } } function consume(plugin:Plugin):Int { return plugin.score(42); } function main():Int { return consume(new SearchPlugin()); }";
+				"interface Plugin { function score(value:Int):Int; } class SearchPlugin implements Plugin { public function new() {} public function score(value:Int):Int { return value; } } function consume(plugin:Plugin):Int { return plugin.score(42); } function main():Int { return consume(new SearchPlugin()); }";
 		interfaceCompiler.update("Main.hx", interfaceV1);
 		interfaceCompiler.compile("Main");
 		interfaceCompiler.update("Main.hx",
@@ -2716,7 +2718,7 @@ class TestMain {
 			throw "Restoring an unpublished invalid interface contract required reload";
 		var importedEnumCompiler = new Compiler("stdlib");
 		importedEnumCompiler.update("Kinds.hx", "enum Choice { Bytes(value:Int); Empty; }");
-		importedEnumCompiler.update("Data.hx", "class Bytes {}");
+		importedEnumCompiler.update("Data.hx", "class Bytes { public function new() {} }");
 		importedEnumCompiler.update("Main.hx",
 			"import Kinds.Choice; import Data.Bytes; function consume(value:Bytes):Int return 0; function main():Int { var payload:Bytes = new Bytes(); var choice:Choice = Bytes(42); return consume(payload) + switch choice { case Bytes(value): value; case Empty: 0; }; }");
 		importedEnumCompiler.compile("Main");
@@ -2734,7 +2736,7 @@ class TestMain {
 				foundStatic = true;
 		if (!foundStatic)
 			throw "Static class method was not lowered as a callable function";
-		Frontend.compile("class Box { public function get():Int { return 42; } } class Holder { public static var box:Box = new Box(); public static function read():Int { return box.get(); } } function main():Int { return Holder.read(); }");
+		Frontend.compile("class Box { public function new() {} public function get():Int { return 42; } } class Holder { public static var box:Box = new Box(); public static function read():Int { return box.get(); } } function main():Int { return Holder.read(); }");
 		Sys.println("PASS: static object fields retain receiver types for instance calls");
 		var objectCode = new HlCode();
 		objectCode.ints = [42];
