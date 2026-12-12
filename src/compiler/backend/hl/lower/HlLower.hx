@@ -2997,6 +2997,8 @@ class HlLower {
 					instructions.emit(HlOp.UnsafeCast, defineRegister(output, registers, registerTypes),
 						requireRegister(IrValueId.of(array), registers));
 				else if (switch body.valueType(output) {
+					// The typer proved the value of this type (`IrBuilder.provenCast`): a HashLink reference is itself as any type.
+					case Obj(_), IrType.Bytes if (body.aux(row) == compiler.ir.model.IrBuilder.PROVEN_CAST): true;
 					case Obj(name): exactTypes.exactType(block, value) == name;
 					// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object. A
 					// `Dynamic` becomes a structure unchecked, as in Haxe: its accesses read it by name when it is not the record.

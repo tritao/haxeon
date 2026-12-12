@@ -343,6 +343,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
+	/** A `SafeCast` the typer proved, as `IrBuilder.provenCast` makes it. */
+	public function provenCast(value:IrValue, type:IrType):IrValue {
+		var out = temporary(type);
+		writable().unaryAux(IrOpcode.SafeCast, out, value, compiler.ir.model.IrBuilder.PROVEN_CAST, here());
+		return out;
+	}
+
 	public function safeCast(value:IrValue, type:IrType):IrValue {
 		// `Void` is the unit type: a value read as one, such as an erased `T` at `Void`, is the unit value.
 		if (type.match(Void))

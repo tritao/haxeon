@@ -1403,16 +1403,22 @@ class TypeRepresentation {
 			ownParameters(owner, declaration.typeParameters)), receiver, owner);
 	}
 
-	/** `made` with its declared type `declared` as its parameter source, when that mentions a type parameter of `owner`. */
+	/**
+	 * `made` with its declared type `declared` as its parameter source, when that mentions a type parameter of `owner`; proven
+	 * (`TypedParameterSource.proven`) when `owner` is `@:generic`, whose specialization for the receiver is either the argument's
+	 * own, which makes no cast, or the shared one, which only holds the argument's values.
+	 */
 	function withMemberSource(made:TypedExpression, declared:CompilerType, receiver:CompilerType,
 			owner:String):TypedExpression {
 		if (!mentionsTypeParameter(declared))
 			return made;
+		var declaration = session.classDecls.get(owner);
 		return new TypedExpression(made.expression, made.type, made.span, made.stableFlowValue, made.mapKeySource,
 			made.storageType, made.semanticReference, {
 				source: declared,
 				target: made.type,
-				substitutions: nominalSubstitutions(projectNominal(receiver, owner))
+				substitutions: nominalSubstitutions(projectNominal(receiver, owner)),
+				proven: declaration != null && GenericSpecializationPolicy.isGeneric(declaration)
 			});
 	}
 

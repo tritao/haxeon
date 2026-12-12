@@ -244,6 +244,20 @@ class IrBuilder implements IrInstructionBuilder {
 	public function safeCast(value:IrValue, type:IrType):IrValue
 		return unary(IrOpcode.SafeCast, type, value);
 
+	/**
+	 * A `SafeCast` of a `Dyn` the typer proved to be of reference type `type` (`TypedParameterSource.proven`): its auxiliary field
+	 * is `PROVEN_CAST`. A target whose reference casts change nothing at run time (HashLink) emits it unchecked; one whose casts
+	 * the module's validity needs (a Wasm GC `ref.cast`) keeps the check.
+	 */
+	public function provenCast(value:IrValue, type:IrType):IrValue {
+		var out = temporary(type);
+		writable().unaryAux(IrOpcode.SafeCast, out, value, PROVEN_CAST, position());
+		return out;
+	}
+
+	/** The auxiliary field of a `SafeCast` the typer proved (`provenCast`); 0 on any other. */
+	public static inline final PROVEN_CAST = 1;
+
 	public function toDyn(value:IrValue, ?target:IrType):IrValue
 		return unary(IrOpcode.ToDyn, target == null ? Dyn : target, value);
 

@@ -954,6 +954,9 @@ class HlcFunctionLower {
 		switch body.valueType(output) {
 			// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object.
 			case Virtual(_): line('${v(output)} = (vdynamic*)${v(value)};');
+			// The typer proved the value of this type (`IrBuilder.provenCast`): the reference is itself as any type.
+			case Obj(_), IrType.Bytes if (body.aux(row) == compiler.ir.model.IrBuilder.PROVEN_CAST):
+				line('${v(output)} = (${cTypeOf(typeOf(output))})${v(value)};');
 			default: line('${v(output)} = ${dynamicCast(v(value), typeOf(value), typeOf(output))};');
 		}
 	}

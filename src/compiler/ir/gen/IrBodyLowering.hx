@@ -503,6 +503,30 @@ class IrBodyLowering {
 		};
 	}
 
+	/** Whether `id` is a boundary cast the typer proved (`TypedParameterSource.proven`). */
+	static function provenBoundary(body:TypedBody, id:TypedExprId):Bool {
+		var extraId = body.exprExtraAt(id);
+		if (extraId < 0 || body.exprKindAt(id) != KAbiCast)
+			return false;
+		var cold = body.cold;
+		if (cold == null || cold.extras == null)
+			return false;
+		var source = cold.extras[extraId].parameterSource;
+		return source != null && source.proven == true;
+	}
+
+	/**
+	 * Whether a `Dyn` proven to be of `target` is that value itself, so the cast to it can be proven (`IrBuilder.provenCast`): an
+	 * object of a class with identity, a String or an interface value. An array's cast also gives a dynamic array's storage its
+	 * element type, which a view of it relies on, so it is always checked.
+	 */
+	static function provenReference(gen:IrGenerator, target:IrType):Bool
+		return switch target {
+			case Obj(name): !gen.facts.valueClasses.exists(name);
+			case Bytes, Virtual(_): true;
+			default: false;
+		};
+
 	static function storageTypeOf(body:TypedBody, id:TypedExprId):Null<CompilerType> {
 		var extraId = body.exprExtraAt(id);
 		if (extraId < 0)
@@ -3726,7 +3750,8 @@ class IrBodyLowering {
 		if (IrTypeTools.nullableElement(source.type) != null || IrTypeTools.nullableElement(target) != null)
 			return gen.abiBoundaryCast(builder, source, target);
 		if (source.type.match(Dyn))
-			return gen.checkedCast(builder, source, target);
+			return provenReference(gen, target) && provenBoundary(body, id) ? builder.provenCast(source, target)
+				: gen.checkedCast(builder, source, target);
 		if (target.match(Dyn))
 			return builder.toDyn(source);
 		if (gen.isUpcast(source.type, target))

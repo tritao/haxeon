@@ -122,6 +122,14 @@ typedef TypedParameterSource = {
 	final source:CompilerType;
 	final target:CompilerType;
 	final substitutions:Map<String, CompilerType>;
+
+	/**
+	 * Whether the conversion reads a member of a `@:generic` class's shared specialization at a caller, as the argument the
+	 * caller's own type gives it (`TypeRepresentation.withMemberSource`): the typer proved the value is of `target`, since the
+	 * shared class only stores, loads and passes it, so a target where a reference cast changes nothing at run time need not
+	 * check it (`IrBuilder.provenCast`).
+	 */
+	final ?proven:Bool;
 }
 
 /** Which operation a `TParameterOperation` stands for; the elaboration pass chooses its helper for the substituted types. */
