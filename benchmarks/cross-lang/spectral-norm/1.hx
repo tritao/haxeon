@@ -29,7 +29,7 @@ class App {
 	}
 
 	private static function eval_AtA_times_u(N:Int, u:Array<Float>, AtAu:Array<Float>) {
-		var v = new Array<Float>();
+		var v = [for (_ in 0...N) 0.0];
 		eval_A_times_u(N, u, v);
 		eval_At_times_u(N, v, AtAu);
 	}
@@ -39,10 +39,8 @@ class App {
 		if (N == null)
 			N = 2000;
 
-		var u = new Array<Float>();
-		var v = new Array<Float>();
-		for (i in 0...N)
-			u[i] = 1;
+		var u = [for (_ in 0...N) 1.0];
+		var v = [for (_ in 0...N) 0.0];
 		for (_ in 0...10) {
 			eval_AtA_times_u(N, u, v);
 			eval_AtA_times_u(N, v, u);
