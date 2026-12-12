@@ -205,8 +205,9 @@ struct UiRendererImpl::State {
         bool movable = false;
         std::array<int32_t, 5> scissor{};
         std::array<float, 2> shift{};
-        /* Where it can paint before its shift, and a part of that it leaves as it is (empty when none). */
-        std::array<float, 4> bounds{}, hole{};
+        /* Before its shift, the edges of the whole pixels it can paint, and of those it leaves as they are (none when
+           empty). */
+        std::array<float, 4> cover{}, inside{};
         /* Which version of which kept mesh it is: the entry's serial and the mesh's place in it. */
         uint64_t identity = 0;
         int32_t generic = -1;
@@ -239,8 +240,9 @@ struct UiRendererImpl::State {
     struct Batch {
         DrawMesh head;
         uint32_t count = 0;
-        std::vector<uint32_t> streamed;
-        std::vector<uint8_t> streamed_vertices;
+        /* Streamed this frame: where its joined indices, and a copy's vertices, are in its pass's streamed bytes. */
+        bool streamed = false;
+        std::size_t streamed_indices = 0, streamed_vertices = 0, streamed_vertex_bytes = 0;
     };
     /* A step of a prepared pass: a batch, or a command drawn directly. */
     struct Step {
@@ -253,6 +255,9 @@ struct UiRendererImpl::State {
         bool prepared = false;
         std::vector<Step> steps;
         std::vector<Batch> batches;
+        /* The joined indices and copied vertices of its batches streamed this frame, end to end. */
+        std::vector<uint32_t> streamed_indices;
+        std::vector<uint8_t> streamed_vertices;
         /* Its items as last prepared: the revision the plan gave them, with what they were made for. */
         uint64_t revision = 0;
         int width = 0, height = 0;
@@ -306,8 +311,6 @@ struct UiRendererImpl::State {
     };
     std::vector<Gathered> gathered;
     std::vector<uint64_t> batch_identities;
-    std::vector<uint32_t> batch_indices;
-    std::vector<uint8_t> batch_vertices;
     std::vector<DrawMesh> draw_scratch;
     std::vector<ItemRecord> next_records;
     std::vector<uint8_t> placed_uniforms;
