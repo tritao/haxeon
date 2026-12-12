@@ -208,6 +208,52 @@ HL_PRIM void HL_NAME(__string_buffer_add)( realtime_string_buffer *buffer, vstri
 }
 DEFINE_PRIM(_VOID,__string_buffer_add,_ABSTRACT(realtime_string_buffer) _STRING);
 
+HL_PRIM void HL_NAME(__string_buffer_add_char)( realtime_string_buffer *buffer, int code ) {
+	if( code == 0 ) hl_error("HashLink String cannot contain NUL; use Bytes for binary data");
+	if( code > 0 && code < 0x10000 && (code < 0xD800 || code > 0xDFFF) ) {
+		if( 1 > 0x7FFFFFFF - buffer->length )
+			hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+		realtime_string_buffer_reserve(buffer, buffer->length + 1);
+		buffer->data[buffer->length++] = (uchar)code;
+		return;
+	}
+	if( (code >= 0xD800 && code <= 0xDFFF) || code >= 0x110000 ) {
+		char message[48];
+		snprintf(message, sizeof(message), "Invalid unicode char %d", code);
+		hl_throw((vdynamic *)realtime_string_from_utf8(message));
+	}
+	int offset = (int)((unsigned int)code - 0x10000u);
+	if( 2 > 0x7FFFFFFF - buffer->length )
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+	realtime_string_buffer_reserve(buffer, buffer->length + 2);
+	buffer->data[buffer->length] = (uchar)((offset >> 10) + 0xD800);
+	buffer->data[buffer->length + 1] = (uchar)((offset & 1023) + 0xDC00);
+	buffer->length += 2;
+}
+DEFINE_PRIM(_VOID,__string_buffer_add_char,_ABSTRACT(realtime_string_buffer) _I32);
+
+HL_PRIM void HL_NAME(__string_buffer_add_sub)( realtime_string_buffer *buffer, vstring *value, int pos, int len ) {
+	int total = realtime_string_length(value);
+	if( pos < 0 ) {
+		pos += total;
+		if( pos < 0 ) pos = 0;
+	}
+	if( pos >= total || len <= 0 )
+		return;
+	int count = total - pos;
+	if( len < count )
+		count = len;
+	if( count > 0x7FFFFFFF - buffer->length )
+		hl_error_kind(HL_ERROR_INVALID_LENGTH, "StringBuf is too large");
+	realtime_string_buffer_reserve(buffer, buffer->length + count);
+	if( count == 1 )
+		buffer->data[buffer->length] = value->bytes[pos];
+	else
+		memcpy(buffer->data + buffer->length, value->bytes + pos, (size_t)count * sizeof(uchar));
+	buffer->length += count;
+}
+DEFINE_PRIM(_VOID,__string_buffer_add_sub,_ABSTRACT(realtime_string_buffer) _STRING _I32 _I32);
+
 HL_PRIM int HL_NAME(__string_buffer_length)( realtime_string_buffer *buffer ) {
 	return buffer->length;
 }

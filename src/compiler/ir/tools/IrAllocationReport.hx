@@ -140,7 +140,7 @@ class IrAllocationReport {
 		if (StringTools.startsWith(body, "string_buffer_"))
 			return switch body {
 				case "string_buffer_length": null;
-				case "string_buffer_add": {kind: Grow, what: name};
+				case "string_buffer_add", "string_buffer_add_char", "string_buffer_add_sub": {kind: Grow, what: name};
 				default: {kind: Alloc, what: name};
 			};
 		if (StringTools.startsWith(body, "string_"))

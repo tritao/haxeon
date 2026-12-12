@@ -45,5 +45,22 @@ function main():Int {
 		line.add("ACGT".charAt(i % 4));
 	if (line.toString().length != 60 || line.toString().charAt(59) != "T")
 		return 8;
+
+	// addSub edge cases: negative pos, negative/zero/oversized len, out-of-bounds pos, empty source.
+	var sub = new StringBuf();
+	sub.addSub("abcdef", -2);
+	sub.addSub("abcdef", -3, 2);
+	sub.addSub("abcdef", -100, 2);
+	sub.addSub("abcdef", 1, 0);
+	sub.addSub("abcdef", 1, -5);
+	sub.addSub("abcdef", 10, 2);
+	sub.addSub("abcdef", 4, 100);
+	sub.addSub("", 0, 5);
+	if (sub.toString() != "efdeabef")
+		return 9;
+
+	// String.replace exercises StringBuilder.appendSub across segments.
+	if ("a-bb-ccc-bb".replace("bb", "X") != "a-X-ccc-X" || "hello".replace("z", "y") != "hello")
+		return 10;
 	return 42;
 }
