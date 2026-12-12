@@ -122,8 +122,8 @@ class IrIteratorReplacement {
 		for (phi in variables.pendingPhis()) {
 			if (variables.isRemoved(phi))
 				continue;
-			for (raw in phi.inputValues) {
-				var value = variables.find(raw), from = owner.get(value.id);
+			for (index in phi.inputStart...phi.inputEnd) {
+				var value = variables.find(variables.phiInput(index)), from = owner.get(value.id);
 				if (from == null) {
 					if (owner.get(phi.output.id) != null)
 						rejected.set(phi.variable, true); // an argument or an undefined value reaches it

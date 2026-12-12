@@ -78,9 +78,49 @@ class IrBodyMain {
 			"bindings survive scratch reuse");
 	}
 
+	/** Reading the last predecessor completes an inner join while the outer phi already has an input. */
+	static function checkPhiInputs():Void {
+		var scratch = new IrBuilderScratch();
+		for (count in [140, 2]) {
+			var builder = new IrBuilder(scratch),
+				direct = builder.createBlock(),
+				left = builder.createBlock(),
+				right = builder.createBlock(),
+				dead = builder.createBlock(),
+				inner = builder.createBlock(),
+				outer = builder.createOpenBlock();
+			var locals = [for (id in 0...count) new TypedLocal("v" + id)];
+			builder.switchOn(builder.constInt(0), [direct, left], right);
+			for (block in [direct, dead, left, right]) {
+				builder.select(block);
+				for (id in 0...count)
+					builder.store(locals[id], builder.constInt(block.id * count + id));
+				builder.jump(block.id == direct.id || block.id == dead.id ? outer : inner);
+			}
+			builder.select(inner);
+			builder.jump(outer);
+			builder.select(outer);
+			var outputs = [for (local in locals) builder.load(local, I32)];
+			builder.seal(outer);
+			builder.returnValue(outputs[0]);
+			var body = builder.finish("nested", I32, Ordinary).body;
+			for (output in outputs) {
+				var row = body.definingRow(IrValueId.of(output.id));
+				expect(body.opcode(row) == IrOpcode.Phi && body.operandCount(row) == 2
+					&& body.auxInt(row, 0) == direct.id && body.auxInt(row, 1) == inner.id,
+					"outer phi drops dead edge");
+				var nested = body.definingRow(body.operand(row, 1));
+				expect(body.opcode(nested) == IrOpcode.Phi && body.operandCount(nested) == 2
+					&& body.auxInt(nested, 0) == left.id && body.auxInt(nested, 1) == right.id
+					&& body.valueName(body.operand(row, 1)) == output.name, "nested phi keeps its own inputs");
+			}
+		}
+	}
+
 	static function main():Void {
 		checkSignatures();
 		checkScratchBindings();
+		checkPhiInputs();
 		var file = new compiler.core.Source.SourceFile("test.hx", "first\nsecond");
 		var user = IrPosition.ofSpan(file.span(0, 5)),
 			other = IrPosition.ofSpan(file.span(6, 12)),

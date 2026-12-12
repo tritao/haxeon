@@ -127,3 +127,40 @@ Three baseline runs and two final runs on Linux x86-64, CPU 3, shared load.
 Cumulative allocation fell by 18.15 MiB (0.48%) and the allocation count
 fell by 1.12%. Peak RSS was effectively unchanged. The small sample and
 varying load do not support a compile-time speedup claim.
+
+## SSA phi inputs
+
+A temporary counter in the baseline compiler recorded the number of pending
+phis per function and the number served by the existing pool. The self-build
+used two scratch instances for 24,477 functions. Of 341,656 phi requests,
+236,495 reused a pooled object. Of the 105,161 misses, 128 filled the pool
+and 105,033 came from the 549 functions that needed more than 128 phis each.
+The largest function needed 9,394. Increasing the pool to 256 would still
+leave 63,534 requests beyond its capacity on this input.
+
+The compiler keeps the 128-entry limit. Each pending phi now describes a
+range in two reusable arrays owned by the builder, one for predecessor IDs
+and one for values. A predecessor lookup can complete another phi, so the
+builder appends each range only after resolving all its inputs. Pruning
+unreachable edges shortens that range without shifting its neighbours.
+The next function clears both arrays and reuses their storage.
+
+We compared the compiler at ae7645d80 with this change on the same frozen
+294ae549d sources as above. The separate lifetime runs recorded 525,805
+fixed-size allocations in IrBuilderScratch.acquirePhi before and 105,161
+after (17.65 to 4.01 MiB). Each miss now allocates only the pending phi.
+The cost of growing the shared arrays is included in whole-process totals.
+
+| Release VM metric, median of three runs each | Before | After |
+|---|---:|---:|
+| Allocations | 58,649,345 | 58,229,784 |
+| Allocated MiB | 3,740.62 | 3,728.49 |
+| Peak RSS MiB | 937.09 | 934.11 |
+| Major collections | 9 | 9 |
+| Elapsed seconds | 27.70 | 26.91 |
+
+The release runs alternated which compiler ran first in each pair on CPU 3.
+All outputs matched byte for byte, including the counter and lifetime runs.
+The median reduction was 419,561 allocations and 12.14 MiB allocated.
+The machine was shared and elapsed times ranged from 26.73 to 33.24 seconds.
+Treat timing and peak RSS differences as inconclusive.
