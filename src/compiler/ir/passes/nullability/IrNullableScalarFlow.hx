@@ -42,8 +42,10 @@ import compiler.ir.model.IrFunction;
  * arguments as a flag and a payload and returns that result's flag and payload as the target returns several values
  * (`NullableScalarResults`); the function itself stays, boxed, for the calls that do not resolve to it. A result is split
  * only when every value the function returns is split in it, so a caller that needs the box makes it where the function would
- * have, and no value is boxed again. The rewrite of a function reads, for each function it calls, whether it is a candidate and
- * what its specialization splits (`CANDIDATE`), and asks for the helpers it calls. A method call whose receiver's class and every subclass run one method
+ * have, and no value is boxed again. The rewrite of a function reads whether there is any candidate (`ANY`) and then, for each
+ * function it calls, whether it is a candidate and what its specialization splits (`CANDIDATE`), and asks for the helpers it
+ * calls. The choice stays the whole fixpoint, kept as a session step (`CHOICE`): its rewrites, not its run, are what scale with
+ * the program, and they read it per callee. A method call whose receiver's class and every subclass run one method
  * (`RESOLVE`) calls it as a function does: a method with value defaults is reached through its dispatch entry, which takes
  * them nullable (`DefaultArguments`), and an explicit argument there would otherwise be boxed. A call of an overridden one is
  * a call of its class's entry by now (`IrInterfaceDispatch`), a function like any other. The candidates' specializations and the helpers are made in `finish`
@@ -100,11 +102,20 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	/** The summary of a function with a nullable scalar argument and another result, which may be a candidate. */
 	static inline final MAY_BE_CANDIDATE = 1;
 
-	/** The fact of a function by name: 0 when it is not a candidate, else its arity and its shape, interned. */
+	/**
+	 * The fact of a function by name: 0 when it is not a candidate, else what a call of it reads of the choice, its arity, its
+	 * shape and its result type, interned.
+	 */
 	public static inline final CANDIDATE = 0;
 
 	/** The fact of a method call, keyed by its receiver's class and the method: the function every such receiver runs. */
 	public static inline final RESOLVE = 1;
+
+	/**
+	 * The fact of the choice as a whole, by the empty key: 1 when there is any candidate, else 0. A rewrite reads it before any
+	 * call's `CANDIDATE` or `RESOLVE`, and reads neither while there is none.
+	 */
+	public static inline final ANY = 2;
 
 	// The helper kinds (`request`).
 	public static inline final REQUIRE = 0;
@@ -150,6 +161,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	final inputs:Map<String, Int> = [];
 
 	var choiceKept = false;
+
+	/** Whether there is any candidate, set once they are chosen (`ANY`). */
+	var anyCandidate = false;
 
 	public function new(program:IrProgram, scratch:IrPassScratch, stageMemos:Null<IrStageMemos>, checks:Bool,
 			results:NullableScalarResults) {
@@ -266,6 +280,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		if (known != null)
 			for (name => fn in candidates)
 				inputs.set(name, fn.version);
+		anyCandidate = orderedCandidates.length > 0;
 	}
 
 	static function writeChoice(choice:NullableScalarChoice, table:compiler.ir.codec.IrFunctionTable,
@@ -374,6 +389,8 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	}
 
 	override public function fact(kind:Int, key:String):Int {
+		if (kind == ANY)
+			return anyCandidate ? 1 : 0;
 		if (kind == RESOLVE) {
 			var known = stageMemos, split = key.indexOf("\u0001");
 			return known == null ? 0 : known.stageFacts.intern(resolveMethod(key.substr(0, split),
@@ -382,8 +399,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		var called = candidates.get(key), known = stageMemos;
 		if (called == null)
 			return 0;
+		// A call of a candidate reads its arity, its shape and, for a split result, the scalar it returns.
 		return known == null ? IrStageFacts.UNKNOWN : known.stageFacts.intern(called.arguments.length + " "
-			+ shapes.get(key));
+			+ shapes.get(key) + " " + IrTypeIdentity.text(called.result));
 	}
 
 	override public function parallel():Bool
@@ -852,6 +870,9 @@ class IrBodyNullableScalars {
 	/** The shape of the specialization being analyzed or made, 0 for a function itself. */
 	var own = 0;
 
+	/** Whether the body being rewritten read yet whether there is any candidate (`IrNullableScalarFlow.ANY`). */
+	var anyRead = false;
+
 	public function new(scratch:IrPassScratch, functions:Map<String, IrFunction>, shapes:Map<String, Int>,
 			checks:Map<String, IrType>, pass:IrNullableScalarFlow) {
 		this.scratch = scratch;
@@ -887,6 +908,7 @@ class IrBodyNullableScalars {
 	 * arguments are candidates too, and returning a value is a use that does not when it returns the result split.
 	 */
 	public function analyze(body:IrBody, clone:Bool):Void {
+		anyRead = false;
 		own = clone && candidate(body.name) != null ? shapes.get(body.name) ?? 0 : 0;
 		IrPassScratch.filledInts(states, body.valueLimit(), 0);
 		order.truncate(0);
@@ -982,6 +1004,8 @@ class IrBodyNullableScalars {
 			case Obj(name): name;
 			default: return null;
 		};
+		if (!mayCall())
+			return null;
 		var methodSym = body.symbol(row), method = methodSym.name, current = reader;
 		if (current != null)
 			current.read(IrNullableScalarFlow.RESOLVE, receiver + "\u0001" + method);
@@ -1019,10 +1043,27 @@ class IrBodyNullableScalars {
 
 	/** The candidate `name`, read as a fact while a function is rewritten. */
 	function candidate(name:String):Null<IrFunction> {
+		if (!mayCall())
+			return null;
 		var current = reader;
 		if (current != null)
 			current.read(IrNullableScalarFlow.CANDIDATE, name);
 		return functions.get(name);
+	}
+
+	/**
+	 * Whether a call may run a candidate: while a function is rewritten, whether there is any (`IrNullableScalarFlow.ANY`, read
+	 * once per body), so a rewrite reads no call's candidacy while there is none; always while the candidates are chosen.
+	 */
+	function mayCall():Bool {
+		var current = reader;
+		if (current == null)
+			return true;
+		if (!anyRead) {
+			anyRead = true;
+			current.read(IrNullableScalarFlow.ANY, "");
+		}
+		return pass.anyCandidate;
 	}
 
 	/** Asks for the helper of `kind`, named `name`, for the scalar `type`. */

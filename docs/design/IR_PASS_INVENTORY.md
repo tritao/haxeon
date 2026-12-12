@@ -215,7 +215,7 @@ The "label" of a measured span can cover two passes where the code runs them bac
 | IrScalarArguments | (c), per-function memo, clones derived; rewrite done, fixpoint whole | `candidates`: functions whose value arguments/results travel as scalars; greatest fixpoint over the call graph, a session step (`CHOICE`) kept from what it reads of each function | per function it names: whether a candidate and as what, with its signature (`CANDIDATE`); per method name, whether a candidate implements it (`METHOD_NAME`) and the call's target (`METHOD`); per object its types and the called candidates' signatures name, its layout with the value objects it holds (`LAYOUT`) | 9.2M | 7.5% |
 | IrValueArrayProgramRewrite | (b), per-function memos, done | concrete value-array element types (objects, enums, interfaces, statics, natives, all bodies); per element, the print of its layout | place-method bodies (cloned), helper bodies inlined by `ScalarLowering` (by their versions) | 8.7M | 7.1% |
 | IrScalarReplacement | (a) | none | none | 7.6M | 6.1% |
-| IrNullableScalarFlow | (c) | `candidates`, pruned by trial rewrite until stable | callee candidacy | 5.7M | 4.7% |
+| IrNullableScalarFlow | (c), per-function memo, specializations and helpers derived; rewrite done, fixpoint whole by choice | `candidates` with what each one's specialization splits, pruned by each one's analysis until stable; a session step (`CHOICE`) kept from the functions that may be one | whether there is any candidate (`ANY`); per function it calls, whether a candidate, with its arity, shape and result type (`CANDIDATE`); per method call, its target (`RESOLVE`) | 5.7M | 4.7% |
 | IrVerifier (verification, not a rewrite) | per-function memo, done | reads recorded through `IrVerifyTable`s | tables | 4.2M | 3.5% |
 | IrValueConstructors | (b), bounded | small `.new` value constructors (<= 16 blocks, <= 64 instructions) | the bodies of those constructors (inlines them) | 3.7M | 3.0% |
 | IrEnumDynamicDispatch | (b) | enum box descriptors; `needsEqual/Reflect/Compare` flags merged from per-function call names | bodies only for reachability pruning of `$enum-reflect-equals:*` | 3.5M | 2.8% |
@@ -305,7 +305,19 @@ By edit cost, with what must come first:
    the fixpoint is still decided whole (the `CHOICE` step, kept while what it reads of every function holds), not by the cone of
    the changed functions.
 6. **IrValueArrayProgramRewrite** (b): 8.7M.
-7. **IrNullableScalarFlow, IrOptionalScalarFlow** (c): 5.7M + 1.0M; they reuse the mechanism of step 5.
+7. **IrNullableScalarFlow, IrOptionalScalarFlow** (c): 5.7M + 1.0M; they reuse the mechanism of step 5. Done for the nullable
+   scalar flow's rewrite: each function reads whether there is any candidate (`ANY`), and only then, per function it calls or
+   method call it makes, its target (`RESOLVE`) and whether that one is a candidate with its arity, shape and result type
+   (`CANDIDATE`); so an edit that changes one candidate rewrites again only its callers (`NullableScalarFlowWarmEditMain`), and
+   the specializations read the same. The fixpoint stays whole and exact, behind the `CHOICE` step, by choice rather than as
+   work left: the step is kept while the functions that may be candidates (those with a nullable scalar argument or result)
+   are the same, so an edit of any other function decides nothing again, and when it does run it re-analyzes only those
+   functions. A cone (rule 3 (c)) would re-decide fewer of them, but for a greatest fixpoint it has to record each decision's
+   reads, re-decide the readers of a flip transitively and start a cycle whose candidates come back from the optimistic set
+   again, which is a second, harder to check implementation of the same answer (`--check-reuse` compares the kept choice with
+   choosing now). What scales with the program is the rewrite of every function, and the per-callee facts already bound that
+   by the callers of what changed, however the choice is made. A cone is worth building only once a profile shows the
+   choice's own run, not the rewrites, in an edit's cost.
 8. **The dispatch and helper-generating passes** (b): `ValueConstructors`, `EnumDynamicDispatch`, `ValueInterfaceBoxes`,
    `TypedInterfaceDispatch`, `CheckedDynamicCasts`, `ValueDynamicDispatch`, `OptionalFieldStorage`, `IrObjectReflection`,
    `IrGenericOwnerErasure`, runtime-surface detection, `StaticNullChecks`: 2% to 3% each; their gain is that the helpers become derived from

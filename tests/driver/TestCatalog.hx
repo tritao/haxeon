@@ -84,6 +84,7 @@ class TestCatalog {
 		"StructureStorageWarmEditMain",
 		"InlineEnumWarmEditMain",
 		"ScalarArgumentsWarmEditMain",
+		"NullableScalarFlowWarmEditMain",
 		"StructureOpeningsMain",
 		"PostInlineStructureFoldMain",
 		"EnumTextWarmEditMain",

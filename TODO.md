@@ -279,10 +279,23 @@ Design debt and levers left once the peak work lands:
        every value object, so an edit of a value object no candidate call
        names rewrites no caller again. Output is byte-identical. Left:
        re-deciding the fixpoint by the cone of the changed functions (rule 3
-       (c) of IR_PASS_INVENTORY.md, which the nullable and optional scalar
-       flows reuse).
-     - Next: the three fixpoints by cone (scalar arguments' choice, then the
-       nullable and optional scalar flows on the same mechanism).
+       (c) of IR_PASS_INVENTORY.md).
+     - Done for the rewrite: the nullable scalar flow. Its choice stays the
+       whole, exact fixpoint (`IrNullableScalarFlow.CHOICE`, kept while the
+       functions that may be candidates are the same); each rewrite and
+       specialization reads whether there is any candidate (`ANY`) and then,
+       per function it calls, whether that one is a candidate with its
+       arity, shape and result type (`CANDIDATE`), so a change of one
+       candidate rewrites again only its callers
+       (`NullableScalarFlowWarmEditMain`). Output is byte-identical. A cone
+       over the choice is not planned for it: the step reruns only when a
+       function that may be a candidate changes and then re-analyzes only
+       those, the rewrites are already bounded by the callers of what
+       changed, and an incremental greatest fixpoint would be a second
+       implementation of the same answer (IR_PASS_INVENTORY.md, step 7).
+     - Next: the optional scalar flow's rewrite per callee the same way;
+       the fixpoints by cone only where a profile shows the choice's own
+       run in an edit's cost.
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.
