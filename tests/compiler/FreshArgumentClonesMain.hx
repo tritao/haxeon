@@ -71,6 +71,7 @@ class FreshArgumentClonesMain {
 
 	static function main():Void {
 		classifiesParameters();
+		readsLocalArrays();
 		for (profile in [TargetProfile.hashLink, TargetProfile.portable, TargetProfile.wasm]) {
 			redirectsCallsOfFreshAllocations(profile);
 			followsCallsThatPassTheParameterOn(profile);
@@ -108,7 +109,37 @@ class FreshArgumentClonesMain {
 		expectMask(program, "comparesNull", 1, "a parameter compared with null");
 		expectMask(program, "comparesBoth", 0, "parameters compared with each other");
 		expectMask(program, "payload", 1, "an enum whose tag and payload are read");
-		expectMask(program, "firstTwo", 0, "an array, which may be written through elsewhere");
+		expectMask(program, "firstTwo", 1, "an array read at constant indices");
+	}
+
+	static function readsLocalArrays():Void {
+		var source = "function get(a:Array<Int>, b:Bool):Int return b ? a[3] + a[3] : a.length; "
+			+ "function relay(a:Array<Int>, b:Bool):Int return get(a,b) + a[1]; "
+			+ "function local():Int { var a = new Array<Int>(64); a[3] = 5; var x = relay(a,true); "
+			+ "a[3] = 7; return x + relay(a,true) + relay(a,false); } "
+			+ "function short():Int return relay(new Array<Int>(2),false); "
+			+ "function write(a:Array<Int>):Int { a[3] = 9; return a[3]; } "
+			+ "function shared():Int { var a = new Array<Int>(4); return write(a) + get(a,true); } "
+			+ "function at(a:Array<Int>, i:Int):Int return a[i]; "
+			+ "function variable(i:Int):Int return at(new Array<Int>(4),i); "
+			+ "function wide():Int { var a = new Array<Int>(12); "
+			+ "return relay(a,true) + a[0] + a[2] + a[4] + a[5] + a[6] + a[7] + a[8]; } "
+			+ "function main():Int return local() + short() + shared() + variable(1) + wide();";
+		var program = Frontend.compile(source);
+		program.functions = IrFunctionStages.apply(IrFreshArgumentClones.STAGE, pass(program), program.functions);
+		IrVerifier.verify(program);
+		runEscapeSroa(program);
+		IrVerifier.verify(program);
+		var local = programFunction(program, Frontend.functionName("local"));
+		expect(clonesCalled(local) == 3, "each read-only call takes the current elements");
+		expect(cloneArguments(program, Frontend.functionName("relay")) == 4,
+			"forwarded reads share slots for length and two distinct elements");
+		expect(allocations(local) == 0, "a read-only relay leaves no array allocation");
+		for (name in ["short", "shared", "variable", "wide"]) {
+			var fn = programFunction(program, Frontend.functionName(name));
+			expect(clonesCalled(fn) == 0 && allocations(fn) == 1, 'keep the original array in $name');
+		}
+		expect(new IrInterpreter(program).run("main") == 117, "a skipped out-of-bounds read must stay conditional");
 	}
 
 	static final callers = "function freshPoint(k:Int):Int { var p = new Point(k, k + 1); p.y = p.y * 2; "
@@ -456,8 +487,9 @@ class FreshArgumentClonesMain {
 	 */
 	static function storesWhatBodiesRead():Void {
 		var program = Frontend.compile(declarations + readers + relays
+			+ "function arrayReads(a:Array<Int>, k:Int):Int { " + mix("a[2]", "a.length") + "return s; } "
 			+ "function fresh(k:Int):Int return relay(new Point(k, 1), k) + relayShape(Rect(k, 2), k) + twice(new Point(k, 3), k); "
-			+ "function main():Int return fresh(3);");
+			+ "function main():Int return fresh(3) + arrayReads(new Array<Int>(5), 3);");
 		IrInliner.run(program, new IrInlineCache(), TargetProfile.hashLink);
 		build(program, false);
 		var kept = IrFreshArgumentClones.READS.of(memos), records:Array<IrParameterReads> = [];
@@ -466,7 +498,7 @@ class FreshArgumentClonesMain {
 			if (reads != null && reads.arity >= 0)
 				records.push(reads);
 		}
-		var enums = 0, passing = 0;
+		var enums = 0, arrays = 0, passing = 0;
 		for (reads in records) {
 			if (reads.callees.length > 0)
 				passing++;
@@ -474,11 +506,13 @@ class FreshArgumentClonesMain {
 			while (entry < reads.parameters.length) {
 				switch compiler.ir.model.IrTypeIds.type(reads.parameters[entry + 1]) {
 					case Enum(_): enums++;
+					case Array(_): arrays++;
 					default:
 				}
 				entry += IrParameterReads.STRIDE;
 			}
 		}
+		expect(arrays > 0, "the session keeps array reads");
 		expect(enums > 0 && passing > 0,
 			'the session keeps what bodies read of enums ($enums) and the calls they pass on to ($passing)');
 		var table = new compiler.ir.codec.IrFunctionTable(),
@@ -568,6 +602,8 @@ class FreshArgumentClonesMain {
 		for (row in body.rows())
 			switch body.opcode(row) {
 				case IrOpcode.NewObject, IrOpcode.MakeEnum:
+					count++;
+				case IrOpcode.Call if (body.symbol(row).hasFlag(compiler.ir.model.IrSymbol.FLAG_ALLOCATES_ARRAY)):
 					count++;
 				default:
 			}

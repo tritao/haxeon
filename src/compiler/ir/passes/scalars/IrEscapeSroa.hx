@@ -479,7 +479,7 @@ class IrBodyEscapeSroa {
 	// Rebuilt by verification immediately before each rewrite. Slot numbers are independent of array length.
 	final readIndices:Array<Int> = [];
 
-	function trackRead(index:Int):Bool {
+	static function trackRead(readIndices:Array<Int>, index:Int):Bool {
 		if (readIndices.indexOf(index) >= 0)
 			return true;
 		if (readIndices.length >= IrEscapeSroa.MAX_ARRAY_LEN)
@@ -2331,7 +2331,7 @@ class IrBodyEscapeSroa {
 					&& body.resolve(body.operand(row, 0)) == array) {
 					if (!inBoundsConstIndex(body, row, curLen))
 						return false;
-					if (opcode == IrOpcode.ArrayGet && !trackRead(constIntValue(body, body.resolve(body.operand(row, 1)))))
+					if (opcode == IrOpcode.ArrayGet && !trackRead(readIndices, constIntValue(body, body.resolve(body.operand(row, 1)))))
 						return false;
 				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
 					&& body.resolve(body.operand(row, 0)) == array) {
@@ -2368,7 +2368,7 @@ class IrBodyEscapeSroa {
 					if (candHasArrayPush[candIdx] && (opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
 						&& !inBoundsConstIndex(body, row, finalLen))
 						return false;
-					if (opcode == IrOpcode.ArrayGet && !trackRead(constIntValue(body, body.resolve(body.operand(row, 1)))))
+					if (opcode == IrOpcode.ArrayGet && !trackRead(readIndices, constIntValue(body, body.resolve(body.operand(row, 1)))))
 						return false;
 					if (!blockChecked) {
 						if (graph == null || !graph.contains(id) || !graph.isReachable(id)

@@ -55,9 +55,9 @@ class IrArgEscapeSummary {
 	}
 
 	/**
-	 * The bits of `body`'s parameters that can hold an object or an enum and that it only reads: every use is the receiver of a
-	 * field read, a tag or payload read, a receiver check, a comparison with null, or a transparent cast whose result is only read
-	 * in turn. These are `noEscapeArgMask`'s parameters less arrays and those written through: a copy of the function that takes the
+	 * The bits of `body`'s parameters that can hold an allocation and that it only reads: every use is the receiver of a
+	 * field, tag, payload, length or constant-index read, a receiver check, a comparison with null, or a transparent cast
+	 * whose result is only read in turn. A copy of the function that takes the
 	 * values it reads in place of such a parameter (`IrFreshArgumentClones`) means the same as the function wherever nothing else
 	 * can change the object while the call runs.
 	 */
@@ -75,10 +75,8 @@ class IrArgEscapeSummary {
 	static function onlyReadArgMask(body:IrBody, passing:Bool):Int {
 		var count = body.argumentCount() < MAX_ARGUMENTS ? body.argumentCount() : MAX_ARGUMENTS, candidates = 0;
 		for (index in 0...count)
-			switch body.valueType(body.argument(index)) {
-				case Obj(_), Enum(_): candidates |= 1 << index;
-				default:
-			}
+			if (holdsAllocation(body.valueType(body.argument(index))))
+				candidates |= 1 << index;
 		if (candidates == 0)
 			return 0;
 		var written = 0, receiverCheck = IrReceiverCheck.symbol();
@@ -112,7 +110,8 @@ class IrArgEscapeSummary {
 	public static function readsOnly(body:IrBody, row:Int, opcode:IrOpcode, index:Int, count:Int,
 			receiverCheck:Int):Bool {
 		return switch opcode {
-			case IrOpcode.FieldGet: index == 0;
+			case IrOpcode.FieldGet, IrOpcode.ArraySize: index == 0;
+			case IrOpcode.ArrayGet: index == 0 && count == 2 && constantIndex(body, row) >= 0;
 			case IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.Upcast, IrOpcode.ExactCast: count == 1;
 			case IrOpcode.Equal: count == 2 && isNull(body, body.operand(row, 1 - index));
 			case IrOpcode.Call if (body.aux(row) == receiverCheck): count == 1;
@@ -188,7 +187,7 @@ class IrArgEscapeSummary {
 	}
 
 	/** The constant index of the array access at `row`, or -1 when it is not a constant. */
-	static function constantIndex(body:IrBody, row:Int):Int {
+	public static function constantIndex(body:IrBody, row:Int):Int {
 		var def = body.definingRow(body.resolve(body.operand(row, 1)));
 		return def >= 0 && body.opcode(def) == IrOpcode.ConstInt && body.aux(def) >= 0 ? body.aux(def) : -1;
 	}
