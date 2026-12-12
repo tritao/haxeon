@@ -400,6 +400,45 @@ class IrEscapeSroaMain {
 		expect(runPass(fEnumCmp) == fEnumCmp, "compared MakeEnum must be preserved");
 	}
 
+	static function testReadAcrossHandler():Void {
+		function build(writeInside:Bool):IrFunction {
+			var b = new IrBuilder();
+			var x = b.argument("x", I32), fail = b.argument("fail", Bool);
+			var obj = b.newObject("Pair");
+			b.fieldSet(obj, "x", x);
+			var handler = b.createBlock(), after = b.createBlock(), protectedBlock = b.createBlock();
+			var raise = b.createBlock(), done = b.createBlock();
+			b.beginTry(handler, after);
+			b.jump(protectedBlock);
+			b.select(protectedBlock);
+			if (writeInside)
+				b.fieldSet(obj, "y", x);
+			b.branch(fail, raise, done);
+			b.select(raise);
+			b.throwValue(b.toDyn(x));
+			b.select(done);
+			b.endTry(handler);
+			b.jump(after);
+			b.select(handler);
+			b.caught();
+			b.returnValue(b.fieldGet(obj, "y", I32));
+			b.select(after);
+			b.returnValue(b.fieldGet(obj, "x", I32));
+			return b.finish("readAcrossHandler", I32, Ordinary);
+		}
+		var mutable = build(true);
+		IrVerifier.verify(makeProgram([mutable]));
+		expect(runPass(mutable, false) == mutable, "a protected write can reach the catch and must be preserved");
+		var out = runPass(build(false), false);
+		expect(IrRows.count(out, IrOpcode.NewObject) == 0, "read-only object across a handler should be eliminated");
+		expect(IrRows.count(out, IrOpcode.FieldGet) == 0, "both normal and catch reads should be forwarded");
+		var program = makeProgram([out]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		expect(interp.run("readAcrossHandler", [42, false]) == 42, "wrong field after try");
+		expect(interp.run("readAcrossHandler", [42, true]) == 0, "wrong field default in catch");
+	}
+
 	static function testReleaseBindingPruning():Void {
 		var b = new IrBuilder();
 		var arg = b.argument("arg", I32);
@@ -1339,6 +1378,7 @@ class IrEscapeSroaMain {
 		testMultiBlockDiamondAndLoop();
 		testNonEscapingEnumAndCascade();
 		testEscapingCasesPreserved();
+		testReadAcrossHandler();
 		testReleaseBindingPruning();
 		testFixedSizeArraySroa();
 		testSparseArray();

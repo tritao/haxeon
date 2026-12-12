@@ -68,6 +68,26 @@ function untouchedBefore(cond:Bool):Int {
 	return -1;
 }
 
+class SavedFields {
+	public var normal:Int;
+	public var failed:Int;
+
+	public inline function new(input:Int) {
+		normal = input;
+		failed = input + 1;
+	}
+}
+
+@:noInline function savedFields(input:Int, fail:Bool):Int {
+	var saved = new SavedFields(input);
+	try {
+		thrower(fail);
+	} catch (e:Dynamic) {
+		return saved.failed;
+	}
+	return saved.normal;
+}
+
 function main():Int {
 	if (merged(true) != 10 || merged(false) != 10)
 		return 1;
@@ -77,5 +97,7 @@ function main():Int {
 		return 3;
 	if (untouchedBefore(true) != 10 || untouchedBefore(false) != 12)
 		return 4;
+	if (savedFields(41, false) != 41 || savedFields(41, true) != 42)
+		return 5;
 	return 42;
 }

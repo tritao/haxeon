@@ -47,7 +47,7 @@ import compiler.ir.reuse.IrStageMemos;
  * - For `NewObject`, all uses (including through transparent `Upcast` and same-class `ExactCast` aliases) must be
  *   `FieldGet` or `FieldSet` (as receiver, never as stored value) of known fields (including inherited fields) with
  *   scalar or nullable/reference storage, plus optional `$receiver:check` and `Equal(..., ConstNull)`. In functions
- *   with exception handlers (`BeginTry`/`EndTry`/`Catch`), only single-block `NewObject` allocations are replaced;
+ *   with exception handlers, multi-block objects must finish initialization in their own block before any trap entry;
  *   otherwise full SSA construction (iterated dominance frontier phis + dominator-tree renaming) handles multi-block
  *   regions.
  * - For `MakeEnum`, enum payloads are immutable after construction, so all non-escaping `EnumIndex`, matching
@@ -949,7 +949,9 @@ class IrBodyEscapeSroa {
 					var kind = candKinds[idx];
 					if (kind == KIND_OBJECT) {
 						if (block != candBlocks[idx]) {
-							if (hasHandlers) {
+							// An exception can bypass a later write. Only forward a single
+							// initialization state to dominated blocks, including catches.
+							if (hasHandlers && opcode == IrOpcode.FieldSet) {
 								candStates[idx] = STATE_ESCAPED;
 								continue;
 							}
@@ -2424,11 +2426,16 @@ class IrBodyEscapeSroa {
 		var endBlock = mode == STATE_SINGLE ? home + 1 : body.blockCount();
 		for (block in startBlock...endBlock) {
 			var id = body.blockId(block), blockChecked = block == home;
+			var seenTry = false;
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.BeginTry)
+					seenTry = true;
 				if (opcode == IrOpcode.FieldGet || opcode == IrOpcode.FieldSet) {
 					if (isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
+						if (mode == STATE_MULTI && seenTry && opcode == IrOpcode.FieldSet)
+							return false;
 						if (fieldIndex(body.aux(row)) < 0)
 							return false;
 						if (!blockChecked) {
