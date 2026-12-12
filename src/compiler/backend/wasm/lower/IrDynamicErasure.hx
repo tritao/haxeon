@@ -9,13 +9,15 @@ import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 
 /**
- * Rewrites a program so that no type mentions `Nullable`: each becomes `Dyn`, its current boxed representation. The Wasm
- * backends and C header emitter still receive the erased program. Shared IR retains nullable struct payload types so a
- * future inline-storage lowering can use them before erasure. Unaffected functions keep their identity for caches.
+ * Rewrites a program so that no type mentions `Nullable` or `SharedRef`: each becomes `Dyn`, its representation on Wasm (a
+ * boxed value, a shared reference held as any reference is). The Wasm backends and C header emitter still receive the erased
+ * program. Shared IR retains nullable struct payload types so a future inline-storage lowering can use them before erasure,
+ * and shared references until the target lowering has sent their arrays' accesses through the natives of any storage
+ * (`IrTargetLowering`). Unaffected functions keep their identity for caches.
  */
-class IrNullableErasure {
+class IrDynamicErasure {
 	public static function run(program:IrProgram):IrProgram {
-		if (!mentionsNullable(program))
+		if (!mentionsErased(program))
 			return program;
 		var result = new IrProgram(program.entryPoint).keepFacts(program);
 		result.natives = [for (native in program.natives) eraseNative(native)];
@@ -65,67 +67,67 @@ class IrNullableErasure {
 		return result;
 	}
 
-	/** Whether any type anywhere in the program is or contains a nullable primitive. */
-	public static function mentionsNullable(program:IrProgram):Bool {
+	/** Whether any type anywhere in the program is or contains a nullable or a shared reference (`IrTypeTools.erases`). */
+	public static function mentionsErased(program:IrProgram):Bool {
 		for (fn in program.functions)
-			if (functionMentionsNullable(fn))
+			if (functionMentionsErased(fn))
 				return true;
 		for (object in program.objects)
 			for (field in object.fields)
-				if (IrTypeTools.containsNullable(IrTypeTools.valueType(field.type)))
+				if (IrTypeTools.erases(IrTypeTools.valueType(field.type)))
 					return true;
 		for (native in program.natives) {
-			if (IrTypeTools.containsNullable(native.result))
+			if (IrTypeTools.erases(native.result))
 				return true;
 			for (argument in native.arguments)
-				if (IrTypeTools.containsNullable(argument))
+				if (IrTypeTools.erases(argument))
 					return true;
 		}
 		for (native in program.cNatives) {
-			if (IrTypeTools.containsNullable(native.result))
+			if (IrTypeTools.erases(native.result))
 				return true;
 			for (argument in native.arguments)
-				if (IrTypeTools.containsNullable(argument))
+				if (IrTypeTools.erases(argument))
 					return true;
 		}
 		for (entry in program.interfaces) {
 			for (method in entry.methods) {
-				if (IrTypeTools.containsNullable(method.result))
+				if (IrTypeTools.erases(method.result))
 					return true;
 				for (argument in method.arguments)
-					if (IrTypeTools.containsNullable(argument))
+					if (IrTypeTools.erases(argument))
 						return true;
 			}
 		}
 		for (entry in program.enums)
 			for (enumCase in entry.cases)
 				for (type in enumCase.params)
-					if (IrTypeTools.containsNullable(type))
+					if (IrTypeTools.erases(type))
 						return true;
 		for (field in program.staticFields)
-			if (IrTypeTools.containsNullable(IrTypeTools.valueType(field.type)))
+			if (IrTypeTools.erases(IrTypeTools.valueType(field.type)))
 				return true;
 		return false;
 	}
 
-	static function functionMentionsNullable(fn:IrFunction):Bool {
+	static function functionMentionsErased(fn:IrFunction):Bool {
 		var body = fn.encodedBody();
-		if (IrTypeTools.containsNullable(IrTypeIds.type(body.result)))
+		if (IrTypeTools.erases(IrTypeIds.type(body.result)))
 			return true;
 		for (index in 0...body.valueLimit()) {
 			var value = IrValueId.of(index);
-			if (body.hasValue(value) && IrTypeTools.containsNullable(body.valueType(value)))
+			if (body.hasValue(value) && IrTypeTools.erases(body.valueType(value)))
 				return true;
 		}
 		for (row in body.rows())
-			if (body.opcode(row) == IrOpcode.TypeValue && IrTypeTools.containsNullable(body.typeOperand(row)))
+			if (body.opcode(row) == IrOpcode.TypeValue && IrTypeTools.erases(body.typeOperand(row)))
 				return true;
 		return false;
 	}
 
-	/** `fn` with every type of its body erased (`IrTypeTools.erase`), on a copy; `fn` itself when it has no nullable type. */
+	/** `fn` with every type of its body erased (`IrTypeTools.erase`), on a copy; `fn` itself when it has no type to erase. */
 	static function eraseFunction(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
-		if (!functionMentionsNullable(fn))
+		if (!functionMentionsErased(fn))
 			return fn;
 		var body = fn.encodedBody().thaw(builder), erased:Map<Int, Int> = [];
 		// Type ids are shared by every body, so each type is erased once.
@@ -134,7 +136,7 @@ class IrNullableErasure {
 			if (known != null)
 				return known;
 			var type = IrTypeIds.type(typeId),
-				result = IrTypeTools.containsNullable(type) ? IrTypeIds.id(IrTypeTools.erase(type)) : typeId;
+				result = IrTypeTools.erases(type) ? IrTypeIds.id(IrTypeTools.erase(type)) : typeId;
 			erased.set(typeId, result);
 			return result;
 		}

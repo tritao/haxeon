@@ -16,7 +16,7 @@ import sys.thread.Mutex;
 @:nullSafety(Strict)
 class IrTypeIds {
 	/** The types without parts have the first ids, in `simpleId`'s order, so most lookups take neither the lock nor a hash. */
-	public static inline final SIMPLE_COUNT = 17;
+	public static inline final SIMPLE_COUNT = 18;
 
 	@:processWide("interned types: a type always denotes the same id, and the table only grows")
 	static final ids = simpleIds();
@@ -84,7 +84,10 @@ class IrTypeIds {
 	 * avoiding `byId[id]` and an `IrType` switch in hot passes.
 	 */
 	public static inline function isScalarId(id:Int):Bool
-		return id >= 0 && id < SIMPLE_COUNT && (id < 6 || id > 10);
+		return id >= 0 && id < FIRST_SIMPLE_REFERENCE;
+
+	/** The first id of a simple reference type (`Bytes`); every simple type before it is a scalar. */
+	static inline final FIRST_SIMPLE_REFERENCE = 12;
 
 	static function unknown(id:Int):InternalError
 		return new InternalError('No IR type has id $id');
@@ -97,22 +100,26 @@ class IrTypeIds {
 			case Bool: 3;
 			case F32: 4;
 			case F64: 5;
-			case Bytes: 6;
-			case RawPtr: 7;
-			case ManagedBytes: 8;
-			case Dyn: 9;
-			case TypeRef: 10;
-			case I8: 11;
-			case U8: 12;
-			case I16: 13;
-			case U16: 14;
-			case U32: 15;
-			case U64: 16;
+			case I8: 6;
+			case U8: 7;
+			case I16: 8;
+			case U16: 9;
+			case U32: 10;
+			case U64: 11;
+			case Bytes: 12;
+			case RawPtr: 13;
+			case ManagedBytes: 14;
+			case Dyn: 15;
+			case TypeRef: 16;
+			case SharedRef: 17;
 			default: -1;
 		};
 
 	static function simpleTypes():Array<IrType>
-		return [Void, I32, I64, Bool, F32, F64, Bytes, RawPtr, ManagedBytes, Dyn, TypeRef, I8, U8, I16, U16, U32, U64];
+		return [
+			Void, I32, I64, Bool, F32, F64, I8, U8, I16, U16, U32, U64, Bytes, RawPtr, ManagedBytes, Dyn, TypeRef,
+			SharedRef
+		];
 
 	static function simpleIds():IrTypeMap<Int> {
 		var map = new IrTypeMap<Int>(), types = simpleTypes();

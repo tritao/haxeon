@@ -17,11 +17,12 @@ class IrTypeTools {
 	 * The type a value of `type` has at run time: a structure is any object, held as a dynamic value is (decision 2 of
 	 * docs/design/STRUCTURE_VALUES.md), so it and every type built of it are the types built of `Dyn` at run time, as on HashLink,
 	 * where a structure is `dyn`: an array of structures has dynamic storage, as the runtime type ids, array storage checks and the
-	 * interpreter see it.
+	 * interpreter see it. A shared reference is a `Dyn` at run time too: an array of them has dynamic storage, as an
+	 * `Array<Dynamic>` the class made for itself would.
 	 */
 	public static function runtimeType(type:IrType):IrType
 		return switch type {
-			case Structure(_): Dyn;
+			case Structure(_), SharedRef: Dyn;
 			case Nullable(inner): Nullable(runtimeType(inner));
 			case Array(inner): Array(runtimeType(inner));
 			case Iterator(inner): Iterator(runtimeType(inner));
@@ -30,19 +31,22 @@ class IrTypeTools {
 			default: type;
 		};
 
+	/** Whether values of `type` are held as a Dynamic is: `Dyn`, a nullable or a shared reference. */
 	public static function isDynamic(type:IrType):Bool
 		return switch type {
-			case Dyn, Nullable(_): true;
+			case Dyn, Nullable(_), SharedRef: true;
 			default: false;
 		};
 
 	/**
-	 * Whether an array of `type` may be a view of an array of another element type: its elements are Dynamic or nullable.
-	 * Only a store into one of those records that it writes its function's own new storage (`IrBody.OWN_STORAGE`).
+	 * Whether an array of `type` may be a view of an array of another element type: its elements are Dynamic or nullable. An
+	 * array of shared references holds references whatever its storage's element type, so it is none: only a target whose
+	 * storage is typed by its reference element dispatches on it (`TargetProfile.uniformReferenceStorage`). Only a store into one
+	 * of those records that it writes its function's own new storage (`IrBody.OWN_STORAGE`).
 	 */
 	public static function mayViewOtherStorage(type:IrType):Bool
 		return switch type {
-			case Array(element): isDynamic(element);
+			case Array(Dyn | Nullable(_)): true;
 			default: false;
 		};
 
@@ -107,10 +111,13 @@ class IrTypeTools {
 			default: false;
 		};
 
-	/** The type with every `Nullable` replaced by `Dyn`, which is what backends without a nullable representation use. */
+	/**
+	 * The type with every `Nullable` and `SharedRef` replaced by `Dyn`, which is what backends without a representation of their
+	 * own for them use.
+	 */
 	public static function erase(type:IrType):IrType
 		return switch type {
-			case Nullable(_): Dyn;
+			case Nullable(_), SharedRef: Dyn;
 			case Array(element): changed(type, Array(erase(element)), element);
 			case Iterator(element): changed(type, Iterator(erase(element)), element);
 			case Function(arguments, result):
@@ -124,15 +131,15 @@ class IrTypeTools {
 			default: type;
 		};
 
-	/** Whether the type mentions `Nullable` anywhere. */
-	public static function containsNullable(type:IrType):Bool
+	/** Whether `erase` changes the type: it mentions `Nullable` or `SharedRef` anywhere. */
+	public static function erases(type:IrType):Bool
 		return switch type {
-			case Nullable(_): true;
-			case Array(element), Iterator(element): containsNullable(element);
+			case Nullable(_), SharedRef: true;
+			case Array(element), Iterator(element): erases(element);
 			case Function(arguments, result):
-				var found = containsNullable(result);
+				var found = erases(result);
 				for (argument in arguments)
-					if (containsNullable(argument))
+					if (erases(argument))
 						found = true;
 				found;
 			default: false;
@@ -140,14 +147,11 @@ class IrTypeTools {
 
 	/**
 	 * Whether a value of type `actual` may stand where `expected` is required without an operation. Equal types may, and a
-	 * nullable may stand where a `Dyn` is required. The reverse needs a `SafeCast`, which also converts a box of
-	 * another kind, so that a value typed as `Null<Int>` really is an Int box (or null).
+	 * nullable or a shared reference may stand where a `Dyn` is required. The reverse needs a `SafeCast`, which also converts a
+	 * box of another kind, so that a value typed as `Null<Int>` really is an Int box (or null).
 	 */
 	public static function compatible(expected:IrType, actual:IrType):Bool
-		return IrTypeIdentity.same(expected, actual) || ((switch (expected) {
-			case Dyn: true;
-			default: false;
-		}) && nullableElement(actual) != null);
+		return IrTypeIdentity.same(expected, actual) || expected.match(Dyn) && actual.match(Nullable(_) | SharedRef);
 
 	static function changed(original:IrType, replacement:IrType, element:IrType):IrType
 		return IrTypeIdentity.same(erase(element), element) ? original : replacement;

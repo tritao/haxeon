@@ -13,7 +13,7 @@ import sys.io.File;
 class GenericReferenceSharingMain {
 	static function main():Void {
 		var program = Frontend.compile(File.getContent("tests/programs/generic-reference-sharing.hx"));
-		// A store into an array of shared references says so (`IrBody.SHARED_REFERENCE_STORAGE`), as generated IR may.
+		// Generated IR names nothing only a target makes, whatever its arrays of shared references.
 		for (fn in program.functions)
 			compiler.ir.verify.IrVerifier.verifyTargetFree(fn);
 		var made:Array<String> = [];
@@ -71,41 +71,76 @@ class Main {
 }";
 
 	/**
-	 * The shared map's value array holds references only (`IrBody.SHARED_REFERENCE_STORAGE`), so its reads and writes stay
-	 * in place on HashLink even though the program has value arrays (`Array<Point>`), whose rewrite sends every
-	 * other `Array<Dynamic>` access through the storage dispatch of `__array_get_any` / `__array_set_any`.
+	 * The shared map's value array is an array of shared references (`IrType.SharedRef`), never an `Array<Dynamic>`: on
+	 * HashLink, whose reference storage is uniform (`TargetProfile.uniformReferenceStorage`), every access and change of it is a
+	 * reference array's (`ArrayGet`, `ArraySet`, `__array_push_ref`, `__array_resize_ref`), even though the program has value
+	 * arrays (`Array<Point>`), whose rewrite sends every `Array<Dynamic>` access through the storage dispatch of the natives of
+	 * any storage (`__array_<operation>_any`). On Wasm, whose storage is typed by its element, they dispatch on the storage.
 	 */
 	static function readsSharedReferencesInPlace():Void {
-		var program = Frontend.compile(VALUE_ARRAY_AND_SHARED_MAP, "hl", compiler.ir.pipeline.TargetProfile.hashLink),
-			inPlace = 0,
-			functions = 0;
+		var hashLink = sharedMapAccesses(compiler.ir.pipeline.TargetProfile.hashLink);
+		if (hashLink.any.length > 0)
+			throw 'the shared HashMap calls ${hashLink.any.join(", ")} on HashLink';
+		for (expected in ["ArrayGet", "ArraySet", "__array_push_ref", "__array_resize_ref"])
+			if (hashLink.direct.indexOf(expected) < 0)
+				throw 'the shared HashMap has no $expected of its shared references on HashLink: ${hashLink.direct.join(", ")}';
+		var wasm = sharedMapAccesses(compiler.ir.pipeline.TargetProfile.wasm);
+		for (expected in ["__array_get_any", "__array_set_any", "__array_push_any"])
+			if (wasm.any.indexOf(expected) < 0)
+				throw 'the shared HashMap does not dispatch through $expected on Wasm: ${wasm.any.join(", ")}';
+		Sys.println('PASS: a shared HashMap accesses its values in place beside value arrays (${hashLink.direct.join(", ")})');
+	}
+
+	/**
+	 * The accesses of the shared `HashMap<String, SharedReference>` to its arrays of shared references, after `profile`'s target
+	 * lowering and the value-array rewrite: the reference array operations it makes (`direct`) and the natives of any storage it
+	 * calls (`any`), each once.
+	 */
+	static function sharedMapAccesses(profile:compiler.ir.pipeline.TargetProfile):{
+		direct:Array<String>,
+		any:Array<String>
+	} {
+		var program = Frontend.compile(VALUE_ARRAY_AND_SHARED_MAP, "hl", profile),
+			lowering = new compiler.ir.passes.target.IrTargetLowering(profile,
+				compiler.ir.model.IrProgramIndex.of(program), false),
+			direct:Array<String> = [],
+			any:Array<String> = [];
+		var reader = new compiler.ir.reuse.IrFactReader(lowering, null, null);
+		program.functions = [for (fn in program.functions) lowering.transform(fn, 0, reader)];
 		compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(program, 64,
 			compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget.HashLink);
+		function note(list:Array<String>, name:String):Void
+			if (list.indexOf(name) < 0)
+				list.push(name);
 		for (fn in program.functions) {
 			if (fn.name.indexOf("std.collections.HashMap") < 0 || fn.name.indexOf("runtime.SharedReference") < 0)
 				continue;
-			functions++;
 			var body = fn.encodedBody();
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					switch body.opcode(row) {
-						case compiler.ir.model.IrOpcode.ArrayGet | compiler.ir.model.IrOpcode.ArraySet
-							if (body.aux(row) & compiler.ir.model.IrBody.SHARED_REFERENCE_STORAGE != 0):
-							inPlace++;
-						case compiler.ir.model.IrOpcode.Call:
-							var name = body.symbol(row).name;
-							if (name == "__array_get_any" || name == "__array_set_any")
-								throw '${fn.name} reads its shared references through $name';
-						default:
-					}
-					row = body.nextRow(row);
+			for (row in body.rows()) {
+				var opcode = body.opcode(row);
+				if (opcode != compiler.ir.model.IrOpcode.ArrayGet && opcode != compiler.ir.model.IrOpcode.ArraySet
+					&& opcode != compiler.ir.model.IrOpcode.Call || body.operandCount(row) == 0)
+					continue;
+				var array = body.valueType(body.operand(row, 0));
+				if (opcode == compiler.ir.model.IrOpcode.Call) {
+					var name = body.symbol(row).name;
+					if (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_any")
+						&& (array.match(Array(SharedRef | Dyn))))
+						note(any, name);
+					else if (StringTools.startsWith(name, "__array_") && array.match(Array(SharedRef)))
+						note(direct, name);
+				} else {
+					var access = opcode == compiler.ir.model.IrOpcode.ArrayGet ? "ArrayGet" : "ArraySet";
+					if (array.match(Array(SharedRef)))
+						note(direct, access);
+					else if (array.match(Array(Dyn)))
+						note(any, access + " of an Array<Dynamic>");
 				}
 			}
 		}
-		if (functions == 0 || inPlace == 0)
-			throw 'expected in-place shared-reference accesses in the shared HashMap, found $inPlace in $functions functions';
-		Sys.println('PASS: a shared HashMap reads its values in place beside value arrays ($inPlace accesses)');
+		direct.sort(Reflect.compare);
+		any.sort(Reflect.compare);
+		return {direct: direct, any: any};
 	}
 
 	/** Fails unless the owner specializations of `owner` in `made` are exactly `expected`, by their policies and arguments. */

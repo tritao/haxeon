@@ -28,7 +28,9 @@ import compiler.ir.verify.IrVerifier;
  *
  * - arrays that record their element type (`nativeArrayChecks`): a read or write of an array of Dynamic or nullable elements,
  *   which may be a view of an array of another element type, goes through the natives of any storage (`__array_get_any`,
- *   `__array_set_any`, `__array_<operation>_any`), unless it stores into the function's own new array (`IrBody.OWN_STORAGE`); a
+ *   `__array_set_any`, `__array_<operation>_any`), unless it stores into the function's own new array (`IrBody.OWN_STORAGE`),
+ *   and so does one of an array of shared references (`IrType.SharedRef`) unless the target's reference storage is uniform
+ *   (`TargetProfile.uniformReferenceStorage`), where it stays a reference array's access; a
  *   cast of a Dynamic to an array of other elements checks them (`__array_check_cast`); an array of other references is
  *   allocated typed (`IrArrayFactory.NAME`);
  * - natives that join several strings and print a number without boxing it (`nativeStringFastPaths`): a concatenation of N
@@ -100,7 +102,7 @@ class IrTargetLowering extends IrFunctionPass {
 	function profileFlags():Int
 		return (profile.nativeArrayChecks ? 1 : 0) | (profile.nativeStringFastPaths ? 2 : 0)
 			| (profile.dynamicObjectLiterals ? 4 : 0) | (profile.headerlessValueClasses ? 8 : 0)
-			| (profile.kind == TargetKind.HashLink ? 16 : 0);
+			| (profile.kind == TargetKind.HashLink ? 16 : 0) | (profile.uniformReferenceStorage ? 32 : 0);
 
 	override public function rewrites():Null<Array<IrOpcode>>
 		return [IrOpcode.Call, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.SafeCast, IrOpcode.ToDyn];
@@ -195,10 +197,9 @@ class IrTargetLowering extends IrFunctionPass {
 				else
 					arrays && anyArrayNative(body, row) != null;
 			case IrOpcode.ArrayGet:
-				arrays && viewElement(body, body.operand(row, 0)) && !sharedInPlace(body, row);
+				arrays && viewElement(body, body.operand(row, 0));
 			case IrOpcode.ArraySet:
-				body.aux(row) == IrBody.OWN_STORAGE
-					|| arrays && viewElement(body, body.operand(row, 0)) && !sharedInPlace(body, row);
+				body.aux(row) == IrBody.OWN_STORAGE || arrays && viewElement(body, body.operand(row, 0));
 			case IrOpcode.SafeCast:
 				arrays && checksArrayCast(body, row)
 					|| profile.headerlessValueClasses && headerlessCastSource(body, row, reader) != NONE;
@@ -240,18 +241,17 @@ class IrTargetLowering extends IrFunctionPass {
 	}
 
 	/**
-	 * Whether the access `row` is to an array of shared references (`IrBody.SHARED_REFERENCE_STORAGE`) on HashLink, which reads
-	 * and writes its storage in place. The flag stays on the row for the value-array rewrite and the backends.
+	 * Whether `array` dispatches on its storage: an array of Dynamic or nullable elements, which may be a view of an array of
+	 * another element type, or one of shared references where reference storage is typed by its element.
 	 */
-	inline function sharedInPlace(body:IrBody, row:Int):Bool
-		return profile.kind == TargetKind.HashLink && body.aux(row) == IrBody.SHARED_REFERENCE_STORAGE;
+	function viewElement(body:IrBody, array:IrValueId):Bool {
+		var type = body.valueType(array);
+		return IrTypeTools.mayViewOtherStorage(type) || !profile.uniformReferenceStorage
+			&& type.match(Array(SharedRef));
+	}
 
-	/** Whether `array` is an array of Dynamic or nullable elements, which may be a view of an array of another element type. */
-	static inline function viewElement(body:IrBody, array:IrValueId):Bool
-		return IrTypeTools.mayViewOtherStorage(body.valueType(array));
-
-	/** The native of any storage the array native call `row` becomes, for a receiver that may be a view; else null. */
-	static function anyArrayNative(body:IrBody, row:Int):Null<String> {
+	/** The native of any storage the array native call `row` becomes, for a receiver that dispatches; else null. */
+	function anyArrayNative(body:IrBody, row:Int):Null<String> {
 		var name = body.symbol(row).name;
 		return StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_ref") && name != ARRAY_ALLOC_REF
 			&& body.operandCount(row) > 0 && viewElement(body, body.operand(row, 0))
@@ -456,8 +456,7 @@ private class IrTargetBodyLowering {
 
 	/** Makes `row` the cast of the Dynamic `value` to `type`, as a boundary cast does (`IrGenerator.abiBoundaryCast`). */
 	function castDynamic(block:Int, row:Int, value:IrValueId, type:IrType):Void {
-		var nullable = IrTypeTools.nullableElement(type);
-		if (nullable != null && nullable.match(Dyn)) {
+		if (type.match(SharedRef | Nullable(Dyn))) {
 			replace(block, row, IrOpcode.ToDyn, 0, [value]);
 			return;
 		}
@@ -470,7 +469,7 @@ private class IrTargetBodyLowering {
 	function lowerViewWrite(block:Int, row:Int):Void {
 		var value = body.operand(row, 2), where = body.position(row);
 		var boxed = switch body.valueType(value) {
-			case Dyn: value;
+			case Dyn, SharedRef: value;
 			case Void: emit(block, row, IrOpcode.ConstNull, Dyn, 0, [], where);
 			default: emit(block, row, IrOpcode.ToDyn, Dyn, 0, [value], where);
 		};
@@ -505,7 +504,7 @@ private class IrTargetBodyLowering {
 
 	/** An array native whose receiver may be a view: the native of any storage, which gives an array of Dynamic elements. */
 	function lowerAnyArrayNative(block:Int, row:Int):Void {
-		var name = IrTargetLowering.anyArrayNative(body, row);
+		var name = lowering.anyArrayNative(body, row);
 		if (name == null)
 			return;
 		switch body.valueType(body.output(row)) {

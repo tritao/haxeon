@@ -41,6 +41,7 @@ class IrArrayFactory {
 			case RawPtr: "ptr";
 			case ManagedBytes: "mbytes";
 			case Dyn: "dyn";
+			case SharedRef: "shared";
 			case TypeRef: "typeref";
 			case I8: "i8";
 			case U8: "u8";

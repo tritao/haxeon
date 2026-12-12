@@ -3,6 +3,7 @@ package compiler.ir.gen;
 import compiler.ir.model.IrInstructionBuilder.IrInstructions;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
+import compiler.semantic.GenericSpecializationPolicy;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.verify.IrVerifier;
@@ -521,11 +522,9 @@ class IrGenerator {
 	function abiBoundaryCast(builder:IrLocalsBuilder, value:IrValue, target:IrType):IrValue {
 		if (sameIrType(value.type, target))
 			return value;
-		if ((switch (target) {
-			case Dyn: true;
-			default: false;
-		}))
-			return builder.toDyn(value);
+		// A shared reference is a reference held as a Dynamic: any reference, or a Dynamic holding one, becomes one unchecked.
+		if (target.match(Dyn | SharedRef))
+			return builder.toDyn(value, target);
 		var nullableTarget = IrTypeTools.nullableElement(target);
 		if (nullableTarget != null) {
 			// A primitive boxes straight into its nullable type; any other dynamic value is cast, which converts a box of
@@ -756,6 +755,9 @@ class IrGenerator {
 			// The typer replaces every type variable before a body leaves it (Monomorphs).
 			case TMonomorph(cell): throw new InternalError('Internal error: the type of ${cell.origin} reached IR generation unresolved');
 			case TAbstract(declaration, _, _) if (isRawPointer(declaration)): RawPtr;
+			case TAbstract(declaration, _,
+				_) if (GenericSpecializationPolicy.isSharedReferenceDeclaration(declaration)):
+				SharedRef;
 			case TAbstract(_, _, representation): lowerType(representation);
 			case TInt: I32;
 			case TInt64: I64;
@@ -1135,13 +1137,11 @@ class IrGenerator {
 	inline function arrayElementType(array:IrValue)
 		return IrValueAndArrayLowering.arrayElementType(this, array);
 
-	inline function elementGet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, type:IrType,
-			references = false):IrValue
-		return IrValueAndArrayLowering.elementGet(this, builder, array, index, type, references);
+	inline function elementGet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, type:IrType):IrValue
+		return IrValueAndArrayLowering.elementGet(this, builder, array, index, type);
 
-	inline function elementSet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, value:IrValue,
-			references = false):Void
-		IrValueAndArrayLowering.elementSet(this, builder, array, index, value, references);
+	inline function elementSet(builder:IrLocalsBuilder, array:IrValue, index:IrValue, value:IrValue):Void
+		IrValueAndArrayLowering.elementSet(this, builder, array, index, value);
 
 	inline function lowerDynamicChangeEquality(left:IrValue, right:IrValue, builder:IrLocalsBuilder,
 			localTypes:IrLocalTypes):IrValue

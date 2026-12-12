@@ -772,22 +772,19 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		};
 	}
 
-	public function arrayGet(array:IrValue, index:IrValue, type:IrType, storageAux = 0):IrValue {
+	public function arrayGet(array:IrValue, index:IrValue, type:IrType):IrValue {
 		var out = temporary(type);
-		writable().binary(IrOpcode.ArrayGet, out, array, index, here(),
-			storageAux != 0 && IrTypeTools.mayViewOtherStorage(array.type) ? storageAux : 0);
+		writable().binary(IrOpcode.ArrayGet, out, array, index, here(), 0);
 		return out;
 	}
 
 	/**
 	 * Stores `value` at `index`; `ownStorage` for an array the function has just made, which the row records where an array
-	 * of its type may be a view of other storage (`IrBody.OWN_STORAGE`), or `storageAux` for `IrBody.SHARED_REFERENCE_STORAGE`.
+	 * of its type may be a view of other storage (`IrBody.OWN_STORAGE`).
 	 */
-	public function arraySet(array:IrValue, index:IrValue, value:IrValue, ownStorage = false, storageAux = 0):Void {
-		var aux = ownStorage ? IrBody.OWN_STORAGE : storageAux;
+	public function arraySet(array:IrValue, index:IrValue, value:IrValue, ownStorage = false):Void
 		writable().store(IrOpcode.ArraySet, [array, index, value],
-			aux != 0 && IrTypeTools.mayViewOtherStorage(array.type) ? aux : 0, here());
-	}
+			ownStorage && IrTypeTools.mayViewOtherStorage(array.type) ? IrBody.OWN_STORAGE : 0, here());
 
 	public function arraySize(array:IrValue):IrValue {
 		var out = temporary(I32);

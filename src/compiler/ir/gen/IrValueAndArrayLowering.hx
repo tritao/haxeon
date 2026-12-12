@@ -783,22 +783,15 @@ class IrValueAndArrayLowering {
 	/**
 	 * Reads one element. A read of an array of Dynamic (or nullable) elements, which may be a view of an array of another
 	 * element type, dispatches on its storage where the target's arrays record their element type (`IrTargetLowering`).
-	 * With `references`, the array's elements are a `@:generic` class's shared references (`GenericSpecializationPolicy.SHARED_REFERENCE`),
-	 * whose storage holds a reference in every element whatever its element type: HashLink reads one in place (`IrBody.SHARED_REFERENCE_STORAGE`).
 	 */
 	static inline function elementGet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
-			type:IrType, references = false):IrValue
-		return builder.arrayGet(array, index, type,
-			references ? compiler.ir.model.IrBody.SHARED_REFERENCE_STORAGE : 0);
+			type:IrType):IrValue
+		return builder.arrayGet(array, index, type);
 
-	/**
-	 * Writes one element; a target converts a write through an Array<Dynamic> view to its storage's element type (`IrTargetLowering`).
-	 * With `references`, as `elementGet` says, HashLink writes in place.
-	 */
+	/** Writes one element; a target converts a write through an Array<Dynamic> view to its storage's element type (`IrTargetLowering`). */
 	static inline function elementSet(gen:IrGenerator, builder:IrLocalsBuilder, array:IrValue, index:IrValue,
-			value:IrValue, references = false):Void
-		builder.arraySet(array, index, value, false,
-			references ? compiler.ir.model.IrBody.SHARED_REFERENCE_STORAGE : 0);
+			value:IrValue):Void
+		builder.arraySet(array, index, value);
 
 	static function isNullableScalar(type:IrType):Bool
 		return switch type {
@@ -927,7 +920,7 @@ class IrValueAndArrayLowering {
 
 	static function usesArraySearchEquality(gen:IrGenerator, element:CompilerType):Bool {
 		var type = gen.lowerType(element);
-		return type.match(Dyn) || isNullableScalar(type) || arrayValueElement(gen, type)
+		return type.match(Dyn | SharedRef) || isNullableScalar(type) || arrayValueElement(gen, type)
 			|| IrSwitchLowering.isEnumType(gen, element);
 	}
 
@@ -970,7 +963,8 @@ class IrValueAndArrayLowering {
 			equal = switch valueType {
 				case Nullable(_) if (isNullableScalar(valueType)): lowerNullableScalarEquality(gen, value, needleValue,
 					builder, localTypes);
-				case Dyn: builder.call("__dynamic_equal", [value, needleValue], Bool);
+				// A shared reference may be a String, which compares by its text.
+				case Dyn, SharedRef: builder.call("__dynamic_equal", [value, needleValue], Bool);
 				default:
 					builder.call(IrSwitchLowering.isEnumType(gen, element)
 						? compiler.types.typing.enums.EnumEqualityGenerator.equalsName(element)
@@ -1013,7 +1007,7 @@ class IrValueAndArrayLowering {
 			builder.arraySize(builder.load(arrayLocal, array.type))), inBounds, missing);
 		builder.select(inBounds);
 		var valueType = gen.lowerType(element);
-		if (valueType.match(Dyn) || isNullableScalar(valueType)) {
+		if (valueType.match(Dyn | SharedRef) || isNullableScalar(valueType)) {
 			// Keep the storage representation and uninitialized value-array slots intact.
 			builder.call("__array_remove_at_any", [builder.load(arrayLocal, array.type), builder.load(foundLocal, I32)],
 				Void);

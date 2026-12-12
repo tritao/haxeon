@@ -68,7 +68,7 @@ class CHeaderEmitter {
 			case Bytes: "vbyte *";
 			case RawPtr: "void *";
 			case ManagedBytes: "void *";
-			case Dyn: "vdynamic *";
+			case Dyn, SharedRef: "vdynamic *";
 			case TypeRef: "hl_type *";
 			case Array(_): "varray *";
 			case Function(_, _): "vclosure *";
@@ -86,7 +86,7 @@ class CHeaderEmitter {
 			case Bytes: "_BYTES";
 			case RawPtr: "_BYTES";
 			case ManagedBytes: "_ABSTRACT(realtime_bytes)";
-			case Dyn: "_DYN";
+			case Dyn, SharedRef: "_DYN";
 			case TypeRef: "_TYPE";
 			case Array(element): '_ARR(${hlType(element)})';
 			case Function(arguments, result): '_FUN(${hlType(result)}, ${hlArguments(arguments)})';
@@ -111,7 +111,7 @@ class CHeaderEmitter {
 			case Bytes: "Bytes";
 			case RawPtr: "RawPtr";
 			case ManagedBytes: "std.bytes.Bytes";
-			case Dyn, Nullable(_): "Dynamic";
+			case Dyn, SharedRef, Nullable(_): "Dynamic";
 			case TypeRef: "Type";
 			case Array(element): 'Array<${typeName(element)}>';
 			case Iterator(element): 'Iterator<${typeName(element)}>';

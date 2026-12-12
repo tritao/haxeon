@@ -415,7 +415,7 @@ class WasmGcTypePlan {
 			case Abstract(name) if (mapTypes.exists(name)): Ref(nullableType(mapType(name)));
 			// Abstracts and virtual interfaces retain Haxe's existing dispatch metadata and begin as opaque anyrefs; an interface or
 			// structure value is its object, held as any value is.
-			case Dyn, Nullable(_), Abstract(_), Virtual(_), Structure(_): Ref({nullable: true, heap: Any});
+			case Dyn, SharedRef, Nullable(_), Abstract(_), Virtual(_), Structure(_): Ref({nullable: true, heap: Any});
 			// An integer storage type's value is held in its compute type; only array storage keeps its width.
 			case I8, U8, I16, U16, U32: I32;
 			case U64: I64;
@@ -475,7 +475,7 @@ class WasmGcTypePlan {
 			case ManagedBytes: "M";
 			// A structure is any object, held as a dynamic value is: arrays and signatures of structures share Dyn's types, so a
 			// Dynamic retyped to a structure (or an array of one shape to another's) keeps a storage its reader accepts.
-			case Dyn, Nullable(_), Structure(_): "D";
+			case Dyn, SharedRef, Nullable(_), Structure(_): "D";
 			case TypeRef: "T";
 			case Array(element): "A" + segment(typeKey(element));
 			case Enum(name): "E" + segment(name);

@@ -387,6 +387,7 @@ class HlSectionManifest {
 			case RawPtr: d.int(13);
 			case ManagedBytes: d.int(14);
 			case Dyn: d.int(15);
+			case SharedRef: d.int(27);
 			case Nullable(element):
 				d.int(16);
 				digestType(d, element);

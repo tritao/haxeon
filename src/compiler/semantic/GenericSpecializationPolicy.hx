@@ -116,6 +116,10 @@ class GenericSpecializationPolicy {
 	 */
 	public static final SHARED_REFERENCE:CompilerType = TAbstract(SHARED_REFERENCE_ID, [], TDynamic);
 
+	/** Whether `declaration` is `SHARED_REFERENCE`'s, which IR generation lowers to `IrType.SharedRef`. */
+	public static inline function isSharedReferenceDeclaration(declaration:DeclarationId):Bool
+		return declaration == SHARED_REFERENCE_ID;
+
 	/** Whether `type` is `SHARED_REFERENCE`, or a nullable of it. */
 	public static function isSharedReferenceType(type:CompilerType):Bool
 		return switch type {

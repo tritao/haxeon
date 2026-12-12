@@ -10,7 +10,7 @@ import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.backend.wasm.lower.IrNullableErasure;
+import compiler.backend.wasm.lower.IrDynamicErasure;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.pipeline.IrStage;
 import compiler.ir.pipeline.IrStage.IrStageList;
@@ -41,9 +41,9 @@ class WasmBackend implements Backend {
 		new IrStage("strip-instrumentation", stripInstrumentation)
 	]);
 
-	/** After the lane shapes are recorded: Wasm boxes every nullable, and dynamic calls get their adapters. */
+	/** After the lane shapes are recorded: Wasm boxes every nullable and holds a shared reference as any Dynamic, and dynamic calls get their adapters. */
 	public static final erased:IrStageList = new IrStageList("wasm-erased", [
-		new IrStage("nullable-erasure", nullableErasure),
+		new IrStage("dynamic-erasure", dynamicErasure),
 		new IrStage("dynamic-calls", dynamicCalls)
 	]);
 
@@ -84,8 +84,8 @@ class WasmBackend implements Backend {
 	static function stripInstrumentation(program:IrProgram, context:IrPipelineContext):IrProgram
 		return compiler.ir.tools.IrInstrumentation.strip(program);
 
-	static function nullableErasure(program:IrProgram, context:IrPipelineContext):IrProgram
-		return IrNullableErasure.run(program);
+	static function dynamicErasure(program:IrProgram, context:IrPipelineContext):IrProgram
+		return IrDynamicErasure.run(program);
 
 	static function dynamicCalls(program:IrProgram, context:IrPipelineContext):IrProgram
 		return WasmDynamicCalls.run(program);
@@ -111,7 +111,7 @@ class WasmBackend implements Backend {
 			decision: Patch,
 			changed: [for (fn in program.functions) fn.name],
 			state: {
-				abi: compiler.abi.RuntimeAbi.describe(IrNullableErasure.run(program)),
+				abi: compiler.abi.RuntimeAbi.describe(IrDynamicErasure.run(program)),
 				target: options.target,
 				runtimeTypeIds: compiled.runtimeTypeIds
 			}
@@ -130,7 +130,7 @@ class WasmBackend implements Backend {
 			case [HashLink, HashLink] | [Wasm32, Wasm32] | [Wasm64, Wasm64] | [WasmGc, WasmGc]:
 			default: throw new InternalError("Wasm patch cannot change the runtime target");
 		}
-		var abi = compiler.abi.RuntimeAbi.describe(IrNullableErasure.run(program)),
+		var abi = compiler.abi.RuntimeAbi.describe(IrDynamicErasure.run(program)),
 			decision = compiler.abi.PatchPlanner.plan(previous.abi, abi);
 		switch decision {
 			case Patch:

@@ -54,8 +54,7 @@ class IrVerifier {
 	 * place (`IrTargetLowering.isTargetName`: typed array allocation, the runtime's concatenations of several strings and
 	 * its unboxed number texts, `$hl:` and `$wasm` helpers) and nothing of the value array's storage, which the value array
 	 * rewrite chooses (`IrValueArrayElementRewrite.isValueArrayName`); an `ArraySet`'s auxiliary field says only whether it
-	 * stores into its function's own new array, on an array that may be a view of other storage (`IrBody.OWN_STORAGE`), or
-	 * into an array of a `@:generic` class's shared references (`IrBody.SHARED_REFERENCE_STORAGE`).
+	 * stores into its function's own new array, on an array that may be a view of other storage (`IrBody.OWN_STORAGE`).
 	 */
 	public static function verifyTargetFree(fn:IrFunction):Void {
 		var body = fn.encodedBody();
@@ -67,7 +66,7 @@ class IrVerifier {
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only a target makes');
 					if (IrValueArrayElementRewrite.isValueArrayName(name))
 						throw new InternalError('IR verification failed for ${fn.name}: generated IR names "$name", which only the value array rewrite makes');
-				case IrOpcode.ArraySet if (body.aux(row) != 0 && body.aux(row) != IrBody.SHARED_REFERENCE_STORAGE
+				case IrOpcode.ArraySet if (body.aux(row) != 0
 					&& (body.aux(row) != IrBody.OWN_STORAGE
 					|| !IrTypeTools.mayViewOtherStorage(body.valueType(body.operand(row, 0))))):
 					throw new InternalError('IR verification failed for ${fn.name}: an array store has auxiliary field ${body.aux(row)}');
@@ -1162,9 +1161,12 @@ class IrVerifier {
 				expect(body, out, TypeRef);
 			case IrOpcode.ToDyn:
 				var valueType = body.valueType(body.operand(row, 0)), nullable = nullableOf(outType);
-				// Boxing a primitive may keep it on record as a nullable of its own type.
-				if (!sameType(outType, Dyn) && !(nullable != null && sameType(nullable, valueType)))
-					throw new InternalError('IR dynamic conversion must produce Dyn or the nullable of its input');
+				// Boxing a primitive may keep it on record as a nullable of its own type; a shared reference is never a box.
+				if (outType.match(SharedRef)) {
+					if (!isReference(valueType) || valueType.match(Nullable(_)))
+						throw new InternalError('IR shared reference conversion of $valueType, which is not a reference');
+				} else if (!sameType(outType, Dyn) && !(nullable != null && sameType(nullable, valueType)))
+					throw new InternalError('IR dynamic conversion must produce Dyn, a shared reference or the nullable of its input');
 			case IrOpcode.IntToFloat:
 				if (!sameType(body.valueType(body.operand(row, 0)), I32) || !sameType(outType, F64))
 					throw new InternalError("IR Int-to-Float conversion requires I32 input and F64 output");
@@ -1309,7 +1311,7 @@ class IrVerifier {
 						default: null;
 					},
 						reference = switch source {
-					case Obj(_) | Virtual(_) | Structure(_) | Dyn: true;
+					case Obj(_) | Virtual(_) | Structure(_) | Dyn | SharedRef: true;
 					default: false;
 				};
 				if (!reference || target == null || target.isValue)
@@ -1397,7 +1399,7 @@ class IrVerifier {
 					throw new InternalError('Unknown or mismatched structure field "$shape.$fieldName": accessed as $accessed, declared ${field == null ? "missing" : Std.string(field.type)}');
 			case IrOpcode.ArrayGet:
 				var aux = body.aux(row);
-				if (aux & ~(IrBoundsCheckElimination.UNCHECKED_AUX | IrBody.SHARED_REFERENCE_STORAGE) != 0)
+				if (aux & ~IrBoundsCheckElimination.UNCHECKED_AUX != 0)
 					throw new InternalError('IR array read has invalid aux flags $aux');
 				expect(body, body.operand(row, 1), I32);
 				switch body.valueType(body.operand(row, 0)) {
@@ -1408,7 +1410,7 @@ class IrVerifier {
 				}
 			case IrOpcode.ArraySet:
 				var aux = body.aux(row);
-				if (aux & ~(IrBoundsCheckElimination.UNCHECKED_AUX | IrBody.SHARED_REFERENCE_STORAGE) != 0)
+				if (aux & ~IrBoundsCheckElimination.UNCHECKED_AUX != 0)
 					throw new InternalError('IR array write has invalid aux flags $aux');
 				expect(body, body.operand(row, 1), I32);
 				switch body.valueType(body.operand(row, 0)) {
@@ -1546,7 +1548,8 @@ class IrVerifier {
 					case Obj(name): var object = objects.get(name);
 						object != null && !object.isValue;
 					// Managed references retain identity at erased boundaries; the operation never creates a box.
-					case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, Array(_), Iterator(_), Abstract(_): true;
+					case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_),
+						Abstract(_): true;
 					case Nullable(inner): isIdentityReference(inner, objects);
 					default: false;
 				};
@@ -1825,8 +1828,8 @@ class IrVerifier {
 
 	static function isReference(type:IrType):Bool
 		return switch type {
-			case Bytes, RawPtr, ManagedBytes, Dyn, Nullable(_), Obj(_), Enum(_), Abstract(_), Virtual(_), Structure(_),
-				Array(_), Iterator(_), Function(_, _): true;
+			case Bytes, RawPtr, ManagedBytes, Dyn, SharedRef, Nullable(_), Obj(_), Enum(_), Abstract(_), Virtual(_),
+				Structure(_), Array(_), Iterator(_), Function(_, _): true;
 			default: false;
 		};
 
@@ -1834,7 +1837,7 @@ class IrVerifier {
 		return switch type {
 			case Obj(name): var object = objects.get(name);
 				object != null && !object.isValue;
-			case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, Array(_), Iterator(_): true;
+			case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_): true;
 			case Nullable(inner): isIdentityReference(inner, objects);
 			default: false;
 		};
@@ -1855,9 +1858,13 @@ class IrVerifier {
 			default: false;
 		};
 
+	/**
+	 * Whether a call of the native `name` may define its result at `actual` rather than the declared `expected`: an array
+	 * native of references (or of any storage) gives an element or an array at the receiver's own reference type.
+	 */
 	static function trustedNativeResult(name:String, actual:IrType, expected:IrType):Bool
 		return (StringTools.startsWith(name, "__array_")
-			&& StringTools.endsWith(name, "_ref")
+			&& (StringTools.endsWith(name, "_ref") || StringTools.endsWith(name, "_any"))
 			|| StringTools.startsWith(name, "__map_")
 			&& (name.indexOf("_ref_values") >= 0 || name.indexOf("_ref_get") >= 0))
 			&& abiCompatible(actual, expected);

@@ -366,10 +366,8 @@ class IrBodyEdges {
 						add(STATIC_CLOSURE, body.symbol(row).name, null);
 					case IrOpcode.InstanceClosure:
 						add(INSTANCE_CLOSURE, body.symbol(row).name, null);
-					case IrOpcode.IteratorNext if ((switch (body.valueType(output)) {
-						case Dyn: true;
-						default: false;
-					})): add(DYNAMIC_ITERATION, "", null);
+					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef)):
+						add(DYNAMIC_ITERATION, "", null);
 					// A structure access reads any other object by name, and a split field through its helper.
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
 						IrStructureAccess.eachRequiredHelper(body, row, name -> add(CALL, name, null));
@@ -589,11 +587,9 @@ class IrReachabilityWalk {
 						pending.push(target);
 					case IrOpcode.InstanceClosure:
 						pending.push(body.symbol(row).name);
-					// Dynamic iterators read through the Array<Dynamic> element reader.
-					case IrOpcode.IteratorNext if ((switch (body.valueType(output)) {
-						case Dyn: true;
-						default: false;
-					})): used.set("__array_get_any", true);
+					// Dynamic iterators read through the Array<Dynamic> element reader, as Wasm reads shared references.
+					case IrOpcode.IteratorNext if (body.valueType(output).match(Dyn | SharedRef)):
+						used.set("__array_get_any", true);
 					case IrOpcode.StructureGet, IrOpcode.StructureSet:
 						IrStructureAccess.eachRequiredHelper(body, row, name -> {
 							used.set(name, true);
@@ -730,7 +726,7 @@ class IrReachabilityWalk {
 				case IrOpcode.Call, IrOpcode.StaticClosure:
 					into.set(body.symbol(row).name, true);
 				// Dynamic iterators read through the Array<Dynamic> element reader.
-				case IrOpcode.IteratorNext if (body.valueType(body.output(row)).match(Dyn)):
+				case IrOpcode.IteratorNext if (body.valueType(body.output(row)).match(Dyn | SharedRef)):
 					into.set("__array_get_any", true);
 				case IrOpcode.StructureGet, IrOpcode.StructureSet:
 					IrStructureAccess.eachRequiredHelper(body, row, name -> into.set(name, true));
