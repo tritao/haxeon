@@ -198,10 +198,11 @@ class ComboBox<T> implements View {
 				? AccessibilityAction.Collapse : AccessibilityAction.Expand);
 			toggleSemantics.states |= AccessibilityState.HasPopup;
 			if (isOpen) toggleSemantics.states |= AccessibilityState.Expanded;
-			var toggleStyle = new LayoutStyle();
-			toggleStyle.width = LayoutAxis.fixed(24);
-			toggleStyle.height = LayoutAxis.grow();
-			toggleStyle.childAlignX = LayoutAlignmentX.Center;
+			var toggleStyle = new LayoutStyle {
+				width = LayoutAxis.fixed(24),
+				height = LayoutAxis.grow(),
+				childAlignX = LayoutAlignmentX.Center
+			};
 			var toggle = new Button("", toggleStyle, () -> {
 				if (openState.value == true) close();
 				else {
@@ -350,10 +351,11 @@ class ComboBox<T> implements View {
 
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(tokens.controlWidth);
-		result.height = LayoutAxis.fixed(tokens.controlHeight);
-		result.clipHorizontal = true;
+		var result = new LayoutStyle {
+			width = LayoutAxis.fixed(tokens.controlWidth),
+			height = LayoutAxis.fixed(tokens.controlHeight),
+			clipHorizontal = true
+		};
 		return result;
 	}
 

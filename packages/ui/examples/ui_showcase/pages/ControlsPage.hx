@@ -132,10 +132,11 @@ class ControlsPage {
 	}
 
 	static function iconButtonSample():IconButton {
-		var buttonStyle = new LayoutStyle();
-		buttonStyle.width = LayoutAxis.fixed(40.0);
-		buttonStyle.height = LayoutAxis.fixed(40.0);
-		buttonStyle.padding = new Insets(10.0, 10.0, 10.0, 10.0);
+		var buttonStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(40.0),
+			height = LayoutAxis.fixed(40.0),
+			padding = new Insets(10.0, 10.0, 10.0, 10.0)
+		};
 		return new IconButton("search-action", IconName.Search, "Search", () -> {}, buttonStyle);
 	}
 
@@ -143,14 +144,15 @@ class ControlsPage {
 		"Search", "labeled-search-action", () -> {}, false, true, IconName.Search);
 
 	static function spinnerSample(explorer:UiExplorer, key:String, label:String, kind:SpinnerKind):Column {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(82.0);
-		style.padding = new Insets(8.0, 8.0, 8.0, 8.0);
-		style.childGap = 6.0;
-		style.background = explorer.state.lightTheme ? UiExplorer.color(0.91, 0.94, 0.98) : UiExplorer.color(0.07,
-			0.10,
-			0.16);
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(82.0),
+			padding = new Insets(8.0, 8.0, 8.0, 8.0),
+			childGap = 6.0,
+			background = explorer.state.lightTheme ? UiExplorer.color(0.91, 0.94, 0.98) : UiExplorer.color(0.07,
+				0.10,
+				0.16)
+		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
 		var spinner = new Spinner(key + "-spinner", label, null, kind, null, 1.0,

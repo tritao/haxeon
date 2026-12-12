@@ -81,10 +81,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 	static function json(value:Dynamic):Null<JsonValue> return value is JsonValue ? value : null;
 	function validRoot(value:JsonValue):Bool return record ? value.asObject() != null : value.asList() != null;
 	static function style():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fit();
-		result.childGap = 4;
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 4};
 		return result;
 	}
 	public function build(key:String,
@@ -315,10 +312,11 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 							icon:haxeon.ui.icons.IconName,
 							@:escaping edit:Array<JsonValue>->Void,
 							available:Bool):Void {
-						var buttonStyle = new LayoutStyle();
-						buttonStyle.width = LayoutAxis.fixed(28);
-						buttonStyle.height = LayoutAxis.fixed(28);
-						buttonStyle.padding = new haxeon.ui.Insets(4, 4, 4, 4);
+						var buttonStyle = new LayoutStyle {
+							width = LayoutAxis.fixed(28),
+							height = LayoutAxis.fixed(28),
+							padding = new haxeon.ui.Insets(4, 4, 4, 4)
+						};
 						var button = new Button("",
 							buttonStyle,
 							() -> editList(path, edit),

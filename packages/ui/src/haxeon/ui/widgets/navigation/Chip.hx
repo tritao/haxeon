@@ -103,12 +103,13 @@ class Chip implements View {
 				node.add(context.withScope(new Key("trailing"),
 					() -> new Icon("chevron", IconName.ChevronDown, 14.0, foreground).build(context)));
 			case Clear(onClear):
-				var clearStyle = new LayoutStyle();
-				clearStyle.width = LayoutAxis.fixed(24.0);
-				clearStyle.height = LayoutAxis.fixed(24.0);
-				clearStyle.childAlignX = LayoutAlignmentX.Center;
-				clearStyle.childAlignY = LayoutAlignmentY.Center;
-				clearStyle.childDistribution = LayoutDistribution.Center;
+				var clearStyle = new LayoutStyle {
+					width = LayoutAxis.fixed(24.0),
+					height = LayoutAxis.fixed(24.0),
+					childAlignX = LayoutAlignmentX.Center,
+					childAlignY = LayoutAlignmentY.Center,
+					childDistribution = LayoutDistribution.Center
+				};
 				var clear = context.withScope(new Key("clear"), () -> {
 					var clearNode = NavUi.box(context, context.rootId("chip-clear"), "chip-clear", "clear", clearStyle,
 						["chip-clear"]);

@@ -135,20 +135,21 @@ class SettingsCatalog {
 		var existing = descriptors.get(definition.path);
 		if (existing != null)
 			return existing;
-		var options = new PropertyDescriptorOptions();
-		options.category = categoryOf(definition);
-		options.recordHistory = false;
-		options.description = definition.tooltip;
-		options.restartRequired = definition.restartRequired;
-		options.modified = () -> !store.isDefault(definition.path);
-		options.reset = () -> store.reset(definition.path);
-		options.minimum = definition.minimum;
-		options.maximum = definition.maximum;
-		options.step = definition.step;
-		options.unit = definition.unit;
-		options.defaultValue = definition.defaultValue;
-		options.options = definition.options;
-		options.validator = (_, value) -> definition.validate(value);
+		var options = new PropertyDescriptorOptions {
+			category = categoryOf(definition),
+			recordHistory = false,
+			description = definition.tooltip,
+			restartRequired = definition.restartRequired,
+			modified = () -> !store.isDefault(definition.path),
+			reset = () -> store.reset(definition.path),
+			minimum = definition.minimum,
+			maximum = definition.maximum,
+			step = definition.step,
+			unit = definition.unit,
+			defaultValue = definition.defaultValue,
+			options = definition.options,
+			validator = (_, value) -> definition.validate(value)
+		};
 		var target = store;
 		var path = definition.path;
 		var created = new PropertyDescriptor(path, definition.label,

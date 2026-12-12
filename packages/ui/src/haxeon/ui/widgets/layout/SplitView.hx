@@ -145,9 +145,10 @@ class SplitView implements View {
 					var dividerStyle = divider.layout.style;
 					dividerStyle.background = Color.rgba(0, 0, 0, 0);
 					divider.layout.style = dividerStyle;
-					var lineStyle = new LayoutStyle();
-					lineStyle.width = horizontal ? LayoutAxis.fixed(dividerExtent) : LayoutAxis.stretch();
-					lineStyle.height = horizontal ? LayoutAxis.stretch() : LayoutAxis.fixed(dividerExtent);
+					var lineStyle = new LayoutStyle {
+						width = horizontal ? LayoutAxis.fixed(dividerExtent) : LayoutAxis.stretch(),
+						height = horizontal ? LayoutAxis.stretch() : LayoutAxis.fixed(dividerExtent)
+					};
 					var line = context.createNode(context.rootId("divider-visual"), LayoutVisualKind.Custom, lineStyle);
 					line.hitTestSelf = false;
 					line.cachePolicy = haxeon.ui.core.RenderNode.CachePolicy.None;
@@ -176,10 +177,11 @@ class SplitView implements View {
 					});
 					divider.add(line);
 				} else if (dividerVisualExtent < dividerExtent) {
-					var visualStyle = new LayoutStyle();
-					visualStyle.width = horizontal ? LayoutAxis.fixed(dividerVisualExtent) : LayoutAxis.grow();
-					visualStyle.height = horizontal ? LayoutAxis.grow() : LayoutAxis.fixed(dividerVisualExtent);
-					visualStyle.background = divider.layout.style.background;
+					var visualStyle = new LayoutStyle {
+						width = horizontal ? LayoutAxis.fixed(dividerVisualExtent) : LayoutAxis.grow(),
+						height = horizontal ? LayoutAxis.grow() : LayoutAxis.fixed(dividerVisualExtent),
+						background = divider.layout.style.background
+					};
 					var dividerStyle = divider.layout.style;
 					dividerStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
 					dividerStyle.childAlignX = LayoutAlignmentX.Center;
@@ -197,20 +199,22 @@ class SplitView implements View {
 				divider.focusable = true;
 				divider.cursor = horizontal ? CursorShape.HorizontalResize : CursorShape.VerticalResize;
 				var sideName = resizableSide == SplitSide.Leading ? "Leading" : "Trailing";
-				var dividerSemantics = new Semantics(AccessibilityRole.Separator, '$sideName pane divider');
-				dividerSemantics.actions = AccessibilityAction.Increment | AccessibilityAction.Decrement;
-				dividerSemantics.numericValue = bounded(pane.extent.value);
-				dividerSemantics.numericMinimum = minimumExtent;
-				dividerSemantics.numericMaximum = maximumExtent;
+				var dividerSemantics = new Semantics(AccessibilityRole.Separator, '$sideName pane divider') {
+					actions = AccessibilityAction.Increment | AccessibilityAction.Decrement,
+					numericValue = bounded(pane.extent.value),
+					numericMinimum = minimumExtent,
+					numericMaximum = maximumExtent
+				};
 				divider.semantics = dividerSemantics;
 				var dragState:State<SplitDragState> = context.state(divider.id, new SplitDragState());
 				installDividerHandlers(divider, horizontal, dragState, pane);
 				if (dividerHairline) {
 					// A zero-sized flow anchor marks the shared pane edge. Only the
 					// absolute hit target overlaps the panes; no resize gutter is reserved.
-					var anchorStyle = new LayoutStyle();
-					anchorStyle.width = horizontal ? LayoutAxis.percent(0) : LayoutAxis.grow();
-					anchorStyle.height = horizontal ? LayoutAxis.grow() : LayoutAxis.percent(0);
+					var anchorStyle = new LayoutStyle {
+						width = horizontal ? LayoutAxis.percent(0) : LayoutAxis.grow(),
+						height = horizontal ? LayoutAxis.grow() : LayoutAxis.percent(0)
+					};
 					var anchor = context.createNode(context.rootId("divider-anchor"), LayoutVisualKind.Box,
 						anchorStyle);
 					anchor.hitTestSelf = false;
@@ -321,11 +325,12 @@ class SplitView implements View {
 
 	/** Keep nested floating content in its pane's layer, below the resize chrome. */
 	function paneContent(context:BuildContext, key:String, content:ViewRoot):RenderNode {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-		style.clipToParent = true;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute,
+			clipToParent = true
+		};
 		var root = context.createNode(context.rootId(key), LayoutVisualKind.Box, style);
 		root.hitTestSelf = false;
 		root.add(content);
@@ -366,9 +371,7 @@ class SplitView implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.grow();
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 
@@ -388,10 +391,9 @@ private class SplitDragState {
 	public var startPointer:Float;
 	public var startExtent:Float;
 
-	public function new() {
-		dragging = false;
-		startPointer = 0.0;
-		startExtent = 0.0;
+	public function new() {dragging = false;
+	startPointer = 0.0;
+	startExtent = 0.0;
 	}
 }
 

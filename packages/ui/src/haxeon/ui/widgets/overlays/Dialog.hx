@@ -53,11 +53,12 @@ class Dialog implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
-			var rootStyle = new LayoutStyle();
-			rootStyle.width = LayoutAxis.grow();
-			rootStyle.height = LayoutAxis.grow();
-			rootStyle.positioning = LayoutPositioning.Absolute;
-			rootStyle.overlay = true;
+			var rootStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				overlay = true
+			};
 			var rootId = context.rootId("dialog");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
 				new StyleIdentity("dialog", key.rawValue, key.rawValue, null, ["dialog"]), rootStyle);
@@ -68,10 +69,11 @@ class Dialog implements View {
 			if (hasDismissHandler) semantics.actions |= AccessibilityAction.Dismiss;
 			root.semantics = semantics;
 
-			var backdropStyle = new LayoutStyle();
-			backdropStyle.width = LayoutAxis.grow();
-			backdropStyle.height = LayoutAxis.grow();
-			backdropStyle.positioning = LayoutPositioning.Absolute;
+			var backdropStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute
+			};
 			var backdropId = context.id("backdrop");
 			var backdrop = context.styled(backdropId, LayoutVisualKind.Box,
 				new StyleIdentity("dialog-backdrop", "backdrop", "backdrop", null, ["dialog"]), backdropStyle);
@@ -81,14 +83,15 @@ class Dialog implements View {
 			});
 			root.add(backdrop);
 
-			var centerStyle = new LayoutStyle();
-			centerStyle.width = LayoutAxis.grow();
-			centerStyle.height = LayoutAxis.grow();
-			centerStyle.positioning = LayoutPositioning.Absolute;
-			centerStyle.zIndex = 1;
-			centerStyle.childAlignX = LayoutAlignmentX.Center;
-			centerStyle.childAlignY = LayoutAlignmentY.Center;
-			centerStyle.childDistribution = LayoutDistribution.Center;
+			var centerStyle = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 1,
+				childAlignX = LayoutAlignmentX.Center,
+				childAlignY = LayoutAlignmentY.Center,
+				childDistribution = LayoutDistribution.Center
+			};
 			var centerId = context.id("dialog-center");
 			var center = context.styled(centerId, LayoutVisualKind.Box,
 				new StyleIdentity("dialog-center", "center", "center", null, ["dialog"]), centerStyle);

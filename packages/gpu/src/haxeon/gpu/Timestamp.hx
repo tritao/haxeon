@@ -37,9 +37,7 @@ class Timestamp implements Disposable {
 		if (label == null)
 			throw BindingError.invalidArgument("Timestamp.beginNamed", "GPU timestamp label must not be null");
 		renderer.ensureFrame();
-		var desc = new nkgpu_timestamp_desc();
-		desc.struct_size = nkgpu_timestamp_desc.byteSize();
-		desc.label = label;
+		var desc = new nkgpu_timestamp_desc {struct_size = nkgpu_timestamp_desc.byteSize(), label = label};
 		var made = NativeKitGpu.nkgpu_timestamp_begin_desc(renderer.nativeHandle(), desc);
 		GpuResult.check(made.status, "timestamp.beginNamed");
 		return new Timestamp(renderer, made.out_timestamp);

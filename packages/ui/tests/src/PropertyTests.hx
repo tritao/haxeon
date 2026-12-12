@@ -22,12 +22,10 @@ class PropertyTests {
 		var writes = 0;
 		var submissions = 0;
 		var ticket = new PropertyPendingEdit();
-		var options = new PropertyDescriptorOptions();
-		options.minimum = 0;
-		options.maximum = 10;
-		options.commit = (_, next, _) -> {
+		var options = new PropertyDescriptorOptions {minimum = 0, maximum = 10, commit = (_, next, _) -> {
 			submissions++;
 			return Pending(ticket);
+		}
 		};
 		var descriptor = new PropertyDescriptor("size", "Size", PropertyType.Int,
 			() -> PropertyValue.Int(value), (_, _) -> {

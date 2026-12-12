@@ -60,23 +60,24 @@ class TextInputState {
 
 	/** Creates ABI storage for the duration of a platform call. */
 	public function nativeValue():NativeTextInputState {
-		var value = new NativeTextInputState();
-		value.struct_size = NativeTextInputState.byteSize();
-		value.text = text;
-		value.text_start = textStart;
-		value.document_length = documentLength;
-		value.selection_start = selectionStart;
-		value.selection_end = selectionEnd;
-		value.composition_start = compositionStart == null
-			? NativeKitConstants.NK_TEXT_POSITION_NONE : compositionStart;
-		value.composition_end = compositionEnd == null ? NativeKitConstants.NK_TEXT_POSITION_NONE : compositionEnd;
-		value.input_type = inputType;
-		value.flags = flags;
-		value.action = action;
-		value.cursor_x = cursorX;
-		value.cursor_y = cursorY;
-		value.cursor_width = cursorWidth;
-		value.cursor_height = cursorHeight;
+		var value = new NativeTextInputState {
+			struct_size = NativeTextInputState.byteSize(),
+			text = text,
+			text_start = textStart,
+			document_length = documentLength,
+			selection_start = selectionStart,
+			selection_end = selectionEnd,
+			composition_start = compositionStart == null
+				? NativeKitConstants.NK_TEXT_POSITION_NONE : compositionStart,
+			composition_end = compositionEnd == null ? NativeKitConstants.NK_TEXT_POSITION_NONE : compositionEnd,
+			input_type = inputType,
+			flags = flags,
+			action = action,
+			cursor_x = cursorX,
+			cursor_y = cursorY,
+			cursor_width = cursorWidth,
+			cursor_height = cursorHeight
+		};
 		return value;
 	}
 }

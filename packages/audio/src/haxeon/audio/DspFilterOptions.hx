@@ -33,11 +33,12 @@ class DspFilterOptions {
 
 	@:allow(haxeon.audio.DspPatchBuilder)
 	private function nativeValue():NativeDspFilterOptions {
-		var result = new NativeDspFilterOptions();
-		result.struct_size = NativeDspFilterOptions.byteSize();
-		result.type = type;
-		result.cutoff_hz = cutoffHz;
-		result.resonance = resonance;
+		var result = new NativeDspFilterOptions {
+			struct_size = NativeDspFilterOptions.byteSize(),
+			type = type,
+			cutoff_hz = cutoffHz,
+			resonance = resonance
+		};
 		return result;
 	}
 }

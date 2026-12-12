@@ -108,9 +108,10 @@ internal class AccessibilityBridge implements Disposable {
 	static function batchOf(sent:Array<AccessibilitySnapshotNode>, removed:Array<Int>, focus:Int,
 			coordinateScale:Float):AccessibilityUpdateBatch {
 		var nodes = [for (item in sent) toNativeNode(item, coordinateScale)];
-		var update = new AccessibilityUpdate();
-		update.struct_size = AccessibilityUpdate.byteSize();
-		update.flags = AccessibilityUpdateFlags.Focus;
+		var update = new AccessibilityUpdate {
+			struct_size = AccessibilityUpdate.byteSize(),
+			flags = AccessibilityUpdateFlags.Focus
+		};
 		update.set_nodes(nodes);
 		update.node_count = nodes.length;
 		var removedBytes = haxe.io.Bytes.alloc(removed.length * 4);
@@ -147,38 +148,39 @@ internal class AccessibilityBridge implements Disposable {
 	}
 
 	static function toNativeNode(item:AccessibilitySnapshotNode, coordinateScale:Float = 1.0):AccessibilityNode {
-		var node = new AccessibilityNode();
-		node.struct_size = AccessibilityNode.byteSize();
-		node.id = item.id;
-		node.parent_id = item.parentId;
-		node.child_index = item.childIndex;
-		node.role = item.role;
-		node.states = item.states;
-		node.actions = item.actions;
-		node.flags = cast item.flags;
-		node.x = item.bounds.x * coordinateScale;
-		node.y = item.bounds.y * coordinateScale;
-		node.width = item.bounds.width * coordinateScale;
-		node.height = item.bounds.height * coordinateScale;
-		node.label = item.label;
-		node.value = item.value;
-		node.numeric_value = item.numericValue;
-		node.numeric_minimum = item.numericMinimum;
-		node.numeric_maximum = item.numericMaximum;
-		node.text_start = item.textStart;
-		node.document_length = item.documentLength;
-		node.selection_start = item.selectionStart;
-		node.selection_end = item.selectionEnd;
-		node.set_size = item.setSize;
-		node.position_in_set = item.positionInSet;
-		node.row_count = item.rowCount;
-		node.column_count = item.columnCount;
-		node.row_index = item.rowIndex;
-		node.column_index = item.columnIndex;
-		node.row_span = item.rowSpan;
-		node.column_span = item.columnSpan;
-		node.hierarchy_level = item.hierarchyLevel;
-		node.orientation = item.orientation;
+		var node = new AccessibilityNode {
+			struct_size = AccessibilityNode.byteSize(),
+			id = item.id,
+			parent_id = item.parentId,
+			child_index = item.childIndex,
+			role = item.role,
+			states = item.states,
+			actions = item.actions,
+			flags = cast item.flags,
+			x = item.bounds.x * coordinateScale,
+			y = item.bounds.y * coordinateScale,
+			width = item.bounds.width * coordinateScale,
+			height = item.bounds.height * coordinateScale,
+			label = item.label,
+			value = item.value,
+			numeric_value = item.numericValue,
+			numeric_minimum = item.numericMinimum,
+			numeric_maximum = item.numericMaximum,
+			text_start = item.textStart,
+			document_length = item.documentLength,
+			selection_start = item.selectionStart,
+			selection_end = item.selectionEnd,
+			set_size = item.setSize,
+			position_in_set = item.positionInSet,
+			row_count = item.rowCount,
+			column_count = item.columnCount,
+			row_index = item.rowIndex,
+			column_index = item.columnIndex,
+			row_span = item.rowSpan,
+			column_span = item.columnSpan,
+			hierarchy_level = item.hierarchyLevel,
+			orientation = item.orientation
+		};
 		return node;
 	}
 

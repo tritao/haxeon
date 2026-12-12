@@ -33,13 +33,14 @@ class WindowOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeWindowOptions {
-		var value = new NativeWindowOptions();
-		value.struct_size = NativeWindowOptions.byteSize();
-		value.width = width;
-		value.height = height;
-		value.title = title;
-		value.flags = flags;
-		value.kind = kind;
+		var value = new NativeWindowOptions {
+			struct_size = NativeWindowOptions.byteSize(),
+			width = width,
+			height = height,
+			title = title,
+			flags = flags,
+			kind = kind
+		};
 		if (owner != null) value.owner = owner.nativeHandle();
 		return value;
 	}

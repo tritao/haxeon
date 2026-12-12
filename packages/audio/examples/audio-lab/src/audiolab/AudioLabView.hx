@@ -41,12 +41,13 @@ class AudioLabView implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var rootStyle = new LayoutStyle();
-		rootStyle.width = LayoutAxis.grow();
-		rootStyle.height = LayoutAxis.grow();
-		rootStyle.padding = new Insets(22.0, 18.0, 22.0, 18.0);
-		rootStyle.childGap = 14.0;
-		rootStyle.background = background;
+		var rootStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = new Insets(22.0, 18.0, 22.0, 18.0),
+			childGap = 14.0,
+			background = background
+		};
 
 		var content:View = switch (screen) {
 			case "tracker":
@@ -117,12 +118,13 @@ class AudioLabView implements View {
 			}, selected: lab.preset == selected);
 			presetButtons.push(new KeyedView(AudioLabPreset.label(selected), button));
 		}
-		var presetsStyle = new LayoutStyle();
-		presetsStyle.width = LayoutAxis.grow();
-		presetsStyle.height = LayoutAxis.fit();
-		presetsStyle.wrapMode = LayoutWrapMode.Wrap;
-		presetsStyle.rowGap = 6.0;
-		presetsStyle.columnGap = 6.0;
+		var presetsStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			wrapMode = LayoutWrapMode.Wrap,
+			rowGap = 6.0,
+			columnGap = 6.0
+		};
 		var presetPanel = new Column("preset-panel",
 			[
 				new KeyedView("preset-title", label("PATCH BROWSER")),
@@ -219,10 +221,7 @@ class AudioLabView implements View {
 				scrollStyle(),
 				ScrollAxis.Vertical);
 		}
-		var bodyStyle = new LayoutStyle();
-		bodyStyle.width = LayoutAxis.grow();
-		bodyStyle.height = LayoutAxis.grow();
-		bodyStyle.childGap = 14.0;
+		var bodyStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), childGap = 14.0};
 		var controlsStyle = scrollStyle();
 		controlsStyle.width = LayoutAxis.fixed(400.0);
 		var screenStyle = fitColumnStyle();
@@ -244,10 +243,7 @@ class AudioLabView implements View {
 	}
 
 	function scrollStyle():LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.clipVertical = true;
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), clipVertical = true};
 		return style;
 	}
 
@@ -269,19 +265,18 @@ class AudioLabView implements View {
 			button.classes.push(isBlackKey(note) ? "black-key" : "white-key");
 			keys.push(new KeyedView("key-" + note, button));
 		}
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fit();
-		style.wrapMode = LayoutWrapMode.Wrap;
-		style.rowGap = 4.0;
-		style.childGap = 4.0;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			wrapMode = LayoutWrapMode.Wrap,
+			rowGap = 4.0,
+			childGap = 4.0
+		};
 		return new Row("piano-row", keys, style);
 	}
 
 	function buildScope():CanvasView {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(190.0);
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(190.0)};
 		return new CanvasView("oscilloscope", (canvas:Canvas, geometry) -> {
 			canvas.fillRoundedRect(new Rect(0.0, 0.0, geometry.width, geometry.height),
 				8.0,
@@ -300,9 +295,7 @@ class AudioLabView implements View {
 	}
 
 	function buildMeter():CanvasView {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(30.0);
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(30.0)};
 		return new CanvasView("level-meter", (canvas:Canvas, geometry) -> {
 			canvas.fillRoundedRect(new Rect(0.0, 0.0, geometry.width, geometry.height),
 				5.0,
@@ -342,14 +335,8 @@ class AudioLabView implements View {
 			}
 			rows.push(new KeyedView("row-" + row, new Row("tracker-row-" + row, cells, rowStyle)));
 		}
-		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.grow();
-		contentStyle.height = LayoutAxis.fit();
-		contentStyle.childGap = 3.0;
-		var scrollStyle = new LayoutStyle();
-		scrollStyle.width = LayoutAxis.grow();
-		scrollStyle.height = LayoutAxis.grow();
-		scrollStyle.clipVertical = true;
+		var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 3.0};
+		var scrollStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), clipVertical = true};
 		var toolbarStyle = rowStyle(38.0);
 		toolbarStyle.height = LayoutAxis.fit();
 		toolbarStyle.childGap = 14.0;
@@ -446,12 +433,13 @@ class AudioLabView implements View {
 	function caption(value:String):Text return new Text(value, null, muted, null, TextRole.Caption);
 
 	function panelStyle(?width:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = width == null ? LayoutAxis.grow() : LayoutAxis.fixed(width);
-		style.height = LayoutAxis.fit();
-		style.padding = new Insets(16.0, 16.0, 16.0, 16.0);
-		style.childGap = 10.0;
-		style.background = panel;
+		var style = new LayoutStyle {
+			width = width == null ? LayoutAxis.grow() : LayoutAxis.fixed(width),
+			height = LayoutAxis.fit(),
+			padding = new Insets(16.0, 16.0, 16.0, 16.0),
+			childGap = 10.0,
+			background = panel
+		};
 		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 10.0;
 		return style;
 	}
@@ -463,24 +451,17 @@ class AudioLabView implements View {
 	}
 
 	function fitColumnStyle():LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fit();
-		style.childGap = 6.0;
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 6.0};
 		return style;
 	}
 
 	function rowStyle(height:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(height);
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
 		return style;
 	}
 
 	function fixedStyle(width:Float, height:Float):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(width);
-		style.height = LayoutAxis.fixed(height);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(width), height = LayoutAxis.fixed(height)};
 		return style;
 	}
 

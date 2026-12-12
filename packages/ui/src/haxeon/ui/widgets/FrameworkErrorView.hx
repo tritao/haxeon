@@ -25,16 +25,15 @@ class FrameworkErrorView implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var rootStyle = new LayoutStyle();
-		rootStyle.width = LayoutAxis.grow();
-		rootStyle.height = LayoutAxis.grow();
-		rootStyle.padding = new Insets(36.0, 36.0, 36.0, 36.0);
-		rootStyle.childGap = 14.0;
-		rootStyle.background = Color.rgba(0.12, 0.018, 0.025, 1.0);
+		var rootStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = new Insets(36.0, 36.0, 36.0, 36.0),
+			childGap = 14.0,
+			background = Color.rgba(0.12, 0.018, 0.025, 1.0)
+		};
 
-		var messageStyle = new LayoutStyle();
-		messageStyle.width = LayoutAxis.grow();
-		messageStyle.height = LayoutAxis.fit();
+		var messageStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit()};
 
 		return new Column("framework-error", [
 			new KeyedView("title", new Text("HAXEON UI ERROR", null,

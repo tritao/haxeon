@@ -65,14 +65,15 @@ class DspModulationRoute {
 
 	@:allow(haxeon.audio.DspPatchBuilder)
 	private function nativeValue():NativeDspModulationRouteOptions {
-		var result = new NativeDspModulationRouteOptions();
-		result.struct_size = NativeDspModulationRouteOptions.byteSize();
-		result.source = source;
-		result.destination = destination;
-		result.polarity = polarity;
-		result.amount = amount;
-		result.oscillator_index = oscillatorIndex;
-		result.source_oscillator_index = sourceOscillatorIndex;
+		var result = new NativeDspModulationRouteOptions {
+			struct_size = NativeDspModulationRouteOptions.byteSize(),
+			source = source,
+			destination = destination,
+			polarity = polarity,
+			amount = amount,
+			oscillator_index = oscillatorIndex,
+			source_oscillator_index = sourceOscillatorIndex
+		};
 		return result;
 	}
 }

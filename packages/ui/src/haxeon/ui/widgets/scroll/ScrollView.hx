@@ -380,9 +380,7 @@ class ScrollView implements View {
 			"scrollbar",
 			name
 		]));
-		var thumbStyle = new LayoutStyle();
-		thumbStyle.positioning = LayoutPositioning.Absolute;
-		thumbStyle.zIndex = 5;
+		var thumbStyle = new LayoutStyle {positioning = LayoutPositioning.Absolute, zIndex = 5};
 		var thumbId = context.id(name + "-scrollbar-thumb");
 		var thumb = context.createNode(thumbId, LayoutVisualKind.Box, thumbStyle);
 		thumb.layout.placer = new ScrollbarPlacer(controller, vertical, true, ScrollbarHitWidth, ScrollbarInset);
@@ -393,9 +391,10 @@ class ScrollView implements View {
 			name
 		]));
 		var semantics = new Semantics(AccessibilityRole.Slider,
-			vertical ? "Vertical scroll position" : "Horizontal scroll position");
-		semantics.actions = AccessibilityAction.Increment | AccessibilityAction.Decrement;
-		semantics.numericMinimum = 0.0;
+			vertical ? "Vertical scroll position" : "Horizontal scroll position") {
+				actions = AccessibilityAction.Increment | AccessibilityAction.Decrement,
+				numericMinimum = 0.0
+			};
 		// The position and its range follow the offset and metrics layout settles.
 		semantics.setRangeSource(new ScrollbarRange(controller, vertical));
 		semantics.orientation = vertical ? AccessibilityOrientation.Vertical : AccessibilityOrientation.Horizontal;

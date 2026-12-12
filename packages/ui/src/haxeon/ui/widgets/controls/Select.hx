@@ -263,9 +263,10 @@ class Select<T> implements View {
 	function isEnabledIndex(index:Int):Bool return index >= 0 && index < options.length && options[index].enabled;
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(tokens.controlWidth);
-		result.height = LayoutAxis.fixed(tokens.controlHeight);
+		var result = new LayoutStyle {
+			width = LayoutAxis.fixed(tokens.controlWidth),
+			height = LayoutAxis.fixed(tokens.controlHeight)
+		};
 		return result;
 	}
 

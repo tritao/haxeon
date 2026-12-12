@@ -23,12 +23,13 @@ class DspEnvelopeOptions {
 	@:allow(haxeon.audio.DspPatchBuilder)
 	@:allow(haxeon.audio.SampleInstrument)
 	private function nativeValue():NativeDspEnvelopeOptions {
-		var result = new NativeDspEnvelopeOptions();
-		result.struct_size = NativeDspEnvelopeOptions.byteSize();
-		result.attack_seconds = attackSeconds;
-		result.decay_seconds = decaySeconds;
-		result.sustain_level = sustainLevel;
-		result.release_seconds = releaseSeconds;
+		var result = new NativeDspEnvelopeOptions {
+			struct_size = NativeDspEnvelopeOptions.byteSize(),
+			attack_seconds = attackSeconds,
+			decay_seconds = decaySeconds,
+			sustain_level = sustainLevel,
+			release_seconds = releaseSeconds
+		};
 		return result;
 	}
 }

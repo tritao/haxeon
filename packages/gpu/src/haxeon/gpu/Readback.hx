@@ -34,15 +34,16 @@ class Readback implements Disposable {
 			throw BindingError.invalidArgument("Readback.begin", "GPU readback region is invalid");
 		var renderer = image.rendererOwner();
 		renderer.ensureResourceOperation();
-		var desc = new nkgpu_image_readback_desc();
-		desc.struct_size = nkgpu_image_readback_desc.byteSize();
-		desc.image = image.nativeHandle();
-		desc.mip_level = mipLevel;
-		desc.layer = layer;
-		desc.x = x;
-		desc.y = y;
-		desc.width = width;
-		desc.height = height;
+		var desc = new nkgpu_image_readback_desc {
+			struct_size = nkgpu_image_readback_desc.byteSize(),
+			image = image.nativeHandle(),
+			mip_level = mipLevel,
+			layer = layer,
+			x = x,
+			y = y,
+			width = width,
+			height = height
+		};
 		var made = NativeKitGpu.nkgpu_readback_begin_image(renderer.nativeHandle(), desc);
 		GpuResult.check(made.status, "readback.begin");
 		return new Readback(renderer, made.out_readback);
@@ -54,11 +55,12 @@ class Readback implements Disposable {
 			throw BindingError.invalidArgument("Readback.beginBuffer", "GPU buffer readback range is invalid");
 		var renderer = buffer.rendererOwner();
 		renderer.ensureResourceOperation();
-		var desc = new nkgpu_buffer_readback_desc();
-		desc.struct_size = nkgpu_buffer_readback_desc.byteSize();
-		desc.buffer = buffer.nativeHandle();
-		desc.offset = offset;
-		desc.size = size;
+		var desc = new nkgpu_buffer_readback_desc {
+			struct_size = nkgpu_buffer_readback_desc.byteSize(),
+			buffer = buffer.nativeHandle(),
+			offset = offset,
+			size = size
+		};
 		var made = NativeKitGpu.nkgpu_readback_begin_buffer(renderer.nativeHandle(), desc);
 		GpuResult.check(made.status, "readback.beginBuffer");
 		return new Readback(renderer, made.out_readback);

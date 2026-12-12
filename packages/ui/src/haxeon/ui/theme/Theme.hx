@@ -74,22 +74,23 @@ class Theme {
 	public static function dark():Theme return palette(false);
 
 	static function palette(light:Bool):Theme {
-		var tokens = new ThemeTokens();
-		tokens.accent = light ? rgba(0.12, 0.37, 0.72) : rgba(0.25, 0.61, 0.89);
-		tokens.accentHover = light ? rgba(0.16, 0.38, 0.69) : rgba(0.22, 0.48, 0.82);
-		tokens.accentPressed = light ? rgba(0.11, 0.29, 0.54) : rgba(0.13, 0.34, 0.67);
-		tokens.textPrimary = light ? rgba(0.10, 0.14, 0.21) : rgba(0.91, 0.94, 0.98);
-		tokens.textSecondary = light ? rgba(0.32, 0.38, 0.47) : rgba(0.62, 0.68, 0.77);
-		tokens.textDisabled = light ? rgba(0.38, 0.42, 0.49) : rgba(0.53, 0.55, 0.59);
-		tokens.textOnAccent = rgba(1.0, 1.0, 1.0);
-		tokens.surface = light ? rgba(0.98, 0.98, 1.0) : rgba(0.14, 0.16, 0.20);
-		tokens.surfaceRaised = light ? rgba(0.87, 0.90, 0.95) : rgba(0.075, 0.10, 0.16);
-		tokens.surfaceSunken = light ? rgba(0.93, 0.95, 0.98) : rgba(0.12, 0.15, 0.20);
-		tokens.surfaceHover = light ? rgba(0.79, 0.85, 0.94) : rgba(0.12, 0.18, 0.28);
-		tokens.border = light ? rgba(0.67, 0.72, 0.80) : rgba(0.32, 0.38, 0.48);
-		tokens.borderStrong = light ? rgba(0.78, 0.81, 0.86) : rgba(0.45, 0.50, 0.58);
-		tokens.focusRing = light ? rgba(0.22, 0.43, 0.73) : rgba(0.27, 0.52, 0.91);
-		tokens.selection = light ? rgba(0.82, 0.89, 0.98) : rgba(0.16, 0.29, 0.50);
+		var tokens = new ThemeTokens {
+			accent = light ? rgba(0.12, 0.37, 0.72) : rgba(0.25, 0.61, 0.89),
+			accentHover = light ? rgba(0.16, 0.38, 0.69) : rgba(0.22, 0.48, 0.82),
+			accentPressed = light ? rgba(0.11, 0.29, 0.54) : rgba(0.13, 0.34, 0.67),
+			textPrimary = light ? rgba(0.10, 0.14, 0.21) : rgba(0.91, 0.94, 0.98),
+			textSecondary = light ? rgba(0.32, 0.38, 0.47) : rgba(0.62, 0.68, 0.77),
+			textDisabled = light ? rgba(0.38, 0.42, 0.49) : rgba(0.53, 0.55, 0.59),
+			textOnAccent = rgba(1.0, 1.0, 1.0),
+			surface = light ? rgba(0.98, 0.98, 1.0) : rgba(0.14, 0.16, 0.20),
+			surfaceRaised = light ? rgba(0.87, 0.90, 0.95) : rgba(0.075, 0.10, 0.16),
+			surfaceSunken = light ? rgba(0.93, 0.95, 0.98) : rgba(0.12, 0.15, 0.20),
+			surfaceHover = light ? rgba(0.79, 0.85, 0.94) : rgba(0.12, 0.18, 0.28),
+			border = light ? rgba(0.67, 0.72, 0.80) : rgba(0.32, 0.38, 0.48),
+			borderStrong = light ? rgba(0.78, 0.81, 0.86) : rgba(0.45, 0.50, 0.58),
+			focusRing = light ? rgba(0.22, 0.43, 0.73) : rgba(0.27, 0.52, 0.91),
+			selection = light ? rgba(0.82, 0.89, 0.98) : rgba(0.16, 0.29, 0.50)
+		};
 		tokens.info = tokens.accent;
 		tokens.success = light ? rgba(0.09, 0.47, 0.29) : rgba(0.35, 0.85, 0.69);
 		tokens.warning = light ? rgba(0.68, 0.34, 0.03) : rgba(0.96, 0.58, 0.31);

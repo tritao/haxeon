@@ -25,12 +25,13 @@ import inspector.WidgetDocsRegistry;
 /** Inspector drawer: selected render node, state, semantics, and ancestry. */
 class InspectorPanel {
 	public static function build(explorer:UiExplorer):Column {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.padding = new Insets(12.0, 12.0, 12.0, 12.0);
-		style.childGap = 8.0;
-		style.background = explorer.paletteSidebar();
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = new Insets(12.0, 12.0, 12.0, 12.0),
+			childGap = 8.0,
+			background = explorer.paletteSidebar()
+		};
 		var children:Array<KeyedView> = [
 			explorer.keyed("title", titleRow(explorer)),
 			explorer.keyed("subtitle", explorer.caption("Hover to preview · click to pin")),
@@ -56,10 +57,7 @@ class InspectorPanel {
 				explorer.keyed("style", tabButton(explorer, "Style", "style"))
 			],
 			explorer.rowStyle(6.0))));
-		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.grow();
-		contentStyle.height = LayoutAxis.grow();
-		contentStyle.clipVertical = true;
+		var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), clipVertical = true};
 		var body = new ScrollView("inspector-content-scroll", new InspectorContent(explorer), contentStyle,
 			ScrollAxis.Vertical);
 		children.push(explorer.keyed("content", body));
@@ -97,9 +95,7 @@ class InspectorPanel {
 
 	/** The drawer's buttons are shorter than the explorer's, to fit its narrow column. */
 	static function compactButtonStyle():LayoutStyle {
-		var style = new LayoutStyle();
-		style.height = LayoutAxis.fixed(30.0);
-		style.padding = new Insets(7.0, 5.0, 7.0, 5.0);
+		var style = new LayoutStyle {height = LayoutAxis.fixed(30.0), padding = new Insets(7.0, 5.0, 7.0, 5.0)};
 		return style;
 	}
 

@@ -117,9 +117,7 @@ class VirtualScrollTests {
 		var fonts = FontCollection.create();
 		fonts.addDefaultFonts();
 		function viewport(height:LayoutAxis):LayoutStyle {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(240);
-			style.height = height;
+			var style = new LayoutStyle {width = LayoutAxis.fixed(240), height = height};
 			return style;
 		}
 		var treeController = new ScrollController();

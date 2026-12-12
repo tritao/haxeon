@@ -1589,9 +1589,7 @@ class FrameworkSmoke {
 			|| areaGeometry.height < 100.0 || !context.focusWidget(areaRoot.id)) return 62;
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (areaChanged != "line\n") return 63;
-		var alignStyle = new LayoutStyle();
-		alignStyle.width = LayoutAxis.fixed(160.0);
-		alignStyle.height = LayoutAxis.fixed(80.0);
+		var alignStyle = new LayoutStyle {width = LayoutAxis.fixed(160.0), height = LayoutAxis.fixed(80.0)};
 		var alignRoot = context.submit(new Align("align-smoke", new Text("Centered"), LayoutAlignmentX.Center,
 			LayoutAlignmentY.Center, alignStyle),
 			new LayoutFrame(256.0, 192.0));
@@ -1602,9 +1600,7 @@ class FrameworkSmoke {
 			- alignChildGeometry.width) * 0.5 + 0.1 || alignChildGeometry.y < alignParentGeometry.y
 			+ (alignParentGeometry.height - alignChildGeometry.height) * 0.5 - 0.1 || alignChildGeometry.y
 			> alignParentGeometry.y + (alignParentGeometry.height - alignChildGeometry.height) * 0.5 + 0.1) return 51;
-		var paddingStyle = new LayoutStyle();
-		paddingStyle.width = LayoutAxis.fixed(100.0);
-		paddingStyle.height = LayoutAxis.fixed(60.0);
+		var paddingStyle = new LayoutStyle {width = LayoutAxis.fixed(100.0), height = LayoutAxis.fixed(60.0)};
 		var paddingRoot = context.submit(new Padding("padding-smoke", new Text("Inset"),
 			new Insets(7.0, 9.0, 11.0, 13.0), paddingStyle),
 			new LayoutFrame(256.0, 192.0));
@@ -1612,9 +1608,7 @@ class FrameworkSmoke {
 		var paddingChildGeometry:ResolvedLayoutItem = cast paddingRoot.children[0].resolved;
 		if (paddingChildGeometry.x != paddingParentGeometry.x + 7.0
 			|| paddingChildGeometry.y != paddingParentGeometry.y + 9.0) return 52;
-		var spacerRowStyle = new LayoutStyle();
-		spacerRowStyle.width = LayoutAxis.fixed(200.0);
-		spacerRowStyle.height = LayoutAxis.fixed(36.0);
+		var spacerRowStyle = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(36.0)};
 		var spacerRow = new Row("spacer-row",
 			[
 				new KeyedView("left", new Text("L")),
@@ -1655,9 +1649,7 @@ class FrameworkSmoke {
 		context.key(UiEventKind.KeyDown, UiKey.Space);
 		if (!checkbox.checked
 			|| !checkboxChanged || !checkboxSemantics.states.contains(AccessibilityState.Checked)) return 55;
-		var narrowButtonStyle = new LayoutStyle();
-		narrowButtonStyle.width = LayoutAxis.fixed(88.0);
-		narrowButtonStyle.height = LayoutAxis.fixed(38.0);
+		var narrowButtonStyle = new LayoutStyle {width = LayoutAxis.fixed(88.0), height = LayoutAxis.fixed(38.0)};
 		var defaultButton = new Button("Selected", narrowButtonStyle);
 		if (defaultButton.variant != ButtonVariant.Secondary || new CommandButton("default-command",
 			"missing-command").variant != ButtonVariant.Secondary) return 303;
@@ -1831,9 +1823,7 @@ class FrameworkSmoke {
 			|| shapeSemantics.label != "Filled shape" || shapeRoot.cachePolicy != CachePolicy.Raster) return 242;
 		shapePath.dispose();
 		shapePaint.dispose();
-		var responsiveCanvasStyle = new LayoutStyle();
-		responsiveCanvasStyle.width = LayoutAxis.stretch();
-		responsiveCanvasStyle.height = LayoutAxis.fixed(48.0);
+		var responsiveCanvasStyle = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.fixed(48.0)};
 		var responsiveCanvas = new CanvasView("responsive-canvas", (canvas, geometry) -> {
 			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height),
 				Color.rgba(0.2, 0.4, 0.8, 1.0));
@@ -1883,9 +1873,7 @@ class FrameworkSmoke {
 			}
 		});
 		function makeView(buttonEnabled:Bool = true):Column {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(256.0);
-			style.height = LayoutAxis.fixed(192.0);
+			var style = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(192.0)};
 			var button = new Button("Increment", onClick: () -> {
 				clicks++;
 			}, enabled: buttonEnabled);
@@ -2227,9 +2215,7 @@ class FrameworkSmoke {
 		var sameTargetHandlers = 0;
 		var immediateTargetHandlers = 0;
 		var parentHandlers = 0;
-		var eventStyle = new LayoutStyle();
-		eventStyle.width = LayoutAxis.fixed(256.0);
-		eventStyle.height = LayoutAxis.fixed(192.0);
+		var eventStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(192.0)};
 		var eventRootView = new Column("event-semantics",
 			[
 				new KeyedView("stop", new Button("Stop propagation")),
@@ -2276,16 +2262,12 @@ class FrameworkSmoke {
 		if (clicks != 5 || context.accessibilityAction(buttonNode.id.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)) return 11;
 
-		var longContentStyle = new LayoutStyle();
-		longContentStyle.width = LayoutAxis.fixed(256.0);
-		longContentStyle.height = LayoutAxis.fixed(400.0);
+		var longContentStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(400.0)};
 		// One scroll position across the descriptions below, each the scroll view with its viewport's height: changing the
 		// height is building it again, as a rebuild does.
 		var scrollController = new ScrollController();
 		function scrollViewWithHeight(height:LayoutAxis):ScrollView {
-			var viewportStyle = new LayoutStyle();
-			viewportStyle.width = LayoutAxis.fixed(256.0);
-			viewportStyle.height = height;
+			var viewportStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = height};
 			return new ScrollView(
 				"demo-scroll",
 				new Column("long-content", [new KeyedView("message", new Button("Scrollable content"))],
@@ -2298,9 +2280,7 @@ class FrameworkSmoke {
 			);
 		}
 		var scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
-		var viewportStyle = new LayoutStyle();
-		viewportStyle.width = LayoutAxis.fixed(256.0);
-		viewportStyle.height = LayoutAxis.fixed(80.0);
+		var viewportStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(80.0)};
 		var scrollFrame = new LayoutFrame(256.0, 80.0);
 		var scrollRoot = context.submit(scrollView, scrollFrame);
 		var contentGeometry:ResolvedLayoutItem = cast scrollRoot.children[0].resolved;
@@ -2369,12 +2349,8 @@ class FrameworkSmoke {
 		if (!context.focusWidget(scrollRoot.id)) return 244;
 		context.key(UiEventKind.KeyDown, UiKey.Home);
 		if (scrollView.controller.offsetY != 0.0) return 245;
-		var shortViewportStyle = new LayoutStyle();
-		shortViewportStyle.width = LayoutAxis.fixed(256.0);
-		shortViewportStyle.height = LayoutAxis.fixed(300.0);
-		var shortContentStyle = new LayoutStyle();
-		shortContentStyle.width = LayoutAxis.fixed(256.0);
-		shortContentStyle.height = LayoutAxis.fixed(100.0);
+		var shortViewportStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(300.0)};
+		var shortContentStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(100.0)};
 		var shortController = new ScrollController();
 		function shortScrollWithHeight(height:LayoutAxis):ScrollView {
 			var style = shortViewportStyle;
@@ -2425,9 +2401,7 @@ class FrameworkSmoke {
 			|| policyFixed.last != 428
 			|| policyVariable.first != 0 || policyVariable.last != 4) return 253;
 		var gridController = new ScrollController();
-		var gridStyle = new LayoutStyle();
-		gridStyle.width = LayoutAxis.fixed(240.0);
-		gridStyle.height = LayoutAxis.fixed(160.0);
+		var gridStyle = new LayoutStyle {width = LayoutAxis.fixed(240.0), height = LayoutAxis.fixed(160.0)};
 		var builtCells:Array<String> = [];
 		var virtualGrid = new VirtualGrid("grid-smoke", 1000, 100, 24.0, 80.0, (row, column) -> {
 			builtCells.push('$row:$column');
@@ -2447,9 +2421,7 @@ class FrameworkSmoke {
 			new TableColumn("name", "Name", 100.0),
 			new TableColumn("state", "State", 80.0)
 		];
-		var tableStyle = new LayoutStyle();
-		tableStyle.width = LayoutAxis.fixed(240.0);
-		tableStyle.height = LayoutAxis.fixed(184.0);
+		var tableStyle = new LayoutStyle {width = LayoutAxis.fixed(240.0), height = LayoutAxis.fixed(184.0)};
 		var tableBuiltCells:Array<String> = [];
 		var tableSelection = -1;
 		var tableCellSelection = -1;
@@ -2505,9 +2477,7 @@ class FrameworkSmoke {
 		if (resizedHeader == null || resizedHeader.width != 80.0 || table.controller.maxScrollX != 20.0) return 259;
 		var builtRows:Array<Int> = [];
 		var listController = new ScrollController();
-		var virtualStyle = new LayoutStyle();
-		virtualStyle.width = LayoutAxis.fixed(256.0);
-		virtualStyle.height = LayoutAxis.fixed(80.0);
+		var virtualStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(80.0)};
 		var virtualList = new VirtualList("virtual-smoke", 100, 20.0, index -> {
 			builtRows.push(index);
 			return new Text('Row $index');
@@ -2538,9 +2508,7 @@ class FrameworkSmoke {
 			|| virtualList.materializedLast != 31 || scrolledVirtualRowId == 0
 			|| scrolledVirtualRowId == firstVirtualRowId) return 68;
 		var largeListController = new ScrollController();
-		var largeVirtualStyle = new LayoutStyle();
-		largeVirtualStyle.width = LayoutAxis.fixed(256.0);
-		largeVirtualStyle.height = LayoutAxis.fixed(350.0);
+		var largeVirtualStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(350.0)};
 		var largeBuiltRows:Array<Int> = [];
 		var largeVirtualList = new VirtualList("large-virtual-smoke", 100000, 32.0, index -> {
 			largeBuiltRows.push(index);
@@ -2558,9 +2526,7 @@ class FrameworkSmoke {
 		var modelSelection = -1;
 		var model = new SmokeListModel(100000, modelBuiltRows);
 		var modelController = new ScrollController();
-		var modelStyle = new LayoutStyle();
-		modelStyle.width = LayoutAxis.fixed(256.0);
-		modelStyle.height = LayoutAxis.fixed(120.0);
+		var modelStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(120.0)};
 		var modelList = new ListView("model-list-smoke", model, modelStyle, modelController, 120.0, -1,
 			index -> {
 				modelSelection = index;
@@ -2619,9 +2585,7 @@ class FrameworkSmoke {
 		var treeExpansionValue = false;
 		var treeModel = new SmokeTreeModel(treeBuiltKeys);
 		var treeController = new ScrollController();
-		var treeStyle = new LayoutStyle();
-		treeStyle.width = LayoutAxis.fixed(256.0);
-		treeStyle.height = LayoutAxis.fixed(120.0);
+		var treeStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(120.0)};
 		// The tree is described afresh with or without a state-ready callback; its state lives in the context.
 		function smokeTree(?onStateReady:TreeView->Void):TreeView
 			return new TreeView("tree-smoke", treeModel, treeStyle, treeController, 120.0, null, null,
@@ -2682,9 +2646,7 @@ class FrameworkSmoke {
 		// Exercise the session capacity and the framework as one realistic,
 		// nested settings tree. The custom painter sits between ordinary text
 		// siblings inside the clipped, scrollable content.
-		var pressureCanvasStyle = new LayoutStyle();
-		pressureCanvasStyle.width = LayoutAxis.grow();
-		pressureCanvasStyle.height = LayoutAxis.fixed(24.0);
+		var pressureCanvasStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
 		var pressureChildren:Array<KeyedView> = [new KeyedView("before-custom",
 			new Text("Before custom canvas")),
 			new KeyedView("custom-canvas", new CanvasView("custom-canvas-view", (canvas,
@@ -2700,18 +2662,14 @@ class FrameworkSmoke {
 		var pressureContentStyle = new LayoutStyle();
 		pressureContentStyle.width = LayoutAxis.grow();
 		var pressureContent = new Column("pressure-settings", pressureChildren, pressureContentStyle);
-		var innerViewportStyle = new LayoutStyle();
-		innerViewportStyle.width = LayoutAxis.fixed(256.0);
-		innerViewportStyle.height = LayoutAxis.fixed(128.0);
+		var innerViewportStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(128.0)};
 		var innerController = new ScrollController();
 		var innerScroll = new ScrollView("pressure-inner-scroll",
 			pressureContent,
 			innerViewportStyle,
 			ScrollAxis.Vertical,
 			innerController);
-		var outerContentStyle = new LayoutStyle();
-		outerContentStyle.width = LayoutAxis.fixed(256.0);
-		outerContentStyle.height = LayoutAxis.fit();
+		var outerContentStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fit()};
 		var outerContent = new Column("pressure-outer-content",
 			[
 				new KeyedView("pressure-heading", new Text("Settings")),
@@ -2720,9 +2678,7 @@ class FrameworkSmoke {
 					new SizedBox("tail", new Text("End of section"), LayoutAxis.grow(), LayoutAxis.fixed(500.0)))
 			],
 			outerContentStyle);
-		var outerViewportStyle = new LayoutStyle();
-		outerViewportStyle.width = LayoutAxis.fixed(256.0);
-		outerViewportStyle.height = LayoutAxis.fixed(192.0);
+		var outerViewportStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(192.0)};
 		var outerController = new ScrollController();
 		var pressureView = new ScrollView("pressure-outer-scroll",
 			outerContent,
@@ -2923,11 +2879,12 @@ class FrameworkSmoke {
 		tooltipRoot = context.submit(tooltip, tooltipFrame);
 		tooltipGeometry = cast tooltipRoot.children[1].resolved;
 		if (tooltipGeometry.visible) return 78;
-		var tooltipCardStyle = new LayoutStyle();
-		tooltipCardStyle.width = LayoutAxis.fixed(220.0);
-		tooltipCardStyle.height = LayoutAxis.fit();
-		tooltipCardStyle.padding = new Insets(12.0, 12.0, 12.0, 12.0);
-		tooltipCardStyle.childGap = 6.0;
+		var tooltipCardStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(220.0),
+			height = LayoutAxis.fit(),
+			padding = new Insets(12.0, 12.0, 12.0, 12.0),
+			childGap = 6.0
+		};
 		var tooltipCard = new Column("tooltip-card",
 			[
 				new KeyedView("heading", new Text("Open an overlay")),
@@ -3700,13 +3657,12 @@ class FrameworkSmoke {
 			if (!permutationRoot.id.equals(rebuiltRoot.id)
 				|| !permutationContent.id.equals(rebuiltBody.children[contentIndex].id)) return 228;
 		}
-		var sourceStyle = new LayoutStyle();
-		sourceStyle.width = LayoutAxis.fixed(280.0);
-		sourceStyle.height = LayoutAxis.fixed(120.0);
-		sourceStyle.padding = new Insets(11.0, 12.0, 13.0, 14.0);
-		var sourceBodyStyle = new LayoutStyle();
-		sourceBodyStyle.direction = LayoutDirection.TopToBottom;
-		sourceBodyStyle.childGap = 17.0;
+		var sourceStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(280.0),
+			height = LayoutAxis.fixed(120.0),
+			padding = new Insets(11.0, 12.0, 13.0, 14.0)
+		};
+		var sourceBodyStyle = new LayoutStyle {direction = LayoutDirection.TopToBottom, childGap = 17.0};
 		// The caller's styles override the shell's defaults, except the body's direction, which is always a row.
 		var styledAppShell = new AppShell("app-shell-style",
 			new Text("Content"),
@@ -4011,9 +3967,10 @@ class FrameworkSmoke {
 		var unnamedSemantics:Semantics = cast themedRoot.semantics;
 		unnamedSemantics.label = "";
 		if (AccessibilityAudit.isValid(themedRoot)) return 100;
-		var navigationTokens = new ThemeTokens();
-		navigationTokens.surfaceRaised = Color.rgba(0.11, 0.12, 0.13, 1.0);
-		navigationTokens.surfaceHover = Color.rgba(0.31, 0.32, 0.33, 1.0);
+		var navigationTokens = new ThemeTokens {
+			surfaceRaised = Color.rgba(0.11, 0.12, 0.13, 1.0),
+			surfaceHover = Color.rgba(0.31, 0.32, 0.33, 1.0)
+		};
 		context.setTheme(new Theme(navigationTokens));
 		context.pointerLeave();
 		var navigationButton = new Button("Navigation", variant: ButtonVariant.Navigation);
@@ -4146,9 +4103,7 @@ class FrameworkSmoke {
 
 		// Transform animation is a composite-only change: the resolved box keeps
 		// its layout size while the visual transform changes between submits.
-		var transformStyle = new LayoutStyle();
-		transformStyle.width = LayoutAxis.fixed(120.0);
-		transformStyle.height = LayoutAxis.fixed(48.0);
+		var transformStyle = new LayoutStyle {width = LayoutAxis.fixed(120.0), height = LayoutAxis.fixed(48.0)};
 		var transformCanvas = new TranslatedCanvas(transformStyle);
 		var transformFrame = new LayoutFrame(256.0, 192.0);
 		transformFrame.deltaSeconds = 0.0;
@@ -4494,9 +4449,7 @@ class FrameworkSmoke {
 		var theme = haxeon.ui.theme.Theme.light();
 		var context = new UiContext(null, fonts, theme);
 		context.diagnose(diagnostics);
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(200.0);
-		style.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(200.0), background = Color.rgba(0.0, 0.0, 0.0, 0.0)};
 		var root = context.submit(new TextField("transparent-field", "Text", null, style),
 			new LayoutFrame(280.0, 48.0));
 		var background:Color = root.computedStyle.getColor(haxeon.ui.style.StyleProperty.Background);
@@ -5475,13 +5428,14 @@ class FrameworkSmoke {
 		if (uiContext.commandContext != commandContext
 			|| uiContext.buildContext.commandContext != commandContext) return false;
 		var mass = 2.0;
-		var massSettings = new PropertyDescriptorOptions();
-		massSettings.category = "Physics";
-		massSettings.minimum = 0.0;
-		massSettings.maximum = 100.0;
-		massSettings.step = 0.1;
-		massSettings.unit = "kg";
-		massSettings.defaultValue = PropertyValue.Float(2.0);
+		var massSettings = new PropertyDescriptorOptions {
+			category = "Physics",
+			minimum = 0.0,
+			maximum = 100.0,
+			step = 0.1,
+			unit = "kg",
+			defaultValue = PropertyValue.Float(2.0)
+		};
 		var massProperty = new PropertyDescriptor("mass",
 			"Mass", PropertyType.Float, () -> PropertyValue.Float(mass), (_,
 			value) -> {
@@ -5495,9 +5449,10 @@ class FrameworkSmoke {
 				}
 			}, massSettings);
 		var mode = "solid";
-		var modeSettings = new PropertyDescriptorOptions();
-		modeSettings.category = "Display";
-		modeSettings.options = [new PropertyOption("solid", "Solid"), new PropertyOption("wire", "Wire")];
+		var modeSettings = new PropertyDescriptorOptions {
+			category = "Display",
+			options = [new PropertyOption("solid", "Solid"), new PropertyOption("wire", "Wire")]
+		};
 		var modeProperty = new PropertyDescriptor("mode",
 			"Mode", PropertyType.Enum, () -> PropertyValue.Enum(mode), (_,
 			value) -> {
@@ -6072,12 +6027,8 @@ class FrameworkSmoke {
 		context.buildContext.environment.scrollbarVisibility =
 			haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto;
 		context.pointerMove(-20, -20);
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(180);
-		style.height = LayoutAxis.fixed(80);
-		var content = new LayoutStyle();
-		content.width = LayoutAxis.fixed(180);
-		content.height = LayoutAxis.fixed(600);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(80)};
+		var content = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(600)};
 		var frame = new LayoutFrame(180, 80);
 		frame.deltaSeconds = 0;
 		var controller = new ScrollController();
@@ -6207,12 +6158,8 @@ class FrameworkSmoke {
 		motion.scrollBy(0, 100);
 		motion.configureAnimation(false);
 		if (motion.offsetY != 140 || motion.advance(0.1)) return false;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(200);
-		style.height = LayoutAxis.fixed(100);
-		var content = new LayoutStyle();
-		content.width = LayoutAxis.fixed(200);
-		content.height = LayoutAxis.fixed(1000);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(100)};
+		var content = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(1000)};
 		var frame = new LayoutFrame(200, 100);
 		frame.deltaSeconds = 0;
 		context.events.cancelPointers();
@@ -7147,9 +7094,8 @@ private class SmokeViewportContent implements ViewportContent {
 	final contentWidth:Float;
 	final contentHeight:Float;
 
-	public function new(width:Float, height:Float) {
-		contentWidth = width;
-		contentHeight = height;
+	public function new(width:Float, height:Float) {contentWidth = width;
+	contentHeight = height;
 	}
 
 	public function width():Float return contentWidth;
@@ -7269,17 +7215,14 @@ private class ExternalScrollbarSmoke implements View {
 	public function new(controller:ScrollController) this.controller = controller;
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new haxeon.ui.core.Key("external-scrollbar-smoke"), () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(240);
-			style.height = LayoutAxis.fixed(80);
-			style.direction = LayoutDirection.LeftToRight;
+			var style = new LayoutStyle {
+				width = LayoutAxis.fixed(240),
+				height = LayoutAxis.fixed(80),
+				direction = LayoutDirection.LeftToRight
+			};
 			var host = new RenderNode(context.id("host"), LayoutVisualKind.Box, style);
-			var viewportStyle = new LayoutStyle();
-			viewportStyle.width = LayoutAxis.grow();
-			viewportStyle.height = LayoutAxis.grow();
-			var contentStyle = new LayoutStyle();
-			contentStyle.width = LayoutAxis.stretch();
-			contentStyle.height = LayoutAxis.fixed(600);
+			var viewportStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+			var contentStyle = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.fixed(600)};
 			var viewport = new ScrollView("external-viewport",
 				new Column("content", [], contentStyle),
 				viewportStyle,
@@ -7287,9 +7230,7 @@ private class ExternalScrollbarSmoke implements View {
 				controller,
 				scrollbarOverlayHost: host);
 			host.add(viewport.build(context));
-			var sideStyle = new LayoutStyle();
-			sideStyle.width = LayoutAxis.fixed(80);
-			sideStyle.height = LayoutAxis.grow();
+			var sideStyle = new LayoutStyle {width = LayoutAxis.fixed(80), height = LayoutAxis.grow()};
 			host.add(new RenderNode(context.id("fixed-side"), LayoutVisualKind.Box, sideStyle));
 			return host;
 		});
@@ -7314,9 +7255,7 @@ private class DecoratedButtonSmoke implements View {
 	public function new(decorated:Bool) this.decorated = decorated;
 	public function body(context:BuildContext):ViewRoot {
 		// A plain focusable box the caller owns, so it may restyle it: a component's root belongs to its body.
-		var boxStyle = new LayoutStyle();
-		boxStyle.width = LayoutAxis.fixed(80);
-		boxStyle.height = LayoutAxis.fixed(28);
+		var boxStyle = new LayoutStyle {width = LayoutAxis.fixed(80), height = LayoutAxis.fixed(28)};
 		var node = context.createNode(context.rootId("decoration-normalization"), LayoutVisualKind.Box, boxStyle);
 		node.focusable = true;
 		if (decorated) {

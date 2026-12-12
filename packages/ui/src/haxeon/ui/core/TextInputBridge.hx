@@ -38,14 +38,13 @@ class TextInputBridge implements Disposable {
 	var publishedGeometry:Bool = false;
 
 	/** A bridge attached to no surface; the host attaches it to the window's. */
-	public function new() {
-		surface = null;
-		requestedActive = false;
-		activeOwner = null;
-		platformActive = false;
-		platformSupported = false;
-		platformChecked = false;
-		disposed = false;
+	public function new() {surface = null;
+	requestedActive = false;
+	activeOwner = null;
+	platformActive = false;
+	platformSupported = false;
+	platformChecked = false;
+	disposed = false;
 	}
 
 	/** Connects the bridge to `surface`, whose platform text input it drives. Throws when the surface is gone. */
@@ -175,17 +174,18 @@ class TextInputBridge implements Disposable {
 			|| last.flags.rawValue != flags.rawValue || (cast last.action:Int) != action || last.cursorX != cursorX
 			|| last.cursorY != cursorY || last.cursorWidth != cursorWidth || last.cursorHeight != cursorHeight;
 		if (stateChanged) {
-			var state = new TextInputState(window.text, documentLength, selectionStart, selectionEnd);
-			state.textStart = window.start;
-			state.compositionStart = compositionStart;
-			state.compositionEnd = compositionEnd;
-			state.inputType = inputType;
-			state.flags = flags;
-			state.action = cast action;
-			state.cursorX = cursorX;
-			state.cursorY = cursorY;
-			state.cursorWidth = cursorWidth;
-			state.cursorHeight = cursorHeight;
+			var state = new TextInputState(window.text, documentLength, selectionStart, selectionEnd) {
+				textStart = window.start,
+				compositionStart = compositionStart,
+				compositionEnd = compositionEnd,
+				inputType = inputType,
+				flags = flags,
+				action = cast action,
+				cursorX = cursorX,
+				cursorY = cursorY,
+				cursorWidth = cursorWidth,
+				cursorHeight = cursorHeight
+			};
 			var result = TextInput.updateResult(surface, state);
 			if (!checkPlatformResult(result, "text-input update")) return;
 			published = state;

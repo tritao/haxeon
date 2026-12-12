@@ -503,9 +503,7 @@ class LayoutSessionSmoke {
 		var session = LayoutSession.create();
 		session.verifyTransactions = true;
 		for (mode in 0...3) {
-			var parentStyle = new LayoutStyle();
-			parentStyle.width = LayoutAxis.fixed(300);
-			parentStyle.height = LayoutAxis.fixed(100);
+			var parentStyle = new LayoutStyle {width = LayoutAxis.fixed(300), height = LayoutAxis.fixed(100)};
 			var parent = new RenderNode(new WidgetId(20000), LayoutVisualKind.Box, parentStyle);
 			var context = new BuildContext(new StateStore());
 			context.beginFrame();
@@ -797,14 +795,13 @@ private class ScopeLayoutBody implements View {
 	final mode:Int;
 	public function new(mode:Int) this.mode = mode;
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = mode == 0 ? LayoutAxis.fit() : mode == 1 ? LayoutAxis.grow() : LayoutAxis.fixed(90);
-		style.height = LayoutAxis.fit();
-		style.padding = new Insets(4, 4, 4, 4);
+		var style = new LayoutStyle {
+			width = mode == 0 ? LayoutAxis.fit() : mode == 1 ? LayoutAxis.grow() : LayoutAxis.fixed(90),
+			height = LayoutAxis.fit(),
+			padding = new Insets(4, 4, 4, 4)
+		};
 		var root = context.createNode(context.rootId("body"), LayoutVisualKind.Box, style);
-		var childStyle = new LayoutStyle();
-		childStyle.width = LayoutAxis.fixed(40);
-		childStyle.height = LayoutAxis.fixed(16);
+		var childStyle = new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(16)};
 		root.add(context.createNode(context.id("child"), LayoutVisualKind.Box, childStyle));
 		return root;
 	}

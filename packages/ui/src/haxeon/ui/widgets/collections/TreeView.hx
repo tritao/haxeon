@@ -601,9 +601,7 @@ class TreeView implements View {
 				LayoutAxis.fixed(window.totalExtent - window.startOffset(window.last)))));
 		}
 
-		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.grow();
-		contentStyle.height = LayoutAxis.fixed(window.totalExtent);
+		var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
 		var content = new Column("tree-content", rowViews, contentStyle);
 		// The rows built depend on the offset.
 		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
@@ -613,10 +611,11 @@ class TreeView implements View {
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.layout.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Tree);
-		semantics.setSize = visibleCount;
-		semantics.orientation = AccessibilityOrientation.Vertical;
-		semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
+		var semantics = new Semantics(AccessibilityRole.Tree) {
+			setSize = visibleCount,
+			orientation = AccessibilityOrientation.Vertical,
+			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward
+		};
 		root.semantics = semantics;
 		var viewport = context.withScope(new Key("scroll-view"), () -> scroll.build(context));
 		root.add(viewport);
@@ -1025,9 +1024,7 @@ class TreeView implements View {
 	}
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fixed(height);
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
 		return result;
 	}
 
@@ -1097,8 +1094,8 @@ private class TreeGuideVisibility implements Disposable {
 	final animation:haxeon.ui.animation.AnimationController;
 	var target:Float = 0.0;
 
-	public function new(context:BuildContext) {
-		animation = new haxeon.ui.animation.AnimationController(context.animations);
+	public function new(context:BuildContext) {animation =
+		new haxeon.ui.animation.AnimationController(context.animations);
 	}
 
 	public function hasFocus(context:BuildContext):Bool {
@@ -1185,13 +1182,14 @@ private class TreeViewRow implements View {
 		return context.withScope(new Key(key), () -> {
 			var id = context.rootId("tree-item");
 			var flags = context.interactionStates.peek(id);
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.fixed(entry.extent);
-			style.direction = LayoutDirection.LeftToRight;
-			style.childAlignY = LayoutAlignmentY.Center;
-			style.childGap = 2.0;
-			style.padding = new Insets(entry.depth * indentWidth, 0.0, 0.0, 0.0);
+			var style = new LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fixed(entry.extent),
+				direction = LayoutDirection.LeftToRight,
+				childAlignY = LayoutAlignmentY.Center,
+				childGap = 2.0,
+				padding = new Insets(entry.depth * indentWidth, 0.0, 0.0, 0.0)
+			};
 			// Row width follows the viewport, independent of the custom painter's intrinsic width.
 			style.width = LayoutAxis.stretch();
 			var node = context.createNode(id, LayoutVisualKind.Custom, style);
@@ -1210,9 +1208,10 @@ private class TreeViewRow implements View {
 				+ ":" + selectedColor.red + ":" + selectedColor.green + ":" + selectedColor.blue + ":"
 				+ selectedColor.alpha);
 			node.focusable = true;
-			var semantics = new Semantics(AccessibilityRole.TreeItem);
-			semantics.label = itemKey;
-			semantics.actions = AccessibilityAction.Activate | AccessibilityAction.Select;
+			var semantics = new Semantics(AccessibilityRole.TreeItem) {
+				label = itemKey,
+				actions = AccessibilityAction.Activate | AccessibilityAction.Select
+			};
 			if (entry.hasChildren) semantics.actions |= entry.expanded
 				? AccessibilityAction.Collapse : AccessibilityAction.Expand;
 			semantics.states |= AccessibilityState.Focusable;
@@ -1240,10 +1239,11 @@ private class TreeViewRow implements View {
 			});
 			// Keep the outermost tree level open; draw guides only within nested branches.
 			if (entry.depth > 1) {
-				var guides = new LayoutStyle();
-				guides.positioning = LayoutPositioning.Absolute;
-				guides.width = LayoutAxis.grow();
-				guides.height = LayoutAxis.grow();
+				var guides = new LayoutStyle {
+					positioning = LayoutPositioning.Absolute,
+					width = LayoutAxis.grow(),
+					height = LayoutAxis.grow()
+				};
 				var guideNode = context.createNode(context.rootId("branch-guides"), LayoutVisualKind.Custom, guides);
 				guideNode.hitTestSelf = false;
 				var depth = entry.depth;
@@ -1313,14 +1313,15 @@ private class TreeDisclosure implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(20.0);
-			style.height = LayoutAxis.fixed(rowHeight);
-			style.direction = LayoutDirection.LeftToRight;
-			style.childAlignX = LayoutAlignmentX.Center;
-			style.childAlignY = LayoutAlignmentY.Center;
-			style.padding = new Insets(0.0, 0.0, 0.0, 0.0);
-			style.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
+			var style = new LayoutStyle {
+				width = LayoutAxis.fixed(20.0),
+				height = LayoutAxis.fixed(rowHeight),
+				direction = LayoutDirection.LeftToRight,
+				childAlignX = LayoutAlignmentX.Center,
+				childAlignY = LayoutAlignmentY.Center,
+				padding = new Insets(0.0, 0.0, 0.0, 0.0),
+				background = Color.rgba(0.0, 0.0, 0.0, 0.0)
+			};
 			var node = context.createNode(context.rootId("disclosure"), LayoutVisualKind.Box, style);
 			node.focusable = true;
 			var semantics = new Semantics(AccessibilityRole.Button, expanded ? "Collapse" : "Expand");

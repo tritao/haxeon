@@ -176,10 +176,7 @@ class AudioLabPreset {
 
 	static function add(builder:DspPatchBuilder, waveform:DspWaveform, level:Float,
 			detune:Float):Void {
-		var oscillator = new DspOscillatorOptions();
-		oscillator.waveform = waveform;
-		oscillator.level = level;
-		oscillator.detuneCents = detune;
+		var oscillator = new DspOscillatorOptions {waveform = waveform, level = level, detuneCents = detune};
 		builder.addOscillator(oscillator);
 	}
 }

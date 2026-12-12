@@ -26,9 +26,7 @@ class SettingsTests {
 
 	public static function checkSettingsImprovements():Void {
 		var registry = new SettingsRegistry();
-		var options = new SettingOptions();
-		options.tooltip = "Scale the whole application";
-		options.restartRequired = true;
+		var options = new SettingOptions {tooltip = "Scale the whole application", restartRequired = true};
 		registry.define("appearance/workbench/zoom", PropertyType.Int, PropertyValue.Int(100), options);
 		registry.define("editor/fonts/size", PropertyType.Int, PropertyValue.Int(14));
 		var explicit = new SettingOptions();
@@ -130,9 +128,7 @@ class SettingsTests {
 	}
 
 	static function range(minimum:Float, maximum:Float):SettingOptions {
-		var options = new SettingOptions();
-		options.minimum = minimum;
-		options.maximum = maximum;
+		var options = new SettingOptions {minimum = minimum, maximum = maximum};
 		return options;
 	}
 

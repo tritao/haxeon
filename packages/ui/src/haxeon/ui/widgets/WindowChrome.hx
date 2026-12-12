@@ -29,9 +29,7 @@ class WindowChrome implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var modifier = new haxeon.ui.core.RootModifier();
-		modifier.windowDecoration = kind;
-		modifier.windowDecorationCursor = cursor;
+		var modifier = new haxeon.ui.core.RootModifier {windowDecoration = kind, windowDecorationCursor = cursor};
 		return context.withScope(key, () -> context.build(child, modifier));
 	}
 }

@@ -105,16 +105,16 @@ class ShaderProgram {
 	@:allow(haxeon.gpu.Shader)
 	function table():Array<nkgpu_shader_table_entry> {
 		var nativeAttributes = [for (attribute in attributes) {
-			var row = new nkgpu_shader_table_attribute();
-			row.slot = attribute.slot;
-			row.glsl_name = attribute.name;
-			row.hlsl_semantic = attribute.semantic;
-			row.semantic_index = attribute.semanticIndex;
+			var row = new nkgpu_shader_table_attribute {
+				slot = attribute.slot,
+				glsl_name = attribute.name,
+				hlsl_semantic = attribute.semantic,
+				semantic_index = attribute.semanticIndex
+			};
 			row;
 		}];
 		return [for (target in targets) {
-			var entry = new nkgpu_shader_table_entry();
-			entry.target = switch target.target {
+			var entry = new nkgpu_shader_table_entry {target = switch target.target {
 				case Glsl410: NativeShaderTarget.Glsl410;
 				case Glsl300Es: NativeShaderTarget.Glsl300Es;
 				case Hlsl5: NativeShaderTarget.Hlsl5;
@@ -122,10 +122,7 @@ class ShaderProgram {
 				case MetalIos: NativeShaderTarget.MetalIos;
 				case Glsl430: NativeShaderTarget.Glsl430;
 				case Glsl310Es: NativeShaderTarget.Glsl310Es;
-			};
-			entry.vertex = target.vertex;
-			entry.fragment = target.fragment;
-			entry.compute = target.compute;
+			}, vertex = target.vertex, fragment = target.fragment, compute = target.compute};
 			var threads = target.threads;
 			if (threads != null) {
 				entry.threads_x = threads.x;
@@ -134,39 +131,43 @@ class ShaderProgram {
 			}
 			entry.set_attributes(nativeAttributes);
 			entry.set_blocks([for (block in target.blocks) {
-				var row = new nkgpu_shader_table_block();
-				row.slot = block.slot;
-				row.binding = block.binding;
-				row.stage = block.stage;
-				row.size = block.size;
+				var row = new nkgpu_shader_table_block {
+					slot = block.slot,
+					binding = block.binding,
+					stage = block.stage,
+					size = block.size
+				};
 				row;
 			}]);
 			entry.set_uniforms([for (uniform in target.uniforms) {
-				var row = new nkgpu_shader_table_uniform();
-				row.block = uniform.block;
-				row.member = uniform.member;
-				row.name = uniform.name;
-				row.type = uniform.type;
-				row.count = uniform.count;
+				var row = new nkgpu_shader_table_uniform {
+					block = uniform.block,
+					member = uniform.member,
+					name = uniform.name,
+					type = uniform.type,
+					count = uniform.count
+				};
 				row;
 			}]);
 			entry.set_textures([for (texture in target.textures) {
-				var row = new nkgpu_shader_table_texture();
-				row.view = texture.view;
-				row.sampler = texture.sampler;
-				row.view_binding = texture.viewBinding;
-				row.sampler_binding = texture.samplerBinding;
-				row.stage = texture.stage;
-				row.type = texture.type;
-				row.name = texture.name;
+				var row = new nkgpu_shader_table_texture {
+					view = texture.view,
+					sampler = texture.sampler,
+					view_binding = texture.viewBinding,
+					sampler_binding = texture.samplerBinding,
+					stage = texture.stage,
+					type = texture.type,
+					name = texture.name
+				};
 				row;
 			}]);
 			entry.set_storage_buffers([for (buffer in target.storageBuffers) {
-				var row = new nkgpu_shader_table_storage_buffer();
-				row.view = buffer.view;
-				row.stage = buffer.stage;
-				row.readonly = buffer.readonly ? 1 : 0;
-				row.name = buffer.name;
+				var row = new nkgpu_shader_table_storage_buffer {
+					view = buffer.view,
+					stage = buffer.stage,
+					readonly = buffer.readonly ? 1 : 0,
+					name = buffer.name
+				};
 				row;
 			}]);
 			entry;

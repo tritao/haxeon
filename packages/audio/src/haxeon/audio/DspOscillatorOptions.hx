@@ -24,13 +24,14 @@ class DspOscillatorOptions {
 
 	@:allow(haxeon.audio.DspPatchBuilder)
 	private function nativeValue():NativeDspOscillatorOptions {
-		var result = new NativeDspOscillatorOptions();
-		result.struct_size = NativeDspOscillatorOptions.byteSize();
-		result.waveform = waveform;
-		result.level = level;
-		result.wavetable = wavetable == null ? DspWavetableHandle.invalid() : wavetable.nativeHandle();
-		result.detune_cents = detuneCents;
-		result.phase = phase;
+		var result = new NativeDspOscillatorOptions {
+			struct_size = NativeDspOscillatorOptions.byteSize(),
+			waveform = waveform,
+			level = level,
+			wavetable = wavetable == null ? DspWavetableHandle.invalid() : wavetable.nativeHandle(),
+			detune_cents = detuneCents,
+			phase = phase
+		};
 		return result;
 	}
 }

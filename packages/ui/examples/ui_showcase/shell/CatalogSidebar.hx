@@ -35,18 +35,20 @@ struct CatalogSidebar implements ValueView {
 		return content(explorer.value).build(context);
 
 	static function content(explorer:UiExplorer):Column {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.padding = new Insets(14.0, 18.0, 14.0, 18.0);
-		style.childGap = 8.0;
-		style.background = explorer.paletteSidebar();
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = new Insets(14.0, 18.0, 14.0, 18.0),
+			childGap = 8.0,
+			background = explorer.paletteSidebar()
+		};
 		var children:Array<KeyedView> = [explorer.keyed("catalog-label", explorer.label("COMPONENT CATALOG"))];
-		var searchStyle = new LayoutStyle();
-		searchStyle.width = LayoutAxis.grow();
-		searchStyle.height = LayoutAxis.fixed(38.0);
-		searchStyle.padding = new Insets(10.0, 7.0, 10.0, 7.0);
-		searchStyle.childGap = 8.0;
+		var searchStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(38.0),
+			padding = new Insets(10.0, 7.0, 10.0, 7.0),
+			childGap = 8.0
+		};
 		searchStyle.radiusTopLeft = searchStyle.radiusTopRight = 6.0;
 		searchStyle.radiusBottomLeft = searchStyle.radiusBottomRight = 6.0;
 		searchStyle.background = explorer.state.lightTheme ? UiExplorer.color(0.91, 0.93, 0.97) : UiExplorer.color(0.09,
@@ -67,14 +69,12 @@ struct CatalogSidebar implements ValueView {
 			}
 			appendNav(explorer, navItems, page);
 		}
-		var navStyle = new LayoutStyle();
-		navStyle.width = LayoutAxis.grow();
-		navStyle.height = LayoutAxis.fit();
-		navStyle.childGap = 6.0;
-		var navScrollStyle = new LayoutStyle();
-		navScrollStyle.width = LayoutAxis.grow();
-		navScrollStyle.height = LayoutAxis.grow();
-		navScrollStyle.clipVertical = true;
+		var navStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 6.0};
+		var navScrollStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			clipVertical = true
+		};
 		children.push(explorer.keyed("catalog-navigation",
 			new ScrollView("catalog-navigation-scroll",
 			new Column("catalog-navigation-items", navItems, navStyle),
@@ -84,10 +84,11 @@ struct CatalogSidebar implements ValueView {
 	}
 
 	static function appendNav(explorer:UiExplorer, children:Array<KeyedView>, page:ExplorerPage):Void {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(36.0);
-		style.padding = new Insets(10.0, 8.0, 10.0, 8.0);
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(36.0),
+			padding = new Insets(10.0, 8.0, 10.0, 8.0)
+		};
 		var navigationTitle = explorer.width < 760.0 ? page.compactTitle : page.title;
 		var item = new Button(navigationTitle, style, () -> {
 			explorer.openPage(page.id);

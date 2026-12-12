@@ -84,9 +84,10 @@ class Menu implements View {
 					separatorContainer)));
 			}
 			if (item.isHeading) {
-				var headingStyle = new LayoutStyle();
-				headingStyle.width = LayoutAxis.grow();
-				headingStyle.padding = new Insets(12.0, 5.0, 12.0, 4.0);
+				var headingStyle = new LayoutStyle {
+					width = LayoutAxis.grow(),
+					padding = new Insets(12.0, 5.0, 12.0, 4.0)
+				};
 				children.push(new KeyedView(item.key,
 					new Text(item.label, headingStyle, context.theme.tokens.textSecondary,
 					TextStyleOverride.text(11.0))));
@@ -177,13 +178,15 @@ class Menu implements View {
 		menuStyle.width = LayoutAxis.fixed(widestItem.min(availableWidth));
 		menuStyle.childGap = 0.0;
 		var content = new Column("menu-items", children, menuStyle);
-		var popupStyle = new LayoutStyle();
-		popupStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
-		popupStyle.padding = new Insets(4.0, 4.0, 4.0, 4.0);
-		popupStyle.clipToParent = false;
-		var scrollStyle = new LayoutStyle();
-		scrollStyle.width = menuStyle.width;
-		scrollStyle.height = LayoutAxis.fit(0.0, (context.viewportHeight - 24.0).max(1.0));
+		var popupStyle = new LayoutStyle {
+			background = Color.rgba(0.0, 0.0, 0.0, 0.0),
+			padding = new Insets(4.0, 4.0, 4.0, 4.0),
+			clipToParent = false
+		};
+		var scrollStyle = new LayoutStyle {
+			width = menuStyle.width,
+			height = LayoutAxis.fit(0.0, (context.viewportHeight - 24.0).max(1.0))
+		};
 		var scroll = new ScrollView("menu-scroll", content, scrollStyle);
 		// The menu is the keyboard owner, not its scroll area.
 		var viewportGeometry:Null<ResolvedLayoutItem> = null;

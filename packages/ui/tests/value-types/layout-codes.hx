@@ -8,9 +8,7 @@ function main():Int {
 	for (index in 0...kinds.length) {
 		if (kinds[index].rawValue != index + 1) return 3;
 	}
-	var style = new LayoutStyle();
-	style.width = LayoutAxis.fixed(42);
-	style.height = LayoutAxis.grow(3, 90, 2);
+	var style = new LayoutStyle {width = LayoutAxis.fixed(42), height = LayoutAxis.grow(3, 90, 2)};
 	if (style.width != LayoutAxis.fixed(42) || haxeon.Diff.mask(style, copied(style)) != 0) return 5;
 	var node = new LayoutNode(1, LayoutVisualKind.Image, style);
 	LayoutTransaction.check(node);

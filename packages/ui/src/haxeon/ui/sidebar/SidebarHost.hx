@@ -44,10 +44,7 @@ class SidebarHost implements View {
 		for (mode in model.modes) if (mode.visible && (!activeOnly || mode.id == selected.id))
 			items.push(new TabItem(mode.id, mode.label, new SidebarPage(mode), true,
 			iconProvider == null ? null : iconProvider(mode.id)));
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		style.height = LayoutAxis.grow();
-		style.clipHorizontal = true;
+		var style = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.grow(), clipHorizontal = true};
 		// The tab stack must shrink its page to the available height. Vertical
 		// clipping here would make the whole stack scroll content and leave
 		// the page at its intrinsic height instead of sizing its viewport.

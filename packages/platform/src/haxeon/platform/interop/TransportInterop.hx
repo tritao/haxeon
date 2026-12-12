@@ -23,16 +23,17 @@ class TransportInterop {
 		if (host == null || host.length == 0)
 			throw BindingError.invalidArgument("TransportInterop.options",
 				"NativeKit transport host must not be empty");
-		var value = new TransportOptions();
-		value.struct_size = TransportOptions.byteSize();
-		value.kind = TransportKind.Tcp;
-		value.flags = TransportFlags.NoDelay;
-		value.host = host;
-		value.port = port;
-		value.timeout_ms = 5000;
-		value.backlog = 8;
-		value.receive_buffer_size = 4 * 1024 * 1024;
-		value.send_buffer_size = 4 * 1024 * 1024;
+		var value = new TransportOptions {
+			struct_size = TransportOptions.byteSize(),
+			kind = TransportKind.Tcp,
+			flags = TransportFlags.NoDelay,
+			host = host,
+			port = port,
+			timeout_ms = 5000,
+			backlog = 8,
+			receive_buffer_size = 4 * 1024 * 1024,
+			send_buffer_size = 4 * 1024 * 1024
+		};
 		return value;
 	}
 

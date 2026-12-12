@@ -169,12 +169,13 @@ class ShortcutsPanel implements View implements Observable {
 		}
 		if (rows.length == 0)
 			rows.push(new KeyedView("empty", new Text("No commands match \"" + filter + "\".")));
-		var listStyle = new LayoutStyle();
-		listStyle.width = LayoutAxis.grow();
-		listStyle.height = LayoutAxis.fit();
-		listStyle.direction = LayoutDirection.TopToBottom;
-		listStyle.childGap = 2.0;
-		listStyle.padding = new Insets(4.0, 0.0, 12.0, 8.0);
+		var listStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.TopToBottom,
+			childGap = 2.0,
+			padding = new Insets(4.0, 0.0, 12.0, 8.0)
+		};
 		var scrollStyle = fill();
 		var children:Array<KeyedView> = [
 			new KeyedView("filter",
@@ -206,13 +207,14 @@ class ShortcutsPanel implements View implements Observable {
 		if (bindings.commands.shortcutsFor(id).length > 0)
 			children.push(new KeyedView("clear", new IconButton("shortcut-clear:" + id, IconName.Close,
 				"Remove the shortcuts of " + labelOf(id), () -> clear(id))));
-		var rowStyle = new LayoutStyle();
-		rowStyle.width = LayoutAxis.grow();
-		rowStyle.height = LayoutAxis.fit();
-		rowStyle.direction = LayoutDirection.LeftToRight;
-		rowStyle.childAlignY = LayoutAlignmentY.Center;
-		rowStyle.childGap = 8.0;
-		rowStyle.padding = new Insets(12.0, 0.0, 0.0, 0.0);
+		var rowStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 8.0,
+			padding = new Insets(12.0, 0.0, 0.0, 0.0)
+		};
 		return new Row(key + ":row:" + id, children, rowStyle);
 	}
 
@@ -231,10 +233,11 @@ class ShortcutsPanel implements View implements Observable {
 			onChanged();
 
 	static function fill():LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.direction = LayoutDirection.TopToBottom;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			direction = LayoutDirection.TopToBottom
+		};
 		return style;
 	}
 }

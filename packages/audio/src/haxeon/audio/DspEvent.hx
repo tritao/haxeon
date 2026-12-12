@@ -127,14 +127,15 @@ class DspEvent {
 
 	@:allow(haxeon.audio.DspEngine)
 	private function nativeValue():NativeDspEvent {
-		var result = new NativeDspEvent();
-		result.struct_size = NativeDspEvent.byteSize();
-		result.kind = kind;
-		result.frame_offset = frameOffset;
-		result.instrument = instrument == null ? DspInstrumentHandle.invalid() : instrument.nativeHandle();
-		result.voice_id = voiceId;
-		result.note = note;
-		result.velocity = velocity;
+		var result = new NativeDspEvent {
+			struct_size = NativeDspEvent.byteSize(),
+			kind = kind,
+			frame_offset = frameOffset,
+			instrument = instrument == null ? DspInstrumentHandle.invalid() : instrument.nativeHandle(),
+			voice_id = voiceId,
+			note = note,
+			velocity = velocity
+		};
 		// Each kind reads only its own parameter field; the other stays zero.
 		if (parameterValue != null)
 			result.parameter = parameterValue;

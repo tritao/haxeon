@@ -78,9 +78,7 @@ private class DecoratedControl implements View {
 		modifier.on(UiEventKind.PointerDown, _ -> presses++);
 		modifier.zIndex = 3;
 		// As a dock host does with a tab header: an overlay child added by the caller.
-		var overlayStyle = new LayoutStyle();
-		overlayStyle.width = LayoutAxis.fixed(5.5);
-		overlayStyle.height = LayoutAxis.fixed(7.5);
+		var overlayStyle = new LayoutStyle {width = LayoutAxis.fixed(5.5), height = LayoutAxis.fixed(7.5)};
 		modifier.add(new RenderNode(context.id("caller-overlay"), haxeon.ui.LayoutNode.LayoutVisualKind.Box,
 			overlayStyle));
 		if (decorate != null) decorate(context, modifier);
@@ -114,12 +112,8 @@ private class NodeView implements View {
 	public var alternate:Bool = false;
 	public function new() {}
 	public function body(context:BuildContext):ViewRoot {
-		var rootStyle = new LayoutStyle();
-		rootStyle.width = LayoutAxis.fixed(160);
-		rootStyle.height = LayoutAxis.fixed(80);
-		var childStyle = new LayoutStyle();
-		childStyle.width = LayoutAxis.fixed(80);
-		childStyle.height = LayoutAxis.fixed(40);
+		var rootStyle = new LayoutStyle {width = LayoutAxis.fixed(160), height = LayoutAxis.fixed(80)};
+		var childStyle = new LayoutStyle {width = LayoutAxis.fixed(80), height = LayoutAxis.fixed(40)};
 		var root = new RenderNode(context.id("hover-root"), LayoutVisualKind.Box, rootStyle);
 		var child = new RenderNode(context.id("hover-child"),
 			alternate ? LayoutVisualKind.Custom : LayoutVisualKind.Box,
@@ -277,57 +271,55 @@ private class Rig {
    * `scrolling` puts the buttons in a scroll view that overflows, with motion on, so the scrollbar fades frame by frame.
    * `controls` fills the panel with icon buttons, checkboxes, switches and radio options instead of buttons.
    */
-	public function new(fonts:FontCollection, restyleInPlace:Bool, scrolling:Bool = false, controls:Bool = false) {
-		ui = new UiContext(null, fonts);
-		ui.buildContext.environment.reducedMotion = !scrolling;
-		ui.buildContext.updateInPlace = restyleInPlace;
-		frame = new LayoutFrame(240.0, controls ? 460.0 : 200.0);
-		var rig = this;
-		decorated = controls ? [
-			new DecoratedControl("decorated-icon",
-				_ -> new IconButton("decorated-icon", IconName.Search, "Decorated icon", () -> rig.clicks++)),
-			new DecoratedControl("decorated-check",
-				_ -> new Checkbox("decorated-check", "Decorated check", false, _ -> rig.clicks++)),
-			new DecoratedControl("decorated-radio",
-				_ -> new Radio("decorated-radio", "Decorated radio", "d", false, _ -> rig.clicks++))
-		] : [new DecoratedControl("decorated", _ -> new Button("Decorated", null, null, "decorated"))];
-		this.restyleInPlace = restyleInPlace;
-		panel = () -> new TrackedScope("panel", () -> {
-			rig.panelBuilds++;
-			var items:Array<KeyedView> = controls ? [
-				new KeyedView("icon", new IconButton("icon", IconName.Close, "Close", () -> rig.clicks++)),
-				new KeyedView("check",
-					new Checkbox("check", "Check", rig.checked.value, value -> rig.checked.value = value)),
-				new KeyedView("toggle",
-					new Toggle("toggle", "Toggle", rig.toggled, value -> rig.toggled = value)),
-				new KeyedView("radio", new Radio("radio", "Radio", "r", false, _ -> rig.clicks++)),
-				new KeyedView("group",
-					new RadioGroup("group",
-					[
-						new RadioOption("alpha", "Alpha", "a"),
-						new RadioOption("beta", "Beta", "b")
-					],
-					"a",
-					value -> rig.chosen = value)),
-				new KeyedView("disabled",
-					new Radio("disabled", "Disabled", "x", false, _ -> rig.clicks++, null, false)),
-			] : [
-				new KeyedView("one", new Button("One", null, () -> rig.clicks++, "one")),
-				new KeyedView("two", new Button("Two", null, () -> rig.clicks++, "two")),
-			];
-			for (control in rig.decorated) items.push(new KeyedView(control.key, control));
-			if (!controls) {
-				items.push(new KeyedView("three", new Button("Three", null, () -> rig.clicks++, "three")));
-				items.push(new KeyedView("four", new Button("Four", null, () -> rig.clicks++, "four")));
-			}
-			var column = new Column("column", items);
-			if (!scrolling) return column;
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(200.0);
-			style.height = LayoutAxis.fixed(90.0);
-			return new ScrollView("scroll", column, style, ScrollAxis.Vertical);
-		});
-		view = panel();
+	public function new(fonts:FontCollection, restyleInPlace:Bool, scrolling:Bool = false,
+			controls:Bool = false) {ui = new UiContext(null, fonts);
+	ui.buildContext.environment.reducedMotion = !scrolling;
+	ui.buildContext.updateInPlace = restyleInPlace;
+	frame = new LayoutFrame(240.0, controls ? 460.0 : 200.0);
+	var rig = this;
+	decorated = controls ? [
+		new DecoratedControl("decorated-icon",
+			_ -> new IconButton("decorated-icon", IconName.Search, "Decorated icon", () -> rig.clicks++)),
+		new DecoratedControl("decorated-check",
+			_ -> new Checkbox("decorated-check", "Decorated check", false, _ -> rig.clicks++)),
+		new DecoratedControl("decorated-radio",
+			_ -> new Radio("decorated-radio", "Decorated radio", "d", false, _ -> rig.clicks++))
+	] : [new DecoratedControl("decorated", _ -> new Button("Decorated", null, null, "decorated"))];
+	this.restyleInPlace = restyleInPlace;
+	panel = () -> new TrackedScope("panel", () -> {
+		rig.panelBuilds++;
+		var items:Array<KeyedView> = controls ? [
+			new KeyedView("icon", new IconButton("icon", IconName.Close, "Close", () -> rig.clicks++)),
+			new KeyedView("check",
+				new Checkbox("check", "Check", rig.checked.value, value -> rig.checked.value = value)),
+			new KeyedView("toggle",
+				new Toggle("toggle", "Toggle", rig.toggled, value -> rig.toggled = value)),
+			new KeyedView("radio", new Radio("radio", "Radio", "r", false, _ -> rig.clicks++)),
+			new KeyedView("group",
+				new RadioGroup("group",
+				[
+					new RadioOption("alpha", "Alpha", "a"),
+					new RadioOption("beta", "Beta", "b")
+				],
+				"a",
+				value -> rig.chosen = value)),
+			new KeyedView("disabled",
+				new Radio("disabled", "Disabled", "x", false, _ -> rig.clicks++, null, false)),
+		] : [
+			new KeyedView("one", new Button("One", null, () -> rig.clicks++, "one")),
+			new KeyedView("two", new Button("Two", null, () -> rig.clicks++, "two")),
+		];
+		for (control in rig.decorated) items.push(new KeyedView(control.key, control));
+		if (!controls) {
+			items.push(new KeyedView("three", new Button("Three", null, () -> rig.clicks++, "three")));
+			items.push(new KeyedView("four", new Button("Four", null, () -> rig.clicks++, "four")));
+		}
+		var column = new Column("column", items);
+		if (!scrolling) return column;
+		var style = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(90.0)};
+		return new ScrollView("scroll", column, style, ScrollAxis.Vertical);
+	});
+	view = panel();
 	}
 
 	public function submit():RenderNode {
@@ -348,10 +340,7 @@ private class EditedGauge implements View {
 	public function inputsEqual(previous:View):Bool return previous == this;
 	public function body(context:BuildContext):ViewRoot {
 		var shown = level.value;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(100.0);
-		style.height = LayoutAxis.fixed(30.0);
-		style.zIndex = shown;
+		var style = new LayoutStyle {width = LayoutAxis.fixed(100.0), height = LayoutAxis.fixed(30.0), zIndex = shown};
 		var node = context.createNode(context.rootId("gauge"), LayoutVisualKind.Box, style);
 		var label = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		label.layout.text = "level " + shown;
@@ -414,9 +403,7 @@ private class TabsRig {
 			new TrackedScope("second-page", () -> new Text("Second page")), onClose: () -> closes++);
 		var disabled = new haxeon.ui.widgets.controls.Tabs.TabItem("disabled", "Disabled", new Text("Disabled page"),
 			false);
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(280);
-		style.height = LayoutAxis.fixed(200);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(280), height = LayoutAxis.fixed(200)};
 		tabs = new haxeon.ui.widgets.controls.Tabs("local-tabs", [first, disabled, second], "first", _ -> changes++,
 			style);
 		decorated = new DecoratedControl("tabs-host", _ -> tabs);
@@ -479,10 +466,8 @@ private class PopupRig implements View {
 		});
 	}
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(150);
-		style.height = LayoutAxis.fixed(36);
-		style.clipToParent = false;
+		var style = new LayoutStyle {width = LayoutAxis.fixed(150), height = LayoutAxis.fixed(36),
+			clipToParent = false};
 		// The panel scope reserves its root identity for the node this returns.
 		var root = context.createNode(context.rootId("popup-anchor"), LayoutVisualKind.Box, style);
 		anchor = root.id;
@@ -501,10 +486,11 @@ private class PopupRig implements View {
 				activeSignal.value = index;
 				selections++;
 			}, () -> closes++, index -> activeSignal.value = index);
-		var overlay = new LayoutStyle();
-		overlay.width = LayoutAxis.fixed(3);
-		overlay.height = LayoutAxis.fixed(3);
-		overlay.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+		var overlay = new LayoutStyle {
+			width = LayoutAxis.fixed(3),
+			height = LayoutAxis.fixed(3),
+			positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute
+		};
 		var added = new RenderNode(context.id("popup-caller"), LayoutVisualKind.Box, overlay);
 		caller = added;
 		var modifier = new RootModifier();
@@ -551,10 +537,7 @@ private class PopupHost implements View {
 	final rig:PopupRig;
 	public function new(rig:PopupRig) this.rig = rig;
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		style.clipToParent = false;
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), clipToParent = false};
 		var root = context.createNode(context.rootId("popup-host"), LayoutVisualKind.Box, style);
 		root.add(rig.describe(context));
 		return root;
@@ -641,19 +624,21 @@ private class PopupHost implements View {
 	static function inlineLocalSnapshots():Void {
 		var padding = haxeon.ui.style.StyleProperty.Padding, background = haxeon.ui.style.StyleProperty.Background;
 		var transform = haxeon.ui.style.StyleProperty.Transform;
-		var local = new LayoutStyle();
-		local.padding = new haxeon.ui.Insets(1, 2, 3, 4);
-		local.background = Color.rgba(0.1, 0.2, 0.3, 1);
-		local.transform = haxeon.ui.Transform2D.translation(5, 6);
+		var local = new LayoutStyle {
+			padding = new haxeon.ui.Insets(1, 2, 3, 4),
+			background = Color.rgba(0.1, 0.2, 0.3, 1),
+			transform = haxeon.ui.Transform2D.translation(5, 6)
+		};
 		var resolver = new haxeon.ui.style.StyleResolver();
 		var target = new haxeon.ui.style.StyleTarget("local-snapshot");
 		var computed = resolver.resolve(target, null, null, null, local), fork = computed.edit().build();
 		resolver.clearCache();
 		// The same target resolved again with other local values, through the cache the first resolution filled.
-		var other = new LayoutStyle();
-		other.padding = new haxeon.ui.Insets(8, 8, 8, 8);
-		other.background = Color.rgba(0.8, 0.8, 0.8, 1);
-		other.transform = haxeon.ui.Transform2D.translation(9, 9);
+		var other = new LayoutStyle {
+			padding = new haxeon.ui.Insets(8, 8, 8, 8),
+			background = Color.rgba(0.8, 0.8, 0.8, 1),
+			transform = haxeon.ui.Transform2D.translation(9, 9)
+		};
 		var recomputed = resolver.resolve(target, null, null, null, other).toNodeStyle();
 		var materialized = computed.toNodeStyle(), forked = fork.toNodeStyle();
 		check(materialized.padding.left == 1 && materialized.background.red == 0.1 && materialized.transform.tx == 5
@@ -1083,12 +1068,11 @@ private class PopupHost implements View {
 			var id = context.id("late-target");
 			target = id.value;
 			if (revealed) {
-				var style = new LayoutStyle();
-				style.width = LayoutAxis.fixed(20);
-				style.height = LayoutAxis.fixed(20);
-				var child = new RenderNode(id, LayoutVisualKind.Box, style);
-				child.focusable = true;
-				child.states = context.interactionStates.get(id);
+				var style = new LayoutStyle {width = LayoutAxis.fixed(20), height = LayoutAxis.fixed(20)};
+				var child = new RenderNode(id, LayoutVisualKind.Box, style) {
+					focusable = true,
+					states = context.interactionStates.get(id)
+				};
 				root.add(child);
 			} else {
 				context.requestFocusAfterLayout(id);
@@ -1269,9 +1253,7 @@ private class PopupHost implements View {
 		var mode = "read", seen = 0.0;
 		var written = new Signal(0);
 		var build = () -> new NodeView(context -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.fixed(80.0);
-			style.height = LayoutAxis.fixed(20.0);
+			var style = new LayoutStyle {width = LayoutAxis.fixed(80.0), height = LayoutAxis.fixed(20.0)};
 			var node = new RenderNode(context.id("callback-target"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
 			written.value;
 			node.onResolved(geometry -> {
@@ -1311,9 +1293,7 @@ private class PopupHost implements View {
 			columnStyle.width = LayoutAxis.fixed(300.0);
 			var column = new RenderNode(context.id("rows"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, columnStyle);
 			for (index in 0...40) {
-				var rowStyle = new LayoutStyle();
-				rowStyle.width = LayoutAxis.grow();
-				rowStyle.height = LayoutAxis.fixed(24.0);
+				var rowStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
 				var row = new RenderNode(context.id("row-" + index), haxeon.ui.LayoutNode.LayoutVisualKind.Box,
 					rowStyle);
 				var text = index == 7 ? label.value : "row " + index;

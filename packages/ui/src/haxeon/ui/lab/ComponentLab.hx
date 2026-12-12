@@ -40,10 +40,10 @@ class ComponentLab implements Observable {
 	var previewWidth:Float = 0.0;
 
 	/** A lab over `registry`'s stories, or the built-in ones, showing `initialStory` or the first. */
-	public function new(?initialStory:String, ?registry:ComponentStoryRegistry) {
-		stories = registry == null ? makeStories() : registry.all();
-		if (stories.length == 0) throw "Component Lab requires at least one story";
-		selectedId = initialStory == null || find(initialStory) == null ? stories[0].id : initialStory;
+	public function new(?initialStory:String,
+			?registry:ComponentStoryRegistry) {stories = registry == null ? makeStories() : registry.all();
+	if (stories.length == 0) throw "Component Lab requires at least one story";
+	selectedId = initialStory == null || find(initialStory) == null ? stories[0].id : initialStory;
 	}
 
 	/** The lab: a story list, the selected story and its controls. */
@@ -67,25 +67,28 @@ class ComponentLab implements Observable {
 			sidebarRows.push(new KeyedView(story.id, button));
 		}
 
-		var sidebarStyle = new LayoutStyle();
-		sidebarStyle.width = LayoutAxis.fixed(250.0);
-		sidebarStyle.height = LayoutAxis.grow();
-		sidebarStyle.padding = new Insets(12.0, 14.0, 12.0, 14.0);
-		sidebarStyle.childGap = 8.0;
-		sidebarStyle.background = Color.rgba(0.035, 0.045, 0.065, 1.0);
+		var sidebarStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(250.0),
+			height = LayoutAxis.grow(),
+			padding = new Insets(12.0, 14.0, 12.0, 14.0),
+			childGap = 8.0,
+			background = Color.rgba(0.035, 0.045, 0.065, 1.0)
+		};
 
-		var canvasStyle = new LayoutStyle();
-		canvasStyle.width = LayoutAxis.grow();
-		canvasStyle.height = LayoutAxis.grow();
-		canvasStyle.padding = new Insets(28.0, 24.0, 28.0, 24.0);
-		canvasStyle.childGap = 18.0;
-		canvasStyle.background = Color.rgba(0.055, 0.065, 0.085, 1.0);
+		var canvasStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = new Insets(28.0, 24.0, 28.0, 24.0),
+			childGap = 18.0,
+			background = Color.rgba(0.055, 0.065, 0.085, 1.0)
+		};
 
-		var previewStyle = new LayoutStyle();
-		previewStyle.width = previewWidth <= 0.0 ? LayoutAxis.grow() : LayoutAxis.fixed(previewWidth);
-		previewStyle.height = LayoutAxis.grow();
-		previewStyle.padding = new Insets(24.0, 24.0, 24.0, 24.0);
-		previewStyle.background = Color.rgba(0.025, 0.032, 0.048, 1.0);
+		var previewStyle = new LayoutStyle {
+			width = previewWidth <= 0.0 ? LayoutAxis.grow() : LayoutAxis.fixed(previewWidth),
+			height = LayoutAxis.grow(),
+			padding = new Insets(24.0, 24.0, 24.0, 24.0),
+			background = Color.rgba(0.025, 0.032, 0.048, 1.0)
+		};
 
 		var content = new Column("lab-canvas",
 			[
@@ -99,10 +102,11 @@ class ComponentLab implements Observable {
 			],
 			canvasStyle);
 
-		var rootStyle = new LayoutStyle();
-		rootStyle.width = LayoutAxis.grow();
-		rootStyle.height = LayoutAxis.grow();
-		rootStyle.direction = LayoutDirection.LeftToRight;
+		var rootStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			direction = LayoutDirection.LeftToRight
+		};
 		return new Row("component-lab",
 			[
 				new KeyedView("catalog", new Column("story-catalog", sidebarRows, sidebarStyle)),
@@ -168,12 +172,13 @@ class ComponentLab implements Observable {
 			lines.push(new KeyedView("submit", new Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms")));
 			lines.push(new KeyedView("render", new Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms")));
 		}
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(260.0);
-		style.height = LayoutAxis.grow();
-		style.padding = new Insets(14.0, 14.0, 14.0, 14.0);
-		style.childGap = 9.0;
-		style.background = Color.rgba(0.035, 0.045, 0.065, 1.0);
+		var style = new LayoutStyle {
+			width = LayoutAxis.fixed(260.0),
+			height = LayoutAxis.grow(),
+			padding = new Insets(14.0, 14.0, 14.0, 14.0),
+			childGap = 9.0,
+			background = Color.rgba(0.035, 0.045, 0.065, 1.0)
+		};
 		return new Column("lab-inspector", lines, style);
 	}
 
@@ -268,9 +273,7 @@ class ComponentLab implements Observable {
 	}
 
 	function tabsStory():View {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(240.0);
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(240.0)};
 		return new Tabs("lab-tabs",
 			[
 				new TabItem("overview", "Overview", new Text("Overview content")),
@@ -283,9 +286,7 @@ class ComponentLab implements Observable {
 	}
 
 	function valueControlsStory():View {
-		var columnStyle = new LayoutStyle();
-		columnStyle.width = LayoutAxis.fixed(480.0);
-		columnStyle.childGap = 18.0;
+		var columnStyle = new LayoutStyle {width = LayoutAxis.fixed(480.0), childGap = 18.0};
 		var slider = new Slider("volume", "Volume", sliderValue, 0.0, 1.0, 0.01, next -> sliderValue = next);
 		var progress = new ProgressBar("progress", sliderValue, 0.0, 1.0, "Progress", animationDuration: 0.0);
 		return new Column("value-controls",
@@ -308,17 +309,13 @@ class ComponentLab implements Observable {
 	}
 
 	function multilineStory():View {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(520.0);
-		style.height = LayoutAxis.fixed(220.0);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(520.0), height = LayoutAxis.fixed(220.0)};
 		return new TextField("multiline-editor", multilineValue, next -> multilineValue = next, style, "Example notes",
 			multiline: true);
 	}
 
 	function tokensStory():View {
-		var columnStyle = new LayoutStyle();
-		columnStyle.width = LayoutAxis.fixed(560.0);
-		columnStyle.childGap = 16.0;
+		var columnStyle = new LayoutStyle {width = LayoutAxis.fixed(560.0), childGap = 16.0};
 		var disabled = new Button("Disabled action", key: "token-disabled", enabled: false);
 		var nav = new Button("Navigation item", onClick: () -> {}, key: "token-navigation",
 			variant: ButtonVariant.Navigation, selected: true);
@@ -343,9 +340,7 @@ class ComponentLab implements Observable {
 	}
 
 	function splitStory():View {
-		var splitStyle = new LayoutStyle();
-		splitStyle.width = LayoutAxis.grow();
-		splitStyle.height = LayoutAxis.fixed(320.0);
+		var splitStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(320.0)};
 		return new SplitView("lab-split",
 			new SizedBox("leading", new Text("Leading pane"), LayoutAxis.grow(), LayoutAxis.grow()),
 			new SizedBox("trailing", new Text("Trailing pane"), LayoutAxis.grow(), LayoutAxis.grow()),
@@ -359,10 +354,11 @@ class ComponentLab implements Observable {
 	}
 
 	static function rowStyle():LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.direction = LayoutDirection.LeftToRight;
-		style.childGap = 12.0;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			direction = LayoutDirection.LeftToRight,
+			childGap = 12.0
+		};
 		return style;
 	}
 }

@@ -33,12 +33,13 @@ class Resource {
 
 	/** Returns the ABI value for a synchronous NativeKit call. */
 	public function nativeValue():ResourceValue {
-		var value = new ResourceValue();
-		value.struct_size = ResourceValue.byteSize();
-		value.flags = flags;
-		value.uri = uri;
-		value.mime_type = mimeType;
-		value.display_name = displayName;
+		var value = new ResourceValue {
+			struct_size = ResourceValue.byteSize(),
+			flags = flags,
+			uri = uri,
+			mime_type = mimeType,
+			display_name = displayName
+		};
 		return value;
 	}
 }

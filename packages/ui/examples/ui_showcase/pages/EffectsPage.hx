@@ -111,10 +111,11 @@ class EffectsPage {
 	}
 
 	static function preview(explorer:UiExplorer, key:String, caption:String):CanvasView {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		style.height = LayoutAxis.fixed(132.0);
-		style.clipToParent = true;
+		var style = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			height = LayoutAxis.fixed(132.0),
+			clipToParent = true
+		};
 		return new CanvasView(key, (canvas:Canvas, geometry) -> {
 			var background = explorer.state.lightTheme
 				? UiExplorer.color(0.91, 0.94, 0.99) : UiExplorer.color(0.07, 0.10, 0.16);

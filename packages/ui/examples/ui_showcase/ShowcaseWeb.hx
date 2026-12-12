@@ -34,20 +34,21 @@ class ShowcaseWeb {
 	public static function main():Void {
 		var config = configuration ?? new ShowcaseConfig(false, Interactive, -1, startOptions(), None,
 			"WEBGL2 · WASM", false);
-		var options = new UiHostOptions();
-		options.title = "Haxeon UI Explorer";
-		options.width = width;
-		options.height = height;
-		options.eventQueueCapacity = 64;
-		options.fonts = [
-			new UiFontAsset("IBMPlexSansArabic-Regular", "host/fonts/IBMPlexSansArabic-Regular.ttf",
-				FontFamily.Default),
-			new UiFontAsset("IBMPlexSansHebrew-Regular", "host/fonts/IBMPlexSansHebrew-Regular.ttf",
-				FontFamily.Default),
-			new UiFontAsset("IBMPlexSansJP-Regular", "host/fonts/IBMPlexSansJP-Regular.ttf", FontFamily.Default),
-			new UiFontAsset("NotoEmoji-Regular", "host/fonts/NotoEmoji-Regular.ttf", FontFamily.Emoji)
-		];
-		options.onError = reportException;
+		var options = new UiHostOptions {
+			title = "Haxeon UI Explorer",
+			width = width,
+			height = height,
+			eventQueueCapacity = 64,
+			fonts = [
+				new UiFontAsset("IBMPlexSansArabic-Regular", "host/fonts/IBMPlexSansArabic-Regular.ttf",
+					FontFamily.Default),
+				new UiFontAsset("IBMPlexSansHebrew-Regular", "host/fonts/IBMPlexSansHebrew-Regular.ttf",
+					FontFamily.Default),
+				new UiFontAsset("IBMPlexSansJP-Regular", "host/fonts/IBMPlexSansJP-Regular.ttf", FontFamily.Default),
+				new UiFontAsset("NotoEmoji-Regular", "host/fonts/NotoEmoji-Regular.ttf", FontFamily.Emoji)
+			],
+			onError = reportException
+		};
 		try {
 			UiHost.run(context -> {
 				var app = new ShowcaseApp(cast context, config);

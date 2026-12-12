@@ -141,9 +141,7 @@ class SelectionDragChecks {
 		if (semanticDrag.selectionAnchor != 3
 			|| semanticDrag.selectionFocus != 10) throw "shift drag changed its original anchor";
 		semanticDrag.dispose();
-		var edgeStyle = new LayoutStyle();
-		edgeStyle.width = LayoutAxis.fixed(200.0);
-		edgeStyle.height = LayoutAxis.fixed(64.0);
+		var edgeStyle = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(64.0)};
 		var edgeText = [for (line in 0...80) "row " + line].join("\n");
 		var edgeArea = new TextField("selection-edge-scroll", edgeText, null, edgeStyle, multiline: true);
 		var edgeFrame = new LayoutFrame(200.0, 64.0);

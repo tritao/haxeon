@@ -84,9 +84,10 @@ class Spinner implements View {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(tokens.spinnerSize);
-		result.height = LayoutAxis.fixed(tokens.spinnerSize);
+		var result = new LayoutStyle {
+			width = LayoutAxis.fixed(tokens.spinnerSize),
+			height = LayoutAxis.fixed(tokens.spinnerSize)
+		};
 		return result;
 	}
 

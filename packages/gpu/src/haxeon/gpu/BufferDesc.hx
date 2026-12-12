@@ -30,13 +30,14 @@ class BufferDesc {
 
 	@:allow(haxeon.gpu.Buffer)
 	function nativeValue():nkgpu_buffer_desc {
-		var value = new nkgpu_buffer_desc();
-		value.struct_size = nkgpu_buffer_desc.byteSize();
-		value.size = size;
-		value.usage = usage;
-		value.data_size = 0;
-		value.dynamic_update = dynamicUpdate ? 1 : 0;
-		value.stream = stream ? 1 : 0;
+		var value = new nkgpu_buffer_desc {
+			struct_size = nkgpu_buffer_desc.byteSize(),
+			size = size,
+			usage = usage,
+			data_size = 0,
+			dynamic_update = dynamicUpdate ? 1 : 0,
+			stream = stream ? 1 : 0
+		};
 		return value;
 	}
 }

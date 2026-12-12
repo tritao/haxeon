@@ -35,12 +35,13 @@ class Stack implements View {
 			for (layer in layers) {
 				var child = context.withStyleParent(computed,
 					() -> context.withScope(new Key(layer.key), () -> {
-						var placement = new RootModifier();
-						placement.positioning = LayoutPositioning.Absolute;
-						placement.positionX = layer.x;
-						placement.positionY = layer.y;
-						placement.zIndex = layer.zIndex;
-						placement.clipToParent = layer.clipToParent;
+						var placement = new RootModifier {
+							positioning = LayoutPositioning.Absolute,
+							positionX = layer.x,
+							positionY = layer.y,
+							zIndex = layer.zIndex,
+							clipToParent = layer.clipToParent
+						};
 						if (layer.width != null) placement.width = cast layer.width;
 						if (layer.height != null) placement.height = cast layer.height;
 						return context.build(layer.view, placement);
@@ -52,9 +53,7 @@ class Stack implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.grow();
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 }

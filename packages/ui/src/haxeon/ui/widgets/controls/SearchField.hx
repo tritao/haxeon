@@ -78,14 +78,13 @@ class SearchField implements View {
 			var iconSize = touchSized ? 18.0 : 15.0;
 			var leadingBox = touchSized ? 20.0 : 18.0;
 			var icon = new Icon("search-icon", IconName.Search, iconSize, context.theme.tokens.textSecondary);
-			var leadingStyle = new LayoutStyle();
-			leadingStyle.width = LayoutAxis.fixed(leadingBox);
-			leadingStyle.height = LayoutAxis.fixed(leadingBox);
+			var leadingStyle = new LayoutStyle {
+				width = LayoutAxis.fixed(leadingBox),
+				height = LayoutAxis.fixed(leadingBox)
+			};
 			var leading = new Align("leading", icon, LayoutAlignmentX.Center, LayoutAlignmentY.Center, leadingStyle);
 
-			var inputStyle = new LayoutStyle();
-			inputStyle.width = LayoutAxis.grow();
-			inputStyle.height = LayoutAxis.fixed(24.0);
+			var inputStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
 			// The field's box is the row around it; the theme's search-input rule makes the input's own box invisible.
 			var input = new TextField("input", value, next -> {
 				value = next;
@@ -123,12 +122,13 @@ class SearchField implements View {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens, touchDensity:Bool):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fixed(touchDensity ? tokens.fieldHeight.max(44.0) : tokens.fieldHeight);
-		result.padding = tokens.fieldPadding;
-		result.childGap = tokens.spacingMedium;
-		result.childAlignY = LayoutAlignmentY.Center;
+		var result = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(touchDensity ? tokens.fieldHeight.max(44.0) : tokens.fieldHeight),
+			padding = tokens.fieldPadding,
+			childGap = tokens.spacingMedium,
+			childAlignY = LayoutAlignmentY.Center
+		};
 		return result;
 	}
 }

@@ -245,9 +245,7 @@ class AccessibilityContract {
 			|| progressSemantics.numericMinimum != 2.0 || progressSemantics.numericMaximum != 10.0
 			|| !progressSemantics.states.contains(AccessibilityState.ReadOnly)) return 10;
 
-		var listStyle = new LayoutStyle();
-		listStyle.width = LayoutAxis.fixed(256.0);
-		listStyle.height = LayoutAxis.fixed(320.0);
+		var listStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(320.0)};
 		var controller = new haxeon.ui.widgets.scroll.ScrollController();
 		var logicalRows = new VirtualList("accessibility-large-list",
 			10000,
@@ -366,9 +364,7 @@ class AccessibilityContract {
 	}
 
 	static function checkSelectOverlay(context:UiContext):Bool {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(96.0);
-		style.height = LayoutAxis.fixed(36.0);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(96.0), height = LayoutAxis.fixed(36.0)};
 		var positioned = new Select("positioned-select",
 			[
 				new SelectOption("one", "One", "one"),
@@ -464,9 +460,7 @@ class AccessibilityContract {
 	static function checkSelectScroll(context:UiContext):Bool {
 		var options:Array<SelectOption<String>> = [];
 		for (index in 0...12) options.push(new SelectOption("item-" + index, "Item " + index, "item-" + index));
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(120.0);
-		style.height = LayoutAxis.fixed(36.0);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(120.0), height = LayoutAxis.fixed(36.0)};
 		var select = new Select("scrolling-select", options, "item-0", null, style);
 		var stack = new Stack("scrolling-select-stack",
 			[new StackChild("select", select, 8.0, 8.0, 1, LayoutAxis.fixed(120.0), LayoutAxis.fixed(36.0), false)]);
@@ -643,43 +637,40 @@ class AccessibilityContract {
 		treeItem.semantics = new Semantics(AccessibilityRole.TreeItem, "Folder");
 		treeItem.add(new RenderNode(new WidgetId(900007)));
 		root.add(treeItem);
-		var sliderSemantics = new Semantics(AccessibilityRole.Slider, "Level");
-		sliderSemantics.numericMinimum = 0.0;
-		sliderSemantics.numericMaximum = 1.0;
-		sliderSemantics.numericValue = 2.0;
+		var sliderSemantics = new Semantics(AccessibilityRole.Slider, "Level") {
+			numericMinimum = 0.0,
+			numericMaximum = 1.0,
+			numericValue = 2.0
+		};
 		var slider = new RenderNode(new WidgetId(900008));
 		slider.semantics = sliderSemantics;
 		root.add(slider);
 		var collectionItem = new RenderNode(new WidgetId(900009));
-		var collectionSemantics = new Semantics(AccessibilityRole.CollectionItem);
-		collectionSemantics.setSize = 16;
-		collectionSemantics.positionInSet = 17;
+		var collectionSemantics = new Semantics(AccessibilityRole.CollectionItem) {setSize = 16, positionInSet = 17};
 		collectionItem.semantics = collectionSemantics;
 		root.add(collectionItem);
 		var grid = new RenderNode(new WidgetId(900010));
-		var gridSemantics = new Semantics(AccessibilityRole.Grid);
-		gridSemantics.rowCount = 2;
-		gridSemantics.columnCount = 2;
+		var gridSemantics = new Semantics(AccessibilityRole.Grid) {rowCount = 2, columnCount = 2};
 		grid.semantics = gridSemantics;
 		var cell = new RenderNode(new WidgetId(900011));
-		var cellSemantics = new Semantics(AccessibilityRole.Cell);
-		cellSemantics.rowIndex = 2;
-		cellSemantics.columnIndex = 1;
+		var cellSemantics = new Semantics(AccessibilityRole.Cell) {rowIndex = 2, columnIndex = 1};
 		cell.semantics = cellSemantics;
 		grid.add(cell);
 		root.add(grid);
 		var disabledParent = new RenderNode(new WidgetId(900012));
 		disabledParent.enabled = false;
-		var disabledFocus = new RenderNode(new WidgetId(900013));
-		disabledFocus.focusable = true;
-		disabledFocus.semantics = new Semantics(AccessibilityRole.Button, "Unavailable");
+		var disabledFocus = new RenderNode(new WidgetId(900013)) {
+			focusable = true,
+			semantics = new Semantics(AccessibilityRole.Button, "Unavailable")
+		};
 		disabledParent.add(disabledFocus);
 		root.add(disabledParent);
 		var invalidText = new RenderNode(new WidgetId(900014));
-		var invalidTextSemantics = new Semantics(AccessibilityRole.TextField, "Invalid text", "value");
-		invalidTextSemantics.documentLength = 0;
-		invalidTextSemantics.selectionStart = 3;
-		invalidTextSemantics.selectionEnd = 2;
+		var invalidTextSemantics = new Semantics(AccessibilityRole.TextField, "Invalid text", "value") {
+			documentLength = 0,
+			selectionStart = 3,
+			selectionEnd = 2
+		};
 		invalidText.semantics = invalidTextSemantics;
 		root.add(invalidText);
 		return root;
@@ -690,12 +681,11 @@ private class DisabledSemanticContainer implements haxeon.ui.core.View {
 	public function new() {}
 
 	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		var root = new RenderNode(context.id("disabled-container"), LayoutVisualKind.Box, style);
-		root.enabled = false;
-		root.semantics = new Semantics(AccessibilityRole.Group, "Unavailable controls");
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var root = new RenderNode(context.id("disabled-container"), LayoutVisualKind.Box, style) {
+			enabled = false,
+			semantics = new Semantics(AccessibilityRole.Group, "Unavailable controls")
+		};
 		var child = new Button("Unavailable action");
 		root.add(context.withScope(new Key("child"), () -> child.build(context)));
 		return root;
@@ -706,61 +696,52 @@ private class AccessibilityMetadataView implements haxeon.ui.core.View {
 	public function new() {}
 
 	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
-		var rootStyle = new LayoutStyle();
-		rootStyle.width = LayoutAxis.fixed(256.0);
-		rootStyle.height = LayoutAxis.fixed(192.0);
-		rootStyle.direction = LayoutDirection.TopToBottom;
+		var rootStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(256.0),
+			height = LayoutAxis.fixed(192.0),
+			direction = LayoutDirection.TopToBottom
+		};
 		var root = new RenderNode(context.id("metadata-root"), LayoutVisualKind.Box, rootStyle);
 		root.semantics = new Semantics(AccessibilityRole.Group, "Metadata");
 
-		var gridStyle = new LayoutStyle();
-		gridStyle.width = LayoutAxis.grow();
-		gridStyle.height = LayoutAxis.fixed(80.0);
+		var gridStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(80.0)};
 		var grid = new RenderNode(context.id("grid"), LayoutVisualKind.Box, gridStyle);
-		var gridSemantics = new Semantics(AccessibilityRole.Grid, "Grid");
-		gridSemantics.rowCount = 2;
-		gridSemantics.columnCount = 3;
-		gridSemantics.orientation = AccessibilityOrientation.Horizontal;
+		var gridSemantics = new Semantics(AccessibilityRole.Grid, "Grid") {
+			rowCount = 2,
+			columnCount = 3,
+			orientation = AccessibilityOrientation.Horizontal
+		};
 		grid.semantics = gridSemantics;
-		var rowStyle = new LayoutStyle();
-		rowStyle.width = LayoutAxis.grow();
-		rowStyle.height = LayoutAxis.fixed(32.0);
+		var rowStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(32.0)};
 		var row = new RenderNode(context.id("row"), LayoutVisualKind.Box, rowStyle);
 		var rowSemantics = new Semantics(AccessibilityRole.Row, "Second row");
 		rowSemantics.hierarchyLevel = 1;
 		row.semantics = rowSemantics;
-		var cellStyle = new LayoutStyle();
-		cellStyle.width = LayoutAxis.fixed(80.0);
-		cellStyle.height = LayoutAxis.fixed(32.0);
+		var cellStyle = new LayoutStyle {width = LayoutAxis.fixed(80.0), height = LayoutAxis.fixed(32.0)};
 		var cell = new RenderNode(context.id("cell"), LayoutVisualKind.Box, cellStyle);
-		var cellSemantics = new Semantics(AccessibilityRole.Cell, "Cell");
-		cellSemantics.rowIndex = 1;
-		cellSemantics.columnIndex = 2;
-		cellSemantics.rowSpan = 1;
-		cellSemantics.columnSpan = 1;
-		cellSemantics.orientation = AccessibilityOrientation.Horizontal;
+		var cellSemantics = new Semantics(AccessibilityRole.Cell, "Cell") {
+			rowIndex = 1,
+			columnIndex = 2,
+			rowSpan = 1,
+			columnSpan = 1,
+			orientation = AccessibilityOrientation.Horizontal
+		};
 		cell.semantics = cellSemantics;
 		row.add(cell);
 		grid.add(row);
 		root.add(grid);
 
-		var treeStyle = new LayoutStyle();
-		treeStyle.width = LayoutAxis.grow();
-		treeStyle.height = LayoutAxis.fixed(100.0);
+		var treeStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(100.0)};
 		var tree = new RenderNode(context.id("tree"), LayoutVisualKind.Box, treeStyle);
 		tree.semantics = new Semantics(AccessibilityRole.Tree, "Hierarchy");
-		var parentStyle = new LayoutStyle();
-		parentStyle.width = LayoutAxis.grow();
-		parentStyle.height = LayoutAxis.fixed(40.0);
+		var parentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(40.0)};
 		var parent = new RenderNode(context.id("tree-item-parent"), LayoutVisualKind.Box, parentStyle);
 		var parentSemantics = new Semantics(AccessibilityRole.TreeItem, "Parent");
 		parentSemantics.hierarchyLevel = 1;
 		parentSemantics.states |= AccessibilityState.Expanded;
 		parentSemantics.actions = AccessibilityAction.Expand | AccessibilityAction.Collapse;
 		parent.semantics = parentSemantics;
-		var childStyle = new LayoutStyle();
-		childStyle.width = LayoutAxis.grow();
-		childStyle.height = LayoutAxis.fixed(32.0);
+		var childStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(32.0)};
 		var child = new RenderNode(context.id("tree-item-child"), LayoutVisualKind.Box, childStyle);
 		var childSemantics = new Semantics(AccessibilityRole.TreeItem, "Child");
 		childSemantics.hierarchyLevel = 2;

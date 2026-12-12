@@ -31,10 +31,7 @@ class WebViewSlot implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fixed(430.0);
-		result.clipToParent = true;
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(430.0), clipToParent = true};
 		return result;
 	}
 }

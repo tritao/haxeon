@@ -26,9 +26,7 @@ class GesturesPage {
 			"Haxe recognizers arbitrate taps, holds and drags; frame-ticked tween and spring controllers animate ordinary UI state.");
 		var stageStyle = explorer.panelStyle();
 		stageStyle.height = LayoutAxis.fixed(174.0);
-		var cardStyle = new LayoutStyle();
-		cardStyle.width = LayoutAxis.grow();
-		cardStyle.height = LayoutAxis.fixed(48.0);
+		var cardStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(48.0)};
 		var buttonStyle = ShowcaseKit.buttonStyle();
 		buttonStyle.width = LayoutAxis.grow();
 		buttonStyle.height = LayoutAxis.fixed(48.0);
@@ -112,11 +110,12 @@ class GesturesPage {
 	}
 
 	static function motionMarker(label:String, background:Color):View {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(112.0);
-		style.height = LayoutAxis.fixed(34.0);
-		style.padding = new Insets(9.0, 6.0, 9.0, 6.0);
-		style.background = background;
+		var style = new LayoutStyle {
+			width = LayoutAxis.fixed(112.0),
+			height = LayoutAxis.fixed(34.0),
+			padding = new Insets(9.0, 6.0, 9.0, 6.0),
+			background = background
+		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
 		return new Padding("motion-marker-padding",

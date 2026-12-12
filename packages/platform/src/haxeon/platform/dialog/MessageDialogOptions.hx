@@ -31,14 +31,15 @@ class MessageDialogOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeMessageDialogOptions {
-		var value = new NativeMessageDialogOptions();
-		value.struct_size = NativeMessageDialogOptions.byteSize();
-		value.message = message;
-		value.title = title;
-		value.kind = kind;
-		value.buttons = buttons;
-		value.yes_label = yesLabel;
-		value.checkbox_label = checkboxLabel;
+		var value = new NativeMessageDialogOptions {
+			struct_size = NativeMessageDialogOptions.byteSize(),
+			message = message,
+			title = title,
+			kind = kind,
+			buttons = buttons,
+			yes_label = yesLabel,
+			checkbox_label = checkboxLabel
+		};
 		return value;
 	}
 }

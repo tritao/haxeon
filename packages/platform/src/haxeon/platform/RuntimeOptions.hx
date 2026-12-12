@@ -26,13 +26,14 @@ class RuntimeOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():InitOptions {
-		var value = new InitOptions();
-		value.struct_size = InitOptions.byteSize();
-		value.event_queue_capacity = eventQueueCapacity;
-		value.application_id = applicationId;
-		value.application_name = applicationName;
-		value.render_thread = renderThread;
-		value.api_version = nativekit.ffi.NativeKit.nk_api_version();
+		var value = new InitOptions {
+			struct_size = InitOptions.byteSize(),
+			event_queue_capacity = eventQueueCapacity,
+			application_id = applicationId,
+			application_name = applicationName,
+			render_thread = renderThread,
+			api_version = nativekit.ffi.NativeKit.nk_api_version()
+		};
 		return value;
 	}
 }

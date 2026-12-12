@@ -83,16 +83,18 @@ class BottomBar implements View {
 		tabs.orientation = AccessibilityOrientation.Horizontal;
 		root.semantics = tabs;
 
-		var dividerStyle = new LayoutStyle();
-		dividerStyle.width = LayoutAxis.grow();
-		dividerStyle.height = LayoutAxis.fixed(1.0);
-		dividerStyle.background = context.theme.tokens.border;
+		var dividerStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(1.0),
+			background = context.theme.tokens.border
+		};
 		root.add(NavUi.child(context, "divider", "bottom-bar-divider", dividerStyle));
 
-		var rowStyle = new LayoutStyle();
-		rowStyle.width = LayoutAxis.grow();
-		rowStyle.direction = LayoutDirection.LeftToRight;
-		rowStyle.padding = new Insets(0.0, 6.0, 0.0, 6.0 + (bottomInset > 0.0 ? bottomInset : 0.0));
+		var rowStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			direction = LayoutDirection.LeftToRight,
+			padding = new Insets(0.0, 6.0, 0.0, 6.0 + (bottomInset > 0.0 ? bottomInset : 0.0))
+		};
 		var row = NavUi.child(context, "items", "bottom-bar-items", rowStyle);
 		for (position in 0...items.length) {
 			var item = items[position];
@@ -105,13 +107,14 @@ class BottomBar implements View {
 
 	function buildItem(context:BuildContext, item:BottomBarItem, position:Int):RenderNode {
 		var active = item.id == selected;
-		var itemStyle = new LayoutStyle();
-		itemStyle.width = items.length > 0 ? LayoutAxis.percent(1.0 / items.length) : LayoutAxis.grow();
-		itemStyle.height = LayoutAxis.fixed(56.0);
-		itemStyle.direction = LayoutDirection.TopToBottom;
-		itemStyle.childAlignX = LayoutAlignmentX.Center;
-		itemStyle.childDistribution = LayoutDistribution.Center;
-		itemStyle.childGap = 3.0;
+		var itemStyle = new LayoutStyle {
+			width = items.length > 0 ? LayoutAxis.percent(1.0 / items.length) : LayoutAxis.grow(),
+			height = LayoutAxis.fixed(56.0),
+			direction = LayoutDirection.TopToBottom,
+			childAlignX = LayoutAlignmentX.Center,
+			childDistribution = LayoutDistribution.Center,
+			childGap = 3.0
+		};
 		var node = NavUi.box(context, context.rootId("bottom-bar-item"), "bottom-bar-item", item.id, itemStyle,
 			["bottom-bar-item"]);
 		node.focusable = true;
@@ -130,38 +133,40 @@ class BottomBar implements View {
 		var accent = context.theme.tokens.accent;
 		var foreground = active ? accent : context.theme.tokens.textSecondary;
 
-		var iconBoxStyle = new LayoutStyle();
-		iconBoxStyle.width = LayoutAxis.fixed(56.0);
-		iconBoxStyle.height = LayoutAxis.fixed(30.0);
-		iconBoxStyle.childAlignX = LayoutAlignmentX.Center;
-		iconBoxStyle.childDistribution = LayoutDistribution.Center;
-		iconBoxStyle.radiusTopLeft = 15.0;
-		iconBoxStyle.radiusTopRight = 15.0;
-		iconBoxStyle.radiusBottomLeft = 15.0;
-		iconBoxStyle.radiusBottomRight = 15.0;
-		iconBoxStyle.background = active ? Color.rgba(accent.red, accent.green, accent.blue, 0.14) : NavUi.transparent;
+		var iconBoxStyle = new LayoutStyle {
+			width = LayoutAxis.fixed(56.0),
+			height = LayoutAxis.fixed(30.0),
+			childAlignX = LayoutAlignmentX.Center,
+			childDistribution = LayoutDistribution.Center,
+			radiusTopLeft = 15.0,
+			radiusTopRight = 15.0,
+			radiusBottomLeft = 15.0,
+			radiusBottomRight = 15.0,
+			background = active ? Color.rgba(accent.red, accent.green, accent.blue, 0.14) : NavUi.transparent
+		};
 		var iconBox = NavUi.child(context, "icon-box", "bottom-bar-icon-box", iconBoxStyle);
 		iconBox.add(context.withScope(new Key("icon"),
 			() -> new Icon("glyph", item.icon, 22.0, foreground).build(context)));
 		if (item.badge != null && item.badge > 0) {
 			var countText = item.badge > 99 ? "99+" : '${item.badge}';
-			var badgeStyle = new LayoutStyle();
-			badgeStyle.positioning = LayoutPositioning.Absolute;
-			badgeStyle.positionX = 33.0;
-			badgeStyle.positionY = -2.0;
-			badgeStyle.zIndex = 1;
-			badgeStyle.clipToParent = false;
-			badgeStyle.width = LayoutAxis.fit(16.0);
-			badgeStyle.height = LayoutAxis.fixed(16.0);
-			badgeStyle.padding = new Insets(4.0, 0.0, 4.0, 0.0);
-			badgeStyle.childAlignY = LayoutAlignmentY.Center;
-			badgeStyle.childDistribution = LayoutDistribution.Center;
-			badgeStyle.direction = LayoutDirection.LeftToRight;
-			badgeStyle.background = context.theme.tokens.danger;
-			badgeStyle.radiusTopLeft = 8.0;
-			badgeStyle.radiusTopRight = 8.0;
-			badgeStyle.radiusBottomLeft = 8.0;
-			badgeStyle.radiusBottomRight = 8.0;
+			var badgeStyle = new LayoutStyle {
+				positioning = LayoutPositioning.Absolute,
+				positionX = 33.0,
+				positionY = -2.0,
+				zIndex = 1,
+				clipToParent = false,
+				width = LayoutAxis.fit(16.0),
+				height = LayoutAxis.fixed(16.0),
+				padding = new Insets(4.0, 0.0, 4.0, 0.0),
+				childAlignY = LayoutAlignmentY.Center,
+				childDistribution = LayoutDistribution.Center,
+				direction = LayoutDirection.LeftToRight,
+				background = context.theme.tokens.danger,
+				radiusTopLeft = 8.0,
+				radiusTopRight = 8.0,
+				radiusBottomLeft = 8.0,
+				radiusBottomRight = 8.0
+			};
 			var badge = NavUi.child(context, "badge", "bottom-bar-badge", badgeStyle);
 			badge.hitTestSelf = false;
 			badge.add(NavUi.label(context, "count", countText, 10.0, NavUi.white));

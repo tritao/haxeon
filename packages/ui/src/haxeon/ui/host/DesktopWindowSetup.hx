@@ -31,14 +31,13 @@ internal class DesktopWindowSetup {
 	/** The bounds a maximized window restores to: the last ones read while it was not maximized. */
 	var restoredPlacement:Null<WindowPlacement> = null;
 
-	public function new(host:UiHostOptions) {
-		options = host.window;
-		openWidth = host.width;
-		openHeight = host.height;
-		customChrome = options.customTitlebar
-			&& NativeKit.nk_get_capabilities().contains(Capabilities.WindowCustomDecorations);
-		// Windows creates the taskbar button when the window shows, so the icons are set before that.
-		deferShow = options.icons != null && Environment.operatingSystem() == OperatingSystem.Windows;
+	public function new(host:UiHostOptions) {options = host.window;
+	openWidth = host.width;
+	openHeight = host.height;
+	customChrome = options.customTitlebar
+		&& NativeKit.nk_get_capabilities().contains(Capabilities.WindowCustomDecorations);
+	// Windows creates the taskbar button when the window shows, so the icons are set before that.
+	deferShow = options.icons != null && Environment.operatingSystem() == OperatingSystem.Windows;
 	}
 
 	/** The window's opening width: at least the minimum. */
@@ -65,11 +64,12 @@ internal class DesktopWindowSetup {
 			var offset = 0;
 			for (icon in icons.imageList()) {
 				pixels.blit(offset, icon.pixels, 0, icon.pixels.length);
-				var image = new IconImage();
-				image.offset = offset;
-				image.width = icon.width;
-				image.height = icon.height;
-				image.stride = icon.stride;
+				var image = new IconImage {
+					offset = offset,
+					width = icon.width,
+					height = icon.height,
+					stride = icon.stride
+				};
 				images.push(image);
 				offset += icon.pixels.length;
 			}
@@ -136,9 +136,7 @@ internal class DesktopWindowSetup {
 		if (options.minimumWidth == 0 && options.minimumHeight == 0) return;
 		var minimumWidth = (options.minimumWidth * zoom).ceil().toInt(),
 			minimumHeight = (options.minimumHeight * zoom).ceil().toInt();
-		var limits = new WindowSizeLimits();
-		limits.min_width = minimumWidth;
-		limits.min_height = minimumHeight;
+		var limits = new WindowSizeLimits {min_width = minimumWidth, min_height = minimumHeight};
 		if (NativeKit.nk_window_set_size_limits(window, limits) != Result.Ok)
 			throw "Window size limits failed: " + NativeKit.nk_last_error();
 		// New limits alone need not resize a window that is already smaller.

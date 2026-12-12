@@ -32,9 +32,7 @@ class InspectionOverlay {
 	public static function highlight(explorer:UiExplorer):CanvasView {
 		var highlightId = explorer.state.inspector.hoveredNodeId
 			!= 0 ? explorer.state.inspector.hoveredNodeId : explorer.state.inspector.selectedNodeId;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return new CanvasView("inspector-highlight", (canvas, overlayGeometry) -> {
 			if (highlightId == 0) return;
 			var root = explorer.context.root;

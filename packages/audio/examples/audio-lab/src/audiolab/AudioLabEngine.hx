@@ -87,19 +87,18 @@ class AudioLabEngine implements Disposable {
 	var trackerNotes:Array<Int> = [48, 48, 55, 60, 48, 48, 55, 62, 43, 43, 50, 55, 45, 45, 52, 57];
 
 	public function new(playback:Bool = false) {
-		var options = new DspEngineOptions();
-		options.sampleRate = SAMPLE_RATE;
-		options.channels = CHANNELS;
-		options.blockSize = BLOCK_SIZE;
-		options.maxVoices = MAX_VOICES;
+		var options = new DspEngineOptions {
+			sampleRate = SAMPLE_RATE,
+			channels = CHANNELS,
+			blockSize = BLOCK_SIZE,
+			maxVoices = MAX_VOICES
+		};
 		dsp = DspEngine.create(options);
 		target = new DspRenderTarget(BLOCK_SIZE, CHANNELS);
 		for (_ in 0...64)
 			scope.push(0.0);
 		if (playback) {
-			var device = new DeviceOptions();
-			device.sampleRate = SAMPLE_RATE;
-			device.channels = CHANNELS;
+			var device = new DeviceOptions {sampleRate = SAMPLE_RATE, channels = CHANNELS};
 			switch Mixer.configureDevice(device) {
 				case Err(error):
 					playbackStatus = "Playback unavailable: " + error.describe();

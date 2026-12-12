@@ -100,10 +100,11 @@ class GraphicsPage {
 	}
 
 	static function cubeStyle(explorer:UiExplorer):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		style.height = LayoutAxis.fixed((explorer.height * 0.42).clamp(340.0, 520.0));
-		style.background = Color.rgba(0.035, 0.055, 0.09, 1.0);
+		var style = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			height = LayoutAxis.fixed((explorer.height * 0.42).clamp(340.0, 520.0)),
+			background = Color.rgba(0.035, 0.055, 0.09, 1.0)
+		};
 		style.radiusTopLeft = style.radiusTopRight = 6.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 6.0;
 		style.clipToParent = true;
@@ -165,9 +166,7 @@ class GraphicsPage {
 		var key = label.toLowerCase().split(" ").join("-");
 		var image = new ImageView(key + "-image", source,
 			label + " image preview", imageSampleStyle(explorer), fit:);
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.percent(0.32);
-		style.childGap = 6.0;
+		var style = new LayoutStyle {width = LayoutAxis.percent(0.32), childGap = 6.0};
 		return new Column(key + "-sample", [
 			explorer.keyed("label", explorer.caption(label)),
 			explorer.keyed("image", image)
@@ -181,12 +180,13 @@ class GraphicsPage {
 	}
 
 	static function imageSampleStyle(explorer:UiExplorer):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		style.height = LayoutAxis.fixed(150.0);
-		style.background = explorer.state.lightTheme
-			? UiExplorer.color(0.88, 0.91, 0.96) : UiExplorer.color(0.04, 0.06, 0.10);
-		style.clipToParent = true;
+		var style = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			height = LayoutAxis.fixed(150.0),
+			background = explorer.state.lightTheme
+				? UiExplorer.color(0.88, 0.91, 0.96) : UiExplorer.color(0.04, 0.06, 0.10),
+			clipToParent = true
+		};
 		return style;
 	}
 
@@ -236,9 +236,7 @@ class GraphicsPage {
 
 	static function retainedRevisionDemo(explorer:UiExplorer):View {
 		var offset = explorer.state.retainedLayerOffset;
-		var metricsStyle = new LayoutStyle();
-		metricsStyle.width = LayoutAxis.stretch();
-		metricsStyle.childGap = 4.0;
+		var metricsStyle = new LayoutStyle {width = LayoutAxis.stretch(), childGap = 4.0};
 		return explorer.panel("retained-revisions-panel",
 			[explorer.keyed("heading", explorer.heading("Revision-aware retained work")),
 			explorer.keyed("copy",
@@ -259,11 +257,12 @@ class GraphicsPage {
 	}
 
 	static function retainedRevisionPreview(explorer:UiExplorer, offset:Float):CanvasView {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		style.height = LayoutAxis.fixed(150.0);
-		style.padding = new Insets(12.0, 12.0, 12.0, 12.0);
-		style.transform = Transform2D.translation(offset, 0.0);
+		var style = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			height = LayoutAxis.fixed(150.0),
+			padding = new Insets(12.0, 12.0, 12.0, 12.0),
+			transform = Transform2D.translation(offset, 0.0)
+		};
 		return new CanvasView("retained-layer", (canvas, geometry) -> {
 			var background = explorer.state.lightTheme
 				? Color.rgba(0.06, 0.10, 0.18, 1.0)
@@ -282,11 +281,12 @@ class GraphicsPage {
 	}
 
 	static function controlsStyle(explorer:UiExplorer):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		style.direction = LayoutDirection.LeftToRight;
-		style.childGap = 12.0;
-		style.padding = new Insets(0.0, 0.0, 0.0, 0.0);
+		var style = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			direction = LayoutDirection.LeftToRight,
+			childGap = 12.0,
+			padding = new Insets(0.0, 0.0, 0.0, 0.0)
+		};
 		return style;
 	}
 
@@ -357,11 +357,12 @@ class GraphicsPage {
 	}
 
 	static function previewStyle(explorer:UiExplorer):LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		style.height = LayoutAxis.fixed(92.0);
-		style.background = explorer.state.lightTheme
-			? UiExplorer.color(0.93, 0.95, 0.98) : UiExplorer.color(0.07, 0.10, 0.16);
+		var style = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			height = LayoutAxis.fixed(92.0),
+			background = explorer.state.lightTheme
+				? UiExplorer.color(0.93, 0.95, 0.98) : UiExplorer.color(0.07, 0.10, 0.16)
+		};
 		style.radiusTopLeft = style.radiusTopRight = 6.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 6.0;
 		style.clipToParent = true;

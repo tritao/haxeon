@@ -23,9 +23,7 @@ private class Body implements View {
 	public function inputsEqual(previous:View):Bool return false;
 
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(size.value);
-		style.height = LayoutAxis.fixed(20);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(size.value), height = LayoutAxis.fixed(20)};
 		var node = context.createNode(context.rootId("body"), LayoutVisualKind.Box, style);
 		node.styleType = "body";
 		return node;
@@ -42,9 +40,7 @@ private class Caller implements View {
 	public function new() {}
 
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(200 + outer.value);
-		style.height = LayoutAxis.fixed(100);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("caller"), LayoutVisualKind.Box, style);
 		var modifier = new RootModifier();
 		if (stretch) modifier.width = LayoutAxis.grow();

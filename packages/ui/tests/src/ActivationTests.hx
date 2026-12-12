@@ -21,9 +21,7 @@ import haxeon.ui.widgets.text.Text;
 class ActivationTests {
 	static function check(value:Bool, message:String):Void if (!value) throw message;
 	static function style():LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(140);
-		result.height = LayoutAxis.fixed(40);
+		var result = new LayoutStyle {width = LayoutAxis.fixed(140), height = LayoutAxis.fixed(40)};
 		return result;
 	}
 

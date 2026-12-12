@@ -57,9 +57,7 @@ class TreeExpansionTests {
 		fonts.addDefaultFonts();
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(320);
-		style.height = LayoutAxis.fixed(240);
+		var style = new LayoutStyle {width = LayoutAxis.fixed(320), height = LayoutAxis.fixed(240)};
 		var model = new ExpansionItems();
 		var tree = new TreeView("tree", model, style);
 		var pane = new TrackedScope("pane", () -> tree);

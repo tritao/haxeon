@@ -28,13 +28,14 @@ class CircuitHud implements View {
 	}
 
 	public function body(buildContext:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(height);
-		style.padding = new Insets(12, 0, 12, 0);
-		style.childAlignY = LayoutAlignmentY.Center;
-		style.childGap = 12;
-		style.background = Color.rgba(0.09, 0.12, 0.19, 1);
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(height),
+			padding = new Insets(12, 0, 12, 0),
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 12,
+			background = Color.rgba(0.09, 0.12, 0.19, 1)
+		};
 		var status = switch game.state {
 			case Playing: "Nodes left: " + game.remaining;
 			case Finished(Captured): "Caught · " + game.remaining + " left";

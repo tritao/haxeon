@@ -745,9 +745,7 @@ class UiExplorer implements Disposable {
 		return context.submit(new ExplorerRoot(this), layout);
 
 	function buildRoot():Stack {
-		var rootStyle = new LayoutStyle();
-		rootStyle.width = LayoutAxis.grow();
-		rootStyle.height = LayoutAxis.grow();
+		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var layers:Array<StackChild> = [
 			new StackChild("explorer-shell", buildShell()),
 			new StackChild("window-resize-zones", buildWindowResizeZones(), 0.0, 0.0, -1)
@@ -759,17 +757,17 @@ class UiExplorer implements Disposable {
 
 	function buildWindowResizeZones():Column {
 		var edge = WINDOW_RESIZE_EDGE;
-		var rowStyle = new LayoutStyle();
-		rowStyle.width = LayoutAxis.grow();
-		rowStyle.height = LayoutAxis.fixed(edge);
-		rowStyle.direction = LayoutDirection.LeftToRight;
-		var middleStyle = new LayoutStyle();
-		middleStyle.width = LayoutAxis.grow();
-		middleStyle.height = LayoutAxis.grow();
-		middleStyle.direction = LayoutDirection.LeftToRight;
-		var columnStyle = new LayoutStyle();
-		columnStyle.width = LayoutAxis.grow();
-		columnStyle.height = LayoutAxis.grow();
+		var rowStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(edge),
+			direction = LayoutDirection.LeftToRight
+		};
+		var middleStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			direction = LayoutDirection.LeftToRight
+		};
+		var columnStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 
 		var north = new Row("window-chrome-north", [
 			new KeyedView("northwest", resizeZone("northwest", WindowDecorationRegionKind.ResizeNorthwest,
@@ -817,10 +815,7 @@ class UiExplorer implements Disposable {
 			page = ExplorerCatalog.find("overview");
 		if (page != null)
 			page.builder(this, items);
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fit();
-		style.childGap = 16.0;
+		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 16.0};
 		// The scroll view's gutter, which its overlay scrollbar draws in (ExplorerShell).
 		style.padding = new Insets(0.0, 0.0, 22.0, 0.0);
 		var pageContent = new Column("page-content-" + (page == null ? "overview" : page.id), items, style);

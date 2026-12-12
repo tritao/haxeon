@@ -103,10 +103,11 @@ class OverviewPage {
 	}
 
 	static function divider(explorer:UiExplorer, key:String):Column {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(1.0);
-		style.height = LayoutAxis.grow();
-		style.background = explorer.context.buildContext.theme.tokens.border;
+		var style = new LayoutStyle {
+			width = LayoutAxis.fixed(1.0),
+			height = LayoutAxis.grow(),
+			background = explorer.context.buildContext.theme.tokens.border
+		};
 		return new Column(key, [], style);
 	}
 

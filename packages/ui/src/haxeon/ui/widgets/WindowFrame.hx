@@ -50,19 +50,18 @@ class WindowFrame implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.grow();
+			var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 			var root = context.createNode(context.rootId("frame"), LayoutVisualKind.Box, style);
 			root.add(child.build(context));
 			if (controls.maximized || controls.fullscreen) return root;
 			for (region in resizeRegions(context.viewportWidth, context.viewportHeight)) {
-				var regionStyle = new LayoutStyle();
-				regionStyle.positioning = LayoutPositioning.Absolute;
-				regionStyle.positionX = region.x;
-				regionStyle.positionY = region.y;
-				regionStyle.width = LayoutAxis.fixed(region.width);
-				regionStyle.height = LayoutAxis.fixed(region.height);
+				var regionStyle = new LayoutStyle {
+					positioning = LayoutPositioning.Absolute,
+					positionX = region.x,
+					positionY = region.y,
+					width = LayoutAxis.fixed(region.width),
+					height = LayoutAxis.fixed(region.height)
+				};
 				var node = context.createNode(context.rootId(region.id), LayoutVisualKind.Box, regionStyle);
 				node.hitTestSelf = false;
 				node.setWindowDecoration(region.kind);

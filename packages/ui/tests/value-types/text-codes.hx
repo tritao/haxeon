@@ -18,9 +18,10 @@ function main():Int {
 		var native = directions[i];
 		if (native.rawValue != i || native != directions[i]) return 3;
 	}
-	var node = new LayoutNode(1);
-	node.textStyle = new TextStyle(16, FontFamily.Monospace);
-	node.paragraphStyle = new ParagraphStyle(TextWrap.WordCharacter, TextAlignment.Center, null, TextDirection.Rtl);
+	var node = new LayoutNode(1) {
+		textStyle = new TextStyle(16, FontFamily.Monospace),
+		paragraphStyle = new ParagraphStyle(TextWrap.WordCharacter, TextAlignment.Center, null, TextDirection.Rtl)
+	};
 	// What the node's record carries: the codes of its resolved text styles.
 	LayoutTransaction.check(node);
 	var text = node.textStyle, paragraph = node.paragraphStyle;

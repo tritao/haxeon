@@ -79,9 +79,7 @@ class AudioTrackPlayer implements Disposable {
 	 * duration is expressed in seconds and converted to the engine's PCM clock.
 	 */
 	public function crossfadeTo(track:AudioTrack, durationSeconds:Float = 1.0):Voice {
-		var options = new AudioTransitionOptions();
-		options.fadeInSeconds = durationSeconds;
-		options.fadeOutSeconds = durationSeconds;
+		var options = new AudioTransitionOptions {fadeInSeconds = durationSeconds, fadeOutSeconds = durationSeconds};
 		return transitionTo(track, options);
 	}
 

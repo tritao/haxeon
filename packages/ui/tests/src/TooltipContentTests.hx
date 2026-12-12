@@ -27,9 +27,7 @@ class WidthBox implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var width = context.state(context.id("box-width"), -1.0);
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		style.height = LayoutAxis.fixed(20);
+		var style = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.fixed(20)};
 		var root = new RenderNode(context.id("box"), LayoutVisualKind.Box, style);
 		root.add(new Text("width " + width.value).build(context));
 		root.onResolved(geometry -> {

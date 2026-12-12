@@ -52,21 +52,23 @@ class Tooltip implements View {
 	static final FillRootStyle:LayoutStyle = inlineRootStyle(true);
 
 	static function inlineTooltipStyle(x:Float, y:Float, visible:Bool):LayoutStyle {
-		var result = new LayoutStyle();
-		result.positioning = LayoutPositioning.Absolute;
-		result.overlay = true;
-		result.positionX = x;
-		result.positionY = y;
-		result.clipToParent = false;
-		result.visible = visible;
+		var result = new LayoutStyle {
+			positioning = LayoutPositioning.Absolute,
+			overlay = true,
+			positionX = x,
+			positionY = y,
+			clipToParent = false,
+			visible = visible
+		};
 		return result;
 	}
 
 	static function inlineRootStyle(fill:Bool):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = fill ? LayoutAxis.grow() : LayoutAxis.fit();
-		result.height = LayoutAxis.fit();
-		result.clipToParent = false;
+		var result = new LayoutStyle {
+			width = fill ? LayoutAxis.grow() : LayoutAxis.fit(),
+			height = LayoutAxis.fit(),
+			clipToParent = false
+		};
 		return result;
 	}
 
@@ -240,12 +242,13 @@ class Tooltip implements View {
 			var header = context.build(anchor, headerModifier);
 			headerId = header.id;
 			root.add(header);
-			var tipStyle = new LayoutStyle();
-			tipStyle.positioning = LayoutPositioning.Absolute;
-			tipStyle.overlay = true;
-			tipStyle.clipToParent = false;
-			tipStyle.visible = focused.value || (hoverGroup == null ? state.value : groupVisible);
-			tipStyle.padding = new Insets(PADDING, 7, PADDING, 7);
+			var tipStyle = new LayoutStyle {
+				positioning = LayoutPositioning.Absolute,
+				overlay = true,
+				clipToParent = false,
+				visible = focused.value || (hoverGroup == null ? state.value : groupVisible),
+				padding = new Insets(PADDING, 7, PADDING, 7)
+			};
 			var tipId = context.id("tooltip");
 			var identity = new StyleIdentity("tooltip", key.rawValue, key.rawValue, null, ["tooltip"]);
 			var computed = context.resolveStyled(tipId, identity, tipStyle);

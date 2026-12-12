@@ -195,10 +195,11 @@ class ListView implements View {
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.layout.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Collection);
-		semantics.setSize = cachedCount;
-		semantics.orientation = AccessibilityOrientation.Vertical;
-		semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
+		var semantics = new Semantics(AccessibilityRole.Collection) {
+			setSize = cachedCount,
+			orientation = AccessibilityOrientation.Vertical,
+			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward
+		};
 		root.semantics = semantics;
 		root.add(context.withScope(new Key("scroll-view"),
 			() -> context.build(scroll)));
@@ -242,9 +243,7 @@ class ListView implements View {
 				LayoutAxis.fixed((window.totalExtent - window.startOffset(window.last)).max(0.0)))));
 		}
 
-		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.grow();
-		contentStyle.height = LayoutAxis.fixed(window.totalExtent);
+		var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
 		return new Column("list-content", rowViews, contentStyle).build(context);
 	}
 
@@ -398,9 +397,7 @@ class ListView implements View {
 	}
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {
-		var result = new LayoutStyle();
-		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fixed(height);
+		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
 		return result;
 	}
 
@@ -469,10 +466,11 @@ private class ListViewRow implements View {
 		// Built here, so what the item reads reruns this row alone.
 		var child = list.model.buildItem(index);
 		if (child == null) throw 'ListView model returned null for index $index';
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(extent);
-		style.background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0);
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(extent),
+			background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0)
+		};
 		var node = context.createNode(context.rootId("list-item"), LayoutVisualKind.Box, style);
 		node.focusable = enabled;
 		node.enabled = enabled;

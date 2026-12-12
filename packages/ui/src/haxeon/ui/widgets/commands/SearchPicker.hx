@@ -153,11 +153,12 @@ class SearchPicker implements View {
 		state.previousSelection = selected;
 		state.previousRowHeight = rowHeight;
 		state.previousListHeight = listHeight;
-		var inputStyle = new LayoutStyle();
-		inputStyle.width = LayoutAxis.grow();
-		inputStyle.height = LayoutAxis.fixed(34);
-		inputStyle.padding = new Insets(8, 4, 8, 4);
-		inputStyle.background = tokens.surfaceSunken;
+		var inputStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(34),
+			padding = new Insets(8, 4, 8, 4),
+			background = tokens.surfaceSunken
+		};
 		// The field reads its selection provider again right after an edit, before the next build: the provider stops
 		// imposing the selection at once, or the first typed character is selected and replaced by the second ("builds"
 		// became "uilds").
@@ -183,14 +184,13 @@ class SearchPicker implements View {
 		if (!prefix.isEmpty()) inputChildren.push(new KeyedView("prefix",
 			new Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(15))));
 		inputChildren.push(new KeyedView("field", focusedInput));
-		var inputRowStyle = new LayoutStyle();
-		inputRowStyle.width = LayoutAxis.grow();
-		inputRowStyle.childAlignY = LayoutAlignmentY.Center;
-		inputRowStyle.childGap = 6;
+		var inputRowStyle = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 6
+		};
 		var rows = [new KeyedView("input", new Row("cv-input-row", inputChildren, inputRowStyle))];
-		var listStyle = new LayoutStyle();
-		listStyle.width = LayoutAxis.grow();
-		listStyle.height = LayoutAxis.fixed(listHeight);
+		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(listHeight)};
 		if (model.count() == 0) {
 			listStyle.padding = new Insets(10, 6, 10, 6);
 			rows.push(new KeyedView("empty",
@@ -210,12 +210,8 @@ class SearchPicker implements View {
 					});
 				}, listStyle, null, state.scroll, listHeight, null, model)));
 		}
-		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.fixed((actualWidth - 12).max(1));
-		contentStyle.childGap = 6;
-		var panelStyle = new LayoutStyle();
-		panelStyle.width = LayoutAxis.fixed(actualWidth);
-		panelStyle.padding = new Insets(6, 6, 6, 6);
+		var contentStyle = new LayoutStyle {width = LayoutAxis.fixed((actualWidth - 12).max(1)), childGap = 6};
+		var panelStyle = new LayoutStyle {width = LayoutAxis.fixed(actualWidth), padding = new Insets(6, 6, 6, 6)};
 		var popup = new Popup(key,
 			new Column("cv-content", rows, contentStyle),
 			centered ? ((context.viewportWidth - actualWidth) / 2).max(0) : x,
@@ -285,9 +281,7 @@ private class SearchPickerRow implements View {
 		semantics.actions = enabled
 			? haxeon.ui.semantics.Semantics.AccessibilityAction.Activate
 			: haxeon.ui.semantics.Semantics.AccessibilityAction.empty();
-		var modifier = new haxeon.ui.core.RootModifier();
-		modifier.semantics = semantics;
-		modifier.enabled = enabled;
+		var modifier = new haxeon.ui.core.RootModifier {semantics = semantics, enabled = enabled};
 		// The handlers run after the build, when the row's root, and so its ID, is known.
 		var rowId:Null<haxeon.ui.core.WidgetId> = null;
 		modifier.on(UiEventKind.Click, event -> {

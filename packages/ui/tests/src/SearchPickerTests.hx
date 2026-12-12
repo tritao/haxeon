@@ -86,9 +86,7 @@ class SearchPickerTests {
 				rowBuildPasses++;
 				previousBuildPass = context.buildFeedbackPass;
 			}
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.fixed(32);
+			var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(32)};
 			return new Text(model.labelAt(index), style);
 		}, () -> {}, () -> {});
 		var frame = new LayoutFrame(720, 480);

@@ -14,10 +14,7 @@ class OverlayHost {
 	public static function appendLayers(explorer:UiExplorer,
 			layers:Array<StackChild>):Void {
 		if (explorer.state.overlays.dialogOpen) {
-			var contentStyle = new LayoutStyle();
-			contentStyle.width = LayoutAxis.grow();
-			contentStyle.height = LayoutAxis.fit();
-			contentStyle.childGap = 12.0;
+			var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 12.0};
 			var dialog = new Dialog("showcase-dialog", "Haxeon dialog",
 				new Column("dialog-content",
 				[explorer.keyed("copy", explorer.caption("A modal overlay rendered in the same resolved UI tree.")),

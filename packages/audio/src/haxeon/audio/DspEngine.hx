@@ -76,11 +76,12 @@ class DspEngine implements Disposable {
 	/** Configure bounded voice stealing before attachment or playback. */
 	public function setVoicePolicy(tailVoices:Int = 8, fadeFrames:Int = 240):Void {
 		ensureLive();
-		var policy = new NativeDspVoicePolicyOptions();
-		policy.struct_size = NativeDspVoicePolicyOptions.byteSize();
-		policy.steal_enabled = 1;
-		policy.tail_voices = tailVoices;
-		policy.fade_frames = fadeFrames;
+		var policy = new NativeDspVoicePolicyOptions {
+			struct_size = NativeDspVoicePolicyOptions.byteSize(),
+			steal_enabled = 1,
+			tail_voices = tailVoices,
+			fade_frames = fadeFrames
+		};
 		AudioResult.check(NativeKitAudio.nk_audio_dsp_engine_set_voice_policy(value, policy),
 			"audio.dsp.engine.voicePolicy");
 	}
@@ -99,13 +100,14 @@ class DspEngine implements Disposable {
 		ensureLive();
 		if (instrument == null) throw BindingError.invalidArgument("DspEngine.tryNoteOn",
 			"DSP note instrument must not be null");
-		var options = new NativeDspNoteOptions();
-		options.struct_size = NativeDspNoteOptions.byteSize();
-		options.note = note;
-		options.velocity = velocity;
-		options.start_frame = startFrame;
-		options.hold_frames = holdFrames;
-		options.priority = priority;
+		var options = new NativeDspNoteOptions {
+			struct_size = NativeDspNoteOptions.byteSize(),
+			note = note,
+			velocity = velocity,
+			start_frame = startFrame,
+			hold_frames = holdFrames,
+			priority = priority
+		};
 		var result = NativeKitAudio.nk_audio_dsp_engine_note_on(value, instrument.nativeHandle(), options);
 		if (result.status == NativeResult.ErrorQueueFull) return null;
 		AudioResult.check(result.status, "audio.dsp.engine.noteOn");
@@ -126,23 +128,25 @@ class DspEngine implements Disposable {
 		var nativeEvents:Array<NativeDspTransportEvent> = [];
 		var bars:Array<Float> = [];
 		for (section in sections) {
-			var prepared = new NativeDspTransportSection();
-			prepared.length_frames = section.lengthFrames;
-			prepared.event_offset = nativeEvents.length;
-			prepared.event_count = section.events.length;
-			prepared.bar_offset = bars.length;
-			prepared.bar_count = section.bars.length;
+			var prepared = new NativeDspTransportSection {
+				length_frames = section.lengthFrames,
+				event_offset = nativeEvents.length,
+				event_count = section.events.length,
+				bar_offset = bars.length,
+				bar_count = section.bars.length
+			};
 			nativeSections.push(prepared);
 			for (event in section.events) {
-				var item = new NativeDspTransportEvent();
-				item.frame = event.frame;
-				item.kind = event.kind.rawValue;
-				item.note_id = event.noteId;
-				item.instrument = event.instrument == null
-					? DspInstrumentHandle.invalid() : event.instrument.nativeHandle();
-				item.note = event.note;
-				item.velocity = event.velocity;
-				item.bpm = event.bpm;
+				var item = new NativeDspTransportEvent {
+					frame = event.frame,
+					kind = event.kind.rawValue,
+					note_id = event.noteId,
+					instrument = event.instrument == null
+						? DspInstrumentHandle.invalid() : event.instrument.nativeHandle(),
+					note = event.note,
+					velocity = event.velocity,
+					bpm = event.bpm
+				};
 				nativeEvents.push(item);
 			}
 			for (bar in section.bars) bars.push(bar);

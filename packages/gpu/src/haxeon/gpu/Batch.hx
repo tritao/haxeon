@@ -130,12 +130,13 @@ class Batch implements Disposable {
 		ensureMutable();
 		if (kind == BatchPassKind.Window && (width <= 0 || height <= 0))
 			throw BindingError.invalidArgument("Batch.appendPass", "GPU batch window-pass dimensions must be positive");
-		var pass = new nkgpu_batch_pass();
-		pass.struct_size = nkgpu_batch_pass.byteSize();
-		pass.kind = kind;
-		pass.clear = clear ? 1 : 0;
-		pass.width = width;
-		pass.height = height;
+		var pass = new nkgpu_batch_pass {
+			struct_size = nkgpu_batch_pass.byteSize(),
+			kind = kind,
+			clear = clear ? 1 : 0,
+			width = width,
+			height = height
+		};
 		GpuResult.check(NativeKitGpu.nkgpu_batch_append_pass(value, pass), "batch.appendPass");
 	}
 
