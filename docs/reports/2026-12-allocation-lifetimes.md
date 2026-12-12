@@ -421,3 +421,43 @@ CPU 3. The whole-process median fell by 93,870 allocations and
 All six builds, the counter run and both diagnostic builds emitted
 byte-identical output. The shared machine limits conclusions about
 timing and peak RSS.
+
+## Reusing declaration storage
+
+We compared the compiler at 88a8d4498 with this change on the frozen
+294ae549d sources before rebasing onto later main changes. The counter
+recorded 99,406 declarations across 15,732 columnar body walks. Only
+2,792 walks stored explicit types outside the function's parameters.
+Just 67 needed initializer trees, which can occur when a local inline
+call expands inside a columnar walk.
+
+Each worker now reuses the declaration identity, name, kind, lambda
+depth and initializer ID arrays. The final walk copies those five arrays
+into the result. The visible binding stack and try depths stay with the
+worker. Each resolution allocates its own optional syntax arrays on the
+first stored type or initializer and leaves out trailing nulls. A
+function's parameter types still come from the copy being typed.
+
+| Diagnostic metric through nine collections | Before | After |
+|---|---:|---:|
+| Fixed-size allocations in declaration push helpers | 88,077 | 1,755 |
+| MiB allocated by those helpers | 6.40 | 0.18 |
+| Peak live fixed-size MiB observed at a mark | 152.40 | 151.96 |
+
+The diagnostic runs on CPU 4 count push helpers called by the two
+declaration recording methods. The whole-process measurements below
+also include resizing optional arrays and copying the finished columns.
+
+| Release VM metric, median of three runs each | Before | After |
+|---|---:|---:|
+| Allocations | 56,505,697 | 56,277,427 |
+| Allocated MiB | 3,644.23 | 3,633.92 |
+| Peak RSS MiB | 936.03 | 931.45 |
+| Major collections | 9 | 9 |
+| Elapsed seconds | 27.16 | 26.80 |
+
+The three pairs alternated which compiler ran first on CPU 3. All six
+release builds and both diagnostic builds emitted identical bytecode.
+The whole-process median fell by 228,270 allocations and 10.31 MiB
+allocated. Elapsed times overlapped and one baseline RSS reading was
+about 58 MiB above the other two. Treat timing and RSS as inconclusive.

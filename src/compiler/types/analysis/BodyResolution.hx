@@ -60,9 +60,16 @@ typedef BodyLambda = {
 	final depth:Int;
 }
 
-/** One worker's growing reference columns, borrowed only during a synchronous binding walk. */
+/** One worker's binding and reference columns, borrowed only during a synchronous binding walk. */
 @:allow(compiler.types.analysis.BodyResolution)
-class BodyReferenceScratch {
+class BodyResolutionScratch {
+	final declarationIdentities:Array<Int> = [];
+	final declarationNames:Array<String> = [];
+	final declarationKinds:Array<BindingKind> = [];
+	final declarationLambdaDepths:Array<Int> = [];
+	final declarationInitializerIds:Array<AstExprId> = [];
+	final visibleIds:Array<Int> = [];
+	final tryDepths:Array<Int> = [];
 	final codes:Array<Int> = [];
 	final names:Array<String> = [];
 	final declarations:Array<Int> = [];
@@ -71,6 +78,13 @@ class BodyReferenceScratch {
 	public function new() {}
 
 	function reset():Void {
+		declarationIdentities.truncate(0);
+		declarationNames.truncate(0);
+		declarationKinds.truncate(0);
+		declarationLambdaDepths.truncate(0);
+		declarationInitializerIds.truncate(0);
+		visibleIds.truncate(0);
+		tryDepths.truncate(0);
 		codes.truncate(0);
 		names.truncate(0);
 		declarations.truncate(0);
@@ -88,13 +102,15 @@ class BodyResolution {
 	// Declarations, by id.
 
 	/** Each declaration's identity (`BindingWalker`), which the typer's scopes know it by. */
-	public final declarationIdentities:Array<Int> = [];
+	public var declarationIdentities(default, null):Array<Int>;
 
-	public final declarationNames:Array<String> = [];
-	public final declarationKinds:Array<BindingKind> = [];
+	public var declarationNames(default, null):Array<String>;
+	public var declarationKinds(default, null):Array<BindingKind>;
 	/** Null for the function's own parameters, whose types belong to the copy being typed (`declarationType`). */
-	final declarationTypes:Array<Null<AstType>> = [];
-	public final declarationInitializers:Array<Null<AstExpression>> = [];
+	var declarationTypes:Null<Array<Null<AstType>>> = null;
+
+	/** Tree initializers also occur inside a columnar walk when expanding a local inline call. */
+	var declarationInitializers:Null<Array<Null<AstExpression>>> = null;
 
 	/** When resolved directly from a columnar `AstBody`, the source body and each declaration's initializer expression id. */
 	public var columnarBody(default, null):Null<AstBody> = null;
@@ -111,7 +127,7 @@ class BodyResolution {
 	public var declaresScoped(default, null) = false;
 
 	/** How many lambdas enclose each declaration. */
-	public final declarationLambdaDepths:Array<Int> = [];
+	public var declarationLambdaDepths(default, null):Array<Int>;
 
 	// References, in walk order: the kind, two flags and the lambda depth packed in one Int, the name, the declaration and
 	// the position.
@@ -140,22 +156,40 @@ class BodyResolution {
 
 	static inline final DEPTH_SHIFT = 5;
 
-	function new(?scratch:BodyReferenceScratch) {
+	function new(?scratch:BodyResolutionScratch) {
+		declarationIdentities = scratch == null ? [] : scratch.declarationIdentities;
+		declarationNames = scratch == null ? [] : scratch.declarationNames;
+		declarationKinds = scratch == null ? [] : scratch.declarationKinds;
+		declarationLambdaDepths = scratch == null ? [] : scratch.declarationLambdaDepths;
 		codes = scratch == null ? [] : scratch.codes;
 		names = scratch == null ? [] : scratch.names;
 		declarations = scratch == null ? [] : scratch.declarations;
 		positions = scratch == null ? [] : scratch.positions;
 	}
 
+	/** Only the final walk escapes. Keep its columns independent of retries and later bodies. */
+	function detachColumns(scratch:BodyResolutionScratch):Void {
+		declarationIdentities = scratch.declarationIdentities.copy();
+		declarationNames = scratch.declarationNames.copy();
+		declarationKinds = scratch.declarationKinds.copy();
+		declarationLambdaDepths = scratch.declarationLambdaDepths.copy();
+		declarationInitializerIds = scratch.declarationInitializerIds.copy();
+		codes = scratch.codes.copy();
+		names = scratch.names.copy();
+		declarations = scratch.declarations.copy();
+		positions = scratch.positions.copy();
+	}
+
 	/** The resolution of a function with `arguments` and `body`, natively without decoding when `body` is columnar. */
 	public static function ofBody(arguments:Array<AstArgument>, body:AstBody, ?outer:Map<String, Int>,
-			?scratch:BodyReferenceScratch):BodyResolution {
+			?scratch:BodyResolutionScratch):BodyResolution {
 		var closureInlines:Null<Map<Int, Bool>> = null;
 		while (true) {
 			var result = new BodyResolution(scratch);
 			result.columnarBody = body;
-			result.declarationInitializerIds = [];
-			var resolver = new BodyResolver(result, closureInlines);
+			result.declarationInitializerIds = scratch == null ? [] : scratch.declarationInitializerIds;
+			var resolver = new BodyResolver(result, closureInlines, scratch == null ? [] : scratch.visibleIds,
+				scratch == null ? [] : scratch.tryDepths);
 			try {
 				resolver.recordBody(arguments, body, outer);
 			} catch (error:haxe.Exception) {
@@ -164,13 +198,8 @@ class BodyResolution {
 				throw error;
 			}
 			if (scratch != null) {
-				// Only the final walk escapes. Keep its arrays independent of retries and later bodies.
-				if (resolver.newClosureInlines == null) {
-					result.codes = scratch.codes.copy();
-					result.names = scratch.names.copy();
-					result.declarations = scratch.declarations.copy();
-					result.positions = scratch.positions.copy();
-				}
+				if (resolver.newClosureInlines == null)
+					result.detachColumns(scratch);
 				scratch.reset();
 			}
 			if (resolver.newClosureInlines == null) {
@@ -184,6 +213,11 @@ class BodyResolution {
 		}
 	}
 
+	/** An initializer recorded as syntax rather than an expression ID. */
+	public function treeInitializerAt(declaration:Int):Null<AstExpression>
+		return declarationInitializers == null || declaration >= declarationInitializers.length
+			? null : declarationInitializers[declaration];
+
 	/**
 	 * Lightweight initializer shape for `StorageRequirements` (`mayHoldValue` / `mayBeKeyPath`), avoiding tree decoding
 	 * when resolved from a columnar `AstBody`.
@@ -192,10 +226,10 @@ class BodyResolution {
 		var body = columnarBody;
 		var ids = declarationInitializerIds;
 		if (body == null || ids == null)
-			return declarationInitializers[declaration];
+			return treeInitializerAt(declaration);
 		var initId = ids[declaration];
 		if (initId == AstExprId.NONE)
-			return declarationInitializers[declaration];
+			return treeInitializerAt(declaration);
 		return switch body.exprKindAt(initId) {
 			case KNew: AstExpression.New(body.strings[body.exprArg0At(initId)], DUMMY_EMPTY_EXPRS,
 				body.exprSpanAt(initId));
@@ -210,7 +244,7 @@ class BodyResolution {
 			?outer:Map<String, Int>):BodyResolution {
 		var closureInlines:Null<Map<Int, Bool>> = null;
 		while (true) {
-			var result = new BodyResolution(), resolver = new BodyResolver(result, closureInlines);
+			var result = new BodyResolution(), resolver = new BodyResolver(result, closureInlines, [], []);
 			resolver.record(arguments, body, outer);
 			if (resolver.newClosureInlines == null) {
 				result.closureInlines = closureInlines;
@@ -255,7 +289,8 @@ class BodyResolution {
 	public function declarationType(declaration:Int, arguments:Null<Array<AstArgument>>):Null<AstType> {
 		var parameter = declaration - outerCount;
 		if (parameter < 0 || parameter >= parameterCount)
-			return declarationTypes[declaration];
+			return declarationTypes == null
+				|| declaration >= declarationTypes.length ? null : declarationTypes[declaration];
 		if (arguments == null)
 			throw new compiler.core.InternalError("A parameter's type was read without the function's parameters");
 		return arguments[parameter].type;
@@ -307,36 +342,37 @@ class BodyResolution {
 		return declaration < 0 ? BindingWalker.NONE : declarationIdentities[declaration];
 	}
 
-	/** Called while recording (`ofBody`); returns the declaration's id. */
-	public function recordColumnarDeclaration(identity:Int, name:String, kind:BindingKind, type:Null<AstType>,
-			initializerId:AstExprId, lambdaDepth:Int):Int {
-		var parameter = declarationIdentities.length - outerCount;
+	/** Records a declaration from a columnar body. */
+	public inline function recordColumnarDeclaration(identity:Int, name:String, kind:BindingKind, type:Null<AstType>,
+			initializerId:AstExprId, lambdaDepth:Int):Int
+		return recordDeclaration(identity, name, kind, type, null, lambdaDepth, initializerId);
+
+	/** The two optional syntax columns end at their last non-null entry. IDs increase in declaration order. */
+	public function recordDeclaration(identity:Int, name:String, kind:BindingKind, type:Null<AstType>,
+			initializer:Null<AstExpression>, lambdaDepth:Int, initializerId:AstExprId = AstExprId.NONE):Int {
+		var id = declarationIdentities.length, parameter = id - outerCount;
 		declarationIdentities.push(identity);
 		declarationNames.push(name);
 		declarationLambdaDepths.push(lambdaDepth);
 		declarationKinds.push(kind);
-		declarationTypes.push(parameter >= 0 && parameter < parameterCount ? null : type);
-		declarationInitializers.push(null);
+		if (type != null && (parameter < 0 || parameter >= parameterCount)) {
+			var types = declarationTypes;
+			if (types == null)
+				declarationTypes = types = [];
+			types.resize(id);
+			types.push(type);
+		}
+		if (initializer != null) {
+			var initializers = declarationInitializers;
+			if (initializers == null)
+				declarationInitializers = initializers = [];
+			initializers.resize(id);
+			initializers.push(initializer);
+		}
 		var ids = declarationInitializerIds;
 		if (ids != null)
 			ids.push(initializerId);
-		return declarationIdentities.length - 1;
-	}
-
-	/** Called while recording (`of`); returns the declaration's id. */
-	public function recordDeclaration(identity:Int, name:String, kind:BindingKind, type:Null<AstType>,
-			initializer:Null<AstExpression>, lambdaDepth:Int):Int {
-		var parameter = declarationIdentities.length - outerCount;
-		declarationIdentities.push(identity);
-		declarationNames.push(name);
-		declarationLambdaDepths.push(lambdaDepth);
-		declarationKinds.push(kind);
-		declarationTypes.push(parameter >= 0 && parameter < parameterCount ? null : type);
-		declarationInitializers.push(initializer);
-		var ids = declarationInitializerIds;
-		if (ids != null)
-			ids.push(AstExprId.NONE);
-		return declarationIdentities.length - 1;
+		return id;
 	}
 
 	/** Called while recording (`of`): the `PathSet` just recorded has receiver `target`. */
@@ -546,16 +582,19 @@ private class BodyResolver extends BindingWalker {
 	final bindings:BodyResolution;
 
 	/** The id of each visible binding, beside the walker's stack of them. */
-	final ids:Array<Int> = [];
+	final ids:Array<Int>;
 
 	/** The `try` depth (`BindingWalker.tryDepth`) of each declaration, by id. */
-	final declarationTryDepths:Array<Int> = [];
+	final declarationTryDepths:Array<Int>;
 
 	/** The local inline functions this walk found that must be called through a closure, beyond the ones it was given. */
 	public var newClosureInlines:Null<Map<Int, Bool>> = null;
 
-	public function new(bindings:BodyResolution, closureInlines:Null<Map<Int, Bool>>) {
+	public function new(bindings:BodyResolution, closureInlines:Null<Map<Int, Bool>>, ids:Array<Int>,
+			declarationTryDepths:Array<Int>) {
 		super();
+		this.ids = ids;
+		this.declarationTryDepths = declarationTryDepths;
 		this.bindings = bindings;
 		this.closureInlines = closureInlines;
 	}

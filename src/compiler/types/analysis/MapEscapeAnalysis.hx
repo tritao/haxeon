@@ -54,19 +54,12 @@ class MapEscapeAnalysis {
 		for (id in 0...count) {
 			if (resolution.declarationKinds[id] != BindingKind.Local)
 				continue;
-			if (colBody != null && colInits != null) {
+			if (colBody != null && colInits != null && colInits[id] != AstExprId.NONE) {
 				var initId = colInits[id];
-				if (initId != AstExprId.NONE)
-					fresh[id] = createsMapColumnar(colBody, initId)
-						|| isEmptyLiteralOfMapColumnar(resolution.declarationType(id, arguments), colBody, initId);
-				else {
-					var initializer = resolution.declarationInitializers[id];
-					fresh[id] = initializer != null
-						&& (createsMap(initializer)
-						|| isEmptyLiteralOfMap(resolution.declarationType(id, arguments), initializer));
-				}
+				fresh[id] = createsMapColumnar(colBody, initId)
+					|| isEmptyLiteralOfMapColumnar(resolution.declarationType(id, arguments), colBody, initId);
 			} else {
-				var initializer = resolution.declarationInitializers[id];
+				var initializer = resolution.treeInitializerAt(id);
 				fresh[id] = initializer != null
 					&& (createsMap(initializer)
 					|| isEmptyLiteralOfMap(resolution.declarationType(id, arguments), initializer));

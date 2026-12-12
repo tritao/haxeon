@@ -58,6 +58,14 @@ class BindingAnalysisMain {
 		expect(next.length == 1 && next.names[0] == "y", "new body starts at slot zero");
 		expect(session.ofFunction(fn) == cached && cached.length == expected.length && cached.length > 1,
 			"cached body keeps only the final walk");
+		expect(cached.declarationNames.length == expected.declarationNames.length, "cached declaration count");
+		for (i in 0...expected.declarationNames.length)
+			expect(cached.declarationIdentities[i] == expected.declarationIdentities[i]
+				&& cached.declarationNames[i] == expected.declarationNames[i]
+				&& cached.declarationKinds[i] == expected.declarationKinds[i]
+				&& cached.declarationLambdaDepths[i] == expected.declarationLambdaDepths[i]
+				&& cached.declarationInitializerIds[i] == expected.declarationInitializerIds[i],
+				"cached declarations survive later walks");
 		for (i in 0...expected.length)
 			expect(cached.names[i] == expected.names[i] && cached.declarations[i] == expected.declarations[i]
 				&& cached.positions[i] == expected.positions[i] && cached.referenceAt(i) == expected.referenceAt(i)
@@ -66,9 +74,39 @@ class BindingAnalysisMain {
 				"cached references survive later walks");
 	}
 
+	static function checkDeclarationSyntax():Void {
+		var session = new SyntaxResolutions();
+		var fn =
+			parse("function main(p:Int):Int {
+			var a = p;
+			var b:Int = a;
+			inline function twice(x:Int) return x + x;
+			var c = twice(42);
+			var d = c;
+			return d;
+		}");
+		var body = session.ofFunction(fn);
+		session.resolveBody(parse("function main():Void { var unrelated:Bool = true; }"));
+		var b = body.declarationNames.indexOf("b"), d = body.declarationNames.indexOf("d");
+		var copy = parse("function main(p:Bool):Void {}");
+		expect(body.declarationType(0, fn.arguments).match(IntType)
+			&& body.declarationType(0, copy.arguments).match(BoolType), "parameter type comes from the caller");
+		expect(b > 1 && body.declarationType(b, fn.arguments).match(IntType)
+			&& body.declarationType(b - 1, fn.arguments) == null && body.declarationType(d, fn.arguments) == null,
+			"absent types before and after an annotation");
+		var x = d - 1;
+		while (x > b && body.declarationNames[x] != "x")
+			x--;
+		expect(x > b && x < d && body.treeInitializerAt(x).match(IntegerLiteral(42, _)),
+			"inline argument keeps its tree initializer");
+		expect(body.treeInitializerAt(b) == null && body.treeInitializerAt(d) == null,
+			"columnar initializers do not inherit inline syntax");
+	}
+
 	static function main():Void {
 		checkReferenceOrder();
 		checkReferenceReuse();
+		checkDeclarationSyntax();
 		var span = new SourceFile("PrivateAccess.hx", "binding").span(0, 7);
 		var inner:AstExpression = Variable("binding", span);
 		var wrapped:AstExpression = AnnotatedExpression(PrivateAccess, inner, span);
