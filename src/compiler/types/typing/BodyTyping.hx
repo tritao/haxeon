@@ -36,8 +36,6 @@ interface BodyTyping {
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType, inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId;
-	function typeBuiltBlockExpressionId(expression:AstExpression, span:SourceSpan, scope:Scope,
-			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarBlockExpressionId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
 			scope:Scope, expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId;
 	function typeVariableExpressionId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,
@@ -98,20 +96,15 @@ interface BodyTyping {
 			receiver:Bool = false):TypedExpression;
 
 	function typeReceiver(object:AstExpression, scope:Scope):TypedExpression;
-	function typeReceiverId(object:AstExpression, scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarReceiverId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
-			scope:Scope):compiler.types.TypedBody.TypedExprId;
-	function typeMemberId(object:AstExpression, name:String, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarMemberId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
-	function typeMethodCallId(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
-			scope:Scope, ?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
 	function typeColumnarMethodCallId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
-	function typeCallId(name:String, arguments:Array<AstExpression>, span:SourceSpan,
+	function typeCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			reference:Null<compiler.syntax.Ast.AstReference>, scope:Scope,
-			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
+			expectedType:Null<CompilerType>):TypedExpression;
 	function typeColumnarCallId(body:compiler.syntax.AstBody, id:compiler.syntax.AstBody.AstExprId, scope:Scope,
 			?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId;
 
