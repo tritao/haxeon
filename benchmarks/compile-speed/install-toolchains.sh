@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs the competitor toolchains the compile-speed benchmark uses into .tools/ (git-ignored), next to the
-# ones benchmarks/cross-lang already expects there. Each one is skipped when present; pass names to install a
+# Installs competitor toolchains for compile-speed and cross-lang into .tools/ (git-ignored).
+# Each one is skipped when present. Pass names to install a
 # subset: go dotnet dart kotlin swift typescript. Rust and Java come from the system.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
