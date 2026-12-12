@@ -10,6 +10,7 @@ import compiler.semantic.ScannedDependencies;
 import compiler.syntax.Ast;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstChildren;
+import compiler.syntax.AstExprRef;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
@@ -651,7 +652,15 @@ class AstBodyRoundTripMain {
 		for (e in eAllExprs)
 			stmts.push(Expression(e, s0));
 
+		// Nested typing may reuse the builder while earlier expression bodies are still live.
+		var refs = [for (e in eAllExprs) AstExprRef.ofSyntax(e, builder)];
 		var body = AstBody.encode(stmts, builder);
+		for (i in 0...refs.length) {
+			var ref = refs[i];
+			assert(ref.body.rootStatementCount() == 0, "standalone expression has no wrapper statement");
+			assertExprEq(eAllExprs[i], ref.body.decodeExpression(ref.id), 'standalone expression $i');
+			ref.body.release();
+		}
 		var decoded = body.decode();
 		assertStmtsEq(stmts, decoded, "synthetic");
 

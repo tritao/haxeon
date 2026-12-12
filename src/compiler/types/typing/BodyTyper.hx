@@ -88,6 +88,8 @@ import compiler.types.typing.enums.EnumReflection;
 @:allow(compiler.types.typing.enums.EnumConformanceMethods)
 class BodyTyper implements BodyTyping {
 	final session:TypingSession;
+	/** Encoding finishes before typing can recurse. Each finished body owns its columns. */
+	final syntaxBuilder = new AstBodyBuilder();
 	final expressionTyper:ExpressionTyper;
 	final closureTyper:ClosureTyper;
 	final statementTyper:StatementTyper;
@@ -1151,14 +1153,14 @@ class BodyTyper implements BodyTyping {
 	 * `activeBuilder.stmtStack`, as a block of their own encoding.
 	 */
 	public function typeBuiltStatements(statements:Array<AstStatement>, scope:Scope, result:Null<CompilerType>):Void {
-		var body = AstBody.encode(statements);
+		var body = AstBody.encode(statements, syntaxBuilder);
 		typeColumnarBlock(body, body.rootStart, body.rootCount, scope, result);
 	}
 
 	/** Types the statement the typer built as syntax `statement` (a loop's rewrite) as one statement, of its own encoding. */
 	public function typeBuiltStatement(statement:AstStatement, scope:Scope,
 			result:Null<CompilerType>):compiler.types.TypedBody.TypedStmtId {
-		var body = AstBody.encode([statement]), b = activeBuilder, before = b.stmtStack.length;
+		var body = AstBody.encode([statement], syntaxBuilder), b = activeBuilder, before = b.stmtStack.length;
 		typeColumnarStatement(body, body.rootStmtId(0), scope, result);
 		if (b.stmtStack.length != before + 1)
 			throw new InternalError("A built statement was not typed as one statement", statementSpan(statement));
@@ -2225,13 +2227,13 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function typeExpressionId(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):compiler.types.TypedBody.TypedExprId
-		return typeWrittenId(compiler.syntax.AstExprRef.ofSyntax(expression), scope, expectedType,
+		return typeWrittenId(compiler.syntax.AstExprRef.ofSyntax(expression, syntaxBuilder), scope, expectedType,
 			inferDynamicLambdaResult);
 
 	/** `typeExpressionId` as a value of its own (`typeColumnarExpression`). */
 	public function typeExpression(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExpression
-		return typeWritten(compiler.syntax.AstExprRef.ofSyntax(expression), scope, expectedType,
+		return typeWritten(compiler.syntax.AstExprRef.ofSyntax(expression, syntaxBuilder), scope, expectedType,
 			inferDynamicLambdaResult);
 
 	/** `value`, an expression as written, typed from its columns. */

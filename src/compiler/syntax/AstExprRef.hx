@@ -2,6 +2,7 @@ package compiler.syntax;
 
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.AstBody.AstBodyBuilder;
 import compiler.syntax.AstBody.AstExprId;
 
 /**
@@ -21,9 +22,11 @@ final class AstExprRef {
 	}
 
 	/** `expression`, syntax the typer built or decoded, encoded as a body of its own. */
-	public static function ofSyntax(expression:AstExpression):AstExprRef {
-		var body = AstBody.encode([Expression(expression, Parser.expressionSpan(expression))]);
-		var ref = new AstExprRef(body, body.stmtArg0At(body.rootStmtId(0)));
+	public static function ofSyntax(expression:AstExpression, ?builder:AstBodyBuilder):AstExprRef {
+		var scratch = builder == null ? new AstBodyBuilder() : builder;
+		scratch.reset();
+		var id = scratch.encodeExpression(expression);
+		var ref = new AstExprRef(scratch.finish(0, 0), id);
 		ref.decoded = expression;
 		return ref;
 	}
