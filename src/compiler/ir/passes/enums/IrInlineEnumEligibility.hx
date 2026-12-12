@@ -763,10 +763,9 @@ class IrInlineEnumUses {
 		this.closures = closures;
 	}
 
-	/** Whether the function uses no enum the eligibility reads: no event, descriptor, closure or map store. */
+	/** Whether the function uses no enum the eligibility reads: no event, descriptor or closure. */
 	public static function inert(uses:IrInlineEnumUses):Bool
-		return uses.events.length == 0 && uses.descriptors.length == 0 && uses.closures.length == 0
-			&& uses.mapStores.length == 0;
+		return uses.events.length == 0 && uses.descriptors.length == 0 && uses.closures.length == 0;
 
 	public static function same(left:IrInlineEnumUses, right:IrInlineEnumUses):Bool
 		return left == right
