@@ -130,8 +130,11 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 */
 	static inline final CANDIDATE = 0;
 
-	/** The fact of what a rewrite reads of the declarations, the value objects' layouts (`IrInlineValueLayout.declarationsFact`). */
-	static inline final REWRITE = 1;
+	/**
+	 * The fact of an object, by its name: what a rewrite reads of the declarations for a value of that type, its layout and those
+	 * of the value objects it holds (`IrInlineValueLayout.layoutText`), interned; read for each object a rewrite's types name.
+	 */
+	static inline final LAYOUT = 1;
 
 	/** The fact of the function a method call on an object of the key's class goes to, `class\u0001method`, interned. */
 	static inline final METHOD = 2;
@@ -188,7 +191,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/** Whether there is any candidate, set once they are chosen: `transform` asks for each function. */
 	var anyCandidate = false;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
-	final declarations:() -> Int;
+	/** The fact of each object's layout (`LAYOUT`), by name. */
+	final layouts:String->Int;
 	var choiceKept = false;
 
 	/** The version each candidate's clone is made from: its input's (`IrFunction.version`) as the stage starts. */
@@ -214,8 +218,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * names: whether there is any candidate (`ANY`), then whether the function itself, each function it calls or takes as a
 	 * closure, and the target of each method call it makes is one and as what (`CANDIDATE`), and which method names a candidate
 	 * implements (`METHOD_NAME`, with the target of such a call, `METHOD`). So a change of the candidates rewrites again only the
-	 * functions that name one that changed. One that calls a candidate also reads the value layouts (`REWRITE`). The clones are
-	 * added in `finish`, derived from their candidates' versions with the same reads.
+	 * functions that name one that changed. One that calls a candidate also reads the layout of each object its types and the
+	 * signatures of the candidates it calls name (`LAYOUT`), so an edit of a value object it does not reach keeps its rewrite.
+	 * The clones are added in `finish`, derived from their candidates' versions with the same reads.
 	 */
 	public function new(program:IrProgram, argumentsOnly:Bool, scratch:IrPassScratch,
 			?stageMemos:compiler.ir.reuse.IrStageMemos) {
@@ -223,7 +228,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		this.stageMemos = stageMemos;
 		this.argumentsOnly = argumentsOnly;
 		this.scratch = scratch;
-		declarations = IrInlineValueLayout.declarationsFact(program.objects, stageMemos);
+		layouts = IrInlineValueLayout.layoutFacts(layoutsTable, stageMemos);
 	}
 
 	function objectsMap():Map<String, IrObject> {
@@ -562,8 +567,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				return text == null ? 0 : intern(text);
 			case METHOD_NAME:
 				return methodNames.exists(key) ? 1 : 0;
-			case REWRITE:
-				return declarations();
+			case LAYOUT:
+				return layouts(key);
 			case _:
 				var split = key.indexOf("\u0001");
 				return intern(resolveMethod(Obj(key.substr(0, split)), key.substr(split + 1)) ?? "");
@@ -616,20 +621,20 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		var body = fn.encodedBody();
 		// The calls a function makes go to a candidate or not by what it reads of each function it names (`CANDIDATE`); a method
-		// call's target by the classes (`METHOD`), and a rewrite's slots by the value layouts (`REWRITE`).
+		// call's target by the classes (`METHOD`), and a rewrite's slots by the layouts of the objects it names (`LAYOUT`).
 		reader.read(ANY, "");
 		if (!anyCandidate)
 			return fn;
 		reader.read(CANDIDATE, fn.name);
 		// A candidate's body lives on in its clone; the original forwards to it.
 		if (candidates.exists(fn.name)) {
-			reader.read(REWRITE, "");
+			readLayouts(body, reader);
 			var forwarding = forwarder(body);
 			if (forwarding != null)
 				return forwarding;
 		}
 		if (readCandidateCalls(body, reader))
-			reader.read(REWRITE, "");
+			readLayouts(body, reader);
 		var rewritten = rewriteFunction(fn, body);
 		if (rewritten != fn)
 			requestPinnedCalls(rewritten.encodedBody(), reader);
@@ -658,8 +663,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/**
 	 * Reads, through `reader`, what `body` names of the choice: each function it calls or takes as a closure (`CANDIDATE`), each
 	 * method name it calls (`METHOD_NAME`) and, for a method a candidate implements, the call's target (`METHOD`, then that
-	 * target's `CANDIDATE`). Returns whether `body` calls a candidate or such a method at all, directly or through a closure,
-	 * which only then may a rewrite change.
+	 * target's `CANDIDATE`); and the layouts of the objects each candidate's signature names, which a redirected call reads
+	 * (`LAYOUT`). Returns whether `body` calls a candidate or such a method at all, directly or through a closure, which only
+	 * then may a rewrite change.
 	 */
 	function readCandidateCalls(body:IrBody, reader:compiler.ir.reuse.IrFactReader):Bool {
 		var calls = false;
@@ -678,15 +684,19 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 								default:
 							}
 							var target = resolveMethod(receiver, method);
-							if (target != null)
+							if (target != null) {
 								reader.read(CANDIDATE, target);
+								readSignatureLayouts(target, reader);
+							}
 							calls = true;
 						}
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 						var name = body.symbol(row).name;
 						reader.read(CANDIDATE, name);
-						if (candidates.exists(name) || pinnedCandidates.exists(name))
+						if (candidates.exists(name) || pinnedCandidates.exists(name)) {
+							readSignatureLayouts(name, reader);
 							calls = true;
+						}
 					default:
 				}
 				row = body.nextRow(row);
@@ -694,6 +704,58 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		return calls;
 	}
+
+	/**
+	 * Reads, through `reader`, the layout of each object the types of `body` name (`LAYOUT`): its values', its result's and its
+	 * type operands'. Without a session no fact is checked again, so nothing is read.
+	 */
+	function readLayouts(body:IrBody, reader:compiler.ir.reuse.IrFactReader):Void {
+		if (stageMemos == null)
+			return;
+		var seen:Map<Int, Bool> = [];
+		inline function readType(id:Int):Void
+			if (id >= 0 && !seen.exists(id)) {
+				seen.set(id, true);
+				readTypeLayouts(IrTypeIds.type(id), reader);
+			}
+		readType(body.result);
+		for (value in 0...body.valueLimit())
+			readType(body.valueTypeId(IrValueId.of(value)));
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.TypeValue)
+					readType(body.aux(row));
+				row = body.nextRow(row);
+			}
+		}
+	}
+
+	/** Reads, through `reader`, the layouts of the objects the signature of the candidate `name` names (`LAYOUT`). */
+	function readSignatureLayouts(name:String, reader:compiler.ir.reuse.IrFactReader):Void {
+		var fn:Null<IrFunction> = candidates.get(name);
+		if (fn == null)
+			fn = pinnedCandidates.get(name);
+		if (fn == null || stageMemos == null)
+			return;
+		for (argument in fn.arguments)
+			readTypeLayouts(argument.type, reader);
+		readTypeLayouts(fn.result, reader);
+	}
+
+	/** Reads, through `reader`, the layout of each object `type` names (`LAYOUT`), whether a value object or not. */
+	static function readTypeLayouts(type:IrType, reader:compiler.ir.reuse.IrFactReader):Void
+		switch type {
+			case Obj(name):
+				reader.read(LAYOUT, name);
+			case Nullable(inner), Array(inner), Iterator(inner):
+				readTypeLayouts(inner, reader);
+			case Function(arguments, result):
+				for (argument in arguments)
+					readTypeLayouts(argument, reader);
+				readTypeLayouts(result, reader);
+			default:
+		}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
 		if (kind != PINNED_CALL || name == null)
@@ -873,7 +935,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				reader.read(ANY, "");
 				reader.read(CANDIDATE, name);
 				readCandidateCalls(candidate.encodedBody(), reader);
-				reader.read(REWRITE, "");
+				readLayouts(candidate.encodedBody(), reader);
 				var clone = cloneOf(name, pinned);
 				requestPinnedCalls(clone, reader);
 				IrFunction.ofOwnedBody(clone);

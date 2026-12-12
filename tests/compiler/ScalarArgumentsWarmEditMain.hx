@@ -10,7 +10,9 @@ import compiler.ir.passes.scalars.IrScalarArguments;
  * The scalar argument ABI is a choice of candidates over the program and a rewrite of each function that reads, for each function
  * it names, whether that one is a candidate and as what (`IrScalarArguments`). So a warm build after an edit that changes no
  * candidate rewrites again only the edited function, and one after an edit that makes a function no candidate rewrites again its
- * callers but not those of another candidate. Each warm module is a fresh build's, as it is and checking its reuse.
+ * callers but not those of another candidate. A rewrite reads the layout of each object it names, not every value object's
+ * (`IrInlineValueLayout.layoutText`), so one after an edit of a value object no candidate names rewrites no caller again. Each warm
+ * module is a fresh build's, as it is and checking its reuse.
  */
 class ScalarArgumentsWarmEditMain {
 	static final posSource =
@@ -21,8 +23,11 @@ class ScalarArgumentsWarmEditMain {
 	static final useTwiceSource =
 		"class UseTwice { public static function run(n:Int):Int return Twice.of(new Pos(n, 2)); }";
 	static final plainSource = "class Plain { public static function next(n:Int):Int return n + 1; }";
+	static final otherSource = "struct Other { public final a:Int; public function new(a:Int) { this.a = a; } }";
+	static final useOtherSource = "class UseOther { public static function run(n:Int):Int return new Other(n).a; }";
 	static final mainSource =
-		"class Main { static function main():Int return UseSum.run(1) + UseTwice.run(2) + Plain.next(3); }";
+		"class Main { static function main():Int return UseSum.run(1) + UseTwice.run(2) + Plain.next(3) + "
+		+ "UseOther.run(4); }";
 
 	static function initialSources():Map<String, String>
 		return [
@@ -32,6 +37,8 @@ class ScalarArgumentsWarmEditMain {
 			"UseSum.hx" => useSumSource,
 			"UseTwice.hx" => useTwiceSource,
 			"Plain.hx" => plainSource,
+			"Other.hx" => otherSource,
+			"UseOther.hx" => useOtherSource,
 			"Main.hx" => mainSource
 		];
 
@@ -51,9 +58,13 @@ class ScalarArgumentsWarmEditMain {
 		edit(failures, "an edit that makes one function no candidate", files -> files.set("Twice.hx",
 			"class Twice { public static function of(p:Pos):Int { if (p.x < 0) throw p; return p.x * 2; } }"), [],
 			["UseTwice.run"], ["UseSum.run", "Plain.next"]);
+		edit(failures, "an edit of a value object no candidate names", files -> files.set("Other.hx",
+			"struct Other { public final a:Int; public final b:Int; public function new(a:Int) { this.a = a; this.b = a; } }"),
+			["Twice.of"], [], ["UseSum.run", "UseTwice.run", "Plain.next"]);
 		if (failures.length > 0)
 			throw failures.join("\n");
-		Sys.println("PASS: a warm build rewrites again only the functions that name a scalar argument candidate that changed");
+		Sys.println("PASS: a warm build rewrites again only the functions that name a scalar argument candidate or a value layout "
+			+ "that changed");
 	}
 
 	/**
@@ -90,7 +101,7 @@ class ScalarArgumentsWarmEditMain {
 							throw '$name was not rewritten again';
 					for (name in kept)
 						if (rewrittenSince(session, warm, name, before))
-							throw '$name was rewritten again, though no candidate it names changed';
+							throw '$name was rewritten again, though nothing it names changed';
 				}
 			} catch (error:Dynamic) {
 				failures.push(label + (check ? ", checked" : "") + ": " + Std.string(error));

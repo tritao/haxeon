@@ -273,11 +273,14 @@ Design debt and levers left once the peak work lands:
        candidate and as what with its signature (`CANDIDATE`), and per
        method name whether a candidate implements it (`METHOD_NAME`), not
        the whole set as one text: a change of one candidate rewrites again
-       only the functions that name it (`ScalarArgumentsWarmEditMain`).
-       Output is byte-identical. Left: re-deciding the fixpoint by the cone
-       of the changed functions (rule 3 (c) of IR_PASS_INVENTORY.md, which
-       the nullable and optional scalar flows reuse), and the value layouts
-       per value object rather than as one fact.
+       only the functions that name it (`ScalarArgumentsWarmEditMain`). The
+       value layouts are read per object a rewrite's types name (`LAYOUT`,
+       its declaration and the value objects it holds), not as one fact of
+       every value object, so an edit of a value object no candidate call
+       names rewrites no caller again. Output is byte-identical. Left:
+       re-deciding the fixpoint by the cone of the changed functions (rule 3
+       (c) of IR_PASS_INVENTORY.md, which the nullable and optional scalar
+       flows reuse).
      - Next: the three fixpoints by cone (scalar arguments' choice, then the
        nullable and optional scalar flows on the same mechanism).
   3. Each summary's helpers get structured identities with it (the largest
