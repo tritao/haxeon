@@ -415,8 +415,13 @@ class ExpressionTyper {
 			vId = b.encodeExpr(coerceCastNull(b.decodeExpr(vId), TDynamic));
 			vt = b.exprTypeAt(vId);
 		}
-		if (TypeRepresentation.mentionsTypeParameter(vt) || TypeRepresentation.mentionsTypeParameter(targetType))
+		// Where a type parameter is on either side, what the cast makes depends on what the parameter stands for (a Dynamic
+		// value cast to a structure keeps or copies the record): it is recorded, and the elaboration pass makes it.
+		if (TypeRepresentation.mentionsTypeParameter(vt) || TypeRepresentation.mentionsTypeParameter(targetType)) {
+			if (!castsNull)
+				conversionResolver.recordStructureOpenings(vt, targetType);
 			return b.emitParameterConversionId(vId, Cast, targetType, span, b.exprStableFlowAt(vId));
+		}
 		if (TypeRelations.isUnsignedInteger(targetType) && TypeRelations.integerKind(vt) == null
 			&& (sameType(vt, TFloat) || vt.match(TNativeScalar("f32")))) {
 			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.FLOAT_METHODS);
