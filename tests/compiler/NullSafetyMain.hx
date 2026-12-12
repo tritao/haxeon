@@ -2,6 +2,8 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import compiler.core.Diagnostic;
+import portable.io.FileTree;
+import sys.FileSystem;
 import sys.io.File;
 
 /**
@@ -96,6 +98,39 @@ class NullSafetyMain {
 			[new NullSafetyRule("Main", Strict)]);
 		expectFindings("metadata on a module-level function", "@:nullSafety(Strict) " + moduleLevel,
 			["1:45 Cannot assign nullable value here."]);
+		// Any module-level function, not only the entry's `main`: it is named after its module (`pack.Mod.f`), as a member of a
+		// type of that name would be, whether the module declares one or not.
+		var helper = "function helper():Void { var s:String = null; }\n";
+		expectFindings("a rule on a module-level function besides main", helper + "function main():Void helper();",
+			["1:26 Cannot assign nullable value here."], [new NullSafetyRule("Main", Strict)]);
+		expectFindings("a module-level function beside its module's class",
+			helper + "class Main { static function main():Void helper(); }",
+			["1:26 Cannot assign nullable value here."],
+			[new NullSafetyRule("Main", Strict)]);
+		expectFindings("metadata on a module-level function besides main",
+			"@:nullSafety(Strict) " + helper + "class Main { static function main():Void helper(); }",
+			["1:47 Cannot assign nullable value here."]);
+		var packaged = ["pack/Util.hx" => "package pack;\n" + helper],
+			callsPack = "class Main { static function main():Void pack.Util.helper(); }",
+			assigned = "Cannot assign nullable value here.";
+		expectFindings("a package rule on a packaged module's function", callsPack, ['2:26 $assigned'],
+			[new NullSafetyRule("pack", Strict)], packaged);
+		expectFindings("another package's rule on a packaged module's function", callsPack, [],
+			[new NullSafetyRule("other", Strict)], packaged);
+		// The standard library is checked only where a rule naming it or its own metadata asks: a rule on every module leaves it
+		// out.
+		var library = haxe.io.Path.join([Sys.getEnv("TMPDIR") ?? "/tmp", 'haxeon-null-safety-${Date.now().getTime()}']),
+			callsProbe = "class Main { static function main():Void probe.Lib.helper(); }";
+		FileSystem.createDirectory(library + "/probe");
+		File.saveContent(library + "/probe/Lib.hx", "package probe;\n" + helper);
+		expectFindings("std under a rule on every module", callsProbe, [], [new NullSafetyRule("", Strict)], null,
+			library);
+		expectFindings("std under a rule naming it", callsProbe, ['2:26 $assigned'],
+			[new NullSafetyRule("probe", Strict)],
+			null, library);
+		File.saveContent(library + "/probe/Lib.hx", "package probe;\n@:nullSafety(Strict) " + helper);
+		expectFindings("std's own metadata", callsProbe, ['2:47 $assigned'], null, null, library);
+		FileTree.remove(library);
 		expectFindings("Off metadata under a rule", "@:nullSafety(Off) " + unchecked, [],
 			[new NullSafetyRule("", Strict)]);
 		// Loose cannot lower Strict: a call still forgets the field's narrowing.
@@ -129,10 +164,19 @@ class NullSafetyMain {
 		return StringTools.replace(StringTools.replace(source, "@:nullSafety(Strict)", '@:nullSafety($mode)'),
 			"@:nullSafety(MODE)", '@:nullSafety($mode)');
 
-	static function compile(source:String, ?rules:Array<NullSafetyRule>):{failed:Bool, diagnostics:Array<Diagnostic>} {
+	static function compile(source:String, ?rules:Array<NullSafetyRule>,
+			?modules:Map<String, String>, ?standardLibrary:String):{
+				failed:Bool,
+				diagnostics:Array<Diagnostic>
+			} {
 		var compiler = new Compiler("stdlib");
+		if (standardLibrary != null)
+			@:privateAccess compiler.sourceLoader.addStandardLibraryRoot(standardLibrary);
 		if (rules != null)
 			compiler.options = new CompileOptions({nullSafety: rules});
+		if (modules != null)
+			for (path => content in modules)
+				compiler.update(path, content);
 		compiler.update("Main.hx", source);
 		try {
 			var result = compiler.compile("Main");
@@ -149,8 +193,8 @@ class NullSafetyMain {
 
 	/** The null-safety findings of compiling `source`, each as Haxe prints it: `line:column message`, without "Null safety: ". */
 	static function expectFindings(label:String, source:String, expected:Array<String>,
-			?rules:Array<NullSafetyRule>):Void {
-		var result = compile(source, rules), found:Array<String> = [];
+			?rules:Array<NullSafetyRule>, ?modules:Map<String, String>, ?standardLibrary:String):Void {
+		var result = compile(source, rules, modules, standardLibrary), found:Array<String> = [];
 		for (diagnostic in result.diagnostics) {
 			if (diagnostic.code != "E1005" || !StringTools.startsWith(diagnostic.message, "Null safety: "))
 				throw '$label: unexpected ${diagnostic.format()}';

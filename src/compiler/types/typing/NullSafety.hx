@@ -109,12 +109,14 @@ class NullSafety {
 			member = field.substr(field.lastIndexOf(".") + 1);
 		if (member.indexOf(".") >= 0 || member.indexOf("$") >= 0)
 			return;
-		var declaration = declarationOf(owner);
-		if (declaration == null)
+		var declaration = declarationOf(owner),
+			memberMetadata = declaration == null ? null : declaration.member(member);
+		if (declaration == null || memberMetadata == null) {
+			// A module-level function is named after its module (`pack.Mod.f`), which is no declaration, or a type of the same name
+			// that has no such member.
+			enterModuleFunction(context, source);
 			return;
-		var memberMetadata = declaration.member(member);
-		if (memberMetadata == null)
-			return;
+		}
 		var resolved = resolve(owner, declaration, memberMetadata);
 		context.nullSafetyMode = resolved.mode;
 		context.nullSafetyWarns = resolved.warns;
@@ -122,20 +124,19 @@ class NullSafety {
 
 	/**
 	 * A module-level function `name`: a static of its module's class, as Haxe makes it, so the rules on the module reach it, and its
-	 * own metadata.
+	 * own metadata. Its name is its module's path and its own (`pack.Mod.f`), but the entry module's `main`, named alone, whose
+	 * module is its file's. A method's signature has its member name alone, so a name that is not the function's is no module-level
+	 * function.
 	 */
 	function enterModuleFunction(context:TypingContext, name:String):Void {
-		var fn = session.signatures.get(name);
-		if (fn == null || fn.isExtern == true || name.indexOf("$") >= 0)
+		if (name.indexOf("$") >= 0)
 			return;
-		var path = fn.span.file.path,
-			slash = Std.int(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))),
-			file = path.substr(slash + 1),
-			dot = name.lastIndexOf(".");
-		if (StringTools.endsWith(file, ".hx"))
-			file = file.substr(0, file.length - 3);
-		var moduleClass = dot < 0 ? file : name.substr(0, dot) + "." + file,
-			resolved = resolve(moduleClass, {metadata: [], span: fn.span, member: _ -> null},
+		var fn = session.signatures.get(name);
+		if (fn == null || fn.name != name || fn.isExtern == true)
+			return;
+		var dot = name.lastIndexOf("."),
+			module = dot < 0 ? fileModule(fn.span) : name.substr(0, dot),
+			resolved = resolve(module, {metadata: [], span: fn.span, member: _ -> null},
 				fn.metadata == null ? [] : fn.metadata);
 		context.nullSafetyMode = resolved.mode;
 		context.nullSafetyWarns = resolved.warns;
@@ -194,17 +195,17 @@ class NullSafety {
 				mode:NullSafetyMode,
 				warns:Bool
 			} {
-		// The standard library is not checked, as stock Haxe's is not unless a rule names it.
-		if (declaration.span.file.isStandardLibrarySource)
-			return OFF;
 		// Haxe's `safety_mode` over the rules, then the type's metadata, then the member's: Off anywhere wins, Strict and
-		// StrictThreaded override, and Loose applies only when nothing came before. Folded as met, as every body asks.
+		// StrictThreaded override, and Loose applies only when nothing came before. Folded as met, as every body asks. The
+		// standard library is checked only where its own metadata or a rule naming a path asks, as stock Haxe's: a rule on every
+		// module (the empty path) leaves it out.
+		var standardLibrary = declaration.span.file.isStandardLibrarySource;
 		fold.reset();
 		if (rules.length > 0) {
 			var typeName = owner.substr(owner.lastIndexOf(".") + 1),
 				modulePath = modulePathOf(owner, declaration.span);
 			for (rule in rules)
-				if (rule.matches(modulePath, typeName))
+				if (!(standardLibrary && rule.path == "") && rule.matches(modulePath, typeName))
 					fold.add(rule.mode);
 		}
 		for (entry in declaration.metadata)
@@ -219,13 +220,16 @@ class NullSafety {
 
 	/** A module's dot path from the type's package and its file's name, which holds wherever the file was loaded from. */
 	static function modulePathOf(owner:String, span:SourceSpan):String {
+		var file = fileModule(span), dot = owner.lastIndexOf(".");
+		return dot < 0 ? file : owner.substr(0, dot) + "." + file;
+	}
+
+	/** The module name of the file `span` is in: its file name without the directory or `.hx`. */
+	static function fileModule(span:SourceSpan):String {
 		var path = span.file.path,
 			slash = Std.int(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))),
 			file = path.substr(slash + 1);
-		if (StringTools.endsWith(file, ".hx"))
-			file = file.substr(0, file.length - 3);
-		var dot = owner.lastIndexOf(".");
-		return dot < 0 ? file : owner.substr(0, dot) + "." + file;
+		return StringTools.endsWith(file, ".hx") ? file.substr(0, file.length - 3) : file;
 	}
 
 	/** The mode `@:nullSafety(...)` states; with no argument it is Loose, as in Haxe. An argument Haxe does not take is an error. */
