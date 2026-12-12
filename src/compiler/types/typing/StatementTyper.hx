@@ -86,13 +86,9 @@ class StatementTyper {
 	 * through it may omit the optional arguments and take the defaults, as calls to the function itself do. The
 	 * function type alone cannot say which arguments are optional.
 	 */
-	function aliasedFunction(declaration:Int, value:TypedExpression, scope:Scope):Null<LocalFunction> {
-		var referenced = switch value.expression {
-			case TFunctionRef(target):
-				var dispatched = DefaultArguments.dispatchTarget(target);
-				dispatched == null ? target : dispatched;
-			default: return null;
-		};
+	function aliasedFunction(declaration:Int, target:String, scope:Scope):Null<LocalFunction> {
+		var dispatched = DefaultArguments.dispatchTarget(target);
+		var referenced = dispatched == null ? target : dispatched;
 		var signature = session.signatures.get(referenced);
 		if (signature == null || (signature.typeParameters != null && signature.typeParameters.length > 0))
 			return null;
@@ -376,7 +372,7 @@ class StatementTyper {
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Null requires an explicit nullable type for local "$name"',
 				span);
 		if (localFunction == null && declared == null && builder.exprKindAt(valueId) == KFunctionRef)
-			localFunction = aliasedFunction(declaration, builder.decodeExpr(valueId), scope);
+			localFunction = aliasedFunction(declaration, builder.stringAt(builder.exprArg0At(valueId)), scope);
 		var binding = predeclared != null ? predeclared : scope.defineAs(declaration, name, valueType, true, null,
 			false,
 			localFunction);

@@ -1480,6 +1480,8 @@ final class TypedBodyBuilder {
 	final scratchFloats:Array<Float> = [];
 	final scratchStrings:Array<String> = [];
 	final scratchLocals:Array<TypedLocal> = [];
+	// Only the kind is shared. Each use retains its own type, span, flow facts and borrowing identity.
+	final localReads:Array<Null<TypedExpressionKind>> = [];
 	final scratchTypes:Array<CompilerType> = [];
 	final scratchFiles:Array<SourceFile> = [];
 	static inline final SCALAR_TYPE_SLOTS = 19;
@@ -1848,6 +1850,15 @@ final class TypedBodyBuilder {
 		return out;
 	}
 
+	function localRead(index:Int):TypedExpressionKind {
+		while (localReads.length <= index)
+			localReads.push(null);
+		var kind = localReads[index];
+		if (kind == null)
+			localReads[index] = kind = TLocal(scratchLocals[index]);
+		return kind;
+	}
+
 	function decodeBuilderExprKind(id:TypedExprId):TypedExpressionKind {
 		var a0 = exprArg0At(id), a1 = exprArg1At(id), aux = exprAuxAt(id);
 		return switch exprKindAt(id) {
@@ -1882,7 +1893,7 @@ final class TypedBodyBuilder {
 			case KTypeTest:
 				var testKind = aux == 0 ? TypeTestKind.Instance : TypeTestKind.Exact;
 				TTypeTest(decodeExpr(a0), scratchTypes[a1], testKind);
-			case KLocal: TLocal(scratchLocals[a0]);
+			case KLocal: localRead(a0);
 			case KCaptured: TCaptured(scratchStrings[a0]);
 			case KClassRef: TClassRef(scratchStrings[a0]);
 			case KStaticField: TStaticField(scratchStrings[a0], scratchStrings[a1]);
@@ -2181,6 +2192,7 @@ final class TypedBodyBuilder {
 		scratchFloats.truncate(0);
 		scratchStrings.truncate(0);
 		scratchLocals.truncate(0);
+		localReads.truncate(0);
 		scratchTypes.truncate(0);
 		scratchFiles.truncate(0);
 		if (hasClassTypeMap) {
@@ -2216,6 +2228,7 @@ final class TypedBodyBuilder {
 		scratchFloats.truncate(0);
 		scratchStrings.truncate(0);
 		scratchLocals.truncate(0);
+		localReads.truncate(0);
 		scratchTypes.truncate(0);
 		scratchFiles.truncate(0);
 		if (hasClassTypeMap) {

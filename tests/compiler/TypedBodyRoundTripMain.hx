@@ -71,7 +71,29 @@ class TypedBodyRoundTripMain {
 		var mapLocal = new TypedLocal("m", "m");
 		var mapExpr = new TypedExpression(TLocal(mapLocal), TMap(TString, TInt), span);
 		var extraExpr = new TypedExpression(TLocal(local), TInt, genSpan, true, mapExpr, TDynamic, "MyRef");
-		var negZero = new TypedExpression(TFloatLiteral(-0.0), TFloat, span);
+		// Different reads of the same local may carry different flow types and borrowing facts.
+		var borrowed = new haxe.ds.ObjectMap<TypedExpression, Bool>();
+		borrowed.set(extraExpr, true);
+		builder.begin(borrowed);
+		var first = builder.decodeExpr(builder.encodeExpr(extraExpr));
+		var second = builder.decodeExpr(builder.emitLocal(local, TDynamic, span));
+		assert(first != second && first.type.match(TInt) && second.type.match(TDynamic), "distinct local reads");
+		assert(first.span.file == genView && second.span.file == file, "local read spans");
+		assert(first.stableFlowValue && !second.stableFlowValue && first.semanticReference == "MyRef"
+			&& second.semanticReference == null, "local read metadata");
+		assert(borrowed.exists(first) && !borrowed.exists(second), "borrowing belongs to a use");
+		builder.abort();
+		builder.begin();
+		var shadow = new TypedLocal("x", "x");
+		var next = builder.decodeExpr(builder.emitLocal(shadow, TInt, span));
+		switch next.expression {
+			case TLocal(read): assert(read == shadow, "local slot reused across bodies");
+			default: assert(false, "expected local read");
+		}
+		builder.abort();
+
+		// Stock Haxe can pool the -0.0 literal with +0.0 before the test runs.
+		var negZero = new TypedExpression(TFloatLiteral(haxe.io.FPHelper.i64ToDouble(0, 0x80000000)), TFloat, span);
 		var methodRef = new TypedExpression(TMethodRef(mapExpr, "Map.get", false), TDynamic, span);
 		var stmts:Array<TypedStatement> = [
 			TVar(local, extraExpr, span),
