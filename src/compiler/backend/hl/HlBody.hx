@@ -257,7 +257,6 @@ class HlBody {
 			case HlOp.InstanceClosure: InstanceClosure(f0, f1, f2);
 			case HlOp.CallClosure: CallClosure(f0, f1, slicePool(f2, f3));
 			case HlOp.NullCheck: NullCheck(f0);
-			case HlOp.ToVirtual: ToVirtual(f0, f1);
 			case HlOp.CallMethod: CallMethod(f0, f1, slicePool(f2, f3));
 			case HlOp.New: New(f0, f1, f2);
 			case HlOp.FieldGet: FieldGet(f0, f1, f2);
@@ -498,8 +497,6 @@ class HlBodyBuilder {
 				emitPool(HlOp.CallClosure, dst, closure, args);
 			case NullCheck(reg):
 				emit(HlOp.NullCheck, reg);
-			case ToVirtual(dst, src):
-				emit(HlOp.ToVirtual, dst, src);
 			case CallMethod(dst, method, args):
 				emitPool(HlOp.CallMethod, dst, method, args);
 			case New(dst, type, extra):

@@ -3395,6 +3395,25 @@ class HlLower {
 				instructions.emit(HlOp.Label, slow);
 				instructions.emit(HlOp.Call1, result, requireFunction(functionName), value);
 				instructions.emit(HlOp.Label, done);
+			case StringCharCodeAt:
+				var str = requireRegister(body.operand(row, 0), registers),
+					index = requireRegister(body.operand(row, 1), registers),
+					result = defineRegister(output, registers, registerTypes),
+					header = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
+					length = temporaryRegister(IrType.I32, registerTypes),
+					bytes = temporaryRegister(IrType.RawPtr, registerTypes),
+					byteOffset = temporaryRegister(IrType.I32, registerTypes),
+					done = freshLabel();
+				instructions.emit(HlOp.LoadInt, result, internInt(-1));
+				if (!nonNull.has(row))
+					instructions.emit(HlOp.JumpNull, str, done);
+				instructions.emit(HlOp.UnsafeCast, header, str);
+				instructions.emit(HlOp.FieldGet, length, header, 1);
+				instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, length, done);
+				instructions.emit(HlOp.FieldGet, bytes, header, 0);
+				instructions.emit(HlOp.ShiftLeft, byteOffset, index, constantRegister(1, instructions, registerTypes));
+				instructions.emit(HlOp.GetI16, result, bytes, byteOffset);
+				instructions.emit(HlOp.Label, done);
 			case ReferenceIdentity:
 				var pointers = identityPointers(row, instructions, registers, registerTypes);
 				lowerEqualityBool(pointers[0], pointers[1], output, instructions, registers, registerTypes);

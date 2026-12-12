@@ -1118,6 +1118,10 @@ class HlcFunctionLower {
 				// The hash the String keeps, else the runtime's, which computes and keeps it.
 				var value = valueOrNull(body.operand(row, 0)), slow = callOf(row, module.requireSlot(name));
 				line('{ vstring *s = (vstring*)$value; ${v(output)} = s && s->hash ? s->hash : $slow; }');
+			case StringCharCodeAt:
+				var value = valueOrNull(body.operand(row, 0)), index = v(body.operand(row, 1));
+				line('{ vstring *s = (vstring*)$value; int i = $index; '
+					+ '${v(output)} = s && (unsigned)i < (unsigned)s->length ? (int)s->bytes[i] : -1; }');
 			case ReferenceIdentity:
 				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
 			case ObjectClassId:

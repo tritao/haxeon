@@ -53,7 +53,6 @@ enum abstract HlOp(Int) from Int to Int {
 	public static inline final InstanceClosure:HlOp = 42;
 	public static inline final CallClosure:HlOp = 43;
 	public static inline final NullCheck:HlOp = 44;
-	public static inline final ToVirtual:HlOp = 45;
 	public static inline final CallMethod:HlOp = 46;
 	public static inline final New:HlOp = 47;
 	public static inline final FieldGet:HlOp = 48;

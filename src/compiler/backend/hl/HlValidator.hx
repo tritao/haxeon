@@ -265,7 +265,7 @@ class HlValidator {
 				f3 = body.argD(position);
 			switch op {
 				case HlOp.Move | HlOp.ToDyn | HlOp.GetType | HlOp.GetTID | HlOp.ToSFloat | HlOp.ToUFloat | HlOp.ToInt
-					| HlOp.SafeCast | HlOp.UnsafeCast | HlOp.Ref | HlOp.Unref | HlOp.Setref | HlOp.ToVirtual
+					| HlOp.SafeCast | HlOp.UnsafeCast | HlOp.Ref | HlOp.Unref | HlOp.Setref
 					| HlOp.ArraySize | HlOp.RefData | HlOp.EnumIndex:
 					requireRegister(fn, f0);
 					requireRegister(fn, f1);

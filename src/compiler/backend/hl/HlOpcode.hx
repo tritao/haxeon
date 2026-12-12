@@ -12,7 +12,9 @@ enum abstract HlOpcode(Int) from Int to Int {
 	var Sub = 8;
 	var Mul = 9;
 	var SDiv = 10;
+	var UDiv = 11;
 	var SMod = 12;
+	var UMod = 13;
 	var Shl = 14;
 	var SShr = 15;
 	var UShr = 16;
@@ -23,6 +25,8 @@ enum abstract HlOpcode(Int) from Int to Int {
 	var Call0 = 24;
 	var Call1 = 25;
 	var Call2 = 26;
+	var Call3 = 27;
+	var Call4 = 28;
 	var CallN = 29;
 	var CallMethod = 30;
 	var CallThis = 31;
@@ -33,6 +37,8 @@ enum abstract HlOpcode(Int) from Int to Int {
 	var SetGlobal = 37;
 	var Field = 38;
 	var SetField = 39;
+	var GetThis = 40;
+	var SetThis = 41;
 	var GetArray = 77;
 	var GetI8 = 74;
 	var GetI16 = 75;
@@ -45,8 +51,9 @@ enum abstract HlOpcode(Int) from Int to Int {
 	var ArraySize = 83;
 	var RefData = 96;
 	var Type = 84;
+	var GetType = 85;
+	var GetTID = 86;
 	var MakeEnum = 90;
-	var EnumAlloc = 91;
 	var EnumIndex = 92;
 	var EnumField = 93;
 	var JTrue = 44;
@@ -68,6 +75,7 @@ enum abstract HlOpcode(Int) from Int to Int {
 	var Ret = 67;
 	var ToDyn = 59;
 	var ToSFloat = 60;
+	var ToUFloat = 61;
 	var ToInt = 62;
 	var SafeCast = 63;
 	var UnsafeCast = 64;
@@ -87,26 +95,18 @@ enum abstract HlOpcode(Int) from Int to Int {
 	/** A field of a structure value, in place on its shape's record, else through a reader or writer (the fork's own). */
 	var StructGet = 105;
 	var StructSet = 106;
-	var ToVirtual = 65;
 
 	// Opcodes Haxeon does not emit; HlModuleReader decodes them in modules other compilers wrote.
 	var Bytes = 4;
-	var UDiv = 11;
-	var UMod = 13;
 	var Neg = 20;
 	var Not = 21;
 	var Incr = 22;
 	var Decr = 23;
-	var Call3 = 27;
-	var Call4 = 28;
 	var VirtualClosure = 35;
-	var GetThis = 40;
-	var SetThis = 41;
 	var DynGet = 42;
 	var DynSet = 43;
-	var ToUFloat = 61;
-	var GetType = 85;
-	var GetTID = 86;
+	var ToVirtual = 65;
+	var EnumAlloc = 91;
 	var SetEnumField = 94;
 	var Assert = 95;
 	var Nop = 98;

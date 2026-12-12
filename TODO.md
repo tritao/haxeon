@@ -418,27 +418,18 @@ machine; re-measure on a quiet one before acting on a ratio.
 - **Register allocation uses conservative live ranges.** Each register's range
   is the hull of its live points; exact live intervals would let more values
   share a register.
-- **Emit standard compact HL opcodes already supported by the VM & drop dead HL
-  ops** (`HlLower`, no VM changes): emit `OCall3`/`OCall4` (instead of `OCallN`),
-  `OGetThis`/`OSetThis` (instead of `OField`/`OSetField` on `r0`),
-  `OIncr`/`ODecr` for `±1`, `ONeg`/`ONot` (pattern-matched from `0 - x` /
-  `b == false`), and `OUDiv`/`OUMod` for unsigned div/mod. Remove dead
-  `HlOp.ToVirtual` from `HlFunction`/`HlBody`/`HlWriter`/`HlValidator`/`HlRegisters`
-  (never emitted since `INTERFACE_VALUES.md` moved interfaces to `HlOp.ToDyn`),
-  move `HlOpcode.EnumAlloc` to the unemitted list, and fix stale "does not emit"
-  comments in `HlOpcode.hx` (`ToUFloat` is already emitted).
+- **Emit remaining standard compact HL opcodes** (`HlLower`, no VM changes):
+  `OIncr`/`ODecr` for `±1` and `ONeg`/`ONot` (pattern-matched from `0 - x` /
+  `b == false`). (`OCall3`/`OCall4`, `OGetThis`/`OSetThis`, `OUDiv`/`OUMod` are
+  emitted and dead `HlOp.ToVirtual` is removed.)
 - **Candidate HL fork opcodes (measure first):** fused `OIsExactType` (replaces
   4-op `OJNull` + `OGetType` + `OType` + `OJEq` on every exact-type guard), and
   fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).
-- **String & `StringBuilder`/`StringBuf` intrinsics** (today only
-  `__string_equal` and `__string_hash` are inlined in `HlLower`):
-  1. Inline `__string_length` on HL (`ONullCheck` + `OField` of `String.length`
-     instead of a C native call).
-  2. Inline `__string_char_code_at` / `StringTools.fastCodeAt` on HL (bounds
-     check + `OGetI16` on `String.bytes` instead of a C call per character).
-  3. Zero-alloc `StringBuilder.appendChar` (`__string_buffer_add_char`, instead
-     of allocating `String.fromCharCode(code)`) and `StringBuf.addSub`
-     (`__string_buffer_add_sub`, instead of allocating `s.substr(pos, len)`).
+- **Zero-alloc `StringBuilder.appendChar` / `StringBuf.addSub`**
+  (`__string_length`, `__string_equal`, `__string_hash`, and
+  `__string_char_code_at` are inlined in `HlLower`): add direct C natives
+  `__string_buffer_add_char` (for non-ASCII codes > 255) and
+  `__string_buffer_add_sub` (instead of allocating `s.substr(pos, len)`).
 - **Code size, smaller items:** shorter anonymous-structure names and a
   size-aware inlining budget.
 - **Hand-built test programs declare runtime natives themselves.** A pass
