@@ -122,21 +122,15 @@ regular recursive generic enums are in the next section.
   move needs its Wasm path without threads. `std.reactive.ReactiveRuntime`'s
   Wasm owner check exists for `sys.thread`'s stand-in threads; it moves with
   `std.reactive`.
-- **Unify `tools.TypedLint` onto project compilation (and later the compile server).**
-  `tools.TypedLint` currently drives most rules (`unbound-local`,
-  `throw-non-exception`, `module-namespace`) file-by-file through
-  `editor.lsp.ProjectWorkspace` + `LanguageService.analyze`, which double-loads
-  `stdlib/` modules ("Duplicate type name") and re-analyzes per file instead of
-  once per project (only `integer-text` uses `analyzeTogether`).
-  1. Unify all read-only typed rules (`unbound-local`, `throw-non-exception`,
-     `module-namespace`, `integer-text`, `unreachable`) onto one grouped project
-     `Compiler.analyze` pass per configuration without injecting `stdlib/` files
-     as duplicate workspace documents, keeping iterative codemods
-     (`function-lambda --fix`, `missing-import --fix`) separate from project
-     checks.
-  2. Longer term: share the compile-server / query-engine session across
-     `haxeon build`, the LSP, and `haxeon lint` so typed lint runs on the warm
-     project compilation.
+- **Share the compile-server / query-engine session with `haxeon lint`.**
+  Read-only typed rules (`unbound-local`, `throw-non-exception`,
+  `module-namespace`, `integer-text`) now run in one grouped project
+  `Compiler.analyze` pass per configuration without injecting `stdlib/` files
+  as duplicate workspace documents. Longer term, share the warm compile-server
+  session across `haxeon build`, the LSP, and `haxeon lint`.
+- **Additional lint & formatter polish:** opt-in `prefer-final` (`--fix` for
+  never-reassigned locals), `shadowed-local`, and consistent trailing commas on
+  multi-line object initializers / literals.
 - **Android: a body patch after a domain reload crashes.** The app gets SIGSEGV
   in `hl_alloc_obj` under `string_from_f64`. The patch bytes are the same as
   the old build path's, so the cause is in the host or runtime, not in

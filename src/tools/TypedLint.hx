@@ -69,6 +69,7 @@ typedef TypedFinding = {
 class TypedLint {
 	final service:LanguageService;
 	final workspace = new ProjectWorkspace();
+	final stdlibRoot:String;
 
 	/** The typed rules, by name. */
 	public static final RULES = [
@@ -111,6 +112,7 @@ class TypedLint {
 		if (RULES.indexOf(rule) < 0)
 			throw new InternalError('Unknown typed lint rule "$rule"');
 		this.rule = rule;
+		this.stdlibRoot = Path.normalize(Path.isAbsolute(stdlib) ? stdlib : Path.join([Sys.getCwd(), stdlib]));
 		service = new LanguageService(stdlib);
 		service.recordsLambdaTrailingValues = rule == "function-lambda";
 	}
@@ -147,12 +149,12 @@ class TypedLint {
 			lint.linted.set(file.absolute, true);
 		if (rule == "unreachable")
 			failed = !lint.findUnreachable([for (file in files) file.absolute]);
-		else if (rule == "integer-text")
-			failed = !lint.analyzeTogether([for (file in files) file.absolute]);
-		else
+		else if (rule == "missing-import") {
 			for (file in files)
 				if (!lint.analyze(file.absolute))
 					failed = true;
+		} else
+			failed = !lint.analyzeTogether([for (file in files) file.absolute]);
 		// An analysis that failed only on names an import brings in failed on this rule's findings.
 		if (rule == "missing-import")
 			failed = lint.errorLines.length > 0;
@@ -278,31 +280,70 @@ class TypedLint {
 		}
 	}
 
+	/** If `path` lies inside the configured `stdlib` directory, returns its relative path (e.g. `std/text/Storage.hx`). */
+	function stdlibRelative(path:String):Null<String> {
+		var prefix = stdlibRoot + "/";
+		return StringTools.startsWith(path, prefix) ? path.substr(prefix.length) : null;
+	}
+
+	/** Maps a compiler span file path back to the normalized absolute disk path used as keys in `linted` and `found`. */
+	function normalizedDiskPath(compilerPath:String):String {
+		var disk = workspace.diskPath(compilerPath);
+		if (Path.isAbsolute(disk))
+			return Path.normalize(disk);
+		var inStdlib = Path.normalize(Path.join([stdlibRoot, disk]));
+		if (sys.FileSystem.exists(inStdlib))
+			return inStdlib;
+		return Path.normalize(Path.join([Sys.getCwd(), disk]));
+	}
+
 	/**
-		For `integer-text`: types the files of each configuration in one analysis, every file's module a root, so each body is
-		typed and scanned once. False when a configuration's program does not type.
-	**/
+	 * Types the files of each configuration in one grouped analysis, every file's module a root, so each project is typed
+	 * and scanned once. Files inside `stdlib/` are analyzed via the compiler's stdlib root instead of being injected as
+	 * duplicate workspace documents. False when a configuration's program does not type.
+	 */
 	function analyzeTogether(paths:Array<String>):Bool {
-		var groups:Map<String, Array<String>> = [], order:Array<String> = [], first:Map<String, String> = [];
+		var groups:Map<String, Array<String>> = [], order:Array<String> = [], first:Map<String, Null<String>> = [];
 		for (path in paths) {
-			workspace.includeDocument(path, File.getContent(path), service, _ -> false);
-			var module = ModulePath.fromFile(workspace.refresh(path, service, false)),
-				configuration = workspace.configurationFor(path),
+			var stdRel = stdlibRelative(path), module:String, scope:String, configPath:Null<String>;
+			if (stdRel != null) {
+				service.update(stdRel, File.getContent(path), path);
+				module = ModulePath.fromFile(stdRel);
+				scope = "default";
+				configPath = null;
+			} else {
+				workspace.includeDocument(path, File.getContent(path), service, _ -> false);
+				module = ModulePath.fromFile(workspace.refresh(path, service, false));
+				var configuration = workspace.configurationFor(path);
 				scope = configuration == null ? "default" : configuration.id;
-			if (!groups.exists(scope)) {
-				groups.set(scope, []);
-				order.push(scope);
-				first.set(scope, path);
+				configPath = path;
 			}
-			groups.get(scope).push(module);
+			var group = groups.get(scope);
+			if (group == null) {
+				group = [];
+				groups.set(scope, group);
+				order.push(scope);
+				first.set(scope, configPath);
+			}
+			if (group.indexOf(module) < 0)
+				group.push(module);
 		}
 		var typedAll = true;
 		for (scope in order) {
 			var modules = groups.get(scope);
-			configureFor(first.get(scope));
+			var sample = first.get(scope);
+			if (sample == null)
+				service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
+			else
+				configureFor(sample);
 			try {
-				collect(integerText(service.analyze(modules[0], null, modules)));
+				collect(findings(service.analyze(modules[0], null, modules)));
 			} catch (failure:TypingFailure) {
+				switch rule {
+					case "unbound-local": collect(unbound(failure.unboundLocals));
+					case "throw-non-exception": collect(nonExceptions(failure.nonExceptionThrows));
+					default:
+				}
 				reportErrors(failure);
 				typedAll = false;
 			} catch (error:CompileError) {
@@ -430,6 +471,7 @@ class TypedLint {
 		return switch rule {
 			case "unbound-local": unbound(result.unboundLocals);
 			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
+			case "integer-text": integerText(result);
 			default: namespaceUses(result.moduleNamespaceUses);
 		};
 
@@ -441,7 +483,7 @@ class TypedLint {
 	function integerText(result:AnalysisResult):Array<TypedFinding> {
 		var program = service.compiler.lastTypedProgram, out:Array<TypedFinding> = [];
 		for (fn in (program == null ? [] : program.functions).concat(result.checkedBodies))
-			if (linted.exists(workspace.diskPath(fn.span.file.path))) {
+			if (linted.exists(normalizedDiskPath(fn.span.file.path))) {
 				var body = fn.body;
 				if (body != null)
 					integerTextInBody(body, out);
@@ -525,7 +567,7 @@ class TypedLint {
 
 	function collect(findings:Array<TypedFinding>):Void
 		for (finding in findings) {
-			var path = workspace.diskPath(finding.span.file.path),
+			var path = normalizedDiskPath(finding.span.file.path),
 				key = '$path:${finding.span.start}:${finding.message}';
 			if (seen.exists(key))
 				continue;

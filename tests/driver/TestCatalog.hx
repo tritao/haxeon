@@ -398,6 +398,7 @@ class TestCatalog {
 		"LintFixNonAsciiMain",
 		"LintFunctionLambdaMain",
 		"LintResizeToEmptyMain",
+		"LintObjectInitializerAndBooleanMain",
 		"LintSharedMutableStaticMain",
 		"LintUnboundLocalMain",
 		"LintModuleNamespaceMain",
