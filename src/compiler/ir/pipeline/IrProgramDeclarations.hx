@@ -8,14 +8,11 @@ import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrInterface;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.Ir.IrObjectField;
 import compiler.ir.model.Ir.IrObjectFieldNativeLayout;
 import compiler.ir.model.Ir.IrObjectMethod;
 import compiler.ir.model.Ir.IrStaticField;
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.model.IrTypeTools;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
-import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -172,8 +169,7 @@ class IrProgramDeclarations {
 	public static function classObject(generator:IrGenerator, classDecl:compiler.types.TypedAst.TypedClass,
 			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject {
 		var nativeLayout = selectedNativeLayout(classDecl.nativeLayouts, abiTarget),
-			fields:Array<IrObjectField> = [];
-		var groupWidth = 0, groupCount = 0;
+			planner = new IrObjectLayout(!classDecl.isValue && nativeLayout == null);
 		for (field in classDecl.fields)
 			if (!field.isStatic && hasPhysicalStorage(field)) {
 				var layout = nativeFieldLayout(nativeLayout, field.name),
@@ -185,30 +181,9 @@ class IrProgramDeclarations {
 						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
 					};
 				var type = declaredType(generator, field.type, abiTarget);
-				// Group the presence bytes of adjacent nullable scalars ahead of their same-width payloads.
-				// Keep payloads in declaration order for reflection. One alignment unit bounds each insert.
-				if (!classDecl.isValue && nativeLayout == null && IrNullableScalarFlow.inner(IrTypeTools.valueType(type)) != null) {
-					var slots = IrNullableScalarFlow.splitFields(field.name, type);
-					var width = switch slots[1].type {
-						case I64, U64, F64: 8;
-						case I32, U32, F32: 4;
-						case I16, U16: 2;
-						default: 1;
-					};
-					if (width != groupWidth || groupCount == width)
-						groupCount = 0;
-					groupWidth = width;
-					if (groupCount == 0)
-						fields.push(slots[0]);
-					else
-						fields.insert(fields.length - groupCount, slots[0]);
-					fields.push(slots[1]);
-					groupCount++;
-				} else {
-					groupCount = 0;
-					fields.push({name: field.name, type: type, nativeLayout: fieldLayout});
-				}
+				planner.add(field.name, type, fieldLayout);
 			}
+		var fields = planner.fields;
 		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
 			fields.push({
 				name: "$haxeonObservableState",
