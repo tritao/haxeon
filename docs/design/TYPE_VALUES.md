@@ -1,7 +1,7 @@
 # Type values: classes and enums as runtime values (design note)
 
-Status: proposal, reviewed by haxeon-e4 (2026-11-19, folded in below); phase 2 is in progress. Phase 1
-(`Type.enumConstructor`, `Type.enumParameters`, Haxe's `EnumValueTools`) has landed, and so have `Type.createEnum`,
+Status: reviewed by haxeon-e4 (2026-11-19, folded in below); phases 1 and 2 have landed, phase 3 waits for a port that
+needs it. Phase 1 (`Type.enumConstructor`, `Type.enumParameters`, Haxe's `EnumValueTools`) has landed, and so have `Type.createEnum`,
 `Type.createEnumIndex` and `Type.allEnums` on a named enum (5b77054c4), none of which needs runtime type information.
 Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named as a value is its descriptor
 (`Class<T>`, `Enum<T>`), and `getClassName`, `getEnumName`, `getSuperClass`, `getInstanceFields`, `getClassFields`,
@@ -13,15 +13,15 @@ Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named 
 argument reader. The reader is typed from the same code as the static `enumParameters` (`EnumReflection.parameters`), so
 both answer alike; it is asked for with the enum's reflective equality, by the code that puts its values in `Dynamic`, as a
 gate on "some code reads arguments dynamically" would leave warm builds unlike fresh ones. A program whose code never
-reads them has the readers left out at assembly. `EnumValue` is a bound, not yet a type a value has: every enum satisfies
-`T:EnumValue` without declaring it, and nothing else does. `haxe.EnumValueTools` is ordinary stdlib code over it (generic
-inline functions calling `runtime.EnumOf`, whose functions the typer reads as it reads `Type`'s), so a specialization at a known enum reads the case where it is; in a body
+reads them has the readers left out at assembly. `EnumValue` is a type a value has (below, "As built"): every enum value
+converts to it and every enum satisfies `T:EnumValue` without declaring it, and nothing else does. `haxe.EnumValueTools` is
+ordinary stdlib code over it (generic inline functions calling `runtime.EnumOf`, whose functions the typer reads as it reads `Type`'s), so a specialization at a known enum reads the case where it is; in a body
 typed once, `Type.enum*` on a type parameter's value is a parameter operation (`EnumReflection`) the elaboration pass writes
 out at the representation. Being ordinary generic calls, they need the enum's type arguments when they are typed, as every
 generic call does. `haxe.EnumTools` gives `getName` and `getConstructors` on `Enum<T>`, and a type's name takes the `using`
-extensions of its type value once its statics miss (`Color.getName()`), as in Haxe. Left: `EnumValue` as a value type, and
-`createByName`, `createByIndex` and `createAll` on a held enum, which need the descriptor's constructors. Phase 2's decisions
-are taken (end of the note).
+extensions of its type value once its statics miss (`Color.getName()`), as in Haxe. `Type.createEnum`, `createEnumIndex` and
+`allEnums` on an enum held as a value, and `haxe.EnumTools`' `createByName`, `createByIndex` and `createAll`, are ordinary
+code in `stdlib/Type.hx` over the enum's creator (below). The decisions are taken (end of the note).
 
 ### As built
 
@@ -62,6 +62,32 @@ are taken (end of the note).
   `tests/programs/type-test-held.hx` runs every static test there also through a held type.
 - The two natives are in two modules, so a program that only asks for enums makes no class search and no descriptor of
   every class, and a program that asks for neither has none of it.
+- **Making a value of a held enum** (`Type.createEnumIndex(e, index, params)`, `createEnum`, `allEnums`, with `e` an
+  `Enum<T>`) calls `runtime.EnumOf.create`, whose native (`__type_enum_create`) is made per program that calls it, after the
+  descriptors are known, as the held test's is: it compares the held descriptor with each enum descriptor the program has and
+  calls that enum's **creator**, `(index, arguments) -> Dynamic`. The creator is typed from the same syntax as the calls on an
+  enum named where they are written (`EnumCreation`), so both make the same values and throw the same errors; it gives null
+  for a case with arguments given none, which `allEnums` skips and `createEnumIndex` throws for, naming the case.
+  - One creator per declaration, at `Dynamic` arguments (`EnumEqualityGenerator.creatorType`), which the IR finds by its name.
+  - It is asked for where the enum can become a held value: where its name is written as a value (`TypeValues.enumValue`,
+    not as a receiver of its statics), and where its values reach `Dynamic` (with the reflective equality and the argument
+    reader), as `Type.getEnum` then gives its descriptor. Asked for by that code, a warm build asks again exactly when a fresh
+    one does.
+  - A program that never makes a value of a held enum has every creator left out at assembly, with the argument readers
+    (`IrTypeDescriptors.withoutUnusedReflection`): its output is the one it was before.
+  - A generic enum held as a value is made at `Dynamic` arguments (`Box<Dynamic>`): as for any generic enum value in
+    `Dynamic`, it converts back only to that instantiation (decision 6).
+- **`EnumValue`** (`std.EnumValue`) is a type a value has. It is declared as an interface, which the pinned bootstrap
+  compiler reads as the bound it was, but no type implements it: a class declaring it, directly or through an interface, is
+  rejected, and an enum is one without declaring it (`TypeRelations.isEnumValueType`).
+  - An enum value, a `Null` of one, or a value of a type parameter bound by `EnumValue`, converts to it boxed as for `Dynamic`
+    (the conversion is `ToDynamic`, typed `EnumValue`), so its enum's reflective helpers are asked for as for `Dynamic`. It
+    lowers to `Dyn` on every backend; it converts to `Dynamic`, `Dynamic` to it unchecked, and a cast takes it back to an
+    enum, checked as from `Dynamic`.
+  - `Type.enumIndex`, `enumConstructor`, `enumParameters`, `enumEq` and `getEnum` read it at run time, as a `Dynamic`, and
+    `haxe.EnumValueTools` applies to it.
+  - It is no runtime type of its own (decision 7): `value is EnumValue`, `Std.isOfType(value, EnumValue)` and `EnumValue`
+    written as a value are `E1016`, pointing at `Type.getEnum(value) != null`.
 
 ## Scope
 
@@ -70,8 +96,9 @@ Phase 2 makes classes and enums values, `Class<T>` and `Enum<T>`, on HashLink, w
 `allEnums` and `typeof`, Haxe's `EnumValue` type, and Haxe's `haxe.EnumTools` on an enum (`Color.getName()`,
 `Color.getConstructors()`, `Color.createAll()`). It also covers a class named as a value, for instance an extension
 with a `Dynamic` first argument called on a class (`Main.twice()`, which Haxe passes `Class<Main>`), and `Type.enumConstructor`
-and `Type.enumParameters` on a `Dynamic` or `EnumValue` value. Phase 3 (`resolveClass`, `resolveEnum`, `createInstance`,
-`createEmptyInstance`, `createEnum`, `createEnumIndex`) is sketched at the end so that phase 2 does not block it.
+and `Type.enumParameters` on a `Dynamic` or `EnumValue` value. `createEnum` and `createEnumIndex` on a held enum, first
+sketched for phase 3, came with `allEnums`, as they share its creator. Phase 3 (`resolveClass`, `resolveEnum`,
+`createInstance`, `createEmptyInstance` on a held class) is sketched at the end so that phase 2 does not block it.
 
 ## What Haxe 4.3.7 does on HashLink
 
@@ -253,10 +280,10 @@ descriptor's `cases()[index]`, and a per-enum generated reader for the arguments
 - `createInstance(c, args)` calls a generated adapter of the constructor, `(Array<Dynamic>) -> Dynamic`, held by the
   descriptor (a closure field) and generated only for rooted declarations; arguments are checked casts, as a `Dynamic`
   call's are.
-- `createEnum`, `createEnumIndex`: one generated helper per enum (index and `Array<Dynamic>` in, value out), held by
-  the descriptor, with checked casts of each argument.
+- `createEnum`, `createEnumIndex`: built in phase 2 ("As built"), with a creator per enum that a per-program native
+  calls, rather than one the descriptor holds, so a program that makes no value of a held enum keeps no creator.
 - `createEmptyInstance` makes an object whose fields have not been initialized. A non-nullable reference field is then
-  null, which Haxeon's null safety rules out. This needs a decision (below).
+  null, which Haxeon's null safety rules out (decision 5).
 
 ## Slices
 
@@ -280,11 +307,23 @@ Taken by the user (2026-12-04), for phase 2:
 3. **Instance fields after pruning**: the declared fields, whatever the walk keeps, so the result does not depend on the
    build mode.
 
-Left for phase 3:
+Taken with phase 2's last slices (2026-12-12), and for phase 3 when it is built:
 
-4. **Phase 3 retention**: 3a (Haxe's `-dce std`) or 3b.
-5. **`createEmptyInstance`**: not provided, provided only for classes whose fields all accept null or have a default,
-   or provided as an unsafe escape that leaves non-null fields null.
+4. **Phase 3 retention**: 3a, Haxe's `-dce std` rule. A reachable `resolveClass` or `resolveEnum` roots the program's own
+   declarations and every `@:keep` one; a program that never calls them keeps nothing more. 3b would make
+   `resolveClass("Plugin")` null for a class named only in configuration, a silent difference from Haxe that no diagnostic
+   can point at.
+5. **`createEmptyInstance`** on a held class: as on a class named where it is called today (`TypeReflection`), the object
+   is made without running its constructor and its variables hold their type's default, null for a reference; a field is
+   then never-null only where every object of the class is constructed (`IrNonNullFields`), so no code relies on a
+   non-null field that may be null. Not providing it, or only for classes whose fields all accept null, would leave
+   Haxe's deserializers (`haxe.Unserializer`) without the call they are built on.
+6. **A generic enum held as a value** is made at `Dynamic` arguments. A value made at the instantiation its caller expects
+   would need that instantiation at run time, which a descriptor, one per declaration, does not hold; a value of `Box<Dynamic>`
+   converting to `Box<String>` would need a conversion between instantiations, which no other value in `Dynamic` has.
+7. **`EnumValue` is no runtime type**: a test against it and its name as a value are rejected, as Haxe rejects them (it is
+   an abstract there). A test answering "is an enum value" would need the enum search of `Type.getEnum` behind every such
+   test; `Type.getEnum(value) != null` says that cost where it is written.
 
 Phase 2 also makes `Std.isOfType`, `Std.downcast` and `Std.isExactType` ordinary functions over type values, so the
 typer no longer names them (ADR 0007). As built, they are declared externs with one builder (ADR 0020's form): the type

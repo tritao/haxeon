@@ -21,22 +21,12 @@ Longer-term direction is in `ROADMAP.md`.
   its GNU ABI mixes with the MSVC-built VM and runtime. macOS keeps the Xcode
   tools (Apple's SDK is not redistributable) and Android the NDK either way.
 
-- **Most of Haxe's `Type` API is missing.** Haxeon has the enum-value part, on a value of a known enum type:
-  `Type.enumIndex`, `Type.enumEq`, `Type.enumConstructor`, `Type.enumParameters` and Haxe's global
-  `haxe.EnumTools.EnumValueTools` (`getName`, `getParameters`, `getIndex`, `equals`), which the typer provides
-  (`EnumReflection`, `StaticExtensions.enumValueTool`). On a class or enum named at the call, `getClassName`,
-  `getEnumName`, `getEnumConstructs`, `getInstanceFields`, `getClassFields`, `createInstance` and `createEmptyInstance`
-  are written out by the typer (`TypeReflection`). The rest (E1009, "needs classes and enums as runtime values") needs
-  classes and enums as runtime values; the design is `docs/design/TYPE_VALUES.md` (reviewed by haxeon-e4, decisions
-  for the user listed at its end). Haxe libraries that serialize, log or load plugins need it. In phases:
-  2. `Class<T>`, `Enum<T>` and `EnumValue` on HashLink, wasm32 and wasm-gc: one `TypeDescriptor` per declaration,
-     `getClass`, `getEnum`, `getSuperClass`, `getClassName`, `getEnumName`, `getInstanceFields`, `getClassFields`,
-     `getEnumConstructs`, `allEnums`, `typeof`, a class named as a value (`Main.twice()` with a `Dynamic` first
-     argument), Haxe's `EnumTools` on an enum, and `enumConstructor`/`enumParameters` on `Dynamic`. Slice 3 needs
-     `ClassId` lowered on every backend (`INTERFACE_VALUES.md`).
-  3. `resolveClass`, `resolveEnum`, `createInstance`, `createEmptyInstance`, and `createEnum`, `createEnumIndex` and
-     `allEnums` on an enum held as a value (on an enum named at the call they are written out by `EnumCreation`), once
-     a port needs them. A type named only by a string defeats pruning: the note proposes Haxe's `-dce std` rule.
+- **Haxe's `Type` API: phase 3 is left** (`docs/design/TYPE_VALUES.md`). Phases 1 and 2 have landed: classes and enums
+  are runtime values (`Class<T>`, `Enum<T>`, one descriptor per declaration), `EnumValue` is a type a value has, and
+  `getClass`, `getEnum`, `typeof`, the name and field lists, `createEnum`, `createEnumIndex` and `allEnums` work on held
+  values on HashLink, wasm32 and wasm-gc. Left, once a port needs them: `resolveClass` and `resolveEnum` (E1009 today; the
+  note takes Haxe's `-dce std` retention, decision 4), and `createInstance` and `createEmptyInstance` on a class held as a
+  value (today only on a class named where they are called, with `createInstance`'s arguments an array literal).
 - **Overridden methods with value defaults box their explicit arguments on Wasm.** A method with a value
   default (`x:Bool = false`) is called through its dispatch entry, which takes the argument as `Null<T>`, a box
   on wasm32 and wasm-gc. `IrNullableScalarFlow` calls the unboxed specialization instead when every receiver of
