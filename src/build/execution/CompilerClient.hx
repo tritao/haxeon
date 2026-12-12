@@ -28,7 +28,8 @@ class CompilerClient {
 
 	/**
 	 * The compiler build that names a worker program. A watch memoizes its choice to keep the same compiler across edits.
-	 * Replacing a prebuilt program or changing the sources it was built from selects a new worker.
+	 * Replacing a prebuilt program or changing the sources it was built from selects a new worker. `profilePort` is the
+	 * profiled worker's diagnostics port as written in its identity, or null.
 	 */
 	public static function workerVersion(command:String, compilerSource:Null<String>, home:String, buildRoot:String,
 			profilePort:Null<String>,
@@ -104,15 +105,17 @@ class CompilerClient {
 	/**
 	 * Compiles `arguments` in the project's worker. `command` is the program the compile action names (the VM in a checkout);
 	 * `sources` is the compiler the build runs, of which the worker is built by `build.CompilerSources.builder`. Its source is
-	 * null for a release: it has only the compiler it ships (`build.AotCompiler.program`).
+	 * null for a release: it has only the compiler it ships (`build.AotCompiler.program`). With a `profilePort` the worker
+	 * runs bytecode on the VM, which serves a profiler on that diagnostics port (`haxeon build --compiler-profile-port`).
 	 */
 	public static function run(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
 			buildRoot:String, projectRoot:String, output:String, target:String, fallback:Void->Int,
-			?session:build.BuildSession, background:Bool = false):Int {
+			?session:build.BuildSession, background:Bool = false, ?profilePort:Int):Int {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var serverMode = ProcessRunner.environmentValue("HAXEON_COMPILER_SERVER");
 		if (serverMode == "once")
-			return background ? 0 : runOneShotServer(command, sources, arguments, buildRoot, fallback, session);
+			return background ? 0 : runOneShotServer(command, sources, arguments, buildRoot, fallback, session,
+				false, profilePort);
 		// On Windows the interpreted CLI (scripts/haxeon.cmd) starts a worker but never connects to it, so only the
 		// compiled CLI uses one there.
 		if (serverMode == "0"
@@ -125,19 +128,13 @@ class CompilerClient {
 			var release:Null<Void->Void> = null, releaseStart:Null<Void->Void> = null;
 			var statePath:Null<String> = null, received = false;
 			try {
-				var profilePort = ProcessRunner.environmentValue("HAXEON_COMPILER_PROFILE_PORT");
-				if (profilePort != null) {
-					var port = Std.parseInt(profilePort);
-					if (port == null || port < 1 || port > 65535)
-						throw new InternalError("HAXEON_COMPILER_PROFILE_PORT must be a TCP port from 1 to 65535");
-				}
 				var directory = preparedSessionDirectory();
 				// The compiler built ahead of time serves when it is current, else a release's compiler bytecode
 				// (`build.AotCompiler.program`). A profiled worker runs bytecode built here, with the VM's diagnostics port.
 				var prebuilt = profilePort == null ? build.AotCompiler.programOf(sources) : null;
 				// Changes to the compiler, runtime sources, or launch environment select a new worker.
 				// Only bytecode is shared between projects. A worker's patch baseline belongs to one output.
-				var version = workerVersion(command, compilerSource, home, buildRoot, profilePort, session,
+				var version = workerVersion(command, compilerSource, home, buildRoot, portText(profilePort), session,
 					prebuilt, prebuilt == null && compilerSource != null ? sources.value() : null),
 					key = version + "-"
 						+ TextDigest.sha256(Json.stringify([projectRoot, buildRoot, output, target])).substr(0, 16);
@@ -259,11 +256,11 @@ class CompilerClient {
 	 * Compiles once through a one-shot compile server (`CompilerServer --once`, ADR 0025 Slice D2.2): the server answers
 	 * the client as soon as the output is published, closes the connection, flushes its query store off the client's wait
 	 * path, removes its rendezvous file, and exits without leaving a resident worker behind. Falls back to `fallback` on
-	 * unsupported hosts or if the one-shot server cannot start.
+	 * unsupported hosts or if the one-shot server cannot start. `profilePort` is as for `run`.
 	 */
 	public static function runOneShotServer(command:String, sources:build.AotCompiler.SourcesDigest,
 			arguments:Array<String>, buildRoot:String, fallback:Void->Int, ?session:build.BuildSession,
-			waitForFlush:Bool = false):Int {
+			waitForFlush:Bool = false, ?profilePort:Int):Int {
 		if ((Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
 			&& Sys.systemName() != "Windows") #if eval || Sys.systemName() == "Windows" #end)
 			return fallback();
@@ -271,19 +268,14 @@ class CompilerClient {
 		var connection:Null<Connection> = null;
 		var statePath:Null<String> = null;
 		try {
-			var profilePort = ProcessRunner.environmentValue("HAXEON_COMPILER_PROFILE_PORT");
-			if (profilePort != null) {
-				var port = Std.parseInt(profilePort);
-				if (port == null || port < 1 || port > 65535)
-					throw new InternalError("HAXEON_COMPILER_PROFILE_PORT must be a TCP port from 1 to 65535");
-			}
 			var directory = preparedSessionDirectory();
 			var prebuilt = profilePort == null ? build.AotCompiler.programOf(sources) : null;
 			var program:Array<String>;
 			if (prebuilt != null)
 				program = prebuilt.command.concat(["serve", "--once"]);
 			else {
-				var version = workerVersion(command, compilerSource, home, buildRoot, profilePort, session, null,
+				var version = workerVersion(command, compilerSource, home, buildRoot, portText(profilePort), session,
+					null,
 					compilerSource != null ? sources.value() : null);
 				var workerArtifact = Path.join([directory, version + ".hl"]);
 				var prebuiltWorker = compilerSource != null && !FileSystem.exists(workerArtifact)
@@ -338,7 +330,7 @@ class CompilerClient {
 	}
 
 	static function buildWorkerProgram(directory:String, version:String, compilerSource:Null<String>, home:String,
-			profilePort:Null<String>, ?session:build.BuildSession, ?prebuiltWorker:String):Array<String> {
+			profilePort:Null<Int>, ?session:build.BuildSession, ?prebuiltWorker:String):Array<String> {
 		var workerArtifact = Path.join([directory, version + ".hl"]);
 		var releaseBuild = lockBuild(directory, version + "-worker");
 		try {
@@ -352,11 +344,14 @@ class CompilerClient {
 		var program = [build.HashLinkPath.executable(home)];
 		if (profilePort != null) {
 			program.push("--diagnostics");
-			program.push(profilePort);
+			program.push(Std.string(profilePort));
 		}
 		program.push(workerArtifact);
 		return program;
 	}
+
+	static inline function portText(port:Null<Int>):Null<String>
+		return port == null ? null : Std.string(port);
 
 	static function startWorkerProcess(home:String, program:Array<String>, statePath:String, logPath:String):Void {
 		if (Sys.systemName() == "Windows") {
@@ -642,13 +637,14 @@ class CompilerClient {
 	/**
 	 * Compiles as every `haxeon` command does: in the project's resident compile server, else in a one-shot HashLink build of the
 	 * compiler, else in the compiler interpreted by the pinned Haxe when the checkout has it (`interpret`). The arguments are the
-	 * compiler's own (`CompilerArguments`).
+	 * compiler's own (`CompilerArguments`); `profilePort` is as for `run`.
 	 */
 	public static function compile(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
-			buildRoot:String, projectRoot:String, output:String, target:String, ?session:build.BuildSession):Int
+			buildRoot:String, projectRoot:String, output:String, target:String, ?session:build.BuildSession,
+			?profilePort:Int):Int
 		return run(command, sources, arguments, buildRoot, projectRoot, output, target,
 			() -> runOneShot(command, sources, arguments, buildRoot, runtimeLibraryEnvironment(sources.home),
-			() -> interpret(sources.compilerSource, arguments, sources.home)), session);
+			() -> interpret(sources.compilerSource, arguments, sources.home)), session, false, profilePort);
 
 	/**
 	 * `arguments`, a build the worker serves, with the build cache (query store) it keeps under the build root (ADR 0025, D1),

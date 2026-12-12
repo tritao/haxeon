@@ -130,6 +130,12 @@ private typedef BuildOptions = {
 	/** `--wasm-gc-allocation-count` (wasm-gc): the module counts its allocations and exports the count (`__allocation_count`). */
 	final wasmGcAllocationCount:Bool;
 
+	/**
+	 * `--compiler-profile-port PORT` (`haxeon build`): the compile runs in a worker on the VM that serves a profiler
+	 * (`hlprof-live`) on this loopback port; null for none.
+	 */
+	final compilerProfilePort:Null<Int>;
+
 	final jobs:Int;
 	final selfHosted:Bool;
 	final profile:Bool;
@@ -1000,6 +1006,8 @@ class HaxeonCli {
 			throw new UsageError('Option "--explain" is only valid with "haxeon build"');
 		if (options.compilerOnly && launch)
 			throw new UsageError('Option "--compiler-only" is only valid with "haxeon build"');
+		if (options.compilerProfilePort != null && launch)
+			throw new UsageError('Option "--compiler-profile-port" is only valid with "haxeon build"');
 		if (options.watch && !launch)
 			throw new UsageError('Option "--watch" is only valid with "haxeon run"');
 		if (options.restart && !options.watch)
@@ -1099,6 +1107,7 @@ class HaxeonCli {
 				warnings: options.warnings,
 				buildCache: options.buildCache,
 				baseCache: options.baseCache,
+				compilerProfilePort: options.compilerProfilePort,
 				jobs: options.jobs,
 				planOnly: options.plan,
 				explain: options.explain,
@@ -1294,6 +1303,7 @@ class HaxeonCli {
 				warnings: options.warnings,
 				buildCache: options.buildCache,
 				baseCache: options.baseCache,
+				compilerProfilePort: options.compilerProfilePort,
 				jobs: options.jobs,
 				planOnly: options.plan,
 				explain: options.explain,
@@ -1346,6 +1356,7 @@ class HaxeonCli {
 			warnings: options.warnings,
 			buildCache: options.buildCache,
 			baseCache: options.baseCache,
+			compilerProfilePort: options.compilerProfilePort,
 			jobs: options.jobs,
 			planOnly: options.plan,
 			explain: options.explain,
@@ -1424,7 +1435,8 @@ class HaxeonCli {
 		var name = describe ? "doc" : "check";
 		if (options.plan || options.explain || options.compilerOnly || options.watch || options.restart
 			|| options.patchable || options.strictLive || options.wasmMemoryStats || options.wasmGcAllocationCount
-			|| options.profile || options.quiet || (options.output != null && !describe) || options.device != null
+			|| options.profile || options.compilerProfilePort != null || options.quiet
+			|| (options.output != null && !describe) || options.device != null
 			|| options.gradleInputs != null || options.runtimeArguments.length > 0)
 			throw new UsageError('haxeon $name takes only --project, --target, --build-mode, --define, --jobs, --timings, -v, --color'
 				+ (describe ? ', --diagnostic-format and --output' : ' and --diagnostic-format')
@@ -1896,6 +1908,7 @@ class HaxeonCli {
 			strictLive = false,
 			wasmMemoryStats = false,
 			wasmGcAllocationCount = false,
+			compilerProfilePort:Null<Int> = null,
 			jobs:Null<Int> = null,
 			selfHosted = Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
 			profile = false,
@@ -1999,7 +2012,7 @@ class HaxeonCli {
 			else if (argument == "--project" || argument == "--target" || argument == "--build-mode"
 				|| argument == "--output" || argument == "--build-dir" || argument == "--define"
 				|| argument == "--device" || argument == "--jobs" || argument == "--gradle-inputs"
-				|| argument == "--debug-port" || argument == "--launch-plan") {
+				|| argument == "--debug-port" || argument == "--compiler-profile-port" || argument == "--launch-plan") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				var value = arguments[index++];
@@ -2024,6 +2037,11 @@ class HaxeonCli {
 						debugPort = Std.parseInt(value);
 						if (!~/^[0-9]+$/.match(value) || debugPort == null || debugPort < 1 || debugPort > 65535)
 							throw new UsageError('Option "--debug-port" requires a port from 1 to 65535');
+					case "--compiler-profile-port":
+						compilerProfilePort = Std.parseInt(value);
+						if (!~/^[0-9]+$/.match(value) || compilerProfilePort == null || compilerProfilePort < 1
+							|| compilerProfilePort > 65535)
+							throw new UsageError('Option "--compiler-profile-port" requires a port from 1 to 65535');
 					case "--launch-plan":
 						if (value.length == 0)
 							throw new UsageError('Option "--launch-plan" requires a file path');
@@ -2121,6 +2139,7 @@ class HaxeonCli {
 			strictLive: strictLive,
 			wasmMemoryStats: wasmMemoryStats,
 			wasmGcAllocationCount: wasmGcAllocationCount,
+			compilerProfilePort: compilerProfilePort,
 			jobs: jobs != null ? jobs : defaultBuildJobs(),
 			selfHosted: selfHosted,
 			profile: profile,
@@ -2173,6 +2192,7 @@ class HaxeonCli {
 			strictLive: false,
 			wasmMemoryStats: false,
 			wasmGcAllocationCount: false,
+			compilerProfilePort: null,
 			jobs: defaultBuildJobs(),
 			selfHosted: Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
 			profile: false,

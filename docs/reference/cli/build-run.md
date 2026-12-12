@@ -90,6 +90,10 @@ as a HashLink program compiled once per compiler version (Windows interprets it)
 retain the one-shot path. The normal CLI's local fingerprint checks run before
 contacting a worker, so unchanged bytecode is still skipped entirely.
 
+`build --compiler-profile-port PORT` profiles the compiler: the build's worker runs the compiler's bytecode on the VM,
+which serves `hlprof-live` on that loopback port (a worker of its own, so the usual one is left as it is). An unchanged
+build skips the compile and starts no worker, so make an edit first.
+
 A worker sets its own collector policy (`compiler.tools.ProcessMemory`): it runs a full collection after each compile's
 response has been sent, and during a compile it collects only once it has allocated three quarters of what the last
 collection found alive. A small edit therefore usually runs without a collection, and the worker's peak stays a bounded

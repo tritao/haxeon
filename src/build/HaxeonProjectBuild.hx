@@ -32,6 +32,9 @@ typedef ProjectBuildOptions = {
 	/** Optional read-only base build cache (`--base-cache=<dir>|off`) to seed cold builds. */
 	final ?baseCache:String;
 
+	/** The loopback port a profiled compile worker serves `hlprof-live` on (`--compiler-profile-port`). */
+	final ?compilerProfilePort:Int;
+
 	/** Print the plan instead of building (`--plan`), with why each artifact is in it when `explain`. */
 	final ?planOnly:Bool;
 
@@ -144,6 +147,7 @@ class HaxeonProjectBuild {
 				warnings: options.warnings,
 				buildCache: options.buildCache,
 				baseCache: options.baseCache,
+				compilerProfilePort: options.compilerProfilePort,
 				selfHosted: options.selfHosted,
 				live: options.live,
 				session: session,
