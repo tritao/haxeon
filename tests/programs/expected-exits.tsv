@@ -452,6 +452,7 @@ closure-signature-adapters	42
 base64-decode	42
 receiver-check-elision	42
 non-null-facts	42
+non-null-arguments	42
 null-dereferences-caught	42
 field-forwarding-blocks	42
 jump-threading	42

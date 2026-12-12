@@ -36,7 +36,8 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 
 /**
  * The only way lowering a function sees an entity other than that function: an object type (its fields, base, methods and value
- * layout), the typed-method key of a dispatch function, the non-null fields of a class, and the settings it lowers with.
+ * layout), the typed-method key of a dispatch function, the non-null fields of a class, the arguments of a function never null on
+ * entry, and the settings it lowers with.
  * Lowering holds neither the program nor the object table, so it reads nothing about them that is not one of these.
  *
  * In a session each read made while a function is lowered is a fact of lowering's space of the session's `IrStageFacts`, read
@@ -46,12 +47,16 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
  */
 @:nullSafety(Strict)
 class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
-	/** The kinds of fact: an object type, the typed-method key of a dispatch function, the non-null fields of a class, the settings. */
+	/**
+	 * The kinds of fact: an object type, the typed-method key of a dispatch function, the non-null fields of a class, the settings,
+	 * the arguments of a function never null on entry.
+	 */
 	public static inline final OBJECT = 0;
 
 	static inline final TYPED = 1;
 	public static inline final NON_NULL = 2;
 	static inline final SETTINGS = 3;
+	static inline final ARGUMENTS = 4;
 
 	public static inline final SPACE = "hl-lowering";
 
@@ -78,7 +83,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	var workerFactLog:Null<HlLowerOverlay.HlWorkerFactLog> = null;
 
 	/** The ids of the facts by kind and key, as `IrStageFacts.id` gave them, so a key is interned once per lowering. */
-	final known:Array<Map<String, Int>> = [[], [], [], []];
+	final known:Array<Map<String, Int>> = [[], [], [], [], []];
 
 	/**
 	 * A view over `objects` as they are filled in (lowering) or as they stand (a pass asking what lowering would see); with
@@ -204,6 +209,24 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 
 	static final NO_FIELDS:compiler.core.ReadOnlyMap<String, Bool> = new Map();
 
+	/** The indices of the arguments of function `name` never null on entry (`IrNonNullFields.argumentsOf`). */
+	public function nonNullArguments(name:String):haxe.ds.ReadOnlyArray<Int> {
+		read(ARGUMENTS, name);
+		var fields = nonNullFields;
+		return fields == null ? NO_ARGUMENTS : fields.argumentsOf(name);
+	}
+
+	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
+
+	/** `nonNullArguments(name)` as a fact's answer: the indices, comma-separated. */
+	function argumentsText(name:String):String {
+		var fields = nonNullFields;
+		if (fields == null)
+			return "";
+		var proven = fields.argumentsOf(name);
+		return proven.length == 0 ? "" : proven.join(",");
+	}
+
 	/** The key under which dispatch function `name` registers its method table, or null for any other function. */
 	public function typedInterfaceKey(name:String):Null<String> {
 		read(TYPED, name);
@@ -256,7 +279,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				return kept.facts.internedAs((answers.fieldNames.get(id) ?? []).join(",")) == last ? last : last + 1;
 			return known && same ? last : last + 1;
 		}
-		var text = kind == TYPED ? typedKeys.get(key) : settings,
+		var text = kind == TYPED ? typedKeys.get(key) : kind == ARGUMENTS ? argumentsText(key) : settings,
 			after = text == null ? "-" : text,
 			before = textAnswers[id];
 		textAnswers[id] = after;

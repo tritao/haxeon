@@ -413,7 +413,7 @@ class HlLower {
 			var loweringView = new HlLoweringView(tables.keys, null, relocatable ? queries : null, this.settings,
 				!trustCache && checkReuse);
 			// A live build keeps the code of the functions it does not regenerate without asking whether their facts still hold, so
-			// it reads none about fields, which an edit elsewhere can change.
+			// it reads none about fields or arguments, which an edit elsewhere can change.
 			if (!trustCache) {
 				var fields = compiler.ir.analysis.IrNonNullFields.of(p, queries == null ? null : queries.fieldStores,
 					queries == null ? null : queries.fieldKeys, !trustCache && checkReuse,
@@ -787,7 +787,7 @@ class HlLower {
 							break;
 						}
 				if (allPresent) {
-					// All HlLoweringView facts (OBJECT, TYPED, NON_NULL, SETTINGS) are covered by `declarationsDigest`,
+					// All HlLoweringView facts (OBJECT, TYPED, NON_NULL, SETTINGS, ARGUMENTS) are covered by `declarationsDigest`,
 					// so clean sections need neither `hl-lowered` nor `HlLoweredStore` to be loaded.
 					var dirtySections = [for (_ in 0...stored.sections.length) false];
 					var changedFileHashes:Null<Map<Int, Bool>> = null;
@@ -2496,7 +2496,7 @@ class HlLower {
 			receiver = receiverClass != null
 				&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, view.object(receiverClass)),
 			nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(body, graph, scratch.nonNull, receiver,
-				view.nonNull),
+				view.nonNull, view.nonNullArguments(body.name)),
 			exactTypes = scratch.exactTypes.reset(body, graph);
 		// Tables about values are indexed by value id, which is dense within a function: a register (-1 before its
 		// definition), whether the value is a null constant, and how many operands read it.

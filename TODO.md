@@ -364,8 +364,16 @@ Design debt and levers left once the peak work lands:
   3. Once `packages/*` and `stdlib/` are clean, flip `PackageManifest`'s
      default `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as
      explicit opt-outs for legacy Haxe/Haxelib ports).
-  4. Let IR / HL (`IrNonNullFacts`, `HlLower`) trust proven non-null parameters
-     and `final` fields from checked code to elide `NullCheck`s.
+  4. Arguments proven non-null on entry are landed: `IrNonNullFields` proves
+     them from every call of a function only called directly (no method,
+     closure, export, entry or runtime-called function), in the same greatest
+     set as the fields, which a constructor's arguments now qualify; HL and
+     HL/C seed `IrNonNullFacts` with them (self-compile: −1.1% `ONullCheck`).
+     Declared types, null-safe or not, stay untrusted (`Dynamic`, casts, array
+     reads and closures still pass null). Left: methods' arguments (needs
+     dispatch targets and by-name reflection in the proof), and call arguments
+     proven by flow (a dereference or null test before the call), not only at
+     a glance.
 - **One scripted reorganization commit** at a quiet point: `ir/model` into the
   `ir` root, `compiler.tools` to `compiler.driver`, `src/tools` to `src/cli`
   (`scripts/apply-ir-layout.py`, removed after

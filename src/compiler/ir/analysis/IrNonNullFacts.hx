@@ -24,17 +24,17 @@ class IrNonNullFacts {
 
 	/**
 	 * The facts of `fn`, by block id and instruction index, from the analysis of its body (`analyzeBody`); one that has none is
-	 * encoded for it. `objectNamed` looks up the class its first argument names (`isMethodReceiver`); `fields` is as
-	 * `analyzeBody` takes it.
+	 * encoded for it. `objectNamed` looks up the class its first argument names (`isMethodReceiver`); `fields` and `arguments` are
+	 * as `analyzeBody` takes them.
 	 */
 	public function new(fn:IrFunction, ?objectNamed:String->Null<IrObject>,
-			?fields:String->compiler.core.ReadOnlyMap<String, Bool>) {
+			?fields:String->compiler.core.ReadOnlyMap<String, Bool>, ?arguments:haxe.ds.ReadOnlyArray<Int>) {
 		var body = fn.encodedBody(),
 			tables = new IrNonNullScratch(),
 			receiverClass = receiverClass(body),
 			receiver = receiverClass != null && objectNamed != null
 				&& isMethodReceiver(body, objectNamed(receiverClass)),
-			proven = analyzeBody(body, new IrBodyGraph().reset(body), tables, receiver, fields),
+			proven = analyzeBody(body, new IrBodyGraph().reset(body), tables, receiver, fields, arguments),
 			blockCount = 0;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= blockCount)
@@ -81,11 +81,13 @@ class IrNonNullFacts {
 	 * The analysis on a body: the rows whose receiver is proven non-null on entry, marked in `scratch.provenRows` (cleared first),
 	 * which holds them until it is next given to an analysis. `graph` is the body's. With `receiver`, the first argument is
 	 * non-null on entry (`isMethodReceiver`). `fields` gives the fields never null once constructed on a receiver of a class
-	 * (`IrNonNullFields.fieldsOf`): a value read from one is non-null.
+	 * (`IrNonNullFields.fieldsOf`): a value read from one is non-null. `arguments` are the indices of the arguments never null on
+	 * entry (`IrNonNullFields.argumentsOf`), which only the whole program proves.
 	 */
 	public static function analyzeBody(body:IrBody, graph:IrBodyGraph,
 			scratch:IrNonNullScratch,
-			receiver = false, ?fields:String->compiler.core.ReadOnlyMap<String, Bool>):IrValueMarks {
+			receiver = false, ?fields:String->compiler.core.ReadOnlyMap<String, Bool>,
+			?arguments:haxe.ds.ReadOnlyArray<Int>):IrValueMarks {
 		scratch.provenRows.clear();
 		var any = false;
 		for (block in 0...body.blockCount()) {
@@ -101,14 +103,14 @@ class IrNonNullFacts {
 				break;
 		}
 		if (any)
-			new NonNullBodyFlow(body, graph, scratch, receiver, fields).run();
+			new NonNullBodyFlow(body, graph, scratch, receiver, fields, arguments).run();
 		return scratch.provenRows;
 	}
 
 	/** Safe casts whose input is already non-null. Observing a cast does not establish a fact for later rows. */
 	public static function provenCastInputs(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch):IrValueMarks {
 		scratch.provenRows.clear();
-		new NonNullBodyFlow(body, graph, scratch, false, null).run(true);
+		new NonNullBodyFlow(body, graph, scratch, false, null, null).run(true);
 		return scratch.provenRows;
 	}
 
@@ -178,6 +180,9 @@ private class NonNullBodyFlow {
 	final receiver:Bool;
 	final fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>;
 
+	/** The indices of the arguments non-null on entry besides the receiver, or null for none. */
+	final arguments:Null<haxe.ds.ReadOnlyArray<Int>>;
+
 	/** Per value id, whether it is read from a field never null once constructed. */
 	final fromFields:Array<Bool>;
 
@@ -186,9 +191,10 @@ private class NonNullBodyFlow {
 
 	public function new(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
-			fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>) {
+			fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>) {
 		this.receiver = receiver;
 		this.fields = fields;
+		this.arguments = arguments;
 		fromFields = scratch.fromFields;
 		this.body = body;
 		this.graph = graph;
@@ -223,6 +229,11 @@ private class NonNullBodyFlow {
 		fresh.truncate(0);
 		if (receiver)
 			fresh.push(body.argument(0));
+		var given = arguments;
+		if (given != null)
+			for (index in given)
+				if (index < body.argumentCount())
+					fresh.push(body.argument(index));
 		var lookup = fields;
 		filledBools(fromFields, valueCount, false);
 		filledInts(testValue, valueCount, -1);
@@ -286,8 +297,7 @@ private class NonNullBodyFlow {
 		var before = filledInts(scratch.before, words, 0), after = filledInts(scratch.after, words, 0);
 		if (body.blockCount() == 1 && !hasTry && graph.predecessorCount(body.blockId(0)) == 0) {
 			var facts = before, proven = scratch.provenRows;
-			if (receiver)
-				set(facts, body.argument(0), true);
+			enter(facts);
 			var id = body.blockId(0), row = body.firstRow(0), terminator = body.terminatorRow(0);
 			while (row >= 0 && row != terminator) {
 				var checked = query(row, casts);
@@ -321,8 +331,7 @@ private class NonNullBodyFlow {
 						}
 					} else {
 						clear(before);
-						if (receiver)
-							set(before, body.argument(0), true);
+						enter(before);
 					}
 					for (word in 0...words) {
 						incoming[id * words + word] = before[word];
@@ -363,6 +372,17 @@ private class NonNullBodyFlow {
 				row = body.nextRow(row);
 			}
 		}
+	}
+
+	/** Sets the facts that hold on entry: the receiver and the arguments known non-null. */
+	function enter(facts:Array<Int>):Void {
+		if (receiver)
+			set(facts, body.argument(0), true);
+		var given = arguments;
+		if (given != null)
+			for (index in given)
+				if (index < body.argumentCount())
+					set(facts, body.argument(index), true);
 	}
 
 	static function isNull(nulls:Array<Bool>, value:Int):Bool

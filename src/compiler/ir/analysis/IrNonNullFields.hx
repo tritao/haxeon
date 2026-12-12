@@ -7,6 +7,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeTools;
@@ -94,11 +95,23 @@ class IrFieldStores {
 	 */
 	public final inits:Array<IrObjectInit> = [];
 
+	/** The functions it makes a closure of, which whatever holds the closure may call with any argument. */
+	public final closures:Array<String> = [];
+
+	/**
+	 * Its direct calls that pass an argument that may be null and is not non-null at a glance, but of runtime functions: the callee
+	 * of each in `callees`, and in `passed` the number of such arguments, then the index and the source (`IrObjectInit.UNKNOWN`, a
+	 * field key or one of its own arguments, `IrObjectInit.argument`) of each.
+	 */
+	public final callees:Array<String> = [];
+
+	public final passed:Array<Int> = [];
+
 	public function new() {}
 
 	inline function isEmpty():Bool
 		return nullable.length == 0 && copied.length == 0 && anyOwner.length == 0 && dynamicCalls.length == 0
-			&& inits.length == 0;
+			&& inits.length == 0 && closures.length == 0 && callees.length == 0;
 
 	/** This contribution, or `NONE` when it has nothing. */
 	public function settled():IrFieldStores
@@ -109,7 +122,8 @@ class IrFieldStores {
 		if (!sameInts(nullable, other.nullable) || !sameInts(copied, other.copied)
 			|| anyOwner.join("\n") != other.anyOwner.join("\n")
 			|| dynamicCalls.join("\n") != other.dynamicCalls.join("\n")
-			|| inits.length != other.inits.length)
+			|| closures.join("\n") != other.closures.join("\n") || callees.join("\n") != other.callees.join("\n")
+			|| !sameInts(passed, other.passed) || inits.length != other.inits.length)
 			return false;
 		for (index in 0...inits.length)
 			if (!inits[index].same(other.inits[index]))
@@ -139,6 +153,18 @@ class IrFieldStores {
 				output.text(init.called);
 			output.flag(init.contained);
 		}
+		writeTexts(stores.closures, output);
+		output.count(stores.callees.length);
+		var at = 0;
+		for (callee in stores.callees) {
+			output.text(callee);
+			var count = stores.passed[at++];
+			output.count(count);
+			for (_ in 0...count) {
+				output.int(stores.passed[at++]);
+				writeKey(stores.passed[at++], keys, output);
+			}
+		}
 	}
 
 	/** Reads what `write` wrote, numbering its field keys in `keys`. */
@@ -160,27 +186,44 @@ class IrFieldStores {
 			init.contained = input.flag();
 			stores.inits.push(init);
 		}
+		readTexts(stores.closures, input);
+		for (_ in 0...input.count()) {
+			stores.callees.push(input.text());
+			var count = input.count();
+			stores.passed.push(count);
+			for (_ in 0...count) {
+				stores.passed.push(input.int());
+				stores.passed.push(readKey(keys, input));
+			}
+		}
 		return stores;
 	}
 
-	/** A key as its class and field; `IrObjectInit.FRESH` as an empty class. */
 	static function writeKeys(values:Array<Int>, keys:IrFieldKeys,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		output.count(values.length);
 		for (value in values)
-			if (value == IrObjectInit.FRESH)
-				output.text("");
-			else {
-				output.text(keys.owners[value]);
-				output.text(keys.fields[value]);
-			}
+			writeKey(value, keys, output);
 	}
 
-	static function readKeys(into:Array<Int>, keys:IrFieldKeys, input:compiler.query.QueryStore.QueryStoreReader):Void
-		for (_ in 0...input.count()) {
-			var owner = input.text();
-			into.push(owner == "" ? IrObjectInit.FRESH : keys.key(owner, input.text()));
+	/** A source as its class and field when it is a key; any other (`IrObjectInit.FRESH`, an argument) as an empty class and itself. */
+	static function writeKey(value:Int, keys:IrFieldKeys, output:compiler.query.QueryStore.QueryStoreWriter):Void
+		if (value < 0) {
+			output.text("");
+			output.int(value);
+		} else {
+			output.text(keys.owners[value]);
+			output.text(keys.fields[value]);
 		}
+
+	static function readKeys(into:Array<Int>, keys:IrFieldKeys, input:compiler.query.QueryStore.QueryStoreReader):Void
+		for (_ in 0...input.count())
+			into.push(readKey(keys, input));
+
+	static function readKey(keys:IrFieldKeys, input:compiler.query.QueryStore.QueryStoreReader):Int {
+		var owner = input.text();
+		return owner == "" ? input.int() : keys.key(owner, input.text());
+	}
 
 	static function writeTexts(values:Array<String>, output:compiler.query.QueryStore.QueryStoreWriter):Void {
 		output.count(values.length);
@@ -213,6 +256,17 @@ class IrObjectInit {
 	/** A set value that is non-null at a glance, rather than a field's (`sources`). */
 	public static inline final FRESH = -1;
 
+	/** A value nothing tells non-null: neither at a glance, nor a field's, nor an argument's. */
+	public static inline final UNKNOWN = -2;
+
+	/** The source that is argument `index` of the function the value is in: non-null when that argument is. */
+	public static inline function argument(index:Int):Int
+		return -3 - index;
+
+	/** The argument index of `source`, or a negative number when it is no argument (`argument`). */
+	public static inline function argumentOf(source:Int):Int
+		return -3 - source;
+
 	/** The class made; for a constructor, the class whose constructor it is. */
 	public final type:String;
 
@@ -221,7 +275,8 @@ class IrObjectInit {
 
 	/**
 	 * The fields set before the constructor call, or before the first escape, then from `after` on those set after that call until
-	 * the next escape; each with the key of the field whose value it copies in `sources`, or `FRESH`.
+	 * the next escape; each with the key of the field whose value it copies in `sources`, the argument it stores (`argument`), or
+	 * `FRESH`.
 	 */
 	public final names:Array<String> = [];
 
@@ -258,8 +313,10 @@ class IrObjectInit {
 }
 
 /**
- * The fields of classes that are never null once the object is constructed, proven over the whole final program; the backends
- * drop the null check of a dereference of a value read from one (`IrNonNullFacts`).
+ * The fields of classes that are never null once the object is constructed, and the arguments of functions that are never null
+ * on entry, proven over the whole final program; the backends drop the null check of a dereference of a value read from such a
+ * field or of such an argument (`IrNonNullFacts`). Neither trusts a declared type, null-safe or not: a `Null<T>` reaches a `T`
+ * through `Dynamic`, a cast, a type parameter, an array read or an unchecked caller, so only what the program does counts.
  *
  * A field `C.f` holding a reference qualifies when:
  * - every object of `C` or a subclass is made in the program (`NewObject`), and no native makes one: none returns one, and
@@ -268,13 +325,22 @@ class IrObjectInit {
  *   it, or the constructors it runs, set `f` before the object is read, passed on or stored; so `f` is never read null, not even
  *   from the constructor (a read in a constructor stops what counts as set before it);
  * - every store of `f` anywhere stores a non-null value: a fresh object, a constant string, a closure, a new array, a method's
- *   receiver, or the value of a field that qualifies (the greatest set that holds);
+ *   receiver, the value of a field that qualifies, or an argument that qualifies (the greatest set that holds);
  * - nothing writes `f` but those stores: no write through a dynamic or structural receiver, nor by reflection, names it, and no
  *   reflective write names a field it cannot see (which rules out every field).
  *
+ * An argument of function `g` holding a reference qualifies when every call of `g` is a direct call the program shows, and each
+ * passes a value non-null as a stored one must be (the same greatest set). So `g` must be called only so (`directlyCalled`):
+ * - it is code the program wrote (`Ordinary`, or a specialization of it), not named as a runtime function or a generated
+ *   helper is (`__`, `$`): a backend or the runtime calls those, with arguments no call shows;
+ * - it is not the entry, nor kept or exposed (the host calls those by name), nor a method (dispatch and reflection by name
+ *   reach those), nor a native or a function a native names as one the runtime calls;
+ * - no closure is made of it, and no two functions have its name.
+ *
  * What it reads of each function it reads from that function alone (`IrFieldStores`), kept by the session while the function is
  * the same object (`IrFunctionValues`), so a build reads only the functions it made. The step over the program combines them on
- * numbers: each declared field of the program is a slot, and a contribution's keys resolve to slots once per build.
+ * numbers: each declared field of the program is a slot, and so is each argument of a function only called directly, and a
+ * contribution's keys resolve to slots once per build.
  */
 @:nullSafety(Strict)
 class IrNonNullFields {
@@ -311,6 +377,15 @@ class IrNonNullFields {
 
 	/** By class, the fields known non-null on a receiver of that type, as asked for. */
 	var known:Map<String, compiler.core.ReadOnlyMap<String, Bool>> = [];
+
+	/** By function index, its first slot in `arguments`, or -1 for a function not only called directly (`directlyCalled`). */
+	var argumentSlots:Array<Int> = [];
+
+	/** By argument slot, whether the argument may still be never null (the greatest set that holds, once solved). */
+	var arguments:Array<Bool> = [];
+
+	/** By function name, the indices of its arguments never null on entry: only the functions that have one. */
+	var provenArguments:Map<String, Array<Int>> = [];
 
 	/**
 	 * The table for `program`'s final functions and objects, kept on it while they are the same arrays. `stores` keeps the
@@ -358,6 +433,14 @@ class IrNonNullFields {
 		return result;
 	}
 
+	/** The indices of the arguments of function `name` never null on entry, ascending; empty for any other function. */
+	public function argumentsOf(name:String):haxe.ds.ReadOnlyArray<Int> {
+		var proven = provenArguments.get(name);
+		return proven != null ? proven : NO_ARGUMENTS;
+	}
+
+	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
+
 	/**
 	 * The names of `fieldsOf(type)` in declaration order, the class's own before its bases': what a lowering that read them
 	 * records (`HlLoweringView`), compared with `hasNames` in a later build.
@@ -390,14 +473,15 @@ class IrNonNullFields {
 
 	function new(program:IrProgram, kept:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, checks:Bool,
 			last:Null<IrNonNullFields>) {
-		functions = program.functions;
+		this.functions = program.functions;
 		objects = program.objects;
 		this.keys = keys;
 		var index = compiler.ir.model.IrProgramIndex.of(program),
 			byName = index.objectsByName(),
 			byId = last == null ? index.objectsById() : null,
 			contributions = [for (fn in functions) storesOf(fn, byName, byId, kept, keys)],
-			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives),
+			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives,
+				functions, program.entryPoint),
 			lastRead = last == null ? null : last.inputs;
 		inputs = now;
 		if (last != null && now != null && lastRead != null && lastRead.same(now)) {
@@ -407,6 +491,9 @@ class IrNonNullFields {
 			candidates = last.candidates;
 			resolved = last.resolved;
 			known = last.known;
+			argumentSlots = last.argumentSlots;
+			arguments = last.arguments;
+			provenArguments = last.provenArguments;
 			if (checks && !sameSolution(new IrNonNullFields(program, kept, keys, false, null)))
 				throw new InternalError('--check-reuse: the non-null fields kept from the last build differ from solving them now');
 			return;
@@ -423,10 +510,15 @@ class IrNonNullFields {
 		for (index in 0...slots.length)
 			if (slots[index] != other.slots[index] || bases[index] != other.bases[index])
 				return false;
+		if (!IrFieldStores.sameInts(argumentSlots, other.argumentSlots) || arguments.length != other.arguments.length)
+			return false;
+		for (index in 0...arguments.length)
+			if (arguments[index] != other.arguments[index])
+				return false;
 		return true;
 	}
 
-	/** Works out the fields never null from the contributions and the program's declarations. */
+	/** Works out the fields and the arguments never null from the contributions and the program's declarations. */
 	function solve(program:IrProgram, stores:Array<IrFieldStores>):Void {
 		// The subclasses of each class by its name, which need not be an object of the program.
 		var children:Map<String, Array<Int>> = [], slotCount = 0;
@@ -450,11 +542,63 @@ class IrNonNullFields {
 			candidates.push(false);
 		for (_ in 0...keys.count())
 			resolved.push(UNRESOLVED);
+		var inits = fieldInits(program, stores, children),
+			functionIndices = directlyCalled(program, stores),
+			passes = argumentPasses(stores, functionIndices);
+		// The greatest set that holds: drop what a store, a call or an object's initialization disproves until nothing changes.
+		var changed = true;
+		while (changed) {
+			changed = false;
+			for (owner in 0...stores.length) {
+				var index = 0, copied = stores[owner].copied;
+				while (index < copied.length) {
+					var field = resolve(copied[index]);
+					if (field >= 0 && candidates[field] && !holds(copied[index + 1], owner)) {
+						candidates[field] = false;
+						changed = true;
+					}
+					index += 2;
+				}
+			}
+			var index = 0;
+			while (index < passes.length) {
+				var slot = passes[index];
+				if (arguments[slot] && !holds(passes[index + 1], passes[index + 2])) {
+					arguments[slot] = false;
+					changed = true;
+				}
+				index += 3;
+			}
+			if (inits != null && dropUnset(inits))
+				changed = true;
+		}
+		for (index in 0...functions.length) {
+			var first = argumentSlots[index];
+			if (first < 0)
+				continue;
+			var proven:Null<Array<Int>> = null;
+			for (argument in 0...functions[index].arguments.length)
+				if (arguments[first + argument]) {
+					if (proven == null)
+						proven = [];
+					proven.push(argument);
+				}
+			if (proven != null)
+				provenArguments.set(functions[index].name, proven);
+		}
+	}
+
+	/**
+	 * Makes the fields that may be never null candidates before any store or initialization is read, and answers what tells
+	 * which of them every object is given; null when no field can be one, and none is.
+	 */
+	function fieldInits(program:IrProgram, stores:Array<IrFieldStores>,
+			children:Map<String, Array<Int>>):Null<FieldInits> {
 		// Any field name written where its owner cannot be told, and the classes something other than the program makes.
 		var anyOwner:Map<String, Bool> = [], reflective:Map<String, Bool> = [], dynamicObjects:Map<String, Bool> = [];
 		for (native in program.natives) {
 			if (INSTANCE_ALLOCATIONS.exists(native.library + "." + native.symbol))
-				return;
+				return null;
 			if (REFLECTIVE_WRITES.exists(native.symbol))
 				reflective.set(native.name, true);
 			if (native.symbol == DYNAMIC_OBJECT)
@@ -483,7 +627,7 @@ class IrNonNullFields {
 			}
 		}
 		if (anyOwner.exists("*"))
-			return;
+			return null;
 		// The classes something other than the program makes, and their subclasses.
 		var foreign = [for (_ in 0...objects.length) false];
 		function made(type:IrType)
@@ -552,62 +696,156 @@ class IrNonNullFields {
 			index += 2;
 		}
 		// The constructors, by class, for the objects that run one; the objects made, by class.
-		var constructors:Map<String, IrObjectInit> = [],
-			sites:Array<Null<Array<IrObjectInit>>> = [for (_ in 0...objects.length) null];
-		for (list in stores)
-			for (init in list.inits)
+		var constructors:Map<String, OwnedInit> = [],
+			sites:Array<Null<Array<OwnedInit>>> = [for (_ in 0...objects.length) null];
+		for (owner in 0...stores.length)
+			for (init in stores[owner].inits)
 				if (init.constructor)
-					constructors.set(init.type, init);
+					constructors.set(init.type, new OwnedInit(init, owner));
 				else {
 					var type = indices.get(init.type);
 					if (type != null) {
 						var known = sites[type];
 						if (known == null)
 							sites[type] = known = [];
-						known.push(init);
+						known.push(new OwnedInit(init, owner));
 					}
 				}
-		// The greatest set that holds: drop what a store or an object's initialization disproves until nothing changes.
-		var changed = true;
-		while (changed) {
-			changed = false;
-			for (list in stores) {
-				var index = 0, copied = list.copied;
-				while (index < copied.length) {
-					var field = resolve(copied[index]);
-					if (field >= 0 && candidates[field]) {
-						var source = resolve(copied[index + 1]);
-						if (source < 0 || !candidates[source]) {
-							candidates[field] = false;
-							changed = true;
-						}
-					}
-					index += 2;
+		return new FieldInits(foreign, constructors, sites);
+	}
+
+	/** Drops each candidate field that an object of a class is not given before it escapes (`sets`); whether it dropped any. */
+	function dropUnset(inits:FieldInits):Bool {
+		var changed = false;
+		for (type in 0...objects.length) {
+			var made = inits.sites[type];
+			if (inits.foreign[type] || made == null)
+				continue;
+			// Each base's fields must be set on every object of this class.
+			var owner = type, depth = 0;
+			while (owner >= 0 && depth++ < 256) {
+				var slot = slots[owner];
+				for (field in objects[owner].fields) {
+					if (candidates[slot])
+						for (site in made)
+							if (!sets(site, field.name, inits.constructors, 0)) {
+								candidates[slot] = false;
+								changed = true;
+								break;
+							}
+					slot++;
 				}
+				owner = bases[owner];
 			}
-			for (type in 0...objects.length) {
-				var made = sites[type];
-				if (foreign[type] || made == null)
-					continue;
-				// Each base's fields must be set on every object of this class.
-				var owner = type, depth = 0;
-				while (owner >= 0 && depth++ < 256) {
-					var slot = slots[owner];
-					for (field in objects[owner].fields) {
-						if (candidates[slot])
-							for (site in made)
-								if (!sets(site, field.name, constructors, 0)) {
-									candidates[slot] = false;
-									changed = true;
-									break;
-								}
-						slot++;
+		}
+		return changed;
+	}
+
+	/**
+	 * Gives each function only called directly its argument slots (`argumentSlots`), each reference argument a candidate, and
+	 * answers the functions by name: -1 for a name two functions have, which a call does not tell apart.
+	 */
+	function directlyCalled(program:IrProgram, stores:Array<IrFieldStores>):Map<String, Int> {
+		var indices:Map<String, Int> = [];
+		for (index in 0...functions.length) {
+			var name = functions[index].name;
+			indices.set(name, indices.exists(name) ? -1 : index);
+		}
+		// What is called otherwise than by a call the program shows: the entry, the methods, the natives and the functions the
+		// runtime calls for them, and the functions a closure is made of.
+		var called:Map<String, Bool> = [program.entryPoint => true];
+		for (object in objects)
+			for (method in object.methods)
+				called.set(method.functionName.name, true);
+		for (native in program.natives) {
+			called.set(native.name, true);
+			var dependencies = native.generatedFunctionDependencies;
+			if (dependencies != null)
+				for (name in dependencies)
+					called.set(name, true);
+		}
+		for (native in program.cNatives)
+			called.set(native.name, true);
+		for (list in stores)
+			for (name in list.closures)
+				called.set(name, true);
+		var count = 0;
+		for (index in 0...functions.length) {
+			var fn = functions[index], first = -1;
+			if (isUserFunction(fn) && fn.retention == IrRetention.Reachable && indices.get(fn.name) == index
+				&& !called.exists(fn.name))
+				for (argument in fn.arguments)
+					if (isReference(argument.type)) {
+						first = count;
+						break;
 					}
-					owner = bases[owner];
+			argumentSlots.push(first);
+			if (first >= 0) {
+				for (argument in fn.arguments)
+					arguments.push(isReference(argument.type));
+				count += fn.arguments.length;
+			}
+		}
+		return indices;
+	}
+
+	/**
+	 * What the calls pass to a candidate argument, as triples of its slot, the source and the caller's index; a call that passes
+	 * one a value nothing tells non-null drops it at once.
+	 */
+	function argumentPasses(stores:Array<IrFieldStores>, functionIndices:Map<String, Int>):Array<Int> {
+		var passes:Array<Int> = [];
+		for (owner in 0...stores.length) {
+			var list = stores[owner], at = 0;
+			for (callee in list.callees) {
+				var count = list.passed[at++],
+					target = functionIndices.get(callee) ?? -1,
+					first = target < 0 ? -1 : argumentSlots[target],
+					arity = first < 0 ? 0 : functions[target].arguments.length;
+				for (_ in 0...count) {
+					var argument = list.passed[at++], source = list.passed[at++];
+					if (argument >= arity)
+						continue;
+					var slot = first + argument;
+					if (source == IrObjectInit.UNKNOWN)
+						arguments[slot] = false;
+					else if (arguments[slot]) {
+						passes.push(slot);
+						passes.push(source);
+						passes.push(owner);
+					}
 				}
 			}
 		}
+		return passes;
 	}
+
+	/** Whether `source`, a value of function `owner`, is non-null as the candidates stand. */
+	function holds(source:Int, owner:Int):Bool {
+		if (source == IrObjectInit.FRESH)
+			return true;
+		if (source >= 0) {
+			var field = resolve(source);
+			return field >= 0 && candidates[field];
+		}
+		var argument = IrObjectInit.argumentOf(source), first = argumentSlots[owner];
+		return argument >= 0 && first >= 0 && argument < functions[owner].arguments.length
+			&& arguments[first + argument];
+	}
+
+	/** Whether `fn` is code the program wrote, which no backend or runtime calls but through the calls the program shows. */
+	public static function isUserFunction(fn:IrFunction):Bool
+		return !isRuntimeName(fn.name) && switch fn.kind {
+			case Ordinary, GenericSpecialization(_): true;
+			default: false;
+		};
+
+	/**
+	 * Whether `name` is a runtime function's or a generated helper's (`__`, `$`): never a candidate, so the contributions record
+	 * no call of one, which are most calls.
+	 */
+	static inline function isRuntimeName(name:String):Bool
+		return StringTools.startsWith(name, "__") || StringTools.startsWith(name, "$");
 
 	/** The slot of the field `key` names, as declared by its class or a base; -1 when none declares it. */
 	function resolve(key:Int):Int {
@@ -630,9 +868,10 @@ class IrNonNullFields {
 		return found;
 	}
 
-	/** Whether `init` sets field `name` to a value non-null as the candidates stand. */
-	function sets(init:IrObjectInit, name:String, constructors:Map<String, IrObjectInit>, depth:Int):Bool {
-		if (setIn(init, 0, init.beforeEnd(), name))
+	/** Whether `site` sets field `name` to a value non-null as the candidates stand. */
+	function sets(site:OwnedInit, name:String, constructors:Map<String, OwnedInit>, depth:Int):Bool {
+		var init = site.init;
+		if (setIn(site, 0, init.beforeEnd(), name))
 			return true;
 		var called = init.called;
 		if (called == null || depth > 64)
@@ -641,31 +880,27 @@ class IrNonNullFields {
 		if (constructor == null)
 			return false;
 		return sets(constructor, name, constructors, depth + 1)
-			|| contains(constructor, constructors, depth + 1) && setIn(init, init.beforeEnd(), init.names.length, name);
+			|| contains(constructor.init, constructors, depth + 1)
+			&& setIn(site, init.beforeEnd(), init.names.length, name);
 	}
 
 	/** Whether nothing but `init` and the constructors it calls see the object. */
-	static function contains(init:IrObjectInit, constructors:Map<String, IrObjectInit>, depth:Int):Bool {
+	static function contains(init:IrObjectInit, constructors:Map<String, OwnedInit>, depth:Int):Bool {
 		if (!init.contained || depth > 64)
 			return false;
 		var called = init.called;
 		if (called == null)
 			return true;
 		var constructor = constructors.get(called);
-		return constructor != null && contains(constructor, constructors, depth + 1);
+		return constructor != null && contains(constructor.init, constructors, depth + 1);
 	}
 
-	/** Whether the fields `init` sets from `start` to `end` set `name` to a value non-null as the candidates stand. */
-	function setIn(init:IrObjectInit, start:Int, end:Int, name:String):Bool {
+	/** Whether the fields `site` sets from `start` to `end` set `name` to a value non-null as the candidates stand. */
+	function setIn(site:OwnedInit, start:Int, end:Int, name:String):Bool {
+		var init = site.init;
 		for (index in start...end)
-			if (init.names[index] == name) {
-				var source = init.sources[index];
-				if (source == IrObjectInit.FRESH)
-					return true;
-				var field = resolve(source);
-				if (field >= 0 && candidates[field])
-					return true;
-			}
+			if (init.names[index] == name && holds(init.sources[index], site.owner))
+				return true;
 		return false;
 	}
 
@@ -722,12 +957,16 @@ class IrNonNullFields {
 									dynamicCall(body, row, made);
 								default:
 							}
+						passedArguments(body, row, receiver, keys, made);
+					case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
+						made.closures.push(body.symbol(row).name);
 					case IrOpcode.NewObject:
 						// One made inside a try region counts with nothing set: the handler could see it at any point.
 						var type = body.symbol(row).name,
 							outVal = body.output(row),
 							outId = body.valueSymbolId(outVal),
-							object = objectsById != null && !outId.isNone() ? objectsById.get(outId) : objects.get(type);
+							object = objectsById != null
+								&& !outId.isNone() ? objectsById.get(outId) : objects.get(type);
 						if (object != null && !object.isValue)
 							made.inits.push(tries ? new IrObjectInit(type, false) : initOf(body, block, row,
 								outVal, type, false, receiver, keys));
@@ -760,6 +999,34 @@ class IrNonNullFields {
 		"__reflect_delete_field" => true,
 		"__reflect_object_set_field" => true
 	];
+
+	/**
+	 * The arguments the call at `row` passes that may be null and are not non-null at a glance (`IrFieldStores.callees`); none
+	 * for a call of a runtime function (`isRuntimeName`), which is never a candidate.
+	 */
+	static function passedArguments(body:IrBody, row:Int, receiver:IrValueId, keys:IrFieldKeys,
+			made:IrFieldStores):Void {
+		if (isRuntimeName(body.symbol(row).name))
+			return;
+		var count = -1;
+		for (index in 0...body.operandCount(row)) {
+			var value = body.operand(row, index);
+			// Any value that can be null is recorded, whatever the callee's argument type: the callee's own type decides later.
+			if (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(value)))
+				continue;
+			var source = fresh(body, value, receiver, keys);
+			if (source == IrObjectInit.FRESH)
+				continue;
+			if (count < 0) {
+				made.callees.push(body.symbol(row).name);
+				count = made.passed.length;
+				made.passed.push(0);
+			}
+			made.passed[count]++;
+			made.passed.push(index);
+			made.passed.push(source);
+		}
+	}
 
 	/** A call that could be a reflective write (`IrFieldStores.dynamicCalls`). */
 	static function dynamicCall(body:IrBody, row:Int, made:IrFieldStores):Void {
@@ -859,24 +1126,35 @@ class IrNonNullFields {
 		return StringTools.endsWith(name, CONSTRUCTOR);
 
 	/** What `fresh` gives for a value it cannot tell non-null. */
-	static inline final NOT_FRESH = -2;
+	static inline final NOT_FRESH = IrObjectInit.UNKNOWN;
 
 	/**
 	 * Whether `value` is non-null at a glance: `IrObjectInit.FRESH` when it is (a fresh object, a constant string, a closure, a new
-	 * array, a method's receiver), the key of the field it reads when it is a field's value, `NOT_FRESH` when neither tells.
+	 * array, an enum value, a type, a boxed scalar, a method's receiver, with `phis` a phi of such values), the key of the field it
+	 * reads when it is a field's value, the argument it is (`IrObjectInit.argument`), `NOT_FRESH` when none tells.
 	 */
-	static function fresh(body:IrBody, value:IrValueId, receiver:IrValueId, keys:IrFieldKeys):Int {
+	static function fresh(body:IrBody, value:IrValueId, receiver:IrValueId, keys:IrFieldKeys, phis = true):Int {
 		var depth = 0;
 		while (depth++ < 16) {
 			if (value == receiver)
 				return IrObjectInit.FRESH;
 			var row = body.definingRow(value);
-			if (row < 0)
+			if (row < 0) {
+				for (index in 0...body.argumentCount())
+					if (body.argument(index) == value)
+						return IrObjectInit.argument(index);
 				return NOT_FRESH;
+			}
 			switch body.opcode(row) {
-				case IrOpcode.NewObject, IrOpcode.ConstString, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
+				case IrOpcode.NewObject, IrOpcode.ConstString, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
+					IrOpcode.MakeEnum, IrOpcode.TypeValue:
 					return IrObjectInit.FRESH;
 				case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:
+					value = body.operand(row, 0);
+				// A boxed scalar is a new box; any other value stays itself, null or not.
+				case IrOpcode.ToDyn:
+					if (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0))))
+						return IrObjectInit.FRESH;
 					value = body.operand(row, 0);
 				case IrOpcode.Call if (StringTools.startsWith(body.symbol(row).name, "__array_alloc_")):
 					return IrObjectInit.FRESH;
@@ -888,6 +1166,12 @@ class IrNonNullFields {
 							!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym) : keys.key(type, fieldSym.name);
 						default: NOT_FRESH;
 					};
+				// One level of phis only, so the walk stays linear in the inputs.
+				case IrOpcode.Phi if (phis && body.operandCount(row) > 0):
+					for (input in 0...body.operandCount(row))
+						if (fresh(body, body.operand(row, input), receiver, keys, false) != IrObjectInit.FRESH)
+							return NOT_FRESH;
+					return IrObjectInit.FRESH;
 				default:
 					return NOT_FRESH;
 			}
@@ -902,9 +1186,40 @@ class IrNonNullFields {
 		};
 }
 
+/** An object's initialization (`IrObjectInit`) with the index of the function it is in, whose arguments its sources name. */
+@:nullSafety(Strict)
+private class OwnedInit {
+	public final init:IrObjectInit;
+	public final owner:Int;
+
+	public function new(init:IrObjectInit, owner:Int) {
+		this.init = init;
+		this.owner = owner;
+	}
+}
+
+/** What tells which candidate fields every object is given (`IrNonNullFields.dropUnset`). */
+@:nullSafety(Strict)
+private class FieldInits {
+	/** By object index, whether something other than the program makes objects of it. */
+	public final foreign:Array<Bool>;
+
+	/** By class, the initialization of its constructor. */
+	public final constructors:Map<String, OwnedInit>;
+
+	/** By object index, the initializations of the objects of it the program makes. */
+	public final sites:Array<Null<Array<OwnedInit>>>;
+
+	public function new(foreign:Array<Bool>, constructors:Map<String, OwnedInit>, sites:Array<Null<Array<OwnedInit>>>) {
+		this.foreign = foreign;
+		this.constructors = constructors;
+		this.sites = sites;
+	}
+}
+
 /**
- * What `IrNonNullFields` solved a program from besides the functions' bodies: each function's contribution, and copies of the lists
- * of objects, natives and C natives, since a later stage may add to a program's list.
+ * What `IrNonNullFields` solved a program from besides the functions' bodies: each function's contribution, copies of the lists
+ * of objects, natives, C natives and functions, since a later stage may add to a program's list, and the entry.
  */
 @:nullSafety(Strict)
 private class IrNonNullInputs {
@@ -912,20 +1227,31 @@ private class IrNonNullInputs {
 	final objects:Array<IrObject>;
 	final natives:Array<IrNative>;
 	final cNatives:Array<IrCNative>;
+	final functions:Array<IrFunction>;
+	final entryPoint:String;
 
 	public function new(contributions:Array<IrFieldStores>, objects:Array<IrObject>, natives:Array<IrNative>,
-			cNatives:Array<IrCNative>) {
+			cNatives:Array<IrCNative>, functions:Array<IrFunction>, entryPoint:String) {
 		this.contributions = contributions;
 		this.objects = objects.copy();
 		this.natives = natives.copy();
 		this.cNatives = cNatives.copy();
+		this.functions = functions.copy();
+		this.entryPoint = entryPoint;
 	}
 
-	/** Whether `next` reads the same as these: each contribution, object, native and C native. */
+	/**
+	 * Whether `next` reads the same as these: each contribution, object, native and C native, the entry, and of each function what
+	 * tells whether it is only called directly and which of its arguments are references.
+	 */
 	public function same(next:IrNonNullInputs):Bool {
 		if (next.contributions.length != contributions.length || next.objects.length != objects.length
-			|| next.natives.length != natives.length || next.cNatives.length != cNatives.length)
+			|| next.natives.length != natives.length || next.cNatives.length != cNatives.length
+			|| next.functions.length != functions.length || next.entryPoint != entryPoint)
 			return false;
+		for (index in 0...functions.length)
+			if (!sameSignature(functions[index], next.functions[index]))
+				return false;
 		for (index in 0...contributions.length) {
 			var left = contributions[index], right = next.contributions[index];
 			if (left != right && !left.same(right))
@@ -939,6 +1265,19 @@ private class IrNonNullInputs {
 				return false;
 		for (index in 0...cNatives.length)
 			if (!Equality.sameCNative(cNatives[index], next.cNatives[index]))
+				return false;
+		return true;
+	}
+
+	static function sameSignature(left:IrFunction, right:IrFunction):Bool {
+		if (left == right)
+			return true;
+		if (left.name != right.name || left.retention != right.retention
+			|| left.arguments.length != right.arguments.length
+			|| IrNonNullFields.isUserFunction(left) != IrNonNullFields.isUserFunction(right))
+			return false;
+		for (index in 0...left.arguments.length)
+			if (!compiler.ir.model.IrTypeIdentity.same(left.arguments[index].type, right.arguments[index].type))
 				return false;
 		return true;
 	}

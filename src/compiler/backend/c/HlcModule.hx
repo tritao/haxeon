@@ -135,8 +135,12 @@ class HlcModule {
 	/** Whether objects are allocated inline (`CompileOptions.inlineAllocation`), else by `hl_alloc_obj`. */
 	public final inlineAllocation:Bool;
 
-	/** The fields of the program never null once constructed. */
+	/** The fields of the program never null once constructed, and the arguments never null on entry. */
 	final nonNullFields:compiler.ir.analysis.IrNonNullFields;
+
+	/** The indices of the arguments of function `name` never null on entry (`IrNonNullFields.argumentsOf`). */
+	public inline function nonNullArgumentsOf(name:String):haxe.ds.ReadOnlyArray<Int>
+		return nonNullFields.argumentsOf(name);
 
 	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
 	public function nonNullFieldsOf(name:String):compiler.core.ReadOnlyMap<String, Bool> {

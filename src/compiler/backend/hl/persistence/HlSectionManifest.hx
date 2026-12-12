@@ -133,7 +133,10 @@ class HlSectionManifest {
 		};
 	}
 
-	/** 128-bit digest of every declaration, native, class id, typed-interface entry, non-null field, lifetime group, and setting. */
+	/**
+	 * 128-bit digest of every declaration, native, class id, typed-interface entry, non-null field and argument, lifetime group, and
+	 * setting.
+	 */
 	public static function computeDeclarationsDigest(program:IrProgram, runtimeEnums:Array<IrEnum>,
 			runtimeNatives:Array<IrNative>, cCallNatives:Array<IrNative>,
 			typedEntries:Map<String, Array<IrObjectMethod>>, settings:String,
@@ -216,6 +219,18 @@ class HlSectionManifest {
 			else
 				d.int(-1);
 		}
+		// The arguments known non-null, by function: the functions that have one, in program order.
+		if (nonNullFields != null)
+			for (fn in program.functions) {
+				var proven = nonNullFields.argumentsOf(fn.name);
+				if (proven.length > 0) {
+					d.string(fn.name);
+					d.int(proven.length);
+					for (index in proven)
+						d.int(index);
+				}
+			}
+		d.int(-1);
 		d.int(program.staticFields.length);
 		for (sf in program.staticFields) {
 			d.string(sf.name);
