@@ -12,6 +12,22 @@ class SharedCell {
 	}
 }
 
+// These classes occupy five words on 64-bit targets, but only SharedLink
+// has a pointer in the last word. It is the only path to its subgraph.
+class SharedLink {
+	public var size:Int;
+	public var next:SharedLink;
+	public var index:Int;
+	public var root:SharedCell;
+
+	public function new(size:Int, next:SharedLink, index:Int, root:SharedCell) {
+		this.size = size;
+		this.next = next;
+		this.index = index;
+		this.root = root;
+	}
+}
+
 function makeGraph(size:Int):SharedCell {
 	var common = new SharedCell(null, null, 42);
 	common.left = common;
@@ -25,11 +41,20 @@ function makeGraph(size:Int):SharedCell {
 
 function main():Int {
 	var size = 30000;
+	var links:SharedLink = null;
+	for (i in 0...128)
+		links = new SharedLink(i + 1, links, i, makeGraph(i + 1));
 	var root = makeGraph(size);
 	for (round in 0...16) {
 		#if !wasmgc
 		std.memory.Collector.collectFully();
 		#end
+		var link = links;
+		for (i in 0...128) {
+			if (link == null || link.index != 127 - i || link.root.value != link.size - 1 || link.root.common.value != 42)
+				return 5;
+			link = link.next;
+		}
 		var common = root.common;
 		if (common.value != 42 || common.left != common || common.right != common || common.common != common)
 			return 1;
