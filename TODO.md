@@ -426,11 +426,12 @@ Design debt and levers left once the peak work lands:
      by-name reflection), direct-call returns (feeding back into fields and
      arguments), guaranteed-non-null `haxeon_runtime` natives
      (`IrSymbol.FLAG_NON_NULL_RETURN`), `CallClosure` receivers, `$reference:same`
-     / `__string_equal` / negated null tests, and non-`Catch` flow inside
-     `try`-bearing functions (cutting self-compile HL `NullCheck`s from 71,711
-     to 52,777, -26.4%). Near-term analysis gaps: avoid global bailout on
-     `Reflect.setField` into `Dynamic` JSON/map objects, and support multi-block
-     constructors in `initOf`.
+     / `__string_equal` / negated null tests, multi-block constructor
+     must-analysis (`constructorInitOf`), non-escaping self-field reads, and
+     non-`Catch` flow inside `try`-bearing functions (cutting self-compile HL
+     `NullCheck`s from 71,711 to 50,704, -29.3%; `HAXEON_IR_NONNULL_STATS=1`
+     reports 5,521/11,169 ref fields, 1,550/1,633 ref globals, 5,928 returns,
+     4,324 args).
   3. **Sound non-null IR (long-term clean direction).** Carry non-nullability
      from the frontend into IR declarations/types instead of erasing `T` vs
      `Null<T>` and rediscovering it via whole-program heuristics. Enforce

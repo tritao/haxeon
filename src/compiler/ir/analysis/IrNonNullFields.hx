@@ -756,6 +756,35 @@ class IrNonNullFields {
 			if (proven != null)
 				provenArguments.set(functions[index].name, proven);
 		}
+		if (Sys.getEnv("HAXEON_IR_NONNULL_STATS") == "1") {
+			var provenFields = 0, totalRefFields = 0;
+			for (i in 0...objects.length) {
+				var slot = slots[i];
+				for (field in objects[i].fields) {
+					if (isReference(field.type))
+						totalRefFields++;
+					if (candidates[slot++])
+						provenFields++;
+				}
+			}
+			var provenGlob = 0, totalRefGlob = 0;
+			for (i in 0...program.staticFields.length) {
+				if (isReference(program.staticFields[i].type))
+					totalRefGlob++;
+				if (globals[i])
+					provenGlob++;
+			}
+			var provenRet = 0, provenArgFns = 0, provenArgCount = 0;
+			for (r in returns)
+				if (r)
+					provenRet++;
+			for (a in provenArguments) {
+				provenArgFns++;
+				provenArgCount += a.length;
+			}
+			Sys.stderr()
+				.writeString('IR_NONNULL inits=${inits != null} fields=$provenFields/$totalRefFields globals=$provenGlob/$totalRefGlob returns=$provenRet/${functions.length} arg_fns=$provenArgFns args=$provenArgCount\n');
+		}
 	}
 
 	/** Initializes candidate non-null static fields: reference-typed, unconditionally set during boot, and never written null. */
@@ -1331,7 +1360,8 @@ class IrNonNullFields {
 			isBoot = isBootFunction(fn.name),
 			trackBoot = isBoot || fn.name == "main",
 			bootActive = trackBoot,
-			bootReadGlobals:Null<Map<Int, Bool>> = null;
+			bootReadGlobals:Null<Map<Int, Bool>> = null,
+			flowFreshFieldSets:Null<Map<Int, Bool>> = null;
 		var currentBlock = -1, tries = false;
 		function visitRow(block:Int, row:Int, flow:Null<IrNonNullFlowQuery>):Void {
 			if (block != currentBlock) {
@@ -1371,8 +1401,14 @@ class IrNonNullFields {
 						case Obj(type):
 							var value = body.operand(row, 1);
 							if (isReference(body.valueType(value))) {
-								var source = flow != null && flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body,
-									value, receiver, keys);
+								var flowProven = flow != null && flow.isNonNull(value);
+								if (flowProven) {
+									var freshRows = flowFreshFieldSets;
+									if (freshRows == null)
+										flowFreshFieldSets = freshRows = [];
+									freshRows.set(row, true);
+								}
+								var source = flowProven ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
 								var ownerId = body.valueSymbolId(objVal);
 								if (source == NOT_FRESH)
 									made.nullable.push(!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym)
@@ -1442,7 +1478,7 @@ class IrNonNullFields {
 						object = byId != null && !outId.isNone() ? byId.get(outId) : objects.get(type);
 					if (object != null && !object.isValue)
 						made.inits.push(tries ? new IrObjectInit(type, false) : initOf(body, block, row,
-							outVal, type, false, receiver, keys));
+							outVal, type, false, receiver, keys, flowFreshFieldSets));
 				case IrOpcode.Return if (checkReturns && !made.returnNullable && body.operandCount(row) > 0):
 					recordReturn(body, body.operand(row, 0), receiver, keys, flow, made);
 				default:
@@ -1463,7 +1499,9 @@ class IrNonNullFields {
 			}
 		}
 		if (receiverClass != null && receiver.exists() && body.name == receiverClass + ".new")
-			made.inits.push(initOf(body, 0, -1, receiver, receiverClass, true, receiver, keys));
+			made.inits.push(body.blockCount() > 1 ? constructorInitOf(body, receiver, receiverClass, keys, graph,
+				flowFreshFieldSets) : initOf(body, 0, -1, receiver, receiverClass, true, receiver, keys,
+				flowFreshFieldSets));
 		return made.settled();
 	}
 
@@ -1696,7 +1734,7 @@ class IrNonNullFields {
 	 * that call.
 	 */
 	static function initOf(body:IrBody, block:Int, from:Int, object:IrValueId, type:String, constructor:Bool,
-			receiver:IrValueId, keys:IrFieldKeys):IrObjectInit {
+			receiver:IrValueId, keys:IrFieldKeys, ?flowFresh:Map<Int, Bool>):IrObjectInit {
 		var init = new IrObjectInit(type, constructor),
 			aliases:Array<Int> = [object],
 			row = from < 0 ? body.firstRow(block) : body.nextRow(from),
@@ -1710,9 +1748,13 @@ class IrNonNullFields {
 				switch opcode {
 					case IrOpcode.FieldSet if (aliases.indexOf(body.operand(row, 0)) >= 0
 						&& aliases.indexOf(body.operand(row, 1)) < 0):
-						var source = fresh(body, body.operand(row, 1), receiver, keys);
+						var source = flowFresh != null && flowFresh.exists(row) ? IrObjectInit.FRESH : fresh(body,
+							body.operand(row, 1), receiver, keys);
 						if (source != NOT_FRESH)
 							init.set(body.symbol(row).name, source);
+					case IrOpcode.FieldGet if (aliases.indexOf(body.operand(row, 0)) >= 0
+						&& (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(body.output(row)))
+						|| init.names.indexOf(body.symbol(row).name) >= 0)):
 					case IrOpcode.Upcast:
 						aliases.push(body.output(row));
 					case IrOpcode.Call if (init.called == null && aliases.indexOf(body.operand(row, 0)) >= 0
@@ -1736,6 +1778,199 @@ class IrNonNullFields {
 			init.contained = !read && !usedAfter(body, block, aliases);
 		}
 		return init;
+	}
+
+	/**
+	 * Multi-block constructor initialization: forward must-analysis over `body`'s CFG computing the fields guaranteed set to
+	 * a non-null source before `this` escapes on every returning path, plus whether `this` never escapes (`contained`).
+	 */
+	static function constructorInitOf(body:IrBody, receiver:IrValueId, type:String, keys:IrFieldKeys,
+			graph:IrBodyGraph, flowFresh:Null<Map<Int, Bool>>):IrObjectInit {
+		graph.reset(body);
+		var aliases:Map<Int, Bool> = [(receiver:Int) => true];
+		for (id in graph.order) {
+			var bi = graph.indexOf(id), row = body.firstRow(bi), term = body.terminatorRow(bi);
+			while (row >= 0 && row != term) {
+				if (body.opcode(row) == IrOpcode.Upcast && aliases.exists(body.operand(row, 0)))
+					aliases.set(body.output(row), true);
+				row = body.nextRow(row);
+			}
+		}
+		var count = body.blockCount(),
+			entry = body.blockId(0),
+			visited = [for (_ in 0...count) false],
+			escapedOut = [for (_ in 0...count) false],
+			setOut:Array<Null<Map<String, Int>>> = [for (_ in 0...count) null],
+			superOut:Array<Null<String>> = [for (_ in 0...count) null];
+		var changed = true, iterations = 0;
+		while (changed && iterations++ < 32) {
+			changed = false;
+			for (id in graph.order) {
+				var bi = graph.indexOf(id),
+					escaped = false,
+					set:Map<String, Int> = [],
+					superCalled:Null<String> = null;
+				if (id != entry) {
+					var first = true, preds = graph.predecessorCount(id);
+					for (p in 0...preds) {
+						var predId = graph.predecessor(id, p);
+						if (!graph.isReachable(predId))
+							continue;
+						var pi = graph.indexOf(predId);
+						if (!visited[pi])
+							continue;
+						if (escapedOut[pi])
+							escaped = true;
+						var pSet = setOut[pi];
+						if (first) {
+							first = false;
+							if (pSet != null)
+								for (k => v in pSet)
+									set.set(k, v);
+							superCalled = superOut[pi];
+						} else {
+							if (pSet == null)
+								set = [];
+							else {
+								var keep:Map<String, Int> = [];
+								for (k => v in set)
+									if (pSet.get(k) == v)
+										keep.set(k, v);
+								set = keep;
+							}
+							if (superCalled != superOut[pi])
+								superCalled = null;
+						}
+					}
+					if (first)
+						escaped = true;
+				}
+				var row = body.firstRow(bi), term = body.terminatorRow(bi);
+				while (row >= 0 && row != term) {
+					var opcode = body.opcode(row);
+					if (opcode == IrOpcode.BeginTry || opcode == IrOpcode.Catch)
+						escaped = true;
+					else if (!escaped) {
+						var subject = false;
+						for (index in 0...body.operandCount(row))
+							if (aliases.exists(body.operand(row, index))) {
+								subject = true;
+								break;
+							}
+						if (subject)
+							switch opcode {
+								case IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))
+									&& !aliases.exists(body.operand(row, 1))):
+									var source = flowFresh != null
+										&& flowFresh.exists(row) ? IrObjectInit.FRESH : fresh(body,
+										body.operand(row, 1), receiver, keys);
+									if (source != NOT_FRESH)
+										set.set(body.symbol(row).name, source);
+								case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))
+									&& (compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(body.output(row)))
+									|| set.exists(body.symbol(row).name))):
+								case IrOpcode.Upcast:
+								case IrOpcode.Call if (superCalled == null && aliases.exists(body.operand(row, 0))
+									&& isConstructor(body.symbol(row).name) && !passedAgainMap(body, row, aliases)):
+									var name = body.symbol(row).name;
+									superCalled = name.substr(0, name.length - CONSTRUCTOR.length);
+								default:
+									escaped = true;
+							}
+					}
+					row = body.nextRow(row);
+				}
+				if (!escaped && term >= 0)
+					for (index in 0...body.operandCount(term))
+						if (aliases.exists(body.operand(term, index))) {
+							escaped = true;
+							break;
+						}
+				var prevSet = setOut[bi];
+				var same = visited[bi] && escapedOut[bi] == escaped && superOut[bi] == superCalled && prevSet != null
+					&& sameFieldMap(prevSet, set);
+				if (!same) {
+					visited[bi] = true;
+					escapedOut[bi] = escaped;
+					setOut[bi] = set;
+					superOut[bi] = superCalled;
+					changed = true;
+				}
+			}
+		}
+		var init = new IrObjectInit(type, true);
+		var exitSet:Null<Map<String, Int>> = null,
+			allContained = true,
+			hasReturn = false,
+			commonSuper:Null<String> = null,
+			firstReturn = true;
+		for (id in graph.order) {
+			var bi = graph.indexOf(id), term = body.terminatorRow(bi);
+			if (term < 0 || body.opcode(term) != IrOpcode.Return)
+				continue;
+			hasReturn = true;
+			if (escapedOut[bi])
+				allContained = false;
+			var bSet = setOut[bi];
+			if (firstReturn) {
+				firstReturn = false;
+				exitSet = [];
+				if (bSet != null)
+					for (k => v in bSet)
+						exitSet.set(k, v);
+				commonSuper = superOut[bi];
+			} else {
+				if (exitSet != null) {
+					if (bSet == null)
+						exitSet = [];
+					else {
+						var keep:Map<String, Int> = [];
+						for (k => v in exitSet)
+							if (bSet.get(k) == v)
+								keep.set(k, v);
+						exitSet = keep;
+					}
+				}
+				if (commonSuper != superOut[bi])
+					commonSuper = null;
+			}
+		}
+		if (hasReturn) {
+			init.contained = allContained;
+			if (commonSuper != null) {
+				init.called = commonSuper;
+				init.after = 0;
+			}
+			if (exitSet != null) {
+				var names = [for (k in exitSet.keys()) k];
+				names.sort(Reflect.compare);
+				for (name in names) {
+					var source = exitSet.get(name);
+					if (source != null)
+						init.set(name, source);
+				}
+			}
+		}
+		return init;
+	}
+
+	static function passedAgainMap(body:IrBody, row:Int, aliases:Map<Int, Bool>):Bool {
+		for (index in 1...body.operandCount(row))
+			if (aliases.exists(body.operand(row, index)))
+				return true;
+		return false;
+	}
+
+	static function sameFieldMap(a:Map<String, Int>, b:Map<String, Int>):Bool {
+		var countA = 0, countB = 0;
+		for (k => v in a) {
+			countA++;
+			if (b.get(k) != v)
+				return false;
+		}
+		for (_ in b.keys())
+			countB++;
+		return countA == countB;
 	}
 
 	/** Whether the call at `row` passes one of `aliases` again after its first argument. */

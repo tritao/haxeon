@@ -77,6 +77,7 @@ class NonNullArgumentsMain {
 		checkClosureNullChecks();
 		checkExtendedNullFacts();
 		checkNonNullGlobals();
+		checkMultiBlockConstructor();
 		Sys.println("PASS: arguments every direct or concrete method call passes non-null need no check; any other call keeps it");
 	}
 
@@ -632,5 +633,69 @@ class NonNullArgumentsMain {
 		expect(!analysis.isNonNullGlobal("Box.UNSET"), "uninitialized static field is not proven");
 		expect(nullChecks(prog, "readProvenGlobals") == 0, "proven non-null globals drop their NullChecks");
 		expect(nullChecks(prog, "readNullableGlobals") == 2, "nullable and unset globals keep their NullChecks");
+	}
+
+	/**
+	 * Multi-block constructors: fields set on every returning path before `this` escapes (including across `if`/`else`
+	 * null-narrowing and self-reads of already-set fields) are proven non-null, while fields unset on one branch or set
+	 * after `this` escapes remain nullable.
+	 */
+	static function checkMultiBlockConstructor():Void {
+		var prog = new IrProgram("main");
+		prog.objects.push(BOX);
+		prog.objects.push({
+			name: "MultiHolder",
+			isValue: false,
+			base: null,
+			interfaces: [],
+			fields: [
+				{name: "a", type: Obj("Box")},
+				{name: "b", type: Obj("Box")},
+				{name: "c", type: Obj("Box")},
+				{name: "d", type: Obj("Box")}
+			],
+			methods: []
+		});
+		var b = new IrBuilder();
+		b.argument("h", Obj("MultiHolder"));
+		b.returnValue(b.constVoid());
+		prog.functions.push(b.finish("escapeHolder", Void, Ordinary));
+
+		b = new IrBuilder();
+		var self = b.argument("this", Obj("MultiHolder")),
+			arg = b.argument("arg", Obj("Box")),
+			isNull = b.equal(arg, b.constNull(Obj("Box"))),
+			onNull = b.createBlock(),
+			onNonNull = b.createBlock(),
+			join = b.createBlock();
+		b.branch(isNull, onNull, onNonNull);
+		b.select(onNull);
+		b.fieldSet(self, "a", b.newObject("Box"));
+		b.fieldSet(self, "c", b.newObject("Box"));
+		b.jump(join);
+		b.select(onNonNull);
+		b.fieldSet(self, "a", arg);
+		b.jump(join);
+		b.select(join);
+		// Reading already-initialized `this.a` does not let `this` escape.
+		b.fieldGet(self, "a", Obj("Box"));
+		b.fieldSet(self, "b", b.newObject("Box"));
+		// Passing `this` to a call lets `this` escape, so `this.d` set afterward must NOT be proven non-null.
+		b.call("escapeHolder", [self], Void);
+		b.fieldSet(self, "d", b.newObject("Box"));
+		b.returnValue(b.constVoid());
+		prog.functions.push(b.finish("MultiHolder.new", Void, Ordinary));
+
+		b = new IrBuilder();
+		var h = b.newObject("MultiHolder");
+		b.call("MultiHolder.new", [h, b.constNull(Obj("Box"))], Void);
+		b.returnValue(b.constVoid());
+		prog.functions.push(b.finish("main", Void, Ordinary));
+
+		var fields = IrNonNullFields.of(prog).fieldsOf("MultiHolder");
+		expect(fields.exists("a"), "field set on both branches (one flow-narrowed) is proven non-null");
+		expect(fields.exists("b"), "field set after join and self-read of set field is proven non-null");
+		expect(!fields.exists("c"), "field only set on one branch must remain nullable");
+		expect(!fields.exists("d"), "field set after `this` escapes must remain nullable");
 	}
 }
