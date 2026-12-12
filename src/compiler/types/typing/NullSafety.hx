@@ -622,6 +622,48 @@ class NullSafety {
 				});
 	}
 
+	/**
+	 * `Type.createEmptyInstance(C)` allocates `C` without running its constructor, leaving every stored field at its zero
+	 * representation (`null` for references). Under strict null safety (ADR 0041), disallow this when `C` or a base class
+	 * declares a stored instance field with no natural default (ADR 0030).
+	 */
+	public function checkCreateEmptyInstance(className:String, span:SourceSpan):Void {
+		if (!active() || session.currentContext.nullSafetyMode == Loose)
+			return;
+		var current:Null<String> = className, depth = 0;
+		while (current != null && depth++ < 64) {
+			var declaration = session.classDecls.get(current);
+			if (declaration == null)
+				break;
+			var ownerType:CompilerType = TInstance(NominalKind.Class,
+				compiler.types.DeclarationIndex.DeclarationId.of(current), []);
+			for (field in declaration.fields) {
+				if (field.isStatic || field.isInline || !NullSafetyInitialization.isStored(field)
+					|| turnsOff(field.metadata))
+					continue;
+				var fieldType = session.representation.resolveField(ownerType, field.name, span).semantic;
+				if (!hasNaturalDefault(fieldType)) {
+					report('Cannot use Type.createEmptyInstance on "$className": field "${current}.${field.name}" is not nullable and has no natural default.',
+						span);
+					return;
+				}
+			}
+			current = declaration.base == null ? null : switch session.declarations.resolve(declaration.base,
+				declaration.span) {
+					case TInstance(NominalKind.Class, baseName, _): baseName.name;
+					default: null;
+				};
+		}
+	}
+
+	function hasNaturalDefault(type:CompilerType):Bool
+		return switch Monomorphs.follow(type) {
+			case TInt | TInt64 | TFloat | TBool | TNativeScalar(_) | TNullable(_) | TNull | TDynamic | TVoid: true;
+			case TAbstract(owner, _, representation): !session.enumAbstractDecls.existsById(owner.symbol)
+				&& hasNaturalDefault(representation);
+			default: false;
+		};
+
 	public function checkReceiverId(b:TypedBodyBuilder, id:TypedExprId, member:String, span:SourceSpan):Void
 		if (active() && isNullableId(b, id))
 			report('Cannot access "$member" of a nullable value.', span);

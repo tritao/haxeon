@@ -438,15 +438,17 @@ Design debt and levers left once the peak work lands:
      `NullCheck`s from 71,711 to 50,704, -29.3%; `HAXEON_IR_NONNULL_STATS=1`
      reports 5,521/11,169 ref fields, 1,550/1,633 ref globals, 5,928 returns,
      4,324 args).
-  3. **Sound non-null IR (long-term clean direction).** Carry non-nullability
-     from the frontend into IR declarations/types instead of erasing `T` vs
-     `Null<T>` and rediscovering it via whole-program heuristics. Enforce
-     soundness once at untrusted boundaries: check non-null on `Dynamic` /
-     `SafeCast` / `Reflect.setField` into non-nullable slots, insert boundary
-     checks on legacy-to-strict calls, close `Array.resize` growing non-nullable
-     reference arrays without a fill value, and disallow
-     `Type.createEmptyInstance` on classes with non-nullable fields. Keep
-     `IrNonNullFacts` for `Null<T>` flow narrowing (`if (x != null)`).
+  3. **Sound non-null IR (ADR 0041, long-term clean direction).** Carry
+     non-nullability from the frontend into IR declarations/types instead of
+     erasing `T` vs `Null<T>` and rediscovering it via whole-program heuristics.
+     Enforce soundness once at untrusted boundaries:
+     - Done: `Array.resize` / `new Array(length)` (ADR 0030), out-of-bounds
+       index writes (ADR 0031), and `Type.createEmptyInstance` on classes with
+       non-nullable stored fields under strict null safety (`NullSafetyMain`).
+     - Left: runtime boundary checks on `Reflect.setField`/`deleteField` and
+       `Dynamic`/`SafeCast` into non-nullable slots, legacy-to-strict boundary
+       checks, and carrying `nonNull` on IR declarations verified by
+       `IrVerifier`. Keep `IrNonNullFacts` for `Null<T>` flow narrowing.
   4. **Retire the `nullSafety` toggle (Dart 3 / Kotlin / Swift model).** Once
      all Haxeon code is converted (post-ADR 0006), make sound non-nullability
      unconditional in the Haxeon type system: remove `@:nullSafety(...)`

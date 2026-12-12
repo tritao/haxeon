@@ -88,6 +88,7 @@ class TypeReflection {
 			return typeExpression(held);
 		// The object is made without running its constructor, so its variables hold their type's default, null for a
 		// reference: a field is never-null only where every object of the class is constructed (`IrNonNullFields`).
+		session.nullSafety.checkCreateEmptyInstance(className, span);
 		return new TypedExpression(TNew(className, [], false),
 			TInstance(NominalKind.Class, DeclarationId.of(className), []),
 			span);

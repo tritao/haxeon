@@ -157,6 +157,24 @@ class NullSafetyMain {
 		} catch (error:CompileError) {
 			throw 'a rebuild that kept Box.new reported ${describe(error.diagnostics)}';
 		}
+		// ADR 0041 Stage 2: Type.createEmptyInstance is rejected under strict null safety when the class (or a base)
+		// has a stored non-nullable field with no natural default, allowed when all fields have natural defaults, and
+		// allowed under Off.
+		var emptyNonNull = "class Base { public var label:String = \"x\"; public function new() {} }\n"
+			+ "class Sub extends Base { public var count:Int = 0; public function new() { super(); } }\n"
+			+ "class OnlyDefaults { public var count:Int = 0; public var opt:Null<String> = null; public function new() {} }\n"
+			+ "class Main { static function main() {\n"
+			+ "\tvar a = Type.createEmptyInstance(OnlyDefaults);\n"
+			+ "\tvar b = Type.createEmptyInstance(Sub);\n"
+			+ "} }";
+		expectFindings("Type.createEmptyInstance on class with inherited non-nullable field under Strict", emptyNonNull,
+			["6:10 Cannot use Type.createEmptyInstance on \"Sub\": field \"Base.label\" is not nullable and has no natural default."],
+			[new NullSafetyRule("Main", Strict)]);
+		expectFindings("Type.createEmptyInstance allowed under Off", emptyNonNull, [],
+			[new NullSafetyRule("Main", Off)]);
+		var emptyWarned = compile(emptyNonNull, [new NullSafetyRule("Main", Warn)]);
+		if (emptyWarned.failed || emptyWarned.diagnostics.length != 1 || emptyWarned.diagnostics[0].code != "W1003")
+			throw 'Type.createEmptyInstance under warn should build with one W1003, got ${describe(emptyWarned.diagnostics)}';
 		Sys.println("PASS: null safety reports what Haxe reports, per mode, metadata and rule");
 	}
 

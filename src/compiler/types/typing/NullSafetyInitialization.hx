@@ -72,7 +72,7 @@ class NullSafetyInitialization {
 	}
 
 	/** Haxe's `should_be_initialized`: a variable with storage, as a property with no plain read or write has none. */
-	static function isStored(field:AstField):Bool {
+	public static function isStored(field:AstField):Bool {
 		function plain(access:Null<compiler.syntax.Ast.AstFieldAccess>):Bool
 			return access == null || access.match(DefaultAccess | NullAccess);
 		if (plain(field.readAccess) || plain(field.writeAccess))
