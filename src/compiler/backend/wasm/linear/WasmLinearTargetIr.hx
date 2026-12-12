@@ -1,0 +1,209 @@
+package compiler.backend.wasm.linear;
+
+import compiler.backend.Backend.BackendOptions;
+import compiler.backend.wasm.WasmTypeIdPlan;
+import compiler.backend.wasm.WasmValueLayout;
+import compiler.backend.wasm.lower.WasmFlattenValueFields;
+import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
+import compiler.backend.wasm.runtime.WasmDynamicCalls;
+import compiler.backend.wasm.runtime.WasmScalarAbi;
+import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
+import compiler.ir.analysis.IrReachability;
+import compiler.ir.model.Ir.IrEnum;
+import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.verify.IrVerifier;
+
+/**
+ * The target layer of a Linear32 build: every IR rewrite between the backend's stage lists (`WasmBackend`) and the module, and
+ * the decisions the module builder reads from them. Closure escapes and adapters, the scalar ABI, field flattening, scalar
+ * replacement and the lane runtime all happen here; `WasmLinearModuleBuilder` emits `program` and never rewrites IR.
+ */
+class WasmLinearTargetIr {
+	/** The program the module is emitted from: flattened, on the scalar ABI, with the lane runtime linked when it is used. */
+	public final program:IrProgram;
+
+	/** The program before flattening and the scalar ABI, whose value layouts the module's memory layout reads. */
+	public final logical:IrProgram;
+
+	/** The enum declarations before release builds drop their runtime types. */
+	public final enumDeclarations:Array<IrEnum>;
+
+	/** The host-visible exports, and the closure adapter that stands for an export whose closures escape. */
+	public final exports:Array<String>;
+
+	public final exportAdapters:Map<String, String>;
+	public final closureAdapters:WasmLinearClosureAdapters;
+	public final scalarAbi:WasmScalarAbi;
+	public final fieldLowering:WasmFlattenValueFields;
+
+	/** Runtime type identities, planned before the lane runtime links in. */
+	public final runtimeTypeIds:WasmTypeIdPlan;
+
+	public final preferredEntry:String;
+	public final reachable:Map<String, Bool>;
+	public final usedNatives:Map<String, Bool>;
+	public final usedCNatives:Map<String, Bool>;
+
+	public function new(source:IrProgram, options:BackendOptions) {
+		var logical = new IrProgram(source.entryPoint);
+		logical.functions = source.functions.copy();
+		logical.objects = source.objects.copy();
+		logical.natives = source.natives.copy();
+		logical.cNatives = source.cNatives;
+		logical.interfaces = source.interfaces;
+		logical.enums = source.enums;
+		logical.staticFields = source.staticFields;
+		logical.keepFacts(source);
+		var boundaryExports = WasmModuleSupport.exportedFunctions(logical,
+			options.exports == null ? [] : options.exports),
+			boundaryPlan = new WasmScalarAbi(logical, boundaryExports, true),
+			exportAdapters:Map<String, String> = [];
+		logical = WasmScalarClosureEscapes.rewrite(logical, boundaryPlan.scalarClosures,
+			boundaryExports, exportAdapters);
+		// Keep the inline-value Dynamic-boundary invariant while verifying the
+		// explicit closure adapters generated for this target.
+		IrVerifier.verify(logical);
+		var roots = exportRoots(boundaryExports, exportAdapters);
+		if (WasmModuleSupport.hasFunction(logical, "__init"))
+			roots.push("__init");
+		var entry = entryOf(logical);
+		var originalCount = logical.functions.length,
+			adapters = WasmLinearClosureAdapters.generate(logical, boundaryPlan.scalarClosures, entry, roots),
+			existing = logical.functions.slice(0, originalCount),
+			generated = logical.functions.slice(originalCount);
+		generated = compiler.ir.passes.values.IrValueInterfaceBoxes.rewrite(generated, logical.objects,
+			logical.interfaces, logical.createdClasses, existing);
+		generated = compiler.ir.passes.objects.IrCheckedDynamicCasts.rewrite(generated, logical.objects,
+			logical.natives, true, existing);
+		logical.functions = existing.concat(generated);
+		while (true) {
+			var missing = WasmDynamicCalls.missingVarargsAdapters(logical.functions, logical.enums);
+			if (missing.length == 0)
+				break;
+			logical.functions = logical.functions.concat(missing);
+		}
+		// Interface/cast adapters may have been generated after the initial
+		// signature rewrite. Keep their checked closure casts on the target ABI too.
+		adapters.rewriteSignatureChecks();
+		compiler.ir.passes.enums.IrEnumTagLowering.escapes(logical);
+		if (!Lambda.exists(logical.natives, n -> n.name == "__std_is_of_type") && generated.length > 0)
+			logical.natives.push({
+				name: "__std_is_of_type",
+				library: "haxeon_runtime",
+				symbol: "__std_is_of_type",
+				arguments: [Dyn, TypeRef],
+				result: Bool
+			});
+		IrVerifier.verify(logical);
+		// The flatten is checked on its own, before the scalar ABI: what the ABI makes (its result fields) is not IR the verifier
+		// reads, and `abi.validate` checks it instead. That flatten, the ABI and the module's layout each read `logical`, and
+		// none may edit what another reads.
+		logical.freezeBodies();
+		var values = new WasmValueLayout(logical),
+			verified = new WasmFlattenValueFields(logical).rewrite();
+		verified.objects = valueObjects(logical, values);
+		IrVerifier.verify(verified);
+		var abi = new WasmScalarAbi(logical, exportRoots(boundaryExports, exportAdapters), false, true),
+			fields = new WasmFlattenValueFields(abi.rewrite(), name -> {
+				var signature = abi.signatures.get(name);
+				return signature != null && signature.throwsReceiver;
+			}), flattened = fields.rewrite();
+		flattened.objects = valueObjects(logical, values);
+		var physicalObjects =
+			compiler.ir.model.IrObjectTable.of([for (object in flattened.objects) object.name => object]);
+		var scalarScratch = new compiler.ir.model.IrPassScratch();
+		flattened.functions = [for (fn in flattened.functions) {
+			var signature = abi.signatures.get(fn.name);
+			signature != null
+				&& signature.throwsReceiver ? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
+				physicalObjects, scalarScratch, true);
+		}];
+		abi.validate(flattened);
+		enumDeclarations = logical.enums;
+		if (options.developmentMetadata == false) {
+			flattened = compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(flattened);
+			logical = compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(logical);
+		}
+		runtimeTypeIds = WasmTypeIdPlan.forProgram(flattened);
+		preferredEntry = entryOf(flattened);
+		roots = exportRoots(boundaryExports, exportAdapters);
+		if (WasmModuleSupport.hasFunction(flattened, "__init"))
+			roots.push("__init");
+		var reachable = retainedReachable(flattened, roots, abi, fields, adapters);
+		usedCNatives = WasmModuleSupport.reachableCNatives(flattened, reachable);
+		usedNatives = IrReachability.natives(flattened, reachable);
+		WasmValueLaneRuntime.attach(flattened, reachable, usedNatives);
+		program = flattened;
+		this.logical = logical;
+		this.reachable = reachable;
+		exports = boundaryExports;
+		this.exportAdapters = exportAdapters;
+		closureAdapters = adapters;
+		scalarAbi = abi;
+		fieldLowering = fields;
+	}
+
+	static function entryOf(program:IrProgram):String
+		return WasmModuleSupport.hasFunction(program, "main") ? "main" : WasmModuleSupport.hasFunction(program,
+			"Main.main") ? "Main.main" : program.entryPoint;
+
+	static function exportRoots(exports:Array<String>, adapters:Map<String, String>):Array<String>
+		return [for (name in exports) adapters.exists(name) ? adapters.get(name) : name];
+
+	/** The objects with their value fields laid out in place, as the flattened program and the module read them. */
+	static function valueObjects(logical:IrProgram, values:WasmValueLayout):Array<compiler.ir.model.Ir.IrObject>
+		return [for (object in logical.objects)
+			{
+				name: object.name,
+				isValue: object.isValue,
+				nativeLayout: object.nativeLayout,
+				base: object.base,
+				interfaces: object.interfaces,
+				fields: values.fields(object.fields),
+				methods: object.methods
+			}];
+
+	/**
+	 * What the module reaches from its roots, with what the target layer's rewrites keep alive: the originals a scalar-ABI or
+	 * place-method clone stands for, the virtual targets of scalar dispatch and the closure cast a reachable cast calls.
+	 */
+	static function retainedReachable(program:IrProgram, roots:Array<String>, abi:WasmScalarAbi,
+			fields:WasmFlattenValueFields, adapters:WasmLinearClosureAdapters):Map<String, Bool> {
+		var preferredEntry = entryOf(program),
+			reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
+		var plannedFunctions:Map<String, Bool> = [],
+			rootSet:Map<String, Bool> = [];
+		for (fn in program.functions)
+			plannedFunctions.set(fn.name, true);
+		var changed = true;
+		while (changed) {
+			changed = abi.retainOriginals(reachable, roots);
+			if (fields.retainOriginals(reachable, roots))
+				changed = true;
+			if (abi.retainVirtualTargets(program, reachable, roots))
+				changed = true;
+			for (root in roots)
+				rootSet.set(root, true);
+			for (fn in program.functions)
+				if (reachable.exists(fn.name)) {
+					var body = fn.encodedBody();
+					for (row in body.rows())
+						if (body.opcode(row) == IrOpcode.SafeCast) {
+							var type = body.valueType(body.output(row));
+							if (type.match(Function(_, _))) {
+								var name = adapters.castName(type);
+								if (plannedFunctions.exists(name) && !rootSet.exists(name)) {
+									roots.push(name);
+									rootSet.set(name, true);
+									changed = true;
+								}
+							}
+						}
+				}
+			if (changed)
+				reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
+		}
+		return reachable;
+	}
+}

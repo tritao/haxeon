@@ -237,13 +237,37 @@ Design debt and levers left once the peak work lands:
        elements, since the array factory builds that helper after storage
        selection from an ordinary allocator, and an `$array:empty:` request
        names the runtime allocator kind (`__array_alloc_<kind>`).
-     - Next, by edit cost: inline enum storage (`inline-enum-lowering` is
-       still one memoized whole-program stage), then scalar closures and
-       arguments.
+     - Done: inline enum storage. The summary is the eligibility's decision
+       (`IrInlineEnumEligibility.STEP`, from each function's uses) and, per
+       selected enum, the text of its layout (its storage and lanes, and the
+       declarations its payloads reach). Each function's rewrite
+       (`IrInlineEnumLoweringPass`) reads whether each enum it names is
+       selected and, when it lowers, the layout of each selected one, plus by
+       name the value objects, interfaces and structure storage it reads; the
+       helpers and escape adapters read their enum's layout. A warm edit that
+       changes no enum's storage relowers only the edited functions, and one
+       that changes an enum relowers only that enum's readers
+       (`InlineEnumWarmEditMain`). The whole-stage cache
+       (`IrStageMemos.inlineEnumLoweringCache`) and its program-wide layout
+       print are gone. Output is byte-identical. Left: the cache also
+       skipped the stage itself when no enum changed, so a body edit now
+       pays the stage's per-function walk (the engine's visits, the
+       eligibility memo's check, the tables): the engine should visit only
+       the changed functions of a stage whose summary held, rather than each
+       stage keeping its own whole-program cache.
+     - Next, by edit cost: scalar closures and arguments.
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.
-  4. The Wasm module builders' interleaved passes move into the target layer.
+  4. Done: the Wasm module builders' interleaved passes moved into the target
+     layer. `WasmLinearTargetIr` and `WasmGcTargetIr` run closure escapes and
+     adapters, interface boxes and checked casts on the adapters, the scalar
+     ABI, field flattening, scalar replacement, release enum runtime types and
+     the lane runtime, with the reachability those keep alive, and hand their
+     decisions to the module builders, which emit that IR without rewriting
+     it. Output is byte-identical. Wasm GC scalar-replaces only the bodies it
+     emits (`WasmGcTargetIr.bodies`); its type plan and tables read the
+     flattened program, as before.
 - **Finish integer identities** (ADR 0003 M3,
   [INTEGER_IDENTITIES.md](docs/design/INTEGER_IDENTITIES.md)): hot IR passes,
   `IrSymbol` unification (`SymbolTable`), and `IrBuilder` symbol caching are

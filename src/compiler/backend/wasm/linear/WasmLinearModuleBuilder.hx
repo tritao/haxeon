@@ -2,7 +2,6 @@ package compiler.backend.wasm.linear;
 
 import compiler.ir.model.IrTypeTools;
 import compiler.core.InternalError;
-import compiler.ir.analysis.IrReachability;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContract;
 import compiler.backend.MemoryContract.MemoryContractCodec;
@@ -32,21 +31,15 @@ import compiler.backend.wasm.linear.WasmLinearRuntime;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.Ir.IrProgram;
 import compiler.ir.model.Ir.IrEnum;
-import compiler.ir.verify.IrVerifier;
-import compiler.backend.wasm.lower.WasmFlattenValueFields;
-import compiler.backend.wasm.WasmValueLayout;
 import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.backend.wasm.lower.WasmExceptionLowering;
 import compiler.backend.wasm.lower.WasmOptimizer;
-import compiler.backend.wasm.lower.WasmScalarClosureEscapes;
 import compiler.backend.wasm.runtime.WasmCryptoRuntime;
-import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
-import compiler.backend.wasm.runtime.WasmValueLaneRuntime;
 
-/** Owns construction and lowering of a complete Linear32 Wasm module. */
+/** Emits a complete Linear32 Wasm module from the IR its target layer left (`WasmLinearTargetIr`); it rewrites no IR. */
 class WasmLinearModuleBuilder {
 	final program:IrProgram;
 	final logicalProgram:IrProgram;
@@ -59,13 +52,13 @@ class WasmLinearModuleBuilder {
 	var importMemory:Bool;
 	var contract:Null<MemoryContract>;
 	var exportedFunctions:Array<String>;
-	var boundaryExportNames:Array<String>;
-	var boundaryExportAdapters:Map<String, String>;
-	var preferredEntry:String;
-	var reachable:Map<String, Bool>;
+	final boundaryExportNames:Array<String>;
+	final boundaryExportAdapters:Map<String, String>;
+	final preferredEntry:String;
+	final reachable:Map<String, Bool>;
 	var stringifiableEnums:Map<String, Bool>;
-	var usedCNatives:Map<String, Bool>;
-	var usedNatives:Map<String, Bool>;
+	final usedCNatives:Map<String, Bool>;
+	final usedNatives:Map<String, Bool>;
 	var layout:WasmLayout;
 	var strings:Map<String, Int>;
 	var rootBase:Int;
@@ -99,145 +92,38 @@ class WasmLinearModuleBuilder {
 	var fuelChargeFunction:Null<Int>;
 	/** The runtime-neutral export a host reads after a trap; fuel does not meter it. */
 	var pendingExport = -1;
-	var closureAdapters:WasmLinearClosureAdapters;
-	var scalarAbi:WasmScalarAbi;
-	var fieldLowering:WasmFlattenValueFields;
-	var unitStore:Null<compiler.query.StoredBackendUnits>;
+	final closureAdapters:WasmLinearClosureAdapters;
+	final scalarAbi:WasmScalarAbi;
+	final unitStore:Null<compiler.query.StoredBackendUnits>;
 	var unitCache:Null<WasmUnitCache>;
 	final deferredCompaction:Map<Int, Bool> = [];
 
-	public function new(program:IrProgram, logicalProgram:IrProgram, enumDeclarations:Array<IrEnum>,
-			options:BackendOptions, patchChanged:Null<Array<String>>,
-			target:WasmTargetConfig) {
-		this.program = program;
-		this.logicalProgram = logicalProgram;
-		this.enumDeclarations = enumDeclarations;
+	function new(lowered:WasmLinearTargetIr, options:BackendOptions, patchChanged:Null<Array<String>>,
+			target:WasmTargetConfig, unitStore:Null<compiler.query.StoredBackendUnits>) {
+		program = lowered.program;
+		logicalProgram = lowered.logical;
+		enumDeclarations = lowered.enumDeclarations;
 		this.options = options;
 		this.patchChanged = patchChanged;
 		this.target = target;
+		this.unitStore = unitStore;
+		boundaryExportNames = lowered.exports;
+		boundaryExportAdapters = lowered.exportAdapters;
+		closureAdapters = lowered.closureAdapters;
+		scalarAbi = lowered.scalarAbi;
+		preferredEntry = lowered.preferredEntry;
+		reachable = lowered.reachable;
+		usedNatives = lowered.usedNatives;
+		usedCNatives = lowered.usedCNatives;
 		module = new WasmModule(target.debugNames ? "haxeon" : null);
-		module.runtimeTypeIds = compiler.backend.wasm.WasmTypeIdPlan.forProgram(program);
+		module.runtimeTypeIds = lowered.runtimeTypeIds;
 	}
 
-	public static function compile(program:IrProgram, options:BackendOptions, patchChanged:Null<Array<String>>,
+	/** Emits the module of `lowered`, the program as the target layer left it (`WasmLinearTargetIr`). */
+	public static function compile(lowered:WasmLinearTargetIr, options:BackendOptions, patchChanged:Null<Array<String>>,
 			target:WasmTargetConfig,
-			?unitStore:compiler.query.StoredBackendUnits):compiler.backend.wasm.WasmCompilation {
-		var logical = new IrProgram(program.entryPoint);
-		logical.functions = program.functions.copy();
-		logical.objects = program.objects.copy();
-		logical.natives = program.natives.copy();
-		logical.cNatives = program.cNatives;
-		logical.interfaces = program.interfaces;
-		logical.enums = program.enums;
-		logical.staticFields = program.staticFields;
-		logical.keepFacts(program);
-		var boundaryExports = WasmModuleSupport.exportedFunctions(logical,
-			options.exports == null ? [] : options.exports),
-			boundaryPlan = new WasmScalarAbi(logical, boundaryExports, true),
-			exportAdapters:Map<String, String> = [];
-		logical = WasmScalarClosureEscapes.rewrite(logical, boundaryPlan.scalarClosures,
-			boundaryExports, exportAdapters);
-		// Keep the inline-value Dynamic-boundary invariant while verifying the
-		// explicit closure adapters generated for this target.
-		IrVerifier.verify(logical);
-		var roots = [
-			for (name in boundaryExports)
-				exportAdapters.exists(name) ? exportAdapters.get(name) : name
-		];
-		if (WasmModuleSupport.hasFunction(logical, "__init"))
-			roots.push("__init");
-		var entry = WasmModuleSupport.hasFunction(logical,
-			"main") ? "main" : WasmModuleSupport.hasFunction(logical, "Main.main") ? "Main.main" : logical.entryPoint;
-		var originalCount = logical.functions.length,
-			adapters = WasmLinearClosureAdapters.generate(logical, boundaryPlan.scalarClosures, entry, roots),
-			existing = logical.functions.slice(0, originalCount),
-			generated = logical.functions.slice(originalCount);
-		generated = compiler.ir.passes.values.IrValueInterfaceBoxes.rewrite(generated, logical.objects,
-			logical.interfaces, logical.createdClasses, existing);
-		generated = compiler.ir.passes.objects.IrCheckedDynamicCasts.rewrite(generated, logical.objects,
-			logical.natives, true, existing);
-		logical.functions = existing.concat(generated);
-		while (true) {
-			var missing = WasmDynamicCalls.missingVarargsAdapters(logical.functions, logical.enums);
-			if (missing.length == 0)
-				break;
-			logical.functions = logical.functions.concat(missing);
-		}
-		// Interface/cast adapters may have been generated after the initial
-		// signature rewrite. Keep their checked closure casts on the target ABI too.
-		adapters.rewriteSignatureChecks();
-		compiler.ir.passes.enums.IrEnumTagLowering.escapes(logical);
-		if (!Lambda.exists(logical.natives, n -> n.name == "__std_is_of_type") && generated.length > 0)
-			logical.natives.push({
-				name: "__std_is_of_type",
-				library: "haxeon_runtime",
-				symbol: "__std_is_of_type",
-				arguments: [Dyn, TypeRef],
-				result: Bool
-			});
-		IrVerifier.verify(logical);
-		// The flatten is checked on its own, before the scalar ABI: what the ABI makes (its result fields) is not IR the verifier
-		// reads, and `abi.validate` checks it instead. That flatten, the ABI and the module's layout each read `logical`, and
-		// none may edit what another reads.
-		logical.freezeBodies();
-		var values = new WasmValueLayout(logical),
-			verified = new WasmFlattenValueFields(logical).rewrite();
-		verified.objects = [for (object in logical.objects)
-			{
-				name: object.name,
-				isValue: object.isValue,
-				nativeLayout: object.nativeLayout,
-				base: object.base,
-				interfaces: object.interfaces,
-				fields: values.fields(object.fields),
-				methods: object.methods
-			}];
-		IrVerifier.verify(verified);
-		var exports = [
-			for (name in boundaryExports)
-				exportAdapters.exists(name) ? exportAdapters.get(name) : name
-		],
-			abi = new WasmScalarAbi(logical, exports, false,
-				true),
-			scalar = abi.rewrite(),
-			fields = new WasmFlattenValueFields(scalar, name -> {
-				var signature = abi.signatures.get(name);
-				return signature != null && signature.throwsReceiver;
-			}), flattened = fields.rewrite();
-		flattened.objects = [for (object in logical.objects)
-			{
-				name: object.name,
-				isValue: object.isValue,
-				nativeLayout: object.nativeLayout,
-				base: object.base,
-				interfaces: object.interfaces,
-				fields: values.fields(object.fields),
-				methods: object.methods
-			}];
-		var physicalObjects =
-			compiler.ir.model.IrObjectTable.of([for (object in flattened.objects) object.name => object]);
-		var scalarScratch = new compiler.ir.model.IrPassScratch();
-		flattened.functions = [for (fn in flattened.functions) {
-			var signature = abi.signatures.get(fn.name);
-			signature != null
-				&& signature.throwsReceiver ? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
-				physicalObjects, scalarScratch, true);
-		}];
-		abi.validate(flattened);
-		var enumDeclarations = logical.enums;
-		if (options.developmentMetadata == false) {
-			flattened = compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(flattened);
-			logical = compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(logical);
-		}
-		var builder = new WasmLinearModuleBuilder(flattened, logical, enumDeclarations, options, patchChanged, target);
-		builder.boundaryExportNames = boundaryExports;
-		builder.boundaryExportAdapters = exportAdapters;
-		builder.closureAdapters = adapters;
-		builder.scalarAbi = abi;
-		builder.fieldLowering = fields;
-		builder.unitStore = unitStore;
-		return builder.compileModule();
-	}
+			?unitStore:compiler.query.StoredBackendUnits):compiler.backend.wasm.WasmCompilation
+		return new WasmLinearModuleBuilder(lowered, options, patchChanged, target, unitStore).compileModule();
 
 	function compileModule():compiler.backend.wasm.WasmCompilation {
 		prepareModule();
@@ -299,50 +185,6 @@ class WasmLinearModuleBuilder {
 				throw new InternalError("Shared Wasm memory requires imported memory and a bounded contract");
 			module.memoryMax = WasmModuleSupport.memoryPages(contract.memorySize);
 		}
-		preferredEntry = WasmModuleSupport.hasFunction(program,
-			"main") ? "main" : WasmModuleSupport.hasFunction(program, "Main.main") ? "Main.main" : program.entryPoint;
-		var roots = [
-			for (name in exportedFunctions)
-				boundaryExportAdapters.exists(name) ? boundaryExportAdapters.get(name) : name
-		];
-		if (WasmModuleSupport.hasFunction(program, "__init"))
-			roots.push("__init");
-		reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
-		var plannedFunctions:Map<String, Bool> = [],
-			rootSet:Map<String, Bool> = [];
-		for (fn in program.functions)
-			plannedFunctions.set(fn.name, true);
-		var changed = true;
-		while (changed) {
-			changed = scalarAbi.retainOriginals(reachable, roots);
-			if (fieldLowering.retainOriginals(reachable, roots))
-				changed = true;
-			if (scalarAbi.retainVirtualTargets(program, reachable, roots))
-				changed = true;
-			for (root in roots)
-				rootSet.set(root, true);
-			for (fn in program.functions)
-				if (reachable.exists(fn.name)) {
-					var body = fn.encodedBody();
-					for (row in body.rows())
-						if (body.opcode(row) == IrOpcode.SafeCast) {
-							var type = body.valueType(body.output(row));
-							if (type.match(Function(_, _))) {
-								var name = closureAdapters.castName(type);
-								if (plannedFunctions.exists(name) && !rootSet.exists(name)) {
-									roots.push(name);
-									rootSet.set(name, true);
-									changed = true;
-								}
-							}
-						}
-				}
-			if (changed)
-				reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
-		}
-		usedCNatives = WasmModuleSupport.reachableCNatives(program, reachable);
-		usedNatives = IrReachability.natives(program, reachable);
-		WasmValueLaneRuntime.attach(program, reachable, usedNatives);
 		stringifiableEnums = usedNatives.exists("__std_string") ? WasmModuleSupport.stringifiableEnums(program,
 			reachable) : [];
 		var enumStringDescriptors = new EnumStringDescriptors(program, stringifiableEnums, enumDeclarations);

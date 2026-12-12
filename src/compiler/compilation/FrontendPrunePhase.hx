@@ -211,25 +211,28 @@ class FrontendPrunePhase {
 		// What the sweep can drop: a library body nothing reaches, and a function made for one that nothing live asks for. A body the program no longer declares is not one: the prune drops it as it is no
 		// module's.
 		var declared:Null<Map<String, Bool>> = null;
+		function declares(name:String):Bool {
+			if (declared == null)
+				declared = [for (decl in build.semanticAssembly.functions) decl.name => true];
+			return declared.exists(name);
+		}
 		function dropped(name:String):Bool {
 			if (marked.exists(name))
 				return false;
-			var current:Null<String> = name, seen = 0;
+			var current:Null<String> = name, seen = 0, specialized = false;
 			while (current != null && seen++ < 64) {
-				var holder = holders.get(current);
-				if (holder == null)
-					return false;
-				var fn = holder.units.typed(current);
-				if (fn == null)
-					return false;
-				var origin = fn.origin;
-				if (origin == null) {
-					if (!holder.packageCode || owners.get(current) != holder.name)
-						return false;
-					if (declared == null)
-						declared = [for (decl in build.semanticAssembly.functions) decl.name => true];
-					return declared.exists(current);
+				var holder = holders.get(current), fn = holder == null ? null : holder.units.typed(current);
+				if (holder == null || fn == null) {
+					// A generic function has no body of its own, only its specializations: one belongs to a library when its
+					// generic function is a library's.
+					var module = specialized ? owners.get(current) : null,
+						state = module == null ? null : modules.get(module);
+					return state != null && state.packageCode && declares(current);
 				}
+				var origin = fn.origin;
+				if (origin == null)
+					return holder.packageCode && owners.get(current) == holder.name && declares(current);
+				specialized = fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization;
 				current = origin;
 			}
 			return false;

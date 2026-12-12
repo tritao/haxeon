@@ -350,7 +350,9 @@ class DeclarationIndex {
 					found = true;
 					break;
 				}
-		abstractEqualityOperators.set(id.symbol, found);
+		// A worker's cache is its parent's, which the other workers read: `prewarmForParallel` filled it for every abstract.
+		if (!isWorker)
+			abstractEqualityOperators.set(id.symbol, found);
 		return found;
 	}
 
@@ -417,8 +419,16 @@ class DeclarationIndex {
 	public final classes:DeclarationTable<AstClass>;
 	public final symbols:Map<String, DeclarationSymbol>;
 
-	final typeConstraints:SymbolMap<Map<String, Array<AstTypeConstraint>>>;
-	final typeParametersByOwner:SymbolMap<Map<String, CompilerType>>;
+	/** The constraints of each owner's type parameters, by owner: a worker clone's are its parent's until it indexes its own. */
+	var typeConstraints:SymbolMap<Map<String, Array<AstTypeConstraint>>>;
+
+	var typeParametersByOwner:SymbolMap<Map<String, CompilerType>>;
+
+	/** Whether this is a parallel worker's clone (`workerClone`), which reads the tables it shares with its parent and never writes them. */
+	final isWorker:Bool;
+
+	/** The local generic functions a worker clone indexed (`indexLocalTypeParameters`), for its parent to take after the wave. */
+	var localOwners:Null<Array<SymbolId>> = null;
 
 	public final inheritance:NominalInheritance;
 	public final conversions:AbstractConversionGraph;
@@ -578,13 +588,15 @@ class DeclarationIndex {
 
 	/**
 	 * A lightweight worker-local clone sharing all immutable declaration tables and pre-warmed caches, with fresh per-worker
-	 * read recording, alias recursion state, and `DeclaredTypes` cache overlay.
+	 * read recording, alias recursion state, and `DeclaredTypes` cache overlay. It reads what it shares and never writes it
+	 * (`isWorker`): the workers of a wave read the same tables at once.
 	 */
 	public function workerClone(workerReads:Null<DeclarationReads>):DeclarationIndex
 		return new DeclarationIndex(null, false, null, this, workerReads);
 
 	function new(program:Null<AstProgram>, validate:Bool, emptySpan:Null<SourceSpan>, ?source:DeclarationIndex,
 			?workerReads:DeclarationReads) {
+		isWorker = source != null;
 		if (source != null) {
 			typeEntries = source.typeEntries;
 			aliases = source.aliases.withReads(workerReads);
@@ -1009,8 +1021,32 @@ class DeclarationIndex {
 		var ownerSym = SymbolTable.intern(owner);
 		if (typeParametersByOwner.exists(ownerSym))
 			return;
+		if (isWorker) {
+			var owners = localOwners;
+			if (owners == null) {
+				// The tables are the parent's, which the other workers read: this clone indexes into copies of its own.
+				typeParametersByOwner = typeParametersByOwner.copy();
+				typeConstraints = typeConstraints.copy();
+				localOwners = owners = [];
+			}
+			owners.push(ownerSym);
+		}
 		typeParametersByOwner.set(ownerSym, substitutions);
 		indexConstraints(ownerSym, constraints);
+	}
+
+	/** Takes the local generic functions `worker` indexed in a parallel wave, as typing their bodies here would have. */
+	public function mergeLocalTypeParameters(worker:DeclarationIndex):Void {
+		var owners = worker.localOwners;
+		if (owners != null)
+			for (owner in owners) {
+				var parameters = worker.typeParametersByOwner.get(owner),
+					constraints = worker.typeConstraints.get(owner);
+				if (!typeParametersByOwner.exists(owner) && parameters != null && constraints != null) {
+					typeParametersByOwner.set(owner, parameters);
+					typeConstraints.set(owner, constraints);
+				}
+			}
 	}
 
 	function indexTypeParameters(owner:String, parameters:Array<String>,

@@ -1116,6 +1116,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		for (name in worker.emittedGenericBodies.keys())
 			emittedGenericBodies.set(name, true);
 		worker.constants.mergeInto(constants);
+		declarations.mergeLocalTypeParameters(worker.declarations);
 		worker.runtimeDependencyTracker.mergeInto(runtimeDependencyTracker);
 		worker.programOutput.counters.mergeInto(programOutput.counters);
 	}

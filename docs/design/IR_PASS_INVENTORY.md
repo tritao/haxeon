@@ -199,7 +199,7 @@ reruns only the functions whose operations or recorded reads changed. `--verify-
 | --- | --- | --- | --- |
 | target storage and runtime natives (TODO step 1) | n-ary `__string_concat`, boxed number text, `runtime.DynamicObject`, `$frame-bytes`, untyped allocators, plain element access | `IrTargetLowering` | done |
 | value-array shapes | plain element access and array natives; `$array:clear-slot`, `$array:remove-at` for what no native does for every storage | `IrValueArrayElementRewrite`, per element type | done; the generator still skips the empty `ReadOnlyArray` singleton for value elements |
-| inline enum storage | enum values and arrays as declared | `IrInlineEnumLowering` | queued: still one memoized whole-program stage |
+| inline enum storage | enum values and arrays as declared | `IrInlineEnumLowering`, per enum | done: a function reads the layout of each selected enum it names |
 | optional fields | `IrOptionalFieldStorage` and `IrOptionalValueFlow` helper names | `IrOptionalFieldStorage` | queued |
 
 ## Per pass
@@ -211,7 +211,7 @@ The "label" of a measured span can cover two passes where the code runs them bac
 |---|---|---|---|---|---|
 | IrInliner | (c), memoized | per callee: what the caller read of it (`FORM`, `CANDIDATE`, `COMPONENT` facts) | callee forms, object table | 31.2M | 25.4% |
 | IrScalarClosures | (b) | set of scalar closure function types, from all bodies and natives, minus excluded | existence of the `$scalar-arguments:` clone of a closure target | 11.2M | 9.1% |
-| IrEnumRuntimeSpecializations + IrInlineEnumLowering (+Eligibility, Escapes) | (b) | concrete enum specializations; `allowed` enums = union of per-function escape facts, closed over the type graph | method signatures | 11.2M | 9.1% |
+| IrEnumRuntimeSpecializations + IrInlineEnumLowering (+Eligibility, Escapes) | (b), per-function memo, helpers derived, done | concrete enum specializations; `allowed` enums = union of per-function escape facts, closed over the type graph (`IrInlineEnumEligibility.STEP`); per selected enum, the text of its layout (storage, lanes and the declarations its payloads reach) | per enum it names: selected, its layout; by name: value objects, interfaces, structure storage | 11.2M | 9.1% |
 | IrScalarArguments | (c) | `candidates`: functions whose value arguments/results travel as scalars; greatest fixpoint over the call graph | callee candidacy, signatures | 9.2M | 7.5% |
 | IrValueArrayProgramRewrite | (b), per-function memos, done | concrete value-array element types (objects, enums, interfaces, statics, natives, all bodies); per element, the print of its layout | place-method bodies (cloned), helper bodies inlined by `ScalarLowering` (by their versions) | 8.7M | 7.1% |
 | IrScalarReplacement | (a) | none | none | 7.6M | 6.1% |
@@ -285,8 +285,10 @@ By edit cost, with what must come first:
    passes are outside the lists.
 2. **IrScalarReplacement and IrValuePhiScalarization** (a): 7.6M + 3.3M. They are the cheapest to port (no summary) and they follow
    the other passes' changes, so porting them first is the proof of the cache key, the unchanged-returns-same-object rule and check mode.
-3. **IrInlineEnumLowering + IrEnumRuntimeSpecializations** (b): 11.2M. The summary is the `allowed` set (union plus one closure over
-   the type graph); the escape facts are per-function contributions.
+3. **IrInlineEnumLowering + IrEnumRuntimeSpecializations** (b): 11.2M. Done for the lowering: the summary is the `allowed` set
+   (union plus one closure over the type graph, from the per-function escape contributions) with each selected enum's layout, and
+   each function's rewrite reads them per enum it names, so a warm edit that changes no enum relowers only the edited functions;
+   the whole-stage cache in front of it is deleted.
 4. **IrScalarClosures** (b): 11.2M. Depends on `IrScalarArguments` clones existing: its read of "the clone exists" is the first use of a
    per-key summary read.
 5. **IrScalarArguments** (c): 9.2M. The first cone fixpoint; the hardest port. Done after 2 to 4 so its re-clone and re-SROA loop can

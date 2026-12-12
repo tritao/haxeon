@@ -22,6 +22,27 @@ static void finalize(void *value) { (void)value; finalizers++; }
 static void *allocate(void *argument) {
 	int marker = 0, phase = *(int*)argument;
 	hl_register_thread(&marker);
+	/* Mode 4 uses a separate worker for each mutation so young pointers never
+	   appear on the collector thread's conservative stack. */
+	if( phase == 2 ) {
+		void **middle = hl_gc_alloc_gen(NULL,3*sizeof(void*),MEM_KIND_RAW|MEM_ZERO);
+		middle[0] = hl_gc_alloc_gen(NULL,1<<20,MEM_KIND_NOPTR|MEM_ZERO);
+		*(unsigned char*)middle[0] = 42;
+		middle[1] = hl_gc_alloc_gen(NULL,2<<20,MEM_KIND_NOPTR|MEM_ZERO);
+		((void**)anchor)[0] = middle;
+		hl_gc_write_barrier(anchor,sizeof(void*));
+		hl_unregister_thread();
+		return NULL;
+	}
+	if( phase == 3 ) {
+		void **middle = ((void**)anchor)[0];
+		middle[1] = NULL;
+		middle[2] = hl_gc_alloc_gen(NULL,512<<10,MEM_KIND_NOPTR|MEM_ZERO);
+		*(unsigned char*)middle[2] = 43;
+		hl_gc_write_barrier(middle+1,2*sizeof(void*));
+		hl_unregister_thread();
+		return NULL;
+	}
 	if( phase == 0 ) {
 		anchor = hl_gc_alloc_gen(NULL,8<<20,MEM_KIND_NOPTR|MEM_ZERO);
 		hl_add_root(&anchor);
@@ -81,6 +102,24 @@ int main(int argc, char **argv) {
 	if(argc!=2) return 2;
 	mode=atoi(argv[1]);
 	hl_global_init(); hl_register_thread(&marker); hl_gc_enable(false);
+	if(mode == 4) {
+		/* Separate size classes keep anchor and middle on distinct cards. */
+		anchor = hl_gc_alloc_gen(NULL,512,MEM_KIND_RAW|MEM_ZERO);
+		hl_add_root(&anchor);
+		hl_gc_major();
+		if(!run(2)) return 3;
+		hl_gc_collect();
+		if(!run(3)) return 3;
+		hl_gc_collect(); /* Retrace through the unchanged anchor, release the 2 MiB page. */
+		hl_gc_collect(); /* Retrace through the newly promoted middle without further writes. */
+		hl_gc_trim();
+		void **middle = ((void**)anchor)[0];
+		if(*(unsigned char*)middle[0] != 42 || *(unsigned char*)middle[2] != 43) return 18;
+		if(hl_gc_heap_bytes() >= 3*(double)(1<<20)) return 19;
+		hl_remove_root(&anchor);
+		hl_unregister_thread(); hl_global_free();
+		return 0;
+	}
 	if(!run(0)) return 3;
 	/* Start with an allocation-triggered collection on the dirty heap. The following explicit collection must
 	   discard even the pages the automatic sweep offered to Linux for lazy reclamation. */

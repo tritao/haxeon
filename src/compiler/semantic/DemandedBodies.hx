@@ -184,7 +184,7 @@ class DemandedBodies {
 	 * The names of `functionList` a build types: those of modules that are not package code (`ModuleState.packageCode`) or
 	 * that the build is asked to type as roots (`rootModules`: a library `haxeon doc` describes), and those the walk reaches
 	 * from them and from the roots. `entryPoint` is a root whatever its module, and so is each function
-	 * the build exports (`exported`: a Wasm module's exports) and each of `changed`, a kept body that
+	 * the build exports (`exported`: a Wasm module's exports) and, unless the walk is whole, each of `changed`, a kept body that
 	 * changed. A build that `lowers` also roots what lowering calls; one that does not leaves that to the next build that does,
 	 * which finds it not yet typed, unless the walk is whole. A settled body is left out; `invalid` and `invalidModules` are the bodies and modules this build found
 	 * changed, which are not settled.
@@ -207,8 +207,11 @@ class DemandedBodies {
 	function walk(entryPoint:Null<String>, exported:Array<String>, rootModules:Map<String, Bool>, lowers:Bool,
 			changed:Array<String>, settledWarm:Bool, keptClasses:Null<Array<String>>,
 			derivedNamesByModule:Null<Map<String, Array<String>>>):Void {
-		for (name in changed)
-			reach(name);
+		// A whole walk reaches what a fresh build's would, which keeps no body: a kept library body the edit changed is the
+		// program's only if something still reaches it, as the edit may have removed its last caller (a static's initializer).
+		if (!whole)
+			for (name in changed)
+				reach(name);
 		if (settledWarm && !whole) {
 			for (module in invalidModules.keys()) {
 				var state = modules.get(module);

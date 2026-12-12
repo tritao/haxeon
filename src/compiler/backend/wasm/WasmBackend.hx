@@ -20,7 +20,9 @@ import compiler.backend.wasm.incremental.WasmPatch.WasmPatchArtifact;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchState;
 import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.backend.wasm.gc.WasmGcModuleBuilder;
+import compiler.backend.wasm.gc.WasmGcTargetIr;
 import compiler.backend.wasm.linear.WasmLinearModuleBuilder;
+import compiler.backend.wasm.linear.WasmLinearTargetIr;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 
 /** First self-hosted Wasm backend: scalar lowering with explicit CFG fallback. */
@@ -28,8 +30,9 @@ class WasmBackend implements Backend {
 	/**
 	 * The whole-program passes a Wasm build runs before its module builder, in order. `logical` runs on the program the session
 	 * gives the backend; the GC model then records its value-array lane shapes (`WasmGcValueArrayAccessors`), which need the
-	 * logical nullable types, and `erased` runs after it. The module builders run the rest of the Wasm passes interleaved with
-	 * the module they build, since those passes hand state (scalar ABI, adapters, field lowering) to the builder.
+	 * logical nullable types, and `erased` runs after it. The target layer of each reference model then runs the passes that
+	 * hand decisions (scalar ABI, closure adapters, field flattening) to its module builder (`WasmLinearTargetIr`,
+	 * `WasmGcTargetIr`), and the builder emits that IR without rewriting it.
 	 */
 	public static final logical:IrStageList = new IrStageList("wasm-logical", [
 		new IrStage(IrStructureAccess.LATE_STAGE, structureAccess),
@@ -176,9 +179,11 @@ class WasmBackend implements Backend {
 		if (scalarAccessors != null) program = scalarAccessors.program;
 		program = erased.run(program, passes);
 		if (scalarAccessors != null)
-			return WasmGcModuleBuilder.compile(program, options, patchChanged, scalarAccessors.accesses, unitCache);
+			return WasmGcModuleBuilder.compile(new WasmGcTargetIr(program, options), options, patchChanged,
+				scalarAccessors.accesses, unitCache);
 		if (target.referenceModel == Linear32)
-			return WasmLinearModuleBuilder.compile(program, options, patchChanged, target, unitCache);
+			return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options), options, patchChanged,
+				target, unitCache);
 		throw new InternalError("Wasm backend target " + Std.string(options.target) + " is not implemented yet");
 	}
 }

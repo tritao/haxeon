@@ -219,6 +219,7 @@ class WarmRebuildReuseMain {
 		functionMadeGeneric(failures);
 		creatorOfAGenericEnum(failures);
 		genericClassCallingItsOwnMethods(failures);
+		staticInitializerDropped(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm plain build equals a fresh one, and reuses its module when nothing changed");
@@ -727,6 +728,54 @@ class WarmRebuildReuseMain {
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
 				failures.push('after a function is made generic${check ? ", checked" : ""}: ' + Std.string(error));
+			}
+	}
+
+	/**
+	 * A library static's initializer was the last to reach a library function, which the edit also changes, as std.io.Stdio's and
+	 * Sys's eager streams were made lazy: the walk of a build whose edit can drop a reach must reach what a fresh build's does, not
+	 * the changed bodies the last build kept, so the warm build drops the function and the class only it constructs, with its
+	 * dispatch entries and the specializations its methods ask for, as a fresh build never types them.
+	 */
+	static function staticInitializerDropped(failures:Array<String>):Void {
+		// The class the initializer constructs is in the edited module, so the edit changes its bodies too.
+		var standard =
+			" class Standard implements Source { public function new() {} public function read():Int return check([41]); "
+			+ "static function check<T>(values:Array<T>):T return values[0]; }",
+			eager =
+				"class Streams { static final input:Source = make(); static function make():Source return new Standard(); "
+				+ "public static function count():Int return 1; }" + standard,
+			lazy =
+				"class Streams { static var input:Null<Source>; static function make():Source { var made = new Standard(); "
+				+ "return made; } public static function count():Int return 1; }" + standard;
+		function compilerOf(streams:String):Compiler {
+			var compiler = newCompiler([
+				"Main.hx"
+					=> "class Main { static function main():Int { var source:Source = new Other(); return source.read() + Streams.count(); } }"
+			]);
+			compiler.update("Source.hx", "interface Source { function read():Int; }", null, null, true);
+			compiler.update("Other.hx",
+				"class Other implements Source { public function new() {} public function read():Int return 40; }",
+				null, null, true);
+			compiler.update("Streams.hx", streams, null, null, true);
+			return compiler;
+		}
+		for (check in [false, true])
+			try {
+				var compiler = compilerOf(eager);
+				compiler.options = new CompileOptions({checkReuse: check});
+				compiler.compile("Main");
+				compiler.update("Streams.hx", lazy, null, null, true);
+				compiler.addSourceRoot("stdlib");
+				var warm = compiler.compile("Main"),
+					fresh = compilerOf(lazy).withClassIdsOf(compiler).compile("Main");
+				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
+					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
+				if (warmBytes.compare(freshBytes) != 0)
+					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+			} catch (error:Dynamic) {
+				failures.push('after a library static initializer that was the last to reach a changed library function is removed${check ? ", checked" : ""}: '
+					+ Std.string(error));
 			}
 	}
 

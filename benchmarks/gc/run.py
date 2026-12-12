@@ -62,6 +62,18 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def young_stages(lines):
+    """Sum young-only stage durations across the process, excluding full marks."""
+    totals = {}
+    for line in lines:
+        if line.startswith("GC-YOUNG-STAGES,"):
+            for field in line.split(",")[1:]:
+                key, value = field.split("=")
+                if key.endswith("_ms"):
+                    totals[key] = totals.get(key, 0.0) + float(value)
+    return totals
+
+
 def measure(vm, compiler, case, settings, tmp, cpu, env, units):
     timeline, report, log = (tmp / name for name in ("timeline", "time", "young"))
     for path in (timeline, report, log):
@@ -90,6 +102,10 @@ def measure(vm, compiler, case, settings, tmp, cpu, env, units):
     lines = log.read_text().splitlines() if log.exists() else []
     young = sum(line.startswith("GC-YOUNG,") and ",full=0," in line for line in lines)
     limits = [int(line.split("limit=")[1]) for line in lines if line.startswith("GC-YOUNG-PACING,")]
+    age = [dict(pair.split("=") for pair in line.split(",")[1:])
+           for line in lines if line.startswith("GC-YOUNG-AGE,")]
+    if "HL_GC_YOUNG_AGE" in settings and len(age) != young:
+        raise ValueError("VM did not report delayed promotion")
     if "HL_GC_YOUNG" in settings and not any(line.startswith("GC-YOUNG,") for line in lines):
         raise ValueError("no young collector log")
     if case != "compiler" and "HL_GC_YOUNG" in settings and not young:
@@ -98,7 +114,8 @@ def measure(vm, compiler, case, settings, tmp, cpu, env, units):
         raise ValueError("VM did not report adaptive pacing")
     return dict(wall_s=wall, cpu_s=user + system, rss_mib=rss / 1024, minor_faults=int(faults),
                 young=young, stops=len(stops), total_pause_ms=sum(stops), worst_pause_ms=max(stops, default=0),
-                pauses_ms=stops, limits=limits, checksum=want)
+                pauses_ms=stops, young_stages=young_stages(lines), limits=limits, checksum=want,
+                age=[{k: int(v) for k, v in entry.items()} for entry in age])
 
 
 def main():
@@ -107,11 +124,14 @@ def main():
     parser.add_argument("--cpu", type=int, default=min(os.sched_getaffinity(0)))
     parser.add_argument("--units", type=int, default=300)
     parser.add_argument("--vm", type=Path, default=ROOT / "out/sdk/bin/hl")
-    parser.add_argument("--baseline-vm", type=Path, help="another VM to run in young mode")
+    parser.add_argument("--baseline-vm", type=Path, help="another VM to compare")
+    parser.add_argument("--baseline-mode", choices=("young", "age-two"), help="policy for --baseline-vm (default young)")
     parser.add_argument("--verify", action="store_true", help="check young collections against full marks before timing")
     parser.add_argument("--compiler", type=Path, help="compiler bytecode, otherwise use the checkout's development tool")
     parser.add_argument("--json", type=Path, default=ROOT / "out/gc.json")
     args = parser.parse_args()
+    if args.baseline_mode and not args.baseline_vm:
+        parser.error("--baseline-mode requires --baseline-vm")
     if args.runs < 1 or args.units < 1 or args.cpu not in os.sched_getaffinity(0):
         parser.error("runs and units must be positive, cpu must be allowed")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("HL_GC_", "HAXEON_GC_"))}
@@ -120,9 +140,11 @@ def main():
     vm = args.vm.resolve()
     young = {"HL_GC_YOUNG": "1"}
     modes = {"default": (vm, {}), "young": (vm, young),
+             "age-two": (vm, dict(young, HL_GC_YOUNG_AGE="2")),
              "adaptive": (vm, dict(young, HL_GC_YOUNG_TARGET_PCT="10"))}
     if args.baseline_vm:
-        modes["previous-young"] = (args.baseline_vm.resolve(), young)
+        policy = args.baseline_mode or "young"
+        modes[f"previous-{policy}"] = (args.baseline_vm.resolve(), modes[policy][1])
     results = dict(system=platform.platform(), cpu=args.cpu, runs=args.runs, units=args.units, verify=args.verify,
                    compiler_sha256=digest(compiler), load_before=os.getloadavg()[0], cases={},
                    modes={k: dict(vm_sha256=digest(v), env=e) for k, (v, e) in modes.items()})
