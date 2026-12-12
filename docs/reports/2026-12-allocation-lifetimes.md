@@ -204,3 +204,50 @@ reused some objects, so the number of skipped input lists differs from
 the net allocation saving. Median elapsed time increased by 1.59 seconds.
 Runs ranged from 26.55 to 43.07 seconds under shared load. Timing and
 peak RSS need validation on an idle machine.
+
+## Should SSA simplification track dependencies?
+
+**Keep the shrinking list of surviving joins.** We traced the simplification
+loop at 833c4c1dd on the same frozen compiler sources. After pruning,
+11,846 functions had 185,080 joins to check. The first pass simplified
+87,664. The next four simplified 31,960, 4,294, 381 and 11. The sixth
+checked only 174 joins and found no changes.
+
+A join with two distinct inputs other than itself stays live until at
+least one of those values changes. We tried two ways to use that fact.
+
+* The dependency prototype registered the join against both resolved
+  inputs. A replacement marked dependent joins for another check. Each
+  pass still walked the surviving IDs in order, skipping clean joins.
+* The simpler prototype tracked the highest ID among such inputs seen
+  so far in a pass. If every replacement had a higher ID at the time
+  it happened, no previously checked join needed another pass.
+
+| Strategy | Join checks | Input reads |
+|---|---:|---:|
+| Shrinking list | 327,756 | 691,906 |
+| Two dependencies per live join | 228,678 | 490,030 |
+| Highest input ID | 298,118 | 631,845 |
+
+Replaying the trace showed that dependency tracking saved 99,078 checks
+but initialized 739,426 lookup slots and recorded 161,470 links. The
+table counts checks that inspect a join, excluding visits to clean IDs.
+
+We timed the three strategies inside the same compiler on CPU 3. For each
+function we ran 40 repetitions per strategy in table order, then 40 in
+reverse order. We summed wall times across functions and divided by 80.
+These estimates include restoring the active IDs and clearing their
+replacements before each repetition. The machine was shared and the two
+compiler invocations overlapped briefly.
+
+| Simplification time per self-build | Run 1 | Run 2 |
+|---|---:|---:|
+| Shrinking list | 6.69 ms | 6.21 ms |
+| Two dependencies per live join | 11.30 ms | 10.53 ms |
+| Highest input ID | 6.66 ms | 6.19 ms |
+
+Every batch matched the original resolved IDs. Both timed builds, the
+trace build and a separate dependency-only build emitted byte-identical
+compiler bytecode. Tracking dependencies cost about 69% more time in
+this loop. The simpler check saved at most 0.03 ms in these measurements,
+too little to justify extra state. Neither prototype was retained.
