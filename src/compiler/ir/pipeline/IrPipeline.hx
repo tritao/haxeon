@@ -720,28 +720,33 @@ class IrPipeline {
 	}
 
 	static function interfaceCalls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrInterfaceCalls(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder);
+		return new IrInterfaceCalls(IrProgramIndex.ofAssembly(assembly), !foreignObjects(context),
+			context.passScratch.bodyBuilder);
+
+	/**
+	 * Whether a dispatch entry may be handed another load's objects: only a live HashLink session can (a reload keeps those a host
+	 * retained). A Wasm patch keeps every live type's id (`WasmTypeIdPlan.compatibleWith`), and a build that is not live loads nothing
+	 * else, so its objects are always its own.
+	 */
+	static function foreignObjects(context:IrPipelineContext):Bool
+		return context.livePatching && context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
 
 	/** The dispatch entries the interface calls name, from the classes and the ids the `class-ids` stage gave them. */
 	static function interfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var classIds = context.classIds;
 		if (classIds == null)
 			throw new InternalError("Interface dispatch needs the class ids");
-		// Only a live HashLink session can be handed another load's objects (a reload keeps those a host retained). A Wasm patch keeps
-		// every live type's id (`WasmTypeIdPlan.compatibleWith`), and a build that is not live loads nothing else, so its objects are
-		// always its own.
 		var functions = assembly.functions,
-			foreignObjects = context.livePatching
-				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
-		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds, foreignObjects,
+			foreign = foreignObjects(context);
+		IrInterfaceDispatch.generate(functions, IrProgramIndex.ofAssembly(assembly), classIds, foreign,
 			!context.livePatching,
 			context.stageMemos, context.passScratch.bodyBuilder);
 		var natives = assembly.natives;
-		if (foreignObjects && natives != null
+		if (foreign && natives != null
 			&& !Lambda.exists(natives, native -> native.name == IrInterfaceDispatch.METHOD)
 			&& Lambda.exists(functions, fn -> IrInterfaceDispatch.isEntry(fn.name)))
 			natives.push(IrInterfaceDispatch.METHOD_NATIVE);
-		if (foreignObjects && natives != null && IrInterfaceDispatch.hasVariableEntry(functions))
+		if (foreign && natives != null && IrInterfaceDispatch.hasVariableEntry(functions))
 			for (native in [IrInterfaceDispatch.FIELD_NATIVE, IrInterfaceDispatch.SET_FIELD_NATIVE])
 				if (!Lambda.exists(natives, declared -> declared.name == native.name))
 					natives.push(native);

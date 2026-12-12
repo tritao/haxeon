@@ -243,6 +243,7 @@ class TestCatalog {
 		"InlinerResolvedEnumCallMain",
 		"NullaryEnumCacheMain",
 		"DispatchDefaultArgumentsMain",
+		"OverriddenDefaultArgumentsMain",
 		"NativeEnumProjectionMain",
 		"ValueInterfaceHelperReuseMain",
 		"NominalInterfaceTypeMain",

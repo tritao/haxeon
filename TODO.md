@@ -27,14 +27,6 @@ Longer-term direction is in `ROADMAP.md`.
   values on HashLink, wasm32 and wasm-gc. Left, once a port needs them: `resolveClass` and `resolveEnum` (E1009 today; the
   note takes Haxe's `-dce std` retention, decision 4), and `createInstance` and `createEmptyInstance` on a class held as a
   value (today only on a class named where they are called, with `createInstance`'s arguments an array literal).
-- **Overridden methods with value defaults box their explicit arguments on Wasm.** A method with a value
-  default (`x:Bool = false`) is called through its dispatch entry, which takes the argument as `Null<T>`, a box
-  on wasm32 and wasm-gc. `IrNullableScalarFlow` calls the unboxed specialization instead when every receiver of
-  the call's class runs one method, so only a method with an override still boxes. The general fix is a second
-  vtable slot per such method, holding each override's specialization (a presence flag and a value per default),
-  which a call with explicit arguments dispatches to; method values and reflection keep the boxed entry. Taken
-  when a hot path needs it: on 2026-11-29 the UI showcase's Wasm build had none left, once
-  `RenderNode.syncRevisions` took its flag as a required argument.
 - **A `Dynamic` cast straight to an array of structures fails at run time.**
   `var points:Array<{x:Int}> = dynamicValue;` throws "Array element type
   mismatch" when the array holds records of another anonymous type; Haxe
