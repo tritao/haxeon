@@ -11,8 +11,11 @@ import compiler.ir.passes.scalars.IrScalarWordBits;
 /** Nominal I32 storage is available only when the entire enum has no payload. */
 @:nullSafety(Strict)
 class IrEnumTagStorage {
-	/** What the names of the tag adapters start with (`adapterNames`). */
+	/** What the names of the tag adapters start with: reserved for them, so a call names its adapter by the enum alone. */
 	static inline final ADAPTER_PREFIX = "$enum-tag-";
+
+	static inline final BOX_PREFIX = ADAPTER_PREFIX + "box:";
+	static inline final UNBOX_PREFIX = ADAPTER_PREFIX + "unbox:";
 
 	public static function eligible(declaration:IrEnum):Bool {
 		for (constructor in declaration.cases)
@@ -21,36 +24,48 @@ class IrEnumTagStorage {
 		return true;
 	}
 
-	/** Assign opaque linkage while preserving adapters declared before new enum specializations appeared. */
+	/**
+	 * The adapter that boxes a tag of the enum `name` as its nominal enum. Named by the enum, not by its place among the eligible
+	 * ones, so one enum more renames no other adapter, and a producer calls it directly before it exists (`IrBodyTagEscapes` adds it).
+	 */
+	public static inline function boxName(name:String):String
+		return BOX_PREFIX + name;
+
+	/** The adapter that unboxes a `Dyn` to a tag of the enum `name` (`boxName`). */
+	public static inline function unboxName(name:String):String
+		return UNBOX_PREFIX + name;
+
+	/** The tag-stored enum whose adapter `name` is, or null when `name` names none. */
+	public static function adaptedBy(name:String):Null<String> {
+		if (!StringTools.startsWith(name, ADAPTER_PREFIX))
+			return null;
+		if (StringTools.startsWith(name, BOX_PREFIX))
+			return name.substr(BOX_PREFIX.length);
+		if (StringTools.startsWith(name, UNBOX_PREFIX))
+			return name.substr(UNBOX_PREFIX.length);
+		return null;
+	}
+
+	/**
+	 * The adapters' names of every eligible enum of `program`. A function that has one without being that adapter is an internal
+	 * error: the prefix is the adapters'.
+	 */
 	public static function adapterNames(program:IrProgram):Map<String, {box:String, unbox:String}> {
 		var names = [for (entry in program.enums) if (eligible(entry)) entry.name];
 		if (names.length == 0)
 			return [];
-		names.sort(Reflect.compare);
-		var occupied:Map<String, Bool> = [],
-			boxes:Map<String, String> = [],
-			unboxes:Map<String, String> = [];
-		for (fn in program.functions) {
-			// Every name `free` gives starts with the prefix, so only those can be taken (`adapterNamed`).
-			if (StringTools.startsWith(fn.name, ADAPTER_PREFIX))
-				occupied.set(fn.name, true);
-			switch fn.kind {
-				case EnumTagAdapter(EnumTag(type), true):
-					boxes.set(type, fn.name);
-				case EnumTagAdapter(EnumTag(type), false):
-					unboxes.set(type, fn.name);
-				default:
+		for (fn in program.functions)
+			if (StringTools.startsWith(fn.name, ADAPTER_PREFIX)) {
+				var adapted = adaptedBy(fn.name), box = StringTools.startsWith(fn.name, BOX_PREFIX);
+				switch fn.kind {
+					case EnumTagAdapter(EnumTag(type), boxes) if (type == adapted && boxes == box):
+					default:
+						throw new InternalError('Function "${fn.name}" has the name of an enum tag adapter but is not one');
+				}
 			}
-		}
 		var result:Map<String, {box:String, unbox:String}> = [];
-		for (name in names) {
-			var box = boxes.get(name), unbox = unboxes.get(name);
-			if (box == null)
-				box = free(occupied, ADAPTER_PREFIX + "box:" + name);
-			if (unbox == null)
-				unbox = free(occupied, ADAPTER_PREFIX + "unbox:" + name);
-			result.set(name, {box: box, unbox: unbox});
-		}
+		for (name in names)
+			result.set(name, {box: boxName(name), unbox: unboxName(name)});
 		return result;
 	}
 
@@ -61,19 +76,7 @@ class IrEnumTagStorage {
 			default: false;
 		};
 
-	/**
-	 * `base`, the adapter's name by its enum, unless a function has it; then the first free `base_N`. Named by the enum, not by its
-	 * place among the eligible ones, so one enum more renames no other adapter, and the code of their callers stays the same.
-	 */
-	static function free(occupied:Map<String, Bool>, base:String):String {
-		var name = base, suffix = 0;
-		while (occupied.exists(name))
-			name = base + "_" + suffix++;
-		occupied.set(name, true);
-		return name;
-	}
-
-	/** Request the checked boundary when a later helper introduces a tag escape. */
+	/** Adds the adapters of the tag-stored enum `name` that `program` lacks, for a helper that calls them. */
 	public static function request(program:IrProgram, name:String):{box:String, unbox:String} {
 		var symbols = adapterNames(program).get(name);
 		if (symbols == null)
@@ -81,15 +84,10 @@ class IrEnumTagStorage {
 		var box = symbols.box, unbox = symbols.unbox;
 		var foundBox = false, foundUnbox = false;
 		for (fn in program.functions)
-			switch fn.kind {
-				case EnumTagAdapter(EnumTag(actual), true) if (actual == name):
-					box = fn.name;
-					foundBox = true;
-				case EnumTagAdapter(EnumTag(actual), false) if (actual == name):
-					unbox = fn.name;
-					foundUnbox = true;
-				default:
-			}
+			if (fn.name == box)
+				foundBox = true;
+			else if (fn.name == unbox)
+				foundUnbox = true;
 		if (!foundBox || !foundUnbox) {
 			var declaration = Lambda.find(program.enums, entry -> entry.name == name);
 			if (declaration == null)

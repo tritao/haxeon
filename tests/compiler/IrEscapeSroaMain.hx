@@ -567,12 +567,29 @@ class IrEscapeSroaMain {
 		var fNegIdx = b.finish("arrNegIdx", I32, Ordinary);
 		expect(runPass(fNegIdx, false) == fNegIdx, "array with negative index must be preserved");
 
-		// e. Length > 8.
+		// e. The scalar budget counts distinct reads, independent of length.
 		b = new IrBuilder();
 		var bigArr = b.call("__array_alloc_i32", [b.constInt(9)], Array(I32));
 		b.returnValue(b.arraySize(bigArr));
 		var fBig = b.finish("arrBig", I32, Ordinary);
-		expect(runPass(fBig, false) == fBig, "array with length > 8 must be preserved");
+		var sizeOnly = runPass(fBig, false);
+		expect(IrRows.count(sizeOnly, IrOpcode.Call) == 0, "size-only array should be eliminated");
+		expect(new IrInterpreter(makeProgram([sizeOnly])).run("arrBig", []) == 9, "preserve logical length");
+
+		b = new IrBuilder();
+		var dense = b.call("__array_alloc_i32", [b.constInt(64)], Array(I32));
+		var sum = b.constInt(0);
+		for (i in 0...9)
+			sum = b.add(sum, b.arrayGet(dense, b.constInt(i), I32));
+		b.returnValue(sum);
+		var fDense = b.finish("arrDense", I32, Ordinary);
+		expect(runPass(fDense, false) == fDense, "nine distinct reads exceed the scalar budget");
+
+		b = new IrBuilder();
+		var huge = b.call("__array_alloc_i32", [b.constInt(0x7fffffff)], Array(I32));
+		b.returnValue(b.arraySize(huge));
+		var fHuge = b.finish("arrHuge", I32, Ordinary);
+		expect(runPass(fHuge, false) == fHuge, "oversized allocations must be preserved");
 
 		// f. Negative length.
 		b = new IrBuilder();
@@ -765,13 +782,40 @@ class IrEscapeSroaMain {
 		var fnBadOrder = oob.finish("arrPushBadOrder", I32, Ordinary);
 		expect(runPass(fnBadOrder, false) == fnBadOrder, "read before push OOB must be preserved");
 
-		// Counterexample: pushing past MAX_ARRAY_LEN (8) must be preserved!
+		// A push can create a high slot. Its value and the new length remain distinct.
 		var big = new IrBuilder();
 		var barr = big.call("__array_alloc_i32", [big.constInt(8)], Array(I32));
 		big.call("__array_push_i32", [barr, big.constInt(9)], I32);
-		big.returnValue(big.arraySize(barr));
+		big.returnValue(big.add(big.arraySize(barr), big.arrayGet(barr, big.constInt(8), I32)));
 		var fnPushOver8 = big.finish("arrPushOver8", I32, Ordinary);
-		expect(runPass(fnPushOver8, false) == fnPushOver8, "push exceeding max length must be preserved");
+		var pushed = runPass(fnPushOver8, false);
+		expect(IrRows.count(pushed, IrOpcode.Call) == 0, "push beyond eight elements should be eliminated");
+		expect(new IrInterpreter(makeProgram([pushed])).run("arrPushOver8", []) == 18, "high slot after push");
+	}
+
+	static function testSparseArray():Void {
+		var b = new IrBuilder(), cond = b.argument("cond", Bool);
+		var array = b.call("__array_alloc_i32", [b.constInt(64)], Array(I32));
+		b.arraySet(array, b.constInt(63), b.constInt(3));
+		b.arraySet(array, b.constInt(0), b.constInt(100));
+		var left = b.createBlock(), merge = b.createBlock();
+		b.branch(cond, left, merge);
+		b.select(left);
+		b.arraySet(array, b.constInt(15), b.constInt(7));
+		b.jump(merge);
+		b.select(merge);
+		var sum = b.add(b.arraySize(array), b.arrayGet(array, b.constInt(15), I32));
+		for (_ in 0...10)
+			sum = b.add(sum, b.arrayGet(array, b.constInt(63), I32));
+		b.returnValue(sum);
+		var result = runPass(b.finish("arrSparse", I32, Ordinary), false);
+		expect(IrRows.count(result, IrOpcode.Call) == 0, "repeated reads share one slot");
+		expect(IrRows.count(result, IrOpcode.Phi) == 1, "only the conditional write needs a phi");
+		var program = makeProgram([result]);
+		IrVerifier.verify(program);
+		var interp = new IrInterpreter(program);
+		expect(interp.run("arrSparse", [true]) == 101 && interp.run("arrSparse", [false]) == 94,
+			"sparse slots preserve the length, branch update and default zero");
 	}
 
 	static function testLocalObjectPhiScalarization():Void {
@@ -1297,6 +1341,7 @@ class IrEscapeSroaMain {
 		testEscapingCasesPreserved();
 		testReleaseBindingPruning();
 		testFixedSizeArraySroa();
+		testSparseArray();
 		testNullComparisonAndCastAliases();
 		testFixedCountArrayPush();
 		testLocalObjectPhiScalarization();

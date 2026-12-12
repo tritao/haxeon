@@ -1052,9 +1052,6 @@ class IrEnumPayloadEscapeRecord {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case IrOpcode.EnumTagBox | IrOpcode.EnumTagUnbox
-						| IrOpcode.InlineEnumBox | IrOpcode.InlineEnumUnbox:
-						record.escapeType(body.aux(row));
 					case IrOpcode.Call:
 						var sym = body.symbol(row), name = sym.name, count = body.operandCount(row);
 						var isStorage = IrInlineEnumPayloads.isOpaqueStorageSymbol(sym);

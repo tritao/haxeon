@@ -11,6 +11,8 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
+import compiler.ir.passes.enums.IrEnumTagStorage;
+import compiler.ir.passes.enums.IrInlineEnumEscapes;
 
 /**
  * Normalize calls before either Wasm representation is chosen, without modifying cached frontend IR.
@@ -212,16 +214,16 @@ class WasmDynamicCalls {
 				inlineEnums.set(declaration.inlineStorage, declaration.name);
 		function toDynamic(value:IrValue):IrValue
 			return switch value.type {
-				case EnumTag(name): b.intrinsic(EnumTagBox(EnumTag(name)), [value], Dyn);
+				case EnumTag(name): b.call(IrEnumTagStorage.boxName(name), [value], Dyn);
 				case Obj(storage) if (inlineEnums.exists(storage)):
-					b.intrinsic(InlineEnumBox(Enum(inlineEnums.get(storage))), [value], Dyn);
+					b.call(IrInlineEnumEscapes.boxName(inlineEnums.get(storage)), [value], Dyn);
 				default: b.toDyn(value);
 			};
 		function fromDynamic(value:IrValue, target:IrType):IrValue
 			return switch target {
-				case EnumTag(name): b.intrinsic(EnumTagUnbox(EnumTag(name)), [value], target);
+				case EnumTag(name): b.call(IrEnumTagStorage.unboxName(name), [value], target);
 				case Obj(storage) if (inlineEnums.exists(storage)):
-					b.intrinsic(InlineEnumUnbox(Enum(inlineEnums.get(storage))), [value], target);
+					b.call(IrInlineEnumEscapes.unboxName(inlineEnums.get(storage)), [value], target);
 				default: b.safeCast(value, target);
 			};
 		switch type {

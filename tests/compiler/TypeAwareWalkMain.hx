@@ -6,6 +6,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrTypeIds;
+import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 
 /** The type-aware reachability walk on small IR graphs (docs/design/REACHABILITY_WALK.md). */
 class TypeAwareWalkMain {
@@ -13,7 +14,6 @@ class TypeAwareWalkMain {
 		dynamicSite();
 		interfaceCall();
 		typedOperation();
-		inlineEnumOperations();
 		nativeCreatedClass();
 		declarationOnly();
 		Sys.println("PASS: type-aware walk: dynamic sites over created types, interface calls over created implementors, typed operations need a provider");
@@ -236,11 +236,11 @@ class TypeAwareWalkMain {
 			"every method of a created class is reached when asked");
 	}
 
-	/** A typed operation reaches the row of its subject, and a missing row is an error. */
+	/** A call to an enum Dynamic helper not made yet reaches the row of its subject, and a missing row is an error. */
 	static function typedOperation():Void {
 		var builder = new IrBuilder();
-		var value = builder.argument("tag", EnumTag("Color"));
-		builder.intrinsic(EnumTagBox(EnumTag("Color")), [value], Dyn);
+		var value = builder.argument("value", Enum("Color"));
+		builder.call(IrEnumDynamicDispatch.boxName(Enum("Color")), [value], Dyn);
 		builder.returnValue(builder.constVoid());
 		var main = builder.finish("main", Void, Ordinary);
 		var program = new IrProgram("main");
@@ -248,48 +248,25 @@ class TypeAwareWalkMain {
 		var bare = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
 		expect(bare.missingProviders.length == 1,
 			"a typed operation with no row is reported once, got " + bare.missingProviders.length);
-		expect(bare.demanded.exists(IrProviders.row(EnumTag("Color"), ProviderOperation.EnumTagBox)),
+		expect(bare.demanded.exists(IrProviders.row(Enum("Color"), ProviderOperation.BoxDynamic)),
 			"the demand is recorded");
-		expect(IrProviders.checkTypedOperations(program.functions) != null, "the check names the missing provider");
 		// The first walk, before the producers have run, only collects the demand.
 		expect(IrTypeAwareWalk.run(program, {functions: ["main"], types: []}).missingProviders.length == 0,
 			"without requireProviders a missing row is not an error");
-		program.functions.push(empty("$box_Color", EnumTagAdapter(EnumTag("Color"), true), [EnumTag("Color")], Dyn));
-		program.functions.push(empty("$other", EnumTagAdapter(EnumTag("Shade"), true), [EnumTag("Shade")], Dyn));
+		program.functions.push(empty("$view_Color", Provider(Enum("Color"), ProviderOperation.ViewDynamic),
+			[Array(Dyn)], Array(Dyn)));
+		expect(IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true).missingProviders.length == 1,
+			"the view helper does not answer a box");
+		program.functions.push(empty("$box_Color", Provider(Enum("Color"), ProviderOperation.BoxDynamic),
+			[Enum("Color")], Dyn));
+		program.functions.push(empty("$other", Provider(Enum("Shade"), ProviderOperation.BoxDynamic), [Enum("Shade")],
+			Dyn));
 		var served = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
 		expect(served.missingProviders.length == 0, "no problem when the row exists");
 		expect(served.reached.exists("$box_Color"), "the provider of the subject is reached");
+		expect(!served.reached.exists("$view_Color"), "the provider of another operation is not");
 		expect(!served.reached.exists("$other"), "the provider of another subject is not");
-		expect(IrProviders.checkTypedOperations(program.functions) == null, "the check passes with the row");
 		program.functions.push(empty("$helper", Ordinary));
 		expect(IrTypeAwareWalk.kindlessHelpers(program).join(",") == "$helper", "a $ function with no kind is listed");
-	}
-
-	/** The inline enum boundary operations name the box or the unbox helper of the enum, not both. */
-	static function inlineEnumOperations():Void {
-		var builder = new IrBuilder();
-		var payload = builder.argument("payload", I32);
-		builder.intrinsic(InlineEnumBox(Enum("Opt")), [payload], Dyn);
-		builder.returnValue(builder.constVoid());
-		var program = new IrProgram("main");
-		program.functions = [builder.finish("main", Void, Ordinary)];
-		var helper = function(name:String, detail:String):IrFunction {
-			return empty(name, Provider(Enum("Opt"),
-				compiler.core.Provides.ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, detail)), [I32],
-				Dyn);
-		};
-		var missing = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
-		expect(missing.missingProviders.length == 1, "an inline enum box with no helper is reported");
-		expect(IrProviders.checkTypedOperations(program.functions) != null,
-			"the check names the missing inline enum helper");
-		program.functions.push(helper("$unbox_Opt", "unbox"));
-		expect(IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true).missingProviders.length == 1,
-			"the unbox helper does not answer a box");
-		program.functions.push(helper("$box_Opt", "box"));
-		var served = IrTypeAwareWalk.run(program, {functions: ["main"], types: []}, null, true);
-		expect(served.missingProviders.length == 0 && served.reached.exists("$box_Opt"),
-			"the box helper answers the box");
-		expect(!served.reached.exists("$unbox_Opt"), "the unbox helper is not reached by a box");
-		expect(IrProviders.checkTypedOperations(program.functions) == null, "the check passes with the box helper");
 	}
 }

@@ -1,5 +1,6 @@
 package compiler.ir.gen;
 
+import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.ir.gen.IrSsaVariables.IrLocalTypes;
@@ -2612,13 +2613,12 @@ class IrBodyLowering {
 				else
 					gen.boxTyped(body.types[body.exprTypeAt(innerId)], lowerExpr(gen, body, innerId, builder,
 						localTypes), builder, localTypes);
+			// The helpers are named by the enum, which `IrEnumDynamicDispatch` reads back from the name and makes them for.
 			case KEnumDynamicBox:
-				builder.intrinsic(compiler.ir.model.Ir.IrIntrinsic
-					.EnumDynamicBox(gen.lowerType(body.types[body.exprArg1At(id)])),
+				builder.call(IrEnumDynamicDispatch.boxName(gen.lowerType(body.types[body.exprArg1At(id)])),
 					[lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)], Dyn);
 			case KEnumDynamicView:
-				builder.intrinsic(compiler.ir.model.Ir.IrIntrinsic
-					.EnumDynamicView(gen.lowerType(body.types[body.exprArg1At(id)])),
+				builder.call(IrEnumDynamicDispatch.viewName(gen.lowerType(body.types[body.exprArg1At(id)])),
 					[lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)], gen.lowerType(exprType));
 			case KLocal:
 				var local = body.locals[a0];

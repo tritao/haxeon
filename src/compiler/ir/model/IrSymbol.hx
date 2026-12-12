@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.enums.IrArrayRuntimeNatives;
+import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import sys.thread.Mutex;
 
 /**
@@ -36,6 +37,12 @@ final class IrSymbol {
 
 	/** Symbol is an array runtime helper that checks its array receiver (`IrReceiverCheck.readsArray`). */
 	public static inline final FLAG_READS_ARRAY = 64;
+
+	/** Symbol is the helper that boxes an enum as `Dynamic`, which names the enum (`IrEnumDynamicDispatch.boxName`). */
+	public static inline final FLAG_ENUM_DYNAMIC_BOX = 128;
+
+	/** Symbol is the helper that views an array of an enum as `Array<Dynamic>` (`IrEnumDynamicDispatch.viewName`). */
+	public static inline final FLAG_ENUM_DYNAMIC_VIEW = 256;
 
 	static inline final CHUNK_BITS = 12;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
@@ -85,6 +92,10 @@ final class IrSymbol {
 				return FLAG_RECEIVER_CHECK;
 			if (name == IrReferenceIdentity.NAME)
 				return FLAG_REFERENCE_IDENTITY;
+			if (StringTools.startsWith(name, IrEnumDynamicDispatch.BOX_PREFIX))
+				return FLAG_ENUM_DYNAMIC_BOX;
+			if (StringTools.startsWith(name, IrEnumDynamicDispatch.VIEW_PREFIX))
+				return FLAG_ENUM_DYNAMIC_VIEW;
 			return 0;
 		}
 		if (first != 95 || StringTools.fastCodeAt(name, 1) != 95)

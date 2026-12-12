@@ -380,8 +380,7 @@ block ids (phi inputs, try blocks, branch targets) and two int arrays (`StaticDa
   which make every walk skip tombstones and step across segments.
 - **Operands** change in place when their count stays or shrinks; a row that needs more (a phi gaining inputs) moves its
   run, and its int-pool run, to the end of the pools. Runs left behind are garbage until compaction.
-- **Opcodes.** One per instruction kind, one per `IrIntrinsic` operation (its type goes in `aux`), one per terminator
-  kind, terminators last, so a row is a terminator when its opcode is at least `Unreachable`.
+- **Opcodes.** One per instruction kind, one per terminator kind, terminators last, so a row is a terminator when its opcode is at least `Unreachable`.
 - **Terminators are rows**: the last row of a block, when its opcode is a terminator. Successor walks go through
   `successorCount` and `successor`, which read `aux`.
 - **The auxiliary column** holds what fits in an `Int`: a constant (`ConstInt`, `ConstBool`, sizes, a `Jump` target), a

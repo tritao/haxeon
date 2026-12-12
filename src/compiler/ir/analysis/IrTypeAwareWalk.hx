@@ -606,8 +606,14 @@ private class IrTypeAwareWalkState {
 		}
 		for (index in 0...summary.siteTypes.length)
 			site(summary.siteTypes[index], summary.siteMethods[index], summary.siteInterfaces[index]);
-		for (index in 0...summary.intrinsicTypes.length) {
-			var operation = summary.intrinsicOperations[index], type = summary.intrinsicTypes[index];
+		// A call of an enum's box or view helper before the helper exists is the typed operation that asks for it.
+		for (symbol in summary.calls) {
+			var requested = IrEnumDynamicDispatch.helperType(symbol);
+			if (requested == null || functions.exists(symbol.id))
+				continue;
+			var operation = symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX)
+				? ProviderOperation.BoxDynamic : ProviderOperation.ViewDynamic,
+				type = IrTypeIds.id(requested);
 			createId(type);
 			var served = providersOf(operation, type);
 			if (demand(operation, type) && served == null && requireProviders)
@@ -803,11 +809,6 @@ class IrWalkSummary {
 	public final siteMethods:Array<String> = [];
 	public final siteInterfaces:Array<Bool> = [];
 
-	/** The typed operations: the provider operation each asks for (`IrProviders.typedOpcodeOperation`), and the id of its type. */
-	public final intrinsicOperations:Array<ProviderOperation> = [];
-
-	public final intrinsicTypes:Array<Int> = [];
-
 	function new() {}
 
 	/** A summary to read functions into one after the other (`of`), for a walk that keeps none. */
@@ -839,8 +840,6 @@ class IrWalkSummary {
 		siteTypes.truncate(0);
 		siteMethods.truncate(0);
 		siteInterfaces.truncate(0);
-		intrinsicOperations.truncate(0);
-		intrinsicTypes.truncate(0);
 	}
 
 	/** Adds what `fn`'s rows give the walk. */
@@ -909,13 +908,6 @@ class IrWalkSummary {
 								site(name, body.symbol(row).name, true);
 							default:
 						}
-					case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
-						IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
-						var operation = IrProviders.typedOpcodeOperation(op);
-						if (operation != null) {
-							intrinsicOperations.push(operation);
-							intrinsicTypes.push(body.aux(row));
-						}
 					default:
 				}
 				row = body.nextRow(row);
@@ -969,11 +961,6 @@ class IrWalkSummary {
 			output.int(table.typeIndex(IrTypeIds.type(type)));
 		for (isInterface in summary.siteInterfaces)
 			output.int(isInterface ? 1 : 0);
-		output.int(summary.intrinsicTypes.length);
-		for (index in 0...summary.intrinsicTypes.length) {
-			output.text(summary.intrinsicOperations[index]);
-			output.int(table.typeIndex(IrTypeIds.type(summary.intrinsicTypes[index])));
-		}
 	}
 
 	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
@@ -997,10 +984,6 @@ class IrWalkSummary {
 			summary.types.push(IrTypeIds.id(table.typeAt(input.int())));
 		for (_ in 0...summary.siteTypes.length)
 			summary.siteInterfaces.push(input.int() != 0);
-		for (_ in 0...input.count()) {
-			summary.intrinsicOperations.push(cast input.text());
-			summary.intrinsicTypes.push(IrTypeIds.id(table.typeAt(input.int())));
-		}
 		return summary;
 	}
 
@@ -1014,14 +997,11 @@ class IrWalkSummary {
 			|| !sameSymbols(left.instanceClosures, right.instanceClosures)
 			|| !names(left.readGlobals, right.readGlobals)
 			|| !names(left.siteTypes, right.siteTypes) || !names(left.siteMethods, right.siteMethods)
-			|| left.siteInterfaces.length != right.siteInterfaces.length || !IrTypeIds.sameList(left.types, right.types)
-			|| !IrTypeIds.sameList(left.intrinsicTypes, right.intrinsicTypes))
+			|| left.siteInterfaces.length != right.siteInterfaces.length
+			|| !IrTypeIds.sameList(left.types, right.types))
 			return false;
 		for (index in 0...left.siteInterfaces.length)
 			if (left.siteInterfaces[index] != right.siteInterfaces[index])
-				return false;
-		for (index in 0...left.intrinsicOperations.length)
-			if (left.intrinsicOperations[index] != right.intrinsicOperations[index])
 				return false;
 		return true;
 	}

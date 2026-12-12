@@ -747,22 +747,6 @@ class IrBodyBuilder {
 		row(IrOpcode.EnumField, value(output), start, where);
 	}
 
-	public function intrinsic(output:IrValue, operation:IrIntrinsic, arguments:Array<IrValue>, where:IrPosition):Void {
-		operandList(arguments);
-		var opcode = switch operation {
-			case EnumDynamicBox(_): IrOpcode.EnumDynamicBox;
-			case EnumDynamicView(_): IrOpcode.EnumDynamicView;
-			case EnumTagBox(_): IrOpcode.EnumTagBox;
-			case EnumTagUnbox(_): IrOpcode.EnumTagUnbox;
-			case InlineEnumBox(_): IrOpcode.InlineEnumBox;
-			case InlineEnumUnbox(_): IrOpcode.InlineEnumUnbox;
-		}, type = switch operation {
-			case EnumDynamicBox(type), EnumDynamicView(type), EnumTagBox(type), EnumTagUnbox(type), InlineEnumBox(type),
-				InlineEnumUnbox(type): type;
-		};
-		row(opcode, value(output), typeId(type), where);
-	}
-
 	public function jump(target:Int, where:IrPosition):Void
 		row(IrOpcode.Jump, -1, target, where);
 

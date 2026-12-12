@@ -27,9 +27,9 @@ These are separate instruction producers, not additional reachability roots:
 
 | Producer | Erased boundary and operation to carry |
 | --- | --- |
-| `ConversionResolver` / `EnumDynamicBox` / `IrGenerator` | Scalar enum-to-Dynamic and alias-preserving array views carry the nominal enum in `EnumDynamicBox` / `EnumDynamicView`. `SafeCast` and type tests into a known enum carry the destination. |
-| `IrClosedEnumTagAbi` / `IrEnumTagLowering` | Tag storage crossing a Dynamic or logical ABI boundary requests `EnumTagBox` / `EnumTagUnbox` for its nominal type. |
-| `IrInlineEnumEscapes` | Inline payload storage crossing the boxed ABI requests `InlineEnumHelper(box/unbox)` for the nominal enum; box and unbox remain distinct typed instructions. |
+| `ConversionResolver` / `EnumDynamicBox` / `IrGenerator` | Scalar enum-to-Dynamic and alias-preserving array views call `$enum-dynamic-box:<T>` / `$enum-dynamic-view:<T>`, named by the nominal enum. `SafeCast` and type tests into a known enum carry the destination. |
+| `IrClosedEnumTagAbi` / `IrEnumTagLowering` | Tag storage crossing a Dynamic or logical ABI boundary calls the enum's tag adapters, `$enum-tag-box:<T>` / `$enum-tag-unbox:<T>`. |
+| `IrInlineEnumEscapes` | Inline payload storage crossing the boxed ABI requests `InlineEnumHelper(box/unbox)` for the nominal enum; box and unbox are distinct providers, called by their declared names. |
 | `IrScalarClosures` / `WasmScalarClosureEscapes` | Generated closure, cast and argument/result bridges must emit concrete box/unbox operations at each erased conversion they create. |
 | `WasmDynamicCalls` / `WasmLinearClosureAdapters` | Varargs, closure adaptation and casts emit tag operations today but still call inline helpers by generated name. Emit typed inline box/unbox as well; retain the logical enum rather than the storage object as subject. |
 | `WasmGcClosureAdapters` | Current module-emission adapters carry conversions in backend code. Convert adapters to IR as separately approved, then issue the same operations before the GC builder verifier. |

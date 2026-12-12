@@ -26,7 +26,7 @@ import compiler.ir.reuse.IrStageMemos;
 
 /**
  * Intra-procedural escape analysis and scalar replacement of aggregates (SRoA) for heap allocations (`NewObject`,
- * `MakeEnum`, and fixed-size `__array_alloc_*`). Runs after `IrInliner` so freshly allocated objects, enums, and small
+ * `MakeEnum`, and fixed-size `__array_alloc_*`). Runs after `IrInliner` so freshly allocated objects, enums, and
  * fixed-size arrays whose constructors, helpers, or pattern matches were inlined are promoted to SSA scalars and their
  * heap allocations eliminated.
  *
@@ -55,10 +55,10 @@ import compiler.ir.reuse.IrStageMemos;
  *   that flows into `Phi`s is replaced once its whole phi web is: connected phis (loops included) whose inputs are all
  *   such allocations or each other and whose uses only read the tag or payload or compare with `ConstNull` split into
  *   scalar tag and payload phis (`findEnumPhiWebs`).
- * - For fixed-size `__array_alloc_*` with constant length `0 <= len <= 8`, all uses must be `ArraySize`, `ArrayGet`,
+ * - For fixed-size `__array_alloc_*` with constant nonnegative length, all uses must be `ArraySize`, `ArrayGet`,
  *   or `ArraySet` (as receiver, never stored into itself or another container) at in-bounds constant integer indices
  *   `0 <= idx < len` (plus optional unused `$receiver:check` and `Equal(..., ConstNull)`). In a single block, fixed
- *   counts of `__array_push_*` (keeping total length `<= 8`) are also tracked linearly and scalarized. Single-block
+ *   counts of `__array_push_*` are tracked in order. Only distinct read indices need SSA slots (at most eight). Single-block
  *   and multi-block SSA (without handlers) are supported, with narrow integer and `F32` store normalization matching
  *   array element storage.
  * - A `NewObject` that flows into `Phi`s is replaced once its web is (`findObjectPhiWebs`): phis that are a non-null
@@ -74,7 +74,7 @@ import compiler.ir.reuse.IrStageMemos;
 class IrEscapeSroa extends IrFunctionPass {
 	public static inline final STAGE = "escape-sroa";
 
-	/** The longest fixed-size array (`__array_alloc_*` of a constant length) taken apart. */
+	/** Dense array budget, also used by the inliner before the read indices are known. */
 	public static inline final MAX_ARRAY_LEN = 8;
 
 	static inline final OBJECT_LAYOUT = 0;
@@ -472,6 +472,22 @@ class IrBodyEscapeSroa {
 
 	final fieldSymbols:Array<Int> = [];
 	final fieldRead:Array<Bool> = [];
+
+	// Keep allocation arithmetic within signed byte sizes even for eight-byte elements and growth headroom.
+	static inline final MAX_SAFE_LENGTH = 0x07ffffff;
+
+	// Rebuilt by verification immediately before each rewrite. Slot numbers are independent of array length.
+	final readIndices:Array<Int> = [];
+
+	function trackRead(index:Int):Bool {
+		if (readIndices.indexOf(index) >= 0)
+			return true;
+		if (readIndices.length >= IrEscapeSroa.MAX_ARRAY_LEN)
+			return false;
+		readIndices.push(index);
+		return true;
+	}
+
 	final currentVal:Array<Int> = [];
 	final zeros:Array<Int> = [];
 
@@ -689,8 +705,7 @@ class IrBodyEscapeSroa {
 						}
 					} else if (verifySurvivingArray(index, value, home, st)) {
 						if (st == STATE_SINGLE) {
-							replaceArraySingleBlock(value, home, allocation, candArrayLens[index],
-								candFinalArrayLens[index]);
+							replaceArraySingleBlock(value, home, allocation, candArrayLens[index]);
 							pruneBindingsFor(value, -1);
 							lastEliminatedArrays++;
 							roundChanged = true;
@@ -858,7 +873,7 @@ class IrBodyEscapeSroa {
 						switch body.valueType(arrVal) {
 							case Array(element) if (supportedFieldType(element, objects)):
 								var len = constIntValue(body, body.resolve(body.operand(row, 0)));
-								if (len >= 0 && len <= IrEscapeSroa.MAX_ARRAY_LEN) {
+								if (len >= 0 && len <= MAX_SAFE_LENGTH) {
 									var idx = candValues.length;
 									candValues.push(arrVal);
 									candBlocks.push(block);
@@ -2297,6 +2312,7 @@ class IrBodyEscapeSroa {
 			markUsedValues();
 			usedValuesReady = true;
 		}
+		readIndices.truncate(0);
 		var finalLen = candArrayLens[candIdx];
 		if (candHasArrayPush[candIdx]) {
 			var heldTypeId = body.typeId(IrTypeTools.valueType(element));
@@ -2306,7 +2322,7 @@ class IrBodyEscapeSroa {
 				var opcode = body.opcode(row);
 				if (opcode == IrOpcode.Call && isArrayPushSymbol(body.aux(row)) && body.operandCount(row) == 2
 					&& body.resolve(body.operand(row, 0)) == array) {
-					if (curLen >= IrEscapeSroa.MAX_ARRAY_LEN)
+					if (curLen >= MAX_SAFE_LENGTH)
 						return false;
 					if (body.valueTypeId(body.resolve(body.operand(row, 1))) != heldTypeId)
 						return false;
@@ -2314,6 +2330,8 @@ class IrBodyEscapeSroa {
 				} else if ((opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
 					&& body.resolve(body.operand(row, 0)) == array) {
 					if (!inBoundsConstIndex(body, row, curLen))
+						return false;
+					if (opcode == IrOpcode.ArrayGet && !trackRead(constIntValue(body, body.resolve(body.operand(row, 1)))))
 						return false;
 				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
 					&& body.resolve(body.operand(row, 0)) == array) {
@@ -2349,6 +2367,8 @@ class IrBodyEscapeSroa {
 					&& body.resolve(body.operand(row, 0)) == array) {
 					if (candHasArrayPush[candIdx] && (opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
 						&& !inBoundsConstIndex(body, row, finalLen))
+						return false;
+					if (opcode == IrOpcode.ArrayGet && !trackRead(constIntValue(body, body.resolve(body.operand(row, 1)))))
 						return false;
 					if (!blockChecked) {
 						if (graph == null || !graph.contains(id) || !graph.isReachable(id)
@@ -2793,24 +2813,14 @@ class IrBodyEscapeSroa {
 	}
 
 	/** Single-block fast path for fixed-size `__array_alloc_*` SRoA (with optional fixed-count pushes). */
-	function replaceArraySingleBlock(array:IrValueId, home:Int, allocation:Int, initLen:Int, finalLen:Int):Void {
+	function replaceArraySingleBlock(array:IrValueId, home:Int, allocation:Int, initLen:Int):Void {
 		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
 		var element = switch body.valueType(array) {
 			case Array(e): e;
 			default: throw new InternalError("Escape SRoA expected Array type for array candidate");
 		};
-		IrPassScratch.filledBools(fieldRead, finalLen, false);
-		var scan = body.nextRow(allocation);
-		while (scan >= 0) {
-			if (body.opcode(scan) == IrOpcode.ArrayGet && body.resolve(body.operand(scan, 0)) == array) {
-				var slot = constIntValue(body, body.resolve(body.operand(scan, 1)));
-				if (slot >= 0 && slot < finalLen)
-					fieldRead[slot] = true;
-			}
-			scan = body.nextRow(scan);
-		}
-		IrPassScratch.filledInts(currentVal, finalLen, -1);
-		IrPassScratch.filledInts(zeros, finalLen, -1);
+		IrPassScratch.filledInts(currentVal, readIndices.length, -1);
+		IrPassScratch.filledInts(zeros, readIndices.length, -1);
 		zeroBlock = home;
 		zeroAnchor = body.previousRow(allocation);
 		var arrayName = body.valueName(array),
@@ -2824,14 +2834,13 @@ class IrBodyEscapeSroa {
 		while (row >= 0) {
 			var next = body.nextRow(row), opcode = body.opcode(row);
 			if (opcode == IrOpcode.ArraySet && body.resolve(body.operand(row, 0)) == array) {
-				var slot = constIntValue(body, body.resolve(body.operand(row, 1)));
+				var slot = readIndices.indexOf(constIntValue(body, body.resolve(body.operand(row, 1))));
 				var value = body.resolve(body.operand(row, 2));
-				if (fieldRead[slot])
-					value = normalizeStoreType(home, row, value, element, null);
-				currentVal[slot] = value;
+				if (slot >= 0)
+					currentVal[slot] = normalizeStoreType(home, row, value, element, null);
 				body.removeRow(home, row);
 			} else if (opcode == IrOpcode.ArrayGet && body.resolve(body.operand(row, 0)) == array) {
-				var slot = constIntValue(body, body.resolve(body.operand(row, 1)));
+				var slot = readIndices.indexOf(constIntValue(body, body.resolve(body.operand(row, 1))));
 				var known = currentVal[slot];
 				body.alias(body.output(row),
 					IrValueId.of(known >= 0 ? known : zeroForElement(slot, element, arrayName, provenance)));
@@ -2845,12 +2854,11 @@ class IrBodyEscapeSroa {
 				body.removeRow(home, row);
 			} else if (opcode == IrOpcode.Call && isArrayPushSymbol(body.aux(row))
 				&& body.operandCount(row) == 2 && body.resolve(body.operand(row, 0)) == array) {
-				var slot = curLen;
+				var slot = readIndices.indexOf(curLen);
 				curLen++;
 				var value = body.resolve(body.operand(row, 1));
-				if (fieldRead[slot])
-					value = normalizeStoreType(home, row, value, element, null);
-				currentVal[slot] = value;
+				if (slot >= 0)
+					currentVal[slot] = normalizeStoreType(home, row, value, element, null);
 				var out = body.output(row);
 				if (out.exists()) {
 					if (sizeVal < 0 || sizeValLen != curLen) {
@@ -2875,7 +2883,7 @@ class IrBodyEscapeSroa {
 	}
 
 	/** Multi-block SSA construction for fixed-size `__array_alloc_*` SRoA (with optional home-block pushes). */
-	function replaceArrayMultiBlock(array:IrValueId, home:Int, allocation:Int, initLen:Int, len:Int):Bool {
+	function replaceArrayMultiBlock(array:IrValueId, home:Int, allocation:Int, initLen:Int, finalLen:Int):Bool {
 		var body = requireBody(),
 			graph = prepareGraph(),
 			homeId = body.blockId(home),
@@ -2884,17 +2892,17 @@ class IrBodyEscapeSroa {
 			case Array(e): e;
 			default: return false;
 		};
-		IrPassScratch.filledBools(fieldRead, len, false);
+		var len = readIndices.length;
 		writerFields.truncate(0);
 		writerBlocks.truncate(0);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), id = body.blockId(block);
 			while (row >= 0) {
 				var opcode = body.opcode(row);
-				if ((opcode == IrOpcode.ArraySet || opcode == IrOpcode.ArrayGet)
+				if (opcode == IrOpcode.ArraySet
 					&& body.resolve(body.operand(row, 0)) == array) {
-					var slot = constIntValue(body, body.resolve(body.operand(row, 1)));
-					if (opcode == IrOpcode.ArraySet) {
+					var slot = readIndices.indexOf(constIntValue(body, body.resolve(body.operand(row, 1))));
+					if (slot >= 0) {
 						var known = false;
 						for (index in 0...writerFields.length)
 							if (writerFields[index] == slot && writerBlocks[index] == id) {
@@ -2905,8 +2913,6 @@ class IrBodyEscapeSroa {
 							writerFields.push(slot);
 							writerBlocks.push(id);
 						}
-					} else {
-						fieldRead[slot] = true;
 					}
 				}
 				row = body.nextRow(row);
@@ -2917,8 +2923,6 @@ class IrBodyEscapeSroa {
 		phiValues.truncate(0);
 		phiInputs.truncate(0);
 		for (slot in 0...len) {
-			if (!fieldRead[slot])
-				continue;
 			var slotKey = Std.string(slot);
 			stamp++;
 			var definedStamp = stamp;
@@ -2991,7 +2995,7 @@ class IrBodyEscapeSroa {
 			if (phis != null)
 				for (_ => phi in phis)
 					state[base + phiFields[phi]] = phiValues[phi];
-			var row = body.firstRow(block), curLen = len;
+			var row = body.firstRow(block), curLen = finalLen;
 			if (id == homeId) {
 				curLen = initLen;
 				row = body.nextRow(allocation);
@@ -3001,12 +3005,11 @@ class IrBodyEscapeSroa {
 				var next = body.nextRow(row), opcode = body.opcode(row);
 				if ((opcode == IrOpcode.ArraySet || opcode == IrOpcode.ArrayGet)
 					&& body.resolve(body.operand(row, 0)) == array) {
-					var slot = constIntValue(body, body.resolve(body.operand(row, 1)));
+					var slot = readIndices.indexOf(constIntValue(body, body.resolve(body.operand(row, 1))));
 					if (opcode == IrOpcode.ArraySet) {
 						var value = body.resolve(body.operand(row, 2));
-						if (fieldRead[slot])
-							value = normalizeStoreType(block, row, value, element, null);
-						state[base + slot] = value;
+						if (slot >= 0)
+							state[base + slot] = normalizeStoreType(block, row, value, element, null);
 					} else {
 						var known = state[base + slot];
 						body.alias(body.output(row),
@@ -3022,12 +3025,11 @@ class IrBodyEscapeSroa {
 					body.removeRow(block, row);
 				} else if (id == homeId && opcode == IrOpcode.Call && isArrayPushSymbol(body.aux(row))
 					&& body.operandCount(row) == 2 && body.resolve(body.operand(row, 0)) == array) {
-					var slot = curLen;
+					var slot = readIndices.indexOf(curLen);
 					curLen++;
 					var value = body.resolve(body.operand(row, 1));
-					if (fieldRead[slot])
-						value = normalizeStoreType(block, row, value, element, null);
-					state[base + slot] = value;
+					if (slot >= 0)
+						state[base + slot] = normalizeStoreType(block, row, value, element, null);
 					var out = body.output(row);
 					if (out.exists()) {
 						if (sizeVal < 0 || sizeValLen != curLen) {

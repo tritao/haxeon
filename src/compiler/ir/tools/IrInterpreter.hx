@@ -307,25 +307,6 @@ class IrInterpreter {
 				cursor.values.values[cursor.position++];
 			case IrOpcode.Call:
 				executeCall(body, row, body.symbol(row).name, outType, values);
-			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView if (body.operandCount(row) == 1):
-				input(0);
-			case IrOpcode.EnumTagBox if (body.operandCount(row) == 1 && body.typeOperand(row).match(EnumTag(_))):
-				var name = switch body.typeOperand(row) {
-					case EnumTag(name): name;
-					default: "";
-				}, tag:Int = input(0), declaration = Lambda.find(program.enums, entry -> entry.name == name);
-				if (tag == 0) null;
-				else if (declaration == null || tag < 0 || tag > declaration.cases.length) throw "Invalid enum tag";
-				else new InterpEnum(name, tag - 1, []);
-			case IrOpcode.EnumTagUnbox if (body.operandCount(row) == 1 && body.typeOperand(row).match(EnumTag(_))):
-				var name = switch body.typeOperand(row) {
-					case EnumTag(name): name;
-					default: "";
-				}, actual = input(0);
-				if (actual == null) 0;
-				else if (!(actual is InterpEnum)
-					|| cast(actual, InterpEnum).type != name) throw 'Invalid cast to $name';
-				else cast(actual, InterpEnum).constructor + 1;
 			case IrOpcode.CNativeCall:
 				throw 'IR interpreter cannot execute ordinary C native "${body.symbol(row).name}" without a host binding';
 			case IrOpcode.StaticClosure:

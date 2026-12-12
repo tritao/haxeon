@@ -9,6 +9,8 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrTypeTools;
+import compiler.ir.passes.enums.IrEnumTagStorage;
+import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 
@@ -82,8 +84,8 @@ class IrValueArrayBridge {
 			}
 			var loaded = readValue(read, readArray, readIndex, storage, []);
 			read.returnValue(switch valueType(element) {
-				case EnumTag(name): read.intrinsic(EnumTagBox(EnumTag(name)), [loaded], Dyn);
-				case Enum(name): read.intrinsic(InlineEnumBox(Enum(name)), [loaded], Dyn);
+				case EnumTag(name): read.call(IrEnumTagStorage.boxName(name), [loaded], Dyn);
+				case Enum(name): read.call(IrInlineEnumEscapes.boxName(name), [loaded], Dyn);
 				default: read.toDyn(loaded);
 			});
 			provider(readName(), read, Dyn);
@@ -99,8 +101,8 @@ class IrValueArrayBridge {
 				return provider(writeName(), write, Void);
 			}
 			var converted = switch valueType(element) {
-				case EnumTag(name): write.intrinsic(EnumTagUnbox(EnumTag(name)), [input], storage);
-				case Enum(name): write.intrinsic(InlineEnumUnbox(Enum(name)), [input], storage);
+				case EnumTag(name): write.call(IrEnumTagStorage.unboxName(name), [input], storage);
+				case Enum(name): write.call(IrInlineEnumEscapes.unboxName(name), [input], storage);
 				default: write.safeCast(input, element);
 			};
 			var leaves = snapshot(write, converted, storage, []),

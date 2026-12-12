@@ -13,8 +13,21 @@ import compiler.ir.verify.IrVerifier;
 /** Materialize the nominal boxed enum only at a genuine Dynamic/reflection/native boundary. */
 @:nullSafety(Strict)
 class IrInlineEnumEscapes {
-	public static function boxName(name:String):String return IrInlineEnumCaseAccess.HELPER_PREFIX + "box:" + name;
-	public static function unboxName(name:String):String return IrInlineEnumCaseAccess.HELPER_PREFIX + "unbox:" + name;
+	/** The provider that boxes the inline storage of the enum `name` as its nominal enum, which a boundary calls directly. */
+	public static function boxName(name:String):String
+		return BOX_PREFIX + name;
+
+	/** The provider that unboxes a `Dyn` holding the enum `name` to its inline storage. */
+	public static function unboxName(name:String):String
+		return UNBOX_PREFIX + name;
+
+	/** The enum whose box or unbox provider `name` is, or null when it names neither. */
+	public static function converted(name:String):Null<String>
+		return StringTools.startsWith(name, BOX_PREFIX) ? name.substr(BOX_PREFIX.length) : StringTools.startsWith(name,
+			UNBOX_PREFIX) ? name.substr(UNBOX_PREFIX.length) : null;
+
+	static inline final BOX_PREFIX = IrInlineEnumCaseAccess.HELPER_PREFIX + "box:";
+	static inline final UNBOX_PREFIX = IrInlineEnumCaseAccess.HELPER_PREFIX + "unbox:";
 
 	/**
 	 * The box and unbox adapters of each enum `enums` store inline, by name; each made through `derive` when given (a session's

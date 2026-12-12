@@ -3213,9 +3213,6 @@ class HlLower {
 				else
 					lowerComparison(output, left, right, operation, leftNull, rightNull, registers, registerTypes,
 						instructions);
-			case IrOpcode.EnumDynamicBox, IrOpcode.EnumDynamicView, IrOpcode.EnumTagBox, IrOpcode.EnumTagUnbox,
-				IrOpcode.InlineEnumBox, IrOpcode.InlineEnumUnbox:
-				throw new InternalError("Unlowered IR intrinsic reached HashLink");
 			case IrOpcode.Call:
 				lowerCall(row, output, block, fusedCondition, registers, registerTypes, instructions, uses, nonNull,
 					firstBinding);

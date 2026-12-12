@@ -7,6 +7,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.verify.IrVerifier;
 
@@ -112,71 +113,6 @@ class AuditVerifierMain {
 		throw 'Selective verifier accepted malformed IR: $expected';
 	}
 
-	static function verifyInlineEnumIntrinsics():Void {
-		var first:IrEnum = {name: "InlineFirst", cases: [{name: "Value", params: [I32]}]},
-			second:IrEnum = {name: "InlineSecond", cases: [{name: "Value", params: [I32]}]},
-			planner = new compiler.ir.passes.enums.IrInlineEnumLayout([first, second], [], 64, HashLink),
-			firstShape = planner.shape(first.name),
-			secondShape = planner.shape(second.name);
-		if (firstShape == null || secondShape == null)
-			throw "Expected inline enum fixtures";
-		var program = new IrProgram("main");
-		program.objects = planner.generatedObjects();
-		program.enums = [
-			{name: first.name, cases: first.cases, inlineStorage: firstShape.valueObject.name},
-			{name: second.name, cases: second.cases, inlineStorage: secondShape.valueObject.name}
-		];
-		var box = new IrBuilder(),
-			storage = box.argument("storage", Obj(firstShape.valueObject.name));
-		box.returnValue(box.intrinsic(InlineEnumBox(Enum(first.name)), [storage], Dyn));
-		var unbox = new IrBuilder(),
-			dynamicValue = unbox.argument("value", Dyn);
-		unbox.returnValue(unbox.intrinsic(InlineEnumUnbox(Enum(first.name)), [dynamicValue],
-			Obj(firstShape.valueObject.name)));
-		program.functions = [
-			box.finish("main", Dyn, Ordinary),
-			unbox.finish("unbox", Obj(firstShape.valueObject.name), Ordinary)
-		];
-		IrVerifier.verify(program);
-		var bytes = compiler.ir.codec.CanonicalIrCodec.encode(program);
-		var restored = compiler.ir.codec.CanonicalIrCodec.decode(bytes);
-		if (compiler.ir.codec.CanonicalIrCodec.encode(restored).compare(bytes) != 0)
-			throw "Inline enum intrinsics did not round-trip";
-		for (index in 0...program.functions.length)
-			if (!compiler.ir.codec.IrFunctionStateEquality.same(program.functions[index], restored.functions[index]))
-				throw "Inline enum intrinsic function state changed in the codec";
-		var badBox = new IrBuilder(),
-			wrongStorage = badBox.argument("storage", Obj(secondShape.valueObject.name));
-		badBox.returnValue(badBox.intrinsic(InlineEnumBox(Enum(first.name)), [wrongStorage], Dyn));
-		program.functions = [badBox.finish("main", Dyn, Ordinary)];
-		rejected(program, "Invalid IR inline enum box signature");
-		var badUnbox = new IrBuilder(),
-			input = badUnbox.argument("value", Dyn);
-		badUnbox.returnValue(badUnbox.intrinsic(InlineEnumUnbox(Enum(first.name)), [input],
-			Obj(secondShape.valueObject.name)));
-		program.functions = [
-			badUnbox.finish("main", Obj(secondShape.valueObject.name), Ordinary)
-		];
-		rejected(program, "Invalid IR inline enum unbox signature");
-		var badType = new IrBuilder(),
-			badInput = badType.argument("storage", Obj(firstShape.valueObject.name));
-		badType.returnValue(badType.intrinsic(InlineEnumBox(I32), [badInput], Dyn));
-		program.functions = [badType.finish("main", Dyn, Ordinary)];
-		rejected(program, "IR inline enum intrinsic requires a nominal enum type");
-		var missingStorage = new IrBuilder(),
-			missingInput = missingStorage.argument("storage", Obj(firstShape.valueObject.name));
-		missingStorage.returnValue(missingStorage.intrinsic(InlineEnumBox(Enum("NoStorage")), [missingInput], Dyn));
-		program.enums.push({name: "NoStorage", cases: [{name: "Value", params: [I32]}]});
-		program.functions = [
-			missingStorage.finish("main", Dyn, Ordinary)
-		];
-		rejected(program, "IR inline enum intrinsic requires declared inline storage");
-		var wrongArity = new IrBuilder();
-		wrongArity.returnValue(wrongArity.intrinsic(InlineEnumBox(Enum(first.name)), [], Dyn));
-		program.functions = [wrongArity.finish("main", Dyn, Ordinary)];
-		rejected(program, "IR enum Dynamic intrinsic requires one argument");
-	}
-
 	static function verifyValueConstructionShape():Void {
 		var value:IrObject = {
 			name: "ShapeValue",
@@ -264,18 +200,14 @@ class AuditVerifierMain {
 	static function main():Void {
 		verifyStaleDebugBindings();
 		verifyValueConstructionShape();
-		verifyInlineEnumIntrinsics();
 		verifyLaneArrayInvariant();
-		var intrinsicBuilder = new IrBuilder(),
-			invalidInput = intrinsicBuilder.argument("value", I32);
-		intrinsicBuilder.returnValue(intrinsicBuilder.intrinsic(EnumDynamicBox(Enum("Example")), [invalidInput], Dyn));
-		var intrinsicProgram = new IrProgram("main");
-		var intrinsicMain = intrinsicBuilder.finish("main", Dyn, Ordinary);
-		intrinsicProgram.functions.push(intrinsicMain);
-		rejected(intrinsicProgram, "Invalid IR enum Dynamic box signature");
+		var boxBuilder = new IrBuilder(),
+			invalidInput = boxBuilder.argument("value", I32);
+		boxBuilder.returnValue(boxBuilder.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [invalidInput], Dyn));
+		var boxMain = boxBuilder.finish("main", Dyn, Ordinary);
 		var dispatchRejected = false;
 		try
-			compiler.ir.passes.enums.IrEnumDynamicDispatch.rewrite(intrinsicProgram.functions)
+			IrEnumDynamicDispatch.rewrite([boxMain])
 		catch (error:InternalError) {
 			if (error.message.indexOf("Invalid enum Dynamic box signature") < 0)
 				throw error;
@@ -285,37 +217,25 @@ class AuditVerifierMain {
 			throw "Enum Dynamic dispatch accepted an invalid typed box";
 		var validBox = new IrBuilder(),
 			enumInput = validBox.argument("value", Enum("Example"));
-		validBox.returnValue(validBox.intrinsic(EnumDynamicBox(Enum("Example")), [enumInput], Dyn));
+		validBox.returnValue(validBox.call(IrEnumDynamicDispatch.boxName(Enum("Example")), [enumInput], Dyn));
 		var reserved = new IrBuilder();
 		reserved.returnValue(reserved.constVoid());
-		var collision = new IrProgram("main");
-		collision.enums = [{name: "Example", cases: [{name: "Only", params: []}]}];
-		collision.functions = compiler.ir.passes.enums.IrEnumDynamicDispatch.rewrite([
-			validBox.finish("main", Dyn, Ordinary),
-			reserved.finish(compiler.ir.passes.enums.IrEnumDynamicDispatch.boxName(Enum("Example")), Void, Ordinary)
-		]);
-		IrVerifier.verify(collision);
-		var invalidAdapter = new IrProgram("main");
-		invalidAdapter.functions.push(intrinsicMain.copyAs("main", EnumTagAdapter(EnumTag("Example"), true), Dyn));
-		rejected(invalidAdapter, "Invalid enum tag adapter signature");
-		var invalidTagBuilder = new IrBuilder(),
-			invalidTagInput = invalidTagBuilder.argument("value", I32);
-		invalidTagBuilder.returnValue(invalidTagBuilder.intrinsic(EnumTagBox(EnumTag("Example")), [invalidTagInput],
-			Dyn));
-		var invalidTag = new IrProgram("main");
-		invalidTag.enums = [{name: "Example", cases: [{name: "Only", params: []}]}];
-		invalidTag.functions.push(invalidTagBuilder.finish("main", Dyn, Ordinary));
-		rejected(invalidTag, "Invalid IR enum tag box signature");
-		var tagLoweringRejected = false;
+		var collisionRejected = false;
 		try
-			compiler.ir.passes.enums.IrEnumTagLowering.escapes(invalidTag)
+			IrEnumDynamicDispatch.rewrite([
+				validBox.finish("main", Dyn, Ordinary),
+				reserved.finish(IrEnumDynamicDispatch.boxName(Enum("Example")), Void, Ordinary)
+			])
 		catch (error:InternalError) {
-			if (error.message.indexOf("Invalid enum tag box signature") < 0)
+			if (error.message.indexOf("has the name of the enum Dynamic helper") < 0)
 				throw error;
-			tagLoweringRejected = true;
+			collisionRejected = true;
 		}
-		if (!tagLoweringRejected)
-			throw "Enum tag lowering accepted an invalid typed box";
+		if (!collisionRejected)
+			throw "Enum Dynamic dispatch renamed around a function with its helper's name";
+		var invalidAdapter = new IrProgram("main");
+		invalidAdapter.functions.push(boxMain.copyAs("main", EnumTagAdapter(EnumTag("Example"), true), Dyn));
+		rejected(invalidAdapter, "Invalid enum tag adapter signature");
 		var areaBuilder = new IrBuilder(),
 			area = areaBuilder.call(IrHlFrameStorage.RESULT_AREA, [areaBuilder.constInt(IrHlFrameStorage.SLOT_BYTES)],
 				IrHlFrameStorage.AREA);

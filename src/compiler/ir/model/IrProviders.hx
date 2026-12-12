@@ -2,7 +2,6 @@ package compiler.ir.model;
 
 import compiler.core.Provides;
 import compiler.core.Provides.ProviderOperation;
-import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.passes.scalars.IrScalarArguments;
@@ -59,65 +58,6 @@ class IrProviders {
 			name = current.name;
 			kind = current.kind;
 		}
-	}
-
-	/**
-	 * The provider operation a typed instruction asks for, and the type it asks it of: the walk reaches the row `(subject, operation)`,
-	 * and `checkTypedOperations` requires it to exist. Null for an intrinsic that needs no helper.
-	 */
-	public static function typedOperation(operation:IrIntrinsic):Null<{subject:IrType, operation:ProviderOperation}>
-		return switch operation {
-			case EnumDynamicBox(type): {subject: type, operation: ProviderOperation.BoxDynamic};
-			case EnumDynamicView(type): {subject: type, operation: ProviderOperation.ViewDynamic};
-			case EnumTagBox(type): {subject: type, operation: ProviderOperation.EnumTagBox};
-			case EnumTagUnbox(type): {subject: type, operation: ProviderOperation.EnumTagUnbox};
-			case InlineEnumBox(type): {subject: type, operation: INLINE_ENUM_BOX};
-			case InlineEnumUnbox(type): {subject: type, operation: INLINE_ENUM_UNBOX};
-		};
-
-	/**
-	 * `typedOperation` of a row by its opcode: the operation an instruction of `opcode` asks of its type operand, or null for an
-	 * opcode that asks none. For a reader that holds the operand as its type id (`IrBody.aux`) and builds no `IrIntrinsic`.
-	 */
-	public static function typedOpcodeOperation(opcode:Int):Null<ProviderOperation>
-		return switch opcode {
-			case IrOpcode.EnumDynamicBox: ProviderOperation.BoxDynamic;
-			case IrOpcode.EnumDynamicView: ProviderOperation.ViewDynamic;
-			case IrOpcode.EnumTagBox: ProviderOperation.EnumTagBox;
-			case IrOpcode.EnumTagUnbox: ProviderOperation.EnumTagUnbox;
-			case IrOpcode.InlineEnumBox: INLINE_ENUM_BOX;
-			case IrOpcode.InlineEnumUnbox: INLINE_ENUM_UNBOX;
-			default: null;
-		};
-
-	static final INLINE_ENUM_BOX = ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "box");
-	static final INLINE_ENUM_UNBOX = ProviderOperations.detailed(ProviderOperation.InlineEnumHelper, "unbox");
-
-	/**
-	 * `--check-reuse`, once the producers of the typed operations have run: every typed operation in `functions` has a provider row.
-	 * Returns the first problem found (function, operation, type), or null.
-	 */
-	public static function checkTypedOperations(functions:Array<IrFunction>):Null<String> {
-		var served:Map<String, Bool> = [];
-		for (fn in functions)
-			switch fn.provides {
-				case Serves(type, operation):
-					served.set(row(type, operation), true);
-					served.set(row(type, base(operation)), true);
-				case None:
-			}
-		for (fn in functions) {
-			var body = fn.encodedBody();
-			for (at in body.rows()) {
-				var operation = body.intrinsic(at);
-				if (operation == null)
-					continue;
-				var typed = typedOperation(operation);
-				if (typed != null && !served.exists(row(typed.subject, typed.operation)))
-					return '"${fn.name}" asks for ${typed.operation} of ${TypeKey.of(typed.subject).toString()}, which no function provides';
-			}
-		}
-		return null;
 	}
 
 	/** (type key, operation) to function name, for every helper in `functions`. */

@@ -1,4 +1,3 @@
-import compiler.ir.model.Ir.IrIntrinsic;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
@@ -33,13 +32,10 @@ class IrRows {
 	public static function calls(fn:IrFunction, callee:String):Bool
 		return has(fn, IrOpcode.Call, (body, row) -> body.symbol(row).name == callee);
 
-	/** The rows of `fn` that are the intrinsic `operation`, its types included. */
-	public static function intrinsicRows(fn:IrFunction, operation:IrIntrinsic):Array<Int> {
+	/** The rows of `fn` that call the function or native `callee` directly. */
+	public static function callRows(fn:IrFunction, callee:String):Array<Int> {
 		var body = fn.encodedBody();
-		return [for (row in body.rows()) {
-			var found = body.intrinsic(row);
-			if (found != null && Type.enumEq(found, operation)) row;
-		}];
+		return [for (row in body.rows()) if (body.opcode(row) == IrOpcode.Call && body.symbol(row).name == callee) row];
 	}
 
 	/** The rows of the block at `index` of `fn`, its terminator left out. */

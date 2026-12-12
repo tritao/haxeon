@@ -39,7 +39,7 @@ typedef IrBodyBlock = haxe.io.Bytes;
  * it changes a copy (`thaw`). One no cache holds is owned by the stage that has it, which edits it in place (`forEditing`).
  *
  * The auxiliary field by opcode: a constant (`ConstInt`, `ConstBool` 0 or 1, `MemoryStore` size, `MemoryLoad` and
- * `SpanGet` size << 1 | signed, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArrayGet` and `ArraySet` flags: `OWN_STORAGE`, `SHARED_REFERENCE_STORAGE`, `IrBoundsCheckElimination.UNCHECKED_AUX`); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`, the intrinsics);
+ * `SpanGet` size << 1 | signed, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArrayGet` and `ArraySet` flags: `OWN_STORAGE`, `SHARED_REFERENCE_STORAGE`, `IrBoundsCheckElimination.UNCHECKED_AUX`); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`);
  * a symbol id (`Call`, `StaticClosure`, `InstanceClosure`, `CNativeCall`, `GlobalGet`, `GlobalSet`, `NewObject`, `FieldGet`,
  * `FieldSet`, `StructureGet`, `StructureSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the
  * int pool: `Phi` one predecessor block per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`
@@ -1039,21 +1039,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			default: aux(row);
 		});
 
-	/** The type a `TypeValue` row or an intrinsic names. */
+	/** The type a `TypeValue` row names. */
 	public inline function typeOperand(row:Int):IrType
 		return IrTypeIds.type(aux(row));
-
-	/** The operation of an intrinsic row, or null for another row. */
-	public function intrinsic(row:Int):Null<IrIntrinsic>
-		return switch opcode(row) {
-			case IrOpcode.EnumDynamicBox: EnumDynamicBox(typeOperand(row));
-			case IrOpcode.EnumDynamicView: EnumDynamicView(typeOperand(row));
-			case IrOpcode.EnumTagBox: EnumTagBox(typeOperand(row));
-			case IrOpcode.EnumTagUnbox: EnumTagUnbox(typeOperand(row));
-			case IrOpcode.InlineEnumBox: InlineEnumBox(typeOperand(row));
-			case IrOpcode.InlineEnumUnbox: InlineEnumUnbox(typeOperand(row));
-			default: null;
-		};
 
 	/** How many blocks a terminator row can go to. */
 	public function successorCount(row:Int):Int
