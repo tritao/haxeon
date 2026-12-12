@@ -1,5 +1,6 @@
 package compiler.ir.pipeline;
 
+import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.gen.IrGenerator;
@@ -18,6 +19,7 @@ import compiler.types.TypedAst.TypedStatement;
  * Synthesizes compiler-generated IR functions for static initialization (`__init`), live field
  * migration (`__liveinit`), and anonymous structure printing (`__string`).
  */
+@:nullSafety(Strict)
 class IrProgramInitializers {
 	/** Where the generated `__string` methods are: one file for all, as the table of files keeps every file a span names. */
 	static final generatedSpan = new SourceSpan(new SourceFile("<generated>", ""), 0, 0);
@@ -51,13 +53,20 @@ class IrProgramInitializers {
 		// The functions made from typed fields, whose generation memos the whole reads (`StaticInitializationKept.keepBoot`).
 		var madeFunctions:Array<IrFunction> = [];
 		function made(key:String, from:Array<compiler.types.TypedAst.TypedField>, make:() -> IrFunction):IrFunction {
-			var fn = generated == null ? make() : generated(key, from, make);
+			var generate = generated;
+			var fn = generate == null ? make() : generate(key, from, make);
 			madeFunctions.push(fn);
 			return fn;
 		}
+		// Made only when a function is made again: a field restored without its initializer (`hasStoredInitializer`) keeps the
+		// function made from it (`generated`).
 		function assign(classDecl:compiler.types.TypedAst.TypedClass,
-				field:compiler.types.TypedAst.TypedField):TypedStatement
-			return TStaticFieldAssign(classDecl.name, field.name, field.initializer, field.span);
+				field:compiler.types.TypedAst.TypedField):TypedStatement {
+			var initializer = field.initializer;
+			if (initializer == null)
+				throw new InternalError('Static field "${classDecl.name}.${field.name}" has no initializer to make again');
+			return TStaticFieldAssign(classDecl.name, field.name, initializer, field.span);
+		}
 		function hasInit(field:compiler.types.TypedAst.TypedField):Bool
 			return field.initializer != null || field.hasStoredInitializer == true;
 		var probes:Map<String, IrFunction> = [];
@@ -104,7 +113,7 @@ class IrProgramInitializers {
 			for (classDecl in loops)
 				warnings.push(StaticInitializationOrder.loopWarning(classDecl));
 		var functions:Array<IrFunction> = [],
-			statements:Array<TypedStatement> = [],
+			owners:Array<compiler.types.TypedAst.TypedClass> = [],
 			fields:Array<compiler.types.TypedAst.TypedField> = [],
 			spans:Array<SourceSpan> = [];
 		// Static method closures must exist when class initialization begins, including calls from __init__.
@@ -119,8 +128,8 @@ class IrProgramInitializers {
 			for (field in classDecl.fields)
 				if (field.isStatic && !field.isInline && field.isDynamicMethod != true && hasInit(field)) {
 					spans.push(field.span);
+					owners.push(classDecl);
 					fields.push(field);
-					statements.push(assign(classDecl, field));
 				}
 		// The type descriptors the program reads come first: a static initializer can read one.
 		if (descriptors.length > 0) {
@@ -130,21 +139,26 @@ class IrProgramInitializers {
 		}
 		// `--check-reuse` compares the whole made again with the one held, then goes on with the held one, as a plain build does.
 		function finish(result:Array<IrFunction>):Array<IrFunction> {
-			if (held != null) {
-				StaticInitializationOrder.StaticInitializationKept.checkBoot(held, result);
-				return held.result.copy();
+			var checked = held, keeping = kept;
+			if (checked != null) {
+				StaticInitializationOrder.StaticInitializationKept.checkBoot(checked, result);
+				return checked.result.copy();
 			}
-			if (kept != null)
-				kept.keepBoot(ordered, program, walked, descriptors, loops, result, madeFunctions);
+			if (keeping != null)
+				keeping.keepBoot(ordered, program, walked, descriptors, loops, result, madeFunctions);
 			return result;
 		}
-		if (statements.length == 0 && inits.length == 0 && functions.length == 0)
+		if (fields.length == 0 && inits.length == 0 && functions.length == 0)
 			return finish([]);
 		var bindingCount = functions.length;
-		for (offset in 0...Std.int((statements.length + 7) / 8)) {
-			var start = offset * 8, name = "__init$part" + offset;
-			functions.push(made(name, fields.slice(start, start + 8),
-				() -> initializerFunction(generator, name, statements.slice(start, start + 8), spans[start])));
+		for (offset in 0...Std.int((fields.length + 7) / 8)) {
+			var start = offset * 8,
+				end = start + 8 < fields.length ? start + 8 : fields.length,
+				name = "__init$part" + offset;
+			functions.push(made(name, fields.slice(start, end),
+				() -> initializerFunction(generator, name,
+				[for (index in start...end) assign(owners[index], fields[index])],
+				spans[start])));
 		}
 		var calls =
 			[for (fn in functions.slice(0, bindingCount).concat(inits).concat(functions.slice(bindingCount))) fn.name];
@@ -284,8 +298,8 @@ class IrProgramInitializers {
 		var result:Array<compiler.types.TypedAst.TypedClass> = [],
 			seen:Map<String, Bool> = [];
 		for (name in order) {
-			if (byName.exists(name)) {
-				var classDecl = byName.get(name);
+			var classDecl = byName.get(name);
+			if (classDecl != null) {
 				result.push(classDecl);
 				seen.set(name, true);
 			}

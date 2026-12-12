@@ -28,6 +28,7 @@ import compiler.types.TypedAst.TypedExpression;
  *
  * The walk is over IR: a static field is its global, a static method or constructor a call or closure, a lambda its function.
  */
+@:nullSafety(Strict)
 class StaticInitializationOrder {
 	/** Haxe's order of module paths: package by package (a package before its subpackages), then the module name. */
 	public static function compareModules(left:String, right:String):Int {
@@ -234,6 +235,7 @@ class StaticInitializationOrder {
  * creates and the functions it calls or closes over. It depends on the function alone, so a session keeps it while the function is
  * the same object, and a function kept as its body alone is read from the body.
  */
+@:nullSafety(Strict)
 class IrStaticReferences {
 	public static inline final GLOBAL = 0;
 	public static inline final CREATED = 1;
@@ -311,6 +313,7 @@ class IrStaticReferences {
  * made of, which a later build compares: the classes in the order they were walked in, the program's functions, those the walk
  * reached, and the type descriptors. The classes of the loops are places in that class list.
  */
+@:nullSafety(Strict)
 class StaticInitializers {
 	public final ordered:Array<TypedClass>;
 	public final functions:Array<IrFunction>;
@@ -342,6 +345,7 @@ class StaticInitializers {
  * functions it returns. Each of those reads the openness of the structures it lowers (`StructureOpenness`), so a shape that flips
  * makes the whole again only when a boot function read it, and a rollback that dropped one drops it too.
  */
+@:nullSafety(Strict)
 class StaticInitializationKept {
 	var classes:Array<TypedClass> = [];
 	var initializerNames:Array<String> = [];
@@ -394,9 +398,9 @@ class StaticInitializationKept {
 		boot.clear();
 	}
 	static function sameStringList(left:Null<Array<String>>, right:Null<Array<String>>):Bool {
-		if (left == right)
-			return true;
-		if (left == null || right == null || left.length != right.length)
+		if (left == null || right == null)
+			return left == right;
+		if (left.length != right.length)
 			return false;
 		for (i in 0...left.length)
 			if (left[i] != right[i])

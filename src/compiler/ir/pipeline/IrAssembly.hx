@@ -12,19 +12,20 @@ import compiler.ir.model.Ir.IrStaticField;
 import compiler.ir.model.IrFunction;
 
 /**
- * The program `IrProgramAssembler.assemble` builds while the stages of `IrPipeline.assembly` run: the functions and the tables, each
- * null when the caller gave none, and what one stage leaves for a later one. The last stages turn it into `program`.
+ * The program `IrProgramAssembler.assemble` builds while the stages of `IrPipeline.assembly` run: the functions and the tables, and
+ * what one stage leaves for a later one, null until the stage that makes it has run. The last stages turn it into `program`.
  */
+@:nullSafety(Strict)
 class IrAssembly {
 	public final generator:IrGenerator;
 	public var functions:Array<IrFunction>;
-	public var natives:Null<Array<IrNative>>;
-	public var objects:Null<Array<IrObject>>;
-	public var interfaces:Null<Array<IrInterface>>;
-	public var enums:Null<Array<IrEnum>>;
-	public var staticFields:Null<Array<IrStaticField>>;
-	public var cNatives:Null<Array<IrCNative>>;
-	public var reflectableObjects:Null<Array<String>>;
+	public var natives:Array<IrNative>;
+	public var objects:Array<IrObject>;
+	public var interfaces:Array<IrInterface>;
+	public var enums:Array<IrEnum>;
+	public var staticFields:Array<IrStaticField>;
+	public var cNatives:Array<IrCNative>;
+	public var reflectableObjects:Array<String>;
 
 	/** The walk from the entry of a build that is not live: the natives reached code calls and, in a pruned build, the Dynamic dispatch of enums and structs. */
 	public var dispatchWalk:Null<IrWalkResult> = null;
@@ -56,10 +57,10 @@ class IrAssembly {
 	/** The finished program. */
 	public var program:Null<IrProgram> = null;
 
-	public function new(generator:IrGenerator, functions:Array<IrFunction>, natives:Null<Array<IrNative>>,
-			objects:Null<Array<IrObject>>, interfaces:Null<Array<IrInterface>>, enums:Null<Array<IrEnum>>,
-			staticFields:Null<Array<IrStaticField>>, cNatives:Null<Array<IrCNative>>,
-			reflectableObjects:Null<Array<String>>) {
+	public function new(generator:IrGenerator, functions:Array<IrFunction>, natives:Array<IrNative>,
+			objects:Array<IrObject>, interfaces:Array<IrInterface>, enums:Array<IrEnum>,
+			staticFields:Array<IrStaticField>, cNatives:Array<IrCNative>,
+			reflectableObjects:Array<String>) {
 		this.generator = generator;
 		this.functions = functions;
 		this.natives = natives;

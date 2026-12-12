@@ -356,11 +356,11 @@ Design debt and levers left once the peak work lands:
      `packages/editor`, and `packages/ui` are on `nullSafety = "strict"`.
   2. Roll out `nullSafety = "strict"` across the remaining packages
      (`animation`, `credentials`, `agentkit`), check `stdlib/std/*`, and finish
-     `@:nullSafety(Strict)` on the rest of
-     `compiler.ir` (`compiler.ir.pipeline` needs `IrAssembly`'s per-stage
-     tables made non-null per phase, `compiler.ir.gen` needs the SSA builder's
-     null sentinels and the frontend calls that return `Null` reworked, and
-     `IrLoopBounds` keeps state set by `reset()`).
+     `@:nullSafety(Strict)` on the rest of `compiler.ir`: `compiler.ir.gen`
+     (the SSA builder's null sentinels and the frontend calls that return
+     `Null`), `compiler.ir.model` and `compiler.ir.tools`; and
+     `IrVerifyStage.releaseThreadReader`, unchecked until `IrVerifier` types
+     `IrVerifyTable.threadReader` as `Null`.
   3. Once `packages/*` and `stdlib/` are clean, flip `PackageManifest`'s
      default `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as
      explicit opt-outs for legacy Haxe/Haxelib ports).

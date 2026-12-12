@@ -19,6 +19,7 @@ import compiler.query.QueryKind.QueryRead;
  * A fact no build read since the last sweep is dropped, and its id given to the next new fact, which counts as changed when first
  * computed, so a memo that read the old fact does not hold over the new one.
  */
+@:nullSafety(Strict)
 class IrStageFacts extends QueryKindBase {
 	/** A value never equal to itself: a fact the stage cannot state per key, so every memo that read it is computed again. */
 	public static inline final UNKNOWN = -0x7fffffff;
@@ -767,6 +768,7 @@ interface IrFactReaders {
  *
  * `@:generic`: one per value type of the kind.
  */
+@:nullSafety(Strict)
 @:generic
 class IrFactVisits<V> implements IrFactReaders {
 	final kind:compiler.query.ComputedQueryKind<V>;

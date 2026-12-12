@@ -19,6 +19,7 @@ import compiler.query.QueryKind.QueryRead;
  *
  * `@:generic`: one per value type, whose values are a typed column.
  */
+@:nullSafety(Strict)
 @:generic
 class IrFunctionValues<V> extends QueryKindBase {
 	final database:QueryDatabase;
@@ -234,9 +235,8 @@ class IrFunctionValues<V> extends QueryKindBase {
 		];
 		output.int(written.length);
 		for (entry in written) {
-			var key = keys[entry], value = values[entry];
-			if (value == null && lazyOffsets[entry] != 0)
-				value = decodeEntry(entry);
+			// A kept entry holds its value or, loaded from a store and not read since, its offset there.
+			var key = keys[entry], value = values[entry] ?? decodeEntry(entry);
 			identity.write(key, output);
 			table.version(from[entry], output);
 			var section = output.beginSection();

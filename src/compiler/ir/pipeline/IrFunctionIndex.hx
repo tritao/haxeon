@@ -11,6 +11,7 @@ import compiler.ir.model.IrSymbol;
  * pass that needs a function the prune would remove must ask for it by (type, operation) through `IrProviders` instead, so the walk
  * reaches it.
  */
+@:nullSafety(Strict)
 class IrFunctionIndex {
 	final pass:String;
 	final column:IrFunctionColumn;
@@ -112,6 +113,7 @@ class IrFunctionIndex {
  * views and the HashLink backend's share, so a warm build allocates none. It holds at most one function per number, of the lists
  * last written, which the stages' memos hold too.
  */
+@:nullSafety(Strict)
 class IrFunctionColumn {
 	final byKey:Array<Null<IrFunction>> = [];
 
