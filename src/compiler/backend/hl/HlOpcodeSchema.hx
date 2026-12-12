@@ -20,9 +20,10 @@ class HlOpcodeSchema {
 	public static function arity(opcode:Int):Int
 		return switch opcode {
 			case HlOpcode.Label: 0;
-			case HlOpcode.NullCheck, HlOpcode.Null, HlOpcode.JAlways, HlOpcode.Ret, HlOpcode.Throw, HlOpcode.Rethrow,
-				HlOpcode.EndTrap, HlOpcode.EndCleanupTrap, HlOpcode.New: 1;
-			case HlOpcode.Mov, HlOpcode.Int, HlOpcode.Float, HlOpcode.Bool, HlOpcode.String, HlOpcode.StaticClosure,
+			case HlOpcode.NullCheck, HlOpcode.Null, HlOpcode.Incr, HlOpcode.Decr, HlOpcode.JAlways, HlOpcode.Ret,
+				HlOpcode.Throw, HlOpcode.Rethrow, HlOpcode.EndTrap, HlOpcode.EndCleanupTrap, HlOpcode.New: 1;
+			case HlOpcode.Mov, HlOpcode.Int, HlOpcode.Float, HlOpcode.Bool, HlOpcode.String, HlOpcode.Neg, HlOpcode.Not,
+				HlOpcode.StaticClosure,
 				HlOpcode.GetGlobal, HlOpcode.SetGlobal, HlOpcode.GetThis, HlOpcode.SetThis,
 				HlOpcode.ToDyn, HlOpcode.ToSFloat, HlOpcode.ToUFloat, HlOpcode.ToInt, HlOpcode.SafeCast,
 				HlOpcode.UnsafeCast, HlOpcode.Ref, HlOpcode.Unref, HlOpcode.Setref,

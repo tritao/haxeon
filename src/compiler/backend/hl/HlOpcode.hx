@@ -21,6 +21,10 @@ enum abstract HlOpcode(Int) from Int to Int {
 	var And = 17;
 	var Or = 18;
 	var Xor = 19;
+	var Neg = 20;
+	var Not = 21;
+	var Incr = 22;
+	var Decr = 23;
 	var Label = 66;
 	var Call0 = 24;
 	var Call1 = 25;
@@ -98,10 +102,6 @@ enum abstract HlOpcode(Int) from Int to Int {
 
 	// Opcodes Haxeon does not emit; HlModuleReader decodes them in modules other compilers wrote.
 	var Bytes = 4;
-	var Neg = 20;
-	var Not = 21;
-	var Incr = 22;
-	var Decr = 23;
 	var VirtualClosure = 35;
 	var DynGet = 42;
 	var DynSet = 43;

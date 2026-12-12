@@ -296,6 +296,10 @@ class HlBody {
 			case HlOp.Rethrow: Rethrow(f0);
 			case HlOp.StructGet: StructGet(f0, f1, pool[f2], pool[f2 + 1], pool[f2 + 2], pool[f2 + 3]);
 			case HlOp.StructSet: StructSet(f0, f1, pool[f2], pool[f2 + 1], pool[f2 + 2], pool[f2 + 3]);
+			case HlOp.Neg: Neg(f0, f1);
+			case HlOp.Not: Not(f0, f1);
+			case HlOp.Incr: Incr(f0);
+			case HlOp.Decr: Decr(f0);
 			default: throw new InternalError('Unknown HlOp $op');
 		};
 	}
@@ -575,6 +579,14 @@ class HlBodyBuilder {
 				emitStructure(HlOp.StructGet, dst, obj, reader, record, field, name);
 			case StructSet(obj, value, writer, record, field, name):
 				emitStructure(HlOp.StructSet, obj, value, writer, record, field, name);
+			case Neg(dst, src):
+				emit(HlOp.Neg, dst, src);
+			case Not(dst, src):
+				emit(HlOp.Not, dst, src);
+			case Incr(reg):
+				emit(HlOp.Incr, reg);
+			case Decr(reg):
+				emit(HlOp.Decr, reg);
 		}
 	}
 

@@ -1082,6 +1082,18 @@ class HlWriter {
 			case HlOp.BitOr:
 				put3(f0, f1, f2);
 				HlOpcode.Or;
+			case HlOp.Neg:
+				put2(f0, f1);
+				HlOpcode.Neg;
+			case HlOp.Not:
+				put2(f0, f1);
+				HlOpcode.Not;
+			case HlOp.Incr:
+				put1(f0);
+				HlOpcode.Incr;
+			case HlOp.Decr:
+				put1(f0);
+				HlOpcode.Decr;
 			case HlOp.ShiftLeft:
 				put3(f0, f1, f2);
 				HlOpcode.Shl;

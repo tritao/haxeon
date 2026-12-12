@@ -18,9 +18,12 @@ class HlRegisters {
 				use(body.a[index], false);
 			case HlOp.GlobalSet:
 				use(body.b[index], false);
+			case HlOp.Incr, HlOp.Decr:
+				use(body.a[index], false);
+				use(body.a[index], true);
 			case HlOp.Move, HlOp.ToDyn, HlOp.GetType, HlOp.GetTID, HlOp.ToSFloat, HlOp.ToUFloat, HlOp.ToInt,
 				HlOp.SafeCast, HlOp.UnsafeCast, HlOp.Ref, HlOp.Unref, HlOp.FieldGet, HlOp.ArraySize,
-				HlOp.RefData, HlOp.EnumIndex, HlOp.EnumField, HlOp.StructGet:
+				HlOp.RefData, HlOp.EnumIndex, HlOp.EnumField, HlOp.StructGet, HlOp.Neg, HlOp.Not:
 				use(body.b[index], false);
 				use(body.a[index], true);
 			case HlOp.Call1, HlOp.InstanceClosure:
@@ -70,7 +73,7 @@ class HlRegisters {
 			case HlOp.LoadInt, HlOp.LoadFloat, HlOp.LoadString, HlOp.LoadBool, HlOp.LoadNull, HlOp.LoadType,
 				HlOp.StackArea, HlOp.Trap, HlOp.GlobalGet, HlOp.Call0, HlOp.StaticClosure, HlOp.New, HlOp.EndTrap,
 				HlOp.NullCheck, HlOp.JumpNull, HlOp.JumpTrue, HlOp.JumpFalse, HlOp.JumpNotNull, HlOp.Return, HlOp.Throw,
-				HlOp.Rethrow, HlOp.Switch:
+				HlOp.Rethrow, HlOp.Switch, HlOp.Incr, HlOp.Decr:
 				body.a[index] = mapping[body.a[index]];
 			case HlOp.GlobalSet:
 				body.b[index] = mapping[body.b[index]];
@@ -79,7 +82,7 @@ class HlRegisters {
 				HlOp.RefData, HlOp.EnumIndex, HlOp.EnumField, HlOp.Setref, HlOp.JumpSignedLessOrEqual,
 				HlOp.JumpSignedLess, HlOp.JumpUnsignedLess, HlOp.JumpEqual, HlOp.JumpSignedGreaterOrEqual,
 				HlOp.JumpUnsignedGreaterOrEqual, HlOp.JumpSignedGreater, HlOp.JumpNotEqual, HlOp.JumpNotLess,
-				HlOp.JumpNotGreaterOrEqual, HlOp.StructGet, HlOp.StructSet:
+				HlOp.JumpNotGreaterOrEqual, HlOp.StructGet, HlOp.StructSet, HlOp.Neg, HlOp.Not:
 				body.a[index] = mapping[body.a[index]];
 				body.b[index] = mapping[body.b[index]];
 			case HlOp.Call1, HlOp.InstanceClosure, HlOp.FieldSet:

@@ -418,10 +418,6 @@ machine; re-measure on a quiet one before acting on a ratio.
 - **Register allocation uses conservative live ranges.** Each register's range
   is the hull of its live points; exact live intervals would let more values
   share a register.
-- **Emit remaining standard compact HL opcodes** (`HlLower`, no VM changes):
-  `OIncr`/`ODecr` for `±1` and `ONeg`/`ONot` (pattern-matched from `0 - x` /
-  `b == false`). (`OCall3`/`OCall4`, `OGetThis`/`OSetThis`, `OUDiv`/`OUMod` are
-  emitted and dead `HlOp.ToVirtual` is removed.)
 - **Candidate HL fork opcodes (measure first):** fused `OIsExactType` (replaces
   4-op `OJNull` + `OGetType` + `OType` + `OJEq` on every exact-type guard), and
   fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).

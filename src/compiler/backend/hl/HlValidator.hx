@@ -266,7 +266,7 @@ class HlValidator {
 			switch op {
 				case HlOp.Move | HlOp.ToDyn | HlOp.GetType | HlOp.GetTID | HlOp.ToSFloat | HlOp.ToUFloat | HlOp.ToInt
 					| HlOp.SafeCast | HlOp.UnsafeCast | HlOp.Ref | HlOp.Unref | HlOp.Setref
-					| HlOp.ArraySize | HlOp.RefData | HlOp.EnumIndex:
+					| HlOp.ArraySize | HlOp.RefData | HlOp.EnumIndex | HlOp.Neg | HlOp.Not:
 					requireRegister(fn, f0);
 					requireRegister(fn, f1);
 				case HlOp.LoadInt:
@@ -281,7 +281,7 @@ class HlValidator {
 					requireRegister(fn, f0);
 					requireString(code, f1, 'function', fn.functionIndex);
 				case HlOp.LoadBool | HlOp.LoadNull | HlOp.EndTrap | HlOp.Return | HlOp.NullCheck | HlOp.Throw
-					| HlOp.Rethrow:
+					| HlOp.Rethrow | HlOp.Incr | HlOp.Decr:
 					requireRegister(fn, f0);
 				case HlOp.LoadType:
 					requireRegister(fn, f0);

@@ -96,6 +96,10 @@ enum abstract HlOp(Int) from Int to Int {
 	public static inline final StructGet:HlOp = 83;
 
 	public static inline final StructSet:HlOp = 84;
+	public static inline final Neg:HlOp = 85;
+	public static inline final Not:HlOp = 86;
+	public static inline final Incr:HlOp = 87;
+	public static inline final Decr:HlOp = 88;
 
 	/** Whether this opcode stores a variadic slice `(poolStart, poolCount)` in `(c, d)`. */
 	public inline function hasPool():Bool

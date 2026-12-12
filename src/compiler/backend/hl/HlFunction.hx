@@ -206,6 +206,10 @@ enum HlInstruction {
 	BitAnd(destination:Int, left:Int, right:Int);
 	BitXor(destination:Int, left:Int, right:Int);
 	BitOr(destination:Int, left:Int, right:Int);
+	Neg(destination:Int, source:Int);
+	Not(destination:Int, source:Int);
+	Incr(register:Int);
+	Decr(register:Int);
 	ShiftLeft(destination:Int, left:Int, right:Int);
 	ShiftRight(destination:Int, left:Int, right:Int);
 	UnsignedShiftRight(destination:Int, left:Int, right:Int);
