@@ -194,11 +194,9 @@ class CompilationContext {
 	public function sourcesKey(?paths:Map<String, Bool>):String {
 		var first = 0, second = 0, count = 0;
 		for (module in state.modules) {
-			var source = module.source, path = source.path, pathHash:Int = cast 0x811C9DC5;
-			if (paths != null && !paths.exists(path))
+			var source = module.source, pathHash = source.pathHash;
+			if (paths != null && !paths.exists(source.path))
 				continue;
-			for (index in 0...path.length)
-				pathHash = (pathHash ^ StringTools.fastCodeAt(path, index)) * 16777619;
 			first += mix(pathHash ^ source.contentHash());
 			second += mix(pathHash + source.secondContentHash() * 31);
 			count++;

@@ -616,10 +616,11 @@ class FrontendPrunePhase {
 			// A lambda or adapter made inside a specialization names that specialization as its origin. When the
 			// specialization was typed again in this request, its old lambdas that were not made again belong to the
 			// earlier typing (an edit moved them, so they are named by another offset) and must not outlive it.
-			var supersededByRetyping = origin != null && typedByName.exists(origin) && !typedByName.exists(cached);
+			var retyped = typedByName.exists(cached),
+				supersededByRetyping = !retyped && origin != null && typedByName.exists(origin);
 			// Shared helpers may move to another requesting module. Keep only the fresh owner's copy,
 			// otherwise assembling cached bodies can resurrect the previous owner's stale IR.
-			var supersededOwner = typedByName.exists(cached) && owners.get(cached) != name;
+			var supersededOwner = retyped && owners.get(cached) != name;
 			// Even when the generic origin is unchanged, a specialization can depend on a changed type's
 			// representation. Its cached body and optional-value helpers are no longer valid in that case. A specialization is a
 			// unit of its own, invalidated by what it read, whatever retyped its generic function. A generic function's specialization
@@ -688,15 +689,16 @@ class FrontendPrunePhase {
 				valid.set(constructor, true);
 		// A specialization cannot survive the removal of its physical owner. Its nested generated
 		// functions belong to that same retired body, even when its generic source method is unchanged.
-		var retired:Map<String, Bool> = [];
+		var retired:Map<String, Bool> = [], foundRetired = false;
 		for (cached => unit in state.units.all) {
 			var fn = unit.typed;
 			if (fn == null)
 				continue;
-			if (fn.physicalOwner != null && !currentSpecializedOwners.exists(fn.physicalOwner))
+			if (fn.physicalOwner != null && !currentSpecializedOwners.exists(fn.physicalOwner)) {
 				retired.set(cached, true);
+				foundRetired = true;
+			}
 		}
-		var foundRetired = true;
 		while (foundRetired) {
 			foundRetired = false;
 			for (cached => unit in state.units.all) {
@@ -711,7 +713,10 @@ class FrontendPrunePhase {
 		}
 		for (cached in retired.keys())
 			valid.remove(cached);
-		return {removed: [for (cached in state.units.typedNames()) if (!valid.exists(cached)) cached], kept: kept};
+		return {
+			removed: [for (cached => unit in state.units.all) if (unit.typed != null && !valid.exists(cached)) cached],
+			kept: kept
+		};
 	}
 
 	/**

@@ -28,6 +28,9 @@ class SourceFile {
 	/** The file this one is a view of; the file itself when it is no view. */
 	public final origin:SourceFile;
 
+	/** FNV-1a of `path`, which identifies the file in a build's key of its sources (`CompilationContext.sourcesKey`). */
+	public final pathHash:Int;
+
 	final lineStarts:Array<Int>;
 	final hash:Int;
 	final secondHash:Int;
@@ -60,6 +63,10 @@ class SourceFile {
 	public function new(path:String, text:String, isStandardLibrarySource:Bool = false, ?physicalPath:String,
 			?generatedReason:String, ?viewOf:SourceFile) {
 		this.path = path;
+		var pathHash:Int = cast 0x811C9DC5;
+		for (index in 0...path.length)
+			pathHash = (pathHash ^ StringTools.fastCodeAt(path, index)) * 16777619;
+		this.pathHash = pathHash;
 		this.physicalPath = physicalPath ?? path;
 		this.text = text;
 		this.isStandardLibrarySource = isStandardLibrarySource;

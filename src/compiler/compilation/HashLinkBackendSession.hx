@@ -560,18 +560,30 @@ class HashLinkBackendSession implements BackendSession {
 	function notePlacedFiles(code:HlCode,
 			?plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan):Void {
 		var files:Map<String, Bool> = [], sources = code.sources;
+		// Most anchors in a row are in one file, which is noted once (as `HlSectionWriter.filePathsOf` lists them).
+		var last:Null<String> = null;
 		if (plan != null) {
 			for (id in 0...plan.manifest.sections.length)
 				if (!plan.dirtySections[id])
 					for (path in plan.manifest.sections[id].filePaths)
 						files.set(path, true);
 			for (position in plan.dirtyPositions)
-				for (anchor in code.functions[position].anchors())
-					files.set(sources.path(anchor), true);
+				for (anchor in code.functions[position].anchors()) {
+					var path = sources.path(anchor);
+					if (path != last) {
+						last = path;
+						files.set(path, true);
+					}
+				}
 		} else {
 			for (fn in code.functions)
-				for (anchor in fn.anchors())
-					files.set(sources.path(anchor), true);
+				for (anchor in fn.anchors()) {
+					var path = sources.path(anchor);
+					if (path != last) {
+						last = path;
+						files.set(path, true);
+					}
+				}
 		}
 		placedFiles = files;
 	}
