@@ -15,8 +15,10 @@ class LayoutNode {
 	public var style(get, set):NodeStyle;
 	/**
 	 * Behind a getter, so writing a field in place (`node.style.width = x`) is a compile error (E1027) instead of a
-	 * change the node never hears of: a style changes only as a whole value, through the setter that marks it.
+	 * change the node never hears of: a style changes only as a whole value, through the setter that marks it. The
+	 * layout solver reads the stored value in place: a read through the getter copies every field to use one.
 	 */
+	@:allow(haxeon.ui.layout)
 	var storedStyle:NodeStyle;
 
 	/** The text a text node shows. */

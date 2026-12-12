@@ -44,7 +44,10 @@ internal class UiHostRuntime implements Disposable {
 
 	/** The allocations the last frame made, as `lastFrameAllocatedBytes` counts its bytes. */
 	public var lastFrameAllocations(default, null):Float = 0.0;
-	/** Capture-only phase timings; normal rendering does not read the clock. */
+	/**
+	 * Whether a capture records the frames: only then, or while a profile records, are the allocation counts above
+	 * read, as each read walks the collector's allocation buffers.
+	 */
 	public var measureFrameTimings:Bool = false;
 	public var lastPaintSeconds(default, null):Float = 0.0;
 	/** The most recent skipped frame; cleared by the next successful render. */
@@ -151,7 +154,9 @@ internal class UiHostRuntime implements Disposable {
 		final app:UiApplication = rawApp;
 		final activeRenderer:Renderer = rawRenderer;
 		final activeFrame = rawFrame;
-		var allocatedAt = AllocationProbe.now(), allocationsAt = AllocationProbe.allocations();
+		var measuring = measureFrameTimings || ProfileRecording.recording();
+		var allocatedAt = measuring ? AllocationProbe.now() : 0.0;
+		var allocationsAt = measuring ? AllocationProbe.allocations() : 0.0;
 		try {
 			callbackDepth++;
 			var appAnimations = app.context().animations;
@@ -164,7 +169,7 @@ internal class UiHostRuntime implements Disposable {
 			var custom:Null<UiFrameApplication> = acquired != null && (app is UiFrameApplication)
 				? cast app : null;
 			var phaseStarted = PlatformClock.now();
-			var phaseAllocated = AllocationProbe.now();
+			var phaseAllocated = measuring ? AllocationProbe.now() : 0.0;
 			var submitted = custom != null && acquired != null
 				&& custom.submitFrame(acquired, activeFrame.dimensions, timeSeconds);
 			if (submitted) {
@@ -179,9 +184,9 @@ internal class UiHostRuntime implements Disposable {
 					context.setGpuRenderer(activeFrame.prepare(activeRenderer));
 				}
 				lastPrepareSeconds = PlatformClock.now() - phaseStarted;
-				lastPrepareAllocatedBytes = AllocationProbe.now() - phaseAllocated;
+				lastPrepareAllocatedBytes = measuring ? AllocationProbe.now() - phaseAllocated : 0.0;
 				phaseStarted = PlatformClock.now();
-				phaseAllocated = AllocationProbe.now();
+				phaseAllocated = measuring ? AllocationProbe.now() : 0.0;
 				context.repaintOnly = repaintOnly;
 				app.context().buildContext.environment.pixelDensity = frameState.renderScale;
 				{
@@ -190,7 +195,7 @@ internal class UiHostRuntime implements Disposable {
 					app.submit(activeFrame.layout);
 				}
 				lastApplicationSubmitSeconds = PlatformClock.now() - phaseStarted;
-				lastSubmitAllocatedBytes = AllocationProbe.now() - phaseAllocated;
+				lastSubmitAllocatedBytes = measuring ? AllocationProbe.now() - phaseAllocated : 0.0;
 				context.repaintOnly = false;
 				if (state != UiHostLifecycle.Running || disposeRequested) {
 					callbackDepth--;
@@ -206,9 +211,9 @@ internal class UiHostRuntime implements Disposable {
 			}
 			lastContextRenderSeconds = PlatformClock.now() - phaseStarted;
 			lastPaintSeconds = lastContextRenderSeconds;
-			lastFrameAllocatedBytes = AllocationProbe.now() - allocatedAt;
-			lastFrameAllocations = AllocationProbe.allocations() - allocationsAt;
-			ProfileCounter.set("ui.frame.allocated_bytes", lastFrameAllocatedBytes);
+			lastFrameAllocatedBytes = measuring ? AllocationProbe.now() - allocatedAt : 0.0;
+			lastFrameAllocations = measuring ? AllocationProbe.allocations() - allocationsAt : 0.0;
+			if (measuring) ProfileCounter.set("ui.frame.allocated_bytes", lastFrameAllocatedBytes);
 			// GPU time per frame, measured only while a capture records: it costs a GPU query per frame.
 			var recording = ProfileRecording.recording();
 			var timedRenderer = renderer;

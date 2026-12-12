@@ -152,11 +152,11 @@ class FrontendBuild {
 	public var openedStructures:Map<String, Map<String, Bool>>;
 
 	/**
-	 * Whether a structure's openness flipped since this state's last build (`StructureOpenness`): the typing and lowering phases
-	 * then scan the units they keep for IR made over a flipped fact (`StructureOpenness.staleIr`). Everything else made over the
+	 * Whether a fact lowering reads changed since this state's last build (`LoweringFacts`): the typing and lowering phases then
+	 * scan the units they keep for IR made over a changed fact (`LoweringFacts.staleIr`). Everything else made over the
 	 * facts (objects, printers, boot functions) reads them in the session's database.
 	 */
-	public var structuresFlipped = false;
+	public var loweringFactsChanged = false;
 	public var typedUnits:Map<String, Bool>;
 
 	/** The structures each unit met in this build's typing, which its module keeps (`publishStructures`). */
@@ -650,7 +650,7 @@ class FrontendCompilation {
 			build.touchedModules = [];
 			build.keyPathUses = [];
 			build.openedStructures = [];
-			build.structuresFlipped = false;
+			build.loweringFactsChanged = false;
 			build.runtimeDependencies = [];
 			build.releasedBodies.truncate(0);
 			build.cachedNames = [];

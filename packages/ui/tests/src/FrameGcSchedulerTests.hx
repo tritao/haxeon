@@ -6,16 +6,16 @@ import std.test.Expect;
 import std.memory.Collector;
 #end
 
-@:test("UI host options default to the Interactive collector mode")
-function testUiHostOptionsDefaultCollectorMode():Void {
+/** UI host options default to the Interactive collector mode. */
+@:test function uiHostOptionsDefaultCollectorMode():Void {
 	var options = new UiHostOptions();
 	Expect.that(options.collectorMode == CollectorMode.Interactive,
 		"UiHostOptions defaults to CollectorMode.Interactive");
 }
 
 #if !wasm
-@:test("FrameGcScheduler applies Interactive collector mode and respects HL_GC_* overrides")
-function testFrameGcSchedulerCollectorMode():Void {
+/** FrameGcScheduler applies the Interactive collector mode and respects HL_GC_* overrides. */
+@:test function frameGcSchedulerCollectorMode():Void {
 	var prevMinTrigger = Collector.minimumTriggerBytes();
 	var prevLiveRatio = Collector.liveTriggerRatio();
 	var prevEvac = Collector.evacuation();

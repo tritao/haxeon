@@ -69,7 +69,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 	public function validate(context:CommandContext, descriptor:PropertyDescriptor, value:Dynamic):Null<String> {
 		var root = json(value);
 		if (root == null || !validRoot(root)) return record ? "A record is required" : "A list is required";
-		if (vector) for (item in root.asList()) {
+		if (vector) for (item in root.asList() ?? []) {
 			var number = item.asNumber();
 			if (number == null) return "Vector components must be numbers";
 			if (descriptor.minimum != null && number < descriptor.minimum) return "Component is below the minimum";
@@ -178,7 +178,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		function leaf(path:Array<String>,
 				item:JsonValue,
 				compact:Bool = false,
-				component:String = null,
+				component:Null<String> = null,
 				inlineField:Bool = false):View {
 			var address = addressOf(path), draftKey = address;
 			var label = component == null ? descriptor.label + " " + (vector
@@ -210,7 +210,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				commit();
 			});
 			if (inlineField) return field;
-			var displayLabel = compact ? component : label;
+			var displayLabel = compact && component != null ? component : label;
 			if (!compact
 				&& path.length > 0 && !~/^[0-9]+$/.match(path[path.length - 1])) displayLabel = path[path.length - 1];
 			return new Column("leaf:" + address,

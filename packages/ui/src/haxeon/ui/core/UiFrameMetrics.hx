@@ -96,34 +96,6 @@ class UiFrameMetrics {
 
 	/** Time spent in native rendering. */
 	public var nativeRenderSeconds(default, null):Float = 0.0;
-	/** Bytes allocated by each submit and render phase; 0 where the runtime has no allocation counter. */
-	public var viewAllocatedBytes(default, null):Float = 0.0;
-
-	/** Bytes allocated building the tree and resolving styles. */
-	public var treeAndStyleAllocatedBytes(default, null):Float = 0.0;
-
-	/** Bytes allocated during native layout. */
-	public var nativeLayoutAllocatedBytes(default, null):Float = 0.0;
-
-	/** Bytes allocated reconciling. */
-	public var reconcileAllocatedBytes(default, null):Float = 0.0;
-
-	/** Bytes allocated by custom painters. */
-	public var customPaintAllocatedBytes(default, null):Float = 0.0;
-	/** Split of the tree-and-style phase: building the tree, comparing it with the last one, syncing node state, and the layout-reuse check. */
-	public var treeBuildAllocatedBytes(default, null):Float = 0.0;
-
-	/** Bytes allocated comparing the tree with the last one. */
-	public var treeCompareAllocatedBytes(default, null):Float = 0.0;
-
-	/** Bytes allocated syncing node state. */
-	public var treeSyncAllocatedBytes(default, null):Float = 0.0;
-
-	/** Bytes allocated by the layout-reuse check. */
-	public var layoutReuseAllocatedBytes(default, null):Float = 0.0;
-
-	/** Bytes allocated by native rendering. */
-	public var nativeRenderAllocatedBytes(default, null):Float = 0.0;
 
 	/** Nodes painted. */
 	public var paintedNodes(default, null):Int;
@@ -210,25 +182,6 @@ class UiFrameMetrics {
 		treeAndStyleSeconds = treeAndStyle;
 		nativeLayoutSeconds = nativeLayout;
 		reconcileSeconds = reconcile;
-	}
-
-	internal function setSubmitAllocations(view:Float, treeAndStyle:Float, nativeLayout:Float, reconcile:Float):Void {
-		viewAllocatedBytes = view;
-		treeAndStyleAllocatedBytes = treeAndStyle;
-		nativeLayoutAllocatedBytes = nativeLayout;
-		reconcileAllocatedBytes = reconcile;
-	}
-
-	internal function setTreeAllocations(build:Float, compare:Float, sync:Float, layoutReuse:Float):Void {
-		treeBuildAllocatedBytes = build;
-		treeCompareAllocatedBytes = compare;
-		treeSyncAllocatedBytes = sync;
-		layoutReuseAllocatedBytes = layoutReuse;
-	}
-
-	internal function setRenderAllocations(customPaint:Float, nativeRender:Float):Void {
-		customPaintAllocatedBytes = customPaint;
-		nativeRenderAllocatedBytes = nativeRender;
 	}
 
 	internal function setRenderPhases(customPaint:Float, nativeRender:Float):Void {

@@ -295,10 +295,11 @@ class DockWorkspace implements View {
 	}
 
 	function tabLabelWidth(label:String, context:BuildContext, labelWidths:DockTextWidthCache):Float {
-		if (context.fonts == null) return label.codePointCount() * 8.0;
+		var fonts = context.fonts;
+		if (fonts == null) return label.codePointCount() * 8.0;
 		var style = context.resolveTextRole(TextRole.Button,
 			new TextStyleOverride(null, context.theme.tokens.tabHeaderFontSize, null, TextWrap.None));
-		return labelWidths.measure(context.fonts, label, style.textStyle, style.paragraphStyle);
+		return labelWidths.measure(fonts, label, style.textStyle, style.paragraphStyle);
 	}
 
 	function hasPresentedPanel(node:DockNode):Bool {
@@ -445,6 +446,8 @@ class DockWorkspace implements View {
 	}
 
 	function panelView(panelId:String, availableWidth:Float, panelCache:DockPanelCache):View {
+		var scope = panelScope;
+		if (scope == null) throw "Dock panels build only inside a workspace build";
 		var descriptor = model.get(panelId);
 		var content = panelContents.get(panelId);
 		return descriptor == null ? new Text("Missing panel: " + panelId)
@@ -452,7 +455,7 @@ class DockWorkspace implements View {
 			content,
 			availableWidth,
 			panelCache,
-			panelScope);
+			scope);
 	}
 
 	function targetView(targetPanelId:String, child:View):View return new DockDropTargetView(child,
@@ -635,10 +638,11 @@ private class DockPanelCache implements Disposable {
 	var model:Null<DockWorkspaceModel> = null;
 	var interaction:Null<DockWorkspaceInteraction> = null;
 
-	public function new(maxEntries:Int = 0, checkTopology:Bool = false) {entries = new Map();
-	this.maxEntries = maxEntries;
-	this.checkTopology = checkTopology;
-	recent = [];
+	public function new(maxEntries:Int = 0, checkTopology:Bool = false) {
+		entries = new Map();
+		this.maxEntries = maxEntries;
+		this.checkTopology = checkTopology;
+		recent = [];
 	}
 
 	/** Cached callbacks and drop targets belong to this model and interaction, even if another has the same revision. */
@@ -925,9 +929,10 @@ private class DockTextWidthCache {
 	final buckets:Map<Int, Array<DockTextWidthEntry>>;
 	var entryCount:Int;
 
-	public function new() {fonts = null;
-	buckets = new Map();
-	entryCount = 0;
+	public function new() {
+		fonts = null;
+		buckets = new Map();
+		entryCount = 0;
 	}
 
 	public function measure(fonts:FontCollection,

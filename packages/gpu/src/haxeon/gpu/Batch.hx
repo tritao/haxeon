@@ -90,7 +90,8 @@ class Batch implements Disposable {
 			throw BindingError.invalidState("Batch.submit", "GPU batch must be sealed before submission");
 		renderer.ensureResourceOperation();
 		if (frame == null)
-			GpuResult.check(NativeKitGpu.nkgpu_batch_submit(renderer.nativeHandle(), value, null),
+			// C takes a null frame target as "no frame", but the header does not mark it NK_NULLABLE for the binding.
+			GpuResult.check(@:nullSafety(Off) NativeKitGpu.nkgpu_batch_submit(renderer.nativeHandle(), value, null),
 				"batch.submit");
 		else {
 			if (!renderer.ownsFrame(frame))

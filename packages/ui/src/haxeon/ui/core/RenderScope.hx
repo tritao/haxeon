@@ -17,7 +17,9 @@ import haxeon.ui.core.WidgetId;
 internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	public var root(default, null):Null<RenderNode> = null;
 
-	var boundary:Null<ScopeRootBoundary> = null;
+	// A struct held by value and changed in place (a local copy would leave this one stale): the first run sets it, and it
+	// is read only once `root` is set.
+	@:nullSafety(Off) var boundary:ScopeRootBoundary;
 	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<RenderScope>;
 
 	/** The instance whose body is mounted: its reads are this scope's subscriptions. */
@@ -75,10 +77,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	}
 
 	/** Caller-added overlays belong to the caller, rather than this body's interaction reads. */
-	public function owns(node:RenderNode):Bool {
-		var currentBoundary = boundary;
-		return root != null && currentBoundary != null && currentBoundary.owns(node);
-	}
+	public function owns(node:RenderNode):Bool return root != null && boundary.owns(node);
 
 	/** Logical identity belongs to the store and scoped ID, without a separate identity-holder object. */
 	public function sameSlot(other:RenderScope):Bool return context.stateStore == other.context.stateStore
@@ -144,15 +143,11 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 			if (existing == null || existing.disposed || existing.sameSlot(this)) next.setScopeOwner(this);
 			if (previous == null) boundary = new ScopeRootBoundary(next);
 			else if (next != previous) {
-				var currentBoundary = boundary;
-				if (currentBoundary == null) boundary = new ScopeRootBoundary(next);
-				else currentBoundary.reset(next);
+				boundary.reset(next);
 				if (previous.parent != null) previous.parent.replaceChild(previous, next);
 				else if (parent != null) parent.insertChild(slot, next);
 			} else {
-				var currentBoundary = boundary;
-				if (currentBoundary == null) boundary = new ScopeRootBoundary(next);
-				else currentBoundary.reset(next);
+				boundary.reset(next);
 				if (parent != null && next.parent == null) parent.insertChild(slot, next);
 			}
 			root = next;
@@ -163,9 +158,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 				var ancestor = parentScope;
 				while (ancestor != null && (ancestor.root == previous || ancestor.root == next)) {
 					if (ancestor.root != next) {
-						var ancestorBoundary = ancestor.boundary;
-						if (ancestorBoundary == null) ancestor.boundary = new ScopeRootBoundary(next);
-						else ancestorBoundary.reset(next);
+						ancestor.boundary.reset(next);
 						ancestor.root = next;
 					}
 					for (modifier in ancestor.modifiers) ancestor.applied.push(modifier.apply(next));
@@ -190,18 +183,17 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	/** What a caller changed on this root by hand, beside its modifiers; null when nothing. */
 	@:allow(haxeon.ui.core.BuildContext) function callerChanges():Null<String> {
-		var currentRoot = root, currentBoundary = boundary;
-		if (currentRoot == null || currentBoundary == null) return null;
+		var currentRoot = root;
+		if (currentRoot == null) return null;
 		removeApplied();
-		var change = currentBoundary.callerChanges(currentRoot);
+		var change = boundary.callerChanges(currentRoot);
 		for (modifier in modifiers) applied.push(modifier.apply(currentRoot));
 		return change;
 	}
 
 	/** The style the body gave `node`: under the callers' modifiers when it is this scope's root. */
 	@:allow(haxeon.ui.core.StyleBinding) function bodyStyle(node:RenderNode):haxeon.ui.NodeStyle {
-		var currentBoundary = boundary;
-		return node == root && currentBoundary != null ? currentBoundary.style : node.layout.style;
+		return node == root ? boundary.style : node.layout.style;
 	}
 
 	/**
@@ -218,8 +210,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		node.layout.style = style;
 		var scope:Null<RenderScope> = this;
 		while (scope != null && scope.root == node) {
-			var scopeBoundary = scope.boundary;
-			if (scopeBoundary != null) scopeBoundary.style = node.layout.style;
+			scope.boundary.style = node.layout.style;
 			for (modifier in scope.modifiers) scope.applied.push(modifier.apply(node));
 			scope = scope.parentScope;
 		}

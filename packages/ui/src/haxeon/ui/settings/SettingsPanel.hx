@@ -89,12 +89,13 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		treeModel = new SettingsTreeModel();
 		inspector = null;
 		inspectorKey = "";
-		refresh();
-		var saved = store.getState(key + ":category");
-		if (saved != null && saved.asText() != null) select(saved.asText());
-		unsubscribeStore = store.onChanged("", _ -> refresh());
 		this.labelWidth = labelWidth;
 		this.compact = compact;
+		refresh();
+		var saved = store.getState(key + ":category");
+		var savedCategory = saved == null ? null : saved.asText();
+		if (savedCategory != null) select(savedCategory);
+		unsubscribeStore = store.onChanged("", _ -> refresh());
 	}
 
 	/** Stops following the store; call when the panel closes. */
@@ -171,14 +172,15 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	/** The inspector for the selected category; rebuilt only when the category, filter or Advanced switch changes. */
 	public function currentInspector():Null<PropertyInspector> {
 		if (storeRevision != catalog.store.revision) refresh();
-		if (selectedCategory == null) return null;
+		var selected = selectedCategory;
+		if (selected == null) return null;
 		var searching = !filter.trim().isEmpty() || restartOnly;
-		var nextKey = selectedCategory + "|" + filter + "|" + showAdvanced
+		var nextKey = selected + "|" + filter + "|" + showAdvanced
 			+ "|" + modifiedOnly + "|" + restartOnly + "|"
 			+ ((modifiedOnly || restartOnly) ? catalog.store.revision : 0);
 		if (inspector == null || inspectorKey != nextKey) {
 			var sections = [];
-			for (category in searching ? categories() : [selectedCategory]) {
+			for (category in searching ? categories() : [selected]) {
 				for (section in catalog.sections(category, filter, showAdvanced, modifiedOnly)) {
 					sections.push(searching
 						? new PropertyInspectorSection(section.id,
@@ -187,13 +189,13 @@ class SettingsPanel implements View implements Observable implements Disposable 
 						section.descriptors) : section);
 				}
 			}
-			inspector = new PropertyInspector(key + ":inspector:" + selectedCategory,
+			inspector = new PropertyInspector(key + ":inspector:" + selected,
 				null,
 				null,
 				editorRegistry,
 				sections,
 				null,
-				SettingsCatalog.labelOf(selectedCategory) + " settings", searchQuery: filter);
+				SettingsCatalog.labelOf(selected) + " settings", searchQuery: filter);
 			inspectorKey = nextKey;
 		}
 		return inspector;
@@ -249,7 +251,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 			treeModel.groups(),
 			select);
 
-		var inspectorView:View = null;
+		var inspectorView:View;
 		var current = currentInspector();
 		if (current == null) {
 			inspectorView = new Text(filter.isEmpty()
@@ -355,8 +357,9 @@ class SettingsPanel implements View implements Observable implements Disposable 
 			+ " (" + categoryCount(category) + ")",
 			category)];
 		var children:Array<KeyedView> = [];
-		if (options.length > 0) children.push(new KeyedView("category",
-			new SettingsFocusRegion(new haxeon.ui.widgets.controls.Select(key + ":category", options, selectedCategory,
+		var selected = selectedCategory;
+		if (options.length > 0 && selected != null) children.push(new KeyedView("category",
+			new SettingsFocusRegion(new haxeon.ui.widgets.controls.Select(key + ":category", options, selected,
 			select),
 			onCategory)));
 		children.push(new KeyedView("inspector", inspector));
@@ -401,9 +404,10 @@ private class SettingsTreeModel implements TreeViewModel {
 	var query:String = "";
 	var contentKey:String = "";
 
-	public function new() {categories = [];
-	roots = [];
-	children = new Map();
+	public function new() {
+		categories = [];
+		roots = [];
+		children = new Map();
 	}
 
 	public function update(next:Array<String>, nextCounts:Map<String, Int>, filter:String):Void {
@@ -417,12 +421,13 @@ private class SettingsTreeModel implements TreeViewModel {
 		children = new Map();
 		for (category in categories) {
 			var root = category.split("/")[0];
-			if (roots.indexOf(root) < 0) {
+			var members = children.get(root);
+			if (members == null) {
 				roots.push(root);
-				var empty:Array<String> = [];
-				children.set(root, empty);
+				members = [];
+				children.set(root, members);
 			}
-			if (category != root) children.get(root).push(category);
+			if (category != root) members.push(category);
 		}
 	}
 

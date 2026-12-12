@@ -92,8 +92,8 @@ class ProgramObjects {
  * is the same; the typed program's objects (`publishObjects`) and those of the structures kept units met
  * (`publishKeptStructures`), each read of the inputs and of the objects and printers it holds (`SessionState.irObjects`,
  * `SessionState.irGeneration`); and all of them in order (`programObjects`), a read of those two. A whole holds while nothing it
- * read changed: an object or a printer made again different, which a structure whose openness flipped makes
- * (`StructureOpenness`), or one a rollback dropped. What it was made of besides queries, the typed program, it compares itself.
+ * read changed: an object or a printer made again different, which a lowering fact that changed makes (`LoweringFacts`),
+ * or one a rollback dropped. What it was made of besides queries, the typed program, it compares itself.
  */
 class ObjectPublication {
 	public final inputs:ComputedQueryKind<ObjectInputs>;
@@ -411,7 +411,7 @@ class FrontendIrAssemblyPhase {
 	static function makeClassObject(state:SessionState, generator:IrGenerator,
 			classDecl:compiler.types.TypedAst.TypedClass,
 			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, inputs:ObjectInputs):IrObject {
-		generator.takeStructureReads();
+		generator.takeReads();
 		return keepObject(state, generator, IrSymbol.of(classDecl.name).id,
 			IrProgramAssembler.classObject(generator, classDecl, classesByName, inputs.abiTarget), classDecl,
 			inputs).object;
@@ -419,13 +419,13 @@ class FrontendIrAssemblyPhase {
 
 	/**
 	 * Keeps `object`, made by `generator` from `declaration` under `inputs`, as the session's object of `key`: one made again the
-	 * same is the one the program had, which now holds for what this one was made from. It reads the openness of the structures
-	 * its fields' types name (`StructureOpenness`), so a flip of one makes it again.
+	 * same is the one the program had, which now holds for what this one was made from. It reads the facts its fields' types
+	 * lower by (`LoweringFacts`), so a change of one makes it again.
 	 */
 	static function keepObject(state:SessionState, generator:IrGenerator, key:Int, object:IrObject,
 			declaration:Null<compiler.types.TypedAst.TypedClass>, inputs:ObjectInputs):KeptObject {
 		var queries = state.queries,
-			reads = state.structureOpenness.readsOf(queries, generator.takeStructureReads(), generator.facts),
+			reads = state.loweringFacts.readsOf(queries, generator.takeReads(), generator.facts),
 			entry = state.irObjects.put(queries, key, new KeptObject(object, declaration, inputs), reads);
 		entry.declaration = declaration;
 		entry.inputs = inputs;
@@ -444,7 +444,7 @@ class FrontendIrAssemblyPhase {
 			&& kept.current(state.queries, kept.slotOf(key)))
 			kept.put(state.queries, key, entry);
 		else {
-			generator.takeStructureReads();
+			generator.takeReads();
 			entry = keepObject(state, generator, key,
 				IrProgramAssembler.structureObject(generator, anonymous, inputs.printsStructures, inputs.abiTarget),
 				null,
@@ -575,8 +575,8 @@ class FrontendIrAssemblyPhase {
 
 	/**
 	 * The printer of structure `anonymous` (`IrProgramAssembler.anonymousString`), a result in the session's database: it reads
-	 * nothing of the structure but its object (its fields' names and lowered types, in order) and the openness of the structures
-	 * it lowers (`StructureOpenness`), so last build's is kept while those are. A later build may take the object without typing
+	 * nothing of the structure but its object (its fields' names and lowered types, in order) and the facts the types it lowers
+	 * read (`LoweringFacts`), so last build's is kept while those are. A later build may take the object without typing
 	 * the structure again, and its printer with it (`assembleTables`).
 	 */
 	public static function structurePrinter(build:FrontendBuild, generator:IrGenerator,
@@ -596,9 +596,9 @@ class FrontendIrAssemblyPhase {
 		}
 		generation.begin(queries, slot);
 		state.irObjects.get(queries, object);
-		generator.takeStructureReads();
+		generator.takeReads();
 		var printer = IrProgramAssembler.anonymousString(generator, anonymous);
-		state.structureOpenness.read(queries, generator.takeStructureReads(), generator.facts);
+		state.loweringFacts.read(queries, generator.takeReads(), generator.facts);
 		return generation.end(queries, slot, printer);
 	}
 
@@ -620,8 +620,8 @@ class FrontendIrAssemblyPhase {
 
 	/**
 	 * The boot function `name` made from `from` (`IrProgramAssembler.staticInitializersFrom`), a result in the session's database:
-	 * last build's while it is made from the same typed fields (`SessionState.initializerInputs`) and the structures it lowers
-	 * kept their openness (`StructureOpenness`), else made now.
+	 * last build's while it is made from the same typed fields (`SessionState.initializerInputs`) and the facts the types it lowers
+	 * read stay (`LoweringFacts`), else made now.
 	 */
 	public static function bootFunction(build:FrontendBuild, name:String,
 			from:Array<compiler.types.TypedAst.TypedField>,
@@ -630,7 +630,7 @@ class FrontendIrAssemblyPhase {
 			queries = state.queries,
 			generation = state.irGeneration,
 			generator = build.generator,
-			openness = state.structureOpenness,
+			lowering = state.loweringFacts,
 			key = IrSymbol.of(name).id,
 			slot = generation.slotFor(key);
 		var storedInit = settledLazy;
@@ -643,7 +643,7 @@ class FrontendIrAssemblyPhase {
 		// Fields restored without their initializers make no boot function again: last build's holds while its structures do.
 		if (storedInit) {
 			var kept = generation.kept(key);
-			if (kept != null && !openness.staleIr(queries, generation, key, kept))
+			if (kept != null && !lowering.staleIr(queries, generation, key, kept))
 				return kept;
 		}
 		state.initializerInputs.put(queries, key, from);
@@ -657,9 +657,9 @@ class FrontendIrAssemblyPhase {
 		}
 		generation.begin(queries, slot);
 		state.initializerInputs.get(queries, key);
-		generator.takeStructureReads();
+		generator.takeReads();
 		var made = make();
-		openness.read(queries, generator.takeStructureReads(), generator.facts);
+		lowering.read(queries, generator.takeReads(), generator.facts);
 		return generation.end(queries, slot, made);
 	}
 

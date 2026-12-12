@@ -303,16 +303,17 @@ class FrontendTypingPhase {
 			} else
 				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
 					allOpenedStructures);
-			// Each shape's openness is a fact of its own (ADR 0040): a flip changes what read that fact alone. A unit this build does
-			// not type keeps its IR, so one whose IR read a flipped fact is typed again before IR generation, and any restored
+			// Each shape's openness (ADR 0040) and each type's owner is a fact of its own: a change changes what read that fact alone.
+			// A unit this build does not type keeps its IR, so one whose IR read a changed fact is typed again before IR
+			// generation (a generic class's method body can move a type it holds to another owner), and any restored
 			// class with stripped static initializers whose boot IR became stale is evicted from `keptTyped`.
-			var openness = context.state.structureOpenness, keepsSession = context.session != null;
+			var lowering = context.state.loweringFacts, keepsSession = context.session != null;
 			if (keepsSession)
-				openness.publish(context.state.queries, programFacts);
-			build.structuresFlipped = keepsSession && openness.flippedAt > context.state.structureFlipsSeen;
-			context.state.structureFlipsSeen = openness.flippedAt;
+				lowering.publish(context.state.queries, programFacts);
+			build.loweringFactsChanged = keepsSession && lowering.changedAt > context.state.loweringChangesSeen;
+			context.state.loweringChangesSeen = lowering.changedAt;
 			var needFlippedRetype = false;
-			if (build.structuresFlipped) {
+			if (build.loweringFactsChanged) {
 				if (selectReleasedStaleUnits(context, names, selected, semanticAssembly.invalidated))
 					needFlippedRetype = true;
 				if (build.lowerToIr && keptTyped != null && hasStrippedStaticInitializers(keptTyped.classes)) {
@@ -395,12 +396,12 @@ class FrontendTypingPhase {
 					typedResult.typedUnits, semanticAssembly.invalidated);
 				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
 					allOpenedStructures);
-				openness.publish(context.state.queries, programFacts);
-				context.state.structureFlipsSeen = openness.flippedAt;
+				lowering.publish(context.state.queries, programFacts);
+				context.state.loweringChangesSeen = lowering.changedAt;
 			}
 			build.generator = new IrGenerator(programFacts);
 			if (keepsSession)
-				build.generator.recordStructureReads();
+				build.generator.recordReads();
 			build.typerMetrics = typedResult.metrics;
 			var runtimeDependencies = typedResult.runtimeDependencies;
 			build.runtimeDependencies = runtimeDependencies;
@@ -793,8 +794,8 @@ class FrontendTypingPhase {
 	}
 
 	/**
-	 * Selects every unit kept from an earlier build whose IR read the openness of a shape that flipped since
-	 * (`StructureOpenness.staleIr`), so it is typed and lowered again: its body may be released, and the IR of a unit typing does
+	 * Selects every unit kept from an earlier build whose IR read a lowering fact that changed since (`LoweringFacts.staleIr`),
+	 * so it is typed and lowered again: its body may be released, and the IR of a unit typing does
 	 * not visit is the one it kept. Returns whether any unit was added.
 	 */
 	static function selectReleasedStaleUnits(context:CompilationContext, names:Array<String>,
@@ -802,7 +803,7 @@ class FrontendTypingPhase {
 		var added = false,
 			queries = context.state.queries,
 			generation = context.state.irGeneration,
-			openness = context.state.structureOpenness;
+			lowering = context.state.loweringFacts;
 		for (name in names) {
 			var modState = context.state.modules.get(name);
 			if (modState == null)
@@ -810,7 +811,7 @@ class FrontendTypingPhase {
 			for (unitName => unit in modState.units.all) {
 				var fn = unit.typed, ir = unit.ir;
 				if (fn == null || ir == null || unit.irPending || selected.exists(unitName)
-					|| !openness.staleIr(queries, generation, ir.symbol.id, ir))
+					|| !lowering.staleIr(queries, generation, ir.symbol.id, ir))
 					continue;
 				var target = fn.origin != null ? fn.origin : unitName;
 				selected.set(target, true);

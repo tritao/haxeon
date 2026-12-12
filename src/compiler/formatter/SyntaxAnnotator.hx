@@ -385,13 +385,16 @@ class SyntaxAnnotator {
 				cursor--;
 			}
 		}
+		// The type name keeps a constructor whose body starts `x = 1` (`function new() {`) from reading as an initializer.
+		var named = false;
 		while (cursor >= 0) {
 			var kind = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
 			if (kind == TokenKind.Identifier || kind == TokenKind.Dot) {
+				named = true;
 				cursor--;
 				continue;
 			}
-			return kind == TokenKind.New;
+			return named && kind == TokenKind.New;
 		}
 		return false;
 	}

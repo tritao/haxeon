@@ -93,7 +93,7 @@ class GenericOwnerPolicyMain {
 	static function registerTypes(session:TypingSession, type:CompilerType):Void {
 		var uses = compiler.types.typing.ProgramTypeUses.add(session, null, type);
 		if (uses != null)
-			uses.register(session, null);
+			uses.register(session, null, false);
 	}
 
 	static function expectComplexityLimit(session:TypingSession, argument:CompilerType):Void {

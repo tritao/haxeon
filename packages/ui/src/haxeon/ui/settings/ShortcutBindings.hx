@@ -76,9 +76,10 @@ class ShortcutBindings {
 
 	function load():Void {
 		var saved = store.getState(STATE_KEY);
-		if (saved == null || saved.asObject() == null)
+		var fields = saved == null ? null : saved.asObject();
+		if (fields == null)
 			return;
-		for (field in saved.asObject()) {
+		for (field in fields) {
 			var names = field.value.asList();
 			if (names == null)
 				continue;

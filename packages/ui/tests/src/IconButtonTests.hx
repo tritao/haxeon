@@ -54,7 +54,9 @@ import std.test.Expect;
 	var first = new HistoryRow(owner).build(context).node();
 	store.endFrame();
 	var action:IconButton = cast HistoryRow.button;
-	action.onClick();
+	var click = action.onClick;
+	if (click == null) return Expect.fail("check 6 callback");
+	click();
 	context.beginFrame();
 	var same = new HistoryRow(owner).build(context).node();
 	store.endFrame();
@@ -64,7 +66,9 @@ import std.test.Expect;
 	var changed = new HistoryRow(replacement).build(context).node();
 	store.endFrame();
 	action = cast HistoryRow.button;
-	action.onClick();
+	click = action.onClick;
+	if (click == null) return Expect.fail("check 7 callback");
+	click();
 	// The new model rebuilds the child; the button's inputs are equal apart from its callback, so its body is kept.
 	if (changed != same || HistoryRow.builds != 2 || owner.calls != 1
 		|| replacement.calls != 1) return Expect.fail("check 7");

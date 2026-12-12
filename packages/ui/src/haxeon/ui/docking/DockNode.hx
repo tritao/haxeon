@@ -229,12 +229,12 @@ enum DockNode {
 	}
 
 	/** Validates IDs, uniqueness, active tabs, and split ratios. */
-	public function validate(known:Map<String, Bool>):Null<String> {
+	public function validate(known:Null<Map<String, Bool>>):Null<String> {
 		var seen:Map<String, Bool> = new Map();
 		return validateNode(this, known, seen);
 	}
 
-	static function validateNode(node:DockNode, known:Map<String, Bool>,
+	static function validateNode(node:DockNode, known:Null<Map<String, Bool>>,
 			seen:Map<String, Bool>):Null<String> {
 		if (node == null)
 			return "Dock layout contains a null node";
@@ -263,7 +263,7 @@ enum DockNode {
 		};
 	}
 
-	static function validatePanel(id:String, known:Map<String, Bool>,
+	static function validatePanel(id:String, known:Null<Map<String, Bool>>,
 			seen:Map<String, Bool>):Null<String> {
 		if (id == null || id.isEmpty())
 			return "Dock panels require stable IDs";

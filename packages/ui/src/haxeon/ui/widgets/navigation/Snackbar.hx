@@ -70,6 +70,7 @@ class Snackbar implements View {
 		messageStyle.width = LayoutAxis.grow();
 		message.layout.style = messageStyle;
 		node.add(message);
+		var actionLabel = this.actionLabel;
 		if (actionLabel != null && !actionLabel.isEmpty()) {
 			var actionStyle = new LayoutStyle {
 				height = LayoutAxis.fixed(NavUi.touchTarget),
