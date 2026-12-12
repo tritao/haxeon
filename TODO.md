@@ -221,8 +221,8 @@ Design debt and levers left once the peak work lands:
      - The headerless map lookup now splits blocks in the target stage, after
        generation; any pass that keyed on the old block order should key on
        the rewrite instead.
-  2. Inline enum storage, scalar arguments and closures, value-array shapes
-     and the three fixpoints become a summary on the query engine plus a
+  2. Done: inline enum storage, scalar arguments and closures, value-array
+     shapes and the three fixpoints are a summary on the query engine plus a
      local rewrite each, in edit-cost order
      ([IR_PASS_INVENTORY.md](docs/design/IR_PASS_INVENTORY.md)).
      - Done: value-array shapes. The generator names no value-array storage:
@@ -282,9 +282,8 @@ Design debt and levers left once the peak work lands:
        value layouts are read per object a rewrite's types name (`LAYOUT`,
        its declaration and the value objects it holds), not as one fact of
        every value object, so an edit of a value object no candidate call
-       names rewrites no caller again. Output is byte-identical. Left:
-       re-deciding the fixpoint by the cone of the changed functions (rule 3
-       (c) of IR_PASS_INVENTORY.md).
+       names rewrites no caller again. Output is byte-identical. The fixpoint
+       stays whole, as the two below (see the last item).
      - Done for the rewrite: the nullable scalar flow. Its choice stays the
        whole, exact fixpoint (`IrNullableScalarFlow.CHOICE`, kept while the
        functions that may be candidates are the same); each rewrite and
@@ -317,9 +316,19 @@ Design debt and levers left once the peak work lands:
        (ADR 0023), and generated IR keeps naming them; `$optional-value:copy:`
        is a logical copy by value class, which the optional scalar flow
        resolves or makes a helper for.
-     - Next: the optional scalar flow's rewrite per callee the same way;
-       the fixpoints by cone only where a profile shows the choice's own
-       run in an edit's cost.
+     - Done for the rewrite: the optional scalar flow, the same way. Its
+       choice stays the whole, exact fixpoint (`IrOptionalScalarFlow.CHOICE`,
+       kept while the functions with an optional value argument or result
+       are the same); each rewrite and scalar form reads whether there is any
+       candidate (`ANY`), and only then, per function it calls, takes as a
+       closure or resolves a method call to, whether that one is a candidate
+       with its argument and result types (`CANDIDATE`), and the value slots
+       per value (`LAYOUT`). So a change of one candidate rewrites again only
+       its callers (`OptionalScalarFlowWarmEditMain`). Output is
+       byte-identical.
+     - Not planned: the fixpoints by cone, unless a profile shows the
+       choice's own run, not the rewrites, in an edit's cost
+       (IR_PASS_INVENTORY.md, step 7).
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.

@@ -18,6 +18,7 @@ import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrSymbol;
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrTypeIdentity;
@@ -46,11 +47,13 @@ private typedef OptionalClosure = {
  * Scalar components for optional values that do not need a boxed representation, per function (`IrFunctionPass`). A function's
  * summary says whether its types name a nullable object at all (`NULLABLE_OBJECTS`) and whether it calls an optional value
  * helper (`CALLS_HELPERS`). Its rewrite reads, for each nullable object its signature and values have, whether the object is a
- * value class (`VALUE`); for a function with an optional value, also which functions it calls are candidates (`CANDIDATE`), what
- * it reads of the classes it touches (`OBJECT`), of the values' slots (`LAYOUT`), of the methods it resolves (`METHOD`,
- * `UNIQUE`) and of the callees it passes a place to (`CALLEE`). It asks for the copy, box and unbox helpers the function it hands
- * on calls, the receiver checks and the component wrappers. `finish` adds the candidates' scalar forms, the receiver checks and
- * the helpers, each derived (`IrFunctionStages.derived`) from what it reads the same way.
+ * value class (`VALUE`); for a function with an optional value, also whether there is any candidate (`ANY`) and then whether
+ * each function it calls is one and the signature its scalar form is called by (`CANDIDATE`), what it reads of the classes it
+ * touches (`OBJECT`), of the values' slots (`LAYOUT`, per value), of the methods it resolves (`METHOD`, `UNIQUE`) and of the
+ * callees it passes a place to (`CALLEE`). It asks for the copy, box and unbox helpers the function it hands on calls, the
+ * receiver checks and the component wrappers. `finish` adds the candidates' scalar forms, the receiver checks and the helpers,
+ * each derived (`IrFunctionStages.derived`) from what it reads the same way. The choice stays the whole fixpoint, kept as a
+ * session step (`CHOICE`): its rewrites, not its run, are what scale with the program, and they read it per callee.
  */
 @:nullSafety(Strict)
 class IrOptionalScalarFlow extends IrFunctionPass {
@@ -64,7 +67,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** Whether an object, by name, is a value class: 1 or 0. */
 	static inline final VALUE = 0;
 
-	/** Whether a function, by name, is a candidate: 1 or 0. */
+	/**
+	 * The fact of a function by name: 0 when it is not a candidate, else what a call of it reads of the choice, interned: the
+	 * types of its arguments and result, which its scalar form's signature is made from.
+	 */
 	static inline final CANDIDATE = 1;
 
 	/** The declaration of a class, by name (`objectText`): its base, whether it is a value and its fields. */
@@ -81,6 +87,12 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	/** What passing a place to a function reads of it (`calleeText`), by its name. */
 	static inline final CALLEE = 6;
+
+	/**
+	 * The fact of the choice as a whole, by the empty key: 1 when there is any candidate, else 0. A rewrite reads it before any
+	 * call's `CANDIDATE` or the method resolution of a call that may run one, and reads neither while there is none.
+	 */
+	static inline final ANY = 7;
 
 	// Requests, besides the optional value helpers (`IrOptionalHelpers`).
 
@@ -153,6 +165,12 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	var choiceKept = false;
 	var cacheHit:Null<IrOptionalScalarFlowCache> = null;
 	var pendingCache:Null<IrOptionalScalarFlowCache> = null;
+
+	/** Whether there is any candidate, set once they are chosen (`ANY`). */
+	var anyCandidate = false;
+
+	/** Whether the rewrite or helper being made read yet whether there is any candidate (`ANY`). */
+	var anyRead = false;
 
 	/** The wrappers and receiver checks the rewrite being made asked for, so each is asked for once. */
 	var askedNow:Map<String, Bool> = [];
@@ -278,6 +296,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				memo.end(known.database, saved);
 			}
 		}
+		anyCandidate = !Maps.isEmpty(candidates);
 		if (known != null)
 			for (name => fn in candidates)
 				versions.set(name, fn.version);
@@ -389,7 +408,11 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		reading = null;
 		var value = switch kind {
 			case VALUE: isValueName(key) ? 1 : 0;
-			case CANDIDATE: candidates.exists(key) ? 1 : 0;
+			case ANY: anyCandidate ? 1 : 0;
+			case CANDIDATE:
+				var called = candidates.get(key), known = stageMemos;
+				// Without a session a read is answered here and checked by nothing, so no text is made for it.
+				called == null ? 0 : known == null ? 1 : known.stageFacts.intern(candidateText(called));
 			case _:
 				var known = stageMemos;
 				known == null ? 0 : known.stageFacts.intern(switch kind {
@@ -428,6 +451,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	function readingWith<T>(reader:IrFactReader, make:() -> T):T {
 		reading = reader;
 		askedNow = [];
+		anyRead = false;
 		var made = make();
 		reading = null;
 		return made;
@@ -562,8 +586,36 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	/** Whether `name` is a candidate, read as a fact. */
 	function isCandidate(name:String):Bool {
+		if (!mayCall())
+			return false;
 		record(CANDIDATE, name);
 		return candidates.exists(name);
+	}
+
+	/**
+	 * Whether a call may run a candidate: while a function is rewritten, whether there is any (`ANY`, read once per rewrite), so
+	 * a rewrite reads no call's candidacy while there is none; always while the candidates are chosen.
+	 */
+	function mayCall():Bool {
+		var current = reading;
+		if (current == null)
+			return true;
+		if (!anyRead) {
+			anyRead = true;
+			current.read(ANY, "");
+		}
+		return anyCandidate;
+	}
+
+	/** What a call of the candidate `fn` reads of it (`CANDIDATE`): the argument and result types its scalar form takes. */
+	static function candidateText(fn:IrFunction):String {
+		var text = new StringBuf();
+		for (argument in fn.arguments) {
+			text.add(IrTypeIdentity.text(argument.type));
+			text.add("\n");
+		}
+		text.add(IrTypeIdentity.text(fn.result));
+		return text.toString();
 	}
 
 	/** The declaration of class `name`, read as a fact. */
@@ -730,6 +782,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	}
 
 	function hasCandidateMethod(exact:Map<Int, String>, receiver:IrValueId, receiverType:IrType, name:String):Bool {
+		if (!mayCall())
+			return false;
 		var target = resolvedMethod(exact, receiver, receiverType, name);
 		return target != null && isCandidate(target);
 	}
