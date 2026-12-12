@@ -28,9 +28,16 @@ The load average is printed and saved in the JSON, with a warning on a busy
 machine: other builds running alongside skew timings, so compare runs only when
 the load is low.
 
-Method: each build is checked against the expected output, then one discarded
-warmup run and `--runs` timed runs. Times are whole-process wall clock (startup
-and JIT warmup included) with peak RSS; there is no in-process warmup yet.
+Each build must pass the small expected-output test. After one discarded warmup per
+configuration, each round rotates the starting language. The runner compares SHA-256
+hashes of stdout with surrounding whitespace stripped across warmups and timed runs.
+Any disagreement invalidates the comparison for that problem. Agreement alone cannot
+detect an error shared by all implementations.
+
+The JSON records the checkout and VM revisions, VM binary hash, host platform, inputs,
+and times in execution order. Times include process startup and JIT warmup. The summary
+reports median, median absolute deviation (MAD), nearest-rank p95 and peak RSS.
+Use at least 20 rounds to distinguish p95 from the slowest sample.
 
 Caveats: the C# `spectral-norm` and `fasta` variants are multi-threaded, so
 compare them with that in mind; `size` indexes each problem's two input sizes.

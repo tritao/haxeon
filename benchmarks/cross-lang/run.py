@@ -17,7 +17,7 @@ Timed runs are pinned to one core (a P-core on hybrid CPUs) so results do not de
 the process; this also makes the multi-threaded C# variants single-threaded, matching the single-threaded Haxe.
 Use --no-pin to let the OS schedule freely. The load average is recorded before and after, and a busy machine warns.
 """
-import argparse, json, os, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, hashlib, json, math, os, platform, shutil, statistics, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -44,11 +44,15 @@ def parse_cpu_list(text):
 
 
 def default_cpu():
-    """The first performance core on a hybrid CPU, otherwise CPU 0."""
+    """Prefer a performance core within the current affinity mask."""
+    allowed = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else {0}
     try:
-        return parse_cpu_list(Path("/sys/devices/cpu_core/cpus").read_text())[0]
-    except (OSError, ValueError, IndexError):
-        return 0
+        for cpu in parse_cpu_list(Path("/sys/devices/cpu_core/cpus").read_text()):
+            if cpu in allowed:
+                return cpu
+    except (OSError, ValueError):
+        pass
+    return min(allowed)
 
 
 def find(local, name):
@@ -171,7 +175,75 @@ def run_once(cmd, args, env):
         mib = int(rss.split()[0]) / 1048576
     else:
         mib = int(err.rpartition("\n")[2].split()[0]) / 1024
-    return r.stdout.decode(errors="replace"), dt, mib
+    return r.stdout, dt, mib
+
+
+def revision(directory):
+    if not shutil.which("git") or not (directory / ".git").exists():
+        return None
+    r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=directory, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def summarize(samples):
+    times = [elapsed for elapsed, _ in samples]
+    median = statistics.median(times)
+    return dict(times=times, median=median, mad=statistics.median(abs(t - median) for t in times),
+                p95=sorted(times)[math.ceil(.95 * len(times)) - 1], rss_mib=max(m for _, m in samples))
+
+
+def measure(problem, langs, tmp, size, runs, test_only):
+    spec = PROBLEMS[problem]
+    rows, ready = [], []
+    for lang in langs:
+        row = dict(problem=problem, lang=lang, source=source_name(lang, spec))
+        rows.append(row)
+        try:
+            cmd, env = build(lang, problem, spec, tmp / f"{problem}-{lang}")
+        except Skip as e:
+            row.update(status="skip", detail=str(e))
+            continue
+        except RuntimeError as e:
+            row.update(status="build-fail", detail=str(e))
+            continue
+        try:
+            for args, exp in spec["tests"]:
+                got, _, _ = run_once(cmd, args, env)
+                if got.strip() != (HERE / problem / exp).read_bytes().strip():
+                    raise RuntimeError(f"output mismatch for input '{args}'")
+        except RuntimeError as e:
+            row.update(status="fail", detail=str(e))
+            continue
+        row["status"] = "ok"
+        ready.append((row, cmd, env, []))
+
+    if test_only or not ready:
+        return rows
+    args = spec["bench"][size]
+    hashes = set()
+    for i in range(-1, runs):
+        # One discarded warmup per language, then rotate who runs first.
+        offset = max(0, i) % len(ready)
+        for row, cmd, env, samples in ready[offset:] + ready[:offset]:
+            if row["status"] != "ok":
+                continue
+            try:
+                output, elapsed, rss = run_once(cmd, args, env)
+            except RuntimeError as e:
+                row.update(status="fail", detail=str(e))
+                continue
+            digest = hashlib.sha256(output.strip()).hexdigest()
+            hashes.add(digest)
+            row.update(input=args, output_sha256=digest)
+            if i >= 0:
+                samples.append((elapsed, rss))
+    for row, _, _, samples in ready:
+        if row["status"] == "ok":
+            if len(hashes) != 1:
+                row.update(status="fail", detail=f"benchmark outputs disagree for input '{args}'")
+            else:
+                row.update(summarize(samples))
+    return rows
 
 
 def main():
@@ -186,6 +258,14 @@ def main():
     ap.add_argument("--json", default=str(ROOT / "out" / "cross-lang.json"))
     a = ap.parse_args()
 
+    langs, problems = a.langs.split(","), a.problems.split(",")
+    if a.runs < 1:
+        ap.error("--runs must be positive")
+    if not set(langs) <= set(LANGS) or not set(problems) <= set(PROBLEMS):
+        ap.error("unknown language or problem")
+    if any(not 0 <= a.size < len(PROBLEMS[p]["bench"]) for p in problems):
+        ap.error("invalid --size")
+    PIN.clear()
     if not a.no_pin and shutil.which("taskset"):
         cpu = a.cpu if a.cpu is not None else default_cpu()
         PIN.extend(["taskset", "-c", str(cpu)])
@@ -194,44 +274,23 @@ def main():
     if load_before > cores / 4:
         print(f"warning: load average {load_before:.1f} on {cores} cpus; other work may skew timings", file=sys.stderr)
     print(f"pinned to: {PIN[-1] if PIN else 'none'}   load: {load_before:.2f}")
-    results, tmp = [], Path(tempfile.mkdtemp(prefix="xlang-"))
-    print(f"{'problem':14}{'lang':12}{'status':9}{'median s':>10}{'p95 s':>9}{'rss MiB':>9}")
-    for problem in a.problems.split(","):
-        spec = PROBLEMS[problem]
-        for lang in a.langs.split(","):
-            row = dict(problem=problem, lang=lang, source=source_name(lang, spec))
-            try:
-                cmd, env = build(lang, problem, spec, tmp / f"{problem}-{lang}")
-            except Skip as e:
-                row.update(status="skip", detail=str(e))
-            except RuntimeError as e:
-                row.update(status="build-fail", detail=str(e))
-            else:
-                try:
-                    for args, exp in spec["tests"]:
-                        got, _, _ = run_once(cmd, args, env)
-                        want = (HERE / problem / exp).read_text()
-                        if got.strip() != want.strip():
-                            raise RuntimeError(f"output mismatch for input '{args}'")
-                    row["status"] = "ok"
-                    if not a.test_only:
-                        args = spec["bench"][a.size]
-                        run_once(cmd, args, env)  # warmup, discarded
-                        samples = [run_once(cmd, args, env) for _ in range(a.runs)]
-                        ts = sorted(s[1] for s in samples)
-                        row.update(input=args, times=ts, median=statistics.median(ts),
-                                   p95=ts[min(len(ts) - 1, int(0.95 * len(ts)))],
-                                   rss_mib=max(s[2] for s in samples))
-                except RuntimeError as e:
-                    row.update(status="fail", detail=str(e))
-            results.append(row)
-            print(f"{problem:14}{lang:12}{row['status']:9}"
-                  + (f"{row['median']:10.3f}{row['p95']:9.3f}{row['rss_mib']:9.0f}" if "median" in row else
-                     f"  {row.get('detail', '')[:60].splitlines()[0] if row.get('detail') else ''}"))
+    results = []
+    print(f"{'problem':14}{'lang':12}{'status':12}{'median s':>10}{'MAD s':>9}{'p95 s':>9}{'rss MiB':>9}")
+    with tempfile.TemporaryDirectory(prefix="xlang-") as tmp:
+        for problem in problems:
+            for row in measure(problem, langs, Path(tmp), a.size, a.runs, a.test_only):
+                results.append(row)
+                values = (f"{row['median']:10.3f}{row['mad']:9.3f}{row['p95']:9.3f}{row['rss_mib']:9.0f}"
+                          if "median" in row else row.get("detail", "")[:80].partition("\n")[0])
+                print(f"{problem:14}{row['lang']:12}{row['status']:12}{values}")
     load_after = os.getloadavg()[0]
     print(f"load: {load_after:.2f} (before {load_before:.2f})")
     Path(a.json).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.json).write_text(json.dumps(dict(runs=a.runs, pinned_cpu=int(PIN[-1]) if PIN else None, load_before=load_before,
+    Path(a.json).write_text(json.dumps(dict(runs=a.runs, size=a.size, test_only=a.test_only,
+                                            order="rotating", langs=langs, system=platform.platform(), cpus=cores,
+                                            revision=revision(ROOT), vm_revision=revision(ROOT / "vendor/hashlink"),
+                                            vm_sha256=hashlib.sha256(HL.read_bytes()).hexdigest() if HL.is_file() else None,
+                                            pinned_cpu=int(PIN[-1]) if PIN else None, load_before=load_before,
                                             load_after=load_after, results=results), indent=2))
     shutil.rmtree(tmp, ignore_errors=True)
     # A missing toolchain is a skip; a program that does not build or gives the wrong output fails the run.
