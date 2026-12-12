@@ -110,14 +110,26 @@ class WasmGcTypePlan {
 	public var mapWalkTypeIndex(default, null):Int = -1;
 
 	/**
-	 * Supertype of every class struct, whose first field is the module's class ID. Reading it
-	 * from any Dynamic value is one test and one field read, which is what makes dispatch on a value's class independent of
-	 * how many classes the program has. -1 when the program has no objects.
+	 * Supertype of every class struct, whose first field is the module's class ID and second its identity hash
+	 * (`IDENTITY_HASH_FIELD`). Reading the class ID from any Dynamic value is one test and one field read, which is what
+	 * makes dispatch on a value's class independent of how many classes the program has. -1 when the program has no objects.
 	 */
 	public var objectRootTypeIndex(default, null):Int = -1;
 
-	/** Fields before an object's own: the class id. */
-	public static inline final OBJECT_HEADER_FIELDS = 1;
+	/**
+	 * The header field of an object's identity hash (`runtime.IdentityHash`): 0 until the object is first hashed, then the
+	 * number it was given. A reference has no address to hash on Wasm GC, so an object keeps its own.
+	 */
+	public static inline final IDENTITY_HASH_FIELD = 1;
+
+	/** Fields before an object's own: the class id and the identity hash. */
+	public static inline final OBJECT_HEADER_FIELDS = 2;
+
+	/** The field of an object with a byte payload (`usesBytePayload`) that holds its byte array. */
+	public static inline final PAYLOAD_BYTES_FIELD = OBJECT_HEADER_FIELDS;
+
+	/** The field of an object with a byte payload that holds the payload's offset in its byte array. */
+	public static inline final PAYLOAD_OFFSET_FIELD = OBJECT_HEADER_FIELDS + 1;
 
 	/** Immutable `(array i32)` holding `RuntimeData.address` tables, or -1 when the program has none. */
 	public var staticDataTypeIndex(default, null):Int = -1;
@@ -753,6 +765,10 @@ class WasmGcTypePlan {
 		}
 	}
 
+	/** The class id and the identity hash, which every class struct starts with (`OBJECT_HEADER_FIELDS`). */
+	static function objectHeaderFields():Array<WasmFieldType>
+		return [{type: Value(I32), mutable: true}, {type: Value(I32), mutable: true}];
+
 	function defineNamedTypes():Void {
 		for (object in orderedObjects) {
 			var fields = physicalObjectFields.get(object.name);
@@ -760,12 +776,7 @@ class WasmGcTypePlan {
 				throw new InternalError('Missing flattened fields for Wasm GC object "${object.name}"');
 			var baseIndex = object.base == null ? null : objectTypeIndices.get(object.base),
 				supertypes:Array<Int> = [baseIndex == null ? objectRootTypeIndex : baseIndex],
-				wasmFields:Array<WasmFieldType> = [
-					{
-						type: Value(I32),
-						mutable: true
-					}
-				];
+				wasmFields = objectHeaderFields();
 			if (usesBytePayload(object.name))
 				wasmFields = wasmFields.concat([
 					{type: Value(Ref({nullable: true, heap: Type(byteArrayTypeIndex)})), mutable: true},
@@ -777,7 +788,7 @@ class WasmGcTypePlan {
 			setType(objectType(object.name), false, supertypes, Struct(wasmFields));
 		}
 		if (objectRootTypeIndex >= 0)
-			setType(objectRootTypeIndex, false, [], Struct([{type: Value(I32), mutable: true}]));
+			setType(objectRootTypeIndex, false, [], Struct(objectHeaderFields()));
 		if (enumRootTypeIndex >= 0)
 			setType(enumRootTypeIndex, false, [], Struct([{type: Value(I32), mutable: false}]));
 		for (enumDecl in program.enums) {

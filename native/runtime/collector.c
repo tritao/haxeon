@@ -25,6 +25,13 @@ static double micros_to_seconds( double micros ) {
 	return micros / 1e6;
 }
 
+/* runtime.IdentityHash: an object's identity hash, which the collector keeps across a block move. Keys are block starts,
+   so the fast path skips the page lookup while blocks cannot move. */
+HL_PRIM int HL_NAME(__identity_hash)( vdynamic *value ) {
+	return (int)hl_gc_obj_hash(value);
+}
+DEFINE_PRIM(_I32,__identity_hash,_DYN);
+
 /* Collecting is the runtime's on every target, so a Wasm build defines the same natives (WasmLinearRuntime). */
 HL_PRIM void HL_NAME(__collector_collect)( void ) {
 	hl_gc_collect();

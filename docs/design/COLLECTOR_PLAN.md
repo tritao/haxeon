@@ -669,7 +669,8 @@ across blocking FFI calls:
   whose objects are never hashed) plus a compact open-addressed side table (`gc_moved_hashes`) for relocated hashed
   blocks, swept cleanly after full marks and freed on page detach. Switched `ObjectMap` (`hl_hohash`), `hl_mlookup_hash`
   (`std/maps.c`), `hl_ptr_compare` / `hl_dyn_compare` (`std/cast.c`), and `__reactive_hash` (`native/runtime/reactive.c`)
-  onto `hl_gc_identity_hash`.
+  onto `hl_gc_identity_hash`. `haxe.ds.ObjectMap` and `ReactiveSource` now hash through `runtime.IdentityHash.of`
+  (`__identity_hash`, `native/runtime/collector.c`, on `hl_gc_obj_hash`).
 - **Native pinning contract (`hl_gc_pin`, `hl_gc_unpin`, `hl_gc_is_pinned`)**: thread-safe, refcounted open-addressed
   pin table normalizing interior pointers to block starts via `gc_allocator_block_holding`; integrated into
   `gc_mark_from_roots` so pinned blocks stay both alive and unmoved across full and young collections (O(1) zero-cost

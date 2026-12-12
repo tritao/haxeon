@@ -39,10 +39,8 @@ class ReferenceIdentityMain {
 	}
 	static function main():Void {
 		var hashCompiler = new Compiler("stdlib");
-		hashCompiler.update("std/reactive/ReactiveHash.hx",
-			sys.io.File.getContent("stdlib/std/reactive/ReactiveHash.hx"));
-		hashCompiler.update("std/reactive/ReactiveSource.hx", 'package std.reactive; class ReactiveSource { '
-			+ 'public final hash:Int; public function new() hash = ReactiveHash.next(this); }');
+		hashCompiler.update("std/reactive/ReactiveSource.hx", 'package std.reactive; import runtime.IdentityHash; '
+			+ 'class ReactiveSource { public final hash:Int; public function new() hash = IdentityHash.of(this); }');
 		hashCompiler.update("Main.hx", 'import std.reactive.ReactiveSource; '
 			+ 'function main():Int { var source = new ReactiveSource(); return source.hash == source.hash ? 42 : 1; }');
 		if (new IrInterpreter(hashCompiler.compile("Main").ir).run("main") != 42)

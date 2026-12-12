@@ -36,6 +36,29 @@ class WasmModuleSupport {
 
 	public static inline final HOST_STACK_BYTE = "stack_byte";
 
+	/** The runtime native of `runtime.IdentityHash.of`: an object's identity hash. */
+	public static inline final IDENTITY_HASH = "__identity_hash";
+
+	/**
+	 * Mixes the `I32` in `local` (an address, or a counter's value) into an identity hash, left on the stack: murmur3's
+	 * finalizer, which maps 0 to 0 and every other value to a different nonzero one.
+	 */
+	public static function mixIdentityHash(local:Int):Array<WasmInstruction> {
+		// Each step xors the value with its high bits shifted down, then multiplies; the last only xors.
+		var mixed:Array<WasmInstruction> = [LocalGet(local)];
+		for (step in [{shift: 16, multiplier: -2048144789}, {shift: 13, multiplier: -1028477387}])
+			mixed = mixed.concat([
+				LocalGet(local),
+				I32Const(step.shift),
+				I32ShrU,
+				I32Xor,
+				I32Const(step.multiplier),
+				I32Mul,
+				LocalTee(local)
+			]);
+		return mixed.concat([LocalGet(local), I32Const(16), I32ShrU, I32Xor]);
+	}
+
 	public static function enumCaseKey(name:String, constructor:Int):String
 		return "$enum-case:" + name.length + ":" + name + ":" + constructor;
 

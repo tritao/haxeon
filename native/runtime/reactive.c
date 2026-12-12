@@ -11,12 +11,6 @@ static REALTIME_REACTIVE_TLS vdynamic *realtime_reactive_collector;
 /* Module initialization claims the process-wide application thread. */
 static _Atomic(uintptr_t) realtime_reactive_owner;
 
-/* Address-independent identity hash stable across GC block moves. */
-HL_PRIM int HL_NAME(__reactive_hash)( vdynamic *source ) {
-	return (int)hl_gc_identity_hash(source);
-}
-DEFINE_PRIM(_I32,__reactive_hash,_DYN);
-
 HL_PRIM bool HL_NAME(__reactive_claim_owner)( void ) {
 	uintptr_t current = (uintptr_t)&realtime_reactive_collector, expected = 0;
 	return atomic_compare_exchange_strong(&realtime_reactive_owner, &expected, current) || expected == current;

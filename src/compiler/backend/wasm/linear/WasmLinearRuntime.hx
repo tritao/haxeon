@@ -132,6 +132,10 @@ class WasmLinearRuntime {
 					I64ExtendI32U,
 					Return
 				]));
+			// runtime.IdentityHash: the collector never moves a block, so the address is the object's identity.
+			case WasmModuleSupport.IDENTITY_HASH:
+				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [],
+					WasmModuleSupport.mixIdentityHash(0).concat([Return])));
 			case CLOSURE_RECEIVER_QUERY: module.addFunction(closureReceiverQuery(name));
 			case "__haxeon_bytes_data_pointer": addBytesDataPointer(module);
 			case "__haxeon_cstring_copy": addCStringCopy(module, allocator);
