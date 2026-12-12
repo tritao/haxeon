@@ -1,5 +1,7 @@
 class ExpectedError {}
-class ActualError {}
+class ActualError {
+	public function new() {}
+}
 
 function main():Int {
 	try {

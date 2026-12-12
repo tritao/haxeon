@@ -88,8 +88,10 @@ function main():Int {
 		return 11;
 	#if hl
 	var before = Collector.allocations();
+	#end
 	for (i in 1...17)
 		resizeEmitter.emit(new ResizePayload(i, i + 1));
+	#if hl
 	if (Collector.allocations() != before)
 		return 12;
 	#end

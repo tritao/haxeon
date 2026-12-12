@@ -1,4 +1,6 @@
-class Box {}
+class Box {
+	public function new() {}
+}
 
 class Main {
 	static function main():Int {

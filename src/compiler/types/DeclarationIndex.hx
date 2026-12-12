@@ -573,8 +573,9 @@ class DeclarationIndex {
 					entry.bareNominal(name, NominalKind.Interface);
 				case EnumType(decl) if (decl.typeParameters.length == 0):
 					entry.bareNominal(name, NominalKind.Enum);
+				// The kind resolution gives the class (`resolveNamedType`): the cached type is the one every later read of it returns.
 				case ClassType(decl) if (decl.typeParameters.length == 0):
-					entry.bareNominal(name, NominalKind.Class);
+					entry.bareNominal(name, isNativeValueClass(decl) ? NominalKind.NativeValue : NominalKind.Class);
 				case AbstractType(decl) if (decl.typeParameters.length == 0):
 					var primitive = primitiveAbstractRepresentation(decl);
 					if (primitive != null)

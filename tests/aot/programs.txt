@@ -109,7 +109,6 @@ date-runtime
 date-tools
 dead-pure-values
 declared-equality
-default-constructor-class
 default-parameter-inference
 defer-cleanup
 defer-exception-stack

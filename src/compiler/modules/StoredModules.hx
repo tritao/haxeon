@@ -405,7 +405,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				module.units.setTyped(unit.name, typed, module.revision, unit.keyPathUses, unit.openedStructures);
 				module.units.setIr(unit.name, state.irGeneration.kept(IrSymbol.of(unit.name).id));
 				module.units.setMade(unit.name, unit.made);
-			}
+			} else if (unit.openedStructures != null)
+				module.units.setOpenedStructures(unit.name, unit.openedStructures);
 			if (unit.typedBody)
 				module.units.setTypedBody(unit.name, true);
 			if (unit.irPending)
@@ -433,8 +434,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		return StoredModuleCodec.sameModuleDeclarations(left, right);
 
 	/**
-	 * The units written are those with IR (a unit without, typed by a build that did not lower it, is typed again), and the bodies
-	 * typed and dropped since (`ModuleUnit.typedBody` alone).
+	 * The units written are those with IR (a unit without, typed by a build that did not lower it, is typed again), the bodies
+	 * typed and dropped since (`ModuleUnit.typedBody` alone), and the units with structure openings, such as a field initializer.
 	 */
 	static function writeModule(output:QueryStoreWriter, @:escaping held:String->Null<SourceFile>, state:ModuleState,
 			facts:Null<compiler.semantic.DeclarationFacts>,
@@ -447,7 +448,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		ModuleOutline.write(output, state.outline);
 		output.text(state.canonicalScope);
 		var names =
-			[for (name => unit in state.units.all) if (unit.ir != null && unit.typed != null || unit.typedBody) name];
+			[
+				for (name => unit in state.units.all)
+					if (unit.ir != null && unit.typed != null || unit.typedBody || unit.openedStructures != null) name
+			];
 		names.sort(Reflect.compare);
 		output.count(names.length);
 		for (name in names) {
@@ -457,6 +461,14 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.text(name);
 			output.flag(unit.typedBody);
 			output.flag(unit.irPending);
+			// A unit's openings are kept without a typed function too: a field initializer's (`publishOpenedStructures`).
+			var opened = unit.openedStructures;
+			output.flag(opened != null);
+			if (opened != null) {
+				var keys = [for (key in opened.keys()) key];
+				keys.sort(Reflect.compare);
+				writer.texts(keys);
+			}
 			var typed = unit.ir == null || unit.irPending ? null : unit.typed;
 			output.flag(typed != null);
 			if (typed == null)
@@ -467,13 +479,6 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.flag(uses != null);
 			if (uses != null) {
 				var keys = [for (key in uses.keys()) key];
-				keys.sort(Reflect.compare);
-				writer.texts(keys);
-			}
-			var opened = unit.openedStructures;
-			output.flag(opened != null);
-			if (opened != null) {
-				var keys = [for (key in opened.keys()) key];
 				keys.sort(Reflect.compare);
 				writer.texts(keys);
 			}
@@ -571,15 +576,15 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		var units:Array<RestoredUnit> = [];
 		for (_ in 0...input.count()) {
 			var name = input.text(), typedBody = input.flag(), irPending = input.flag();
+			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			if (!input.flag()) {
-				var unit = new RestoredUnit(name, typedBody, null, null, null, null);
+				var unit = new RestoredUnit(name, typedBody, null, null, opened, null);
 				unit.irPending = irPending;
 				units.push(unit);
 				continue;
 			}
 			var recorded = input.flag(), typed = reader.header();
 			var uses:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
-			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			var made:Array<IrObject> = [
 				for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
 			];

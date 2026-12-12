@@ -3131,8 +3131,9 @@ class HlLower {
 				else if (switch body.valueType(output) {
 					// The typer proved the value of this type (`IrBuilder.provenCast`): a HashLink reference is itself as any type.
 					case Obj(_), IrType.Bytes if (body.aux(row) == compiler.ir.model.IrBuilder.PROVEN_CAST): true;
-					case Obj(name): exactTypes.exactType(block, value) == name
-						|| exactTypes.isInstance(block, value, name);
+					// A value object is copied out of its box by the checked cast, which a class test does not make unneeded.
+					case Obj(name): (exactTypes.exactType(block, value) == name
+						|| exactTypes.isInstance(block, value, name)) && !isValueObject(output, name);
 					// A cast to an interface was checked before it (`IrCheckedDynamicCasts`), and its value is the object. A
 					// `Dynamic` becomes a structure unchecked, as in Haxe: its accesses read it by name when it is not the record.
 					case Virtual(_), Structure(_): true;
@@ -5158,6 +5159,12 @@ class HlLower {
 			if (field.name == name)
 				return compiler.ir.model.IrFieldStorage.scalar(field.type, field.nativeLayout);
 		return descriptor.base == null ? null : objectFieldNativeLayoutForType(Std.string(descriptor.base), name);
+	}
+
+	/** Whether `name`, the type of `value`, is a value object: one other objects hold inline, not a reference. */
+	function isValueObject(value:IrValueId, name:String):Bool {
+		var descriptor = view.objectById(requireBody().valueSymbolId(value), name);
+		return descriptor != null && descriptor.isValue;
 	}
 
 	/** The implementing function of `name` when `value` is an instance of a value class, whose methods are not virtual. */

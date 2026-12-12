@@ -1,4 +1,5 @@
 class Base {
+	public function new() {}
 	public function first():Int {
 		return 10;
 	}

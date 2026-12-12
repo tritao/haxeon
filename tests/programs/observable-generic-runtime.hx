@@ -11,13 +11,14 @@ class ImplicitRuntimeOwner implements Observable {
 	}
 }
 
-class ImplicitRuntimeNoConstructor implements Observable {
+class ImplicitRuntimeEmptyConstructor implements Observable {
+	public function new() {}
 	public var value:Int = 1;
 }
 
 function main():Int {
 	var owner = new ImplicitRuntimeOwner();
 	var value = owner.add(new ImplicitRuntimeFeature());
-	var plain = new ImplicitRuntimeNoConstructor();
+	var plain = new ImplicitRuntimeEmptyConstructor();
 	return value != null && owner.count == 1 && plain.value == 1 ? 42 : 24;
 }

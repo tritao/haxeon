@@ -1,4 +1,5 @@
 class Editor {
+	public function new() {}
 	public function register(callback:Void->Void):Void {
 		callback();
 	}

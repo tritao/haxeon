@@ -272,8 +272,8 @@ class AbiMatrixMain {
 				"class Pair { public var right:Int; public var left:Int; public function new():Void { this.left = 1; this.right = 2; } } function main():Int { return 40; }",
 				NoOp),
 			sourceFixture("method addition",
-				"class Editor { public function read():Int { return 40; } } function main():Int { return new Editor().read(); }",
-				"class Editor { public function read():Int { return 40; } public function reset():Void {} } function main():Int { return new Editor().read(); }",
+				"class Editor { public function new():Void {} public function read():Int { return 40; } } function main():Int { return new Editor().read(); }",
+				"class Editor { public function new():Void {} public function read():Int { return 40; } public function reset():Void {} } function main():Int { return new Editor().read(); }",
 				BodyPatch),
 			sourceFixture("override addition",
 				"class Base { public function new():Void {} public function read():Int { return 40; } } class Editor extends Base { public function new():Void { super(); } } function main():Int { return new Editor().read(); }",
@@ -311,8 +311,8 @@ class AbiMatrixMain {
 				"class Base<T> {} class Other<T> {} class Editor extends Other<Int> {} function main():Int { return 40; }",
 				ReloadFor(ObjectLayoutChanged("Editor"))),
 			sourceFixture("interface method addition",
-				"interface Plugin { function read():Int; } class Editor implements Plugin { public function read():Int { return 40; } } function main():Int { return new Editor().read(); }",
-				"interface Plugin { function read():Int; function reset():Void; } class Editor implements Plugin { public function read():Int { return 40; } public function reset():Void {} } function main():Int { return new Editor().read(); }",
+				"interface Plugin { function read():Int; } class Editor implements Plugin { public function new():Void {} public function read():Int { return 40; } } function main():Int { return new Editor().read(); }",
+				"interface Plugin { function read():Int; function reset():Void; } class Editor implements Plugin { public function new():Void {} public function read():Int { return 40; } public function reset():Void {} } function main():Int { return new Editor().read(); }",
 				ReloadFor(InterfaceChanged("Plugin"))),
 			// A lambda is named after its captures, so new captures make a new function with a new environment type, which a patch
 			// appends to the module's type table.

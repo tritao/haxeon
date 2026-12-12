@@ -50,14 +50,6 @@ class Optional {
 
 class OptionalChild extends Optional {}
 
-class OnlyInitializers {
-	public final numbers:Array<Int> = [4, 5];
-}
-
-class FromInitializers extends OnlyInitializers {
-	public final more:Array<Int> = [6];
-}
-
 function main():Int {
 	var derived = new Derived();
 	if (derived.items.length != 3 || derived.extra != 10)
@@ -74,10 +66,6 @@ function main():Int {
 	var optional = new OptionalChild();
 	if (optional.amount != 7 || new OptionalChild(3).amount != 3)
 		return 4;
-
-	var initializers = new FromInitializers();
-	if (initializers.numbers.length != 2 || initializers.more.length != 1)
-		return 5;
 
 	return 42;
 }
