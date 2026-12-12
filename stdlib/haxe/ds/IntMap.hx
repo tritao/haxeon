@@ -1,7 +1,6 @@
 package haxe.ds;
 
 import haxe.Constraints.IMap;
-import haxe.iterators.MapKeyValueIterator;
 import std.collections.HashMap;
 
 /**
@@ -44,7 +43,7 @@ class IntMap<V> implements IMap<Int, V> {
 
 	/** Each key with its value, for `for (key => value in map)`: the keys when it was called, each value when reached. */
 	public function keyValueIterator():KeyValueIterator<Int, V>
-		return new MapKeyValueIterator(this);
+		return new HashMapKeyValueIterator(entries);
 
 	/** A new map with the same keys and values. */
 	public function copy():IntMap<V> {
