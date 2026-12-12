@@ -658,9 +658,9 @@ class HlSymbolTable {
 				return internFunctionByKey(arguments, result, key);
 			case Enum(name):
 				throw new InternalError('Enum type "$name" must be registered before use');
-			case Virtual(_), Structure(_):
-				// An interface or structure value is its object (docs/design/INTERFACE_VALUES.md, STRUCTURE_VALUES.md); the
-				// interface's own type is what type tests name (`interfaceType`).
+			case Virtual(_), Structure(_), SharedRef:
+				// An interface or structure value is its object (docs/design/INTERFACE_VALUES.md, STRUCTURE_VALUES.md), and a
+				// shared reference the reference itself; the interface's own type is what type tests name (`interfaceType`).
 				var dynamicIndex = internType(Dyn);
 				typeIndices.set(key, dynamicIndex);
 				return dynamicIndex;
@@ -710,7 +710,7 @@ class HlSymbolTable {
 						U64: throw new InternalError('An integer storage type is only an array element');
 					case RawPtr: HlType.Bytes;
 					case ManagedBytes: throw new InternalError('Managed byte type must be handled by the outer type switch');
-					case Dyn: HlType.Dyn;
+					case Dyn, SharedRef: HlType.Dyn;
 					case Nullable(_): throw new InternalError('Nullable type must be handled by the outer type switch');
 					case TypeRef: HlType.Type;
 					case Array(_): HlType.Array;
@@ -1360,7 +1360,8 @@ class HlSymbolTable {
 			case Abstract(name): 'abstract:$name';
 			case Enum(name): 'enum:$name';
 			case EnumTag(name): 'enum-tag:$name';
-			case Virtual(_), Structure(_): "dyn";
+			// An interface, structure or shared reference value is held as a `dyn`.
+			case Virtual(_), Structure(_), SharedRef: "dyn";
 			case Function(arguments,
 				result): 'fun(${[for (argument in arguments) typeKey(argument)].join(",")})->${typeKey(result)}';
 		};

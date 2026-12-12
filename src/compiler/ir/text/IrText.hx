@@ -259,11 +259,11 @@ class IrText {
 @:nullSafety(Strict)
 private class IrTextParser {
 	static final PRIMITIVES:Array<IrType> = [
-		Void, I32, I64, Bool, F32, F64, Bytes, I8, U8, I16, U16, U32, U64, RawPtr, ManagedBytes, Dyn, TypeRef
+		Void, I32, I64, Bool, F32, F64, Bytes, I8, U8, I16, U16, U32, U64, RawPtr, ManagedBytes, Dyn, TypeRef, SharedRef
 	];
 	static final PRIMITIVE_NAMES = [
 		"Void", "I32", "I64", "Bool", "F32", "F64", "Bytes", "I8", "U8", "I16", "U16", "U32", "U64", "RawPtr",
-		"ManagedBytes", "Dyn", "TypeRef"
+		"ManagedBytes", "Dyn", "TypeRef", "SharedRef"
 	];
 
 	final lines:Array<String>;
@@ -294,6 +294,7 @@ private class IrTextParser {
 			case ManagedBytes: "ManagedBytes";
 			case Dyn: "Dyn";
 			case TypeRef: "TypeRef";
+			case SharedRef: "SharedRef";
 			default: throw new InternalError("Not a primitive IR type");
 		};
 

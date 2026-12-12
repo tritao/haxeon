@@ -63,6 +63,8 @@ class IrTypeCodec {
 				output.writeByte(14);
 			case Dyn:
 				output.writeByte(5);
+			case SharedRef:
+				output.writeByte(27);
 			case TypeRef:
 				output.writeByte(6);
 			case Array(element):
@@ -127,6 +129,7 @@ class IrTypeCodec {
 			case 14: ManagedBytes;
 			case 15: Iterator(readType(input, totalLength, depth + 1));
 			case 5: Dyn;
+			case 27: SharedRef;
 			case 6: TypeRef;
 			case 7: Array(readType(input, totalLength, depth + 1));
 			case 8: Enum(readString(input, totalLength));

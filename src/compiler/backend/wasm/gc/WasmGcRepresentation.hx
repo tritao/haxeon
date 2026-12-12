@@ -724,7 +724,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				nativePointerRaw(leftLocal).concat(nativePointerRaw(rightLocal)).concat([I32Eq, LocalSet(output)]);
 			case I32, EnumTag(_), Bool, TypeRef, RawPtr, Abstract("native_callback"):
 				[LocalGet(leftLocal), LocalGet(rightLocal), I32Eq, LocalSet(output)];
-			case Dyn, Nullable(_), Abstract(_), Virtual(_), Structure(_):
+			case Dyn, SharedRef, Nullable(_), Abstract(_), Virtual(_), Structure(_):
 				[
 					LocalGet(leftLocal), RefCast({nullable: true, heap: Eq}),
 					LocalGet(rightLocal), RefCast({

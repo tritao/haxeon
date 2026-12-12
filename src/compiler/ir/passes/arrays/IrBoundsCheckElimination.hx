@@ -42,10 +42,7 @@ import compiler.ir.reuse.IrFactReader;
 class IrBoundsCheckElimination extends IrFunctionPass {
 	public static inline final STAGE = "bounds-check-elim";
 
-	/**
-	 * `aux` flag on `ArrayGet` / `ArraySet` indicating `0 <= index < array.length` is statically proven. Other flags may be set
-	 * beside it (`IrBody.SHARED_REFERENCE_STORAGE`), so a reader tests it with `unchecked`.
-	 */
+	/** `aux` flag on `ArrayGet` / `ArraySet` indicating `0 <= index < array.length` is statically proven; read it with `unchecked`. */
 	public static inline final UNCHECKED_AUX = 1;
 
 	/** Whether the auxiliary field `aux` of an `ArrayGet` / `ArraySet` marks it proven in bounds. */

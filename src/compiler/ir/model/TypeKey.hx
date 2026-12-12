@@ -34,6 +34,7 @@ abstract TypeKey(String) {
 			case RawPtr: "rawptr";
 			case ManagedBytes: "managedbytes";
 			case Dyn: "dyn";
+			case SharedRef: "sharedref";
 			case TypeRef: "typeref";
 			case I8: "i8";
 			case U8: "u8";

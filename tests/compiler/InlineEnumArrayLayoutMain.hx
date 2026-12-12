@@ -82,7 +82,7 @@ class InlineEnumArrayLayoutMain {
 				new IrValueArrayLayout(objectTable, Nullable(Enum(declaration.name)), 64, target, program.enums);
 			}, "canonical Enum IR type");
 			program.staticFields = [{name: "unrelatedOptional", type: Nullable(I32)}];
-			var erased = compiler.backend.wasm.lower.IrNullableErasure.run(program);
+			var erased = compiler.backend.wasm.lower.IrDynamicErasure.run(program);
 			if (erased == program || erased.enums[0].inlineStorage != shape.valueObject.name
 				|| erased.enums[0].isRecursive != false)
 				throw "Nullable erasure must preserve enum recursion classification and storage";

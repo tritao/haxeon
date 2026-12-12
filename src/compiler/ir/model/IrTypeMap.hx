@@ -122,6 +122,7 @@ class IrTypeMap<V> {
 			case RawPtr: 8;
 			case ManagedBytes: 9;
 			case Dyn: 10;
+			case SharedRef: 27;
 			case TypeRef: 11;
 			case I8: 21;
 			case U8: 22;

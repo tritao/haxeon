@@ -589,7 +589,7 @@ class HlModuleAssembler {
 		};
 		var made:Null<IrValue> = switch value {
 			case NullDefault: switch type {
-					case Nullable(_), Dyn, Obj(_): return builder.constNull(type);
+					case Nullable(_), Dyn, SharedRef, Obj(_): return builder.constNull(type);
 					default: null;
 				};
 			case IntDefault(number): sameType(plain, I32) ? builder.constInt(number) : sameType(plain, F64)

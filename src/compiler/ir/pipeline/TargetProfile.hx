@@ -30,6 +30,14 @@ class TargetProfile {
 	 */
 	public final nativeArrayChecks:Bool;
 
+	/**
+	 * Every array of references keeps them as one kind of reference whatever element type its storage records (HashLink's
+	 * pointers), so an array of a `@:generic` class's shared references (`IrType.SharedRef`) is read, written and changed in
+	 * place, by the natives of reference arrays. Off (Wasm GC, whose storage is typed by its element, and wasm32, which shares
+	 * Wasm's profile), such an array dispatches on its storage, as an array of Dynamic elements does.
+	 */
+	public final uniformReferenceStorage:Bool;
+
 	/** HashLink runtime natives that concatenate several strings with one allocation and format an Int without boxing it. */
 	public final nativeStringFastPaths:Bool;
 
@@ -40,30 +48,34 @@ class TargetProfile {
 	public final nativeReflectionDispatch:Bool;
 
 	function new(kind:TargetKind, packedValueFields:Bool, headerlessValueClasses:Bool, dynamicObjectLiterals:Bool,
-			nativeArrayChecks:Bool, nativeStringFastPaths:Bool, nativeReflectionDispatch:Bool) {
+			nativeArrayChecks:Bool, uniformReferenceStorage:Bool, nativeStringFastPaths:Bool,
+			nativeReflectionDispatch:Bool) {
 		this.kind = kind;
 		this.packedValueFields = packedValueFields;
 		this.headerlessValueClasses = headerlessValueClasses;
 		this.dynamicObjectLiterals = dynamicObjectLiterals;
 		this.nativeArrayChecks = nativeArrayChecks;
+		this.uniformReferenceStorage = uniformReferenceStorage;
 		this.nativeStringFastPaths = nativeStringFastPaths;
 		this.nativeReflectionDispatch = nativeReflectionDispatch;
 	}
 
 	public static final hashLink:TargetProfile = new TargetProfile(TargetKind.HashLink, true, true, true, true, true,
+		true,
 		false);
-	public static final wasm:TargetProfile = new TargetProfile(TargetKind.Wasm, false, false, false, true, false, true);
+	public static final wasm:TargetProfile = new TargetProfile(TargetKind.Wasm, false, false, false, true, false, false,
+		true);
 
 	/** The portable IR `Frontend.compile` builds for tests that run no backend: HashLink's layout, with the runtime-specific fast paths off. */
 	public static final portable:TargetProfile = hashLink.withNativeArrayChecks(false).withNativeStringFastPaths(false);
 
 	public function withNativeArrayChecks(enabled:Bool):TargetProfile
 		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals, enabled,
-			nativeStringFastPaths, nativeReflectionDispatch);
+			uniformReferenceStorage, nativeStringFastPaths, nativeReflectionDispatch);
 
 	public function withNativeStringFastPaths(enabled:Bool):TargetProfile
 		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals,
-			nativeArrayChecks, enabled, nativeReflectionDispatch);
+			nativeArrayChecks, uniformReferenceStorage, enabled, nativeReflectionDispatch);
 
 	/** Every value of the profile as comparable text (part of what a cached result depends on). */
 	public function key():String
@@ -72,6 +84,7 @@ class TargetProfile {
 			headerlessValueClasses,
 			dynamicObjectLiterals,
 			nativeArrayChecks,
+			uniformReferenceStorage,
 			nativeStringFastPaths,
 			nativeReflectionDispatch
 		].map(flag -> flag ? "1" : "0").join("");

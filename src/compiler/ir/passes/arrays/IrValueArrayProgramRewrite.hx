@@ -1101,15 +1101,13 @@ class IrValueArrayProgramRewrite {
 
 	/**
 	 * A shared classifier keeps the index and actual rewrite in agreement; `arrayDyn` and `dyn` are the body's type ids. An
-	 * access to an array of shared references (`IrBody.SHARED_REFERENCE_STORAGE`) is never a view of a value array, and stays.
+	 * array of shared references (`IrType.SharedRef`) is another type, never a view of a value array.
 	 */
 	public static function dynamicViewKind(body:IrBody, row:Int, arrayDyn:Int, dyn:Int):Int {
 		return switch body.opcode(row) {
-			case IrOpcode.ArrayGet if (body.aux(row) & IrBody.SHARED_REFERENCE_STORAGE == 0
-				&& IrValueArrayRows.typed(body, body.operand(row, 0), arrayDyn)
+			case IrOpcode.ArrayGet if (IrValueArrayRows.typed(body, body.operand(row, 0), arrayDyn)
 				&& IrValueArrayRows.typed(body, body.output(row), dyn)): 1;
-			case IrOpcode.ArraySet if (body.aux(row) & IrBody.SHARED_REFERENCE_STORAGE == 0
-				&& IrValueArrayRows.typed(body, body.operand(row, 0), arrayDyn)
+			case IrOpcode.ArraySet if (IrValueArrayRows.typed(body, body.operand(row, 0), arrayDyn)
 				&& IrValueArrayRows.typed(body, body.operand(row, 2), dyn)): 2;
 			case IrOpcode.Call if (body.operandCount(row) > 0
 				&& IrValueArrayRows.typed(body, body.operand(row, 0), arrayDyn)):

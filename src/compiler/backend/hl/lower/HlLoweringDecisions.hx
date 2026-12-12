@@ -256,11 +256,12 @@ class HlLoweringDecisions {
 
 	/**
 	 * The element of the arrays an array type holds when its storage records their element type (ADR 0034): every array of
-	 * arrays but one of `Array<Dynamic>`, whose storage holds arrays of any element type. Null for any other type.
+	 * arrays but one of `Array<Dynamic>` (or of shared references, a Dynamic at run time), whose storage holds arrays of any
+	 * element type. Null for any other type.
 	 */
 	public static function nestedArrayElement(type:IrType):Null<IrType>
 		return switch type {
-			case Array(Dyn): null;
+			case Array(Dyn | SharedRef): null;
 			case Array(element): element;
 			default: null;
 		};

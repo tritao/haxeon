@@ -233,7 +233,8 @@ The current subset includes:
   once per layout: `Int`, `Float`, `Bool`, `Int64`, `Dynamic` and each struct get a class of their own, and every reference
   argument (a class or interface instance, a `String`, an array) of an unconstrained parameter shares one, so
   `HashMap<String, A>` and `HashMap<String, B>` are one class. The shared class holds its values as references only
-  (`runtime.SharedReference`): on HashLink it reads and writes its arrays of them in place, and a caller reads a value it
+  (`runtime.SharedReference`): on HashLink every operation on its arrays of them (a read, a write, `push`, a resize) is a
+  reference array's, never one dispatching on the storage's element type, and a caller reads a value it
   returns unchecked, as the typer proved its type. A constrained parameter, or one the class's base, interfaces,
   structures, generic enums or function types take, or one it passes to another `@:generic` class that keeps it exact, is
   made for its exact argument (`GenericSpecializationPolicy.sharesReference`), and so is

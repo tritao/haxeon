@@ -492,10 +492,7 @@ class IrGenericOwnerErasure {
 		// A sized result is returned in its compute type (`IrBuilder.call`).
 		type = IrTypeTools.valueType(type);
 		if (IrTypeIdentity.same(value.type, type)) return value;
-		if ((switch (type) {
-			case Dyn: true;
-			default: false;
-		})) return builder.toDyn(value);
+		if (type.match(Dyn | SharedRef)) return builder.toDyn(value, type);
 		// This boundary accepts a Dynamic value supplied through an erased owner. Check it
 		// before the backend cast so failure is a catchable language exception on every target.
 		if ((switch (value.type) {

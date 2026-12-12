@@ -32,6 +32,16 @@ enum IrType {
 	Dyn;
 
 	/**
+	 * A `@:generic` class's shared reference (`runtime.SharedReference`, `GenericSpecializationPolicy.SHARED_REFERENCE`): a class
+	 * or interface instance, a String or an array, held as a `Dyn` is (`dyn` on HashLink and HashLink/C, `anyref` on Wasm GC, a
+	 * pointer on wasm32), but never a boxed number. An array of it therefore holds references in every element whatever its
+	 * storage's element type: it is no view of other storage (`IrTypeTools.mayViewOtherStorage`), and where a target's reference
+	 * storage is uniform its elements are read and written in place (`TargetProfile.uniformReferenceStorage`). A value converts
+	 * to it with `ToDyn` and from it with `SafeCast`, as with `Dyn`.
+	 */
+	SharedRef;
+
+	/**
 	 * A boxed primitive that may be null (`Null<Int>`, `Null<Float>`, `Null<Bool>`, `Null<Int64>`). It has the
 	 * representation of `Dyn` and converts to and from it freely, but records which primitive it holds: HashLink gives it
 	 * a `HNull` register type, so the JIT can read the value without a runtime cast. `IrTypeTools.erase` turns it back

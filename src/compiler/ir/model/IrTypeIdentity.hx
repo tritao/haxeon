@@ -40,7 +40,7 @@ class IrTypeIdentity {
 				[
 					Dyn,
 					Dyn
-				], [
+				], [SharedRef, SharedRef], [
 					TypeRef,
 					TypeRef
 				]:
@@ -102,6 +102,8 @@ class IrTypeIdentity {
 				out.add("ManagedBytes");
 			case Dyn:
 				out.add("Dyn");
+			case SharedRef:
+				out.add("SharedRef");
 			case TypeRef:
 				out.add("TypeRef");
 			case I8:

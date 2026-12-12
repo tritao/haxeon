@@ -890,7 +890,7 @@ class IrInterpreter {
 			case [Void, F32 | F64]: 0.0;
 			case [Void, _]: null;
 			case [I32, Bool]: input != 0;
-			case [_, Dyn]: input;
+			case [_, Dyn | SharedRef]: input;
 			case [_, Array(element)]: checkArrayCast(input, element);
 			case [_, Function(_, _)] if (input != null): closureView(input, to);
 			case [_, I32] if (input != null && numericValue(input)): Std.int(input);
@@ -908,9 +908,9 @@ class IrInterpreter {
 		if (!(input is InterpArray))
 			throw "Cannot cast to Array";
 		var array:InterpArray = cast input;
-		// An Array<Dynamic> view checks nothing, as on every backend; an array of structures, dynamic at run time too, needs
-		// dynamic storage.
-		if (Type.enumEq(element, Dyn)
+		// An Array<Dynamic> view, or one of shared references, checks nothing, as on every backend; an array of structures,
+		// dynamic at run time too, needs dynamic storage.
+		if (element.match(Dyn | SharedRef)
 			|| IrVerifier.sameType(IrTypeTools.runtimeType(element), IrTypeTools.runtimeType(array.elementType)))
 			return array;
 		// The runtimes' message: the storage's element type, then the view's.
@@ -928,14 +928,15 @@ class IrInterpreter {
 	function matchesArrayElement(input:Dynamic, type:IrType):Bool {
 		if (input == null)
 			return switch type {
-				case Nullable(_) | Bytes | Array(_) | Enum(_) | Virtual(_) | Structure(_) | Function(_, _) | Dyn: true;
+				case Nullable(_) | Bytes | Array(_) | Enum(_) | Virtual(_) | Structure(_) | Function(_,
+					_) | Dyn | SharedRef: true;
 				case Obj(name): var object = objectDeclaration(name);
 					object == null || !object.isValue;
 				default: false;
 			};
 		return switch type {
 			case Nullable(element): matchesArrayElement(input, element);
-			case Dyn: true;
+			case Dyn, SharedRef: true;
 			// A sized box fills storage of each type its width widens to.
 			case I32 | I64 | F64 if (input is InterpSizedBox):
 				IrTypeTools.widens(cast(input, InterpSizedBox).width, type);

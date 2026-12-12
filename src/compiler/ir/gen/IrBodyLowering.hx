@@ -18,7 +18,6 @@ import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.runtime.RuntimeType;
-import compiler.semantic.GenericSpecializationPolicy;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -704,10 +703,7 @@ class IrBodyLowering {
 						if (!builder.isTerminated()) {
 							var v2 = lowerExpr(gen, body, sArg2, builder, localTypes);
 							if (!builder.isTerminated())
-								gen.elementSet(builder, v0, v1, v2, switch body.types[body.exprTypeAt(sArg0)] {
-									case TArray(element): GenericSpecializationPolicy.isSharedReferenceType(element);
-									default: false;
-								});
+								gen.elementSet(builder, v0, v1, v2);
 						}
 					}
 				case SMapAssign:
@@ -3001,11 +2997,7 @@ class IrBodyLowering {
 						if (gen.arrayValueElement(element))
 							builder.call(IrValueArrayElementRewrite.CLEAR_SLOT, [v0, v1], Void);
 						else
-							gen.elementSet(builder, v0, v1, IrInstructions.zero(builder, element),
-								switch body.types[body.exprTypeAt(body.poolAt(argsStart))] {
-									case TArray(stored): GenericSpecializationPolicy.isSharedReferenceType(stored);
-									default: false;
-								});
+							gen.elementSet(builder, v0, v1, IrInstructions.zero(builder, element));
 						handledCall = builder.constVoid();
 					} else if (name == "__reference_equal" && argsCount == 2) {
 						handledCall = builder.callSymbol(IrReferenceIdentity.symbol(),
@@ -3427,8 +3419,7 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, a1, builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				gen.elementGet(builder, v0, v1, gen.lowerType(exprType),
-					GenericSpecializationPolicy.isSharedReferenceType(exprType));
+				gen.elementGet(builder, v0, v1, gen.lowerType(exprType));
 			case KPostfixLocal:
 				var local = body.locals[body.exprArg0At(id)], delta = body.exprArg1At(id);
 				if (!gen.scratch.cells.exists(local)) {
@@ -3782,11 +3773,11 @@ class IrBodyLowering {
 			return source;
 		if (IrTypeTools.nullableElement(source.type) != null || IrTypeTools.nullableElement(target) != null)
 			return gen.abiBoundaryCast(builder, source, target);
-		if (source.type.match(Dyn))
+		if (target.match(Dyn | SharedRef))
+			return builder.toDyn(source, target);
+		if (source.type.match(Dyn | SharedRef))
 			return provenReference(gen, target) && provenBoundary(body, id) ? builder.provenCast(source, target)
 				: gen.checkedCast(builder, source, target);
-		if (target.match(Dyn))
-			return builder.toDyn(source);
 		if (gen.isUpcast(source.type, target))
 			return builder.upcast(source, target);
 		if (gen.referenceCastType(source.type) && gen.referenceCastType(target))
