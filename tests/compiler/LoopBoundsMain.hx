@@ -110,6 +110,71 @@ class LoopBoundsMain {
 		expect(count(pure, "scan") == 1, "known scalar math native cannot resize an array");
 		expect(count(StringTools.replace(pure, '"haxeon_runtime"', '"foreign"'), "scan") == 0,
 			"purity requires the actual ABI binding");
+		// Expanded non-shrinking loop operations: string compare/equal, array push, null check, map lookup.
+		expect(count('function scan(a:Array<String>, target:String):Int { var n = 0; for (i in 0...a.length) if (a[i] == target) n++; return n; }',
+			"scan") == 1,
+			"string equality inside a counted loop cannot shrink arrays");
+		expect(count('function scan(a:Array<Int>, out:Array<Int>):Int { for (i in 0...a.length) out.push(a[i]); return out.length; }',
+			"scan") == 1,
+			"array push only grows arrays and preserves loop bounds");
+		expect(count('class Box { public var v:Int; public function new(v:Int) { this.v = v; } } '
+			+ 'function scan(a:Array<Null<Box>>):Int { var n = 0; for (i in 0...a.length) { var b = a[i]; if (b != null) n += b.v; } return n; }',
+			"scan") == 1,
+			"null check on object reference cannot invoke user __compare");
+		expect(count('@:hlNative("haxeon_runtime", "__map_string_i32_exists") extern function mapHas(m:Dynamic, k:String):Bool; '
+			+ 'function scan(a:Array<String>, m:Dynamic):Int { var n = 0; for (i in 0...a.length) if (mapHas(m, a[i])) n++; return n; }',
+			"scan") == 1,
+			"runtime map lookup inside a counted loop cannot shrink arrays");
+		// Descending loops (post-decrement and pre-decrement).
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; var i = a.length - 1; while (i >= 0) { n += a[i]; i--; } return n; }',
+			"scan") == 1,
+			"descending post-decrement loop from length - 1 down to 0");
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; var i = a.length; while (i > 0) { i--; n += a[i]; } return n; }',
+			"scan") == 1,
+			"descending pre-decrement loop from length down to 1");
+		// Soundness: invalid descending loops must NOT be proven.
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; var i = a.length; while (i >= 0) { n += a[i]; i--; } return n; }',
+			"scan") == 0,
+			"descending loop starting at a.length is off-by-one and must retain check");
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; var i = a.length - 1; while (i >= -1) { n += a[i]; i--; } return n; }',
+			"scan") == 0,
+			"descending loop allowing -1 must retain check");
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; var i = a.length - 1; while (i >= 0) { n += a[i]; i -= 2; } return n; }',
+			"scan") == 0,
+			"descending loop with step -2 must retain check");
+		// Offset indices (i + 1 and i - 1) and soundness checks.
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; for (i in 0...a.length - 1) n += a[i] + a[i + 1]; return n; }',
+			"scan") == 2,
+			"i + 1 in 0...(length - 1) loop is proven in bounds");
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; for (i in 1...a.length) n += a[i] + a[i - 1]; return n; }',
+			"scan") == 2,
+			"i - 1 in 1...length loop is proven in bounds");
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; for (i in 0...a.length) { n += a[i]; if (i > 0) n += a[i - 1]; } return n; }',
+			"scan") == 2,
+			"i - 1 guarded by i > 0 inside 0...length loop is proven in bounds");
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; for (i in 0...a.length) { n += a[i]; if (i + 1 < a.length) n += a[i + 1]; } return n; }',
+			"scan") == 2,
+			"i + 1 guarded by i + 1 < a.length inside 0...length loop is proven in bounds");
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; for (i in 0...a.length) n += a[i + 1]; return n; }',
+			"scan") == 0,
+			"unguarded a[i + 1] in 0...length loop is off-by-one and must retain check");
+		expect(count('function scan(a:Array<Int>):Int { var n = 0; for (i in 0...a.length) n += a[i - 1]; return n; }',
+			"scan") == 0,
+			"unguarded a[i - 1] in 0...length loop can read -1 and must retain check");
+		// Phi limit: min(a.length, b.length) and soundness when one branch is unrelated.
+		expect(count('function scan(a:Array<Int>, b:Array<Int>):Int { var la = a.length, lb = b.length; var n = la < lb ? la : lb; var s = 0; for (i in 0...n) s += a[i] + b[i]; return s; }',
+			"scan") == 2,
+			"min(a.length, b.length) phi limit proves accesses on both arrays");
+		expect(count('function scan(a:Array<Int>, m:Int):Int { var la = a.length; var n = la < m ? la : m; var s = 0; for (i in 0...n) s += a[i]; return s; }',
+			"scan") == 1,
+			"min(a.length, m) phi limit proves access on a");
+		expect(count('function scan(a:Array<Int>, m:Int):Int { var la = a.length; var n = la > m ? la : m; var s = 0; for (i in 0...n) s += a[i]; return s; }',
+			"scan") == 0,
+			"max(a.length, m) phi limit is NOT bounded by a.length and must retain check");
+		// Dominating non-negative start.
+		expect(count('function scan(a:Array<Int>, start:Int):Int { if (start < 0) return 0; var s = 0; for (i in start...a.length) s += a[i]; return s; }',
+			"scan") == 1,
+			"dominating start >= 0 guard proves loop start nonnegative");
 		Sys.println("PASS: counted-loop census recognizes emitted IR and rejects invalidating effects");
 	}
 }

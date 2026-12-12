@@ -1,6 +1,7 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
+import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopForest;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir;
@@ -215,10 +216,14 @@ class IrBodyBoundsCheckElimination {
 	var loopsFound = false;
 	var cachedLoops:Null<IrLoopForest> = null;
 
-	/** Induction variable start components set by `matchInduction`. */
+	/** Induction variable start components set by `matchInduction` / `matchDescending`. */
 	var startValue = IrValueId.of(-1);
 
 	var startOffset = 0;
+
+	var descPhi = IrValueId.of(-1);
+
+	var descPredecrement = false;
 
 	public var lastLoop = 0;
 	public var lastGuard = 0;
@@ -472,11 +477,23 @@ class IrBodyBoundsCheckElimination {
 		var loops = forest(body);
 		var loop = loops.loopOf(accessBlock);
 		while (loop >= 0) {
-			if (stable(body, loops, loop) && matchInduction(body, loops, index, loop)) {
-				var value = startValue, offset = startOffset;
-				stamp++;
-				if (startsNonnegative(body, loops, value, offset, loops.header(loop))
-					&& loopGuarded(body, loops, array, index, accessBlock, loop))
+			if (stable(body, loops, loop)) {
+				// 1. Direct ascending unit-step induction variable `0 <= i < limit <= array.length`.
+				if (matchInduction(body, loops, index, loop)) {
+					var value = startValue, offset = startOffset;
+					stamp++;
+					if (startsNonnegative(body, loops, value, offset, loops.header(loop))
+						&& loopGuarded(body, loops, array, index, accessBlock, loop, 0))
+						return true;
+				}
+				// 2. Descending unit-step induction variable `array.length > start >= i >= 0`.
+				if (matchDescending(body, loops, index, loop)) {
+					var start = startValue, phi = descPhi, predec = descPredecrement;
+					if (descendingGuarded(body, loops, array, index, phi, start, predec, accessBlock, loop))
+						return true;
+				}
+				// 3. Offset from an ascending induction variable: `iv + k` or `iv - k` (k >= 1).
+				if (provenLoopOffset(body, loops, array, index, accessBlock, loop))
 					return true;
 			}
 			loop = loops.parent(loop);
@@ -484,32 +501,280 @@ class IrBodyBoundsCheckElimination {
 		return false;
 	}
 
-	/** Quick filter: `index` is a header `Phi` (or `Add(phi, 1)`) of a block a back-edge enters. */
+	/** Quick filter: `index` is a header `Phi`, or `Add`/`Sub` of a header `Phi` (or pre-increment `Add(phi, 1)`). */
 	function looksLikeLoopCounter(body:IrBody, index:IrValueId):Bool {
 		var row = body.definingRow(index);
-		if (row >= 0 && body.opcode(row) == IrOpcode.Add) {
-			if (isOne(body, body.operand(row, 1)))
-				row = body.definingRow(body.operand(row, 0));
-			else if (isOne(body, body.operand(row, 0)))
-				row = body.definingRow(body.operand(row, 1));
+		if (row < 0)
+			return false;
+		var op = body.opcode(row);
+		if (op == IrOpcode.Add || op == IrOpcode.Sub) {
+			var op0 = body.operand(row, 0), op1 = body.operand(row, 1);
+			if (isHeaderPhi(body, op0))
+				return true;
+			if (op == IrOpcode.Add && isHeaderPhi(body, op1))
+				return true;
+			if (constInt(body, op1) != null && isPreincrementHeaderPhi(body, op0))
+				return true;
+			if (op == IrOpcode.Add && constInt(body, op0) != null && isPreincrementHeaderPhi(body, op1))
+				return true;
+			return false;
 		}
+		return isHeaderPhi(body, index);
+	}
+
+	function isPreincrementHeaderPhi(body:IrBody, value:IrValueId):Bool {
+		var row = body.definingRow(value);
+		if (row < 0 || body.opcode(row) != IrOpcode.Add)
+			return false;
+		var op0 = body.operand(row, 0), op1 = body.operand(row, 1);
+		return (isOne(body, op1) && isHeaderPhi(body, op0)) || (isOne(body, op0) && isHeaderPhi(body, op1));
+	}
+
+	function isHeaderPhi(body:IrBody, value:IrValueId):Bool {
+		var row = body.definingRow(value);
 		if (row < 0 || body.opcode(row) != IrOpcode.Phi || body.operandCount(row) < 2)
 			return false;
-		var from = body.auxInt(row, 0);
-		if (!graph.isReachable(from))
-			return false;
-		for (s in 0...graph.successorCount(from)) {
-			var header = graph.successor(from, s);
-			if (leadingPhiOf(body, row, header)) {
-				for (edge in 0...graph.predecessorCount(header)) {
-					var pred = graph.predecessor(header, edge);
-					if (graph.isReachable(pred) && graph.dominates(header, pred))
-						return true;
+		for (i in 0...body.operandCount(row)) {
+			var from = body.auxInt(row, i);
+			if (!graph.isReachable(from))
+				continue;
+			for (s in 0...graph.successorCount(from)) {
+				var header = graph.successor(from, s);
+				if (leadingPhiOf(body, row, header)) {
+					for (edge in 0...graph.predecessorCount(header)) {
+						var pred = graph.predecessor(header, edge);
+						if (graph.isReachable(pred) && graph.dominates(header, pred))
+							return true;
+					}
+					return false;
 				}
-				return false;
 			}
+			return false;
 		}
 		return false;
+	}
+
+	function matchDescending(body:IrBody, loops:IrLoopForest, index:IrValueId, loop:Int):Bool {
+		var phi = index, predecrement = false, row = body.definingRow(index);
+		if (row >= 0 && body.opcode(row) == IrOpcode.Sub && isOne(body, body.operand(row, 1))) {
+			phi = body.operand(row, 0);
+			predecrement = true;
+		}
+		row = body.definingRow(phi);
+		if (row < 0 || body.opcode(row) != IrOpcode.Phi || !isInt(body, phi)
+			|| !leadingPhiOf(body, row, loops.header(loop)))
+			return false;
+		var start = IrValueId.of(-1), step = false;
+		for (input in 0...body.operandCount(row)) {
+			var predBlock = body.auxInt(row, input);
+			if (!graph.isReachable(predBlock))
+				continue;
+			var value = body.operand(row, input);
+			if (!loops.contains(loop, predBlock)) {
+				if (start.exists() && start != value)
+					return false;
+				start = value;
+			} else if (predecrement) {
+				if (value != index)
+					return false;
+				step = true;
+			} else {
+				var def = body.definingRow(value);
+				if (def < 0 || body.opcode(def) != IrOpcode.Sub || body.operand(def, 0) != index
+					|| !isOne(body, body.operand(def, 1)))
+					return false;
+				step = true;
+			}
+		}
+		if (!step || !start.exists())
+			return false;
+		startValue = start;
+		startOffset = 0;
+		descPhi = phi;
+		descPredecrement = predecrement;
+		return true;
+	}
+
+	function descendingGuarded(body:IrBody, loops:IrLoopForest, array:IrValueId, index:IrValueId, phi:IrValueId,
+			start:IrValueId, predecrement:Bool, accessBlock:Int, loop:Int):Bool {
+		var header = loops.header(loop);
+		var headerFirst = body.firstRow(graph.indexOf(header));
+		if (headerFirst < 0)
+			return false;
+		if (predecrement) {
+			stamp++;
+			if (!isNonnegative(body, loops, start, header)
+				|| !limitAtMostArraySize(body, array, start, header, headerFirst, 0, 0))
+				return false;
+		} else {
+			if (!limitAtMostArraySize(body, array, start, header, headerFirst, 1, 0))
+				return false;
+		}
+		for (id in graph.order) {
+			if (!loops.contains(loop, id))
+				continue;
+			var termRow = body.terminatorRow(graph.indexOf(id));
+			if (termRow < 0 || body.opcode(termRow) != IrOpcode.Branch)
+				continue;
+			var yes = body.successor(termRow, 0), no = body.successor(termRow, 1);
+			if (yes == no)
+				continue;
+			var inLoopArm:Int;
+			var negated:Bool;
+			if (loops.contains(loop, yes) && !loops.contains(loop, no)) {
+				inLoopArm = yes;
+				negated = false;
+			} else if (loops.contains(loop, no) && !loops.contains(loop, yes)) {
+				inLoopArm = no;
+				negated = true;
+			} else {
+				continue;
+			}
+			if (inLoopArm == header || !graph.dominates(inLoopArm, accessBlock))
+				continue;
+			if (dominatingBranchEdge(body, id, inLoopArm) == null || !dominatesAllBackEdges(header, inLoopArm))
+				continue;
+			var condRow = body.definingRow(body.operand(termRow, 0));
+			if (condRow < 0 || body.operandCount(condRow) != 2)
+				continue;
+			var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
+			if (!isInt(body, a) || !isInt(body, b))
+				continue;
+			var op = body.opcode(condRow);
+			if (branchProvesAtLeast(body, op, a, b, index, 0, negated))
+				return true;
+			if (predecrement && branchProvesAtLeast(body, op, a, b, phi, 1, negated))
+				return true;
+		}
+		return false;
+	}
+
+	function provenLoopOffset(body:IrBody, loops:IrLoopForest, array:IrValueId, index:IrValueId, accessBlock:Int,
+			loop:Int):Bool {
+		var row = body.definingRow(index);
+		if (row < 0)
+			return false;
+		var op = body.opcode(row);
+		if (op != IrOpcode.Add && op != IrOpcode.Sub)
+			return false;
+		var op0 = body.operand(row, 0), op1 = body.operand(row, 1);
+		var base = IrValueId.of(-1);
+		var delta = 0;
+		if (op == IrOpcode.Add) {
+			var c1 = constInt(body, op1);
+			if (c1 != null && c1 >= 1) {
+				base = op0;
+				delta = c1;
+			} else {
+				var c0 = constInt(body, op0);
+				if (c0 != null && c0 >= 1) {
+					base = op1;
+					delta = c0;
+				}
+			}
+		} else {
+			var c1 = constInt(body, op1);
+			if (c1 != null && c1 >= 1) {
+				base = op0;
+				delta = -c1;
+			}
+		}
+		if (!base.exists() || !matchInduction(body, loops, base, loop))
+			return false;
+		var value = startValue, offset = startOffset;
+		var header = loops.header(loop);
+		if (delta > 0) {
+			stamp++;
+			if (!startsNonnegative(body, loops, value, offset, header))
+				return false;
+			if (loopGuarded(body, loops, array, base, accessBlock, loop, delta))
+				return true;
+			if (delta == 1 && testedAgainstSomeLength(body, loops, base, accessBlock, loop)
+				&& dominatingUpperBoundAddOne(body, array, index, base, accessBlock))
+				return true;
+			return false;
+		} else {
+			var k = -delta;
+			if (!loopGuarded(body, loops, array, base, accessBlock, loop, 0))
+				return false;
+			if (startsAtLeast(body, value, offset, k, header) || dominatingLowerBound(body, base, k, accessBlock))
+				return true;
+			return false;
+		}
+	}
+
+	function startsAtLeast(body:IrBody, value:IrValueId, offset:Int, minVal:Int, header:Int):Bool {
+		var literal = constInt(body, value);
+		if (literal != null)
+			return (offset == 0 || literal < INT32_MAX) && literal + offset >= minVal;
+		if (offset == 0)
+			return dominatingLowerBound(body, value, minVal, header);
+		return false;
+	}
+
+	function dominatingLowerBound(body:IrBody, value:IrValueId, minVal:Int, atBlock:Int):Bool {
+		var target = atBlock;
+		while (target >= 0) {
+			var guard = graph.immediateDominator(target);
+			if (guard < 0 || guard == target)
+				break;
+			var branch = dominatingBranchEdge(body, guard, target);
+			if (branch != null) {
+				var condRow = body.definingRow(body.operand(branch.termRow, 0));
+				if (condRow >= 0 && body.operandCount(condRow) == 2) {
+					var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
+					if (isInt(body, a) && isInt(body, b)
+						&& branchProvesAtLeast(body, body.opcode(condRow), a, b, value, minVal, branch.negated))
+						return true;
+				}
+			}
+			target = guard;
+		}
+		return false;
+	}
+
+	function dominatingUpperBoundAddOne(body:IrBody, array:IrValueId, value:IrValueId, base:IrValueId,
+			atBlock:Int):Bool {
+		var target = atBlock;
+		while (target >= 0) {
+			var guard = graph.immediateDominator(target);
+			if (guard < 0 || guard == target)
+				break;
+			var branch = dominatingBranchEdge(body, guard, target);
+			if (branch != null) {
+				var condRow = body.definingRow(body.operand(branch.termRow, 0));
+				if (condRow >= 0 && body.operandCount(condRow) == 2) {
+					var op = body.opcode(condRow);
+					var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
+					if (isInt(body, a) && isInt(body, b)) {
+						var limit = IrValueId.of(-1);
+						if (!branch.negated) {
+							if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess)
+								&& isSameAddOne(body, a, value, base))
+								limit = b;
+						} else {
+							if ((op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual)
+								&& isSameAddOne(body, b, value, base))
+								limit = a;
+						}
+						if (limit.exists() && limitAtMostArraySize(body, array, limit, guard, branch.termRow, 0, 0))
+							return true;
+					}
+				}
+			}
+			target = guard;
+		}
+		return false;
+	}
+
+	function isSameAddOne(body:IrBody, candidate:IrValueId, value:IrValueId, base:IrValueId):Bool {
+		if (candidate == value)
+			return true;
+		var row = body.definingRow(candidate);
+		if (row < 0 || body.opcode(row) != IrOpcode.Add)
+			return false;
+		var op0 = body.operand(row, 0), op1 = body.operand(row, 1);
+		return (op0 == base && isOne(body, op1)) || (op1 == base && isOne(body, op0));
 	}
 
 	/**
@@ -585,12 +850,12 @@ class IrBodyBoundsCheckElimination {
 	}
 
 	/**
-	 * Verifies a branch in `loop` tests `index < limit` (where `limit <= ArraySize(array)`),
+	 * Verifies a branch in `loop` tests `index < limit` (where `limit <= ArraySize(array) - minMargin`),
 	 * whose in-loop arm `yes` dominates BOTH `accessBlock` AND every back-edge predecessor of `header`
 	 * (guaranteeing `index <= INT32_MAX - 1` before every `+1` increment, so signed overflow is impossible).
 	 */
 	function loopGuarded(body:IrBody, loops:IrLoopForest, array:IrValueId, index:IrValueId, accessBlock:Int,
-			loop:Int):Bool {
+			loop:Int, minMargin:Int):Bool {
 		var header = loops.header(loop);
 		for (id in graph.order) {
 			if (!loops.contains(loop, id))
@@ -627,7 +892,7 @@ class IrBodyBoundsCheckElimination {
 			var limit = extractUpperBound(body, condRow, index, negated);
 			if (!limit.exists())
 				continue;
-			if (limitAtMostArraySize(body, array, limit, id, termRow))
+			if (limitAtMostArraySize(body, array, limit, id, termRow, minMargin, 0))
 				return true;
 		}
 		return false;
@@ -673,66 +938,117 @@ class IrBodyBoundsCheckElimination {
 	}
 
 	/**
-	 * Proves `limit <= ArraySize(array)` at `(atBlock, atRow)` with no intervening array-shrinking operations.
+	 * Proves `limit <= ArraySize(array) - minMargin` (with `minMargin >= 0`) at `(atBlock, atRow)` with no intervening
+	 * array-shrinking operations.
 	 */
-	function limitAtMostArraySize(body:IrBody, array:IrValueId, limit:IrValueId, atBlock:Int, atRow:Int):Bool {
-		// Direct: limit == ArraySize(array)
-		if (isArraySizeOf(body, limit, array))
+	function limitAtMostArraySize(body:IrBody, array:IrValueId, limit:IrValueId, atBlock:Int, atRow:Int,
+			minMargin:Int = 0, depth:Int = 0):Bool {
+		// Direct: limit == ArraySize(array) (when minMargin == 0)
+		if (minMargin == 0 && isArraySizeOf(body, limit, array))
 			return unchangedBetween(body, body.definingRow(limit), atBlock, atRow);
 
-		// Sub(ArraySize(array), k) with k >= 0 (never underflows I32 since ArraySize >= 0 and k <= INT32_MAX)
+		// Sub(ArraySize(array), k) with k >= minMargin (never underflows I32 since ArraySize >= 0 and k <= INT32_MAX)
 		var def = body.definingRow(limit);
 		if (def >= 0 && body.opcode(def) == IrOpcode.Sub) {
 			var lhs = body.operand(def, 0);
 			var k = constInt(body, body.operand(def, 1));
-			if (k != null && k >= 0 && isArraySizeOf(body, lhs, array))
+			if (k != null && k >= minMargin && isArraySizeOf(body, lhs, array))
 				return unchangedBetween(body, body.definingRow(lhs), atBlock, atRow);
 		}
 
-		// Constant limit `c`: safe if `c <= 0` (vacuously `index < c` with `index >= 0` is impossible) or known length >= c
+		// Array allocated with known length `__array_alloc_*(allocLen)` where `allocLen == limit` (when minMargin == 0)
+		var arrDef = body.definingRow(array);
+		if (minMargin == 0 && arrDef >= 0 && body.opcode(arrDef) == IrOpcode.Call && body.operandCount(arrDef) >= 1
+			&& body.symbol(arrDef).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY) && body.operand(arrDef, 0) == limit) {
+			if (unchangedBetween(body, arrDef, atBlock, atRow))
+				return true;
+		}
+
+		// Constant limit `c`: safe if `c <= 0` (when minMargin == 0) or known length >= c + minMargin
 		var c = constInt(body, limit);
 		if (c != null) {
-			if (c <= 0)
+			if (minMargin == 0 && c <= 0)
 				return true;
-			return arrayLengthAtLeast(body, array, c, atBlock, atRow);
+			if (c >= 0 && c <= INT32_MAX - minMargin)
+				return arrayLengthAtLeast(body, array, c + minMargin, atBlock, atRow);
 		}
 
 		// Dominated guard proving `limit <= ArraySize(array)` or `limit < ArraySize(array)`
-		var target = atBlock;
-		while (target >= 0) {
-			var guard = graph.immediateDominator(target);
-			if (guard < 0 || guard == target)
-				break;
-			var branch = dominatingBranchEdge(body, guard, target);
-			if (branch != null) {
-				var condRow = body.definingRow(body.operand(branch.termRow, 0));
-				if (condRow >= 0 && body.operandCount(condRow) == 2) {
-					var op = body.opcode(condRow);
-					var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
-					if (isInt(body, a) && isInt(body, b)) {
-						var sizeVal = IrValueId.of(-1);
-						if (!branch.negated) {
-							// limit <= sizeVal, limit < sizeVal, limit == sizeVal, UnsignedLess(limit, sizeVal), UnsignedLessEqual(limit, sizeVal)
-							if ((op == IrOpcode.LessEqual || op == IrOpcode.Less || op == IrOpcode.UnsignedLess
-								|| op == IrOpcode.UnsignedLessEqual || op == IrOpcode.Equal)
-								&& a == limit && isArraySizeOf(body, b, array))
-								sizeVal = b;
-							else if (op == IrOpcode.Equal && b == limit && isArraySizeOf(body, a, array))
-								sizeVal = a;
-						} else {
-							// !(sizeVal < limit) => limit <= sizeVal
-							// !(sizeVal <= limit) => limit < sizeVal
-							if ((op == IrOpcode.Less || op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLess
-								|| op == IrOpcode.UnsignedLessEqual)
-								&& b == limit && isArraySizeOf(body, a, array))
-								sizeVal = a;
+		if (minMargin <= 1) {
+			var target = atBlock;
+			while (target >= 0) {
+				var guard = graph.immediateDominator(target);
+				if (guard < 0 || guard == target)
+					break;
+				var branch = dominatingBranchEdge(body, guard, target);
+				if (branch != null) {
+					var condRow = body.definingRow(body.operand(branch.termRow, 0));
+					if (condRow >= 0 && body.operandCount(condRow) == 2) {
+						var op = body.opcode(condRow);
+						var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
+						if (isInt(body, a) && isInt(body, b)) {
+							var sizeVal = IrValueId.of(-1);
+							if (minMargin == 0) {
+								if (!branch.negated) {
+									if ((op == IrOpcode.LessEqual || op == IrOpcode.Less || op == IrOpcode.UnsignedLess
+										|| op == IrOpcode.UnsignedLessEqual || op == IrOpcode.Equal)
+										&& a == limit && isArraySizeOf(body, b, array))
+										sizeVal = b;
+									else if (op == IrOpcode.Equal && b == limit && isArraySizeOf(body, a, array))
+										sizeVal = a;
+								} else {
+									if ((op == IrOpcode.Less || op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLess
+										|| op == IrOpcode.UnsignedLessEqual)
+										&& b == limit && isArraySizeOf(body, a, array))
+										sizeVal = a;
+								}
+							} else {
+								if (!branch.negated) {
+									if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess) && a == limit
+										&& isArraySizeOf(body, b, array))
+										sizeVal = b;
+								} else {
+									if ((op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && b == limit
+										&& isArraySizeOf(body, a, array))
+										sizeVal = a;
+								}
+							}
+							if (sizeVal.exists() && unchangedBetween(body, body.definingRow(sizeVal), atBlock, atRow))
+								return true;
 						}
-						if (sizeVal.exists() && unchangedBetween(body, body.definingRow(sizeVal), atBlock, atRow))
-							return true;
 					}
 				}
+				target = guard;
 			}
-			target = guard;
+		}
+
+		// `Phi` limit (e.g. `min(a.length, b.length)`): every reachable incoming value satisfies the bound at its
+		// predecessor, and nothing shrinks `array` between the `Phi` and `(atBlock, atRow)`.
+		if (depth < 2 && def >= 0 && body.opcode(def) == IrOpcode.Phi && body.operandCount(def) >= 2) {
+			var phiBlock = homeOf(body, def);
+			if (phiBlock >= 0 && phiBlock != atBlock && graph.dominates(phiBlock, atBlock)
+				&& unchangedBetween(body, def, atBlock, atRow)) {
+				var allOk = true, anyReachable = false;
+				for (i in 0...body.operandCount(def)) {
+					var pred = body.auxInt(def, i);
+					if (!graph.isReachable(pred))
+						continue;
+					if (graph.dominates(phiBlock, pred)) {
+						allOk = false;
+						break;
+					}
+					anyReachable = true;
+					var predTerm = body.terminatorRow(graph.indexOf(pred));
+					if (predTerm < 0
+						|| !limitAtMostArraySize(body, array, body.operand(def, i), pred, predTerm, minMargin,
+						depth + 1)) {
+						allOk = false;
+						break;
+					}
+				}
+				if (allOk && anyReachable)
+					return true;
+			}
 		}
 
 		return false;
@@ -802,43 +1118,47 @@ class IrBodyBoundsCheckElimination {
 	}
 
 	function branchProvesNonnegative(body:IrBody, op:IrOpcode, a:IrValueId, b:IrValueId, value:IrValueId,
+			negated:Bool):Bool
+		return branchProvesAtLeast(body, op, a, b, value, 0, negated);
+
+	function branchProvesAtLeast(body:IrBody, op:IrOpcode, a:IrValueId, b:IrValueId, value:IrValueId, minVal:Int,
 			negated:Bool):Bool {
 		if (!negated) {
-			// 0 <= value  (c <= value with c >= 0)
+			// c <= value with c >= minVal
 			if (op == IrOpcode.LessEqual && b == value) {
 				var c = constInt(body, a);
-				if (c != null && c >= 0)
+				if (c != null && c >= minVal)
 					return true;
 			}
-			// -1 < value  (c < value with c >= -1)
+			// c < value with c >= minVal - 1
 			if (op == IrOpcode.Less && b == value) {
 				var c = constInt(body, a);
-				if (c != null && c >= -1)
+				if (c != null && c >= minVal - 1)
 					return true;
 			}
-			// value == c with c >= 0
+			// value == c with c >= minVal
 			if (op == IrOpcode.Equal) {
 				if (a == value) {
 					var c = constInt(body, b);
-					if (c != null && c >= 0)
+					if (c != null && c >= minVal)
 						return true;
 				} else if (b == value) {
 					var c = constInt(body, a);
-					if (c != null && c >= 0)
+					if (c != null && c >= minVal)
 						return true;
 				}
 			}
 		} else {
-			// !(value < c) with c >= 0  =>  value >= c >= 0
+			// !(value < c) with c >= minVal  =>  value >= c >= minVal
 			if (op == IrOpcode.Less && a == value) {
 				var c = constInt(body, b);
-				if (c != null && c >= 0)
+				if (c != null && c >= minVal)
 					return true;
 			}
-			// !(value <= c) with c >= -1  =>  value >= c + 1 >= 0
+			// !(value <= c) with c >= minVal - 1  =>  value >= c + 1 >= minVal
 			if (op == IrOpcode.LessEqual && a == value) {
 				var c = constInt(body, b);
-				if (c != null && c >= -1)
+				if (c != null && c >= minVal - 1)
 					return true;
 			}
 		}
@@ -1102,6 +1422,8 @@ class IrBodyBoundsCheckElimination {
 			return false;
 
 		if (home == accessBlock) {
+			if (defRow == accessRow)
+				return true;
 			// Same block: walk forward from `defRow` to `accessRow`.
 			var row = body.nextRow(defRow);
 			while (row >= 0 && row != accessRow) {
@@ -1204,10 +1526,21 @@ class IrBodyBoundsCheckElimination {
 			default: false;
 		};
 
+	static inline function isPureEqualType(type:IrType):Bool
+		return switch type {
+			case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, TypeRef, Array(_), Enum(_): true;
+			case Nullable(inner):
+				switch inner {
+					case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, TypeRef, Array(_), Enum(_): true;
+					default: false;
+				}
+			default: false;
+		};
+
 	static function isPureScalarMathCall(body:IrBody, row:Int, name:String):Bool {
 		switch name {
 			case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
-				"__math_is_finite", "__math_is_nan":
+				"__math_is_finite", "__math_is_nan", "__math_fmod", "__std_int_f64":
 				var out = body.output(row);
 				if (out.exists() && !isScalar(body.valueType(out)))
 					return false;
@@ -1227,7 +1560,7 @@ class IrBodyBoundsCheckElimination {
 
 	/**
 	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot shrink any array.
-	 * 100% conservative on all calls (except whitelisted pure scalar math / read-only runtime helpers),
+	 * 100% conservative on all calls (except whitelisted pure scalar math / read-only or append-only runtime helpers),
 	 * `MethodCall`, `CallClosure`, `CNativeCall`, `MemoryStore`, `SafeCast`, `IteratorNext`, etc.
 	 */
 	static function keepsArrays(body:IrBody, row:Int):Bool
@@ -1247,9 +1580,15 @@ class IrBodyBoundsCheckElimination {
 				true;
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
 				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
 				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
+			case IrOpcode.Equal:
+				var a = body.operand(row, 0), b = body.operand(row, 1);
+				var ra = body.definingRow(a), rb = body.definingRow(b);
+				(ra >= 0 && body.opcode(ra) == IrOpcode.ConstNull)
+					|| (rb >= 0 && body.opcode(rb) == IrOpcode.ConstNull)
+					|| (isPureEqualType(body.valueType(a)) && isPureEqualType(body.valueType(b)));
 			case IrOpcode.FieldSet:
 				switch body.valueType(body.operand(row, 0)) {
 					case Obj(_): true;
@@ -1257,8 +1596,10 @@ class IrBodyBoundsCheckElimination {
 				}
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
-					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name);
+				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
+					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name)
+					|| IrLoopBounds.isNonShrinkingRuntimeSymbol(sym.name);
 			default:
 				false;
 		};

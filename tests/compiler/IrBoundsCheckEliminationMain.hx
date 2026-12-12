@@ -700,6 +700,188 @@ class IrBoundsCheckEliminationMain {
 		IrVerifier.verify(makeProgram([fn]));
 	}
 
+	static function testDescendingLoopPostDecrement():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		var start = b.sub(b.arraySize(arr), one);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: start}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.lessEqual(zero, i), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var elem = b.arrayGet(arr, i, I32);
+		var nextSum = b.add(sum, elem);
+		var nextI = b.sub(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("desc_post", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 0 && c.unchecked == 1, 'descending post-dec loop: expected 0/1, got $c');
+		verifyAndRun(fn, [], makeDriver("desc_post", []), 100, "desc_post");
+	}
+
+	static function testNoElimDescendingOffByOne():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		var start = b.arraySize(arr); // off-by-one: arr[arr.length]
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: start}];
+		var i = b.phi(I32, iInputs);
+		b.branch(b.lessEqual(zero, i), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var _elem = b.arrayGet(arr, i, I32);
+		var nextI = b.sub(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+
+		b.select(exit);
+		b.returnValue(zero);
+
+		var fn = runPass(b.finish("desc_off_by_one", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 1 && c.unchecked == 0, 'descending off-by-one MUST NOT eliminate: got $c');
+		IrVerifier.verify(makeProgram([fn]));
+	}
+
+	static function testOffsetIndexPlusOne():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		var limit = b.sub(b.arraySize(arr), one);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, limit), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var nextI = b.add(i, one);
+		var elem = b.arrayGet(arr, nextI, I32);
+		var nextSum = b.add(sum, elem);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("offset_plus_one", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 0 && c.unchecked == 1, 'offset i+1 in 0..len-1: expected 0/1, got $c');
+		verifyAndRun(fn, [], makeDriver("offset_plus_one", []), 90, "offset_plus_one");
+	}
+
+	static function testNoElimOffsetPlusOneFullLength():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		var len = b.arraySize(arr);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		b.branch(b.less(i, len), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var nextI = b.add(i, one);
+		var _elem = b.arrayGet(arr, nextI, I32);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+
+		b.select(exit);
+		b.returnValue(zero);
+
+		var fn = runPass(b.finish("offset_oob", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 1 && c.unchecked == 0, 'offset i+1 in 0..len MUST NOT eliminate: got $c');
+		IrVerifier.verify(makeProgram([fn]));
+	}
+
+	static function testNoElimObjectEqualInsideLoop():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var objA = b.argument("a", Obj("Foo"));
+		var objB = b.argument("b", Obj("Foo"));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		var len = b.arraySize(arr);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		b.branch(b.less(i, len), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		// Obj == Obj may invoke user __compare which could shrink arr!
+		var _eq = b.equal(objA, objB);
+		var _elem = b.arrayGet(arr, i, I32);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+
+		b.select(exit);
+		b.returnValue(zero);
+
+		var fn = runPass(b.finish("obj_eq_loop", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 1 && c.unchecked == 0, 'Obj == Obj in loop MUST NOT eliminate: got $c');
+		IrVerifier.verify(makeProgram([fn]));
+	}
+
 	public static function main():Void {
 		testCountedLoopPostIncrement();
 		testCountedLoopPreIncrement();
@@ -710,6 +892,8 @@ class IrBoundsCheckEliminationMain {
 		testConstIndexOnAlloc();
 		testConstIndexOnGuardedLength();
 		testSameBlockRedundantAccess();
+		testDescendingLoopPostDecrement();
+		testOffsetIndexPlusOne();
 		testNoElimCallInsideLoop();
 		testNoElimPopInsideLoop();
 		testNoElimResizeInsideLoop();
@@ -721,6 +905,9 @@ class IrBoundsCheckEliminationMain {
 		testNoElimConstOutOfBoundsOnAlloc();
 		testNoElimBottomTestedSelfLoop();
 		testNoElimOnlyUpperBound();
+		testNoElimDescendingOffByOne();
+		testNoElimOffsetPlusOneFullLength();
+		testNoElimObjectEqualInsideLoop();
 		Sys.println("IR_BCE_TESTS_OK");
 	}
 }
