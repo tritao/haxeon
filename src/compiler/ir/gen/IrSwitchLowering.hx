@@ -21,6 +21,7 @@ import compiler.ir.model.Ir.IrType;
 
 /** Switch array/tuple patterns, enum predicates, and switch type/nullability predicates. */
 @:allow(compiler.ir.gen)
+@:nullSafety(Strict)
 class IrSwitchLowering {
 	// An integer switch becomes a table from this many constants, spanning at most this many values per constant and in all.
 	static inline final MIN_INT_TABLE_CASES = 3;

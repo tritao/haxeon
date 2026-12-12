@@ -71,6 +71,7 @@ private typedef BodyFlatProjection = {
  * with zero AST reconstruction.
  */
 @:allow(compiler.ir.gen)
+@:nullSafety(Strict)
 class IrBodyLowering {
 	public static function lowerRoot(gen:IrGenerator, body:TypedBody, builder:IrBuilder,
 			localTypes:IrLocalTypes, scopeEnd:Int):Void {
@@ -472,16 +473,15 @@ class IrBodyLowering {
 
 	static function containsLoopJumpInBody(body:TypedBody, id:TypedExprId):Bool {
 		var found = false;
-		var visitExpr:TypedExprId->Void = null;
-		var visitStmts:Int->Int->Void = null;
-		visitExpr = (eid:TypedExprId) -> {
+		var visitStmts:Int->Int->Void = (_, _) -> {};
+		function visitExpr(eid:TypedExprId):Void {
 			if (found)
 				return;
 			switch body.exprKindAt(eid) {
 				case KBreakExpression | KContinueExpression: found = true;
 				default: body.forEachExprChild(eid, visitExpr, visitStmts);
 			}
-		};
+		}
 		visitStmts = (sStart:Int, sCount:Int) -> {
 			for (i in 0...sCount) {
 				if (found)
@@ -580,7 +580,12 @@ class IrBodyLowering {
 				break;
 			var stmtId:TypedStmtId = ints[poolBase + start + statementIndex];
 			var sBase = stmtTableBase + (cast stmtId:Int) * TypedBody.STMT_STRIDE;
-			var spanFile = singleFile != null ? singleFile : files[spanFiles[exprCount + (cast stmtId:Int)]];
+			var spanFile = singleFile;
+			if (spanFile == null) {
+				if (spanFiles == null)
+					throw new InternalError("A body with statements names no source file");
+				spanFile = files[spanFiles[exprCount + (cast stmtId:Int)]];
+			}
 			var packed = ints[sBase];
 			var spanStart:Int, spanEnd:Int;
 			if (packed >= 0) {
@@ -1177,16 +1182,15 @@ class IrBodyLowering {
 	 */
 	static function canBreakCurrentLoop(body:TypedBody, start:Int, count:Int):Bool {
 		var found = false;
-		var visitExpr:TypedExprId->Void = null;
-		var visitStmts:Int->Int->Void = null;
-		visitExpr = (eid:TypedExprId) -> {
+		var visitStmts:Int->Int->Void = (_, _) -> {};
+		function visitExpr(eid:TypedExprId):Void {
 			if (found)
 				return;
 			switch body.exprKindAt(eid) {
 				case KBreakExpression: found = true;
 				default: body.forEachExprChild(eid, visitExpr, visitStmts);
 			}
-		};
+		}
 		visitStmts = (sStart:Int, sCount:Int) -> {
 			for (i in 0...sCount) {
 				if (found)
@@ -1214,9 +1218,8 @@ class IrBodyLowering {
 
 	static function isLocalReassignedInBody(body:TypedBody, start:Int, count:Int, target:TypedLocal):Bool {
 		var mutated = false;
-		var checkExpr:TypedExprId->Void = null;
-		var checkStmts:Int->Int->Void = null;
-		checkExpr = (eid:TypedExprId) -> {
+		var checkStmts:Int->Int->Void = (_, _) -> {};
+		function checkExpr(eid:TypedExprId):Void {
 			if (mutated)
 				return;
 			switch body.exprKindAt(eid) {
@@ -1241,7 +1244,7 @@ class IrBodyLowering {
 				default:
 			}
 			body.forEachExprChild(eid, checkExpr, checkStmts);
-		};
+		}
 		checkStmts = (sStart:Int, sCount:Int) -> {
 			for (i in 0...sCount) {
 				if (mutated)
@@ -1284,9 +1287,8 @@ class IrBodyLowering {
 		if (c.stmtsCount == 1)
 			return true;
 		var used = false;
-		var checkExpr:TypedExprId->Void = null;
-		var checkStmts:Int->Int->Void = null;
-		checkExpr = (eid:TypedExprId) -> {
+		var checkStmts:Int->Int->Void = (_, _) -> {};
+		function checkExpr(eid:TypedExprId):Void {
 			if (used)
 				return;
 			switch body.exprKindAt(eid) {
@@ -1312,7 +1314,7 @@ class IrBodyLowering {
 				default:
 			}
 			body.forEachExprChild(eid, checkExpr, checkStmts);
-		};
+		}
 		checkStmts = (sStart:Int, sCount:Int) -> {
 			for (i in 0...sCount) {
 				if (used)
@@ -1674,9 +1676,10 @@ class IrBodyLowering {
 			}
 		}
 		function lowerCaseBody(caseIndex:Int):Void {
-			if (caseTable == null)
+			var cases = caseTable, arms = armTable;
+			if (cases == null)
 				return;
-			var shared = bodies[caseIndex], sc = caseTable[cStart + caseIndex];
+			var shared = bodies[caseIndex], sc = cases[cStart + caseIndex];
 			if (shared != null) {
 				builder.jump(shared);
 				return;
@@ -1687,7 +1690,7 @@ class IrBodyLowering {
 				builder.select(block);
 				bodies[caseIndex] = block;
 			}
-			var firstArmEnd = armTable != null && sc.armsCount > 0 ? armTable[sc.armsStart].spanEnd : spanEnd;
+			var firstArmEnd = arms != null && sc.armsCount > 0 ? arms[sc.armsStart].spanEnd : spanEnd;
 			lowerStmts(gen, body, sc.stmtsStart, sc.stmtsCount, builder, localTypes, firstArmEnd);
 			if (!builder.isTerminated())
 				exits.push(builder.currentBlock());
@@ -1867,9 +1870,10 @@ class IrBodyLowering {
 			}
 		}
 		function lowerCaseResult(caseIndex:Int, afterBlock:IrBlockId):Void {
-			if (caseTable == null)
+			var cases = caseTable;
+			if (cases == null)
 				return;
-			var shared = results[caseIndex], sc = caseTable[cStart + caseIndex];
+			var shared = results[caseIndex], sc = cases[cStart + caseIndex];
 			if (shared != null) {
 				builder.jump(shared);
 				return;
@@ -2308,9 +2312,11 @@ class IrBodyLowering {
 			localTypes:IrLocalTypes):IrValue {
 		if (body.exprKindAt(id) == KLocal) {
 			var local = body.locals[body.exprArg0At(id)];
-			if (local == TypedLocal.RECEIVER && gen.isErasedGenericOwner(body.types[body.exprTypeAt(id)])
-				&& localTypes.exists(TypedLocal.RECEIVER))
-				return builder.load(TypedLocal.RECEIVER, localTypes.get(TypedLocal.RECEIVER));
+			if (local == TypedLocal.RECEIVER && gen.isErasedGenericOwner(body.types[body.exprTypeAt(id)])) {
+				var receiverType = localTypes.get(TypedLocal.RECEIVER);
+				if (receiverType != null)
+					return builder.load(TypedLocal.RECEIVER, receiverType);
+			}
 		}
 		return lowerExpr(gen, body, id, builder, localTypes);
 	}
@@ -2493,9 +2499,9 @@ class IrBodyLowering {
 			collectStringConcat(gen, body, body.exprArg1At(id), parts, foldedTexts);
 		} else if (k == KStringLiteral) {
 			var text = body.strings[body.exprArg0At(id)];
-			var len = parts.length;
-			if (len > 0 && foldedTexts[len - 1] != null) {
-				foldedTexts[len - 1] = foldedTexts[len - 1] + text;
+			var len = parts.length, folded = len > 0 ? foldedTexts[len - 1] : null;
+			if (folded != null) {
+				foldedTexts[len - 1] = folded + text;
 			} else {
 				parts.push(id);
 				foldedTexts.push(text);
@@ -2572,12 +2578,12 @@ class IrBodyLowering {
 			case KStringLiteral: builder.constString(body.strings[a0]);
 			case KBoolLiteral: builder.constBool(a0 != 0);
 			case KEnumLiteral:
-				builder.makeEnum(compiler.types.typing.enums.EnumRuntimeType.name(exprType), a1, []);
+				builder.makeEnum(IrGenerator.enumRuntimeName(exprType), a1, []);
 			case KEnumConstruct:
 				var meta = ints[base + 4];
 				var lowered = meta < 0 ? IrGenerator.EMPTY_VALUES : lowerOperands(gen, body, body.poolAt(meta),
 					body.poolAt(meta + 1), builder, localTypes);
-				builder.makeEnum(compiler.types.typing.enums.EnumRuntimeType.name(exprType), a1, [
+				builder.makeEnum(IrGenerator.enumRuntimeName(exprType), a1, [
 					for (operand in lowered)
 						if (!operand.type.match(Void)) operand
 				]);
@@ -3423,7 +3429,7 @@ class IrBodyLowering {
 								argIrTypes = [for (argument in callArgs) argument.type];
 								typedInterface = gen.typedInterfaceForCall(objType, method, retIr, argIrTypes);
 						}
-						if (typedInterface == null)
+						if (typedInterface == null || argIrTypes == null)
 							builder.methodCall(receiver, method, callArgs, retIr,
 								gen.scratch.loweringScopedDisposal || temporaryValueCopyInBody(body, objId));
 						else
@@ -3435,7 +3441,8 @@ class IrBodyLowering {
 				var owner = body.strings[body.exprArg0At(id)];
 				var loweredArguments = lowerOperands(gen, body, body.exprArg1At(id), body.exprAuxAt(id), builder,
 					localTypes);
-				var receiverType = localTypes.get(TypedLocal.RECEIVER),
+				var receiverType = gen.requireLocalType(localTypes, TypedLocal.RECEIVER,
+					"A super call outside a method"),
 					physicalBase = switch receiverType {
 						case Obj(name) if (gen.facts.classBases.exists(name)): gen.facts.classBases.get(name);
 						default: owner;
@@ -4117,9 +4124,8 @@ class IrBodyLowering {
 			case TRange: TInt;
 			default: throw new InternalError("Map comprehension requires an array or iterator iterable");
 		},
-			inputType:IrType = iterator ? gen.lowerType(iterType) : Array(gen.lowerArrayElement(itemType)),
-			resultKey:CompilerType = null,
-			resultVal:CompilerType = null;
+			inputType:IrType = iterator ? gen.lowerType(iterType) : Array(gen.lowerArrayElement(itemType));
+		var resultKey:CompilerType, resultVal:CompilerType;
 		switch exprType {
 			case TMap(mapKey, mapValue):
 				resultKey = mapKey;

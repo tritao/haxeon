@@ -48,6 +48,7 @@ typedef CleanupRegion = {
 }
 
 /** What generating one function keeps while it goes: the open cleanup regions, the optional places its locals name, and the counters that keep its temporaries apart. */
+@:nullSafety(Strict)
 private class FunctionScratch {
 	static final EMPTY_STRINGS:compiler.core.ReadOnlyMap<String, String> = new Map();
 	static final EMPTY_CELLS:compiler.core.ReadOnlyMap<TypedLocal, String> = new Map();
@@ -141,6 +142,7 @@ private class FunctionScratch {
  * a missed one is an internal error, a crash for users rather than a miscompile.
  */
 @:allow(compiler.ir.gen)
+@:nullSafety(Strict)
 class IrGenerator {
 	public final facts:ProgramFacts;
 
@@ -251,8 +253,9 @@ class IrGenerator {
 	function ownerAlias(type:CompilerType):Null<String> {
 		var known = ownerAliases.get(type);
 		if (known == null) {
-			known = facts.genericOwnerAlias(type) ?? "";
-			ownerAliases.set(type, known);
+			var alias = facts.genericOwnerAlias(type) ?? "";
+			ownerAliases.set(type, alias);
+			known = alias;
 		}
 		return known == "" ? null : known;
 	}
@@ -424,17 +427,19 @@ class IrGenerator {
 		if (units != null)
 			for (local in units)
 				builder.store(local, builder.constVoid());
-		if (scratch.valueConstructor != null) {
-			var valueType:IrType = Obj(scratch.valueConstructor);
+		var valueConstructor = scratch.valueConstructor;
+		if (valueConstructor != null) {
+			var valueType:IrType = Obj(valueConstructor);
 			localTypes.set(TypedLocal.RECEIVER, valueType);
-			builder.store(TypedLocal.RECEIVER, builder.valueInit(scratch.valueConstructor));
+			builder.store(TypedLocal.RECEIVER, builder.valueInit(valueConstructor));
 		}
 		if (passed != null)
 			for (local => cellClass in fn.cells)
 				if (passed.contains(local)) {
 					var cell = builder.newObject(cellClass);
 					localTypes.set(scratch.cellLocal(local), Obj(cellClass));
-					builder.fieldSet(cell, "value", builder.load(local, localTypes.get(local)));
+					builder.fieldSet(cell, "value",
+						builder.load(local, localType(localTypes, local, "Cell argument without a type")));
 					builder.store(scratch.cellLocal(local), cell);
 				}
 		var body = fn.body;
@@ -624,9 +629,10 @@ class IrGenerator {
 	}
 
 	function requireLocalType(localTypes:IrLocalTypes, name:TypedLocal, message:String):IrType {
-		if (!localTypes.exists(name))
+		var type = localTypes.get(name);
+		if (type == null)
 			throw new InternalError(message);
-		return localTypes.get(name);
+		return type;
 	}
 
 	/** The type of `local`. The error names it only when it is missing: these run for every local read. */
@@ -755,6 +761,14 @@ class IrGenerator {
 		return builder.call(intrinsic, [input, builder.typeValue(tested)], Bool);
 	}
 
+	/** The runtime name of enum type `type`, which its IR type and values carry (`EnumRuntimeType.name`). */
+	public static function enumRuntimeName(type:CompilerType):String {
+		var name = compiler.types.typing.enums.EnumRuntimeType.name(type);
+		if (name == null)
+			throw new InternalError("Expected an enum type");
+		return name;
+	}
+
 	public function lowerType(type:CompilerType):IrType
 		return switch type {
 			// The typer replaces every type variable before a body leaves it (Monomorphs).
@@ -792,7 +806,7 @@ class IrGenerator {
 							&& isErasedGenericOwner(type) ? Dyn : Obj(physical == null ? name.name : physical);
 					// `EnumValue` is an enum value boxed as for `Dynamic` (`TypeRelations.isEnumValueType`).
 					case NominalKind.Interface: name == DeclarationId.ENUM_VALUE ? Dyn : Virtual(name.name);
-					case NominalKind.Enum: Enum(compiler.types.typing.enums.EnumRuntimeType.name(type));
+					case NominalKind.Enum: Enum(enumRuntimeName(type));
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}

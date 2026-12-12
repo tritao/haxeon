@@ -36,6 +36,7 @@ typedef MapWalkLocals = {
 
 /** Map allocation, lookup/mutation, key/value boxing, and map-walk iteration lowering (ADR 0029). */
 @:allow(compiler.ir.gen)
+@:nullSafety(Strict)
 class IrMapLowering {
 	/** The IR type of a loop's walk record over a map (ADR 0029). */
 	static final MAP_WALK_TYPE:IrType = Abstract(RuntimeType.MAP_WALK);
@@ -94,7 +95,7 @@ class IrMapLowering {
 		builder.jump(afterBlock);
 		builder.select(presentBlock);
 		var payload = builder.call('__${name}_value', [map, index],
-			gen.lowerType(RuntimeType.mapValueType(name)));
+			payloadType(gen, name));
 		builder.store(resultLocal, gen.abiBoundaryCast(builder, payload, target));
 		builder.jump(afterBlock);
 		builder.select(afterBlock);
@@ -153,11 +154,20 @@ class IrMapLowering {
 			default: null;
 		};
 
-	static function requireMapEnumName(gen:IrGenerator, type:CompilerType):String
-		return switch mapEnumName(gen, type) {
-			case null: throw new InternalError("Expected an enum map key");
-			case name: name;
-		};
+	/** The IR type of the values runtime map `name` stores unboxed. */
+	static function payloadType(gen:IrGenerator, name:String):IrType {
+		var valueType = RuntimeType.mapValueType(name);
+		if (valueType == null)
+			throw new InternalError('Runtime map "$name" stores no unboxed value');
+		return gen.lowerType(valueType);
+	}
+
+	static function requireMapEnumName(gen:IrGenerator, type:CompilerType):String {
+		var name = mapEnumName(gen, type);
+		if (name == null)
+			throw new InternalError("Expected an enum map key");
+		return name;
+	}
 
 	static function isPayloadEnumKey(gen:IrGenerator, type:CompilerType):Bool {
 		var name = mapEnumName(gen, type);
@@ -203,7 +213,7 @@ class IrMapLowering {
 			return lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "key", [map, position],
 				gen.lowerArrayElement(keyType));
 		var enumName = requireMapEnumName(gen, keyType),
-			runtimeName = compiler.types.typing.enums.EnumRuntimeType.name(keyType),
+			runtimeName = IrGenerator.enumRuntimeName(keyType),
 			enumConstructorCount = gen.facts.enumConstructorCounts.get(enumName);
 		if (enumConstructorCount == null || enumConstructorCount == 0)
 			throw new InternalError('Missing non-empty enum layout for map key "$enumName"');
@@ -243,7 +253,7 @@ class IrMapLowering {
 			return gen.abiBoundaryCast(builder,
 				lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "value", [map, position], Dyn), target);
 		var payload = lowerMapWalkCallByTypes(gen, builder, keyType, valueType, "value", [map, position],
-			gen.lowerType(RuntimeType.mapValueType(name)));
+			payloadType(gen, name));
 		return gen.sameIrType(payload.type, target) ? payload : gen.abiBoundaryCast(builder, payload, target);
 	}
 
@@ -350,7 +360,7 @@ class IrMapLowering {
 				sourceKeyArrayType);
 
 		var enumName = requireMapEnumName(gen, keyType),
-			runtimeName = compiler.types.typing.enums.EnumRuntimeType.name(keyType),
+			runtimeName = IrGenerator.enumRuntimeName(keyType),
 			enumConstructorCount = gen.facts.enumConstructorCounts.get(enumName);
 		if (enumConstructorCount == null || enumConstructorCount == 0)
 			throw new InternalError('Missing non-empty enum layout for map key "$enumName"');

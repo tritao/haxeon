@@ -355,12 +355,10 @@ Design debt and levers left once the peak work lands:
      are landed; every package under `packages/*` (`platform`, `gpu`, `audio`,
      `editor`, `ui`, `animation`, `credentials`, `agentkit`,
      `agentkit-nativekit`, `nativekit`) is on `nullSafety = "strict"`.
-  2. Check all remaining `stdlib/std/*` modules under strict null safety and
-     finish `@:nullSafety(Strict)` on the rest of `compiler.ir`:
-     `compiler.ir.gen` (the SSA builder's null sentinels and the frontend calls
-     that return `Null`), `compiler.ir.model` and `compiler.ir.tools`; and
-     `IrVerifyStage.releaseThreadReader`, unchecked until `IrVerifier` types
-     `IrVerifyTable.threadReader` as `Null`.
+  2. Check all remaining `stdlib/std/*` modules under strict null safety.
+     `compiler.ir` is on `@:nullSafety(Strict)` throughout, except
+     `IrBodyColumns` (`Off`: the store's reader sets its fields after
+     construction).
   3. Once `packages/*` and `stdlib/` are clean, flip `PackageManifest`'s
      default `nullSafety` from `Off` to `Strict` (keeping `off` / `warn` as
      explicit opt-outs for legacy Haxe/Haxelib ports).

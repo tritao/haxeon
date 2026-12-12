@@ -24,6 +24,7 @@ import compiler.core.StdlibNames;
 
 /** Value places (optional/flat/array), value copies, array operations, specialized equality, and observable fields. */
 @:allow(compiler.ir.gen)
+@:nullSafety(Strict)
 class IrValueAndArrayLowering {
 	static inline final ObservableStateField:String = "$haxeonObservableState";
 
@@ -60,7 +61,7 @@ class IrValueAndArrayLowering {
 
 	/** The class along `type`'s bases that declares `field` as an optional value (`Null` of a value class), or null. */
 	static function optionalStoredFieldOwner(gen:IrGenerator, type:IrType, field:String):Null<String> {
-		var name = switch type {
+		var name:Null<String> = switch type {
 			case Obj(value): value;
 			default: return null;
 		};
@@ -87,7 +88,7 @@ class IrValueAndArrayLowering {
 		};
 
 	static function optionalFieldOwner(gen:IrGenerator, type:IrType, field:String):String {
-		var name = switch type {
+		var name:Null<String> = switch type {
 			case Obj(value): value;
 			default: throw new InternalError('Optional field owner must be an object');
 		};
