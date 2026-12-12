@@ -16,6 +16,7 @@ import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrArrayFactory;
+import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
@@ -1405,8 +1406,8 @@ class IrVerifier {
 					throw new InternalError('Unknown or mismatched structure field "$shape.$fieldName": accessed as $accessed, declared ${field == null ? "missing" : Std.string(field.type)}');
 			case IrOpcode.ArrayGet:
 				var aux = body.aux(row);
-				if (aux != 0 && aux != 1)
-					throw new InternalError('IR array read has invalid aux flag $aux');
+				if (aux & ~(IrBoundsCheckElimination.UNCHECKED_AUX | IrBody.SHARED_REFERENCE_STORAGE) != 0)
+					throw new InternalError('IR array read has invalid aux flags $aux');
 				expect(body, body.operand(row, 1), I32);
 				switch body.valueType(body.operand(row, 0)) {
 					case Array(element):
@@ -1416,8 +1417,8 @@ class IrVerifier {
 				}
 			case IrOpcode.ArraySet:
 				var aux = body.aux(row);
-				if (aux != 0 && aux != 1)
-					throw new InternalError('IR array write has invalid aux flag $aux');
+				if (aux & ~(IrBoundsCheckElimination.UNCHECKED_AUX | IrBody.SHARED_REFERENCE_STORAGE) != 0)
+					throw new InternalError('IR array write has invalid aux flags $aux');
 				expect(body, body.operand(row, 1), I32);
 				switch body.valueType(body.operand(row, 0)) {
 					case Array(element):

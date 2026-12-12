@@ -19,7 +19,7 @@ import compiler.ir.reuse.IrFactReader;
 /**
  * Sound intra-procedural bounds-check elimination (BCE) for `ArrayGet` and `ArraySet`.
  *
- * Marks proven in-bounds `ArrayGet` and `ArraySet` rows with `aux = UNCHECKED_AUX` (1) so every backend
+ * Marks proven in-bounds `ArrayGet` and `ArraySet` rows with the `UNCHECKED_AUX` (1) flag of their `aux` so every backend
  * (`HlLower`, `HlcFunctionLower`, `WasmFunctionLower`) can elide runtime bounds checks safely.
  *
  * Proved safe patterns (100% conservative on any call or instruction that may shrink an array, and conservative
@@ -42,8 +42,15 @@ import compiler.ir.reuse.IrFactReader;
 class IrBoundsCheckElimination extends IrFunctionPass {
 	public static inline final STAGE = "bounds-check-elim";
 
-	/** `aux` flag on `ArrayGet` / `ArraySet` indicating `0 <= index < array.length` is statically proven. */
+	/**
+	 * `aux` flag on `ArrayGet` / `ArraySet` indicating `0 <= index < array.length` is statically proven. Other flags may be set
+	 * beside it (`IrBody.SHARED_REFERENCE_STORAGE`), so a reader tests it with `unchecked`.
+	 */
 	public static inline final UNCHECKED_AUX = 1;
+
+	/** Whether the auxiliary field `aux` of an `ArrayGet` / `ArraySet` marks it proven in bounds. */
+	public static inline function unchecked(aux:Int):Bool
+		return aux & UNCHECKED_AUX != 0;
 
 	@:processWide("per-thread IrBodyBoundsCheckElimination scratch for parallel IR stages")
 	static final threadWorker = new sys.thread.Tls<IrBodyBoundsCheckElimination>();
@@ -256,7 +263,7 @@ class IrBodyBoundsCheckElimination {
 				if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet) {
 					if (allArrayTypes || isRawArrayType(body.valueType(body.operand(row, 0)))) {
 						arrayAccessCount++;
-						if (body.aux(row) == 0)
+						if (!IrBoundsCheckElimination.unchecked(body.aux(row)))
 							hasCandidate = true;
 					}
 				} else if (op == IrOpcode.Branch) {
@@ -297,7 +304,7 @@ class IrBodyBoundsCheckElimination {
 					var idx = body.operand(row, 1);
 					var eligible = allArrayTypes || isRawArrayType(body.valueType(arr));
 					var markNonLoop = allArrayTypes || op == IrOpcode.ArraySet;
-					if (eligible && body.aux(row) == 0) {
+					if (eligible && !IrBoundsCheckElimination.unchecked(body.aux(row))) {
 						if (markNonLoop && isInBlockPairs(arr, idx)) {
 							markedRows.push(row);
 							lastRedundant++;
@@ -341,7 +348,7 @@ class IrBodyBoundsCheckElimination {
 				var idx = body.operand(row, 1);
 				var isRaw = isRawArrayType(body.valueType(arr));
 				var eligible = allArrayTypes || (op == IrOpcode.ArraySet && isRaw);
-				if (eligible && body.aux(row) == 0) {
+				if (eligible && !IrBoundsCheckElimination.unchecked(body.aux(row))) {
 					if (isInBlockPairs(arr, idx)) {
 						markedRows.push(row);
 						lastRedundant++;
@@ -384,7 +391,7 @@ class IrBodyBoundsCheckElimination {
 	/** Applies all collected `UNCHECKED_AUX` marks to `edited` (which shares row indices with the analyzed body). */
 	public function applyMarks(edited:IrBody):Void {
 		for (row in markedRows)
-			edited.setAux(row, IrBoundsCheckElimination.UNCHECKED_AUX);
+			edited.setAux(row, edited.aux(row) | IrBoundsCheckElimination.UNCHECKED_AUX);
 	}
 
 	// ---- Same-block redundant pair tracking ----

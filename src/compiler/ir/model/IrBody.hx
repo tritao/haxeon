@@ -39,7 +39,7 @@ typedef IrBodyBlock = haxe.io.Bytes;
  * it changes a copy (`thaw`). One no cache holds is owned by the stage that has it, which edits it in place (`forEditing`).
  *
  * The auxiliary field by opcode: a constant (`ConstInt`, `ConstBool` 0 or 1, `MemoryStore` size, `MemoryLoad` and
- * `SpanGet` size << 1 | signed, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArrayGet` and `ArraySet` `OWN_STORAGE` or 0); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`, the intrinsics);
+ * `SpanGet` size << 1 | signed, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArrayGet` and `ArraySet` flags: `OWN_STORAGE`, `SHARED_REFERENCE_STORAGE`, `IrBoundsCheckElimination.UNCHECKED_AUX`); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`, the intrinsics);
  * a symbol id (`Call`, `StaticClosure`, `InstanceClosure`, `CNativeCall`, `GlobalGet`, `GlobalSet`, `NewObject`, `FieldGet`,
  * `FieldSet`, `StructureGet`, `StructureSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the
  * int pool: `Phi` one predecessor block per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`
@@ -60,8 +60,9 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/**
 	 * `ArrayGet` / `ArraySet` auxiliary flag: the array holds a `@:generic` class's shared references
-	 * (`GenericSpecializationPolicy.SHARED_REFERENCE`), so on HashLink its storage is always pointers and is accessed in place;
-	 * cleared by `IrTargetLowering`.
+	 * (`GenericSpecializationPolicy.SHARED_REFERENCE`), so its storage is always references, never a value array's, and on
+	 * HashLink it is accessed in place. The flag stays to the backends, beside `IrBoundsCheckElimination.UNCHECKED_AUX`:
+	 * the value-array rewrite reads it to leave such an access alone (`IrValueArrayProgramRewrite.dynamicViewKind`).
 	 */
 	public static inline final SHARED_REFERENCE_STORAGE = 2;
 

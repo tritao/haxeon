@@ -4,6 +4,7 @@ import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.model.IrTypeTools;
 import compiler.core.PeakProbe;
@@ -3393,8 +3394,8 @@ class HlLower {
 					instructions.emit(HlOp.ArraySet, requireRegister(array, registers),
 						requireRegister(index, registers), stored);
 				} else if (rawArrayShift(body.valueType(array)) != null)
-					lowerRawArrayWrite(array, index, requireRegister(value, registers), body.aux(row) != 0,
-						instructions, registers, registerTypes);
+					lowerRawArrayWrite(array, index, requireRegister(value, registers),
+						IrBoundsCheckElimination.unchecked(body.aux(row)), instructions, registers, registerTypes);
 				else
 					instructions.emit(HlOp.ArraySet, requireRegister(array, registers),
 						requireRegister(index, registers), requireRegister(value, registers));
