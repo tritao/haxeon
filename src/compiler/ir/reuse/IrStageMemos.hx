@@ -413,9 +413,6 @@ class IrStageMemos {
 	/** Cached lowered tables of `IrClosedEnumTagAbi`. */
 	public var closedEnumTagTableCache:Null<IrClosedEnumTagTableCache> = null;
 
-	/** Cached mapped tables of `IrScalarClosures`. */
-	public var scalarClosuresTableCache:Null<IrScalarClosuresTableCache> = null;
-
 	/** Cached joined reflectable object names for `IrClosedEnumTagAbi.prepare`. */
 	public var lastClosedReflectable:Null<Array<String>> = null;
 
@@ -472,7 +469,6 @@ class IrStageMemos {
 		fieldHelpersCache = null;
 		valueDeclarationsCache = null;
 		closedEnumTagTableCache = null;
-		scalarClosuresTableCache = null;
 		lastClosedReflectable = null;
 		lastClosedReflectableJoined = "";
 		closedTagNames.truncate(0);
@@ -1639,21 +1635,6 @@ typedef IrClosedEnumTagTableCache = {
 	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
 	final nativesOut:Array<compiler.ir.model.Ir.IrNative>;
 	final cNativesOut:Array<compiler.ir.model.Ir.IrCNative>;
-	final outputIndex:compiler.ir.model.IrProgramIndex;
-}
-
-typedef IrScalarClosuresTableCache = {
-	final rollbacks:Int;
-	final candidateKeys:Array<String>;
-	final objectsIn:Array<compiler.ir.model.Ir.IrObject>;
-	final interfacesIn:Array<compiler.ir.model.Ir.IrInterface>;
-	final enumsIn:Array<compiler.ir.model.Ir.IrEnum>;
-	final staticsIn:Array<compiler.ir.model.Ir.IrStaticField>;
-	final generatedObjectsIn:Array<compiler.ir.model.Ir.IrObject>;
-	final objectsOut:Array<compiler.ir.model.Ir.IrObject>;
-	final interfacesOut:Array<compiler.ir.model.Ir.IrInterface>;
-	final enumsOut:Array<compiler.ir.model.Ir.IrEnum>;
-	final staticsOut:Array<compiler.ir.model.Ir.IrStaticField>;
 	final outputIndex:compiler.ir.model.IrProgramIndex;
 }
 

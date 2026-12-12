@@ -480,95 +480,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		// Rewriting an adapter can ask for more.
 		while (generatedIndex < erasedCalls.length)
 			generated.push(erasedCall(erasedCalls[generatedIndex++]));
-		var memos = stageMemos,
-			cache = memos != null && !memos.checks ? memos.scalarClosuresTableCache : null;
-		var reusedTables = cache != null
-			&& memos != null
-			&& cache.rollbacks == memos.database.rollbacks
-			&& sameCandidateSet(cache.candidateKeys, candidates)
-			&& compiler.ir.model.IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
-			&& compiler.ir.model.IrDeclarationEquality.sameInterfaces(cache.interfacesIn, program.interfaces)
-			&& compiler.ir.model.IrDeclarationEquality.sameEnums(cache.enumsIn, program.enums)
-			&& compiler.ir.model.IrDeclarationEquality.sameStaticFields(cache.staticsIn, program.staticFields)
-			&& compiler.ir.model.IrDeclarationEquality.sameObjects(cache.generatedObjectsIn, generatedObjects);
-		if (reusedTables && cache != null) {
-			program.objects = cache.objectsOut;
-			program.interfaces = cache.interfacesOut;
-			program.enums = cache.enumsOut;
-			program.staticFields = cache.staticsOut;
-			IrProgramIndex.of(program).adopt(cache.outputIndex);
-		} else {
-			var objectsInCopy = memos != null && !memos.checks ? program.objects.copy() : null,
-				interfacesInCopy = memos != null && !memos.checks ? program.interfaces.copy() : null,
-				enumsInCopy = memos != null && !memos.checks ? program.enums.copy() : null,
-				staticsInCopy = memos != null && !memos.checks ? program.staticFields.copy() : null,
-				generatedInCopy = memos != null && !memos.checks ? generatedObjects.copy() : null;
-			var mappedObjects:Array<IrObject> = [for (object in program.objects)
-				{
-					name: object.name,
-					isValue: object.isValue,
-					nativeLayout: object.nativeLayout,
-					base: object.base,
-					interfaces: object.interfaces,
-					fields: [for (field in object.fields)
-						{
-							name: field.name,
-							type: mapType(field.type),
-							nativeLayout: field.nativeLayout
-						}],
-					methods: object.methods
-				}];
-			for (object in generatedObjects)
-				mappedObjects.push(object);
-			program.objects = mappedObjects;
-			program.interfaces = [for (interfaceDecl in program.interfaces)
-				{
-					name: interfaceDecl.name,
-					bases: interfaceDecl.bases,
-					methods: [for (method in interfaceDecl.methods)
-						{
-							name: method.name,
-							arguments: [for (argument in method.arguments) mapType(argument)],
-							result: mapType(method.result)
-						}]
-				}];
-			program.enums = [for (entry in program.enums)
-				{
-					name: entry.name,
-					isRecursive: entry.isRecursive,
-					inlineStorage: entry.inlineStorage,
-					cases: [for (item in entry.cases)
-						{
-							name: item.name, params: [for (type in item.params) mapType(type)]
-						}]
-				}];
-			program.staticFields = [for (field in program.staticFields)
-				{
-					name: field.name, type: mapType(IrTypeTools.valueType(field.type))
-				}];
-			if (memos != null && !memos.checks && objectsInCopy != null && interfacesInCopy != null
-				&& enumsInCopy != null && staticsInCopy != null && generatedInCopy != null) {
-				var candidateKeys = [for (k in candidates.keys()) k];
-				candidateKeys.sort(Reflect.compare);
-				var outIndex = IrProgramIndex.of(program);
-				outIndex.objectsByName();
-				outIndex.interfacesByName();
-				memos.scalarClosuresTableCache = {
-					rollbacks: memos.database.rollbacks,
-					candidateKeys: candidateKeys,
-					objectsIn: objectsInCopy,
-					interfacesIn: interfacesInCopy,
-					enumsIn: enumsInCopy,
-					staticsIn: staticsInCopy,
-					generatedObjectsIn: generatedInCopy,
-					objectsOut: program.objects,
-					interfacesOut: program.interfaces,
-					enumsOut: program.enums,
-					staticsOut: program.staticFields,
-					outputIndex: outIndex
-				};
-			}
-		}
+		mapTables();
 		// The adapters' interface boxes and checked casts are derived from each adapter's version, so a kept adapter keeps them.
 		generated = IrValueInterfaceBoxes.rewriteDerived(BOX_STAGE, generated.concat(generatedMakers),
 			IrProgramIndex.of(program), rewritten, stageMemos, scratch.bodyBuilder, program.createdClasses, made -> {
@@ -604,17 +516,81 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		return result;
 	}
 
-	static function sameCandidateSet(left:Array<String>, right:Map<String, IrType>):Bool {
-		var count = 0;
-		for (_ in right.keys())
-			count++;
-		if (count != left.length)
-			return false;
-		for (name in left)
-			if (!right.exists(name))
-				return false;
-		return true;
+	/**
+	 * The program's declarations with the candidates' types mapped, each declaration on its own: one that names no candidate type
+	 * is kept as it is (a declaration is never changed once made), so the stage keeps no copy of the tables to reuse its own
+	 * output. The adapters' environment objects follow the program's. The tables are new arrays: a later stage may add to them.
+	 */
+	function mapTables():Void {
+		var objects = [for (object in program.objects) mapObject(object)];
+		for (object in generatedObjects)
+			objects.push(object);
+		program.objects = objects;
+		program.interfaces = [for (entry in program.interfaces) mapInterface(entry)];
+		program.enums = [for (entry in program.enums) mapEnum(entry)];
+		program.staticFields = [for (field in program.staticFields) mapStaticField(field)];
 	}
+
+	function mapObject(object:IrObject):IrObject {
+		var changes = false;
+		for (field in object.fields)
+			if (changesType(field.type))
+				changes = true;
+		return if (!changes) object else {
+			name: object.name,
+			isValue: object.isValue,
+			nativeLayout: object.nativeLayout,
+			base: object.base,
+			interfaces: object.interfaces,
+			fields: [for (field in object.fields)
+				{
+					name: field.name,
+					type: mapType(field.type),
+					nativeLayout: field.nativeLayout
+				}],
+			methods: object.methods
+		};
+	}
+
+	function mapInterface(entry:IrInterface):IrInterface {
+		var changes = false;
+		for (method in entry.methods)
+			if (changesType(method.result) || Lambda.exists(method.arguments, changesType))
+				changes = true;
+		return if (!changes) entry else {
+			name: entry.name,
+			bases: entry.bases,
+			methods: [for (method in entry.methods)
+				{
+					name: method.name,
+					arguments: [for (argument in method.arguments) mapType(argument)],
+					result: mapType(method.result)
+				}]
+		};
+	}
+
+	function mapEnum(entry:IrEnum):IrEnum {
+		var changes = false;
+		for (item in entry.cases)
+			if (Lambda.exists(item.params, changesType))
+				changes = true;
+		return if (!changes) entry else {
+			name: entry.name,
+			isRecursive: entry.isRecursive,
+			inlineStorage: entry.inlineStorage,
+			cases: [for (item in entry.cases)
+				{
+					name: item.name, params: [for (type in item.params) mapType(type)]
+				}]
+		};
+	}
+
+	/** A static field's type as a value's: its declared integer width widened (`IrTypeTools.valueType`), then mapped. */
+	function mapStaticField(field:IrStaticField):IrStaticField
+		return !IrTypeTools.declaresWidth(field.type) && !changesType(field.type) ? field : {
+			name: field.name,
+			type: mapType(IrTypeTools.valueType(field.type))
+		};
 
 	/** An ordinary function can still need a boundary bridge for scalar callback arguments/results. */
 	function needsBoundaryAdapter(type:IrType):Bool

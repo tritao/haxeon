@@ -255,7 +255,16 @@ Design debt and levers left once the peak work lands:
        eligibility memo's check, the tables): the engine should visit only
        the changed functions of a stage whose summary held, rather than each
        stage keeping its own whole-program cache.
-     - Next, by edit cost: scalar closures and arguments.
+     - Done: scalar closures. The summary is the candidate closure types
+       (`IrScalarClosures.CHOICE`, from each function's closure uses and
+       exposed signatures) and, per type, the text of its ABI; each
+       function's rewrite reads the ABI of each function type its types
+       name, and the adapters are derived from the type their name digests.
+       The declaration tables are mapped one declaration at a time, keeping
+       one that names no candidate type as it is, so the whole-table cache
+       (`IrStageMemos.scalarClosuresTableCache`) is gone. Output is
+       byte-identical.
+     - Next, by edit cost: scalar arguments.
   3. Each summary's helpers get structured identities with it (the largest
      families: `$scalar-closure`, `$value-array`, `$lane-*`, `$hl`, `$wasm`),
      so a helper exists exactly while a summary needs it.

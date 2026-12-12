@@ -210,7 +210,7 @@ The "label" of a measured span can cover two passes where the code runs them bac
 | pass | class | summary (what it is a function of) | the rewrite may read | edit cost | share |
 |---|---|---|---|---|---|
 | IrInliner | (c), memoized | per callee: what the caller read of it (`FORM`, `CANDIDATE`, `COMPONENT` facts) | callee forms, object table | 31.2M | 25.4% |
-| IrScalarClosures | (b) | set of scalar closure function types, from all bodies and natives, minus excluded | existence of the `$scalar-arguments:` clone of a closure target | 11.2M | 9.1% |
+| IrScalarClosures | (b), per-function memo, helpers derived, done | candidate closure types (`CHOICE`, from each function's closure uses and exposed signatures, minus the natives' and excluded); per type, the text of its ABI | per function type its types name: its ABI (`CANDIDATE`); per object: the inline enum stored as it; a declaration is mapped on its own | 11.2M | 9.1% |
 | IrEnumRuntimeSpecializations + IrInlineEnumLowering (+Eligibility, Escapes) | (b), per-function memo, helpers derived, done | concrete enum specializations; `allowed` enums = union of per-function escape facts, closed over the type graph (`IrInlineEnumEligibility.STEP`); per selected enum, the text of its layout (storage, lanes and the declarations its payloads reach) | per enum it names: selected, its layout; by name: value objects, interfaces, structure storage | 11.2M | 9.1% |
 | IrScalarArguments | (c) | `candidates`: functions whose value arguments/results travel as scalars; greatest fixpoint over the call graph | callee candidacy, signatures | 9.2M | 7.5% |
 | IrValueArrayProgramRewrite | (b), per-function memos, done | concrete value-array element types (objects, enums, interfaces, statics, natives, all bodies); per element, the print of its layout | place-method bodies (cloned), helper bodies inlined by `ScalarLowering` (by their versions) | 8.7M | 7.1% |
@@ -289,8 +289,11 @@ By edit cost, with what must come first:
    (union plus one closure over the type graph, from the per-function escape contributions) with each selected enum's layout, and
    each function's rewrite reads them per enum it names, so a warm edit that changes no enum relowers only the edited functions;
    the whole-stage cache in front of it is deleted.
-4. **IrScalarClosures** (b): 11.2M. Depends on `IrScalarArguments` clones existing: its read of "the clone exists" is the first use of a
-   per-key summary read.
+4. **IrScalarClosures** (b): 11.2M. Done: the summary is the candidate closure types (`CHOICE`, kept from each function's closure
+   uses, `USES`), and each function's rewrite reads the ABI of each function type its types name (`CANDIDATE`), so a warm edit that
+   changes no closure type's ABI rewrites only the edited functions; the adapters are derived from the type their name digests. The
+   declarations are mapped one by one, a declaration that names no candidate type kept as it is, so the whole-table cache in front
+   of the mapping (`IrStageMemos.scalarClosuresTableCache`) is deleted.
 5. **IrScalarArguments** (c): 9.2M. The first cone fixpoint; the hardest port. Done after 2 to 4 so its re-clone and re-SROA loop can
    call ported passes.
 6. **IrValueArrayProgramRewrite** (b): 8.7M.
