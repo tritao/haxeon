@@ -883,3 +883,4 @@ observable-interface-variable	42
 structure-enum-tag-dynamic-set	42
 structure-generic-dynamic-open	42
 structure-generic-null-cast	42
+string-equality-fast-path	42
