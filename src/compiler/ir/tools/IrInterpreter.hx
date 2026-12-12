@@ -34,8 +34,8 @@ class IrInterpreter {
 	final globals:Map<String, Dynamic> = [];
 	var steps:Int;
 	var maxSteps:Int;
-	var reactiveHashState:Int = 0x6d2b79f5;
-	final reactiveHashes:haxe.ds.ObjectMap<InterpObject, Int> = new haxe.ds.ObjectMap();
+	var identityHashState:Int = 0x6d2b79f5;
+	final identityHashes:haxe.ds.ObjectMap<InterpObject, Int> = new haxe.ds.ObjectMap();
 
 	public function new(program:IrProgram, ?maxSteps:Int = 1000000) {
 		this.program = program;
@@ -663,15 +663,15 @@ class IrInterpreter {
 			case "__math_floor": Std.int(Math.floor(arguments[0]));
 			case "__std_string": Std.string(arguments[0]);
 			case "__dynamic_equal": dynamicEqual(arguments[0], arguments[1]);
-			case "__reactive_hash":
+			case "__identity_hash":
 				var source:InterpObject = cast arguments[0];
-				if (reactiveHashes.exists(source)) reactiveHashes.get(source) else {
-					var hash = reactiveHashState;
+				if (source == null) 0 else if (identityHashes.exists(source)) identityHashes.get(source) else {
+					var hash = identityHashState;
 					hash ^= hash << 13;
 					hash ^= hash >>> 17;
 					hash ^= hash << 5;
-					reactiveHashState = hash;
-					reactiveHashes.set(source, hash);
+					identityHashState = hash;
+					identityHashes.set(source, hash);
 					hash;
 				}
 			case "__reflect_is_object":

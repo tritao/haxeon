@@ -274,7 +274,6 @@ class StdlibNames {
 	public static inline final CREATE_OBSERVABLE_SOURCE = "std.reactive.ReactiveRuntime.createObservableSource";
 	public static inline final INVALIDATE_OBSERVABLE = "std.reactive.ReactiveRuntime.invalidateObservable";
 	public static inline final IS_TRACKING = "std.reactive.ReactiveRuntime.isTracking";
-	public static inline final REACTIVE_HASH = "std.reactive.ReactiveHash.reactiveHash";
 	public static inline final EQUALITY_EQUALS = "haxeon.Equality.equals";
 	public static inline final EQUALITY_SAME_FOR_CHANGE = "haxeon.Equality.sameForChange";
 	public static inline final HASHING_HASH = "haxeon.Hashing.hash";
@@ -524,7 +523,6 @@ class StdlibNames {
 		CREATE_OBSERVABLE_SOURCE,
 		INVALIDATE_OBSERVABLE,
 		IS_TRACKING,
-		REACTIVE_HASH,
 		EQUALITY_EQUALS,
 		EQUALITY_SAME_FOR_CHANGE,
 		HASHING_HASH,

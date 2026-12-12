@@ -281,10 +281,10 @@ class WasmGcAggregates {
 					LocalGet(destination),
 					I32Const(nativeLayout.size),
 					ArrayNewDefault(plan.byteArrayTypeIndex),
-					StructSet(typeIndex, 1),
+					StructSet(typeIndex, WasmGcTypePlan.PAYLOAD_BYTES_FIELD),
 					LocalGet(destination),
 					I32Const(0),
-					StructSet(typeIndex, 2)
+					StructSet(typeIndex, WasmGcTypePlan.PAYLOAD_OFFSET_FIELD)
 				]);
 		}
 		return body;
@@ -477,14 +477,14 @@ class WasmGcAggregates {
 			StructSet(childType, 0),
 			LocalGet(destination),
 			LocalGet(objectLocal),
-			StructGet(plan.objectType(objectName), 1),
-			StructSet(childType, 1),
+			StructGet(plan.objectType(objectName), WasmGcTypePlan.PAYLOAD_BYTES_FIELD),
+			StructSet(childType, WasmGcTypePlan.PAYLOAD_BYTES_FIELD),
 			LocalGet(destination),
 			LocalGet(objectLocal),
-			StructGet(plan.objectType(objectName), 2),
+			StructGet(plan.objectType(objectName), WasmGcTypePlan.PAYLOAD_OFFSET_FIELD),
 			I32Const(native.offset),
 			I32Add,
-			StructSet(childType, 2)
+			StructSet(childType, WasmGcTypePlan.PAYLOAD_OFFSET_FIELD)
 		];
 	}
 
@@ -524,10 +524,10 @@ class WasmGcAggregates {
 			offset:Int):Array<WasmInstruction> {
 		return [
 			LocalGet(objectLocal),
-			StructGet(plan.objectType(objectName), 1),
+			StructGet(plan.objectType(objectName), WasmGcTypePlan.PAYLOAD_BYTES_FIELD),
 			LocalSet(data),
 			LocalGet(objectLocal),
-			StructGet(plan.objectType(objectName), 2),
+			StructGet(plan.objectType(objectName), WasmGcTypePlan.PAYLOAD_OFFSET_FIELD),
 			I32Const(fieldOffset),
 			I32Add,
 			LocalSet(offset)

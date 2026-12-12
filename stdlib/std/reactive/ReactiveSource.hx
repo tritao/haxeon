@@ -1,5 +1,7 @@
 package std.reactive;
 
+import runtime.IdentityHash;
+
 /** A versioned source with intrusive links to the computations that read it. */
 class ReactiveSource {
 	/** A counter that advances each time the source changes. */
@@ -10,7 +12,7 @@ class ReactiveSource {
 	var observerHead:ReactiveEdge;
 
 	/** A source nothing reads yet. */
-	public function new() identityHash = ReactiveHash.next(this);
+	public function new() identityHash = IdentityHash.of(this);
 
 	/** Ordinary reactive sources have one dependency; Observable sources have field bits. */
 	@:allow(std.reactive.ReactiveDependencySet)

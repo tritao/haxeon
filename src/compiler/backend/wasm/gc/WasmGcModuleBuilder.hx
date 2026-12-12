@@ -866,6 +866,9 @@ class WasmGcModuleBuilder {
 					module.addFunction(new WasmFunction(native.name,
 					plan.wasmFunctionType(native.arguments, native.result), [], [Return])));
 		for (native in program.natives)
+			if (used.exists(native.name) && native.symbol == WasmModuleSupport.IDENTITY_HASH)
+				functions.set(native.name, addIdentityHash(module, plan, native));
+		for (native in program.natives)
 			if (used.exists(native.name) && native.symbol == "__math_fmod")
 				functions.set(native.name,
 					module.addFunction(new WasmFunction(native.name,
@@ -930,6 +933,55 @@ class WasmGcModuleBuilder {
 				functions.set(native.name,
 					module.addFunction(new WasmFunction(native.name, functionType, locals, body)));
 			}
+	}
+
+	/**
+	 * `runtime.IdentityHash.of`: an object's hash is in its header (`WasmGcTypePlan.IDENTITY_HASH_FIELD`), given the first
+	 * time it is asked for from a counter, mixed so consecutive objects spread over a table, with its low bit set so it is
+	 * never the 0 of an object not hashed yet. A value that is not an object hashes to 0.
+	 */
+	static function addIdentityHash(module:WasmModule, plan:WasmGcTypePlan, native:compiler.ir.model.Ir.IrNative):Int {
+		var type = plan.wasmFunctionType(native.arguments, native.result), root = plan.objectRootTypeIndex;
+		if (root < 0)
+			return module.addFunction(new WasmFunction(native.name, type, [], [I32Const(0), Return]));
+		var counter = module.globals.length;
+		module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
+		var object = 1, hash = 2, field = WasmGcTypePlan.IDENTITY_HASH_FIELD;
+		return module.addFunction(new WasmFunction(native.name, type, [
+			{type: Ref({nullable: true, heap: Type(root)})},
+			{type: I32}
+		], [
+			LocalGet(0),
+			RefTest({nullable: false, heap: Type(root)}),
+			I32Eqz,
+			If(null),
+			I32Const(0),
+			Return,
+			End,
+			LocalGet(0),
+			RefCast({nullable: false, heap: Type(root)}),
+			LocalTee(object),
+			StructGet(root, field),
+			LocalTee(hash),
+			If(null),
+			LocalGet(hash),
+			Return,
+			End,
+			GlobalGet(counter),
+			I32Const(1),
+			I32Add,
+			LocalTee(hash),
+			GlobalSet(counter)
+		].concat(WasmModuleSupport.mixIdentityHash(hash)).concat([
+			I32Const(1),
+			I32Or,
+			LocalSet(hash),
+			LocalGet(object),
+			LocalGet(hash),
+			StructSet(root, field),
+			LocalGet(hash),
+			Return
+		])));
 	}
 
 	static function isGcRuntimeMathImport(symbol:Null<String>):Bool {
@@ -1013,7 +1065,7 @@ class WasmGcModuleBuilder {
 				"__sys_monotonic_time",
 				"sys_cpu_time", "sys_thread_cpu_time",
 				"sys_process_memory", "sys_getpid", "sys_sleep", "sys_get_char", "sys_exit", "native_alloc",
-				"native_free", "__runtime_error_install": true;
+				"native_free", "__runtime_error_install", WasmModuleSupport.IDENTITY_HASH: true;
 			default: false;
 		};
 	}

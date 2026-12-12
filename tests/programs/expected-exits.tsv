@@ -148,6 +148,7 @@ map-primitive-types	42
 map-object	42
 haxe-ds-maps	42
 hashmap-compact-table	42
+object-map-identity-table	42
 object-map-remove	42
 object-map-dynamic-struct-identity	42
 map-anonymous-enum	42
