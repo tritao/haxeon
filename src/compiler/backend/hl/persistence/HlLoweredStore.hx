@@ -513,7 +513,11 @@ class HlLoweredStore extends QueryObjectTable {
 				output.int(index);
 			case RuntimeHeader(kind, index):
 				output.int(5);
-				output.int(kind == BytesHeader ? 0 : 1);
+				output.int(switch kind {
+					case BytesHeader: 0;
+					case ArrayHeader: 1;
+					case StringHeader: 2;
+				});
 				output.int(index);
 			case NativeStorage(type, layout, index):
 				output.int(6);
@@ -582,7 +586,11 @@ class HlLoweredStore extends QueryObjectTable {
 				var type = IrTypeIds.id(IrTypeCodec.decode(input.bytes())), index = input.int();
 				RefTo(type, index);
 			case 5:
-				var kind = input.int() == 0 ? BytesHeader : ArrayHeader, index = input.int();
+				var kind:HlRuntimeHeader = switch input.int() {
+					case 0: BytesHeader;
+					case 1: ArrayHeader;
+					default: StringHeader;
+				}, index = input.int();
 				RuntimeHeader(kind, index);
 			case 6:
 				var type = IrTypeCodec.decode(input.bytes()),

@@ -590,8 +590,11 @@ class HlSymbolTable {
 	public static inline final STRING_BYTES_FIELD = 0;
 	public static inline final STRING_LENGTH_FIELD = 1;
 
-	/** The field of a String, and of `BytesHeader`, that keeps its hash (`__string_hash`), 0 until computed. */
+	/** The field of a String, and of `StringHeader`, that keeps its hash (`__string_hash`), 0 until computed. */
 	public static inline final STRING_HASH_FIELD = 2;
+
+	/** The field of a String, and of `StringHeader`, that keeps its UTF-8 byte length (ASCII iff `byte_length == length`). */
+	public static inline final STRING_BYTE_LENGTH_FIELD = 3;
 
 	/** Compiler-only references used to access runtime headers with pointer-size-aware HashLink instructions. */
 	public function internReference(type:IrType):Int
@@ -728,9 +731,10 @@ class HlSymbolTable {
 	}
 
 	/**
-	 * HashLink's String layout, `_STRING` in native signatures: UTF-16 data plus its length in code units, so length and
-	 * indexing never rescan the data, and the hash string maps keep in it once computed (0 until then). The hash has no name,
-	 * so reflection and dynamic access do not see it, as in a stock String. Natives recognize the type by name and shape.
+	 * HashLink's String layout, `_STRING` in native signatures: NUL-terminated UTF-8 data, its length in UTF-16 code units,
+	 * the cached hash string maps keep once computed (0 until then), and its UTF-8 byte length (ASCII iff `byte_length == length`).
+	 * The hash and byte_length fields have no name, so reflection and dynamic access do not see them, as in a stock String.
+	 * Natives recognize the type by name and shape.
 	 */
 	function classId(name:String):Int {
 		var id = classIds.get(name);
@@ -741,6 +745,7 @@ class HlSymbolTable {
 		var fields:Array<HlObjectField> = [
 			{name: internString("bytes"), type: internType(RawPtr)},
 			{name: internString("length"), type: internType(I32)},
+			{name: internString(""), type: internType(I32)},
 			{name: internString(""), type: internType(I32)}
 		],
 			index = types.length;
@@ -761,13 +766,18 @@ class HlSymbolTable {
 		var fields:Array<HlObjectField> = switch kind {
 			case BytesHeader: [
 				{name: internString("data"), type: internType(RawPtr)},
-				{name: internString("length"), type: internType(I32)},
-				{name: internString("hash"), type: internType(I32)}
+				{name: internString("length"), type: internType(I32)}
 			];
 			case ArrayHeader: [
 				{name: internString("elementType"), type: internType(RawPtr)},
 				{name: internString("size"), type: internType(I32)},
 				{name: internString("capacity"), type: internType(I32)}
+			];
+			case StringHeader: [
+				{name: internString("bytes"), type: internType(RawPtr)},
+				{name: internString("length"), type: internType(I32)},
+				{name: internString("hash"), type: internType(I32)},
+				{name: internString("byte_length"), type: internType(I32)}
 			];
 		},
 			index = types.length;
@@ -786,6 +796,10 @@ class HlSymbolTable {
 		}
 		return length;
 	}
+
+	/** Length in UTF-8 bytes, independent of the host's own String encoding. */
+	public static function utf8ByteLength(value:String):Int
+		return haxe.io.Bytes.ofString(value).length;
 
 	public function internEnum(enumDecl:IrEnum):Int {
 		var key = 'enum:${enumDecl.name}';

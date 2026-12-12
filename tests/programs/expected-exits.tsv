@@ -891,3 +891,4 @@ structure-generic-null-cast	42
 string-equality-fast-path	42
 object-initializers	42
 safe-navigation	42
+utf8-strings	42

@@ -1228,7 +1228,8 @@ class HlLower {
 					fields: [
 						internString(literal.value),
 						internInt(HlSymbolTable.utf16Length(literal.value)),
-						internInt(0)
+						internInt(0),
+						internInt(HlSymbolTable.utf8ByteLength(literal.value))
 					]
 				});
 		if (live != null) {
@@ -3489,21 +3490,22 @@ class HlLower {
 			case StringLength:
 				// The string's `length` read in place, as HashLink reads the field: a null string fails the check, which names
 				// the field, unless a dereference before it already proved the string.
-				var header = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes);
+				var header = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes);
 				instructions.emit(HlOp.UnsafeCast, header, requireRegister(body.operand(row, 0), registers));
 				if (!nonNull.has(row))
 					instructions.emit(HlOp.NullCheck, header);
-				instructions.emit(HlOp.FieldGet, defineRegister(output, registers, registerTypes), header, 1);
+				instructions.emit(HlOp.FieldGet, defineRegister(output, registers, registerTypes), header,
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
 			case StringEqual:
 				// What `__string_equal` decides without reading the text, inline: one object (a map key looked up with the String
-				// it was stored with) is equal; null against another String, or two lengths that differ, is not. Only Strings
-				// of one length call the runtime.
+				// it was stored with) is equal; null against another String, or two byte lengths that differ, is not. Only Strings
+				// of equal byte length call the runtime.
 				var pointers = identityPointers(row, instructions, registers, registerTypes),
 					left = requireRegister(body.operand(row, 0), registers),
 					right = requireRegister(body.operand(row, 1), registers),
 					result = defineRegister(output, registers, registerTypes),
-					leftHeader = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
-					rightHeader = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
+					leftHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
+					rightHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
 					leftLength = temporaryRegister(IrType.I32, registerTypes),
 					rightLength = temporaryRegister(IrType.I32, registerTypes),
 					done = freshLabel();
@@ -3515,9 +3517,9 @@ class HlLower {
 				instructions.emit(HlOp.UnsafeCast, leftHeader, left);
 				instructions.emit(HlOp.UnsafeCast, rightHeader, right);
 				instructions.emit(HlOp.FieldGet, leftLength, leftHeader,
-					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
 				instructions.emit(HlOp.FieldGet, rightLength, rightHeader,
-					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
 				instructions.emit(HlOp.JumpNotEqual, leftLength, rightLength, done);
 				instructions.emit(HlOp.Call2, result, requireFunction(functionName), left, right);
 				instructions.emit(HlOp.Label, done);
@@ -3526,7 +3528,7 @@ class HlLower {
 				// the runtime's, which computes and keeps it.
 				var value = requireRegister(body.operand(row, 0), registers),
 					result = defineRegister(output, registers, registerTypes),
-					header = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
+					header = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
 					slow = freshLabel(),
 					done = freshLabel();
 				instructions.emit(HlOp.JumpNull, value, slow);
@@ -3541,20 +3543,28 @@ class HlLower {
 				var str = requireRegister(body.operand(row, 0), registers),
 					index = requireRegister(body.operand(row, 1), registers),
 					result = defineRegister(output, registers, registerTypes),
-					header = temporaryRegisterType(internRuntimeHeader(BytesHeader), registerTypes),
+					header = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
 					length = temporaryRegister(IrType.I32, registerTypes),
+					byteLength = temporaryRegister(IrType.I32, registerTypes),
 					bytes = temporaryRegister(IrType.RawPtr, registerTypes),
-					byteOffset = temporaryRegister(IrType.I32, registerTypes),
+					slow = freshLabel(),
 					done = freshLabel();
 				instructions.emit(HlOp.LoadInt, result, internInt(-1));
 				if (!nonNull.has(row))
 					instructions.emit(HlOp.JumpNull, str, done);
 				instructions.emit(HlOp.UnsafeCast, header, str);
-				instructions.emit(HlOp.FieldGet, length, header, 1);
+				instructions.emit(HlOp.FieldGet, length, header,
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
 				instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, length, done);
-				instructions.emit(HlOp.FieldGet, bytes, header, 0);
-				instructions.emit(HlOp.ShiftLeft, byteOffset, index, constantRegister(1, instructions, registerTypes));
-				instructions.emit(HlOp.GetI16, result, bytes, byteOffset);
+				instructions.emit(HlOp.FieldGet, byteLength, header,
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+				instructions.emit(HlOp.JumpNotEqual, length, byteLength, slow);
+				instructions.emit(HlOp.FieldGet, bytes, header,
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTES_FIELD);
+				instructions.emit(HlOp.GetI8, result, bytes, index);
+				instructions.emit(HlOp.Jump, done);
+				instructions.emit(HlOp.Label, slow);
+				instructions.emit(HlOp.Call2, result, requireFunction(functionName), str, index);
 				instructions.emit(HlOp.Label, done);
 			case ReferenceIdentity:
 				var pointers = identityPointers(row, instructions, registers, registerTypes);

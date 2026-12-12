@@ -170,7 +170,11 @@ class HlWorkerRequestLog {
 
 	public inline function recordRuntimeHeader(kind:HlRuntimeHeader, index:Int):Void {
 		ops.push(RUNTIME_HEADER);
-		ints.push(kind == BytesHeader ? 0 : 1);
+		ints.push(switch kind {
+			case BytesHeader: 0;
+			case ArrayHeader: 1;
+			case StringHeader: 2;
+		});
 		ints.push(index);
 	}
 
@@ -266,6 +270,7 @@ class HlLowerOverlay {
 	final baseRefCache:Array<Int> = [];
 	var baseHeader0 = -1;
 	var baseHeader1 = -1;
+	var baseHeader2 = -1;
 	final baseNarrowCache:Array<Int> = [-1, -1, -1, -1, -1, -1, -1];
 
 	/** Per-function local symbol tables (linear scan up to LINEAR_LIMIT, overflow Map only for large functions). */
@@ -293,6 +298,7 @@ class HlLowerOverlay {
 
 	var localHeader0 = -1;
 	var localHeader1 = -1;
+	var localHeader2 = -1;
 	final localNarrowSlots:Array<Int> = [-1, -1, -1, -1, -1, -1, -1];
 	var hasLocalNarrow = false;
 	var localTypeCount = 0;
@@ -376,6 +382,7 @@ class HlLowerOverlay {
 				}
 				localHeader0 = -1;
 				localHeader1 = -1;
+				localHeader2 = -1;
 				if (hasLocalNarrow) {
 					for (i in 0...7)
 						localNarrowSlots[i] = -1;
@@ -647,34 +654,49 @@ class HlLowerOverlay {
 	}
 
 	public function internRuntimeHeader(kind:HlRuntimeHeader):Int {
-		var isBytes = kind == BytesHeader;
-		var workerCached = isBytes ? baseHeader0 : baseHeader1;
+		var code = switch kind {
+			case BytesHeader: 0;
+			case ArrayHeader: 1;
+			case StringHeader: 2;
+		};
+		var workerCached = switch code {
+			case 0: baseHeader0;
+			case 1: baseHeader1;
+			default: baseHeader2;
+		};
 		if (workerCached >= 0)
 			return workerCached;
 		if (workerCached == -1) {
 			var found = base.findTypeKey(HlSymbolTable.runtimeHeaderKey(kind));
 			if (found != null) {
-				if (isBytes)
-					baseHeader0 = found;
-				else
-					baseHeader1 = found;
+				switch code {
+					case 0: baseHeader0 = found;
+					case 1: baseHeader1 = found;
+					default: baseHeader2 = found;
+				}
 				return found;
 			}
-			if (isBytes)
-				baseHeader0 = -2;
-			else
-				baseHeader1 = -2;
+			switch code {
+				case 0: baseHeader0 = -2;
+				case 1: baseHeader1 = -2;
+				default: baseHeader2 = -2;
+			}
 		}
-		var local = isBytes ? localHeader0 : localHeader1;
+		var local = switch code {
+			case 0: localHeader0;
+			case 1: localHeader1;
+			default: localHeader2;
+		};
 		if (local >= 0)
 			return baseTypes + local;
 		var slot = localTypeCount++;
-		if (isBytes)
-			localHeader0 = slot;
-		else
-			localHeader1 = slot;
+		switch code {
+			case 0: localHeader0 = slot;
+			case 1: localHeader1 = slot;
+			default: localHeader2 = slot;
+		}
 		log.ops.push(HlWorkerLog.RUNTIME_HEADER);
-		log.ints.push(isBytes ? 0 : 1);
+		log.ints.push(code);
 		return baseTypes + slot;
 	}
 
@@ -854,7 +876,11 @@ class HlLowerMerger {
 				case HlWorkerLog.REF:
 					remapTypes.push(symbols.internReferenceId(ints[iInt++]));
 				case HlWorkerLog.RUNTIME_HEADER:
-					var kind:HlRuntimeHeader = ints[iInt++] == 0 ? BytesHeader : ArrayHeader;
+					var kind:HlRuntimeHeader = switch ints[iInt++] {
+						case 0: BytesHeader;
+						case 1: ArrayHeader;
+						default: StringHeader;
+					};
 					remapTypes.push(symbols.internRuntimeHeader(kind));
 				case HlWorkerLog.NARROW_STORAGE:
 					remapTypes.push(symbols.internNarrowStorageCode(ints[iInt++]));
@@ -956,7 +982,11 @@ class HlLowerMerger {
 						idx = remapTypes[idx - baseTypes];
 					requestKeys.recordRefTo(typeId, idx, keys, answers);
 				case HlWorkerRequestLog.RUNTIME_HEADER:
-					var kind:HlRuntimeHeader = ints[iInt++] == 0 ? BytesHeader : ArrayHeader,
+					var kind:HlRuntimeHeader = switch ints[iInt++] {
+						case 0: BytesHeader;
+						case 1: ArrayHeader;
+						default: StringHeader;
+					},
 						idx = ints[iInt++];
 					if (hasSymLog && idx >= baseTypes)
 						idx = remapTypes[idx - baseTypes];

@@ -37,15 +37,15 @@
 /* Zeroes the stack below the caller's frame, so values returned calls left there keep nothing alive (collector.c). */
 REALTIME_INTERNAL void realtime_clear_dead_stack( void );
 
-/* Strings. A Haxe String is a HashLink String object: its storage, NUL-terminated so C can read it directly, and the
-   count of its storage units. Only strings.c reads or writes the storage as text; the rest of the runtime copies it
-   whole (as join and equality do, through realtime_unit) or converts it through the functions below, which say the
-   encoding they give or take. The storage is UTF-16 today. */
-typedef uchar realtime_unit;
+/* Strings. A Haxe String is a HashLink String object: its UTF-8 storage, NUL-terminated so C can read it directly,
+   its length in UTF-16 code units (`length`), its cached hash (`hash`), and its UTF-8 byte count (`byte_length`).
+   Only strings.c reads or writes the storage as text; the rest of the runtime copies it whole (as join and equality do,
+   through realtime_unit) or converts it through the functions below, which say the encoding they give or take. */
+typedef vbyte realtime_unit;
 
-/* The count of `value`'s storage units. */
+/* The count of `value`'s storage units (UTF-8 bytes). */
 static inline int realtime_string_units( vstring *value ) {
-	return value == NULL ? 0 : value->length;
+	return value == NULL ? 0 : value->byte_length;
 }
 
 /* `value`'s length in UTF-16 units, which every String holds. */
@@ -54,14 +54,14 @@ static inline int realtime_string_length( vstring *value ) {
 }
 
 static inline const realtime_unit *realtime_string_data( vstring *value ) {
-	return value == NULL ? NULL : value->bytes;
+	return value == NULL ? NULL : (const realtime_unit *)value->bytes;
 }
 
 /* A String's text as `+` and join write it: Haxe writes a null String as "null". */
 extern const realtime_unit realtime_null_text[5];
 
 static inline int realtime_text_units( vstring *value ) {
-	return value == NULL ? 4 : value->length;
+	return value == NULL ? 4 : value->byte_length;
 }
 
 static inline int realtime_text_length( vstring *value ) {
@@ -69,7 +69,7 @@ static inline int realtime_text_length( vstring *value ) {
 }
 
 static inline const realtime_unit *realtime_text_data( vstring *value ) {
-	return value == NULL ? realtime_null_text : value->bytes;
+	return value == NULL ? realtime_null_text : (const realtime_unit *)value->bytes;
 }
 
 static inline bool realtime_is_string( vdynamic *value ) {

@@ -801,7 +801,8 @@ static void realtime_child_validate(vstring *command, varray *arguments, varray 
 #else
 		int first = 0;
 #endif
-		for (int at = first; at < key->length; at++)
+		int name_length = realtime_string_length(key);
+		for (int at = first; at < name_length; at++)
 			if (name[at] == '=') hl_error("An environment variable name holds '='");
 		if (value == NULL) hl_error("An environment variable's value is null");
 	}

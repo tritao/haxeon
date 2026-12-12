@@ -1156,9 +1156,13 @@ class HlcFunctionLower {
 				var value = valueOrNull(body.operand(row, 0)), slow = callOf(row, module.requireSlot(name));
 				line('{ vstring *s = (vstring*)$value; ${v(output)} = s && s->hash ? s->hash : $slow; }');
 			case StringCharCodeAt:
-				var value = valueOrNull(body.operand(row, 0)), index = v(body.operand(row, 1));
+				var value = valueOrNull(body.operand(row, 0)),
+					index = v(body.operand(row, 1)),
+					slow = callOf(row, module.requireSlot(base));
 				line('{ vstring *s = (vstring*)$value; int i = $index; '
-					+ '${v(output)} = s && (unsigned)i < (unsigned)s->length ? (int)s->bytes[i] : -1; }');
+					+ 'if( HLC_LIKELY(s && (unsigned)i < (unsigned)s->length) ) '
+					+ '${v(output)} = HLC_LIKELY(s->byte_length == s->length) ? (int)((const vbyte*)s->bytes)[i] : $slow; '
+					+ 'else ${v(output)} = -1; }');
 			case ReferenceIdentity:
 				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
 			case ObjectClassId:
@@ -1365,7 +1369,7 @@ class HlcFunctionLower {
 					return true;
 				var native = module.requireSlot(base), slow = callOf(row, native), id = temporaries++;
 				var left = valueOrNull(body.operand(row, 0)), right = valueOrNull(body.operand(row, 1));
-				line('{ vstring *sl$id = (vstring*)$left, *sr$id = (vstring*)$right; if( sl$id == sr$id ) ${out}true; else if( !sl$id || !sr$id || sl$id->length != sr$id->length ) ${out}false; else if( sl$id->bytes == sr$id->bytes || sl$id->length == 0 ) ${out}true; else if( sl$id->bytes[0] != sr$id->bytes[0] ) ${out}false; else if( sl$id->length == 1 ) ${out}true; else ${out}$slow; }');
+				line('{ vstring *sl$id = (vstring*)$left, *sr$id = (vstring*)$right; if( sl$id == sr$id ) ${out}true; else if( !sl$id || !sr$id || sl$id->byte_length != sr$id->byte_length ) ${out}false; else if( sl$id->bytes == sr$id->bytes || sl$id->byte_length == 0 ) ${out}true; else if( ((const vbyte*)sl$id->bytes)[0] != ((const vbyte*)sr$id->bytes)[0] ) ${out}false; else if( sl$id->byte_length == 1 ) ${out}true; else ${out}$slow; }');
 				return true;
 			case "__string_starts_with":
 				if (out == "")
@@ -1373,7 +1377,7 @@ class HlcFunctionLower {
 				var id = temporaries++,
 					value = valueOrNull(body.operand(row, 0)),
 					prefix = valueOrNull(body.operand(row, 1));
-				line('{ vstring *sv$id = (vstring*)$value, *sp$id = (vstring*)$prefix; int vl$id = sv$id ? sv$id->length : 0, pl$id = sp$id ? sp$id->length : 0; ${out}(pl$id <= vl$id && (pl$id == 0 || (sv$id->bytes[0] == sp$id->bytes[0] && (pl$id == 1 || memcmp(sv$id->bytes + 1, sp$id->bytes + 1, (size_t)(pl$id - 1) * sizeof(uchar)) == 0)))); }');
+				line('{ vstring *sv$id = (vstring*)$value, *sp$id = (vstring*)$prefix; int vl$id = sv$id ? sv$id->byte_length : 0, pl$id = sp$id ? sp$id->byte_length : 0; const vbyte *vb$id = sv$id ? (const vbyte*)sv$id->bytes : NULL, *pb$id = sp$id ? (const vbyte*)sp$id->bytes : NULL; ${out}(pl$id <= vl$id && (pl$id == 0 || (vb$id[0] == pb$id[0] && (pl$id == 1 || memcmp(vb$id + 1, pb$id + 1, (size_t)(pl$id - 1)) == 0)))); }');
 				return true;
 			case "__string_ends_with":
 				if (out == "")
@@ -1381,19 +1385,27 @@ class HlcFunctionLower {
 				var id = temporaries++,
 					value = valueOrNull(body.operand(row, 0)),
 					suffix = valueOrNull(body.operand(row, 1));
-				line('{ vstring *sv$id = (vstring*)$value, *ss$id = (vstring*)$suffix; int vl$id = sv$id ? sv$id->length : 0, sl$id = ss$id ? ss$id->length : 0; ${out}(sl$id <= vl$id && (sl$id == 0 || (sv$id->bytes[vl$id - 1] == ss$id->bytes[sl$id - 1] && (sl$id == 1 || memcmp(sv$id->bytes + (vl$id - sl$id), ss$id->bytes, (size_t)(sl$id - 1) * sizeof(uchar)) == 0)))); }');
+				line('{ vstring *sv$id = (vstring*)$value, *ss$id = (vstring*)$suffix; int vl$id = sv$id ? sv$id->byte_length : 0, sl$id = ss$id ? ss$id->byte_length : 0; const vbyte *vb$id = sv$id ? (const vbyte*)sv$id->bytes : NULL, *sb$id = ss$id ? (const vbyte*)ss$id->bytes : NULL; ${out}(sl$id <= vl$id && (sl$id == 0 || (vb$id[vl$id - 1] == sb$id[sl$id - 1] && (sl$id == 1 || memcmp(vb$id + (vl$id - sl$id), sb$id, (size_t)(sl$id - 1)) == 0)))); }');
 				return true;
 			case "__string_char_code_at":
 				if (out == "")
 					return true;
-				var id = temporaries++, value = valueOrNull(body.operand(row, 0)), index = v(body.operand(row, 1));
-				line('{ vstring *s$id = (vstring*)$value; ${out}(HLC_LIKELY(s$id && (unsigned)$index < (unsigned)s$id->length) ? (int)s$id->bytes[$index] : -1); }');
+				var native = module.requireSlot(base),
+					slow = callOf(row, native),
+					id = temporaries++,
+					value = valueOrNull(body.operand(row, 0)),
+					index = v(body.operand(row, 1));
+				line('{ vstring *s$id = (vstring*)$value; if( HLC_LIKELY(s$id && (unsigned)$index < (unsigned)s$id->length) ) ${out}(HLC_LIKELY(s$id->byte_length == s$id->length) ? (int)((const vbyte*)s$id->bytes)[$index] : $slow); else ${out}-1; }');
 				return true;
 			case "__string_is_space":
 				if (out == "")
 					return true;
-				var id = temporaries++, value = valueOrNull(body.operand(row, 0)), index = v(body.operand(row, 1));
-				line('{ vstring *s$id = (vstring*)$value; if( HLC_LIKELY(s$id && (unsigned)$index < (unsigned)s$id->length) ) { uchar c$id = s$id->bytes[$index]; ${out}((c$id > 8 && c$id < 14) || c$id == 32); } else ${out}false; }');
+				var native = module.requireSlot(base),
+					slow = callOf(row, native),
+					id = temporaries++,
+					value = valueOrNull(body.operand(row, 0)),
+					index = v(body.operand(row, 1));
+				line('{ vstring *s$id = (vstring*)$value; if( HLC_LIKELY(s$id && (unsigned)$index < (unsigned)s$id->length) ) { if( HLC_LIKELY(s$id->byte_length == s$id->length) ) { vbyte c$id = ((const vbyte*)s$id->bytes)[$index]; ${out}((c$id > 8 && c$id < 14) || c$id == 32); } else ${out}$slow; } else ${out}false; }');
 				return true;
 			case "__string_length":
 				if (out == "")

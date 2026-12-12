@@ -227,7 +227,7 @@ HL_PRIM void HL_NAME(__runtime_fail)( int kind, vstring *message ) {
 	vdynamic *box = NULL;
 	if( message != NULL ) {
 		box = hl_alloc_dynamic(&hlt_bytes);
-		box->v.ptr = (vbyte *)message->bytes;
+		box->v.ptr = (vbyte *)realtime_string_ustr(message);
 	}
 	hl_throw_error(kind, box);
 }

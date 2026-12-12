@@ -71,34 +71,33 @@ HL_PRIM realtime_bytes *HL_NAME(__bytes_alloc)( int length ) {
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_alloc,_I32);
 
 HL_PRIM int HL_NAME(__string_utf8_length)( vstring *value ) {
-	return value == NULL ? 0 : realtime_string_utf8_size(value);
+	return realtime_string_units(value);
 }
 DEFINE_PRIM(_I32,__string_utf8_length,_STRING);
 
 /* Writes the UTF-8 of `value` into `bytes` at `pos`, with no intermediate copy; __string_utf8_length gives its size. */
 HL_PRIM void HL_NAME(__bytes_set_utf8)( realtime_bytes *bytes, int pos, vstring *value ) {
 	if( value == NULL ) return;
-	realtime_bytes_bounds(bytes, pos, realtime_string_utf8_size(value));
-	realtime_string_write_utf8(value, bytes->data + pos);
+	int length = realtime_string_units(value);
+	realtime_bytes_bounds(bytes, pos, length);
+	if( length > 0 ) memcpy(bytes->data + pos, realtime_string_data(value), (size_t)length);
 }
 DEFINE_PRIM(_VOID,__bytes_set_utf8,_ABSTRACT(realtime_bytes) _I32 _STRING);
 
 HL_PRIM realtime_bytes *HL_NAME(__bytes_of_string)( vstring *value ) {
-	const char *utf8 = value == NULL ? "" : realtime_string_utf8(value);
-	int length = (int)strlen(utf8);
+	int length = realtime_string_units(value);
 	realtime_bytes *bytes = realtime_bytes_make(length);
-	if( length > 0 ) memcpy(bytes->data, utf8, (size_t)length);
+	if( length > 0 ) memcpy(bytes->data, realtime_string_data(value), (size_t)length);
 	return bytes;
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_of_string,_STRING);
 
 HL_PRIM realtime_bytes *HL_NAME(structUtf8Copy)( vstring *value ) {
 	if( value == NULL ) hl_error("Cannot pack a NULL HXI UTF-8 array element");
-	const char *utf8 = realtime_string_utf8(value);
-	size_t length = strlen(utf8);
-	if( length >= 0x7FFFFFFF ) hl_error("HXI UTF-8 array element is too large");
-	realtime_bytes *bytes = realtime_bytes_make((int)length + 1);
-	memcpy(bytes->data,utf8,length);
+	int length = realtime_string_units(value);
+	if( length < 0 || length >= 0x7FFFFFFF ) hl_error("HXI UTF-8 array element is too large");
+	realtime_bytes *bytes = realtime_bytes_make(length + 1);
+	if( length > 0 ) memcpy(bytes->data, realtime_string_data(value), (size_t)length);
 	bytes->data[length] = 0;
 	return bytes;
 }
