@@ -368,7 +368,7 @@ machine; re-measure on a quiet one before acting on a ratio.
   `benchmarks/structure-access`. Pick the fast path's class from the static
   types at the call site, never from guessing the program's shapes.
 - **lru is still 12% behind stock** (272 ms against 242 ms; it was 316 ms).
-  Compare its hot functions with stock's (`haxeon dev hl-stat --dump`) and
+  Compare its hot functions with stock's (`haxeon hl-stat --dump`) and
   fix what differs.
 - **Regular recursion in generic enums is erased.** `Tree<T> = Leaf(v:T) |
   Node(l:Tree<T>, r:Tree<T>)` stores its recursive slots as `Dynamic`, so
@@ -565,14 +565,16 @@ lowering 17%, IR generation and SSA 11%, parsing 5.5%.
   phis past the builder's pool of 128.
 - **Cached compilation units** are ADR 0005 (parallel typing, IR passes, and
   HL lowering/relocation are landed).
+- **Drop `haxeon dev hl-stat`.** `hl-stat` is a user command now (`haxeon
+  hl-stat`); the dev name stays, unlisted, only because
+  `tests/integration/test-module-sections.sh` and
+  `test-build-mode-metadata.py` still call it. Move them and remove the alias.
 
 Waiting on the user:
 
 - **Project tools:** packages that provide commands, pinned per project, like
-  .NET local tools (`dotnet tool restore`, `dotnet tool run`). The
-  content-addressed tool cache behind `haxeon dev tool-path` could be the
-  restore step. Needs a design note first: manifest shape, version
-  resolution, running package-provided code.
-- **`hl-stat` for users:** it answers "why is my module big or slow to load"
-  for anyone shipping a HashLink app, so it may belong in the user CLI (like
-  `haxeon heap`) rather than `haxeon dev`.
+  .NET local tools. Design note: `docs/design/PROJECT_TOOLS.md` (`[commands]`
+  in the providing package, `[tools]` in the project, each tool resolved as
+  its own graph and locked, restore into a content-addressed cache built on
+  `ToolArtifacts`, `haxeon tool run`, no shorthand, no sandbox in v1). Needs
+  the user's go-ahead and answers to its open questions before step 1.
