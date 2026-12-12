@@ -35,6 +35,22 @@ class IrLicmMain {
 	static function makeProgram(functions:Array<IrFunction>):IrProgram {
 		var program = new IrProgram(functions[0].name);
 		program.objects = [boxObject()];
+		program.enums = [
+			{
+				name: "Color",
+				cases: [
+					{name: "Red", params: []},
+					{name: "Green", params: []},
+					{name: "Blue", params: []}
+				]
+			}
+		];
+		program.staticFields = [
+			{
+				name: "g_val",
+				type: I32
+			}
+		];
 		program.natives = [
 			{
 				name: "__array_alloc_i32",
@@ -56,6 +72,20 @@ class IrLicmMain {
 				symbol: "__array_pop_i32",
 				arguments: [Array(I32)],
 				result: I32
+			},
+			{
+				name: "__string_length",
+				library: "haxeon_runtime",
+				symbol: "__string_length",
+				arguments: [Bytes],
+				result: I32
+			},
+			{
+				name: "__string_equal",
+				library: "haxeon_runtime",
+				symbol: "__string_equal",
+				arguments: [Bytes, Bytes],
+				result: Bool
 			}
 		];
 		program.functions = functions;
@@ -812,6 +842,399 @@ class IrLicmMain {
 		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 60, "no_hoist_branch_pre");
 	}
 
+	static function testHoistArraySizeWithNullCheckAndRuntimeCalls():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var box = b.argument("box", Obj("Box"));
+		var s = b.argument("s", Bytes);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var addBlock = b.createBlock();
+		var latch = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		var len = b.arraySize(arr);
+		b.branch(b.less(i, len), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var isNull = b.equal(box, b.constNull(Obj("Box")));
+		b.branch(isNull, latch, addBlock);
+
+		b.select(addBlock);
+		var slen = b.call("__string_length", [b.constString("abc")], I32);
+		var elem = b.arrayGet(arr, i, I32);
+		var added = b.add(b.add(sum, elem), slen);
+		b.jump(latch);
+
+		b.select(latch);
+		var mergedSum = b.phi(I32, [{block: bodyBlock.id, value: sum}, {block: addBlock.id, value: added}]);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: latch.id, value: nextI});
+		sumInputs.push({block: latch.id, value: mergedSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("hoist_arr_null_rt", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.ArraySize) == 1,
+			"ArraySize should be hoisted even with Equal(obj, null) and __string_length in loop");
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Call) == 1,
+			"__string_length on non-null ConstString should be hoisted to preheader");
+
+		var driver = new IrBuilder();
+		var a = driver.call("__array_alloc_i32", [driver.constInt(4)], Array(I32));
+		driver.arraySet(a, driver.constInt(0), driver.constInt(10));
+		driver.arraySet(a, driver.constInt(1), driver.constInt(20));
+		driver.arraySet(a, driver.constInt(2), driver.constInt(30));
+		driver.arraySet(a, driver.constInt(3), driver.constInt(40));
+		var obj = driver.newObject("Box");
+		driver.returnValue(driver.call("hoist_arr_null_rt", [a, obj, driver.constString("hi")], I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 100 + 12, "hoist_arr_null_rt");
+	}
+
+	static function testHoistFieldGetWithArrayPushAndRuntimeCalls():Void {
+		var b = new IrBuilder();
+		var box = b.argument("box", Obj("Box"));
+		var out = b.argument("out", Array(I32));
+		var s1 = b.argument("s1", Bytes);
+		var s2 = b.argument("s2", Bytes);
+		var n = b.argument("n", I32);
+		var preheader = b.createBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+		var bail = b.createBlock();
+
+		b.branch(b.equal(box, b.constNull(Obj("Box"))), bail, preheader);
+
+		b.select(bail);
+		b.returnValue(b.constInt(-1));
+
+		b.select(preheader);
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: preheader.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: preheader.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var vx = b.fieldGet(box, "x", I32);
+		var eq = b.call("__string_equal", [s1, s2], Bool);
+		b.call("__array_push_i32", [out, vx], I32);
+		var curLen = b.arraySize(out);
+		var nextSum = b.add(b.add(sum, vx), curLen);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("hoist_fget_push", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, preheader.id, IrOpcode.FieldGet) == 1,
+			"FieldGet should be hoisted even when loop calls __array_push_i32 and __string_equal");
+		expect(countOpcodeInBlock(body, preheader.id, IrOpcode.Call) == 1,
+			"__string_equal should be hoisted to preheader");
+		expect(countOpcodeInBlock(body, preheader.id, IrOpcode.ArraySize) == 0,
+			"ArraySize must NOT be hoisted when loop calls __array_push_i32");
+
+		var driver = new IrBuilder();
+		var obj = driver.newObject("Box");
+		driver.fieldSet(obj, "x", driver.constInt(7));
+		var arr = driver.call("__array_alloc_i32", [driver.constInt(0)], Array(I32));
+		driver.returnValue(driver.call("hoist_fget_push",
+			[obj, arr, driver.constString("a"), driver.constString("a"), driver.constInt(3)], I32));
+		// i=0: 7+1=8; i=1: 7+2=9; i=2: 7+3=10 -> total 27
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 27, "hoist_fget_push");
+	}
+
+	static function testHoistSafeConstantDivMod():Void {
+		var b = new IrBuilder();
+		var n = b.argument("n", I32);
+		var a = b.argument("a", I32);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var three = b.constInt(3);
+		var q = b.div(a, three);
+		var r = b.mod(a, three);
+		var nextSum = b.add(sum, b.add(q, r));
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("hoist_const_div", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Div) == 1,
+			"Div by non-zero non--1 constant should be hoisted");
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Mod) == 1,
+			"Mod by non-zero non--1 constant should be hoisted");
+
+		var driver = new IrBuilder();
+		driver.returnValue(driver.call("hoist_const_div", [driver.constInt(4), driver.constInt(11)], I32));
+		// 11/3=3, 11%3=2 => 5 * 4 = 20
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 20, "hoist_const_div");
+	}
+
+	static function testNoHoistSignedDivByNegOne():Void {
+		var b = new IrBuilder();
+		var n = b.argument("n", I32);
+		var a = b.argument("a", I32);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var negOne = b.constInt(-1);
+		var q = b.div(a, negOne);
+		var nextSum = b.add(sum, q);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("no_hoist_div_neg1", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Div) == 0,
+			"Signed Div by -1 must NOT be hoisted (INT_MIN / -1 can trap)");
+
+		var driver = new IrBuilder();
+		driver.returnValue(driver.call("no_hoist_div_neg1", [driver.constInt(0), driver.constInt(-2147483648)], I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 0, "no_hoist_div_neg1");
+	}
+
+	static function testNoHoistNullableStringLengthInBody():Void {
+		var b = new IrBuilder();
+		var s = b.argument("s", Bytes);
+		var n = b.argument("n", I32);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var slen = b.call("__string_length", [s], I32);
+		var nextSum = b.add(sum, slen);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("no_hoist_null_strlen", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Call) == 0,
+			"__string_length on possibly-null string in loop body must NOT be hoisted");
+
+		// Calling with s=null and n=0 MUST return 0 without trapping!
+		var driver = new IrBuilder();
+		driver.returnValue(driver.call("no_hoist_null_strlen", [driver.constNull(Bytes), driver.constInt(0)], I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 0, "no_hoist_null_strlen");
+	}
+
+	static function testHoistGlobalGetAndRespectWrite():Void {
+		// Case 1: GlobalGet without GlobalSet -> MUST hoist
+		{
+			var b = new IrBuilder();
+			var n = b.argument("n", I32);
+			var entry = b.currentBlock();
+			var header = b.createBlock();
+			var bodyBlock = b.createBlock();
+			var exit = b.createBlock();
+
+			var zero = b.constInt(0);
+			var one = b.constInt(1);
+			b.jump(header);
+
+			b.select(header);
+			var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var i = b.phi(I32, iInputs);
+			var sum = b.phi(I32, sumInputs);
+			b.branch(b.less(i, n), bodyBlock, exit);
+
+			b.select(bodyBlock);
+			var g = b.globalGet("g_val", I32);
+			var nextSum = b.add(sum, g);
+			var nextI = b.add(i, one);
+			b.jump(header);
+
+			iInputs.push({block: bodyBlock.id, value: nextI});
+			sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+			b.select(exit);
+			b.returnValue(sum);
+
+			var fn = runPass(b.finish("hoist_global", I32, Ordinary));
+			var body = fn.encodedBody();
+			expect(countOpcodeInBlock(body, entry.id, IrOpcode.GlobalGet) == 1,
+				"GlobalGet without GlobalSet should be hoisted to preheader");
+
+			var driver = new IrBuilder();
+			driver.globalSet("g_val", driver.constInt(5));
+			driver.returnValue(driver.call("hoist_global", [driver.constInt(4)], I32));
+			verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 20, "hoist_global");
+		}
+		// Case 2: GlobalGet WITH GlobalSet in loop -> MUST NOT hoist
+		{
+			var b = new IrBuilder();
+			var n = b.argument("n", I32);
+			var entry = b.currentBlock();
+			var header = b.createBlock();
+			var bodyBlock = b.createBlock();
+			var exit = b.createBlock();
+
+			var zero = b.constInt(0);
+			var one = b.constInt(1);
+			b.jump(header);
+
+			b.select(header);
+			var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var i = b.phi(I32, iInputs);
+			var sum = b.phi(I32, sumInputs);
+			b.branch(b.less(i, n), bodyBlock, exit);
+
+			b.select(bodyBlock);
+			var g = b.globalGet("g_val", I32);
+			b.globalSet("g_val", b.add(g, one));
+			var nextSum = b.add(sum, g);
+			var nextI = b.add(i, one);
+			b.jump(header);
+
+			iInputs.push({block: bodyBlock.id, value: nextI});
+			sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+			b.select(exit);
+			b.returnValue(sum);
+
+			var fn = runPass(b.finish("no_hoist_global", I32, Ordinary));
+			var body = fn.encodedBody();
+			expect(countOpcodeInBlock(body, entry.id, IrOpcode.GlobalGet) == 0,
+				"GlobalGet must NOT be hoisted when loop writes that global");
+
+			var driver = new IrBuilder();
+			driver.globalSet("g_val", driver.constInt(1));
+			driver.returnValue(driver.call("no_hoist_global", [driver.constInt(4)], I32));
+			verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 10, "no_hoist_global");
+		}
+	}
+
+	static function testHoistEnumIndexAcrossOpaqueCall():Void {
+		var b = new IrBuilder();
+		var box = b.argument("box", Obj("Box"));
+		var n = b.argument("n", I32);
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		var color = b.makeEnum("Color", 2, []);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, n), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		b.call("opaque_box", [box], I32);
+		var idx = b.enumIndex(color);
+		var nextSum = b.add(sum, idx);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: bodyBlock.id, value: nextI});
+		sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("hoist_enum_idx", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.EnumIndex) == 1,
+			"EnumIndex on non-null MakeEnum should be hoisted even across opaque call");
+
+		var driver = new IrBuilder();
+		var obj = driver.newObject("Box");
+		driver.returnValue(driver.call("hoist_enum_idx", [obj, driver.constInt(4)], I32));
+		verifyAndRun(fn, [makeHelperOpaque()], driver.finish("main", I32, Ordinary), 8, "hoist_enum_idx");
+	}
+
 	public static function main():Void {
 		testIntegerPressure();
 		testHoistProfitability();
@@ -827,6 +1250,13 @@ class IrLicmMain {
 		testNoHoistConditionalFieldGetOnNullable();
 		testNoHoistWithTryCatch();
 		testNoHoistWithoutStrictJumpPreheader();
+		testHoistArraySizeWithNullCheckAndRuntimeCalls();
+		testHoistFieldGetWithArrayPushAndRuntimeCalls();
+		testHoistSafeConstantDivMod();
+		testNoHoistSignedDivByNegOne();
+		testNoHoistNullableStringLengthInBody();
+		testHoistGlobalGetAndRespectWrite();
+		testHoistEnumIndexAcrossOpaqueCall();
 		Sys.println("OK");
 	}
 }

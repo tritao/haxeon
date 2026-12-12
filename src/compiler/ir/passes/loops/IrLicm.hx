@@ -36,20 +36,25 @@ import compiler.ir.reuse.IrStageMemos;
  * 1. Functions with exception handlers (`graph.hasTry`) are skipped completely.
  * 2. Loops without a strict single `Jump` preheader are skipped (no CFG edits, no speculative
  *    execution on non-loop paths).
- * 3. Only guaranteed non-trapping pure instructions (numeric `Add`/`Sub`/`Mul`, bitwise, shifts,
- *    non-branch-fused comparisons, non-throwing numeric conversions, `Upcast`, plus `Const*`
- *    hoisted on demand when used by a hoisted instruction), `ArraySize`, and `FieldGet` are
- *    eligible. `Div`/`Mod`/`UnsignedDiv`/`UnsignedMod`, `FloatToInt`, `SafeCast`, `ExactCast`,
- *    `ToDyn`, `ToVirtual`, and all calls/allocations are never hoisted.
+ * 3. Only guaranteed non-trapping pure instructions (numeric `Add`/`Sub`/`Mul`, safe constant-divisor
+ *    `Div`/`Mod`/`UnsignedDiv`/`UnsignedMod` and float `Div`/`Mod`, bitwise, shifts, non-branch-fused
+ *    pure comparisons and `ExactTypeTest`, non-throwing numeric conversions, `Upcast`, `ClassId`, plus
+ *    zero-operand constants like `Const*`/`TypeValue`/`TypeDescriptor`/`StaticDataAddress`/`StaticClosure`
+ *    hoisted on demand when used by a hoisted instruction), immutable enum reads (`EnumIndex`/`EnumField`),
+ *    pure runtime calls (`__string_length`/`__bytes_length`/`__string_equal`/scalar math), `ArraySize`,
+ *    `FieldGet`, and `GlobalGet` are eligible. Potentially-trapping divisions, `FloatToInt`, `SafeCast`,
+ *    `ExactCast`, `ToDyn`, `ToVirtual`, and all other calls/allocations are never hoisted.
  * 4. `ArraySize(arr)` is hoisted only when `arr` is loop-invariant, nothing in the loop can resize
- *    any array (no calls other than whitelisted pure helpers, no unchecked `ArraySet`), and either
- *    `arr` is provably non-null at the preheader or the `ArraySize` executes unconditionally in
+ *    any array (no calls other than whitelisted length-preserving runtime helpers, no unchecked `ArraySet`),
+ *    and either `arr` is provably non-null at the preheader or the `ArraySize` executes unconditionally in
  *    the loop header before any trapping or side-effecting instruction.
  * 5. `FieldGet(obj, f)` is hoisted only when `obj` is loop-invariant, neither `obj` nor the output
  *    is an inline value object, `f` is not the receiver-check pseudo-field, nothing in the loop
- *    can write field `f` (no `FieldSet` of `f`, no calls, no `MemoryStore`, no unknown writes),
+ *    can write field `f` (no `FieldSet` of `f`, no non-whitelisted calls, no `MemoryStore`, no unknown writes),
  *    and either `obj` is provably non-null at the preheader or the `FieldGet` executes
  *    unconditionally in the loop header before any trapping or side-effecting instruction.
+ * 6. `GlobalGet(g)` is hoisted only when nothing in the loop can write global `g` (no `GlobalSet` of `g`,
+ *    no unknown writes/calls, and if the output is an object type, no `FieldSet` in the loop).
  */
 @:allow(compiler.ir.passes.loops.IrBodyLicm)
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
@@ -294,6 +299,7 @@ class IrBodyLicm {
 	var hoistedKind:Array<Int> = [];
 	var loopBlocks:Array<Int> = [];
 	var writtenFields:Array<Int> = [];
+	var writtenGlobals:Array<Int> = [];
 	var dirtyPreheaderMark:Array<Int> = [];
 	var moveRow:Array<Int> = [];
 	var moveDest:Array<Int> = [];
@@ -487,6 +493,7 @@ class IrBodyLicm {
 		var arraysStable = true;
 		var hasUnknownFieldWrite = false;
 		writtenFields.truncate(0);
+		writtenGlobals.truncate(0);
 
 		for (id in loopBlocks) {
 			var blockIdx = graph.indexOf(id);
@@ -496,7 +503,7 @@ class IrBodyLicm {
 					countLoopInputs(body, loops, loop, row, id == header);
 					if (arraysStable && !keepsArrayLengths(body, row))
 						arraysStable = false;
-					if (!hasUnknownFieldWrite && recordFieldEffect(body, row, writtenFields))
+					if (!hasUnknownFieldWrite && recordFieldEffect(body, row, writtenFields, writtenGlobals))
 						hasUnknownFieldWrite = true;
 				}
 				row = body.nextRow(row);
@@ -509,7 +516,7 @@ class IrBodyLicm {
 							countLoopInputs(body, loops, loop, hRow, false);
 							if (arraysStable && !keepsArrayLengths(body, hRow))
 								arraysStable = false;
-							if (!hasUnknownFieldWrite && recordFieldEffect(body, hRow, writtenFields))
+							if (!hasUnknownFieldWrite && recordFieldEffect(body, hRow, writtenFields, writtenGlobals))
 								hasUnknownFieldWrite = true;
 						}
 					}
@@ -648,6 +655,8 @@ class IrBodyLicm {
 			return KIND_NONE;
 
 		if (isPureNonTrapping(op)) {
+			if (op == IrOpcode.Equal && !isPureEqual(body, row))
+				return KIND_NONE;
 			// Preserve fused comparison+Branch in HlLower (hoisting a branch condition breaks fused jumps
 			// and forces a live Bool register across the entire loop).
 			if (isOriginalInBlock && isComparison(op)) {
@@ -660,6 +669,60 @@ class IrBodyLicm {
 			if (liveInts >= INTEGER_LIVE_BUDGET && integerValue(body, out) && !consumesLiveInt(body, row))
 				return KIND_NONE;
 			return KIND_PURE;
+		}
+
+		if (op == IrOpcode.Div || op == IrOpcode.Mod || op == IrOpcode.UnsignedDiv || op == IrOpcode.UnsignedMod) {
+			if (!isSafeNonTrappingDivMod(body, row, op))
+				return KIND_NONE;
+			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+				return KIND_NONE;
+			if (liveInts >= INTEGER_LIVE_BUDGET && integerValue(body, out) && !consumesLiveInt(body, row))
+				return KIND_NONE;
+			return KIND_PURE;
+		}
+
+		if (op == IrOpcode.EnumIndex || op == IrOpcode.EnumField) {
+			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+				return KIND_NONE;
+			var enumVal = body.operand(row, 0);
+			if (isNonNullAtPreheader(body, graph, enumVal, preheader, isReceiver)
+				|| (blockId == header && isOriginalInBlock
+				&& isUnconditionalInHeader(body, graph, header, row)))
+				return KIND_PURE;
+			return KIND_NONE;
+		}
+
+		if (op == IrOpcode.Call) {
+			var sym = body.symbol(row);
+			if ((sym.hasFlag(IrSymbol.FLAG_STRING_LENGTH) || sym.name == "__bytes_length")
+				&& body.operandCount(row) == 1) {
+				if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+					return KIND_NONE;
+				var arg = body.operand(row, 0);
+				if (isNonNullAtPreheader(body, graph, arg, preheader, isReceiver)
+					|| (blockId == header && isOriginalInBlock
+					&& isUnconditionalInHeader(body, graph, header, row)))
+					return KIND_PURE;
+				return KIND_NONE;
+			}
+			if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL) || isPureScalarMathCall(body, row, sym.name)) {
+				if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+					return KIND_NONE;
+				return KIND_PURE;
+			}
+			return KIND_NONE;
+		}
+
+		if (op == IrOpcode.GlobalGet) {
+			if (hasUnknownFieldWrite || isGlobalWritten(body.aux(row)))
+				return KIND_NONE;
+			switch body.valueType(out) {
+				case Obj(_):
+					if (writtenFields.length > 0)
+						return KIND_NONE;
+				default:
+			}
+			return KIND_FIELD_GET;
 		}
 
 		if (op == IrOpcode.ArraySize) {
@@ -725,7 +788,8 @@ class IrBodyLicm {
 		while (row >= 0 && row != targetRow) {
 			if (currentBlock[row] == header) {
 				var op = body.opcode(row);
-				if (op != IrOpcode.Phi && !isPureNonTrapping(op) && !isConstOpcode(op))
+				if (op != IrOpcode.Phi && !isConstOpcode(op)
+					&& (!isPureNonTrapping(op) || (op == IrOpcode.Equal && !isPureEqual(body, row))))
 					return false;
 			}
 			row = body.nextRow(row);
@@ -751,9 +815,11 @@ class IrBodyLicm {
 				break;
 			switch body.opcode(def) {
 				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
-					IrOpcode.ConstString:
+					IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor,
+					IrOpcode.StaticDataAddress:
 					return true;
-				case IrOpcode.Call if (body.symbol(def).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)):
+				case IrOpcode.Call if (body.symbol(def)
+					.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_NON_NULL_RETURN)):
 					return true;
 				case IrOpcode.Upcast, IrOpcode.ExactCast:
 					current = body.operand(def, 0);
@@ -850,6 +916,13 @@ class IrBodyLicm {
 		return false;
 	}
 
+	function isGlobalWritten(globalSym:Int):Bool {
+		for (sym in writtenGlobals)
+			if (sym == globalSym)
+				return true;
+		return false;
+	}
+
 	static inline function isValueObject(body:IrBody, value:IrValueId, objects:Null<IrObjectTable>):Bool
 		return switch body.valueType(value) {
 			case Obj(_):
@@ -864,7 +937,8 @@ class IrBodyLicm {
 
 	static inline function isComparison(op:IrOpcode):Bool
 		return switch op {
-			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal:
+			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal,
+				IrOpcode.ExactTypeTest:
 				true;
 			default:
 				false;
@@ -873,7 +947,8 @@ class IrBodyLicm {
 	static function isConstOpcode(op:IrOpcode):Bool
 		return switch op {
 			case IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat, IrOpcode.ConstBool,
-				IrOpcode.ConstNull, IrOpcode.ConstString:
+				IrOpcode.ConstNull, IrOpcode.ConstString, IrOpcode.TypeValue, IrOpcode.TypeDescriptor,
+				IrOpcode.StaticDataAddress, IrOpcode.StaticClosure:
 				true;
 			default:
 				false;
@@ -886,7 +961,8 @@ class IrBodyLicm {
 				IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
 				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
-				IrOpcode.UnsignedToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast:
+				IrOpcode.UnsignedToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ClassId,
+				IrOpcode.ExactTypeTest:
 				true;
 			default:
 				false;
@@ -898,10 +974,63 @@ class IrBodyLicm {
 			default: false;
 		};
 
+	/** Whether `IrOpcode.Equal` between values of `type` cannot invoke user code (`__compare` / `hl_dyn_compare`). */
+	static function isPureEqualType(type:IrType):Bool
+		return switch type {
+			case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, ManagedBytes, RawPtr, TypeRef, Array(_), Enum(_): true;
+			case Nullable(inner):
+				switch inner {
+					case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, ManagedBytes, RawPtr, TypeRef, Array(_),
+						Enum(_): true;
+					default: false;
+				}
+			default: false;
+		};
+
+	static function isPureEqual(body:IrBody, row:Int):Bool {
+		if (body.operandCount(row) != 2)
+			return false;
+		var a = body.operand(row, 0), b = body.operand(row, 1);
+		return isConstNull(body, a) || isConstNull(body, b)
+			|| (isPureEqualType(body.valueType(a)) && isPureEqualType(body.valueType(b)));
+	}
+
+	/** Whether `Div`/`Mod`/`UnsignedDiv`/`UnsignedMod` is guaranteed not to trap (float, or non-zero/non--1 constant divisor). */
+	static function isSafeNonTrappingDivMod(body:IrBody, row:Int, op:IrOpcode):Bool {
+		if (body.operandCount(row) != 2)
+			return false;
+		var leftType = body.valueType(body.operand(row, 0));
+		var rightType = body.valueType(body.operand(row, 1));
+		switch [leftType, rightType] {
+			case [F64 | F32, F64 | F32]:
+				return true;
+			case [I32, I32] | [I64, I64]:
+				var divDef = body.definingRow(body.operand(row, 1));
+				if (divDef < 0)
+					return false;
+				var divOp = body.opcode(divDef);
+				var unsigned = op == IrOpcode.UnsignedDiv || op == IrOpcode.UnsignedMod;
+				if (divOp == IrOpcode.ConstInt) {
+					var v = body.aux(divDef);
+					return v != 0 && (unsigned || v != -1);
+				}
+				if (divOp == IrOpcode.ConstInt64) {
+					var hi = body.auxInt(divDef, 0);
+					var lo = body.auxInt(divDef, 1);
+					var isZero = hi == 0 && lo == 0;
+					var isNegOne = hi == -1 && lo == -1;
+					return !isZero && (unsigned || !isNegOne);
+				}
+				return false;
+			default:
+				return false;
+		}
+	}
+
 	static function isPureScalarMathCall(body:IrBody, row:Int, name:String):Bool {
 		switch name {
 			case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
-				"__math_is_finite", "__math_is_nan":
+				"__math_is_finite", "__math_is_nan", "__math_fmod", "__std_int_f64":
 				var out = body.output(row);
 				if (out.exists() && !isScalar(body.valueType(out)))
 					return false;
@@ -912,6 +1041,64 @@ class IrBodyLicm {
 			default:
 				return false;
 		}
+	}
+
+	/**
+	 * `haxeon_runtime` C helpers guaranteed to run no user code, resize no existing array,
+	 * and write no Haxe object fields or globals.
+	 */
+	static function isLengthPreservingRuntimeCall(name:String):Bool {
+		if (name.length < 7 || StringTools.fastCodeAt(name, 0) != 95 || StringTools.fastCodeAt(name, 1) != 95)
+			return false;
+		if (StringTools.startsWith(name, "__string_"))
+			return switch name {
+				case "__string_length", "__string_equal", "__string_compare_full", "__string_hash",
+					"__string_index_of", "__string_index_of_from", "__string_last_index_of",
+					"__string_last_index_of_from", "__string_substring", "__string_substr", "__string_byte_slice",
+					"__string_from_char_code", "__string_char_at", "__string_char_code_at", "__string_concat",
+					"__string_concat3", "__string_concat4", "__string_concat5", "__string_concat6",
+					"__string_concat7", "__string_concat8", "__string_from_int", "__string_from_f64",
+					"__string_to_lower_case", "__string_to_upper_case", "__string_ltrim", "__string_rtrim",
+					"__string_trim", "__string_replace", "__string_split", "__string_from_bytes", "__string_bytes",
+					"__string_buffer_new", "__string_buffer_add", "__string_buffer_add_char",
+					"__string_buffer_add_sub", "__string_buffer_to_string", "__string_buffer_length":
+					true;
+				default:
+					false;
+			};
+		if (StringTools.startsWith(name, "__bytes_"))
+			return switch name {
+				case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
+					"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
+					"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare", "__bytes_to_string",
+					"__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_get_string", "__bytes_of_data":
+					true;
+				default:
+					false;
+			};
+		return StringTools.startsWith(name, "__map_");
+	}
+
+	/**
+	 * `haxeon_runtime` array C helpers that may resize arrays (so NOT safe for `ArraySize` hoisting),
+	 * but run no user code and never write Haxe object fields or globals.
+	 */
+	static function isFieldPreservingArrayCall(name:String):Bool {
+		if (!StringTools.startsWith(name, "__array_"))
+			return false;
+		return StringTools.startsWith(name, "__array_push_")
+			|| StringTools.startsWith(name, "__array_pop_")
+			|| StringTools.startsWith(name, "__array_resize_")
+			|| StringTools.startsWith(name, "__array_copy_")
+			|| StringTools.startsWith(name, "__array_slice_")
+			|| StringTools.startsWith(name, "__array_concat_")
+			|| StringTools.startsWith(name, "__array_splice_")
+			|| StringTools.startsWith(name, "__array_shift_")
+			|| StringTools.startsWith(name, "__array_unshift_")
+			|| StringTools.startsWith(name, "__array_reverse_")
+			|| StringTools.startsWith(name, "__array_insert_")
+			|| StringTools.startsWith(name, "__array_get_")
+			|| StringTools.startsWith(name, "__array_set_");
 	}
 
 	static function readsValueArray(name:String):Bool
@@ -934,8 +1121,8 @@ class IrBodyLicm {
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
-				IrOpcode.FieldGet, IrOpcode.ArrayGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex,
-				IrOpcode.EnumField, IrOpcode.BeginTry,
+				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.StructureSet, IrOpcode.ArrayGet, IrOpcode.ArraySize,
+				IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.BeginTry,
 				IrOpcode.EndTry, IrOpcode.Catch, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw,
 				IrOpcode.Rethrow, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				true;
@@ -943,34 +1130,40 @@ class IrBodyLicm {
 				IrBoundsCheckElimination.unchecked(body.aux(row));
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
 				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
 				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
+			case IrOpcode.Equal:
+				isPureEqual(body, row);
 			case IrOpcode.FieldSet:
 				switch body.valueType(body.operand(row, 0)) {
-					case Obj(_): true;
+					case Obj(_), Nullable(Obj(_)): true;
 					default: false;
 				}
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
-					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name);
+				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					|| isPureScalarMathCall(body, row, sym.name)
+					|| readsValueArray(sym.name)
+					|| isLengthPreservingRuntimeCall(sym.name);
 			default:
 				false;
 		};
 
 	/**
-	 * Records field writes of `row`: adds `FieldSet` symbol to `written`, or returns `true`
-	 * for any instruction that could write an arbitrary object field.
+	 * Records field and global writes of `row`: adds `FieldSet` symbol to `written`, `GlobalSet` symbol
+	 * to `writtenGlobals`, or returns `true` for any instruction that could write an arbitrary object field
+	 * or global.
 	 */
-	static function recordFieldEffect(body:IrBody, row:Int, written:Array<Int>):Bool {
+	static function recordFieldEffect(body:IrBody, row:Int, written:Array<Int>, writtenGlobals:Array<Int>):Bool {
 		switch body.opcode(row) {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet, IrOpcode.GlobalSet,
+				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
@@ -978,11 +1171,13 @@ class IrBodyLicm {
 				IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div,
 				IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
 				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod, IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch,
 				IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump,
 				IrOpcode.Branch, IrOpcode.Switch:
 				return false;
+			case IrOpcode.Equal:
+				return !isPureEqual(body, row);
 			case IrOpcode.FieldSet:
 				var sym = body.aux(row);
 				for (existing in written)
@@ -990,10 +1185,21 @@ class IrBodyLicm {
 						return false;
 				written.push(sym);
 				return false;
+			case IrOpcode.GlobalSet:
+				var sym = body.aux(row);
+				for (existing in writtenGlobals)
+					if (existing == sym)
+						return false;
+				writtenGlobals.push(sym);
+				return false;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
-					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym.name))
+				if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
+					|| isPureScalarMathCall(body, row, sym.name)
+					|| readsValueArray(sym.name)
+					|| isLengthPreservingRuntimeCall(sym.name)
+					|| isFieldPreservingArrayCall(sym.name))
 					return false;
 				return true;
 			default:
