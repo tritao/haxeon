@@ -397,19 +397,33 @@ machine; re-measure on a quiet one before acting on a ratio.
   `COUNT - 1`), and a loop reloads a captured value, with its null check,
   every iteration (no loop-invariant load hoisting). The by-name read is
   every dispatcher's last arm.
-- **Make `__object_has_exact_type` a real IR instruction** (remaining cleanup
-  from [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md); slices 2a
-  `IrType.Structure` and 2b `StructGet`/`StructSet` guards are landed). Today
-  `__object_has_exact_type` is a runtime call that passes recognize by name
-  (`IrExactTypeFacts.TEST`).
+- **IR opcodes: promote magic-name runtime calls to real instructions.**
+  1. Make `__object_has_exact_type` (`IrExactTypeFacts.TEST`) a real
+     `IrOpcode.ExactTypeTest` instruction (remaining cleanup from
+     [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md); slices 2a/2b are
+     landed), removing string/flag matching across `IrExactTypeFacts`, `IrLicm`,
+     `IrInlineEnumEligibility`, `HlLower`, and Wasm.
+  2. Unify `IrClassTypeTests.CLASS_ID` (`__object_class_id` call) onto the
+     existing `IrOpcode.ClassId` instruction.
+  (Keep `Sub(0, x)` and `Equal(b, false)` canonical in IR — no need for unary
+  `Neg`/`Not` or `Select` in IR; lower them in `HlLower`.)
 - **The Wasm targets call a runtime function for the exact object test** and
   keep their checked casts after it. Lower it inline (a type id compare on
   Wasm32, `ref.test` on Wasm GC) and use `IrExactTypeFacts` there too.
 - **Register allocation uses conservative live ranges.** Each register's range
   is the hull of its live points; exact live intervals would let more values
   share a register.
-- **Code size, smaller items:** `OIncr`/`ODecr` for `+= 1` (stock uses them),
-  shorter anonymous-structure names, and a size-aware inlining budget.
+- **Emit standard compact HL opcodes already supported by the VM** (`HlLower`,
+  no VM changes): `OCall3`/`OCall4` (instead of `OCallN`), `OGetThis`/`OSetThis`
+  (instead of `OField`/`OSetField` on `r0`), `OIncr`/`ODecr` for `±1`,
+  `ONeg`/`ONot` (pattern-matched from `0 - x` / `b == false`), and
+  `OUDiv`/`OUMod` for unsigned div/mod. Also fix stale "does not emit" comments
+  in `HlOpcode.hx` (`ToUFloat` is already emitted).
+- **Candidate HL fork opcodes (measure first):** fused `OIsExactType` (replaces
+  4-op `OJNull` + `OGetType` + `OType` + `OJEq` on every exact-type guard), and
+  fused bounds-checked array/span reads (`OGetArrayChecked` / `OSpanGet`).
+- **Code size, smaller items:** shorter anonymous-structure names and a
+  size-aware inlining budget.
 - **Hand-built test programs declare runtime natives themselves.** A pass
   that starts calling a new runtime function breaks them
   (`IteratorTypeDescriptorMain`, fixed in `aefdb62c5`). Give
