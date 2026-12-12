@@ -876,7 +876,7 @@ class IrBodyGvn {
 				IrOpcode.Rethrow, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				true;
 			case IrOpcode.ArraySet:
-				body.aux(row) == IrBoundsCheckElimination.UNCHECKED_AUX;
+				IrBoundsCheckElimination.unchecked(body.aux(row));
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
 				IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,

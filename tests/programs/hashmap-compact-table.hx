@@ -203,5 +203,83 @@ function mapWalks():Bool {
 	return visited == 11 && sum == kept && scores.size() == 61;
 }
 
+/**
+ * A map of up to four entries has no table: random operations over six keys keep it crossing that size, so it compacts its
+ * tombstones in place and takes a table at its fifth live entry; copies and clears of a small map stay small.
+ */
+function smallMaps():Bool {
+	var map = new HashMap<Int, Int>(), model = new Model(), seed = 11;
+	for (step in 0...20000) {
+		seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+		var key = (seed >> 4) % 6, operation = seed % 8;
+		if (step % 500 == 0) {
+			map = new HashMap<Int, Int>();
+			model.clear();
+		}
+		if (operation < 4) {
+			map.set(key, step);
+			model.set(key, step);
+		} else if (operation < 7) {
+			if (map.remove(key) != model.remove(key))
+				return false;
+		} else {
+			var copy = map.copy();
+			copy.set(key + 100, step);
+			if (!sameEntries(map, model) || copy.size() != map.size() + 1 || copy.get(key + 100) != step)
+				return false;
+		}
+		if (map.exists(key) != (model.keys.indexOf(key) >= 0) || !sameEntries(map, model))
+			return false;
+	}
+	var small = new HashMap<String, Int>();
+	small.set("a", 1);
+	small.set("b", 2);
+	small.remove("a");
+	if (small.toString() != "[b => 2]" || small.keys().join(",") != "b" || small.values().join(",") != "2")
+		return false;
+	small.clear();
+	small.set("c", 3);
+	return small.size() == 1 && small.get("c") == 3 && small.get("b") == null && small.toString() == "[c => 3]";
+}
+
+/** A loop over a small map follows its compaction in place, and its move to a table, as a large map's loop does. */
+function smallMapWalks():Bool {
+	var scores = new Map<String, Score>();
+	for (name in ["a", "b", "c", "d"])
+		scores.set(name, new Score(name.charCodeAt(0)));
+	var seen = [];
+	for (name => score in scores) {
+		seen.push('$name=${score.points}');
+		if (name == "a") {
+			// Two tombstones, then a fifth key: the entries compact; the sixth and seventh give the map a table.
+			scores.remove("b");
+			scores.remove("c");
+			scores.set("e", new Score(101));
+			scores.set("f", new Score(102));
+			scores.set("g", new Score(103));
+		}
+	}
+	if (seen.join(",") != "a=97,d=100" || scores.size() == 0)
+		return false;
+	var names = [];
+	for (name => _ in scores)
+		names.push(name);
+	var labels = new StringMap<String>();
+	labels.set("x", "1");
+	labels.set("y", "2");
+	labels.set("z", "3");
+	var walked = [];
+	for (key => value in labels) {
+		walked.push('$key=${value ?? "-"}');
+		if (key == "x") {
+			labels.remove("y");
+			labels.set("w", "4");
+			labels.set("v", "5");
+		}
+	}
+	return names.join(",") == "a,d,e,f,g" && walked.join(",") == "x=1,y=-,z=3";
+}
+
 function main():Int
-	return randomOperations() && churnBesideOneKey() && edgeKeysAndOrder() && stringMapLoops() && mapWalks() ? 42 : 1;
+	return randomOperations() && churnBesideOneKey() && edgeKeysAndOrder() && stringMapLoops() && mapWalks()
+		&& smallMaps() && smallMapWalks() ? 42 : 1;

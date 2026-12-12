@@ -3001,7 +3001,11 @@ class IrBodyLowering {
 						if (gen.arrayValueElement(element))
 							builder.call(IrValueArrayElementRewrite.CLEAR_SLOT, [v0, v1], Void);
 						else
-							gen.elementSet(builder, v0, v1, IrInstructions.zero(builder, element));
+							gen.elementSet(builder, v0, v1, IrInstructions.zero(builder, element),
+								switch body.types[body.exprTypeAt(body.poolAt(argsStart))] {
+									case TArray(stored): GenericSpecializationPolicy.isSharedReferenceType(stored);
+									default: false;
+								});
 						handledCall = builder.constVoid();
 					} else if (name == "__reference_equal" && argsCount == 2) {
 						handledCall = builder.callSymbol(IrReferenceIdentity.symbol(),

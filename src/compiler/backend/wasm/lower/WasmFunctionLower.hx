@@ -38,6 +38,7 @@ import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.backend.wasm.runtime.WasmRootFrame;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
+import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 
 /** One open Wasm structured-control instruction, innermost last. */
 private enum StructureFrame {
@@ -1470,7 +1471,7 @@ class WasmFunctionLower {
 					requiredLocal(values, index.id));
 				if (emitIfHandled(body, represented)) {} else {
 					var element = arrayElement(array), stride = WasmLayout.arrayStride(element);
-					if (ir.aux(row) != 0) {
+					if (IrBoundsCheckElimination.unchecked(ir.aux(row))) {
 						emit(body, [
 							LocalGet(requiredLocal(values, array.id)),
 							I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
@@ -1516,7 +1517,7 @@ class WasmFunctionLower {
 					requiredLocal(values, value.id));
 				if (emitIfHandled(body, represented)) {} else {
 					var element = arrayElement(array), stride = WasmLayout.arrayStride(element);
-					if (ir.aux(row) != 0) {
+					if (IrBoundsCheckElimination.unchecked(ir.aux(row))) {
 						emit(body, [
 							LocalGet(requiredLocal(values, array.id)),
 							I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),

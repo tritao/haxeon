@@ -195,10 +195,10 @@ class IrTargetLowering extends IrFunctionPass {
 				else
 					arrays && anyArrayNative(body, row) != null;
 			case IrOpcode.ArrayGet:
-				body.aux(row) == IrBody.SHARED_REFERENCE_STORAGE || arrays && viewElement(body, body.operand(row, 0));
+				arrays && viewElement(body, body.operand(row, 0)) && !sharedInPlace(body, row);
 			case IrOpcode.ArraySet:
-				body.aux(row) == IrBody.OWN_STORAGE || body.aux(row) == IrBody.SHARED_REFERENCE_STORAGE
-					|| arrays && viewElement(body, body.operand(row, 0));
+				body.aux(row) == IrBody.OWN_STORAGE
+					|| arrays && viewElement(body, body.operand(row, 0)) && !sharedInPlace(body, row);
 			case IrOpcode.SafeCast:
 				arrays && checksArrayCast(body, row)
 					|| profile.headerlessValueClasses && headerlessCastSource(body, row, reader) != NONE;
@@ -238,6 +238,13 @@ class IrTargetLowering extends IrFunctionPass {
 		return element != null && body.symbol(row).name == IrArrayFactory.emptyHelperName(ARRAY_ALLOC_REF, element)
 			? IrArrayFactory.emptyHelperName(IrArrayFactory.NAME, element) : null;
 	}
+
+	/**
+	 * Whether the access `row` is to an array of shared references (`IrBody.SHARED_REFERENCE_STORAGE`) on HashLink, which reads
+	 * and writes its storage in place. The flag stays on the row for the value-array rewrite and the backends.
+	 */
+	inline function sharedInPlace(body:IrBody, row:Int):Bool
+		return profile.kind == TargetKind.HashLink && body.aux(row) == IrBody.SHARED_REFERENCE_STORAGE;
 
 	/** Whether `array` is an array of Dynamic or nullable elements, which may be a view of an array of another element type. */
 	static inline function viewElement(body:IrBody, array:IrValueId):Bool
@@ -363,22 +370,11 @@ private class IrTargetBodyLowering {
 		switch body.opcode(row) {
 			case IrOpcode.Call: lowerCall(block, row);
 			case IrOpcode.ArrayGet:
-				if (body.aux(row) == IrBody.SHARED_REFERENCE_STORAGE) {
-					body.setAux(row, 0);
-					if (profile.kind != TargetKind.HashLink && profile.nativeArrayChecks
-						&& IrTargetLowering.viewElement(body, body.operand(row, 0)))
-						lowerViewRead(block, row);
-				} else
-					lowerViewRead(block, row);
+				lowerViewRead(block, row);
 			case IrOpcode.ArraySet:
 				if (body.aux(row) == IrBody.OWN_STORAGE)
 					body.setAux(row, 0);
-				else if (body.aux(row) == IrBody.SHARED_REFERENCE_STORAGE) {
-					body.setAux(row, 0);
-					if (profile.kind != TargetKind.HashLink && profile.nativeArrayChecks
-						&& IrTargetLowering.viewElement(body, body.operand(row, 0)))
-						lowerViewWrite(block, row);
-				} else
+				else
 					lowerViewWrite(block, row);
 			case IrOpcode.SafeCast:
 				if (profile.nativeArrayChecks && IrTargetLowering.checksArrayCast(body, row))
