@@ -480,24 +480,24 @@ class StoredModulesRestartMain {
 		var mainSrc = "function main():Int return Client.run(40);";
 
 		var first = new Compiler("stdlib");
-		first.update("Proto.hx", protoV1, packageCode: true);
-		first.update("Client.hx", clientSrc, packageCode: true);
+		first.update("Proto.hx", protoV1, null, null, true);
+		first.update("Client.hx", clientSrc, null, null, true);
 		first.update("Main.hx", mainSrc);
 		var built1 = first.compile("Main");
 		expect(run(built1) == 41, "packageCode static closure initial build returns 41");
 		var whole = save(first, true);
 
 		var restarted = loaded([whole], false);
-		restarted.update("Proto.hx", protoV2, packageCode: true);
-		restarted.update("Client.hx", clientSrc, packageCode: true);
+		restarted.update("Proto.hx", protoV2, null, null, true);
+		restarted.update("Client.hx", clientSrc, null, null, true);
 		restarted.update("Main.hx", mainSrc);
 		var built2 = restarted.compile("Main");
 		expect(run(built2) == 42, "packageCode static closure warm-restart edit returns 42");
 		expect(built2.metrics.retypedFunctions == 1,
 			'packageCode static closure warm-restart expected 1 retyped function, got ${built2.metrics.retypedFunctions}');
 		var checked = loaded([whole], true);
-		checked.update("Proto.hx", protoV2, packageCode: true);
-		checked.update("Client.hx", clientSrc, packageCode: true);
+		checked.update("Proto.hx", protoV2, null, null, true);
+		checked.update("Client.hx", clientSrc, null, null, true);
 		checked.update("Main.hx", mainSrc);
 		var checkedBuilt = checked.compile("Main");
 		expect(run(checkedBuilt) == 42, "packageCode static closure --check-reuse warm-restart returns 42");
