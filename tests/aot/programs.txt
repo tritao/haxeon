@@ -395,6 +395,7 @@ NativeU32RuntimeValues
 negation
 nested-array-views
 nested-call-stack
+uncaught-inlined-stack
 nested-mutable-capture
 nested-value-scalar-replace
 non-null-facts

@@ -32,6 +32,7 @@ extern const hlc_signature hlc_signatures[];
 extern const int hlc_signature_count;
 
 void hlc_stack_init( hl_module *m, void **functions, int count );
+void hlc_expand_exception_stack( void );
 
 static hl_type *hlc_types;
 
@@ -167,6 +168,7 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	ret = hl_dyn_call_safe(&cl, NULL, 0, &isExc);
 	fflush(stdout);
 	if( isExc ) {
+		hlc_expand_exception_stack();
 		hl_print_uncaught_exception(ret);
 		return 1;
 	}
