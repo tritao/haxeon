@@ -142,6 +142,10 @@ class HlcModule {
 	public inline function nonNullArgumentsOf(name:String):haxe.ds.ReadOnlyArray<Int>
 		return nonNullFields.argumentsOf(name);
 
+	/** Whether function `name` is proven to always return a non-null reference (`IrNonNullFields.returnsNonNull`). */
+	public inline function returnsNonNull(name:String):Bool
+		return nonNullFields.returnsNonNull(name);
+
 	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
 	public function nonNullFieldsOf(name:String):compiler.core.ReadOnlyMap<String, Bool> {
 		var fields = nonNullFieldsByClass.get(name);

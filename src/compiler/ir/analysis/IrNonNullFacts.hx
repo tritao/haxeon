@@ -28,13 +28,14 @@ class IrNonNullFacts {
 	 * as `analyzeBody` takes them.
 	 */
 	public function new(fn:IrFunction, ?objectNamed:String->Null<IrObject>,
-			?fields:String->compiler.core.ReadOnlyMap<String, Bool>, ?arguments:haxe.ds.ReadOnlyArray<Int>) {
+			?fields:String->compiler.core.ReadOnlyMap<String, Bool>, ?arguments:haxe.ds.ReadOnlyArray<Int>,
+			?returns:String->Bool) {
 		var body = fn.encodedBody(),
 			tables = new IrNonNullScratch(),
 			receiverClass = receiverClass(body),
 			receiver = receiverClass != null && objectNamed != null
 				&& isMethodReceiver(body, objectNamed(receiverClass)),
-			proven = analyzeBody(body, new IrBodyGraph().reset(body), tables, receiver, fields, arguments),
+			proven = analyzeBody(body, new IrBodyGraph().reset(body), tables, receiver, fields, arguments, returns),
 			blockCount = 0;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= blockCount)
@@ -87,7 +88,7 @@ class IrNonNullFacts {
 	public static function analyzeBody(body:IrBody, graph:IrBodyGraph,
 			scratch:IrNonNullScratch,
 			receiver = false, ?fields:String->compiler.core.ReadOnlyMap<String, Bool>,
-			?arguments:haxe.ds.ReadOnlyArray<Int>):IrValueMarks {
+			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:String->Bool):IrValueMarks {
 		scratch.provenRows.clear();
 		var any = false;
 		for (block in 0...body.blockCount()) {
@@ -103,24 +104,25 @@ class IrNonNullFacts {
 				break;
 		}
 		if (any)
-			new NonNullBodyFlow(body, graph, scratch, receiver, fields, arguments).run();
+			new NonNullBodyFlow(body, graph, scratch, receiver, fields, arguments, returns).run();
 		return scratch.provenRows;
 	}
 
 	/** Safe casts whose input is already non-null. Observing a cast does not establish a fact for later rows. */
 	public static function provenCastInputs(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch):IrValueMarks {
 		scratch.provenRows.clear();
-		new NonNullBodyFlow(body, graph, scratch, false, null, null).run(true);
+		new NonNullBodyFlow(body, graph, scratch, false, null, null, null).run(true);
 		return scratch.provenRows;
 	}
 
 	/**
 	 * Runs intra-procedural non-null flow on `body` (no inter-procedural field or argument assumptions), calling
-	 * `visit(block, row, query)` before each non-terminator row. `query.isNonNull(value)` is valid only during `visit`.
+	 * `visit(block, row, query)` before each non-terminator row and before each `Return` terminator. `query.isNonNull(value)`
+	 * is valid only during `visit`.
 	 */
 	public static function walkFlow(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch, receiver:Bool,
 			visit:(Int, Int, IrNonNullFlowQuery) -> Void):Void
-		new NonNullBodyFlow(body, graph, scratch, receiver, null, null).runWithVisitor(visit);
+		new NonNullBodyFlow(body, graph, scratch, receiver, null, null, null).runWithVisitor(visit);
 
 	/**
 	 * Whether `body`'s first argument is a receiver that is never null: `body` is a method or the constructor of `object`, a class,
@@ -167,10 +169,11 @@ class IrNonNullFacts {
 					body.operand(row, 0);
 				else
 					IrValueId.of(-1);
-			case IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.MethodCall, IrOpcode.InstanceClosure, IrOpcode.ArrayGet,
-				IrOpcode.ArraySet, IrOpcode.SpanGet, IrOpcode.ArraySize, IrOpcode.IteratorNew, IrOpcode.IteratorHasNext,
-				IrOpcode.IteratorNext,
-				IrOpcode.EnumIndex, IrOpcode.EnumField: body.operand(row, 0);
+			case IrOpcode.FieldGet, IrOpcode.FieldSet, IrOpcode.MethodCall, IrOpcode.InstanceClosure,
+				IrOpcode.CallClosure,
+				IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.SpanGet, IrOpcode.ArraySize, IrOpcode.IteratorNew,
+				IrOpcode.IteratorHasNext, IrOpcode.IteratorNext, IrOpcode.EnumIndex,
+				IrOpcode.EnumField: body.operand(row, 0);
 			default: IrValueId.of(-1);
 		};
 }
@@ -197,6 +200,9 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	/** The indices of the arguments non-null on entry besides the receiver, or null for none. */
 	final arguments:Null<haxe.ds.ReadOnlyArray<Int>>;
 
+	/** Whether a direct call to a function returns a non-null value, or null when unavailable. */
+	final returns:Null<String->Bool>;
+
 	/** Per value id, whether it is read from a field never null once constructed. */
 	final fromFields:Array<Bool>;
 
@@ -209,10 +215,12 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 
 	public function new(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
-			fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>) {
+			fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>,
+			returns:Null<String->Bool>) {
 		this.receiver = receiver;
 		this.fields = fields;
 		this.arguments = arguments;
+		this.returns = returns;
 		fromFields = scratch.fromFields;
 		this.body = body;
 		this.graph = graph;
@@ -283,8 +291,11 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 						testValue[out] = body.operand(row, 0);
 						testOnTrue[out] = true;
 					case IrOpcode.Call:
-						var flags = body.symbol(row).flags;
-						if (out.exists() && (flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0) {
+						var sym = body.symbol(row);
+						if (out.exists()
+							&& ((sym.flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0
+							|| (returns != null && !IrTypeIds.isScalarId(body.valueTypeId(out))
+							&& returns(sym.name)))) {
 							fromFields[out] = true;
 							fresh.push(out);
 						}
@@ -313,6 +324,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 						visit(block, row, this);
 						row = body.nextRow(row);
 					}
+					if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
+						visit(block, terminator, this);
 				}
 			}
 			return;
@@ -350,6 +363,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 				transfer(row, facts, id, false);
 				row = body.nextRow(row);
 			}
+			if (hasVisitor && terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
+				visit(0, terminator, this);
 			return;
 		}
 		var incoming = scratch.incoming;
@@ -420,6 +435,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 				transfer(row, facts, id, !hasTry);
 				row = body.nextRow(row);
 			}
+			if (hasVisitor && terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
+				visit(block, terminator, this);
 		}
 	}
 

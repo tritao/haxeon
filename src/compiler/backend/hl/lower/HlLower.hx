@@ -2507,7 +2507,7 @@ class HlLower {
 			receiver = receiverClass != null
 				&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, view.object(receiverClass)),
 			nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(body, graph, scratch.nonNull, receiver,
-				view.nonNull, view.nonNullArguments(body.name)),
+				view.nonNull, view.nonNullArguments(body.name), view.nonNullReturn),
 			exactTypes = scratch.exactTypes.reset(body, graph);
 		// Tables about values are indexed by value id, which is dense within a function: a register (-1 before its
 		// definition), whether the value is a null constant, and how many operands read it.
@@ -3272,7 +3272,8 @@ class HlLower {
 					requireFunctionBySymbol(body.symbol(row)), requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.CallClosure:
 				var closure = body.operand(row, 0);
-				instructions.emit(HlOp.NullCheck, requireRegister(closure, registers));
+				if (!nonNull.has(row))
+					instructions.emit(HlOp.NullCheck, requireRegister(closure, registers));
 				if ((switch (body.valueType(closure)) {
 					case IrType.Dyn: true;
 					default: false;

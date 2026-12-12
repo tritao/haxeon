@@ -72,6 +72,8 @@ class NonNullArgumentsMain {
 		}
 		checkMethodEdgeCases();
 		checkFieldFromArgument();
+		checkNonNullReturns();
+		checkClosureNullChecks();
 		Sys.println("PASS: arguments every direct or concrete method call passes non-null need no check; any other call keeps it");
 	}
 
@@ -307,5 +309,99 @@ class NonNullArgumentsMain {
 		rtProg.functions.push(b.finish("main", I32, Ordinary));
 		expect(IrNonNullFields.of(rtProg).argumentsOf("Box.__compare").indexOf(1) < 0,
 			"runtime-invoked method __compare must never have its arguments proven");
+	}
+
+	/**
+	 * Interprocedural non-null return summaries: fresh returns, transitive call returns, and flow-proven returns are proven
+	 * non-null and drop `NullCheck`s at call sites, while nullable returns (and their callers) keep their checks.
+	 */
+	static function checkNonNullReturns():Void {
+		var prog = new IrProgram("main");
+		prog.objects.push(BOX);
+		// makeBox(): returns a fresh Box.
+		var b = new IrBuilder();
+		b.returnValue(b.newObject("Box"));
+		prog.functions.push(b.finish("makeBox", Obj("Box"), Ordinary));
+		// wrapBox(): transitively returns makeBox().
+		b = new IrBuilder();
+		b.returnValue(b.call("makeBox", [], Obj("Box")));
+		prog.functions.push(b.finish("wrapBox", Obj("Box"), Ordinary));
+		// orDefault(x): if (x == null) return new Box(); return x;
+		b = new IrBuilder();
+		var arg = b.argument("x", Obj("Box")),
+			isNull = b.equal(arg, b.constNull(Obj("Box"))),
+			onNull = b.createBlock(),
+			onNonNull = b.createBlock();
+		b.branch(isNull, onNull, onNonNull);
+		b.select(onNull);
+		b.returnValue(b.newObject("Box"));
+		b.select(onNonNull);
+		b.returnValue(arg);
+		prog.functions.push(b.finish("orDefault", Obj("Box"), Ordinary));
+		// maybeBox(flag): returns Box or null.
+		b = new IrBuilder();
+		var flag = b.argument("flag", Bool), yes = b.createBlock(), no = b.createBlock();
+		b.branch(flag, yes, no);
+		b.select(yes);
+		b.returnValue(b.newObject("Box"));
+		b.select(no);
+		b.returnValue(b.constNull(Obj("Box")));
+		prog.functions.push(b.finish("maybeBox", Obj("Box"), Ordinary));
+		// wrapMaybe(flag): transitively returns maybeBox(flag).
+		b = new IrBuilder();
+		var wflag = b.argument("flag", Bool);
+		b.returnValue(b.call("maybeBox", [wflag], Obj("Box")));
+		prog.functions.push(b.finish("wrapMaybe", Obj("Box"), Ordinary));
+		// useProven(): dereferences wrapBox() and orDefault(null) -> 0 NullChecks.
+		b = new IrBuilder();
+		var a = b.call("wrapBox", [], Obj("Box")),
+			c = b.call("orDefault", [b.constNull(Obj("Box"))], Obj("Box"));
+		b.returnValue(b.add(b.fieldGet(a, "value", I32), b.fieldGet(c, "value", I32)));
+		prog.functions.push(b.finish("useProven", I32, Ordinary));
+		// useNullable(): dereferences wrapMaybe(false) -> 1 NullCheck.
+		b = new IrBuilder();
+		var d = b.call("wrapMaybe", [b.constBool(false)], Obj("Box"));
+		b.returnValue(b.fieldGet(d, "value", I32));
+		prog.functions.push(b.finish("useNullable", I32, Ordinary));
+		// main(): calls both.
+		b = new IrBuilder();
+		b.returnValue(b.add(b.call("useProven", [], I32), b.call("useNullable", [], I32)));
+		prog.functions.push(b.finish("main", I32, Ordinary));
+
+		var analysis = IrNonNullFields.of(prog);
+		expect(analysis.returnsNonNull("makeBox"), "makeBox returns a fresh object");
+		expect(analysis.returnsNonNull("wrapBox"), "wrapBox transitively returns makeBox");
+		expect(analysis.returnsNonNull("orDefault"), "orDefault flow-proves its non-null return");
+		expect(!analysis.returnsNonNull("maybeBox"), "maybeBox can return null");
+		expect(!analysis.returnsNonNull("wrapMaybe"), "wrapMaybe forwards nullable maybeBox");
+		expect(nullChecks(prog, "useProven") == 0, "dereferencing proven non-null returns needs no NullCheck");
+		expect(nullChecks(prog, "useNullable") == 1, "dereferencing nullable return keeps its NullCheck");
+	}
+
+	/** `CallClosure` drops its `NullCheck` when the closure is proven non-null, and keeps it otherwise. */
+	static function checkClosureNullChecks():Void {
+		var fnType:IrType = Function([], I32);
+		var prog = new IrProgram("main");
+		var b = new IrBuilder();
+		b.returnValue(b.constInt(42));
+		prog.functions.push(b.finish("target", I32, Ordinary));
+		// freshClosure(): StaticClosure -> CallClosure -> 0 NullChecks.
+		b = new IrBuilder();
+		var fresh = b.staticClosure("target", fnType);
+		b.returnValue(b.callClosure(fresh, [], I32));
+		prog.functions.push(b.finish("freshClosure", I32, Ordinary));
+		// nullableClosure(cb): unknown closure -> CallClosure -> 1 NullCheck, second CallClosure -> 0 extra NullChecks.
+		b = new IrBuilder();
+		var cb = b.argument("cb", fnType);
+		var first = b.callClosure(cb, [], I32), second = b.callClosure(cb, [], I32);
+		b.returnValue(b.add(first, second));
+		prog.functions.push(b.finish("nullableClosure", I32, Ordinary));
+		b = new IrBuilder();
+		b.returnValue(b.add(b.call("freshClosure", [], I32), b.call("nullableClosure", [b.constNull(fnType)], I32)));
+		prog.functions.push(b.finish("main", I32, Ordinary));
+
+		expect(nullChecks(prog, "freshClosure") == 0, "fresh StaticClosure CallClosure needs no NullCheck");
+		expect(nullChecks(prog, "nullableClosure") == 1,
+			"nullable CallClosure needs one NullCheck and dominates the second call");
 	}
 }

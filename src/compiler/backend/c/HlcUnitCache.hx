@@ -307,7 +307,7 @@ class HlcUnitCache {
 			for (field in fieldNames)
 				d.string(field);
 		}
-		// The arguments known non-null, by function: the functions that have one, in program order.
+		// The arguments and returns known non-null, by function: in program order.
 		for (fn in program.functions) {
 			var proven = module.nonNullArgumentsOf(fn.name);
 			if (proven.length > 0) {
@@ -317,6 +317,10 @@ class HlcUnitCache {
 					d.int(index);
 			}
 		}
+		d.int(-1);
+		for (fn in program.functions)
+			if (module.returnsNonNull(fn.name))
+				d.string(fn.name);
 		d.int(-1);
 		var code = module.code, structNames = module.types.structNames;
 		d.int(code.types.length);

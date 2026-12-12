@@ -122,12 +122,21 @@ class IrFieldStores {
 	/** Method names called or read on a receiver that is no concrete class (dynamic, virtual, structural). */
 	public final dynamicMethods:Array<String> = [];
 
+	/** Whether any `Return` terminator returns a value that may be null and is neither a tracked source nor a direct call. */
+	public var returnNullable:Bool = false;
+
+	/** Field keys or own-argument sources (`IrObjectInit.argument`) returned by `Return` terminators. */
+	public final returnSources:Array<Int> = [];
+
+	/** Direct callees whose return values are returned by `Return` terminators. */
+	public final returnCalls:Array<String> = [];
+
 	public function new() {}
 
 	inline function isEmpty():Bool
 		return nullable.length == 0 && copied.length == 0 && anyOwner.length == 0 && dynamicCalls.length == 0
 			&& inits.length == 0 && closures.length == 0 && callees.length == 0 && methodCallees.length == 0
-			&& dynamicMethods.length == 0;
+			&& dynamicMethods.length == 0 && !returnNullable && returnSources.length == 0 && returnCalls.length == 0;
 
 	/** This contribution, or `NONE` when it has nothing. */
 	public function settled():IrFieldStores
@@ -141,7 +150,9 @@ class IrFieldStores {
 			|| closures.join("\n") != other.closures.join("\n") || callees.join("\n") != other.callees.join("\n")
 			|| !sameInts(passed, other.passed) || !sameInts(methodCallees, other.methodCallees)
 			|| !sameInts(methodPassed, other.methodPassed)
-			|| dynamicMethods.join("\n") != other.dynamicMethods.join("\n") || inits.length != other.inits.length)
+			|| dynamicMethods.join("\n") != other.dynamicMethods.join("\n")
+			|| returnNullable != other.returnNullable || !sameInts(returnSources, other.returnSources)
+			|| returnCalls.join("\n") != other.returnCalls.join("\n") || inits.length != other.inits.length)
 			return false;
 		for (index in 0...inits.length)
 			if (!inits[index].same(other.inits[index]))
@@ -195,6 +206,9 @@ class IrFieldStores {
 			}
 		}
 		writeTexts(stores.dynamicMethods, output);
+		output.flag(stores.returnNullable);
+		writeKeys(stores.returnSources, keys, output);
+		writeTexts(stores.returnCalls, output);
 	}
 
 	/** Reads what `write` wrote, numbering its field keys in `keys`. */
@@ -236,6 +250,9 @@ class IrFieldStores {
 			}
 		}
 		readTexts(stores.dynamicMethods, input);
+		stores.returnNullable = input.flag();
+		readKeys(stores.returnSources, keys, input);
+		readTexts(stores.returnCalls, input);
 		return stores;
 	}
 
@@ -427,6 +444,12 @@ class IrNonNullFields {
 	/** By function name, the indices of its arguments never null on entry: only the functions that have one. */
 	var provenArguments:Map<String, Array<Int>> = [];
 
+	/** By function index, whether every `Return` of the function returns a non-null reference. */
+	var returns:Array<Bool> = [];
+
+	/** By function name, whether the function is proven to always return a non-null reference. */
+	var provenReturns:Map<String, Bool> = [];
+
 	/**
 	 * The table for `program`'s final functions and objects, kept on it while they are the same arrays. `stores` keeps the
 	 * contributions for later builds, with the field `keys` they name; with `checks` (`--check-reuse`), each one it reuses is read
@@ -478,6 +501,10 @@ class IrNonNullFields {
 		var proven = provenArguments.get(name);
 		return proven != null ? proven : NO_ARGUMENTS;
 	}
+
+	/** Whether function `name` is proven to always return a non-null reference. */
+	public inline function returnsNonNull(name:String):Bool
+		return provenReturns.exists(name);
 
 	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
 
@@ -536,6 +563,8 @@ class IrNonNullFields {
 			argumentSlots = last.argumentSlots;
 			arguments = last.arguments;
 			provenArguments = last.provenArguments;
+			returns = last.returns;
+			provenReturns = last.provenReturns;
 			if (checks && !sameSolution(new IrNonNullFields(program, kept, keys, false, null)))
 				throw new InternalError('--check-reuse: the non-null fields kept from the last build differ from solving them now');
 			return;
@@ -556,6 +585,11 @@ class IrNonNullFields {
 			return false;
 		for (index in 0...arguments.length)
 			if (arguments[index] != other.arguments[index])
+				return false;
+		if (returns.length != other.returns.length)
+			return false;
+		for (index in 0...returns.length)
+			if (returns[index] != other.returns[index])
 				return false;
 		return true;
 	}
@@ -587,7 +621,11 @@ class IrNonNullFields {
 		var inits = fieldInits(program, stores, children),
 			functionIndices = directlyCalled(program, stores, children),
 			passes = argumentPasses(stores, functionIndices, children);
-		// The greatest set that holds: drop what a store, a call or an object's initialization disproves until nothing changes.
+		for (index in 0...functions.length) {
+			var fn = functions[index], unique = functionIndices.get(fn.name) == index;
+			returns.push(unique && isReference(fn.result) && !stores[index].returnNullable);
+		}
+		// The greatest set that holds: drop what a store, a call, a return or an object's initialization disproves until nothing changes.
 		var changed = true;
 		while (changed) {
 			changed = false;
@@ -611,10 +649,34 @@ class IrNonNullFields {
 				}
 				index += 3;
 			}
+			for (owner in 0...stores.length) {
+				if (!returns[owner])
+					continue;
+				var list = stores[owner], ok = true;
+				for (source in list.returnSources)
+					if (!holds(source, owner)) {
+						ok = false;
+						break;
+					}
+				if (ok)
+					for (callee in list.returnCalls) {
+						var target = functionIndices.get(callee);
+						if (target == null || target < 0 || !returns[target]) {
+							ok = false;
+							break;
+						}
+					}
+				if (!ok) {
+					returns[owner] = false;
+					changed = true;
+				}
+			}
 			if (inits != null && dropUnset(inits))
 				changed = true;
 		}
 		for (index in 0...functions.length) {
+			if (returns[index])
+				provenReturns.set(functions[index].name, true);
 			var first = argumentSlots[index];
 			if (first < 0)
 				continue;
@@ -1108,6 +1170,7 @@ class IrNonNullFields {
 		var receiverClass = IrNonNullFacts.receiverClass(body);
 		if (receiverClass != null && IrNonNullFacts.isMethodReceiver(body, objects.get(receiverClass)))
 			receiver = body.argument(0);
+		var checkReturns = isReference(fn.result);
 		var currentBlock = -1, tries = false;
 		function visitRow(block:Int, row:Int, flow:Null<IrNonNullFlowQuery>):Void {
 			if (block != currentBlock) {
@@ -1186,10 +1249,12 @@ class IrNonNullFields {
 					if (object != null && !object.isValue)
 						made.inits.push(tries ? new IrObjectInit(type, false) : initOf(body, block, row,
 							outVal, type, false, receiver, keys));
+				case IrOpcode.Return if (checkReturns && !made.returnNullable && body.operandCount(row) > 0):
+					recordReturn(body, body.operand(row, 0), receiver, keys, flow, made);
 				default:
 			}
 		}
-		if (needsFlow(body, receiver, keys)) {
+		if (needsFlow(body, receiver, keys, checkReturns)) {
 			graph.reset(body);
 			IrNonNullFacts.walkFlow(body, graph, scratch, receiver.exists(), visitRow);
 		} else {
@@ -1199,6 +1264,8 @@ class IrNonNullFields {
 					visitRow(block, row, null);
 					row = body.nextRow(row);
 				}
+				if (checkReturns && terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
+					visitRow(block, terminator, null);
 			}
 		}
 		if (receiverClass != null && receiver.exists() && body.name == receiverClass + ".new")
@@ -1206,8 +1273,61 @@ class IrNonNullFields {
 		return made.settled();
 	}
 
-	/** Whether `body` has any field store or non-runtime call with a reference operand not proven fresh at a glance. */
-	static function needsFlow(body:IrBody, receiver:IrValueId, keys:IrFieldKeys):Bool {
+	static function recordReturn(body:IrBody, value:IrValueId, receiver:IrValueId, keys:IrFieldKeys,
+			flow:Null<IrNonNullFlowQuery>, made:IrFieldStores):Void {
+		if (flow != null && flow.isNonNull(value))
+			return;
+		var unwrapped = unwrapReturnValue(body, value);
+		var def = body.definingRow(unwrapped);
+		if (def >= 0 && body.opcode(def) == IrOpcode.Phi && body.operandCount(def) > 0) {
+			for (input in 0...body.operandCount(def)) {
+				recordReturnLeaf(body, body.operand(def, input), receiver, keys, made);
+				if (made.returnNullable)
+					return;
+			}
+			return;
+		}
+		recordReturnLeaf(body, unwrapped, receiver, keys, made);
+	}
+
+	static function unwrapReturnValue(body:IrBody, value:IrValueId):IrValueId {
+		var depth = 0;
+		while (depth++ < 16) {
+			var row = body.definingRow(value);
+			if (row < 0)
+				return value;
+			switch body.opcode(row) {
+				case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:
+					value = body.operand(row, 0);
+				case IrOpcode.ToDyn if (!compiler.ir.model.IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0))))
+					:
+					value = body.operand(row, 0);
+				default:
+					return value;
+			}
+		}
+		return value;
+	}
+
+	static function recordReturnLeaf(body:IrBody, value:IrValueId, receiver:IrValueId, keys:IrFieldKeys,
+			made:IrFieldStores):Void {
+		var source = fresh(body, value, receiver, keys, false);
+		if (source == IrObjectInit.FRESH)
+			return;
+		if (source != NOT_FRESH) {
+			made.returnSources.push(source);
+			return;
+		}
+		var unwrapped = unwrapReturnValue(body, value), def = body.definingRow(unwrapped);
+		if (def >= 0 && body.opcode(def) == IrOpcode.Call) {
+			made.returnCalls.push(body.symbol(def).name);
+			return;
+		}
+		made.returnNullable = true;
+	}
+
+	/** Whether `body` has any field store, non-runtime call, or reference return with a value not proven fresh at a glance. */
+	static function needsFlow(body:IrBody, receiver:IrValueId, keys:IrFieldKeys, checkReturns:Bool):Bool {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
@@ -1244,6 +1364,10 @@ class IrNonNullFields {
 				}
 				row = body.nextRow(row);
 			}
+			if (checkReturns && terminator >= 0 && body.opcode(terminator) == IrOpcode.Return
+				&& body.operandCount(terminator) > 0
+				&& fresh(body, body.operand(terminator, 0), receiver, keys) != IrObjectInit.FRESH)
+				return true;
 		}
 		return false;
 	}
@@ -1590,6 +1714,7 @@ private class IrNonNullInputs {
 			return true;
 		if (left.name != right.name || left.retention != right.retention
 			|| left.arguments.length != right.arguments.length
+			|| !compiler.ir.model.IrTypeIdentity.same(left.result, right.result)
 			|| IrNonNullFields.isUserFunction(left) != IrNonNullFields.isUserFunction(right))
 			return false;
 		for (index in 0...left.arguments.length)

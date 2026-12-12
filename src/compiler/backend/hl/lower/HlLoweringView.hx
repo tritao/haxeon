@@ -57,6 +57,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	public static inline final NON_NULL = 2;
 	static inline final SETTINGS = 3;
 	static inline final ARGUMENTS = 4;
+	static inline final RETURNS = 5;
 
 	public static inline final SPACE = "hl-lowering";
 
@@ -216,6 +217,13 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		return fields == null ? NO_ARGUMENTS : fields.argumentsOf(name);
 	}
 
+	/** Whether function `name` is proven to always return a non-null reference (`IrNonNullFields.returnsNonNull`). */
+	public function nonNullReturn(name:String):Bool {
+		read(RETURNS, name);
+		var fields = nonNullFields;
+		return fields != null && fields.returnsNonNull(name);
+	}
+
 	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
 
 	/** `nonNullArguments(name)` as a fact's answer: the indices, comma-separated. */
@@ -279,7 +287,9 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				return kept.facts.internedAs((answers.fieldNames.get(id) ?? []).join(",")) == last ? last : last + 1;
 			return known && same ? last : last + 1;
 		}
-		var text = kind == TYPED ? typedKeys.get(key) : kind == ARGUMENTS ? argumentsText(key) : settings,
+		var text = kind == TYPED ? typedKeys.get(key)
+			: kind == ARGUMENTS ? argumentsText(key)
+			: kind == RETURNS ? (nonNullFields != null && nonNullFields.returnsNonNull(key) ? "1" : "0") : settings,
 			after = text == null ? "-" : text,
 			before = textAnswers[id];
 		textAnswers[id] = after;
