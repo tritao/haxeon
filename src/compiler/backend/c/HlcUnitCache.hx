@@ -322,6 +322,10 @@ class HlcUnitCache {
 			if (module.returnsNonNull(fn.name))
 				d.string(fn.name);
 		d.int(-1);
+		for (field in program.staticFields)
+			if (module.isNonNullGlobal(field.name))
+				d.string(field.name);
+		d.int(-1);
 		var code = module.code, structNames = module.types.structNames;
 		d.int(code.types.length);
 		for (index in 0...code.types.length) {

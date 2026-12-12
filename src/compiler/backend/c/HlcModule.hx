@@ -146,6 +146,10 @@ class HlcModule {
 	public inline function returnsNonNull(name:String):Bool
 		return nonNullFields.returnsNonNull(name);
 
+	/** Whether static field `name` is proven non-null (`IrNonNullFields.isNonNullGlobal`). */
+	public inline function isNonNullGlobal(name:String):Bool
+		return nonNullFields.isNonNullGlobal(name);
+
 	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
 	public function nonNullFieldsOf(name:String):compiler.core.ReadOnlyMap<String, Bool> {
 		var fields = nonNullFieldsByClass.get(name);

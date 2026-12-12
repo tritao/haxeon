@@ -170,7 +170,8 @@ class HlcFunctionLower {
 				receiver = receiverClass != null
 					&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, module.object(receiverClass));
 			nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(body, graph.reset(body), nonNullScratch,
-				receiver, module.nonNullFieldsOf, module.nonNullArgumentsOf(body.name), module.returnsNonNull);
+				receiver, module.nonNullFieldsOf, module.nonNullArgumentsOf(body.name), module.returnsNonNull,
+				module.isNonNullGlobal);
 		}
 		var limit = body.valueLimit();
 		valueTypes.truncate(0);

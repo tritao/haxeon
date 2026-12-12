@@ -2507,7 +2507,7 @@ class HlLower {
 			receiver = receiverClass != null
 				&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, view.object(receiverClass)),
 			nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(body, graph, scratch.nonNull, receiver,
-				view.nonNull, view.nonNullArguments(body.name), view.nonNullReturn),
+				view.nonNull, view.nonNullArguments(body.name), view.nonNullReturn, view.nonNullGlobal),
 			exactTypes = scratch.exactTypes.reset(body, graph);
 		// Tables about values are indexed by value id, which is dense within a function: a register (-1 before its
 		// definition), whether the value is a null constant, and how many operands read it.

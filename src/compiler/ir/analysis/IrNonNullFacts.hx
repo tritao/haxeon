@@ -29,13 +29,14 @@ class IrNonNullFacts {
 	 */
 	public function new(fn:IrFunction, ?objectNamed:String->Null<IrObject>,
 			?fields:String->compiler.core.ReadOnlyMap<String, Bool>, ?arguments:haxe.ds.ReadOnlyArray<Int>,
-			?returns:String->Bool) {
+			?returns:String->Bool, ?globals:String->Bool) {
 		var body = fn.encodedBody(),
 			tables = new IrNonNullScratch(),
 			receiverClass = receiverClass(body),
 			receiver = receiverClass != null && objectNamed != null
 				&& isMethodReceiver(body, objectNamed(receiverClass)),
-			proven = analyzeBody(body, new IrBodyGraph().reset(body), tables, receiver, fields, arguments, returns),
+			proven = analyzeBody(body, new IrBodyGraph().reset(body), tables, receiver, fields, arguments, returns,
+				globals),
 			blockCount = 0;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= blockCount)
@@ -88,7 +89,7 @@ class IrNonNullFacts {
 	public static function analyzeBody(body:IrBody, graph:IrBodyGraph,
 			scratch:IrNonNullScratch,
 			receiver = false, ?fields:String->compiler.core.ReadOnlyMap<String, Bool>,
-			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:String->Bool):IrValueMarks {
+			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:String->Bool, ?globals:String->Bool):IrValueMarks {
 		scratch.provenRows.clear();
 		var any = false;
 		for (block in 0...body.blockCount()) {
@@ -104,14 +105,14 @@ class IrNonNullFacts {
 				break;
 		}
 		if (any)
-			new NonNullBodyFlow(body, graph, scratch, receiver, fields, arguments, returns).run();
+			new NonNullBodyFlow(body, graph, scratch, receiver, fields, arguments, returns, globals).run();
 		return scratch.provenRows;
 	}
 
 	/** Safe casts whose input is already non-null. Observing a cast does not establish a fact for later rows. */
 	public static function provenCastInputs(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch):IrValueMarks {
 		scratch.provenRows.clear();
-		new NonNullBodyFlow(body, graph, scratch, false, null, null, null).run(true);
+		new NonNullBodyFlow(body, graph, scratch, false, null, null, null, null).run(true);
 		return scratch.provenRows;
 	}
 
@@ -122,7 +123,7 @@ class IrNonNullFacts {
 	 */
 	public static function walkFlow(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch, receiver:Bool,
 			visit:(Int, Int, IrNonNullFlowQuery) -> Void):Void
-		new NonNullBodyFlow(body, graph, scratch, receiver, null, null, null).runWithVisitor(visit);
+		new NonNullBodyFlow(body, graph, scratch, receiver, null, null, null, null).runWithVisitor(visit);
 
 	/**
 	 * Whether `body`'s first argument is a receiver that is never null: `body` is a method or the constructor of `object`, a class,
@@ -203,6 +204,9 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	/** Whether a direct call to a function returns a non-null value, or null when unavailable. */
 	final returns:Null<String->Bool>;
 
+	/** Whether a static field (`GlobalGet`) is proven non-null, or null when unavailable. */
+	final globals:Null<String->Bool>;
+
 	/** Per value id, whether it is read from a field never null once constructed. */
 	final fromFields:Array<Bool>;
 
@@ -216,11 +220,12 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	public function new(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
 			fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>,
-			returns:Null<String->Bool>) {
+			returns:Null<String->Bool>, globals:Null<String->Bool>) {
 		this.receiver = receiver;
 		this.fields = fields;
 		this.arguments = arguments;
 		this.returns = returns;
+		this.globals = globals;
 		fromFields = scratch.fromFields;
 		this.body = body;
 		this.graph = graph;
@@ -288,7 +293,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					case IrOpcode.ConstBool:
 						hasConstBool = true;
 					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
-						IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue:
+						IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor:
 						fresh.push(out);
 					case IrOpcode.ToDyn if (IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0)))):
 						fresh.push(out);
@@ -317,6 +322,10 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 								fresh.push(out);
 							default:
 						}
+					case IrOpcode.GlobalGet if (globals != null && !IrTypeIds.isScalarId(body.valueTypeId(out))
+						&& globals(body.symbol(row).name)):
+						fromFields[out] = true;
+						fresh.push(out);
 					case IrOpcode.BeginTry:
 						if (catchBlocks == null)
 							catchBlocks = [for (_ in 0...blockCount) false];
@@ -569,7 +578,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			set(facts, receiver, true);
 		switch opcode {
 			case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
-				IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue:
+				IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor:
 				set(facts, body.output(row), true);
 			case IrOpcode.ToDyn:
 				var operand = body.operand(row, 0);
@@ -577,7 +586,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					set(facts, body.output(row), true);
 			case IrOpcode.Call if (body.output(row).exists() && fromFields[body.output(row)]):
 				set(facts, body.output(row), true);
-			case IrOpcode.FieldGet if (fromFields[body.output(row)]):
+			case IrOpcode.FieldGet, IrOpcode.GlobalGet if (fromFields[body.output(row)]):
 				set(facts, body.output(row), true);
 			// A cast of a non-null value is non-null: it returns the value or throws.
 			case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:

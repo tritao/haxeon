@@ -27,11 +27,15 @@ class IrFieldKeys {
 	/** Sentinel owner for a direct-call return source (`callKeyBySymbol`), never a class name. */
 	public static inline final CALL_OWNER = "()";
 
+	/** Sentinel owner for a static field (`globalKeyBySymbol`), never a class name. */
+	public static inline final GLOBAL_OWNER = "$global";
+
 	final callOwnerId:SymbolId = SymbolTable.intern(CALL_OWNER);
+	final globalOwnerId:SymbolId = SymbolTable.intern(GLOBAL_OWNER);
 
 	final ids:SymbolMap<Map<Int, Int>> = new SymbolMap();
 
-	/** By key, its class and its field (or `CALL_OWNER` and callee name for a call-return source). */
+	/** By key, its class and its field (or `CALL_OWNER`/`GLOBAL_OWNER` and symbol name). */
 	public final owners:Array<String> = [];
 
 	public final fields:Array<String> = [];
@@ -45,6 +49,10 @@ class IrFieldKeys {
 	/** The key representing the return value of direct calls to `callee`. */
 	public inline function callKeyBySymbol(callee:IrSymbol):Int
 		return keyById(callOwnerId, CALL_OWNER, callee);
+
+	/** The key representing static field `global`. */
+	public inline function globalKeyBySymbol(global:IrSymbol):Int
+		return keyById(globalOwnerId, GLOBAL_OWNER, global);
 
 	/** Fast `SymbolId` + `IrSymbol` variant of `key` (zero string hashing, zero mutex). */
 	public function keyById(ownerId:SymbolId, owner:String, fieldSym:IrSymbol):Int {
@@ -134,15 +142,29 @@ class IrFieldStores {
 	/** Whether any `Return` terminator returns a value that may be null and is not a tracked source. */
 	public var returnNullable:Bool = false;
 
-	/** Field keys, call-return keys, or own-argument sources (`IrObjectInit.argument`) returned by `Return` terminators. */
+	/** Field keys, call-return keys, global keys, or own-argument sources returned by `Return` terminators. */
 	public final returnSources:Array<Int> = [];
+
+	/** Static field keys (`GLOBAL_OWNER`) written by `GlobalSet` with a value not proven non-null. */
+	public final globalNullable:Array<Int> = [];
+
+	/** Pairs of `(globalKey, source)` for `GlobalSet` storing a tracked source. */
+	public final globalCopied:Array<Int> = [];
+
+	/** Static field keys unconditionally set in this boot/entry function's entry block before any read or branch. */
+	public final globalInits:Array<Int> = [];
+
+	/** Boot initializer callees unconditionally called in this boot/entry function's entry block. */
+	public final globalInitCalls:Array<String> = [];
 
 	public function new() {}
 
 	inline function isEmpty():Bool
 		return nullable.length == 0 && copied.length == 0 && anyOwner.length == 0 && dynamicCalls.length == 0
 			&& inits.length == 0 && closures.length == 0 && callees.length == 0 && methodCallees.length == 0
-			&& dynamicMethods.length == 0 && !returnNullable && returnSources.length == 0;
+			&& dynamicMethods.length == 0 && !returnNullable && returnSources.length == 0
+			&& globalNullable.length == 0 && globalCopied.length == 0 && globalInits.length == 0
+			&& globalInitCalls.length == 0;
 
 	/** This contribution, or `NONE` when it has nothing. */
 	public function settled():IrFieldStores
@@ -158,7 +180,9 @@ class IrFieldStores {
 			|| !sameInts(methodPassed, other.methodPassed)
 			|| dynamicMethods.join("\n") != other.dynamicMethods.join("\n")
 			|| returnNullable != other.returnNullable || !sameInts(returnSources, other.returnSources)
-			|| inits.length != other.inits.length)
+			|| !sameInts(globalNullable, other.globalNullable) || !sameInts(globalCopied, other.globalCopied)
+			|| !sameInts(globalInits, other.globalInits)
+			|| globalInitCalls.join("\n") != other.globalInitCalls.join("\n") || inits.length != other.inits.length)
 			return false;
 		for (index in 0...inits.length)
 			if (!inits[index].same(other.inits[index]))
@@ -214,6 +238,10 @@ class IrFieldStores {
 		writeTexts(stores.dynamicMethods, output);
 		output.flag(stores.returnNullable);
 		writeKeys(stores.returnSources, keys, output);
+		writeKeys(stores.globalNullable, keys, output);
+		writeKeys(stores.globalCopied, keys, output);
+		writeKeys(stores.globalInits, keys, output);
+		writeTexts(stores.globalInitCalls, output);
 	}
 
 	/** Reads what `write` wrote, numbering its field keys in `keys`. */
@@ -257,6 +285,10 @@ class IrFieldStores {
 		readTexts(stores.dynamicMethods, input);
 		stores.returnNullable = input.flag();
 		readKeys(stores.returnSources, keys, input);
+		readKeys(stores.globalNullable, keys, input);
+		readKeys(stores.globalCopied, keys, input);
+		readKeys(stores.globalInits, keys, input);
+		readTexts(stores.globalInitCalls, input);
 		return stores;
 	}
 
@@ -457,6 +489,15 @@ class IrNonNullFields {
 	/** By function name, its index in `functions` (or -1 when not unique), populated during `solve`. */
 	var functionIndices:Map<String, Int> = [];
 
+	/** By static field name, its index in `program.staticFields`. */
+	var globalIndices:Map<String, Int> = [];
+
+	/** By static field index, whether the static field is proven non-null. */
+	var globals:Array<Bool> = [];
+
+	/** By static field name, whether the static field is proven non-null. */
+	var provenGlobals:Map<String, Bool> = [];
+
 	/**
 	 * The table for `program`'s final functions and objects, kept on it while they are the same arrays. `stores` keeps the
 	 * contributions for later builds, with the field `keys` they name; with `checks` (`--check-reuse`), each one it reuses is read
@@ -513,6 +554,10 @@ class IrNonNullFields {
 	public inline function returnsNonNull(name:String):Bool
 		return provenReturns.exists(name);
 
+	/** Whether static field `name` is proven non-null. */
+	public inline function isNonNullGlobal(name:String):Bool
+		return provenGlobals.exists(name);
+
 	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
 
 	/**
@@ -557,7 +602,7 @@ class IrNonNullFields {
 			scratch = new IrNonNullScratch(),
 			contributions = [for (fn in functions) storesOf(fn, byName, byId, kept, keys, graph, scratch)],
 			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives,
-				functions, program.entryPoint),
+				program.staticFields, functions, program.entryPoint),
 			lastRead = last == null ? null : last.inputs;
 		inputs = now;
 		if (last != null && now != null && lastRead != null && lastRead.same(now)) {
@@ -572,6 +617,9 @@ class IrNonNullFields {
 			provenArguments = last.provenArguments;
 			returns = last.returns;
 			provenReturns = last.provenReturns;
+			globalIndices = last.globalIndices;
+			globals = last.globals;
+			provenGlobals = last.provenGlobals;
 			if (checks && !sameSolution(new IrNonNullFields(program, kept, keys, false, null)))
 				throw new InternalError('--check-reuse: the non-null fields kept from the last build differ from solving them now');
 			return;
@@ -597,6 +645,11 @@ class IrNonNullFields {
 			return false;
 		for (index in 0...returns.length)
 			if (returns[index] != other.returns[index])
+				return false;
+		if (globals.length != other.globals.length)
+			return false;
+		for (index in 0...globals.length)
+			if (globals[index] != other.globals[index])
 				return false;
 		return true;
 	}
@@ -628,11 +681,12 @@ class IrNonNullFields {
 		functionIndices = directlyCalled(program, stores, children);
 		var inits = fieldInits(program, stores, children),
 			passes = argumentPasses(stores, functionIndices, children);
+		initGlobals(program, stores, inits != null);
 		for (index in 0...functions.length) {
 			var fn = functions[index], unique = functionIndices.get(fn.name) == index;
 			returns.push(unique && isReference(fn.result) && !stores[index].returnNullable);
 		}
-		// The greatest set that holds: drop what a store, a call, a return or an object's initialization disproves until nothing changes.
+		// The greatest set that holds: drop what a store, a call, a return, a global or an object's initialization disproves until nothing changes.
 		var changed = true;
 		while (changed) {
 			changed = false;
@@ -642,6 +696,16 @@ class IrNonNullFields {
 					var field = resolve(copied[index]);
 					if (field >= 0 && candidates[field] && !holds(copied[index + 1], owner)) {
 						candidates[field] = false;
+						changed = true;
+					}
+					index += 2;
+				}
+				index = 0;
+				var gCopied = stores[owner].globalCopied;
+				while (index < gCopied.length) {
+					var gIndex = globalIndices.get(keys.fields[gCopied[index]]);
+					if (gIndex != null && globals[gIndex] && !holds(gCopied[index + 1], owner)) {
+						globals[gIndex] = false;
 						changed = true;
 					}
 					index += 2;
@@ -673,6 +737,9 @@ class IrNonNullFields {
 			if (inits != null && dropUnset(inits))
 				changed = true;
 		}
+		for (index in 0...program.staticFields.length)
+			if (globals[index])
+				provenGlobals.set(program.staticFields[index].name, true);
 		for (index in 0...functions.length) {
 			if (returns[index])
 				provenReturns.set(functions[index].name, true);
@@ -689,6 +756,80 @@ class IrNonNullFields {
 			if (proven != null)
 				provenArguments.set(functions[index].name, proven);
 		}
+	}
+
+	/** Initializes candidate non-null static fields: reference-typed, unconditionally set during boot, and never written null. */
+	function initGlobals(program:IrProgram, stores:Array<IrFieldStores>, allowReflectiveFree:Bool):Void {
+		for (index in 0...program.staticFields.length) {
+			globalIndices.set(program.staticFields[index].name, index);
+			globals.push(false);
+		}
+		if (!allowReflectiveFree || program.staticFields.length == 0)
+			return;
+		var anyOwner:Map<String, Bool> = [], reflective:Map<String, Bool> = [], dynamicObjects:Map<String, Bool> = [];
+		for (native in program.natives) {
+			if (REFLECTIVE_WRITES.exists(native.symbol))
+				reflective.set(native.name, true);
+			if (native.symbol == DYNAMIC_OBJECT)
+				dynamicObjects.set(native.name, true);
+		}
+		var writtenPairs:Map<String, Bool> = [];
+		for (list in stores) {
+			for (name in list.anyOwner)
+				anyOwner.set(name, true);
+			var index = 0;
+			while (index < list.dynamicCalls.length) {
+				if (reflective.exists(list.dynamicCalls[index])) {
+					var owner = list.dynamicCalls[index + 1], name = list.dynamicCalls[index + 2];
+					if (StringTools.startsWith(owner, "()"))
+						owner = dynamicObjects.exists(owner.substr(2)) ? "" : "*";
+					if (owner == "*")
+						anyOwner.set(name, true);
+					else if (owner != "")
+						writtenPairs.set(owner + "." + name, true);
+				}
+				index += 3;
+			}
+		}
+		if (anyOwner.exists("*"))
+			return;
+		// Collect static fields unconditionally initialized from `entryPoint` through boot initializer calls.
+		var bootSet:Map<String, Bool> = [], visited:Map<Int, Bool> = [];
+		var entryIdx = functionIndices.get(program.entryPoint);
+		if (entryIdx != null && entryIdx >= 0) {
+			var pending = [entryIdx], steps = 0;
+			while (pending.length > 0 && steps++ < functions.length + 1) {
+				var current = pending.pop();
+				if (current == null || visited.exists(current))
+					continue;
+				visited.set(current, true);
+				var list = stores[current];
+				for (key in list.globalInits)
+					bootSet.set(keys.fields[key], true);
+				for (callee in list.globalInitCalls) {
+					var target = functionIndices.get(callee);
+					if (target != null && target >= 0 && !visited.exists(target))
+						pending.push(target);
+				}
+			}
+		}
+		for (index in 0...program.staticFields.length) {
+			var field = program.staticFields[index];
+			if (!isReference(field.type) || !bootSet.exists(field.name))
+				continue;
+			var dot = field.name.lastIndexOf(".");
+			var shortName = dot >= 0 ? field.name.substr(dot + 1) : field.name;
+			if (anyOwner.exists(shortName) || writtenPairs.exists(field.name)
+				|| (dot >= 0 && writtenPairs.exists(field.name.substr(0, dot) + ".*")))
+				continue;
+			globals[index] = true;
+		}
+		for (list in stores)
+			for (key in list.globalNullable) {
+				var index = globalIndices.get(keys.fields[key]);
+				if (index != null)
+					globals[index] = false;
+			}
 	}
 
 	/**
@@ -1075,6 +1216,10 @@ class IrNonNullFields {
 		if (source == IrObjectInit.FRESH)
 			return true;
 		if (source >= 0) {
+			if (keys.owners[source] == IrFieldKeys.GLOBAL_OWNER) {
+				var g = globalIndices.get(keys.fields[source]);
+				return g != null && globals[g];
+			}
 			var slot = resolve(source);
 			if (slot >= 0)
 				return candidates[slot];
@@ -1182,16 +1327,44 @@ class IrNonNullFields {
 		var receiverClass = IrNonNullFacts.receiverClass(body);
 		if (receiverClass != null && IrNonNullFacts.isMethodReceiver(body, objects.get(receiverClass)))
 			receiver = body.argument(0);
-		var checkReturns = isReference(fn.result);
+		var checkReturns = isReference(fn.result),
+			isBoot = isBootFunction(fn.name),
+			trackBoot = isBoot || fn.name == "main",
+			bootActive = trackBoot,
+			bootReadGlobals:Null<Map<Int, Bool>> = null;
 		var currentBlock = -1, tries = false;
 		function visitRow(block:Int, row:Int, flow:Null<IrNonNullFlowQuery>):Void {
 			if (block != currentBlock) {
 				currentBlock = block;
 				tries = false;
+				if (block > 0)
+					bootActive = false;
 			}
 			switch body.opcode(row) {
 				case IrOpcode.BeginTry:
 					tries = true;
+					bootActive = false;
+				case IrOpcode.GlobalGet if (bootActive):
+					var readMap = bootReadGlobals;
+					if (readMap == null)
+						bootReadGlobals = readMap = [];
+					readMap.set(body.symbol(row).id, true);
+				case IrOpcode.GlobalSet:
+					var globalSym = body.symbol(row), value = body.operand(row, 0);
+					if (isReference(body.valueType(value))) {
+						var gKey = keys.globalKeyBySymbol(globalSym);
+						var readMap = bootReadGlobals;
+						if (bootActive && (readMap == null || !readMap.exists(globalSym.id)))
+							made.globalInits.push(gKey);
+						var source = flow != null && flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value,
+							receiver, keys);
+						if (source == NOT_FRESH)
+							made.globalNullable.push(gKey);
+						else if (source != IrObjectInit.FRESH) {
+							made.globalCopied.push(gKey);
+							made.globalCopied.push(source);
+						}
+					}
 				case IrOpcode.FieldSet:
 					var fieldSym = body.symbol(row), name = fieldSym.name, objVal = body.operand(row, 0);
 					switch body.valueType(objVal) {
@@ -1234,6 +1407,13 @@ class IrNonNullFields {
 						&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
 						made.anyOwner.push(compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
 				case IrOpcode.Call:
+					if (bootActive) {
+						var sym = body.symbol(row);
+						if (isBootCallee(sym.name))
+							made.globalInitCalls.push(sym.name);
+						else if (!isBoot && !sym.hasFlag(IrSymbol.FLAG_NON_NULL_RETURN))
+							bootActive = false;
+					}
 					if (body.operandCount(row) >= 2)
 						switch body.valueType(body.operand(row, 0)) {
 							case Dyn:
@@ -1242,6 +1422,8 @@ class IrNonNullFields {
 						}
 					passedArguments(body, row, receiver, keys, flow, made);
 				case IrOpcode.MethodCall:
+					if (bootActive && !isBoot)
+						bootActive = false;
 					var objVal = body.operand(row, 0), methodSym = body.symbol(row);
 					switch body.valueType(objVal) {
 						case Obj(type):
@@ -1333,7 +1515,14 @@ class IrNonNullFields {
 		made.returnNullable = true;
 	}
 
-	/** Whether `body` has any field store, non-runtime call, or reference return with a value not proven fresh at a glance. */
+	static inline function isBootFunction(name:String):Bool
+		return name == "__entry" || name == "__init" || StringTools.startsWith(name, "__init$")
+			|| StringTools.startsWith(name, "$type:");
+
+	static inline function isBootCallee(name:String):Bool
+		return name == "__init" || StringTools.startsWith(name, "__init$") || StringTools.startsWith(name, "$type:");
+
+	/** Whether `body` has any field store, global store, non-runtime call, or reference return with a value not proven fresh at a glance. */
 	static function needsFlow(body:IrBody, receiver:IrValueId, keys:IrFieldKeys, checkReturns:Bool):Bool {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
@@ -1341,6 +1530,11 @@ class IrNonNullFields {
 				switch body.opcode(row) {
 					case IrOpcode.FieldSet:
 						var value = body.operand(row, 1);
+						if (isReference(body.valueType(value))
+							&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
+							return true;
+					case IrOpcode.GlobalSet:
+						var value = body.operand(row, 0);
 						if (isReference(body.valueType(value))
 							&& fresh(body, value, receiver, keys) != IrObjectInit.FRESH)
 							return true;
@@ -1594,7 +1788,7 @@ class IrNonNullFields {
 			}
 			switch body.opcode(row) {
 				case IrOpcode.NewObject, IrOpcode.ConstString, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
-					IrOpcode.MakeEnum, IrOpcode.TypeValue:
+					IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor:
 					return IrObjectInit.FRESH;
 				case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:
 					value = body.operand(row, 0);
@@ -1616,6 +1810,8 @@ class IrNonNullFields {
 							!ownerId.isNone() ? keys.keyById(ownerId, type, fieldSym) : keys.key(type, fieldSym.name);
 						default: NOT_FRESH;
 					};
+				case IrOpcode.GlobalGet:
+					return keys.globalKeyBySymbol(body.symbol(row));
 				// One level of phis only, so the walk stays linear in the inputs.
 				case IrOpcode.Phi if (phis && body.operandCount(row) > 0):
 					for (input in 0...body.operandCount(row))
@@ -1677,15 +1873,18 @@ private class IrNonNullInputs {
 	final objects:Array<IrObject>;
 	final natives:Array<IrNative>;
 	final cNatives:Array<IrCNative>;
+	final staticFields:Array<IrStaticField>;
 	final functions:Array<IrFunction>;
 	final entryPoint:String;
 
 	public function new(contributions:Array<IrFieldStores>, objects:Array<IrObject>, natives:Array<IrNative>,
-			cNatives:Array<IrCNative>, functions:Array<IrFunction>, entryPoint:String) {
+			cNatives:Array<IrCNative>, staticFields:Array<IrStaticField>, functions:Array<IrFunction>,
+			entryPoint:String) {
 		this.contributions = contributions;
 		this.objects = objects.copy();
 		this.natives = natives.copy();
 		this.cNatives = cNatives.copy();
+		this.staticFields = staticFields.copy();
 		this.functions = functions.copy();
 		this.entryPoint = entryPoint;
 	}
@@ -1697,7 +1896,10 @@ private class IrNonNullInputs {
 	public function same(next:IrNonNullInputs):Bool {
 		if (next.contributions.length != contributions.length || next.objects.length != objects.length
 			|| next.natives.length != natives.length || next.cNatives.length != cNatives.length
-			|| next.functions.length != functions.length || next.entryPoint != entryPoint)
+			|| next.staticFields.length != staticFields.length || next.functions.length != functions.length
+			|| next.entryPoint != entryPoint)
+			return false;
+		if (!Equality.sameStaticFields(staticFields, next.staticFields))
 			return false;
 		for (index in 0...functions.length)
 			if (!sameSignature(functions[index], next.functions[index]))

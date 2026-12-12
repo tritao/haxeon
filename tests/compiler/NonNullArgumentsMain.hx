@@ -76,6 +76,7 @@ class NonNullArgumentsMain {
 		checkReturnFeedback();
 		checkClosureNullChecks();
 		checkExtendedNullFacts();
+		checkNonNullGlobals();
 		Sys.println("PASS: arguments every direct or concrete method call passes non-null need no check; any other call keeps it");
 	}
 
@@ -574,5 +575,62 @@ class NonNullArgumentsMain {
 			"__string_concat (FLAG_NON_NULL_RETURN) needs no NullCheck on __string_length");
 		expect(nullChecks(prog, "tryFlow") == 1,
 			"try-bearing function drops NullCheck on non-Catch branch while keeping Catch handler NullCheck");
+	}
+
+	/**
+	 * Non-null static fields (`GlobalGet`/`GlobalSet`): globals unconditionally initialized during boot (`__entry -> __init ->
+	 * __init$part0`) with non-null values (including transitively from another non-null global) drop `NullCheck`s, while
+	 * uninitialized or nullable-written globals keep their checks.
+	 */
+	static function checkNonNullGlobals():Void {
+		var prog = new IrProgram("__entry");
+		prog.objects.push(BOX);
+		prog.staticFields.push({name: "Box.INSTANCE", type: Obj("Box")});
+		prog.staticFields.push({name: "Box.COPY", type: Obj("Box")});
+		prog.staticFields.push({name: "Box.MAYBE", type: Obj("Box")});
+		prog.staticFields.push({name: "Box.UNSET", type: Obj("Box")});
+
+		var b = new IrBuilder();
+		b.globalSet("Box.INSTANCE", b.newObject("Box"));
+		b.globalSet("Box.COPY", b.globalGet("Box.INSTANCE", Obj("Box")));
+		b.globalSet("Box.MAYBE", b.newObject("Box"));
+		b.returnValue(b.constVoid());
+		prog.functions.push(b.finish("__init$part0", Void, Ordinary));
+
+		b = new IrBuilder();
+		b.call("__init$part0", [], Void);
+		b.returnValue(b.constVoid());
+		prog.functions.push(b.finish("__init", Void, Ordinary));
+
+		b = new IrBuilder();
+		var g1 = b.globalGet("Box.INSTANCE", Obj("Box")), g2 = b.globalGet("Box.COPY", Obj("Box"));
+		b.returnValue(b.add(b.fieldGet(g1, "value", I32), b.fieldGet(g2, "value", I32)));
+		prog.functions.push(b.finish("readProvenGlobals", I32, Ordinary));
+
+		b = new IrBuilder();
+		var g3 = b.globalGet("Box.MAYBE", Obj("Box")), g4 = b.globalGet("Box.UNSET", Obj("Box"));
+		b.returnValue(b.add(b.fieldGet(g3, "value", I32), b.fieldGet(g4, "value", I32)));
+		prog.functions.push(b.finish("readNullableGlobals", I32, Ordinary));
+
+		b = new IrBuilder();
+		b.globalSet("Box.MAYBE", b.constNull(Obj("Box")));
+		b.call("readProvenGlobals", [], I32);
+		b.call("readNullableGlobals", [], I32);
+		b.returnValue(b.constVoid());
+		prog.functions.push(b.finish("main", Void, Ordinary));
+
+		b = new IrBuilder();
+		b.call("__init", [], Void);
+		b.call("main", [], Void);
+		b.returnValue(b.constVoid());
+		prog.functions.push(b.finish("__entry", Void, Ordinary));
+
+		var analysis = IrNonNullFields.of(prog);
+		expect(analysis.isNonNullGlobal("Box.INSTANCE"), "boot-initialized fresh static field is proven non-null");
+		expect(analysis.isNonNullGlobal("Box.COPY"), "static field copied from non-null global is proven non-null");
+		expect(!analysis.isNonNullGlobal("Box.MAYBE"), "static field overwritten with null is not proven");
+		expect(!analysis.isNonNullGlobal("Box.UNSET"), "uninitialized static field is not proven");
+		expect(nullChecks(prog, "readProvenGlobals") == 0, "proven non-null globals drop their NullChecks");
+		expect(nullChecks(prog, "readNullableGlobals") == 2, "nullable and unset globals keep their NullChecks");
 	}
 }

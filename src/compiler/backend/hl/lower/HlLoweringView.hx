@@ -58,6 +58,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	static inline final SETTINGS = 3;
 	static inline final ARGUMENTS = 4;
 	static inline final RETURNS = 5;
+	static inline final GLOBALS = 6;
 
 	public static inline final SPACE = "hl-lowering";
 
@@ -224,6 +225,13 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		return fields != null && fields.returnsNonNull(name);
 	}
 
+	/** Whether static field `name` is proven non-null (`IrNonNullFields.isNonNullGlobal`). */
+	public function nonNullGlobal(name:String):Bool {
+		read(GLOBALS, name);
+		var fields = nonNullFields;
+		return fields != null && fields.isNonNullGlobal(name);
+	}
+
 	static final NO_ARGUMENTS:haxe.ds.ReadOnlyArray<Int> = [];
 
 	/** `nonNullArguments(name)` as a fact's answer: the indices, comma-separated. */
@@ -289,7 +297,8 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		}
 		var text = kind == TYPED ? typedKeys.get(key)
 			: kind == ARGUMENTS ? argumentsText(key)
-			: kind == RETURNS ? (nonNullFields != null && nonNullFields.returnsNonNull(key) ? "1" : "0") : settings,
+			: kind == RETURNS ? (nonNullFields != null && nonNullFields.returnsNonNull(key) ? "1" : "0")
+			: kind == GLOBALS ? (nonNullFields != null && nonNullFields.isNonNullGlobal(key) ? "1" : "0") : settings,
 			after = text == null ? "-" : text,
 			before = textAnswers[id];
 		textAnswers[id] = after;
