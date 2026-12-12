@@ -43,6 +43,7 @@ class TyperStateMain {
 		rejected(failures);
 		editedGenericClass(failures);
 		carriedRegistration(failures);
+		resolvedOwners(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("typer state: rollback ok");
@@ -274,6 +275,106 @@ class TyperStateMain {
 					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
 			} catch (error:Dynamic) {
 				failures.push('a carried registration $mode, after ${step.label}: ${Std.string(error)}');
+			}
+	}
+
+	static final cellSource = "class Cell<V> { public var items:Array<V> = []; public function new() {} "
+		+ "public function first():Null<V> return items.length > 0 ? items[0] : null; }";
+
+	/** `Cell` whose method holds its parameter in a generic enum: a `Cell<String>` is then a specialization of its own. */
+	static final enumCellSource = StringTools.replace(cellSource, "return items.length > 0 ? items[0] : null;",
+		"{ var found:Opt<V> = items.length > 0 ? Some(items[0]) : None; return switch found { case Some(v): v; case None: null; }; }");
+
+	static final ownersMainSource = "class Main { static function main():Int return pick(Empty); "
+		+ "static function pick(slot:Slot):Int return switch slot { case Empty: bump(0); default: 1; }; "
+		+ "static function bump(n:Int):Int return n + 1; }";
+
+	/**
+	 * Edits a warm session builds, in which a kept declaration asks again for the owners its types resolved to while nothing owners
+	 * are decided from changed (`ProgramTypeUses.register`): a body edit keeps what `Source`'s `Cell<String>` resolved to; a
+	 * signature changed elsewhere, or an edit of `Cell`'s method that makes `Cell<String>` a specialization of its own or not,
+	 * resolves them afresh. Each build gives a fresh build's module; with `--check-reuse`
+	 * the owners are resolved again each build, and must be those kept.
+	 */
+	static function resolvedOwners(failures:Array<String>):Void {
+		resolvedOwnersIn(failures, false);
+		resolvedOwnersIn(failures, true);
+	}
+
+	static function resolvedOwnersIn(failures:Array<String>, checkReuse:Bool):Void {
+		var mode = checkReuse ? "with --check-reuse" : "without --check-reuse";
+		function main(step:Int, widened:Bool):String {
+			var text = StringTools.replace(ownersMainSource, "n + 1", 'n + $step');
+			return widened ? StringTools.replace(text, "bump(n:Int)", "bump(n:Int, m:Int = 0)") : text;
+		}
+		// `keeps`: whether `Source`'s uses are kept, where the step decides it; a declaration change types every declaration again.
+		var steps:Array<{label:String, path:String, text:String, keeps:Null<Bool>, carried:Bool}> = [
+			{
+				label: "a body beside the kept declaration",
+				path: "Main.hx",
+				text: main(2, false),
+				keeps: true,
+				carried: true
+			},
+			{label: "a signature changed beside it", path: "Main.hx", text: main(2, true), keeps: null, carried: false},
+			{label: "a body after that", path: "Main.hx", text: main(3, true), keeps: true, carried: true},
+			{
+				label: "a generic enum held in the generic class's method",
+				path: "Cell.hx",
+				text: enumCellSource,
+				keeps: null,
+				carried: false
+			},
+			{
+				label: "a body after the generic class changed",
+				path: "Main.hx",
+				text: main(4, true),
+				keeps: true,
+				carried: true
+			},
+			{label: "the generic class's method back", path: "Cell.hx", text: cellSource, keeps: null, carried: false}
+		];
+		var files = [
+			"Opt.hx" => "enum Opt<T> { Some(value:T); None; }",
+			"Cell.hx" => cellSource,
+			"Slot.hx"
+				=> "enum Slot { Filled(cell:Int); Empty; } interface Source { function cell():Null<Cell<String>>; }",
+			"Main.hx" => ownersMainSource
+		];
+		var compiler = compilerOf(files);
+		if (checkReuse)
+			compiler.options = new CompileOptions({checkReuse: true});
+		try
+			compiler.compile("Main")
+		catch (error:Dynamic) {
+			failures.push('resolved owners $mode, first build: ${Std.string(error)}');
+			return;
+		}
+		for (step in steps)
+			try {
+				var uses = compiler.sessionScope.programTypeUses.get("Source"),
+					before = uses == null ? null : @:privateAccess uses.resolved;
+				if (before == null)
+					throw "Source keeps no resolved owners";
+				files.set(step.path, step.text);
+				compiler.update(step.path, step.text);
+				var warm = compiler.compile("Main"),
+					keptUses = compiler.sessionScope.programTypeUses.get("Source"),
+					after = keptUses == null ? null : @:privateAccess keptUses.resolved;
+				if (step.keeps != null && step.keeps != (keptUses == uses))
+					throw step.keeps ? "the build did not keep Source's uses" : "the build kept Source's uses";
+				if (after == null)
+					throw "the build left Source no resolved owners";
+				if (step.carried && !checkReuse && after != before)
+					throw "the build resolved Source's owners afresh";
+				if (!step.carried && after == before)
+					throw "the build kept the owners Source resolved to";
+				var freshBytes = compilerOf(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+					warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten();
+				if (warmBytes.compare(freshBytes) != 0)
+					throw 'the warm module differs from a fresh one (${warmBytes.length} and ${freshBytes.length} bytes)';
+			} catch (error:Dynamic) {
+				failures.push('resolved owners $mode, after ${step.label}: ${Std.string(error)}');
 			}
 	}
 

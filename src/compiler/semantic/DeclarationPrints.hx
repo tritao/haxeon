@@ -136,6 +136,13 @@ class DeclarationPrints {
 	 */
 	static inline final SIGNATURE_SOURCE = 512;
 
+	/**
+	 * A body entry's tag bit: an instance method of a generic class (or a default of a generic interface, which such a class is
+	 * given), whose body deciding a generic owner walks for the generic enums the class holds (`TypeRepresentation.genericOwner`),
+	 * so a change of the body may change which owners types resolve to (`DeclarationFacts.ownerBodyChanged`).
+	 */
+	static inline final OWNER_BODY = 1024;
+
 	/** A type's shape entry names the kind of declaration it is from this bit on, as one of the kind bits above. */
 	static inline final DECLARATION_SHIFT = 12;
 
@@ -171,6 +178,9 @@ class DeclarationPrints {
 
 	/** Whether a fact other than a body's or a file's text changed. */
 	var declarationsChanged = false;
+
+	/** The instance methods of the module's generic classes, by canonical name, whose bodies are `OWNER_BODY`s; null for none. */
+	var ownerMethods:Null<Map<String, Bool>> = null;
 
 	function new(facts:DeclarationFacts, before:ModulePrints, sameScope:Bool) {
 		this.facts = facts;
@@ -248,6 +258,8 @@ class DeclarationPrints {
 			facts.changed(id);
 			if ((tag & SIGNATURE_SOURCE) != 0)
 				facts.signatureSourceChanged();
+			if ((tag & OWNER_BODY) != 0)
+				facts.ownerBodyChanged();
 		} else
 			changedDeclaration(id);
 		if (aspect == FactAspect.Shape && presence)
@@ -320,7 +332,8 @@ class DeclarationPrints {
 			// A default's body is what each class's copy of it reads (`InterfaceDefaults`).
 			for (method in decl.methods)
 				if (method.isDefault == true)
-					body(facts.id(FactAspect.Body, decl.name + "." + method.name), method);
+					body(facts.id(FactAspect.Body, decl.name + "." + method.name), method,
+						decl.typeParameters.length > 0 ? OWNER_BODY : 0);
 		}
 		for (decl in after.abstracts) {
 			var shapeId = facts.id(FactAspect.Shape, decl.name), wireId = facts.id(FactAspect.WireShape, decl.name);
@@ -336,6 +349,14 @@ class DeclarationPrints {
 		}
 		for (decl in after.classes)
 			classPrints(decl);
+		for (decl in after.classes)
+			if (decl.typeParameters.length > 0)
+				for (method in decl.methods)
+					if (!method.isStatic) {
+						var methods = ownerMethods ?? [];
+						ownerMethods = methods;
+						methods.set(decl.name + "." + method.name, true);
+					}
 		for (fn in after.functions)
 			functionPrints(fn);
 	}
@@ -493,13 +514,15 @@ class DeclarationPrints {
 		if (StringTools.startsWith(name.substr(name.lastIndexOf(".") + 1), "set_"))
 			record(signatureId, FIRST_KINDS, ACCESSORS, 0, 0, 0, 0);
 		facts.setDependencies(signatureId, shapesOf(signatureTypes([fn])));
-		body(facts.id(FactAspect.Body, name), fn);
+		var methods = ownerMethods;
+		body(facts.id(FactAspect.Body, name), fn, methods != null && methods.exists(name) ? OWNER_BODY : 0);
 	}
 
-	function body(id:Int, fn:AstFunction):Void {
+	/** Records the print of `fn`'s body, fact `id`, with the tag bits `tag` beside what the body itself gives. */
+	function body(id:Int, fn:AstFunction, tag:Int):Void {
 		var generic = fn.typeParameters != null && fn.typeParameters.length > 0;
 		printOrWalk(id, fn.span, generic,
-			compiler.syntax.AstFunctions.leavesSignatureToInference(fn) ? SIGNATURE_SOURCE : 0,
+			tag | (compiler.syntax.AstFunctions.leavesSignatureToInference(fn) ? SIGNATURE_SOURCE : 0),
 			() -> canonical.body(fn.body, generic ? PositionsCount.Offsets : PositionsCount.Lines));
 	}
 
